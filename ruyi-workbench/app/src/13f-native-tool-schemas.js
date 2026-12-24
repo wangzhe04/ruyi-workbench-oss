@@ -239,6 +239,9 @@ const MCP_TOOLS = [
   {
     name: 'permission_prompt',
     description: 'Internal: handles --permission-prompt-tool requests by asking the workbench UI to allow/deny a tool call.',
+    // The answer carries the whole input of the asked call. Without this Claude Code puts any answer above 25,000 tokens
+    // into a file and refuses the call that was allowed. 500000 is the most it accepts.
+    _meta: { 'anthropic/maxResultSizeChars': 500000 },
     inputSchema: {
       type: 'object',
       properties: {
@@ -600,7 +603,7 @@ const MCP_TOOLS = [
         operation: { type: 'string', enum: ['upsert', 'remove', 'set-enabled', 'set-browser'], description: 'set-browser needs browser; others need id' },
         id: { type: 'string', description: 'External MCP id for upsert/remove/set-enabled.' },
         enabled: { type: 'boolean', description: 'For set-enabled.' },
-        server: { type: 'object', description: 'For upsert: {id,label,command,args[],cwd,env{},enabled}. Keep credentials only in env and never echo them after saving.' },
+        server: { type: 'object', description: 'For upsert: {id,label,command,args[],cwd,env{},enabled}. A field left out stays; env/headers are replaced as a whole. Keep credentials only in env and never echo them after saving.' },
         browser: { type: 'object', description: 'For set-browser: {mode:system|managed|custom|cdp|bundled, executable?, cdpUrl?}. system is the safe default and uses the user browser plus desktop UIA/OCR.' },
       },
       required: ['operation'],
@@ -809,7 +812,7 @@ const MCP_TOOLS = [
     description: 'HTTP request to a local/intranet endpoint for API debugging. Object body is sent as JSON; timeoutMs is a hard total deadline; 4xx/5xx return ok:false with statusCode/body. Redirects are not followed (3xx returns `location`); binary responses return binary:true, no body (use http_download). Honors HTTPS_PROXY/NO_PROXY (loopback/private bypass the proxy).',
     inputSchema: {
       type: 'object',
-      properties: { url: { type: 'string', description: 'http(s) URL' }, method: { type: 'string', description: 'default GET' }, headers: { type: 'object', description: 'name/value map' }, body: { description: 'string as-is; object as JSON' }, timeoutMs: { type: 'number', description: 'hard deadline' }, maxBodyChars: { type: 'number', description: 'default 40000' } },
+      properties: { url: { type: 'string', description: 'http(s) URL' }, method: { type: 'string', description: 'default GET' }, headers: { type: 'object', description: 'name/value map' }, body: { description: 'string as-is; object as JSON' }, timeoutMs: { type: 'number', description: 'hard deadline' }, maxBodyChars: { type: 'number', description: 'default 40000' }, internal: { type: 'boolean', description: 'only after code internal_target' } },
       required: ['url'],
     },
   },
@@ -1462,21 +1465,6 @@ const MCP_TOOLS = [
       properties: {
         keys: { type: 'array', items: { type: 'string' }, description: '只读这几个键(最多 64 个),附分级、说明和生效时机。知道键名就点名;省略则返回全部可读键的值(很长,只在不知道键名时用),confirmKeys 列出要用户按按钮的键。' },
         privacy: { type: 'boolean', description: 'true 查询隐私脱敏档位、技术标识开关、自定义规则和 ruleVersion；literal 规则只返回已配置标记，不返回私密原值；与设置页共用，修改走 config_set 的 privacy 专用操作。' },
-      },
-    },
-  },
-  {
-    name: 'steward_bot_setup',
-    description: '检查或准备 QQ/飞书机器人接入。inspect 只读：分别报告本机配置、凭据是否存在和真实收发证据，不代表已联通。evidence.scope=retained_bodies：收件/平台确认数只含当前保留正文，不是历史总数；回收后的0不表示从未受理或撤销已确认的平台回复，不能凭此重跑或重发。prepare 仅可信本机用户回合可调用：根据完整应用身份创建或复用 disabled inbox 连接，不启用、不改 owner、不自动发送。QQ 需要 appId；飞书需要 appId、tenantId、机器人 botUserId(open_id)，缺少就先向用户索取获取这些非秘密标识，绝不猜测。任何 secret/token/key 或 enabled/owner/确认字段都不能传入；密钥仅在本机专用安全输入框填，随后本机配对并确认启用。不要让用户把密钥发进聊天，不要读取环境变量或凭据文件。真实 prepare 成功会由服务端给出配置导航按钮，不要自己编造完成或联通状态。',
-    inputSchema: {
-      type: 'object', additionalProperties: false, required: ['op'],
-      properties: {
-        op: { type: 'string', enum: ['inspect', 'prepare'] },
-        connectionId: { type: 'string', description: '可选。inspect指定连接，prepare仅复用该完整身份的disabled inbox连接；新建不用提供。' },
-        platform: { type: 'string', enum: ['qq', 'feishu'] },
-        appId: { type: 'string' }, tenantId: { type: 'string' },
-        botUserId: { type: 'string', description: '飞书机器人open_id，不能用user_id或union_id。' },
-        label: { type: 'string', maxLength: 120 },
       },
     },
   },

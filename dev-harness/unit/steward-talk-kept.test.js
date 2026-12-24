@@ -1,0 +1,595 @@
+'use strict';
+// Talking with the steward (3.2.1): what a person wrote is never lost, never goes to somebody else and never answers a
+// question he has not seen; what the steward says arrives with its buttons. The two page modules run as they are, on the
+// small document of lib/page-dom.js; the server is a table of answers.
+const { test, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { install, make, tick } = require('../lib/page-dom');
+const { functionBlock } = require('../lib/source-slice');
+const PUBLIC = path.resolve(__dirname, '../../ruyi-workbench/app/public');
+const load = name => import(pathToFileURL(path.join(PUBLIC, 'js', name)).href);
+const zh = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales/zh-CN.json'), 'utf8'));
+const t = (key, params = {}) => String(zh[key] ?? `[${key}]`).replace(/\{\{(\w+)\}\}/g, (_, name) => params[name] ?? '');
+const VISIT = '2026-12-24T00:00:00.000Z';
+
+let page;   // the world of one test
+beforeEach(async () => {
+  install();
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:,x'; setTimeout(() => this.onload(), 0); } };
+  const shell = make('div', { id: 'stewardShell' }), head = make('div', { id: 'stewardHeader', into: shell });
+  make('button', { id: 'stewardAvatar', into: head });
+  const feed = make('div', { id: 'stewardFeed', into: shell }), box = make('div', { id: 'stewardComposer', into: shell });
+  const input = make('textarea', { id: 'stewardComposerInput', into: box });
+  make('p', { id: 'stewardComposerNote', into: box });
+  make('button', { id: 'stewardNewConversation', into: shell });
+  const calls = [], posts = [], streams = [], opened = [];
+  page = { feed, input, calls, posts, streams, opened, history: [], replies: {}, act: null,
+    note: () => document.getElementById('stewardComposerNote').textContent,
+    tray: () => document.getElementById('stewardAttachTray').textContent,
+    target: () => document.getElementById('stewardTarget').querySelector('.steward-target-label').textContent,
+    rows: () => feed.children.map(row => row.textContent),
+    buttons: (row = feed.lastElementChild) => row.querySelectorAll('.steward-act').map(button => button.textContent),
+    press: (label, within = feed) => within.querySelectorAll('.steward-act').findLast(button => button.textContent === label).click() };
+  const answers = {
+    '/api/steward/visit': () => ({ ok: true, newVisit: false, visit: { startedAt: VISIT }, pending: [], threads: [], digest: { items: [] } }),
+    '/api/sessions': () => ({ ok: true, sessions: [{ id: 'sess_T', title: 'Weekly' }, { id: 'sess_B', title: 'Budget' }] }),
+    '/api/upload': body => ({ ok: true, file: { id: 'f1', name: body.name, size: 3, path: 'x' } }),
+    '/api/steward/act': body => (body.checkAttempt ? { ok: true, window: { serverInstanceId: 's', issuedAt: 1, expiresAt: 2 } }
+      : page.act ? page.act(body) : { ok: true, kind: 'tool', result: { ok: true, sessionId: 'sess_T', channel: 'turn', undoRef: { kind: 'turn', rewindTargetTurnSeq: 3, execution: { serverInstanceId: 's', driverRunId: 'd' } } } }),
+    '/api/steward/reset': () => page.reset,
+    '/api/session/rewind': () => ({ ok: true, filesReverted: [{ path: 'a' }], lastUserText: 'x' }),
+  };
+  page.api = async (url, options = {}) => {
+    const body = options.body ? JSON.parse(options.body) : null, [route, query] = url.split('?');
+    calls.push([route, body]);
+    if (route === '/api/sessions/steward') {
+      const since = decodeURIComponent((query || '').replace('since=', ''));
+      return { ok: true, session: { messages: page.history.filter(message => message.createdAt > since) } };
+    }
+    return answers[route] ? answers[route](body) : { ok: true };
+  };
+  globalThis.fetch = async (_, options) => {
+    posts.push(JSON.parse(options.body));
+    if (page.refuse) return page.refuse();
+    const bytes = new TextEncoder();
+    return { ok: true, body: new ReadableStream({ start(stream) {
+      const send = frame => stream.enqueue(bytes.encode(JSON.stringify(frame) + '\n'));
+      streams.push({ delta: text => send({ type: 'assistant_delta', text }), reply: frame => { send({ type: 'steward_reply', say: 'OK.', why: 'w', acts: [], actions: [], createdAt: new Date().toISOString(), ...frame }); stream.close(); }, cut: () => stream.close() });
+    } }) };
+  };
+  await open();
+});
+// The page is opened: also a second time in one test, as after F5 (the storage of the tab stays).
+async function open() {
+  const [{ createStewardConversation }, { createStewardComposer }] = [await load('steward-conversation.js'), await load('steward-composer.js')];
+  page.feed.replaceChildren(document.getElementById('stewardAvatar'));
+  document.getElementById('stewardHeader').appendChild(document.getElementById('stewardAvatar'));
+  const steward = () => document.documentElement.getAttribute('data-shell-mode') === 'steward';
+  const state = { config: { stewardEnabledV1: true, providers: [{ id: 'p', type: 'openai' }], activeProvider: 'p', onboarding: { completedAt: 'x' } } };
+  document.documentElement.setAttribute('data-shell-mode', 'steward');
+  const conversation = createStewardConversation({ api: page.api, state, t, isStewardMode: steward, openClassicWindow: id => page.opened.push(id) });
+  const composer = createStewardComposer({ api: page.api, state, t, isStewardMode: steward, conversation, isProtectedImage: () => false });
+  conversation.setPickTargetHandler(() => composer.openPicker());
+  conversation.setHandOffDraftHandler(attempt => composer.restoreHandOffDraft(attempt));
+  conversation.setGiveBackHandler?.(words => composer.giveBack(words));
+  composer.bindStewardComposer();
+  conversation.bindStewardConversation();
+  Object.assign(page, { conversation, composer });
+  await tick();
+}
+// What steward-shell.js syncConversation does when the view changes.
+function leave() { document.documentElement.setAttribute('data-shell-mode', 'classic'); page.conversation.resetConversation(); page.composer.resetComposer(); }
+async function back() { document.documentElement.setAttribute('data-shell-mode', 'steward'); page.conversation.syncEngineGate(); page.conversation.ensureVisit(); await tick(); }
+function type(text) { page.input.value = text; page.input.dispatchEvent(new Event('input', { bubbles: true })); }
+async function say(text) { type(text); void page.composer.submit(); await tick(); }
+async function pick(title) {
+  document.getElementById('stewardTarget').click(); await tick();
+  document.getElementById('stewardTargetPicker').children.find(option => option.textContent === title).click();
+}
+const attach = name => page.composer.addFiles([{ name, size: 3 }]);
+const stored = (createdAt, steward) => ({ role: 'assistant', content: '', createdAt, steward: { say: 'Shall I?', why: 'w', actions: [], trigger: { kind: 'user' }, ...steward } });
+const AUTO = { kind: 'tool', tool: 'steward_thread_retry', args: { sessionId: 'sess_T' }, label: 'Run it again', need: 'self_serve_off', primary: true };
+const OPEN = { kind: 'open_thread', sessionId: 'sess_T', label: 'Open Weekly' };
+
+test('words that wait behind a running answer come back into the box when the person has gone to the workbench', async () => {
+  await say('first');
+  await attach('contract.docx');
+  await say('do not forget the contract');
+  assert.equal(page.input.value, '');
+  leave();
+  page.streams[0].reply(); await tick();
+  await back();
+  assert.deepEqual(page.posts.map(post => post.message), ['first'], 'nothing is sent while he is away');
+  assert.equal(page.input.value, 'do not forget the contract');
+  assert.match(page.tray(), /contract\.docx/);
+  assert.equal(page.note(), t('chat.notSent'));
+});
+
+test('"New conversation" gives the waiting words and files back, and says what becomes of the old conversation', async () => {
+  page.reset = { ok: true, startedAt: '2026-12-24T05:00:00.000Z' };
+  await say('first');
+  await attach('contract.docx');
+  await say('do not forget the contract'); await say('and the date');
+  document.getElementById('stewardNewConversation').click(); await tick();
+  assert.equal(page.input.value, 'do not forget the contract\nand the date');
+  assert.match(page.tray(), /contract\.docx/);
+  assert.equal(page.note(), t('chat.notSent'), 'and says that they were not sent');
+  assert.equal(page.rows().length, 1);
+  assert.ok(page.rows()[0].startsWith(t('stewardShell.chat.newConversationDone')));
+  for (const file of ['zh-CN', 'en-US']) assert.match(JSON.parse(fs.readFileSync(path.join(PUBLIC, `locales/${file}.json`), 'utf8'))['stewardShell.chat.newConversationDone'], /还不能|cannot be opened/);
+  void page.composer.submit(); await tick();
+  assert.deepEqual(page.posts.map(post => post.message), ['first', 'do not forget the contract\nand the date'], 'sent when he sends them');
+});
+
+test('when a new conversation cannot be started, the waiting words are in the box and do not stand there as said', async () => {
+  page.reset = { ok: false, error: { code: 'steward.reset_failed', message: 'busy' } };
+  await say('first'); await say('second');
+  document.getElementById('stewardNewConversation').click(); await tick();
+  assert.equal(page.input.value, 'second');
+  assert.ok(!page.rows().some(row => row.includes('second')));
+  assert.match(page.note(), new RegExp(t('stewardShell.chat.newConversationFailed')));
+});
+
+test('"New conversation" gives back a sentence that never reached the steward, with its files, before the ones that wait', async () => {
+  const gone = () => { throw new TypeError('Failed to fetch'); };
+  const refused = async () => ({ ok: false, text: async () => JSON.stringify({ ok: false, error: { code: 'steward.unsupported_engine', message: 'no', params: {} } }) });
+  const byReply = { say: '', error: 'steward.unsupported_engine', message: 'no' };
+  for (const [refuse, reply, startedAt] of [[gone, null, true], [gone, null, false], [refused, null, true], [null, byReply, true], [null, byReply, false]]) {
+    page.reset = startedAt ? { ok: true, startedAt: '2026-12-24T05:00:00.000Z' } : { ok: false, error: { code: 'steward.reset_failed', message: 'busy' } };
+    page.refuse = refuse;
+    await attach('contract.docx'); await say('never delivered');
+    if (reply) { page.streams.at(-1).reply(reply); await tick(); }
+    assert.ok(page.rows().some(row => row.includes('never delivered')));
+    page.refuse = null;
+    await say('is being answered'); await say('waits');
+    document.getElementById('stewardNewConversation').click(); await tick();
+    assert.equal(page.input.value, 'never delivered\nwaits');
+    assert.match(page.tray(), /contract\.docx/);
+    assert.ok(!page.rows().some(row => /never delivered|waits/.test(row)), 'and does not stand there as said');
+    assert.ok(document.getElementById('stewardAvatar'), 'the picture of the steward is still there');
+    const before = page.posts.length;
+    void page.composer.submit(); await tick();
+    assert.deepEqual(page.posts.slice(before).map(post => [post.message, post.attachments.length]), [['never delivered\nwaits', 1]], 'sent once, when he sends it');
+    page.streams.at(-1).reply(); await tick();
+    document.getElementById('stewardNewConversation').click(); await tick();
+    assert.equal(page.input.value, '', 'what was delivered does not come back');
+  }
+});
+
+test('a sentence that is refused before the steward takes it stands there with "Retry", and "New conversation" gives it back', async () => {
+  const refusals = [{ say: '', error: 'storage.read_failed', message: 'steward.json is in use' }, { say: '', error: 'steward.busy', message: 'still busy' },
+    { say: 'The limit of today is reached.', circuit: { kind: 'daily_cost', detail: 'x' } }];
+  for (const refusal of refusals) {
+    page.reset = { ok: true, startedAt: new Date().toISOString() };
+    await attach('contract.docx'); await say('read this first');
+    page.streams.at(-1).reply(refusal); await tick();
+    assert.deepEqual(page.buttons(), [t('stewardShell.chat.retry')], JSON.stringify(refusal));
+    document.getElementById('stewardNewConversation').click(); await tick();
+    assert.equal(page.input.value, 'read this first'); assert.match(page.tray(), /contract\.docx/);
+    const before = page.posts.length;
+    void page.composer.submit(); await tick(); page.streams.at(-1).reply(refusal); await tick();
+    page.press(t('stewardShell.chat.retry')); await tick();
+    assert.deepEqual(page.posts.slice(before).map(post => [post.message, post.attachments.length]), [['read this first', 1], ['read this first', 1]]);
+    page.streams.at(-1).reply(); await tick();
+    document.getElementById('stewardNewConversation').click(); await tick();
+    assert.equal(page.input.value, '', 'what was delivered does not come back');
+    assert.ok(document.getElementById('stewardAvatar'), 'the picture of the steward is still there');
+  }
+});
+
+test('after a look at the workbench a sentence that was not delivered is in the box, but not one that the record holds', async () => {
+  for (const stored of [false, true]) {
+    page.refuse = () => { throw new TypeError('Failed to fetch'); };
+    await say('is it there'); page.refuse = null;
+    if (stored) page.history = [{ role: 'user', content: 'is it there', createdAt: new Date(Date.now() + 5).toISOString() }];
+    leave(); await back();
+    assert.equal(page.input.value, stored ? '' : 'is it there');
+    assert.equal(page.rows().filter(row => row.includes('is it there')).length, stored ? 1 : 0);
+    type('');
+  }
+});
+
+test('a sentence that was sent again, or that the steward had begun to answer, does not come back', async () => {
+  page.reset = { ok: true, startedAt: '2026-12-24T05:00:00.000Z' };
+  page.refuse = () => { throw new TypeError('Failed to fetch'); };
+  await say('once more'); page.refuse = null;
+  page.press(t('stewardShell.chat.retry')); await tick();
+  page.streams.at(-1).reply(); await tick();
+  await say('half an answer');
+  page.streams.at(-1).delta('{"say":"We'); page.streams.at(-1).cut(); await tick();
+  assert.deepEqual(page.buttons(), [t('stewardShell.chat.retry')]);
+  document.getElementById('stewardNewConversation').click(); await tick();
+  assert.equal(page.input.value, '');
+  assert.equal(page.note(), '');
+});
+
+test('"Retry" does nothing while a new conversation is being started, and still works when that failed', async () => {
+  for (const reply of [null, { say: '', error: 'boom', errorClass: 'network_down', message: 'fetch failed' }]) {
+    let finish; page.reset = new Promise(resolve => { finish = resolve; });
+    await say('half an answer');
+    if (reply) page.streams.at(-1).reply(reply); else { page.streams.at(-1).delta('{"say":"We'); page.streams.at(-1).cut(); }
+    await tick();
+    document.getElementById('stewardNewConversation').click(); await tick();
+    const before = page.posts.length;
+    page.press(t('stewardShell.chat.retry')); await tick();
+    assert.equal(page.posts.length, before);
+    finish({ ok: false, error: { code: 'steward.reset_failed', message: 'busy' } }); await tick();
+    page.press(t('stewardShell.chat.retry')); await tick();
+    assert.equal(page.posts.length, before + 1);
+    assert.equal(page.posts.at(-1).message, 'half an answer');
+    page.streams.at(-1).reply(); await tick();
+  }
+});
+
+test('while the box holds a draft for a thread, "New conversation" says that the other words wait for it', async () => {
+  for (const ok of [true, false]) {
+    page.reset = ok ? { ok, startedAt: '2026-12-24T05:00:00.000Z' } : { ok, error: { code: 'steward.reset_failed', message: 'busy' } };
+    await say('first'); await say('second for steward');
+    await pick('Weekly'); type('draft for weekly');
+    document.getElementById('stewardNewConversation').click(); await tick();
+    assert.equal(page.input.value, 'draft for weekly');
+    assert.ok(page.note().endsWith(t('stewardShell.chat.handOffDraftBusy')), page.note());
+    assert.equal(page.note().startsWith(t('stewardShell.chat.newConversationFailed')), !ok);
+    await page.composer.submit(); await tick();
+    assert.equal(page.input.value, 'second for steward');
+    assert.equal(page.note(), t('chat.notSent'));
+    type('');
+  }
+});
+
+test('a waiting sentence that was written as "start something new" comes back as one, unless it is joined with others', async () => {
+  page.reset = { ok: true, startedAt: '2026-12-24T05:00:00.000Z' };
+  const wait = async () => { await say('first'); page.composer.markNewInMission('mission_42'); await say('a new one'); };
+  await wait();
+  document.getElementById('stewardNewConversation').click(); await tick();
+  assert.equal(page.target(), t('stewardShell.compose.targetMissionNew'));
+  await say(page.input.value);
+  assert.deepEqual(page.posts.at(-1), { message: 'a new one', startNew: { missionId: 'mission_42' } });
+  page.streams.at(-1).reply(); await tick();
+  assert.equal(page.target(), t('stewardShell.compose.targetSteward'));
+  await wait(); type('half a sentence');
+  document.getElementById('stewardNewConversation').click(); await tick();
+  assert.equal(page.target(), t('stewardShell.compose.targetSteward'));
+  await say(page.input.value);
+  assert.deepEqual(page.posts.at(-1), { message: 'a new one\nhalf a sentence' });
+  page.streams.at(-1).reply(); await tick();
+  await wait(); await pick('Weekly'); type('for weekly');
+  document.getElementById('stewardNewConversation').click(); await tick();
+  await page.composer.submit(); await tick();
+  assert.deepEqual([page.input.value, page.target()], ['a new one', t('stewardShell.compose.targetMissionNew')], 'also after the draft for a thread');
+});
+
+test('they stand before what is in the box already, and never slip into a draft for a thread', async () => {
+  await say('first'); await say('second'); await say('third');
+  await pick('Weekly');
+  type('for the weekly report');
+  leave();
+  page.streams[0].reply(); await tick();
+  await back();
+  assert.equal(page.input.value, 'for the weekly report', 'the draft for the thread is not touched');
+  assert.match(page.target(), /Weekly/);
+  await page.composer.submit(); await tick();
+  assert.equal(page.calls.findLast(([route]) => route === '/api/steward/act')[1].act.args.message, 'for the weekly report');
+  assert.equal(page.input.value, 'second\nthird', 'then they come, for the steward');
+  assert.equal(page.target(), t('stewardShell.compose.targetSteward'));
+});
+
+test('a look at the workbench keeps the draft whole: words, thread and files, also a file on its way', async () => {
+  await pick('Weekly');
+  await attach('numbers.xlsx');
+  type('shorten paragraph 2');
+  const upload = attach('more.xlsx');
+  leave(); await upload; await back();
+  assert.equal(page.input.value, 'shorten paragraph 2');
+  assert.match(page.target(), /Weekly/);
+  assert.match(page.tray(), /numbers\.xlsx.*more\.xlsx/);
+  await page.composer.submit(); await tick();
+  const { act } = page.calls.findLast(([route]) => route === '/api/steward/act')[1];
+  assert.equal(act.args.sessionId, 'sess_T');
+  assert.equal(act.args.attachments.length, 2);
+  assert.equal(page.posts.length, 0, 'not to the steward');
+});
+
+test('without words and files a look at the workbench still lets go of the thread', async () => {
+  await pick('Weekly');
+  leave(); await back();
+  assert.equal(page.target(), t('stewardShell.compose.targetSteward'));
+});
+
+test('undo gives the words and the files back, for another thread', async () => {
+  await pick('Weekly'); await attach('numbers.xlsx');
+  await say('shorten paragraph 2');
+  page.press(t('stewardShell.chat.undo')); await tick();
+  assert.equal(page.input.value, 'shorten paragraph 2');
+  assert.match(page.tray(), /numbers\.xlsx/);
+  assert.equal(page.target(), t('stewardShell.compose.targetSteward'), 'no longer for the thread it was taken from');
+  document.getElementById('stewardTargetPicker').children.find(option => option.textContent === 'Budget').click();
+  await page.composer.submit(); await tick();
+  const { act } = page.calls.findLast(([route]) => route === '/api/steward/act')[1];
+  assert.equal(act.args.sessionId, 'sess_B');
+  assert.equal(act.args.message, 'shorten paragraph 2');
+  assert.equal(act.args.attachments[0].name, 'numbers.xlsx');
+});
+
+test('undo while a draft for another thread is in the box: the words wait, and nobody is asked where the draft should go', async () => {
+  await pick('Weekly'); await say('first sentence for Weekly');
+  await pick('Budget'); type('draft for Budget');
+  page.press(t('stewardShell.chat.undo')); await tick();
+  assert.equal(page.input.value, 'draft for Budget');
+  assert.equal(document.getElementById('stewardTargetPicker').hidden, true, 'no list: it would give the draft to somebody else');
+  assert.ok(!page.rows().some(row => row.includes(t('stewardShell.chat.whoInstead'))));
+  assert.equal(page.note(), t('stewardShell.chat.handOffDraftBusy'), 'and it says that something waits');
+  await page.composer.submit(); await tick();
+  const { act } = page.calls.findLast(([route]) => route === '/api/steward/act')[1];
+  assert.deepEqual([act.args.sessionId, act.args.message], ['sess_B', 'draft for Budget']);
+  assert.equal(page.input.value, 'first sentence for Weekly', 'then the words come');
+});
+
+test('undo when another thread was picked and nothing is written yet: the words come at once, for that thread', async () => {
+  await pick('Weekly'); await say('shorten paragraph 2');
+  await pick('Budget');
+  page.press(t('stewardShell.chat.undo')); await tick();
+  assert.equal(page.input.value, 'shorten paragraph 2');
+  assert.match(page.target(), /Budget/);
+  assert.equal(document.getElementById('stewardTargetPicker').hidden, false);
+  await page.composer.submit(); await tick();
+  assert.equal(page.calls.findLast(([route]) => route === '/api/steward/act')[1].act.args.sessionId, 'sess_B');
+});
+
+test('after the ten seconds taking it back asks first, because an answer may be there by now', async context => {
+  context.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-12-24T03:00:00Z') });
+  await pick('Weekly'); await say('shorten paragraph 2');
+  context.mock.timers.tick(10000);
+  const rewinds = () => page.calls.filter(([route]) => route === '/api/session/rewind').length;
+  const answer = async which => { page.press(t('stewardShell.chat.switchTarget')); await tick(); const panel = document.querySelector('.confirm-panel'); assert.ok(panel, 'it asks'); panel.querySelector(`[data-confirm="${which}"]`).click(); await tick(); };
+  await answer('cancel');
+  assert.equal(rewinds(), 0, 'no is no');
+  await answer('ok');
+  assert.equal(rewinds(), 1);
+  assert.equal(page.input.value, 'shorten paragraph 2');
+});
+
+test('it asks also when the ten seconds were never counted to the end: another hand-over, a look at the workbench', async context => {
+  context.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-12-24T03:00:00Z') });
+  const rewinds = () => page.calls.filter(([route]) => route === '/api/session/rewind').length;
+  await pick('Weekly'); await say('first');
+  const first = page.feed.lastElementChild;
+  context.mock.timers.tick(4000);
+  await pick('Budget'); await say('second');
+  const second = page.feed.lastElementChild;
+  page.conversation.resetConversation();
+  context.mock.timers.tick(20 * 60000);
+  for (const row of [first, second]) {
+    row.querySelector('.steward-act').click(); await tick();
+    const panel = document.querySelector('.confirm-panel');
+    assert.ok(panel, 'it asks');
+    assert.equal(rewinds(), 0);
+    panel.querySelector('[data-confirm="cancel"]').click(); await tick();
+  }
+  await pick('Weekly'); await say('third');
+  context.mock.timers.tick(4000);
+  page.feed.lastElementChild.querySelector('.steward-act').click(); await tick();
+  assert.equal(rewinds(), 1, 'within the ten seconds nothing is asked');
+});
+
+test('typed words say which questions the page showed; refused ones stay and say why', async () => {
+  const { questions } = await load('thread-say.js');
+  const shown = questions.shown;
+  let looked = 0;
+  questions.shown = id => (id === 'sess_T' ? ['q_seen'] : []);
+  questions.look = () => { looked++; };
+  try {
+    const sent = [];
+    page.act = body => { sent.push(body.act); return { ok: true, kind: 'tool', executed: false, result: { ok: false, error: 'thread.waits_answer', message: 'x', channel: 'answer', questionId: 'q_new' } }; };
+    await pick('Weekly'); await say('fine, go on');
+    assert.equal(sent[0].typed, true);
+    assert.deepEqual(sent[0].asked, ['q_seen']);
+    const row = page.feed.lastElementChild;
+    assert.ok(row.textContent.includes(t('error.code.threadWaitsAnswer')), row.textContent);
+    assert.ok(!row.textContent.includes(t('stewardShell.chat.handedOff', { title: 'Weekly' })));
+    assert.equal(looked, 1, 'the question is brought onto the page');
+    page.press(t('stewardShell.chat.openThread'), row);
+    assert.deepEqual(page.opened, ['sess_T']);
+    page.press(t('stewardShell.chat.handOffRetry'), row); await tick();
+    assert.deepEqual(sent[1].asked, ['q_seen', 'q_new'], 'now he knows of the question: the same words may answer it');
+    page.press(t('stewardShell.chat.handOffRestore'), row);
+    assert.equal(page.input.value, 'fine, go on');
+    await page.composer.submit(); await tick();
+    assert.ok(sent[2].asked.includes('q_new'), 'put back into the box and sent from there it is the same');
+  } finally { questions.shown = shown; }
+});
+
+test('refused words that are put back into the box after a look at the thread answer it, but no question that came since', async () => {
+  const { questions } = await load('thread-say.js'), { shown, look } = questions;
+  // The rule of interaction-prompts.js: a question counts when it stood on the page before the words were begun.
+  const stood = [];
+  questions.shown = (id, begun) => stood.filter(([thread, , since]) => thread === id && begun - since > 800).map(([, question]) => question);
+  questions.look = () => {};
+  try {
+    let open = 'q_1';
+    page.act = body => (body.act.asked.includes(open) ? { ok: true, kind: 'tool', result: { ok: true, sessionId: 'sess_T', channel: 'answer', undoRef: { kind: 'none' } } }
+      : { ok: true, kind: 'tool', result: { ok: false, error: 'thread.waits_answer', message: 'x', channel: 'answer', questionId: open } });
+    const waits = () => page.feed.lastElementChild.textContent.includes(t('error.code.threadWaitsAnswer'));
+    const again = async () => { page.press(t('stewardShell.chat.handOffRestore')); await page.composer.submit(); await tick(); };
+    await pick('Weekly'); await say('fine, go on');
+    assert.ok(waits());
+    leave(); await back();                       // "Open this thread" is a look at the workbench
+    stood.push(['sess_T', 'q_1', Date.now() - 60000]);
+    open = 'q_2'; stood.push(['sess_T', 'q_2', Date.now() - 60000]);
+    await again();
+    assert.ok(waits(), 'the words are older than this question');
+    await again();
+    assert.ok(!waits(), 'now he has been told of it, too');
+    assert.equal(page.feed.lastElementChild.querySelector('.steward-say').textContent.startsWith(t('stewardShell.chat.handedOff', { title: 'Weekly' })), true);
+  } finally { Object.assign(questions, { shown, look }); }
+});
+
+test('"+ Thread" and "Start a task" reach the steward with the sentence', async () => {
+  page.composer.markNewInMission('mission_42');
+  await say('also check the prices');
+  assert.deepEqual(page.posts[0], { message: 'also check the prices', startNew: { missionId: 'mission_42' } });
+  page.streams[0].reply(); await tick();
+  await say('and a plain one');
+  assert.deepEqual(page.posts[1], { message: 'and a plain one' }, 'only for the one sentence');
+  page.streams[1].reply(); await tick();
+  page.composer.markNewInMission('');
+  await say('something else');
+  assert.deepEqual(page.posts[2], { message: 'something else', startNew: { missionId: '' } });
+  assert.equal(page.target(), t('stewardShell.compose.targetSteward'));
+  await say('written while it still answers');
+  page.streams[2].reply(); await tick();
+  assert.deepEqual(page.posts[3], { message: 'written while it still answers' }, 'also not for the sentence that waits behind it');
+});
+
+test('what the model could not answer is sent again whole: with its files and with "+ Thread"', async () => {
+  page.composer.markNewInMission('mission_42');
+  await attach('prices.xlsx');
+  await say('also check the prices');
+  page.streams[0].reply({ say: '', error: 'boom', errorClass: 'network_down', message: 'fetch failed' }); await tick();
+  page.press(t('stewardShell.chat.retry')); await tick();
+  assert.equal(page.posts[0].attachments[0].name, 'prices.xlsx');
+  assert.deepEqual(page.posts[1], page.posts[0]);
+});
+
+test('when the steward speaks first, its suggestion comes with the button and the reason', async () => {
+  page.history.push(stored('2026-12-24T01:00:00.000Z', { acts: [OPEN, AUTO, { kind: 'dismiss', label: 'Not now' }], trigger: { kind: 'inbox' } }));
+  await page.conversation.appendSince('');
+  assert.deepEqual(page.buttons(), ['Open Weekly', 'Run it again']);
+  assert.equal(page.feed.lastElementChild.querySelectorAll('.steward-act-need').length, 1);
+});
+
+test('a suggestion that was not pressed keeps its button after a look at the workbench and after a reload; a pressed one does not come back', async () => {
+  const at = '2026-12-24T01:00:00.000Z';
+  const RENAME = { kind: 'tool', tool: 'steward_thread_rename', args: { sessionId: 'sess_T', title: 'New' }, label: 'Rename it' };
+  await say('and now?');
+  page.streams[0].reply({ createdAt: at, acts: [OPEN, AUTO, RENAME] }); await tick();
+  page.history.push(stored(at, { acts: [OPEN, AUTO, RENAME] }));
+  leave(); await back();
+  assert.deepEqual(page.buttons(), ['Open Weekly', 'Run it again', 'Rename it']);
+  page.press('Run it again'); await tick();
+  leave(); await back();
+  assert.deepEqual(page.buttons(), ['Open Weekly', 'Rename it']);
+  await open();
+  assert.deepEqual(page.buttons(), ['Open Weekly', 'Rename it'], 'after F5');
+  // A press that got no clear answer may have worked: it is not offered a second time.
+  page.act = () => { throw new Error('network'); };
+  page.press('Rename it'); await tick();
+  leave(); await back();
+  assert.deepEqual(page.buttons(), ['Open Weekly']);
+});
+
+test('what was pressed in another window is not done a second time here', async () => {
+  const at = '2026-12-24T01:00:00.000Z', NEW = { kind: 'tool', tool: 'steward_thread_new', args: { title: 'Prices' }, label: 'Open a thread for it' };
+  page.history.push(stored(at, { acts: [OPEN, AUTO, NEW] }));
+  const elsewhere = async () => { localStorage.removeItem('wcw.stewardPressedActs'); leave(); await back(); localStorage.setItem('wcw.stewardPressedActs', JSON.stringify({ [at]: [1] })); };   // "Run it again", in the other window
+  const sent = () => page.calls.filter(([route, body]) => route === '/api/steward/act' && body.act).map(([, body]) => body.act.label);
+  await elsewhere();
+  page.press('Run it again'); await tick();
+  assert.deepEqual(sent(), []);
+  assert.ok(page.feed.lastElementChild.textContent.includes(t('stewardShell.chat.errHandled')));
+  await elsewhere();
+  page.press('Open a thread for it'); await tick();
+  assert.deepEqual(sent(), ['Open a thread for it'], 'the others still work');
+  leave(); await back();
+  assert.deepEqual(page.buttons(), ['Open Weekly'], 'and neither comes back');
+});
+
+test('"not now" is an answer: the suggestion it belongs to does not come back', async () => {
+  const at = '2026-12-24T01:00:00.000Z', acts = [AUTO, { kind: 'dismiss', label: 'Not now' }];
+  await say('and now?');
+  page.streams[0].reply({ createdAt: at, acts }); await tick();
+  page.history.push(stored(at, { acts }));
+  page.press('Not now'); await tick();
+  leave(); await back();
+  assert.deepEqual(page.buttons(), []);
+});
+
+test('without a place to remember what was pressed, only the way to the thread is drawn again', async () => {
+  globalThis.localStorage.getItem = () => { throw new Error('blocked'); };
+  page.history.push(stored('2026-12-24T01:00:00.000Z', { acts: [OPEN, AUTO] }));
+  leave(); await back();
+  assert.deepEqual(page.buttons(), ['Open Weekly']);
+});
+
+test('the end of an answer, its buttons too, is in sight; a person who reads further up stays there', async () => {
+  const { feed } = page, end = () => feed.scrollHeight - feed.clientHeight;
+  for (let i = 0; i < 12; i++) page.conversation.appendSteward('line ' + i, '');
+  await say('go on');
+  assert.equal(feed.scrollTop, end());
+  page.streams[0].delta('{"say":"A long'); await tick();
+  assert.equal(feed.scrollTop, end(), 'follows while he is at the end');
+  page.streams[0].reply({ acts: [OPEN, AUTO] }); await tick();
+  assert.equal(feed.scrollTop, end(), 'and shows the buttons');
+  await say('and more');
+  page.streams[1].delta('{"say":"A long'); await tick();
+  feed.scrollTop = 40; await tick(1);
+  page.streams[1].delta(' answer'); await tick();
+  assert.equal(feed.scrollTop, 40, 'he reads further up');
+  page.streams[1].reply({ acts: [AUTO] }); await tick();
+  assert.equal(feed.scrollTop, 40);
+});
+
+test('who has not scrolled is at the end, also when the box he types in grows and the conversation gets lower', async () => {
+  const { feed } = page, end = () => feed.scrollHeight - feed.clientHeight;
+  for (let i = 0; i < 12; i++) page.conversation.appendSteward('line ' + i, '');
+  await say('go on');
+  feed.clientHeight = 120;   // a pasted paragraph
+  page.streams[0].delta('{"say":"A long'); await tick();
+  assert.equal(feed.scrollTop, end(), 'the text is followed');
+  feed.clientHeight = 60;
+  page.streams[0].reply({ acts: [OPEN, AUTO] }); await tick();
+  assert.equal(feed.scrollTop, end(), 'and the buttons');
+  feed.clientHeight = 200;
+  await say('and more');
+  page.streams[1].delta('{"say":"A long'); await tick();
+  const place = feed.scrollTop - 12;
+  feed.scrollTop = place; await tick(1);
+  page.streams[1].delta(' answer'); await tick();
+  assert.equal(feed.scrollTop, place, 'a slow move up is a move up');
+  feed.scrollTop = end(); await tick(1);
+  page.streams[1].reply({ acts: [AUTO] }); await tick();
+  assert.equal(feed.scrollTop, end(), 'back at the end he is followed again');
+  await say('and the rest');
+  page.streams[2].delta('{"say":"A long'); await tick();
+  feed.clientHeight = 0;     // a look at the workbench while it writes; app-frame.js puts the old place back
+  page.streams[2].delta(' answer'); await tick();
+  for (let i = 0; i < 5; i++) make('p', { into: feed.lastElementChild });   // the new lines
+  feed.clientHeight = 200; feed.dispatchEvent(new Event('scroll'));
+  assert.ok(feed.scrollTop < end() - 40);
+  page.streams[2].delta(' and more'); await tick();
+  assert.equal(feed.scrollTop, end(), 'he did not scroll, so the text is followed after it');
+});
+
+test('the end is in sight after a hand-over with its Undo, and after answers that are drawn from the record', async () => {
+  const { feed } = page, end = () => feed.scrollHeight - feed.clientHeight;
+  for (let i = 0; i < 12; i++) page.conversation.appendSteward('line ' + i, '');
+  await pick('Weekly'); await say('shorten paragraph 2');
+  assert.ok(page.buttons().includes(t('stewardShell.chat.undo')));
+  assert.ok(end() - feed.scrollTop <= 20, 'only the ring inside the button came later');
+  page.history.push(stored('2026-12-24T01:00:00.000Z', { acts: [OPEN, AUTO], trigger: { kind: 'inbox' } }));
+  await page.conversation.appendSince(''); await tick();
+  assert.deepEqual(page.buttons(), ['Open Weekly', 'Run it again']);
+  assert.equal(feed.scrollTop, end());
+});
+
+// The poll of steward-shell.js alone: the module around it builds the whole view.
+async function poll(replies, streaming = false) {
+  const source = fs.readFileSync(path.join(PUBLIC, 'js/steward-shell.js'), 'utf8'), drawn = [];
+  const run = new Function('api', 'conversation', `const settings = { setStopped() {} }, isStewardMode = () => true, boardNeedsYouCount = () => 0, setPresenceInputs = () => {}, nudgeAvatar = () => {};
+    let lastReplyAt = '', lastStateAt = 0; ${functionBlock(source, 'pollStewardState')} return pollStewardState;`)(
+    async () => ({ stopped: false, inflight: '', lastReply: replies.shift() }),
+    { conversationGeneration: () => 1, resetInProgress: () => false, streaming: () => streaming, appendSince: async () => { drawn.push('drawn'); } });
+  while (replies.length) { run(); await tick(1); }
+  return drawn.length;
+}
+test('an answer to a sentence of another window, or from before a reload, is drawn; one of this page is not drawn twice', async () => {
+  const old = { at: '2026-12-24T01:00:00Z', trigger: 'user' }, fresh = { at: '2026-12-24T02:00:00Z', trigger: 'user' };
+  assert.equal(await poll([old, old]), 0, 'what was there before belongs to the visit');
+  assert.equal(await poll([old, fresh]), 1);
+  assert.equal(await poll([null, fresh]), 1, 'also the first answer since Ruyi was started');
+  assert.equal(await poll([null, { ...fresh, trigger: 'inbox' }]), 1);
+  assert.equal(await poll([old, fresh], true), 0, 'this page is drawing it itself');
+});

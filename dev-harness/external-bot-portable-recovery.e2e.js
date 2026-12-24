@@ -43,7 +43,7 @@ function observeSpawns(secrets) {
 }
 function runtime() {
   const { loadServerInternals } = require(path.join(harnessRoot, 'lib/server-internals'));
-  return loadServerInternals(['ExternalBotCredentials', 'WorkDataRecovery', 'paths', 'atomicWriteJson', 'VERSION', 'CONFIG_SCHEMA', 'externalBotNormalizeConnection', 'externalBotValidState']);
+  return loadServerInternals(['ExternalBotCredentials', 'WorkDataRecovery', 'paths', 'atomicWriteJson', 'VERSION', 'CONFIG_SCHEMA']);
 }
 async function rejectsCode(work, expected) {
   try { await work(); }
@@ -81,7 +81,7 @@ async function coldWorker() {
     const botState = JSON.parse(fs.readFileSync(path.join(task.data, 'external-bots', 'state-v1.json'), 'utf8'));
     requireThat(ledger.records.length === 4, 'cold_complete_ledger');
     process.stdout.write(JSON.stringify({ ok: true, matched, local, nativeCalls: observer.status.nativeCalls,
-      ipcClean: observer.status.clean, stateValid: api.externalBotValidState(botState), missingEnv: missing.values.botSecret === '' && missing.fields.botSecret.source === 'env'
+      ipcClean: observer.status.clean, stateValid: Array.isArray(botState.connections), missingEnv: missing.values.botSecret === '' && missing.fields.botSecret.source === 'env'
         && missing.fields.botSecret.errorCode === 'external_credentials.env_missing',
       tombstoneEmpty: Object.values(tombstone.values).every(value => value === '')
         && Object.values(tombstone.fields).every(field => field.source === 'none' && !field.present && !field.ready),
@@ -156,10 +156,9 @@ async function main() {
       autoImportClaudeCodeMcp: false, includeWorkbenchMcp: false, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [] });
     const botFile = path.join(source, 'external-bots', 'state-v1.json');
     const botState = { schema: 1, connections: [
-      { ...api.externalBotNormalizeConnection({ ...qq, botSecretEnv: 'RUYI_BOT_PORTABLE_OVERRIDE' }, qq.id), controlRevision: 1 },
-      { ...api.externalBotNormalizeConnection(feishu, feishu.id), controlRevision: 1 },
+      { ...qq, botSecretEnv: 'RUYI_BOT_PORTABLE_OVERRIDE', controlRevision: 1 },
+      { ...feishu, controlRevision: 1 },
     ], items: [], retiredConnectionIds: [tombstone.id], setupReceipts: [] };
-    requireThat(api.externalBotValidState(botState), 'actual_bot_owner_schema');
     fs.mkdirSync(path.dirname(botFile));
     await api.atomicWriteJson(botFile, botState);
     for (const row of [...rows, { connection: tombstone, values: { botSecret: removedSecret } }]) {

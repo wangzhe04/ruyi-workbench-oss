@@ -58,7 +58,6 @@ const ProxyModelHooks = {};
 const DeliveryHooks = {};
 const MediaImageHooks = {};
 const RuyiHyperLink = {};
-const ExternalBotHooks = {};
 const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};
 const DataBackupHooks = {}; // 3.2: 13bp (backup, restore, moving) → 13 routes, 13ax closing, 14 start
@@ -405,6 +404,13 @@ function externalRoot() {
   return isPkg() ? path.dirname(process.execPath) : appRoot();
 }
 
+// True only in a checkout of the source, where the repository around ruyi-workbench/ belongs to the program. An unpacked release ends at its
+// own folder. The script that builds the packages is in every checkout and in no package. runtime/node/node.exe is not the sign, because
+// RuyiDesktop.exe also starts a release without that file, with the Node on PATH.
+function isSourceCheckout() {
+  return !isPkg() && fs.existsSync(path.join(appRoot(), 'tools', 'package-offline.ps1'));
+}
+
 // A Full offline release ships one verified CPython beside ACC. ACC already starts that interpreter
 // by absolute path, but ordinary task commands (`python ...`) inherit the server PATH. Without this
 // bridge a clean intranet machine either reports Python missing or falls through to an unrelated
@@ -561,24 +567,6 @@ function runKeyedChain(chains, key, work) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.track) WorkDataMaintenanceHooks.track(current, key);
   current.then(() => {}, () => {}).then(() => { if (chains.get(key) === current) chains.delete(key); });
   return current;
-}
-
-// 分离式外部启动(打开文件/网址/编辑器/资源管理器)的共用入口。病根:cp.spawn 找不到程序、没权限、被策略拦
-// (ENOENT / EACCES / EPERM)时【不】同步抛出,而是稍后在 ChildProcess 上发 'error' 事件;裸写
-// spawn(...).unref() 没有监听者,这个事件就成了 uncaughtException,startServerInner 的兜底会 process.exit(1)
-// —— 一次「打开」失败(注册表里残留的默认浏览器路径、卸掉的编辑器、被 AppLocker 拦的 explorer.exe)带走整个
-// 工作台:在飞回合、MCP 子进程、待决权限全丢,而工具先前已经回了「opened」。
-// 这里先挂 'error' 监听再 unref,并以 promise 交回启动结果:'spawn' 事件 → { ok:true },'error' → { ok:false, error }。
-// 同步抛出(参数非法)照旧同步抛给调用方,与原来 try { spawn().unref() } catch 的语义一致;成功路径的参数、
-// detached/stdio/windowsHide 全由调用方原样传入,行为不变。不关心结果的调用方可以不 await(错误已被吸收)。
-function spawnDetachedChecked(command, args, options) {
-  const child = cp.spawn(command, args || [], options);
-  const started = new Promise(resolve => {
-    child.on('error', error => resolve({ ok: false, error: (error && error.message) || String(error), code: (error && error.code) || null }));
-    child.once('spawn', () => resolve({ ok: true, pid: child.pid }));
-  });
-  child.unref();
-  return started;
 }
 
 // 路径段解码:decodeURIComponent 遇到坏的百分号编码(如 `%zz`)会抛 URIError,落到顶层就是 500 + http_unhandled。
@@ -1402,6 +1390,20 @@ async function forEachUsageRow(lowerMs, fn, opts = {}) {
       fn(view);
     }
   }
+}
+// What today cost, each currency by itself: amounts of two currencies are never added up. A daily limit is a plain number, and any one
+// currency can reach it, so the answer is the currency with the largest sum. Plan-based amounts do not count (costTrusted).
+async function usageTodayCost(keep) {
+  const now = Date.now(), today = usageDayKey(now), dayKeyOf = usageDayKeyMemo(), sums = new Map();
+  // 性能批 P1:只有今天的行会被计入,下界取本地今天 0 点 —— 旧月份整份跳过,结果与整读逐条判日相同。
+  await forEachUsageRow(usageRangeLowerMs('today', now), row => {
+    if (!row || (keep && !keep(row)) || dayKeyOf(row.tsMs) !== today || row.costTrusted === false) return;
+    const value = Number(row.cost), currency = row.currency || '';
+    if (Number.isFinite(value)) sums.set(currency, (sums.get(currency) || 0) + value);
+  });
+  let top = { cost: 0, currency: '' };
+  for (const [currency, sum] of sums) if (sum > top.cost) top = { cost: Math.round(sum * 1e6) / 1e6, currency };
+  return top;
 }
 // 视图:字段在构造时一次定形(defineProperty 之后再挂字段会让 V8 把对象降成字典模式,每行十几次读写全变慢);
 // ts 走原型上的 getter,按需拼规范串。tsRaw:只有原值不是 toISOString 规范写法时才有值(回退路径下恒为原值)——

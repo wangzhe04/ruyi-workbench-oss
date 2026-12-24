@@ -355,6 +355,34 @@ export function followSemanticRuntimeStatus({ fetchStatus, getConfig, setRuntime
   return { visit, fetches: () => fetches };
 }
 
+// Under the two capability switches: the component entry of Claude Code that Ruyi wrote while one of them was off lacks tools
+// (server: claudeDesktopEntryGap). One sentence and one button; without a click nothing is written. Asked anew on every visit of the page
+// and after a switch was turned; an answer that comes late to a newer question is dropped.
+let componentEntryAsk = 0;
+export async function showComponentEntryGap({ doc = document, t, tCount, api, toast, errText = String }) {
+  const mine = ++componentEntryAsk, host = () => doc.getElementById('setcatToolGates');
+  let missing = [];
+  try { missing = (await api('/api/mcp/claude-component')).missing || []; } catch { /* the line is an extra: no answer, no line */ }
+  if (mine !== componentEntryAsk || !host()) return;
+  doc.getElementById('componentEntryGap')?.remove();
+  if (!missing.length) return;
+  const row = make(doc, 'div', 'setcat-row'), text = make(doc, 'div', 'setcat-text'), cell = make(doc, 'div', 'setcat-control');
+  row.id = 'componentEntryGap';
+  text.appendChild(make(doc, 'p', 'setcat-hint', tCount('settings.componentEntry.missing', missing.length, { names: missing.slice(0, 3).join(', ') + (missing.length > 3 ? ' …' : '') })));
+  const button = make(doc, 'button', 'secondary', t('settings.componentEntry.write'));
+  button.type = 'button';
+  button.title = missing.join(', ');
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try { if ((await api('/api/mcp/claude-component', { method: 'POST', body: '{}' })).written) toast(t('settings.componentEntry.done')); }
+    catch (error) { toast(errText(error), 'err'); }
+    await showComponentEntryGap({ doc, t, tCount, api, toast, errText });
+  });
+  cell.appendChild(button);
+  row.append(text, cell);
+  host().appendChild(row);
+}
+
 export function catalogDependencyMet(field, config) {
   if (!field.dependsOn) return true;
   const dep = catalogFields().find(f => f.key === field.dependsOn.key);
@@ -575,7 +603,7 @@ function renderAllowRules(doc, field, t, config, onSave) {
     revoke.addEventListener('click', () => {
       const next = { ...rules };
       delete next[name];
-      void onSave(field, next);
+      void onSave(field, next, rules);
     });
     item.appendChild(revoke);
     list.appendChild(item);
@@ -610,14 +638,14 @@ function renderTierMap(doc, field, t, config, onSave) {
       item.appendChild(make(doc, 'code', 'setcat-tier-tool', name));
       const select = tierSelect(doc, t, tiers[name]);
       select.setAttribute('aria-label', t('settings.catalog.tierMap.tierLabel', { tool: name }));
-      select.addEventListener('change', () => { void onSave(field, { ...tiers, [name]: select.value }); });
+      select.addEventListener('change', () => { void onSave(field, { ...tiers, [name]: select.value }, tiers); });
       item.appendChild(select);
       const remove = make(doc, 'button', 'setcat-chip-btn', t('settings.catalog.tierMap.remove'));
       remove.type = 'button';
       remove.addEventListener('click', () => {
         const next = { ...tiers };
         delete next[name];
-        void onSave(field, next);
+        void onSave(field, next, tiers);
       });
       item.appendChild(remove);
       list.appendChild(item);
@@ -637,7 +665,7 @@ function renderTierMap(doc, field, t, config, onSave) {
     const name = nameInput.value.trim();
     if (!name) { nameInput.focus(); return; }
     nameInput.value = '';
-    void onSave(field, { ...tiers, [name]: select.value });
+    void onSave(field, { ...tiers, [name]: select.value }, tiers);
   });
   add.append(nameInput, select, button);
   host.appendChild(add);

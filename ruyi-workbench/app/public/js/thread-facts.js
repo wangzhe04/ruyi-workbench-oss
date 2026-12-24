@@ -25,28 +25,6 @@ export function dockToneForMissionState(value, { settleDone = false } = {}) {
   return 'quiet';
 }
 
-// 任务卡的重绘签名（原住 preview-dock-home.js:7）。116-3 A4：签名要覆盖【卡片真的画出来的每一样
-// 事实】。117h 第 0 步给 /api/missions 的行加了 missionTitle / goal / acceptanceItems（事项容器直出），
-// 而 acceptance.done/total 早就在画了 —— 它们都不在旧签名里。改事项标题、改目标、勾一条验收项时
-// updatedAt 不一定动（容器与会话是两份文件），签名不变 → 整块不重绘，用户看到的还是旧标题/旧进度。
-export function missionCardSignature(card, ui = {}) {
-  const pending = card && card.pending;
-  const acceptance = (card && card.acceptance) || {};
-  return [
-    card && card.missionId,
-    card && card.updatedAt,
-    (card && card.runCount) || 0,
-    card && card.activeTurn || '',
-    !!(card && card.mission && card.mission.done),
-    pending ? (pending.permissions || 0) + ':' + (pending.questions || 0) + ':' + (pending.plans || 0) + ':' + (pending.pool || 0) : '',
-    (card && card.missionTitle) || '',
-    (card && card.goal) || '',
-    (Number(acceptance.done) || 0) + '/' + (Number(acceptance.total) || 0),
-    ui.pinned ? 1 : 0,
-    ui.archived ? 1 : 0,
-  ].join('|');
-}
-
 // 验收进度。有详情快照就以快照的 acceptance 为准（容器直出的整表），否则退回卡片账本的里程碑计数。
 // 124-P1：快照自此带 acceptance.merged（会话账本里程碑 ＋ 事项容器里那些不与账本重文案的验收项，
 // 判据单点在服务端 buildMissionAcceptanceProjection）。有它就用它 —— 界面上画的是哪几条，a/b 就该数
@@ -292,7 +270,7 @@ export function stewardWaitText(wait, translate) {
     if (!axis) return label;   // 没有结构化字段 → 老服务端
     const show = value => { const n = num(value); return Number.isFinite(n) ? n : '?'; };
     return translate(axis === 'cost_per_day' ? 'stewardShell.wait.budgetCost' : 'stewardShell.wait.budgetTurns',
-      { spent: show(wait.spent), limit: show(wait.limit) });
+      { spent: [show(wait.spent), wait.currency].filter(part => part != null && part !== '').join(' '), limit: show(wait.limit) });
   }
   if (reason === 'slot') {
     const ahead = num(wait.ahead);

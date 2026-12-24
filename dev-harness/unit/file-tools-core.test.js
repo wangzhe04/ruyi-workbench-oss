@@ -160,7 +160,7 @@ describe('单文件工具优化批(files-core)', () => {
     const emoji = await tc('file_write', { path: fg, content: '中文 \u{1F600}\n' }, ws);
     assert.equal(emoji.ok, true, JSON.stringify(emoji));
     assert.equal(new TextDecoder('gb18030').decode(fs.readFileSync(fg)), '中文 \u{1F600}\n');
-    fs.writeFileSync(fg, before);
+    fs.writeFileSync(fg, before); assert.equal((await tc('file_read', { path: fg }, ws, 'sess_core_file_write')).ok, true);   // 从外面换过的文件要先读过才许整份覆写
     const bad = await tc('file_write', { path: fg, content: 'x\ud800y' }, ws);
     assert.equal(bad.ok, false);
     assert.equal(bad.code, 'unencodable');

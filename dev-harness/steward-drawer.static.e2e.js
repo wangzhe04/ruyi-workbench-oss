@@ -483,7 +483,7 @@ ok(typeof mod.liveTailSentences === 'function'
   && mod.liveTailSentences('一。二。三。四。') === '二。三。四。'
   && mod.lastSaySentences('一。二。三。四。') === '一。二。三。',
   'J3 活回合取【末尾】≤3 句、落盘原话取【开头】≤3 句（两个导出纯函数，切句判据同一张标点表）');
-ok(/liveTail = \(sessionRes\.liveTail && typeof sessionRes\.liveTail === 'object'\) \? sessionRes\.liveTail : null;/.test(drawer)
+ok(/liveTail = withHeard\(\(sessionRes\.liveTail && typeof sessionRes\.liveTail === 'object'\) \? sessionRes\.liveTail : null\);/.test(drawer)
   && count(drawerCode, /\/api\/sessions\//g) === 1,
   `J3b liveTail 从既有那一发 GET /api/sessions/:id 的信封里读，零新请求（实测 /api/sessions/ 出现 ${count(drawerCode, /\/api\/sessions\//g)} 次）`);
 ok(/const streaming = Boolean\(liveTail\) && Boolean\(tailText\);/.test(drawer)

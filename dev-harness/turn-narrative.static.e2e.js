@@ -84,7 +84,8 @@ ok(/function revealNarrativeTarget\(/.test(app)
   && /target\.focus\(\{\s*preventScroll:\s*true\s*\}\)/.test(app)
   && /narrative-located/.test(app), 'N10b 尾部定位逐层展开过程组与工具，并给出键盘焦点和可见反馈');
 ok(/role="log"[^>]*aria-live="polite"/.test(index) && /role === 'assistant' \? 'article'/.test(app), 'N10c 消息区 role=log 且助手回合使用 article');
-ok(/messageDomKey/.test(app) && /captureScrollAnchor/.test(app) && /restoreScrollAnchor/.test(app)
+const sessions = read('ruyi-workbench/app/public/js/session-experience.js');   // 画整条线程的那个模块在用它们
+ok(/messageDomKey\(/.test(sessions) && /captureScrollAnchor\(/.test(sessions) && /restoreScrollAnchor\(/.test(sessions)
   && /export function messageRenderSignature/.test(narrativeModule), 'N10d keyed 消息更新与滚动锚点已拆入叙事模块');
 ok(/consecutive\.length > 1/.test(app) && /live\.completedRun\.length === 2/.test(app)
   && /owner\.items\.every\(entry => entry\.done\)/.test(app)

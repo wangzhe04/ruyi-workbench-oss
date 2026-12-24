@@ -21,34 +21,15 @@
   --link: #8fadf7;
   /* 第50波:鎏金改香槟(mockup 第2轮);--gold-soft 零引用清障删除(键集对称,light 同删)。 */
   --gold: #dcba75;
-  /* 117i：语义「极淡底」三枚（金/绿/红）—— 115 波管家壳原型（docs/mockups/steward-shell.html）
+  /* 117i：语义「极淡底」（金/红）—— 115 波管家壳原型（docs/mockups/steward-shell.html）
      的状态胶囊与金色主动作要一层比 --gold 更淡的底色。第50波清障删过 --gold-soft（当时零引用），
-     117i 重新引入并补齐 ok/danger 两枚，两主题对称定义（theme.e2e 键集锁）。 */
+     117i 重新引入并补齐 danger，两主题对称定义（theme.e2e 键集锁）。 */
   --gold-soft: #2c2413;
   /* 117i：金底上的字。墨夜的香槟金与月白的赭金都足够亮，白字反而不达标，两主题同取深褐。 */
   --gold-ink: #1a1404;
-  --ok-soft: #173327;
   --danger-soft: #3a1f22;
   /* v0.8-S8 品牌标(如意 Ruyi)——青花 + 鎏金,随主题切换。暗色版。 */
   --brand-qh: #6b8ff2; --brand-au: #f2c14e;
-  /* Preview 任务台:青花墨夜族(与 --bg/--panel 同宗的藏蓝墨底),青花蓝=正在干活,
-     鎏金专义「等你拿主意」(概念稿 §4),不再使用青绿/橙红外挂色。 */
-  --preview-bg: #0c1220;
-  --preview-surface: #131b2c;
-  --preview-surface-2: #1a2440;
-  --preview-ink: #e9eef8;
-  --preview-muted: #8fa0bd;
-  --preview-accent: #6b8ff2;
-  --preview-accent-strong: #8aa6f7;
-  --preview-hot: #dcba75;
-  --preview-line: rgba(107,143,242,.18);
-  --preview-shadow: 0 24px 72px rgba(2,6,16,.5);
-  --preview-secondary: #18243a;
-  --preview-secondary-hover: #21304b;
-  --preview-disabled-bg: #182133;
-  --preview-disabled-ink: #6f7f9a;
-  --preview-disabled-line: rgba(143,160,189,.15);
-  --user-bubble: #1c2740;
   --user-line: #33456e;
   --sys-bubble: #2e2916;
   --sys-line: #54491f;
@@ -124,31 +105,12 @@
   --accent-soft: #e7edfa;
   --link: #2050c8;
   --gold: #a8822f;
-  /* 117i：语义「极淡底」三枚的月白值（与墨夜对称，见上）。 */
+  /* 117i：语义「极淡底」的月白值（与墨夜对称，见上）。 */
   --gold-soft: #f6edd8;
   --gold-ink: #1a1404;
-  --ok-soft: #e0f3e8;
   --danger-soft: #fbe4e1;
   /* v0.8-S8 品牌标(如意 Ruyi)——青花 + 鎏金,随主题切换。亮色版。 */
   --brand-qh: #2350a8; --brand-au: #d9a441;
-  /* 第100波:浅色任务台回到现有青花体系的清透白。纯白卡面 + 极浅蓝白只负责分层，
-     青花蓝负责主行动/当前进度，鎏金只负责待决；不再铺大面积米色或灰色。 */
-  --preview-bg: #f7f9fc;
-  --preview-surface: #ffffff;
-  --preview-surface-2: #f3f6fb;
-  --preview-ink: #1b2436;
-  --preview-muted: #5f6c85;
-  --preview-accent: #2050c8;
-  --preview-accent-strong: #1a43ab;
-  --preview-hot: #82631b;
-  --preview-line: rgba(32,80,200,.13);
-  --preview-shadow: 0 22px 60px rgba(20,28,48,.1);
-  --preview-secondary: #ffffff;
-  --preview-secondary-hover: #f3f6fb;
-  --preview-disabled-bg: #fbfcfe;
-  --preview-disabled-ink: #98a2b3;
-  --preview-disabled-line: rgba(32,80,200,.11);
-  --user-bubble: #eaf0fc;
   --user-line: #c9d7f1;
   --sys-bubble: #faf3df;
   --sys-line: #e7d5a8;

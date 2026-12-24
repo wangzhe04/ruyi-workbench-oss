@@ -19,6 +19,15 @@ const modal = functionBlock(source, 'openMemoryEditModal');
 // 切到核心摘要字段之前：勾选初值与任何类型联动（typeSel.onchange）都落在这一段里。
 const fragment = sliceBlock(modal, "const corePanel = el('div', 'memory-edit-core');", 'const coreSummaryEl');
 
+// 读不到正文(文件正被别的程序占着、已经没有了)就不打开编辑框:修前打开的是一张空白的正文,一保存就把原来那篇盖掉了。
+test('a note whose text cannot be read is not opened for editing, and the reason is shown', async () => {
+  const opening = modal.slice(0, modal.indexOf('const editing')) + "return 'opened:' + full.body; }";
+  const open = async answer => { const told = [], context = { t: key => key, currentWorkspace: () => 'C:/p', encodeURIComponent, Error, toast: (text, kind) => told.push([text, kind]), apiErrText: error => error?.error?.code || error?.message, api: async () => { if (answer instanceof Error) throw answer; return answer; } };
+    return [await vm.runInNewContext('(' + (opening.startsWith('async') ? '' : 'async ') + opening + ')', context)({ id: 'n', scope: 'global', name: 'N' }), told]; };
+  assert.deepEqual(await open({ ok: true, memory: { body: 'Text' } }), ['opened:Text', []]);
+  for (const [answer, reason] of [[new Error('held'), 'held'], [{ ok: false, error: { code: 'storage.read_failed' } }, 'storage.read_failed'], [{ ok: false }, 'common.unknownError']]) assert.deepEqual(await open(answer), [undefined, [[reason, 'err']]]);
+});
+
 test('the core checkbox fragment is present in the memory edit modal', () => {
   assert.ok(modal.length > 1000, 'openMemoryEditModal not found');
   assert.ok(fragment.includes("coreCheck.type = 'checkbox'"), 'core checkbox fragment not found');

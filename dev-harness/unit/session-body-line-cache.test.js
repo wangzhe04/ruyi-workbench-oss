@@ -253,13 +253,14 @@ test('[E1] 外部改盘:同尺寸改中间行(mtime/inode 都复原)、截短、
   full.messages.push({ role: 'user', content: 'next' });
   await saveSession(full);
   assert.equal((await loadSession(s.id)).messages[4].content.slice(0, 3), 'U4 ', '外部改动之后的存保留了盘上内容');
-  // (b) 截短到头声明以下(无快照、无 v1bak)→ 两种装载一样:隔离成 .corrupt、回 null。
+  // (b) 截短到头声明以下(无快照、无 v1bak)→ 两种装载一样:读得懂的 4 行都留下,坏的那份抄在旁边(修前整条隔离、回 null)。
   for (const view of [null, OMIT]) {
     const t = await seeded(10);
     const tbp = sessionBodyPaths(t.id);
     fs.writeFileSync(tbp.messages, bodyLines(tbp.messages).slice(0, 4).join('\n') + '\n');
-    assert.equal(await loadSession(t.id, 0, 0, view), null, `截短 → null(view=${view})`);
-    assert.ok(fs.existsSync(headFile(t.id) + '.corrupt') && fs.existsSync(tbp.messages + '.corrupt'), `截短 → 隔离(view=${view})`);
+    assert.equal((await loadSession(t.id, 0, 0, view)).messages.length, 4, `截短 → 剩下的都在(view=${view})`);
+    assert.ok(fs.existsSync(headFile(t.id)) && fs.existsSync(tbp.messages + '.corrupt'), `截短 → 原样抄一份(view=${view})`);
+    assert.deepEqual([bodyLines(tbp.messages).length, JSON.parse(fs.readFileSync(headFile(t.id), 'utf8')).messageCount], [4, 4]);
   }
   // (c) 别的进程往两个正文各追加一行完整的行(头没变)→ 未提交尾巴,两种装载都截掉。
   for (const view of [null, OMIT]) {

@@ -504,6 +504,30 @@ async function readStamp(file) {
   const late = new Promise(resolve => { timer = setTimeout(resolve, 2000, ''); });   // a share that does not answer: unknown
   try { return await Promise.race([stat, late]); } finally { clearTimeout(timer); }
 }
+// What a thread (or one of its helpers: ctx.fileReader) saw when it last read or wrote a file with the native tools. Receipts only know
+// writes of these tools; an editor leaves none, and a whole-file write from an old read would take away what was saved in between.
+// In memory only, across the turns of a thread: a file that was not read since the start is written as before.
+const nativeReadStamps = new Map();   // reader -> Map(file -> stamp), the longest unused first
+const NATIVE_READERS_MAX = 200, NATIVE_READ_FILES_MAX = 400;
+const nativeReadKey = file => process.platform === 'win32' ? file.toLowerCase() : file;
+// Only size and time: the file number of a network drive may change by itself.
+const nativeReadStamp = async file => { const stamp = await readStamp(file); return stamp.includes(':') ? stamp.split(':').slice(0, 2).join(':') : stamp; };
+const nativeReadStampOf = (reader, file) => nativeReadStamps.get(reader)?.get(nativeReadKey(file)) || '';
+// A read of a part does not renew what an earlier complete one saw. After a refusal any new read counts: a long file can only be read in
+// pages, and must not be refused for ever.
+function rememberNativeRead(reader, file, stamp, complete) {
+  if (!reader || !file || !stamp) return;
+  const seen = nativeReadStamps.get(reader) || new Map(), key = nativeReadKey(file);
+  if (!complete && seen.has(key) && ![stamp, 'refused'].includes(seen.get(key))) return;
+  nativeReadStamps.delete(reader); nativeReadStamps.set(reader, seen); seen.delete(key); seen.set(key, stamp);
+  for (const [map, most] of [[seen, NATIVE_READ_FILES_MAX], [nativeReadStamps, NATIVE_READERS_MAX]]) if (map.size > most) map.delete(map.keys().next().value);
+}
+// A share that does not answer, a file that is gone or cannot be asked: nothing that could be written over is known.
+async function nativeReadChanged(reader, file) {
+  const now = await nativeReadStamp(file), changed = now.includes(':') && now !== nativeReadStampOf(reader, file);
+  if (changed) nativeReadStamps.get(reader).set(nativeReadKey(file), 'refused');
+  return changed;
+}
 async function noteReadPastCommand(file, files, token) {
   const own = resourceLeases.get(token)?.group;
   const commands = () => [...resourceLeases.values()].filter(lease => lease.group !== own && !lease.lifetime
@@ -808,7 +832,7 @@ const WORKSPACE_FREE_NATIVE_TOOLS = new Set([
   'permission_prompt', 'mcp_configure', 'orchestrate_agents', 'spawn_agent',
   'steward_thread_new', 'steward_thread_continue', 'steward_thread_rename', 'steward_thread_permission', 'steward_thread_note',
   'steward_thread_prioritize', 'steward_thread_workspace', 'steward_thread_stop', 'steward_decide', 'steward_run_action',
-  'steward_memory_write', 'steward_memory_veto', 'steward_memory_search', 'steward_bot_setup', 'steward_config_set',
+  'steward_memory_write', 'steward_memory_veto', 'steward_memory_search', 'steward_config_set',
   'steward_playbook_draft', 'steward_skill_toggle', 'steward_quick_ask',
   'steward_schedule_create', 'steward_schedule_pause', 'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete',
   // HyperLink project selection history lives under <dataRoot>/hyperlink, not in the workspace tree;

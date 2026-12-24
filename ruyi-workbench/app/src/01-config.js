@@ -827,7 +827,7 @@ function applyConfigMigrations(config, ctx) {
 //   opts.inferExplicit(缺省 true):把 raw 里「不等于当前默认」的已知键记成显式 —— 读盘的语义。
 //     writeConfig 传 false:它手上是整份内存视图,显式与否由它按「这次写入里值变了没有」自己判。
 function normalizeConfig(raw, opts = {}) {
-  const base = defaultConfig();
+  workFoldersOfSettings(raw); const base = defaultConfig();   // first: the defaults look for programs, and those of a work folder do not count (00c)
   const config = { ...base, ...(raw && typeof raw === 'object' ? raw : {}) };
   const incomingConfigSchema = Number(raw && raw.configSchema) || 0;
   const rawExplicit = configExplicitKeysOf(raw);
@@ -1825,6 +1825,69 @@ async function readFileTail(file, maxBytes) {
   } finally { if (fh) await fh.close().catch(() => {}); }
 }
 
+// 3.3「读 → 改 → 写回」的共同规则:【读失败是错误,绝不当成空】。修前十几处把「这一刻读不了」当成「里面什么都没有」,
+// 接着把新的一条写回去:原来的内容没了,还回 ok:true。现在只有三种结果:
+//   · 没有这个文件(或是空文件)→ undefined,调用方从空的开始;
+//   · 这一刻读不了(别的程序开着它)→ 等一小会儿再读几次,还不行就抛 storage.read_failed:这次不保存,原来的一个字节都没动;
+//   · 读得到但内容坏了 → 程序自己的文件先原样另存一份 .corrupt 再从空的开始;用户自己写的文件(damaged:'refuse')抛
+//     storage.file_damaged,请他先改好 —— 多一个逗号就丢掉其余全部内容,另存一份也太重了。
+// 只给人看的读取(列表、面板)不归这条管:读不到时照旧显示成空,因为它不会写回去。
+// read:正文怎么读,缺省直接读文件;走存储适配器的传它自己的 read。work_data_* 是存储层自己的错误,原样往上抛。
+const STORAGE_READ_TRANSIENT = new Set(['EBUSY', 'EPERM', 'EACCES', 'EMFILE', 'ENFILE', 'EAGAIN']);
+const STORAGE_FAILURES = Object.freeze({
+  'storage.read_failed': [503, name => `现在读不了 ${name}，可能有别的程序正开着它。这一步没有完成，这个文件也没有改动；请过一会儿再试。`],
+  'storage.file_damaged': [409, name => `${name} 里有写错的地方，读不懂。为了不盖掉里面原有的内容，没有保存；请先改好这个文件，再保存一次。`],
+  'storage.delete_failed': [409, name => `删不掉 ${name}，可能有别的程序正开着它。请先关掉那个程序，再删一次。`],
+});
+function storageFailure(code, file, cause) {
+  const name = path.basename(String(file || '')), [statusCode, text] = STORAGE_FAILURES[code];
+  return Object.assign(new Error(text(name)), { code, apiCode: code, apiParams: { file: name }, statusCode, cause });
+}
+const isStorageFailure = error => String((error && error.code) || '').startsWith('storage.');
+async function readForUpdate(file, read = () => fsp.readFile(file, 'utf8')) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await read(); }
+    catch (error) {
+      const code = String((error && error.code) || '');
+      if (code === 'ENOENT') return undefined;
+      if (code.startsWith('work_data') || isStorageFailure(error)) throw error;
+      if (!STORAGE_READ_TRANSIENT.has(code) || attempt >= 4) throw storageFailure('storage.read_failed', file, error);
+      await new Promise(resolve => setTimeout(resolve, 20 + attempt * 40));
+    }
+  }
+}
+// 坏文件原样另存一份。早先存过的那份不盖掉:内容一样就用它,不一样就另起一个名字(后面的数字由内容算出来,同一份坏内容读多少次都只有一份)。
+// 存不下来就抛 —— 没有留底不许覆盖。
+async function keepDamagedCopy(file) {
+  const temp = file + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp';
+  try {
+    const bytes = await fsp.readFile(file), same = name => fsp.readFile(name).then(kept => kept.equals(bytes), error => { if (error.code === 'ENOENT') return null; throw error; });
+    let copy = file + '.corrupt', there = await same(copy);
+    if (there === false) { copy += '-' + parseInt(crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12), 16); there = await same(copy); }
+    if (there) return copy;
+    await fsp.writeFile(temp, bytes, { flag: 'wx' });
+    for (let attempt = 0; ; attempt++) { try { await fsp.rename(temp, copy); break; } catch (error) { if (!STORAGE_READ_TRANSIENT.has(error.code) || attempt >= 6) throw error; await new Promise(resolve => setTimeout(resolve, 20 + attempt * 40)); } }   // 刚写下的文件常被杀毒软件拿住一下
+    return copy;
+  } catch (error) {
+    await fsp.unlink(temp).catch(() => {});
+    throw storageFailure('storage.read_failed', file, error);
+  }
+}
+// 这份内容要彻底删掉时(删会话),它的坏副本一起删。
+async function dropDamagedCopies(file) {
+  const base = path.basename(file) + '.corrupt';
+  for (const name of await fsp.readdir(path.dirname(file)).catch(() => [])) if (name.startsWith(base)) await fsp.unlink(path.join(path.dirname(file), name)).catch(() => {});
+}
+async function readJsonForUpdate(file, valid, { read, damaged = 'copy' } = {}) {
+  const body = await readForUpdate(file, read);
+  if (body === undefined || !String(body).trim()) return undefined;
+  const value = safeJsonParse(String(body), null);
+  if (value !== null && valid(value)) return value;
+  if (damaged === 'refuse') throw storageFailure('storage.file_damaged', file);
+  await keepDamagedCopy(file);
+  return undefined;
+}
+
 // ── 103c: composable lifecycle for small durable JSON state ──────────────────
 // This is deliberately narrower than a database abstraction. NDJSON append logs, session v2 bodies,
 // exit-time synchronous snapshots and externally-owned files keep their dedicated protocols. The helper
@@ -2491,12 +2554,11 @@ async function syncClaudeCliSettings(config) {
     let prevSyncedThinking = null;
     let prevSyncedDefaultMode = null;
     let prevDefaultModePrior = null;
-    try {
-      const sc = safeJsonParse(await fsp.readFile(sidecarPath, 'utf8'), null);
-      if (sc && typeof sc.model === 'string') prevSyncedModel = sc.model;
-      if (sc && typeof sc.maxThinkingTokens === 'string') prevSyncedThinking = sc.maxThinkingTokens;
-      if (sc && typeof sc.defaultMode === 'string') { prevSyncedDefaultMode = sc.defaultMode; prevDefaultModePrior = typeof sc.defaultModePrior === 'string' ? sc.defaultModePrior : null; }
-    } catch { /* no sidecar yet */ }
+    // 这份记录决定哪些值是我们写的、可以撤回。读不了就整次跳过(外层 catch):当成「没有记录」会把它重写成别的归属。
+    const sc = await readJsonForUpdate(sidecarPath, value => typeof value === 'object' && !Array.isArray(value));
+    if (sc && typeof sc.model === 'string') prevSyncedModel = sc.model;
+    if (sc && typeof sc.maxThinkingTokens === 'string') prevSyncedThinking = sc.maxThinkingTokens;
+    if (sc && typeof sc.defaultMode === 'string') { prevSyncedDefaultMode = sc.defaultMode; prevDefaultModePrior = typeof sc.defaultModePrior === 'string' ? sc.defaultModePrior : null; }
     const permsNow = (settings.permissions && typeof settings.permissions === 'object' && !Array.isArray(settings.permissions)) ? settings.permissions : null;
     const currentDefaultMode = permsNow && typeof permsNow.defaultMode === 'string' ? permsNow.defaultMode : null;
     const ownsDefaultMode = prevSyncedDefaultMode !== null && currentDefaultMode === prevSyncedDefaultMode;
@@ -2623,22 +2685,51 @@ function syncMcpServersToClaude(config) {
   const mine = ++claudeMcpSyncAsked, over = () => mine !== claudeMcpSyncAsked || DesktopLifetimeHooks.closing?.() === true;
   return runKeyedChain(claudeMcpSyncChains, 'user', async () => { if (!over()) await syncMcpServersToClaudeNow(await readConfig().catch(() => config), over); });
 }
-// The connectors Claude Code has for this user. Not readable, or kept in the older place (.config.json, which its program prefers):
-// none known, then the program is asked as before.
+// The connectors Claude Code has for this user: { file, servers }. Not readable, or kept in the older place (.config.json, which its
+// program prefers): no file and none known, then the program is asked as before and nothing can be proven.
 async function claudeUserMcpServers() {
-  const dir = String(process.env.CLAUDE_CONFIG_DIR || '').trim(), homes = agentCliHomes();
+  const dir = String(process.env.CLAUDE_CONFIG_DIR || '').trim(), homes = agentCliHomes(), file = dir ? path.join(dir, '.claude.json') : homes.claudeJson;
   try {
-    if (fs.existsSync(path.join(dir || homes.claude, '.config.json'))) return {};
-    return Object(JSON.parse(await fsp.readFile(dir ? path.join(dir, '.claude.json') : homes.claudeJson, 'utf8')).mcpServers);
-  } catch { return {}; }
+    if (fs.existsSync(path.join(dir || homes.claude, '.config.json'))) return { servers: {} };
+    return { file, servers: Object(JSON.parse(await fsp.readFile(file, 'utf8')).mcpServers) };
+  } catch (error) { return error.code === 'ENOENT' ? { file, servers: {} } : { servers: {} }; }
+}
+// What Ruyi itself has put into Claude Code's settings: for each connector a digest of the entry as it was there afterwards, no values.
+// Only such an entry, and only while it is still exactly that, is taken out or replaced. One that just looks like ours can be the user's
+// own (imported from there, or typed twice): it stays, and whoever switches the connector off here is told so (claudeKeepsConnector).
+// `place`: this computer and this file. A backup leaves the record out (13bl): what was true once proves nothing after a restore.
+const claudeHandoverStore = DurableJsonStore.create({
+  id: 'claude-mcp-sync', file: () => path.join(paths.data, 'claude-mcp-sync.json'), schemaVersion: 1, quarantine: false, cache: false,
+  defaultValue: () => ({ schema: 1, place: '', entries: {} }),
+  sanitize: value => ({ schema: 1, place: String(value.place || ''), entries: Object.fromEntries(Object.entries(Object(value.entries)).filter(([, mark]) => /^[0-9a-f]{64}$/.test(mark))) }),
+});
+const claudeHandoverMark = value => crypto.createHash('sha256').update(JSON.stringify(value ?? null)).digest('hex');
+const claudeHandoverPlace = file => claudeHandoverMark([os.hostname(), path.resolve(file)]);
+async function claudeHandoverMarks(file) {
+  const book = file ? await claudeHandoverStore.read() : null;
+  return book && book.place === claudeHandoverPlace(file) ? book.entries : {};
+}
+const claudeHandingOver = new Set();   // ids that are being added right now and are not in the record yet
+// Does Claude Code go on with something of this name that Ruyi leaves alone? 'entry': it is off or gone here, but there. 'values': it is on
+// here, and there it is another one (another command, a former key). '' = nothing to tell.
+async function claudeKeepsConnector(config, id) {
+  if (claudeHandingOver.has(id)) return '';
+  const { file, servers } = await claudeUserMcpServers();
+  // Without the program (not found, not set up), or while the settings wait for a decision after a recovery, nobody takes out even our own.
+  if (!Object.hasOwn(servers, id) || config.claudePath && config.privacyPolicyRecoveryRequiredV1 !== true && (await claudeHandoverMarks(file))[id] === claudeHandoverMark(servers[id])) return '';
+  const mine = (Array.isArray(config.externalMcpServers) ? config.externalMcpServers : []).find(item => item && item.id === id && item.enabled !== false);
+  if (!mine) return 'entry';
+  return mine.origin && mine.origin !== 'ruyi' || sameMcpEntry(servers[id], { command: mine.command, args: mine.args || [], env: mine.env || {}, cwd: mine.cwd }) ? '' : 'values';
 }
 // The program drops the working folder when it stores an entry (seen with 2.1.202), so a missing one says nothing.
 const sameMcpEntry = (have, want) => have?.command === want.command && (!have.cwd || have.cwd === want.cwd)
   && require('node:util').isDeepStrictEqual([have.args || [], have.env || {}], [want.args, want.env]);
 async function syncMcpServersToClaudeNow(config, over) {
   try {
-    if (!config.claudePath) return;
-    var servers = resolveExternalMcpServers(config);
+    // Settings that could not be read come as empty ones: they say nothing about what was removed.
+    if (!config.claudePath || configDegraded || config.privacyPolicyRecoveryRequiredV1 === true) return;
+    const waiting = await restoreClaudeDesktopEntry(config);
+    var servers = resolveExternalMcpServers(config).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
     // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
     // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
     const SYNC_BUDGET_MS = 15000;
@@ -2652,9 +2743,10 @@ async function syncMcpServersToClaudeNow(config, over) {
     // 用户在那边删掉后又会被写回来(与 claude-code 来源同一个闭环)。
     const fromOtherCli = new Set((Array.isArray(config.externalMcpServers) ? config.externalMcpServers : [])
       .filter(item => item && (item.origin === 'codex' || item.origin === 'kimi')).map(item => String(item.id)));
-    const skippedIds = [], missing = [], known = await claudeUserMcpServers();
+    const skippedIds = [], missing = [], stays = new Set([DESKTOP_MCP_SERVER_ID]), { file, servers: known } = await claudeUserMcpServers();   // the desktop component's switches go with every start (05), its entry is left alone
     for (var s of servers) {
       if (!s.id || !s.command) continue;
+      if (fromClaudeCode.has(String(s.id)) || fromOtherCli.has(String(s.id))) stays.add(String(s.id));
       if (fromClaudeCode.has(String(s.id))) { skippedIds.push(String(s.id)); continue; }
       if (fromOtherCli.has(String(s.id))) { skippedIds.push(String(s.id)); continue; }
       // ruyi-toolbox 登记的 MCP 组件只在如意运行时存在(04:绝不写回 config),也不写进 Claude CLI 的用户级配置 ——
@@ -2665,18 +2757,88 @@ async function syncMcpServersToClaudeNow(config, over) {
       // 线程里同样会被 CLI 加载(adaptive 模式也一样)—— 直挂 ACC 的条目同样带上被关掉的工具名(全局口径,见 desktopMcpPolicyEnv)。
       var sc = { type: 'stdio', command: s.command, args: s.args || [], env: { ...(s.env || {}), ...desktopMcpPolicyEnv(s.id, config) } };
       if (s.cwd) sc.cwd = s.cwd;
-      if (!Object.hasOwn(known, s.id) || !sameMcpEntry(known[s.id], sc)) missing.push([s.id, JSON.stringify(sc)]);
+      if (!Object.hasOwn(known, s.id) || !sameMcpEntry(known[s.id], sc)) missing.push([s.id, sc]); else stays.add(s.id);
     }
     // 跳过了谁要能查:否则「为什么这个连接器没同步过去」在真机上无从定位。
     if (skippedIds.length) logEvent({ kind: 'mcp_sync_skip_origin', origin: 'claude-code', ids: skippedIds.filter(id => fromClaudeCode.has(id)), otherCli: skippedIds.filter(id => fromOtherCli.has(id)) });
-    if (!missing.length || !(await existsExecutableAsync(config.claudePath))) return;   // 这一问也要起一次程序,没有要交的就不问
-    const t0 = Date.now();
-    for (const [id, entry] of missing) {
+    // Switched off, removed or changed here, and still exactly what Ruyi wrote: take it out first. The program refuses a name that it has.
+    const written = { ...await claudeHandoverMarks(file) }, keep = () => claudeHandoverStore.write({ schema: 1, place: claudeHandoverPlace(file), entries: written });
+    // What the user has removed or changed there is not ours any more, also if the same entry comes back later.
+    const past = file ? Object.keys(written).filter(id => !Object.hasOwn(known, id) || written[id] !== claudeHandoverMark(known[id])) : [];
+    for (const id of past) delete written[id];
+    if (past.length) await keep();
+    const gone = Object.keys(written).filter(id => !stays.has(id));
+    if (!missing.length && !gone.length || !(await existsExecutableAsync(config.claudePath))) return;   // 这一问也要起一次程序,没有要交的就不问
+    const t0 = Date.now(), run = async (...args) => {
       const remain = SYNC_BUDGET_MS - (Date.now() - t0);
-      if (remain <= 0 || over()) break;
-      try { await DesktopShell.runProcess(config.claudePath, ['mcp', 'add-json', id, entry, '-s', 'user'], { timeoutMs: Math.min(remain, 10000) }); } catch {}
+      if (remain <= 0 || over()) return null;
+      try { return await DesktopShell.runProcess(config.claudePath, ['mcp', ...args, '-s', 'user'], { timeoutMs: Math.min(remain, 10000) }); } catch { return {}; }
+    };
+    for (const id of gone) {
+      const { servers: live } = await claudeUserMcpServers();   // look again: every start of the program takes a second or two
+      if (Object.hasOwn(live, id) && claudeHandoverMark(live[id]) === written[id] && !await run('remove', id)) break;
     }
-  } catch { /* non-fatal */ }
+    // Ours is what the program took from us (it refuses a name that it has) and what is there afterwards.
+    const asked = [];
+    for (const [id, entry] of missing) {
+      if (!stays.has(id) && (!Object.hasOwn(known, id) || gone.includes(id))) claudeHandingOver.add(id);   // not one of the user's, which the program will refuse
+      const done = await run('add-json', id, JSON.stringify(entry));
+      if (!done) break;
+      if (done.ok && !stays.has(id)) asked.push([id, entry]);
+    }
+    const { file: same, servers: now } = await claudeUserMcpServers();
+    if (!file || !same) return;
+    for (const id of Object.keys(written)) if (!Object.hasOwn(now, id)) delete written[id];
+    for (const [id, entry] of asked) if (Object.hasOwn(now, id) && sameMcpEntry(now[id], entry)) written[id] = claudeHandoverMark(now[id]);
+    await keep();
+  } catch { /* non-fatal */ } finally { claudeHandingOver.clear(); }
+}
+// An entry of the component that Ruyi wrote while a switch was off names the tools that the component has to leave out, and nobody changes
+// it afterwards: Claude Code lacks them for good, in Ruyi's own Claude threads too. The settings say so, and one click gives them back;
+// without the click nothing is touched. Only what is missing comes back: every other value of the entry, and tools hidden by hand, stay.
+// An entry with fields that Ruyi never writes was changed by hand and is left alone; so is a list without the two tools that call others:
+// Ruyi always names both.
+async function claudeDesktopEntryGap(config) {
+  const have = config?.claudePath && (await claudeUserMcpServers()).servers[DESKTOP_MCP_SERVER_ID];
+  if (!have?.command || Object.keys(have).some(key => !['type', 'command', 'args', 'env'].includes(key))) return null;
+  const left = String(have.env?.ACC_HIDE_TOOLS || '').split(',').map(name => name.trim()).filter(Boolean);
+  const off = accPolicyHiddenToolNames(config), known = accPolicyHiddenToolNames({ allowCommandTools: false, allowDesktopTools: false });
+  const missing = left.filter(name => known.includes(name) && !off.includes(name));
+  if (!missing.length || !['batch_actions', 'macro_run'].every(name => left.includes(name))) return null;
+  const { ACC_HIDE_TOOLS, ...env } = have.env, keep = left.filter(name => !missing.includes(name));
+  return { missing, have, want: { ...have, args: have.args || [], env: { ...env, ...(keep.length ? { ACC_HIDE_TOOLS: keep.join(',') } : {}) } } };
+}
+// Claude's program does it, not Ruyi: that file is open in every Claude Code that runs. It refuses a name that is there, so the old entry
+// goes first. Until one of the two is there again, the new one lies in Ruyi's data: if Ruyi or the computer stops in between, the next
+// start brings it back (restoreClaudeDesktopEntry). Returns { written } or { failed: code }.
+const claudeDesktopEntryFile = () => path.join(paths.generated, 'claude-component-entry.json');
+const claudeDesktopEntryStored = async want => sameMcpEntry((await claudeUserMcpServers()).servers[DESKTOP_MCP_SERVER_ID], want);
+async function writeClaudeDesktopEntry(config, want) {
+  await DesktopShell.runProcess(config.claudePath, ['mcp', 'add-json', DESKTOP_MCP_SERVER_ID, JSON.stringify(want), '-s', 'user'], { timeoutMs: 20000 }).catch(() => null);
+  return claudeDesktopEntryStored(want);
+}
+function rewriteClaudeDesktopEntry() {
+  return runKeyedChain(claudeMcpSyncChains, 'user', async () => {
+    const config = await readConfig(), gap = await claudeDesktopEntryGap(config);
+    if (!gap) return { written: false };
+    // Through a .cmd, Windows would put the value of a variable in the place of %NAME%.
+    if (startsBatchFile(config.claudePath) && /%[^%]+%/.test(JSON.stringify(gap.want))) return { failed: 'component_entry.unchanged' };
+    await ensureDirs(); await atomicWriteJson(claudeDesktopEntryFile(), gap.want);
+    await DesktopShell.runProcess(config.claudePath, ['mcp', 'remove', DESKTOP_MCP_SERVER_ID, '-s', 'user'], { timeoutMs: 20000 }).catch(() => null);
+    const old = { ...gap.have, args: gap.have.args || [] }, written = await writeClaudeDesktopEntry(config, gap.want);
+    if (!written && !await claudeDesktopEntryStored(old) && !await writeClaudeDesktopEntry(config, old)) return { failed: 'component_entry.lost' };
+    await fsp.rm(claudeDesktopEntryFile(), { force: true });
+    return written ? { written } : { failed: 'component_entry.unchanged' };
+  });
+}
+// true: the entry of an interrupted attempt still waits. Nothing else may take its place then, or the user's own values are lost.
+async function restoreClaudeDesktopEntry(config) {
+  let text; try { text = await readForUpdate(claudeDesktopEntryFile()); } catch { return true; }   // there, but not readable at the moment
+  const want = safeJsonParse(text || '', null);
+  if (!want?.command) return false;
+  if (!(await claudeUserMcpServers()).servers[DESKTOP_MCP_SERVER_ID] && !await writeClaudeDesktopEntry(config, want)) return true;
+  await fsp.rm(claudeDesktopEntryFile(), { force: true });
+  return false;
 }
 
 // 架构还债批 4:把如意的 MCP 清单推给「从自己的用户配置文件读 MCP」的 CLI —— 登记表(01f)各项的 syncMcpManifest
@@ -2719,8 +2881,8 @@ async function syncMcpServersToKimiNow(config, kimiDir) {
     }
     const current = read.value;
     if (!current.mcpServers || typeof current.mcpServers !== 'object' || Array.isArray(current.mcpServers)) current.mcpServers = {};
-    let ownership = { managedIds: [], previous: {} };
-    try { ownership = { ...ownership, ...(safeJsonParse(await fsp.readFile(sidecar, 'utf8'), {}) || {}) }; } catch { /* first sync */ }
+    // 哪些条目是我们写进去的、接管前用户原来写的是什么。读不了就整次跳过(外层 catch):当成空的,用户原来的条目就再也还不回去了。
+    const ownership = { managedIds: [], previous: {}, ...await readJsonForUpdate(sidecar, value => typeof value === 'object' && !Array.isArray(value)) };
     if (!Array.isArray(ownership.managedIds)) ownership.managedIds = [];
     if (!ownership.previous || typeof ownership.previous !== 'object') ownership.previous = {};
     let generatedServers = {};
@@ -2890,6 +3052,7 @@ function classifyAgentMcpCandidate(raw, origin, view, managedKimi) {
 }
 
 // 架构还债批 3·B: .cmd/.bat 包装(batchSafeSpawn)与 cmd8191 整行预算抽至 01d-win-cmdline.js。
+programsOfRuyi([RUYI_VENDOR_BIN_ON_PATH, BUNDLED_PYTHON_RUNTIME && path.dirname(BUNDLED_PYTHON_RUNTIME)]);   // 00c: these stay usable when the package itself is the work folder
 
 // ============================================================================
 // P1(cmd8191 根治): npm 版 Claude Code 的 claude.cmd 只是 4 行 shim —— 内容即转发到同目录
@@ -2911,8 +3074,7 @@ function claudeShimExeFor(p) {
   if (/[\\/]/.test(p) || path.isAbsolute(p)) {
     shim = path.resolve(p);
   } else {
-    for (const dir of String(process.env.PATH || '').split(path.delimiter)) {
-      if (!dir) continue;
+    for (const dir of programFolders({ everywhere: true })) {
       const cand = path.join(dir, p);
       if (fs.existsSync(cand)) { shim = cand; break; }
     }
@@ -3031,7 +3193,7 @@ function spawnProbeAsync(command, args, spawnOpts = {}, timeout = 4000) {
     const done = result => { if (!settled) { settled = true; resolve(result); } };
     let child = null;
     try {
-      child = cp.spawn(command, args, { stdio: 'ignore', windowsHide: true, timeout, ...spawnOpts });
+      child = cp.spawn(programToStart(command, { everywhere: true }), args, { stdio: 'ignore', windowsHide: true, timeout, ...spawnOpts });
     } catch (error) { done({ error, status: null }); return; }
     child.once('error', error => done({ error, status: null }));
     child.once('close', code => done({ error: null, status: code }));
@@ -3046,11 +3208,12 @@ function detectClaudePathUncached() {
   for (const { command, mustExist } of claudeProbeCandidates()) {
     try {
       if (mustExist && !fs.existsSync(command)) continue;
-      const s = batchSafeSpawn(command, ['--version']);
-      const ok = cp.spawnSync(s.command, s.args, { stdio: 'ignore', windowsHide: true, timeout: 4000, ...s.opts });
+      const s = batchSafeSpawn(command, ['--version'], { everywhere: true });
+      const ok = cp.spawnSync(s.command, s.args, { stdio: 'ignore', windowsHide: true, timeout: 4000, ...launchOptions(s) });
       // 61-C6:批处理启动器(claude.cmd)经 cmd.exe 探,没装时 cmd 也有退出码(1 / 9009)—— 修前「有退出码就算探到」,
       // 没装 Claude Code 的机器也报「Claude Code: claude.cmd」。批处理要求退出码 0;直启的 exe 仍是有退出码即可。
-      const found = !ok.error && ok.status !== null && (!isBatchLauncher(command) || ok.status === 0);
+      // 按【真正被启动的那个文件】判:裸名 claude 也会找到 claude.cmd,一个残留的坏启动器不能换个名字就算数。
+      const found = !ok.error && ok.status !== null && (!startsBatchFile(command, { everywhere: true }) || ok.status === 0);
       // P1: shim(claude.cmd)命中时优先解析出真身 claude.exe(绕过 cmd.exe 8191 上限);解析不出原样返回。
       if (found) return resolveClaudeLauncher(command);
     } catch {
@@ -3063,10 +3226,10 @@ async function detectClaudePathUncachedAsync() {
   for (const { command, mustExist } of claudeProbeCandidates()) {
     try {
       if (mustExist && !fs.existsSync(command)) continue;
-      const s = batchSafeSpawn(command, ['--version']);
-      const ok = await spawnProbeAsync(s.command, s.args, s.opts);
+      const s = batchSafeSpawn(command, ['--version'], { everywhere: true });
+      const ok = await spawnProbeAsync(s.command, s.args, launchOptions(s));
       // 判据与同步版逐字相同(61-C6:批处理启动器要求退出码 0)。
-      if (!ok.error && ok.status !== null && (!isBatchLauncher(command) || ok.status === 0)) return await resolveClaudeLauncherAsync(command);
+      if (!ok.error && ok.status !== null && (!startsBatchFile(command, { everywhere: true }) || ok.status === 0)) return await resolveClaudeLauncherAsync(command);
     } catch {
       // keep scanning
     }
@@ -3097,7 +3260,7 @@ function invalidateClaudePathCache() { _claudePathProbe = null; _cliProbeGenerat
 const AGENT_CLI_HOST = Object.freeze({
   detectClaudePath: () => detectClaudePath(),
   detectFromInstallCandidates: type => detectAgentCliPath(type),
-  resolveKimiNpmEntry: command => resolveKimiNpmEntry(command),
+  resolveKimiNpmEntry: (command, at) => resolveKimiNpmEntry(command, at),
   bundledNodeExe: () => bundledNodeExe(),
   syncMcpServersToKimi: config => syncMcpServersToKimi(config),
 });
@@ -3112,6 +3275,7 @@ function queueBootCliPathProbe(probe) {
 function beginBootCliPathProbes() {
   if (bootCliPathProbes) return;
   bootCliPathProbes = { beforeListen: true, pending: new Set() };
+  try { workFoldersOfSettings(safeJsonParse(fs.readFileSync(paths.config, 'utf8'), null)); } catch { /* no settings yet */ }   // the probes start before the first readConfig
   const generation = _cliProbeGeneration;
   if (!_claudePathProbe) {
     _claudePathProbe = { at: Date.now(), value: '' };
@@ -3146,16 +3310,16 @@ async function waitForBootCliPathProbes() {
 
 function agentCliProbeSpawn(command) {
   const isScript = /\.cjs$/i.test(command);
-  const kimiEntry = isScript ? '' : resolveKimiNpmEntry(command);
+  const kimiEntry = isScript ? '' : resolveKimiNpmEntry(command, { everywhere: true });
   const nodeExe = kimiEntry ? bundledNodeExe() : '';
   return isScript ? { command: process.execPath, args: [command, '--version'], opts: {} }
-    : (kimiEntry && nodeExe ? { command: nodeExe, args: [kimiEntry, '--version'], opts: {} } : batchSafeSpawn(command, ['--version']));
+    : (kimiEntry && nodeExe ? { command: nodeExe, args: [kimiEntry, '--version'], opts: {} } : batchSafeSpawn(command, ['--version'], { everywhere: true }));
 }
 function probeAgentCliLauncher(command) {
   if (!command) return false;
   try {
     const s = agentCliProbeSpawn(command);
-    const ok = cp.spawnSync(s.command, s.args, { stdio: 'ignore', windowsHide: true, timeout: 4000, ...s.opts });
+    const ok = cp.spawnSync(s.command, s.args, { stdio: 'ignore', windowsHide: true, timeout: 4000, ...launchOptions(s) });
     return !ok.error && ok.status === 0;
   } catch { return false; }
 }
@@ -3172,7 +3336,7 @@ async function probeAgentCliLauncherVerdictAsync(command) {
   if (!command) return 'missing';
   try {
     const s = agentCliProbeSpawn(command);
-    return agentCliProbeVerdict(await spawnProbeAsync(s.command, s.args, s.opts));
+    return agentCliProbeVerdict(await spawnProbeAsync(s.command, s.args, launchOptions(s)));
   } catch { return 'missing'; }
 }
 async function probeAgentCliLauncherAsync(command) {   // 128f-⑬:后台重探用,判据与上面同步版逐字相同(只有 'ok' 为真)
@@ -3220,15 +3384,13 @@ function selectedAgentCli(config) {
   const detected = meta.detectPath(AGENT_CLI_HOST);
   return { ...meta, path: String(config && config[meta.pathKey] || detected || ''), detected };
 }
-function resolveKimiNpmEntry(command) {
+function resolveKimiNpmEntry(command, at) {
   const raw = String(command || '').trim();
   if (!/(?:^|[\\/])kimi(?:\.(?:cmd|ps1))?$/i.test(raw)) return '';
   let shim = raw;
   if (!path.isAbsolute(shim) && !/[\\/]/.test(shim)) {
     const names = [...new Set([shim, 'kimi.cmd', 'kimi.ps1'])];
-    outer: for (const rawDir of String(process.env.PATH || '').split(path.delimiter)) {
-      const dir = rawDir.trim().replace(/^"|"$/g, '');
-      if (!dir) continue;
+    outer: for (const dir of programFolders(at)) {
       for (const name of names) {
         const candidate = path.join(dir, name);
         if (fs.existsSync(candidate)) { shim = candidate; break outer; }
@@ -3243,9 +3405,9 @@ function resolveKimiNpmEntry(command) {
   return entries.find(candidate => fs.existsSync(candidate)) || '';
 }
 // 未登记的类型同 selectedAgentCli 口径归到 claude(即 batchSafeSpawn)。
-function prepareAgentCliSpawn(type, command, args) {
+function prepareAgentCliSpawn(type, command, args, at) {
   const argv = Array.isArray(args) ? args : [];
-  return AGENT_CLI_TYPES[normalizeAgentCliType(type)].prepareSpawn(AGENT_CLI_HOST, command, argv);
+  return AGENT_CLI_TYPES[normalizeAgentCliType(type)].prepareSpawn(AGENT_CLI_HOST, command, argv, at);
 }
 // 128f-⑬:健康检查那一项「选中的 CLI 起不起得来」。修前 computeHealth 每一次都【同步】跑一遍「<cli> --version」、不记忆 ——
 // 而 /api/status 每换一次线程就调一次(session-experience openSession),于是换线程这个动作每次都把整个服务钉住一次
@@ -3584,7 +3746,7 @@ function desktopPythonCandidates(root) {
 
 function probeDesktopPython(candidate, cwd, desktopEnv) {
   try {
-    const result = cp.spawnSync(candidate.command, [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
+    const result = cp.spawnSync(programToStart(candidate.command, { cwd, own: foldersOfConnector(cwd), everywhere: true }), [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
       cwd: cwd || undefined,
       env: { ...process.env, ...(desktopEnv || {}) },
       windowsHide: true,
@@ -3605,7 +3767,7 @@ function probeDesktopPythonAsync(candidate, cwd, desktopEnv) {
     let settled = false;
     const finish = probed => { if (!settled) { settled = true; resolve(probed); } };
     try {
-      cp.execFile(candidate.command, [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
+      cp.execFile(programToStart(candidate.command, { cwd, own: foldersOfConnector(cwd), everywhere: true }), [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
         cwd: cwd || undefined,
         env: { ...process.env, ...(desktopEnv || {}) },
         windowsHide: true,
@@ -3779,6 +3941,13 @@ async function desktopMcpFromInstalledRootAsync(installRoot, options = {}) {
   const desktopEnv = desktopMcpInstalledEnv(root);
   return desktopMcpEntryFor(await pickPythonAsync(root, desktopEnv, desktopMcpInstalledPickOptions(root, options)), root, desktopEnv);
 }
+// Where the program itself brings the desktop component: in its own folder (externalRoot() is the folder of Ruyi.exe or of app/), and in a
+// checkout of the source also in the repository. The health item (12 desktopControlComponentOnDisk) asks the same list.
+function desktopMcpProductRoots() {
+  const roots = [path.join(externalRoot(), 'mcp', 'ai-computer-control')];
+  if (isSourceCheckout()) roots.push(path.join(appRoot(), '..', 'mcp', 'ai-computer-control'));
+  return roots;
+}
 // 39 号文:(a)(b)(c) 三段【看哪些根目录、按什么顺序看】—— 纯枚举,只碰 fs.existsSync,一发探针都不放。
 // 同步 detectDesktopMcp 与异步孪生 detectDesktopMcpAsync 走同一份,免得两条路在「先看谁」上分家:
 // 预热那趟暖热的必须正好是同步那趟会问的那几把缓存键,否则预热白做。
@@ -3799,11 +3968,7 @@ function desktopMcpRootPlan() {
     // <repo>/ruyi-workbench/app, or flattened with app/ at the package root), so the portable runtime
     // beats both a stale user checkout and any machine-local Python on a clean distribution target.
     const repoCandidates = [
-      // In a pkg executable __dirname points into the read-only compile snapshot, while the bundled
-      // MCP lives beside Ruyi.exe. externalRoot() resolves that real release directory.
-      path.join(externalRoot(), 'mcp', 'ai-computer-control'),
-      path.join(__dirname, '..', '..', 'mcp', 'ai-computer-control'),
-      path.join(__dirname, '..', 'mcp', 'ai-computer-control'),
+      ...desktopMcpProductRoots(),
       home && path.join(home, 'Documents', 'Claude Code', 'ai-computer-control'),
       home && path.join(home, 'Documents', 'ai-computer-control'),
       home && path.join(home, 'ai-computer-control'),
@@ -3837,7 +4002,7 @@ function desktopMcpConsoleScript() {
       home && path.join(home, '.local', 'bin'),
     ].filter(Boolean);
     // Also honor PATH entries.
-    const pathDirs = String(env.PATH || env.Path || '').split(path.delimiter).filter(Boolean);
+    const pathDirs = programFolders({ everywhere: true });
     const scriptNames = ['ai-computer-control.exe', 'ai-computer-control.cmd', 'ai-computer-control.bat', 'ai-computer-control'];
     for (const dir of [...scriptDirs, ...pathDirs]) {
       for (const n of scriptNames) {
@@ -3949,6 +4114,7 @@ function bridgedCliServerEnv(ownEnv, baseEnv = process.env) {
 // 启动环境 —— 把 07 toolDisabledByPolicy 判下来被关掉的 ACC 工具名(accPolicyHiddenToolNames,与分发面同一张表)经
 // ACC_HIDE_TOOLS 交给 ACC,它在注册表里摘掉:tools/list 里没有,batch_actions / macro_run 也转调不到。只给内置桌面 MCP
 // 条目;一个都没关时不加这个键(生成的配置与修前逐字节相同)。旧版 ACC 不认这个变量 —— 那时只剩 13d 权限桥那道纵深。
+// Claude 线程不靠它:用户级条目写过一次就不再变,靠的是每回合的 --disallowedTools(07 claudeSwitchedOffTools)。
 function desktopMcpPolicyEnv(entryId, config, desktopOverride = null) {
   if (entryId !== DESKTOP_MCP_SERVER_ID || !config) return {};
   const hidden = accPolicyHiddenToolNames(config, desktopOverride);
@@ -4202,7 +4368,7 @@ function send(res, response) {
 
 function sendError(res, err) {
   const status = err.statusCode || 500;
-  send(res, apiFailure(err.apiCode || 'api.internal_error', {}, err.message || String(err), status));
+  send(res, apiFailure(err.apiCode || 'api.internal_error', err.apiParams || {}, err.message || String(err), status));
 }
 
 function contentTypeFor(file) {
@@ -4329,12 +4495,6 @@ function authorizeRoute(req, method, pathname) {
     if (r.m !== '*' && r.m !== m) continue;
     const match = r.prefix ? pathname.startsWith(r.p) : pathname === r.p;
     if (!match) continue;
-    // Only the two exact callback routes opt into platform verification in their handler. They never
-    // authenticate administration, and the HTTP host allowlist remains in force before this gate.
-    if (r.auth === 'external-callback') {
-      return m === 'POST' && !r.prefix && (pathname === '/api/external-bots/callback/qq' || pathname === '/api/external-bots/callback/feishu')
-        ? null : 'route not authorized';
-    }
     // Consumer transport precheck grants no management authority. The exact
     // owner authenticates the token hash before reading its bounded body.
     if (r.auth === 'internal-mcp') {

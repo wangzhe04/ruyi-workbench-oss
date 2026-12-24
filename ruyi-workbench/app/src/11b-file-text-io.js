@@ -399,23 +399,31 @@ const FileTextIo = (() => {
   // EPERM/EBUSY/EACCES/EEXIST 退避重试 8 次(参数同 01-config atomicWriteJson)。
   // 目标是符号链接 / 多硬链接时改走原地写(rename 会让链接指向旧 inode / 断开硬链接)。
   // rename 永久失败时最后再试一次原地写(与旧行为等价),两者都失败才抛。
+  // data 也可以是函数 (文件) => Promise,由它把内容写进给它的那个文件(file_copy 的大文件不经过内存)。
   async function writeFileAtomic(target, data, opts = {}) {
     const io = (paths, write, work) => typeof opts.io === 'function' ? opts.io(paths, write, work) : work();
     let st = null;
     try { st = await io(target, false, () => nodeFsp.lstat(target)); } catch (error) { if (String(error?.code || '').startsWith('privacy.')) throw error; st = null; }
-    const inPlace = async () => { await io(target, true, () => nodeFsp.writeFile(target, data)); };
+    const fill = file => (typeof data === 'function' ? data(file) : nodeFsp.writeFile(file, data));
+    const inPlace = async () => { await io(target, true, () => fill(target)); };
     // 符号链接 / 多硬链接:直接原地写(writeFile 自己会在无权时报 EACCES)。必须在 access 之前 —— 悬空链接的 access 会
     // 跟随链接报 ENOENT(假的 not_found),而原地写正好会经链接把目标创建出来(与改前 writeFile 行为一致)。
     // opts.inPlace === false:只许整份换上去,换不了就报原错误 —— 目标可能是别的程序正开着的数据库,原地盖写会把它写坏(12b 合并)。
-    const replaceOnly = opts.inPlace === false;
-    if (!replaceOnly && st && (st.isSymbolicLink() || st.nlink > 1)) { await inPlace(); return { atomic: false, reason: st.isSymbolicLink() ? 'symlink' : 'hardlink' }; }
+    // opts.inPlace === 'links':同样只许整份换,唯独链接照旧写穿过去;写到一半失败、内容已经动了的,错误上带 targetTouched。
+    const replaceOnly = opts.inPlace === false || opts.inPlace === 'links';
+    if (opts.inPlace !== false && st && (st.isSymbolicLink() || st.nlink > 1)) {
+      const seen = () => nodeFsp.stat(target).then(x => x.size + '/' + x.mtimeMs, () => '');
+      const old = await seen();
+      try { await inPlace(); } catch (e) { if (await seen() !== old) e.targetTouched = true; throw e; }
+      return { atomic: false, reason: st.isSymbolicLink() ? 'symlink' : 'hardlink' };
+    }
     // rename 会无视目标文件自身的只读位(只看目录权限),原地写不会 —— 先确认我们本来就有权写它,保持「只读文件写不进去」的语义。
     if (st) await io(target, false, () => nodeFsp.access(target, 2));
     const dir = nodePath.dirname(target);
     // 只许整份换时没有原地写兜底,临时名要短:文件名本来就很长的,加长之后会建不出来。
     const tmp = nodePath.join(dir, (replaceOnly ? '.ruyi' : '.' + nodePath.basename(target)) + '.' + process.pid + '.' + nodeCrypto.randomBytes(4).toString('hex') + '.tmp');
     const cleanTemp = async () => { try { if (typeof opts.cleanup === 'function') await opts.cleanup(tmp, () => nodeFsp.unlink(tmp)); else await nodeFsp.unlink(tmp); } catch { /* owned temporary cleanup is best effort */ } };
-    try { await io({ path: tmp, temporaryFor: target }, true, () => nodeFsp.writeFile(tmp, data)); }
+    try { await io({ path: tmp, temporaryFor: target }, true, () => fill(tmp)); }
     catch (e) {
       if (String(e?.code || '').startsWith('privacy.')) { await cleanTemp(); throw e; }
       await cleanTemp();

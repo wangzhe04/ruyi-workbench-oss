@@ -112,7 +112,7 @@ export function createStewardShellDomain({
   renderMarkdownInto = null,
   renderFilePreviewInto = null,
   highlightIn = null,
-  resultViews = null, transcript = null,   // 产物与改动面板（artifact-changes.js）、过程（thread-transcript.js）：右栏的三页用它们
+  tailFollow = null, resultViews = null, transcript = null,   // 产物与改动面板（artifact-changes.js）、过程（thread-transcript.js）：右栏的三页用它们
   // 122-L1b（36 号文 §2.13）：首跑向导。组合根手里那一个（session-experience.js 的
   // openOnboardingWizard，工作台空态那枚「开始引导」点的也是它），本文件只做转注入。
   openOnboardingWizard = null,
@@ -309,6 +309,7 @@ export function createStewardShellDomain({
     Promise.resolve(api('/api/steward/state')).then(response => {
       if (generation !== conversation.conversationGeneration() || conversation.resetInProgress()) return;
       if (!response || typeof response !== 'object') return;
+      const firstLook = !lastStateAt;
       lastStateAt = Date.now();   // 117j W2-4：节拍水位。落在这里而不是函数头 —— C3b 逐字钉住了函数头那两行。
       const lastReply = (response.lastReply && typeof response.lastReply === 'object') ? response.lastReply : null;
       setPresenceInputs({
@@ -326,12 +327,14 @@ export function createStewardShellDomain({
       // 属于进壳之前，enterVisit 已经画过）。
       const at = String((lastReply && lastReply.at) || '');
       if (at && at !== lastReplyAt) {
-        const firstSeen = !lastReplyAt;
+        const firstSeen = firstLook;   // 开页第一眼就在的那一条才算；如意刚启动、第一条回话晚于第一眼到的，照样要画
         lastReplyAt = at;
         // 117l-B2 ①：nudge 与 appendSince 同一道判据、同一分支 —— 有「线程回来了」这件事的
         // 那一刻才播，且必须在追加之前发（头像随即被 moveAvatarTo 搬到新那一行，先播后搬，
         // 光环跟着头像走）。用户自己发的那条回复走的是 sendToSteward，压根不进这个分支。
-        if (isStewardMode() && (lastReply.trigger === 'external' || (!firstSeen && lastReply.trigger === 'inbox'))) { nudgeAvatar(); void conversation.appendSince(''); }
+        if (isStewardMode() && !firstSeen && lastReply.trigger === 'inbox') { nudgeAvatar(); void conversation.appendSince(''); }
+        // 问的不是这一页（刷新之前问的、另一个窗口问的）：答完了从记录里补出来。这一页自己正画着的那条不补。
+        else if (isStewardMode() && !firstSeen && lastReply.trigger === 'user' && !conversation.streaming()) void conversation.appendSince('');
       }
     }).catch(() => { lastStateAt = Date.now(); /* 状态面不因单次轮询失败整条消失，下一轮再试（失败也推水位，否则每一拍都重试） */ });
   }
@@ -454,7 +457,6 @@ export function createStewardShellDomain({
     // 117e：头像菜单的「设置／记忆／行动流水」三项（117c 那里只有「细节」）。菜单只负责调用，
     // 页签切换、滚动与取数全在 steward-settings.js 里。
     openStewardPanel: section => settings.openPanel(section),
-    openExternalBotSetup: id => settings.openExternalBotSetup(id),
     // 117 走查（用户 2026-09-06）：主端点是命令行引擎时，对话区的「改用『某端点』」按钮经这里写
     // stewardProviderId（走设置域同一个 saveConfigPartial，对话区不碰 /api/config）。
     setStewardProvider: id => saveConfigPartial({ stewardProviderId: id }),
@@ -488,7 +490,6 @@ export function createStewardShellDomain({
   // 123-M2（37 号文 §3.6）：定时任务展开的最近几次里，点产出线程在【如意内】打开它（不给路径）。
   // 迟绑定 setter —— 上面那一行构造被 steward-settings.static 逐字钉着。
   settings.setOpenThread(sessionId => { void openSession(sessionId); });
-  settings.setExternalDraftImporter(item => composer.importExternalReference(item));
   // 121-K5：工作台视角的线程头（§2.5）。它接替 117g 的「2.0 视窗返回带」：不发取数请求，只读
   // state 与左栏已经取回来的那一行（迟绑定句柄 —— board 在它之后才构造），控件是同一份 chips 工厂。
   let boardHandle = null;
@@ -552,7 +553,8 @@ export function createStewardShellDomain({
     api, state, t,
     shellModeOf: () => (isStewardMode() ? 'steward' : 'classic'),
     missionRowOf: sessionId => (boardHandle ? boardHandle.missionRowFor(sessionId) : null),
-    openSession,
+    // 提醒卡在管家视角里也出：那里点「去看」要切到工作台，只换会话的话屏上什么都不变。
+    openSession: sessionId => (isStewardMode() ? openInWorkbench(sessionId) : openSession(sessionId)),
     // 123-M2（37 号文 §3.5）：「稍后」＝真 snooze。推迟多少分钟只有服务端那一份（01-config 已钳
     // [1,1440]，客户端不抄第二份）；建不成时 toast 一句、卡不动（成功才收卡）。
     snoozeMinutesOf: () => (state && state.config ? state.config.quietCardSnoozeMinutes : undefined),
@@ -573,7 +575,7 @@ export function createStewardShellDomain({
   conversation.setWorksThread(sessionId => drawer.worksThread(sessionId));   // 交付卡与右栏的「作品」用同一条线程
   // 3.1 走查：「它最后说」与对话流交付卡走同一条 markdown＋净化路径（本文件只转注入，不 import 渲染器）。
   drawer.setMarkdownRenderer(renderMarkdownInto);
-  drawer.setHighlighter(highlightIn);   // 155 F19：回答里的图要另外去取，只画 markdown 会留一个空白小方块
+  if (tailFollow) drawer.setTailFollow(tailFollow); drawer.setHighlighter(highlightIn);   // 3.3：在跑的回合逐字听着。 155 F19：回答里的图要另外去取，只画 markdown 会留一个空白小方块
   // 155 F20：「现在屏幕上是哪条线程」只在这里答一次。工作台视角 = 中栏那条；管家视角 = 右栏开着的那条，没开就是空串 ——
   // 工作台里上次打开的那条此刻看不见，停止、压缩、导出、Esc 都不许落到它头上。
   function visibleThreadId() {
@@ -588,6 +590,7 @@ export function createStewardShellDomain({
   // previewStreamSink），不让 conversation import composer。
   conversation.setPickTargetHandler(() => composer.openPicker());
   conversation.setHandOffDraftHandler(attempt => composer.restoreHandOffDraft(attempt));
+  conversation.setGiveBackHandler(words => composer.giveBack(words));
   // 150 U8（4C 审查建议 4）：到访失败时对话流一行都没有，首屏定形闸也要摘（否则 data-boot 一直挂着、每次切回都重放藏起）。
   conversation.setVisitSettledHandler(() => onBootVisitSettled());
 
@@ -652,12 +655,12 @@ export function createStewardShellDomain({
   function bindStewardShell() {
     // 117j UX-F3/F4：Esc 逐层的【唯一】 keydown。**必须排在 composer/drawer/board 的绑定之前** ——
     // 抽屉与看板各自那处 document keydown 保留着（它们是最底层），而 DOM 的同型监听按注册顺序触发，
-    // 所以这一处先跑：栈里有浮层／菜单就关栈顶并 stopPropagation（下面那两路收不到），
+    // 所以这一处先跑：栈里有浮层／菜单就关栈顶并 stopImmediatePropagation（下面那两路收不到），
     // 栈空了才轮到它们关抽屉／看板。判据与关闭器都不在这里 —— 各模块只 push 自己的那一个。
     if (globalThis.document) {
       globalThis.document.addEventListener('keydown', event => {
         if (event.key !== 'Escape' || !isStewardMode()) return;
-        if (stewardEscapeStack.handleEscape()) event.stopPropagation();
+        if (stewardEscapeStack.handleEscape()) event.stopImmediatePropagation();   // 抽屉那一路也挂在 document 上，stopPropagation 拦不住它
       });
       // 117k（用户要求）：点界面别的地方，所有菜单／浮层自动收回。与 Esc 同一个栈、同一处监听，
       // 每一层自己说「哪些节点算我的」。**必须捕获阶段**：同一次点击里，另一颗键的处理器可能

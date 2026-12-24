@@ -81,8 +81,8 @@ ok(/const bridgeTier = Object\.prototype\.hasOwnProperty\.call\(CLI_TOOL_TIER, /
 ok(src.includes("if (bridgeGate === 'ask') {")
   && src.indexOf("consumeGrant({ id: sessionId }") > src.indexOf("if (bridgeGate === 'ask') {"),
   'S4 CLI 桥消耗前复检闸门天花板(P3 对称；只降 ask，plan 的 block 永不放行)');
-ok(src.includes("if (bridgeMode === 'auto' && bridgeGate === 'allow') {"),
-  'S4 auto 档判 allow 时 CLI 桥直接放行(不再弹窗；只对 auto 档短路)');
+ok(src.includes("if (bridgeMode === 'auto' && bridgeGate === 'allow' && !writeTarget.runs) {"),
+  'S4 auto 档判 allow 时 CLI 桥直接放行(不再弹窗；只对 auto 档短路；项目里的 CI / 钩子文件除外)');
 // 主 gate 消耗点必须落在 gate==='block' 判定【之前】(子集律:只作用于 ask 分支)。
 const nativeConsumeIdx = src.indexOf("consumeGrant(session, tc.name, args, 'native'");
 const blockCheckIdx = src.indexOf("if (gate === 'block') {", nativeConsumeIdx - 2000);
@@ -425,7 +425,7 @@ console.log('\n── [P7] 对抗验证修复回归 ──');
 }
 
 // S9 对抗轮 P2 GapB 静态锁:archive_zip/archive_unzip 处理体现调用 guardFileToolPath(源/目标护栏)。
-ok(/guardFileToolPath\(path\.resolve\(String\(raw\)\), ctx, \{ tool: 'archive_zip', write: false \}\)/.test(src) && /guardFileToolPath\(dest, ctx, \{ tool: 'archive_zip', write: true \}\)/.test(src), 'S9 archive_zip 源(读)+dest(写)过 guardFileToolPath(Gap B)');
+ok(/const abs = path\.resolve\(String\(raw\)\), gp = await guardFileToolPath\(abs, ctx, \{ tool: 'archive_zip', write: false \}\)/.test(src) && /guardFileToolPath\(dest, ctx, \{ tool: 'archive_zip', write: true \}\)/.test(src), 'S9 archive_zip 源(读)+dest(写)过 guardFileToolPath(Gap B)');
 ok(/guardFileToolPath\(src, ctx, \{ tool: 'archive_unzip', write: false \}\)/.test(src) && /guardFileToolPath\(destDir, ctx, \{ tool: 'archive_unzip', write: true \}\)/.test(src), 'S9 archive_unzip src(读)+destDir(写)过 guardFileToolPath(Gap B)');
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════════

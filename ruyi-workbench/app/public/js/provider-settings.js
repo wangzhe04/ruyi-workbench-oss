@@ -9,8 +9,10 @@ import { bindModelSelect, providerModels, agentModels, publishProviderModels, pu
 import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分配」每一行服务商下拉的唯一选项构建器
 
 import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
-import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
-import { canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
+import { $, el, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
+import { visibleText } from './permission-summary.js';
+import { tellMcpRest } from './settings-operations.js';
+import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
 import { componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
@@ -26,7 +28,7 @@ import { AGENT_CLI_DEFAULT_ID, AGENT_CLI_IDS, agentCliMeta, knownAgentCliMeta, n
 import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_AUTH_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
 import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
 // 2026-10 设置补全：修前没有任何控件的约 70 个 config 键，由这一张目录统一渲染、回填、即存。
-import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch } from './settings-catalog.js';
+import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch, showComponentEntryGap } from './settings-catalog.js';
 import { mountReadAloudSettings } from './read-aloud.js';
 
 export function renderPrivacyIndicators(onOpen) {
@@ -92,9 +94,48 @@ export function providerTestErrorText(payload) {
   return t('provider.testFailure');
 }
 
+// 有人正在这张卡的手动模型清单里写字：测试找到的模型等他离开那格再并进来，否则下一个字就把它们从草稿里抹掉。
+function whenManualListIsLeft(card, work) {
+  const list = document.activeElement;
+  if (list?.dataset?.provField !== 'manualModels' || !card?.contains(list)) { work(); return; }
+  const left = () => {
+    if (document.activeElement === list) return;   // 只是切走了窗口，光标还在这格里
+    list.removeEventListener('blur', left);
+    work();
+  };
+  list.addEventListener('blur', left);
+}
+
 // 数据不在平时的位置(13bp startNotice):设置页「备份与恢复」有同一句话;要带用户去别处看的两句,条上另有说法。
 const START_NOTICE_DATA = Object.freeze({ 'place-missing': 'dataBackup.noticeBar.place-missing', 'move-unreadable': 'dataBackup.noticeBar.move-unreadable',
   'move-cancelled': 'dataBackup.notice.move-cancelled', 'move-waits': 'dataBackup.notice.move-waits' });
+// 3.3：QQ 与飞书机器人去掉了。配置过的人在启动条里读到一次：消息和密钥还在哪里。关掉那条就不再说（按浏览器记）。
+const FORMER_BOTS_READ = 'wcw.formerBotsRead';
+export function formerBotsEntry(bots) {
+  if (!bots || typeof bots !== 'object') return null;
+  try { if (localStorage.getItem(FORMER_BOTS_READ) === '1') return null; } catch { /* storage unavailable */ }
+  const parts = [t('startNotice.formerBots')], connections = Number(bots.connections) || 0, messages = Number(bots.messages) || 0;
+  if (connections) parts.push(tCount('startNotice.formerBotsConnections', connections));
+  if (messages) parts.push(tCount('startNotice.formerBotsMessages', messages));
+  if (bots.file) parts.push(...(connections || messages ? [] : [t('startNotice.formerBotsPlain')]), t('startNotice.formerBotsFile', { file: String(bots.file) }));   // 数不出来就不说数目
+  if (bots.keys) parts.push(t('startNotice.formerBotsKeys'));
+  return { text: parts.join(' '), next: t('startNotice.formerBotsNext') };
+}
+function rememberFormerBots(bots) { if (bots) try { localStorage.setItem(FORMER_BOTS_READ, '1'); } catch { /* said again next time */ } }
+// 从文件夹导入。同一个 id 已经有了：先把新旧两条命令摆出来问，点了头才换；回 null = 不换。问的这会儿哪一份变了，服务端会再问一次。
+async function importMcpFolder(folder, confirmed) {
+  try { return await api('/api/mcp/import-folder', { method: 'POST', body: JSON.stringify({ path: folder, ...(confirmed ? { confirm: confirmed } : {}) }) }); }
+  catch (error) {
+    const { code, params: was } = apiErrorInfo(error);
+    if (code !== 'mcp.id_exists') throw error;
+    const plain = text => visibleText(String(text).replace(/[\r\n\u0085\u2028\u2029]+/g, ' ⏎ '));   // 清单里的换行不能装成下一行字
+    const line = one => plain(one.command) + (one.folder ? '\n' + t('mcp.replace.folder', { p1: plain(one.folder) }) : '');
+    const names = (key, list) => (list.length ? t(key, { p1: list.slice(0, 20).map(plain).join(t('common.listSeparator')) + (list.length > 20 ? ' …[+' + (list.length - 20) + ']' : '') }) : '');
+    const ask = [t('mcp.replace.question', { p1: plain(was.label), p2: plain(was.id) }), ...(was.sameStart ? [t('mcp.replace.sameStart') + '\n' + line(was.next)] : [t('mcp.replace.now') + '\n' + line(was.now), t('mcp.replace.next') + '\n' + line(was.next)]),
+      names('mcp.replace.goes', was.goes), names('mcp.replace.sets', was.sets), names('mcp.replace.lost', was.lost), t('mcp.replace.keeps')].filter(Boolean).join('\n\n');
+    return confirm(ask) ? importMcpFolder(folder, was.confirm) : null;
+  }
+}
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
@@ -377,9 +418,8 @@ function fillMainEngineSelects() {
 async function setGlobalEngineDefault(engineValue, modelId) {
   const pick = parseMainEngineValue(engineValue);
   const pid = pick.providerId, model = String(modelId || '');
-  const patch = { activeProvider: pid };
-  if (pid) patch.providers = (Array.isArray(state.config.providers) ? state.config.providers : []).map(p => (p && p.id === pid ? { ...p, model } : p));
-  else { patch.model = model; patch.agentCliType = pick.cli; }
+  // 只送这一家的这一个字段：手里的整张清单可能是旧的（06k）
+  const patch = pid ? { activeProvider: pid, providerChange: { id: pid, fields: { model } } } : { activeProvider: pid, model, agentCliType: pick.cli };
   const cliChanged = !pid && pick.cli !== settingsAgentCliType();
   // 修前页脚「保存」里的那一段原样搬来：全局命令行引擎换了、而正打开的这条线程走的就是命令行引擎 —— 这条线程跟着换。
   // 判据必须在落盘【之前】取：没钉路由的线程会回落到全局，落盘之后再问就问成了新值。
@@ -569,7 +609,7 @@ function startNoticeEntries() {
     // 未知 kind(旧版本写的文件/手工改过)时退回服务端写在文件里的那句话 -- 它本来就是给用户看的人话。
     out.push({ text: key ? t(key, { path: String(failure.path || '') }) : String(failure.message || ''), next: String(failure.next || '') });
   }
-  return out.filter(entry => entry.text);
+  return out.concat(formerBotsEntry(notice.formerBots) || []).filter(entry => entry.text);
 }
 function renderStartNotice() {
   const bar = $('startNoticeBar');
@@ -584,7 +624,7 @@ function renderStartNotice() {
     return row;
   }));
   const dismiss = $('startNoticeDismiss');
-  if (dismiss) dismiss.onclick = () => { startNoticeDismissed = true; renderStartNotice(); };
+  if (dismiss) dismiss.onclick = () => { rememberFormerBots(state.status?.startNotice?.formerBots); startNoticeDismissed = true; renderStartNotice(); };
 }
 // 121-K5（§13.7 登记⑦）：这一行从「服务商 · 模型」改回它本来该说的那件事 —— 【连上了没有】。
 // 它现在落在线程头第二行右端那个真看得见的位置（K4 之前它是侧栏底部、K4 之后是顶栏里一个 sr-only
@@ -644,11 +684,15 @@ function keepModelCaps(next, previous) {
   }
   return out;
 }
-async function saveConfigPartial(patch) {
-  configWritesInFlight += 1;
+// drawn：这次改动是照着哪一份画出来的清单做的；不给就是 state.config。
+async function saveConfigPartial(patch, drawn = {}) {
+  const shown = { ...state.config, ...drawn }; configWritesInFlight += 1;
   try {
+    if (REBASED_SETTINGS.some(key => patch[key])) patch = rebaseSettings(patch, shown, await newestConfig(api, shown));
     const res = await api('/api/config', { method: 'POST', body: JSON.stringify(patch) });
     state.config = res.config;
+    // 别处改过的文件夹与规则要重画：不然下一次勾选又照着旧的一张算。
+    if (REBASED_SETTINGS.some(key => canonicalJson(shown[key]) !== canonicalJson(state.config[key]))) { renderWorkspacePerms(); refreshSettingsCatalog(); }
     configWriteSeq += 1;   // W6：在飞的 refreshStatus 回来时认得出「我那份 config 已经过期」（见 refreshStatus 头注）
     for (const provider of state.config.providers || []) provider.models = providerModels(provider);
     refreshModelSelects();
@@ -1003,8 +1047,8 @@ function asrProtocolGuess(p) {
   return /dashscope(-intl)?\.aliyuncs\.com|\.maas\.aliyuncs\.com|xiaomimimo\.com/.test(base) ? 'chat-audio' : 'transcriptions';
 }
 async function addAsrModel(providerId, modelId, protocol) {
-  const providersNext = withAsrModel(state.config && state.config.providers, providerId, modelId, protocol);
-  const saved = await saveConfigPartial({ providers: providersNext, asrProviderId: providerId, asrModel: modelId });
+  const next = withAsrModel(state.config && state.config.providers, providerId, modelId, protocol).find(p => p && p.id === providerId);
+  const saved = await saveConfigPartial({ providerChange: { id: providerId, fields: { models: next?.models, asrProtocol: next?.asrProtocol || '' } }, asrProviderId: providerId, asrModel: modelId });
   if (saved && state.providersDraftSeeded === true && Array.isArray(state.providersDraft)) {
     state.providersDraft = withAsrModel(state.providersDraft, providerId, modelId, protocol);
     renderProviders();   // 卡片里的接口类型与模型清单跟着变（编辑值住在草稿对象上，重画不丢）
@@ -1706,6 +1750,7 @@ function announceNewToolboxComponents() {
 // none → 都藏。不改任何值，只切 .hidden。
 // v1.0-S6 (A): tavily/bocha → 显 API 密钥 + 显 Base URL（Base URL 可选，留空用官方地址）。Base URL 的 label
 // 文案随类型切换：tavily/bocha 时注明「可选」，其余类型保持「Base URL」。
+const SEARCH_TYPES_WITH_KEY = ['bing', 'brave', 'tavily', 'bocha', 'deepseek'];
 function updateSearchBackendVisibility() {
   const sel = $('cfgSearchType'); if (!sel) return;
   const type = sel.value;
@@ -1713,7 +1758,7 @@ function updateSearchBackendVisibility() {
   const keyRow = $('cfgSearchApiKeyRow');
   const optionalBase = type === 'tavily' || type === 'bocha' || type === 'deepseek'; // 官方地址已内置 → baseUrl 仅作覆写，可留空
   const showBase = type === 'searxng' || type === 'custom' || optionalBase;
-  const showKey = type === 'bing' || type === 'brave' || type === 'tavily' || type === 'bocha' || type === 'deepseek';
+  const showKey = SEARCH_TYPES_WITH_KEY.includes(type);
   if (baseRow) {
     baseRow.classList.toggle('hidden', !showBase);
     const lbl = baseRow.querySelector('label');
@@ -1933,14 +1978,15 @@ const INSTANT_SETTINGS = Object.freeze([
   { ids: ['cfgDiscoverModels'], patch: () => ({ discoverModelsFromProxy: $('cfgDiscoverModels').checked }), after: () => refreshModels() },
   { ids: ['cfgExtraModels'], patch: () => ({ extraModels: lineList('cfgExtraModels') }), after: () => refreshModels() },
   // ── 联网搜索：apiKey 走 providers 同款掩码回存 —— 框内仍是 ••••<last4>（用户没动它）就原样回传，后端 unmaskSecrets 还原真 key。
+  // 换到不用密钥的那几种（不启用、内置、SearXNG、自定义）时密钥一起清掉：掩码跟着换了的类型回传会被服务端整份拒绝，而密钥框这时是藏起来的。
   { ids: ['cfgSearchType', 'cfgSearchBaseUrl', 'cfgSearchApiKey'], patch: () => ({
     searchBackend: {
       type: $('cfgSearchType') ? $('cfgSearchType').value : ((state.config.searchBackend && state.config.searchBackend.type) || 'none'),
       baseUrl: $('cfgSearchBaseUrl') ? $('cfgSearchBaseUrl').value.trim() : '',
-      apiKey: $('cfgSearchApiKey') ? $('cfgSearchApiKey').value : '',
+      apiKey: $('cfgSearchApiKey') && (SEARCH_TYPES_WITH_KEY.includes($('cfgSearchType')?.value) || $('cfgSearchType')?.value === state.config.searchBackend?.type) ? $('cfgSearchApiKey').value : '',
       ...(state.config.searchBackend && state.config.searchBackend.fallbackToBuiltin === true ? { fallbackToBuiltin: true } : {}),   // 无界面开关,保存时别丢
     },
-  }) },
+  }), after: () => { if ($('cfgSearchApiKeyRow')?.classList.contains('hidden')) $('cfgSearchApiKey').value = state.config.searchBackend?.apiKey || ''; } },
   // ── 集成与 MCP。v0.7d: autodetect stays on so a blank command keeps auto-discovering. ──
   { ids: ['cfgDesktopMcpEnabled', 'cfgDesktopMcpCommand', 'cfgDesktopMcpArgs', 'cfgDesktopMcpCwd'], patch: () => ({
     desktopMcp: {
@@ -1967,11 +2013,11 @@ const INSTANT_SETTINGS = Object.freeze([
 ]);
 // 2026-10 设置补全：目录里每一项都是「改了就存」，与上面这张即存表同一个口径（saveConfigPartial 一处写盘、一处刷读面）。
 // 输入无效（数字框清空、非数字）→ 不写盘，直接按落盘值回显。存完重填一次：依赖项的置灰态、总是允许清单都跟着变。
-async function saveCatalogField(field, stored) {
+async function saveCatalogField(field, stored, drawn) {
   if (stored === undefined) { refreshSettingsCatalog(); return false; }
-  const saved = await saveConfigPartial(catalogPatch(field, stored, state.config));
+  const saved = await saveConfigPartial(catalogPatch(field, stored, state.config), drawn && { [field.key]: drawn });
   if (saved && field.key === 'theme') applyTheme(stored);
-  refreshSettingsCatalog();
+  refreshSettingsCatalog(); if (saved && ['allowCommandTools', 'allowDesktopTools'].includes(field.key)) void showComponentEntryGap({ t, tCount, api, toast, errText: apiErrText });
   return saved;
 }
 function refreshSettingsCatalog() {
@@ -2401,7 +2447,8 @@ function providerCard(p, idx) {
   bindModelSelect(mi, { provider: () => p, value: p.model || '', emptyLabel: () => t('settings.models.firstInList'), onRefresh: () => {
     refreshMediaModels();
     modChip.textContent = tCount('provider.modelCount', providerModels(p).length);
-    if (document.activeElement !== modelListI) modelListI.value = providerModels(p).map(m => m.id).join('\n');
+    if (document.activeElement === modelListI) return;   // 光标在里面就不换字，对照用的清单也不换：不然没见过的新模型在离开时会被当成「被删掉的」
+    modelListI.value = providerModels(p).map(m => m.id).join('\n');
     if (!listDirty) listBaseline = providerModels(p).map(m => m.id);
   } });
   mi.onchange = () => { p.model = mi.value; refreshMediaModels(p.model); };
@@ -2410,7 +2457,7 @@ function providerCard(p, idx) {
   // A provider can be used even when its /models endpoint is unavailable or incomplete. Keep a manual list
   // of model IDs alongside the shared model selector. Custom IDs can be registered here.
   const modelListB = el('div', 'field-block'); modelListB.append(el('label', '', t('provider.manualModels')));
-  const modelListI = el('textarea'); modelListI.rows = 3; modelListI.placeholder = t('provider.manualModelsPlaceholder');
+  const modelListI = el('textarea'); modelListI.rows = 3; modelListI.placeholder = t('provider.manualModelsPlaceholder'); modelListI.dataset.provField = 'manualModels';
   modelListI.value = providerModels(p).map(m => m.id).join('\n');
   // 走查 W1-1：逐字输入时 oninput 每一下都跑「补默认模型」与「算 removed → hiddenModels」，于是敲第一个字母就把 p.model 永久
   // 设成 'd'，每敲一下又把上一个半截名字当成「被移除」写进隐藏名单。现在 oninput 只重建 p.models 并刷新下拉（半截内容无副作用）；
@@ -2428,7 +2475,7 @@ function providerCard(p, idx) {
     }
     return { seen, models };
   };
-  modelListI.addEventListener('focus', () => { if (!listDirty) listBaseline = providerModels(p).map(m => m.id); });
+  modelListI.addEventListener('focus', () => { if (!listDirty) listBaseline = [...parseManualList().seen]; });   // 以框里写着的为准：切走窗口再回来也会再来一次 focus
   modelListI.oninput = () => {
     listDirty = true;
     const { seen, models } = parseManualList();
@@ -2555,7 +2602,7 @@ function providerCard(p, idx) {
     const rowOutput = el('input'); rowOutput.type = 'number'; rowOutput.min = '0'; rowOutput.step = '0.01'; rowOutput.placeholder = t('provider.pricing.outputShort'); rowOutput.value = value.outputPerM === 0 || value.outputPerM ? String(value.outputPerM) : ''; rowOutput.dataset.modelPriceOutput = 'true';
     const remove = el('button', 'prov-model-price-remove', '×'); remove.type = 'button'; remove.title = t('provider.pricing.removeModel'); remove.setAttribute('aria-label', remove.title);
     for (const input of [modelInput, rowInput, rowCached, rowOutput]) input.oninput = syncPricing;
-    remove.onclick = () => { row.remove(); syncPricing(); };
+    remove.onclick = () => { row.remove(); syncPricing(); markProvidersDirty(); };   // 点一下不派发 input/change，保存条要自己点亮
     row.append(modelInput, rowInput, rowCached, rowOutput, remove); modelRows.appendChild(row);
   };
   for (const row of initialModelPrices) appendModelPriceRow(row);
@@ -2641,9 +2688,11 @@ function paintProviderTestFailure(status, provider, payload) {
 }
 async function testProvider(idx, btn) {
   const p = state.providersDraft[idx]; if (!p) return;
-  const status = $(`provStatus_${idx}`);
+  // 等回包的这段时间卡片可能重画、可能删掉一张：结果写到这家服务商【现在】的那张卡上。
+  const statusNow = () => $(`provStatus_${(state.providersDraft || []).findIndex(row => row.id === p.id)}`);
   // 走查 W1-8：空地址不发请求（服务端会回一句生硬的英文 no base URL）—— 当场用本地化人话说清。
   if (!String(p.baseUrl || '').trim()) {
+    const status = statusNow();
     if (status) { status.textContent = '✗ ' + t('onboarding.wizard.validate.urlEmpty'); status.classList.remove('good'); status.classList.add('bad'); }
     return;
   }
@@ -2654,18 +2703,17 @@ async function testProvider(idx, btn) {
     const r = await api('/api/provider/test', { method: 'POST', body: JSON.stringify({ provider: requested }) });
     if (p.baseUrl !== snapshot.baseUrl || p.apiKey !== snapshot.apiKey) return;
     if (r && r.ok) {
-      if (Array.isArray(r.models) && r.models.length) {
+      if (Array.isArray(r.models) && r.models.length) whenManualListIsLeft(statusNow()?.closest('.prov-card'), () => {
         publishProviderModels(p, r.models, [...(state.config.providers || []), ...(state.providersDraft || [])]);
         onEngineConfigChanged();
-      }
-      // 走查 W1-7：renderProviders 整张重画，旧的状态节点连同刚写的绿字一起被擦掉 —— 重画之后在新节点上写。
-      renderProviders();
-      const fresh = $(`provStatus_${idx}`);
+      });
+      // 不整张重画：publishProviderModels 已经把这张卡的清单、下拉与计数刷新；重画会打断别的卡里正在填的密钥，也擦掉别的卡的测试结果。
+      const fresh = statusNow();
       const okText = r.modelsUnavailable ? t('provider.testSuccessNoList', { model: String(r.model || '') })
         : tCount('provider.testSuccess', r.models ? r.models.length : 0) + (r.modelSlow ? ' ' + t('provider.testSuccessSlow', { model: String(r.model || '') }) : '');
       if (fresh) { fresh.textContent = okText; fresh.classList.remove('bad'); fresh.classList.add('good'); }
-    } else if (status) { paintProviderTestFailure(status, p, r); }
-  } catch (e) { if (status) { status.textContent = `✗ ${apiErrText(e)}`; status.classList.add('bad'); } }
+    } else { const status = statusNow(); if (status) paintProviderTestFailure(status, p, r); }
+  } catch (e) { const status = statusNow(); if (status) { status.textContent = `✗ ${apiErrText(e)}`; status.classList.add('bad'); } }
   finally { if (btn) { btn.disabled = false; btn.textContent = t('provider.testConnection'); } }
 }
 
@@ -2689,11 +2737,11 @@ async function importMcpFromFolder(btn) {
   if (!pf || !pf.ok) { toast(t('toast.pickerOpenFail', { err: apiErrText(pf && pf.error) || t('common.unknownError') }), 'err'); if (btn) btn.disabled = false; return; }
   if (pf.cancelled || !pf.path) { if (btn) btn.disabled = false; return; } // user backed out
   try {
-    const r = await api('/api/mcp/import-folder', { method: 'POST', body: JSON.stringify({ path: pf.path }) });
-    if (r && r.ok) {
+    const r = await importMcpFolder(pf.path); if (!r) return;
+    if (r.ok) {
       const srv = r.server || {};
       const name = srv.label || srv.id || t('mcp.external');
-      toast((r.updated ? t('mcp.updated') : t('mcp.added')) + name, 'ok');
+      toast((r.updated ? t('mcp.updated') : t('mcp.added')) + name, 'ok'); tellMcpRest(r, srv.id);
       await refreshStatus(); // re-pull config → fillSettings re-seeds the integrations view
     } else {
       // 缺少/无效清单 → 弹模板说明 modal(若响应带 template);否则纯 toast。

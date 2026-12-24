@@ -48,6 +48,8 @@ function dirSize(dir) {
   }
   return total;
 }
+// The copies of the last day are never taken away as a whole, so the old ones here are made old: `n` days and a little, in the order of the calls.
+let aged = 0; const age = sid => { const at = new Date(Date.now() - 3 * 86400000 + (aged++) * 1000); fs.utimesSync(path.join(CK, sid), at, at); };
 const sessDirExists = sid => fs.existsSync(path.join(CK, sid));
 
 async function checkSealedRetention(ok) {
@@ -89,7 +91,7 @@ async function checkSealedRetention(ok) {
     const rootDir = path.dirname(old), name = '2-0.gz';
     await api.journalWriteIndex(oldId, [1, 2].map(turnSeq => ({ turnSeq, entrySeq: 0, op: 'modify' })));
     for (const turn of [1, 2]) await api.journalGzipStore(oldId, turn + '-0.gz').write(gzipSync(rnd(28 * 1024)));
-    const oldSecond = fs.readFileSync(path.join(old, name));
+    const oldSecond = fs.readFileSync(path.join(old, name)), before = new Date(Date.now() - 3 * 86400000); fs.utimesSync(old, before, before);
     const native = api.WorkDataVerifierEntry.createVerifier();
     api.WorkDataMaintenanceHooks.flushJournalRetirement = directory => native.flush([directory]);
     fs.writeFileSync(path.join(old, name), oldSecond.subarray(0, oldSecond.length - 1));
@@ -149,7 +151,7 @@ async function checkSealedRetention(ok) {
        '① 30 extra journalGc calls under budget → ZERO extra sweeps (still ' + srv.journalGcProbe.fullScans + ') — no per-call full scan');
     ok(srv.journalGcProbe.calls >= 32, '① probe counted every journalGc call (calls=' + srv.journalGcProbe.calls + ')');
 
-    const sweepsBeforeOverflow = srv.journalGcProbe.fullScans;
+    const sweepsBeforeOverflow = srv.journalGcProbe.fullScans; age(A);
 
     // ── ② crossing the cap STILL purges oldest-first (cleaning never skipped) ────────────────────────────
     // Write more sessions (newest mtimes) so the cache-gated total crosses the cap and forces real sweeps
@@ -158,6 +160,7 @@ async function checkSealedRetention(ok) {
       await sleep(35);
       await srv.journalRecord(sid, 1, 'file_edit', path.join(HOME, sid + '1.txt'), 'modify', rnd(CHUNK));
       await srv.journalRecord(sid, 2, 'file_edit', path.join(HOME, sid + '2.txt'), 'modify', rnd(CHUNK));
+      if (sid !== 'sess_ckgc_e') age(sid);
     }
 
     ok(srv.journalGcProbe.fullScans > sweepsBeforeOverflow,
@@ -182,7 +185,7 @@ async function checkSealedRetention(ok) {
     //     happen in that load). Assert that repeated history snapshots ALONE (no journalRecord) both cross the
     //     cap AND get cleaned up: the fire-and-forget journalGc inside writeHistorySnapshot triggers a sweep
     //     (fullScans grows) that purges over-cap sessions oldest-first — proving the cap is no longer soft.
-    const scansBeforeHist = srv.journalGcProbe.fullScans;
+    const scansBeforeHist = srv.journalGcProbe.fullScans; if (sessDirExists('sess_ckgc_e')) age('sess_ckgc_e');
     // Each snapshot ~15KB incompressible (base64 of random bytes) → 2 snapshots/session ~30KB; 5 history-only
     // sessions ~150KB >> 50KB cap. Sleep between sessions so dir mtimes strictly increase (oldest-first purge).
     const histSessions = ['sess_ckgc_hist_a', 'sess_ckgc_hist_b', 'sess_ckgc_hist_c', 'sess_ckgc_hist_d', 'sess_ckgc_hist_e'];
@@ -191,6 +194,7 @@ async function checkSealedRetention(ok) {
       await sleep(35);
       await srv.writeHistorySnapshot(sid, 1, bigHistory());
       await srv.writeHistorySnapshot(sid, 2, bigHistory());
+      await sleep(60); if (sid !== 'sess_ckgc_hist_e' && sessDirExists(sid)) age(sid);
     }
     await sleep(250); // let the fire-and-forget journalGc calls (dispatched under each session's write lock) drain
     ok(srv.journalGcProbe.fullScans > scansBeforeHist,
@@ -204,7 +208,8 @@ async function checkSealedRetention(ok) {
     //     (用户报告 observation_recall → `observation recall failed: ENOENT` 的根因:清扫把刚写完快照的活会话连目录删光,
     //      刚给出去的 rawRef 立刻失效、文件回滚点也一并消失。)旧会话照旧被清;受保护会话最多被削掉自己最旧的历史快照,最近几份与回滚点留着。
     await sleep(35);
-    await srv.journalRecord('sess_ckgc_old_unrelated', 1, 'file_edit', path.join(HOME, 'u.txt'), 'modify', rnd(CHUNK));
+    await srv.journalRecord('sess_ckgc_old_unrelated', 1, 'file_edit', path.join(HOME, 'u.txt'), 'modify', rnd(CHUNK)); age('sess_ckgc_old_unrelated'); if (sessDirExists('sess_ckgc_hist_e')) age('sess_ckgc_hist_e');
+    const YOUNG = 'sess_ckgc_young'; for (const turn of [1, 2]) await srv.journalRecord(YOUNG, turn, 'file_delete', path.join(HOME, 'foto' + turn), 'delete', rnd(CHUNK));
     await sleep(60);
     const PROT = 'sess_ckgc_protected';
     await srv.journalRecord(PROT, 1, 'file_edit', path.join(HOME, 'p.txt'), 'modify', rnd(2 * 1024));
@@ -221,6 +226,12 @@ async function checkSealedRetention(ok) {
     ok(protFiles.includes('1-0.gz'), '⑤ 它的文件回滚点(1-0.gz)一份没动');
     ok(protSnaps.length >= 4, '⑤ 最近几份历史快照被保留(≥4,实际 ' + protSnaps.length + ')');
     ok(!sessDirExists('sess_ckgc_old_unrelated'), '⑤ 与本会话无关的旧会话照旧被按上限清掉(上限没被放弃)');
+    ok(['1-0.gz', '2-0.gz'].every(name => fs.existsSync(path.join(CK, YOUNG, name))), '⑤ 一天之内的回滚点一份不少,别的线程写再多也不清(删照片还撤得回来)');
+    // The copies of the last day have a limit as well (ten times the ordinary one), so that they cannot fill the disk.
+    for (let n = 0; n < 24; n++) for (const turn of [1, 2]) await srv.journalRecord('sess_ckgc_tag' + n, turn, 'file_move', path.join(HOME, 'm' + n + turn), 'delete', rnd(CHUNK));
+    // A sweep that could free nothing rests for 30 s; the one after that is asked for here.
+    { const now = Date.now; Date.now = () => now() + 31000; try { await srv.journalGc('sess_ckgc_tag23'); await srv.journalRecord('sess_ckgc_tag23', 3, 'file_edit', path.join(HOME, 'letzte'), 'modify', rnd(CHUNK)); await sleep(400); } finally { Date.now = now; } }
+    ok(dirSize(CK) <= CAP * 10 + 4 * CHUNK && !sessDirExists(YOUNG) && sessDirExists('sess_ckgc_tag23'), '⑤ 一天之内的也有上限(十倍):超过就从最旧的清起(' + dirSize(CK) + ' <= ' + CAP * 10 + ')');
     if (process.platform === 'win32') await checkSealedRetention(ok);
   } catch (e) {
     console.log('ERROR ' + (e && e.stack || e.message || e)); fail++;

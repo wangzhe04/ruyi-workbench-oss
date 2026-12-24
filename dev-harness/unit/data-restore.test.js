@@ -4,6 +4,7 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { loadDataBackup } = require('../lib/data-backup-modules');
 const { seed, census, hash } = require('../lib/work-data-seed');
+const { startTasks, task } = require('../lib/restored-tasks-start');
 const { DataBackup, DataRestore, DataFolders } = loadDataBackup(['DataRestore']);
 const PASSWORD = 'synthetic only 2026', code = suffix => error => { assert.equal(error.code, 'data_backup.' + suffix, error.stack); return true; };
 
@@ -14,7 +15,7 @@ async function world(t, { password, secrets = null, prepare, locks, idle } = {})
   const lease = { idle: async () => { idle?.(base); }, assertIdle() {}, resume() {} }, maintenance = { status: () => ({ busy: {} }), accepting: () => true, begin: () => lease };
   const ctx = { signal, phase() {}, total() {}, progress() {} };
   const backup = await DataBackup.create({ where, maintenance, version: '1', now: Date.now, alive: () => false, secrets: async () => secrets }).run({ directory: path.join(dir, 'out'), password }, ctx);
-  const calls = [], api = DataRestore.create({ where, alive: pid => pid === 4, locks: { vaultOpens: async () => true, relockVault: async (state, key) => { calls.push(['vault', key.toString()]); return { ...state, again: true }; }, botsOpen: async () => true, relockBots: async () => null, ...locks } });
+  const calls = [], api = DataRestore.create({ where, alive: pid => pid === 4, locks: { vaultOpens: async () => true, relockVault: async (state, key) => { calls.push(['vault', key.toString()]); return { ...state, again: true }; }, ...locks } });
   const target = path.join(dir, '新 位置'), run = args => api.run({ file: backup.file, password, target, ...args }, ctx);
   return { dir, base, backup, api, target, run, ctx, calls, before: census(base), beforeWorks: census(base + '-components') };
 }
@@ -84,19 +85,36 @@ const vaultFiles = base => { const put = (rel, value) => { fs.mkdirSync(path.dir
   put('config.json', { credentialEncryptionV1: true, credentialRefsV1: { version: 1 }, credentialWithheldRefsV1: [1], providers: [{ id: 'p', apiKey: '' }] }); };
 
 test('locked secrets are locked again with the password, or set aside so that the program can start', async t => {
-  const w = await world(t, { password: PASSWORD, secrets: { vault: Buffer.from('master').toString('base64'), bots: null }, prepare: vaultFiles, locks: { botsOpen: async () => false } }), result = await w.run();
-  assert.deepEqual(w.calls, [['vault', 'master']]); assert.equal(result.relocked, true); assert.deepEqual(result.aside, ['external-bot-credentials.json']); assert.equal(JSON.parse(fs.readFileSync(path.join(w.target, 'credential-vault-v1.json'))).again, true); assert.ok(JSON.parse(fs.readFileSync(path.join(w.target, 'config.json'))).credentialRefsV1);
+  const w = await world(t, { password: PASSWORD, secrets: { vault: Buffer.from('master').toString('base64') }, prepare: vaultFiles }), result = await w.run();
+  assert.deepEqual(w.calls, [['vault', 'master']]); assert.equal(result.relocked, true); assert.deepEqual(result.aside, []); assert.equal(JSON.parse(fs.readFileSync(path.join(w.target, 'credential-vault-v1.json'))).again, true); assert.ok(JSON.parse(fs.readFileSync(path.join(w.target, 'config.json'))).credentialRefsV1);
   const v = await world(t, { prepare: vaultFiles, locks: { vaultOpens: async () => false } }), other = await v.run(), config = JSON.parse(fs.readFileSync(path.join(v.target, 'config.json')));
   assert.deepEqual(other.aside.sort(), ['config.json.bak-1', 'config.json.prev', 'credential-import-v1.json', 'credential-vault-v1.json', 'privacy-scopes']); assert.deepEqual(Object.keys(config).sort(), ['credentialEncryptionV1', 'providers']);
   assert.equal(fs.readFileSync(path.join(v.target, DataRestore.LOCKED, 'config.json.prev'), 'utf8'), '{"credentialRefsV1":{}}');
   const same = await world(t, { prepare: vaultFiles }), kept = await same.run(); assert.deepEqual(kept.aside, []); // the same account on the same computer
 });
 
-test('scheduled tasks and robots rest after a restore unless the user declines', async t => {
+test('scheduled tasks rest after a restore unless the user declines; what is left of the former bots stays as it is', async t => {
   const prepare = base => { fs.writeFileSync(path.join(base, 'config.json'), JSON.stringify({ configExplicitKeysV1: ['locale'], locale: 'zh-CN' })); fs.writeFileSync(path.join(base, 'scheduler', 'tasks-v1.json'), JSON.stringify({ schema: 1, tasks: { a: {} } })); fs.writeFileSync(path.join(base, 'external-bots', 'state-v1.json'), JSON.stringify({ connections: [{ id: 'x', enabled: true }] })); };
-  const w = await world(t, { prepare }), result = await w.run(); assert.deepEqual(result.paused, ['tasks', 'robots']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.target, 'config.json'))), { configExplicitKeysV1: ['locale', 'schedulerEnabledV1'], locale: 'zh-CN', schedulerEnabledV1: false }); assert.equal(JSON.parse(fs.readFileSync(path.join(w.target, 'external-bots', 'state-v1.json'))).connections[0].enabled, false);
+  const w = await world(t, { prepare }), result = await w.run(); assert.deepEqual(result.paused, ['tasks']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.target, 'config.json'))), { configExplicitKeysV1: ['locale', 'schedulerEnabledV1'], locale: 'zh-CN', schedulerEnabledV1: false }); assert.equal(JSON.parse(fs.readFileSync(path.join(w.target, 'external-bots', 'state-v1.json'))).connections[0].enabled, true);
   const second = path.join(w.dir, 'second'); assert.deepEqual((await w.run({ target: second, pauseAutomation: false })).paused, []); same(w, second);
+});
+
+test('a task that ran between backup and restore does not run again when scheduled tasks are switched on; later runs are not lost', async t => {
+  // Backup on Monday evening. The tasks of Tuesday 08:00 run. Restore at 10:00, then the user switches scheduled tasks on.
+  const HOUR = 3600000, eight = new Date(2026, 4, 5, 8, 0, 0).getTime(), day = 24 * HOUR, daily = { kind: 'daily', at: '08:00', tz: 'local' }, once = { kind: 'once', date: '2026-05-05', at: '08:00', tz: 'local' };
+  const queued = task('queued', daily, eight + day); queued.state.queuedOccurrence = { dueMs: eight, snapshot: task('queued', daily, eight) };
+  const put = (base, enabled) => { fs.writeFileSync(path.join(base, 'config.json'), JSON.stringify({ schedulerEnabledV1: enabled })); fs.writeFileSync(path.join(base, 'scheduler', 'tasks-v1.json'), JSON.stringify({ schema: 1, tasks: [task('daily', daily, eight), task('once', once, eight), queued] })); fs.writeFileSync(path.join(base, 'scheduler', 'fires-v1.ndjson'), ''); };
+  const w = await world(t, { prepare: base => put(base, true) }); assert.deepEqual((await w.run()).paused, ['tasks']); assert.deepEqual(census(w.base), w.before);
+  const first = startTasks(w.target, { now: eight + 2 * HOUR, enable: true }); assert.deepEqual(first.runs, []); const next = id => first.tasks.find(row => row.id === id).state.nextFireAt;
+  assert.deepEqual([next('daily'), next('queued'), next('once')], [new Date(eight + day).toISOString(), new Date(eight + day).toISOString(), '']);
+  // Ruyi was closed on Wednesday at 08:00: that run was made by nobody, and is made up as always.
+  assert.deepEqual(startTasks(w.target, { now: eight + day + HOUR }).runs.sort(), [['daily', 'late', new Date(eight + day).toISOString()], ['queued', 'late', new Date(eight + day).toISOString()]]);
+  // They were off at the time of the backup: the same. The page says so too, because a one-time task has to be set again.
+  const off = await world(t, { prepare: base => put(base, false) }); assert.deepEqual((await off.run()).paused, ['tasks']);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(off.target, 'scheduler', 'tasks-v1.json'))).tasks.every(row => !('nextFireAt' in row.state) && !('queuedOccurrence' in row.state)));
+  // Without the tick nothing is changed.
+  const kept = path.join(w.dir, 'kept'); await w.run({ target: kept, pauseAutomation: false }); same(w, kept);
 });
 
 // ── found by the independent review of 3.2 ──────────────────────────────────────────────────────────────────────────

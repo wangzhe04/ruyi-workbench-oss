@@ -64,7 +64,6 @@ export function spokenText(text, language = 'zh') {
     .replace(/\b(?:https?|ftp|file):\/\/(?:[!#-;=?-~]*[\w/~=&%#+-])?/gi, w.link)                 // 网址只有英文字符，紧跟着的中文是正文
     .replace(/\b([A-Za-z]):\\((?:[^\\/:*?"<>|\s，。；、：（）()]+\\)*)([^\\/:*?"<>|\s，。；、：（）()]*)/g,
       (_all, drive, folders, last) => last || folders.split('\\').filter(Boolean).at(-1) || drive.toUpperCase() + (zh ? ' ' : '') + w.drive)     // 完整路径只念最后一段
-    .replace(/^[ \t]*>+[ \t]?/gm, '')                                                               // 引用的 >
     .replace(/(?<![A-Za-z0-9)])<\/?([a-z][a-z0-9-]*)(?:\s+[a-z-]+(?:=(?:"[^"]*"|'[^']*'|[^\s"'<>]+))?)*\s*\/?>/gi, ' $1 ')      // <div> 只念 div
     .replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi, w.id)
     .replace(/\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{16,}\b/gi, w.id)
@@ -73,6 +72,17 @@ export function spokenText(text, language = 'zh') {
       : zh ? `${y}年${+m}月${+d}日` : `${MONTHS[+m - 1]} ${+d}, ${y}`))
     .replace(/(?<![\w-])((?:19|20)\d{2})-(0[1-9]|1[0-2])(?![\w-])/g, (_all, y, m) => (zh ? `${y}年${+m}月` : `${MONTHS[+m - 1]} ${y}`))
     .replace(/(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,])/g, n => n.replace(/,/g, ''));                  // 1,234.50 → 1234.50
+  // 两个金额中间的短横是范围，除非它在算式里：等号后面又是一个数，而且算得出这个数、式子里还有加号乘号，或者前面的比后面的大
+  // （范围不会倒着写）。「¥100-¥200 = 10积分」算不出来，还是范围。
+  const TERM = '(?:US|HK|NT)?[$€£¥]?\\s?\\d[\\d.,]{0,20}\\s?(?:[KMBkmb](?![A-Za-z])|[百千万亿]+)?元?', TIMES = { k: 1e3, m: 1e6, b: 1e9, 百: 1e2, 千: 1e3, 万: 1e4, 亿: 1e8 };
+  const worth = term => [...term.replace(/^.*\d/, '').toLowerCase()].reduce((n, c) => n * (TIMES[c] || 1), parseFloat(term.replace(/[^\d.]/g, '')));
+  s = s.replace(new RegExp(`(?<![\\w.,])(${TERM}(?:\\s?[-–—−+＋×xX*÷/]\\s?${TERM}){1,12})(?=\\s?[=＝≈][\\s*]*(?:大?约|about|≈)?\\s?(\\([$€£¥\\d.,]+\\)|[-−]?[$€£¥]?[-−]?${TERM})(?![\\d.,]*\\s?[%％]))`, 'g'), (all, left, right, at, whole) => {
+    const parts = left.split(/\s?[-–—−]\s?/);
+    if (parts.length < 2 || !/[$€£¥]/.test(left)) return all;
+    const before = whole.slice(Math.max(0, at - 2), at), mixed = /[−+＋×xX*÷/]/.test(left) || /[+＋×xX*÷/]\s?$/.test(before);
+    const total = parts.slice(1).reduce((n, part) => n - worth(part), worth(parts[0]) * (/[-−]$/.test(before) ? -1 : 1)), told = (/[-−(]/.test(right) ? -1 : 1) * worth(right);
+    return mixed || Math.abs(total - told) <= .01 * Math.abs(told) || (parts.length === 2 && worth(parts[0]) > worth(parts[1])) ? parts.join(zh ? ' 减 ' : ' minus ') : all;
+  });
   if (zh) for (const [sign, unit] of MONEY) {
     s = s.replace(new RegExp(`${sign}\\s?(${NUMBER})(${MANY})${RANGE}(?:${sign})?\\s?(${NUMBER})(${MANY})${NOT_MONEY}(?:\\s?(?:${unit}|元))?`, 'g'),
       (_all, a, au, b, bu) => a + many(au) + w.to + b + many(bu) + unit)
@@ -92,7 +102,7 @@ export function spokenText(text, language = 'zh') {
     .replace(/(?<=[\p{L}\p{N})])\^(-?\d+)/gu, zh ? '的$1次方' : ' to the power of $1')
     .replace(MINUS, w.minus)
     .replace(/\s*(?:->|=>|[→⇒➜])\s*/g, zh ? '，' : ', ')
-    .replace(/(?<=\d)\s?[xX*×]\s?(?=\d)/g, w['×'])
+    .replace(/(?<=\d)(?!(?<=(?<![\d.])0)x[0-9a-f]{2,}\b)\s?[xX*×]\s?(?=\d)/gi, w['×'])                    // 0x80070005 不是乘法
     // 不留 < > &：Windows 的声音把开头的尖括号当标记，整句会不出声。
     .replace(/[≥≤≠≈±×÷<>]|(?<=[\p{L}\p{N}]\s?)&(?=\s?[\p{L}\p{N}])/gu, c => w[c]).replace(/&/g, ' ')
     .replace(/(?:[▲▼🔺🔻⬆⬇]|\p{Extended_Pictographic}|[\u{1f1e6}-\u{1f1ff}•·▸▪])+/gu, ' ')
@@ -142,8 +152,8 @@ const rowsOf = table => {
 
 // 一块画好的内容里看得见的字。say：代码、图表、长表格各说哪一句。
 export function visibleText(root, say = { code: () => '', chart: () => '', table: () => '', image: () => '' }) {
-  // 特别长的回答按原文画（没有排版），换行就是换行，代码还带着 ``` 。
-  if (classed(root, 'plain')) return String(root.textContent || '').replace(/```[\s\S]*?(?:```|$)/g, () => `\n${say.code()}\n`).replace(/^[ \t|:-]+$/gm, '').replace(/^[ \t]*\||\|[ \t]*$/gm, '').replace(/[ \t]*\|[ \t]*/g, '，').replace(/\n\s*\n+/g, '\n').trim();
+  // 特别长的回答按原文画（没有排版），换行就是换行，引用还带着 >，代码还带着 ``` 。别处的 > 都是大于号，不能去掉。
+  if (classed(root, 'plain')) return String(root.textContent || '').replace(/^[ \t]*>+[ \t]?/gm, '').replace(/```[\s\S]*?(?:```|$)/g, () => `\n${say.code()}\n`).replace(/^[ \t|:-]+$/gm, '').replace(/^[ \t]*\||\|[ \t]*$/gm, '').replace(/[ \t]*\|[ \t]*/g, '，').replace(/\n\s*\n+/g, '\n').trim();
   const out = [];
   const walk = node => {
     if (node.nodeType === 3) { out.push(String(node.nodeValue || '').replace(/\s+/g, ' ')); return; }
@@ -329,8 +339,9 @@ export function withReadAloud(bar, key) {
 export function offerReadAloud(main, session) {
   const messages = Array.isArray(session?.messages) ? session.messages : [];
   const index = messages.findLastIndex(message => message?.role === 'assistant');
-  if (!main || index < 0 || index < messages.findLastIndex(message => message?.role === 'user') || main.querySelector(':scope > .msg-actions')) return;
-  main.appendChild(withReadAloud(el('div', 'msg-actions'), messageDomKey(messages[index], index, session.id)));
+  if (!main || index < 0 || index < messages.findLastIndex(message => message?.role === 'user')) return;
+  const bar = main.querySelector(':scope > .msg-actions') || main.appendChild(el('div', 'msg-actions'));   // 「复制」那一排多半已经在了（chat-stream-runtime.js rebindOptimisticUserRow）
+  if (!bar.querySelector('.read-aloud')) withReadAloud(bar, messageDomKey(messages[index], index, session.id));
 }
 
 /* ═══════════════ 设置 → 基础 → 朗读 ═══════════════ */

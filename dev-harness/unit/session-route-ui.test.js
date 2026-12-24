@@ -70,6 +70,8 @@ test('active-turn user reconciliation only suppresses the optimistic row for thi
   assert.equal(fn([{ role: 'user', content: 'same prompt', turnSeq: 4 }], turn), false, 'an older equal prompt is not this turn');
   assert.equal(fn([{ role: 'user', content: 'same prompt', turnSeq: 5 }], turn), true, 'the persisted current turn replaces optimism');
   assert.equal(fn([{ role: 'user', content: 'different', turnSeq: 5 }], turn), false);
+  const followed = { following: true, message: '', initialTurnSeq: 4, startedAt: Date.now() };   // started elsewhere: its number decides
+  assert.deepEqual([4, 5].map(turnSeq => fn([{ role: 'user', content: 'said elsewhere', turnSeq }], followed)), [false, true]);
 });
 
 test('live remount, session route UI, and pre-turn context controls stay wired', () => {
@@ -152,7 +154,8 @@ function watchHeadFixture(api, refreshRows) {
   const state = { currentSession: { id: 'sess_a' } }, rows = { sess_a: { watched: true }, sess_b: { watched: false } };
   const notices = [], store = new Map();
   nodes.promptInput = { value: '', dispatchEvent() {} };
-  const ctx = { createQuickSwitchChips: () => ({ setSession() {} }), doc: () => ({ getElementById: id => nodes[id] }), byId: id => nodes[id] || null,
+  const ctx = {
+    elementById: (page, id) => page.getElementById(id) || null, createQuickSwitchChips: () => ({ setSession() {} }), doc: () => ({ getElementById: id => nodes[id] }), byId: id => nodes[id] || null,
     localStorage: { removeItem: key => store.delete(key) }, Event, rerenderAllQuickSwitchChips() {}, stewardBandKey: () => '', toast: key => notices.push(key), apiErrText: value => value };
   const factory = vm.runInNewContext(source.slice(source.indexOf('export function createThreadHead')).replace('export ', '') + '\ncreateThreadHead', ctx);
   const head = factory({ api, refreshRows, state, missionRowOf: id => rows[id] });

@@ -822,10 +822,10 @@ function stewardErrorDetail(error) {
 }
 function stewardTriggerOf(ctx) {
   const raw = String((ctx && ctx.trigger) || '');
-  return raw === 'inbox' || raw === 'user' || raw === 'external' ? raw : '';
+  return raw === 'inbox' || raw === 'user' ? raw : '';
 }
 function stewardUserDirected(ctx) {
-  return stewardTriggerOf(ctx) === 'user' || (typeof ExternalBotHooks.isAuthorizedContext === 'function' && ExternalBotHooks.isAuthorizedContext(ctx) === true);
+  return stewardTriggerOf(ctx) === 'user';
 }
 // 这一次调用是不是「模型自己在无人值守回合里决定要动别的线程」。
 // 三者都不是它:① 用户就在跟前(trigger==='user',含亲手按按钮那条路);② 13h 的【确定性自理】(七道闸,
@@ -1378,7 +1378,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   // title 用【显示名】(116-5b 单点),不拿 id 冒充标题;turn 通道的启动仍是 13g 自己的
   // stewardLaunchTurn(同一个 requestMeta、同一本决策日志)—— 13h 只决定「走哪条」。
   const delivered = await StewardHooks.relayDeliver({
-    sessionId, message, attachments, revision: !!revision, title: sessionDisplayTitle(head), source: 'steward_thread_continue',
+    sessionId, message, attachments, revision: !!revision, title: sessionDisplayTitle(head), source: 'steward_thread_continue', typedAsked: ctx?.typedAsked,
     answerGuard: decided => { gate.decided = decided; return stewardAnswerGate(gate); },
     answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)),
     beforeSteer: async () => await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId),
@@ -1424,7 +1424,7 @@ async function stewardImplThreadBatchProposal(args, ctx) {
 }
 
 async function prepareModelThreadBatch(args, ctx, steward) {
-  if (!ctx?.session || ctx.externalActor || (ctx.session.kind === 'steward') !== steward)
+  if (!ctx?.session || (ctx.session.kind === 'steward') !== steward)
     return { ok: false, error: 'thread_batch.source_unavailable' };
   const tool = steward ? 'steward_threads_search' : 'threads_search';
   return SessionFullTextHooks.withModel(ctx, tool, null, async () => {

@@ -254,6 +254,17 @@ function accPolicyHiddenToolNames(config, desktopOverride = null) {
   const names = [...ACC_POLICY_TOOL_FAMILIES.command, ...ACC_POLICY_TOOL_FAMILIES.desktop, ...ACC_POLICY_TOOL_FAMILIES.dispatcher];
   return names.filter(n => bridgedToolDisabledByPolicy({ serverId: DESKTOP_MCP_SERVER_ID, toolName: n }, config, desktopOverride)).sort();
 }
+// 3.3:如意起的 Claude 线程与节点,把关掉的工具放进自己的启动参数(--disallowedTools)。ACC_HIDE_TOOLS 到不了那里:Claude 从用户级配置
+// (~/.claude.json)加载 ACC,而 `claude mcp add-json` 不改已有的同名条目;那份配置归用户,如意不去动它。
+//   · 「允许执行命令」关着:Claude 自己能起命令的内建工具也拒 —— 设置里写的就是「不能跑命令」;
+//   · 组件关着、这条线程或这个角色没选它(servers)、节点本来就不挂桥接面(component:false):拒整个服务。
+const CLAUDE_COMMAND_TOOLS = ['Bash', 'PowerShell', 'Monitor'];
+function claudeSwitchedOffTools(config, desktopOverride = null, { component = true, servers = [] } = {}) {
+  const own = () => { try { return resolveExternalMcpServers(config).some(entry => entry.id === DESKTOP_MCP_SERVER_ID); } catch { return false; } };   // 用户自己配的同名连接器照用
+  const wanted = component && servers.every(list => !Array.isArray(list) || list.includes(DESKTOP_MCP_SERVER_ID)) && (config?.desktopMcp?.enabled !== false || own());
+  return [...(config?.allowCommandTools === false ? CLAUDE_COMMAND_TOOLS : []),
+    ...(wanted ? accPolicyHiddenToolNames(config, desktopOverride).map(name => `mcp__${DESKTOP_MCP_SERVER_ID}__${name}`) : ['mcp__' + DESKTOP_MCP_SERVER_ID])];
+}
 // offer 面:从 [openai fn schema] 里去掉被设置关掉的【桥接】工具(原生工具由 buildOpenAiTools 自己滤)。route 不动 ——
 // 分发面要靠它认出「这是被关掉的 ACC 工具」,回 tool-disabled 而不是 unknown-tool。
 function dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOverride = null) {
@@ -483,7 +494,6 @@ const NATIVE_TOOL_TIER = {
   // read(与观察族同档);config_set 真的改工作台的行为,exec。内容管理:playbook 起草只出草稿不落盘,
   // 归 edit;技能启停改的是那条线程下一回合的工具面与提示词、速查开的是一条真会动世界的线程,两者 exec。
   steward_config_get: 'read', steward_config_set: 'exec',
-  steward_bot_setup: 'edit', // inspect or prepare a disabled inbox only; activation is a separate local UI operation
   steward_playbook_draft: 'edit', steward_skill_toggle: 'exec', steward_quick_ask: 'exec',
   // 123-M2(37 号文 §3.5):定时任务六件归「如意设置」族 —— list 只读、零副作用,归 read;
   // 另五件都改的是【如意自己账面上的一张表】(任务定义),不动文件、不动外部世界,归 edit。
@@ -715,7 +725,6 @@ const NATIVE_TOOL_PACKS = Object.freeze({
   steward_thread_stop: 'steward',                                            // 117m-A4
   steward_memory_write: 'steward', steward_memory_veto: 'steward', steward_memory_search: 'steward',
   steward_config_get: 'steward', steward_config_set: 'steward',              // 116-2e
-  steward_bot_setup: 'steward',
   steward_playbook_draft: 'steward', steward_skill_toggle: 'steward', steward_quick_ask: 'steward',
   // 123-M2:定时任务六件同归 steward 包(与上面 27 个同一条理由 —— 包只是目录归属的一致性声明)。
   steward_schedule_create: 'steward', steward_schedule_list: 'steward', steward_schedule_pause: 'steward',
@@ -1911,41 +1920,61 @@ function webPayloadReason(toolName, input) {
 // http_request 是「调本机 / 内网 API」用的,不做 SSRF 拦截(那是 web_fetch / http_download 的事);修前它在智能自动档只要不像载荷就
 // 免确认,被网页注入的模型可以 GET 本机其它服务、元数据端点,乃至如意自己的会话接口(token-browser 对无 Origin 的回环请求免 token)。
 // 判据:先用 WHATWG URL 规范化主机(0x7f.1 / 2130706433 / 0177.0.0.1 / ::ffff:7f00:1 都还原成标准写法),再交 04h 的本机 / 局域网判据。
+// 3.2.1:只看得见写着的名字。名字解析到内网时,工具自己先拒一次并请模型带 internal:true 重发(12 httpRequestAddresses),这个标记在这里等同于内网地址;
+// 另写一个 Host 头(名字与要去的地方不一致)同样要问;经 tool_invoke_* 代叫的按真正要跑的那个工具判(同 webPayloadReason)。
 function httpRequestInternalTargetReason(toolName, input) {
   const bare = String(toolName == null ? '' : toolName).replace(/^.*__/, '');
-  if (bare !== 'http_request' || !input || typeof input !== 'object' || Array.isArray(input)) return '';
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return '';
+  if (bare.startsWith('tool_invoke_')) {
+    const target = unwrapToolInvokeCall({ name: bare, input });
+    return target.name === bare ? '' : httpRequestInternalTargetReason(target.name, target.input);
+  }
+  if (bare !== 'http_request') return '';
+  if (input.internal) return 'internal_target';
   let host = '';
   try { host = new URL(String(input.url == null ? '' : input.url).trim()).host; } catch { return ''; }
+  // Every spelling counts: of `Host` and `host` in one call Node sends the last one.
+  const said = Object.entries(input.headers && typeof input.headers === 'object' ? input.headers : {}).filter(([name]) => name.trim().toLowerCase() === 'host');
+  if (said.some(([, value]) => String(value).trim().toLowerCase() !== host)) return 'internal_target';
   return host && providerBaseIsLocalOrLan('http://' + host) ? 'internal_target' : '';
 }
 // 数据目录可以叫别的名字(RUYI_HOME、便携版、用户自己选的位置),06i 那张表按默认名认就全漏了:走查里 Get-Content <数据根>\config.json 一声不问就读了。
 // 自定义名可能很普通(data),所以不能像默认名那样见名就算:要么前面跟着它真正的上一级(目录名、盘符、~、指到那里的环境变量),要么是 cd 进去,
 // 要么紧接着就是 config.json。只按路径写法认,不碰盘;默认名不进这里,行为不变。
-let stewardDataRootMemo = { root: '', patterns: [] };
+// 再加两种(与默认名同一套,06i OWN / CHILD):紧接着是如意自己的名字、通配或短名;整个文件夹加通配或递归。
+// itself:整个文件夹被点名;place:路径里数据目录的写法,06i stewardDataRootReached 从它往下数(先进用户的文件夹再用 .. 退出来)。
+let stewardDataRootMemo = { root: '', patterns: [], itself: null, place: '' };
 function stewardDataRootPatterns(root = dataRoot()) {
   if (stewardDataRootMemo.root === root) return stewardDataRootMemo.patterns;
   const parts = String(root).split(/[\\/]+/).filter(Boolean), patterns = [];
   const name = parts.pop() || '', above = parts[parts.length - 1] || '';
-  if (/^[a-z]:$/i.test(name)) patterns.push(new RegExp(`\\b${name}[\\\\/]{1,4}(?:config\\.json\\b|${STEWARD_DATAROOT_STATE})`, 'i'));   // 数据目录就是盘符根
+  let itself = null, place = '';
+  if (/^[a-z]:$/i.test(name)) patterns.push(new RegExp(`\\b${name}[\\\\/]{1,4}(?:config\\.json\\b|${STEWARD_DATAROOT_STATE}|${STEWARD_DATAROOT_CHILD})`, 'i')), place = `\\b${name}(?=[\\\\/])`;   // 数据目录就是盘符根
   else if (name && !['.ruyi-workbench', '.win-claude-workbench'].includes(name.toLowerCase())) {
-    const word = text => `(?<![\\p{L}\\p{N}_.-])${text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&').replace(/ /g, '[\\\\^`]? ')}(?![\\p{L}\\p{N}_.-])`;
+    const word = (text, tail = '') => `(?<![\\p{L}\\p{N}_.-])${text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&').replace(/ /g, '[\\\\^`]? ')}${tail}(?![\\p{L}\\p{N}_.-])`;
     const same = (a, b) => !!a && path.resolve(String(a)).toLowerCase() === path.resolve(b).toLowerCase(), dir = path.dirname(root);
     const drive = /^[a-z]:$/i.test(above);
     const parents = drive ? [above, `[\\\\/]${above[0]}(?=[\\\\/])`] : above ? [word(above)] : [];
     for (const [key, value] of Object.entries(process.env)) if (/^\w+$/.test(key) && path.isAbsolute(String(value)) && same(value, dir)) parents.push(word(key));
     if (same(os.homedir(), dir)) parents.push('~', word('HOME'), word('homedir'), word('USERPROFILE'));
     const leaf = word(name), parent = `(?:${parents.join('|') || '(?!)'})`;
-    const join = `(?:['"]?[\\\\/]{1,4}['"]?|['"][\\s,+\\\\/]{1,8}['"])`;   // data\config.json、'data', 'config.json'
+    const join = STEWARD_DATAROOT_SEP;   // data\config.json、'data', 'config.json'
+    const whole = parent + `(?!\\s)[\\\\/'"\\s,+()}%\\]]{1,12}` + word(name, '\\.?');   // Windows 不看文件夹名末尾的点
+    const end = `(?=['"]?[\\\\/]{0,4}['"]?(?:[\\s;|&),\\]]|$))`;
+    itself = new RegExp(whole + end, 'iu'); place = whole;
     for (const source of [
+      whole + join + STEWARD_DATAROOT_CHILD,
+      whole + end + `[^\\n]{0,160}?(?:[*?]|\\s-r(?:ec\\w*)?\\b|\\s/s\\b)`,
       parent + `[\\\\/'"\\s,+()}%\\]]{1,12}` + leaf + STEWARD_DATAROOT_TAIL,
       `\\b(?:cd|chdir|pushd|sl|(?:set|push)-location)\\s[^\\n;&|]{0,200}?` + leaf + STEWARD_DATAROOT_TAIL,
       leaf + join + 'config\\.json\\b',
       parent + '[^\\n]{0,160}?' + leaf + join + STEWARD_DATAROOT_STATE,
     ]) patterns.push(new RegExp(source, 'iu'));
   }
-  stewardDataRootMemo = { root, patterns };
+  stewardDataRootMemo = { root, patterns, itself, place };
   return patterns;
 }
+StewardHooks.dataRootOther = () => { stewardDataRootPatterns(); return stewardDataRootMemo; };
 StewardHooks.dataRootPatterns = stewardDataRootPatterns;   // 用的人在 06i(stewardAutoAskSensitiveKind),它不引用 00-boot 的 path / os / dataRoot
 StewardHooks.paidTool = name => RuyiHyperLink.paidTool(name);   // 同上:06i stewardPaidSubmissionReason 问的「这个组件工具要不要花钱」
 function nativeToolGate(mode, tier, toolName, input, resolve = null) {
@@ -1982,7 +2011,7 @@ function nativeToolGate(mode, tier, toolName, input, resolve = null) {
 // card can't reassure a user who was scared off before allowing. Kept as a small set so the UI needn't
 // duplicate the tier table; the event carries the boolean directly.
 // v1.1-W2 (T1): move/copy/zip/unzip/download 全部走 journalRecord 存 before 快照 → 可撤销，进 REVERTIBLE。
-// 名字级承诺(与内建文件工具同保真度):实际快照仍可能因越界/超限被跳过,届时该条在「本轮变更」卡上回落为不可撤销。
+// 这里只按名字判「这类工具有没有快照」;权限窗上的那句承诺按【这一次】的目标文件判,见下面 toolCallCanUndo。
 const REVERTIBLE_TOOLS = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download']);
 function toolIsRevertible(toolName) {
   const n = String(toolName || '');
@@ -1997,6 +2026,35 @@ function toolIsRevertible(toolName) {
   // 「本轮变更」卡(按 journal 画)照样给撤销按钮,少承诺不会让用户失去撤销,多承诺会让用户按着一句假话批准。
   const spec = Object.prototype.hasOwnProperty.call(BRIDGED_WRITE_PATH_ARGS, unprefixedBridgedName(n)) ? BRIDGED_WRITE_PATH_ARGS[unprefixedBridgedName(n)] : null;
   return !!spec && spec.op !== 'delete';
+}
+// What the question says ("✓ 此操作可一键撤销") is a promise about THIS call, not about the kind of tool. The checkpoint keeps
+// the former content only up to JOURNAL_MAX_BEFORE_BYTES, so look at the files the call will replace, remove or move away.
+// Yes only when every one of them is either new or small enough to keep; a folder, a place outside or anything unclear is a no.
+// A no costs nothing: the change card still offers the undo when there turns out to be one.
+const UNDO_TARGET_ARGS = Object.freeze({ ...WRITE_PATH_ARGS, archive_zip: ['dest'], archive_unzip: ['destDir'], http_download: ['dest'] });
+async function toolCallCanUndo(toolName, input, ctx) {
+  const name = String(toolName || ''), args = input && typeof input === 'object' ? input : {};
+  if (!toolIsRevertible(name)) return false;
+  const native = REVERTIBLE_TOOLS.has(name);
+  const targets = native ? writeTargetsOfCall(name, args, UNDO_TARGET_ARGS[name]) : collectBridgedWriteTargets(name, args).map(target => target.path);
+  // Every place must be known. Another connector may call it file_path or from/to: it runs, and no checkpoint is taken.
+  const places = native ? 1 : (BRIDGED_WRITE_PATH_ARGS[unprefixedBridgedName(name)].multi || [name]).length;
+  if (targets.length < places) return false;
+  // The guard comes before the look: a refused place (another computer's share) must not even be contacted.
+  const look = async file => {
+    const guard = native ? await guardFileToolPath(file, ctx, { tool: name, write: true }) : await guardWorkspacePath(file, ctx.session, ctx.config);
+    if (!guard.ok) throw new Error('outside');
+    return fsp.stat(guard.absPath || file).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+  };
+  try {
+    for (const target of targets) {
+      const stat = await look(native ? await WriteBoundaryHooks.resolvePath(target, ctx) : target);
+      if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;   // new files only ("true" and 1 count as yes when the call runs)
+      if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES) return false;
+    }
+    // A connector's copy_file also takes a folder, and a copied folder has no checkpoint.
+    return native || unprefixedBridgedName(name) !== 'copy_file' || (await look(args.source))?.isFile() === true;
+  } catch { return false; }
 }
 // ── 第 123 波 M1 §3.2「无人值守的 ask」(37 号文;29 号文 §10 红线二)────────────────────────────
 // 定时任务派出去的回合没人守着,120 s 的决定窗口对它毫无意义 —— 用户可能几小时后才回来。
@@ -2018,6 +2076,7 @@ PermissionWaitHooks.scheduler = schedulerAskWaitOverrideMs;
 
 // Ask the UI to approve a native tool call — reuses the pendingPermissions + /api/permission/decision bridge.
 // v0.8-S4b: the permission_request event now also carries `tier` (read|edit|exec) and `revertible` (bool)
+// `revertible` is origin.canUndo, which the caller asks of toolCallCanUndo. Not handed over = no promise.
 // so the popup can render a risk badge + a plain-language revertibility line without re-deriving them.
 // 第27f波:pause = { enabled, ttlMs, onPause(requestId) } —— 无人值守回合的权限超时【存档暂停】。基础超时到点后不立即拒杀,
 // 而是打检查点(onPause)+ 发 permission_paused 事件 + 把决定窗口延长到 ttlMs;窗口内仍可经 /api/permission/decision 决定,
@@ -2039,7 +2098,7 @@ function permissionExemptCategories(name, tier, input) {
 function permissionOwnFolder(bridge) {
   return !!bridge && bridge.bundled === true && TOOLBOX_TOOL_TIERS['bundled/' + bridge.toolbox]?.get(bridge.toolName) === 'edit';
 }
-// 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder 与 carriesData。
+// 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder、carriesData 与 alwaysAsk。
 // carriesData:这一次的网址 / 查询带着大段数据。这一问不能用「这条线程里都允许」短路 —— 点过一次,之后每一条带数据的请求就都不问了
 // (落盘的规则同理,见 09 主 gate 的 webPayloadReason)。
 function permissionCardFacts(name, tier, input, bridge) {
@@ -2064,15 +2123,16 @@ function settlePromptsAfterModeChange(sessionId) {
 RUYI_EVENTS.subscribe((name, payload) => { if (name === 'session.permission_mode' && payload) setImmediate(settlePromptsAfterModeChange, String(payload.sessionId || '')); });
 
 function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs, tier, pause, origin = {}) {
+  const canUndo = !!origin && origin.canUndo === true;
   const stillAsks = origin && origin.stillAsks, bridge = origin && origin.bridge;   // bridge:这次调用真要走的那条桥接路由(没有 = 不是桥接工具)
-  origin = captureInterventionConsumer(sessionId, origin);
-  const owner = origin.owner;
+  const alwaysAsk = !!origin && origin.alwaysAsk === true;   // 写到工作文件夹外面(03 cliWriteTarget):每一次都由人来答
+  const owner = { owner: turnSettlers.get(sessionId) || null, ...origin }.owner;   // whoever asks may name another one, or none
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
-    const requestId = makeId('perm'), facts = permissionCardFacts(toolName, tier, input, bridge);
-    onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: toolIsRevertible(toolName), ...facts });
+    const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), ...(alwaysAsk ? { alwaysAsk: true } : {}) };
+    onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
-      toolName: String(toolName || ''), tier: tier || 'exec', revertible: toolIsRevertible(toolName),
+      toolName: String(toolName || ''), tier: tier || 'exec', revertible: canUndo,
       // Wave 81: persist the concrete scope shown by the classic prompt so a cross-session
       // decision never degrades into a context-free approval.
       input: input && typeof input === 'object' && !Array.isArray(input) ? input : {},
@@ -2092,10 +2152,9 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
     // 128f-⑪:调用方传进来的 timeoutMs 已经是 permissionWaitMs 的结果(09／05b);定时那一格在这里再认一次是双保险。
     const baseMs = schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs);   // 0 = 不限时(04 promptWaitMs)
     // deadlineAt:13q 的 steward.deferred 要告诉用户「还等你多久」(存档暂停那一支延长后另算,见下)。
-    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true,
+    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk,
       revalidateAuthority: owner && owner.authority ? () => revalidateSessionExecutionPermission(sessionId, owner) : null,
       assertAuthority: owner && owner.authority ? () => assertSessionExecutionOwner(sessionId, owner) : null };
-    registerInterventionConsumer(entry, sessionId, { ...origin, input });
     if (pause && pause.enabled) {
       entry.timer = setTimeout(() => {
         try { if (pause.onPause) pause.onPause(requestId); } catch { /* 检查点失败不阻断 */ }
@@ -2150,8 +2209,7 @@ function looksLikePlan(text) {
 // requestNativePermission but on the plan channel. Resolves { decision:'approve'|'reject', note? }. The
 // timeout is REJECT (per spec: 超时=permissionTimeoutMs → 视为 reject). clearPendingPlans (abort/stop/turn-end)
 // also settles the promise as reject so the awaiting loop can never hang.
-function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs, origin = {}) {
-  origin = captureInterventionConsumer(sessionId, origin);
+function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
   return new Promise(resolve => {
     const planId = makeId('plan');
     onEvent({ type: 'plan', planId, markdown: String(markdown || '') });
@@ -2180,7 +2238,6 @@ function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs, origin = {
       // 123-M1:计划审批与权限请求同一条口径 —— 无人值守回合等 schedulerAskWaitMinutes,到时仍是【拒】。
     }, schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs));   // 0 = 不限时(04 promptWaitMs)
     const entry = { resolve: settle, sessionId, timer, markdown: String(markdown || '') };
-    registerInterventionConsumer(entry, sessionId, origin);
     pendingPlans.set(planId, entry);
   });
 }
@@ -2680,7 +2737,7 @@ function neutralizeInjectedPrefixes(s) {
 
 function gitExec(cwd, args, timeout = 30000) {
   return new Promise((resolve, reject) => {
-    cp.execFile('git', ['-C', cwd, ...args], { windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+    cp.execFile(programToStart('git', { cwd }), ['-C', cwd, ...args], { windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) { err.gitStderr = String(stderr || '').trim(); reject(err); }
       else resolve(String(stdout || '').trim());
     });
@@ -2739,38 +2796,18 @@ async function cleanupAgentWorktree(isolation) {
 }
 
 function projectAgentRoleFile(cwd) { return path.join(path.resolve(cwd), '.ruyi', 'agents.json'); }
-function strictAgentRoleSource(file, directory = false) {
-  const capture = () => {
-    try {
-      const st = fs.lstatSync(file, { bigint: true });
-      if (st.isSymbolicLink() || (directory ? !st.isDirectory() : !st.isFile())) throw new Error('invalid role source');
-      const bytes = directory ? null : fs.readFileSync(file);
-      const value = directory ? fs.readdirSync(file).sort() : new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-      if (!directory && Buffer.byteLength(value) > 512 * 1024) throw new Error('role source too large');
-      return { identity: [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join(':'), value, bytesHash: bytes ? crypto.createHash('sha256').update(bytes).digest('hex') : '' };
-    } catch (error) { if (error.code === 'ENOENT') return { identity: 'absent', value: directory ? [] : null }; throw error; }
-  };
-  const before = capture(), material = JSON.stringify(before);
-  return { value: before.value, assert: () => { if (JSON.stringify(capture()) !== material) throw Object.assign(new Error('role source changed'), { code: 'intervention.role_source_changed' }); } };
-}
 async function readProjectAgentRoles(cwd, opts = {}) {
   const file = projectAgentRoleFile(cwd);
-  if (opts.strict) {
-    const proof = strictAgentRoleSource(file); opts.sources.push(proof);
-    if (proof.value === null) return [];
-    const parsed = JSON.parse(proof.value);
-    const roles = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.roles) ? parsed.roles : null;
-    if (!roles || roles.length > 32) throw new Error('invalid role source');
-    const normalized = roles.map(role => normalizeAgentRole(role, { source: 'project' }));
-    if (normalized.some(role => !role)) throw new Error('invalid role source');
-    return normalized;
-  }
   try {
     const st = await fsp.stat(file); if (!st.isFile() || st.size > 512 * 1024) return [];
-    const parsed = safeJsonParse(await fsp.readFile(file, 'utf8'), null);
+    const parsed = opts.forEdit ? await readJsonForUpdate(file, projectRolesShape, { damaged: 'refuse' }) || null : safeJsonParse(await readForUpdate(file), null);
     const rawRoles = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.roles) ? parsed.roles : []);
     return rawRoles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean).slice(0, 32);
-  } catch { return []; }
+  } catch (error) {
+    // forEdit:设置页的编辑器整份存回。读不了却显示成「没有角色」,下一次保存就把原来的全盖掉。
+    if (opts.forEdit && isStorageFailure(error)) throw error;
+    return [];
+  }
 }
 function parseSimpleYamlValue(value) {
   const s = String(value || '').trim();
@@ -2779,19 +2816,15 @@ function parseSimpleYamlValue(value) {
   if (/^\d+$/.test(s)) return Number(s);
   return s.replace(/^['"]|['"]$/g, '');
 }
-async function readClaudeProjectAgentRoles(cwd, opts = {}) {
+async function readClaudeProjectAgentRoles(cwd) {
   const dir = path.join(path.resolve(cwd), '.claude', 'agents');
   let files = [];
-  if (opts.strict) { const proof = strictAgentRoleSource(dir, true); opts.sources.push(proof); files = proof.value; }
-  else try { files = await fsp.readdir(dir); } catch { return []; }
+  try { files = await fsp.readdir(dir); } catch { return []; }
   const out = [];
   for (const file of files.filter(f => /\.md$/i.test(f)).slice(0, 32)) {
     try {
-      const proof = opts.strict ? strictAgentRoleSource(path.join(dir, file)) : null;
-      if (proof) opts.sources.push(proof);
-      const raw = proof ? proof.value : await fsp.readFile(path.join(dir, file), 'utf8');
-      if (raw === null || raw.length > 128 * 1024) { if (opts.strict) throw new Error('invalid role source'); continue; }
-      const m = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*\r?\n([\s\S]*)$/m.exec(raw); if (!m) { if (opts.strict) throw new Error('malformed role source'); continue; }
+      const raw = await fsp.readFile(path.join(dir, file), 'utf8'); if (raw.length > 128 * 1024) continue;
+      const m = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*\r?\n([\s\S]*)$/m.exec(raw); if (!m) continue;
       const fm = {};
       for (const line of m[1].split(/\r?\n/)) { const hit = /^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$/.exec(line); if (hit) fm[hit[1]] = parseSimpleYamlValue(hit[2]); }
       const role = normalizeAgentRole({
@@ -2800,8 +2833,7 @@ async function readClaudeProjectAgentRoles(cwd, opts = {}) {
         permissionMode: fm.permissionMode === 'bypassPermissions' ? 'bypass' : fm.permissionMode, maxTurns: fm.maxTurns, mcpServers: Array.isArray(fm.mcpServers) ? fm.mcpServers : [], isolation: fm.isolation,
       }, { source: 'claude-project' });
       if (role) { role.nativeClaude = true; role.file = path.join(dir, file); out.push(role); }
-      else if (opts.strict) throw new Error('invalid role source');
-    } catch (error) { if (opts.strict) throw error; /* malformed native agent stays Claude's concern */ }
+    } catch { /* malformed native agent stays Claude's concern */ }
   }
   return out;
 }
@@ -2814,10 +2846,10 @@ async function getAgentRoleLibrary(cwd, config, opts = {}) {
   for (const role of (Array.isArray(config.agentRoleOverrides) ? config.agentRoleOverrides : [])) {
     const current = merged.get(role.id); merged.set(role.id, current ? mergeAgentRole(current, role, 'global') : normalizeAgentRole(role, { source: 'global' }));
   }
-  for (const role of await readProjectAgentRoles(cwd, opts)) {
+  for (const role of await readProjectAgentRoles(cwd)) {
     const current = merged.get(role.id); merged.set(role.id, current ? mergeAgentRole(current, role, 'project') : role);
   }
-  const claudeNative = await readClaudeProjectAgentRoles(cwd, opts);
+  const claudeNative = await readClaudeProjectAgentRoles(cwd);
   for (const role of claudeNative) if (!merged.has(role.id)) merged.set(role.id, role);
   const parentMode = (opts && opts.parentMode) || (config && config.permissionMode) || 'default';
   return [...merged.values()].filter(Boolean).map(role => annotateAgentRoleEffective(role, parentMode));
@@ -2829,8 +2861,11 @@ async function projectCwdDirectoryFailure(cwd) {
   try { if ((await fsp.stat(path.resolve(String(cwd || '')))).isDirectory()) return null; } catch { /* 不存在:同样按「不是目录」答 */ }
   return apiFailure('project.cwd_not_directory', {}, '工作文件夹不存在或不是目录,无法保存项目级配置', 400);
 }
+const projectRolesShape = value => Array.isArray(value) || typeof value === 'object' && (value.roles === undefined || Array.isArray(value.roles));
 async function saveProjectAgentRoles(cwd, roles) {
   const file = projectAgentRoleFile(cwd), dir = path.dirname(file);
+  // 这份文件在用户的项目里,多半是手写的:写错了读不懂时不许盖掉(编辑器此刻显示的是空)。
+  await readJsonForUpdate(file, projectRolesShape, { damaged: 'refuse' });
   await fsp.mkdir(dir, { recursive: true });
   const payload = { schemaVersion: 1, roles: roles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean).slice(0, 32) };
   await atomicWriteJson(file, payload);   // 25.1 收编
@@ -3015,7 +3050,9 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const cliTools = config.workDataEncryptionV1 === true
     ? [...new Set([...grant.tools, MemoryCliHooks.readerTool(config).replace(/workbench_memory_read$/, 'workbench_memory_list'), MemoryCliHooks.readerTool(config)])] : grant.tools;
   if (cliTools.length) args.push('--allowed-tools', cliTools.join(','));
-  if (grant.deny.length) args.push('--disallowed-tools', grant.deny.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
+  // read / edit 节点与按档收紧的节点不挂桥接面(下面 nodeFullMcpPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
+  const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] })])];
+  if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
   const turnBudget = claudeSubAgentTurnBudget(maxIters, role);
   if (turnBudget > 0) args.push('--max-turns', String(Math.round(turnBudget)));
@@ -3066,7 +3103,9 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     }
   }
 
-  const spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} } : batchSafeSpawn(claude, args);
+  let spawn;
+  try { spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} } : batchSafeSpawn(claude, args, { cwd }); }
+  catch (error) { return { ok: false, error: error.message, iters: 0, toolCalls: 0 }; }   // a program of the work folder would be started instead (01d)
   const env = effectiveAnthropicEnv(config);
   for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN']) delete env[key];
   for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
@@ -3121,7 +3160,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       ctrl?.signal?.throwIfAborted();
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed();
       return await new Promise(resolve => {
-    const child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawn.opts });
+    const child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...launchOptions(spawn, env) });
     closed = new Promise(done => child.once('close', done));
     currentChild = child;
     if (internalMcpGrant) {

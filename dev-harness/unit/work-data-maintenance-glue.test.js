@@ -51,9 +51,29 @@ test('data that is not opened: the server lets go of the folder before it shows 
 test('internal strictSamePort uses actual single bind failure while user-like flag keeps normal fallback contract',async t=>{
  const occupied=http.createServer();await new Promise(resolve=>occupied.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>occupied.close(resolve)));const port=occupied.address().port,internal={};
  const code=['listenOnce','listenOnNextFreePort','listenWithFallback','listenForWorkbenchServe'].map(name=>functionBlock(router,name)).join('\n');
- const fn=vm.runInNewContext(code+'\nlistenForWorkbenchServe;',{WorkDataMaintenanceRuntimeHooks:{strictSamePort:options=>options===internal},PORT_FALLBACK_SPAN:9,START_NOTICE:{},console:{log:()=>{}}});
+ const fn=vm.runInNewContext(code+'\nlistenForWorkbenchServe;',{WorkDataMaintenanceRuntimeHooks:{strictSamePort:options=>options===internal},PORT_FALLBACK_SPAN:9,PORT_FALLBACK_FAR:constant('PORT_FALLBACK_FAR'),START_NOTICE:{},console:{log:()=>{}}});
  const strict=http.createServer();t.after(()=>strict.listening?new Promise(resolve=>strict.close(resolve)):undefined);await assert.rejects(()=>fn(strict,port,'127.0.0.1',{},internal),{code:'EADDRINUSE'});assert.equal(strict.listening,false);
  const ordinary=http.createServer();t.after(()=>ordinary.listening?new Promise(resolve=>ordinary.close(resolve)):undefined);const actual=await fn(ordinary,port,'127.0.0.1',{}, {strictSamePort:true});assert.ok(actual>port&&actual<=port+9);assert.equal(ordinary.address().port,actual);
+});
+// The value of a constant of the router, so that these cases run the list that ships.
+const constant=name=>vm.runInNewContext((router.match(new RegExp('^const '+name+' = .*$','m'))||[''])[0]+'\n'+name+';',{});
+// The port that cannot be had is not always "in use". Windows answers EACCES for a port it has reserved and for one that a
+// service holds on all addresses. Both have to lead on to another port, or Ruyi never starts again.
+test('a refused port moves on to the neighbours, then to fixed ports far away, and at last to one that the system picks',async()=>{
+ const code=['listenOnce','listenOnNextFreePort','listenWithFallback'].map(name=>functionBlock(router,name)).join('\n'),notice={};
+ const far=[18765,28765,38765],listen=vm.runInNewContext(code+'\nlistenWithFallback;',{PORT_FALLBACK_SPAN:9,PORT_FALLBACK_FAR:constant('PORT_FALLBACK_FAR'),START_NOTICE:notice,console:{log:()=>{}}});
+ const fake=refusal=>{const server=new(require('node:events'))();server.asked=[];server.address=()=>({port:server.port});server.listen=port=>{server.asked.push(port);process.nextTick(()=>{const refused=refusal(port);if(refused)server.emit('error',Object.assign(Error('listen '+refused),{code:refused}));else{server.port=port||61234;server.emit('listening');}});};return server;};
+ const nine=Array.from({length:9},(_,i)=>8766+i);
+ for(const refused of ['EACCES','EADDRINUSE']){const server=fake(port=>port?refused:'');assert.equal(await listen(server,8765,'127.0.0.1'),61234,refused);assert.deepEqual(server.asked,[8765,...nine,...far,0]);assert.deepEqual({...notice.portFallback},{requested:8765,actual:61234});}
+ assert.equal(await listen(fake(port=>port===8765?'EACCES':''),8765,'127.0.0.1'),8766);
+ const top=fake(port=>port?'EACCES':'');assert.equal(await listen(top,65535,'127.0.0.1'),61234);assert.deepEqual(top.asked,[65535,...far,0]);
+ // On a reserved block the address is the same at every start: what the page keeps in the browser belongs to the address.
+ for(let start=0;start<2;start++)assert.equal(await listen(fake(port=>port>=8765&&port<8865?'EACCES':''),8765,'127.0.0.1'),far[0]);
+ await assert.rejects(listen(fake(()=>'EACCES'),8765,'127.0.0.1'),error=>error.ruyiStartErrorKind==='port-unavailable'&&error.message.includes('8766-8774'));
+ // The advice for that case is plain words, without a command line.
+ const next=vm.runInNewContext(functionBlock(router,'startErrorNextText')+"\nstartErrorNextText('port-unavailable');",{});
+ assert.match(next,/关掉.*端口/);assert.doesNotMatch(next,/--port|serve|命令/);
+ const other=fake(()=>'EADDRNOTAVAIL');await assert.rejects(listen(other,8765,'10.0.0.1'),{code:'EADDRNOTAVAIL'});assert.deepEqual(other.asked,[8765]);
 });
 test('private commands prefer the 13au process composition and hand the successor the normal serve entry',async()=>{
  for(const mode of ['work-data-maintenance','work-data-successor']){
@@ -118,7 +138,7 @@ const clearContext=(owner,extra={})=>{
   startWorkbenchServe:()=>{throw Error('serve forbidden');},
   installIntegration:()=>{throw Error('install forbidden');},startMcp:()=>{throw Error('mcp forbidden');},
   ...extra};
- const fn=vm.runInNewContext(parse+'\n'+functionBlock(main,'clearBootRootPreference')+'\n'+functionBlock(main,'main')+'\nmain;',context);
+ const fn=vm.runInNewContext(parse+'\n'+functionBlock(main,'clearBootRootPreference')+'\n'+functionBlock(main,'bootRootFolderLease')+'\n'+functionBlock(main,'main')+'\nmain;',context);
  return {fn,context,calls,lines};
 };
 const clearOwner=({present=true,remove=null}={})=>{
@@ -169,7 +189,7 @@ test('doctor --clear-boot-root asks the 13au seam before refusing a missing owne
   WorkDataRuntimeHost:{installRootPreference:()=>{calls.push('install');hooks.rootPreference=owner;return owner;}},
   withSelectedWorkDataRoot:()=>{throw Error('root acquisition forbidden');},doctor:()=>{throw Error('ordinary doctor forbidden');},
   startWorkbenchServe:()=>{throw Error('serve forbidden');}};
- const fn=vm.runInNewContext(parse+'\n'+functionBlock(main,'clearBootRootPreference')+'\n'+functionBlock(main,'main')+'\nmain;',context);
+ const fn=vm.runInNewContext(parse+'\n'+functionBlock(main,'clearBootRootPreference')+'\n'+functionBlock(main,'bootRootFolderLease')+'\n'+functionBlock(main,'main')+'\nmain;',context);
  await fn();
  assert.deepEqual(calls,['install','inspect'],'the idempotent seam runs before the refusal path');
  assert.deepEqual(lines,['boot-root preference: absent']);
@@ -194,7 +214,7 @@ test('doctor --clear-boot-root drives the real 13aw owner against the real home 
    resultId:'a'.repeat(48),resultSha256:'c'.repeat(64),createdAt:'2026-10-28T00:00:00.000Z'},null);
  assert.equal(fs.existsSync(file),true);
 
- const lines=[],fn=vm.runInNewContext(functionBlock(main,'clearBootRootPreference')+'\nclearBootRootPreference;',
+ const lines=[],fn=vm.runInNewContext(functionBlock(main,'clearBootRootPreference')+'\n'+functionBlock(main,'bootRootFolderLease')+'\nclearBootRootPreference;',
    {console:{log:line=>lines.push(line)},WorkDataMaintenanceRuntimeHooks:{rootPreference:owner}});
  await fn();
  assert.equal(fs.existsSync(file),false,'the real record is deleted once');

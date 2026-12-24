@@ -109,7 +109,7 @@ Ruyi separates recovery points, execution records and rollback controls. **Autom
 - **Activity** records tool and permission events for inspection.
 - **Changes** rolls back recoverable edits individually or by turn, reporting successful and unsuccessful restores separately.
 
-Renames, outbound messages, payments and arbitrary script side effects cannot all be undone. An audit entry shows what happened; it does not guarantee a recovery point.
+Renames that the file tools make of files up to 5 MB can be undone per round; larger files keep the new name. Renames by a script, outbound messages, payments and arbitrary script side effects cannot all be undone. An audit entry shows what happened; it does not guarantee a recovery point.
 
 ### Privacy before sending
 
@@ -134,7 +134,8 @@ While privacy protection or work-data encryption is on, three things are not off
 
 Ruyi joins the Excel and CSV files of a folder into one table. Columns with different names for the same thing are
 brought together, amounts in thousands or ten-thousands (万元) are converted, subtotals, totals and unrelated tables are
-left out, and the same slip submitted twice counts once. A source-file column shows where each row comes from. At the end Ruyi says how many
+left out, and the same slip submitted twice counts once. A source-file column shows where each row comes from.
+Columns that only a few files have (such as remarks) are left out and named at the end; say so first if you want them. At the end Ruyi says how many
 rows and what sums there are, what was left out and why, and where it is not sure. **Please read the points it is not sure
 about**: whether two columns mean the same, or whether amounts include tax, is sometimes known only to you. Say which
 columns and rules you want in the same sentence for a steadier result. Save old .xls files as .xlsx first. Example:
@@ -189,7 +190,7 @@ top bar and the left rail are shared by both views, while the middle and the rig
 - **New thread** opens a thread (in the steward view the button reads **Start a task** and asks the steward to
   start it).
 - Threads are grouped by state: **Waiting on you** (a pending permission, question, plan or proposal),
-  **Running**, **Queued**, **New**, **Stopped today**, **Wrapped up today** and **Earlier**. "Max at once" and
+  **Running**, **Queued**, **New**, **Stopped today**, **Wrapped up today** and **Earlier**. "At most" and
   "Pause everything" control concurrency.
 - At the foot are four entries: **Scheduled tasks**, **Action log**, **What it remembers**, **Health · usage**.
 
@@ -225,7 +226,7 @@ Allow, Deny or Answer, and does not cover the whole screen. If a command is too 
 
 | Area | What is there |
 |---|---|
-| Thread header | The thread name and state, the **workspace folder** button (click it to change folder), the "hand to the steward" toggle and a way back to the steward, this thread's own **permission / model / engine** chips (affecting only this thread), the **context meter** (used / limit; click it to see usage, set the limit, or **Compact now**), and the connection status |
+| Thread header | The thread name and state, the **workspace folder** button (click it to change folder), the "Let the steward watch" toggle and a way back to the steward, this thread's own **permission / model / engine** chips (affecting only this thread), the **context meter** (used / limit; click it to see usage, set the limit, or **Compact now**), and the connection status |
 | Middle | **Conversation** and **Crew** (the live multi-agent canvas) tabs; under each answer: the turn record (tool calls), the turn's file changes (undoable) and the turn's usage |
 | Composer | See the next paragraph; while a turn runs you can steer it or stop it |
 | Right pane, seven tabs | Below |
@@ -264,7 +265,7 @@ General).
 
 Steward setting receipts show actual values, scope and effective timing in chat and the activity ledger. Simple settings that require no confirmation offer guarded undo: later changes to the same value block the old undo. If a response is unconfirmed, check current settings before submitting again. Other settings can be reviewed and changed in Settings.
 
-Choose a model in the task’s top menu for this task only. It applies from the next turn, preserves current execution and does not change new-task defaults, including the last-used route. Use the separate **Set as new-task default** action to change future defaults. Waiting limits apply to waits created with fresh configuration; existing waits keep their timers and current turns may retain old configuration. Global default permissions also affect existing tasks without an override. The proactive notification cap has no separate error exemption.
+Choose a model in the task’s top menu for this task only. It applies from the next turn, preserves current execution and does not change new-task defaults, including the last-used route. Use the separate **Make this the default for new tasks** action to change future defaults. Waiting limits apply to waits created with fresh configuration; existing waits keep their timers and current turns may retain old configuration. Global default permissions also affect existing tasks without an override. The proactive notification cap has no separate error exemption.
 
 Open the **gear** at the top right of the top bar and choose Settings. The left side has five groups: **General**
 (General / Permissions & safety / Usage & limits), **Steward**, **Models & Services** (Model assignment / Model
@@ -329,18 +330,6 @@ while permission is denied, are not replayed later, and restarting the workbench
 shell uses a tray balloon.
 
 ### The Steward tab
-
-**External bots and remote control:** ask the Steward to connect a QQ or Feishu bot and provide its app details. The Steward checks missing information, prepares a disabled connection and offers a setup entry. QQ requires the AppID; Feishu requires the App ID and, in this iteration, the tenant key and bot open_id. If you only have the Feishu App ID and App Secret, use "Discover from app credentials" in the External bots panel: Ruyi probes the fixed official Feishu endpoints once, fills in the tenant key and bot open_id and prepares the connection. Existing Feishu connections can re-check that tenant and bot still match. A Feishu custom group webhook is a different integration.
-
-Use the dedicated password fields for credentials instead of ordinary chat. On Windows, the current user's system protection stores them across restarts. Start pairing, configure the callback in the platform console as instructed, and send the pairing code to the bot. Ruyi identifies your sender and conversation automatically; review the identity and shared-context scope, then authorize remote control locally. Group replies are visible to members. Pairing, actual task execution and accepted platform replies are separate facts. App creation, platform permissions and an HTTPS entrance still require the indicated external setup steps.
-
-Advanced users can retain manual sender/conversation allowlists and `RUYI_BOT_` environment references. Enter names, never secret values, in environment-reference fields. Other platforms continue to use environment references in this iteration; there is no unprotected plaintext credential fallback.
-
-Choose **Remote control**, bind your account, conversation and direct/group type, and confirm locally. You can then delegate, continue, query progress/results and stop specified tasks from QQ or Feishu, with the current reply returned to the same conversation. This is the same Steward as on your computer: it shares context and existing task permissions without raising the permission level. In a group, only the bound account mentioning the bot can control it; other members can see replies. Required confirmations and failures remain explicit.
-
-Choose **Inbox only** to receive material without automatic execution or replies. Review its source, add it to a draft, then send manually. Existing drafts, attachments and selected targets are protected. Read state, execution outcome and delivery outcome are separate: an uncertain reply does not mean the task failed, so do not blindly repeat the work. Failed refreshes retain previous contents with a notice.
-
-An administrator must configure the platform application, sending permission and HTTPS callback entry point. Local readiness does not prove platform connectivity. See the administrator guide for credentials and allowlists. Proactive progress subscriptions, complete remote decision handling and attachments are later stages; for now, send another message to query progress or results.
 
 **Settings → Steward.** The steward is a conversational view (section 4): you say one sentence and it dispatches the
 work to threads and reports back. **It is on from the factory** (a new install lands in the steward view). The page
@@ -478,7 +467,7 @@ cheaper, but early details are lost more easily.
 
 **The AI handed work to background agents and then went quiet.** By default, when background agents, commands or component jobs (motion, voice) finish the
 workbench starts a turn by itself and hands the results to the AI, so you do not have to say anything (each delivered result wakes
-the conversation once; at most 6 wake-ups happen in a row and your next message resets the count; stopped, cancelled or
+the conversation once; wake-ups caused only by background commands or component jobs stop after 5 in a row, those by background agents have no fixed number, and your next message resets the count; stopped, cancelled or
 restart-interrupted agents and the steward conversation never wake it; neither do runs you started yourself from the Agent workflows panel, nor anything after you pressed Stop or rewound the conversation - those results wait for your next message). If you turned off "Wake the conversation when background tasks finish" under Settings →
 General → Usage & limits → Concurrency, the results arrive with your next message instead.
 
@@ -490,9 +479,9 @@ Ruyi can talk to a model running on your own computer. This route needs **no API
 
 1. Install Ollama or LM Studio on this computer and leave its local server running.
 2. In Ruyi, open step 3 of the welcome wizard (gear menu → Help → Reopen the setup guide brings it back any time) and pick the
-   **Ollama (local model, no key)** or **LM Studio (local model, no key)** preset card.
+   **Ollama (local models, no key needed)** or **LM Studio (local models, no key needed)** preset card.
 3. Leave the API key blank and press Test connection. Ruyi asks the local server which models it has and fills
-   the model list under Advanced; choose one, press Save and continue, and the top bar switches to it.
+   the model list under Advanced; choose one, press Save and continue, and Ruyi switches to it (the engine and model chips in the thread header show it).
 
 Settings → Models & Services → Model providers behaves the same way: neither preset requires a key, and the key field says so.
 
@@ -508,7 +497,7 @@ changed the port, edit the address under Advanced.
 
 Local models cost nothing, never leave the machine, and work offline, which suits tidying files, rewriting text,
 and translation. They are usually weaker than hosted models on long multi-step work, coding, and long-document
-analysis. Configuring both and switching in the top bar is the least painful setup.
+analysis. Configuring both and switching with the engine and model chips in the thread header is the least painful setup.
 
 ---
 
@@ -613,8 +602,9 @@ Opening another thread, switching the view or pressing the microphone stops it t
   for you**, and you press **Run now** when you are back. The whole run has its own cap (`timeoutMinutes`, also
   30 minutes by default) and is recorded as Failed if it runs over — two different clocks with the same default.
 - **Which model tier** (new in 2.8.0) — complex tasks · strong model / simple tasks · fast model / follow the
-  main model. Which provider each tier uses is set higher up the same page under "Model for new threads"; a
-  tier left empty follows the main model. **With this, you no longer change the global engine for one
+  main model. Which provider each tier uses is set under Settings > Models & Services > Model assignment,
+  in the "Model for new threads" group; an empty tier uses the steward's own provider, or the main model's provider
+  if the steward has none. **With this, you no longer change the global engine for one
   scheduled task.**
 
 **What you will see.** Tasks are listed in that block, each row showing the next firing time, **Pause/Resume**,
@@ -656,7 +646,7 @@ as long as its last run succeeded.
 
 **"Later" on a quiet card is a real scheduled task.** It does not merely dismiss the card: it schedules a one-off
 reminder N minutes out (N is set under Settings → Steward → Scheduled tasks, "Snooze a quiet card for how long
-(minutes)", between 1 and 1440) and puts the card away. The neighbouring "put this card away" is the one that
+(minutes)", between 1 and 1440) and puts the card away. The neighbouring "Dismiss this card" is the one that
 simply dismisses it.
 
 ### Service entry in the skill library: type a sentence, see what already exists
@@ -675,7 +665,7 @@ The six services are **Research & Compare, Organize, Writing, Coding Tasks, Sche
 | Service "Organize": 7 templates ready to run | This service has templates **and the capabilities they need are confirmed available** | Open a template card below, fill in the fields, and run it |
 | Service "Coding Tasks": check the network connection first | There are templates, but **one thing is missing**. You get **at most one configuration prompt** here; anything else collapses into "N more", so you are not handed a list of chores at once | Do that one thing, then search again |
 | Service "Watch": no templates yet | This service **genuinely has none** | Do not wait for one — describe the job in the conversation and let Ruyi run it as an ordinary thread |
-| Service "…": status unknown; the capabilities its N templates need have not been checked | **The one that matters most**: the capabilities this service needs **have not been probed**, so Ruyi **does not know** whether it will work | Open the capability badge in the top bar (that can trigger a check) and do not read "unknown" as "available" |
+| Service "…": status unknown; the capabilities its N templates need have not been checked | **The one that matters most**: the capabilities this service needs **have not been probed**, so Ruyi **does not know** whether it will work | Open "Capability matrix" in the gear menu (that can trigger a check) and do not read "unknown" as "available" |
 
 > **Why "unknown" is called out separately.** "Not probed yet" used to be folded into *both* "available" and
 > "unavailable" — two opposite directions. An unknown network state counted as available, so a card that could
@@ -858,7 +848,7 @@ Ruyi does not make backups by itself. Make one from time to time, and keep the f
 | In the backup | Not in the backup |
 |---|---|
 | Threads, memory, uploaded attachments | Files in your project folders (working folders) |
-| Settings, saved model keys, bot settings | The records that Claude Code and Kimi Code keep themselves |
+| Settings, saved model keys | The records that Claude Code and Kimi Code keep themselves |
 | Scheduled tasks, playbooks, skills | Ruyi itself; components you installed separately, and works that they keep in their own folders (for example the motion engine) |
 | Works made by components, for example local voice-overs; the HyperLink job records | Links to other places. The backup names them but does not take the files behind them |
 
@@ -887,8 +877,8 @@ keys. On your own disk that may be fine. For a USB stick, cloud storage or anoth
 with a password".
 
 - The password needs at least 8 characters. Ruyi does not store it. **If you forget it, nobody can open the backup.**
-- For a new computer or a new Windows installation, use a backup with a password. If you turned on credential encryption or
-  connected a bot, their keys are locked to the present Windows account, and only a backup with a password takes them along.
+- For a new computer or a new Windows installation, use a backup with a password. If you turned on credential encryption,
+  the model keys are locked to the present Windows account, and only a backup with a password takes them along.
 - Files with a password end in `.ruyi-backup`, files without one in `.tar.gz`.
 
 ### Restore
@@ -903,8 +893,9 @@ Restoring does not touch your present data. The backup is unpacked into a **new 
 
 After switching you see the state of the backup. Threads made since then stay in the old copy; the two are not merged.
 
-In the restored data, scheduled tasks and bots are switched off at first, so that nothing is done twice. Turn them on in the
-settings after switching. Connections to Ruyi that you set up in other programs, for example in Claude Code, have to be set
+In the restored data, scheduled tasks are switched off at first, so that nothing is done twice. Turn them on in the
+settings after switching. Tasks that were due since the backup are not made up; set a one-time task whose time has passed
+again if you still need it. Connections to Ruyi that you set up in other programs, for example in Claude Code, have to be set
 up again.
 
 A backup can be restored by version 3.2 or newer. Version 3.1 cannot open it.
@@ -931,7 +922,7 @@ After a switch or a move, the earlier data is not deleted. "Old copies of the da
 is and how much space it takes.
 
 - **What you can tick** can be removed here. The program put it aside itself, and its threads, memory, attachments and
-  other content are in your present data too. **Settings, model keys and bot keys are not compared**: check that your present
+  other content are in your present data too. **Settings, model keys and the keys of former bots are not compared**: check that your present
   ones are complete before you remove a copy.
 - **What you cannot tick** has the reason next to it, for example a thread that exists only there, or something that cannot be
   read now.

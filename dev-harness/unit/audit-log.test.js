@@ -128,15 +128,12 @@ test('the cleaner removes whole days by the date in the file name and today\'s d
 });
 
 test('the cleaner looks at an old day again before it removes it: a row that arrived since it read the file saves that day', async () => {
-  // The cleaner opens the file six times: 1 may it be changed at all (`preflight`), 2 and 3 the complete reading (`readProof`: first
-  // its rows are counted, then its bytes are read), 4 and 5 the second look (`proof.check`), 6 `preflight` again. The row arrives after
-  // opening 2 and before opening 4. If slice 8 changes how often 01s opens a file, these two numbers have to move with it: the first
-  // is the last opening before the bytes are read, the second the one that begins `proof.check`. Not later: between `proof.check` and
-  // the last `preflight` there is a moment in which a row is still lost today.
+  // Its first two looks (may it be changed at all, how many rows) come before it reads the bytes. From then on the row arrives one step later in
+  // every round, up to the last look at the size, directly before the day is removed.
   const old = file(days(-30)), start = '{"kind":"old"}\n', late = '{"kind":"late"}\n'; let saved = 0;
   for (let at = 1; ; at++) {     // the row arrives between the first complete reading and the second one: at once, then one step later, and so on
     fs.writeFileSync(old, start); let opened = 0, steps = 0, arrived = false;
-    disk.touch = (name, opens) => { if (name !== old) return; if (opened >= 2 && opened < 4 && ++steps === at) { arrived = true; fs.appendFileSync(old, late); } if (opens) opened++; };
+    disk.touch = (name, opens) => { if (name !== old) return; if (opened >= 2 && ++steps === at) { arrived = true; fs.appendFileSync(old, late); } if (opens) opened++; };
     const result = { freedBytes: 0, actions: [] }; await api.sweepLogsStore({ logsKeepDays: 7 }, result).catch(refused); disk.touch = null;
     if (!arrived) { assert.deepEqual([fs.existsSync(old), result.actions.length], [false, 1], 'an old day that nobody touches goes'); break; }
     assert.ok(fs.existsSync(old), 'the late row was removed with the day, it came at step ' + at); assert.equal(text(days(-30)), start + late); assert.deepEqual(result, { freedBytes: 0, actions: [] }); saved++;

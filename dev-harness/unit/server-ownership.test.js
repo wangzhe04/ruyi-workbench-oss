@@ -48,9 +48,9 @@ test('unknown legacy runtime blocks without modifying files and releases the acq
   const dir = path.join(root, 'unknown');
   fs.mkdirSync(dir);
   const file = path.join(dir, 'runtime.json');
-  fs.writeFileSync(file, '{broken');
+  fs.writeFileSync(file, '{"port":1}'); // whole, and it names nobody: not what a power cut leaves
   await assert.rejects(ownership.acquire([dir]), { code: 'DATA_ROOT_OWNER_UNKNOWN' });
-  assert.equal(fs.readFileSync(file, 'utf8'), '{broken');
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"port":1}');
   fs.unlinkSync(file);
   const lease = await ownership.acquire([dir]);
   await lease.release();
@@ -60,7 +60,7 @@ test('private Windows preserved acquisition still applies the legacy PID gate', 
   const dir = path.join(root, 'preserved-runtime');
   fs.mkdirSync(dir);
   const file = path.join(dir, 'runtime.json');
-  fs.writeFileSync(file, '{invalid on the ordinary path');
+  fs.writeFileSync(file, '{"port":1}'); // the ordinary reader would refuse this one
   const saved = ownership.Hooks.readLegacyRuntimePreserved;
   const reads = [];
   try {
@@ -74,7 +74,7 @@ test('private Windows preserved acquisition still applies the legacy PID gate', 
       assert.deepEqual(reads,[path.join(await ownership.canonicalRoot(dir),'runtime.json')]);
     } finally { await lease.release(); }
     await assert.rejects(ownership.acquire([dir]),{code:'DATA_ROOT_OWNER_UNKNOWN'});
-    ownership.Hooks.readLegacyRuntimePreserved = async () => '{invalid preserved reply';
+    ownership.Hooks.readLegacyRuntimePreserved = async () => undefined; // no text is a failed read, not an empty record
     await assert.rejects(ownership.acquire([dir],{preserveRuntime:true}),{code:'DATA_ROOT_OWNER_UNKNOWN'});
   } finally { ownership.Hooks.readLegacyRuntimePreserved = saved; }
 });
@@ -169,4 +169,32 @@ test('a holder that answers, or that nobody knows, is refused at once; one that 
       finally { await new Promise(resolve => held.close(resolve)); }
     }
   } finally { web.close(); stuck.close(); }
+});
+// runtime.json stays on the disk after a shutdown of Windows. Its number may then belong to a service, and a power cut can
+// leave the file empty. A record with processStartFileTime, or of version 3.1 or later, was written by a version that holds
+// the lock, and this start holds that lock itself, so whoever has the number now is not a server of this folder.
+test('a start is not stopped by the number of a present version or by a damaged record; the lock still decides', async () => {
+  const other = idle();
+  const numbers = [other.pid, ...(process.platform === 'win32' ? [4] : [])]; // 4: the Windows kernel, which refuses the question
+  const records = [...numbers.map(pid => ['reused-' + pid, JSON.stringify({ pid, port: 8765, processStartFileTime: '999999999999999999' })]),
+    ['empty', ''], ['zeros', '\0'.repeat(200)], ['half', '{"port":8765,"host":"127.0.0.1","pid":']];
+  for (const [name, text] of records) {
+    const dir = path.join(root, 'record-' + name); record(dir, {}); const file = path.join(dir, 'runtime.json'); fs.writeFileSync(file, text);
+    const lease = await ownership.acquire([dir]);
+    try { await assert.rejects(ownership.acquire([dir]), { code: 'DATA_ROOT_IN_USE' }, name + ': one server per folder'); assert.equal(fs.readFileSync(file, 'utf8'), text, name); }
+    finally { await lease.release(); }
+  }
+  // Records that do not show a version with the lock keep the strict check.
+  // A server that could not read its own start time (PowerShell blocked or too slow) wrote no processStartFileTime. Its
+  // version shows the lock as well. Windows only: elsewhere the name of the lock can differ between versions of Node.
+  if (process.platform === 'win32') for (const [name, value] of [['rc', { pid: other.pid, version: '3.1.0-rc.1' }], ['kernel', { pid: 4, version: '3.2.0' }],
+    ['later', { pid: other.pid, version: '4.0.0' }]]) {
+    const dir = path.join(root, 'no-stamp-' + name); record(dir, value);
+    await (await ownership.acquire([dir])).release();
+  }
+  for (const [name, value, code] of [['old-version', { pid: other.pid }, 'DATA_ROOT_IN_USE'], ['3.0', { pid: other.pid, version: '3.0.3' }, 'DATA_ROOT_IN_USE'], ['bad-stamp', { pid: other.pid, processStartFileTime: 'x' }, 'DATA_ROOT_IN_USE'],
+    ['no-pid', { port: 8765 }, 'DATA_ROOT_OWNER_UNKNOWN'], ['not-an-object', 'null', 'DATA_ROOT_OWNER_UNKNOWN']]) {
+    const dir = path.join(root, 'strict-' + name); record(dir, value);
+    await assert.rejects(ownership.acquire([dir]), { code }, name);
+  }
 });

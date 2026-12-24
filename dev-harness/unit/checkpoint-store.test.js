@@ -127,6 +127,7 @@ test('when the room is used up, the present chat keeps every undo and its four n
   const first = await chat('room'); await first.change(1, 'a.txt', 'alt', 'neu'); fs.utimesSync(first.blob(1), 1, 1);
   assert.deepEqual(await store(first, 6, 300 * KB), [false, false, true, true, true, true], 'four stay, also when they alone are too much');
   assert.equal((await first.undo(1)).ok, true, 'the undo is still there'); assert.equal(first.text('a.txt'), 'alt');
+  fs.utimesSync(first.dir, 1, 1);     // no longer of the last day, else it would be kept as a whole
   assert.deepEqual(await store(await chat('room 2'), 7, 160 * KB), [false, true, true, true, true, true, true], 'one was enough');
 });
 

@@ -52,6 +52,8 @@ const PAYLOAD_FILES = [
   'app/public/js/turn-error.js',
   'app/public/js/composer-drafts.js',
   'app/public/js/words-in-flight.js',
+  'app/public/js/thread-follow.js',
+  'app/public/js/long-connections.js',
   'app/public/js/command-palette.js',
   'app/public/js/chat-render-primitives.js',
   'app/public/js/hyperlink-open.js',
@@ -217,10 +219,7 @@ const PAYLOAD_FILES = [
   'app/public/js/steward-settings-receipt.js', // 75: chat/history/settings share actual settings receipts and guarded undo
   'app/public/js/steward-handoff-recovery.js', // 78: tab-local unresolved handoffs survive page reloads
   'app/public/js/playbook-reuse.js', // 77: explicit recognition, editable copies and new-material checks
-  'app/public/js/external-bots.js',      // external owner connection management and durable receipts
   'app/public/js/thread-relay.js',       // Shared thread relay confirmation and delivery UI.
-  'app/public/js/external-bot-retry-state.js', // bounded manual reply retry request continuity
-  'app/public/js/external-bot-setup.js', // local credential entry, verified pairing and explicit activation
   'app/public/js/steward-chips.js',
   // 117h/121-K5:工作台线程头与左栏(steward-shell.js 静态 import 它们)。
   'app/public/js/thread-head.js',
@@ -374,7 +373,7 @@ const PAYLOAD_FILES = [
   'components/voice/lib/speech.js',
   'components/voice/lib/subtitles.js',
   'components/voice/lib/text.js',
-  'tools/external-bot-gateway.js', // precise callback-only gateway; explicit deployment remains optional
+  'tools/Manage-Overlay.ps1', // the copy in the program folder is the one the update center starts, so a patch can repair it
   // 128g:tools/fake-claude.js(测试替身)与 tools/dev-serve.cmd(开发起服)不再随覆盖包发 —— 它们不属于部署面。
 ];
 // 109a: 可选载荷: 存在才随包发布,缺失不是错误。

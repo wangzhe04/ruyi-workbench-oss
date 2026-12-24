@@ -9,7 +9,18 @@
 import { getLocale, t } from './i18n.js';
 
 // 按 id 取元素 / 造元素(全站两大高频 helper)。
-export const $ = id => document.getElementById(id);
+// The boxes the user types in are found once and kept. A browser gives the first element of an id in page order, so a second
+// one drawn higher up would otherwise be read instead of what the user typed.
+const TYPED_IN = new Set(['promptInput', 'stewardComposerInput', 'stewardDrawerInput']);
+const typedIn = new Map();
+export function elementById(page, id) {
+  const kept = typedIn.get(id);
+  if (kept && kept.isConnected && kept.ownerDocument === page) return kept;
+  const found = page.getElementById(id);
+  if (found && TYPED_IN.has(id)) typedIn.set(id, found);
+  return found;
+}
+export const $ = id => elementById(document, id);
 export const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 // Preserve a keyboard user's place across a synchronous list rebuild. Never move
 // focus when they were typing or interacting elsewhere.
@@ -37,6 +48,44 @@ export const fileBasename = pathValue => {
 // 开的、用户还没亲手加进常用的(config.stewardManagedWorkspaces 里 adopted !== true 的那些)。
 // 判据与服务端 06i 的 stewardRuyiOwnedPath 同一口径:分隔符两种写法都认、不分大小写、前缀按整段比。
 export const workspaceKey = value => String(value == null ? '' : value).replace(/[\\/]+/g, '/').replace(/\/+$/, '').toLowerCase();
+// Folders with their rights and the rules for tools go to the server whole (one service goes as providerChange, 06k). A window that has
+// been open for a while does not know what another window changed: sent as it is, its list would bring back a folder's old rights or a
+// rule that was taken away, and delete what was added. So read the newest settings right before sending; not readable = what is at hand.
+export async function newestConfig(api, atHand) {
+  try { const fresh = await api('/api/status'); return fresh && fresh.config || atHand || {}; } catch { return atHand || {}; }
+}
+export const REBASED_SETTINGS = Object.freeze(['workspaces', 'toolAllowRules', 'bridgedToolTiers']);
+// Puts what this page changed (from `base`, the settings it showed, to `patch`) onto `latest`. Everything else stays as it is there.
+export function rebaseSettings(patch, base, latest) {
+  const out = { ...patch }, same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  for (const key of ['toolAllowRules', 'bridgedToolTiers']) {
+    if (!patch[key]) continue;
+    const before = base?.[key] || {}, now = { ...latest?.[key] };
+    for (const name of new Set([...Object.keys(before), ...Object.keys(patch[key])])) {
+      if (same(before[name], patch[key][name])) continue;
+      if (Object.hasOwn(patch[key], name)) now[name] = patch[key][name]; else delete now[name];
+    }
+    out[key] = now;
+  }
+  if (!Array.isArray(patch.workspaces)) return out;
+  const id = row => workspaceKey(row?.path), list = value => (Array.isArray(value) ? value : []), mine = patch.workspaces;
+  const had = new Map(list(base?.workspaces).map(row => [id(row), row])), want = new Map(mine.map(row => [id(row), row]));
+  const rows = list(latest?.workspaces).filter(row => want.has(id(row)) || !had.has(id(row))).map(row => {
+    const own = want.get(id(row)), old = had.get(id(row)), next = { ...row };
+    if (own && old) for (const right of ['read', 'write', 'execute']) if ((own[right] !== false) !== (old[right] !== false)) next[right] = own[right] !== false;
+    return next;
+  });
+  // The order counts: the first folder is the default one. Moved here = this order, with the unknown ones after it. The default is the one
+  // that was put first here, or else the one that is first in the newest settings.
+  const common = from => from.map(id).filter(key => had.has(key) && want.has(key)), first = id(mine[0]), oldFirst = id(list(base?.workspaces)[0]);
+  const chosen = first !== oldFirst && (want.has(oldFirst) || !had.has(first)), lead = chosen ? first : first === oldFirst ? id(list(latest?.workspaces)[0]) : '';
+  rows.push(...mine.filter(row => (!had.has(id(row)) || chosen && id(row) === first) && !rows.some(other => id(other) === id(row))));
+  if (!same(common(mine), common(list(base?.workspaces)))) { const place = row => { const at = mine.findIndex(own => id(own) === id(row)); return at < 0 ? mine.length : at; }; rows.sort((a, b) => place(a) - place(b)); }
+  if (lead) rows.sort((a, b) => (id(b) === lead) - (id(a) === lead));
+  out.workspaces = rows;
+  if (typeof patch.defaultWorkspace === 'string' && rows.length) out.defaultWorkspace = rows[0].path;
+  return out;
+}
 // dataRootAliases:/api/status 给的数据根其它写法(改名迁移后旧位置上的联接;改名前存的工作区写的是旧前缀)。
 export function isRuyiOwnedWorkspace(pathValue, { dataRoot = '', dataRootAliases = [], owned = [] } = {}) {
   const target = workspaceKey(pathValue);
@@ -249,6 +298,13 @@ export function toast(msg, kind = '', action = null) {
   }
   $('toastTray').appendChild(t);
   setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 250); }, action ? 9000 : toastDurationMs(msg, kind));
+}
+// 撤销拿走的内容可能是用户自己写的,服务端先留了一份(02 journalKeepUndone):说清楚在哪个文件夹。
+export function toastKeptCopies(reverted) {
+  const kept = (Array.isArray(reverted) ? reverted : []).map(row => row?.keptCopy).find(Boolean);
+  if (!kept) return;
+  const place = String(kept).replace(/[\\/][^\\/]*$/, '');
+  toast(t('changes.keptCopies', { place }), '', { label: t('common.gotIt'), onClick() {} });
 }
 // 键盘等价(a11y):role="button" 的 div/span 没有原生按钮的 Enter/空格 → click,这里补上。
 // 只认事件目标就是本节点(行内嵌的真按钮、输入框冒泡上来的按键不算),空格 preventDefault 防页面跟着滚。

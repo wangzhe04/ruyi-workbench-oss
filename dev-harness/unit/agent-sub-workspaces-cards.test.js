@@ -104,6 +104,28 @@ test('a repository the helper made is not copied when it holds agent settings, h
   await h.done(); assert.deepEqual(missed(h), Object.fromEntries(['.claude', 'inner', 'hooked', 'watched'].map(name => [name, 'nested_repo'])), JSON.stringify(h.iso)); assert.equal(read(dir, 'fine/x.txt'), 'x\n'); for (const name of ['.claude', 'inner', 'hooked', 'watched']) assert.equal(has(dir, name), false, name);
 });
 
+test('deleting the record of a run asks first when a helper has changes that are not in the project', async () => {
+  const remove = async (h, more = '') => {   // the real route of 13d
+    const res = { headersSent: false, setHeader() {}, writeHead(status) { this.status = status; }, end(body) { this.body = JSON.parse(String(body)); } }, at = '/api/agent-runs/' + h.run.id;
+    await srv.handleAgentRunApiRoutes({ method: 'DELETE', headers: {}, url: at + '?sessionId=' + h.session.id + more }, res, at); return res;
+  };
+  // The user decides ("worktree"), and a copy that was opened by itself and whose merge was held back or stopped: both are only in the folder.
+  for (const how of ['worktree', 'partial', 'stopped']) {
+    const dir = repo({ 'b.txt': 'b\n' }, { dirty: d => write(d, 'mine.txt', 'my notes\n') }), h = helper(dir, { id: 'writer', ...(how === 'worktree' ? { isolationMode: 'worktree' } : {}) });
+    if (how === 'worktree') await h.place.start(); else await h.command('npm test');
+    const own = h.place.dir; write(own, 'b.txt', 'helper\n'); if (how === 'partial') fs.unlinkSync(path.join(own, 'mine.txt')); await (how === 'stopped' ? h.stop() : h.done());
+    assert.equal(h.iso.status, how === 'worktree' ? 'ready' : how); h.run.status = 'succeeded'; await srv.saveAgentRun(h.run);
+    const asked = await remove(h);
+    assert.deepEqual([asked.status, asked.body.error?.code, asked.body.error?.params], [409, 'agent_run.unmerged_changes', { helpers: 'writer' }], how);
+    assert.deepEqual([has(own, 'b.txt'), (await srv.readAgentRunSnapshot(h.session.id, h.run.id)).nodes.length], [true, 1], how + ': nothing is gone yet');
+    assert.deepEqual([(await remove(h, '&discard=1')).body, has(own, 'b.txt')], [{ ok: true }, false], how);
+    await assert.rejects(srv.readAgentRunSnapshot(h.session.id, h.run.id), { code: 'ENOENT' });
+  }
+  // All of it is in the project: one press, as before.
+  const dir = repo({ 'b.txt': 'b\n' }), h = helper(dir); await h.command('npm test'); write(h.place.dir, 'b.txt', 'helper\n'); await h.done(); h.run.status = 'succeeded'; await srv.saveAgentRun(h.run);
+  assert.deepEqual([h.iso.status, (await remove(h)).body, read(dir, 'b.txt')], ['merged', { ok: true }, 'helper\n']);
+});
+
 test('a retry that starts while the merge of the same helper is waiting takes over afterwards', async () => {
   const dir = repo({ 'b.txt': 'b\n' }), h = helper(dir); await h.command('npm test'); write(h.place.dir, 'b.txt', 'helper\n'); await h.fail(); const act = await stored(h), lease = await hold(dir), merge = act('n1'); await wait(300);
   const run = await srv.readAgentRunSnapshot(h.session.id, h.run.id), again = helper(dir, { node: run.nodes[0] }); again.node.status = 'running'; srv.activeAgentRuns.set(again.run.id, { run: again.run });

@@ -34,10 +34,13 @@ const { ok } = t;
   try {
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-wf-inspector-' });
     // W6b 的夹具：同一个 id 各存一份个人与项目副本（合并库里项目副本遮住个人副本）。先于打开编辑器，编辑器打开时会重读库。
-    const shadowWf = { id: 'wf-shadow', title: '遮挡探针', description: '', nodes: [{ id: 's1', task: '占位任务' }] };
+    const shadowWf = { id: 'wf-shadow', title: '遮挡探针', description: '', nodes: [{ id: 's1', task: '占位任务', role: 'rolle-weg' }] };
+    // 存的时候项目里还有这个角色,之后它的文件不在了(或正被别的程序占着)。
+    const roleFile = path.join(fx.work, '.ruyi', 'agents.json'); fs.mkdirSync(path.dirname(roleFile), { recursive: true }); fs.writeFileSync(roleFile, JSON.stringify({ schemaVersion: 1, roles: [{ id: 'rolle-weg', label: 'Weg', prompt: 'p' }] }));
     const seededP = await fx.request('POST', '/api/agent-workflows', { scope: 'personal', cwd: fx.work, workflow: shadowWf });
     const seededJ = await fx.request('POST', '/api/agent-workflows', { scope: 'project', cwd: fx.work, workflow: { ...shadowWf, title: '遮挡探针（项目）' } });
-    ok(seededP?.json?.ok === true && seededJ?.json?.ok === true, `W6b 夹具：个人与项目各存一份同 id 模板（${seededP?.status}/${seededJ?.status}）`);
+    ok(seededP?.json?.ok === true && seededJ?.json?.ok === true, `W6b 夹具：个人与项目各存一份同 id 模板（${seededP?.status}/${seededJ?.status} ${JSON.stringify(seededP?.json?.error || "")}）`);
+    fs.rmSync(roleFile);
     await fx.waitForEval(`document.getElementById('workflowEditorBtn') ? 1 : null`, 300);
     await sleep(300);
     const before = fx.exceptions.length;
@@ -138,6 +141,7 @@ const { ok } = t;
       try {
         tpl.value = 'wf-shadow'; edit.click();
         out.loadedScope = scope.value; out.projectEnabled = !del.disabled;
+        await new Promise(r => setTimeout(r, 200)); out.role = [...document.querySelectorAll('select')].find(s => s.offsetParent && [...s.options].some(o => o.value === 'rolle-weg'))?.value || '';
         scope.value = 'personal'; scope.dispatchEvent(new Event('change'));
         out.personalEnabled = !del.disabled;
         idInput.value = 'wf-shadow-none'; idInput.dispatchEvent(new Event('input'));
@@ -153,6 +157,7 @@ const { ok } = t;
     const savedAfter = afterDelete?.json?.saved || {};
     ok(!w6b.error && w6b.loadedScope === 'project' && w6b.projectEnabled && w6b.personalEnabled && w6b.unknownDisabled,
       `W6b 被项目副本遮住的个人副本：切到个人范围「删除保存」可用，库里没有的 id 置灰（${JSON.stringify(w6b)}）`);
+    ok(w6b.role === 'rolle-weg', `W6d 节点的角色不在角色库里（名单此刻读不了、或角色已删）：下拉照样列着它，存回去不会悄悄变成「无角色」（${JSON.stringify(w6b.role)}）`);
     ok(w6b.deleteConfirms === 1 && w6b.closed && Array.isArray(savedAfter.personal) && !savedAfter.personal.includes('wf-shadow') && (savedAfter.project || []).includes('wf-shadow'),
       `W6c 删掉的是个人那份、项目那份还在（${JSON.stringify(savedAfter)}）`);
     await fx.evaluate(`(() => { const x = [...document.querySelectorAll('button')].find(b => b.offsetParent && /^(取消|Cancel)$/.test(b.textContent.trim())); if (x) x.click(); return true; })()`);

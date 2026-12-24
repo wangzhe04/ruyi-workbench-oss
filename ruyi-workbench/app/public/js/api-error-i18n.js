@@ -34,6 +34,7 @@ const API_ERROR_I18N = {
 // unit/api-error-copy.test.js 钉住每枚码在两份 locale 都有非空译文、推出的键互不冲突。
 // 隐私网关与凭据库的码不在这里：它们走 privacy-failure.js 的 FAILURES（同一张表也给聊天里的隐私卡片用）。
 const CODE_COPY = new Set([
+  'overlay.tool_missing',
   'data_backup.truncated', 'data_backup.damaged', 'data_backup.not_a_backup', 'data_backup.old_package', 'data_backup.format_newer', 'data_backup.names_collide',
   'data_backup.password_invalid', 'data_backup.password_wrong', 'data_backup.password_needed', 'data_backup.still_busy', 'data_backup.directory_invalid',
   'data_backup.directory_inside_data', 'data_backup.directory_unusable', 'data_backup.encrypted_first', 'data_backup.unreadable', 'data_backup.sealed_leftovers',
@@ -54,6 +55,7 @@ const CODE_COPY = new Set([
   'rlink.dependency', 'rlink.timing', 'rlink.damaged', 'rlink.not_found', 'rlink.layers',
   'rlink.candidate', 'rlink.layer', 'rlink.precision', 'rlink.range', 'rlink.replacement',
   'rlink.scope', 'rlink.timeline', 'rlink.track', 'rlink.unpublished',
+  'component_entry.unchanged', 'component_entry.lost',
   'checkpoint.review_invalid', 'thread_batch.invalid_request', 'thread_batch.source_unavailable', 'workspace_group.invalid',
   'api.bad_json', 'api.body_invalid', 'api.body_too_large', 'asr.content_type', 'asr.empty', 'asr.fix_audio_too_large', 'asr.fix_bad_request',
   'asr.fix_disabled', 'asr.fix_failed', 'asr.fix_not_configured', 'asr.stream_bad_request', 'asr.stream_busy', 'asr.stream_chunk_too_large',
@@ -81,7 +83,9 @@ const CODE_COPY = new Set([
   // 3.3: no page asks the routes behind these any more. They go with the modules that raise them (13ah, 13an, 01aa).
   'work_data_setup.path_invalid', 'work_data_setup.rehearsal_changed', 'work_data_tree.captured_file_owner_uncertain', 'work_data_hygiene.unavailable', 'work_data_hygiene.operation_failed',
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。
-  'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed', 'agent_folder.incomplete',
+  'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed', 'agent_folder.incomplete', 'agent_folder.redirected', 'agent_folder.unreachable',
+  // 3.3:「读 → 改 → 写回」时读不了,或读得到但写错了(01 storageFailure)。这次没有保存。
+  'storage.read_failed', 'storage.file_damaged', 'storage.delete_failed', 'skills.list_unreadable',
   // 3.2:对线程说的话没有递进去(13br)。话留在输入框里,每一句都说清它在等什么、接下来能做什么。
   'thread.waits_permission', 'thread.queued', 'thread.answer_text_only', 'thread.not_started', 'thread.waits_answer', 'thread.choose_on_card', 'thread.answer_missed',
   'thread.answer_too_long', 'thread.words_too_long', 'thread.files_unusable', 'thread.page_gone', 'steer.answer_pending', 'steer.queue_full', 'steer.kimi_settling', 'steer.engine_unsupported', 'steer.inject_failed', 'steer.no_live_turn',

@@ -12,7 +12,7 @@ const { RELEASE_DOCUMENTS } = require('./release-documents');
 const { startFakeProvider, textFrames, toolCallFrames } = require('./fake-openai-provider');
 const { killOwnTree } = require('./kill-own-tree');
 const { getFreePort } = require('../free-port');
-const { observeHeldChild, knownClosed, knownCleanup, retainProviderStartup } = require('./external-bots-c2/actual-http-fixture.cjs');
+const { observeHeldChild, knownClosed, knownCleanup, retainProviderStartup } = require('./held-child.cjs');
 const { assertSameDirectory } = require('./same-directory');
 const { sealedFolder } = require('./sealed-data-maker');
 const { ownersClosed, retainUnknownOwners } = require('./offline-package-retention.cjs');
@@ -172,7 +172,7 @@ async function qualify(options, runner = createRunner('OFFLINE PACKAGE QUALIFICA
     throw Error(label + ': caller deadline');
   }
   try {
-    const required = ['app/server.js', 'app/public/js/steward-decisions.js', 'Ruyi.exe', 'RuyiDesktop.exe', 'WebView2Loader.dll', 'runtime/node/node.exe'];
+    const required = ['app/server.js', 'app/public/js/steward-decisions.js', 'Ruyi.exe', 'RuyiDesktop.exe', 'WebView2Loader.dll', 'runtime/node/node.exe', 'tools/Manage-Overlay.ps1'];
     for (const name of required) assert.ok(fs.statSync(path.join(stage, name)).isFile(), 'package entry required: ' + name);
     for (const name of RELEASE_DOCUMENTS) assert.ok(fs.statSync(path.join(stage, name)).isFile() && fs.statSync(path.join(stage, name)).size > 0, 'release document required: ' + name);
     for (const name of ['Ruyi.exe', 'RuyiDesktop.exe', 'WebView2Loader.dll', 'runtime/node/node.exe']) {

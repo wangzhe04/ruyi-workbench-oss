@@ -23,6 +23,9 @@ ok(/BalloonTipClicked/.test(source) && /ActivateShellWindow\(\)/.test(source),
   'clicking a native notification restores and focuses the desktop window');
 ok(/new NewWinHandler\(this\)/.test(source) && /owner\.OpenExternalUri\(uri\)/.test(source),
   'new-window links are delegated to the owning desktop shell');
+// 3.2.1:把整个页面换成别的地址也一样交出去(真窗口真点一次:unit/desktop-stays-home.test.js)。
+ok(/navHandler = new NavHandler\(this\);\s*\n\s*core\.add_NavigationStarting\(navHandler, out token\);/.test(source) && /owner\.StaysInWindow\(uri\)\) return 0;\s*\n\s*args\.put_Cancel\(1\);/.test(source),
+  'addresses that would replace the page are stopped unless they are the workbench itself');
 ok(/new ProcessStartInfo\(uri\)/.test(source) && /UseShellExecute\s*=\s*true/.test(source),
   'external links use the Windows default URI handler');
 ok(/UriSchemeHttp/.test(source) && /UriSchemeHttps/.test(source) && /UriSchemeMailto/.test(source),
@@ -47,6 +50,15 @@ ok(/\/platform:x64/.test(fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbe
   ok(body.length > 0 && readyAt >= 0 && setAt > readyAt && navAt > setAt,
     'MaybeNavigate 先确认 WebView2 就绪、发出导航前一刻才记 navigated（服务先到时不会空转卡在转圈页）');
   ok(/webViewReady = true;\s*\r?\n\s*MaybeNavigate\(\);/.test(source), 'WebView2 就绪之后补调一次 MaybeNavigate（服务先到的那一路靠它导航）');
+}
+
+// 3.2.1:没有 WebView2 运行时的机器。InitWebView 跑在窗口句柄创建途中,在里面直接降级会递归到栈溢出;降级一律排进消息循环,
+// 降级之后重建句柄也不再起网页控件(真编译、真运行:unit/desktop-no-webview-runtime.test.js)。
+{
+  const init = bracedBlock(source, 'private void InitWebView()');
+  ok(/^[^{]*\{\s*if \(browserFallback\) return;/.test(init), 'InitWebView 在已经降级时直接返回');
+  ok((init.match(/EnterBrowserFallback\(/g) || []).length === 1 && /BeginInvoke\(\(Action\)delegate \{ EnterBrowserFallback\(code, "env-create"\); \}\)/.test(init),
+    'InitWebView 里没有直接调降级(只有排进消息循环的那一发)');
 }
 
 // 114e（26 号文；用户 2026-09-19 拍板提前）：桌面窗口里输入框麦克风能用 —— 挂 PermissionRequested，【只】放行

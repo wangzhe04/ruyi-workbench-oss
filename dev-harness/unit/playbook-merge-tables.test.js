@@ -68,3 +68,10 @@ test('the fields are the same as before, so that saved tasks and the steward sti
   assert.deepEqual(playbook.inputs.map(row => row.key), ['folder', 'output']);
   assert.deepEqual(playbook.requires, ['desktopMcp']);
 });
+test('the skill and the guides say what the tools and the playbook really do', () => {
+  // data_profile 从 3.2 起读得了工作簿,技能里却一直写着 xlsx 会被拒
+  assert.match(skill, /\.xlsx\/\.xlsm：先用 `data_profile`/); assert.doesNotMatch(skill, /它只读文本数据/);
+  assert.match(playbook.promptTemplate, /用多数表都有的那些列，没放进来的列最后告诉我/);
+  for (const [file, said] of [['../docs/manuals/USER-GUIDE_CN.md', /只有少数表才有的列（例如备注）不会放进总表/], ['../docs/manuals/USER-GUIDE_EN.md', /Columns that only a few files have \(such as remarks\) are left out/]])
+    assert.match(fs.readFileSync(path.join(resources, file), 'utf8'), said, file);
+});

@@ -16,7 +16,9 @@ const HISTORICAL_FACTORY_SHA='d32f7de37b6f8c16df0eb7a773303051003a90a1e9b64453bd
 // Previous reviewed factory: 907f4ade7ebb4d017a2019092f61937003838175d3d069fea0789349148f2aad (3D v1; before it 00d8964ffffe4f7ba8259ba694047af83e23f64235a7e2f3933434b069ca8c5d).
 // 3D v2: a budget-derived per-command ceiling (typed timeout kind 'ceiling'), progress notes to WorkDataTree and a System32 cwd.
 // 155 §4.3-5: the time to close went from 2 s to 20 s; nothing else in the factory changed.
-const FACTORY_SHA='9b70c833b15a5d285f13310e19597903eeaeb0ea62fb2d299d6b9816389b8dab';
+// Previous reviewed factory: 9b70c833b15a5d285f13310e19597903eeaeb0ea62fb2d299d6b9816389b8dab.
+// 3.2.1: without the code cache PowerShell is started by its path under %SystemRoot% too, no longer by its bare name; nothing else changed.
+const FACTORY_SHA='27c06eba9578a074d34597e009327988ec54bd40ddf3157cd6c3fa353dd6151f';
 function error(code,cause){return Object.assign(Error(code),{code,...(cause===undefined?{}:{cause})});}
 class State{
  constructor(now,started=now(),retain=()=>{}){a.equal(typeof now,'function');a(Number.isSafeInteger(started)&&started>=0&&started<=now());this.now=now;this.started=started;this.deadline=started+LIMITS.outerMs;this.first=null;this.unknown=false;this.native=0;this.metadata=0;this.retainOwner=retain;}

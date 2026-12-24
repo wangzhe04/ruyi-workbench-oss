@@ -228,7 +228,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/steward/reset') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const result = await stewardResetConversation();
-    if (!result.ok) return send(res, apiFailure(result.error, {}, result.message || result.error, 409));
+    if (!result.ok) return send(res, apiFailure(result.error, result.params || {}, result.message || result.error, 409));
     return send(res, json(result));
   }
 
@@ -269,6 +269,8 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     // 133e:随这句话来的附件(/api/upload 的记录)。只收记录形状里那几个字段、≤12 条;交给回合的方式与 /api/chat/stream 同一条
     // (runSessionTurn 的 attachments —— 上传目录内的文件由那边按 id 核对,这里不信 path 字段能指到哪里)。
     const attachments = stewardSanitizeAttachments(body && body.attachments);
+    // 用户先按了「＋ 线程」(missionId = 按在哪个任务上)或「另起一件」(空)才说的这句。
+    const startNew = body && body.startNew && typeof body.startNew === 'object' ? { missionId: safeSessionId(body.startNew.missionId) || '' } : null;
     // SSE 壳:与 /api/chat/stream 同款 NDJSON + 50ms delta 合批(那边的壳是 streamChat,这里是它的
     // 同形副本 —— 管家回合不经 /api/chat/stream,但前端拿到的事件流形状必须一样)。
     let deltaBuffer = []; let flushTimer = null;
@@ -316,7 +318,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     try { res.flushHeaders(); } catch { /* ignore */ }
     res.on('error', () => {});   // 断线后的异步写错误(EPIPE / write-after-end)不得成为 uncaughtException
     try {
-      const result = await runStewardTurn({ trigger: 'user', message, attachments, onEvent: writeDisplayEvent });
+      const result = await runStewardTurn({ trigger: 'user', message, attachments, startNew, onEvent: writeDisplayEvent });
       // 流的最后一帧 = 这次请求的响应载荷(见文件头「steward_reply 的投放口径」)。失败态也发这一帧:
       // 响应头早已发出,不能再改回 4xx 信封,故把稳定信封的 error/message 放进同一帧里,前端一处分支即可。
       const reply = (result && typeof result === 'object') ? result : {};
@@ -339,7 +341,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
         // 了 fetch、直接喂带 createdAt 的回执，够不着这一帧。缺省不写，与上面两个同口径。
         ...(reply.createdAt ? { createdAt: String(reply.createdAt) } : {}),
         circuit: reply.circuit || null,
-        ...(reply.ok === false && reply.error ? { error: reply.error, message: reply.message || '', ...(reply.errorClass ? { errorClass: reply.errorClass } : {}) } : {}),
+        ...(reply.ok === false && reply.error ? { error: reply.error, message: reply.message || '', ...(reply.params ? { params: reply.params } : {}), ...(reply.errorClass ? { errorClass: reply.errorClass } : {}) } : {}),
       });
     } finally {
       try {
@@ -360,7 +362,7 @@ async function stewardRunnerState(config) {
   return {
     visit: { startedAt: stewardRunnerRuntime.visit.startedAt, lastActivityAt: stewardRunnerRuntime.visit.lastActivityAt },
     turns: { hour: stewardTurnsInWindow(now, STEWARD_TURN_WINDOW_MS), day: stewardTurnsInWindow(now, STEWARD_TURN_DAY_MS) },
-    cost: { day: await stewardDayCost(config).catch(() => 0) },
+    cost: await stewardDayCost().then(today => ({ day: today.cost, currency: today.currency })).catch(() => ({ day: 0, currency: '' })),
     circuit: stewardRunnerRuntime.circuit,
     lastReply: stewardRunnerRuntime.lastReply,
     stopped: stewardRunnerRuntime.stopped,
@@ -434,7 +436,7 @@ Object.assign(StewardHooks, {
   currentTurnContext: () => {
     const entry = stewardRunnerRuntime.inflight;
     const due = entry && entry.kind === 'inbox' && (entry.events || []).find(evt => evt?.payload?.notice === 'dispatch');   // 13t:这一回合是来安排哪条到点的定时任务
-    return entry ? { trigger: String(entry.kind || ''), ...(due ? { dispatch: String(due.payload.taskId || '') } : {}), ...(entry.kind === 'external' ? { externalActor: entry.externalActor } : {}) } : null;
+    return entry ? { trigger: String(entry.kind || ''), ...(due ? { dispatch: String(due.payload.taskId || '') } : {}) } : null;
   },
   // 117l D7:同理住 13h —— 它要 02 的 normalizeSessionEngineRoute 与 04 的 logEvent,06i 够不着那两个。
   applyThreadTier: stewardApplyThreadTier,

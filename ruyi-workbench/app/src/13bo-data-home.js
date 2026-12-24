@@ -19,7 +19,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     const control = p.join(host.home, '.ruyi'), oldFile = p.join(control, 'data-old-copies-v1.json');
     // One journal for each usual place: several installations of one user must not touch each other's.
     const journalFile = usual => p.join(control, 'data-move-' + cryptoApi.createHash('sha256').update(Folders.key(usual)).digest('hex').slice(0, 16) + '.json');
-    let held = null, locks = null, restart = null, notice = null, previous = null;
+    let held = null, locks = null, restart = null, notice = null, previous = null, tasksBack = null;
     const real = async dir => { try { return await io.realpath(dir); } catch (error) { if (!Folders.missing(error)) throw error; const link = await io.readlink(dir).catch(() => null); return link ? p.resolve(p.dirname(dir), link) : p.join(await real(p.dirname(dir)), p.basename(dir)); } };
 
     // A folder that the program can start from. The settings can lie in a generation (.work-data), as 3.1 left them.
@@ -186,6 +186,14 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     // until this program ends, or until everything is taken back.
     async function own(dirs, code, params) { const release = await host.own(dirs); if (!release) fail(code, { path: dirs[0], ...params }); return release; }
 
+    // Which tasks did the data in use run? What is due for them in another copy was already made. A task that it does not
+    // have (set after the backup, for example), or all of them if they were switched off, was made by nobody and is still
+    // made up. In doubt nothing runs twice.
+    async function ranTasks(root) {
+      const tasks = await Folders.readTasks(root).catch(() => undefined), ids = tasks === null ? [] : tasks?.tasks && Object.values(tasks.tasks).map(row => row?.id);
+      if ((await readJson(p.join(root, 'config.json')) || await readJson(p.join(root, 'config.json.prev')))?.schedulerEnabledV1 === false) return () => false;
+      return id => !ids || ids.includes(id);
+    }
     async function switchTo({ target }, ctx) {
       const place = await where(); if (place.explicit) fail('place_is_set', { path: target }); if (restart) fail('restart_first'); await noMoveWaiting(place);
       // The usual place itself can be a link to another disk; the program starts through it, without a start record.
@@ -195,11 +203,11 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       const release = await own([dir], 'folder_in_use');
       try { return await host.settle(ctx, async lease => { pointOfNoReturn(ctx); const dirs = [place.start, place.works];
         // Noted before the start record changes: a kill in between must not make the former folder unknown.
-        await remember(dirs, 'switched').catch(() => {}); try { previous = { ...await (usual ? setUsual(target) : setStart(target)), dirs }; } catch (error) { await forget(dirs).catch(() => {}); throw error; } closeUntilRestart(lease, 'switched', target, release);
+        await remember(dirs, 'switched').catch(() => {}); try { tasksBack = await Folders.dropDueTimes((await Folders.encryptionSigns(dir)).active, await ranTasks(place.active)); previous = { ...await (usual ? setUsual(target) : setStart(target)), dirs }; } catch (error) { await forget(dirs).catch(() => {}); throw error; } closeUntilRestart(lease, 'switched', target, release);
         // Now is the moment to see whether the new data has everything of the former: nobody has worked in it yet.
         const into = await idOf(dir); for (const [former, now] of [[place.start, dir], [place.works, target + WORKS]]) await remember([former], 'switched', { into, seen: await everythingIn(former, now) }).catch(() => {});
         await rememberAway(previous.before.value, place.start).catch(() => {}); return { target }; }, { keep: true }); }
-      catch (error) { await release(); throw error; }
+      catch (error) { tasksBack = null; await release(); throw error; }
     }
     async function undoSwitch() {
       if (restart?.reason !== 'switched' || !previous) fail('nothing_to_undo');
@@ -227,8 +235,11 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     }
     // Looks what the record says now: whoever asks for this does not know how far the writing got.
     async function startBack(target, before) {
-      const now = await host.preference.inspect(); if (now.present && !Folders.same(now.value.base, target)) return;
-      if (before.present) await host.preference.write(before.value, now.present ? now.receipt : null, { back: true }); else if (now.present) await host.preference.remove(now.receipt);
+      const now = await host.preference.inspect();
+      if (now.present && !Folders.same(now.value.base, target)) { /* it names the former folder, or another one */ }
+      else if (before.present) await host.preference.write(before.value, now.present ? now.receipt : null, { back: true }); else if (now.present) await host.preference.remove(now.receipt);
+      // No start goes to the target any more, so its tasks get their times back.
+      const back = tasksBack; tasksBack = null; await back?.().catch(() => {});
     }
 
     // ── the exchange ────────────────────────────────────────────────────────────────────────────────────────────

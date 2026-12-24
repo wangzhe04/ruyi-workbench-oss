@@ -53,6 +53,8 @@ export function openImageRegionEditor(record, { onChange = () => {}, sessionId =
   // Native modal focus containment and Escape are retained; abort merely
   // revokes this UI operation. It is never interpreted as helper closure.
   dialog.addEventListener('cancel',()=>{ controller.abort(); });
+  // 这一下 Esc 只关编辑器：app.js 看不见原生 dialog，会拿它去停正在跑的回合。不 preventDefault，浏览器照样关它。
+  dialog.addEventListener('keydown',event=>{ if (event.key==='Escape') event.stopPropagation(); });
   function paint() {
     const url = showingExact && record.protectedImage ? record.previewUrl : record.imageBasePreview.url;
     if (image.src !== url) image.src = url;

@@ -79,6 +79,8 @@ export function mountDataBackupSettings() {
   const confirmText = line('', ''); confirmBox.hidden = true; confirmBox.setAttribute('role', 'alertdialog'); confirmBox.append(confirmText, actions(removeGo, removeBack)); copies.append(node('p', 'copiesHelp', 'field-help'), copyList, actions(removeAsk), confirmBox);
   const chosen = () => [...copyList.querySelectorAll('input:checked')].map(box => box.value);
   const cancel = button('cancel', 'dataBackupCancel', () => void act('/api/data-backup/cancel', { id: status?.job?.id }));
+  const runText = line('', ''), runBar = node('progress'), runDetail = line(''), runActions = actions(cancel);
+  const typed = new Set();   // boxes a person has written in: the suggestion does not come back into them
   host.append(heading, place, banner, progress, notice, home, make, restore, copies);
 
   async function act(route, body) { try { await api(route, { method: 'POST', body: JSON.stringify(body || {}) }); } catch (error) { report(error); } await refresh(); }
@@ -127,14 +129,19 @@ export function mountDataBackupSettings() {
     if (status.notice) place.append(line(t('dataBackup.notice.' + status.notice.kind, { path: status.notice.path || '' }), 'work-data-notice'));
     banner.hidden = !restart; banner.replaceChildren();
     if (restart) { banner.append(line(t('dataBackup.restart.' + restart.reason, { target: restart.target, variable: where.variable }), ''), line(t(where.desktop ? 'dataBackup.restartWindow' : 'dataBackup.restartBrowser'), '')); const items = []; if (!where.desktop) items.push(button('exit', 'dataBackupExit', () => void leave())); if (restart.reason === 'switched') items.push(button('undoSwitch', 'dataBackupUndoSwitch', () => void act('/api/data-backup/undo-switch'))); if (items.length) banner.append(actions(...items)); }
-    progress.replaceChildren(); progress.hidden = !job;
-    if (running) { const now = dataBackupProgress(job), bar = node('progress'); progress.append(line(t('dataBackup.job.' + job.kind) + ' · ' + now.text, '')); if (now.share !== null) { bar.max = 1; bar.value = now.share; } bar.setAttribute('aria-label', t('dataBackup.job.' + job.kind)); progress.append(bar); if (now.detail) progress.append(line(now.detail)); cancel.disabled = !job.cancellable; progress.append(actions(cancel)); } else showResult(job);
+    progress.hidden = !job;
+    if (running) {
+      // Looked at anew every 0.7 seconds: only words and numbers change. Taken out and put back, Cancel would lose the focus and a click.
+      const now = dataBackupProgress(job); if (runActions.parentNode !== progress) progress.replaceChildren(runText, runBar, runDetail, runActions);
+      runText.textContent = t('dataBackup.job.' + job.kind) + ' · ' + now.text; if (now.share !== null) { runBar.max = 1; runBar.value = now.share; } else runBar.removeAttribute('value'); runBar.setAttribute('aria-label', t('dataBackup.job.' + job.kind));
+      runDetail.textContent = now.detail; runDetail.hidden = !now.detail; cancel.disabled = !job.cancellable;
+    } else { progress.replaceChildren(); showResult(job); }
     const needHome = !where.atHome || encrypted || where.leftovers; home.hidden = !needHome || !!restart; keyFields.hidden = !packageWanted; skipBad.row.hidden = job?.error?.code !== 'converter.unreadable' && !skipBad.box.checked;
     // Known before anybody tries (where.obstacle), or found by the try: then the button stays for another one.
     const sealed = encrypted || where.leftovers, tried = job?.kind === 'home' && /^data_backup\.(?:move_|folder_busy)/.test(job.error?.code || ''); goHome.hidden = !!where.obstacle; goFolder.hidden = !sealed || !where.obstacle && !tried;
     homeText.textContent = where.obstacle ? dataBackupErrorText(where.obstacle) + (sealed ? ' ' + t('dataBackup.convertFolderHelp', { target: status.suggested.plain }) : '') : t(sealed ? 'dataBackup.convertHelp' : 'dataBackup.homeHelp', { usual: where.usual }); homeOld.textContent = where.unfinished ? t('dataBackup.unfinished') : ''; homeOld.hidden = !where.unfinished;
     const title = home.querySelector('h5'); title.dataset.i18n = encrypted || where.leftovers ? 'dataBackup.convertTitle' : 'dataBackup.homeTitle'; title.textContent = t(title.dataset.i18n); goHome.dataset.i18n = encrypted || where.leftovers ? 'dataBackup.convertGo' : 'dataBackup.homeGo'; goHome.textContent = t(goHome.dataset.i18n);
-    if (!directory.value) directory.value = status.suggested.directory; if (!target.value) target.value = status.suggested.target;
+    if (!directory.value && !typed.has(directory)) directory.value = status.suggested.directory; if (!target.value && !typed.has(target)) target.value = status.suggested.target;
     make.hidden = encrypted || !!restart; restore.hidden = !!restart; // The choice stays when the fields are emptied after a start: a second try must not become a backup without password.
     const open = protect.box.checked && (password.value.length < 8 || password.value !== again.value); secrets.hidden = !protect.box.checked; warn.hidden = protect.box.checked; askAgain.hidden = !protect.box.checked || !!password.value || job?.kind !== 'backup' || running; skip.row.hidden = job?.error?.code !== 'data_backup.unreadable' && !skip.box.checked;
     start.disabled = busy || !directory.value.trim() || open; start.title = !open ? '' : password.value.length < 8 ? t('error.code.dataBackupPasswordInvalid') : t('dataBackup.passwordsDiffer');
@@ -160,6 +167,7 @@ export function mountDataBackupSettings() {
     } catch (error) { if (!status) report(error); }
     if (status?.job?.state === 'running' || status?.restart) timer = setTimeout(() => void refresh(), status.restart ? 5000 : 700);
   }
+  for (const control of [directory, target]) control.addEventListener('input', () => typed.add(control));
   for (const control of [directory, protect.box, password, again, file, filePassword, target, keyPackage, cache.box, trees.box, skip.box, skipBad.box]) for (const kind of ['input', 'change']) control.addEventListener(kind, render);
   file.addEventListener('change', () => { if (file.value.trim()) void readAbout(); });
   // Texts made when something happened are made again in the new language.

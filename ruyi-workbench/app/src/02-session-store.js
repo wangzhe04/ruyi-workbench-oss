@@ -81,7 +81,9 @@ function sealedFilesIn(place) {
     },
   };
 }
-async function readSessionHeadText(id) { return sessionHeadStore(id).read(); }
+async function readSessionHeadText(id) { return String(await sessionHeadStore(id).read()).replace(/^\uFEFF+/, ''); }   // 记事本存过的头(带 BOM,也许不止一个)照样是好头
+// 能当头用的:新格式的头,或者正文还写在里面的老文件。`null`、`{}` 这类虽是合法 JSON,却什么都没说。
+const sessionHeadUsable = value => Boolean(value && typeof value === 'object' && (Number(value.storageVersion) >= SESSION_STORAGE_VERSION || Array.isArray(value.messages)));
 const sessionFullTextHeadWriteSeq = new Map();
 const sessionFullTextHeadWrites = new Map();
 async function writeSessionHead(id, text) {
@@ -262,9 +264,16 @@ async function writeSessionNotes(id, markdown) {
     await atomicWriteJson(file, body);                    // 字符串直写,同 25.1 md 先例
   });
 }
-async function readSessionNotes(id) {
-  try { return await fsp.readFile(sessionNotesPath(id), 'utf8'); }
-  catch { return null; } // ENOENT 与其他读错同处理:notes 是旁车副本,缺文件不是错误
+// 撤回了第 turnSeq 回合起的对话:那时或之后写的备注里有撤掉的话,下一次请求不能再带上。更早写的留着;读不了、看不出是哪一回合写的,也清空。
+async function dropSessionNotesFrom(id, turnSeq) {
+  const notes = await readSessionNotes(id, { strict: true }).catch(() => 'unknown');
+  if (!notes || Number(/^<!-- schema:1 .*turnSeq:(\d+) -->$/m.exec(notes)?.[1]) < turnSeq) return;
+  await writeSessionNotes(id, '').catch(error => logEvent({ kind: 'session_notes_not_dropped', sessionId: id, code: String(error?.code || error) }));
+}
+// strict:马上要清空它的调用方(管家的新对话)用 —— 读不了就抛,不当成没有备注。
+async function readSessionNotes(id, { strict = false } = {}) {
+  try { return await readForUpdate(sessionNotesPath(id)) ?? null; }
+  catch (error) { if (strict) throw error; return null; } // 平常:notes 是旁车副本,缺文件、读不了都不是错误
 }
 
 // ── C2(61 号文):会话草稿本 sessions/<id>.scratchpad.json ──────────────────────────────────────
@@ -493,15 +502,19 @@ function normalizeMissionChangePayload(payload) {
 // fd.read 的 bytesRead,直接对整段已分配 buffer 取最后一字节 / lastIndexOf;若实际读到的字节数少于
 // 请求的 65536(stat 与 read 之间文件被截短等罕见竞态),就是在对未初始化/陈旧内存算截断点——而这个
 // 截断点会被拿去 fsp.truncate()。这里【一律按 bytesRead 定界】(不用 buf.length/请求的窗口大小),
-// 这就是修 bug 的那一步;尾窗起点 start 仍按原请求窗口(size - 65536)计算,与原逻辑一致。
+// 这就是修 bug 的那一步。
+// 3.3:先只看最后一个字节(平常每次追加只多读这一个字节);真有半行时窗口一直放大到看见上一行的行尾或文件开头 —— 修前
+// 只看 64 KiB,比它长的半行截完还剩前半截,下一行照样焊上去。
 async function repairMissionChangeTornTail(file) {
-  const TAIL = 65536;
-  const { buf, bytesRead, size } = await readFileTail(file, TAIL);
-  if (size <= 0 || !bytesRead) return; // 不存在(-1)/空文件(0)/尾窗读到 0 字节(无数据可判)
-  if (buf[bytesRead - 1] === 0x0a) return; // 按 bytesRead 定界:只看已实际读到的最后一个字节
-  const lastNl = buf.lastIndexOf(0x0a, bytesRead - 1); // 搜索起点同样钉在 bytesRead-1,不扫未读区
-  const start = Math.max(0, size - TAIL);
-  await fsp.truncate(file, lastNl === -1 ? start : start + lastNl + 1);
+  for (let window = 1; ; window = Math.max(65536, window * 8)) {
+    const { buf, bytesRead, size } = await readFileTail(file, window);
+    if (size <= 0 || !bytesRead) return; // 不存在(-1)/空文件(0)/尾窗读到 0 字节(无数据可判)
+    if (buf[bytesRead - 1] === 0x0a) return; // 按 bytesRead 定界:只看已实际读到的最后一个字节
+    const lastNl = buf.lastIndexOf(0x0a, bytesRead - 1), start = Math.max(0, size - window); // 搜索起点同样钉在 bytesRead-1,不扫未读区
+    if (lastNl === -1 && start > 0) continue;
+    await fsp.truncate(file, lastNl === -1 ? 0 : start + lastNl + 1);
+    return;
+  }
 }
 function appendMissionChangeRecord(sessionId, record) {
   const sid = String(sessionId || '');
@@ -590,6 +603,20 @@ function bumpMissionChangeSeq(sessionId, payload = {}) {
   sessionWriteChains.set(sid, w);
   w.then(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); }, () => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
   return w;
+}
+// 正文正被别的程序占着时整份存不上,头却写得了:只把「不再自动推进」写进头(06e 驱动器收手)。和上面同一条写链;写不了就算了。
+function disarmMissionInHead(sessionId) {
+  const sid = String(sessionId || ''), prev = sessionWriteChains.get(sid) || Promise.resolve();
+  const w = prev.catch(() => {}).then(async () => {
+    const head = JSON.parse(await readSessionHeadText(sid));
+    if (head?.mission?.autoMode !== 'until-done') return false;
+    head.mission.autoMode = 'supervised'; head.mission.updatedAt = nowIso();
+    bumpSessionDiskWriteSeq(sid);
+    await writeSessionHead(sid, JSON.stringify(head, null, 2));
+    return true;
+  }).catch(() => false);
+  sessionWriteChains.set(sid, w);
+  return w.finally(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
 }
 
 // ── 116-2b:停滞/预算信号的【写入端频控】────────────────────────────────────────────────────
@@ -809,114 +836,6 @@ async function readInterventions(sessionId) {
   return (await readInterventionsWithMeta(sessionId)).interventions;
 }
 
-// C2 private read evidence. Presence, complete bytes and decoding are distinct from
-// the legacy readable-prefix projection. These values never grant an effect.
-const interventionJournalArms = new Map();
-const interventionReceiptCodec = { fingerprint: null };
-function interventionJournalStamp(file) {
-  const st = fs.lstatSync(file, { bigint: true });
-  if (!st.isFile() || st.isSymbolicLink()) throw Object.assign(new Error('journal unavailable'), { code: 'intervention.state_unavailable' });
-  return { identity: [st.dev, st.ino, st.birthtimeNs].join(':'), stamp: [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join(':') };
-}
-async function readInterventionJournalProof(sessionId, options = {}) {
-  try {
-    const pending = interventionWriteChains.get(sessionId);
-    if (pending) { try { if (await pending !== true && !options.reconcile) return { kind: 'unknown', reason: 'write_ack_unavailable' }; } catch { if (!options.reconcile) return { kind: 'unknown', reason: 'write_ack_unavailable' }; } }
-    const file = interventionFilePath(sessionId), before = interventionJournalStamp(file);
-    const stored = new TextDecoder('utf-8', { fatal: true }).decode(await fsp.readFile(file));
-    const text = await decodeSessionJournalText(sessionId, 'interventions', stored);
-    const after = interventionJournalStamp(file);
-    if (before.stamp !== after.stamp || typeof text !== 'string' || !text.endsWith('\n')) return { kind: 'unknown', reason: 'journal_changed' };
-    const lines = text.split('\n').filter(Boolean), rows = lines.map(line => JSON.parse(line));
-    if (!rows.length || rows.some(row => !row || typeof row !== 'object' || Array.isArray(row) || typeof row.id !== 'string'
-      || row.sessionId !== sessionId || typeof row.status !== 'string' || !Number.isSafeInteger(row.interventionVersion) || row.interventionVersion < 0)) return { kind: 'unknown', reason: 'journal_invalid' };
-    if (rows.some(row => ['pending', 'applying'].includes(row.status) && Object.hasOwn(row, 'decisionResponse'))) return { kind: 'unknown', reason: 'invalid_phase_response' };
-    const meta = foldInterventionJournalText(text);
-    if (meta.degraded || meta.corruptLines) return { kind: 'unknown', reason: 'journal_degraded' };
-    return { kind: 'present', text, rows, interventions: meta.interventions, identity: after.identity,
-      assert: () => { if (interventionJournalStamp(file).stamp !== after.stamp) throw Object.assign(new Error('journal changed'), { code: 'intervention.state_unavailable' }); } };
-  } catch (error) { return { kind: 'unknown', reason: String(error?.code || 'journal_unavailable') }; }
-}
-function armInterventionJournal(sessionId) {
-  const arm = Object.freeze({}), set = interventionJournalArms.get(sessionId) || new Set();
-  set.add(arm); interventionJournalArms.set(sessionId, set);
-  return () => { set.delete(arm); if (!set.size) interventionJournalArms.delete(sessionId); };
-}
-function validateInterventionReceiptTerminal(terminal, command, compacted) {
-  const { missionId: sid, interventionId: id, expectedVersion: version, idempotencyKey: key, decisionFingerprint: fingerprint, type, action } = command;
-  const unknown = reason => ({ kind: 'unknown', reason });
-  if (!terminal || terminal.id !== id || terminal.sessionId !== sid || terminal.type !== type || terminal.status === 'indeterminate'
-    || !INTERVENTION_TERMINAL.has(terminal.status)) return unknown('terminal_unproven');
-  const common = ['id', 'sessionId', 'type', 'status', 'requestedAt', 'decidedAt', 'decidedBy', 'interventionVersion', 'source', 'idempotencyKey', 'decisionFingerprint', 'action', 'decisionResponse'];
-  if (common.some(field => !Object.hasOwn(terminal, field)) || !Number.isSafeInteger(terminal.interventionVersion) || terminal.interventionVersion < 2
-    || typeof terminal.requestedAt !== 'string' || !Number.isFinite(Date.parse(terminal.requestedAt)) || typeof terminal.decidedAt !== 'string' || !Number.isFinite(Date.parse(terminal.decidedAt))
-    || Date.parse(terminal.decidedAt) < Date.parse(terminal.requestedAt) || typeof terminal.decidedBy !== 'string' || !terminal.decidedBy
-    || typeof terminal.source !== 'string' || !terminal.source || typeof terminal.idempotencyKey !== 'string' || !terminal.idempotencyKey
-    || typeof terminal.decisionFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(terminal.decisionFingerprint)) return unknown('terminal_shape');
-  const fields = type === 'permission' ? ['toolName', 'tier', 'revertible', 'input'] : type === 'question' ? ['questionSummary', 'questions', 'context']
-    : type === 'plan' ? ['planSummary'] : type === 'pool' ? ['runId', 'proposedBy', 'task'] : type === 'replan' ? ['runId', 'nodeId', 'triggerType', 'summary'] : null;
-  if (!fields) return unknown('type_unsupported');
-  const extras = type === 'question' ? ['answer'] : type === 'plan' ? ['feedback'] : type === 'pool' ? ['nodeId', 'backfilled'] : [];
-  const allowed = compacted ? [...common, ...fields, ...extras] : [...common, 'toolName', 'tier', ...extras, ...(type === 'replan' ? ['nodeId'] : [])];
-  if (Object.keys(terminal).some(field => !allowed.includes(field))) return unknown('invalid_terminal_fields');
-  if (compacted) {
-    if (fields.some(field => !Object.hasOwn(terminal, field))) return unknown('compacted_metadata_missing');
-    if (type === 'permission' && (typeof terminal.toolName !== 'string' || !terminal.toolName || !['read', 'edit', 'exec'].includes(terminal.tier)
-      || typeof terminal.revertible !== 'boolean' || !terminal.input || typeof terminal.input !== 'object' || Array.isArray(terminal.input))) return unknown('permission_metadata');
-    if (type === 'question' && (typeof terminal.questionSummary !== 'string' || typeof terminal.context !== 'string' || !Array.isArray(terminal.questions)
-      || !terminal.questions.length || terminal.questions.length > 3 || terminal.questions.some(question => !question || typeof question.id !== 'string' || !question.id || typeof question.question !== 'string' || !Array.isArray(question.options)))) return unknown('question_metadata');
-    if (type === 'plan' && typeof terminal.planSummary !== 'string') return unknown('plan_metadata');
-    if (type === 'pool' && (typeof terminal.proposedBy !== 'string' || typeof terminal.task !== 'string' || terminal.task.length > 500 || terminal.backfilled !== undefined && terminal.backfilled !== true)) return unknown('pool_metadata');
-    if (type === 'replan' && (typeof terminal.nodeId !== 'string' || !terminal.nodeId || typeof terminal.triggerType !== 'string' || !terminal.triggerType || typeof terminal.summary !== 'string')) return unknown('replan_metadata');
-    if (['pool', 'replan'].includes(type) && (typeof terminal.runId !== 'string' || !terminal.runId || terminal.runId !== command.runId)) return unknown('run_mismatch');
-  }
-  const actualAction = terminal.action, validActions = type === 'permission' ? ['allow', 'deny'] : type === 'question' ? ['answer'] : ['approve', 'reject'];
-  if (!validActions.includes(actualAction)) return unknown('action_invalid');
-  if (type === 'question' && !Object.hasOwn(terminal, 'answer') || type === 'plan' && Object.hasOwn(terminal, 'feedback') && (typeof terminal.feedback !== 'string' || terminal.feedback.length > 2000)) return unknown('canonical_payload_unproven');
-  const payload = type === 'question' ? { action: actualAction, answer: terminal.answer }
-    : type === 'plan' && Object.hasOwn(terminal, 'feedback') ? { action: actualAction, feedback: terminal.feedback } : { action: actualAction };
-  if (typeof interventionReceiptCodec.fingerprint !== 'function' || interventionReceiptCodec.fingerprint(sid, id, payload) !== terminal.decisionFingerprint) return unknown('canonical_fingerprint_mismatch');
-  const response = terminal.decisionResponse;
-  if (!response || typeof response !== 'object' || Array.isArray(response)) return unknown('response_missing');
-  const revoked = response.ok === false && type === 'permission' && actualAction === 'allow' && terminal.status === 'denied' && response.reason === 'authorization_revoked'
-    && response.error?.code === 'intervention.authorization_revoked' && response.error?.params?.type === type;
-  if (!revoked) {
-    const responseFields = ['ok', 'missionId', 'interventionId', 'type', 'action', 'status', 'interventionVersion', 'delivered', 'nodeId'];
-    if (response.ok !== true || Object.keys(response).some(field => !responseFields.includes(field)) || response.missionId !== sid || response.interventionId !== id || response.type !== type
-      || response.action !== actualAction || response.status !== terminal.status || response.interventionVersion !== terminal.interventionVersion) return unknown('response_mismatch');
-    if (['permission', 'question', 'plan'].includes(type) && response.delivered !== true) return unknown('delivery_unproven');
-    if (type === 'pool' && actualAction === 'approve' && (terminal.nodeId !== id || response.nodeId !== id)) return unknown('node_unproven');
-    const expected = actualAction === 'allow' ? 'allowed' : actualAction === 'deny' ? 'denied' : actualAction === 'answer' ? terminal.answer?.ok === false ? 'cancelled' : 'answered' : actualAction === 'approve' ? 'approved' : 'rejected';
-    if (terminal.status !== expected) return unknown('status_mismatch');
-  }
-  if (terminal.idempotencyKey !== key) return { kind: 'superseded', status: terminal.status };
-  if (terminal.interventionVersion !== version + 2 || terminal.decisionFingerprint !== fingerprint || actualAction !== action || terminal.source !== 'external_human' || terminal.decidedBy !== 'user') return unknown('command_mismatch');
-  return revoked ? { kind: 'rejected', status: terminal.status, reason: response.reason } : { kind: 'applied', status: terminal.status, interventionVersion: version + 2 };
-}
-async function readInterventionDecisionReceipt(command) {
-  const { missionId: sid, interventionId: id, type } = command;
-  return runKeyedChain(interventionTransitionLocks, ivCacheKey(sid, id), async () => {
-    const proof = await readInterventionJournalProof(sid, { reconcile: true });
-    if (proof.kind !== 'present') return proof;
-    if (proof.rows.some(row => !['pending', 'applying', ...INTERVENTION_TERMINAL].includes(row.status))) return { kind: 'unknown', reason: 'journal_shape' };
-    const current = proof.interventions.find(row => row.id === id), own = proof.rows.filter(row => row.id === id);
-    if (!current || current.type !== type || !own.length) return { kind: 'unknown', reason: 'intervention_missing' };
-    if (['pool', 'replan'].includes(type) && (!command.runId || current.runId !== command.runId)) return { kind: 'unknown', reason: 'run_mismatch' };
-    const terminal = own.at(-1), compacted = own.length === 1;
-    // The original compactor writes one complete authoritative row, with its own
-    // explicit version/response. This branch is readonly and never an armed phase.
-    if (!compacted) {
-      const applying = own.at(-2), keys = ['id', 'sessionId', 'type', 'requestedAt', 'toolName', 'tier', 'status', 'decidedAt', 'decidedBy', 'interventionVersion', 'source', 'idempotencyKey', 'decisionFingerprint'];
-      if (!applying || applying.status !== 'applying' || applying.id !== id || applying.sessionId !== sid || applying.type !== type
-        || applying.interventionVersion !== terminal.interventionVersion - 1 || applying.decidedAt !== '' || applying.decidedBy !== ''
-        || applying.source !== terminal.source || applying.idempotencyKey !== terminal.idempotencyKey || applying.decisionFingerprint !== terminal.decisionFingerprint
-        || Object.keys(applying).some(field => !keys.includes(field))) return { kind: 'unknown', reason: 'applying_unproven' };
-    }
-    const result = validateInterventionReceiptTerminal(terminal, command, compacted);
-    proof.assert(); return result;
-  });
-}
-
 // 压实判据(compactInterventionJournal 与 13e 索引重建共用):日志 ≥ 64 KB、行数 > 256,且行数超过存活条数的 1.5 倍。
 // 修前是「行数 > 存活条数 × 3」—— 每条介入走完 register → applying → terminal 恰好 3 行,等号不过,永远压不动
 // (2000 条已决介入的日志只增不减)。1.5 倍 = 冗余行超过存活行的一半,压完后日志要再长出一截才会再压,摊还 O(1)。
@@ -933,7 +852,6 @@ async function compactInterventionJournal(sessionId, opts = {}) {
   if (!sid) return { ok: false, skipped: 'invalid_session' };
   const file = interventionFilePath(sid);
   return runKeyedChain(interventionWriteChains, sid, async () => {
-    if (interventionJournalArms.get(sid)?.size) return { ok: false, compacted: false, skipped: 'remote_decision_armed' };
     let txt = '';
     try { txt = await fsp.readFile(file, 'utf8'); } catch { return { ok: true, compacted: false, rowsBefore: 0, rowsAfter: 0, bytesBefore: 0, bytesAfter: 0 }; }
     const folded = foldInterventionJournalText(await decodeSessionJournalText(sid, 'interventions', txt));
@@ -943,7 +861,6 @@ async function compactInterventionJournal(sessionId, opts = {}) {
     if (!opts.force && !worthwhile) return { ok: true, compacted: false, rowsBefore: folded.rowCount, rowsAfter, bytesBefore: folded.bytes, bytesAfter: folded.bytes };
     const payload = folded.interventions.map(rec => JSON.stringify(rec)).join('\n') + (rowsAfter ? '\n' : '');
     const storedPayload = await encodeSessionJournalReplacement(file, sid, 'interventions', payload);
-    if (interventionJournalArms.get(sid)?.size) return { ok: false, compacted: false, skipped: 'remote_decision_armed' };
     await atomicWriteJson(file, storedPayload);
     sessionJournalAppendStates.delete(file);
     markPretenderIndexDirty(sid, 'source');
@@ -1070,7 +987,6 @@ async function transitionInterventionState(sessionId, ivId, expectedVersion, toS
         return { ...preflight, ok: false, interventionVersion: curVer };
       }
     }
-    const commit = async () => {
     // 3. 落 applying(pending -> applying)。authoritative:await 落盘后再推进。
     if (crashAt === 'before_applying') throw new Error('__cas_crash:before_applying');
     // 落盘只写增量行(迁移改了的字段),不再整份重抄 cur —— 修前 register/applying/terminal 三行各带一份完整 input,
@@ -1106,7 +1022,6 @@ async function transitionInterventionState(sessionId, ivId, expectedVersion, toS
     if (crashAt === 'after_applying') throw new Error('__cas_crash:after_applying');
     // 4. 执行 action(75b 契约路径在此 resolve promise / 跑工具;75a-2 测试可空)
     if (crashAt === 'before_resolve') throw new Error('__cas_crash:before_resolve');
-    if (typeof opts.prepareEffect === 'function') await opts.prepareEffect();
     let result;
     if (typeof opts.action === 'function') {
       const actionResult = opts.action();
@@ -1158,8 +1073,6 @@ async function transitionInterventionState(sessionId, ivId, expectedVersion, toS
     }
     if (crashAt === 'after_terminal') throw new Error('__cas_crash:after_terminal');
     return { ok: true, status: resolvedStatus, interventionVersion: curVer + 2, result, response };
-    };
-    return typeof opts.withCommit === 'function' ? opts.withCommit(commit) : commit();
   }
 }
 // ── perf(会话正文逐行 sha1 的去重):进程内确定性计数器 ───────────────────────────────────────────────────
@@ -1455,6 +1368,31 @@ async function readSessionBodyFile(p) {
 // 不在,仍是真丢数据 —— 原样回 null,交给损坏处理(v1bak 回退 / 隔离)。
 // absent:盘上没有这个文件,也就没有文件戳。loadSession 据此把状态表记成 bodiesOk=false,下一次 save 走慢路径
 // 把两个正文整份重写,缺席的文件随之重建(快照成对见 saveSession 慢路径)。
+// 断电后只有结尾没落盘:头说有 200 行,正文里读得懂 199 行(后面是半行、一段 0,或者什么都没有)。读得懂的都留下。
+// 给模型看的那份历史读不了时(中间坏了、文件没了)清空,下一回合由会话里看得见的话重新补齐;会话自己的正文中间坏了、一行都没有的不归这里。
+// 返回 { msg, prov } 或 null(不是这种情形)。
+function sessionShortEnd(msg, prov, head) {
+  if (!msg || msg.corrupt || !msg.entries.length && head.messageCount !== 0) return null;
+  const empty = { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), encoded: false, absent: true };
+  return { msg, prov: prov && !prov.corrupt ? prov : empty };
+}
+// 模型那份历史少了结尾:从哪一句起由会话里看得见的话补给它。认的是【问题】(答复在历史里只有最后一步的话,会话里是几步拼起来的,对不上):
+// 历史里最后几问对得上会话里的哪一处,就从那里接着。那一问已经答完,从下一问起;停在半路(工具调用、还没有答复),从它的答复起。
+function sessionShortHistoryCursor(history, messages) {
+  const last = history[history.length - 1]; if (!last) return 0;
+  const text = value => String(typeof value === 'string' ? value : Array.isArray(value) ? value.map(part => part?.text || '').join('') : '').trim();
+  const asked = messages.flatMap((m, i) => m && m.role === 'user' && text(m.content) ? [{ i, said: text(m.content) }] : []);
+  const told = history.flatMap(row => row && row.role === 'user' && asked.some(q => text(row.content).startsWith(q.said)) ? [text(row.content)] : []);
+  // 同一句话(「继续」)问过几次:往回多对几问,对得上最多的那一处才是。
+  let best = null;
+  for (let at = asked.length - 1; at >= 0; at--) {
+    let same = 0; while (same < 8 && same <= at && same < told.length && told[told.length - 1 - same].startsWith(asked[at - same].said)) same++;
+    if (same > (best ? best.same : 0)) best = { at, same };
+  }
+  if (!best) return asked.length ? asked[asked.length - 1].i : messages.length;
+  const whole = last.role === 'assistant' && !(last.tool_calls || []).length && text(last.content);
+  return !whole ? asked[best.at].i + 1 : asked[best.at + 1]?.i ?? messages.length;
+}
 function sessionBodyAbsentAsEmpty(body, count) {
   if (body !== null || count !== 0) return body;
   return { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), encoded: false, absent: true };
@@ -2141,10 +2079,13 @@ async function listSessions() {
         else if (sessionHeadIsWorkDataError(error)) throw error;
         continue;
       }
-      const item = parseSessionHeadForIndex(raw, fileId);
+      let item = parseSessionHeadForIndex(raw, fileId);
+      // 2.x 会话刚转换完就断了电:头坏了,完整的旧文件还在旁边。进不了列表的会话用户没有地方点开,所以在这里就恢复(loadSessionDamagedHead)。
+      if (!item && all.includes(file + '.v1bak')) item = await loadSession(fileId).catch(() => null);
       let meta = null;
       if (item) { try { meta = sessionMeta(item); } catch { meta = null; } }
-      if (!meta) { badSeen.add(fileId); await noteSessionIndexBadHead(fileId); continue; }   // Ignore corrupt session files (记下,别让它拖死快路径)
+      // Ignore corrupt session files (记下,别让它拖死快路径)。旧文件还在旁边的不记:它这一刻读不了而已,下一次列表再试着恢复。
+      if (!meta) { badSeen.add(fileId); if (!all.includes(file + '.v1bak')) await noteSessionIndexBadHead(fileId); continue; }
       sessions.push(meta);
       if (sessionIndexRebuildScanHook) { try { await sessionIndexRebuildScanHook(String(item.id || '')); } catch { /* 测试钩子的异常不影响重建 */ } }
     }
@@ -2556,6 +2497,10 @@ function sessionSaveIsTombstoned(session) {
   const createdMs = Date.parse(String((session && session.createdAt) || ''));
   return !Number.isFinite(createdMs) || createdMs <= deleted.at;
 }
+// A turn for a thread that is gone. runSessionTurn (10) refuses with it: never a new thread in its place.
+function sessionGoneError() {
+  return Object.assign(new Error('目标线程已不存在,没有另开任务'), { code: 'SESSION_NOT_FOUND', apiCode: 'session.not_found', statusCode: 404 });
+}
 function sessionAssociatedSaveIsTombstoned(id) {
   const deleted = sessionDeleteTombstones.get(id);
   return !!(deleted && deleted.purgeAssociated);
@@ -2591,6 +2536,9 @@ async function deleteSession(id, { purgeAssociated = false } = {}) {
   // 落完,最后才 unlink —— 否则 unlink 与正在进行的 append/头写交错,删完还会剩下半份文件。
   markSessionDeleted(id, purgeAssociated);
   ThreadWorkspace.leave(id);
+  // The same stop as POST /api/stop: a turn that is being prepared or waits for a place is not in activeChildren yet, so
+  // stopSession alone does not see it, and it would start later and work in a thread that nobody can open any more.
+  requestSessionExecutionStop(id, sessionExecutionSnapshot(id), 'deleted');
   stopSession(id, 'deleted');
   if (typeof MediaImageHooks.revokeScope === 'function') await MediaImageHooks.revokeScope(id);
   // 后台班组不在 activeChildren 里。删除线程同样要停它们,否则它们仍会派发后续节点。
@@ -2629,9 +2577,7 @@ async function deleteSession(id, { purgeAssociated = false } = {}) {
     fsp.unlink(bp.messages).catch(() => {}),
     fsp.unlink(bp.provider).catch(() => {}),
     fsp.unlink(sessionPath(id) + '.v1bak').catch(() => {}),
-    fsp.unlink(sessionPath(id) + '.corrupt').catch(() => {}),
-    fsp.unlink(bp.messages + '.corrupt').catch(() => {}),
-    fsp.unlink(bp.provider + '.corrupt').catch(() => {}),
+    ...[sessionPath(id), bp.messages, bp.provider].map(file => dropDamagedCopies(file)),
     fsp.unlink(bp.messages + '.prevbody').catch(() => {}),
     fsp.unlink(bp.provider + '.prevbody').catch(() => {}),
     fsp.unlink(interventionFilePath(id)).catch(() => {}),
@@ -2676,18 +2622,24 @@ async function deleteSession(id, { purgeAssociated = false } = {}) {
 }
 
 // Safety-first bulk history cleanup. It can only delete UNPINNED chats, preserves the explicitly
-// supplied current chat, and refuses to tear down a currently-running chat. This keeps the UI action
-// useful for clearing history without turning a single misclick into a "delete everything" operation.
+// supplied chats (one id or a list: the workbench thread and the one open in the steward's column), and
+// refuses to tear down a chat that is still at work. This keeps the UI action useful for clearing
+// history without turning a single misclick into a "delete everything" operation.
 async function bulkDeleteUnpinnedSessions({ preserveSessionId, purgeAssociated = false } = {}) {
-  const preserveId = safeSessionId(preserveSessionId);
+  const preserveIds = new Set([].concat(preserveSessionId ?? []).map(id => safeSessionId(id)).filter(Boolean));
+  // An engine child is only one way to be at work: a turn waiting in the queue holds its execution owner
+  // (turnSettlers) before any engine starts, and crews and background commands outlive their turn.
+  const atWork = id => activeChildren.has(id) || turnSettlers.has(id)
+    || [...activeAgentRuns.values()].some(live => live?.run?.sessionId === id)
+    || (EventStreamHooks.backgroundShells?.counts()?.[id] || 0) > 0;
   const sessions = await listSessions();
   const deleted = [];
   const skipped = { pinned: 0, preserved: 0, active: 0 };
   for (const meta of sessions) {
     if (!meta || !meta.id) continue;
     if (meta.pinned) { skipped.pinned++; continue; }
-    if (preserveId && meta.id === preserveId) { skipped.preserved++; continue; }
-    if (activeChildren.has(meta.id)) { skipped.active++; continue; }
+    if (preserveIds.has(meta.id)) { skipped.preserved++; continue; }
+    if (atWork(meta.id)) { skipped.active++; continue; }
     await deleteSession(meta.id, { purgeAssociated });
     deleted.push(meta.id);
   }
@@ -4028,6 +3980,13 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   return summary;
 }
 
+// 插话的标记。unheard:引擎还没读到(05b)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用。
+const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) row.heardIn = turnSeq; } };
+const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = true; delete row.heardIn; } };
+// 一条回答:这一回合只说过话、看过东西、问过人或记过清单,对外什么都没有做。只认命令行引擎自己的这几样工具,别的一律算做过。
+const LOOKING_TOOLS = new Set(['Read', 'ReadFile', 'Grep', 'Glob', 'WebSearch', 'SearchWeb', 'WebFetch', 'FetchURL', 'LS', 'TodoWrite', 'SetTodoList', 'AskUserQuestion']);
+const turnOnlyLooked = m => m?.role === 'assistant' && !m.nativeAgents?.length && !turnEffectsApplied(m.turnSummary, m.toolCalls, call => LOOKING_TOOLS.has(call.nativeName || call.name) ? 'read' : 'exec');
+
 // 回合里是否【已经成功执行过】会改动外部状态的操作。回合没有正常收尾(09 result.incompleteReason)时,调度器(13s
 // schedulerTurnOutcome)靠它区分「什么都没做成」(failed)与「操作可能已经生效、只是没说完」(needs_you:不计连败、
 // 不该原样重跑 —— 「把日报发给我」发出去了、模型最后只回了推理没回正文,重跑就是第二封)。
@@ -4412,6 +4371,13 @@ async function readSessionBodiesOmittingProvider(id, parsed, bp, writeSeqAtRead)
   const body = msgRec.canonical && !msg.encoded ? { buf: msg.buf, lineEndBytes: msg.lineEndBytes, count: msg.lines.length } : null;
   return { messages: msg.entries, omitted: { count: provRec.count, dangling: provRec.dangling, body } };
 }
+// loadSession answers null for "there is no such chat" and for "it cannot be read at this moment" (a backup or a scan has one
+// of its files open). While the head file is there it is the second: whoever would begin a new chat in its place asks here
+// first and gets storage.read_failed. A damaged chat was put aside by loadSession (.corrupt), so its head is gone.
+async function refuseHeldSession(id) {
+  if (typeof id !== 'string' || safeSessionId(id) === null) return;
+  if (await fsp.stat(sessionPath(id)).then(() => true, error => error.code !== 'ENOENT')) throw storageFailure('storage.read_failed', sessionPath(id));
+}
 async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
   if (safeSessionId(id) === null) return null; // 不合形的 id 就是「没有这个会话」(sessionPath 会拒绝拼路径)
   const writeSeqAtRead = sessionDiskWriteSeqOf(id);
@@ -4430,12 +4396,11 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
   let parsed;
   try {
     parsed = JSON.parse(raw);
-  } catch {
-    await fsp.rename(sessionPath(id), sessionPath(id) + '.corrupt').catch(() => {});
-    return null;
-  }
+  } catch { return loadSessionDamagedHead(id); }
   if (Array.isArray(parsed)) return null; // sessions/index.json is an array, not a session; never load it as one
-  let legacy = true;
+  // 旧文件还在旁边时用它恢复:不然下面会把它当成一条空会话写回去,正文被清空,旧文件也在下一次打开时删掉。
+  if (!sessionHeadUsable(parsed)) { const restored = await loadSessionDamagedHead(id, true); if (restored !== undefined) return restored; }
+  let legacy = true, rewrite = false;
   const omitView = view === SESSION_LOAD_OMIT_PROVIDER;
   const lite = omitView && parsed && parsed.storageVersion === SESSION_STORAGE_VERSION
     ? await readSessionBodiesOmittingProvider(id, parsed, sessionBodyPaths(id), writeSeqAtRead) : null;
@@ -4452,7 +4417,6 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
     const bp = sessionBodyPaths(id);
     // Prove an existing encrypted recovery artifact before any repair/retirement can touch it.
     const backupRecord = await readSessionV1BackupRecord(id);
-    if (backupRecord && backupRecord.unreadable) return null;
     // 缺席但头声明 0 行的正文按空正文读(见 sessionBodyAbsentAsEmpty);其余缺席照旧是 null,由下面的 bodyBad() 判坏。
     let msg = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.messages), parsed.messageCount);
     let prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), parsed.providerHistoryCount);
@@ -4520,7 +4484,25 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
       prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), parsed.providerHistoryCount);
       if (unreadable(msg) || unreadable(prov)) return null;   // hunt2-P3:同上,读不出来就不动手
     }
+    let shortEnd = false;
+    if (bodyBad() && !backupRecord) {
+      const kept = sessionShortEnd(msg, prov, parsed);
+      if (kept) {
+        // 坏的那份先原样抄在旁边;抄不下来就什么都不动,下次再来。
+        try {
+          for (const [body, count, file] of [[msg, parsed.messageCount, bp.messages], [prov, parsed.providerHistoryCount, bp.provider]])
+            if (body && (body.corrupt || body.tornAt != null || shortOf(body, count))) await keepDamagedCopy(file);
+        } catch { return null; }
+        logEvent({ kind: 'session_short_end', sessionId: id, messages: [kept.msg.entries.length, parsed.messageCount], history: [kept.prov.entries.length, parsed.providerHistoryCount] });
+        if (bodyBad() && (kept.prov !== prov || shortOf(prov, parsed.providerHistoryCount))) parsed.providerHistoryCursor = sessionShortHistoryCursor(kept.prov.entries, kept.msg.entries);
+        else if (Number.isInteger(parsed.providerHistoryCursor)) parsed.providerHistoryCursor = Math.min(parsed.providerHistoryCursor, msg.entries.length);
+        dropSessionBodyState(id);
+        ({ msg, prov } = kept); shortEnd = true;
+        parsed.messageCount = Math.min(msg.entries.length, parsed.messageCount ?? Infinity); parsed.providerHistoryCount = Math.min(prov.entries.length, parsed.providerHistoryCount ?? Infinity);
+      }
+    }
     if (bodyBad()) {
+      if (backupRecord && backupRecord.unreadable) return null;   // 要用旧文件时它这一刻读不了:什么都不动。正文好着就不关它的事(修前好好的会话也打不开)
       // 磁盘正文已不可信 → 先作废进程内镜像,否则 save 的快路径会拿旧 hash 往坏正文上 append。
       dropSessionBodyState(id);
       // 正文缺失/损坏 → 迁移备份回退(v1 原文重走迁移,等价于回到迁移前一刻)。
@@ -4532,25 +4514,27 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
       return null;
     }
     // 撕裂尾行截断(从 readSessionBodyFile 挪到这里):到这一步已确认没有写者,半行是崩溃残留而非正在 append。
-    let truncatedOk = true;   // 任何一刀没落地 → 盘上正文与内存不符,只许走全量重写(见 truncateSessionBody)
+    // 只少了结尾的(shortEnd)不在盘上动刀:下面反正整份重写;同时打开的另一次装载也许已经写好了新的,照旧的位置去截会截掉它的一行。
+    let truncatedOk = !shortEnd;   // 任何一刀没落地 → 盘上正文与内存不符,只许走全量重写(见 truncateSessionBody)
     for (const body of [msg, prov]) body.cut = false;   // 这一趟动过刀的正文,读时取的文件戳作废(见 sessionBodyState 头注)
     for (const [body, file] of [[msg, bp.messages], [prov, bp.provider]]) {
-      if (body.tornAt != null) { body.cut = true; if (!await truncateSessionBody(file, body.tornAt)) truncatedOk = false; }
+      if (body.tornAt != null) { body.cut = true; if (!shortEnd && !await truncateSessionBody(file, body.tornAt)) truncatedOk = false; }
     }
     // 未提交尾巴截断:不物理截断的话,磁盘上多出的行会在下次快路径 append 后「复活」进会话。
     for (const [body, count, file] of [[msg, parsed.messageCount, bp.messages], [prov, parsed.providerHistoryCount, bp.provider]]) {
       if (Number.isInteger(count) && body.entries.length > count) {
         const cut = count > 0 ? body.lineEndBytes[count - 1] : 0;
         body.cut = true;
-        if (!await truncateSessionBody(file, cut)) truncatedOk = false;
+        if (!shortEnd && !await truncateSessionBody(file, cut)) truncatedOk = false;
         body.entries.length = count; body.lines.length = count;
       }
     }
     parsed.messages = msg.entries;
     parsed.providerHistory = prov.entries;
+    rewrite = shortEnd;   // 头和两个正文按实际的行数整份重写(见下面的装载回写)
     // 读完到这里期间有人落过盘 → 这份行记录已旧,交出去会让下一次快路径按旧前缀 append(重复行/丢行)。
     // 写者自己会把准确的状态放进来,这里什么都不放。
-    if (!truncatedOk) setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false });
+    if (!truncatedOk) { if (!shortEnd || sessionDiskWriteSeqOf(id) === writeSeqAtRead) setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false }); }
     else if (sessionDiskWriteSeqOf(id) === writeSeqAtRead && (msg.absent || prov.absent)) {
       // 缺席的正文(头声明 0 行,按空读)没有文件戳,快路径也不该在「文件不在」的前提上 append(0 增量时文件永远不会
       // 回来;加密档的序号与戳核对也无从谈起):记为待重写,下一次 save 走慢路径整份重写两个正文,缺席的文件随之重建。
@@ -4607,7 +4591,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
     await saveSession(session, { writer: 'load_migrate', ifUnwrittenSince: writeSeqAtRead, keepUpdatedAt: true }).catch(error => {
       if (sessionHeadIsWorkDataError(error)) throw error;
     });
-  } else if (changed || healed) await saveSession(session, { writer: 'load_normalize', ifUnwrittenSince: writeSeqAtRead, keepUpdatedAt: true }).catch(() => {});
+  } else if (changed || healed || rewrite) await saveSession(session, { writer: 'load_normalize', ifUnwrittenSince: writeSeqAtRead, keepUpdatedAt: true }).catch(() => {});
   // 75a-2b (S3): seed the in-memory changeSeq high-water from the loaded mission, so bumpMissionChangeSeq
   // increments from the correct base and saveSession's max-preserve works. Reset on crash; re-seeded here.
   if (session.mission && typeof session.mission === 'object') {
@@ -4681,19 +4665,23 @@ async function ensureSessionV1Backup(id) {
   const existing = await readSessionV1BackupRecord(id);
   if (existing && existing.unreadable) { if (sealing) throw existing.error; return; }
   if (existing) {
+    const whole = sessionV1BackupShape(safeJsonParse(existing.text, null), id);
     if (sealing) {
-      if (!sessionV1BackupShape(safeJsonParse(existing.text, null), id)) throw Object.assign(new Error('work_data_store.validate'), { code: 'work_data_store.validate', statusCode: 503 });
+      if (!whole) throw Object.assign(new Error('work_data_store.validate'), { code: 'work_data_store.validate', statusCode: 503 });
       const credential = await sessionArtifactCredential(); await credential.release();
     }
-    return; // The pristine backup is immutable, including an old plaintext migration artifact.
+    if (whole || sealing) return; // The pristine backup is immutable, including an old plaintext migration artifact.
   }
   if (!sealing) {
-    // OFF retains COPYFILE_EXCL and exact source bytes. A sealed legacy head cannot be copied as a
+    // OFF keeps the exact source bytes. A sealed legacy head cannot be copied as a
     // differently-bound backup or silently downgraded to plaintext without an explicit migration.
+    // 先写到旁边再改名:修前直接往最终的名字上拷,拷到一半进程没了,下一次启动就把那半份当成完整的备份。
+    // 那样留下的半份(existing 在、却不是一份完整的旧会话),趁旧文件还在,在这里重做。
     try {
       const raw = await fsp.readFile(sessionPath(id), 'utf8'), parsed = safeJsonParse(raw, null);
       if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'workData')) throw Object.assign(new Error('work_data_store.downgrade_refused'), { code: 'work_data_store.downgrade_refused', statusCode: 503 });
-      await fsp.copyFile(sessionPath(id), sessionV1BackupPath(id), fs.constants.COPYFILE_EXCL);
+      if (existing && !sessionV1BackupShape(parsed, id)) return;
+      await atomicWriteJson(sessionV1BackupPath(id), raw);
     } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; /* original OFF backup is best effort */ }
     return;
   }
@@ -4712,18 +4700,49 @@ async function ensureSessionV1Backup(id) {
     }
   } finally { await fsp.unlink(staged).catch(() => {}); }
 }
-async function loadSessionV1Backup(id, record) {
+// 头坏了(断电后整份是 0),而正文与头是分开写的。2.x 会话刚转换完、旧文件还在旁边时用旧文件恢复 —— 修前只有正文坏了才想到它,
+// 头坏了就整条隔离,完整的旧文件白白躺在旁边。旧文件或正文这一刻读不了:什么都不动,下次再来。
+// 有得恢复时坏头只抄一份、不挪走,由新头原子地替掉它:挪走之后写新头失败(磁盘满、进程没了),这条会话在盘上就没有头,再也不会被看见。
+// wellFormed:头是合法 JSON、只是不像一条会话。没有旧文件可用、也没说过话,就什么都不动、返回 undefined,照旧处理。
+async function loadSessionDamagedHead(id, wellFormed = false) {
+  const seenAt = sessionDiskWriteSeqOf(id), head = sessionPath(id), backup = await readSessionV1BackupRecord(id), bp = sessionBodyPaths(id);
+  if (backup && backup.unreadable) return null;
+  if (!backup || !sessionV1BackupShape(safeJsonParse(backup.text, null), id)) {
+    // 只有一句话都没有时才照旧当空会话打开:正文里有话,当空会话写回去就全没了。
+    if (wellFormed && !await fsp.stat(bp.messages).then(stat => stat.size > 0, error => error.code !== 'ENOENT')) return undefined;
+    await fsp.rename(head, head + '.corrupt').catch(() => {}); return null;
+  }
+  const bodies = [await readSessionBodyFile(bp.messages), await readSessionBodyFile(bp.provider)];
+  if (bodies.some(body => body && (body.unreadable || body.locked))) return null;
+  // 列表和打开可能同时撞上同一个坏头:先到的那个已经写好新头,就照常打开它。
+  // 判法与 loadSession 相同:它认不得的,这里也不能当成好头转回去,否则两边互相推、永远没有回答。
+  let now = null; try { now = JSON.parse(await readSessionHeadText(id)); } catch { /* 还是坏的 */ }
+  if (sessionHeadUsable(now)) return loadSession(id);
+  // 坏的头和坏的正文各留一份原样的:接下来的保存会把正文整份重写。
+  try { await keepDamagedCopy(head); for (const [n, file] of [bp.messages, bp.provider].entries()) if (bodies[n] && bodies[n].corrupt) await keepDamagedCopy(file); } catch { return null; }
+  // 留底的这一会儿里别人已经写好了(也许又说过话):用盘上的,不拿手里这份旧的盖回去。
+  if (sessionDiskWriteSeqOf(id) !== seenAt) return loadSession(id);
+  dropSessionBodyState(id);
+  return loadSessionV1Backup(id, backup, bodies, seenAt);
+}
+// bodies(只在头坏了的时候给):头是最后写的,正文里可能已经有转换之后说的话,哪一份长就用哪一份。旧文件里的回合数与接续位置跟着走 ——
+// 回合数不跟,下一问会和已经说过的一轮同号,撤回时一起被撤掉;接续位置不跟,下一回合会把转换之后的话再给模型抄一遍。
+async function loadSessionV1Backup(id, record, bodies = [], seenAt) {
   const backup = record === undefined ? await readSessionV1BackupRecord(id) : record;
   if (!backup || backup.unreadable) return null;
   const parsed = safeJsonParse(backup.text, null);
   if (!sessionV1BackupShape(parsed, id)) return null;
+  const longer = (body, own) => body && !body.corrupt && body.entries.length > (own || []).length ? body.entries : null;
+  const said = longer(bodies[0], parsed.messages), told = bodies[0] && !bodies[0].corrupt ? longer(bodies[1], parsed.providerHistory) : null;
+  if (said) { parsed.messages = said; parsed.turnSeq = said.reduce((high, m) => Math.max(high, Number(m?.turnSeq) || 0, Number(m?.turnSummary?.turnSeq) || 0), Number(parsed.turnSeq) || 0); }
+  if (told) { parsed.providerHistory = told; delete parsed.providerHistoryCursor; }
   const { session } = normalizeSession(parsed);
   if (session.id == null) session.id = id;
   Object.defineProperty(session, '__v1bakPending', { value: true, enumerable: false, configurable: true, writable: true });
-  await saveSession(session, { writer: 'load_v1bak_restore', keepUpdatedAt: true }).catch(error => {
+  const saved = await saveSession(session, { writer: 'load_v1bak_restore', keepUpdatedAt: true, ifUnwrittenSince: seenAt, tellSuperseded: true }).catch(error => {
     if (sessionHeadIsWorkDataError(error)) throw error;
   });
-  return session;
+  return saved && saved.superseded ? loadSession(id) : session;
 }
 
 // Atomic write: serialize to <id>.json.tmp then rename over the target. rename is atomic within a
@@ -4836,6 +4855,11 @@ async function saveSession(session, opts) {
         payload = buildHeadPayload();
         metaSnapshot = sessionMeta(session);
       }
+    }
+    // opts.takeFromHead(盘上此刻的头):回合收尾那一存可能等过被占着的文件(whileSessionHeld),页面这期间改过的选择从头里取。
+    // 必须在链内取:链外读完再排队,排在前面的那一存还会改它。
+    if (opts && opts.takeFromHead) {
+      try { opts.takeFromHead(JSON.parse(await readSessionHeadText(id))); payload = buildHeadPayload(); metaSnapshot = sessionMeta(session); } catch { /* 读不到就用手里的 */ }
     }
     const bp = sessionBodyPaths(id);
     // 懒迁移:legacy 单文件先原样备份 v1bak。必须 COPYFILE_EXCL(已存在则失败被吞)—— v1bak 回退
@@ -5020,6 +5044,7 @@ async function saveSession(session, opts) {
         code: 'SESSION_STALE_SAVE', staleGen: dropped.staleGen, highWater: dropped.highWater,
       });
     }
+    if (opts && opts.tellSuperseded && dropped.superseded) return dropped;   // 盘上已经是别人后写的那份,手里这份别再用(loadSessionV1Backup)
     return session;
   }
   // PF2: queue the sidebar metadata index update (cheap sync Map.set; the write is debounced + coalesced). The
@@ -5075,10 +5100,22 @@ function stampTurnMemoryCheck(session) {
 // 这里用 saveSession 的 throwIfTurnSuperseded:盘上的 turnSeq 比这份对象大就不写。返回 true = 已落盘;
 // false = 本回合已被更新的回合顶替,收尾存被丢弃 —— 调用方据此不再派 thread.done / 任务进度(否则把一个
 // 过期回合当成「最新一回合结束」广播出去)。一次普通的停止(没有更新的回合)turnSeq 相等,照常落盘。
+// 对话文件可能正被别的程序(备份、同步、杀毒)开着。回答这时只在内存里,一次没写上就放弃等于丢掉,所以多等一会儿再试;
+// 每次重试都是整份重写(saveSession 失败后 bodiesOk=false),前一次写了一半的不会留下两份。
+const SESSION_HELD = { patienceMs: 12000 };
+async function whileSessionHeld(work) {
+  for (let until = Date.now() + SESSION_HELD.patienceMs, wait = 100; ; wait = Math.min(wait * 2, 1500)) {
+    try { return await work(); }
+    catch (error) {
+      if (!STORAGE_READ_TRANSIENT.has(error?.code) && error?.code !== 'storage.read_failed' || Date.now() >= until) throw error;
+      await new Promise(resolve => setTimeout(resolve, wait));
+    }
+  }
+}
 async function saveTurnFinalSession(session, writer, options = {}) {
   stampTurnMemoryCheck(session);
   try {
-    await saveSession(session, { ...options, throwIfTurnSuperseded: true, writer: String(writer || 'turn-final') });
+    await whileSessionHeld(() => saveSession(session, { ...options, throwIfTurnSuperseded: true, writer: String(writer || 'turn-final') }));
     return true;
   } catch (e) {
     if (e && e.code === 'SESSION_TURN_SUPERSEDED') return false;
@@ -5177,8 +5214,13 @@ function sanitizeImportedSessionMessages(raw) {
   return raw.filter(m => m && typeof m === 'object' && !Array.isArray(m)
     && typeof m.role === 'string' && m.role.trim() && m.role.length <= IMPORTED_MESSAGE_ROLE_MAX
     && (m.content == null || typeof m.content === 'string' || Array.isArray(m.content)))
-    .map(m => ({ ...m, meta: { imported: true } }));
+    // 「引擎还没读到」说的是原来那条线程。留着的话,一句旧话会当成新的吩咐交给这里的引擎(05b unheardWords)。
+    .map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { imported: true } }));
 }
+
+// 导入的线程接着原来的回合号往下数。从 0 数起的话,新说的一句会和一句旧话同号,撤回它时会从旧话那里截断,整段导入的对话都没了。
+// 没有回合号的旧格式按第几句数(02 rewindSession 与页面 turnSeqForUserMessage 都这样认),所以至少数到旧话的句数。离谱的大数不算。
+const importedTurns = messages => messages.reduce((top, m) => Math.max(top, ...[m.turnSeq, m.turnSummary?.turnSeq].filter(n => Number.isSafeInteger(n) && n < 1e9)), messages.filter(m => m.role === 'user').length);
 
 async function createSession({ title, cwd, origin, engineRoute, identity }) {
   // The New Thread button can be used while cold-start CLI discovery is in flight.
@@ -5207,7 +5249,7 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
   const session = {
     id,
     schemaVersion: SESSION_SCHEMA,
-    turnSeq: 0,
+    turnSeq: importedTurns(initialMessages),
     title: safeTitle || 'New session',
     summary: '',
     pinned: false,
@@ -5253,6 +5295,7 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
   return session;
 }
 
+// ThreadHooks.turnEvent(session, runId, event)   回合的每个事件(10 的 emit);ThreadHooks.follow(req, res) 从中途看一个正在跑的回合。都由 13bs 填。
 // ThreadHooks.keepWords(session, owner, { body, error })  收下的话在回合开始之前就没有了回合:记进线程(13br;10 的收尾调)。
 // ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
 const ThreadHooks = {};
@@ -5285,6 +5328,7 @@ async function openThread({ by, title, cwd, messages, engineRoute, kind, titleSo
 // v0.8-S4a — Checkpoint journal (信任层核心). Layout under dataRoot/checkpoints/<sessionId>/:
 //   index.json                 [{turnSeq, entrySeq, tool, path, op:'create'|'modify'|'delete', bytes, skipped?, ts}]
 //   <turnSeq>-<entrySeq>.gz    zlib.gzipSync(before content) — op:'create' has NO .gz (before never existed)
+//   undone/<turnSeq>-<entrySeq>-<name>   what an undo took away and may be the user's own work (journalKeepUndone)
 //   history-<turnSeq>.json.gz  (S5 providerHistory snapshot — only the directory convention is reserved here)
 //
 // DUAL-PROCESS INVARIANT: the journal is FILESYSTEM-LEVEL shared state. Both engines write the SAME
@@ -5904,7 +5948,17 @@ async function workspaceBaselineFileSnapshot(filePath, memoryState) {
     const content = await fsp.readFile(filePath);
     memoryState.bytes += content.length;
     return { ...row, content };
-  } catch { return { exists: false }; }
+  } catch (error) {
+    // Held by another program, or the network drive is away: what is there is unknown. Taken for "not there", the file
+    // counted as created in this turn, and undo deleted it.
+    return ['ENOENT', 'ENOTDIR'].includes(error.code) ? { exists: false } : { exists: true, unknown: true };
+  }
+}
+
+// `unread` holds the folders that could not be listed when the turn began. A path below them that the start did not see is
+// not a new file: it is unknown, like a file that could not be read.
+function workspaceBaselineUnseen(baseline, filePath) {
+  return baseline.unread.some(dir => pathWithinRoot(filePath, dir)) ? { exists: true, unknown: true } : { exists: false };
 }
 
 function workspaceBaselineNulPaths(raw) {
@@ -5916,8 +5970,8 @@ function workspaceBaselineGitAbs(repoRoot, relativePath, scopeRoot) {
   return pathWithinRoot(abs, scopeRoot) && workspaceBaselineIsCodePath(abs) && !isWorkbenchOwnFile(abs, scopeRoot) ? abs : '';
 }
 
-async function workspaceBaselineGitNames(repoRoot, head, deadline = Date.now() + 20000) {
-  const paths = [];
+async function workspaceBaselineGitNames(repoRoot, head, deadline = Date.now() + 20000, checked = null) {
+  const paths = [], unread = [];
   let truncated = false;
   const collect = async args => {
     const remaining = workspaceBaselineRemainingMs(deadline);
@@ -5925,15 +5979,18 @@ async function workspaceBaselineGitNames(repoRoot, head, deadline = Date.now() +
     const result = await runGit(args, repoRoot, remaining);
     if (!result.ok) { truncated = true; return; }
     paths.push(...workspaceBaselineNulPaths(result.stdout));
+    // A folder that git cannot list is only a warning, with exit code 0: "could not open directory 'drafts/': Permission
+    // denied". Known by the name in quotes that ends with a slash ('.' is the repository itself), as the words are translated.
+    for (const [, dir] of String(result.stderr || '').matchAll(/'(\.|.*\/)': /g)) unread.push(path.resolve(repoRoot, dir));
   };
   // 审计 B:回合开头自动跑的这条 diff 同样会触发仓库自带的 clean 过滤器与子模块递归(比 git_status 还隐蔽:
   // 不需要任何工具调用)—— 与 11 的只读 git 工具共用同一道护栏;护栏读不出配置就当扫描不完整(truncated)。
-  const guard = await gitReadOnlyGuard(repoRoot, workspaceBaselineRemainingMs(deadline) || 1000);
-  if (!guard.ok) return { paths: [], truncated: true };
+  const guard = checked || await gitReadOnlyGuard(repoRoot, workspaceBaselineRemainingMs(deadline) || 1000);
+  if (!guard.ok) return { paths: [], unread, truncated: true };
   await collect([...guard.flags, '-C', repoRoot, 'diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--name-only', '-z', head, '--']);
   await collect(['-C', repoRoot, 'ls-files', '--others', '--exclude-standard', '-z', '--']);
   if (Date.now() >= deadline) truncated = true;
-  return { paths: [...new Set(paths)], truncated };
+  return { paths: [...new Set(paths)], unread, truncated };
 }
 
 async function captureGitWorkspaceBaseline(scopeRoot, deadline) {
@@ -5943,10 +6000,11 @@ async function captureGitWorkspaceBaseline(scopeRoot, deadline) {
   // (RUNNER~1) or a junction, while Git's rev-parse --show-toplevel always returns the long/real spelling.
   // Comparing those two spellings would silently downgrade the git fast path to a full tree scan.
   scopeRoot = await realpathForContainment(scopeRoot);
-  const repoProbe = await runGit(['-C', scopeRoot, 'rev-parse', '--show-toplevel'], scopeRoot, remaining);
-  if (!repoProbe.ok) return null;
-  const repoRoot = path.resolve(String(repoProbe.stdout || '').trim());
-  if (!repoRoot || !pathWithinRoot(scopeRoot, repoRoot)) return null;
+  // Outside a repository, or in one that the read-only tools do not read: the tree fallback, as for any other folder. It leaves out build folders
+  // and the like, whose tracked files git would have listed, so in the second case the record says that it is not complete.
+  const guard = await gitReadOnlyGuard(scopeRoot, remaining);
+  if (!guard.ok) return guard.res && !guard.top ? null : { partial: 'repository_not_read' };
+  const repoRoot = guard.top;
   remaining = workspaceBaselineRemainingMs(deadline, 5000);
   if (!remaining) return null;
   const headProbe = await runGit(['-C', repoRoot, 'rev-parse', 'HEAD'], repoRoot, remaining);
@@ -5955,7 +6013,7 @@ async function captureGitWorkspaceBaseline(scopeRoot, deadline) {
   if (!/^[a-f0-9]{40,64}$/i.test(head)) return null;
   const dirty = new Map();
   const memoryState = { bytes: 0 };
-  const names = await workspaceBaselineGitNames(repoRoot, head, deadline);
+  const names = await workspaceBaselineGitNames(repoRoot, head, deadline, guard);
   let truncated = names.truncated;
   for (const rel of names.paths) {
     if (Date.now() >= deadline) { truncated = true; break; }
@@ -5963,19 +6021,22 @@ async function captureGitWorkspaceBaseline(scopeRoot, deadline) {
     if (!abs) continue;
     dirty.set(workspaceBaselinePathKey(abs), { path: abs, rel: String(rel).replace(/\\/g, '/'), snapshot: await workspaceBaselineFileSnapshot(abs, memoryState) });
   }
-  return { kind: 'git', root: scopeRoot, repoRoot, head, dirty, truncated,
+  return { kind: 'git', root: scopeRoot, repoRoot, head, dirty, unread: names.unread, truncated,
     truncatedReason: truncated ? 'time_budget_or_git_scan' : '', capturedBytes: memoryState.bytes, capturedAt: nowIso() };
 }
 
 async function captureTreeWorkspaceBaseline(scopeRoot, deadline = Number.POSITIVE_INFINITY) {
   const files = new Map();
   const memoryState = { bytes: 0 };
-  const queue = [scopeRoot];
+  const queue = [scopeRoot], unread = [];
   let visited = 0, truncated = false, truncatedReason = '';
   while (queue.length && visited < WORKSPACE_BASELINE_MAX_FILES) {
     if (Date.now() >= deadline) { truncated = true; truncatedReason = 'time_budget'; break; }
     const dir = queue.shift();
-    const rows = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
+    const rows = await fsp.readdir(dir, { withFileTypes: true }).catch(error => {
+      if (!['ENOENT', 'ENOTDIR'].includes(error.code)) unread.push(dir);
+      return [];
+    });
     for (const row of rows) {
       if (Date.now() >= deadline) { truncated = true; truncatedReason = 'time_budget'; break; }
       if (visited >= WORKSPACE_BASELINE_MAX_FILES) { truncated = true; truncatedReason = 'file_limit'; break; }
@@ -5993,7 +6054,7 @@ async function captureTreeWorkspaceBaseline(scopeRoot, deadline = Number.POSITIV
     }
   }
   if (queue.length && !truncated) { truncated = true; truncatedReason = 'file_limit'; }
-  return { kind: 'tree', root: scopeRoot, files, truncated, truncatedReason,
+  return { kind: 'tree', root: scopeRoot, files, unread, truncated, truncatedReason,
     capturedBytes: memoryState.bytes, capturedAt: nowIso() };
 }
 
@@ -6007,14 +6068,14 @@ async function captureWorkspaceTurnBaseline(cwd) {
     if (!st.isDirectory()) return null;
     if (Date.now() >= deadline) return workspaceBaselineBudgetOnly(root, budgetMs, startedAt);
     const gitBaseline = await captureGitWorkspaceBaseline(root, deadline);
-    if (gitBaseline) return { ...gitBaseline, budgetMs, elapsedMs: Math.max(0, Date.now() - startedAt) };
+    if (gitBaseline?.kind) return { ...gitBaseline, budgetMs, elapsedMs: Math.max(0, Date.now() - startedAt) };
     if (Date.now() >= deadline) return workspaceBaselineBudgetOnly(root, budgetMs, startedAt);
     // A session accidentally rooted at the drive or user-home level must not scan thousands of unrelated
     // personal files. Git repositories are handled above; the bounded tree fallback is for actual projects.
     const home = path.resolve(os.homedir());
     if (root === path.parse(root).root || workspaceBaselinePathKey(root) === workspaceBaselinePathKey(home)) return null;
     const treeBaseline = await captureTreeWorkspaceBaseline(root, deadline);
-    return { ...treeBaseline, budgetMs, elapsedMs: Math.max(0, Date.now() - startedAt) };
+    return { ...treeBaseline, ...gitBaseline, budgetMs, elapsedMs: Math.max(0, Date.now() - startedAt) };
   } catch { return null; }
 }
 
@@ -6031,7 +6092,7 @@ async function workspaceBaselineGitBefore(baseline, absPath, after) {
   const listed = await runGit(['-C', baseline.repoRoot, '--literal-pathspecs', 'ls-tree', '-l', '-z', baseline.head, '--', rel], baseline.repoRoot, 10000);
   if (!listed.ok) return unknown;
   const row = String(listed.stdout || '').split('\0').find(Boolean);
-  if (!row) return { exists: false }; // HEAD 里确实没有这个路径 → 回合内新建
+  if (!row) return workspaceBaselineUnseen(baseline, absPath); // HEAD 里确实没有这个路径 → 回合内新建
   const m = /^(\d+) (\S+) ([0-9a-f]+)\s+(-|\d+)\t/i.exec(row);
   if (!m) return unknown;
   // 符号链接 / 子模块:快照器(lstat)一律视为「不存在」,两边同口径才不会凭空记出一条 delete。
@@ -6124,8 +6185,8 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
       .map(e => workspaceBaselinePathKey(e.path));
     const existingPaths = new Set(existing);
     const candidates = new Map();
-    let reconcileTruncated = !!baseline.truncated;
-    let truncatedReason = baseline.truncatedReason || '';
+    let reconcileTruncated = !!(baseline.truncated || baseline.partial);
+    let truncatedReason = baseline.truncatedReason || baseline.partial || '';
     if (baseline.kind === 'git') {
       for (const row of baseline.dirty.values()) candidates.set(workspaceBaselinePathKey(row.path), row.path);
       // A partial start scan cannot prove that an unseen path was clean before the turn. Only expand the
@@ -6167,8 +6228,8 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
         : await workspaceBaselineFileSnapshot(filePath, { bytes: 0 });
       const before = baseline.kind === 'git'
         ? await workspaceBaselineGitBefore(baseline, filePath, after)
-        : (baseline.files.get(key) || { snapshot: { exists: false } }).snapshot;
-      if (workspaceBaselineSnapshotsEqual(before, after)) continue;
+        : (baseline.files.get(key)?.snapshot || workspaceBaselineUnseen(baseline, filePath));
+      if (before.unknown || after.unknown || workspaceBaselineSnapshotsEqual(before, after)) continue;
       const op = before.exists ? (after.exists ? 'modify' : 'delete') : 'create';
       const beforeContent = op === 'create' ? null
         : (Buffer.isBuffer(before.content) ? before.content : { skippedBytes: Number(before.skippedBytes || before.size || (JOURNAL_MAX_BEFORE_BYTES + 1)) });
@@ -6178,9 +6239,9 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
       if (pending.length >= 200 || pendingBytes >= 16 * 1024 * 1024) await flush();
     }
     await flush();
-    if (recorded || reconcileTruncated) {
+    if (recorded || reconcileTruncated || baseline.unread.length) {
       logEvent({ kind: 'turn_workspace_reconcile', sessionId, turnSeq: Number(turnSeq), baseline: baseline.kind,
-        recorded, truncated: reconcileTruncated, truncatedReason, budgetMs: Number(baseline.budgetMs) || undefined,
+        recorded, truncated: reconcileTruncated, truncatedReason, unreadFolders: baseline.unread.length || undefined, budgetMs: Number(baseline.budgetMs) || undefined,
         elapsedMs: Number(baseline.elapsedMs) || undefined, capturedBytes: Number(baseline.capturedBytes) || 0 });
     }
     return { recorded, skipped: false, truncated: reconcileTruncated, truncatedReason };
@@ -6685,6 +6746,9 @@ async function journalRetireSealed(directory, operation, isProtected, flush) {
     return journalReclaimRetired(detached, operation, flush);
   }));
 }
+// 不问就删的前提是「可以一键撤销」:一天之内的回滚点不因为总量超了就整份清掉,只削旧的历史快照。
+// 到上限的十倍(2 GB)为止:再多就照旧从最旧的清起,不能把磁盘写满。
+const JOURNAL_YOUNG_MS = 24 * 60 * 60 * 1000, JOURNAL_YOUNG_MAX_BYTES = JOURNAL_GLOBAL_MAX_BYTES * 10;
 async function journalGlobalSweepContents(operation) {
   journalGcProbe.fullScans++;
   journalGcSinceScan = 0;
@@ -6717,7 +6781,7 @@ async function journalGlobalSweepContents(operation) {
       // 带内容哈希的整史快照,几十份就是上百 MB),清扫把它整个目录删光 —— 刚返回给上下文压缩的 rawRef 立刻 ENOENT,
       // observation_recall 回 `observation recall failed: ENOENT`,连它的文件回滚点也一并消失。现在:触发清扫的写者与有活回合的会话
       // 不整目录清;其余照旧最旧优先。仍超限时只削受保护会话自己最旧的历史快照(见 journalTrimProtectedSnapshots)。
-      const isProtected = d => { const name = path.basename(d.p); return journalSweepProtect.has(name) || activeChildren.has(name); };
+      const isProtected = d => { const name = path.basename(d.p); return journalSweepProtect.has(name) || activeChildren.has(name) || total <= JOURNAL_YOUNG_MAX_BYTES && Date.now() - d.mtime < JOURNAL_YOUNG_MS; };
       for (const d of dirs) {
         if (total <= JOURNAL_GLOBAL_MAX_BYTES) break;
         if (isProtected(d) || path.basename(d.p).startsWith(JOURNAL_RETIRED_PREFIX)) continue;
@@ -6782,7 +6846,7 @@ async function dirSize(dir, operation) {
 // modify→write `before` back; create→unlink the current file. skipped:true entries fail (no stored
 // content) and are listed in `failed` without aborting the rest. Reverted entries are REMOVED from the
 // index (idempotent: rolling back the same turn again → {ok:false,error:'no entries'}). The rollback
-// action itself is NEVER journaled (anti-recursion). Returns {ok, reverted:[{path,op,turnSeq,entrySeq,tool,ts}], failed:[{path,reason}]}.
+// action itself is NEVER journaled (anti-recursion). Returns {ok, reverted:[{path,op,turnSeq,entrySeq,tool,ts,keptCopy?}], failed:[{path,reason}]}.
 // Takes away a folder that holds nothing but empty folders. Anything else in it, a link included, and it stays as it is.
 async function journalRemoveEmptyTree(dir) {
   const folders = [dir];
@@ -6818,6 +6882,24 @@ function journalUndoOrder(targets, index, beforeImages) {
       return [...(madeBelow.get(place(row)) || []), ...[...above(place(row))].map(up => makes.get(up)).filter(Boolean)].filter(one => one !== row && one.tool === row.tool);
     },
   };
+}
+// The start and the end of a turn show that a file changed, not who changed it: it can be what the user wrote meanwhile.
+// So what the undo of such a row takes away is kept first, as a plain file that opens with its usual program.
+async function journalKeepUndone(sessionId, row) {
+  const folder = path.join(journalDir(sessionId), 'undone'), name = path.win32.basename(row.path).slice(-150)
+    .replace(/\.(?=(?:tmp|corrupt)(?:[.-]|$))/gi, '_');   // data.tmp.json: a backup refuses names of our own unfinished files
+  await fsp.mkdir(folder, { recursive: true });
+  for (let n = 1; ; n++) {
+    const copy = path.join(folder, `${row.turnSeq}-${row.entrySeq}-${n > 1 ? n + '-' : ''}${name}`);
+    try { await fsp.copyFile(row.path, copy, fs.constants.COPYFILE_EXCL); }
+    catch (error) {
+      if (error.code === 'EEXIST') continue;   // an older copy is never written over
+      await fsp.unlink(copy).catch(() => {});
+      throw error;
+    }
+    journalBytesAdjust(await fsp.stat(copy).then(stat => stat.size, () => 0));
+    return copy;
+  }
 }
 async function journalRollback(sessionId, turnSeq, entrySeq, operation = null, preparedBefore = null, reviewedCurrent = null) {
   return withJournalWriteLock(sessionId, () => withJournalArtifactOperation(scope =>
@@ -6875,7 +6957,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
     }
     done.add(e);
     const key = `${e.turnSeq}-${e.entrySeq}`;
-    let releaseMutation, pathKey;
+    let releaseMutation, pathKey, keptCopy = '';
     try {
       if (!Number.isSafeInteger(Number(e.turnSeq)) || !Number.isSafeInteger(Number(e.entrySeq))) {
         failed.push({ path: typeof e.path === 'string' ? e.path : '', reason: 'path-denied: malformed checkpoint entry' });
@@ -6926,6 +7008,18 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
           throw Error('workspace_file_changed: 当前文件已变化，或旧检查点缺少可靠版本。请查看当前差异后选择是否恢复。');
         }
       };
+      // Takes the present content away. No copy, no undo: the file then stays as it is and is named among the failed ones.
+      const takeAway = async act => {
+        await ensureCurrent();
+        if (e.tool === 'turn_baseline' && expected.state === 'file') keptCopy = await journalKeepUndone(sessionId, e);
+        try {
+          if (keptCopy) {
+            if (!journalImagesMatch(await journalCurrentFileImage(keptCopy), expected)) throw Error('workspace_file_changed: 当前文件在留底时又变化了。');
+            await ensureCurrent();
+          }
+          await act();
+        } catch (error) { if (keptCopy) await fsp.unlink(keptCopy).catch(() => {}); throw error; }
+      };
       const half = order.otherHalf(e, isUndone), sameSpot = half && !reviewed && typeof half.path === 'string' && workspaceBaselinePathKey(half.path) === workspaceBaselinePathKey(e.path);
       if (sameSpot && e.op === 'create' && targets.includes(half) && !done.has(half) && contents.get(`${half.turnSeq}-${half.entrySeq}`) === e.afterImage?.sha256) {
         await ensureCurrent();   // only the spelling changed: change it back, the content never leaves its place
@@ -6945,8 +7039,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       if (e.op === 'delete' && expected?.state === 'missing' && reverted.some(row => row.op === 'create' && workspaceBaselinePathKey(row.path).startsWith(workspaceBaselinePathKey(e.path) + path.sep))
           && (await fsp.lstat(e.path).catch(() => null))?.isDirectory()) await journalRemoveEmptyTree(e.path).catch(() => false);   // the folder that had taken the name of this file, emptied just now
       if (e.op === 'create') {
-        await ensureCurrent();
-        await fsp.unlink(e.path).catch(error=>{if (error.code !== 'ENOENT') throw error;});
+        await takeAway(() => fsp.unlink(e.path).catch(error=>{if (error.code !== 'ENOENT') throw error;}));
       } else {
         // modify | delete → restore the gzipped before content
         const before = await journalReadBefore(sessionId, e.turnSeq, e.entrySeq, operation);
@@ -6965,8 +7058,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         const tempHandle = await fsp.open(tmpRestore,'wx');
         try {
           try { await tempHandle.writeFile(before); } finally { await tempHandle.close(); }
-          await ensureCurrent();
-          await fsp.rename(tmpRestore,e.path);
+          await takeAway(() => fsp.rename(tmpRestore,e.path));
         } catch (error) {
           await fsp.unlink(tmpRestore).catch(()=>{});
           for (const at of made) await fsp.rmdir(at).catch(()=>{});   // only what is still empty
@@ -6976,7 +7068,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         await fsp.unlink(path.join(dir, `${e.turnSeq}-${e.entrySeq}.gz`)).catch(() => {});
       }
       // C4:turnSeq / entrySeq / tool / ts 是加字段(既有读者只看 path / op)—— 路由据此给 reverts.json 记「哪一回合的哪次修改被撤了」。
-      reverted.push({ path: e.path, op: e.op, turnSeq: Number(e.turnSeq), entrySeq: Number(e.entrySeq), tool: typeof e.tool === 'string' ? e.tool : '', ts: typeof e.ts === 'string' ? e.ts : '' });
+      reverted.push({ path: e.path, op: e.op, turnSeq: Number(e.turnSeq), entrySeq: Number(e.entrySeq), tool: typeof e.tool === 'string' ? e.tool : '', ts: typeof e.ts === 'string' ? e.ts : '', ...(keptCopy ? { keptCopy } : {}) });
       revertedKeys.add(key);
     } catch (err) {
       if (pathKey) blockedPaths.add(pathKey);
@@ -7246,11 +7338,10 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // (S4b stamps every new user message). Fallback for pre-S4b messages without the field: the first user
   // message whose FOLLOWING assistant carries turnSummary.turnSeq === target (assistant messages have
   // carried turnSummary.turnSeq since S3), else an ordinal guess (the `target`-th user message, 1-based).
-  let cutIndex = -1;
-  for (let i = 0; i < messages.length; i++) {
-    const m = messages[i];
-    if (m && m.role === 'user' && Number(m.turnSeq) === target) { cutIndex = i; break; }
-  }
+  // 3.2.1 之前导入的线程又从 1 数起,一个号可能有两句:指的是这条线程自己说的那一句(importedTurns)。
+  const asked = m => m && m.role === 'user' && Number(m.turnSeq) === target;
+  let cutIndex = messages.findIndex(m => asked(m) && !m.meta?.imported);
+  if (cutIndex === -1) cutIndex = messages.findIndex(asked);
   if (cutIndex === -1) {
     // Fallback A: user message immediately preceding the assistant whose turnSummary.turnSeq === target.
     for (let i = 0; i < messages.length; i++) {
@@ -7272,7 +7363,9 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
 
   // 连着发、被顶掉的那几句和这一句算同一个回合(10 overtaken):一起撤,也一起还给用户,不能只还第一句。
   const together = messages.slice(cutIndex).filter(m => m && m.role === 'user' && Number(m.turnSeq) === target);
-  const lastUserText = messages[cutIndex]?.overtaken ? together.filter((m, i) => m.overtaken || !together[i - 1] || together[i - 1].overtaken).map(m => String(m.content || '')).join('\n\n') : String((messages[cutIndex] && messages[cutIndex].content) || '');
+  const sentence = messages[cutIndex]?.overtaken ? together.filter((m, i) => m.overtaken || !together[i - 1] || together[i - 1].overtaken).map(m => String(m.content || '')).join('\n\n') : String((messages[cutIndex] && messages[cutIndex].content) || '');
+  // 插话里引擎没读到的,或者只有这次也撤掉的回合读到过的,随这句话一起还给用户:不然哪里都没有了。
+  const lastUserText = [sentence, ...messages.slice(cutIndex + 1).filter(m => m?.role === 'user' && m.steered && Number(m.turnSeq) === target && (m.unheard === true || m.heardIn)).map(m => String(m.content || ''))].filter(Boolean).join('\n\n');
   // Which turnSeqs are being discarded? Everything from the cut point onward. Prefer the stamped/summary
   // turnSeqs actually present in the tail; fall back to the numeric range target..current.
   const discarded = new Set();
@@ -7293,6 +7386,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // 用户看到「文件已回滚」会以为磁盘复原了,实际改动原封不动留着。这里把第二种如实说出来,
   // 让上层能在提示旁边补一句「以下回合的文件改动未被追踪,可能没有被撤销」。只加字段,不改行为。
   const filesReverted = [], filesFailed = [], turnsWithoutCheckpoint = [];
+  let filesNotRestored = [];   // changed in a round without checkpoints (most often: older than the newest JOURNAL_KEEP_TURNS), so not back at their state before it; may also be in filesReverted
   const removedTurns = messages.length - cutIndex;
   const removedJobIds = messages.slice(cutIndex).map(m => m && m.backgroundJobId).filter(Boolean);
   const rollbackDiscardedFiles = async () => {
@@ -7317,6 +7411,11 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
       } catch (e) { if (sessionHeadIsWorkDataError(e)) throw e; filesFailed.push({ path: '', reason: (e && e.message) ? e.message : String(e) }); }
     }
     turnsWithoutCheckpoint.sort((a, b) => a - b);
+    const lost = new Map();
+    for (const { turnSummary: summary } of messages.slice(cutIndex).filter(m => m?.turnSummary && turnsWithoutCheckpoint.includes(Number(m.turnSummary.turnSeq)))) {
+      for (const file of summary.filesChanged || []) if (file?.path && !file.reverted) lost.set(samePathKey(String(file.path)), String(file.path));
+    }
+    filesNotRestored = [...lost.values()];
   }
 
   };
@@ -7334,12 +7433,18 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   });
 
   session.messages = messages.slice(0, cutIndex);
+  // 留下来的插话是被撤掉的回合读到的:那次等于没读过,下一条消息再带上。一起撤掉的回合里只要有一个动过手,或没留下回答(不知道做到哪里),
+  // 就不带 —— 撤回收不回已经寄出的信,再吩咐一遍会做两次。
+  const gone = messages.slice(cutIndex), answers = gone.filter(m => m?.role === 'assistant'), answered = new Set(answers.map(m => Number(m.turnSeq ?? m.turnSummary?.turnSeq)));
+  if (answers.every(turnOnlyLooked) && gone.every(m => m?.role !== 'user' || answered.has(Number(m.turnSeq)))) wordsWereNotRead(session.messages.filter(m => m?.heardIn && discarded.has(Number(m.heardIn))));
   if (untold.length && Array.isArray(session.backgroundJobSeen)) session.backgroundJobSeen = session.backgroundJobSeen.filter(id => !untold.includes(id));
   // providerHistory cleared — lazy-reseed rebuilds it on the next turn (see block comment above).
   session.providerHistory = [];
   session.providerHistoryCursor = 0;
   // turnSeq NOT rewound (monotonic journal key); todos KEPT (rewind ≠ abandon task list).
   session.claudeSessionId = null; // stale --resume context must not splice removed history back in
+  // The summary for a command-line engine: only one from before the first sentence that goes has nothing of it.
+  if (!(String(session.agentRecoverySource?.createdAt || '\uffff') < String(messages[cutIndex].createdAt || ''))) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
   // Refresh the derived summary/title tail off the surviving messages (best-effort).
   const lastAssistant = [...session.messages].reverse().find(m => m && m.role === 'assistant');
   session.summary = lastAssistant ? sessionAutoSummary(lastAssistant.content || '') : '';
@@ -7356,6 +7461,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
     }
     throw error;
   }
+  await dropSessionNotesFrom(sessionId, target);
   // 撤回已落盘:停掉被撤回回合里模型起的仍在跑的后台 run,并让后台代理唤醒(10 onSessionRewound)记「叫停过」—— 别把改写过的线程自动叫醒,
   // 信封留在账本里随用户下一句话送达。旁路,失败不影响撤回本身。
   try { cancelModelRunsOfDiscardedTurns(sessionId, discarded); } catch { /* 旁路 */ }
@@ -7378,7 +7484,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // 128f-⑫:回退改的是对话本身(「它刚说」换成更早那一句),五态与等你数往往不变,13r 的「只在看得见的变了才推」
   // 那一路判不出来 —— 这里显式派一发,焦点栏与中栏据此重读。
   RUYI_EVENTS.emit('thread.state', { sessionId });
-  return { ok: true, removedTurns, lastUserText, filesReverted, filesFailed, turnsWithoutCheckpoint };
+  return { ok: true, removedTurns, lastUserText, filesReverted, filesFailed, turnsWithoutCheckpoint, filesNotRestored };
 }
 
 // Resolve the journal {sessionId, turnSeq} for a file-mutating toolCall. Priority:

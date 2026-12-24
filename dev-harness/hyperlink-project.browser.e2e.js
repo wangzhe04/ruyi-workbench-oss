@@ -226,12 +226,13 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     }});
     const evaluate = fx.evaluate;
     const wait = expression => fx.waitForEval(expression,180);
-    const click = selector => evaluate('document.querySelector('+JSON.stringify(selector)+').click()');
-    const type = (selector,value) => evaluate(`(() => {
+    // 页面在重画时,元素会有一瞬间不在:先等它出现,再点。等不到就说是哪一个。
+    const click = async selector => { const at='document.querySelector('+JSON.stringify(selector)+')'; if(!await wait('!!'+at))throw Error('nothing to click: '+selector); return evaluate(at+'.click()'); };
+    const type = async (selector,value) => { if(!await wait('!!document.querySelector('+JSON.stringify(selector)+')'))throw Error('nothing to type into: '+selector); return evaluate(`(() => {
       const input=document.querySelector(${JSON.stringify(selector)});
       input.value=${JSON.stringify(value)};
       input.dispatchEvent(new Event('input',{bubbles:true}));
-    })()`);
+    })()`); };
     const screenshot = async name => {
       const dir = process.env.RUYI_HYPERLINK_UI_EVIDENCE;
       if (!dir || !path.isAbsolute(dir)) return;

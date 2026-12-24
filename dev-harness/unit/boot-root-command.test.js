@@ -40,8 +40,8 @@ test('it also helps when the recorded folder is gone, for example with the disk 
   says(one.clear(), 'cleared'); untouched(without(before, RECORD), one.home);
 });
 
-test('a record that cannot be read, lies behind a link or is just being written is not removed, and the command says that it failed', () => {
-  const cases = { 'half a record': one => put(one.file, record(one.restored).slice(0, -20)),
+test('a record that lies behind a link or is just being written is not removed, and the command says that it failed', () => {
+  const cases = {     // a record that is damaged itself is set aside and removed: storage-broken-off.test.js
     'a link to a folder of somebody else': one => { const other = path.join(one.home, 'fremd'); fs.renameSync(one.control, other); put(path.join(other, 'boot-root-v1.json'), record(one.restored)); fs.symlinkSync(other, one.control, 'junction'); },
     'a program that is just writing the next record': one => { put(one.file, record(one.restored)); put(path.join(one.control, '.boot-root-v1.stage-' + 'd'.repeat(48)), record(one.usual)); } };
   for (const [what, make] of Object.entries(cases)) { const one = user(); make(one); const before = everything(one.home), done = one.clear(); assert.equal(done.code, 1, what + ' is taken for: ' + (done.said || 'something that never ends')); assert.equal(done.said, '', what); assert.match(done.error, /root_preference/, what); untouched(before, one.home, what); }

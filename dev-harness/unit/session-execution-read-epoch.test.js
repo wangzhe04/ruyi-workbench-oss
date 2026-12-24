@@ -64,7 +64,7 @@ for (const refresh of ['refreshLiveTurn', 'reloadCurrentSessionAfterAway']) test
     resetStickyScroll: noop, updateEngineDependentUI: noop, renderSessions: noop, renderCurrentSession: () => renders++,
     renderResumeBanner: noop, syncStreamingUi: noop, mountActiveTurn: noop, syncOwnTurnLiveIndicator: noop,
     syncEventStreamPresence: noop, announceThreadShown: noop, scrollMessagesToBottom: noop, latestUsage: noop, renderContextMeter: noop,
-    liveTurnVisible: () => false, captureLiveTurn: noop, rememberMessagesStamp: noop,
+    liveTurnRuns: () => false, liveTurnVisible: () => false, captureLiveTurn: noop, rememberMessagesStamp: noop,
   });
   c.response = new Promise(resolve => { c.resolveSelection = resolve; });
   vm.runInContext([functionBlock(source, 'openSession'), functionBlock(source, 'refreshLiveTurn'), functionBlock(source, 'reloadCurrentSessionAfterAway')].join('\n'), c);
@@ -149,5 +149,20 @@ test('same driver phase changes preserve receipt ownership; epoch invalidation r
     else state.sessionExecution.execution.phase = 'running';
     resolve({ ok: true, stopped: true }); await stopping;
     assert.equal(writes, invalidate ? 0 : 1);
+  }
+});
+
+// The server says `live` also while only agents of a finished turn work. Then the finished thread is what there is to see.
+test('the turn is over but its agents work: the answer is read once, not again and again, and once more when they are done', async () => {
+  const running = { execution: { serverInstanceId: 'i', driverRunId: 'r' }, resumable: { live: true } }, agents = { execution: null, resumable: { live: true } }, idle = { execution: null, resumable: { live: false, dangling: true } };
+  for (const failing of [false, true]) {
+    const { c, state } = fixture(); let now = running, broken = failing; const reads = [], cards = [], drawn = [], banners = [];
+    Object.assign(c, { liveTurnCardEls: null, liveTurnSessionId: '', liveTurnTail: null, liveTurnNarrative: null, liveTurnLive: false, validExecutionSnapshot: value => value === null || Boolean(value?.driverRunId), wordsSeen() {}, updateSendBtn() {},
+      follow: { looks: [], look(id, live) { this.looks.push(live); }, pending: () => false }, paintLiveTurnCard: () => { cards.push(now); return true; }, renderCurrentSession: () => drawn.push(state.currentSession.messages[0]), renderResumeBanner: () => banners.push(state.resumable?.dangling === true),
+      api: async url => { if (url.endsWith('?view=live')) return { ok: true, view: 'live', session: { id: 's' }, ...now }; reads.push(now); if (broken) { broken = false; throw Error('unreadable'); } return { ok: true, session: { id: 's', messages: ['finished ' + (now === agents ? 1 : 2)] }, ...now }; } });
+    vm.runInContext(['liveTurnVisible', 'liveTurnRuns', 'captureLiveTurn', 'refreshLiveTurn'].map(name => functionBlock(source, name)).join('\n'), c);
+    for (now of [running, running, agents, agents, agents, idle, idle]) await c.refreshLiveTurn();
+    assert.deepEqual(reads, [agents, idle], 'when the turn ends, and when the agents are done'); assert.equal(cards.length, 2, 'the card of a running turn');
+    assert.deepEqual(drawn, failing ? ['finished 2'] : ['finished 1', 'finished 2']); assert.equal(banners.at(-1), true, 'what was not finished can be continued'); assert.deepEqual(c.follow.looks, [true, true, false, false, false, false, false]);
   }
 });

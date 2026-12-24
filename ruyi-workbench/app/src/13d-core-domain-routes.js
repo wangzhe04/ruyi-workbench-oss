@@ -1377,8 +1377,6 @@ function interventionDecisionFingerprint(missionId, interventionId, payload) {
     .digest('hex');
 }
 
-interventionReceiptCodec.fingerprint = interventionDecisionFingerprint;
-
 function interventionCommandFailure(reason, status, params = {}, message = '') {
   return {
     status,
@@ -1466,13 +1464,11 @@ function mapInterventionTransitionFailure(result) {
   }, String(result && result.message || 'intervention cannot be delivered'));
 }
 
-async function decideIntervention(command = {}, humanWitness) {
-  const human = humanWitness === undefined ? null : consumeInterventionHumanWitness(humanWitness, command);
-  if (humanWitness !== undefined && !human) return interventionCommandFailure('human_witness_invalid', 403);
+async function decideIntervention(command = {}) {
   const rawMissionId = String(command.missionId || '');
   const missionId = safeSessionId(rawMissionId);
   const interventionId = String(command.interventionId || '');
-  const source = human ? 'external_human' : String(command.source === 'external_human' ? 'contract' : command.source || 'contract').slice(0, 64);
+  const source = String(command.source || 'contract').slice(0, 64);
   const contractRequest = command.contractRequest !== false;
   const payload = command.payload && typeof command.payload === 'object' && !Array.isArray(command.payload)
     ? command.payload
@@ -1508,9 +1504,7 @@ async function decideIntervention(command = {}, humanWitness) {
     }
   }
 
-  const strict = human ? await readInterventionJournalProof(missionId) : null;
-  if (human && strict.kind !== 'present') return interventionCommandFailure('decision_unknown', 503, { reason: strict.reason });
-  const current = (human ? strict.interventions : await readInterventions(missionId).catch(() => []))
+  const current = (await readInterventions(missionId).catch(() => []))
     .find(iv => iv && String(iv.id) === interventionId);
   if (!current || String(current.sessionId || missionId) !== missionId) {
     return interventionCommandFailure('not_found', 404, {}, 'mission or intervention not found');
@@ -1581,8 +1575,6 @@ async function decideIntervention(command = {}, humanWitness) {
         : { action };
   // A short answer could be guessed from its digest.
   const decisionFingerprint = direct ? crypto.randomBytes(32).toString('hex') : interventionDecisionFingerprint(missionId, interventionId, decisionPayload);
-  if (human && !human.matches({ missionId, interventionId, type, action, expectedVersion: command.expectedVersion, idempotencyKey, decisionFingerprint })) return interventionCommandFailure('human_witness_invalid', 403);
-  const withEffect = work => human ? human.withEffect(work) : work();
   let runtimeEntry = null, poolContext = null, replanContext = null;
 
   const preflight = async authoritative => {
@@ -1648,25 +1640,24 @@ async function decideIntervention(command = {}, humanWitness) {
     const item = (Array.isArray(live.run.taskPool) ? live.run.taskPool : []).find(p => p && String(p.id) === interventionId);
     if (!item || item.status !== 'proposed') return { ok: false, reason: 'pool_item_unavailable', runId, message: 'pool item is no longer proposed' };
     let config = null, cwd = '', roleLibrary = new Map();
-    const roleSources = [], assertConfig = human ? configReadFence() : () => {};
     if (action === 'approve') {
       try {
         config = await readConfig();
         const session = await loadSession(missionId);
         cwd = normalizeCwd(session && session.cwd, config.defaultWorkspace);
-        roleLibrary = new Map((await getAgentRoleLibrary(cwd, config, human ? { strict: true, sources: roleSources } : undefined)).map(role => [role.id, role]));
-      } catch (error) { if (human) throw error; /* preserve the existing empty-role-library fallback */ }
+        roleLibrary = new Map((await getAgentRoleLibrary(cwd, config)).map(role => [role.id, role]));
+      } catch { /* preserve the existing empty-role-library fallback */ }
       const dryRun = { ...live.run, nodes: Array.isArray(live.run.nodes) ? [...live.run.nodes] : [] };
       const proxyModelsCache = config?.agentAutoModelTiering ? await ProxyModelHooks.read() : { models: [] };
       const dry = materializePoolItem(dryRun, { ...item }, { roleLibrary, cwd, config, proxyModelsCache, dryRun: true });
       if (!dry.ok) return { ok: false, reason: dry.reason || 'pool_materialize_rejected', runId, message: dry.error || 'pool item cannot be materialized' };
     }
-    poolContext = { runId, live, item, config, cwd, roleLibrary, roleSources, assertConfig };
+    poolContext = { runId, live, item, config, cwd, roleLibrary };
     return { ok: true };
   };
 
   const execute = () => {
-    if (type === 'permission') return withEffect(() => {
+    if (type === 'permission') {
       if (action === 'allow' && typeof runtimeEntry.assertAuthority === 'function') {
         try { runtimeEntry.assertAuthority(); }
         catch (error) {
@@ -1685,14 +1676,14 @@ async function decideIntervention(command = {}, humanWitness) {
         : { behavior: 'deny', message: String(payload.message || 'denied by user') };
       runtimeEntry.resolve(decision, { skipInterventionSettle: true });
       return { ok: true, delivered: true };
-    });
-    if (type === 'question') return withEffect(() => {
+    }
+    if (type === 'question') {
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);
       const delivered = runtimeEntry.deliver(normalizedAnswer, { skipInterventionSettle: true, preserveRegistry: true });
       return { ok: delivered !== false, delivered: delivered !== false, reason: delivered === false ? 'delivery_failed' : '' };
-    });
-    if (type === 'plan') return withEffect(() => {
+    }
+    if (type === 'plan') {
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);
       runtimeEntry.resolve({
@@ -1700,9 +1691,9 @@ async function decideIntervention(command = {}, humanWitness) {
         note: payload.feedback != null ? String(payload.feedback).slice(0, 2000) : '',
       }, { skipInterventionSettle: true });
       return { ok: true, delivered: true };
-    });
+    }
     if (type === 'replan') {
-      return withEffect(async () => {
+      return (async () => {
         const { runObj, patch } = replanContext;
         if (patch.status !== 'pending') return { ok: false, reason: 'run_state_changed' };
         if (action === 'reject') {
@@ -1720,13 +1711,11 @@ async function decideIntervention(command = {}, humanWitness) {
         appendAgentRunEvent(runObj, { type: 'run_replan', data: { action: 'applied', patchId: interventionId, by: String(command.decidedBy || 'user'), applied: ap.applied } });
         await saveAgentRun(runObj);
         return { ok: true, patchId: interventionId, applied: ap.applied };
-      });
+      })();
     }
     return (async () => {
-      const { runId, live, item, config, cwd, roleLibrary, roleSources, assertConfig } = poolContext;
+      const { runId, live, item, config, cwd, roleLibrary } = poolContext;
       const proxyModelsCache = action === 'approve' && config?.agentAutoModelTiering ? await ProxyModelHooks.read() : { models: [] };
-      return withEffect(async () => {
-      assertConfig(); for (const proof of roleSources) proof.assert();
       if (activeAgentRuns.get(runId) !== live || live.closing || live.stopRequested || (live.ctrl && live.ctrl.signal && live.ctrl.signal.aborted) || item.status !== 'proposed') {
         return { ok: false, reason: 'run_state_changed' };
       }
@@ -1750,7 +1739,6 @@ async function decideIntervention(command = {}, humanWitness) {
       }
       await saveAgentRun(live.run);
       return { ok: true, poolId: interventionId, nodeId: mat.node.id };
-      });
     })();
   };
 
@@ -1763,8 +1751,7 @@ async function decideIntervention(command = {}, humanWitness) {
       toStatus,
       {
         source,
-        ...(human ? { withCommit: human.withCommit, prepareEffect: human.prepareEffect } : {}),
-        decidedBy: human ? 'user' : String(command.decidedBy || 'user'),
+        decidedBy: String(command.decidedBy || 'user'),
         idempotencyKey,
         decisionFingerprint,
         preflight,
@@ -1866,7 +1853,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}) } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
@@ -2352,7 +2339,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
         config: await readConfig(), byUser: true, include: (Array.isArray(body.include) ? body.include : []).filter(file => typeof file === 'string').slice(0, 200) }).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return { message: String(error && (error.gitStderr || error.message) || error) }; });
       if (out.status && out.code !== 'gone') return send(res, json({ ...out, ok: true, ...(out.ok ? {} : { notMerged: true }) }));   // 试过了，结果写在卡片上
       if (out.ok) return send(res, json(out));
-      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed', incomplete: 'agent_folder.incomplete' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
+      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed', incomplete: 'agent_folder.incomplete', redirected: 'agent_folder.redirected', unreachable: 'agent_folder.unreachable' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
     }
     if (action === 'apply_isolation') {
       if (live) return send(res, json({ ok: false, error: '请先等待当前运行结束' }, 409));
@@ -2396,14 +2383,18 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
     return send(res, json({ ok: false, error: 'unknown action' }, 400));
   }
   if (req.method === 'DELETE' && pathname.startsWith('/api/agent-runs/')) {
-    const runId = safeSessionId(pathname.slice('/api/agent-runs/'.length));
-    const sessionId = safeSessionId(new URL(req.url, 'http://x').searchParams.get('sessionId'));
+    const runId = safeSessionId(pathname.slice('/api/agent-runs/'.length)), query = new URL(req.url, 'http://x').searchParams;
+    const sessionId = safeSessionId(query.get('sessionId'));
     if (!sessionId || !runId) return send(res, json({ ok: false, error: 'sessionId/runId required' }, 400));
     if (activeAgentRuns.has(runId)) return send(res, json({ ok: false, error: '运行中的工作流不能删除' }, 409));
     try {
       const file = agentRunFile(sessionId, runId);
       const run = await readAgentRunSnapshot(sessionId, runId, { strict: true });
-      for (const node of (run && run.nodes || [])) if (node.isolation) await cleanupAgentWorktree(node.isolation);
+      const own = (run && run.nodes || []).filter(node => node.isolation), unmerged = [];
+      // The folders of the helpers go with the record. Changes in them that are not in the project are lost for good: say whose, and ask first.
+      if (query.get('discard') !== '1') for (const { id, isolation } of own) if (isolation.v === 2 ? await SubWorkspaceHooks.holdsWork(isolation, true) : isolation.status === 'ready' && isolation.path) unmerged.push(String(id));
+      if (unmerged.length) return send(res, apiFailure('agent_run.unmerged_changes', { helpers: unmerged.join(', ') }, 'These helpers have changes that are not in the project yet: ' + unmerged.join(', ') + '. Deleting the record deletes them, too.', 409));
+      for (const node of own) await cleanupAgentWorktree(node.isolation);
       // Relay identities retain their original M3 receipt after history removal.
       // Removing both ordinary history rows must never make a used ID fresh.
       if (run?.kind === 'thread_relay' || run?.kind === 'existing_thread_relay') await ThreadRelayHooks.retireHistory(sessionId, runId);

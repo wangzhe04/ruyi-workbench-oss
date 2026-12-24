@@ -132,7 +132,7 @@ for (const [fn, body] of [['wbNodeDetailBody', det], ['wbPoolBody', pool], ['wbM
 // P3b CSS 块(标记「UI v3 P3b」到下一大块)零硬编码 hex 色 + 零裸 px 字号;全文件裸 px 字号仍仅 2 处基线锚点。
 const p3bStart = css.indexOf('UI v3 P3b');
 ok(p3bStart > 0, 'J 定位到 P3b CSS 追加块');
-const p3bCss = css.slice(p3bStart, css.indexOf('.agent-node.wb-flash'));
+const p3bCss = css.slice(p3bStart, css.indexOf('/* — 画布动画(', p3bStart));
 ok(!/#[0-9a-fA-F]{3,6}\b/.test(p3bCss), 'J P3b CSS 块零硬编码十六进制色(全 token/color-mix)');
 ok(!/font-size:\s*[0-9.]+px/.test(css.slice(p3bStart)), 'J P3b 起 CSS 零裸 px 字号(全 var(--fs-*))');
 ok((css.match(/font-size:\s*[0-9.]+px/g) || []).length === 2, 'J styles.css 全局裸 px 字号仍仅 2 处基线锚点');

@@ -109,11 +109,11 @@ async function serveFromCommandLine(argv) {
   if (typeof DataBackupHooks.finishAtStart === 'function') await DataBackupHooks.finishAtStart();
   return startWorkbenchServe(argv);
 }
-// P2-4: the explicit operational exit for the boot-root preference. It never acquires
+// P2-4: the explicit operational exit for the boot-root preference. It never opens
 // the data root, starts a serve, runs a migration or the ordinary doctor: it asks the
 // single preference owner for its record and removes exactly that record through the
 // CAS receipt the owner just returned. A missing owner, an unreadable record and a
-// refused removal are typed refusals; no file is written, copied or fabricated here, and
+// refused removal are typed refusals; no data file is written or fabricated here, and
 // an absent record is an idempotent success.
 async function clearBootRootPreference() {
   const refusal = (suffix, cause) => Object.assign(Error('work_data_setup.' + suffix),
@@ -131,16 +131,42 @@ async function clearBootRootPreference() {
     throw refusal('root_preference_unavailable');
   let observed;
   try { observed = await owner.inspect(); }
-  catch (error) { throw refusal('root_preference_unreadable', error); }
+  catch (error) {
+    // 3.3: nobody can read a damaged record, so no start uses it. Its bytes are kept beside it, then it goes. Every other trouble stays a refusal.
+    if (error?.code !== 'work_data_boot_root.record_invalid' || typeof owner.discardDamaged !== 'function') throw refusal('root_preference_unreadable', error);
+    let kept;
+    try { kept = await owner.discardDamaged(); } catch (cause) { throw refusal('root_preference_unreadable', cause); }
+    console.log('boot-root preference: cleared (it was damaged; kept as ' + kept + ')');
+    return;
+  }
   if (!observed || observed.present !== true) { console.log('boot-root preference: absent'); return; }
-  // The inspected receipt is the only removal authority; it is never rebuilt or forged.
-  try { await owner.remove(observed.receipt); }
-  catch (error) { throw refusal('root_preference_remove_failed', error); }
-  let after;
-  try { after = await owner.inspect(); }
-  catch (error) { throw refusal('root_preference_unreadable', error); }
-  if (after && after.present === true) throw refusal('root_preference_clear_unverified');
+  const lease = await bootRootFolderLease(observed.value?.base, refusal);
+  try {
+    // The inspected receipt is the only removal authority; it is never rebuilt or forged.
+    try { await owner.remove(observed.receipt); }
+    catch (error) { throw refusal('root_preference_remove_failed', error); }
+    let after;
+    try { after = await owner.inspect(); }
+    catch (error) { throw refusal('root_preference_unreadable', error); }
+    if (after && after.present === true) throw refusal('root_preference_clear_unverified');
+  } finally { await lease?.release(); }
   console.log('boot-root preference: cleared');
+}
+// 3.3: a Ruyi that runs on the folder of the record would go on writing there, and the next start would open the usual folder without a word about
+// it. So the command takes the lock of that folder while it removes the record. Whoever holds it is named, and nothing is changed. A folder that is
+// gone, or an old runtime.json that cannot be read, is no reason to refuse: nobody holds the lock.
+async function bootRootFolderLease(base, refusal) {
+  if (!base || typeof ServerOwnership === 'undefined') return null;
+  try { return await ServerOwnership.acquire([base]); }
+  catch (error) {
+    if (!error?.held) return null;
+    const record = safeJsonParse(await fsp.readFile(path.join(base, 'runtime.json'), 'utf8').catch(() => ''), null) || {};
+    const alive = pid => { try { process.kill(pid, 0); return true; } catch (gone) { return gone.code !== 'ESRCH'; } };   // the file stays after a normal end
+    const known = Number.isInteger(record.pid) && record.pid > 0 && alive(record.pid), port = Number.isInteger(record.port) && record.port > 0 ? record.port : 0;
+    const text = `有一个如意正开着这个文件夹：${base}\n请先退出它${known ? `（进程号 ${record.pid}${port ? `，网址 http://127.0.0.1:${port}` : ''}）` : ''}，再运行一次这条命令。现在什么都没有改动。\n`
+      + `A Ruyi is running on this folder: ${base}\nClose it first${known ? ` (process ${record.pid}${port ? `, http://127.0.0.1:${port}` : ''})` : ''}, then run this command again. Nothing was changed.`;
+    throw Object.assign(refusal('root_preference_in_use', error), { message: text, stack: text });
+  }
 }
 // 150 W6: the rewrap host for the CLI below. Header/vault/bot-credential IO on the bound root, real
 // DPAPI staging (01o stageRecovered, 01k/13y recovery staging), the package opener (01t) and AEAD
@@ -382,7 +408,7 @@ async function runWorkDataKeyRewrap() {
     console.log(result.changed
       ? '已用完整恢复包重新包裹密钥，现在可以照常启动如意。 / Key rewrapped from the full recovery package; start Ruyi normally.'
       : '当前密钥可以正常解开，无需重新包裹。 / The current key unlocks normally; no rewrap was needed.');
-    if (result.externalBotCredentials === 'locked') console.log('外部机器人凭据无法从这个恢复包恢复（导出后有改动或不在包里），请在「设置 → 外部渠道」重新填写机器人密钥。 / External bot secrets could not be restored from this package; re-enter them in Settings.');
+    if (result.externalBotCredentials === 'locked') console.log('旧机器人的密钥没能从这个恢复包恢复。机器人已经从如意里去掉，这不影响使用。 / The keys of the former bots could not be restored from this package. The bots were removed from Ruyi, so nothing depends on them.');
     if (result.unreadableRecords) console.log(`有 ${result.unreadableRecords} 条加密记录本身已损坏、读不出；其余记录已核对与恢复包一致。 / ${result.unreadableRecords} sealed record(s) are themselves unreadable; the rest match the package.`);
     if (result.proof === 'instance-id') console.log('没有可核对的加密记录，仅按密钥标识核对；原密钥头已另存到数据目录的 key-rewrap-backups 文件夹。 / No sealed record to verify against; the previous header was kept in key-rewrap-backups.');
     if (options['--password-file']) console.log('请删除口令文件：' + options['--password-file'] + ' / Delete the password file now.');

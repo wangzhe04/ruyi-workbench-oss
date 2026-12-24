@@ -115,7 +115,7 @@
           <!-- 123-S3（2026-09-14 用户走查）：品牌标（121-K8 云头 ＋「如意」字）从顶栏撤下 —— 窗口
                标题栏已印「如意工作台 Ruyi Workbench」，顶栏再印一遍属重复。云头形状仍在
                tokens.css 的 --ruyi-cloud（空状态水印）与引导页 48px 品牌标（下方 data-i18n-attr=
-               aria-label:brand.name 那枚）里服役；shell.brand 键留在词表备用。.tb-left 槽位保留，
+               aria-label:brand.name 那枚）里服役。.tb-left 槽位保留，
                维持顶栏三列栅格。连接态 #statusLine 仍在线程头第二行右端（121-K5）。 -->
         </div>
         <!-- 视角切换（§2.2）：滑块式分段钮，快捷键 Ctrl+`。它是【唯一】的切换入口 —— 原来散在
@@ -243,6 +243,15 @@
       </aside>
 
       <div class="app-views" id="appViews">
+      <!-- 118c: 启动提示条。两类一次性提示共用同一条:①上次启动【失败】的人话(服务端写在
+           last-start-error.json,下次成功启动读出即删) ②本次因原端口被占而【自动改用】的端口。
+           默认隐藏,由 renderStartNotice() 按 GET /api/status 的 startNotice 字段填。
+           3.3: 在两个视角的上方。以前在工作台的中栏里,管家视角(默认)根本看不到它。 -->
+      <div id="startNoticeBar" class="start-notice hidden" role="status" aria-live="polite" data-testid="startNoticeBar">
+        <span class="start-notice-icon" aria-hidden="true" data-icon="bell" data-icon-size="15"></span>
+        <div id="startNoticeBody" class="start-notice-body"></div>
+        <button id="startNoticeDismiss" class="start-notice-dismiss" type="button" title="知道了" aria-label="知道了" data-i18n-attr="title:common.close;aria-label:common.close">×</button>
+      </div>
       <div class="app-shell">
       <!-- ============ CHAT PANE ============ -->
       <main class="chat-pane" data-main-view="chat">
@@ -317,15 +326,6 @@
             <p id="statusLine" class="th-conn" data-i18n="status.connecting">正在连接本地服务…</p>
           </div>
         </header>
-
-        <!-- 118c: 启动提示条。两类一次性提示共用同一条:①上次启动【失败】的人话(服务端写在
-             last-start-error.json,下次成功启动读出即删) ②本次因原端口被占而【自动改用】的端口。
-             默认隐藏,由 renderStartNotice() 按 GET /api/status 的 startNotice 字段填。 -->
-        <div id="startNoticeBar" class="start-notice hidden" role="status" aria-live="polite" data-testid="startNoticeBar">
-          <span class="start-notice-icon" aria-hidden="true" data-icon="bell" data-icon-size="15"></span>
-          <div id="startNoticeBody" class="start-notice-body"></div>
-          <button id="startNoticeDismiss" class="start-notice-dismiss" type="button" title="知道了" aria-label="知道了" data-i18n-attr="title:common.close;aria-label:common.close">×</button>
-        </div>
 
         <!-- UI v3 P3a: 中栏主视图 Tab(对话 | 工作台)。data-main-view 状态机切中栏内容;工作台在有活动 run
              时亮点标(.has-activity 显 .wb-mv-dot)。tab 点击 wire 到 switchMainView(见 app.js P3a 模块)。 -->
@@ -1094,7 +1094,7 @@
               <div class="workspace-perm-actions">
                 <label class="check"><input type="checkbox" id="cfgAllowOutsideWorkspace" /> <span data-i18n="settings.workspacePerm.allowOutside">允许工作区外读写</span></label>
               </div>
-              <p class="field-help muted" data-i18n="settings.workspacePerm.hint">工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。</p>
+              <p class="field-help muted" data-i18n="settings.workspacePerm.hint">工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，智能自动不会用文件工具去改，桌面控制的也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。全自动、终端命令、其他连接器和 Claude Code 自带的工具不受「写」限制。</p>
             </div>
             </details>
             <details class="settings-fold" id="settingsFoldReminders" open>
@@ -1211,15 +1211,16 @@
               </div>
               <div class="field-grid">
                 <div class="field-block">
-                  <label for="cfgStewardMaxCostPerDay" data-i18n="settings.steward.maxCostPerDay">管家每天最多花（USD）</label>
+                  <label for="cfgStewardMaxCostPerDay" data-i18n="settings.steward.maxCostPerDay">管家每天最多花</label>
                   <input id="cfgStewardMaxCostPerDay" type="number" min="0" max="1000" step="0.5" />
                 </div>
                 <div class="field-block">
-                  <label for="cfgStewardGlobalMaxCostPerDay" data-i18n="settings.steward.globalMaxCostPerDay">全部线程每天最多花（USD）</label>
+                  <label for="cfgStewardGlobalMaxCostPerDay" data-i18n="settings.steward.globalMaxCostPerDay">全部线程每天最多花</label>
                   <input id="cfgStewardGlobalMaxCostPerDay" type="number" min="0" max="10000" step="1" />
+                  <p class="field-help muted" data-i18n="settings.limits.stewardOnly" hidden>这一项只在管家打开时起作用，管家现在关着。</p>
                 </div>
               </div>
-              <p class="field-help muted" data-i18n="settings.limits.usdNote">这两条每日上限按美元（USD）计，与上面月度预算选的币种无关。</p>
+              <p class="field-help muted" data-i18n="settings.limits.usdNote">这两条每日上限按「用量」里记下的花费算，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。</p>
             </section>
             <section class="settings-section" id="settingsSecTurns" aria-labelledby="settingsSecTurnsHeading">
               <h4 id="settingsSecTurnsHeading" class="settings-subhead" data-i18n="settings.limits.turnsTitle">回合</h4>
@@ -1231,6 +1232,7 @@
                 <div class="field-block">
                   <label for="cfgStewardGlobalMaxTurnsPerHour" data-i18n="settings.steward.globalMaxTurnsPerHour">全部线程每小时最多几个回合</label>
                   <input id="cfgStewardGlobalMaxTurnsPerHour" type="number" min="1" max="2000" step="1" />
+                  <p class="field-help muted" data-i18n="settings.limits.stewardOnly" hidden>这一项只在管家打开时起作用，管家现在关着。</p>
                 </div>
               </div>
               <!-- 兼容模型的起始轮数和进展续增规则。 -->
@@ -1251,6 +1253,7 @@
               <div class="field-block">
                 <label for="cfgStewardMaxParallelThreads" data-i18n="settings.steward.maxParallelThreads">同时最多跑几条线程</label>
                 <input id="cfgStewardMaxParallelThreads" type="number" min="1" max="32" step="1" />
+                <p class="field-help muted" data-i18n="settings.limits.stewardOnly" hidden>这一项只在管家打开时起作用，管家现在关着。</p>
               </div>
               <div class="field-block">
                 <label><input type="checkbox" id="cfgStewardWorkspaceParallel" /> <span data-i18n="settings.steward.workspaceParallel">允许同一工作区的服务商线程并行</span></label>
@@ -1566,72 +1569,6 @@
                 </div>
               </form>
               <ul id="cfgStewardSchedule" class="steward-schedule-list"></ul>
-            </section>
-
-            <section class="steward-settings-group external-bots" id="cfgStewardGroupExternalBots" aria-labelledby="cfgStewardExternalBotsHeading">
-              <h4 id="cfgStewardExternalBotsHeading" class="settings-subhead" data-i18n="externalBots.title">外部机器人</h4>
-              <p class="muted prov-hint" data-i18n="externalBots.hint">连接 QQ 官方或飞书应用机器人。可选收件箱接收引用资料，或明确绑定本人账号，远程控制同一个管家。</p>
-              <div class="external-bots-toolbar"><strong data-i18n="externalBots.connections">连接</strong><button type="button" id="cfgStewardBotNew" class="btn btn-sm" data-i18n="externalBots.new">新增连接</button><button type="button" id="cfgStewardBotDiscoverOpen" class="btn btn-sm" data-i18n="externalBots.discover">用应用信息自动发现</button><button type="button" id="cfgStewardBotConnectionsRefresh" class="btn btn-sm" data-i18n="externalBots.refresh">刷新</button></div>
-              <p id="cfgStewardBotConnectionsStatus" class="muted" role="status"></p>
-              <ul id="cfgStewardBotConnections" class="external-bots-list"></ul>
-              <form id="cfgStewardBotDiscoverForm" class="external-bots-form" hidden>
-                <p class="field-help" data-i18n="externalBots.discoverHint">填入飞书应用的 App ID 与 App Secret。如意会向飞书固定官方接口探测一次，取得租户 key 与机器人 open_id，准备一条关闭的连接，并把应用密钥存进本机凭据（Windows 用当前用户保护）。探测失败不保存任何凭据。</p>
-                <label class="external-bots-field" for="cfgStewardBotDiscoverAppId"><span data-i18n="externalBots.appId">应用 ID</span><input id="cfgStewardBotDiscoverAppId" required type="text" autocomplete="off" spellcheck="false" /></label>
-                <label class="external-bots-field" for="cfgStewardBotDiscoverSecret"><span data-i18n="externalBots.discoverSecret">应用密钥 App Secret（只提交到本机接口）</span><input id="cfgStewardBotDiscoverSecret" required type="password" autocomplete="new-password" spellcheck="false" /></label>
-                <label class="external-bots-field" for="cfgStewardBotDiscoverLabel"><span data-i18n="externalBots.label">显示名称</span><input id="cfgStewardBotDiscoverLabel" type="text" autocomplete="off" spellcheck="false" /></label>
-                <p id="cfgStewardBotDiscoverNote" class="field-help" role="status"></p>
-                <div class="external-bots-actions"><button type="submit" id="cfgStewardBotDiscoverRun" class="btn btn-sm btn-primary" data-i18n="externalBots.discoverRun">探测并准备连接</button><button type="button" id="cfgStewardBotDiscoverCancel" class="btn btn-sm" data-i18n="externalBots.cancel">取消</button></div>
-              </form>
-              <section id="cfgStewardBotSetup" class="external-bot-setup" hidden></section>
-              <form id="cfgStewardBotForm" class="external-bots-form" hidden>
-                <div class="external-bots-fields">
-                  <label class="external-bots-field" for="cfgStewardBotId"><span data-i18n="externalBots.id">连接 ID（同一次创建请保留此 ID）</span><input id="cfgStewardBotId" required type="text" autocomplete="off" spellcheck="false" /></label>
-                  <label class="external-bots-field" for="cfgStewardBotPlatform"><span data-i18n="externalBots.platform">平台</span><select id="cfgStewardBotPlatform"><option value="feishu" data-i18n="externalBots.feishu">飞书应用机器人</option><option value="qq" data-i18n="externalBots.qq">QQ 官方机器人</option></select></label>
-                  <label class="external-bots-field" for="cfgStewardBotLabel"><span data-i18n="externalBots.label">显示名称</span><input id="cfgStewardBotLabel" type="text" autocomplete="off" spellcheck="false" /></label><label class="external-bots-field" for="cfgStewardBotAppId"><span data-i18n="externalBots.appId">应用 ID</span><input id="cfgStewardBotAppId" required type="text" autocomplete="off" spellcheck="false" /></label><label class="external-bots-field" for="cfgStewardBotTenantId"><span data-i18n="externalBots.tenantId">租户 ID</span><input id="cfgStewardBotTenantId" type="text" autocomplete="off" spellcheck="false" /></label><label class="external-bots-field" for="cfgStewardBotUserId"><span data-i18n="externalBots.botUserId">机器人用户 ID</span><input id="cfgStewardBotUserId" type="text" autocomplete="off" spellcheck="false" /></label>
-                  <label class="external-bots-field" for="cfgStewardBotVerificationEnv"><span data-i18n="externalBots.verificationTokenEnv">验证令牌环境变量名</span><input id="cfgStewardBotVerificationEnv" type="text" autocomplete="off" spellcheck="false" /></label><label class="external-bots-field" for="cfgStewardBotEncryptEnv"><span data-i18n="externalBots.encryptKeyEnv">加密密钥环境变量名</span><input id="cfgStewardBotEncryptEnv" type="text" autocomplete="off" spellcheck="false" /></label><label class="external-bots-field" for="cfgStewardBotSecretEnv"><span data-i18n="externalBots.botSecretEnv">机器人密钥环境变量名</span><input id="cfgStewardBotSecretEnv" type="text" autocomplete="off" spellcheck="false" /></label>
-                  <label class="external-bots-field" for="cfgStewardBotMode"><span data-i18n="externalBots.mode">接入方式</span><select id="cfgStewardBotMode"><option value="inbox" data-i18n="externalBots.inboxMode">收件箱：手动加入草稿</option><option value="control" data-i18n="externalBots.controlMode">远程控制如意</option></select></label><label class="external-bots-field" for="cfgStewardBotOwnerSender"><span data-i18n="externalBots.ownerSender">本人发送者 ID</span><input id="cfgStewardBotOwnerSender" type="text" autocomplete="off" spellcheck="false" /></label><label class="external-bots-field" for="cfgStewardBotOwnerConversation"><span data-i18n="externalBots.ownerConversation">本人控制聊天 ID</span><input id="cfgStewardBotOwnerConversation" type="text" autocomplete="off" spellcheck="false" /></label><label class="external-bots-field" for="cfgStewardBotOwnerType"><span data-i18n="externalBots.ownerType">控制聊天类型</span><select id="cfgStewardBotOwnerType"><option value="direct" data-i18n="externalBots.direct">单聊</option><option value="group" data-i18n="externalBots.group">群聊（仅本人 @机器人）</option></select></label><label class="external-bots-field" for="cfgStewardBotAppSecretEnv"><span data-i18n="externalBots.appSecretEnv">飞书应用密钥环境变量名（平台回复）</span><input id="cfgStewardBotAppSecretEnv" type="text" autocomplete="off" spellcheck="false" /></label><label class="external-bots-field" for="cfgStewardBotAllowedSenders"><span data-i18n="externalBots.allowedSenders">允许的发送者 ID</span><textarea id="cfgStewardBotAllowedSenders" rows="2" spellcheck="false"></textarea></label>
-                  <label class="external-bots-field" for="cfgStewardBotAllowedConversations"><span data-i18n="externalBots.allowedConversations">允许的聊天 ID</span><textarea id="cfgStewardBotAllowedConversations" rows="2" spellcheck="false"></textarea></label>
-                </div>
-                <p class="field-help muted" data-i18n="externalBots.platformHint">飞书必填租户 ID 与机器人 open_id；QQ 可留空这两项。</p><p class="field-help muted" data-i18n="externalBots.envHint">只填 RUYI_BOT_ 开头的环境变量名，不填密钥。飞书使用验证令牌和加密密钥；QQ 使用机器人密钥。环境变量须在工作台启动前设置。</p><p class="field-help muted" data-i18n="externalBots.allowHint">每行一个 ID 或用逗号分隔。启用前须同时配置发送者与聊天名单。</p><p class="field-help muted" data-i18n="externalBots.identityHint">平台、应用、租户和机器人身份创建后固定；更换应用请新建连接。删除后该连接 ID 永不复用。</p>
-                <label class="external-bots-enabled" for="cfgStewardBotProgress"><input type="checkbox" id="cfgStewardBotProgress" /><span data-i18n="externalBots.progressUpdates">发送开始处理提示（平台允许时）</span></label>
-                <p class="field-help muted" data-i18n="externalBots.progressCompatibility">开启进度提示或首次查询后，这些记录需要当前或更新版本的工作台，旧版本将拒绝读取。</p>
-                <p class="field-help muted" data-i18n="externalBots.progressQueryHelp">在已授权的聊天中发送“进度”或“进度 指令编号”可查询现有指令，不会重新执行。平台窗口关闭时，答复保留在如意本地。</p>
-                <label class="external-bots-enabled" for="cfgStewardBotEnabled"><input type="checkbox" id="cfgStewardBotEnabled" /><span data-i18n="externalBots.enableForm">启用此连接（新连接默认关闭）</span></label>
-                <div class="external-bots-actions"><button type="submit" id="cfgStewardBotSave" class="btn btn-sm btn-primary" data-i18n="externalBots.save">保存连接</button><button type="button" id="cfgStewardBotCancel" class="btn btn-sm" data-i18n="externalBots.cancel">取消</button></div>
-              </form>
-              <details id="cfgStewardBotDeliverySection" class="external-bots-delivery-section">
-                <summary class="settings-subhead" data-i18n="externalBots.deliveries">投递记录</summary>
-                <p class="field-help muted" data-i18n="externalBots.retryCompatibility">重试只重新发送原回复，不重跑任务。首次成功保存重试请求后，整份机器人账本升级为 payload4，须使用当前或更新版本；旧发送尝试保留。结果未知时先刷新，再用同一请求核对或继续待发回复，不强制重试未知发送或限流回复。</p>
-                <p class="field-help muted" data-i18n="externalBots.archiveHint">归档只整理列表，不会停止业务或待发回复，也不释放容量。</p>
-                <p class="field-help muted" data-i18n="externalBots.archiveCompatibility">首次归档后，全部机器人记录只能用当前或更新版本打开，取消归档不会改变这一限制。</p>
-                <p class="field-help muted" data-i18n="externalBots.cancelCompatibility">取消只阻止尚未提交的回复，不停止或撤销业务。首次取消会升级账本，旧版将拒绝读取；发送未知须先核对。</p>
-                <fieldset class="external-bots-retention">
-                  <legend data-i18n="externalBots.retentionTitle">正文保留与回收</legend>
-                  <p class="field-help muted" data-i18n="externalBots.retentionHint">仅手动回收：接收、业务完成和最后发送尝试均早于所选天数。已读的普通收件，或已归档且业务和发送均已确定结束的投递可选；运行中、未知、待决或动作失败的记录保留。</p>
-                  <p class="field-help muted" data-i18n="externalBots.retentionBoundary">每批最多 100 条，实际移除本账本中的原文与回复并释放 1000 条正文容量；永久保留最多 4096 条去重和终态回执、4096 条回收请求回执，满后拒绝回收且不淘汰旧回执。不会自动删除；保留龄不从已读或归档时起算。</p>
-                  <p class="field-help muted" data-i18n="externalBots.retentionPrivacy">回收后无法在此查看原文或重新发送回复；旧发送和人工请求回执仍有效。普通删除不等于 SSD 安全擦除，不删除线程、草稿、外部平台副本、导出或历史备份。首次回收会升级机器人记录格式，旧版无法打开整份记录。</p>
-                  <div class="external-bots-toolbar">
-                    <label for="cfgStewardBotRetentionDays"><span data-i18n="externalBots.retentionDays">至少保留天数</span><select id="cfgStewardBotRetentionDays"><option value="7">7</option><option value="30" selected>30</option><option value="90">90</option><option value="365">365</option></select></label>
-                    <button type="button" id="cfgStewardBotRetentionPreview" class="btn btn-sm" data-i18n="externalBots.retentionPreview">预览可回收正文</button>
-                    <button type="button" id="cfgStewardBotRetentionCommit" class="btn btn-sm" hidden data-i18n="externalBots.retentionCommit">确认回收这批正文</button>
-                  </div>
-                  <p id="cfgStewardBotRetentionNote" class="field-help" role="status" aria-live="polite"></p>
-                </fieldset>
-                <div class="external-bots-toolbar external-bots-delivery-filters">
-                  <label class="external-bots-field" for="cfgStewardBotDeliveryConnection"><span data-i18n="externalBots.connectionFilter">连接</span><select id="cfgStewardBotDeliveryConnection"></select></label>
-                  <label class="external-bots-field" for="cfgStewardBotDeliveryArchive"><span data-i18n="externalBots.archiveFilter">记录范围</span><select id="cfgStewardBotDeliveryArchive"><option value="active" data-i18n="externalBots.activeRecords">未归档</option><option value="archived" data-i18n="externalBots.archived">已归档</option><option value="all" data-i18n="externalBots.allRecords">全部记录</option></select></label>
-                  <button type="button" id="cfgStewardBotDeliveryRefresh" class="btn btn-sm" data-i18n="externalBots.refreshLatest">刷新最新</button>
-                </div>
-                <p id="cfgStewardBotDeliveryStatus" class="field-help muted" role="status" aria-live="polite"></p>
-                <ul id="cfgStewardBotDeliveries" class="external-bots-list" aria-busy="false"></ul>
-                <div class="external-bots-toolbar"><span id="cfgStewardBotDeliveryCount" class="muted"></span><button type="button" id="cfgStewardBotDeliveryMore" class="btn btn-sm" hidden data-i18n="externalBots.moreDeliveries">更早记录</button></div>
-                <p id="cfgStewardBotDeliveryNote" class="field-help" role="status" aria-live="polite"></p>
-              </details>
-              <div class="external-bots-toolbar"><strong data-i18n="externalBots.inbox">外部收件箱</strong><select id="cfgStewardBotInboxConnection" aria-labelledby="cfgStewardBotInboxLabel"></select><span id="cfgStewardBotInboxLabel" class="sr-only" data-i18n="externalBots.allConnections">全部连接</span><button type="button" id="cfgStewardBotInboxRefresh" class="btn btn-sm" data-i18n="externalBots.refreshLatest">刷新最新</button></div>
-              <p id="cfgStewardBotInboxStatus" class="muted" role="status"></p><p id="cfgStewardBotInboxWorkerStatus" class="field-help" role="status"></p>
-              <ul id="cfgStewardBotInbox" class="external-bots-list"></ul>
-              <div class="external-bots-toolbar"><span id="cfgStewardBotInboxCount" class="muted"></span><button type="button" id="cfgStewardBotInboxMore" class="btn btn-sm" hidden data-i18n="externalBots.more">更早消息</button></div>
-              <p id="cfgStewardExternalBotNote" class="field-help" role="status" aria-live="polite"></p>
             </section>
 
             <!-- ⑤ 管家记得的关于你（§4「面板」）-->
@@ -2198,6 +2135,8 @@
                   <div><span class="muted" data-i18n="settings.update.deleted">移除</span> <code id="ovDel">0</code></div>
                 </div>
                 <p class="field-help muted" id="ovCompat"> </p>
+                <p class="field-help muted">SHA-256: <code id="ovSha256" style="overflow-wrap:anywhere">—</code></p>
+                <p class="field-help muted" data-i18n="settings.update.sha256Hint">只使用官方下载页上的更新包，应用前请把上面的 SHA-256 与下载页上的值比对。</p>
                 <div id="ovErrors" class="error-card-next" style="display:none"></div>
               </div>
               <div class="field-block" id="ovResultBox" style="display:none">
@@ -2280,7 +2219,7 @@
 
     <div id="toastTray" class="toast-tray" aria-live="polite" role="status"></div>
     <!-- 121-K6a（34 号文 §2.6／§4.3）：安静卡挂点——工作台里管家的唯一打扰形态，js/quiet-card.js
-         往这里追加/更新卡片；:root[data-shell-mode="steward"] 下由 css/views/quiet-card.css 整体隐藏。 -->
+         往这里追加/更新卡片；:root[data-shell-mode="steward"] 下由 css/views/quiet-card.css 只留提醒那一类。 -->
     <div id="quietCardHost"></div>
 
     <script src="/vendor/marked.min.js"></script>

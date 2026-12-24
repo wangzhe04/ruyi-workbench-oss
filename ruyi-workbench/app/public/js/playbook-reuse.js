@@ -83,7 +83,7 @@ export function createPlaybookReuseUi({ api, apiErrText, el, buildModal, t, toas
     }; results.onchange = drawCorrections; drawCorrections();
     const inputs = parameters(body, [{ key: 'material', label: t('playbook.reuse.material'), type: 'file' }, { key: 'output', label: t('playbook.reuse.output'), type: 'file' }]);
     const checks = field(body, t('playbook.reuse.checks'), '', 4); checks.dataset.reuse = 'checks';
-    if (!data.canDraft) body.append(el('p', 'pb-form-desc', t('playbook.reuse.providerRequired')));
+    if (!data.canDraft) body.append(el('p', 'pb-form-desc', t(data.reason === 'thread_service_gone' ? 'draft.threadServiceGone' : 'playbook.reuse.providerRequired')));
     const foot = el('div'); foot.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
     const cancel = el('button', '', t('common.cancel')), go = el('button', 'primary', t('playbook.reuse.draft')); go.disabled = !data.canDraft; foot.append(cancel, go);
     const modal = buildModal(t('playbook.reuse.title'), body, foot); cancel.onclick = () => modal.close();

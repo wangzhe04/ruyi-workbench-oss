@@ -9,6 +9,11 @@ import { $, el, toast } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
 import { getLocale, hasTranslation, ownName, t, tCount } from './i18n.js';
 
+// 还有别处的同名连接器会接着起作用：留久一点让人看完。
+export function tellMcpRest(result, id) {
+  for (const text of [result.warning, result.claudeKeeps && t(result.claudeKeeps === 'values' ? 'settings.mcp.claudeKeepsValues' : 'settings.mcp.claudeKeeps', { p1: id })]) if (text) toast(String(text), '', { label: t('common.gotIt'), onClick() {} });
+}
+
 export function createSettingsOperationsDomain({
   apiErrText = fallbackApiErrText,
   importMcpFromFolder = async () => {},
@@ -122,7 +127,7 @@ export function createSettingsOperationsDomain({
         if (errors) { errors.style.display = 'block'; errors.textContent = (result.errors || []).join('; '); }
         const disabledApply = $('ovApplyBtn'); if (disabledApply) disabledApply.disabled = true;
       }
-      if (previewBox) previewBox.style.display = 'block';
+      if (previewBox) { $('ovSha256').textContent = result.zipSha256 || '—'; previewBox.style.display = 'block'; }
     } catch (error) {
       if (hint) hint.textContent = t('settings.update.precheckFailed') + ': ' + apiErrText(error);
     }
@@ -364,7 +369,7 @@ export function createSettingsOperationsDomain({
       });
       if (result && result.ok) {
         toast(t(!currentlyEnabled ? 'settings.mcp.enabledOk' : 'settings.mcp.disabledOk', { p1: id }), 'ok');
-        if (result.warning) toast(String(result.warning));
+        tellMcpRest(result, id);
       }
     } catch (error) {
       toast(apiErrText(error), 'err');
@@ -382,7 +387,7 @@ export function createSettingsOperationsDomain({
       });
       if (result && result.ok) {
         toast(t('settings.mcp.removedOk', { p1: id }), 'ok');
-        if (result.warning) toast(String(result.warning));
+        tellMcpRest(result, id);
       }
     } catch (error) {
       toast(apiErrText(error), 'err');

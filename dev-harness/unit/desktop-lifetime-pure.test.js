@@ -154,7 +154,7 @@ function stopFixture({ committed = false, helper = false, backup = {}, hooks = {
   const globals = { desktopLifetimeStopping: false,desktopLifetimeFailureSet:false,desktopLifetimeClient:null, ServerOwnership: { announceClosing: () => events.push('says closing') }, DataBackupHooks: typeof backup === 'function' ? backup(events, moved) : backup, WorkDataSetupHooks: { closeForDesktop: async () => { events.push('setup'); return !committed; } },
     WorkDataMaintenanceHooks: { prepareInfrastructure:()=>({}),closeInfrastructure:async()=>{events.push('toolbox','kimi');},begin() { events.push('begin'); return { idle: async () => events.push('drain'), assertIdle: () => events.push('idle'), retire: () => events.push('retired') }; } },
     turnSettlers: new Map([['owner', owner]]), activeAgentRuns: new Map(), stopAllActiveTurnsSync: () => events.push('stop'),
-    PrivacyLocalDriveProbe: { stopSync() {} }, ExternalBotHooks: {}, StewardHooks: {}, stopScheduler() {},
+    PrivacyLocalDriveProbe: { stopSync() {} }, StewardHooks: {}, stopScheduler() {},
     ToolboxHooks: { stopForDesktop: async () => events.push('toolbox') }, stopKimiModelProbes() {}, stopKimiServer: async () => events.push('kimi'),
     killAllMcpClients() {}, killAllShellSessions() {}, desktopLifetimeChildren: children,
     workDataInfrastructureFailureSet: false, LocalSecretCrypto: { helperMayStillRun: () => helper }, MediaImageHooks: { helperMayStillRun: silent }, MigrationHooks: { helperMayStillRun: silent }, WorkDataMaintenanceRuntimeHooks: { helperMayStillRun: silent },
@@ -511,8 +511,9 @@ test('combined CLI spawn boundaries preserve maintenance admission and recheck t
   const dispatch=sliceBlock(runtime,'SessionExecutionHooks.assertDispatch =','// A logical driver');assert.ok(dispatch.length>250);
   for(const file of ['05-claude-engine.js','05b-kimi-bridge.js']){
     const text=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src',file),'utf8');
-    const begin=text.indexOf('    const spawnFence =')>=0?text.indexOf('    const spawnFence ='):text.indexOf('  const spawnFence =');
-    const track=text.indexOf('WorkDataMaintenanceHooks.trackChild(child);',begin),end=text.indexOf('\n',track);
+    // Claude Code puts the mark of unread words back when the start is refused (05b tellWords), so its part ends with the catch.
+    const kimi=file.startsWith('05b-'),begin=text.indexOf(kimi?'    const spawnFence =':'  let spawnFence = null, child; try {');
+    const track=text.indexOf('WorkDataMaintenanceHooks.trackChild(child);',begin),end=text.indexOf('\n',kimi?track:text.indexOf('throw error; }',track));
     assert.ok(begin>0&&track>begin&&end>track);const boundary=text.slice(begin,end);
     for(const mode of ['accept','maintenance-closed','owner-replaced-at-stop','permission-revoked-at-stop']){
       const f=infrastructureFixture(),settlers=new Map(),children=new Map();let spawns=0,fenceValid=true;
@@ -520,12 +521,12 @@ test('combined CLI spawn boundaries preserve maintenance admission and recheck t
       const owner={sessionId:'combined',prepareDispatch:async()=>fence};settlers.set(owner.sessionId,owner);
       if(mode.endsWith('-at-stop'))children.set(owner.sessionId,{});
       if(mode==='maintenance-closed')f.hooks.prepareInfrastructure();
-      const context={SessionExecutionHooks:{},turnSettlers:settlers,activeChildren:children,session:{id:owner.sessionId},executionOwner:owner,
-        WorkDataMaintenanceHooks:f.hooks,workingDir:'SYNTHETIC-NOT-CREATED',env:{},spawnCmd:'synthetic',spawnArgs:[],spawnOpts:{},spawn:{command:'synthetic',args:[],opts:{}},
+      const context={heard:[],tellWords:async()=>{},SessionExecutionHooks:{},turnSettlers:settlers,activeChildren:children,session:{id:owner.sessionId},executionOwner:owner,
+        WorkDataMaintenanceHooks:f.hooks,workingDir:'SYNTHETIC-NOT-CREATED',env:{},spawnCmd:'synthetic',spawnArgs:[],spawnOpts:{},launchOptions:prepared=>prepared.opts,spawn:{command:'synthetic',args:[],opts:{}},
         stopSession(){children.delete(owner.sessionId);if(mode==='owner-replaced-at-stop')settlers.set(owner.sessionId,{});if(mode==='permission-revoked-at-stop')fenceValid=false;},
         cp:{spawn(){spawns++;return Object.assign(new EventEmitter(),{pid:222,exitCode:null,signalCode:null});}}};
       vm.createContext(context);vm.runInContext(functionBlock(runtime,'assertSessionExecutionOwner')+'\n'+dispatch,context);
-      const run=vm.runInContext('(async()=>{'+(file.startsWith('05b-')?'let child;':'')+boundary+'\nreturn child;})',context);
+      const run=vm.runInContext('(async()=>{'+(kimi?'let child;':'')+boundary+'\nreturn child;})',context);
       if(mode==='accept'){const child=await run();assert.equal(spawns,1);child.emit('close',0);await f.hooks.awaitChild(child);}
       else{await assert.rejects(run(),{code:mode==='maintenance-closed'?'work_data.maintenance_busy':mode==='owner-replaced-at-stop'?'STEWARD_TURN_CANCELLED':'PERMISSION_REVOKED'});assert.equal(spawns,0);}
     }

@@ -96,10 +96,21 @@ again without the idempotence precheck calling it "already applied". Build an ov
 `node tools/build-overlay.js <version>`; `<version>` is required, and every package needs a different one.
 
 **In-app update.** **Settings → System → Update Center** drives four token-level routes
-(`POST /api/overlay/precheck|apply|rollback` and `GET /api/overlay/status`) and does not carry a second PowerShell
-implementation: pick a zip (native file picker) → preview (added / overwritten / unchanged / removed, host and
-minimum-version compatibility) → confirm apply → a "restart needed" prompt → on failure a recovery card (one-click
+(`POST /api/overlay/precheck|apply|rollback` and `GET /api/overlay/status`). It runs only
+`tools\Manage-Overlay.ps1` of the program folder, not the copy inside the zip, and refuses all three actions if that
+file is missing: pick a zip (native file picker) → preview (added / overwritten / unchanged / removed, host and
+minimum-version compatibility, and the SHA-256 of the zip, to be compared with the official download page) → confirm apply → a "restart needed" prompt → on failure a recovery card (one-click
 rollback, with the refusals described above) with the audit tail. The command line remains the rescue path.
+
+**Computers where a group policy enforces RemoteSigned.** Ruyi starts this script with `-ExecutionPolicy Bypass`, but a
+group policy takes precedence. A script that Explorer unpacked from a downloaded ZIP carries the "from the internet" mark,
+and Windows then refuses it, so precheck, apply and rollback in the Update Center all fail. Before unpacking the full
+package, tick **Unblock** in the properties of the ZIP; if it is unpacked already, run
+`Unblock-File tools\Manage-Overlay.ps1` in PowerShell from the program folder.
+
+**When applying breaks off.** Applying the same package again completes it, but do not roll it back afterwards: the backup
+of the second attempt already contains new files, so the rollback reports success and leaves a mixture of new and old
+program files. To go back, unpack the full package of the same version again; the data folder is not affected.
 
 After applying, open `http://127.0.0.1:<port>/health`: it should return `{"ok":true,...}`, and the
 `overlay-integrity` item in Diagnostics should read `verified`.
@@ -139,7 +150,7 @@ folder along.
 
 The default HTTP port is 8765 (`--port <n>` → `PORT` → 8765). Ruyi binds `127.0.0.1` only; `--host` with any non-loopback address is refused at startup unless you also pass `--allow-remote` explicitly (and even then non-local peers never receive the page token — see `SECURITY.md`). Ruyi is not a multi-user or public web service.
 
-Each data directory permits one service. Ownership is acquired before startup recovery or migration; a second service is refused even on a different port, preserving the first service's pending tasks and handshake. Use the existing window or stop the existing service first. Ruyi no longer ends any process to take its port. For a different data directory, it tries original+1 … original+9 and records the actual port in `runtime.json`, the console URL and the UI banner. Only when all candidates are occupied does startup fail. Since 3.1 the `killPortOnStart` setting is removed: a leftover key in an old configuration is ignored and dropped on read; `WCW_KILL_PORT` has no effect either.
+Each data directory permits one service. Ownership is acquired before startup recovery or migration; a second service is refused even on a different port, preserving the first service's pending tasks and handshake. Use the existing window or stop the existing service first. Ruyi no longer ends any process to take its port. A port cannot be had when another program uses it, when Windows has reserved it (Hyper-V, WSL and Docker reserve whole blocks) or when a service holds it on all addresses. Ruyi then tries original+1 … original+9, then the fixed ports 18765, 28765 and 38765, and at last a port that the system picks, which can differ from one start to the next. It records the actual port in `runtime.json`, the console URL and the UI banner; check firewall or proxy rules that name a port against it. Startup fails only when not even a port from the system can be opened. The browser keeps page data per address, port included, so templates and unsent text saved under one port are not shown under another. Since 3.1 the `killPortOnStart` setting is removed: a leftover key in an old configuration is ignored and dropped on read; `WCW_KILL_PORT` has no effect either.
 
 ### Windows 10/11 requirements
 
@@ -156,7 +167,7 @@ troubleshooting.
 quit Ruyi first and then copy two folders: `<data root>` and `<data root>-components`. Do not copy them while Ruyi is running;
 the files may not fit together.
 
-Such a copy works directly only in the **same Windows account**. With credential encryption, a bot, or data that 3.1 encrypted,
+Such a copy works directly only in the **same Windows account**. With credential encryption, or data that 3.1 encrypted,
 the keys are locked to that account, and on another computer Ruyi may refuse to start with the copy. To be safe against a lost
 disk or for a new computer, also make a backup with a password.
 
@@ -165,7 +176,7 @@ disk or for a new computer, also make a backup with a password.
 - Without a password: `Ruyi-<date>-<time>.tar.gz`, an ordinary archive. **Its content is plain text**, including the model keys in
   `config.json` unless credential encryption is on.
 - With a password: `Ruyi-<date>-<time>.ruyi-backup`, AES-256-GCM with a key made from the password by scrypt (N=2^17). Only this
-  kind carries the credential vault and the bot secrets in a form that opens on another computer.
+  kind carries the credential vault in a form that opens on another computer.
 - The time in the file name is UTC.
 - Inside: `data/` is the data, `components/` the works of components, and `ruyi-backup/index.ndjson` the list with path, size and
   SHA-256 on each line. A path may occur twice; the later one counts. On a computer without a Chinese code page the `tar` that
@@ -182,10 +193,10 @@ disk or for a new computer, also make a backup with a password.
 1. Make a backup **with a password** on the old computer.
 2. Install 3.2 or newer on the new one and open it once.
 3. Restore into a new folder, switch, and open Ruyi again.
-4. Turn on scheduled tasks and bots in the settings. Do not keep Ruyi running on the old computer, or things are done twice.
+4. Turn on scheduled tasks in the settings. Do not keep Ruyi running on the old computer, or things are done twice.
 5. Set up connections to Ruyi in other programs (for example Claude Code) again. Project folders have to be copied separately.
 
-If a backup without a password is restored and the vault or the bot secrets are locked to the former Windows account, the files
+If a backup without a password is restored and the vault is locked to the former Windows account, the files
 concerned go to `locked-from-backup`, and the keys have to be entered again. Otherwise the service would refuse to start. If
 privacy protection before sending was used, the list of code names of old threads (`privacy-scopes`) is in there too, and
 entering the keys again does not bring it back. So use a backup with a password for a new computer.
@@ -323,7 +334,7 @@ API key from the endpoint vendor.
    command line, so neither is affected.
 6. **Verify.** `claude mcp list` checks the registration; a standalone process may request a dedicated connection.
    A registration is not an independent-app grant. `node app\server.js doctor` should show `claudeWorks: true`.
-   Then pick the Claude CLI engine in the top bar. The model can be switched in the top-bar model drop-down or under
+   Then pick the Claude CLI engine on the engine chip in the thread header. The model can be switched on the model chip there or under
    Settings → Models & Services → Agent CLI; both take effect on the next turn. With no specific model, the vendor console decides.
 
 | Symptom | What to do |
@@ -430,6 +441,26 @@ window control, OCR, UIA, keyboard and mouse, browser, Word / Excel / PowerPoint
 
 - **Supplying the Claude CLI**: when `.mcp.json` is generated, `ai-computer-control` and the enabled
   `externalMcpServers` are written in together, and the CLI calls them natively.
+- **Switched off in Claude threads**: "Allow running commands", "Allow desktop control", the desktop switch of a thread and the
+  switch of the component itself go to Claude with the start arguments of every turn (`--disallowedTools`); helper agents that
+  Claude starts by itself are covered, too. With "Allow running commands" off, Claude's own Bash and PowerShell are taken away as
+  well. Claude helpers in a team get this component only at the level that may run things, also when their role file names its
+  tools. The entry in `~/.claude.json` belongs to the user, and Ruyi writes it only once: when you use Claude Code outside Ruyi,
+  later changes of these switches have no effect. The other way round, an entry that was written while a switch was off lacks
+  those tools for good. After switching on, Settings → General → Permissions & safety says under the two switches which ones are missing, and
+  "Write again" brings them back. Ruyi writes only when you click, and only these tools; the rest of the entry stays. If the entry has
+  fields that Ruyi never writes (somebody changed it by hand), the line does not appear and you have to change it yourself. The component
+  has to be named `ai-computer-control`; one that
+  you registered under another name is not affected.
+- **Switched off in Kimi threads**: with "Allow running commands" off, Ruyi runs no Bash for Kimi in any permission mode, the automatic
+  ones included, nor for helper agents that Kimi starts by itself, and it does not ask you either. The thread says so once and the tool
+  card gives the reason; reading, writing and searching go on. From Kimi 2.11.0 Ruyi also takes the tools away at the start, through the
+  environment variable `KIMI_CODE_TOOLS_DISABLED`, and then the desktop switch of a thread counts, too. That variable replaces the list
+  `[tools] disabled` in Kimi's `config.toml`, so Ruyi carries your list along; if the list cannot be read for certain, the variable is not
+  set and only the refusal above remains. Before 2.11.0 the desktop tools cannot be switched off for a single Kimi thread, only for all.
+  Two cases are out of Ruyi's reach. If you registered `ai-computer-control` in Kimi's `mcp.json` yourself and switched the component or
+  Ruyi's MCP off in Ruyi, Kimi before 2.11.0 can still use its `run_command` in the two automatic modes. And agents that Kimi's
+  experimental tower mode starts run commands without passing through Ruyi.
 - **Supplying the provider engine**: with `bridgeExternalToolsToProvider` on, the same tools are bridged through an
   in-process MCP stdio client into the native tool loop; off, the provider engine sees only the workbench's own
   tools. Bridged tools are tiered by `BRIDGED_TOOL_TIERS` (the ACC read-only family → read, everything else
@@ -459,10 +490,10 @@ capability names (`desktop`, `office`, `browser`, `filesystem`, `shell`, `uia`, 
 `toolset` field in the workbench's MCP configuration; on the workbench side, desktop tools are tightened through
 permission tiers (`BRIDGED_TOOL_TIERS` / `config.bridgedToolTiers`) and a role's tool allowlist.
 
-**MCP configuration importer (48c).** The Integrations and MCP page accepts a pasted or imported external `mcp.json`
-fragment, validates its schema, merges it into the current configuration and applies it at once (no hand-editing of
-`~/.ruyi-workbench/generated/.mcp.json`). Duplicates are handled as "keep the local one, report the conflict" by
-server id.
+**Import MCP from folder.** "Import MCP from folder" on the Integrations and MCP page reads `ruyi-mcp.json` in the
+chosen folder, validates it, writes it to the configuration and applies it at once (no hand-editing of
+`~/.ruyi-workbench/generated/.mcp.json`). The page has no box for pasting an `mcp.json` fragment. An entry with the
+same server id is overwritten by the imported one.
 
 **Offline wheels.** ACC supports offline deployment: `python installer/build_offline_package.py` (needs internet
 once) builds a zip with CPython 3.12, every wheel and Playwright Chromium; on the target, unzip and run `install.bat`.
@@ -626,7 +657,7 @@ gate: any journal failure is swallowed and **never blocks the tool**. `GET /api/
 `POST /api/session/rewind` rewinds the conversation. Each session keeps its latest 20 turns, with a lazy global
 200 MB GC.
 
-There is no product telemetry, analytics or beacon; every log stays in the data root. Offline use requires a local model, or an intranet model that remains reachable without public internet. Model requests, search and other network tools contact services according to the configuration and task. Built-in search is enabled without a key and can be disabled in settings. The capability matrix may also send a HEAD request to `config.capabilityProbeUrl` or the provider `baseUrl` to check connectivity; this is not telemetry, and `capabilityProbeUrl` is empty by default. Clean-room: no leaked
+There is no product telemetry, analytics or beacon; every log stays in the data root. Offline use requires a local model, or an intranet model that remains reachable without public internet. Model requests, search and other network tools contact services according to the configuration and task. Built-in search is enabled without a key and can be disabled in settings. At start-up and while in use the capability matrix sends HEAD requests with no content to check connectivity (not telemetry): with `config.capabilityProbeUrl` empty (the default) to `https://www.baidu.com`, `https://cn.bing.com` and the current provider `baseUrl` (not a local or LAN address); a value there replaces all of these. Clean-room: no leaked
 Anthropic source, no bundled official Claude CLI, no copied third-party plugin source; the product is Apache-2.0, and
 the front-end static libraries are covered in the root `THIRD-PARTY-NOTICES.md`.
 
@@ -730,7 +761,7 @@ timeline when escalating an issue; do not paste unmasked keys or chat content in
 
 | Symptom | What to do |
 |---|---|
-| **Port taken** | A second service sharing a data directory is refused. With a different directory, Ruyi leaves the existing process running and tries port+1 … port+9; the banner and `runtime.json` record the actual port. To pin a port, use `--port <n>` and stop its current owner first. |
+| **Port taken** | A second service sharing a data directory is refused. With a different directory, or with a port that another program holds or Windows has reserved, Ruyi leaves the existing process running and moves to another port (see "Port"); the banner and `runtime.json` record the actual port. To pin a port, use `--port <n>` and stop its current owner first. |
 | **Engine 401** | Claude CLI: check `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` (or the model-endpoint base and key in Settings). Provider: check the apiKey. A **401 does not trigger endpoint failover** (the attribution is kept), so a backup endpoint will not help; fix the key first. |
 | **Stream drops / failover notice** | A `failover` event means the primary endpoint was unavailable before the first byte and a backup was used (connection failure or 502/503/504). If the backup is down too the turn finally errors. A break after the SSE body has started never switches endpoints (replay protection); resend the turn. |
 | **Search backend unreachable** | Check `searchBackend.type` and its baseUrl (required for searxng/custom) and apiKey (required for bing/brave and tavily, optional for bocha). The search backend is a **trusted endpoint, outside SSRF checks**, but must still be reachable. Offline, `web_fetch` falls back to the local webcache (`fromCache: true`). |
@@ -834,10 +865,9 @@ today; only the test harness does.
 - **There is no UI editor for MCP `env` / `headers` today.** The Settings panel shows only `commandOrUrl`. "See
   the key names, replace the value" currently has to go through `POST /api/config`, the steward's
   `steward_config_set`, or the model's `mcp_configure`.
-- **Obfuscated commands are blocked from delegation, not from running.** Indirect construction (string
-  concatenation, `-enc`, `FromBase64String`, `iex`) stops the steward from approving on your behalf, but it does
-  not change what counts as a permanently exempt action, so a purely obfuscated command under smart auto still
-  does not stop to ask at all.
+- **Obfuscated commands are recognized only in part.** Under smart auto, strong signs such as `iex`, `FromBase64String`,
+  `-enc` or calling a name that is put together on the spot stop and ask you, and the steward does not approve them.
+  Forms such as storing the joined string in a variable and running `& $x` a few lines later are not recognized.
 - **The confirmation on steward setting-change buttons is front-end only.** The server still treats the `act`
   route as the single criterion for "the user pressed it", so a local process that does not go through the browser
   can still POST such an act directly. That route is covered by the route auth table and the UI token, but a
@@ -1016,29 +1046,31 @@ agents finish, on from the factory) are in the root `CHANGELOG.md`. The recorded
 2.8.0 ↔ 2.7.0; the 3.0 release does not establish that a 3.0 → 2.8.0 downgrade passed the same drill. Back up the whole data
 root first as in section 8.4.
 
-## External bots and remote control
+## The former bots
 
-For assisted setup, give the Steward the QQ AppID, or the Feishu App ID, tenant key and bot open_id. It checks missing information and prepares a disabled connection. With only the Feishu App ID and App Secret, use "Discover from app credentials" in the External bots panel: the local instance probes the fixed official endpoints once, reads the tenant key and bot open_id and stores the app secret in the local credential ledger; verification of an existing connection reports whether tenant and bot still match. Open the setup entry in the conversation, enter the remaining secrets in dedicated password fields, start a five-minute pairing window and send the one-time code to the bot. Fully verified platform messages identify the owner and conversation; local review of the shared context and group visibility is still required before enabling control. Pairing does not call the model, execute tasks or send platform messages. Configuration/credential changes, expiry and restart invalidate old pairing. External instructions cannot authorize a new control entry.
+Up to 3.2, Ruyi could be connected to official QQ bots and Feishu app bots. 3.3 removed this: Ruyi no longer receives, handles
+or answers messages from there. The addresses under `/api/external-bots/` and `external-bot-gateway.js` in the offline package
+are gone.
 
-On Windows, the setup stores credentials with current-user DPAPI, outside ordinary chat, model calls and general config APIs. Protection failures do not fall back to plaintext. This is not a portable cross-machine secret backup and does not defend against malicious software running as the same user. Other platforms retain environment references in this iteration. An explicit environment reference always selects that source; a missing value never silently falls back to an older local credential. Disable the connection before rotating credentials and authorize it again afterward. The manual environment procedure below remains available; its HTTPS and platform-permission steps also apply to assisted setup.
+**What is left** lies in the data folder. Ruyi does not delete it by itself:
 
-First enable the Steward locally and verify that its configured model can handle a request. Remote control uses that same configuration, including existing DeepSeek or Qwen endpoints; installing a local model is not required. Platform failures do not raise task permissions or switch models automatically.
+- `external-bots/state-v1.json`: the former connections, the messages and the answers. Plain JSON, readable in any editor.
+- `external-bot-credentials.json`: the keys of the bots, locked to the Windows account of that time. Other accounts and other
+  computers cannot open them, but a program that runs under that account still could. That is why step 1 below resets the secret.
+- The earlier conversation with the steward: the files in `sessions/` that begin with `steward`, or `steward/visits/` if you
+  chose to archive each visit. What came from QQ or Feishu is in there, too, with who wrote it and where.
 
-The integration accepts text from official QQ direct/group-mention events and Feishu app bot direct/group-mention events. An explicitly authorized owner can control the same Steward remotely and receive the current reply in the original conversation. Inbox-only/manual draft mode remains optional. Feishu custom group webhooks are a different integration.
+If the data was encrypted, it has to be converted first (3.3 says so when it starts); then the first file can be read.
 
-1. Create a dedicated platform application and obtain its app identity and permitted sender/conversation IDs. Feishu also requires its tenant ID, the bot's own open_id, Verification Token and Encrypt Key; outbound replies additionally need App Secret. QQ requires its official Bot Secret. Configure both receiving and sending permissions and application availability.
-2. Supply secrets in the environment of the process that starts Ruyi. Use names beginning with `RUYI_BOT_`, such as `RUYI_BOT_FEISHU_TOKEN`, `RUYI_BOT_FEISHU_ENCRYPT_KEY`, `RUYI_BOT_FEISHU_APP_SECRET` and `RUYI_BOT_QQ_SECRET`. Enter only these names in Settings. Environment changes require restarting Ruyi after dealing with active work.
-3. Under **Settings → Steward → External bots**, add a connection and both allowlists. Both the sender and conversation must match; group messages must mention this bot. New connections start disabled. Choose **Remote control** to bind your owner sender ID, conversation ID and direct/group type, then confirm locally. This account represents you in the same Steward, sharing its context, tasks and existing tool permissions. Group replies are visible to members; other members do not gain control. Platform/app identity is immutable: use a new connection ID for a different app. Deleted IDs cannot be reused, and historical inbox messages remain.
-4. Keep the main server on loopback. From the extracted offline package root, start the separate gateway with `.\runtime\node\node.exe .\tools\external-bot-gateway.js --upstream http://127.0.0.1:8765 --host 127.0.0.1 --port 8788`. Source checkouts can use `node ruyi-workbench/tools/external-bot-gateway.js` with the same arguments. Use Ruyi's actual upstream port. Configure an HTTPS entry point that leads only to this gateway. Use the callback path shown in Settings: `/api/external-bots/callback/feishu?connectionId=…` or `/api/external-bots/callback/qq?connectionId=…`. Never expose Ruyi's whole site, bootstrap or administration APIs through a reverse proxy. The gateway rejects those paths and needs no workbench token.
-5. Send a low-risk command, such as a task status query, from the designated test conversation. In control mode, check the actual Steward turn and platform reply before testing delegation, continuation and stopping. In inbox-only mode, check receipt only. Callback acknowledgement means acceptance; local readiness does not prove platform connectivity.
+**To clean up completely, in this order:**
 
-Enable Feishu Encrypt Key: the initial challenge must decrypt successfully and match the verification token. Message events require a valid raw-byte signature, timestamp and app/tenant identity. QQ challenge and message verification follow their separate protocol paths. Feishu long connections are a later stage; exposing the whole Ruyi site is not a substitute for a dedicated callback entry point.
+1. Switch the bot off on the QQ or Feishu open platform and reset its secret. Remove the callback address that points to Ruyi.
+2. If you ran the separate gateway, stop it and close the port or the forwarding that you opened for it.
+3. If you used environment variables that begin with `RUYI_BOT_`, remove them.
+4. Close Ruyi and delete the two files above. To keep the messages, copy the first file somewhere else before. Earlier backups
+   contain both files, too.
 
-The data-root file `external-bots/state-v1.json` stores connection metadata, environment references, received messages, deduplication records, current Steward replies and execution/delivery states. It does not store bot credential values. Limits are 16 connections and 1000 messages. Marking read does not delete a message; a full inbox rejects new receipts. Do not delete the state file to clear it, as this loses configuration and deduplication evidence. Retention/archive management is a later stage; disable the connection, back up its state and assess volume first. Environment-based credentials must be supplied again after restoring a backup; locally saved credentials use a separate DPAPI ciphertext ledger and must be entered again if the destination cannot decrypt them. A backup with a password (3.2 or newer) takes the locally saved ones along.
-
-Corruption, unknown schemas and read/write failures reject receipt instead of rebuilding an empty ledger and acknowledging delivery. HTTPS, account permissions and actual platform traffic need their own integration check; offline protocol tests do not replace it. See repository document `docs/optimization-plan/66-external-bots-and-steward-channels.md` for the phased design.
-
-Execution and delivery have separate durable records. Redelivery does not repeat a command. After restart, previously running commands and previously sending replies without confirmed results become unknown and are not automatically replayed. Commands still queued may resume after authorization is rechecked. Disabling/rebinding stops queued and subsequent new actions; already started tasks retain the normal stop workflow. QQ imposes a time window on passive replies, so work can succeed while a late reply fails. Query task state before repeating the work.
+After that the sentence at the start does not appear any more.
 
 ## Brand and compatibility
 

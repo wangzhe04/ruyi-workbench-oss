@@ -10,6 +10,7 @@
 //   [R4] 收件箱第四源:上一个管家回合留下的失败账(seq 落后于当前回合)不把后来的回合报成 failed。
 //   [R6] 收件箱 start → stop → start 交错之后再 stop:不留下仍在跑的轮询 interval(修前漏一个)。
 //   [R8] 到访摘要:离开期间攒下 >200 行收件箱,全部计入,水位推到最后一行(修前只数前 200 行、水位却跳到全箱最大)。
+//   [R9] 管家的会话文件被别的程序占着:这一回合明说「过一会儿再试」、按钮按「没办成」回,40 条消息一条不少(修前整段换成空的一条)。
 //   [R10] 总览按投影指纹复用会话头:没变的会话不重读;改过的会话照样读到新值。
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -55,7 +56,8 @@ before(async () => {
     stewardThreadBriefV1: false, stewardConversationRetention: 'forever',
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm', models: [{ id: 'm', label: 'm' }] }],
   }), 'utf8');
-  srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
+  srv = require('../lib/server-internals').loadServerInternals(['StewardHooks', 'createSession', 'loadSession', 'saveSession', 'readConfig', 'runSessionTurn', 'runStewardTurn', 'stewardRunAct', 'ensureStewardSession',
+    'startStewardInbox', 'stopStewardInbox', 'stewardVisit', 'stewardVisitDigest']);
 });
 
 after(async () => {
@@ -131,6 +133,40 @@ test('[R3] 端点 500:回合如实失败;收件箱批次回到队列,重试有�
   }
   assert.deepEqual(queued, [1, 1, 1, 1], '端点暂时故障不因重试三次就丢弃监工事件');
   mode = 'reply';
+});
+
+test('[R9] 会话文件被占着:不另起一条空的,放开之后接着原来的说', async () => {
+  const fsp = fs.promises, real = { open: fsp.open, readFile: fsp.readFile }, file = end => path.join(root, 'sessions', 'steward' + end), read = () => fs.readFileSync(file('.messages.ndjson'), 'utf8');
+  mode = 'reply';
+  const said = await srv.runStewardTurn({ trigger: 'user', message: 'msg4' }); assert.equal(said.ok, true);
+  const talk = await srv.loadSession('steward');
+  talk.messages = Array.from({ length: 40 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: '第' + i + '条', turnSeq: 1 + (i >> 1), createdAt: new Date().toISOString() })); talk.turnSeq = 20;
+  await srv.saveSession(talk);
+  const before = read(), cfg = await srv.readConfig(), asked = fake.requests.length;
+  try {
+    for (const end of ['.messages.ndjson', '.json']) {
+      for (const name of ['open', 'readFile']) fsp[name] = async (...args) => { if (String(args[0]) === file(end)) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return real[name](...args); };
+      const user = await srv.runStewardTurn({ trigger: 'user', message: 'msg5' });
+      assert.deepEqual([user.ok, user.error, user.params], [false, 'storage.read_failed', { file: 'steward.json' }], end); assert.match(user.message, /过一会儿再试/);
+      const ev = { kind: 'done', sessionId: 'sess_bbbbbbbbbbbbbbbb', runId: '', seq: 1, at: new Date().toISOString(), payload: { summary: '跑完了' }, inboxSeq: 1 };
+      assert.equal((await srv.runStewardTurn({ trigger: 'inbox', events: [ev] })).error, 'storage.read_failed', end);
+      assert.equal((await srv.StewardHooks.runnerState(cfg)).queued, 1, '那条通知还在队里'); srv.StewardHooks.stopRunner(); srv.StewardHooks.resumeRunner();
+      const act = await srv.stewardRunAct({ kind: 'tool', tool: 'steward_thread_stop', args: { sessionId: 'sess_bbbbbbbbbbbbbbbb' } }, cfg);
+      assert.deepEqual([act.ok, act.executed, act.result?.error], [true, false, 'storage.read_failed'], '按钮:没办成,可以再按');
+    }
+  } finally { Object.assign(fsp, real); }
+  assert.equal(read(), before, '盘上一个字都没动'); assert.equal(fake.requests.length, asked, '没有问过模型');
+  assert.equal((await srv.runStewardTurn({ trigger: 'user', message: 'msg6' })).ok, true);
+  const after = await srv.loadSession('steward');
+  assert.deepEqual([after.messages.length, after.messages[0].content, after.turnSeq], [42, '第0条', 21]);
+});
+
+test('[R9b] 头坏了、正文也读不懂:先把正文原样留一份,再重新开始', async () => {
+  const file = end => path.join(root, 'sessions', 'steward' + end);
+  fs.writeFileSync(file('.messages.ndjson'), 'BROKEN 第0条\n'); fs.writeFileSync(file('.json'), '{');
+  const fresh = await srv.ensureStewardSession(await srv.readConfig());
+  assert.deepEqual([fresh.ok, fresh.session.messages], [true, []]);
+  assert.equal(fs.readFileSync(file('.messages.ndjson.corrupt'), 'utf8'), 'BROKEN 第0条\n');
 });
 
 test('[R4] 收件箱第四源:过期的失败账不把后来的回合报成 failed', async () => {

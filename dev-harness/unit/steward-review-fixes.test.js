@@ -230,7 +230,7 @@ test('「放行」按钮:参数摆全了才给,正看着也按得动;摆不全�
   assert.ok(shown('mcp__pg__query', { path: '/db', sql: 'DROP TABLE users' }).some(row => field(row) === 'sql' && row.value === 'DROP TABLE users'));
   assert.ok(shown('http_request', { url: 'https://x.test/a', method: 'POST', body: { to: 'a' } }).some(row => field(row) === 'body' && row.value === '{"to":"a"}'));
   assert.ok(shown('file_write', { path: 'a.ps1', content: 'Remove-Item x' }).some(row => field(row) === 'content' && row.value === 'Remove-Item x'));
-  assert.equal(shown('file_write', { path: 'a.txt', content: 'x'.repeat(700) }), null); assert.equal(shown('noop', {}), null);
+  assert.equal(shown('file_write', { path: 'a.txt', content: 'x'.repeat(700) }), null); assert.equal(shown('noop', {}), null); assert.equal(shown('Bash', { request: 'Requesting approval to Running: rm -rf ./dist', valuesUnknown: true }), null, 'Kimi 没说具体内容');
   assert.doesNotMatch(JSON.stringify(shown('http_request', { url: 'https://x.test', headers: { authorization: 'Bearer s' + 'k-abcdefghijklmnopqrstuvwx1234567890' } })), /k-abcdefghijklmnop/, '先脱敏');
 
   const at = await parked('RUN Write-Output steward_thread_read > shown.txt', { permissionMode: 'default' });

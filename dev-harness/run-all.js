@@ -270,9 +270,6 @@ const TIMEOUT_OVERRIDES = {
   'work-data-cold-operations.e2e.js': 490000,
   'desktop-lifetime.e2e.js': 210000,
   'desktop-close.e2e.js': 210000,          // 六个场景并行起真服务,忙机上单就绪就要几十秒
-  // 九个动作各起一台真服务,回复还要等机器人自己的发送间隔。忙机上单跑实测 129 s,那时还没有两次冷启
-  // (提问答完后、任务池跑完后各一次);加上冷启之后同样在忙机上两次实测 146 s 与 166 s。豁免到 300 s,件里每步等待各有自己的上限。
-  'external-bots-human-decisions.e2e.js': 300000,
   // 3.3 片 3:约二十次真启动、十五次 killOwnTree 一个接一个,再加一次转换和一次完整 serve。【估算,还没有实测】:忙机上装载 server.js
   // 约 2 s、收一棵树 6–7 s,光是单页就约 100 s。首次单跑之后把实测数字写在这里,并按它收紧。
   'encrypted-data-stop.e2e.js': 480000,

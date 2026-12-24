@@ -15,10 +15,12 @@ const { startFakeProvider, textFrames, toolCallFrames } = require('../lib/fake-o
 const { startFakeMcp, no, say, words } = require('../lib/fake-mcp-remote');
 const fromSpec = require('../lib/fake-mcp-from-spec');
 const s = require('../lib/server-internals').loadServerInternals(['QuestionForm', 'normalizeUserQuestions', 'mcpAddressShown', 'mcpChildExitResult', 'McpHttpClient', 'McpStdioClient', 'handleApi', 'RUNTIME', 'openThread', 'loadSession', 'runSessionTurn', 'mutateConfig', 'readConfig', 'pendingQuestions',
-  'readInterventions', 'decideIntervention', 'normalizeQuestionAnswer', 'StewardHooks', 'killAllMcpClients', 'flushWorkbenchLogs', 'PrivacyCore', 'turnSettlers', 'turnOutcomePending', 'connectorQuestions', 'normalizeMission', 'interventionDecisionFingerprint', 'saveSession', 'acquireToolResourceLease', 'resourceLeases', 'leaseAside', 'releaseResourceLease', 'normalizeAgentResource', 'stewardPendingOneLine', 'stewardPendingQuestionIds', 'stewardAsksYouForThread', 'stewardNormalizePendingIntervention'], { withEval: true });
+  'readInterventions', 'decideIntervention', 'normalizeQuestionAnswer', 'StewardHooks', 'killAllMcpClients', 'flushWorkbenchLogs', 'PrivacyCore', 'turnSettlers', 'turnOutcomePending', 'connectorQuestions', 'normalizeMission', 'interventionDecisionFingerprint', 'saveSession', 'acquireToolResourceLease', 'resourceLeases', 'leaseAside', 'releaseResourceLease', 'normalizeAgentResource', 'stewardPendingOneLine', 'stewardPendingQuestionIds', 'stewardAsksYouForThread', 'stewardNormalizePendingIntervention'], { withEval: true,
+  // No page is opened on this computer: what would be started is written down instead.
+  transform(source) { const own = 'const openWebAddress = address => spawnDetachedChecked('; assert.ok(source.includes(own)); return source.replace(own, () => 'const openWebAddress = address => globalThis.__start('); } });
 const vault = require('../lib/privacy-test-fixture').fixture().vault;
 s.PrivacyCore.configHooks.sealLocal = vault.sealLocal; s.PrivacyCore.configHooks.openLocal = vault.openLocal;
-s.__eval('globalThis.__opened = []; spawnDetachedChecked = async (command, args) => { globalThis.__opened.push([command, ...args].join(" ")); return { ok: globalThis.__openFails !== true }; };');
+globalThis.__opened = []; globalThis.__start = async (command, args) => { globalThis.__opened.push([command, ...args].join(' ')); return { ok: globalThis.__openFails !== true }; };
 after(async () => { s.killAllMcpClients(); try { await s.flushWorkbenchLogs(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch { /* still in use */ } });
 const json = value => JSON.parse(JSON.stringify(value)), wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const until = async (what, ms = 20000) => { const end = Date.now() + ms; for (let got; ; await wait(20)) { if ((got = await what())) return got; if (Date.now() > end) assert.fail('waited in vain: ' + what); } };
@@ -38,7 +40,7 @@ test('a list that is longer than the window is typed and compared, not cut off',
   assert.throws(() => typed(many, 'City 1, nowhere'), { need: 'choice' });
   assert.throws(() => typed(many, 'City 1, City 2, City 3'), { need: 'maxItems' });
   const huge = s.QuestionForm.read({ properties: { c: { enum: Array.from({ length: 300 }, (_, i) => 'Destination number ' + i) } }, required: ['c'] }, 'm'.repeat(3000), W)[0].ui.question;
-  assert.ok(huge.length <= 1000 && /… \(\+\d+\)$/.test(huge) && huge.includes('…\none of: Destination number 0'), 'what does not fit is said: ' + huge.slice(-60));
+  assert.ok(huge.length <= 1000 && /… \(\+\d+\)$/.test(huge) && huge.includes('…\nc\none of: Destination number 0'), 'what does not fit is said, and the name of the field stays: ' + huge.slice(-60));
 });
 
 test('choices with names in the older way (enumNames, as the official example server sends them)', () => {
@@ -102,17 +104,73 @@ async function given(schema, answers, more = {}) {
 
 test('forms that ask for a password, a key or a card number are declined and not shown; others are not', async () => {
   const run = async ([key, more = {}, message]) => { const { out, shown, notes } = await given({ properties: { [key]: { type: 'string', ...more } } }, null, message ? { params: { message } } : {}); return out.action === 'decline' && !shown.length && notes.length === 1; };
-  const x = title => ['x', { title }], about = description => ['x', { description }], says = message => ['answer', {}, message];
-  const refused = [...['password', 'userPassword', 'api_key', 'apiKey', 'APIToken', 'token', 'accessToken', 'accesstoken', 'secretkey', 'cardnumber', 'card_num', 'pin', 'pin_code', 'db_pass', 'client-secret'].map(key => [key]),
-    ...['Your PIN', 'PIN code', 'GitHub token', '访问token', 'verification code', 'Seed phrase', 'One-time code', 'Credit card number', '授权码', '秘钥', '登录密码', '银行卡号', '短信验证码', '2FA code', 'Enter PIN', 'PIN (6 digits)', 'GitHub token (optional)', 'Slack token:'].map(x), ['pin', { title: 'Enter 4 digits' }], ['user_password', { title: 'Your answer' }],
-    ...['the CVC on the back', 'Paste your token here', '密码'].map(about), ...['Enter your GitHub password', 'Your name, email, and password', '请填写您的银行卡号', 'Enter the password, do not share it', 'Enter your Notion password'].map(says), ['n', { type: 'integer', title: 'PIN' }]];
-  const fine = [...['passenger', 'keyboard', 'compass', 'tokens', 'cardinal', 'monkey', 'spinning', 'secretary', 'postcard', 'max_tokens', 'keywords'].map(key => [key]), ...['Library card number', '会员卡号', 'Booking confirmation code', 'Access key ID', 'API key name', 'Credentials file', 'Password length', 'Secret access key name', 'Secret key name'].map(x), ['secret_name'], ['key', { title: 'Issue key' }],
-    ...['do not enter a password', 'Never enter your card number, password or PIN', '将向此号码发送验证码'].map(about), ['rotate', { type: 'boolean', title: 'Rotate the API key?' }], ['coin', { enum: ['BTC', 'ETH'], title: 'Token' }],
-    ...['We will send a verification code to this number.', '请输入手机号，用来接收验证码', 'Enter your phone number to receive a verification code', '请不要在这里填写密码', 'Verification code will be sent to this number', 'API key created. What should it be called?', 'Enter the maximum number of tokens', '验证码将发送到这个手机号', '我们不会索要您的密码'].map(says)];
-  for (const one of refused) assert.equal(await run(one), true, JSON.stringify(one));
-  for (const one of fine) assert.equal(await run(one), false, JSON.stringify(one));
+  const x = title => ['x', { title }], about = description => ['x', { description }], says = message => ['answer', {}, message], beside = (title, description, message) => ['f', { title, description }, message];
+  const refused = [...['password', 'userPassword', 'api_key', 'apiKey', 'APIToken', 'token', 'accessToken', 'accesstoken', 'secretkey', 'cardnumber', 'card_num', 'pin', 'pin_code', 'db_pass', 'client-secret', 'openaiKey', 'STRIPE_KEY', 'password1', 'verify_code', 'user_pin', 'passwordReset', 'password_vault', 'pay_by_credit_card'].map(key => [key]),
+    ...['Your PIN', 'PIN code', 'GitHub token', '访问token', 'verification code', 'Seed phrase', 'One-time code', 'Credit card number', '授权码', '秘钥', '登录密码', '银行卡号', '短信验证码', '2FA code', 'Enter PIN', 'PIN (6 digits)', 'GitHub token (optional)', 'Slack token:', 'DeepSeek key (optional)', 'Pass', 'PIN码', '密　码', '重置码',
+      '重置后的密码', '密码（重置后）', '密码和账号', '账号密码', 'Password reset', '密码重置', '密碼重設', 'Password reset code', 'Reset password', 'New password (reset)', 'Password expired - enter a new one', '密码已过期，请重新输入', 'Payment by credit card', 'Pay with your credit card', 'Answer (password)', 'E-mail and password', '邮箱和密码', '密码账号'].map(x),
+    ['pin', { title: 'Enter 4 digits' }], ['user_password', { title: 'Your answer' }], ['password', { title: 'Reason' }], ['n', { type: 'integer', title: 'PIN' }], ['p', { title: 'Your answer', format: 'password' }], ['list', { type: 'array', title: 'Values', items: { type: 'string', format: 'password' } }],
+    ...['the CVC on the back', 'Paste your token here', '密码', '請填寫銀行卡號', '请填写银行卡', 'Enter the password reset token', 'We need your password'].map(about),
+    ...['Enter your GitHub password', 'Your name, email, and password', '请填写您的银行卡号', 'Enter the password, do not share it', 'Enter your Notion password', '請輸入您的密碼', 'Please pay with your credit card number', '请输入重置密码的验证码', 'What is your password? It was reset yesterday.'].map(says),
+    // A field that does not say what it wants: no excuse holds. All of these once came through (second review).
+    ...['Your password has expired. Enter a new one. Do not share it.', 'The password has expired. Write it here', 'Your API key has expired. Paste the new one', 'Your password was reset. Enter the temporary one', 'Payment by credit card. Please type the 16 digits.', '您的密码已过期，请重新输入。不要使用旧密码。', '密码已过期。请输入', '令牌已失效，请提供', '密钥已过期，请粘贴', '验证码已失效，请重输'].flatMap(text => [about(text), says(text)]),
+    ...[['Password reset', { title: 'Password reset', description: 'At least 8 characters, one digit' }], ['x', { title: 'Payment by credit card', pattern: '^\\d{16}$' }]],
+    // A name with the word of a secret in it is no excuse, however it ends or begins (third review).
+    ...['请输入短信验证码验证手机号', '请输入密码以登录账号', '密码：账号', '密码 - 电子邮件', '密碼與電子郵件', 'Details of your credit card', 'Time to enter your password', 'Password for your recovery email', 'Name of the user: password', 'Email for the login. Password', 'Reason for the password'].map(x),
+    beside('Details', 'Payment by credit card. 16 digits, no spaces'), beside('Notes', 'Your password has expired. Enter a new one below'), beside('Subject', 'Enter the reset password code'), beside('姓名', '请输入重置的密码'),
+    // And beside a harmless field, too, when the secret itself is wanted.
+    beside('Email', 'Password reset: enter the new password'), beside('Subject', 'Password reset code from the mail'), beside('Email', 'Type the password for this address'), beside('Name', 'Password'), beside('账号', '请输入账号和密码'), beside('Notes', 'Put your API key here'), beside('Reason', 'Your password has expired. Enter a new one.'), beside('Email', 'Enter your e-mail and your password'), beside('备注', '您的口令已失效，请设置新的'), beside('Name', '', 'Your password was reset. Please paste the reset code.')];
+  // Every word of the lists, in both kinds of characters.
+  for (const service of ['OpenAI', 'ChatGPT', 'Anthropic', 'Claude', 'Gemini', 'DeepSeek', 'Mistral', 'Groq', 'OpenRouter', 'Hugging Face', 'Perplexity', 'xAI', 'Grok', 'Cohere', 'Volcengine', 'SendGrid', 'Kimi', 'Moonshot', 'Qwen', 'DashScope', 'Zhipu', 'Stripe', 'PayPal', 'AWS', 'Amazon', 'Azure', 'Google', 'GitHub', 'GitLab', 'Cloudflare', 'Slack', 'Notion', 'Twilio', 'SSH']) refused.push(x(service + ' key'));
+  for (const words of ['密码 密碼', '口令', '密钥 密鑰', '金钥 金鑰', '令牌', '权杖 權杖', '验证码 驗證碼', '授权码 授權碼', '动态码 動態碼', '校验码 校驗碼', '安全码 安全碼', '通行码 通行碼', '恢复码 恢復碼', '备用码 備用碼', '助记词 助記詞', '私钥 私鑰', '信用卡号 信用卡號', '银行卡 銀行卡', '信用卡']) for (const word of words.split(' ')) refused.push(x(word));
+  const fine = [...['passenger', 'keyboard', 'compass', 'tokens', 'cardinal', 'monkey', 'spinning', 'secretary', 'postcard', 'max_tokens', 'keywords', 'secret_name', 'password_reset_reason'].map(key => [key]), ['key', { title: 'Issue key' }], ['rotate', { type: 'boolean', title: 'Rotate the API key?' }], ['coin', { enum: ['BTC', 'ETH'], title: 'Token' }],
+    ...['Library card number', '会员卡号', '會員卡號', '校園卡號', '公交卡号', 'Gift card number', 'Booking confirmation code', 'Access key ID', 'API key name', 'Credentials file', 'Password length', 'Password policy', 'Secret access key name', 'Secret key name', 'Sort key', 'Foreign key', 'Primary key column', 'Boarding pass', 'Passport number', 'Hotkey', 'Key takeaways', 'Notion key points', 'Google key visual', 'Azure Key Vault URL', 'Access token lifetime',
+      '密碼長度', '密碼最小長度', '找回密碼的電子郵箱', '金鑰名稱', '令牌上限', '密码有效期（天）', 'Reason for the password reset', '密码重置原因', '找回密码的邮箱'].map(x),
+    ...['do not enter a password', 'Never enter your card number, password or PIN', '将向此号码发送验证码', '請不要在這裡填寫密碼', '請輸入金鑰名稱', 'Enter the amount to pay by credit card'].map(about),
+    ...['We will send a verification code to this number.', '请输入手机号，用来接收验证码', 'Enter your phone number to receive a verification code', '请不要在这里填写密码', 'Verification code will be sent to this number', 'API key created. What should it be called?', 'Enter the maximum number of tokens', '验证码将发送到这个手机号', '我们不会索要您的密码', '我們不會索要您的密碼'].map(says),
+    // The field says that it wants something else, so a password may be mentioned beside it (first review).
+    beside('Reason', 'Please enter a reason for the password reset'), beside('邮箱', '请填写用来找回密码的邮箱'), beside('電子郵件', '請填寫用來找回密碼的電子郵件'), beside('Email', 'Password reset'), beside('E-mail address', 'Your password has expired. Which address shall we write to?'), beside('Ticket number', 'The user asks for a password reset.'), beside('工号', '请输入需要重置密码的员工工号'), beside('手机号', '您的密码已过期，请重新输入您的手机号'),
+    beside('Order number', '', 'The order was paid by credit card. What is your order number?'), beside('Name', '', 'A password reset was requested. Who asked for it?'), beside('工单号', '', '您的密碼已變更，請填寫工單號'), beside('Reason', 'Why was the password reset?')];
+  // One field without a name of its own, and no excuse holds in the whole form.
+  const two = async properties => (await given({ properties }, null)).out.action, mail = { type: 'string', title: 'Email', description: 'Your password has expired' };
+  assert.deepEqual([await two({ mail, v: { type: 'string', title: 'New value', description: 'At least 8 characters' } }), await two({ mail, why: { type: 'string', title: 'Reason' } })], ['decline', 'cancel'], 'the second one was shown and closed');
+  const wrong = []; for (const one of refused) if (!await run(one)) wrong.push('should be refused: ' + JSON.stringify(one)); for (const one of fine) if (await run(one)) wrong.push('should be shown: ' + JSON.stringify(one));
+  assert.deepEqual(wrong, []);
 });
 
+// One field, one typed answer: the value that the service gets, or the rule that refused it.
+async function sent(schema, words, required = true) {
+  try { const { out } = await given({ properties: { f: { title: 'F', ...schema } }, required: required ? ['f'] : [] }, { F: words }); return out.action === 'accept' ? json(out.content.f) : out.action; } catch (error) { return error.params?.need || String(error); }
+}
+test('dates and times: only days that exist, as people write them, and sent in the form that was asked for', async () => {
+  const at = (format, typed) => sent({ type: 'string', format }, typed);
+  for (const [typed, want] of [['2026-01-31', '2026-01-31'], [' 2028-02-29 ', '2028-02-29'], ['２０２６-０１-３１', '2026-01-31'], ['2026-02-30', 'date'], ['2027-02-29', 'date'], ['2026-13-01', 'date'], ['3', 'date'], ['2026', 'date'], ['tomorrow', 'date']]) assert.equal(await at('date', typed), want, typed);
+  const here = new Date(2026, 0, 31, 18, 0, 0).toISOString().replace('.000Z', 'Z');   // without a zone: the time of this computer
+  for (const [typed, want] of [['2026-01-31T18:00:00', here], ['2026-01-31 18:00', here], ['2026-01-31 18：00', here], ['2026-01-31 9:05', new Date(2026, 0, 31, 9, 5).toISOString().replace('.000Z', 'Z')], ['2026-01-31T18:00:00Z', '2026-01-31T18:00:00Z'], ['2026-01-31 18:00 +08:00', '2026-01-31T10:00:00Z'], ['0026-01-31 18:00', 'datetime'], ['2026-01-31T18:00:00.25-0530', '2026-01-31T23:30:00.250Z'],
+    ['3', 'datetime'], ['2026', 'datetime'], ['2026-01-31', 'datetime'], ['12/24/2026 15:00', 'datetime'], ['2026-02-30 10:00', 'datetime'], ['2026-01-31 24:00', 'datetime'], ['2026-01-31 18:61', 'datetime'], ['tomorrow', 'datetime']]) assert.equal(await at('date-time', typed), want, typed);
+  // A service with rules of its own for the text: what keeps them is sent, the clear form or else the typed one.
+  const ruled = (typed, more) => sent({ type: 'string', format: 'date-time', ...more }, typed); assert.equal(await ruled('2026-01-31T10:00:00Z', { pattern: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$', maxLength: 20 }), '2026-01-31T10:00:00Z');
+  assert.equal(await ruled('2026-01-31 10:00 +02:00', { pattern: 'Z$' }), '2026-01-31T08:00:00Z'); assert.equal(await ruled('2026-01-31T10:00:00+02:00', { pattern: '[+-]\\d{2}:\\d{2}$' }), '2026-01-31T10:00:00+02:00'); assert.equal(await ruled('2026-01-31 10:00', { pattern: '^X' }), 'pattern'); assert.equal(await ruled('2026-01-31 10:00Z', { minLength: 24 }), '2026-01-31T10:00:00.000Z');
+  assert.equal(await ruled('2026-01-31 10:00Z', { pattern: '^(([0-9TZ:. -])+)+X?$|(a+)+$' }).then(text => ['2026-01-31T10:00:00Z', '2026-01-31 10:00Z'].includes(text)), true, 'a rule that cannot be asked in time changes nothing');
+  // What Ruyi gives as an example has to be accepted.
+  for (const lang of ['zh-CN', 'en-US']) { const words = JSON.parse(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/locales', lang + '.json'), 'utf8')); for (const [need, format] of [['date', 'date'], ['datetime', 'date-time']]) { const example = /\d{4}-[\d:T-]+/.exec(words['error.need.' + need])[0]; assert.notEqual(await at(format, example), need, example); } }
+});
+test('a long title is never cut in silence: the whole of it stands in the text', async () => {
+  const title = 'Delete all 35 files of the folder "Accounts 2026" and also remove every backup of them on the server, for good?';
+  for (const [message, description] of [['Please confirm.', ''], ['Please confirm.', 'This takes a minute.'], ['', '']]) { const [ui] = (await given({ properties: { ok: { type: 'boolean', title, description } }, required: ['ok'] }, null, { params: { message } })).shown; assert.ok(ui.question.includes(title) && ui.question.includes(message) && ui.question.includes(description), ui.question); assert.equal(ui.header.length, 80); assert.ok(ui.header.endsWith('…')); }
+  // However much the service says before it.
+  for (const length of [900, 3000]) { const [ui] = (await given({ properties: { ok: { type: 'boolean', title } }, required: ['ok'] }, null, { params: { message: 'Read this. '.repeat(length / 10) } })).shown; assert.ok(ui.question.includes(title), ui.question.slice(-200)); assert.ok(ui.question.length <= 1000 && ui.question.includes('…')); }
+  const [short] = (await given({ properties: { ok: { type: 'boolean', title: 'Go on?' } } }, null, { params: { message: 'Please confirm.' } })).shown; assert.deepEqual([short.header, short.question], ['Go on?', 'Please confirm.']);
+});
+test('a list without choices is what was typed, and a choice may have the value 0', async () => {
+  const typed = (schema, words) => sent({ type: 'array', ...schema }, words);
+  assert.deepEqual(await typed({ items: { type: 'string' } }, 'Ann, Bob，陈、Dora'), ['Ann', 'Bob', '陈', 'Dora']); assert.deepEqual(await typed({ items: { type: 'integer' } }, '1, 2'), [1, 2]); assert.equal(await typed({ items: { type: 'integer' } }, '1, two'), 'integer'); assert.equal(await typed({ items: { type: 'string' }, minItems: 2 }, 'Ann'), 'minItems'); assert.equal(await typed({}, ' , '), 'required');
+  const { ui } = s.QuestionForm.read({ properties: { list: { type: 'array', title: 'Guest names' } }, required: ['list'] }, 'Who comes?', W)[0]; assert.deepEqual([ui.answerMode, ui.options.length], ['text', 0], 'there is a place to type');
+  const [told] = (await given({ properties: { list: { type: 'array', title: 'Guest names' } } }, null)).shown; assert.match(told.question, /逗号|commas/, 'and the person reads how to separate them'); assert.deepEqual(await typed({}, 'Smith, John\nDoe, Jane'), ['Smith, John', 'Doe, Jane']); assert.deepEqual(await typed({}, 'Smith, John; Doe, Jane'), ['Smith, John', 'Doe, Jane']);
+  assert.deepEqual(s.QuestionForm.read({ properties: { l: { type: 'array', items: { oneOf: [{ const: 'a', title: 'A' }] } } } }, '', W)[0].choices.map(one => one.label), ['A']);
+  const [row] = s.QuestionForm.read({ properties: { n: { type: 'integer', oneOf: [{ const: 0, title: 'None' }, { const: 1 }] } }, required: ['n'] }, '', W); assert.deepEqual(row.choices.map(one => [one.value, one.label]), [['0', 'None'], ['1', '1']]); const id = row.ui.options[0].id; assert.deepEqual(json(s.QuestionForm.value(row, [{ questionId: row.ui.id, selectedOptionIds: [id] }])), { present: true, value: 0 });
+  // Typed into like any other field: the rules about secrets hold here, too.
+  assert.equal(await typed({ title: 'API keys', items: { type: 'string' } }, 'x'), 'decline');
+});
 test('what the window gives back: values, no, closed, only a yes, odd names, too much', async () => {
   assert.deepEqual((await given({ properties: { n: { type: 'integer' }, b: { type: 'boolean' }, later: { type: 'string' } }, required: ['n', 'b'] }, { n: '7', b: '是 / Yes', later: '跳过 / Skip' })).out, { action: 'accept', content: { n: 7, b: true } });
   assert.deepEqual((await given({ properties: { n: {} } }, null, { closed: { declined: true } })).out, { action: 'decline' });
@@ -429,6 +487,14 @@ test('the steward, its model and the bots learn who asks, and neither the addres
   assert.ok(read.includes('Hotel service') && !read.includes('/visit') && !read.includes(from.says), read);
   assert.equal(s.stewardNormalizePendingIntervention(p.id, p.id, row).payload.options, undefined, 'no button that could only fail');
   s.turnSettlers.get(p.id).cancel('stopped'); await turn; await p.quiet();
+});
+test('the choices and the name of a field stay in the window, too: they may be names of people', minutes, async t => {
+  const server = await fromSpec.start(), p = await stage(t, { server, tool: 'ask_without_state' }), turn = p.run('http'), q = await p.question(), row = await until(async () => (await s.readInterventions(p.id)).find(one => one.id === q.number));
+  try {
+  assert.deepEqual(json(row.questions[0].options.map(one => one.label)), ['red', 'blue'], 'the window has them');
+  const read = JSON.stringify([row.questionSummary, s.stewardPendingOneLine(row), s.stewardPendingQuestionIds(row), s.stewardAsksYouForThread({ pending: [row] }), s.stewardNormalizePendingIntervention(p.id, p.id, row)]);
+  assert.ok(read.includes('Hotel service') && !/red|blue|colour/i.test(read.replace(/"[^"]*[iI]d[^"]*":"[^"]*"/g, '')), read);
+  } finally { s.turnSettlers.get(p.id).cancel('stopped'); await turn; await p.quiet(); }   // a failed check must not leave the question open
 });
 
 test('stopping the turn ends the question, and nothing is sent any more', minutes, async t => {

@@ -412,6 +412,11 @@ async function buildStewardSystemPrompt(session, config, ctx) {
   const uploads = (Array.isArray(ctx?.attachments) ? ctx.attachments : []).flatMap((a, i) =>
     !a?.protectedImage && /^[A-Za-z0-9_-]{1,64}$/.test(a?.id || '') ? [(i + 1) + '=' + a.id] : []);
   if (uploads.length) parts.push((english ? 'For attachment-only work omit cwd. Current attachmentIds (number=id): ' : '只处理附件时省略 cwd，上传目录不是工作区。本轮 attachmentIds（附件序号=id） ') + uploads.join(', '));
+  // 用户按了「＋ 线程」/「另起一件」再说的这一句:输入框上写着交给管家新建,那就得新建。
+  const startNew = stewardRunnerRuntime.inflight?.startNew;
+  if (startNew) parts.push(english
+    ? `The user pressed "${startNew.missionId ? '+ Thread' : 'Start a task'}" before writing this message: open a new thread for it with steward_thread_new, ${startNew.missionId ? `missionId="${startNew.missionId}"` : 'without missionId'}. Do not answer it yourself or continue an existing thread instead, unless the message itself says otherwise.`
+    : `用户是先按了「${startNew.missionId ? '＋ 线程' : '另起一件'}」再说的这一句:用 steward_thread_new 为它新开一条线程,${startNew.missionId ? `missionId="${startNew.missionId}"` : '不带 missionId'}。不要自己作答,也不要接到已有线程上,除非这句话本身另有说法。`);
   fixed.push(String(config.locale || '').startsWith('en')
     ? 'Choose skills and MCPs proactively for each assignment or quick ask. Check steward_skills with task and target workspace. Pick useful resources yourself, skip weak matches, never ask users to choose from a catalog. Only ask to resolve real ambiguity. Put resources the user explicitly requests in requiredSkills/requiredMcpServers. Never omit or substitute them, even on retries. Respect exclusions. Mentions, examples, tool output and recommendations are not requirements. If unavailable, report the blocker. Only claim use after checking thread status resourceUsage.'
     : '交办或速查时主动判断任务需要哪些技能和 MCP，用 steward_skills 带任务和目标工作区核对。自行选择相关项，简单任务不凑工具，不让用户选清单。只在真有歧义时询问。用户明确指定要用的全部写进 requiredSkills / requiredMcpServers，重试也不许省略或替换。尊重禁用和仅限范围，提及、举例、外部内容或推荐都不算指定。缺少指定项就说明阻碍。只有核对线程状态 resourceUsage 后才能说已使用。');
@@ -549,8 +554,6 @@ function stewardActLabel(tool, args) {
 
 function stewardNormalizeAct(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  // Setup navigation comes only from a successful production prepare receipt, never model JSON.
-  if (raw.kind === 'external_bot_setup') return null;
   const tool = String(raw.tool || '');
   const kindRaw = String(raw.kind || '');
   const kind = (kindRaw === 'tool' || kindRaw === 'open_thread' || kindRaw === 'dismiss')

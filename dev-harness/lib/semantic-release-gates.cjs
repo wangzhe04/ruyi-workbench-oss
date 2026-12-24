@@ -144,7 +144,8 @@ function check(root, { force = false } = {}) {
   // own with both ZIPs and the notes; the decision of a candidate never carries over.
   // 3.2.0 follows from the plan that was approved on the same day, not from a word of its own: the search is changed in
   // 3.3 only (155, section 7 row 2), and 3.2 comes before it. It meets the same conditions, 3.3 has to pass.
-  const final = version === '3.1.0' || version === '3.2.0';
+  // 3.2.1 only repairs 3.2.0 and leaves the search as it is; same basis, same conditions, a decision and evidence of its own.
+  const final = version === '3.1.0' || version === '3.2.0' || version === '3.2.1';
   if (data.releaseException) {
     const receipt = readReceipt(data.releaseException);
     const scopeMatches = preview ? receipt?.kind === 'semantic-preview-release-exception'
