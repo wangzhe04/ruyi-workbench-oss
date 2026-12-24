@@ -60525,6 +60525,105 @@ function createRetrievalCorpusCache(opts = {}) {
   return corpusFor;
 }
 
+// What "contains these words" means in the conversation search. The page and the tools promise it in a heading, so it is
+// decided here, once: for messages (13ap), for titles and summaries (13as) and for the group of related conversations (13ao).
+//   word      what stands between spaces or punctuation; a Chinese run of four or more characters is cut into words,
+//             without function words and question words;
+//   contains  the phrase as typed, or every word. One of several words has to start where a word starts, if its script writes
+//             spaces (cat food: category, not concat); one of one or two letters and a code (k8s-prod-1) have to match
+//             completely. A phrase that begins in the middle of a word (cat: concat) counts, but after the others.
+const SearchWords = (() => {
+  const fold = text => String(text == null ? '' : text).normalize('NFKC').toUpperCase().normalize('NFKC').replace(/\s+/g, ' ');
+  const LETTER = /[\p{L}\p{N}]/u, UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
+  const inWord = char => char !== undefined && LETTER.test(char) && !UNSPACED.test(char);
+  const FUNCTION_CHARS = /^[的了是在和与及或把被给对从到为以那这哪有个一吗呢吧啊么我你他她它们谁要会能可该想很都也就还才再又不没]$/;
+  const QUESTION_WORDS = /^(?:多少|多少钱|什么|怎么|怎样|为什么|为何|哪些|哪个|哪里|几个|几天|几点|多久|几时|何时|怎么样|怎么办|如何|是否|能否|可以|一下|我们|你们|他们)$/;
+  const ENGLISH_ASKS = /^\s*(?:who|whom|whose|what|which|where|when|why|how)\b|\?\s*$/i;
+  const ENGLISH_FRAME = /^(?:who|whom|whose|what|which|where|when|why|how|many|much|a|an|the|of|to|in|on|at|for|by|with|and|or|is|are|was|were|be|been|do|does|did|has|have|had|can|could|will|would|should|i|we|you|they|he|she|it|my|our|your|their|his|her|its|this|that|these|those|there)$/i;
+  const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh', { granularity: 'word' }) : null;
+  function chineseWords(run) {
+    if (run.length < 4 || !segmenter) return FUNCTION_CHARS.test(run) || QUESTION_WORDS.test(run) ? [] : [run];
+    // A single character belongs to what stands before it: 供应|商 is one word, and 蓝|海 a name that the splitter does
+    // not know.
+    const out = []; let open = false;
+    for (const { segment } of segmenter.segment(run)) {
+      const filler = FUNCTION_CHARS.test(segment) || QUESTION_WORDS.test(segment);
+      if (!filler && open && [...segment].length === 1) out[out.length - 1] += segment;
+      else if (!filler) out.push(segment);
+      open = !filler;
+    }
+    return out;
+  }
+  function wordsOf(query) {
+    const text = String(query || '').normalize('NFKC'), asks = ENGLISH_ASKS.test(text), out = [];
+    for (const part of text.split(/[\s,、。;!?]+|:(?=\s|$)/)) {
+      const bare = part.replace(/^["'“”‘’「」『』《》〈〉【】()\[\]{}<>…]+|["'“”‘’「」『』《》〈〉【】()\[\]{}<>….]+$/gu, '');
+      for (const run of bare.match(/[㐀-鿿]+|[^㐀-鿿]+/gu) || []) {
+        if (/[㐀-鿿]/u.test(run)) out.push(...chineseWords(run));
+        else if (LETTER.test(run) && !(asks && ENGLISH_FRAME.test(run))) out.push(run.replace(/^[^\p{L}\p{N}.#@_/\\~-]+|[^\p{L}\p{N}+#_/\\]+$/gu, ''));
+      }
+    }
+    return [...new Map(out.filter(Boolean).map(word => [fold(word), word])).values()];
+  }
+  const idChar = char => [...char.normalize('NFKC').toLowerCase()].every(value => 'abcdefghijklmnopqrstuvwxyz0123456789-_:'.includes(value));
+  // identify: finds codes in a text (06ha structuredIds). A shared beginning or end is a different code.
+  function plan(query, identify = () => []) {
+    const phrase = fold(query).trim(), codes = identify(query);
+    const words = wordsOf(query).filter(word => !identify(word).some(id => codes.includes(id))).map(word => {
+      const text = fold(word), letters = inWord(text[0]);
+      return { text, start: letters, whole: letters && text.length <= 2 };
+    });
+    return { phrase, codes, identify, words: [...codes.map(id => ({ text: id.toUpperCase(), code: id })), ...words] };
+  }
+  function codeAt(text, word, identify, middle) {
+    for (let at = text.indexOf(word.text); at >= 0; at = text.indexOf(word.text, at + 1)) {
+      if (middle && at === 0) continue;
+      let left = at, right = at + word.text.length;
+      while (left > 0 && at - left < 512 && idChar(text[left - 1])) left--;
+      while (right < text.length && right - at - word.text.length < 512 && idChar(text[right])) right++;
+      if (left > 0 && idChar(text[left - 1]) || right < text.length && idChar(text[right])) continue;
+      if (identify(text.slice(left, right)).includes(word.code)) return at;
+    }
+    return -1;
+  }
+  // Position of a word in folded text, or -1. middle: the text is a later piece of a longer one. What stands at its very
+  // beginning may have begun before; the piece before it holds the same place with its surroundings.
+  function wordAt(text, word, identify, middle = false) {
+    if (word.code) return codeAt(text, word, identify, middle);
+    for (let at = text.indexOf(word.text); at >= 0; at = text.indexOf(word.text, at + 1)) {
+      if (middle && at === 0) continue;
+      if (word.start && at > 0 && inWord(text[at - 1])) continue;
+      if (word.whole && inWord(text[at + word.text.length])) continue;
+      return at;
+    }
+    return -1;
+  }
+  // Where the phrase stands: { at, inside }, or null. inside: it begins in the middle of a word. A place where a typed code
+  // would go on to the left or right is a different code and no place at all.
+  function phraseAt(asked, text, middle = false) {
+    const phrase = asked.phrase; let inner = null;
+    if (!phrase.length) return null;
+    for (let at = text.indexOf(phrase); at >= 0; at = text.indexOf(phrase, at + 1)) {
+      const before = text[at - 1], after = text[at + phrase.length];
+      if (asked.codes.length && (at > 0 && idChar(phrase[0]) && idChar(before) || after !== undefined && idChar(phrase[phrase.length - 1]) && idChar(after) && !/^[-_:]$/.test(after))) continue;
+      if (middle && at === 0 || inWord(phrase[0]) && inWord(before)) { inner ||= { at, inside: true }; continue; }
+      return { at, inside: false };
+    }
+    return inner;
+  }
+  // 0: the phrase, 1: all words or the phrase inside a word, 2: at least half of two or more words (not a literal hit), -1: none.
+  function tierOf(asked, phrase, found) {
+    if (asked.words.some(word => word.code && !found.has(word))) return -1;
+    if (phrase) return phrase.inside ? 1 : 0;
+    if (!asked.words.length) return -1;
+    if (found.size === asked.words.length) return 1;
+    return asked.words.length > 1 && found.size * 2 >= asked.words.length ? 2 : -1;
+  }
+  const foundIn = (asked, text) => new Set(asked.words.filter(word => wordAt(text, word, asked.identify) >= 0));
+  const tier = (asked, text) => tierOf(asked, phraseAt(asked, text), foundIn(asked, text));
+  return Object.freeze({ fold, wordsOf, plan, wordAt, phraseAt, foundIn, tierOf, tier });
+})();
+
 // Unified source-bound Gemma2 retrieval method. Only Node built-ins.
 const SemanticScoreEvidence = (() => {
 // Data-only cache identity canonicalization. No score signer or registry is public.
@@ -61005,31 +61104,16 @@ const SemanticRuntimeTransportProof=SemanticRuntimeCore.proof;
 const SemanticRetrieval = ((crypto) => {
 const scoreEvidenceRecords=new WeakMap(),scoreEvidenceModel='sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73';
 const gemmaVectorSpace='sha256:e761ff886bb020cf113fd75b6ce37d0a9f3ec1bd9824db788597d6d8830e8f64';
-// Mean of 32 unit document vectors in the locked D5 space. The mean is not normalized.
-const sessionReferenceBase64 = 'onXrO3XbsLxk84a8xnGdvDClqrxoMpQ8mwqJPDYZIzybkoy6Q5v0vWPloTsTRiS8hi7IOkzFFDzpIfM81a40vHW1LD0p/027Q8axPBuQlTs//bG8ChPPvDC7Lrz41Qc89IQqvVOvJzzpBMc8+JbMu5uehbwC8D4+ZBSpvDSMP7zEMPY8gZN4vCRSez1RNKm7Z7UOurL7VrtPX+88tGhvvK8CbLvprHQ8yYi2vLV71jxfLiI75c9qPHIuiLzWICu8pH+/vN0HizxvXMk82WPgvMCSw7yBmHo8N/VFO5V1XjzHrMG8eUZPvE3OMrwiQZE8J/KKO+URbrvis+S6jaqLPLG/4LuL4gw9zMDjPLPWK7zRhno8M//pPDit7bsKUi28PKrcPK6CLz2T7228C1r2vKBDbL213yk8aXD3ukNWO7x5v8q7VBiROW6rizxwreI7tK2VPEVUz7yitSm8DA2pPK+dYb10H148odQmPe55OTwd3ue7oYmWO6TcdLz0rLK8K0rCPGmAkDy3l168pOuxPFkSJbyRNwC8lXsWvJLkmDySo5+7gYoiPMQkU7xwzyY8BgokPA4SKLzNs2I8HO2VvrXlvLzmewo9KGHwO4CPrz58v1Y8RIeNvAT0VDy5bbw8kzOwO6j5PT1Y5Ns8FoL4u96nW7zBDTq845gUPS/6EroWKk28X2NHvAkUHzzRn3+8GA6IPKZ6lzzyF9K772oHvfGNaDy20EG8NqViPVnIGr0k1DY6D0XSu2em5TuRoOG6jZ/Hu7jwRz3Gfd47G1MmvAMBIzx8QZS8yumuvN7UuTzhmgm9fI5UvD6FQLuTSuo7gLh5PK24oby4kIE8GcBLOxoTNTwAPQo7L/nzu3utj7uj7YC8kGW0Oy98v7yPuKW7z1pUOfmFBD2Km6W8mtnVO2Tl/7zzmq08jff/PHT1jjwnQqO8x4syvPS3oTwLlRC8cJPJussdEL1lzlQ81YZVvHmrVrvL3WA8NyIEPGcylrxNsri84qJEu9CITbw2p8q56lDLPBVX5bzVj4+8ZlmTPO5tGD0Qh3u8blpOO+bkqTwrQsc88KvTvNDlkLo/nkw8Ku4dvarDdjwNigS8EMARPNgmXzzaBoc7yRokPT8x5Lw3lcI7yD2EPFXJJrxpYfI8I06yOj7LpT1b/Ty9OLrRvLp2/TukKSK86s8+PXRcIbzNC+q8VtSSvIG/SD0hTeo8Rp8QPGXZGD24ila8X4eXO3rgsjzhRC29HnmOPYaM9TvLVRy9885JvIORpDykNcI8xqlOvRfrHDxD+5W8MvNNPI69oDwEoca82QHlO/+sATyPGwQ8bxUqPGlnsTytXtA7xpGBunux5rx89SY80ysBPDJ6kjxJBXA7g5xPO/tgkTxM6a68AsSDPKz2lbqBnHM7fbbYOghwbjzlcfI74ecCOgbGIrzDbWu8cDKVO48aTTxe7M87eMn3utw8vjrefME8vajWOSFWKzpZpG+7FD+SvJ+I8Tn6d1Q8uKMMvOYypDshy687acUkPN+cBLzechI8iuNcPJUm3rvqDz48GZzpu79uiDyNfue7o+ysNVrgxjzIBUe8SY3JPOdDNjykUhq855aOPOr8uTw/vzO741gBva1EzTwhWYg85wSau5Glg7sB0le8xVOCvA/Q77zbYku8dOOru5DpPLwhayo8OGSgPBYSsLzuKro7pniiuu7DkL2P+qe8cOlsPJuZGbwpJE683B6buwCD4zwDdoW6cxECuSEi6bpRgxw8eVQuPEp1+bpfPJy7i46vPP4Lczy2UdQ78iDhOzYLtzx0GKQ86t1Pu6BjLbvpEBu+iC7OO2WyLDw5EIu85XYuPFnoILwHWgU8KmT4ui52XTysxl68XlPFPOdeVzwwStM7pMQTvDerIrtrrzQ8vttKOueCnLuH/yg8yU+6vBfkhjwTJks8Wsj+Ow7B5LvQY648JVFUvOJB4DsWDFI8/PBzvEPPkbwttTQ8sg6BuyUQXjw4o7i7eLiMO+iKlTw9wAm82MQDvEa1dT2l8xI7w9LeOzatqDyNHus76TpyPEC1iztoPL48ZqqlO5itqztmx9c8Ny3/OcvwoD46UOG8FQH3O3URtztNCGg8L8Rxu4kqEzt97i+8Vj/SvEp56by1z4W7Qc92PDFcNjw4qyW8KlVaPPdvwDw2voC8UldqvKGSYrvXu2W84arTvP5RZzwCR3y7q8TFvOYRiDveTHa7GzMMvYAtjrwtOrQ7DQUCOxjm+bp9SKi76nUWvKKJwDxWhhi8bew+O4EVF7wJZhY8fUlqvKBEwzx1FtA5w6xIvM4Hszv00lU8TB13u067uDx1thS7sZn+uv3aMDz3Dpe7Da39vFH5pLkq3L28MdnCu/vb6bv5U2i8Z66pvEu1ETunNic9yorVO1PhOztt/to7lX1dO81TabujULK8I4tXu2mcjbwTJjc8NknwPH4Mlju5gsC8A/WXvCF62rtlsdc8mBTHvCVNKrzfpHo8a5oxvGIWFzzrKAW9tsOIPOM9U7uRJAu99ZoevJvMSTw0TNM7h0wbPB62mbzSqgK8eb2ruRTzhLwM/0w8GUbzvHasezwPk3q8V7jjO3glgLlX1UU6mOXpu4qqxLzSDfW6QvfJu1k637vxIwY88wDeO5O3MTyM6XS88UifvLx26bsZWsW8E8yiPFjnHjsEmuC53txVuYLX2buVqbw8fP4Vvj9X0rsLGJM8BAZYO9dxozx55gw9hdR7PF4QbjzMqRS8al1DPGNL4zpJZrE7L8QMvaTlm7zPXtA8jm0EPU3+HbyvUI87NXunPNQ7SbzroU27rUtFu9WvnbvIRjK7azJzPMhqXLtXsZm7qeQovSEQrLqc7c87WrsgvNi8vTufECA8WZ33PFetgrsLwX480YhwvG8tm7sMBWu6BR//POx7kryd7747ttUIPSDgTDo38Bu7qcgKuwQL3bowAIC+UhCVvNZt0rySXLs8u91BvNyXIbx2FjS70vwePc3+RLxgJK28gJelvOT+6LuMNZG8Z+udPOVCUb1wiZo6g+ocPCfn5jwt4pk73Lzhu2iQRD1AhRq8rspePPgfI7wS8ws9r6DlPFQmKLv+x/C7RiI1O2gfIrsmZqi7cESlO9aEhrwSBEa7xtgWvKzuJT2r+ZS7+gTOOkeyGz1encS7yx3rOvFhhjzts788AyxMO+P1SLtzzBi7ZHH4O7dV8DoxEdu7vmp0OxnMS7syb328F6GJu6nfqLyFH+67TR5Qu6zXIbzUb0w7wWCaOtdjdLt4GyI8TbG0OaeBmTrEwgI75ZAxOyuEy7yXN3o8dVuaPNUhzDwq6BE84ESSvE1F0zu6GR089hmqPH5mELsMtGm8ac3PuoSuMznDdxk8LofiO+yal7u9xPG7zIUpvLg3Jjy7ZoG8Mt0Ou8n7WbxKdD28d107vI1AFj1oGl47R8GHPJeJAjtxgyc8NZSOvPMvLrzrKxa7uDKzPHYBj7xgXT07WN/2vN96KjlOPhk8Oa9QuBsatLs3bi+8Jv2FO06LxjvMznQ8vF/Du5tpbrvEJYM8shNLPNZsAjwDdS077AYcvPbtrjjGTlQ8QnrBO75kTbtaB+G7Fz4PvE4cB7sz+g+7Cu9ru9fefrv/ywu8XK4vO5+mWDx8uSY8iqulvHz1STwVTy48/HhwvJ6EjzuShF87rBY/u5AUgjyTF6o8mXmcu3LZmDxygKM3Ms98PP9jpLwX4Dg8X6yWvCTEDT25yl+8Ca/Tu8eygTx38K88iH5svHT8XjoOo5G76PC4PFO6FTwIT/c7HoWFvH1VB7yfkJ483eKbu53Z4zve9048VYq0PHP+sDyRxl07xiOtvGBQzTvUqmU7u43XPGnPtTq2coa8a/05vD1DKjmXjHm7H8iGO4B1fTzKbjC7UuRhPuHFIzxfAgM7av+VvBvgbjo89xi70uQyO+XMITwuaFa8pwUOPL+OyLzBtsg6v2qCPIJQjbyaeKa7wjgPPGGTjLwhF0k897JqO/dhgDxF1TQ8Uv8lO1b9K7w6vpQ8vfLBvI9hFDs9mdw6bagpPMIxxDe0Rp07EuCxPHmoGryzlUi7Nq7pO9rvpjziYye6';
-let sessionReferenceVector;
-const sessionReferenceScores = new WeakMap();
-function sessionReferenceMean(queryVector, norm) {
-  const cached = sessionReferenceScores.get(queryVector);
-  if (cached !== undefined) return cached;
-  if (!sessionReferenceVector) {
-    const bytes = Buffer.from(sessionReferenceBase64, 'base64');
-    sessionReferenceVector = Array.from({length: 768}, (_, i) => bytes.readFloatLE(i * 4));
-  }
-  const value = queryVector.reduce((sum, v, i) => sum + v * sessionReferenceVector[i], 0) / norm;
-  sessionReferenceScores.set(queryVector, value);
-  return value;
-}
 const vectorSpaceFor=model=>model===scoreEvidenceModel?gemmaVectorSpace:null;
 const scoreEvidenceInvalid=()=>Error('semantic.score_evidence_invalid');
 function scoreEvidenceIdentity(value){if(value===null||['string','boolean'].includes(typeof value)||typeof value==='number'&&Number.isFinite(value))return JSON.stringify(value);if(Array.isArray(value)&&value.length<=64&&value.every(v=>v===null||['string','boolean'].includes(typeof v)||typeof v==='number'&&Number.isFinite(v)))return JSON.stringify(value);throw scoreEvidenceInvalid();}
 function scoreEvidenceVector(v){return Array.isArray(v)&&v.length===768&&v.every(Number.isFinite)&&v.some(n=>n!==0);}
 function scoreEvidenceCosine(a,b){let dot=0,an=0,bn=0;for(let n=0;n<a.length;n++){dot+=a[n]*b[n];an+=a[n]*a[n];bn+=b[n]*b[n];}return dot/Math.sqrt(an*bn);}
-function sealScoreEvidence(result,{query,scopeId,modelFingerprint,docs,identities,queryVector,vectors,encodedTexts,referenceMean,stillCurrent}){ if(!result||typeof result!=='object'||scoreEvidenceRecords.has(result)||typeof query!=='string'||!query.trim()||typeof scopeId!=='string'||!scopeId||modelFingerprint!==scoreEvidenceModel||result.modelFingerprint!==scoreEvidenceModel||!Array.isArray(docs)||!Array.isArray(identities)||identities.length!==docs.length||!docs.every(t=>typeof t==='string')||!Array.isArray(vectors)||vectors.length!==docs.length||!Array.isArray(encodedTexts)||encodedTexts.length!==docs.length||encodedTexts.some((t,n)=>vectors[n]===null?t!==null:typeof t!=='string')||!Array.isArray(result.scores)||result.scores.length!==docs.length||!scoreEvidenceVector(queryVector))throw scoreEvidenceInvalid();
+function sealScoreEvidence(result,{query,scopeId,modelFingerprint,docs,identities,queryVector,vectors,encodedTexts,stillCurrent}){ if(!result||typeof result!=='object'||scoreEvidenceRecords.has(result)||typeof query!=='string'||!query.trim()||typeof scopeId!=='string'||!scopeId||modelFingerprint!==scoreEvidenceModel||result.modelFingerprint!==scoreEvidenceModel||!Array.isArray(docs)||!Array.isArray(identities)||identities.length!==docs.length||!docs.every(t=>typeof t==='string')||!Array.isArray(vectors)||vectors.length!==docs.length||!Array.isArray(encodedTexts)||encodedTexts.length!==docs.length||encodedTexts.some((t,n)=>vectors[n]===null?t!==null:typeof t!=='string')||!Array.isArray(result.scores)||result.scores.length!==docs.length||!scoreEvidenceVector(queryVector))throw scoreEvidenceInvalid();
  const scores=vectors.map((v,n)=>{if(v===null){if(result.scores[n]!==null)throw scoreEvidenceInvalid();return null;}if(!scoreEvidenceVector(v))throw scoreEvidenceInvalid();const value=scoreEvidenceCosine(queryVector,v);if(!Number.isFinite(value)||!Number.isFinite(result.scores[n])||Math.abs(value-result.scores[n])>1e-12)throw scoreEvidenceInvalid();return result.scores[n];});
- scoreEvidenceRecords.set(result,Object.freeze({query,scopeId,modelFingerprint,docs:docs.slice(),identities:identities.map(scoreEvidenceIdentity),scores,encodedTexts:encodedTexts.slice(),referenceMean,stillCurrent}));return result;
+ scoreEvidenceRecords.set(result,Object.freeze({query,scopeId,modelFingerprint,docs:docs.slice(),identities:identities.map(scoreEvidenceIdentity),scores,encodedTexts:encodedTexts.slice(),stillCurrent}));return result;
 }
-function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scoreEvidenceRecords.get(result);if(!p||!p.stillCurrent()||p.query!==query||p.scopeId!==scopeId||p.modelFingerprint!==modelFingerprint||result.modelFingerprint!==p.modelFingerprint||!Array.isArray(result.scores)||result.scores.length!==p.scores.length||p.scores.some((v,n)=>result.scores[n]!==v))throw scoreEvidenceInvalid();return {docs:p.docs.slice(),identities:p.identities.slice(),scores:p.scores.slice(),encodedTexts:p.encodedTexts.slice(),...(p.referenceMean===undefined?{}:{referenceMean:p.referenceMean})};}
+function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scoreEvidenceRecords.get(result);if(!p||!p.stillCurrent()||p.query!==query||p.scopeId!==scopeId||p.modelFingerprint!==modelFingerprint||result.modelFingerprint!==p.modelFingerprint||!Array.isArray(result.scores)||result.scores.length!==p.scores.length||p.scores.some((v,n)=>result.scores[n]!==v))throw scoreEvidenceInvalid();return {docs:p.docs.slice(),identities:p.identities.slice(),scores:p.scores.slice(),encodedTexts:p.encodedTexts.slice()};}
   const searchPolicy=Object.freeze({id:'explicit-scalar-search-v1',modelId:'synthetic-scalar-model',minScore:0.85,structuredIdentifiers:true,purpose:'search-relevance',automatic:null});
   function structuredIdMatches(identifierText) {
     const normalized=String(identifierText).normalize('NFKC').toLowerCase(),matches=[];
@@ -61062,8 +61146,8 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
     // fits even while another scope/model is being warmed.
     const codecProof=typeof SemanticRuntimeTransportProof!=='undefined'?SemanticRuntimeTransportProof:null;
     const documentLimit=Math.max(4096,Math.min(16384,options.documentLimit||8192)),queryLimit=128;
-    const documents=new Map(),queries=new Map();let cacheGeneration=0,codecToken=null,sourceReserveMs=0;
-    const clear=()=>{cacheGeneration++;sourceReserveMs=0;documents.clear();queries.clear();};
+    const documents=new Map(),queries=new Map();let cacheGeneration=0,codecToken=null;
+    const clear=()=>{cacheGeneration++;documents.clear();queries.clear();};
     // 151 阶段 4A(150 S14):删除一条会话只忘掉它自己的文档向量(调用方在 score 时按行给 owners),查询向量与别的会话不动。
     const forget=owner=>{if(typeof owner!=='string'||!owner)return;for(const [k,row]of documents)if(row.owner===owner)documents.delete(k);};
     if(typeof runtime?.registerCache==='function')runtime.registerCache(clear);
@@ -61088,7 +61172,7 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
     const vector=value=>Array.isArray(value)&&value.length>0&&value.length<=8192&&value.every(Number.isFinite)&&value.some(n=>n!==0);
     const get=(map,k)=>{const v=map.get(k);if(v){map.delete(k);map.set(k,v);}return v;};
     function put(map,k,v,limit){const owned=v.slice();map.delete(k);map.set(k,owned);while(map.size>limit)map.delete(map.keys().next().value);return owned;}
-    async function score(query,docs,{scopeId,signal,deadlineMs=1000,waitForCompletion=false,deadline:outerDeadline=Infinity,progressDeadline,identities=[],documentCacheIdentities=identities,owners=[],maxEncodeDocuments=128,purpose='search',resolveTexts,beforeEncode,prepareCachedSources,policyContext,stored,documentScopeId,sessionReference=false}={}) {
+    async function score(query,docs,{scopeId,signal,deadlineMs=1000,waitForCompletion=false,deadline:outerDeadline=Infinity,identities=[],documentCacheIdentities=identities,owners=[],maxEncodeDocuments=128,purpose='search',resolveTexts,beforeEncode,policyContext,documentScopeId}={}) {
       // 152 L2: document vectors may live in a shared scope (memory headers are the same text in every session).
       // The cache key still contains the exact identity and text, so only a caller holding that text can hit it.
       // Query vectors, score evidence and the admission request stay bound to the per-request scopeId.
@@ -61100,17 +61184,13 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
       // Individual encodes still use the resident worker's failure watchdog.
       const waitForSend = waitForCompletion && (purpose === 'rerank' || purpose === 'search');
       const deadline=waitForSend ? outerDeadline : Math.min(Date.now()+Math.max(1,Math.min(1000,deadlineMs)),Number.isFinite(outerDeadline)?outerDeadline:Infinity);
-      // The caller may reserve a bounded window for a slow first fragment or
-      // an admitted native batch. New batches still use the ordinary slice.
-      let finishDeadline=Number.isFinite(progressDeadline)
-        ? Math.max(deadline,Math.min(deadline+2000,progressDeadline)) : deadline;
       const descriptor=await runtime.prepare({scopeId,signal,deadline,...(waitForSend ? {budgetMs:250} : {})});
       if(beforeEncode)await beforeEncode();
       if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;
       if(generation!==cacheGeneration)return empty('unavailable');
       // 150 号文 S18:先看 descriptor 再看期限。冷模型加载期 prepare 往往正好耗尽期限,修前先判期限就把「加载中」报成 timeout。
       if(!descriptor?.available){if(['disabled','unavailable','timeout','overloaded'].includes(descriptor?.reason))return empty(['loading','warming'].includes(descriptor.state)?'loading':descriptor.reason);throw Error('semantic.prepare_failed');}
-      if(Date.now()>=finishDeadline)return empty('timeout');
+      if(Date.now()>=deadline)return empty('timeout');
       // Codec/startup readiness does not qualify a new retrieval policy. Keep
       // the explicit Gemma2 backend unavailable to consumers until its complete
       // K1/identifier/weak-evidence policy is connected across all entry points.
@@ -61128,35 +61208,11 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
       }
       const qkey=key(scopeId,model,['query',query]),keys=docs.map((text,n)=>key(docScope,model,['document',documentCacheIdentities[n],text]));
       let q=get(queries,qkey),status='ready';const cachedDocuments=keys.map(k=>get(documents,k)||null),vectors=cachedDocuments.map(row=>row?.vector||null),encodedTexts=cachedDocuments.map(row=>row?.encodedText??null);
-      // 151 阶段 4A(150 S14):调用方的持久向量(按模型指纹 + 片段来源 identity 落盘,后台编码)。读盘途中缓存被清(撤权、换模型)就当没读到。
-      // 152 L4:Gemma 的分数证据要绑原文(encodedTexts)。持久层存的是原文片段的 sha256;这里经 resolveTexts(调用方的来源回读与回验)
-      // 取回原文,摘要相符才把向量连同原文放进缓存行,与现场编码出的行同形。取不到、摘要不符、超期的行照常现场编码。
-      if(typeof stored==='function'&&vectors.some(v=>!v)){const lookup=await stored(model);if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;if(generation!==cacheGeneration)return empty('unavailable');
-        if(typeof lookup==='function'&&descriptor.modelId!=='embeddinggemma-2-text-q4'){for(let n=0;n<vectors.length;n++)if(!vectors[n]){const v=lookup(n);if(v&&v.length>0&&v.length<=8192)vectors[n]=v;}}
-        else if(typeof lookup==='function'&&typeof resolveTexts==='function'){
-          const pending=[];for(let n=0;n<vectors.length;n++)if(!vectors[n]){const row=lookup(n);if(row&&typeof row.digest==='string'&&row.vector&&row.vector.length===768)pending.push([n,row]);}
-          const backfillUntil=finishDeadline-(q?0:minimumBudget('query',1,false,[query])+50);
-          for(let at=0;at<pending.length&&Date.now()<backfillUntil;at+=128){
-            const chunk=pending.slice(at,at+128),texts=await resolveTexts(chunk.map(([n])=>n),{signal,deadline:finishDeadline});
-            if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;if(generation!==cacheGeneration)return empty('unavailable');
-            if(!Array.isArray(texts)||texts.length!==chunk.length||texts.some(text=>text!==null&&typeof text!=='string'))throw Error('semantic.invalid_source');
-            chunk.forEach(([n,row],i)=>{const text=texts[i];if(typeof text!=='string'||!text.length||text.length>8192||crypto.createHash('sha256').update(text).digest('hex')!==row.digest)return;
-              const v=Array.from(row.vector);if(!vector(v))return;const cachedRow={vector:v,encodedText:text,owner:typeof owners[n]==='string'?owners[n]:null};
-              vectors[n]=v.slice();encodedTexts[n]=text;cachedDocuments[n]=cachedRow;documents.delete(keys[n]);documents.set(keys[n],{...cachedRow,vector:v.slice()});while(documents.size>documentLimit)documents.delete(documents.keys().next().value);});
-          }
-        }}
-      // If one measured encode exceeds the usual grace, reserve its measured
-      // cost for this request. The source owner keeps time for final validation.
       const needsDocuments=cachedDocuments.some(row=>!row);
       // Automatic header admission requires complete coverage. Spending a query slot
       // on a known miss only delays prewarming and other sessions' ready queries.
       if (waitForSend && maxEncodeDocuments === 0 && needsDocuments && docScope === 'memory-headers') {
         return { ...empty('partial'), coverage:{ cached:cachedDocuments.filter(Boolean).length, total:docs.length, complete:false } };
-      }
-      if(finishDeadline>deadline && (!q||needsDocuments)){
-        const singleCost=(q?0:minimumBudget('query',1,false,[query]))+
-          (needsDocuments?sourceReserveMs+minimumBudget('document',1):0);
-        finishDeadline=Math.min(progressDeadline,deadline+Math.max(2000,singleCost));
       }
       async function encode(texts,role){
         if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;
@@ -61171,22 +61227,18 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
         texts=texts.slice(0,encodedCount);
         const warmSendQuery=role==='query' && waitForSend && maxEncodeDocuments===0 && !needsDocuments && !!requestCodecToken;
         const minimumBudgetMs=minimumBudget(role,texts.length,warmSendQuery,role==='query'?texts:undefined);
-        if(finishDeadline-Date.now()<minimumBudgetMs)return {ok:false,reason:'timeout'};
-        const encodeOptions={role,scopeId:role==='document'?docScope:scopeId,signal,deadline:finishDeadline,minimumBudgetMs,beforeEncode,...(role==='query'?{priority:'query'}:{})};
+        if(deadline-Date.now()<minimumBudgetMs)return {ok:false,reason:'timeout'};
+        const encodeOptions={role,scopeId:role==='document'?docScope:scopeId,signal,deadline,minimumBudgetMs,beforeEncode,...(role==='query'?{priority:'query'}:{})};
         if(waitForSend)encodeOptions.budgetMs=8000;
-        else if(finishDeadline>deadline)encodeOptions.budgetMs=finishDeadline-Date.now();
         let began=Date.now();
         let result=await runtime.encode(texts,encodeOptions);
-        // A competing batch can occupy the resident worker beyond the normal
-        // 200 ms retry window. Back off within the same absolute reservation.
-        const extended=finishDeadline>deadline;
-        for(let tries=0;result?.reason==='overloaded'&&(waitForSend||tries<(extended?24:8))&&typeof setTimeout==='function';tries++){
+        for(let tries=0;result?.reason==='overloaded'&&(waitForSend||tries<8)&&typeof setTimeout==='function';tries++){
           // A paused runtime (soft-timeout breaker) says how long the pause lasts: wait it out only if it ends within
           // this reservation, otherwise give up now instead of polling until the send deadline.
           // A few ms of slack: a timer may fire a hair early by Date.now() and find the pause not quite over.
           const pausedMs=Number.isFinite(result.retryAfterMs)&&result.retryAfterMs>0?Math.min(60000,result.retryAfterMs)+5:0;
-          const delayMs=Math.max(pausedMs,(waitForSend||extended)&&tries>=8?100:25);
-          if(finishDeadline-Date.now()<=minimumBudgetMs+delayMs)break;
+          const delayMs=Math.max(pausedMs,waitForSend&&tries>=8?100:25);
+          if(deadline-Date.now()<=minimumBudgetMs+delayMs)break;
           await new Promise(resolve=>setTimeout(resolve,delayMs));
           if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;
           if(beforeEncode)await beforeEncode();
@@ -61199,9 +61251,8 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
         if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;
         if(generation!==cacheGeneration)return {ok:false,reason:'unavailable'};
         const perText=(Date.now()-began)/Math.max(1,texts.length);
-        const costCap=finishDeadline>deadline?5000:250;
-        if(result?.ok)callMsPerText[role]=Math.min(costCap,Math.max(12,callMsPerText[role]*0.6+perText*0.4));
-        else if(result?.reason==='timeout')callMsPerText[role]=Math.min(costCap,Math.max(callMsPerText[role]*1.5,perText));
+        if(result?.ok)callMsPerText[role]=Math.min(250,Math.max(12,callMsPerText[role]*0.6+perText*0.4));
+        else if(result?.reason==='timeout')callMsPerText[role]=Math.min(250,Math.max(callMsPerText[role]*1.5,perText));
         if(!result?.ok){if(['unavailable','disabled','timeout','overloaded'].includes(result?.reason))return result;throw Error('semantic.encode_failed');}
         const validated=descriptor.modelId==='embeddinggemma-2-text-q4'?codecProof.verify(result,{texts,role,scopeId:encodeOptions.scopeId,modelFingerprint:model}):result;
         if(validated.modelFingerprint!==model||!Array.isArray(validated.vectors)||validated.vectors.length!==texts.length||!validated.vectors.every(vector))throw Error('semantic.invalid_vectors');
@@ -61209,19 +61260,8 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
         return {ok:true,modelFingerprint:validated.modelFingerprint,vectors:validated.vectors.map(v=>v.slice()),...(validated.truncated?{truncated:validated.truncated.slice()}:{}),encodedCount};
       }
       if(!q){
-        const encoding=encode([query],'query');
-        let result;
-        if(requestCodecToken&&!needsDocuments&&prepareCachedSources){
-          const [encoded,sources]=await Promise.allSettled([encoding,Promise.resolve().then(prepareCachedSources)]);
-          if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;
-          if(sources.status==='rejected')throw sources.reason;
-          if(encoded.status==='rejected')throw encoded.reason;
-          if(generation!==cacheGeneration)return empty('unavailable');
-          result=encoded.value;
-        }else result=await encoding;
+        const result=await encode([query],'query');
         if(!result.ok)return {...empty(result.reason),modelFingerprint:model};if(result.truncated?.[0])return {...empty('truncated'),modelFingerprint:model};q=put(queries,qkey,result.vectors[0],queryLimit);}
-      // 维度与查询不符的持久向量(同指纹却换了维度只可能是坏件)当作没有,不进打分。
-      for(let n=0;n<vectors.length;n++)if(vectors[n]&&!cachedDocuments[n]&&vectors[n].length!==q.length)vectors[n]=null;
       const missing=[];for(let n=0;n<vectors.length;n++)if(!vectors[n])missing.push(n);
       const budget=Math.max(0,Math.min(128,Math.floor(Number(maxEncodeDocuments)||0)));
       const selected=missing.slice(0,budget);
@@ -61231,15 +61271,8 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
         let batch=selected.slice(offset,offset+count);
         // 151 阶段 2:剩下的预算连一片都编不完时就不再去解析下一批来源(解析要回读会话正文,修前读完才发现编不了,
         // 白白把本次 score 拖过自己的截止)。
-        const admissionDeadline=offset===0?finishDeadline:deadline;
-        if(Date.now()>=admissionDeadline||minimumBudget('document',1)>admissionDeadline-Date.now()){if(beforeEncode)await beforeEncode();status='timeout';break;}
-        const readStarted=Date.now();
-        let texts=typeof resolveTexts==='function'?await resolveTexts(batch,{signal,deadline:finishDeadline}):batch.map(n=>docs[n]);
-        // A source scan may itself consume the whole reservation before any
-        // encode is submitted. Keep its observed cost for the next request.
-        const readMs=Date.now()-readStarted;
-        if(finishDeadline>deadline&&generation===cacheGeneration&&readMs>=100)
-          sourceReserveMs=Math.min(15000,Math.ceil(readMs*1.5));
+        if(Date.now()>=deadline||minimumBudget('document',1)>deadline-Date.now()){if(beforeEncode)await beforeEncode();status='timeout';break;}
+        let texts=typeof resolveTexts==='function'?await resolveTexts(batch,{signal,deadline}):batch.map(n=>docs[n]);
         if(!Array.isArray(texts)||texts.length!==batch.length||texts.some(text=>text!==null&&typeof text!=='string'))throw Error('semantic.invalid_source');
         const usable=batch.map((n,i)=>({n,position:i,text:texts[i]})).filter(item=>typeof item.text==='string'&&item.text.length>0&&item.text.length<=8192);
         if(usable.length<batch.length)status='partial';if(!usable.length){offset+=count;continue;}
@@ -61266,7 +61299,7 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
       const effectiveMinimum=typeof minScore==='number'&&Number.isFinite(minScore)?minScore:0.85;
       const admission=purpose==='search'&&descriptor.modelId===searchPolicy.modelId && Number.isFinite(descriptor.retrievalThresholds?.search)?assessAdmission(query,docs,scores,{complete,minScore:effectiveMinimum}):null;
       const scored={status,scores,modelFingerprint:model,minScore:admission?admission.features.minimumCosine:effectiveMinimum,coverage:{cached,total:docs.length,complete,encoded:cached-(docs.length-missing.length)},...(admission?{admission}:{})};
-      if(descriptor.modelId==='embeddinggemma-2-text-q4')sealScoreEvidence(scored,{query,scopeId,modelFingerprint:model,docs,identities,queryVector:q,vectors,encodedTexts,referenceMean:sessionReference?sessionReferenceMean(q,qn):undefined,stillCurrent:()=>generation===cacheGeneration&&codecProof.snapshot(model)===requestCodecToken});
+      if(descriptor.modelId==='embeddinggemma-2-text-q4')sealScoreEvidence(scored,{query,scopeId,modelFingerprint:model,docs,identities,queryVector:q,vectors,encodedTexts,stillCurrent:()=>generation===cacheGeneration&&codecProof.snapshot(model)===requestCodecToken});
       return scored;
     }
     // 152 L2: encode documents ahead of any query, into the same cache rows score() reads. Nothing is scored or
@@ -61353,12 +61386,6 @@ const numberTypes = [
   [/字数|字符|长度|\blength\b|\bcharacters?\b/, /字节|字符|个字|bytes?|characters?|cm\b|mm\b|厘米|毫米/],
 ];
 const count = new RegExp(value + '\\s*(?:个|位|张|份|件|人|名|台|条|把|本|组|次|项|种|套|只|顶|双|床|瓶|页|扇|天|周|年|分钟?|小时|秒|米|(?:摄氏|华氏)?度|(?!is\\b|are\\b|was\\b|were\\b|of\\b|the\\b|and\\b)[a-z]{2,}\\b)', 'i');
-const attrs = [
-  [/品牌|牌子|\bbrand\b/, /(?:品牌|牌子|\bbrand)\s*(?:名|为|是|叫|is|name|[:=])?\s*[^\s:：=。，,;；]{2,}/],
-  [/厂家|制造商|生产商|\bmanufactur(?:er|ed)\b/, /(?:制造商|生产商|厂家)\s*(?:是|为|[:=])\s*\S+|由.{2,24}(?:制造|生产)|(?:made|manufactured|produced) by\s+[\w\p{L}]+|manufacturer\s*[:=]\s*\S+/u],
-  [/作者|编写者|\bauthor\b|\bwho (?:wrote|drew|composed)/, /(?:作者|编写者)\s*(?:是|为|[:=])\s*\S+|由[\p{Script=Han}]{1,12}(?:编写|执笔|作曲|绘制)|\b[a-z]+ (?:wrote|drew|composed)\b|(?:written|drawn|composed) by\s+\w+|author\s*[:=]\s*\S+/u],
-  [/叫什么名字|姓名|\bwhat is the name\b/, /(?:姓名|名字)\s*(?:叫|是|为|[:=])\s*\S+|名叫\S+|\b(?:named|called)\s+\w+|\bname\s*[:=]\s*\S+/],
-];
 
 // A semantic neighbor may describe the right subject but omit the requested
 // fact. For automatic additions require an observable value for explicit,
@@ -61724,102 +61751,7 @@ const automaticMemoryEvidence = (() => {
   return compile;
 })();
 
-const sessionSearch = (() => {
-// Compare a literal local relation against a multilingual fallback. These features
-// only see original query/source text. Neither language labels nor gold field IDs enter.
-const segment = new Intl.Segmenter('zh', {granularity:'word'});
-const stop = new Set(('which what when where who how many much long is are was were did does do the this that these those of a an by in for to and or with can could would should will after before its at on has have from named name number price cost brand manufacturer author minutes hours days seconds length maximum minimum '+
-  '哪些 哪个 什么 多少 几个 怎么 如何 是否 谁 有的 是 的 有 在 从 对 与 和 后 前 需要 应该 可以 使用 规定 名字 姓名 品牌 价格 费用 几分钟 多少天 分钟 小时 时间 长度 数量 最多 最少').split(/\s+/));
-const negative = /(?:并非|不是|并不|不能|未曾|未被|不含|不得|不再|没有|未获|禁止|除外|\b(?:no|not|never|neither|without|except|prohibited)\b|n['’]t\b)/i;
-function words(text) {
-  return [...segment.segment(normalize(text))].filter(part=>part.isWordLike).map(part=>part.segment)
-    .filter(word=>!stop.has(word) && !/^\d+$/.test(word) && (word.length>1 || /[\p{Script=Han}]/u.test(word)));
-}
-function relation(question) {
-  const q = normalize(question);
-  const phrase = q.match(/\bhow many (.+?)(?=\s+(?:are|were|is|was|do|does|did|can|could|will|may|have|has|before|after|until|per|for|in|on|fit|need|require)\b|[?？]|$)/)?.[1]
-    || q.match(/(?:多少|几)(?:个|张|位|名|条|台|组|份|件|本|辆|棵|枚|套|顶|双|床|瓶|页|扇)([^，。！？?]{1,14})/)?.[1];
-  // An explicit quoted name or a capitalized name inside a sentence anchors the subject.
-  const quoted = [...question.matchAll(/[“「《"]([^”」》"]{2,48})[”」》"]/g)].map(m=>normalize(m[1]));
-  const names = [...question.matchAll(/\b[A-Z][a-z]{2,}(?:[ -][A-Z][a-z]{2,})*\b/g)]
-    .filter(m=>m.index>0 && !/^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)s?$/.test(m[0])
-      && !Object.hasOwn(languageNames, normalize(m[0]))).map(m=>normalize(m[0]));
-  return {han:/\p{Script=Han}/u.test(q), negative:negative.test(q), topic:words(q),
-    target: phrase ? words(phrase) : [], names:[...new Set([...quoted,...names])]};
-}
-function requirements(query) {
-  const q = normalize(query);
-  const wantsNumber = /多少|几[个位张名人天小分秒行顶双床瓶页扇]|(?:最多|最少).*(?:几|多少)|\bhow (?:many|much|long)\b|\b(?:maximum|minimum) (?:length|number|size)\b/.test(q);
-  const asksMeasurement = /(?:什么|是多少|几何|\bwhat(?:'s| is| are)\b).*(?:价格|费用|时长|长度|\b(?:price|cost|length|duration)\b)|(?:价格|费用|时长|长度).*(?:多少|几何)/.test(q);
-  const numeric = wantsNumber || asksMeasurement;
-  const unit = numeric && numberTypes.find(([ask]) => ask.test(q));
-  const number = !numeric ? null : unit ? new RegExp(value + '\\s*(?:' + unit[1].source.replace(/\\b/g, '') + ')(?![a-z])', 'i')
-    : /\bhow long\b/iu.test(q) ? new RegExp(count.source+'|'+implicitDuration.source,'iu') : count;
-  const currency = /价格|费用|多少钱|\bhow much (?:is|was|are|were)\b|\b(?:price|cost)\b/.test(q) && numeric;
-  const numberPattern = currency ? new RegExp('(?:' + number.source + '|[$€£￥¥]\\s*' + value + ')', 'i') : number;
-  return {relation:relation(query), ids:codes(q), number:numberPattern, attrs:attrs.filter(([ask]) => ask.test(q)).map(([, evidence]) => evidence)};
-}
-function supported(need, clause) {
-  const text = normalize(clause);
-  const hasEvidence = part => {
-    const present = need.ids.length ? codes(part) : [];
-    return need.ids.every(id => present.includes(id)) && (!need.number || need.number.test(part))
-      && need.attrs.every(pattern => pattern.test(part));
-  };
-  const r = need.relation;
-  const answers = part => need.evidence({description:part});
-  if (!(need.number || need.attrs.length || r.names.length || r.negative)) return hasEvidence(text) && answers(clause);
-  const parts = clause.split(/[,，、]|(?:然而|而是|但(?:是)?|而非)|\b(?:but|whereas|rather than|instead of)\b/iu);
-  return parts.some(original => {
-    const part = normalize(original);
-    if (!hasEvidence(part) || negative.test(part) !== r.negative || !r.names.every(name => part.includes(name))) return false;
-    // A translated count noun normally has no literal overlap. The model
-    // has already nominated this window. Keep its typed value, IDs, names
-    // and polarity mandatory in the same visible clause.
-    const translated = r.han ? !/\p{Script=Han}/u.test(part) && /[a-z]{2}/u.test(part) : /\p{Script=Han}/u.test(part);
-    return (translated || (r.target.every(term => part.includes(term))
-      && (need.ids.length || r.names.length || r.target.length || r.topic.some(term => part.includes(term))))) && answers(original);
-  });
-}
-function supportsSnippet(need, text) {
-  const clauses = [...text.matchAll(/[^。！？!?;；\n.]+(?:\.(?=\d)[^。！？!?;；\n.]*)*/gu)].map(m => ({start:m.index,end:m.index+m[0].length,text:m[0]}));
-
-  for (let start = 0; start < text.length; start += 80) {
-    const end = start + 96;
-
-    for (const clause of clauses) {
-      let left = Math.max(start, clause.start);
-      let right = Math.min(end, clause.end);
-      if (left >= right) continue;
-      // A clipped Latin identifier or numeral cannot prove a shorter, different one.
-      const token = /[a-z0-9_-]/i;
-      if (left > 0 && token.test(text.charAt(left-1))) while (left < right && token.test(text.charAt(left))) left++;
-      if (right < text.length && token.test(text.charAt(right))) while (right > left && token.test(text.charAt(right-1))) right--;
-      if (left < right && supported(need,text.slice(left,right))) return true;
-    }
-
-    if (end >= text.length) break;
-  }
-  return false;
-}
-  return Object.freeze({
-    id:'embeddinggemma2-session-question-k10-dev-v5', limit:10,
-    hasSnippetConstraint(query) {
-      // Broaden recall for explicit questions, while keeping keyword searches on the original path.
-      const text = query.trim();
-      if (/[?？][”’」』"']?$/.test(text) ||
-          /(?:为什么|为何|怎么|如何|什么|谁|哪里|哪儿|哪些|哪个|哪种|何时|几时|多久|多少|是否|能否)|[吗么呢]$/.test(text) ||
-          /^(?:who|whom|whose|what|which|where|when|why|how)\b/i.test(text) ||
-          /^(?:can|could|would|should|do|does|did|is|are|was|were|will|has|have)\s+(?:i|we|you|they|he|she|it|the|my|our|your|this|that|these|those)\b/i.test(text)) return true;
-      const need = requirements(query);
-      return Boolean(need.ids.length || need.number || need.attrs.length || need.relation.names.length || need.relation.negative);
-    },
-    rank:(score,count)=>score - .02 * Math.log(Math.max(1,count)),
-    accepts:query=>{ const need={...requirements(query),evidence:automaticMemoryEvidence(query)}; return snippet=>supportsSnippet(need,snippet); }
-  });
-})();
-
-function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvidence, explicitMemory = false, sessionFields = false, sessionReference = false, partialLexicalFields = false }) {
+function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvidence, explicitMemory = false }) {
   if(typeof readScoreEvidence!=='function')throw TypeError('semantic.scorer_reader_required');
   const issuedDecisions = new WeakMap();
   if ([identify, normalize, terms].some(value => typeof value !== 'function')) throw TypeError('composite.host_invalid');
@@ -61890,32 +61822,14 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
     const globalComplete = poolComplete === true && !sourceUnknown && scores.every((score, index) => eligible[index] === false || Number.isFinite(score));
     for(let i=0;i<eligible.length;i++)if(eligible[i]===false)accepted[i]=false;
     if(globalComplete)accepted.fill(false);
-    // A lexical hit names a particular field. Its best window is known once
-    // every eligible window of that field has a score and the source pool is intact.
-    const allowFieldRanking = partialLexicalFields && poolComplete && !sourceUnknown;
-    const incompleteFields = new Set();
-    if (!globalComplete && allowFieldRanking) {
-      rows.forEach((row, index) => {
-        if (eligible[index] && !Number.isFinite(scores[index])) incompleteFields.add(row.fieldKey);
-      });
-    }
-    const order = globalComplete || allowFieldRanking ? scores.map((score, index) => ({ score, index })).filter(item => eligible[item.index] === true && !incompleteFields.has(rows[item.index].fieldKey))
+    const order = globalComplete ? scores.map((score, index) => ({ score, index })).filter(item => eligible[item.index] === true)
       .sort((a, b) => b.score - a.score || rows[a.index].order.localeCompare(rows[b.index].order) || a.index - b.index) : [];
     const bestByField = new Map();
     for (const item of order) {
       const field = rows[item.index].fieldKey;
       if (!bestByField.has(field)) bestByField.set(field, item);
     }
-    let nominees = order.slice(0, CONTRACT.topK);
-    // Additional fields only help when the projected snippet can disqualify an unrelated field.
-    const expandSession = sessionFields && sessionSearch.hasSnippetConstraint(query);
-    if (globalComplete && expandSession) {
-      const counts = new Map();
-      for (const row of rows) counts.set(row.fieldKey, (counts.get(row.fieldKey) || 0) + 1);
-      const rank = item => sessionSearch.rank(item.score, counts.get(rows[item.index].fieldKey));
-      nominees = [...bestByField.values()].filter(item => item.score >= CONTRACT.threshold)
-        .sort((a,b)=>rank(b)-rank(a)).slice(0,sessionSearch.limit);
-    }
+    const nominees = order.slice(0, CONTRACT.topK);
     const selected = globalComplete ? nominees.map(item=>item.index) : [], work = new Map(), requiredWork = [], strongEvidence = [];
     function* evidence(index, wholeField, role, lexicalKey = null) {
       let source = yield* resolved(index, wholeField);
@@ -61981,27 +61895,19 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
     if (!Array.isArray(verified.results) || verified.results.length !== items.length) throw Error('composite.verifier_shape');
     yield verify({ phase: 'finish', index: null, source: null });
     const finished = globalComplete && !sourceUnknown && verified.coverage?.complete === true && Date.now() < deadline;
-    const useReference = finished && expandSession && sessionReference;
-    let minimumWindowScore = CONTRACT.threshold;
-    if (useReference && evidenceReads.size) {
-      const reference = evidenceReads.values().next().value.referenceMean;
-      if (!Number.isFinite(reference) || [...evidenceReads.values()].some(proof => proof.referenceMean !== reference))
-        throw Error('semantic.reference_evidence_invalid');
-      minimumWindowScore = Math.max(CONTRACT.threshold, reference + .07);
-    }
     for (let n = 0; n < items.length; n++) {
       const result = verified.results[n];
       if (![true, false, null].includes(result.accepted)) throw Error('composite.verdict_invalid');
       // The host's accepted value must implement this precise frozen policy.
       if (result.accepted !== null && (typeof result.score !== 'number' || !Number.isFinite(result.score) || result.accepted !== (result.score >= CONTRACT.threshold))) throw Error('composite.policy_mismatch');
-      const admitted = result.accepted === true ? result.score >= minimumWindowScore : result.accepted;
+      const admitted = result.accepted === true ? result.score >= CONTRACT.threshold : result.accepted;
       for (const use of items[n].uses) {
         if (use.role === 'semantic') accepted[use.index] = admitted;
         if (use.lexicalKey !== null) { lexicalDecisions.set(use.lexicalKey, admitted); if (admitted === true) lexicalWindowIndices.set(use.lexicalKey, use.index); }
         if (use.metadataKey !== null) { metadataDecisions.set(use.metadataKey, admitted); if (admitted === true) metadataWindowIndices.set(use.metadataKey, use.index); }
       }
     }
-    const policyId=expandSession?sessionSearch.id+(useReference?'-reference-v1':''):explicitMemory?'embeddinggemma2-memory-distinct-k3-cos070-v1':CONTRACT.id;
+    const policyId=explicitMemory?'embeddinggemma2-memory-distinct-k3-cos070-v1':CONTRACT.id;
     const decision=Object.freeze({policyId:literalCodes.length?policyId+'-literal-v1':policyId,purpose:'search-relevance',answerability:'not-assessed',complete:finished,status:finished?'evaluated':'partial',
       counts:Object.freeze({candidates:rows.length,eligible:eligible.filter(x=>x===true).length,excludedIdentifiers:eligible.filter(x=>x===false).length,selected:selected.length,weakWindows:lexicalWindowIndices.size,metadataWindows:metadataWindowIndices.size})});
     issuedDecisions.set(decision,{context,validatePool:()=>{windowContext.assertPool(rows);for(const result of evidenceReads.keys())readScoreEvidence(result,{query,scopeId,modelFingerprint});},semanticAccepted:accepted.slice(),weakAccepted:new Map(lexicalDecisions),metadataAccepted:new Map(metadataDecisions),
@@ -62011,7 +61917,7 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
   const lookup=(decision,context)=>{const stored=issuedDecisions.get(decision);if(!stored||stored.context!==context)throw Error('semantic.policy_context_invalid');stored.validatePool();return stored;};
   return Object.freeze({ evaluate,contract:CONTRACT,dispose:(decision,context)=>{const stored=issuedDecisions.get(decision);if(!stored||stored.context!==context)throw Error('semantic.policy_context_invalid');issuedDecisions.delete(decision);},decisions:(decision,context)=>{const stored=lookup(decision,context);return {semanticAccepted:stored.semanticAccepted.slice(),weakAccepted:new Map(stored.weakAccepted),metadataAccepted:new Map(stored.metadataAccepted),weakWindowIndices:new Map(stored.weakWindowIndices),metadataWindowIndices:new Map(stored.metadataWindowIndices),globalSelectedIndices:stored.globalSelectedIndices.slice(),globalCoarseComplete:stored.globalCoarseComplete};} });
 }
-return {CONTRACT,sessionSearch,automaticMemoryEvidence,createSemanticCoarsePolicy:options=>createSemanticCoarsePolicy({...options,readScoreEvidence})};
+return {CONTRACT,automaticMemoryEvidence,createSemanticCoarsePolicy:options=>createSemanticCoarsePolicy({...options,readScoreEvidence})};
 
 })();
 const SemanticAdmissionRequest = (() => {
@@ -101363,11 +101269,12 @@ const CORE_TOOL_HANDLERS = {
         const turnKey=providerTurnQuotaKey(session);if(!observationRecallQuotaTake(sessionId,turnKey))return {ok:false,error:'quota_exceeded',message:`observation_recall quota exhausted for this turn (${OBSERVATION_RECALL_QUOTA})`};
         const raw=Number(args.maxChars),maxChars=Number.isFinite(raw)?Math.min(8000,Math.max(1000,Math.round(raw))):4000;
         const result=await searchObservationSnapshots(session,query,ctx,maxChars),messages=await observationCommittedMessages(session,ctx,{query,maxChars});
-        const indexed=await SessionFullTextHooks.withObservation(ctx,()=>SessionFullTextHooks.search(query,1)),reference=indexed.results.find(hit=>hit.reference?.session?.id===sessionId&&hit.reference?.source==='content'&&Number.isSafeInteger(hit.reference?.messageOrdinal))?.reference;
+        // 字面出处优先(这一回合刚问的那句不算);没有才取意思最近的一段,它还要过下面 observationCommittedMessages 自己的核对。
+        const skipTurn=Number(ctx.turnSeq??session.turnSeq),indexed=await SessionFullTextHooks.withObservation(ctx,async()=>{const words=await SessionFullTextHooks.search(query,1,{skipTurn});if(words.results.some(hit=>hit.reference))return words;const near=await SessionFullTextHooks.related(query,1,{minimum:0.7,skipTurn,literalToo:true});return {...words,results:near.results,meaning:near.state==='ready'&&near.count?.prepared===near.count?.sessions?'ready':'partial'};}),reference=indexed.results.find(hit=>hit.reference?.session?.id===sessionId&&hit.reference?.source==='content'&&Number.isSafeInteger(hit.reference?.messageOrdinal))?.reference;
         const indexedMessage=reference?await observationCommittedMessages(session,ctx,{query,maxChars,ordinal:reference.messageOrdinal}):null,used=_recallQuota.get(sessionId)?.get(turnKey)||0;
         const candidates=[],seen=new Set();let candidateChars=2,budgetTruncated=false;for(const candidate of [...result.candidates,...messages.candidates,...(indexedMessage?.candidates||[])].sort((a,b)=>b.rankScore-a.rankScore)){const key=observationCandidateKey.get(candidate)||candidate.messageRef||candidate.rawRef;if(seen.has(key))continue;seen.add(key);const size=JSON.stringify(candidate).length+(candidates.length?1:0);if(candidates.length>=8||candidateChars+size>maxChars){budgetTruncated=true;continue;}candidates.push(candidate);candidateChars+=size;}
         if(indexedMessage&&observationResultChecks.has(indexedMessage))await observationResultChecks.get(indexedMessage)();if(observationResultChecks.has(messages))await observationResultChecks.get(messages)();if(observationResultChecks.has(result))await observationResultChecks.get(result)();if(observationResultFinal.has(indexedMessage))observationResultFinal.get(indexedMessage)();if(observationResultFinal.has(messages))observationResultFinal.get(messages)();
-        return {ok:true,...result,candidates,messageCoverage:messages.coverage,messageSemantic:messages.semantic,messageIndexCoverage:{...indexed.coverage,semantic:indexed.semantic?.coverage||'partial',selection:'one-session-one-citation',complete:false,reason:indexed.reason==='deadline'?'deadline':indexed.coverage?.phase==='disabled'?'index-disabled':indexed.coverage?.pendingSessions?'index-pending':'one-citation-limit'},budget:{callsRemaining:Math.max(0,OBSERVATION_RECALL_QUOTA-used),maxChars,candidateChars,truncated:budgetTruncated}};
+        return {ok:true,...result,candidates,messageCoverage:messages.coverage,messageSemantic:messages.semantic,messageIndexCoverage:{...indexed.coverage,semantic:indexed.meaning==='ready'?'complete':'partial',selection:'one-session-one-citation',complete:false,reason:indexed.reason==='deadline'?'deadline':indexed.coverage?.phase==='disabled'?'index-disabled':indexed.coverage?.pendingSessions?'index-pending':'one-citation-limit'},budget:{callsRemaining:Math.max(0,OBSERVATION_RECALL_QUOTA-used),maxChars,candidateChars,truncated:budgetTruncated}};
       }
       if(args?.messageRef!==undefined){
         if(args.rawRef!==undefined||args.query!==undefined||args.sessionId!==undefined||!session||!observationMainReadAllowed(ctx)||safeSessionId(sessionId)!==sessionId)return {ok:false,error:'invalid_ref',message:'messageRef requires the current main session and excludes query, rawRef, and sessionId'};
@@ -113732,7 +113639,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
     // 150 P6:列表与 GET 单会话走同一套 display 还原(各行在自己那条会话的 scope 里还原;无代号的行原样)。
     return send(res, json({ ok: true, sessions: await PrivacyGateway.displayLabels(await listSessions()) }));
   }
-  // 113b: 会话内容搜索。GET /api/sessions/search?q=&limit=
+  // 113b: 会话内容搜索。GET /api/sessions/search?q=&limit=&preview=1&from=
+  // 只给字面命中(含「有其中一部分词」的提示行 some),模型不参与;from 是上一发的 next:时间到了没搜完时从那里接着搜。
   // 必须排在下面那条 pathname.startsWith('/api/sessions/') 的通配分支【之前】，
   // 否则 'search' 会被当成会话 id 拿去查。
   if (req.method === 'GET' && pathname === '/api/sessions/search') {
@@ -113745,8 +113653,11 @@ async function handleSessionApiRoutes(req, res, pathname) {
       return send(res, apiFailure('session_search.disabled', {}, 'session search index is disabled', 200));
     }
     const params = new URL(req.url, 'http://x').searchParams;
+    // 「可能相关」一组自己一发(part=related):按意思最近的几段,逐条复核后才给;它慢、失败或没有,都碰不到字面命中那一组。
+    if (params.get('part') === 'related') return SessionFullTextHooks.settledRelated(() => SessionFullTextHooks.withUI(req, res, params.get('project'), async () =>
+      SessionFullTextHooks.emitUI(await SessionFullTextHooks.related(params.get('q') || '', params.get('limit')), value => send(res, json(value)))));
     const outcome = await SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withUI(req, res, params.get('project'), work, limits), async () => {
-      const result = await SessionFullTextHooks.withSearchTotals(() => searchSessionsByContent(params.get('q') || '', params.get('limit'), { preview: params.get('preview') === '1' }));
+      const result = await SessionFullTextHooks.withSearchTotals(() => searchSessionsByContent(params.get('q') || '', params.get('limit'), { preview: params.get('preview') === '1', from: params.get('from') }));
       return SessionFullTextHooks.emitUI(result, value => send(res, json(value)));
     }, params.get('q') || '', { filter: params.get('project') });
     return outcome?.code === 'threads_search.busy' ? send(res, apiFailure('session_search.source_changed', {}, outcome.error, 409)) : outcome;
@@ -120171,37 +120082,19 @@ async function stewardImplThreadsSearch(args, ctx, config) {
   const q = String(args.q || '').trim();
   const limit = stewardClampInt(args.limit, 1, STEWARD_SEARCH_LIMIT_MAX, STEWARD_SEARCH_LIMIT_DEFAULT);
   const includeClosed = args.includeClosed === true;   // 116-2e:把已收工的速查线程也算进来
-  let scope = sessionSearchScope(sessionSearchIndexEnabled(config));
+  const scope = sessionSearchScope(sessionSearchIndexEnabled(config));
   if (!q) return { ok: true, query: '', results: [], indexed: 0, scope, reason: 'query_empty' };
   // 第二轮工具走查(F8):13f 的描述一直写「太短(少于 2 字)返回空结果并给 reason」,实现却放行了 1 个字
   // (走词法兜底,于是 q:'x' 满屏命中)。与经典壳 GET /api/sessions/search(13d)同一个下限、同一个 reason 码。
   if (q.length < SESSION_SEARCH_MIN_QUERY) return { ok: true, query: q, results: [], indexed: 0, scope, reason: 'query_too_short' };
-  let ranked = [];        // [{ id, score }]
-  let indexed = 0;
-  let degraded = '';let coverage=null,lexicalPreview=false,pendingSessions=0;const matches=new Map(),sourceBoundMethod=typeof SessionFullTextHooks.usesSourceBoundMethod==='function'&&SessionFullTextHooks.usesSourceBoundMethod();
-  if (sessionSearchIndexEnabled(config)||sourceBoundMethod) {
-    // 内容索引在:直接用 113b 的核心函数(GET /api/sessions/search 背后那一个)。
-    const found = await searchSessionsByContent(q, Math.min(STEWARD_SEARCH_LIMIT_MAX, limit + 10),{previewIfLarge:true});
-    if (found && Array.isArray(found.results)) {
-      pendingSessions = sessionSearchIndexEnabled(config) ? Number(found.coverage?.pendingSessions) || 0 : 0;
-      if (found.reason === 'deadline' || !found.results.length && (found.lexicalPreview === true && !found.coverage?.complete || pendingSessions > 2)) return /* 正在写的那一两条总是没进索引 */ SessionFullTextHooks.finish(stewardForeignProjection(stewardSearchTimedOut(q, found)));
-      indexed = Number(found.indexed) || 0;coverage=found.coverage;scope=found.scope;lexicalPreview=found.lexicalPreview===true;for(const match of found.results)matches.set(match.id,match);
-      ranked = found.results.map(row => ({ id: row.id, score: Number(row.score) || 0 }));
-    } else throw Object.assign(Error('session_search.result_invalid'),{code:'session_search.result_invalid'});
-    if(!sessionSearchIndexEnabled(config))degraded='index_disabled';
-  } else degraded = 'index_disabled';
+  // 113b 的核心函数(GET /api/sessions/search 背后那一个)。索引关着时它只比标题、摘要和文件夹(不读正文)。
+  const found = await searchSessionsByContent(q, Math.min(STEWARD_SEARCH_LIMIT_MAX, limit + 10), { previewIfLarge: true });
+  if (!found || !Array.isArray(found.results)) throw Object.assign(Error('session_search.result_invalid'), { code: 'session_search.result_invalid' });
+  const indexOn = sessionSearchIndexEnabled(config), pendingSessions = indexOn ? Number(found.coverage?.pendingSessions) || 0 : 0, lexicalPreview = found.lexicalPreview === true;
+  if (found.reason === 'deadline' || !found.results.length && (lexicalPreview && !found.coverage?.complete || pendingSessions > 2 || found.next || found.coverage?.unsearchedSessions || found.coverage?.cutShort)) return /* 正在写的那一两条总是没进索引 */ SessionFullTextHooks.finish(stewardForeignProjection(stewardSearchTimedOut(q, found)));
   const metas = await SessionFullTextHooks.metadata();
   const byId = new Map(metas.map(meta => [meta.id, meta]));
   const relations = threadRelationsIndex(metas);
-  if (!ranked.length && !sessionSearchIndexEnabled(config)&&!sourceBoundMethod) {
-    // 退化词法:只看标题与摘要(不读正文),命中即按更新时间排序 —— 索引关着时仍然能找到线程。
-    const needle = q.toLowerCase();
-    ranked = metas
-      .filter(meta => (String(meta.title || '') + ' ' + String(meta.summary || '') + ' ' + String(meta.recentUserRequest && meta.recentUserRequest.text || '')).toLowerCase().includes(needle))
-      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
-      .map(meta => ({ id: meta.id, score: 0 }));
-    if (!degraded) degraded = 'lexical_fallback';
-  }
 
   const index = await getPretenderProjectionIndex().catch(() => null);
   const slices = new Map(((index && index.sessions) || []).map(row => [row.sessionId, row]));
@@ -120215,17 +120108,18 @@ async function stewardImplThreadsSearch(args, ctx, config) {
     return missionTitles.get(missionId);
   };
   const results = [];
+  let passedOver = 0;   // 命中了但不该列的(自己这条、已收工的速查):总数里也不算
   const knownForNames = stewardKnownWorkspaces(config);   // W7:结果行带工作区名字,整次调用只算一次清单
-  for (const row of ranked) {
+  for (const row of found.results) {
     if (results.length >= limit) break;
-    if (row.id === ctx?.session?.id) continue;   // 找的是「其它聊天」:发起搜索的这条自己不算命中
+    if (row.id === ctx?.session?.id) { passedOver++; continue; }   // 找的是「其它聊天」:发起搜索的这条自己不算命中
     const head = await stewardReadSessionHead(row.id);
     const rawKind = stewardRawKind(head);
     if (rawKind === 'steward') continue;                       // §11.3:管家自己的会话永不出现在结果里
     // 116-2e(§11.1 第 2 项):已收工的速查线程默认不出现 —— 它答完那一句就没用了,留在结果里
     // 只会挤掉真正的任务线程。includeClosed:true 可以要回来(用户问「刚才那条速查说了啥」)。
-    if (!includeClosed && stewardQuickClosed(head)) continue;
-    const meta = byId.get(row.id) || {};const publicMeta=await SessionFullTextHooks.publicMetadata(row.id);const publicHead=sourceBoundMethod?{...publicMeta,threadBrief:publicMeta.brief||null}:{...head,...publicMeta,threadBrief:publicMeta.brief||null};
+    if (!includeClosed && stewardQuickClosed(head)) { passedOver++; continue; }
+    const meta = byId.get(row.id) || {};const publicMeta=await SessionFullTextHooks.publicMetadata(row.id);const publicHead={...publicMeta,threadBrief:publicMeta.brief||null};
     const slice = slices.get(row.id) || null;
     const card = slice ? overlayMissionCard(slice) : null;
     // 116-3 P1-5:兜底判据从「非 mission 即 quick_ask」改成「只有管家自己开的速查线程才是 quick_ask」。
@@ -120241,7 +120135,7 @@ async function stewardImplThreadsSearch(args, ctx, config) {
         ? deriveStewardThreadState({ kind: 'quick_ask', factsUnknown: true })
         : deriveStewardThreadState({ kind: 'mission' }));
     const missionId = (slice && slice.missionId) || (head && sessionMissionId(head)) || row.id;
-    const wsName = stewardWorkspaceNameOf(sourceBoundMethod?publicMeta.cwd:meta.cwd || (head && head.cwd), config, knownForNames);
+    const wsName = stewardWorkspaceNameOf(publicMeta.cwd, config, knownForNames);
     const recentUserRequest = stewardRecentUserRequest(publicHead);
     results.push(stewardSearchRowForModel({
       sessionId: row.id,
@@ -120259,12 +120153,42 @@ async function stewardImplThreadsSearch(args, ctx, config) {
       lastAssistantText: stewardClipSay(PrivacyGateway.legacyLabelGuard(publicMeta.summary || '', SESSION_AUTO_SUMMARY_CHARS)),
       ...(recentUserRequest ? { recentUserRequest } : {}),
       updatedAt: String(meta.updatedAt || (head && head.updatedAt) || ''),
-      score: Number(row.score) || 0,...(matches.get(row.id)?.reference?{reference:matches.get(row.id).reference,snippet:matches.get(row.id).snippet}:{}),
+      score: Number(row.score) || 0, ...(row.reference ? { reference: row.reference, snippet: row.snippet } : {}),
       // W7:它在哪个工作区里(已知工作区的名字;不在任何一个里给末段名)。只加字段,缺 cwd 时不出现。
       ...(wsName ? { workspace: wsName.name } : {}),
     }));
   }
-  return SessionFullTextHooks.finish(stewardForeignProjection({ok:true,query:q,results,indexed,scope,...(coverage?{coverage}:{}),...(lexicalPreview||pendingSessions>2?{...(lexicalPreview?{lexicalPreview:true}:{}),partial:true,reason:'index_preparing',note:lexicalPreview?'索引还在后台准备，这次只比了标题和摘要。没有要找的就过几秒用同样的关键词再搜一次。':'索引还在后台准备，还有 '+pendingSessions+' 条聊天没搜到。没有要找的就过几秒用同样的关键词再搜一次。'}:{}),...(degraded?{degraded}:{})}));
+  const some = [];   // 只有其中一部分词的:不是命中,由 13g 并进 related
+  for (const row of found.some || []) {
+    if (some.length >= STEWARD_SEARCH_RELATED_MAX) break;
+    const head = row.id === ctx?.session?.id ? null : await stewardReadSessionHead(row.id);
+    if (head && (includeClosed || !stewardQuickClosed(head))) some.push(stewardRelatedRowForModel(row, await SessionFullTextHooks.publicMetadata(row.id), config, knownForNames));
+  }
+  // 命中比给出的多就把总数说出来;没搜完(索引还在建、时间到了)不能当成「没有」。
+  const total = Number.isSafeInteger(found.total) ? Math.max(results.length, found.total - passedOver) : results.length, cut = Boolean(found.next || found.coverage?.unsearchedSessions), unread = cut ? found.coverage?.unsearchedSessions || 1 : pendingSessions > 2 ? pendingSessions : 0;
+  const note = lexicalPreview ? '索引还在后台准备，这次只比了标题和摘要。没有要找的就过几秒用同样的关键词再搜一次。'
+    : cut ? '时间到了，还有 ' + unread + ' 条较早的聊天没搜到。没有要找的就换更具体的词。'
+      : unread ? '索引还在后台准备，还有 ' + unread + ' 条聊天没搜到。没有要找的就过几秒用同样的关键词再搜一次。' : '';
+  return SessionFullTextHooks.finish(stewardForeignProjection({ ok: true, query: q, results, ...(total > results.length ? { total } : {}), ...(some.length ? { some } : {}), indexed: Number(found.indexed) || 0, scope: found.scope, coverage: found.coverage,
+    ...(note ? { ...(lexicalPreview ? { lexicalPreview: true } : {}), partial: true, reason: cut && !lexicalPreview ? 'time' : 'index_preparing', note } : {}), ...(indexOn ? {} : { degraded: 'index_disabled' }) }));
+}
+
+// 意思相近的几条,另列一份、标明没人核对过。字面命中的(literal)不重复;一行只留够用来决定「要不要打开看」的字。
+const STEWARD_SEARCH_RELATED_MAX = 5;
+function stewardRelatedRowForModel(row, publicMeta, config, knownForNames) {
+  const wsName = stewardWorkspaceNameOf(publicMeta.cwd, config, knownForNames), { turnSeq, messageId } = row.reference || {};
+  return { sessionId: row.id, title: stewardThreadDisplayTitle({ ...publicMeta, threadBrief: publicMeta.brief || null }, config), updatedAt: String(publicMeta.updatedAt || ''),
+    ...(wsName ? { workspace: wsName.name } : {}), match: row.match, snippet: row.snippet, ...(row.reference ? { turnSeq, messageId } : {}) };
+}
+async function stewardImplThreadsRelated(args, ctx, config, literal) {
+  const q = String(args.q || '').trim(), listed = new Set([ctx?.session?.id, ...literal.map(row => row.sessionId)]), knownForNames = stewardKnownWorkspaces(config);
+  const accepts = async id => {
+    const head = listed.has(id) ? null : await stewardReadSessionHead(id);
+    return !!head && stewardRawKind(head) !== 'steward' && (args.includeClosed === true || !stewardQuickClosed(head));
+  };
+  const near = await SessionFullTextHooks.related(q, literal.length >= 3 ? 3 : STEWARD_SEARCH_RELATED_MAX, { accepts, signal: ctx?.signal }), rows = [];
+  for (const row of near.results) rows.push(stewardRelatedRowForModel(row, await SessionFullTextHooks.publicMetadata(row.id), config, knownForNames));
+  return SessionFullTextHooks.finish(stewardForeignProjection({ ok: true, rows, state: near.state, ...(near.count ? { count: near.count } : {}) }));
 }
 
 // 3) steward_thread_status —— 五态优先取投影 card,没有则按 mission-state.js 同一判据在服务端派生。
@@ -124053,7 +123977,7 @@ function stewardToolHandler(toolName, impl) {
         return await stewardDirectLaunch(toolName, clean, turnCtx, () => impl(clean, turnCtx, config));
       }
       if (toolName === 'steward_thread_read' || toolName === 'steward_threads_search') stewardMarkTurnReadThreads(turnCtx);
-      return toolName==='steward_threads_search' ? await threadSearchByWords(clean, turnCtx, args => SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(turnCtx,toolName,null,work,limits), () => SessionFullTextHooks.withSearchTotals(() => impl(args,turnCtx,config)), args.q, { signal: turnCtx?.signal, own: turnCtx?.session?.id })) : await impl(clean, turnCtx, config);
+      return toolName === 'steward_threads_search' ? await threadSearchTool(toolName, clean, turnCtx) : await impl(clean, turnCtx, config);
     } catch (error) {
       if (String(error && error.code || '').startsWith('work_data')) return stewardFail(error.code, error.code);
       if (error && error.code === 'external_channel.control_revoked') return stewardFail(error.code, 'external owner authorization was revoked');
@@ -124225,6 +124149,27 @@ async function threadSearchByWords(args, ctx, search) {
       : 'No chat holds all the words; these hold some of them (see matchedWords).' };
 }
 
+// 两个搜索工具:先是含这些词的聊天,再另列几条意思相近的(related),标明没人核对过。字面那一份做完了才去问第二份,
+// 第二份慢、失败或没有,都不影响第一份。没有字面命中时说清按意思搜到了哪一步,免得把「还没准备好」当成「没有」。
+async function threadSearchTool(tool, args, ctx) {
+  const open = work => SessionFullTextHooks.withModel(ctx, tool, null, work);
+  const found = await threadSearchByWords(args, ctx, one => SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(ctx, tool, null, work, limits),
+    () => SessionFullTextHooks.withSearchTotals(async () => stewardImplThreadsSearch(one, ctx, await readConfig())), one && one.q, { signal: ctx?.signal, own: ctx?.session?.id }));
+  if (!found || found.ok !== true || !Array.isArray(found.results) || /^query_/.test(found.reason || '')) return found;
+  const { some = [], whole, ...literal } = found, listed = new Set(literal.results.map(row => row.sessionId));
+  let near = { rows: [], state: 'unavailable' };
+  try { near = await SessionFullTextHooks.settledRelated(() => open(async () => stewardImplThreadsRelated(args, ctx, await readConfig(), literal.results)), { signal: ctx?.signal }); }
+  catch (error) {
+    if (ctx?.signal?.aborted || /\.(destination_changed|destination_invalid|tool_denied|model_scope_required)$/.test(String(error?.code))) throw error;
+    logEvent({ kind: 'thread_search_related_failed', code: String(error?.code || error?.message || error).slice(0, 80) });
+  }
+  const related = SessionFullTextHooks.mix(near.rows, some.filter(row => !listed.has(row.sessionId)), literal.results.length >= 3 ? 3 : 5, row => row.sessionId);
+  const unready = !literal.results.length && { loading: '按意思搜索的模型还在加载。', timeout: '按意思搜索这次没来得及。', unavailable: '按意思搜索现在用不了。', off: '按意思搜索已在设置里关掉。' }[near.state] || '';
+  const half = near.count && near.count.prepared < near.count.sessions ? '按意思搜索只准备好了 ' + near.count.prepared + '/' + near.count.sessions + ' 条聊天。' : '';
+  return { ...literal, ...(related.length ? { related, relatedNote: 'related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。' } : {}),
+    ...(unready || half ? { relatedState: unready || half } : {}) };
+}
+
 // 这条对话用 thread_read 读过哪些别的聊天、读到第几回合。对方后来又往下说了,下一回合开头提醒一句 ——
 // 修前 B 照 A 定的规则干活,A 改了规则,B 毫不知情地继续用旧的。只提醒,不替它重读;每次变化只说一次。
 const THREAD_READS_MAX = 12;
@@ -124256,8 +124201,7 @@ async function noteChangedThreadReads(session) {
 Object.assign(StewardHooks, {
   relatedThreads: threadRelatedThreads,
   relationsIndex: threadRelationsIndex,
-  threadHistorySearch: (args, ctx) => threadSearchByWords(args, ctx, args => SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(ctx,'threads_search',null,work,limits),
-    () => SessionFullTextHooks.withSearchTotals(async()=>stewardImplThreadsSearch({ includeClosed: true, ...args },ctx,await readConfig())), args?.q, { signal: ctx?.signal, own: ctx?.session?.id })),
+  threadHistorySearch: (args, ctx) => threadSearchTool('threads_search', { includeClosed: true, ...args }, ctx),
   threadBatchProposal:(args,ctx)=>prepareModelThreadBatch(args,ctx,false),
   stewardThreadBatchProposal: stewardToolHandler('steward_threads_batch_propose', stewardImplThreadBatchProposal),
   noteChangedThreadReads,
@@ -149122,6 +149066,150 @@ if(typeof WorkDataMaintenanceRuntimeHooks!=='undefined'){
   });
 }
 
+// The numbers behind the second group of the conversation search, 「可能相关」: how a passage is kept, and how conversations are
+// ranked by it. Only arithmetic lives here. Who may see a row, and whether its text still stands there, is decided in 13ap and
+// 13as before anything leaves. Nothing here says that a passage answers a question: it only says how near it is.
+//
+// A passage is 96 characters of a message (13ap semanticWindows). The model gives 768 numbers for it; the first 384 are kept, one
+// byte each. On the development questions that found as many right conversations as the full form, and takes a seventh of the
+// space (document 153). One file per conversation, vectors.json: 3.2.1 and older read the new form as "none" and write their own.
+const SessionPassages = ((c) => {
+  const DIMS = 384, SCHEMA = 4, KEY_BYTES = 32;
+  // The newest passages, about one million characters of one conversation. 8 MB is what every other reader of the file expects:
+  // the change-over of encrypted data (01x), the full copy (01ab), and 3.2.1 after a step back.
+  const PASSAGES_PER_SESSION = 13000, FILE_BYTES = 8 * 1024 * 1024, MEMORY_BYTES = 160 * 1024 * 1024, IDLE_MS = 10 * 60 * 1000;
+  // Both chosen on the development questions (document 153). The model puts texts of the same language about 0.03 nearer to each
+  // other, whatever they say. Below the floor nothing is shown: among 8,600 passages, three of four questions about something
+  // that is not there then stay without an answer, and nine of ten English questions still find their Chinese passage.
+  const OTHER_LANGUAGE = 0.03, FLOOR = 0.735;
+  const ENGLISH = 1, HEAD = 2;                         // bits of the mark of a passage
+  const NO_PLACE = 0xffffffff;                         // name and summary stand in no message
+  const HEX = /^[a-f0-9]{64}$/;
+  const hash = value => c.createHash('sha256').update(value).digest('hex');
+
+  function markOf(text, head = false) {
+    let han = 0, latin = 0;
+    for (const char of text) { if (/\p{Script=Han}/u.test(char)) han++; else if (/[A-Za-z]/.test(char)) latin++; }
+    return (han * 2 >= latin ? 0 : ENGLISH) | (head ? HEAD : 0);
+  }
+  // The largest number becomes 127. The length is taken from the rounded numbers, so that every passage is compared alike.
+  function compress(vector) {
+    const dims = Math.min(DIMS, vector.length), codes = new Int8Array(dims); let top = 0;
+    for (let n = 0; n < dims; n++) top = Math.max(top, Math.abs(vector[n]));
+    if (!(top > 0) || !Number.isFinite(top)) return null;
+    for (let n = 0; n < dims; n++) codes[n] = Math.round(vector[n] / top * 127);
+    return codes;
+  }
+  function question(vector) {
+    const out = Float32Array.from(vector.slice(0, DIMS)); let sum = 0;
+    for (const value of out) sum += value * value;
+    const length = Math.sqrt(sum); if (!(length > 0)) return null;
+    for (let n = 0; n < out.length; n++) out[n] /= length;
+    return out;
+  }
+  // Name and summary as they count for the search. A name that stands in both places counts once.
+  const headTexts = meta => [...new Map([['title', meta?.title], ['brief.title', meta?.brief?.title], ['summary', meta?.summary], ['brief.gist', meta?.brief?.gist]]
+    .filter(([, text]) => typeof text === 'string' && text.trim().length > 1).map(([field, text]) => [text, [field, text.slice(0, 8192)]])).values()];
+  // rows: [{ key, sha, mark, place, codes }], the newest first. place: which message.
+  // basis: digest of the stored rows of the conversation that this file was prepared from. complete holds for exactly those.
+  function pack(rows, { sessionId, space, basis, complete }) {
+    const dims = rows[0]?.codes.length || DIMS, codes = Buffer.alloc(rows.length * dims), keys = Buffer.alloc(rows.length * KEY_BYTES), texts = Buffer.alloc(rows.length * KEY_BYTES), marks = Buffer.alloc(rows.length), places = Buffer.alloc(rows.length * 4);
+    rows.forEach((row, n) => {
+      codes.set(new Uint8Array(row.codes.buffer, row.codes.byteOffset, dims), n * dims);
+      keys.write(row.key, n * KEY_BYTES, 'hex'); texts.write(row.sha, n * KEY_BYTES, 'hex'); marks[n] = row.mark; places.writeUInt32LE(row.place, n * 4);
+    });
+    return { schema: SCHEMA, sessionId, space, basis, complete: complete === true, dims, count: rows.length,
+      keys: keys.toString('base64'), texts: texts.toString('base64'), marks: marks.toString('base64'), places: places.toString('base64'), codes: codes.toString('base64') };
+  }
+  function unpack(value, sessionId, space) {
+    if (!value || value.schema !== SCHEMA || value.sessionId !== sessionId || value.space !== space || !HEX.test(value.basis || '')
+      || !Number.isSafeInteger(value.dims) || value.dims < 1 || value.dims > DIMS || !Number.isSafeInteger(value.count) || value.count < 0 || value.count > PASSAGES_PER_SESSION) return null;
+    const field = (name, size) => { const bytes = typeof value[name] === 'string' ? Buffer.from(value[name], 'base64') : null; return bytes && bytes.length === value.count * size ? bytes : null; };
+    const keys = field('keys', KEY_BYTES), texts = field('texts', KEY_BYTES), marks = field('marks', 1), where = field('places', 4), raw = field('codes', value.dims);
+    if (!keys || !texts || !marks || !where || !raw) return null;
+    // Buffers of this size share one block of memory with others: numbers that stay get memory of their own.
+    const codes = new Int8Array(raw.length); codes.set(new Int8Array(raw.buffer, raw.byteOffset, raw.length));
+    const lengths = new Float32Array(value.count);
+    for (let n = 0; n < value.count; n++) { let sum = 0; for (let k = n * value.dims, end = k + value.dims; k < end; k++) sum += codes[k] * codes[k]; lengths[n] = Math.sqrt(sum) || 1; }
+    return { space, basis: value.basis, complete: value.complete === true, dims: value.dims, count: value.count, codes, lengths, keys: Uint8Array.from(keys), texts: Uint8Array.from(texts), marks: Uint8Array.from(marks), places: Uint32Array.from({ length: value.count }, (_, n) => where.readUInt32LE(n * 4)) };
+  }
+  const hexAt = (bytes, n) => Buffer.from(bytes.buffer, bytes.byteOffset + n * KEY_BYTES, KEY_BYTES).toString('hex');
+  const rowsOf = entry => Array.from({ length: entry.count }, (_, n) => ({ key: hexAt(entry.keys, n), sha: hexAt(entry.texts, n), mark: entry.marks[n], place: entry.places[n], codes: entry.codes.slice(n * entry.dims, (n + 1) * entry.dims) }));
+  // 3.1 and 3.2 kept 768 decimal numbers per passage. They took hours to compute, so they are rounded and not thrown away.
+  // Without the digest of its text a passage cannot be proved later: such files of early previews start again.
+  function rowsOfOldFile(value, sessionId, space) {
+    if (!value || value.schema !== 3 || value.sessionId !== sessionId || value.space !== space || value.dims !== 768 || !value.entries || typeof value.entries !== 'object' || !value.texts || typeof value.texts !== 'object') return [];
+    const out = [];
+    for (const [key, text] of Object.entries(value.entries)) {
+      const sha = value.texts[key]; if (!HEX.test(key) || !HEX.test(sha || '') || typeof text !== 'string') continue;
+      const bytes = Buffer.from(text, 'base64'); if (bytes.length !== 768 * 4) continue;
+      const codes = compress(Array.from({ length: DIMS }, (_, n) => bytes.readFloatLE(n * 4))); if (codes) out.push({ key, sha, mark: 0, place: 0, codes });   // mark and place are set again when the conversation is prepared
+    }
+    return out;
+  }
+
+  // What is in memory. read(sid) gives the file of a conversation or null. The caller asks for the newest conversations first:
+  // when the space is used up, the later ones are read again for every search.
+  function store({ read, setTimer, clearTimer }) {
+    const kept = new Map(); let bytes = 0, generation = 0, timer = null;
+    const sizeOf = entry => entry.count * (entry.dims + 2 * KEY_BYTES + 9) + 512;
+    const drop = sid => { const entry = kept.get(sid); if (entry) { kept.delete(sid); bytes -= sizeOf(entry); } }, evict = sid => { generation++; drop(sid); };
+    const clear = () => { generation++; kept.clear(); bytes = 0; if (timer !== null) clearTimer?.(timer); timer = null; };
+    const used = () => { if (!setTimer) return; if (timer !== null) clearTimer?.(timer); timer = setTimer(() => { timer = null; clear(); }, IDLE_MS); timer?.unref?.(); };
+    function put(sid, entry) { drop(sid); if (!entry || bytes + sizeOf(entry) > MEMORY_BYTES) return; kept.set(sid, entry); bytes += sizeOf(entry); if (timer === null) used(); }
+    // keep false: the preparation in the background goes through the whole library and must not fill the memory with it.
+    async function load(sid, space, keep = true) {
+      const known = kept.get(sid); if (known && known.space === space) return known;
+      const started = generation, entry = unpack(await read(sid), sid, space);
+      if (keep && started === generation && entry) put(sid, entry);   // cleared or deleted meanwhile: what was read serves this once and is not kept
+      return entry;
+    }
+    return { load, put, evict, clear, used, has: (sid, space) => kept.get(sid)?.space === space, size: () => kept.size, bytes: () => bytes };
+  }
+
+  // The nearest passages of one conversation, best first, with what the ranking of conversations goes by.
+  function nearest(entry, asked, mark, wanted = 3) {
+    const { codes, lengths, marks, dims, count } = entry; if (asked.length !== dims || !count) return null;
+    const best = []; let name = null;   // the name of a conversation counts for its place; to show, a passage of its text is better
+    for (let n = 0, at = 0; n < count; n++, at += dims) {
+      let dot = 0; for (let k = 0; k < dims; k++) dot += asked[k] * codes[at + k];
+      const value = dot / lengths[n] + ((marks[n] & ENGLISH) === (mark & ENGLISH) ? 0 : OTHER_LANGUAGE);
+      if (marks[n] & HEAD) { if (!name || value > name.value) name = { n, value }; continue; }
+      if (best.length < wanted || value > best[best.length - 1].value) { best.push({ n, value }); best.sort((a, b) => b.value - a.value); if (best.length > wanted) best.pop(); }
+    }
+    return { best, name, value: Math.max(best[0]?.value ?? -1, name?.value ?? -1) };
+  }
+
+  // The question as numbers, or why there are none: off, loading, unavailable, timeout.
+  async function ask(encoder, query, { scopeId, signal, deadline, guard }) {
+    const waiting = new Set(['loading', 'warming', 'cold', 'starting', 'preparing']);
+    const described = await encoder.prepare({ scopeId, signal, deadline, budgetMs: 250 }); await guard();
+    const stateOf = value => value?.reason === 'disabled' ? 'off' : waiting.has(value?.state) ? 'loading' : ['timeout', 'overloaded'].includes(value?.reason) ? 'timeout' : 'unavailable';
+    if (described?.available !== true) return { state: stateOf(described) };
+    if (described.modelId === 'embeddinggemma-2-text-q4' && described.policyReady !== true) return { state: 'unavailable' };
+    const model = described.modelFingerprint, minimumBudgetMs = Math.max(1, encoder.estimateEncodingBudget?.('query', 1, [query]) || 1);
+    const options = { role: 'query', priority: 'query', scopeId, signal, deadline, budgetMs: Math.max(1, deadline - Date.now()), minimumBudgetMs, beforeEncode: guard };
+    let result = await encoder.encode([query], options); await guard();
+    if (!result?.ok) return { state: stateOf(result) };
+    if (described.modelId === 'embeddinggemma-2-text-q4') result = SemanticRuntimeTransportProof.verify(result, { texts: [query], role: 'query', scopeId, modelFingerprint: model });
+    if (result.modelFingerprint !== model || !Array.isArray(result.vectors) || result.vectors.length !== 1 || result.truncated?.[0]) return { state: 'unavailable' };
+    const vector = question(result.vectors[0]);
+    return vector ? { state: 'ready', vector, model } : { state: 'unavailable' };
+  }
+  // The rows of the second group: near by meaning, and with some of the typed words. One of each in turn, meaning first, so
+  // that neither can push the other out: a name that was typed right counts little for the model. The page does the same (public/js/session-search-state.js mixRelated).
+  function mix(near, some, limit, idOf = row => row.id) {
+    const out = [], seen = new Set(), lists = [near.slice(), some.slice()];
+    for (let turn = 0; out.length < limit && (lists[0].length || lists[1].length); turn++) {
+      const row = lists[turn % 2].shift() || null; if (!row || seen.has(idOf(row))) continue;
+      seen.add(idOf(row)); out.push(row);
+    }
+    return out;
+  }
+
+  return Object.freeze({ mix, DIMS, PASSAGES_PER_SESSION, FILE_BYTES, MEMORY_BYTES, HEAD, NO_PLACE, hash, headTexts, markOf, compress, pack, unpack, rowsOf, rowsOfOldFile, hexAt, store, nearest, ask, question, FLOOR });
+})(require('node:crypto'));
+
 // Complete message-source shards; source authority and disclosure remain with
 // the existing session/storage/privacy owners. No embeddings or corpus sampling.
 const SessionFullTextIndex = ((io,p,c) => {
@@ -149130,10 +149218,11 @@ const SessionFullTextIndex = ((io,p,c) => {
   const FORMAT=3,SCHEMA=1,CHARS=4096,OVERLAP=256,SHARD_BYTES=256*1024,MANIFEST_BYTES=4*1024*1024;
   const PREPARE_SLICE_MS=1500;
   // 151 阶段 4A(150 S6/S7/S14/U5):后台增量建索引、持久向量、短查询语义噪声。
-  const VECTOR_FILE='vectors.json',VECTOR_SCHEMA=2,VECTOR_BYTES=8*1024*1024,VECTOR_ENTRIES=3584,VECTOR_MEMORY_BYTES=96*1024*1024,SEMANTIC_ROWS=4096,SEMANTIC_ROWS_PERSISTED=32768;
-  const SHORT_QUERY_GRAPHEMES=4,SHORT_QUERY_SEMANTIC_MIN=0.7;
+  const VECTOR_FILE='vectors.json',VECTOR_BYTES=SessionPassages.FILE_BYTES;
+  // Fresh numbers are written after this many passages or this much time, not after every slice: the file of a long
+  // conversation is large and is written as a whole.
+  const VECTOR_WRITE_PASSAGES=256,VECTOR_WRITE_MS=60000;
   const BACKGROUND_SLICE_MS=200,BACKGROUND_GAP_MS=40,BACKGROUND_BUSY_RETRY_MS=300,BACKGROUND_SESSION_BUDGET_MS=30000,BACKGROUND_MAX_BUDGET_MS=240000,BACKGROUND_SKIP_RETRY_MS=60000,BACKGROUND_ENCODE_BATCH=8,BACKGROUND_SCOPE='session-index-background',BACKGROUND_QUIET_MS=1500,BACKGROUND_MAX_YIELDS=2,BACKGROUND_BUSY_SLICE_EVERY_MS=3000,BACKGROUND_ENCODE_BATCH_MS=150,BACKGROUND_ENCODE_GAP_MS=50,BACKGROUND_BUSY_YIELD_MS=25;
-  const LITTLE_ENDIAN=require('node:os').endianness()==='LE';
   // 4A 复审 F1:后台计时器在模块加载时(不在任何请求里)取的异步上下文里排,不继承排它那一刻的请求 AsyncLocalStorage
   // (观察回忆请求开着时 restrictedCatalog 只给 [exactSid],带进后台会把别的会话当「已删」清掉)。
   const BACKGROUND_ROOT=new (require('node:async_hooks').AsyncResource)('session-fulltext-background');
@@ -149333,17 +149422,13 @@ const SessionFullTextIndex = ((io,p,c) => {
   // 持久向量的键:会话 + 消息序号 + 来源字段 + 消息内容修订(整行摘要)+ 窗口坐标与窗口摘要。消息没变就复用(重建索引换
   // generation/epoch 不作废),消息一变 contentRevision 就变;模型指纹另记在文件里,换模型整份不用。
   const windowVectorKey=(sid,ordinal,source,revision,canonicalStart,at,start,end,windowHash)=>hash(JSON.stringify(['fulltext-window-v1',sid,ordinal,source,revision,canonicalStart,at,start,end,windowHash]));
-  function packVector(vector){const value=Float32Array.from(vector);return Buffer.from(value.buffer,value.byteOffset,value.byteLength).toString('base64');}
-  function unpackVector(text,dims){if(typeof text!=='string')return null;const bytes=Buffer.from(text,'base64');if(bytes.length!==dims*4)return null;const out=new Float32Array(dims);
-    if(LITTLE_ENDIAN)new Uint8Array(out.buffer).set(bytes);else for(let n=0;n<dims;n++)out[n]=bytes.readFloatLE(n*4);let nonzero=false;for(let n=0;n<dims;n++){if(!Number.isFinite(out[n]))return null;if(out[n]!==0)nonzero=true;}return nonzero?out:null;}
   // 150 S5(2D 复审 F3):撤销、暂停、进出维护、写入策略变化时清空两份切片缓存(本模块与 06h9),已删或已改策略的会话明文
   // 不留在堆里;关闭索引后没人再调切片,条目由 unref 定时清扫在闲置期满后清掉。
   const clearCanonicalCaches=()=>{clearSliceCache();if(typeof SemanticOriginalWindows!=='undefined'&&typeof SemanticOriginalWindows.clearSliceCache==='function')SemanticOriginalWindows.clearSliceCache();};
   let canonicalCachePolicy;
   function create(host){
     if(!host||['validSessionId','root','enabled','writeJson','catalog','epoch','scan','scope','authorize','assertAuthorized','project','assertScope','sourceSequence','noise','terms'].some(name=>typeof host[name]!=='function'))throw fail('host_invalid');
-    const sessionResults=host.resultUnit==='sessions';
-    const semantic=host.semantic||null,searchProofs=new WeakMap();
+    const searchProofs=new WeakMap();
     const canonical=id;const valid=value=>canonical(value)&&host.validSessionId(value)===value;
     const attachmentSource=host.attachmentSource;
     const attachmentField=/^attachments\.(\d+)\.extractedText$/;
@@ -149409,50 +149494,31 @@ const SessionFullTextIndex = ((io,p,c) => {
     async function exclusive(work,yieldIf=null){for(;;){if(yieldIf&&yieldIf())return EXCLUSIVE_YIELDED;if(backgroundCommit){await backgroundCommit;continue;}
         if(readersWaiting>0){await pauseBriefly(1);continue;}if(readers>0){await new Promise(resolve=>{readerWaiters.push(resolve);if(yieldIf)pauseBriefly(25).then(resolve);});continue;}break;}
       let release;backgroundCommit=new Promise(resolve=>{release=resolve;});try{return await work();}finally{backgroundCommit=null;release();}}
-    // 150 S14:向量按会话落盘(<sid>/vectors.json,与 shard 同一个 WorkDataStore 载体,加密档同样密封),进程内按会话缓存解码结果
-    // (LRU,按字节记账)。删会话只清这一条(purge 删整个会话目录);撤销、暂停、维护、运行时缓存失效整表清空,下次按需回读。
-    const vectorStoreEnabled=host.vectors===true,vectorMemory=new Map();let vectorMemoryBytes=0,vectorGeneration=0;
-    const vectorClear=()=>{vectorGeneration++;vectorMemory.clear();vectorMemoryBytes=0;};
-    const vectorEvict=sid=>{const entry=vectorMemory.get(sid);if(!entry)return;vectorMemory.delete(sid);vectorMemoryBytes-=entry.bytes;};
-    const vectorPut=(sid,model,entries)=>{vectorEvict(sid);let bytes=256;for(const vector of entries.values())bytes+=vector.byteLength+176;vectorMemory.set(sid,{model,entries,bytes});vectorMemoryBytes+=bytes;
-      while(vectorMemoryBytes>VECTOR_MEMORY_BYTES&&vectorMemory.size>1)vectorEvict(vectorMemory.keys().next().value);};
-    const vectorGet=(sid,model,key)=>{const entry=vectorMemory.get(sid);if(!entry||entry.model!==model)return null;return entry.entries.get(key)||null;};
-    // 152 L4:落盘向量对应原文片段的 sha256(schema 2)。Gemma 请求只用带摘要、且回读原文后摘要相符的向量。
-    const vectorDigest=(sid,model,key)=>{const entry=vectorMemory.get(sid);if(!entry||entry.model!==model)return null;return entry.entries.texts?.get(key)||null;};
-    const VECTOR_SHAPES=new Set(['dims,entries,model,schema,sessionId','dims,entries,model,schema,sessionId,texts','dims,entries,schema,sessionId,space,texts']);
-    const storageSpace=model=>typeof SemanticRetrieval==='undefined'?null:SemanticRetrieval.vectorSpaceFor?.(model);
-    function decodeVectors(value,sid,model){
-      if(!value||!VECTOR_SHAPES.has(keys(value))||value.sessionId!==sid||!Number.isSafeInteger(value.dims)||value.dims<1||value.dims>8192||!value.entries||typeof value.entries!=='object'||Array.isArray(value.entries))return null;
-      const out=new Map();
-      if(value.schema===3){
-        const space=storageSpace(model);
-        if(!space||value.space!==space||value.dims!==768||!Object.hasOwn(value,'texts'))return null;
-      }else{
-        if(![1,VECTOR_SCHEMA].includes(value.schema)||(value.schema===VECTOR_SCHEMA)!==Object.hasOwn(value,'texts')||typeof value.model!=='string'||!value.model.length||value.model.length>512)return null;
-        if(value.model!==model)return out;
-      }
-      const rows=Object.entries(value.entries);if(rows.length>VECTOR_ENTRIES)return null;
-      for(const [key,text]of rows){if(!HEX.test(key))return null;const vector=unpackVector(text,value.dims);if(!vector)return null;out.set(key,vector);}
-      out.texts=new Map();if(value.schema!==1){if(!value.texts||typeof value.texts!=='object'||Array.isArray(value.texts))return null;for(const [key,sha]of Object.entries(value.texts)){if(!out.has(key)||!HEX.test(sha))return null;out.texts.set(key,sha);}}
-      return out;
-    }
-    // 回读失败(坏件、缺钥匙、被删)一律当「没有向量」:语义只少几个候选,词法与披露不受影响;撤权/暂停照常上抛。
-    async function vectorLoad(sids,model,check=checkPaused){
-      const generation=vectorGeneration,missing=sids.filter(sid=>{const entry=vectorMemory.get(sid);if(entry&&entry.model===model){vectorMemory.delete(sid);vectorMemory.set(sid,entry);return false;}return true;});
-      // 读到一条放一条(调用方按语义期限截断时,已读到的不白读)。
-      const pooled=await orderedPool(missing,async sid=>{check();let entries=null;try{entries=decodeVectors(await read(sid,VECTOR_FILE,VECTOR_BYTES),sid,model);}catch(error){if(error?.code==='session_fulltext.paused')throw error;return null;}check();return {sid,entries:entries||new Map()};},{onSettled:value=>{if(value&&generation===vectorGeneration)vectorPut(value.sid,model,value.entries);}});
-      {const failure=poolFailure(pooled.settled);if(failure)throw failure;}
-    }
+    // 150 S14 / 3.3:每条会话一份 vectors.json(与 shard 同一个 WorkDataStore 载体)。形状、内存账与排名在 13ao;删会话只清这一条,
+    // 撤销、暂停、维护、换模型、关语义整份清空,下次按需回读。读不出(坏件、旧形状)一律当「没有」,由后台重编或换算。
+    const vectorStoreEnabled=host.vectors===true,questions=new Map();
+    const passageFile=async sid=>{try{return await read(sid,VECTOR_FILE,VECTOR_BYTES);}catch(error){if(error?.code==='session_fulltext.paused')throw error;return null;}};
+    const passages=SessionPassages.store({read:passageFile,setTimer:typeof setTimeout==='function'?setTimeout:null,clearTimer:typeof clearTimeout==='function'?clearTimeout:null});
+    const clearPassages=()=>{passages.clear();questions.clear();backgroundState.fresh.clear();};
+    const spaceOf=model=>(typeof SemanticRetrieval==='undefined'?null:SemanticRetrieval.vectorSpaceFor?.(model))||model;
+    const recentFirst=async ids=>typeof host.recentFirst==='function'?host.recentFirst(ids):ids;
     let invalidatesQueued=0;
     async function vectorFileExists(sid){try{return (await io.lstat(pathFor(sid,VECTOR_FILE))).isFile();}catch(error){if(['ENOENT','ENOTDIR'].includes(error?.code))return false;throw error;}}
-    function windowKeysOf(sid,row){const windowHash=digest({text:row.text,ranges:row.ranges}),out=[];for(const {at,next}of semanticWindows(row.text)){const start=rangeAt(row.ranges,at).from,end=rangeAt(row.ranges,next-1).to;out.push(windowVectorKey(sid,row.messageOrdinal,row.source,row.contentRevision,row.canonicalStart,at,start,end,windowHash));}return out;}
+    function* windowsOf(sid,row){const windowHash=digest({text:row.text,ranges:row.ranges});for(const {at,next}of semanticWindows(row.text)){const start=rangeAt(row.ranges,at).from,end=rangeAt(row.ranges,next-1).to;yield {key:windowVectorKey(sid,row.messageOrdinal,row.source,row.contentRevision,row.canonicalStart,at,start,end,windowHash),at,next,start,end};}}
+    // Name and summary of a conversation are passages of their own, with their text as the key.
+    function* headWindows(sid,heads){for(const [field,text]of heads)for(const {at,next}of semanticWindows(text))yield {key:hash(JSON.stringify(['head-window-v1',sid,field,at,next,hash(text)])),field,text:text.slice(at,next)};}
     // 4A 复审 F2:按新一代窗口键裁剪向量文件;读不出(坏件、缺钥匙)就整份删掉,裁空也删。
-    async function pruneVectors(sid,keep,policy){vectorEvict(sid);let value;try{value=await read(sid,VECTOR_FILE,VECTOR_BYTES);}catch(error){if(error?.code==='session_fulltext.paused')throw error;value=undefined;}
-      if(value===null)return;const shaped=!!value&&VECTOR_SHAPES.has(keys(value))&&value.sessionId===sid&&!!value.entries&&typeof value.entries==='object'&&!Array.isArray(value.entries);
-      const kept=shaped?Object.fromEntries(Object.entries(value.entries).filter(([key])=>keep.has(key))):{};
-      if(!shaped||!Object.keys(kept).length){await removeOwned(sid,[VECTOR_FILE]);return;}if(Object.keys(kept).length===Object.keys(value.entries).length)return;
-      const texts=value.texts&&typeof value.texts==='object'&&!Array.isArray(value.texts)?{texts:Object.fromEntries(Object.entries(value.texts).filter(([key])=>Object.hasOwn(kept,key)))}:{};
-      await write(sid,VECTOR_FILE,{...value,entries:kept,...texts},VECTOR_BYTES,policy);}
+    async function pruneVectors(sid,keep,policy){
+      // The text is new, so the conversation is not prepared any more. Remembered, not written: a text index must not fail over the numbers.
+      passages.evict(sid);backgroundState.fresh.delete(sid);backgroundState.encoded.set(sid,{tries:1});let value;try{value=await read(sid,VECTOR_FILE,VECTOR_BYTES);}catch(error){if(error?.code==='session_fulltext.paused')throw error;value=undefined;}
+      if(value===null)return;const entry=SessionPassages.unpack(value,sid,value?.space),rows=entry?SessionPassages.rowsOf(entry):SessionPassages.rowsOfOldFile(value,sid,value?.space);
+      // What was said in a message that is gone or has changed must not stay behind as numbers. Name and summary are compared
+      // when the conversation is prepared again.
+      const kept=rows.filter(row=>keep.has(row.key)||row.mark&SessionPassages.HEAD);
+      if(!kept.length){await removeOwned(sid,[VECTOR_FILE]);return;}
+      if(entry&&kept.length===rows.length)return;
+      await write(sid,VECTOR_FILE,SessionPassages.pack(kept,{sessionId:sid,space:value.space,basis:entry?.basis||'0'.repeat(64),complete:false}),VECTOR_BYTES,policy);
+    }
     const beginMutation=()=>{mutationSerial++;mutationActive++;return()=>{mutationActive--;mutationSerial++;};};
     const mutationState=()=>({serial:mutationSerial,active:mutationActive});
     const run=work=>{
@@ -149631,7 +149697,7 @@ const SessionFullTextIndex = ((io,p,c) => {
                 // 4A 三审 (b):后台建索引时宿主在忙(回合/代理在跑),每 8 ms 计算让出 25 ms,主线程只占约四分之一。
                 const paced=options.background&&!backgroundState.urgent&&hostBusy();if(paced)await pauseBriefly(BACKGROUND_BUSY_YIELD_MS);else await new Promise(resolve=>typeof setImmediate==='function'?setImmediate(resolve):resolve());sliceYieldAt=Date.now()+(paced?8:16);}
               check();const entry={sessionId:sid,turnSeq:turn,turnSeqBasis:turnBasis,messageId,messageIdBasis:intrinsic?'intrinsic':'physical-ordinal',contentRevision:revision,chunkOrdinal:chunkOrdinal++,messageOrdinal:ordinal,source:source.field,coordinate:'utf16',start:chunk.start,end:chunk.end,canonicalStart:chunk.canonicalStart,text:chunk.text,ranges:chunk.ranges};
-              if(vectorKeys&&!/^attachments\./.test(entry.source))for(const key of windowKeysOf(sid,entry))vectorKeys.add(key);
+              if(vectorKeys)for(const window of windowsOf(sid,entry))vectorKeys.add(window.key);
               const size=Buffer.byteLength(JSON.stringify(entry));if(bytes+size>SHARD_BYTES-4096||rows.length>=64)await flush();rows.push(entry);bytes+=size;chunks++;
             }
           }
@@ -149667,7 +149733,7 @@ const SessionFullTextIndex = ((io,p,c) => {
     async function rawCoverage(visibility=null,options={}){
       const check=typeof options.check==='function'?options.check:()=>{};check();
       const catalog=await host.catalog();if(!Array.isArray(catalog)||catalog.some(sid=>!valid(sid))||new Set(catalog).size!==catalog.length)throw fail('catalog_invalid');
-      let complete=0,pending=0,attachmentSources=0,unverifiedMessages=0;const pendingIds=options.pendingIds instanceof Set?options.pendingIds:null,markPending=sid=>{pending++;pendingIds?.add(sid);};const visit=async sid=>{check();if(visibility){const already=typeof host.authorizedEpoch==='function'&&host.assertAuthorized(sid,visibility.context,visibility.access)===true;if(!already&&await host.authorize(sid,visibility.context,visibility.access)!==true)return;visibility.seen.add(sid);}check();const sequence=host.sourceSequence(sid),value=options.manifests?.has(sid)&&indexUnchanged(options.mutation)?options.manifests.get(sid):await currentManifest(sid);check();options.observed?.set(sid,value?.generation||null);const reused=options.reuse?.get(sid)||coverageProofs.get(sid),authorized=visibility&&typeof host.authorizedEpoch==='function'?host.authorizedEpoch(sid,visibility.context,visibility.access):null;
+      let complete=0,pending=0,attachmentSources=0,unverifiedMessages=0,unproven=0;const noTime=Object.freeze({});const pendingIds=options.pendingIds instanceof Set?options.pendingIds:null,markPending=sid=>{pending++;pendingIds?.add(sid);};const visit=async sid=>{check();if(visibility){const already=typeof host.authorizedEpoch==='function'&&host.assertAuthorized(sid,visibility.context,visibility.access)===true;if(!already&&await host.authorize(sid,visibility.context,visibility.access)!==true)return;visibility.seen.add(sid);}check();const sequence=host.sourceSequence(sid);/* time ran out before it was read: not asked for its state either */if(options.unread?.has(sid)){visibility?.sequences.set(sid,sequence);return;}const value=options.manifests?.has(sid)&&indexUnchanged(options.mutation)?options.manifests.get(sid):await currentManifest(sid);check();options.observed?.set(sid,value?.generation||null);const reused=options.reuse?.get(sid)||coverageProofs.get(sid),authorized=visibility&&typeof host.authorizedEpoch==='function'?host.authorizedEpoch(sid,visibility.context,visibility.access):null;
       if(value&&compatible(value)&&value.messages===0&&value.attachments===0&&value.chunks===0&&Array.isArray(value.shards)&&value.shards.length===0&&visibility&&typeof host.authorizedEmpty==='function'&&host.authorizedEmpty(sid,visibility.context,visibility.access)===true&&authorized===value.epoch){complete++;}
       else if(value&&compatible(value)&&reused&&value.attachments===0&&reused.generation===value.generation&&reused.epoch===value.epoch&&reused.revision===value.sourceRevision&&reused.sequence===sequence&&authorized===value.epoch){complete++;unverifiedMessages+=reused.unverified;}
       else if(value&&compatible(value)){
@@ -149679,15 +149745,17 @@ const SessionFullTextIndex = ((io,p,c) => {
           if(host.noise(row))return;
           if(inspectSources(row).unverified)unsupported++;
           if(value.attachmentRevision)witness.add(ordinal,await selectedAttachments(attachmentCandidates(row,budget),policy));
-        },{check});
-        if(!proof||sequence!==host.sourceSequence(sid))throw fail('source_changed');
-        if(proof.epoch!==value.epoch)markPending(sid);
+        },{check:()=>{check();if(Date.now()>=(options.proveUntil??Infinity))throw noTime;}}).catch(error=>{if(error!==noTime)throw error;return noTime;});
+        // A search must not lose its hits over this. What was not looked at is counted, and nobody says that everything was.
+        if(proof===noTime){if(await host.epoch(sid)===value.epoch){complete++;unproven++;}else markPending(sid);}
+        else if(!proof||sequence!==host.sourceSequence(sid))throw fail('source_changed');
+        else if(proof.epoch!==value.epoch)markPending(sid);
         else if(proof.revision!==value.sourceRevision)throw fail('source_changed');
         else if(value.attachmentRevision&&(value.attachmentRevision!==witness.finish()||attachmentRetryDue(value)))markPending(sid);
         else{complete++;attachmentSources+=value.attachments-(value.attachmentsIndexed||0);unverifiedMessages+=unsupported;if(value.attachments===0)rememberCoverage(sid,{generation:value.generation,epoch:proof.epoch,revision:proof.revision,sequence,unverified:unsupported});}
       }else markPending(sid);if(visibility){if(sequence!==host.sourceSequence(sid))throw fail('source_changed');visibility.sequences.set(sid,sequence);}};
       check();{const visited=await orderedPool(catalog,visit);const failure=poolFailure(visited.settled,options.timeout);if(failure)throw failure;}
-      return {phase:isPaused()?'paused':building?'building':'idle',sessions:visibility?visibility.seen.size:catalog.length,indexedSessions:complete,pendingSessions:pending,complete:pending===0&&attachmentSources===0&&unverifiedMessages===0,messages:{unverifiedText:unverifiedMessages},attachments:{unverifiedFullText:attachmentSources},coverageUnit:'committed-display-message-sources',fullTextSampling:false,...(backgroundState.started?{background:backgroundStatus()}:{})};
+      return {phase:isPaused()?'paused':building?'building':'idle',sessions:visibility?visibility.seen.size:catalog.length,indexedSessions:complete,pendingSessions:pending,complete:pending===0&&attachmentSources===0&&unverifiedMessages===0&&!unproven,...(unproven?{unprovenSessions:unproven}:{}),messages:{unverifiedText:unverifiedMessages},attachments:{unverifiedFullText:attachmentSources},coverageUnit:'committed-display-message-sources',fullTextSampling:false,...(backgroundState.started?{background:backgroundStatus()}:{})};
     }
     async function coverage(context,options={}){
       const observed=await host.scope(context);if(keys(observed)!=='revision,scopeId'||typeof observed.scopeId!=='string'||!observed.scopeId.length||observed.scopeId.length>160||typeof observed.revision!=='string'||!HEX.test(observed.revision))throw fail('scope_invalid');const access=Object.freeze(clone(observed));
@@ -149741,397 +149809,237 @@ const SessionFullTextIndex = ((io,p,c) => {
     });
     function resetPreparation(scopeId){preparationProgress.delete(scopeId);}
     function preparationComplete(scopeId){return preparationProgress.get(scopeId)?.done===true||backgroundComplete();}
+    async function scopeAccess(context){
+      const observed=await host.scope(context);
+      if(keys(observed)!=='revision,scopeId'||typeof observed.scopeId!=='string'||!observed.scopeId.length||observed.scopeId.length>160||typeof observed.revision!=='string'||!HEX.test(observed.revision))throw fail('scope_invalid');
+      return Object.freeze(clone(observed));
+    }
+    const authorizedNow=async(sid,context,access)=>typeof host.authorizedEpoch==='function'&&host.assertAuthorized(sid,context,access)===true||await host.authorize(sid,context,access)===true;
+    const epochOf=async(sid,context,access)=>typeof host.authorizedEpoch==='function'?host.authorizedEpoch(sid,context,access):host.epoch(sid);
+    const ROW_SOURCE=/^(?:content(?:\.\d+(?:\.text)?)?|blocks\.\d+(?:\.text)?|segments\.\d+\.text|attachments\.\d+\.(?:textPreview|transcript|ocrText|extractedText))$/;
+    // The stored rows of one conversation, each checked. false: a newer generation has replaced this one meanwhile.
+    async function eachRow(sid,value,visit,check=()=>{}){
+      for(const ref of value.shards){check();
+        const shard=await read(sid,value.generation+'.'+ref.ordinal+'.json',SHARD_BYTES,ref.ordinal===0);
+        if(!shard||hash(JSON.stringify(shard))!==ref.sha256||shard.schema!==SCHEMA||shard.sessionId!==sid||shard.generation!==value.generation||shard.ordinal!==ref.ordinal||!Array.isArray(shard.rows)||shard.rows.length!==ref.records){if(await retired(sid,value))return false;throw fail('shard_invalid');}
+        for(const row of shard.rows){check();
+          if(keys(row)!=='canonicalStart,chunkOrdinal,contentRevision,coordinate,end,messageId,messageIdBasis,messageOrdinal,ranges,sessionId,source,start,text,turnSeq,turnSeqBasis'||row.coordinate!=='utf16'||!['explicit','legacy-inferred'].includes(row.turnSeqBasis)||!['intrinsic','physical-ordinal'].includes(row.messageIdBasis)||!ROW_SOURCE.test(row.source)||row.sessionId!==sid||!integer(row.messageOrdinal)||!integer(row.turnSeq)||typeof row.messageId!=='string'||row.messageId.length>256||!HEX.test(row.contentRevision||'')||!integer(row.chunkOrdinal)||!integer(row.start)||!integer(row.end)||typeof row.text!=='string'||row.end<=row.start||!integer(row.canonicalStart)||!row.text.length||row.text.length>CHARS||!rangesValid(row))throw fail('shard_invalid');
+          visit(row);
+        }
+      }
+      return true;
+    }
+    const hitAt=(row,value,at,width)=>{
+      const start=rangeAt(row.ranges,at).from,end=rangeAt(row.ranges,at+width-1).to;if(!integer(start)||!integer(end))throw fail('shard_invalid');
+      return {row:Object.freeze({...row,text:undefined,ranges:undefined,canonicalStart:undefined}),canonicalStart:row.canonicalStart,windowHash:digest({text:row.text,ranges:row.ranges}),at,width,start,end,epoch:value.epoch,sourceRevision:value.sourceRevision};
+    };
+    // Reads a conversation once and proves that every hit still stands where the index found it. The text that goes on from
+    // here comes from the conversation itself, never from the index. onMessage(text, ordinal) sees each message as it is now.
+    async function readHits(sid,hits,{check,sliceGeneration,onMessage,epoch=hits[0]?.epoch}){
+      const withAttachments=!!attachmentSource&&hits.some(hit=>hit.attachments),policy=withAttachments?await host.enabled():null,budget=attachmentBudget();
+      let turn=0,basis='legacy-inferred',unverified=0;const resolved=[];
+      const proof=await host.scan(sid,async(row,ordinal)=>{
+        if(row.role==='user'){const explicit=Number.isSafeInteger(row.turnSeq)&&row.turnSeq>0;turn=explicit?row.turnSeq:turn+1;basis=explicit?'explicit':'legacy-inferred';}
+        const explicit=row.turnSeq??row.turnSummary?.turnSeq;if(Number.isSafeInteger(explicit)&&explicit>=0){turn=explicit;basis='explicit';}
+        if(host.noise(row))return;
+        const inspected=inspectSources(row),parts=inspected.parts;if(inspected.unverified)unverified++;
+        const candidates=withAttachments?attachmentCandidates(row,budget):[],wanted=hits.filter(hit=>hit.row.messageOrdinal===ordinal);
+        onMessage?.(parts.map(part=>part.text).join('\n'),ordinal);
+        if(!wanted.length)return;
+        if(wanted.some(hit=>hit.attachments))parts.push(...await extractedSources(row,policy,await selectedAttachments(candidates,policy)));
+        const revision=digest(row),intrinsic=typeof row.id==='string'&&/^[A-Za-z0-9_.:-]{1,256}$/.test(row.id),messageId=intrinsic?row.id:'legacy-ordinal:'+ordinal;
+        const windows=new Map(),needed=new Set(wanted.map(hit=>hit.row.source+'\0'+hit.canonicalStart));let chunkOrdinal=0;
+        for(const part of parts){if(windows.size===needed.size)break;for(const window of slices(part.text,sliceGeneration)){const key=part.field+'\0'+window.canonicalStart;if(needed.has(key))windows.set(key,{window,chunkOrdinal});chunkOrdinal++;if(windows.size===needed.size)break;}}
+        let messageText;
+        for(const hit of wanted){
+          const source=parts.find(part=>part.field===hit.row.source);
+          if(!source||hit.end>source.text.length||hit.row.contentRevision!==(source.revision?digest([revision,source.revision]):revision))continue;
+          const found=windows.get(source.field+'\0'+hit.canonicalStart),window=found?.window;
+          if(!window||found.chunkOrdinal!==hit.row.chunkOrdinal||window.start!==hit.row.start||window.end!==hit.row.end||hit.row.messageId!==messageId||hit.row.messageIdBasis!==(intrinsic?'intrinsic':'physical-ordinal')||hit.row.turnSeq!==turn||hit.row.turnSeqBasis!==basis||digest({text:window.text,ranges:window.ranges})!==hit.windowHash||rangeAt(window.ranges,hit.at).from!==hit.start||rangeAt(window.ranges,hit.at+hit.width-1).to!==hit.end)throw fail('shard_source_mismatch');
+          resolved.push({hit,sourceText:source.text,messageText:messageText??=normalize(parts.map(part=>part.text).join('\n')),revalidate:source.revalidate});
+        }
+      },{check});
+      if(!proof||proof.epoch!==epoch||hits.length&&proof.revision!==hits[0].sourceRevision)return null;
+      const sequence=host.sourceSequence(sid);if(typeof sequence!=='string'&&!(Number.isSafeInteger(sequence)&&sequence>=0))throw fail('source_invalid');
+      return {sid,proof,sequence,unverified,resolved};
+    }
+    // One verified hit on its way out. Rights and sequence are compared before and after the projection; the consumer reads
+    // every source once more before anything is sent (13as final).
+    async function disclosedHit(item,extra,{context,access,sourceChecks}){
+      const {hit,sid,proof,sequence,sourceText,revalidate}=item;
+      const current=async()=>await authorizedNow(sid,context,access)&&await epochOf(sid,context,access)===proof.epoch&&host.sourceSequence(sid)===sequence&&(!revalidate||await revalidate());
+      if(!await current())return null;
+      const snippetStart=Math.max(0,hit.start-60),room=Math.min(sourceText.length,hit.end+120),snippetEnd=Math.min(room,snippetStart+600);
+      const reference=Object.freeze({...hit.row,...extra,matchStart:hit.start,matchEnd:hit.end,snippetStart,snippetEnd,...(snippetEnd<room?{snippetTruncated:true}:{})});
+      const projected=await host.project({sourceText,text:sourceText.slice(snippetStart,snippetEnd),reference,start:hit.start,end:hit.end,context,access,revalidate});
+      if(keys(projected)!=='reference,snippet'||typeof projected.snippet!=='string'||Buffer.byteLength(JSON.stringify(projected))>16384)throw fail('projection_invalid');
+      const disclosed=clone(projected);if(!await current())return null;
+      if(revalidate)sourceChecks.push(revalidate);
+      return disclosed;
+    }
+    // The literal search. Only the text decides, no model takes part. One conversation gives one row, in the order of
+    // 06h1's tiers and, within a tier, in the order that the caller gives (newest first). Rows of tier 2 hold only some of
+    // the words: they are hints for the related group and carry match 'some'.
     async function search(query,context,limit=20,options={}){
-      // 150 S5(2D 复审):切片缓存世代在读任何正文之前取;这一发若跨过了 invalidate/pause/维护的清空,回读切片只现算、不放回缓存。
-      const sliceGeneration=SLICE_CACHE.generation;
-      const check=typeof options.check==='function'?options.check:()=>{};check();
-      // 150 S15:调用方已知语义关(配置 semanticRetrievalV1:false)时零语义开销 —— 不建语义行、不算窗口摘要、不碰运行时。
-      // semanticDeferred:调用方这一发还在建正文索引,语义留到下一发(状态 deferred,与纯词法预览同口径,但命中照旧全量回读)。
-      const semanticOff=options.semanticDisabled===true,semanticLater=options.lexicalOnly===true||options.semanticDeferred===true,semantic=semanticLater||semanticOff?null:host.semantic||null;
+      const sliceGeneration=SLICE_CACHE.generation,check=typeof options.check==='function'?options.check:()=>{};check();
       if(typeof query!=='string'||query.length<2||query.length>OVERLAP)throw fail('query_invalid');
-      const observed=await host.scope(context);if(keys(observed)!=='revision,scopeId'||typeof observed.scopeId!=='string'||!observed.scopeId.length||observed.scopeId.length>160||typeof observed.revision!=='string'||!HEX.test(observed.revision))throw fail('scope_invalid');const access=Object.freeze(clone(observed));
-      const terms=[...new Set(host.terms(query).filter(term=>typeof term==='string'&&!term.startsWith('#')).map(normalize))];
-      const phrase=normalize(query);if(!phrase.length||phrase.length>OVERLAP||!phrase.trim())throw fail('query_invalid');
-      const identify=typeof SemanticRetrieval!=='undefined'&&typeof SemanticRetrieval.structuredIds==='function'?SemanticRetrieval.structuredIds:()=>[],requiredIds=identify(query);
-      const idChar=char=>[...char.normalize('NFKC').toLowerCase()].every(value=>'abcdefghijklmnopqrstuvwxyz0123456789-_:'.includes(value));
-      const identifierAt=(text,id)=>{const needle=id.toUpperCase();for(let at=text.indexOf(needle);at>=0;at=text.indexOf(needle,at+1)){let left=at,right=at+needle.length;while(left>0&&at-left<512&&idChar(text[left-1]))left--;while(right<text.length&&right-at-needle.length<512&&idChar(text[right]))right++;if(left>0&&idChar(text[left-1])||right<text.length&&idChar(text[right]))continue;if(identify(text.slice(left,right)).includes(id))return at;}return -1;};
-      const needed=Math.max(1,Math.ceil(terms.length/2)),cap=Math.min(50,Math.max(1,Math.floor(Number(limit)||20))),candidateLimit=4096,candidates=[],semanticRows=[],manifests=new Map();
-      // 150 S14:有持久向量(非 Gemma 研究路径)时语义候选不再按会话 id 截在 4096 行;Gemma 的整池证明仍是 4096 行。
-      // 150 U5:短查询(去空白后 ≤4 个字素)语义只给词法命中重排,纯语义命中要过 0.7。
-      const gemmaMethod=typeof SemanticRuntimeTransportProof!=='undefined'&&SemanticRuntimeTransportProof.isMethod(options.method),vectorsOn=vectorStoreEnabled&&!!semantic&&!gemmaMethod,storedOn=vectorStoreEnabled&&!!semantic,semanticRowCap=vectorsOn?SEMANTIC_ROWS_PERSISTED:SEMANTIC_ROWS;
-      const deferEncoding=vectorsOn&&options.deferDocumentEncoding===true,shortQuery=[...segmenter.segment(phrase.replace(/\s+/g,''))].length<=SHORT_QUERY_GRAPHEMES;
-      let fragmentCount=0,entityTruncated=false,lexicalTruncated=false,lexicalPartial=false,shortQueryFiltered=0;
-      const semanticTotals=new Map(),semanticEvidence=new Map(),metadataTotals=new Map(),metadataEvidence=new Map(),sourceKeyOf=row=>JSON.stringify([row.sessionId,row.messageOrdinal,row.source,row.contentRevision]);
-      // The public consumers limit session results. A dense session gets one
-      // best citation, never all of the bounded global candidate slots.
-      const compare=(a,b)=>b.score-a.score||a.row.sessionId.localeCompare(b.row.sessionId)||a.row.messageOrdinal-b.row.messageOrdinal||a.row.chunkOrdinal-b.row.chunkOrdinal||a.start-b.start||a.row.source.localeCompare(b.row.source);
-      const searchMutation=mutationState(),scannedManifests=new Map();const catalog=await host.catalog();if(!Array.isArray(catalog)||new Set(catalog).size!==catalog.length)throw fail('catalog_invalid');
-      const scanIndex=async sid=>{check();const candidates=[],semanticRows=[],entitySources=new Map(),termSources=new Map();let fragmentCount=0,entityTruncated=false,lexicalTruncated=false;const totals=new Map();const addCandidate=hit=>{if(candidates.length<candidateLimit){let at=candidates.push(hit)-1;while(at>0){const parent=(at-1)>>1;if(compare(candidates[at],candidates[parent])<=0)break;[candidates[at],candidates[parent]]=[candidates[parent],candidates[at]];at=parent;}return;}lexicalTruncated=true;if(compare(hit,candidates[0])>=0)return;candidates[0]=hit;let at=0;for(;;){let child=at*2+1;if(child>=candidates.length)break;if(child+1<candidates.length&&compare(candidates[child+1],candidates[child])>0)child++;if(compare(candidates[child],candidates[at])<=0)break;[candidates[at],candidates[child]]=[candidates[child],candidates[at]];at=child;}};
-        if(!valid(sid))throw fail('catalog_invalid');
-        const already=typeof host.authorizedEpoch==='function'&&host.assertAuthorized(sid,context,access)===true;
-        if(!already&&await host.authorize(sid,context,access)!==true)return null;
-        const value=await currentManifest(sid),authorized=typeof host.authorizedEpoch==='function'?host.authorizedEpoch(sid,context,access):await host.epoch(sid);scannedManifests.set(sid,value);
-        if(!value||!compatible(value)||value.epoch!==authorized)return null;let best=null;
-        for(const ref of value.shards){check();
-          const shard=await read(sid,value.generation+'.'+ref.ordinal+'.json',SHARD_BYTES,ref.ordinal===0);if(!shard||hash(JSON.stringify(shard))!==ref.sha256||shard.schema!==SCHEMA||shard.sessionId!==sid||shard.generation!==value.generation||shard.ordinal!==ref.ordinal||!Array.isArray(shard.rows)||shard.rows.length!==ref.records){if(await retired(sid,value))break;throw fail('shard_invalid');}
-          for(const row of shard.rows){check();
-            if(keys(row)!=='canonicalStart,chunkOrdinal,contentRevision,coordinate,end,messageId,messageIdBasis,messageOrdinal,ranges,sessionId,source,start,text,turnSeq,turnSeqBasis'||row.coordinate!=='utf16'||!['explicit','legacy-inferred'].includes(row.turnSeqBasis)||!['intrinsic','physical-ordinal'].includes(row.messageIdBasis)||!(/^(?:content(?:\.\d+(?:\.text)?)?|blocks\.\d+(?:\.text)?|segments\.\d+\.text|attachments\.\d+\.(?:textPreview|transcript|ocrText|extractedText))$/).test(row.source)||row.sessionId!==sid||!integer(row.messageOrdinal)||!integer(row.turnSeq)||typeof row.messageId!=='string'||row.messageId.length>256||!HEX.test(row.contentRevision||'')||!integer(row.chunkOrdinal)||!integer(row.start)||!integer(row.end)||typeof row.source!=='string'||typeof row.text!=='string'||row.end<=row.start||!integer(row.canonicalStart)||!row.text.length||row.text.length>CHARS||!rangesValid(row))throw fail('shard_invalid');
-            const sourceKey=JSON.stringify([row.messageOrdinal,row.source,row.contentRevision]),rowIds=requiredIds.length?identify(row.text).filter(id=>requiredIds.includes(id)&&identifierAt(row.text,id)>=0):[];let entity=entitySources.get(sourceKey);if(entity)entity.maxStart=Math.max(entity.maxStart,row.canonicalStart);
-            if(rowIds.length){if(!entity){if(entitySources.size>=4096)entityTruncated=true;else{entity={ids:new Set(),hits:[],maxStart:row.canonicalStart};entitySources.set(sourceKey,entity);}}if(entity)for(const id of rowIds)entity.ids.add(id);}
-            const exact=row.text.indexOf(phrase),matched=terms.filter(term=>row.text.includes(term)),windowHash=semantic||exact>=0||matched.length>0||rowIds.length?digest({text:row.text,ranges:row.ranges}):null;
-            // 150 S6:check 只在逐行处做一次(上面 for 循环头);逐 96 字窗不再各调一次。窗口循环是同步的纯计算,
-            // 一行至多 4096 字 ≈ 43 窗,行间的那次 check 照样能截住撤权、取消与截止。
-            let referenceRow;
-            const reference=()=>referenceRow??=Object.freeze({...row,text:undefined,ranges:undefined,canonicalStart:undefined});
-            if(semantic){const semanticKey=sourceKeyOf(row);for(const {at,next}of semanticWindows(row.text)){totals.set(semanticKey,(totals.get(semanticKey)||0)+1);
-              if(semanticRows.length<semanticRowCap){const width=next-at,start=rangeAt(row.ranges,at).from,end=rangeAt(row.ranges,next-1).to;
-                semanticRows.push({text:row.text.slice(at,next),identity:[sid,value.epoch,value.sourceRevision,value.generation,row.contentRevision,row.source,row.canonicalStart,at,start,end,windowHash],hit:{row:reference(),canonicalStart:row.canonicalStart,windowHash,at,width,epoch:value.epoch,sourceRevision:value.sourceRevision,start,end}});}fragmentCount++;}}
-            if(requiredIds.length&&!rowIds.length||!requiredIds.length&&exact<0&&!matched.length)continue;
-            const idTerm=requiredIds.length?rowIds[0].toUpperCase():null,at=requiredIds.length?identifierAt(row.text,rowIds[0]):exact>=0?exact:row.text.indexOf(matched[0]),width=requiredIds.length?idTerm.length:exact>=0?phrase.length:matched[0].length;
-            const start=rangeAt(row.ranges,at).from,end=rangeAt(row.ranges,at+width-1).to;if(!integer(start)||!integer(end))throw fail('shard_invalid');
-            const hit={row:reference(),canonicalStart:row.canonicalStart,windowHash,at,width,epoch:value.epoch,sourceRevision:value.sourceRevision,entity:requiredIds.length>0,edge:at+width===row.text.length,exact:exact>=0||requiredIds.length>0,score:requiredIds.length?(exact>=0?90:60)+matched.length:(exact>=0?30:0)+matched.length,start,end};
-            if(!requiredIds.length&&terms.length){let group=termSources.get(sourceKey);if(!group){if(termSources.size<4096){group={terms:new Set(),hit};termSources.set(sourceKey,group);}else lexicalTruncated=true;}if(group)for(const term of matched)group.terms.add(term);}
-            if(!requiredIds.length&&exact<0&&matched.length<needed)continue;
-            if(!requiredIds.length){const group=termSources.get(sourceKey);if(group)group.hasCandidate=true;}
-            if(requiredIds.length&&entity){if(entity.hits.length<32)entity.hits.push(hit);else{entityTruncated=true;const replace=entity.hits.findIndex(item=>item.edge);if(!hit.edge&&replace>=0)entity.hits[replace]=hit;}}
-            else addCandidate(hit);
-          }
-        }
-        if(!requiredIds.length&&terms.length)for(const group of termSources.values())if(!group.hasCandidate&&terms.every(term=>group.terms.has(term)))addCandidate(group.hit);
-        if(candidates.length>candidateLimit){candidates.sort(compare);candidates.length=candidateLimit;lexicalTruncated=true;}
-        if(requiredIds.length){const eligible=new Set([...entitySources].filter(([,value])=>requiredIds.every(id=>value.ids.has(id))).map(([key])=>key));for(const [key,value]of entitySources)if(eligible.has(key))candidates.push(...value.hits.filter(hit=>!hit.edge||hit.canonicalStart===value.maxStart));for(let n=semanticRows.length-1;n>=0;n--){const row=semanticRows[n].hit.row;if(!eligible.has(JSON.stringify([row.messageOrdinal,row.source,row.contentRevision])))semanticRows.splice(n,1);}fragmentCount=0;for(const [key,count]of totals){const [,ordinal,source,revision]=JSON.parse(key);if(eligible.has(JSON.stringify([ordinal,source,revision])))fragmentCount+=count;}candidates.sort(compare);if(candidates.length>candidateLimit){entityTruncated=true;candidates.length=candidateLimit;}if(entityTruncated)fragmentCount++;}
-        if(sessionResults&&!requiredIds.length){const perSource=new Map();for(const hit of candidates.sort(compare)){const key=sourceKeyOf(hit.row);if(!perSource.has(key))perSource.set(key,hit);}const bounded=[...perSource.values()].sort(compare);if(bounded.length>candidateLimit)lexicalTruncated=true;candidates.splice(0,candidates.length,...bounded.slice(0,candidateLimit));}
-        return {sid,value,candidates,semanticRows,fragmentCount,entityTruncated,lexicalTruncated,totals};
+      const asked=SearchWords.plan(query,typeof SemanticRetrieval!=='undefined'?SemanticRetrieval.structuredIds:undefined);
+      if(!asked.phrase.length||asked.phrase.length>OVERLAP)throw fail('query_invalid');
+      const access=await scopeAccess(context),cap=Math.min(50,Math.max(1,Math.floor(Number(limit)||20))),hints=Math.min(10,Math.max(0,Math.floor(Number(options.hints)||0)));
+      const mutation=mutationState(),manifests=new Map(),scanned=new Map(),catalog=await host.catalog();
+      if(!Array.isArray(catalog)||new Set(catalog).size!==catalog.length||catalog.some(sid=>!valid(sid)))throw fail('catalog_invalid');
+      const known=new Set(catalog),ordered=Array.isArray(options.order)?options.order.filter(sid=>known.has(sid)):catalog,rank=new Map(ordered.map((sid,n)=>[sid,n]));
+      const stopAt=Number.isFinite(options.scanUntil)?options.scanUntil:Infinity;
+      const outOfTime=Object.freeze({scanTime:true}),unsearched=new Set();
+      const scanSession=async sid=>{check();
+        // The first one gets some time more: every request has to come at least one conversation further.
+        const until=sid===ordered[0]?stopAt+1500:stopAt;
+        if(Date.now()>=until){unsearched.add(sid);return null;}
+        if(!await authorizedNow(sid,context,access))return null;
+        const value=await currentManifest(sid),epoch=await epochOf(sid,context,access);manifests.set(sid,value);
+        if(!value||!compatible(value)||value.epoch!==epoch)return null;
+        const best=[];let message=null;
+        // A short word or a code that ends where a piece ends may go on in the next one. The next piece repeats it with its
+        // surroundings and decides; without a next piece it did end there.
+        const nothingOpen=()=>({words:[],phrase:null,near:null});
+        const settle=()=>{const {words,phrase,near}=message.open;for(const word of words)message.found.add(word);message.exact||=phrase;message.near||=near;message.open=nothingOpen();};
+        const finish=()=>{
+          if(!message)return;settle();const tier=SearchWords.tierOf(asked,message.exact,message.found);
+          if(tier>=0){const at=message.exact||message.near;best.push({...hitAt(at.row,value,at.at,at.width),tier,words:message.found.size,attachments:message.attachments,...(asked.codes.length?{entity:true}:{})});
+            best.sort((a,b)=>a.tier-b.tier||b.words-a.words||b.row.messageOrdinal-a.row.messageOrdinal);if(best.length>4)best.length=4;}
+          message=null;
+        };
+        try{
+          const complete=await eachRow(sid,value,row=>{
+            if(Date.now()>=until)throw outOfTime;
+            if(row.turnSeq===options.skipTurn)return;
+            if(message?.ordinal!==row.messageOrdinal){finish();message={ordinal:row.messageOrdinal,source:row.source,found:new Set(),open:nothingOpen(),exact:null,near:null,nearWords:0,attachments:false};}
+            else if(message.source!==row.source){settle();message.source=row.source;}
+            message.open=nothingOpen();
+            const phrase=SearchWords.phraseAt(asked,row.text,row.canonicalStart>0),here=[];
+            for(const word of asked.words){
+              const at=SearchWords.wordAt(row.text,word,asked.identify,row.canonicalStart>0);if(at<0)continue;
+              if((word.whole||word.code)&&at+word.text.length===row.text.length){message.open.words.push(word);message.open.near={row,at,width:word.text.length};continue;}
+              here.push({at,word});message.found.add(word);
+            }
+            if((phrase||here.length||message.open.near)&&attachmentField.test(row.source))message.attachments=true;
+            if(phrase){const place={row,at:phrase.at,inside:phrase.inside,width:asked.phrase.length};if(asked.codes.length&&place.at+place.width===row.text.length)message.open.phrase=place;else if(!message.exact||message.exact.inside&&!place.inside)message.exact=place;}
+            if(here.length>message.nearWords){message.nearWords=here.length;message.near={row,at:here[0].at,width:here[0].word.text.length};}
+          },check);
+          if(!complete)return null;finish();
+        }catch(error){if(error!==outOfTime)throw error;finish();unsearched.add(sid);}
+        return best.length?{sid,best}:null;
       };
-      check();{const scanned=await orderedPool(catalog,scanIndex,{onSettled:part=>{if(!part)return;manifests.set(part.sid,part.value);fragmentCount+=part.fragmentCount;entityTruncated||=part.entityTruncated;lexicalTruncated||=part.lexicalTruncated;for(const [key,count]of part.totals)semanticTotals.set(key,(semanticTotals.get(key)||0)+count);
-          semanticRows.push(...part.semanticRows.slice(0,Math.max(0,semanticRowCap-semanticRows.length)));candidates.push(...part.candidates);candidates.sort(compare);if(candidates.length>candidateLimit){if(requiredIds.length)entityTruncated=true;lexicalTruncated=true;candidates.length=candidateLimit;}}});
-        const failure=poolFailure(scanned.settled,options.timeout);if(failure)throw failure;}
-      const metadataRows=[];let metadataTruncated=options.metadataEntriesTruncated===true;
-      if(semantic&&Array.isArray(options.metadataEntries)){for(const item of options.metadataEntries){check();if(!item||!valid(item.sid)||typeof item.field!=='string'||typeof item.text!=='string'||typeof item.epoch!=='string'||item.text.length>8192){metadataTruncated=true;continue;}const key=JSON.stringify([item.sid,item.field]);for(let at=0;at<item.text.length;){let end=Math.min(item.text.length,at+96);if(end<item.text.length&&item.text.charCodeAt(end)>=0xdc00&&item.text.charCodeAt(end)<=0xdfff)end--;metadataTotals.set(key,(metadataTotals.get(key)||0)+1);if(metadataRows.length<256)metadataRows.push({text:item.text.slice(at,end),identity:['metadata',item.sid,item.field,item.epoch,digest(item.text),at,end],metadata:item,metadataKey:key,hit:{row:{sessionId:item.sid},epoch:item.epoch}});else metadataTruncated=true;if(end===item.text.length)break;let next=end-16;if(item.text.charCodeAt(next)>=0xdc00&&item.text.charCodeAt(next)<=0xdfff)next--;at=next;}}}
-      if(metadataRows.length){if(semanticRows.length+metadataRows.length>semanticRowCap)metadataTruncated=true;semanticRows.splice(0,0,...metadataRows);if(semanticRows.length>semanticRowCap)semanticRows.length=semanticRowCap;}
-      let semanticState={status:options.lexicalOnly===true?'deferred':semanticOff?'disabled':semanticLater?'deferred':semantic?'empty':'unavailable',coverage:{cached:0,total:semanticRows.length,complete:false}};
-      let ranked=[],gemmaDecision=typeof SemanticRuntimeTransportProof!=='undefined'&&SemanticRuntimeTransportProof.isMethod(options.method)?{complete:false,policyId:SemanticWindowPolicy.CONTRACT.id}:null;const gemmaMetadata=new Map(),gemmaWeak=new Map();
-      const verifiedBodySessions=new Map();
-      if(semantic&&semanticRows.length){
-        // Lexical shard text is uppercased. Resolve original spelling through
-        // the authenticated source owner only when a vector is not cached.
-        const semanticDeadline=Math.min(Date.now()+1000,Number.isFinite(options.deadline)?options.deadline:Infinity),policyContext=typeof SemanticOriginalWindows!=='undefined'?SemanticOriginalWindows.createRequest({query,scopeId:access.scopeId,modelFingerprint:SemanticWindowPolicy.CONTRACT.modelFingerprint}):null;
-        // Scoring yields after its slice; validating a completed score can use the remaining request budget.
-        let sourceDeadline=semanticDeadline;
-        const sourceExpired=Object.freeze({semanticSourceBudget:true}),sourceCheck=()=>{check();if(options.signal?.aborted)throw options.signal.reason===undefined?Error('semantic.aborted'):options.signal.reason;if(Date.now()>=sourceDeadline)throw sourceExpired;};
-        const originalFragments=new Map(),originalFields=new Map(),loadedSources=new Set(),sourceSequences=new Map(),sourceGuards=new Map();let activeSids=[],activeMetadata=new Set();
-        const bodyRows=new Map(),sourceEpochs=new Map();
-        semanticRows.forEach((entry,index)=>{
-          const sid=entry.hit.row.sessionId;
-          if(!sourceEpochs.has(sid))sourceEpochs.set(sid,entry.hit.epoch);
-          if(!entry.metadata){const rows=bodyRows.get(sid)||[];rows.push({entry,index});bodyRows.set(sid,rows);}
-        });
-        // 150 S8:回验分两档。权威复核(重读会话头与 epoch、附件与元数据复核)只在来源解析时(host.scan 首尾读头并核 epoch)
-        // 和整次 score 结束后各做一次;编码前后那几次(06ha 前后各一、06hb 写入前与回包后各一)改为同步的廉价比对:
-        // scope、授权表、进程内 sequence —— 进程内任何写都推 sequence,撤权与改写在下一次比对就拦住;外部改盘由结束时
-        // 的权威复核拦住,该次结果整体作废(与修前编码中途撤权同一结局:整次搜索报错,不披露)。窗口策略(Gemma2)
-        // 自己的 start/finish 两次 verify 也走权威档,逐窗 resolved 那几次走廉价档。
-        // 截止只由语义层自己判(06ha 每批前看期限、06hb 写入前看期限),回验不再抛「预算用完」—— 修前编码刚回来、回包后那次
-        // 回验撞上截止就把刚算好的整批连同本次全部进度一起丢掉,回报 cached=0(S13)。
-        const verifiedMetadata=new Set();
-        const beforeEncode=async()=>{
-          check();
-          if(host.assertScope(context,access)!==true)throw fail('disclosure_changed');
-          // 还没核实过的来源(截止前没来得及回读)交回的是 null,不会进编码;只比对已核实的。
-          for(const sid of activeSids){if(!sourceSequences.has(sid))continue;if(host.sourceSequence(sid)!==sourceSequences.get(sid))throw fail('source_changed');if(host.assertAuthorized(sid,context,access)!==true)throw fail('source_denied');}
-        };
-        const authoritative=async()=>{
-          check();
-          if(host.assertScope(context,access)!==true)throw fail('disclosure_changed');
-          const sids=[...new Set([...loadedSources,...[...verifiedMetadata].map(item=>item.sid)])];
-          const {settled}=await orderedPool(sids,async sid=>{
-            check();
-            let epoch;
-            if(host.refreshAuthorizedEpoch){
-              epoch=await host.refreshAuthorizedEpoch(sid,context,access);
-              if(epoch===null)throw fail('source_denied');
-            }else{
-              if(await host.authorize(sid,context,access)!==true)throw fail('source_denied');
-              epoch=await host.epoch(sid);
-            }
-            if(epoch!==sourceEpochs.get(sid)||host.sourceSequence(sid)!==sourceSequences.get(sid))throw fail('source_changed');
-            for(const guard of sourceGuards.get(sid)||[])if(!await guard())throw fail('source_changed');for(const item of verifiedMetadata)if(item.sid===sid&&!await options.verifyMetadata(item))throw fail('source_changed');
-          });
-          if(settled.some(row=>row.status==='rejected'))throw poolFailure(settled,options.timeout);
-          if(host.assertScope(context,access)!==true||sids.some(sid=>host.assertAuthorized(sid,context,access)!==true||host.sourceSequence(sid)!==sourceSequences.get(sid)))throw fail('disclosure_changed');
-        };
-        const canonicalWindows=new WeakMap(),prefetchedBodies=new Map();
-        const readBodies=async(missing,remember)=>{
-          const {settled}=await orderedPool(missing,async sid=>{
-            sourceCheck();
-            if(await host.authorize(sid,context,access)!==true)throw fail('source_denied');
-            const rows=bodyRows.get(sid);
-            const policy=attachmentSource&&rows.some(item=>attachmentField.test(item.entry.hit.row.source))?await host.enabled():null,budget=attachmentBudget();
-            let sourceTurn=0,sourceTurnBasis='legacy-inferred';const checks=new Set(),fragments=new Map(),fields=new Map();
-            const reuseBody=gemmaMethod&&!requiredIds.length&&manifests.get(sid)?.attachments===0;
-            const verifiedWindows=new Map(),policyWindows=new Map(),byOrdinal=new Map();
-            for(const item of rows){
-              const ordinal=item.entry.hit.row.messageOrdinal;
-              if(!byOrdinal.has(ordinal))byOrdinal.set(ordinal,[]);
-              byOrdinal.get(ordinal).push(item);
-            }
-            let unverified=0;
-            const proof=await host.scan(sid,async(row,ordinal)=>{
-              if(row.role==='user'){sourceTurn=Number.isSafeInteger(row.turnSeq)&&row.turnSeq>0?row.turnSeq:sourceTurn+1;sourceTurnBasis=Number.isSafeInteger(row.turnSeq)&&row.turnSeq>0?'explicit':'legacy-inferred';}
-              const explicit=row.turnSeq??row.turnSummary?.turnSeq;if(Number.isSafeInteger(explicit)&&explicit>=0){sourceTurn=explicit;sourceTurnBasis='explicit';}
-              if(host.noise(row))return;
-              const attachments=policy!==null?attachmentCandidates(row,budget):[];
-              const inspected=reuseBody?inspectSources(row):null;
-              if(inspected?.unverified)unverified++;
-              const chosen=byOrdinal.get(ordinal);if(!chosen)return;
-              const revision=digest(row),parts=inspected?.parts??sources(row);
-              if(policy!==null&&chosen.some(item=>attachmentField.test(item.entry.hit.row.source)))parts.push(...await extractedSources(row,policy,await selectedAttachments(attachments,policy)));
-              const intrinsic=typeof row.id==='string'&&/^[A-Za-z0-9_.:-]{1,256}$/.test(row.id),messageId=intrinsic?row.id:'legacy-ordinal:'+ordinal,windows=new Map(),neededWindows=new Set(chosen.map(item=>item.entry.hit.row.source+'\0'+item.entry.hit.canonicalStart));let chunkOrdinal=0;
-              for(const part of parts){
-                const policyWindow=gemmaMethod&&policyContext&&part.text.length<=CHARS&&chosen.some(item=>item.entry.hit.row.source===part.field);
-                const iterator=policyWindow?policyContext.canonicalTextSlices(part.text):slices(part.text,sliceGeneration);
-                for(const window of iterator){const key=part.field+'\0'+window.canonicalStart;if(neededWindows.has(key))windows.set(key,{window,chunkOrdinal,policyWindow});chunkOrdinal++;if(windows.size===neededWindows.size)break;}if(windows.size===neededWindows.size)break;}
-              for(const {entry,index}of chosen){const hit=entry.hit,source=parts.find(part=>part.field===hit.row.source);
-                if(!source||hit.end>source.text.length||hit.row.contentRevision!==(source.revision?digest([revision,source.revision]):revision))continue;
-                const found=windows.get(source.field+'\0'+hit.canonicalStart),window=found?.window;
-                if(!window||found.chunkOrdinal!==hit.row.chunkOrdinal||window.start!==hit.row.start||window.end!==hit.row.end||hit.row.messageId!==messageId||hit.row.messageIdBasis!==(intrinsic?'intrinsic':'physical-ordinal')||hit.row.turnSeq!==sourceTurn||hit.row.turnSeqBasis!==sourceTurnBasis||digest({text:window.text,ranges:window.ranges})!==hit.windowHash||rangeAt(window.ranges,hit.at).from!==hit.start||rangeAt(window.ranges,hit.at+hit.width-1).to!==hit.end)throw fail('shard_source_mismatch');
-                if(source.revalidate&&!checks.has(source.revalidate)){if(!await source.revalidate())throw fail('source_changed');checks.add(source.revalidate);}
-                if(found.policyWindow)policyWindows.set(hit.row,window);
-                if(reuseBody&&!source.revalidate&&window.ranges.length<=64)
-                  verifiedWindows.set(hit.row,{source,ranges:window.ranges});
-                const text=source.text.slice(hit.start,hit.end);if(text.length<=8192)fragments.set(index,text);fields.set(index,source.text);
-              }
-            },{check:sourceCheck});
-            if(!proof||rows.some(item=>item.entry.hit.epoch!==proof.epoch||item.entry.hit.sourceRevision!==proof.revision)||await host.epoch(sid)!==proof.epoch||host.assertScope(context,access)!==true)throw fail('source_changed');
-            return {sid,fragments,fields,checks,windows:policyWindows,sequence:host.sourceSequence(sid),body:verifiedWindows.size?{proof,unverified,verifiedWindows}:null};
-          },{onSettled:remember});
-          if(settled.some(row=>row.status==='rejected'))throw poolFailure(settled,sourceExpired);
-        };
-        const acceptBody=({sid,fragments,fields,checks,sequence,body,windows})=>{
-          if(body)verifiedBodySessions.set(sid,{...body,sequence});
-          for(const [row,window]of windows)canonicalWindows.set(row,window);
-          for(const [index,text]of fragments)originalFragments.set(index,text);
-          for(const [index,text]of fields)originalFields.set(index,text);
-          sourceSequences.set(sid,sequence);sourceGuards.set(sid,checks);loadedSources.add(sid);
-        };
-        // Read only into request-local staging while a new query vector is in flight.
-        // The normal source-resolution path adopts each proof under its live guards.
-        const prefetchBodies=async()=>{
-          try{await readBodies([...bodyRows.keys()].filter(sid=>!loadedSources.has(sid)),part=>prefetchedBodies.set(part.sid,part));}
-          catch(error){if(error!==sourceExpired)throw error;}
-        };
-        const resolveTexts=async indices=>{
-          activeSids=[...new Set(indices.map(n=>semanticRows[n].hit.row.sessionId))];activeMetadata=new Set(indices.map(n=>semanticRows[n].metadata).filter(Boolean));
-          for(const meta of activeMetadata){sourceCheck();if(typeof options.verifyMetadata!=='function'||!await options.verifyMetadata(meta))throw fail('source_changed');sourceSequences.set(meta.sid,host.sourceSequence(meta.sid));verifiedMetadata.add(meta);}
-          const missing=[...new Set(indices.filter(n=>!semanticRows[n].metadata).map(n=>semanticRows[n].hit.row.sessionId))].filter(sid=>!loadedSources.has(sid));
-          const pending=[];
-          for(const sid of missing){
-            const part=prefetchedBodies.get(sid);
-            if(!part){pending.push(sid);continue;}
-            sourceCheck();
-            if(host.sourceSequence(sid)!==part.sequence)throw fail('source_changed');
-            if(host.assertAuthorized(sid,context,access)!==true)throw fail('source_denied');
-            acceptBody(part);prefetchedBodies.delete(sid);
+      const literal=[],some=[];
+      check();{const pooled=await orderedPool(ordered,scanSession,{onSettled:part=>{if(!part)return;if(part.best[0].tier<2)literal.push({...part,best:part.best.filter(hit=>hit.tier<2)});else some.push(part);}});
+        const failure=poolFailure(pooled.settled,options.timeout);if(failure)throw failure;}
+      options.scanned?.();
+      // Time was up: the answer covers everything before the first conversation that was not read to its end, so that the next
+      // request can go on from there. If even the first one is too long for a request, it counts as read in part (cutShort).
+      const cut=unsearched.size?Math.max(1,Math.min(...[...unsearched].map(sid=>rank.get(sid)))):ordered.length,before=part=>rank.get(part.sid)<cut;
+      if(cut<ordered.length){literal.splice(0,literal.length,...literal.filter(before));some.splice(0,some.length,...some.filter(before));}
+      const byOrder=(a,b)=>a.best[0].tier-b.best[0].tier||(a.best[0].tier===2?b.best[0].words-a.best[0].words:0)||rank.get(a.sid)-rank.get(b.sid);
+      literal.sort(byOrder);some.sort(byOrder);
+      // Only what will be shown is read again and proved: the first rows, and one or two more in case one has just changed.
+      const results=[],sequences=new Map(),reuse=new Map(),sourceChecks=[],dropped=new Set();
+      const show=async(list,wanted,match)=>{
+        let shown=0;const parts=new Map(list.map(part=>[part.sid,part]));
+        const pooled=await orderedPool(list.map(part=>part.sid),async sid=>{check();
+          if(!await authorizedNow(sid,context,access))return null;
+          const read=await readHits(sid,parts.get(sid).best,{check,sliceGeneration});if(!read)return null;
+          const {proof,sequence,unverified}=read,selected=manifests.get(sid);
+          if(selected?.attachments===0){const proven={generation:selected.generation,epoch:proof.epoch,revision:proof.revision,sequence,unverified};reuse.set(sid,proven);if(selected.epoch===proof.epoch&&selected.sourceRevision===proof.revision)rememberCoverage(sid,proven);}
+          for(const item of read.resolved.sort((a,b)=>a.hit.tier-b.hit.tier)){
+            const tier=SearchWords.tier(asked,item.messageText);if(tier<0||match==='words'&&tier>1)continue;
+            const disclosed=await disclosedHit({...item,sid,proof,sequence},item.hit.entity?{matchKind:'lexical-entity'}:{},{context,access,sourceChecks});
+            if(disclosed)return {sid,sequence,row:{...disclosed,match:tier<2?'words':'some',tier,score:tier===0?30+item.hit.words:item.hit.words,rankScore:2-tier+1/(61+rank.get(sid))}};
           }
-          await readBodies(pending,acceptBody);
-          await beforeEncode();
-          return indices.map(n=>semanticRows[n].metadata?semanticRows[n].text:(originalFragments.get(n)??null));
-        };
-        // 交给 06ha 的那一份:解析途中撞上截止不再整次抛出(修前抛到 score 外,本次已编好的批次连同计数一起作废),而是交回
-        // 已核实的那部分,其余记 null —— 06ha 照旧只编可用的、下一批之前看期限收尾,已缓存的向量计入本次覆盖。
-        const budgetedResolve=async (indices,{deadline}={})=>{
-          if(Number.isFinite(deadline))sourceDeadline=deadline;
-          try{return await resolveTexts(indices);}
-          catch(error){if(error!==sourceExpired)throw error;await beforeEncode();return indices.map(n=>semanticRows[n].metadata?(verifiedMetadata.has(semanticRows[n].metadata)?semanticRows[n].text:null):(originalFragments.get(n)??null));}
-        };
-        // 150 号文 S1:语义层自己的非守卫失败(运行时起不来、契约违例)退回词法结果并标 unavailable,不再 500;
-        // 交给语义层的两个回调经 SemanticFailurePolicy.guard 包过,它们抛的(撤权、源变化、取消、privacy)照常上抛。
-        // 151 阶段 4A:持久向量按需回读(只读本次有语义行的会话);界面线程搜索(deferDocumentEncoding)请求内不编文档片段,
-        // 只编查询,文档向量全靠后台;模型还没就绪就不在请求里等它(标 loading、后台预热)。
-        // 4A 复审建议:请求里回读向量受语义期限约束,读不完的这一发当没有(读到的已进缓存,下一发接着用)。
-        const storedVectors=async model=>{const sids=[...new Set(semanticRows.filter(row=>!row.metadata).map(row=>row.hit.row.sessionId))];try{await vectorLoad(sids,model,()=>{check();if(Date.now()>=semanticDeadline)throw sourceExpired;});}catch(error){if(error!==sourceExpired)throw error;}
-          return n=>{const row=semanticRows[n];if(!row||row.metadata)return null;const h=row.hit,sid=h.row.sessionId,key=windowVectorKey(sid,h.row.messageOrdinal,h.row.source,h.row.contentRevision,h.canonicalStart,h.at,h.start,h.end,h.windowHash),vector=vectorGet(sid,model,key);
-            if(!vector||!gemmaMethod)return vector;const sha=vectorDigest(sid,model,key);return sha?{vector,digest:sha}:null;};};
-        const semanticCold=deferEncoding&&typeof host.semanticReady==='function'&&host.semanticReady()!==true;
-        if(semanticCold){try{host.semanticWarm?.();}catch{}semanticState={status:'loading',scores:semanticRows.map(()=>null),coverage:{cached:0,total:semanticRows.length,complete:false}};}
-        else try{
-          const texts=semanticRows.map(row=>row.text);
-          const scoreOptions={sessionReference:options.sessionReference===true,scopeId:access.scopeId,identities:semanticRows.map(row=>row.identity),owners:semanticRows.map(row=>row.metadata?row.metadata.sid:row.hit.row.sessionId),maxEncodeDocuments:deferEncoding?Math.min(64,metadataRows.length):128,resolveTexts:semanticFailures.guard(budgetedResolve),beforeEncode:semanticFailures.guard(beforeEncode),policyContext,signal:options.signal,...(gemmaMethod&&bodyRows.size&&!metadataRows.length&&[...bodyRows.keys()].every(sid=>manifests.get(sid)?.attachments===0)?{prepareCachedSources:semanticFailures.guard(prefetchBodies)}:{}),...(storedOn?{stored:semanticFailures.guard(storedVectors)}:{})};
-          const continuationDeadline=Math.min(semanticDeadline+2000,(options.deadline??Infinity)-1000);
-          const allowProgress=gemmaMethod&&!isPaused()&&Number.isFinite(options.deadline);
-          let sliceDeadline=semanticDeadline;
-          for(;;){
-            const started=Date.now();
-            semanticState=await semantic.score(query,texts,{...scoreOptions,deadline:sliceDeadline,
-              ...(allowProgress?{progressDeadline:options.deadline-1000}:{})});
-            if(!gemmaMethod||candidates.length||isPaused()||!Number.isFinite(options.deadline))break;
-            const {cached,total,complete,encoded}=semanticState.coverage;
-            if(complete||!['timeout','partial'].includes(semanticState.status)||!Number.isSafeInteger(encoded)||encoded<=0||cached>=total)break;
-            // Continue only when measured progress predicts completion before the
-            // request deadline, leaving a slice for source verification and disclosure.
-            const remainingMs=(Date.now()-started)*(total-cached)/encoded;
-            if(continuationDeadline-Date.now()<Math.max(1,remainingMs))break;
-            sliceDeadline=Math.min(Date.now()+1000,continuationDeadline);
-          }
-        }catch(error){if(error!==sourceExpired&&semanticFailures.degradable(error,options.signal)){semanticState={status:'unavailable',scores:semanticRows.map(()=>null),coverage:{cached:0,total:semanticRows.length,complete:false}};}else{if(error!==sourceExpired)throw error;const descriptor=typeof SemanticRuntimeHooks!=='undefined'?SemanticRuntimeHooks.descriptor():null;semanticState={status:'timeout',scores:semanticRows.map(()=>null),coverage:{cached:0,total:semanticRows.length,complete:false},...(typeof SemanticWindowPolicy!=='undefined'&&descriptor?.modelId===SemanticWindowPolicy.CONTRACT.modelId?{modelFingerprint:SemanticWindowPolicy.CONTRACT.modelFingerprint}:{})};}}
-        check();await authoritative();
-        if(policyContext&&(gemmaDecision||SemanticRetrieval.hasScoreEvidence(semanticState)||semanticState.modelFingerprint===SemanticWindowPolicy.CONTRACT.modelFingerprint)){
-          const verificationDeadline=Math.min(Date.now()+1000,Number.isFinite(options.deadline)?options.deadline:Infinity);
-          sourceDeadline=verificationDeadline;
-          const expired=Object.freeze({semanticBudget:true}),guard=()=>{check();if(options.signal?.aborted)throw options.signal.reason===undefined?Error('semantic.aborted'):options.signal.reason;if(Date.now()>=verificationDeadline)throw expired;},policy=SemanticWindowPolicy.createSemanticCoarsePolicy({identify,normalize,terms:retrievalTerms,sessionFields:true,sessionReference:options.sessionReference===true,partialLexicalFields:true}),rawRows=[],entries=[],rowSources=[],tokens=new Map(),fieldRows=new Map(),canonical=new Map(),sourceIndices=[];
-          try{
-            guard();await resolveTexts(semanticRows.map((_,n)=>n));guard();
-            for(let n=0;n<semanticRows.length;n++){guard();const row=semanticRows[n],full=row.metadata?row.metadata.text:originalFields.get(n);if(typeof full!=='string')continue;const identity=row.metadata?{sourceId:row.metadata.sid,field:'metadata.'+row.metadata.field,revision:digest(full),epoch:row.metadata.epoch,sourceRevision:row.metadata.epoch}:{sourceId:JSON.stringify([row.hit.row.sessionId,row.hit.row.messageId]),field:row.hit.row.source,revision:row.hit.row.contentRevision,epoch:row.hit.epoch,sourceRevision:row.hit.sourceRevision},token=policyContext.captureField(identity,full,row.metadata?'raw-metadata-v1':'canonical-message-v3');let source;
-              if(row.metadata)source=policyContext.rawWindow(token,row.identity.at(-2),row.identity.at(-1));else if(canonicalWindows.has(row.hit.row)){source=policyContext.canonicalWindow(token,canonicalWindows.get(row.hit.row),row.hit.at,row.hit.width);}else{let windows=canonical.get(token);if(!windows){windows=new Map();for(const window of policyContext.canonicalSlices(token)){guard();windows.set(window.canonicalStart,window);}canonical.set(token,windows);}source=policyContext.canonicalWindow(token,windows.get(row.hit.canonicalStart),row.hit.at,row.hit.width);}
-              const raw=policyContext.row(source,[row.hit.row.sessionId,row.hit.row.messageOrdinal??-1,row.hit.row.source??row.metadata.field],row.identity),key=row.metadata?row.metadataKey:sourceKeyOf(row.hit.row);if(!tokens.has(key))tokens.set(key,policyContext.weakKey(token));if(!fieldRows.has(key))fieldRows.set(key,rawRows.length);rawRows.push(raw);entries.push(SemanticRetrieval.hasScoreEvidence(semanticState)?{result:semanticState,index:n}:null);rowSources.push({source,token,full,n});sourceIndices.push(n);
-            }
-            const coverage=await rawCoverage({context,access,seen:new Set(),sequences:new Map()},{check:guard,timeout:expired,manifests:scannedManifests,mutation:searchMutation});guard();
-            const verifiedSids=[...new Set(rowSources.map(item=>semanticRows[item.n].hit.row.sessionId))];
-            const decision=await policy.evaluate({query,scopeId:access.scopeId,modelFingerprint:SemanticWindowPolicy.CONTRACT.modelFingerprint,rows:Object.freeze(rawRows),lexical:candidates.filter(hit=>fieldRows.has(sourceKeyOf(hit.row))).map(hit=>({key:tokens.get(sourceKeyOf(hit.row)),index:fieldRows.get(sourceKeyOf(hit.row))})),scoreEntries:entries,poolComplete:coverage.complete===true&&rawRows.length===semanticRows.length&&fragmentCount<=semanticRows.length-metadataRows.length&&!metadataTruncated&&!entityTruncated&&!lexicalTruncated,context:policyContext.context,windowContext:policyContext,deadline:verificationDeadline,signal:options.signal,
-              resolve:async(index,whole)=>{check();const item=rowSources[index];if((semanticRows[item.n].metadata?semanticRows[item.n].metadata.text:originalFields.get(item.n))!==item.full)throw fail('source_changed');return whole?policyContext.wholeSource(item.token):item.source;},beforeVerify:async event=>{
-                // The policy stops starting new windows at its soft deadline. Finish
-                // validation of already resolved windows under the outer deadline.
-                check();activeSids=verifiedSids;
-                if(event?.phase==='resolved'&&typeof host.assertAuthorizedSet==='function'){
-                  if(host.assertScope(context,access)!==true)throw fail('disclosure_changed');
-                  for(const sid of verifiedSids)if(host.sourceSequence(sid)!==sourceSequences.get(sid))throw fail('source_changed');
-                  if(host.assertAuthorizedSet(verifiedSids,context,access)!==true)throw fail('source_denied');
-                }else if(event?.phase==='resolved')await beforeEncode();else await authoritative();
-                check();
-              }});
-            try{
-              const candidateIndices=new Map();
-              for(let n=0;n<candidates.length;n++){
-                const key=sourceKeyOf(candidates[n].row);
-                if(!candidateIndices.has(key))candidateIndices.set(key,[]);
-                candidateIndices.get(key).push(n);
-              }
-              const d=policy.decisions(decision,policyContext.context),accepted=semanticRows.map(()=>null);d.semanticAccepted.forEach((value,index)=>{accepted[sourceIndices[index]]=value;});for(const [key,token]of tokens){const verdict=d.weakAccepted.get(token);if(verdict!==undefined)gemmaWeak.set(key,verdict);const index=d.weakWindowIndices.get(token);if(index!==undefined){const chosen=sourceIndices[index];for(const n of candidateIndices.get(key)||[])candidates[n]={...semanticRows[chosen].hit,score:candidates[n].score,entity:false,edge:false,exact:false,verifiedWindow:true};}const field=fieldRows.get(key);if(field!==undefined&&rawRows[field].metadata)gemmaMetadata.set(key,d.metadataAccepted.get(rawRows[field].fieldKey)??null);}gemmaDecision={complete:decision.complete,policyId:decision.policyId};semanticState={...semanticState,status:!decision.complete&&Date.now()>=verificationDeadline?'timeout':semanticState.status,admission:{policyId:decision.policyId,purpose:'search-relevance',answerability:'not-assessed',status:decision.status,accepted},coverage:{...semanticState.coverage,complete:decision.complete}};}finally{policy.dispose(decision,policyContext.context);}
-          }catch(error){if(error!==expired&&error!==sourceExpired)throw error;gemmaDecision={complete:false,policyId:SemanticWindowPolicy.CONTRACT.id};semanticState={...semanticState,status:'timeout',admission:{policyId:gemmaDecision.policyId,purpose:'search-relevance',answerability:'not-assessed',status:'partial',accepted:semanticRows.map(()=>null)},coverage:{...semanticState.coverage,complete:false}};}
-        }
-        if(host.assertScope(context,access)!==true)throw fail('disclosure_changed');
-        const admission=semanticState.admission;
-        if(admission&&(!Array.isArray(admission.accepted)||admission.accepted.length!==semanticRows.length||admission.accepted.some(value=>value!==true&&value!==false&&value!==null)||!['evaluated','partial','uncalibrated'].includes(admission.status)))throw fail('semantic_policy_invalid');
-        for(let n=0;n<semanticRows.length;n++){const row=semanticRows[n],key=row.metadata?row.metadataKey:sourceKeyOf(row.hit.row),evidences=row.metadata?metadataEvidence:semanticEvidence,score=semanticState.scores[n],decision=admission?admission.accepted[n]:Number.isFinite(score)?score>=(semanticState.minScore??0.85):null;let entry=evidences.get(key);if(!entry){entry={scored:0,accepted:false};evidences.set(key,entry);}if(Number.isFinite(score)&&typeof decision==='boolean'){entry.scored++;if(decision)entry.accepted=true;}}
-        ranked=semanticRows.map((row,n)=>({...row.hit,metadata:!!row.metadata,semanticScore:semanticState.scores[n],score:semanticState.scores[n],rankScore:semanticState.scores[n]})).filter((hit,n)=>!hit.metadata&&typeof hit.semanticScore==='number'&&Number.isFinite(hit.semanticScore)&&(admission?admission.accepted[n]===true:hit.semanticScore>=(semanticState.minScore??0.85))).sort(compare);
-        if(shortQuery){const lexicalSources=new Set(candidates.map(hit=>sourceKeyOf(hit.row))),before=ranked.length;ranked=ranked.filter(hit=>lexicalSources.has(sourceKeyOf(hit.row))||hit.semanticScore>=SHORT_QUERY_SEMANTIC_MIN);shortQueryFiltered=before-ranked.length;}
-        // Exact phrases retain priority; other lexical and semantic evidence
-        // contribute comparable reciprocal ranks before the final result cap.
-      }
-        {
-          const identity=hit=>[hit.row.sessionId,hit.row.messageId,hit.row.source,hit.canonicalStart].join('\0');
-          const fused=new Map();
-          candidates.sort(compare).forEach((hit,n)=>{const id=identity(hit);if(!fused.has(id))fused.set(id,{hit,rankScore:1/(61+n),exact:!!hit.exact,lexical:true,lexicalRank:n});});
-          const seen=new Set();let rank=0;
-          for(const hit of ranked){const id=identity(hit);if(seen.has(id))continue;seen.add(id);const prior=fused.get(id);
-            /* 4A 复审建议:两路都命中时保留词法命中(摘录围着关键词),语义只加名次与分数 */if(prior){prior.rankScore+=1/(61+rank);prior.semanticRank=rank;prior.fusedSemanticScore=hit.semanticScore;}
-            else fused.set(id,{hit,rankScore:1/(61+rank),exact:false,semanticRank:rank});rank++;
-          }
-          const merged=[...fused.values()].map(item=>({...item.hit,lexical:!!item.lexical,lexicalRank:item.lexicalRank,semanticRank:item.semanticRank,...(item.fusedSemanticScore===undefined?{}:{fusedSemanticScore:item.fusedSemanticScore}),exact:item.exact,rankScore:item.rankScore+(item.exact?1:0)})).sort((a,b)=>b.rankScore-a.rankScore||compare(a,b));if(merged.length>candidateLimit)lexicalTruncated=true;candidates.splice(0,candidates.length,...merged.slice(0,candidateLimit));
-        }
-      const selected=new Map();for(const hit of candidates){const key=[hit.row.sessionId,hit.row.messageId,hit.row.contentRevision,hit.row.source,hit.start,hit.end].join('\0');if(!selected.has(key))selected.set(key,hit);}
-      const sessionRanks=new WeakMap(),results=[],verifiedHits=[],sequences=new Map(),sourceChecks=[],coverageReuse=new Map(),retainedSources=new Set();let retainedBytes=0;
-      // 150 S6:逐会话回读源头核对命中,原来串行一条一条等 I/O;改成 4 路并发(与 scanIndex 同口径),保留字节的账在
-      // 回读全部结束后按原来的会话顺序、原来的命中顺序记,截断判据与修前同序。已在本 scope 授权且 sequence 未变的会话
-      // 不再重读会话头(scanIndex 刚读过;回读本身 host.scan 首尾各读一次头并核 epoch,外部改盘照样认得出)。
-      const hitsBySid=new Map();for(const hit of selected.values()){const list=hitsBySid.get(hit.row.sessionId);if(list)list.push(hit);else hitsBySid.set(hit.row.sessionId,[hit]);}
-      const verifySource=async sid=>{check();
-        const already=typeof host.authorizedEpoch==='function'&&host.assertAuthorized(sid,context,access)===true;
-        if(!already&&await host.authorize(sid,context,access)!==true)return null;const hits=hitsBySid.get(sid),resolved=[];
-        const appendHit=(hit,source,ordinal)=>{
-            if(hit.lexical){const original=normalize(source.text),strong=!!requiredIds.length||original.includes(phrase)||(terms.length>0&&terms.every(term=>original.includes(term)));if(!strong){const key=sourceKeyOf(hit.row);if(gemmaDecision){const decision=gemmaWeak.get(key);if(decision!==true){if(decision!==false)lexicalPartial=true;if(hit.semanticRank!==undefined){delete hit.lexicalRank;hit.lexical=false;}else return;}}else{const evidence=semanticEvidence.get(key),total=semanticTotals.get(key)||0;if(evidence?.accepted){}else if(total>0&&evidence?.scored===total)return;else lexicalPartial=true;}}}
-            const owner=sid+'\0'+ordinal+'\0'+source.field;
-            const snippetStart=Math.max(0,hit.start-60),snippetEnd=Math.min(source.text.length,hit.end+120,snippetStart+600);
-            resolved.push({owner,hit,sourceText:source.text,text:source.text.slice(snippetStart,snippetEnd),snippetEnd,snippetTruncated:snippetEnd<Math.min(source.text.length,hit.end+120),revalidate:source.revalidate});
-        };
-        // The lexical and semantic hits share their immutable shard row. Only
-        // reuse windows proven by this request's completed body scan. Look up
-        // the actual hit offsets and recheck the live source before disclosure.
-        const body=verifiedBodySessions.get(sid);
-        if(body&&hits.every(hit=>body.verifiedWindows.has(hit.row))){
-          if(await host.epoch(sid)!==body.proof.epoch||host.sourceSequence(sid)!==body.sequence)throw fail('source_changed');
-          check();if(host.assertAuthorized(sid,context,access)!==true)throw fail('source_denied');
-          for(const hit of hits){
-            const {source,ranges}=body.verifiedWindows.get(hit.row);
-            if(rangeAt(ranges,hit.at).from!==hit.start||rangeAt(ranges,hit.at+hit.width-1).to!==hit.end)throw fail('shard_source_mismatch');
-            appendHit(hit,source,hit.row.messageOrdinal);
-          }
-          return {sid,proof:body.proof,sequence:body.sequence,unverified:body.unverified,resolved};
-        }
-        const policy=attachmentSource&&hits.some(hit=>attachmentField.test(hit.row.source))?await host.enabled():null,budget=attachmentBudget();
-        let sourceTurn=0,sourceTurnBasis='legacy-inferred',unverified=0;
-        const proof=await host.scan(sid,async(row,ordinal)=>{
-          if(row.role==='user'){sourceTurn=Number.isSafeInteger(row.turnSeq)&&row.turnSeq>0?row.turnSeq:sourceTurn+1;sourceTurnBasis=Number.isSafeInteger(row.turnSeq)&&row.turnSeq>0?'explicit':'legacy-inferred';}
-          const explicit=row.turnSeq??row.turnSummary?.turnSeq;if(Number.isSafeInteger(explicit)&&explicit>=0){sourceTurn=explicit;sourceTurnBasis='explicit';}
-          if(host.noise(row))return;if(inspectSources(row).unverified)unverified++;
-          const candidates=policy!==null?attachmentCandidates(row,budget):[];
-          const rowHits=hits.filter(hit=>hit.row.messageOrdinal===ordinal);
-          if(!rowHits.length)return;
-          const revision=digest(row),parts=sources(row),intrinsic=typeof row.id==='string'&&/^[A-Za-z0-9_.:-]{1,256}$/.test(row.id),messageId=intrinsic?row.id:'legacy-ordinal:'+ordinal;
-          if(policy!==null&&rowHits.some(hit=>attachmentField.test(hit.row.source))){
-            parts.push(...await extractedSources(row,policy,await selectedAttachments(candidates,policy)));
-          }
-          const windows=new Map(),neededWindows=new Set(rowHits.map(hit=>hit.row.source+'\0'+hit.canonicalStart));let windowOrdinal=0;
-          for(const part of parts){for(const window of slices(part.text,sliceGeneration)){const key=part.field+'\0'+window.canonicalStart;if(neededWindows.has(key))windows.set(key,{window,chunkOrdinal:windowOrdinal});windowOrdinal++;if(windows.size===neededWindows.size)break;}if(windows.size===neededWindows.size)break;}
-          for(const hit of rowHits){
-            const source=parts.find(part=>part.field===hit.row.source);if(!source||hit.end>source.text.length)continue;const sourceIds=requiredIds.length?identify(source.text):[];if(requiredIds.some(id=>!sourceIds.includes(id)))continue;
-            if(hit.entity){const part=source.text.slice(hit.start,hit.end).normalize('NFKC').toLowerCase();let left=hit.start,right=hit.end;while(left>0&&hit.start-left<512&&idChar(source.text[left-1]))left--;while(right<source.text.length&&right-hit.end<512&&idChar(source.text[right]))right++;if(left>0&&idChar(source.text[left-1])||right<source.text.length&&idChar(source.text[right])||!requiredIds.includes(part)||!identify(source.text.slice(left,right)).includes(part))continue;}
-            if(hit.row.contentRevision!==(source.revision?digest([revision,source.revision]):revision))continue;
-            const found=windows.get(source.field+'\0'+hit.canonicalStart),window=found?.window;const proven=!!window&&found.chunkOrdinal===hit.row.chunkOrdinal&&window.start===hit.row.start&&window.end===hit.row.end&&hit.row.messageId===messageId&&hit.row.messageIdBasis===(intrinsic?'intrinsic':'physical-ordinal')&&hit.row.turnSeq===sourceTurn&&hit.row.turnSeqBasis===sourceTurnBasis&&digest({text:window.text,ranges:window.ranges})===hit.windowHash&&rangeAt(window.ranges,hit.at).from===hit.start&&rangeAt(window.ranges,hit.at+hit.width-1).to===hit.end;if(!proven)throw fail('shard_source_mismatch');
-            appendHit(hit,source,ordinal);
-          }
-        },{check});
-        if(!proof||proof.epoch!==hits[0].epoch||proof.revision!==hits[0].sourceRevision)return null;
-        const sequence=host.sourceSequence(sid);if(typeof sequence!=='string'&&!(Number.isSafeInteger(sequence)&&sequence>=0))throw fail('source_invalid');
-        return {sid,proof,sequence,unverified,resolved};
+          dropped.add(sid);return null;
+        },{width:()=>Math.max(1,wanted+2-shown),stop:()=>shown>=wanted||shown>0&&Date.now()>=(options.proveUntil??Infinity),onSettled:value=>{if(!value||shown>=wanted)return;shown++;sequences.set(value.sid,value.sequence);results.push(value.row);}});
+        const failure=poolFailure(pooled.settled,options.timeout);if(failure)throw failure;
       };
-      // 关键词先回(151 阶段 2):纯词法预览(lexicalOnly)没有语义名次,回读后的最终名次就是候选顺序(精确命中在前、
-      // 其余按词法分)。会话按候选顺序回读,已核实的会话(或条目)够上限再多 4 个就停:前 cap 个与全量回读相同,只有
-      // 某会话首条命中在回读里被剔掉的极端情况下名次可能略有出入。预览本来就标 partial,随后的非预览请求照旧全量回读。
-      // 修前预览把每个有命中的会话(宽查询下是全库)都回读一遍。
-      let previewStopped=false;const verifySids=[...hitsBySid.keys()],previewVerified=()=>sessionResults?new Set(verifiedHits.map(row=>row.sid)).size:verifiedHits.length,enoughForPreview=()=>options.lexicalOnly===true&&previewVerified()>=cap+4;
-      // 2F:预览的回读并发按「还差几条」收窄(在飞数 ≤ cap+4-已核实),回读条数的上界与修前逐批时同级;非预览照常满宽度。
-      const verifyWidth=()=>options.lexicalOnly===true?cap+4-previewVerified():POOL_WIDTH;
-      check();{const verified=await orderedPool(verifySids,verifySource,{width:verifyWidth,stop:enoughForPreview,onSettled:part=>{if(!part)return;const {sid,proof,sequence,unverified}=part;
-          const selectedManifest=manifests.get(sid);if(selectedManifest?.attachments===0){const reuse={generation:selectedManifest.generation,epoch:proof.epoch,revision:proof.revision,sequence,unverified};coverageReuse.set(sid,reuse);if(selectedManifest.epoch===proof.epoch&&selectedManifest.sourceRevision===proof.revision)rememberCoverage(sid,reuse);}
-          for(const {owner,...item}of part.resolved){if(!retainedSources.has(owner)){const size=Buffer.byteLength(item.sourceText);if(retainedBytes+size>256*1024*1024){lexicalTruncated=true;continue;}retainedSources.add(owner);retainedBytes+=size;}verifiedHits.push({...item,sid,proof,sequence});}}});
-        const failure=poolFailure(verified.settled,options.timeout);if(failure)throw failure;previewStopped=verified.stopped;}
-      // Recompute reciprocal ranks only after source proof and admission. Apply
-      // the user cap before privacy projection, including one result per session.
-      const lexicalRanks=new Map(),semanticRanks=new Map();
-      verifiedHits.filter(row=>row.hit.lexicalRank!==undefined).sort((a,b)=>a.hit.lexicalRank-b.hit.lexicalRank).forEach((row,n)=>lexicalRanks.set(row,n));
-      verifiedHits.filter(row=>row.hit.semanticRank!==undefined).sort((a,b)=>a.hit.semanticRank-b.hit.semanticRank).forEach((row,n)=>semanticRanks.set(row,n));
-      for(const row of verifiedHits)row.hit.rankScore=(row.hit.exact?1:0)+(lexicalRanks.has(row)?1/(61+lexicalRanks.get(row)):0)+(semanticRanks.has(row)?1/(61+semanticRanks.get(row)):0);
-      verifiedHits.sort((a,b)=>b.hit.rankScore-a.hit.rankScore||compare(a.hit,b.hit));
-      const stillAuthorized=async sid=>typeof host.authorizedEpoch==='function'&&host.assertAuthorized(sid,context,access)===true||await host.authorize(sid,context,access)===true;
-      const projectedSessions=new Set();let projectedCount=0;
-      for(const {hit,sourceText,text,snippetEnd,snippetTruncated,revalidate,sid,proof,sequence}of verifiedHits){check();if(projectedCount>=cap)break;if(sessionResults&&projectedSessions.has(sid))continue;
-        // 150 S6:投影前后两次原来各重读一遍会话头(host.authorize);本 scope 已授权且 sequence 未变时改为同步比对。
-        // 权威复核不删,合并到出口:消费方在披露前对本 scope 的全部来源逐个重读 epoch(13as final),外部改盘在那里拦下。
-        if(!await stillAuthorized(sid)||(typeof host.authorizedEpoch==='function'?host.authorizedEpoch(sid,context,access):await host.epoch(sid))!==proof.epoch||host.sourceSequence(sid)!==sequence)continue;
-        if(revalidate&&!await revalidate())continue;
-        projectedCount++;const projected=await host.project({sourceText,text,reference:Object.freeze({...hit.row,...(hit.semanticScore===undefined?{matchStart:hit.start,matchEnd:hit.end,...(hit.entity?{matchKind:'lexical-entity'}:hit.verifiedWindow?{matchKind:'verified-window'}:{})}:{matchKind:'semantic',matchStart:hit.start,matchEnd:hit.end}),snippetStart:Math.max(0,hit.start-60),snippetEnd,...(snippetTruncated?{snippetTruncated:true}:{})}),start:hit.start,end:hit.end,context,access,revalidate});if(keys(projected)!=='reference,snippet'||typeof projected.snippet!=='string'||Buffer.byteLength(JSON.stringify(projected))>16384)throw fail('projection_invalid');const disclosed=clone(projected);
-        if(!await stillAuthorized(sid)||(typeof host.authorizedEpoch==='function'?host.authorizedEpoch(sid,context,access):await host.epoch(sid))!==proof.epoch||host.sourceSequence(sid)!==sequence)continue;
-        if(revalidate){if(!await revalidate())continue;sourceChecks.push(revalidate);}
-        results.push({...disclosed,score:hit.score,rankScore:hit.rankScore??hit.score,matchMode:hit.semanticRank!==undefined?(hit.lexical?'both':'semantic'):'lexical',...(hit.semanticScore!==undefined?{semanticScore:hit.semanticScore}:hit.fusedSemanticScore!==undefined?{semanticScore:hit.fusedSemanticScore}:{})});const resultHit=results[results.length-1];
-        if (Number.isFinite(resultHit.semanticScore) && gemmaDecision && typeof SemanticWindowPolicy!=='undefined') {
-          sessionRanks.set(resultHit,SemanticWindowPolicy.sessionSearch.rank(resultHit.semanticScore,semanticTotals.get(sourceKeyOf(hit.row))||1));
-        }
-        sequences.set(sid,sequence);projectedSessions.add(sid);
-      }
-      const covered=new Set(),coverageSequences=new Map(),observedManifests=new Map(),pendingIds=new Set(),coverageState=await rawCoverage({context,access,seen:covered,sequences:coverageSequences},{...options,reuse:coverageReuse,observed:observedManifests,manifests:scannedManifests,mutation:searchMutation,pendingIds});check();
-      for(const check of sourceChecks)if(!await check(true))throw fail('source_changed');
+      check();await show(literal,cap,'words');
+      if(hints&&literal.length<10&&!(Date.now()>=options.proveUntil))await show(some,hints,'some');
+      const covered=new Set(),coverageSequences=new Map(),observedManifests=new Map(),pendingIds=new Set();
+      const coverageState=await rawCoverage({context,access,seen:covered,sequences:coverageSequences},{...options,reuse,observed:observedManifests,manifests,mutation,pendingIds,unread:new Set(ordered.slice(cut))});check();
+      for(const verify of sourceChecks)if(!await verify(true))throw fail('source_changed');
       if(host.assertScope(context,access)!==true||[...sequences].some(([sid,seq])=>host.sourceSequence(sid)!==seq||host.assertAuthorized(sid,context,access)!==true)||[...covered].some(sid=>host.assertAuthorized(sid,context,access)!==true||host.sourceSequence(sid)!==coverageSequences.get(sid)))throw fail('disclosure_changed');
-      const sorted=results.sort((a,b)=>(b.rankScore??b.score)-(a.rankScore??a.score));const unique=sessionResults?sorted.filter((hit,n)=>sorted.findIndex(other=>other.reference.sessionId===hit.reference.sessionId)===n):sorted;
-      // An exhaustive identifier scan can exclude every field before model scoring.
-      // A newly visible or replaced generation was not covered by that scan.
-      const completeIdentifierMiss=requiredIds.length>0 && semanticState.status==='empty'
-        && fragmentCount===0 && semanticRows.length===0 && !entityTruncated && !metadataTruncated && !lexicalTruncated
-        && coverageState.complete && indexUnchanged(searchMutation)
-        && [...observedManifests].every(([sid,generation])=>generation && manifests.get(sid)?.generation===generation);
-      const result={query,results:unique.slice(0,cap),coverage:coverageState,ranking:'rrf-v1',...(previewStopped?{previewIncomplete:true}:{}),lexicalAdmission:{partial:lexicalPartial||lexicalTruncated,truncated:lexicalTruncated},...(requiredIds.length?{entity:{required:requiredIds.length,partial:entityTruncated}}:{}),semantic:{status:semanticState.status,coverage:!coverageState.complete||fragmentCount>semanticRows.length-metadataRows.length||metadataTruncated||!(semanticState.coverage?.complete||completeIdentifierMiss)?'partial':'complete',candidateFragments:semanticRows.length,cachedFragments:semanticState.coverage?.cached||0,truncated:fragmentCount>semanticRows.length-metadataRows.length||metadataTruncated||entityTruncated,minScore:semanticState.minScore??0.85,...(shortQueryFiltered?{shortQueryFiltered}:{}),...(semanticState.admission?{admission:{policyId:semanticState.admission.policyId,status:semanticState.admission.status,purpose:semanticState.admission.purpose,answerability:semanticState.admission.answerability}}:{}),...(semanticState.modelFingerprint?{modelFingerprint:semanticState.modelFingerprint}:{})},scope:{mode:'message-shards',sampling:false,coordinate:'utf16',maxQueryChars:OVERLAP}};
-      const selectedEpochs=new Map([...sequences.keys()].map(sid=>[sid,manifests.get(sid)?.epoch]));
-      searchProofs.set(result,{context,access,sessionRanks,mutation:searchMutation,observedManifests,coverageSequences,selectedEpochs,metadataTotals,metadataEvidence,metadataTruncated,gemmaDecision,gemmaMetadata,pendingIds});return result;
+      if(unsearched.size)Object.assign(coverageState,{complete:false,...(cut<ordered.length?{unsearchedSessions:ordered.length-cut}:{}),...(unsearched.has(ordered[0])?{cutShort:1}:{})});
+      const result={query,results,coverage:coverageState,ranking:'words-v1',scope:{mode:'message-shards',sampling:false,coordinate:'utf16',maxQueryChars:OVERLAP}};
+      searchProofs.set(result,{context,access,mutation,observedManifests,coverageSequences,selectedEpochs:new Map([...sequences.keys()].map(sid=>[sid,manifests.get(sid)?.epoch])),pendingIds,
+        literal:literal.map(part=>part.sid).filter(sid=>!dropped.has(sid)),stoppedAt:ordered[cut]??null});return result;
+    }
+    // The second group: conversations with a passage near the question. All are ranked inside the program by stored numbers, and
+    // nothing of that leaves. Then, in this order, a candidate has to pass: rights and project, what the caller leaves out, no
+    // literal hit (that belongs to the first group), and the same text as when its numbers were made. Whatever does not pass is
+    // passed over and the next one takes its place, so a conversation that is being written spoils nothing.
+    const PASSED_OVER=/^session_(?:search|fulltext|fulltext_source)\.(?:source_changed|busy|deleted|source_denied|shard_invalid|shard_source_mismatch|source_invalid|session_owner_required|identifier_sensitive|identifier_projection)$/;
+    async function related(query,context,options={}){
+      const check=typeof options.check==='function'?options.check:()=>{},st=backgroundState,sliceGeneration=SLICE_CACHE.generation;check();
+      if(typeof query!=='string'||query.length<2||query.length>OVERLAP)throw fail('query_invalid');
+      const limit=Math.min(10,Math.max(1,Math.floor(Number(options.limit)||5))),rankUntil=Number.isFinite(options.rankUntil)?options.rankUntil:Date.now()+2000;
+      const access=await scopeAccess(context),asked=SearchWords.plan(query,typeof SemanticRetrieval!=='undefined'?SemanticRetrieval.structuredIds:undefined),answer=(state,extra={})=>({query,state,results:[],...extra});
+      if(asked.codes.length)return answer('code');
+      const policy=typeof host.backgroundPolicy==='function'?await host.backgroundPolicy():{semantic:true};
+      if(policy.semantic!==true)return answer('off');
+      if(isPaused()||!vectorStoreEnabled||!host.encoder)return answer(isPaused()?'paused':'unavailable');
+      const guard=async()=>{check();if(host.assertScope(context,access)!==true)throw fail('disclosure_changed');};
+      let question=questions.get(query);
+      if(!question||question.lifecycle!==host.modelLifecycle?.()){
+        try{question=await SessionPassages.ask(host.encoder,query,{scopeId:access.scopeId,signal:options.signal,deadline:rankUntil,guard:semanticFailures.guard(guard)});}
+        catch(error){if(!semanticFailures.degradable(error,options.signal))throw error;question={state:'unavailable'};}
+        await guard();if(question.state!=='ready'){if(question.state==='loading')host.semanticWarm?.();return answer(question.state);}
+        question.lifecycle=host.modelLifecycle?.();questions.set(query,question);while(questions.size>32)questions.delete(questions.keys().next().value);
+      }
+      const space=spaceOf(question.model),mark=SessionPassages.markOf(query),floor=Number.isFinite(options.minimum)?options.minimum:SessionPassages.FLOOR;
+      let looked=0,read=0;const catalog=(await recentFirst(await host.catalog())).filter(sid=>valid(sid)&&!st.excluded.has(sid)),ranked=[],count={sessions:catalog.length,prepared:0,unsearched:0,passages:0};
+      let breathe=Date.now()+12;
+      const loaded=await orderedPool(catalog,async sid=>{check();
+        if(Date.now()>=rankUntil)return {sid};
+        const entry=await passages.load(sid,space);if(Date.now()>=breathe){await new Promise(resolve=>typeof setImmediate==='function'?setImmediate(resolve):resolve());breathe=Date.now()+12;}return {sid,entry};
+      },{width:4,onSettled:({sid,entry})=>{
+        if(entry===undefined){count.unsearched++;return;}
+        const seen=st.encoded.get(sid);if(seen?seen.sequence===host.sourceSequence(sid)&&!seen.tries:entry?.complete===true)count.prepared++;if(entry===null)return;
+        count.passages+=entry.count;const near=SessionPassages.nearest(entry,question.vector,mark);if(!near||near.value<floor)return;
+        ranked.push({sid,value:near.value,best:[...near.best.filter(one=>one.value>=floor),...(near.name?[near.name]:[])].map(({n,value})=>({key:SessionPassages.hexAt(entry.keys,n),sha:SessionPassages.hexAt(entry.texts,n),place:entry.places[n],value}))});
+      }});
+      {const failure=poolFailure(loaded.settled,options.timeout);if(failure)throw failure;}
+      passages.used();ranked.sort((a,b)=>b.value-a.value);
+      const results=[],sourceChecks=[],literalTier=text=>{if(options.literalToo===true)return false;const tier=SearchWords.tier(asked,SearchWords.fold(text));return tier===0||tier===1;};
+      const approved=new Set(),above=new Set();
+      const consider=async(candidate,attempt=0)=>{const {sid,best,value:nearness}=candidate;try{check();
+        if(!await authorizedNow(sid,context,access)||options.accepts&&await options.accepts(sid)!==true)throw fail('source_denied');
+        const value=await currentManifest(sid),heads=host.headTextsInScope?.(sid,context,access)||[];check();
+        if(!value||value===malformedManifest||!compatible(value)||value.epoch!==await epochOf(sid,context,access))throw fail('source_denied');
+        if(literalTier(heads.map(([,text])=>text).join('\n'))){above.add(sid);throw fail('source_denied');}
+        read++;const wanted=new Map(best.map(passage=>[passage.key,passage])),places=new Set(best.map(passage=>passage.place)),hits=[],named=[];
+        for(const window of headWindows(sid,heads))if(wanted.has(window.key))named.push({field:window.field,value:wanted.get(window.key).value});
+        if(!await eachRow(sid,value,row=>{if(places.has(row.messageOrdinal)&&row.turnSeq!==options.skipTurn)for(const window of windowsOf(sid,row)){const passage=wanted.get(window.key);if(passage)hits.push({...hitAt(row,value,window.at,window.next-window.at),near:passage.value,sha:passage.sha,attachments:attachmentField.test(row.source)});}},check))throw fail('source_changed');
+        // The whole conversation is read once: it may hold the words somewhere else, and then it is a literal hit.
+        let literal=false;const now=await readHits(sid,hits,{check,sliceGeneration,epoch:value.epoch,onMessage:text=>{literal=literal||literalTier(text);}});
+        if(literal)above.add(sid);if(!now||literal)throw fail('source_denied');
+        const name=named.sort((a,b)=>b.value-a.value)[0];
+        for(const item of now.resolved.sort((a,b)=>b.hit.near-a.hit.near)){
+          if(hash(item.sourceText.slice(item.hit.start,item.hit.end))!==item.hit.sha)continue;
+          const disclosed=await disclosedHit({...item,sid,proof:now.proof,sequence:now.sequence},{matchKind:'semantic'},{context,access,sourceChecks});
+          if(disclosed){approved.add(sid);return {sid,...disclosed,near:nearness};}
+        }
+        if(name){approved.add(sid);return {sid,reference:null,field:name.field,near:nearness};}
+        throw fail('source_denied');
+      }catch(error){
+        // The scope compares all its sources at once, so the error may belong to another candidate. That one leaves, and this one is looked at again.
+        // A change of one that already stands in the answer stops everything; a mere refusal only takes the candidate out.
+        if(!PASSED_OVER.test(String(error?.code)))throw error;const other=error.sid||sid,changed=!!error.sid||/\.(?:source_changed|busy|deleted)$/.test(error.code);
+        if(approved.has(other)||host.passOver?.(other,context)===false&&changed||other!==sid&&attempt>=20)throw error;
+        return other===sid?null:consider(candidate,attempt+1);
+      }};
+      const most=limit*4+20,shown=await orderedPool(ranked,one=>{looked++;return consider(one);},{width:()=>Math.max(1,Math.min(4,limit+1-results.length)),stop:()=>results.length>=limit||read>=most||Date.now()>=(options.showUntil??Infinity),onSettled:row=>{if(!row)return;if(results.length<limit)results.push(row);else host.passOver?.(row.sid,context);}});
+      {const failure=poolFailure(shown.settled,options.timeout);if(failure)throw failure;}
+      // Empty is an answer only if everything was compared. Otherwise there was no time, and the page asks once more.
+      count.above=above.size;if(!results.length&&(count.unsearched||looked<ranked.length&&read<most))return answer('timeout',{count});
+      check();for(const verify of sourceChecks)if(!await verify(true))throw fail('source_changed');
+      if(host.assertScope(context,access)!==true)throw fail('disclosure_changed');
+      return answer('ready',{results,count});
     }
     async function revalidate(result,context,options={}){
       const proof=searchProofs.get(result);if(!proof||proof.context!==context)throw fail('disclosure_changed');
@@ -150152,8 +150060,8 @@ const SessionFullTextIndex = ((io,p,c) => {
     // 已核过的会话按进程内 sequence 记账,sequence 没变就不重读;搜索看到 pending 时把那几条点名重查(外部改盘也认得出)。
     // 没有宿主计时器(单文件 vm 夹具)时不自动调度,由调用方 backgroundTick() 推进。
     const backgroundState={enabled:typeof host.backgroundPolicy==='function',started:false,timer:null,active:null,again:false,urgent:0,waiters:[],
-      lexical:{cursor:0,full:true,done:false,serial:undefined,passSerial:undefined,built:0,failed:0},encode:{cursor:0,done:false,serial:undefined,passSerial:undefined,model:null,stall:null},
-      checked:new Map(),encoded:new Map(),skipped:new Map(),yields:new Map(),lastBusySliceAt:0,priority:new Set(),encodePriority:new Set(),settled:false,totalBuilt:0,totalEncoded:0,state:'idle'};
+      lexical:{cursor:0,full:true,done:false,serial:undefined,passSerial:undefined,built:0,failed:0},encode:{cursor:0,done:false,serial:undefined,passSerial:undefined,model:null,stall:null,order:null},
+      checked:new Map(),encoded:new Map(),skipped:new Map(),yields:new Map(),lastBusySliceAt:0,priority:new Set(),encodePriority:new Set(),/* 正在准备的那条会话:清点好的段落,和还没写盘的数 */fresh:new Map(),/* 管家自己的线程:不准备,也不算进总数 */excluded:new Set(),settled:false,totalBuilt:0,totalEncoded:0,state:'idle'};
     // 撤权(索引关/暂停)在后台片里一律当「暂停」处理:不记跳过标记,配置恢复后接着来。
     const backgroundRevoked=async()=>{checkPaused();const policy=await host.backgroundPolicy();if(!policy||policy.index!==true)throw fail('paused');return policy;};
     const bgTimers={set:host.timers?.setTimeout||(typeof setTimeout==='function'?setTimeout:null),clear:host.timers?.clearTimeout||(typeof clearTimeout==='function'?clearTimeout:null)};
@@ -150203,7 +150111,7 @@ const SessionFullTextIndex = ((io,p,c) => {
         if(isPaused()){st.state='paused';return {again:false};}
         let policy;try{policy=await host.backgroundPolicy();}catch{return {again:true,delay:BACKGROUND_BUSY_RETRY_MS};}
         const purgeDisabled=policy?.semantic===false&&vectorStoreEnabled&&!st.vectorsPurged;
-        if(!policy||policy.index!==true&&!purgeDisabled){st.state='disabled';st.priority.clear();st.encodePriority.clear();return {again:false};}
+        if(!policy||policy.index!==true&&!purgeDisabled){st.state='disabled';st.priority.clear();st.encodePriority.clear();clearPassages();return {again:false};}
         if(policy.semantic!==true||!vectorStoreEnabled||!host.encoder)st.encodePriority.clear();
         if(!st.urgent){if(priorityReaders>0)return {again:true,delay:200};const quiet=lastPriorityRelease+BACKGROUND_QUIET_MS-Date.now();if(quiet>0)return {again:true,delay:quiet};}
         if(policy.semantic===true)st.vectorsPurged=false;
@@ -150239,9 +150147,9 @@ const SessionFullTextIndex = ((io,p,c) => {
       try{for(const sid of catalog){checkPaused();if(yieldRequested())return {again:true,delay:BACKGROUND_BUSY_RETRY_MS};if(!await vectorFileExists(sid))continue;
           const done=await exclusive(()=>removeOwned(sid,[VECTOR_FILE],checkPaused),yieldRequested);if(done===EXCLUSIVE_YIELDED)return {again:true,delay:BACKGROUND_BUSY_RETRY_MS};
           // 二审建议 P6:删一条就忘一条(内存、编码记账),中途让出后语义又打开时这条会被重编。
-          vectorEvict(sid);st.encoded.delete(sid);st.encode.done=false;}
+          passages.evict(sid);st.fresh.delete(sid);st.encoded.delete(sid);st.encode.done=false;}
       }catch(error){if(error?.code==='session_fulltext.paused'){st.state='paused';return {again:false};}throw error;}
-      vectorClear();st.encoded.clear();st.encode.done=false;st.vectorsPurged=true;return {again:true,delay:BACKGROUND_GAP_MS};
+      clearPassages();st.encoded.clear();st.encode.done=false;st.vectorsPurged=true;return {again:true,delay:BACKGROUND_GAP_MS};
     }
     async function lexicalUnit(serial){
       const st=backgroundState,lexical=st.lexical,pending=[];checkPaused();building=true;st.state='building';const sliceEnd=Date.now()+BACKGROUND_SLICE_MS;
@@ -150306,65 +150214,63 @@ const SessionFullTextIndex = ((io,p,c) => {
       }catch(error){if(error===backgroundYield)return {again:true,delay:BACKGROUND_BUSY_RETRY_MS};if(error?.code==='session_fulltext.paused'){st.state='paused';return {again:false};}throw error;}
       finally{for(const job of pending.splice(0)){st.checked.delete(job.sid);await job.abort().catch(()=>{});}building=false;if(st.state==='building')st.state='idle';await state(paused?'paused':'idle');}
     }
-    // 后台编码一条会话还缺的窗口。原文只按 shard 行的 contentRevision 从正文现读(整行摘要相同 = 建索引时的同一段正文),
-    // 不读附件派生正文(那一路仍在请求内按附件策略回读)。返回 done / partial(片用完或有读租约,下一片接着编)/ skip / stop。
-    const vectorCapacity=dims=>Math.max(1,Math.min(VECTOR_ENTRIES,Math.floor((VECTOR_BYTES-4096)/(Math.ceil(dims*4/3)*4+230))));
-    async function encodeSession(sid,model,sliceEnd,sequence,needDigest=false){
-      const st=backgroundState,value=await currentManifest(sid);if(!value||value===malformedManifest||!compatible(value))return 'skip';
-      if(typeof host.backgroundEligible==='function'&&await host.backgroundEligible(sid)!==true)return 'skip';
+    // 一条会话还缺哪些段落:名字与摘要、正文、附件里读出的文字,新的在前。原文只按 shard 行的 contentRevision 从正文现读
+    // (整行摘要相同 = 建索引时的同一段正文)。清点一次用到底:长会话要编几百片,片片重数会比编码还慢。
+    async function preparationOf(sid,space,sequence){
+      const st=backgroundState;if(typeof host.backgroundEligible==='function'&&await host.backgroundEligible(sid)!==true){st.excluded.add(sid);return 'skip';}st.excluded.delete(sid);
+      const value=await currentManifest(sid);if(!value||value===malformedManifest||!compatible(value))return 'skip';
       const epoch=await host.epoch(sid);if(!HEX.test(epoch||'')||epoch!==value.epoch)return 'skip';
-      const limit=needDigest?vectorCapacity(768):VECTOR_ENTRIES,windows=[];
-      for(const ref of value.shards){checkPaused();const shard=await read(sid,value.generation+'.'+ref.ordinal+'.json',SHARD_BYTES);
-        if(!shard||hash(JSON.stringify(shard))!==ref.sha256||shard.sessionId!==sid||shard.generation!==value.generation||!Array.isArray(shard.rows))return 'skip';
-        for(const row of shard.rows){if(typeof row?.text!=='string'||!rangesValid(row)||!integer(row.messageOrdinal)||typeof row.source!=='string'||!HEX.test(row.contentRevision||''))return 'skip';if(/^attachments\./.test(row.source))continue;
-          const windowHash=digest({text:row.text,ranges:row.ranges});
-          for(const {at,next}of semanticWindows(row.text)){if(windows.length>=limit)break;const start=rangeAt(row.ranges,at).from,end=rangeAt(row.ranges,next-1).to;
-            windows.push({key:windowVectorKey(sid,row.messageOrdinal,row.source,row.contentRevision,row.canonicalStart,at,start,end,windowHash),ordinal:row.messageOrdinal,source:row.source,revision:row.contentRevision,start,end});}}}
-      await vectorLoad([sid],model);const existing=vectorMemory.get(sid)?.model===model?vectorMemory.get(sid).entries:new Map(),wanted=new Set(windows.map(row=>row.key));
-      const existingTexts=existing.texts||new Map(),missing=windows.filter(row=>!existing.has(row.key)||needDigest&&!existingTexts.has(row.key));if(!missing.length&&[...existing.keys()].every(key=>wanted.has(key)))return 'done';
-      const byOrdinal=new Map();for(const row of missing){const list=byOrdinal.get(row.ordinal);if(list)list.push(row);else byOrdinal.set(row.ordinal,[row]);}
-      const originals=new Map();
-      const proof=await host.scan(sid,async(row,ordinal)=>{checkPaused();const wantedRows=byOrdinal.get(ordinal);if(!wantedRows||host.noise(row))return;const revision=digest(row);
-        for(const part of sources(row))for(const item of wantedRows)if(item.source===part.field&&item.revision===revision&&item.end<=part.text.length)originals.set(item.key,part.text.slice(item.start,item.end));},{check:checkPaused});
-      if(!proof||proof.epoch!==epoch||host.sourceSequence(sid)!==sequence)return 'skip';
-      const revoked=async()=>{const policy=await backgroundRevoked();if(policy.semantic!==true)throw encodeRevoked;if(host.sourceSequence(sid)!==sequence)throw fail('source_changed');};
-      // A repeated message still owns its own window and source evidence. Only
-      // share the native inference within this verified session and model.
-      const groups=new Map(),todo=[],fresh=new Map(),freshTexts=new Map();let outcome='done',dims=null;
-      for(const row of missing){
-        const text=originals.get(row.key);
-        if(typeof text!=='string'||!text.length||text.length>8192)continue;
-        if(!groups.has(text)){groups.set(text,[]);todo.push(row);}
-        groups.get(text).push(row.key);
+      const entry=await passages.load(sid,space,false),basis=digest([value.generation,value.shards]);if(entry?.complete&&entry.basis===basis)return 'done';
+      const windows=[];
+      if(!await eachRow(sid,value,row=>{for(const window of windowsOf(sid,row))windows.push({key:window.key,start:window.start,end:window.end,place:row.messageOrdinal,source:row.source,revision:row.contentRevision,mark:SessionPassages.markOf(row.text.slice(window.at,window.next))});},checkPaused))return 'skip';
+      const heads=typeof host.headTexts==='function'?await host.headTexts(sid):[];
+      const list=[...headWindows(sid,heads)].map(window=>({key:window.key,text:window.text,place:SessionPassages.NO_PLACE,mark:SessionPassages.markOf(window.text,true)})).concat(windows.reverse()).slice(0,SessionPassages.PASSAGES_PER_SESSION);
+      const have=new Map((entry?SessionPassages.rowsOf(entry):SessionPassages.rowsOfOldFile(await passageFile(sid),sid,space)).map(row=>[row.key,row]));
+      const originals=new Map(),byPlace=new Map(),missing=list.filter(window=>!have.has(window.key));
+      for(const window of missing){if(window.text!==undefined){originals.set(window.key,window.text);continue;}const group=byPlace.get(window.place);if(group)group.push(window);else byPlace.set(window.place,[window]);}
+      if(byPlace.size){
+        const withAttachments=!!attachmentSource&&missing.some(window=>attachmentField.test(window.source)),policy=withAttachments?await host.enabled():null,budget=attachmentBudget();
+        const proof=await host.scan(sid,async(row,ordinal)=>{checkPaused();if(host.noise(row))return;
+          const candidates=withAttachments?attachmentCandidates(row,budget):[],wanted=byPlace.get(ordinal);if(!wanted)return;const revision=digest(row),parts=sources(row);
+          if(wanted.some(window=>attachmentField.test(window.source)))parts.push(...await extractedSources(row,policy,await selectedAttachments(candidates,policy)));
+          for(const part of parts){const current=part.revision?digest([revision,part.revision]):revision;for(const window of wanted)if(window.source===part.field&&window.revision===current&&window.end<=part.text.length)originals.set(window.key,part.text.slice(window.start,window.end));}
+        },{check:checkPaused});
+        if(!proof||proof.epoch!==epoch||host.sourceSequence(sid)!==sequence)return 'skip';
       }
+      // A repeated passage still owns its own place and evidence. Only the inference is shared within this conversation.
+      const groups=new Map();for(const window of missing){const text=originals.get(window.key);if(typeof text!=='string'||!text.length||text.length>8192)continue;const group=groups.get(text);if(group)group.push(window.key);else groups.set(text,[window.key]);}
+      return {space,sequence,epoch,generation:value.generation,basis,list:list.map(({key,place,mark})=>({key,place,mark})),have,groups,unsaved:0,since:Date.now()};
+    }
+    // 返回 done / partial(片用完或有读租约,下一片接着编)/ skip / stop。
+    async function encodeSession(sid,model,sliceEnd,sequence){
+      const st=backgroundState,space=spaceOf(model);let work=st.fresh.get(sid);
+      if(!work||work.space!==space||work.sequence!==sequence){st.fresh.delete(sid);work=await preparationOf(sid,space,sequence);if(typeof work==='string')return work;}
+      const {epoch,list,have,groups}=work,revoked=async()=>{const policy=await backgroundRevoked();if(policy.semantic!==true)throw encodeRevoked;if(host.sourceSequence(sid)!==sequence)throw fail('source_changed');};
+      const todo=[...groups.keys()];let outcome='done',encoded=0;
       for(let offset=0;offset<todo.length;){
-        if(fresh.size&&(Date.now()>=sliceEnd||readers>0&&!st.urgent)||yieldRequested()||priorityReaders>0&&!st.urgent){outcome='partial';break;}
+        if(encoded&&(Date.now()>=sliceEnd||readers>0&&!st.urgent)||yieldRequested()||priorityReaders>0&&!st.urgent){outcome='partial';break;}
         await revoked();
         let count=Math.min(BACKGROUND_ENCODE_BATCH,todo.length-offset);const estimate=n=>typeof host.encoder.estimateEncodingBudget==='function'?host.encoder.estimateEncodingBudget('document',n):n*40;/* 4A 二审 (e):后台一批至多约 150 ms(运行时同一时刻只编一批,前台的查询/记忆重排不被长批挡成 overloaded) */while(count>1&&estimate(count)>BACKGROUND_ENCODE_BATCH_MS)count--;
-        const batch=todo.slice(offset,offset+count),texts=batch.map(row=>originals.get(row.key));
+        const texts=todo.slice(offset,offset+count);
         // A single slow document cannot be split further. Leave room for the pre-write source check.
         const minimumBudgetMs=Math.max(1,estimate(count));
         const budgetMs=Math.min(8000,Math.max(1000,minimumBudgetMs+Math.max(250,Math.ceil(minimumBudgetMs/4))));
         const result=await host.encoder.encode(texts,{role:'document',scopeId:BACKGROUND_SCOPE,priority:'background',maxWaitMs:0,budgetMs,deadline:Date.now()+budgetMs,minimumBudgetMs,beforeEncode:async()=>{checkPaused();if(host.sourceSequence(sid)!==sequence)throw fail('source_changed');}});
-        if(!result?.ok){st.encode.stall=String(result?.reason||'unavailable');outcome=fresh.size?'partial':'stop';break;}
+        if(!result?.ok){st.encode.stall=String(result?.reason||'unavailable');outcome=encoded?'partial':'stop';break;}
         if(result.modelFingerprint!==model||!Array.isArray(result.vectors)||result.vectors.length!==texts.length){st.encode.stall='model_changed';return 'stop';}
-        batch.forEach((row,n)=>{const vector=result.vectors[n];if(result.truncated?.[n]||!Array.isArray(vector)||!vector.length||vector.length>8192||!vector.every(Number.isFinite)||!vector.some(x=>x!==0))return;if(dims===null)dims=vector.length;if(vector.length===dims){const encoded=Float32Array.from(vector),sha=hash(texts[n]);for(const key of groups.get(texts[n])){fresh.set(key,encoded);freshTexts.set(key,sha);}}});
-        offset+=count;
+        texts.forEach((text,n)=>{const vector=result.vectors[n],keysOfText=groups.get(text);groups.delete(text);if(result.truncated?.[n]||!Array.isArray(vector)||!vector.length||vector.length>8192||!vector.every(Number.isFinite))return;const codes=SessionPassages.compress(vector);if(!codes)return;const sha=hash(text);for(const key of keysOfText){have.set(key,{key,sha,codes});work.unsaved++;st.totalEncoded++;}});
+        offset+=count;encoded+=count;
         // 4A 二审 (e):批与批之间空出 50 ms,前台(查询编码、记忆重排)每 25 ms 一次的重试能插进来。
         if(offset<todo.length)await pauseBriefly(BACKGROUND_ENCODE_GAP_MS);
       }
-      if(!fresh.size&&outcome!=='done')return outcome;
-      for(const vector of existing.values()){if(dims===null)dims=vector.length;break;}
-      // 单文件容量按维度折算条数(base64 文本 + 键),超出的窗口不落盘(该会话语义覆盖记为部分)。
-      const fit=dims?vectorCapacity(dims):0,next=new Map();next.texts=new Map();
-      for(const row of windows){if(next.size>=fit)break;const sha=freshTexts.get(row.key)||existingTexts.get(row.key),vector=fresh.get(row.key)||existing.get(row.key);if(vector&&vector.length===dims&&(sha||!needDigest)){next.set(row.key,vector);if(sha)next.texts.set(row.key,sha);}}
+      if(outcome!=='done'){st.fresh.delete(sid);st.fresh.set(sid,work);/* 点名的会话可能插到一条长会话中间:两条都留着 */while(st.fresh.size>2)st.fresh.delete(st.fresh.keys().next().value);if(!work.unsaved||work.unsaved<VECTOR_WRITE_PASSAGES&&Date.now()-work.since<VECTOR_WRITE_MS)return outcome;}
+      const kept=[];for(const window of list){const row=have.get(window.key);if(row&&row.codes.length===(kept[0]?.codes.length??row.codes.length))kept.push({...row,mark:window.mark,place:window.place});}
       await revoked();if(await host.epoch(sid)!==epoch)return 'skip';
-      const space=storageSpace(model);
-      const record={...(space?{schema:3,space}:{schema:VECTOR_SCHEMA,model}),sessionId:sid,dims:dims||1,entries:Object.fromEntries([...next].map(([key,vector])=>[key,packVector(vector)])),texts:Object.fromEntries(next.texts)},policy=await host.enabled();
-      const written=await exclusive(async()=>{await revoked();const current=await currentManifest(sid);if(current===malformedManifest||current?.generation!==value.generation)return false;
-        if(next.size)await write(sid,VECTOR_FILE,record,VECTOR_BYTES,policy,checkPaused);else await removeOwned(sid,[VECTOR_FILE],checkPaused);return true;});
-      if(!written)return 'skip';
-      vectorPut(sid,model,next);st.totalEncoded+=fresh.size;return outcome;
+      const record=SessionPassages.pack(kept,{sessionId:sid,space,basis:work.basis,complete:outcome==='done'}),policy=await host.enabled();
+      const written=await exclusive(async()=>{await revoked();const current=await currentManifest(sid);if(current===malformedManifest||current?.generation!==work.generation)return false;
+        if(kept.length)await write(sid,VECTOR_FILE,record,VECTOR_BYTES,policy,checkPaused);else await removeOwned(sid,[VECTOR_FILE],checkPaused);return true;});
+      if(!written){st.fresh.delete(sid);return 'skip';}
+      work.unsaved=0;work.since=Date.now();if(outcome==='done')st.fresh.delete(sid);if(passages.has(sid,space))passages.put(sid,SessionPassages.unpack(record,sid,space));return outcome;
     }
     const encodeRevoked=Object.freeze({backgroundEncodeRevoked:true});
     async function encodeUnit(serial){
@@ -150377,7 +150283,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       // 运行时还在加载:2 s 后再看;起不来/已关:30 s 后再试(运行时自己有故障退避);Gemma 研究路径不落持久向量。
       if(descriptor?.available!==true||typeof descriptor.modelFingerprint!=='string'||!descriptor.modelFingerprint){const loading=['loading','warming','cold','starting'].includes(descriptor?.state);encode.stall=String(descriptor?.reason||descriptor?.state||'unavailable');st.encodePriority.clear();st.state='idle';return {again:true,delay:loading?2000:30000,retryLater:true};}
       const model=descriptor.modelFingerprint;if(encode.model!==model){encode.model=model;encode.cursor=0;st.encoded.clear();}
-      if(encode.cursor===0)encode.passSerial=serial;
+      if(encode.cursor===0){encode.passSerial=serial;encode.order=null;}
       // 152 L4:每次 encodeSession 都要重读清单与分片、扫一遍正文、整份重写 vectors.json;片长按实测批成本放宽到 8 批,
       // 让一次扫描摊到多条窗口上。批间让路(读租约、点名读、yieldRequested)不变,前台最多等一条窗口。
       const batchCost=typeof host.encoder.estimateEncodingBudget==='function'?Number(host.encoder.estimateEncodingBudget('document',1)):NaN;
@@ -150386,28 +150292,32 @@ const SessionFullTextIndex = ((io,p,c) => {
         const catalog=await bgCatalog();if(!Array.isArray(catalog)||catalog.some(sid=>!valid(sid)))throw fail('catalog_invalid');
         const present=new Set(catalog);
         // 一条会话编一段:done/skip 记账(sequence + 模型),partial 下一片接着编,stop(运行时忙/不可用)整片收工稍后再来。
-        const one=async sid=>{const sequence=host.sourceSequence(sid),mark=st.encoded.get(sid);if(mark&&mark.sequence===sequence&&mark.model===model)return 'done';
-          let outcome;try{outcome=await encodeSession(sid,model,sliceEnd,sequence,descriptor?.modelId==='embeddinggemma-2-text-q4');}catch(error){if(error?.code==='session_fulltext.paused'||error===encodeRevoked)throw error;outcome='skip';}
-          if(outcome==='done'||outcome==='skip')st.encoded.set(sid,{sequence,model});return outcome;};
+        const one=async sid=>{const sequence=host.sourceSequence(sid),mark=st.encoded.get(sid);if(mark&&mark.sequence===sequence&&mark.model===model&&!(mark.tries<3))return 'done';
+          let outcome;try{outcome=await encodeSession(sid,model,sliceEnd,sequence);}catch(error){if(error?.code==='session_fulltext.paused'||error===encodeRevoked)throw error;outcome='skip';}
+          // Not prepared is remembered as such. It is tried again with the next change of the library, three times at most, and
+          // anew when its text index is written.
+          if(outcome==='done')st.encoded.set(sid,{sequence,model});else if(outcome==='skip')st.encoded.set(sid,{sequence,model,tries:(mark?.sequence===sequence&&mark.model===model&&mark.tries||0)+1});return outcome;};
         // 请求点名的几条(刚建完索引的)先编。
         // 152 L4:点名编码同样让给在飞的读租约(与下面目录循环一致)。修前请求建完索引就把会话点名,后台与这次请求同时编同一批窗口、争同一个 worker。
         for(const sid of [...st.encodePriority]){checkPaused();if(!present.has(sid)){st.encodePriority.delete(sid);continue;}if(readers>0&&!st.urgent)return {again:false,idleWait:(st.again=true)};const outcome=await one(sid);
           if(outcome==='stop'){st.encodePriority.clear();st.state='idle';return {again:true,delay:2000,retryLater:true};}if(outcome!=='partial')st.encodePriority.delete(sid);if(Date.now()>=sliceEnd||outcome==='partial')return {again:true,delay:BACKGROUND_GAP_MS};}
-        while(encode.cursor<catalog.length){checkPaused();if(readers>0&&!st.urgent)return {again:false,idleWait:(st.again=true)};if(st.priority.size)return {again:true,delay:0};if(yieldRequested())return {again:true,delay:BACKGROUND_BUSY_RETRY_MS};if(!st.urgent&&typeof host.idle==='function'&&host.idle()!==true)return {again:true,delay:BACKGROUND_BUSY_RETRY_MS};
-          const outcome=await one(catalog[encode.cursor]);
+        // 新的在前:整库要准备几个小时,最近聊的先能按意思找到。
+        const order=encode.order||=await recentFirst(catalog);
+        while(encode.cursor<order.length){checkPaused();if(!present.has(order[encode.cursor])){encode.cursor++;continue;}if(readers>0&&!st.urgent)return {again:false,idleWait:(st.again=true)};if(st.priority.size)return {again:true,delay:0};if(yieldRequested())return {again:true,delay:BACKGROUND_BUSY_RETRY_MS};if(!st.urgent&&typeof host.idle==='function'&&host.idle()!==true)return {again:true,delay:BACKGROUND_BUSY_RETRY_MS};
+          const outcome=await one(order[encode.cursor]);
           if(outcome==='stop'){st.state='idle';return {again:true,delay:2000,retryLater:true};}
           if(outcome!=='partial')encode.cursor++;
           if(Date.now()>=sliceEnd)break;
         }
-        if(encode.cursor>=catalog.length){encode.cursor=0;encode.done=true;encode.serial=encode.passSerial;encode.stall=null;st.state='idle';return {again:false};}
+        if(encode.cursor>=order.length){encode.cursor=0;encode.done=true;encode.serial=encode.passSerial;encode.stall=null;st.state='idle';return {again:false};}
         return {again:true,delay:BACKGROUND_GAP_MS};
       }catch(error){if(error===encodeRevoked){st.encodePriority.clear();st.state='idle';return {again:false};}if(error?.code==='session_fulltext.paused'){st.state='paused';return {again:false};}throw error;}
       finally{if(st.state==='encoding')st.state='idle';}
     }
     async function restorePause(context){const phase=savedPhase(await read(null,'state.json',1024));persistedPhase=phase;paused=phase==='paused';return coverage(context);}
-    return Object.freeze({step,prepare,resetPreparation,preparationComplete,search,revalidate,mutationState,coverage,restorePause,usesWindowPolicy:(result,context)=>{const proof=searchProofs.get(result);return !!proof&&proof.context===context&&!!proof.gemmaDecision;},sessionFieldRank:(result,hit)=>searchProofs.get(result)?.sessionRanks.get(hit)??-Infinity,metadataAdmission:(result,sid,field,context)=>{const proof=searchProofs.get(result);if(!proof||proof.context!==context)return null;const key=JSON.stringify([sid,field]);if(proof.gemmaDecision)return proof.gemmaMetadata.get(key)??null;const value=proof.metadataEvidence.get(key),total=proof.metadataTotals.get(key)||0;return value?.accepted?true:total>0&&value?.scored===total?false:null;},invalidate:(sid,deleted=false)=>{const finish=beginMutation();clearCanonicalCaches();/* 4A 复审 F3:排着队的删除让后台在下一个检查点让出 run 链 */invalidatesQueued++;let queued=true;const dequeue=()=>{if(queued){queued=false;invalidatesQueued--;}};return run(async()=>{dequeue();/* 150 S14:只忘这一条会话的向量(修前整表清空) */if(typeof semantic?.forget==='function')semantic.forget(sid);else semantic?.clear();vectorEvict(sid);for(const map of [backgroundState.checked,backgroundState.encoded,backgroundState.skipped])map.delete(sid);clearCanonicalCaches();preparationProgress.clear();coverageProofs.delete(sid);await purge(sid);}).finally(()=>{dequeue();finish();if(backgroundState.started&&!deleted)backgroundKick();});},pause:()=>{paused=true;clearCanonicalCaches();vectorClear();return run(()=>state('paused'));},resume:()=>{paused=false;return run(()=>state('idle')).then(value=>{if(backgroundState.started)backgroundKick({force:true});return value;});},isPaused,
-      beginRead,pendingOf:result=>[...(searchProofs.get(result)?.pendingIds||[])],backgroundKick,backgroundDrain,backgroundTick,backgroundStatus,backgroundComplete,clearVectors:vectorClear,vectorsCached:()=>vectorMemory.size,
-      setMaintenancePaused:value=>{const next=value===true;/* 2C 复审建议 4:工作数据维护期间迁移编解码(01x/01ad)会重写 _fulltext-index-v1 而不经 beginMutation;进出维护各推一次 mutationSerial,沿用 manifest 的捷径与 13as 的 index_changed 判据都因此失效重读。 */if(next!==maintenancePaused){mutationSerial++;/* 3F:维护可能重写或删掉 state.json,确知的盘上 phase 一并作废,下一次写前重读。 */persistedPhase=undefined;}const leaving=maintenancePaused&&!next;maintenancePaused=next;clearCanonicalCaches();/* 4A:维护可能重封或改写向量文件,解码缓存作废;后台核账全部重来。 */vectorClear();if(next||leaving){backgroundState.checked.clear();backgroundState.encoded.clear();backgroundState.lexical.full=true;}if(leaving&&backgroundState.started)backgroundKick();},busy:()=>building,pending:()=>maintenanceChain});
+    return Object.freeze({step,prepare,resetPreparation,preparationComplete,search,revalidate,mutationState,coverage,restorePause,literalOf:result=>{const proof=searchProofs.get(result);if(!proof)throw fail('disclosure_changed');return {literal:proof.literal,stoppedAt:proof.stoppedAt};},invalidate:(sid,deleted=false)=>{const finish=beginMutation();clearCanonicalCaches();/* 4A 复审 F3:排着队的删除让后台在下一个检查点让出 run 链 */invalidatesQueued++;let queued=true;const dequeue=()=>{if(queued){queued=false;invalidatesQueued--;}};return run(async()=>{dequeue();/* 150 S14:只忘这一条会话的向量(修前整表清空) */passages.evict(sid);backgroundState.fresh.delete(sid);for(const map of [backgroundState.checked,backgroundState.encoded,backgroundState.skipped])map.delete(sid);clearCanonicalCaches();preparationProgress.clear();coverageProofs.delete(sid);await purge(sid);}).finally(()=>{dequeue();finish();if(backgroundState.started&&!deleted)backgroundKick();});},pause:()=>{paused=true;clearCanonicalCaches();clearPassages();return run(()=>state('paused'));},resume:()=>{paused=false;return run(()=>state('idle')).then(value=>{if(backgroundState.started)backgroundKick({force:true});return value;});},isPaused,
+      beginRead,pendingOf:result=>[...(searchProofs.get(result)?.pendingIds||[])],backgroundKick,backgroundDrain,backgroundTick,backgroundStatus,backgroundComplete,clearVectors:clearPassages,vectorsCached:()=>passages.size(),related,
+      setMaintenancePaused:value=>{const next=value===true;/* 2C 复审建议 4:工作数据维护期间迁移编解码(01x/01ad)会重写 _fulltext-index-v1 而不经 beginMutation;进出维护各推一次 mutationSerial,沿用 manifest 的捷径与 13as 的 index_changed 判据都因此失效重读。 */if(next!==maintenancePaused){mutationSerial++;/* 3F:维护可能重写或删掉 state.json,确知的盘上 phase 一并作废,下一次写前重读。 */persistedPhase=undefined;}const leaving=maintenancePaused&&!next;maintenancePaused=next;clearCanonicalCaches();/* 4A:维护可能重封或改写向量文件,解码缓存作废;后台核账全部重来。 */clearPassages();if(next||leaving){backgroundState.checked.clear();backgroundState.encoded.clear();backgroundState.encode.done=false;backgroundState.lexical.full=true;}if(leaving&&backgroundState.started)backgroundKick();},busy:()=>building,pending:()=>maintenanceChain});
   }
   return Object.freeze({SCHEMA,CHARS,OVERLAP,SHARD_BYTES,sources,create,canonicalCacheSize:()=>SLICE_CACHE.entries.size});
 })(require('node:fs/promises'),require('node:path'),require('node:crypto'));
@@ -150518,15 +150428,14 @@ function createSessionFullTextAttachmentSource() {
 // A reviewed caller must supply destination-scope disclosure, including the
 // reference itself. Model and UI consumers must bind their real existing scope.
 let sessionFullTextOwner = null;
-function bindSessionFullTextIndex(disclosure,sessionResults=false) {
+function bindSessionFullTextIndex(disclosure) {
   const names=['scope','authorize','assertAuthorized','project','assertScope'];
   if(sessionFullTextOwner)throw Object.assign(Error('session_fulltext.already_bound'),{code:'session_fulltext.already_bound'});
-  if(!disclosure||Object.keys(disclosure).some(name=>!names.includes(name)&&!['authorizedEpoch','authorizedEmpty','assertAuthorizedSet','refreshAuthorizedEpoch','restrictedCatalog'].includes(name))||names.some(name=>typeof disclosure[name]!=='function')||['authorizedEpoch','authorizedEmpty','assertAuthorizedSet','refreshAuthorizedEpoch','restrictedCatalog'].some(name=>disclosure[name]!==undefined&&typeof disclosure[name]!=='function'))
+  if(!disclosure||Object.keys(disclosure).some(name=>!names.includes(name)&&!['authorizedEpoch','authorizedEmpty','headTextsInScope','passOver','restrictedCatalog'].includes(name))||names.some(name=>typeof disclosure[name]!=='function')||['authorizedEpoch','authorizedEmpty','headTextsInScope','passOver','restrictedCatalog'].some(name=>disclosure[name]!==undefined&&typeof disclosure[name]!=='function'))
     throw Object.assign(Error('session_fulltext.scope_binding_required'),{code:'session_fulltext.scope_binding_required'});
-  const projection=Object.fromEntries([...names,...['authorizedEpoch','authorizedEmpty','assertAuthorizedSet','refreshAuthorizedEpoch'].filter(name=>disclosure[name])].map(name=>[name,disclosure[name]])),source=createSessionFullTextSource();
-  const instance=SessionFullTextIndex.create({...projection,resultUnit:sessionResults===true?'sessions':'references',root:()=>paths.sessions,keys:workDataKeys,writeJson:atomicWriteJson,
+  const projection=Object.fromEntries([...names,...['authorizedEpoch','authorizedEmpty','headTextsInScope','passOver'].filter(name=>disclosure[name])].map(name=>[name,disclosure[name]])),source=createSessionFullTextSource();
+  const instance=SessionFullTextIndex.create({...projection,root:()=>paths.sessions,keys:workDataKeys,writeJson:atomicWriteJson,
     validSessionId:safeSessionId,noise:sessionSearchRowIsNoise,terms:retrievalTerms,
-    ...(typeof SemanticRetrieval!=='undefined'&&typeof SemanticRuntimeHooks!=='undefined'?{semantic:SemanticRetrieval.create(SemanticRuntimeHooks)}:{}),
     ...(typeof paths.uploads==='string'?{attachmentSource:createSessionFullTextAttachmentSource()}:{}),
     enabled:async()=>{const config=await readConfig();return WorkDataRootHooks.mode?WorkDataRootHooks.mode(config.workDataEncryptionV1):config.workDataEncryptionV1===true;},
     epoch:source.epoch,scan:source.scan,sourceSequence:source.sequence,
@@ -150535,6 +150444,9 @@ function bindSessionFullTextIndex(disclosure,sessionResults=false) {
     vectors:true,backgroundPolicy:async()=>{const config=await readConfig();return {index:config.sessionSearchIndexV1!==false&&config.sessionSearchIndexPausedV1!==true,semantic:process.env.RUYI_DISABLE_SEMANTIC!=='1'&&config.semanticRetrievalV1!==false};},
     idle:()=>typeof turnSettlers==='undefined'||turnSettlers.size===0,busy:()=>typeof activeAgentRuns!=='undefined'&&activeAgentRuns.size>0,sourceSerial:typeof sessionFullTextSourceSerial==='function'?sessionFullTextSourceSerial:undefined,
     admit:work=>typeof WorkDataMaintenanceHooks.fresh==='function'?WorkDataMaintenanceHooks.fresh('session-fulltext-index',work):WorkDataMaintenanceHooks.run('session-fulltext-index',work),
+    headTexts:async sid=>{const selected=await source.inspect(sid);return selected?SessionPassages.headTexts(sessionMeta(selected.head,null,{committedOnly:true})):[];},
+    recentFirst:async ids=>{const dated=await Promise.all(ids.map(async sid=>({sid,at:await fsp.stat(sessionPath(sid)).then(stat=>stat.mtimeMs,()=>0)})));return dated.sort((x,y)=>y.at-x.at).map(row=>row.sid);},
+    modelLifecycle:()=>typeof SemanticRuntimeTransportProof==='undefined'?null:SemanticRuntimeTransportProof.lifecycle(),
     backgroundEligible:async sid=>{const selected=typeof source.inspect==='function'?await source.inspect(sid):null;return !!selected&&selected.head?.kind!=='steward'&&selected.head?.rawKind!=='steward';},
     ...(typeof SemanticRuntimeHooks!=='undefined'&&typeof SemanticRuntimeHooks.encode==='function'?{encoder:SemanticRuntimeHooks,semanticReady:()=>typeof SemanticRuntimeHooks.descriptor!=='function'||SemanticRuntimeHooks.descriptor()?.available===true,semanticWarm:()=>{const task=SemanticRuntimeHooks.prewarm?.();if(task&&typeof task.catch==='function')task.catch(()=>{});}}:{}),
     // 4A 复审 F1:后台只用全目录(从不用请求范围的 restrictedCatalog)。
@@ -150557,14 +150469,13 @@ function bindSessionFullTextIndex(disclosure,sessionResults=false) {
   sessionFullTextOwner=instance;
   // 运行时缓存失效(换模型、语义开关、加密开关)时向量解码缓存一并作废;注册表只存弱引用,实例活着它就在。
   if(typeof SemanticRuntimeHooks!=='undefined'&&typeof SemanticRuntimeHooks.registerCache==='function')SemanticRuntimeHooks.registerCache(instance.clearVectors);
-  return Object.freeze({beginRead:instance.beginRead,pendingOf:instance.pendingOf,backgroundKick:instance.backgroundKick,backgroundDrain:instance.backgroundDrain,backgroundStatus:instance.backgroundStatus,search:instance.search,revalidate:instance.revalidate,usesWindowPolicy:instance.usesWindowPolicy,sessionFieldRank:instance.sessionFieldRank,metadataAdmission:instance.metadataAdmission,mutationState:instance.mutationState,coverage:instance.coverage,resetPreparation:instance.resetPreparation,preparationComplete:instance.preparationComplete,prepare:(context,options)=>admitted(()=>instance.prepare(context,options)),
+  return Object.freeze({beginRead:instance.beginRead,pendingOf:instance.pendingOf,backgroundKick:instance.backgroundKick,backgroundDrain:instance.backgroundDrain,backgroundStatus:instance.backgroundStatus,search:instance.search,related:instance.related,revalidate:instance.revalidate,literalOf:instance.literalOf,mutationState:instance.mutationState,coverage:instance.coverage,resetPreparation:instance.resetPreparation,preparationComplete:instance.preparationComplete,prepare:(context,options)=>admitted(()=>instance.prepare(context,options)),
     restorePause:context=>admitted(()=>instance.restorePause(context)),step:(limit,context)=>admitted(()=>instance.step(limit,context)),
     pause:()=>admitted(()=>instance.pause()),resume:()=>admitted(()=>instance.resume()),
     invalidate:(id,deleted)=>admitted(()=>instance.invalidate(id,deleted))});
 }
 if(typeof SessionFullTextHooks!=='undefined')Object.assign(SessionFullTextHooks,{
   bind:bindSessionFullTextIndex,
-  bindSessions:disclosure=>bindSessionFullTextIndex(disclosure,true),
   maintenanceState:()=>({pending:sessionFullTextOwner?[sessionFullTextOwner.pending()]:[],active:Number(!!sessionFullTextOwner?.busy())}),
   maintenancePause:()=>{if(!sessionFullTextOwner)return null;sessionFullTextOwner.setMaintenancePaused(true);return true;},
   maintenanceResume:saved=>{if(saved&&sessionFullTextOwner)sessionFullTextOwner.setMaintenancePaused(false);},
@@ -150587,11 +150498,10 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
     await Promise.all(Array.from({length:Math.min(width,items.length)},lane));return out.filter(Boolean);}
   function create(host) {
     const local=new AsyncLocalStorage(),issued=new WeakMap(),threadPreviews=new Map();
-    const required=['readConfig','configGeneration','uiAuthority','modelAuthority','source','catalog','metadata','projectKey','terms','redact','bindIndex'];
+    const required=['readConfig','configGeneration','uiAuthority','modelAuthority','source','catalog','metadata','projectKey','redact','bindIndex'];
     if(required.some(name=>typeof host?.[name]!=='function')||!host.privacy)throw fail('host_invalid');
     const source=host.source(),privacy=host.privacy,sourceSerial=typeof host.sourceSerial==='function'?host.sourceSerial:null;
     if(['epoch','scan','sequence','inspect'].some(name=>typeof source[name]!=='function'))throw fail('source_unavailable');
-    const selectedMethod=config=>config.semanticRetrievalV1!==false&&typeof SemanticRuntimeTransportProof!=='undefined'&&typeof SemanticRuntimeTransportProof.method==='function'?SemanticRuntimeTransportProof.method():null;
     function current(token=local.getStore()) {const cap=issued.get(token);if(!cap||cap.closed)throw fail('scope_required');cap.assert();return cap;}
     function projectFilter(value) {if(value===undefined||value===null||value==='')return null;if(typeof value!=='string'||!/^project:[a-f0-9]{16}$/.test(value))throw fail('project_invalid');return value;}
     async function enter(kind,authority,filter,work,exactSid=null,threadSearch=false,limits=null) {
@@ -150599,15 +150509,15 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       if(host.configGeneration()!==generation)throw fail('destination_changed');const grant=await authority(config);policy();
       if(!grant||typeof grant.assert!=='function'||typeof grant.revalidate!=='function'||typeof grant.scopeId!=='string')throw fail('destination_invalid');
       if(exactSid&&grant.scopeId!==exactSid)throw fail('destination_changed');
-      const token=Object.freeze({}),cap={kind,config,generation,grant,startedAt,method:selectedMethod(config),semanticEpoch:selectedMethod(config)?SemanticRuntimeTransportProof.lifecycle():null,relatedMetadata:null,filter:selectedFilter,exactSid,sources:new Map(),disclosed:new Set(),disclosures:[],attachmentChecks:[],indexState:null,leases:[],closed:false,emitted:false};
+      const token=Object.freeze({}),cap={kind,config,generation,grant,startedAt,headEvidence:null,filter:selectedFilter,exactSid,sources:new Map(),disclosed:new Set(),disclosures:[],attachmentChecks:[],indexState:null,leases:[],closed:false,emitted:false};
       cap.threadSearch=threadSearch;cap.preparedSessions=0;
       cap.access=Object.freeze({scopeId:grant.scopeId,revision:hash([c.randomBytes(24).toString('hex'),generation,cap.filter])});
       // 150 号文 S6:逐源比对 sequence 原来是 O(N),又被乘进逐行/逐 shard 的 check。来源宿主给了进程内写计数器
       // (sourceSerial:任何会话的写序号/头写/删除墓碑/权限与桌面覆盖表变动都推它)时,计数器没动就只比对本 scope 新授权、
       // 还没比过的那几条;动了才整表逐源比对。没有计数器的宿主(单文件 vm 夹具)照旧每次整表比对。
       cap.checkedSerial=null;cap.unchecked=new Set();
-      const compareSources=ids=>{for(const sid of ids){const row=cap.sources.get(sid);if(row&&source.sequence(sid)!==row.sequence)throw fail('source_changed');}};
-      cap.assert=()=>{if(cap.closed||local.getStore()!==token||host.configGeneration()!==generation||cap.method!==selectedMethod(config)||cap.method&&cap.semanticEpoch!==SemanticRuntimeTransportProof.lifecycle())throw fail('destination_changed');policy();grant.assert();
+      const compareSources=ids=>{for(const sid of ids){const row=cap.sources.get(sid);if(row&&source.sequence(sid)!==row.sequence)throw Object.assign(fail('source_changed'),{sid});}};
+      cap.assert=()=>{if(cap.closed||local.getStore()!==token||host.configGeneration()!==generation)throw fail('destination_changed');policy();grant.assert();
         const serial=sourceSerial?sourceSerial():null;
         if(serial===null||serial!==cap.checkedSerial){compareSources(cap.sources.keys());cap.unchecked.clear();cap.checkedSerial=serial;}
         else if(cap.unchecked.size){compareSources(cap.unchecked);cap.unchecked.clear();}};
@@ -150627,12 +150537,12 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       cap.sources.set(sid,{...selected,metadata});cap.unchecked.add(sid);return selected.epoch;
     }
     async function authorize(sid,token,access){return await refreshAuthorizedEpoch(sid,token,access)!==null;}
+    // A candidate that is not shown is not a source of this answer: what happens to it later does not matter. Often it leaves
+    // because it has just changed, so the sources are not compared here. false: it already stands in the answer.
+    function passOver(sid,token){const cap=issued.get(token);if(!cap||cap.closed||cap.shownBefore?.has(sid))return false;cap.sources.delete(sid);cap.unchecked.delete(sid);return true;}
+    function headTextsInScope(sid,token,access){return assertAuthorized(sid,token,access)?SessionPassages.headTexts(current(token).sources.get(sid).metadata):[];}
     function authorizedInScope(sid,cap,access) {const row=cap.sources.get(sid);return (!cap.exactSid||sid===cap.exactSid)&&access.revision===cap.access.revision&&!!row&&(!cap.filter||host.projectKey(row.metadata.cwd)===cap.filter)&&source.sequence(sid)===row.sequence;}
     function assertAuthorized(sid,token,access){return authorizedInScope(sid,current(token),access);}
-    function assertAuthorizedSet(sids,token,access){
-      const cap=current(token);
-      return sids.every(sid=>authorizedInScope(sid,cap,access));
-    }
     function authorizedEpoch(sid,token,access) {if(!assertAuthorized(sid,token,access))return null;return current(token).sources.get(sid).epoch;}
     function authorizedEmpty(sid,token,access) {return assertAuthorized(sid,token,access)&&current(token).sources.get(sid).head.messageCount===0;}
     async function final(cap,completeAttachmentCheck=true) {
@@ -150661,7 +150571,8 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       }
       const prepared=await privacy.prepareMultiSourceDisclosure(privacy.foreignView(value),[sid,cap.grant.scopeId],binding);cap.assert();cap.disclosures.push(prepared.assert);return prepared.value;
     }
-    function relatedMetadata(cap,sid,value){if(!cap.relatedMetadata)return value;const approved=cap.relatedMetadata.get(sid)||new Set(),out={...value,summary:approved.has('summary')?value.summary||'':''};if(out.brief)out.brief={...out.brief,gist:approved.has('brief.gist')?out.brief.gist||'':''};delete out.recentUserRequest;return out;}
+    // A summary goes out with a row only if the words stand in it: next to a hit it would read like a second one.
+    function relatedMetadata(cap,sid,value){if(!cap.headEvidence)return value;const approved=cap.headEvidence.get(sid)||new Set(),out={...value,summary:approved.has('summary')?value.summary||'':''};if(out.brief)out.brief={...out.brief,gist:approved.has('brief.gist')?out.brief.gist||'':''};if(!approved.has('request'))delete out.recentUserRequest;return out;}
     async function publicMetadata(sid) {
       // 150 S6:本 scope 已授权且 sequence 未变的会话不再重读会话头;披露前 final 对全部来源重读 epoch 的那一次权威复核照旧。
       const token=local.getStore(),cap=current(token);if(!assertAuthorized(sid,token,cap.access)&&!await authorize(sid,token,cap.access))throw fail('source_denied');
@@ -150688,7 +150599,8 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
           // are explicitly distinct from the unchanged original match tuple.
           const redacted=host.redact(input.sourceText);
           if(redacted===input.sourceText)snippet=redacted.slice(reference.snippetStart,reference.snippetEnd);
-          else{const at=redacted.toLowerCase().indexOf(cap.query.toLowerCase());snippet=at<0?'«redacted»':redacted.slice(Math.max(0,at-60),Math.min(redacted.length,at+cap.query.length+120));delete reference.snippetStart;delete reference.snippetEnd;reference.snippetCoordinate='credential-redacted-text';}
+          else{// 猜出来的一段没有问句的字可找:那一段自己还原样在才给,给不出就不列这一条。
+            const guess=reference.matchKind==='semantic',sought=guess?input.sourceText.slice(input.start,input.end):cap.query,at=redacted.toLowerCase().indexOf(sought.toLowerCase());if(guess&&at<0)throw fail('source_denied');snippet=at<0?'«redacted»':redacted.slice(Math.max(0,at-60),Math.min(redacted.length,at+sought.length+120));delete reference.snippetStart;delete reference.snippetEnd;reference.snippetCoordinate='credential-redacted-text';}
         }
         const raw={reference:{...reference,session:metadata},snippet},binding={recipient:cap.grant.scopeId,purpose:'session-search:source',sourceHash:hash([reference,input.sourceText])};
         const value=await privacy.prepareDisclosure(raw,binding);privacy.assertDisclosure(value.receipt,binding);return value.value;
@@ -150696,7 +150608,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       cap.assert();const disclosed=await disclose(cap,sid,prepared,'session-search:hit');cap.assert();
       disclosed.snippet=host.redact(disclosed.snippet);return disclosed;
     }
-    const index=host.bindIndex({scope:async token=>current(token).access,authorize,refreshAuthorizedEpoch,assertAuthorized,assertAuthorizedSet,authorizedEpoch,authorizedEmpty,project:projection,restrictedCatalog:()=>{const cap=issued.get(local.getStore());return cap&&!cap.closed?(cap.exactSid?[cap.exactSid]:cap.restingCatalog??null):null;},
+    const index=host.bindIndex({scope:async token=>current(token).access,authorize,assertAuthorized,authorizedEpoch,authorizedEmpty,headTextsInScope,passOver,project:projection,restrictedCatalog:()=>{const cap=issued.get(local.getStore());return cap&&!cap.closed?(cap.exactSid?[cap.exactSid]:cap.restingCatalog??null):null;},
       assertScope:(token,access)=>{const cap=current(token);return cap.access.revision===access.revision&&cap.access.scopeId===access.scopeId;}});
     function assertIndexState(cap){if(!cap.indexState)return;const current=index.mutationState();if(cap.indexState.active||current.active||current.serial!==cap.indexState.serial)throw fail('index_changed');}
     async function metadata(check=()=>{},timeout=null) {const token=local.getStore(),cap=current(token),out=[];check();if(cap.threadSearch&&cap.metadataView)return clone(cap.metadataView);const ids=cap.exactSid?[cap.exactSid]:cap.searchCatalog??await host.catalog();
@@ -150705,101 +150617,131 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       {const failures=batch.filter(row=>row.status==='rejected');if(failures.length)throw (failures.find(row=>row.reason!==timeout&&row.reason?.code!=='privacy.disclosure_dirty')||failures.find(row=>row.reason!==timeout)||failures[0]).reason;
         if(batch.length!==ids.length)throw fail('source_changed');for(const row of batch)if(row.value)out.push(row.value);}
       cap.assert();check();if(cap.threadSearch)cap.metadataView=clone(out);return out;}
-    async function searchOnce(query,limit,check,deadline,timeout,preview) {
-      const token=local.getStore(),cap=current(token),q=String(query||'').trim();cap.query=q;cap.relatedMetadata=null;
+    // Without the index nobody reads the messages: then the latest request, which the head keeps, is searched as well.
+    const headFields=(meta,unread=false)=>[['title',meta.title],['brief.title',meta.brief?.title],['summary',meta.summary],['brief.gist',meta.brief?.gist],...(unread?[['request',meta.recentUserRequest?.text]]:[]),['cwd',meta.cwd]].filter(([,text])=>typeof text==='string'&&text.length);
+    // Name, summary and folder of a conversation count as one message. place orders the group: the phrase in its name (-1),
+    // the phrase (0), all words (1), and last what was found only because of the folder it works in (2).
+    function headMatch(asked,meta,unread) {
+      const fields=headFields(meta,unread).map(([name,text])=>{const folded=SearchWords.fold(text);return{name,phrase:SearchWords.phraseAt(asked,folded),found:SearchWords.foundIn(asked,folded)};});
+      const tierIn=list=>SearchWords.tierOf(asked,list.map(field=>field.phrase).filter(Boolean).sort((a,b)=>a.inside-b.inside)[0],new Set(list.flatMap(field=>[...field.found])));
+      const own=fields.filter(field=>field.name!=='cwd'),tier=tierIn(own),all=tierIn(fields),literal=all===0||all===1;
+      // What goes out with the row: the fields that hold all of it, and only if there is none, those that hold a part.
+      const holding=fields.filter(field=>field.phrase||asked.words.length&&field.found.size===asked.words.length),shown=(holding.length?holding:fields.filter(field=>field.found.size)).sort((a,b)=>!!b.phrase-!!a.phrase||b.found.size-a.found.size).map(field=>field.name);
+      return{literal,some:all===2,place:!literal?3:tier===0?own.some(field=>field.phrase?.inside===false&&/title$/.test(field.name))?-1:0:tier===1?1:2,shown};
+    }
+    // Where a search goes on that ran out of time. A number would not do: meanwhile conversations move to the top, come and go.
+    // So it names the first one that was not reached (time and id), and the newest time that was known at the beginning:
+    // whatever was written after that is searched last, because it may have moved out of the part that was still to come.
+    const writtenAt=meta=>/^[0-9TZ:.+-]{1,40}$/.test(meta.updatedAt||'')?meta.updatedAt:'';
+    const newestFirst=(a,b)=>{const x=writtenAt(a),y=writtenAt(b);return x!==y?(x<y?1:-1):a.id<b.id?-1:1;};
+    function partFrom(metas,place) {
+      const known=/^([0-9TZ:.+-]{0,40})~([A-Za-z0-9_-]{0,64})~([0-9TZ:.+-]{0,40})$/.exec(String(place||''));
+      if(!known)return{order:metas,moved:new Set(),after:meta=>[writtenAt(meta),meta.id,metas.length?writtenAt(metas[0]):''].join('~')};
+      const [,at,id,newest]=known,rest=id?metas.filter(meta=>writtenAt(meta)<at||writtenAt(meta)===at&&meta.id>=id):[],later=metas.filter(meta=>writtenAt(meta)>newest).reverse(),moved=new Set(later.map(meta=>meta.id));
+      return{order:[...rest,...later],moved,after:meta=>moved.has(meta.id)?['','',[newest,...later.map(writtenAt)].filter(time=>time<writtenAt(meta)).at(-1)].join('~'):[writtenAt(meta),meta.id,newest].join('~')};
+    }
+    async function searchOnce(query,limit,check,deadline,timeout,options) {
+      const token=local.getStore(),cap=current(token),q=String(query||'').trim();cap.query=q;cap.headEvidence=null;
       if(q.length>256)throw fail('query_invalid');
-      if(q.length<2)return{ok:true,query:q,results:[],indexed:0,scope:scope(cap.config.sessionSearchIndexV1!==false),reason:'query_too_short'};
-      check();const enabled=cap.config.sessionSearchIndexV1!==false,paused=cap.config.sessionSearchIndexPausedV1===true;
-      const resumable=typeof index.resetPreparation==='function',early=enabled&&cap.threadSearch&&resumable;
-      // 151 阶段 4A(150 S6/S7):线程搜索不再在请求里建索引 —— 只 kick 后台调度器,这一发只付词法(与已落盘向量)的成本。
+      const enabled=cap.config.sessionSearchIndexV1!==false,paused=cap.config.sessionSearchIndexPausedV1===true,quick=options.quick===true&&cap.threadSearch;
+      if(q.length<2)return{ok:true,query:q,results:[],indexed:0,scope:scope(enabled),reason:'query_too_short'};
+      check();
+      // 151 阶段 4A(150 S6/S7):线程搜索不在请求里建索引 —— 只 kick 后台调度器,这一发只付词法的成本。
       // 读租约(beginRead)从第一次 index.search 持到披露前出口复核之后:这段时间里后台不提交(不换 manifest、不清会话、
-      // 不写向量),所以 revalidate/index_changed 不会因为后台进度把整发结果作废。请求自己驱动的 prepare 一律在租约外调用。
-      const background=early&&typeof index.backgroundKick==='function';
-      let lease=null;const acquire=async()=>{if(!lease&&typeof index.beginRead==='function')lease=await index.beginRead({priority:preview===true&&cap.threadSearch});},drop=()=>{const release=lease;lease=null;release?.();};
-      // 3.1(左栏续搜 409):界面这一发的租约不在这里放,交给 scope,回包发出(或整发作废)后才放。emitUI 对附件命中还要再做一遍完整的
-      // 出口复核(逐源重读 epoch),修前租约已放,后台趁这段 I/O 提交一批就让 emitUI 的 index_changed 把整发结果作废 —— 只因后台有进度。
-      // 模型/观察两类调用方在 search 之后还有自己的处理,仍在这里放,行为不变。
+      // 不写向量),所以 revalidate/index_changed 不会因为后台进度把整发结果作废。等后台与请求自己驱动的 prepare 一律在租约外。
+      let lease=null;const acquire=async()=>{if(!lease&&typeof index.beginRead==='function')lease=await index.beginRead({priority:quick});},drop=()=>{const release=lease;lease=null;release?.();};
+      // 3.1(左栏续搜 409):界面这一发的租约交给 scope,回包发出(或整发作废)后才放;模型的线程搜索同此。观察回忆在这里放。
       const handoff=value=>{if((cap.kind==='ui'||cap.kind==='model'&&cap.threadSearch)&&lease){cap.leases.push(lease);lease=null;}return value;};
-      const preparationKey=cap.threadSearch?JSON.stringify([cap.kind,cap.access.scopeId,cap.filter]):cap.access.scopeId;
-      const prepare=()=>{drop();return index.prepare(token,{check,timeout,incremental:true,threadSearch:cap.threadSearch,preparationKey,onPrepared:()=>{cap.preparedSessions++;}});};
-      const lexicalPreview=preview&&cap.threadSearch;
-      // 4A 复审 F5:关键词首屏(预览)不唤醒后台,首屏只付词法成本;续拉的非预览请求再唤醒。
-      if(background&&!paused&&!lexicalPreview)index.backgroundKick();
-      let progress=null;if(early&&!paused&&!lexicalPreview){if(background)progress={done:index.preparationComplete?.(preparationKey)===true};else progress=index.preparationComplete?.(preparationKey)?{done:true}:await prepare();}
+      // 4A 复审 F5:首屏不唤醒后台,只付词法成本;随后的完整请求再唤醒。
+      if(enabled&&cap.threadSearch&&!paused&&!quick)index.backgroundKick();
       try{
-      const metas=await metadata(check,timeout),terms=[...new Set(host.terms(q).filter(term=>!term.startsWith('#')))];
-      const fieldsOf=meta=>[['title',meta.title],['summary',meta.summary],['brief.title',meta.brief?.title],['brief.gist',meta.brief?.gist],['cwd',meta.cwd]].filter(([,text])=>typeof text==='string'&&text.length);
-      const metadataEntries=[],metadataIds=typeof SemanticRetrieval!=='undefined'?SemanticRetrieval.structuredIds(q):[],metadataPhrase=q.normalize('NFKC').toLowerCase();let metadataEntryTruncated=false;
-      for(const meta of metas){check();const fields=fieldsOf(meta);if(!cap.method&&fields.some(([,text])=>{const norm=text.normalize('NFKC').toLowerCase();return norm.includes(metadataPhrase)||terms.length>0&&terms.every(term=>norm.includes(term));}))continue;for(const [field,text]of fields){const norm=text.normalize('NFKC').toLowerCase(),ids=cap.method?SemanticRetrieval.structuredIds(text):[];if(cap.method&&metadataIds.some(id=>!ids.includes(id)))continue;const eligible=cap.method?(metadataIds.length>0||norm.includes(metadataPhrase)||terms.some(term=>norm.includes(term))):terms.some(term=>norm.includes(term));if(!eligible)continue;const selected=cap.sources.get(meta.id);if(!selected)throw fail('source_changed');if(metadataEntries.length<256)metadataEntries.push({sid:meta.id,field,text,epoch:selected.epoch,sequence:selected.sequence});else metadataEntryTruncated=true;}}
-
-      const verifyMetadata=async item=>{check();if(await authorize(item.sid,token,cap.access)!==true)throw fail('source_denied');check();const selected=cap.sources.get(item.sid),field=fieldsOf(selected.metadata).find(([name])=>name===item.field);if(selected.epoch!==item.epoch||selected.sequence!==item.sequence||field?.[1]!==item.text||await source.epoch(item.sid)!==item.epoch)throw fail('source_changed');check();return true;};
-      let found={results:[],coverage:{phase:'disabled',sessions:metas.length,indexedSessions:0,pendingSessions:metas.length,complete:false,attachments:{unverifiedFullText:0},fullTextSampling:false}};
-      const sessionPolicy=cap.method && !lexicalPreview && typeof SemanticWindowPolicy!=='undefined' ? SemanticWindowPolicy.sessionSearch : null;
-      const poolLimit=sessionPolicy?Math.max(sessionPolicy.limit,limit||20):limit;
-      let proofResult=null;
-      if(enabled){
-        cap.assert();
-        // 关键词先回、语义后补(151 阶段 2):这一发还在增量建正文索引(progress.done===false)时,只交词法结果、语义标
-        // deferred,预算全留给建索引;索引建完的下一发起才做语义打分。修前建索引期间每一发都再花约 1 s 编码。
-        const incremental=early||!cap.exactSid&&metas.length>64&&resumable;if(!early&&incremental&&!paused&&!lexicalPreview)progress=await prepare();
-        // 界面线程搜索(后台模式)请求内不编文档片段(deferDocumentEncoding):语义只用后台落盘的向量,外加编一次查询。
-        const sessionReference=cap.kind==='ui' && !paused && !!sessionPolicy && sessionPolicy.hasSnippetConstraint(q);
-        const searchOptions=extra=>({check,deadline,timeout,sessionReference,metadataEntries,metadataEntriesTruncated:metadataEntryTruncated,method:cap.method,semanticDisabled:cap.config.semanticRetrievalV1===false,verifyMetadata,...(background&&cap.kind==='ui'?{deferDocumentEncoding:true}:{}),...extra});
-        await acquire();found=await index.search(q,token,poolLimit,searchOptions({semanticDeferred:!background&&progress?.done===false,lexicalOnly:lexicalPreview}));
-        if(!lexicalPreview&&!paused&&found.coverage.pendingSessions&&found.coverage.phase!=='paused'){
-          if(background){
-            // 待建的那几条点名交给后台(外部改盘、刚写过的会话都在其中)。只剩 ≤16 条时等后台把它们建完再搜一次(修前每发至少
-            // 建 16 条:小库与「刚聊过几句」照旧一发见全文,负载下也不因 1.5 s 不够而缺);界面大库首发不等,前端按进度续拉;
-            // 模型工具大库时最多等 1.5 s。
-            // 等待只是等,不在请求里建:截止到了后台照样把大会话建完(150 S7),不会像修前那样撞截止删掉已写的 shard。
-            index.backgroundKick({result:found});
-            const few=found.coverage.pendingSessions<=16;if(cap.kind!=='ui'||few){const before=index.mutationState(),until=few?deadline-1000:Math.min(Date.now()+1500,deadline-1000);drop();
-              if(until>Date.now())await index.backgroundDrain({result:found,until,check});check();await acquire();
-              const after=index.mutationState();if(after.serial!==before.serial||after.active)found=await index.search(q,token,poolLimit,searchOptions({}));}
+        // A scope that names its conversations is asked for just these; it does not go on from anywhere.
+        const listedOnly=!!cap.restingCatalog,metas=(await metadata(check,timeout)).sort(newestFirst),scopePart=partFrom(metas,listedOnly?'':options.from),order=scopePart.order.map(meta=>meta.id),rank=new Map(order.map((id,n)=>[id,n]));
+        const asked=SearchWords.plan(q,typeof SemanticRetrieval!=='undefined'?SemanticRetrieval.structuredIds:undefined),heads=new Map(metas.map(meta=>[meta.id,headMatch(asked,meta,!enabled)]));
+        const ceiling=Math.min(50,Math.max(1,Math.floor(Number(limit)||20)));
+        let found=null,coverage={phase:'disabled',sessions:metas.length,indexedSessions:0,pendingSessions:metas.length,complete:false,attachments:{unverifiedFullText:0},fullTextSampling:false};
+        if(enabled){
+          // Whatever has been found by then is shown: the last part of the time belongs to proving and sending it. In the end every
+          // source is looked at once more, which takes about as long as the opening did.
+          const whole=deadline-cap.startedAt,reserve=Math.min(whole*0.5,Math.max(Math.min(4000,whole*0.3),(Date.now()-cap.startedAt)*2)),scanUntil=deadline-reserve;
+          const ask=async(until=scanUntil)=>{await acquire();return index.search(q,token,ceiling,{check,timeout,order,scanUntil:until,proveUntil:Math.max(deadline-reserve*0.6,until),scanned:check.scanned,hints:quick?0:10,skipTurn:options.skipTurn,lexicalOnly:quick});};
+          const asking=Date.now();found=await ask();const took=Date.now()-asking;
+          const pending=found.coverage.pendingSessions;
+          if(!quick&&!paused&&pending&&found.coverage.phase!=='paused'){
+            if(cap.threadSearch){
+              // 待建的那几条点名交给后台(外部改盘、刚写过的会话都在其中)。只剩 ≤16 条时等后台把它们建完再搜一次(小库与「刚聊过
+              // 几句」一发见全文);界面大库首发不等,前端按进度续拉;模型工具大库时最多等 1.5 s。等待只是等,不在请求里建。
+              index.backgroundKick({result:found});
+              const few=pending<=16;if(cap.kind!=='ui'||few){const before=index.mutationState(),/* the search is repeated afterwards and needs its time again, or it would replace what is known by less */until=Math.min(few?deadline-1000:Date.now()+1500,scanUntil-took*1.5-300);
+                if(until>Date.now()){drop();await index.backgroundDrain({result:found,until,check});check();await acquire();
+                  const after=index.mutationState();if(after.serial!==before.serial||after.active)found=await ask(Math.max(scanUntil,Date.now()+took*1.5+300));}}
+            }else{drop();await index.prepare(token,{check,timeout,...(cap.exactSid?{single:true}:{})});check();found=await ask();}
           }
-          else if(!incremental){drop();await index.prepare(token,{check,timeout,...(cap.exactSid?{single:true}:{})});check();await acquire();found=await index.search(q,token,poolLimit,searchOptions({}));}
-          else if(progress?.done){index.resetPreparation(preparationKey);if(!cap.threadSearch||metas.length<=16){await prepare();check();await acquire();found=await index.search(q,token,poolLimit,searchOptions({}));}}
+          if(cap.lexicalOnly)cap.pending=index.pendingOf?.(found)||[];
+          coverage=paused?{...found.coverage,phase:'paused'}:found.coverage;
         }
-        if(cap.lexicalOnly)cap.pending=index.pendingOf?.(found)||[];
-        proofResult=found;if(paused)found={...found,coverage:{...found.coverage,phase:'paused'}};
-      }
-      const windowPolicy=!!cap.method,identifyPolicy=typeof SemanticRetrieval!=='undefined'?SemanticRetrieval.structuredIds:()=>[],requiredPolicyIds=identifyPolicy(q);if(windowPolicy){cap.relatedMetadata=new Map();for(const meta of metas){const approved=new Set(fieldsOf(meta).filter(([field,value])=>{const ids=identifyPolicy(value),norm=value.normalize('NFKC').toLowerCase();return !requiredPolicyIds.some(id=>!ids.includes(id))&&(requiredPolicyIds.length>0||norm.includes(metadataPhrase)||(terms.length>0&&terms.every(term=>norm.includes(term)))||index.metadataAdmission(proofResult,meta.id,field,token)===true);}).map(([field])=>field));cap.relatedMetadata.set(meta.id,approved);}}const results=new Map();let lexicalPartial=!!found.lexicalAdmission?.partial||metadataEntryTruncated;
-      const fieldRanks=new Map();
-      for(const hit of found.results){const meta=relatedMetadata(cap,hit.reference.session?.id,hit.reference.session);if(!meta||typeof meta.id!=='string')throw fail('projection_invalid');if(sessionPolicy && !results.has(meta.id))fieldRanks.set(meta.id,index.sessionFieldRank?.(proofResult,hit)??-Infinity);if(!results.has(meta.id))results.set(meta.id,{...meta,...(meta.brief?{briefTitle:meta.brief.title,briefGist:meta.brief.gist}:{}),snippet:hit.snippet,reference:windowPolicy?{...hit.reference,session:meta}:hit.reference,score:hit.score,rankScore:hit.rankScore,...(hit.matchMode?{matchMode:hit.matchMode}:{}),...(hit.semanticScore===undefined?{}:{semanticScore:hit.semanticScore})});}
-      const ceiling=Math.min(50,Math.max(1,Math.floor(Number(limit)||20)));
-      const identify=typeof SemanticRetrieval!=='undefined'&&typeof SemanticRetrieval.structuredIds==='function'?SemanticRetrieval.structuredIds:()=>[],requiredIds=identify(q);
-      for(const meta of metas.slice().sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')))){check();const fields=[meta.title,meta.summary,meta.brief?.title,meta.brief?.gist,meta.cwd].filter(Boolean),text=fields.join('\n'),hay=text.normalize('NFKC').toLowerCase(),phrase=q.normalize('NFKC').toLowerCase(),entityField=requiredIds.length&&fields.some(field=>{const ids=identify(field);return requiredIds.every(id=>ids.includes(id));});if(requiredIds.length?!entityField:!hay.includes(phrase)&&terms.filter(term=>hay.includes(term)).length<Math.max(1,Math.ceil(terms.length/2)))continue;
-        const exact=fields.some(field=>field.normalize('NFKC').toLowerCase().includes(phrase)),strong=!!entityField||exact||terms.length>0&&fields.some(field=>{const normalized=field.normalize('NFKC').toLowerCase();return terms.every(term=>normalized.includes(term));});let metadataMode='lexical';if(!strong){const matching=fieldsOf(meta).filter(([,value])=>{const norm=value.normalize('NFKC').toLowerCase();return terms.some(term=>norm.includes(term));}),decisions=matching.map(([field])=>typeof index.metadataAdmission==='function'?index.metadataAdmission(proofResult,meta.id,field,token):null);if(decisions.length&&decisions.every(value=>value===false))continue;if(!decisions.some(value=>value===true)){lexicalPartial=true;if(windowPolicy)continue;}else metadataMode='semantic';}const rankScore=found.ranking==='rrf-v1'?(exact?1+1/61:1/61):1;
-        if(!results.has(meta.id)){const safe=await publicMetadata(meta.id),safeFields=[safe.title,safe.summary,safe.brief?.title,safe.brief?.gist,safe.cwd].filter(Boolean);let excerpt=requiredIds.length?safeFields.find(field=>{const ids=identify(field);return requiredIds.every(id=>ids.includes(id));}):safe.summary||safe.title||'';if(windowPolicy){const approved=fieldsOf(meta).filter(([field,value])=>{const ids=identify(value),normalized=value.normalize('NFKC').toLowerCase();if(requiredIds.some(id=>!ids.includes(id)))return false;return requiredIds.length>0||normalized.includes(phrase)||(terms.length>0&&terms.every(term=>normalized.includes(term)))||index.metadataAdmission(proofResult,meta.id,field,token)===true;}).map(([field])=>field);const selected=approved.map(field=>fieldsOf(safe).find(([name])=>name===field)).find(Boolean);if(!selected){lexicalPartial=true;continue;}excerpt=selected[1];}if(requiredIds.length&&!excerpt)continue;results.set(meta.id,{...safe,...(safe.brief?{briefTitle:safe.brief.title,briefGist:safe.brief.gist}:{}),snippet:host.redact(excerpt),score:1,rankScore,matchMode:metadataMode,...(requiredIds.length?{matchKind:'lexical-entity'}:{}),reference:null,...(windowPolicy?{matchKind:'metadata-context'}:{})});}
-        else if(exact&&found.ranking==='rrf-v1'){const prior=results.get(meta.id);prior.rankScore=Math.max(prior.rankScore??0,rankScore);if(prior.matchMode==='semantic')prior.matchMode='both';}}
-      let verified=null,indexState=null;if(enabled&&typeof index.revalidate==='function'){if(typeof index.mutationState==='function')indexState=index.mutationState();verified=await index.revalidate(proofResult,token,{check,timeout});check();}
-      await final(cap,false);check();
-      if(indexState){const current=index.mutationState();if(indexState.active||current.active||current.serial!==indexState.serial)verified={...verified,changed:Math.max(1,verified.changed||0)};}
-      if(verified?.changed){const coverage={...found.coverage,phase:'pending',pendingSessions:Math.max(found.coverage.pendingSessions||0,verified.changed),complete:false};return handoff({ok:true,query:q,results:[],indexed:Math.max(0,(found.coverage.indexedSessions||0)-verified.changed),coverage,partial:true,reason:'index_changed',...(found.semantic?{semantic:{...found.semantic,coverage:'partial'}}:{}),scope:{...scope(enabled),fullText:false}});}
-      if(indexState&&!cap.indexState)cap.indexState=indexState;
-      let ordered=[...results.values()].sort((a,b)=>(b.rankScore??b.score)-(a.rankScore??a.score)||String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
-      if(sessionPolicy && found.semantic?.admission?.policyId?.startsWith(sessionPolicy.id) && found.semantic.coverage==='complete'){
-        const accepts=sessionPolicy.accepts(q);
-        ordered=ordered.slice(0,Math.max(ceiling,sessionPolicy.limit)).filter(hit=>accepts(hit.snippet||''))
-          .sort((a,b)=>(fieldRanks.get(b.id)??-Infinity)-(fieldRanks.get(a.id)??-Infinity));
-      }
-      return handoff({ok:true,query:q,results:ordered.slice(0,ceiling),indexed:found.coverage.indexedSessions,coverage:found.coverage,lexicalAdmission:{partial:lexicalPartial,truncated:!!found.lexicalAdmission?.truncated},...(lexicalPreview?{lexicalPreview:true,partial:!found.coverage.complete||found.previewIncomplete===true}:{}),...(found.entity?{entity:found.entity}:{}),...(found.semantic?{semantic:found.semantic}:{}),scope:{...scope(enabled),fullText:enabled&&found.coverage.complete}});
+        cap.headEvidence=new Map([...heads].map(([id,head])=>[id,new Set(head.shown)]));
+        // Conversations of this part: everything from the asked place up to the one where time ran out.
+        const reached=found?index.literalOf(found):{literal:[],stoppedAt:null},end=reached.stoppedAt===null?order.length:rank.get(reached.stoppedAt),part=order.slice(0,end);
+        const named=part.filter(id=>heads.get(id).literal),literal=new Set([...reached.literal,...named]),rows=new Map(),some=[];
+        for(const hit of found?.results||[]){
+          const meta=relatedMetadata(cap,hit.reference.session?.id,hit.reference.session);if(!meta||typeof meta.id!=='string')throw fail('projection_invalid');
+          const row={...meta,...(meta.brief?{briefTitle:meta.brief.title,briefGist:meta.brief.gist}:{}),snippet:hit.snippet,reference:{...hit.reference,session:meta},score:hit.score,match:hit.match};
+          if(scopePart.moved.has(meta.id))row.moved=true;if(hit.match==='words')rows.set(meta.id,{row,place:hit.tier});else if(!literal.has(meta.id))some.push(row);
+        }
+        const placed=[...new Set([...rows.keys(),...named])].map(id=>({id,place:Math.min(rows.get(id)?.place??3,heads.get(id)?.place??3)}));
+        const listed=placed.sort((a,b)=>a.place-b.place||rank.get(a.id)-rank.get(b.id)).slice(0,ceiling);
+        const headRow=async(id,match)=>{
+          check();const head=heads.get(id),safe=await publicMetadata(id),fields=new Map(headFields(safe,!enabled)),excerpt=head.shown.map(name=>fields.get(name)).find(Boolean);
+          return excerpt===undefined?null:{...safe,...(safe.brief?{briefTitle:safe.brief.title,briefGist:safe.brief.gist}:{}),snippet:host.redact(excerpt),reference:null,score:[100,30,1,0][head.place+1]??0,match,...(scopePart.moved.has(id)?{moved:true}:{})};
+        };
+        const results=[];for(const item of listed){const row=rows.get(item.id)?.row||await headRow(item.id,'words');if(row)results.push(row);else literal.delete(item.id);}
+        if(!quick&&literal.size<10)for(const id of part){if(some.length>=10)break;if(heads.get(id).some&&!literal.has(id)&&!some.some(row=>row.id===id)){const row=await headRow(id,'some');if(row)some.push(row);}}
+        let changed=0,indexState=null;if(found){indexState=index.mutationState();changed=(await index.revalidate(found,token,{check,timeout})).changed;}
+        await final(cap,false);   // proved: from here on it goes out, even if that took a little longer
+        if(indexState){const now=index.mutationState();if(indexState.active||now.active||now.serial!==indexState.serial)changed=Math.max(1,changed);}
+        if(changed)return handoff({ok:true,query:q,results:[],indexed:Math.max(0,(coverage.indexedSessions||0)-changed),coverage:{...coverage,phase:'pending',pendingSessions:Math.max(coverage.pendingSessions||0,changed),complete:false},partial:true,reason:'index_changed',scope:{...scope(enabled),fullText:false}});
+        if(indexState&&!cap.indexState)cap.indexState=indexState;
+        return handoff({ok:true,query:q,results,total:[...literal].filter(id=>!scopePart.moved.has(id)).length,...(some.length?{some}:{}),indexed:coverage.indexedSessions,coverage,...(end<order.length?{...(listedOnly?{}:{next:scopePart.after(scopePart.order[end])}),partial:true}:{}),...(quick?{lexicalPreview:true,partial:!coverage.complete}:{}),scope:{...scope(enabled),fullText:enabled&&coverage.complete}});
       }finally{drop();}
     }
     async function search(query,limit,options={}){const cap=current(),timeout=Object.freeze(Object.assign(Error('session_search.deadline'),{code:'session_search.deadline'})),budget=Math.max(1,Math.min(30000,Number(host.searchBudgetMs)||(cap.threadSearch?15000:2500))),deadline=cap.startedAt+budget;
-      const check=()=>{cap.assert();if(Date.now()>=deadline)throw timeout;};
-      let preview=options.preview===true||cap.lexicalOnly===true;
+      let grace=0;const check=()=>{cap.assert();if(Date.now()>=deadline+grace)throw timeout;};check.scanned=()=>{grace=budget/3;};
+      let quick=options.preview===true||cap.lexicalOnly===true;
       if(options.previewIfLarge===true&&cap.threadSearch&&cap.kind==='model'&&cap.config.sessionSearchIndexV1!==false){
         const key=hash([cap.access.scopeId,cap.filter,query]);
-        if(!threadPreviews.has(key)&&!index.preparationComplete?.(JSON.stringify([cap.kind,cap.access.scopeId,cap.filter]))){
+        if(!threadPreviews.has(key)&&!index.preparationComplete?.()){
           cap.searchCatalog=cap.restingCatalog??await host.catalog();cap.assert();
           if(cap.searchCatalog.length>=64){
-            preview=true;threadPreviews.set(key,true);
+            quick=true;threadPreviews.set(key,true);
             if(threadPreviews.size>64)threadPreviews.delete(threadPreviews.keys().next().value);
           }
         }
       }
-      for(let pass=0;pass<4;pass++){try{return await searchOnce(query,limit,check,deadline,timeout,preview);}catch(error){if(error===timeout){await final(cap);const enabled=cap.config.sessionSearchIndexV1!==false;return{ok:true,query:String(query||'').trim(),results:[],indexed:cap.threadSearch?null:0,partial:true,reason:'deadline',coverage:{phase:'timeout',sessions:cap.threadSearch?null:cap.sources.size,indexedSessions:cap.threadSearch?null:0,pendingSessions:cap.threadSearch?null:cap.sources.size,complete:false,attachments:{unverifiedFullText:cap.threadSearch?null:0},fullTextSampling:false,...(cap.threadSearch?{preparedThisRequest:cap.preparedSessions}:{})},semantic:{status:'timeout',coverage:'partial'},scope:scope(enabled)};}if(error?.code!=='privacy.disclosure_dirty'||pass===3)throw error;cap.disclosures.length=0;cap.attachmentChecks.length=0;await final(cap);check();}}}
+      for(let pass=0;pass<4;pass++){try{return await searchOnce(query,limit,check,deadline,timeout,{...options,quick});}catch(error){if(error===timeout){await final(cap);const enabled=cap.config.sessionSearchIndexV1!==false;return{ok:true,query:String(query||'').trim(),results:[],indexed:cap.threadSearch?null:0,partial:true,reason:'deadline',coverage:{phase:'timeout',sessions:cap.threadSearch?null:cap.sources.size,indexedSessions:cap.threadSearch?null:0,pendingSessions:cap.threadSearch?null:cap.sources.size,complete:false,attachments:{unverifiedFullText:cap.threadSearch?null:0},fullTextSampling:false},scope:scope(enabled)};}if(error?.code!=='privacy.disclosure_dirty'||pass===3)throw error;cap.disclosures.length=0;cap.attachmentChecks.length=0;await final(cap);check();}}}
+    // The second group, asked for on its own. It never changes or delays the first one. Its sources are only the conversations
+    // that it shows; a summary is not sent along, because next to a guess it would read like the reason for it.
+    async function relatedOnce(q,limit,options,until,timeout) {
+      const token=local.getStore(),cap=current(token),none={ok:true,query:q,results:[]};cap.query=q;cap.headEvidence=new Map();cap.shownBefore=new Set(cap.disclosed);
+      const check=()=>{cap.assert();if(Date.now()>=until)throw timeout;};
+      index.backgroundKick?.();
+      const release=await index.beginRead();cap.leases.push(release);
+      const found=await index.related(q,token,{limit,check,timeout,rankUntil:cap.startedAt+6000,showUntil:cap.startedAt+9000,accepts:options.accepts,minimum:options.minimum,skipTurn:options.skipTurn,literalToo:options.literalToo,signal:options.signal}),results=[];
+      for(const row of found.results){
+        const near=Math.round(row.near*1000)/1000;
+        if(row.reference){const meta=relatedMetadata(cap,row.sid,row.reference.session);results.push({...meta,...(meta.brief?{briefTitle:meta.brief.title,briefGist:meta.brief.gist}:{}),snippet:row.snippet,reference:{...row.reference,session:meta},match:'related',near});continue;}
+        cap.headEvidence.set(row.sid,new Set([row.field]));
+        const safe=await publicMetadata(row.sid),text=new Map(headFields(safe)).get(row.field);if(text)results.push({...safe,...(safe.brief?{briefTitle:safe.brief.title,briefGist:safe.brief.gist}:{}),snippet:host.redact(text),reference:null,match:'related',near});
+      }
+      await final(cap,false);check();
+      return {...none,results,state:found.state,...(found.count?{count:found.count}:{})};
+    }
+    async function related(query,limit,options={}) {
+      const cap=current(),q=String(query||'').trim(),none={ok:true,query:q,results:[]},timeout=Object.freeze(Object.assign(Error('session_search.deadline'),{code:'session_search.deadline'}));
+      if(q.length>256)throw fail('query_invalid');if(q.length<2)return {...none,state:'short'};if(cap.config.sessionSearchIndexV1===false)return {...none,state:'off'};
+      for(let pass=0;;pass++){try{return await relatedOnce(q,limit,options,cap.startedAt+12000,timeout);}
+        catch(error){if(error===timeout){await final(cap);return {...none,state:'timeout'};}if(error?.code!=='privacy.disclosure_dirty'||pass===3)throw error;cap.disclosures.length=0;cap.attachmentChecks.length=0;await final(cap);}}
+    }
     function scope(enabled=true) {return{fullText:false,messageText:enabled,mode:enabled?'message_shards':'metadata_only',sampling:false,coordinate:'utf16',maxQueryChars:256,
       coverageUnit:'committed-display-message-sources',note:enabled?'搜索已提交的消息和可验证的附件正文。附件提取范围见 coverage。':'正文搜索已关闭，仅搜索会话元数据。'};}
     async function finish(value) {const cap=current();for(let pass=0;pass<4;pass++){try{const prepared=await privacy.prepareMultiSourceDisclosure(privacy.foreignView(value),[...cap.disclosed,cap.grant.scopeId],{recipient:cap.grant.scopeId,purpose:'session-search:result',sourceHash:hash(value)});cap.disclosures.push(prepared.assert);await final(cap);return prepared.value;}catch(error){if(error.code!=='privacy.disclosure_dirty'||pass===3)throw error;cap.disclosures.length=0;await final(cap);}}}
@@ -150819,7 +150761,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       threadCounts:async(sid,filter)=>{const row=await source.inspect(sid).catch(async error=>{if(/\.deleted$/.test(String(error?.code)))return null;const head=await host.glimpse?.(sid).catch(error=>error?.code==='ENOENT'?null:undefined);return head&&{head};});if(row===undefined)return true;return !!row&&row.head.kind!=='steward'&&row.head.rawKind!=='steward'&&(!filter||host.projectKey(host.metadata(row.head).cwd)===filter);},
       // 只在后台建索引的宿主上分批：请求自己建索引的路径会拿目录清理已删会话，不能给它一份不全的目录。
       restingThreads:async()=>{if(typeof host.active!=='function'||typeof index.backgroundKick!=='function'||typeof index.resetPreparation!=='function')return null;const all=await host.catalog(),active=all.filter(sid=>host.active(sid));return{active,resting:all.filter(sid=>!active.includes(sid))};},
-      withModel:(ctx,tool,filter,work,limits)=>enter('model',config=>host.modelAuthority(ctx,tool,config),filter,work,null,tool!=='observation_recall',limits),withObservation:(ctx,work)=>{if(!ctx?.session?.id||!observationMainReadAllowed(ctx))throw fail('model_scope_required');return enter('observation',config=>host.modelAuthority(ctx,'observation_recall',config),null,work,ctx.session.id);},search,metadata,publicMetadata,usesSourceBoundMethod:()=>!!current().method,searchEvidenceActive:()=>!!current().relatedMetadata,finish,emitUI,scope,
+      withModel:(ctx,tool,filter,work,limits)=>enter('model',config=>host.modelAuthority(ctx,tool,config),filter,work,null,tool!=='observation_recall',limits),related,withObservation:(ctx,work)=>{if(!ctx?.session?.id||!observationMainReadAllowed(ctx))throw fail('model_scope_required');return enter('observation',config=>host.modelAuthority(ctx,'observation_recall',config),null,work,ctx.session.id);},search,metadata,publicMetadata,finish,emitUI,scope,
       semanticDisabled:()=>index.backgroundKick(),
       retireSession:id=>index.invalidate(id,true)});
   }
@@ -150849,8 +150791,8 @@ function getSessionFullTextConsumers() {
   sessionFullTextConsumers=SessionFullTextConsumers.create({active:id=>turnSettlers.has(id)||sessionWriteChains.has(id)||sessionFullTextHeadWrites.has(id),readConfig,configGeneration:()=>configReadGeneration,uiAuthority,modelAuthority,
     source:createSessionFullTextSource,sourceSerial:typeof sessionFullTextSourceSerial==='function'?sessionFullTextSourceSerial:undefined,metadata:head=>sessionMeta(head,null,{committedOnly:true}),projectKey:cwd=>cwd?'project:'+projectKeyForCwd(cwd):'',
     // The head of a conversation that is being written right now: enough to tell whose it is, never shown.
-    glimpse:async id=>JSON.parse(await readSessionHeadText(id)),terms:retrievalTerms,redact,privacy:PrivacyGateway,
-    catalog:async()=>{const entries=await fsp.readdir(paths.sessions,{withFileTypes:true}),ids=[];const seen=new Set();for(const entry of entries){const match=/^([A-Za-z0-9_-]{1,64})\.json$/i.exec(entry.name);if(!match||safeSessionId(match[1])!==match[1])continue;const key=process.platform==='win32'?match[1].toLowerCase():match[1];if(!entry.isFile()||entry.isSymbolicLink()||seen.has(key))deny('catalog_invalid');seen.add(key);ids.push(match[1]);}return ids.sort();},bindIndex:disclosure=>SessionFullTextHooks.bindSessions(disclosure)});
+    glimpse:async id=>JSON.parse(await readSessionHeadText(id)),redact,privacy:PrivacyGateway,
+    catalog:async()=>{const entries=await fsp.readdir(paths.sessions,{withFileTypes:true}),ids=[];const seen=new Set();for(const entry of entries){const match=/^([A-Za-z0-9_-]{1,64})\.json$/i.exec(entry.name);if(!match||safeSessionId(match[1])!==match[1])continue;const key=process.platform==='win32'?match[1].toLowerCase():match[1];if(!entry.isFile()||entry.isSymbolicLink()||seen.has(key))deny('catalog_invalid');seen.add(key);ids.push(match[1]);}return ids.sort();},bindIndex:disclosure=>SessionFullTextHooks.bind(disclosure)});
   return sessionFullTextConsumers;
 }
 // A search reads every conversation and refuses when one of them changes meanwhile, so that no stale text gets out. With
@@ -150881,8 +150823,8 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
   let found;
   if (!library) found = await again(() => null, work);   // an index that is built inside the request needs the whole library
   else {
-    const left = new Set(library.active), hits = new Map(), waiting = new Set(), judged = new Map();
-    const totals = { sessions: 0, indexed: 0, pending: 0, omitted: false, skipped: 0 };
+    const left = new Set(library.active), untimely = new Set(), hits = new Map(), waiting = new Set(), judged = new Map();
+    const totals = { sessions: 0, indexed: 0, pending: 0, literal: 0, taken: 0, skipped: 0, cut: 0 };
     const resting = async ids => { const now = new Set((await SessionFullTextHooks.restingThreads()).resting); return ids.filter(id => now.has(id)); };
     for (let n = 0; n < library.resting.length; n += SEARCH_GROUP) {
       const group = library.resting.slice(n, n + SEARCH_GROUP);
@@ -150891,18 +150833,17 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
         if (value.reason === 'index_changed') throw failure('session_search.index_changed');
         return { ...value, waiting: SessionFullTextHooks.pendingThreads() };
       });
-      const searched = new Set(part && part.value.reason !== 'deadline' ? part.given.ids : []);
-      for (const id of group) if (!searched.has(id)) left.add(id);
+      const done = part && part.value.reason !== 'deadline' && !part.value.coverage?.unsearchedSessions, searched = new Set(done ? part.given.ids : []);
+      for (const id of group) if (!searched.has(id)) { left.add(id); if (!part ? late() : part.given.ids.includes(id)) untimely.add(id); }
       if (!searched.size) continue;
-      const { results, coverage, waiting: unread, lexicalAdmission, partial } = part.value;
-      totals.sessions += coverage?.sessions || 0; totals.indexed += coverage?.indexedSessions || 0;
-      if (results.length >= 50 || lexicalAdmission?.truncated || partial && coverage?.complete) totals.omitted = true;
+      const { results, coverage, waiting: unread, total } = part.value;
+      totals.sessions += coverage?.sessions || 0; totals.indexed += coverage?.indexedSessions || 0; totals.literal += total || 0; totals.cut += coverage?.cutShort || 0;
       for (const row of results) hits.set(row.id, row);
       for (const id of unread) waiting.add(id);
     }
     const ranked = [...hits.values()].sort((x, y) => (y.score || 0) - (x.score || 0) || String(y.updatedAt || '').localeCompare(String(x.updatedAt || ''))).map(row => row.id);
     const top = ranked.slice(0, SEARCH_FINALISTS);
-    if (ranked.length > top.length) totals.omitted = true;
+    totals.taken = top.length;
     // Text written a moment ago is not in the index yet: the newest of those go along, and the real search has them indexed.
     const finalists = [...top, ...await SessionFullTextHooks.newestThreads([...waiting].filter(id => !hits.has(id)), SEARCH_FRESH)];
     const named = finalists.filter(id => waiting.has(id)).length;
@@ -150915,29 +150856,40 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
       }
       if (stopped()) throw failure('session_search.destination_changed');
       // Out of time: those that nobody looked at may belong elsewhere, so the number is only a rough one.
-      return { ids, totals: { ...totals, skipped: out.filter(id => judged.get(id) !== false).length, rough: out.some(id => !judged.has(id)) } };
+      const counting = out.filter(id => judged.get(id) !== false);
+      return { ids, totals: { ...totals, skipped: counting.filter(id => !untimely.has(id)).length, unsearched: counting.filter(id => untimely.has(id)).length, rough: out.some(id => !judged.has(id)) } };
     }, work);
   }
   return found ? found.value : { ok: false, code: 'threads_search.busy', retryable: true,
     error: '其他聊天正在写入，这次没能搜完，不能据此说没有结果。请先做别的步骤，稍后用同样的关键词再搜一次。' };
 }
+// The second group touches only what it shows. If just that changes meanwhile, it is asked again a moment later.
+async function relatedAgain(open, { signal } = {}) {
+  for (let attempt = 0;; attempt++) {
+    try { return await open(); }
+    catch (error) {
+      if (attempt >= 3 || signal?.aborted || !/^session_(search|fulltext|fulltext_source)\.(source_changed|disclosure_changed|index_changed|busy|deleted)$/.test(String(error?.code))) throw error;
+      await new Promise(resolve => setTimeout(resolve, SEARCH_PAUSES_MS[attempt]));
+    }
+  }
+}
 // Said inside the scope: the numbers of the whole library, not those of the few that the last step looked at.
 async function withSearchTotals(work) {
   const found = await work(), totals = SessionFullTextHooks.searchTotals?.();
   if (!totals || !found?.ok) return found;
-  const notes = {
-    ...(totals.skipped ? { skippedActive: totals.skipped, skippedNote: (totals.rough ? '大约 ' : '') + totals.skipped + ' 条聊天正在运行或刚改过，没有搜。要找的内容若在其中，稍后再搜。' } : {}),
-    ...(totals.omitted ? { omittedNote: '命中很多，只核对了最相关的几十条。用更具体的词可以看到其余的。' } : {}) };
+  // The last step took the best of the groups along, and the newest texts that were not in the index yet.
+  const total = Number.isSafeInteger(found.total) ? { total: Math.max(found.total, totals.literal - totals.taken + found.total) } : {};
+  // The groups went through the whole library, wherever the caller wanted to go on from.
+  const unsearched = (totals.unsearched || 0) + (found.coverage?.unsearchedSessions || 0), cut = Math.max(totals.cut || 0, found.coverage?.cutShort || 0);
+  const notes = { whole: true, ...(unsearched && !totals.skipped ? { skippedNote: unsearched + ' 条聊天这次没来得及搜。稍后再搜一次。' } : {}), ...(totals.skipped ? { skippedActive: totals.skipped, skippedNote: (totals.rough ? '大约 ' : '') + totals.skipped + ' 条聊天正在运行或刚改过，没有搜。' + (unsearched ? '另有 ' + unsearched + ' 条没来得及搜。' : '') + '要找的内容若在其中，稍后再搜。' } : {}) };
   // With the index off only titles and summaries were compared: there is nothing indexed to count.
-  if (found.degraded === 'index_disabled' || found.scope?.messageText === false) return { ...found,
-    ...(found.coverage ? { coverage: { ...found.coverage, sessions: totals.sessions, complete: false } } : {}), ...(totals.skipped || totals.omitted ? { partial: true } : {}), ...notes };
+  if (found.degraded === 'index_disabled' || found.scope?.messageText === false) return { ...found, ...total,
+    ...(found.coverage ? { coverage: { ...found.coverage, sessions: totals.sessions, complete: false, ...(unsearched ? { unsearchedSessions: unsearched } : {}) } } : {}), ...(totals.skipped || unsearched ? { partial: true } : {}), ...notes };
   if (found.reason) return { ...found, partial: true, ...notes };
   const left = found.coverage?.pendingSessions || 0, pending = totals.pending + left, indexed = Math.max(0, totals.indexed - left);
-  // Only conversations that share a word with the query came this far, so a match by meaning alone may be missing.
-  const meaning = found.semantic && !['disabled', 'unavailable'].includes(found.semantic.status);
-  const complete = !pending && !totals.skipped && !totals.omitted;
-  return { ...found, indexed, coverage: { ...found.coverage, sessions: totals.sessions, indexedSessions: indexed, pendingSessions: pending, complete },
-    ...(meaning ? { semantic: { ...found.semantic, coverage: 'partial' } } : {}), ...(meaning || !complete ? { partial: true } : {}), ...notes };
+  const complete = !pending && !totals.skipped && !unsearched && !cut;
+  return { ...found, ...total, indexed, coverage: { ...found.coverage, sessions: totals.sessions, indexedSessions: indexed, pendingSessions: pending, complete, ...(unsearched ? { unsearchedSessions: unsearched } : {}), ...(cut ? { cutShort: cut } : {}) },
+    ...(complete ? {} : { partial: true }), ...notes };
 }
 
 Object.assign(SessionFullTextHooks,{
@@ -150949,9 +150901,10 @@ Object.assign(SessionFullTextHooks,{
   withUI:(req,res,filter,work,limits)=>getSessionFullTextConsumers().withUI(req,res,filter,work,limits),
   withModel:(ctx,tool,filter,work,limits)=>getSessionFullTextConsumers().withModel(ctx,tool,filter,work,limits),
   withObservation:(ctx,work)=>getSessionFullTextConsumers().withObservation(ctx,work),
-  search:(query,limit,options)=>getSessionFullTextConsumers().search(query,limit,options),metadata:()=>getSessionFullTextConsumers().metadata(),
+  search:(query,limit,options)=>getSessionFullTextConsumers().search(query,limit,options),related:(query,limit,options)=>getSessionFullTextConsumers().related(query,limit,options),
+  settledRelated:relatedAgain,mix:SessionPassages.mix,metadata:()=>getSessionFullTextConsumers().metadata(),
   retireSession:id=>getSessionFullTextConsumers().retireSession(id),
-  publicMetadata:id=>getSessionFullTextConsumers().publicMetadata(id),usesSourceBoundMethod:()=>getSessionFullTextConsumers().usesSourceBoundMethod(),searchEvidenceActive:()=>getSessionFullTextConsumers().searchEvidenceActive(),finish:value=>getSessionFullTextConsumers().finish(value),
+  publicMetadata:id=>getSessionFullTextConsumers().publicMetadata(id),finish:value=>getSessionFullTextConsumers().finish(value),
   emitUI:(value,emit)=>getSessionFullTextConsumers().emitUI(value,emit),scope:enabled=>getSessionFullTextConsumers().scope(enabled),
 });
 

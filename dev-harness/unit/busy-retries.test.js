@@ -71,7 +71,7 @@ test('a group that changes is asked again on its own; one that never rests is co
 test('a group that ran out of time, or whose index moved, is not taken for one without hits', async () => {
   const soft = reason => ({ ok: true, results: [], partial: true, reason, coverage: {} });
   const slow = await library({ resting: ['hit1', 'b'], refuse: moving, answer: () => soft('deadline') }).run();
-  assert.deepEqual([slow.results.length, slow.skippedActive, slow.coverage.complete, slow.partial], [0, 2, false, true]);
+  assert.deepEqual([slow.results.length, slow.coverage.unsearchedSessions, slow.coverage.complete, slow.partial], [0, 2, false, true]); assert.equal(slow.skippedActive, undefined, 'they were not running, there was no time');
   let asked = 0; const moved = await library({ resting: ['hit1'], refuse: moving, answer: () => asked++ ? null : soft('index_changed') }).run();
   assert.deepEqual([[...moved.results], moved.coverage.complete], [['hit1'], true]);
   const last = await library({ resting: ['hit1'], refuse: moving, real: async () => ({ ...soft('deadline'), indexed: null, coverage: { phase: 'timeout', pendingSessions: null, complete: false } }) }).run();
@@ -85,17 +85,16 @@ test('a conversation that writes for a moment while its group is chosen is count
   const rest = await gone.run(); assert.deepEqual([[...rest.results], rest.skippedActive], [['hit2'], undefined]);
 });
 
-test('more hits than are looked at: the exact ones come first and the answer says that some were left', async () => {
+test('more hits than are looked at: the best come first, and the total counts all of them', async () => {
   const resting = Array.from({ length: 90 }, (_, n) => 'hit' + n); resting.push('hitexact');
-  const found = await library({ resting, refuse: moving }).run();
-  assert.ok(found.results.includes('hitexact')); assert.equal(found.results.length, 50);
-  assert.deepEqual([found.coverage.complete, found.partial, /更具体/.test(found.omittedNote)], [false, true, true]);
+  const answer = scope => { const hits = scope.ids.filter(id => id.startsWith('hit')); return { ok: true, total: hits.length, results: hits.map(id => ({ id, score: id === 'hitexact' ? 31 : 1 })), coverage: { sessions: scope.ids.length, indexedSessions: scope.ids.length, pendingSessions: 0 } }; };
+  const { run } = library({ resting, refuse: moving, answer, real: async () => ({ ok: true, results: ['hitexact'], total: 50, coverage: { pendingSessions: 0 } }) });
+  const found = await run(); assert.deepEqual([found.total, found.coverage.complete, found.partial], [91, true, undefined]);
 });
 
-test('the second way does not claim to have found every match by meaning', async () => {
-  const real = async () => ({ ok: true, results: [], coverage: { pendingSessions: 0 }, semantic: { status: 'ready', coverage: 'complete' } });
-  const found = await library({ resting: ['hit1'], refuse: moving, real }).run();
-  assert.deepEqual([found.semantic.coverage, found.partial], ['partial', true]);
+test('a group whose time ran out counts as not searched', async () => {
+  const answer = scope => ({ ok: true, total: 0, results: [], coverage: { sessions: 1, indexedSessions: 1, pendingSessions: 0, unsearchedSessions: 1 } });
+  const found = await library({ resting: ['a', 'b'], refuse: moving, answer }).run(); assert.deepEqual([found.coverage.unsearchedSessions, found.partial, found.coverage.complete], [2, true, false]); assert.match(found.skippedNote, /2 条聊天这次没来得及搜/);
 });
 
 test('an answer that was already sent is not followed by a second one', async () => {

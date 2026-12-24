@@ -391,6 +391,10 @@
       "note": "113a:离线检索原语(特征哈希向量/TF-IDF/余弦/RRF),记忆召回与会话搜索共用"
     },
     {
+      "file": "06h1-search-words.js",
+      "note": "3.3:会话搜索里「包含这些词」的唯一定义"
+    },
+    {
       "file": "06h9-semantic-policy.js",
       "note": "147: 来源绑定的统一语义准入策略与私有向量证据"
     },
@@ -700,6 +704,10 @@
     {
       "file": "13am-work-data-maintenance-runtime.js",
       "note": "K3 warm/cold process composition: warm capture/activation, cold runCold and successor maintenance; in production the successor is WorkDataRuntimeHost startSuccessorMaintenance driving the prepare/complete two-phase handoff into a fresh serve that must re-prove the same listener and authority, while runSuccessor remains only the legacy harness path; only a reviewed production host may configure it"
+    },
+    {
+      "file": "13ao-session-related.js",
+      "note": "3.3:会话搜索「可能相关」一组的段落形状、排名与向量文件"
     },
     {
       "file": "13ap-session-fulltext-index.js",

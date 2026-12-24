@@ -163,7 +163,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
     // 150 P6:列表与 GET 单会话走同一套 display 还原(各行在自己那条会话的 scope 里还原;无代号的行原样)。
     return send(res, json({ ok: true, sessions: await PrivacyGateway.displayLabels(await listSessions()) }));
   }
-  // 113b: 会话内容搜索。GET /api/sessions/search?q=&limit=
+  // 113b: 会话内容搜索。GET /api/sessions/search?q=&limit=&preview=1&from=
+  // 只给字面命中(含「有其中一部分词」的提示行 some),模型不参与;from 是上一发的 next:时间到了没搜完时从那里接着搜。
   // 必须排在下面那条 pathname.startsWith('/api/sessions/') 的通配分支【之前】，
   // 否则 'search' 会被当成会话 id 拿去查。
   if (req.method === 'GET' && pathname === '/api/sessions/search') {
@@ -176,8 +177,11 @@ async function handleSessionApiRoutes(req, res, pathname) {
       return send(res, apiFailure('session_search.disabled', {}, 'session search index is disabled', 200));
     }
     const params = new URL(req.url, 'http://x').searchParams;
+    // 「可能相关」一组自己一发(part=related):按意思最近的几段,逐条复核后才给;它慢、失败或没有,都碰不到字面命中那一组。
+    if (params.get('part') === 'related') return SessionFullTextHooks.settledRelated(() => SessionFullTextHooks.withUI(req, res, params.get('project'), async () =>
+      SessionFullTextHooks.emitUI(await SessionFullTextHooks.related(params.get('q') || '', params.get('limit')), value => send(res, json(value)))));
     const outcome = await SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withUI(req, res, params.get('project'), work, limits), async () => {
-      const result = await SessionFullTextHooks.withSearchTotals(() => searchSessionsByContent(params.get('q') || '', params.get('limit'), { preview: params.get('preview') === '1' }));
+      const result = await SessionFullTextHooks.withSearchTotals(() => searchSessionsByContent(params.get('q') || '', params.get('limit'), { preview: params.get('preview') === '1', from: params.get('from') }));
       return SessionFullTextHooks.emitUI(result, value => send(res, json(value)));
     }, params.get('q') || '', { filter: params.get('project') });
     return outcome?.code === 'threads_search.busy' ? send(res, apiFailure('session_search.source_changed', {}, outcome.error, 409)) : outcome;

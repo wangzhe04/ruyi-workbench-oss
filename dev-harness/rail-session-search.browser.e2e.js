@@ -95,11 +95,11 @@ function seedEarlySessions(fx) {
       const original = window.fetch; window.__searchReceipts = [];
       window.fetch = async (...args) => {
         const response = await original(...args);
-        if (String(args[0]).includes('/api/sessions/search?')) {
+        if (String(args[0]).includes('/api/sessions/search?') && !String(args[0]).includes('part=related')) {
           const json = response.json.bind(response);
           response.json = async () => {
             const value = await json();
-            window.__searchReceipts.push({ status: response.status, code: value.code || (value.error && value.error.code) || undefined, partial: value.partial, reason: value.reason, coverage: value.coverage, semantic: value.semantic, count: value.results?.length });
+            window.__searchReceipts.push({ status: response.status, code: value.code || (value.error && value.error.code) || undefined, partial: value.partial, reason: value.reason, coverage: value.coverage, count: value.results?.length });
             return value;
           };
         }
@@ -118,9 +118,11 @@ function seedEarlySessions(fx) {
     ok(found && /断点续传/.test(found.snippet), `S2 命中行下挂着摘录(${found && found.snippet})`);
     const titledShown = await fx.evaluate(`Boolean(document.querySelector('#railList [data-session-id="${titled}"]'))`);
     ok(titledShown, 'S3 标题含查询词的会话留在左栏');
-    const filler = await fx.evaluate(`new Set([...document.querySelectorAll('#railList [data-session-id]')].map(n => n.dataset.sessionId)).size`);
-    ok(filler === 2, `S4 搜索时只剩命中的两条会话(${filler} 条)`);
+    const filler = await fx.evaluate(`new Set([...document.querySelectorAll('#railList [data-group="searchWords"] [data-session-id]')].map(n => n.dataset.sessionId)).size`);
+    ok(filler === 2, `S4 「包含这些词」里只有命中的两条会话(${filler} 条)`);
     ok(fx.exceptions.length === 0, `S5 页面无未捕获异常(${JSON.stringify(fx.exceptions.slice(0, 2))})`);
+    // 首屏之后还有完整的一发；它回来以后这一句才写到了哪一步。
+    await fx.waitForEval(`/\\d+\\D+\\d+/.test(document.getElementById('sessionSearchCoverage').textContent) ? 1 : null`, 300);
     const { coverageProbe, lastReceipt } = await fx.evaluate(`(() => {
       const node = document.querySelector('#sessionSearchCoverage');
       return {
@@ -129,19 +131,8 @@ function seedEarlySessions(fx) {
       };
     })()`);
     const coverage = coverageProbe && coverageProbe.shown ? coverageProbe.text : '';
-    // 151 阶段 2F:索引建得更快以后,S1 等到命中行时正文索引可能已经建完(最后一发 coverage.complete:true)而语义模型
-    // 还在加载;这时说明行按 session-search-state 的互斥规则改说语义状态(「正在加载本地语义模型…」),不再有「已索引
-    // x / y」。没建完时照旧要求覆盖率数字;建完且最后一发回包的 semantic.status 是 loading 时,要求状态行逐字是
-    // session.semanticLoading 那句(zh-CN 词条);建完且语义不可用(unavailable/timeout/overloaded、无已缓存片段)时要求逐字是
-    // session.semanticFallback 那句(与 session-search-state 的 sessionSearchNotices 同一判据);建完的其他情形仍要求数字。
-    const indexComplete = !!(lastReceipt && lastReceipt.coverage && lastReceipt.coverage.complete === true);
-    const lastSemantic = indexComplete && lastReceipt.semantic ? lastReceipt.semantic : null;
-    const zhCopy = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'ruyi-workbench', 'app', 'public', 'locales', 'zh-CN.json'), 'utf8'));
-    const semanticCopy = !lastSemantic ? null
-      : lastSemantic.status === 'loading' ? zhCopy['session.semanticLoading']
-      : ['unavailable', 'timeout', 'overloaded'].includes(lastSemantic.status) && !lastSemantic.cachedFragments ? zhCopy['session.semanticFallback']
-      : null;
-    ok(coverage && (semanticCopy ? coverage === semanticCopy : /\d+\D+\d+/.test(coverage)), `S6 左栏显示可访问的索引覆盖率(实 ${JSON.stringify(coverageProbe)},索引已建完 ${indexComplete},语义 ${lastReceipt && lastReceipt.semantic && lastReceipt.semantic.status})`);
+    // 搜索框下这一句只说索引到了哪一步;「可能相关」准备得怎样写在它自己的标题下(S15、S16)。
+    ok(/\d+\D+\d+/.test(coverage), `S6 左栏显示可访问的索引覆盖率(实 ${JSON.stringify(coverageProbe)},索引已建完 ${Boolean(lastReceipt?.coverage?.complete)})`);
     // Append real committed rows after the reference was issued. The old text remains at its original coordinates.
     const extra = Array.from({ length: 10000 - rows.length }, (_, i) =>
       JSON.stringify({ id: 'tail_' + i, role: 'user', content: '跟进 ' + i, createdAt: head.createdAt, turnSeq: i + 2 }));
@@ -194,6 +185,7 @@ function seedEarlySessions(fx) {
       const reply = body => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
       window.fetch = async (...args) => {
         if (!String(args[0]).includes('/api/sessions/search?')) return inner(...args);
+        if (String(args[0]).includes('part=related')) return reply({ ok: true, query: new URL(String(args[0]), location.href).searchParams.get('q'), results: [], state: 'unavailable', ...window.__related });
         window.__u2Calls += 1;
         const q = new URL(String(args[0]), location.href).searchParams.get('q');
         if (window.__u2Mode === 'changed') {
@@ -201,10 +193,9 @@ function seedEarlySessions(fx) {
             results:ids.map(id => ({ id, title:'续搜', snippet:'正文命中', score:1 })), coverage:{ complete:true } });
           return new Response(JSON.stringify({ ok:false, error:{ code:'session_search.destination_changed' } }), { status:409 });
         }
-        if (window.__u2Mode === 'semantic-progress') {
-          if (++window.__semanticProbeCalls > 1) await new Promise(resolve => { window.__finishSemanticProbe = resolve; });
-          return reply({ ok: true, query: q, results: [], coverage: { phase: 'idle', complete: true, sessions: 300, indexedSessions: 300, pendingSessions: 0 },
-            semantic: window.__semanticProbe });
+        if (window.__u2Mode === 'words') {
+          return reply({ ok: true, query: q, results: ids.slice(0, 2).map(id => ({ id, title: '较早的线程', snippet: '命中的正文 ' + id, match: 'words', score: 1 })), total: 2,
+            coverage: { phase: 'idle', complete: true, sessions: 300, indexedSessions: 300, pendingSessions: 0 } });
         }
         if (window.__u2Mode === 'hit') {
           window.__u2Mode = 'timeout';
@@ -212,8 +203,7 @@ function seedEarlySessions(fx) {
             coverage: { phase: 'idle', complete: false, sessions: 300, indexedSessions: 10, pendingSessions: 290 } });
         }
         return reply({ ok: true, query: q, results: [], indexed: null, partial: true, reason: 'deadline',
-          coverage: { phase: 'timeout', sessions: null, indexedSessions: null, pendingSessions: null, complete: false, preparedThisRequest: 1 },
-          semantic: { status: 'timeout', coverage: 'partial' } });
+          coverage: { phase: 'timeout', sessions: null, indexedSessions: null, pendingSessions: null, complete: false, preparedThisRequest: 1 } });
       };
       const s = document.getElementById('sessionSearch'); s.value = '灰度发布甲乙'; s.dispatchEvent(new Event('input', { bubbles: true })); return true;
     })()`);
@@ -244,29 +234,22 @@ function seedEarlySessions(fx) {
     await fx.evaluate("(() => {window.__u2Mode='changed';window.__changedCalls=0;const s=document.getElementById('sessionSearch');s.value='续搜测试';s.dispatchEvent(new Event('input',{bubbles:true}));return true;})()");
     const retained = await fx.waitForEval(`window.__changedCalls===3 && !document.getElementById('sessionSearchContinue').hidden ? ${railIds} : null`, 200);
     ok(retained?.length === EARLY_COUNT, 'S14b 续搜 409 静默重试一次，第二次冲突后仍保留所有正文命中并可继续');
-    const semanticProbes = [
-      { label: 'S15 模型加载', semantic: { status: 'loading' }, text: zh['session.semanticLoading'] },
-      { label: 'S16 语义覆盖进度', semantic: { status: 'partial', coverage: 'partial', cachedFragments: 1, candidateFragments: 3 },
-        text: zh['session.semanticPartial'].replace('{{cached}}', '1').replace('{{total}}', '3') },
-    ];
-    for (const probe of semanticProbes) {
-      await fx.evaluate(`(() => {
-        window.__u2Mode = 'semantic-progress'; window.__semanticProbeCalls = 0;
-        window.__semanticProbe = ${JSON.stringify(probe.semantic)}; window.__finishSemanticProbe = null;
-        const s = document.getElementById('sessionSearch'); s.value = '语义进度探针'; s.dispatchEvent(new Event('input', { bubbles: true })); return true;
-      })()`);
-      const duringFollowUp = await fx.waitForEval(`(() => {
-        if (!window.__finishSemanticProbe) return null;
-        const notice = document.getElementById('sessionSearchCoverage');
-        return { shown: !notice.hidden && notice.getAttribute('role') === 'status', text: notice.textContent };
-      })()`, 200);
-      ok(duringFollowUp && duringFollowUp.shown && duringFollowUp.text === probe.text,
-        `${probe.label}提示在索引完成后的续查期间依然显示（实 ${JSON.stringify(duringFollowUp)}）`);
-      await fx.evaluate(`(() => {
-        const s = document.getElementById('sessionSearch'); s.value = ''; s.dispatchEvent(new Event('input', { bubbles: true }));
-        window.__finishSemanticProbe?.(); return true;
-      })()`);
-    }
+    // 两组:「包含这些词」不等模型;「可能相关」说清自己的状态,补上来时不动前一组的行。
+    const groups = `(() => { const ids = key => [...document.querySelectorAll('#railList [data-group="' + key + '"] li.steward-board-thread[data-session-id]')].map(n => n.dataset.sessionId);
+      const box = document.querySelector('#railList [data-group="searchRelated"]'); return { words: ids('searchWords'), related: ids('searchRelated'), note: (box?.querySelector('.rail-search-note') || {}).textContent || '' }; })()`;
+    const typeWord = (word, related) => fx.evaluate(`(() => { window.__u2Mode = 'words'; window.__related = ${JSON.stringify(related)};
+      const s = document.getElementById('sessionSearch'); s.value = ${JSON.stringify(word)}; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await typeWord('两组探针甲', { state: 'loading' });
+    const loading = await fx.waitForEval(`(() => { const got = ${groups}; return got.note === ${JSON.stringify(zh['session.relatedLoading'])} ? got : null; })()`, 200);
+    ok(loading && loading.words.length === 2 && loading.related.length === 0, `S15 模型还在加载:字面命中已经在,第二组说明原因(实 ${JSON.stringify(loading)})`);
+    await fx.evaluate(`(() => { window.__kept = document.querySelector('#railList [data-group="searchWords"] li[data-session-id="${earlyIds[0]}"]'); return true; })()`);
+    await fx.evaluate(`(() => { window.__related = ${JSON.stringify({ state: 'ready', count: { sessions: 300, prepared: 120, unsearched: 0, passages: 900 },
+      results: [earlyIds[1], ...earlyIds.slice(4, 6)].map(id => ({ id, title: '较早的线程', snippet: '意思相近的一段 ' + id, match: 'related', near: 0.8 })) })}; return true; })()`);
+    const partial = zh['session.relatedPartial'].replace('{{prepared}}', '120').replace('{{total}}', '300');
+    const filled = await fx.waitForEval(`(() => { const got = ${groups}; return got.related.length ? { ...got, same: window.__kept === document.querySelector('#railList [data-group="searchWords"] li[data-session-id="${earlyIds[0]}"]') } : null; })()`, 200);
+    ok(filled && filled.same && filled.words.join() === earlyIds.slice(0, 2).join() && filled.related.join() === earlyIds.slice(4, 6).join() && filled.note === partial,
+      `S16 第二组自己补上,不重复字面命中,也不动前一组的行(实 ${JSON.stringify(filled)})`);
+    ok(fx.exceptions.length === 0, `S17 页面无未捕获异常(${JSON.stringify(fx.exceptions.slice(0, 2))})`);
   } catch (error) {
     t.fail('fatal: ' + (error && error.stack || error));
   } finally {

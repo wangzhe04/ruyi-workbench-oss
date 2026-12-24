@@ -372,8 +372,8 @@ try {
     await srv.saveSession(headBefore);
     const again = await call('steward_threads_search', { q: '季度报告' }, stewardCtx());
     const rowAfter = ((again && again.results) || []).find(r => r.sessionId === threadId) || null;
-    ok(again && again.ok === true && rowAfter && rowAfter.brief && rowAfter.brief.title === '季度报告分析' && rowAfter.brief.gist === (process.env.RUYI_DISABLE_SEMANTIC === '1' ? '按季度汇总并给三条结论' : ''),
-      'C11c 派发链路把会话头的 threadBrief 投影进搜索结果(brief 标题+概括)');
+    ok(again && again.ok === true && rowAfter && rowAfter.brief && rowAfter.brief.title === '季度报告分析' && rowAfter.brief.gist === '',
+      'C11c 派发链路把会话头的 threadBrief 投影进搜索结果;概括里没有这些词就不带出(有没有模型都一样)');
     const byGist = await call('steward_threads_search', { q: '三条结论' }, stewardCtx());
     ok(byGist.results?.some(row => row.sessionId === threadId && row.brief?.gist === '按季度汇总并给三条结论'),
       'C11f 直接命中概括时派发链路返回该字段');
