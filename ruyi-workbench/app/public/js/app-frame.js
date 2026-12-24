@@ -274,7 +274,7 @@ export function createAppFrame({
       // （帮助弹窗与 keyboard-walkthrough 钉的也是面板会开），两处监听抢同一个键，后者 openPalette 把焦点收走，
       // 搜索框从来没真拿到过焦点。键归命令面板一处；左栏搜索框是普通输入框，按 Tab 就到（面板里也能直接搜线程）。
       if (event.key === 'Escape' && isGearOpen()) {
-        event.stopPropagation();
+        event.stopImmediatePropagation();   // 右栏那一路也挂在 document 上（steward-drawer.js，绑得比这里晚），stopPropagation 拦不住它
         const menu = byId('appGearMenu');
         const inside = Boolean(menu) && menu.contains(document_.activeElement);
         setGearOpen(false);
