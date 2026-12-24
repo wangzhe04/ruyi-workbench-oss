@@ -2868,6 +2868,9 @@ async function gitCommit(args = {}) {
   if (!cwd) return gitCwdMissingError(args.cwd);
   const message = String(args.message != null ? args.message : '').trim();
   if (!message) return { ok: false, error: 'message 不能为空', hint: '请给这次提交写一句说明(例如「修好登录按钮」)。', cwd };
+  if (await SubWorkspaceHooks.redirected?.(cwd)) {
+    return { ok: false, code: 'repository_redirected', error: '这份工作副本的 .git 文件被改过,没有提交', hint: 'Git 会到别处去取数据和设置。副本里的文件都还在;需要提交时请在项目文件夹里提交。', cwd };
+  }
   const paths = Array.isArray(args.paths) ? args.paths.filter(p => typeof p === 'string' && p.trim() !== '') : [];
   const addAll = args.addAll === true && paths.length === 0; // b2-P1: addAll 默认 false —— 一次 git add -A + commit 会全量暂存(密钥/大文件/临时产物),必须显式 opt-in
   // Stage. addAll → `git add -A`; else `git add -- <paths...>` (paths strictly after `--`).

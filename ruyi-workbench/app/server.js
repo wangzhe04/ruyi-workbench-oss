@@ -93532,6 +93532,9 @@ async function gitCommit(args = {}) {
   if (!cwd) return gitCwdMissingError(args.cwd);
   const message = String(args.message != null ? args.message : '').trim();
   if (!message) return { ok: false, error: 'message 不能为空', hint: '请给这次提交写一句说明(例如「修好登录按钮」)。', cwd };
+  if (await SubWorkspaceHooks.redirected?.(cwd)) {
+    return { ok: false, code: 'repository_redirected', error: '这份工作副本的 .git 文件被改过,没有提交', hint: 'Git 会到别处去取数据和设置。副本里的文件都还在;需要提交时请在项目文件夹里提交。', cwd };
+  }
   const paths = Array.isArray(args.paths) ? args.paths.filter(p => typeof p === 'string' && p.trim() !== '') : [];
   const addAll = args.addAll === true && paths.length === 0; // b2-P1: addAll 默认 false —— 一次 git add -A + commit 会全量暂存(密钥/大文件/临时产物),必须显式 opt-in
   // Stage. addAll → `git add -A`; else `git add -- <paths...>` (paths strictly after `--`).
@@ -104112,15 +104115,36 @@ const subwsMetaFile = folder => folder + '.json';
 // 恢复或转换数据时,这份副本里有文件没读到(13bn、转换工具写)。少了的文件合并时会被当成助手删掉的,所以不合。
 const subwsGapFile = folder => folder + '.incomplete';
 
+// ── 副本的 .git ───────────────────────────────────────────────────────────────────────────────────────
+// 副本里的 .git 是一个文件，写着 git 的数据在哪里。文件工具写得进副本：把它改指别处，我们自己的 git 就会照那里的配置跑过滤器。
+// 所以开的时候记下它的内容(iso.git，在运行记录里，文件工具写不到)。之后每次调用先核对，再把数据的位置直接交给 git，它不再去读这个文件。
+const subwsCopies = new Map();                     // 文件夹 → { file: .git 的内容, dir: git 数据的位置 }；没有记录、也认不出来的，一次 git 也不跑
+const subwsSmall = async file => { const stat = await fsp.lstat(file).catch(() => null); return stat?.isFile() && stat.size < 32768 ? fsp.readFile(file, 'utf8').catch(() => '') : ''; };
+const subwsCommon = at => path.resolve(at.dir, '..', '..');
+async function subwsGitFile(folder) {
+  const file = await subwsSmall(path.join(folder, '.git')), named = /^gitdir: ([^\r\n]+)\s*$/.exec(file);
+  return named ? { file, dir: path.resolve(folder, named[1]) } : null;
+}
+// commondir 说配置从哪里来，也要还是原来那样。
+async function subwsIntact(folder, at) {
+  if (!at || (await subwsGitFile(folder))?.file !== at.file) return false;
+  const common = (await subwsSmall(path.join(at.dir, 'commondir'))).trim();
+  return !!common && subwsKey(path.resolve(at.dir, common)) === subwsKey(subwsCommon(at));
+}
+const subwsRedirected = folder => subwsFail('redirected', `The .git file of this copy (${folder}) is not the one the program made: Git would take its data and settings from another place. So nothing was taken over from the copy. Its files are still there.`);
+
 // ── git ─────────────────────────────────────────────────────────────────────────────────────────────
 // 钩子、签名、文件监视、自动回收都关掉：这些是如意自己的调用，不受仓库配置牵连，也不替用户触发任何东西。
 // 钩子到“正在运行的程序”里面去找：那是一个文件，谁也放不进东西。空文件夹不行，agent-worktrees 是文件工具写得进去的地方(同 11 GIT_READ_ONLY_FLAGS)。
-function subwsGit(cwd, args, { index, input, ok = [0], signal, timeout = 300000 } = {}) {
+async function subwsGit(cwd, args, { index, input, ok = [0], signal, timeout = 300000 } = {}) {
+  const key = subwsKey(cwd), copy = subwsCopies.get(key);
+  if ((copy || pathWithinRoot(key, subwsKey(paths.agentWorktrees))) && !await subwsIntact(cwd, copy)) throw subwsRedirected(cwd);
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(Object.assign(new Error('stopped'), { name: 'AbortError' }));
     const env = { ...process.env, LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true',
       GIT_AUTHOR_NAME: 'Ruyi Agent', GIT_AUTHOR_EMAIL: 'agent@ruyi.local', GIT_COMMITTER_NAME: 'Ruyi Agent', GIT_COMMITTER_EMAIL: 'agent@ruyi.local' };
     for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_PREFIX']) delete env[key];
+    if (copy) Object.assign(env, { GIT_DIR: copy.dir, GIT_COMMON_DIR: subwsCommon(copy), GIT_WORK_TREE: path.resolve(cwd) });
     if (index) env.GIT_INDEX_FILE = index;
     // 只取了一部分内容的克隆：核对时缺什么就当不知道，不去连用户的服务器。检出和合并真要用到的照取。
     if (!args.includes('worktree') && !args.includes('merge-tree')) env.GIT_NO_LAZY_FETCH = '1';
@@ -104230,7 +104254,7 @@ async function subwsCheckContent(repo, auto, signal) {
   // 过滤器（LFS 之类）在另一份文件夹里要跑外部程序、取大文件，说不准会怎样。
   for (const file of await subwsFiltered(repo.root, names, signal)) throw subwsFail('filters', file);
   let bytes = 0;
-  for (const row of await subwsList(repo.root, ['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all'], { signal })) {
+  for (const row of await subwsList(repo.root, ['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=dirty'], { signal })) {
     bytes += (await fsp.lstat(subwsJoin(repo.root, row.slice(3))).catch(() => null))?.size || 0;
     if (bytes > SUBWS_LIMITS.changedBytes) throw subwsFail('too_large', 'Too much uncommitted content');
   }
@@ -104319,9 +104343,13 @@ async function subwsWithIndex(work) {
 // 把文件夹现在的样子放进索引。返回读不了的(别的程序独占着、还没有提交的内嵌仓库)：跳过它们，别的照放。
 async function subwsAddAll(dir, { index, links = [], signal }) {
   // git add 会顺着联接进到别处的文件夹里去：忽略规则挡不住的（助手改过规则），由我们排除。
+  // 登记过的内嵌仓库(子模块)也排除：git add 会在里面另起一个 git status，照那里的配置跑过滤器，而那里的 .git 同样改得了。
+  // 要的只是它现在在哪个提交，update-index 只读这个。
+  const nested = (await subwsList(dir, ['ls-files', '-s', '-z'], { index, signal })).filter(row => row.startsWith('160000 ')).map(row => row.slice(row.indexOf('\t') + 1));
   const ignored = new Set(links.length ? await subwsList(dir, ['check-ignore', '-z', '--stdin'], { index, signal, ok: [0, 1], input: subwsPathInput(links) }) : []);
   const done = await subwsGit(dir, ['add', '-A', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'],
-    { index, signal, ok: [0, 1], input: subwsPathInput(['.', ...links.filter(rel => !ignored.has(rel)).map(rel => ':(top,exclude,literal)' + rel)]) });
+    { index, signal, ok: [0, 1], input: subwsPathInput(['.', ...links.filter(rel => !ignored.has(rel)).concat(nested).map(rel => ':(top,exclude,literal)' + rel)]) });
+  if (nested.length) await subwsGit(dir, ['update-index', '--add', '--remove', '-z', '--stdin'], { index, signal, input: subwsPathInput(nested) });
   const out = [];
   // Windows 上名叫 nul、con 的文件是命令里写错了重定向留下的，谁也打不开它：不算成果。
   const junk = rel => process.platform === 'win32' && /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(path.posix.basename(rel));
@@ -104352,7 +104380,7 @@ async function subwsSnapshot(dir, { parent, base, links = [], signal, message, s
     const gitDir = path.resolve(await subwsText(dir, ['rev-parse', '--absolute-git-dir'], { signal }));
     const own = await subwsCopyIndex(path.join(gitDir, 'index'), index);
     // 用户暂存成什么样，助手那份的索引也照着来(见 subwsShowState)。noted：只登记过(git add -N)的新文件，写不进树里。
-    const noted = staged && own ? await subwsList(dir, ['diff-files', '--name-only', '--diff-filter=A', '-z'], { index, signal }) : [];
+    const noted = staged && own ? await subwsList(dir, ['diff-files', '--name-only', '--diff-filter=A', '--ignore-submodules=dirty', '-z'], { index, signal }) : [];
     const stagedTree = !staged ? '' : own ? await subwsText(dir, ['write-tree'], { index, signal }) : await subwsText(dir, ['rev-parse', 'HEAD^{tree}'], { signal });
     // 标了 assume-unchanged / skip-worktree 的文件 git add 会跳过，换一份干净索引才拍得到它们现在的内容。
     if (!own || (await subwsList(dir, ['ls-files', '-v', '-z'], { index, signal })).some(row => /^[a-zS] /.test(row))) {
@@ -104533,6 +104561,8 @@ async function subwsOpen({ cwd, auto, sessionId, runId, nodeId, encrypted, signa
         iso.base = snap.commit; iso.dirty = snap.tree !== repo.headTree || snap.tree !== snap.staged; staged = snap;
         if (!encrypted) await fsp.writeFile(subwsMetaFile(folder), JSON.stringify({ v: 1, auto, sessionId, runId, nodeId, repoRoot: repo.root, createdAt: iso.createdAt }));
         await subwsGit(repo.root, ['worktree', 'add', '--detach', folder, snap.commit], { signal });
+        iso.git = await subwsGitFile(folder);
+        subwsCopies.set(subwsKey(folder), iso.git);
         // 检出会按仓库设置转换换行；项目里那份不是这个样子的，逐字节换成项目里的。
         const eol = async (dir, index) => new Map((await subwsList(dir, ['ls-files', '--eol', '-z'], { index, signal })).map(row => [row.slice(row.indexOf('\t') + 1), /w\/(\S*)/.exec(row)?.[1]]));
         const mine = await eol(folder), theirs = await eol(repo.root, snap.index), files = tree.filter(row => row[1].startsWith('100'));
@@ -104587,6 +104617,7 @@ async function subwsRemove(iso) {
     await fsp.rm(subwsMetaFile(folder), { force: true });
     await fsp.rm(subwsGapFile(folder), { force: true });
     subwsLatest.delete(subwsKey(folder));
+    subwsCopies.delete(subwsKey(folder));
     iso.path = '';
     return true;
   } catch {
@@ -105278,7 +105309,7 @@ async function subwsMergeOnce(iso, ctx) {
     const { ops, refused } = await subwsPrepareOps([...await subwsDiff(iso.repoRoot, now.tree, merged.tree), ...extra.rows], iso, ctx, content, () => (dirtyNow ||= subwsDiff(iso.repoRoot, 'HEAD', now.tree).then(rows => new Set(rows.map(row => row.path)))));
     refused.push(...withheld); asks = subwsAsks(refused);
     // 拍完快照到现在，用户可能又存了一次。
-    const moved = new Set(await subwsList(iso.repoRoot, ['diff-files', '--name-only', '-z'], { index: now.index, signal: ctx.signal }));
+    const moved = new Set(await subwsList(iso.repoRoot, ['diff-files', '--name-only', '--ignore-submodules=dirty', '-z'], { index: now.index, signal: ctx.signal }));
     if (ops.some(op => moved.has(op.path))) return null;
     const written = ops.length ? await subwsWriteOps(ops, ctx) : { ok: true, ops, skipped: [] };
     if (written.changed) return null;
@@ -105310,7 +105341,7 @@ async function subwsBringRepo(iso, rel, ctx, realRoot) {
   const git = path.join(from, '.git');
   if (await fsp.lstat(path.join(git, 'commondir')).catch(() => null)) return false;   // 配置和钩子从别处取，下面那两道就看不到了
   if ((await fsp.readdir(path.join(git, 'hooks')).catch(() => [])).some(name => !name.endsWith('.sample'))) return false;
-  const keys = (await subwsText(from, ['config', '--file', path.join(git, 'config'), '--name-only', '--list'], { ok: [0, 1] }).catch(() => 'unreadable')).split(/\r?\n/).filter(Boolean);
+  const keys = (await subwsText(iso.path, ['config', '--file', path.join(git, 'config'), '--name-only', '--list'], { ok: [0, 1] }).catch(() => 'unreadable')).split(/\r?\n/).filter(Boolean);
   if (!keys.every(key => /^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|symlinks|ignorecase|precomposeunicode|autocrlf|eol|longpaths)|user\.(?:name|email)|init\.defaultbranch|remote\..*\.(?:url|fetch|pushurl|tagopt)|branch\..*\.(?:remote|merge|rebase))$/i.test(key))) return false;
   const fits = async dir => {
     for (const entry of await fsp.readdir(dir, { withFileTypes: true })) {
@@ -105521,6 +105552,7 @@ function subwsHelper(options) {
     if (!auto || old?.v !== 2 || !old.path || !old.head || !(await subwsExists(old.path))) return false;
     if (await subwsExists(subwsGapFile(old.path))) { node.warning = ['上次的工作副本缺文件，没有接着用；需要的内容请自己取：' + old.path, node.warning].filter(Boolean).join(' ').slice(0, 500); return false; }
     await subwsKnown(old);
+    if (!await subwsIntact(old.path, old.git)) { node.warning = ['上次的工作副本里 .git 文件被改过，没有接着用；需要的内容请自己取：' + old.path, node.warning].filter(Boolean).join(' ').slice(0, 500); return false; }
     delete old.withheld;
     old.status = 'running';
     for (const key of ['completedAt', 'conflicts', 'blocked', 'notMerged', 'repos']) delete old[key];   // repos：接着干可能又改了它，重新看
@@ -105698,7 +105730,7 @@ function subwsHelper(options) {
         await subwsRecord(iso, out);
       } catch (error) {
         const aborted = error.name === 'AbortError' || signal?.aborted;
-        Object.assign(iso, { status: aborted ? 'stopped' : 'error', ...(aborted ? {} : { error: String(error.gitStderr || error.message || error).slice(0, 1000) }) });
+        Object.assign(iso, { status: aborted ? 'stopped' : 'error', ...(aborted ? {} : { error: String(error.gitStderr || error.message || error).slice(0, 1000), redirected: error.subws === 'redirected' }) });
         if (!auto && status === 'succeeded' && !aborted) { node.status = 'failed'; node.error = '子工作区收尾失败：' + iso.error; node.errorClass = 'worktree_error'; return; }
       } finally {
         if (node.status === 'running' || node.status === 'waiting_resource') node.status = status;
@@ -105731,12 +105763,23 @@ function subwsHere(iso) {
   return iso;
 }
 // 数据换过位置的,项目的 git 还记着文件夹从前的地方:动它之前改过来。已经对的不变;老 git 不认这个写法,就照旧。
-const subwsKnown = async iso => { if (DataBackupHooks.former?.().roots.length) await subwsGit(iso.repoRoot, ['worktree', 'repair', iso.path]).catch(() => {}); };
+async function subwsKnown(iso) {
+  if (DataBackupHooks.former?.().roots.length) await subwsGit(iso.repoRoot, ['worktree', 'repair', iso.path]).catch(() => {});
+  const now = await subwsGitFile(iso.path);
+  if (now && now.file !== iso.git?.file) {
+    // 从前开的没有记，或者刚才由 git 重写过：项目的仓库里给这个文件夹登记的是哪一处，就只认那一处。
+    const common = iso.git ? subwsCommon(iso.git) : path.resolve(iso.repoRoot, await subwsText(iso.repoRoot, ['rev-parse', '--git-common-dir']).catch(() => ''));
+    const dir = path.join(common, 'worktrees', path.basename(iso.path));
+    const same = subwsKey(now.dir) === subwsKey(dir) || path.parse(now.dir).root.toLowerCase() === path.parse(dir).root.toLowerCase() && await realpathForContainment(now.dir) === await realpathForContainment(dir);
+    if (same) iso.git = now;
+  }
+  subwsCopies.set(subwsKey(iso.path), iso.git);
+}
 const subwsWaiting = iso => subwsHere(iso)?.v === 2 && iso.auto !== true && !!iso.path && !['clean', 'merged', 'discarded', 'expired'].includes(iso.status) && fs.existsSync(iso.path);
 // 工作台中途退出时停在半路的，状态说明不了什么，看过文件夹才知道；看不成就当有。
 async function subwsHoldsWork(iso) {
   if (!subwsWaiting(iso)) return false;
-  return !['running', 'merging', 'resolving'].includes(iso.status) || await subwsLeftOver(iso, '').then(found => found.changed.length > 0, () => true);
+  return !['running', 'merging', 'resolving'].includes(iso.status) || await subwsKnown(iso).then(() => subwsLeftOver(iso, '')).then(found => found.changed.length > 0, () => true);
 }
 const subwsShells = iso => [...shellSessions].filter(([, shell]) => shell.cwd && pathWithinRoot(path.resolve(shell.cwd), iso.path));
 async function subwsStopShells(iso) {
@@ -105838,7 +105881,9 @@ async function subwsAction(options) {
   const who = options.runId + '\n' + options.nodeId;
   if (subwsActing.has(who)) return { ok: false, code: 'merging', error: 'A merge of this helper is already waiting for the project folder or running. Do not start another one.' };
   subwsActing.add(who);
-  try { return await subwsAct(options); } finally { subwsActing.delete(who); }
+  try { return await subwsAct(options); }
+  catch (error) { if (error.subws !== 'redirected') throw error; return { ok: false, code: 'redirected', error: error.message }; }
+  finally { subwsActing.delete(who); }
 }
 async function subwsAct({ sessionId, runId, nodeId, action, session, config, signal, byUser = false, include = [] }) {
   const live = activeAgentRuns.get(runId);
@@ -105894,6 +105939,8 @@ async function subwsAct({ sessionId, runId, nodeId, action, session, config, sig
 Object.assign(SubWorkspaceHooks, {
   helper: subwsHelper, here: subwsHere, describe: subwsDescribe, waiting: subwsWaiting, holdsWork: subwsHoldsWork, action: subwsAction, sweep: () => subwsSweep(true),
   // 自动开的文件夹，重试接着用里面的内容；其余照旧清掉重来。
+  // git_commit 问的：这个文件夹在不在一份 .git 被改过的副本里。
+  redirected: async dir => { for (const [folder, at] of subwsCopies) if (pathWithinRoot(subwsKey(dir), folder)) return !await subwsIntact(folder, at); return false; },
   keeps: iso => iso?.v === 2 && iso.auto === true && !!iso.path,
 });
 
@@ -114245,7 +114292,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
         config: await readConfig(), byUser: true, include: (Array.isArray(body.include) ? body.include : []).filter(file => typeof file === 'string').slice(0, 200) }).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return { message: String(error && (error.gitStderr || error.message) || error) }; });
       if (out.status && out.code !== 'gone') return send(res, json({ ...out, ok: true, ...(out.ok ? {} : { notMerged: true }) }));   // 试过了，结果写在卡片上
       if (out.ok) return send(res, json(out));
-      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed', incomplete: 'agent_folder.incomplete' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
+      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed', incomplete: 'agent_folder.incomplete', redirected: 'agent_folder.redirected' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
     }
     if (action === 'apply_isolation') {
       if (live) return send(res, json({ ok: false, error: '请先等待当前运行结束' }, 409));
