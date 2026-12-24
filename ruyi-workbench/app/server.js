@@ -1405,6 +1405,20 @@ async function forEachUsageRow(lowerMs, fn, opts = {}) {
     }
   }
 }
+// What today cost, each currency by itself: amounts of two currencies are never added up. A daily limit is a plain number, and any one
+// currency can reach it, so the answer is the currency with the largest sum. Plan-based amounts do not count (costTrusted).
+async function usageTodayCost(keep) {
+  const now = Date.now(), today = usageDayKey(now), dayKeyOf = usageDayKeyMemo(), sums = new Map();
+  // 性能批 P1:只有今天的行会被计入,下界取本地今天 0 点 —— 旧月份整份跳过,结果与整读逐条判日相同。
+  await forEachUsageRow(usageRangeLowerMs('today', now), row => {
+    if (!row || (keep && !keep(row)) || dayKeyOf(row.tsMs) !== today || row.costTrusted === false) return;
+    const value = Number(row.cost), currency = row.currency || '';
+    if (Number.isFinite(value)) sums.set(currency, (sums.get(currency) || 0) + value);
+  });
+  let top = { cost: 0, currency: '' };
+  for (const [currency, sum] of sums) if (sum > top.cost) top = { cost: Math.round(sum * 1e6) / 1e6, currency };
+  return top;
+}
 // 视图:字段在构造时一次定形(defineProperty 之后再挂字段会让 V8 把对象降成字典模式,每行十几次读写全变慢);
 // ts 走原型上的 getter,按需拼规范串。tsRaw:只有原值不是 toISOString 规范写法时才有值(回退路径下恒为原值)——
 // 需要原样回显 ts 的地方(看板 byModel.lastAt)用 tsRaw ?? 规范串,免得每行都拼一次串。
@@ -33624,6 +33638,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   const wantId = String(id || '').trim();
   if (!wantId) return { ok: false, status: 400, error: 'id is required' };
   const on = enabled !== false;
+  let lost = [];
   const r = await mutateConfig(async (config) => {
     const guard = mcpConnectorMutateError(wantId, config, { allowMissing: op === 'upsert' });
     if (guard) return { abort: { ok: false, status: guard.status, error: guard.error } };
@@ -33646,11 +33661,12 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
       // 107-S2:远程 url 的显示脱敏(`?api_key=••••cdef`)也在这里对回真值 —— 模型从 mcp_list／
       // steward_config_get 读到的就是脱敏形,原样 upsert 回来是常态。对不回去的(改了一半的掩码)
       // 活不过 sanitize -> 下面那句 400,不会把掩码写进 config.json,也不会把连接器静默改接到别处。
-      const clean = sanitizeExternalMcpServer(restoreExternalMcpServerSecrets({ ...(server || {}), id: wantId }, idx >= 0 ? list[idx] : null, collectDisplayUrlRestores(config)));
+      const clean = sanitizeExternalMcpServer(restoreExternalMcpServerSecrets({ ...mcpUpsertEntry(list[idx], server), id: wantId }, idx >= 0 ? list[idx] : null, collectDisplayUrlRestores(config)));
       if (!clean) return { abort: { ok: false, status: 400, error: 'MCP 配置无效：upsert 至少需要 id 与 command，args 必须是字符串数组。' } };
       // 122-§2.6:用户/工具显式 upsert = 接管这条连接器 —— 清掉来源标记,它从此算 Ruyi 自己的、照常同步回
       // Claude Code。显式删掉(不是让 sanitize 缺省丢弃):调用方可能把读出来的整条 server 原样回传。
       delete clean.origin;
+      lost = mcpLostValues(list[idx], clean);
       // 「一次只给一个代理用」只在连接器页面里改;改写连接器的其余部分不动它。
       delete clean.oneAtATime;
       if (typeof list[idx]?.oneAtATime === 'boolean') clean.oneAtATime = list[idx].oneAtATime;
@@ -33673,7 +33689,8 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   invalidateMcpRuntime(wantId); // 杀活客户端 / 清失败冷却:停用后不再重连,启用后可立即重测
   await generateMcpConfig().catch(() => {}); // 与 import 路径一致:启用集变化后再生成 .mcp.json
   const shadowKind = op === 'remove' ? 'remove' : (op === 'set-enabled' && !on ? 'disable' : '');
-  const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind] : null;
+  const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind]
+    : lost.length ? `这些值没有了,连接器可能连不上:${lost.join('、')}。换了启动命令、参数、工作目录或地址时,原来的密钥不会跟着换过去,换了程序连参数也不带过去;送来的 env、headers 里没写的键也会去掉。请告诉用户要重新填写哪几项。` : null;
   if (op === 'remove') logEvent({ kind: 'mcp_connector_delete', id: wantId });
   else if (op === 'set-enabled') logEvent({ kind: 'mcp_connector_toggle', id: wantId, enabled: on });
   else logEvent({ kind: 'mcp_connector_upsert', id: wantId });
@@ -33763,7 +33780,7 @@ async function configureMcpFromTool(args, currentConfig) {
   const saved = r.server;
   return { ok: true, operation, id, removed: r.removed, ...(r.warning ? { warning: r.warning } : {}),
     server: saved ? { id: saved.id, label: saved.label, command: saved.command, args: mcpArgsForDisplay(saved.args), cwd: saved.cwd, enabled: saved.enabled, envKeys: Object.keys(saved.env || {}) } : null,   // 107-S0b:args 显示脱敏
-    note: '配置已原子保存并刷新工具目录；若工具仍不可用，请读取 MCP 列表与启动诊断。' };
+    note: '配置已原子保存并刷新工具目录；若工具仍不可用，请读取 MCP 列表与启动诊断。' + (saved && saved.enabled === false && operation === 'upsert' ? '这个连接器仍是停用的;要用它,再用 set-enabled 启用。' : '') };
 }
 
 // 审计 A14:桥接子进程在一次调用中途退出(崩溃 / 被外部杀 / OOM)。返回给模型的错误说明是哪个工具、哪个组件、退出码、
@@ -51298,6 +51315,31 @@ function restoreExternalMcpServerSecrets(mcpEntry, prevEntry, urlRestores) {
   if (mcpEntry.headers && typeof mcpEntry.headers === 'object') out.headers = restoreMcpSecretValues(mcpEntry.headers, valuesFrom && valuesFrom.headers);
   return out;
 }
+// mcp_configure upsert:没送来的字段照旧。现有的那条先换成显示形(密钥是掩码)再铺在底下,真值还不还由上面那条规则定 ——
+// 程序、参数、文件夹(远程是地址)都没变才还,所以密钥不会跟着换到另一个程序上。换了种类(本地 ↔ 远程)的,启动那几项不沿用。
+const MCP_START_FIELDS = Object.freeze(['transport', 'command', 'args', 'cwd', 'env', 'url', 'headers', 'bearerTokenEnvVar']);
+function mcpUpsertEntry(prevEntry, server) {
+  const sent = Object.fromEntries(Object.entries(server || {}).filter(([, value]) => value !== undefined && value !== null));
+  if (!prevEntry) return sent;
+  const wasRemote = mcpEntryIsRemote(prevEntry), kept = maskExternalMcpServerForDisplay(prevEntry);
+  const remote = sent.type || sent.transport ? mcpEntryIsRemote(sent) : sent.command !== undefined ? false : sent.url !== undefined || wasRemote;
+  if (remote !== wasRemote) for (const field of MCP_START_FIELDS) delete kept[field];
+  // 名字指着的那个令牌会发给这条地址:换了地址就不沿用。
+  else if (remote && sent.url !== undefined && ![prevEntry.url, kept.url].includes(String(sent.url).trim())) delete kept.bearerTokenEnvVar;
+  // 参数是写给原来那个程序的,里面也可能有没认出来的密码:换了程序又没送新参数,就不沿用。
+  else if (!remote && sent.command !== undefined && String(sent.command).trim() !== prevEntry.command) delete kept.args;
+  return { ...kept, ...sent };
+}
+// 这一次改写之后没了的密钥与变量:只有名字。空 = 一样都没丢。
+function mcpLostValues(prevEntry, entry) {
+  if (!prevEntry) return [];
+  const lost = ['env', 'headers'].flatMap(field => Object.entries(prevEntry[field] || {}).filter(([name, value]) => String(value ?? '') && !(entry[field] || {})[name]).map(([name]) => name));
+  if (prevEntry.bearerTokenEnvVar && !entry.bearerTokenEnvVar) lost.push('bearerTokenEnvVar');
+  const blanks = args => mcpEntryArgStrings(args).filter(arg => !arg).length;
+  if (mcpEntryArgStrings(prevEntry.args).length && !mcpEntryArgStrings(entry.args).length) lost.push('args');
+  else if (blanks(entry.args) > blanks(prevEntry.args)) lost.push('args(被遮住的那一项)');
+  return lost;
+}
 function mcpEntryIdKey(mcpEntry) {
   return String((mcpEntry && mcpEntry.id) || '').trim().slice(0, 64);   // 与 sanitizeExternalMcpServer 的 id 归一同口径
 }
@@ -53137,6 +53179,18 @@ function kimiAcpInferConcreteToolInput(toolCall) {
   return unique.size === 1 ? [...unique.values()][0] : null;
 }
 
+// What the card shows when the request itself carries no values. Kimi sends them before it, as the text of the same call, and a helper's
+// call sends only a sentence or a diff. This is for the eyes: approvals and the automatic edit go by rawInput and never read it.
+function kimiAcpCardInput(input, toolCall) {
+  if (Object.keys(input).length) return input;
+  const streamed = kimiAcpContentJsonTexts(toolCall.streamedArguments).map(text => { try { return kimiAcpObjectInput(JSON.parse(text)); } catch { return null; } }).filter(Boolean);
+  if (streamed.length === 1) return streamed[0];
+  const [diff, more] = (Array.isArray(toolCall.content) ? toolCall.content : []).filter(row => row && row.type === 'diff' && row.path);
+  if (diff && !more) return { path: String(diff.path), ...(diff.oldText == null ? {} : { oldText: String(diff.oldText) }), newText: String(diff.newText ?? '') };
+  const request = kimiAcpContentText(toolCall.content).trim();
+  return { ...(request ? { request } : {}), valuesUnknown: true };
+}
+
 function kimiAcpPermissionToolCall(params, context) {
   const raw = params && params.toolCall && typeof params.toolCall === 'object' ? params.toolCall : {};
   const id = String(raw.toolCallId || params && params.toolCallId || '');
@@ -53166,6 +53220,7 @@ function kimiAcpPermissionToolCall(params, context) {
     ...(raw.kind == null && activePrior ? { kind: activePrior.kind } : {}),
     ...(Object.keys(rawInput).length ? { rawInput: rawInput } : { rawInput: mergedInput }),
     ...(raw.content == null && activePrior ? { content: activePrior.content } : {}),
+    streamedArguments: activePrior ? activePrior.content : undefined,
     ...(id ? { toolCallId: id } : {}),
   };
 }
@@ -53231,7 +53286,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
       return { outcome: { outcome: 'selected', optionId: String(selected) } };
     }
     const title = String(toolCall.title || 'KimiTool');
-    const input = kimiAcpPermissionInput(toolCall, context);
+    const input = kimiAcpPermissionInput(toolCall, context), shown = kimiAcpCardInput(input, toolCall);
     const tier = kimiAcpToolTier(toolCall);
     const nativeBash = kimiAcpNativeBashApprovalDescriptor(toolCall, input, context);
     const acceptEditsCandidate = String(context.config && context.config.permissionMode || '') === 'acceptEdits'
@@ -53247,7 +53302,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     let decision = acceptEditsAuto
       ? { behavior: 'allow', scope: 'once', kimiAutoEdit: true }
       : await requestNativePermission(
-        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+        context.session.id, title, shown, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
       );
     // A native agent that omits allow_once cannot be safely auto-approved: selecting allow_always would
     // widen the scope beyond Ruyi's acceptEdits policy. Fall back to the ordinary UI permission request.
@@ -53256,7 +53311,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     if (autoEditFallback) {
       acceptEditsAuto = false;
       decision = await requestNativePermission(
-        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+        context.session.id, title, shown, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
       );
     }
     if (!decision || decision.behavior !== 'allow') {
@@ -54574,7 +54629,8 @@ async function runKimiAcpTurnPrepared(context) {
         const previousKind = record.kind;
         if (displayName) record.name = String(displayName);
         if (nativeInput && Object.keys(nativeInput).length) record.input = nativeInput;
-        if (record.content == null && update.content !== undefined) record.content = update.content;
+        // The text of a call grows, and each update replaces the last one. What comes with the values or at the end is not arguments any more.
+        if (update.content !== undefined && !Object.keys(record.input).length && !['completed', 'failed'].includes(String(update.status || ''))) record.content = update.content;
         if (update.kind) record.kind = String(update.kind);
         if (record.name !== previousName || record.input !== previousInput || record.kind !== previousKind) {
           onEvent({ type: 'tool_use_update', id, name: record.name, input: record.input, kind: record.kind || undefined });
@@ -57389,13 +57445,21 @@ function playbookReuseMessages(session) {
     return { ref, index, turnSeq, text, role: message?.role, source: message?.source || '', meta: message?.meta, artifacts: (message?.turnSummary?.filesChanged || []).map(f => f?.path).filter(Boolean).slice(0, 12) };
   }).filter(row => row.text.trim() && !row.source.startsWith('aborted') && !row.meta?.origin && !['mission-driver', 'repair'].includes(row.source));
 }
+// A draft sends the words of one thread. They go to the service that this thread uses, never quietly to the default for new threads
+// (13ae has the same rule for a launch from the panel). A thread of an agent CLI has no such service and keeps the default.
+function draftProviderOf(config, session) {
+  const own = inferSessionEngineRoute(session)?.engine === 'openai';
+  const provider = activeOpenAiProvider(own ? configForSessionEngineRoute(config, session) : config);
+  // reason: the page has these words in both languages (draft.threadServiceGone).
+  return { provider, gone: provider || !own ? null : { reason: 'thread_service_gone', error: '这条线程用的模型服务已经不在设置里。先给这条线程选一个模型,再起草' } };
+}
 async function playbookReuseSources(sessionId) {
   const session = await loadSession(sessionId).catch(() => null);
   if (!session || session.kind === 'steward') return { ok: false, error: 'playbook_source_unavailable', noModelCall: true };
   const rows = playbookReuseMessages(session);
   const view = row => ({ ref: row.ref, position: row.index, turnSeq: row.turnSeq, text: row.text.slice(0, 6000), truncated: row.text.length > 6000, artifacts: row.artifacts });
-  const config = await readConfig();
-  return { ok: true, canDraft: !!activeOpenAiProvider(config), results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
+  const { provider, gone } = draftProviderOf(await readConfig(), session);
+  return { ok: true, canDraft: !!provider, ...(gone ? { reason: gone.reason } : {}), results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
 }
 function resolvePlaybookRecognition(session, selection) {
   if (!selection || typeof selection !== 'object' || !Array.isArray(selection.correctionRefs) || selection.correctionRefs.length > 12 || new Set(selection.correctionRefs).size !== selection.correctionRefs.length) return { error: 'playbook_selection_invalid' };
@@ -57413,13 +57477,12 @@ async function draftPlaybookFromSession(sessionId, options = {}) {   // 代号�
   return PrivacyGateway.withPolicy(String(sessionId || ''), () => draftPlaybookBound(sessionId, options));
 }
 async function draftPlaybookBound(sessionId, options) {
-  const config = await readConfig();
-  const provider = activeOpenAiProvider(config);
   // noModelCall:true = 这次失败发生在调模型之前(管家的 steward_playbook_draft 据此把本回合的起草名额还回去;其它调用方不看它)。
-  if (!provider) return { ok: false, noModelCall: true, error: '存为 playbook 需要 provider 引擎' };
   let session;
   try { session = await loadSession(String(sessionId || '')); } catch { return { ok: false, noModelCall: true, error: 'session not found' }; }
   if (!session) return { ok: false, noModelCall: true, error: 'session not found' };
+  const { provider, gone } = draftProviderOf(await readConfig(), session);
+  if (!provider) return { ok: false, noModelCall: true, error: '存为 playbook 需要 provider 引擎', ...gone };
   const recognition = options.selection === undefined ? null : resolvePlaybookRecognition(session, options.selection);
   if (recognition?.error) return { ok: false, noModelCall: true, error: recognition.error };
   const msgs = Array.isArray(session.messages) ? session.messages : [];
@@ -63853,7 +63916,7 @@ function stewardThreadStateRank(state) {
 //   thread: { pending }      —— 该线程的待决条数(缺省 0)。
 //   ctx:    { lock?, budget?, slot? } —— 仲裁器对这条线程的当前判定(13h stewardArbiterWait 的返回值);
 //           lock:  { sessionId, title }  谁占着这个工作文件夹;
-//           budget:{ axis, spent, limit } 哪条闸触顶;
+//           budget:{ axis, spent, currency?, limit } 哪条闸触顶(花费按货币各算各的,currency 说是哪一种);
 //           slot:  { ahead }             队列里排在它前面还有几条。
 // 返回 null(不在等)或 { reason, label, pending?, blockedBy?, axis?, spent?, limit?, ahead? } —— 四个调用面(steward_thread_status /
 // 总览行 / GET /api/missions 的线程行 / steward_missions 的 threads)输出同一形状。
@@ -63884,13 +63947,14 @@ function waitReasonFor(thread, ctx) {
     const limit = Number(budget.limit);
     const spent = Number(budget.spent);
     const detail = axis === 'cost_per_day'
-      ? `今天全部线程已花 ${Number.isFinite(spent) ? spent : '?'}，到了上限 ${Number.isFinite(limit) ? limit : '?'}`
+      ? `今天全部线程已花 ${Number.isFinite(spent) ? spent : '?'}${budget.currency ? ' ' + budget.currency : ''}，到了上限 ${Number.isFinite(limit) ? limit : '?'}`
       : `本小时全部线程已开 ${Number.isFinite(spent) ? spent : '?'} 个回合，到了上限 ${Number.isFinite(limit) ? limit : '?'}`;
     return {
       reason: 'budget',
       label: `等预算：${stewardSanitizeText(detail)}`,
       axis,
       spent: Number.isFinite(spent) ? spent : null,
+      ...(budget.currency ? { currency: stewardSanitizeText(budget.currency) } : {}),
       limit: Number.isFinite(limit) ? limit : null,
     };
   }
@@ -64407,7 +64471,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardModel', '管家自己用哪个模型;空 = 用这家服务商的默认模型', 'Model the steward itself uses; empty = that provider\'s default model'],
   ['stewardPollMs', '管家多久看一眼收件箱,毫秒(5000–600000)', 'How often the steward checks its inbox, ms (5000–600000)'],
   ['stewardMaxTurnsPerHour', '管家每小时最多跑几个回合(1–200)', 'Max steward turns per hour (1–200)'],
-  ['stewardMaxCostPerDay', '管家每天最多花多少钱(按端点货币)', 'Max steward spend per day (in the endpoint currency)'],
+  ['stewardMaxCostPerDay', '管家每天最多花多少钱(每种货币分开算)', 'Max steward spend per day (each currency counted by itself)'],
   ['stewardReadBudgetChars', '管家一次深读线程最多读多少字', 'Max characters the steward reads per thread deep-read'],
   ['stewardVisitIdleMinutes', '用户离开多少分钟后算「不在」', 'Minutes of user inactivity before counted as away'],
   ['stewardNotifyPerHour', '管家一小时最多主动叫你几次', 'Max proactive notifications per hour'],
@@ -64417,7 +64481,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardContextBudgetRatio', '管家上下文用到几成触发压缩(0.3–0.95);调高 = 每回合更贵、压缩更少触发', 'Share of the steward context budget that triggers compaction (0.3-0.95); higher = pricier turns, rarer compaction'],
   ['stewardMaxParallelThreads', '管家同时最多盯几条线程', 'Max threads the steward runs in parallel'],
   ['stewardGlobalMaxTurnsPerHour', '全部线程每小时合计最多跑几个回合', 'Global cap on thread turns per hour'],
-  ['stewardGlobalMaxCostPerDay', '全部线程每天合计最多花多少钱', 'Global cap on daily spend across threads'],
+  ['stewardGlobalMaxCostPerDay', '全部线程每天合计最多花多少钱(每种货币分开算)', 'Global cap on daily spend across threads (each currency counted by itself)'],
   ['permissionTimeoutMs', '线程等你批权限等多久,毫秒;0 = 不限时(默认),一直等到有人处理;设了上限则到时按拒绝处理', 'How long a thread waits for a permission answer, ms; 0 = no limit (default); with a limit it is denied on timeout'],
   ['questionTimeoutMs', '线程等你回答提问等多久,毫秒;0 = 不限时(默认)', 'How long a thread waits for an answer to its question, ms; 0 = no limit (default)'],
   ['turnIdleTimeoutMs', '一回合多久没动静算卡住,毫秒', 'Idle time before a turn counts as stalled, ms'],
@@ -66604,12 +66668,11 @@ async function draftMemoryFromSession(sessionId) {   // 代号按这条线程的
   return PrivacyGateway.withPolicy(String(sessionId || ''), () => draftMemoryFromSessionBound(sessionId));
 }
 async function draftMemoryFromSessionBound(sessionId) {
-  const config = await readConfig();
-  const provider = activeOpenAiProvider(config);
-  if (!provider) return { ok: false, error: '存为记忆需要 provider 引擎(Claude 引擎请用手写表单直接保存)' };
   let session;
   try { session = await loadSession(String(sessionId || '')); } catch { return { ok: false, error: 'session not found' }; }
   if (!session) return { ok: false, error: 'session not found' };
+  const { provider, gone } = draftProviderOf(await readConfig(), session);
+  if (!provider) return { ok: false, error: '存为记忆需要 provider 引擎(Claude 引擎请用手写表单直接保存)', ...gone };
   const msgs = Array.isArray(session.messages) ? session.messages : [];
   const recent = (await Promise.all(msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(async m => {   // 后台代理唤醒通知不是用户的话
     const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered || memoryUsersWords(m) ? '用户' : '管家') : '');
@@ -104027,7 +104090,7 @@ const INTEGRATION_TOOL_HANDLERS = {
       const selection = (await policySessionFor(ctx))?.mcpServers;
       const servers = safeMcpInventory(cfg).filter(s => !Array.isArray(selection) || selection.includes(s.id));
       const disabled = (Array.isArray(cfg.externalMcpServers) ? cfg.externalMcpServers : []).filter(s => s && s.enabled === false && (!Array.isArray(selection) || selection.includes(s.id))).map(s => ({ id: s.id, label: s.label || s.id }));
-      return { ok: true, servers, ...(disabled.length ? { disabled, disabledNote: '这些连接器已配置但停用;mcp_configure 的 set-enabled 可启用,upsert 同 id 会覆盖它。' } : {}), browserAutomation: cfg.browserAutomation || defaultConfig().browserAutomation,
+      return { ok: true, servers, ...(disabled.length ? { disabled, disabledNote: '这些连接器已配置但停用;mcp_configure 的 set-enabled 可启用,upsert 只改送来的字段,停用的仍然停用。' } : {}), browserAutomation: cfg.browserAutomation || defaultConfig().browserAutomation,
         note: 'env 仅返回键名，不返回可能含密钥的值。' };
   } },
   mcp_resource: { paths: null, guardNote: '只读受管 MCP 资源；仅宿主签发 resourceId/cursor，不接受任意 URI 或原值还原许可', handler: async (args, ctx) => nativeToolAvailableInContext('mcp_resource') ? ManagedMcp.resource(args, ctx) : ManagedMcp.rejected({ code: 'privacy.mcp_native_turn_required' }) },
@@ -106584,10 +106647,11 @@ function subwsHere(iso) {
 }
 // 数据换过位置的,项目的 git 还记着文件夹从前的地方:动它之前改过来。已经对的不变;老 git 不认这个写法,就照旧。
 const subwsKnown = async iso => { if (DataBackupHooks.former?.().roots.length) await subwsGit(iso.repoRoot, ['worktree', 'repair', iso.path]).catch(() => {}); };
-const subwsWaiting = iso => subwsHere(iso)?.v === 2 && iso.auto !== true && !!iso.path && !['clean', 'merged', 'discarded', 'expired'].includes(iso.status) && fs.existsSync(iso.path);
-// 工作台中途退出时停在半路的，状态说明不了什么，看过文件夹才知道；看不成就当有。
-async function subwsHoldsWork(iso) {
-  if (!subwsWaiting(iso)) return false;
+const subwsUnmerged = iso => subwsHere(iso)?.v === 2 && !!iso.path && !['clean', 'merged', 'discarded', 'expired'].includes(iso.status) && fs.existsSync(iso.path);
+const subwsWaiting = iso => iso?.auto !== true && subwsUnmerged(iso);
+// 工作台中途退出时停在半路的，状态说明不了什么，看过文件夹才知道；看不成就当有。any：自动开的那份也算(删记录会连文件夹一起删掉)。
+async function subwsHoldsWork(iso, any = false) {
+  if (!(any ? subwsUnmerged(iso) : subwsWaiting(iso))) return false;
   return !['running', 'merging', 'resolving'].includes(iso.status) || await subwsLeftOver(iso, '').then(found => found.changed.length > 0, () => true);
 }
 const subwsShells = iso => [...shellSessions].filter(([, shell]) => shell.cwd && pathWithinRoot(path.resolve(shell.cwd), iso.path));
@@ -107354,7 +107418,7 @@ const MCP_TOOLS = [
         operation: { type: 'string', enum: ['upsert', 'remove', 'set-enabled', 'set-browser'], description: 'set-browser needs browser; others need id' },
         id: { type: 'string', description: 'External MCP id for upsert/remove/set-enabled.' },
         enabled: { type: 'boolean', description: 'For set-enabled.' },
-        server: { type: 'object', description: 'For upsert: {id,label,command,args[],cwd,env{},enabled}. Keep credentials only in env and never echo them after saving.' },
+        server: { type: 'object', description: 'For upsert: {id,label,command,args[],cwd,env{},enabled}. A field left out stays; env/headers are replaced as a whole. Keep credentials only in env and never echo them after saving.' },
         browser: { type: 'object', description: 'For set-browser: {mode:system|managed|custom|cdp|bundled, executable?, cdpUrl?}. system is the safe default and uses the user browser plus desktop UIA/OCR.' },
       },
       required: ['operation'],
@@ -115153,14 +115217,18 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
     return send(res, json({ ok: false, error: 'unknown action' }, 400));
   }
   if (req.method === 'DELETE' && pathname.startsWith('/api/agent-runs/')) {
-    const runId = safeSessionId(pathname.slice('/api/agent-runs/'.length));
-    const sessionId = safeSessionId(new URL(req.url, 'http://x').searchParams.get('sessionId'));
+    const runId = safeSessionId(pathname.slice('/api/agent-runs/'.length)), query = new URL(req.url, 'http://x').searchParams;
+    const sessionId = safeSessionId(query.get('sessionId'));
     if (!sessionId || !runId) return send(res, json({ ok: false, error: 'sessionId/runId required' }, 400));
     if (activeAgentRuns.has(runId)) return send(res, json({ ok: false, error: '运行中的工作流不能删除' }, 409));
     try {
       const file = agentRunFile(sessionId, runId);
       const run = await readAgentRunSnapshot(sessionId, runId, { strict: true });
-      for (const node of (run && run.nodes || [])) if (node.isolation) await cleanupAgentWorktree(node.isolation);
+      const own = (run && run.nodes || []).filter(node => node.isolation), unmerged = [];
+      // The folders of the helpers go with the record. Changes in them that are not in the project are lost for good: say whose, and ask first.
+      if (query.get('discard') !== '1') for (const { id, isolation } of own) if (isolation.v === 2 ? await SubWorkspaceHooks.holdsWork(isolation, true) : isolation.status === 'ready' && isolation.path) unmerged.push(String(id));
+      if (unmerged.length) return send(res, apiFailure('agent_run.unmerged_changes', { helpers: unmerged.join(', ') }, 'These helpers have changes that are not in the project yet: ' + unmerged.join(', ') + '. Deleting the record deletes them, too.', 409));
+      for (const node of own) await cleanupAgentWorktree(node.isolation);
       // Relay identities retain their original M3 receipt after history removal.
       // Removing both ordinary history rows must never make a used ID fresh.
       if (run?.kind === 'thread_relay' || run?.kind === 'existing_thread_relay') await ThreadRelayHooks.retireHistory(sessionId, runId);
@@ -121615,6 +121683,7 @@ const STEWARD_SHOWN_CHARS = 600;
 function stewardPendingShown(iv) {
   if (!iv || String(iv.type || '') !== 'permission') return [];
   const input = iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : {}, target = unwrapToolInvokeCall({ name: String(iv.toolName || ''), input });
+  if (input.valuesUnknown === true) return null;   // Kimi named no values: a sentence is not everything (05b kimiAcpCardInput)
   const body = target.input && typeof target.input === 'object' && !Array.isArray(target.input) ? target.input : input, rows = [];
   for (const [name, raw] of Object.entries(body)) {
     if (raw == null || raw === '') continue;
@@ -123957,7 +124026,7 @@ const stewardArbiter = {
   seq: 0,
   draining: false,
   drainAgain: false,
-  costCache: { at: 0, value: 0 },
+  costCache: { at: 0, value: null },
   budgetNotified: new Map(), // sessionId -> 上次落 budget 通知的小时桶(同一条线程一小时最多提醒一次)
   retryTimer: null,        // hunt3:预算闸 / drain 出错后的自唤醒定时器(至多一个,unref)
   retryAt: 0,              // 它预定在哪一刻触发(ms);0 = 没挂
@@ -123999,10 +124068,11 @@ function stewardArbiterWaitSignature(wait) {
   return '';
 }
 
-function stewardArbiterEmit(entry, state, resource, blockers) {
+function stewardArbiterEmit(entry, state, resource, blockers, wait) {
   if (!entry || typeof entry.onEvent !== 'function') return;
   const payload = { type: 'agent_resource', state, resources: [String(resource || '')] };
   if (Array.isArray(blockers) && blockers.length) payload.blockers = blockers.map(String);
+  if (wait && !wait.lock) payload.wait = waitReasonFor({ pending: 0 }, wait);   // the page says it in words: which limit, how much
   try { entry.onEvent(payload); } catch { /* sink 已断,等待照常 */ }
 }
 
@@ -124016,24 +124086,14 @@ function stewardArbiterAhead(entry) {
   return ahead;
 }
 
-// 当日全部线程的花费(USD)。取 usage 台账当日合计 —— 与 13e/13g/13h 同一条「套餐制名义金额不进真实
-// 费用」的口径。台账可能很长,故 2 秒记账缓存;配置【不在这里缓存】(上限改动要即时生效)。
+// 当日全部线程的花费:每种货币各算各的,回花得最多的那一种 { cost, currency }(00 usageTodayCost)。与 13e/13g/13h 同一条
+// 「套餐制名义金额不进真实费用」的口径。台账可能很长,故 2 秒记账缓存;配置【不在这里缓存】(上限改动要即时生效)。
 async function stewardArbiterDayCost() {
   const now = Date.now();
   if (now - stewardArbiter.costCache.at < STEWARD_ARBITER_COST_CACHE_MS) return stewardArbiter.costCache.value;
-  const today = usageDayKey(now);
-  let cost = 0;
-  const dayKeyOf = usageDayKeyMemo();
-  // 性能批 P1:只有今天的行会被计入,下界取本地今天 0 点 —— 旧月份整份跳过,结果与整读逐条判日相同。
-  await forEachUsageRow(usageRangeLowerMs('today', now), row => {
-    if (!row || dayKeyOf(row.tsMs) !== today) return;
-    if (row.costTrusted === false) return;
-    const value = Number(row.cost);
-    if (Number.isFinite(value)) cost += value;
-  });
-  const rounded = Math.round(cost * 1e6) / 1e6;
-  stewardArbiter.costCache = { at: now, value: rounded };
-  return rounded;
+  const value = await usageTodayCost();
+  stewardArbiter.costCache = { at: now, value };
+  return value;
 }
 
 // 全局预算闸:小时回合数(滑动窗口,计【全部线程】的回合;管家自己的回合走 13h 另一套熔断,不进这里)
@@ -124048,8 +124108,8 @@ async function stewardArbiterBudget(config) {
   }
   const maxCost = Number(config && config.stewardGlobalMaxCostPerDay);
   if (Number.isFinite(maxCost) && maxCost > 0) {
-    const spent = await stewardArbiterDayCost();
-    if (spent >= maxCost) return { axis: 'cost_per_day', spent, limit: maxCost };
+    const today = await stewardArbiterDayCost();
+    if (today.cost >= maxCost) return { axis: 'cost_per_day', spent: today.cost, currency: today.currency, limit: maxCost };
   }
   return null;
 }
@@ -124115,7 +124175,7 @@ function stewardArbiterSetWait(entry, wait) {
   const resource = stewardArbiterResourceOf(wait);
   entry.lastResource = resource;
   const blockers = wait && wait.lock ? [wait.lock.title || wait.lock.sessionId] : [];
-  stewardArbiterEmit(entry, 'waiting', resource, blockers);
+  stewardArbiterEmit(entry, 'waiting', resource, blockers, wait);
   if (wait && wait.budget) stewardArbiterRecordBudget(entry);
 }
 
@@ -124505,7 +124565,7 @@ async function stewardArbiterState(config) {
       limit: Math.max(0, Math.round(Number(cfg.stewardGlobalMaxTurnsPerHour) || 0)),
     },
     day: {
-      cost: await stewardArbiterDayCost().catch(() => 0),
+      ...await stewardArbiterDayCost().catch(() => ({ cost: 0, currency: '' })),
       limit: Number.isFinite(maxCost) ? maxCost : 0,
     },
     starveThresholdMs: stewardArbiterStarveThresholdMs(),
@@ -125854,8 +125914,8 @@ async function stewardContinueUnfinishedGate(plan, config) {
   if (hourFull) return deny(`本小时管家的动作已经到上限(${hourFull.limit}),这件事只能提议`);
   const maxCost = Number(config && config.stewardMaxCostPerDay);
   if (Number.isFinite(maxCost) && maxCost > 0) {
-    const spent = await stewardDayCost(config);
-    if (spent >= maxCost) return deny(`今天管家已经花了 ${spent},到了上限 ${maxCost},没做完的任务只能提议`);
+    const today = await stewardDayCost();
+    if (today.cost >= maxCost) return deny(`今天管家已经花了 ${stewardMoney(today)},到了上限 ${maxCost},没做完的任务只能提议`);
   }
   // 会话头已经在手上:直接取它的权限档,不再经 stewardTargetPermission 把整份会话再读一遍。
   const mode = stewardThreadPermissionMode(facts.head, config);
@@ -126005,21 +126065,11 @@ function stewardPlainStates(text) {
 // ────────────────────────────────────────────────────────────────────────────
 // 熔断(§11.3):每小时回合数、日费用、无进展、停机。触发时不调模型,只回一条带 circuit 的 steward_reply。
 // ────────────────────────────────────────────────────────────────────────────
-async function stewardDayCost(config) {
-  const now = Date.now();
-  const today = usageDayKey(now);
-  let cost = 0;
-  const dayKeyOf = usageDayKeyMemo();
-  // 性能批 P1:只算今天,下界取本地今天 0 点(旧月份整份跳过;结果与整读逐条判日相同)。
-  await forEachUsageRow(usageRangeLowerMs('today', now), row => {
-    if (!row || row.kind !== 'aux' || !['steward', 'steward-check'].includes(row.note)) return;
-    if (dayKeyOf(row.tsMs) !== today) return;
-    if (row.costTrusted === false) return;      // 套餐制名义金额不进真实费用(与 13e/13g 同口径)
-    const value = Number(row.cost);
-    if (Number.isFinite(value)) cost += value;
-  });
-  return Math.round(cost * 1e6) / 1e6;
+// 管家自己今天花的:每种货币各算各的,回花得最多的那一种 { cost, currency }。套餐制名义金额不进真实费用(与 13e/13g 同口径)。
+function stewardDayCost() {
+  return usageTodayCost(row => row.kind === 'aux' && ['steward', 'steward-check'].includes(row.note));
 }
+const stewardMoney = today => [today.cost, today.currency].filter(part => part !== '').join(' ');
 
 // 滑动窗口:表里只留最近 24 小时的回合时间戳(hour 与 day 两个口径都从这一份数据算,不各记一套)。
 function stewardTurnsInWindow(now, windowMs) {
@@ -126042,8 +126092,8 @@ async function stewardCircuitCheck(config, trigger) {
   }
   const maxCost = Number(config.stewardMaxCostPerDay);
   if (Number.isFinite(maxCost) && maxCost > 0) {
-    const spent = await stewardDayCost(config);
-    if (spent >= maxCost) return { kind: 'cost_per_day', detail: `今天管家自己已经花了 ${spent},到了上限 ${maxCost}`, limit: maxCost, spent };
+    const today = await stewardDayCost();
+    if (today.cost >= maxCost) return { kind: 'cost_per_day', detail: `今天管家自己已经花了 ${stewardMoney(today)},到了上限 ${maxCost}。要它接着做,去「设置 → 用量与限额」把「管家每天最多花」调高。`, limit: maxCost, spent: today.cost };
   }
   // 无需动作的通知已被收件箱游标消费，不能当作「无进展」永久停掉后续监工。
   return null;
@@ -128240,7 +128290,7 @@ async function stewardRunnerState(config) {
   return {
     visit: { startedAt: stewardRunnerRuntime.visit.startedAt, lastActivityAt: stewardRunnerRuntime.visit.lastActivityAt },
     turns: { hour: stewardTurnsInWindow(now, STEWARD_TURN_WINDOW_MS), day: stewardTurnsInWindow(now, STEWARD_TURN_DAY_MS) },
-    cost: { day: await stewardDayCost(config).catch(() => 0) },
+    cost: await stewardDayCost().then(today => ({ day: today.cost, currency: today.currency })).catch(() => ({ day: 0, currency: '' })),
     circuit: stewardRunnerRuntime.circuit,
     lastReply: stewardRunnerRuntime.lastReply,
     stopped: stewardRunnerRuntime.stopped,

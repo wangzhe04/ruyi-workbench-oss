@@ -425,7 +425,7 @@ console.log('\n── [P7] 对抗验证修复回归 ──');
 }
 
 // S9 对抗轮 P2 GapB 静态锁:archive_zip/archive_unzip 处理体现调用 guardFileToolPath(源/目标护栏)。
-ok(/guardFileToolPath\(path\.resolve\(String\(raw\)\), ctx, \{ tool: 'archive_zip', write: false \}\)/.test(src) && /guardFileToolPath\(dest, ctx, \{ tool: 'archive_zip', write: true \}\)/.test(src), 'S9 archive_zip 源(读)+dest(写)过 guardFileToolPath(Gap B)');
+ok(/const abs = path\.resolve\(String\(raw\)\), gp = await guardFileToolPath\(abs, ctx, \{ tool: 'archive_zip', write: false \}\)/.test(src) && /guardFileToolPath\(dest, ctx, \{ tool: 'archive_zip', write: true \}\)/.test(src), 'S9 archive_zip 源(读)+dest(写)过 guardFileToolPath(Gap B)');
 ok(/guardFileToolPath\(src, ctx, \{ tool: 'archive_unzip', write: false \}\)/.test(src) && /guardFileToolPath\(destDir, ctx, \{ tool: 'archive_unzip', write: true \}\)/.test(src), 'S9 archive_unzip src(读)+destDir(写)过 guardFileToolPath(Gap B)');
 
 // ══════════════════════════════════════════════════════════════════════════════════════════════════

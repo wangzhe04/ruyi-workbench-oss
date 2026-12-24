@@ -121,6 +121,7 @@ export function permissionPlainSummary(tool, input, { t, humanizeToolName = name
   if (tool === 'http_download' && i.url) return { text: t('permission.plain.download', { url: String(i.url), file: file(i.dest) }), preview: '' };
   const sent = webField(tool) ? i[webField(tool)] : '';
   if (sent && typeof sent === 'string') return { text: t('permission.plain.onFile', { verb: humanizeToolName(tool), file: clipText(oneLine(siteOf(sent) || sent), 60) }), preview: sent };
+  if (i.valuesUnknown === true) return { text: t('permission.plain.valuesUnknown', { verb: humanizeToolName(tool) }), preview: String(i.request || '') };   // 05b kimiAcpCardInput
   if (i.path) return { text: t('permission.plain.onFile', { verb: humanizeToolName(tool), file: file(i.path) }), preview: '' };
   return null;
 }
@@ -173,6 +174,6 @@ export function describePermission(payload, { t, humanizeToolName = name => Stri
     text: clipText(full, PERMISSION_HEADLINE_MAX_CHARS),
     folder: folder ? t('permission.plain.folder', { folder }) : '',
     note: permissionReasons(payload, t),
-    complete: whole && payload?.carriesData !== true && (permissionTier(payload?.tier) === 'read' || payload?.revertible === true || told),
+    complete: whole && payload?.carriesData !== true && input.valuesUnknown !== true && (permissionTier(payload?.tier) === 'read' || payload?.revertible === true || told),
   };
 }
