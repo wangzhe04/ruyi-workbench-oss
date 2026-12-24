@@ -4,9 +4,9 @@
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
   "count": 85,
   "lifecycleCounts": {
-    "dedicated-exemption": 30,
+    "dedicated-exemption": 29,
     "external-exemption": 10,
-    "regenerable-exemption": 13,
+    "regenerable-exemption": 14,
     "shared-lifecycle": 32
   },
   "entries": [
@@ -586,17 +586,17 @@
     },
     {
       "id": "journal-observation-owners",
-      "pattern": "<data>/checkpoints/<id>/observation-owners-v1.json",
-      "owner": "02-session-store.js",
-      "anchor": "'observation-owners-v1.json'",
-      "schema": "schema 1 authenticated main snapshot ownership",
-      "writePrimitive": "WorkDataStore.createText with session AAD and domain-separated HMAC",
-      "corruption": "invalid ownership, key, instance or source hash refuses recovery",
-      "capacity": "64KiB; bounded snapshot rows",
-      "cache": "main runtime ownership and durable proof",
-      "recovery": "old proof-less snapshots cannot infer ownership; foreign-key restores remain inaccessible until an authorized owner can reissue proof",
-      "lifecycle": "dedicated-exemption",
-      "exemptionReason": "snapshot lifecycle authority is not a generic JSON default"
+      "pattern": "<data>/checkpoints/<id>/observation-owners-v1.json (legacy, written by 3.1 and 3.2 for encrypted data only)",
+      "owner": "13bl-data-folders.js",
+      "anchor": "observation-owners-v1",
+      "schema": "schema 1 (legacy; no 3.3 reader or writer)",
+      "writePrimitive": "none since 3.3: which snapshots a session owns is kept in memory (10 observationSnapshotOwners)",
+      "corruption": "not read by the product, so a damaged file changes nothing",
+      "capacity": "at most 64KiB for each session, removed with the checkpoints of its session",
+      "cache": "none",
+      "recovery": "none needed: nothing reads it; the converter and the backup leave it out, deleting the file loses nothing",
+      "lifecycle": "regenerable-exemption",
+      "exemptionReason": "its proof was made with the key of the withdrawn encryption, plain data could never use it"
     },
     {
       "id": "journal-history",

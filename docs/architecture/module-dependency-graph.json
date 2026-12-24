@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 5758,
-    "requiredSymbols": 5527,
+    "providedSymbols": 5752,
+    "requiredSymbols": 5522,
     "edges": 1245,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -2287,9 +2287,6 @@
         "journalIndexPath",
         "journalJsonStore",
         "journalNextEntrySeq",
-        "journalObservationOwnerMac",
-        "journalObservationOwnersValid",
-        "journalObservationSnapshotCommitted",
         "journalPhysicalTarget",
         "journalPreflightIndex",
         "journalPreflightMutation",
@@ -2298,7 +2295,6 @@
         "journalReadHistory",
         "journalReadIndex",
         "journalReadIndexForWrite",
-        "journalReadObservationOwners",
         "journalReadRetentionIndex",
         "journalReclaimRetired",
         "journalRecord",
@@ -2306,7 +2302,6 @@
         "journalRecordManyContents",
         "journalRecordManyUnlocked",
         "journalRecordUnlocked",
-        "journalRegisterObservationOwner",
         "journalRemoveEmptyTree",
         "journalRemoveFolders",
         "journalResolveTurnSeq",
@@ -16942,13 +16937,6 @@
         },
         {
           "provider": "10-context-governance.js",
-          "symbol": "observationCommitBeforeCompact",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
           "symbol": "providerConversationContextWindow",
           "kinds": [
             "call"
@@ -17632,7 +17620,6 @@
         "noteEstimateSample",
         "noteWindowOvershoot",
         "observationCandidateKey",
-        "observationCommitBeforeCompact",
         "observationCommittedMessages",
         "observationMainReadAllowed",
         "observationOpenRawRef",
@@ -18166,28 +18153,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "journalObservationSnapshotCommitted",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "journalReadHistory",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "journalReadObservationOwners",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "journalRegisterObservationOwner",
           "kinds": [
             "call"
           ]
@@ -18237,13 +18203,6 @@
         {
           "provider": "02-session-store.js",
           "symbol": "saveSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "sessionDiskWriteSeqOf",
           "kinds": [
             "call"
           ]
@@ -51393,7 +51352,6 @@
         "modelTextReadMax",
         "noteEstimateSample",
         "noteWindowOvershoot",
-        "observationCommitBeforeCompact",
         "providerConversationContextWindow",
         "recordCompactUsage",
         "refreshLocalContextProbe",
@@ -51698,10 +51656,7 @@
         "journalDir",
         "journalGc",
         "journalGzipStore",
-        "journalObservationSnapshotCommitted",
         "journalReadHistory",
-        "journalReadObservationOwners",
-        "journalRegisterObservationOwner",
         "loadSession",
         "mutateSession",
         "readSessionNotes",
@@ -51709,7 +51664,6 @@
         "rememberLastUsedEngineRoute",
         "repairProviderHistoryPairing",
         "saveSession",
-        "sessionDiskWriteSeqOf",
         "sessionFullTextSequence",
         "sessionMessagesDelta",
         "sessionMessagesStamp",

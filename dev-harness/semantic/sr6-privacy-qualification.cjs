@@ -35,9 +35,9 @@ const stage = path.join(sandbox, 'dev-harness');
 const record = {schema:1, startedAt:new Date().toISOString(), node:process.version,
   serverSha256:fileHash(path.join(pkg,'app/server.js')), nodeSha256:fileHash(node),
   osRelease:os.release(), archivedProviderFixtureSha256:archivedSha256, inputs:{}, outputs};
-const restoreFlags = ['masterPreserved','instancePreserved','vaultMasterAndInstancePreserved','ownerProofBytesPreserved',
-  'freshProcessQueryAndRead','preBackupMessageRefFreshProcessProtectedRead','restoredReferenceRejectsCrossSessionRewindSourceChange',
-  'originalRefReadAfterRestoringOriginalMessage','secondRestartQueryAndRead'];
+const restoreFlags = ['masterPreserved','instancePreserved','vaultMasterAndInstancePreserved','snapshotBytesPreserved',
+  'freshProcessReferenceRead','preBackupMessageRefFreshProcessProtectedRead','restoredReferenceRejectsCrossSessionRewindSourceChange',
+  'originalRefReadAfterRestoringOriginalMessage','secondRestartReferenceRead'];
 function checkedOutput(name,text) {
   if(name==='observations'||name==='messages'){
     const expected=name==='observations'?['real compaction emits only sealed snapshot references','existing legacy rawRef remains readable without repeating its digest',
