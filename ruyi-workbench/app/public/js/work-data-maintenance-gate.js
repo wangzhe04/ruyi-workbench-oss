@@ -68,7 +68,7 @@ export function reportMaintenanceFailure(error, win = globalThis.window) {
 }
 
 export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.document, win = globalThis.window, pollMs = 3000, now = () => Date.now() } = {}) {
-  let gate = null, timer = null, checking = null, lastEventAt = 0, startAgain = null;
+  let gate = null, timer = null, checking = null, lastEventAt = 0, outdated = false, startAgain = null;
   const input = target => doc && doc.getElementById(target.input);
   function notice(target) {
     let node = doc.getElementById(target.notice);
@@ -117,7 +117,11 @@ export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.d
     if (fromTimer && now() - lastEventAt < pollMs) { schedule(); return gate; }
     if (checking) return checking;
     checking = (async () => {
-      try { return apply(await api(STATUS)); }
+      try {
+        // 问的路上设置页已经报了新的状态：这份回答可能是那之前的，不算数，再问一次。
+        let status; do { outdated = false; status = await api(STATUS); } while (outdated);
+        return apply(status);
+      }
       catch { schedule(); return gate; } // 交接期间连接会断一下：保持当前判断，闸门关着就继续复查
       finally { checking = null; }
     })();
@@ -142,7 +146,7 @@ export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.d
     return check().then(() => (gate?.restart ? maintenanceGateText(gate, t) : ''));
   }
   if (win && typeof win.addEventListener === 'function') {
-    win.addEventListener('workdata:status', event => { lastEventAt = now(); apply(event && event.detail); });
+    win.addEventListener('workdata:status', event => { lastEventAt = now(); outdated = Boolean(checking); apply(event && event.detail); });
     win.addEventListener('workdata:failure', event => { noteFailure(event && event.detail ? event.detail.error : null); });
     win.addEventListener('i18n:change', paint);
   }

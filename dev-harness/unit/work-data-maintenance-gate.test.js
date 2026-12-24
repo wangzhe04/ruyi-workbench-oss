@@ -71,6 +71,17 @@ test('panel status events drive the gate without extra polling; internal_error c
   for (const code of ['work_data_setup.path_invalid', 'privacy.busy', '', null]) assert.ok(!isMaintenanceFailureCode(code), String(code));
 });
 
+test('a change that is reported while an older question is on its way: the old answer does not have the last word', async () => {
+  const { createMaintenanceGate } = await load(), open = { maintenance: { phase: 'open' }, job: null }, switched = { maintenance: { phase: 'idle' }, job: null, restart: { reason: 'switched', target: 'D:\\neu', desktop: false } };
+  for (const [before, after] of [[open, switched], [switched, open]]) {
+    const { input, doc } = dom(), w = win(); let answer, calls = 0;
+    const gate = createMaintenanceGate({ api: () => { calls++; return calls === 1 ? new Promise(resolve => { answer = resolve; }) : after; }, apiErrorInfo: e => e, t: tFor('zh-CN'), doc, win: w, pollMs: 1e9 });
+    const asked = gate.check(); w.emit('workdata:status', after); assert.equal(input.disabled, after === switched, 'the report counts at once');
+    answer(before); assert.equal((await asked)?.reason, after === switched ? 'restart' : undefined); assert.deepEqual([calls, input.disabled], [2, after === switched]);
+    w.emit('workdata:status', open);
+  }
+});
+
 test('gate never re-enables an input it did not disable', async () => {
   const { createMaintenanceGate } = await load();
   const { input, doc } = dom(); const w = win(); input.disabled = true;
