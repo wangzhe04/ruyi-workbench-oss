@@ -1,6 +1,7 @@
 'use strict';
 // The work copy of a helper has a file .git that says where git keeps its data. The file tools do not write it; a command can. The program
 // notes the file when it makes the copy: a changed one is refused with a sentence, and no program named by another configuration starts.
+// A project that is only out of reach is called that, and its copy is merged later.
 delete process.env.NoDefaultCurrentDirectoryInExePath;   // set by some shells; a user's Windows does not have it
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -35,7 +36,7 @@ async function prepared(own, at, { store, head, ran, worktree }) {
   await put('x.dat', 'changed\n');
   await point(path.join(own, at), 'gitdir: evil\n');
 }
-const opened = async (dir, options) => { const h = helper(dir, options); if (options?.isolationMode) await h.place.start(); else await h.command('npm run check'); assert.ok(h.iso?.path, JSON.stringify(h.node)); return h; };
+const opened = async (dir, options) => { const h = helper(dir, options); if (options?.isolationMode === 'worktree') await h.place.start(); else await h.command('npm run check'); assert.ok(h.iso?.path, JSON.stringify(h.node)); return h; };
 
 test('a .git file that points elsewhere: nothing is taken over, no program starts, the card and the main conversation say why', async () => {
   const dir = repo({ 'x.dat': 'data\n' }), h = await opened(dir), own = h.place.dir, ran = marker('copy');
@@ -85,6 +86,27 @@ test('a copy that was made before the note existed: merged when it is the one th
     const out = await h.act('merge');
     assert.deepEqual([out.ok, redirect ? out.code : out.status, read(dir, 'a.txt')], redirect ? [false, 'redirected', 'one\ntwo\nthree\nfour\nfive\n'] : [true, 'merged', 'new\n'], JSON.stringify(out));
     assert.equal(fs.existsSync(ran), false);
+  }
+});
+
+test('a project that is out of reach is not called a changed .git file, and the copy is merged once it is back', async () => {
+  const { helperFolder } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/run-health.js')).href);
+  for (const [isolationMode, noted] of [['auto', true], ['worktree', true], ['worktree', false]]) {
+    const dir = repo(), away = dir + '-away', h = await opened(dir, { isolationMode }), own = h.place.dir, what = isolationMode + noted;
+    write(own, 'a.txt', 'new\n');
+    fs.renameSync(dir, away);
+    const commit = await srv.toolCall('git_commit', { cwd: own, message: 'm', addAll: true }, { session: { id: 's', cwd: own }, config: { permissionMode: 'bypass' }, workingDir: own });
+    assert.deepEqual([commit.ok, commit.code], [false, 'repository_unreachable'], JSON.stringify(commit));
+    await h.done();
+    assert.deepEqual([h.iso.status, h.iso.gitState], ['error', 'unreachable'], what + JSON.stringify(h.iso));
+    assert.match(h.iso.error, /^The Git data of the project cannot be reached/, what);
+    assert.equal(helperFolder(h.node).lines[0].key, 'workflow.isolation.unreachable', what);
+    if (!noted) delete h.iso.git;
+    const early = await h.act('merge');
+    assert.deepEqual([early.ok, early.code], [false, 'unreachable'], what + JSON.stringify(early));
+    fs.renameSync(away, dir);
+    const out = await h.act('merge');
+    assert.deepEqual([out.ok, out.status, read(dir, 'a.txt')], [true, 'merged', 'new\n'], what + JSON.stringify(out));
   }
 });
 

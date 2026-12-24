@@ -2868,7 +2868,11 @@ async function gitCommit(args = {}) {
   if (!cwd) return gitCwdMissingError(args.cwd);
   const message = String(args.message != null ? args.message : '').trim();
   if (!message) return { ok: false, error: 'message 不能为空', hint: '请给这次提交写一句说明(例如「修好登录按钮」)。', cwd };
-  if (await SubWorkspaceHooks.redirected?.(cwd)) {
+  const copyState = await SubWorkspaceHooks.gitState?.(cwd);
+  if (copyState === 'unreachable') {
+    return { ok: false, code: 'repository_unreachable', error: '这份工作副本连不上项目的 Git 数据,没有提交', hint: '项目可能改了名、挪了位置,或者所在的盘没有连上。副本里的文件都还在;项目回到原处后再试。', cwd };
+  }
+  if (copyState) {
     return { ok: false, code: 'repository_redirected', error: '这份工作副本的 .git 文件被改过,没有提交', hint: 'Git 会到别处去取数据和设置。副本里的文件都还在;需要提交时请在项目文件夹里提交。', cwd };
   }
   const paths = Array.isArray(args.paths) ? args.paths.filter(p => typeof p === 'string' && p.trim() !== '') : [];

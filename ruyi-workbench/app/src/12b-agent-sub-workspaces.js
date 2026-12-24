@@ -72,8 +72,8 @@ const subwsMetaFile = folder => folder + '.json';
 const subwsGapFile = folder => folder + '.incomplete';
 
 // ── 副本的 .git ───────────────────────────────────────────────────────────────────────────────────────
-// 副本里的 .git 是一个文件，写着 git 的数据在哪里。文件工具写得进副本：把它改指别处，我们自己的 git 就会照那里的配置跑过滤器。
-// 所以开的时候记下它的内容(iso.git，在运行记录里，文件工具写不到)。之后每次调用先核对，再把数据的位置直接交给 git，它不再去读这个文件。
+// 副本里的 .git 是一个文件，写着 git 的数据在哪里。把它改指别处，我们自己的 git 就会照那里的配置跑过滤器。文件工具不写它(03 AUTOEXEC_DENYLIST)，
+// 命令写得到；这里是第二道。开的时候记下它的内容(iso.git，在运行记录里)。之后每次调用先核对，再把数据的位置直接交给 git，它不再去读这个文件。
 const subwsCopies = new Map();                     // 文件夹 → { file: .git 的内容, dir: git 数据的位置 }；没有记录、也认不出来的，一次 git 也不跑
 const subwsSmall = async file => { const stat = await fsp.lstat(file).catch(() => null); return stat?.isFile() && stat.size < 32768 ? fsp.readFile(file, 'utf8').catch(() => '') : ''; };
 const subwsCommon = at => path.resolve(at.dir, '..', '..');
@@ -81,20 +81,26 @@ async function subwsGitFile(folder) {
   const file = await subwsSmall(path.join(folder, '.git')), named = /^gitdir: ([^\r\n]+)\s*$/.exec(file);
   return named ? { file, dir: path.resolve(folder, named[1]) } : null;
 }
-// commondir 说配置从哪里来，也要还是原来那样。
-async function subwsIntact(folder, at) {
-  if (!at || (await subwsGitFile(folder))?.file !== at.file) return false;
+// ''：还是原来那样，commondir(说配置从哪里来)也是。redirected：被改过。unreachable：.git 没变，它指的地方现在读不到(项目改了名、挪了位置，盘没连上)，
+// 项目回来就能接着合，别说成有人改过。后两种都不跑 git。
+async function subwsGitState(folder, at) {
+  const now = await subwsGitFile(folder);
+  if (!now || at?.file && now.file !== at.file) return 'redirected';
+  if (!at?.file) return await subwsExists(now.dir) ? 'redirected' : 'unreachable';
   const common = (await subwsSmall(path.join(at.dir, 'commondir'))).trim();
-  return !!common && subwsKey(path.resolve(at.dir, common)) === subwsKey(subwsCommon(at));
+  return !common ? 'unreachable' : subwsKey(path.resolve(at.dir, common)) === subwsKey(subwsCommon(at)) ? '' : 'redirected';
 }
-const subwsRedirected = folder => subwsFail('redirected', `The .git file of this copy (${folder}) is not the one the program made: Git would take its data and settings from another place. So nothing was taken over from the copy. Its files are still there.`);
+const subwsGitStateError = (folder, state) => subwsFail(state, state === 'unreachable'
+  ? `The Git data of the project cannot be reached from this copy (${folder}). The project may have been moved or renamed, or its drive is not connected. Nothing was taken over from the copy; its files are still there. Try again when the project is back in its place.`
+  : `The .git file of this copy (${folder}) is not the one the program made: Git would take its data and settings from another place. So nothing was taken over from the copy. Its files are still there.`);
 
 // ── git ─────────────────────────────────────────────────────────────────────────────────────────────
 // 钩子、签名、文件监视、自动回收都关掉：这些是如意自己的调用，不受仓库配置牵连，也不替用户触发任何东西。
 // 钩子到“正在运行的程序”里面去找：那是一个文件，谁也放不进东西。空文件夹不行，agent-worktrees 是文件工具写得进去的地方(同 11 GIT_READ_ONLY_FLAGS)。
 async function subwsGit(cwd, args, { index, input, ok = [0], signal, timeout = 300000 } = {}) {
   const key = subwsKey(cwd), copy = subwsCopies.get(key);
-  if ((copy || pathWithinRoot(key, subwsKey(paths.agentWorktrees))) && !await subwsIntact(cwd, copy)) throw subwsRedirected(cwd);
+  const state = copy || pathWithinRoot(key, subwsKey(paths.agentWorktrees)) ? await subwsGitState(cwd, copy) : '';
+  if (state) throw subwsGitStateError(cwd, state);
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(Object.assign(new Error('stopped'), { name: 'AbortError' }));
     const env = { ...process.env, LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true',
@@ -1508,7 +1514,8 @@ function subwsHelper(options) {
     if (!auto || old?.v !== 2 || !old.path || !old.head || !(await subwsExists(old.path))) return false;
     if (await subwsExists(subwsGapFile(old.path))) { node.warning = ['上次的工作副本缺文件，没有接着用；需要的内容请自己取：' + old.path, node.warning].filter(Boolean).join(' ').slice(0, 500); return false; }
     await subwsKnown(old);
-    if (!await subwsIntact(old.path, old.git)) { node.warning = ['上次的工作副本里 .git 文件被改过，没有接着用；需要的内容请自己取：' + old.path, node.warning].filter(Boolean).join(' ').slice(0, 500); return false; }
+    const state = await subwsGitState(old.path, old.git);
+    if (state) { node.warning = [(state === 'unreachable' ? '上次的工作副本连不上项目的 Git 数据' : '上次的工作副本里 .git 文件被改过') + '，没有接着用；需要的内容请自己取：' + old.path, node.warning].filter(Boolean).join(' ').slice(0, 500); return false; }
     delete old.withheld;
     old.status = 'running';
     for (const key of ['completedAt', 'conflicts', 'blocked', 'notMerged', 'repos']) delete old[key];   // repos：接着干可能又改了它，重新看
@@ -1686,7 +1693,7 @@ function subwsHelper(options) {
         await subwsRecord(iso, out);
       } catch (error) {
         const aborted = error.name === 'AbortError' || signal?.aborted;
-        Object.assign(iso, { status: aborted ? 'stopped' : 'error', ...(aborted ? {} : { error: String(error.gitStderr || error.message || error).slice(0, 1000), redirected: error.subws === 'redirected' }) });
+        Object.assign(iso, { status: aborted ? 'stopped' : 'error', ...(aborted ? {} : { error: String(error.gitStderr || error.message || error).slice(0, 1000), gitState: ['redirected', 'unreachable'].includes(error.subws) ? error.subws : '' }) });
         if (!auto && status === 'succeeded' && !aborted) { node.status = 'failed'; node.error = '子工作区收尾失败：' + iso.error; node.errorClass = 'worktree_error'; return; }
       } finally {
         if (node.status === 'running' || node.status === 'waiting_resource') node.status = status;
@@ -1838,7 +1845,7 @@ async function subwsAction(options) {
   if (subwsActing.has(who)) return { ok: false, code: 'merging', error: 'A merge of this helper is already waiting for the project folder or running. Do not start another one.' };
   subwsActing.add(who);
   try { return await subwsAct(options); }
-  catch (error) { if (error.subws !== 'redirected') throw error; return { ok: false, code: 'redirected', error: error.message }; }
+  catch (error) { if (!['redirected', 'unreachable'].includes(error.subws)) throw error; return { ok: false, code: error.subws, error: error.message }; }
   finally { subwsActing.delete(who); }
 }
 async function subwsAct({ sessionId, runId, nodeId, action, session, config, signal, byUser = false, include = [] }) {
@@ -1894,8 +1901,8 @@ async function subwsAct({ sessionId, runId, nodeId, action, session, config, sig
 
 Object.assign(SubWorkspaceHooks, {
   helper: subwsHelper, here: subwsHere, describe: subwsDescribe, waiting: subwsWaiting, holdsWork: subwsHoldsWork, action: subwsAction, sweep: () => subwsSweep(true),
+  // git_commit 问的：这个文件夹在不在一份 .git 被改过、或者连不上项目的副本里。只看副本自己的 .git，不看里面子模块的。
+  gitState: async dir => { for (const [folder, at] of subwsCopies) if (pathWithinRoot(subwsKey(dir), folder)) return subwsGitState(folder, at); return ''; },
   // 自动开的文件夹，重试接着用里面的内容；其余照旧清掉重来。
-  // git_commit 问的：这个文件夹在不在一份 .git 被改过的副本里。
-  redirected: async dir => { for (const [folder, at] of subwsCopies) if (pathWithinRoot(subwsKey(dir), folder)) return !await subwsIntact(folder, at); return false; },
   keeps: iso => iso?.v === 2 && iso.auto === true && !!iso.path,
 });
