@@ -2,7 +2,7 @@
 
 // EC-D：Agent 工作流编辑、运行监控与 Workbench 适配领域。
 import { state } from './state.js';
-import { api, wcwToken } from './net.js';
+import { api, apiErrorInfo, wcwToken } from './net.js';
 import { $, el, fmtTokens, toast, stewardShortTitle, workflowTemplateLabel } from './util.js';   // 33 号文 §4：业务名的截短走 util.js 的唯一口径（码点安全，不再 slice 切半代理对）
 import { getLocale, hasTranslation, t } from './i18n.js';
 import { createWorkbenchDomain } from './workbench.js';
@@ -512,8 +512,9 @@ async function steerAgentNode(runId, nodeId, nodeStatus, presetText, engine) {
 }
 async function deleteAgentRun(runId) {
   const sid = state.currentSession?.id; if (!sid || !confirm(t('workflow.deleteConfirm'))) return;
-  try { await api(`/api/agent-runs/${encodeURIComponent(runId)}?sessionId=${encodeURIComponent(sid)}`, { method: 'DELETE' }); await loadAgentRuns(true); }
-  catch (e) { toast(t("toast.deleteFail", { p1: apiErrText(e) }), 'err'); }
+  const remove = more => api(`/api/agent-runs/${encodeURIComponent(runId)}?sessionId=${encodeURIComponent(sid)}${more}`, { method: 'DELETE' });
+  // 助手的改动还没进项目：连同记录一起删掉之前，点名再问一次。
+  try { await remove('').catch(e => { const info = apiErrorInfo(e); if (info.code !== 'agent_run.unmerged_changes') throw e; return confirm(t('workflow.deleteUnmergedConfirm', info.params)) && remove('&discard=1'); }); await loadAgentRuns(true); } catch (e) { toast(t("toast.deleteFail", { p1: apiErrText(e) }), 'err'); }
 }
 // v1.5 运行监控重设计（§2 多 Agent 编排实时监控）：把纵向 <details> 列表升级为「聚合头 + 状态徽标节点卡」的
 // 实时监控。数据仍来自 /api/agent-runs 的 2s 轮询（协议不变）。所有不可信内容一律 el()/textContent 渲染，
