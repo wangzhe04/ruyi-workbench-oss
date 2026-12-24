@@ -260,7 +260,7 @@ async function coldRestartJourney(fx, scenario, decision, t, output) {
   const original = fx.server, oldRuntime = JSON.parse(fs.readFileSync(path.join(fx.home, 'runtime.json'), 'utf8'));
   assertThat(original?.pid === oldRuntime.pid && oldRuntime.token === fx.token && oldRuntime.overlayId, 'original held serve matches runtime identity');
   const journal = fs.readFileSync(fx.journalFile(sid)), ledger = fs.readFileSync(fx.ledgerFile());
-  const before = { model: fx.model.requests.length, outbound: fx.outbound.length, originalSends: fx.sent(id, platform).length };
+  const before = { model: fx.model.asked().length, outbound: fx.outbound.length, originalSends: fx.sent(id, platform).length };
   await fx.stop();
   assertThat(original.exitCode !== null || original.signalCode !== null, 'old original serve exited before replacement spawn');
   const closed = fx.evidence().actors.find(row => row.pid === original.pid);
@@ -301,7 +301,7 @@ async function coldRestartJourney(fx, scenario, decision, t, output) {
   assert.deepEqual(historyRow.answer, terminal.answer, 'new serve retains the exact original normalized answer');
   assert.deepEqual(fs.readFileSync(fx.journalFile(sid)), journal);
   assert.deepEqual(fs.readFileSync(fx.ledgerFile()), ledger);
-  assert.deepEqual({ model: fx.model.requests.length, outbound: fx.outbound.length, originalSends: fx.sent(id, platform).length }, before,
+  assert.deepEqual({ model: fx.model.asked().length, outbound: fx.outbound.length, originalSends: fx.sent(id, platform).length }, before,
     'cold duplicate and reconciliation create no model request, dispatch or resend');
   const storage = fx.sealed && await fx.assertSealed(sid, [title, offered.code, 'C2 自定义补充', '选择原始稳定选项并补充']);
   const evidence = { previousPid: oldRuntime.pid, previousOverlayId: oldRuntime.overlayId, pid: nextRuntime.pid, overlayId: nextRuntime.overlayId,
@@ -349,7 +349,7 @@ async function staleBrowserOfferJourney(fx, sequence, t, output) {
   assert.equal(row?.claim, null);
   const journal = fs.readFileSync(fx.journalFile(sid));
   const queueBytes = fs.readFileSync(fx.ledgerFile());
-  const before = { outbound: fx.outbound.length, model: fx.model.requests.length };
+  const before = { outbound: fx.outbound.length, model: fx.model.asked().length };
   const command = actionCommand('permission', offer.code, 'allow'), id = fx.nextId('stale');
   const callbacks = [];
   for (const [messageId, eventId] of [[id, id], [id, fx.nextId('stale_replay_event')], [fx.nextId('stale_reuse'), fx.nextId('stale_reuse_event')]]) {
@@ -363,7 +363,7 @@ async function staleBrowserOfferJourney(fx, sequence, t, output) {
   assert.deepEqual(fs.readFileSync(fx.ledgerFile()), queueBytes, 'stale refusal leaves the physical queue unchanged');
   assert.deepEqual(fs.readFileSync(fx.journalFile(sid)), journal, 'the authoritative local terminal stays byte-identical');
   assert.equal(fs.existsSync(pending.target), false);
-  assert.deepEqual({ outbound: fx.outbound.length, model: fx.model.requests.length }, before);
+  assert.deepEqual({ outbound: fx.outbound.length, model: fx.model.asked().length }, before);
   t.ok(true, 'signed stale code and both replay shapes have no claim, new journal phase, filesystem effect or dispatch');
 
   const previousPage = await fx.bounded(browser.evaluate('performance.timeOrigin'), 'old browser document identity');

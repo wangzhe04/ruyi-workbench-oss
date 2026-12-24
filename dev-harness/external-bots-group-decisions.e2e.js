@@ -18,7 +18,7 @@ async function checkGroup(fx, platform) {
   await fx.configure(platform, true);
   const id = fx.nextId('group_pending');
   const outboundBefore = fx.outbound.length;
-  const modelRequestsBefore = fx.model.requests.length;
+  const askedBefore = fx.model.asked().length;
   const response = await fx.callback(id, '/pending', platform, { group: true });
   assert.equal(response.status, 200, 'signed group callback accepted: ' + response.text);
   const settled = await fx.settledCallback(id, response);
@@ -32,7 +32,7 @@ async function checkGroup(fx, platform) {
   assert.equal(item.execution.status, 'failed');
   assert.equal(item.delivery.status, 'failed');
   assert.equal(item.delivery.errorCode, 'external_delivery.predispatch');
-  assert.equal(fx.model.requests.length, modelRequestsBefore, 'no model fallback for the remote command');
+  assert.equal(fx.model.asked().length, askedBefore, 'no model fallback for the remote command');
 
   const ledger = fx.ledger();
   const stored = ledger.items.find(row => row.id === item.id);

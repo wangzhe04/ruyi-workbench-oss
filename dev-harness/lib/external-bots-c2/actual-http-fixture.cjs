@@ -162,7 +162,13 @@ function scriptModel(work, { output, io = fs } = {}) {
       return textFrames('C2_NATIVE_TOOL_COMPLETE');
     } catch (error) { errors.push(error.message); throw error; }
   }
-  return { handler, requests, received, errors, held,
+  // The steward looks into its inbox (a waiting question, a failed run) whenever it gets to it. Such a turn is no
+  // effect of the step under test, so a count of effects leaves it out.
+  const asked = () => requests.filter(body => {
+    const content = (body?.messages || []).findLast(row => row.role === 'user')?.content;
+    return !/^\[(?:收件箱|Inbox)\] /.test(typeof content === 'string' ? content : JSON.stringify(content ?? ''));
+  });
+  return { handler, requests, asked, received, errors, held,
     expectForge(value) { if (expected) throw Error('forge expectation already owned'); expected = value; },
     finishForge(value) { if (expected !== value) throw Error('forge expectation owner changed'); expected = null; },
     release: kind => { held.get(kind)?.(); held.delete(kind); } };
@@ -471,7 +477,7 @@ async function createActualFixture(options = {}) {
     const original = server, previous = JSON.parse(fs.readFileSync(path.join(home, 'runtime.json'), 'utf8'));
     assertThat(original?.pid === previous.pid && previous.token === token && previous.overlayId, 'held pre-cold server matches its published runtime');
     const journalBytes = fs.readFileSync(journalFile(sid)), queueBytes = fs.readFileSync(ledgerFile());
-    const effects = { model: model.requests.length, outbound: outbound.length };
+    const effects = { model: model.asked().length, outbound: outbound.length };
     await stop();
     const closed = facts().actors.find(row => row.pid === original.pid);
     assertThat(closed?.exit && closed.close, 'old held server has actual exit and close before pool cold spawn');
@@ -487,7 +493,7 @@ async function createActualFixture(options = {}) {
     assert.deepEqual(readRunBytes(sid, runId), raw, 'actual cold serve preserves the exact run snapshot bytes');
     assert.deepEqual(fs.readFileSync(journalFile(sid)), journalBytes, 'pool cold read has no extra intervention phase');
     assert.deepEqual(fs.readFileSync(ledgerFile()), queueBytes, 'pool cold read has no extra queue state');
-    assert.deepEqual({ model: model.requests.length, outbound: outbound.length }, effects, 'cold snapshot verification never re-executes or sends');
+    assert.deepEqual({ model: model.asked().length, outbound: outbound.length }, effects, 'cold snapshot verification never re-executes or sends');
     if (options.sealed) assertThat(!fs.existsSync(path.join(home, 'agent-runs', sid, runId + '.json')), 'cold run reader has no stable-base fallback');
     return { previousPid: previous.pid, pid: current.pid, previousOverlayId: previous.overlayId,
       overlayId: current.overlayId, oldHeldExit: closed.exit, oldHeldClose: closed.close,

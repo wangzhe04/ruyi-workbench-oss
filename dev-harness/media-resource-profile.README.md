@@ -132,7 +132,10 @@ actual Windows DPAPI. That variant goes together with the work-data encryption.
 
 No automation runs the browser modes: `run-all.js` and CI start this file
 without arguments. They belong to the acceptance of the Full package and have to
-be started by hand there.
+be started by hand there. Run the `--browser-full*` modes on a quiet computer: the
+program allows 60 seconds per picture, and that includes two checks of some 5000
+component files. On a busy one it refuses with `privacy.image_expired` or
+`privacy.image_processor_timeout`, and the test then fails for that reason.
 
 `node dev-harness/media-image-http-lifecycle.e2e.js` checks missing-component
 refusal and an incomplete HTTP prepare body disconnected after server admission.

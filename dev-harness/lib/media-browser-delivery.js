@@ -150,7 +150,8 @@ async function capturePreviewBytes(fx) {
   })()` });
 }
 
-async function until(test, label, milliseconds = 70000) {
+// Real components check some 5000 files before and after every picture: minutes on a busy computer.
+async function until(test, label, milliseconds = 180000) {
   const deadline = Date.now() + milliseconds;
   do {
     const result = await test();
@@ -158,6 +159,12 @@ async function until(test, label, milliseconds = 70000) {
     await sleep(60);
   } while (Date.now() < deadline);
   throw Error('Browser delivery deadline: ' + label);
+}
+
+// A refused picture never appears: stop at once instead of waiting for the deadline.
+function assertPrepared(observed) {
+  const refused = observed.responses.find(row => row.path === '/api/media/images/prepare' && row.status >= 400 && observed.completed.has(row.requestId));
+  assert.ok(!refused, 'the program refused to prepare the picture (' + refused?.status + ', code below)');
 }
 
 async function click(fx, selector) {
@@ -204,9 +211,10 @@ async function send(fx, text) {
 
 async function preview(fx, observed, id, name) {
   observed.mark('ui.preview.wait');
-  const shown = await until(() => fx.evaluate(`(() => {
+  const shown = await until(() => assertPrepared(observed) || fx.evaluate(`(() => {
     const item = state.attachments.find(item=>item.name===${JSON.stringify(name)});
     const image = document.querySelector('#attachmentTray .attach-pill-thumb');
+    if (!state.uploading && item?.imageReviewRequired && !item.imageEditing) throw Error('the page dropped the prepared picture and asks for a new review');
     if (state.uploading || !item?.protectedImage || item.imageEditing || item.imageReviewRequired ||
       !image?.complete || !image.naturalWidth || image.src!==item.previewUrl) return null;
     const canvas = document.createElement('canvas');
@@ -215,7 +223,7 @@ async function preview(fx, observed, id, name) {
     const pixel=(x,y)=>[...ctx.getImageData(x,y,1,1).data];
     return {id:item.id, sealed:item.sealed===true, originalPath:item.path || null, issued:item.protectedImage,
       imageWidth:canvas.width, imageHeight:canvas.height, masked:pixel(15,15), publicPixel:pixel(300,180)};
-  })()`), 'actual protected attachment preview', 115000);
+  })()`), 'actual protected attachment preview', 300000);
   observed.mark('ui.preview.ready');
   const receipt = await until(() => observed.responses.find(row => row.path === '/api/media/images/' + shown.issued.id + '/preview' &&
     row.query.get('sessionId') === id && row.status === 200 && observed.completed.has(row.requestId)), 'authenticated preview response finished');
@@ -237,7 +245,7 @@ async function preview(fx, observed, id, name) {
   return { ...shown, base64: bytes.toString('base64') };
 }
 
-async function maskRegion(fx, oldId) {
+async function maskRegion(fx, observed, oldId) {
   await click(fx, '#attachmentTray .attach-protected-preview');
   await until(() => fx.evaluate("Boolean(document.querySelector('.image-region-editor[open]'))"), 'real image editor open');
   await fx.evaluate(`[...document.querySelectorAll('.image-region-coordinates input')].forEach((field,index)=>{
@@ -245,7 +253,7 @@ async function maskRegion(fx, oldId) {
   })`);
   await click(fx, '.image-region-coordinates button');
   await click(fx, '.image-region-actions > button:nth-child(4)');
-  await until(() => fx.evaluate(`(() => {
+  await until(() => assertPrepared(observed) || fx.evaluate(`(() => {
     const editor=document.querySelector('.image-region-editor[open]'), item=state.attachments[0];
     return editor?.getAttribute('aria-busy')==='false' && item?.protectedImage?.id &&
       item.protectedImage.id!==${JSON.stringify(oldId)} && JSON.stringify(item.chosenImageRegions?.boxes)==='[[10,10,35,30]]';
@@ -383,7 +391,7 @@ async function run({ full, apiStyle = 'chat', sealed = false }) {
     }
     const base = await reviewed(sendSession, sendName, sendBytes);
     assert.deepEqual(base.masked, [...sendColor,255]);
-    await maskRegion(fx, base.issued.id);
+    await maskRegion(fx, observed, base.issued.id);
     const exact = await reviewed(sendSession, sendName, sendBytes);
     assert.deepEqual(exact.masked, [0,0,0,255]);
     assert.deepEqual(exact.publicPixel, [...sendColor,255]);
