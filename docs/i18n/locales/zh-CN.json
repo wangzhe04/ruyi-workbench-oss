@@ -5287,6 +5287,7 @@
   ,"stewardShell.drawer.rewindConfirm": "整单回退会把这条线程退回到第一句话之前，并撤销这期间改过的文件。文件最多撤到最近 20 个改过文件的轮次，更早的改动撤不回。要退吗？"
   ,"stewardShell.drawer.rewindDone": "已整单回退。"
   ,"stewardShell.drawer.rewindDonePartly": "已整单回退，但有 {{count}} 个文件没能完全恢复。"
+  ,"stewardShell.drawer.rewindLeftFiles": "没有完全恢复的是：{{names}}"
   ,"stewardShell.drawer.rewindNoTarget": "这条线程还没有可回退的回合。"
   ,"stewardShell.drawer.threadSwitchedCancelled": "确认期间你切换了线程，这次操作已取消，没有动任何东西。"
   ,"stewardShell.drawer.noPausableRun": "这条线程没有可暂停的编排运行。"

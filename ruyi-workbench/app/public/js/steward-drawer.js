@@ -1786,8 +1786,11 @@ export function createStewardDrawer({
       });
       if (!rewound || rewound.ok !== true) { failNote((rewound && rewound.error) || 'rewind_failed'); return; }
       // Files that did not come all the way back: a restore that failed, or a round without checkpoints. Several failures can name one file.
-      const left = new Set([...(rewound.filesFailed || []).map(file => file?.path), ...(rewound.filesNotRestored || [])].map(file => String(file || '').toLowerCase())).size;
-      note(left ? t('stewardShell.drawer.rewindDonePartly', { count: left }) : t('stewardShell.drawer.rewindDone'));
+      const files = [...(rewound.filesFailed || []).map(file => file?.path), ...(rewound.filesNotRestored || [])].map(file => String(file || ''));
+      const left = files.filter((file, at) => files.findIndex(other => other.toLowerCase() === file.toLowerCase()) === at);
+      const names = left.filter(Boolean).map(file => file.split(/[\\/]/).pop());
+      const which = names.length ? t('stewardShell.drawer.rewindLeftFiles', { names: names.slice(0, 5).join(t('common.listSeparator')) + (names.length > 5 ? '…' : '') }) : '';
+      note(left.length ? t('stewardShell.drawer.rewindDonePartly', { count: left.length }) + which : t('stewardShell.drawer.rewindDone'));
     } catch (error) { failNote(error); return; }
     await refreshOnce();
   }
