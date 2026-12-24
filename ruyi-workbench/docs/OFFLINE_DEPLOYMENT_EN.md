@@ -16,11 +16,13 @@ Fully extract the offline package first. Do not run scripts from the ZIP preview
 
     powershell -ExecutionPolicy Bypass -File .\resources\scripts\install-workbench.ps1
 
-Keep the Full ACC archive name short (for example, `Ruyi-v<version>-full.zip`) and extract it to a short location such
-as `C:\Ruyi`. Chromium and WinSDK contain deep paths, and Windows Explorer counts the archive name and temporary
-directory against its legacy extraction limit. Never choose **Skip** for a long-path warning: the ACC integrity
-check will correctly reject an incomplete extraction. The packaging script enforces a conservative Explorer path
-budget before creating a release archive.
+Keep the Full ACC archive name short (for example, `Ruyi-v<version>-full.zip`) and extract it to a short location
+in the user folder such as `%USERPROFILE%\RuyiApp`. Not directly below `C:\`: other users of the computer can
+change files in a new folder there. On a shared computer, use a folder that only administrators or you can change.
+Chromium and WinSDK contain deep paths, and Windows Explorer counts the archive name and temporary directory
+against its legacy extraction limit. Never choose **Skip** for a long-path warning: the ACC integrity check will
+correctly reject an incomplete extraction. The packaging script enforces a conservative Explorer path budget before
+creating a release archive.
 
 When Claude CLI is not on PATH, add its location with the ClaudePath argument. Start the UI with
 Start-Workbench.cmd. Both variants preflight their required files. If Full desktop-control setup fails, the base
