@@ -110,12 +110,14 @@ test('a chat from 2.x opens complete also when there is room for only a part of 
   for (const chat of [shown, await open('sess_nocopy'), await open('sess_nocopy')]) assert.deepEqual(texts(chat), SAID);
 });
 
-test('a chat file that is cut off is set aside with its bytes, the other chats stay, and a repaired file opens again', async () => {
+test('a chat file that is cut off is kept with its bytes and the other chats stay: a chat with words comes back from them, one without a word is set aside, and a repaired file opens again', async () => {
   const [good, bad] = [await api.createSession({ title: 'heil', cwd: root }), await api.createSession({ title: 'defekt', cwd: root })];
-  bad.messages.push({ role: 'user', content: 'noch da', createdAt: OLD, turnSeq: 1 }); await api.saveSession(bad); await settle(); const before = files(bad.id), cut = before[HEAD].slice(0, 60);
+  const said = await api.createSession({ title: 'mit Worten', cwd: root }); said.messages.push({ role: 'user', content: 'noch da', createdAt: OLD, turnSeq: 1 }); await api.saveSession(said); await settle();
+  const half = files(said.id)[HEAD].slice(0, 60); write(said.id, HEAD, half); assert.equal(texts(await open(said.id))[0], 'noch da'); assert.equal(files(said.id)[HEAD + '.corrupt'], half); assert.equal(await listed(said.id), true);   // the rest: session-lost-head.test.js
+  const before = files(bad.id), cut = before[HEAD].slice(0, 60);
   write(bad.id, HEAD, cut); assert.equal(await open(bad.id), null);
   const { [HEAD]: head, ...rest } = before; assert.deepEqual(files(bad.id), { ...rest, [HEAD + '.corrupt']: cut }); assert.deepEqual([await listed(bad.id), await listed(good.id)], [false, true]);
-  write(bad.id, HEAD, head); assert.deepEqual(texts(await open(bad.id)), ['noch da']); assert.equal(await listed(bad.id), true);
+  write(bad.id, HEAD, head); assert.deepEqual(texts(await open(bad.id)), []); assert.equal(await listed(bad.id), true);
 });
 
 test('deleting a chat also deletes its old copy and its set-aside files, and nothing of a chat with a similar number', async () => {

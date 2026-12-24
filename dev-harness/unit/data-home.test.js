@@ -99,7 +99,7 @@ test('switching writes the start record, locks the new folder, can be undone, an
 test('back to former data: a run that the data in use already made is not due there any more, one that nobody made still is', async t => {
   const file = root => path.join(root, 'scheduler', 'tasks-v1.json'), due = '2026-05-05T00:00:00.000Z', rows = root => JSON.parse(read(file(root))).tasks, tasks = JSON.stringify({ schema: 1, tasks: [{ id: 'a', title: 'mail', state: { enabled: true, nextFireAt: due, queuedOccurrence: { dueMs: 1 }, lastFiredAt: 'x' } }, null] });
   const run = async ({ here = tasks, config = '{}', generation = false }) => {
-    const w = world(t), other = path.join(w.user, 'zweite'), data = generation ? path.join(other, '.work-data', 'generations', GENERATION) : other; if (generation) put(path.join(other, '.work-data', 'active-v1.json'), JSON.stringify({ id: GENERATION, mode: 'plain' }));
+    const w = world(t), other = path.join(w.user, 'zweite'), data = generation ? path.join(other, '.work-data', 'generations', GENERATION) : other; if (generation) put(path.join(other, '.work-data', 'active-v1.json'), JSON.stringify({ schema: 1, generation: 1, id: GENERATION, mode: 'plain', activeRoot: 'generations/' + GENERATION }));
     put(path.join(data, 'config.json'), '{"which":"other"}'); put(file(data), tasks); put(path.join(w.start, 'config.json'), config); if (here) put(file(w.start), here);
     const me = await w.serve(); await me.api.switchTo({ target: other }, ctx()); assert.equal(w.resolve(), other); assert.equal(read(file(w.start)), here || null, 'the data that is left keeps its times'); return rows(data)[0];
   };

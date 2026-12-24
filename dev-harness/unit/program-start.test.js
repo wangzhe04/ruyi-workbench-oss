@@ -545,7 +545,6 @@ const STARTS = {
   '13bp-data-backup-host.js': { node: 'the Node of the package' },
   '13c-overlay-routes.js': { "programToStart('powershell.exe'": LOOKED_UP },
   '13u-migration-center.js': { 'code?.executable': SYSTEM_POWERSHELL, powershell: SYSTEM_POWERSHELL },
-  '14-main.js': { 'entry.command': 'Ruyi itself' },
   // Started through a name of their own:
   '06hb-semantic-runtime.js': { 'settings.command': 'the Node of the package', powershell: SYSTEM_POWERSHELL },
   '11f-motion-reference.js': { 'run.command': 'components: a registration without an absolute path is refused' },
