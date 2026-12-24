@@ -907,7 +907,7 @@ function retryLastTurn() {
   const last = [...document.querySelectorAll('#messages .message.user [data-act="retry"]')].at(-1);
   if (last) last.click();
 }
-function turnErrorButtons(view, progressed) {
+function turnErrorButtons(view, progressed, offer) {
   const buttons = {
     fixKey: { label: t('error.turn.fixKey'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
     providers: { label: t('error.turn.openProviders'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
@@ -917,7 +917,7 @@ function turnErrorButtons(view, progressed) {
       : { label: t('chat.retry'), act: 'retry', run: retryLastTurn },
   };
   const row = el('div', 'error-card-actions');
-  view.actions.forEach((name, index) => {
+  view.actions.filter(name => !offer || offer.includes(name)).forEach((name, index) => {
     const spec = buttons[name];
     const button = el('button', index ? 'error-card-btn is-secondary' : 'error-card-btn', spec.label);
     button.type = 'button';
@@ -933,7 +933,7 @@ function errorDetail(text) {
 }
 // Render the human error card. `noFilesChanged` appends the reassurance line 「本次未改动任何文件」 (C6) when
 // this turn's turn_summary was empty (a failed turn that touched nothing shouldn't leave the user unsure).
-function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false } = {}) {
+function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false, offer = null } = {}) {   // offer：别处借这张卡时只摆这几枚钮（管家的右栏：不摆「重试」，那按的是工作台中间那条对话）
   const privacy = privacyFailure(rawError);
   const provider = (state.config?.providers || []).find(p => p && p.id === (providerId || currentEngineMeta().providerId));
   const view = privacy ? null : turnErrorView({ errorClass: cls, raw: rawError, local: isLocalEndpointUrl(provider?.baseUrl) });
@@ -944,7 +944,7 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
     const head = el('div', 'error-card-head');
     head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', t(view.titleKey, params)));
     const body = el('div', 'error-card-body');
-    body.append(el('div', 'error-card-next', t(view.nextKey, params)), turnErrorButtons(view, progressed));
+    body.append(el('div', 'error-card-next', t(view.nextKey, params)), turnErrorButtons(view, progressed, offer));
     if (view.detail) body.append(errorDetail(view.detail));
     card.append(head, body);
     return card;
@@ -958,7 +958,7 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
   if (info && info.next) body.append(el('div', 'error-card-next', info.next), ...(rawError && !privacy ? [errorDetail(String(rawError))] : []));
   else body.append(el('div', 'error-card-next', rawError ? String(rawError) : t('error.generic.description')));
   if (privacy?.mayHaveExecuted && privacy.code !== 'privacy.tool_result_withheld') body.append(el('div', 'error-card-next', t('privacy.failure.withheld')));
-  const act = privacy ? (privacy.action === 'privacy' ? { label: t('privacy.failure.openSettings'), run: openPrivacySettings } : privacy.action === 'engine' ? { label: t('privacy.failure.chooseEngine'), run: openSessionEngine } : null) : errorClassAction(cls);
+  const act = privacy ? (privacy.action === 'privacy' ? { label: t('privacy.failure.openSettings'), run: openPrivacySettings } : privacy.action === 'engine' && !offer ? { label: t('privacy.failure.chooseEngine'), run: openSessionEngine } : null) : errorClassAction(cls);
   if (act) {
     const btn = el('button', 'error-card-btn', act.label);
     btn.type = 'button';

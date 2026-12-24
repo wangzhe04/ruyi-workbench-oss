@@ -35,7 +35,7 @@ beforeEach(async () => {
     buttons: (row = feed.lastElementChild) => row.querySelectorAll('.steward-act').map(button => button.textContent),
     press: (label, within = feed) => within.querySelectorAll('.steward-act').findLast(button => button.textContent === label).click() };
   const answers = {
-    '/api/steward/visit': () => ({ ok: true, newVisit: false, visit: { startedAt: VISIT }, pending: [], threads: [], digest: { items: [] } }),
+    '/api/steward/visit': () => page.visit || ({ ok: true, newVisit: false, visit: { startedAt: VISIT }, pending: [], threads: [], digest: { items: [] } }),
     '/api/sessions': () => ({ ok: true, sessions: [{ id: 'sess_T', title: 'Weekly' }, { id: 'sess_B', title: 'Budget' }] }),
     '/api/upload': body => ({ ok: true, file: { id: 'f1', name: body.name, size: 3, path: 'x' } }),
     '/api/steward/act': body => (body.checkAttempt ? { ok: true, window: { serverInstanceId: 's', issuedAt: 1, expiresAt: 2 } }
@@ -688,4 +688,17 @@ test('on the English page a refusal of a button is said in English, also when th
     words = zh;
     assert.match(await press('这个 playbook 还缺 2 个参数没填'), /还缺 2 个参数/);
   } finally { words = zh; page.act = null; }
+});
+
+test('the greeting names a thread that stopped while the person was away, and only that one', async () => {
+  const greeted = async (state, updatedAt, items = []) => {
+    page.visit = { ok: true, newVisit: true, since: '2026-12-25T08:00:00.000Z', visit: { startedAt: VISIT }, pending: [], threads: [{ sessionId: 'sess_B', title: 'Budget', state, updatedAt }], digest: { items } };
+    await open(); return page.feed.textContent;
+  };
+  try {
+    assert.match(await greeted('stopped', '2026-12-25T09:00:00.000Z'), /「Budget」停下来了，还没做完/);
+    assert.match(await greeted('stopped', '2026-12-25T07:00:00.000Z'), /没有新事/, 'that was before the last visit');
+    assert.match(await greeted('done', '2026-12-25T09:00:00.000Z'), /没有新事/);
+    assert.doesNotMatch(await greeted('stopped', '2026-12-25T09:00:00.000Z', [{ kind: 'x', text: '1 条出了错' }]), /停下来了/, 'the list says it already');
+  } finally { page.visit = null; }
 });

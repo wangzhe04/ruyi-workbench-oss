@@ -8014,4 +8014,6 @@
   ,"error.code.editorNotText": "这个文件不是文字或代码，不能在代码编辑器里查看。"
   ,"media.newerFailed": "新的那一份没能载入（{{reason}}），现在放的还是之前那一份。"
   ,"media.earlier": "放回之前那一份"
+  ,"stewardShell.drawer.stoppedSince": "已停工 · 最近动过 {{elapsed}}"
+  ,"stewardShell.chat.digestStopped": "「{{title}}」停下来了，还没做完。"
 }

@@ -580,7 +580,7 @@ ok(/const target = \(input && !\(answer && answer\.hidden\)\) \? input : section
 // 原来借 elapsedLabel 出一个时长「3m 20s」当「多久以前」用，抽屉里因此有两种时间写法。
 // 现在与卡头那一句是同一处实现、同一句「3 分钟前」。反向：把 lastTouchLabel() 换回
 // elapsedLabel(touched, new Date()) → 本条红。
-ok(/t\('stewardShell\.drawer\.settledSince', \{ elapsed: ago \}\)/.test(drawer)
+ok(/t\([^?]*\? 'stewardShell\.drawer\.stoppedSince' : 'stewardShell\.drawer\.settledSince', \{ elapsed: ago \}\)/.test(drawer)
   && /const ago = lastTouchLabel\(\);/.test(drawer)
   && /const touched = String\(\(missionRow && missionRow\.updatedAt\) \|\| \(session && session\.updatedAt\) \|\| ''\);/.test(drawer)
   && count(drawerCode, /stewardAgoLabel\(/g) === 1

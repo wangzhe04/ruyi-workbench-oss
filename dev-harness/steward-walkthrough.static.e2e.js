@@ -588,7 +588,7 @@ const ok = (condition, label) => {
     ok(/createThreadComposer\(\{/.test(drawer) && !/'\/api\/chat\/(?:say|stream)'/.test(drawer)
       && !/api\('\/api\/steer'/.test(drawer),
       'I4 ①⑥ 「直接对这条线程说」走 steward-thread-composer → /api/chat/say 单口（修前猜错就 supersede 掉待决提问）');
-    ok(/t\('stewardShell\.drawer\.settledSince', \{ elapsed: ago \}\)/.test(drawer),
+    ok(/t\([^?]*\? 'stewardShell\.drawer\.stoppedSince' : 'stewardShell\.drawer\.settledSince', \{ elapsed: ago \}\)/.test(drawer),
       'I4b ③ 「已收工 · 最近动过 X 前」（修前从建会话算起，真机上是「用时 770h 35m」）');
   }
 

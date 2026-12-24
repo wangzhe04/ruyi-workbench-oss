@@ -8014,4 +8014,6 @@
   ,"error.code.editorNotText": "This file is not text or code, so a code editor cannot show it."
   ,"media.newerFailed": "The new version could not be loaded ({{reason}}). This is still the earlier version."
   ,"media.earlier": "Back to the earlier one"
+  ,"stewardShell.drawer.stoppedSince": "Stopped · last touched {{elapsed}}"
+  ,"stewardShell.chat.digestStopped": "“{{title}}” stopped before it was done."
 }

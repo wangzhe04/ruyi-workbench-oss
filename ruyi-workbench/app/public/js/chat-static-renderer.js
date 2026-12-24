@@ -473,11 +473,11 @@ export function createChatStaticRenderer(deps = {}) {
     return { toolIndex, renderedNative };
   }
   // 落盘的失败与实时那一次画同一张卡：说清出了什么事、给下一步。认不出类别的仍按原文画。
-  function turnFailureCard(segment, msg) {
+  function turnFailureCard(segment, msg, offer = null) {
     if (privacyFailure(segment)) return errorCard(segment.errorClass, segment, false);
     // 命令行程序没有正常结束:摆出它自己的那句。
     const own = /^(?:claude_cli|kimi_acp)_error$/.test(segment.errorClass) ? splitTurnFailure(segment.text).text : '';
-    return own || turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) ? errorCard(segment.errorClass, own || segment.text, false, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0 }) : null;
+    return own || turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) ? errorCard(segment.errorClass, own || segment.text, false, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0, offer }) : null;
   }
   function revealNarrativeTarget(target) {
     if (!target) return;
@@ -739,7 +739,7 @@ export function createChatStaticRenderer(deps = {}) {
     narrativeQuestionCard,
     narrativeSemanticCard,
     narrativeToolAnchor,
-    renderStaticMessage,
+    renderStaticMessage, turnFailureCard,
     turnToolIndexCard,
   };
 }

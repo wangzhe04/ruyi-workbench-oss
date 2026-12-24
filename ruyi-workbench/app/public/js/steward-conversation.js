@@ -316,6 +316,13 @@ export function stewardDeliverableText(message) {
   return said && [...String(said.text).trim()].length >= STEWARD_ANSWER_MIN_CHARS ? String(said.text) : text;
 }
 
+// 最后一轮没做成：那一段失败和它所在的消息；最后一句是用户的、或做成了，就没有。
+export function lastTurnFailure(session) {
+  const message = ((session && session.messages) || []).filter(one => one && ['user', 'assistant'].includes(one.role)).at(-1);
+  const segment = message && message.role === 'assistant' && Array.isArray(message.segments) ? message.segments.filter(one => one && one.type === 'error').at(-1) : null;
+  return segment ? { segment, message } : null;
+}
+
 // 117s-H2：从 `GET /api/sessions/<id>` 的信封里挑出「这一回合交付的原文」。
 // 判据：turnSeq 对得上的【最后一条】助手消息（09-workflow 落盘时每条助手消息都带 turnSeq）；
 // 不知道回合号、或那一回合没有非空正文时退到整份会话的最后一条非空助手消息。
@@ -2576,12 +2583,13 @@ export function createStewardConversation({
     // 一句问候 ＋ 「你不在的这段时间里有 N 件事」（§8.9「每次打开」；确定性文案，不调模型）。
     // 两句各自一段：中英的句间分隔规矩不同（中文句号后不空格、英文要空一格），拼字符串必然在
     // 某一种语言下出错，交给排版而不是交给 i18n 值里的空白。
-    const row = appendSteward(t('stewardShell.chat.greeting'), '');
+    const row = appendSteward(t('stewardShell.chat.greeting'), ''), focus = visitFocusOf(visit);
     if (row) { digestRow = row; digestVisit = visit; }
     if (row) {
       row.appendChild(el('p', 'steward-say', items.length
         ? t('stewardShell.chat.digest', { count: items.length })
-        : t('stewardShell.chat.digestNone')));
+        : focus && focus.state === 'stopped' && String(focus.updatedAt || '') > String(visit.since || '')
+          ? t('stewardShell.chat.digestStopped', { title: stewardShortTitle(threadShownTitle(focus, t('session.untitled'))) }) : t('stewardShell.chat.digestNone')));
     }
     if (row && items.length) {
       const list = el('ul', 'steward-digest');
@@ -2598,7 +2606,6 @@ export function createStewardConversation({
       row.appendChild(list);
     }
     const acts = [];
-    const focus = visitFocusOf(visit);
     if (focus && focus.sessionId) {
       acts.push({
         kind: 'open_thread', sessionId: String(focus.sessionId), primary: true,

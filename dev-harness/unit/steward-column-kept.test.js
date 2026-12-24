@@ -35,7 +35,7 @@ test('Esc closes the open menu or leaves the search box, the right column stays;
   shell.bindStewardShell();
   await tick(20);
   const $ = id => document.getElementById(id), column = () => [shell.drawer.isOpen(), localStorage.getItem('wcw.stewardSideCollapsed')];
-  world = { shell, heard, $, rows };
+  world = { shell, heard, $, rows, state };
   if (!shell.drawer.isOpen()) { await shell.drawer.openThread('sess_A'); await tick(20); }
   assert.deepEqual(column(), [true, null]);
   const esc = () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -101,5 +101,27 @@ test('"It last said" keeps the numbers of a list with their words, and shows whe
   assert.equal(await quote('Here is the answer.\n\n1. first\n2. second'), 'Here is the answer.\n\n1. first\n2. second');
   assert.equal(await quote('Three steps.\r\n1. first\r\n2. second\r\n3. third'), 'Three steps.\n1. first\n2. second …');
   assert.equal(await quote('One. Two. Three.'), 'One. Two. Three.');
+  world.said = [];
+});
+
+test('a refused key is told in the column as in the workbench, with "Change key", and the thread is not called wrapped up', async () => {
+  const { shell, $, rows, state } = world, opened = [];
+  const { createSessionExperienceDomain } = await load('session-experience.js'), { createChatStaticRenderer } = await load('chat-static-renderer.js'), { privacyFailure } = await load('privacy-failure.js');
+  const { errorCard } = createSessionExperienceDomain({ openModal: id => opened.push(id), switchSettingsTab: tab => opened.push(tab) });
+  const { turnFailureCard } = createChatStaticRenderer({ privacyFailure, errorCard });
+  const page = () => new Proxy({}, { get: () => () => {} });
+  shell.drawer.setResultViews({ artifactsView: page, changesView: page, failureCard: (segment, msg) => turnFailureCard(segment, msg, ['fixKey', 'providers']) }, null);
+  const failed = text => ({ role: 'assistant', turnSeq: 2, content: text, providerId: 'p', segments: [{ type: 'error', text, errorClass: 'provider_misconfigured' }] }), said = { role: 'assistant', content: 'The earlier answer.', turnSeq: 1 };
+  const show = async (messages, lastTurn) => { world.said = messages; Object.assign(rows[0], { turnSeq: 2, lastTurn: { seq: 2, ...lastTurn } }); await shell.drawer.openThread('sess_B'); await tick(20); await shell.drawer.openThread('sess_A'); await tick(30); return $('stewardDrawerFailure'); };
+  const box = await show([said, { role: 'user', content: 'go' }, failed('[Fake 请求失败] HTTP 401: {"error":{"message":"无效的令牌"}}')], { ok: false });
+  assert.equal(box.hidden, false); assert.match(box.textContent, /无效的令牌/);
+  const buttons = box.querySelectorAll('.error-card-actions button');
+  assert.equal(buttons.length, 1, 'only "Change key": trying again is among the things one can say below');
+  buttons[0].click(); assert.deepEqual(opened, ['settingsModal', 'providers']);
+  assert.match($('stewardDrawerActivityDoing').textContent, /stoppedSince/);
+  await shell.drawer.openThread('sess_A'); await tick(20);
+  assert.equal(box.querySelector('.error-card-actions button'), buttons[0], 'the same button while nothing has changed');
+  assert.equal((await show([said, { role: 'user', content: 'go' }, failed('x'), { role: 'user', content: 'again' }, { ...said, turnSeq: 3 }], { ok: true })).hidden, true, 'gone after a turn that worked');
+  assert.match($('stewardDrawerActivityDoing').textContent, /settledSince/);
   world.said = [];
 });
