@@ -308,13 +308,13 @@ const RuyiMotionModule=core=>{
     if (warningCount) warnings.push({ kind:'engine', count:warningCount });
     if (row.artifacts?.some(a=>a.type==='motion.proxy' && (a.joints===15 || !a.joints && row.operation==='kimodo_review')))
       warnings.push({kind:'proxy_15_joints_no_fingers'});
-    for (const check of row.checks || []) {
+    for (const check of RuyiMotionEvidence.judged(row)) {
       if (['failed','invalid'].includes(check.status)) conflicts.push({kind:check.name});
       else if (['inconclusive','not_verified'].includes(check.status)) warnings.push({kind:check.name});
     }
     // The engine and this build do not come to the same order, pick or score (04jt).
     if (row.differs?.length) warnings.push({kind:'assessment_differs',parts:row.differs});
-    if (keys?.passed===false) conflicts.push({kind:'keyframe_targets'});
+    if (keys?.passed===false && !RuyiMotionEvidence.draft(row)) conflicts.push({kind:'keyframe_targets'});
     const failed = conflicts.length || row.quality?.passed===false || row.audition?.status==='failed';
     // A scene says it for all performers, a fit counts its takes, a performance compares the contacts with its source.
     const together = row.operation==='motion_scene' && report?.passed===true || row.operation==='motion_fit' && report?.count>0 && report.passed===report.count ||
@@ -538,7 +538,7 @@ const RuyiMotionModule=core=>{
     if (!data?.ok) return data;
     const referenceWorker=workerState(config,entry);
     if (sections.includes('all')) return {...data,referenceWorker};
-    const out={ok:true,engine:data.engine,version:data.version,default:data.default,referenceWorker,
+    const out={ok:true,engine:data.engine,version:data.version,default:data.default,...(typeof data.installation==='string'?{installation:data.installation.slice(0,400)}:{}),referenceWorker,
       counts:{models:Object.keys(data.models||{}).length,inbox:data.inbox?.length,recent:data.recent?.length},
       availableSections:['identity','compute','models','inbox','recent','workflow','capabilities','all']};
     if (sections.includes('identity')) Object.assign(out,{root:data.root,editor:data.editor,ruyiLibrary:data.ruyiLibrary});

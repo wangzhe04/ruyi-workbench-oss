@@ -43894,10 +43894,19 @@ const RuyiMotionEvidence=(()=>{
   const editing=['motion_compose','motion_loop','motion_keyframe'];
   // Everything that is measured against poses: one take, a take for each kit, a performance on a take, several performers.
   const posed=[...editing,'motion_scene','motion_fit','motion_perform'], reaching=['motion_keyframe','motion_scene','motion_fit','motion_perform'];
+  // A first look at key poses is solved once and not measured. It says so with all three checks of the poses, and that is
+  // no missed target.
+  const measuredLast=['effector_targets','limb_reach','body_clearance'];
+  const draft=row=>reaching.includes(row?.operation) && measuredLast.every(name=>row.checks?.some?.(c=>c?.name===name && c.status==='not_verified'));
+  // The checks as a verdict counts them: a draft is one open question and no failure.
+  const judged=row=>!draft(row)?row.checks||[]:[{name:'draft_unchecked',status:'not_verified'},...row.checks.filter(c=>!measuredLast.includes(c.name))];
   // One edit can miss several. The first is its delivery, none may get lost. The
   // checks decide, so a receipt without settings or an older record says the same.
-  const missed=row=>Object.entries(needs).filter(([name,code])=>row?.delivery===code || posed.includes(row?.operation) &&
-    Array.isArray(row.checks) && row.checks.some(c=>c?.name===name && c.status!=='passed')).map(([,code])=>code);
+  const missed=row=>{
+    const unchecked=draft(row), left=Object.entries(needs).filter(([name])=>!unchecked || !measuredLast.includes(name));
+    return [...(unchecked?['draft_unchecked']:[]),...left.filter(([name,code])=>row?.delivery===code || posed.includes(row?.operation) &&
+      Array.isArray(row.checks) && row.checks.some(c=>c?.name===name && c.status!=='passed')).map(([,code])=>code)];
+  };
   // A failed finding is measured and kept. These operations are known to report it. The same name from another operation,
   // or a status that is no measurement, is not understood here. Only failed proof of the files themselves ends a receipt.
   const shaped=['motion_analyze','motion_loop','motion_compose'];
@@ -43946,7 +43955,8 @@ const RuyiMotionEvidence=(()=>{
   const unmetNote=list=>list.flatMap(([label,misses])=>misses.map(m=>(m.source?'The source of '+label[0].toLowerCase()+label.slice(1):label)+
     ' ('+[...m.codes,...m.others].join(', ')+', job '+m.path.slice(5,37)+')')).join(', ')+
     ': the job that made it missed a requirement of its own. Passing this brief does not clear that. '+
-    'Read that job with kimodo_status, tell the user what was missed, then correct it or get their consent before any import.';
+    'Read that job with kimodo_status, tell the user what was missed, then correct it or get their consent before any import.'+
+    (list.some(([,misses])=>misses.some(m=>m.codes.includes('draft_unchecked')))?' A draft was solved once and nobody measured it: send its request again without draft and use that take.':'');
   // A take nobody named must come from a job that met its own checks and whose
   // settings are all understood here. Anything else is used only by its ref.
   // A job for several cars in which one take did not fit is for somebody who looks at the takes.
@@ -44065,7 +44075,7 @@ const RuyiMotionEvidence=(()=>{
       'previewMs','analysisMs','editorMs','validationMs','totalMs']),rounds,
       firstPreviewMs:finite(v.firstPreviewMs,0,v.totalMs)?v.firstPreviewMs:null};
   }
-  return Object.freeze({profile,loop,targets,analysis,settings,agrees,sameSettings,repair,playback,otherPlayback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,proof,broken,misplaced,doubt,doubted,unclear,unfamiliar,revised,settled,unmetNote,unprompted,unclearNote});
+  return Object.freeze({profile,loop,targets,analysis,settings,agrees,sameSettings,repair,playback,otherPlayback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,proof,broken,misplaced,doubt,doubted,unclear,unfamiliar,revised,settled,draft,judged,unmetNote,unprompted,unclearNote});
 })();
 
 // Compile a bounded, user-authored motion brief before costly work. A
@@ -45362,7 +45372,7 @@ const RuyiMotionBrief=(()=>{
     if (!tools.includes('motion_plan')) return {};
     const keys=tools.includes('motion_keyframe');
     return {plan:'For objects, furniture, vehicles, partners, changing supports or a strong accent plan BEFORE generating. List every key pose, above all the ones in between: a first and a last pose alone give no usable animation. First motion_guide {"actions":["the action in a few words"]}: it returns editable recipes and an index of all of them. Start from a fitting one and change it to the scene. A recipe with an example field has a complete request: motion_guide {"example":"that name"} returns it to adapt. Then call motion_plan, add what gaps names until ready, read the topics in read with motion_guide, and show the user one short table (frame, pose, support, hands). Follow method.use. text: this brief. '+
-      (keys?'keys or hybrid: motion_keyframe with those poses, look at each pose in a kimodo_review of its master, then kimodo_generate with result.keys.pins and result.keys.segments, one English sentence per segment (optional for keys). Check the result in a brief with its refs and zero generations. Cannot see the preview? Read result.keys.body line by line against what you wanted, and give obstacles. Even when passed is true, revise a take whose warnings say it walks sideways or its rhythm may be too even (see result.keys.rhythm). When the motion touches objects, pass the characterScale of the project (motion_editor_inspect or an import result) to motion_keyframe. Set unreal or blender true only for the pass that gets imported. With objects in the scene, put the actor at the placement of the motion_editor_import result. Without placement leave it at the origin.':
+      (keys?'keys or hybrid: motion_keyframe with those poses, look at each pose in a kimodo_review of its master, then kimodo_generate with result.keys.fewerPins (result.keys.pins if there is none) and result.keys.segments, one English sentence per segment (optional for keys). Check the result in a brief with its refs and zero generations. Cannot see the preview? Read result.keys.body line by line against what you wanted, and give obstacles. Even when passed is true, revise a take whose warnings say it walks sideways or its rhythm may be too even (see result.keys.rhythm). When the motion touches objects, pass the characterScale of the project (motion_editor_inspect or an import result) to motion_keyframe. Set unreal or blender true only for the pass that gets imported. With objects in the scene, put the actor at the placement of the motion_editor_import result. Without placement leave it at the origin.':
         'keys or hybrid: this engine has no motion_keyframe, so give each stretch between two poses its own phase with a prompt.')+
       ' A plain action that fits one sentence skips all this.',...together(tools)};
   }
@@ -45399,8 +45409,8 @@ const RuyiMotionBrief=(()=>{
       if (!tools?.some(t=>t.name==='motion_audition') || !fields?.idempotencyKey || !fields.expectedSources)
         return 'A controlled brief needs Motion Engine 2.0 or later. Update the component, or call its tools without a brief.';
       if (!revision.supports(spec,tools)) return 'The current Motion Engine lacks the requested edit. Update it before submitting.';
-      if (!sequence.supports(spec,auditionFields))
-        return 'This Motion Engine cannot verify the requested phases, gesture, step counts, foot clearance or pose pins. Update the component first.';
+      if (!sequence.supports(spec,auditionFields)) return 'This Motion Engine cannot verify the requested phases, gesture, step counts, foot clearance or pose pins. Update the component first.';
+      return modelless(tool,fields);
     };
     function masterFields(x,ref) {
       return {ref,path:x.a.path,sha256:x.a.sha256,frames:x.a.frames,fps:x.a.fps,skeleton:x.a.skeleton,
@@ -46067,6 +46077,9 @@ const RuyiMotionBrief=(()=>{
     }
     return {inspect,submission:prepare};
   }
+  // An engine without models still lists the tool and refuses the call. Its list says so: there is no model to choose.
+  const modelless=(tool,fields)=>tool==='kimodo_generate' && fields.model && !Array.isArray(fields.model.enum)?
+    'This Motion Engine is installed without models and cannot make motion from a sentence. Nothing was used up. Pose the action with motion_keyframe, use existing takes with refs, or ask the user to run Install.cmd of the public package.':undefined;
   function criteriaPassed(c,limits,ground) {
     if (limits.maxSixPointPenetrationMetres!==undefined && (!Number.isFinite(ground) ||
         c.metrics.footClearance?.groundMetres!==ground || c.metrics.footClearance.status!=='measured' ||
@@ -48652,13 +48665,13 @@ const RuyiMotionModule=core=>{
     if (warningCount) warnings.push({ kind:'engine', count:warningCount });
     if (row.artifacts?.some(a=>a.type==='motion.proxy' && (a.joints===15 || !a.joints && row.operation==='kimodo_review')))
       warnings.push({kind:'proxy_15_joints_no_fingers'});
-    for (const check of row.checks || []) {
+    for (const check of RuyiMotionEvidence.judged(row)) {
       if (['failed','invalid'].includes(check.status)) conflicts.push({kind:check.name});
       else if (['inconclusive','not_verified'].includes(check.status)) warnings.push({kind:check.name});
     }
     // The engine and this build do not come to the same order, pick or score (04jt).
     if (row.differs?.length) warnings.push({kind:'assessment_differs',parts:row.differs});
-    if (keys?.passed===false) conflicts.push({kind:'keyframe_targets'});
+    if (keys?.passed===false && !RuyiMotionEvidence.draft(row)) conflicts.push({kind:'keyframe_targets'});
     const failed = conflicts.length || row.quality?.passed===false || row.audition?.status==='failed';
     // A scene says it for all performers, a fit counts its takes, a performance compares the contacts with its source.
     const together = row.operation==='motion_scene' && report?.passed===true || row.operation==='motion_fit' && report?.count>0 && report.passed===report.count ||
@@ -48882,7 +48895,7 @@ const RuyiMotionModule=core=>{
     if (!data?.ok) return data;
     const referenceWorker=workerState(config,entry);
     if (sections.includes('all')) return {...data,referenceWorker};
-    const out={ok:true,engine:data.engine,version:data.version,default:data.default,referenceWorker,
+    const out={ok:true,engine:data.engine,version:data.version,default:data.default,...(typeof data.installation==='string'?{installation:data.installation.slice(0,400)}:{}),referenceWorker,
       counts:{models:Object.keys(data.models||{}).length,inbox:data.inbox?.length,recent:data.recent?.length},
       availableSections:['identity','compute','models','inbox','recent','workflow','capabilities','all']};
     if (sections.includes('identity')) Object.assign(out,{root:data.root,editor:data.editor,ruyiLibrary:data.ruyiLibrary});
@@ -58643,7 +58656,7 @@ const PROMPT_ZH = {
   // [能力层] - !identityOnly
   capability: {
     motionBrief: '动作制作优先用 hyperlink，先读 action=capabilities。独立动作集加 query=actions，连续镜头和对白用 query=sequence 及 brief.phases。动作说不清的阶段写英文 prompt。返回的说明已完整，不要读程序源码。只把用户说过的数值、步数、接触和障碍设为硬条件，其余看报告，不自造阈值。要 N 版就用一个 brief 加 samples:N，想逐版看再加 showAll:true，不拆成多个 brief。shortlist 只供审片。单动作使用 action=brief 和 brief {activity,style,purpose,seconds,budget}，按需补英文 prompt、已有 refs 和约束。先查库并用 motion_audition 复评，只按获准的 next 和 rlinkBrief 执行，续查用 brief {id}。首轮后展示预览，如实说明未达标项和带 targets_unmet 等标记的漏项，由用户选，不自行反复重做。硬约束失败或证据缺失不能放行，预算耗尽就停。ready 仍需看预览和目标角色回读，导入另需授权。验收时，数值通过不等于认可，表演好看不能掩盖功能错误，不磨平真实的发力和急停，修一处不伤好处，不因出了新版就替换已认可的版本。',
-    motionPlan: '带道具、家具、车辆、对手，要换支撑，或有强重音的动作，生成前先列出全部关键姿态，尤其是中间的，只有首尾做不出能用的动画。先调用 motion_guide {"actions":["动作简述"]}，它返回可改的配方和全部配方的索引，挑合适的按场景改好。配方带 example 时，用 motion_guide {"example":"该名称"} 取整份 motion_keyframe 请求来改。再调用 motion_plan，按 gaps 补到 ready，用 motion_guide 读 read 点名的主题，用一张短表给用户看姿态（帧、姿态、支撑、手）。然后按 method 做：text 走 brief。keys 或 hybrid 先用 motion_keyframe 摆姿态并逐个看预览。看不到预览时，把 result.keys.body 逐行对照想要的动作，并给出 obstacles。warnings 提示横着走（walks sideways）或节奏太均匀（rhythm may be too even，见 result.keys.rhythm）时，即使 passed 为 true 也要修改。动作要碰物件时，把工程的 characterScale（见 motion_editor_inspect 或导入结果）传给 motion_keyframe。然后把返回的 pins 和 segments 交给 kimodo_generate。没有 motion_keyframe 时，用 brief.phases 给每段写 prompt。场景里有物件时，把角色放到导入结果的 placement 处，没有这一项就留在原点。一句话说得清的简单动作不用这一步。',
+    motionPlan: '带道具、家具、车辆、对手，要换支撑，或有强重音的动作，生成前先列出全部关键姿态，尤其是中间的，只有首尾做不出能用的动画。先调用 motion_guide {"actions":["动作简述"]}，它返回可改的配方和全部配方的索引，挑合适的按场景改好。配方带 example 时，用 motion_guide {"example":"该名称"} 取整份 motion_keyframe 请求来改。再调用 motion_plan，按 gaps 补到 ready，用 motion_guide 读 read 点名的主题，用一张短表给用户看姿态（帧、姿态、支撑、手）。然后按 method 做：text 走 brief。keys 或 hybrid 先用 motion_keyframe 摆姿态并逐个看预览。看不到预览时，把 result.keys.body 逐行对照想要的动作，并给出 obstacles。warnings 提示横着走（walks sideways）或节奏太均匀（rhythm may be too even，见 result.keys.rhythm）时，即使 passed 为 true 也要修改。动作要碰物件时，把工程的 characterScale（见 motion_editor_inspect 或导入结果）传给 motion_keyframe。然后把返回的 fewerPins（没有就用 pins）和 segments 交给 kimodo_generate。没有 motion_keyframe 时，用 brief.phases 给每段写 prompt。场景里有物件时，把角色放到导入结果的 placement 处，没有这一项就留在原点。一句话说得清的简单动作不用这一步。',
     motionAssets: '现成的动画文件或 UE 动画序列先读，不要重新生成：hyperlink action=capabilities 加 query=assets，再读 motion_guide topics=["assets"]。用 motion_asset_inspect 看清有哪些动作、帧率和骨架，多个动作时让用户选，再用 motion_asset_import 导入。已授权的 UE 序列先用 motion_asset_ue 采样。不在工具表里的用 tool_open 按名打开。写回工程另需授权。',
     line: ({ netStr, deskN, gitStr, rgStr }) => `当前能力：${netStr}；桌面操控工具 ${deskN} 个；${gitStr}；${rgStr}。`,
     subagentConcurrency: ({ concurrent, total }) => `子代理编排：orchestrate_agents 是唯一的代理启动入口。一个 run 内最多 ${concurrent} 个节点并行，本回合累计最多启动 ${total} 个节点。有依赖的任务写在同一次调用的 nodes 里用 dependsOn 表达（前序结论会自动注入下游节点上下文），不要拆成多次调用手工串联。你收到的是交付信封（runId、每节点 status/summary/artifacts、usage），不是全文；需要全文用 agent_result。`,
@@ -59021,7 +59034,7 @@ const PROMPT_EN = {
 
   capability: {
     motionBrief: 'For motion work use hyperlink action=capabilities. Add query=actions for independent sets or query=sequence for timed takes and dialogue with brief.phases. Give a phase an English prompt when no activity fits. The returned docs are complete, do not read source code. Only numbers, counts, contacts and clearance the user stated become hard checks, report the rest. N versions means one brief with samples:N, plus showAll:true to see each one. A shortlist needs review. Single clips use action=brief with brief {activity,style,purpose,seconds,budget}. Add English prompt, refs and constraints as needed. Reuse first via motion_audition. Follow only authorized next calls with rlinkBrief. Resume with brief {id}. After the first round show the previews, state what was missed, including marks like targets_unmet, and let the user choose. Do not keep regenerating. Never waive failed or unknown hard checks, and stop at budget. Verify the preview and target rig even when ready. Authorize imports separately. Passing numbers are not approval, a good performance must not hide a functional error, keep real force and abrupt stops, do not damage healthy parts while fixing one, and do not replace an approved version just because something newer exists.',
-    motionPlan: 'For an action with objects, furniture, vehicles, partners, changing supports or a strong accent, list every key pose before generating, above all the ones in between. A first and a last pose alone give no usable animation. First call motion_guide {"actions":["the action in a few words"]}. It returns editable recipes and an index of all of them. Start from a fitting one and change it to the scene. A recipe with an example field has a complete request: motion_guide {"example":"that name"} returns it to adapt. Then call motion_plan, add what gaps names until ready, read the topics in read with motion_guide, and show the user one short table (frame, pose, support, hands). Follow method. text: use the brief. keys or hybrid: pose it with motion_keyframe, look at the preview of each pose, then give the returned pins and segments to kimodo_generate. Cannot see the preview? Read result.keys.body line by line against what you wanted, and give obstacles. Even when passed is true, revise a take whose warnings say it walks sideways or its rhythm may be too even (see result.keys.rhythm). When the motion touches objects, pass the characterScale of the project (motion_editor_inspect or an import result) to motion_keyframe. Without motion_keyframe give each stretch its own prompt in brief.phases. When the scene has objects, put the actor at the placement of the import result, or leave it at the origin if there is none. A plain action that fits one sentence skips this.',
+    motionPlan: 'For an action with objects, furniture, vehicles, partners, changing supports or a strong accent, list every key pose before generating, above all the ones in between. A first and a last pose alone give no usable animation. First call motion_guide {"actions":["the action in a few words"]}. It returns editable recipes and an index of all of them. Start from a fitting one and change it to the scene. A recipe with an example field has a complete request: motion_guide {"example":"that name"} returns it to adapt. Then call motion_plan, add what gaps names until ready, read the topics in read with motion_guide, and show the user one short table (frame, pose, support, hands). Follow method. text: use the brief. keys or hybrid: pose it with motion_keyframe, look at the preview of each pose, then give the returned fewerPins (pins if there is none) and segments to kimodo_generate. Cannot see the preview? Read result.keys.body line by line against what you wanted, and give obstacles. Even when passed is true, revise a take whose warnings say it walks sideways or its rhythm may be too even (see result.keys.rhythm). When the motion touches objects, pass the characterScale of the project (motion_editor_inspect or an import result) to motion_keyframe. Without motion_keyframe give each stretch its own prompt in brief.phases. When the scene has objects, put the actor at the placement of the import result, or leave it at the origin if there is none. A plain action that fits one sentence skips this.',
     motionAssets: 'Read an existing animation file or UE sequence instead of generating it again: hyperlink action=capabilities with query=assets, then motion_guide topics=["assets"]. See the actions, frame rate and skeleton with motion_asset_inspect, let the user choose when there are several, then use motion_asset_import. Sample a granted UE sequence with motion_asset_ue first. Open tools that are not in your list by name with tool_open. Writing back to a project needs separate authorization.',
     line: ({ netStr, deskN, gitStr, rgStr }) => `Current capabilities: ${netStr}; ${deskN} desktop-control tools; ${gitStr}; ${rgStr}.`,
     subagentConcurrency: ({ concurrent, total }) => `Sub-agent orchestration: orchestrate_agents is the only agent launch tool. At most ${concurrent} nodes run in parallel within one run, and at most ${total} nodes may be started in this turn. Express dependent tasks as nodes with dependsOn inside ONE call (upstream conclusions are auto-injected into downstream node context) instead of chaining separate calls by hand. You receive a delivery envelope (runId, per-node status/summary/artifacts, usage), not full text; use agent_result for the full output.`,

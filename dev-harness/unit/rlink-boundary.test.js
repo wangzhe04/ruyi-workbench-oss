@@ -3085,6 +3085,69 @@ test('a limb out of reach or a body in an obstacle is delivered with every miss 
   }
 }));
 
+test('a draft of key poses was not checked, which is no missed target',()=>controlled(async(c,sent,cache)=>{
+  // What engine 2.2 says about motion_keyframe with draft: solved once, nothing measured.
+  const value=keyed(sha('draft').slice(0,32),{targets:'not_verified',more:[['limb_reach','not_verified'],['body_clearance','not_verified']]});
+  Object.assign(value.result.keys,{draft:true,passed:false,warnings:['This is a draft']});
+  for (const check of value.rlink.checks) if (check.status==='not_verified') check.reason='This is a draft. Nothing was measured.';
+  cache.set(value.id,value);
+  const made=await status(value,c), row=made.rlink, {missed,unprompted}=app.RuyiMotionEvidence;
+  assert.deepEqual([made.ok,row.state,row.delivery,missed(row),unprompted(row)],[true,'done','draft_unchecked',['draft_unchecked'],false]);
+  assert.deepEqual([made.quality_gate,made.conflicts,made.warnings.map(w=>w.kind)],['not_evaluated',[],['engine','draft_unchecked']]);
+  // The page says one thing instead of three wrong ones.
+  const {constraintWarnings}=await panel('hyperlink-body.js'), {hyperlinkSummary}=await panel('chat-render-primitives.js');
+  assert.equal(constraintWarnings(row).length,1);
+  const labels=hyperlinkSummary('toolbox_kimodo__motion_keyframe',made,key=>key,key=>key);
+  assert.deepEqual(labels.filter(l=>/unmet|draft|qualityFail/i.test(l)),['hl.draftUnchecked']);
+  // Somebody who names it may look at it, and hears what it is.
+  const refs=[row.artifacts.find(a=>a.role==='master').ref];
+  const check=await getBrief({activity:'general',seconds:2,refs,budget:{generations:0,candidates:0}},c), end=await until(check.briefId,c,undefined,check);
+  assert.deepEqual([end.stage,end.reasons],['ready',['confirmed_preview','draft_unchecked']]);
+  assert(end.guidance.some(t=>t.includes('draft_unchecked, job '+value.id) && /without draft/.test(t)),JSON.stringify(end.guidance));
+  assert.equal(await shows(end),true);
+  // One of the three alone is what it was: a check without a result.
+  const single=await status(keyed(sha('one open check').slice(0,32),{more:[['body_clearance','not_verified'],['limb_reach','passed']]}),c);
+  assert.deepEqual(missed(single.rlink),['clearance_unmet']);
+}));
+
+test('an engine without models gets no plan that needs one, and says what it can do',()=>controlled(async(c,sent)=>{
+  const tools=client.tools, engine=client.callTool, ask=()=>getBrief({activity:'walk',seconds:2},c);
+  const withModel=model=>tools.map(t=>t.name==='kimodo_generate'?{name:t.name,inputSchema:{...t.inputSchema,properties:{...t.inputSchema.properties,model}}}:t);
+  client.tools=withModel({enum:['Kimodo-SOMA-RP-v1.2']});
+  const plan=await ask();
+  assert.equal(plan.next.tool,'kimodo_generate');
+  client.tools=withModel({type:'string',description:'None is installed here.'});
+  const refused=await ask();
+  assert.deepEqual([refused.ok,refused.next],[false,undefined]);
+  assert.match(refused.error,/installed without models.*motion_keyframe/);
+  assert.equal((await runner(plan,c)).ok,false,'also when the engine changed after the plan');
+  assert.equal(sent.length,0,'no step is used up');
+  // What needs no model goes on.
+  const take=complete(sha('stock').slice(0,32));
+  Object.assign(take.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77'});
+  const {ref}=(await status(take,c)).rlink.artifacts[0];
+  assert.equal((await getBrief({activity:'walk',seconds:2,refs:[ref],budget:{generations:0,candidates:0}},c)).next.tool,'motion_audition');
+  const says='without models: motion_keyframe, motion_fit, motion_scene, reviews and deliveries. No kimodo_generate';
+  client.callTool=async(name,args)=>name==='kimodo_info'?{ok:true,engine:'Ruyi Motion Engine',version:'2.2.0',models:[],installation:says}:engine(name,args);
+  client.tools=[...client.tools,{name:'kimodo_info',inputSchema:{type:'object',properties:{}}}];
+  const info=await link.call(client,{serverId,toolName:'kimodo_info'},{},c);
+  assert.equal(info.installation,says,JSON.stringify(info));
+}));
+
+test('the model is told to pin some of the poses, and all of them only where the engine offers nothing else',()=>{
+  const brief=app.RuyiMotionBrief.planning(['motion_plan','motion_keyframe']).plan;
+  assert.match(brief,/result\.keys\.fewerPins \(result\.keys\.pins if there is none\)/);
+  const file=path.join(registry,'kimodo.json'), prior=fs.readFileSync(file), tools=client.tools;
+  try {
+    fs.writeFileSync(file,JSON.stringify({...JSON.parse(prior),version:'2.0.0'}));
+    app.invalidateToolboxCache();
+    const catalog=['hyperlink','toolbox_kimodo__motion_plan'].map(name=>({type:'function',function:{name}}));
+    const prompt=locale=>app.buildVolatileParts({model:'fixture'},catalog,{},{...config,locale});
+    assert.match(prompt('en-US'),/fewerPins \(pins if there is none\)/);
+    assert.match(prompt('zh-CN'),/fewerPins（没有就用 pins）/);
+  } finally { fs.writeFileSync(file,prior);app.invalidateToolboxCache();client.tools=tools; }
+});
+
 test('only a named take may carry a miss or settings unknown here',()=>controlled(async(c,sent,cache)=>{
   const engine=client.callTool;
   client.callTool=async(name,args)=>{

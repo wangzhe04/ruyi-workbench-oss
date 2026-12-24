@@ -169,8 +169,13 @@ export function hyperlinkSummary(name, result, t, tCount) {
     const scene=Array.isArray(link.checks) && link.checks.find(c=>c?.name==='scene_constraints');
     if (link.delivery!=='scene_unmet' && ['passed','failed','inconclusive'].includes(scene?.status))
       labels.push(t('hl.scene')+' · '+t('hl.analysis.'+scene.status));
+    // A first look at key poses. All three checks of the poses say that nothing was measured, which is no missed target.
+    const posed=['effector_targets','limb_reach','body_clearance'];
+    const draft=posed.every(name=>Array.isArray(link.checks) && link.checks.some(c=>c?.name===name && c.status==='not_verified'));
+    if (draft) labels.push(t('hl.draftUnchecked'));
     for (const [name,delivery,key] of [['effector_targets','targets_unmet','targetsUnmet'],['biomechanics_limits','biomechanics_unmet','bodyUnmet'],['space_constraints','space_unmet','spaceUnmet'],
       ['body_clearance','clearance_unmet','clearanceUnmet'],['limb_reach','reach_unmet','reachUnmet']]) {
+      if (draft && posed.includes(name)) continue;
       const flag=Array.isArray(link.checks) && link.checks.find(c=>c?.name===name)?.status;
       if (link.delivery===delivery || ['failed','inconclusive','not_verified'].includes(flag)) labels.push(t('hl.'+key));
     }

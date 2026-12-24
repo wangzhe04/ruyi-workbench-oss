@@ -39,7 +39,7 @@ const RuyiMotionBrief=(()=>{
     if (!tools.includes('motion_plan')) return {};
     const keys=tools.includes('motion_keyframe');
     return {plan:'For objects, furniture, vehicles, partners, changing supports or a strong accent plan BEFORE generating. List every key pose, above all the ones in between: a first and a last pose alone give no usable animation. First motion_guide {"actions":["the action in a few words"]}: it returns editable recipes and an index of all of them. Start from a fitting one and change it to the scene. A recipe with an example field has a complete request: motion_guide {"example":"that name"} returns it to adapt. Then call motion_plan, add what gaps names until ready, read the topics in read with motion_guide, and show the user one short table (frame, pose, support, hands). Follow method.use. text: this brief. '+
-      (keys?'keys or hybrid: motion_keyframe with those poses, look at each pose in a kimodo_review of its master, then kimodo_generate with result.keys.pins and result.keys.segments, one English sentence per segment (optional for keys). Check the result in a brief with its refs and zero generations. Cannot see the preview? Read result.keys.body line by line against what you wanted, and give obstacles. Even when passed is true, revise a take whose warnings say it walks sideways or its rhythm may be too even (see result.keys.rhythm). When the motion touches objects, pass the characterScale of the project (motion_editor_inspect or an import result) to motion_keyframe. Set unreal or blender true only for the pass that gets imported. With objects in the scene, put the actor at the placement of the motion_editor_import result. Without placement leave it at the origin.':
+      (keys?'keys or hybrid: motion_keyframe with those poses, look at each pose in a kimodo_review of its master, then kimodo_generate with result.keys.fewerPins (result.keys.pins if there is none) and result.keys.segments, one English sentence per segment (optional for keys). Check the result in a brief with its refs and zero generations. Cannot see the preview? Read result.keys.body line by line against what you wanted, and give obstacles. Even when passed is true, revise a take whose warnings say it walks sideways or its rhythm may be too even (see result.keys.rhythm). When the motion touches objects, pass the characterScale of the project (motion_editor_inspect or an import result) to motion_keyframe. Set unreal or blender true only for the pass that gets imported. With objects in the scene, put the actor at the placement of the motion_editor_import result. Without placement leave it at the origin.':
         'keys or hybrid: this engine has no motion_keyframe, so give each stretch between two poses its own phase with a prompt.')+
       ' A plain action that fits one sentence skips all this.',...together(tools)};
   }
@@ -76,8 +76,8 @@ const RuyiMotionBrief=(()=>{
       if (!tools?.some(t=>t.name==='motion_audition') || !fields?.idempotencyKey || !fields.expectedSources)
         return 'A controlled brief needs Motion Engine 2.0 or later. Update the component, or call its tools without a brief.';
       if (!revision.supports(spec,tools)) return 'The current Motion Engine lacks the requested edit. Update it before submitting.';
-      if (!sequence.supports(spec,auditionFields))
-        return 'This Motion Engine cannot verify the requested phases, gesture, step counts, foot clearance or pose pins. Update the component first.';
+      if (!sequence.supports(spec,auditionFields)) return 'This Motion Engine cannot verify the requested phases, gesture, step counts, foot clearance or pose pins. Update the component first.';
+      return modelless(tool,fields);
     };
     function masterFields(x,ref) {
       return {ref,path:x.a.path,sha256:x.a.sha256,frames:x.a.frames,fps:x.a.fps,skeleton:x.a.skeleton,
@@ -744,6 +744,9 @@ const RuyiMotionBrief=(()=>{
     }
     return {inspect,submission:prepare};
   }
+  // An engine without models still lists the tool and refuses the call. Its list says so: there is no model to choose.
+  const modelless=(tool,fields)=>tool==='kimodo_generate' && fields.model && !Array.isArray(fields.model.enum)?
+    'This Motion Engine is installed without models and cannot make motion from a sentence. Nothing was used up. Pose the action with motion_keyframe, use existing takes with refs, or ask the user to run Install.cmd of the public package.':undefined;
   function criteriaPassed(c,limits,ground) {
     if (limits.maxSixPointPenetrationMetres!==undefined && (!Number.isFinite(ground) ||
         c.metrics.footClearance?.groundMetres!==ground || c.metrics.footClearance.status!=='measured' ||

@@ -228,10 +228,19 @@ const RuyiMotionEvidence=(()=>{
   const editing=['motion_compose','motion_loop','motion_keyframe'];
   // Everything that is measured against poses: one take, a take for each kit, a performance on a take, several performers.
   const posed=[...editing,'motion_scene','motion_fit','motion_perform'], reaching=['motion_keyframe','motion_scene','motion_fit','motion_perform'];
+  // A first look at key poses is solved once and not measured. It says so with all three checks of the poses, and that is
+  // no missed target.
+  const measuredLast=['effector_targets','limb_reach','body_clearance'];
+  const draft=row=>reaching.includes(row?.operation) && measuredLast.every(name=>row.checks?.some?.(c=>c?.name===name && c.status==='not_verified'));
+  // The checks as a verdict counts them: a draft is one open question and no failure.
+  const judged=row=>!draft(row)?row.checks||[]:[{name:'draft_unchecked',status:'not_verified'},...row.checks.filter(c=>!measuredLast.includes(c.name))];
   // One edit can miss several. The first is its delivery, none may get lost. The
   // checks decide, so a receipt without settings or an older record says the same.
-  const missed=row=>Object.entries(needs).filter(([name,code])=>row?.delivery===code || posed.includes(row?.operation) &&
-    Array.isArray(row.checks) && row.checks.some(c=>c?.name===name && c.status!=='passed')).map(([,code])=>code);
+  const missed=row=>{
+    const unchecked=draft(row), left=Object.entries(needs).filter(([name])=>!unchecked || !measuredLast.includes(name));
+    return [...(unchecked?['draft_unchecked']:[]),...left.filter(([name,code])=>row?.delivery===code || posed.includes(row?.operation) &&
+      Array.isArray(row.checks) && row.checks.some(c=>c?.name===name && c.status!=='passed')).map(([,code])=>code)];
+  };
   // A failed finding is measured and kept. These operations are known to report it. The same name from another operation,
   // or a status that is no measurement, is not understood here. Only failed proof of the files themselves ends a receipt.
   const shaped=['motion_analyze','motion_loop','motion_compose'];
@@ -280,7 +289,8 @@ const RuyiMotionEvidence=(()=>{
   const unmetNote=list=>list.flatMap(([label,misses])=>misses.map(m=>(m.source?'The source of '+label[0].toLowerCase()+label.slice(1):label)+
     ' ('+[...m.codes,...m.others].join(', ')+', job '+m.path.slice(5,37)+')')).join(', ')+
     ': the job that made it missed a requirement of its own. Passing this brief does not clear that. '+
-    'Read that job with kimodo_status, tell the user what was missed, then correct it or get their consent before any import.';
+    'Read that job with kimodo_status, tell the user what was missed, then correct it or get their consent before any import.'+
+    (list.some(([,misses])=>misses.some(m=>m.codes.includes('draft_unchecked')))?' A draft was solved once and nobody measured it: send its request again without draft and use that take.':'');
   // A take nobody named must come from a job that met its own checks and whose
   // settings are all understood here. Anything else is used only by its ref.
   // A job for several cars in which one take did not fit is for somebody who looks at the takes.
@@ -399,5 +409,5 @@ const RuyiMotionEvidence=(()=>{
       'previewMs','analysisMs','editorMs','validationMs','totalMs']),rounds,
       firstPreviewMs:finite(v.firstPreviewMs,0,v.totalMs)?v.firstPreviewMs:null};
   }
-  return Object.freeze({profile,loop,targets,analysis,settings,agrees,sameSettings,repair,playback,otherPlayback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,proof,broken,misplaced,doubt,doubted,unclear,unfamiliar,revised,settled,unmetNote,unprompted,unclearNote});
+  return Object.freeze({profile,loop,targets,analysis,settings,agrees,sameSettings,repair,playback,otherPlayback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,proof,broken,misplaced,doubt,doubted,unclear,unfamiliar,revised,settled,draft,judged,unmetNote,unprompted,unclearNote});
 })();
