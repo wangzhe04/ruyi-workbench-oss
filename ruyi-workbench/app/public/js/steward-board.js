@@ -548,15 +548,23 @@ export function createStewardBoard({
   const railGroupClosed = new Map([['earlier', true]]);
   const railTaskOpenById = new Map();   // missionId -> 用户显式点过的展开状态（没点过就按默认判）
 
+  // 正在搜索时，有命中的组和任务一律打开（修前较早的命中藏在关着的「更早」里，只看得见一个组名）。
+  // 这时再点上的只管这一次搜索，不写进平时的开合；换一个词或清空就作废。
+  let railSearch = null;   // { query, shut: Set('g:组键' | 't:任务 id') }
+  const railShut = (key, open) => { if (open) railSearch.shut.delete(key); else railSearch.shut.add(key); };
+
   function railGroupOpen(key) {
-    return railGroupClosed.get(key) !== true;
+    return railSearch ? !railSearch.shut.has('g:' + key) : railGroupClosed.get(key) !== true;
+  }
+  function setRailGroupOpen(key, open) {
+    if (railSearch) railShut('g:' + key, open); else railGroupClosed.set(key, !open);
   }
   function railGroupHead(key, count, open) {
     const head = el('div', 'rail-gh');
     const toggle = el('button', 'rail-gh-toggle', t(RAIL_GROUP_LABELS[key] || key));
     toggle.type = 'button';
     toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-    toggle.onclick = () => { railGroupClosed.set(key, open); renderRail(); };
+    toggle.onclick = () => { setRailGroupOpen(key, !open); renderRail(); };
     head.appendChild(toggle);
     const n = el('span', 'rail-gh-n num', String(count));
     // 组头计数只有两档颜色（§2.3「等你金色、在跑青花蓝」），其余安静 —— 样式层读这个属性。
@@ -566,13 +574,14 @@ export function createStewardBoard({
   }
   // 含等你／在跑的任务默认展开（§2.3）；用户显式点过就以他点的为准。
   function railTaskOpen(group) {
+    if (railSearch) return !railSearch.shut.has('t:' + group.missionId);
     const explicit = railTaskOpenById.get(group.missionId);
     if (explicit !== undefined) return explicit;
     const aggregate = String(group.aggregateState || '');
     return aggregate === 'needs_you' || aggregate === 'running';
   }
   function toggleTask(missionId, open) {
-    railTaskOpenById.set(String(missionId || ''), Boolean(open));
+    if (railSearch) railShut('t:' + String(missionId || ''), open); else railTaskOpenById.set(String(missionId || ''), Boolean(open));
     renderRail();
     return open;
   }
@@ -842,7 +851,7 @@ export function createStewardBoard({
   // 它不是第二个过滤器，也不换焦点：只是把视线送到该看的地方。
   function jumpToGroup(key) {
     const target = key || (needsYouIds.length ? 'needs_you' : 'running');
-    railGroupClosed.set(target, false);
+    setRailGroupOpen(target, true);
     renderRail();
     const section = doc() && doc().querySelector(`#railList .rail-group[data-group="${target}"]`);
     if (!section) return '';
@@ -1502,6 +1511,7 @@ export function createStewardBoard({
     railRenderedSelected = railSelectedId();
     const focusSnap = railFocusSnapshot(host);
     const filter = railFilter();
+    if (!filter) railSearch = null; else if (railSearch?.query !== filter.query) railSearch = { query: filter.query, shut: new Set() };
     loadSearchExtras(filter);
     const groups = groupRows({ withSearchExtras: Boolean(filter) }).filter(group => group.rows.some(row => railRowMatches(row, filter)));
     const railCount = byId('railCount');

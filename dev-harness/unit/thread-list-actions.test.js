@@ -78,3 +78,24 @@ test('cleaning up history keeps the thread in the column, the one of the workben
   assert.equal(rowOf('done'), null);
   assert.ok(rowOf('column'));
 });
+
+test('a search opens the groups and tasks that have hits, and leaves their usual state alone', async () => {
+  await open({ rows: [row('today'), row('lease', { title: 'Lease contract', updatedAt: old(4) }), row('letter', { title: 'Lease letter', missionId: 'flat', missionTitle: 'Flat', threadCount: 2, updatedAt: old(5) }), row('photos', { title: 'Photos', missionId: 'flat', missionTitle: 'Flat', threadCount: 2, updatedAt: old(5) })] });
+  const heading = () => rail('[data-group="earlier"] .rail-gh-toggle');
+  assert.equal(seen(rowOf('lease')), false, 'without a search older threads are folded away');
+  search('lease');
+  assert.equal(rowOf('today'), null);
+  assert.equal(seen(rowOf('lease')), true);
+  assert.equal(heading().getAttribute('aria-expanded'), 'true');
+  assert.ok(rail('.rail-threads[data-mission-id="flat"]').classList.contains('is-open'), 'the task that holds a hit shows its threads');
+  rail('li.rail-task .rail-chev').click(); heading().click();
+  assert.equal(seen(rowOf('lease')), false, 'closing by hand still works');
+  assert.equal(rail('.rail-threads[data-mission-id="flat"]').classList.contains('is-open'), false);
+  search('leas');
+  assert.equal(seen(rowOf('lease')), true, 'another word starts anew');
+  search('');
+  assert.equal(seen(rowOf('lease')), false, 'the usual state is back');
+  heading().click();
+  assert.equal(seen(rowOf('lease')), true);
+  assert.equal(rail('.rail-threads[data-mission-id="flat"]').classList.contains('is-open'), false);
+});
