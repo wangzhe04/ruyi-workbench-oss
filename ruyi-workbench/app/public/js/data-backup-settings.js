@@ -1,5 +1,4 @@
-// Settings → Permissions and safety → "Backup and restore" (3.2). Talks to /api/data-backup/* (13bp). The old panel for
-// encrypted data (work-data-settings.js) stays below and is shown only while the data is encrypted.
+// Settings → Permissions and safety → "Backup and restore" (3.2). Talks to /api/data-backup/* (13bp).
 import { api, apiErrorInfo } from './net.js';
 import { t, getLocale } from './i18n.js';
 import { apiErrorCopyKey } from './api-error-i18n.js';
@@ -30,7 +29,7 @@ export function dataBackupProgress(job) {
 const NEEDS_PACKAGE = /^converter\.(?:key_locked|key_file_damaged|key_missing|key_other|package_other_folder|password_or_package|password_needed)$/;
 
 export function mountDataBackupSettings() {
-  const host = document.getElementById('dataBackupSettings'), old = document.getElementById('workDataSettings'); if (!host) return null;
+  const host = document.getElementById('dataBackupSettings'); if (!host) return null;
   if (panels.has(host)) { const panel = panels.get(host); void panel.refresh(); return panel; }
   const node = (tag, key, className, params) => { const element = document.createElement(tag); if (key) { if (!params) element.dataset.i18n = 'dataBackup.' + key; element.textContent = t('dataBackup.' + key, params); } if (className) element.className = className; return element; };
   const line = (text, className = 'field-help') => { const element = node('p', null, className); element.textContent = text; return element; };
@@ -143,8 +142,6 @@ export function mountDataBackupSettings() {
     const rows = status.oldCopies || [], ticked = new Set(chosen()); copies.hidden = !rows.length || !!restart;
     copyList.replaceChildren(...rows.map(row => { const item = node('li'), label = node('label', null, 'check'), box = input('', 'checkbox'); box.removeAttribute('id'); box.value = row.path; box.disabled = busy || !row.removable; box.checked = ticked.has(row.path); box.addEventListener('change', render); const text = node('span'); text.textContent = t(row.changed ? 'dataBackup.copyChanged' : row.createdAt ? 'dataBackup.copyRow' : 'dataBackup.copyPlain', { path: row.path, bytes: row.bytes === undefined ? '…' : fmtBytes(row.bytes), files: number(row.files), time: fmtTime(row.createdAt) }) + (row.why === 'held' ? ' ' + t('dataBackup.copyWhy.held') : row.why === 'only' || row.why === 'unread' ? ' ' + t('dataBackup.copyWhy.' + row.why, { name: row.only || '' }) : row.why === 'kind' ? ' ' + t('dataBackup.copyWhy.' + (['restored', 'unfinished', 'between', 'gaps', 'usual'].includes(row.reason) ? row.reason : 'unfinished')) : ''); if (row.removable) { label.append(box, text); item.append(label); } else item.append(text); if (row.usable) { const use = button(row.reason === 'restored' ? 'switch' : 'use', '', () => void submit('switch', { target: row.path })); use.removeAttribute('id'); use.disabled = busy; item.append(use); } return item; }));
     removeAsk.disabled = busy || !chosen().length; if (removeAsk.disabled) confirmBox.hidden = true;
-    // The old way stays for data that is still encrypted: its export, and what an interrupted job has to say.
-    if (old) old.hidden = !(encrypted || where.unfinished);
   }
   async function leave() { try { await api('/api/data-backup/exit', { method: 'POST', body: '{}' }); banner.replaceChildren(line(t('dataBackup.closed'), '')); disposed = true; clearTimeout(timer); } catch (error) { report(error); } }
   let measured = '';

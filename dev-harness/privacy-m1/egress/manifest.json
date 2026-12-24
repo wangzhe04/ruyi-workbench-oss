@@ -625,29 +625,6 @@
       "purpose": "Developer/packaging-time staging of the semantic runtime and pinned model files",
       "productionRelation": "semantic-runtime/install.cjs CLI only (node install.cjs --source --out); not required by server.js; package-offline.ps1 bundles a verified source and refuses runtime downloads",
       "evidence": "151 3F source review: no user, session or credential data in the request; files are verified against the pinned lock afterwards. Network egress that does not pass the privacy gateway by design."
-    },
-    "work-data-package-download": {
-      "privacyStatus": "unknown",
-      "transport": "explicit browser download of a same-origin package Blob",
-      "dataClasses": [
-        "encrypted-work-data-recovery-package",
-        "package-identifier"
-      ],
-      "recipient": "user selected download destination",
-      "purpose": "Save the work-data backup package produced by an enable/export operation",
-      "productionRelation": "work-data-settings.js savePackage after GET /api/work-data/results/<id>/package (13ah downloadPackage -> 13au capturePackage under maintenance admission)",
-      "evidence": "151 3F source review: only after an explicit button press for a 48-hex result id, size checked against the result receipt. The package format and password protection are owned by the work-data recovery modules; this source inventory does not certify them, so the copy is not labelled protected."
-    },
-    "work-data-package-blob": {
-      "privacyStatus": "local-only",
-      "transport": "locally constructed Blob object URL",
-      "dataClasses": [
-        "encrypted-work-data-recovery-package"
-      ],
-      "recipient": "local browser memory",
-      "purpose": "Construct the explicit package download link",
-      "productionRelation": "work-data-settings.js savePackage createObjectURL and link.href from that URL only; revoked after one second",
-      "evidence": "151 3F source review of the exact construction and assignment; the download itself is classified work-data-package-download."
     }
   },
   "sources": [
@@ -800,7 +777,6 @@
     {"file":"ruyi-workbench/app/public/js/usage-dashboard.js","fingerprint":"738a5831be329201ef75f20e5ad827fba5129f9a54929139287b2a8bca181c9e"},
     {"file":"ruyi-workbench/app/public/js/util.js","fingerprint":"bcb4960d074d99fd6cc8ea2a245779bfff8f13fcea1659dc37c5312dcbe3b68a"},
     {"file":"ruyi-workbench/app/public/js/work-data-maintenance-gate.js","fingerprint":"441770935a57751e1eae64df45cda325b2e167ba082737ad1b86577426ccb6e8"},
-    {"file":"ruyi-workbench/app/public/js/work-data-settings.js","fingerprint":"4aaf2fb50d27f28cea8f1026fea75ba2d19ff324cd87baa729fb103ce58da0d8"},
     {"file":"ruyi-workbench/app/public/js/workbench.js","fingerprint":"e37808f57003c4d8b89398d9ac99eca0e012ea17a079bce530cf567709aadeb0"},
     {"file":"ruyi-workbench/app/public/js/workspace-preferences.js","fingerprint":"883cad5280fb3fce1572ca1d2bfc885b4819268dbf038a982cb58aa68d9b29a5"},
     {"file":"ruyi-workbench/app/src/00-boot.js","fingerprint":"c7b51537575d21a68f50e3d3a3c4a892fed72185b1c2a66610fa5d2ed3fcffe4"},
@@ -1350,10 +1326,6 @@
     {"id":"ruyi-workbench/app/public/js/tool-runtime.js#buildPlanCard#<dom-innerHTML>#1","fingerprint":"565e0cc9c675b382f027011424b3ae9641f6039a12428e1034305f547f94d962","group":"browser-dom"},
     {"id":"ruyi-workbench/app/public/js/tool-runtime.js#rawEventRow#<dom-innerHTML>#1","fingerprint":"f41f81c5f3f0be518a9cc175b9c154bb0adf4f3839a7083963e59ed7869f77db","group":"browser-dom"},
     {"id":"ruyi-workbench/app/public/js/tool-runtime.js#setPlanMarkdownBody#<dom-innerHTML>#1","fingerprint":"5b61f7f9e75cdb9c9506b415728f3ea9ca73a36d62f1714a60c3243aced2236c","group":"browser-dom"},
-    {"id":"ruyi-workbench/app/public/js/work-data-settings.js#mountWorkDataSettings#<browser-download>#1","fingerprint":"39d48b82441b8bf6bd4c87e848ee2863a67eefc93bdf53b9f3a195eb08d1c8fe","group":"local-callback"},
-    {"id":"ruyi-workbench/app/public/js/work-data-settings.js#savePackage#<browser-download>#1","fingerprint":"39d48b82441b8bf6bd4c87e848ee2863a67eefc93bdf53b9f3a195eb08d1c8fe","group":"work-data-package-download"},
-    {"id":"ruyi-workbench/app/public/js/work-data-settings.js#savePackage#<dom-href>#1","fingerprint":"6712a844868685eaf65907eaa07a7f3d6d3a593be38c85b6bcac164231eed641","group":"work-data-package-blob"},
-    {"id":"ruyi-workbench/app/public/js/work-data-settings.js#savePackage#createObjectURL#1","fingerprint":"12ecf2553e4cf707f434bfcfd77ce35874d12d2a67536d59175488d18fd91aad","group":"work-data-package-blob"},
     {"id":"ruyi-workbench/app/public/js/workspace-preferences.js#workspaceRow#run#1","fingerprint":"1231ebcdad338416d8205c228a9f2b9e48874a75452f14605064fbfeb7545ba1","group":"local-callback"},
     {"id":"ruyi-workbench/app/src/00-boot.js#<module>#<transport-import>#1","fingerprint":"350f9a35abb275c6c760513dce15bd46028edede293f3388501d1b551d2158e3","group":"capability"},
     {"id":"ruyi-workbench/app/src/00-boot.js#<module>#<transport-import>#2","fingerprint":"373c5aae7170b650b04cbfa2a0c9935f0c5fa0a1da2c480d0dca77a1fec5b0ce","group":"capability"},

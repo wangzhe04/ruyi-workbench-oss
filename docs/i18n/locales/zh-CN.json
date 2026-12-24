@@ -6779,69 +6779,10 @@
   "privacy.failure.consumerFailed": "独立 MCP 未返回可用结果。请检查本地变更和操作状态，再决定下一步；不要自动重复操作。",
   "privacy.failure.scanLimit": "本次内容超出隐私检查的处理上限，受影响的内容未发送。请缩小本次内容，或在新线程中提供必要摘要后继续；重试前先检查已完成的操作。",
   "privacy.failure.mappingLimit": "当前线程的隐私代号映射已达到容量上限，受影响的内容未发送。请在新线程中提供必要摘要后继续；先检查已完成的操作，不要自动重复执行。",
-  "workData.title": "工作数据加密与迁移",
-  "workData.currentMode": "当前数据根",
-  "workData.mode.plain": "明文存储",
-  "workData.mode.encrypted": "加密存储",
-  "workData.mode.unknown": "状态尚未确认",
-  "workData.encryptedHelp": "当前选中的数据根使用工作数据加密。",
-  "workData.plainHelp": "当前选中的数据根使用明文存储。",
-  "workData.unknownHelp": "请先连接后台并读取实际状态。",
-  "workData.scopeTitle": "保护范围与保留副本",
-  "workData.scopeIncluded": "加密面向清册中的受管工作记录：线程与运行、记忆、用量与日志、索引、受管附件，以及技能导入记录和保留备份。实际迁移结果以完成回执为准。",
-  "workData.scopeExcluded": "工作区源文件、外部 CLI 自有的配置与转录不在此范围内。随工作台提供的组件自己存的文件（例如本地配音的台词和声音）也不加密，所以加密开着时不提供这类组件。加密不提供运行进程隔离。",
-  "workData.retainedPlaintext": "首次启用会保留原数据根，其中可能仍有明文。完成加密不会擦除旧副本；请在验证恢复可用后再按保留策略处理。",
-  "workData.operationLabel": "操作",
   "workData.operation.enable": "启用加密",
   "workData.operation.disable": "转为明文存储",
   "workData.operation.export": "导出完整恢复包",
-  "workData.operation.restore": "恢复到新目录",
-  "workData.backupDirectory": "备份目录",
-  "workData.backupDirectoryHelp": "选择当前数据根之外、已经存在的目录。后台会再次检查目录与可用空间。这一栏只能用「选择文件夹…」填写。",
-  "workData.chooseFolder": "选择文件夹…",
-  "workData.restoreParent": "新目录的上级文件夹",
-  "workData.restoreName": "新目录名称",
-  "workData.restoreNameHelp": "目标必须尚不存在，并位于当前数据根之外；不会覆盖已有目录。",
-  "workData.restoreFile": "完整恢复包",
-  "workData.password": "恢复口令",
-  "workData.passwordConfirm": "再次输入口令",
-  "workData.passwordHelp": "至少 12 个字符，UTF-8 编码不超过 1024 字节。口令仅用于这一次操作，提交后立即清空，不保存在浏览器中。请妥善保管；遗失后无法代为找回。",
-  "workData.confirmPlaintext": "我确认新数据根将包含明文工作数据。",
-  "workData.unavailable": "此操作暂不可用（{{code}}）。不会提交或创建恢复包。",
-  "workData.failed": "操作未能确认：{{code}}。请重新读取后台状态，不要重复提交。",
-  "workData.disconnected": "后台连接暂时中断。正在核对操作状态，不会自动重复提交；切换进程时可能需要稍候重连。",
-  "workData.submitting": "正在提交这一次操作…",
-  "workData.refresh": "重新读取状态",
-  "workData.cancel": "取消准备",
-  "workData.drainHelp": "维护准备期间会暂停接收新任务，已有任务可继续完成。仅在后台确认允许时可以取消准备。",
-  "workData.handoffHelp": "操作已进入进程交接或结果待确认阶段，不能取消。请等待新进程的实际状态与完成回执；交接成功不等于迁移已经完成。",
-  "workData.lastReceipt": "已读取后台保存的最近一次维护回执。请以上方当前数据根的实际状态为准。",
-  "workData.downloadPackage": "保存恢复包",
-  "workData.downloadPreviousPackage": "保存上一次已验证的恢复包",
-  "workData.packageSaved": "恢复包已交给浏览器保存。请核对文件大小与保存位置；下载失败时不会产生半个文件。",
-  "workData.job.queued": "已排队，等待准备",
-  "workData.job.draining": "等待已有任务与写入结束",
-  "workData.job.preparing": "正在准备维护进程",
-  "workData.job.ready": "维护进程已就绪",
-  "workData.job.handoff": "正在交接进程，等待完成回执",
-  "workData.job.uncertain": "操作结果尚未确认",
-  "workData.job.cancel_requested": "已请求取消准备",
-  "workData.job.cancelled": "准备已取消",
-  "workData.job.failed": "维护操作未完成",
-  "workData.lastKnownMode": "上次确认的数据根（连接待恢复）",
-  "workData.cancelledHelp": "准备已取消，原数据根继续使用；已有任务没有被中止。",
-  "workData.failureHelp": "维护准备未完成。请核对错误与当前数据根，不要把准备失败当作已经切换。"
-  ,"workData.restorePasswordHelp": "请输入导出这份恢复包时使用的密码，它可能与当前数据根密码不同。至少12个字符、最多1024个UTF-8字节。提交或丢弃草稿时，两处密码均会清空。"
-  ,"workData.restoreFileHelp": "请选择一个非空的完整恢复包，大小不超过 {{size}}。点击恢复后仅上传一次。"
-  ,"workData.restoreFileInvalid": "请选择且仅选择一个非空恢复包，大小不超过 {{size}}。尚未开始上传。"
-  ,"workData.restoreTarget": "恢复目标：{{target}}"
-  ,"workData.restoreTargetMissing": "请选择父文件夹并填写新目录名"
-  ,"workData.confirmRestore": "我确认这个新目标。恢复并核验后，服务将切换到该目标，并记住后续启动位置。不会覆盖已有目录。"
-  ,"workData.clearDraft": "丢弃密码与文件草稿"
-  ,"workData.uploading": "正在上传所选恢复包，仅上传一次…请等待回执，不要再次提交。"
-  ,"workData.restoreVerified": "已保存的恢复回执确认恢复目录：{{target}}。仅凭这份回执不能证明当前服务使用哪个根。"
-  ,"workData.restoreServing": "恢复后的目标已开始服务"
-  ,"workData.restoreServingHelp": "服务报告本次操作的新目标已选为当前数据根：{{target}}。原数据根保留恢复完成回执。"
+  "workData.operation.restore": "恢复到新目录"
 
   ,"externalBots.deliveries": "投递记录"
   ,"externalBots.archiveHint": "归档只整理列表，不会停止业务或待发回复，也不释放容量。"
@@ -7074,7 +7015,7 @@
   ,"error.code.workDataBackupPortableInstallUncertain": "安装备份的过程中断了，结果尚未确认。请重新读取状态核对，不要重复提交；需要时重启如意后再试。"
   ,"error.code.workDataBackupPortableStageFailed": "备份暂存步骤失败，部分文件可能已改动。请重新读取状态核对当前数据，不要重复提交。"
   ,"error.code.workDataJournalArchiveMismatch": "运行日志归档与原文不一致，为保护数据已停止写入。请重启如意后再试；问题持续时先导出完整恢复包保留数据。"
-  ,"error.code.workDataJournalDowngradeRefused": "运行日志是更新版本的如意写的，当前版本不能读取，已拒绝以免损坏。请升级到最新版本的如意。"
+  ,"error.code.workDataJournalDowngradeRefused": "这份记录是加密的，如意不能直接读取，已拒绝以免损坏。请先退出如意，再双击程序文件夹里的 Convert-Encrypted-Data.cmd，把数据转成普通数据。"
   ,"error.code.workDataJournalShape": "运行日志格式无法识别，为保护数据没有继续。请重启如意；问题持续时先导出完整恢复包保留数据。"
   ,"error.code.workDataJournalSourceChanged": "读取运行日志期间它被改动了，这次没有完成。请稍后重试。"
   ,"error.code.workDataKeyChanged": "工作数据的加密密钥在操作期间变了（例如刚启用或停用了加密），这次没有完成。请重启如意后再试。"
@@ -7082,14 +7023,14 @@
   ,"error.code.workDataSetupPathInvalid": "选择的文件夹路径无效（需要本机上已存在的绝对路径）。请重新选择文件夹。"
   ,"error.code.workDataSetupRehearsalChanged": "演练目录在检查期间被改动，操作已停止。维护期间请不要改动备份目录，然后重新开始。"
   ,"error.code.workDataStoreBinding": "工作数据存储的绑定校验没有通过，没有保存。请重启如意后再试。"
-  ,"error.code.workDataStoreDowngradeRefused": "这份数据是更新版本的如意写的，当前版本不能读取，已拒绝以免损坏。请升级到最新版本的如意。"
+  ,"error.code.workDataStoreDowngradeRefused": "这份数据是加密的，如意不能直接读取，已拒绝以免损坏。请先退出如意，再双击程序文件夹里的 Convert-Encrypted-Data.cmd，把数据转成普通数据。"
   ,"error.code.workDataStorePhysicalCheckUnproven": "无法确认数据已安全写入磁盘，操作没有继续。请检查数据所在磁盘（剩余空间、是否为网络或移动磁盘）后重试。"
   ,"error.code.workDataStoreSnapshotRelease": "释放数据快照时出了问题，部分临时文件可能残留。请重启如意后再试。"
   ,"error.code.workDataStoreStorageUnavailable": "工作数据存储暂时不可用，没有保存。请稍后重试；一直这样请重启如意。"
   ,"error.code.workDataStoreSwitchUnavailable": "工作数据正在切换存储方式，这次没有完成。请等维护结束后再试。"
   ,"error.code.workDataStoreValidate": "工作数据校验没有通过，为保护数据没有写入。请重启如意；问题持续时先导出完整恢复包保留数据。"
   ,"error.code.workDataTreeCapturedFileOwnerUncertain": "无法确认数据根里的文件没有被其他程序占用，维护没有继续。请关闭可能在使用这些文件的程序（同步盘、杀毒软件、编辑器等）后重试。"
-  ,"error.code.workDataEncryptionRequiresSetup": "工作数据加密不能通过改配置开启或关闭，这次没有改动。从 3.1.0 起不能再新启用；已加密的数据可以在设置的「工作数据加密与迁移」面板里转为明文。"
+  ,"error.code.workDataEncryptionRequiresSetup": "工作数据加密不能通过改配置开启或关闭，这次没有改动。如意不再提供这项加密；已加密的数据用程序文件夹里的 Convert-Encrypted-Data.cmd 转成普通数据。"
   ,"error.code.workDataMaintenanceBusy": "工作台正在进行工作数据维护（转为明文、导出或恢复），暂时不接收新任务。请等维护结束；页面提示需要重启时，请重启如意。"
   ,"error.code.desktopLifetimeClosing": "如意正在关闭，这次没有执行，也没有改动任何内容。请等它完全退出后重新打开如意再试。"
   ,"error.code.credentialRecoveryBusy": "另一项凭据恢复操作正在进行，这次没有执行。请等它结束后再试。"
@@ -7237,121 +7178,8 @@
   ,"error.api.unreadableResponse": "后台返回了一个无法识别的错误。请稍后重试；一直这样请重启如意。"
   ,"error.api.codeOnly": "操作没有完成（错误码 {{code}}）。请稍后重试；一直这样请重启如意。"
   ,"error.code.withDetail": "{{text}}（{{detail}}）"
-  ,"workData.errorReason": "{{reason}}（{{code}}）"
-  ,"workData.causeLine": "具体原因：{{reason}}"
-  ,"workData.exportNoVerifiedPackage": "本次导出没有可供下载的已验证备份包。"
-  ,"workData.causeSpace": "（需要 {{required}}，可用 {{available}}。）"
   ,"error.code.workDataTreePreservedNativeEngineeringLimit": "数据根超出了加密、导出或停用一次能处理的规模，操作没有完成。原数据根里的文件保持原样，已准备的中间结果不会生效。"
   ,"error.code.workDataTreeEngineeringLimit": "数据根超出了一次备份能处理的规模，操作没有完成，原数据根里的文件保持原样。"
-  ,"workData.limitEntries": "文件和文件夹总数超过了上限（{{maximum}} 项）。"
-  ,"workData.limitFiles": "文件数超过了上限（{{maximum}} 个）。"
-  ,"workData.limitDirectories": "文件夹数超过了上限（{{maximum}} 个）。"
-  ,"workData.limitBytes": "需要处理的文件内容总量超过了上限（{{maximum}}）。"
-  ,"workData.limitFileBytes": "有单个文件超过了上限（{{maximum}}）。"
-  ,"workData.limitTransport": "需要交给本机原生助手的数据量超过了上限（{{maximum}}）。"
-  ,"workData.limitDepth": "文件夹层级超过了上限（{{maximum}} 层）。"
-  ,"workData.limitAreas": "已统计到的主要区域：{{areas}}（其余区域可能还有更多）。"
-  ,"workData.limitArea": "{{area}} {{entries}} 项、{{bytes}}"
-  ,"workData.limitAreaSeparator": "；"
-  ,"workData.limitAreaOther": "其他位置"
-  ,"workData.limitAdvice": "原数据根里的文件没有被改动。请把体积大或数量多的内容（例如 agent-worktrees、uploads 里的大文件、webcache）移出数据根，或删掉不再需要的旧数据后再试；加密后数据会变大（约 1.4 倍），接近上限时请多留余量。"
-  ,"workData.hygiene.quarantinedPlaintextPresent": "已移入隔离区的旧明文残留仍然以明文保存在数据根里（可能含密钥）。确认不再需要后，可以自行删除对应的隔离区文件夹；如意不会自动删除。"
-  ,"workData.hygiene.supersededLeftoversPresent": "启用加密前留下的旧明文目录里还有崩溃残留文件（可能含服务商密钥等敏感内容）。可以把它们移入数据根内的隔离区。"
-  ,"workData.limitAdviceUnconfirmed": "这次操作的结果尚未确认：请按上面的提示重启如意，再核对当前数据根。之后请把体积大或数量多的内容（例如 agent-worktrees、uploads 里的大文件、webcache）移出数据根，或删掉不再需要的旧数据后再试；加密后数据会变大（约 1.4 倍），接近上限时请多留余量。"
-  ,"workData.pathPlaceholder": "尚未选择——请点「选择文件夹…」"
-  ,"workData.reason.stale": "连接待恢复：请先「重新读取状态」，再提交。"
-  ,"workData.reason.busy": "上一次操作还在进行或结果待确认，暂时不能提交。"
-  ,"workData.reason.alreadyPlain": "当前数据根已经是明文存储。"
-  ,"workData.reason.backup": "还差一步：用「选择文件夹…」选好备份目录。"
-  ,"workData.reason.restoreFile": "还差一步：选择要恢复的完整恢复包。"
-  ,"workData.reason.restoreTarget": "还差一步：选择新目录的上级文件夹，并填写新目录名称。"
-  ,"workData.reason.passwordShort": "还差一步：口令至少 12 个字符。"
-  ,"workData.reason.passwordLong": "口令太长（UTF-8 超过 1024 字节）或含有不能使用的字符。"
-  ,"workData.reason.passwordMismatch": "两次输入的口令不一致。"
-  ,"workData.reason.confirmPlaintext": "还差一步：勾选确认新数据根将包含明文。"
-  ,"workData.reason.confirmRestore": "还差一步：勾选确认恢复目标。"
-  ,"workData.hygiene.title": "数据根体检与残留文件"
-  ,"workData.hygiene.help": "检查当前数据根有多大、哪些区域占得最多、预计能否导出或转为明文，以及有没有坏文件或崩溃残留。检查只读取文件信息，不会改动、移动或删除任何文件。"
-  ,"workData.hygiene.inspect": "检查数据根"
-  ,"workData.hygiene.quarantine": "移入隔离区…"
-  ,"workData.hygiene.confirmTitle": "把这 {{count}} 个文件（共 {{bytes}}）移入隔离区？"
-  ,"workData.hygiene.confirmBody": "这些文件会在同一个数据根里改名移到 quarantine-v1 隔离区：不会删除，也不会离开数据根所在的磁盘；之后可以随时撤销，把它们移回原处。移走的旧明文副本仍然是明文。"
-  ,"workData.hygiene.confirmGo": "确认移入"
-  ,"workData.hygiene.confirmBack": "返回"
-  ,"workData.hygiene.confirmMore": "另有 {{count}} 个文件没有逐个列出，也会一起移动。"
-  ,"workData.hygiene.fileRow": "{{path}}（{{bytes}}，{{reason}}）"
-  ,"workData.hygiene.reason.quarantinedCorrupt": "坏文件副本"
-  ,"workData.hygiene.reason.crashStage": "未完成的临时文件"
-  ,"workData.hygiene.reason.archiveStage": "未完成的归档"
-  ,"workData.hygiene.reason.other": "残留文件"
-  ,"workData.hygiene.skipped": "有 {{count}} 个残留这次不会移动：{{reasons}}。"
-  ,"workData.hygiene.skip.directory": "文件夹（只移动文件）"
-  ,"workData.hygiene.skip.hardlink": "硬链接"
-  ,"workData.hygiene.skip.writerAlive": "写它的进程还在运行"
-  ,"workData.hygiene.skip.tooRecent": "最近两分钟内刚改过，稍后再试"
-  ,"workData.hygiene.skip.name": "文件名不能安全处理"
-  ,"workData.hygiene.blockedStale": "连接待恢复：重新读取状态后才能检查数据根。"
-  ,"workData.hygiene.blockedMaintenance": "维护操作正在进行或结果待确认，暂时不能检查或移动文件。"
-  ,"workData.hygiene.failed": "没有完成（{{code}}）。"
-  ,"workData.hygiene.inspecting": "正在检查数据根（只读）…"
-  ,"workData.hygiene.planning": "正在列出可以移动的文件（只读）…"
-  ,"workData.hygiene.moving": "正在把文件移入隔离区…"
-  ,"workData.hygiene.undoing": "正在把文件移回原处…"
-  ,"workData.hygiene.nothingToMove": "现在没有可以移入隔离区的文件，什么都没有移动。"
-  ,"workData.hygiene.moved": "已把 {{count}} 个文件移入数据根内的隔离区（{{area}}），没有删除任何文件；需要时可以在下面撤销。"
-  ,"workData.hygiene.movedNone": "没有需要移动的文件，什么都没有移动。"
-  ,"workData.hygiene.restored": "已把 {{count}} 个文件移回原处。"
-  ,"workData.hygiene.kept": "另有 {{count}} 个文件没有移回（原位置已有同名文件，或内容与记录不一致），仍留在隔离区里。"
-  ,"workData.hygiene.outcomeNothingMoved": "这次没有移动任何文件。"
-  ,"workData.hygiene.outcomeStuck": "有些文件移动后没能移回原处，仍在隔离区里：请重新检查数据根，用「撤销」把它们移回。"
-  ,"workData.hygiene.outcomeUnknown": "无法确认文件是否已经移动：请重新检查数据根，按检查结果撤销或重试。"
-  ,"workData.hygiene.outcomeReadOnly": "检查是只读的，没有改动任何文件。"
-  ,"workData.hygiene.readOnlyDone": "以上来自刚才的只读检查：只读取了文件和文件夹的大小与数量，没有改动、移动或删除任何文件。"
-  ,"workData.hygiene.summary": "数据根里共有 {{files}} 个文件、{{directories}} 个文件夹，合计 {{bytes}}。"
-  ,"workData.hygiene.package": "其中要放进恢复包与新数据根的有 {{files}} 个文件、{{bytes}}（缓存、工作树、隔离区等可再生或不属于工作记录的内容不放进去）。"
-  ,"workData.hygiene.nativeRoots": "有 {{count}} 处技能备份目录没有逐个统计，实际数量会比上面多。"
-  ,"workData.hygiene.largest": "占用最多的区域："
-  ,"workData.hygiene.findings": "检查发现："
-  ,"workData.hygiene.area": "{{path}}：{{files}} 个文件，{{bytes}}"
-  ,"workData.hygiene.clean": "没有发现会让操作失败的问题，也没有残留文件。"
-  ,"workData.hygiene.areasTitle": "隔离区："
-  ,"workData.hygiene.areaRow": "{{path}}（{{state}}）"
-  ,"workData.hygiene.areaPlaintext": "其中 {{count}} 个是旧明文副本，仍以明文保存在数据根里。"
-  ,"workData.hygiene.undo": "撤销：移回原处"
-  ,"workData.hygiene.state.moving": "移入没有完成"
-  ,"workData.hygiene.state.moved": "已移入"
-  ,"workData.hygiene.state.rolledBack": "已全部移回"
-  ,"workData.hygiene.state.partial": "部分没能移回"
-  ,"workData.hygiene.state.restored": "已撤销"
-  ,"workData.hygiene.state.partiallyRestored": "部分已撤销"
-  ,"workData.hygiene.state.incomplete": "未完成的空记录"
-  ,"workData.hygiene.state.invalid": "记录无效"
-  ,"workData.hygiene.state.unknown": "记录读不出来"
-  ,"workData.hygiene.state.alias": "是链接，未读取"
-  ,"workData.hygiene.predictOkEncrypted": "按这次检查到的规模，预计可以转为明文存储或导出完整恢复包。实际以操作时的检查为准。"
-  ,"workData.hygiene.predictOkUnknown": "按这次检查到的规模，预计没有超出导出或转为明文的上限。实际以操作时的检查为准。"
-  ,"workData.hygiene.predictBlockedEncrypted": "按这次检查到的情况，预计转为明文和导出会因下面的原因被拒绝；请先处理这些问题再试。"
-  ,"workData.hygiene.predictBlockedUnknown": "按这次检查到的情况，预计导出或转为明文会因下面的原因被拒绝；请先处理这些问题再试。"
-  ,"workData.hygiene.paths": "位置：{{paths}}"
-  ,"workData.hygiene.pathsMore": "（另有 {{count}} 项）"
-  ,"workData.hygiene.leftoverSize": "共 {{count}} 个，{{bytes}}。"
-  ,"workData.hygiene.inventoryTruncated": "文件和文件夹太多：检查数到 {{actual}} 项时停下了（检查上限 {{limit}} 项），导出或转为明文都会超出规模上限。"
-  ,"workData.hygiene.censusEntriesExceeded": "文件和文件夹共 {{actual}} 项，超过一次能处理的上限（{{limit}} 项）。"
-  ,"workData.hygiene.censusFilesExceeded": "文件共 {{actual}} 个，超过上限（{{limit}} 个）。"
-  ,"workData.hygiene.censusDirectoriesExceeded": "文件夹共 {{actual}} 个，超过上限（{{limit}} 个）。"
-  ,"workData.hygiene.censusBytesExceeded": "文件内容共 {{actual}}，超过上限（{{limit}}）。"
-  ,"workData.hygiene.censusFileBytesExceeded": "有文件超过单个文件的上限（{{limit}}），最大的一个是 {{actual}}。"
-  ,"workData.hygiene.censusDepthExceeded": "文件夹嵌套 {{actual}} 层，超过上限（{{limit}} 层）。"
-  ,"workData.hygiene.packageFilesExceeded": "恢复包要放进 {{actual}} 个文件，超过上限（{{limit}} 个）。"
-  ,"workData.hygiene.packageBytesExceeded": "恢复包要放进的文件内容共 {{actual}}，超过上限（{{limit}}）。"
-  ,"workData.hygiene.packageSerializedExceeded": "预计恢复包约 {{actual}}，超过上限（{{limit}}）。"
-  ,"workData.hygiene.aliasesPresent": "数据根里有 {{count}} 个符号链接或目录联接，导出或转为明文会拒绝处理它们。请换成真实的文件夹，或移出数据根。"
-  ,"workData.hygiene.hardlinksPresent": "数据根里有 {{count}} 个硬链接文件，导出或转为明文会拒绝处理它们。请复制成独立文件，或移出数据根。"
-  ,"workData.hygiene.unreadableEntries": "有 {{count}} 项读不了（可能没有权限或正被占用）。请检查权限、关掉占用它们的程序后再试。"
-  ,"workData.hygiene.activePointerInvalid": "当前数据根的加密状态记录读不出来。请先不要导出或转为明文；完全退出并重新启动如意，让启动检查处理它。"
-  ,"workData.hygiene.leftoversPresent": "有崩溃或修复时留下的残留文件（例如 .corrupt 坏文件副本、未完成的 .tmp）。它们不会让导出或转为明文失败，可以移入数据根内的隔离区。"
-  ,"workData.hygiene.quarantineIncomplete": "有 {{count}} 次移入隔离区没有完整结束。可以在下面撤销，把文件移回原处；只剩空记录的，下次移入时会自动清掉。"
-  ,"workData.hygiene.quarantineRecordInvalid": "有 {{count}} 个隔离区的记录读不出来或形状不对，如意不会自动处理它们。请先查看对应文件夹里的内容再决定。"
   ,"error.code.workDataHygieneUnavailable": "这个工作台进程不能检查或整理数据根。这次请求没有执行。"
   ,"error.code.workDataHygieneOperationFailed": "检查或移动文件时遇到了意外错误。"
   ,"error.code.workDataHygienePlanChanged": "确认之后数据根里的文件有了变化，没有按旧的清单移动。请重新检查后再试。"
@@ -7364,10 +7192,6 @@
   ,"error.code.workDataHygieneRequestInvalid": "请求的隔离区记录不正确。"
   ,"error.code.workDataHygieneQuarantineUnknown": "找不到这个隔离区的记录，它可能已被移走或删除。"
   ,"error.code.workDataHygieneRecordInvalid": "隔离区的记录读不出来或形状不对，如意不会按它移动文件。"
-  ,"workData.uncertainHelp": "操作结果尚未确认，不能取消，也不要重复提交。请完全退出并重新启动如意，再以重启后显示的当前数据根为准。"
-  ,"workData.failedAfterHandoffHelp": "维护操作在交接之后失败，这个维护进程不会再继续。请完全退出并重新启动如意，启动后核对当前数据根；不要重复提交同一操作。"
-  ,"workData.restartRequired": "需要重启如意：请完全退出如意后重新启动，再回到这里核对当前数据根。"
-  ,"workData.restartNotice": "转为明文、导出和恢复都在维护进程中完成：提交后工作台会暂停接收新任务，结束时切换到新的进程。"
   ,"maintenance.composer.draining": "正在进行工作数据维护（{{operation}}），暂停接收新消息。维护结束后输入框会自动恢复。"
   ,"maintenance.composer.handoff": "工作台正在交接给新进程（{{operation}}），暂时不能发送消息。交接完成后会自动恢复；长时间没有变化请重启如意。"
   ,"maintenance.composer.uncertain": "维护结果尚未确认（{{operation}}），暂时不能发送消息。请完全退出并重新启动如意。"
@@ -7392,9 +7216,6 @@
   ,"privacy.credentialWithheldUnknown": "有 {{count}} 项加密凭据暂未启用：它们所属的服务商或 MCP 设置被手动改过（地址或身份与加密时不一致，或条目被挪了位置），为安全起见没有交给改过的地址。请在对应设置里重新填写；如果改动有误，改回原来的设置后重新打开本页即可恢复。"
   ,"privacy.failure.vaultUnlockTimeout": "凭据存储解锁超时：Windows 的 PowerShell 解锁助手没有按时完成，常见于开机后系统繁忙。密钥没有损坏，请稍后重试，不要更换数据目录。"
   ,"privacy.failure.vaultHelper": "凭据存储的 PowerShell 解锁助手没能运行，可能被组策略、AppLocker 或受限语言模式禁止。密钥没有损坏，请让管理员允许 Windows 自带的 PowerShell 运行后重试，不要更换数据目录。"
-  ,"workData.drainWaited": "已等待 {{waited}} 秒（最多等 {{limit}} 秒）。仍在进行："
-  ,"workData.drainTimedOut": "等了 {{waited}} 秒仍未结束（上限 {{limit}} 秒）。当时仍在进行："
-  ,"workData.blockerNone": "没有正在进行的任务，正在写完最后的数据。"
   ,"workData.blocker.questions": "{{count}} 个问题在等你回答"
   ,"workData.blocker.turns": "{{count}} 个对话回合"
   ,"workData.blocker.agentRuns": "{{count}} 个子代理或班组运行"
@@ -7411,10 +7232,6 @@
   ,"workData.blocker.writes": "{{count}} 项数据写入"
   ,"workData.blocker.pendingWrites": "尚有数据等待写入磁盘"
   ,"workData.blocker.other": "{{count}} 项其他后台工作"
-  ,"workData.backupMissing": "上次操作的恢复包已不在原来的位置（可能被移动、改名或删除）。把它放回原处即可再次保存；也可以重新导出一份。其他操作不受影响。"
-  ,"workData.backupChanged": "上次操作的恢复包已被替换或改动，不能再按这份回执保存。请重新导出一份新的恢复包。其他操作不受影响。"
-  ,"workData.backupUnavailable": "暂时无法确认上次操作的恢复包是否还在原处。需要保存时会再核对一次；也可以重新导出一份。"
-  ,"workData.lastResultUnreadable": "最近一次维护回执暂时读不出来（{{code}}）。这不影响转为明文、导出或恢复；稍后重新读取状态即可。"
   ,"error.code.workDataSetupPackageMissing": "恢复包已不在导出时的位置（可能被移动、改名或删除），没有保存。把它放回原处后可再次保存，或重新导出一份。"
   ,"error.code.workDataSetupDrainTimeout": "等待已有任务结束超过了时间上限，维护没有开始，工作台已恢复接收新任务。请等这些任务结束（或先停止它们）后重新提交。"
   ,"error.code.workDataResultBackupMissing": "恢复包在操作过程中不见了（可能被移动、改名或删除），操作已停止。请保持备份目录不变后重新开始。"
@@ -7439,9 +7256,6 @@
   ,"settings.catalog.semanticRetrievalV1.status.disabledByHost": "模型状态：已被启动参数停用（RUYI_DISABLE_SEMANTIC）。"
   ,"settings.catalog.semanticRetrievalV1.status.unknown": "模型状态：读取中…"
   ,"settings.catalog.semanticRetrievalV1.status.memoryKeywordOnly": "记忆召回仍按你之前的设置只用关键词；把本开关关掉再打开，两者就一致了。"
-  ,"workData.titleBackup": "工作数据备份与恢复"
-  ,"workData.hygiene.predictOkPlainExport": "按这次检查到的规模，预计可以导出完整恢复包。实际以操作时的检查为准。"
-  ,"workData.hygiene.predictBlockedPlainExport": "按这次检查到的情况，预计导出会因下面的原因被拒绝；请先处理这些问题再试。"
   ,"workflow.isolation.applyAgain": "再合一次"
   ,"workflow.isolation.open": "打开文件夹"
   ,"workflow.isolation.discard": "丢弃改动"
@@ -7827,7 +7641,6 @@
   ,"error.code.converterNotStarted": "转换程序没能启动，可能被安全软件拦住了。"
   ,"error.code.converterFailed": "没有完成。原数据没有改动。详细原因在日志里。"
   ,"error.code.workDataUploadRootUnavailable": "恢复包要先存进系统临时文件夹，但没有存成；恢复包没有上传，也没有改动任何数据。请检查临时文件夹所在磁盘的剩余空间和写入权限，然后重新上传。"
-  ,"workData.withdrawalNotice": "工作数据加密会在以后的版本里停用，从 3.1.0 起不能再新启用。你已加密的数据照常读写；请在升级到去掉它的版本之前，在这里转为明文，也可以导出或恢复。转为明文和导出按整个数据根（含各代与保留的旧明文根）计入 120 MiB 上限，超过时会被拒绝，拒绝时不会改动任何数据；文件多时会很慢。上面“备份与恢复”里的“转成普通数据”没有这个上限，建议用它。"
   ,"error.code.workDataSetupEnableWithdrawn": "从 3.1.0 起不能再启用工作数据加密，这次没有启用，也没有改动任何数据。这个功能会在以后的版本里停用；已经加密的数据照常可用，转为明文、导出与恢复不受影响。"
   ,"privacy.failure.voice": "隐私保护开着时，录音只交给写明「内容不会离开这台电脑」的本机语音识别组件。现在选的识别服务没有这样写明，所以录音没有发出去。如果它是工具箱里的本机识别组件，用组件管理器更新或重新安装它。请继续打字，或在「设置 → 扩展组件」里查看各个组件的说明。"
   ,"privacy.failure.recognizer": "本机语音识别组件现在不能用：它没有在运行，或者答话的不是登记的那个程序和版本。录音没有发出去。如果它是你自己启动的，请先关掉它，如意会自己启动。请再试一次；还不行就重新启动如意，并在「设置 → 扩展组件」里看它的状态。"

@@ -796,25 +796,21 @@
   #stab-skills .setskill-switch::after { transition: none; }
 }
 
-/* Work-data maintenance is a sibling of privacy settings; its controls own their
-   request state and remain independent of privacy panel rendering. */
+/* Backup and restore, a sibling of the privacy settings. */
 .work-data-panel { display: grid; gap: var(--sp-3); }
 .work-data-panel form { display: grid; gap: var(--sp-3); min-width: 0; }
 .work-data-summary { border-left: 3px solid var(--line-2); padding: var(--sp-3); background: var(--panel-2); }
-.work-data-summary[data-mode="encrypted"] { border-left-color: var(--accent); }
 .work-data-summary strong { display: block; margin: var(--sp-1) 0; }
 .work-data-eyebrow { color: var(--muted); font-size: var(--fs-sm); }
-.work-data-scope summary { cursor: pointer; font-weight: 600; }
-.work-data-retained { margin: 0; padding-left: var(--sp-3); border-left: 2px solid var(--line-2); }
 .work-data-panel .field-block { min-width: 0; }
 .work-data-panel input:not([type="checkbox"]), .work-data-panel select { width: 100%; box-sizing: border-box; min-width: 0; }
 .work-data-passwords > .field-block { flex: 1 1 220px; }
 .work-data-panel .field-block > button { margin-top: var(--sp-2); justify-self: start; }
 .work-data-actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
-.work-data-notice, .work-data-progress, .work-data-unavailable { overflow-wrap: anywhere; }
+.work-data-notice, .work-data-progress { overflow-wrap: anywhere; }
 .work-data-notice[data-state="error"] { color: var(--danger, var(--ink)); }
 .work-data-panel [hidden] { display: none !important; }
-#workDataSettings[hidden], .data-backup-panel [hidden] { display: none !important; }
+.data-backup-panel [hidden] { display: none !important; }
 .data-backup-card { display: grid; gap: var(--sp-3); min-width: 0; border-top: 1px solid var(--line-2); padding-top: var(--sp-3); }
 .data-backup-card h5, .data-backup-card p { margin: 0; overflow-wrap: anywhere; }
 .data-backup-list { margin: 0; padding-left: var(--sp-4, 1.25rem); display: grid; gap: var(--sp-1); overflow-wrap: anywhere; }
@@ -824,26 +820,7 @@
 @media (max-width: 640px) { .work-data-passwords { flex-direction: column; } .work-data-passwords > .field-block { flex-basis: auto; width: 100%; } }
 /* 151 阶段 1 · U3：「需要重启如意」是这一段里唯一要用户动手的事，用警示色单列一行。 */
 .work-data-restart { margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-sm); background: var(--warn-bg); color: var(--warn-fg); font-weight: 600; overflow-wrap: anywhere; }
-/* 151 阶段 3B · W14：启用加密前的二次确认，以及维护准备期「谁在阻塞、等了多久」。 */
+/* 动手之前的二次确认。 */
 .work-data-confirm { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--line-2); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); background: var(--panel-2); overflow-wrap: anywhere; }
-.work-data-confirm ul, .work-data-blockers { margin: 0; padding-left: var(--sp-4, 1.25rem); }
+.work-data-confirm ul { margin: 0; padding-left: var(--sp-4, 1.25rem); }
 .work-data-confirm .work-data-actions { margin-top: var(--sp-1); }
-/* 151 阶段 3G · U13：只能用「选择文件夹…」填写的路径栏画成只读样式（虚线、底色、手形），不再像可以打字的输入框；
-   灰着的提交按钮上方说还差什么。 */
-.work-data-panel input.work-data-path { background: var(--panel-2); border-style: dashed; color: var(--ink); cursor: pointer; caret-color: transparent; }
-.work-data-panel input.work-data-path:disabled { cursor: not-allowed; }
-.work-data-panel input.work-data-path::placeholder { color: var(--muted); font-style: italic; }
-.work-data-submit-reason { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
-/* 151 阶段 3G（150 W3/W4）：数据根体检与残留文件。 */
-.work-data-hygiene { display: grid; gap: var(--sp-2); min-width: 0; border-top: 1px solid var(--line-2); padding-top: var(--sp-3); }
-.work-data-hygiene-result { display: grid; gap: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
-.work-data-hygiene-result p { margin: 0; }
-.work-data-hygiene-prediction { margin: 0; padding: var(--sp-2) var(--sp-3); border-left: 3px solid var(--accent); background: var(--panel-2); font-weight: 600; }
-.work-data-hygiene-prediction[data-state="blocked"] { border-left-color: var(--warn-fg); background: var(--warn-bg); color: var(--warn-fg); }
-.work-data-hygiene-areas, .work-data-hygiene-verdicts, .work-data-hygiene-quarantine, .work-data-hygiene-files { margin: 0; padding-left: var(--sp-4, 1.25rem); display: grid; gap: var(--sp-1); }
-.work-data-hygiene-verdicts { list-style: none; padding-left: 0; }
-.work-data-hygiene-verdicts li { padding: var(--sp-1) var(--sp-3); border-left: 3px solid var(--line-2); }
-.work-data-hygiene-verdicts li[data-severity="blocking"] { color: var(--danger, var(--ink)); border-left-color: var(--danger, var(--line-2)); }
-.work-data-hygiene-quarantine li { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
-.work-data-hygiene-files { max-height: 16rem; overflow: auto; }
-.work-data-hygiene-readonly { color: var(--muted); font-size: var(--fs-sm); }

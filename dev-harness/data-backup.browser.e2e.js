@@ -17,7 +17,7 @@ const t = createRunner('DATA BACKUP BROWSER'), { ok } = t, PASSWORD = '合成口
     const until = (id, pattern, attempts = 300) => fx.waitForEval(`(()=>{const e=document.getElementById(${JSON.stringify(id)});return ${pattern}.test(e.textContent)?e.textContent:null;})()`, attempts);
     await fx.evaluate(`document.getElementById('openSettingsBtn').click();document.querySelector('#settingsTabs [data-stab="security"]').click();true`);
     ok(!!await fx.waitForEval(`document.getElementById('dataBackupGo')&&document.getElementById('dataBackupDirectory').value?true:null`), 'A1 the page is there and suggests a folder');
-    ok(!await seen('workDataSettings') && await seen('dataBackupMake') && await seen('dataBackupRestore'), 'A2 the old panel is hidden for normal data');
+    ok(await fx.evaluate(`document.getElementById('workDataSettings')===null`) && await seen('dataBackupMake') && await seen('dataBackupRestore'), 'A2 the old panel is gone');
     ok((await text('dataBackupPlainWarning')).includes('模型密钥') && await seen('dataBackupPlainWarning') && !await seen('dataBackupPassword'), 'A3 it says that a backup without password can be read by anyone, model keys included');
     ok(!/\[[\w.]+\]|undefined|NaN/.test(await text('dataBackupSettings')), 'A4 every text is translated');
     await fx.evaluate(`document.getElementById('dataBackupSettings').scrollIntoView();true`); await shot('1-page');
