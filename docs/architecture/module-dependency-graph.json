@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5759,
-    "requiredSymbols": 5547,
+    "providedSymbols": 5760,
+    "requiredSymbols": 5550,
     "edges": 1237,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -2448,6 +2448,7 @@
         "recordMissionStalledChange",
         "recordTurnFiles",
         "recoverSessionBodyState",
+        "refuseHeldSession",
         "registerIntervention",
         "registerWorkspaceAttribution",
         "releaseSessionBodyLineCache",
@@ -2925,6 +2926,13 @@
           "symbol": "sessionWriteChains",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "storageFailure",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -18241,6 +18249,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "readSessionNotes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
           "kinds": [
             "call"
           ]
@@ -34648,6 +34663,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "saveTurnFinalSession",
           "kinds": [
             "call"
@@ -47312,7 +47334,8 @@
         "safeSessionId",
         "selectedAgentCli",
         "sessionPath",
-        "sessionWriteChains"
+        "sessionWriteChains",
+        "storageFailure"
       ],
       "direction": "backward"
     },
@@ -51779,6 +51802,7 @@
         "loadSession",
         "mutateSession",
         "readSessionNotes",
+        "refuseHeldSession",
         "registerWorkspaceAttribution",
         "rememberLastUsedEngineRoute",
         "repairProviderHistoryPairing",
@@ -56174,6 +56198,7 @@
         "isUntitledSessionTitle",
         "loadSession",
         "readSessionHeadResilient",
+        "refuseHeldSession",
         "saveTurnFinalSession",
         "sessionAutoTitle"
       ],

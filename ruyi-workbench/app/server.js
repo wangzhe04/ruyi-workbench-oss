@@ -21692,6 +21692,13 @@ async function readSessionBodiesOmittingProvider(id, parsed, bp, writeSeqAtRead)
   const body = msgRec.canonical && !msg.encoded ? { buf: msg.buf, lineEndBytes: msg.lineEndBytes, count: msg.lines.length } : null;
   return { messages: msg.entries, omitted: { count: provRec.count, dangling: provRec.dangling, body } };
 }
+// loadSession answers null for "there is no such chat" and for "it cannot be read at this moment" (a backup or a scan has one
+// of its files open). While the head file is there it is the second: whoever would begin a new chat in its place asks here
+// first and gets storage.read_failed. A damaged chat was put aside by loadSession (.corrupt), so its head is gone.
+async function refuseHeldSession(id) {
+  if (typeof id !== 'string' || safeSessionId(id) === null) return;
+  if (await fsp.stat(sessionPath(id)).then(() => true, error => error.code !== 'ENOENT')) throw storageFailure('storage.read_failed', sessionPath(id));
+}
 async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
   if (safeSessionId(id) === null) return null; // 不合形的 id 就是「没有这个会话」(sessionPath 会拒绝拼路径)
   const writeSeqAtRead = sessionDiskWriteSeqOf(id);
@@ -89945,7 +89952,8 @@ async function runSessionTurn(input) {
       return runSessionTurn(body);
     }
   }
-  const session = loadedSession || await createSession({ title: body.title, cwd: body.cwd });
+  // 文件只是被别的程序占着的线程也不许走到新建:新的一条不认识前面的对话,还换成了缺省的服务和权限。这时还没开流,话留在输入框里。
+  const session = loadedSession || await refuseHeldSession(body.sessionId) || await createSession({ title: body.title, cwd: body.cwd });
   if (typeof cliPathsProvisionalActive === 'function' && cliPathsProvisionalActive()) {
     // 与下面真正分派引擎的判据同一个(configForSessionEngineRoute + activeOpenAiProvider,路由覆盖同口径)。
     const route = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
@@ -127645,6 +127653,7 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
   const message = typeof body.message === 'string' ? body.message : '', attachments = Array.isArray(body.attachments) ? body.attachments : [];
   if (!message.trim() && !attachments.length) return send(res, apiFailure('request.field_required', { field: 'message' }, 'message or attachments is required', 400));
   const head = await stewardReadSessionHead(sid);
+  if (!head && body.whenIdle !== 'stream') await refuseHeldSession(sid);   // held by another program is not "gone"
   if (stewardRawKind(head) === 'steward') return send(res, apiFailure('steward.forbidden', {}, 'the steward has its own entry', 403));
   // A thread whose file is gone is made anew by the stream (a damaged one was put aside, the person talks on). Nobody waits
   // for that in the other two forms.

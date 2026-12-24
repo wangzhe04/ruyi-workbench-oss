@@ -4364,6 +4364,13 @@ async function readSessionBodiesOmittingProvider(id, parsed, bp, writeSeqAtRead)
   const body = msgRec.canonical && !msg.encoded ? { buf: msg.buf, lineEndBytes: msg.lineEndBytes, count: msg.lines.length } : null;
   return { messages: msg.entries, omitted: { count: provRec.count, dangling: provRec.dangling, body } };
 }
+// loadSession answers null for "there is no such chat" and for "it cannot be read at this moment" (a backup or a scan has one
+// of its files open). While the head file is there it is the second: whoever would begin a new chat in its place asks here
+// first and gets storage.read_failed. A damaged chat was put aside by loadSession (.corrupt), so its head is gone.
+async function refuseHeldSession(id) {
+  if (typeof id !== 'string' || safeSessionId(id) === null) return;
+  if (await fsp.stat(sessionPath(id)).then(() => true, error => error.code !== 'ENOENT')) throw storageFailure('storage.read_failed', sessionPath(id));
+}
 async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
   if (safeSessionId(id) === null) return null; // 不合形的 id 就是「没有这个会话」(sessionPath 会拒绝拼路径)
   const writeSeqAtRead = sessionDiskWriteSeqOf(id);

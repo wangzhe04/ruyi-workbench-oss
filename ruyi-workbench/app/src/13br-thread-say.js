@@ -30,6 +30,7 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
   const message = typeof body.message === 'string' ? body.message : '', attachments = Array.isArray(body.attachments) ? body.attachments : [];
   if (!message.trim() && !attachments.length) return send(res, apiFailure('request.field_required', { field: 'message' }, 'message or attachments is required', 400));
   const head = await stewardReadSessionHead(sid);
+  if (!head && body.whenIdle !== 'stream') await refuseHeldSession(sid);   // held by another program is not "gone"
   if (stewardRawKind(head) === 'steward') return send(res, apiFailure('steward.forbidden', {}, 'the steward has its own entry', 403));
   // A thread whose file is gone is made anew by the stream (a damaged one was put aside, the person talks on). Nobody waits
   // for that in the other two forms.
