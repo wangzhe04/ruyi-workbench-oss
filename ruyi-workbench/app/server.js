@@ -101919,6 +101919,34 @@ async function searchDocuments(documents, pattern, opts, signal) {
   return { results: scan.results, unread, partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)), searched: read.length, timedOut: scan.timedOut === true };
 }
 
+// 扫描件读得开,页上却没有字。装着组件「扫描件识字」就交给它;没装、模型又看不了图,就让它告诉用户有这么个组件;看得了图的自己看。
+const getsNoPictures = ctx => !!ctx?.provider && ctx.provider.vision !== true;
+async function scanAdvice(ctx) {
+  const config = ctx?.config || await readConfig().catch(() => null);
+  if (enabledToolboxComponents(config || {}).some(c => c.kind === 'mcp' && c.id === 'scan-text')) return ' scan_read (component scan-text) reads the words off such pages on this computer: give it full paths; tool_search finds it.';
+  return getsNoPictures(ctx) ? ' You get no pictures here. Tell the user that the optional component 扫描件识字 (Scan text) reads scans on this computer: 设置 → 工具与集成 → 扩展组件 (Settings → Tools & integrations → Add-ons).' : '';
+}
+// 读取器给每页一行「## Page 3」。下面一个字没有的就是这种页;窗口从中间截断时,最后一页没看全,不算。
+function pdfPagesWithoutText(read) {
+  const empty = [];
+  let page = 0, words = true;
+  for (const line of String(read.content || '').split('\n')) {
+    const next = Number(/^## Page (\d+)$/.exec(line)?.[1]);
+    if (next && (!page || next === page + 1)) { if (!words) empty.push(page); page = next; words = false; } else if (/\S/.test(line)) words = true;
+  }
+  if (!words && !read.truncated) empty.push(page);
+  return empty;
+}
+async function sayPagesWithoutText(read, file, args, ctx) {
+  if (!read || args.as === 'image' || !/\.pdf$/i.test(file)) return read;   // 点名要图的已经拿到了图
+  if (read.code === 'document_visual_required') return { ...read, hint: read.hint + await scanAdvice(ctx) };
+  const pages = read.ok ? pdfPagesWithoutText(read) : [];
+  if (!pages.length) return read;
+  const spans = pages.filter(n => !pages.includes(n - 1)).map(first => { let last = first; while (pages.includes(last + 1)) last += 1; return first === last ? String(first) : first + '-' + last; }).join(', ');
+  const pictures = getsNoPictures(ctx) ? '' : pages.every(n => read.images?.some(image => image.name === `page-${n}.png`)) ? ' Their pictures are attached.' : ' as:"image" shows them.';
+  return { ...read, hint: (pages.length > 1 ? `Pages ${spans} have` : `Page ${spans} has`) + ' no text: scanned, drawn or blank. That does not make the document empty.' + pictures + await scanAdvice(ctx) };
+}
+
 async function checkpointListResult(sessionId, args) {
   const rawTurn = args && args.turnSeq;
   const turnFilter = (rawTurn === undefined || rawTurn === null || rawTurn === '') ? null : Number(rawTurn);
@@ -103537,7 +103565,7 @@ const FILE_TOOL_HANDLERS = {
         }
         if (!visualKind && /\.fbx$/i.test(p)) visualKind = 'fbx';
         if (visualKind === 'video' || visualKind === 'fbx' || privacyTextRead && (visualKind === 'document' || visualKind === 'image')) {
-          return await readNativeMedia(p, visualKind, args, ctx, privacyTextRead);
+          return await sayPagesWithoutText(await readNativeMedia(p, visualKind, args, ctx, privacyTextRead), p, args, ctx);
         }
         // Future media kinds stay refused until they have an explicit protected
         // source and preparation route. Offer a text-copy fallback while keeping
@@ -103551,7 +103579,7 @@ const FILE_TOOL_HANDLERS = {
         if (visualKind) {
           const result = visualKind === 'image' ? await FileVisualIo.image(p, args) : null;
           if (result) return result;
-          const read = await FileVisualIo.document(p, args, path.join(externalRoot(), 'resources', 'native-file-read.py'), ctx && ctx.signal);
+          const read = await sayPagesWithoutText(await FileVisualIo.document(p, args, path.join(externalRoot(), 'resources', 'native-file-read.py'), ctx && ctx.signal), p, args, ctx);
           return read?.ok && (args.lineOffset !== undefined || args.lineLimit !== undefined) ? { ...read, lineNote: 'lineOffset/lineLimit 只对文本文件有效;文档按 offset/limit(字符)分页' } : read;
         }
       } catch (e) {
@@ -104210,6 +104238,8 @@ const FILE_TOOL_HANDLERS = {
         if (unread.length) {
           resp.documentsNotSearched = unread.slice(0, 20); resp.documentsNotSearchedCount = unread.length;
           resp.documentsHint = 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF; it refuses most rows that have notRead). Searching again goes on where the time ran out.';
+          const advice = unread.some(row => row.reason === 'no_text_only_images') && await scanAdvice(ctx);
+          if (advice) resp.documentsHint += ' Rows with no_text_only_images are most likely scans.' + advice;
         }
       }
       if (Array.isArray(matches) && !matches.length && /\n|(?:^|[^\\])(?:\\\\)*\\n/.test(String(args.pattern || ''))) resp.patternNote = '逐行匹配:含换行的模式不会命中。先搜其中一行,再用 file_read 看上下文。';
