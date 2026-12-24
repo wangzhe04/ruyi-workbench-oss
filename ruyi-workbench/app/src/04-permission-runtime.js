@@ -2955,7 +2955,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   await generateMcpConfig().catch(() => {}); // 与 import 路径一致:启用集变化后再生成 .mcp.json
   const shadowKind = op === 'remove' ? 'remove' : (op === 'set-enabled' && !on ? 'disable' : '');
   const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind]
-    : lost.length ? `这些值没有了,连接器可能连不上:${lost.join('、')}。换了启动命令、参数、工作目录或地址时,原来的密钥不会跟着换过去;送来的 env、headers 里没写的键也会去掉。请告诉用户要重新填写哪几项。` : null;
+    : lost.length ? `这些值没有了,连接器可能连不上:${lost.join('、')}。换了启动命令、参数、工作目录或地址时,原来的密钥不会跟着换过去,换了程序连参数也不带过去;送来的 env、headers 里没写的键也会去掉。请告诉用户要重新填写哪几项。` : null;
   if (op === 'remove') logEvent({ kind: 'mcp_connector_delete', id: wantId });
   else if (op === 'set-enabled') logEvent({ kind: 'mcp_connector_toggle', id: wantId, enabled: on });
   else logEvent({ kind: 'mcp_connector_upsert', id: wantId });

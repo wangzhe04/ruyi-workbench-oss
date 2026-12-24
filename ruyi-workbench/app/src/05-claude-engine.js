@@ -1721,6 +1721,8 @@ function mcpUpsertEntry(prevEntry, server) {
   if (remote !== wasRemote) for (const field of MCP_START_FIELDS) delete kept[field];
   // 名字指着的那个令牌会发给这条地址:换了地址就不沿用。
   else if (remote && sent.url !== undefined && ![prevEntry.url, kept.url].includes(String(sent.url).trim())) delete kept.bearerTokenEnvVar;
+  // 参数是写给原来那个程序的,里面也可能有没认出来的密码:换了程序又没送新参数,就不沿用。
+  else if (!remote && sent.command !== undefined && String(sent.command).trim() !== prevEntry.command) delete kept.args;
   return { ...kept, ...sent };
 }
 // 这一次改写之后没了的密钥与变量:只有名字。空 = 一样都没丢。
@@ -1729,7 +1731,8 @@ function mcpLostValues(prevEntry, entry) {
   const lost = ['env', 'headers'].flatMap(field => Object.entries(prevEntry[field] || {}).filter(([name, value]) => String(value ?? '') && !(entry[field] || {})[name]).map(([name]) => name));
   if (prevEntry.bearerTokenEnvVar && !entry.bearerTokenEnvVar) lost.push('bearerTokenEnvVar');
   const blanks = args => mcpEntryArgStrings(args).filter(arg => !arg).length;
-  if (blanks(entry.args) > blanks(prevEntry.args)) lost.push('args(被遮住的那一项)');
+  if (mcpEntryArgStrings(prevEntry.args).length && !mcpEntryArgStrings(entry.args).length) lost.push('args');
+  else if (blanks(entry.args) > blanks(prevEntry.args)) lost.push('args(被遮住的那一项)');
   return lost;
 }
 function mcpEntryIdKey(mcpEntry) {

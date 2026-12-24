@@ -1430,15 +1430,16 @@ function playbookReuseMessages(session) {
 function draftProviderOf(config, session) {
   const own = inferSessionEngineRoute(session)?.engine === 'openai';
   const provider = activeOpenAiProvider(own ? configForSessionEngineRoute(config, session) : config);
-  return { provider, error: provider || !own ? '' : '这条线程用的模型服务已经不在设置里。先给这条线程选一个模型,再起草' };
+  // reason: the page has these words in both languages (draft.threadServiceGone).
+  return { provider, gone: provider || !own ? null : { reason: 'thread_service_gone', error: '这条线程用的模型服务已经不在设置里。先给这条线程选一个模型,再起草' } };
 }
 async function playbookReuseSources(sessionId) {
   const session = await loadSession(sessionId).catch(() => null);
   if (!session || session.kind === 'steward') return { ok: false, error: 'playbook_source_unavailable', noModelCall: true };
   const rows = playbookReuseMessages(session);
   const view = row => ({ ref: row.ref, position: row.index, turnSeq: row.turnSeq, text: row.text.slice(0, 6000), truncated: row.text.length > 6000, artifacts: row.artifacts });
-  const config = await readConfig();
-  return { ok: true, canDraft: !!draftProviderOf(config, session).provider, results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
+  const { provider, gone } = draftProviderOf(await readConfig(), session);
+  return { ok: true, canDraft: !!provider, ...(gone ? { reason: gone.reason } : {}), results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
 }
 function resolvePlaybookRecognition(session, selection) {
   if (!selection || typeof selection !== 'object' || !Array.isArray(selection.correctionRefs) || selection.correctionRefs.length > 12 || new Set(selection.correctionRefs).size !== selection.correctionRefs.length) return { error: 'playbook_selection_invalid' };
@@ -1460,8 +1461,8 @@ async function draftPlaybookBound(sessionId, options) {
   let session;
   try { session = await loadSession(String(sessionId || '')); } catch { return { ok: false, noModelCall: true, error: 'session not found' }; }
   if (!session) return { ok: false, noModelCall: true, error: 'session not found' };
-  const { provider, error: gone } = draftProviderOf(await readConfig(), session);
-  if (!provider) return { ok: false, noModelCall: true, error: gone || '存为 playbook 需要 provider 引擎' };
+  const { provider, gone } = draftProviderOf(await readConfig(), session);
+  if (!provider) return { ok: false, noModelCall: true, error: '存为 playbook 需要 provider 引擎', ...gone };
   const recognition = options.selection === undefined ? null : resolvePlaybookRecognition(session, options.selection);
   if (recognition?.error) return { ok: false, noModelCall: true, error: recognition.error };
   const msgs = Array.isArray(session.messages) ? session.messages : [];

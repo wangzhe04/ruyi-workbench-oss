@@ -33680,7 +33680,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   await generateMcpConfig().catch(() => {}); // 与 import 路径一致:启用集变化后再生成 .mcp.json
   const shadowKind = op === 'remove' ? 'remove' : (op === 'set-enabled' && !on ? 'disable' : '');
   const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind]
-    : lost.length ? `这些值没有了,连接器可能连不上:${lost.join('、')}。换了启动命令、参数、工作目录或地址时,原来的密钥不会跟着换过去;送来的 env、headers 里没写的键也会去掉。请告诉用户要重新填写哪几项。` : null;
+    : lost.length ? `这些值没有了,连接器可能连不上:${lost.join('、')}。换了启动命令、参数、工作目录或地址时,原来的密钥不会跟着换过去,换了程序连参数也不带过去;送来的 env、headers 里没写的键也会去掉。请告诉用户要重新填写哪几项。` : null;
   if (op === 'remove') logEvent({ kind: 'mcp_connector_delete', id: wantId });
   else if (op === 'set-enabled') logEvent({ kind: 'mcp_connector_toggle', id: wantId, enabled: on });
   else logEvent({ kind: 'mcp_connector_upsert', id: wantId });
@@ -51316,6 +51316,8 @@ function mcpUpsertEntry(prevEntry, server) {
   if (remote !== wasRemote) for (const field of MCP_START_FIELDS) delete kept[field];
   // 名字指着的那个令牌会发给这条地址:换了地址就不沿用。
   else if (remote && sent.url !== undefined && ![prevEntry.url, kept.url].includes(String(sent.url).trim())) delete kept.bearerTokenEnvVar;
+  // 参数是写给原来那个程序的,里面也可能有没认出来的密码:换了程序又没送新参数,就不沿用。
+  else if (!remote && sent.command !== undefined && String(sent.command).trim() !== prevEntry.command) delete kept.args;
   return { ...kept, ...sent };
 }
 // 这一次改写之后没了的密钥与变量:只有名字。空 = 一样都没丢。
@@ -51324,7 +51326,8 @@ function mcpLostValues(prevEntry, entry) {
   const lost = ['env', 'headers'].flatMap(field => Object.entries(prevEntry[field] || {}).filter(([name, value]) => String(value ?? '') && !(entry[field] || {})[name]).map(([name]) => name));
   if (prevEntry.bearerTokenEnvVar && !entry.bearerTokenEnvVar) lost.push('bearerTokenEnvVar');
   const blanks = args => mcpEntryArgStrings(args).filter(arg => !arg).length;
-  if (blanks(entry.args) > blanks(prevEntry.args)) lost.push('args(被遮住的那一项)');
+  if (mcpEntryArgStrings(prevEntry.args).length && !mcpEntryArgStrings(entry.args).length) lost.push('args');
+  else if (blanks(entry.args) > blanks(prevEntry.args)) lost.push('args(被遮住的那一项)');
   return lost;
 }
 function mcpEntryIdKey(mcpEntry) {
@@ -53172,8 +53175,8 @@ function kimiAcpCardInput(input, toolCall) {
   if (Object.keys(input).length) return input;
   const streamed = kimiAcpContentJsonTexts(toolCall.streamedArguments).map(text => { try { return kimiAcpObjectInput(JSON.parse(text)); } catch { return null; } }).filter(Boolean);
   if (streamed.length === 1) return streamed[0];
-  const diff = (Array.isArray(toolCall.content) ? toolCall.content : []).find(row => row && row.type === 'diff' && row.path);
-  if (diff) return { path: String(diff.path), ...(diff.oldText == null ? {} : { oldText: String(diff.oldText) }), newText: String(diff.newText ?? '') };
+  const [diff, more] = (Array.isArray(toolCall.content) ? toolCall.content : []).filter(row => row && row.type === 'diff' && row.path);
+  if (diff && !more) return { path: String(diff.path), ...(diff.oldText == null ? {} : { oldText: String(diff.oldText) }), newText: String(diff.newText ?? '') };
   const request = kimiAcpContentText(toolCall.content).trim();
   return { ...(request ? { request } : {}), valuesUnknown: true };
 }
@@ -57437,15 +57440,16 @@ function playbookReuseMessages(session) {
 function draftProviderOf(config, session) {
   const own = inferSessionEngineRoute(session)?.engine === 'openai';
   const provider = activeOpenAiProvider(own ? configForSessionEngineRoute(config, session) : config);
-  return { provider, error: provider || !own ? '' : '这条线程用的模型服务已经不在设置里。先给这条线程选一个模型,再起草' };
+  // reason: the page has these words in both languages (draft.threadServiceGone).
+  return { provider, gone: provider || !own ? null : { reason: 'thread_service_gone', error: '这条线程用的模型服务已经不在设置里。先给这条线程选一个模型,再起草' } };
 }
 async function playbookReuseSources(sessionId) {
   const session = await loadSession(sessionId).catch(() => null);
   if (!session || session.kind === 'steward') return { ok: false, error: 'playbook_source_unavailable', noModelCall: true };
   const rows = playbookReuseMessages(session);
   const view = row => ({ ref: row.ref, position: row.index, turnSeq: row.turnSeq, text: row.text.slice(0, 6000), truncated: row.text.length > 6000, artifacts: row.artifacts });
-  const config = await readConfig();
-  return { ok: true, canDraft: !!draftProviderOf(config, session).provider, results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
+  const { provider, gone } = draftProviderOf(await readConfig(), session);
+  return { ok: true, canDraft: !!provider, ...(gone ? { reason: gone.reason } : {}), results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
 }
 function resolvePlaybookRecognition(session, selection) {
   if (!selection || typeof selection !== 'object' || !Array.isArray(selection.correctionRefs) || selection.correctionRefs.length > 12 || new Set(selection.correctionRefs).size !== selection.correctionRefs.length) return { error: 'playbook_selection_invalid' };
@@ -57467,8 +57471,8 @@ async function draftPlaybookBound(sessionId, options) {
   let session;
   try { session = await loadSession(String(sessionId || '')); } catch { return { ok: false, noModelCall: true, error: 'session not found' }; }
   if (!session) return { ok: false, noModelCall: true, error: 'session not found' };
-  const { provider, error: gone } = draftProviderOf(await readConfig(), session);
-  if (!provider) return { ok: false, noModelCall: true, error: gone || '存为 playbook 需要 provider 引擎' };
+  const { provider, gone } = draftProviderOf(await readConfig(), session);
+  if (!provider) return { ok: false, noModelCall: true, error: '存为 playbook 需要 provider 引擎', ...gone };
   const recognition = options.selection === undefined ? null : resolvePlaybookRecognition(session, options.selection);
   if (recognition?.error) return { ok: false, noModelCall: true, error: recognition.error };
   const msgs = Array.isArray(session.messages) ? session.messages : [];
@@ -66657,8 +66661,8 @@ async function draftMemoryFromSessionBound(sessionId) {
   let session;
   try { session = await loadSession(String(sessionId || '')); } catch { return { ok: false, error: 'session not found' }; }
   if (!session) return { ok: false, error: 'session not found' };
-  const { provider, error: gone } = draftProviderOf(await readConfig(), session);
-  if (!provider) return { ok: false, error: gone || '存为记忆需要 provider 引擎(Claude 引擎请用手写表单直接保存)' };
+  const { provider, gone } = draftProviderOf(await readConfig(), session);
+  if (!provider) return { ok: false, error: '存为记忆需要 provider 引擎(Claude 引擎请用手写表单直接保存)', ...gone };
   const msgs = Array.isArray(session.messages) ? session.messages : [];
   const recent = (await Promise.all(msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(async m => {   // 后台代理唤醒通知不是用户的话
     const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered || memoryUsersWords(m) ? '用户' : '管家') : '');
@@ -107413,7 +107417,7 @@ const MCP_TOOLS = [
         operation: { type: 'string', enum: ['upsert', 'remove', 'set-enabled', 'set-browser'], description: 'set-browser needs browser; others need id' },
         id: { type: 'string', description: 'External MCP id for upsert/remove/set-enabled.' },
         enabled: { type: 'boolean', description: 'For set-enabled.' },
-        server: { type: 'object', description: 'For upsert: {id,label,command,args[],cwd,env{},enabled}; what is left out stays. Keep credentials only in env and never echo them after saving.' },
+        server: { type: 'object', description: 'For upsert: {id,label,command,args[],cwd,env{},enabled}. A field left out stays; env/headers are replaced as a whole. Keep credentials only in env and never echo them after saving.' },
         browser: { type: 'object', description: 'For set-browser: {mode:system|managed|custom|cdp|bundled, executable?, cdpUrl?}. system is the safe default and uses the user browser plus desktop UIA/OCR.' },
       },
       required: ['operation'],

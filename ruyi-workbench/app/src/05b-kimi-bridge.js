@@ -1021,8 +1021,8 @@ function kimiAcpCardInput(input, toolCall) {
   if (Object.keys(input).length) return input;
   const streamed = kimiAcpContentJsonTexts(toolCall.streamedArguments).map(text => { try { return kimiAcpObjectInput(JSON.parse(text)); } catch { return null; } }).filter(Boolean);
   if (streamed.length === 1) return streamed[0];
-  const diff = (Array.isArray(toolCall.content) ? toolCall.content : []).find(row => row && row.type === 'diff' && row.path);
-  if (diff) return { path: String(diff.path), ...(diff.oldText == null ? {} : { oldText: String(diff.oldText) }), newText: String(diff.newText ?? '') };
+  const [diff, more] = (Array.isArray(toolCall.content) ? toolCall.content : []).filter(row => row && row.type === 'diff' && row.path);
+  if (diff && !more) return { path: String(diff.path), ...(diff.oldText == null ? {} : { oldText: String(diff.oldText) }), newText: String(diff.newText ?? '') };
   const request = kimiAcpContentText(toolCall.content).trim();
   return { ...(request ? { request } : {}), valuesUnknown: true };
 }

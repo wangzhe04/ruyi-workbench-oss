@@ -206,6 +206,34 @@ test('a rule for a tool: one more or one less, and what another window took back
   await domain.saveConfigPartial({ bridgedToolTiers: { a: 'read', b: 'read', c: 'edit' } });
   assert.deepEqual(saved.bridgedToolTiers, { a: 'exec', c: 'edit' });
 });
+test('a folder that was removed elsewhere and is chosen as the default one here is the default one', async () => {
+  const { saved } = twoWindows({ workspaces: [A, B, C], defaultWorkspace: A.path }, { workspaces: [A, B] });
+  const workspace = (await page.load('workspace-preferences.js')).createWorkspacePreferencesDomain({ saveConfigPartial: domain.saveConfigPartial });
+  assert.equal((await workspace.setWorkspace(C.path, { alsoDefault: true })).ok, true);
+  assert.deepEqual([saved.workspaces.map(row => row.path), saved.defaultWorkspace], [[C.path, A.path, B.path], C.path]);
+});
+test('a default folder that another window chose stays the default one when two others change places here', async () => {
+  const { saved } = twoWindows({ workspaces: [A, B, C], defaultWorkspace: A.path }, { workspaces: [folder('D:\\new'), A, B, C], defaultWorkspace: 'D:\\new' });
+  node('workspacePermList').children[2].querySelectorAll('button')[0].click(); await page.wait(20);
+  assert.deepEqual([saved.workspaces.map(row => row.path), saved.defaultWorkspace], [['D:\\new', A.path, C.path, B.path], 'D:\\new']);
+});
+test('another setting is saved first: the lists on the screen are the new ones, and so is what the next click changes', async () => {
+  const mine = () => ({ workspaces: [A, B], defaultWorkspace: A.path, outputStyle: 'detailed', toolAllowRules: { file_write: 'allow', file_edit: 'allow' }, bridgedToolTiers: { a: 'read', b: 'read' } });
+  const theirs = () => ({ workspaces: [A, folder(B.path, { write: false }), folder('D:\\new')], toolAllowRules: { file_edit: 'allow' }, bridgedToolTiers: { a: 'exec', b: 'read' } });
+  const { saved } = twoWindows(mine(), theirs());
+  page.choose(node('cfgOutputStyle'), 'concise'); await page.wait(20);
+  const rows = node('workspacePermList').children;
+  assert.deepEqual([rows.length, rows[1].querySelectorAll('input')[1].checked], [3, false]);
+  rows[0].querySelectorAll('input')[2].checked = false; page.fire(rows[0].querySelectorAll('input')[2], 'change'); await page.wait(20);
+  assert.deepEqual(saved.workspaces.map(row => [row.path, row.write, row.execute]), [[A.path, true, false], [B.path, false, true], ['D:\\new', true, true]]);
+  page.button(t('settings.catalog.allowRules.revoke'), document).click(); await page.wait(20);
+  assert.deepEqual(saved.toolAllowRules, {});
+  // While a name is being typed into the box of the tiers, that list is not drawn anew. The change goes by the list on the screen.
+  const later = twoWindows(mine(), theirs()).saved, box = document.querySelector('.setcat-tier-name');
+  box.focus(); page.choose(node('cfgOutputStyle'), 'concise'); box.focus(); await page.wait(20);
+  box.value = 'c'; page.button(t('settings.catalog.tierMap.add'), document).click(); await page.wait(20);
+  assert.deepEqual(later.bridgedToolTiers, { a: 'exec', b: 'read', c: 'read' });
+});
 test('without an answer about the newest settings the list at hand is sent, as before', async () => {
   const { sent } = twoWindows({ workspaces: [A, B], defaultWorkspace: A.path }, {});
   const { api } = page;

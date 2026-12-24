@@ -201,7 +201,7 @@ const baseConfig = extra => ({
   ok(one.ok === true && now.cwd === HOME && now.enabled === false && JSON.stringify([now.disabledTools, now.toolTimeoutMs, now.label]) === JSON.stringify([crm.disabledTools, 70000, 'CRM']), 'T13c 改工作目录:停用的工具、时限、「停用」、名字照旧');
   ok(now.env.API_TOKEN === '' && now.args[2] === '' && ['API_TOKEN', 'REGION', 'args'].every(name => one.warning?.includes(name)) && !JSON.stringify(one).includes(T13_KEY), `T13d 密钥不跟着换过去,并点名要重新填写的(${one.warning})`);
   was = await put(crm); one = await cfgTool()({ operation: 'upsert', id: 'crm', server: { command: path.join(HOME, 'other-launcher.exe') } }); now = await entryOf('crm');
-  ok(now.command.endsWith('other-launcher.exe') && now.env.API_TOKEN === '' && !JSON.stringify(now).includes(T12_ARG) && /API_TOKEN/.test(one.warning) && now.disabledTools.length === 2, 'T13e 换了程序:密钥和参数里的令牌都不交给它');
+  ok(now.command.endsWith('other-launcher.exe') && now.env.API_TOKEN === '' && now.args.length === 0 && ['API_TOKEN', 'args'].every(name => one.warning?.includes(name)) && now.disabledTools.length === 2, 'T13e 换了程序:密钥和原来的参数(里面也可能有没认出来的密码)都不交给它,并点名');
   await put(crm); one = await cfgTool()({ operation: 'upsert', id: 'crm', server: { env: { REGION: 'us', API_TOKEN: 'typed-new' }, enabled: true } }); now = await entryOf('crm');
   ok(!one.warning && JSON.stringify(now.env) === JSON.stringify({ REGION: 'us', API_TOKEN: 'typed-new' }) && now.enabled === true && now.args[2] === T12_ARG, 'T13f 送来的照送来的写');
   await put(crm); one = await cfgTool()({ operation: 'upsert', id: 'crm', server: { env: { REGION: 'us' } } });

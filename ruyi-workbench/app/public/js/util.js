@@ -48,9 +48,9 @@ export const fileBasename = pathValue => {
 // 开的、用户还没亲手加进常用的(config.stewardManagedWorkspaces 里 adopted !== true 的那些)。
 // 判据与服务端 06i 的 stewardRuyiOwnedPath 同一口径:分隔符两种写法都认、不分大小写、前缀按整段比。
 export const workspaceKey = value => String(value == null ? '' : value).replace(/[\\/]+/g, '/').replace(/\/+$/, '').toLowerCase();
-// Folders with their rights and the rules for tools go to the server whole (one service goes as providerChange, 06k). A window that has been open for a while does not know what another window
-// changed: sent as it is, its list would bring back a folder's old rights or a rule that was taken away, and delete what was added.
-// So read the newest settings right before sending. If they cannot be read, what is at hand is used, as before.
+// Folders with their rights and the rules for tools go to the server whole (one service goes as providerChange, 06k). A window that has
+// been open for a while does not know what another window changed: sent as it is, its list would bring back a folder's old rights or a
+// rule that was taken away, and delete what was added. So read the newest settings right before sending; not readable = what is at hand.
 export async function newestConfig(api, atHand) {
   try { const fresh = await api('/api/status'); return fresh && fresh.config || atHand || {}; } catch { return atHand || {}; }
 }
@@ -75,12 +75,13 @@ export function rebaseSettings(patch, base, latest) {
     if (own && old) for (const right of ['read', 'write', 'execute']) if ((own[right] !== false) !== (old[right] !== false)) next[right] = own[right] !== false;
     return next;
   });
-  rows.push(...mine.filter(row => !had.has(id(row)) && !rows.some(other => id(other) === id(row))));
-  // The order counts: the first folder is the default one. Moved here = this order, with the unknown ones after it; put first here = first.
+  // The order counts: the first folder is the default one. Moved here = this order, with the unknown ones after it. The default is the one
+  // that was put first here, or else the one that is first in the newest settings.
   const common = from => from.map(id).filter(key => had.has(key) && want.has(key)), first = id(mine[0]), oldFirst = id(list(base?.workspaces)[0]);
-  const front = first !== oldFirst && (want.has(oldFirst) || !had.has(first));
+  const chosen = first !== oldFirst && (want.has(oldFirst) || !had.has(first)), lead = chosen ? first : first === oldFirst ? id(list(latest?.workspaces)[0]) : '';
+  rows.push(...mine.filter(row => (!had.has(id(row)) || chosen && id(row) === first) && !rows.some(other => id(other) === id(row))));
   if (!same(common(mine), common(list(base?.workspaces)))) { const place = row => { const at = mine.findIndex(own => id(own) === id(row)); return at < 0 ? mine.length : at; }; rows.sort((a, b) => place(a) - place(b)); }
-  else if (front) rows.sort((a, b) => (id(b) === first) - (id(a) === first));
+  if (lead) rows.sort((a, b) => (id(b) === lead) - (id(a) === lead));
   out.workspaces = rows;
   if (typeof patch.defaultWorkspace === 'string' && rows.length) out.defaultWorkspace = rows[0].path;
   return out;

@@ -1821,8 +1821,8 @@ async function draftMemoryFromSessionBound(sessionId) {
   let session;
   try { session = await loadSession(String(sessionId || '')); } catch { return { ok: false, error: 'session not found' }; }
   if (!session) return { ok: false, error: 'session not found' };
-  const { provider, error: gone } = draftProviderOf(await readConfig(), session);
-  if (!provider) return { ok: false, error: gone || '存为记忆需要 provider 引擎(Claude 引擎请用手写表单直接保存)' };
+  const { provider, gone } = draftProviderOf(await readConfig(), session);
+  if (!provider) return { ok: false, error: '存为记忆需要 provider 引擎(Claude 引擎请用手写表单直接保存)', ...gone };
   const msgs = Array.isArray(session.messages) ? session.messages : [];
   const recent = (await Promise.all(msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(async m => {   // 后台代理唤醒通知不是用户的话
     const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered || memoryUsersWords(m) ? '用户' : '管家') : '');
