@@ -118,7 +118,8 @@ async function bootOnce(oldToken) {
     r = await bootOnce(r.token); wb = r.wb;
     ok(r.up, '第三次启动（显式再导入前）:workbench up');
     const up = await request('POST', '/api/mcp/import-config/apply', {
-      servers: [{ id: 'origin-x', label: 'X', command: 'node', args: ['-e', 'process.exit(0)'], env: {}, cwd: '' }],
+      // 与 .claude.json 里那份不一样:一模一样的条目 Claude Code 已经有了,不再为它起一次程序(unit/claude-connector-handover)。
+      servers: [{ id: 'origin-x', label: 'X', command: 'node', args: ['-e', 'process.exit(1)'], env: {}, cwd: '' }],
     }, r.token);
     ok(up && up.status === 200 && up.json && up.json.ok === true, `显式再导入 origin-x 成功（${up ? up.status : 'no-response'}${up && up.text ? ' ' + up.text.slice(0, 160) : ''}）`);
     const cfg3 = readConfigJson();
