@@ -494,7 +494,6 @@ const NATIVE_TOOL_TIER = {
   // read(与观察族同档);config_set 真的改工作台的行为,exec。内容管理:playbook 起草只出草稿不落盘,
   // 归 edit;技能启停改的是那条线程下一回合的工具面与提示词、速查开的是一条真会动世界的线程,两者 exec。
   steward_config_get: 'read', steward_config_set: 'exec',
-  steward_bot_setup: 'edit', // inspect or prepare a disabled inbox only; activation is a separate local UI operation
   steward_playbook_draft: 'edit', steward_skill_toggle: 'exec', steward_quick_ask: 'exec',
   // 123-M2(37 号文 §3.5):定时任务六件归「如意设置」族 —— list 只读、零副作用,归 read;
   // 另五件都改的是【如意自己账面上的一张表】(任务定义),不动文件、不动外部世界,归 edit。
@@ -726,7 +725,6 @@ const NATIVE_TOOL_PACKS = Object.freeze({
   steward_thread_stop: 'steward',                                            // 117m-A4
   steward_memory_write: 'steward', steward_memory_veto: 'steward', steward_memory_search: 'steward',
   steward_config_get: 'steward', steward_config_set: 'steward',              // 116-2e
-  steward_bot_setup: 'steward',
   steward_playbook_draft: 'steward', steward_skill_toggle: 'steward', steward_quick_ask: 'steward',
   // 123-M2:定时任务六件同归 steward 包(与上面 27 个同一条理由 —— 包只是目录归属的一致性声明)。
   steward_schedule_create: 'steward', steward_schedule_list: 'steward', steward_schedule_pause: 'steward',
@@ -2076,8 +2074,7 @@ RUYI_EVENTS.subscribe((name, payload) => { if (name === 'session.permission_mode
 
 function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs, tier, pause, origin = {}) {
   const stillAsks = origin && origin.stillAsks, bridge = origin && origin.bridge;   // bridge:这次调用真要走的那条桥接路由(没有 = 不是桥接工具)
-  origin = captureInterventionConsumer(sessionId, origin);
-  const owner = origin.owner;
+  const owner = { owner: turnSettlers.get(sessionId) || null, ...origin }.owner;   // whoever asks may name another one, or none
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
     const requestId = makeId('perm'), facts = permissionCardFacts(toolName, tier, input, bridge);
@@ -2106,7 +2103,6 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
     const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true,
       revalidateAuthority: owner && owner.authority ? () => revalidateSessionExecutionPermission(sessionId, owner) : null,
       assertAuthority: owner && owner.authority ? () => assertSessionExecutionOwner(sessionId, owner) : null };
-    registerInterventionConsumer(entry, sessionId, { ...origin, input });
     if (pause && pause.enabled) {
       entry.timer = setTimeout(() => {
         try { if (pause.onPause) pause.onPause(requestId); } catch { /* 检查点失败不阻断 */ }
@@ -2161,8 +2157,7 @@ function looksLikePlan(text) {
 // requestNativePermission but on the plan channel. Resolves { decision:'approve'|'reject', note? }. The
 // timeout is REJECT (per spec: 超时=permissionTimeoutMs → 视为 reject). clearPendingPlans (abort/stop/turn-end)
 // also settles the promise as reject so the awaiting loop can never hang.
-function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs, origin = {}) {
-  origin = captureInterventionConsumer(sessionId, origin);
+function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
   return new Promise(resolve => {
     const planId = makeId('plan');
     onEvent({ type: 'plan', planId, markdown: String(markdown || '') });
@@ -2191,7 +2186,6 @@ function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs, origin = {
       // 123-M1:计划审批与权限请求同一条口径 —— 无人值守回合等 schedulerAskWaitMinutes,到时仍是【拒】。
     }, schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs));   // 0 = 不限时(04 promptWaitMs)
     const entry = { resolve: settle, sessionId, timer, markdown: String(markdown || '') };
-    registerInterventionConsumer(entry, sessionId, origin);
     pendingPlans.set(planId, entry);
   });
 }
@@ -2750,32 +2744,8 @@ async function cleanupAgentWorktree(isolation) {
 }
 
 function projectAgentRoleFile(cwd) { return path.join(path.resolve(cwd), '.ruyi', 'agents.json'); }
-function strictAgentRoleSource(file, directory = false) {
-  const capture = () => {
-    try {
-      const st = fs.lstatSync(file, { bigint: true });
-      if (st.isSymbolicLink() || (directory ? !st.isDirectory() : !st.isFile())) throw new Error('invalid role source');
-      const bytes = directory ? null : fs.readFileSync(file);
-      const value = directory ? fs.readdirSync(file).sort() : new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-      if (!directory && Buffer.byteLength(value) > 512 * 1024) throw new Error('role source too large');
-      return { identity: [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join(':'), value, bytesHash: bytes ? crypto.createHash('sha256').update(bytes).digest('hex') : '' };
-    } catch (error) { if (error.code === 'ENOENT') return { identity: 'absent', value: directory ? [] : null }; throw error; }
-  };
-  const before = capture(), material = JSON.stringify(before);
-  return { value: before.value, assert: () => { if (JSON.stringify(capture()) !== material) throw Object.assign(new Error('role source changed'), { code: 'intervention.role_source_changed' }); } };
-}
-async function readProjectAgentRoles(cwd, opts = {}) {
+async function readProjectAgentRoles(cwd) {
   const file = projectAgentRoleFile(cwd);
-  if (opts.strict) {
-    const proof = strictAgentRoleSource(file); opts.sources.push(proof);
-    if (proof.value === null) return [];
-    const parsed = JSON.parse(proof.value);
-    const roles = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.roles) ? parsed.roles : null;
-    if (!roles || roles.length > 32) throw new Error('invalid role source');
-    const normalized = roles.map(role => normalizeAgentRole(role, { source: 'project' }));
-    if (normalized.some(role => !role)) throw new Error('invalid role source');
-    return normalized;
-  }
   try {
     const st = await fsp.stat(file); if (!st.isFile() || st.size > 512 * 1024) return [];
     const parsed = safeJsonParse(await fsp.readFile(file, 'utf8'), null);
@@ -2790,19 +2760,15 @@ function parseSimpleYamlValue(value) {
   if (/^\d+$/.test(s)) return Number(s);
   return s.replace(/^['"]|['"]$/g, '');
 }
-async function readClaudeProjectAgentRoles(cwd, opts = {}) {
+async function readClaudeProjectAgentRoles(cwd) {
   const dir = path.join(path.resolve(cwd), '.claude', 'agents');
   let files = [];
-  if (opts.strict) { const proof = strictAgentRoleSource(dir, true); opts.sources.push(proof); files = proof.value; }
-  else try { files = await fsp.readdir(dir); } catch { return []; }
+  try { files = await fsp.readdir(dir); } catch { return []; }
   const out = [];
   for (const file of files.filter(f => /\.md$/i.test(f)).slice(0, 32)) {
     try {
-      const proof = opts.strict ? strictAgentRoleSource(path.join(dir, file)) : null;
-      if (proof) opts.sources.push(proof);
-      const raw = proof ? proof.value : await fsp.readFile(path.join(dir, file), 'utf8');
-      if (raw === null || raw.length > 128 * 1024) { if (opts.strict) throw new Error('invalid role source'); continue; }
-      const m = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*\r?\n([\s\S]*)$/m.exec(raw); if (!m) { if (opts.strict) throw new Error('malformed role source'); continue; }
+      const raw = await fsp.readFile(path.join(dir, file), 'utf8'); if (raw.length > 128 * 1024) continue;
+      const m = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*\r?\n([\s\S]*)$/m.exec(raw); if (!m) continue;
       const fm = {};
       for (const line of m[1].split(/\r?\n/)) { const hit = /^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$/.exec(line); if (hit) fm[hit[1]] = parseSimpleYamlValue(hit[2]); }
       const role = normalizeAgentRole({
@@ -2811,8 +2777,7 @@ async function readClaudeProjectAgentRoles(cwd, opts = {}) {
         permissionMode: fm.permissionMode === 'bypassPermissions' ? 'bypass' : fm.permissionMode, maxTurns: fm.maxTurns, mcpServers: Array.isArray(fm.mcpServers) ? fm.mcpServers : [], isolation: fm.isolation,
       }, { source: 'claude-project' });
       if (role) { role.nativeClaude = true; role.file = path.join(dir, file); out.push(role); }
-      else if (opts.strict) throw new Error('invalid role source');
-    } catch (error) { if (opts.strict) throw error; /* malformed native agent stays Claude's concern */ }
+    } catch { /* malformed native agent stays Claude's concern */ }
   }
   return out;
 }
@@ -2825,10 +2790,10 @@ async function getAgentRoleLibrary(cwd, config, opts = {}) {
   for (const role of (Array.isArray(config.agentRoleOverrides) ? config.agentRoleOverrides : [])) {
     const current = merged.get(role.id); merged.set(role.id, current ? mergeAgentRole(current, role, 'global') : normalizeAgentRole(role, { source: 'global' }));
   }
-  for (const role of await readProjectAgentRoles(cwd, opts)) {
+  for (const role of await readProjectAgentRoles(cwd)) {
     const current = merged.get(role.id); merged.set(role.id, current ? mergeAgentRole(current, role, 'project') : role);
   }
-  const claudeNative = await readClaudeProjectAgentRoles(cwd, opts);
+  const claudeNative = await readClaudeProjectAgentRoles(cwd);
   for (const role of claudeNative) if (!merged.has(role.id)) merged.set(role.id, role);
   const parentMode = (opts && opts.parentMode) || (config && config.permissionMode) || 'default';
   return [...merged.values()].filter(Boolean).map(role => annotateAgentRoleEffective(role, parentMode));

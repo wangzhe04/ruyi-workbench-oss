@@ -3,7 +3,7 @@
 // and an actual ServerOwnership lease, never an owner-shaped test substitute.
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const assert = require('node:assert/strict');
-const { assertSameDirectory } = require('./external-bots-c2/sealed-observer.cjs');
+const { assertSameDirectory } = require('./held-child.cjs');
 const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
 async function run(job) {

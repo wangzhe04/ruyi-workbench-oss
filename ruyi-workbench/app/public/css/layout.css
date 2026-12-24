@@ -6,6 +6,7 @@
        > .app-body                    左栏 268px ｜ 视角槽位 1fr
            > .task-rail (#sidebar)    §2.3 任务索引 —— 两视角【同一个 DOM 节点】
            > .app-views               单格栅格，两个视角容器叠在同一格里（非当前视角 display:none）
+               > #startNoticeBar      启动提示条，两视角共用；没有提示时这一行高 0
                > .app-shell           工作台视角：中栏 .chat-pane ｜ 右栏 .tool-pane
                > #stewardShell        管家视角：中栏 .steward-stage ｜ 右栏 .steward-side
    两个视角容器的列宽【逐字相同】（都读 var(--right-w)），所以切视角时三栏栅格一动不动（§2.9）。 */
@@ -78,13 +79,13 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr); /* 启动提示条 ／ 视角 */
   min-width: 0;
   min-height: 0;
 }
 /* 两个视角容器都落在同一格里（同时只有一个在显示，见 steward-shell.css 那两条属性选择器）。 */
 .app-views > .app-shell,
-.app-views > .steward-shell { grid-area: 1 / 1; }
+.app-views > .steward-shell { grid-area: 2 / 1; }
 
 .app-shell {
   height: 100%;

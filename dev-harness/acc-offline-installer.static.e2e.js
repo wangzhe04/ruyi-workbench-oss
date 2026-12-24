@@ -94,8 +94,6 @@ ok(/\$repoRoot = \(Resolve-Path \(Join-Path \$root "\.\."\)\)\.Path/.test(packag
    /Copy-Item -LiteralPath \$documentSource -Destination \(Join-Path \$stage \$releaseDocument\)/.test(releaseDocsBlock) &&
    packager.indexOf('# Release documents') < packager.indexOf('@archiveRoots'),
   'release documents come from the repository root, a missing one fails packaging, and they are staged before the ZIP is built');
-ok(/Copy-Item -LiteralPath \(Join-Path \$root "tools\\external-bot-gateway\.js"\) -Destination \(Join-Path \$stage "tools\\external-bot-gateway\.js"\) -Force/.test(packager),
-  'every offline variant includes only the standalone callback gateway at its documented tools path');
 ok(!/Copy-Item[^\r\n]+\$root "tools"[^\r\n]+-Recurse/.test(packager), 'offline packages do not include the developer tools directory recursively');
 ok(/Copy-LongTree/.test(packager) && /robocopy\.exe/.test(packager) && /tar\.exe/.test(packager), 'full-package assembly handles Chromium paths beyond legacy MAX_PATH');
 ok(/@archiveRoots/.test(packager) && /Explorer-incompatible/.test(packager) && /ZipFile\]::OpenRead/.test(packager), 'offline ZIP avoids Explorer-invisible dot entries and verifies every archive before release');

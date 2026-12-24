@@ -147,7 +147,6 @@ ok(jsHits.length === 0, `① public/**/*.js 的代码行零「自己去打开」
 
 // 剪贴板写入白名单 : 每条写明「复制的是内容,不是路径」。
 const ALLOWED_CLIPBOARD = Object.freeze({
-  'external-bot-setup.js': '显式管理用途：仅复制平台协议相对HTTP回调地址与短时配对能力挑战；不是一般会话外发许可，不能用本机状态冒充外部验证。',
   'disclosure-source.js': '共享ClipboardItem activation reservation；仅接收宿主proof核验副本或固定安全摘要，未知来源须宿主核验OFF且不还原任何引用。',
   'provider-settings.js': '118g 后是「复制 JSON(排错用)」次要动作:复制的是模板内容,主动作已改为一键应用',
 });
@@ -188,18 +187,6 @@ ok(hyperlinkCopy.includes("source?.kind==='ref'") && hyperlinkCopy.includes('val
   '② HyperLink 只复制绑定的主动作引用，或经校验的预检用量与本地固定说明，拒绝路径、工具输入及用户原文');
 ok(!/writeText|selectNodeContents|knownOff|privacyState/.test(bootCopySource) && bootCopySource.includes('safeBootDiagText(err)') && bootCopySource.includes('beginClipboardWrite()'),
   '② 启动诊断按钮一律固定安全摘要，无原文复制或自动选择回退');
-// This narrow exception cannot expand into copying passwords, files, commands or arbitrary form values.
-const botSetupSrc = read(PUBLIC, 'js', 'external-bot-setup.js');
-const botSetupCopy = functionBlock(botSetupSrc, 'copy');
-const botCopyArgs = [...botSetupSrc.matchAll(/\bcopy\(([^)]*)\)/g)].map(match => match[1].trim());
-ok(botSetupCopy.length > 0 && JSON.stringify(botCopyArgs) === JSON.stringify(['value', 'connection.callbackPath', 'pairing.code'])
-  && (botSetupSrc.match(/clipboard\??\.writeText\(/g) || []).length === 1
-  && /clipboard\??\.writeText\(value\)/.test(botSetupCopy)
-  && !/(passwords|credentials|\.value|body|localStorage|sessionStorage|filePath|absolutePath)/i.test(botSetupCopy),
-  '② 机器人复制例外严格限于服务端回调地址与配对挑战；秘密、文件路径、命令和表单内容无剪贴板出口');
-const botSetupSnapshot = functionBlock(read(WB, 'app', 'src', '13w-external-bots.js'), 'externalBotSetupSnapshot');
-ok(botSetupSnapshot.includes("callbackPath: '/api/external-bots/callback/' + connection.platform + '?connectionId=' + encodeURIComponent(connection.id)"),
-  '② 机器人回调复制来源固定为平台协议相对HTTP地址，不能替换成本机文件路径');
 ok(!/clipboard/i.test(wizardSrc) && !/clipboard/i.test(viewerSrc),
   '② 向导与手册阅读器仍然零剪贴板(118a-fix 的红线不回潮)');
 

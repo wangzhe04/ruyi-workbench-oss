@@ -16,6 +16,8 @@
     visibility: hidden;
   }
 }
+/* 启动提示条的右端(关闭钮)也在这块区域:一次说一件事,提示条关掉以后这张卡才出来。 */
+:root:has(#startNoticeBar:not(.hidden)) #migrationCardHost { visibility: hidden; }
 #migrationCardHost:empty { display: none; }
 #migrationCardHost .quiet-card { pointer-events: auto; }
 .migration-card-dot { background: var(--accent); }

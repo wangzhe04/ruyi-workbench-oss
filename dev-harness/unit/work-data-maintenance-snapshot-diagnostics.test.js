@@ -64,7 +64,7 @@ const tick=()=>new Promise(setImmediate),turns=async()=>{for(let i=0;i<4;i++)awa
 function startup(){
  const reading=defer(),building=defer(),writing=defer(),counts={read:0,build:0,write:0,timers:0};
  const runtime={building:null,value:null,writeChain:Promise.resolve(),writers:0,persisted:true,verifyTimer:null,verifyScan:null,lastVerifyAt:Date.now()};
- const busy=()=>({turns:0,agentRuns:0,scheduler:0,steward:0,externalBots:0,consumers:0,internalMcp:0,index:Number(!!runtime.building)+runtime.writers,shells:0,services:0});
+ const busy=()=>({turns:0,agentRuns:0,scheduler:0,steward:0,consumers:0,internalMcp:0,index:Number(!!runtime.building)+runtime.writers,shells:0,services:0});
  const m=maintenance.create({owns:()=>false,snapshot:()=>({pending:[runtime.writeChain],busy:busy(),dirty:0}),pause:()=>null,resume:()=>{},flush:async()=>{},yield:tick});
  const context={WorkDataMaintenanceHooks:m,paths:{sessions:'MEMORY ONLY'},pretenderIndexRuntime:runtime,PRETENDER_VERIFY_MS:30000,Date,Math,
   fsp:{readdir:async()=>{counts.read++;return reading.promise;}},setTimeout:()=>{counts.timers++;return{unref(){}};},

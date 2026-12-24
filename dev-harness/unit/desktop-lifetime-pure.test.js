@@ -153,7 +153,7 @@ function stopFixture({ committed = false, helper = false, backup = {} } = {}) {
   const globals = { desktopLifetimeStopping: false,desktopLifetimeFailureSet:false,desktopLifetimeClient:null, ServerOwnership: { announceClosing: () => events.push('says closing') }, DataBackupHooks: typeof backup === 'function' ? backup(events, moved) : backup, WorkDataSetupHooks: { closeForDesktop: async () => { events.push('setup'); return !committed; } },
     WorkDataMaintenanceHooks: { prepareInfrastructure:()=>({}),closeInfrastructure:async()=>{events.push('toolbox','kimi');},begin() { events.push('begin'); return { idle: async () => events.push('drain'), assertIdle: () => events.push('idle'), retire: () => events.push('retired') }; } },
     turnSettlers: new Map([['owner', owner]]), activeAgentRuns: new Map(), stopAllActiveTurnsSync: () => events.push('stop'),
-    PrivacyLocalDriveProbe: { stopSync() {} }, ExternalBotHooks: {}, StewardHooks: {}, stopScheduler() {},
+    PrivacyLocalDriveProbe: { stopSync() {} }, StewardHooks: {}, stopScheduler() {},
     ToolboxHooks: { stopForDesktop: async () => events.push('toolbox') }, stopKimiModelProbes() {}, stopKimiServer: async () => events.push('kimi'),
     killAllMcpClients() {}, killAllShellSessions() {}, desktopLifetimeChildren: children,
     LocalSecretCrypto: { helperMayStillRun: () => helper }, MigrationHooks: { helperMayStillRun: () => false }, WorkDataMaintenanceRuntimeHooks: { helperMayStillRun: () => false },

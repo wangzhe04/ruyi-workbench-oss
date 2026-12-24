@@ -331,18 +331,6 @@ shell uses a tray balloon.
 
 ### The Steward tab
 
-**External bots and remote control:** ask the Steward to connect a QQ or Feishu bot and provide its app details. The Steward checks missing information, prepares a disabled connection and offers a setup entry. QQ requires the AppID; Feishu requires the App ID and, in this iteration, the tenant key and bot open_id. If you only have the Feishu App ID and App Secret, use "Discover from app credentials" in the External bots panel: Ruyi probes the fixed official Feishu endpoints once, fills in the tenant key and bot open_id and prepares the connection. Existing Feishu connections can re-check that tenant and bot still match. A Feishu custom group webhook is a different integration.
-
-Use the dedicated password fields for credentials instead of ordinary chat. On Windows, the current user's system protection stores them across restarts. Start pairing, configure the callback in the platform console as instructed, and send the pairing code to the bot. Ruyi identifies your sender and conversation automatically; review the identity and shared-context scope, then authorize remote control locally. Group replies are visible to members. Pairing, actual task execution and accepted platform replies are separate facts. App creation, platform permissions and an HTTPS entrance still require the indicated external setup steps.
-
-Advanced users can retain manual sender/conversation allowlists and `RUYI_BOT_` environment references. Enter names, never secret values, in environment-reference fields. Other platforms continue to use environment references in this iteration; there is no unprotected plaintext credential fallback.
-
-Choose **Remote control**, bind your account, conversation and direct/group type, and confirm locally. You can then delegate, continue, query progress/results and stop specified tasks from QQ or Feishu, with the current reply returned to the same conversation. This is the same Steward as on your computer: it shares context and existing task permissions without raising the permission level. In a group, only the bound account mentioning the bot can control it; other members can see replies. Required confirmations and failures remain explicit.
-
-Choose **Inbox only** to receive material without automatic execution or replies. Review its source, add it to a draft, then send manually. Existing drafts, attachments and selected targets are protected. Read state, execution outcome and delivery outcome are separate: an uncertain reply does not mean the task failed, so do not blindly repeat the work. Failed refreshes retain previous contents with a notice.
-
-An administrator must configure the platform application, sending permission and HTTPS callback entry point. Local readiness does not prove platform connectivity. See the administrator guide for credentials and allowlists. Proactive progress subscriptions, complete remote decision handling and attachments are later stages; for now, send another message to query progress or results.
-
 **Settings → Steward.** The steward is a conversational view (section 4): you say one sentence and it dispatches the
 work to threads and reports back. **It is on from the factory** (a new install lands in the steward view). The page
 has eight groups from top to bottom:
@@ -859,7 +847,7 @@ Ruyi does not make backups by itself. Make one from time to time, and keep the f
 | In the backup | Not in the backup |
 |---|---|
 | Threads, memory, uploaded attachments | Files in your project folders (working folders) |
-| Settings, saved model keys, bot settings | The records that Claude Code and Kimi Code keep themselves |
+| Settings, saved model keys | The records that Claude Code and Kimi Code keep themselves |
 | Scheduled tasks, playbooks, skills | Ruyi itself; components you installed separately, and works that they keep in their own folders (for example the motion engine) |
 | Works made by components, for example local voice-overs; the HyperLink job records | Links to other places. The backup names them but does not take the files behind them |
 
@@ -888,8 +876,8 @@ keys. On your own disk that may be fine. For a USB stick, cloud storage or anoth
 with a password".
 
 - The password needs at least 8 characters. Ruyi does not store it. **If you forget it, nobody can open the backup.**
-- For a new computer or a new Windows installation, use a backup with a password. If you turned on credential encryption or
-  connected a bot, their keys are locked to the present Windows account, and only a backup with a password takes them along.
+- For a new computer or a new Windows installation, use a backup with a password. If you turned on credential encryption,
+  the model keys are locked to the present Windows account, and only a backup with a password takes them along.
 - Files with a password end in `.ruyi-backup`, files without one in `.tar.gz`.
 
 ### Restore
@@ -904,7 +892,7 @@ Restoring does not touch your present data. The backup is unpacked into a **new 
 
 After switching you see the state of the backup. Threads made since then stay in the old copy; the two are not merged.
 
-In the restored data, scheduled tasks and bots are switched off at first, so that nothing is done twice. Turn them on in the
+In the restored data, scheduled tasks are switched off at first, so that nothing is done twice. Turn them on in the
 settings after switching. Connections to Ruyi that you set up in other programs, for example in Claude Code, have to be set
 up again.
 
@@ -932,7 +920,7 @@ After a switch or a move, the earlier data is not deleted. "Old copies of the da
 is and how much space it takes.
 
 - **What you can tick** can be removed here. The program put it aside itself, and its threads, memory, attachments and
-  other content are in your present data too. **Settings, model keys and bot keys are not compared**: check that your present
+  other content are in your present data too. **Settings, model keys and the keys of former bots are not compared**: check that your present
   ones are complete before you remove a copy.
 - **What you cannot tick** has the reason next to it, for example a thread that exists only there, or something that cannot be
   read now.

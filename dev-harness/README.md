@@ -25,10 +25,6 @@ node dev-harness\run-all.js --parallel 4
 
 `media-image-http-lifecycle.e2e.js` 默认验证真实 HTTP 入口取消和缺组件拒绝；`--full-components` 使用显式 `RUYI_MEDIA_LIFECYCLE_ROOT` 资格目录、`RUYI_MEDIA_RUNTIME_ROOT`、`RUYI_MEDIA_SOURCES_ROOT` 和 `RUYI_MEDIA_OCR_LANGUAGE` 验证真实媒体组件。它按票据原始到期时间等待，随后持续四次准备，每次立即核验预览 200 和 PNG 摘要；较早票据可以在后续处理期间自然到期，此时仅接受已到原期限的 `privacy.image_expired`。该门不要求四张票同时有效，不修改产品的 60 秒期限，也不模拟原生处理超时。
 
-远程待决的密封浏览器组合可在 Windows 串行运行 `node dev-harness/external-bots-human-decisions.e2e.js --sealed-browser`，用 `RUYI_C2_EVIDENCE_DIR` 指定全新或空的绝对证据目录。该 opt-in 使用真实 CurrentUser DPAPI、活动加密代与 Edge/Chrome，覆盖飞书签名提问作答、飞书任务池批准及 QQ 本机拒绝后旧 Allow 的三种重放；提问完成后还会等待原服务退出并冷启同一目录，核验浏览器成功刷新后已回答问题不再进入待决、没有该问题的可执行控件，并从实际 HTTP 历史复核原终态及回答。重复回调不得新增执行或发送。平台令牌、回调、模型和外发均为隔离本地合成件，不操作真实账号；缺 DPAPI、浏览器或读取凭证会失败。密文原始字节与生产 reader 的逻辑事实分别核验，观察接口只读，不参与业务写入。默认五种待决九个动作及原 `--stale-browser-offer` 明文门保持，群聊成员版本权限仍不在本件验收范围。
-
-未认领旧 offer 的加密冷启拒绝另用 `node dev-harness/external-bots-human-decisions.e2e.js --sealed-unclaimed-offer` 单独运行，同样使用全新证据目录。它先从真实原 permission consumer 发布完整已发送的 QQ Allow offer，确认仍为 `offered`、没有 claim 或执行阶段，再等待原服务退出并冷启同一活动加密代。启动正常产生的 `cancelled_restart` 与版本变化单独留证；之后旧代码的首次提交、同消息换事件和新消息复用都须在原期限内同步拒绝，回调前后均记录实际时间并核对原 `expiresAt`，不续期或注入时钟，且不得新增 inbox、claim、模型、发送、文件效应或改写冷启后的密文。真实浏览器还须成功刷新并排除已结算待决。本件证明真实重启后未认领代码不能授权；重启也取消了原 live consumer，因此不单独归因于 boot 绑定检查，也不替代已认领动作的冷启幂等门。
-
 线程接力和定时 Playbook 的加密浏览器组合分别用 `node dev-harness/thread-relay.browser.e2e.js --sealed`、`node dev-harness/scheduled-playbooks.browser.e2e.js --sealed` 串行运行。它们保留默认真实 UI、双语及原有业务断言，另以真实 Windows owner 和 CurrentUser DPAPI 建立活动加密代；原服务退出后，用全新只读生产进程核对完整任务、Playbook 和运行收据，要求密文无业务明文、没有稳定根回退，也不新增模型或文件效应。成功和失败的进程事实均留在输出的资格目录；测试收尾不追认先前的清理未知。
 
 ### 实际发布包验收（Windows，按需）

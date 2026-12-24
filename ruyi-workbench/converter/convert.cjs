@@ -86,7 +86,7 @@ async function interactive(argv) {
       if (/unreadable$/.test(code) && /^(?:y|是)/i.test(await ask('跳过这些内容，继续转换？（y/N）：'))) { accept = true; continue; }
       throw error;
     }
-    if (report.locked.length) console.log(`\n保存的${report.locked.includes('vault') ? '模型' : '机器人'}密钥在这个 Windows 账户里打不开，已经另放，请以后在如意里重新填写。`);
+    if (report.locked.length) console.log('\n保存的模型密钥在这个 Windows 账户里打不开，已经另放，请以后在如意里重新填写。');
     const missing = [...report.unreadable, ...report.gaps], more = missing.length > 20 ? `\n  …还有 ${missing.length - 20} 项，见说明` : '';
     console.log(`\n${report.complete ? '转换完成，已逐个核对' : '转换做完了，但有缺口'}：${report.files} 个文件，${size(report.bytes)}。\n新的数据：${report.target}\n说明：${path.join(report.target, E.REPORT)}`);
     if (missing.length) console.log('没能完整带过来的：' + missing.slice(0, 20).map(row => `\n  ${row.path}（${E.WHY[row.reason || row.kind] || row.reason || row.kind}）`).join('') + more);

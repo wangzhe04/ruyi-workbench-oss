@@ -4330,12 +4330,6 @@ function authorizeRoute(req, method, pathname) {
     if (r.m !== '*' && r.m !== m) continue;
     const match = r.prefix ? pathname.startsWith(r.p) : pathname === r.p;
     if (!match) continue;
-    // Only the two exact callback routes opt into platform verification in their handler. They never
-    // authenticate administration, and the HTTP host allowlist remains in force before this gate.
-    if (r.auth === 'external-callback') {
-      return m === 'POST' && !r.prefix && (pathname === '/api/external-bots/callback/qq' || pathname === '/api/external-bots/callback/feishu')
-        ? null : 'route not authorized';
-    }
     // Consumer transport precheck grants no management authority. The exact
     // owner authenticates the token hash before reading its bounded body.
     if (r.auth === 'internal-mcp') {

@@ -9,19 +9,16 @@ const DataBackupHost = (() => {
 
   // ── secrets that are locked to the Windows account ──────────────────────────────────────────────────────────────
   async function secrets() {
-    const out = { vault: null, bots: null, problems: [] };
+    const out = { vault: null, problems: [] };
     try { const snap = await PrivacyCore.configHooks.snapshotForWorkDataRecovery(); if (snap) try { out.vault = snap.lease.key.toString('base64'); } finally { snap.lease.release(); } } catch (error) { if (await DataFolders.exists(path.join(paths.data, 'credential-vault-v1.json'))) out.problems.push('vault'); }
-    try { const snap = await ExternalBotCredentials.snapshotForWorkDataRecovery(); try { if (snap.present) out.bots = snap.portable.toString('base64'); } finally { snap.release(); } } catch { out.problems.push('bots'); }
     return out;
   }
   // Only a definite "this account cannot open it" counts as locked. A slow or blocked helper says nothing.
-  const refused = error => ['credential_vault.unlock_failed', 'external_credentials.decrypt_failed'].includes(error?.code);
+  const refused = error => error?.code === 'credential_vault.unlock_failed';
   const vaultAt = file => CredentialVault.create({ core: PrivacyCore, protector: LocalSecretCrypto, size: async () => 0, store: { read: async () => JSON.parse(await fsp.readFile(file, 'utf8')), write: async () => { throw Error('read only'); }, invalidate() {} } });
   const locks = {
     async vaultOpens(file) { try { const snap = await vaultAt(file).snapshotForWorkDataRecovery(); snap?.lease.release(); return true; } catch (error) { return !refused(error); } },
     async relockVault(state, key) { try { const staged = await PrivacyCore.configHooks.stageRecoveredForWorkData({ state, key }); staged.lease.release(); return staged.state; } catch { return null; } finally { key.fill(0); } },
-    async botsOpen(file) { try { (await ExternalBotCredentials.create({ file }).snapshotForWorkDataRecovery()).release(); return true; } catch (error) { return !refused(error); } },
-    async relockBots(state, portable) { try { return (await ExternalBotCredentials.create({ file: path.join(paths.data, 'external-bot-credentials.json') }).stageRecoveredForWorkData({ state, portable })).state; } catch { return null; } finally { portable.fill(0); } },
   };
 
   // ── the converter program ───────────────────────────────────────────────────────────────────────────────────────

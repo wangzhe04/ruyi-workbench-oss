@@ -82,7 +82,7 @@ function originalConsumerClosed(row) {
 const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process');
 const expectedServer = ${JSON.stringify(path.join(WB, 'app', 'server.js'))};
 if (path.resolve(process.argv[1] || '').toLowerCase() === expectedServer.toLowerCase()) {
-  const { observeHeldChild } = require(${JSON.stringify(path.join(HERE, 'lib', 'external-bots-c2', 'actual-http-fixture.cjs'))});
+  const { observeHeldChild } = require(${JSON.stringify(path.join(HERE, 'lib', 'held-child.cjs'))});
   const output = ${JSON.stringify(CHILD_CAPTURE)}, target = ${JSON.stringify(path.join(HERE, 'fake-mcp.js'))};
   const expectedPidCapture = ${JSON.stringify(PID_CAPTURE)}, owned = new Set();
   let ordinal = 0, evidenceFailed = false;
