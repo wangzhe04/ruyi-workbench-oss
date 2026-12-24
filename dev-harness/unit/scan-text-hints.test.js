@@ -12,7 +12,7 @@ Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(p
 const runs = exe => { const r = cp.spawnSync(exe, ['-I', '-B', '-X', 'utf8', '-c', 'import pdfplumber, pypdfium2, sys; print(sys.executable)'], { windowsHide: true, encoding: 'utf8', timeout: 20000 }); return r.status === 0 ? r.stdout.trim() : ''; };
 const python = [process.env.RUYI_BUNDLED_PYTHON, 'python', 'python3'].filter(Boolean).map(runs).find(Boolean);
 if (python) process.env.RUYI_BUNDLED_PYTHON = python;
-const app = require('../lib/server-internals').loadServerInternals(['toolCall', 'invalidateToolboxCache', 'pdfPagesWithoutText', 'sayPagesWithoutText', 'createToolLoadingState', 'buildOpenAiTools']);
+const app = require('../lib/server-internals').loadServerInternals(['toolCall', 'invalidateToolboxCache', 'pdfPagesWithoutText', 'sayPagesWithoutText', 'createToolLoadingState', 'buildOpenAiTools', 'stewardImplFileRead']);
 const needsPdf = { skip: python ? false : 'no Python with pdfplumber' };
 after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
@@ -45,7 +45,7 @@ test('file_read says which pages have no words, and gives the scan to the compon
   const call = folder({ 'scan.pdf': pdf('', '', ''), 'mixed.pdf': pdf('first', '', 'third', ''), 'words.pdf': pdf('one', 'two') });
   install();
   const scan = await call('file_read', { path: 'scan.pdf', as: 'text' });
-  assert.equal(scan.ok, true); assert.match(scan.hint || '', /^Pages 1-3 have no text/); assert.match(scan.hint, /not.*empty/); assert.match(scan.hint, /scan_read/); assert.match(scan.hint, /as:"image"/);
+  assert.equal(scan.ok, true); assert.match(scan.hint || '', /^Pages 1-3 have no text.*not the same as an empty document/); assert.match(scan.hint, /scan_read/); assert.match(scan.hint, /as:"image"/);
   assert.match((await call('file_read', { path: 'mixed.pdf', as: 'text' })).hint || '', /^Pages 2, 4 have no text/);
   assert.match((await call('file_read', { path: 'mixed.pdf', as: 'text', pageOffset: 2, pageLimit: 2 })).hint || '', /^Page 2 has no text/);
   assert.equal((await call('file_read', { path: 'words.pdf', as: 'text' })).hint, undefined, 'a document with words gets no advice');
@@ -59,7 +59,27 @@ test('without the component nobody is sent to it; a model without vision learns 
   install();
   for (const more of [SEES, BLIND]) assert.match((await read(more)).hint, /scan_read/);
   assert.doesNotMatch((await read({ ...BLIND, config: { toolbox: { disabled: ['scan-text'] } } })).hint, /scan_read/, 'switched off');
-  assert.equal((await call('file_read', { path: 'scan.pdf', as: 'image' })).hint, undefined, 'who asks for the picture has it');
+  for (const more of [{}, SEES]) assert.equal((await call('file_read', { path: 'scan.pdf', as: 'image' }, more)).hint, undefined, 'who asks for the picture has it');
+  assert.match((await call('file_read', { path: 'scan.pdf', as: 'image' }, BLIND)).hint || '', /^Page 1 has no text.*scan_read/, 'a model without vision never sees it');
+});
+
+test('a blank page among pages with words is named, and nobody is sent to the add-ons for it', needsPdf, async () => {
+  const call = folder({ 'report.pdf': pdf('one', 'two', '') });
+  const read = await call('file_read', { path: 'report.pdf', as: 'text' }, BLIND);
+  assert.match(read.hint || '', /^Page 3 has no text: scanned, drawn or blank\.$/);
+  install();
+  assert.match((await call('file_read', { path: 'report.pdf', as: 'text' }, BLIND)).hint, /If it is a scan, scan_read/);
+});
+
+test('the steward has no scan_read itself and learns that a thread has it', needsPdf, async () => {
+  folder({ 'scan.pdf': pdf('') });
+  const cwd = path.join(work, 'p' + n), config = { workspaces: [{ id: 'w', path: cwd, name: 'w', read: true }], stewardEnabledV1: true };
+  const read = (more, args = {}) => app.stewardImplFileRead({ path: path.join(cwd, 'scan.pdf'), ...args }, { session: { id: 'steward' }, sessionId: 'steward', ...more }, config);
+  const sees = await read(SEES), blind = await read(BLIND);
+  assert.equal(sees.ok, true, JSON.stringify(sees)); assert.match(sees.hint || '', /pictures? .*attached/); assert.doesNotMatch(sees.hint, /扫描件识字/);
+  assert.match(blind.hint, /扫描件识字/); assert.doesNotMatch(blind.hint, /attached/);
+  install();
+  for (const more of [SEES, BLIND]) { const { hint } = await read(more, { includeImages: false }); assert.match(hint, /a thread can .*scan_read/); assert.doesNotMatch(hint, /tool_search|as:"image"|attached/); }
 });
 
 test('file_search gives the scans it could not search to the component', needsPdf, async () => {
@@ -69,27 +89,45 @@ test('file_search gives the scans it could not search to the component', needsPd
   assert.match((await search(BLIND)).documentsHint, /扫描件识字/);
   install();
   const found = await search(SEES);
-  assert.equal(found.matches.length, 1); assert.match(found.documentsHint, /no_text_only_images.*scan_read/);
+  assert.equal(found.matches.length, 1); assert.match(found.documentsHint, /Most likely scans: 1 \(no_text_only_images\)\. scan_read/);
   const other = folder({ 'broken.docx': Buffer.from('no zip'), 'words.pdf': pdf('harborword') });
   assert.doesNotMatch((await other('file_search', { pattern: 'harborword' })).documentsHint, /scan_read/, 'a broken Word file is no scan');
 });
 
-test('only a page seen to its end counts as one without words', () => {
-  const without = (content, truncated = false) => app.pdfPagesWithoutText({ content, truncated });
-  assert.deepEqual(without('## Page 4\n\n\n## Page 5\nwords\n\n## Page 6\n  '), [4, 6]);
-  assert.deepEqual(without('## Page 1\n\n\n## Page 2\n', true), [1], 'the window ends inside page 2');
-  assert.deepEqual(without('rest of a page\n\n## Page 3\n'), [3]);
-  assert.deepEqual(without('## Page 1\n## Page 7\n## Page 9\n\n## Page 2\nwords'), [], 'words that look like the line of a page');
-  assert.deepEqual(without(''), []);
+test('a PDF whose pages are mostly scans was not searched completely; one blank page does not count', needsPdf, async () => {
+  const call = folder({ 'cover.pdf': pdf('harborword', '', '', ''), 'report.pdf': pdf('harborword', 'two', '') });
+  install();
+  const r = await call('file_search', { pattern: 'harborword' }, SEES);
+  assert.equal(r.matches.length, 2); assert.deepEqual(r.documentsNotSearched, [{ relativePath: 'cover.pdf', reason: 'most_pages_have_no_text', pages: '2-4' }]);
+  assert.match(r.documentsHint, /Most likely scans: 1 \(most_pages_have_no_text\)\. scan_read/);
 });
 
-// With privacy protection a page that is a picture is refused as text. The way out it names, as:"image", needs a model with vision.
-test('a scan refused under privacy protection names the component, too', async () => {
-  const refused = () => ({ ok: false, code: 'document_visual_required', hint: 'Use as:"image" to read selected pages through the protected image path.' }), ask = (read, more, file = 'C:/x/scan.pdf', args = {}) => app.sayPagesWithoutText(read, file, args, { config: {}, ...more });
-  assert.deepEqual(await ask(refused(), SEES), refused()); assert.match((await ask(refused(), BLIND)).hint, /^Use as:"image".*扫描件识字/);
+test('documents that nothing was tried with stand behind the ones that say why', needsPdf, async () => {
+  const call = folder(Object.fromEntries(Array.from({ length: 63 }, (_, i) => ['s' + String(i).padStart(2, '0') + '.pdf', pdf('')])));
+  const r = await call('file_search', { pattern: 'harborword' }, SEES);
+  assert.equal(r.documentsNotSearchedCount, 63); assert.ok(r.documentsNotSearched.slice(0, 10).every(row => row.reason === 'no_text_only_images'), JSON.stringify(r.documentsNotSearched.slice(0, 3)));
+});
+
+test('only a page seen to its end counts as one without words', () => {
+  const without = (content, truncated = false) => app.pdfPagesWithoutText({ content, truncated });
+  assert.deepEqual(without('## Page 4\n\n\n## Page 5\nwords\n\n## Page 6\n  '), { empty: [4, 6], seen: 3 });
+  assert.deepEqual(without('## Page 1\n\n\n## Page 2\n', true).empty, [1], 'the window ends inside page 2');
+  assert.deepEqual(without('rest of a page\n\n## Page 3\n').empty, [3]);
+  assert.deepEqual(without('## Page 1\n## Page 7\n## Page 9\n\n## Page 2\nwords').empty, [], 'words that look like the line of a page');
+  assert.deepEqual(without(''), { empty: [], seen: 0 });
+});
+
+// With privacy protection the text reader refuses every page with something drawn on it: a scan, but also a line or a colour.
+// The way out it names, as:"image", needs a model with vision. A PDF with links or a signature field is refused, scan or not.
+test('a refused PDF names the component, too, and does not call every page a scan', async () => {
+  const drawn = () => ({ ok: false, code: 'document_visual_required', hint: 'Use as:"image" to read selected pages through the protected image path.' }), signed = () => ({ ok: false, code: 'document_hidden_content', found: ['form'], hint: 'Flatten it.' });
+  const ask = (read, more, file = 'C:/x/scan.pdf', args = {}) => app.sayPagesWithoutText(read, file, args, { config: {}, ...more });
+  assert.deepEqual(await ask(drawn(), SEES), drawn()); assert.deepEqual(await ask(signed(), BLIND), signed());
+  const blind = (await ask(drawn(), BLIND)).hint; assert.match(blind, /text copy.*扫描件识字/); assert.doesNotMatch(blind, /as:"image"/, 'pictures are no use to it');
   install();
-  assert.match((await ask(refused(), SEES)).hint, /^Use as:"image".*scan_read/);
-  const word = refused(); assert.equal(await ask(word, SEES, 'C:/x/a.docx'), word, 'the component reads no Word files');
+  assert.match((await ask(drawn(), SEES)).hint, /^Use as:"image".* If they are scans, scan_read/); assert.match((await ask(signed(), SEES)).hint, /^Flatten it\. If its pages are scans, scan_read/);
+  const read = (await ask(drawn(), BLIND)).hint; assert.match(read, /scan_read.*can be wrong/); assert.doesNotMatch(read, /as:"image"|扫描件识字/);
+  const word = drawn(); assert.equal(await ask(word, SEES, 'C:/x/a.docx'), word, 'the component reads no Word files');
   const locked = { ok: false, code: 'document_encrypted', hint: 'x' }; assert.equal(await ask(locked, SEES), locked);
 });
 

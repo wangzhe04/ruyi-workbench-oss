@@ -1580,7 +1580,8 @@ function stewardEyesPage(ctx) {
 // 没缩时不传 —— 处理器用今日的标准页,逐字不变。
 function stewardFileReadPageCtx(ctx) {
   const page = stewardEyesPage(ctx);
-  return page < STEWARD_EYES_CHARS ? { textReadMax: page } : {};
+  // steward:读到扫描件时的说明要照管家自己的情形写(看不看得到图;它没有 scan_read,线程才有)。
+  return { steward: { vision: !ctx?.provider || ctx.provider.vision === true }, ...(page < STEWARD_EYES_CHARS ? { textReadMax: page } : {}) };
 }
 function stewardFileReadArgs(args, ctx) {
   return { ...(args && args.offset != null ? {} : {

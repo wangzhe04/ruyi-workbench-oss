@@ -101889,7 +101889,7 @@ async function searchDocuments(documents, pattern, opts, signal) {
   const helper = path.join(externalRoot(), 'resources', 'native-file-read.py');
   const texts = await FileVisualIo.documentTexts(picked.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS);
   const tells = name => !['links', 'open-action', 'additional-actions'].includes(name);   // 这几样里没有人写的字
-  const read = [], partly = [], unread = documents.slice(SEARCH_DOCUMENTS_MAX).map(d => ({ relativePath: d.relativePath, reason: 'too_many_documents' }));
+  const read = [], partly = [], unread = [], late = documents.slice(SEARCH_DOCUMENTS_MAX).map(d => ({ relativePath: d.relativePath, reason: 'too_many_documents' }));
   for (const d of picked) {
     const got = texts.get(d.path);
     if (got && typeof got.text === 'string') {
@@ -101900,6 +101900,9 @@ async function searchDocuments(documents, pattern, opts, signal) {
       read.push({ ...d, text: got.text, body, headings: got.headings || [] });
       if (got.notRead?.length) partly.push({ relativePath: d.relativePath, notRead: got.notRead });
       if (got.partial) unread.push({ relativePath: d.relativePath, reason: 'only_the_first_part_was_read' });
+      // 封面有字、后面全是扫描页:有字的搜过了,大半份没有。只有几张空白页的普通文件不列。
+      const { empty, seen } = /\.pdf$/i.test(d.relativePath) ? pdfPagesWithoutText({ content: got.text, truncated: got.partial }) : { empty: [] };
+      if (empty.length * 2 > seen) unread.push({ relativePath: d.relativePath, reason: 'most_pages_have_no_text', pages: pageSpans(empty) });
     } else unread.push({ relativePath: d.relativePath, reason: got ? got.code : 'time_limit' });
   }
   const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || '');
@@ -101916,35 +101919,48 @@ async function searchDocuments(documents, pattern, opts, signal) {
     hit.document = /^## (?:word|ppt|xl)\/(?:diagrams|charts|drawings)\//.test(lines[at] || '') ? 'drawing' : at >= 0 && !/\.xml$/.test(lines[at]) ? lines[at].slice(3).replace(/ \(xl\/[^)]*\)$/, '') : heading ? String(lines[heading[0] - 1] || '').trim().slice(0, 120) : true;
   }
   // 只有链接、打开动作没读的排在后面:它们最多,也最不要紧。
-  return { results: scan.results, unread, partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)), searched: read.length, timedOut: scan.timedOut === true };
+  return { results: scan.results, unread: [...unread, ...late], partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)), searched: read.length, timedOut: scan.timedOut === true };
 }
 
-// 扫描件读得开,页上却没有字。装着组件「扫描件识字」就交给它;没装、模型又看不了图,就让它告诉用户有这么个组件;看得了图的自己看。
-const getsNoPictures = ctx => !!ctx?.provider && ctx.provider.vision !== true;
-async function scanAdvice(ctx) {
+// 扫描件读得开,页上却没有字。装着组件「扫描件识字」就交给它(管家自己没有这个工具,线程有);没装、模型又看不了图,就让它告诉用户有这么个组件。
+const getsNoPictures = ctx => ctx?.steward ? !ctx.steward.vision : !!ctx?.provider && ctx.provider.vision !== true;
+const SCAN_COMPONENT_MISSING = ' You get no pictures here. Tell the user that the optional component 扫描件识字 (Scan text) reads scans on this computer: 设置 → 工具与集成 → 扩展组件 (Settings → Tools & integrations → Add-on components).';
+async function scanReader(ctx) {
   const config = ctx?.config || await readConfig().catch(() => null);
-  if (enabledToolboxComponents(config || {}).some(c => c.kind === 'mcp' && c.id === 'scan-text')) return ' scan_read (component scan-text) reads the words off such pages on this computer: give it full paths; tool_search finds it.';
-  return getsNoPictures(ctx) ? ' You get no pictures here. Tell the user that the optional component 扫描件识字 (Scan text) reads scans on this computer: 设置 → 工具与集成 → 扩展组件 (Settings → Tools & integrations → Add-ons).' : '';
+  if (!enabledToolboxComponents(config || {}).some(c => c.kind === 'mcp' && c.id === 'scan-text')) return '';
+  return ctx?.steward ? 'a thread can read them with its tool scan_read.' : 'scan_read (component scan-text) reads the words off the page on this computer: give it full paths; tool_search finds it.';
 }
 // 读取器给每页一行「## Page 3」。下面一个字没有的就是这种页;窗口从中间截断时,最后一页没看全,不算。
 function pdfPagesWithoutText(read) {
   const empty = [];
-  let page = 0, words = true;
+  let page = 0, words = true, seen = 0;
   for (const line of String(read.content || '').split('\n')) {
     const next = Number(/^## Page (\d+)$/.exec(line)?.[1]);
-    if (next && (!page || next === page + 1)) { if (!words) empty.push(page); page = next; words = false; } else if (/\S/.test(line)) words = true;
+    if (next && (!page || next === page + 1)) { if (!words) empty.push(page); page = next; words = false; seen += 1; } else if (/\S/.test(line)) words = true;
   }
   if (!words && !read.truncated) empty.push(page);
-  return empty;
+  return { empty, seen };
 }
+const pageSpans = pages => pages.filter(n => !pages.includes(n - 1)).map(first => { let last = first; while (pages.includes(last + 1)) last += 1; return first === last ? String(first) : first + '-' + last; }).join(', ');
 async function sayPagesWithoutText(read, file, args, ctx) {
-  if (!read || args.as === 'image' || !/\.pdf$/i.test(file)) return read;   // 点名要图的已经拿到了图
-  if (read.code === 'document_visual_required') return { ...read, hint: read.hint + await scanAdvice(ctx) };
-  const pages = read.ok ? pdfPagesWithoutText(read) : [];
-  if (!pages.length) return read;
-  const spans = pages.filter(n => !pages.includes(n - 1)).map(first => { let last = first; while (pages.includes(last + 1)) last += 1; return first === last ? String(first) : first + '-' + last; }).join(', ');
-  const pictures = getsNoPictures(ctx) ? '' : pages.every(n => read.images?.some(image => image.name === `page-${n}.png`)) ? ' Their pictures are attached.' : ' as:"image" shows them.';
-  return { ...read, hint: (pages.length > 1 ? `Pages ${spans} have` : `Page ${spans} has`) + ' no text: scanned, drawn or blank. That does not make the document empty.' + pictures + await scanAdvice(ctx) };
+  const blind = getsNoPictures(ctx);
+  if (!read || args.as === 'image' && !blind || !/\.pdf$/i.test(file)) return read;   // 点名要图、也看得到图的,已经拿到了
+  const drawn = read.code === 'document_visual_required';   // 不只是扫描件:页上画了一条线、有颜色的字也这样
+  if (drawn && blind) {
+    const reader = await scanReader(ctx);
+    return { ...read, hint: 'Something on these pages is drawn (a scan, a picture, a line, a colour), and the protected text reader takes only plain text. A text copy (.txt) can be read.'
+      + (reader ? ' Or ' + reader + ' It reads pages as pictures: figures and names can be wrong.' : SCAN_COMPONENT_MISSING) };
+  }
+  if (drawn || read.code === 'document_hidden_content') {
+    const reader = await scanReader(ctx);
+    return reader ? { ...read, hint: read.hint + (drawn ? ' If they are scans, ' : ' If its pages are scans, ') + reader } : read;
+  }
+  const { empty, seen } = read.ok ? pdfPagesWithoutText(read) : { empty: [] };
+  if (!empty.length) return read;
+  const many = empty.length > 1, reader = await scanReader(ctx);
+  const pictures = blind ? '' : empty.every(n => read.images?.some(image => image.name === `page-${n}.png`)) ? (many ? ' Their pictures are attached.' : ' Its picture is attached.') : ctx?.steward ? '' : ` as:"image" shows ${many ? 'them' : 'it'}.`;
+  return { ...read, hint: `${many ? 'Pages' : 'Page'} ${pageSpans(empty)} ${many ? 'have' : 'has'} no text: scanned, drawn or blank` + (empty.length === seen ? ', which is not the same as an empty document.' : '.') + pictures
+    + (reader ? (many ? ' If they are scans, ' : ' If it is a scan, ') + reader : blind && empty.length * 2 > seen ? SCAN_COMPONENT_MISSING : '') };   // 一份普通文件里的一张空白页,不值得叫人去装组件
 }
 
 async function checkpointListResult(sessionId, args) {
@@ -104238,8 +104254,9 @@ const FILE_TOOL_HANDLERS = {
         if (unread.length) {
           resp.documentsNotSearched = unread.slice(0, 20); resp.documentsNotSearchedCount = unread.length;
           resp.documentsHint = 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF; it refuses most rows that have notRead). Searching again goes on where the time ran out.';
-          const advice = unread.some(row => row.reason === 'no_text_only_images') && await scanAdvice(ctx);
-          if (advice) resp.documentsHint += ' Rows with no_text_only_images are most likely scans.' + advice;
+          const scans = unread.filter(row => ['no_text_only_images', 'most_pages_have_no_text'].includes(row.reason) || row.reason === 'no_text' && /\.pdf$/i.test(row.relativePath));
+          const reader = scans.length ? await scanReader(ctx) : '';
+          if (reader || scans.length && getsNoPictures(ctx)) resp.documentsHint += ` Most likely scans: ${scans.length} (${[...new Set(scans.map(row => row.reason))].join(', ')}).` + (reader ? ' ' + reader : SCAN_COMPONENT_MISSING);
         }
       }
       if (Array.isArray(matches) && !matches.length && /\n|(?:^|[^\\])(?:\\\\)*\\n/.test(String(args.pattern || ''))) resp.patternNote = '逐行匹配:含换行的模式不会命中。先搜其中一行,再用 file_read 看上下文。';
@@ -124169,7 +124186,8 @@ function stewardEyesPage(ctx) {
 // 没缩时不传 —— 处理器用今日的标准页,逐字不变。
 function stewardFileReadPageCtx(ctx) {
   const page = stewardEyesPage(ctx);
-  return page < STEWARD_EYES_CHARS ? { textReadMax: page } : {};
+  // steward:读到扫描件时的说明要照管家自己的情形写(看不看得到图;它没有 scan_read,线程才有)。
+  return { steward: { vision: !ctx?.provider || ctx.provider.vision === true }, ...(page < STEWARD_EYES_CHARS ? { textReadMax: page } : {}) };
 }
 function stewardFileReadArgs(args, ctx) {
   return { ...(args && args.offset != null ? {} : {
