@@ -564,6 +564,20 @@ function bumpMissionChangeSeq(sessionId, payload = {}) {
   w.then(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); }, () => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
   return w;
 }
+// 正文正被别的程序占着时整份存不上,头却写得了:只把「不再自动推进」写进头(06e 驱动器收手)。和上面同一条写链;写不了就算了。
+function disarmMissionInHead(sessionId) {
+  const sid = String(sessionId || ''), prev = sessionWriteChains.get(sid) || Promise.resolve();
+  const w = prev.catch(() => {}).then(async () => {
+    const head = JSON.parse(await readSessionHeadText(sid));
+    if (head?.mission?.autoMode !== 'until-done') return false;
+    head.mission.autoMode = 'supervised'; head.mission.updatedAt = nowIso();
+    bumpSessionDiskWriteSeq(sid);
+    await writeSessionHead(sid, JSON.stringify(head, null, 2));
+    return true;
+  }).catch(() => false);
+  sessionWriteChains.set(sid, w);
+  return w.finally(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
+}
 
 // ── 116-2b:停滞/预算信号的【写入端频控】────────────────────────────────────────────────────
 // 为什么频控放在写入端而不是读取端(收件箱):loop_recovery 每纠偏一次就是一条信号,一个卡住的

@@ -17926,6 +17926,20 @@ function bumpMissionChangeSeq(sessionId, payload = {}) {
   w.then(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); }, () => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
   return w;
 }
+// 正文正被别的程序占着时整份存不上,头却写得了:只把「不再自动推进」写进头(06e 驱动器收手)。和上面同一条写链;写不了就算了。
+function disarmMissionInHead(sessionId) {
+  const sid = String(sessionId || ''), prev = sessionWriteChains.get(sid) || Promise.resolve();
+  const w = prev.catch(() => {}).then(async () => {
+    const head = JSON.parse(await readSessionHeadText(sid));
+    if (head?.mission?.autoMode !== 'until-done') return false;
+    head.mission.autoMode = 'supervised'; head.mission.updatedAt = nowIso();
+    bumpSessionDiskWriteSeq(sid);
+    await writeSessionHead(sid, JSON.stringify(head, null, 2));
+    return true;
+  }).catch(() => false);
+  sessionWriteChains.set(sid, w);
+  return w.finally(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
+}
 
 // ── 116-2b:停滞/预算信号的【写入端频控】────────────────────────────────────────────────────
 // 为什么频控放在写入端而不是读取端(收件箱):loop_recovery 每纠偏一次就是一条信号,一个卡住的
@@ -69216,7 +69230,7 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
     // 配置/鉴权失败无法通过原样重发推进。与主动停止共用归属和撤回检查，保留已有进度和预算。
     // 回答没存进对话的那一回合(10b)也停:页面刚说了它没存上,不能自己又往下做。
     const unsaved = result?.errorClass === 'may_have_executed:answer_not_saved';
-    const blocked = alive && result?.ok === false && (unsaved || result.errorClass === 'provider_misconfigured') && !allDone();
+    const blocked = alive && result?.ok === false && (unsaved || result.errorClass === 'provider_misconfigured' && !allDone());
     if (!alive || blocked) {
       // hunt2-steward ⑤:收手时把 autoMode 从 until-done 降成 supervised(与预算耗尽/停滞两条出口同一个落点)。
       // 修前原样返回,账本上还写着 until-done,而再也没有驱动器在跑 —— 线程五态按 autoMode 判「在跑」,
@@ -69227,7 +69241,8 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
       const owned = typeof ownsSession === 'function' ? ownsSession() : true;
       if (owned && !result?.superseded && !sessionObjectIsStale(session)) {
         m.autoMode = 'supervised'; m.updatedAt = nowIso();
-        await saveSession(session).catch(() => {});
+        // 正文还被占着时整份存不上,而会话头写得了:至少把「不再自动推进」写进去,不然线程会一直显示在跑,「继续」也按不了。
+        await saveSession(session).catch(() => disarmMissionInHead(session.id));
         logEvent({ kind: 'mission_driver_stopped', sessionId: session.id, reason: blocked ? result.errorClass : 'not_alive' });
         if (blocked) {
           const reason = unsaved ? (getPromptPack(config?.locale) === PROMPT_EN
@@ -78827,7 +78842,7 @@ function deriveNodeOutputs(node) {
   // 产物:续点里写族工具动过的引用(argsPreview 已扁平化;honest 引用而非强解析路径)。
   const cont = node.continuation;
   node.artifacts = (cont && Array.isArray(cont.steps))
-    ? [...(cont.earlier || []), ...cont.steps].filter(s => s && NODE_WRITE_FAMILY.has(s.tool)).map(s => ({ tool: s.tool, ref: String(s.argsPreview || s.argsHash || '').slice(0, 120) })).slice(0, 20)
+    ? [...cont.steps, ...(cont.earlier || []).filter(s => s?.ok !== false)].filter(s => s && NODE_WRITE_FAMILY.has(s.tool)).map(s => ({ tool: s.tool, ref: String(s.argsPreview || s.argsHash || '').slice(0, 120) })).slice(0, 20)
     : [];
 }
 // R1(13-r1-evidence-graph.md): evidence 索引与 claim 引用校验。把节点 continuation.steps 升级为可校验证据

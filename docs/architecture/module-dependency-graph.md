@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 194 | 5829 | 5605 | 1240 | 74 | 0 | 1 |
+| 194 | 5830 | 5606 | 1240 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -57,7 +57,7 @@
 | 39 | `02d-session-overrides.js` | foundation | 15 | 3 | 1 |
 | 40 | `02e-session-engine-route.js` | foundation | 4 | 1 | 1 |
 | 41 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |
-| 42 | `02-session-store.js` | foundation | 507 | 105 | 23 |
+| 42 | `02-session-store.js` | foundation | 508 | 105 | 23 |
 | 43 | `03-bridge-guard.js` | foundation | 149 | 48 | 8 |
 | 44 | `03a-privacy-gateway.js` | foundation | 1 | 2 | 2 |
 | 45 | `03aa-thread-workspace.js` | unclassified | 1 | 1 | 1 |
@@ -117,7 +117,7 @@
 | 99 | `06i-steward-core.js` | engine | 241 | 2 | 2 |
 | 100 | `06d-memory-domain.js` | engine | 236 | 62 | 14 |
 | 101 | `06hc-memory-semantic.js` | unclassified | 6 | 29 | 7 |
-| 102 | `06e-mission-domain.js` | engine | 3 | 14 | 5 |
+| 102 | `06e-mission-domain.js` | engine | 3 | 15 | 5 |
 | 103 | `06f-autonomy-grants.js` | engine | 25 | 12 | 5 |
 | 104 | `06g-resource-leases.js` | engine | 56 | 15 | 5 |
 | 105 | `06ga-shared-resources.js` | unclassified | 0 | 16 | 3 |
@@ -541,7 +541,7 @@
 | `06d-memory-domain.js` | `06h-retrieval-index.js` | backward | `createRetrievalCorpusCache`, `rankRetrievalCorpus`, `reciprocalRankFusion` |
 | `06d-memory-domain.js` | `12-tool-dispatch.js` | forward | `firstParaDesc`, `parseFrontmatter` |
 | `06e-mission-domain.js` | `00-boot.js` | backward | `neutralizeFenceTag`, `nowIso` |
-| `06e-mission-domain.js` | `02-session-store.js` | backward | `MISSION_MAX_TEXT`, `MISSION_STALL_LIMIT`, `evaluateMissionCheck`, `maybeFinalizeMission`, `missionProgressDigest`, `recordMissionCheckResult`, `saveSession`, `sessionObjectIsStale` |
+| `06e-mission-domain.js` | `02-session-store.js` | backward | `MISSION_MAX_TEXT`, `MISSION_STALL_LIMIT`, `disarmMissionInHead`, `evaluateMissionCheck`, `maybeFinalizeMission`, `missionProgressDigest`, `recordMissionCheckResult`, `saveSession`, `sessionObjectIsStale` |
 | `06e-mission-domain.js` | `03-bridge-guard.js` | backward | `normalizeCwd` |
 | `06e-mission-domain.js` | `04-permission-runtime.js` | backward | `logEvent` |
 | `06e-mission-domain.js` | `06b-prompt-registry.js` | backward | `PROMPT_EN`, `getPromptPack` |

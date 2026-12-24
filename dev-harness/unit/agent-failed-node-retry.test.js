@@ -182,6 +182,13 @@ test('the next round of a loop is a new job, not a repeat', async t => {
   await h.start();
   assert.deepEqual(h.sent, ['round.txt', 'round.txt']); assert.doesNotMatch(h.told[1], /不要重复执行/);
 });
+test('what an earlier attempt wrote stays in the result, behind what this one wrote', () => {
+  const { deriveNodeOutputs } = loadServerInternals(['deriveNodeOutputs']);
+  const wrote = (name, more) => ({ tool: 'file_write', argsPreview: name, ok: true, ...more });
+  const node = { result: 'done', continuation: { attemptId: 2, steps: [wrote('now.txt')], earlier: [wrote('refused.txt', { ok: false }), ...Array.from({ length: 25 }, (_, i) => wrote(i + '.txt'))] } };
+  deriveNodeOutputs(node);
+  assert.deepEqual([node.artifacts.length, node.artifacts[0].ref, node.artifacts[1].ref, node.artifacts.some(row => row.ref === 'refused.txt')], [20, 'now.txt', '0.txt', false]);
+});
 test('many looks do not push the one step that matters off the list', () => {
   const { recordNodeContinuation, nodeResumeNote, nodeToolOnlyLooks } = loadServerInternals(['recordNodeContinuation', 'nodeResumeNote', 'nodeToolOnlyLooks']);
   const node = { attempts: 1 }, call = (id, name, input) => { recordNodeContinuation(node, { type: 'tool_use', id, name, input }, nodeToolOnlyLooks(name)); recordNodeContinuation(node, { type: 'tool_result', id, content: { ok: true } }); };

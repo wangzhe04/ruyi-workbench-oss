@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5829,
-    "requiredSymbols": 5605,
+    "providedSymbols": 5830,
+    "requiredSymbols": 5606,
     "edges": 1240,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -2260,6 +2260,7 @@
         "demoteSessionBodyRecord",
         "detectDanglingTurn",
         "dirSize",
+        "disarmMissionInHead",
         "dropInterventionSessionState",
         "dropSessionBodyState",
         "dropSessionNotesFrom",
@@ -11047,6 +11048,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "disarmMissionInHead",
           "kinds": [
             "call"
           ]
@@ -50338,6 +50346,7 @@
       "symbols": [
         "MISSION_MAX_TEXT",
         "MISSION_STALL_LIMIT",
+        "disarmMissionInHead",
         "evaluateMissionCheck",
         "maybeFinalizeMission",
         "missionProgressDigest",

@@ -223,6 +223,7 @@ test('a task that goes on by itself stops there', async () => {
     const turn = await engines.run('provider', { session, atGate: async id => { lock = held(id, 0); } });
     const last = turn.events.filter(e => e.type === 'mission').at(-1);
     assert.deepEqual([of(turn, 'event result').length, last?.state, last?.mission.autoMode], [1, 'stuck', 'supervised']); assert.match(last.reason, /没能存进对话/);
+    assert.equal(turn.session.mission.autoMode, 'supervised', 'on the disk too, or it would stand as running for good');
   } finally { lock?.release(); app.__eval('SESSION_HELD.patienceMs = 12000'); }
 });
 
