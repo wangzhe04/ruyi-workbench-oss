@@ -24,15 +24,17 @@ function register(on = true) {
 let count = 0;
 async function thread() { const cwd = path.join(projects, 'p' + ++count); fs.mkdirSync(cwd); const session = await app.createSession({ title: 't', cwd }); return { session, sessionId: session.id, turnSeq: 1, config, workingDir: cwd, canPoll: () => true }; }
 // The component answers; the workbench writes the record of the project, as in every real thread.
-async function deliver(ctx, { state = 'done', change = () => ({}) } = {}) {
+const ask = (ctx, toolName, args) => app.RuyiHyperLink.call(app.mcpClients.get('toolbox-scans'), { serverId: 'toolbox-scans', toolName }, args, ctx);
+async function deliver(ctx, { state = 'done', change = () => ({}), submit = true } = {}) {
   const id = crypto.randomBytes(16).toString('hex'), folder = path.join(studio, 'jobs', id, 'text'), file = path.join(folder, 'searchable.pdf'); fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(file, pdf); fs.writeFileSync(path.join(folder, 'text.json'), '{"words":"not in the record"}'); fs.writeFileSync(path.join(studio, 'jobs', id, 'job.json'), '{"path":"D:/private.pdf"}');
   const artifact = { role: 'copy', type: 'document.pdf', path: `jobs/${id}/text/searchable.pdf`, bytes: pdf.length, sha256: sha(pdf), ...change(id, file) };
   const answer = { ok: true, id, state, rlink: { schema: 'ruyi.hyperlink.v1', profile: 'scans', artifacts: [artifact], checks: [{ name: 'artifact_integrity', status: 'passed' }] } };
   if (state !== 'done') delete answer.rlink;
-  app.mcpClients.set('toolbox-scans', { id: 'toolbox-scans', tools: ['scan_read', 'scan_status', 'scan_cancel'].map(name => ({ name, inputSchema: { type: 'object', properties: {} } })), callTool: async () => structuredClone(answer) });
+  app.mcpClients.set('toolbox-scans', { id: 'toolbox-scans', tools: ['scan_read', 'scan_status', 'scan_cancel'].map(name => ({ name, inputSchema: { type: 'object', properties: {} } })), callTool: async name => structuredClone(name === 'scan_read' ? { ok: true, id, state: 'running' } : answer) });
   app.mcpClientFingerprints.set('toolbox-scans', app.mcpEntryFingerprint(app.resolveExternalMcpServers(config).find(e => e.id === 'toolbox-scans')));
-  await app.RuyiHyperLink.call(app.mcpClients.get('toolbox-scans'), { serverId: 'toolbox-scans', toolName: 'scan_status' }, { id }, ctx);
+  if (submit) await ask(ctx, 'scan_read', { rlinkWait: 0 });
+  await ask(ctx, 'scan_status', { id });
   return { id, folder, file };
 }
 beforeEach(() => { app.mcpClients.clear(); app.mcpClientFingerprints.clear(); register(); });
@@ -58,11 +60,16 @@ test('copying is all: reading, listing, searching, moving, deleting and writing 
 });
 test('other files of the job are not in the record', async () => {
   const ctx = await thread(), { id, folder } = await deliver(ctx);
+  fs.writeFileSync(path.join(folder, 'same.pdf'), pdf); await refused(ctx, path.join(folder, 'same.pdf'), 'the same bytes under another name');
   await refused(ctx, path.join(folder, 'text.json'), 'a file beside it'); await refused(ctx, path.join(studio, 'jobs', id, 'job.json'), 'the request');
 });
 test('a file of another project', async () => {
   const mine = await thread(), other = await thread(), { file } = await deliver(other);
   await refused(mine, file, 'no record here'); assert.equal((await copy(other, file)).ok, true);
+  // Whoever knows the id can ask how the job goes, and the answer leaves a record. It opens nothing.
+  const { id, file: second } = await deliver(other);
+  for (const more of [{}, { restricted: true }]) { const asking = { ...await thread(), ...more }; assert.equal((await ask(asking, 'scan_status', { id })).state, 'done'); await refused(asking, second, 'only asked for ' + JSON.stringify(more)); }
+  assert.equal((await copy(other, second, 'second.pdf')).ok, true);
 });
 test('a file that was changed after the delivery, with the same size or another', async () => {
   for (const [why, bytes] of [['same size', Buffer.from(pdf.toString().replace('copy', 'COPY'))], ['longer', Buffer.concat([pdf, Buffer.from('!')])]]) { const ctx = await thread(), { file } = await deliver(ctx); fs.writeFileSync(file, bytes); await refused(ctx, file, why); }
@@ -85,6 +92,12 @@ test('a record without a digest or without a size proves nothing', async () => {
 });
 test('a job that was not delivered', async () => {
   for (const state of ['running', 'failed', 'cancelled']) { const ctx = await thread(), { file } = await deliver(ctx, { state }); await refused(ctx, file, state); }
+});
+test('several files in one call, and a component under privacy protection', async () => {
+  const ctx = await thread(), { file } = await deliver(ctx), r = await app.toolCall('file_copy', { items: [{ from: file, to: path.join(ctx.workingDir, 'a.pdf') }] }, ctx);
+  assert.equal(r.ok, false); assert.deepEqual(fs.readdirSync(ctx.workingDir), []);
+  for (const more of [{ privacyModeV1: 'strict' }, { workDataEncryptionV1: true }]) assert.equal(await app.RuyiHyperLink.deliveredFile(file, ctx, { ...config, ...more }), '', JSON.stringify(more));
+  assert.equal(await app.RuyiHyperLink.deliveredFile(file, ctx, config), sha(pdf));
 });
 test('a component that is switched off or no longer installed', async () => {
   const ctx = await thread(), { file } = await deliver(ctx);

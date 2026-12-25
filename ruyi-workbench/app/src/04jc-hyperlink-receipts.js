@@ -278,6 +278,7 @@ const HyperLinkReceipts=(()=>{
           old.queue?.lane === item.queue?.lane && old.queue?.ahead === item.queue?.ahead) return old;
       // Only the submission names the operation. A later answer about the same unfinished job does not.
       if (old?.operation && !item.operation) item.operation = old.operation;
+      if (old?.ownJob) item.ownJob = true;   // nor whether it was submitted from this project
       item.created = old?.created || Date.now();
       item.updated = Date.now();
       item = { ...fitting(module, item), ...(digest ? { digest } : {}) };

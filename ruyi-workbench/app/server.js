@@ -42345,6 +42345,7 @@ const HyperLinkReceipts=(()=>{
           old.queue?.lane === item.queue?.lane && old.queue?.ahead === item.queue?.ahead) return old;
       // Only the submission names the operation. A later answer about the same unfinished job does not.
       if (old?.operation && !item.operation) item.operation = old.operation;
+      if (old?.ownJob) item.ownJob = true;   // nor whether it was submitted from this project
       item.created = old?.created || Date.now();
       item.updated = Date.now();
       item = { ...fitting(module, item), ...(digest ? { digest } : {}) };
@@ -48075,6 +48076,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (link) {
       row = { ...compact(module, link, base.run, base.identity), jobId: base.jobId, legacy: !!link.legacy };
       if (toolRow(link.operation)?.role === 'submit') row.operation = link.operation;
+      if (base.ownJob) row.ownJob = true;
       module.finish(row, link, {name,args,id:base.jobId,result,part});
     } else {
       const state = changedFiles || done ? 'invalid' :
@@ -48101,7 +48103,7 @@ Object.assign(RuyiHyperLink, (() => {
       const identity = await studio.identityOf(dir, id), run = short(identity + '/' + id + (part?.suffix || ''));
       if (lost) return await forgotten(module, dir, { schema, identity, profile: module.id, run, jobId: id });
       const queue = queueOf(module, answer), stage = ['running','cancelling'].includes(answer.state) ? stageOf(module, answer, queue) : undefined;
-      const said = readAnswer(module, answer, { schema, identity, profile: module.id, run, jobId: id, ...(spec.role === 'submit' ? { operation: name } : {}) }, {toolRow,name,args,part,stage,queue});
+      const said = readAnswer(module, answer, { schema, identity, profile: module.id, run, jobId: id, ...(spec.role === 'submit' ? { operation: name, ownJob: true } : {}) }, {toolRow,name,args,part,stage,queue});
       const {row,done} = said;
       if (said.wrongScope || row.state === 'unknown') return;
       // Nothing proves that a job failed. It may end a record that is still open, and never one with a delivery. A module
@@ -48579,7 +48581,7 @@ Object.assign(RuyiHyperLink, (() => {
         return kept.reduced && kept.state === row.state ? inFull(row, kept) : kept;
       } catch { return { ...row, recorded: false }; }
     };
-    const base = id => ({ schema, identity: ownerOf(id), profile: module.id, run: runFor(id), jobId: id, ...(submits ? { operation: name } : {}) });
+    const base = id => ({ schema, identity: ownerOf(id), profile: module.id, run: runFor(id), jobId: id, ...(submits ? { operation: name, ownJob: true } : {}) });
     const resume = (id, extra) => { const t = toolRow(statusTool); return { tool: statusTool, id, rlinkWait: 120, ...extra, ...(t.id !== 'id' ? { arguments: { [t.id]: id, rlinkWait: 120 } } : {}) }; };
     // The configuration may change during a long model operation. Recheck
     // both the tool grant and the launch details at every result boundary.
@@ -49362,22 +49364,23 @@ Object.assign(RuyiHyperLink, (() => {
     } catch { return false; }
   }
   // The source of a file_copy: one file that an installed component delivered to this project. The record has to name this
-  // very file, and it still has to be what was delivered. Returns its digest, for a second look at the copy; '' for all else.
+  // very file, and it still has to be what was delivered. The job has to have been submitted from here (ownJob): anybody who
+  // knows an id can ask for its state, and that writes a record as well. Returns the digest, for a second look at the copy.
   async function deliveredFile(real, ctx, config) {
     try {
-      if (!enabled(config)) return '';
+      if (!enabled(config) || config.workDataEncryptionV1) return '';
       const open=access(config,ctx);
       for (const {module,studio,entry} of open.rows.values()) {
         const root=entry && studio?.root && await fsp.realpath(studio.root).catch(()=>'');
         const name=root ? path.relative(root,real).split(path.sep).join('/') : '', id=name.split('/')[1];
         if (!name || name.startsWith('..') || path.isAbsolute(name) || !module.path(name) || !module.jobId(id)) continue;
-        for (const row of await studio.records(await project(ctx),id)) for (const a of delivered(row) && open.visible(row) && row.artifacts || []) {
+        for (const row of await studio.records(await project(ctx),id)) for (const a of row.ownJob===true && delivered(row) && open.visible(row) && row.artifacts || []) {
           if (a.path!==name || !digestPattern.test(a.sha256)) continue;
           const at=await HyperLinkFiles.inStudio(root,name);
           if (at && at.st.size===a.bytes && (await HyperLinkFiles.digest(at.file,ctx?.signal)).sha256===a.sha256) return a.sha256;
         }
       }
-    } catch { /* nothing that this project was given */ }
+    } catch (error) { if (ctx?.signal?.aborted) throw error; /* otherwise: nothing that this project was given */ }
     return '';
   }
   // The records of a project folder that was renamed or moved, for a thread that still names it. Never made new.
