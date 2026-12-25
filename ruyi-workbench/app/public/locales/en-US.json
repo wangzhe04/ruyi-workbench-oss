@@ -7938,6 +7938,7 @@
   ,"memory.folder.keepBoth": "Keep both"
   ,"memory.folder.keepOurs": "Keep the one from here"
   ,"memory.folder.keepTheirs": "Keep the one from “{{name}}”"
+  ,"memory.folder.movedSaveAgain": "This folder uses the notes of “{{name}}” now, so nothing was saved yet. Press save again to put the note there."
   ,"memory.folder.threadChanged": "Another thread is open by now, so nothing was changed. Go back to that thread and ask again."
   ,"memory.folder.merged": "Put together: {{count}} moved to “{{name}}”"
   ,"memory.folder.notedHere": "{{count}} memories were saved in this folder."

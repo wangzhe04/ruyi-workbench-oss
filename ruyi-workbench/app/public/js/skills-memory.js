@@ -2,7 +2,7 @@
 
 // EC-D：技能、命令、Playbook 与记忆库领域。
 import { state } from './state.js';
-import { api } from './net.js';
+import { api, apiErrorInfo } from './net.js';
 import { $, el, escapeHtml, autoGrow, toast } from './util.js';
 import { icon } from './icons.js';
 import { t, tCount } from './i18n.js';
@@ -36,6 +36,15 @@ function dropMemoryCards(proposalId) {
   for (const card of document.querySelectorAll('.memory-proposal-card')) if (card.dataset.proposalId === String(proposalId)) { card.classList.add('settled'); setTimeout(() => card.remove(), 160); }
 }
 const memoryListUrl = cwd => '/api/memory?cwd=' + encodeURIComponent(cwd || '') + '&sessionId=' + encodeURIComponent(state.currentSession?.id || '');
+// A change that was refused because the folder uses another project by now: the list behind is read again. For a new note (`at` says
+// which folder its window is for) the window then means that project, so the next "save" puts it there; the answer says so.
+async function memoryFolderMovedNow(error, at, shown, reload) {
+  if (apiErrorInfo(error).code !== 'memory.folder_moved') return '';
+  const now = at && await api('/api/memory/folder?' + new URLSearchParams(at)).catch(() => null);
+  if (now?.project?.key) shown.projectKey = now.project.key;
+  await reload();
+  return now?.project?.key ? t('memory.folder.movedSaveAgain', { name: now.project.label }) : '';
+}
 export function createSkillsMemoryDomain({
   apiErrText = error => String(error && error.message || error || ''),
   currentWorkspace = () => '',
@@ -907,7 +916,7 @@ async function updateMemoryMetadata(memory, patch, button) {
     const result = await api('/api/memory/metadata', { method: 'POST', body: JSON.stringify({ id: memory.id, scope: memory.scope, patch, ...shownProject(memory.scope), cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
     if (!result || !result.ok) throw new Error(apiErrText(result && result.error) || t('common.unknownError'));
     await refreshMemoryViews();
-  } catch (error) { toast(t('memory.toolbox.updateFailed', { err: apiErrText(error) }), 'err'); if (button) button.disabled = false; }
+  } catch (error) { toast(t('memory.toolbox.updateFailed', { err: apiErrText(error) }), 'err'); if (button) button.disabled = false; await memoryFolderMovedNow(error, null, null, refreshMemoryViews); }
 }
 function buildMemoryRow(m, enabled) {
   const key = m.scope + ':' + m.id;
@@ -1049,7 +1058,7 @@ async function deleteMemoryRow(m) {
     const r = await api('/api/memory/' + encodeURIComponent(m.id), { method: 'POST', headers: { 'x-http-method': 'DELETE' }, body: JSON.stringify({ scope: m.scope, ...shownProject(m.scope), cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
     if (!r || !r.ok) { toast(t("toast.deleteFail", { p1: apiErrText(r && r.error) || t('common.unknownError') }), 'err'); return; }
     toast(t("toast.memoryDeleted"), 'ok');
-  } catch (e) { toast(t("toast.deleteFail", { p1: apiErrText(e) }), 'err'); return; }
+  } catch (e) { toast(t("toast.deleteFail", { p1: apiErrText(e) }), 'err'); await memoryFolderMovedNow(e, null, null, refreshMemoryViews); return; }
   await refreshMemoryViews();
 }
 async function migrateGroupToCurrent(p) {
@@ -1462,7 +1471,7 @@ async function openMemoryEditModal(m) {
       editSettled = true;
       if (typeof full?._onProposalSaved === 'function') full._onProposalSaved();
       await refreshMemoryViews();
-    } catch (e) { toast(t("toast.saveFail", { p1: apiErrText(e) }), 'err'); restoreSave(); }
+    } catch (e) { toast(await memoryFolderMovedNow(e, editing ? null : at, shown, refreshMemoryViews) || t("toast.saveFail", { p1: apiErrText(e) }), 'err'); restoreSave(); }
   };
 }
 

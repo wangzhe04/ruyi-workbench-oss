@@ -318,3 +318,34 @@ test('an earlier name stays past when another folder later moves the notes that 
   const second = path.join(at, 'A_1'); fs.renameSync(first, second); await ids(second); await yes(second, 'separate'); await yes(other, 'merge', { project: key(far) });
   const third = path.join(at, 'A_2'); fs.renameSync(second, third); restart(); assert.deepEqual(await ids(third), []);
 });
+const rename = (from, name) => { const to = path.join(at, name); fs.renameSync(from, to); return to; };
+test('an address the folder stands at again is not past: its notes follow the next renaming', async () => {
+  for (const settled of ['with notes', 'empty']) {
+    let here = folder('A'); if (settled === 'with notes') await save(here, 'alt'); else { await save(here, 'weg'); await api.deleteMemory('weg', 'project', here); } await ids(here);
+    here = rename(here, 'B'); await ids(here); if (settled === 'with notes') await yes(here, 'separate'); else await yes(here, 'fresh');
+    here = rename(here, 'A'); await save(here, 'neu'); const mine = await ids(here); here = rename(here, 'C'); restart(); assert.deepEqual(await ids(here), mine, settled);
+    fs.rmSync(here, { recursive: true }); fs.rmSync(api.paths.memory, { recursive: true }); restart();
+  }
+});
+test('what the person declined at an address the folder returned to is not taken by itself later', async () => {
+  let here = folder('A'); await save(here, 'alt'); await ids(here); here = rename(here, 'B'); await ids(here); await yes(here, 'separate'); await save(here, 'bei-b');
+  here = rename(here, 'A'); await api.describeMemoryFolder(here); await yes(here, 'dismiss'); here = rename(here, 'C'); restart(); assert.deepEqual(await ids(here), []);
+});
+test('an address that still leads to the folder is not past', async t => {
+  const real = folder('A'), link = path.join(at, 'J'); await save(real, 'alt'); await ids(real); try { fs.symlinkSync(real, link, 'junction'); } catch { return t.skip('no links here'); }
+  await ids(link); await yes(link, 'separate'); fs.rmSync(link, { recursive: false, force: true }); const moved = rename(real, 'A2'); restart(); assert.deepEqual(await ids(moved), ['alt']);
+});
+test('"go on with these notes" holds through the next renaming', async () => {
+  const other = folder('D'), here = folder('A'); await save(other, 'fremd'); await ids(other); await save(here, 'alt'); await ids(here);
+  fs.rmSync(here, { recursive: true }); rename(other, 'A'); restart(); assert.equal((await api.describeMemoryFolder(here)).hint, 'replaced'); await yes(here, 'keep');
+  const moved = rename(here, 'E'); restart(); assert.deepEqual(await ids(moved), ['alt']);
+});
+test('a note that is being saved while the folder separates goes with the folder', async () => {
+  const main = folder('haupt'), side = folder('neben'); await save(main, 'm'); await yes(side, 'join', { project: key(main) });
+  // Between choosing where to write and writing: the save looks at what stands there under this id.
+  let during = true;
+  const restore = api.__eval(`wrap => { const made = memoryBodyStore; memoryBodyStore = (dir, id, more) => wrap(made(dir, id, more), id); return () => { memoryBodyStore = made; }; }`)(
+    (store, id) => (id !== 'eben' ? store : { read: async () => { if (during) { during = false; await yes(main, 'separate', { take: false }); } return store.read(); }, write: text => store.write(text) }));
+  try { await save(main, 'eben'); } finally { restore(); }
+  assert.equal(during, false); restart(); assert.deepEqual([await ids(main), await ids(side)], [['eben'], ['m']]);
+});
