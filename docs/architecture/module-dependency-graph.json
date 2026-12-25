@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 178,
-    "providedSymbols": 5876,
-    "requiredSymbols": 5655,
+    "providedSymbols": 5878,
+    "requiredSymbols": 5658,
     "edges": 1201,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -11485,6 +11485,8 @@
       "provides": [
         "MISSION_DIGEST_CAP",
         "buildMissionPromptSection",
+        "missionPausedByPreparation",
+        "pauseMissionAfterBreak",
         "runMissionDriver"
       ],
       "requires": [
@@ -15475,9 +15477,9 @@
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
+        "endUnprepared",
         "isParallelNativeRead",
         "launchPersistedAgentRun",
-        "layoutShadowPrevBySessionMap",
         "leaseAside",
         "legacySpawnToOrchestrateArgs",
         "modelMayRunNodes",
@@ -15488,6 +15490,7 @@
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
         "providerTurnIncompleteReason",
+        "refusalOf",
         "refuseIfTightened",
         "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
@@ -15497,7 +15500,6 @@
         "retryNodeProblem",
         "runAgentWorkflow",
         "runOpenAiTurn",
-        "sampleLayoutPrefix",
         "sentPromptPrefixByRoute",
         "settleWaitEnvelopes",
         "syncProviderHistoryFromDisplay",
@@ -19652,6 +19654,13 @@
         },
         {
           "provider": "06e-mission-domain.js",
+          "symbol": "pauseMissionAfterBreak",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06e-mission-domain.js",
           "symbol": "runMissionDriver",
           "kinds": [
             "call"
@@ -20112,6 +20121,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
             "call"
@@ -20120,6 +20136,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "redact",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "stopSession",
           "kinds": [
             "call"
           ]
@@ -52780,6 +52803,7 @@
       "from": "10-context-governance.js",
       "to": "06e-mission-domain.js",
       "symbols": [
+        "pauseMissionAfterBreak",
         "runMissionDriver"
       ],
       "direction": "backward"
@@ -52949,8 +52973,10 @@
       "from": "10b-turn-end.js",
       "to": "04-permission-runtime.js",
       "symbols": [
+        "activeChildren",
         "logEvent",
         "redact",
+        "stopSession",
         "turnOutcomePending"
       ],
       "direction": "backward"

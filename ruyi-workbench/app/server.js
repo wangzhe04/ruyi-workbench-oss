@@ -67356,6 +67356,20 @@ function buildMissionPromptSection(mission, engine, config) {
 // HTTP 响应流】上自动续跑,直到:①全部里程碑 done(mission_complete);②预算耗尽(archive-pause,非报错);
 // ③停滞(digest K 轮不变 → 降 supervised + mission_stuck 卡片)。红线:驱动器不放宽任何权限(exec 弹窗照旧等人/
 // 超时,权限门在各引擎内部,驱动器够不着也不试图绕);自动回合全额记账(runOpenAiTurn 内 appendUsageLedger 照常)。
+// The run broke off with an error or a stop that passed by the driver, or before it had begun: nobody drives this task any more, and
+// with `until-done` left in its ledger the thread would show as running for good. Only the head is written. The conversation in the
+// hands of the broken turn may hold half of a turn, which 13br keepWords puts in order from the disk.
+async function pauseMissionAfterBreak({ session, config, emit, stopped }) {
+  const m = session.mission;
+  if (m?.autoMode !== 'until-done' || sessionObjectIsStale(session)) return;
+  m.autoMode = 'supervised'; m.updatedAt = nowIso();
+  await disarmMissionInHead(session.id);
+  logEvent({ kind: 'mission_driver_stopped', sessionId: session.id, reason: stopped ? 'not_alive' : 'broke_off' });
+  emit({ type: 'mission', mission: m, ...(stopped ? {} : { state: 'stuck', reason: missionPausedByPreparation(config) }) });
+}
+const missionPausedByPreparation = config => getPromptPack(config?.locale) === PROMPT_EN
+  ? 'Automatic progress paused: the last turn did not start. The reason stands in the thread. Resume when it is dealt with.'
+  : '自动推进已暂停：上一轮没有开始，原因写在对话里。处理好之后再继续。';
 async function runMissionDriver({ session, config, provider, emit, runTurn, getLastTokens, getLastResult, isAlive, ownsSession }) {
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   const allDone = () => (session.mission.milestones.length > 0 && session.mission.milestones.every(m => m.status === 'done'));
@@ -67366,9 +67380,11 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
     const alive = isAlive();
     const result = getLastResult?.();
     // 配置/鉴权失败无法通过原样重发推进。与主动停止共用归属和撤回检查，保留已有进度和预算。
+    // 准备时就出错的一轮(09 endUnprepared)也一样:再发几遍只会用用户的名义多出几轮同样的错。
     // 回答没存进对话的那一回合(10b)也停:页面刚说了它没存上,不能自己又往下做。
     const unsaved = result?.errorClass === 'may_have_executed:answer_not_saved';
-    const blocked = alive && result?.ok === false && (unsaved || result.errorClass === 'provider_misconfigured' && !allDone());
+    const unprepared = /^launch_error\b/.test(result?.errorClass || '');
+    const blocked = alive && result?.ok === false && (unsaved || (unprepared || result.errorClass === 'provider_misconfigured') && !allDone());
     if (!alive || blocked) {
       // hunt2-steward ⑤:收手时把 autoMode 从 until-done 降成 supervised(与预算耗尽/停滞两条出口同一个落点)。
       // 修前原样返回,账本上还写着 until-done,而再也没有驱动器在跑 —— 线程五态按 autoMode 判「在跑」,
@@ -67383,7 +67399,7 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
         await saveSession(session).catch(() => disarmMissionInHead(session.id));
         logEvent({ kind: 'mission_driver_stopped', sessionId: session.id, reason: blocked ? result.errorClass : 'not_alive' });
         if (blocked) {
-          const reason = unsaved ? (getPromptPack(config?.locale) === PROMPT_EN
+          const reason = unprepared ? missionPausedByPreparation(config) : unsaved ? (getPromptPack(config?.locale) === PROMPT_EN
             ? 'Automatic progress paused: the last answer could not be saved. Check what was done, then resume.'
             : '自动推进已暂停：上一个回答没能存进对话。请先核对做到了哪里，再继续。') : getPromptPack(config?.locale) === PROMPT_EN
             ? 'Automatic progress paused. Check the provider URL, model and API key in Settings, then resume.'
@@ -80471,11 +80487,6 @@ function isParallelNativeRead(tc, bridgedRoute) {
 
 // One native turn against an OpenAI-compatible provider. v0.6: agent loop — the model may call the
 // workbench's tools (executed in-process via toolCall(), permission-gated) and we loop until it stops.
-// 106 #1 (21-E4 §7.3): 布局 shadow —— 采样调用上同时构建 current/candidate 两种易变层布局的
-// 请求体(candidate 不发送),各自与「同会话上一次同布局」求公共前缀长度,落 layout_shadow 事件。
-// 证据用途:跨回合 stablePrefixChars 对比是 G1 flip 判据之一(配合 provider 实报 cachedInputTokens)。
-// Store only bounded block digests, never copies of prompts, attachments or credentials.
-const layoutShadowPrevBySessionMap = new Map();
 // 2026-10:每个会话上一次【实际发出】的工具名序列(跨回合)。工具表一变,下一发的前缀缓存基本整段失效 —— 变了就在那一发
 // 结束后落一条 tool_schema_changed(不抽样),带上那一发的输入 / 命中缓存 token,配合冻结表追加日志的 addedBy 就能按原因
 // 算出每次变化的代价。进程内、上限 200 会话;重启后第一发不记(没有可比的上一发)。
@@ -80483,20 +80494,6 @@ const toolSchemaNamesSentBySession = new Map();
 // 每条「线程 + 路由」最近一发的请求前缀指纹(只给分层提示的 Claude 用,见 buildBodyWithLayout):{ messageCount, fingerprint }。
 const sentPromptPrefixByRoute = new Map();
 ToolDirectoryHooks.getPromptPack = getPromptPack;
-function sampleLayoutPrefix(previous, layout, json) {
-  const hashes = [], prior = previous[layout] || [];
-  let matched = 0;
-  // Lower bound in characters for diagnostics only. Limit work even for multi-MB recordings.
-  for (let i = 0; i < Math.min(json.length, 1048576);) {
-    const end = Math.min(json.length, i + (i < 4096 ? 256 : 4096));
-    const digest = crypto.createHash('sha256').update(json.slice(i, end), 'utf16le').digest('hex');
-    if (matched === i && prior[hashes.length] === digest) matched = end;
-    hashes.push(digest);
-    i = end;
-  }
-  previous[layout] = hashes;
-  return matched;
-}
 
 // 空回复提示(runOpenAiTurn 的「正常结束、没有文字也没有工具调用」)。按 config.locale 选语言 —— 直接问 06b 的
 // getPromptPack(恰是 en-us 才英文,其余含未设中文),不另抄一份判据。afterText = 本回合前面的迭代已经说过话
@@ -80556,8 +80553,32 @@ function unattendedPause({ config, driverAuto, reg, session, saveOpts, tool, tie
     onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, saveOpts).catch(() => {}); },
   } : null;
 }
+// Which refusal of the protection or of a connector ended the turn. Match the bounded machine-identity gate used by turn segments:
+// never persist exception params, stack or cause.
+function refusalOf(error) {
+  if (typeof error?.code !== 'string' || !/^(?:privacy|mcp_consumer)\.[a-z_]{1,80}$/.test(error.code)) return undefined;
+  return { code: error.code, ...(error.operationMayHaveExecuted === true ? { operationMayHaveExecuted: true } : {}), ...(error.resultUnavailable === true ? { resultUnavailable: true } : {}) };
+}
+// A turn that breaks off after its words were saved and before the model was asked: a step of the preparation failed, or it was
+// stopped there. For everybody else it is running by then, and words can be added to it. So it ends like a turn that failed or was
+// stopped a moment later (10b finish), and what was added goes into the thread, where the model finds it with the next message.
+async function endUnprepared({ session, reg, executionOwner, onEvent, provider, model, config, turn }, error) {
+  const stopped = Boolean(executionOwner?.cancelRequested || reg && reg.state !== 'running');
+  if (reg && activeChildren.get(session.id) === reg) activeChildren.delete(session.id);   // first, so that nothing is accepted any more
+  await drainSteerQueue(reg, session, onEvent, false).catch(() => {});
+  if (stopped && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
+  const why = redact(stripUrlUserinfo(providerThrownErrorText(error)));
+  // The card sends the person to the log, and nothing else says which step it was.
+  if (!stopped) logEvent({ kind: 'turn_unprepared', sessionId: session.id, turnSeq: session.turnSeq, traceId: turn.traceId, provider: provider.id, code: String(error?.code || error?.name || '').slice(0, 120), error: why.slice(0, 1000),
+    at: redact(String(error?.stack || '').split('\n').filter(line => /^\s+at /.test(line)).slice(0, 6).map(line => line.trim()).join(' | ')).slice(0, 1500) });
+  await SessionExecutionHooks.endTurn({
+    ...turn, session, executionOwner, onEvent, writer: 'openai-turn-unprepared', who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
+    text: '', toolCalls: [], ownHistory: true, nothingSent: true, ok: false, stopped, ...(stopped ? {} : { errorClass: 'launch_error', failure: refusalOf(error),
+      error: (getPromptPack(config?.locale) === PROMPT_EN ? 'Something went wrong while this turn was being prepared. Nothing has been sent to the model yet: ' : '这一轮在准备时出了错，还没有发给模型：') + why }),
+  });
+}
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
-  if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]));
+  if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]).catch(error => { if (!arguments[0].brokeOff) throw error; return arguments[0].brokeOff(error); }));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
   assertSessionExecutionOwner(session.id, executionOwner);
   const turnStartedAt = Date.now();
@@ -80732,6 +80753,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 合并也无从恢复(磁盘上已经没有那本账)。合并在写链内做,与路由那一存的先后两个方向都不丢。
   assertSessionExecutionOwner(session.id, executionOwner);
   await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
+  // From here to the loop an error ends the turn in endUnprepared. The loop has its own end.
+  arguments[0].brokeOff = error => endUnprepared({ session, reg: liveTailReg, executionOwner, onEvent, provider, model, config,
+    turn: { message, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: null, startedAt: turnStartedAt, traceId: activeTraceId } }, error);
   if (revertNoticeSeqs.length) await journalRevertNoticesAck(session.id, revertNoticeSeqs).catch(() => {});
 
   await AgentLoopHooks.dispatchAgentLoopHooks('onTurnStart', {
@@ -81203,8 +81227,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   };
   const useVolatileTail = volatileTailLayoutEnabled(config) || wire.preferVolatileTail(model);
   const observationReferenceCache = new Map();
-  // 106 #1 G1: layoutOverride 仅供 shadow 计量('first'|'tail')强制某一布局构建候选请求体,
-  // 正常调用恒传 undefined(走开关或协议缓存布局)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
+  // 106 #1 G1: layoutOverride('first'|'tail')强制某一布局。原来只有 layout_shadow 计量用它,那次计量每回合多造一整份请求,已删;
+  // 现在的调用都传 undefined(走开关或协议缓存布局)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
   // 改为追加在本轮发起请求的 user 末尾。中途插话和工具截图不移动已发送的提示。
   // summary({ instruction, upto }):压缩摘要接着这条会话往下问的那一发(见下面 summaryRequestBuilders)。
   const buildBodyWithLayout = async (withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors, summary) => {
@@ -82193,6 +82217,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
 
+  arguments[0].brokeOff = null;
   try {
     agentWorkspace = joinAgentWorkspace(session, await realpathForContainment(workingDir));
     parentFiles = agentWorkspace.files('parent');
@@ -82331,18 +82356,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const econThisIter = econSampledIter(iter);
       activeModelCallId = econThisIter ? makeId('mc') : '';
       econTotals.modelCallAttempts += 1;
-      // Compare layouts only on turn entry. Never render a second candidate for each
-      // tool step, or let diagnostics advance the actual signed-thinking baseline.
-      const sentLayout = useVolatileTail ? 'tail' : 'first';
-      const altLayout = useVolatileTail ? 'first' : 'tail';
-      let alternative, sampled = false;
-      if (econThisIter && iter === 0 && estBeforeCall <= 256000 && !preparedToolMedia.endpoint()) {
-        try {
-          const altJson = JSON.stringify(await buildBodyWithLayout(useTools, altLayout, false, '', undefined, turnPromptAnchors));
-          const prev = layoutShadowPrevBySessionMap.get(routeScope) || {};
-          alternative = { prev, length: altJson.length, matched: sampleLayoutPrefix(prev, altLayout, altJson) };
-        } catch { /* diagnostics must not block the actual request */ }
-      }
+      let sampled = false;
       const requestBody = async (workspaceNotice, endpoint) => {
         const body = await buildBodyWithLayout(useTools, undefined, !!mediaEndpoint, workspaceNotice, endpoint, turnPromptAnchors);
         if (econThisIter && !sampled) {
@@ -82354,17 +82368,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
               modelCallId: activeModelCallId, iter, apiStyle, toolSchemaFingerprint: econSchemaFingerprint(),
               historyBytes: Buffer.byteLength(json, 'utf8'), estimatedInputTokens: estBeforeCall,
             })) econTotals.modelCallsLogged += 1;
-            if (alternative && !workspaceNotice) {
-              const matched = sampleLayoutPrefix(alternative.prev, sentLayout, json);
-              layoutShadowPrevBySessionMap.delete(routeScope);
-              layoutShadowPrevBySessionMap.set(routeScope, alternative.prev);
-              if (layoutShadowPrevBySessionMap.size > 20) layoutShadowPrevBySessionMap.delete(layoutShadowPrevBySessionMap.keys().next().value);
-              econLog('layout_shadow', {
-                modelCallId: activeModelCallId, iter, apiStyle, sentLayout, lowerBound: true,
-                totalCharsSent: json.length, stablePrefixCharsSent: matched,
-                totalCharsAlt: alternative.length, stablePrefixCharsAlt: alternative.matched,
-              });
-            }
           } catch { /* diagnostics never affect dispatch */ }
         }
         return body;
@@ -83206,13 +83209,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 不并进来用户看到的只是 "terminated",下面的 errorClass 也认不出这是掉线。
     else {
       ok = false; errorMsg = providerThrownErrorText(e);
-      // Match the bounded machine-identity gate used by turn segments. Preserve
-      // ordinary display text; never persist exception params, stack or cause.
-      if (typeof e?.code === 'string' && /^(?:privacy|mcp_consumer)\.[a-z_]{1,80}$/.test(e.code)) privacyFailureInfo = {
-        code: e.code,
-        ...(e.operationMayHaveExecuted === true ? { operationMayHaveExecuted: true } : {}),
-        ...(e.resultUnavailable === true ? { resultUnavailable: true } : {}),
-      };
+      privacyFailureInfo = refusalOf(e) || privacyFailureInfo;
     }
   } finally {
     // Keep the shared write tracker alive until the last late receipt has been recorded. Releasing its
@@ -89139,9 +89136,9 @@ async function runSessionTurn(input) {
       emit({ type: 'process', state: 'stopped' });
       if (!lastResult) emit({ type: 'result', ok: false, aborted: true, sessionId: session.id });
     } else {
-      turnError = err.message || String(err);
-      emit({ type: 'error', error: turnError });
+      emit({ type: 'error', error: turnError = err.message || String(err) });
     }
+    if (turnSettlers.get(session.id) === settleEntry) await pauseMissionAfterBreak({ session, config, emit, stopped: turnStopped || settleEntry.cancelRequested });
   } finally {
     onFlush();  // D1:回合收尾 flush 残留 delta,防最后一批丢(HTTP 壳的合批缓冲;进程内调用方通常是空实现)
     // Admission/provider failures can leave this owner at the previous turnSeq.
@@ -89591,6 +89588,8 @@ const TurnEnd = (() => {
   // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
   // (failureSaysAll: the failure instead). unheard: the text is what the program printed and not an answer it streamed. reasonInText: error stands in text already. ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
   // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
+  // nothingSent: the model was never asked (09 endUnprepared), so a repetition does nothing twice. If it could not be saved, the class says that
+  // too: the words added meanwhile are gone from the queue and stand only on the screen.
   // ownTodos, ownHistory (provider history kept here), heard (words of an earlier turn that the model has read now, 05b unheardWords), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   async function finish(turn) {
@@ -89634,7 +89633,8 @@ const TurnEnd = (() => {
     const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner, takeFromHead: head => takeChoices(session, head, turn.ownTodos) }).catch(failure => { unsaved = failure; return true; })), overtaken = superseded ? { superseded } : {};
     // The answer could not be written down. What the turn did has happened all the same: the class says so, and so neither the
     // scheduler nor the steward does it again by itself (06j schedulerMayHaveExecuted).
-    if (unsaved) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着,也可能是磁盘满了` };
+    if (unsaved && turn.nothingSent) end = { ok: false, errorClass: 'launch_error:not_saved', error };
+    else if (unsaved) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着,也可能是磁盘满了` };
     const kept = !superseded && !unsaved;
     if (kept) works.told(summary.works);
     if (kept) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
@@ -89706,6 +89706,9 @@ const TurnEnd = (() => {
   // 04 and 13i), so that nobody reads "no record" in between. Second step, `write()`, when the thread is free again.
   function outcome(run) {
     const { session, owner, body, source, result, error, stopped, stillOwned } = run, id = session.id, seq = Number(session.turnSeq) || 0;
+    // The engine is through. What it left on the list of running turns (it broke off with an error) goes now, before 10 tells the list
+    // that the turn is over: it would go on to show the thread as running, take words for it, and nothing could wake it.
+    if (activeChildren.get(id)?.executionOwner === owner) stopSession(id, 'broke_off');
     const over = () => { if (turnOutcomePending.get(id) === owner) turnOutcomePending.delete(id); };
     // One that a newer turn has overtaken leaves the record to that one. The steward's own conversation has none.
     const mine = stillOwned && !result?.superseded && seq > (Number(owner.turnSeqAtStart) || 0) && (source === 'scheduler' || id !== STEWARD_SESSION_ID);
@@ -127900,9 +127903,11 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
 // Whether they are there already is asked of the disk: an engine counts the turn and adds the sentence in memory some steps
 // before it saves them (09, 05), and a stop in between leaves nothing behind. For the same reason the copy in the hands of the
 // turn is not saved. While it waited the thread went on, too, and under protection that copy holds clear text.
-// Stored by the engine, and then stopped before the model was asked (it was looking for memories): only the end is missing.
+// Stored by the engine, and then stopped or failed before the model was asked (its program could not be reached): only the end is
+// missing. That goes for a turn that nobody typed as well, of the steward or of the scheduler.
 ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }) {
-  if (!owner.userWords.length || !SessionExecutionHooks.owns(session.id, owner) || body.callerHolds?.()) return;
+  if (!owner.userWords.length && (session.kind === 'steward' || (Number(session.turnSeq) || 0) === owner.turnSeqAtStart)) return;
+  if (!SessionExecutionHooks.owns(session.id, owner) || body.callerHolds?.()) return;
   const turnSeq = owner.turnSeqAtStart + 1, open = rows => { const row = rows.at(-1); return row?.role === 'user' && row.turnSeq === turnSeq && !row.steered; };
   const head = await readSessionHeadResilient(session.id), stored = Boolean(head) && Number(head.turnSeq || 0) !== owner.turnSeqAtStart;
   if (stored && !open(session.messages)) return;
@@ -127921,7 +127926,7 @@ ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }
   messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
     { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }, ...(code ? [{ id: 'segment-2', type: 'error', text: code, errorClass: '', code }] : [])] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
   thread.turnSeq = turnSeq;
-  if (isUntitledSessionTitle(thread.title)) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;
+  if (isUntitledSessionTitle(thread.title) && owner.userWords.length) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;
   if (await saveTurnFinalSession(thread, 'accepted_words', { executionOwner: owner })) Object.assign(session, { messages, turnSeq, title: thread.title });
 };
 

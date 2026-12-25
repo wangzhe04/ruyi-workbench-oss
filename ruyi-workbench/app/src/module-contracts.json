@@ -11277,6 +11277,8 @@
       "provides": [
         "MISSION_DIGEST_CAP",
         "buildMissionPromptSection",
+        "missionPausedByPreparation",
+        "pauseMissionAfterBreak",
         "runMissionDriver"
       ],
       "requires": [
@@ -15241,9 +15243,9 @@
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
+        "endUnprepared",
         "isParallelNativeRead",
         "launchPersistedAgentRun",
-        "layoutShadowPrevBySessionMap",
         "leaseAside",
         "legacySpawnToOrchestrateArgs",
         "modelMayRunNodes",
@@ -15254,6 +15256,7 @@
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
         "providerTurnIncompleteReason",
+        "refusalOf",
         "refuseIfTightened",
         "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
@@ -15263,7 +15266,6 @@
         "retryNodeProblem",
         "runAgentWorkflow",
         "runOpenAiTurn",
-        "sampleLayoutPrefix",
         "sentPromptPrefixByRoute",
         "settleWaitEnvelopes",
         "syncProviderHistoryFromDisplay",
@@ -19414,6 +19416,13 @@
         },
         {
           "provider": "06e-mission-domain.js",
+          "symbol": "pauseMissionAfterBreak",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06e-mission-domain.js",
           "symbol": "runMissionDriver",
           "kinds": [
             "call"
@@ -19872,6 +19881,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
             "call"
@@ -19880,6 +19896,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "redact",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "stopSession",
           "kinds": [
             "call"
           ]

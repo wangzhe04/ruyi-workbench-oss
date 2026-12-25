@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 178 | 5876 | 5655 | 1201 | 74 | 0 | 1 |
+| 178 | 5878 | 5658 | 1201 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -113,7 +113,7 @@
 | 95 | `06i-steward-core.js` | engine | 241 | 2 | 2 |
 | 96 | `06d-memory-domain.js` | engine | 239 | 62 | 14 |
 | 97 | `06hc-memory-semantic.js` | unclassified | 6 | 29 | 7 |
-| 98 | `06e-mission-domain.js` | engine | 3 | 15 | 5 |
+| 98 | `06e-mission-domain.js` | engine | 5 | 15 | 5 |
 | 99 | `06f-autonomy-grants.js` | engine | 25 | 13 | 5 |
 | 100 | `06g-resource-leases.js` | engine | 64 | 15 | 5 |
 | 101 | `06ga-shared-resources.js` | unclassified | 0 | 16 | 3 |
@@ -128,8 +128,8 @@
 | 110 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
 | 111 | `09-workflow.js` | orchestration | 52 | 376 | 34 |
 | 112 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
-| 113 | `10-context-governance.js` | orchestration | 289 | 153 | 29 |
-| 114 | `10b-turn-end.js` | orchestration | 1 | 40 | 7 |
+| 113 | `10-context-governance.js` | orchestration | 289 | 154 | 29 |
+| 114 | `10b-turn-end.js` | orchestration | 1 | 42 | 7 |
 | 115 | `10c-activity-record.js` | orchestration | 1 | 30 | 12 |
 | 116 | `10c-document-search.js` | orchestration | 1 | 0 | 0 |
 | 117 | `11-native-tools.js` | tools | 354 | 74 | 14 |
@@ -684,7 +684,7 @@
 | `10-context-governance.js` | `04jh-hyperlink-threads.js` | backward | `HyperLinkThreads` |
 | `10-context-governance.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `agentCliAdapter`, `runClaudeTurn` |
 | `10-context-governance.js` | `06-provider-engine.js` | backward | `ProviderCallPolicyHooks`, `buildProviderSystemPrompt`, `buildStableSystemPrompt`, `settleThreadBrief` |
-| `10-context-governance.js` | `06e-mission-domain.js` | backward | `runMissionDriver` |
+| `10-context-governance.js` | `06e-mission-domain.js` | backward | `pauseMissionAfterBreak`, `runMissionDriver` |
 | `10-context-governance.js` | `06f-autonomy-grants.js` | backward | `activeDriverRuns`, `bindDriverRun`, `revokeGrantsForRun` |
 | `10-context-governance.js` | `06h-retrieval-index.js` | backward | `retrievalTerms` |
 | `10-context-governance.js` | `06h9-semantic-policy.js` | backward | `SemanticOriginalWindows` |
@@ -699,7 +699,7 @@
 | `10-context-governance.js` | `09d-token-estimation.js` | backward | `CONTEXT_WINDOW_FALLBACK`, `EVAPORATED_PREFIX`, `countCjkCodeUnits`, `countDenseText`, `estimateContentTokens`, `estimateHistoryTokens`, `estimateTextTokens`, `fmtTokensServer`, `tokensFromTextCounts` |
 | `10b-turn-end.js` | `00-boot.js` | backward | `ActivityHooks`, `DeliveryHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SessionExecutionHooks`, `appendUsageLedger`, `nowIso`, `text` |
 | `10b-turn-end.js` | `02-session-store.js` | backward | `buildTurnSummary`, `bumpMissionChangeSeq`, `finalizeMissionAfterTurn`, `isUntitledSessionTitle`, `loadSession`, `mergeMissionBeforeSave`, `reconcileWorkspaceTurnBaseline`, `refuseHeldSession`, `saveSession`, `saveTurnFinalSession`, `sessionAutoSummary`, `sessionAutoTitle`, `sessionMissionId`, `sessionSaveIsTombstoned`, `sessionSchedulerTurnMatches`, `sessionSchedulerTurnReceipt`, `sessionTodosSignature`, `turnEffectsApplied`, `turnJournalEntries`, `updateSessionMeta`, `whileSessionHeld`, `wordsWereRead` |
-| `10b-turn-end.js` | `04-permission-runtime.js` | backward | `logEvent`, `redact`, `turnOutcomePending` |
+| `10b-turn-end.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent`, `redact`, `stopSession`, `turnOutcomePending` |
 | `10b-turn-end.js` | `06c-agent-loop-hooks.js` | backward | `AgentLoopHooks` |
 | `10b-turn-end.js` | `06d-memory-domain.js` | backward | `proposeMemoryFromSession` |
 | `10b-turn-end.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `StewardHooks`, `stewardWatchedThread`, `turnResultStopped` |

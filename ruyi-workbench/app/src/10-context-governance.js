@@ -5267,9 +5267,9 @@ async function runSessionTurn(input) {
       emit({ type: 'process', state: 'stopped' });
       if (!lastResult) emit({ type: 'result', ok: false, aborted: true, sessionId: session.id });
     } else {
-      turnError = err.message || String(err);
-      emit({ type: 'error', error: turnError });
+      emit({ type: 'error', error: turnError = err.message || String(err) });
     }
+    if (turnSettlers.get(session.id) === settleEntry) await pauseMissionAfterBreak({ session, config, emit, stopped: turnStopped || settleEntry.cancelRequested });
   } finally {
     onFlush();  // D1:回合收尾 flush 残留 delta,防最后一批丢(HTTP 壳的合批缓冲;进程内调用方通常是空实现)
     // Admission/provider failures can leave this owner at the previous turnSeq.
