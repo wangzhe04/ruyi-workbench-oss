@@ -6,7 +6,7 @@ import { el } from './util.js';
 // context of a model, so the user can read them here. Only the user agrees to a tool; the server decides which can be asked.
 const quoted = words => (words || []).join(' · ');
 
-// view: {t, locale, agreed: string[] the user let through before, save(agreed: string[]) → Promise<boolean>}. Nodes for the row of the component, none when it says nothing.
+// view: {t, locale, agreed: string[] the user let through before, save(tool, on) → Promise<boolean>}. Nodes for the row of the component, none when it says nothing.
 export function componentWordsParts(component, { t, locale, agreed: before, save }) {
   const words = component?.words, parts = [];
   if (!words) return parts;
@@ -33,14 +33,11 @@ export function componentWordsParts(component, { t, locale, agreed: before, save
     note(t('settings.toolbox.words.readAsks'));
     for (const { tool } of open) {
       const row = el('label', 'check'), box = el('input');
-      box.type = 'checkbox'; box.checked = agreed.has(tool);
+      box.type = 'checkbox'; box.dataset.focusKey = tool; box.checked = agreed.has(tool);
       box.onchange = async () => {
-        const next = new Set(agreed);
-        if (box.checked) next.add(tool); else next.delete(tool);
-        box.disabled = true;
-        const saved = await save([...next]);
-        box.disabled = false;
-        if (saved) { if (box.checked) agreed.add(tool); else agreed.delete(tool); } else box.checked = !box.checked;
+        // Not switched off while it saves: that would take the keyboard focus. Only this one change is given on, so quick ticks do not undo each other.
+        const on = box.checked, saved = await save(tool, on);
+        if (saved) { if (on) agreed.add(tool); else agreed.delete(tool); } else if (box.checked === on) box.checked = agreed.has(tool);
       };
       row.append(box, document.createTextNode(' ' + tool));
       more.appendChild(row);
@@ -48,4 +45,32 @@ export function componentWordsParts(component, { t, locale, agreed: before, save
   }
   parts.push(more);
   return parts;
+}
+
+// The list of components is drawn again after every change. Call this before: the function it returns opens what was open and gives the focus back.
+export function keepComponentsPlace(block) {
+  const owner = node => node.closest('.toolbox-row')?.dataset.id || '', key = node => JSON.stringify([owner(node), node.tagName, node.dataset.focusKey || node.getAttribute('aria-label') || node.textContent]);
+  const opened = () => [...block.querySelectorAll('details')], mark = node => key(node.querySelector('summary'));
+  const open = new Set(opened().filter(node => node.open).map(mark)), active = block.ownerDocument.activeElement, focused = active && block.contains(active) ? key(active) : '';
+  return () => {
+    for (const node of opened()) if (open.has(mark(node))) node.open = true;
+    if (focused) [...block.querySelectorAll('input,button,summary')].find(node => key(node) === focused)?.focus({ preventScroll: true });
+  };
+}
+
+export const withName = (names, name, on) => [...(names || []).filter(one => one !== name), ...(on ? [name] : [])];
+// Saves config.toolbox. `change` makes the change out of the settings at hand. One after the other: each is worked out on what the
+// one before saved, or else a second quick click would bring back the right that the first one took away.
+export function toolboxSaver({ state, saveConfigPartial, refreshStatus }) {
+  let last = Promise.resolve();
+  const list = value => (Array.isArray(value) ? value.slice() : []);
+  const save = async change => {
+    const current = state.config?.toolbox || {};
+    const next = { autoDiscover: current.autoDiscover !== false, disabled: list(current.disabled), seen: list(current.seen), ...(current.readOnly ? { readOnly: current.readOnly } : {}), ...change(current) };
+    if (!await saveConfigPartial({ toolbox: next })) return false;
+    // The server starts and stops programs only after it has the change, so the state is read again a moment later.
+    setTimeout(() => { void refreshStatus().catch(() => {}); }, 2500);
+    return true;
+  };
+  return change => { const saving = last.then(() => save(change)); last = saving.catch(() => {}); return saving; };
 }

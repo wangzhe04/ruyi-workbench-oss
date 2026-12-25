@@ -7674,7 +7674,7 @@
   ,"settings.toolbox.words.triggers": "这些词会叫到它：{{words}}"
   ,"settings.toolbox.words.rules": "它的工具在场时，模型会读到这几条："
   ,"settings.toolbox.words.readGranted": "这些工具只查看，不用每次问你：{{tools}}"
-  ,"settings.toolbox.words.readAsks": "它请求把下面的工具当作只查看，用时不再问你。这是组件自己的说法，信得过它再勾选："
+  ,"settings.toolbox.words.readAsks": "它请求把下面的工具当作只查看，用时不再问你。这是组件自己的说法，信得过它再勾选。勾选按组件名记着：它更新以后、或换成另一个同名组件时仍然算数："
   ,"settings.toolbox.words.readRefused": "这些工具它也申请了不问，如意不同意：{{tools}}"
   ,"settings.toolbox.words.faults": "登记里这几处写得不对，整项没有使用：{{fields}}。"
 }

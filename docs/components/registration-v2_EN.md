@@ -63,6 +63,7 @@ Matching:
 - It is granted to components that come with the installer, to tools listed in the workbench's own table of limits, or after the user agreed in the settings.
 - Not to a tool with role `submit` or `cancel` in `hyperlink.tools`, or marked `gpu` or `paid`. Not to a tool for which the workbench always asks for execution rights (such as writing into the project of another program).
 - A level the user set for a tool wins.
+- What the user agreed to is kept by the `id` of the component and the name of the tool. Version and command are not compared: after an update, or when another registration takes the same `id`, it still counts. While a tool is no longer in the list it does not count, and it counts again once the tool is back. So give a tool a new name when it starts to write or to cost money.
 
 ## Faults and limits
 

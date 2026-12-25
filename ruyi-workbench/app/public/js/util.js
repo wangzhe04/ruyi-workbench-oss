@@ -54,7 +54,15 @@ export const workspaceKey = value => String(value == null ? '' : value).replace(
 export async function newestConfig(api, atHand) {
   try { const fresh = await api('/api/status'); return fresh && fresh.config || atHand || {}; } catch { return atHand || {}; }
 }
-export const REBASED_SETTINGS = Object.freeze(['workspaces', 'toolAllowRules', 'bridgedToolTiers']);
+export const REBASED_SETTINGS = Object.freeze(['workspaces', 'toolAllowRules', 'bridgedToolTiers', 'toolbox']);
+// config.toolbox: which components are on, and the tools the user lets run without asking (readOnly: {component: [tool]}).
+function rebaseToolbox(mine, base, latest) {
+  const before = base || {}, now = latest || {}, list = value => (Array.isArray(value) ? value : []), on = value => value?.autoDiscover !== false;
+  const names = (own, old, there) => [...list(there).filter(name => list(own).includes(name) || !list(old).includes(name)), ...list(own).filter(name => !list(old).includes(name) && !list(there).includes(name))];
+  const readOnly = {};
+  for (const id of new Set([now, mine].flatMap(value => Object.keys(value.readOnly || {})))) readOnly[id] = names(mine.readOnly?.[id], before.readOnly?.[id], now.readOnly?.[id]);
+  return { ...now, autoDiscover: on(mine) === on(before) ? on(now) : on(mine), disabled: names(mine.disabled, before.disabled, now.disabled), seen: names(mine.seen, before.seen, now.seen), readOnly };
+}
 // Puts what this page changed (from `base`, the settings it showed, to `patch`) onto `latest`. Everything else stays as it is there.
 export function rebaseSettings(patch, base, latest) {
   const out = { ...patch }, same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -67,6 +75,7 @@ export function rebaseSettings(patch, base, latest) {
     }
     out[key] = now;
   }
+  if (patch.toolbox) out.toolbox = rebaseToolbox(patch.toolbox, base?.toolbox, latest?.toolbox);
   if (!Array.isArray(patch.workspaces)) return out;
   const id = row => workspaceKey(row?.path), list = value => (Array.isArray(value) ? value : []), mine = patch.workspaces;
   const had = new Map(list(base?.workspaces).map(row => [id(row), row])), want = new Map(mine.map(row => [id(row), row]));

@@ -153,7 +153,7 @@ else {
   });
 
   test('the settings page shows the words and rules, and only the user agrees to a tool', async () => {
-    const make = tag => ({ tag, className: '', textContent: '', children: [], append(...more) { this.children.push(...more); }, appendChild(one) { this.children.push(one); return one; } });
+    const make = tag => ({ tag, className: '', textContent: '', dataset: {}, children: [], append(...more) { this.children.push(...more); }, appendChild(one) { this.children.push(one); return one; } });
     const before = globalThis.document;
     globalThis.document = { createElement: make, createTextNode: text => ({ tag: '#text', textContent: text, children: [] }) };
     try {
@@ -161,16 +161,17 @@ else {
       const flat = nodes => nodes.flatMap(node => [node, ...flat(node.children)]), t = (key, values) => key + ' ' + JSON.stringify(values || {});
       own({ readOnly: ['voice_status', 'voice_voices', 'voice_generate'] });
       const view = extra => plain(app.toolboxStatusView({ ...config, ...extra }).components[0]), saved = [];
-      const draw = (component, agreed, answer = true) => flat(componentWordsParts(component, { t, locale: 'en-US', agreed, save: async names => { saved.push(names); return answer; } }));
+      const draw = (component, agreed, answer = true) => flat(componentWordsParts(component, { t, locale: 'en-US', agreed, save: async (tool, on) => { saved.push([tool, on]); return answer; } }));
       const agreed = ['voice_status'], nodes = draw(view({ toolbox: { readOnly: { 'my-voice': agreed } } }), agreed), text = nodes.map(node => node.textContent).join('\n');
       for (const part of ['narration', '念/读 … 出来/一遍', sample.rules[0].en, 'readRefused {"tools":"voice_generate"}']) assert.ok(text.includes(part), part);
       const boxes = nodes.filter(node => node.type === 'checkbox');
       assert.deepEqual(boxes.map(box => box.checked), [true, false]);
       boxes[1].checked = true; await boxes[1].onchange();
       boxes[0].checked = false; await boxes[0].onchange();
-      assert.deepEqual(saved, [['voice_status', 'voice_voices'], ['voice_voices']]);
+      assert.deepEqual(saved, [['voice_voices', true], ['voice_status', false]]);
       const refused = draw(view(), [], false).filter(node => node.type === 'checkbox')[0];
       refused.checked = true; await refused.onchange(); assert.equal(refused.checked, false, 'a failed save takes the tick back');
+      for (const locale of ['zh-CN', 'en-US']) assert.match(JSON.parse(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/locales', locale + '.json'), 'utf8'))['settings.toolbox.words.readAsks'], /更新.*同名|update.*same name/, 'it says how long a tick counts');
       own({ rules: 'x' }); assert.ok(draw(view()).some(node => node.textContent.includes('"fields":"rules"')));
       clear(); register('plain'); assert.deepEqual(componentWordsParts(view(), { t }), []);
     } finally { globalThis.document = before; }
