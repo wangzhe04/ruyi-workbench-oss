@@ -168,6 +168,29 @@ test('a value that is protected only for the words around it makes no card: in a
   } finally { engines.state.config = plain; }
 });
 
+// Reading a long thread takes a while, and the settings can change in the middle of it. The turn then used to run to its end with the old
+// rules, under the signature of the new ones, so that no later check noticed.
+test('a protection that is switched on or made stronger while a thread is still being read counts for what is about to start', async () => {
+  const plain = engines.state.config, seen = []; let armed = false;
+  global.__whileReading = async () => { if (!armed) return; armed = false; seen.push((await app.readConfig()).privacyModeV1); await app.mutateConfig(config => { config.privacyModeV1 = 'enhanced'; }); };
+  app.__eval(`{ const real = loadSession; loadSession = async function (...a) { const session = await real.apply(this, a); await __whileReading(); return session; }; }`);
+  engines.state.judge = judged(() => textFrames('no'));
+  try {
+    for (const from of ['basic', 'off']) {
+      engines.state.config = { ...plain, privacyModeV1: from }; small.length = 0;
+      const session = await engines.thread('provider'); armed = true;
+      const turn = await engines.run('provider', { session, message: '客户姓名:张伟\n以后写邮件一律用正式称呼,末尾附联系方式。', answer: '好的,以后写邮件一律用正式称呼,末尾附联系方式。这是一条固定的约定,我每次都会照做,发之前再核对一遍称呼和落款。'.repeat(2), script: { file: false } });
+      await wentOutAsCode(turn, '张伟', 'from ' + from); assert.equal(seen.pop(), from, 'the turn had read the settings from before');
+      assert.equal(await app.PrivacyGateway.displayText(turn.id, engines.state.requests[0].raw.match(CODE)[0]), '张伟', 'from ' + from + ': the code belongs to this thread, not to the requests that belong to none');
+    }
+    // By hand: the texts of the thread are cut into pieces, and nobody recognises half a value.
+    engines.state.config = { ...plain, privacyModeV1: 'off' };
+    const turn = await engines.run('provider', { message: '客户姓名:张伟\n写一封邮件。', answer: '好的。', script: { file: false } });
+    await looks.get(turn.id); await names.get(turn.id); small.length = 0; armed = true;
+    await assert.rejects(app.runProviderCompact(turn.id, { mode: 'summary' }), /policy_changed/); assert.deepEqual([seen.pop(), small.length], ['off', 0]);
+  } finally { armed = false; engines.state.config = plain; }
+});
+
 test('the line of a memory in the list of another thread does not cut a value in two', () => {
   const line = description => app.buildMemoryPromptSection([{ id: 'mem_1', name: 'Mails', description, type: 'preference', scope: 'project', body: 'x', file: 'mem_1.md' }], 'openai', engines.config, [], {});
   app.PrivacyGateway.configure({ privacyModeV1: 'enhanced', credentialEncryptionV1: true, privacyRulesV1: [], providers: [] });
