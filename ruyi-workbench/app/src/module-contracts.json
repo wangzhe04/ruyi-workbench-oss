@@ -37810,6 +37810,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_BRIEF_OPEN",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "STEWARD_SESSION_ID",
           "kinds": [
             "read"
