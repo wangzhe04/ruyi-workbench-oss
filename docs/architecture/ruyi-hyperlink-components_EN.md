@@ -208,6 +208,21 @@ An entry of the tool list can carry `_meta`, written like an entry of `tools`:
 
 New tools then need no change to the registration file. The file must have a `hyperlink` field first.
 
+## Tools that are only for the workbench
+
+From 3.4 on, the workbench says who it is each time it reads the tool list of an optional component (`tools/list`, also when it reads again or reconnects):
+
+```json
+{ "_meta": { "ruyi.hyperlink/host": { "preflight": [1] } } }
+```
+
+An engine that knows the word may list more tools only when it receives it: tools for the workbench, marked with `_meta["ruyi.hyperlink/preflight"]`,
+for example `{ "protocols": [1], "kinds": ["single"] }`. The workbench keeps such a tool apart: it is not in the model's tool list and the model cannot call it.
+An engine that does not know the word ignores `_meta` and nothing changes. An MCP service that you connected yourself gets the same request as before.
+With a call the workbench may send words of its own in `params._meta`. Neither the model nor the audit record sees them.
+To have the workbench say nothing, set the environment variable `RUYI_MOTION_PREFLIGHT=workbench` and restart it.
+Even then, a marked tool that a toolbox component lists on its own stays out of the model's tool list.
+
 ## Fields to come
 
 From 3.4 on a finished job can carry [a list of conclusions](../components/findings-v1_EN.md): what was measured, where, and what to do about it.

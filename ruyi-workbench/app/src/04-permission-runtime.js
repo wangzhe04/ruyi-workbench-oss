@@ -1260,11 +1260,20 @@ function mcpUnlessStopped(work, signal) {
     if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
   });
 }
+// How workbench and engine recognise each other. In every tools/list the workbench tells a component of the toolbox that it is a
+// HyperLink host; an engine that knows the word then also lists the tools that are only for the host and marks them. They stay
+// apart (client.hostTools), so nobody who reads client.tools sees them. An engine that does not know the word ignores _meta,
+// and every other service is asked as before. RUYI_MOTION_PREFLIGHT=workbench says nothing and leaves the engine as it was.
+// A component's marked tool stays out of client.tools even then: an engine that lists it unasked does not hand it to the model.
+const MCP_HOST_SAYS = 'ruyi.hyperlink/host', MCP_HOST_ONLY = 'ruyi.hyperlink/preflight';
 async function mcpListTools(client, timeoutMs) {
   let good = Infinity;
-  const tools = await mcpListAllTools((method, params, limit) => client._rpc(method, params, limit), timeoutMs, page => { good = Math.min(good, client.wire.goodFor(page)); });
+  const host = client.toolbox && process.env.RUYI_HYPERLINK !== '0' && process.env.RUYI_MOTION_PREFLIGHT !== 'workbench';
+  const say = host ? { _meta: { [MCP_HOST_SAYS]: { preflight: [1] } } } : null;
+  const tools = await mcpListAllTools((method, params, limit) => client._rpc(method, { ...params, ...say }, limit), timeoutMs, page => { good = Math.min(good, client.wire.goodFor(page)); });
   client._toolsUntil = Date.now() + good;
-  return tools;
+  client.hostTools = host ? tools.filter(t => t?._meta?.[MCP_HOST_ONLY]) : [];
+  return client.toolbox ? tools.filter(t => !t?._meta?.[MCP_HOST_ONLY]) : tools;
 }
 // In the new way nobody tells us that the list of tools has changed, the server only says how long it is good for. Read again
 // behind the back of whoever asks: they get the list that is there, the next one gets the new one.
@@ -3322,7 +3331,7 @@ async function getMcpClient(entry) {
     // 组件可能在这一轮开始之后被停用(或打开了隐私保护),而这一轮还拿着旧配置:起新进程之前按【现在】的配置再认一次。
     if (entry._toolbox && !resolveExternalMcpServers(await readConfig()).some(e => e.id === entry.id)) return null;
     const client = (entry.transport === 'sse' || entry.transport === 'http') ? new McpHttpClient(entry) : new McpStdioClient(entry);
-    if (entry._toolbox) client.hyperlink = RuyiHyperLink.speaks(entry.id);
+    if (entry._toolbox) Object.assign(client, { toolbox: true, hyperlink: RuyiHyperLink.speaks(entry.id) });
     mcpStartingClients.set(entry.id, client);
     try {
       await client.start();

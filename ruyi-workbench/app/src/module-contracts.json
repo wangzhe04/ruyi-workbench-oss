@@ -3804,6 +3804,8 @@
         "MCP_DROPIN_MAX",
         "MCP_DROPIN_SHADOW_WARNING",
         "MCP_FAILURE_COOLDOWN_MS",
+        "MCP_HOST_ONLY",
+        "MCP_HOST_SAYS",
         "MCP_REMOTE_ANSWER_MAX",
         "MCP_RETIRE_LIMIT_MS",
         "MCP_ROUNDS_MAX",

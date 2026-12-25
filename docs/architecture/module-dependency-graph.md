@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 176 | 5848 | 5592 | 1183 | 74 | 0 | 1 |
+| 176 | 5850 | 5592 | 1183 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -56,7 +56,7 @@
 | 38 | `03c-model-dispatch-context.js` | foundation | 1 | 0 | 0 |
 | 39 | `04l-mcp-protocol.js` | foundation | 1 | 0 | 0 |
 | 40 | `04m-question-form.js` | foundation | 1 | 0 | 0 |
-| 41 | `04-permission-runtime.js` | foundation | 261 | 81 | 20 |
+| 41 | `04-permission-runtime.js` | foundation | 263 | 81 | 20 |
 | 42 | `04-desktop-shell.js` | foundation | 1 | 13 | 4 |
 | 43 | `04f-toolbox-services.js` | foundation | 40 | 25 | 5 |
 | 44 | `04h-provider-http.js` | foundation | 22 | 2 | 2 |
