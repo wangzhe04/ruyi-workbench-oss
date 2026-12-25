@@ -12,7 +12,7 @@
 //   name             what the user calls the project;  virtual: a project without a folder address of its own
 //   late             notes that came in later (written by 3.3 after a step back, or left behind by a crash) and were not shown yet
 //   auto / apart / quiet   recognised by Ruyi / separated by the user, never joined again by itself / the user has been asked
-//   past     the folder had this address before the person last chosen for it: not used to recognise it again
+//   past     an address the folder had left when the person last chose for it: not used to recognise it again, until the folder is back
 // Without the file everything is as it was before 3.4.
 //
 // Rule for the 16 hex: what is STORED (threads, cards, notes of the steward) stays the key of the folder, as in 3.3. What is
@@ -287,6 +287,8 @@ async function settleKnownFolder(key, folder, now, hasNotes) {
   const row = memoryFolderRows().get(key) || {};
   if (row.id && now.id && row.id.volume === now.id.volume && !sameFolderId(row.id, now.id) && hasNotes) return { hint: 'replaced' };
   const about = { path: folder, real: now.real, id: now.id };
+  // The folder stands at this address again: it is not a past one any more, whether or not there is anything to read here.
+  if (row.past) await updateMemoryFolder(key, next => { Object.assign(next, about, { past: false }); });
   if (hasNotes || row.into || row.use) {
     if (!row.path || now.id && !sameFolderId(row.id, now.id)) await updateMemoryFolder(key, next => { Object.assign(next, about); });
     if (row.into || row.use || row.apart) return { hint: row.auto && !row.quiet ? 'auto' : '' };

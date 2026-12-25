@@ -58449,7 +58449,7 @@ return Object.freeze({
 //   name             what the user calls the project;  virtual: a project without a folder address of its own
 //   late             notes that came in later (written by 3.3 after a step back, or left behind by a crash) and were not shown yet
 //   auto / apart / quiet   recognised by Ruyi / separated by the user, never joined again by itself / the user has been asked
-//   past     the folder had this address before the person last chosen for it: not used to recognise it again
+//   past     an address the folder had left when the person last chose for it: not used to recognise it again, until the folder is back
 // Without the file everything is as it was before 3.4.
 //
 // Rule for the 16 hex: what is STORED (threads, cards, notes of the steward) stays the key of the folder, as in 3.3. What is
@@ -58724,6 +58724,8 @@ async function settleKnownFolder(key, folder, now, hasNotes) {
   const row = memoryFolderRows().get(key) || {};
   if (row.id && now.id && row.id.volume === now.id.volume && !sameFolderId(row.id, now.id) && hasNotes) return { hint: 'replaced' };
   const about = { path: folder, real: now.real, id: now.id };
+  // The folder stands at this address again: it is not a past one any more, whether or not there is anything to read here.
+  if (row.past) await updateMemoryFolder(key, next => { Object.assign(next, about, { past: false }); });
   if (hasNotes || row.into || row.use) {
     if (!row.path || now.id && !sameFolderId(row.id, now.id)) await updateMemoryFolder(key, next => { Object.assign(next, about); });
     if (row.into || row.use || row.apart) return { hint: row.auto && !row.quiet ? 'auto' : '' };
@@ -129293,11 +129295,15 @@ async function similarMemoryNotes(from, to) {
   const there = await memoryNotesOf(to), show = note => ({ id: note.id, name: note.name, description: note.description, updatedAt: note.updatedAt });
   return (await memoryNotesOf(from)).flatMap(here => { const like = findMemoryProposalDuplicate(here, there, null)?.existing; return like ? [{ here: show(here), there: show(like) }] : []; });
 }
-// The person has chosen for this folder. What it was under an earlier name (same file number) is past: after the next renaming only
-// what was chosen since counts, so a separated folder never finds its way back by an old name.
+// The person has chosen for this folder. An earlier name of it (same file number) where it is no longer found is past: after the next
+// renaming only what was chosen since counts, so a separated folder does not find its way back by an old name. An address that still
+// leads to it (a junction, another spelling) stays.
 async function passMemoryAddresses(folder) {
   const id = memoryFolderRows().get(folder)?.id;
-  for (const [own, row] of [...memoryFolderRows()]) if (own !== folder && !row.past && sameFolderId(row.id, id)) await updateMemoryFolder(own, next => { next.past = true; });
+  for (const [own, row] of [...memoryFolderRows()]) {
+    if (own === folder || row.past || !sameFolderId(row.id, id) || row.path && sameFolderId((await lookAtFolder(row.path)).id, id)) continue;
+    await updateMemoryFolder(own, next => { next.past = true; });
+  }
 }
 const memoryFolderActions = {
   async dismiss({ cwd, folder, key }) {
