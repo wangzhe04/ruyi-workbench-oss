@@ -44,6 +44,17 @@ export function isThinkingNarrativeBoundary(evt) { // 批 3·D:导出只为 thin
   return THINKING_NARRATIVE_BOUNDARY_TYPES.has(type);
 }
 
+// 插话怎么递（排队 / 打断）的那枚下拉：只建一次，摆在发送键前面。
+function steerDeliverySelect(delivery, btn) {
+  delivery.id = 'steerDeliveryMode';
+  for (const mode of ['queue', 'interrupt']) {
+    const option = document.createElement('option');
+    option.value = mode;
+    delivery.appendChild(option);
+  }
+  btn.before(delivery);
+  return delivery;
+}
 // 引擎开口说话、动手做事，都在用户那句写进线程之后：见到其中一样，这句就算到了（words-in-flight.js）。
 const AFTER_STORED_RE = /"type":"(?:assistant_delta|thinking_delta|tool_use)"/;
 // 一句话没有变成回合（155 §3.2 第 4 条）：没被收下、人撤回了、或者没等到回话。为它先画的那一行与那只壳撤掉（undo），话与附件还给【那条线程】的草稿，
@@ -156,7 +167,7 @@ export function createChatStreamRuntime(deps = {}) {
     narrativeToolAnchor,
     newSession,
     sessionSelectionSeq = () => 0,
-    threadBeingCreated = () => null,
+    threadBeingCreated = () => null, threadBeingOpened = () => null,
     openModal,
     pushRawEvent,
     refreshSessions,
@@ -550,7 +561,8 @@ export function createChatStreamRuntime(deps = {}) {
   // 双击「发送」「插话」：第一下话就交出去了，同一枚按钮当场变成「停止」，第二下不能把那一回合停掉。键盘按下的（detail 0）不受影响。
   let stopSince = 0;
   function stopFromButton(event) { if (!(event?.detail && Date.now() - stopSince < 600)) return stopTurn(); }
-  function updateSendBtn() {
+  let sendBtnDrawn = '';   // 上次按什么画的、画出来是什么字
+  function updateSendBtn(typed = false) {   // typed：只是打了字，状态没变就不碰按钮
     const btn = $('sendBtn');
     if (!btn) return;
     const streaming = Boolean(state.streaming);
@@ -562,17 +574,10 @@ export function createChatStreamRuntime(deps = {}) {
     const live = streaming || sessionAcceptsSteer(sid) || (state.sessionRelay?.sessionId === sid && state.sessionRelay.live === true);
     const steer = live && hasText && steerCapability.ok;
     const blockedSteer = live && hasText && !steerCapability.ok;
-    let delivery = $('steerDeliveryMode');
-    if (!delivery) {
-      delivery = el('select', 'steer-delivery-mode');
-      delivery.id = 'steerDeliveryMode';
-      for (const mode of ['queue', 'interrupt']) {
-        const option = document.createElement('option');
-        option.value = mode;
-        delivery.appendChild(option);
-      }
-      btn.before(delivery);
-    }
+    const engine = activeTurns.get(state.currentSession?.id)?.engine || (isProviderMode() ? 'openai' : 'claude');
+    const facts = [live, steer, blockedSteer, engine, t('chat.send')].join('|');
+    if (typed && sendBtnDrawn === facts + btn.textContent) return;
+    const delivery = $('steerDeliveryMode') || steerDeliverySelect(el('select', 'steer-delivery-mode'), btn);
     // U14 走查：这枚 select 只建一次(上面那段),它的 aria-label 与两个 option 文案如果也焊在
     // 「只建一次」那个分支里，赶上还没等到 setLocale(en-US) 落定就先建好的那一拍(冷启动/开局
     // 就是 en-US 的场景最容易撞上)，就会一直停在建它那一刻的语言 —— updateSendBtn() 本来每次
@@ -581,7 +586,6 @@ export function createChatStreamRuntime(deps = {}) {
     // 别的事，不关心这枚 select），生产环境里 el() 建出来的永远是真元素。
     if (typeof delivery.setAttribute === 'function') delivery.setAttribute('aria-label', t('chat.steerDelivery'));
     if (delivery.options) for (const option of delivery.options) option.textContent = t('chat.steerDelivery.' + option.value);
-    const engine = activeTurns.get(state.currentSession?.id)?.engine || (isProviderMode() ? 'openai' : 'claude');
     delivery.hidden = !steer || engine !== 'openai';
     if (!steer) delivery.value = 'queue';
     btn.classList.toggle('danger', live && !steer && !blockedSteer);
@@ -591,6 +595,7 @@ export function createChatStreamRuntime(deps = {}) {
     // Every live turn uses the same stop action, regardless of its initiator.
     else if (live) { if (btn.onclick !== stopFromButton) stopSince = Date.now(); iconTextBtn(btn, 'stop', t('common.stop')); btn.onclick = stopFromButton; btn.title = ''; }
     else { iconTextBtn(btn, 'send', t('chat.send')); btn.onclick = () => sendPrompt(); btn.title = ''; }
+    sendBtnDrawn = facts + btn.textContent;
   }
   function activeTurnSteerCapability() {
     const sid = state.currentSession?.id || '';
@@ -821,6 +826,9 @@ export function createChatStreamRuntime(deps = {}) {
     // 修前此刻的当前线程还是旧的那条，话就发进了旧线程。没建成或又去了别处：不发，字留在框里或它自己的草稿里。
     const creating = overrideText == null && !sendPreflight ? threadBeingCreated() : null;
     if (creating) return await creating ? sendPrompt(overrideText, options) : undefined;
+    // 点了另一条线程、它还没打开就回车：不发给手上这条。打开以后框里正好就是这几个字才发（它自己还有草稿的，人没看见过合起来的样子）。
+    const opening = overrideText == null && !sendPreflight ? threadBeingOpened() : null;
+    if (opening) { const said = words.wordsAhead?.(); return await opening && said && $('promptInput').value === said ? sendPrompt(overrideText, options) : undefined; }
     const selectedId = state.currentSession?.id || '';
     const selectedSeq = sessionSelectionSeq();
     // 3.2:走哪条路由服务端定(13br)。快照只决定先画什么:像是空闲就先画一个回合,否则先问一声再画。
