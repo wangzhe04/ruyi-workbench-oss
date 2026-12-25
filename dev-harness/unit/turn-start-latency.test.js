@@ -607,3 +607,18 @@ test('[F2] CLI 引擎回合照旧等探测落定;作用域内显式 wait 照旧�
     } finally { release3(); }
   } finally { release(); writeConfig(); }
 });
+
+// The switches and the permission mode are read again at every tool call. They need no CLI path, so the first call after a start
+// does not wait for claude --version (long-tool-liveness-steer: half a second before the first tool of a turn ran).
+test('[F4] 工具调用处重读开关不等 CLI 路径探测', async () => {
+  writeConfig();
+  const config = await srv.readConfig();
+  const release = holdBootCliProbes();
+  try {
+    const read = ev('configAtCall')(config).then(() => 'read');
+    assert.equal(await Promise.race([read, sleep(1500).then(() => 'blocked')]), 'read');
+    writeConfig({ allowCommandTools: false });
+    const now = await Promise.race([ev('configAtCall')(config), sleep(1500).then(() => null)]);
+    assert.equal(now && now.allowCommandTools, false, '读到的是此刻盘上的设置');
+  } finally { release(); writeConfig(); }
+});
