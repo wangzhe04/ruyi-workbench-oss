@@ -124,7 +124,7 @@ which project or which day, or it may want you to confirm something on its web p
 Ruyi separates recovery points, execution records and rollback controls. **Automatic recovery requires a supported operation and the necessary saved checkpoint.**
 
 - **Checkpoints** save originals before supported file writes, edits and deletes. A size limit or another failure can prevent an original from being stored; rollback reports this.
-- **Activity** records tool and permission events for inspection.
+- **Activity** records tool and permission events for inspection (in Simple mode: the **Audit** link at the top of the **AI work** tab).
 - **Changes** rolls back recoverable edits individually or by turn, reporting successful and unsuccessful restores separately.
 
 Renames that the file tools make of files up to 5 MB can be undone per round; larger files keep the new name. Renames by a script, outbound messages, payments and arbitrary script side effects cannot all be undone. An audit entry shows what happened; it does not guarantee a recovery point.
@@ -262,9 +262,9 @@ Allow, Deny or Answer, and does not cover the whole screen. If a command is too 
 | Thread header | The thread name and state, the **workspace folder** button (click it to change folder), the "Let the steward watch" toggle and a way back to the steward, this thread's own **permission / model / engine** chips (affecting only this thread), the **context meter** (used / limit; click it to see usage, set the limit, or **Compact now**), and the connection status |
 | Middle | **Conversation** and **Crew** (the live multi-agent canvas) tabs; under each answer: the turn record (tool calls), the turn's file changes (undoable) and the turn's usage |
 | Composer | See the next paragraph; while a turn runs you can steer it or stop it |
-| Right pane, seven tabs | Below |
+| Right pane | Below |
 
-The seven tabs on the right:
+The tabs on the right (all seven of Expert mode):
 
 - **Files**: the workspace tree. Click a text file to preview it; ask Ruyi in chat when you need to search content or
   read a specific path.
@@ -276,6 +276,8 @@ The seven tabs on the right:
 - **Workflows**: run summaries, pending approvals and issues. Expand details for member tasks, logs and handled items, or launch a template. The **Crew** tab in the middle shows the collaboration canvas.
 - **Usage**: tokens and cost for today, this week, this month or all time (section 6).
 - **Activity**: a filterable timeline of everything the AI did; click a row for the full record.
+
+A new installation starts in Simple mode (switch in the gear menu). There the right pane has five tabs: **Usage** and **Activity** are not among them, and the **Workflows** tab is called **AI work**. Open the two pages with the small links at the top of that tab, **Usage and cost** and **Audit**.
 
 Simple mode emphasizes files, artifacts, changes, and progress with plain-language labels. Expert mode shows fuller
 status and details in the conversation and the right pane; the settings are the same in both modes. In both, low-level terminal, desktop, MCP, search, and read operations remain model tools
@@ -467,7 +469,7 @@ CLAUDE.md and personal habits in workbench memory.
 
 Memory is reference material; the current request takes precedence. Superseded entries are marked as historical. If selection or memory changes during an ordinary provider turn, later requests discard the old summary snapshot and use active reads within the current scope or the next turn's preflight. This never saves a new memory automatically. Already sent requests and historical tool results remain intact.
 
-The Usage tab in the right pane groups tokens and cost by engine, provider, thread, and day. It labels subscription-plan traffic
+The Usage tab in the right pane (in Simple mode: the **Usage and cost** link at the top of the **AI work** tab) groups tokens and cost by engine, provider, thread, and day. It labels subscription-plan traffic
 honestly rather than inventing a monetary cost, and includes sub-agent and compaction usage. You can set a monthly
 budget warning. Provider settings support default input, cache-hit, and output rates plus exact per-model overrides
 within the same provider. Blank model fields inherit provider defaults, and a blank cache-hit rate conservatively

@@ -131,7 +131,7 @@ One workbench, two views, switched with a segmented button in the top bar; the t
 | Thread header | Thread name, workspace folder, state, "Let the steward watch", and this thread's own **permission / model / engine** (affecting only this thread), plus the context meter |
 | Middle | Conversation and Crew (the live multi-agent canvas); under each answer: the turn record (tool calls), the turn's file changes (undoable) and the turn's usage |
 | Composer | Agent-team toggle, skills, attachments, voice; while a turn runs you can steer it or stop it |
-| Right pane, seven tabs | Files (workspace tree, safe preview on click) · Artifacts · Changes (reversible file changes) · Memory · Workflows · Usage · Activity (the audit timeline) |
+| Right pane tabs | Files (workspace tree, safe preview on click) · Artifacts · Changes (reversible file changes) · Memory · Workflows · Usage · Activity (the audit timeline). Expert mode shows all seven; Simple mode, the default, shows five, and Usage and Activity open from the Usage and cost and Audit links at the top of the AI work (Workflows) tab |
 
 Turns of the steward, of a schedule or of another window are shown word by word when you open the thread, like your own; you can stop them or add to them (3.3).
 

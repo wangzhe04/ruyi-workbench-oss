@@ -720,8 +720,10 @@ Independent MCP setup: start Ruyi and open a thread in the required workspace, o
 
 ## 4. Expert mode and diagnostics
 
-The right-hand workspace keeps seven tabs in both simple and expert mode: Files, Artifacts, Changes, Memory, Workflows,
-Usage, and Activity (the audit timeline). Workflows presents run summaries, approvals and member details; the middle Crew tab presents the collaboration canvas. Terminal, desktop, MCP, search, and file-read capabilities remain available
+In Expert mode the right-hand workspace has seven tabs: Files, Artifacts, Changes, Memory, Workflows,
+Usage, and Activity (the audit timeline). Simple mode, the factory setting, shows five of them: Usage and Activity are
+hidden, the Workflows tab is called **AI work**, and the two pages open from the **Usage and cost** and **Audit** links
+at its top. Workflows presents run summaries, approvals and member details; the middle Crew tab presents the collaboration canvas. Terminal, desktop, MCP, search, and file-read capabilities remain available
 to the model through the normal read/edit/exec permission, checkpoint, and audit paths; they are no longer exposed
 as context-free manual runners. ruyi-toolbox discovery and component switches are under **Settings → Tools & integrations → Add-on components**.
 

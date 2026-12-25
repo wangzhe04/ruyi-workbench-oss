@@ -108,6 +108,23 @@ const RESIDUE = ['TODO', '待补'];                             // editorial res
   ok(fs.existsSync(USER_PATH), '(d) linked USER-GUIDE target file exists');
   ok(fs.existsSync(ADMIN_PATH), '(d) linked ADMIN-GUIDE target file exists');
 
+  // ============ (e) 3.3: what a new installation shows in the right pane ============
+  // Simple mode is the factory setting. It hides the tabs for usage and activity (ui-modes.css), renames the workflows tab
+  // and offers two links at its top. A document that lists the seven tabs has to say so, with the names of the page.
+  const APP = path.join(WB, 'app');
+  const [zh, en] = ['zh-CN', 'en-US'].map(name => JSON.parse(fs.readFileSync(path.join(APP, 'public', 'locales', name + '.json'), 'utf8')));
+  const doc = name => readIf(path.join(name.startsWith('README') ? ROOT : MANUALS_DIR, name)) || '';
+  const paragraphs = text => text.split(/\r?\n\s*\r?\n/);
+  const css = readIf(path.join(APP, 'public', 'css', 'themes', 'ui-modes.css')) || '';
+  const hidden = tab => css.includes(':root[data-ui-mode="simple"] .tool-tabs button[data-tab="' + tab + '"]');
+  ok(hidden('usage') && hidden('audit'), '(e) Simple mode hides the usage and activity tabs');
+  for (const [name, words, mode] of [['USER-GUIDE_CN.md', zh, /精简/], ['ADMIN-GUIDE_CN.md', zh, /精简/], ['README.md', zh, /精简/],
+    ['USER-GUIDE_EN.md', en, /Simple/], ['ADMIN-GUIDE_EN.md', en, /Simple/i], ['README_EN.md', en, /Simple/i]]) {
+    const names = [words['workflow.simpleTitle'], words['usage.title'], words['audit.miniLinkLabel']];
+    ok(paragraphs(doc(name)).some(p => mode.test(p) && names.every(n => p.includes(n))), '(e) ' + name + ' says where Simple mode has usage and activity: ' + names.join(' / '));
+    ok(!/都保持\s*7\s*个页签|seven tabs in both/i.test(doc(name)), '(e) ' + name + ' does not promise seven tabs in both modes');
+  }
+
   // Verdict line (harness convention): exact "MANUALS E2E: ALL PASS".
   console.log('\nMANUALS E2E: ' + (fail ? 'FAIL (' + fail + ')' : 'ALL PASS'));
   process.exit(fail ? 1 : 0);
