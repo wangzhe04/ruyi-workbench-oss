@@ -1206,7 +1206,7 @@ function downloadRawEvents(plaintext = false) {
 /* ---------------- v1.5 (§1.3): 首次连接失败故障卡 ---------------- */
 // 128f-① 用户首启走查改造后整块搬进 js/boot-failure.js（头注在那边）；这里只剩接线。
 const { bootFailureKind, tagBootStep, bootStep, bootStepSync, renderBootFailure } = createBootFailure({
-  apiErrText: error => apiErrText(error),
+  apiErrText: error => apiErrText(error), closedWhy: (error, again) => maintenanceGate.noteStartFailure(error, again),
   bootData: () => pageStart.run(bootData),
   // 首跑时配置没读到，界面语言只是按浏览器猜的；重试拉起来之后按用户设的来（只应用、不写回）。
   afterRecover: () => setLocale(state.config?.locale || 'auto'),

@@ -153,11 +153,11 @@ The following is available since 3.1. Open Local privacy protection in settings,
 - M2-7 covers managed MCP text results, resources and bounded notifications in native turns; original-value inputs still require purpose adapters. M2-8 independent MCP passed this batch’s runtime validation: only a local connection explicitly created for a named app, limited to granted workspace file tools and safe summary resources, with no OS isolation. Direct access without issued credentials and protected CLI execution remain unsupported.
 - **Pictures and videos with redaction on**: the originals do not go to a model. A picture that you attach is first drawn again on this computer, and sensitive text that is recognized in it, also inside QR codes and barcodes, is covered in black. You can look at the result and cover more by hand. This needs the Full package and a model that accepts pictures. Faces, signatures and text that was not recognized stay visible, so look at the picture before you send it. Pictures that the model reads from files itself, and at most four stills of a video at a time, are covered the same way, but without a preview.
 - **Speech recognition with redaction on**: a recording goes only to a speech component on this computer that states that nothing leaves the computer. A cloud recognizer gets nothing. Components from the time of 3.1 do not state this. They have to be updated first, to a version that does. Settings → Tools & integrations → Add-on components shows what each component states; Ruyi cannot check what it does inside. The recognized text is redacted as usual before it goes to a model.
-- **Encryption of all work data**, including chats, attachments and indexes, is being withdrawn: as of 3.1.0 it can no longer be turned on, and a later version removes it. Data that is already encrypted is read and written as before. Turn it into normal data before you update to a version without it: under Settings → General → Permissions & safety → Backup and restore, press "Turn into normal data", or "Convert into a new folder" if that button is there instead. There is no size limit, and the original is only read. See "Data that 3.1 encrypted" in section 11.
+- **Encryption of all work data**, including chats, attachments and indexes, has been withdrawn and cannot be turned on any more. From 3.3 on Ruyi does not open data that was encrypted this way either: it stops at a page that explains it and changes no file. How to turn it into normal data is in "Data that 3.1 encrypted" in section 11.
 - App copy buttons use a protected copy bound to its source. For content without a verifiable source, literal copying requires the host to confirm protection is currently off; aliases are never restored by this fallback. The startup-failure diagnostic-copy button always produces a safe summary. Manual text selection and Ctrl+C remain under your control.
 - "Review privacy settings" and "Choose this thread’s engine" in a privacy error only open the relevant page; they do not disable protection or resend. Explicitly save recovered settings or select a native engine, then start a fresh request. If a result was withheld, check local changes or delivery status before repeating any operation.
 
-While privacy protection or work-data encryption is on, three things are not offered: local voice, separate project copies for helpers, and the HyperLink project page with its records of works. Each would leave more unencrypted content on this computer.
+While privacy protection is on, three things are not offered: local voice, separate project copies for helpers, and the HyperLink project page with its records of works. Each would leave more unencrypted content on this computer.
 
 ## 3. Common tasks
 
@@ -890,7 +890,7 @@ It comes with Ruyi, works completely offline, downloads no model and uses no gra
   them; threads of other projects cannot read them with the file tools. A thread that changed its folder in 3.2 or later can
   still play its own. If it changed before 3.2, change back to the old folder to see them. Old jobs are not deleted by
   themselves.
-- **Not offered while work-data encryption or privacy protection is on.** It comes back when you turn them off.
+- **Not offered while privacy protection is on.** It comes back when you turn it off.
 - **If you do not want it**: switch it off under Settings → Tools & integrations → Add-on components.
 
 See [local voice](../../../docs/architecture/ruyi-voice_EN.md) for everything else.
@@ -1014,17 +1014,21 @@ which the page says that you can delete it yourself.
 
 ### Data that 3.1 encrypted
 
-The previews and candidates of 3.1 had "work data encryption". It has been withdrawn. Encrypted data cannot be backed up
-directly; turn it into normal data first:
+The previews and candidates of 3.1 had "work data encryption". It has been withdrawn. From 3.3 on Ruyi does not open encrypted
+data: it stops at a page that explains it and changes no file. Turn the data into normal data first:
 
-- **Ruyi still opens**: press "Turn into normal data" on the same page. Where that is not possible in place, the button is
-  "Convert into a new folder". Open Ruyi again afterwards.
-- **Ruyi does not open any more**: quit Ruyi, double-click `Convert-Encrypted-Data.cmd` in the program folder and follow its
-  questions (they are in Chinese). In your former Windows account you usually need nothing else.
+- **How**: double-click `Convert-Encrypted-Data.cmd` in the program folder and follow its questions (they are in Chinese). The
+  page can stay open; if you still have 3.2 or older, quit Ruyi first. The data goes into a new folder. In your former Windows
+  account you usually need nothing else. When the program asks whether Ruyi should use the new data next time, type `y` and
+  press Enter, then close Ruyi and open it again.
 - **The program says that the key cannot be opened**, for example after Windows was installed again or on a new computer: only
   then you need the "full recovery package" that you exported earlier, and its password. Without it the data cannot be opened.
 - **All you have is an old recovery package**: double-click the same program, and when it asks for the data folder, enter the
   place of the package file. "Restore from a backup" does not take old packages; it tells you to use this program.
+- **You turned the encryption off earlier, and a few old encrypted files are still in the data**: Ruyi opens as usual, but it
+  cannot read those files, and a backup stops and says so. Press "Turn into normal data" under "Backup and restore". Where
+  that is not possible in place, the button is "Convert into a new folder". Open Ruyi again afterwards.
+- **You do not want to convert it now**: 3.2 still opens encrypted data.
 
 The encrypted original is only read, never changed. The former limit of 120 MB does not apply.
 

@@ -7,8 +7,8 @@
 // space (document 153). One file per conversation, vectors.json: 3.2.1 and older read the new form as "none" and write their own.
 const SessionPassages = ((c) => {
   const DIMS = 384, SCHEMA = 4, KEY_BYTES = 32;
-  // The newest passages, about one million characters of one conversation. 8 MB is what every other reader of the file expects:
-  // the change-over of encrypted data (01x), the full copy (01ab), and 3.2.1 after a step back.
+  // The newest passages, about one million characters of one conversation. 8 MB is what the other
+  // reader of the file accepts: 3.2.1 after a step back.
   const PASSAGES_PER_SESSION = 13000, FILE_BYTES = 8 * 1024 * 1024, MEMORY_BYTES = 160 * 1024 * 1024, IDLE_MS = 10 * 60 * 1000;
   // Both chosen on the development questions (document 153). The model puts texts of the same language about 0.03 nearer to each
   // other, whatever they say. Below the floor nothing is shown: among 8,600 passages, three of four questions about something

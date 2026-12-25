@@ -2139,9 +2139,11 @@ async function kimiAcpRestoreSession(rpc, nativeSessionId, lifecycle, capabiliti
   throw lastError || new Error('Kimi ACP session restore failed');
 }
 
-function kimiAcpLifecycle(capabilities, workingDir, additionalDirectories, onEvent, mcpServers = []) {
+function kimiAcpLifecycle(capabilities, workingDir, additionalDirectories, onEvent) {
   const extraState = kimiAcpCapabilityState(capabilities || {}, 'additionalDirectories', ['additionalDirs']);
-  const lifecycle = { cwd: workingDir, mcpServers: [...mcpServers] };
+  // The protocol asks for the list in session/new, session/resume and session/load, also when it is empty. Kimi reads its
+  // servers from its own mcp.json (01-config syncMcpServersToKimi).
+  const lifecycle = { cwd: workingDir, mcpServers: [] };
   if (extraState === false) {
     onEvent({ type: 'stderr', text: '[Kimi ACP 能力] agent 未声明 additionalDirectories；已省略附加目录' });
   } else {
@@ -2376,7 +2378,7 @@ function unheardWords(session, slashCommand) {
 async function runKimiAcpTurnPrepared(context) {
   const {
     session, message, onEvent, toPage, config, executionOwner, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
-    additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
+    additionalDirectories, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
     currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
     resumeResetReason, promptTaskContext, agentRecoverySummary, attachments, kimiNativeSlashCommand, heard,
   } = context;
@@ -2606,10 +2608,6 @@ async function runKimiAcpTurnPrepared(context) {
     registerSessionExecutionChild(session.id, reg, executionOwner);
     try { InternalMcpHooks.bind(internalMcpGrant, reg, executionOwner); }
     catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
-    if (memoryCliGrant) {
-      try { MemoryCliHooks.bind(memoryCliGrant, reg, executionOwner); }
-      catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
-    }
     // 121-K3(34 号文 §13.4 登记项①):Kimi ACP 这一路在 K2a 漏了起跑/收尾两帧。形状照 05/09 逐字
     // 一样(同一个事件名、同一个载荷键),位置也一样 —— 紧跟 activeChildren.set,此刻这条线程对
     // 任何读 activeChildren 的判据来说都已经是「在跑」了,派晚一行就会出现「订阅者算出来还是停着」。
@@ -2738,8 +2736,7 @@ async function runKimiAcpTurnPrepared(context) {
     }, 15000);
     session.kimiAcpAgentInfo = initialized && initialized.agentInfo || null;
     session.kimiAcpCapabilities = initialized && initialized.agentCapabilities || null;
-    const lifecycle = kimiAcpLifecycle(session.kimiAcpCapabilities, workingDir, additionalDirectories, onEvent,
-      memoryCliGrant ? [MemoryCliHooks.kimiDefinition(memoryCliGrant)] : []);
+    const lifecycle = kimiAcpLifecycle(session.kimiAcpCapabilities, workingDir, additionalDirectories, onEvent);
     let activated;
     if (config.autoResumeClaudeSessions && session.claudeSessionId) {
       nativeSessionId = String(session.claudeSessionId);

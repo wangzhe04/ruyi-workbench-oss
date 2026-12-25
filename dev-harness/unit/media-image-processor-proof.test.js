@@ -4,6 +4,7 @@
 require('../lib/media-artifact-test-guard');
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),crypto=require('node:crypto'),{EventEmitter}=require('node:events');
 const source=fs.readFileSync(process.env.MEDIA_IMAGE_PROCESSOR_SOURCE||path.resolve(__dirname,'../../ruyi-workbench/app/src/13bc-media-image-processor.js'),'utf8');
+const contract=fs.readFileSync(path.resolve(__dirname,'../../ruyi-workbench/app/src/13ba-media-image-contract.js'),'utf8');
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
 function fixture(receiptOverrides = {}, { beforeVerify } = {}){
   let child,spawns=0;
@@ -22,7 +23,7 @@ function fixture(receiptOverrides = {}, { beforeVerify } = {}){
     };return child;
   }};
   const load=name=>name==='node:fs/promises'?io:name==='node:child_process'?childProcess:name==='../tools/verify-media-artifacts.cjs'?{verifyMediaArtifacts:async()=>{if(beforeVerify)await beforeVerify();return receipt;}}:require(name);
-  const api=vm.runInNewContext(source+';MediaImageProcessor;', {require:load,process:{platform:'win32',env:{}},Buffer,setTimeout,clearTimeout,setInterval,clearInterval});
+  const api=vm.runInNewContext(contract+'\n'+source+';MediaImageProcessor;', {require:load,process:{platform:'win32',env:{}},Buffer,setTimeout,clearTimeout,setInterval,clearInterval});
   return {api,child:()=>child,spawns:()=>spawns,create:()=>api.create({runtimeRoot:path.resolve('C:/synthetic-runtime'),sourceRoot:path.resolve('C:/synthetic-source'),language:'en-US'})};
 }
 test('the processor accepts only the exact source totals for the pinned receipt profiles', async () => {

@@ -58,7 +58,7 @@
 | 项目根目录有 `*.uproject` 或 `ProjectSettings/ProjectVersion.txt` | `editor_project` |
 | 数据目录在项目里面 | `data_root_inside` |
 | 任务或第一条命令要动仓库历史、还原文件、发版本、启动服务，要用 docker compose 这类按文件夹认人的容器，或者要改项目里的数据库；声明了文件或目录资源；循环节点；之前用过持久终端；命令行助手声明了共用程序 | `needs_project` `declared` `loop` `shell` `shared_program` |
-| 隐私保护或工作数据加密开着 | `privacy` |
+| 隐私保护开着 | `privacy` |
 | 打开时出了任何错 | `error` |
 
 显式 `worktree` 不受大小、环境、清单、子模块、过滤器和编辑器项目的限制。带不过去的忽略文件逐项写进给助手的说明，其余照带。其余情况开不了就失败。

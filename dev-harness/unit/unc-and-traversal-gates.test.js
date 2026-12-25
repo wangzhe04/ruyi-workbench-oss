@@ -258,11 +258,13 @@ describe('S7 · 敏感名单两份一致(03 isSensitiveDataPath 与 11 sensitive
   it('每个敏感名字:文件工具判敏感,rg 的排除 glob 也有它(改一份忘了另一份就红)', () => {
     let J;
     try { J = loadServerInternals(['isSensitiveDataPath', 'sensitiveGlobsForRg']); } catch (e) { if (e instanceof ReferenceError) return; throw e; }   // 同一进程里再 load 一份只为取这两个纯函数(状态无关)
-    const NAMES = ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'desktop', 'gemma2-resident-owners', 'kimi-mcp-sync.json'];
+    const NAMES = ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'desktop', 'gemma2-resident-owners', 'quarantine-v1', 'kimi-mcp-sync.json'];
     const globs = J.sensitiveGlobsForRg(home);
     const miss = NAMES.filter(n => !J.isSensitiveDataPath(path.join(dataRootDir, n)) || !globs.includes('!/.ruyi-workbench/' + n));
     assert.deepEqual(miss, [], '两份名单不一致或漏名字');
     assert.equal(J.isSensitiveDataPath(path.join(dataRootDir, 'checkpoints', 's1', '1-1.txt')), false, 'checkpoints 有意不进名单');
+    assert.equal(J.isSensitiveDataPath(path.join(dataRootDir, 'quarantine-v1', '2026-12-01T10-00-00-000Z-0123abcd', 'data', 'config.json.corrupt-1')), true, '3.1 挪开的残留里有带密钥的旧配置');
+    assert.equal(J.isSensitiveDataPath(path.join(ws, 'quarantine-v1', 'a.txt')), false, '工程里的同名文件夹照常可读');
   });
   // 151 阶段 3A(150 号文 W7,review 应改 3):冷端演练是数据根【同级】的 .ruyi-work-data-rehearsal-<id>(明文模式下是整根
   // 明文副本,含凭据库与 config.json)。崩溃残留时它在数据根之外,两份名单都得按这个前缀拦住;旁边的普通目录不受影响。

@@ -44,6 +44,8 @@ let goodHead = "";
 test('准备:5 条会话,健康时 listSessions 走快路径(0 次读头)', async () => {
   for (let i = 0; i < 5; i++) ids.push((await srv.createSession({ title: 'bh' + i, cwd: root })).id);
   await settle();
+  // 正文文件还在时,坏头当场就接回来或收到一边(02 rebuildSessionHead,见 session-lost-head.test.js)。这里钉的是剩下的那一种:只有一个坏头。
+  for (const id of ids) for (const end of ['.messages.ndjson', '.provider.ndjson']) fs.rmSync(path.join(sessionsDir, id + end), { force: true });
   await srv.listSessions();   // 若索引还没建,先建一份
   await settle();
   const { out, n } = await reads(listed);

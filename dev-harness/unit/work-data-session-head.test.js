@@ -14,7 +14,7 @@ process.env.RUYI_HOME = HOME_DIR;
 process.env.WIN_CLAUDE_WORKBENCH_HOME = HOME_DIR;
 
 const { loadServerInternals } = require('../lib/server-internals');
-const api = loadServerInternals(['workDataKeys', 'readSessionHeadText', 'writeSessionHead', 'createSession', 'saveSession', 'loadSession', 'readConfig', 'writeConfig']);
+const api = loadServerInternals(['workDataKeys', 'readSessionHeadText', 'writeSessionHead', 'createSession', 'saveSession', 'loadSession', 'readConfig', 'writeConfig', 'updateSessionMeta', 'listSessions']);
 const headPath = id => path.join(HOME_DIR, 'sessions', id + '.json');
 const readFile = file => fs.readFileSync(file, 'utf8');
 const setSwitch = async on => { const config = await api.readConfig(); config.workDataEncryptionV1 = on === true; await api.writeConfig(config); };
@@ -71,6 +71,25 @@ if (process.platform !== 'win32') {
     const loaded = await api.loadSession(session.id);
     assert.equal(loaded.title, '关开关后仍可读');
     assert.equal(JSON.parse(readFile(headPath(session.id))).workData, 2, 'the switch only controls writes');
+  });
+
+  test('a sealed chat in plain data: renaming it is refused without changing a byte, and a copy of it under another name does not close the list', async () => {
+    await setSwitch(true);
+    const session = await api.createSession({ title: '留在明文数据里的密文', cwd: HOME_DIR });
+    session.messages.push({ role: 'user', content: '原话', createdAt: new Date().toISOString(), turnSeq: 1 });
+    await api.saveSession(session); await setSwitch(false);
+    const dir = path.join(HOME_DIR, 'sessions'), bytes = () => JSON.stringify(fs.readdirSync(dir).filter(name => name.startsWith(session.id)).sort().map(name => [name, fs.readFileSync(path.join(dir, name), 'latin1')]));
+    const before = bytes();
+    // A new start: this process has written nothing yet.
+    const fresh = loadServerInternals(['updateSessionMeta', 'loadSession', 'saveSession', 'listSessions']);
+    assert.equal((await fresh.loadSession(session.id)).messages[0].content, '原话', 'with its key it still opens, until slice 8');
+    await assert.rejects(() => fresh.updateSessionMeta(session.id, { title: 'neu' }), error => error.code === 'work_data_store.downgrade_refused');
+    assert.equal(bytes(), before);
+    const open = await fresh.loadSession(session.id); open.messages[0].content = 'changed'; await assert.rejects(() => fresh.saveSession(open), error => error.code === 'work_data_store.downgrade_refused');
+    assert.equal(bytes(), before);
+    const copy = headPath('sess_copied0002'); fs.copyFileSync(headPath(session.id), copy);
+    try { const ids = (await fresh.listSessions()).map(row => row.id); assert.ok(ids.includes(session.id)); assert.equal(ids.includes('sess_copied0002'), false); }
+    finally { fs.unlinkSync(copy); }
   });
 
   test('a missing key or a tampered container is a hard error, never an empty session', async () => {
