@@ -70,6 +70,8 @@ function lineField(input, label) {
   box.value = input.value || '';
   node.appendChild(box);
   if (input.limits?.length) node.appendChild(hintLine(limitWords(input)));
+  // The browser's box gives nothing until both halves are filled in, and the button would stay grey without a word why.
+  if (input.kind === 'datetime') node.appendChild(hintLine(t('ask.dayAndTime')));
   return { node, read: () => String(box.value || '').trim(), write: value => { box.value = value; }, listen: changed => box.addEventListener('input', changed) };
 }
 
@@ -83,6 +85,9 @@ function switchField(input, label, words) {
   return { node, read: () => (box.checked ? 'on' : 'off'), write: value => { box.checked = value === 'on'; show(); },
     listen: changed => box.addEventListener('change', () => { show(); changed(); }) };
 }
+
+// What one answer can carry on its way (04 normalizeQuestionAnswer, and the text boxes here): more would arrive cut short.
+const ANSWER_ROOM = 4000;
 
 // A long list: a search box above the names. What is picked stays picked while the search shows other names, and is named below.
 function listField(input, label, name) {
@@ -99,16 +104,17 @@ function listField(input, label, name) {
   });
   const plain = text => String(text).normalize('NFKC').toLowerCase().trim();
   const picked = () => rows.filter(one => one.box.checked).map(one => one.text);
+  const read = () => picked().join('\n'), fits = () => read().length <= ANSWER_ROOM;
   const show = () => {
     const wanted = plain(search.value);
     for (const one of rows) one.row.hidden = !plain(one.text).includes(wanted);
     const names = picked();
-    status.textContent = [rows.every(one => one.row.hidden) ? t('ask.noMatch') : '', names.length ? t('ask.chosen', { names: names.join(t('ask.direct.comma')) }) : '', limitWords(input)].filter(Boolean).join('\n');
+    status.textContent = [fits() ? '' : t('ask.tooMany'), rows.every(one => one.row.hidden) ? t('ask.noMatch') : '', names.length ? t('ask.chosen', { names: names.join(t('ask.direct.comma')) }) : '', limitWords(input)].filter(Boolean).join('\n');
   };
   const write = value => { const wanted = String(value).split('\n'); for (const one of rows) one.box.checked = wanted.includes(one.text); show(); };
   write((input.value || []).join('\n'));
   node.append(search, list, status);
-  return { node, read: () => picked().join('\n'), write,
+  return { node, read, fits, write,
     listen: changed => {
       search.addEventListener('input', show);
       for (const one of rows) one.box.addEventListener('change', () => { show(); changed(); });
@@ -140,7 +146,7 @@ function controlPart(input, q, label, name) {
     written: () => (input.kind === 'switch' ? '' : given()),
     sync() {
       for (const skip of skips) skip.wrap.classList.toggle('selected', skip.input.checked);
-      return left().length > 0 || !!field.read();
+      return left().length > 0 || !!field.read() && (field.fits?.() ?? true);
     },
     draft: () => ({ skip: left().length > 0, field: field.read() }),
     restore(saved) { for (const skip of skips) skip.input.checked = !!saved.skip; field.write(saved.field || ''); },
@@ -192,8 +198,9 @@ export function drawQuestion(q, number, qid) {
   const legend = document.createElement('legend');
   legend.className = 'ask-question-legend';
   const many = input ? !!input.multiple : mode === 'multiple', free = input ? ['number', 'date', 'datetime'].includes(input.kind) : mode === 'text';
-  legend.append(el('span', 'ask-question-kicker', q.header || t('ask.questionLabel', { number: number + 1 })),
-    el('span', 'ask-mode-hint', many ? t('ask.chooseMany') : (free ? t('ask.writeAnswer') : t('ask.chooseOne'))));
+  legend.append(el('span', 'ask-question-kicker', q.header || t('ask.questionLabel', { number: number + 1 })));
+  // A switch is already set one way or the other: there is nothing to choose or to write, and no hint.
+  if (input?.kind !== 'switch') legend.appendChild(el('span', 'ask-mode-hint', many ? t('ask.chooseMany') : (free ? t('ask.writeAnswer') : t('ask.chooseOne'))));
   const words = input?.lead || questionText(q) || t('ask.questionLabel', { number: number + 1 });
   block.append(legend, el('div', 'ask-question-text', words));
   if (q.from?.page) block.appendChild(pageAddress(q.from));

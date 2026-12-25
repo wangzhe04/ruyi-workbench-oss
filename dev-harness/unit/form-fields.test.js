@@ -79,6 +79,29 @@ test('a long list is searched and picked, not typed', async () => {
   page.choose(many.all('.ask-pick-row input')[0], true); assert.equal(many.need(), 'maxItems');
 });
 
+test('more names than one answer can carry are not sent in part: the window says so', async () => {
+  const names = Array.from({ length: 200 }, (_, i) => 'Customer account number ' + i);
+  const f = await drawn({ type: 'array', items: { enum: names } });
+  const boxes = f.all('.ask-pick-row input'), words = () => f.$('.ask-field-hint').textContent;
+  for (const box of boxes.slice(0, 140)) page.choose(box, true);
+  assert.deepEqual([f.one.sync(), f.sent().length, /Too many/.test(words())], [true, 140, false]);
+  for (const box of boxes.slice(140, 160)) page.choose(box, true);
+  assert.ok(f.one.answer().otherText.length > 4000);
+  assert.equal(f.one.sync(), false, 'it cannot be sent');
+  assert.match(words(), /^Too many/);
+  for (const box of boxes.slice(140, 160)) page.choose(box, false);
+  assert.deepEqual([f.one.sync(), f.sent().length, /Too many/.test(words())], [true, 140, false]);
+});
+
+test('the words beside a control fit it: a switch is not "choose one", and a time of day is asked for with the day', async () => {
+  const flip = await drawn({ type: 'boolean', default: true });
+  assert.equal(flip.$('.ask-mode-hint'), null);
+  const time = await drawn({ type: 'string', format: 'date-time' });
+  assert.match(time.$('.ask-field-hint').textContent, /date and the time/);
+  const day = await drawn({ type: 'string', format: 'date' });
+  assert.equal(day.$('.ask-field-hint'), null);
+});
+
 test('an optional field can be left out, and filling it in takes the leaving out back', async () => {
   const f = await drawn({ type: 'number' }, { required: false });
   assert.equal(f.one.sync(), false);
