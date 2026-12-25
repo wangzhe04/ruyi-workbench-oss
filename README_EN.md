@@ -174,7 +174,7 @@ Letting the AI act only works if you can undo what it did:
 | **Structured questions** | Single choice, multiple choice, free text, "choices + other"; the card closes only once the answer reached the model | [§1](#1-engines-and-models) |
 | **Multi-agent orchestration** | 8 templates, 10 roles, 5 quality gates, conditions and loops, resource leases, worktree isolation, a graphical editor and live canvas; team mode; background sub-agents | [§3](#3-multi-agent-orchestration) |
 | **The steward** | Five thread states, a "waiting for you" queue, quiet cards, persona and voice, memory with expiry and scope, over a hundred changeable settings, your click for settings after it read external content | [§4](#4-the-steward) |
-| **Scheduled tasks** | Once / daily / weekly / monthly / cron; remind only or run a turn; honest handling of missed runs | [§5](#5-scheduled-tasks) |
+| **Scheduled tasks** | Once / daily / weekly / monthly / cron; remind only, run a turn or run a saved Playbook; honest handling of missed runs | [§5](#5-scheduled-tasks) |
 | **Desktop and Office** | Optional ACC v1.9.1: 108 tools, OCR + UIA text grounding so text-only models can drive the desktop; Word / Excel / PowerPoint / PDF | [§6](#6-desktop-and-office-acc-optional) |
 | **Voice input** | Text appears as you speak and each sentence is corrected when you pause; local components or cloud models | [§7](#7-voice-input) |
 | **Skills / memory / Playbooks** | 20 built-in skills in a four-source library; draft-then-confirm workbench memory, with core memories and memories that share words with your message added to it, and at most one more found by meaning; 16 built-in Playbooks | [§8](#8-skills-memory-and-playbooks) |
@@ -392,7 +392,7 @@ New configurations place changing instructions at the end of the latest message.
 ### 13. Interface, language and keyboard
 
 - **Language**: Simplified Chinese / English / follow system. The interface, prompt packs, built-in skills and quick tasks load in the interface language; content written by users and projects stays as written.
-- **Theme**: dark / light / follow system. **Mode**: expert (full three panes) / simple (advanced items hidden, plain-language terms).
+- **Theme**: dark / light / follow system. **Mode**: expert (full three panes) / simple (the default; plain-language terms, and the right pane tucks away the Usage and Activity tabs; the settings are the same in both).
 - **Rendering**: Markdown and code highlighting; ` ```mermaid ` blocks render as diagrams (full-screen zoom, SVG / PNG export).
 - **Keyboard**: `Enter` sends · `Shift+Enter` new line · `Ctrl+K` command palette · `Ctrl+N` new thread · ``Ctrl+` `` switches between the steward and workbench views · `Ctrl+Enter` submits a question card · `Esc` stops the current turn or closes pop-ups one layer at a time · `?` shortcut help.
 - **Desktop shell**: `RuyiDesktop.exe` (WinForms + WebView2) with rounded corners, taskbar semantics, edge resizing and smooth scrolling; without it Ruyi runs in the browser.

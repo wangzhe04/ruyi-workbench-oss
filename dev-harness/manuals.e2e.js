@@ -134,6 +134,19 @@ const RESIDUE = ['TODO', '待补'];                             // editorial res
     ok(!/(?<![\w-])pro(?![\w-])|[Ss]imple (?:or|\/) Pro\b|\bPro mode\b/.test(doc(name)), '(f) ' + name + ' does not call Expert mode "pro"');
   }
 
+  // ============ (g) the READMEs say the same thing everywhere ============
+  const row = (name, head) => doc(name).split(/\r?\n/).find(line => line.startsWith('| **' + head + '** |')) || '';
+  ok(row('README.md', '定时任务').includes('按保存的做法执行'), '(g) README.md overview names all three kinds of scheduled task');
+  ok(/run a saved Playbook/.test(row('README_EN.md', 'Scheduled tasks')), '(g) README_EN.md overview names all three kinds of scheduled task');
+  // Nothing in the settings window is hidden by mode (ui-modes.css); what Simple mode tucks away are the two tabs of (e).
+  const simpleRules = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]*data-ui-mode="simple"[^{}]*\{/g) || [];
+  ok(simpleRules.length > 0 && !simpleRules.some(rule => /settings|stab-/.test(rule)), '(g) no rule of Simple mode reaches into the settings window');
+  for (const [name, head, told] of [['README.md', '- **主题**', ['「用量」「记录」页签', '设置项两种模式一样']],
+    ['README_EN.md', '- **Theme**', ['Usage and Activity tabs', 'the settings are the same in both']]]) {
+    const line = doc(name).split(/\r?\n/).find(l => l.startsWith(head)) || '';
+    ok(told.every(words => line.includes(words)), '(g) ' + name + ' says what Simple mode tucks away: ' + told.join(' / '));
+  }
+
   // Verdict line (harness convention): exact "MANUALS E2E: ALL PASS".
   console.log('\nMANUALS E2E: ' + (fail ? 'FAIL (' + fail + ')' : 'ALL PASS'));
   process.exit(fail ? 1 : 0);
