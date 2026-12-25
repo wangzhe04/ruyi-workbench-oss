@@ -2090,6 +2090,7 @@
       "file": "02d-session-overrides.js",
       "layer": "foundation",
       "provides": [
+        "CONSENT_RUN",
         "LiveRightsHooks",
         "applySessionDesktopToolsOverride",
         "applySessionPermissionModeOverride",
@@ -2097,6 +2098,10 @@
         "cliEngineMode",
         "configAtCall",
         "configWithModeNow",
+        "consentEndCount",
+        "consentEndForAll",
+        "consentSettingsMode",
+        "endThreadConsent",
         "helperPermissionMode",
         "liveSessionPermissionMode",
         "normalizeSessionDesktopTools",
@@ -2113,7 +2118,9 @@
         "sessionPermissionModeOverrides",
         "sessionWatchOverrides",
         "settingsPermissionMode",
-        "stewardWatchOf"
+        "stewardWatchOf",
+        "threadConsentEnds",
+        "threadConsentMark"
       ],
       "requires": [
         {
@@ -3113,6 +3120,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "endThreadConsent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "normalizeSessionDesktopTools",
           "kinds": [
             "call"
@@ -3121,6 +3135,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "normalizeSessionPermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeStricter",
           "kinds": [
             "call"
           ]
@@ -3165,6 +3186,13 @@
           "symbol": "sessionWatchOverrides",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "settingsPermissionMode",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -4444,6 +4472,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
           "kinds": [
             "read"
           ]
@@ -12962,6 +12997,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadConsentMark",
           "kinds": [
             "call"
           ]
@@ -27497,6 +27539,13 @@
           ]
         },
         {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadConsentMark",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "normalizeCwd",
           "kinds": [
@@ -35371,6 +35420,13 @@
           ]
         },
         {
+          "provider": "02d-session-overrides.js",
+          "symbol": "endThreadConsent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -38846,6 +38902,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadConsentMark",
           "kinds": [
             "call"
           ]

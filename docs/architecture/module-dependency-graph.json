@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 5859,
-    "requiredSymbols": 5647,
-    "edges": 1264,
+    "providedSymbols": 5866,
+    "requiredSymbols": 5655,
+    "edges": 1265,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -2182,6 +2182,7 @@
       "layer": "foundation",
       "note": "架构还债批 3·B: 从 02-session-store.js 搬出会话级内存覆盖表(sessionEngineRouteOverrides/sessionPermissionModeOverrides/sessionDesktopToolsOverrides)及其归一、读形与应用函数;唯一出边是 01e-permission-modes(PERMISSION_MODES),不进任何环;纯搬家,零行为变更",
       "provides": [
+        "CONSENT_RUN",
         "LiveRightsHooks",
         "applySessionDesktopToolsOverride",
         "applySessionPermissionModeOverride",
@@ -2189,6 +2190,10 @@
         "cliEngineMode",
         "configAtCall",
         "configWithModeNow",
+        "consentEndCount",
+        "consentEndForAll",
+        "consentSettingsMode",
+        "endThreadConsent",
         "helperPermissionMode",
         "liveSessionPermissionMode",
         "normalizeSessionDesktopTools",
@@ -2205,7 +2210,9 @@
         "sessionPermissionModeOverrides",
         "sessionWatchOverrides",
         "settingsPermissionMode",
-        "stewardWatchOf"
+        "stewardWatchOf",
+        "threadConsentEnds",
+        "threadConsentMark"
       ],
       "requires": [
         {
@@ -3211,6 +3218,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "endThreadConsent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "normalizeSessionDesktopTools",
           "kinds": [
             "call"
@@ -3219,6 +3233,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "normalizeSessionPermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeStricter",
           "kinds": [
             "call"
           ]
@@ -3263,6 +3284,13 @@
           "symbol": "sessionWatchOverrides",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "settingsPermissionMode",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -4562,6 +4590,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
           "kinds": [
             "read"
           ]
@@ -13206,6 +13241,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadConsentMark",
           "kinds": [
             "call"
           ]
@@ -27785,6 +27827,13 @@
           ]
         },
         {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadConsentMark",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "normalizeCwd",
           "kinds": [
@@ -35687,6 +35736,13 @@
           ]
         },
         {
+          "provider": "02d-session-overrides.js",
+          "symbol": "endThreadConsent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -39186,6 +39242,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadConsentMark",
           "kinds": [
             "call"
           ]
@@ -48251,14 +48314,17 @@
       "symbols": [
         "applySessionDesktopToolsOverride",
         "applySessionPermissionModeOverride",
+        "endThreadConsent",
         "normalizeSessionDesktopTools",
         "normalizeSessionPermissionMode",
+        "permissionModeStricter",
         "sessionDesktopToolsOverrides",
         "sessionEngineRouteOverrides",
         "sessionEngineRouteScopeOverrides",
         "sessionPermissionModeOf",
         "sessionPermissionModeOverrides",
-        "sessionWatchOverrides"
+        "sessionWatchOverrides",
+        "settingsPermissionMode"
       ],
       "direction": "backward"
     },
@@ -48592,6 +48658,7 @@
       "symbols": [
         "DesktopLifetimeHooks",
         "OVERLAY_ID",
+        "RUYI_EVENTS",
         "RuyiHyperLink",
         "SessionExecutionHooks",
         "SharedResources",
@@ -51408,7 +51475,8 @@
         "configAtCall",
         "helperPermissionMode",
         "permissionModeStricter",
-        "sessionDesktopToolsOf"
+        "sessionDesktopToolsOf",
+        "threadConsentMark"
       ],
       "direction": "backward"
     },
@@ -55315,7 +55383,8 @@
         "applySessionDesktopToolsOverride",
         "liveSessionPermissionMode",
         "permissionModeStricter",
-        "sessionDesktopToolsOf"
+        "sessionDesktopToolsOf",
+        "threadConsentMark"
       ],
       "direction": "backward"
     },
@@ -57714,7 +57783,8 @@
       "symbols": [
         "sessionDesktopToolsOf",
         "sessionDesktopToolsOverrides",
-        "sessionPermissionModeOverrides"
+        "sessionPermissionModeOverrides",
+        "threadConsentMark"
       ],
       "direction": "backward"
     },
@@ -58166,6 +58236,14 @@
         "safeSessionId",
         "send",
         "tokenOk"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13h-steward-runner.js",
+      "to": "02d-session-overrides.js",
+      "symbols": [
+        "endThreadConsent"
       ],
       "direction": "backward"
     },

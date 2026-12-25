@@ -98,6 +98,10 @@ Ask me every step. You can change the mode at any time, also while work is going
 - In threads with Claude Code or Kimi Code, Ruyi tells the running program right away. Now and then it cannot take the change;
   the thread says so, and the next turn follows the new mode.
 
+A permission window can offer "Do not ask again for this in this thread". While that is active, a line above the
+message box names the actions, with "Ask again now" beside it. Making the mode stricter, pressing Stop or reloading the page
+ends it as well.
+
 ### Questions from the AI
 
 When information is missing, Ruyi opens a question card instead of guessing. A question may accept one choice,

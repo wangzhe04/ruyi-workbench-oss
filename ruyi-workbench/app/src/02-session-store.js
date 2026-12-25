@@ -2123,7 +2123,8 @@ function applySessionMetaPatch(session, patch, options = {}) {
   // 纪律)。null/''/非法值 = 清除会话级设置回落全局(白名单校验在 API 层已经把非法值挡成 400,这里
   // 是第二道:任何内部调用方写进来的垃圾都只会退化成「跟随全局」,绝不会写出一个野档)。
   if (Object.prototype.hasOwnProperty.call(patch, 'permissionMode')) {
-    const mode = normalizeSessionPermissionMode(patch.permissionMode);
+    const mode = normalizeSessionPermissionMode(patch.permissionMode), fallback = settingsPermissionMode();
+    if (permissionModeStricter(mode || fallback, sessionPermissionModeOf(applySessionPermissionModeOverride(session)) || fallback)) endThreadConsent(id);
     sessionPermissionModeOverrides.set(id, mode);
     RUYI_EVENTS.emit('session.permission_mode', { sessionId: id });   // 07 settlePromptsAfterModeChange:已经停着等人的请求按新档位重判
     if (mode) session.permissionMode = mode; else delete session.permissionMode;

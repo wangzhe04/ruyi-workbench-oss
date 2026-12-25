@@ -17496,8 +17496,8 @@ const permissionModeStricter = (mode, than) => AGENT_ROLE_MODE_RANK[agentRolePar
 //   · 回合里每一步拿此刻的线程档和它比:线程的档变了,就按变了的走;没变过,仍按这一回合解析出来的走。
 // 线程的档 = 会话级设置,没有就是全局默认 —— 与线程上显示的是同一个,所以改全局默认、清除会话级设置也算改。
 // 带了请求级档的回合(定时任务、交办卡)只跟着改严,不跟着改宽:那是这一单自己定下的上限(117m-A6)。
-// 本模块不依赖设置与事件总线(不进环):读设置和此刻手上的那一份由 04 填进来。
-const LiveRightsHooks = { readConfig: async () => null, settingsNow: () => null };
+// 本模块不依赖设置与事件总线(不进环):读设置、此刻手上的那一份、往外说一声,都由 04 填进来。
+const LiveRightsHooks = { readConfig: async () => null, settingsNow: () => null, emit: () => {} };
 const settingsPermissionMode = () => permissionModeFrom(LiveRightsHooks.settingsNow());   // 全局默认档的此刻值;'' = 这个进程还没读过设置,判不出改没改
 function permissionModeBasisOf(own) {
   return { own: normalizeSessionPermissionMode(own), global: settingsPermissionMode() };
@@ -17545,6 +17545,25 @@ async function configAtCall(config, session = null) {
   const on = key => config[key] !== false && now[key] !== false;
   return { ...config, allowCommandTools: on('allowCommandTools'), allowDesktopTools: on('allowDesktopTools'), toolAllowRules: now.toolAllowRules };
 }
+
+// ── 「这条线程里,这个操作不再问我」到哪里为止(3.3) ──
+// 同意由各扇窗口自己记着(js/thread-consent.js),这里只管「从哪一刻起不算了」:人把线程的档改严、改严全局默认、按了停止。
+// 每条权限请求带上此刻的记号;窗口拿它和自己记下的比,旧的就照问。另推一帧,让页面上那一句当场收起。
+const CONSENT_RUN = Date.now().toString(36), threadConsentEnds = new Map();
+let consentEndCount = 0, consentEndForAll = 0;
+const threadConsentMark = sessionId => `${CONSENT_RUN}:${Math.max(consentEndForAll, threadConsentEnds.get(String(sessionId || '')) || 0)}`;
+function endThreadConsent(sessionId = '') {
+  const id = String(sessionId || '');
+  consentEndCount += 1;
+  if (id) threadConsentEnds.set(id, consentEndCount); else { consentEndForAll = consentEndCount; threadConsentEnds.clear(); }
+  LiveRightsHooks.emit('thread.consent_ended', { sessionId: id, mark: threadConsentMark(id) });
+}
+let consentSettingsMode = '';
+LiveRightsHooks.settingsWritten = payload => {
+  const mode = permissionModeFrom(payload), before = consentSettingsMode || mode;
+  consentSettingsMode = mode;
+  if (mode && permissionModeStricter(mode, before)) endThreadConsent();
+};
 
 // 「帮我盯着 / 别盯了」(stewardWatch)的此刻值。线程停下来等人时回合还活着,会话头要等收尾才落盘 —— 而用户多半正是在
 // 这时候把它交给管家的(2026-12-22)。读这个标志一律走 stewardWatchOf,不直接读 head.stewardWatch。
@@ -19951,7 +19970,8 @@ function applySessionMetaPatch(session, patch, options = {}) {
   // 纪律)。null/''/非法值 = 清除会话级设置回落全局(白名单校验在 API 层已经把非法值挡成 400,这里
   // 是第二道:任何内部调用方写进来的垃圾都只会退化成「跟随全局」,绝不会写出一个野档)。
   if (Object.prototype.hasOwnProperty.call(patch, 'permissionMode')) {
-    const mode = normalizeSessionPermissionMode(patch.permissionMode);
+    const mode = normalizeSessionPermissionMode(patch.permissionMode), fallback = settingsPermissionMode();
+    if (permissionModeStricter(mode || fallback, sessionPermissionModeOf(applySessionPermissionModeOverride(session)) || fallback)) endThreadConsent(id);
     sessionPermissionModeOverrides.set(id, mode);
     RUYI_EVENTS.emit('session.permission_mode', { sessionId: id });   // 07 settlePromptsAfterModeChange:已经停着等人的请求按新档位重判
     if (mode) session.permissionMode = mode; else delete session.permissionMode;
@@ -32232,7 +32252,8 @@ function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'sto
   }
   return { ok: true, stopped: true, queuedStopped, execution: sessionExecutionSnapshot(sessionId), alreadyRequested };
 }
-Object.assign(LiveRightsHooks, { readConfig: () => readConfig(), settingsNow: () => lastGoodConfig });   // 02d
+Object.assign(LiveRightsHooks, { readConfig: () => readConfig(), settingsNow: () => lastGoodConfig, emit: (name, payload) => RUYI_EVENTS.emit(name, payload) });   // 02d
+RUYI_EVENTS.subscribe((name, payload) => { if (name === 'config.written') LiveRightsHooks.settingsWritten(payload); });
 SessionExecutionHooks.owns = (sessionId, owner) => Boolean(owner && turnSettlers.get(sessionId) === owner);
 SessionExecutionHooks.observation = sessionExecutionObservation;
 SessionExecutionHooks.snapshot = sessionExecutionSnapshot;
@@ -76296,7 +76317,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
   const owner = { owner: turnSettlers.get(sessionId) || null, ...origin }.owner;   // whoever asks may name another one, or none
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
-    const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), ...(alwaysAsk ? { alwaysAsk: true } : {}) };
+    const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), consentMark: threadConsentMark(sessionId), ...(alwaysAsk ? { alwaysAsk: true } : {}) };
     onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(toolName || ''), tier: tier || 'exec', revertible: canUndo,
@@ -116384,7 +116405,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}) } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
@@ -130111,7 +130132,7 @@ function stewardSanitizeAttachments(raw) {
 }
 
 SessionExecutionHooks.cancelQueuedTurn = stewardCancelQueuedTurn;
-SessionExecutionHooks.revokeGrants = sessionId => revokeAllGrants(sessionId, 'explicit-stop');
+SessionExecutionHooks.revokeGrants = sessionId => { endThreadConsent(sessionId); return revokeAllGrants(sessionId, 'explicit-stop'); };   // 「这条线程里不再问我」也到此为止
 
 // The one entry for the words of a person to a thread (155, 3.2), typed in the workbench or in the steward's column.
 //
@@ -131091,6 +131112,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
   // 紧接着若把事件循环占住(同步起子进程之类),那一发读只走完「打开文件」,读与关要等循环回来,句柄就一直开着;
   // Windows 上这期间别的进程把新头 rename 过来会一直 EPERM(session-rewind-gen E 第一轮实测:父进程撤回之后
   // spawnSync 子进程,子进程存盘 8 次重试全撞上)。推迟一拍的代价是这一帧晚一个 tick。
+  if (name === 'thread.consent_ended') { eventStreamPublish(name, { sessionId: String(data.sessionId || ''), mark: String(data.mark || '') }); return; }   // 02d:「不再问我」到此为止;sessionId 空 = 所有线程
   if (name === 'thread.state') { const sid = data.sessionId; setImmediate(() => { void eventStreamEmitThreadState(sid); }); return; }
   // 128f-⑫:会话头落盘(02 saveSession)—— 只在这一行看得见的东西变了才推(见 eventStreamEmitThreadState 头注)。
   // (perf 复盘,别再试一遍:「零 SSE 客户端时跳过这一趟现算」看着白赚 —— 每次 saveSession 省一次读头 + 读待决账本 —— 但【不能】加
@@ -143152,7 +143174,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), ...(writeTarget.alwaysAsk ? { alwaysAsk: true } : {}) };   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
+    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), consentMark: threadConsentMark(sessionId), ...(writeTarget.alwaysAsk ? { alwaysAsk: true } : {}) };   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
     ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: false, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(body.toolName || ''), tier: bridgeTier, revertible: false,

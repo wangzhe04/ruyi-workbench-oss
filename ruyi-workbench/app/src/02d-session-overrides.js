@@ -41,8 +41,8 @@ const permissionModeStricter = (mode, than) => AGENT_ROLE_MODE_RANK[agentRolePar
 //   · 回合里每一步拿此刻的线程档和它比:线程的档变了,就按变了的走;没变过,仍按这一回合解析出来的走。
 // 线程的档 = 会话级设置,没有就是全局默认 —— 与线程上显示的是同一个,所以改全局默认、清除会话级设置也算改。
 // 带了请求级档的回合(定时任务、交办卡)只跟着改严,不跟着改宽:那是这一单自己定下的上限(117m-A6)。
-// 本模块不依赖设置与事件总线(不进环):读设置和此刻手上的那一份由 04 填进来。
-const LiveRightsHooks = { readConfig: async () => null, settingsNow: () => null };
+// 本模块不依赖设置与事件总线(不进环):读设置、此刻手上的那一份、往外说一声,都由 04 填进来。
+const LiveRightsHooks = { readConfig: async () => null, settingsNow: () => null, emit: () => {} };
 const settingsPermissionMode = () => permissionModeFrom(LiveRightsHooks.settingsNow());   // 全局默认档的此刻值;'' = 这个进程还没读过设置,判不出改没改
 function permissionModeBasisOf(own) {
   return { own: normalizeSessionPermissionMode(own), global: settingsPermissionMode() };
@@ -90,6 +90,25 @@ async function configAtCall(config, session = null) {
   const on = key => config[key] !== false && now[key] !== false;
   return { ...config, allowCommandTools: on('allowCommandTools'), allowDesktopTools: on('allowDesktopTools'), toolAllowRules: now.toolAllowRules };
 }
+
+// ── 「这条线程里,这个操作不再问我」到哪里为止(3.3) ──
+// 同意由各扇窗口自己记着(js/thread-consent.js),这里只管「从哪一刻起不算了」:人把线程的档改严、改严全局默认、按了停止。
+// 每条权限请求带上此刻的记号;窗口拿它和自己记下的比,旧的就照问。另推一帧,让页面上那一句当场收起。
+const CONSENT_RUN = Date.now().toString(36), threadConsentEnds = new Map();
+let consentEndCount = 0, consentEndForAll = 0;
+const threadConsentMark = sessionId => `${CONSENT_RUN}:${Math.max(consentEndForAll, threadConsentEnds.get(String(sessionId || '')) || 0)}`;
+function endThreadConsent(sessionId = '') {
+  const id = String(sessionId || '');
+  consentEndCount += 1;
+  if (id) threadConsentEnds.set(id, consentEndCount); else { consentEndForAll = consentEndCount; threadConsentEnds.clear(); }
+  LiveRightsHooks.emit('thread.consent_ended', { sessionId: id, mark: threadConsentMark(id) });
+}
+let consentSettingsMode = '';
+LiveRightsHooks.settingsWritten = payload => {
+  const mode = permissionModeFrom(payload), before = consentSettingsMode || mode;
+  consentSettingsMode = mode;
+  if (mode && permissionModeStricter(mode, before)) endThreadConsent();
+};
 
 // 「帮我盯着 / 别盯了」(stewardWatch)的此刻值。线程停下来等人时回合还活着,会话头要等收尾才落盘 —— 而用户多半正是在
 // 这时候把它交给管家的(2026-12-22)。读这个标志一律走 stewardWatchOf,不直接读 head.stewardWatch。
