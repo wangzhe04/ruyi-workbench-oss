@@ -67,9 +67,9 @@ const busy = (status, headers) => ({ status, headers, json: { error: { message: 
 const SUMMARY = `## Goal\n${MAIN} Read the big files and report.\n## Decisions\nNone\n## Open\nThe report\n## Current Status\nDone: the files are read. In progress: the report. Blocked: None. Next step: write it.\n## Files\nbig0.txt, big1.txt, big2.txt`;
 
 const THEMES = {
-  // The random batches, and an interruption somewhere.
+  // The random batches, and an interruption somewhere: another kind with each round of the themes.
   batch(d, w, seed) {
-    const drawn = batches(w).draw(seed, ['nothing', 'interjection', 'stop', 'late interjection']);
+    const drawn = batches(w).draw(seed, [['interjection', 'stop', 'late interjection', 'nothing'][Math.floor(seed / THEME_COUNT) % 4]]);
     return { note: `${drawn.interrupt} after ${drawn.at}`, turns: [{ steps: drawn.frames.map((calls, i) => ({ calls, finish: drawn.finish, whole: drawn.whole, text: i % 2 ? 'I look at it.' : '', usage: USAGE })) }],
       acts: drawn.interrupt === 'nothing' ? [] : [{ on: 'tool_result', n: drawn.at, do: drawn.interrupt === 'stop' ? 'stop' : 'steer', mode: drawn.interrupt === 'interjection' ? 'interrupt' : 'queue' }] };
   },
