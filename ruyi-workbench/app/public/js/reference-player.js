@@ -89,6 +89,11 @@ export function mountReference(host, path, sessionId, { lazy = false, attach = n
     node.onclick = action;
     return node;
   };
+  // The button that is pressed goes away, or is switched off, while the file is read. If the focus was on it, it goes to what comes in its
+  // place, unless somebody has taken it meanwhile.
+  let held = false;
+  const pressed = work => () => { held = box.contains(document.activeElement); return work(); };
+  const settle = node => { if (held && (!document.activeElement || document.activeElement === document.body)) node.focus({ preventScroll: true }); held = false; };
   const isVideo = /\.(mp4|webm)$/i.test(path);
   const attachHere = thread ? thread.attach : attach;
   const workbenchDraft = text => {
@@ -120,8 +125,8 @@ export function mountReference(host, path, sessionId, { lazy = false, attach = n
     box.dispose = old ? () => { release(); old.dispose(); } : mine;
     const fail = message => {
       if (!old) {
-        const back = earlier && button(t('media.earlier'), () => { const last = earlier; earlier = null; return load(null, last); });
-        mine(); return box.replaceChildren(el('span', 'muted', message), button(t('media.retry'), () => load()), ...(back ? [back] : []));
+        const back = earlier && button(t('media.earlier'), pressed(() => { const last = earlier; earlier = null; return load(null, last); })), again = button(t('media.retry'), pressed(() => load()));
+        mine(); box.replaceChildren(el('span', 'muted', message), again, ...(back ? [back] : [])); return settle(again);
       }
       release(); box.dispose = old.dispose; old.say(message);
     };
@@ -219,20 +224,21 @@ export function mountReference(host, path, sessionId, { lazy = false, attach = n
         } else actions.append(button(t('media.build'), () => draft('media.buildDraft')));
       } else actions.append(button(t('media.cue'), () => draft('media.cueDraft')));
       box.replaceChildren(player, toolbar, ...(host.closest('[data-reading]') ? [] : [actions]));
+      settle(player);
       box.askVersion = version && (async () => {
         const now = await apiRaw(address({ version: '1' }), { signal: controller.signal }).then(answer => (answer.ok ? answer.json() : null)).catch(() => null);
         if (!now?.version || now.version === version || controller.signal.aborted || box.querySelector('.reference-newer')) return;
         const note = el('div', 'reference-tools reference-newer');
         note.setAttribute('role', 'status');
-        const words = el('span', 'muted', t('media.newer')), get = button(t('media.loadNewer'), () => { get.disabled = true; return load({ dispose: mine, say, held: { blob, version } }); });
-        const say = message => { get.disabled = false; words.textContent = t('media.newerFailed', { reason: message }); };
+        const words = el('span', 'muted', t('media.newer')), get = button(t('media.loadNewer'), pressed(() => { get.disabled = true; return load({ dispose: mine, say, held: { blob, version } }); }));
+        const say = message => { get.disabled = false; words.textContent = t('media.newerFailed', { reason: message }); settle(get); };
         note.append(words, get);
         player.after(note);
       });
     } catch { if (!controller.signal.aborted) fail(t('media.unavailable')); }
   };
   if (!lazy) return void load();
-  const start = button(t('media.preview', { file: fileBasename(path) }), () => load());
+  const start = button(t('media.preview', { file: fileBasename(path) }), pressed(() => load()));
   start.classList.add('reference-start');
   box.appendChild(start);
 }

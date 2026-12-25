@@ -130,7 +130,15 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     if ([box(), open].some(input => input && input === document.activeElement && (input.value || Date.now() - lastKey < 60000))) return true;
     return Boolean(open?.value || box()?.value && (touched || box().value !== shown) || picking && picking === id() || tray?.uploading(id()));
   };
+  // The focus comes here because the card above went away, not because somebody wants to write: this does not count as writing, and
+  // a box with an old draft in it does not take it (the cursor there would hold the column for ever). False: not taken.
+  const rest = () => {
+    const input = box();
+    if (!input || input.disabled || input.value) return false;
+    input.focus({ preventScroll: true }); lastKey = 0;
+    return document.activeElement === input;
+  };
   // The thread was read: words that a reload left on their way are in it, or they come back into the box.
   const seen = (sid, answer) => drafts.seen(sid, answer);
-  return Object.freeze({ bind, connect, show, leave, seen, add, say, submit, addFiles, holds, writes });
+  return Object.freeze({ bind, connect, show, leave, seen, add, say, submit, addFiles, holds, writes, rest });
 }

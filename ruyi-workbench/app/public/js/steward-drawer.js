@@ -1660,7 +1660,18 @@ export function createStewardDrawer({
     deliverAskFocus();
   }
 
+  // 按过的那枚按钮跟着它的卡片一起走了：焦点不掉回页面开头。下一道题来了就到那张卡上（读屏先念出问的是什么，按一下 Tab 是第一枚按钮），
+  // 没有就到这一栏说话的框里（框里搁着一份旧草稿时到标题上，见 composer.rest）。人已经在别处就不动。
+  const cardHeld = () => { const active = doc().activeElement; return Boolean(active) && ['stewardDrawerAsk', 'stewardDrawerQuickReplies', 'stewardDrawerFailure'].some(id => byId(id)?.contains(active)); };
+  function keepPlace() {
+    const active = doc().activeElement, ask = byId('stewardDrawerAsk');
+    if (!isOpen() || active && active !== doc().body && active.isConnected && !active.closest('[hidden]')) return;
+    if (ask && !ask.hidden) { ask.tabIndex = -1; ask.focus({ preventScroll: true }); try { ask.scrollIntoView?.({ block: 'nearest' }); } catch { /* 老浏览器不支持 options 形参 */ } }
+    else if (!composer.rest()) { const title = byId('stewardDrawerTitle'); if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); } }
+    keepShellUnscrolled();
+  }
   function renderAll() {
+    const held = cardHeld();
     renderHealth();
     renderChips();
     renderHead();
@@ -1677,6 +1688,7 @@ export function createStewardDrawer({
     renderAcceptance();
     renderFoot(sections);   // W4b：「停止」的显隐要读它算好的 queued，不在 renderFoot 里再判一遍排队
     pages.sync(); memory.sync();
+    if (held) keepPlace();
   }
 
   // ── 直连发话（§8.13「不经管家」）：steward-thread-composer.js。话往哪儿走由服务端一处定（13br），本栏与工作台同一个入口。

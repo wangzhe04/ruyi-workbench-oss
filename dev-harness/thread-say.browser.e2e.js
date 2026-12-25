@@ -5,6 +5,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   D 草稿:工作台里写了一半、带了附件,管家右栏打开同一条线程就接着写;反过来也一样;别的线程各是各的;刷新还在。
 //   C 右栏发话:空闲、在跑都能带附件;没有递进去时说清原因,话和附件都还在框里。
 //   G 右栏的卡旧了:那道题、那个动作在别处已经了结。说的是页面的语言(中文、英文各一遍),那一句不留在下一道题底下。
+//   K 右栏里用键盘答:卡片走了,焦点到下一道题上,没有下一道就到说话的框里(框里有旧草稿时到标题上),不掉回页面开头。
 //   W 工作台的快照旧了也不会错:它其实在跑 → 话变成插话,没有回合被顶掉;它在等批准 → 话和附件回到框里;它在等回答 → 题摆在这一页上了才是回答,没摆出来的不算。
 // 判定行:`THREAD SAY BROWSER E2E: ALL PASS`。
 const fs = require('fs'), path = require('path');
@@ -17,9 +18,13 @@ const { ok } = runner;
   let p = null;
   try {
     p = await startTwoViews({ ok, prefix: 'ruyi-thread-say-', follow: false,
-      // 「两格的表」:一道五选一,一格写字。
+      // 「两格的表」:一道五选一,一格写字。「连着问」:答完一道再问一道。
       provider(c) {
-        const asked = [...c.messages].reverse().find(m => m.role === 'user');
+        const asked = [...c.messages].reverse().find(m => m.role === 'user'), answered = c.messages.slice(c.messages.lastIndexOf(asked)).filter(m => m.role === 'tool').length;
+        if (JSON.stringify(asked?.content || '').includes('连着问') && answered < 2) {
+          c.toolCall('request_user_input', { questions: [{ id: 'q' + answered, header: '第' + (answered + 1) + '道', question: ['先走哪条?', '再走哪条?'][answered], answerMode: 'single', options: ['东', '西'].map(n => ({ id: n, label: '往' + n })), allowOther: true }] }, 'call_row_' + answered);
+          return true;
+        }
         if (!JSON.stringify(asked?.content || '').includes('两格的表') || c.messages.slice(c.messages.lastIndexOf(asked)).some(m => m.role === 'tool')) return false;
         c.toolCall('request_user_input', { questions: [{ id: 'where', header: '发到哪里', question: '发到哪个环境?', answerMode: 'single', allowOther: false, options: ['一', '二', '三', '四', '五'].map(n => ({ id: 'env' + n, label: '环境' + n })) }, { id: 'day', header: '哪一天', question: '哪一天发布?', answerMode: 'text' }] }, 'call_form');
         return true;
@@ -174,6 +179,18 @@ const { ok } = runner;
       await free(); await eventually(async () => !(await askNote()).card);
     }
     await ev(`import('/js/i18n.js').then(m => m.setLocale('zh-CN')).then(() => true)`);
+
+    /* ── K 用键盘答完,焦点有着落 ── */
+    const spot = () => ev(`({ id: document.activeElement.id, text: document.activeElement.id === 'stewardDrawerAsk' ? document.getElementById('stewardDrawerAskText').textContent : '', button: document.activeElement.dataset.replyKind || '', shell: document.getElementById('stewardShell').scrollLeft })`);
+    const lands = (id, n = 200) => eventually(async () => { const now = await spot(); return now.id === id ? now : null; }, n);
+    const optionReady = text => until(`!document.getElementById('stewardDrawerAsk').hidden && document.getElementById('stewardDrawerAskText').textContent.includes('${text}') && document.querySelector('#stewardDrawerAskOptions [data-reply-kind="question"]') ? 1 : null`);
+    await type(at.column, ''); await elsewhere(a, '连着问'); await channel(a.id, 'answer'); await column(a); await optionReady('先走哪条'); await p.closeDialogs();
+    await ev(`(document.querySelector('#stewardDrawerAskOptions [data-reply-kind="question"]').focus(), true)`); await fx.enter(); await optionReady('再走哪条');
+    let place = await lands('stewardDrawerAsk'); ok(place?.text.includes('再走哪条') && place.shell === 0, `K1 答完一道,焦点在下一道题的卡上(got ${q(place || await spot())})`);
+    await p.closeDialogs(); await ev(`(document.getElementById('stewardDrawerAsk').focus(), true)`); await fx.key('Tab', { keyCode: 9 }); place = await spot(); ok(place.button === 'question', `K1b 按一下 Tab 就是它的第一枚按钮(got ${q(place)})`);
+    await fx.enter(); await channel(a.id, 'turn'); place = await lands('stewardDrawerInput'); ok(place?.shell === 0, `K2 答完最后一道,焦点在这一栏说话的框里(got ${q(place || await spot())})`);
+    await elsewhere(a, '要批准'); await channel(a.id, 'permission'); await until(`document.querySelectorAll('#stewardDrawerAskOptions [data-reply-kind="permission"]').length ? 1 : null`); await type(at.column, '旧草稿'); await pressOption('permission'); await channel(a.id, 'turn');
+    place = await lands('stewardDrawerTitle'); ok(Boolean(place), `K3 拒绝之后,框里还有一份旧草稿:焦点在标题上(got ${q(place || await spot())})`); await type(at.column, '');
     ok(fx.exceptions.length === 0, `T9 页面没有报错(got ${JSON.stringify(fx.exceptions).slice(0, 300)})`);
   } catch (error) { ok(false, 'fixture failure: ' + (error.stack || error)); }
   finally { if (p) await p.close(); }
