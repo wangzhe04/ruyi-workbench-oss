@@ -72,3 +72,5 @@
 - 不打开名字里有 `blind` 的评测文件或文件夹。
 - `function-size` 的上限只降不升。
 - 密钥不打印、不写进任何文件、命令行、消息或仓库。
+
+> 移交时注:上面说的两份改好的草稿,在仓库里是 `dev-harness/release-tools/notes/v3.3.0.draft.md` 和 `v3.3.0_EN.draft.md`(逐字相同)。
