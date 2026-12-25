@@ -1233,11 +1233,19 @@ function mcpUnlessStopped(work, signal) {
     if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
   });
 }
+// How workbench and engine recognise each other. In every tools/list the workbench tells a component of the toolbox that it is a
+// HyperLink host; an engine that knows the word then also lists the tools that are only for the host and marks them. They stay
+// apart (client.hostTools), so nobody who reads client.tools sees them. An engine that does not know the word ignores _meta,
+// and every other service is asked as before. RUYI_MOTION_PREFLIGHT=workbench says nothing and leaves the engine as it was.
+const MCP_HOST_SAYS = 'ruyi.hyperlink/host', MCP_HOST_ONLY = 'ruyi.hyperlink/preflight';
 async function mcpListTools(client, timeoutMs) {
   let good = Infinity;
-  const tools = await mcpListAllTools((method, params, limit) => client._rpc(method, params, limit), timeoutMs, page => { good = Math.min(good, client.wire.goodFor(page)); });
+  const host = client.toolbox && process.env.RUYI_HYPERLINK !== '0' && process.env.RUYI_MOTION_PREFLIGHT !== 'workbench';
+  const say = host ? { _meta: { [MCP_HOST_SAYS]: { preflight: [1] } } } : null;
+  const tools = await mcpListAllTools((method, params, limit) => client._rpc(method, { ...params, ...say }, limit), timeoutMs, page => { good = Math.min(good, client.wire.goodFor(page)); });
   client._toolsUntil = Date.now() + good;
-  return tools;
+  client.hostTools = host ? tools.filter(t => t?._meta?.[MCP_HOST_ONLY]) : [];
+  return host ? tools.filter(t => !t?._meta?.[MCP_HOST_ONLY]) : tools;
 }
 // In the new way nobody tells us that the list of tools has changed, the server only says how long it is good for. Read again
 // behind the back of whoever asks: they get the list that is there, the next one gets the new one.
@@ -1298,9 +1306,10 @@ function mcpReadAnswer(client, res, id, done) {
 // passes the same checks before it is sent, and the time the user needs does not count against the limit of the tool.
 // options.ask(requests, note) exists only where a person is at hand (09); without it a server is not offered to ask.
 // options.stopped(): the turn has ended; a call that cannot be interrupted goes on without it, but is not sent again.
+// options.meta: what the workbench itself says about the call, sent as params._meta. No model writes it or reads it.
 const MCP_ROUNDS_MAX = 5;
 async function mcpCallTool(client, name, args, limit, options) {
-  const first = { name, arguments: args || {} }, notes = new Set();
+  const first = { name, arguments: args || {}, ...(options.meta ? { _meta: options.meta } : {}) }, notes = new Set();
   const failed = (code, error) => ({ ok: false, code, error, ...(notes.size ? { note: [...notes].join(' ') } : {}) });
   const stopped = () => ({ ...failed('mcp.stopped', 'The turn was stopped while the tool waited for the user. Nothing more was sent to it.'), steerInterrupted: true });
   let params = first, result;
@@ -3290,7 +3299,7 @@ async function getMcpClient(entry) {
     // 组件可能在这一轮开始之后被停用(或打开了加密/隐私保护),而这一轮还拿着旧配置:起新进程之前按【现在】的配置再认一次。
     if (entry._toolbox && !resolveExternalMcpServers(await readConfig()).some(e => e.id === entry.id)) return null;
     const client = (entry.transport === 'sse' || entry.transport === 'http') ? new McpHttpClient(entry) : new McpStdioClient(entry);
-    if (entry._toolbox) client.hyperlink = RuyiHyperLink.speaks(entry.id);
+    if (entry._toolbox) Object.assign(client, { toolbox: true, hyperlink: RuyiHyperLink.speaks(entry.id) });
     mcpStartingClients.set(entry.id, client);
     try {
       await client.start();
