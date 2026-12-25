@@ -3021,13 +3021,14 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
   }
   const Hooks = {};
   const windowsFileTime = /^[1-9][0-9]{16,18}$/;
-  function windowsProcessStart(pid = process.pid) {
+  function windowsProcessStart(pid = process.pid, timeout = 5000) {
     if (process.platform !== 'win32' || !Number.isSafeInteger(pid) || pid <= 0) return Promise.resolve('');
     const executable = pathModule.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const command = `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToFileTimeUtc()`;
+    // No cmdlet: the first one makes PowerShell look through every module of the computer, which is most of its time.
+    const command = `[Diagnostics.Process]::GetProcessById(${pid}).StartTime.ToFileTimeUtc()`;
     return new Promise(resolve => {
       require('node:child_process').execFile(executable, ['-NoProfile', '-NonInteractive', '-Command', command],
-        { encoding: 'utf8', timeout: 5000, windowsHide: true }, (error, stdout) => {
+        { encoding: 'utf8', timeout, windowsHide: true }, (error, stdout) => {
           const stamp = stdout.trim();
           resolve(!error && windowsFileTime.test(stamp) ? stamp : '');
         });
@@ -112192,9 +112193,21 @@ function workDataKeyGuidance(error) {
   return '';
 }
 
+// When this process began, as Windows says it: only a PowerShell tells, and only a later start or the motion program asks for it.
+// So it is added to runtime.json once the server answers, and as nobody waits it may take a minute on a busy computer. Dying in
+// between is no loss: a record of this version without it is let through by its version (01g checkLegacyRuntime). A record that is
+// no longer ours is left alone.
+async function noteProcessStart(file, record) {
+  try {
+    const processStartFileTime = await ServerOwnership.windowsProcessStart(process.pid, 60000);
+    if (!processStartFileTime) return;
+    const now = safeJsonParse(await fsp.readFile(file, 'utf8'));
+    if (now?.pid === record.pid && now.token === record.token) await atomicWriteJson(file, { ...record, processStartFileTime }, { mode: 0o600 });
+  } catch { /* the record stays as it is */ }
+}
+
 async function startServerInner(opts, bindHost = resolveBindHost(opts), maintenanceOwnership) {
   beginBootCliPathProbes();
-  const windowsProcessStart = ServerOwnership.windowsProcessStart();
   try {
     await ensureDirs();
   } catch (error) {
@@ -112321,17 +112334,15 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   });
   // 118c: 实际监听端口可能不是请求的那个(原端口被别的程序占着时自动往后找)。下面的 runtime.json、
   // 控制台 URL 与 --open 全部用【实际】端口,前端顶部条另有 START_NOTICE.portFallback 说明改用了谁。
-  const processStartFileTime = await windowsProcessStart;
   const port = await listenForWorkbenchServe(server, requestedPort, host, config, opts);
   finishBootCliPathProbes(); // No await before the runtime token handshake below.
   const url = `http://${host}:${port}/`;
   // Port+token handshake file for the permission-bridge MCP child; also useful for tooling.
   const runtimeToken = crypto.randomBytes(16).toString('hex');
   RUNTIME.port = port; RUNTIME.host = host; RUNTIME.token = runtimeToken;
-  await atomicWriteJson(path.join(dataRoot(), 'runtime.json'),
-    { port, host, pid: process.pid, token: runtimeToken, overlayId: OVERLAY_ID, version: VERSION, launchMode: LAUNCH_MODE, startedAt: nowIso(),
-      ...(processStartFileTime ? { processStartFileTime } : {}) },
-    { mode: 0o600 }).catch(() => {});   // 安全走查 S11:里面是接口令牌,只给属主读写(POSIX;Windows 靠用户目录 ACL)
+  const runtimeFile = path.join(dataRoot(), 'runtime.json');
+  const runtimeRecord = { port, host, pid: process.pid, token: runtimeToken, overlayId: OVERLAY_ID, version: VERSION, launchMode: LAUNCH_MODE, startedAt: nowIso() };
+  await atomicWriteJson(runtimeFile, runtimeRecord, { mode: 0o600 }).catch(() => {});   // 安全走查 S11:里面是接口令牌,只给属主读写(POSIX;Windows 靠用户目录 ACL)
   if (maintenanceOwnership && typeof WorkDataMaintenanceRuntimeHooks.captureServe === 'function') await WorkDataMaintenanceRuntimeHooks.captureServe({base:await ServerOwnership.canonicalRoot(dataRoot()),ownership:maintenanceOwnership,server,listener:{host,port}});
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.capture)DesktopLifetimeHooks.capture({server,listener:{host,port}});
   if (typeof PrivacyCore.configHooks.consumerListen === 'function') await PrivacyCore.configHooks.consumerListen();
@@ -112341,6 +112352,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   console.log(`Server source: ${externalServerJs() || '(baked exe)'}`);
   // /health and the token handshake are live already. Boot consumers must now use
   // the real discovered CLI paths, including verified shim-to-exe upgrades.
+  void noteProcessStart(runtimeFile, runtimeRecord);
   config = await readConfig();
   // Fixed public warm input is encoded by the resident transport itself. No
   // user query/cache is involved, and HTTP/UI readiness does not await loading.

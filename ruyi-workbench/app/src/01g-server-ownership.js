@@ -75,13 +75,14 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
   }
   const Hooks = {};
   const windowsFileTime = /^[1-9][0-9]{16,18}$/;
-  function windowsProcessStart(pid = process.pid) {
+  function windowsProcessStart(pid = process.pid, timeout = 5000) {
     if (process.platform !== 'win32' || !Number.isSafeInteger(pid) || pid <= 0) return Promise.resolve('');
     const executable = pathModule.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const command = `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToFileTimeUtc()`;
+    // No cmdlet: the first one makes PowerShell look through every module of the computer, which is most of its time.
+    const command = `[Diagnostics.Process]::GetProcessById(${pid}).StartTime.ToFileTimeUtc()`;
     return new Promise(resolve => {
       require('node:child_process').execFile(executable, ['-NoProfile', '-NonInteractive', '-Command', command],
-        { encoding: 'utf8', timeout: 5000, windowsHide: true }, (error, stdout) => {
+        { encoding: 'utf8', timeout, windowsHide: true }, (error, stdout) => {
           const stamp = stdout.trim();
           resolve(!error && windowsFileTime.test(stamp) ? stamp : '');
         });

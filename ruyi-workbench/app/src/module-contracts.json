@@ -23634,6 +23634,7 @@
         "listenOnce",
         "listenWithFallback",
         "modelCapabilityTier",
+        "noteProcessStart",
         "offlineModelList",
         "openPathTargetDir",
         "openTurn",

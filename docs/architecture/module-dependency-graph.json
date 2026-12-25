@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5842,
+    "providedSymbols": 5843,
     "requiredSymbols": 5614,
     "edges": 1259,
     "forwardEdges": 74,
@@ -23912,6 +23912,7 @@
         "listenOnce",
         "listenWithFallback",
         "modelCapabilityTier",
+        "noteProcessStart",
         "offlineModelList",
         "openPathTargetDir",
         "openTurn",
