@@ -7670,4 +7670,5 @@
   ,"stewardShell.chat.errTurnFailed": "The steward's turn did not finish."
   ,"stewardShell.drawer.answerNotDelivered": "Your decision for “{{title}}” was not delivered. {{reason}}"
   ,"stewardShell.drawer.typedNotDelivered": "Your answer for “{{title}}” was not delivered; the words are still in its box. {{reason}}"
+  ,"composer.notSentYet": "The page was still starting, so this was not sent. It is still in the box: have a look and press send again."
 }

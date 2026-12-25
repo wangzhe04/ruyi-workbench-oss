@@ -7670,4 +7670,5 @@
   ,"stewardShell.chat.errTurnFailed": "管家这一回合没有做完。"
   ,"stewardShell.drawer.answerNotDelivered": "给「{{title}}」的决定没有送到。{{reason}}"
   ,"stewardShell.drawer.typedNotDelivered": "给「{{title}}」的回答没有送到，写的话还在它的框里。{{reason}}"
+  ,"composer.notSentYet": "页面刚才还在启动，这句话没有发出去，还在输入框里。看一眼，再按一次发送。"
 }

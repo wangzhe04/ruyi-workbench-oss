@@ -187,6 +187,8 @@ const PAYLOAD_FILES = [
   // 121-K1:一台两视的视角登记表(data-shell-mode 的唯一常规写者)。缺文件会让离线包的 app.js
   // import 整条挂掉 —— 两个视角都起不来。
   'app/public/js/shell-mode.js',
+  'app/public/js/early.js', // 3.3: index.html loads it in <head>; without it clicks before the page listens are lost
+  'app/public/js/page-start.js', // 3.3: app.js imports it
   // 121-K4:应用外框的框架件(顶栏视角分段钮/齿轮菜单、左栏密度与 Ctrl+K、右栏抽屉开合)。
   // 缺文件同 shell-mode.js:app.js 的 import 整条挂掉,两个视角都起不来。
   'app/public/js/app-frame.js',

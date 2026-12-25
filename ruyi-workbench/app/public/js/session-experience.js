@@ -2191,7 +2191,7 @@ function buildEmptyCTA() {
     loadAutonomyGrants,
     newSession,
     threadBeingCreated,
-    sessionSelectionSeq: () => sessionOpenSeq,
+    sessionSelectionSeq: () => sessionOpenSeq, threadOnItsWay: () => sessionOpenPending === sessionOpenSeq,   // chosen, not here yet
     onboardingStepsFor: onboardingWizard.onboardingStepsFor,
     openBulkCleanupModal,
     openThreadBatchModal,
