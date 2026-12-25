@@ -17,6 +17,8 @@ function loadHygiene(fsOverride){
  vm.runInContext(['01t-work-data-recovery.js','01aa-work-data-tree.js','01ac-work-data-root-hygiene.js'].map(read).join('\n'),context);
  return vm.runInContext('({WorkDataTree,WorkDataRootHygiene,WorkDataRecovery})',context);
 }
+// A run that is stopped never reaches t.after: at start, remove this file's own folders that are older than a day.
+for(const name of fs.readdirSync(os.tmpdir())){if(!name.startsWith('ruyi-root-scope-'))continue;const old=path.join(os.tmpdir(),name);try{if(Date.now()-fs.statSync(old).mtimeMs>24*3600*1000)fs.rmSync(old,{recursive:true,force:true});}catch{/* next time */}}
 async function tempRoot(t,name){const root=await fsp.mkdtemp(path.join(os.tmpdir(),'ruyi-root-scope-'+name+'-'));t.after(()=>fsp.rm(root,{recursive:true,force:true}));return root;}
 const put=async(base,relative,bytes)=>{const file=path.join(base,...relative.split('/'));await fsp.mkdir(path.dirname(file),{recursive:true});await fsp.writeFile(file,bytes);return file;};
 const exists=file=>fs.existsSync(file);
@@ -150,7 +152,16 @@ test('W13 package scope: once a generation is active neither retired generations
 
 test('W3: the preserved census accepts more than 10,000 entries; over-budget censuses raise one typed limit with kind, maximum and safe areas',async t=>{
  const root=await tempRoot(t,'native'),tree=loadTree();
- await fsp.mkdir(path.join(root,'many'));for(let i=0;i<10050;i++)fs.writeFileSync(path.join(root,'many',String(i).padStart(5,'0')),'');
+ // The 10,050 files exist in memory only: readdir/lstat/readFile/realpath answer for them (the preserved reader model reads through
+ // fs/promises), everything else goes to the disk. The case is about the entry budget; really writing and reading them
+ // takes a quarter of an hour and more behind a virus scanner. The folder on disk is empty; t.mock restores the functions.
+ const many=path.join(root,'many');await fsp.mkdir(many);
+ const names=Array.from({length:10050},(_,i)=>String(i).padStart(5,'0')),inos=new Map(names.map((n,i)=>[path.join(many,n),BigInt(i+1)]));
+ const {readdir,lstat,readFile}=fsp;
+ t.mock.method(fsp,'readdir',async(p,...rest)=>p===many?[...names]:readdir(p,...rest));
+ t.mock.method(fsp,'lstat',async(p,...rest)=>inos.has(p)?{isDirectory:()=>false,isSymbolicLink:()=>false,isFile:()=>true,dev:1n,ino:inos.get(p),size:0n,nlink:1n}:lstat(p,...rest));
+ t.mock.method(fsp,'readFile',async(p,...rest)=>inos.has(p)?Buffer.alloc(0):readFile(p,...rest));
+ const {realpath}=fsp;t.mock.method(fsp,'realpath',async(p,...rest)=>inos.has(p)?p:realpath(p,...rest));
  const ownership={roots:[root]},reader=tree.createPreserved({capturePreserved:createPreservedReaderModel(),ownership,assertExclusive:async()=>true,assertExclusiveSync:()=>true});
  const captured=await reader.capture(root);try{assert.equal(captured.files.length,10050);const proof=await reader.verify(captured);assert.equal(proof.files,10050);}finally{captured.release();}
  const other=await tempRoot(t,'native-small');await fsp.writeFile(path.join(other,'big'),'eleven byte');for(const n of ['a','b','c'])await fsp.writeFile(path.join(other,n),'');const otherOwner={roots:[other]};
