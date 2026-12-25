@@ -208,6 +208,10 @@ An entry of the tool list can carry `_meta`, written like an entry of `tools`:
 
 New tools then need no change to the registration file. The file must have a `hyperlink` field first.
 
+## Fields to come
+
+Three additions for 3.4, format fixed but not read by any program yet: [three new fields of the registration](../components/registration-v2_EN.md), [the list of conclusions](../components/findings-v1_EN.md), [the description of a page](../components/page-v1_EN.md).
+
 ## Try it
 
 The workbench repository has a complete made-up voice component. Starting from it is the fastest way:

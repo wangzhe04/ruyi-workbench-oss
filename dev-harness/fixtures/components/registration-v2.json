@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "id": "my-voice",
+  "kind": "mcp",
+  "name": "本地配音",
+  "nameEn": "Local voice",
+  "version": "0.2.0",
+  "run": { "command": "D:\\voice\\python.exe", "args": ["-m", "my_voice"], "cwd": "D:\\voice" },
+  "mcp": { "transport": "stdio" },
+  "storesText": true,
+  "sendsOut": false,
+  "hyperlink": {
+    "schema": 1,
+    "studio": "D:\\voice\\studio",
+    "tools": {
+      "voice_generate": { "role": "submit", "gpu": true, "key": "idempotencyKey" },
+      "voice_status": { "role": "status" },
+      "voice_cancel": { "role": "cancel" }
+    },
+    "files": { "roots": ["jobs"], "master": ["audio.speech"] },
+    "clock": { "unit": "ms" }
+  },
+  "triggers": {
+    "words": ["配音", "旁白", "台词", "朗读", "voice over", "voice-over", "narration", "tts"],
+    "pairs": [ { "first": ["念", "读"], "then": ["出来", "一遍"], "within": 4 } ],
+    "first": {
+      "tools": ["voice_generate", "voice_voices"],
+      "cases": [ { "words": ["字幕", ".srt", ".vtt"], "tools": ["voice_generate", "voice_voices", "voice_import"] } ]
+    }
+  },
+  "rules": [
+    {
+      "zh": "配音先用 voice_voices 看有哪些嗓音，再生成。没有用户的要求，不改台词。",
+      "en": "Before speaking a line, look at the voices with voice_voices. Do not change the line unless the user asks."
+    },
+    {
+      "when": "voice_import",
+      "zh": "已有字幕文件时用 voice_import 读时间，不要自己估。",
+      "en": "When there is a subtitle file, read the times with voice_import instead of guessing them."
+    }
+  ],
+  "readOnly": ["voice_status", "voice_voices"]
+}

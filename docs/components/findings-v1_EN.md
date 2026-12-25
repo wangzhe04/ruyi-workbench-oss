@@ -1,0 +1,57 @@
+# The list of conclusions in a receipt: findings
+
+[中文](findings-v1.md)
+
+Status: the format for 3.4. **No program reads it yet.** This description and its examples are under Apache-2.0.
+Example (one `status` answer): [`findings-v1.json`](../../dev-harness/fixtures/components/findings-v1.json). The rest of a receipt is in the [component guide](../architecture/ruyi-hyperlink-components_EN.md#what-the-tools-answer).
+
+A finished job adds a list `findings` to its `rlink`, **beside `artifacts` and `checks`**. The contract is still `ruyi.hyperlink.v1`.
+With it any component can hand "what was measured, where, and what to do" to one page, which need not know the component.
+
+```json
+{ "of": 0, "code": "clipping", "group": "level", "status": "failed", "frames": [1250, 1410], "at": 1300,
+  "value": 7, "limit": 0, "unit": "samples", "args": { "part": "second-line" },
+  "text": "The second line is clipped in 7 places.", "fix": "Lower the gain by 3 dB and speak the second line again." }
+```
+
+| Field | Required | Content |
+|---|---|---|
+| `code` | yes | Name of the conclusion: starts with a lower-case letter, `a-z 0-9 _ . -`, at most 48. The page looks up the component's [phrase](page-v1_EN.md) by it |
+| `status` | yes | `passed`, `failed`, `inconclusive` (could not be decided), `measured` (only a number) |
+| `text` | yes | One sentence, one line of plain text, at most 300 letters. Shown where there is no phrase |
+| `group` | no | Name of a group, written like `code` |
+| `of` | no | Number of the file in `artifacts` of this answer, from 0. Without it the whole job is meant |
+| `frames` | no | `[first, last]`, integers, first ≤ last, in the component's own clock (milliseconds if `clock` says so). Needs `of` |
+| `at` | no | The moment inside `frames` that is most worth seeing |
+| `value`, `limit` | no | Finite numbers |
+| `before` | no | The same number before a change |
+| `unit` | no | At most 12 letters |
+| `args` | no | At most 6 entries that fill the places in a phrase. Names written like `code`; values are numbers or text of at most 80 letters |
+| `fix` | no | What to do, one line, at most 300 letters. "Let the AI fix this" puts it into the message box; **no job starts by itself** |
+
+A score has no field of its own: write a conclusion with `code: "score"` and `status: "measured"`, and give the version of the rules in `args.rules`.
+
+## Limits
+
+- At most **64 entries** and **24 KB** of JSON in all (UTF-8). The component puts the most important first.
+- Beyond that the workbench keeps `failed`, then `inconclusive`, `measured`, `passed`, and the page says that some are left out.
+- A receipt is still 128 KB. When it does not fit, **conclusions are shortened before files**.
+- A faulty entry (a required field missing, a wrong type) drops only that entry; unknown fields are ignored. A `findings` that is not a list is ignored as a whole.
+
+## What it is not
+
+- Not a check. However many and however bad, they **never end a receipt**; that the files are intact is still proven by the `integrity` checks in `checks`.
+- Not part of the file digest, nor of the comparison of two answers. One more conclusion does not turn an old work into a changed one.
+- The workbench only shows them and **recomputes no value**. How many of them a model gets is up to the workbench.
+- The words are stored in the open in the project records. No keys and nothing private.
+
+## Components that only later know their conclusions
+
+Same files, no conclusions in the record, conclusions in this answer: they are added. A later answer with conclusions replaces them; one without leaves what is recorded.
+A component that seals its stored status adds the conclusions after checking the seal, when it answers, and does not change the stored file.
+
+## What an old program does with it
+
+Workbench 3.1 to 3.3 takes only the fields it knows into a record: `findings` is **not stored and not shown**; the answer it gives the model is rewritten from the record and does not have it either. Files, checks and record are as before.
+When a command-line thread starts the component itself, its model sees the answer as sent.
+A new workbench shows what it showed before for an answer without `findings`.
