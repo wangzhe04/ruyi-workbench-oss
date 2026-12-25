@@ -2008,6 +2008,8 @@ function nativeToolGate(mode, tier, toolName, input, resolve = null) {
   }
   return 'ask';
 }
+// 停着问人的时候线程改成了更严的档(只看不动),这一类已经不许做:之后点的「允许」不算。问的时候就不许做的(方案、退出计划)是另一回事,答了算数。
+const blockedSinceAsked = (was, now, tier, toolName, input) => now !== was && nativeToolGate(now, tier, toolName, input) === 'block' && nativeToolGate(was, tier, toolName, input) !== 'block';
 // v0.8-S4b B3: which tools produce a change that the checkpoint journal can undo? Exactly the journaled
 // file mutations (file_write/file_edit/file_delete → create/modify/delete `before` snapshots). Everything
 // else (exec, desktop, network) leaves no journal entry → not auto-revertible. The permission popup shows

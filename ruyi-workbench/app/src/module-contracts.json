@@ -7937,6 +7937,7 @@
         "agentAutoCompactBackingOff",
         "agentAutoCompactFailures",
         "agentAutoCompactTrigger",
+        "answerKimiPermission",
         "appendKimiAcpTerminalOutput",
         "applyKimiStatusToSession",
         "awaitKimiAcpWithSignal",
@@ -8693,6 +8694,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "accPolicyHiddenToolNames",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "blockedSinceAsked",
           "kinds": [
             "call"
           ]
@@ -12075,6 +12083,7 @@
         "agentRunWriteChains",
         "agentWorktreePathOwned",
         "applyAgentWorktree",
+        "blockedSinceAsked",
         "bridgedCallTierFloor",
         "bridgedShadowNative",
         "bridgedToolAliases",
@@ -37986,9 +37995,12 @@
       "provides": [
         "cliAgentLaunchService",
         "cliAgentResultService",
+        "cliAllowTooLate",
         "cliMissionService",
         "cliPermissionService",
         "cliQuestionService",
+        "cliSwitchedOff",
+        "cliThreadMode",
         "cliTodoService"
       ],
       "requires": [
@@ -38382,6 +38394,13 @@
           "symbol": "AGENT_RUN_TERMINAL",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "blockedSinceAsked",
+          "kinds": [
+            "call"
           ]
         },
         {

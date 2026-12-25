@@ -12,7 +12,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-kimi-switch-')), home =
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data), { KIMI_CODE_HOME: kimi });
 delete process.env.KIMI_CODE_TOOLS_DISABLED;
 for (const dir of [data, kimi, work]) fs.mkdirSync(dir, { recursive: true });
-const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'tomlToolsDisabled', '_parseTomlMcpServers', 'kimiToolsOffEnv', 'refuseKimiPermission', 'followKimiTurn', 'cliBehindThread', 'createSession', 'saveSession', 'updateSessionMeta', 'handleKimiAcpTerminalCreate', 'cleanupKimiAcpTerminals', 'accPolicyHiddenToolNames', 'renderCliEnvBrief', 'pendingPermissions', 'DataBackupHooks', 'isSensitiveDataPath'], { withEval: true });
+const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'tomlToolsDisabled', '_parseTomlMcpServers', 'kimiToolsOffEnv', 'refuseKimiPermission', 'answerKimiPermission', 'followKimiTurn', 'cliBehindThread', 'createSession', 'saveSession', 'updateSessionMeta', 'handleKimiAcpTerminalCreate', 'cleanupKimiAcpTerminals', 'accPolicyHiddenToolNames', 'renderCliEnvBrief', 'pendingPermissions', 'DataBackupHooks', 'isSensitiveDataPath'], { withEval: true });
 after(() => { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch { /* a program that is still ending */ } });
 
 const toml = text => fs.writeFileSync(path.join(kimi, 'config.toml'), text);
@@ -174,6 +174,22 @@ test('a mode that Kimi did not take is not forgotten when a switch changes after
     deaf = false; await live({ allowDesktopTools: false }); await until(() => sent.length === 3); await until(() => !app.cliBehindThread(reg), 'taken'); assert.equal(reg.permissionModeTaken, 'default');
     await live({ allowDesktopTools: true }); await new Promise(done => setTimeout(done, 200)); assert.deepEqual(sent, ['default', 'default', 'default'], 'once taken, not sent again');
   } finally { stop(); await live({ allowCommandTools: true }); }
+});
+
+test('a question that was already open: "allow" after a switch went off, or after the thread was set to plan, lets nothing run', async () => {
+  const answer = async (title, change, { mode = 'default', session = {}, open = app.answerKimiPermission, params = ask(title) } = {}) => {
+    await live({ allowCommandTools: true, allowDesktopTools: true });
+    const at = context({ ...on, permissionMode: mode }, session);
+    at.onEvent = event => { at.events.push(event); if (event.type === 'permission_request') void Promise.resolve(change(at)).then(() => { const row = app.pendingPermissions.get(event.requestId); clearTimeout(row.timer); app.pendingPermissions.delete(event.requestId); row.resolve({ behavior: 'allow', scope: 'once' }); }); };
+    const result = await open(params, at).catch(error => error); assert.equal(at.events.filter(event => event.type === 'permission_request').length, 1, title); return result;
+  };
+  const refused = { outcome: { outcome: 'selected', optionId: 'reject' } }, allowed = { outcome: { outcome: 'selected', optionId: 'approve_once' } }, toPlan = at => { at.config.permissionMode = 'plan'; };
+  assert.deepEqual(await answer(acc('screenshot'), () => {}), allowed);
+  assert.deepEqual(await answer(acc('screenshot'), () => live({ allowDesktopTools: false })), refused);
+  let last; assert.deepEqual(await answer('mcp__mail__send', at => { last = at; toPlan(at); }), refused); assert.deepEqual(last.reg.kimiAcpApprovals, [], 'nothing is kept for later');
+  assert.deepEqual(await answer('mcp__mail__send', () => {}, { mode: 'plan' }), allowed, 'asked in plan mode: the answer was meant for it');
+  assert.match(String(await answer('Bash', toPlan, { open: app.handleKimiAcpTerminalCreate, params: terminal })), /plan/); assert.equal(ran(), false);
+  await live({ allowCommandTools: true, allowDesktopTools: true });
 });
 
 test('Kimi is told before it tries', () => {
