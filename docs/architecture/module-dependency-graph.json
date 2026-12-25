@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 170,
-    "providedSymbols": 5778,
+    "providedSymbols": 5779,
     "requiredSymbols": 5482,
     "edges": 1142,
     "forwardEdges": 74,
@@ -15252,6 +15252,7 @@
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
         "providerTurnIncompleteReason",
+        "refuseIfTightened",
         "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
         "resumeAgentRunByModel",

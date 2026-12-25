@@ -15026,6 +15026,7 @@
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
         "providerTurnIncompleteReason",
+        "refuseIfTightened",
         "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
         "resumeAgentRunByModel",
