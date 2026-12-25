@@ -197,12 +197,19 @@ test('generation-specific MCP drop-in discovery follows active paths rather than
   const fn = vm.runInNewContext(functionBlock(source('04-permission-runtime.js'), 'mcpDropInDirs') + '\nmcpDropInDirs;', { path, paths: f.paths, dataRoot: () => f.base, externalRoot: () => '/synthetic-install' });
   assert.equal(fn()[1].root, path.join(f.paths.data, 'mcp'));
 });
-test('runtime record stays on the stable base after every managed data path is rebound', () => {
-  // 3.1 精简:原用例切片的读者 readOwnRuntimeRecord 随端口接管链(freeStalePort)一起删除,它已无调用点。
-  // 现钉生产写者:startServerInner 把 runtime.json 落在 dataRoot()(稳定基),不落在会被重绑的 paths.data。
-  const body = functionBlock(source('13-http-router.js'), 'startServerInner');
-  assert.match(body, /atomicWriteJson\(path\.join\(dataRoot\(\), 'runtime\.json'\)/);
-  assert.doesNotMatch(body, /path\.join\(paths\.data, 'runtime\.json'\)/);
+test('runtime record stays on the stable base after every managed data path is rebound', async () => {
+  // A real server on a folder whose manifest names another generation: the data paths move there, the record does not.
+  // dataBackupServer.serve answers only when runtime.json of this process stands in the base folder.
+  const { home, serve } = require('../lib/data-backup-server');
+  const place = home('ruyi-root-authority-unit-'); directories.push(place.dir);
+  const id = 'c'.repeat(48), generation = path.join(place.usual, '.work-data', 'generations', id);
+  await fsp.mkdir(generation, { recursive: true });
+  await fsp.writeFile(path.join(place.usual, '.work-data', 'active-v1.json'), JSON.stringify({ schema: 1, generation: 3, id, mode: 'plain', activeRoot: 'generations/' + id }) + '\n');
+  const server = await serve(place, { root: place.usual });
+  try {
+    assert.equal(path.basename(server.data), id, 'the control: the data paths were rebound');
+    assert.equal(fs.existsSync(path.join(generation, 'runtime.json')), false);
+  } finally { await server.stop(); }
 });
 test('serve selects under the existing OS owner before inner startup; an invalid manifest never reaches its error writer: the folder is let go and the page is shown', async () => {
   for (const bad of [false, true]) {
