@@ -5,8 +5,8 @@
   "summary": {
     "modules": 180,
     "providedSymbols": 5891,
-    "requiredSymbols": 5695,
-    "edges": 1219,
+    "requiredSymbols": 5697,
+    "edges": 1220,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -43722,6 +43722,13 @@
         },
         {
           "provider": "01w-provider-connection.js",
+          "symbol": "ProviderCheckHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
           "symbol": "ProviderConnection",
           "kinds": [
             "read"
@@ -47293,6 +47300,13 @@
         {
           "provider": "13bs-data-stop-page.js",
           "symbol": "DataStop",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bv-provider-check.js",
+          "symbol": "ProviderCheck",
           "kinds": [
             "read"
           ]
@@ -60946,6 +60960,7 @@
       "from": "14-main.js",
       "to": "01w-provider-connection.js",
       "symbols": [
+        "ProviderCheckHooks",
         "ProviderConnection",
         "ProviderConnectionCheck"
       ],
@@ -61709,6 +61724,14 @@
       "to": "13bs-data-stop-page.js",
       "symbols": [
         "DataStop"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "14-main.js",
+      "to": "13bv-provider-check.js",
+      "symbols": [
+        "ProviderCheck"
       ],
       "direction": "backward"
     },

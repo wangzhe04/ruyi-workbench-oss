@@ -127,13 +127,16 @@ const ProviderCheck = (() => {
   }
 
   // What the card shows under the address, and what is wrong with the rows, both by the functions that build the request.
+  // `connection` holds only what the page itself sent (masks stay masks): after an address was typed with parameters the page
+  // takes the rows from here.
   async function address(raw) {
     const config = await readConfig(), given = providersAsGiven([raw], config)[0];
     if (!given || typeof given !== 'object') return { ok: false, error: 'invalid provider' };
     const saved = (config.providers || []).find(p => p.id === given.id), wire = providerWireProtocol(given);
-    const real = unmaskProviders([given], config.providers)[0], shown = ProviderConnection.mask(given, safeUrlForDisplay);
+    const real = unmaskProviders([given], config.providers)[0];
     return { ok: true, address: shownAddress(given, wire.completionUrl), exact: given.connection.exact === true || String(given.baseUrl || '').includes('#'),
-      baseUrl: safeUrlForDisplay(given.baseUrl || ''), connection: shown.connection, problems: ProviderConnectionCheck.problems(real, saved) };
+      baseUrl: safeUrlForDisplay(given.baseUrl || ''), connection: { ...given.connection, exactBackups: given.connection.exactBackups.map(safeUrlForDisplay) },
+      extraBaseUrls: (given.extraBaseUrls || []).map(safeUrlForDisplay), problems: ProviderConnectionCheck.problems(real, saved) };
   }
 
   async function handleProviderCheckApiRoutes(req, res, pathname) {
@@ -150,6 +153,6 @@ const ProviderCheck = (() => {
     }
     return false;
   }
-  return Object.freeze({ handleApiRoutes: handleProviderCheckApiRoutes, test });
+  return Object.freeze({ handleApiRoutes: handleProviderCheckApiRoutes, test, address });
 })();
 Object.assign(ProviderCheckHooks, { handleApiRoutes: ProviderCheck.handleApiRoutes });

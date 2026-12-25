@@ -162,3 +162,24 @@ test('a request with something of the user in it stays with the address that was
     assert.deepEqual([reply.status, reply.headers.get('retry-after'), await reply.clone().text(), await reply.text()], [401, '3', '{"error":"you sent «redacted»"}', '{"error":"you sent «redacted»"}']);
   } finally { for (const server of servers) server.close(); }
 });
+
+test('a failed test has a code of its own for each reason, also for a certificate and a proxy', async () => {
+  const { ProviderCheck, ProviderCheckHooks } = hooks, real = globalThis.fetch, provider = normalizeConfig({ providers: [service({ baseUrl: 'https://ai.corp.example/v1', model: 'm', extraHeaders: {}, connection: {} })] }).config.providers[0];
+  const failing = (message, code) => { globalThis.fetch = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(message), { code }) }); }; };
+  const replies = (...rows) => { globalThis.fetch = async () => { const [status, text] = rows.length > 1 ? rows.shift() : rows[0]; return new Response(text, { status }); }; };
+  const got = async () => { const reply = await ProviderCheck.test(provider); assert.ok(!JSON.stringify(reply).includes(KEY)); return [reply.code, reply.errorClass, reply.request?.status]; };
+  try {
+    for (const [message, code] of [['self-signed certificate in certificate chain', 'SELF_SIGNED_CERT_IN_CHAIN'], ['unable to get local issuer certificate', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY'], ['certificate has expired', 'CERT_HAS_EXPIRED'], ["Hostname/IP does not match certificate's altnames", 'ERR_TLS_CERT_ALTNAME_INVALID']]) {
+      failing(message, code); assert.deepEqual(await got(), ['provider.test_certificate', 'provider_misconfigured', 0], code);
+    }
+    ProviderCheckHooks.computerProxy = async () => '';
+    failing('connect ECONNREFUSED', 'ECONNREFUSED'); assert.deepEqual(await got(), ['provider.test_unreachable', 'network_down', 0]);
+    ProviderCheckHooks.computerProxy = async url => { assert.equal(url, 'https://ai.corp.example/v1/chat/completions'); return 'http://proxy.corp.example:8080'; };
+    assert.deepEqual(await got(), ['provider.test_unreachable_proxy', 'network_down', 0]);
+    replies([401, `{"error":"Incorrect API key: ${KEY}"}`]); assert.deepEqual(await got(), ['provider.test_unauthorized', 'provider_misconfigured', 401]);
+    for (const text of ['Missing API key', 'Authorization header is required', 'no api-key header', '缺少认证请求头', '未提供密钥']) { replies([401, text]); assert.deepEqual(await got(), ['provider.test_key_place', 'provider_misconfigured', 401], text); }
+    replies([200, '{"data":[{"id":"m"}]}'], [404, '{"error":"no route"}']); assert.deepEqual(await got(), ['provider.test_not_found', 'provider_misconfigured', 404]);
+    replies([200, '{"data":[{"id":"m"},{"id":"n"}]}'], [404, '{"error":"model m does not exist"}']); const reply = await ProviderCheck.test(provider);
+    assert.deepEqual([reply.code, reply.models.map(model => model.id)], ['provider.test_model_rejected', ['m', 'n']], 'the names the service has come along');
+  } finally { globalThis.fetch = real; delete ProviderCheckHooks.computerProxy; }
+});

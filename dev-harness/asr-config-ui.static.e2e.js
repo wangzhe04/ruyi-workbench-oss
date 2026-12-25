@@ -247,7 +247,7 @@ assert.equal(voiceBad, -1, 'composer-voice.js 含控制字符／CR @' + voiceBad
 assert.match(src05, /const asrProtocol = raw\.asrProtocol === 'chat-audio' \? 'chat-audio' : '';/, '05: asrProtocol 只落合法值（⑦a）');
 assert.match(src05, /\.\.\.\(asrProtocol \? \{ asrProtocol \} : \{\}\), \/\/ 107-A1/, '05: asrProtocol 空不落字段（⑦a 零漂移）');
 assert.match(src05, /const chatAudio = provider\.asrProtocol === 'chat-audio';/, '05: 转写出站按协议分叉（⑦b）');
-assert.match(src05, /target = base \+ '\/chat\/completions';/, "05: chat-audio 打 /chat/completions（⑦b）");
+assert.match(src05, /target = provider\.audioBaseUrl \? providerServiceUrl\(speech, '\/chat\/completions'\) : providerWireProtocol\('chat'\)\.completionUrl\(provider\);/, "05: chat-audio 打 /chat/completions（⑦b）");
 assert.match(src05, /type: 'input_audio', input_audio: \{ data: 'data:' \+ mime \+ ';base64,'/, '05: chat-audio 用 input_audio data URI（⑦b）');
 assert.match(src05, /const realIn = chatAudio \? pick\('prompt_tokens', 'input_tokens'\)/, '05: chat 回体 usage 映射 prompt_tokens（⑦b）');
 assert.match(src05, /const realOut = chatAudio \? pick\('completion_tokens', 'output_tokens'\)/, '05: chat 回体 usage 映射 completion_tokens（⑦b）');
@@ -255,13 +255,13 @@ assert.match(src05, /const realOut = chatAudio \? pick\('completion_tokens', 'ou
   // ⑦c 安全与记账性质【只有一份】：这些行必须落在两条协议都会经过的公共段里，不许某一支独有。
   const fn = src05.slice(src05.indexOf('async function transcribeAudioViaProvider('));
   const body = fn.slice(0, fn.indexOf('\n}\n') + 3);
-  assert.ok(body.includes("const base = providerBaseWithV1(provider.audioBaseUrl || provider.baseUrl);"), '05: 目标 URL 只来自配置（⑦c）');
+  assert.ok(body.includes("const speech = speechService(provider), base = providerServiceUrl(speech, '');"), '05: 目标 URL 只来自配置（⑦c）');
   assert.equal((body.match(/AbortSignal\.timeout\(120000\)/g) || []).length, 1, '05: 120s 超时只有一处（⑦c 两协议共用）');
   // 2026-10 工具走查重钉:成功体上限放到 4MB(长录音的转写 JSON 修前被 8KB 拦腰截断),错误体仍是 8KB —— 还是只有一处。
   assert.equal((body.match(/const bodyCap = upstream\.ok \? 4 \* 1024 \* 1024 : 8192;/g) || []).length, 1, '05: 回体上限只有一处,错误体 8KB / 成功体 4MB（⑦c）');
   assert.equal((body.match(/if \(upstreamText\.length > bodyCap\) upstreamText = upstreamText\.slice\(0, bodyCap\);/g) || []).length, 1, '05: 回体上限只裁一处（⑦c）');
   assert.equal((body.match(/const snippet = redact\(/g) || []).length, 1, '05: 上游错误体脱敏只有一处（⑦c）');
-  assert.match(body, /redact\(upstreamText\.replace\([^)]*\)\)\.slice\(0, 1000\)/, '05: 顺序仍是【先脱敏再裁 1000】（⑦c，107-S1 的教训）');
+  assert.match(body, /redact\(providerScrubSecrets\(upstreamText, provider\)\.replace\([^)]*\)\)\.slice\(0, 1000\)/, '05: 顺序仍是【先脱敏再裁 1000】（⑦c，107-S1 的教训）');
   assert.equal((body.match(/kind: 'aux', note: 'asr'/g) || []).length, 1, "05: 记账 kind:'aux' note:'asr' 只有一处（⑦c）");
   for (const code of ['asr.upstream_unreachable', 'asr.upstream', 'asr.bad_response']) {
     assert.ok(body.includes("code: '" + code + "'"), '05: 错误码 ' + code + ' 沿用（⑦c）');

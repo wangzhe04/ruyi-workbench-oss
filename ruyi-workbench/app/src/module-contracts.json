@@ -43352,6 +43352,13 @@
         },
         {
           "provider": "01w-provider-connection.js",
+          "symbol": "ProviderCheckHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
           "symbol": "ProviderConnection",
           "kinds": [
             "read"
@@ -46923,6 +46930,13 @@
         {
           "provider": "13bs-data-stop-page.js",
           "symbol": "DataStop",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bv-provider-check.js",
+          "symbol": "ProviderCheck",
           "kinds": [
             "read"
           ]

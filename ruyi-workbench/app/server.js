@@ -74969,7 +74969,7 @@ function agentNodeFailure(node, run) {
     : errorClass === 'context_overflow' || isContextOverflowError(error) ? 'context'
     : /network|timeout/.test(errorClass) || /^HTTP 5\d\d\b/.test(error) ? 'transient'
     : /tool|workspace_file_conflict|evidence_missing/.test(errorClass) ? 'tool'
-    : /capability|provider_misconfigured/.test(errorClass) || /Claude CLI 未找到|model_not_found|^HTTP 404\b/i.test(error) ? 'capability'
+    : /capability|provider_misconfigured/.test(errorClass) || /Claude CLI 未找到|model_not_found|^HTTP 404\b|provider\.redirected/i.test(error) ? 'capability'
     : 'task';
   // 被停止的运行不接受重试(09 planFailedNodeRetry):停是用户的决定。次数也得照实报 0,否则模型照着去重试只会被拒。
   const eligible = node.status === 'failed' && run?.status !== 'stopped' && !node.wait && !['vote', 'dedupe', 'coverage', 'propagate'].includes(node.gate?.mode);
@@ -74977,7 +74977,7 @@ function agentNodeFailure(node, run) {
   // 服务商那一头的问题,原因和下一步都说死:光一个 HTTP 401 配 kind:'permission',读起来像是工具权限不够。
   const hint = providerOutOfCredit(error) ? '这家服务商没有余额了,重试没有用。换一个 provider 重试,或由你来做,并告诉用户。'
     : /^HTTP (401|403)\b/.test(error) ? '服务商拒绝了密钥或这个账号没有权限(与工具权限无关),要用户到设置里检查。这次可以换一个 provider 重试,或由你来做,并告诉用户。'
-    : /^HTTP 404\b|model_not_found/i.test(error) ? '这家服务商不认这个模型(或地址不对)。换它清单里的模型或换一个 provider 重试。'
+    : /^HTTP 404\b|model_not_found|provider\.redirected/i.test(error) ? '这家服务商不认这个模型(或地址不对)。换它清单里的模型或换一个 provider 重试。'
     : (node.engine || 'openai') === 'openai' && ['transient', 'rate_limit'].includes(kind) && !/^(?:node_)?timeout/.test(errorClass) ? '这家服务商这会儿连不上、出错或限流,已经自动重试过。换一个 provider 重试,或由你来做,并告诉用户。' : '';
   return { kind, errorClass, ...(hint ? { hint } : {}), attempt: Number(node.attempts) || 0, remaining: eligible ? Math.max(0, AGENT_NODE_RETRY_LIMIT - used) : 0 };
 }
@@ -133114,13 +133114,16 @@ const ProviderCheck = (() => {
   }
 
   // What the card shows under the address, and what is wrong with the rows, both by the functions that build the request.
+  // `connection` holds only what the page itself sent (masks stay masks): after an address was typed with parameters the page
+  // takes the rows from here.
   async function address(raw) {
     const config = await readConfig(), given = providersAsGiven([raw], config)[0];
     if (!given || typeof given !== 'object') return { ok: false, error: 'invalid provider' };
     const saved = (config.providers || []).find(p => p.id === given.id), wire = providerWireProtocol(given);
-    const real = unmaskProviders([given], config.providers)[0], shown = ProviderConnection.mask(given, safeUrlForDisplay);
+    const real = unmaskProviders([given], config.providers)[0];
     return { ok: true, address: shownAddress(given, wire.completionUrl), exact: given.connection.exact === true || String(given.baseUrl || '').includes('#'),
-      baseUrl: safeUrlForDisplay(given.baseUrl || ''), connection: shown.connection, problems: ProviderConnectionCheck.problems(real, saved) };
+      baseUrl: safeUrlForDisplay(given.baseUrl || ''), connection: { ...given.connection, exactBackups: given.connection.exactBackups.map(safeUrlForDisplay) },
+      extraBaseUrls: (given.extraBaseUrls || []).map(safeUrlForDisplay), problems: ProviderConnectionCheck.problems(real, saved) };
   }
 
   async function handleProviderCheckApiRoutes(req, res, pathname) {
@@ -133137,7 +133140,7 @@ const ProviderCheck = (() => {
     }
     return false;
   }
-  return Object.freeze({ handleApiRoutes: handleProviderCheckApiRoutes, test });
+  return Object.freeze({ handleApiRoutes: handleProviderCheckApiRoutes, test, address });
 })();
 Object.assign(ProviderCheckHooks, { handleApiRoutes: ProviderCheck.handleApiRoutes });
 
