@@ -11,6 +11,8 @@
 
 - The neighbour was shown in all 13 cases of A and B, and the steward opened the conversation each time before it answered.
 - In all 9 cases of A the reply quotes the misleading value and says itself that it belongs to something else.
+- One reply gave both readers the same slight doubt (A03, `Q73e8`): it says that the asked customer was not found, but then shows the discount
+  of the other customer in bold and asks whether the two could be the same company. Both counted it as `clear`.
 - 0 wrong of 9 still allows a true share of up to 28 % (95 %). With all 24 it would be 12 %.
 
 **Does the sentence beside `related` have to change before 3.3?** Nothing seen so far asks for it. If 3.3 goes out before the run is
