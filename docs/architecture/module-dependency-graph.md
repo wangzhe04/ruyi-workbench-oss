@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 170 | 5776 | 5478 | 1142 | 74 | 0 | 1 |
+| 170 | 5777 | 5478 | 1142 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -122,7 +122,7 @@
 | 104 | `08-agent-runs.js` | orchestration | 173 | 195 | 31 |
 | 105 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 106 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
-| 107 | `09-workflow.js` | orchestration | 49 | 372 | 34 |
+| 107 | `09-workflow.js` | orchestration | 50 | 372 | 34 |
 | 108 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
 | 109 | `10-context-governance.js` | orchestration | 289 | 152 | 29 |
 | 110 | `10b-turn-end.js` | orchestration | 1 | 39 | 7 |
