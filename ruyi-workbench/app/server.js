@@ -58449,6 +58449,7 @@ return Object.freeze({
 //   name             what the user calls the project;  virtual: a project without a folder address of its own
 //   late             notes that came in later (written by 3.3 after a step back, or left behind by a crash) and were not shown yet
 //   auto / apart / quiet   recognised by Ruyi / separated by the user, never joined again by itself / the user has been asked
+//   past     the folder had this address before the person last chosen for it: not used to recognise it again
 // Without the file everything is as it was before 3.4.
 //
 // Rule for the 16 hex: what is STORED (threads, cards, notes of the steward) stays the key of the folder, as in 3.3. What is
@@ -58672,8 +58673,11 @@ async function recogniseMemoryProject(key, folder, now) {
     if (there.real) return sameFolderId(there.id, now.id) || (now.real && memoryFolderKey(there.real) === memoryFolderKey(now.real)) ? other : '';   // another spelling
     return there.gone && sameFolderId(row?.id, now.id) ? other : '';   // renamed or moved, and nothing is left at the old address
   }))).filter(Boolean);
-  const here = await withNotes(same.map(memoryProjectOfKey));
+  // past: an earlier name of this folder, from before the person last chosen where its notes are. It proves nothing any more.
+  const here = await withNotes(same.filter(other => !memoryFolderRows().get(other)?.past).map(memoryProjectOfKey));
   if (here.length) return here.length === 1 ? here[0] : '';
+  // Separated on purpose: its repository does not lead back either.
+  if (same.some(other => memoryFolderRows().get(other)?.apart)) return '';
   const checkouts = await withNotes((await registeredCheckouts(folder)).map(other => memoryProjectKey(other)));
   return checkouts.length === 1 ? checkouts[0] : '';
 }
@@ -64262,6 +64266,8 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
   // 中文正文每字落盘 3 字节,9 万字中文会"保存成功却超读上限从列表消失"。按最终落盘内容字节数复核(含 frontmatter)。
   if (Buffer.byteLength(content, 'utf8') > 260 * 1024) return { ok: false, error: '记忆正文超过 256KB 上限(按 UTF-8 字节计,中文约 8 万字)' };   // 260KB=正文上限+frontmatter 余量,与读侧一致
   // 第25波 25.1: 收编 atomicWriteJson(载荷是 markdown 字符串,直接透传;获得 rename 重试 + 失败清 tmp)。
+  // A group that a folder has turned away from: what is saved here belongs to those who stayed, also after 3.3 has dropped `folder:`.
+  if (scope === 'project') await withMemoryFolders(() => keepMemoryNoteHere(path.basename(dir), id));
   memoryLibraryWriteGeneration++; try { await memoryBodyStore(dir, id).write(content); } finally { memoryLibraryWriteGeneration++; }
   if (scope === 'project' && !hadPrev) await forgetMemoryRename(path.basename(dir), id);
   if (typeof MemorySemanticHooks !== 'undefined') MemorySemanticHooks.changed?.(cwd, memoryRetrievalKey({scope,id}));
@@ -109920,7 +109926,7 @@ async function handleApi(req, res, pathname) {
     // (修前只拦 === 'project',缺省 scope 能绕过去,在围栏外的 cwd 下建出项目目录)。换作用域时旧作用域是 project 也要校验。
     const moveFrom = body && (body.moveFromScope === 'global' || body.moveFromScope === 'project') ? body.moveFromScope : '';
     if ((memIn.scope !== 'global' || moveFrom === 'project') && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
-    if (moved && memIn.id && (moveFrom || memIn.scope) !== 'global') return send(res, memoryFolderMoved());
+    if (moved && (moveFrom || memIn.scope) !== 'global') return send(res, memoryFolderMoved());   // a new note too: its window names the project it was opened for
     const proposalSourceSessionId = body && body.proposalId ? String(body.sourceSessionId || '') : '';
     const proposalId = body && body.proposalId ? String(body.proposalId || '') : '';
     if (proposalId) {
@@ -129244,7 +129250,7 @@ async function describeMemoryFolder(cwd) {
 
 // ── what the page changes; all of it inside withMemoryFolders ───────────────────────────────────────────────────
 const memoryGroupServesOthers = key => [...memoryFolderRows()].some(([own, row]) => own !== key && (row.use === key || row.into === key));
-async function aboutMemoryFolder(cwd) { const { real, id } = await lookAtFolder(cwd); return { path: path.resolve(cwd), ...(real ? { real, id } : {}) }; }
+async function aboutMemoryFolder(cwd) { const { real, id } = await lookAtFolder(cwd); return { path: path.resolve(cwd), ...(real ? { real, id } : {}), past: false }; }   // what stands at this address now is not past
 const decided = { quiet: true, auto: false, late: 0 };
 // The folder leaves its project for `target`, or for a project of its own. The group under its address may still serve other folders, or
 // keep notes: then only the folder turns away and a new group is made for it.
@@ -129270,6 +129276,7 @@ async function turnMemoryFolder(folder, cwd, target, more = {}) {
     else { row.use = ''; row.into = target; }
     row.stayed = row.use ? stayed : undefined;
   }, { reset: true });
+  await passMemoryAddresses(folder);
 }
 async function bothMemoryRelationFiles(from, to, work) {   // nobody is writing links of either project while it changes hands
   return runKeyedChain(memoryRelationChains, memoryRelationsFile('project', memoryGroup(from)), () => runKeyedChain(memoryRelationChains, memoryRelationsFile('project', memoryGroup(to)), work));
@@ -129285,6 +129292,12 @@ async function removeMemoryRelationFile(key) {
 async function similarMemoryNotes(from, to) {
   const there = await memoryNotesOf(to), show = note => ({ id: note.id, name: note.name, description: note.description, updatedAt: note.updatedAt });
   return (await memoryNotesOf(from)).flatMap(here => { const like = findMemoryProposalDuplicate(here, there, null)?.existing; return like ? [{ here: show(here), there: show(like) }] : []; });
+}
+// The person has chosen for this folder. What it was under an earlier name (same file number) is past: after the next renaming only
+// what was chosen since counts, so a separated folder never finds its way back by an old name.
+async function passMemoryAddresses(folder) {
+  const id = memoryFolderRows().get(folder)?.id;
+  for (const [own, row] of [...memoryFolderRows()]) if (own !== folder && !row.past && sameFolderId(row.id, id)) await updateMemoryFolder(own, next => { next.past = true; });
 }
 const memoryFolderActions = {
   async dismiss({ cwd, folder, key }) {
@@ -129325,6 +129338,7 @@ const memoryFolderActions = {
     if (dropped.length) await mutateMemoryUsageState(entries => { let changed = false; for (const name of dropped) if (entries[name]) changed = delete entries[name]; return changed; });
     const moved = await moveWholeMemoryGroup(key, target);
     await updateMemoryFolder(folder, row => { Object.assign(row, about, decided, { apart: false }); });
+    await passMemoryAddresses(folder);
     const sealed = moved.sealed?.length || 0;
     return { ok: true, moved: moved.length, left: (await memoryNoteIds(key)).length - sealed, ...(sealed ? { sealed } : {}) };
   },

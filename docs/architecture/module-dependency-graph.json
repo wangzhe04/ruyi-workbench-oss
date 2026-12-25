@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 183,
-    "providedSymbols": 5992,
+    "providedSymbols": 5993,
     "requiredSymbols": 5809,
     "edges": 1241,
     "forwardEdges": 74,
@@ -37265,6 +37265,7 @@
         "moveMemoryNotes",
         "moveMemoryUsage",
         "moveWholeMemoryGroup",
+        "passMemoryAddresses",
         "removeMemoryRelationFile",
         "sameMemoryNote",
         "similarMemoryNotes",

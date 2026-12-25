@@ -284,3 +284,37 @@ test('a first folder that was separated and then uses another project: what 3.3 
   const main = folder('haupt'), side = folder('neben'), third = folder('dritter'); await save(third, 'd'); await save(main, 'm'); await yes(side, 'join', { project: key(main) }); await yes(main, 'separate'); await yes(main, 'join', { project: key(third) });
   fs.writeFileSync(path.join(group(main), 'neu33.md'), '---\nname: neu33\ncreatedAt: 2026-01-01T00:00:00.000Z\n---\n\nText\n'); restart(); assert.deepEqual([await ids(main), await ids(side)], [['d', 'neu33'], ['m']]);
 });
+
+test('a note that 3.4 saved for the folders that stayed does not move away after 3.3 has edited it', async () => {
+  for (const how of ['separate', 'fresh']) {
+    const main = folder('haupt'), side = folder('neben'); await save(main, 'm'); await yes(side, 'join', { project: key(main) });
+    await yes(main, how, how === 'separate' ? { take: false } : {}); await save(side, 'spaeter'); assert.match(read(path.join(group(main), 'spaeter.md')), /folder:/);
+    fs.writeFileSync(path.join(group(main), 'spaeter.md'), read(path.join(group(main), 'spaeter.md')).replace(/^folder: .*\r?\n/m, '').replace('Text spaeter', 'in 3.3'));   // 3.3 drops the line it does not know
+    restart(); assert.deepEqual([await ids(main), await ids(side)], [[], ['m', 'spaeter']], how);
+    fs.rmSync(api.paths.memory, { recursive: true }); restart();
+  }
+});
+
+test('a folder that was separated and renamed again does not join the old project by itself', async () => {
+  const first = folder('A'); await save(first, 'alt'); await ids(first); const second = path.join(at, 'A_1'); fs.renameSync(first, second);
+  assert.deepEqual(await ids(second), ['alt']); await yes(second, 'separate'); assert.deepEqual(await ids(second), []);
+  const third = path.join(at, 'A_2'); fs.renameSync(second, third); restart(); assert.deepEqual([await ids(third), (await api.describeMemoryFolder(third)).hint], [[], 'new']);
+  // What was noted after the separation goes with the folder through the next renaming.
+  const fourth = path.join(at, 'A_3'); await save(third, 'neu'); await ids(third); fs.renameSync(third, fourth); restart(); assert.deepEqual(await ids(fourth), ['neu']);
+  await yes(fourth, 'separate'); const fifth = path.join(at, 'A_4'); fs.renameSync(fourth, fifth); restart(); assert.deepEqual(await ids(fifth), []);
+});
+test('a checkout that was separated and then moved is not joined to its repository again', async () => {
+  const main = folder('repo'), copy = folder('kopie'); await save(main, 'eins'); worktree(main, copy, 'kopie'); restart(); assert.deepEqual(await ids(copy), ['eins']); await yes(copy, 'separate');
+  const moved = path.join(at, 'woanders'); fs.renameSync(copy, moved); fs.writeFileSync(path.join(main, '.git', 'worktrees', 'kopie', 'gitdir'), path.join(moved, '.git').replace(/\\/g, '/') + '\n'); restart();
+  assert.deepEqual(await ids(moved), []);
+});
+test('choosing a project again after separating holds through the next renaming', async () => {
+  const first = folder('A'); await save(first, 'alt'); await ids(first); const second = path.join(at, 'A_1'); fs.renameSync(first, second); await ids(second); await yes(second, 'separate');
+  const third = path.join(at, 'A_2'); fs.renameSync(second, third); restart(); assert.deepEqual(await ids(third), []); await yes(third, 'join', { project: key(first) });
+  const fourth = path.join(at, 'A_3'); fs.renameSync(third, fourth); restart(); assert.deepEqual(await ids(fourth), ['alt']);
+});
+test('an earlier name stays past when another folder later moves the notes that lie under it', async () => {
+  const first = folder('A'), other = folder('C'), far = folder('D'); await save(first, 'alt'); await ids(first); await yes(other, 'join', { project: key(first) }); await save(far, 'fern');
+  const second = path.join(at, 'A_1'); fs.renameSync(first, second); await ids(second); await yes(second, 'separate'); await yes(other, 'merge', { project: key(far) });
+  const third = path.join(at, 'A_2'); fs.renameSync(second, third); restart(); assert.deepEqual(await ids(third), []);
+});

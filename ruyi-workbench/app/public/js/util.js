@@ -554,8 +554,8 @@ export function rebaseProvidersDraft(base, draft, next, { serverOwned = () => fa
 // The page is drawn before its settings are there. Whoever saves something that is built from them (a list, a map, a folder) waits
 // for settingsRead() first: built from nothing, it would replace what is stored. It gives null when they are there.
 // `saved`: a change was saved, and its answer brought all settings. `read`: asks for the status and puts it into the state.
-export function createSettingsGate({ state, saved, read }) {
-  let reading = null;
+export function createSettingsGate({ state, saved, read, fill }) {
+  let reading = null, drawn = false;
   const settingsUnread = () => !state.status?.config && !saved();
   function refreshStatus() {
     const run = read(), done = () => { if (reading === run) reading = null; };
@@ -569,7 +569,15 @@ export function createSettingsGate({ state, saved, read }) {
     settingsRead().catch(() => {});   // so that the next attempt goes through
     return true;
   }
-  return { settingsUnread, refreshStatus, settingsRead, builtOnNothing };
+  // The fields of the page show the stored settings only once `fill` has drawn them from settings that had been read. A save ends
+  // "unread" but draws nothing: fillPageOnce draws then, or a group of fields would still be saved with empty neighbours.
+  const pageDrawn = () => { if (!settingsUnread()) drawn = true; };
+  const pageFilled = () => drawn;
+  function fillPageOnce() {
+    if (drawn) return;
+    try { fill(); } catch (error) { console.warn('[settings] filling the page failed', error); }
+  }
+  return { settingsUnread, refreshStatus, settingsRead, builtOnNothing, pageDrawn, pageFilled, fillPageOnce };
 }
 
 // 体验走查 #12:线程头下面那一行。专业模式照旧印整条工作目录;普通模式只说「在「文件夹名」里干活」——
