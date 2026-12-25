@@ -726,10 +726,11 @@ as context-free manual runners. ruyi-toolbox discovery and component switches ar
 
 Connector operations remain under **Settings → Tools & integrations → Integrations and MCP**, where connector
 sources, health, tool counts and failure reasons are shown and user connectors can be managed (a configuration
-surface, not a per-tool runner). Deployment checks, storage management, performance metrics, and raw event logs are
-grouped into collapsible sections under **Settings → System → Diagnostics**: deployment diagnostics cover engine
-paths, git/rg/python detection, overlay integrity and `/health`, and the raw log can be cleared or downloaded as
-`.ndjson`. Storage diagnostics offer per-store usage analysis, retention policy and manual cleanup, and
+surface, not a per-tool runner). Deployment checks and raw event logs are under **Settings → System → Diagnostics**:
+deployment diagnostics cover engine paths, git/rg/python detection, overlay integrity and `/health`, and the raw log can
+be cleared or downloaded as `.ndjson`. **Settings → System → Storage & data** holds the data folder, thread export and
+import, the log viewer, storage use, the retention policy, clean-up and performance: it offers per-store usage analysis
+and manual cleanup, and
 `GET /api/metrics` (token required) returns process memory, request-time percentiles (P50/P95/P99) and storage
 trends for operations monitoring.
 

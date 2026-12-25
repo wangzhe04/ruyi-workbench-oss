@@ -280,8 +280,8 @@ The seven tabs on the right:
 Simple mode emphasizes files, artifacts, changes, and progress with plain-language labels. Pro mode adds richer
 status and configuration, while low-level terminal, desktop, MCP, search, and read operations remain model tools
 governed by permissions rather than manual runners. Connector management lives in Settings → Tools &
-integrations → Integrations and MCP; diagnostics, storage, metrics, and raw logs live in Settings → System →
-Diagnostics.
+integrations → Integrations and MCP; diagnostics and raw logs live in Settings → System → Diagnostics, and data,
+storage use, clean-up and performance in Settings → System → Storage & data.
 
 The right tool panel can be closed and reopened; its category tabs remain at the top while long content scrolls. Optional components such as local speech recognition, long recordings to text and text from scans are installed with the Ruyi component manager: download it from the [ruyi-toolbox releases](https://github.com/wangzhe04/ruyi-toolbox/releases), extract the whole archive, double-click `组件管理器.cmd`, then reopen Ruyi. **Settings → Tools & integrations → Add-on components** shows what is installed and turns components off.
 
