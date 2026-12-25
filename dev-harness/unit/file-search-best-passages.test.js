@@ -125,13 +125,23 @@ test('with very many hits the texts are not all asked for, and what was not put 
   assert.ok(r.truncated); assert.match(r.bestFirst, /of 6001 .*only the first lines were put in order/);
 });
 
+test('a folder that is named like a file is searched', needsPython, async () => {
+  const files = { 'Handbuch.pdf/notiz.log': 'wort', 'Handbuch.pdf/ocr.txt': 'wort', 'export.csv/meta.json': 'wort', 'x.js': 'wort', 'LIES.MD': 'wort' }, all = Object.keys(files).sort();
+  for (const pattern of ['wort', 'wort(?=)']) {   // the second one only the built-in engine understands
+    assert.deepEqual(names(await folder(files).search(pattern)).sort(), all, pattern);
+    const beside = folder({ ...files, 'a.docx': word('wort') }); assert.deepEqual(names(await beside.search(pattern)).sort(), [...all, 'a.docx'].sort(), pattern);
+    assert.deepEqual(names(await beside.search(pattern, { glob: 'Handbuch.pdf/**' })).sort(), ['Handbuch.pdf/notiz.log', 'Handbuch.pdf/ocr.txt']);
+    assert.deepEqual(names(await beside.search(pattern, { glob: '**/*' })).sort(), [...all, 'a.docx'].sort(), 'each file once');
+  }
+});
+
 test('protected files leave no trace: not in the numbers, not in the room', async () => {
   const secret = path.join(data, 'config.json'); fs.writeFileSync(secret, 'sk-SECRET 甲\n');
   const f = folder({ 'c.docx': word('无关'), 'mine.md': '甲 mine\n' }); fs.linkSync(secret, path.join(f.ws, 'alias.txt')); fs.linkSync(secret, path.join(f.ws, 'alias.docx'));
   const r = await f.search('甲|sk-S'); assert.deepEqual(names(r), ['mine.md']); assert.deepEqual([r.moreFiles, r.moreFilesCount, r.bestFirst], [undefined, undefined, undefined]);
   assert.ok(!JSON.stringify(r).includes('alias'), JSON.stringify(r));
   // Neither does a number tell that there is one, nor "there is more" what stands in it.
-  const only = folder({}); fs.linkSync(secret, path.join(only.ws, 'alias.docx')); fs.linkSync(secret, path.join(only.ws, 'alias.log'));
+  const only = folder({}); fs.linkSync(secret, path.join(only.ws, 'alias.docx')); for (let i = 0; i < 6; i += 1) fs.linkSync(secret, path.join(only.ws, `alias${i}.log`));
   for (const more of [{}, { allLines: true }, { maxResults: 1 }, { maxFileBytes: 10 }]) {
     const tells = ({ skippedLargeHint, ...r }) => r;   // that one says only whether there was time to look
     const [there, not] = [tells(await only.search('sk-SECRET', more)), tells(await only.search('sk-NOTHING', more))]; assert.deepEqual(there, not, JSON.stringify(more)); assert.ok(!/alias|documents|truncated/.test(JSON.stringify(there)), JSON.stringify(there));
