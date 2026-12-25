@@ -252,6 +252,8 @@ const TIMEOUT_OVERRIDES = {
   'desktop-close.e2e.js': 210000,          // 六个场景并行起真服务,忙机上单就绪就要几十秒
   // 3.3 片 3:约二十次真启动、十五次 killOwnTree 一个接一个,再加一次转换和一次完整 serve。单跑实测 60 s(处理器满载时);留五倍。
   'encrypted-data-stop.e2e.js': 300000,
+  // 要等后台索引读完 223 条线程,而后台索引在电脑忙时让路:四次实测 82–115 s,另有一次撞 120 s,断言没有一条红。
+  'rail-session-search.browser.e2e.js': 300000,
 };
 function timeoutFor(file) { return TIMEOUT_OVERRIDES[file] || TIMEOUT_MS; }
 
