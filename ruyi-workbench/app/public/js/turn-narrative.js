@@ -48,8 +48,11 @@ export function activeTurnUserIsPersisted(messages, turn) {
     const message = messages[index];
     if (!message || message.role !== 'user' || message.steered) continue;
     // A turn that was started elsewhere has no text of its own here: its number decides.
-    if (!turn.following && String(message.content || '') !== String(turn.message || '')) return false;
     const persistedSeq = Number(message.turnSeq), initialSeq = Number(turn.initialTurnSeq);
+    if (!turn.following && String(message.content || '') !== String(turn.message || '')) {
+      if (persistedSeq > initialSeq) continue;   // a later round of the same run (06e) has words of its own; the ones of the person stand further up
+      return false;
+    }
     if (Number.isFinite(persistedSeq) && Number.isFinite(initialSeq)) return persistedSeq > initialSeq;
     const created = Date.parse(message.createdAt || '');
     return Number.isFinite(created) && created >= (Number(turn.startedAt) || 0) - 5000;
@@ -103,6 +106,16 @@ export function weightedMessageTailStart(messages, options = {}) {
   return Math.max(countFloor, start);
 }
 
+// The answer of turn `turnSeq` stands in the thread. (An answer without a number, of a turn that could not begin, counts by its place.)
+export function turnIsStored(messages, turnSeq) {
+  const rows = Array.isArray(messages) ? messages : [], from = turnSeq > 0 ? rows.findIndex(row => Number(row?.turnSeq) >= turnSeq) : -1;
+  return from >= 0 && rows.slice(from).some(row => row?.role === 'assistant');
+}
+
+// What the server notes on a plan whose turn ended before anybody decided it (04 clearPendingPlans). Nobody turned it down: the
+// card says so, the live one (tool-runtime.js) as well as the one drawn from the thread (chat-static-renderer.js).
+export const planEndedWithTurn = note => /^(?:turn [a-z_-]+|Ruyi turn cancelled|session ended)$/.test(String(note || ''));
+
 // Persisted steering is stored as a user row for compatibility and, in newer sessions, also embedded in
 // the following assistant narrative. Both classic chat and Preview's raw lens consume this same filter so
 // the second shell cannot drift into a duplicate-message interpretation.
@@ -118,6 +131,9 @@ export function visibleSessionMessageEntries(messages, start = 0, options = {}) 
       if (Number.isFinite(turnSeq)) turnsWithSteerSegment.add(turnSeq);
     }
   }
+  // A turn is drawn once. While a live shell draws the turns from `liveFrom` on, their stored answers wait: an answer is written
+  // down before the stream of its turn ends, and whoever reads the thread in between has both.
+  const liveStart = options.liveFrom > 0 ? rows.findIndex(row => Number(row?.turnSeq) >= options.liveFrom) : -1;
   const visible = [];
   for (let index = Math.max(0, Number(start) || 0); index < rows.length; index++) {
     if (index === options.gap?.start && index < options.gap.end) {
@@ -129,6 +145,7 @@ export function visibleSessionMessageEntries(messages, start = 0, options = {}) 
     // (backgroundJobId 那条 system 行,带最多 6000 字输出)只留在数据里 —— 模型下一回合照样读得到
     // (09 的 drainBackgroundJobs),完成时的 toast 与后台任务条照旧;对话流里不再画这一行。
     if (message && message.backgroundJobId) continue;
+    if (liveStart >= 0 && index >= liveStart && message?.role === 'assistant') continue;
     if (message && message.steered) {
       const turnSeq = Number(message.turnSeq);
       if ((hasLiveTurn && Number.isFinite(activeTurnSeq) && turnSeq === activeTurnSeq)

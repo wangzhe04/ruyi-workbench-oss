@@ -173,6 +173,8 @@ const PAYLOAD_FILES = [
   'app/public/js/interaction-prompts.js',
   'app/public/js/permission-summary.js',
   'app/public/js/prompt-press.js',
+  'app/public/js/thread-consent.js',
+  'app/public/js/steward-ask-words.js',
   'app/public/js/direct-question.js', // 3.3:interaction-prompts.js、steward-drawer.js 静态 import 它(连接器自己要问用户的窗口)
   'app/public/js/prompt-queue.js', // 135:interaction-prompts.js 静态 import 它,漏发即提问/权限弹窗全挂
   'app/public/js/presence-viewing.js', // 2026-10:interaction-prompts.js 静态 import 它(用户正看着的提问/权限,管家不插手),漏发即弹窗全挂
@@ -187,6 +189,8 @@ const PAYLOAD_FILES = [
   // 121-K1:一台两视的视角登记表(data-shell-mode 的唯一常规写者)。缺文件会让离线包的 app.js
   // import 整条挂掉 —— 两个视角都起不来。
   'app/public/js/shell-mode.js',
+  'app/public/js/early.js', // 3.3: index.html loads it in <head>; without it clicks before the page listens are lost
+  'app/public/js/page-start.js', // 3.3: app.js imports it
   // 121-K4:应用外框的框架件(顶栏视角分段钮/齿轮菜单、左栏密度与 Ctrl+K、右栏抽屉开合)。
   // 缺文件同 shell-mode.js:app.js 的 import 整条挂掉,两个视角都起不来。
   'app/public/js/app-frame.js',

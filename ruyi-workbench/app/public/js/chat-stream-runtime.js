@@ -134,6 +134,8 @@ export function createChatStreamRuntime(deps = {}) {
     handlePlanEvent,
     // 回合停止 / 失败收尾:把本回合壳里还没决定的计划卡标成已失效(tool-runtime.js);缺省空实现(vm 直跑的单测不注入)。
     expirePendingPlanCards = () => 0,
+    // 回合的流断了:服务端收完尾以后,换上线程里存好的那份(session-experience.js)。
+    turnCut = () => {},
     // 事件流里看到 plan_decision(含超时自动拒绝、重放):把对应计划卡就地收起成已决(tool-runtime.js);缺省空实现。
     resolvePlanIntervention = () => false,
     humanizeToolName,
@@ -154,7 +156,7 @@ export function createChatStreamRuntime(deps = {}) {
     narrativeToolAnchor,
     newSession,
     sessionSelectionSeq = () => 0,
-    threadBeingCreated = () => null,
+    threadBeingCreated = () => null, sendTyped = () => sendPrompt(),
     openModal,
     pushRawEvent,
     refreshSessions,
@@ -401,7 +403,11 @@ export function createChatStreamRuntime(deps = {}) {
   function rememberTurnLine(turn, line) {
     if (!turn || !line || !line.trim()) return;
     if (line.includes('"session"')) {
-      try { const frame = JSON.parse(line); if (frame.type === 'session') turn.execution = frame.execution; } catch { /* invalid frame has no authority */ }
+      try {
+        const frame = JSON.parse(line);
+        // The number before this turn, as the server has it: the thread this page held can have been an older one.
+        if (frame.type === 'session') { turn.execution = frame.execution; if (Number.isInteger(frame.session?.turnSeq)) turn.initialTurnSeq = frame.session.turnSeq; }
+      } catch { /* invalid frame has no authority */ }
     }
     // raw_line is already available in the debug stream and can be extremely large; the visible
     // progress replay only needs normalized events.
@@ -507,7 +513,7 @@ export function createChatStreamRuntime(deps = {}) {
     dot.title = t('status.processState', { engine: engineLabel(), state: state_ || 'idle' });
   }
   // Send⇄Stop same-position toggle (§4.3). While streaming, #sendBtn becomes "■ 停止" (danger) wired to
-  // stopTurn; otherwise it is "发送 ▷" (primary) wired to sendPrompt. The old topbar #stopBtn is gone.
+  // stopTurn; otherwise it is "发送 ▷" (primary) wired to sendTyped (js/page-start.js). The old topbar #stopBtn is gone.
   // 50-fix(三态):流式中按钮按输入内容分态 —— 输入框【有文本】→「插话」(sendPrompt 路由 /api/steer,不打扰
   // 当前回合);【空输入】→「■ 停止」(stopTurn)。旧行为流式中恒为停止,插话只剩 Enter 一条隐藏路径,
   // 用户"输入后还是停止,不会变成 Steer"(ChatGPT 同款三态:generating + typing → send)。
@@ -584,7 +590,7 @@ export function createChatStreamRuntime(deps = {}) {
     else if (blockedSteer) { iconTextBtn(btn, 'settings', t('chat.steerEnable')); btn.onclick = showClaudeSteerSetup; btn.title = t('chat.steerEnableHint'); }
     // Every live turn uses the same stop action, regardless of its initiator.
     else if (live) { if (btn.onclick !== stopFromButton) stopSince = Date.now(); iconTextBtn(btn, 'stop', t('common.stop')); btn.onclick = stopFromButton; btn.title = ''; }
-    else { iconTextBtn(btn, 'send', t('chat.send')); btn.onclick = () => sendPrompt(); btn.title = ''; }
+    else { iconTextBtn(btn, 'send', t('chat.send')); btn.onclick = () => sendTyped(); btn.title = ''; }
   }
   function activeTurnSteerCapability() {
     const sid = state.currentSession?.id || '';
@@ -918,7 +924,7 @@ export function createChatStreamRuntime(deps = {}) {
     syncStreamingUi();
     renderSessions();
     const unsent = unsentWords({ t, toast, words, threadId: turnSessionId, title: turnTitle, message, here: () => state.currentSession?.id === turnSessionId, turnSeq: turnState.initialTurnSeq, api, halted: () => appendStoppedNote(turnState.main, turnState.live), unknown: text => appendMsgError(turnState.main, turnState.live, text),
-      renew: got => { if (state.currentSession?.id === turnSessionId && !activeTurns.has(turnSessionId)) { state.currentSession = got.session; state.resumable = got.resumable || null; renderCurrentSession(); } }, key: flightKey, files: ownFiles, replaced: () => activeTurns.has(turnSessionId) && activeTurns.get(turnSessionId) !== turnState,
+      renew: got => { if (state.currentSession?.id === turnSessionId && !activeTurns.has(turnSessionId)) { state.currentSession = got.session; state.resumable = got.resumable || null; renderCurrentSession(); } }, key: flightKey, files: ownFiles, replaced: () => activeTurns.has(turnSessionId) && activeTurns.get(turnSessionId) !== turnState && !activeTurns.get(turnSessionId).following,
       undo: err => {
         optimisticUserRow.remove(); if (err && privacyFailure(err)) turnState.main.appendChild(errorCard('', err, false)); else turnState.main.closest('.message')?.remove();
         if (agentTeam) { agentTeamTurnEnabled = true; updateAgentTeamButton(); }
@@ -979,9 +985,10 @@ export function createChatStreamRuntime(deps = {}) {
       // 也把重取回来的会话装回 state(与成功路径同口径,不重画):中止/断流时服务端已经落了半截回答,修前 state 里没有它,
       // 之后任何一次 renderCurrentSession(固定、改名、加载更早……)都会把屏上那段回答抹掉,直到重新打开会话。
       // 只在「还停在这条会话、而且没有新回合接着跑」时装 —— 新回合的状态由它自己的流维护。
-      fetchSessionAfterTurn(api, turnSessionId, state.currentSession?.id === turnSessionId ? state.currentSession : null)
+      const held = state.currentSession?.id === turnSessionId ? state.currentSession : null;   // 期间换上了更新的一份,这一发就不盖它
+      fetchSessionAfterTurn(api, turnSessionId, held)
         .then(s => {
-          words.seen(turnSessionId, s); if (s && s.session && state.currentSession?.id === turnSessionId && !activeTurns.has(turnSessionId)) {
+          words.seen(turnSessionId, s); if (s && s.session && held && state.currentSession === held && !activeTurns.has(turnSessionId)) {
             state.currentSession = s.session; state.resumable = s.resumable || null;
             noteDisplayTitle(turnSessionId, s.displayTitle);
           }
@@ -1018,12 +1025,13 @@ export function createChatStreamRuntime(deps = {}) {
     // 计划待批准时按「停止」/ 断流 / 出错:turn-activity 的 endTurn 故意保留 plan 待决(正常收尾停在「等你拍板」是有效状态),
     // 可这几条路上服务端的等待已随回合作废 —— 状态条不能再停在「等你拍板」,本回合还亮着的计划卡也得标成已失效(禁用按钮)。
     const endedInfo = turnActivity ? turnActivity.snapshot().ended : null;
-    const planInvalid = endedBadly || Boolean(endedInfo && endedInfo.ok === false);
+    const planInvalid = endedBadly && !turn.following || Boolean(endedInfo && endedInfo.ok === false);   // 跟着看的那条流断了:断的只是看,批准还作数
     if (planInvalid) expirePendingPlanCards(turn.main);
     if (turnActivity && state.currentSession?.id === sessionId) { turnActivity.settle({ dropPlan: planInvalid }); renderTurnActivityBar(); }
     // 流内 'started' 起的压缩指示条随本回合收尾静默收掉(回合被停/断流时服务端的 completed 到不了)。
     if (compactState.active && compactState.stream === sessionId) endCompactIndicator();
     syncStreamingUi(); renderSessions(); updateSendBtn();   // 判据刚变，按钮要在同一拍从「插话」回到「发送」
+    turnCut(sessionId, turn.following || endedBadly ? turn : null);
   }
 
   // v0.8-S7 steering (§4 A3) + Agent CLI adapters. Called when the composer sends WHILE a turn streams.
@@ -1312,7 +1320,7 @@ export function createChatStreamRuntime(deps = {}) {
       const receipt = await api('/api/stop', { method: 'POST', body: JSON.stringify({ sessionId: sid, expectedExecution }) });
       if (!ownsReceipt()) return;
       if (receipt?.ok === true && (receipt.stopped === true || receipt.queuedStopped === true)) {
-        if (turn && activeTurns.get(sid) === turn && turn.abort) turn.abort.abort();
+        if (turn && activeTurns.get(sid) === turn && turn.abort) { voidPendingAsks(turn.live); turn.abort.abort(); }
         if (state.currentSession?.id === sid && (!turn || activeTurns.get(sid) === turn)) setProc('stopped');
       } else if (receipt?.ok !== true && state.currentSession?.id === sid) toast(t('stewardShell.stop.unknown'), 'err');
     } catch (error) {
@@ -1433,6 +1441,16 @@ export function createChatStreamRuntime(deps = {}) {
     old.replaceWith(fresh);
     live.semanticCards.set(normalizedKey, fresh);
     live.semanticData.set(normalizedKey, merged);
+  }
+
+  // 停止已经生效，而这一页马上要断开自己的流：「这一问作废了」那几条多半还在路上，等不到了。还等着人的提问与权限当场作废，
+  // 卡上不留按钮，右下角也不再摆着。网断了不走这里 —— 那时服务端的回合还在等人回答。
+  function voidPendingAsks(live) {
+    for (const [key, segment] of [...(live?.semanticData || [])]) {
+      if (!['question', 'permission'].includes(segment.type) || !['pending', 'paused'].includes(segment.status)) continue;
+      updateLiveSemanticCard(live, key, segment.type === 'question' ? { status: 'cancelled' } : { status: 'denied', note: 'turn stopped' });
+      settlePrompt(key);
+    }
   }
 
   function handleStreamLine(line, live, main, streamSessionId) {

@@ -459,4 +459,4 @@ function stewardSanitizeAttachments(raw) {
 }
 
 SessionExecutionHooks.cancelQueuedTurn = stewardCancelQueuedTurn;
-SessionExecutionHooks.revokeGrants = sessionId => revokeAllGrants(sessionId, 'explicit-stop');
+SessionExecutionHooks.revokeGrants = sessionId => { endThreadConsent(sessionId); return revokeAllGrants(sessionId, 'explicit-stop'); };   // 「这条线程里不再问我」也到此为止

@@ -34,6 +34,7 @@ const path = require('path');
 const { getFreePort } = require('./free-port.js');
 const { stopRuyiTestBrowsers } = require('./lib/browser-cleanup');
 const { findBrowserExecutable } = require('./lib/browser-path');
+const { switchLens } = require('./lib/switch-lens');
 
 const ROOT = path.resolve(__dirname, '..');
 const WB = path.join(ROOT, 'ruyi-workbench');
@@ -483,11 +484,10 @@ try {
   const rowsReady = `(() => document.querySelectorAll('#railList .steward-board-thread').length >= 3 ? 1 : null)()`;
   ok(Boolean(await waitForEval(cdp, rowsReady)), 'A11 左栏把三条线程都画出来了（常开，不用先点开）');
 
-  const setLens = async lens => {
-    await cdp.evaluate(`(document.querySelector('#lensSeg [data-lens="${lens}"]') || { click() {} }).click(), true`);
-    return waitForEval(cdp, `(() => document.documentElement.getAttribute('data-shell-mode') === '${lens}'
-      && !document.documentElement.dataset.vt ? 1 : null)()`);
-  };
+  const setLens = lens => switchLens({
+    evaluate: expression => cdp.evaluate(expression),
+    waitForEval: expression => waitForEval(cdp, expression),
+  }, lens);
   const snap = () => cdp.evaluate(FRAME);
 
   /* ═════════ ① 左栏是同一份 DOM（§2.1 第 10 条 / §2.3）═════════

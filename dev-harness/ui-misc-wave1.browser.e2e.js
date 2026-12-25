@@ -82,8 +82,7 @@ const KEY_SPACE = { code: 'Space', keyCode: 32, text: ' ' };
     let created = null;
     for (let attempt = 0; attempt < 3 && !(created && created.json); attempt++) created = await fx.request('POST', '/api/sessions', { title: THREAD, cwd: W }, 60000);
     ok(Boolean(created && created.json), 'S0 线程已建');
-    await q(`(document.querySelector('#lensSeg [data-lens="classic"]') || { click() {} }).click(), true`);
-    await waitFor(`document.documentElement.getAttribute('data-shell-mode') === 'classic' ? 1 : null`);
+    await fx.setLens('classic');
     await waitFor(`[...document.querySelectorAll('#railList .steward-board-thread')].some(n => n.textContent.includes(${JSON.stringify(THREAD)})) ? 1 : null`, 400);
     await q(`(() => {
       const item = [...document.querySelectorAll('#railList .steward-board-thread')].find(n => n.textContent.includes(${JSON.stringify(THREAD)}));

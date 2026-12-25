@@ -260,8 +260,7 @@ function runTurn(port, token, sessionId, message, cwd) {
     ok(await runTurn(fx.appPort, fx.token, sid, '写一份报告', fx.work), 'A1 回合跑完');
     ok(fs.existsSync(target), 'A2 report.md 真的写出来了');
 
-    await fx.evaluate(`(document.querySelector('#lensSeg [data-lens="classic"]') || { click() {} }).click(), true`);
-    await fx.waitForEval(`document.documentElement.getAttribute('data-shell-mode') === 'classic' ? 1 : null`);
+    await fx.setLens('classic');
     /* ═════════ E 本机端点不催密钥（走查 #9） ═════════ */
     await fx.evaluate(`(document.getElementById('newSessionBtn') || { click() {} }).click(), true`);
     // 空状态先画一版（配置还没到，没有引擎名、也没有按钮），配置到了再重画：等引擎那一行写上 Fake 再量。
@@ -324,8 +323,7 @@ function runTurn(port, token, sessionId, message, cwd) {
     /* ═════════ C 刷新之后仍然是「已撤销」 ═════════ */
     await fx.cdp.send('Page.reload', { ignoreCache: true });
     await fx.waitForEval(`window.state && window.state.config ? 1 : null`, 300);
-    await fx.evaluate(`(document.querySelector('#lensSeg [data-lens="classic"]') || { click() {} }).click(), true`);
-    await fx.waitForEval(`document.documentElement.getAttribute('data-shell-mode') === 'classic' ? 1 : null`);
+    await fx.setLens('classic');
     await fx.waitForEval(`[...document.querySelectorAll('#railList .steward-board-thread')].some(n => n.textContent.includes(${JSON.stringify(THREAD)})) ? 1 : null`, 300);
     await openThread();
     const after = await fx.waitForEval(`(() => {

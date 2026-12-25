@@ -41,6 +41,7 @@ const path = require('path');
 const { getFreePort } = require('./free-port.js');
 const { stopRuyiTestBrowsers } = require('./lib/browser-cleanup');
 const { findBrowserExecutable } = require('./lib/browser-path');
+const { switchLens } = require('./lib/switch-lens');
 
 const ROOT = path.resolve(__dirname, '..');
 const WB = path.join(ROOT, 'ruyi-workbench');
@@ -334,11 +335,10 @@ try {
     await sleep(140);
     return true;
   };
-  const setLens = async lens => {
-    await cdp.evaluate(`(document.querySelector('#lensSeg [data-lens="${lens}"]') || { click() {} }).click(), true`);
-    return waitForEval(cdp, `(() => document.documentElement.getAttribute('data-shell-mode') === '${lens}'
-      && !document.documentElement.dataset.vt ? 1 : null)()`);
-  };
+  const setLens = lens => switchLens({
+    evaluate: expression => cdp.evaluate(expression),
+    waitForEval: expression => waitForEval(cdp, expression),
+  }, lens);
   // 齿轮／盾牌那两块浮层各自记着「我开着没有」，所以【只能靠那枚钮开合】（walkthrough-round1 的
   // 同名函数，理由见那里：从外面写 menu.hidden 会让标记与 DOM 对不上）。
   const toggleMenuUntil = async (buttonSelector, menuSelector, wantOpen) => {
