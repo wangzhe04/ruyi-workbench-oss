@@ -1903,7 +1903,7 @@ const INSTANT_SETTINGS = Object.freeze([
   { ids: ['workspaceInput'], patch: () => { sanitizePrimaryWorkspaceInput(); return workspacePatch(); }, save: saveWorkspaces },
   { ids: ['cfgAllowOutsideWorkspace'], patch: () => ({ allowOutsideWorkspace: $('cfgAllowOutsideWorkspace').checked }), save: saveWorkspaces },
   // 月度成本预算：留空 → null（不设预算，用量看板不显进度）。后端接纳 {monthly,currency}。
-  { ids: ['cfgUsageBudgetMonthly', 'cfgUsageBudgetCurrency'], patch: () => ({
+  { ids: ['cfgUsageBudgetMonthly', 'cfgUsageBudgetCurrency'], whole: true, patch: () => ({
     usageBudget: (() => {
       const m = $('cfgUsageBudgetMonthly'); const cur = $('cfgUsageBudgetCurrency');
       const v = m ? m.value.trim() : '';
@@ -1918,9 +1918,9 @@ const INSTANT_SETTINGS = Object.freeze([
   } },
   // 123-N2:新线程默认引擎。后端 normalizeConfig 再钳一次白名单(非法值回落 'last')。
   { ids: ['cfgNewThreadEngine'], patch: () => ({ newThreadEngine: $('cfgNewThreadEngine').value === 'global' ? 'global' : 'last' }), after: () => fillMainEngineSelects() },
-  { ids: ['cfgModelsApiBase', 'cfgModelsApiKey', 'cfgClaudeAuthMode'], patch: () => claudeEndpointPatch(), after: () => refreshModels() },
+  { ids: ['cfgModelsApiBase', 'cfgModelsApiKey', 'cfgClaudeAuthMode'], whole: true, patch: () => claudeEndpointPatch(), after: () => refreshModels() },
   // Claude 第三方端点可选单价（次要）：两项皆空 → null。后端若支持 config.claudePricing 则据以估算成本。
-  { ids: ['cfgClaudePriceIn', 'cfgClaudePriceOut', 'cfgClaudePriceCurrency'], patch: () => ({
+  { ids: ['cfgClaudePriceIn', 'cfgClaudePriceOut', 'cfgClaudePriceCurrency'], whole: true, patch: () => ({
     claudePricing: (() => {
       const pi = $('cfgClaudePriceIn'), po = $('cfgClaudePriceOut'), pc = $('cfgClaudePriceCurrency');
       const iv = pi ? pi.value.trim() : '', ov = po ? po.value.trim() : '';
@@ -1984,6 +1984,8 @@ function bindInstantSettings() {
   }
 }
 async function saveInstantSetting(entry) {
+  // whole: the group writes its other fields too, and before the settings are read those are still empty.
+  if (entry.whole && settingsUnread()) { toast(t('toast.settingsNotRead'), 'err'); settingsRead().catch(() => {}); return false; }
   if (entry.save) return entry.save(entry.patch());
   const patch = await entry.patch();
   if (!patch) return false;

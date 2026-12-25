@@ -9,10 +9,11 @@ const folder = path => ({ path, read: true, write: true, execute: true });
 let state, load, stored, release, broken;
 before(async () => { page.fromIndex(); ({ state } = await page.load('state.js')); await (await page.load('i18n.js')).setLocale('en-US'); });
 beforeEach(async () => {
-  stored = { activeProvider: 'far', providers: [{ id: 'far', label: 'far', model: 'big', models: [{ id: 'big' }] }], contextWindowOverrides: { [limit('far', 'other')]: 64000 },
+  stored = { modelsApiBase: 'https://gateway.example.test/v1', modelsApiKey: 'sk-test', claudePricing: { currency: 'CNY', inputPerM: 2 }, usageBudget: { monthly: 50, currency: 'CNY' }, activeProvider: 'far', providers: [{ id: 'far', label: 'far', model: 'big', models: [{ id: 'big' }] }], contextWindowOverrides: { [limit('far', 'other')]: 64000 },
     workspaces: [folder('C:\\work\\A'), folder('C:\\work\\B')], defaultWorkspace: 'C:\\work\\A', recentWorkspaces: ['C:\\work\\B'], residentSkills: [{ id: 'kept' }], theme: 'dark' };
   Object.assign(state, { status: null, config: {}, currentSession: { id: 's1' } }); localStorage.clear?.(); broken = false; page.calls.length = 0;
   let open; const gate = new Promise(go => { open = go; }); release = open;
+  page.document.body.replaceChildren(); page.fromIndex();   // fresh fields: only the page of this test listens to them
   page.api = async (url, { body, method }) => {
     if (url.startsWith('/api/status')) { const answer = structuredClone(stored); await gate; if (broken) throw new TypeError('gone'); return { ok: true, config: answer, health: [] }; }
     if (url === '/api/config' && method === 'POST') { Object.assign(stored, structuredClone(body)); return { ok: true, config: structuredClone(stored) }; }
@@ -51,3 +52,14 @@ test('a whole list built from nothing is refused; a single value is saved, and d
   answer(); page.api = real; assert.equal(await save, true); assert.equal(state.config.theme, 'light');
   assert.equal(await load.settings.saveConfigPartial({ residentSkills: [{ id: 'kept' }, { id: 'new' }] }), true);
 });
+// Some settings are written as a group of fields. Before the settings are read the other fields of the group are still empty.
+for (const [name, id, value, kept] of [['the gateway address and key', 'cfgClaudeAuthMode', 'bearer', 'modelsApiBase'],
+  ['the prices', 'cfgClaudePriceCurrency', 'USD', 'claudePricing'], ['the budget', 'cfgUsageBudgetCurrency', 'USD', 'usageBudget']]) {
+  test(`one field of a group changed before the settings are read does not wipe ${name}`, async () => {
+    const before = structuredClone(stored);
+    load.settings.fillSettings();   // the settings are opened while the status is still on its way
+    const node = page.document.getElementById(id); node.value = value; node.dispatchEvent(new Event('change'));
+    await page.wait(20); release(); await page.wait(20);
+    assert.deepEqual(stored[kept], before[kept]); assert.equal(stored.modelsApiKey, 'sk-test');
+  });
+}
