@@ -41,7 +41,7 @@ A score has no field of its own: write a conclusion with `code: "score"` and `st
 - A faulty entry (a required field missing, a wrong type) drops only that entry; unknown fields are ignored. A `findings` that is not a list is ignored as a whole.
 
 - When the component has not written everything, **the last entry is `code: "not_everything"`, `status: "inconclusive"`**. It takes no part in the choice above and stays whenever a list is shortened.
-- Numbers for programs stand beside it in `rlink.findingsInfo`: `{ "schema": 1, "rules": version of the rules, "more": entries not written, "missing": entries that could not be read, "complete": true or false }`. Optional; the workbench does not show it.
+- Numbers for programs stand beside it in `rlink.findingsInfo`: `{ "schema": name of the component's own format, "rules": version of the rules, "more": entries not written, "missing": names of the parts that are not complete or could not be read (a list), "complete": true or false }`. Optional; the workbench does not show it.
 
 ## Only when asked
 

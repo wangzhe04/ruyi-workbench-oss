@@ -41,7 +41,7 @@
 - 一条写错（缺必写字段、类型不对）只丢这一条；多出的字段忽略。`findings` 不是列表就整个忽略。
 
 - 组件没有把全部结论都写进来时，**最后一条写 `code: "not_everything"`、`status: "inconclusive"`**。这一条不参加上面的取舍，缩短列表时一直留着。
-- 给程序看的数另放在 `rlink.findingsInfo`：`{ "schema": 1, "rules": 规则版本, "more": 没写进来的条数, "missing": 没能读到的条数, "complete": true 或 false }`，可以不写，工作台不显示它。
+- 给程序看的数另放在 `rlink.findingsInfo`：`{ "schema": 组件自己的格式名, "rules": 规则版本, "more": 没写进来的条数, "missing": 没写全或没能读到的部分的名字（列表）, "complete": true 或 false }`，可以不写，工作台不显示它。
 
 ## 要问才给
 
