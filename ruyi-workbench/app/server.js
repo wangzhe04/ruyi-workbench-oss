@@ -2444,6 +2444,7 @@ const ROUTE_AUTH = [
   // act 替用户执行一条按钮 —— 三条都是写面,内容敏感度同上,一律 token 级(不给 token-browser)。
   { m: 'POST', p: '/api/steward/visit', auth: 'token' },
   { m: 'POST', p: '/api/steward/reset', auth: 'token' },
+  { m: 'GET', p: '/api/steward/talks', auth: 'token' },   // 「新对话」收起来的旧对话:只读
   { m: 'POST', p: '/api/steward/message', auth: 'token' },
   { m: 'POST', p: '/api/steward/act', auth: 'token' },
   { m: 'GET', p: '/api/steward/delivery', auth: 'token' },
@@ -13300,11 +13301,19 @@ function permissionModeNow(sessionId, config, basis = config && config.permissio
   if (!now || !was || now === was || (config.permissionModeFromRequest === true && !permissionModeStricter(now, given))) return given;
   return now;
 }
+// 派助手的那一刻:这一批按 mode 干活,并记下此刻线程的档。之后「线程的档变没变」从这里算起,不从回合开头算 ——
+// 回合开头每步都问、中途放宽、派了助手、再改回每步都问,和开头比是「没变」,和派它时比是改严了。mode 要和这一句在同一步里算出来。
+// 线程自己的档从会话上读:上一次打开程序时设下的只在文件里,覆盖表里没有。
+function helperLaunch(session, config, mode) {
+  return { config: { ...config, permissionModeBasis: permissionModeBasisOf(applySessionPermissionModeOverride(session).permissionMode) }, permModeOverride: mode };
+}
+// 不在回合里起的(面板、续跑、重试):线程此刻的档。session 与 config 可能是几步之前读的。
+const threadPermissionModeNow = (session, config) => resolvePermissionMode({ session: applySessionPermissionModeOverride(session), config: settingsPermissionMode() || config });
 // 助手按派它时定下的档 given 干活;线程的档在那之后改严了,助手跟着严,改宽了不跟(given 是上限)。返回读「此刻」的函数。
-// 方案批准过的那一回合,线程还停在 plan,given 本来就比它宽:线程的档没有变过,照 given。
+// given 可以比那一刻的线程宽(方案批准过、这一单自己带了档):线程的档没有变过,照 given。
 // follows:能当场问人的交办节点、没有另外给过档的助手,线程改宽了也跟(请求级的上限仍然算数)。
-function helperPermissionMode(sessionId, config, given, follows = false) {
-  const basis = config.permissionModeBasis || permissionModeBasisOf(liveSessionPermissionMode(sessionId)), at = String(given || config.permissionMode || 'default');
+function helperPermissionMode(session, config, given, follows = false) {
+  const sessionId = session && session.id, basis = config.permissionModeBasis || permissionModeBasisOf(session && applySessionPermissionModeOverride(session).permissionMode), at = String(given || config.permissionMode || 'default');
   const limit = { permissionMode: at, permissionModeFromRequest: !follows || config.permissionModeFromRequest === true };
   const now = () => { const mode = permissionModeNow(sessionId, limit, basis); return mode === at ? given : mode; };
   return Object.assign(now, { tightened: () => permissionModeStricter(permissionModeNow(sessionId, limit, basis), at) });
@@ -24494,10 +24503,12 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   }
   async function run(scopeId, config, work) {
     assertPolicyAvailable(config);
-    if (!enabled(config)) return work();
-    if (active()?.scopeId === scopeId) return work();
-    const { entry, value } = await scopeFor(scopeId, config); entry.busy++;
-    const context = { ...value, scopeId, config, policy: currentPolicy.signature };
+    // Rules and signature are taken together, and before the wait. The caller may hold a config from before a change (a long thread was
+    // being read, a workflow was started an hour ago): what protects is the policy in force. A change from here on is refused at each step.
+    const policy = currentPolicy.mode === 'off' ? { config, signature: currentPolicy.signature } : currentPolicy;
+    if (!enabled(policy.config) || active()?.scopeId === scopeId) return work();
+    const { entry, value } = await scopeFor(scopeId, policy.config); entry.busy++;
+    const context = { ...value, scopeId, config: policy.config, policy: policy.signature };
     try { return await local.run(context, work); } finally { entry.busy--; }
   }
   // Auxiliary work may outlive its originating turn/configuration. Bind the current policy
@@ -25286,6 +25297,9 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   function projectHostHistory(owner, history) {
     const context = active();
     if (!context) {
+      // Every loop comes by here before each request. One that began with the protection off has cut and joined its texts as they are, so a
+      // protection that was switched on meanwhile would no longer recognise every value in them.
+      if (currentPolicy.mode !== 'off') fail('policy_changed');
       const copies = historyBindings.get(owner)?.offCopies;
       return copies ? history.map(message => copies.get(message) || message) : history;
     }
@@ -26331,7 +26345,9 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   function assertSupported(config, kind) { assertPolicyAvailable(config); if (enabled(config) && kind !== 'native') fail('engine_not_supported'); }
   const assertCliAllowed = () => assertSupported({ privacyModeV1: currentPolicy.mode }, 'cli');
   function assertToolChannel() { assertPolicyAvailable(); if (!active() && currentPolicy.mode !== 'off') fail('tool_channel_not_supported'); }
-  const protectedNow = config => { assertPolicyAvailable(config); return enabled(config) || currentPolicy.mode !== 'off'; };
+  // Whether work that starts now needs a scope: also when its config was read before the protection was switched on.
+  const covers = config => enabled(config) || currentPolicy.mode !== 'off';
+  const protectedNow = config => { assertPolicyAvailable(config); return covers(config); };
   function assertMediaAllowed(config) { if (protectedNow(config)) fail('media_not_supported'); }
   // 155 §4.3: a recording cannot be rewritten the way text is. With protection on it goes only where it cannot leave this
   // computer from. Two questions, both answered by the host (04f) and never by an address alone: a program on this computer
@@ -26387,7 +26403,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       } });
     return snapshot;
   }
-  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, recognize, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, assertAnswering, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
+  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, covers, recognize, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, assertAnswering, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
 })(require('node:crypto'), require('node:fs').promises, require('node:path'), require('node:async_hooks').AsyncLocalStorage, PrivacyCore, require('node:url').URL);
 PrivacyCore.configHooks.configurePrivacy = PrivacyGateway.configure;
 PrivacyCore.configHooks.assertCliAllowed = PrivacyGateway.assertCliAllowed;
@@ -47051,15 +47067,23 @@ Object.assign(RuyiHyperLink,{
 // 进程不认、没有回话、或根本递不进去(legacy 模式 stdin 已关)时不装作改成了:onMissed 让页面说清楚,要立刻停就按「停止」。
 
 // host:{ events, log, id } —— 事件总线、日志、编号都由调用方给,本模块不依赖别的模块。
-// began / wanted():{ mode, off } —— 起进程时用的,和此刻该用的(off = 该拒的工具名)。apply(next, before) 回「进程确认了没有」。
+// began / wanted():{ mode, off } —— 起进程时用的,和此刻该用的(off = 该拒的工具名)。apply(next, before, ask) 按 ask 里标着的递过去,回 { mode, off }:各自确认了没有。
+// 档位和开关分开记,只记确认过的:一样没接住、另一样接住了,不能把没接住的也当成改好了。没确认的那一样,它此刻是什么样说不准,
+// 下一次改动时不管看着变没变都再递一遍;同一个样子只说一次「没接住」。
 function followCliRights(host, { began, wanted, apply, onMissed, onTaken = () => {} }) {
-  let current = began, chain = Promise.resolve(), closed = false;
+  let current = began, missed = {}, told = '', chain = Promise.resolve(), closed = false;
   const look = async () => {
     const next = closed ? current : await wanted(), before = current;
-    if (closed || JSON.stringify(next) === JSON.stringify(before)) return;
-    current = next;
-    const taken = await Promise.resolve(apply(next, before)).catch(() => false);
-    if (!closed) (taken === true ? onTaken : onMissed)(next, before);
+    const ask = { mode: missed.mode || next.mode !== before.mode, off: missed.off || JSON.stringify(next.off) !== JSON.stringify(before.off) };
+    if (closed || !ask.mode && !ask.off) return;
+    const taken = await Promise.resolve(apply(next, before, ask)).catch(() => ({}));
+    if (closed) return;
+    missed = { mode: taken.mode !== true, off: taken.off !== true };
+    current = { mode: missed.mode ? before.mode : next.mode, off: missed.off ? before.off : next.off };
+    if (ask.mode && !missed.mode) onTaken(next, before);
+    const line = missed.mode || missed.off ? JSON.stringify(next) : '';
+    if (line && line !== told) onMissed(next, missed);
+    told = line;
   };
   const check = () => { chain = chain.then(look).catch(error => host.log({ kind: 'cli_rights_failed', error: String(error && error.message || error).slice(0, 200) })); return chain; };
   const leave = host.events.subscribe(name => { if (['session.permission_mode', 'session.desktop_tools', 'config.written'].includes(name)) check(); });
@@ -47090,11 +47114,10 @@ function claudeControl(host, write) {
 // { hear, close }:一个 Claude Code 进程(主回合或工作流节点)跟着此刻的权限走。
 function followClaudeRights(host, { began, wanted, write, onMissed, onTaken }) {
   const control = claudeControl(host, write);
-  const apply = async (next, before) => {
-    const mode = next.mode === before.mode || await control.ask({ subtype: 'set_permission_mode', mode: next.mode });
-    const off = JSON.stringify(next.off) === JSON.stringify(before.off) || await control.ask({ subtype: 'apply_flag_settings', settings: { permissions: { deny: next.off } } });
-    return mode && off;
-  };
+  const apply = async (next, _before, ask) => ({
+    mode: !ask.mode || await control.ask({ subtype: 'set_permission_mode', mode: next.mode }),
+    off: !ask.off || await control.ask({ subtype: 'apply_flag_settings', settings: { permissions: { deny: next.off } } }),
+  });
   const leave = followCliRights(host, { began, wanted, apply, onMissed, onTaken });
   return { hear: control.hear, close: () => { leave(); control.close(); } };
 }
@@ -47151,7 +47174,7 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent }) {
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
     write: message => interactive && writeToChild(session.id, message),
     onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (!canAsk && asks(next.mode) && next.mode !== before.mode) tell('refuses'); },
-    onMissed: (next, before) => { if (!(canAsk && next.mode === 'bypassPermissions' && next.off.length === before.off.length)) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
+    onMissed: (next, missed) => { if (missed.off || !(canAsk && next.mode === 'bypassPermissions')) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
   });
 }
 const AGENT_CLI_ADAPTERS = Object.freeze({
@@ -51209,16 +51232,20 @@ function kimiAcpPermissionInput(toolCall, context) {
 // 桌面工具它不来问,拦不到,只能说清楚。
 function followKimiTurn(reg, { config, session, onEvent, setMode }) {
   const rights = (mode, now) => ({ mode, off: [...(now.allowCommandTools === false ? ['Bash'] : []), ...accPolicyHiddenToolNames(now, sessionDesktopToolsOf(session))] });
+  const began = rights(String(config.permissionMode || 'default'), config);
+  let engine = kimiAcpMode(began.mode), seen = began.mode;   // engine:Kimi 确认过的模式,'' = 说不准
   return followCliRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
-    began: rights(String(config.permissionMode || 'default'), config),
+    began,
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
     apply: async (next, before) => {
-      if (permissionModeStricter(next.mode, before.mode)) reg.kimiAcpApprovals = [];   // 「这条线程里不再问我」放行过的,改严之后照问
-      if (kimiAcpMode(next.mode) !== kimiAcpMode(before.mode)) await setMode(next.mode);
-      reg.permissionModeTaken = next.mode;
-      const added = next.off.filter(name => !before.off.includes(name));
-      return !added.length || !['auto', 'bypass'].includes(next.mode) || added.every(name => name === 'Bash');
+      if (permissionModeStricter(next.mode, seen)) reg.kimiAcpApprovals = [];   // 「这条线程里不再问我」放行过的,改严之后照问
+      seen = next.mode;
+      const want = kimiAcpMode(next.mode);
+      if (want !== engine) { engine = ''; engine = await Promise.resolve(setMode(next.mode)).then(() => want, () => ''); }
+      const mode = engine === want, added = next.off.filter(name => !began.off.includes(name));   // 关掉的工具递不进去:会来问的模式由如意拒,Bash 也经如意跑
+      return { mode, off: !added.length || !['auto', 'bypass'].includes(mode ? next.mode : before.mode) || added.every(name => name === 'Bash') };
     },
+    onTaken: next => { reg.permissionModeTaken = next.mode; },
     onMissed: () => onEvent({ type: 'cli_rights', agentCliType: 'kimi', agentCliLabel: AGENT_CLI_TYPES.kimi.label, state: 'kept' }),
   });
 }
@@ -70267,7 +70294,9 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
     let payload = null; try { payload = JSON.parse(raw); } catch { payload = null; }
     const decoded = payload ? wire.decodeCompletion(payload, { requestModel: model }) : null;
     if (decoded && decoded.failed) return { ok: false, error: String(decoded.failureText || 'provider error').slice(0, 300) };
-    return { ok: true };
+    // answered:真有模型答了(有字、有思考、有工具调用,或报了输出用量)。200 的网页、空壳 JSON 只说明有人应门 —— 引导的最后一页据它才说「都配好了」。
+    const said = decoded && (String(decoded.text || '').trim() || String(decoded.reasoning || '').trim() || (decoded.toolCalls || []).length || Number((wire.normalizeUsage(decoded.usage) || {}).completion_tokens) > 0);
+    return { ok: true, answered: Boolean(said) };
   } catch (e) {
     return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed') };
   } finally { if (timer) clearTimeout(timer); }
@@ -73109,7 +73138,7 @@ function claudeSubagentPermission(requestedMode, tier, roleTools) {
 }
 // 节点干着活时线程的档改严了、开关关了:它的 Claude 进程跟着改(05a)。改严后的上限落在拒绝名单上 —— 起进程时给的 --allowed-tools 撤不回来,拒绝压过放行。
 function claudeHelperRights({ config, parentSession, role, tier, roleMode, given }) {
-  const modeNow = helperPermissionMode(parentSession?.id, config, given);
+  const modeNow = helperPermissionMode(parentSession, config, given);
   const rights = (mode, now) => {
     const own = roleMode && mode !== 'plan' && !(modeNow.tightened() && permissionModeStricter(mode, roleMode)) ? roleMode : mode;
     const grant = claudeSubagentPermission(own, tier, role && role.claudeTools), cap = !grant.capped ? tier : own === 'acceptEdits' && tier !== 'read' ? 'edit' : 'read';
@@ -74473,7 +74502,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   if (roleGuard.clamped) { try { logEvent({ kind: 'agent_role_clamped', engine: 'openai', roleId: role && role.id || '', source: role && role.source || '', clamped: roleGuard.clamped }); } catch { /* 遥测不阻断 */ } }
   // 117m-A1:子回合跑在父会话的档下,父线程中途改档要对【这个】子回合生效(判据与 09 同一个,02d permissionModeNow)。
   // 派它时给了档的(permModeOverride)以那一档为上限:线程改严了跟着严,改宽了不跟;能当场问人的交办节点两头都跟。
-  const parentModeNow = helperPermissionMode(parentSession && parentSession.id, config, permModeOverride || config.permissionMode, interactivePermissions || !permModeOverride);
+  const parentModeNow = helperPermissionMode(parentSession, config, permModeOverride || config.permissionMode, interactivePermissions || !permModeOverride);
   const budgetPolicy = resolveSubAgentIterationBudget(maxIters, role, displayTask ?? task, config);
   const iterations = createToolIterationTracker(budgetPolicy);
 
@@ -78041,7 +78070,7 @@ async function retryFailedAgentNode(args) {
 async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, retryPlan, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup, startedBy = 'assistant' }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent')) return WorkDataMaintenanceHooks.run('agent', () => runAgentWorkflow(...arguments));
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0 };
-  let run, nodes, runId; const permissionModeNow = helperPermissionMode(parentSession.id, config, permModeOverride);   // 后面才轮到的节点按那时的档跑
+  let run, nodes, runId; const permissionModeNow = helperPermissionMode(parentSession, config, permModeOverride);   // 后面才轮到的节点按那时的档跑
   // A persisted retry/resume must use the same shared instructions as its first attempt.
   contextText = String((existingRun ? existingRun.contextText : contextText) || '').trim();
   if (contextText.length > AGENT_INSTRUCTION_MAX) return { ok: false, error: '工作流背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', startedCount: 0 };
@@ -79474,10 +79503,10 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   if (background && interventionKind && !retryPlan && !byModel) await unmarkAgentEnvelopeDelivered(sessionId, runId);
   if (!retryRequest && pendingAgentNodeRetries.has(runId)) return retryNodeProblem('run_busy', '运行正在等待重试确认。');
   let admitted = false;
-  const liveMode = agentRoleParentMode(resolvePermissionMode({ session: parentSession, config }));
+  const liveMode = agentRoleParentMode(threadPermissionModeNow(parentSession, config));
   const retryMode = retryPlan?.scope.permissionMode || run.retryScope?.permissionMode;
   const finished = runAgentWorkflow({
-    parentSession, provider, config, onEvent, existingRun: run, retryNodeId, retryCascade, retryPlan, startedBy: byModel ? 'assistant' : by || 'ruyi',
+    parentSession, provider, onEvent, existingRun: run, retryNodeId, retryCascade, retryPlan, startedBy: byModel ? 'assistant' : by || 'ruyi',
     ...(background ? { onComplete: async r => {
       // Do not re-expose the previous failure while the replacement attempt is still running.
       // 模型自己续跑时也一样:先撤登记,旧的「被打断」通知会在下一步再送一遍,它以为没续成又续一次。
@@ -79487,7 +79516,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
     // maxNodes is unused on the existingRun path (only the fresh-run branch checks it against rawNodes.length)
     // but pass the same config-driven ceiling for consistency rather than a stray hardcoded 32.
     // 2026-10:续跑也按线程的生效档(会话级 > 全局),与首跑、恢复分级(agentRunPermissionMode)同一个解析。
-    permModeOverride: retryMode && AGENT_ROLE_MODE_RANK[retryMode] < AGENT_ROLE_MODE_RANK[liveMode] ? retryMode : liveMode,
+    ...helperLaunch(parentSession, config, retryMode && AGENT_ROLE_MODE_RANK[retryMode] < AGENT_ROLE_MODE_RANK[liveMode] ? retryMode : liveMode),
     maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0),
     onRegistered: () => { admitted = true; markRegistered(); },
   }).catch(async e => {
@@ -79747,6 +79776,11 @@ function leaseAside(hold, checkpoint, again, work) {
 // 此刻的开关对这个工具说什么('' = 没关);管家的回合不判。
 async function toolSwitchedOffNow(isStewardTurn, name, config, session, bridge) {
   return isStewardTurn ? '' : toolDisabledByPolicy(name, await configAtCall(config, session), sessionDesktopToolsOf(session), bridge);
+}
+// 一次调用等过人、等过共用的程序之后:now 是此刻的判定,before 是等之前的。这期间收紧了就不发出去;方案已经批准的那一回合,plan 的 block 不算。
+function refuseIfTightened(now, before, planLifted, mode) {
+  if (now === 'block' && !planLifted || now === 'ask' && before === 'allow')
+    throw new Error(`等待期间权限模式变成了 '${mode}',这次调用没有发出;仍然需要就再调用一次`);
 }
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]));
@@ -81234,8 +81268,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const refundAdmission = () => { if (!registered && !refunded) { subagentTotal -= nodeCount; subagentBudgetRevision++; refunded = true; } };
     subagentTotal += nodeCount; subagentBudgetRevision++; // Admit each initial node once; retries do not create agents.
     const common = {
-      parentSession: session, provider, config, nodes: resolved.nodes, parentEngine: 'openai', parentModel: model,
-      permModeOverride: subPermMode(),   // 上面可能停下来问过人,这里再读一次
+      parentSession: session, provider, nodes: resolved.nodes, parentEngine: 'openai', parentModel: model,
+      ...helperLaunch(session, config, subPermMode()),   // 上面可能停下来问过人,这里再读一次
       // 第23波(修 bug): 回合内 orchestrate 的【节点数上限】用 agentWorkflowMaxNodes(DAG 节点上限);每回合累计预算见上面 subagentTurnCap。
       maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText: String(args.context || '').trim(),
       // 模型调用默认关闭任务池；显式 manual 复用审批/宽限窗，物化仍扣原回合预算。
@@ -82035,9 +82069,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           let shared; const hold = {}, stopped = () => Boolean(ctrl?.signal?.aborted);
           const recheckAfterWait = () => {
             if (isStewardTurn) return;   // 管家的工具不按线程的档判(上面的 gate)
-            const now = gateWithLiveMode(tier, tc.name, args);
-            if (now === 'block' && !(isProviderPlanMode && planApproved) || now === 'ask' && gateBefore === 'allow')
-              throw new Error(`等待期间权限模式变成了 '${effectivePermissionModeNow()}',这次调用没有发出;仍然需要就再调用一次`);
+            refuseIfTightened(gateWithLiveMode(tier, tc.name, args), gateBefore, isProviderPlanMode && planApproved, effectivePermissionModeNow());
           };
           const asksFor = (resources, signal = ctrl?.signal) => (client, checkpoint) => connectorQuestions(client, { session, config, owner: executionOwner, attended: !driverAuto, signal, onEvent, context: assistantText, id: tc.id, open: openWebAddress,
             meanwhile: work => leaseAside(hold, checkpoint, async () => { const token = await acquireToolResourceLease(turnGroup, resources, signal, onEvent); try { recheckAfterWait(); return token; } catch (error) { releaseResourceLease(token); throw error; } }, work) });
@@ -87655,9 +87687,10 @@ async function runProviderCompactTracked(sessionId, opts = {}) {
     scheduleAgentWake(sid, 'after_compact');
   }
 }
-async function runProviderCompact(sessionId, opts = {}) {
+async function runProviderCompact(sessionId, opts = {}, privacyBound = false) {
   const storedConfig = await readConfig();
-  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && !PrivacyGateway.active()) return PrivacyGateway.run(String(sessionId), storedConfig, () => runProviderCompact(sessionId, opts));
+  // Bound also while the protection is off, as in runAgentExternalCompact: the pieces are cut from the texts as they are.
+  if (!privacyBound && typeof PrivacyGateway !== 'undefined' && !PrivacyGateway.active()) return PrivacyGateway.withPolicy(String(sessionId), () => runProviderCompact(sessionId, opts, true));
   let session;
   try { session = await loadSession(String(sessionId || '')); }
   catch { return { ok: false, error: 'session not found' }; }
@@ -87964,7 +87997,7 @@ async function runSessionTurn(input) {
       return runSessionTurn({ ...body, sessionId: session.id });
     }
   }
-  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && PrivacyGateway.active()?.scopeId !== session.id) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
+  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.covers(storedConfig) && PrivacyGateway.active()?.scopeId !== session.id) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
   // 回合开头的计划条指纹:收尾时随成败账一起落(stewardLastTurn.todosStartSig),管家据此分辨「这一回合推进过的计划」
   // 与「早就搁下的旧计划」(见 02 sessionTodosSignature)。
   const todosStartSig = SessionExecutionHooks.planAtStart(session, source === AGENT_WAKE_SOURCE);
@@ -107792,7 +107825,7 @@ async function handleApi(req, res, pathname) {
     if (!speech && (modelsMissing || (probe.ok && model))) {
       const listed = modelsMissing ? { models: [], modelsUnavailable: true } : { models: probe.models };
       const reach = await probeProviderCompletion(sp, model, 15000);
-      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle }));
+      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', answered: reach.answered === true, model, apiStyle }));
       // 清单拿到了、只是模型 15 秒内没答完:多半是本机模型还在装载。地址与密钥没有问题,不报失败,界面补一句。
       if (!modelsMissing && reach.error === 'timeout') return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle, modelSlow: true }));
       // 404 / 405:这个地址多半说的是另一种协议。另外两种各试一次,有应答的就点名。
@@ -125708,6 +125741,73 @@ async function stewardTrimVisits() {
   }
 }
 
+// ── 以前的对话(只读;页面上「新对话」旁边那一枚)──────────────────────────────────────────
+// 管家的旧对话都在 stewardVisitsDir():「新对话」、按次归档、按 24 小时归档。压缩上下文不往这里写,它只动 providerHistory,话还在当前对话里。
+// 只经 stewardVisitStore 读(加密时由它解);发给页面的只有说过的话和时间,工具参数、备注、附件都不出去。
+const STEWARD_TALK_ID = /^\d{4}-\d\d-\d\dT[0-9A-Za-z_-]{8,100}$/;   // 归档文件名去掉 .json;没有点和斜杠,拼不出别的目录
+const STEWARD_TALK_LIMITS = Object.freeze({
+  page: 30,                      // 一页几段
+  listBytes: 4 * 1024 * 1024,    // 再大的那一段,列表里只给日期:不为一行字读几十 MB
+  messages: 300, chars: 1000000, // 打开一段最多发多少,从最后往前数
+  text: 20000,                   // 一句话最多发多少
+});
+
+async function stewardTalkRead(id) {
+  const raw = JSON.parse(await stewardVisitStore(path.join(stewardVisitsDir(), id + '.json')).read());
+  if (!raw || raw.sessionId !== STEWARD_SESSION_ID || !Array.isArray(raw.messages)) throw new Error('not a steward archive');
+  // 收件箱触发的那条 user 消息是系统事件,不是用户说的话(与页面画历史同一判据)。
+  return raw.messages.filter(m => m && (m.role === 'assistant' || (m.role === 'user' && !(m.meta && m.meta.origin === 'inbox'))))
+    .map(m => ({ role: m.role, at: String(m.createdAt || ''), text: String((m.role === 'assistant' && m.steward && m.steward.say) || m.content || '') }));
+}
+async function stewardTalkShown(row) {   // 与页面读当前对话同一套本机显示还原:只有管家的话里会有替换过的值
+  return row.role === 'assistant' ? PrivacyGateway.displayText(STEWARD_SESSION_ID, row.text, { json: true }) : row.text;
+}
+async function stewardTalkRow(id) {
+  const at = id.replace(/^(.{13})-(\d\d)-(\d\d)-(\d{3}Z).*$/, '$1:$2:$3.$4');   // 文件名里的时间:内容读不出来时只剩它
+  try {
+    if ((await fsp.stat(path.join(stewardVisitsDir(), id + '.json'))).size > STEWARD_TALK_LIMITS.listBytes) return { id, from: at, to: at, words: '', large: true };
+    const said = await stewardTalkRead(id);
+    if (!said.length) return null;   // 空着的时候按了「新对话」
+    const first = said.find(row => row.role === 'user' && row.text.trim()) || said[0];
+    return { id, from: said[0].at || at, to: said.at(-1).at || at, words: (await stewardTalkShown(first)).trim().slice(0, 120) };
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return null;   // 归档没成、刚被收回
+    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;   // 整库锁着:不是这一段坏了
+    return { id, from: at, to: at, words: '', unreadable: true };
+  }
+}
+async function stewardTalksList(before) {
+  const names = await fsp.readdir(stewardVisitsDir()).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+  const ids = names.filter(name => name.endsWith('.json')).map(name => name.slice(0, -5)).filter(id => STEWARD_TALK_ID.test(id) && (!before || id < before)).sort().reverse();
+  const talks = [];
+  let next = '';
+  for (const id of ids) {
+    if (talks.length === STEWARD_TALK_LIMITS.page) { next = talks.at(-1).id; break; }
+    const row = await stewardTalkRow(id);
+    if (row) talks.push(row);
+  }
+  return { ok: true, talks, next, keep: STEWARD_VISITS_KEEP };
+}
+async function stewardTalkOpen(id) {
+  let said;
+  try {
+    if (!STEWARD_TALK_ID.test(id)) throw Object.assign(new Error('bad id'), { code: 'ENOENT' });
+    said = await stewardTalkRead(id);
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return stewardFail('steward.talk_not_found', 'this earlier conversation is not there any more');
+    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;
+    return stewardFail('steward.talk_unreadable', 'this earlier conversation cannot be read');
+  }
+  let start = said.length, chars = 0;
+  while (start > 0 && said.length - start < STEWARD_TALK_LIMITS.messages && chars < STEWARD_TALK_LIMITS.chars) chars += Math.min(said[--start].text.length, STEWARD_TALK_LIMITS.text);
+  const messages = [];
+  for (const row of said.slice(start)) {
+    const text = await stewardTalkShown(row);
+    messages.push({ role: row.role, at: row.at, text: text.slice(0, STEWARD_TALK_LIMITS.text), ...(text.length > STEWARD_TALK_LIMITS.text ? { cut: true } : {}) });
+  }
+  return { ok: true, id, messages, omitted: start };
+}
+
 // A reset occupies the existing runner slot. Older waiters observe the generation
 // change and cancel; inbox events remain queued for the next conversation.
 async function stewardResetConversation() {
@@ -126634,6 +126734,15 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     const result = await stewardResetConversation();
     if (!result.ok) return send(res, apiFailure(result.error, result.params || {}, result.message || result.error, 409));
     return send(res, json(result));
+  }
+
+  // 以前的对话:不带 id 是列表(before 接着往前翻),带 id 是那一段说过的话。只读,管家关着也能看。
+  if (req.method === 'GET' && pathname === '/api/steward/talks') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    const query = new URL(req.url, 'http://x').searchParams;
+    const result = query.get('id') ? await stewardTalkOpen(query.get('id')) : await stewardTalksList(query.get('before') || '');
+    if (!result.ok) return send(res, apiFailure(result.error, {}, result.message, 404));
+    return send(res, json(result, 200, { 'cache-control': 'no-store' }));
   }
 
   if (req.method === 'POST' && pathname === '/api/steward/visit') {
@@ -132982,10 +133091,10 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const launchModeNow = () => {
       const own = reg && typeof reg.effectivePermissionMode === 'function', live = own || !reg || reg.permissionModeFromRequest === true ? null : liveSessionPermissionMode(session.id);
       const turn = own ? (() => { try { return reg.effectivePermissionMode(); } catch { return ''; } })() : (reg && reg.permissionMode);
-      const mode = PERMISSION_MODES.includes(turn) ? turn : resolvePermissionMode({ session, config });
+      const mode = PERMISSION_MODES.includes(turn) ? turn : threadPermissionModeNow(session, config);
       return live && permissionModeStricter(live, mode) ? live : mode;
     };
-    let launchPermissionMode = launchModeNow();
+    const launchPermissionMode = launchModeNow();
     // 代理模式 v2:事件只在【发起时的那个回合】仍是活回合时进它的流(回合结束后 run 继续跑,但不往关掉的 SSE
     // 写、也不串进后来的回合);run 自己的事件日志与 GET /api/agent-runs 始终是权威实时面。
     const onEvent = reg && reg.onEvent ? (evt => { try { ownerCheck(); } catch { return; } const live = activeChildren.get(sessionId); if (live === reg && live.onEvent) live.onEvent(evt); }) : () => {};
@@ -133003,7 +133112,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     }
     const refused = await confirmNodeProviders(plan, session, config, launchPermissionMode, onEvent, undefined, { reg }); ownerCheck();
     if (refused) return (json(refused));
-    launchPermissionMode = launchModeNow();   // 上面可能停下来问过人
+    const launch = helperLaunch(session, config, launchModeNow());   // 上面可能停下来问过人
     // v1.4.4: a persisted DAG's node-count ceiling is agentWorkflowMaxNodes, NOT subagentMaxPerTurn (that's
     // an ad hoc, single-CHAT-TURN spawn_agent/orchestrate_agents fan-out budget — a 4-node default there
     // used to reject any real pipeline with 5+ nodes outright here, even though resuming the same run used
@@ -133023,7 +133132,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
       // 受理后立刻 pause / stop / 插话也会被 409「工作流当前未运行」拒掉。
       let markRegistered = null;
       const registered = new Promise(resolve => { markRegistered = resolve; });
-      const finished = runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, startedBy: wantEnvelope ? 'assistant' : 'you', permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runIdOverride: runId, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: completion, poolPolicy: body.poolPolicy, parentEngine, parentModel, background: true, launchedByModel, onRegistered: () => markRegistered() }).catch(async e => {
+      const finished = runAgentWorkflow({ parentSession: session, provider, ...launch, startedBy: wantEnvelope ? 'assistant' : 'you', nodes: resolved.nodes, onEvent, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runIdOverride: runId, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: completion, poolPolicy: body.poolPolicy, parentEngine, parentModel, background: true, launchedByModel, onRegistered: () => markRegistered() }).catch(async e => {
         activeAgentRuns.delete(runId); // 对抗轮 P2: 启动期抛出时兜底清注册(与 launchPersistedAgentRun 的 catch 对齐)
         const run = { schemaVersion: 4, id: runId, sessionId: session.id, turnSeq: session.turnSeq, providerId: provider && provider.id || '', status: 'failed', background: true, launchedByModel, createdAt: nowIso(), updatedAt: nowIso(), completedAt: nowIso(), error: String(e && e.message || e), nodes: [] };
         await saveAgentRun(run).catch(() => {});
@@ -133037,7 +133146,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     // 同步:MCP 回环(envelope:true)拿信封,并登记已读(它就是投递本身);UI/管理面(不带 envelope)照旧拿整份结果,
     // 且当没有活回合时把信封投进账本,让模型下一回合知道这件事。
     let completedRun = null;
-    const result = await runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, startedBy: wantEnvelope ? 'assistant' : 'you', permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: async run => { completedRun = run; }, poolPolicy: body.poolPolicy, parentEngine, parentModel });
+    const result = await runAgentWorkflow({ parentSession: session, provider, ...launch, startedBy: wantEnvelope ? 'assistant' : 'you', nodes: resolved.nodes, onEvent, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: async run => { completedRun = run; }, poolPolicy: body.poolPolicy, parentEngine, parentModel });
     ownerCheck();
     if (wantEnvelope) {
       if (!completedRun) return (json({ ok: false, error: (result && result.error) || '代理启动失败', runId: result && result.runId || '', startedCount: 0 }));
@@ -133144,8 +133253,8 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     // 下行为不一致。只对 auto 档短路(其余档位一行不变:read/bypass 的既有落点仍走下面那条路)。
     // 回合中途改宽的同理:它是按改之前的档来问的(05a 已经告诉它,它不认的那几种由这里放行)。
     const widened = reg && reg.permissionModeAtSpawn && permissionModeStricter(reg.permissionModeAtSpawn, bridgeMode);
-    // 「改文件不问」只管工作文件夹里面:从一开始就是这一档的线程,写到外面它照样来问、由人来答;中途改到这一档的也一样。
-    const unasked = bridgeMode === 'auto' || widened && !(bridgeMode === 'acceptEdits' && writeTarget.alwaysAsk);
+    // 只放行新的这一档真管得到的:「改文件不问」管工作文件夹里的改动。写到外面、读到外面它照样来问,从一开始就是这一档的线程由人来答,中途改过来的也一样。
+    const unasked = bridgeMode === 'auto' || widened && (bridgeMode === 'bypass' || bridgeMode === 'acceptEdits' && bridgeTier === 'edit' && !writeTarget.alwaysAsk);
     if (unasked && bridgeGate === 'allow' && !writeTarget.runs) {
       return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }

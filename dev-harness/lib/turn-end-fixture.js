@@ -110,7 +110,11 @@ async function startEngines(names = [], options = {}) {
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url + '/v1', apiKey: 'test', model: 'fake-model', models: ['fake-model'], enabled: true, pricing: { inputPerM: 1, outputPerM: 1, currency: 'USD' } }], ...(options.config || {}) };
   const app = loadServerInternals([...new Set(['createSession', 'loadSession', 'saveSession', 'mutateSession', 'runSessionTurn', 'updateSessionMeta', 'normalizeMission', 'activeChildren', 'turnSettlers', 'turnOutcomePending',
     'requestSessionExecutionStop', 'sessionExecutionSnapshot', 'AgentLoopHooks', 'RUYI_EVENTS', 'flushWorkbenchLogs', ...names])], { withEval: true });
+  // The settings of a test go into the file of the program behind its back. A write of the program that is still on its way would put the
+  // old ones back, so `run` and `thread` wait for it, and a read that has already begun counts as overtaken, as after a write of its own.
+  const settled = () => app.__eval(`(async () => { for (let a, b; a !== configMutateChain || b !== configWriteChain;) { a = configMutateChain; b = configWriteChain; await a.catch(() => {}); await b.catch(() => {}); } })()`);
   function use(engine) {
+    app.__eval('invalidateConfigReads()');
     if (engine === 'claude') process.env.WCW_FAKE_CLAUDE = claude; else delete process.env.WCW_FAKE_CLAUDE;
     fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ ...config, ...state.config, activeProvider: engine === 'provider' ? 'fake' : '', agentCliType: engine === 'kimi' ? 'kimi' : 'claude' }));
   }
@@ -131,7 +135,7 @@ async function startEngines(names = [], options = {}) {
 
   // A thread that belongs to this engine.
   async function thread(engine, patch) {
-    use(engine);
+    await settled(); use(engine);
     const session = await app.createSession({ cwd: work });
     if (patch) await app.mutateSession(session.id, patch);
     return session;
@@ -140,7 +144,7 @@ async function startEngines(names = [], options = {}) {
   // while it waits. `end` is 'ok', 'fail', 'stop' or 'idle' (nothing more comes until the turn is given up). `reason`: how Claude Code
   // fails: { result } in its result frame, { print } on its output, other { stderr }, or { silent } without a word.
   async function run(engine, { session, message = 'Write the report.', script = {}, atGate, end = 'ok', reason = true, answer = ANSWER, input = {}, real = false } = {}) {
-    use(engine);
+    await settled(); use(engine);
     if (real) delete process.env.WCW_FAKE_CLAUDE;   // look for the program that the settings name
     for (const name of ['waiting', 'go', 'prompts']) fs.rmSync(path.join(gate, name), { force: true });
     process.env.TURN_END_SCRIPT = JSON.stringify(script);

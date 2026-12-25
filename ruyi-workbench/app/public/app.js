@@ -47,7 +47,7 @@ import { createChatStreamRuntime, rememberMessagesStamp } from './js/chat-stream
 import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js';
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
 import { createAppFrame } from './js/app-frame.js'; // 121-K4
-import { createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js';
+import { createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js'; import { createEscStop } from './js/esc-stop.js';
 import { createEventStream } from './js/event-stream.js'; // 121-K2b
 import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; import { createLongConnections } from './js/long-connections.js'; import { createThreadFollow, createTailFollow } from './js/thread-follow.js'; // 135c:线程内后台任务条；每条线程自己的草稿
 import { confirmDanger } from './js/confirm-panel.js';
@@ -537,7 +537,7 @@ const {
   installFocusTrap,
   bindPromptQueueEvents,
   setComposerHint,
-  settlePrompt, escapePrompt,
+  settlePrompt, escapePrompt, promptWaiting,
   showAskUserModal,
 } = createInteractionPromptsDomain({
   apiErrText,
@@ -919,7 +919,7 @@ const shellModeController = createShellModeController({
   markSharedThread: () => (appFrame ? appFrame.markSharedThread() : () => {}),
   canEnterSteward: () => Boolean(stewardShellGuard && stewardShellGuard.canEnterSteward()), configPending: () => !state.status,
   recoverStewardShell: options => (stewardShellGuard ? stewardShellGuard.recoverStewardShell(options) : ''),
-  closeSettings: () => closeModal('settingsModal'),
+  closeSettings: later => closeModal('settingsModal', later),
   // 121-K5（§2.7）：「在工作台打开」的第二步（openSession）。第一步是 applyShellMode 自己。
   openSession,
 });
@@ -936,7 +936,7 @@ const stewardShellDomain = createStewardShellDomain({
   t,
   eventStream, // 121-K2b：壳层／左栏／焦点栏的推送口（同一条连接，壳层再转给看板与抽屉）
   applyShellMode,
-  closeSettings: () => closeModal('settingsModal'),
+  closeSettings: later => closeModal('settingsModal', later),
   now: () => new Date(),
   openSession, // 117d：左栏行点击＝把中栏换成那条线程
   openInWorkbench, // 121-K5：焦点栏／对话流交付卡／左栏行的「在工作台打开」（切视角＋openSession，一处实现）
@@ -1172,7 +1172,7 @@ function bindEvents() {
     else if (e.key === 'Enter') { e.preventDefault(); const a = acts[state.paletteIndex]; if (a) { closeModal('paletteModal'); a.run(); } }
   });
 
-  // global shortcuts
+  const escStop = createEscStop({ thread: visibleThreadId, waits: id => promptWaiting(id), stop: () => stopTurn(), say: key => toast(t(key)) }); // global shortcuts
   const escBelongsToOtherField = target => {
     if (!target || target === $('promptInput')) return false;
     return /^(INPUT|TEXTAREA|SELECT)$/.test(String(target.tagName || '')) || Boolean(target.isContentEditable);
@@ -1193,8 +1193,8 @@ function bindEvents() {
       else if (exitRightFullscreen()) { /* 已退出全屏 */ }
       else if (document.querySelector('.app-shell').classList.contains('tools-open')) closeToolDrawer();   // A5: narrow-screen tool drawer
       // 焦点在别的输入框(左栏搜索、设置里的文本框……)里按 Esc 是「退出这个框」,不该顺手把正在跑的回合停掉;
-      // 只有焦点不在任何输入类控件、或就在对话输入框 #promptInput 上时才当停止。
-      else if (state.streaming && !e.repeat && !escBelongsToOtherField(e.target)) stopTurn();   // 按住不放的那一串不算
+      // 只有焦点不在任何输入类控件、或就在对话输入框 #promptInput 上时才轮到停止（js/esc-stop.js：说一句，再按一次才停）。
+      else if (state.streaming && !e.repeat && !escBelongsToOtherField(e.target)) escStop();   // 按住不放的那一串不算
     }
     else if (e.key === '?' && !/input|textarea|select/i.test(document.activeElement?.tagName || '')) { openModal('helpModal'); }
   });
