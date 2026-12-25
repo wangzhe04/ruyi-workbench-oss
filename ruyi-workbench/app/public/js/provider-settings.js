@@ -13,7 +13,7 @@ import { $, el, autoGrow, setStatus, setStatusDetail, toast, chatProviders, pres
 import { visibleText } from './permission-summary.js';
 import { tellMcpRest } from './settings-operations.js';
 import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
-import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
+import { getLocale, hasTranslation, ownName, setLocale, t, tCount } from './i18n.js';
 import { componentFailure, componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
 import { describeHealthItem, healthSummaryText, HEALTH_ACTIONS, HEALTH_ALIAS_IDS } from './health-i18n.js';
@@ -28,7 +28,7 @@ import { AGENT_CLI_DEFAULT_ID, AGENT_CLI_IDS, agentCliMeta, knownAgentCliMeta, n
 import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_AUTH_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
 import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
 // 2026-10 设置补全：修前没有任何控件的约 70 个 config 键，由这一张目录统一渲染、回填、即存。
-import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch, showComponentEntryGap } from './settings-catalog.js';
+import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch, showComponentEntryGap, formFields, mountSettingsForms, fillSettingsForms, formStored } from './settings-catalog.js';
 import { mountReadAloudSettings } from './read-aloud.js'; import { typedIn } from './settings-unsaved.js';
 
 export function renderPrivacyIndicators(onOpen) {
@@ -202,6 +202,8 @@ export function createProviderSettingsDomain({
   // 117e: the steward settings tab re-seeds from the same config refresh (its own panels lazy-load).
   fillStewardSettings = () => {},
 } = {}) {
+  // app.js 装载时就到这里，语言文件要到 boot() 才读：还没有的文字先空着（i18n 的 setLocale 按 data-i18n 补上），不向 t() 要。
+  if (typeof document !== 'undefined' && typeof document.querySelector === 'function') mountSettingsForms({ t: key => (hasTranslation(key) ? t(key) : '') });
 // 设置 →「集成 / MCP」里桌面组件那一行状态。128f-③ 从 fillSettings 里单拎出来:探测跟进拿到结果后只重画这一行,
 // 不整页回填(fillSettings 会把用户正在改的输入框冲回服务端的值)。
 function renderDesktopMcpStatus() {
@@ -850,8 +852,6 @@ function flashSettingsSaved() {
 }
 // 等你回话的两条时限（permissionTimeoutMs／questionTimeoutMs；0 = 不限时是出厂值）。档位只是候选：落盘值不在档位里（手改过
 // config.json、或管家改过）就补一条显示它本身，不静默改写；钳位只在服务端 normalizeConfig 做。
-const PERMISSION_WAIT_CHOICES = Object.freeze([0, 30000, 60000, 120000, 300000, 600000]);
-const QUESTION_WAIT_CHOICES = Object.freeze([0, 300000, 900000, 1800000, 3600000]);
 function waitChoiceLabel(ms) {
   if (!(ms > 0)) return t('settings.security.wait.none');
   // 走复数表：英文「1 minute」不是「1 minutes」（60 秒那一档就是 1 分钟）。
@@ -889,69 +889,17 @@ function fillSettings() {
   updateAgentTeamButton();
   $('workspaceInput').value = c.defaultWorkspace || '';
   renderWorkspacePerms(); // v2.7 workspace permissions
-  { const el0 = $('cfgLocale'); if (el0) el0.value = ['auto', 'zh-CN', 'en-US'].includes(c.locale) ? c.locale : 'auto'; }
-  { const el0 = $('cfgUiMode'); if (el0) el0.value = (c.uiMode === 'simple' ? 'simple' : 'pro'); } // v0.9-S1
-  { const el0 = $('cfgOutputStyle'); if (el0) el0.value = (c.outputStyle === 'concise' ? 'concise' : 'detailed'); } // v0.9-S1
-  $('claudePathInput').value = c.claudePath || state.status?.detectedClaudePath || '';
-  $('kimiPathInput').value = c.kimiPath || state.status?.detectedKimiPath || '';
-  // W6：权限与安全页的两条等待时限；用量与限额页的回合看门狗（turnIdleTimeoutMs，按分钟显示）。
-  fillWaitSelect('cfgPermissionTimeout', PERMISSION_WAIT_CHOICES, c.permissionTimeoutMs);
-  fillWaitSelect('cfgQuestionTimeout', QUESTION_WAIT_CHOICES, c.questionTimeoutMs);
-  { const el0 = $('cfgTurnIdleMinutes'); if (el0) el0.value = String(Math.max(1, Math.min(60, Math.round((Number(c.turnIdleTimeoutMs) || 600000) / 60000)))); }
+  // 目录里自己有位置的那些字段（settings-catalog.js SETTINGS_FORMS）。先按当前 CLI 收窄思考强度再回填：反过来，落盘的档位会被清成「默认」。
+  updateAgentCliSettingsVisibility();
+  fillSettingsForms({ config: c, status: state.status || null });
+  for (const field of formFields()) if (field.type === 'wait') fillWaitSelect(field.id, field.choices, c[field.key]);
   try { fillCompactAssignRow(); } catch (err) { console.warn('compact assign row', err); }   // W6：模型分配 · 上下文压缩
   // 123-N2:新线程默认引擎(last/global)＋「上次用的」现在是什么。
   { const el0 = $('cfgNewThreadEngine'); if (el0) el0.value = c.newThreadEngine === 'global' ? 'global' : 'last'; }
   { const el0 = $('newThreadEngineHint'); if (el0) el0.textContent = lastUsedEngineText(); }
   try { fillMainEngineSelects(); } catch (err) { console.warn('main engine selects', err); }   // 133d：「对话主模型」（W6 起在模型分配页）
-  updateAgentCliSettingsVisibility();
-  $('cfgPartial').checked = !!c.includePartialMessages;
-  $('cfgBeta').checked = !!c.betaInterleavedThinking;
-  $('cfgResume').checked = !!c.autoResumeClaudeSessions;
-  $('cfgKillDisc').checked = !!c.killOnDisconnect;
-  { const el0 = $('cfgThinkingEffort'); if (el0) el0.value = ['', 'low', 'medium', 'high', 'xhigh', 'max'].includes(c.claudeThinkingEffort) ? c.claudeThinkingEffort : ''; }
-  $('cfgThinkBudget').value = c.thinkingBudget || '';
-  $('cfgMaxTurns').value = c.maxTurns || '';
-  $('cfgExtraArgs').value = (c.extraClaudeArgs || []).join('\n');
-  $('cfgMcpMode').value = c.mcpCommandMode || 'auto';
-  $('cfgEngineMode').value = c.engineMode || 'legacy';
-  $('cfgPermBridge').checked = !!c.permissionBridge;
-  $('cfgDiscoverModels').checked = c.discoverModelsFromProxy !== false;
-  $('cfgExtraModels').value = (c.extraModels || []).join('\n');
-  $('cfgModelsApiBase').value = c.modelsApiBase || '';
-  $('cfgModelsApiKey').value = c.modelsApiKey || '';
-  { const el0 = $('cfgClaudeAuthMode'); if (el0) el0.value = ['auto', 'bearer', 'x-api-key'].includes(c.claudeAuthMode) ? c.claudeAuthMode : 'auto'; }
   populateClaudeEndpointPresets();
-  { const el0 = $('cfgToolLoadingMode'); if (el0) el0.value = c.toolLoadingMode === 'full' ? 'full' : 'auto'; }
-  // 105f: 摘要单发上限三档(16K/32K/64K);非法值落回 32K(与后端 sanitize 钳位同默认值)。
-  { const el0 = $('cfgSummarySingleShotMax'); if (el0) el0.value = ['16384', '32768', '65536'].includes(String(c.summarySingleShotMaxTokensV1)) ? String(c.summarySingleShotMaxTokensV1) : '32768'; }
-  // v1.6.3: 普通任务基础工具预算 (1..200, 默认 100；长任务可自动续到硬上限 300)。
-  { const el0 = $('cfgOpenaiMaxToolIterations'); if (el0) el0.value = Number.isFinite(Number(c.openaiMaxToolIterations)) && c.openaiMaxToolIterations ? c.openaiMaxToolIterations : 100; }
-  { const el0 = $('cfgSubagentMaxConcurrent'); if (el0) el0.value = Math.max(1, Math.min(64, Number(c.subagentMaxConcurrent) || 16)); }
-  { const el0 = $('cfgSubagentMaxPerTurn'); if (el0) el0.value = Math.max(0, Math.min(256, Number.isFinite(Number(c.subagentMaxPerTurn)) ? Number(c.subagentMaxPerTurn) : 64)); }
-  { const el0 = $('cfgAgentAutoWake'); if (el0) el0.checked = c.agentAutoWake !== false; }
   populateSubagentPreferenceSelects(c.subagentPreferredProvider, c.subagentPreferredModel);
-  { const el0 = $('cfgAgentWorkflowMaxNodes'); if (el0) el0.value = Math.max(1, Math.min(256, Number(c.agentWorkflowMaxNodes) || 128)); }
-  { const el0 = $('cfgAgentNodeWrapUpMinutes'); if (el0) el0.value = Math.max(0, Math.min(120, Math.round((Number(c.agentNodeWrapUpMs) || 0) / 60000))); }
-  // v0.7d: integrations / MCP tab.
-  const dm = c.desktopMcp || {};
-  const dmEn = $('cfgDesktopMcpEnabled'); if (dmEn) dmEn.checked = dm.enabled !== false;
-  const dmCmd = $('cfgDesktopMcpCommand'); if (dmCmd) dmCmd.value = dm.command || '';
-  const dmArgs = $('cfgDesktopMcpArgs'); if (dmArgs) dmArgs.value = (dm.args || []).join('\n');
-  const dmCwd = $('cfgDesktopMcpCwd'); if (dmCwd) dmCwd.value = dm.cwd || '';
-  const browser = c.browserAutomation || {};
-  { const el0 = $('cfgBrowserMode'); if (el0) el0.value = ['system', 'managed', 'custom', 'cdp', 'bundled'].includes(browser.mode) ? browser.mode : 'system'; }
-  { const el0 = $('cfgBrowserExecutable'); if (el0) el0.value = browser.executable || ''; }
-  { const el0 = $('cfgBrowserCdpUrl'); if (el0) el0.value = browser.cdpUrl || 'http://127.0.0.1:9222'; }
-  const brEx = $('cfgBridgeExternal'); if (brEx) brEx.checked = c.bridgeExternalToolsToProvider !== false;
-  // v1.0-S3 (B1): 联网搜索 (searchBackend {type,baseUrl,apiKey}). apiKey arrives masked from GET /api/status
-  // (••••<last4> when hasKey); seed the field with the mask and, if the user leaves it untouched, echo it
-  // straight back so the server's unmaskSecrets restores the real key — same discipline as providers[].apiKey.
-  const sb = c.searchBackend || {};
-  // v1.1-W1a 把关补:白名单加 'builtin'(免费内置搜索,新装默认)。缺了它,builtin 配置在设置页会被显示成
-  // 「不启用」(纯显示 bug,后端不受影响);fallback 也改 'builtin' 与 normalizeConfig 的迁移语义一致。
-  { const el0 = $('cfgSearchType'); if (el0) el0.value = ['none', 'builtin', 'searxng', 'bing', 'brave', 'tavily', 'bocha', 'deepseek', 'custom'].includes(sb.type) ? sb.type : 'builtin'; }
-  { const el0 = $('cfgSearchBaseUrl'); if (el0) el0.value = sb.baseUrl || ''; }
-  { const el0 = $('cfgSearchApiKey'); if (el0) el0.value = sb.apiKey || ''; }
   updateSearchBackendVisibility();
   renderDesktopMcpStatus();
   // Advanced tab: read-only diagnostics.
@@ -959,9 +907,6 @@ function fillSettings() {
   const dr = $('advDataRoot'); if (dr) dr.textContent = s.dataRoot || '';
   const av = $('advVersion'); if (av) av.textContent = 'v' + (s.version || '') + ' · ' + (s.launchMode || '');
   const ao = $('advOverlayId'); if (ao) ao.textContent = s.overlayId || '';
-  // 月度成本预算（W6 起在「用量与限额」页，简易模式可见）+ Claude 第三方端点可选单价（Agent CLI 页）。留空=不设/不估。
-  { const b = c.usageBudget || {}; const m = $('cfgUsageBudgetMonthly'); if (m) m.value = (b.monthly === 0 || b.monthly) ? String(b.monthly) : ''; const cur = $('cfgUsageBudgetCurrency'); if (cur) cur.value = b.currency || 'CNY'; }
-  { const cpr = c.claudePricing || {}; const pi = $('cfgClaudePriceIn'); if (pi) pi.value = (cpr.inputPerM === 0 || cpr.inputPerM) ? String(cpr.inputPerM) : ''; const po = $('cfgClaudePriceOut'); if (po) po.value = (cpr.outputPerM === 0 || cpr.outputPerM) ? String(cpr.outputPerM) : ''; const pc = $('cfgClaudePriceCurrency'); if (pc) pc.value = cpr.currency || 'CNY'; }
   populateProviderPresets();
   // 114a: 「语音识别」选择器随 config 重渲染(有可语音识别模型才出现;纯读 state.config,不碰 providers 草稿)。
   // 与 117j 管家旁路同款保护:这里抛错不该带走后面的草稿播种与 renderProviders()。
@@ -1921,11 +1866,6 @@ async function addWorkspace() {
 // 还没保存的输入冲掉。现在除服务商卡片外，每个控件（或必须一起写的一组）一条补丁构造器，改了（change）就存。
 // 补丁构造器的内容原样搬自修前的页脚保存（钳位与缺省值一个没改）；after 是存成功之后要跟着刷的那一面。
 const lineList = id => ($(id) ? $(id).value.split('\n').map(s => s.trim()).filter(Boolean) : []);
-const clampedInt = (id, fallback, min, max) => {
-  const node = $(id);
-  const n = Math.round(Number(node ? node.value : NaN));
-  return Number.isFinite(n) && String(node ? node.value : '').trim() !== '' ? Math.max(min, Math.min(max, n)) : fallback;
-};
 const refreshAfterSave = () => refreshStatus();
 // 走查 W1：最大轮次 / 思考预算是纯文本框，填 abc 会原样落盘并变成 `--max-turns abc` 传给 CLI。留空 = 不限/自适应；
 // 其余必须是正整数 —— 不是就不写盘，toast 说明并把框回填成落盘值。
@@ -1945,19 +1885,27 @@ function claudeEndpointPatch() {
     claudeAuthMode: $('cfgClaudeAuthMode') ? $('cfgClaudeAuthMode').value : (state.config.claudeAuthMode || 'auto'),
   };
 }
+// 写盘要多做一步的字段；其余按类型直接取控件的值（settings-catalog.js formStored）。
+const SAVE_PATCH = Object.freeze({
+  locale: async () => ({ locale: await setLocale($('cfgLocale').value || 'auto') }),
+  maxTurns: () => digitsOrEmptyPatch('cfgMaxTurns', 'maxTurns'),
+  thinkingBudget: () => digitsOrEmptyPatch('cfgThinkBudget', 'thinkingBudget'),
+});
+const AFTER_SAVE = Object.freeze({
+  locale: () => fillSettings(),
+  uiMode: patch => applyUiMode(patch.uiMode),   // v0.9-S1 (C1)
+  claudePath: refreshAfterSave,
+  kimiPath: refreshAfterSave,
+  discoverModelsFromProxy: () => refreshModels(),
+  extraModels: () => refreshModels(),
+});
 const INSTANT_SETTINGS = Object.freeze([
-  // ── 基础 ──
-  { ids: ['cfgLocale'], patch: async () => ({ locale: await setLocale($('cfgLocale').value || 'auto') }), after: () => fillSettings() },
-  { ids: ['cfgUiMode'], patch: () => ({ uiMode: $('cfgUiMode').value === 'simple' ? 'simple' : 'pro' }), after: patch => applyUiMode(patch.uiMode) },   // v0.9-S1 (C1)
-  { ids: ['cfgOutputStyle'], patch: () => ({ outputStyle: $('cfgOutputStyle').value === 'concise' ? 'concise' : 'detailed' }) },
+  // 一个字段一条（全局默认权限与管家那几格的写口在 steward-settings.js，切「全自动」要就地二次确认）。
+  ...formFields().filter(field => !field.group).map(field => ({ ids: [field.id], after: AFTER_SAVE[field.key],
+    patch: SAVE_PATCH[field.key] || (() => ({ [field.key]: formStored(field, field.type === 'check' ? $(field.id).checked : $(field.id).value) })) })),
+  // 必须一起写的几组，和不在表里的两处（工作区、新线程默认引擎）。
   { ids: ['workspaceInput'], patch: () => { sanitizePrimaryWorkspaceInput(); return workspacePatch(); }, save: saveWorkspaces },
   { ids: ['cfgAllowOutsideWorkspace'], patch: () => ({ allowOutsideWorkspace: $('cfgAllowOutsideWorkspace').checked }), save: saveWorkspaces },
-  { ids: ['cfgKillDisc'], patch: () => ({ killOnDisconnect: $('cfgKillDisc').checked }) },
-  // ── 权限与安全（全局默认权限的写口在 steward-settings.js：切「全自动」要就地二次确认）──
-  { ids: ['cfgPermissionTimeout'], patch: () => ({ permissionTimeoutMs: Math.max(0, Number($('cfgPermissionTimeout').value) || 0) }) },
-  { ids: ['cfgQuestionTimeout'], patch: () => ({ questionTimeoutMs: Math.max(0, Number($('cfgQuestionTimeout').value) || 0) }) },
-  { ids: ['cfgPermBridge'], patch: () => ({ permissionBridge: $('cfgPermBridge').checked }) },
-  // ── 用量与限额（管家那几格的写口在 steward-settings.js）──
   // 月度成本预算：留空 → null（不设预算，用量看板不显进度）。后端接纳 {monthly,currency}。
   { ids: ['cfgUsageBudgetMonthly', 'cfgUsageBudgetCurrency'], patch: () => ({
     usageBudget: (() => {
@@ -1972,28 +1920,8 @@ const INSTANT_SETTINGS = Object.freeze([
     // 面板正显示着就当场重拉（usage-dashboard.js 听这个事件；两个模块不互相 import）。
     try { document.dispatchEvent(new CustomEvent('ruyi:usage-budget-changed')); } catch { /* 无 document（单测）时不派 */ }
   } },
-  // v1.6.3: 普通任务基础预算夹到 1..200；后端负责长任务与按进展续额。
-  { ids: ['cfgOpenaiMaxToolIterations'], patch: () => ({ openaiMaxToolIterations: clampedInt('cfgOpenaiMaxToolIterations', 100, 1, 200) }) },
-  { ids: ['cfgMaxTurns'], patch: () => digitsOrEmptyPatch('cfgMaxTurns', 'maxTurns') },
-  { ids: ['cfgSubagentMaxConcurrent'], patch: () => ({ subagentMaxConcurrent: clampedInt('cfgSubagentMaxConcurrent', 16, 1, 64) }) },
-  { ids: ['cfgSubagentMaxPerTurn'], patch: () => ({ subagentMaxPerTurn: clampedInt('cfgSubagentMaxPerTurn', 64, 0, 256) }) },
-  { ids: ['cfgAgentAutoWake'], patch: () => ({ agentAutoWake: $('cfgAgentAutoWake').checked }) },
-  { ids: ['cfgAgentWorkflowMaxNodes'], patch: () => ({ agentWorkflowMaxNodes: clampedInt('cfgAgentWorkflowMaxNodes', 128, 1, 256) }) },
-  { ids: ['cfgAgentNodeWrapUpMinutes'], patch: () => ({ agentNodeWrapUpMs: clampedInt('cfgAgentNodeWrapUpMinutes', 0, 0, 120) * 60000 }) },
-  { ids: ['cfgTurnIdleMinutes'], patch: () => ({ turnIdleTimeoutMs: clampedInt('cfgTurnIdleMinutes', 10, 1, 60) * 60000 }) },
-  // ── 模型分配（主模型、压缩、子代理、句尾改错各有自己的行内写口；这里只剩「新线程默认引擎」）──
   // 123-N2:新线程默认引擎。后端 normalizeConfig 再钳一次白名单(非法值回落 'last')。
   { ids: ['cfgNewThreadEngine'], patch: () => ({ newThreadEngine: $('cfgNewThreadEngine').value === 'global' ? 'global' : 'last' }), after: () => fillMainEngineSelects() },
-  // ── Agent CLI（命令行引擎）──
-  { ids: ['claudePathInput'], patch: () => ({ claudePath: $('claudePathInput').value.trim() }), after: refreshAfterSave },
-  { ids: ['kimiPathInput'], patch: () => ({ kimiPath: $('kimiPathInput').value.trim() }), after: refreshAfterSave },
-  { ids: ['cfgPartial'], patch: () => ({ includePartialMessages: $('cfgPartial').checked }) },
-  { ids: ['cfgBeta'], patch: () => ({ betaInterleavedThinking: $('cfgBeta').checked }) },
-  { ids: ['cfgResume'], patch: () => ({ autoResumeClaudeSessions: $('cfgResume').checked }) },
-  { ids: ['cfgThinkingEffort'], patch: () => ({ claudeThinkingEffort: $('cfgThinkingEffort').value }) },
-  { ids: ['cfgThinkBudget'], patch: () => digitsOrEmptyPatch('cfgThinkBudget', 'thinkingBudget') },
-  { ids: ['cfgExtraArgs'], patch: () => ({ extraClaudeArgs: lineList('cfgExtraArgs') }) },
-  { ids: ['cfgEngineMode'], patch: () => ({ engineMode: $('cfgEngineMode').value }) },
   { ids: ['cfgModelsApiBase', 'cfgModelsApiKey', 'cfgClaudeAuthMode'], patch: () => claudeEndpointPatch(), after: () => refreshModels() },
   // Claude 第三方端点可选单价（次要）：两项皆空 → null。后端若支持 config.claudePricing 则据以估算成本。
   { ids: ['cfgClaudePriceIn', 'cfgClaudePriceOut', 'cfgClaudePriceCurrency'], patch: () => ({
@@ -2007,9 +1935,7 @@ const INSTANT_SETTINGS = Object.freeze([
       return out;
     })(),
   }) },
-  { ids: ['cfgDiscoverModels'], patch: () => ({ discoverModelsFromProxy: $('cfgDiscoverModels').checked }), after: () => refreshModels() },
-  { ids: ['cfgExtraModels'], patch: () => ({ extraModels: lineList('cfgExtraModels') }), after: () => refreshModels() },
-  // ── 联网搜索：apiKey 走 providers 同款掩码回存 —— 框内仍是 ••••<last4>（用户没动它）就原样回传，后端 unmaskSecrets 还原真 key。
+  // 联网搜索：apiKey 走 providers 同款掩码回存 —— 框内仍是 ••••<last4>（用户没动它）就原样回传，后端 unmaskSecrets 还原真 key。
   // 换到不用密钥的那几种（不启用、内置、SearXNG、自定义）时密钥一起清掉：掩码跟着换了的类型回传会被服务端整份拒绝，而密钥框这时是藏起来的。
   { ids: ['cfgSearchType', 'cfgSearchBaseUrl', 'cfgSearchApiKey'], patch: () => ({
     searchBackend: {
@@ -2019,7 +1945,7 @@ const INSTANT_SETTINGS = Object.freeze([
       ...(state.config.searchBackend && state.config.searchBackend.fallbackToBuiltin === true ? { fallbackToBuiltin: true } : {}),   // 无界面开关,保存时别丢
     },
   }), after: () => { if ($('cfgSearchApiKeyRow')?.classList.contains('hidden')) $('cfgSearchApiKey').value = state.config.searchBackend?.apiKey || ''; } },
-  // ── 集成与 MCP。v0.7d: autodetect stays on so a blank command keeps auto-discovering. ──
+  // v0.7d: autodetect stays on so a blank command keeps auto-discovering.
   { ids: ['cfgDesktopMcpEnabled', 'cfgDesktopMcpCommand', 'cfgDesktopMcpArgs', 'cfgDesktopMcpCwd'], patch: () => ({
     desktopMcp: {
       enabled: $('cfgDesktopMcpEnabled') ? $('cfgDesktopMcpEnabled').checked : true,
@@ -2036,12 +1962,6 @@ const INSTANT_SETTINGS = Object.freeze([
       cdpUrl: $('cfgBrowserCdpUrl') ? $('cfgBrowserCdpUrl').value.trim() : 'http://127.0.0.1:9222',
     },
   }) },
-  { ids: ['cfgBridgeExternal'], patch: () => ({ bridgeExternalToolsToProvider: $('cfgBridgeExternal').checked }) },
-  { ids: ['cfgMcpMode'], patch: () => ({ mcpCommandMode: $('cfgMcpMode').value }) },
-  // ── 高级 ──
-  { ids: ['cfgToolLoadingMode'], patch: () => ({ toolLoadingMode: $('cfgToolLoadingMode').value === 'full' ? 'full' : 'auto' }) },
-  // 105f: 摘要单发上限;后端 sanitize 再钳 [8192,131072],UI 只出三档。
-  { ids: ['cfgSummarySingleShotMax'], patch: () => ({ summarySingleShotMaxTokensV1: clampedInt('cfgSummarySingleShotMax', 32768, 8192, 131072) }) },
 ]);
 // 2026-10 设置补全：目录里每一项都是「改了就存」，与上面这张即存表同一个口径（saveConfigPartial 一处写盘、一处刷读面）。
 // 输入无效（数字框清空、非数字）→ 不写盘，直接按落盘值回显。存完重填一次：依赖项的置灰态、总是允许清单都跟着变。

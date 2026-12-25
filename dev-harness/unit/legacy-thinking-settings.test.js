@@ -15,7 +15,7 @@ const { sliceBlock, functionBlock } = require('../lib/source-slice');
 
 const REPO = path.resolve(__dirname, '../..');
 const PUBLIC = path.join(REPO, 'ruyi-workbench', 'app', 'public');
-const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+const html = require('../lib/drawn-index.js').drawnIndex(PUBLIC);
 const LOCALES = [
   path.join(PUBLIC, 'locales', 'zh-CN.json'), path.join(PUBLIC, 'locales', 'en-US.json'),
   path.join(REPO, 'docs', 'i18n', 'locales', 'zh-CN.json'), path.join(REPO, 'docs', 'i18n', 'locales', 'en-US.json'),
@@ -41,7 +41,8 @@ test('[L1] 两项老模型思考设置挪进 Agent CLI 页的专家段,id 不变
   assert.match(engine, /id="cfgThinkingEffort"/, '思考强度(自适应模型的正经开关)留在主段');
   // 设置键没删:前端读写仍是 betaInterleavedThinking / thinkingBudget
   const settingsJs = fs.readFileSync(path.join(PUBLIC, 'js', 'provider-settings.js'), 'utf8');
-  assert.match(settingsJs, /betaInterleavedThinking: \$\('cfgBeta'\)\.checked/);
+  const beta = require(path.join(PUBLIC, 'js', 'settings-catalog.js')).formFields().find(f => f.id === 'cfgBeta');
+  assert.deepEqual([beta.key, beta.type], ['betaInterleavedThinking', 'check']);
   assert.match(settingsJs, /digitsOrEmptyPatch\('cfgThinkBudget', 'thinkingBudget'\)/);
 });
 
@@ -56,7 +57,9 @@ test('[L3] 自定义模型的占位示例是现行模型 id', () => {
   const textarea = sliceBlock(html, '<textarea id="cfgExtraModels"', '</textarea>');
   assert.ok(textarea, '切到了自定义模型输入框');
   assert.doesNotMatch(textarea, /claude-opus-4-8/);
-  assert.match(textarea, /placeholder="claude-(?:opus|sonnet)-5-5\|/);
+  // The example a person reads is the one of the language files; it names no model that could grow old.
+  assert.match(textarea, /data-i18n-attr="placeholder:settings\.extraModelsPlaceholder"/);
+  for (const locale of ['zh-CN', 'en-US']) assert.doesNotMatch(JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', locale + '.json'), 'utf8'))['settings.extraModelsPlaceholder'], /claude-/);
 });
 
 test('[L4] ctxWindowGuess 的注释与返回值一致', () => {

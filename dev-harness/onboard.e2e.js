@@ -63,7 +63,7 @@ function between(hay, startNeedle, endNeedle) {
   let fail = 0;
   const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.log('FAIL ' + l); } };
 
-  const html = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8');
+  const html = require('./lib/drawn-index.js').drawnIndex(PUB);
   const css = require('./read-frontend-css.js').readFrontendCss();
   const appjs = readFrontendSrc(); // 聚合:public/app.js + public/js/**/*.js(拆分后函数不再只在 app.js)
 
