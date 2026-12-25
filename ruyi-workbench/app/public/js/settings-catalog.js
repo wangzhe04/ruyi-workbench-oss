@@ -27,13 +27,13 @@ export const SETTINGS_CATALOG = Object.freeze([
   {
     id: 'setcatAppearance', tab: 'basic', titleKey: 'settings.catalog.appearance.title',
     fields: [
-      { key: 'theme', type: 'select', options: ['system', 'light', 'dark'], optionKeyPrefix: 'settings.catalog.theme.', fallback: 'system' },
+      { key: 'theme', type: 'select', level: 'basic', options: ['system', 'light', 'dark'], optionKeyPrefix: 'settings.catalog.theme.', fallback: 'system' },
     ],
   },
   {
     id: 'setcatInstructions', tab: 'basic', titleKey: 'settings.catalog.instructions.title', hintKey: 'settings.catalog.instructions.hint',
     fields: [
-      { key: 'appendSystemPrompt', type: 'textarea', maxLength: 8000, rows: 4, fallback: '' },
+      { key: 'appendSystemPrompt', type: 'textarea', level: 'basic', maxLength: 8000, rows: 4, fallback: '' },
     ],
   },
   {
@@ -208,6 +208,227 @@ export const SETTINGS_CATALOG = Object.freeze([
     ],
   },
 ]);
+
+/* ═══════════════ 自己有位置的表单 ═══════════════ */
+// 页面保留页签、段落、标题与说明（index.html），控件与它们的文字从这张表画进 <template data-form="<id>"> 的位置，
+// 画出来的元素、id、data-i18n 与手写时一样。一行 = 一个字段，或 { grid: [字段], only, cls }（两列网格）。
+// type：select | check | text | password | number | int | digits | lines | wait
+//   int    = 整数框：清空或填的不是数 → 写常用值；fallback 按落盘单位，min/max 按界面单位，scale 同上面那张表。
+//   wait   = 等待时限下拉，候选与回填在 provider-settings.js（落盘值不在档位里时补一条）。
+// group：与同组的字段一起写盘（补丁构造器在 provider-settings.js 的 INSTANT_SETTINGS）；path：回填读哪里。
+// level：'basic' = 以后短设置页上常驻的那几项（C:/ry/out/ui35/structure.md 的 KEEP）；缺省 'all'。现在还不显示。
+// 选项的值 = 文案键的最后一段。键整个写出来：unit/locale-keys-used 按字面找每条文案的用处。
+const choose = (...keys) => keys.map(key => [key.slice(key.lastIndexOf('.') + 1), key]);
+const CURRENCIES = choose('settings.currency.CNY', 'settings.currency.USD', 'settings.currency.EUR', 'settings.currency.GBP', 'settings.currency.JPY');
+const sub = (group, name, field) => ({ key: `${group}.${name}`, path: [group, name], group, ...field });
+
+export const SETTINGS_FORMS = Object.freeze([
+  { id: 'interface', tab: 'basic', rows: [
+    { key: 'locale', id: 'cfgLocale', type: 'select', level: 'basic', label: 'settings.language', fallback: 'auto',
+      options: [['auto', 'settings.language.auto'], ['zh-CN', 'settings.language.zhCN'], ['en-US', 'settings.language.enUS']] },
+    { grid: [
+      { key: 'uiMode', id: 'cfgUiMode', type: 'select', label: 'settings.uiMode', fallback: 'pro', options: choose('settings.uiMode.pro', 'settings.uiMode.simple') },
+      { key: 'outputStyle', id: 'cfgOutputStyle', type: 'select', label: 'settings.outputStyle', fallback: 'detailed', options: choose('settings.outputStyle.detailed', 'settings.outputStyle.concise') },
+    ] },
+  ] },
+  { id: 'closing', tab: 'basic', rows: [
+    { key: 'killOnDisconnect', id: 'cfgKillDisc', type: 'check', label: 'settings.stopTasksOnClose' },
+  ] },
+  { id: 'wait', tab: 'security', rows: [{ grid: [
+    { key: 'permissionTimeoutMs', id: 'cfgPermissionTimeout', type: 'wait', level: 'basic', label: 'settings.security.permissionTimeout', choices: [0, 30000, 60000, 120000, 300000, 600000] },
+    { key: 'questionTimeoutMs', id: 'cfgQuestionTimeout', type: 'wait', label: 'settings.security.questionTimeout', choices: [0, 300000, 900000, 1800000, 3600000] },
+  ] }] },
+  { id: 'bridge', tab: 'security', rows: [
+    { key: 'permissionBridge', id: 'cfgPermBridge', type: 'check', label: 'settings.permissionBridge' },
+  ] },
+  { id: 'budget', tab: 'limits', rows: [{ grid: [
+    sub('usageBudget', 'monthly', { id: 'cfgUsageBudgetMonthly', type: 'number', level: 'basic', label: 'settings.monthlyBudget.amount', ph: 'settings.monthlyBudget.amountPlaceholder', attrs: { min: 0, step: 1 } }),
+    sub('usageBudget', 'currency', { id: 'cfgUsageBudgetCurrency', type: 'select', label: 'settings.currency', fallback: 'CNY', options: CURRENCIES }),
+  ] }] },
+  // 兼容模型的起始轮数和进展续增规则。
+  { id: 'turns', tab: 'limits', rows: [{ cls: 'settings-expert-only', grid: [
+    { key: 'openaiMaxToolIterations', id: 'cfgOpenaiMaxToolIterations', type: 'int', min: 1, max: 200, fallback: 100, label: 'settings.advanced.maxToolIterations', help: 'settings.advanced.maxToolIterations.hint', attrs: { step: 1, placeholder: '100' } },
+    { key: 'maxTurns', id: 'cfgMaxTurns', type: 'digits', only: 'claude', label: 'settings.maxTurns', ph: 'settings.maxTurnsPlaceholder' },
+  ] }] },
+  { id: 'agents', tab: 'limits', rows: [
+    { cls: 'settings-expert-only', grid: [
+      { key: 'subagentMaxConcurrent', id: 'cfgSubagentMaxConcurrent', type: 'int', min: 1, max: 64, fallback: 16, label: 'settings.advanced.subagentConcurrency', help: 'settings.advanced.subagentConcurrency.hint', attrs: { step: 1, placeholder: '16' } },
+      { key: 'subagentMaxPerTurn', id: 'cfgSubagentMaxPerTurn', type: 'int', min: 0, max: 256, fallback: 64, label: 'settings.advanced.subagentPerTurn', help: 'settings.advanced.subagentPerTurn.hint', attrs: { step: 1, placeholder: '64' } },
+    ] },
+    { key: 'agentAutoWake', id: 'cfgAgentAutoWake', type: 'check', fallback: true, label: 'settings.advanced.agentAutoWake', help: 'settings.advanced.agentAutoWake.hint' },
+  ] },
+  // turnIdleTimeoutMs：服务端钳 [1, 60] 分钟、出厂 10 分钟（01-config normalizeConfig）。
+  { id: 'workflow', tab: 'limits', rows: [
+    { grid: [
+      { key: 'agentWorkflowMaxNodes', id: 'cfgAgentWorkflowMaxNodes', type: 'int', min: 1, max: 256, fallback: 128, label: 'settings.advanced.workflowMaxNodes', help: 'settings.advanced.workflowMaxNodes.hint', attrs: { step: 1, placeholder: '128' } },
+      { key: 'agentNodeWrapUpMs', id: 'cfgAgentNodeWrapUpMinutes', type: 'int', min: 0, max: 120, scale: MIN, fallback: 0, label: 'settings.advanced.agentNodeWrapUp', help: 'settings.advanced.agentNodeWrapUp.hint', attrs: { step: 1, placeholder: '0' } },
+    ] },
+    { key: 'turnIdleTimeoutMs', id: 'cfgTurnIdleMinutes', type: 'int', min: 1, max: 60, scale: MIN, fallback: 600000, label: 'settings.limits.turnIdle', help: 'settings.limits.turnIdleHint', attrs: { step: 1, placeholder: '10' } },
+  ] },
+  { id: 'cliEngine', tab: 'claude', rows: [
+    { key: 'claudePath', id: 'claudePathInput', type: 'text', cliPath: 'claude', detected: 'detectedClaudePath', label: 'settings.claudePath', ph: 'settings.claudePathPlaceholder' },
+    { key: 'kimiPath', id: 'kimiPathInput', type: 'text', cliPath: 'kimi', detected: 'detectedKimiPath', label: 'settings.kimiPath', ph: 'settings.kimiPathPlaceholder' },
+    { key: 'includePartialMessages', id: 'cfgPartial', type: 'check', only: 'claude', label: 'settings.partialStreaming' },
+    { key: 'autoResumeClaudeSessions', id: 'cfgResume', type: 'check', label: 'settings.resumeAgentCli' },
+    { grid: [{ key: 'claudeThinkingEffort', id: 'cfgThinkingEffort', type: 'select', label: 'settings.thinkingEffort', fallback: '',
+      options: [['', 'thinkingEffort.default'], ...choose('thinkingEffort.low', 'thinkingEffort.medium', 'thinkingEffort.high', 'thinkingEffort.xhigh', 'thinkingEffort.max')] }] },
+    { key: 'extraClaudeArgs', id: 'cfgExtraArgs', type: 'lines', label: 'settings.extraArgs', attrs: { rows: 3, placeholder: '--foo\nbar' } },
+    { key: 'engineMode', id: 'cfgEngineMode', type: 'select', only: 'claude', label: 'settings.chatEngine', fallback: 'legacy', options: choose('settings.engineMode.legacy', 'settings.engineMode.interactive') },
+  ] },
+  { id: 'cliEndpoint', tab: 'claude', rows: [
+    { only: 'claude', grid: [
+      { key: 'modelsApiBase', id: 'cfgModelsApiBase', group: 'claudeEndpoint', type: 'text', label: 'settings.endpointBaseUrl', attrs: { placeholder: 'https://api.example.com/anthropic' } },
+      { key: 'modelsApiKey', id: 'cfgModelsApiKey', group: 'claudeEndpoint', type: 'password', label: 'settings.endpointApiKey', ph: 'settings.endpointApiKeyPlaceholder', attrs: { autocomplete: 'off' } },
+      { key: 'claudeAuthMode', id: 'cfgClaudeAuthMode', group: 'claudeEndpoint', type: 'select', label: 'settings.authMode', fallback: 'auto',
+        options: [['auto', 'settings.authMode.auto'], ['bearer', 'settings.authMode.bearer'], ['x-api-key', 'settings.authMode.apiKey']] },
+    ] },
+    { only: 'claude', grid: [
+      sub('claudePricing', 'inputPerM', { id: 'cfgClaudePriceIn', type: 'number', label: 'settings.pricing.input', ph: 'settings.pricing.unavailablePlaceholder', attrs: { min: 0, step: 0.01 } }),
+      sub('claudePricing', 'outputPerM', { id: 'cfgClaudePriceOut', type: 'number', label: 'settings.pricing.output', ph: 'settings.pricing.unavailablePlaceholder', attrs: { min: 0, step: 0.01 } }),
+      sub('claudePricing', 'currency', { id: 'cfgClaudePriceCurrency', type: 'select', label: 'settings.currency', fallback: 'CNY', options: CURRENCIES }),
+    ] },
+  ] },
+  { id: 'cliModels', tab: 'claude', rows: [
+    { key: 'discoverModelsFromProxy', id: 'cfgDiscoverModels', type: 'check', only: 'claude', fallback: true, label: 'settings.discoverModels' },
+    { key: 'extraModels', id: 'cfgExtraModels', type: 'lines', label: 'settings.extraModels', ph: 'settings.extraModelsPlaceholder', attrs: { rows: 2 } },
+  ] },
+  // 交错思维 beta 与 MAX_THINKING_TOKENS 只对不认自适应思考的老模型／老 CLI 有意义，所以住专家段。
+  { id: 'cliThinking', tab: 'claude', rows: [
+    { key: 'betaInterleavedThinking', id: 'cfgBeta', type: 'check', label: 'settings.betaThinking' },
+    { key: 'thinkingBudget', id: 'cfgThinkBudget', type: 'digits', label: 'settings.thinkingBudget', ph: 'settings.thinkingBudgetPlaceholder' },
+  ] },
+  { id: 'search', tab: 'network', rows: [
+    sub('searchBackend', 'type', { id: 'cfgSearchType', type: 'select', level: 'basic', label: 'settings.searchService', fallback: 'builtin',
+      options: choose('settings.search.none', 'settings.search.builtin', 'settings.search.searxng', 'settings.search.bing', 'settings.search.brave', 'settings.search.tavily', 'settings.search.bocha', 'settings.search.deepseek', 'settings.search.custom') }),
+    sub('searchBackend', 'baseUrl', { id: 'cfgSearchBaseUrl', type: 'text', level: 'basic', wrapId: 'cfgSearchBaseUrlRow', label: 'settings.searchBaseUrl', ph: 'settings.searchBaseUrlPlaceholder' }),
+    sub('searchBackend', 'apiKey', { id: 'cfgSearchApiKey', type: 'password', level: 'basic', wrapId: 'cfgSearchApiKeyRow', label: 'settings.apiKey', ph: 'settings.apiKeyPlaceholder', attrs: { autocomplete: 'off' } }),
+  ] },
+  { id: 'desktopOn', tab: 'integrations', rows: [
+    sub('desktopMcp', 'enabled', { id: 'cfgDesktopMcpEnabled', type: 'check', fallback: true, label: 'settings.enableDesktopMcp' }),
+  ] },
+  { id: 'desktop', tab: 'integrations', rows: [
+    sub('desktopMcp', 'command', { id: 'cfgDesktopMcpCommand', type: 'text', label: 'settings.commandOverride', ph: 'settings.commandOverridePlaceholder' }),
+    { grid: [
+      sub('desktopMcp', 'args', { id: 'cfgDesktopMcpArgs', type: 'lines', label: 'settings.arguments', attrs: { rows: 3, placeholder: '-X\nutf8\n-m\nai_computer_control.server' } }),
+      sub('desktopMcp', 'cwd', { id: 'cfgDesktopMcpCwd', type: 'text', label: 'settings.workingDirectory', attrs: { placeholder: 'C:\\Users\\...\\ai-computer-control' } }),
+    ] },
+  ] },
+  { id: 'browser', tab: 'integrations', rows: [
+    sub('browserAutomation', 'mode', { id: 'cfgBrowserMode', type: 'select', label: 'settings.browserTarget', help: 'settings.browserTarget.hint', fallback: 'system',
+      options: choose('settings.browserTarget.system', 'settings.browserTarget.managed', 'settings.browserTarget.custom', 'settings.browserTarget.cdp', 'settings.browserTarget.bundled') }),
+    { grid: [
+      sub('browserAutomation', 'executable', { id: 'cfgBrowserExecutable', type: 'text', label: 'settings.browserExecutable', attrs: { placeholder: 'C:\\Program Files\\...\\chrome.exe' } }),
+      sub('browserAutomation', 'cdpUrl', { id: 'cfgBrowserCdpUrl', type: 'text', fallback: 'http://127.0.0.1:9222', label: 'settings.browserCdpUrl', attrs: { placeholder: 'http://127.0.0.1:9222' } }),
+    ] },
+  ] },
+  { id: 'mcp', tab: 'integrations', rows: [
+    { key: 'bridgeExternalToolsToProvider', id: 'cfgBridgeExternal', type: 'check', fallback: true, label: 'settings.bridgeExternalMcp' },
+    { key: 'mcpCommandMode', id: 'cfgMcpMode', type: 'select', label: 'settings.mcpCommandMode', fallback: 'auto', options: [['auto', 'settings.mcpMode.auto'], ['node'], ['exe']] },
+  ] },
+  { id: 'tools', tab: 'advanced', rows: [
+    { key: 'toolLoadingMode', id: 'cfgToolLoadingMode', type: 'select', label: 'settings.advanced.toolLoadingMode', help: 'settings.advanced.toolLoadingMode.hint', fallback: 'auto',
+      options: [['auto', 'settings.advanced.toolLoadingAuto'], ['full', 'settings.advanced.toolLoadingFull']] },
+    // 105f：摘要单发上限三档（仅「单发优先」开关开启时生效）。
+    { key: 'summarySingleShotMaxTokensV1', id: 'cfgSummarySingleShotMax', type: 'select', numeric: true, label: 'settings.advanced.summarySingleShotMax', help: 'settings.advanced.summarySingleShotMax.hint', fallback: '32768',
+      options: [['16384', 'settings.advanced.summarySingleShot16'], ['32768', 'settings.advanced.summarySingleShot32'], ['65536', 'settings.advanced.summarySingleShot64']] },
+  ] },
+]);
+
+export function formFields() {
+  return SETTINGS_FORMS.flatMap(form => form.rows.flatMap(row => row.grid || [row]).map(field => ({ ...field, tab: form.tab })));
+}
+
+const clamp = (n, field) => Math.max(field.min, Math.min(field.max, n));
+
+// config 里的值 → 控件上的值（check 是布尔，其余是字符串）。status.detected…：没填路径时显示探测到的那个。
+export function formShown(field, config, status) {
+  const value = readPath(config || {}, field);
+  switch (field.type) {
+    case 'check': return field.fallback ? value !== false : Boolean(value);
+    case 'select': {
+      const text = String(value ?? '');
+      return field.options.some(([option]) => option === text) ? text : field.fallback;
+    }
+    case 'number': return value === 0 || value ? String(value) : '';
+    case 'int': {
+      const n = Number(value);
+      return String(clamp(Math.round((Number.isFinite(n) && (n || !field.min) ? n : field.fallback) / (field.scale || 1)), field));
+    }
+    case 'lines': return (value || []).join('\n');
+    default: return value || status?.[field.detected] || field.fallback || '';
+  }
+}
+
+// 控件上的值 → 落盘值（单独写盘的字段用；digits、locale 与各组的补丁在 provider-settings.js）。
+export function formStored(field, input) {
+  switch (field.type) {
+    case 'check': return input === true;
+    case 'int': {
+      const n = Math.round(Number(input)), scale = field.scale || 1;
+      return String(input).trim() !== '' && Number.isFinite(n) ? clamp(n, field) * scale : field.fallback;
+    }
+    case 'lines': return String(input).split('\n').map(s => s.trim()).filter(Boolean);
+    case 'text': return String(input).trim();
+    case 'wait': return Math.max(0, Number(input) || 0);
+    default: return field.numeric ? Number(input) : input;
+  }
+}
+
+function renderFormControl(doc, field, t) {
+  const node = doc.createElement(field.type === 'select' || field.type === 'wait' ? 'select' : field.type === 'lines' ? 'textarea' : 'input');
+  node.id = field.id;
+  if (node.tagName === 'INPUT') node.setAttribute('type', field.type === 'check' ? 'checkbox' : field.type === 'password' ? 'password' : field.type === 'number' || field.type === 'int' ? 'number' : 'text');
+  if (field.type === 'int') { node.setAttribute('min', String(field.min)); node.setAttribute('max', String(field.max)); }
+  for (const [name, value] of Object.entries(field.attrs || {})) node.setAttribute(name, String(value));
+  if (field.ph) { node.setAttribute('placeholder', t(field.ph)); node.setAttribute('data-i18n-attr', 'placeholder:' + field.ph); }
+  for (const [value, key] of field.options || []) {
+    const option = make(doc, 'option', '', key ? t(key) : value);
+    option.value = value;
+    if (key) option.setAttribute('data-i18n', key);
+    node.appendChild(option);
+  }
+  return node;
+}
+
+function renderFormRow(doc, row, t) {
+  if (row.grid) {
+    const grid = make(doc, 'div', 'field-grid' + (row.cls ? ' ' + row.cls : ''));
+    if (row.only) grid.setAttribute('data-agent-cli-only', row.only);
+    for (const field of row.grid) grid.appendChild(renderFormRow(doc, field, t));
+    return grid;
+  }
+  const words = (tag, cls, key) => { const node = make(doc, tag, cls, t(key)); node.setAttribute('data-i18n', key); return node; };
+  const wrap = make(doc, 'div', row.type === 'check' ? 'field-row' : 'field-block');
+  if (row.wrapId) wrap.id = row.wrapId;
+  if (row.only) wrap.setAttribute('data-agent-cli-only', row.only);
+  if (row.cliPath) wrap.setAttribute('data-agent-cli-path', row.cliPath);
+  const control = renderFormControl(doc, row, t);
+  if (row.type === 'check') {
+    const label = make(doc, 'label', 'check');
+    label.append(control, ' ', words('span', '', row.label));
+    wrap.appendChild(label);
+  } else {
+    const label = words('label', '', row.label);
+    label.setAttribute('for', row.id);
+    wrap.append(label, control);
+  }
+  if (row.help) wrap.appendChild(words('p', 'field-help muted', row.help));
+  return wrap;
+}
+
+// 只画一次：占位换成字段，之后换语言走页面自己的 data-i18n。要在任何人给这些 id 接线之前调用。
+export function mountSettingsForms({ doc = document, t }) {
+  for (const form of SETTINGS_FORMS) doc.querySelector(`[data-form="${form.id}"]`)?.replaceWith(...form.rows.map(row => renderFormRow(doc, row, t)));
+}
+
+// 回填。wait 下拉由调用方按 choices 填。
+export function fillSettingsForms({ doc = document, config, status = null }) {
+  for (const field of formFields()) {
+    const node = field.type === 'wait' ? null : doc.getElementById(field.id);
+    if (!node) continue;
+    node[field.type === 'check' ? 'checked' : 'value'] = formShown(field, config, status);
+  }
+}
 
 /* ═══════════════ 纯函数层 ═══════════════ */
 

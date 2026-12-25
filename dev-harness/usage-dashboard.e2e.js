@@ -25,7 +25,7 @@ const fs = require('fs');
 const path = require('path');
 const { readFrontendSrc, PUB } = require('./read-frontend-src.js');
 
-const html = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8');
+const html = require('./lib/drawn-index.js').drawnIndex(PUB);
 const css = require('./read-frontend-css.js').readFrontendCss();
 const src = readFrontendSrc();
 const app = fs.readFileSync(path.join(PUB, 'app.js'), 'utf8');

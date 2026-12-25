@@ -109,10 +109,10 @@ test('[W2] 模型真实看到的工具描述写明等待窗与节点时限', () 
 });
 
 test('[S1] 设置页:自动收尾的占位值与回填默认值跟出厂一致(0)', () => {
-  const html = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/index.html'), 'utf8');
+  const html = require('../lib/drawn-index.js').drawnIndex();
   assert.match(html, /id="cfgAgentNodeWrapUpMinutes"[^>]*placeholder="0"/);
-  const settings = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/provider-settings.js'), 'utf8');
-  assert.match(settings, /clampedInt\('cfgAgentNodeWrapUpMinutes', 0, 0, 120\)/);
+  const { formFields, formStored } = require('../../ruyi-workbench/app/public/js/settings-catalog.js'), wrapUp = formFields().find(f => f.id === 'cfgAgentNodeWrapUpMinutes');
+  assert.deepEqual(['', '-1', '45', '999'].map(entered => formStored(wrapUp, entered)), [0, 0, 45 * 60000, 120 * 60000]);
   for (const loc of ['zh-CN', 'en-US']) {
     const dict = JSON.parse(fs.readFileSync(path.resolve(__dirname, `../../ruyi-workbench/app/public/locales/${loc}.json`), 'utf8'));
     const mirror = JSON.parse(fs.readFileSync(path.resolve(__dirname, `../../docs/i18n/locales/${loc}.json`), 'utf8'));
