@@ -6856,6 +6856,7 @@
   ,"privacy.failure.exportSourceLimit": "要导出的内容太大或层级太深，超出隐私检查上限，没有导出。请缩小导出范围。"
   ,"privacy.failure.historyInvalid": "这条线程的历史无法安全地做隐私投影，请求没有发送。请在新线程中提供必要摘要后继续。"
   ,"privacy.failure.imageCleanup": "处理图片后的临时文件没有清理干净，图片没有发送。请重启如意后再试。"
+  ,"privacy.failure.other": "隐私保护让这一回合停在了这里。请再试一次；如果又停下，先不带图片和文件，或检查隐私设置。"
   ,"privacy.failure.imageExpired": "这张受保护的图片已经过期，没有发送。请重新添加图片后再发。"
   ,"privacy.failure.imageProcessor": "图片处理进程可能仍在运行，为安全起见图片没有发送。请重启如意后再试。"
   ,"privacy.failure.imageRecognition": "图片文字识别结果无效，图片没有发送。请重新处理图片后再发送。"

@@ -1880,7 +1880,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (evt.code === 'cli-missing') { (live && live.narrative ? live.narrative : main).appendChild(cliMissingCard()); if (live) live.errorShown = true; maybeScrollToBottom(); break; }
         // C6: a real .msg-error block (red tint + left bar), text via textContent — never folded into the
         // markdown buffer where it would render as bold prose and could be mis-parsed.
-        if (privacyFailure(evt)) { (live && live.narrative ? live.narrative : main).appendChild(errorCard(evt.errorClass, evt, false)); if (live) live.errorShown = true; maybeScrollToBottom(); }
+        if (privacyFailure(evt) || /^privacy\.[a-z0-9_]{1,80}$/.test(String(evt.error))) { (live && live.narrative ? live.narrative : main).appendChild(errorCard(evt.errorClass, evt, false)); if (live) live.errorShown = true; maybeScrollToBottom(); }
         else appendMsgError(live && live.narrative ? live.narrative : main, live, String(evt.error ?? ''));
         break;
       default: break;
