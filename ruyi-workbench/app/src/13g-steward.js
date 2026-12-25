@@ -446,15 +446,16 @@ function searchWordsOf(q) {
 }
 // 几个词连着搜要求它们都在同一条消息里。一件事常常散在标题和几条消息里,而以前问过同一个问题的聊天倒把词凑在一句话里:
 // 修前只回后者,真正有内容的那条一个字都不提。所以命中不多时逐词再搜一遍并到一起,按命中词数排,并说清哪个词哪里都没有。
+// 整句和每个词在索引里是同一遍读出来的(13ap passFor)。时间不够时,已经找到的照给,没搜完的词写明(wordsNotFinished)。
 async function threadSearchByWords(args, ctx, search) {
-  const began = Date.now(), whole = await search(args), took = Date.now() - began, words = searchWordsOf(args && args.q);
-  if (!whole || whole.ok !== true || !Array.isArray(whole.results) || whole.results.length >= 5 || took > 3000 || whole.reason === 'deadline' || words.length < 2) return whole;
-  const found = new Map(whole.results.map(row => [row.sessionId, { ...row, matchedWords: [...words] }])), missing = [];
+  const whole = await search(args), words = searchWordsOf(args && args.q);
+  if (!whole || whole.ok !== true || !Array.isArray(whole.results) || whole.results.length >= 5 || whole.reason === 'deadline' || words.length < 2) return whole;
+  const found = new Map(whole.results.map(row => [row.sessionId, { ...row, matchedWords: [...words] }])), missing = [], unfinished = []; let why = '';
   const all = new Set(found.keys());
   for (const word of words) {
-    if (ctx && ctx.signal && ctx.signal.aborted || Date.now() - began > 6000) return whole;
+    if (ctx && ctx.signal && ctx.signal.aborted) return whole;
     const part = await search({ ...args, q: word });
-    if (!part || part.ok !== true || !Array.isArray(part.results)) return whole;
+    if (!part || part.ok !== true || !Array.isArray(part.results)) { unfinished.push(word); why ||= part && part.reason || ''; continue; }
     if (!part.results.length) missing.push(word);
     for (const row of part.results) {
       if (all.has(row.sessionId)) continue;
@@ -465,20 +466,25 @@ async function threadSearchByWords(args, ctx, search) {
     }
   }
   // 已经有整句命中时,只沾一个词的不列(「45」到处都有);隔着几条消息说全了的才值得一提。
-  if (all.size) for (const [id, row] of found) if (!all.has(id) && row.matchedWords.length < Math.max(2, words.length - 1)) found.delete(id);
-  if (found.size === all.size) return whole;
+  if (all.size) for (const [id, row] of found) if (!all.has(id) && row.matchedWords.length < Math.max(2, words.length - unfinished.length - 1)) found.delete(id);
+  const open = unfinished.length ? { partial: true, reason: whole.reason || why || 'time', wordsNotFinished: unfinished } : {};
+  // 总的那一份没搜完时(时间到了,较早的聊天没读到),它自己的说明要留着。
+  const said = [...(whole.reason === 'time' && whole.note ? [whole.note] : []), ...(unfinished.length ? ['这几个词没搜完，别当成没有：' + unfinished.join('、') + '。稍后用同样的关键词再搜一次。'] : [])];
+  if (found.size === all.size) return unfinished.length ? { ...whole, ...open, note: [...new Set([whole.note, ...said].filter(Boolean))].join(' ') } : whole;
   const results = [...found.values()].sort((a, b) => b.matchedWords.length - a.matchedWords.length || all.has(b.sessionId) - all.has(a.sessionId) || (b.score || 0) - (a.score || 0)).slice(0, stewardClampInt(args.limit, 1, STEWARD_SEARCH_LIMIT_MAX, STEWARD_SEARCH_LIMIT_DEFAULT));
-  return { ...whole, results, ...(all.size ? {} : { someWordsOnly: true }), ...(missing.length ? { wordsFoundNowhere: missing } : {}),
-    note: all.size ? '有的聊天把这些词分在几条消息里(见 matchedWords)。只是问过同一个问题的聊天不算出处,看 snippet 分辨。'
-      : 'No chat holds all the words; these hold some of them (see matchedWords).' };
+  return { ...whole, results, ...(all.size ? {} : { someWordsOnly: true }), ...(missing.length ? { wordsFoundNowhere: missing } : {}), ...open,
+    note: [all.size ? '有的聊天把这些词分在几条消息里(见 matchedWords)。只是问过同一个问题的聊天不算出处,看 snippet 分辨。'
+      : 'No chat holds all the words; these hold some of them (see matchedWords).', ...said].join(' ') };
 }
 
 // 两个搜索工具:先是含这些词的聊天,再另列几条意思相近的(related),标明没人核对过。字面那一份做完了才去问第二份,
 // 第二份慢、失败或没有,都不影响第一份。没有字面命中时说清按意思搜到了哪一步,免得把「还没准备好」当成「没有」。
 async function threadSearchTool(tool, args, ctx) {
   const open = work => SessionFullTextHooks.withModel(ctx, tool, null, work);
-  const found = await threadSearchByWords(args, ctx, one => SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(ctx, tool, null, work, limits),
-    () => SessionFullTextHooks.withSearchTotals(async () => stewardImplThreadsSearch(one, ctx, await readConfig())), one && one.q, { signal: ctx?.signal, own: ctx?.session?.id }));
+  const q = args && args.q, words = searchWordsOf(q), ask = one => SessionFullTextHooks.withSearchTotals(async () => stewardImplThreadsSearch(one, ctx, await readConfig()));
+  const found = await SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(ctx, tool, null, work, limits),
+    () => SessionFullTextHooks.several(words.length > 1 ? words : [], one => threadSearchByWords(args, ctx, asked => one(asked && asked.q, () => ask(asked)))), q,
+    { signal: ctx?.signal, own: ctx?.session?.id, words: words.length > 1 ? words : [], one: text => ask({ ...args, q: text }), compose: search => threadSearchByWords(args, ctx, one => search(one && one.q)) });
   if (!found || found.ok !== true || !Array.isArray(found.results) || /^query_/.test(found.reason || '')) return found;
   const { some = [], whole, ...literal } = found, listed = new Set(literal.results.map(row => row.sessionId));
   let near = { rows: [], state: 'unavailable' };

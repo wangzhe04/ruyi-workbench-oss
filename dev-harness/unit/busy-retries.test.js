@@ -148,7 +148,7 @@ test('the two-step search on a real index: the moving conversation is left out, 
   entry.withRestarts(); f.context.turnSettlers.set('Writing', {});
   const metadata = hooks.metadata; let whole = 0;
   hooks.metadata = async (...args) => { if (!hooks.searchTotals()) { whole++; throw changed(); } return metadata(...args); };
-  assert.deepEqual(await found(), [['Quiet'], 1, true]); assert.equal(whole, 3, 'the query and each of its two words try the short way once, then go round');
+  assert.deepEqual(await found(), [['Quiet'], 1, true]); assert.equal(whole, 1, 'the query and its two words try the short way together, once, and then go round');
   f.context.turnSettlers.delete('Writing'); hooks.metadata = metadata;
   assert.deepEqual(await found(), [['Quiet', 'Writing'], null, true], 'nothing was purged from the index');
 });

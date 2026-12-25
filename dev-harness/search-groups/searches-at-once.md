@@ -49,7 +49,24 @@ Two consequences beside the time:
 - After 6 s the word-by-word search returns the first answer and drops what the words searched so far have found.
   The same question gave 10 rows in one warm run and none in the next.
 
-## Smallest change (proposed, not made)
+## After the change (2026-12-26)
+
+One pass now tells for every conversation which words it holds, and searches that arrive while one is reading share that reading.
+Same library of 800 conversations, all processors, three rounds. The computer was NOT quiet: other tests kept it at 75 to 100 percent,
+so these are upper limits. Seconds, median of a group / slowest:
+
+| | before (computer mostly idle) | after (computer busy) |
+|---|---|---|
+| 4 at once, warm | 5.5 to 7.8 | 2.7 to 2.9 / 2.9 |
+| 4 at once, just started | 10.6 to 13.0 | 4.5 to 6.1 / 6.1 |
+| 6 at once, warm | 8.8 to 10.0 | 2.8 to 3.9 / 4.0 |
+| 6 at once, just started | 13.3 to 16.4 | 4.9 to 6.3 / 6.4 |
+
+The rule (six at once within 5 s each) holds when the program has been running; right after a start it is missed by up to 1.4 s on the
+busy computer, and those answers say that not everything was read yet, as before. No word hits are dropped because of the time any more.
+With two processors it was not measured again. The answers are the same to the letter: `same-answers.cjs`.
+
+## The change as it was proposed
 
 1. The pass over the messages already notes which words each message holds. Let the search also say, per
    conversation, which words it holds anywhere, and let `threadSearchByWords` use that instead of searching again.

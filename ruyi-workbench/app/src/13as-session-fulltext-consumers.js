@@ -39,12 +39,21 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       // 有别的聊天正在写时，整库核对等不到安静的一刻；调用方分批重来时只给出要搜的那几条(见 searchSettledThreads)。
       if(limits){cap.threadSearch=true;cap.searchCatalog=cap.restingCatalog=limits.ids;cap.lexicalOnly=limits.lexicalOnly===true;cap.totals=limits.totals||null;}
       issued.set(token,cap);
-      return local.run(token,async()=>{try{cap.assert();const value=await(kind==='model'||kind==='observation'?privacy.withPolicy(grant.scopeId,work):work());if(!cap.emitted){await final(cap);assertIndexState(cap);}return value;}finally{for(const release of cap.leases.splice(0))release();cap.closed=true;cap.sources.clear();cap.unchecked.clear();cap.disclosed.clear();cap.disclosures.length=0;cap.attachmentChecks.length=0;grant.close?.();}});
+      return local.run(token,async()=>{try{cap.assert();const value=await(kind==='model'||kind==='observation'?privacy.withPolicy(grant.scopeId,work):work());if(!cap.emitted){if(cap.proved===amount(cap))stillApproved(cap);else await final(cap);assertIndexState(cap);}return value;}finally{for(const release of cap.leases.splice(0))release();cap.closed=true;cap.sources.clear();cap.unchecked.clear();cap.disclosed.clear();cap.disclosures.length=0;cap.attachmentChecks.length=0;grant.close?.();}});
+    }
+    // Several askers who open their scopes at the same time read the head of a conversation once. What each of them may see of
+    // it is decided below, for him alone. And before his answer leaves, each reads all of his sources again himself (final).
+    const headsInHand=new Map();
+    function headOf(sid) {
+      const serial=sourceSerial?sourceSerial():null,open=headsInHand.get(sid);
+      if(open&&serial!==null&&open.serial===serial)return open.read;
+      const mine={serial,read:source.inspect(sid)},done=()=>{if(headsInHand.get(sid)===mine)headsInHand.delete(sid);};
+      headsInHand.set(sid,mine);mine.read.then(done,done);return mine.read;
     }
     async function refreshAuthorizedEpoch(sid,token,access) {
       const cap=current(token);if(access.revision!==cap.access.revision||access.scopeId!==cap.access.scopeId)throw fail('scope_changed');
       if(cap.exactSid&&sid!==cap.exactSid)return null;
-      await cap.grant.revalidate();cap.assert();const selected=await source.inspect(sid);cap.assert();
+      await cap.grant.revalidate();cap.assert();const selected=await headOf(sid);cap.assert();
       if(!selected||selected.head.kind==='steward'||selected.head.rawKind==='steward')return null;
       const metadata=host.metadata(selected.head),project=host.projectKey(metadata.cwd);
       if(cap.filter&&project!==cap.filter)return null;
@@ -60,12 +69,22 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
     function assertAuthorized(sid,token,access){return authorizedInScope(sid,current(token),access);}
     function authorizedEpoch(sid,token,access) {if(!assertAuthorized(sid,token,access))return null;return current(token).sources.get(sid).epoch;}
     function authorizedEmpty(sid,token,access) {return assertAuthorized(sid,token,access)&&current(token).sources.get(sid).head.messageCount===0;}
+    // Askers who come to their end at the same time share this last look as well. But a reading counts for an asker only if it
+    // began after his own last look did: he never gets to hear anything older than what he would have read himself.
+    const looks=new Map();let looked=0;
+    function lookAt(sid,since) {
+      const open=looks.get(sid);if(open&&open.at>since)return open.read;
+      const mine={at:++looked,read:source.epoch(sid)},done=()=>{if(looks.get(sid)===mine)looks.delete(sid);};
+      looks.set(sid,mine);mine.read.then(done,done);return mine.read;
+    }
     async function final(cap) {
       cap.assert();await cap.grant.revalidate();cap.assert();
       // 披露前的权威复核对本 scope 授权过的【每一条】来源重读 epoch:元数据(标题、相关线程、存在与否)可以不经
       // disclose 就进到输出(13k 的 relatedThreads 取自 metadata()),所以不能只复核 cap.disclosed(2C 复审阻塞 1)。
       // 2F:仍是每条来源一次完整的 source.epoch(会话头+正文的归属核对与重读),只是改成有界滑动窗口并发。
-      const sources=[...cap.sources],checked=await settledPool(sources,async([sid,row])=>{if(await source.epoch(sid)!==row.epoch)throw fail('source_changed');cap.assert();});
+      const sources=[...cap.sources],left=new Map(sources),since=looked;
+      const next=()=>{let sid=left.keys().next().value;for(const [id,look]of looks)if(look.at>since&&left.has(id))sid=id;const row=left.get(sid);left.delete(sid);return [sid,row];};
+      const checked=await settledPool(sources,async()=>{const [sid,row]=next();if(await lookAt(sid,since)!==row.epoch)throw fail('source_changed');cap.assert();});
       const failed=checked.find(row=>row.status==='rejected');if(failed)throw failed.reason;if(checked.length!==sources.length)throw fail('source_changed');
       for(const check of cap.attachmentChecks)if(!await check())throw fail('source_changed');
       cap.assert();for(const guard of cap.disclosures)guard();
@@ -155,6 +174,34 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       const [,at,id,newest]=known,rest=id?metas.filter(meta=>writtenAt(meta)<at||writtenAt(meta)===at&&meta.id>=id):[],later=metas.filter(meta=>writtenAt(meta)>newest).reverse(),moved=new Set(later.map(meta=>meta.id));
       return{order:[...rest,...later],moved,after:meta=>moved.has(meta.id)?['','',[newest,...later.map(writtenAt)].filter(time=>time<writtenAt(meta)).at(-1)].join('~'):[writtenAt(meta),meta.id,newest].join('~')};
     }
+    // Several searches whose answers go out together, at the end of this scope (a question, and if it finds little, its words).
+    // The index is read once for all of them, and all sources are read again once, after the last search and not after each.
+    // work(one) asks through one(name, search). Every answer keeps what was approved for it alone, as if it had been asked for in a
+    // scope of its own. If the protection of a source changed before the end, the answers with that source are made anew, the others
+    // stay. That is the rule when several askers come across a private value for the first time; so they get a moment.
+    async function several(queries,work) {
+      const cap=current(),parts=new Map(),pauses=[0,60,120,250,500];cap.together=queries;
+      const holds=part=>{try{for(const guard of part.disclosures)guard();return true;}catch(error){if(error?.code!=='privacy.disclosure_dirty')throw error;return false;}};
+      const one=async(name,search)=>{
+        const kept=parts.get(name);if(kept&&holds(kept))return kept.value;
+        const part={disclosures:[],attachmentChecks:[]};Object.assign(cap,part,{disclosed:new Set()});
+        part.value=await search();parts.set(name,part);return part.value;
+      };
+      for(let pass=0;;pass++){
+        try{
+          const value=await work(one),all=[...parts.values()];
+          cap.disclosures=all.flatMap(part=>part.disclosures);cap.attachmentChecks=all.flatMap(part=>part.attachmentChecks);
+          await final(cap);cap.proved=amount(cap);return value;
+        }catch(error){if(error?.code!=='privacy.disclosure_dirty'||pass===pauses.length)throw error;}
+        if(typeof setTimeout==='function')await new Promise(resolve=>setTimeout(resolve,pauses[pass]));
+        cap.assert();
+      }
+    }
+    // How much there was to prove: what comes after it is not proved.
+    const amount=cap=>[cap.sources.size,cap.disclosures.length,cap.attachmentChecks.length].join();
+    // Before an answer is handed on. Among several, the sources are read again at the end; until then: is what was approved still approved?
+    function stillApproved(cap){cap.assert();for(const guard of cap.disclosures)guard();}
+    const prove=async cap=>cap.together?stillApproved(cap):final(cap);
     async function searchOnce(query,limit,check,deadline,timeout,options) {
       const token=local.getStore(),cap=current(token),q=String(query||'').trim();cap.query=q;cap.headEvidence=null;
       if(q.length>256)throw fail('query_invalid');
@@ -178,11 +225,12 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         if(enabled){
           // Whatever has been found by then is shown: the last part of the time belongs to proving and sending it. In the end every
           // source is looked at once more, which takes about as long as the opening did.
-          const whole=deadline-cap.startedAt,reserve=Math.min(whole*0.5,Math.max(Math.min(4000,whole*0.3),(Date.now()-cap.startedAt)*2)),scanUntil=deadline-reserve;
-          const ask=async(until=scanUntil)=>{await acquire();return index.search(q,token,ceiling,{check,timeout,order,scanUntil:until,proveUntil:Math.max(deadline-reserve*0.6,until),scanned:check.scanned,hints:quick?0:10,skipTurn:options.skipTurn,lexicalOnly:quick});};
+          const opening=cap.together?cap.opening??=Date.now()-cap.startedAt:Date.now()-cap.startedAt,whole=deadline-cap.startedAt,reserve=Math.min(whole*0.5,Math.max(Math.min(4000,whole*0.3),opening*2)),scanUntil=deadline-reserve;
+          const ask=async(until=scanUntil)=>{await acquire();return index.search(q,token,ceiling,{check,timeout,order,scanUntil:until,proveUntil:Math.max(deadline-reserve*0.6,until),scanned:check.scanned,hints:quick?0:10,skipTurn:options.skipTurn,lexicalOnly:quick,also:cap.together});};
           const asking=Date.now();found=await ask();const took=Date.now()-asking;
           const pending=found.coverage.pendingSessions;
-          if(!quick&&!paused&&pending&&found.coverage.phase!=='paused'){
+          // The first search of a scope has waited for them already, and holds the index still until the answer is out.
+          if(!quick&&!paused&&pending&&found.coverage.phase!=='paused'&&!cap.leases.length){
             if(cap.threadSearch){
               // 待建的那几条点名交给后台(外部改盘、刚写过的会话都在其中)。只剩 ≤16 条时等后台把它们建完再搜一次(小库与「刚聊过
               // 几句」一发见全文);界面大库首发不等,前端按进度续拉;模型工具大库时最多等 1.5 s。等待只是等,不在请求里建。
@@ -213,7 +261,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         const results=[];for(const item of listed){const row=rows.get(item.id)?.row||await headRow(item.id,'words');if(row)results.push(row);else literal.delete(item.id);}
         if(!quick&&literal.size<10)for(const id of part){if(some.length>=10)break;if(heads.get(id).some&&!literal.has(id)&&!some.some(row=>row.id===id)){const row=await headRow(id,'some');if(row)some.push(row);}}
         let changed=0,indexState=null;if(found){indexState=index.mutationState();changed=(await index.revalidate(found,token,{check,timeout})).changed;}
-        await final(cap);   // proved: from here on it goes out, even if that took a little longer
+        await prove(cap);   // proved: from here on it goes out, even if that took a little longer
         if(indexState){const now=index.mutationState();if(indexState.active||now.active||now.serial!==indexState.serial)changed=Math.max(1,changed);}
         if(changed)return handoff({ok:true,query:q,results:[],indexed:Math.max(0,(coverage.indexedSessions||0)-changed),coverage:{...coverage,phase:'pending',pendingSessions:Math.max(coverage.pendingSessions||0,changed),complete:false},partial:true,reason:'index_changed',scope:{...scope(enabled),fullText:false}});
         if(indexState&&!cap.indexState)cap.indexState=indexState;
@@ -233,7 +281,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
           }
         }
       }
-      for(let pass=0;pass<4;pass++){try{return await searchOnce(query,limit,check,deadline,timeout,{...options,quick});}catch(error){if(error===timeout){await final(cap);const enabled=cap.config.sessionSearchIndexV1!==false;return{ok:true,query:String(query||'').trim(),results:[],indexed:cap.threadSearch?null:0,partial:true,reason:'deadline',coverage:{phase:'timeout',sessions:cap.threadSearch?null:cap.sources.size,indexedSessions:cap.threadSearch?null:0,pendingSessions:cap.threadSearch?null:cap.sources.size,complete:false,attachments:{unverifiedFullText:cap.threadSearch?null:0},fullTextSampling:false},scope:scope(enabled)};}if(error?.code!=='privacy.disclosure_dirty'||pass===3)throw error;cap.disclosures.length=0;cap.attachmentChecks.length=0;await final(cap);check();}}}
+      for(let pass=0;pass<4;pass++){try{return await searchOnce(query,limit,check,deadline,timeout,{...options,quick});}catch(error){if(error===timeout){await prove(cap);const enabled=cap.config.sessionSearchIndexV1!==false;return{ok:true,query:String(query||'').trim(),results:[],indexed:cap.threadSearch?null:0,partial:true,reason:'deadline',coverage:{phase:'timeout',sessions:cap.threadSearch?null:cap.sources.size,indexedSessions:cap.threadSearch?null:0,pendingSessions:cap.threadSearch?null:cap.sources.size,complete:false,attachments:{unverifiedFullText:cap.threadSearch?null:0},fullTextSampling:false},scope:scope(enabled)};}if(error?.code!=='privacy.disclosure_dirty'||pass===3)throw error;cap.disclosures.length=0;cap.attachmentChecks.length=0;await prove(cap);check();}}}
     // The second group, asked for on its own. It never changes or delays the first one. Its sources are only the conversations
     // that it shows; a summary is not sent along, because next to a guess it would read like the reason for it.
     async function relatedOnce(q,limit,options,until,timeout) {
@@ -259,7 +307,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
     }
     function scope(enabled=true) {return{fullText:false,messageText:enabled,mode:enabled?'message_shards':'metadata_only',sampling:false,coordinate:'utf16',maxQueryChars:256,
       coverageUnit:'committed-display-message-sources',note:enabled?'搜索已提交的消息和可验证的附件正文。附件提取范围见 coverage。':'正文搜索已关闭，仅搜索会话元数据。'};}
-    async function finish(value) {const cap=current();for(let pass=0;pass<4;pass++){try{const prepared=await privacy.prepareMultiSourceDisclosure(privacy.foreignView(value),[...cap.disclosed,cap.grant.scopeId],{recipient:cap.grant.scopeId,purpose:'session-search:result',sourceHash:hash(value)});cap.disclosures.push(prepared.assert);await final(cap);return prepared.value;}catch(error){if(error.code!=='privacy.disclosure_dirty'||pass===3)throw error;cap.disclosures.length=0;await final(cap);}}}
+    async function finish(value) {const cap=current();for(let pass=0;pass<4;pass++){try{const prepared=await privacy.prepareMultiSourceDisclosure(privacy.foreignView(value),[...cap.disclosed,cap.grant.scopeId],{recipient:cap.grant.scopeId,purpose:'session-search:result',sourceHash:hash(value)});cap.disclosures.push(prepared.assert);await prove(cap);return prepared.value;}catch(error){if(error.code!=='privacy.disclosure_dirty'||pass===3)throw error;cap.disclosures.length=0;await prove(cap);}}}
     async function emitUI(value,emit) {
       const cap=current();
       if(cap.kind!=='ui'||typeof emit!=='function')throw fail('destination_invalid');
@@ -276,7 +324,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       threadCounts:async(sid,filter)=>{const row=await source.inspect(sid).catch(async error=>{if(/\.deleted$/.test(String(error?.code)))return null;const head=await host.glimpse?.(sid).catch(error=>error?.code==='ENOENT'?null:undefined);return head&&{head};});if(row===undefined)return true;return !!row&&row.head.kind!=='steward'&&row.head.rawKind!=='steward'&&(!filter||host.projectKey(host.metadata(row.head).cwd)===filter);},
       // 只在后台建索引的宿主上分批：请求自己建索引的路径会拿目录清理已删会话，不能给它一份不全的目录。
       restingThreads:async()=>{if(typeof host.active!=='function'||typeof index.backgroundKick!=='function'||typeof index.resetPreparation!=='function')return null;const all=await host.catalog(),active=all.filter(sid=>host.active(sid));return{active,resting:all.filter(sid=>!active.includes(sid))};},
-      withModel:(ctx,tool,filter,work,limits)=>enter('model',config=>host.modelAuthority(ctx,tool,config),filter,work,null,tool!=='observation_recall',limits),related,withObservation:(ctx,work)=>{if(!ctx?.session?.id||!observationMainReadAllowed(ctx))throw fail('model_scope_required');return enter('observation',config=>host.modelAuthority(ctx,'observation_recall',config),null,work,ctx.session.id);},search,metadata,publicMetadata,finish,emitUI,scope,
+      withModel:(ctx,tool,filter,work,limits)=>enter('model',config=>host.modelAuthority(ctx,tool,config),filter,work,null,tool!=='observation_recall',limits),related,several,withObservation:(ctx,work)=>{if(!ctx?.session?.id||!observationMainReadAllowed(ctx))throw fail('model_scope_required');return enter('observation',config=>host.modelAuthority(ctx,'observation_recall',config),null,work,ctx.session.id);},search,metadata,publicMetadata,finish,emitUI,scope,
       semanticDisabled:()=>index.backgroundKick(),
       retireSession:id=>index.invalidate(id,true)});
   }
@@ -314,7 +362,9 @@ function getSessionFullTextConsumers() {
 // over those few alone. What the others write no longer matters to it. Every conversation that was not searched is counted.
 const SEARCH_GROUP = 64, SEARCH_FINALISTS = 50, SEARCH_FRESH = 14, SEARCH_PAUSES_MS = [60, 120, 250, 500, 1000], SEARCH_TOTAL_MS = 45000;
 // open(limits, work) runs work in one scope. own: the conversation that asks. filter: the project that the interface chose.
-async function searchSettledThreads(open, work, query, { signal, own = '', filter = null } = {}) {
+// words: what work searches for besides the query, all in its one scope. The groups are then asked for the query and every word
+// in one go, each question gets its own last step (one(question)), and compose(search) puts the answers together as work does.
+async function searchSettledThreads(open, work, query, { signal, own = '', filter = null, words = [], one = work, compose = null } = {}) {
   const started = Date.now(), owner = turnSettlers.get(own), late = () => Date.now() - started > SEARCH_TOTAL_MS;
   const stopped = () => signal?.aborted || turnSettlers.get(own) !== owner;
   const failure = code => Object.assign(new Error(code), { code });
@@ -333,38 +383,46 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
   };
   try { return await open(null, work); } catch (error) { if (!restarts(error)) throw error; }
   const library = await SessionFullTextHooks.restingThreads();
-  let found;
-  if (!library) found = await again(() => null, work);   // an index that is built inside the request needs the whole library
-  else {
-    const left = new Set(library.active), untimely = new Set(), hits = new Map(), waiting = new Set(), judged = new Map();
-    const totals = { sessions: 0, indexed: 0, pending: 0, literal: 0, taken: 0, skipped: 0, cut: 0, cutThread: '' };
-    const resting = async ids => { const now = new Set((await SessionFullTextHooks.restingThreads()).resting); return ids.filter(id => now.has(id)); };
+  const answer = found => found ? found.value : { ok: false, code: 'threads_search.busy', retryable: true,
+    error: '其他聊天正在写入，这次没能搜完，不能据此说没有结果。请先做别的步骤，稍后用同样的关键词再搜一次。' };
+  if (!library) return answer(await again(() => null, work));   // an index that is built inside the request needs the whole library
+  const judged = new Map(), questions = [query, ...words].map(asked => ({ asked, left: new Set(library.active), untimely: new Set(), hits: new Map(), waiting: new Set(),
+    totals: { sessions: 0, indexed: 0, pending: 0, literal: 0, taken: 0, skipped: 0, cut: 0, cutThread: '' } }));
+  const resting = async ids => { const now = new Set((await SessionFullTextHooks.restingThreads()).resting); return ids.filter(id => now.has(id)); };
+  const askGroup = async ask => {
+    const values = [];
+    for (const { asked } of questions) values.push(await ask(asked, async () => {
+      const value = await SessionFullTextHooks.search(asked, 50);
+      if (value.reason === 'index_changed') throw failure('session_search.index_changed');
+      return { ...value, waiting: SessionFullTextHooks.pendingThreads() };
+    }));
+    return values;
+  };
+  for (let n = 0; n < library.resting.length; n += SEARCH_GROUP) {
+    const group = library.resting.slice(n, n + SEARCH_GROUP);
+    const part = late() ? null : await again(async () => ({ ids: await resting(group), lexicalOnly: true }), words.length ? () => SessionFullTextHooks.several(words, askGroup) : () => askGroup((_, search) => search()));
+    for (const [at, { left, untimely, hits, waiting, totals }] of questions.entries()) {
+      const value = part?.value[at], done = part && value.reason !== 'deadline' && !value.coverage?.unsearchedSessions, searched = new Set(done ? part.given.ids : []);
+      for (const id of group) if (!searched.has(id)) { left.add(id); if (!part ? late() : part.given.ids.includes(id)) untimely.add(id); }
+      if (!searched.size) continue;
+      const { results, coverage, waiting: unread, total } = value;
+      totals.sessions += coverage?.sessions || 0; totals.indexed += coverage?.indexedSessions || 0; totals.literal += total || 0; totals.cut += coverage?.cutShort || 0; totals.cutThread ||= value.cut || '';
+      for (const row of results) hits.set(row.id, row);
+      for (const id of unread) waiting.add(id);
+    }
+  }
+  const lastStep = async ({ asked, left, untimely, hits, waiting, totals }) => {
     // A conversation that was unread in its group and has been deleted since then is neither unread nor part of the library.
     const counted = async finalists => {
       const now = await SessionFullTextHooks.restingThreads(), here = new Set([...now.resting, ...now.active]), late = [...waiting].filter(id => here.has(id)), still = late.filter(id => !finalists.includes(id));
       return { still, numbers: { ...totals, sessions: totals.sessions - (waiting.size - late.length), indexed: totals.indexed + late.length - still.length, pending: still.length } };
     };
-    for (let n = 0; n < library.resting.length; n += SEARCH_GROUP) {
-      const group = library.resting.slice(n, n + SEARCH_GROUP);
-      const part = late() ? null : await again(async () => ({ ids: await resting(group), lexicalOnly: true }), async () => {
-        const value = await SessionFullTextHooks.search(query, 50);
-        if (value.reason === 'index_changed') throw failure('session_search.index_changed');
-        return { ...value, waiting: SessionFullTextHooks.pendingThreads() };
-      });
-      const done = part && part.value.reason !== 'deadline' && !part.value.coverage?.unsearchedSessions, searched = new Set(done ? part.given.ids : []);
-      for (const id of group) if (!searched.has(id)) { left.add(id); if (!part ? late() : part.given.ids.includes(id)) untimely.add(id); }
-      if (!searched.size) continue;
-      const { results, coverage, waiting: unread, total } = part.value;
-      totals.sessions += coverage?.sessions || 0; totals.indexed += coverage?.indexedSessions || 0; totals.literal += total || 0; totals.cut += coverage?.cutShort || 0; totals.cutThread ||= part.value.cut || '';
-      for (const row of results) hits.set(row.id, row);
-      for (const id of unread) waiting.add(id);
-    }
     const ranked = [...hits.values()].sort((x, y) => (y.score || 0) - (x.score || 0) || String(y.updatedAt || '').localeCompare(String(x.updatedAt || ''))).map(row => row.id);
     const top = ranked.slice(0, SEARCH_FINALISTS);
     totals.taken = top.length;
     // Text written a moment ago is not in the index yet: the newest of those go along, and the real search has them indexed.
     const finalists = [...top, ...await SessionFullTextHooks.newestThreads([...waiting].filter(id => !hits.has(id)), SEARCH_FRESH)];
-    found = await again(async () => {
+    return answer(await again(async () => {
       const ids = await resting(finalists), now = new Set(ids), out = [...new Set([...left, ...finalists.filter(id => !now.has(id))])].filter(id => id !== own);
       const unjudged = out.filter(id => !judged.has(id));
       for (let n = 0; n < unjudged.length && !late() && !stopped(); n += 16) {
@@ -374,10 +432,9 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
       // Out of time: those that nobody looked at may belong elsewhere, so the number is only a rough one.
       const counting = out.filter(id => judged.get(id) !== false), { still, numbers } = await counted(finalists);
       return { ids, totals: { ...numbers, unread: own ? [] : [...out.filter(id => judged.get(id) === true), ...still], skipped: counting.filter(id => !untimely.has(id)).length, unsearched: counting.filter(id => untimely.has(id)).length, rough: out.some(id => !judged.has(id)) } };
-    }, work);
-  }
-  return found ? found.value : { ok: false, code: 'threads_search.busy', retryable: true,
-    error: '其他聊天正在写入，这次没能搜完，不能据此说没有结果。请先做别的步骤，稍后用同样的关键词再搜一次。' };
+    }, () => one(asked)));
+  };
+  return compose ? compose(asked => lastStep(questions.find(question => question.asked === asked))) : lastStep(questions[0]);
 }
 // The second group touches only what it shows. If just that changes meanwhile, it is asked again a moment later.
 async function relatedAgain(open, { signal } = {}) {
@@ -418,7 +475,7 @@ async function withSearchTotals(work) {
 }
 
 Object.assign(SessionFullTextHooks,{
-  settled:searchSettledThreads,withSearchTotals,
+  settled:searchSettledThreads,withSearchTotals,several:(queries,work)=>getSessionFullTextConsumers().several(queries,work),
   searchTotals:()=>getSessionFullTextConsumers().searchTotals(),pendingThreads:()=>getSessionFullTextConsumers().pendingThreads(),
   restingThreads:()=>getSessionFullTextConsumers().restingThreads(),threadCounts:(sid,filter)=>getSessionFullTextConsumers().threadCounts(sid,filter),
   newestThreads:async(ids,count)=>{const dated=await Promise.all(ids.map(async sid=>({sid,at:await fsp.stat(path.join(paths.sessions,sid+'.json')).then(stat=>stat.mtimeMs,()=>0)})));return dated.sort((x,y)=>y.at-x.at).slice(0,count).map(row=>row.sid);},

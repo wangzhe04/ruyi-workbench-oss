@@ -221,12 +221,61 @@ const SessionFullTextIndex = ((io,p,c) => {
     if(!left)return {again:false};
     return st.again?{again:true,delay:BACKGROUND_GAP_MS}:{again:true,delay:BACKGROUND_ENCODE_RETRY_MS,retryLater:true};
   }
+  const attachmentField=/^attachments\.(\d+)\.extractedText$/;
+  const hitAt=(row,value,at,width)=>{
+    const start=rangeAt(row.ranges,at).from,end=rangeAt(row.ranges,at+width-1).to;if(!integer(start)||!integer(end))throw fail('shard_invalid');
+    return {row:Object.freeze({...row,text:undefined,ranges:undefined,canonicalStart:undefined}),canonicalStart:row.canonicalStart,windowHash:digest({text:row.text,ranges:row.ranges}),at,width,start,end,epoch:value.epoch,sourceRevision:value.sourceRevision};
+  };
+  // What one question finds in one conversation, row after row: the four best messages.
+  function matcher(asked,value){
+    const best=[];let message=null;
+    // A short word or a code that ends where a piece ends may go on in the next one. The next piece repeats it with its
+    // surroundings and decides; without a next piece it did end there.
+    const nothingOpen=()=>({words:[],phrase:null,near:null});
+    const settle=()=>{const {words,phrase,near}=message.open;for(const word of words)message.found.add(word);message.exact||=phrase;message.near||=near;message.open=nothingOpen();};
+    const finish=()=>{
+      if(!message)return;settle();const tier=SearchWords.tierOf(asked,message.exact,message.found);
+      if(tier>=0){const at=message.exact||message.near;best.push({...hitAt(at.row,value,at.at,at.width),tier,words:message.found.size,attachments:message.attachments,...(asked.codes.length?{entity:true}:{})});
+        best.sort((a,b)=>a.tier-b.tier||b.words-a.words||b.row.messageOrdinal-a.row.messageOrdinal);if(best.length>4)best.length=4;}
+      message=null;
+    };
+    const visit=row=>{
+      if(message?.ordinal!==row.messageOrdinal){finish();message={ordinal:row.messageOrdinal,source:row.source,found:new Set(),open:nothingOpen(),exact:null,near:null,nearWords:0,attachments:false};}
+      else if(message.source!==row.source){settle();message.source=row.source;}
+      message.open=nothingOpen();
+      const phrase=SearchWords.phraseAt(asked,row.text,row.canonicalStart>0),here=[];
+      for(const word of asked.words){
+        const at=SearchWords.wordAt(row.text,word,asked.identify,row.canonicalStart>0);if(at<0)continue;
+        if((word.whole||word.code)&&at+word.text.length===row.text.length){message.open.words.push(word);message.open.near={row,at,width:word.text.length};continue;}
+        here.push({at,word});message.found.add(word);
+      }
+      if((phrase||here.length||message.open.near)&&attachmentField.test(row.source))message.attachments=true;
+      if(phrase){const place={row,at:phrase.at,inside:phrase.inside,width:asked.phrase.length};if(asked.codes.length&&place.at+place.width===row.text.length)message.open.phrase=place;else if(!message.exact||message.exact.inside&&!place.inside)message.exact=place;}
+      if(here.length>message.nearWords){message.nearWords=here.length;message.near={row,at:here[0].at,width:here[0].word.text.length};}
+    };
+    return {best,visit,finish};
+  }
+  const planOf=query=>{const asked=SearchWords.plan(query,typeof SemanticRetrieval!=='undefined'?SemanticRetrieval.structuredIds:undefined);return asked.phrase.length&&asked.phrase.length<=OVERLAP?asked:null;};
+  // Searches at the same time read the index once. Who needs a piece that is being read, or that another one still has in hand,
+  // gets that one; when the last of them is done with it, it is gone. A piece says nothing about rights: whether an asker may
+  // see the conversation, he finds out for himself before he asks. The reading belongs to none of them (its context is that of
+  // the program), so one who stops does not stop the others, and a failure reaches each of them once. A piece that was asked
+  // for before the index changed is not handed to anyone who comes after the change (stamp; null: it is just being changed).
+  function sharedPieces(stamp){
+    const inHand=new Map();
+    async function together(sid,name,load,use){
+      const key=sid+'/'+name,now=stamp();let piece=inHand.get(key);
+      if(!piece||now===null||piece.stamp!==now){piece={sid,stamp:now,askers:0,value:BACKGROUND_ROOT.runInAsyncScope(load)};inHand.set(key,piece);}
+      piece.askers++;
+      try{return await use(await piece.value);}finally{if(!--piece.askers&&inHand.get(key)===piece)inHand.delete(key);}
+    }
+    return {inHand,together};
+  }
   function create(host){
     if(!host||['validSessionId','root','enabled','writeJson','catalog','epoch','scan','scope','authorize','assertAuthorized','project','assertScope','sourceSequence','noise','terms'].some(name=>typeof host[name]!=='function'))throw fail('host_invalid');
     const searchProofs=new WeakMap();
     const canonical=id;const valid=value=>canonical(value)&&host.validSessionId(value)===value;
     const attachmentSource=host.attachmentSource;
-    const attachmentField=/^attachments\.(\d+)\.extractedText$/;
     const attachmentBudget=()=>({refs:ATTACHMENT_REFS_PER_SESSION,docs:ATTACHMENT_DOCS_PER_SESSION});
     function attachmentCandidates(row,budget){
       if(!attachmentSource||!Array.isArray(row.attachments)||!budget.refs)return [];
@@ -520,14 +569,20 @@ const SessionFullTextIndex = ((io,p,c) => {
     // 第二个 serve 实例在恢复前被拒),每次写 manifest/清会话都经 beginMutation 推 mutationSerial —— 自检索起计数没动、
     // 也没有在飞的写,就沿用检索那一刻读到的 manifest;动过就照旧重读。
     const indexUnchanged=since=>!!since&&since.active===0&&mutationActive===0&&!maintenancePaused&&mutationSerial===since.serial;
+    // Who needs the proof of a conversation that another search is proving at this moment waits for it. If none comes of it (the
+    // other one was stopped, or had no time left), he makes his own.
+    const proving=new Map();
     const rememberCoverage=(sid,proof)=>{coverageProofs.delete(sid);coverageProofs.set(sid,Object.freeze(proof));while(coverageProofs.size>65536)coverageProofs.delete(coverageProofs.keys().next().value);};
     async function rawCoverage(visibility=null,options={}){
       const check=typeof options.check==='function'?options.check:()=>{};check();
       const catalog=await host.catalog();if(!Array.isArray(catalog)||catalog.some(sid=>!valid(sid))||new Set(catalog).size!==catalog.length)throw fail('catalog_invalid');
-      let complete=0,pending=0,attachmentSources=0,unverifiedMessages=0,unproven=0;const noTime=Object.freeze({});const pendingIds=options.pendingIds instanceof Set?options.pendingIds:null,markPending=(sid,again=false)=>{pending++;pendingIds?.add(sid);if(again)options.rereading?.add(sid);};const visit=async sid=>{check();if(visibility){const already=typeof host.authorizedEpoch==='function'&&host.assertAuthorized(sid,visibility.context,visibility.access)===true;if(!already&&await host.authorize(sid,visibility.context,visibility.access)!==true)return;visibility.seen.add(sid);}check();const sequence=host.sourceSequence(sid);/* time ran out before it was read: not asked for its state either */if(options.unread?.has(sid)){visibility?.sequences.set(sid,sequence);return;}const value=options.manifests?.has(sid)&&indexUnchanged(options.mutation)?options.manifests.get(sid):await currentManifest(sid);check();options.observed?.set(sid,value?.generation||null);const reused=options.reuse?.get(sid)||coverageProofs.get(sid),authorized=visibility&&typeof host.authorizedEpoch==='function'?host.authorizedEpoch(sid,visibility.context,visibility.access):null;
+      let complete=0,pending=0,attachmentSources=0,unverifiedMessages=0,unproven=0;const noTime=Object.freeze({});const pendingIds=options.pendingIds instanceof Set?options.pendingIds:null,markPending=(sid,again=false)=>{pending++;pendingIds?.add(sid);if(again)options.rereading?.add(sid);};const visit=async sid=>{check();if(visibility){const already=typeof host.authorizedEpoch==='function'&&host.assertAuthorized(sid,visibility.context,visibility.access)===true;if(!already&&await host.authorize(sid,visibility.context,visibility.access)!==true)return;visibility.seen.add(sid);}check();const sequence=host.sourceSequence(sid);/* time ran out before it was read: not asked for its state either */if(options.unread?.has(sid)){visibility?.sequences.set(sid,sequence);return;}const value=options.manifests?.has(sid)&&indexUnchanged(options.mutation)?options.manifests.get(sid):await currentManifest(sid);check();options.observed?.set(sid,value?.generation||null);const authorized=visibility&&typeof host.authorizedEpoch==='function'?host.authorizedEpoch(sid,visibility.context,visibility.access):null;
+      const proven=()=>{const known=options.reuse?.get(sid)||coverageProofs.get(sid);return known&&value&&compatible(value)&&value.attachments===0&&known.generation===value.generation&&known.epoch===value.epoch&&known.revision===value.sourceRevision&&known.sequence===sequence&&authorized===value.epoch?known:null;};
+      let reused=proven();while(!reused&&authorized&&authorized===value?.epoch&&proving.has(sid)){await proving.get(sid);check();reused=proven();}
       if(value&&compatible(value)&&value.messages===0&&value.attachments===0&&value.chunks===0&&Array.isArray(value.shards)&&value.shards.length===0&&visibility&&typeof host.authorizedEmpty==='function'&&host.authorizedEmpty(sid,visibility.context,visibility.access)===true&&authorized===value.epoch){complete++;}
-      else if(value&&compatible(value)&&reused&&value.attachments===0&&reused.generation===value.generation&&reused.epoch===value.epoch&&reused.revision===value.sourceRevision&&reused.sequence===sequence&&authorized===value.epoch){complete++;unverifiedMessages+=reused.unverified;}
+      else if(reused){complete++;unverifiedMessages+=reused.unverified;}
       else if(value&&compatible(value)){
+        let made;if(value.attachments===0)proving.set(sid,new Promise(resolve=>{made=resolve;}));try{
         // Unknown/non-text array members are still unverified. Read the actual
         // committed stream and bind the count to this selected source revision.
         let unsupported=0;
@@ -544,6 +599,7 @@ const SessionFullTextIndex = ((io,p,c) => {
         else if(proof.revision!==value.sourceRevision)throw fail('source_changed');
         else if(value.attachmentRevision&&(value.attachmentRevision!==witness.finish()||attachmentRetryDue(value)))markPending(sid,true);
         else{complete++;attachmentSources+=value.attachments-(value.attachmentsIndexed||0);unverifiedMessages+=unsupported;if(value.attachments===0)rememberCoverage(sid,{generation:value.generation,epoch:proof.epoch,revision:proof.revision,sequence,unverified:unsupported});}
+        }finally{if(made){proving.delete(sid);made();}}
       }else markPending(sid);if(visibility){if(sequence!==host.sourceSequence(sid))throw fail('source_changed');visibility.sequences.set(sid,sequence);}};
       check();{const visited=await orderedPool(catalog,visit);const failure=poolFailure(visited.settled,options.timeout);if(failure)throw failure;}
       return {phase:isPaused()?'paused':building?'building':'idle',sessions:visibility?visibility.seen.size:catalog.length,indexedSessions:complete,pendingSessions:pending,complete:pending===0&&attachmentSources===0&&unverifiedMessages===0&&!unproven,...(unproven?{unprovenSessions:unproven}:{}),messages:{unverifiedText:unverifiedMessages},attachments:{unverifiedFullText:attachmentSources},coverageUnit:'committed-display-message-sources',fullTextSampling:false,...(backgroundState.started?{background:backgroundStatus()}:{})};
@@ -608,22 +664,24 @@ const SessionFullTextIndex = ((io,p,c) => {
     const authorizedNow=async(sid,context,access)=>typeof host.authorizedEpoch==='function'&&host.assertAuthorized(sid,context,access)===true||await host.authorize(sid,context,access)===true;
     const epochOf=async(sid,context,access)=>typeof host.authorizedEpoch==='function'?host.authorizedEpoch(sid,context,access):host.epoch(sid);
     const ROW_SOURCE=/^(?:content(?:\.\d+(?:\.text)?)?|blocks\.\d+(?:\.text)?|segments\.\d+\.text|attachments\.\d+\.(?:textPreview|transcript|ocrText|extractedText))$/;
-    // The stored rows of one conversation, each checked. false: a newer generation has replaced this one meanwhile.
+    const {inHand,together}=sharedPieces(()=>mutationActive?null:mutationSerial);
+    // The rows of one piece, each checked; null: it is not the piece that the manifest names.
+    async function checkedRows(sid,value,ref){
+      const shard=await read(sid,value.generation+'.'+ref.ordinal+'.json',SHARD_BYTES,ref.ordinal===0);
+      if(!shard||hash(JSON.stringify(shard))!==ref.sha256||shard.schema!==SCHEMA||shard.sessionId!==sid||shard.generation!==value.generation||shard.ordinal!==ref.ordinal||!Array.isArray(shard.rows)||shard.rows.length!==ref.records)return null;
+      for(const row of shard.rows){
+        if(keys(row)!=='canonicalStart,chunkOrdinal,contentRevision,coordinate,end,messageId,messageIdBasis,messageOrdinal,ranges,sessionId,source,start,text,turnSeq,turnSeqBasis'||row.coordinate!=='utf16'||!['explicit','legacy-inferred'].includes(row.turnSeqBasis)||!['intrinsic','physical-ordinal'].includes(row.messageIdBasis)||!ROW_SOURCE.test(row.source)||row.sessionId!==sid||!integer(row.messageOrdinal)||!integer(row.turnSeq)||typeof row.messageId!=='string'||row.messageId.length>256||!HEX.test(row.contentRevision||'')||!integer(row.chunkOrdinal)||!integer(row.start)||!integer(row.end)||typeof row.text!=='string'||row.end<=row.start||!integer(row.canonicalStart)||!row.text.length||row.text.length>CHARS||!rangesValid(row))throw fail('shard_invalid');
+      }
+      return shard.rows;
+    }
+    // The stored rows of one conversation. They are shared: a visitor does not change them. false: a newer generation has replaced this one meanwhile.
     async function eachRow(sid,value,visit,check=()=>{}){
       for(const ref of value.shards){check();
-        const shard=await read(sid,value.generation+'.'+ref.ordinal+'.json',SHARD_BYTES,ref.ordinal===0);
-        if(!shard||hash(JSON.stringify(shard))!==ref.sha256||shard.schema!==SCHEMA||shard.sessionId!==sid||shard.generation!==value.generation||shard.ordinal!==ref.ordinal||!Array.isArray(shard.rows)||shard.rows.length!==ref.records){if(await retired(sid,value))return false;throw fail('shard_invalid');}
-        for(const row of shard.rows){check();
-          if(keys(row)!=='canonicalStart,chunkOrdinal,contentRevision,coordinate,end,messageId,messageIdBasis,messageOrdinal,ranges,sessionId,source,start,text,turnSeq,turnSeqBasis'||row.coordinate!=='utf16'||!['explicit','legacy-inferred'].includes(row.turnSeqBasis)||!['intrinsic','physical-ordinal'].includes(row.messageIdBasis)||!ROW_SOURCE.test(row.source)||row.sessionId!==sid||!integer(row.messageOrdinal)||!integer(row.turnSeq)||typeof row.messageId!=='string'||row.messageId.length>256||!HEX.test(row.contentRevision||'')||!integer(row.chunkOrdinal)||!integer(row.start)||!integer(row.end)||typeof row.text!=='string'||row.end<=row.start||!integer(row.canonicalStart)||!row.text.length||row.text.length>CHARS||!rangesValid(row))throw fail('shard_invalid');
-          visit(row);
-        }
+        const intact=await together(sid,ref.sha256+value.generation+ref.ordinal,()=>checkedRows(sid,value,ref),rows=>{if(rows)for(const row of rows){check();visit(row);}return !!rows;});
+        if(!intact){if(await retired(sid,value))return false;throw fail('shard_invalid');}
       }
       return true;
     }
-    const hitAt=(row,value,at,width)=>{
-      const start=rangeAt(row.ranges,at).from,end=rangeAt(row.ranges,at+width-1).to;if(!integer(start)||!integer(end))throw fail('shard_invalid');
-      return {row:Object.freeze({...row,text:undefined,ranges:undefined,canonicalStart:undefined}),canonicalStart:row.canonicalStart,windowHash:digest({text:row.text,ranges:row.ranges}),at,width,start,end,epoch:value.epoch,sourceRevision:value.sourceRevision};
-    };
     // Reads a conversation once and proves that every hit still stands where the index found it. The text that goes on from
     // here comes from the conversation itself, never from the index. onMessage(text, ordinal) sees each message as it is now.
     async function readHits(sid,hits,{check,sliceGeneration,onMessage,epoch=hits[0]?.epoch}){
@@ -668,69 +726,59 @@ const SessionFullTextIndex = ((io,p,c) => {
       if(revalidate)sourceChecks.push(revalidate);
       return disclosed;
     }
-    // The literal search. Only the text decides, no model takes part. One conversation gives one row, in the order of
-    // 06h1's tiers and, within a tier, in the order that the caller gives (newest first). Rows of tier 2 hold only some of
-    // the words: they are hints for the related group and carry match 'some'.
-    async function search(query,context,limit=20,options={}){
-      const sliceGeneration=SLICE_CACHE.generation,check=typeof options.check==='function'?options.check:()=>{};check();
-      if(typeof query!=='string'||query.length<2||query.length>OVERLAP)throw fail('query_invalid');
-      const asked=SearchWords.plan(query,typeof SemanticRetrieval!=='undefined'?SemanticRetrieval.structuredIds:undefined);
-      if(!asked.phrase.length||asked.phrase.length>OVERLAP)throw fail('query_invalid');
-      const access=await scopeAccess(context),cap=Math.min(50,Math.max(1,Math.floor(Number(limit)||20))),hints=Math.min(10,Math.max(0,Math.floor(Number(options.hints)||0)));
-      const mutation=mutationState(),manifests=new Map(),scanned=new Map(),catalog=await host.catalog();
+    // One pass over the index for one question, or for several that the same scope is going to ask (options.also): the later ones
+    // find their part here, as long as neither the index nor the list of conversations has changed.
+    const passes=new WeakMap();
+    async function passFor(query,context,access,options,check){
+      const kept=options.also?.length?passes.get(context):null;
+      if(kept?.found.has(query)&&kept.access.revision===access.revision&&kept.skipTurn===options.skipTurn&&indexUnchanged(kept.mutation)&&kept.order?.length===options.order?.length&&kept.order?.every((sid,n)=>sid===options.order[n]))return kept;
+      const questions=[...new Set([query,...options.also||[]])].map(text=>({text,asked:planOf(text),literal:[],some:[]})).filter(one=>one.asked);
+      const mutation=mutationState(),manifests=new Map(),catalog=await host.catalog();
       if(!Array.isArray(catalog)||new Set(catalog).size!==catalog.length||catalog.some(sid=>!valid(sid)))throw fail('catalog_invalid');
       const known=new Set(catalog),ordered=Array.isArray(options.order)?options.order.filter(sid=>known.has(sid)):catalog,rank=new Map(ordered.map((sid,n)=>[sid,n]));
       const stopAt=Number.isFinite(options.scanUntil)?options.scanUntil:Infinity;
       const outOfTime=Object.freeze({scanTime:true}),unsearched=new Set();
+      // The first one always comes first. After that what another search has begun last, and only then the next one in order.
+      const left=new Set(ordered),next=()=>{let sid=left.values().next().value;if(sid!==ordered[0])for(const piece of inHand.values())if(left.has(piece.sid))sid=piece.sid;left.delete(sid);return sid;};
       const scanSession=async sid=>{check();
         // The first one gets some time more: every request has to come at least one conversation further.
         const until=sid===ordered[0]?stopAt+1500:stopAt;
         if(Date.now()>=until){unsearched.add(sid);return null;}
         if(!await authorizedNow(sid,context,access))return null;
-        const value=await currentManifest(sid),epoch=await epochOf(sid,context,access);manifests.set(sid,value);
+        // The manifest stays in hand until the conversation has been gone through, so that another search can still join.
+        return together(sid,'manifest',()=>currentManifest(sid),value=>readSession(sid,value,until));
+      };
+      const readSession=async(sid,value,until)=>{
+        const epoch=await epochOf(sid,context,access);manifests.set(sid,value);
         if(!value||!compatible(value)||value.epoch!==epoch)return null;
-        const best=[];let message=null;
-        // A short word or a code that ends where a piece ends may go on in the next one. The next piece repeats it with its
-        // surroundings and decides; without a next piece it did end there.
-        const nothingOpen=()=>({words:[],phrase:null,near:null});
-        const settle=()=>{const {words,phrase,near}=message.open;for(const word of words)message.found.add(word);message.exact||=phrase;message.near||=near;message.open=nothingOpen();};
-        const finish=()=>{
-          if(!message)return;settle();const tier=SearchWords.tierOf(asked,message.exact,message.found);
-          if(tier>=0){const at=message.exact||message.near;best.push({...hitAt(at.row,value,at.at,at.width),tier,words:message.found.size,attachments:message.attachments,...(asked.codes.length?{entity:true}:{})});
-            best.sort((a,b)=>a.tier-b.tier||b.words-a.words||b.row.messageOrdinal-a.row.messageOrdinal);if(best.length>4)best.length=4;}
-          message=null;
-        };
+        const matchers=questions.map(one=>matcher(one.asked,value)),finish=()=>{for(const one of matchers)one.finish();};
         try{
           const complete=await eachRow(sid,value,row=>{
             if(Date.now()>=until)throw outOfTime;
-            if(row.turnSeq===options.skipTurn)return;
-            if(message?.ordinal!==row.messageOrdinal){finish();message={ordinal:row.messageOrdinal,source:row.source,found:new Set(),open:nothingOpen(),exact:null,near:null,nearWords:0,attachments:false};}
-            else if(message.source!==row.source){settle();message.source=row.source;}
-            message.open=nothingOpen();
-            const phrase=SearchWords.phraseAt(asked,row.text,row.canonicalStart>0),here=[];
-            for(const word of asked.words){
-              const at=SearchWords.wordAt(row.text,word,asked.identify,row.canonicalStart>0);if(at<0)continue;
-              if((word.whole||word.code)&&at+word.text.length===row.text.length){message.open.words.push(word);message.open.near={row,at,width:word.text.length};continue;}
-              here.push({at,word});message.found.add(word);
-            }
-            if((phrase||here.length||message.open.near)&&attachmentField.test(row.source))message.attachments=true;
-            if(phrase){const place={row,at:phrase.at,inside:phrase.inside,width:asked.phrase.length};if(asked.codes.length&&place.at+place.width===row.text.length)message.open.phrase=place;else if(!message.exact||message.exact.inside&&!place.inside)message.exact=place;}
-            if(here.length>message.nearWords){message.nearWords=here.length;message.near={row,at:here[0].at,width:here[0].word.text.length};}
+            if(row.turnSeq!==options.skipTurn)for(const one of matchers)one.visit(row);
           },check);
           if(!complete)return null;finish();
         }catch(error){if(error!==outOfTime)throw error;finish();unsearched.add(sid);}
-        return best.length?{sid,best}:null;
+        return {sid,best:matchers.map(one=>one.best)};
       };
-      const literal=[],some=[];
-      check();{const pooled=await orderedPool(ordered,scanSession,{onSettled:part=>{if(!part)return;if(part.best[0].tier<2)literal.push({...part,best:part.best.filter(hit=>hit.tier<2)});else some.push(part);}});
+      check();{const pooled=await orderedPool(ordered,()=>scanSession(next()),{onSettled:part=>{part?.best.forEach((best,n)=>{if(!best.length)return;const {literal,some}=questions[n];if(best[0].tier<2)literal.push({sid:part.sid,best:best.filter(hit=>hit.tier<2)});else some.push({sid:part.sid,best});});}});
         const failure=poolFailure(pooled.settled,options.timeout);if(failure)throw failure;}
-      options.scanned?.();
       // Time was up: the answer covers everything before the first conversation that was not read to its end, so that the next
       // request can go on from there. If even the first one is too long for a request, it counts as read in part (cutShort).
       const cut=unsearched.size?Math.max(1,Math.min(...[...unsearched].map(sid=>rank.get(sid)))):ordered.length,before=part=>rank.get(part.sid)<cut;
-      if(cut<ordered.length){literal.splice(0,literal.length,...literal.filter(before));some.splice(0,some.length,...some.filter(before));}
       const byOrder=(a,b)=>a.best[0].tier-b.best[0].tier||(a.best[0].tier===2?b.best[0].words-a.best[0].words:0)||rank.get(a.sid)-rank.get(b.sid);
-      literal.sort(byOrder);some.sort(byOrder);
+      const pass={access,order:options.order,skipTurn:options.skipTurn,mutation,manifests,ordered,rank,unsearched,cut,found:new Map(questions.map(one=>[one.text,{asked:one.asked,literal:one.literal.filter(before).sort(byOrder),some:one.some.filter(before).sort(byOrder)}]))};
+      if(options.also?.length)passes.set(context,pass);return pass;
+    }
+    // The literal search. Only the text decides, no model takes part. One conversation gives one row, in the order of
+    // 06h1's tiers and, within a tier, in the order that the caller gives (newest first). Rows of tier 2 hold only some of
+    // the words: they are hints for the related group and carry match 'some'.
+    async function search(query,context,limit=20,options={}){
+      const sliceGeneration=SLICE_CACHE.generation,check=typeof options.check==='function'?options.check:()=>{};check();
+      if(typeof query!=='string'||query.length<2||query.length>OVERLAP||!planOf(query))throw fail('query_invalid');
+      const access=await scopeAccess(context),cap=Math.min(50,Math.max(1,Math.floor(Number(limit)||20))),hints=Math.min(10,Math.max(0,Math.floor(Number(options.hints)||0)));
+      const {mutation,manifests,ordered,rank,unsearched,cut,found}=await passFor(query,context,access,options,check),{asked,literal,some}=found.get(query);
+      options.scanned?.();
       // Only what will be shown is read again and proved: the first rows, and one or two more in case one has just changed.
       const results=[],sequences=new Map(),reuse=new Map(),sourceChecks=[],dropped=new Set();
       const show=async(list,wanted,match)=>{
