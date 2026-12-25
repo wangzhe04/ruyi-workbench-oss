@@ -601,7 +601,7 @@ above; if the browser itself cannot record, the button is not shown at all).
   step is announced for screen readers (recording, turning speech into text, added to the input box, cancelled,
   failed).
 
-**What failure looks like.** Every one of these is only a message; **the composer is never changed**.
+**What failure looks like.** Every one of these is only a message; nothing already in the composer is removed.
 
 | Message | What it means and what to do |
 |---|---|
@@ -609,7 +609,10 @@ above; if the browser itself cannot record, the button is not shown at all).
 | No microphone was found | This machine has no recording device, or another program holds it exclusively. |
 | Speech recognition is not set up yet | No provider and model pair is selected, or that provider was deleted. Choose them again in Settings. |
 | This recording is too long to transcribe | Over the 25 MB transcription limit; you will not normally reach it inside three minutes. |
-| The transcription service did not succeed this time | The provider's end errored or is unreachable — most often **the wrong protocol** as described above (the default `/audio/transcriptions` is missing there and returns 404). |
+| The speech-to-text service returned an error | Most likely a wrong model name or an outage at the provider. Check the model name and try again later. |
+| This provider does not accept the current speech interface type | The prerequisite above: under Settings → Models & Services → Speech recognition, add the model again and choose the other interface type. |
+| The speech-to-text provider rejected the API key | The key is wrong, or this account has no access to the speech model. Check the key under Settings → Models & Services → Model providers. |
+| Transcription did not succeed | Usually a passing problem of the network or the service. Try again later. |
 | No words were recognized | The transcript came back empty. Try a quieter room, closer to the microphone, and say it again. |
 
 **Two known limits.** First, microphone permission inside the desktop shell (the WebView2 host) **has not been
