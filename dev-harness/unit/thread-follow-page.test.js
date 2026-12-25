@@ -72,7 +72,7 @@ test('an opening that hangs, a thread that cannot be read: the snapshot comes ba
 
 test('a broken stream is tried once more from the beginning', async () => {
   const f = await page(); f.follow.look('A', true); await tick(); f.net.all[0].send(HEAD, text('one'), LIVE); await tick(); f.net.all[0].fail(); await tick();
-  assert.equal(f.net.all.length, 2); f.net.all[1].send(HEAD, text('one'), text('two'), LIVE); await tick(); assert.deepEqual(f.drawn.map(row => row[1]), ['one', 'one', 'two']); f.net.all[1].fail(); await tick(); assert.deepEqual([f.net.all.length, f.activeTurns.size, f.did.at(-1)], [2, 0, 'refresh A']);
+  assert.deepEqual([f.net.all.length, f.did.at(-1)], [2, 'settle'], 'what was drawn stands there meanwhile'); f.net.all[1].send(HEAD, text('one'), text('two'), LIVE); await tick(); assert.deepEqual(f.drawn.map(row => row[1]), ['one', 'one', 'two']); f.net.all[1].fail(); await tick(); assert.deepEqual([f.net.all.length, f.activeTurns.size, f.did.at(-1)], [2, 0, 'refresh A']);
 });
 
 test('the second try has a limit of its own', async () => {
@@ -95,6 +95,24 @@ test('words that wait are drawn until they stand in the thread; a log that has l
   assert.deepEqual([f.activeTurns.get('A').optimisticUserRow, f.state.currentSession.messages.length, f.reads], [null, 1, 2]); f.net.all[0].send(text('two')); await tick(); assert.equal(f.reads, 2);
 });
 
+test('a turn that is over before it was drawn is not drawn any more; one that is drawn ends with its stream', async () => {
+  let f = await page(), go; f.hold = new Promise(done => { go = done; }); f.follow.look('A', true); await tick(); f.net.all[0].send(HEAD, text('one'), LIVE); await tick(); assert.equal(f.reads, 1);
+  f.follow.look('A', false); assert.deepEqual([f.net.all[0].signal.aborted, f.follow.pending('A')], [true, false]); go(); await tick();
+  assert.deepEqual([f.drawn, f.did, f.activeTurns.size, f.state.currentSession.messages], [[], [], 0, []], 'the thread that was read before the end does not replace the one read after it');
+  f = await page(); f.follow.look('A', true); await tick(); f.net.all[0].send(HEAD, text('one'), LIVE); await tick(); f.follow.look('A', false); await tick(); assert.deepEqual([f.net.all[0].signal.aborted, f.activeTurns.size], [false, 1]);
+  f.net.all[0].send(text('two')); f.net.all[0].end(); await tick(); assert.deepEqual([f.drawn.map(row => row[1]), f.did.at(-1)], [['one', 'two'], 'refresh A']);
+});
+
+test('one turn, one place: while a shell draws it, its stored answer waits; the answers before it and the words of the person stay', async () => {
+  const { visibleSessionMessageEntries, turnIsStored } = await js('turn-narrative.js');
+  const rows = [['user', 1], ['assistant', 1], ['user', 2], ['assistant', 2], ['user', 3], ['assistant', 3]].map(([role, turnSeq]) => ({ role, turnSeq })), at = (messages, options) => visibleSessionMessageEntries(messages, 0, options).map(row => row.index);
+  assert.deepEqual(at(rows, {}), [0, 1, 2, 3, 4, 5]); assert.deepEqual(at(rows, { liveFrom: 0 }), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(at(rows, { hasLiveTurn: true, liveFrom: 3 }), [0, 1, 2, 3, 4]); assert.deepEqual(at(rows, { hasLiveTurn: true, liveFrom: 2 }), [0, 1, 2, 4], 'a run of several rounds is one shell');
+  assert.deepEqual(at(rows, { hasLiveTurn: true, liveFrom: 4 }), [0, 1, 2, 3, 4, 5], 'it has not come to the thread yet');
+  assert.deepEqual(at([...rows.slice(0, 5), { role: 'assistant', source: 'fallback' }], { hasLiveTurn: true, liveFrom: 3 }), [0, 1, 2, 3, 4], 'an answer without a number');
+  assert.deepEqual([turnIsStored(rows, 3), turnIsStored(rows, 4), turnIsStored(rows.slice(0, 5), 3), turnIsStored(rows, 0), turnIsStored(null, 1)], [true, false, false, false, false]);
+});
+
 test('the column hears the words of the last stretch and the tool', async () => {
   const { createTailFollow } = await js('thread-follow.js'), net = service(), told = [], timers = [];
   const tail = createTailFollow({ open: net.open, unseen: () => false, documentRef: null, tell: now => told.push([now.text, now.tool]), refresh: async () => {}, later: (run, ms) => timers.push({ run, ms }) }), say = () => timers.splice(0).filter(timer => timer.ms < 1000).forEach(timer => timer.run());
@@ -106,6 +124,13 @@ test('the column hears the words of the last stretch and the tool', async () => 
   told.length = 0; net.all[1].send(HEAD, quick, done, LIVE); await tick(); short(); assert.deepEqual(told, [['', '']], 'one that was over before this page came is over');
   net.all[1].send(quick, done); await tick(); short(); assert.deepEqual(told.at(-1), ['', 'quick']); say(); say(); assert.deepEqual(told.at(-1), ['', '']);
   net.all[1].send(quick, done, { type: 'tool_use', name: 'long' }); await tick(); short(); say(); say(); assert.deepEqual(told.at(-1), ['', 'long'], 'the end of one takes no name away from the next');
+});
+
+test('the column knows whose words it hears: those of a round that is over stay until the next round says something', async () => {
+  const { createTailFollow } = await js('thread-follow.js'), net = service(), told = [], timers = [];
+  const tail = createTailFollow({ open: net.open, unseen: () => false, documentRef: null, tell: now => told.push([now.turnSeq, now.text]), refresh: async () => {}, later: (run, ms) => timers.push({ run, ms }) }), say = () => timers.splice(0).filter(timer => timer.ms < 1000).forEach(timer => timer.run());
+  tail.look('A', true); await tick(); net.all[0].send(HEAD, text('first round'), LIVE); await tick(); say(); net.all[0].send({ type: 'result', subagentId: 'k' }, text('.')); await tick(); say(); assert.deepEqual(told, [[2, 'first round'], [2, 'first round.']]);
+  net.all[0].send({ type: 'result', ok: true }, { type: 'turn_summary' }); await tick(); say(); assert.deepEqual(told.at(-1), [2, 'first round.']); net.all[0].send(text('second')); await tick(); say(); assert.deepEqual(told.at(-1), [3, 'second']);
 });
 
 test('four lines for all windows: a turn of one\'s own goes through in any case, a followed one only if a line is free', async () => {

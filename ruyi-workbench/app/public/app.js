@@ -350,7 +350,7 @@ const {
   handleAgentWorkflowEvent: (...args) => handleAgentWorkflowEvent(...args),
   handlePermissionRequest: (...args) => handlePermissionRequest(...args),
   handlePlanEvent: (...args) => handlePlanEvent(...args),
-  expirePendingPlanCards: (...args) => expirePendingPlanCards(...args),   // 停止/失败收尾:本回合未决的计划卡标成已失效
+  expirePendingPlanCards: (...args) => expirePendingPlanCards(...args), turnCut: (id, turn) => turnCut(id, turn),   // 停止/失败收尾:本回合未决的计划卡标成已失效;流断了的回合,存好以后换上线程里那份
   resolvePlanIntervention: (...args) => resolveClassicPlanIntervention(...args),   // plan_decision 事件:卡还亮着就收起成已决
   humanizeToolName: name => humanizeToolName(name),
   highlightIn,
@@ -839,7 +839,7 @@ const {
   openOnboardingWizard,
   openPlaybookModal,
   openSession,
-  patchSession, pushLiveTurn,
+  patchSession, pushLiveTurn, turnCut,
   previewGrant,
   refreshPlaybooks,
   refreshSessions,

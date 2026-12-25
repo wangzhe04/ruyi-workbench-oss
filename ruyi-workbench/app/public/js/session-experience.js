@@ -26,7 +26,7 @@ import {
   messageDomKey,
   messageRenderSignature,
   restoreScrollAnchor,
-  visibleSessionMessageEntries,
+  turnIsStored, visibleSessionMessageEntries,
   weightedMessageTailStart,
 } from './turn-narrative.js';
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
@@ -295,6 +295,7 @@ async function openSession(id, opts = {}) {
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     rememberMessagesStamp(res.session.messages, res.messagesStamp);
     currentChangedWhileAway = false;   // 128f-⑫：刚整份读过，「离开期间动过」那一笔作废
+    if (switchedSession) cutOff = null;   // 那张卡不在屏上了：还没完的，照看别处回合的那条路走
     state.resumable = res.resumable || null; // v0.8-S0 A6: dangling-turn info for the resume banner
     captureLiveTurn(id, res, executionRead); // 117m-A5: 在途回合的活文本跟着同一发 GET 回来，零新请求
     const hitIndex = opts?.searchHit ? searchMessageIndex(res.session, opts.searchHit) : -1;
@@ -1025,7 +1026,7 @@ async function createThread(options, making) {
   // 后端默认 'New session' → 首轮结束自动命名生效;展示侧经 isUntitledTitle 本地化占位。
   const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });
   if (seq !== sessionOpenSeq) return null;
-  invalidateImageOperations();
+  invalidateImageOperations(); cutOff = null;
   state.currentSession = res.session;
   options.onSelected?.();
   state.resumable = null; // fresh session never dangles
@@ -1277,8 +1278,8 @@ function captureLiveTurn(sessionId, res, executionRead) {
   // 117s-G：与 liveTail/liveTurn 同一发 GET 回来的 relay —— 「这条线程此刻该走哪条递话通道」。
   // 服务端空闲时整个键都不下发，这里就归 null（= 走正常回合那条路）。
   state.sessionRelay = res && res.relay && typeof res.relay === 'object'
-    ? { sessionId: String(sessionId || ''), live: liveTurnLive, channel: String(res.relay.channel || ''), wait: res.relay.wait || null }
-    : liveTurnLive ? { sessionId: String(sessionId || ''), live: true, channel: '' } : null;
+    ? { sessionId: String(sessionId || ''), live: liveTurnLive && !liveTurnEnding(), channel: String(res.relay.channel || ''), wait: res.relay.wait || null }
+    : liveTurnLive && !liveTurnEnding() ? { sessionId: String(sessionId || ''), live: true, channel: '' } : null;   // 已经停下、在收尾的不算：按钮不从「发送」又变回「停止」
   updateSendBtn(); follow.look(liveTurnSessionId, liveTurnRuns());
 }
 // 该不该画这张气泡。四条都为真才画 —— 任一为否，renderCurrentSession 就当它不存在。
@@ -1289,8 +1290,45 @@ function liveTurnVisible() {
   if (activeTurns.has(id)) return false;             // 自己的流正在跑：实时那一张已经在画了
   return true;
 }
+// 流已经断了的那个回合（按了停止、网断了；或者跟着看的回合说完了）：屏上还是断开那一刻的那张卡，线程里存好的那份还没画过。
+// { id, turn, from, over }；from = 断开时手上的线程，那句话可能还不在里面；over = 回合完了、整份读过了，回答却不在（服务端中途没了、没存进去）：
+// 那张卡就是仅有的一份，留到线程往下走为止。
+let cutOff = null;
+// 停下了、还没写完：它不会再说什么。那张卡先留着，不逐字再看一遍；写完了（refreshLiveTurn）换上存好的那份。服务重启过、还没问到的也是（undefined）。
+function liveTurnEnding() {
+  const execution = state.sessionExecution?.execution;
+  return Boolean(cutOff && liveTurnVisible() && !liveTurnTail && !liveTurnNarrative
+    && (execution === undefined || execution?.phase === 'stopping' && execution.driverRunId === cutOff.turn.execution?.driverRunId));
+}
 // 有没有一个还会说话的回合。只有后台代理在干活时服务端也说 live，可上一回合的回答已经完整（execution === null：服务端明说没有回合）。
-function liveTurnRuns() { return liveTurnVisible() && Boolean(liveTurnTail || liveTurnNarrative || state.sessionExecution?.execution !== null); }
+function liveTurnRuns() { return liveTurnVisible() && !liveTurnEnding() && Boolean(liveTurnTail || liveTurnNarrative || state.sessionExecution?.execution !== null); }
+// 重画时那张卡留不留：它还在屏上，它那句话（跑了几轮的，最后一轮的）还是线程里最新的一句，回答还没进线程，就留着。
+// 断开以后读到的线程里没有那句话，是撤回了；后面又有了别的回合，那张卡也不该再垫在最底下。
+function cutShell(session) {
+  if (cutOff?.id !== session.id || liveTurnRuns() || !cutOff.turn.live?.narrative?.isConnected) return null;
+  if (session === cutOff.from) return cutOff.turn;
+  const asked = (session.messages || []).filter(message => message?.role === 'user' && !message.steered);
+  let seq = cutOff.turn.initialTurnSeq + 1;
+  for (const message of asked) if (message.source === 'mission-driver' && Number(message.turnSeq) === seq + 1) seq += 1;
+  return Number(asked.at(-1)?.turnSeq) === seq && !turnIsStored(session.messages, seq) ? cutOff.turn : null;
+}
+// 回合的流断了（chat-stream-runtime.js settleTurn）。先当它正在收尾，马上去问一声（跟着看的那条自己会问）：完了就换上存好的那份，
+// 还在说（断的只是网）就接着看。turn 空着 = 自己的下一个回合好好地说完了，手上的线程是新的：前一张还没换的，这时一起换。
+// 那句话还没进线程就断了的不算（归 unsentWords 管），可它在跑的时候推送都不看，前一张可能错过了：替它再问一声。
+function turnCut(sessionId, turn) {
+  if (state.currentSession?.id !== sessionId) return;
+  if (turn && !turn.following && !turn.landed) { if (cutOff && !cutOff.over) void pushLiveTurn(sessionId); return; }
+  if (!turn) {
+    const left = cutOff && !cutOff.over;
+    if (cutOff) { cutOff = null; liveTurnLive = false; }
+    if (left) renderCurrentSession();
+    return;
+  }
+  cutOff = { id: sessionId, turn, from: state.currentSession, over: false };
+  liveTurnSessionId = sessionId; liveTurnTail = null; liveTurnNarrative = null; liveTurnLive = true;
+  state.sessionExecution = { sessionId, execution: { ...turn.execution, phase: 'stopping' } };
+  if (!turn.following) void pushLiveTurn(sessionId);
+}
 // 该不该开表。在 liveTurnVisible 之上再加两道「零后台活动」的门：页面不可见不轮询；不在经典壳里
 // 不轮询（管家壳有它自己的节拍，这张气泡那时根本不在屏幕上）。
 // 121-K2b（§6.2）：第四道门 —— 事件流连着就【不开表】。这张卡的每一次变化都有一帧 thread.live
@@ -1373,6 +1411,7 @@ function bindLiveEventStream() {
   eventStream.on('connection', payload => {
     liveStreamConnected = Boolean(payload && payload.connected);
     syncLivePolling();   // 断连即回到 3 s 那一档；连上即停表（唯一的开关表入口仍然只有它）
+    if (liveStreamConnected && cutOff && !cutOff.over) void pushLiveTurn(cutOff.id);   // 网回来了：断开的那个回合可能早完了，它的推送也错过了
   });
   for (const name of [EVENT_STREAM_LIVE_EVENT, ...EVENT_STREAM_ROW_EVENTS]) {
     eventStream.on(name, data => {
@@ -1442,7 +1481,7 @@ async function refreshLiveTurn() {
   captureLiveTurn(id, res, executionRead);
   if (liveTurnRuns()) {
     if (!follow.pending(id) && !paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次；马上要逐字看着它的（follow）先不画
-  } else if ((wasLive || wasThere && !liveTurnVisible()) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
+  } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || cutOff?.id === id && !cutOff.over) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
     // 要把整份会话换上来的这一支必须拿【刚读的】那份:304 回的 res.session 是上一拍的旧引用(期间可能被本地改过/换过),
     // 与信封无关,信封才是 304 保证「没变」的那部分。所以撞上 304 就无条件重读一发;轻量信封(view:'live')里没有会话本身,同理。
     if (res.notModified || res.view === 'live') {
@@ -1452,7 +1491,7 @@ async function refreshLiveTurn() {
     state.currentSession = res.session;
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     state.resumable = res.resumable || null;
-    liveTurnCardEls = null;
+    liveTurnCardEls = null; if (cutOff) cutOff = cutShell(state.currentSession) && { ...cutOff, over: true };
     renderCurrentSession();
     renderResumeBanner();
   }
@@ -1625,7 +1664,7 @@ function renderCurrentSession() {
     box.setAttribute('aria-busy', 'false');
     queueMicrotask(() => box.setAttribute('aria-live', previousLive === 'off' ? 'polite' : previousLive));
   };
-  const liveForSession = session ? activeTurns.get(session.id) : null;
+  const liveForSession = session ? activeTurns.get(session.id) || cutShell(session) : null;
   // 117m-A5：一条【别处起的】回合可能一条落盘消息都没有（管家新建线程 → 交办书还没写完就开跑），
   // 那时也不能落空态 —— 空态会把「它正在跑」这张气泡整个吞掉。
   if (!session || (!session.messages?.length && !liveForSession && !liveTurnRuns())) {
@@ -1658,6 +1697,7 @@ function renderCurrentSession() {
   const visibleEntries = visibleSessionMessageEntries(msgs, start, {
     activeTurnSeq: session.turnSeq,
     hasLiveTurn: Boolean(liveForSession),
+    liveFrom: liveForSession ? (Number(liveForSession.initialTurnSeq) || 0) + 1 : 0,   // 这几回合由实时壳画，存下来的那份先不画
     gap,
   });
   let gapButton = gap && buildSearchHistoryGap(history, gap.end - gap.start);
@@ -1677,7 +1717,7 @@ function renderCurrentSession() {
   if (liveForSession?.optimisticUserRow && !optimisticPersisted) nodes.push(liveForSession.optimisticUserRow);
   // Locale/config refreshes may legitimately call this while the current turn is streaming. Keep its live
   // keyed shell attached instead of reproducing the old "innerHTML clears the answer in progress" failure.
-  const activeRow = activeTurns.get(session.id)?.live?.narrative?.closest('.message');
+  const activeRow = liveForSession?.live?.narrative?.closest('.message');
   if (activeRow && activeRow.isConnected) nodes.push(activeRow);
   // 117m-A5：在途回合的临时气泡挂在会话末尾。它不是消息，上面那一圈窗口化／签名复用逻辑一个字没改，
   // state.currentSession.messages 也一个字没多 —— 回合结束后 liveTurnRuns() 转假，它就自己不见了。
@@ -2155,7 +2195,7 @@ function buildEmptyCTA() {
     openOnboardingWizard,
     openPlaybookModal,
     openSession,
-    patchSession, pushLiveTurn,
+    patchSession, pushLiveTurn, turnCut,
     previewGrant,
     refreshPlaybooks,
     refreshSessions,
