@@ -34,7 +34,8 @@ async function listens() {
 }
 function open(id, created = false) { opened = id; coming = false; page.document.dispatchEvent(new CustomEvent('ruyi:thread-shown', { detail: { created } })); }
 const kept = (draft, by) => { localStorage.setItem('wcw.draft', draft); localStorage.setItem('wcw.drafts', JSON.stringify(by)); };
-const stored = () => JSON.parse(localStorage.getItem('wcw.drafts') || '{}');
+// Typing reaches the disk a moment late (composer-drafts.js); leaving the box or the window writes at once, here save().
+const stored = () => { drafts?.save(); return JSON.parse(localStorage.getItem('wcw.drafts') || '{}'); };
 const result = () => [sent, said, box.value];
 
 test('no thread at all: the sentence is sent when the start is through, once', async () => {

@@ -463,8 +463,10 @@ try {
   const wbText = '前缀 后缀';
   const wbRun = await recordByMouse('#composerVoiceBtn', '#promptInput', wbText, 3, 1500);
   const wbValue = checkInsertion('B2', wbText, 3, wbRun, 'composerVoiceBtnStatus');
-  ok(Boolean(wbRun.filled) && wbRun.filled.draft === wbValue,
-    `B3 回填派发了 input 事件：工作台输入框自己的监听器把草稿存成了新值（实得 draft=${JSON.stringify(wbRun.filled && wbRun.filled.draft)}）`);
+  // Typing reaches the disk a moment after the last key (composer-drafts.js, at most a second), so the stored copy is asked for, not read at once.
+  const wbDraft = await waitForEval(cdp, `localStorage.getItem('wcw.draft') === ${JSON.stringify(wbValue)} ? localStorage.getItem('wcw.draft') : null`, 100);
+  ok(Boolean(wbRun.filled) && wbDraft === wbValue,
+    `B3 回填派发了 input 事件：工作台输入框自己的监听器把草稿存成了新值（实得 draft=${JSON.stringify(wbDraft)}）`);
 
   /* ═════════ ③ 键盘：Tab 到达、Space 开始／结束、Esc 取消 ═════════ */
   const kbText = '键盘路径';
