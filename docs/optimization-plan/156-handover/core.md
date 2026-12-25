@@ -42,7 +42,7 @@ Neither 3.4 branch contains the other. Only generated files meet: README.md, REA
 
 ## 4. Tests: what was red, and why
 
-Everything below was looked at. "Load" means the computer was at 100 % for hours; it is shown, not assumed.
+**On the quiet computer at 18:05 every test named here ran green on the final tips, as it is, with nothing lengthened** (except walk-tools, and the two single cases named below). Red they were only while the computer stood at 100 % for hours:
 
 | Test | What happened |
 |---|---|
@@ -50,12 +50,13 @@ Everything below was looked at. "Load" means the computer was at 100 % for hours
 | `unit/document-reading` | 7 red: the background reader runs at the lowest priority and got no turn (0.4 s became more than 40 s). With `node --require dev-harness/wip-core/noprio.cjs` (branch wip/core-tools): 18 of 18 |
 | `unit/file-search-partly-read`, single cases of `file-reading-truth` | The search has 5 or 12 seconds for documents and said so correctly. Green in the repeat |
 | `unit/steward-column-kept` | One case red once among 14 files, 6 of 6 alone |
-| `unit/bundled-components` (component switch-off, shipped voice component), one smart-auto delete case, one regex timing case | Seen red by a helper while the server code was changing under the run. **Not looked into.** Watch them on GitHub |
+| `unit/bundled-components` | Seen red by a helper while the server code was changing under the run. 15 of 15 on the final card branch |
+| One smart-auto delete case, one regex timing case (names not noted) | Seen red in the same run. **Not looked into.** Watch them on GitHub |
 | `unit/walk-tools` | Never finished here (it wrote 65,534 files). Not run on either branch |
 
 Not done: 6 of 11 planned reverse checks of `unit/rlink-step-card` (asking despite a refusal, second card, comparison of the digest, who agreed, the pending list, a stop before the question). The other 5 turned tests red as they should. The last repairs on both branches were made after the independent review and have tests, but were not reviewed again.
 
-Green on the final state: `rlink-step-card` 15, `rlink-boundary` 145, `motion-card-places` 11, `frontend-failure-paths` 51, `turn-activity` 31 (card); `file-search-best-passages` 18, `document-reading` 18, `file-reading-truth` 15, tables and attachments 13 (search); 267 checks of `smoke_office_read_v2.py` for the desktop tools.
+Green on the final tips, for the record: `rlink-step-card` 15, `bundled-components` 15, `privacy-file-read` 12 on both, `rlink-boundary` 145, `motion-card-places` 11, `frontend-failure-paths` 51, `turn-activity` 31 (card); `file-search-best-passages` 18, `document-reading` 18, `file-reading-truth` 15, `file-search-partly-read` 12, tables and attachments 13 (search); 267 checks of `smoke_office_read_v2.py` for the desktop tools.
 
 ## 5. Known limits, none of them blocks a release
 
@@ -77,7 +78,7 @@ Green on the final state: `rlink-step-card` 15, `rlink-boundary` 145, `motion-ca
 - **Two readers, one rule.** `plain_paragraph` in `native-file-read.py` and in `mcp/ai-computer-control/…/tools/office_text.py` must behave the same. Change both. Reviews found faults here three times, each time in the repair of the one before: compare line by line.
 - **Protected reading.** The reader puts `\x01` before each sign that it adds between numbers; `settleAdded` in `11c-file-visual-io.js` asks the privacy rules and takes signs out. Without that step a struck digit splits a phone number, and the protection misses it.
 - **rg.** An exclusion as a glob also shuts out folders with such a name; use file types. Hits come in no fixed order. An `!x/**` works on names below the start folder only.
-- **Function sizes only go down** (`dev-harness/function-size-caps.json`). Several functions of the card stand exactly at the limit. New lines go into functions of their own.
+- **Function sizes only go down** (`dev-harness/function-size-caps.json`). On the card branch nothing is above the limit. On the search branch alone `09-workflow.js#runOpenAiTurn` is one line over (2133 of 2132): that is the older int/3.3 in it, the branch itself does not touch the file. It is gone once the branch is merged with int/3.3 of today, where this is repaired. Several functions of the card stand exactly at the limit. New lines go into functions of their own.
 - **Pinned hash of the styles** in `dev-harness/read-frontend-css.js`: after any change or merge of CSS.
 - **Tests cut functions out of the source** (`functionBlock`). A new helper function has to be added there: `scheduled-playbooks-permissions.static`, `autonomy-pause`, `frontend-failure-paths`, `steer-attachments`. `chat-stream-runtime.js` and `turn-activity.js` must stay without new imports.
 - **`git log` of merges is slow, builds fail quietly on a full disk.** Keep a few GB free; stopped tests leave folders `ruyi-*` in the temp folder.
