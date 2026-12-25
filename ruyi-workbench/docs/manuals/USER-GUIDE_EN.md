@@ -187,6 +187,14 @@ to remember Git commands, but you should review the proposed change summary befo
 
 Ruyi includes **built-in search with no API key required**; searches still need a working network. The Web search settings page lets you choose another service or disable search. Existing cached material may remain available offline; when no usable cache exists, Ruyi reports the failure.
 
+### Find words in many files
+
+When you ask Ruyi to find a word in the workspace, the text of Word, Excel, PowerPoint and PDF files is searched, too.
+Files with links, comments, forms, attachments or macros are searched as well; what was not searched (comments,
+filled-in form fields, attachments, link addresses) is listed. Files with open tracked changes or a password are not
+searched and are listed. Scanned pages hold no text to search, see "Summarize PDFs or run OCR" above. On Slim this needs
+Python on the computer, and for PDF also `pdfplumber`. Example: Which files in D:\Contracts mention a penalty?
+
 ## 4. Tour of the interface
 
 Ruyi is **one workbench with two views**. The screen has a top bar, a left rail, a middle area and a right pane: the
