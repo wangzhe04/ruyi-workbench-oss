@@ -466,6 +466,39 @@ Object.assign(RuyiHyperLink, (() => {
     try { return await answerCall(client, bridge, input, ctx); }
     finally { client.submitting--; if (client._abandoned?.size) void endWhenFree(client, module); }
   }
+  // What a call would really make, for the card that asks the user first (07 requestNativePermission). Nothing is started,
+  // sent or spent here, and the component need not run. {job}: facts without a sentence, the page has the words. {refused}:
+  // a step of a plan that is no longer valid, so nobody has to be asked. {digest}: goes along with the yes, and the call
+  // sends only what stood on the card. release() has to be called once the user has answered: until then the plan is kept.
+  async function describe(bridge, input, ctx) {
+    const found = moduleFor(bridge?.serverId, ctx?.config), module = found?.module, entry = module?.card && entryFor(module, ctx.config, ctx), name = bridge?.toolName;
+    if (!entry || !toolOf(module, name, {component:found.component})) return null;
+    const {rlinkWait, rlinkBrief, ...requested} = input && typeof input === 'object' ? input : {};
+    const studio = studioOf(module, entry), tools = connected({module,entry}) || undefined, planned = rlinkBrief !== undefined;
+    let args = requested, stage = '', about = '', dir = '';
+    if (enabled(ctx.config) && ctx.session) dir = await (planned ? project(ctx) : existingProject(ctx)).catch(() => '');
+    // Whatever else is wrong with a step is told by the call.
+    const release = planned ? HyperLinkTickets.hold(rlinkBrief?.id) : () => {};
+    try {
+      if (planned) {
+        if (!dir || ctx.restricted || !module.brief?.tools.has(name)) { release(); return null; }
+        const step = await module.brief.open({dir,ctx,studio,read:studio.read,tools,offline:!tools}).submission(name,args,rlinkBrief);
+        if (!step.ok) { release(); return {refused:step}; }
+        ({expanded:args,stage='',about=''} = step);
+      }
+      const source = async file => {
+        const id = dir && typeof file === 'string' && /^jobs[\\/]([a-f0-9]{32})[\\/]/.exec(file)?.[1];
+        return id ? {id, rows:(await Promise.all(['',...(module.suffixes||[])].map(async suffix => studio.read(dir, await studio.runOf(dir,id,suffix)+'.json').catch(() => null)))).filter(delivered)} : null;
+      };
+      return {job:{...await module.card(name, args, {source,stage,about,entry}),...(planned?{planned}:{})}, digest:agreedOn(args), release};
+    } catch { release(); return null; }
+  }
+  const agreedOn = args => short(HyperLinkTickets.stable(args));
+  // The records of a project that has some. Asking what a call would make must not begin a history.
+  async function existingProject(ctx) {
+    const dir = path.join(paths.data, 'hyperlink', sha(await fsp.realpath(ctx.projectDir || ctx.workingDir || ctx.session.cwd)));
+    return (await fsp.lstat(dir)).isDirectory() ? dir : '';
+  }
   async function answerCall(client, bridge, input, ctx) {
     const name = bridge.toolName, signal = ctx?.signal, server = bridge.serverId;
     const found = moduleFor(server, ctx?.config), module = found?.module;
@@ -484,6 +517,8 @@ Object.assign(RuyiHyperLink, (() => {
     if (!entry || !mcpToolAllowed(entry, name)) return problem('disabled', 'Toolbox component or tool disabled.');
     const { rlinkWait, rlinkBrief, ...requested } = input || {};
     let args=requested,managed;
+    const differs = value => !!ctx?.agreed?.digest && ctx.agreed.digest !== agreedOn(value) && problem('changed', 'What this call would make now is not what the user agreed to. Nothing was sent. Look at the plan again, then ask again.');
+    if (rlinkBrief === undefined && differs(args)) return differs(args);
     const toolRow = tool => toolOf(module, tool, {component:found.component,tools:client.tools});
     const {statusTool,cancelTool} = module, role = toolRow(name)?.role, submits = role === 'submit';
     const studio = studioOf(module, entry), launch = launchIdentity(entry), {identity} = studio;
@@ -641,6 +676,7 @@ Object.assign(RuyiHyperLink, (() => {
       } catch { return problem('brief','Brief evidence unavailable. No work submitted.'); }
       if (!managed.ok) return managed;
       args=managed.expanded;
+      if (differs(args)) return differs(args);
     }
     const minted = !!keyName && args[keyName] === undefined;
     if (minted) args[keyName] = crypto.randomBytes(16).toString('hex');
@@ -1498,6 +1534,6 @@ Object.assign(RuyiHyperLink, (() => {
     const fits=works=>row=>!works?.cut?.includes(row.run);
     return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
-  return { contract: RuyiHyperLinkModules.contract, call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
+  return { contract: RuyiHyperLinkModules.contract, call, describe, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
 })());

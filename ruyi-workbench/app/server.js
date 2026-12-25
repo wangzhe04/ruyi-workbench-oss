@@ -38825,7 +38825,7 @@ const HyperLinkTimeline=(()=>{
 // What a step does and when a plan is finished is decided by the module that owns the plan.
 const HyperLinkTickets=(()=>{
   const {schema,sha,short,problem,damaged,delivered}=HyperLinkReceipts;
-  const drafts=new Map(), locks=new Map();
+  const drafts=new Map(), held=new Map(), locks=new Map();
   const isId=v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v);
   const count=(v,max)=>Number.isInteger(v) && v>=0 && v<=max;
   const stable=v=>JSON.stringify(v,(_,x)=>x && typeof x==='object' && !Array.isArray(x)?
@@ -38840,16 +38840,34 @@ const HyperLinkTickets=(()=>{
   }
   const only=(v,names)=>!!v && typeof v==='object' && !Array.isArray(v) && Object.keys(v).every(k=>names.includes(k));
 
+  // How a step came to be allowed: on its card by the user or by the steward, by an earlier yes for the whole thread, or by
+  // the permission mode without a question. Kept with the step. A version that does not know the field reads the journal all
+  // the same, because the checksum covers whatever is there.
+  const agreements=Object.freeze(['card','steward','thread','mode']);
+
   // A plan that nobody has started yet. It is kept for a quarter of an hour in this process only.
   function remember(id,value) {
     const now=Date.now();
-    for (const [key,x] of drafts) if (now>=x.expires || key===id) drafts.delete(key);
-    while (drafts.size>=64) drafts.delete(drafts.keys().next().value);
+    for (const [key,x] of drafts) if (now>=x.expires && !held.has(key) || key===id) drafts.delete(key);
+    while (drafts.size>=64) drafts.delete([...drafts.keys()].find(key=>!held.has(key))||drafts.keys().next().value);
     drafts.set(id,{value,expires:now+15*60*1000});
   }
   function recall(id) {
     const draft=drafts.get(id);
-    return draft && draft.expires>Date.now()?draft.value:undefined;
+    return draft && (held.has(id) || draft.expires>Date.now())?draft.value:undefined;
+  }
+  // A step that waits for the user keeps its plan, however long that takes. Returns what ends the wait: from then on the
+  // quarter of an hour runs anew.
+  function hold(id) {
+    let waits=true;
+    held.set(id,(held.get(id)||0)+1);
+    return ()=>{
+      if (!waits) return;
+      waits=false;
+      if (held.get(id)>1) held.set(id,held.get(id)-1); else held.delete(id);
+      const draft=drafts.get(id);
+      if (draft) draft.expires=Date.now()+15*60*1000;
+    };
   }
 
   // counters: the names of what is counted. maxima(plan) and budget(plan) give the ceilings, whole(plan) checks its shape.
@@ -38947,7 +38965,7 @@ const HyperLinkTickets=(()=>{
       const idempotencyKey=short([id,step,fingerprint].join('/'));
       const jobId=module.keyed(idempotencyKey);
       const body={schema,scope:state.scope,identity,step,briefId:id,tool,fingerprint,signature:ticket.signature,prev:state.prev,
-        jobId,run:short(identity+'/'+jobId),cost,...(step===1?{plan:state.plan}:{})};
+        jobId,run:short(identity+'/'+jobId),cost,...(step===1?{plan:state.plan}:{}),...(agreements.includes(ctx.agreed?.how)?{agreed:ctx.agreed.how}:{})};
       const receipt={...body,checksum:hash(body)};
       const reserve=async()=>runKeyedChain(locks,path.join(dir,id),async()=>{
         const fresh=await records(id);
@@ -38972,7 +38990,7 @@ const HyperLinkTickets=(()=>{
     }
     return {identity,invalid,zero,hash,lookup,journal,records,propose,wellFormed,resume,mismatch,claim};
   }
-  return Object.freeze({isId,stable,remember,book,clear:()=>drafts.clear()});
+  return Object.freeze({isId,stable,remember,hold,book,clear:()=>{ drafts.clear(); held.clear(); }});
 })();
 
 // Ruyi HyperLink: which thread still waits for a job, and what a thread got since its last turn ended.
@@ -42534,6 +42552,142 @@ const RuyiMotionCosts=(()=>{
   return Object.freeze({summarize});
 })();
 
+// What a motion job will make, in numbers and names, for the card that asks the user before it starts.
+// No sentence here: public/js/motion-card.js says it in both languages. What a call does not state is left out and never
+// guessed. `adds`: the job only writes files of its own into a new folder, so the card may drop its warnings. A tool or a
+// setting that is not known here takes that away again.
+const RuyiMotionCard=(()=>{
+  // The settings of each tool that its sentence accounts for (engine 2.0 to 2.3). `nothing`: makes no file at all.
+  const words=s=>s.split(' ').filter(Boolean);
+  const files='blender unreal glb', limits='scene space biomechanics craft groundMetres';
+  const tools={
+    kimodo_generate:{adds:true,gpu:true,known:words('model device segments samples seed steps promptBatch transition postprocess standardTPose heading rootMargin guidance weights constraints constraintFile pins quality replaceRange review reviewCandidate scene space biomechanics')},
+    kimodo_score:{adds:true,gpu:true,known:words('text motions device')},
+    kimodo_convert:{adds:true,known:words('source from to sourceFps zUp mujocoRestZero standardTPose others clipName clips')},
+    kimodo_review:{adds:true,known:words('source seconds start fps sourceFps rig facing description passes step focusSeconds view frames viewOnly others views problems film')},
+    motion_compose:{adds:true,exports:true,known:words('clips blendFrames stabilizeFeet alignHeading phaseSearchFrames repairScene repair lockFeet repairSeams targets loopMode loopBlendFrames expectedFrames rootMotion repairBiomechanics timeMap '+files+' '+limits)},
+    motion_loop:{adds:true,exports:true,known:words('source startFrame endFrame sourceFps loopMode repairScene repair lockFeet blendFrames searchFrames expectedFrames rootMotion repairBiomechanics '+files+' '+limits)},
+    motion_keyframe:{adds:true,known:words('frames base continues kits objects poses obstacles contacts ballistic offsets flow layers style tempo chains face speech surface characterScale draft rootMotion groundMetres '+files)},
+    motion_scene:{adds:true,known:words('performers frames tempo objects obstacles kits touches reactions rootMotion groundMetres '+files)},
+    motion_fit:{adds:true,known:words('source example request from kits rounds draft retime variants')},
+    motion_perform:{adds:true,known:words('source style alive accents tempo chains face speech keep rootMotion groundMetres blender unreal')},
+    motion_follow:{adds:true,known:words('source previous shots cameras proportions notes starts effort')},
+    motion_listen:{adds:true,known:words('source bpm beatsPerBar words')},
+    motion_analyze:{adds:true,known:words('source startFrame endFrame sourceFps loopMode targets limits interaction '+limits)},
+    motion_audition:{adds:true,known:words('motions sourceFps loopMode targets limits reference intent phases suggestTimeMap criteria briefId '+limits)},
+    motion_asset_inspect:{adds:true,known:words('source bvhUp bvhForward buffers sourceFps facing scale mapping')},
+    motion_asset_import:{adds:true,known:words('source bvhUp bvhForward buffers sourceFps facing scale mapping startFrame endFrame action slot armature scene rootMotion groundOffsetMetres '+files)},
+    motion_asset_ue:{known:words('alias assetSha256 startFrame endFrame fps')},
+    motion_editor_import:{known:words('project expectedRevision verifyOnlyId source')},
+    motion_editor_playback:{known:words('project expectedRevision actions blendFrames')},
+    motion_editor_inspect:{nothing:true,known:words('project asset')},
+    kimodo_info:{nothing:true,known:words('schemaTool sections offset')},
+    kimodo_status:{nothing:true,known:words('id wait scope')},
+    kimodo_cancel:{known:words('id')},
+    motion_plan:{nothing:true}, motion_guide:{nothing:true},
+  };
+  const everywhere=['idempotencyKey','expectedSources','priority'];
+  // The kind of a thing by its preset.
+  const things={car:words('compact motorbike pickup sedan sports supercar suv van'),door:['house-door'],chair:['chair','stool'],
+    ladder:['ladder'],cupboard:['cupboard','drawer']};
+  const performance=['style','alive','accents','tempo','chains','face','speech'];
+  const list=v=>Array.isArray(v)?v:[], object=v=>v && typeof v==='object' && !Array.isArray(v)?v:{};
+  const count=v=>Number.isSafeInteger(v) && v>0?v:undefined, amount=v=>Number.isFinite(v) && v>0?v:undefined;
+  const seconds=frames=>count(frames) && Math.round(frames/3)/10;
+  const nameOf=file=>typeof file==='string'?path.win32.basename(file).slice(0,120):'';
+  const given=v=>v!==undefined && v!==null && v!==false && v!=='' && !(Array.isArray(v) && !v.length);
+  const filled=facts=>Object.fromEntries(Object.entries(facts).filter(([,v])=>given(v)));
+
+  // The take a job starts from, as the records of this project know it: when it was filed, which take of how many, who.
+  async function origin(file,source) {
+    const job=await source(file).catch(()=>null);
+    if (!job) return filled({file:nameOf(file)});
+    for (const row of job.rows) {
+      const a=row.artifacts?.find(x=>x.path===file);
+      if (!a) continue;
+      const takes=row.artifacts.filter(x=>x.role==='master' && x.type==='motion.clip').length;
+      return filled({at:row.created,take:row.operation!=='motion_fit' && takes>1 && a.candidate,who:a.performer,seconds:seconds(a.frames),draft:RuyiMotionEvidence.draft(row)});
+    }
+    return {unknown:true};
+  }
+  function make(a) {
+    const segments=list(a.segments), quality=a.quality && object(a.quality), each=quality?.mode==='per_candidate';
+    const total=segments.reduce((sum,s)=>sum+(amount(s?.seconds)||0),0), batch=a.promptBatch!==undefined;
+    // Strict checks take or refuse a whole batch. With per_candidate only what is missing is made again.
+    const hard=[a.scene,a.space].some(v=>list(v).length) || list(object(a.biomechanics).limits).some(l=>l?.kind==='hard');
+    const tries=quality?count(quality.attempts)||(each?4:1):1, samples=count(a.samples), wanted=each && count(quality.targetAccepted)||samples;
+    const most=quality && samples && (each && count(quality.maxTotalSamples) || tries*samples);
+    return {versions:batch?1:wanted,different:batch && segments.length,seconds:Math.round(total*10)/10,parts:!batch && segments.length>1 && segments.length,
+      passing:!!quality || hard, most:tries>1 && most, preview:a.review===true,
+      text:segments.map(s=>typeof s?.text==='string'?s.text:'').filter(Boolean),
+      // How much there is to compute. Only for the note that a job is far larger than usual: about 400 for a common one.
+      big:(most||wanted||1)*total*(count(a.steps)||100)>=4000};
+  }
+  async function facts(name,args,{source=async()=>null,stage='',about='',project=async()=>null}={}) {
+    const tool=Object.hasOwn(tools,name)?tools[name]:null, a=object(args);
+    if (!tool) return {kind:'unknown',tool:String(name||'').slice(0,80)};
+    const strange=tool.known?Object.keys(a).filter(k=>!tool.known.includes(k) && !everywhere.includes(k)):[];
+    const from=file=>origin(file,source), exported=['blender','unreal'].filter(k=>a[k]===true || tool.exports && a[k]===undefined).concat(a.glb===true?['glb']:[]);
+    const base=filled({adds:!strange.length && (tool.adds || tool.nothing),nothing:tool.nothing && !strange.length,strange:strange.length>0,
+      exports:exported,gpu:tool.gpu && (a.device==='cpu'?'':a.device==='cuda'?'yes':'maybe'),
+      steps:count(a.steps),device:typeof a.device==='string' && a.device});
+    const told=async()=>{
+      if (name==='kimodo_generate') {
+        const range=a.replaceRange && object(a.replaceRange), made=make(a);
+        if (!range) return {kind:made.different?'several':'make',about,...made};
+        const {parts,seconds:_,...rest}=made;
+        return {kind:'redo',...rest,start:Math.round(range.startFrame/3)/10,end:Math.round(range.endFrame/3)/10,
+          part:range.bodyPart!=='fullbody' && range.bodyPart,from:await from(range.source)};
+      }
+      if (name==='kimodo_score') return {kind:'compare',motions:list(a.motions).length,text:typeof a.text==='string'?[a.text]:[]};
+      if (name==='kimodo_convert') return {kind:'convert',to:a.to,motions:1+list(a.clips).length+list(a.others).length,from:await from(a.source)};
+      if (name==='kimodo_review') {
+        const video=/\.(?:mp4|mov|webm|mkv|avi)$/i.test(String(a.source||'')), film=!a.viewOnly && !(list(a.views).length || a.problems===true) || a.film===true;
+        const start=Number.isFinite(a.start) && a.start>0?a.start:0, origin=await from(a.source), end=amount(a.seconds) && Math.min(start+a.seconds,origin.seconds||Infinity);
+        // The whole take needs no span.
+        const span=!video && film && end && (start>0 || end<(origin.seconds??Infinity));
+        return {kind:video?'video':a.viewOnly===true?'view':film?'film':'pictures',...(span?{start:Math.round(start*10)/10,end:Math.round(end*10)/10}:{}),from:origin};
+      }
+      if (name==='motion_compose') {
+        const clips=list(a.clips).map(object), only=clips.length===1 && clips[0], origins=await Promise.all([...new Set(clips.map(c=>c.source))].slice(0,1).map(from));
+        const whole=only && ['startFrame','endFrame','speed','repeat'].every(k=>only[k]===undefined);
+        const changes=['repair','lockFeet','repairScene','repairSeams','repairBiomechanics','loopMode','timeMap'].some(k=>given(a[k])) || list(a.targets).length>0;
+        const length=seconds(a.expectedFrames) || whole && !a.loopMode && origins[0]?.seconds;
+        return {kind:clips.length>1?'join':a.timeMap || only && only.speed!==undefined && !changes?'speed':stage==='repair'?'repair':whole && !changes?'export':'edit',
+          motions:clips.length>1 && clips.length,seconds:length,open:!length,from:origins[0]};
+      }
+      if (name==='motion_loop') return {kind:'loop',from:await from(a.source)};
+      if (name==='motion_keyframe') {
+        const on=a.base?object(a.base).source:a.continues?object(a.continues).source:undefined, length=seconds(a.frames);
+        return {kind:a.base?'change':a.continues?'continue':'poses',poses:list(a.poses).length,seconds:length,open:!length && !a.base,draft:a.draft===true,from:on && await from(on)};
+      }
+      if (name==='motion_scene') return {kind:'scene',people:Object.keys(object(a.performers)).length,seconds:seconds(a.frames)};
+      if (name==='motion_fit') {
+        const kits=list(a.kits), kindOf=preset=>Object.keys(things).find(k=>things[k].includes(preset))||'other';
+        return {kind:'fit',things:kits.length,which:[...new Set(kits.map(k=>kindOf(k?.preset)))],draft:a.draft===true,
+          from:a.source?await from(a.source):filled({example:a.example && nameOf(a.example),poses:!a.example})};
+      }
+      if (name==='motion_perform') return {kind:'perform',changes:performance.filter(k=>given(a[k])),from:await from(a.source)};
+      if (name==='motion_follow') return {kind:'follow',draft:a.effort==='draft',from:{file:nameOf(a.source)}};
+      if (name==='motion_analyze') return {kind:'check',motions:1,from:await from(a.source)};
+      if (name==='motion_audition') return {kind:'check',motions:list(a.motions).length};
+      if (name==='motion_listen') return {kind:'listen',from:{file:nameOf(a.source)}};
+      if (name==='motion_asset_inspect') return {kind:'inspect',from:{file:nameOf(a.source)}};
+      if (name==='motion_asset_import') return {kind:'import',from:{file:nameOf(a.source)}};
+      if (name==='motion_asset_ue') return {kind:'unreal'};
+      if (name==='motion_editor_inspect') return {kind:'project',project:nameOf(a.project)};
+      if (name==='motion_editor_import' || name==='motion_editor_playback') {
+        const program=(await project(a.project).catch(()=>null))?.engine;
+        return {kind:name==='motion_editor_playback'?'set':a.verifyOnlyId?'verify':'add',project:nameOf(a.project),
+          program:['ue','godot','blender'].includes(program) && program,items:list(a.actions).length,from:name==='motion_editor_import' && !a.verifyOnlyId && await from(a.source)};
+      }
+      return {kind:{kimodo_info:'state',kimodo_status:'state',kimodo_cancel:'stop'}[name]||'advice'};
+    };
+    return {...base,...filled(await told()),tool:name};
+  }
+  return Object.freeze({facts,tools});
+})();
+
 // The motion brief: what a take must show, which step comes next and when it is done.
 // Planning is read-only. The first authorized submit pins a sanitized brief. Later steps spend one immutable slot each
 // (HyperLinkTickets keeps that journal). No secrets, paths outside validated job masters, query strings or prompts.
@@ -42589,7 +42743,7 @@ const RuyiMotionBrief=(()=>{
     if (has('motion_listen')) out.sound='motion_listen reads beats, accents and pauses of a WAV and how strongly given words are said. Put its beats into tempo and its words into speech of motion_keyframe.';
     return Object.keys(out).length?{more:out}:{};
   }
-  function create({dir,ctx,module,studio,read,qualityLimits,search,auditionFields,tools}) {
+  function create({dir,ctx,module,studio,read,qualityLimits,search,auditionFields,tools,offline}) {
     const {schema,sha,delivered}=HyperLinkReceipts, {resolveRef}=HyperLinkTimeline;
     const book=HyperLinkTickets.book({dir,ctx,studio,module,read,counters:Object.keys(intent.maxima),maxSteps,
       spec:plan=>plan.intent,maxima:plan=>plan.intent.actions?RuyiMotionSet.maxima:intent.maxima,budget:plan=>plan.intent.budget,
@@ -43252,7 +43406,8 @@ const RuyiMotionBrief=(()=>{
       if (staged && !sequence.accepts(spec,input.segments,sha))
         return invalid('Supply the exact English text used for planning in every phase that has its own.');
       const text=staged?input.segments.map(s=>s.text):tool==='kimodo_generate'?input.segments?.[0]?.text:undefined;
-      const refused=refusal(spec,tool);
+      // offline: the step is only worked out for the card, and the engine is not running. The call itself asks its tools.
+      const refused=offline?null:refusal(spec,tool);
       if (refused) return refused.code?refused:invalid(refused);
       if (tool==='kimodo_generate' && !staged && (typeof text!=='string' || !text.trim() || text.length>420 ||
           spec.promptHash && sha(text.trim())!==spec.promptHash)) return invalid('Supply the exact English prompt used for planning.');
@@ -43263,7 +43418,9 @@ const RuyiMotionBrief=(()=>{
       const {rlinkBrief,...required}=action.arguments;
       const wrong=book.mismatch(required,input||{},planned.expanded,intent.optionKeys);
       if (wrong) return wrong;
-      return book.claim({state,ticket,tool,expanded:planned.expanded,cost:planned.cost,plan:fresh=>decide(id,fresh,text)});
+      // The card names the kind of motion with the word of the plan.
+      const about=[spec.purpose,spec.activity].find(word=>word && word!=='general')||'';
+      return {...book.claim({state,ticket,tool,expanded:planned.expanded,cost:planned.cost,plan:fresh=>decide(id,fresh,text)}),stage:planned.output.stage,about};
     }
     async function prepare(tool,input,ticket) {
       const {returnNext,...authorization}=ticket?.returnNext===true?ticket:{};
@@ -44040,6 +44197,39 @@ Object.assign(RuyiHyperLink, (() => {
     try { return await answerCall(client, bridge, input, ctx); }
     finally { client.submitting--; if (client._abandoned?.size) void endWhenFree(client, module); }
   }
+  // What a call would really make, for the card that asks the user first (07 requestNativePermission). Nothing is started,
+  // sent or spent here, and the component need not run. {job}: facts without a sentence, the page has the words. {refused}:
+  // a step of a plan that is no longer valid, so nobody has to be asked. {digest}: goes along with the yes, and the call
+  // sends only what stood on the card. release() has to be called once the user has answered: until then the plan is kept.
+  async function describe(bridge, input, ctx) {
+    const found = moduleFor(bridge?.serverId, ctx?.config), module = found?.module, entry = module?.card && entryFor(module, ctx.config, ctx), name = bridge?.toolName;
+    if (!entry || !toolOf(module, name, {component:found.component})) return null;
+    const {rlinkWait, rlinkBrief, ...requested} = input && typeof input === 'object' ? input : {};
+    const studio = studioOf(module, entry), tools = connected({module,entry}) || undefined, planned = rlinkBrief !== undefined;
+    let args = requested, stage = '', about = '', dir = '';
+    if (enabled(ctx.config) && ctx.session) dir = await (planned ? project(ctx) : existingProject(ctx)).catch(() => '');
+    // Whatever else is wrong with a step is told by the call.
+    const release = planned ? HyperLinkTickets.hold(rlinkBrief?.id) : () => {};
+    try {
+      if (planned) {
+        if (!dir || ctx.restricted || !module.brief?.tools.has(name)) { release(); return null; }
+        const step = await module.brief.open({dir,ctx,studio,read:studio.read,tools,offline:!tools}).submission(name,args,rlinkBrief);
+        if (!step.ok) { release(); return {refused:step}; }
+        ({expanded:args,stage='',about=''} = step);
+      }
+      const source = async file => {
+        const id = dir && typeof file === 'string' && /^jobs[\\/]([a-f0-9]{32})[\\/]/.exec(file)?.[1];
+        return id ? {id, rows:(await Promise.all(['',...(module.suffixes||[])].map(async suffix => studio.read(dir, await studio.runOf(dir,id,suffix)+'.json').catch(() => null)))).filter(delivered)} : null;
+      };
+      return {job:{...await module.card(name, args, {source,stage,about,entry}),...(planned?{planned}:{})}, digest:agreedOn(args), release};
+    } catch { release(); return null; }
+  }
+  const agreedOn = args => short(HyperLinkTickets.stable(args));
+  // The records of a project that has some. Asking what a call would make must not begin a history.
+  async function existingProject(ctx) {
+    const dir = path.join(paths.data, 'hyperlink', sha(await fsp.realpath(ctx.projectDir || ctx.workingDir || ctx.session.cwd)));
+    return (await fsp.lstat(dir)).isDirectory() ? dir : '';
+  }
   async function answerCall(client, bridge, input, ctx) {
     const name = bridge.toolName, signal = ctx?.signal, server = bridge.serverId;
     const found = moduleFor(server, ctx?.config), module = found?.module;
@@ -44058,6 +44248,8 @@ Object.assign(RuyiHyperLink, (() => {
     if (!entry || !mcpToolAllowed(entry, name)) return problem('disabled', 'Toolbox component or tool disabled.');
     const { rlinkWait, rlinkBrief, ...requested } = input || {};
     let args=requested,managed;
+    const differs = value => !!ctx?.agreed?.digest && ctx.agreed.digest !== agreedOn(value) && problem('changed', 'What this call would make now is not what the user agreed to. Nothing was sent. Look at the plan again, then ask again.');
+    if (rlinkBrief === undefined && differs(args)) return differs(args);
     const toolRow = tool => toolOf(module, tool, {component:found.component,tools:client.tools});
     const {statusTool,cancelTool} = module, role = toolRow(name)?.role, submits = role === 'submit';
     const studio = studioOf(module, entry), launch = launchIdentity(entry), {identity} = studio;
@@ -44215,6 +44407,7 @@ Object.assign(RuyiHyperLink, (() => {
       } catch { return problem('brief','Brief evidence unavailable. No work submitted.'); }
       if (!managed.ok) return managed;
       args=managed.expanded;
+      if (differs(args)) return differs(args);
     }
     const minted = !!keyName && args[keyName] === undefined;
     if (minted) args[keyName] = crypto.randomBytes(16).toString('hex');
@@ -45072,7 +45265,7 @@ Object.assign(RuyiHyperLink, (() => {
     const fits=works=>row=>!works?.cut?.includes(row.run);
     return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
-  return { contract: RuyiHyperLinkModules.contract, call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
+  return { contract: RuyiHyperLinkModules.contract, call, describe, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
 })());
 
@@ -46348,6 +46541,7 @@ const RuyiMotionModule=core=>{
     enrich(rlink,row,link,result) { if (row.seams?.length && Array.isArray(link?.seams)) rlink.seams=joins(row.seams,link,result.result); },
     refused:result=>result?.ok===false && result.code==='motion.refused' && result.executed===false,
     recovery:part=>part?' and scope:"masters".':', or add scope:"masters" to deliver only the motion again, under a new ref.',
+    card:(name,args,{entry,...about})=>RuyiMotionCard.facts(name,args,{...about,project:alias=>editorProject(entry,alias)}),
     direct,offer,guides,actions,detail,summary,observe,concise:library.concise,drafts:{dialogue:library.dialogue},
     brief:{tools:new Set(Object.keys(tools).filter(name=>tools[name].brief)),ready:client=>client.tools.some(t=>t.name==='motion_audition'),open:openBrief,
       needs:'Use an accessible Motion 2 session with protected submissions and status access.',stale:'Cannot establish a fresh durable motion job. No work submitted.'},
