@@ -210,9 +210,9 @@ top bar and the left rail are shared by both views, while the middle and the rig
   A single thread can be changed from its own permission chip without affecting others.
 - **The power button, "Stop the steward"**: halts the steward's own polling and in-flight turns (threads already
   running carry on); once stopped, the same button reads "Wake the steward".
-- **The gear**: Settings, Help (user manual, administrator manual, reopen the setup guide, view logs), keyboard
-  shortcuts, dark / light theme, interface (simple / pro), the capability matrix, and, last, the destructive
-  "Clean up history".
+- **The gear**: Settings, Help (user manual, administrator manual, reopen the setup guide, view logs, open data folder), keyboard
+  shortcuts, dark / light theme, interface (simple / pro), the capability matrix, and, below a line, "Thread actions" and the
+  destructive "Clean up history".
 
 ### Left rail: the thread list (shared)
 
@@ -274,11 +274,11 @@ The seven tabs on the right:
 - **Changes**: reversible file edits grouped by turn; undo one at a time or roll back a whole turn.
 - **Memory**: workbench memory (section 6).
 - **Workflows**: run summaries, pending approvals and issues. Expand details for member tasks, logs and handled items, or launch a template. The **Crew** tab in the middle shows the collaboration canvas.
-- **Usage**: token consumption and cost for the current turn.
+- **Usage**: tokens and cost for today, this week, this month or all time (section 6).
 - **Activity**: a filterable timeline of everything the AI did; click a row for the full record.
 
-Simple mode emphasizes files, artifacts, changes, and progress with plain-language labels. Pro mode adds richer
-status and configuration, while low-level terminal, desktop, MCP, search, and read operations remain model tools
+Simple mode emphasizes files, artifacts, changes, and progress with plain-language labels. Expert mode shows fuller
+status and details in the conversation and the right pane; the settings are the same in both modes. In both, low-level terminal, desktop, MCP, search, and read operations remain model tools
 governed by permissions rather than manual runners. Connector management lives in Settings → Tools &
 integrations → Integrations and MCP; diagnostics and raw logs live in Settings → System → Diagnostics, and data,
 storage use, clean-up and performance in Settings → System → Storage & data.
