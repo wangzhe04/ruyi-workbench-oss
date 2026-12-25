@@ -156,3 +156,11 @@ test('each language file says every key once, and each code of a failed test has
     for (const [, name] of codes.matchAll(/'provider\.test_\w+': '(\w+)'/g)) assert.ok(keys.includes('provider.testError.' + name), locale + ' ' + name);
   }
 });
+
+test('the card of a service puts the button of the settings beside the other next steps', () => {
+  const page = fs.readFileSync(path.join(app, 'public/js/provider-settings.js'), 'utf8');
+  const steps = new Function('$', 'state', 'connections', 'failureActions', 'networkSettingButtons', 'switchSettingsTab', 'testProvider', 'markProvidersDirty',
+    `${functionBlock(page, 'nextSteps')}\nreturn nextSteps;`)(() => ({ children: [{ dataset: { providerId: 'corp' } }] }), { providersDraft: [] }, new WeakMap(),
+    () => ['copy for IT'], payload => (payload.setting ? ['button ' + payload.setting] : []), () => {}, () => {}, () => {});
+  assert.deepEqual(steps({ id: 'corp' }, { setting: 'networkProxyMode' }, ''), ['button networkProxyMode', 'copy for IT']);
+});
