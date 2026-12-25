@@ -49,7 +49,7 @@ const AFTER_STORED_RE = /"type":"(?:assistant_delta|thinking_delta|tool_use)"/;
 // 一句话没有变成回合（155 §3.2 第 4 条）：没被收下、人撤回了、或者没等到回话。为它先画的那一行与那只壳撤掉（undo），话与附件还给【那条线程】的草稿，
 // 不看屏幕上此刻是谁。typed = 他打的字，一定还；按钮替他说的话（重试、模板）只还进空着的框，不混进他正写的那份。
 function unsentWords({ t, toast, words, threadId, title, message, files, key, here, undo, turnSeq, api, halted, renew, unknown, replaced }) {
-  const read = () => api('/api/sessions/' + threadId);
+  const read = () => api('/api/sessions/' + threadId + '?view=transcript');
   const end = async execution => {
     const receipt = await api('/api/stop', { method: 'POST', body: JSON.stringify({ sessionId: threadId, expectedExecution: execution }) });
     const ended = receipt?.ok === true && (receipt.stopped === true || receipt.queuedStopped === true);
@@ -781,7 +781,7 @@ export function createChatStreamRuntime(deps = {}) {
       const r = await api(endpoint, { method: 'POST', body: JSON.stringify({ sessionId: sid }) });
       if (!r || !r.ok) { toast(t("toast.compactFail", { p1: apiErrText(r && r.error) || t('common.unknownError') }), 'err'); return; }
       if (state.currentSession?.id === sid) {
-        const s = await api(`/api/sessions/${sid}`);
+        const s = await api(`/api/sessions/${sid}?view=transcript`);
         // await 期间可能已切走:再判一次,别用被压缩那条覆盖当前打开的会话。
         if (state.currentSession?.id === sid) { state.currentSession = s.session; noteDisplayTitle(sid, s.displayTitle); renderCurrentSession(); }
       }
@@ -1478,7 +1478,7 @@ export function createChatStreamRuntime(deps = {}) {
           const turn = activeTurns.get(streamSessionId);
           const merged = Number.isInteger(evt.messagesFrom) ? spliceSessionDelta(turn?.knownPrefix, evt) : evt;
           if (merged) { state.currentSession = merged.session; rememberMessagesStamp(merged.session.messages, merged.messagesStamp); renderSessions(); }
-          else api(`/api/sessions/${streamSessionId}`).then(p => {
+          else api(`/api/sessions/${streamSessionId}?view=transcript`).then(p => {
             if (p?.session && state.currentSession?.id === streamSessionId && activeTurns.get(streamSessionId) === turn) { state.currentSession = p.session; renderSessions(); }
           }).catch(() => {});
         }
@@ -2081,12 +2081,12 @@ export function knownMessagesFor(base) {
   if (!stamp || !stamp.startsWith(`m1.${messages.length}.`)) return null;
   return { count: messages.length, stamp };
 }
-// 回合收尾该发哪一发:能增量就带参数,否则就是修前那条无参路径(逐字不变)。
+// 回合收尾该发哪一发:能增量就带参数,否则整份。两发都不要给模型的那份历史(页面从不读它)。
 export function sessionRefetchPath(sessionId, base) {
-  const path = `/api/sessions/${sessionId}`;
+  const path = `/api/sessions/${sessionId}?view=transcript`;
   const known = knownMessagesFor(base);
   if (!known) return path;
-  return `${path}?fromIndex=${known.count}&prefixStamp=${encodeURIComponent(known.stamp)}`;
+  return `/api/sessions/${sessionId}?fromIndex=${known.count}&prefixStamp=${encodeURIComponent(known.stamp)}&view=transcript`;
 }
 // 把增量回包拼回与全量同形的信封:session.messages = 手上前 N 条 + 尾巴(新数组,不动任何人手里的旧数组),
 // 去掉 messagesFrom / messageCount / messagesStamp 三个增量专用键(新戳记到新数组上,下次还能接着增量)。
@@ -2101,11 +2101,13 @@ export function spliceSessionDelta(prefix, payload) {
   rememberMessagesStamp(messages, messagesStamp);
   return { ...envelope, session: { ...payload.session, messages } };
 }
-// 回合收尾(与失败/中止路径)取会话:返回与无参 GET 同形的信封(增量时 session 上没有 providerHistory —— 前端从不读它)。
+// 回合收尾(与失败/中止路径)取会话:返回与无参 GET 同形的信封(session 上没有 providerHistory —— 前端从不读它)。
+// 整份回来时也带着前缀戳:记下它,下一句话就只要新的几条。
 export function fetchSessionAfterTurn(api, sessionId, base) {
-  const fullPath = `/api/sessions/${sessionId}`;
+  const fullPath = `/api/sessions/${sessionId}?view=transcript`;
   const path = sessionRefetchPath(sessionId, base);
-  if (path === fullPath) return api(fullPath);
+  const whole = payload => { if (payload && !Number.isInteger(payload.messagesFrom)) rememberMessagesStamp(payload.session?.messages, payload.messagesStamp); return payload; };
+  if (path === fullPath) return api(fullPath).then(whole);
   const prefix = base.messages;   // 请求发出这一刻的那一个数组;回包时它的长度必须还是 N(见 spliceSessionDelta)
-  return api(path).then(payload => spliceSessionDelta(prefix, payload) || api(fullPath));
+  return api(path).then(payload => (spliceSessionDelta(prefix, whole(payload)) || api(fullPath).then(whole)));
 }

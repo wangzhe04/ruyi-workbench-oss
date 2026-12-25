@@ -1191,7 +1191,7 @@ try {
     `U6 「看全文」走的是与抽屉同一个入口 openClassicWindow(sessionId)，带的是那条线程的 id（实测 ${JSON.stringify(classicOpens)}）`);
   ok(Array.isArray(deliverA.calls) && deliverA.calls.length === 2
     && deliverA.calls[0].indexOf('/api/sessions/steward?since=') === 0
-    && deliverA.calls[1] === '/api/sessions/' + DELIVER_THREAD,
+    && deliverA.calls[1] === '/api/sessions/' + DELIVER_THREAD + '?view=transcript',
     `U7 取原文是【懒】的：两条管家回复只发了一发信封请求（收件箱那条），且走既有的 GET /api/sessions/<id>（实测 ${JSON.stringify(deliverA.calls)}）`);
   ok(deliverShot.whyMarkup === 0,
     `U8 ※ 浮层仍然零 h1/h2/strong/li —— 交付卡进了 markdown，机器回执没有（实测 ${deliverShot.whyMarkup}）`);
@@ -1452,7 +1452,7 @@ try {
       api: async url => {
         window.__ruyiThreadCalls.push(String(url));
         const path = String(url).split('?')[0];
-        if (path === '/api/sessions/steward') return history;
+        if (path === '/api/sessions/steward?view=transcript') return history;
         const id = path.replace('/api/sessions/', '');
         return envelopes[id] || null;
       },
@@ -1560,8 +1560,8 @@ try {
   // 历史 1 发 ＋ A 的三个回合各 1 发 ＋ B 的一个回合 1 发 = 5 发，与本刀之前一模一样。
   ok(Array.isArray(threadRun.calls) && threadRun.calls.length === 5
     && threadRun.calls[0].indexOf('/api/sessions/steward?since=') === 0
-    && threadRun.calls.filter(url => url === '/api/sessions/' + THREAD_A).length === 3
-    && threadRun.calls.filter(url => url === '/api/sessions/' + THREAD_B).length === 1,
+    && threadRun.calls.filter(url => url === '/api/sessions/' + THREAD_A + '?view=transcript').length === 3
+    && threadRun.calls.filter(url => url === '/api/sessions/' + THREAD_B + '?view=transcript').length === 1,
     `V9 卡头零新增请求：它与同一行的交付原文 await 同一个被缓存的 promise（实测 ${JSON.stringify(threadRun.calls)}）`);
 
   // ─── X F2 频道条 → 121-K4-3 整段退役（34 号文 §2.4／§12 末条）─────────────────────────────
@@ -1895,7 +1895,7 @@ try {
         const route = String(url).split('?')[0];
         window.__ruyiV1Calls.push(route);
         if (route === '/api/steward/visit') return { ok: true, newVisit: false, pending: [], visit: { startedAt: '2000-01-01T00:00:00.000Z' } };
-        if (route === '/api/sessions/steward') return history;
+        if (route === '/api/sessions/steward?view=transcript') return history;
         if (route === '/api/steward/act') return { ok: true }; // 真信封:顶层 ok(13q stewardRunAct);652802e 起前端按它认回执
         return envelopes[route.replace('/api/sessions/', '')] || null;
       },
@@ -1942,8 +1942,8 @@ try {
   ok(Boolean(vInRow) && vInRow.deliverables === 1 && Boolean(vAskRow) && vAskRow.deliverables === 0,
     `AA3 ③ 的边界：交付卡【没有】跟着放出来 —— 收件箱那一行有（${vInRow && vInRow.deliverables}），刚开的线程那一行没有（${vAskRow && vAskRow.deliverables}），它这一回合还没有任何交付`);
   ok(Array.isArray(vRun.calls) && vRun.calls.length === 4
-    && vRun.calls.filter(url => url === '/api/sessions/' + V_ASK).length === 1
-    && vRun.calls.filter(url => url === '/api/sessions/' + V_IN).length === 1,
+    && vRun.calls.filter(url => url === '/api/sessions/' + V_ASK + '?view=transcript').length === 1
+    && vRun.calls.filter(url => url === '/api/sessions/' + V_IN + '?view=transcript').length === 1,
     `AA4 ③ 的代价是【一条线程一发信封】（卡头要线程名与药丸），交付卡与卡头 await 同一个被缓存的 promise 所以零新增（实测 ${JSON.stringify(vRun.calls)}）`);
   ok(Boolean(vInRow) && vInRow.fulls.length === 1 && vInRow.fulls[0] === zh['stewardShell.chat.deliverableFull']
     && vInRow.fulls[0] !== zh['stewardShell.drawer.fullText'],
@@ -2055,7 +2055,7 @@ try {
         const route = String(url).split('?')[0];
         calls.push(String(url));
         if (route === '/api/steward/visit') return { ok: true, newVisit: false, pending: [], visit: { startedAt: ${JSON.stringify(AB_VISIT_AT)} } };
-        if (route === '/api/sessions/steward') {
+        if (route === '/api/sessions/steward?view=transcript') {
           // 13d:325 的 ?since= 语义：Date.parse(createdAt) > sinceMs，**严格大于**。
           const m = /[?&]since=([^&]*)/.exec(String(url));
           const sinceMs = m ? Date.parse(decodeURIComponent(m[1])) : NaN;
@@ -2187,7 +2187,7 @@ try {
       api: async url => {
         const route = String(url).split('?')[0];
         if (route === '/api/steward/visit') return { ok: true, newVisit: false, pending: [], visit: { startedAt: '2000-01-01T00:00:00.000Z' } };
-        if (route === '/api/sessions/steward') return { session: { messages: ${JSON.stringify(AC_MESSAGES)} } };
+        if (route === '/api/sessions/steward?view=transcript') return { session: { messages: ${JSON.stringify(AC_MESSAGES)} } };
         return null;
       },
       state: { config: { stewardEnabledV1: true } },

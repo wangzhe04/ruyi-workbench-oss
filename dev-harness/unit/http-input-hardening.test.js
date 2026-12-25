@@ -261,8 +261,7 @@ test('[L2] NDJSON 流壳:收尾后的迟到事件不写、res 挂 error 监听(s
   for (const [file, fn] of [['10-context-governance.js', 'streamChat'], ['13h-steward-runner.js', 'handleStewardRunnerApiRoutes']]) {
     const block = functionBlock(readSrc(file), fn);
     assert.ok(block.length > 200, `切到 ${fn}`);
-    const guards = block.match(/if \(res\.writableEnded \|\| res\.destroyed\) return;/g) || [];
-    assert.ok(guards.length >= 2, `${fn}:flushDeltas 与 writeEvent 都先判流已收尾(实 ${guards.length})`);
+    assert.ok(block.includes('= createTurnEventWriter(res, '), `${fn}:写事件只走共用的那一个(收尾后不写由 unit/turn-event-writer.test.js 钉)`);
     assert.match(block, /res\.on\('error', \(\) => \{\}\)/, `${fn}:res 上挂 error 监听`);
   }
 });

@@ -5587,17 +5587,20 @@ async function scheduleAgentWakesAtBoot() {
   } catch { return 0; }
 }
 
-// HTTP 壳:只做「解析 body / 起流 / 构造 sink / 调核心 / 收尾 res.end」。回合语义全在 runSessionTurn 里。
-async function streamChat(req, res) {
-  const body = await readJsonBody(req);
-  // 带了 sessionId 却不是合法 id(`foo.bar`、数字、对象…)= 客户端以为在续一条会话:回 400,不再静默新建一条
-  // (前端只发服务端给过的 sess_* / steward)。没带(或空串)才是「开新会话」;合法但不存在的 id 仍按原语义
-  // 新建(会话文件损坏被隔离后的兜底,见 runSessionTurn)。
-  if (body.sessionId != null && body.sessionId !== '' && !(typeof body.sessionId === 'string' && safeSessionId(body.sessionId))) {
-    return send(res, apiSessionIdInvalid());
-  }
-  // D1:assistant_delta/thinking_delta 高频小事件合批(50ms 窗口),减前端重渲染 60-80%;边界事件立即 flush 保顺序
-  let deltaBuffer = []; let flushTimer = null;
+// The stream of a turn to the page, one for a thread and for the steward (13h). The first piece of a stretch of text, or of
+// thought, goes out at once: that is the moment a person waits for. What follows is collected for 50 ms (D1: 60 to 80 percent
+// fewer drawings). Every other event sends what is collected first, so the order stays.
+function createTurnEventWriter(res, threadId = () => '') {
+  const askedAt = Date.now();
+  let deltaBuffer = []; let flushTimer = null; let stretch = ''; let saidFirstWord = false;
+  const write = evt => {
+    // 流已收尾(res.end 之后)的迟到事件直接丢:write-after-end 的 ERR_STREAM_WRITE_AFTER_END 是【异步】
+    // 'error' 事件,try/catch 接不住,没有监听者就是 uncaughtException → 整个服务退出。
+    if (res.writableEnded || res.destroyed) return;
+    try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
+    // The one number a person feels: from the request to the first word of the answer (dev-harness/speed-moments.js reads it).
+    if (evt && evt.type === 'assistant_delta' && !saidFirstWord) { saidFirstWord = true; logEvent({ kind: 'turn_first_word', sessionId: threadId(), ms: Date.now() - askedAt }); }
+  };
   const flushDeltas = () => {
     if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
     if (!deltaBuffer.length) return;
@@ -5608,23 +5611,34 @@ async function streamChat(req, res) {
       else merged.push({ ...d });
     }
     deltaBuffer = [];
-    // 流已收尾(res.end 之后)的迟到事件直接丢:write-after-end 的 ERR_STREAM_WRITE_AFTER_END 是【异步】
-    // 'error' 事件,try/catch 接不住,没有监听者就是 uncaughtException → 整个服务退出。
-    if (res.writableEnded || res.destroyed) return;
-    for (const evt of merged) {
-      try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
-    }
+    for (const evt of merged) write(evt);
   };
   const writeEvent = evt => {
     if (evt && (evt.type === 'assistant_delta' || evt.type === 'thinking_delta')) {
-      deltaBuffer.push(evt);
-      if (!flushTimer) flushTimer = setTimeout(flushDeltas, 50);
+      if (stretch === evt.type) {
+        deltaBuffer.push(evt);
+        if (!flushTimer) flushTimer = setTimeout(flushDeltas, 50);
+        return;
+      }
+      flushDeltas(); stretch = evt.type; write(evt);
       return;
     }
-    flushDeltas();  // D1:边界事件先 flush 积压 delta,保顺序
-    if (res.writableEnded || res.destroyed) return;   // 迟到事件(见 flushDeltas)
-    try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
+    flushDeltas(); stretch = '';
+    write(evt);
   };
+  return { writeEvent, flushDeltas };
+}
+
+// HTTP 壳:只做「解析 body / 起流 / 构造 sink / 调核心 / 收尾 res.end」。回合语义全在 runSessionTurn 里。
+async function streamChat(req, res) {
+  const body = await readJsonBody(req);
+  // 带了 sessionId 却不是合法 id(`foo.bar`、数字、对象…)= 客户端以为在续一条会话:回 400,不再静默新建一条
+  // (前端只发服务端给过的 sess_* / steward)。没带(或空串)才是「开新会话」;合法但不存在的 id 仍按原语义
+  // 新建(会话文件损坏被隔离后的兜底,见 runSessionTurn)。
+  if (body.sessionId != null && body.sessionId !== '' && !(typeof body.sessionId === 'string' && safeSessionId(body.sessionId))) {
+    return send(res, apiSessionIdInvalid());
+  }
+  const { writeEvent, flushDeltas } = createTurnEventWriter(res, () => displayScope || safeSessionId(body.sessionId) || '');
   // This is a user-facing HTTP copy only. The engine's events, stored messages and
   // provider history keep their opaque references. Bind new sessions from the host's
   // session frame, never from a model/subagent-supplied scope identifier.

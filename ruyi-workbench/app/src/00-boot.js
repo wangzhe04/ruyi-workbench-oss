@@ -575,7 +575,7 @@ function json(data, status = 200, headers = {}) {
   return {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
-    body: JSON.stringify(normalizeApiErrorPayload(data), null, 2),
+    body: JSON.stringify(normalizeApiErrorPayload(data)),   // no indentation: a long thread is a third smaller, and nobody reads these bytes by eye
   };
 }
 

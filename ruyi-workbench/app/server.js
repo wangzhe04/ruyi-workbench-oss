@@ -575,7 +575,7 @@ function json(data, status = 200, headers = {}) {
   return {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
-    body: JSON.stringify(normalizeApiErrorPayload(data), null, 2),
+    body: JSON.stringify(normalizeApiErrorPayload(data)),   // no indentation: a long thread is a third smaller, and nobody reads these bytes by eye
   };
 }
 
@@ -92514,17 +92514,20 @@ async function scheduleAgentWakesAtBoot() {
   } catch { return 0; }
 }
 
-// HTTP 壳:只做「解析 body / 起流 / 构造 sink / 调核心 / 收尾 res.end」。回合语义全在 runSessionTurn 里。
-async function streamChat(req, res) {
-  const body = await readJsonBody(req);
-  // 带了 sessionId 却不是合法 id(`foo.bar`、数字、对象…)= 客户端以为在续一条会话:回 400,不再静默新建一条
-  // (前端只发服务端给过的 sess_* / steward)。没带(或空串)才是「开新会话」;合法但不存在的 id 仍按原语义
-  // 新建(会话文件损坏被隔离后的兜底,见 runSessionTurn)。
-  if (body.sessionId != null && body.sessionId !== '' && !(typeof body.sessionId === 'string' && safeSessionId(body.sessionId))) {
-    return send(res, apiSessionIdInvalid());
-  }
-  // D1:assistant_delta/thinking_delta 高频小事件合批(50ms 窗口),减前端重渲染 60-80%;边界事件立即 flush 保顺序
-  let deltaBuffer = []; let flushTimer = null;
+// The stream of a turn to the page, one for a thread and for the steward (13h). The first piece of a stretch of text, or of
+// thought, goes out at once: that is the moment a person waits for. What follows is collected for 50 ms (D1: 60 to 80 percent
+// fewer drawings). Every other event sends what is collected first, so the order stays.
+function createTurnEventWriter(res, threadId = () => '') {
+  const askedAt = Date.now();
+  let deltaBuffer = []; let flushTimer = null; let stretch = ''; let saidFirstWord = false;
+  const write = evt => {
+    // 流已收尾(res.end 之后)的迟到事件直接丢:write-after-end 的 ERR_STREAM_WRITE_AFTER_END 是【异步】
+    // 'error' 事件,try/catch 接不住,没有监听者就是 uncaughtException → 整个服务退出。
+    if (res.writableEnded || res.destroyed) return;
+    try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
+    // The one number a person feels: from the request to the first word of the answer (dev-harness/speed-moments.js reads it).
+    if (evt && evt.type === 'assistant_delta' && !saidFirstWord) { saidFirstWord = true; logEvent({ kind: 'turn_first_word', sessionId: threadId(), ms: Date.now() - askedAt }); }
+  };
   const flushDeltas = () => {
     if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
     if (!deltaBuffer.length) return;
@@ -92535,23 +92538,34 @@ async function streamChat(req, res) {
       else merged.push({ ...d });
     }
     deltaBuffer = [];
-    // 流已收尾(res.end 之后)的迟到事件直接丢:write-after-end 的 ERR_STREAM_WRITE_AFTER_END 是【异步】
-    // 'error' 事件,try/catch 接不住,没有监听者就是 uncaughtException → 整个服务退出。
-    if (res.writableEnded || res.destroyed) return;
-    for (const evt of merged) {
-      try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
-    }
+    for (const evt of merged) write(evt);
   };
   const writeEvent = evt => {
     if (evt && (evt.type === 'assistant_delta' || evt.type === 'thinking_delta')) {
-      deltaBuffer.push(evt);
-      if (!flushTimer) flushTimer = setTimeout(flushDeltas, 50);
+      if (stretch === evt.type) {
+        deltaBuffer.push(evt);
+        if (!flushTimer) flushTimer = setTimeout(flushDeltas, 50);
+        return;
+      }
+      flushDeltas(); stretch = evt.type; write(evt);
       return;
     }
-    flushDeltas();  // D1:边界事件先 flush 积压 delta,保顺序
-    if (res.writableEnded || res.destroyed) return;   // 迟到事件(见 flushDeltas)
-    try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
+    flushDeltas(); stretch = '';
+    write(evt);
   };
+  return { writeEvent, flushDeltas };
+}
+
+// HTTP 壳:只做「解析 body / 起流 / 构造 sink / 调核心 / 收尾 res.end」。回合语义全在 runSessionTurn 里。
+async function streamChat(req, res) {
+  const body = await readJsonBody(req);
+  // 带了 sessionId 却不是合法 id(`foo.bar`、数字、对象…)= 客户端以为在续一条会话:回 400,不再静默新建一条
+  // (前端只发服务端给过的 sess_* / steward)。没带(或空串)才是「开新会话」;合法但不存在的 id 仍按原语义
+  // 新建(会话文件损坏被隔离后的兜底,见 runSessionTurn)。
+  if (body.sessionId != null && body.sessionId !== '' && !(typeof body.sessionId === 'string' && safeSessionId(body.sessionId))) {
+    return send(res, apiSessionIdInvalid());
+  }
+  const { writeEvent, flushDeltas } = createTurnEventWriter(res, () => displayScope || safeSessionId(body.sessionId) || '');
   // This is a user-facing HTTP copy only. The engine's events, stored messages and
   // provider history keep their opaque references. Bind new sessions from the host's
   // session frame, never from a model/subagent-supplied scope identifier.
@@ -114702,7 +114716,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 给出的前缀戳(回合起点那条 session 事件上带着);服务端对【此刻要下发的】前 N 条重算一遍,相等才回尾巴,否则(历史被改写过、
       // N 超长、参数是垃圾)回与不带参数时逐字节相同的全量体。与 since 互斥(since 优先,管家会话的尾巴切片语义不动)。
       const deltaQuery = sinceRaw == null ? new URL(req.url, 'http://x').searchParams : null;
-      const transcriptView = deltaQuery?.get('view') === 'transcript';
+      // The page never reads the history kept for the model. view=live answers with the whole thread once no turn runs: without it too.
+      const askedView = new URL(req.url, 'http://x').searchParams.get('view'), transcriptView = askedView === 'transcript' || askedView === 'live';
       const deltaFromRaw = deltaQuery ? deltaQuery.get('fromIndex') : null;
       const deltaStampRaw = deltaQuery ? deltaQuery.get('prefixStamp') : null;
       const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null;
@@ -114710,7 +114725,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // (liveTail / liveTurn / relay / resumable.live)。修前每发都整份装载并下发全部历史(2000 条消息约 7.7 MB)。
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
-      if (sinceRaw == null && new URL(req.url, 'http://x').searchParams.get('view') === 'live') {
+      if (sinceRaw == null && askedView === 'live') {
         const liveParts = sessionEnvelopeLiveParts(id);
         const head = liveParts.live ? await readSessionHeadResilient(id) : null;
         if (head && typeof head === 'object') {
@@ -114726,6 +114741,16 @@ async function handleSessionApiRoutes(req, res, pathname) {
             ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq),
           }, { 'cache-control': 'no-store' });
         }
+      }
+      // ?view=head: what a line of the list needs before its menu opens (name, permission, model), without one message.
+      // Only a thread older than the field for its model is read whole to find it out; the answer is as small.
+      if (askedView === 'head') {
+        let session = await readSessionRouteHead(id);
+        if (session && !inferSessionEngineRoute(session)) session = await loadSession(id, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
+        if (!session) return send(res, apiSessionNotFound());
+        applySessionPermissionModeOverride(session);
+        const engineRoute = inferSessionEngineRoute(session);
+        return displayReply({ ok: true, view: 'head', session: { ...sessionMeta(session), ...(engineRoute ? { engineRoute } : {}) }, displayTitle: sessionDisplayTitle(session) }, { 'cache-control': 'no-store' });
       }
       // 审查轮:活态在盘上戳【之前】取。反过来(先戳后活态)时,两次取样之间「落盘 + 活态翻转」可能拼出一个等于客户端手上旧标签的
       // 组合(旧盘 + 新活态),回一次不该回的 304;先取活态,竞态最多多回一次 200。
@@ -114768,6 +114793,11 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const resumable = live
         ? { dangling: false, kind: null, turnSeq: Math.max(0, Number(session.turnSeq) || 0), historyLength: sessionProviderHistoryLength(session), live: true }
         : detectDanglingTurn(session);
+      let displaySession = session;
+      if (transcriptView) {
+        const { providerHistory, ...transcript } = session;
+        displaySession = transcript;
+      }
       // 116-4（27 号文 §11.7 第 3 项「唤醒链诚实」）：GET /api/sessions/steward?since=<ISO> 只回
       // 该时刻【之后】的消息。117b 的轮询发现 state.lastReply.at 变了（trigger:'inbox'）之后要把新
       // 回合追加进对话流，整份拉一遍管家会话在长会话上是几百 KB 的重复载荷。
@@ -114781,7 +114811,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           const at = Date.parse(String((m && m.createdAt) || ''));
           return Number.isFinite(at) && at > sinceMs;
         });
-        return displayReply({ ok: true, execution, executionObservation, session: { ...session, messages: tail }, resumable, since: String(sinceRaw), messageCount: all.length, ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}) }, envelopeHeaders);
+        return displayReply({ ok: true, execution, executionObservation, session: { ...displaySession, messages: tail }, resumable, since: String(sinceRaw), messageCount: all.length, ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}) }, envelopeHeaders);
       }
       // 增量取:前缀戳对得上才回尾巴。信封与全量同形(同一组键、同一份 resumable/displayTitle/活态),只有三处不同 ——
       // session.messages 只是 messages[N..];session 上不带 providerHistory(前端从不读它,全量里照旧有);信封上多
@@ -114801,11 +114831,6 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 116-5b(§11.8.5):这条线程该显示什么名字,由 02 的 sessionDisplayTitle 一处判定。
       // 放在【信封】上而不是往 session 里塞:session 就是会话头本身,路由不许改写它的形状
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
-      let displaySession = session;
-      if (transcriptView) {
-        const { providerHistory, ...transcript } = session;
-        displaySession = transcript;
-      }
       return displayReply({ ok: true, execution, executionObservation, session: displaySession,
         ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
         resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
@@ -129792,36 +129817,8 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     const attachments = stewardSanitizeAttachments(body && body.attachments);
     // 用户先按了「＋ 线程」(missionId = 按在哪个任务上)或「另起一件」(空)才说的这句。
     const startNew = body && body.startNew && typeof body.startNew === 'object' ? { missionId: safeSessionId(body.startNew.missionId) || '' } : null;
-    // SSE 壳:与 /api/chat/stream 同款 NDJSON + 50ms delta 合批(那边的壳是 streamChat,这里是它的
-    // 同形副本 —— 管家回合不经 /api/chat/stream,但前端拿到的事件流形状必须一样)。
-    let deltaBuffer = []; let flushTimer = null;
-    const flushDeltas = () => {
-      if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
-      if (!deltaBuffer.length) return;
-      const merged = [];
-      for (const d of deltaBuffer) {
-        const last = merged[merged.length - 1];
-        if (last && last.type === d.type) last.text = (last.text || '') + (d.text || '');
-        else merged.push({ ...d });
-      }
-      deltaBuffer = [];
-      // 流已收尾(res.end 之后)的迟到事件直接丢:write-after-end 的 ERR_STREAM_WRITE_AFTER_END 是【异步】
-      // 'error' 事件,try/catch 接不住,没有监听者就是 uncaughtException → 整个服务退出。
-      if (res.writableEnded || res.destroyed) return;
-      for (const evt of merged) {
-        try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
-      }
-    };
-    const writeEvent = evt => {
-      if (evt && (evt.type === 'assistant_delta' || evt.type === 'thinking_delta')) {
-        deltaBuffer.push(evt);
-        if (!flushTimer) flushTimer = setTimeout(flushDeltas, 50);
-        return;
-      }
-      flushDeltas();
-      if (res.writableEnded || res.destroyed) return;   // 迟到事件(见 flushDeltas)
-      try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
-    };
+    // The same writer as /api/chat/stream (10): the page gets the same stream from both talks.
+    const { writeEvent, flushDeltas } = createTurnEventWriter(res, () => STEWARD_SESSION_ID);
     const display = PrivacyGateway.createDisplayStream(STEWARD_SESSION_ID, writeEvent);
     let displayPending = Promise.resolve();
     const writeDisplayEvent = evt => {

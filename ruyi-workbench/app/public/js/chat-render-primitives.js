@@ -1685,7 +1685,7 @@ export function createChatRenderPrimitives(deps = {}) {
     try {
       // GET 期间切到了别的会话:别把回溯后的这条写回 state(会盖掉刚打开的那条)—— 取回来之后再判一次。
       if (state.currentSession?.id === sid) {
-        const s = await api(`/api/sessions/${sid}`);
+        const s = await api(`/api/sessions/${sid}?view=transcript`);
         if (state.currentSession?.id === sid) {
           state.currentSession = s.session; state.resumable = s.resumable || null; state.msgWindowStart = null;
           renderCurrentSession(); renderResumeBanner();

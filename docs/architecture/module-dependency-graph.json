@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5841,
-    "requiredSymbols": 5610,
-    "edges": 1257,
+    "providedSymbols": 5842,
+    "requiredSymbols": 5614,
+    "edges": 1259,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -18527,6 +18527,7 @@
         "cowToolResultParent",
         "createCompactionRefetchGuard",
         "createRecordingTurn",
+        "createTurnEventWriter",
         "dedupeRepeatedReads",
         "dropAgentWakeRetry",
         "economicsShadowEnabledCached",
@@ -27384,6 +27385,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "readSessionRouteHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "SESSION_HEAD_READ_RETRIES",
           "kinds": [
             "read"
@@ -27392,6 +27400,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "SESSION_HEAD_TRANSIENT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_LOAD_OMIT_PROVIDER",
           "kinds": [
             "read"
           ]
@@ -27517,6 +27532,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "applySessionPermissionModeOverride",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
           "kinds": [
             "call"
@@ -27534,6 +27556,13 @@
           "symbol": "sessionPermissionModeOverrides",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -35391,13 +35420,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "nowIso",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "SessionExecutionHooks",
           "kinds": [
             "read"
@@ -35483,6 +35505,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "waitReasonFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "createTurnEventWriter",
           "kinds": [
             "call"
           ]
@@ -57285,6 +57314,7 @@
       "symbols": [
         "SESSION_HEAD_READ_RETRIES",
         "SESSION_HEAD_TRANSIENT",
+        "SESSION_LOAD_OMIT_PROVIDER",
         "ThreadBatchProposals",
         "buildMissionAcceptanceProjection",
         "bulkDeleteUnpinnedSessions",
@@ -57313,6 +57343,7 @@
         "readMissionSessionHead",
         "readSessionHeadResilient",
         "readSessionHeadText",
+        "readSessionRouteHead",
         "sessionBodyPaths",
         "sessionBriefOf",
         "sessionDisplayTitle",
@@ -57336,9 +57367,18 @@
       "from": "13d-core-domain-routes.js",
       "to": "02d-session-overrides.js",
       "symbols": [
+        "applySessionPermissionModeOverride",
         "sessionDesktopToolsOf",
         "sessionDesktopToolsOverrides",
         "sessionPermissionModeOverrides"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13d-core-domain-routes.js",
+      "to": "02e-session-engine-route.js",
+      "symbols": [
+        "inferSessionEngineRoute"
       ],
       "direction": "backward"
     },
@@ -57776,8 +57816,7 @@
       "symbols": [
         "SessionExecutionHooks",
         "apiFailure",
-        "json",
-        "nowIso"
+        "json"
       ],
       "direction": "backward"
     },
@@ -57825,6 +57864,14 @@
         "StewardHooks",
         "stewardSanitizeText",
         "waitReasonFor"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13h-steward-runner.js",
+      "to": "10-context-governance.js",
+      "symbols": [
+        "createTurnEventWriter"
       ],
       "direction": "backward"
     },

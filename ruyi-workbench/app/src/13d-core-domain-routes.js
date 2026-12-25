@@ -313,7 +313,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 给出的前缀戳(回合起点那条 session 事件上带着);服务端对【此刻要下发的】前 N 条重算一遍,相等才回尾巴,否则(历史被改写过、
       // N 超长、参数是垃圾)回与不带参数时逐字节相同的全量体。与 since 互斥(since 优先,管家会话的尾巴切片语义不动)。
       const deltaQuery = sinceRaw == null ? new URL(req.url, 'http://x').searchParams : null;
-      const transcriptView = deltaQuery?.get('view') === 'transcript';
+      // The page never reads the history kept for the model. view=live answers with the whole thread once no turn runs: without it too.
+      const askedView = new URL(req.url, 'http://x').searchParams.get('view'), transcriptView = askedView === 'transcript' || askedView === 'live';
       const deltaFromRaw = deltaQuery ? deltaQuery.get('fromIndex') : null;
       const deltaStampRaw = deltaQuery ? deltaQuery.get('prefixStamp') : null;
       const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null;
@@ -321,7 +322,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // (liveTail / liveTurn / relay / resumable.live)。修前每发都整份装载并下发全部历史(2000 条消息约 7.7 MB)。
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
-      if (sinceRaw == null && new URL(req.url, 'http://x').searchParams.get('view') === 'live') {
+      if (sinceRaw == null && askedView === 'live') {
         const liveParts = sessionEnvelopeLiveParts(id);
         const head = liveParts.live ? await readSessionHeadResilient(id) : null;
         if (head && typeof head === 'object') {
@@ -337,6 +338,16 @@ async function handleSessionApiRoutes(req, res, pathname) {
             ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq),
           }, { 'cache-control': 'no-store' });
         }
+      }
+      // ?view=head: what a line of the list needs before its menu opens (name, permission, model), without one message.
+      // Only a thread older than the field for its model is read whole to find it out; the answer is as small.
+      if (askedView === 'head') {
+        let session = await readSessionRouteHead(id);
+        if (session && !inferSessionEngineRoute(session)) session = await loadSession(id, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
+        if (!session) return send(res, apiSessionNotFound());
+        applySessionPermissionModeOverride(session);
+        const engineRoute = inferSessionEngineRoute(session);
+        return displayReply({ ok: true, view: 'head', session: { ...sessionMeta(session), ...(engineRoute ? { engineRoute } : {}) }, displayTitle: sessionDisplayTitle(session) }, { 'cache-control': 'no-store' });
       }
       // 审查轮:活态在盘上戳【之前】取。反过来(先戳后活态)时,两次取样之间「落盘 + 活态翻转」可能拼出一个等于客户端手上旧标签的
       // 组合(旧盘 + 新活态),回一次不该回的 304;先取活态,竞态最多多回一次 200。
@@ -379,6 +390,11 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const resumable = live
         ? { dangling: false, kind: null, turnSeq: Math.max(0, Number(session.turnSeq) || 0), historyLength: sessionProviderHistoryLength(session), live: true }
         : detectDanglingTurn(session);
+      let displaySession = session;
+      if (transcriptView) {
+        const { providerHistory, ...transcript } = session;
+        displaySession = transcript;
+      }
       // 116-4（27 号文 §11.7 第 3 项「唤醒链诚实」）：GET /api/sessions/steward?since=<ISO> 只回
       // 该时刻【之后】的消息。117b 的轮询发现 state.lastReply.at 变了（trigger:'inbox'）之后要把新
       // 回合追加进对话流，整份拉一遍管家会话在长会话上是几百 KB 的重复载荷。
@@ -392,7 +408,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           const at = Date.parse(String((m && m.createdAt) || ''));
           return Number.isFinite(at) && at > sinceMs;
         });
-        return displayReply({ ok: true, execution, executionObservation, session: { ...session, messages: tail }, resumable, since: String(sinceRaw), messageCount: all.length, ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}) }, envelopeHeaders);
+        return displayReply({ ok: true, execution, executionObservation, session: { ...displaySession, messages: tail }, resumable, since: String(sinceRaw), messageCount: all.length, ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}) }, envelopeHeaders);
       }
       // 增量取:前缀戳对得上才回尾巴。信封与全量同形(同一组键、同一份 resumable/displayTitle/活态),只有三处不同 ——
       // session.messages 只是 messages[N..];session 上不带 providerHistory(前端从不读它,全量里照旧有);信封上多
@@ -412,11 +428,6 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 116-5b(§11.8.5):这条线程该显示什么名字,由 02 的 sessionDisplayTitle 一处判定。
       // 放在【信封】上而不是往 session 里塞:session 就是会话头本身,路由不许改写它的形状
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
-      let displaySession = session;
-      if (transcriptView) {
-        const { providerHistory, ...transcript } = session;
-        displaySession = transcript;
-      }
       return displayReply({ ok: true, execution, executionObservation, session: displaySession,
         ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
         resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);

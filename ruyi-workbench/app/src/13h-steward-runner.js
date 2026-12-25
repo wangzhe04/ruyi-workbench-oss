@@ -271,36 +271,8 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     const attachments = stewardSanitizeAttachments(body && body.attachments);
     // 用户先按了「＋ 线程」(missionId = 按在哪个任务上)或「另起一件」(空)才说的这句。
     const startNew = body && body.startNew && typeof body.startNew === 'object' ? { missionId: safeSessionId(body.startNew.missionId) || '' } : null;
-    // SSE 壳:与 /api/chat/stream 同款 NDJSON + 50ms delta 合批(那边的壳是 streamChat,这里是它的
-    // 同形副本 —— 管家回合不经 /api/chat/stream,但前端拿到的事件流形状必须一样)。
-    let deltaBuffer = []; let flushTimer = null;
-    const flushDeltas = () => {
-      if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
-      if (!deltaBuffer.length) return;
-      const merged = [];
-      for (const d of deltaBuffer) {
-        const last = merged[merged.length - 1];
-        if (last && last.type === d.type) last.text = (last.text || '') + (d.text || '');
-        else merged.push({ ...d });
-      }
-      deltaBuffer = [];
-      // 流已收尾(res.end 之后)的迟到事件直接丢:write-after-end 的 ERR_STREAM_WRITE_AFTER_END 是【异步】
-      // 'error' 事件,try/catch 接不住,没有监听者就是 uncaughtException → 整个服务退出。
-      if (res.writableEnded || res.destroyed) return;
-      for (const evt of merged) {
-        try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
-      }
-    };
-    const writeEvent = evt => {
-      if (evt && (evt.type === 'assistant_delta' || evt.type === 'thinking_delta')) {
-        deltaBuffer.push(evt);
-        if (!flushTimer) flushTimer = setTimeout(flushDeltas, 50);
-        return;
-      }
-      flushDeltas();
-      if (res.writableEnded || res.destroyed) return;   // 迟到事件(见 flushDeltas)
-      try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
-    };
+    // The same writer as /api/chat/stream (10): the page gets the same stream from both talks.
+    const { writeEvent, flushDeltas } = createTurnEventWriter(res, () => STEWARD_SESSION_ID);
     const display = PrivacyGateway.createDisplayStream(STEWARD_SESSION_ID, writeEvent);
     let displayPending = Promise.resolve();
     const writeDisplayEvent = evt => {

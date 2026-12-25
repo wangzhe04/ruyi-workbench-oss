@@ -633,7 +633,7 @@ ok(manualDeliveryPath.length > 0
   && !/\b(?:sendToSteward|handOff|appendSteward|api|fetch)\(/.test(manualDeliveryPath)
   && !/lastRenderedAt\s*=/.test(manualDeliveryPath),
   'P7b 主动重开只接受真实来源 sessionId 与正整数 turnSeq 并复用交付渲染，不伪造回复、不推进回放水位、不直接发请求');
-ok(/api\('\/api\/sessions\/' \+ encodeURIComponent\(sessionId\)\)/.test(conversationCode),
+ok(/api\('\/api\/sessions\/' \+ encodeURIComponent\(sessionId\) \+ '\?view=transcript'\)/.test(conversationCode),
   'P8 取原文走【既有】的 GET /api/sessions/<id>（13d 的信封本来就带 session.messages，零新增路由）');
 const fetchSites = (conversationCode.match(/\bfetch\(/g) || []).length;
 ok(fetchSites === 1,

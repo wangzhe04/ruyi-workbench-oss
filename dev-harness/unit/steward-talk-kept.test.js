@@ -47,7 +47,7 @@ beforeEach(async () => {
     const body = options.body ? JSON.parse(options.body) : null, [route, query] = url.split('?');
     calls.push([route, body]);
     if (route === '/api/sessions/steward') {
-      const since = decodeURIComponent((query || '').replace('since=', ''));
+      const since = new URLSearchParams(query || '').get('since') || '';
       return { ok: true, session: { messages: page.history.filter(message => message.createdAt > since) } };
     }
     return answers[route] ? answers[route](body) : { ok: true };

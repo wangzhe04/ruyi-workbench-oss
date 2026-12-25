@@ -157,7 +157,7 @@ test('the turn is over but its agents work: the answer is read once, not again a
   const running = { execution: { serverInstanceId: 'i', driverRunId: 'r' }, resumable: { live: true } }, agents = { execution: null, resumable: { live: true } }, idle = { execution: null, resumable: { live: false, dangling: true } };
   for (const failing of [false, true]) {
     const { c, state } = fixture(); let now = running, broken = failing; const reads = [], cards = [], drawn = [], banners = [];
-    Object.assign(c, { liveTurnCardEls: null, liveTurnSessionId: '', liveTurnTail: null, liveTurnNarrative: null, liveTurnLive: false, cutOff: null, validExecutionSnapshot: value => value === null || Boolean(value?.driverRunId), wordsSeen() {}, updateSendBtn() {},
+    Object.assign(c, { liveTurnCardEls: null, liveTurnSessionId: '', liveTurnTail: null, liveTurnNarrative: null, liveTurnLive: false, cutOff: null, validExecutionSnapshot: value => value === null || Boolean(value?.driverRunId), wordsSeen() {}, rememberMessagesStamp() {}, updateSendBtn() {},
       follow: { looks: [], look(id, live) { this.looks.push(live); }, pending: () => false }, paintLiveTurnCard: () => { cards.push(now); return true; }, renderCurrentSession: () => drawn.push(state.currentSession.messages[0]), renderResumeBanner: () => banners.push(state.resumable?.dangling === true),
       api: async url => { if (url.endsWith('?view=live')) return { ok: true, view: 'live', session: { id: 's' }, ...now }; reads.push(now); if (broken) { broken = false; throw Error('unreadable'); } return { ok: true, session: { id: 's', messages: ['finished ' + (now === agents ? 1 : 2)] }, ...now }; } });
     vm.runInContext(['liveTurnVisible', 'liveTurnEnding', 'liveTurnRuns', 'captureLiveTurn', 'refreshLiveTurn'].map(name => functionBlock(source, name)).join('\n'), c);
@@ -187,7 +187,7 @@ test('a turn that was cut off: its card stands until its answer is in the thread
     ['another turn came after it and went with the server', [over], [asked, answer, later], [1, false]],
   ]) {
     const { c, state } = fixture(); let now = null, drawn = 0; const shown = { id: 's', turnSeq: 1, messages: [] }; state.currentSession = shown;
-    Object.assign(c, { cutOff: null, liveTurnCardEls: null, liveTurnSessionId: '', liveTurnTail: null, liveTurnNarrative: null, liveTurnLive: false, validExecutionSnapshot: value => value === null || Boolean(value?.driverRunId), wordsSeen() {}, updateSendBtn() {}, turnIsStored,
+    Object.assign(c, { cutOff: null, liveTurnCardEls: null, liveTurnSessionId: '', liveTurnTail: null, liveTurnNarrative: null, liveTurnLive: false, validExecutionSnapshot: value => value === null || Boolean(value?.driverRunId), wordsSeen() {}, rememberMessagesStamp() {}, updateSendBtn() {}, turnIsStored,
       follow: { looks: 0, look(id, live) { if (live) this.looks += 1; }, pending: () => false }, paintLiveTurnCard: () => { throw Error('no card of a running turn'); }, renderCurrentSession: () => { drawn += 1; }, renderResumeBanner() {}, pushLiveTurn() {},
       api: async url => ({ ok: true, ...(url.endsWith('?view=live') ? { view: 'live', session: { id: 's' } } : { session: { id: 's', turnSeq: 2, messages } }), ...now }) });
     vm.runInContext(['liveTurnVisible', 'liveTurnEnding', 'liveTurnRuns', 'cutShell', 'turnCut', 'captureLiveTurn', 'refreshLiveTurn'].map(name => functionBlock(source, name)).join('\n'), c);

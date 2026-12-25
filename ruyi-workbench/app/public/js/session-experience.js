@@ -1395,7 +1395,7 @@ function bindLiveEventStream() {
     // Fetch only on completion push, never a polling timer. Do not replace a streaming message tree.
     void (async () => {
       const id = data.sessionId; if (state.currentSession?.id !== id) return;
-      const response = await api(`/api/sessions/${encodeURIComponent(id)}`);
+      const response = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`);
       if (!response?.ok || state.currentSession?.id !== id) return;
       const fresh = (response.session.messages || []).filter(m => m.backgroundJobId);
       // D2 (live-full-text): the client message array is the on-disk plane; a session view without it
@@ -1488,10 +1488,10 @@ async function refreshLiveTurn() {
     // 要把整份会话换上来的这一支必须拿【刚读的】那份:304 回的 res.session 是上一拍的旧引用(期间可能被本地改过/换过),
     // 与信封无关,信封才是 304 保证「没变」的那部分。所以撞上 304 就无条件重读一发;轻量信封(view:'live')里没有会话本身,同理。
     if (res.notModified || res.view === 'live') {
-      try { res = await api(`/api/sessions/${encodeURIComponent(id)}`); } catch { res = null; }
+      try { res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`); } catch { res = null; }
       if (executionRead !== sessionExecutionReadSeq || !res || !res.ok || res.session?.id !== id || state.currentSession?.id !== id || state.streaming || activeTurns.has(id)) { syncLivePolling(); return; }
     }
-    state.currentSession = res.session;
+    state.currentSession = res.session; rememberMessagesStamp(res.session.messages, res.messagesStamp);
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     state.resumable = res.resumable || null;
     liveTurnCardEls = null; if (cutOff) cutOff = cutShell(state.currentSession) && { ...cutOff, over: true };
