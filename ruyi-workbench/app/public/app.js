@@ -46,7 +46,7 @@ import { createChatStaticRenderer } from './js/chat-static-renderer.js'; import 
 import { createChatStreamRuntime, rememberMessagesStamp } from './js/chat-stream-runtime.js';
 import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js'; import { createFolderWait } from './js/folder-wait.js'; import { motionTitle } from './js/motion-card.js';
 async function moved({ sessionId, cwd }, from) {   // a thread that waited for its folder (`from`) works in another one now: this very thread, or a new one that goes on for it
-  if (state.currentSession?.id !== from) return; if (sessionId !== from) return openSession(sessionId);   // the person may look at another thread by now
+  if (state.currentSession?.id !== from) return; if (sessionId !== from) return state.openingThread || threadOnItsWay() || threadBeingCreated() ? undefined : openSession(sessionId);   // the person may look at another thread by now, or have chosen one
   state.currentSession.cwd = cwd; paintSessionMeta($('sessionMeta'), state.currentSession); renderWorkspacePicker(); }
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
 import { createAppFrame } from './js/app-frame.js'; // 121-K4

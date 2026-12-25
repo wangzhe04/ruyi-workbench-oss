@@ -720,6 +720,7 @@ export function createChatStreamRuntime(deps = {}) {
     const composer = document.querySelector('.composer');
     if (!composer) return null;
     bar = el('div', 'turn-activity hidden'); bar.id = 'turnActivityBar';
+    bar.inert = Boolean(state.openingThread && state.currentSession);   // made while another thread is read (thread-opening.js)
     bar.setAttribute('role', 'status');
     bar.setAttribute('aria-live', 'polite');
     const dot = el('span', 'ta-dot'); dot.setAttribute('aria-hidden', 'true');

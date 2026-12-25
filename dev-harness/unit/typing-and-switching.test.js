@@ -157,6 +157,21 @@ test('going back asks with the mark: unchanged brings no messages, changed elsew
   f.put('L', 'l'.repeat(200)); copies.keep(await open('L')); assert.deepEqual(copies.held(), ['L']);
 });
 
+test('the line about a busy folder and the earlier consent take no click while another thread is read', async () => {
+  const { createThreadOpening } = await page.load('thread-opening.js');
+  const { functionBlock } = require('../lib/source-slice.js'), fs = require('node:fs'), path = require('node:path');
+  const source = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/js/chat-stream-runtime.js'), 'utf8');
+  page.fromIndex();
+  const state = { sessions: [], currentSession: { id: 'A' }, openingThread: null }, $ = id => document.getElementById(id);
+  const el = (tag, cls) => { const node = document.createElement(tag); if (cls) node.className = cls; return node; };
+  const ensure = Function('$', 'el', 'document', 'state', functionBlock(source, 'ensureActivityBar') + '; return ensureActivityBar;')($, el, document, state);
+  const opening = createThreadOpening({ state, repaint: () => {}, documentRef: { dispatchEvent() {}, querySelector: which => document.querySelector(which) }, patience: 60000 });
+  const bar = ensure(), held = () => [bar.inert === true, $('threadConsent').inert === true];
+  opening.begin('B', 1); assert.deepEqual(held(), [true, true]); opening.end(1); assert.deepEqual(held(), [false, false]);
+  // The line is made by the first turn there is something to say about: that can be while another thread is read.
+  bar.remove(); opening.begin('B', 2); assert.equal(ensure().inert, true); opening.drop();
+});
+
 test('a click shows the name and the selection at once; the last of two clicks wins; nothing of the old thread takes a click meanwhile', async () => {
   const { createSessionExperienceDomain } = await page.load('session-experience.js'), { state } = await page.load('state.js');
   const f = server(), waiting = new Map();
