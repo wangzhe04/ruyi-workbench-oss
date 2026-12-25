@@ -230,7 +230,7 @@ Kimi Code 经官方 ACP（JSON-RPC / NDJSON）驱动：原生工具事件、如�
 | 工具名录 | `tool_open`（看用法）· `tool_call`（按名字调用）；Claude Code 与 Kimi Code 使用 `tool_search` · `tool_invoke_read` / `_edit` / `_exec` |
 | 技能与集成 | `skill_read` · `mcp_list` · `mcp_configure`（经执行级确认改 MCP 配置） |
 
-文件搜索 `file_search` 可以查 Word、Excel、PowerPoint 和 PDF 的正文；带链接、表单或批注的 PDF，和带批注、修订、宏或嵌入对象的 Office 文件会跳过，并列出哪些没读（Slim 读这些正文需要电脑上装有 Python，PDF 还要 pdfplumber）。表格按工作表名和 Excel 行号读取，并指出重复行和没有保存结果的公式。`powershell_run` 与 `script_run` 如实报告所运行程序的退出码，中文输出不会被弄乱。文件只读或找不到时，模型会先说明情况并问你，不会擅自改属性或另建文件。
+文件搜索 `file_search` 可以查 Word、Excel、PowerPoint 和 PDF 的正文；带链接、批注、表单、附件、宏或嵌入对象的文件也搜正文，没搜的部分（批注、表单里填的内容、附件、链接地址等）会列出来；有没处理完的修订或加了密码的文件不搜，也会列出来（Slim 读这些正文需要电脑上装有 Python，PDF 还要 pdfplumber）。表格按工作表名和 Excel 行号读取，并指出重复行和没有保存结果的公式。`powershell_run` 与 `script_run` 如实报告所运行程序的退出码，中文输出不会被弄乱。文件只读或找不到时，模型会先说明情况并问你，不会擅自改属性或另建文件。
 
 外部 MCP 工具（桌面控制、drop-in 连接器）会**桥接**进同一个循环，沿用同一套分级审批。
 
