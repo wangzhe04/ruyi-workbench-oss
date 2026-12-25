@@ -104132,18 +104132,14 @@ const FILE_TOOL_HANDLERS = {
       });
   } },
   file_list: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'file_list', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      const walkRoot = guardedWalkRoot(root, g);
+      const { problem, root, walkRoot, own } = await openReadRoot(args, ctx, 'file_list');
+      if (problem) return problem;
       // F13:pattern 是正则;写成 glob(`*.js`)的按 glob 处理并说明,真正非法的给 bad_pattern + hint(修前是原始 SyntaxError)。
       const cls = classifyListPattern(args.pattern, root);
       if (cls.kind === 'invalid') return { ok: false, error: cls.error, code: 'bad_pattern', hint: cls.hint, root };
       const recursive = args.recursive !== false;
       const walked = await walkFiles(walkRoot, {
-        recursive, maxFiles: args.maxFiles, maxDepth: args.maxDepth, ignoreCase: args.ignoreCase, ownRoot: g.own === true,
+        recursive, maxFiles: args.maxFiles, maxDepth: args.maxDepth, ignoreCase: args.ignoreCase, ownRoot: own,
         pattern: cls.kind === 'regex' ? String(args.pattern) : '', accept: cls.kind === 'glob' ? cls.accept : null,
         // 递归列举:广度优先(先把浅层列全);非递归 = 目录浏览,只藏 node_modules/.git/.venv(build/dist 也要能点开看)。
         bfs: true, browse: !recursive, ignoreDirs: args.ignoreDirs, includeIgnored: args.includeIgnored === true,
@@ -104162,16 +104158,12 @@ const FILE_TOOL_HANDLERS = {
       return resp;
   } },
   file_search: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'file_search', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      const walkRoot = guardedWalkRoot(root, g);
+      const { problem, root, walkRoot, own } = await openReadRoot(args, ctx, 'file_search');
+      if (problem) return problem;
       // maxResults ≤0 / 非数字按没传(200)—— 修前 0 或负数让两个引擎都立刻停在 0 条并报 truncated。
       const maxResultsReq = Number(args.maxResults);
       const maxResults = args.maxResults != null && maxResultsReq >= 1 ? Math.floor(maxResultsReq) : 200;
-      let matches = await searchFileContent(walkRoot, String(args.pattern || ''), { ...args, maxResults, ...fileToolPrivacySourceOptions(ctx, 'file_search'), ownRoot: g.own === true });
+      let matches = await searchFileContent(walkRoot, String(args.pattern || ''), { ...args, maxResults, ...fileToolPrivacySourceOptions(ctx, 'file_search'), ownRoot: own });
       // 审计 P1(对抗轮补漏): JS 扫描路径已在 walkFiles 跳过敏感子树;rg 路径不经 walkFiles,这里补一道结果层过滤
       // (对 flat 与 group:true 两种形态,项内都带 .path)。ensureDataRootReal 已由上游 guardFileToolPath(root) 预热。
       const regexTimedOut = !!(matches && matches.regexTimedOut);   // 审计 F:JS 正则撞了时间预算
@@ -104182,7 +104174,7 @@ const FILE_TOOL_HANDLERS = {
         const ids = await sensitiveFileIdentities();
         const kept = [];
         for (const m of matches) {
-          if (!g.own && isSensitiveDataPath(m && m.path)) continue;
+          if (!own && isSensitiveDataPath(m && m.path)) continue;
           if (ids.size && m && m.path && await isSensitiveHardlinkAlias(m.path, ids)) continue;
           kept.push(m);
         }
@@ -104259,12 +104251,8 @@ const FILE_TOOL_HANDLERS = {
       // v0.8-S1: glob file matcher. Self-written `**`/`*`/`?` → RegExp; reuses walkFiles for traversal
       // (its default ignoreDirs: node_modules/.git/.venv). Returns files sorted by mtime DESC, capped
       // at maxResults (default 500) with a `truncated` flag.
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'glob', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      const walkRoot = guardedWalkRoot(root, g);   // 安全走查 S7:遍历用 realpath 根
+      const { problem, root, walkRoot, own } = await openReadRoot(args, ctx, 'glob');   // 安全走查 S7:遍历用 realpath 根
+      if (problem) return problem;
       const rawPattern = String(args.pattern || '');
       if (!rawPattern) return { ok: false, code: 'invalid-arguments', error: 'pattern is required and must be non-empty', root, hint: '例如 "**/*.js" 或 "src/**/test_*.py"' };
       // 前导 ./ 与「落在 root 内的绝对路径 pattern」改写成相对 root 的写法;root 之外的绝对 pattern 配不到任何东西 —— 明说,别静默回空表。
@@ -104279,7 +104267,7 @@ const FILE_TOOL_HANDLERS = {
       // 个条目(含目录、无关文件)再事后匹配,前面塞满 __pycache__/.github 时 `**/*.md` 一个都找不到。
       const scanCap = Math.max(maxResults * 4, 4000);
       const all = await walkFiles(walkRoot, {
-        recursive: true, maxFiles: scanCap, maxDepth: args.maxDepth != null ? Number(args.maxDepth) : 12, ownRoot: g.own === true,
+        recursive: true, maxFiles: scanCap, maxDepth: args.maxDepth != null ? Number(args.maxDepth) : 12, ownRoot: own,
         emitDirs: false, accept: rel => globRe.test(rel), ignoreDirs: args.ignoreDirs, includeIgnored: args.includeIgnored === true,
         allowDirs: explicitAllowDirs(walkRoot, explicitSegmentsOfGlob(pattern)),   // `dist/**/*.js` 点名了 dist → 不剪
       });
@@ -104297,14 +104285,10 @@ const FILE_TOOL_HANDLERS = {
       return resp;
   } },
   project_snapshot: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
       // 第41波(41a 表驱动首擒):file_list/file_search/glob 都有读闸,唯独本工具没有 —— 远端模型可越界列目录。
       // 注册表声明让这条不对称现形,补上同族读闸(本地模型越界读仍放行,与 file_list 完全同闸,行为只收不松)。
-      const g = await guardFileToolPath(root, ctx, { tool: 'project_snapshot', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      const walkRoot = guardedWalkRoot(root, g);   // 安全走查 S7:遍历用 realpath 根
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'project_snapshot');   // 安全走查 S7:遍历用 realpath 根
+      if (problem) return problem;
       // F2/F12:广度优先 + 共用忽略清单 —— 顶层条目永远先于任何子目录内容列出(修前 DFS 先到先得,
       // 本仓库上 300 个名额全被 .claude/worktrees 吃掉);信封只带相对路径。
       const walked = await walkFiles(walkRoot, { recursive: true, maxFiles: Number(args.maxFiles) >= 1 ? args.maxFiles : 300, maxDepth: args.maxDepth != null ? Number(args.maxDepth) : 4, bfs: true, ignoreDirs: args.ignoreDirs, includeIgnored: args.includeIgnored === true, allowDirs: explicitAllowDirs(walkRoot, []) });
@@ -104621,6 +104605,15 @@ async function toolRootProblem(root) {
   if (!st) return { ok: false, code: 'not_found', error: `目录不存在: ${root}`, hint: '确认 root 拼写(相对路径接在当前工作目录下),或省略 root 使用当前工作目录。', root };
   if (!st.isDirectory()) return { ok: false, code: 'not_a_directory', error: `root 是一个文件,不是目录: ${root}`, hint: '读单个文件用 file_read;要在它所在的目录里找,把 root 设成那个目录(可配 glob 只看这个文件)。', root };
   return null;
+}
+// 读代码与遍历类工具开头的三步:定 root -> 读闸 -> root 得是一个目录。修前十个工具各抄一份。
+// problem 非空就原样返回它;walkRoot 是遍历用的 realpath 根(见 guardedWalkRoot),own 是读闸说的「本项目自己的结果」。
+async function openReadRoot(args, ctx, tool) {
+  const root = await resolveFileToolRoot(args, ctx);
+  const g = await guardFileToolPath(root, ctx, { tool, write: false });
+  if (!g.ok) return { problem: { ok: false, error: g.error, code: g.code, root } };
+  const problem = await toolRootProblem(root);
+  return problem ? { problem } : { root, walkRoot: guardedWalkRoot(root, g), own: g.own === true };
 }
 // NE-13/NE-6:执行类与 git 工具共用的 cwd 校验。Node 把「cwd 不存在」报成 `spawn python ENOENT`(模型会误判成没装解释器),
 // 所以起进程前先确认目录在,并明说「工作目录不存在」。
@@ -105118,54 +105111,36 @@ const CODE_TOOL_HANDLERS = {
       return gitCommit({ ...args, cwd: g.cwd });
   } },
   dependency_inventory: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'dependency_inventory', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await dependencyInventory(guardedWalkRoot(root, g)), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'dependency_inventory');
+      if (problem) return problem;
+      return respellWalkPaths(await dependencyInventory(walkRoot), walkRoot, root);
   } },
   code_review_scan: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'code_review_scan', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await codeReviewScan(guardedWalkRoot(root, g), { ...args, ...fileToolPrivacySourceOptions(ctx, 'code_review_scan') }), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'code_review_scan');
+      if (problem) return problem;
+      return respellWalkPaths(await codeReviewScan(walkRoot, { ...args, ...fileToolPrivacySourceOptions(ctx, 'code_review_scan') }), walkRoot, root);
   } },
   frontend_audit: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'frontend_audit', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await frontendAudit(guardedWalkRoot(root, g), { ...args, ...fileToolPrivacySourceOptions(ctx, 'frontend_audit') }), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'frontend_audit');
+      if (problem) return problem;
+      return respellWalkPaths(await frontendAudit(walkRoot, { ...args, ...fileToolPrivacySourceOptions(ctx, 'frontend_audit') }), walkRoot, root);
   } },
   claude_md_audit: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'claude_md_audit', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await claudeMdAudit(guardedWalkRoot(root, g)), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'claude_md_audit');
+      if (problem) return problem;
+      return respellWalkPaths(await claudeMdAudit(walkRoot), walkRoot, root);
   } },
   docs_search: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'docs_search', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await docsSearch(guardedWalkRoot(root, g), String(args.query || ''), { ...args, ...fileToolPrivacySourceOptions(ctx, 'docs_search') }), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'docs_search');
+      if (problem) return problem;
+      return respellWalkPaths(await docsSearch(walkRoot, String(args.query || ''), { ...args, ...fileToolPrivacySourceOptions(ctx, 'docs_search') }), walkRoot, root);
   } },
   codebase_symbol_search: { paths: "read", guardNote: '', handler: async (args, ctx) => {
       // v2.6 (对抗验证 HIGH 收口): 与 file_search/file_list/glob/project_snapshot 同款读闸 —— 仅靠 walkFiles
       // 敏感子树跳过不覆盖工作区外任意路径,远端模型可传越界 root 把符号匹配行(代码内容)确定性外传。
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'codebase_symbol_search', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await codebaseSymbolSearch(guardedWalkRoot(root, g), { ...args, ...fileToolPrivacySourceOptions(ctx, 'codebase_symbol_search') }), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'codebase_symbol_search');
+      if (problem) return problem;
+      return respellWalkPaths(await codebaseSymbolSearch(walkRoot, { ...args, ...fileToolPrivacySourceOptions(ctx, 'codebase_symbol_search') }), walkRoot, root);
   } },
   debug_hypothesis: { paths: null, guardNote: "纯确定性状态机计算,不触文件路径", handler: async (args, ctx) => {
       return debugHypothesis(args);

@@ -21002,6 +21002,7 @@
         "observationRecallError",
         "observationRecallQuotaTake",
         "officeToolsAvailable",
+        "openReadRoot",
         "openToolUncDenied",
         "pageSpans",
         "parseFrontmatter",
