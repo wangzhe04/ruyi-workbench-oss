@@ -35,6 +35,7 @@ export function memoryToolboxSearchText(m, labels = {}) {
 function dropMemoryCards(proposalId) {
   for (const card of document.querySelectorAll('.memory-proposal-card')) if (card.dataset.proposalId === String(proposalId)) { card.classList.add('settled'); setTimeout(() => card.remove(), 160); }
 }
+const memoryListUrl = cwd => '/api/memory?cwd=' + encodeURIComponent(cwd || '') + '&sessionId=' + encodeURIComponent(state.currentSession?.id || '');
 export function createSkillsMemoryDomain({
   apiErrText = error => String(error && error.message || error || ''),
   currentWorkspace = () => '',
@@ -702,9 +703,9 @@ function enabledMemoryKeySet() {
 }
 async function loadMemoryData() {
   try {
-    const r = await api('/api/memory?cwd=' + encodeURIComponent(currentWorkspace() || '') + '&sessionId=' + encodeURIComponent(state.currentSession?.id || ''));
-    memoryRegistry = (r && r.memories) || [];
-    memoryOtherProjects = (r && r.otherProjects) || [];
+    const asked = memoryListUrl(currentWorkspace()), r = await api(asked);
+    if (memoryListUrl(currentWorkspace()) !== asked) return;   // another thread by now: its own answer fills the list
+    memoryRegistry = (r && r.memories) || []; memoryOtherProjects = (r && r.otherProjects) || [];
     memoryCurrentProjectKey = (r && r.projectKey) || ''; memoryProjectKeys = r?.projectKeys || [memoryCurrentProjectKey];
     memoryCoreStats = (r && r.core) || null;
     memoryLimits = (r && r.limits) || null;

@@ -7874,7 +7874,7 @@
   ,"error.code.threadCannotMove": "This turn was not started by your own words, so it cannot go to another folder."
   ,"folderWait.making": "The new folder is being made …"
   ,"folderWait.elsewhere": "Use a new folder"
-  ,"folderWait.elsewhereHint": "Starts at once. A Git repository: a copy from the last commit, on a branch of its own; nothing is merged back by itself. Any other folder: an empty folder, good for new texts and for research. To change the files that are here, keep waiting. The memory of this project does not come along yet."
+  ,"folderWait.elsewhereHint": "Starts at once. A Git repository: a copy from the last commit, on a branch of its own; nothing is merged back by itself. Any other folder: an empty folder, good for new texts and for research. To change the files that are here, keep waiting. The memory of this project does not always come along: the memory page says whose is used, and there you can choose it."
   ,"folderWait.openAnyway": "Go on anyway"
   ,"folderWait.keepWaiting": "Keep waiting"
   ,"folderWait.emptyFolder": "Use an empty folder"

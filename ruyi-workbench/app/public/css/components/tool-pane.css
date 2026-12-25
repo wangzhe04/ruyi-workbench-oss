@@ -322,7 +322,7 @@ kbd { background: var(--panel-2); border: 1px solid var(--line-2); border-bottom
 .memory-head-actions { display: flex; align-items: center; gap: 5px; flex: none; }
 .memory-head-actions button { margin: 0; }
 .memory-folder-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
-.memory-folder-panel-text { flex: 1 1 12em; }
+.memory-folder-panel-text { flex: 1 1 100%; }
 .memory-overview { margin-bottom: 12px; padding: 10px; border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent-soft) 24%, var(--panel-2)); }
 .memory-overview-top { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
 .memory-metric { min-width: 0; padding: 7px 5px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); text-align: center; }

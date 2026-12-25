@@ -5,7 +5,7 @@
 // message means "leave it as it is". Questions that change where notes go (another folder at the old address, a damaged record) stay
 // until they are answered. panel() is the lasting entry in the memory library: whose notes these are, separate, use another project's.
 import { api } from './net.js';
-import { el, toast } from './util.js';
+import { el, toast, pathMiddleEllipsis } from './util.js';
 import { t } from './i18n.js';
 import { state } from './state.js';
 import { buildModal } from './modal.js';
@@ -24,7 +24,11 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
     shown = now;
     const mine = ++seq;
     if (!now) return draw(null);
-    if (now !== before) draw(null);
+    if (now !== before) {
+      draw(null);
+      // The library is open beside the conversation: it shows the notes of this folder now, not those of the thread before.
+      if (lasting?.closest('.tool-section')?.classList.contains('active')) changed();
+    }
     let next = null;
     try { next = await api('/api/memory/folder?' + new URLSearchParams(place())); } catch { /* no line is better than a wrong one */ }
     if (mine !== seq || here() !== now) return;
@@ -91,18 +95,19 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
   // The last used project first, nothing chosen beforehand; name and place together.
   function choose(anchor, from) {
     popover(anchor, close => {
-      const list = el('div', 'wp-pop');
-      list.append(el('div', 'wp-fav-title', t('memory.folder.chooseTitle')));
+      const box = el('div', 'wp-pop'), list = el('div', 'wp-fav-list');   // rows and scrolling as in the list of folders
+      box.append(el('div', 'wp-fav-title', t('memory.folder.chooseTitle')), list);
       for (const project of from.projects) {
-        const row = el('button', 'wp-pop-browse');
-        row.type = 'button';
-        const words = el('span', 'wp-pop-browse-text');
-        words.append(el('span', 'wp-pop-browse-label', project.label), el('span', 'wp-pop-browse-hint', t('memory.folder.projectLine', { count: project.count, path: project.folders[0]?.path || '' })));
-        row.append(words);
-        row.onclick = async () => { close(); await join(project, from); };
+        const row = el('div', 'wp-fav-item'), pick = el('button', 'wp-fav-main'), words = el('span', 'wp-fav-text'), place = project.folders[0]?.path || '';
+        pick.type = 'button';
+        pick.title = place;
+        words.append(el('span', 'wp-fav-name', project.label), pathMiddleEllipsis(t('memory.folder.projectLine', { count: project.count, path: place }), 'wp-fav-path'));
+        pick.append(words);
+        pick.onclick = async () => { close(); await join(project, from); };
+        row.append(pick);
         list.append(row);
       }
-      return list;
+      return box;
     }, { placement: 'bottom-start' });
   }
   async function join(project, from) {
