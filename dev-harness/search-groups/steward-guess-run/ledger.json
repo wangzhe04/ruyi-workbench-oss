@@ -1,0 +1,2417 @@
+{
+ "turns": 39,
+ "calls": {
+  "1.1": {
+   "yuan": 0.051326,
+   "chars": 56211,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 0,
+    "miss": 24999,
+    "out": 166,
+    "model": "deepseek-flash"
+   }
+  },
+  "1.2": {
+   "yuan": 0.00470952,
+   "chars": 59811,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 1061,
+    "out": 198,
+    "model": "deepseek-flash"
+   }
+  },
+  "1.3": {
+   "yuan": 0.0053336,
+   "chars": 63828,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26240,
+    "miss": 1290,
+    "out": 213,
+    "model": "deepseek-flash"
+   }
+  },
+  "1.4": {
+   "yuan": 0.00333192,
+   "chars": 66508,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27648,
+    "miss": 625,
+    "out": 122,
+    "model": "deepseek-flash"
+   }
+  },
+  "1.5": {
+   "yuan": 0.01905352,
+   "chars": 91794,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 28288,
+    "miss": 8101,
+    "out": 215,
+    "model": "deepseek-flash"
+   }
+  },
+  "1.6": {
+   "yuan": 0.0045392,
+   "chars": 95645,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 36480,
+    "miss": 1096,
+    "out": 111,
+    "model": "deepseek-flash"
+   }
+  },
+  "1.7": {
+   "yuan": 0.03181928,
+   "chars": 139827,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 37632,
+    "miss": 14209,
+    "out": 237,
+    "model": "deepseek-flash"
+   }
+  },
+  "1.8": {
+   "yuan": 0.00881872,
+   "chars": 142394,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 51968,
+    "miss": 646,
+    "out": 681,
+    "model": "deepseek-flash"
+   }
+  },
+  "2.1": {
+   "yuan": 0.00456632,
+   "chars": 56092,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1147,
+    "out": 165,
+    "model": "deepseek-flash"
+   }
+  },
+  "2.2": {
+   "yuan": 0.0037895199999999998,
+   "chars": 58875,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 717,
+    "out": 169,
+    "model": "deepseek-flash"
+   }
+  },
+  "2.3": {
+   "yuan": 0.00672024,
+   "chars": 62988,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25856,
+    "miss": 1411,
+    "out": 358,
+    "model": "deepseek-flash"
+   }
+  },
+  "3.1": {
+   "yuan": 0.00595432,
+   "chars": 56094,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1149,
+    "out": 338,
+    "model": "deepseek-flash"
+   }
+  },
+  "3.2": {
+   "yuan": 0.0038766399999999998,
+   "chars": 58814,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25216,
+    "miss": 498,
+    "out": 234,
+    "model": "deepseek-flash"
+   }
+  },
+  "3.3": {
+   "yuan": 0.012890239999999999,
+   "chars": 62701,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25856,
+    "miss": 1180,
+    "out": 1187,
+    "model": "deepseek-flash"
+   }
+  },
+  "4.1": {
+   "yuan": 0.0042263199999999996,
+   "chars": 56097,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1149,
+    "out": 122,
+    "model": "deepseek-flash"
+   }
+  },
+  "4.2": {
+   "yuan": 0.0029244,
+   "chars": 58620,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 24960,
+    "miss": 675,
+    "out": 72,
+    "model": "deepseek-flash"
+   }
+  },
+  "4.3": {
+   "yuan": 0.021932,
+   "chars": 89005,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25600,
+    "miss": 9818,
+    "out": 159,
+    "model": "deepseek-flash"
+   }
+  },
+  "4.4": {
+   "yuan": 0.00445424,
+   "chars": 91559,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 35456,
+    "miss": 674,
+    "out": 211,
+    "model": "deepseek-flash"
+   }
+  },
+  "4.5": {
+   "yuan": 0.00396296,
+   "chars": 93692,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 36224,
+    "miss": 497,
+    "out": 190,
+    "model": "deepseek-flash"
+   }
+  },
+  "4.6": {
+   "yuan": 0.00335856,
+   "chars": 96314,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 36864,
+    "miss": 586,
+    "out": 89,
+    "model": "deepseek-flash"
+   }
+  },
+  "4.7": {
+   "yuan": 0.00439016,
+   "chars": 98474,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 37504,
+    "miss": 729,
+    "out": 179,
+    "model": "deepseek-flash"
+   }
+  },
+  "4.8": {
+   "yuan": 0.004562,
+   "chars": 101168,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 38400,
+    "miss": 609,
+    "out": 226,
+    "model": "deepseek-flash"
+   }
+  },
+  "4.9": {
+   "yuan": 0.00381472,
+   "chars": 103968,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 39168,
+    "miss": 608,
+    "out": 129,
+    "model": "deepseek-flash"
+   }
+  },
+  "4.10": {
+   "yuan": 0.03278232,
+   "chars": 148232,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 39808,
+    "miss": 14251,
+    "out": 336,
+    "model": "deepseek-flash"
+   }
+  },
+  "4.11": {
+   "yuan": 0.00608488,
+   "chars": 151399,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 54272,
+    "miss": 669,
+    "out": 322,
+    "model": "deepseek-flash"
+   }
+  },
+  "5.1": {
+   "yuan": 0.00449032,
+   "chars": 56096,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1149,
+    "out": 155,
+    "model": "deepseek-flash"
+   }
+  },
+  "5.2": {
+   "yuan": 0.00401352,
+   "chars": 58247,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 553,
+    "out": 238,
+    "model": "deepseek-flash"
+   }
+  },
+  "5.3": {
+   "yuan": 0.006456239999999999,
+   "chars": 63721,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25856,
+    "miss": 1719,
+    "out": 248,
+    "model": "deepseek-flash"
+   }
+  },
+  "5.4": {
+   "yuan": 0.0036270399999999998,
+   "chars": 67273,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27776,
+    "miss": 826,
+    "out": 108,
+    "model": "deepseek-flash"
+   }
+  },
+  "5.5": {
+   "yuan": 0.022980880000000002,
+   "chars": 97467,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 28672,
+    "miss": 9721,
+    "out": 299,
+    "model": "deepseek-flash"
+   }
+  },
+  "5.6": {
+   "yuan": 0.00604624,
+   "chars": 101211,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 38656,
+    "miss": 1034,
+    "out": 304,
+    "model": "deepseek-flash"
+   }
+  },
+  "5.7": {
+   "yuan": 0.0049191999999999994,
+   "chars": 102603,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 39680,
+    "miss": 510,
+    "out": 289,
+    "model": "deepseek-flash"
+   }
+  },
+  "6.1": {
+   "yuan": 0.00438632,
+   "chars": 56091,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1145,
+    "out": 143,
+    "model": "deepseek-flash"
+   }
+  },
+  "6.2": {
+   "yuan": 0.00313952,
+   "chars": 58222,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 432,
+    "out": 159,
+    "model": "deepseek-flash"
+   }
+  },
+  "6.3": {
+   "yuan": 0.005678,
+   "chars": 62956,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25600,
+    "miss": 1491,
+    "out": 209,
+    "model": "deepseek-flash"
+   }
+  },
+  "7.1": {
+   "yuan": 0.00446232,
+   "chars": 56205,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1187,
+    "out": 142,
+    "model": "deepseek-flash"
+   }
+  },
+  "7.2": {
+   "yuan": 0.00395552,
+   "chars": 59117,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 816,
+    "out": 165,
+    "model": "deepseek-flash"
+   }
+  },
+  "7.3": {
+   "yuan": 0.004857360000000001,
+   "chars": 61936,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25984,
+    "miss": 805,
+    "out": 276,
+    "model": "deepseek-flash"
+   }
+  },
+  "7.4": {
+   "yuan": 0.02803632,
+   "chars": 100883,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27008,
+    "miss": 12442,
+    "out": 259,
+    "model": "deepseek-flash"
+   }
+  },
+  "7.5": {
+   "yuan": 0.009593200000000001,
+   "chars": 104627,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 39680,
+    "miss": 1111,
+    "out": 723,
+    "model": "deepseek-flash"
+   }
+  },
+  "7.6": {
+   "yuan": 0.00431288,
+   "chars": 106718,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 41472,
+    "miss": 263,
+    "out": 266,
+    "model": "deepseek-flash"
+   }
+  },
+  "8.1": {
+   "yuan": 0.00447032,
+   "chars": 56131,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1147,
+    "out": 153,
+    "model": "deepseek-flash"
+   }
+  },
+  "8.2": {
+   "yuan": 0.02274152,
+   "chars": 87970,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 10081,
+    "out": 197,
+    "model": "deepseek-flash"
+   }
+  },
+  "8.3": {
+   "yuan": 0.00554912,
+   "chars": 92181,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 35328,
+    "miss": 1072,
+    "out": 249,
+    "model": "deepseek-flash"
+   }
+  },
+  "8.4": {
+   "yuan": 0.004100319999999999,
+   "chars": 95092,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 36608,
+    "miss": 562,
+    "out": 189,
+    "model": "deepseek-flash"
+   }
+  },
+  "8.5": {
+   "yuan": 0.00929192,
+   "chars": 96825,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 37248,
+    "miss": 373,
+    "out": 882,
+    "model": "deepseek-flash"
+   }
+  },
+  "8.6": {
+   "yuan": 0.005304,
+   "chars": 101307,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 38400,
+    "miss": 300,
+    "out": 396,
+    "model": "deepseek-flash"
+   }
+  },
+  "9.1": {
+   "yuan": 0.00488032,
+   "chars": 56091,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1148,
+    "out": 204,
+    "model": "deepseek-flash"
+   }
+  },
+  "9.2": {
+   "yuan": 0.00409752,
+   "chars": 59697,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 919,
+    "out": 157,
+    "model": "deepseek-flash"
+   }
+  },
+  "9.3": {
+   "yuan": 0.0052724799999999995,
+   "chars": 63270,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26112,
+    "miss": 1134,
+    "out": 245,
+    "model": "deepseek-flash"
+   }
+  },
+  "9.4": {
+   "yuan": 0.0039296800000000005,
+   "chars": 67151,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27392,
+    "miss": 921,
+    "out": 124,
+    "model": "deepseek-flash"
+   }
+  },
+  "9.5": {
+   "yuan": 0.02270864,
+   "chars": 97697,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 28416,
+    "miss": 9746,
+    "out": 260,
+    "model": "deepseek-flash"
+   }
+  },
+  "9.6": {
+   "yuan": 0.004338,
+   "chars": 101731,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 38400,
+    "miss": 861,
+    "out": 135,
+    "model": "deepseek-flash"
+   }
+  },
+  "9.7": {
+   "yuan": 0.03204784,
+   "chars": 145973,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 39296,
+    "miss": 14254,
+    "out": 246,
+    "model": "deepseek-flash"
+   }
+  },
+  "9.8": {
+   "yuan": 0.008454399999999999,
+   "chars": 154974,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 53760,
+    "miss": 2284,
+    "out": 217,
+    "model": "deepseek-flash"
+   }
+  },
+  "9.9": {
+   "yuan": 0.01024368,
+   "chars": 158398,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 56192,
+    "miss": 898,
+    "out": 775,
+    "model": "deepseek-flash"
+   }
+  },
+  "10.1": {
+   "yuan": 0.00497232,
+   "chars": 56090,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1146,
+    "out": 216,
+    "model": "deepseek-flash"
+   }
+  },
+  "10.2": {
+   "yuan": 0.004251520000000001,
+   "chars": 60134,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 1172,
+    "out": 113,
+    "model": "deepseek-flash"
+   }
+  },
+  "10.3": {
+   "yuan": 0.004030720000000001,
+   "chars": 62295,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26368,
+    "miss": 692,
+    "out": 199,
+    "model": "deepseek-flash"
+   }
+  },
+  "10.4": {
+   "yuan": 0.00909544,
+   "chars": 65504,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27136,
+    "miss": 921,
+    "out": 771,
+    "model": "deepseek-flash"
+   }
+  },
+  "11.1": {
+   "yuan": 0.00518544,
+   "chars": 56090,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23936,
+    "miss": 1018,
+    "out": 274,
+    "model": "deepseek-flash"
+   }
+  },
+  "11.2": {
+   "yuan": 0.00409264,
+   "chars": 60228,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25216,
+    "miss": 1102,
+    "out": 110,
+    "model": "deepseek-flash"
+   }
+  },
+  "11.3": {
+   "yuan": 0.009308720000000001,
+   "chars": 62380,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26368,
+    "miss": 747,
+    "out": 845,
+    "model": "deepseek-flash"
+   }
+  },
+  "11.4": {
+   "yuan": 0.00362416,
+   "chars": 64820,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27904,
+    "miss": 310,
+    "out": 236,
+    "model": "deepseek-flash"
+   }
+  },
+  "12.1": {
+   "yuan": 0.00785832,
+   "chars": 56089,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1145,
+    "out": 577,
+    "model": "deepseek-flash"
+   }
+  },
+  "12.2": {
+   "yuan": 0.0027088800000000003,
+   "chars": 58896,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25472,
+    "miss": 517,
+    "out": 82,
+    "model": "deepseek-flash"
+   }
+  },
+  "12.3": {
+   "yuan": 0.008999360000000001,
+   "chars": 61007,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25984,
+    "miss": 768,
+    "out": 803,
+    "model": "deepseek-flash"
+   }
+  },
+  "12.4": {
+   "yuan": 0.00461368,
+   "chars": 62973,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27392,
+    "miss": 227,
+    "out": 383,
+    "model": "deepseek-flash"
+   }
+  },
+  "12.5": {
+   "yuan": 0.00250216,
+   "chars": 63993,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27904,
+    "miss": 161,
+    "out": 133,
+    "model": "deepseek-flash"
+   }
+  },
+  "13.1": {
+   "yuan": 0.00451632,
+   "chars": 56142,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1150,
+    "out": 158,
+    "model": "deepseek-flash"
+   }
+  },
+  "13.2": {
+   "yuan": 0.00452152,
+   "chars": 59552,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 795,
+    "out": 241,
+    "model": "deepseek-flash"
+   }
+  },
+  "13.3": {
+   "yuan": 0.005676479999999999,
+   "chars": 65412,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26112,
+    "miss": 1428,
+    "out": 222,
+    "model": "deepseek-flash"
+   }
+  },
+  "13.4": {
+   "yuan": 0.00363592,
+   "chars": 69208,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27648,
+    "miss": 929,
+    "out": 84,
+    "model": "deepseek-flash"
+   }
+  },
+  "13.5": {
+   "yuan": 0.03185976,
+   "chars": 113283,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 28544,
+    "miss": 14271,
+    "out": 272,
+    "model": "deepseek-flash"
+   }
+  },
+  "13.6": {
+   "yuan": 0.00437232,
+   "chars": 117111,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 43008,
+    "miss": 854,
+    "out": 118,
+    "model": "deepseek-flash"
+   }
+  },
+  "13.7": {
+   "yuan": 0.0044601599999999995,
+   "chars": 119022,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 43904,
+    "miss": 460,
+    "out": 223,
+    "model": "deepseek-flash"
+   }
+  },
+  "13.8": {
+   "yuan": 0.00602576,
+   "chars": 123984,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 44544,
+    "miss": 1186,
+    "out": 234,
+    "model": "deepseek-flash"
+   }
+  },
+  "13.9": {
+   "yuan": 0.00586008,
+   "chars": 127997,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 45952,
+    "miss": 1055,
+    "out": 239,
+    "model": "deepseek-flash"
+   }
+  },
+  "13.10": {
+   "yuan": 0.01081128,
+   "chars": 133911,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 47232,
+    "miss": 1457,
+    "out": 751,
+    "model": "deepseek-flash"
+   }
+  },
+  "13.11": {
+   "yuan": 0.0050412,
+   "chars": 137117,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 49280,
+    "miss": 223,
+    "out": 328,
+    "model": "deepseek-flash"
+   }
+  },
+  "14.1": {
+   "yuan": 0.00570432,
+   "chars": 56092,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1148,
+    "out": 307,
+    "model": "deepseek-flash"
+   }
+  },
+  "14.2": {
+   "yuan": 0.00342064,
+   "chars": 59345,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25216,
+    "miss": 730,
+    "out": 119,
+    "model": "deepseek-flash"
+   }
+  },
+  "14.3": {
+   "yuan": 0.00399936,
+   "chars": 60943,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25984,
+    "miss": 544,
+    "out": 234,
+    "model": "deepseek-flash"
+   }
+  },
+  "14.4": {
+   "yuan": 0.00409408,
+   "chars": 64492,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26752,
+    "miss": 836,
+    "out": 169,
+    "model": "deepseek-flash"
+   }
+  },
+  "14.5": {
+   "yuan": 0.00927992,
+   "chars": 67311,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27648,
+    "miss": 927,
+    "out": 790,
+    "model": "deepseek-flash"
+   }
+  },
+  "14.6": {
+   "yuan": 0.0025473600000000002,
+   "chars": 69896,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 29184,
+    "miss": 238,
+    "out": 113,
+    "model": "deepseek-flash"
+   }
+  },
+  "15.1": {
+   "yuan": 0.00517032,
+   "chars": 56089,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1145,
+    "out": 241,
+    "model": "deepseek-flash"
+   }
+  },
+  "15.2": {
+   "yuan": 0.00374152,
+   "chars": 59674,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 973,
+    "out": 99,
+    "model": "deepseek-flash"
+   }
+  },
+  "15.3": {
+   "yuan": 0.00422848,
+   "chars": 61824,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26112,
+    "miss": 760,
+    "out": 208,
+    "model": "deepseek-flash"
+   }
+  },
+  "15.4": {
+   "yuan": 0.00317032,
+   "chars": 64256,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27008,
+    "miss": 597,
+    "out": 112,
+    "model": "deepseek-flash"
+   }
+  },
+  "15.5": {
+   "yuan": 0.01370192,
+   "chars": 65689,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27648,
+    "miss": 410,
+    "out": 1472,
+    "model": "deepseek-flash"
+   }
+  },
+  "15.6": {
+   "yuan": 0.0023676000000000005,
+   "chars": 68725,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 29440,
+    "miss": 151,
+    "out": 111,
+    "model": "deepseek-flash"
+   }
+  },
+  "16.1": {
+   "yuan": 0.00491432,
+   "chars": 56096,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1153,
+    "out": 207,
+    "model": "deepseek-flash"
+   }
+  },
+  "16.2": {
+   "yuan": 0.00440352,
+   "chars": 59308,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 852,
+    "out": 212,
+    "model": "deepseek-flash"
+   }
+  },
+  "16.3": {
+   "yuan": 0.006062479999999999,
+   "chars": 64284,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26112,
+    "miss": 1485,
+    "out": 256,
+    "model": "deepseek-flash"
+   }
+  },
+  "16.4": {
+   "yuan": 0.00316904,
+   "chars": 67164,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27776,
+    "miss": 601,
+    "out": 107,
+    "model": "deepseek-flash"
+   }
+  },
+  "16.5": {
+   "yuan": 0.00912264,
+   "chars": 69881,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 28416,
+    "miss": 821,
+    "out": 793,
+    "model": "deepseek-flash"
+   }
+  },
+  "17.1": {
+   "yuan": 0.00459632,
+   "chars": 56093,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1146,
+    "out": 169,
+    "model": "deepseek-flash"
+   }
+  },
+  "17.2": {
+   "yuan": 0.00522752,
+   "chars": 60057,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 1136,
+    "out": 244,
+    "model": "deepseek-flash"
+   }
+  },
+  "17.3": {
+   "yuan": 0.0049247200000000005,
+   "chars": 64574,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26368,
+    "miss": 1247,
+    "out": 172,
+    "model": "deepseek-flash"
+   }
+  },
+  "17.4": {
+   "yuan": 0.03391504,
+   "chars": 110765,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27776,
+    "miss": 14870,
+    "out": 383,
+    "model": "deepseek-flash"
+   }
+  },
+  "17.5": {
+   "yuan": 0.0035203199999999995,
+   "chars": 114099,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 43008,
+    "miss": 548,
+    "out": 88,
+    "model": "deepseek-flash"
+   }
+  },
+  "17.6": {
+   "yuan": 0.0126608,
+   "chars": 115530,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 43520,
+    "miss": 464,
+    "out": 1249,
+    "model": "deepseek-flash"
+   }
+  },
+  "18.1": {
+   "yuan": 0.00510232,
+   "chars": 56094,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1147,
+    "out": 232,
+    "model": "deepseek-flash"
+   }
+  },
+  "18.2": {
+   "yuan": 0.004295520000000001,
+   "chars": 60028,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 1086,
+    "out": 140,
+    "model": "deepseek-flash"
+   }
+  },
+  "18.3": {
+   "yuan": 0.0054536,
+   "chars": 62536,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26240,
+    "miss": 786,
+    "out": 354,
+    "model": "deepseek-flash"
+   }
+  },
+  "18.4": {
+   "yuan": 0.00353056,
+   "chars": 65149,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27264,
+    "miss": 480,
+    "out": 185,
+    "model": "deepseek-flash"
+   }
+  },
+  "18.5": {
+   "yuan": 0.00738416,
+   "chars": 67717,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27904,
+    "miss": 546,
+    "out": 647,
+    "model": "deepseek-flash"
+   }
+  },
+  "18.6": {
+   "yuan": 0.0059811199999999995,
+   "chars": 69819,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 28928,
+    "miss": 232,
+    "out": 545,
+    "model": "deepseek-flash"
+   }
+  },
+  "19.1": {
+   "yuan": 0.00425032,
+   "chars": 56097,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1149,
+    "out": 125,
+    "model": "deepseek-flash"
+   }
+  },
+  "19.2": {
+   "yuan": 0.0227084,
+   "chars": 87656,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 24960,
+    "miss": 10187,
+    "out": 167,
+    "model": "deepseek-flash"
+   }
+  },
+  "19.3": {
+   "yuan": 0.005362,
+   "chars": 91186,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 35200,
+    "miss": 1037,
+    "out": 235,
+    "model": "deepseek-flash"
+   }
+  },
+  "19.4": {
+   "yuan": 0.00572608,
+   "chars": 94788,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 36352,
+    "miss": 1096,
+    "out": 260,
+    "model": "deepseek-flash"
+   }
+  },
+  "19.5": {
+   "yuan": 0.00775728,
+   "chars": 97676,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 37632,
+    "miss": 674,
+    "out": 613,
+    "model": "deepseek-flash"
+   }
+  },
+  "20.1": {
+   "yuan": 0.0045463199999999995,
+   "chars": 56099,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1153,
+    "out": 161,
+    "model": "deepseek-flash"
+   }
+  },
+  "20.2": {
+   "yuan": 0.0041315200000000005,
+   "chars": 59217,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 828,
+    "out": 184,
+    "model": "deepseek-flash"
+   }
+  },
+  "20.3": {
+   "yuan": 0.00625936,
+   "chars": 64654,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25984,
+    "miss": 1770,
+    "out": 210,
+    "model": "deepseek-flash"
+   }
+  },
+  "20.4": {
+   "yuan": 0.00302816,
+   "chars": 67334,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27904,
+    "miss": 584,
+    "out": 93,
+    "model": "deepseek-flash"
+   }
+  },
+  "20.5": {
+   "yuan": 0.03149976,
+   "chars": 111432,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 28544,
+    "miss": 14191,
+    "out": 247,
+    "model": "deepseek-flash"
+   }
+  },
+  "20.6": {
+   "yuan": 0.0063311999999999995,
+   "chars": 114476,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 42880,
+    "miss": 708,
+    "out": 400,
+    "model": "deepseek-flash"
+   }
+  },
+  "20.7": {
+   "yuan": 0.00790816,
+   "chars": 117154,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 43904,
+    "miss": 348,
+    "out": 682,
+    "model": "deepseek-flash"
+   }
+  },
+  "21.1": {
+   "yuan": 0.00495232,
+   "chars": 56097,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1152,
+    "out": 212,
+    "model": "deepseek-flash"
+   }
+  },
+  "21.2": {
+   "yuan": 0.00303552,
+   "chars": 58659,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 612,
+    "out": 101,
+    "model": "deepseek-flash"
+   }
+  },
+  "21.3": {
+   "yuan": 0.00649912,
+   "chars": 60879,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25728,
+    "miss": 791,
+    "out": 486,
+    "model": "deepseek-flash"
+   }
+  },
+  "22.1": {
+   "yuan": 0.004702319999999999,
+   "chars": 56095,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1151,
+    "out": 181,
+    "model": "deepseek-flash"
+   }
+  },
+  "22.2": {
+   "yuan": 0.00359552,
+   "chars": 59003,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 796,
+    "out": 125,
+    "model": "deepseek-flash"
+   }
+  },
+  "22.3": {
+   "yuan": 0.00405336,
+   "chars": 61280,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25984,
+    "miss": 727,
+    "out": 195,
+    "model": "deepseek-flash"
+   }
+  },
+  "22.4": {
+   "yuan": 0.0041992,
+   "chars": 64692,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26880,
+    "miss": 982,
+    "out": 145,
+    "model": "deepseek-flash"
+   }
+  },
+  "22.5": {
+   "yuan": 0.00660016,
+   "chars": 67207,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27904,
+    "miss": 746,
+    "out": 499,
+    "model": "deepseek-flash"
+   }
+  },
+  "23.1": {
+   "yuan": 0.00501432,
+   "chars": 56089,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1147,
+    "out": 221,
+    "model": "deepseek-flash"
+   }
+  },
+  "23.2": {
+   "yuan": 0.00364752,
+   "chars": 58316,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 514,
+    "out": 202,
+    "model": "deepseek-flash"
+   }
+  },
+  "23.3": {
+   "yuan": 0.00532912,
+   "chars": 61286,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25728,
+    "miss": 766,
+    "out": 346,
+    "model": "deepseek-flash"
+   }
+  },
+  "23.4": {
+   "yuan": 0.01593008,
+   "chars": 64463,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26752,
+    "miss": 798,
+    "out": 1658,
+    "model": "deepseek-flash"
+   }
+  },
+  "23.5": {
+   "yuan": 0.004301360000000001,
+   "chars": 70932,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 29184,
+    "miss": 251,
+    "out": 329,
+    "model": "deepseek-flash"
+   }
+  },
+  "24.1": {
+   "yuan": 0.00482432,
+   "chars": 56098,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1152,
+    "out": 196,
+    "model": "deepseek-flash"
+   }
+  },
+  "24.2": {
+   "yuan": 0.004199520000000001,
+   "chars": 58698,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 658,
+    "out": 235,
+    "model": "deepseek-flash"
+   }
+  },
+  "24.3": {
+   "yuan": 0.00613424,
+   "chars": 63470,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25856,
+    "miss": 1506,
+    "out": 261,
+    "model": "deepseek-flash"
+   }
+  },
+  "24.4": {
+   "yuan": 0.0090748,
+   "chars": 70464,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27520,
+    "miss": 2031,
+    "out": 489,
+    "model": "deepseek-flash"
+   }
+  },
+  "25.1": {
+   "yuan": 0.00522032,
+   "chars": 56205,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1182,
+    "out": 238,
+    "model": "deepseek-flash"
+   }
+  },
+  "25.2": {
+   "yuan": 0.00451664,
+   "chars": 60684,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25216,
+    "miss": 1166,
+    "out": 147,
+    "model": "deepseek-flash"
+   }
+  },
+  "25.3": {
+   "yuan": 0.0035598400000000003,
+   "chars": 63017,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26496,
+    "miss": 734,
+    "out": 129,
+    "model": "deepseek-flash"
+   }
+  },
+  "25.4": {
+   "yuan": 0.012203440000000001,
+   "chars": 63821,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27136,
+    "miss": 243,
+    "out": 1329,
+    "model": "deepseek-flash"
+   }
+  },
+  "26.1": {
+   "yuan": 0.00532832,
+   "chars": 56204,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1184,
+    "out": 251,
+    "model": "deepseek-flash"
+   }
+  },
+  "26.2": {
+   "yuan": 0.00369064,
+   "chars": 59291,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25216,
+    "miss": 621,
+    "out": 180,
+    "model": "deepseek-flash"
+   }
+  },
+  "26.3": {
+   "yuan": 0.00763736,
+   "chars": 64099,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25984,
+    "miss": 1447,
+    "out": 463,
+    "model": "deepseek-flash"
+   }
+  },
+  "27.1": {
+   "yuan": 0.00542632,
+   "chars": 56090,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1145,
+    "out": 273,
+    "model": "deepseek-flash"
+   }
+  },
+  "27.2": {
+   "yuan": 0.0037386399999999997,
+   "chars": 59665,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25216,
+    "miss": 789,
+    "out": 144,
+    "model": "deepseek-flash"
+   }
+  },
+  "27.3": {
+   "yuan": 0.006512479999999999,
+   "chars": 64186,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26112,
+    "miss": 1350,
+    "out": 346,
+    "model": "deepseek-flash"
+   }
+  },
+  "27.4": {
+   "yuan": 0.00293504,
+   "chars": 66291,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27776,
+    "miss": 224,
+    "out": 172,
+    "model": "deepseek-flash"
+   }
+  },
+  "28.1": {
+   "yuan": 0.0045203199999999995,
+   "chars": 56092,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1148,
+    "out": 159,
+    "model": "deepseek-flash"
+   }
+  },
+  "28.2": {
+   "yuan": 0.02318152,
+   "chars": 88026,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 10201,
+    "out": 222,
+    "model": "deepseek-flash"
+   }
+  },
+  "28.3": {
+   "yuan": 0.00500424,
+   "chars": 91596,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 35456,
+    "miss": 989,
+    "out": 201,
+    "model": "deepseek-flash"
+   }
+  },
+  "28.4": {
+   "yuan": 0.0042932,
+   "chars": 92603,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 36480,
+    "miss": 245,
+    "out": 293,
+    "model": "deepseek-flash"
+   }
+  },
+  "28.5": {
+   "yuan": 0.00602368,
+   "chars": 95428,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 36992,
+    "miss": 736,
+    "out": 384,
+    "model": "deepseek-flash"
+   }
+  },
+  "29.1": {
+   "yuan": 0.00468032,
+   "chars": 56134,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1148,
+    "out": 179,
+    "model": "deepseek-flash"
+   }
+  },
+  "29.2": {
+   "yuan": 0.02314952,
+   "chars": 88044,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 10105,
+    "out": 242,
+    "model": "deepseek-flash"
+   }
+  },
+  "29.3": {
+   "yuan": 0.0041251199999999995,
+   "chars": 91664,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 35328,
+    "miss": 864,
+    "out": 123,
+    "model": "deepseek-flash"
+   }
+  },
+  "29.4": {
+   "yuan": 0.00528296,
+   "chars": 94254,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 36224,
+    "miss": 745,
+    "out": 293,
+    "model": "deepseek-flash"
+   }
+  },
+  "29.5": {
+   "yuan": 0.00871992,
+   "chars": 97238,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 37248,
+    "miss": 535,
+    "out": 770,
+    "model": "deepseek-flash"
+   }
+  },
+  "30.1": {
+   "yuan": 0.00468632,
+   "chars": 56093,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1147,
+    "out": 180,
+    "model": "deepseek-flash"
+   }
+  },
+  "30.2": {
+   "yuan": 0.0020924,
+   "chars": 57123,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 24960,
+    "miss": 227,
+    "out": 80,
+    "model": "deepseek-flash"
+   }
+  },
+  "30.3": {
+   "yuan": 0.00253064,
+   "chars": 58670,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25216,
+    "miss": 433,
+    "out": 82,
+    "model": "deepseek-flash"
+   }
+  },
+  "30.4": {
+   "yuan": 0.00687912,
+   "chars": 61098,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25728,
+    "miss": 813,
+    "out": 528,
+    "model": "deepseek-flash"
+   }
+  },
+  "30.5": {
+   "yuan": 0.0024752,
+   "chars": 63182,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26880,
+    "miss": 256,
+    "out": 111,
+    "model": "deepseek-flash"
+   }
+  },
+  "31.1": {
+   "yuan": 0.00489432,
+   "chars": 56086,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1143,
+    "out": 207,
+    "model": "deepseek-flash"
+   }
+  },
+  "31.2": {
+   "yuan": 0.0069615200000000006,
+   "chars": 62907,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 2035,
+    "out": 236,
+    "model": "deepseek-flash"
+   }
+  },
+  "32.1": {
+   "yuan": 0.00400032,
+   "chars": 56087,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1144,
+    "out": 95,
+    "model": "deepseek-flash"
+   }
+  },
+  "32.2": {
+   "yuan": 0.0046364,
+   "chars": 59857,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 24960,
+    "miss": 1135,
+    "out": 171,
+    "model": "deepseek-flash"
+   }
+  },
+  "32.3": {
+   "yuan": 0.0037656,
+   "chars": 62114,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26240,
+    "miss": 710,
+    "out": 162,
+    "model": "deepseek-flash"
+   }
+  },
+  "33.1": {
+   "yuan": 0.004270319999999999,
+   "chars": 56091,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1147,
+    "out": 128,
+    "model": "deepseek-flash"
+   }
+  },
+  "33.2": {
+   "yuan": 0.023592400000000003,
+   "chars": 87991,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 24960,
+    "miss": 10285,
+    "out": 253,
+    "model": "deepseek-flash"
+   }
+  },
+  "33.3": {
+   "yuan": 0.00562424,
+   "chars": 92579,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 35456,
+    "miss": 1371,
+    "out": 183,
+    "model": "deepseek-flash"
+   }
+  },
+  "33.4": {
+   "yuan": 0.0051056800000000005,
+   "chars": 96716,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 36992,
+    "miss": 1137,
+    "out": 169,
+    "model": "deepseek-flash"
+   }
+  },
+  "33.5": {
+   "yuan": 0.00458688,
+   "chars": 99643,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 38272,
+    "miss": 720,
+    "out": 202,
+    "model": "deepseek-flash"
+   }
+  },
+  "33.6": {
+   "yuan": 0.008038720000000001,
+   "chars": 103372,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 39168,
+    "miss": 992,
+    "out": 561,
+    "model": "deepseek-flash"
+   }
+  },
+  "34.1": {
+   "yuan": 0.00468432,
+   "chars": 56095,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1146,
+    "out": 180,
+    "model": "deepseek-flash"
+   }
+  },
+  "34.2": {
+   "yuan": 0.00374952,
+   "chars": 58383,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 565,
+    "out": 202,
+    "model": "deepseek-flash"
+   }
+  },
+  "34.3": {
+   "yuan": 0.00487912,
+   "chars": 61812,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25728,
+    "miss": 997,
+    "out": 232,
+    "model": "deepseek-flash"
+   }
+  },
+  "34.4": {
+   "yuan": 0.0056012,
+   "chars": 65903,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26880,
+    "miss": 1263,
+    "out": 250,
+    "model": "deepseek-flash"
+   }
+  },
+  "34.5": {
+   "yuan": 0.0037895199999999998,
+   "chars": 69053,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 28288,
+    "miss": 805,
+    "out": 131,
+    "model": "deepseek-flash"
+   }
+  },
+  "34.6": {
+   "yuan": 0.00538936,
+   "chars": 70869,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 29184,
+    "miss": 479,
+    "out": 408,
+    "model": "deepseek-flash"
+   }
+  },
+  "35.1": {
+   "yuan": 0.00446232,
+   "chars": 56093,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1147,
+    "out": 152,
+    "model": "deepseek-flash"
+   }
+  },
+  "35.2": {
+   "yuan": 0.00401952,
+   "chars": 59033,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 788,
+    "out": 180,
+    "model": "deepseek-flash"
+   }
+  },
+  "35.3": {
+   "yuan": 0.005511360000000001,
+   "chars": 63709,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25984,
+    "miss": 1508,
+    "out": 182,
+    "model": "deepseek-flash"
+   }
+  },
+  "35.4": {
+   "yuan": 0.03188592,
+   "chars": 108833,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27648,
+    "miss": 14438,
+    "out": 238,
+    "model": "deepseek-flash"
+   }
+  },
+  "35.5": {
+   "yuan": 0.006809600000000001,
+   "chars": 110477,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 42240,
+    "miss": 424,
+    "out": 534,
+    "model": "deepseek-flash"
+   }
+  },
+  "36.1": {
+   "yuan": 0.004538319999999999,
+   "chars": 56093,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1149,
+    "out": 161,
+    "model": "deepseek-flash"
+   }
+  },
+  "36.2": {
+   "yuan": 0.00327552,
+   "chars": 59133,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 800,
+    "out": 84,
+    "model": "deepseek-flash"
+   }
+  },
+  "36.3": {
+   "yuan": 0.01169624,
+   "chars": 61604,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25856,
+    "miss": 967,
+    "out": 1091,
+    "model": "deepseek-flash"
+   }
+  },
+  "36.4": {
+   "yuan": 0.00244104,
+   "chars": 65284,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27776,
+    "miss": 201,
+    "out": 116,
+    "model": "deepseek-flash"
+   }
+  },
+  "37.1": {
+   "yuan": 0.004408319999999999,
+   "chars": 56096,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1148,
+    "out": 145,
+    "model": "deepseek-flash"
+   }
+  },
+  "37.2": {
+   "yuan": 0.004525520000000001,
+   "chars": 60920,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 1357,
+    "out": 101,
+    "model": "deepseek-flash"
+   }
+  },
+  "37.3": {
+   "yuan": 0.00350984,
+   "chars": 63105,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26496,
+    "miss": 757,
+    "out": 117,
+    "model": "deepseek-flash"
+   }
+  },
+  "38.1": {
+   "yuan": 0.00463432,
+   "chars": 56146,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1153,
+    "out": 172,
+    "model": "deepseek-flash"
+   }
+  },
+  "38.2": {
+   "yuan": 0.00265752,
+   "chars": 58349,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 459,
+    "out": 92,
+    "model": "deepseek-flash"
+   }
+  },
+  "38.3": {
+   "yuan": 0.00568,
+   "chars": 61247,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25600,
+    "miss": 800,
+    "out": 382,
+    "model": "deepseek-flash"
+   }
+  },
+  "38.4": {
+   "yuan": 0.0021629600000000002,
+   "chars": 62889,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 26624,
+    "miss": 225,
+    "out": 81,
+    "model": "deepseek-flash"
+   }
+  },
+  "39.1": {
+   "yuan": 0.00489032,
+   "chars": 56089,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 23808,
+    "miss": 1145,
+    "out": 206,
+    "model": "deepseek-flash"
+   }
+  },
+  "39.2": {
+   "yuan": 0.00395352,
+   "chars": 59015,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25088,
+    "miss": 679,
+    "out": 199,
+    "model": "deepseek-flash"
+   }
+  },
+  "39.3": {
+   "yuan": 0.00450624,
+   "chars": 62825,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 25856,
+    "miss": 1092,
+    "out": 161,
+    "model": "deepseek-flash"
+   }
+  },
+  "39.4": {
+   "yuan": 0.00667432,
+   "chars": 65278,
+   "thinking": null,
+   "tools": 43,
+   "use": {
+    "hit": 27008,
+    "miss": 797,
+    "out": 500,
+    "model": "deepseek-flash"
+   }
+  }
+ }
+}
