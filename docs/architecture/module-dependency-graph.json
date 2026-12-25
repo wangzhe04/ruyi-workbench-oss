@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5841,
+    "providedSymbols": 5842,
     "requiredSymbols": 5610,
     "edges": 1257,
     "forwardEdges": 74,
@@ -652,6 +652,7 @@
         "configRepairStamps",
         "configValueEquals",
         "configWriteChain",
+        "connectorsToClis",
         "contentTypeFor",
         "credentialWithheldLogged",
         "decodeClaudeCliStream",
@@ -4725,6 +4726,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "connectorsToClis",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "desktopMcpDetectionPending",
           "kinds": [
             "call"
@@ -4775,13 +4783,6 @@
         {
           "provider": "01-config.js",
           "symbol": "selectedAgentCli",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "syncMcpServersToClaude",
           "kinds": [
             "call"
           ]
@@ -12138,6 +12139,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "connectorsToClis",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "generateMcpConfig",
           "kinds": [
             "call"
@@ -12181,13 +12189,6 @@
         {
           "provider": "01-config.js",
           "symbol": "syncClaudeCliSettings",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "syncMcpServersToClaude",
           "kinds": [
             "call"
           ]
@@ -26369,6 +26370,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "connectorsToClis",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "generateMcpConfig",
           "kinds": [
             "call"
@@ -26412,13 +26420,6 @@
         {
           "provider": "01-config.js",
           "symbol": "send",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "syncMcpServersToClaude",
           "kinds": [
             "call"
           ]
@@ -48362,6 +48363,7 @@
         "configMutateChain",
         "configReadGeneration",
         "configWriteChain",
+        "connectorsToClis",
         "desktopMcpDetectionPending",
         "detectDesktopMcp",
         "ensureDesktopMcpWarm",
@@ -48369,8 +48371,7 @@
         "mutateConfig",
         "normalizeConfig",
         "readConfig",
-        "selectedAgentCli",
-        "syncMcpServersToClaude"
+        "selectedAgentCli"
       ],
       "direction": "backward"
     },
@@ -50843,14 +50844,14 @@
       "to": "01-config.js",
       "symbols": [
         "ConfigPatchHooks",
+        "connectorsToClis",
         "generateMcpConfig",
         "invalidateAgentCliPathCaches",
         "mutateConfig",
         "normalizeConfig",
         "syncAgentCliMcpManifests",
         "syncAgentRolesToClaude",
-        "syncClaudeCliSettings",
-        "syncMcpServersToClaude"
+        "syncClaudeCliSettings"
       ],
       "direction": "backward"
     },
@@ -56487,6 +56488,7 @@
         "buildUserEnvelope",
         "claudeDesktopEntryGap",
         "claudeKeepsConnector",
+        "connectorsToClis",
         "generateMcpConfig",
         "mutateConfig",
         "readConfig",
@@ -56494,7 +56496,6 @@
         "rewriteClaudeDesktopEntry",
         "safeSessionId",
         "send",
-        "syncMcpServersToClaude",
         "writeToChild"
       ],
       "direction": "backward"

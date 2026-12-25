@@ -2894,6 +2894,7 @@ function mergeAgentRole(base, override, source) {
 //   detectPath(cliHost)                      自动探测到的启动器路径('' = 没找到)
 //   prepareSpawn(cliHost, command, argv, at) 起子进程的 { command, args, opts }(.cmd 走 cmd.exe、npm 垫片改 Node 直启……);at = { cwd, env },裸名按它找(00c)
 //   syncMcpManifest(cliHost, config) async   把如意的 MCP 清单推进这家 CLI 自己的用户配置(走命令行参数的 CLI 给空操作)
+//   holdsMcpManifest(cliHost) async   那份用户配置里现在有没有如意写进去的条目(没选中它,单条线程也可能用着它)
 // 函数成员在 JSON 里自然消失,所以 /api/status 下发的形状与只有数据成员时逐字节相同 —— 钩子一律是函数,
 // 不用 null 表示「没有这一步」(null 会出现在下发的 JSON 里)。
 const AGENT_CLI_DEFAULT_TYPE = 'claude';
@@ -2906,6 +2907,7 @@ const AGENT_CLI_TYPES = Object.freeze({
     prepareSpawn: (cliHost, command, argv, at) => batchSafeSpawn(command, argv, at),
     // Claude 每回合经 --mcp-config 拿如意的 MCP 配置(05 适配器 buildArgs),没有用户配置文件要推。
     syncMcpManifest: async () => {},
+    holdsMcpManifest: async () => false,
   }),
   kimi: Object.freeze({
     id: 'kimi', label: 'Kimi Code', pathKey: 'kimiPath', detectedKey: 'detectedKimiPath', streaming: true, interactive: true, mcp: 'user-config',
@@ -2931,6 +2933,7 @@ const AGENT_CLI_TYPES = Object.freeze({
       return batchSafeSpawn(command, argv, at);
     },
     syncMcpManifest: (cliHost, config) => cliHost.syncMcpServersToKimi(config),
+    holdsMcpManifest: async cliHost => (await cliHost.kimiMcpManagedIds()).size > 0,
   }),
 });
 
@@ -7571,16 +7574,30 @@ async function restoreClaudeDesktopEntry(config) {
 // 架构还债批 4:把如意的 MCP 清单推给「从自己的用户配置文件读 MCP」的 CLI —— 登记表(01f)各项的 syncMcpManifest
 // (现在只有 Kimi 真推;Claude 每回合走 --mcp-config 命令行参数,它的钩子是空操作)。修前 06k 与 13 各写一份 `=== 'kimi'`,现在三处都调这一个:
 //   · 13 startServerInner 启动预热:syncAgentCliMcpManifests(config) —— 只推选中的那家;
-//   · 06k applyConfigPatch 改了 externalMcpServers:(next, null, { requireWorkbenchMcp: true }) —— 工作台 MCP 开着才推;
+//   · 连接器变了(下面 connectorsToClis):(config, null, { requireWorkbenchMcp: true }) —— 工作台 MCP 开着才推;没选中、但手里有如意条目的那家
+//     也推(某条线程自己用着它,05b 在它的回合里写过);
 //   · 06k applyConfigPatch 改了 agentCliType / includeWorkbenchMcp:(next, current) —— 选中的那家推一次;从某一家切走时,
 //     对被切走的那家用 includeWorkbenchMcp:false 再推一次,把如意接管的条目清掉(还原成接管前的样子)。
 // 先推选中的、再清切走的;两步都 await(各家同步函数自己吞错,失败不阻断配置保存)。
 async function syncAgentCliMcpManifests(config, previousConfig = null, { requireWorkbenchMcp = false } = {}) {
   const selected = AGENT_CLI_TYPES[normalizeAgentCliType(config && config.agentCliType)];
   if (!requireWorkbenchMcp || config.includeWorkbenchMcp) await selected.syncMcpManifest(AGENT_CLI_HOST, config);
+  if (requireWorkbenchMcp) for (const other of Object.values(AGENT_CLI_TYPES)) if (other !== selected && await other.holdsMcpManifest(AGENT_CLI_HOST)) await other.syncMcpManifest(AGENT_CLI_HOST, config);
   if (!previousConfig) return;
   const previous = AGENT_CLI_TYPES[normalizeAgentCliType(previousConfig.agentCliType)];
   if (previous.id !== selected.id) await previous.syncMcpManifest(AGENT_CLI_HOST, { ...config, includeWorkbenchMcp: false });
+}
+
+// A connector was added, changed, switched, removed or imported: the settings of the CLIs follow at once, for they also start it when
+// they are used without Ruyi. Nobody has to wait for Claude Code (one start of its program for every new entry). The promise is the
+// one of the files that are written here: one after the other, each with the settings of its moment, so that the last one counts.
+// Settings that could not be read take nothing out.
+function connectorsToClis(config) {
+  void syncMcpServersToClaude(config).catch(() => {});
+  return runKeyedChain(kimiMcpSyncChains, 'connectors', async () => {
+    const now = await readConfig();
+    if (!now.privacyPolicyRecoveryRequiredV1) await syncAgentCliMcpManifests(now, null, { requireWorkbenchMcp: true });
+  }).catch(() => {});
 }
 
 // v2.8: Kimi Code reads user MCP declarations from $KIMI_CODE_HOME/mcp.json (default ~/.kimi-code/mcp.json) and currently has no
@@ -7990,6 +8007,7 @@ const AGENT_CLI_HOST = Object.freeze({
   resolveKimiNpmEntry: (command, at) => resolveKimiNpmEntry(command, at),
   bundledNodeExe: () => bundledNodeExe(),
   syncMcpServersToKimi: config => syncMcpServersToKimi(config),
+  kimiMcpManagedIds: () => kimiMcpManagedIds(),
 });
 let _agentCliPathProbe = new Map(); // type -> { at, value }
 
@@ -34816,7 +34834,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   invalidateMcpRuntime(wantId); // 杀活客户端 / 清失败冷却:停用后不再重连,启用后可立即重测
   await generateMcpConfig().catch(() => {}); // 与 import 路径一致:启用集变化后再生成 .mcp.json
   const claudeKeeps = await claudeKeepsConnector(next, wantId).catch(() => '');
-  void syncMcpServersToClaude(next).catch(() => {});   // Claude Code 自己的设置里那一条跟着走:只动如意写过去的
+  void connectorsToClis(next);   // 各家 CLI 自己的设置里那一条跟着走:只动如意写过去的
   const shadowKind = op === 'remove' ? 'remove' : (op === 'set-enabled' && !on ? 'disable' : '');
   const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind]
     : lost.length ? `这些值没有了,连接器可能连不上:${lost.join('、')}。换了启动命令、参数、工作目录或地址时,原来的密钥不会跟着换过去,换了程序连参数也不带过去;送来的 env、headers 里没写的键也会去掉。请告诉用户要重新填写哪几项。` : null;
@@ -73396,15 +73414,12 @@ async function applyConfigPatch(rawBody, options = {}) {
     for (const id of new Set([...beforeMcp.keys(), ...afterMcp.keys()])) {
       if (beforeMcp.get(id) !== afterMcp.get(id)) invalidateMcpRuntime(id);
     }
-    // 不等它:它要替每个新连接器起一次 Claude 的程序(每次约 1.5 秒),保存的人不需要知道结果。
-    void syncMcpServersToClaude(next).catch(() => {});
-    await syncAgentCliMcpManifests(next, null, { requireWorkbenchMcp: true });
+    await connectorsToClis(next);
   } else if (body && ['allowCommandTools', 'allowDesktopTools'].some(k => Object.prototype.hasOwnProperty.call(body, k)
       && (current && current[k]) !== (next && next[k]))) {
     // 2026-10 能力总闸:两个开关一变,写给 CLI 的直挂 ACC 条目里的 ACC_HIDE_TOOLS(01 desktopMcpPolicyEnv)就过时了 —— 推一次
     // Claude 的用户级条目(只补缺的:Claude 不改已有的同名条目,如意的 Claude 线程靠启动参数,07 claudeSwitchedOffTools)与 Kimi 的 mcp.json(同一次保存里 externalMcpServers 也改了的话上面那支已经推过)。不等它,同上;Kimi 每个回合起手还会再推一次(05b),这里只是把空窗缩短。
-    void syncMcpServersToClaude(next).catch(() => {});
-    void syncAgentCliMcpManifests(next, null, { requireWorkbenchMcp: true }).catch(() => {});
+    void connectorsToClis(next);
   }
   // 选中的 CLI 若从用户配置读 MCP(登记表 syncMcpManifest),推一次;从这样一家切走时把如意接管的条目清掉(见 01)。
   if (body && (Object.prototype.hasOwnProperty.call(body, 'agentCliType') || Object.prototype.hasOwnProperty.call(body, 'includeWorkbenchMcp'))) {
@@ -113202,7 +113217,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     invalidateMcpRuntime(cleaned.id);
     await generateMcpConfig().catch(() => {}); // 再生成 .mcp.json(缺失时不阻断导入)
     const claudeKeeps = await claudeKeepsConnector(next, cleaned.id).catch(() => '');
-    void syncMcpServersToClaude(next).catch(() => {});
+    void connectorsToClis(next);
     logEvent({ kind: 'mcp_import', id: cleaned.id, updated, source: folder });
     // 响应附清洗后的条目, env 值掩码(参考 apiKey 掩码模式, 防泄漏 token 类环境变量)。
     // 107-S0b:改用与 GET /api/status 同一个 MCP 掩码 —— 修前只遮 env,远程清单的 headers 与 args 里的 `--token xyz` 原样回显。
@@ -113265,7 +113280,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     await generateMcpConfig().catch(() => {});
     const keeps = {};   // 哪几条在 Claude Code 里还是原来的样子(同 import-folder 的 claudeKeeps,按 id)
     for (const id of updated) { const kept = await claudeKeepsConnector(next, id).catch(() => ''); if (kept) keeps[id] = kept; }
-    void syncMcpServersToClaude(next).catch(() => {});
+    void connectorsToClis(next);
     logEvent({ kind: 'mcp_import', ids: [...added, ...updated], added: added.length, updated: updated.length, source: 'import-config' });
     return send(res, json({ ok: true, added, updated, skipped, ...(Object.keys(keeps).length ? { claudeKeeps: keeps } : {}) }));
   }

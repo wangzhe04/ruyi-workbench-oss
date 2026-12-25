@@ -614,6 +614,7 @@
         "configRepairStamps",
         "configValueEquals",
         "configWriteChain",
+        "connectorsToClis",
         "contentTypeFor",
         "credentialWithheldLogged",
         "decodeClaudeCliStream",
@@ -4607,6 +4608,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "connectorsToClis",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "desktopMcpDetectionPending",
           "kinds": [
             "call"
@@ -4657,13 +4665,6 @@
         {
           "provider": "01-config.js",
           "symbol": "selectedAgentCli",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "syncMcpServersToClaude",
           "kinds": [
             "call"
           ]
@@ -11904,6 +11905,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "connectorsToClis",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "generateMcpConfig",
           "kinds": [
             "call"
@@ -11947,13 +11955,6 @@
         {
           "provider": "01-config.js",
           "symbol": "syncClaudeCliSettings",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "syncMcpServersToClaude",
           "kinds": [
             "call"
           ]
@@ -26087,6 +26088,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "connectorsToClis",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "generateMcpConfig",
           "kinds": [
             "call"
@@ -26130,13 +26138,6 @@
         {
           "provider": "01-config.js",
           "symbol": "send",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "syncMcpServersToClaude",
           "kinds": [
             "call"
           ]
