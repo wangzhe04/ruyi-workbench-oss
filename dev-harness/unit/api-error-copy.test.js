@@ -265,3 +265,16 @@ test('a sentence without a code is not passed off as words of the page, in eithe
   // A refusal without a sentence: not the body of the answer.
   assert.equal(stewardReason(new Error('{"ok":false,"error":{"code":"brand.new","params":{}}}'), zh), zh('stewardShell.chat.errNoReason'));
 });
+
+// data_backup.drive_away and its two neighbours stop the start: they are thrown before the server listens, so there is no page to show
+// them, and no record for the next start either (it would lie in the folder that is missing). The console and the window of the desktop
+// program show the message, which has both languages in it. Every other code of the data backup can reach the page and needs words.
+test('a code of the data backup without words on the page is one that stops the start, and its message is in both languages', async () => {
+  const { apiErrorCopyKey } = await esm('js/api-error-i18n.js'), codes = new Set(), main = serverSource('14-main.js');
+  for (const name of fs.readdirSync(path.join(root, 'ruyi-workbench/app/src')).filter(one => /^13b[k-p]-/.test(one))) for (const m of serverSource(name).matchAll(/\bfail\('([a-z_]+)'|'data_backup\.([a-z_]+)'/g)) codes.add('data_backup.' + (m[1] || m[2]));
+  const rows = functionBlock(serverSource('13bp-data-backup-host.js'), 'stopped').split(/(?='data_backup\.[a-z_]+': \[)/).slice(1).map(row => [/^'([a-z_.]+)'/.exec(row)[1], row]);
+  assert.ok(codes.size >= 45 && rows.length >= 3, [codes.size, rows.length].join());
+  assert.deepEqual([...codes].filter(code => !apiErrorCopyKey(code)).sort(), rows.map(([code]) => code).sort());
+  for (const [code, row] of rows) { assert.ok(CJK.test(row), code); assert.match(row, /[A-Z][a-z]+ [a-z]+ [a-z]+ [a-z]+/, code); }
+  assert.ok(main.indexOf('await DataBackupHooks.finishAtStart()') > 0 && main.indexOf('await DataBackupHooks.finishAtStart()') < main.indexOf('return startWorkbenchServe(argv);'), 'before the server is started');
+});
