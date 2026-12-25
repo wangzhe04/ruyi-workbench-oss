@@ -4,7 +4,7 @@
     "public/js/provider-settings.js#createProviderSettingsDomain": 2409,
     "src/09-workflow.js#runOpenAiTurn": 2132,
     "public/js/steward-conversation.js#createStewardConversation": 1765,
-    "public/js/session-experience.js#createSessionExperienceDomain": 1760,
+    "public/js/session-experience.js#createSessionExperienceDomain": 1744,
     "public/js/chat-stream-runtime.js#createChatStreamRuntime": 1515,
     "public/js/steward-board.js#createStewardBoard": 1504,
     "public/js/skills-memory.js#createSkillsMemoryDomain": 1392,
