@@ -221,6 +221,7 @@ for example `{ "protocols": [1], "kinds": ["single"] }`. The workbench keeps suc
 An engine that does not know the word ignores `_meta` and nothing changes. An MCP service that you connected yourself gets the same request as before.
 With a call the workbench may send words of its own in `params._meta`. Neither the model nor the audit record sees them.
 To have the workbench say nothing, set the environment variable `RUYI_MOTION_PREFLIGHT=workbench` and restart it.
+Even then, a marked tool that a toolbox component lists on its own stays out of the model's tool list.
 
 ## Try it
 

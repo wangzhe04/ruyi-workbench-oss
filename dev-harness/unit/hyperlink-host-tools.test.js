@@ -19,7 +19,7 @@ fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(config));
 const app = loadServerInternals(['RuyiHyperLink', 'getMcpClient', 'invalidateMcpRuntime', 'invalidateToolboxCache', 'resolveExternalMcpServers', 'buildBridgedCatalog', 'cachedMcpTools', 'flushWorkbenchLogs']);
 
 // An engine on stdio. As the released engines do, it answers tools/list without looking at the request. With `next` it also lists
-// motion_brief, but only to a caller that says it is a host.
+// motion_brief, but only to a caller that says it is a host. With `always` it does not keep to that and lists it to everybody.
 const script = path.join(root, 'engine.js');
 fs.writeFileSync(script, `'use strict';
 const fs = require('node:fs');
@@ -39,7 +39,7 @@ process.stdin.on('data', chunk => {
     if (method === 'initialize') result = { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '1' } };
     if (method === 'tools/list') {
       const tools = JSON.parse(fs.readFileSync(listFile, 'utf8')).tools;
-      result = { tools: next && params._meta?.['ruyi.hyperlink/host'] ? [...tools, brief] : tools };
+      result = { tools: next === 'always' || (next && params._meta?.['ruyi.hyperlink/host']) ? [...tools, brief] : tools };
     }
     if (method === 'tools/call') result = { content: [{ type: 'text', text: '{"ok":true}' }] };
     process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) + '\\n');
@@ -52,7 +52,7 @@ function component(version, next) {
   const log = path.join(root, 'requests-' + ++runs + '.jsonl');
   app.invalidateMcpRuntime('toolbox-kimodo');
   fs.writeFileSync(path.join(components, 'kimodo.json'), JSON.stringify({ schema: 1, id: 'kimodo', kind: 'mcp', version: '2.2.0',
-    run: { cwd: engine, command: process.execPath, args: [script, log, fixture(version), ...(next ? ['next'] : [])] } }));
+    run: { cwd: engine, command: process.execPath, args: [script, log, fixture(version), ...(next ? [String(next)] : [])] } }));
   app.invalidateToolboxCache();
   const entry = app.resolveExternalMcpServers(config).find(e => e.id === 'toolbox-kimodo');
   return { entry, sent: method => fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse).filter(r => r.method === method) };
@@ -117,6 +117,22 @@ test('RUYI_MOTION_PREFLIGHT=workbench: the workbench says nothing and the engine
     assert.deepEqual([client.hostTools, names(client.tools).includes('motion_brief')], [[], false]);
     assert.deepEqual(sent('tools/list').map(r => r.params), [{}]);
   } finally { delete process.env.RUYI_MOTION_PREFLIGHT; }
+});
+
+test('a marked tool stays out of the model\'s list also when the workbench has said nothing', async () => {
+  const raw = JSON.parse(fs.readFileSync(fixture('2.2'), 'utf8')).tools;
+  for (const [name, value] of [['RUYI_MOTION_PREFLIGHT', 'workbench'], ['RUYI_HYPERLINK', '0']]) {
+    const before = process.env[name];
+    process.env[name] = value;
+    try {
+      const { entry, sent } = component('2.2', 'always');
+      const client = await connect(entry);
+      assert.deepEqual(sent('tools/list').map(r => r.params), [{}], name);
+      // Nobody has been asked for it, so the workbench does not take it up either: M4 keeps to the old preflight.
+      assert.deepEqual([names(client.tools).includes('motion_brief'), client.hostTools], [false, []], name);
+      assert.equal(catalog(entry, client.listTools()), catalog(entry, raw), name);
+    } finally { if (before === undefined) delete process.env[name]; else process.env[name] = before; }
+  }
 });
 
 test('a connector that is not a component of the toolbox is asked exactly as before', async () => {

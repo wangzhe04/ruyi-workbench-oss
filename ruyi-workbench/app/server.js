@@ -32877,6 +32877,7 @@ function mcpUnlessStopped(work, signal) {
 // HyperLink host; an engine that knows the word then also lists the tools that are only for the host and marks them. They stay
 // apart (client.hostTools), so nobody who reads client.tools sees them. An engine that does not know the word ignores _meta,
 // and every other service is asked as before. RUYI_MOTION_PREFLIGHT=workbench says nothing and leaves the engine as it was.
+// A component's marked tool stays out of client.tools even then: an engine that lists it unasked does not hand it to the model.
 const MCP_HOST_SAYS = 'ruyi.hyperlink/host', MCP_HOST_ONLY = 'ruyi.hyperlink/preflight';
 async function mcpListTools(client, timeoutMs) {
   let good = Infinity;
@@ -32885,7 +32886,7 @@ async function mcpListTools(client, timeoutMs) {
   const tools = await mcpListAllTools((method, params, limit) => client._rpc(method, { ...params, ...say }, limit), timeoutMs, page => { good = Math.min(good, client.wire.goodFor(page)); });
   client._toolsUntil = Date.now() + good;
   client.hostTools = host ? tools.filter(t => t?._meta?.[MCP_HOST_ONLY]) : [];
-  return host ? tools.filter(t => !t?._meta?.[MCP_HOST_ONLY]) : tools;
+  return client.toolbox ? tools.filter(t => !t?._meta?.[MCP_HOST_ONLY]) : tools;
 }
 // In the new way nobody tells us that the list of tools has changed, the server only says how long it is good for. Read again
 // behind the back of whoever asks: they get the list that is there, the next one gets the new one.

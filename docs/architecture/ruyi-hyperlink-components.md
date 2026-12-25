@@ -221,6 +221,7 @@ hashlib.sha256(f"ruyi.hyperlink.v1/my-voice/{key}".encode()).hexdigest()[:32]
 不认识这个词的引擎忽略 `_meta`，什么都不变。用户自己接的 MCP 服务收到的请求和以前一样。
 调用时工作台可以在 `params._meta` 里附带自己的话，模型和审计记录都看不到。
 要让工作台什么都不说，设环境变量 `RUYI_MOTION_PREFLIGHT=workbench` 后重启。
+即使这样，扩展组件自己照样列出的带标记工具，仍然不进模型的工具表。
 
 ## 试一试
 
