@@ -65,11 +65,13 @@ const HOLDS = `(() => {
     p = await startTwoViews({ ok, prefix: 'ruyi-turn-once-',
       serverEnv: { RUYI_TEST_HOLD_TURN_END: slowEnd, NODE_OPTIONS: `--require ${JSON.stringify(path.join(__dirname, 'lib', 'hold-turn-end.cjs').replace(/\\/g, '/'))}` },
       async provider(c) {
-        const asked = JSON.stringify([...c.messages].reverse().find(m => m.role === 'user')?.content || '');
+        // 后台代理做完的通知是工作台放进来的一条 user 消息,随下一发带给模型:它不是人说的那句,不算。
+        const spoken = m => m.role === 'user' && !JSON.stringify(m.content).startsWith('"[代理完成通知');
+        const asked = JSON.stringify(c.messages.findLast(spoken)?.content || '');
         if (/列个计划/.test(asked)) { c.text('PLAN: 1. 读文件 2. 改文件'); c.stop(); return true; }
         if (/代理的活/.test(asked) && !/派个代理/.test(asked)) { helping = true; await gate('代理').open; c.text('代理做完了。'); c.stop(); return true; }
         if (/一起做完/.test(asked)) {
-          const step = c.messages.slice(c.messages.findLastIndex(m => m.role === 'user')).filter(m => m.role === 'tool').length;
+          const step = c.messages.slice(c.messages.findLastIndex(spoken)).filter(m => m.role === 'tool').length;
           if (step === 0) { c.text('先写下来。'); c.toolCall('file_write', { path: /停下/.test(asked) ? 'half.txt' : 'made.txt', content: 'x' }, 'call_w' + c.messages.length); return true; }
           if (/然后停下/.test(asked)) { c.text('写好了,'); await gate('停下').open; c.stop(); return true; }
           if (step === 1) { c.toolCall('orchestrate_agents', { task: '查一查', agentKey: 'finder', toolTier: 'read', background: true }, 'call_h' + c.messages.length); return true; }

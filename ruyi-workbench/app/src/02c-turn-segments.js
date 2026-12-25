@@ -273,18 +273,7 @@ function createTurnSegmentBuilder() {
       return;
     }
     if (evt.type === 'result' && evt.ok === false && (evt.error || evt.reason)) {
-      const detail = evt.errorInfo && typeof evt.errorInfo === 'object' ? evt.errorInfo : evt.error && typeof evt.error === 'object' ? evt.error : {};
-      const code = evt.code || detail.code;
-      segments.push({
-        id: nextId(), type: 'error',
-        text: String(evt.error || evt.reason || '').slice(0, 4000),
-        errorClass: String(evt.errorClass || ''), ...(typeof evt.providerId === 'string' && evt.providerId ? { providerId: evt.providerId.slice(0, 120) } : {}),
-        // Keep bounded machine identity and execution uncertainty, never the raw
-        // structured error/params/stack, for the same live and history guidance.
-        ...(typeof code === 'string' && /^(?:(?:privacy|mcp_consumer)\.[a-z_]{1,80}|cli-missing)$/.test(code) ? { code } : {}),
-        ...(evt.operationMayHaveExecuted === true || detail.operationMayHaveExecuted === true ? { operationMayHaveExecuted: true } : {}),
-        ...(evt.resultUnavailable === true || detail.resultUnavailable === true ? { resultUnavailable: true } : {}),
-      });
+      segments.push({ id: nextId(), type: 'error', ...errorSegmentFacts(evt) });
       fallbackBatchId = ''; lastEventType = 'error';
     }
   };
@@ -353,6 +342,21 @@ function createTurnSegmentBuilder() {
     return healed;
   };
   return { consume, snapshot, liveSnapshot, createBatchId, finalizeAll };
+}
+
+// What the card of a failed turn needs, from the result event.
+function errorSegmentFacts(evt) {
+  const detail = evt.errorInfo && typeof evt.errorInfo === 'object' ? evt.errorInfo : evt.error && typeof evt.error === 'object' ? evt.error : {};
+  const code = evt.code || detail.code;
+  return {
+    text: String(evt.error || evt.reason || '').slice(0, 4000),
+    errorClass: String(evt.errorClass || ''), ...(typeof evt.providerId === 'string' && evt.providerId ? { providerId: evt.providerId.slice(0, 120) } : {}),
+    // Keep bounded machine identity and execution uncertainty, never the raw
+    // structured error/params/stack, for the same live and history guidance.
+    ...(typeof code === 'string' && /^(?:(?:privacy|mcp_consumer)\.[a-z_]{1,80}|cli-missing)$/.test(code) ? { code } : {}),
+    ...(evt.operationMayHaveExecuted === true || detail.operationMayHaveExecuted === true ? { operationMayHaveExecuted: true } : {}),
+    ...(evt.resultUnavailable === true || detail.resultUnavailable === true ? { resultUnavailable: true } : {}),
+  };
 }
 
 const HELPER_TASK_CHARS = 200, HELPER_LABEL_CHARS = 120, HELPER_RESULT_CHARS = 4000;

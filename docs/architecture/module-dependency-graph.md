@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 178 | 5884 | 5660 | 1202 | 74 | 0 | 1 |
+| 178 | 5885 | 5660 | 1202 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -41,7 +41,7 @@
 | 23 | `01v-data-signs.js` | foundation | 1 | 0 | 0 |
 | 24 | `01v-work-data-manifest.js` | foundation | 1 | 0 | 0 |
 | 25 | `01z-work-data-root-authority.js` | foundation | 1 | 8 | 3 |
-| 26 | `02c-turn-segments.js` | foundation | 8 | 0 | 0 |
+| 26 | `02c-turn-segments.js` | foundation | 9 | 0 | 0 |
 | 27 | `02d-session-overrides.js` | foundation | 33 | 5 | 1 |
 | 28 | `02e-session-engine-route.js` | foundation | 4 | 1 | 1 |
 | 29 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |
