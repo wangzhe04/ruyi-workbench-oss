@@ -197,3 +197,10 @@ test('a start is not stopped by the number of a present version or by a damaged 
     await assert.rejects(ownership.acquire([dir]), { code }, name);
   }
 });
+
+test('the start time of a process can also be read where a company keeps PowerShell in constrained language', { skip: process.platform !== 'win32' }, async () => {
+  const child = require('node:child_process'), real = child.execFile; let asked = 0;
+  child.execFile = (file, args, options, done) => { asked += 1; return real(file, [...args.slice(0, -1), "$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'; " + args.at(-1)], options, done); };
+  try { assert.match(await ownership.windowsProcessStart(process.pid, 60000), /^[1-9][0-9]{16,18}$/); assert.equal(asked, 1); }
+  finally { child.execFile = real; }
+});
