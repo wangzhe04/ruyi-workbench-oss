@@ -7670,4 +7670,11 @@
   ,"stewardShell.chat.errTurnFailed": "管家这一回合没有做完。"
   ,"stewardShell.drawer.answerNotDelivered": "给「{{title}}」的决定没有送到。{{reason}}"
   ,"stewardShell.drawer.typedNotDelivered": "给「{{title}}」的回答没有送到，写的话还在它的框里。{{reason}}"
+  ,"settings.toolbox.words.title": "它给对话带来的词和规则"
+  ,"settings.toolbox.words.triggers": "这些词会叫到它：{{words}}"
+  ,"settings.toolbox.words.rules": "它的工具在场时，模型会读到这几条："
+  ,"settings.toolbox.words.readGranted": "这些工具只查看，不用每次问你：{{tools}}"
+  ,"settings.toolbox.words.readAsks": "它请求把下面的工具当作只查看，用时不再问你。这是组件自己的说法，信得过它再勾选："
+  ,"settings.toolbox.words.readRefused": "这些工具它也申请了不问，如意不同意：{{tools}}"
+  ,"settings.toolbox.words.faults": "登记里这几处写得不对，整项没有使用：{{fields}}。"
 }

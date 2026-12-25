@@ -821,6 +821,14 @@ function applyConfigMigrations(config, ctx) {
   return moved;
 }
 
+// toolbox.readOnly: {组件 id: [工具名]} —— 用户在设置页同意按「只读」对待的工具(07 componentReadRequest)。没有就不写这个键。
+function componentReadAgreements(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const rows = Object.entries(raw).filter(([id, names]) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(id) && Array.isArray(names)).slice(0, 50)
+    .map(([id, names]) => [id, [...new Set(names.filter(name => typeof name === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(name)))].slice(0, 16)]).filter(([, names]) => names.length);
+  return rows.length ? { readOnly: Object.fromEntries(rows) } : {};
+}
+
 // Fold older config files onto the current schema. Returns { config, changed, persisted }.
 //   config    —— 整份内存视图(defaults ＋ 盘上),全部消费方读它;
 //   persisted —— 该落盘的投影(128a);changed ＝ 投影与传进来的 raw 不同(＝该写盘)。
@@ -1217,7 +1225,7 @@ function normalizeConfig(raw, opts = {}) {
   {
     const raw0 = (config.toolbox && typeof config.toolbox === 'object' && !Array.isArray(config.toolbox)) ? config.toolbox : {};
     const ids = v => [...new Set((Array.isArray(v) ? v : []).map(x => String(x || '')).filter(x => /^[a-z0-9][a-z0-9-]{0,39}$/.test(x)))].slice(0, 50);
-    const tb = { autoDiscover: raw0.autoDiscover !== false, disabled: ids(raw0.disabled), seen: ids(raw0.seen) };
+    const tb = { autoDiscover: raw0.autoDiscover !== false, disabled: ids(raw0.disabled), seen: ids(raw0.seen), ...componentReadAgreements(raw0.readOnly) };
     if (JSON.stringify(tb) !== JSON.stringify(config.toolbox)) { config.toolbox = tb; changed = true; }
     else config.toolbox = tb;
   }

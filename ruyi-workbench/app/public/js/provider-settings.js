@@ -16,6 +16,7 @@ import { tellMcpRest } from './settings-operations.js';
 import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
 import { componentFailure, componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
+import { componentWordsParts } from './component-words.js';   // 组件带来的触发词、短规则、只读申请
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
 import { describeHealthItem, healthSummaryText, HEALTH_ACTIONS, HEALTH_ALIAS_IDS } from './health-i18n.js';
 // 118b: 「怎么办」跳手册时复用经典壳登记的那一个阅读器实例(见 help-viewer.js 的登记处说明)。
@@ -1693,7 +1694,7 @@ let toolboxSettingsBlock = null;
 const TOOLBOX_STATE_KEYS = { running: 'settings.toolbox.state.running', starting: 'settings.toolbox.state.starting', failed: 'settings.toolbox.state.failed', exited: 'settings.toolbox.state.failed', stopped: 'settings.toolbox.state.stopped', idle: 'settings.toolbox.state.starting', disabled: 'settings.toolbox.state.disabled', registered: 'settings.toolbox.state.registered', withheld: 'settings.toolbox.state.withheld' };
 async function saveToolboxPatch(patch) {
   const current = (state.config && state.config.toolbox) || {};
-  const next = { autoDiscover: current.autoDiscover !== false, disabled: Array.isArray(current.disabled) ? current.disabled.slice() : [], seen: Array.isArray(current.seen) ? current.seen.slice() : [], ...patch };
+  const next = { autoDiscover: current.autoDiscover !== false, disabled: Array.isArray(current.disabled) ? current.disabled.slice() : [], seen: Array.isArray(current.seen) ? current.seen.slice() : [], ...(current.readOnly ? { readOnly: current.readOnly } : {}), ...patch };
   if (!await saveConfigPartial({ toolbox: next })) return false;
   // 服务端收到带 toolbox 的补丁后才开始对账(起／停进程),状态要过一会儿才变:隔一拍重取一次。
   setTimeout(() => { void refreshStatus().catch(() => {}); }, 2500);
@@ -1741,7 +1742,7 @@ function renderToolboxSettings() {
       open.onclick = () => openPlace('components/' + c.id).catch(error => toast(t('file.open.failed', { reason: apiErrText(error) }), 'err'));
       line.appendChild(open); row.appendChild(line);
     }
-    row.append(...failureParts(componentFailure(c, t)));
+    row.append(...failureParts(componentFailure(c, t)), ...componentWordsParts(c, { t, locale: getLocale(), agreed: state.config?.toolbox?.readOnly?.[c.id], save: names => saveToolboxPatch({ readOnly: { ...state.config?.toolbox?.readOnly, [c.id]: names } }) }));
     list.appendChild(row);
   }
   block.appendChild(list);

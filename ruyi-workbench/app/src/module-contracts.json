@@ -597,6 +597,7 @@
         "cliPathsScopeEntered",
         "cloneConfigSnapshot",
         "commandForSelfMcp",
+        "componentReadAgreements",
         "configCanonicalJson",
         "configComparableValue",
         "configDegraded",
@@ -4008,6 +4009,14 @@
       "requires": []
     },
     {
+      "file": "03d-component-words.js",
+      "layer": "foundation",
+      "provides": [
+        "ComponentWords"
+      ],
+      "requires": []
+    },
+    {
       "file": "04-visual-pipeline.js",
       "layer": "foundation",
       "provides": [
@@ -4734,6 +4743,13 @@
         {
           "provider": "03c-model-dispatch-context.js",
           "symbol": "ModelDispatchContext",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03d-component-words.js",
+          "symbol": "ComponentWords",
           "kinds": [
             "read"
           ]
@@ -9249,6 +9265,7 @@
         "collectChildProcessInfo",
         "collectLiveClaudeSessionIds",
         "collectStorageStats",
+        "componentRuleTexts",
         "createToolIterationTracker",
         "deleteOwnFile",
         "deleteUserPlaybook",
@@ -9494,9 +9511,23 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "safeJsonParse",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "text",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -9739,6 +9770,13 @@
           ]
         },
         {
+          "provider": "03d-component-words.js",
+          "symbol": "ComponentWords",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "activeChildren",
           "kinds": [
@@ -9748,6 +9786,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "auditLogError",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "bridgedToolFunctionName",
           "kinds": [
             "call"
           ]
@@ -12216,6 +12261,7 @@
         "RUNTIME_TELEMETRY_KEY",
         "STEER_QUEUE_MAX",
         "STEER_TEXT_MAX",
+        "TOOLBOX_READ_LIMITS",
         "TOOLBOX_TOOL_TIERS",
         "TOOL_ARGS_BRIEF_CHARS",
         "TOOL_ARG_ENUM_VALUE_CHARS",
@@ -12263,6 +12309,9 @@
         "claudeSwitchedOffTools",
         "cleanupAgentWorktree",
         "compareToolRetrievalShadow",
+        "componentFirstTools",
+        "componentReadRequest",
+        "componentsCalled",
         "createToolLoadingState",
         "defaultAgentIsolation",
         "desktopToolsDisabledReason",
@@ -12339,6 +12388,7 @@
         "toolSchemaFreezeBySessionMap",
         "toolSchemaFreezeFor",
         "toolSchemaSearchText",
+        "toolboxToolTier",
         "webArgText",
         "webLooksEncoded",
         "webPayloadReason",
@@ -12876,8 +12926,22 @@
           ]
         },
         {
+          "provider": "03d-component-words.js",
+          "symbol": "ComponentWords",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "assertSessionExecutionOwner",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "bridgedToolFunctionName",
           "kinds": [
             "call"
           ]
@@ -12999,12 +13063,27 @@
           "provider": "04-permission-runtime.js",
           "symbol": "sanitizeServerId",
           "kinds": [
+            "call",
             "read"
           ]
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "scanToolboxComponents",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "schemaPointerTarget",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "ToolboxHooks",
           "kinds": [
             "read"
           ]

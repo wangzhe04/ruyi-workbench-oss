@@ -7670,4 +7670,11 @@
   ,"stewardShell.chat.errTurnFailed": "The steward's turn did not finish."
   ,"stewardShell.drawer.answerNotDelivered": "Your decision for “{{title}}” was not delivered. {{reason}}"
   ,"stewardShell.drawer.typedNotDelivered": "Your answer for “{{title}}” was not delivered; the words are still in its box. {{reason}}"
+  ,"settings.toolbox.words.title": "Words and rules it adds to a conversation"
+  ,"settings.toolbox.words.triggers": "These words call it: {{words}}"
+  ,"settings.toolbox.words.rules": "When its tools are there, the model reads:"
+  ,"settings.toolbox.words.readGranted": "These tools only look and run without asking you: {{tools}}"
+  ,"settings.toolbox.words.readAsks": "It asks to treat these tools as only looking, so that they run without asking you. This is the word of the component. Tick them only if you trust it:"
+  ,"settings.toolbox.words.readRefused": "It asked the same for these tools, and Ruyi does not agree: {{tools}}"
+  ,"settings.toolbox.words.faults": "These places in its registration are wrong, and the whole field is not used: {{fields}}."
 }

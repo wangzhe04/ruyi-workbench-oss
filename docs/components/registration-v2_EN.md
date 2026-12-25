@@ -2,7 +2,7 @@
 
 [中文](registration-v2.md)
 
-Status: the format for 3.4. **No program reads it yet.** This description and its examples are under Apache-2.0; a component that follows it need not use the same licence.
+Status: the workbench reads it from 3.4 on (`03d-component-words.js`). This description and its examples are under Apache-2.0; a component that follows it need not use the same licence.
 Example: [`registration-v2.json`](../../dev-harness/fixtures/components/registration-v2.json). All other fields are in the [component guide](../architecture/ruyi-hyperlink-components_EN.md).
 
 "v2" is the version of this description. The `schema` in the registration file **stays 1**: with 2, today's workbench treats the component as not installed.
@@ -33,7 +33,7 @@ They are in the registration and not in the tool list because the first turn nee
 
 Matching:
 
-- A word has 2 to 32 letters. It is literal text, **no regular expressions or wildcards**. Case does not count.
+- A word has 2 to 32 letters, in `pairs` one is enough, and no space at its ends. The two words of a pair are on the same line. It is literal text, **no regular expressions or wildcards**. Case does not count.
 - Where a word starts or ends with a Latin letter or a digit, no other Latin letter or digit may touch that end (`tts` does not match `patts`). Chinese matches as a substring. Spaces and hyphens count as written, so list each spelling.
 - Only tools of this component can be named (by their own names). A name that is not in the tool list is skipped. Words of a component that is off or withheld do nothing.
 
@@ -48,7 +48,7 @@ Matching:
 
 - 1 to 3 rules. Each has `zh`, `en` or both; a missing language shows the other. At most 2,000 letters per rule and language, and 4,000 per language for all three.
 - A rule is one paragraph of plain text. Control characters and line breaks become spaces.
-- `when` names a tool of this component: the model gets the rule only if that tool is in the table of this turn. Without `when`, any tool of the component (or the tool for its records) is enough.
+- `when` names a tool of this component: the model gets the rule only if that tool is in the table of this turn. Without `when`, any tool of the component (or the tool for its records) is enough. While privacy protection keeps the records off, a HyperLink component gets none of its rules in.
 - Rules go in the order written. Long instructions do not belong here; make them a reading tool of the component (as `motion_guide` does).
 - These words enter the context of a model. They are data of the component: limited, cleaned, visible on the settings page. They change no permission.
 
