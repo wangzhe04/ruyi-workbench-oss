@@ -41,6 +41,7 @@ const DYNAMIC_ID_ALLOW = new Set([
   'compactIndicator',  // app.js:updateCompactIndicator 里 el('div','compact-indicator') 后 bar.id='compactIndicator'
   'turnActivityBar',   // 112c: chat-stream-runtime.js:ensureActivityBar 里 el('div','turn-activity hidden') 后 bar.id='turnActivityBar';
                        // 与 compactIndicator 同一模式(插在 .composer 内),故不进静态 index.html
+  'privacySavebar',    // 3.3: privacy-settings.js 画隐私规则时造出保存条并写 savebar.id;settings-unsaved.js 关窗前看它有没有没存的
   'mm-theme-label',    // 122-L1b: navigation-controls.js:setGearItemLabel 补在 #themeToggle 里(applyTheme 的 iconTextBtn 会清空按钮内容,所以不写死在 index.html)
   'mm-uimode-label',   // 122-L1b: 同上,补在 #uiModeToggle 里
   'bootFailureHost',   // 128f-①: js/boot-failure.js:renderBootFailure 只在启动真失败时才 el('div','boot-failure-host') 后 box.id='bootFailureHost',
