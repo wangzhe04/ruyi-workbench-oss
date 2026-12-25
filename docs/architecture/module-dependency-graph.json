@@ -5,8 +5,8 @@
   "summary": {
     "modules": 179,
     "providedSymbols": 5884,
-    "requiredSymbols": 5664,
-    "edges": 1205,
+    "requiredSymbols": 5665,
+    "edges": 1206,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -21214,6 +21214,13 @@
           "symbol": "sessionBridgedCatalog",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "PROVIDER_LAN_HOST_SUFFIXES",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -53307,6 +53314,14 @@
         "logEvent",
         "redact",
         "sessionBridgedCatalog"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "11-native-tools.js",
+      "to": "04h-provider-http.js",
+      "symbols": [
+        "PROVIDER_LAN_HOST_SUFFIXES"
       ],
       "direction": "backward"
     },

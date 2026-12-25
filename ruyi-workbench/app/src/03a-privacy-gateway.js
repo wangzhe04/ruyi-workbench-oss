@@ -160,6 +160,8 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
     };
     add(config.modelsApiKey); add(config.searchBackend?.apiKey);
     urlSecrets(config.modelsApiBase); urlSecrets(config.searchBackend?.baseUrl);
+    const proxy = String(config.networkProxyUrl || '');   // may be typed without a scheme
+    if (proxy) urlSecrets(proxy.includes('://') ? proxy : 'http://' + proxy);
     for (const provider of config.providers || []) {
       add(provider.apiKey);
       for (const value of [provider.baseUrl, provider.audioBaseUrl, ...(provider.extraBaseUrls || [])]) urlSecrets(value);

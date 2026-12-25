@@ -5648,7 +5648,7 @@ function normalizeNetworkSettings(config) {
   set('trustSystemCertificates', config.trustSystemCertificates === true);
   set('networkProxyMode', ['system', 'manual'].includes(config.networkProxyMode) ? config.networkProxyMode : 'off');
   set('networkProxyUrl', configUrlOrCleared(text('networkProxyUrl', 500)));   // a mask is never written
-  set('networkProxyBypass', text('networkProxyBypass', 1000));
+  set('networkProxyBypass', text('networkProxyBypass', 1000).split(/[\s,;，；、]+/).filter(Boolean).join(','));   // the commas people type
   return changed;
 }
 
@@ -24305,6 +24305,8 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
     };
     add(config.modelsApiKey); add(config.searchBackend?.apiKey);
     urlSecrets(config.modelsApiBase); urlSecrets(config.searchBackend?.baseUrl);
+    const proxy = String(config.networkProxyUrl || '');   // may be typed without a scheme
+    if (proxy) urlSecrets(proxy.includes('://') ? proxy : 'http://' + proxy);
     for (const provider of config.providers || []) {
       add(provider.apiKey);
       for (const value of [provider.baseUrl, provider.audioBaseUrl, ...(provider.extraBaseUrls || [])]) urlSecrets(value);
@@ -95206,6 +95208,11 @@ function proxyNoProxyMatches(host, port, noProxy) {
       }
       continue;
     }
+    // A '*' elsewhere than in a leading "*.", as Windows writes its exceptions (intranet*, 19.*, *corp.example): anything may stand there.
+    if (e.replace(/^\*\./, '').includes('*')) {
+      if (new RegExp('^' + e.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(host)) return true;
+      continue;
+    }
     let ePort = '';
     const pm = /^(.*):(\d+)$/.exec(e);
     if (pm && !e.includes('::')) { e = pm[1]; ePort = pm[2]; }
@@ -95226,7 +95233,8 @@ function proxyForUrl(target, env) {
   const https = u.protocol === 'https:';
   if (!https && u.protocol !== 'http:') return null;
   const host = u.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
-  if (/(?:^|\.)localhost$/.test(host) || isPrivateIpv4(host) || /\.local$/.test(host)) return null;
+  // .localhost, .local and the other endings that a service counts as the local network too (04h)
+  if (host === 'localhost' || isPrivateIpv4(host) || PROVIDER_LAN_HOST_SUFFIXES.some(suffix => host.endsWith(suffix))) return null;
   if (!host.includes('.') && !host.includes(':')) return null;              // 单标签内网主机名
   if (host.includes(':') && isPrivateAddress({ family: 6, address: host })) return null;   // IPv6: itself, ULA, link-local, an IPv4 of these inside
   const pick = (...names) => { for (const n of names) { const v = e[n]; if (v && String(v).trim()) return String(v).trim(); } return ''; };
@@ -99148,21 +99156,52 @@ const OutboundNetwork = (() => {
     const server = value('ProxyServer');
     if (!/^0x0*1$/i.test(value('ProxyEnable')) || !/^(?:https?:\/\/)?(?:\[[0-9a-f:.]+\]|[a-z0-9._-]+):\d{1,5}\/?$/i.test(server)) return null;
     const href = proxyHref(server);
-    const bypass = value('ProxyOverride').split(';').map(item => item.trim()).filter(item => /^(?:\*\.)?[a-z0-9.-]+(?::\d+)?$/i.test(item));
+    // "<local>" (names without a dot) is direct anyway; a scheme in front of an entry is left off.
+    const bypass = value('ProxyOverride').split(';').map(item => item.trim().replace(/^https?:\/\//i, '')).filter(item => /^[a-z0-9.*-]+(?::\d+)?$/i.test(item));
     return href ? { HTTPS_PROXY: href, HTTP_PROXY: href, NO_PROXY: bypass.join(',') } : null;
   }
-  let fromWindows = null, asked = false, settings = null;
-  // Read once, when the settings are first applied, without anyone waiting for it.
+  // Proxy programs switch the Windows setting on and off while Ruyi runs. It is read again on every save, after a connection through
+  // the proxy failed, and every REREAD_MS while "the one of this computer" is chosen.
+  const REREAD_MS = 45000, FAILURE_GAP_MS = 5000, FIRST_ANSWER_MS = 1500;
+  let fromWindows = null, settings = null, reading = null, readAt = 0, failedAt = 0, timer = null;
   function readWindowsProxy() {
-    if (asked || process.platform !== 'win32') return;
-    asked = true;
+    if (reading || process.platform !== 'win32') return reading || Promise.resolve();
+    let settle;
+    reading = new Promise(resolve => { settle = resolve; });
+    const answer = reading;
+    const done = found => {
+      reading = null; readAt = Date.now();
+      const changed = JSON.stringify(found) !== JSON.stringify(fromWindows);
+      fromWindows = found;
+      if (changed && settings && settings.networkProxyMode === 'system') use(settings);
+      settle();
+    };
     try {
       require('child_process').execFile(programToStart('reg'), ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'],
-        { windowsHide: true, timeout: 5000 }, (error, stdout) => {
-          fromWindows = error ? null : windowsProxy(stdout);
-          if (fromWindows && settings) apply(settings);
-        });
-    } catch { /* no answer = no proxy of Windows */ }
+        { windowsHide: true, timeout: 5000 }, (error, stdout) => done(error ? fromWindows : windowsProxy(stdout)));   // no answer: as before
+    } catch { done(fromWindows); }
+    return answer;
+  }
+  // The answer, or nothing more after a short wait: a start or a save must not hang on it.
+  function firstAnswer() {
+    let limit;
+    return Promise.race([readWindowsProxy(), new Promise(resolve => { limit = setTimeout(resolve, FIRST_ANSWER_MS); })]).finally(() => clearTimeout(limit));
+  }
+  function watch(on) {
+    if (on && !timer) { timer = setInterval(readWindowsProxy, REREAD_MS); timer.unref?.(); }
+    else if (!on && timer) { clearInterval(timer); timer = null; }
+  }
+  // The handler of a request that goes through the proxy of this computer: its failure is a reason to read the setting again.
+  function watched(handler) {
+    if (!settings || settings.networkProxyMode !== 'system') return handler;
+    return new Proxy(handler, { get(target, key) {
+      const value = Reflect.get(target, key);
+      if (typeof value !== 'function') return value;
+      return (...args) => {
+        if ((key === 'onError' || key === 'onResponseError') && Date.now() - failedAt > FAILURE_GAP_MS) { failedAt = Date.now(); void readWindowsProxy(); }
+        return value.apply(target, args);
+      };
+    } });
   }
   // The proxy of this computer: the environment first, else the Windows setting.
   function computerProxy() {
@@ -99175,7 +99214,7 @@ const OutboundNetwork = (() => {
     if (config.networkProxyMode === 'system') return computerProxy();
     if (config.networkProxyMode === 'manual') {
       const href = proxyHref(config.networkProxyUrl);
-      return { HTTPS_PROXY: href, HTTP_PROXY: href, NO_PROXY: String(config.networkProxyBypass || '').replace(/;/g, ',') };
+      return { HTTPS_PROXY: href, HTTP_PROXY: href, NO_PROXY: String(config.networkProxyBypass || '') };
     }
     // A Node that was told by its own variable to use the proxy of the environment keeps doing so, under the same rule for what stays here.
     return process.env.NODE_USE_ENV_PROXY ? environmentProxy(process.env) : null;
@@ -99210,7 +99249,7 @@ const OutboundNetwork = (() => {
     installed = { dispatchers: new Map(slots().map(symbol => [symbol, globalThis[symbol]])), agents: null };
     for (const [symbol, proxied] of through) {
       const plain = direct.get(symbol);
-      globalThis[symbol] = { dispatch: (options, handler) => (proxyForUrl(String(options.origin)) ? proxied : plain).dispatch(options, handler) };
+      globalThis[symbol] = { dispatch: (options, handler) => (proxyForUrl(String(options.origin)) ? proxied.dispatch(options, watched(handler)) : plain.dispatch(options, handler)) };
     }
     // With NODE_USE_ENV_PROXY the global agents of http and https proxy by Node's own rule; those who proxy here say so themselves.
     if (process.env.NODE_USE_ENV_PROXY) {
@@ -99235,15 +99274,23 @@ const OutboundNetwork = (() => {
     } catch (error) { logEvent({ kind: 'network_certificates_failed', code: String(error && error.code || '') }); }
   }
 
-  // At start and after every save of the settings.
-  function apply(config) {
-    settings = config;
-    readWindowsProxy();
-    if (config.trustSystemCertificates === true) addSystemCertificates();
+  function use(config) {
     try {
       NetworkEnv.proxy = proxyOfSettings(config);
       install(NetworkEnv.proxy);
     } catch (error) { logEvent({ kind: 'network_proxy_failed', code: String(error && error.code || '') }); }   // never the message: it can quote the address
+  }
+  // At start and after every save of the settings. With "the one of this computer" it resolves when Windows has answered, so that the
+  // first request already goes the right way; otherwise the answer is only needed for the hint of a failed test.
+  function apply(config) {
+    settings = config;
+    if (config.trustSystemCertificates === true) addSystemCertificates();
+    use(config);
+    const system = support().proxy && config.networkProxyMode === 'system';
+    watch(system);
+    if (system) return firstAnswer();
+    void readWindowsProxy();
+    return Promise.resolve();
   }
 
   // A failed connection test (13 /api/provider/test) that this page of the settings can help with.
@@ -108704,7 +108751,7 @@ async function handleApi(req, res, pathname) {
     // 设置页停用／启用了某个 toolbox 组件(或动了总开关)→ 对账一次:该停的停、该起的起、自动生成的服务商条目跟上。
     // 只在这次补丁确实带了 toolbox 键时才做 —— 平常的保存不该顺手去探一圈端口。不 await:保存的回包不等进程起来。
     if (body && typeof body === 'object' && Object.prototype.hasOwnProperty.call(body, 'toolbox') && typeof ToolboxHooks.reconcile === 'function') void ToolboxHooks.reconcile().catch(() => {});
-    OutboundNetworkHooks.apply(next); return send(res, json({ ok: true, config: maskProviders(next) })); // F2: masked response
+    await OutboundNetworkHooks.apply(next); return send(res, json({ ok: true, config: maskProviders(next) })); // F2: masked response
   }
   if (req.method === 'GET' && pathname === '/api/agent-roles') {
     const config = await readConfig();
@@ -110041,7 +110088,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
     try { logEvent({ kind: 'data_root_migration', ...DATA_ROOT_MIGRATION }); } catch { /* 日志绝不阻断启动 */ }
   }
   let config = await readConfig(); // Surface credential failures before scanning session history.
-  OutboundNetworkHooks.apply(config);   // settings 「网络」, before anything goes out
+  await OutboundNetworkHooks.apply(config);   // settings 「网络」, before anything goes out
   await markInterruptedAgentRuns();
   await markInterruptedInterventions(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
   await resetOrphanedMissionDrivers().catch(() => 0); // hunt2-steward ⑤:重启后没有驱动器了,until-done 账本降成 supervised(见 resetOrphanedMissionDrivers 头注)

@@ -844,7 +844,7 @@ function normalizeNetworkSettings(config) {
   set('trustSystemCertificates', config.trustSystemCertificates === true);
   set('networkProxyMode', ['system', 'manual'].includes(config.networkProxyMode) ? config.networkProxyMode : 'off');
   set('networkProxyUrl', configUrlOrCleared(text('networkProxyUrl', 500)));   // a mask is never written
-  set('networkProxyBypass', text('networkProxyBypass', 1000));
+  set('networkProxyBypass', text('networkProxyBypass', 1000).split(/[\s,;，；、]+/).filter(Boolean).join(','));   // the commas people type
   return changed;
 }
 

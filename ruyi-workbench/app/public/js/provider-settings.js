@@ -1970,7 +1970,7 @@ const INSTANT_SETTINGS = Object.freeze([
 // 2026-10 设置补全：目录里每一项都是「改了就存」，与上面这张即存表同一个口径（saveConfigPartial 一处写盘、一处刷读面）。
 // 输入无效（数字框清空、非数字）→ 不写盘，直接按落盘值回显。存完重填一次：依赖项的置灰态、总是允许清单都跟着变。
 async function saveCatalogField(field, stored, drawn) {
-  if (stored === undefined) { refreshSettingsCatalog(); return false; }
+  if (stored === undefined) { if (field.refusedKey) toast(t(field.refusedKey), 'err'); refreshSettingsCatalog(); return false; }
   const saved = await saveConfigPartial(catalogPatch(field, stored, state.config), drawn && { [field.key]: drawn });
   if (saved && field.key === 'theme') applyTheme(stored);
   refreshSettingsCatalog(); if (saved && ['allowCommandTools', 'allowDesktopTools'].includes(field.key)) void showComponentEntryGap({ t, tCount, api, toast, errText: apiErrText });

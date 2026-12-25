@@ -20971,6 +20971,13 @@
           ]
         },
         {
+          "provider": "04h-provider-http.js",
+          "symbol": "PROVIDER_LAN_HOST_SUFFIXES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06-provider-engine.js",
           "symbol": "markNetworkOnline",
           "kinds": [

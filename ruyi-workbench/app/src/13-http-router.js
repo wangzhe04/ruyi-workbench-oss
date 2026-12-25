@@ -621,7 +621,7 @@ async function handleApi(req, res, pathname) {
     // 设置页停用／启用了某个 toolbox 组件(或动了总开关)→ 对账一次:该停的停、该起的起、自动生成的服务商条目跟上。
     // 只在这次补丁确实带了 toolbox 键时才做 —— 平常的保存不该顺手去探一圈端口。不 await:保存的回包不等进程起来。
     if (body && typeof body === 'object' && Object.prototype.hasOwnProperty.call(body, 'toolbox') && typeof ToolboxHooks.reconcile === 'function') void ToolboxHooks.reconcile().catch(() => {});
-    OutboundNetworkHooks.apply(next); return send(res, json({ ok: true, config: maskProviders(next) })); // F2: masked response
+    await OutboundNetworkHooks.apply(next); return send(res, json({ ok: true, config: maskProviders(next) })); // F2: masked response
   }
   if (req.method === 'GET' && pathname === '/api/agent-roles') {
     const config = await readConfig();
@@ -1958,7 +1958,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
     try { logEvent({ kind: 'data_root_migration', ...DATA_ROOT_MIGRATION }); } catch { /* 日志绝不阻断启动 */ }
   }
   let config = await readConfig(); // Surface credential failures before scanning session history.
-  OutboundNetworkHooks.apply(config);   // settings 「网络」, before anything goes out
+  await OutboundNetworkHooks.apply(config);   // settings 「网络」, before anything goes out
   await markInterruptedAgentRuns();
   await markInterruptedInterventions(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
   await resetOrphanedMissionDrivers().catch(() => 0); // hunt2-steward ⑤:重启后没有驱动器了,until-done 账本降成 supervised(见 resetOrphanedMissionDrivers 头注)

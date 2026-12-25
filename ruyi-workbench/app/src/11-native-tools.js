@@ -4999,6 +4999,11 @@ function proxyNoProxyMatches(host, port, noProxy) {
       }
       continue;
     }
+    // A '*' elsewhere than in a leading "*.", as Windows writes its exceptions (intranet*, 19.*, *corp.example): anything may stand there.
+    if (e.replace(/^\*\./, '').includes('*')) {
+      if (new RegExp('^' + e.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(host)) return true;
+      continue;
+    }
     let ePort = '';
     const pm = /^(.*):(\d+)$/.exec(e);
     if (pm && !e.includes('::')) { e = pm[1]; ePort = pm[2]; }
@@ -5019,7 +5024,8 @@ function proxyForUrl(target, env) {
   const https = u.protocol === 'https:';
   if (!https && u.protocol !== 'http:') return null;
   const host = u.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
-  if (/(?:^|\.)localhost$/.test(host) || isPrivateIpv4(host) || /\.local$/.test(host)) return null;
+  // .localhost, .local and the other endings that a service counts as the local network too (04h)
+  if (host === 'localhost' || isPrivateIpv4(host) || PROVIDER_LAN_HOST_SUFFIXES.some(suffix => host.endsWith(suffix))) return null;
   if (!host.includes('.') && !host.includes(':')) return null;              // 单标签内网主机名
   if (host.includes(':') && isPrivateAddress({ family: 6, address: host })) return null;   // IPv6: itself, ULA, link-local, an IPv4 of these inside
   const pick = (...names) => { for (const n of names) { const v = e[n]; if (v && String(v).trim()) return String(v).trim(); } return ''; };

@@ -31,21 +31,52 @@ const OutboundNetwork = (() => {
     const server = value('ProxyServer');
     if (!/^0x0*1$/i.test(value('ProxyEnable')) || !/^(?:https?:\/\/)?(?:\[[0-9a-f:.]+\]|[a-z0-9._-]+):\d{1,5}\/?$/i.test(server)) return null;
     const href = proxyHref(server);
-    const bypass = value('ProxyOverride').split(';').map(item => item.trim()).filter(item => /^(?:\*\.)?[a-z0-9.-]+(?::\d+)?$/i.test(item));
+    // "<local>" (names without a dot) is direct anyway; a scheme in front of an entry is left off.
+    const bypass = value('ProxyOverride').split(';').map(item => item.trim().replace(/^https?:\/\//i, '')).filter(item => /^[a-z0-9.*-]+(?::\d+)?$/i.test(item));
     return href ? { HTTPS_PROXY: href, HTTP_PROXY: href, NO_PROXY: bypass.join(',') } : null;
   }
-  let fromWindows = null, asked = false, settings = null;
-  // Read once, when the settings are first applied, without anyone waiting for it.
+  // Proxy programs switch the Windows setting on and off while Ruyi runs. It is read again on every save, after a connection through
+  // the proxy failed, and every REREAD_MS while "the one of this computer" is chosen.
+  const REREAD_MS = 45000, FAILURE_GAP_MS = 5000, FIRST_ANSWER_MS = 1500;
+  let fromWindows = null, settings = null, reading = null, readAt = 0, failedAt = 0, timer = null;
   function readWindowsProxy() {
-    if (asked || process.platform !== 'win32') return;
-    asked = true;
+    if (reading || process.platform !== 'win32') return reading || Promise.resolve();
+    let settle;
+    reading = new Promise(resolve => { settle = resolve; });
+    const answer = reading;
+    const done = found => {
+      reading = null; readAt = Date.now();
+      const changed = JSON.stringify(found) !== JSON.stringify(fromWindows);
+      fromWindows = found;
+      if (changed && settings && settings.networkProxyMode === 'system') use(settings);
+      settle();
+    };
     try {
       require('child_process').execFile(programToStart('reg'), ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'],
-        { windowsHide: true, timeout: 5000 }, (error, stdout) => {
-          fromWindows = error ? null : windowsProxy(stdout);
-          if (fromWindows && settings) apply(settings);
-        });
-    } catch { /* no answer = no proxy of Windows */ }
+        { windowsHide: true, timeout: 5000 }, (error, stdout) => done(error ? fromWindows : windowsProxy(stdout)));   // no answer: as before
+    } catch { done(fromWindows); }
+    return answer;
+  }
+  // The answer, or nothing more after a short wait: a start or a save must not hang on it.
+  function firstAnswer() {
+    let limit;
+    return Promise.race([readWindowsProxy(), new Promise(resolve => { limit = setTimeout(resolve, FIRST_ANSWER_MS); })]).finally(() => clearTimeout(limit));
+  }
+  function watch(on) {
+    if (on && !timer) { timer = setInterval(readWindowsProxy, REREAD_MS); timer.unref?.(); }
+    else if (!on && timer) { clearInterval(timer); timer = null; }
+  }
+  // The handler of a request that goes through the proxy of this computer: its failure is a reason to read the setting again.
+  function watched(handler) {
+    if (!settings || settings.networkProxyMode !== 'system') return handler;
+    return new Proxy(handler, { get(target, key) {
+      const value = Reflect.get(target, key);
+      if (typeof value !== 'function') return value;
+      return (...args) => {
+        if ((key === 'onError' || key === 'onResponseError') && Date.now() - failedAt > FAILURE_GAP_MS) { failedAt = Date.now(); void readWindowsProxy(); }
+        return value.apply(target, args);
+      };
+    } });
   }
   // The proxy of this computer: the environment first, else the Windows setting.
   function computerProxy() {
@@ -58,7 +89,7 @@ const OutboundNetwork = (() => {
     if (config.networkProxyMode === 'system') return computerProxy();
     if (config.networkProxyMode === 'manual') {
       const href = proxyHref(config.networkProxyUrl);
-      return { HTTPS_PROXY: href, HTTP_PROXY: href, NO_PROXY: String(config.networkProxyBypass || '').replace(/;/g, ',') };
+      return { HTTPS_PROXY: href, HTTP_PROXY: href, NO_PROXY: String(config.networkProxyBypass || '') };
     }
     // A Node that was told by its own variable to use the proxy of the environment keeps doing so, under the same rule for what stays here.
     return process.env.NODE_USE_ENV_PROXY ? environmentProxy(process.env) : null;
@@ -93,7 +124,7 @@ const OutboundNetwork = (() => {
     installed = { dispatchers: new Map(slots().map(symbol => [symbol, globalThis[symbol]])), agents: null };
     for (const [symbol, proxied] of through) {
       const plain = direct.get(symbol);
-      globalThis[symbol] = { dispatch: (options, handler) => (proxyForUrl(String(options.origin)) ? proxied : plain).dispatch(options, handler) };
+      globalThis[symbol] = { dispatch: (options, handler) => (proxyForUrl(String(options.origin)) ? proxied.dispatch(options, watched(handler)) : plain.dispatch(options, handler)) };
     }
     // With NODE_USE_ENV_PROXY the global agents of http and https proxy by Node's own rule; those who proxy here say so themselves.
     if (process.env.NODE_USE_ENV_PROXY) {
@@ -118,15 +149,23 @@ const OutboundNetwork = (() => {
     } catch (error) { logEvent({ kind: 'network_certificates_failed', code: String(error && error.code || '') }); }
   }
 
-  // At start and after every save of the settings.
-  function apply(config) {
-    settings = config;
-    readWindowsProxy();
-    if (config.trustSystemCertificates === true) addSystemCertificates();
+  function use(config) {
     try {
       NetworkEnv.proxy = proxyOfSettings(config);
       install(NetworkEnv.proxy);
     } catch (error) { logEvent({ kind: 'network_proxy_failed', code: String(error && error.code || '') }); }   // never the message: it can quote the address
+  }
+  // At start and after every save of the settings. With "the one of this computer" it resolves when Windows has answered, so that the
+  // first request already goes the right way; otherwise the answer is only needed for the hint of a failed test.
+  function apply(config) {
+    settings = config;
+    if (config.trustSystemCertificates === true) addSystemCertificates();
+    use(config);
+    const system = support().proxy && config.networkProxyMode === 'system';
+    watch(system);
+    if (system) return firstAnswer();
+    void readWindowsProxy();
+    return Promise.resolve();
   }
 
   // A failed connection test (13 /api/provider/test) that this page of the settings can help with.

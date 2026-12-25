@@ -144,7 +144,7 @@ export const SETTINGS_CATALOG = Object.freeze([
     fields: [
       { key: 'trustSystemCertificates', type: 'toggle', needs: 'certificates', fallback: false },
       { key: 'networkProxyMode', type: 'select', needs: 'proxy', options: ['off', 'system', 'manual'], optionKeyPrefix: 'settings.catalog.proxyMode.', fallback: 'off' },
-      { key: 'networkProxyUrl', type: 'text', needs: 'proxy', format: 'proxy', maxLength: 500, fallback: '', placeholderKey: 'settings.catalog.networkProxyUrl.placeholder',
+      { key: 'networkProxyUrl', type: 'text', needs: 'proxy', format: 'proxy', refusedKey: 'settings.catalog.networkProxyUrl.refused', maxLength: 500, fallback: '', placeholderKey: 'settings.catalog.networkProxyUrl.placeholder',
         dependsOn: { key: 'networkProxyMode', equals: 'manual' } },
       { key: 'networkProxyBypass', type: 'text', needs: 'proxy', maxLength: 1000, fallback: '', placeholderKey: 'settings.catalog.networkProxyBypass.placeholder',
         dependsOn: { key: 'networkProxyMode', equals: 'manual' } },

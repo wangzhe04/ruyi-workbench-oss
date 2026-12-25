@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 179 | 5884 | 5664 | 1205 | 74 | 0 | 1 |
+| 179 | 5884 | 5665 | 1206 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -132,7 +132,7 @@
 | 114 | `10b-turn-end.js` | orchestration | 1 | 40 | 7 |
 | 115 | `10c-activity-record.js` | orchestration | 1 | 30 | 12 |
 | 116 | `10c-document-search.js` | orchestration | 1 | 0 | 0 |
-| 117 | `11-native-tools.js` | tools | 355 | 74 | 14 |
+| 117 | `11-native-tools.js` | tools | 355 | 75 | 15 |
 | 118 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
 | 119 | `11c-file-visual-io.js` | tools | 1 | 3 | 3 |
 | 120 | `11d-media-inspection.js` | tools | 1 | 7 | 4 |
@@ -726,6 +726,7 @@
 | `11-native-tools.js` | `03-bridge-guard.js` | backward | `_dataRootReal`, `ensureDataRootReal`, `existsExecutable`, `existsExecutableAsync`, `guardFileToolPath`, `isSensitiveDataPath`, `isSensitiveHardlinkAlias`, `pathWithinRoot`, `privacyLocalIo`, `realpathForContainment`, `sensitiveFileIdentities` |
 | `11-native-tools.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `11-native-tools.js` | `04-permission-runtime.js` | backward | `activeChildren`, `collectBridgedTools`, `endLiveChild`, `killChildTree`, `logEvent`, `redact`, `sessionBridgedCatalog` |
+| `11-native-tools.js` | `04h-provider-http.js` | backward | `PROVIDER_LAN_HOST_SUFFIXES` |
 | `11-native-tools.js` | `06-provider-engine.js` | backward | `markNetworkOnline`, `networkAnchors`, `probeAny` |
 | `11-native-tools.js` | `06i-steward-core.js` | backward | `isStewardToolName` |
 | `11-native-tools.js` | `07-autonomy.js` | backward | `MAIL_TEXT_MAX`, `activeAgentRuns`, `buildToolCatalog`, `dropPolicyDisabledBridgedTools`, `nativeToolAvailableInContext`, `neutralizeInjectedPrefixes` |
