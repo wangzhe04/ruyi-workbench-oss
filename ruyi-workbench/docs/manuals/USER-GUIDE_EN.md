@@ -277,6 +277,18 @@ Diagnostics.
 
 The right tool panel can be closed and reopened; its category tabs remain at the top while long content scrolls. Optional components such as local speech recognition, long recordings to text and text from scans are installed with the Ruyi component manager: download it from the [ruyi-toolbox releases](https://github.com/wangzhe04/ruyi-toolbox/releases), extract the whole archive, double-click `组件管理器.cmd`, then reopen Ruyi. **Settings → Tools & integrations → Add-on components** shows what is installed and turns components off.
 
+### Turns started elsewhere
+
+Since 3.3 you can watch turns that you did not just send: those of the steward, of a schedule, of another window, and
+your own from before a page reload.
+
+- **Where**: open the thread in the workbench view and the answer appears word by word, with tool cards, questions and
+  permission requests as usual. The right column of the steward view shows what it is saying and which tool it is using.
+- **What you can do**: stop it, or add a sentence to the running turn. Watching changes nothing in the turn.
+- **Limits**: a browser opens only a few connections at a time. When several Ruyi windows use them up, or the connection
+  is not there quickly, the content is refreshed every so often, as before. In a very long turn that you open late, the
+  earliest part of the process may be missing. The steward's own conversation is not covered.
+
 ### Composer
 
 The composer supports attachments, task cards, slash commands, and ordinary natural-language requests, and it
