@@ -55,7 +55,7 @@ const textOf = content => (typeof content === 'string' ? content : (content || [
     }
     return tools[word] ? tools[word]() : textFrames('ready');
   } });
-  const toolText = word => { const rows = fake.requests.filter(r => r.stream && r.messages.some(m => m.role === 'user' && textOf(m.content).includes(word))); return rows.length ? rows[rows.length - 1].messages.filter(m => m.role === 'tool').map(m => textOf(m.content)).join('\n') : ''; };
+  const toolText = word => { const rows = fake.requests.filter(r => r.stream && !textOf(r.messages[0].content).includes('我是如意') /* the steward quotes what was said in the threads */ && r.messages.some(m => m.role === 'user' && textOf(m.content).includes(word))); return rows.length ? rows[rows.length - 1].messages.filter(m => m.role === 'tool').map(m => textOf(m.content)).join('\n') : ''; };
 
   // Claude Code: names the click on its own component and then stays busy.
   const CLI = path.join(HOME, 'fake-cli.js');
