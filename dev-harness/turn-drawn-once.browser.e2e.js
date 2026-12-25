@@ -141,7 +141,7 @@ const HOLDS = `(() => {
         await bench(b); await idle(); await hold('read'); await elsewhere(b, words); const caught = await held('read');   // 逐字看已经接上,正要读线程
         if (!told) await hold('live');
         await asks(b); await stopElsewhere(b); await channel(b.id, 'turn');
-        const known = `window.state.currentSession.turnSeq === ${(await read(b.id)).session.turnSeq} || null`, drawnStored = `${known} && ${storedLast} || null`;   // 页面读到了这一回合 / 画的就是它的那份
+        const known = `window.state.currentSession.turnSeq === ${(await read(b.id)).session.turnSeq} || null`, drawnStored = `(${known}) && (${storedLast})`;   // 页面读到了这一回合 / 画的就是它的那份
         if (told) await until(drawnStored, 1500);
         const answers = await answersOf(b);
         await watch(); await go('read'); await until(known, 1500); await sleep(500); await idle(); now = await shown();
