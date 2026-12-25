@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 
-// 第117波 117b 静态契约(27 号文 §5 117b 行/§8.3「avatar 状态与动效规格」)：管家 avatar 的七态
-// 与 CSS 规则一一对应、reduced-motion 降级、DOM 结构（button/svg/ring/body/eyes/aria-live）、
+// 第117波 117b 静态契约(27 号文 §5 117b 行/§8.3「avatar 状态与动效规格」)：管家的七态各有一幅图
+// （一头卷发、两只眼睛、旁边的记号）、reduced-motion 降级、DOM 结构（button/svg/hair/eyes/aria-live）、
 // 零 canvas/WebGL/第三方动画库、零 innerHTML、零硬编码色、定时器只在 isStewardMode() 门控内、
 // i18n 七键中英对称、新样式层的三处登记（styles.css @import / read-frontend-css 清单 / overlay 清单）。
 const fs = require('fs');
@@ -15,6 +15,8 @@ const html = read('index.html');
 const stewardShell = read('js/steward-shell.js');
 const stewardPresenceSrc = read('js/steward-presence.js');
 const css = read('css/views/steward-avatar.css');
+const cssCode = css.replace(/\/\*[\s\S]*?\*\//g, '');
+const avatarSrc = read('js/steward-avatar.js');
 const styles = read('styles.css');
 const zh = JSON.parse(read('locales/zh-CN.json'));
 const en = JSON.parse(read('locales/en-US.json'));
@@ -39,15 +41,22 @@ ok(Array.isArray(STEWARD_PRESENCE_STATES) && STEWARD_PRESENCE_STATES.length === 
   && Object.isFrozen(STEWARD_PRESENCE_STATES),
   'A1 STEWARD_PRESENCE_STATES 是冻结的七态');
 
-// ─── B CSS 七态与 STEWARD_PRESENCE_STATES 一一对应 ────────────────────────────────
-const cssStates = [...new Set([...css.matchAll(/\[data-state="([a-z_]+)"\]/g)].map(m => m[1]))];
-ok(STEWARD_PRESENCE_STATES.every(state => cssStates.includes(state)),
-  `B1 七态每态至少一条 [data-state] 规则(缺: ${STEWARD_PRESENCE_STATES.filter(s => !cssStates.includes(s)).join(',') || '无'})`);
-ok(cssStates.every(state => STEWARD_PRESENCE_STATES.includes(state)),
-  `B2 CSS 里没有枚举之外的 data-state(多出: ${cssStates.filter(s => !STEWARD_PRESENCE_STATES.includes(s)).join(',') || '无'})`);
-for (const state of STEWARD_PRESENCE_STATES) {
-  ok(new RegExp(`\\.steward-avatar\\[data-state="${state}"\\]`).test(css), `B3 ${state} 态有 .steward-avatar[data-state="${state}"] 规则`);
+// ─── B 七态各有一幅图，图与态一一对应 ────────────────────────────────────────────
+const { STEWARD_FIGURE } = await import(`data:text/javascript;base64,${Buffer.from(read('js/steward-figure.js')).toString('base64')}`);
+const SIZES = Object.keys(STEWARD_FIGURE);
+ok(JSON.stringify(SIZES) === '["L","M","S"]', 'B0 三个大小各有自己的图（40px 以上、24～39px、更小）');
+for (const size of SIZES) {
+  const drawn = Object.keys(STEWARD_FIGURE[size]).filter(key => key !== 'viewBox');
+  ok(JSON.stringify([...drawn].sort()) === JSON.stringify([...STEWARD_PRESENCE_STATES].sort()),
+    `B1 ${size}：七态每态恰有一幅图，也没有程序不知道的态（实测 ${drawn.join(',')}）`);
+  ok(new Set(drawn.map(state => JSON.stringify(STEWARD_FIGURE[size][state]))).size === 7, `B2 ${size}：七幅图各不相同（不靠颜色也分得开）`);
+  ok(drawn.every(state => STEWARD_FIGURE[size][state].hair && STEWARD_FIGURE[size][state].eyes.length === 2), `B3 ${size}：每一幅都是一头头发、两只眼睛`);
+  // 金色只有一个意思：它在等你。
+  ok(drawn.filter(state => STEWARD_FIGURE[size][state].tone === 'gold').join() === 'waiting_you', `B3b ${size}：金色只出现在 waiting_you`);
 }
+const cssStates = [...new Set([...cssCode.matchAll(/\[data-state="([a-z_]+)"\]/g)].map(m => m[1]))];
+ok(cssStates.every(state => STEWARD_PRESENCE_STATES.includes(state)),
+  `B3c CSS 里没有枚举之外的 data-state(多出: ${cssStates.filter(s => !STEWARD_PRESENCE_STATES.includes(s)).join(',') || '无'})`);
 ok(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*animation: none !important;[\s\S]*transition: none !important;/.test(css),
   'B4 reduced-motion 分支存在且关闭 animation/transition');
 ok(!/#[0-9a-fA-F]{3,8}\b/.test(css), 'B5 avatar CSS 全部使用主题/语义 token，无硬编码色值');
@@ -60,19 +69,21 @@ const headerEnd = html.indexOf('</header>', headerStart);
 const header = html.slice(headerStart, headerEnd);
 ok(/<button type="button" id="stewardAvatar" class="steward-avatar" data-state="idle"/.test(header),
   'C1 #stewardAvatar 是可聚焦的 <button>，初始 data-state="idle"');
-ok(/<svg viewBox="0 0 100 100" aria-hidden="true">/.test(header), 'C2 SVG viewBox 100，装饰性(aria-hidden)');
-ok(/<circle class="sa-ring" cx="50" cy="50" r="44">/.test(header), 'C3 环：circle.sa-ring r=44');
-ok(/<circle class="sa-body" cx="50" cy="50" r="31">/.test(header), 'C4 主体：circle.sa-body r=31');
-const eyesMatch = header.match(/<g class="sa-eyes">([\s\S]*?)<\/g>/);
-ok(Boolean(eyesMatch) && (eyesMatch[1].match(/<ellipse class="sa-eye"/g) || []).length === 2,
-  'C5 一对眼睛：g.sa-eyes 内两个 ellipse.sa-eye');
+const stillFigures = [...header.matchAll(/<svg class="sa-svg" data-size="([LM])"[^>]* aria-hidden="true">([\s\S]*?)<\/svg>/g)];
+ok(stillFigures.map(m => m[1]).join() === 'L,M', 'C2 脚本还没跑时就有人：大小两份 SVG，装饰性(aria-hidden)');
+ok(stillFigures.every(([, size, body]) => body.includes(`<path class="sa-hair" d="${STEWARD_FIGURE[size].idle.hair}"/>`)
+  && STEWARD_FIGURE[size].idle.eyes.every(d => body.includes(`<path class="sa-eye" d="${d}"/>`))),
+  'C3 静态那两份就是 steward-figure.js 里 idle 的图（同一个人，不是第二份手抄）');
+ok(!/<circle|<ellipse|<rect/.test(header.slice(0, header.indexOf('steward-header-text'))) && !/border-radius: 50%|stroke/.test(cssCode),
+  'C4 它是一个人形：没有环、没有圆底、没有描边');
+ok(/\.steward-avslot \.steward-avatar \.sa-svg \+ \.sa-svg \{ display: block; \}/.test(cssCode), 'C5 话旁边（36px）用小一号的那份图，不把大图缩小');
 ok(/id="stewardPresenceText" class="steward-presence-text" aria-live="polite"/.test(header),
   'C6 #stewardPresenceText 是 aria-live="polite" 的状态文字（avatar 不可用时的文字等价）');
 ok(/data-i18n-attr="aria-label:stewardShell\.avatarLabel"/.test(header), 'C7 avatar 的 aria-label 走 i18n');
 
 // ─── D 零 innerHTML、模块内零第三方 import ────────────────────────────────────────
-ok(!/\.innerHTML\s*=|insertAdjacentHTML|document\.write/.test(stewardShell),
-  'D1 steward-shell.js 零 innerHTML/insertAdjacentHTML/document.write');
+ok(!/\.innerHTML\s*=|insertAdjacentHTML|document\.write/.test(stewardShell + avatarSrc),
+  'D1 steward-shell.js 与 steward-avatar.js 零 innerHTML/insertAdjacentHTML/document.write');
 // 117c／117d 重钉（语义不变，只是本域内又多了一个子模块）：steward-shell.js 组装 117c 的对话区与
 // 输入区、117d 的线程抽屉、117e 的设置页，import 由 1 条 → 3 条 → 4 条 → 5 条。断言仍是「只从【本域内】的相对路径取值、
 // 零第三方库、零裸包名」—— 每条 import 的来源必须逐字落在这份白名单里
@@ -80,6 +91,8 @@ ok(!/\.innerHTML\s*=|insertAdjacentHTML|document\.write/.test(stewardShell),
 const importLines = [...stewardShell.matchAll(/^import .*$/gm)].map(match => match[0]);
 ok(JSON.stringify(importLines) === JSON.stringify([
   "import { derivePresence, presenceLabelKey } from './steward-presence.js';",
+  // 3.4 新标与新管家：换状态就换图，图与 thread-head.js 用同一个 showStewardFigure。形态不变：本域内相对路径、零第三方库、零裸包名。
+  "import { showStewardFigure } from './steward-avatar.js';",
   "import { createStewardConversation } from './steward-conversation.js';",
   "import { createStewardComposer } from './steward-composer.js';",
   "import { createStewardDrawer, STEWARD_NEW_THREAD_EVENT } from './steward-drawer.js';",
@@ -138,10 +151,10 @@ ok(stewardShell.includes("import { derivePresence, presenceLabelKey } from './st
   'D3 derivePresence/presenceLabelKey 来自 steward-presence.js（渲染只是纯函数结果的落地）');
 
 // ─── E 一次性动效类：进入态才补，且各只出现在对应状态里 ───────────────────────────
-ok(/\.steward-avatar\[data-state="waiting_you"\]\.pulse \.sa-ring \{ animation: sa-pulse/.test(css),
-  'E1 waiting_you 的一次性脉冲(.pulse)只在该态生效');
-ok(/\.steward-avatar\[data-state="error"\]\.shake \.sa-body \{ animation: sa-shake/.test(css),
-  'E2 error 的一次性摆动(.shake)只在该态生效');
+ok(/\.steward-avatar\[data-state="waiting_you"\]\.pulse \.sa-sign \{ animation: sa-pulse/.test(cssCode),
+  'E1 waiting_you 的一次性提示(.pulse)只在该态生效，跳的是那点金');
+ok(/\.steward-avatar\[data-state="error"\]\.shake \.sa-figure \{ animation: sa-shake/.test(cssCode),
+  'E2 error 的一次性摇头(.shake)只在该态生效');
 ok(/if \(next === 'waiting_you'\) \{ void avatar\.offsetWidth; avatar\.classList\.add\('pulse'\); \}/.test(stewardShell)
   && /else if \(next === 'error'\) \{ void avatar\.offsetWidth; avatar\.classList\.add\('shake'\); \}/.test(stewardShell)
   && /const entering = next !== presenceState;/.test(stewardShell),
@@ -150,22 +163,25 @@ ok(/if \(next === 'waiting_you'\) \{ void avatar\.offsetWidth; avatar\.classList
 // 117l-B2 ①（用户第五轮走查 1「线程返回信息给管家时，最好给 avatar 一个小动效」）：
 // 第三个一次性类 .is-nudged。它【不是】第八个状态（B1/B2 的七态枚举一个字没动，见上面）——
 // 线程回报时 data-state 多半仍是 idle，所以只能是类，不能是态。
-ok(/\.steward-avatar\.is-nudged::after \{/.test(css)
-  && /animation: sa-nudge-halo \.6s var\(--ease-out\) 1;/.test(css)
-  && /@keyframes sa-nudge-halo \{/.test(css),
-  'E4 nudge 的扩散光环是 .is-nudged::after（600ms 一次，零 DOM 节点）');
-ok(/\.steward-avatar\.is-nudged \.sa-body \{ animation: sa-nudge-bob \.6s var\(--ease-out\) 1; \}/.test(css)
-  && /@keyframes sa-nudge-bob \{[\s\S]{0,120}scale\(1\.06\)/.test(css),
-  'E5 本体那次轻微起伏是 1 → 1.06 → 1 的一次性动画');
-// reduced-motion 分支：光环留着、位移关掉。光环必须留 —— 摘类靠的是 animationend，
-// 两个动画都被关掉的话事件永远不来，.is-nudged 会永远挂在头像上。
-// 扫的是【剥掉注释】的 CSS：这一段的修法注释里逐字写了「光环（.is-nudged::after）因此照播」，
-// 不剥的话写下纪律的那一句会把自己判红（与本仓其它 static 件同一条 stripComments 纪律）。
-const cssCode = css.replace(/\/\*[\s\S]*?\*\//g, '');
+ok(/\.steward-avatar\.is-nudged \{ animation: sa-nod \.6s var\(--ease-out\) 1; \}/.test(cssCode)
+  && /@keyframes sa-nod \{/.test(cssCode) && !/is-nudged::after/.test(cssCode),
+  'E4 nudge 是人点一下头（600ms 一次），没有光环、没有多出来的节点');
+// 减少动态效果时什么都不动，但摘类靠的是 animationend —— 所以换成一段什么都不改变的动画，事件才回得来。
 const reducedBlock = cssCode.slice(cssCode.indexOf('@media (prefers-reduced-motion: reduce)'));
-ok(/\.steward-avatar\.is-nudged \.sa-body \{ animation: none !important; \}/.test(reducedBlock)
-  && !/\.is-nudged::after/.test(reducedBlock),
-  'E6 reduced-motion 下 .is-nudged 只做光环不做位移（光环留着，animationend 才回得来）');
+ok(/\.steward-avatar\.is-nudged \{ animation: sa-still \.01s linear 1 !important; \}/.test(reducedBlock)
+  && /@keyframes sa-still \{ from, to \{ opacity: 1; \} \}/.test(cssCode),
+  'E5 reduced-motion 下 .is-nudged 仍有一段（什么都不改变的）动画，animationend 才回得来');
+ok(['sa-figure', 'sa-look', 'sa-eye', 'sa-sign'].every(part => reducedBlock.includes(`.steward-avatar .${part}`)),
+  'E6 reduced-motion 下会动的四个部件都不动');
+// 动作少而短：一次性的不超过 600ms；循环的那几条，一轮里动的那一段不超过 600ms。
+const rounds = [...cssCode.matchAll(/(sa-[a-z-]+) ([\d.]+)s ease-in-out(?: [\d.]+s)? infinite/g)].map(m => {
+  const frames = cssCode.slice(cssCode.indexOf(`@keyframes ${m[1]} `)).split('\n')[0];
+  const at = [...frames.matchAll(/([\d.]+)%/g)].map(x => Number(x[1])).filter(x => x < 100).sort((x, y) => x - y);
+  const middle = [...frames.matchAll(/\} ([\d.]+)% \{/g)].map(x => Number(x[1]))[0];
+  const before = Math.max(...at.filter(x => x < middle)), after = Math.min(...at.filter(x => x > middle));
+  return { name: m[1], moving: (after - before) / 100 * Number(m[2]) };
+});
+ok(rounds.length >= 7 && rounds.every(r => r.moving <= 0.601), `E6b 循环动作每次不超过 600ms（实测 ${rounds.map(r => `${r.name} ${Math.round(r.moving * 1000)}ms`).join('、')}）`);
 // 触发点唯一性：nudge 只在壳层轮询判定 trigger==='inbox' 的那一分支里发一次。
 ok(/!firstSeen && lastReply\.trigger === 'inbox'\) \{ nudgeAvatar\(\);/.test(stewardShell)
   && (stewardShell.match(/nudgeAvatar\(\)/g) || []).length === 2,
@@ -219,6 +235,8 @@ ok(readFrontendCss.includes("'css/views/steward-avatar.css',"),
   'H2 read-frontend-css.js 的 CSS_PAYLOAD_GROUPS 收录 steward-avatar.css');
 ok(overlayPayload.has('app/public/css/views/steward-avatar.css') && overlayPayload.has('app/public/js/steward-presence.js'),
   'H3 离线包清单收录 steward-avatar.css 与 steward-presence.js');
+ok(['steward-avatar.js', 'steward-figure.js', 'brand-mark.js'].every(name => overlayPayload.has(`app/public/js/${name}`)),
+  'H4 离线包清单收录 steward-avatar.js、steward-figure.js 与 brand-mark.js');
 
 // ─── I 117m-A3：线程级「等你」真的进头像（needsYouCount 修前是个死字段）──────
 // derivePresence 早就把 needsYouCount>0 判成 waiting_you，但全仓没有一处【写】它 —— 于是用户那 14 条

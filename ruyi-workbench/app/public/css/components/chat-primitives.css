@@ -14,7 +14,7 @@
 .empty-state { max-width: 640px; margin: 8vh auto 0; text-align: center; }
 /* v1.0-S1: 如意 Ruyi 内联主标(青花/鎏金,走 --brand-* 随主题),取代旧 Claude 遗留字母 "C" tile。
    极淡青花底衬托品牌色(123-S3 后顶栏品牌标已撤,这是唯一在役的品牌标)。 */
-.empty-logo { width: 54px; height: 54px; border-radius: 14px; background: color-mix(in srgb, var(--brand-qh) 12%, transparent); display: grid; place-items: center; margin: 0 auto 16px; }
+.empty-logo { width: 54px; height: 54px; display: grid; place-items: center; margin: 0 auto 16px; }
 .empty-logo svg { display: block; }
 .empty-state h2 { font-size: var(--fs-lg); margin: 0 0 10px; }
 .empty-state p { color: var(--muted); line-height: 1.7; }

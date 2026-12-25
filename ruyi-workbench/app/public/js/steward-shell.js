@@ -1,6 +1,7 @@
 'use strict';
 
 import { derivePresence, presenceLabelKey } from './steward-presence.js';
+import { showStewardFigure } from './steward-avatar.js';
 import { createStewardConversation } from './steward-conversation.js';
 import { createStewardComposer } from './steward-composer.js';
 import { createStewardDrawer, STEWARD_NEW_THREAD_EVENT } from './steward-drawer.js';
@@ -218,6 +219,7 @@ export function createStewardShellDomain({
     const avatar = byId('stewardAvatar');
     if (avatar) {
       avatar.dataset.state = next;
+      showStewardFigure(avatar, next);
       if (entering) {
         avatar.classList.remove('pulse', 'shake');
         if (next === 'waiting_you') { void avatar.offsetWidth; avatar.classList.add('pulse'); }
@@ -247,7 +249,7 @@ export function createStewardShellDomain({
   // 一个字都不该被它写脏（derivePresence 是纯投影，掺一个 nudge 字段进去就等于给它加了记忆）。
   // 所以另开这一个显式口子，与 renderPresence 里 .pulse/.shake 那套一次性类同一条纪律。
   // 【零计时器】：类由 animationend 自己摘 —— steward-avatar.css 保证 .is-nudged 一定有动画在播
-  // （reduced-motion 下也留着光环，正是为了这个事件一定回来），本文件的 setInterval／setTimeout
+  // （减少动态效果时换成一段什么都不改变的动画，正是为了这个事件一定回来），本文件的 setInterval／setTimeout
   // 计数因此一个没变（steward-avatar.static F1 与 steward-shell.static C2a 都盯着）。
   function nudgeAvatar() {
     const avatar = byId('stewardAvatar');

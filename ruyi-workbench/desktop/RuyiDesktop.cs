@@ -539,6 +539,7 @@ namespace RuyiDesktop
         private string statusText = "服务启动中…";
         private bool statusOk;
         private bool light;
+        private readonly Icon logo = BrandIcon.At(BrandIcon.TitleSize);
 
         public bool LightTheme { get { return light; } }
 
@@ -601,7 +602,8 @@ namespace RuyiDesktop
                 g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
 
             int x = 10;
-            DrawLogo(g, x, (Height - 22) / 2, 22, light); // Feather 云标，与任务栏/侧栏同一几何
+            // 这一行固定 36 个物理像素高，正好放得下 24 px 那幅图（不缩放）；左移 1 px，字的位置不变。
+            g.DrawIcon(logo, new Rectangle(x - 1, (Height - BrandIcon.TitleSize) / 2, BrandIcon.TitleSize, BrandIcon.TitleSize));
             x += 30;
             using (var titleFont = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold))
             using (var smallFont = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Regular))
@@ -623,52 +625,45 @@ namespace RuyiDesktop
                     new Point(x, (Height - TextRenderer.MeasureText(g, statusText, smallFont).Height) / 2), muted);
             }
         }
+    }
 
-        // Feather 云标（与 index.html 侧栏品牌标同一几何：
-        //   path M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z + 金点 19.4,3.4 r1.5），
-        //   24 单位网格按 size 缩放，GDI+ 弧线换算描边；明暗取各自品牌主/金色。
-        internal static void DrawLogo(Graphics g, int x, int y, int size, bool light)
+    /* ============================ 如意标 ============================ */
+
+    // 窗口、标题行、任务栏与托盘的图都从同一个 ruyi.ico 取（构建时放进程序里，名字 RuyiIcon）。每个大小在里面都有
+    // 自己的一幅，按系统此刻要的大小取，不把大图缩小。图由 dev-harness/brand-generate.js 写，这里不再画第二遍。
+    internal static class BrandIcon
+    {
+        internal const int TitleSize = 24;
+        private const int SM_CXICON = 11, SM_CXSMICON = 49;
+        private const int MONITOR_DEFAULTTOPRIMARY = 1;
+
+        [StructLayout(LayoutKind.Sequential)] private struct Spot { public int X, Y; }
+        [DllImport("user32.dll")] private static extern int GetSystemMetricsForDpi(int index, uint dpi);
+        [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(Spot point, int flags);
+        [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int kind, out uint x, out uint y);
+
+        internal static Icon At(int size)
         {
-            var sm = g.SmoothingMode;
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            float k = size / 24f;
-            Color qh = light ? Color.FromArgb(35, 80, 168) : Color.FromArgb(107, 143, 242); // --brand-qh
-            Color au = light ? Color.FromArgb(217, 164, 65) : Color.FromArgb(242, 193, 78); // --brand-au
-
-            using (var tile = RoundRect(new Rectangle(x, y, size, size), size * 3 / 10))
-            using (var fill = new SolidBrush(Color.FromArgb(30, qh)))
-                g.FillPath(fill, tile); // 极淡底砖，无描边（不产生周边留白）
-
-            using (var cloud = new System.Drawing.Drawing2D.GraphicsPath())
-            {
-                cloud.AddLine(x + 18f * k, y + 10f * k, x + 16.74f * k, y + 10f * k);
-                cloud.AddArc(x + 1f * k, y + 4f * k, 16f * k, 16f * k, -14.5f, -255.5f);
-                cloud.AddLine(x + 9f * k, y + 20f * k, x + 18f * k, y + 20f * k);
-                cloud.AddArc(x + 13f * k, y + 10f * k, 10f * k, 10f * k, 90f, -180f);
-                cloud.CloseFigure();
-                using (var pen = new Pen(qh, 1.5f * k))
-                {
-                    pen.StartCap = System.Drawing.Drawing2D.LineCap.Round;
-                    pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
-                    pen.LineJoin = System.Drawing.Drawing2D.LineJoin.Round;
-                    g.DrawPath(pen, cloud);
-                }
-            }
-            using (var dot = new SolidBrush(au))
-                g.FillEllipse(dot, x + 17.9f * k, y + 1.9f * k, 3f * k, 3f * k);
-            g.SmoothingMode = sm;
+            using (var file = typeof(BrandIcon).Assembly.GetManifestResourceStream("RuyiIcon"))
+                return file == null ? (Icon)SystemIcons.Application.Clone() : new Icon(file, size, size); // 没带图的只有测试用的构建
         }
 
-        private static System.Drawing.Drawing2D.GraphicsPath RoundRect(Rectangle r, int radius)
+        internal static int WindowSize(uint dpi) { return Metric(SM_CXICON, dpi, SystemInformation.IconSize.Width); }
+
+        // 托盘在主屏的任务栏上：按主屏此刻的缩放取 16、20、24 或 32 px，不看窗口在哪一屏。
+        internal static int TraySize()
         {
-            var p = new System.Drawing.Drawing2D.GraphicsPath();
-            int d = radius * 2;
-            p.AddArc(r.X, r.Y, d, d, 180, 90);
-            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-            p.CloseFigure();
-            return p;
+            uint x = 0, y;
+            try { if (GetDpiForMonitor(MonitorFromPoint(new Spot(), MONITOR_DEFAULTTOPRIMARY), 0, out x, out y) != 0) x = 0; }
+            catch (DllNotFoundException) { }
+            catch (EntryPointNotFoundException) { }
+            return Metric(SM_CXSMICON, x, SystemInformation.SmallIconSize.Width);
+        }
+
+        private static int Metric(int index, uint dpi, int otherwise)
+        {
+            try { int size = dpi == 0 ? 0 : GetSystemMetricsForDpi(index, dpi); return size > 0 ? size : otherwise; }
+            catch (EntryPointNotFoundException) { return otherwise; }
         }
     }
 
@@ -703,7 +698,8 @@ namespace RuyiDesktop
 
         private bool themeLight;    // 当前宿主主题（默认暗）
         private bool themeApplied;
-        private Icon themeIcon;
+        private Icon windowIcon, trayPicture;
+        private int windowIconSize, traySize;   // 上面两幅图的大小；缩放一变就按新的大小重取
         private bool nativeRoundedCorners;
 
         public ShellForm(ServerHost serverHost)
@@ -729,6 +725,7 @@ namespace RuyiDesktop
 
             Controls.Add(titlePanel);
             Controls.Add(webPanel);
+            FitIcons();
             LayoutPanels(); // 手动 SetBounds：标题栏固定顶 36px，WebView 紧贴其下（不依赖 Dock 停靠顺序）
 
             ApplyTheme(false); // 默认暗色；页面就绪后经主题桥上报，随 app 日夜切换
@@ -751,6 +748,7 @@ namespace RuyiDesktop
         {
             base.OnHandleCreated(e);
             ApplyWindowCorners();
+            FitIcons();
             InitWebView();
         }
 
@@ -831,28 +829,29 @@ namespace RuyiDesktop
             msgHandler = new MsgHandler(this);
             core.add_WebMessageReceived(msgHandler, out token);
 
-            // 服务就绪前先铺占位页：旋转圈 + Feather 云标（无文字）；margin-top 补偿标题栏高度使视觉居中。
+            // 服务就绪前先铺占位页：旋转圈 + 如意标（无文字；图形由 dev-harness/brand-generate.js 写入）；margin-top 补偿标题栏高度使视觉居中。
             core.NavigateToString(
                 "<!doctype html><html><head><meta charset='utf-8'><style>"
-                + ":root{--qh:#6b8ff2;--au:#f2c14e;--bg:#0e1526;--ring:rgba(107,143,242,.15)}"
-                + "body[data-theme='light']{--qh:#2350a8;--au:#d9a441;--bg:#f3f5f9;--ring:rgba(35,80,168,.15)}"
+                // brand:loadingColours
+                + ":root{--qh:#6b8ff2;--bg:#0e1526;--ring:rgba(107,143,242,.15)}"
+                + "body[data-theme='light']{--qh:#2050c8;--bg:#f3f5f9;--ring:rgba(32,80,200,.15)}"
+                // /brand:loadingColours
                 + "body{margin:0;background:var(--bg);height:100vh;display:flex;align-items:center;justify-content:center}"
                 + "@keyframes ruyispin{to{transform:rotate(360deg)}}"
                 + ".ring{position:relative;width:88px;height:88px;margin-top:36px}"
                 + ".spin{position:absolute;left:0;top:0;box-sizing:border-box;width:88px;height:88px;border-radius:50%;"
-                + "border:3px solid var(--ring);border-top-color:var(--qh);border-right-color:var(--au);"
+                + "border:3px solid var(--ring);border-top-color:var(--qh);border-right-color:var(--qh);"
                 + "animation:ruyispin 1.1s linear infinite}"
-                + ".mark{position:absolute;left:18px;top:18px}"
+                + ".mark{position:absolute;left:20px;top:20px}"
                 + "</style></head><body>"
                 + "<script>var t=null;try{t=localStorage.getItem('wcw.theme');}catch(e){}"
                 + "if(t!=='light'&&t!=='dark'){t=document.documentElement.getAttribute('data-theme');}"
                 + "if(t!=='light'&&t!=='dark'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches){t='light';}"
                 + "if(t==='light'||t==='dark'){document.body.setAttribute('data-theme',t);}</script>"
                 + "<div class='ring'><div class='spin'></div>"
-                + "<svg class='mark' width='52' height='52' viewBox='0 0 24 24' fill='none' stroke-width='1.5' "
-                + "stroke-linecap='round' stroke-linejoin='round'>"
-                + "<path stroke='var(--qh)' d='M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z'/>"
-                + "<circle fill='var(--au)' stroke='none' cx='19.4' cy='3.4' r='1.5'/></svg>"
+                // brand:loadingMark
+                + "<svg class='mark' width='48' height='48' viewBox='0 0 256 256'><path fill='var(--qh)' d='M84.74 157.64C99.1 153.35 113.86 158.83 120.69 172.44C124.25 179.52 124.97 187.63 123.12 195.3C120.91 204.47 115.25 212.29 107.71 217.85C98.14 224.92 86.25 227.87 74.45 227.1C59.08 226.08 44.74 218.95 33.69 208.38C19.09 194.43 10.68 175.2 8.55 155.25C5.87 130.12 13.09 104.98 27.1 84.11C42.28 61.47 64.93 44.42 90.69 35.61C120.67 25.35 153.52 26.64 182.47 39.56C206.54 50.29 227.67 69.1 239.19 93C247.56 110.35 250.48 129.99 245.73 148.8C241.97 163.65 233.51 177.1 221.04 186.12C210.89 193.47 198.41 197.52 185.85 196.55C175.58 195.76 165.77 191.63 158.41 184.37C152.2 178.23 148.11 170.18 147.29 161.45C146.57 153.92 148.36 146.29 152.68 140.04C156.34 134.75 161.62 130.77 167.86 129.07C175.25 127.07 183.17 128.63 189.61 132.66C192.14 134.2 193.52 137.14 192.46 140C191.12 143.6 186.96 144.59 183.74 142.82C177.76 139.66 171.07 140.53 166.82 145.98C161.5 152.8 163.27 162.42 168.81 168.54C172.46 172.57 177.48 175.05 182.83 175.87C189.67 176.92 196.67 175.24 202.49 171.55C209.03 167.41 213.74 161.01 216.16 153.69C219.08 144.86 218.55 135.24 215 126.67C208.53 111.03 192.31 100.04 177.21 93.77C159.4 86.37 138.9 83.77 119.98 88.04C98.14 92.97 80.15 106.38 68.8 125.58C61.48 137.97 55.01 155.74 55.74 170.29C56.17 178.86 59.02 186.98 65 193.27C69.51 198.02 75.58 201.39 82.12 202.2C87.41 202.86 92.77 201.77 97.17 198.7C100.49 196.39 103.07 193.07 104.26 189.19C106.13 183.11 104.15 175.81 98.21 172.8C95.26 171.29 91.75 171.18 88.57 171.91C84.95 172.8 81.09 171.41 79.49 167.91C78.57 165.91 78.66 163.64 79.65 161.69C80.72 159.61 82.53 158.28 84.74 157.64Z'/></svg>"
+                // /brand:loadingMark
                 + "</div></body></html>");
             webPanelHandle = webPanel.Handle; // 记下 controller 绑定的父句柄，供 SyncWebViewBounds 检测 RecreateHandle
             SyncWebViewBounds();
@@ -923,7 +922,7 @@ namespace RuyiDesktop
             if (trayIcon != null) return;
             trayIcon = new NotifyIcon();
             trayIcon.Text = "如意工作台 Ruyi Workbench";
-            trayIcon.Icon = Icon ?? SystemIcons.Application;
+            FitIcons();
             var menu = new ContextMenuStrip();
             var open = new ToolStripMenuItem("在浏览器中打开");
             open.Click += delegate { OpenInDefaultBrowser(); };
@@ -1323,27 +1322,30 @@ namespace RuyiDesktop
             Color bg = light ? Color.FromArgb(243, 245, 249) : Color.FromArgb(14, 21, 38);
             BackColor = bg;
             webPanel.BackColor = bg;
-            Icon old = themeIcon;
-            themeIcon = BuildIcon(light);
-            Icon = themeIcon;
-            if (trayIcon != null) trayIcon.Icon = themeIcon;
-            if (old != null) old.Dispose();
         }
 
-        // 运行时窗口图标：32x32 现画 Feather 云标（与标题栏/侧栏/ico 同一几何），随主题重画。
-        private static Icon BuildIcon(bool light)
+        // 窗口与托盘的图标按系统此刻要的大小取图；换屏、改缩放之后再取一次。标是蓝底白标，深浅主题同一幅，不随主题重画。
+        private void FitIcons()
         {
-            using (var bmp = new Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+            if (IsDisposed) return;
+            uint dpi = 0;
+            if (IsHandleCreated) { try { dpi = Native.GetDpiForWindow(Handle); } catch (EntryPointNotFoundException) { } }
+            int size = BrandIcon.WindowSize(dpi);
+            if (size != windowIconSize)
             {
-                using (var g = Graphics.FromImage(bmp))
-                {
-                    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                    g.Clear(Color.Transparent);
-                    TitlePanel.DrawLogo(g, 0, 0, 32, light);
-                }
-                IntPtr h = bmp.GetHicon();
-                try { return (Icon)Icon.FromHandle(h).Clone(); }
-                finally { Native.DestroyIcon(h); }
+                Icon old = windowIcon;
+                windowIconSize = size;
+                Icon = windowIcon = BrandIcon.At(size);
+                if (old != null) old.Dispose();
+            }
+            if (trayIcon == null) return;
+            size = BrandIcon.TraySize();
+            if (size != traySize)
+            {
+                Icon old = trayPicture;
+                traySize = size;
+                trayIcon.Icon = trayPicture = BrandIcon.At(size);
+                if (old != null) old.Dispose();
             }
         }
 
@@ -1389,6 +1391,7 @@ namespace RuyiDesktop
                     else EnsureWindowVisible();
                 }
                 LayoutPanels();
+                FitIcons();
                 SyncWebViewBounds(); // 换屏/改缩放后 WebView 重新贴合
                 return;
             }
@@ -1402,6 +1405,7 @@ namespace RuyiDesktop
                         if (IsDisposed) return;
                         EnsureWindowVisible();
                         LayoutPanels();
+                        FitIcons();
                         SyncWebViewBounds();
                     });
                 }

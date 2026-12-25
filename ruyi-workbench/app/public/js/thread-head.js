@@ -6,6 +6,7 @@ import { apiErrorWords, createQuickSwitchChips, rerenderAllQuickSwitchChips, doc
 import { stewardThreadHueFor, stewardThreadStateKey } from './steward-conversation.js';
 import { stewardThreadStateOf } from './steward-drawer.js';
 import { icon } from './icons.js';
+import { showStewardFigure } from './steward-avatar.js';
 // 121 走查1-⑤：工作台里「改好了」这句回执的落点。管家两处宿主写 #stewardDrawerNote（那块面
 // 在工作台视角是 display:none 的），工作台这一侧走全站那一份 toast —— 与退役前 2.0 模型弹层
 // 的收尾（navigation-controls.js setEngineModel 末尾那一发 toast）是同一个位置、同一种材质。
@@ -115,25 +116,6 @@ export function createThreadHead({
     try { return missionRowOf(sessionId) || null; } catch { return null; }
   }
 
-  // ── 小 avatar（§2.5）：与管家壳那张脸【同一套类名、同一个 data-state】───────────────
-  // 121-K8(§13.8 K6 ④／§13.12 K8 ④「avatar 的第二份 SVG」):这里原来手建环／主体／一对眼睛,
-  // 与 index.html 里 #stewardAvatar 的内联 SVG 是同一张脸的【两份标记】—— 谁改了一处,另一处
-  // 就悄悄变成另一张脸。现在收成一处:形状的唯一定义仍是 index.html 那一份,本函数只克隆它。
-  //   · 为什么不是 <symbol> + <use>:七态是 `.steward-avatar[data-state=x] .sa-ring{…}` 这样
-  //     从祖先选进去的规则,而 <use> 的内容在影子树里,文档 CSS 选不中 —— 换成 use 会当场丢七态。
-  //   · <defs> 必须摘掉:里面那条渐变的 id 是文档级唯一,克隆一份就撞 id;.sa-body 的
-  //     fill:url(#stewardAvatarGrad) 引的仍然是原件那一份,所以摘掉之后颜色照旧。
-  function buildAvatar() {
-    const document_ = doc();
-    if (!document_) return null;
-    const source = document_.querySelector('#stewardAvatar > svg');
-    if (!source) return null;
-    const svg = source.cloneNode(true);
-    svg.removeAttribute('id');
-    svg.querySelectorAll('defs').forEach(node => node.remove());
-    return svg;
-  }
-
   // ── 管家条（§2.5／§4.4）────────────────────────────────────────────────────────
   // 121-K6a（§4.4「委托一句」）：打开开关那一刻，composer 里有没有没发出去的草稿——有就当一句委托
   // 随同一发 PATCH 带走（读 #promptInput，与 wcw.draft 那份持久化同一个元素）；带走之后清空，
@@ -212,11 +194,9 @@ export function createThreadHead({
     const avatarHost = byId('threadStewardAvatar');
     if (avatarHost) {
       avatarHost.classList.add('steward-avatar');
+      // 与管家视角里是同一个人、同一个 data-state（图形的唯一来源是 js/steward-figure.js）；18px 用最小那一份图。
       avatarHost.dataset.state = String(presenceState() || 'idle');
-      if (!avatarHost.firstChild) {
-        const svg = buildAvatar();
-        if (svg) avatarHost.appendChild(svg);
-      }
+      showStewardFigure(avatarHost, avatarHost.dataset.state, ['S']);
     }
     const text = byId('threadStewardText');
     if (text) text.textContent = t(key);
@@ -237,7 +217,7 @@ export function createThreadHead({
   // 2026-09-24（用户：「或许有按钮的话默认直接打开工作台里的对应线程也行」的回程）：管家条末尾那枚
   // 「回到管家」。它长在管家条里而不是顶栏 —— 顶栏分段钮是【全局视角开关】（切回管家不换焦点，
   // §2.7「每个视角记住自己的现场」，one-workbench-frame K6 钉着）；这一枚说的是「回管家，看这条」，
-  // 两个语义两枚钮。零 innerHTML：一枚字形（lensSteward，avatar 的最简形）＋ 一句人话，建一次复用。
+  // 两个语义两枚钮。零 innerHTML：一枚字形（lensSteward，管家那个人形）＋ 一句人话，建一次复用。
   function renderBackToSteward(band) {
     if (!band) return null;
     let button = band.querySelector('.th-back-steward');

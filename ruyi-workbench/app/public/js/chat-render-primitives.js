@@ -1,5 +1,7 @@
 'use strict';
 
+import { buildRuyiMark } from './brand-mark.js';
+
 // 109b: 工具结果图内联缩略图。纯检测函数,零 DOM/deps 依赖,可独立单元测试。
 // 白名单工具(剥离桥接 serverId 前缀后匹配) + 结果对象里任一路径字段扩展名命中图片格式,
 // 且结果未显式标记失败(success/ok !== false)时,返回该图片的绝对路径;否则返回 null。
@@ -747,7 +749,7 @@ export function createChatRenderPrimitives(deps = {}) {
     const row = document.createElement(role === 'assistant' ? 'article' : 'div');
     row.className = `message ${role}`;
     if (role === 'assistant') row.setAttribute('aria-label', t('chat.assistantTurnAria'));
-    // v3 (§C4): 头像从字母方块升级为品牌 SVG —— 用户=中性人形剪影 / 助手=如意云头(引擎色底白标) / 系统=无底色 ⚙。
+    // v3 (§C4): 头像从字母方块升级为品牌 SVG —— 用户=中性人形剪影 / 助手=如意标(引擎色底白标) / 系统=无底色 ⚙。
     const avatar = el('div', 'avatar');
     buildMsgAvatar(avatar, role);
     const main = el('div', 'msg-main');
@@ -774,13 +776,10 @@ export function createChatRenderPrimitives(deps = {}) {
   function buildMsgAvatar(box, role) {
     const NS = 'http://www.w3.org/2000/svg';
     if (role === 'assistant') {
-      // 如意云头(与 --ruyi-cloud 同一三瓣路径),fill=currentColor(=--accent-ink 白);底色由调用处按引擎色设。
-      const svg = document.createElementNS(NS, 'svg');
-      svg.setAttribute('viewBox', '0 0 120 70'); svg.setAttribute('width', '22'); svg.setAttribute('height', '13');
-      svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('fill', 'currentColor');
-      const cloud = document.createElementNS(NS, 'path');
-      cloud.setAttribute('d', 'M60 62 C46 55 30 44 30 32 A13 13 0 0 1 53 24 A7.5 7.5 0 1 1 67 24 A13 13 0 0 1 90 32 C90 44 74 55 60 62 Z');
-      svg.appendChild(cloud); box.appendChild(svg);
+      // 如意标,fill=currentColor(=--accent-ink 白);底色由调用处按引擎色设。
+      const svg = buildRuyiMark(20);
+      svg.setAttribute('aria-hidden', 'true');
+      box.appendChild(svg);
     } else if (role === 'user') {
       // 中性人形剪影(头 + 肩),fill=currentColor(=--ink)。
       const svg = document.createElementNS(NS, 'svg');

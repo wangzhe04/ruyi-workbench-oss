@@ -184,7 +184,7 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
 .app-topbar .tb-right { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
 /* 123-S3（2026-09-14 用户走查）：顶栏品牌标（121-K8 云头 .brand-mark/.brand-cloud/.brand-pearl
    ＋「如意」.app-brand-name）整体撤下 —— 窗口标题栏已印全名，顶栏再印属重复；这五条规则随之
-   退役。--brand-qh/--brand-au 仍服役于空状态水印与引导页 48px 品牌标（颜色内联在 SVG 上）。 */
+   退役。--brand-qh 是如意标与管家的蓝；--brand-au 只有一个去处：管家在等你时身旁那点金。 */
 /* 121-K5（34 号文 §13.7 登记⑦）：连接状态 #statusLine 不在顶栏了 —— K4 把它从侧栏底部搬进顶栏
    之后只能视觉隐藏（理由是「§2.2 末条明令顶栏不印模型名，而 renderStatusLine() 往这里写的正是
    『服务商 · 模型』」），那只是把问题藏起来。K5 把两件事拆开：可见层只说【连上没连上】（线程头
