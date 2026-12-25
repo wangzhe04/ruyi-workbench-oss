@@ -769,6 +769,7 @@ const RuyiMotionModule=core=>{
     enrich(rlink,row,link,result) { if (row.seams?.length && Array.isArray(link?.seams)) rlink.seams=joins(row.seams,link,result.result); },
     refused:result=>result?.ok===false && result.code==='motion.refused' && result.executed===false,
     recovery:part=>part?' and scope:"masters".':', or add scope:"masters" to deliver only the motion again, under a new ref.',
+    card:(name,args,{entry,...about})=>RuyiMotionCard.facts(name,args,{...about,project:alias=>editorProject(entry,alias)}),
     direct,offer,guides,actions,detail,summary,observe,concise:library.concise,drafts:{dialogue:library.dialogue},
     brief:{tools:new Set(Object.keys(tools).filter(name=>tools[name].brief)),ready:client=>client.tools.some(t=>t.name==='motion_audition'),open:openBrief,
       needs:'Use an accessible Motion 2 session with protected submissions and status access.',stale:'Cannot establish a fresh durable motion job. No work submitted.'},
