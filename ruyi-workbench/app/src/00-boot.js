@@ -1002,6 +1002,19 @@ function computeProviderCost(provider, inTok, outTok, cachedInTok = 0, model = '
   return computeCostFromPricing(resolved, inTok, outTok, cachedInTok);
 }
 
+// 一次小请求(起草、起名、修 JSON、核对)的费用行。端点没报用量就不记、不估;记账绝不影响调用它的那件事。
+function bookAuxUsage(provider, completion, note, sessionId, turnSeq, agentKey) {
+  try {
+    const u = completion && completion.usage;
+    if (!u) return;
+    const inTok = Number(u.prompt_tokens ?? u.input_tokens) || 0, outTok = Number(u.completion_tokens ?? u.output_tokens) || 0;
+    if (inTok <= 0 && outTok <= 0) return;
+    const cachedInTok = cachedInputTokensFromUsage(u), model = completion.model || provider.model || '';
+    const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, model);
+    appendUsageLedger({ sessionId, engine: 'openai', provider: provider.id, model, inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq, kind: 'aux', note, agentKey });
+  } catch { /* 记账绝不可影响起草、核对与节点执行 */ }
+}
+
 function appendUsageLedger(entry) {
   try {
     const inTok = Math.max(0, Math.round(Number(entry.inTok) || 0));

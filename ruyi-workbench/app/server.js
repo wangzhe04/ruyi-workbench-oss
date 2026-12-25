@@ -1002,6 +1002,19 @@ function computeProviderCost(provider, inTok, outTok, cachedInTok = 0, model = '
   return computeCostFromPricing(resolved, inTok, outTok, cachedInTok);
 }
 
+// 一次小请求(起草、起名、修 JSON、核对)的费用行。端点没报用量就不记、不估;记账绝不影响调用它的那件事。
+function bookAuxUsage(provider, completion, note, sessionId, turnSeq, agentKey) {
+  try {
+    const u = completion && completion.usage;
+    if (!u) return;
+    const inTok = Number(u.prompt_tokens ?? u.input_tokens) || 0, outTok = Number(u.completion_tokens ?? u.output_tokens) || 0;
+    if (inTok <= 0 && outTok <= 0) return;
+    const cachedInTok = cachedInputTokensFromUsage(u), model = completion.model || provider.model || '';
+    const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, model);
+    appendUsageLedger({ sessionId, engine: 'openai', provider: provider.id, model, inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq, kind: 'aux', note, agentKey });
+  } catch { /* 记账绝不可影响起草、核对与节点执行 */ }
+}
+
 function appendUsageLedger(entry) {
   try {
     const inTok = Math.max(0, Math.round(Number(entry.inTok) || 0));
@@ -58918,22 +58931,7 @@ async function draftPlaybookBound(sessionId, options) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const userMsg = attempt === 0 ? promptText : (promptText + (withheld ? '\n\n上一次的输出里还留着受保护内容的代号。请去掉代号再写一遍,只输出一个 JSON 对象。' : '\n\n上一次输出不是合法 JSON。请只输出一个合法的 JSON 对象,不要任何多余字符。'));
     const sc = await providerRawCompletion(provider, [{ role: 'user', content: userMsg }]);
-    // v1.4-OSS 用量看板(补): 每次实际发出的起草补全各记一行 aux(note:'playbook-draft')。usage 缺失直接跳过
-    // 不估算(量级小,宁缺毋滥)。防御式 —— 记账绝不可影响起草流程。
-    try {
-      const u = sc && sc.usage;
-      const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-      const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-      const cachedInTok = cachedInputTokensFromUsage(u);
-      if (inTok > 0 || outTok > 0) {
-        const ledgerModel = sc.model || provider.model || '';
-        const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-        appendUsageLedger({
-          sessionId: session.id, engine: 'openai', provider: provider.id, model: ledgerModel,
-          inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq: session.turnSeq, kind: 'aux', note: 'playbook-draft',
-        });
-      }
-    } catch { /* accounting must never break drafting */ }
+    bookAuxUsage(provider, sc, 'playbook-draft', session.id, session.turnSeq);   // 每次实际发出的起草补全各记一行
     if (!sc.ok) { if (attempt === 1) return { ok: false, error: sc.error }; continue; }
     // 草稿存下来是给别的线程用的:代号换回原话,离了这条线程就认不出来的不能留在里面(03a answerForAll)。先看整份、再按栏裁长度,
     // 裁过的半个值谁也认不出来。编号不是话,带代号的另起一个;reuse 由用户选定的成果来定,不归模型写。
@@ -59286,24 +59284,9 @@ async function threadBriefOnce(o, sid, policyBound = false, admitted = false) {
       // Deleted in the meantime (its file may still be there): the person's words do not leave for a thread that is gone.
       if (sessionSaveIsTombstoned(head)) return null;
       const sc = await providerRawCompletion(provider, messages);
-      // 记账:与 playbook-draft / json-repair 逐条同款(kind:'aux' + note)。usage 缺失直接跳过不估算。
       // **不计入 stewardMaxCostPerDay**(note 不是 'steward')—— 它不是管家回合,混进去会让管家因为
-      // 用户开了几条新线程而提前停机。防御式:记账绝不可影响摘要,更不可影响回合。
-      try {
-        const u = sc && sc.usage;
-        const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-        const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-        const cachedInTok = cachedInputTokensFromUsage(u);
-        if (inTok > 0 || outTok > 0) {
-          const ledgerModel = (sc && sc.model) || provider.model || '';
-          const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-          appendUsageLedger({
-            sessionId: sid, engine: 'openai', provider: provider.id, model: ledgerModel,
-            inTok, outTok, cachedInTok, cost, currency, estimated: false,
-            turnSeq: Math.max(0, Number(head.turnSeq) || 0), kind: 'aux', note: 'thread-brief',
-          });
-        }
-      } catch { /* accounting must never break the brief */ }
+      // 用户开了几条新线程而提前停机。
+      bookAuxUsage(provider, sc, 'thread-brief', sid, Math.max(0, Number(head.turnSeq) || 0));
       const parsed = (sc && sc.ok) ? parseThreadBrief(sc.content) : null;
       // 150 U6:模型回了话、只是解析不出合法名字 —— 不重试(修前同一提示词再问三遍,一条消息 4 次起名调用)。
       // 取消的也不重试。只有端点没回话(sc.ok 为假)才走下面的退避。
@@ -59350,23 +59333,7 @@ async function repairNodeJsonViaProvider(provider, config, session, node, schema
     const rawSlice = rawStr.length <= 12000 ? rawStr : (rawStr.slice(0, 2000) + '\n…(中段省略)…\n' + rawStr.slice(-10000));
     const user = '下面的文本本应是一个 JSON 对象，但解析失败了。请只输出修正后的 JSON 对象。\n\n解析错误：' + String(parseError || '').slice(0, 300) + schemaHint + '\n\n原始输出：\n' + rawSlice;
     const sc = await providerRawCompletion(provider, [{ role: 'system', content: sys }, { role: 'user', content: user }], options);
-    // v1.4-OSS 用量看板(补): 每次实际发出的修复补全记一行 aux(note:'json-repair')。usage 缺失直接跳过不估算。
-    // 防御式 —— 记账绝不可影响修复流程。
-    try {
-      const u = sc && sc.usage;
-      const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-      const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-      const cachedInTok = cachedInputTokensFromUsage(u);
-      if ((inTok > 0 || outTok > 0) && session && session.id) {
-        const ledgerModel = sc.model || provider.model || '';
-        const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-        appendUsageLedger({
-          sessionId: session.id, engine: 'openai', provider: provider.id, model: ledgerModel,
-          inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq: session.turnSeq, kind: 'aux', note: 'json-repair',
-          agentKey: node && node.id,
-        });
-      }
-    } catch { /* accounting must never break repair */ }
+    if (session && session.id) bookAuxUsage(provider, sc, 'json-repair', session.id, session.turnSeq, node && node.id);
     if (sc && sc.ok && sc.content) return sc.content;
   } catch { /* repair must never break node execution */ }
   return null;
@@ -68007,17 +67974,7 @@ async function draftMemoryFromSessionBound(sessionId) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const userMsg = attempt === 0 ? instruction : (instruction + '\n\n上一次输出不是合法 JSON。请只输出一个合法的 JSON 对象,不要任何多余字符。');
     const sc = await providerRawCompletion(provider, [{ role: 'user', content: userMsg }]);
-    try {
-      const u = sc && sc.usage;
-      const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-      const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-      const cachedInTok = cachedInputTokensFromUsage(u);
-      if (inTok > 0 || outTok > 0) {
-        const ledgerModel = sc.model || provider.model || '';
-        const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-        appendUsageLedger({ sessionId: session.id, engine: 'openai', provider: provider.id, model: ledgerModel, inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq: session.turnSeq, kind: 'aux', note: 'memory-draft' });
-      }
-    } catch { /* 记账绝不可影响起草 */ }
+    bookAuxUsage(provider, sc, 'memory-draft', session.id, session.turnSeq);
     if (!sc.ok) { if (attempt === 1) return { ok: false, error: sc.error }; continue; }
     const draft = parseMemoryDraft(await memoryAnswerInWords(session.id, sc.content));
     if (draft) return { ok: true, draft: { ...draft, sourceSessionId: session.id } };
@@ -68220,16 +68177,7 @@ async function writeMemoryProposalState(sessionId, state) {
 }
 
 function recordMemoryProposalUsage(sc, provider, session) {
-  try {
-    const u = sc && sc.usage;
-    const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-    const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-    const cachedInTok = cachedInputTokensFromUsage(u);
-    if (inTok <= 0 && outTok <= 0) return;
-    const ledgerModel = sc.model || provider.model || '';
-    const priced = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-    appendUsageLedger({ sessionId: session.id, engine: 'openai', provider: provider.id, model: ledgerModel, inTok, outTok, cachedInTok, cost: priced.cost, currency: priced.currency, estimated: false, turnSeq: session.turnSeq, kind: 'aux', note: 'memory-proposal-check' });
-  } catch { /* 记账失败不影响安静降级 */ }
+  bookAuxUsage(provider, sc, 'memory-proposal-check', session.id, session.turnSeq);
 }
 
 // Most completed turns have their assistant reply and three recent user requests in
@@ -128022,13 +127970,7 @@ async function stewardCheckCall(ctx, note, system, facts) {
     const local = /^https?:\/\/(?:localhost|127\.|\[::1\]|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(String(provider.baseUrl || '')), signals = [ctx?.signal, AbortSignal.timeout(local ? STEWARD_CHECK_LOCAL_TIMEOUT_MS : STEWARD_CHECK_TIMEOUT_MS)].filter(Boolean);
     const call = async () => providerRawCompletion(provider, [{ role: 'system', content: system }, { role: 'user', content: await facts() }], { signal: AbortSignal.any(signals) });
     const done = typeof PrivacyGateway !== 'undefined' ? await PrivacyGateway.withPolicy(STEWARD_SESSION_ID, call) : await call();
-    try {
-      const u = done?.usage, inTok = u ? Number(u.prompt_tokens ?? u.input_tokens) || 0 : 0, outTok = u ? Number(u.completion_tokens ?? u.output_tokens) || 0 : 0, cachedInTok = cachedInputTokensFromUsage(u);
-      if (inTok || outTok) {
-        const model = done.model || provider.model || '', { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, model);
-        appendUsageLedger({ sessionId: STEWARD_SESSION_ID, engine: 'openai', provider: provider.id, model, inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq: Math.max(0, Number(ctx?.session?.turnSeq) || 0), kind: 'aux', note });
-      }
-    } catch { /* 记账不影响核对 */ }
+    bookAuxUsage(provider, done, note, STEWARD_SESSION_ID, Math.max(0, Number(ctx?.session?.turnSeq) || 0));
     const parsed = done?.ok ? parseStructuredAgentOutput(done.content) : null;
     return parsed?.ok && parsed.value && typeof parsed.value === 'object' && !Array.isArray(parsed.value) ? parsed.value : null;
   } catch (error) {

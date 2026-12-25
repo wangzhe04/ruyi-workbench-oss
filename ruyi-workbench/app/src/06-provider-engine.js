@@ -1514,22 +1514,7 @@ async function draftPlaybookBound(sessionId, options) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const userMsg = attempt === 0 ? promptText : (promptText + (withheld ? '\n\n上一次的输出里还留着受保护内容的代号。请去掉代号再写一遍,只输出一个 JSON 对象。' : '\n\n上一次输出不是合法 JSON。请只输出一个合法的 JSON 对象,不要任何多余字符。'));
     const sc = await providerRawCompletion(provider, [{ role: 'user', content: userMsg }]);
-    // v1.4-OSS 用量看板(补): 每次实际发出的起草补全各记一行 aux(note:'playbook-draft')。usage 缺失直接跳过
-    // 不估算(量级小,宁缺毋滥)。防御式 —— 记账绝不可影响起草流程。
-    try {
-      const u = sc && sc.usage;
-      const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-      const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-      const cachedInTok = cachedInputTokensFromUsage(u);
-      if (inTok > 0 || outTok > 0) {
-        const ledgerModel = sc.model || provider.model || '';
-        const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-        appendUsageLedger({
-          sessionId: session.id, engine: 'openai', provider: provider.id, model: ledgerModel,
-          inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq: session.turnSeq, kind: 'aux', note: 'playbook-draft',
-        });
-      }
-    } catch { /* accounting must never break drafting */ }
+    bookAuxUsage(provider, sc, 'playbook-draft', session.id, session.turnSeq);   // 每次实际发出的起草补全各记一行
     if (!sc.ok) { if (attempt === 1) return { ok: false, error: sc.error }; continue; }
     // 草稿存下来是给别的线程用的:代号换回原话,离了这条线程就认不出来的不能留在里面(03a answerForAll)。先看整份、再按栏裁长度,
     // 裁过的半个值谁也认不出来。编号不是话,带代号的另起一个;reuse 由用户选定的成果来定,不归模型写。
@@ -1882,24 +1867,9 @@ async function threadBriefOnce(o, sid, policyBound = false, admitted = false) {
       // Deleted in the meantime (its file may still be there): the person's words do not leave for a thread that is gone.
       if (sessionSaveIsTombstoned(head)) return null;
       const sc = await providerRawCompletion(provider, messages);
-      // 记账:与 playbook-draft / json-repair 逐条同款(kind:'aux' + note)。usage 缺失直接跳过不估算。
       // **不计入 stewardMaxCostPerDay**(note 不是 'steward')—— 它不是管家回合,混进去会让管家因为
-      // 用户开了几条新线程而提前停机。防御式:记账绝不可影响摘要,更不可影响回合。
-      try {
-        const u = sc && sc.usage;
-        const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-        const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-        const cachedInTok = cachedInputTokensFromUsage(u);
-        if (inTok > 0 || outTok > 0) {
-          const ledgerModel = (sc && sc.model) || provider.model || '';
-          const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-          appendUsageLedger({
-            sessionId: sid, engine: 'openai', provider: provider.id, model: ledgerModel,
-            inTok, outTok, cachedInTok, cost, currency, estimated: false,
-            turnSeq: Math.max(0, Number(head.turnSeq) || 0), kind: 'aux', note: 'thread-brief',
-          });
-        }
-      } catch { /* accounting must never break the brief */ }
+      // 用户开了几条新线程而提前停机。
+      bookAuxUsage(provider, sc, 'thread-brief', sid, Math.max(0, Number(head.turnSeq) || 0));
       const parsed = (sc && sc.ok) ? parseThreadBrief(sc.content) : null;
       // 150 U6:模型回了话、只是解析不出合法名字 —— 不重试(修前同一提示词再问三遍,一条消息 4 次起名调用)。
       // 取消的也不重试。只有端点没回话(sc.ok 为假)才走下面的退避。
@@ -1946,23 +1916,7 @@ async function repairNodeJsonViaProvider(provider, config, session, node, schema
     const rawSlice = rawStr.length <= 12000 ? rawStr : (rawStr.slice(0, 2000) + '\n…(中段省略)…\n' + rawStr.slice(-10000));
     const user = '下面的文本本应是一个 JSON 对象，但解析失败了。请只输出修正后的 JSON 对象。\n\n解析错误：' + String(parseError || '').slice(0, 300) + schemaHint + '\n\n原始输出：\n' + rawSlice;
     const sc = await providerRawCompletion(provider, [{ role: 'system', content: sys }, { role: 'user', content: user }], options);
-    // v1.4-OSS 用量看板(补): 每次实际发出的修复补全记一行 aux(note:'json-repair')。usage 缺失直接跳过不估算。
-    // 防御式 —— 记账绝不可影响修复流程。
-    try {
-      const u = sc && sc.usage;
-      const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-      const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-      const cachedInTok = cachedInputTokensFromUsage(u);
-      if ((inTok > 0 || outTok > 0) && session && session.id) {
-        const ledgerModel = sc.model || provider.model || '';
-        const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-        appendUsageLedger({
-          sessionId: session.id, engine: 'openai', provider: provider.id, model: ledgerModel,
-          inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq: session.turnSeq, kind: 'aux', note: 'json-repair',
-          agentKey: node && node.id,
-        });
-      }
-    } catch { /* accounting must never break repair */ }
+    if (session && session.id) bookAuxUsage(provider, sc, 'json-repair', session.id, session.turnSeq, node && node.id);
     if (sc && sc.ok && sc.content) return sc.content;
   } catch { /* repair must never break node execution */ }
   return null;

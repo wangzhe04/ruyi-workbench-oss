@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5841,
-    "requiredSymbols": 5611,
+    "providedSymbols": 5842,
+    "requiredSymbols": 5606,
     "edges": 1257,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -104,6 +104,7 @@
         "apiSessionNotFound",
         "appRoot",
         "appendUsageLedger",
+        "bookAuxUsage",
         "bootRootPreferenceAbsolute",
         "bootRootPreferenceAlias",
         "bootRootPreferenceAuthority",
@@ -9570,7 +9571,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "appendUsageLedger",
+          "symbol": "bookAuxUsage",
           "kinds": [
             "call"
           ]
@@ -9578,13 +9579,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
           "kinds": [
             "call"
           ]
@@ -10840,21 +10834,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "appendUsageLedger",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
+          "symbol": "bookAuxUsage",
           "kinds": [
             "call"
           ]
@@ -34411,21 +34391,7 @@
       "requires": [
         {
           "provider": "00-boot.js",
-          "symbol": "appendUsageLedger",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
+          "symbol": "bookAuxUsage",
           "kinds": [
             "call"
           ]
@@ -50138,9 +50104,8 @@
         "VERSION",
         "WorkDataMaintenanceHooks",
         "WorkDataRootHooks",
-        "appendUsageLedger",
+        "bookAuxUsage",
         "cachedInputTokensFromUsage",
-        "computeProviderCost",
         "cp",
         "crypto",
         "dataRoot",
@@ -50389,9 +50354,7 @@
         "WorkDataRootHooks",
         "agentCliHomes",
         "apiFailure",
-        "appendUsageLedger",
-        "cachedInputTokensFromUsage",
-        "computeProviderCost",
+        "bookAuxUsage",
         "crypto",
         "fsp",
         "json",
@@ -59507,9 +59470,7 @@
       "from": "13p1-steward-checks.js",
       "to": "00-boot.js",
       "symbols": [
-        "appendUsageLedger",
-        "cachedInputTokensFromUsage",
-        "computeProviderCost"
+        "bookAuxUsage"
       ],
       "direction": "backward"
     },

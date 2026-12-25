@@ -92,6 +92,7 @@
         "apiSessionNotFound",
         "appRoot",
         "appendUsageLedger",
+        "bookAuxUsage",
         "bootRootPreferenceAbsolute",
         "bootRootPreferenceAlias",
         "bootRootPreferenceAuthority",
@@ -9368,7 +9369,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "appendUsageLedger",
+          "symbol": "bookAuxUsage",
           "kinds": [
             "call"
           ]
@@ -9376,13 +9377,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
           "kinds": [
             "call"
           ]
@@ -10620,21 +10614,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "appendUsageLedger",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
+          "symbol": "bookAuxUsage",
           "kinds": [
             "call"
           ]
@@ -34101,21 +34081,7 @@
       "requires": [
         {
           "provider": "00-boot.js",
-          "symbol": "appendUsageLedger",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
+          "symbol": "bookAuxUsage",
           "kinds": [
             "call"
           ]

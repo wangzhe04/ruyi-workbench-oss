@@ -1846,17 +1846,7 @@ async function draftMemoryFromSessionBound(sessionId) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const userMsg = attempt === 0 ? instruction : (instruction + '\n\n上一次输出不是合法 JSON。请只输出一个合法的 JSON 对象,不要任何多余字符。');
     const sc = await providerRawCompletion(provider, [{ role: 'user', content: userMsg }]);
-    try {
-      const u = sc && sc.usage;
-      const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-      const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-      const cachedInTok = cachedInputTokensFromUsage(u);
-      if (inTok > 0 || outTok > 0) {
-        const ledgerModel = sc.model || provider.model || '';
-        const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-        appendUsageLedger({ sessionId: session.id, engine: 'openai', provider: provider.id, model: ledgerModel, inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq: session.turnSeq, kind: 'aux', note: 'memory-draft' });
-      }
-    } catch { /* 记账绝不可影响起草 */ }
+    bookAuxUsage(provider, sc, 'memory-draft', session.id, session.turnSeq);
     if (!sc.ok) { if (attempt === 1) return { ok: false, error: sc.error }; continue; }
     const draft = parseMemoryDraft(await memoryAnswerInWords(session.id, sc.content));
     if (draft) return { ok: true, draft: { ...draft, sourceSessionId: session.id } };
@@ -2059,16 +2049,7 @@ async function writeMemoryProposalState(sessionId, state) {
 }
 
 function recordMemoryProposalUsage(sc, provider, session) {
-  try {
-    const u = sc && sc.usage;
-    const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-    const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-    const cachedInTok = cachedInputTokensFromUsage(u);
-    if (inTok <= 0 && outTok <= 0) return;
-    const ledgerModel = sc.model || provider.model || '';
-    const priced = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-    appendUsageLedger({ sessionId: session.id, engine: 'openai', provider: provider.id, model: ledgerModel, inTok, outTok, cachedInTok, cost: priced.cost, currency: priced.currency, estimated: false, turnSeq: session.turnSeq, kind: 'aux', note: 'memory-proposal-check' });
-  } catch { /* 记账失败不影响安静降级 */ }
+  bookAuxUsage(provider, sc, 'memory-proposal-check', session.id, session.turnSeq);
 }
 
 // Most completed turns have their assistant reply and three recent user requests in
