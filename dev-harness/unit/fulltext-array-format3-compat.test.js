@@ -2,7 +2,7 @@
 const {test}=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs/promises'),p=require('node:path'),c=require('node:crypto'),vm=require('node:vm'),{fixture,actual,repo}=require('../lib/fulltext-consumer-fixture.js'),{functionBlock,constBlock}=require('../lib/source-slice');
 const source=actual('02-session-store.js'),sanitize=vm.runInNewContext(constBlock(source,'IMPORTED_MESSAGE_ROLE_MAX')+'\n'+functionBlock(source,'sanitizeImportedSessionMessages')+'\nsanitizeImportedSessionMessages;');
 const row=content=>({role:'user',id:'message_array',turnSeq:12,content});
-async function fx(t,options){const f=await fixture(options);t.after(()=>f.close());return f;}
+async function fx(t,options){const f=await fixture(options);t.after(()=>f.close());f.stopClock();return f;} // none of these is about the time limit of a search
 test('actual import producer preserves legal array text; complete long fields have exact canonical field coordinates',async t=>{
  const f=await fx(t),long='prefix '.repeat(1500)+'数组真实尾部needle',message=sanitize([row(['first literal needle',{type:'input_text',text:long},{type:'output_text',text:'third output needle'}])])[0];
  a.equal(message.meta.imported,true);await f.put('Imported',[message]);

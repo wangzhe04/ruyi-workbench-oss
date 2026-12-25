@@ -1718,6 +1718,7 @@
         "consentEndForAll",
         "consentSettingsMode",
         "endThreadConsent",
+        "helperLaunch",
         "helperPermissionMode",
         "liveSessionPermissionMode",
         "normalizeSessionDesktopTools",
@@ -1736,7 +1737,8 @@
         "settingsPermissionMode",
         "stewardWatchOf",
         "threadConsentEnds",
-        "threadConsentMark"
+        "threadConsentMark",
+        "threadPermissionModeNow"
       ],
       "requires": [
         {
@@ -15024,6 +15026,7 @@
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
         "providerTurnIncompleteReason",
+        "refuseIfTightened",
         "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
         "resumeAgentRunByModel",
@@ -15558,6 +15561,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "helperLaunch",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "helperPermissionMode",
           "kinds": [
             "call"
@@ -15580,6 +15590,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadPermissionModeNow",
           "kinds": [
             "call"
           ]
@@ -38188,6 +38205,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "helperLaunch",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "liveSessionPermissionMode",
           "kinds": [
             "call"
@@ -38210,6 +38234,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "threadConsentMark",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadPermissionModeNow",
           "kinds": [
             "call"
           ]
@@ -39782,6 +39813,7 @@
         "relatedAgain",
         "searchSettledThreads",
         "sessionFullTextConsumers",
+        "unreadNames",
         "withSearchTotals"
       ],
       "requires": [

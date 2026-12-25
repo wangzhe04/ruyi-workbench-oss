@@ -13159,11 +13159,19 @@ function permissionModeNow(sessionId, config, basis = config && config.permissio
   if (!now || !was || now === was || (config.permissionModeFromRequest === true && !permissionModeStricter(now, given))) return given;
   return now;
 }
+// 派助手的那一刻:这一批按 mode 干活,并记下此刻线程的档。之后「线程的档变没变」从这里算起,不从回合开头算 ——
+// 回合开头每步都问、中途放宽、派了助手、再改回每步都问,和开头比是「没变」,和派它时比是改严了。mode 要和这一句在同一步里算出来。
+// 线程自己的档从会话上读:上一次打开程序时设下的只在文件里,覆盖表里没有。
+function helperLaunch(session, config, mode) {
+  return { config: { ...config, permissionModeBasis: permissionModeBasisOf(applySessionPermissionModeOverride(session).permissionMode) }, permModeOverride: mode };
+}
+// 不在回合里起的(面板、续跑、重试):线程此刻的档。session 与 config 可能是几步之前读的。
+const threadPermissionModeNow = (session, config) => resolvePermissionMode({ session: applySessionPermissionModeOverride(session), config: settingsPermissionMode() || config });
 // 助手按派它时定下的档 given 干活;线程的档在那之后改严了,助手跟着严,改宽了不跟(given 是上限)。返回读「此刻」的函数。
-// 方案批准过的那一回合,线程还停在 plan,given 本来就比它宽:线程的档没有变过,照 given。
+// given 可以比那一刻的线程宽(方案批准过、这一单自己带了档):线程的档没有变过,照 given。
 // follows:能当场问人的交办节点、没有另外给过档的助手,线程改宽了也跟(请求级的上限仍然算数)。
-function helperPermissionMode(sessionId, config, given, follows = false) {
-  const basis = config.permissionModeBasis || permissionModeBasisOf(liveSessionPermissionMode(sessionId)), at = String(given || config.permissionMode || 'default');
+function helperPermissionMode(session, config, given, follows = false) {
+  const sessionId = session && session.id, basis = config.permissionModeBasis || permissionModeBasisOf(session && applySessionPermissionModeOverride(session).permissionMode), at = String(given || config.permissionMode || 'default');
   const limit = { permissionMode: at, permissionModeFromRequest: !follows || config.permissionModeFromRequest === true };
   const now = () => { const mode = permissionModeNow(sessionId, limit, basis); return mode === at ? given : mode; };
   return Object.assign(now, { tightened: () => permissionModeStricter(permissionModeNow(sessionId, limit, basis), at) });
@@ -24300,10 +24308,12 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   }
   async function run(scopeId, config, work) {
     assertPolicyAvailable(config);
-    if (!enabled(config)) return work();
-    if (active()?.scopeId === scopeId) return work();
-    const { entry, value } = await scopeFor(scopeId, config); entry.busy++;
-    const context = { ...value, scopeId, config, policy: currentPolicy.signature };
+    // Rules and signature are taken together, and before the wait. The caller may hold a config from before a change (a long thread was
+    // being read, a workflow was started an hour ago): what protects is the policy in force. A change from here on is refused at each step.
+    const policy = currentPolicy.mode === 'off' ? { config, signature: currentPolicy.signature } : currentPolicy;
+    if (!enabled(policy.config) || active()?.scopeId === scopeId) return work();
+    const { entry, value } = await scopeFor(scopeId, policy.config); entry.busy++;
+    const context = { ...value, scopeId, config: policy.config, policy: policy.signature };
     try { return await local.run(context, work); } finally { entry.busy--; }
   }
   // Auxiliary work may outlive its originating turn/configuration. Bind the current policy
@@ -25092,6 +25102,9 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   function projectHostHistory(owner, history) {
     const context = active();
     if (!context) {
+      // Every loop comes by here before each request. One that began with the protection off has cut and joined its texts as they are, so a
+      // protection that was switched on meanwhile would no longer recognise every value in them.
+      if (currentPolicy.mode !== 'off') fail('policy_changed');
       const copies = historyBindings.get(owner)?.offCopies;
       return copies ? history.map(message => copies.get(message) || message) : history;
     }
@@ -26137,7 +26150,9 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   function assertSupported(config, kind) { assertPolicyAvailable(config); if (enabled(config) && kind !== 'native') fail('engine_not_supported'); }
   const assertCliAllowed = () => assertSupported({ privacyModeV1: currentPolicy.mode }, 'cli');
   function assertToolChannel() { assertPolicyAvailable(); if (!active() && currentPolicy.mode !== 'off') fail('tool_channel_not_supported'); }
-  const protectedNow = config => { assertPolicyAvailable(config); return enabled(config) || currentPolicy.mode !== 'off'; };
+  // Whether work that starts now needs a scope: also when its config was read before the protection was switched on.
+  const covers = config => enabled(config) || currentPolicy.mode !== 'off';
+  const protectedNow = config => { assertPolicyAvailable(config); return covers(config); };
   function assertMediaAllowed(config) { if (protectedNow(config)) fail('media_not_supported'); }
   // 155 §4.3: a recording cannot be rewritten the way text is. With protection on it goes only where it cannot leave this
   // computer from. Two questions, both answered by the host (04f) and never by an address alone: a program on this computer
@@ -26193,7 +26208,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       } });
     return snapshot;
   }
-  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, recognize, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, assertAnswering, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
+  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, covers, recognize, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, assertAnswering, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
 })(require('node:crypto'), require('node:fs').promises, require('node:path'), require('node:async_hooks').AsyncLocalStorage, PrivacyCore, require('node:url').URL);
 PrivacyCore.configHooks.configurePrivacy = PrivacyGateway.configure;
 PrivacyCore.configHooks.assertCliAllowed = PrivacyGateway.assertCliAllowed;
@@ -46819,15 +46834,23 @@ Object.assign(RuyiHyperLink,{
 // 进程不认、没有回话、或根本递不进去(legacy 模式 stdin 已关)时不装作改成了:onMissed 让页面说清楚,要立刻停就按「停止」。
 
 // host:{ events, log, id } —— 事件总线、日志、编号都由调用方给,本模块不依赖别的模块。
-// began / wanted():{ mode, off } —— 起进程时用的,和此刻该用的(off = 该拒的工具名)。apply(next, before) 回「进程确认了没有」。
+// began / wanted():{ mode, off } —— 起进程时用的,和此刻该用的(off = 该拒的工具名)。apply(next, before, ask) 按 ask 里标着的递过去,回 { mode, off }:各自确认了没有。
+// 档位和开关分开记,只记确认过的:一样没接住、另一样接住了,不能把没接住的也当成改好了。没确认的那一样,它此刻是什么样说不准,
+// 下一次改动时不管看着变没变都再递一遍;同一个样子只说一次「没接住」。
 function followCliRights(host, { began, wanted, apply, onMissed, onTaken = () => {} }) {
-  let current = began, chain = Promise.resolve(), closed = false;
+  let current = began, missed = {}, told = '', chain = Promise.resolve(), closed = false;
   const look = async () => {
     const next = closed ? current : await wanted(), before = current;
-    if (closed || JSON.stringify(next) === JSON.stringify(before)) return;
-    current = next;
-    const taken = await Promise.resolve(apply(next, before)).catch(() => false);
-    if (!closed) (taken === true ? onTaken : onMissed)(next, before);
+    const ask = { mode: missed.mode || next.mode !== before.mode, off: missed.off || JSON.stringify(next.off) !== JSON.stringify(before.off) };
+    if (closed || !ask.mode && !ask.off) return;
+    const taken = await Promise.resolve(apply(next, before, ask)).catch(() => ({}));
+    if (closed) return;
+    missed = { mode: taken.mode !== true, off: taken.off !== true };
+    current = { mode: missed.mode ? before.mode : next.mode, off: missed.off ? before.off : next.off };
+    if (ask.mode && !missed.mode) onTaken(next, before);
+    const line = missed.mode || missed.off ? JSON.stringify(next) : '';
+    if (line && line !== told) onMissed(next, missed);
+    told = line;
   };
   const check = () => { chain = chain.then(look).catch(error => host.log({ kind: 'cli_rights_failed', error: String(error && error.message || error).slice(0, 200) })); return chain; };
   const leave = host.events.subscribe(name => { if (['session.permission_mode', 'session.desktop_tools', 'config.written'].includes(name)) check(); });
@@ -46858,11 +46881,10 @@ function claudeControl(host, write) {
 // { hear, close }:一个 Claude Code 进程(主回合或工作流节点)跟着此刻的权限走。
 function followClaudeRights(host, { began, wanted, write, onMissed, onTaken }) {
   const control = claudeControl(host, write);
-  const apply = async (next, before) => {
-    const mode = next.mode === before.mode || await control.ask({ subtype: 'set_permission_mode', mode: next.mode });
-    const off = JSON.stringify(next.off) === JSON.stringify(before.off) || await control.ask({ subtype: 'apply_flag_settings', settings: { permissions: { deny: next.off } } });
-    return mode && off;
-  };
+  const apply = async (next, _before, ask) => ({
+    mode: !ask.mode || await control.ask({ subtype: 'set_permission_mode', mode: next.mode }),
+    off: !ask.off || await control.ask({ subtype: 'apply_flag_settings', settings: { permissions: { deny: next.off } } }),
+  });
   const leave = followCliRights(host, { began, wanted, apply, onMissed, onTaken });
   return { hear: control.hear, close: () => { leave(); control.close(); } };
 }
@@ -46919,7 +46941,7 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent }) {
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
     write: message => interactive && writeToChild(session.id, message),
     onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (!canAsk && asks(next.mode) && next.mode !== before.mode) tell('refuses'); },
-    onMissed: (next, before) => { if (!(canAsk && next.mode === 'bypassPermissions' && next.off.length === before.off.length)) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
+    onMissed: (next, missed) => { if (missed.off || !(canAsk && next.mode === 'bypassPermissions')) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
   });
 }
 const AGENT_CLI_ADAPTERS = Object.freeze({
@@ -50977,16 +50999,20 @@ function kimiAcpPermissionInput(toolCall, context) {
 // 桌面工具它不来问,拦不到,只能说清楚。
 function followKimiTurn(reg, { config, session, onEvent, setMode }) {
   const rights = (mode, now) => ({ mode, off: [...(now.allowCommandTools === false ? ['Bash'] : []), ...accPolicyHiddenToolNames(now, sessionDesktopToolsOf(session))] });
+  const began = rights(String(config.permissionMode || 'default'), config);
+  let engine = kimiAcpMode(began.mode), seen = began.mode;   // engine:Kimi 确认过的模式,'' = 说不准
   return followCliRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
-    began: rights(String(config.permissionMode || 'default'), config),
+    began,
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
     apply: async (next, before) => {
-      if (permissionModeStricter(next.mode, before.mode)) reg.kimiAcpApprovals = [];   // 「这条线程里不再问我」放行过的,改严之后照问
-      if (kimiAcpMode(next.mode) !== kimiAcpMode(before.mode)) await setMode(next.mode);
-      reg.permissionModeTaken = next.mode;
-      const added = next.off.filter(name => !before.off.includes(name));
-      return !added.length || !['auto', 'bypass'].includes(next.mode) || added.every(name => name === 'Bash');
+      if (permissionModeStricter(next.mode, seen)) reg.kimiAcpApprovals = [];   // 「这条线程里不再问我」放行过的,改严之后照问
+      seen = next.mode;
+      const want = kimiAcpMode(next.mode);
+      if (want !== engine) { engine = ''; engine = await Promise.resolve(setMode(next.mode)).then(() => want, () => ''); }
+      const mode = engine === want, added = next.off.filter(name => !began.off.includes(name));   // 关掉的工具递不进去:会来问的模式由如意拒,Bash 也经如意跑
+      return { mode, off: !added.length || !['auto', 'bypass'].includes(mode ? next.mode : before.mode) || added.every(name => name === 'Bash') };
     },
+    onTaken: next => { reg.permissionModeTaken = next.mode; },
     onMissed: () => onEvent({ type: 'cli_rights', agentCliType: 'kimi', agentCliLabel: AGENT_CLI_TYPES.kimi.label, state: 'kept' }),
   });
 }
@@ -72940,7 +72966,7 @@ function claudeSubagentPermission(requestedMode, tier, roleTools) {
 }
 // 节点干着活时线程的档改严了、开关关了:它的 Claude 进程跟着改(05a)。改严后的上限落在拒绝名单上 —— 起进程时给的 --allowed-tools 撤不回来,拒绝压过放行。
 function claudeHelperRights({ config, parentSession, role, tier, roleMode, given }) {
-  const modeNow = helperPermissionMode(parentSession?.id, config, given);
+  const modeNow = helperPermissionMode(parentSession, config, given);
   const rights = (mode, now) => {
     const own = roleMode && mode !== 'plan' && !(modeNow.tightened() && permissionModeStricter(mode, roleMode)) ? roleMode : mode;
     const grant = claudeSubagentPermission(own, tier, role && role.claudeTools), cap = !grant.capped ? tier : own === 'acceptEdits' && tier !== 'read' ? 'edit' : 'read';
@@ -74304,7 +74330,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   if (roleGuard.clamped) { try { logEvent({ kind: 'agent_role_clamped', engine: 'openai', roleId: role && role.id || '', source: role && role.source || '', clamped: roleGuard.clamped }); } catch { /* 遥测不阻断 */ } }
   // 117m-A1:子回合跑在父会话的档下,父线程中途改档要对【这个】子回合生效(判据与 09 同一个,02d permissionModeNow)。
   // 派它时给了档的(permModeOverride)以那一档为上限:线程改严了跟着严,改宽了不跟;能当场问人的交办节点两头都跟。
-  const parentModeNow = helperPermissionMode(parentSession && parentSession.id, config, permModeOverride || config.permissionMode, interactivePermissions || !permModeOverride);
+  const parentModeNow = helperPermissionMode(parentSession, config, permModeOverride || config.permissionMode, interactivePermissions || !permModeOverride);
   const budgetPolicy = resolveSubAgentIterationBudget(maxIters, role, displayTask ?? task, config);
   const iterations = createToolIterationTracker(budgetPolicy);
 
@@ -77872,7 +77898,7 @@ async function retryFailedAgentNode(args) {
 async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, retryPlan, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent')) return WorkDataMaintenanceHooks.run('agent', () => runAgentWorkflow(...arguments));
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0 };
-  let run, nodes, runId; const permissionModeNow = helperPermissionMode(parentSession.id, config, permModeOverride);   // 后面才轮到的节点按那时的档跑
+  let run, nodes, runId; const permissionModeNow = helperPermissionMode(parentSession, config, permModeOverride);   // 后面才轮到的节点按那时的档跑
   // A persisted retry/resume must use the same shared instructions as its first attempt.
   contextText = String((existingRun ? existingRun.contextText : contextText) || '').trim();
   if (contextText.length > AGENT_INSTRUCTION_MAX) return { ok: false, error: '工作流背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', startedCount: 0 };
@@ -79305,10 +79331,10 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   if (background && interventionKind && !retryPlan && !byModel) await unmarkAgentEnvelopeDelivered(sessionId, runId);
   if (!retryRequest && pendingAgentNodeRetries.has(runId)) return retryNodeProblem('run_busy', '运行正在等待重试确认。');
   let admitted = false;
-  const liveMode = agentRoleParentMode(resolvePermissionMode({ session: parentSession, config }));
+  const liveMode = agentRoleParentMode(threadPermissionModeNow(parentSession, config));
   const retryMode = retryPlan?.scope.permissionMode || run.retryScope?.permissionMode;
   const finished = runAgentWorkflow({
-    parentSession, provider, config, onEvent, existingRun: run, retryNodeId, retryCascade, retryPlan,
+    parentSession, provider, onEvent, existingRun: run, retryNodeId, retryCascade, retryPlan,
     ...(background ? { onComplete: async r => {
       // Do not re-expose the previous failure while the replacement attempt is still running.
       // 模型自己续跑时也一样:先撤登记,旧的「被打断」通知会在下一步再送一遍,它以为没续成又续一次。
@@ -79318,7 +79344,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
     // maxNodes is unused on the existingRun path (only the fresh-run branch checks it against rawNodes.length)
     // but pass the same config-driven ceiling for consistency rather than a stray hardcoded 32.
     // 2026-10:续跑也按线程的生效档(会话级 > 全局),与首跑、恢复分级(agentRunPermissionMode)同一个解析。
-    permModeOverride: retryMode && AGENT_ROLE_MODE_RANK[retryMode] < AGENT_ROLE_MODE_RANK[liveMode] ? retryMode : liveMode,
+    ...helperLaunch(parentSession, config, retryMode && AGENT_ROLE_MODE_RANK[retryMode] < AGENT_ROLE_MODE_RANK[liveMode] ? retryMode : liveMode),
     maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0),
     onRegistered: () => { admitted = true; markRegistered(); },
   }).catch(async e => {
@@ -79574,6 +79600,11 @@ function leaseAside(hold, checkpoint, again, work) {
     return result;
   };
   return checkpoint ? checkpoint.aside(free) : free();
+}
+// 一次调用等过人、等过共用的程序之后:now 是此刻的判定,before 是等之前的。这期间收紧了就不发出去;方案已经批准的那一回合,plan 的 block 不算。
+function refuseIfTightened(now, before, planLifted, mode) {
+  if (now === 'block' && !planLifted || now === 'ask' && before === 'allow')
+    throw new Error(`等待期间权限模式变成了 '${mode}',这次调用没有发出;仍然需要就再调用一次`);
 }
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]));
@@ -81061,8 +81092,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const refundAdmission = () => { if (!registered && !refunded) { subagentTotal -= nodeCount; subagentBudgetRevision++; refunded = true; } };
     subagentTotal += nodeCount; subagentBudgetRevision++; // Admit each initial node once; retries do not create agents.
     const common = {
-      parentSession: session, provider, config, nodes: resolved.nodes, parentEngine: 'openai', parentModel: model,
-      permModeOverride: subPermMode(),   // 上面可能停下来问过人,这里再读一次
+      parentSession: session, provider, nodes: resolved.nodes, parentEngine: 'openai', parentModel: model,
+      ...helperLaunch(session, config, subPermMode()),   // 上面可能停下来问过人,这里再读一次
       // 第23波(修 bug): 回合内 orchestrate 的【节点数上限】用 agentWorkflowMaxNodes(DAG 节点上限);每回合累计预算见上面 subagentTurnCap。
       maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText: String(args.context || '').trim(),
       // 模型调用默认关闭任务池；显式 manual 复用审批/宽限窗，物化仍扣原回合预算。
@@ -81862,9 +81893,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           let shared; const hold = {}, stopped = () => Boolean(ctrl?.signal?.aborted);
           const recheckAfterWait = () => {
             if (isStewardTurn) return;   // 管家的工具不按线程的档判(上面的 gate)
-            const now = gateWithLiveMode(tier, tc.name, args);
-            if (now === 'block' && !(isProviderPlanMode && planApproved) || now === 'ask' && gateBefore === 'allow')
-              throw new Error(`等待期间权限模式变成了 '${effectivePermissionModeNow()}',这次调用没有发出;仍然需要就再调用一次`);
+            refuseIfTightened(gateWithLiveMode(tier, tc.name, args), gateBefore, isProviderPlanMode && planApproved, effectivePermissionModeNow());
           };
           const asksFor = (resources, signal = ctrl?.signal) => (client, checkpoint) => connectorQuestions(client, { session, config, owner: executionOwner, attended: !driverAuto, signal, onEvent, context: assistantText, id: tc.id, open: openWebAddress,
             meanwhile: work => leaseAside(hold, checkpoint, async () => { const token = await acquireToolResourceLease(turnGroup, resources, signal, onEvent); try { recheckAfterWait(); return token; } catch (error) { releaseResourceLease(token); throw error; } }, work) });
@@ -87483,9 +87512,10 @@ async function runProviderCompactTracked(sessionId, opts = {}) {
     scheduleAgentWake(sid, 'after_compact');
   }
 }
-async function runProviderCompact(sessionId, opts = {}) {
+async function runProviderCompact(sessionId, opts = {}, privacyBound = false) {
   const storedConfig = await readConfig();
-  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && !PrivacyGateway.active()) return PrivacyGateway.run(String(sessionId), storedConfig, () => runProviderCompact(sessionId, opts));
+  // Bound also while the protection is off, as in runAgentExternalCompact: the pieces are cut from the texts as they are.
+  if (!privacyBound && typeof PrivacyGateway !== 'undefined' && !PrivacyGateway.active()) return PrivacyGateway.withPolicy(String(sessionId), () => runProviderCompact(sessionId, opts, true));
   let session;
   try { session = await loadSession(String(sessionId || '')); }
   catch { return { ok: false, error: 'session not found' }; }
@@ -87792,7 +87822,7 @@ async function runSessionTurn(input) {
       return runSessionTurn({ ...body, sessionId: session.id });
     }
   }
-  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && PrivacyGateway.active()?.scopeId !== session.id) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
+  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.covers(storedConfig) && PrivacyGateway.active()?.scopeId !== session.id) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
   // 回合开头的计划条指纹:收尾时随成败账一起落(stewardLastTurn.todosStartSig),管家据此分辨「这一回合推进过的计划」
   // 与「早就搁下的旧计划」(见 02 sessionTodosSignature)。
   const todosStartSig = SessionExecutionHooks.planAtStart(session, source === AGENT_WAKE_SOURCE);
@@ -132021,10 +132051,10 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const launchModeNow = () => {
       const own = reg && typeof reg.effectivePermissionMode === 'function', live = own || !reg || reg.permissionModeFromRequest === true ? null : liveSessionPermissionMode(session.id);
       const turn = own ? (() => { try { return reg.effectivePermissionMode(); } catch { return ''; } })() : (reg && reg.permissionMode);
-      const mode = PERMISSION_MODES.includes(turn) ? turn : resolvePermissionMode({ session, config });
+      const mode = PERMISSION_MODES.includes(turn) ? turn : threadPermissionModeNow(session, config);
       return live && permissionModeStricter(live, mode) ? live : mode;
     };
-    let launchPermissionMode = launchModeNow();
+    const launchPermissionMode = launchModeNow();
     // 代理模式 v2:事件只在【发起时的那个回合】仍是活回合时进它的流(回合结束后 run 继续跑,但不往关掉的 SSE
     // 写、也不串进后来的回合);run 自己的事件日志与 GET /api/agent-runs 始终是权威实时面。
     const onEvent = reg && reg.onEvent ? (evt => { try { ownerCheck(); } catch { return; } const live = activeChildren.get(sessionId); if (live === reg && live.onEvent) live.onEvent(evt); }) : () => {};
@@ -132042,7 +132072,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     }
     const refused = await confirmNodeProviders(plan, session, config, launchPermissionMode, onEvent, undefined, { reg }); ownerCheck();
     if (refused) return (json(refused));
-    launchPermissionMode = launchModeNow();   // 上面可能停下来问过人
+    const launch = helperLaunch(session, config, launchModeNow());   // 上面可能停下来问过人
     // v1.4.4: a persisted DAG's node-count ceiling is agentWorkflowMaxNodes, NOT subagentMaxPerTurn (that's
     // an ad hoc, single-CHAT-TURN spawn_agent/orchestrate_agents fan-out budget — a 4-node default there
     // used to reject any real pipeline with 5+ nodes outright here, even though resuming the same run used
@@ -132062,7 +132092,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
       // 受理后立刻 pause / stop / 插话也会被 409「工作流当前未运行」拒掉。
       let markRegistered = null;
       const registered = new Promise(resolve => { markRegistered = resolve; });
-      const finished = runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runIdOverride: runId, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: completion, poolPolicy: body.poolPolicy, parentEngine, parentModel, background: true, launchedByModel, onRegistered: () => markRegistered() }).catch(async e => {
+      const finished = runAgentWorkflow({ parentSession: session, provider, ...launch, nodes: resolved.nodes, onEvent, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runIdOverride: runId, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: completion, poolPolicy: body.poolPolicy, parentEngine, parentModel, background: true, launchedByModel, onRegistered: () => markRegistered() }).catch(async e => {
         activeAgentRuns.delete(runId); // 对抗轮 P2: 启动期抛出时兜底清注册(与 launchPersistedAgentRun 的 catch 对齐)
         const run = { schemaVersion: 4, id: runId, sessionId: session.id, turnSeq: session.turnSeq, providerId: provider && provider.id || '', status: 'failed', background: true, launchedByModel, createdAt: nowIso(), updatedAt: nowIso(), completedAt: nowIso(), error: String(e && e.message || e), nodes: [] };
         await saveAgentRun(run).catch(() => {});
@@ -132076,7 +132106,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     // 同步:MCP 回环(envelope:true)拿信封,并登记已读(它就是投递本身);UI/管理面(不带 envelope)照旧拿整份结果,
     // 且当没有活回合时把信封投进账本,让模型下一回合知道这件事。
     let completedRun = null;
-    const result = await runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: async run => { completedRun = run; }, poolPolicy: body.poolPolicy, parentEngine, parentModel });
+    const result = await runAgentWorkflow({ parentSession: session, provider, ...launch, nodes: resolved.nodes, onEvent, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: async run => { completedRun = run; }, poolPolicy: body.poolPolicy, parentEngine, parentModel });
     ownerCheck();
     if (wantEnvelope) {
       if (!completedRun) return (json({ ok: false, error: (result && result.error) || '代理启动失败', runId: result && result.runId || '', startedCount: 0 }));
@@ -132181,9 +132211,11 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     const bridgeGate = nativeToolGate(bridgeMode, bridgeTier, String(body.toolName || ''), body.input || {});
     // auto 档的低风险动作在原生引擎里已经不弹窗了,CLI 桥必须同口径 —— 否则同一个「全自动」在两个引擎
     // 下行为不一致。只对 auto 档短路(其余档位一行不变:read/bypass 的既有落点仍走下面那条路)。
-    // 回合中途改宽的同理:它是按改之前的档来问的(05a 已经告诉它,它不认的那几种由这里放行)。
+    // 回合中途改宽的同理:它是按改之前的档来问的(05a 已经告诉它,它不认的那几种由这里放行)。改成「改文件不问」的,
+    // 写到工作文件夹外面照样由人来答 —— 和一开始就是这一档时一样。
     const widened = reg && reg.permissionModeAtSpawn && permissionModeStricter(reg.permissionModeAtSpawn, bridgeMode);
-    if ((bridgeMode === 'auto' || widened) && bridgeGate === 'allow' && !writeTarget.runs) {
+    // 「改文件不问」只管工作文件夹里面:从一开始就是这一档的线程,写到外面它照样来问、由人来答;中途改到这一档的也一样。只有「全自动」例外。
+    if ((bridgeMode === 'auto' || widened && (bridgeMode === 'bypass' || !writeTarget.alwaysAsk)) && bridgeGate === 'allow' && !writeTarget.runs) {
       return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
     // 对抗轮 P3(天花板对称):与 native 主 gate 对齐 —— 仅当工作台自身权限模式对该档判定为 'ask' 时才允许授权书降级。
@@ -133217,7 +133249,7 @@ const SessionFullTextIndex = ((io,p,c) => {
   // Fresh numbers are written after this many passages or this much time, not after every slice: the file of a long
   // conversation is large and is written as a whole.
   const VECTOR_WRITE_PASSAGES=256,VECTOR_WRITE_MS=60000;
-  const BACKGROUND_SLICE_MS=200,BACKGROUND_GAP_MS=40,BACKGROUND_BUSY_RETRY_MS=300,BACKGROUND_SESSION_BUDGET_MS=30000,BACKGROUND_MAX_BUDGET_MS=240000,BACKGROUND_SKIP_RETRY_MS=60000,BACKGROUND_ENCODE_BATCH=8,BACKGROUND_SCOPE='session-index-background',BACKGROUND_QUIET_MS=1500,BACKGROUND_MAX_YIELDS=2,BACKGROUND_BUSY_SLICE_EVERY_MS=3000,BACKGROUND_ENCODE_BATCH_MS=150,BACKGROUND_ENCODE_GAP_MS=50,BACKGROUND_BUSY_YIELD_MS=25;
+  const BACKGROUND_SLICE_MS=200,BACKGROUND_GAP_MS=40,BACKGROUND_BUSY_RETRY_MS=300,BACKGROUND_SESSION_BUDGET_MS=30000,BACKGROUND_MAX_BUDGET_MS=240000,BACKGROUND_SKIP_RETRY_MS=60000,BACKGROUND_ENCODE_BATCH=8,BACKGROUND_SCOPE='session-index-background',BACKGROUND_QUIET_MS=1500,BACKGROUND_MAX_YIELDS=2,BACKGROUND_BUSY_SLICE_EVERY_MS=3000,BACKGROUND_ENCODE_BATCH_MS=150,BACKGROUND_ENCODE_RETRY_MS=5000,BACKGROUND_ENCODE_GAP_MS=50,BACKGROUND_BUSY_YIELD_MS=25;
   // 4A 复审 F1:后台计时器在模块加载时(不在任何请求里)取的异步上下文里排,不继承排它那一刻的请求 AsyncLocalStorage
   // (观察回忆请求开着时 restrictedCatalog 只给 [exactSid],带进后台会把别的会话当「已删」清掉)。
   const BACKGROUND_ROOT=new (require('node:async_hooks').AsyncResource)('session-fulltext-background');
@@ -133421,6 +133453,13 @@ const SessionFullTextIndex = ((io,p,c) => {
   // 不留在堆里;关闭索引后没人再调切片,条目由 unref 定时清扫在闲置期满后清掉。
   const clearCanonicalCaches=()=>{clearSliceCache();if(typeof SemanticOriginalWindows!=='undefined'&&typeof SemanticOriginalWindows.clearSliceCache==='function')SemanticOriginalWindows.clearSliceCache();};
   let canonicalCachePolicy;
+  // The preparation has been through the library. What failed for a moment (a file that another program holds) does not wait for the
+  // library to change; and whoever asked meanwhile does not wait for that.
+  function preparationPassed(st,catalog){
+    const left=catalog.some(sid=>{const mark=st.encoded.get(sid);return !!mark&&mark.tries<3&&!st.excluded.has(sid);});st.encode.done=!left;
+    if(!left)return {again:false};
+    return st.again?{again:true,delay:BACKGROUND_GAP_MS}:{again:true,delay:BACKGROUND_ENCODE_RETRY_MS,retryLater:true};
+  }
   function create(host){
     if(!host||['validSessionId','root','enabled','writeJson','catalog','epoch','scan','scope','authorize','assertAuthorized','project','assertScope','sourceSequence','noise','terms'].some(name=>typeof host[name]!=='function'))throw fail('host_invalid');
     const searchProofs=new WeakMap();
@@ -133705,7 +133744,7 @@ const SessionFullTextIndex = ((io,p,c) => {
           const finish=beginMutation();try{await write(sid,'manifest.json',value,MANIFEST_BYTES,policy,commitCheck);committed=true;}finally{finish();}
           if(prior===malformedManifest)await removeOwned(sid,stale.filter(name=>name!=='manifest.json'&&name!==VECTOR_FILE));
           else if(prior)await removeOwned(sid,prior.shards.map(row=>prior.generation+'.'+row.ordinal+'.json'));
-          if(vectorKeys)await pruneVectors(sid,vectorKeys,policy);};
+          /* the text is there now: what failed without it does not count */if(vectorKeys)await pruneVectors(sid,vectorKeys,policy);else backgroundState.encoded.delete(sid);};
         if(typeof options.deferCommit==='function'){deferred=true;options.deferCommit({commit,abort:async()=>{if(!committed)await removeOwned(sid,owned);}});return 'deferred';}
         if(options.background)await exclusive(commit);else await commit();
         return true;
@@ -133958,7 +133997,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       if(unsearched.size)Object.assign(coverageState,{complete:false,...(cut<ordered.length?{unsearchedSessions:ordered.length-cut}:{}),...(unsearched.has(ordered[0])?{cutShort:1}:{})});
       const result={query,results,coverage:coverageState,ranking:'words-v1',scope:{mode:'message-shards',sampling:false,coordinate:'utf16',maxQueryChars:OVERLAP}};
       searchProofs.set(result,{context,access,mutation,observedManifests,coverageSequences,selectedEpochs:new Map([...sequences.keys()].map(sid=>[sid,manifests.get(sid)?.epoch])),pendingIds,rereading,
-        literal:literal.map(part=>part.sid).filter(sid=>!dropped.has(sid)),stoppedAt:ordered[cut]??null});return result;
+        cutThread:unsearched.has(ordered[0])?ordered[0]:null,literal:literal.map(part=>part.sid).filter(sid=>!dropped.has(sid)),stoppedAt:ordered[cut]??null});return result;
     }
     // The second group: conversations with a passage near the question. All are ranked inside the program by stored numbers, and
     // nothing of that leaves. Then, in this order, a candidate has to pass: rights and project, what the caller leaves out, no
@@ -134147,7 +134186,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       try{
         await beginBuilding();const catalog=await bgCatalog();if(!Array.isArray(catalog)||catalog.some(sid=>!valid(sid))||new Set(catalog).size!==catalog.length)throw fail('catalog_invalid');
         const present=new Set(catalog);for(const map of [st.checked,st.encoded,st.skipped])for(const sid of [...map.keys()])if(!present.has(sid))map.delete(sid);
-        if(lexical.cursor===0&&!st.priority.size){lexical.passSerial=serial;lexical.passFull=lexical.full;lexical.full=false;lexical.built=0;lexical.failed=0;await exclusive(()=>purgeMissing(catalog,checkPaused));}
+        if(lexical.cursor===0&&!st.priority.size){lexical.passSerial=serial;lexical.passFull=lexical.full;lexical.full=false;if(lexical.built||lexical.failed)st.encode.done=false;lexical.built=0;lexical.failed=0;await exclusive(()=>purgeMissing(catalog,checkPaused));}
         const failed=(sid,sequence,skip,budget,error)=>{lexical.failed++;st.checked.delete(sid);
           const attempts=(skip&&skip.sequence===sequence?skip.attempts:0)+1,over=error===budgetExceeded;st.skipped.set(sid,{code:over?'budget':String(error?.code||'error').slice(0,80),failed:!over,error:over?null:error,at:Date.now(),sequence,budget,attempts,until:Date.now()+BACKGROUND_SKIP_RETRY_MS*Math.min(16,2**(attempts-1))});};
         const visit=async sid=>{
@@ -134283,11 +134322,11 @@ const SessionFullTextIndex = ((io,p,c) => {
         const catalog=await bgCatalog();if(!Array.isArray(catalog)||catalog.some(sid=>!valid(sid)))throw fail('catalog_invalid');
         const present=new Set(catalog);
         // 一条会话编一段:done/skip 记账(sequence + 模型),partial 下一片接着编,stop(运行时忙/不可用)整片收工稍后再来。
-        const one=async sid=>{const sequence=host.sourceSequence(sid),mark=st.encoded.get(sid);if(mark&&mark.sequence===sequence&&mark.model===model&&!(mark.tries<3))return 'done';
+        const one=async sid=>{const sequence=host.sourceSequence(sid),mark=st.encoded.get(sid);if(mark&&mark.sequence===sequence&&mark.model===model&&(!(mark.tries<3)||mark.until>Date.now()))return 'done';
           let outcome;try{outcome=await encodeSession(sid,model,sliceEnd,sequence);}catch(error){if(error?.code==='session_fulltext.paused'||error===encodeRevoked)throw error;outcome='skip';}
-          // Not prepared is remembered as such. It is tried again with the next change of the library, three times at most, and
+          // Not prepared is remembered as such. It is tried again a little later (not with every question), three times at most, and
           // anew when its text index is written.
-          if(outcome==='done')st.encoded.set(sid,{sequence,model});else if(outcome==='skip')st.encoded.set(sid,{sequence,model,tries:(mark?.sequence===sequence&&mark.model===model&&mark.tries||0)+1});return outcome;};
+          if(outcome==='done')st.encoded.set(sid,{sequence,model});else if(outcome==='skip'){st.encoded.set(sid,{sequence,model,tries:(mark?.sequence===sequence&&mark.model===model&&mark.tries||0)+1,until:Date.now()+BACKGROUND_ENCODE_RETRY_MS});encode.done=false;}return outcome;};
         // 请求点名的几条(刚建完索引的)先编。
         // 152 L4:点名编码同样让给在飞的读租约(与下面目录循环一致)。修前请求建完索引就把会话点名,后台与这次请求同时编同一批窗口、争同一个 worker。
         for(const sid of [...st.encodePriority]){checkPaused();if(!present.has(sid)){st.encodePriority.delete(sid);continue;}if(readers>0&&!st.urgent)return {again:false,idleWait:(st.again=true)};const outcome=await one(sid);
@@ -134300,13 +134339,13 @@ const SessionFullTextIndex = ((io,p,c) => {
           if(outcome!=='partial')encode.cursor++;
           if(Date.now()>=sliceEnd)break;
         }
-        if(encode.cursor>=order.length){encode.cursor=0;encode.done=true;encode.serial=encode.passSerial;encode.stall=null;st.state='idle';return {again:false};}
+        if(encode.cursor>=order.length){encode.cursor=0;encode.serial=encode.passSerial;encode.stall=null;st.state='idle';return preparationPassed(st,catalog);}
         return {again:true,delay:BACKGROUND_GAP_MS};
       }catch(error){if(error===encodeRevoked){st.encodePriority.clear();st.state='idle';return {again:false};}if(error?.code==='session_fulltext.paused'){st.state='paused';return {again:false};}throw error;}
       finally{if(st.state==='encoding')st.state='idle';}
     }
     async function restorePause(context){const phase=savedPhase(await read(null,'state.json',1024));persistedPhase=phase;paused=phase==='paused';return coverage(context);}
-    return Object.freeze({step,prepare,resetPreparation,preparationComplete,search,revalidate,mutationState,coverage,restorePause,literalOf:result=>{const proof=searchProofs.get(result);if(!proof)throw fail('disclosure_changed');return {literal:proof.literal,stoppedAt:proof.stoppedAt,/* read before, and written to since then */rereading:[...proof.rereading]};},invalidate:(sid,deleted=false)=>{const finish=beginMutation();clearCanonicalCaches();/* 4A 复审 F3:排着队的删除让后台在下一个检查点让出 run 链 */invalidatesQueued++;let queued=true;const dequeue=()=>{if(queued){queued=false;invalidatesQueued--;}};return run(async()=>{dequeue();/* 150 S14:只忘这一条会话的向量(修前整表清空) */passages.evict(sid);backgroundState.fresh.delete(sid);for(const map of [backgroundState.checked,backgroundState.encoded,backgroundState.skipped])map.delete(sid);clearCanonicalCaches();preparationProgress.clear();coverageProofs.delete(sid);await purge(sid);}).finally(()=>{dequeue();finish();if(backgroundState.started&&!deleted)backgroundKick();});},pause:()=>{paused=true;clearCanonicalCaches();clearPassages();return run(()=>state('paused'));},resume:()=>{paused=false;return run(()=>state('idle')).then(value=>{if(backgroundState.started)backgroundKick({force:true});return value;});},isPaused,
+    return Object.freeze({step,prepare,resetPreparation,preparationComplete,search,revalidate,mutationState,coverage,restorePause,literalOf:result=>{const proof=searchProofs.get(result);if(!proof)throw fail('disclosure_changed');return {literal:proof.literal,stoppedAt:proof.stoppedAt,/* read before, and written to since then */rereading:[...proof.rereading],/* everything that counts as unread in this answer */waiting:[...proof.pendingIds],cut:proof.cutThread};},invalidate:(sid,deleted=false)=>{const finish=beginMutation();clearCanonicalCaches();/* 4A 复审 F3:排着队的删除让后台在下一个检查点让出 run 链 */invalidatesQueued++;let queued=true;const dequeue=()=>{if(queued){queued=false;invalidatesQueued--;}};return run(async()=>{dequeue();/* 150 S14:只忘这一条会话的向量(修前整表清空) */passages.evict(sid);backgroundState.fresh.delete(sid);for(const map of [backgroundState.checked,backgroundState.encoded,backgroundState.skipped])map.delete(sid);clearCanonicalCaches();preparationProgress.clear();coverageProofs.delete(sid);await purge(sid);}).finally(()=>{dequeue();finish();if(backgroundState.started&&!deleted)backgroundKick();});},pause:()=>{paused=true;clearCanonicalCaches();clearPassages();return run(()=>state('paused'));},resume:()=>{paused=false;return run(()=>state('idle')).then(value=>{if(backgroundState.started)backgroundKick({force:true});return value;});},isPaused,
       beginRead,pendingOf:result=>[...(searchProofs.get(result)?.pendingIds||[])],backgroundKick,backgroundDrain,backgroundTick,backgroundStatus,backgroundComplete,clearVectors:clearPassages,vectorsCached:()=>passages.size(),related,
       setMaintenancePaused:value=>{const next=value===true;/* 2C 复审建议 4:暂停期间不保证盘上的 _fulltext-index-v1 没有变过;进出维护各推一次 mutationSerial,沿用 manifest 的捷径与 13as 的 index_changed 判据都因此失效重读。 */if(next!==maintenancePaused){mutationSerial++;/* 3F:维护可能重写或删掉 state.json,确知的盘上 phase 一并作废,下一次写前重读。 */persistedPhase=undefined;}const leaving=maintenancePaused&&!next;maintenancePaused=next;clearCanonicalCaches();/* 4A:维护可能重封或改写向量文件,解码缓存作废;后台核账全部重来。 */clearPassages();if(next||leaving){backgroundState.checked.clear();backgroundState.encoded.clear();backgroundState.encode.done=false;backgroundState.lexical.full=true;}if(leaving&&backgroundState.started)backgroundKick();},busy:()=>building,pending:()=>maintenanceChain});
   }
@@ -134656,7 +134695,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         if(indexState){const now=index.mutationState();if(indexState.active||now.active||now.serial!==indexState.serial)changed=Math.max(1,changed);}
         if(changed)return handoff({ok:true,query:q,results:[],indexed:Math.max(0,(coverage.indexedSessions||0)-changed),coverage:{...coverage,phase:'pending',pendingSessions:Math.max(coverage.pendingSessions||0,changed),complete:false},partial:true,reason:'index_changed',scope:{...scope(enabled),fullText:false}});
         if(indexState&&!cap.indexState)cap.indexState=indexState;
-        return handoff({ok:true,query:q,results,total:[...literal].filter(id=>!scopePart.moved.has(id)).length,...(some.length?{some}:{}),/* the page keeps the rows of these: they were written to and wait to be read again */...(cap.kind==='ui'&&reached.rereading?.length?{rereading:reached.rereading.slice(0,64)}:{}),indexed:coverage.indexedSessions,coverage,...(end<order.length?{...(listedOnly?{}:{next:scopePart.after(scopePart.order[end])}),partial:true}:{}),...(quick?{lexicalPreview:true,partial:!coverage.complete}:{}),scope:{...scope(enabled),fullText:enabled&&coverage.complete}});
+        return handoff({ok:true,query:q,results,total:[...literal].filter(id=>!scopePart.moved.has(id)).length,...(some.length?{some}:{}),/* the page keeps the rows of these: they were written to and wait to be read again */...(cap.kind==='ui'&&reached.rereading?.length?{rereading:reached.rereading.slice(0,64)}:{}),...(cap.kind==='ui'?unreadNames(reached.waiting,reached.cut):{}),indexed:coverage.indexedSessions,coverage,...(end<order.length?{...(listedOnly?{}:{next:scopePart.after(scopePart.order[end])}),partial:true}:{}),...(quick?{lexicalPreview:true,partial:!coverage.complete}:{}),scope:{...scope(enabled),fullText:enabled&&coverage.complete}});
       }finally{drop();}
     }
     async function search(query,limit,options={}){const cap=current(),timeout=Object.freeze(Object.assign(Error('session_search.deadline'),{code:'session_search.deadline'})),budget=Math.max(1,Math.min(30000,Number(host.searchBudgetMs)||(cap.threadSearch?15000:2500))),deadline=cap.startedAt+budget;
@@ -134776,8 +134815,13 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
   if (!library) found = await again(() => null, work);   // an index that is built inside the request needs the whole library
   else {
     const left = new Set(library.active), untimely = new Set(), hits = new Map(), waiting = new Set(), judged = new Map();
-    const totals = { sessions: 0, indexed: 0, pending: 0, literal: 0, taken: 0, skipped: 0, cut: 0 };
+    const totals = { sessions: 0, indexed: 0, pending: 0, literal: 0, taken: 0, skipped: 0, cut: 0, cutThread: '' };
     const resting = async ids => { const now = new Set((await SessionFullTextHooks.restingThreads()).resting); return ids.filter(id => now.has(id)); };
+    // A conversation that was unread in its group and has been deleted since then is neither unread nor part of the library.
+    const counted = async finalists => {
+      const now = await SessionFullTextHooks.restingThreads(), here = new Set([...now.resting, ...now.active]), late = [...waiting].filter(id => here.has(id)), still = late.filter(id => !finalists.includes(id));
+      return { still, numbers: { ...totals, sessions: totals.sessions - (waiting.size - late.length), indexed: totals.indexed + late.length - still.length, pending: still.length } };
+    };
     for (let n = 0; n < library.resting.length; n += SEARCH_GROUP) {
       const group = library.resting.slice(n, n + SEARCH_GROUP);
       const part = late() ? null : await again(async () => ({ ids: await resting(group), lexicalOnly: true }), async () => {
@@ -134789,7 +134833,7 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
       for (const id of group) if (!searched.has(id)) { left.add(id); if (!part ? late() : part.given.ids.includes(id)) untimely.add(id); }
       if (!searched.size) continue;
       const { results, coverage, waiting: unread, total } = part.value;
-      totals.sessions += coverage?.sessions || 0; totals.indexed += coverage?.indexedSessions || 0; totals.literal += total || 0; totals.cut += coverage?.cutShort || 0;
+      totals.sessions += coverage?.sessions || 0; totals.indexed += coverage?.indexedSessions || 0; totals.literal += total || 0; totals.cut += coverage?.cutShort || 0; totals.cutThread ||= part.value.cut || '';
       for (const row of results) hits.set(row.id, row);
       for (const id of unread) waiting.add(id);
     }
@@ -134798,8 +134842,6 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
     totals.taken = top.length;
     // Text written a moment ago is not in the index yet: the newest of those go along, and the real search has them indexed.
     const finalists = [...top, ...await SessionFullTextHooks.newestThreads([...waiting].filter(id => !hits.has(id)), SEARCH_FRESH)];
-    const named = finalists.filter(id => waiting.has(id)).length;
-    totals.pending = waiting.size - named; totals.indexed += named;
     found = await again(async () => {
       const ids = await resting(finalists), now = new Set(ids), out = [...new Set([...left, ...finalists.filter(id => !now.has(id))])].filter(id => id !== own);
       const unjudged = out.filter(id => !judged.has(id));
@@ -134808,8 +134850,8 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
       }
       if (stopped()) throw failure('session_search.destination_changed');
       // Out of time: those that nobody looked at may belong elsewhere, so the number is only a rough one.
-      const counting = out.filter(id => judged.get(id) !== false);
-      return { ids, totals: { ...totals, unread: own ? [] : [...out.filter(id => judged.get(id) === true), ...[...waiting].filter(id => !finalists.includes(id))].slice(0, 64), skipped: counting.filter(id => !untimely.has(id)).length, unsearched: counting.filter(id => untimely.has(id)).length, rough: out.some(id => !judged.has(id)) } };
+      const counting = out.filter(id => judged.get(id) !== false), { still, numbers } = await counted(finalists);
+      return { ids, totals: { ...numbers, unread: own ? [] : [...out.filter(id => judged.get(id) === true), ...still], skipped: counting.filter(id => !untimely.has(id)).length, unsearched: counting.filter(id => untimely.has(id)).length, rough: out.some(id => !judged.has(id)) } };
     }, work);
   }
   return found ? found.value : { ok: false, code: 'threads_search.busy', retryable: true,
@@ -134825,6 +134867,12 @@ async function relatedAgain(open, { signal } = {}) {
     }
   }
 }
+// Whom the numbers of unread conversations are made of, for the page: when one of them is deleted there, it is no longer counted.
+// Among more than 64 it makes no difference.
+function unreadNames(waiting = [], cut = '') {
+  const ids = [...new Set(waiting)];
+  return { ...(ids.length && ids.length <= 64 ? { waiting: ids } : {}), ...(cut ? { cut } : {}) };
+}
 // Said inside the scope: the numbers of the whole library, not those of the few that the last step looked at.
 async function withSearchTotals(work) {
   const found = await work(), totals = SessionFullTextHooks.searchTotals?.();
@@ -134833,8 +134881,10 @@ async function withSearchTotals(work) {
   const total = Number.isSafeInteger(found.total) ? { total: Math.max(found.total, totals.literal - totals.taken + found.total) } : {};
   // The groups went through the whole library, wherever the caller wanted to go on from.
   const unsearched = (totals.unsearched || 0) + (found.coverage?.unsearchedSessions || 0), cut = Math.max(totals.cut || 0, found.coverage?.cutShort || 0);
-  const rereading = [...new Set([...(found.rereading || []), ...(totals.unread || [])])];
-  const notes = { whole: true, ...(rereading.length ? { rereading } : {}), ...(unsearched && !totals.skipped ? { skippedNote: unsearched + ' 条聊天这次没来得及搜。稍后再搜一次。' } : {}), ...(totals.skipped ? { skippedActive: totals.skipped, skippedNote: (totals.rough ? '大约 ' : '') + totals.skipped + ' 条聊天正在运行或刚改过，没有搜。' + (unsearched ? '另有 ' + unsearched + ' 条没来得及搜。' : '') + '要找的内容若在其中，稍后再搜。' } : {}) };
+  const rereading = [...new Set([...(found.rereading || []), ...(totals.unread || [])])].slice(0, 64);
+  // Without numbers there is nothing to name. Cut in a group and another one in the last step: only one of them is in the number.
+  const names = found.reason ? {} : unreadNames([...(totals.unread || []), ...(found.waiting || [])], found.cut && totals.cutThread && found.cut !== totals.cutThread ? '' : found.cut || totals.cutThread);
+  const notes = { whole: true, ...(rereading.length ? { rereading } : {}), /* instead of what the last step alone named */ ...(found.cut ? { cut: undefined } : {}), ...names, ...(unsearched && !totals.skipped ? { skippedNote: unsearched + ' 条聊天这次没来得及搜。稍后再搜一次。' } : {}), ...(totals.skipped ? { skippedActive: totals.skipped, skippedNote: (totals.rough ? '大约 ' : '') + totals.skipped + ' 条聊天正在运行或刚改过，没有搜。' + (unsearched ? '另有 ' + unsearched + ' 条没来得及搜。' : '') + '要找的内容若在其中，稍后再搜。' } : {}) };
   // With the index off only titles and summaries were compared: there is nothing indexed to count.
   if (found.degraded === 'index_disabled' || found.scope?.messageText === false) return { ...found, ...total,
     ...(found.coverage ? { coverage: { ...found.coverage, sessions: totals.sessions, complete: false, ...(unsearched ? { unsearchedSessions: unsearched } : {}) } } : {}), ...(totals.skipped || unsearched ? { partial: true } : {}), ...notes };
@@ -138180,11 +138230,12 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     async function finishAtStart() {
       later = async () => {}; const result = await finishMove();
       // Another start can have finished the move meanwhile. Then the folder of this one is a former copy: it must stay in the list.
-      host.confirm?.(); if (result !== PASSED) return result; later = null; return null;
+      // It is only read, because the file tools stay out of what it names (13bp guardRoots).
+      host.confirm?.(); if (result !== PASSED) return result; later = null; await oldState().catch(() => {}); return null;
     }
     async function tidyAtStart() {
       const orphans = later; if (!orphans) return; later = null;
-      await orphans().catch(() => {}); await noticeRehearsals().catch(() => {}); await forget([await real(host.dataRoot()), await real(p.resolve(host.works()))]).catch(() => {}); await catchUp().catch(() => {});
+      await orphans().catch(() => {}); await noticeRehearsals().catch(() => {}); await Promise.all([host.dataRoot(), p.resolve(host.works())].map(real)).then(forget).catch(() => {}); await catchUp().catch(() => {});
     }
     async function finishMove(until = host.now() + 3000, looks = 20) {
       // While a move is open the usual place can be missing for a moment. A folder of the former product name counts as the
