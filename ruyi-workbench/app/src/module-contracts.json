@@ -36953,6 +36953,7 @@
         "moveMemoryNotes",
         "moveMemoryUsage",
         "moveWholeMemoryGroup",
+        "passMemoryAddresses",
         "removeMemoryRelationFile",
         "sameMemoryNote",
         "similarMemoryNotes",
