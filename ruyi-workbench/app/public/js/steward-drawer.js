@@ -10,6 +10,7 @@ import { acceptanceItems, acceptanceRecorded, activeAcceptanceIndex, taskProgres
 import { describeTurnActivity } from './turn-activity.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
+import { turnIsStored } from './turn-narrative.js';
 // 117u-G3（§11.15.7）：chipsWorthPrinting 是【看板与本文件共用】的那一份「跟全局一样吗」判据。
 // 它住在 steward-chips.js 而不是看板里，正是因为本文件不能反向 import 看板（steward-board.js 已经
 // import 本文件）—— 详见那边的函数头注释。本文件不自己比对任何会话字段。
@@ -516,7 +517,8 @@ export function createStewardDrawer({
   let liveTail = null;            // { text, tool, updatedAt } | null
   // 3.3：逐字听着它（thread-follow.js createTailFollow）。听着的时候以听到的为准：推送与信封里那份只有几百字，还慢一截。
   let tail = null, heard = null;
-  const withHeard = snapshot => (heard && heard.sessionId === sessionId && tail?.following(sessionId) ? { ...(snapshot || {}), ...heard } : snapshot);
+  // 那一回合的回答已经写进线程（流还没断）：画写好的那份，听到的不再摆一遍。
+  const withHeard = snapshot => (heard && heard.sessionId === sessionId && tail?.following(sessionId) && !turnIsStored(session?.messages, heard.turnSeq) ? { ...(snapshot || {}), ...heard } : snapshot);
   function sayLive(now) { if (now.sessionId === sessionId && isOpen()) { heard = now; liveTail = withHeard(liveTail); renderLastSay(); } }
   // 116-5b：同一响应信封里的显示名（人起的 > 生成的 > 原话，判据在服务端 02 的 sessionDisplayTitle）。
   let displayTitle = '';

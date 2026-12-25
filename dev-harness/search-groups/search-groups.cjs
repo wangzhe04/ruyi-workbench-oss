@@ -227,7 +227,7 @@ async function main() {
     return;
   }
   if (mode === 'receipt') { const folder = path.resolve(args[1]), program = programOf(path.resolve(args[0])), relative = path.relative(ROOT, folder).split(path.sep).join('/'), receipt = measure.receipt(name => { const file = path.join(folder, name); return fs.existsSync(file) ? { path: relative + '/' + name, sha256: sha(fs.readFileSync(file)), value: read(file) } : null; }, program); write(beside(folder, 'acceptance', program), receipt);
-    const files = Object.fromEntries(receipt.rawEvidence.map(item => [path.basename(item.path, '.json').split('-')[0], read(path.join(folder, path.basename(item.path)))])); if (files.repeat) files.words = files.repeat.words; console.log(measure.table(files)); console.log('passed:', receipt.passed, ...receipt.problems); return; }
+    const files = Object.fromEntries(receipt.rawEvidence.map(item => [path.basename(item.path, '.json').split('-')[0], read(path.join(folder, path.basename(item.path)))])); if (files.repeat) files.words = files.repeat.words; console.log(measure.table(files)); console.log('passed:', receipt.passed, ...receipt.problems); if (!receipt.passed) process.exitCode = 1; return; }
   throw Error('see the head of this file');
 }
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

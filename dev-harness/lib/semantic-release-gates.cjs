@@ -179,7 +179,8 @@ function check(root, { force = false } = {}) {
   const final = version === '3.1.0' || version === '3.2.0' || version === '3.2.1';
   if (groups) {
     if (data.releaseException) errors.push('there is no exception from 3.3.0 on');
-    const notes = item => notesNameTheLimit(item) && /SR2-groups/.test(fs.readFileSync(path.join(root, item.path), 'utf8'));
+    // SR2 for itself: "SR2-groups" holds the same three characters and says nothing about the old measure.
+    const notes = item => { if (!notesNameTheLimit(item)) return false; const text = fs.readFileSync(path.join(root, item.path), 'utf8'); return /SR2(?![\w-])/.test(text) && /SR2-groups/.test(text); };
     errors.push(...candidateErrors(data, { version, source: verify(source) ? source : null, readReceipt, notes }), ...groupErrors(data, { root, source: verify(source) ? source : null, verify, readReceipt }));
   } else if (data.releaseException) {
     const receipt = readReceipt(data.releaseException);
