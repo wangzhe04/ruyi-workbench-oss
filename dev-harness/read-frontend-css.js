@@ -129,7 +129,10 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 把 layout.css 换成合并前的 int/3.4，复现 29b32af7…；把 views/workspace.css 换成 int/3.3 的，复现 a235a783…（算法自证已做）。
 // 3.4 并入去掉加密后的 int/3.3（两边的前值 77b338b4… 与 94cf4fda…）：components/tool-pane.css 与 views/settings.css 来自 int/3.3，views/workspace.css 的记录样式来自 3.4，合到一起后统一重钉一次。
 // 把前两层换成合并前的 int/3.4，复现 77b338b4…；把 views/workspace.css 换成 int/3.3 的，复现 94cf4fda…（算法自证已做）。
-const LEGACY_STYLES_SHA256 = '9a2c0079842c37e8a13c54e0e6f8984a2a9a5efb00c5620b67ca7384ea97e83a';
+// 3.4 新标与新管家（前值 9a2c0079…）：views/steward-avatar.css 整层重写（一个人形，没有环与底），tokens.css 的 --ruyi-cloud 换成新标的轮廓，
+// themes/color-schemes.css 的 --brand-qh、--brand-au 换成标的颜色，components/chat-primitives.css 去掉标下面那块浅底、同一处不叠两枚标，layout.css 只改注释。
+// 将这五层替回 int/3.4（d211f493e）复现前值 9a2c0079…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+const LEGACY_STYLES_SHA256 = '05318687a54d7214172be5acbeabe8e462d33dbe33546aef24e743ec1f782866';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));
