@@ -64,9 +64,12 @@ test('without the component nobody is sent to it; a model without vision learns 
 });
 
 test('a blank page among pages with words is named, and nobody is sent to the add-ons for it', needsPdf, async () => {
-  const call = folder({ 'report.pdf': pdf('one', 'two', ''), 'long.pdf': pdf('one', 'two', 'three', 'four', '') });
+  const call = folder({ 'report.pdf': pdf('one', 'two', ''), 'long.pdf': pdf('one', 'two', 'three', 'four', ''), 'end.pdf': pdf('one', 'two', 'three', 'four', '', ''), 'scan.pdf': pdf(...Array(9).fill('')) });
   const last = (await call('file_read', { path: 'long.pdf', as: 'text', pageOffset: 5 }, BLIND)).hint;
   assert.match(last || '', /^Page 5 has no text: scanned, drawn or blank\.$/, 'alone in the last window it is still one page of five');
+  const end = (await call('file_read', { path: 'end.pdf', as: 'text', pageOffset: 5 }, BLIND)).hint;
+  assert.match(end || '', /^Pages 5-6 have no text: scanned, drawn or blank\.$/, 'two blank pages at the end are no scan either');
+  assert.match((await call('file_read', { path: 'scan.pdf', as: 'text', pageLimit: 1 }, BLIND)).hint, /扫描件识字/, 'who reads page by page learns it, too');
   const read = await call('file_read', { path: 'report.pdf', as: 'text' }, BLIND);
   assert.match(read.hint || '', /^Page 3 has no text: scanned, drawn or blank\.$/);
   install();

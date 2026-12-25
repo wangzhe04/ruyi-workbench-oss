@@ -512,7 +512,7 @@ async function sayPagesWithoutText(read, file, args, ctx) {
   const drawn = read.code === 'document_visual_required';   // 不只是扫描件:页上画了一条线、有颜色的字、嵌入的字体(多数办公软件导出的 PDF)也这样
   if (drawn && blind) {
     const reader = await scanReader(ctx);
-    return { ...read, hint: 'The protected text reader takes only plain black text in a standard font, and there is something else on these pages: a scan, a picture, a line, a colour or an embedded font. A text copy (.txt) can be read.'
+    return { ...read, hint: 'The protected text reader takes only plain black text in a standard font, and there is something else in this PDF: a scan, a picture, a line, a colour or an embedded font. A text copy (.txt) can be read.'
       + (reader ? ' Or ' + reader + ' It reads pages as pictures: figures and names can be wrong.' : SCAN_COMPONENT_MISSING) };
   }
   if (drawn || read.code === 'document_hidden_content') {
@@ -521,7 +521,8 @@ async function sayPagesWithoutText(read, file, args, ctx) {
   }
   const { empty, seen } = read.ok ? pdfPagesWithoutText(read) : { empty: [] };
   if (!empty.length) return read;
-  const many = empty.length > 1, telling = many || (read.totalPages || seen) === 1, reader = await scanReader(ctx);   // 最后一窗里孤零零的一张空白页,不值得叫人去装组件
+  const many = empty.length > 1, reader = await scanReader(ctx);
+  const telling = !(read.pageOffset > 1 && empty.length < 3 && empty.at(-1) === read.totalPages);   // 长文件末尾剩下的一两张空白页,不值得叫人去装组件
   const pictures = blind ? '' : empty.every(n => read.images?.some(image => image.name === `page-${n}.png`)) ? (many ? ' Their pictures are attached.' : ' Its picture is attached.') : ctx?.steward ? '' : ` as:"image" shows ${many ? 'them' : 'it'}.`;
   return { ...read, hint: `${many ? 'Pages' : 'Page'} ${pageSpans(empty)} ${many ? 'have' : 'has'} no text: scanned, drawn or blank` + (telling && empty.length === seen ? ', which is not the same as an empty document.' : '.') + pictures
     + (reader ? (many ? ' If they are scans, ' : ' If it is a scan, ') + reader : blind && telling && empty.length * 2 > seen ? SCAN_COMPONENT_MISSING : '') };
