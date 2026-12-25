@@ -105,6 +105,15 @@ function waitingAgain({ text, files = [] }, own, t) {
   return { text, typed: written ? '' : text, files: [], lost: files };
 }
 
+// A helper that was at work when its turn ended does not go on. One in the background does.
+function stopHelpers(live, words) {
+  for (const helper of (live?.subCards || new Map()).values()) {
+    if (helper.settled || helper.d.classList.contains('sa-background') || !helper.status) continue;
+    helper.status.textContent = `${words}${helper.roleTag || ''}${helper.tierTag || ''}${helper.modelTag || ''}${helper.driverTag || ''}`;
+    helper.status.classList.remove('ok', 'running', 'warn'); helper.status.classList.add('err'); helper.d.classList.add('sa-err');
+  }
+}
+
 export function createChatStreamRuntime(deps = {}) {
   const {
     $,
@@ -1358,12 +1367,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (card.resPre) card.resPre.textContent = live.stoppedShown ? t('chat.stoppedByYou') : t('chat.toolResultMissing');   // it said that it waits for a result
       settleNarrativeTool(live, id, true);
     }
-    // The same for a helper that was at work. One in the background goes on after the turn.
-    for (const helper of (live?.subCards || new Map()).values()) {
-      if (helper.settled || helper.d.classList.contains('sa-background') || !helper.status) continue;
-      helper.status.textContent = `${t('chat.nativeAgentInterrupted')}${helper.roleTag || ''}${helper.tierTag || ''}${helper.modelTag || ''}${helper.driverTag || ''}`;
-      helper.status.classList.remove('ok', 'running', 'warn'); helper.status.classList.add('err'); helper.d.classList.add('sa-err');
-    }
+    stopHelpers(live, t('chat.nativeAgentInterrupted'));
     compactNarrativeProcessRuns(live && live.narrative, { finished: true }); attachMemoryBadge(live, null);
     if (live.bubble && !live.bufferText && (live.errorShown || live.noteShown || live.narrative.childElementCount > 1)) sealLiveTextSegment(live);
     else if (live.bubble) {

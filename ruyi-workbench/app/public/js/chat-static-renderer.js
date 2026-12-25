@@ -14,6 +14,51 @@ import { splitTurnFailure, turnErrorView } from './turn-error.js';
 import { givenTo, questionText } from './direct-question.js';
 import { planEndedWithTurn, turnTouched } from './turn-narrative.js';
 
+function createStoredHelpers({ el, t, wrapPreWithCopy, renderStaticNativeAgent }) {
+  // A helper that has no record of its own (everything but the agents of Claude Code): what its segment says, in the words of the
+  // running card (chat-stream-runtime.js handleSubagentEvent). Its single tools are not kept.
+  function renderStoredHelper(segment) {
+    const status = String(segment.status || ''), ok = status === 'done', failed = status === 'error', behind = status === 'background' || status === 'running' && segment.background === true;
+    const card = el('details', ['subagent-card', ok && 'sa-ok', (failed || status === 'cancelled') && 'sa-err', behind && 'sa-background'].filter(Boolean).join(' '));
+    card.open = failed;
+    if (segment.agentKey) { card.dataset.agentKey = String(segment.agentKey); card.title = String(segment.agentKey); }
+    const said = ok || failed ? `${t(ok ? 'chat.subagent.done' : 'status.failed')} · ${t('chat.subagent.resultChars', { chars: Number(segment.resultChars) || 0 })}`
+      : t(behind ? 'chat.agentBackground' : status === 'running' ? 'chat.subagent.running' : 'chat.nativeAgentInterrupted');
+    const who = [segment.role, segment.model].filter(Boolean).map(name => ` · ${name}`), limited = segment.roleClamped ? t('chat.subagent.roleClamped') : '';
+    const head = el('summary', 'subagent-head');
+    head.append(el('span', 'sa-icon', '🤖'), el('span', 'sa-title', t('chat.subtask', { desc: helperTask(segment.task) || t('chat.noDescription') })),
+      el('span', `sa-status ${ok ? 'ok' : behind ? 'running' : status === 'running' ? '' : 'err'}`.trim(), `${said}${segment.role ? who.shift() : ''}${limited}${who.join('')}${segment.driver === 'claude' ? t('chat.claudeNative') : ''}`));
+    const body = el('div', 'subagent-body');
+    if (segment.result) {
+      const wrap = el('div', 'sa-result');
+      wrap.append(el('div', 'sa-result-label', t(ok ? 'chat.subtaskConclusion' : 'chat.subtaskError')), wrapPreWithCopy(el('pre', 'sa-result-text', String(segment.result))));
+      if (segment.resultTruncated) wrap.append(el('div', 'sa-result-note', t('chat.resultTooLong')));
+      body.append(wrap);
+    }
+    card.append(head, body);
+    return card;
+  }
+  const helperTask = task => { const words = String(task || '').replace(/\s+/g, ' ').trim(); return words.length > 40 ? words.slice(0, 40) + '…' : words; };
+  // What came back from a team of helpers: the result of the tool that started run `runId`, and that call.
+  function crewEnvelope(runId, tools) {
+    for (const call of (tools ? tools.values() : [])) {
+      const r = call && call.result;
+      if (r && typeof r === 'object' && r.kind === 'agent_envelope' && String(r.runId || '') === String(runId || '')) return { envelope: r, call };
+    }
+    return null;
+  }
+  // Which card a helper gets: its record, its segment, or none. None if the card of its team lists it with its result already, and
+  // in chats of before, where nothing about it was kept.
+  function helperCard(segment, nativeAgents, tools) {
+    const record = nativeAgents.get(String(segment.toolCallId || ''));
+    if (record) return () => renderStaticNativeAgent(record);
+    if (typeof segment.task !== 'string') return null;
+    const nodes = segment.workflowId ? crewEnvelope(segment.workflowId, tools)?.envelope.nodes : null;
+    return Array.isArray(nodes) && nodes.some(node => segment.agentKey && [node.nodeId, node.agentKey].includes(segment.agentKey)) ? null : () => renderStoredHelper(segment);
+  }
+  return { crewEnvelope, helperCard };
+}
+
 export function createChatStaticRenderer(deps = {}) {
   const {
     attachmentImageUrl,
@@ -76,47 +121,7 @@ export function createChatStaticRenderer(deps = {}) {
     return d;
   }
 
-  // A helper that has no record of its own (everything but the agents of Claude Code): what its segment says, in the words of the
-  // running card (chat-stream-runtime.js handleSubagentEvent). Its single tools are not kept.
-  function renderStoredHelper(segment) {
-    const status = String(segment.status || ''), ok = status === 'done', failed = status === 'error', behind = status === 'background' || status === 'running' && segment.background === true;
-    const card = el('details', ['subagent-card', ok && 'sa-ok', (failed || status === 'cancelled') && 'sa-err', behind && 'sa-background'].filter(Boolean).join(' '));
-    card.open = failed;
-    if (segment.agentKey) { card.dataset.agentKey = String(segment.agentKey); card.title = String(segment.agentKey); }
-    const said = ok || failed ? `${t(ok ? 'chat.subagent.done' : 'status.failed')} · ${t('chat.subagent.resultChars', { chars: Number(segment.resultChars) || 0 })}`
-      : t(behind ? 'chat.agentBackground' : status === 'running' ? 'chat.subagent.running' : 'chat.nativeAgentInterrupted');
-    const who = [segment.role, segment.model].filter(Boolean).map(name => ` · ${name}`), limited = segment.roleClamped ? t('chat.subagent.roleClamped') : '';
-    const head = el('summary', 'subagent-head');
-    head.append(el('span', 'sa-icon', '🤖'), el('span', 'sa-title', t('chat.subtask', { desc: helperTask(segment.task) || t('chat.noDescription') })),
-      el('span', `sa-status ${ok ? 'ok' : behind ? 'running' : status === 'running' ? '' : 'err'}`.trim(), `${said}${segment.role ? who.shift() : ''}${limited}${who.join('')}${segment.driver === 'claude' ? t('chat.claudeNative') : ''}`));
-    const body = el('div', 'subagent-body');
-    if (segment.result) {
-      const wrap = el('div', 'sa-result');
-      wrap.append(el('div', 'sa-result-label', t(ok ? 'chat.subtaskConclusion' : 'chat.subtaskError')), wrapPreWithCopy(el('pre', 'sa-result-text', String(segment.result))));
-      if (segment.resultTruncated) wrap.append(el('div', 'sa-result-note', t('chat.resultTooLong')));
-      body.append(wrap);
-    }
-    card.append(head, body);
-    return card;
-  }
-  const helperTask = task => { const words = String(task || '').replace(/\s+/g, ' ').trim(); return words.length > 40 ? words.slice(0, 40) + '…' : words; };
-  // What came back from a team of helpers: the result of the tool that started run `runId`, and that call.
-  function crewEnvelope(runId, tools) {
-    for (const call of (tools ? tools.values() : [])) {
-      const r = call && call.result;
-      if (r && typeof r === 'object' && r.kind === 'agent_envelope' && String(r.runId || '') === String(runId || '')) return { envelope: r, call };
-    }
-    return null;
-  }
-  // Which card a helper gets: its record, its segment, or none. None if the card of its team lists it with its result already, and
-  // in chats of before, where nothing about it was kept.
-  function helperCard(segment, nativeAgents, tools) {
-    const record = nativeAgents.get(String(segment.toolCallId || ''));
-    if (record) return () => renderStaticNativeAgent(record);
-    if (typeof segment.task !== 'string') return null;
-    const nodes = segment.workflowId ? crewEnvelope(segment.workflowId, tools)?.envelope.nodes : null;
-    return Array.isArray(nodes) && nodes.some(node => segment.agentKey && [node.nodeId, node.agentKey].includes(segment.agentKey)) ? null : () => renderStoredHelper(segment);
-  }
+  const { crewEnvelope, helperCard } = createStoredHelpers({ el, t, wrapPreWithCopy, renderStaticNativeAgent });
 
   // 第54波 EC-D: render one persisted ordered narrative for both engines. `segments` is additive; old
   // sessions keep the legacy content -> toolCalls -> turnSummary path below without guessed chronology.

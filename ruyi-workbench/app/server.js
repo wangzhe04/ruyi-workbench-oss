@@ -17127,7 +17127,6 @@ function createTurnSegmentBuilder() {
   // A5 的 full 只攒 assistant_delta,不含思考,所以这里的总量本来就该比它宽一档。
   const LIVE_TURN_TEXT_BUDGET = 24000;
   const LIVE_TURN_PREVIEW_CHARS = 200;
-  const HELPER_TASK_CHARS = 200, HELPER_LABEL_CHARS = 120, HELPER_RESULT_CHARS = 4000;
   // Stays out of the snapshot of a running turn: it is there to see what goes on, and results do not leave with it.
   const STORED_ONLY_KEYS = ['durationMs', 'result', 'resultTruncated'];
   // 只有这两个键装得下长文本;其余字段(status/name/planId…)都是短标量,不进预算。
@@ -17182,30 +17181,11 @@ function createTurnSegmentBuilder() {
     fallbackBatchId = '';
     lastEventType = type;
   };
-  const isTime = value => typeof value === 'number' && Number.isFinite(value);
   const settleTool = (segment, status, at) => {
     segment.status = status;
-    const from = toolStarts.get(segment.toolCallId);
-    if (isTime(at) && isTime(from)) segment.durationMs = Math.max(0, Math.round(at - from));
+    const took = Math.round(at - toolStarts.get(segment.toolCallId));   // not a number without both times
+    if (Number.isFinite(took)) segment.durationMs = Math.max(0, took);
     toolStarts.delete(segment.toolCallId);
-  };
-  // Who a helper is, from the event that starts it. The agents of Claude Code bring a record of their own (nativeAgents) with the
-  // result in it, so theirs is not kept twice.
-  const helperFacts = evt => {
-    const facts = { task: String(evt.task || '').slice(0, HELPER_TASK_CHARS) };
-    for (const [key, value] of [['role', evt.roleLabel || evt.roleId], ['model', evt.model], ['agentKey', evt.agentKey], ['workflowId', evt.runId]]) {
-      if (value) facts[key] = String(value).slice(0, HELPER_LABEL_CHARS);
-    }
-    if (evt.roleClamped) facts.roleClamped = true;
-    if (evt.native === true && evt.engine === 'claude') facts.driver = 'claude';
-    return facts;
-  };
-  const settleHelper = (segment, evt) => {
-    segment.status = evt.ok === false ? 'error' : 'done';
-    if (isTime(evt.resultChars)) segment.resultChars = evt.resultChars;
-    const result = segment.driver === 'claude' || typeof evt.result !== 'string' ? '' : evt.result;
-    if (result) segment.result = result.slice(0, HELPER_RESULT_CHARS);
-    if (result && (evt.resultTruncated === true || result.length > HELPER_RESULT_CHARS)) segment.resultTruncated = true;
   };
   const consume = (evt, at) => {
     if (!evt || typeof evt !== 'object') return;
@@ -17238,12 +17218,11 @@ function createTurnSegmentBuilder() {
       const key = String(evt.id || '');
       if (!key) return;
       if (evt.state === 'start' && !subagentSegments.has(key)) {
-        const segment = { id: nextId(), type: 'subagent', toolCallId: key, status: 'running', ...helperFacts(evt) };
+        const segment = { id: nextId(), type: 'subagent', toolCallId: key, status: 'running', ...helperSegmentFacts(evt) };
         if (evt.background === true) segment.background = true; // 代理模式 v2:后台 run 的节点,回合收尾不标 cancelled
         segments.push(segment); subagentSegments.set(key, segment);
       } else if (subagentSegments.has(key) && (evt.state === 'end' || evt.state === 'background')) {
-        if (evt.state === 'background') subagentSegments.get(key).status = 'running';
-        else settleHelper(subagentSegments.get(key), evt);
+        if (evt.state === 'background') subagentSegments.get(key).status = 'running'; else settleHelperSegment(subagentSegments.get(key), evt);
       }
       fallbackBatchId = '';
       lastEventType = 'subagent';
@@ -17469,6 +17448,26 @@ function createTurnSegmentBuilder() {
     return healed;
   };
   return { consume, snapshot, liveSnapshot, createBatchId, finalizeAll };
+}
+
+const HELPER_TASK_CHARS = 200, HELPER_LABEL_CHARS = 120, HELPER_RESULT_CHARS = 4000;
+// Who a helper is, from the event that starts it. The agents of Claude Code bring a record of their own (nativeAgents) with the
+// result in it, so theirs is not kept twice.
+function helperSegmentFacts(evt) {
+  const facts = { task: String(evt.task || '').slice(0, HELPER_TASK_CHARS) };
+  for (const [key, value] of [['role', evt.roleLabel || evt.roleId], ['model', evt.model], ['agentKey', evt.agentKey], ['workflowId', evt.runId]]) {
+    if (value) facts[key] = String(value).slice(0, HELPER_LABEL_CHARS);
+  }
+  if (evt.roleClamped) facts.roleClamped = true;
+  if (evt.native === true && evt.engine === 'claude') facts.driver = 'claude';
+  return facts;
+}
+function settleHelperSegment(segment, evt) {
+  segment.status = evt.ok === false ? 'error' : 'done';
+  if (Number.isFinite(evt.resultChars)) segment.resultChars = evt.resultChars;
+  const result = segment.driver === 'claude' || typeof evt.result !== 'string' ? '' : evt.result;
+  if (result) segment.result = result.slice(0, HELPER_RESULT_CHARS);
+  if (result && (evt.resultTruncated === true || result.length > HELPER_RESULT_CHARS)) segment.resultTruncated = true;
 }
 
 // 两段文字拼成一份时之间补一个空行:修前直接首尾相接,「我先看一下文件。」+「结论:…」粘成一句。前后任一侧为空不补;

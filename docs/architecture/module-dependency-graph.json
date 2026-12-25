@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5842,
+    "providedSymbols": 5847,
     "requiredSymbols": 5612,
     "edges": 1258,
     "forwardEdges": 74,
@@ -2170,9 +2170,14 @@
       "layer": "foundation",
       "note": "110-3b: 从 02-session-store.js 搬出回合分段构建器 createTurnSegmentBuilder(纯搬家,零行为变更)",
       "provides": [
+        "HELPER_LABEL_CHARS",
+        "HELPER_RESULT_CHARS",
+        "HELPER_TASK_CHARS",
         "createToolGap",
         "createTurnSegmentBuilder",
-        "iterationTextGap"
+        "helperSegmentFacts",
+        "iterationTextGap",
+        "settleHelperSegment"
       ],
       "requires": []
     },

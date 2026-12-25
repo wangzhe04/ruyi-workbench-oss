@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 196 | 5842 | 5612 | 1258 | 74 | 0 | 1 |
+| 196 | 5847 | 5612 | 1258 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -54,7 +54,7 @@
 | 36 | `01ab-work-data-full-snapshot.js` | unclassified | 1 | 10 | 10 |
 | 37 | `01ad-work-data-migration-host.js` | unclassified | 1 | 5 | 5 |
 | 38 | `01ac-work-data-root-hygiene.js` | unclassified | 1 | 3 | 3 |
-| 39 | `02c-turn-segments.js` | foundation | 3 | 0 | 0 |
+| 39 | `02c-turn-segments.js` | foundation | 8 | 0 | 0 |
 | 40 | `02d-session-overrides.js` | foundation | 15 | 3 | 1 |
 | 41 | `02e-session-engine-route.js` | foundation | 4 | 1 | 1 |
 | 42 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |

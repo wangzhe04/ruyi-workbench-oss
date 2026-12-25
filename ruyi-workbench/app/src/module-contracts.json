@@ -2080,9 +2080,14 @@
       "file": "02c-turn-segments.js",
       "layer": "foundation",
       "provides": [
+        "HELPER_LABEL_CHARS",
+        "HELPER_RESULT_CHARS",
+        "HELPER_TASK_CHARS",
         "createToolGap",
         "createTurnSegmentBuilder",
-        "iterationTextGap"
+        "helperSegmentFacts",
+        "iterationTextGap",
+        "settleHelperSegment"
       ],
       "requires": []
     },
