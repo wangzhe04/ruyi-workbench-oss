@@ -828,6 +828,8 @@
             <div id="stewardDrawerAskAnswer" class="steward-drawer-ask-answer">
               <label class="steward-drawer-foot-label" for="stewardDrawerAskInput"
                      data-i18n="stewardShell.drawer.askAnswerLabel">你的回答</label>
+              <!-- 框里的字是写给上一道题的：写明是哪一道，由人决定还用不用（js/steward-ask-words.js）。 -->
+              <p id="stewardDrawerAskOld" class="steward-drawer-note" role="status" hidden></p>
               <textarea id="stewardDrawerAskInput" class="steward-drawer-input" rows="2"
                         placeholder="直接把答案写在这里…"
                         data-i18n-attr="placeholder:stewardShell.drawer.askPlaceholder"></textarea>

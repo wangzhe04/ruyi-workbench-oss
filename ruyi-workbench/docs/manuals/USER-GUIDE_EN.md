@@ -73,7 +73,8 @@ Changes**. Process is its whole conversation, for reading. Artifacts and Changes
 workbench, with preview and undo. You can write to the thread there and attach files (paper clip, pasted pictures, or
 drop files on the column). What you have started to write to a thread, and its files, are the same in both views. While
 the thread works, your words go into the running turn; while it waits for an answer, they are the answer; while it
-waits for permission, a sentence is no yes, use the card.
+waits for permission, a sentence is no yes, use the card. If the question is settled elsewhere while you are writing the
+answer and another one takes its place, your words stay and say which question they were for; they are not sent to the new one.
 
 ### Permission modes
 
