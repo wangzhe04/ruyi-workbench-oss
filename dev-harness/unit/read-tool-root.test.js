@@ -11,6 +11,8 @@ fs.writeFileSync(path.join(ws, 'CLAUDE.md'), '# Notes\nfindme in the notes\n');
 fs.writeFileSync(path.join(ws, 'src', 'a.js'), 'function findme() { return 1; }\n');
 fs.writeFileSync(path.join(ws, 'package.json'), '{"name":"x","dependencies":{"left-pad":"1.0.0"}}\n');
 fs.writeFileSync(path.join(outside, 'secret.js'), 'const findme = 2;\n');
+// A document takes its own way through file_search. Without one in the folder that way is not run at all.
+fs.writeFileSync(path.join(ws, 'report.docx'), 'not really a Word file\n');
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, path.join(root, 'data')));
 const app = require('../lib/server-internals').loadServerInternals(['toolCall', 'flushWorkbenchLogs'], { withEval: true });
 app.__eval('_rgProbe = null');   // the scan of the workbench itself, on every computer
@@ -45,5 +47,14 @@ test('a good root is walked: the answer finds what is in it, with and without a 
     const answer = await app.toolCall(tool, { ...args, ...extra }, local);
     assert.equal(answer.ok, true, tool);
     assert.ok(JSON.stringify(answer).includes(FOUND[tool]), `${tool}: ${JSON.stringify(answer).slice(0, 300)}`);
+  }
+});
+
+test('a document in the folder does not cost file_search its hits', async () => {
+  for (const ctx of [local, remote]) {
+    const answer = await app.toolCall('file_search', { pattern: 'findme' }, ctx);
+    assert.equal(answer.ok, true, JSON.stringify(answer).slice(0, 300));
+    assert.ok(JSON.stringify(answer.matches).includes('a.js'), 'the hits in plain files are there');
+    assert.ok(JSON.stringify(answer).includes('report.docx'), 'and the document is named: ' + JSON.stringify(answer).slice(0, 600));
   }
 });
