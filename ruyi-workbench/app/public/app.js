@@ -239,7 +239,7 @@ function attachReferenceFrame(file, sessionId) {
   if (sessionId && sessionId !== state.currentSession?.id) return;
   return uploadFiles([file]);
 }
-const lines = createLongConnections(); lines.hold(); /* 这一扇窗的事件流 */ const drafts = createComposerDrafts({ input: $('promptInput'), currentId: () => state.currentSession?.id || '', cameBack: (id, files) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); filesBack(id, files); if (here && !state.streaming) renderCurrentSession(); toast(here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
+const lines = createLongConnections(); lines.hold(); /* 这一扇窗的事件流 */ const drafts = createComposerDrafts({ input: $('promptInput'), currentId: () => state.currentSession?.id || '', boxHeld: true, cameBack: (id, files) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); filesBack(id, files); if (here && !state.streaming) renderCurrentSession(); toast(here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
 const {
   buildStaticToolGroup,
   ctxTokensOf,
@@ -1216,7 +1216,7 @@ const { bootFailureKind, tagBootStep, bootStep, bootStepSync, renderBootFailure 
 
 // What was clicked, typed and sent before the page was ready.
 const pageStart = createPageStart({ box: () => $('promptInput'), sendButton: () => $('sendBtn'), hasFiles: () => state.attachments.length > 0, sendPrompt: () => sendPrompt(), openThread: () => state.currentSession?.id || '',
-  selection: () => sessionSelectionSeq(), threadOnItsWay: () => threadOnItsWay(), threadBeingCreated: () => threadBeingCreated(), keepers: text => drafts.keepers(text), resize: autoGrow, notSent: () => { toast(t('composer.notSentYet'), 'err'); $('promptInput').focus(); } });
+  selection: () => sessionSelectionSeq(), threadOnItsWay: () => threadOnItsWay(), threadBeingCreated: () => threadBeingCreated(), keepers: text => drafts.keepers(text), takeBox: () => drafts.takeBox(), resize: autoGrow, notSent: () => { toast(t('composer.notSentYet'), 'err'); $('promptInput').focus(); } });
 
 async function boot() {
   await initToken(); // 47c(S1):bootstrap 握手取 token 进 sessionStorage(HTML 不再明文下发);须在任何 api() 前

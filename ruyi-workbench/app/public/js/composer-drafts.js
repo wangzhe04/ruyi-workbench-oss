@@ -34,6 +34,7 @@ export function createComposerDrafts({
   cameBack = () => {},      // (id, files)：一句没有人收下的话回到了草稿里，它的附件归调用方放回去
   lookAgain = () => {},     // (id)：过一会儿再读一次这条线程
   pause = 300, longest = 1000,   // pause 为 0：每个键都写
+  boxHeld = false,          // 页面还没接手（page-start.js takeBox 之前）：wcw.draft 里还是上次的草稿，它要和刚打的字接在一起，先不写它
 } = {}) {
   let drafts = {};
   const flight = createWordsInFlight({ storage, tabStorage });
@@ -77,11 +78,13 @@ export function createComposerDrafts({
 
   // 还没写到盘上的：哪几条线程，框里的字（wcw.draft）算不算。
   const unsaved = new Set();
-  let boxUnsaved = false, saving = null, since = 0;
+  let boxUnsaved = false, saving = null, since = 0, held = boxHeld;
   function save() {
     clearTimeout(saving); saving = null;
-    try { if (boxUnsaved) { const box = String(input.value || ''); if (box) storage?.setItem('wcw.draft', box); else storage?.removeItem('wcw.draft'); } } catch { /* 同下 */ }
-    boxUnsaved = false;
+    if (boxUnsaved && !held) {
+      boxUnsaved = false;
+      try { const box = String(input.value || ''); if (box) storage?.setItem('wcw.draft', box); else storage?.removeItem('wcw.draft'); } catch { /* 同下 */ }
+    }
     if (!unsaved.size) return;
     unsaved.clear();
     try { if (Object.keys(drafts).length) storage?.setItem(KEY, JSON.stringify(drafts)); else storage?.removeItem(KEY); } catch { /* 本机存不下就只在这一页里记着 */ }
@@ -274,7 +277,8 @@ export function createComposerDrafts({
   const speaksFor = () => (creating ? '' : owner), holds = id => id === owner && !forNew(id);
   // 哪几条线程存着的草稿以这段字收尾。
   const keepers = text => Object.entries(drafts).filter(([, kept]) => kept.endsWith(text)).map(([id]) => id);
-  const own = Object.freeze({ keepers, show, write, save, wordsAhead, sending, fly, landed, loose, seen, gone, back, handBack, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
+  const takeBox = () => { held = false; save(); };
+  const own = Object.freeze({ keepers, takeBox, show, write, save, wordsAhead, sending, fly, landed, loose, seen, gone, back, handBack, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
   byBox.set(input, own);
   return own;
 }
