@@ -1179,6 +1179,7 @@ export function createChatRenderPrimitives(deps = {}) {
       details.appendChild(el('div', 'tc-res-meta', safeStringify(result)));
       resPre.appendChild(details);
       const link = linkedTool === 'hyperlink' ? result?.receipt : result?.rlink;
+      if (Array.isArray(link?.findings) && link.findings.length) { const told = el('div'); resPre.appendChild(told); import('./hyperlink-findings.js').then(m => m.mountAnswer(told, link)).catch(() => {}); }
       if (typeof openHyperLinkProject === 'function' && (link?.profile === 'motion' || moduleLabels.length)
           && typeof link.run === 'string' && /^[a-f0-9]{32}$/.test(link.run)) {
         const open = el('button','mini hl-card-open',t('hl.openReceipt'));

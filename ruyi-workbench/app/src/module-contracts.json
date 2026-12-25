@@ -5730,6 +5730,22 @@
       ]
     },
     {
+      "file": "04jbf-hyperlink-findings.js",
+      "layer": "unclassified",
+      "provides": [
+        "HyperLinkFindings"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "text",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04jc-hyperlink-receipts.js",
       "layer": "unclassified",
       "provides": [
@@ -5789,6 +5805,13 @@
         {
           "provider": "04jb-hyperlink-index.js",
           "symbol": "HyperLinkIndex",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jbf-hyperlink-findings.js",
+          "symbol": "HyperLinkFindings",
           "kinds": [
             "read"
           ]
@@ -5865,6 +5888,13 @@
         {
           "provider": "04ja-hyperlink-modules.js",
           "symbol": "RuyiHyperLinkModules",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jbf-hyperlink-findings.js",
+          "symbol": "HyperLinkFindings",
           "kinds": [
             "read"
           ]
@@ -6669,6 +6699,13 @@
           ]
         },
         {
+          "provider": "04jbf-hyperlink-findings.js",
+          "symbol": "HyperLinkFindings",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jc-hyperlink-receipts.js",
           "symbol": "HyperLinkReceipts",
           "kinds": [
@@ -6764,6 +6801,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jbf-hyperlink-findings.js",
+          "symbol": "HyperLinkFindings",
           "kinds": [
             "read"
           ]

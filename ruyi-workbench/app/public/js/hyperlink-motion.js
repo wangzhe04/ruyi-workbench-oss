@@ -8,11 +8,12 @@ import { mountDelivery } from './hyperlink-delivery.js';
 import { mountCatalog, catalogLine } from './hyperlink-catalog.js';
 import { timingSource, revertedTime } from './hyperlink-timing-model.js';
 import { referenceSource, inventorySource } from './hyperlink-brief-model.js';
-import { auditionDetails, constraintWarnings, evidenceShortcut, unmeasuredDraft } from './hyperlink-body.js';
+import { auditionDetails, constraintWarnings, olderFindings, evidenceShortcut, unmeasuredDraft } from './hyperlink-body.js';
+import { conclusions, mountFindings, summary as concluded } from './hyperlink-findings.js';
 import { bodyRank } from './hyperlink-body-model.js';
 import { mountSelection, mountIntervals, showComparison } from './hyperlink-actions.js';
 import { mountSearch, motionDetails, editorDetails, playbackDetails, reportSummary, jobTiming } from './hyperlink-library.js';
-import { text, note, heading, button, opName, statusText, date, feedback, badge } from './hyperlink-controls.js';
+import { text, note, heading, button, opName, statusText, date, feedback, badge, group } from './hyperlink-controls.js';
 import { metricList, clipTitle, clipKind, partialStatus } from './hyperlink-evidence.js';
 import { mountLook, stageMarks, takePicture, restPictures } from './hyperlink-look.js';
 
@@ -44,20 +45,22 @@ function entry(row) {
     alert.append(el('span','hl-flag-full',alert.title),el('span','hl-flag-short',text('warningCount',{n:warnings.length})));
     parts.push(alert);
   }
+  // Nothing above has a word for it: a fault that only the list of the engine names.
+  if (parts.length===2 && rows(row.findings,64).some(f=>f?.status==='failed')) parts.push(badge(text('file.flagged'),'warn'));
   const rank=bodyRank(row);
   if (rank) parts.push(badge(text('bodyRank',{n:rank}),'rank'));
   return parts;
 }
 
-function facts(item) {
+function facts(item,listed) {
   const hints=el('div','hl-tools hl-facts');
   if (revertedTime(item)) hints.append(badge(text('mapRevertedNotice'),'warn'));
   const cast=castOf(item);
   if (cast) hints.append(badge(text('castCount',{n:cast.count})));
-  if (item.fit?.passed===false && !unmeasuredDraft(item)) hints.append(badge(text('fitFailed'),'warn'));
+  if (!listed && item.fit?.passed===false && !unmeasuredDraft(item)) hints.append(badge(text('fitFailed'),'warn'));
   if (item.state==='partial') hints.append(badge(partialStatus(item),'warn'));
   if (item.scope==='masters') hints.append(badge(text('mastersOnly'),'warn'));
-  for (const warning of constraintWarnings(item)) hints.append(badge(warning,'warn'));
+  for (const warning of constraintWarnings(item,listed)) hints.append(badge(warning,'warn'));
   return hints;
 }
 function origin(item) {
@@ -117,8 +120,17 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
   pane.append(head);
   if (pinned?.ref===item.ref) pane.append(note(text('pinned')));
   pane.append(error);
-  const hints=facts(item);
-  evidenceShortcut(hints,pane,item);
+  const list=conclusions(item,olderFindings(item)), hints=facts(item,!!list);
+  if (list) {
+    const go=button(concluded(list),()=>{
+      const lines=pane.querySelector('.hl-findings');
+      lines?.scrollIntoView({block:'start'});
+      (lines?.querySelector('button') || lines?.closest('.hl-pane'))?.focus({preventScroll:true});
+    });
+    go.dataset.go='evidence';
+    if (list.failed || list.open) go.classList.add('hl-flag');
+    hints.append(go);
+  } else evidenceShortcut(hints,pane,item);
   if (hints.childElementCount) pane.append(hints);
 
   // ---- see it: the 3D view first, the rendered film one click away
@@ -213,8 +225,17 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
   intervals=mountIntervals(pane,item,ctx,(frame,end)=>look.seek(frame,end) || seekFilm(frame));
 
   // ---- check it
-  pane.append(heading(text('evidence')),metricList(item));
-  motionDetails(pane,item,intervals);
+  pane.append(heading(text('evidence')));
+  // With a list of conclusions the measurements behind them are one closed box.
+  let numbers=pane;
+  if (list) {
+    mountFindings(pane,list,{draft,ref:item.ref,jump:(first,last)=>{ if (last<item.frames) intervals.select(first,last+1); }});
+    const {wrap,panel}=group('findings.numbers');
+    pane.append(wrap);
+    numbers=panel;
+  }
+  numbers.append(metricList(item));
+  motionDetails(numbers,item,intervals);
   if (item.delivery==='ue_package_only') pane.append(note(t('hyperlink.package')));
   if (rows(item.checks).some(c=>c?.name==='seam_sliding' && c.status==='inconclusive')) pane.append(note(t('hyperlink.contact')));
   const from=origin(item);
@@ -234,7 +255,9 @@ function showRecord(pane,r,shell) {
   const {draft,openClip}=shell;
   if (r.quality_gate==='fail') pane.append(badge(text('qualityFail'),'warn'));
   if (r.awaitingVerification) pane.append(badge(text('needsVerification'),'warn'));
-  for (const c of rows(r.conflicts)) pane.append(note([c.kind,c.phase!=null?text('conflictPhase',{n:c.phase}):''].filter(Boolean).join(' · ')));
+  const list=conclusions(r,olderFindings(r));
+  // A conflict of one candidate or phase has no line of its own in the list. The others are the checks once more.
+  for (const c of rows(r.conflicts).filter(c=>!list || c.candidate!=null || c.phase!=null)) pane.append(note([c.kind,c.phase!=null?text('conflictPhase',{n:c.phase}):''].filter(Boolean).join(' · ')));
   const verified=editorVerified(r), scoped=r.scope==='masters';
   if (r.operation==='motion_editor_playback') playbackDetails(pane,r);
   else if (r.operation==='motion_editor_import' || r.editor) {
@@ -251,7 +274,8 @@ function showRecord(pane,r,shell) {
     pane.append(section);
   }
   if (r.delivery==='ue_package_only') pane.append(note(t('hyperlink.package')));
-  for (const warning of constraintWarnings(r)) pane.append(badge(warning,'warn'));
+  for (const warning of constraintWarnings(r,!!list)) pane.append(badge(warning,'warn'));
+  if (list) mountFindings(pane,list);
   const batch=promptBatch(r);
   if (batch) pane.append(note(text('promptBatch',{n:batch.count,reuses:batch.reuses,frames:batch.frames.join(', ')})));
   if (scoped && ['done','partial'].includes(r.state)) pane.append(badge(text('mastersOnly'),'warn'));

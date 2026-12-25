@@ -1298,9 +1298,10 @@ function mcpReadAnswer(client, res, id, done) {
 // passes the same checks before it is sent, and the time the user needs does not count against the limit of the tool.
 // options.ask(requests, note) exists only where a person is at hand (09); without it a server is not offered to ask.
 // options.stopped(): the turn has ended; a call that cannot be interrupted goes on without it, but is not sent again.
+// options.meta: what the workbench itself says about the call, sent as params._meta. No model writes it or reads it.
 const MCP_ROUNDS_MAX = 5;
 async function mcpCallTool(client, name, args, limit, options) {
-  const first = { name, arguments: args || {} }, notes = new Set();
+  const first = { name, arguments: args || {}, ...(options.meta ? { _meta: options.meta } : {}) }, notes = new Set();
   const failed = (code, error) => ({ ok: false, code, error, ...(notes.size ? { note: [...notes].join(' ') } : {}) });
   const stopped = () => ({ ...failed('mcp.stopped', 'The turn was stopped while the tool waited for the user. Nothing more was sent to it.'), steerInterrupted: true });
   let params = first, result;

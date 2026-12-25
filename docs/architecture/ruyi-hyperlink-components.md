@@ -210,7 +210,8 @@ hashlib.sha256(f"ruyi.hyperlink.v1/my-voice/{key}".encode()).hexdigest()[:32]
 
 ## 以后的字段
 
-3.4 要加的三样，格式已定、程序还没有读：[登记的三个新字段](../components/registration-v2.md)、[结论列表](../components/findings-v1.md)、[页面自述](../components/page-v1.md)。
+3.4 起，做完的作业可以带一个[结论列表](../components/findings-v1.md)：量了什么、在哪、怎么改。
+另外两样格式已定、程序还没有读：[登记的三个新字段](../components/registration-v2.md)、[页面自述](../components/page-v1.md)。
 
 ## 试一试
 

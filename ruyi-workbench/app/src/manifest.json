@@ -263,6 +263,10 @@
       "note": "Bounded in-memory receipt index with per-query filesystem identity checks"
     },
     {
+      "file": "04jbf-hyperlink-findings.js",
+      "note": "HyperLink core: the list of conclusions of a finished job. Reads, bounds, shortens and places it. Pure functions, needs no other module"
+    },
+    {
       "file": "04jc-hyperlink-receipts.js",
       "note": "HyperLink core: the ledger of one project, the shape of a receipt and what every module does by default"
     },

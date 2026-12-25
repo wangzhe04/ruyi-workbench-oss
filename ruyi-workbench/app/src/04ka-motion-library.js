@@ -195,6 +195,18 @@ const RuyiMotionLibrary=(()=>{
         requested[0].sourceEnd<actual[0].sourceEnd) return;
     return requested;
   }
+  // The conclusions about a take: those of its own job, and of the newest analysis that measured this very file. An analysis
+  // has the take as its source and not among its files, so it names file and frames in words of its own.
+  function conclusions(row,a,report,measured) {
+    const own=HyperLinkFindings.about(row,a);
+    if (!measured || !report?.findings) return own;
+    const later=report.findings.map(f=>{
+      const {source,first,last,...args}=f.args||{};
+      return source===a.path && bounded(first,a.frames-1) && bounded(last,a.frames-1) && first<=last?{...f,args,frames:[first,last]}:f;
+    });
+    const left=(own.findingsLeft||0)+(report.findingsLeft||0);
+    return {findings:[...(own.findings||[]),...later],...(left?{findingsLeft:left}:{})};
+  }
   // Materialize only summaries in the project panel. A review belongs to a
   // master through its recorded source path AND bytes, never by recency.
   async function candidates({dir,lookup,args,ctx,names,catalog}, onlyRefs, frameCounts) {
@@ -282,12 +294,13 @@ const RuyiMotionLibrary=(()=>{
         ...(allView?{view:allView}:{}),...(allGlb?{glb:allGlb}:{})};
       const quality=row.quality?{limits:row.quality.limits,passed:row.quality.passed,mode:row.quality.mode,
         acceptedCount:row.quality.acceptedCount,targetAccepted:row.quality.targetAccepted}:undefined;
+      const judged=ctx.recheckProject?conclusions(row,a,analysisByPath.get(a.path+'/'+a.sha256),details(a).analysis):{};
       const patch=row.replaceRange && {...row.replaceRange,sourceSha256:row.sourceHashes?.[row.replaceRange.source]};
       if (patch) delete patch.source;
       return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
         ...(patch?{patch}:{}),
         quality_gate:row.quality_gate,differs:row.differs,conflicts:row.conflicts,warnings:row.warnings,scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
-        updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),
+        updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),...judged,
         ...(row.operation==='kimodo_generate' && row.ranking?{ranking:row.ranking.find(r=>r.candidate===a.candidate)}:{}),
         ...(score?.sha256===a.sha256?{score:{run:score.run,cosine:score.cosine}}:{}),
         ...(cast?{cast}:{}),...(view?{view}:{}),...(glb?{glb}:{}),

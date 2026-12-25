@@ -67,6 +67,7 @@ const PAYLOAD_FILES = [
   'app/public/js/hyperlink-core.js',
   'app/public/js/hyperlink-files.js',
   'app/public/js/hyperlink-cards.js',
+  'app/public/js/hyperlink-findings.js',
   'app/public/js/hyperlink-motion.js',
   'app/public/js/hyperlink-look.js',
   'app/public/js/hyperlink-watch.js',

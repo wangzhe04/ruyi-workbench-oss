@@ -1,7 +1,7 @@
 // Ruyi HyperLink: the ledger of one project and the shape of a receipt.
 // It holds bounded receipts only. No prompts, recordings, transcript text, arbitrary paths or credentials.
 const HyperLinkReceipts=(()=>{
-  const {schema,token,kindOf}=RuyiHyperLinkModules;
+  const {schema,token,kindOf}=RuyiHyperLinkModules, {sentence}=HyperLinkFindings;
   const idPattern = /^[a-f0-9]{32}$/;
   const digestPattern = /^[a-f0-9]{64}$/;
   const sha = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -191,7 +191,7 @@ const HyperLinkReceipts=(()=>{
   const reread = (old, item) => ({ artifacts: recorded(old).map(a => { const b = twin(a, item.artifacts); return !b || b.cut ? a : { ...b, ...(a.cut ? { ref: a.ref } : a) }; }), digest: old.digest });
   // What the caller gets of a shortened record: everything that was measured, for the files in the places of the record.
   // Its references count places, and the answer may name the files in another order.
-  const inFull = (row, kept) => ({ ...row, ...reread(kept, row), created: kept.created, updated: kept.updated, reduced: kept.reduced,
+  const inFull = (row, kept) => ({ ...row, ...reread(kept, row), created: kept.created, updated: kept.updated, reduced: kept.reduced, findings: kept.findings, findingsLeft: kept.findingsLeft,
     ...(kept.differs ? { differs: kept.differs, warnings: kept.warnings, quality_gate: kept.quality_gate } : {}) });
   // What a finished record becomes after another reading of the same files.
   function retold(module, old, item) {
@@ -229,23 +229,34 @@ const HyperLinkReceipts=(()=>{
   // Whether a record that ended as unusable can come back at all. Two different accounts of the same files are never settled
   // by repeating one of them.
   const mayReturn = (module, old) => old?.state === 'invalid' && !(old.contradicted && (!module.byFiles || old.contradicted !== true));
+  // Conclusions take no part in what is decided about a record. They are laid aside first and come back last, so they get the
+  // room that the rest leaves, and one more of them is no other delivery. An answer without a list takes none away.
+  function concluded(row, before, said, files) {
+    const names = row.legacy, find = i => {
+      const a = files[i], here = row.artifacts[i], at = b => !!b && (names ? b.path === a.path : !!a.sha256 && b.sha256 === a.sha256 && b.bytes === a.bytes);
+      return at(here) ? i : row.artifacts.indexOf(twin(a, row.artifacts, names));
+    };
+    return HyperLinkFindings.beside(row, said && delivered(row) && !row.contradicted ? HyperLinkFindings.placed(said, find) : before, limit - 960);
+  }
   async function put(module, dir, item, masterFailure=false, asked=0, present=false) {
-    const file = path.join(dir, item.run + '.json');
+    const file = path.join(dir, item.run + '.json'), [told, said] = HyperLinkFindings.apart(item), files = item.artifacts;
+    item = told;
     return runKeyedChain(writers, file, async () => {
-      let old = await read(dir, item.run + '.json'), digest;
-      if (old === damaged) old = null;
+      let whole = await read(dir, item.run + '.json'), digest;
+      if (whole === damaged) whole = null;
+      const [old, before] = HyperLinkFindings.apart(whole);
       if (old && (old.identity !== item.identity || old.profile !== item.profile)) throw Error('receipt identity changed');
       // A shortened record is compared with, and replaced by, an answer shortened in the same way.
       if (old?.reduced && delivered(item)) item = shrink(module, item, old.reduced);
       // A master-only probe of an editor report or a review has no masters to
       // verify and must not revoke the independent delivery.
-      if (masterFailure && (!delivered(old) || !old.artifacts?.some(a=>module.isMain(a)))) return old;
+      if (masterFailure && (!delivered(old) || !old.artifacts?.some(a=>module.isMain(a)))) return whole;
       if (old?.state === 'invalid') {
         // The component compares every file with its own seal before it answers. An answer requested after the damage
         // was seen that names the recorded files again shows that they are back. A late answer shows nothing, unless
         // the files were looked at since then (`present`).
         if (!item.verifiedAt && !present || asked < old.updated || !mayReturn(module, old) ||
-            old.digest && differs(module, old, item)) return old;
+            old.digest && differs(module, old, item)) return whole;
         // Choices name the recorded digest, so the recorded list comes back as it was.
         if (module.byFiles) { item = returned(module, old, item); if (item.digest === old.digest) digest = old.digest; }
         else if (old.digest && item.digest !== old.digest && old.invalidated) Object.assign(item, { artifacts: old.invalidated, digest: old.digest });
@@ -269,18 +280,19 @@ const HyperLinkReceipts=(()=>{
             if (small(placed)) next = placed;
           }
           if (item.verifiedAt>(old.verifiedAt||0)) next = { ...next, verifiedAt:item.verifiedAt };
-          if (next !== old && JSON.stringify(next) !== JSON.stringify(old)) await saveReceipt(file,next);
+          next = concluded(next, before, said, files);
+          if (JSON.stringify(next) !== JSON.stringify(whole)) await saveReceipt(file,next);
           return next;
         }
-        return old;
+        return whole;
       }
       if (old && old.state === item.state && old.stage === item.stage && old.jobId === item.jobId && old.progress === item.progress &&
-          old.queue?.lane === item.queue?.lane && old.queue?.ahead === item.queue?.ahead) return old;
+          old.queue?.lane === item.queue?.lane && old.queue?.ahead === item.queue?.ahead) return whole;
       // Only the submission names the operation. A later answer about the same unfinished job does not.
       if (old?.operation && !item.operation) item.operation = old.operation;
       item.created = old?.created || Date.now();
       item.updated = Date.now();
-      item = { ...fitting(module, item), ...(digest ? { digest } : {}) };
+      item = concluded({ ...fitting(module, item), ...(digest ? { digest } : {}) }, before, said, files);
       await saveReceipt(file,item);
       return item;
     });
@@ -313,11 +325,6 @@ const HyperLinkReceipts=(()=>{
     for (const name of names) if (bounded(a?.[name], 2 ** 40)) row[name] = a[name];
     return row;
   }
-  // One plain line of a component: no control or direction characters, not longer than max.
-  function sentence(value, max) {
-    const text = typeof value === 'string' ? value.slice(0, 4096).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069\s]+/g, ' ').trim() : '';
-    return [...text].length > max ? [...text].slice(0, max - 1).join('') + '\u2026' : text;
-  }
   function compact(module, link, run, identity) {
     const files = Array.isArray(link.artifacts) ? link.artifacts : [], said = Array.isArray(link.checks) ? link.checks : [];
     const readable = c => typeof c?.name === 'string' && token.test(c.name) && typeof c.status === 'string' && token.test(c.status);
@@ -342,6 +349,7 @@ const HyperLinkReceipts=(()=>{
       .map(s => module.path(s) ? s : digestPattern.test(s?.sha256) ? s.sha256 : null).filter(Boolean);
     if (module.byFiles && (said.length > 24 || files.some((_, i) => !listed(i)))) item.unlisted = true;
     module.receipt(item, link);
+    Object.assign(item, HyperLinkFindings.read(link, artifacts.length));
     // A negative result is valid diagnostic evidence. Keep the measured
     // issue, never turn a failed constraint into a positive delivery check.
     if (module.broken(module.byFiles ? said.filter(readable) : checks, link.operation, link).length) item.state = 'invalid';

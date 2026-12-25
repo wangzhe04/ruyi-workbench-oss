@@ -2,7 +2,7 @@
 
 [English](findings-v1_EN.md)
 
-状态：3.4 的格式约定，**程序还没有读它**。本格式说明与示例按 Apache-2.0 发布。
+状态：工作台从 3.4 起读取并显示。本格式说明与示例按 Apache-2.0 发布。
 示例（一次 `status` 回答）：[`findings-v1.json`](../../dev-harness/fixtures/components/findings-v1.json)。回执其余部分见[组件指南](../architecture/ruyi-hyperlink-components.md#工具要回什么)。
 
 做完的作业在 `rlink` 里加一个列表 `findings`，**与 `artifacts`、`checks` 并列**。约定名仍是 `ruyi.hyperlink.v1`。
@@ -49,6 +49,11 @@
 
 同一份文件，记录里还没有结论、这次回答有，就补上。以后的回答带结论时换成新的，不带时保留记下的。
 组件有封存状态的，要在核对封存之后、回答时加结论，不改存盘的那份。
+
+## 工作台怎么要
+
+列表可能和回答的其余部分一样大。工作台 3.4 起在提交和 `status` 的 `tools/call` 里附带 `params._meta["ruyi.hyperlink/host"] = {"findings": [1]}`。
+组件可以只在收到它时才加列表，也可以一直加。不认识这个词的组件忽略它。
 
 ## 旧程序怎么做
 
