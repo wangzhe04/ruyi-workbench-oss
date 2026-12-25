@@ -122,7 +122,7 @@ async function stopServer(wb) { if (wb && wb.pid) { try { killOwnTree(wb); } cat
       let st = null;
       while (Date.now() + 1500 <= statusDeadline) {
         st = await getJson(PORT, '/api/status');
-        if (st && st.status === 200 && st.body && st.body.config && Array.isArray(st.body.health)) break;
+        if (st && st.status === 200 && st.body && st.body.config && Array.isArray(st.body.health) && !st.body.agentCliSearching) break;
         if (wb.exitCode !== null || wb.signalCode !== null || (st && st.status !== 200)) break;
         await sleep(150);
       }

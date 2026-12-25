@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5843,
-    "requiredSymbols": 5614,
+    "providedSymbols": 5848,
+    "requiredSymbols": 5617,
     "edges": 1259,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -551,6 +551,7 @@
       "note": "defaultConfig/normalizeConfig/readConfig/launcher 解析/ROUTE_AUTH",
       "provides": [
         "AGENT_CLI_HOST",
+        "AGENT_CLI_STATUS_WAIT_MS",
         "BRIDGED_CLI_ENV_BLANK_KEYS",
         "BRIDGED_ENV_DROP",
         "BRIDGED_ENV_KEEP",
@@ -586,6 +587,7 @@
         "THREAD_INDEX_RECENT_MIN",
         "WORKSPACE_NOTE_MAX",
         "WORKSPACE_TABLE_CAP",
+        "_agentCliLauncherLooks",
         "_agentCliLauncherOk",
         "_agentCliLauncherPresent",
         "_agentCliPathProbe",
@@ -596,6 +598,7 @@
         "addExternalMcpServersToMap",
         "agentCliInstallCandidates",
         "agentCliLauncherOk",
+        "agentCliLauncherOkSoon",
         "agentCliLauncherUsable",
         "agentCliProbeSpawn",
         "agentCliProbeVerdict",
@@ -21564,6 +21567,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "agentCliLauncherOkSoon",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "atomicWriteJson",
           "kinds": [
             "read"
@@ -23879,6 +23889,7 @@
         "PORT_FALLBACK_FAR",
         "PORT_FALLBACK_SPAN",
         "PROXY_MODELS_CACHE_PATH",
+        "SEEN_FIRST",
         "SEMANTIC_STATUS_ASSETS_MISMATCH",
         "SEMANTIC_STATUS_ASSETS_MISSING",
         "SEMANTIC_STATUS_COOLDOWN_CODES",
@@ -23931,6 +23942,7 @@
         "semanticRuntimeHostPorts",
         "semanticRuntimeStatusNow",
         "semanticRuntimeStatusView",
+        "serveApi",
         "sessionSkillRecords",
         "setProxyModelsCache",
         "setSessionSkillsCore",
@@ -24421,6 +24433,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "bootCliPathProbesPending",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "ConfigPatchHooks",
           "kinds": [
             "read"
@@ -24564,6 +24583,13 @@
           "symbol": "RUNTIME",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "runWithProvisionalCliPaths",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -53283,6 +53309,7 @@
       "symbols": [
         "RUNTIME",
         "agentCliLauncherOk",
+        "agentCliLauncherOkSoon",
         "atomicWriteJson",
         "bootCliPathProbesPending",
         "bundledNodeExe",
@@ -53978,6 +54005,7 @@
         "authorizeRoute",
         "autoImportClaudeCodeMcp",
         "beginBootCliPathProbes",
+        "bootCliPathProbesPending",
         "contentTypeFor",
         "decodeClaudeCliText",
         "desktopMcpDetectionPending",
@@ -53997,6 +54025,7 @@
         "readConfig",
         "readJsonBody",
         "requestIsLoopback",
+        "runWithProvisionalCliPaths",
         "safeSessionId",
         "selectedAgentCli",
         "send",

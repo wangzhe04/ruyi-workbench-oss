@@ -4474,7 +4474,7 @@ const DESKTOP_CONTROL_DETAILS = Object.freeze({
   unreachable: 'unreachable: bridge configured but no tool was bridged',
 });
 
-async function computeHealth(config, { desktopPending = false } = {}) {
+async function computeHealth(config, { desktopPending = false, waitForCli = true } = {}) {
   // 39 号文:下面 desktopControlState → resolveExternalMcpServers → detectDesktopMcp 是【同步】的,
   // 冷缓存时一轮探针把整个进程钉住 ~2.4 s(实测就是这一处最先撞上:/api/status 的 health 字段排在
   // desktopMcp 与 mcpConfigPath 【前面】)。本函数是 async,先等那趟异步预热,缓存热时零开销。
@@ -4485,9 +4485,12 @@ async function computeHealth(config, { desktopPending = false } = {}) {
 
   const selectedCli = selectedAgentCli(config);
   // 128f-⑬:修前每一次 /api/status 都同步探一遍选中的 CLI(不记忆),换线程就钉一次事件循环;见 01 agentCliLauncherOk。
-  const selectedCliOk = Boolean(selectedCli.path && await agentCliLauncherOk(selectedCli.path));
+  // The page does not wait (waitForCli false): while the program is looked for, or has not answered yet, that is what it is told.
+  const cliAnswer = waitForCli ? await agentCliLauncherOk(selectedCli.path) : bootCliPathProbesPending() ? null : await agentCliLauncherOkSoon(selectedCli.path);
+  const selectedCliOk = Boolean(selectedCli.path && cliAnswer), agentCliSearching = cliAnswer === null;
   // 150 S17(审查 建议 2):开机首批 CLI 路径探测还在飞时,配置里自动探测那一格暂为空 —— 这时报「还在检测」,不报「没找到」。
-  const selectedCliDetail = `${selectedCli.label}: ${selectedCli.path || (bootCliPathProbesPending() ? '(detecting…)' : '(not found — open Settings)')}`;
+  const selectedCliDetail = agentCliSearching ? `${selectedCli.label}: ${selectedCli.path ? selectedCli.path + ' ' : ''}(detecting…)`
+    : `${selectedCli.label}: ${selectedCli.path || (bootCliPathProbesPending() ? '(detecting…)' : '(not found — open Settings)')}`;
   push('agent-cli', selectedCliOk, selectedCliDetail);
   // Backward-compatible health id consumed by older overlays/diagnostics.
   push('claude-cli', selectedCliOk, selectedCliDetail);
@@ -4527,7 +4530,7 @@ async function computeHealth(config, { desktopPending = false } = {}) {
   const mani = await verifyManifest();
   if (mani.present) push('overlay-integrity', Boolean(mani.ok), mani.ok ? `v${mani.version || '?'} verified` : `mismatches: ${(mani.mismatches || []).map(m => m.path).join(', ') || mani.error}`);
 
-  return { health, manifest: mani };
+  return { health, manifest: mani, agentCliSearching };
 }
 
 // hunt2-mcp:Windows 记事本存的 SKILL.md 带 UTF-8 BOM,修前 `^---` 对不上,整段 frontmatter 被当正文(name/description

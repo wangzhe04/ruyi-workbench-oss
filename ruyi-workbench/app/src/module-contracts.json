@@ -513,6 +513,7 @@
       "layer": "foundation",
       "provides": [
         "AGENT_CLI_HOST",
+        "AGENT_CLI_STATUS_WAIT_MS",
         "BRIDGED_CLI_ENV_BLANK_KEYS",
         "BRIDGED_ENV_DROP",
         "BRIDGED_ENV_KEEP",
@@ -548,6 +549,7 @@
         "THREAD_INDEX_RECENT_MIN",
         "WORKSPACE_NOTE_MAX",
         "WORKSPACE_TABLE_CAP",
+        "_agentCliLauncherLooks",
         "_agentCliLauncherOk",
         "_agentCliLauncherPresent",
         "_agentCliPathProbe",
@@ -558,6 +560,7 @@
         "addExternalMcpServersToMap",
         "agentCliInstallCandidates",
         "agentCliLauncherOk",
+        "agentCliLauncherOkSoon",
         "agentCliLauncherUsable",
         "agentCliProbeSpawn",
         "agentCliProbeVerdict",
@@ -21292,6 +21295,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "agentCliLauncherOkSoon",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "atomicWriteJson",
           "kinds": [
             "read"
@@ -23601,6 +23611,7 @@
         "PORT_FALLBACK_FAR",
         "PORT_FALLBACK_SPAN",
         "PROXY_MODELS_CACHE_PATH",
+        "SEEN_FIRST",
         "SEMANTIC_STATUS_ASSETS_MISMATCH",
         "SEMANTIC_STATUS_ASSETS_MISSING",
         "SEMANTIC_STATUS_COOLDOWN_CODES",
@@ -23653,6 +23664,7 @@
         "semanticRuntimeHostPorts",
         "semanticRuntimeStatusNow",
         "semanticRuntimeStatusView",
+        "serveApi",
         "sessionSkillRecords",
         "setProxyModelsCache",
         "setSessionSkillsCore",
@@ -24143,6 +24155,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "bootCliPathProbesPending",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "ConfigPatchHooks",
           "kinds": [
             "read"
@@ -24286,6 +24305,13 @@
           "symbol": "RUNTIME",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "runWithProvisionalCliPaths",
+          "kinds": [
+            "call"
           ]
         },
         {

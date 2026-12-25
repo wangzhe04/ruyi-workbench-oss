@@ -8,7 +8,7 @@ import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
 import { $, el, fileBasename, toast, toastKeptCopies, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
-import { agentCliMeta } from './agent-cli-registry.js';
+import { agentCliMeta, agentCliState } from './agent-cli-registry.js';
 import { icon } from './icons.js';
 import { getLocale, setLocale, t, tCount } from './i18n.js';
 // 118a: 壳无关欢迎向导。经典壳与预览壳引用同一个模块;provider 序列化复用设置页的同一实现。
@@ -1862,6 +1862,7 @@ function buildOnboardEngine() {
   }
   // v1.0.2 (F6a):无可用引擎时 —— API 引擎优先。主卡片推荐配 API Key(DeepSeek 注册即得免费额度),
   // 「去配置」直达设置 Providers 页签;Claude CLI 收进折叠的次要入口(details),不再与 API 并列抢注意力。
+  if (agentCliState(state.config, state.status, state.config?.agentCliType) === 'searching') return el('div', 'onboard-engine', t('status.agentCliSearching', { engine: agentCliMeta(state.config?.agentCliType).label }));
   const card = el('div', 'onboard-engine warn');
   card.appendChild(el('div', 'onboard-eng-warn-title', t('onboarding.engine.configureKey.title')));
   card.appendChild(el('div', 'onboard-eng-sub', t('onboarding.engine.configureKey.description')));
@@ -2155,10 +2156,7 @@ function assemblePlaybookPrompt(pb, values) {
 // The single conditional call-to-action for the empty state (§4.7), or null when everything's healthy.
 function buildEmptyCTA() {
   if (!isProviderMode()) {
-    const cli = agentCliMeta(state.config?.agentCliType);
-    const detected = state.status?.[cli.detectedKey];
-    const configured = state.config?.[cli.pathKey];
-    if (!detected && !configured) {
+    if (agentCliState(state.config, state.status, state.config?.agentCliType) === 'missing') {
       const b = el('button', 'primary empty-cta', t('emptyState.configureClaude'));
       b.onclick = () => { openModal('settingsModal'); switchSettingsTab('claude', true); };
       return b;

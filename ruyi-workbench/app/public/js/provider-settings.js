@@ -25,6 +25,7 @@ import { openSharedHelpDoc } from './help-viewer.js';
 import { providerKeyOptional, localEndpointDownKey, LOCAL_MODELS_ANCHOR_KEY, ONBOARDING_MANUAL_DOC_ID, validateBaseUrlShape } from './onboarding-wizard.js';
 // 每个 Agent CLI 的知识（品牌名、路径键、思考强度档位、头像字母……）只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { AGENT_CLI_DEFAULT_ID, AGENT_CLI_IDS, agentCliMeta, knownAgentCliMeta, normalizeAgentCliType } from './agent-cli-registry.js';
+import { createAgentCliFollow } from './boot-failure.js';
 // 服务商线协议(provider.apiStyle)只问这一张表(58 号方案批 1;键集合与服务端 04i PROVIDER_WIRE_PROTOCOLS 相同)。
 import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_AUTH_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
 import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
@@ -198,7 +199,7 @@ function renderDesktopMcpStatus() {
 // 128f-③(48 号文 §2-c):服务端在桌面组件的 Python 探测还在飞时不再让 /api/status 等它,而是回 desktopMcp.probing。
 // 这里起一个【有界】跟进(每 1.5 s 一发,至多 60 s,同一时刻只一条),拿到非 probing 的那一份后【只】替换
 // desktopMcp／health／mcpConfigPath 三个字段、只重画桌面那一行与体检面板 —— 不调 fillSettings、不动别的字段。
-let desktopProbeFollow = null;
+let desktopProbeFollow = null; const followAgentCliSearch = createAgentCliFollow({ api, state, refreshStatus });
 const DESKTOP_PROBE_FOLLOW_MS = 1500;
 const DESKTOP_PROBE_FOLLOW_TRIES = 40;
 function followDesktopMcpProbe() {
@@ -255,7 +256,7 @@ async function refreshStatus() {
   renderDoctor();
   refreshModels(); // background: enrich the model list from the proxy without blocking status
   fetchCapabilities(false); // v0.8-S6: refresh the capability badge (cached; one-shot on status refresh)
-  followDesktopMcpProbe(); // 128f-③: 桌面组件还在探测时有界跟进,拿到结果只重画那两处
+  followDesktopMcpProbe(); followAgentCliSearch(); // 128f-③: 桌面组件还在探测时有界跟进,拿到结果只重画那两处;命令行程序同理
   try { announceNewToolboxComponents(); } catch (error) { console.warn('[toolbox] announce failed', error); }
   followToolboxStartup(); // toolbox 组件还在起时有界跟进:起好之后语音识别会被自动配上,页面得知道
 }
@@ -662,7 +663,7 @@ function renderStatusLine() {
     setStatusDetail(`${currentAgentCliLabel()}: ${ok}`);
     return;
   }
-  setStatus(t('status.agentCliMissing', { engine: currentAgentCliLabel() }), 'warn');
+  const looking = state.status?.agentCliSearching; setStatus(t(looking ? 'status.agentCliSearching' : 'status.agentCliMissing', { engine: currentAgentCliLabel() }), looking ? '' : 'warn');
   setStatusDetail('');
 }
 /* ---------------- 121-K5（34 号文 §2.5／§3.1）：权限自此只有两处 ---------------- */
