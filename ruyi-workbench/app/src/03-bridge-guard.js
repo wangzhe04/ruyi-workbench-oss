@@ -162,12 +162,14 @@ function normalizeCwd(cwd, fallback) {
 
 // v0.8-S0 cwd guardrail: a resolved working dir sitting AT the user's home or its Desktop/Documents/
 // Downloads root is the highest-risk "tidy this folder" target (it acts on everything the user owns).
+// "Desktop" and "Documents" are also the places where Windows really has them (OneDrive moves them): UserFolders.known(),
+// asked for once after the start.
 // Returns { path, reason } to attach to the turn's meta event, or null when the dir is task-specific.
 function cwdWarning(resolvedDir) {
   if (!resolvedDir) return null;
   const norm = p => path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
   const home = os.homedir();
-  const roots = new Set([home, path.join(home, 'Desktop'), path.join(home, 'Documents'), path.join(home, 'Downloads')].map(norm));
+  const roots = new Set([home, path.join(home, 'Desktop'), path.join(home, 'Documents'), path.join(home, 'Downloads'), ...UserFolders.known()].map(norm));
   if (roots.has(norm(resolvedDir))) {
     return { path: resolvedDir, reason: 'working-dir-is-user-root' };
   }

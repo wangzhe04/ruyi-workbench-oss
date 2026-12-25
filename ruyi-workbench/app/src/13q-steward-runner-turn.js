@@ -1325,7 +1325,7 @@ async function stewardRunActOnce(act, config) {
   const raw = (act && typeof act === 'object') ? act : {};
   const kind = String(raw.kind || (raw.tool ? 'tool' : ''));
   if (kind === 'dismiss') {
-    logEvent({ kind: 'steward_act_dismissed', label: String(raw.label || '').slice(0, 40) });
+    logEvent({ kind: 'steward_act_dismissed', labelLen: String(raw.label || '').length });
     return { ok: true, kind: 'dismiss' };
   }
   if (kind === 'open_thread') {

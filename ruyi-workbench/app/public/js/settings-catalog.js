@@ -292,7 +292,7 @@ export function catalogPatch(field, stored, config) {
 }
 
 // 150 U10：语义开关那一行的状态句。runtime 是 /api/status 的 semanticRuntime（13-http-router 的 semanticRuntimeStatusView：
-// off / loading / ready / cooldown / unavailable，外加可选 reason）。返回 { key, extraKey }：key 是状态句，extraKey 是
+// off / loading / ready / cooldown / unavailable，外加可选 reason）。返回 { key, extraKey }：key 是状态句（缺 VC++ 运行库那一句另带 params.files），extraKey 是
 // 「只关过记忆那一半」的老配置的补充说明（没有就是空串）。开关关着时不看运行时（关着就是关着）。
 export const SEMANTIC_RUNTIME_STATES = Object.freeze(['off', 'loading', 'ready', 'cooldown', 'unavailable']);
 export function semanticSwitchStatus(config, runtime) {
@@ -305,6 +305,7 @@ export function semanticSwitchStatus(config, runtime) {
   const state = view && SEMANTIC_RUNTIME_STATES.includes(view.state) ? view.state : '';
   if (!state) return { state: 'unknown', key: base + 'unknown', extraKey };
   if (state === 'off') return { state, key: base + 'disabledByHost', extraKey };   // 开关开着、宿主却报关（RUYI_DISABLE_SEMANTIC）
+  if ((state === 'cooldown' || state === 'unavailable') && view.reason === 'runtime_missing') return { state, key: base + 'runtimeMissing', params: { files: (Array.isArray(view.missing) ? view.missing : []).join(', ') }, extraKey };
   if ((state === 'cooldown' || state === 'unavailable') && view.reason === 'assets_mismatch') return { state, key: base + 'assetsMismatch', extraKey };
   if ((state === 'cooldown' || state === 'unavailable') && view.reason === 'assets_missing') return { state, key: base + 'assetsMissing', extraKey };
   return { state, key: base + state, extraKey };
@@ -317,7 +318,7 @@ export function paintSemanticStatus({ doc = document, t, config, status }) {
   if (!line) return null;
   const view = semanticSwitchStatus(config, status && status.semanticRuntime);
   line.dataset.state = view.state;
-  line.textContent = t(view.key) + (view.extraKey ? ' ' + t(view.extraKey) : '');
+  line.textContent = t(view.key, view.params) + (view.extraKey ? ' ' + t(view.extraKey) : '');
   return view;
 }
 

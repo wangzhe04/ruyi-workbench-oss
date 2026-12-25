@@ -512,7 +512,7 @@
   "help.doc.unknown": "No such document.",
   "help.logs.empty": "This log file is empty so far.",
   "help.logs.fileLabel": "{{file}} · last {{count}} lines",
-  "help.logs.hint": "This is Ruyi's own runtime log. If something goes wrong, copy the whole thing and send it to whoever supports you.",
+  "help.logs.hint": "This is Ruyi's own runtime log. If something goes wrong, copy the whole thing and send it to whoever supports you. Your user folder is written as ~, but the names of other folders and files can still be in it, so have a look before you send it.",
   "help.logs.lines": "Lines shown",
   "help.logs.loadFailed": "Could not read the log: {{reason}}",
   "help.logs.loading": "Reading the log…",
@@ -7113,6 +7113,7 @@
   ,"settings.catalog.semanticRetrievalV1.status.cooldown": "Model: cooling down. It failed to start last time; after the cooldown it is tried again the next time a search by meaning is needed (nothing retries in the background). Keyword search is used meanwhile."
   ,"settings.catalog.semanticRetrievalV1.status.unavailable": "Model: unavailable. Restart Ruyi or repair the local semantic component; keyword search is used meanwhile."
   ,"settings.catalog.semanticRetrievalV1.status.assetsMissing": "Model: cooling down. The local semantic component is missing files; once repaired, it is tried again the next time a search by meaning is needed. Keyword search is used meanwhile."
+  ,"settings.catalog.semanticRetrievalV1.status.runtimeMissing": "Model: cannot start. This computer lacks the Microsoft Visual C++ runtime (missing: {{files}}). Download and install it from https://aka.ms/vc14/vc_redist.x64.exe (needs an administrator password). Then open Ruyi again. Keyword search is used meanwhile, and everything else works as usual."
   ,"settings.catalog.semanticRetrievalV1.status.assetsMismatch": "Model: unavailable. The local semantic component does not match what this version expects (usually after an upgrade that did not update it); reinstall the semantic component. Keyword search is used meanwhile."
   ,"settings.catalog.semanticRetrievalV1.status.disabledByHost": "Model: disabled by a startup setting (RUYI_DISABLE_SEMANTIC)."
   ,"settings.catalog.semanticRetrievalV1.status.unknown": "Model: checking…"

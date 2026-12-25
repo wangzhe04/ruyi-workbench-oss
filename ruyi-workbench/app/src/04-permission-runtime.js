@@ -316,7 +316,8 @@ async function readLogTailSnapshot(requested, { stable = false } = {}) {
   const { lines, more } = tailLinesFromBuffer(Buffer.from(snapshot.text, 'utf8'), snapshot.droppedHead, wanted);
   const check = async () => { if (snapshot.check) await snapshot.check(); assert(); };
   if (stable) assert();
-  return { file: path.basename(file), lines, count: lines.length, requested: wanted, maxLines: LOG_TAIL_MAX_LINES, more, assert, check };
+  // Shown, and copied for whoever helps: the home folder, and with it the name of the user, becomes ~ in both.
+  return { file: path.basename(file), lines: lines.map(line => withoutHomePath(line)), count: lines.length, requested: wanted, maxLines: LOG_TAIL_MAX_LINES, more, assert, check };
 }
 
 // --- Active claude child registry keyed by session id, for stop/restart/interrupt + disconnect kill. ---

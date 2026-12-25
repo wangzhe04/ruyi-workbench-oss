@@ -291,6 +291,24 @@
       "requires": []
     },
     {
+      "file": "00d-this-computer.js",
+      "layer": "bootstrap",
+      "provides": [
+        "UserFolders",
+        "VcRuntime",
+        "withoutHomePath"
+      ],
+      "requires": [
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "01b-route-auth.js",
       "layer": "foundation",
       "provides": [
@@ -3740,6 +3758,13 @@
           ]
         },
         {
+          "provider": "00d-this-computer.js",
+          "symbol": "UserFolders",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
@@ -4538,6 +4563,13 @@
         {
           "provider": "00c-program-start.js",
           "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00d-this-computer.js",
+          "symbol": "withoutHomePath",
           "kinds": [
             "call"
           ]
@@ -23632,6 +23664,7 @@
         "listenOnNextFreePort",
         "listenOnce",
         "listenWithFallback",
+        "missingVcRuntime",
         "modelCapabilityTier",
         "offlineModelList",
         "openPathTargetDir",
@@ -23649,6 +23682,7 @@
         "resolveBindHost",
         "resolveNodeModel",
         "semanticRuntimeHostPorts",
+        "semanticRuntimeLibraryFolder",
         "semanticRuntimeStatusNow",
         "semanticRuntimeStatusView",
         "sessionSkillRecords",
@@ -24108,6 +24142,20 @@
           "symbol": "spawnDetachedChecked",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00d-this-computer.js",
+          "symbol": "UserFolders",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00d-this-computer.js",
+          "symbol": "VcRuntime",
+          "kinds": [
+            "read"
           ]
         },
         {

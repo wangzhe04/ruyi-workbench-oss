@@ -15,6 +15,10 @@
       "note": "3.2.1: which file is started when Ruyi starts a program by its name (programToStart: parts of Windows from %SystemRoot%, the rest from PATH without the work folders; the launchers of npm, pnpm and yarn started with the program that was found; which folders count as work folders: inWorkFolder, foldersOfConnector) and spawnDetachedChecked; no outgoing edges"
     },
     {
+      "file": "00d-this-computer.js",
+      "note": "3.5 机1: what is different on a real computer: where Windows keeps Desktop, Documents and Downloads (UserFolders), whether the Visual C++ runtime that onnxruntime.dll loads is there (VcRuntime), a text without the home folder of the user (withoutHomePath); its only outgoing edge is 00c"
+    },
+    {
       "file": "01b-route-auth.js",
       "note": "110-2a: 从 01-config.js 搬出 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)"
     },
