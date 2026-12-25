@@ -7,7 +7,7 @@ const { startEngines } = require('../lib/turn-end-fixture');
 let engines, s, server, repo;
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { windowsHide: true, encoding: 'utf8', stdio: 'pipe' }).trim();
 before(async () => {
-  engines = await startEngines(['stewardAcquireTurnSlot', 'stewardArbiterWait', 'handleApi', 'RUNTIME', 'readConfig', 'mutateConfig', 'listSessions', 'stewardSourceUserTexts', 'gitReadOnlyGuard']);
+  engines = await startEngines(['stewardAcquireTurnSlot', 'stewardArbiterWait', 'handleApi', 'RUNTIME', 'readConfig', 'mutateConfig', 'listSessions', 'stewardSourceUserTexts', 'gitReadOnlyGuard', 'updateSessionMeta']);
   s = engines.app; s.RUNTIME.token = 't';
   server = http.createServer((req, res) => s.handleApi(req, res, req.url.split('?')[0])); server.keepAliveTimeout = 0; await new Promise(done => server.listen(0, '127.0.0.1', done));
   repo = path.join(engines.root, 'project'); fs.mkdirSync(path.join(repo, 'docs'), { recursive: true });
@@ -24,8 +24,8 @@ let count = 0;
 const held = [], hold = async cwd => { const slot = await s.stewardAcquireTurnSlot({ sessionId: 'sess_' + String(++count).padStart(16, 'f'), title: 'B', cwd }); held.push(slot); return slot; };
 afterEach(() => { for (const slot of held.splice(0)) slot.release(); global.__gitBack?.(); });   // one that failed does not stop the next
 // The sentence of a person in this thread, which has to wait for the folder.
-async function waiting(session, cwd, message) {
-  const events = [], done = s.runSessionTurn({ sessionId: session.id, message, cwd, onEvent: event => events.push(event) });
+async function waiting(session, cwd, message, more = {}) {
+  const events = [], done = s.runSessionTurn({ sessionId: session.id, message, cwd, ...more, onEvent: event => events.push(event) });
   await until(() => events.find(event => event.type === 'agent_resource' && event.state === 'waiting'), 'it waits');
   return { events, done };
 }
@@ -63,6 +63,18 @@ test('a thread that has been talking goes on in a new one, with the conversation
   assert.deepEqual([next.cwd, next.permissionMode, next.relatedSessionId, next.engineRoute], [moved.cwd, 'plan', first.id, (await read(first.id)).engineRoute]);
   assert.equal(fs.existsSync(path.join(moved.cwd, 'report.md')), true);
   slot.release();
+});
+
+test('a sentence sent with rights of its own keeps them in the new thread, unless the thread was made stricter while it waited', async () => {
+  for (const [stricter, expected] of [['', 'acceptEdits'], ['plan', 'plan']]) {
+    const first = await engines.run('claude', { message: 'How are you?' }), slot = await hold(engines.work);
+    const turn = await waiting(first, engines.work, 'And now the table.', { permissionMode: 'acceptEdits' });
+    if (stricter) await s.updateSessionMeta(first.id, { permissionMode: stricter });
+    const seen = s.__eval('globalThis.__launched = []; globalThis.__launch = stewardLaunchTurn; stewardLaunchTurn = (body, ...rest) => { __launched.push(body.permissionMode); return __launch(body, ...rest); }; __launched');
+    try { const moved = await elsewhere(first.id); assert.equal(moved.moved, true); await turn.done; await until(async () => { const now = await read(moved.sessionId); return !s.turnSettlers.has(now.id) && now.turnSeq > 1; }, 'the new one has answered'); }
+    finally { s.__eval('stewardLaunchTurn = globalThis.__launch'); slot.release(); }
+    assert.deepEqual([...seen], [expected]);
+  }
 });
 
 test('nothing is made when it was its turn already, when it was stopped, and when the folder has a limit', async () => {

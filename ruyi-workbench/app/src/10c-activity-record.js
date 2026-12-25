@@ -257,7 +257,7 @@ const ActivityRecord = (() => {
     const live = new Set([...activeAgentRuns.values()].map(one => one.recordRun).filter(Boolean));
     const shown = rows.filter(row => row.how !== 'none' && !(/_began$/.test(row.what) && ended.has(row.run)))
       .map(({ kind, run, ...row }) => ({ ...row, ...(/_began$/.test(row.what) ? { running: running.has(run) || live.has(run) } : {}) }));
-    const heads = await listSessions().catch(() => null), titles = new Map((heads || []).map(head => [head.id, sessionDisplayTitle(head)])), threads = {};
+    const heads = await listSessions().then(rows => PrivacyGateway.displayLabels(rows)).catch(() => null), titles = new Map((heads || []).map(head => [head.id, sessionDisplayTitle(head)])), threads = {};
     for (const { sessionId } of shown) if (sessionId && (titles.has(sessionId) || !heads)) threads[sessionId] = titles.get(sessionId) || '';   // not known is not deleted
     return { ok: true, entries: shown, threads, older: next < days.length ? days[next - 1] : '', keepDays: normalizeStoragePolicy(config.storagePolicy).logsKeepDays };
   }

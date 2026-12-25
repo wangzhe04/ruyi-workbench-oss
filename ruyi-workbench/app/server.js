@@ -89073,7 +89073,7 @@ async function runSessionTurn(input) {
         // Child CLI nodes take a workspace lease in runSubAgent. Direct CLI
         // turns and thread relay admission retain the exclusive arbiter path.
         toolScoped: !!provider && config.stewardWorkspaceParallelV1 === true && source !== 'thread_relay',
-        sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit, turn: { body, session },   // turn: the person can send it to another folder while it waits (13bt)
+        sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit, turn: { runBasis, body, session },   // turn: the person can send it to another folder while it waits (13bt)
       });
       // 排队中被 /api/stop 或断线取消:这不是错误,是「没跑成」。抛一个带 code 的哨兵,由下面的 catch
       // 翻成一条 process/stopped(而不是 error 事件)—— 返回值里 stopped:true、ok:true,与被停的回合同形。
@@ -90032,7 +90032,7 @@ const ActivityRecord = (() => {
     const live = new Set([...activeAgentRuns.values()].map(one => one.recordRun).filter(Boolean));
     const shown = rows.filter(row => row.how !== 'none' && !(/_began$/.test(row.what) && ended.has(row.run)))
       .map(({ kind, run, ...row }) => ({ ...row, ...(/_began$/.test(row.what) ? { running: running.has(run) || live.has(run) } : {}) }));
-    const heads = await listSessions().catch(() => null), titles = new Map((heads || []).map(head => [head.id, sessionDisplayTitle(head)])), threads = {};
+    const heads = await listSessions().then(rows => PrivacyGateway.displayLabels(rows)).catch(() => null), titles = new Map((heads || []).map(head => [head.id, sessionDisplayTitle(head)])), threads = {};
     for (const { sessionId } of shown) if (sessionId && (titles.has(sessionId) || !heads)) threads[sessionId] = titles.get(sessionId) || '';   // not known is not deleted
     return { ok: true, entries: shown, threads, older: next < days.length ? days[next - 1] : '', keepDays: normalizeStoragePolicy(config.storagePolicy).logsKeepDays };
   }
@@ -128143,7 +128143,7 @@ async function threadFolderLimited(dir, config, inside = false) {
 // The thread that goes on in the new folder: the same conversation, engine and rights, and the words that waited. '' if they do not
 // wait any more.
 async function threadFolderContinue(entry, folder, config) {
-  const { body, session } = entry.turn, owner = entry.executionOwner, words = owner.userWords;
+  const { body, session, runBasis } = entry.turn, owner = entry.executionOwner, words = owner.userWords, asked = permissionModeFrom(body.permissionMode);
   let old = await loadSession(session.id);
   if (!old) throw sessionGoneError();
   if (old.privacyHistoryV1) old = { ...old, messages: (await PrivacyGateway.restoreHistory(old.id, { messages: old.messages, providerHistory: [] })).messages };
@@ -128158,7 +128158,8 @@ async function threadFolderContinue(entry, folder, config) {
   if (!stewardArbiterWaits(entry)) { await deleteSession(next.id); return ''; }
   owner.userWords = [];   // from here on they belong to the new thread: the old turn, when it ends, keeps nothing (13br keepWords)
   const launched = stewardLaunchTurn({ sessionId: next.id, message: words.map(said => said.content).filter(Boolean).join('\n\n'), attachments: words.flatMap(said => said.attachments || []), expectedCwd: folder.cwd,
-    source: 'http', byUser: true, permissionMode: body.permissionMode, engineRoute: body.engineRoute, agentTeam: body.agentTeam }, 'thread_elsewhere');
+    source: 'http', byUser: true, permissionMode: asked ? permissionModeNow(session.id, { permissionMode: asked, permissionModeFromRequest: true }, runBasis) : '',   // made stricter while it waited: that holds
+    engineRoute: body.engineRoute, agentTeam: body.agentTeam }, 'thread_elsewhere');
   if (!await launched.registration) {
     owner.userWords = words;
     const failed = await launched.catch(error => ({ error: error?.message || error }));

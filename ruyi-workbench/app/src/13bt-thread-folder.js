@@ -87,7 +87,7 @@ async function threadFolderLimited(dir, config, inside = false) {
 // The thread that goes on in the new folder: the same conversation, engine and rights, and the words that waited. '' if they do not
 // wait any more.
 async function threadFolderContinue(entry, folder, config) {
-  const { body, session } = entry.turn, owner = entry.executionOwner, words = owner.userWords;
+  const { body, session, runBasis } = entry.turn, owner = entry.executionOwner, words = owner.userWords, asked = permissionModeFrom(body.permissionMode);
   let old = await loadSession(session.id);
   if (!old) throw sessionGoneError();
   if (old.privacyHistoryV1) old = { ...old, messages: (await PrivacyGateway.restoreHistory(old.id, { messages: old.messages, providerHistory: [] })).messages };
@@ -102,7 +102,8 @@ async function threadFolderContinue(entry, folder, config) {
   if (!stewardArbiterWaits(entry)) { await deleteSession(next.id); return ''; }
   owner.userWords = [];   // from here on they belong to the new thread: the old turn, when it ends, keeps nothing (13br keepWords)
   const launched = stewardLaunchTurn({ sessionId: next.id, message: words.map(said => said.content).filter(Boolean).join('\n\n'), attachments: words.flatMap(said => said.attachments || []), expectedCwd: folder.cwd,
-    source: 'http', byUser: true, permissionMode: body.permissionMode, engineRoute: body.engineRoute, agentTeam: body.agentTeam }, 'thread_elsewhere');
+    source: 'http', byUser: true, permissionMode: asked ? permissionModeNow(session.id, { permissionMode: asked, permissionModeFromRequest: true }, runBasis) : '',   // made stricter while it waited: that holds
+    engineRoute: body.engineRoute, agentTeam: body.agentTeam }, 'thread_elsewhere');
   if (!await launched.registration) {
     owner.userWords = words;
     const failed = await launched.catch(error => ({ error: error?.message || error }));

@@ -5201,7 +5201,7 @@ async function runSessionTurn(input) {
         // Child CLI nodes take a workspace lease in runSubAgent. Direct CLI
         // turns and thread relay admission retain the exclusive arbiter path.
         toolScoped: !!provider && config.stewardWorkspaceParallelV1 === true && source !== 'thread_relay',
-        sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit, turn: { body, session },   // turn: the person can send it to another folder while it waits (13bt)
+        sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit, turn: { runBasis, body, session },   // turn: the person can send it to another folder while it waits (13bt)
       });
       // 排队中被 /api/stop 或断线取消:这不是错误,是「没跑成」。抛一个带 code 的哨兵,由下面的 catch
       // 翻成一条 process/stopped(而不是 error 事件)—— 返回值里 stopped:true、ok:true,与被停的回合同形。

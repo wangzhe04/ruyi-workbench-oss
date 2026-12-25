@@ -20062,6 +20062,13 @@
           ]
         },
         {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "flushWorkbenchLogs",
           "kinds": [
@@ -36597,6 +36604,13 @@
           ]
         },
         {
+          "provider": "01e-permission-modes.js",
+          "symbol": "permissionModeFrom",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "deleteSession",
           "kinds": [
@@ -36662,6 +36676,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "workspaceBaselinePathKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeNow",
           "kinds": [
             "call"
           ]

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 178 | 5876 | 5652 | 1198 | 74 | 0 | 1 |
+| 178 | 5876 | 5655 | 1201 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -130,7 +130,7 @@
 | 112 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
 | 113 | `10-context-governance.js` | orchestration | 289 | 153 | 29 |
 | 114 | `10b-turn-end.js` | orchestration | 1 | 40 | 7 |
-| 115 | `10c-activity-record.js` | orchestration | 1 | 29 | 11 |
+| 115 | `10c-activity-record.js` | orchestration | 1 | 30 | 12 |
 | 116 | `10c-document-search.js` | orchestration | 1 | 0 | 0 |
 | 117 | `11-native-tools.js` | tools | 354 | 74 | 14 |
 | 118 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
@@ -163,7 +163,7 @@
 | 145 | `13h-steward-runner.js` | transport | 7 | 58 | 16 |
 | 146 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
 | 147 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
-| 148 | `13bt-thread-folder.js` | unclassified | 8 | 44 | 11 |
+| 148 | `13bt-thread-folder.js` | unclassified | 8 | 46 | 13 |
 | 149 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 150 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
 | 151 | `13s-scheduler.js` | transport | 81 | 57 | 11 |
@@ -710,6 +710,7 @@
 | `10c-activity-record.js` | `02-session-store.js` | backward | `LOOKING_TOOLS`, `listSessions`, `sessionDisplayTitle` |
 | `10c-activity-record.js` | `02d-session-overrides.js` | backward | `sessionDesktopToolsOf`, `sessionPermissionModeOf`, `stewardWatchOf` |
 | `10c-activity-record.js` | `02f-turn-effect-kinds.js` | backward | `unwrapToolInvokeCall` |
+| `10c-activity-record.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `10c-activity-record.js` | `04-permission-runtime.js` | backward | `flushWorkbenchLogs`, `logEvent`, `readWorkbenchLogFile`, `redact`, `sanitizeServerId` |
 | `10c-activity-record.js` | `06-provider-engine.js` | backward | `normalizeStoragePolicy` |
 | `10c-activity-record.js` | `06g-resource-leases.js` | backward | `ACC_DESKTOP_READ_TOOLS`, `ACC_DESKTOP_WRITE_TOOLS` |
@@ -1059,7 +1060,9 @@
 | `13bs-thread-follow.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13bt-thread-folder.js` | `00-boot.js` | backward | `apiFailure`, `apiSessionIdInvalid`, `fs`, `fsp`, `json`, `path` |
 | `13bt-thread-folder.js` | `01-config.js` | backward | `mutateConfig`, `readConfig`, `readJsonBody`, `safeSessionId`, `send` |
+| `13bt-thread-folder.js` | `01e-permission-modes.js` | backward | `permissionModeFrom` |
 | `13bt-thread-folder.js` | `02-session-store.js` | backward | `ThreadHooks`, `deleteSession`, `isUntitledSessionTitle`, `loadSession`, `openThread`, `sessionAutoTitle`, `sessionDisplayTitle`, `sessionGoneError`, `updateSessionMeta`, `workspaceBaselinePathKey` |
+| `13bt-thread-folder.js` | `02d-session-overrides.js` | backward | `permissionModeNow` |
 | `13bt-thread-folder.js` | `03-bridge-guard.js` | backward | `normalizeCwd`, `pathWithinRoot`, `realpathForContainment` |
 | `13bt-thread-folder.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `13bt-thread-folder.js` | `04-permission-runtime.js` | backward | `logEvent`, `redact`, `requestSessionExecutionStop`, `sessionExecutionSnapshot` |

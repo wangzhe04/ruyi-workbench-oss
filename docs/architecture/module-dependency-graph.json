@@ -5,8 +5,8 @@
   "summary": {
     "modules": 178,
     "providedSymbols": 5876,
-    "requiredSymbols": 5652,
-    "edges": 1198,
+    "requiredSymbols": 5655,
+    "edges": 1201,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -20304,6 +20304,13 @@
           ]
         },
         {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "flushWorkbenchLogs",
           "kinds": [
@@ -36905,6 +36912,13 @@
           ]
         },
         {
+          "provider": "01e-permission-modes.js",
+          "symbol": "permissionModeFrom",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "deleteSession",
           "kinds": [
@@ -36970,6 +36984,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "workspaceBaselinePathKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeNow",
           "kinds": [
             "call"
           ]
@@ -53029,6 +53050,14 @@
     },
     {
       "from": "10c-activity-record.js",
+      "to": "03a-privacy-gateway.js",
+      "symbols": [
+        "PrivacyGateway"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "10c-activity-record.js",
       "to": "04-permission-runtime.js",
       "symbols": [
         "flushWorkbenchLogs",
@@ -56928,6 +56957,14 @@
     },
     {
       "from": "13bt-thread-folder.js",
+      "to": "01e-permission-modes.js",
+      "symbols": [
+        "permissionModeFrom"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bt-thread-folder.js",
       "to": "02-session-store.js",
       "symbols": [
         "ThreadHooks",
@@ -56940,6 +56977,14 @@
         "sessionGoneError",
         "updateSessionMeta",
         "workspaceBaselinePathKey"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bt-thread-folder.js",
+      "to": "02d-session-overrides.js",
+      "symbols": [
+        "permissionModeNow"
       ],
       "direction": "backward"
     },
