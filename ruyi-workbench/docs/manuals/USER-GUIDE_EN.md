@@ -152,7 +152,7 @@ Ruyi can extract text from PDFs and write a Markdown summary. The optional compo
 printed text in scanned PDFs, scans and photos, on your own PC. On our drawn test pages it read figures far more
 accurately than the recognition built into Windows; it has not been measured on real scans. Without it, pictures go through desktop control, which you enable in
 Settings, and scanned PDFs through a model that can see. If neither is available, Ruyi says so instead of claiming
-success. Handwriting cannot be read, and tables come as lines of text, without cells. Places marked `[?]` are uncertain, and others can be wrong too:
+success. Scanned PDFs met while reading or searching files in any thread can go to the component, too. Handwriting cannot be read, and tables come as lines of text, without cells. Places marked `[?]` are uncertain, and others can be wrong too:
 **compare figures and names with the original**.
 
 ### Draft a report or export a PDF
