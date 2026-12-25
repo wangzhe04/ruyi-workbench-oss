@@ -2549,6 +2549,7 @@ function sanitizeToolboxComponent(raw, fileId) {
     rules: ComponentRules.read(raw),   // 组件自己声明的规矩,只有 03c 读这些字段;没声明外不外传的,下面看是不是我们认得的那两个版本
     // HyperLink 声明原样带着走(04ja 校验)。写错了只是没有回执,组件照常当普通 MCP 用。
     ...(raw.hyperlink !== undefined ? { hyperlink: raw.hyperlink } : {}),
+    words: ComponentWords.read(raw),   // 叫它的词、短规则、只读申请,只有 03d 读这些字段
   };
   out.rules = PublishedComponents.vouched(out.rules, out);
   if (worker) return { component: { ...out, protocol: raw.protocol } };

@@ -15,6 +15,7 @@ import { tellMcpRest } from './settings-operations.js';
 import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, hasTranslation, ownName, setLocale, t, tCount } from './i18n.js';
 import { componentFailure, componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
+import { componentWordsParts, keepComponentsPlace, toolboxSaver, withName } from './component-words.js';   // 组件带来的触发词、短规则、只读申请
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
 import { describeHealthItem, healthSummaryText, HEALTH_ACTIONS, HEALTH_ALIAS_IDS } from './health-i18n.js';
 // 118b: 「怎么办」跳手册时复用经典壳登记的那一个阅读器实例(见 help-viewer.js 的登记处说明)。
@@ -1655,14 +1656,7 @@ function renderAsrSettings() {
 // 命令行不在这里出现 —— /api/status 的视图本来就不带,能改的只有「接不接」。
 let toolboxSettingsBlock = null;
 const TOOLBOX_STATE_KEYS = { running: 'settings.toolbox.state.running', starting: 'settings.toolbox.state.starting', failed: 'settings.toolbox.state.failed', exited: 'settings.toolbox.state.failed', stopped: 'settings.toolbox.state.stopped', idle: 'settings.toolbox.state.starting', disabled: 'settings.toolbox.state.disabled', registered: 'settings.toolbox.state.registered', withheld: 'settings.toolbox.state.withheld' };
-async function saveToolboxPatch(patch) {
-  const current = (state.config && state.config.toolbox) || {};
-  const next = { autoDiscover: current.autoDiscover !== false, disabled: Array.isArray(current.disabled) ? current.disabled.slice() : [], seen: Array.isArray(current.seen) ? current.seen.slice() : [], ...patch };
-  if (!await saveConfigPartial({ toolbox: next })) return false;
-  // 服务端收到带 toolbox 的补丁后才开始对账(起／停进程),状态要过一会儿才变:隔一拍重取一次。
-  setTimeout(() => { void refreshStatus().catch(() => {}); }, 2500);
-  return true;
-}
+const saveToolboxPatch = toolboxSaver({ state, saveConfigPartial, refreshStatus });
 function renderToolboxSettings() {
   // 2026-10 设置补全：#toolboxSettingsHost 搬进独立的「扩展组件」页签；没有组件时那一页显示空态句（#toolboxSettingsEmpty）。
   const host = $('toolboxSettingsHost') || $('stab-integrations');
@@ -1671,24 +1665,23 @@ function renderToolboxSettings() {
   { const empty = $('toolboxSettingsEmpty'); if (empty) empty.hidden = components.length > 0; }
   if (!host || !components.length) { if (toolboxSettingsBlock) { toolboxSettingsBlock.remove(); toolboxSettingsBlock = null; } return; }
   if (!toolboxSettingsBlock) { toolboxSettingsBlock = el('div', 'toolbox-settings'); host.appendChild(toolboxSettingsBlock); }
+  const restorePlace = keepComponentsPlace(toolboxSettingsBlock);
   toolboxSettingsBlock.textContent = '';
   const block = el('div', 'field-block');
   block.append(el('label', '', t('settings.toolbox.title')), el('p', 'field-help muted', t('settings.toolbox.hint')));
   const master = el('label', 'check toolbox-master');
   const masterBox = el('input'); masterBox.type = 'checkbox'; masterBox.checked = view.autoDiscover !== false;
-  masterBox.onchange = async () => { masterBox.disabled = true; const okSaved = await saveToolboxPatch({ autoDiscover: masterBox.checked }); masterBox.disabled = false; if (!okSaved) masterBox.checked = !masterBox.checked; };
+  masterBox.onchange = async () => { masterBox.disabled = true; const okSaved = await saveToolboxPatch(() => ({ autoDiscover: masterBox.checked })); masterBox.disabled = false; if (!okSaved) masterBox.checked = !masterBox.checked; };
   master.append(masterBox, document.createTextNode(' ' + t('settings.toolbox.autoDiscover')));
   block.appendChild(master);
   const list = el('div', 'toolbox-list');
   for (const c of components) {
-    const row = el('div', 'toolbox-row'); row.dataset.state = String(c.state || '');
+    const row = el('div', 'toolbox-row'); row.dataset.state = String(c.state || ''); row.dataset.id = c.id;
     const toggle = el('input'); toggle.type = 'checkbox'; toggle.checked = c.enabled !== false; toggle.disabled = view.autoDiscover === false;
     toggle.setAttribute('aria-label', t('settings.toolbox.enable', { name: ownName(c) || c.id }));
     toggle.onchange = async () => {
-      const disabled = new Set(((state.config && state.config.toolbox && state.config.toolbox.disabled) || []));
-      if (toggle.checked) disabled.delete(c.id); else disabled.add(c.id);
       toggle.disabled = true;
-      const okSaved = await saveToolboxPatch({ disabled: [...disabled] });
+      const okSaved = await saveToolboxPatch(current => ({ disabled: withName(current.disabled, c.id, !toggle.checked) }));
       toggle.disabled = false;
       if (!okSaved) toggle.checked = !toggle.checked;
     };
@@ -1705,11 +1698,12 @@ function renderToolboxSettings() {
       open.onclick = () => openPlace('components/' + c.id).catch(error => toast(t('file.open.failed', { reason: apiErrText(error) }), 'err'));
       line.appendChild(open); row.appendChild(line);
     }
-    row.append(...failureParts(componentFailure(c, t)));
+    row.append(...failureParts(componentFailure(c, t)), ...componentWordsParts(c, { t, locale: getLocale(), agreed: state.config?.toolbox?.readOnly?.[c.id], save: (tool, on) => saveToolboxPatch(current => ({ readOnly: { ...current.readOnly, [c.id]: withName(current.readOnly?.[c.id], tool, on) } })) }));
     list.appendChild(row);
   }
   block.appendChild(list);
   toolboxSettingsBlock.append(block);
+  restorePlace();
 }
 // 第一次见到某个已经接好的组件、或它开始等更新(本来好好的,更新后要更新的如意)→ 说一句。记在 localStorage(每个浏览器说一次就够,不值得为它开一条服务端路由)。
 function announceNewToolboxComponents() {

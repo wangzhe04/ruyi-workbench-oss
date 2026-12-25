@@ -627,6 +627,29 @@ const TOOLBOX_TOOL_TIERS = Object.freeze({
   'scan-text': new Map([['scan_status', 'read'], ['scan_text', 'read']]),   // 看进度(断过的接着做,那是已经同意过的)、取已经读好的文字;交文件(scan_read)和停止照旧要问
   'bundled/voice': new Map([['voice_status', 'read'], ['voice_voices', 'read'], ['voice_generate', 'edit'], ['voice_cancel', 'edit']]),
 });
+// 组件自己申请的「只读」最多给到这里:没有随安装包来的组件,名单之外的要用户在设置页同意(config.toolbox.readOnly)。
+const TOOLBOX_READ_LIMITS = Object.freeze({
+  kimodo: Object.freeze(['motion_plan', 'motion_guide', 'kimodo_info', 'kimodo_status']),
+  'scan-text': Object.freeze(['scan_status', 'scan_text']),
+});
+// What becomes of one name in the `readOnly` list of a component: 'granted', 'asks' (the user may agree) or 'refused'.
+function componentReadRequest(component, toolName, config) {
+  if (bridgedCallTierFloor(toolName) === 'exec' || BRIDGED_NOT_READ.has(toolName)) return 'refused';
+  const said = component.hyperlink?.tools?.[toolName], known = RuyiHyperLink.roleOf('toolbox-' + component.id, toolName);
+  if ([said, known].some(row => row && (row.role === 'submit' || row.role === 'cancel' || row.gpu || row.paid))) return 'refused';
+  const agreed = config?.toolbox?.readOnly?.[component.id];
+  return component.bundled || Object.hasOwn(TOOLBOX_READ_LIMITS, component.id) && TOOLBOX_READ_LIMITS[component.id].includes(toolName)
+    || Array.isArray(agreed) && agreed.includes(toolName) ? 'granted' : 'asks';
+}
+ToolboxHooks.readRequests = (component, config) => (component.words?.readOnly || []).map(tool => ({ tool, state: componentReadRequest(component, tool, config) }));   // for the settings page (04f)
+// 组件写了 readOnly:名单里准了的是 read,没列的、没准的不再按内置表给 read(两份不相加);内置表里的 edit 档照旧。没写就全按内置表。
+function toolboxToolTier(toolName, toolbox, config) {
+  const known = Object.hasOwn(TOOLBOX_TOOL_TIERS, toolbox) && TOOLBOX_TOOL_TIERS[toolbox].get(toolName) || 'exec';
+  const component = scanToolboxComponents().find(c => (c.bundled ? 'bundled/' : '') + c.id === toolbox);
+  if (!component?.words?.readOnly) return known;
+  if (component.words.readOnly.includes(toolName) && componentReadRequest(component, toolName, config) === 'granted') return 'read';
+  return known === 'read' ? 'exec' : known;
+}
 // Resolve a bridged tool's tier: user override (config.bridgedToolTiers) wins, then the built-in table,
 // then default 'exec'. `tool` is the route entry from resolveBridge, or a bare toolName (never the
 // serverId__tool form). A bare name carries no identity and never gets a toolbox tier.
@@ -649,7 +672,7 @@ function bridgedToolTierByName(unprefixedName, config, toolbox) {
   if (BRIDGED_NOT_READ.has(unprefixedName)) return 'exec';
   if (BRIDGED_READ_TOOLS.has(unprefixedName)) return 'read';
   if (BRIDGED_READ_PREFIXES.some(p => unprefixedName.startsWith(p))) return 'read';
-  return toolbox && Object.hasOwn(TOOLBOX_TOOL_TIERS, toolbox) && TOOLBOX_TOOL_TIERS[toolbox].get(unprefixedName) || 'exec';
+  return toolbox ? toolboxToolTier(unprefixedName, toolbox, config) : 'exec';
 }
 
 const TOOL_PACK_DESCRIPTIONS = Object.freeze({
@@ -926,6 +949,29 @@ function retrievalHintForTool(name, pack, bridgedToolName) {
   };
 }
 
+// Which enabled components a message calls: by the words of their registration, else by the built-in ones (03d).
+function componentsCalled(message, config) {
+  const text = String(message || '');
+  return enabledToolboxComponents(config).filter(c => c.kind === 'mcp' && (c.words?.triggers ? ComponentWords.calls(c.words.triggers, text) : !!ComponentWords.builtin[c.id]?.calls?.(text)));
+}
+// Names of component tools that are in the table from the first turn. Only what is in the catalog, and only tools of the
+// component itself: a name of somebody else's tool brings nothing.
+function componentFirstTools(message, catalog, bridgedRoute, config) {
+  const text = String(message || ''), bridged = new Set(catalog.filter(x => x.bridged).map(x => x.name)), out = [], own = new Set();
+  for (const c of enabledToolboxComponents(config || {})) {
+    if (c.kind !== 'mcp' || !c.words?.triggers) continue;
+    own.add(c.id);
+    const tools = new Set(ComponentWords.first(c.words.triggers, text));
+    if (tools.size) for (const name of bridged) { const route = bridgedRoute?.[name]; if (route?.toolbox === c.id && tools.has(route.toolName)) out.push(name); }
+  }
+  for (const [id, words] of Object.entries(ComponentWords.builtin)) {
+    if (own.has(id)) continue;
+    const named = tool => bridgedToolFunctionName(sanitizeServerId('toolbox-' + id), tool);
+    out.push(...words.first(text, tool => bridged.has(named(tool))).map(named).filter(name => bridged.has(name)));
+  }
+  return out;
+}
+
 // config 可选:给了才判「启用了能产生 HyperLink 回执的 Toolbox 组件」(读一次 2s 缓存的组件登记);不给就只按这句话分包。
 function classifyToolPacks(message, attachments, config) {
   const s = String(message || '').toLowerCase();
@@ -968,8 +1014,7 @@ function classifyToolPacks(message, attachments, config) {
   // routerLink/userLink, and 时间轴 is also a UI component. Anchor on the product name, its record nouns, or rlink as a word.
   if (/(\bruyi[\s_-]*hyperlink\b|如意\s*hyperlink|\bhyperlink\s*(?:记录|任务|作业|回执|项目|时间轴|素材|版本|字幕|选择|候选)|\bhyperlink\s*(?:receipts?|records?|jobs?|runs?|timeline|project|assets?|selection|tracks?)\b|\bhyperlink\s*\{\s*["']?action["']?\s*:|\bhyperlink_select\b|\brlink\b|项目时间轴|素材版本|动作比较|转写记录|选择候选|\bselect\s+candidate\b(?!\s+from\b))/i.test(s)) add('hyperlink');
   if (config && (packs.has('files_read') || packs.has('files_write')) && hyperlinkComponentEnabled(config)) add('hyperlink');
-  if (/(?:\bkimodo\b|\bruyi[ _-]*motion(?:[ _-]*engine)?\b|\bmotion_audition\b|动作预检|动作预算|动作选片|动作资产|角色动作|动作引擎|骨骼动画|滑脚|足部锁定|穿模|(?:角色|人物).{0,20}(?:搬箱|持物|转身|急停|走路|行走|跑步|待机|坐下)|(?:生成|制作|做).{0,12}(?:待机|跑步|走路|转身)动作|(?:skeletal|character) animation|foot[ -]?sliding|motion[ -]?capture)/i.test(s) &&
-      config && enabledToolboxComponents(config).some(c=>c.kind==='mcp' && c.id==='kimodo')) add('hyperlink');
+  if (config && componentsCalled(message, config).some(c => RuyiHyperLink.takesPart(c))) add('hyperlink');
   return [...packs];
 }
 
@@ -1557,23 +1602,11 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
     if (catalog.some(x => !x.bridged && x.name === n)) { activeNames.add(n); reasonOf.set(n, 'starter'); }
   const base = new Set(full ? [] : catalog.filter(x => !x.bridged && (metaNames.has(x.name) || x.pack === 'core' || activeNames.has(x.name) || (opts && opts.packs || []).includes(x.pack) && brings(x))).map(x => x.name));
   if (!full && !settled) for (const n of toolsNamedByWords(message)) if (catalog.some(x => !x.bridged && x.name === n)) activeNames.add(n);
-  const motionFile = /\b(?:fbx|glb|gltf|bvh|mixamo|mocap)\b|\.blend\b|动捕|animation[ _-]?sequence|blender action/i.test(String(message || ''));
-  if (!full && !settled && (motionFile || /motion_|动作|姿态|骨骼|重定向|建模|动画|关键帧|blender|kimodo|retarget|keyfram|motion capture|animate/i.test(String(message || '')))) {
-    // A file that already holds animation starts with reading it. An engine without the import keeps the usual start:
-    // new motion is generated, only a request to join or cut takes begins with the editor.
-    const reads = motionFile && catalog.some(x => x.bridged && x.name === 'toolbox_kimodo__motion_asset_inspect');
-    const joins = /拼接|衔接|接起来|接在一起|合并|剪辑|裁剪|剪掉|motion_compose|\b(?:join|stitch|splice|trim|concatenate|crossfade)/i.test(String(message || ''));
-    const first = reads ? /^toolbox_kimodo__(kimodo_(?:info|status)|motion_(?:guide|asset_inspect))$/ :
-      joins ? /^toolbox_kimodo__(kimodo_info|motion_(?:compose|plan|guide))$/ : /^toolbox_kimodo__(kimodo_(?:info|generate)|motion_(?:plan|guide))$/;
-    for (const item of catalog) if (item.bridged && first.test(item.name)) activeNames.add(item.name);
-    for (const n of ['motion_build', 'motion_search', 'file_read', 'hyperlink']) if (catalog.some(x => !x.bridged && x.name === n)) activeNames.add(n);
+  if (!full && !settled) {
+    for (const name of componentFirstTools(message, catalog, bridgedRoute, config)) activeNames.add(name);
+    // Motion work also has tools of the workbench itself, with or without the engine.
+    if (ComponentWords.motionTalk(String(message || ''))) for (const n of ['motion_build', 'motion_search', 'file_read', 'hyperlink']) if (catalog.some(x => !x.bridged && x.name === n)) activeNames.add(n);
   }
-  // Lines to be spoken: the bundled voice component begins with the tool that speaks and the one that lists the voices.
-  if (!full && !settled && /配音|旁白|台词|对白|朗读|口型|(?:念|读|说)(?:出来|一遍)|开口说话|会说话|voice[ -]?over|text[ -]to[ -]speech|\btts\b|lip[ -]?sync|narrat(?:e|ion|or)|\bdialogue\b/i.test(String(message || '')))
-    for (const item of catalog) if (item.bridged && /^toolbox_voice__voice_(?:generate|voices)$/.test(item.name)) activeNames.add(item.name);
-  // Scans and photos with text: the optional component reads them. Without its tools in the table a model takes it for not installed.
-  if (!full && !settled && /扫描件|扫描版|扫描的|识字|(?:图片|照片|截图)里的(?:文?字|内容)|\bocr\b|\bscann?ed\b|\bscans\b|text (?:in|from) (?:the |a |this |these )?(?:photo|picture|image)/i.test(String(message || '')))
-    for (const item of catalog) if (item.bridged && /^toolbox_scan_text__scan_(?:read|status|text)$/.test(item.name)) activeNames.add(item.name);
   // Load generation and inspection together for reference work, without adding the whole web pack.
   if (!full && !settled && catalog.some(x => !x.bridged && x.name === 'media_generate')
       && /参考图|生图|生成.{0,8}图|画一|banana|veo|generate.{0,18}image|reference image|视频|音频|台词|配音|音效|文生|转台|建模参考|动作参考|K\s*动画|关键帧|media_generate|video|audio|voiceover|sound effect|text.to.speech|turntable|keyfram/i.test(String(message || ''))) {

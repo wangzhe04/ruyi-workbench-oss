@@ -7879,4 +7879,11 @@
   ,"folderWait.emptyFolder": "Use an empty folder"
   ,"folderWait.inCopy": "Working in a new copy: {{folder}}, branch {{branch}}. Nothing is merged back by itself."
   ,"folderWait.inEmpty": "Working in a new folder: {{folder}}"
+  ,"settings.toolbox.words.title": "Words and rules it adds to a conversation"
+  ,"settings.toolbox.words.triggers": "These words call it: {{words}}"
+  ,"settings.toolbox.words.rules": "When its tools are there, the model reads:"
+  ,"settings.toolbox.words.readGranted": "These tools only look and run without asking you: {{tools}}"
+  ,"settings.toolbox.words.readAsks": "It asks to treat these tools as only looking, so that they run without asking you. This is the word of the component. Tick them only if you trust it. A tick goes by the name of the component: it still counts after an update, or when another component with the same name takes its place:"
+  ,"settings.toolbox.words.readRefused": "It asked the same for these tools, and Ruyi does not agree: {{tools}}"
+  ,"settings.toolbox.words.faults": "These places in its registration are wrong, and the whole field is not used: {{fields}}."
 }

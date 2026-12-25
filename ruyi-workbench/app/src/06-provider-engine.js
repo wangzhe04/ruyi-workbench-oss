@@ -2443,6 +2443,24 @@ function buildStableSystemPrompt(provider, model, cwd, tools, identityOnly, conf
   if (psp) lines.push(psp);
   return lines.join('\n');
 }
+// The short rules of the components that take part in this turn, in the order of the registrations. A component brings its
+// own (03d); one that the workbench knows by itself and that brings none has the texts of the prompt pack.
+function componentRuleTexts(offered, config) {
+  // The records of a component are off under protection. Its rules start from them, so they stay away as well.
+  const recordsOn = process.env.RUYI_HYPERLINK !== '0' && (!config?.privacyModeV1 || config.privacyModeV1 === 'off');
+  const pack = getPromptPack(config && config.locale), lang = pack === PROMPT_EN ? ['en', 'zh'] : ['zh', 'en'], out = [];
+  for (const c of enabledToolboxComponents(config || {})) {
+    if (c.kind !== 'mcp') continue;
+    const own = c.words?.rules, builtin = own ? null : ComponentWords.builtin[c.id]?.rules;
+    if (!own && !(builtin && Number.parseInt(c.version, 10) >= builtin.from)) continue;
+    const linked = RuyiHyperLink.takesPart(c), records = recordsOn && linked && offered.has('hyperlink');
+    if (builtin ? !records : linked && !recordsOn) continue;
+    const prefix = sanitizeServerId('toolbox-' + c.id), has = tool => offered.has(bridgedToolFunctionName(prefix, tool));
+    const takesPart = records || [...offered].some(name => name.startsWith(prefix + '__'));
+    for (const rule of own || builtin.texts) if (rule.when ? has(rule.when) : takesPart) out.push(own ? rule[lang[0]] || rule[lang[1]] : pack.capability[rule.key]);
+  }
+  return out;
+}
 // 易变层:能力/桌面规程/搜索/风格/项目/技能/记忆/账本(每回合可能变化,自破 prefix cache)。
 // C1b 时移 user 侧;C1a 仍由 buildProviderSystemPrompt 包装进 system(行为零漂移)。
 // 108b: 末尾新增可选参数 playbookEntries(不动任何既有位置参数,旧调用点与快照夹具原样可用)。
@@ -2472,14 +2490,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   const addState = text => { state.push(text); add('turn', text); };
   add('turn', state[0]);
   const offeredNames = new Set((tools || []).map(t => t && t.function && t.function.name).filter(Boolean));
-  if (offeredNames.has('hyperlink') && process.env.RUYI_HYPERLINK!=='0' &&
-      (!config?.privacyModeV1 || config.privacyModeV1==='off') &&
-      enabledToolboxComponents(config||{}).some(c=>c.kind==='mcp' && c.id==='kimodo' && Number.parseInt(c.version,10)>=2)) {
-    add('rules',getPromptPack(config && config.locale).capability.motionBrief);
-    // An older engine has no planner, and its turns stay as they were.
-    if (offeredNames.has('toolbox_kimodo__motion_plan')) add('rules',getPromptPack(config && config.locale).capability.motionPlan);
-    if (offeredNames.has('toolbox_kimodo__motion_asset_inspect')) add('rules',getPromptPack(config && config.locale).capability.motionAssets);
-  }
+  for (const text of componentRuleTexts(offeredNames, config)) add('rules', text);
   if (offeredNames.has('orchestrate_agents') || offeredNames.has('shell_start')) {
     add('rules', getPromptPack(config && config.locale).toolProtocol.asyncWork);
   }
