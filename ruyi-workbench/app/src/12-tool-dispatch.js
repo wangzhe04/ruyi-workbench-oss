@@ -2705,7 +2705,8 @@ const FILE_TOOL_HANDLERS = {
       const to = await resolveFileToolPath(args.to, ctx);
       // v1.4.6-S3: copy READS `from` (exfil vector if out of bounds) and WRITES `to` — guard each accordingly.
       // 2026-10 走查(R2):围栏先于 stat(同 file_move:不让区外路径的存在性经「拒绝 / not_found」的差别泄给模型)。
-      { const gf = await guardFileToolPath(from, ctx, { tool: 'file_copy', write: false }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
+      const gf = await guardFileToolPath(from, ctx, { tool: 'file_copy', write: false, delivered: true });
+      if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from };
       { const gt = await guardFileToolPath(to, ctx, { tool: 'file_copy', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to }; }
       { const bad = invalidNameFailure(to); if (bad) return bad; }
       const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
@@ -2725,7 +2726,12 @@ const FILE_TOOL_HANDLERS = {
         const jr = await checkpoints.record(jctx.sessionId, jctx.turnSeq, 'file_copy', to, toExists ? 'modify' : 'create', toExists ? toBefore : null, await journalCurrentFileImage(from));
         try {
           await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
-          await FileTextIo.writeFileAtomic(to, file => fsp.copyFile(from, file), { ...FILE_PUT_WHOLE, cleanup: privacyLocalCleanup,
+          // 组件交付的文件(gf.sha256):核对过的是哪个就复制哪个,复制出来的再核对一遍,中间被换掉的不放到位。
+          const put = !gf.sha256 ? file => fsp.copyFile(from, file) : async file => {
+            await fsp.copyFile(gf.absPath, file);
+            if (await RuyiHyperLink.digestOf(file) !== gf.sha256) throw new Error('来源文件刚刚被改动了');
+          };
+          await FileTextIo.writeFileAtomic(to, put, { ...FILE_PUT_WHOLE, cleanup: privacyLocalCleanup,
             io: (paths, write, work) => privacyLocalIo([from, ...(Array.isArray(paths) ? paths : [paths])], write, work) });
         } catch (e) {
           // 只撤这一次记下的那一条:同一回合先前那次复制的检查点(里面是用户的原件)不受牵连。

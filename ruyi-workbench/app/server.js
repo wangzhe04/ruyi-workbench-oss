@@ -27523,6 +27523,15 @@ async function guardFileToolPath(rawPath, ctx, opts) {
     }
   } else realRoots.push(...await Promise.all(roots.map(r => realpathForContainment(r))));
   if (pathWithinAnyRoot(real, realRoots)) return { ok: true, absPath: real };
+  // 只有 file_copy 的来源这样问(opts.delivered):已装组件交付给这个项目的那一个文件,记录里写着它的大小和摘要。
+  // 只许复制出来:直接读、列、搜,组件文件夹里的别的文件,任何写入,都照下面拒。
+  if (!write && opts?.delivered) {
+    const sha256 = await RuyiHyperLink.deliveredFile?.(real, ctx, config);
+    if (sha256) {
+      logEvent({ kind: 'workspace_boundary', tool, op: 'read', decision: 'allow-delivered', pathLen: abs.length });
+      return { ok: true, absPath: real, sha256 };
+    }
+  }
   if (write) {
     logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny', pathLen: abs.length });
     return { ok: false, code: 'not-allowed', error: OUTSIDE_WORKSPACE_WRITE_ERROR };
@@ -42431,6 +42440,7 @@ const HyperLinkReceipts=(()=>{
           old.queue?.lane === item.queue?.lane && old.queue?.ahead === item.queue?.ahead) return old;
       // Only the submission names the operation. A later answer about the same unfinished job does not.
       if (old?.operation && !item.operation) item.operation = old.operation;
+      if (old?.ownJob) item.ownJob = true;   // nor whether it was submitted from this project
       item.created = old?.created || Date.now();
       item.updated = Date.now();
       item = { ...fitting(module, item), ...(digest ? { digest } : {}) };
@@ -48161,6 +48171,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (link) {
       row = { ...compact(module, link, base.run, base.identity), jobId: base.jobId, legacy: !!link.legacy };
       if (toolRow(link.operation)?.role === 'submit') row.operation = link.operation;
+      if (base.ownJob) row.ownJob = true;
       module.finish(row, link, {name,args,id:base.jobId,result,part});
     } else {
       const state = changedFiles || done ? 'invalid' :
@@ -48187,7 +48198,7 @@ Object.assign(RuyiHyperLink, (() => {
       const identity = await studio.identityOf(dir, id), run = short(identity + '/' + id + (part?.suffix || ''));
       if (lost) return await forgotten(module, dir, { schema, identity, profile: module.id, run, jobId: id });
       const queue = queueOf(module, answer), stage = ['running','cancelling'].includes(answer.state) ? stageOf(module, answer, queue) : undefined;
-      const said = readAnswer(module, answer, { schema, identity, profile: module.id, run, jobId: id, ...(spec.role === 'submit' ? { operation: name } : {}) }, {toolRow,name,args,part,stage,queue});
+      const said = readAnswer(module, answer, { schema, identity, profile: module.id, run, jobId: id, ...(spec.role === 'submit' ? { operation: name, ownJob: true } : {}) }, {toolRow,name,args,part,stage,queue});
       const {row,done} = said;
       if (said.wrongScope || row.state === 'unknown') return;
       // Nothing proves that a job failed. It may end a record that is still open, and never one with a delivery. A module
@@ -48665,7 +48676,7 @@ Object.assign(RuyiHyperLink, (() => {
         return kept.reduced && kept.state === row.state ? inFull(row, kept) : kept;
       } catch { return { ...row, recorded: false }; }
     };
-    const base = id => ({ schema, identity: ownerOf(id), profile: module.id, run: runFor(id), jobId: id, ...(submits ? { operation: name } : {}) });
+    const base = id => ({ schema, identity: ownerOf(id), profile: module.id, run: runFor(id), jobId: id, ...(submits ? { operation: name, ownJob: true } : {}) });
     const resume = (id, extra) => { const t = toolRow(statusTool); return { tool: statusTool, id, rlinkWait: 120, ...extra, ...(t.id !== 'id' ? { arguments: { [t.id]: id, rlinkWait: 120 } } : {}) }; };
     // The configuration may change during a long model operation. Recheck
     // both the tool grant and the launch details at every result boundary.
@@ -49447,6 +49458,26 @@ Object.assign(RuyiHyperLink, (() => {
       return !!dir && (await studioOf(module,null).records(dir,jobId)).some(delivered);
     } catch { return false; }
   }
+  // The source of a file_copy: one file that an installed component delivered to this project. The record has to name this
+  // very file, and it still has to be what was delivered. The job has to have been submitted from here (ownJob): anybody who
+  // knows an id can ask for its state, and that writes a record as well. Returns the digest, for a second look at the copy.
+  async function deliveredFile(real, ctx, config) {
+    try {
+      if (!enabled(config) || config.workDataEncryptionV1) return '';
+      const open=access(config,ctx);
+      for (const {module,studio,entry} of open.rows.values()) {
+        const root=entry && studio?.root && await fsp.realpath(studio.root).catch(()=>'');
+        const name=root ? path.relative(root,real).split(path.sep).join('/') : '', id=name.split('/')[1];
+        if (!name || name.startsWith('..') || path.isAbsolute(name) || !module.path(name) || !module.jobId(id)) continue;
+        for (const row of await studio.records(await project(ctx),id)) for (const a of row.ownJob===true && delivered(row) && open.visible(row) && row.artifacts || []) {
+          if (a.path!==name || !digestPattern.test(a.sha256)) continue;
+          const at=await HyperLinkFiles.inStudio(root,name);
+          if (at && at.st.size===a.bytes && (await HyperLinkFiles.digest(at.file,ctx?.signal)).sha256===a.sha256) return a.sha256;
+        }
+      }
+    } catch (error) { if (ctx?.signal?.aborted) throw error; /* otherwise: nothing that this project was given */ }
+    return '';
+  }
   // The records of a project folder that was renamed or moved, for a thread that still names it. Never made new.
   function formerProject(ctx) {
     const home=path.resolve(ctx.projectDir||ctx.workingDir||ctx.session.cwd);
@@ -49504,7 +49535,7 @@ Object.assign(RuyiHyperLink, (() => {
     return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
   return { contract: RuyiHyperLinkModules.contract, call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
-    paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
+    paidTool, programs, leases, declaration, takesPart, made, deliveredFile, digestOf:async file=>(await HyperLinkFiles.digest(file)).sha256, jobId:general.jobId };
 })());
 
 // Motion: the library of takes and everything that is planned from it. Proposals only, nothing here is executed.
@@ -104604,7 +104635,8 @@ const FILE_TOOL_HANDLERS = {
       const to = await resolveFileToolPath(args.to, ctx);
       // v1.4.6-S3: copy READS `from` (exfil vector if out of bounds) and WRITES `to` — guard each accordingly.
       // 2026-10 走查(R2):围栏先于 stat(同 file_move:不让区外路径的存在性经「拒绝 / not_found」的差别泄给模型)。
-      { const gf = await guardFileToolPath(from, ctx, { tool: 'file_copy', write: false }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
+      const gf = await guardFileToolPath(from, ctx, { tool: 'file_copy', write: false, delivered: true });
+      if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from };
       { const gt = await guardFileToolPath(to, ctx, { tool: 'file_copy', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to }; }
       { const bad = invalidNameFailure(to); if (bad) return bad; }
       const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
@@ -104624,7 +104656,12 @@ const FILE_TOOL_HANDLERS = {
         const jr = await checkpoints.record(jctx.sessionId, jctx.turnSeq, 'file_copy', to, toExists ? 'modify' : 'create', toExists ? toBefore : null, await journalCurrentFileImage(from));
         try {
           await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
-          await FileTextIo.writeFileAtomic(to, file => fsp.copyFile(from, file), { ...FILE_PUT_WHOLE, cleanup: privacyLocalCleanup,
+          // 组件交付的文件(gf.sha256):核对过的是哪个就复制哪个,复制出来的再核对一遍,中间被换掉的不放到位。
+          const put = !gf.sha256 ? file => fsp.copyFile(from, file) : async file => {
+            await fsp.copyFile(gf.absPath, file);
+            if (await RuyiHyperLink.digestOf(file) !== gf.sha256) throw new Error('来源文件刚刚被改动了');
+          };
+          await FileTextIo.writeFileAtomic(to, put, { ...FILE_PUT_WHOLE, cleanup: privacyLocalCleanup,
             io: (paths, write, work) => privacyLocalIo([from, ...(Array.isArray(paths) ? paths : [paths])], write, work) });
         } catch (e) {
           // 只撤这一次记下的那一条:同一回合先前那次复制的检查点(里面是用户的原件)不受牵连。
@@ -109270,7 +109307,7 @@ const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        from: { type: 'string', description: '源文件路径(绝对路径,或相对工作区)' },
+        from: { type: 'string', description: '源文件路径(绝对路径,或相对工作区);组件交付给本项目的结果文件也行' },
         to: { type: 'string', description: '目标路径(绝对路径,或相对工作区)' },
         recursive: { type: 'boolean' },
         items: { type: 'array', maxItems: 100, items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } }, required: ['from', 'to'] } },

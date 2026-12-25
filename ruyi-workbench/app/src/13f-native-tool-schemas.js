@@ -468,7 +468,7 @@ const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        from: { type: 'string', description: '源文件路径(绝对路径,或相对工作区)' },
+        from: { type: 'string', description: '源文件路径(绝对路径,或相对工作区);组件交付给本项目的结果文件也行' },
         to: { type: 'string', description: '目标路径(绝对路径,或相对工作区)' },
         recursive: { type: 'boolean' },
         items: { type: 'array', maxItems: 100, items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } }, required: ['from', 'to'] } },
