@@ -474,9 +474,7 @@ test('[L4c] 管家三件读:≥128K 与未知窗口页长不变;小窗口每页�
 // 一次 wait_agents 的信封就能吃掉大半个窗口。控制面(tool_search / tool_load 的目录骨架)刻意保持平口径:骨架被截,模型就
 // 调不对工具(tool_search 的命中条数本就有界);拒绝 / 跳过类的小结果也不在此列。
 test('[L6] 主回合里带真实结果的编码点都传本批窗口(普通工具、代理编排;控制面保持平口径)', () => {
-  const src = fs.readFileSync(path.join(REPO, 'ruyi-workbench/app/src/09-workflow.js'), 'utf8');
-  const turn = functionBlock(src, 'runOpenAiTurn');
-  assert.ok(turn.length > 10000, 'runOpenAiTurn sliced');
+  const turn = require('../lib/turn-source').turnSource();
   // 每条结果都从 settleToolCall 出去,sizes 就是编码的后两个参数(单页上限, 窗口)。
   assert.match(turn, /encodeModelToolResult\(tc\.name, kept, \.\.\.sizes\)/, 'settleToolCall encodes with the sizes it is given');
   const lane = how => {

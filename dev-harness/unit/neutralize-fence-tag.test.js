@@ -104,7 +104,7 @@ ok(typeof neutralizeFenceTag === 'function', '① server.js 导出了 neutralize
     { file: '09-workflow.js', needle: "neutralizeFenceTag(note, 'workbench-plan-approved')" },
   ];
   for (const s of sites) {
-    const src = fs.readFileSync(path.join(app, 'src', s.file), 'utf8');
+    const src = s.file === '09-workflow.js' ? require('../lib/turn-source').turnFiles() : fs.readFileSync(path.join(app, 'src', s.file), 'utf8');
     ok(src.includes(s.needle), '⑦b ' + s.file + ' 调用点已迁移到 neutralizeFenceTag: ' + s.needle);
   }
 

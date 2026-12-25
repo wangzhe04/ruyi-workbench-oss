@@ -11,6 +11,7 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const { loadServerInternals } = require('../lib/server-internals');
 const { releaseEnvironment } = require('../lib/release-checks');
 const { startFakeProvider, textFrames, usageFrame } = require('../lib/fake-openai-provider');
+const { batches } = require('../lib/turn-scripts');
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-tool-batch-'))), work = path.join(root, 'work'), data = path.join(root, 'data');
 for (const dir of [work, data]) fs.mkdirSync(dir);
@@ -46,41 +47,7 @@ function wrong(messages) {
   }
   return '';
 }
-// A small random generator with a seed (mulberry32).
-function dice(seed) {
-  let a = seed >>> 0;
-  const next = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-  const upTo = n => Math.floor(next() * n);
-  return { upTo, one: list => list[upTo(list.length)], chance: p => next() < p };
-}
-const KINDS = {
-  read: die => ['file_read', { path: path.join(work, `f${die.upTo(6)}.txt`) }],
-  missing: die => ['file_read', { path: path.join(work, `none${die.upTo(3)}.txt`) }],
-  list: () => ['file_list', { path: work }],
-  again: () => ['file_write', { path: path.join(work, 'same.txt'), content: 'same' }],
-  cut: () => ['file_read', '{"path": "C:/wor'],
-  unknown: () => ['no_such_tool', {}],
-  todo: () => ['todo_write', { items: [{ content: 'a', status: 'pending' }] }],
-  search: () => ['tool_search', { query: 'read a file' }],
-  open: () => ['tool_open', { names: ['file_read'] }],
-  wrapped: die => ['tool_invoke_read', { name: 'file_read', arguments: { path: path.join(work, `f${die.upTo(6)}.txt`) } }],
-  wrappedTodo: () => ['tool_invoke_read', { name: 'todo_write', arguments: { items: [{ content: 'b', status: 'pending' }] } }],
-  handed: () => ['tool_call', { name: 'file_list', arguments: { path: work } }],
-  nothing: () => ['file_write', 'null'],
-};
-// The script of one case: one to three batches and then an answer, and what happens after the n-th result.
-function draw(seed, interrupts) {
-  const die = dice(seed), ids = die.one(['fresh', 'fresh', 'restart', 'twice', 'none']), looping = die.chance(0.35);
-  const batches = Array.from({ length: 1 + die.upTo(3) }, () => Array.from({ length: 1 + die.upTo(looping ? 8 : 6) }, () => looping && die.chance(0.8) ? 'again' : die.one(Object.keys(KINDS))));
-  const calls = batches.flat().length;
-  let made = 0;
-  const frames = batches.map(batch => batch.map((kind, i) => {
-    const [name, args] = KINDS[kind](die); made++;
-    return { index: i, id: ids === 'fresh' ? 'call_' + made : ids === 'restart' ? 'call_' + i : ids === 'twice' ? 'call_' + (i >> 1) : '', name, args: typeof args === 'string' ? args : JSON.stringify(args) };
-  }));
-  // Not every service streams: some answer in one piece, and then repeated ids reach the loop as they are.
-  return { seed, ids, looping, batches, frames, interrupt: die.one(interrupts), at: 1 + die.upTo(calls), finish: die.one(['length', 'tool_calls']), whole: die.chance(0.4) };
-}
+const { KINDS, draw } = batches(work);   // shared with ../turn-differential.js
 function script(drawn) {
   let step = 0;
   return { next(req) {

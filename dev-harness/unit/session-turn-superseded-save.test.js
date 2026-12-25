@@ -114,7 +114,6 @@ test('[S4] 引擎层:过期回合收尾之后,更新回合的消息与 providerH
 test('[S5] 结构锁:三个引擎的收尾只有一份(10b),每个引擎只有一处调用,被顶替时不派 thread.done', () => {
   // [S4] 在停止即时生效之后,过期回合多半抢在更新回合收尾之前写完(更新回合的收尾存再把正文写对),引擎层行为
   // 测不出「收尾存有没有过闸」;行为由 unit/turn-end.test.js 在三个引擎上钉(含被顶替),这里只钉「没有第二份」。
-  const { functionBlock } = require('../lib/source-slice');
   const SRC = path.resolve(__dirname, '../../ruyi-workbench/app/src');
   const code = file => fs.readFileSync(path.join(SRC, file), 'utf8').split('\n').map(line => line.replace(/\/\/.*$/, '')).join('\n');
   const calls = (name, defined) => fs.readdirSync(SRC).filter(file => file.endsWith('.js')).flatMap(file => Array((code(file).match(new RegExp('(?<!function )\\b' + name + '\\(', 'g')) || []).length).fill(file)).filter(file => file !== defined);
@@ -124,7 +123,7 @@ test('[S5] 结构锁:三个引擎的收尾只有一份(10b),每个引擎只有�
   assert.deepEqual(calls('SessionExecutionHooks\\.endTurn').sort(), ['05-claude-engine.js', '05b-kimi-bridge.js', '09-workflow.js'], '每个引擎交一次数据');
   assert.equal((code('10b-turn-end.js').match(/'thread\.done'/g) || []).length, 1);
   // 09 回合中途的存盘(工具轨迹、计划、强压重试)都带 dropIfTurnSuperseded。
-  const run = functionBlock(fs.readFileSync(path.join(SRC, '09-workflow.js'), 'utf8'), 'runOpenAiTurn');
+  const run = require('../lib/turn-source').turnSource();
   assert.match(run, /const turnSaveOpts = \{[^}]*dropIfTurnSuperseded: true[^}]*executionOwner[^}]*\};/, '工具循环的共享保存选项携带本次 executionOwner');
   const afterStart = run.slice(run.indexOf('const turnSaveOpts'));
   const loop = afterStart.slice(afterStart.indexOf('for (let iter = 0; ; iter++)'));

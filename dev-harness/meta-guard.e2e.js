@@ -110,7 +110,7 @@ const src = readServerSource();
   const claudeRegion = claudeStart >= 0 && claudeEnd > claudeStart ? src.slice(claudeStart, claudeEnd) : '';
   ok(/buildOrchestrateHint\(/.test(claudeRegion), 'E Claude 引擎(runClaudeTurn)注入模板提示 ← 修两引擎不对称的关键');
   ok(/indexSecs\.push\(oh\)/.test(claudeRegion) && /subagentMaxPerTurn/.test(claudeRegion), 'E Claude 侧编排提示走 stdin 索引注入(indexSecs,第35波 P2)且受 subagentMaxPerTurn 开关门控');
-  const openaiRegion = claudeEnd >= 0 ? src.slice(claudeEnd, claudeEnd + 40000) : '';
+  const openaiRegion = require('./lib/turn-source').turnSource();
   ok(/buildOrchestrateHint\(/.test(openaiRegion), 'E Provider 引擎(runOpenAiTurn)也注入模板提示(对称)');
 }
 
@@ -133,7 +133,7 @@ const src = readServerSource();
   const claudeRegion = claudeStart >= 0 && claudeEnd > claudeStart ? src.slice(claudeStart, claudeEnd) : '';
   ok(/buildMissionPromptSection\(session\.mission/.test(claudeRegion), 'F Claude 引擎(runClaudeTurn)注入账本 digest');
   ok(/append-system-prompt/.test(claudeRegion) && /appendMemorySection\(appendSys, misSec/.test(claudeRegion), 'F Claude 侧走 --append-system-prompt 且 fits-or-drop 合并(同记忆契约)');
-  const openaiRegion = claudeEnd >= 0 ? require('./lib/source-slice').functionBlock(src, 'runOpenAiTurn') : '';   // 按函数边界取:固定字数的窗口会随函数变长而够不着
+  const openaiRegion = require('./lib/turn-source').turnSource();   // 整个回合:函数本身和搬出去的几块
   ok(/(buildProviderSystemPrompt|buildVolatileParts)\([^;]*?session\.mission/.test(openaiRegion), 'F Provider 引擎(runOpenAiTurn)也传 session.mission 注入(对称;51d C1b 后走 buildVolatileParts)');
 }
 
