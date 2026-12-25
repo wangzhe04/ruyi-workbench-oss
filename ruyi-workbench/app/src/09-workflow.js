@@ -4227,6 +4227,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           const gateBefore = gate;
           let shared; const hold = {}, stopped = () => Boolean(ctrl?.signal?.aborted);
           const recheckAfterWait = () => {
+            if (isStewardTurn) return;   // 管家的工具不按线程的档判(上面的 gate)
             const now = gateWithLiveMode(tier, tc.name, args);
             if (now === 'block' && !(isProviderPlanMode && planApproved) || now === 'ask' && gateBefore === 'allow')
               throw new Error(`等待期间权限模式变成了 '${effectivePermissionModeNow()}',这次调用没有发出;仍然需要就再调用一次`);
