@@ -298,7 +298,9 @@ test('files that chats name below a former place are found below the present one
 test('a copy that 3.1 made to try its encryption and left behind is shown and can be removed, whatever is in it; a folder with a similar name is not touched', async t => {
   const w = world(t), beside = name => path.join(path.dirname(w.start), name), left = beside('.ruyi-work-data-rehearsal-' + 'c'.repeat(48)), alike = ['.ruyi-work-data-rehearsal-' + 'c'.repeat(47), '.ruyi-work-data-rehearsal-mein', 'x.ruyi-work-data-rehearsal-' + 'c'.repeat(48)].map(beside), old = Date.now() - 24 * HOUR;
   for (const dir of [left, ...alike]) { put(path.join(dir, 'config.json'), '{}', old); put(path.join(dir, 'sessions', 'nur hier.json'), 'only here', old); } fs.utimesSync(left, new Date(old), new Date(old));
-  const me = await w.serve(), rows = (await me.api.oldCopies({ measure: true })).filter(row => /rehearsal/.test(row.path)); assert.deepEqual(rows.map(row => [row.path, row.reason, row.removable, row.usable, row.createdAt]), [[left, 'rehearsal', true, false, new Date(old).toISOString()]]); assert.ok(me.api.known().includes(left), 'the file tools of the model stay out of it');
+  // The disk keeps the time finer than a millisecond, and setting it can end up just below: whole milliseconds are taken as the program takes them.
+  const at = Number(fs.statSync(left, { bigint: true }).mtimeMs); assert.ok(Math.abs(at - old) <= 1);
+  const me = await w.serve(), rows = (await me.api.oldCopies({ measure: true })).filter(row => /rehearsal/.test(row.path)); assert.deepEqual(rows.map(row => [row.path, row.reason, row.removable, row.usable, row.createdAt]), [[left, 'rehearsal', true, false, new Date(at).toISOString()]]); assert.ok(me.api.known().includes(left), 'the file tools of the model stay out of it');
   // A version 3.2 beside this one that still works in it keeps it.
   w.locked.set(path.resolve(left).toLowerCase(), {}); await assert.rejects(me.api.removeOld({ paths: [left] }), code('old_copy_not_removable')); assert.ok(fs.existsSync(path.join(left, 'config.json'))); w.locked.clear();
   assert.deepEqual((await me.api.removeOld({ paths: [left] }, ctx())).removed, [left]); assert.ok(!fs.existsSync(left)); for (const dir of alike) assert.equal(read(path.join(dir, 'config.json')), '{}');
@@ -334,4 +336,67 @@ test('two starts at the same moment after a kill: the move is finished, not pass
 test('a folder that stays in use: the start goes on with the former data, but makes no folder where the data is only missing for the moment', async t => {
   const there = await killedMove(t, 'restored', atRecord); held(there, there.start, Infinity); assert.equal(await there.boot().api.finishAtStart(), null); assert.equal(which(there.start), CURRENT);
   const gone = await killedMove(t, 'generation', between), before = names(gone); held(gone, gone.usual, Infinity); await assert.rejects(gone.boot().api.finishAtStart(), code('move_unfinished')); assert.equal(names(gone), before);
+});
+
+const tidy = w => !fs.readdirSync(path.join(w.user, '.ruyi')).some(name => name.startsWith('data-move'));
+// Another start does all of it while this one waits. ends: it is closed again before this one gets the locks.
+const meanwhile = (w, me, { ends = false } = {}) => { me.beforeOwn = async () => { if (me.other) return; me.other = w.boot(); me.other.result = await me.other.start(); if (ends) me.other.end(); }; return me; };
+
+test('the start that comes second opens nothing, and every copy stays known', async t => {
+  for (const [setup, hit] of [['restored', atRecord], ['restored', between], ['generation', between]]) {
+    const w = await killedMove(t, setup, hit), two = meanwhile(w, w.boot()), at = setup + ' ' + hit.name; await assert.rejects(two.start(), error => ['data_backup.place_changed', 'DATA_ROOT_IN_USE'].includes(error.code));
+    const known = [w.usual, w.usual + '-components', ...(await two.other.api.oldCopies()).map(row => row.path)]; assert.equal(two.other.root, w.usual, at); assert.deepEqual(fs.readdirSync(w.user).filter(name => name !== '.ruyi' && !known.includes(path.join(w.user, name))), [], at + ': not in the list');
+  }
+});
+
+test('a folder of the former product name is not opened instead of data that is being moved', async t => {
+  const older = async () => { const w = await killedMove(t, 'generation', between), old = path.join(w.user, '.win-claude-workbench'); put(path.join(old, 'config.json'), OLD); return { w, me: w.boot({ old }), old }; };
+  { const { w, me } = await older(); meanwhile(w, me); await assert.rejects(me.start(), { code: 'DATA_ROOT_IN_USE' }); assert.equal(me.root, w.usual, 'the other one has finished'); }
+  { const { w, me, old } = await older(); held(w, w.usual, Infinity); await assert.rejects(me.api.finishAtStart(), code('move_unfinished')); assert.deepEqual(fs.readdirSync(old), ['config.json']); }
+  { const { w, me } = await older(); held(w, w.usual, 1); await me.start(); assert.equal(me.root, w.usual); assert.equal(which(me.root), CURRENT); }
+});
+
+test('a start record that cannot be removed for a moment does not lead a second start to the former data', async t => {
+  const w = await killedMove(t, 'restored', atRecord), one = w.boot(); let busy = true; fsp.unlink = async file => { if (busy && file === w.record) { busy = false; throw Object.assign(Error('busy'), { code: 'EBUSY' }); } return real.unlink(file); };
+  try { await one.start(); } finally { restore(); } assert.equal(busy, false); assert.equal(one.root, w.usual); assert.ok(read(w.record) && !tidy(w)); put(path.join(one.root, 'sessions', 'neu.json'), 'written after the move');
+  await assert.rejects(w.boot().start(), { code: 'DATA_ROOT_IN_USE' }); one.end();
+  const next = await w.serve(); assert.equal(next.result.finished, true); assert.equal(next.root, w.usual); assert.equal(read(path.join(next.root, 'sessions', 'neu.json')), 'written after the move'); assert.ok(!read(w.record) && tidy(w)); next.end();
+  // The other way round: an older version works in the former data. Nobody opens the moved data beside it.
+  const x = await killedMove(t, 'restored', atRecord); held(x, x.start, Infinity); const me = x.boot(); assert.equal(await me.api.finishAtStart(), null); assert.equal(me.root, x.start);
+  // The same while a third start holds the usual place for a moment, just when this one asks for that lock alone.
+  let once = true; const beside = x.boot(); beside.beforeOwn = dirs => { if (once && dirs.length === 1 && dirs[0] === x.usual) { once = false; held(x, x.usual, 1); } }; assert.equal(await beside.api.finishAtStart(), null); assert.deepEqual([once, beside.root], [false, x.start]);
+  // Neither of the two is taken at this moment (the other start is between two locks): it is the moved data then, whatever the record says.
+  const y = await killedMove(t, 'restored', atRecord), [journal] = fs.readdirSync(path.join(y.user, '.ruyi')).filter(name => name.startsWith('data-move')); held(y, JSON.parse(read(path.join(y.user, '.ruyi', journal))).data.incoming, Infinity);
+  const last = y.boot(); await last.start(); assert.equal(last.root, y.usual); assert.equal(which(last.root), CURRENT); last.end();
+  // Three starts: another one holds the former folder for a moment only. That is no older version at work.
+  const z = await killedMove(t, 'restored', atRecord), [open] = fs.readdirSync(path.join(z.user, '.ruyi')).filter(name => name.startsWith('data-move')); held(z, JSON.parse(read(path.join(z.user, '.ruyi', open))).data.incoming, Infinity); held(z, z.start, 1);
+  const third = z.boot(); await third.start(); assert.equal(third.root, z.usual, 'a short hold');
+});
+
+test('a move whose data is in its place is not taken back because of what happens in the former folder or to the works', async t => {
+  const changes = { 'chats deleted in the old copy': (w, old) => fs.rmSync(path.join(activeOf(old), 'sessions'), { recursive: true }), 'a note written into the old copy': (w, old) => put(path.join(activeOf(old), 'memory', 'global', 'note.md'), 'by a tool that still names it'), 'the works deleted': w => fs.rmSync(w.usual + '-components', { recursive: true }) };
+  for (const setup of ['restored', 'generation']) for (const [what, change] of Object.entries(changes)) {
+    // The disk is full at the very end: the list cannot be written, so the journal stays. Then a day of work.
+    const w = await killedMove(t, setup, between), one = w.boot(), at = setup + ', ' + what; fsp.open = async (file, ...rest) => { if (/data-old-copies/.test(String(file))) throw Object.assign(Error('full'), { code: 'ENOSPC' }); return real.open(file, ...rest); };
+    try { await one.start(); } finally { restore(); } assert.ok(!tidy(w) && !read(w.record), at); assert.equal(one.root, w.usual); put(path.join(one.root, 'sessions', 'day.json'), 'a day of work'); one.end();
+    const old = w.away ? w.start : path.join(w.user, fs.readdirSync(w.user).find(name => /-old-[\d-]+$/.test(name))); change(w, old);
+    const next = await w.serve(); assert.equal(next.result.finished, true, at); assert.equal(next.root, w.usual, at); assert.equal(read(path.join(next.root, 'sessions', 'day.json')), 'a day of work', at); assert.equal(read(path.join(next.root, 'sessions', 'chat.json')), 'chat', at); assert.ok(tidy(w), at);
+    if (/note/.test(what)) { const row = (await next.api.oldCopies({ measure: true })).find(item => item.path === old); assert.deepEqual([row.removable, row.why], [false, 'only'], at); } next.end();
+  }
+});
+
+test('looking again ends after three seconds, also when one look is slow or the clock is set back', async t => {
+  for (const [step, most] of [[1000, 6], [-HOUR, 25]]) { const w = await killedMove(t, 'restored', atRecord), me = w.boot(); let clock = Date.now(), looks = 0; held(w, w.start, Infinity); w.now = () => clock; me.beforeOwn = async () => { looks++; clock += step; }; await me.api.finishAtStart(); assert.ok(looks > 1 && looks <= most, step + ' ms: ' + looks); }
+});
+
+test('a move that another start has ended before this one has the locks is not ended once more', async t => {
+  const w = await killedMove(t, 'generation', between); for (const name of fs.readdirSync(w.user)) if (/incoming-[a-f0-9]{8}$/.test(name)) fs.rmSync(path.join(w.user, name), { recursive: true });
+  const two = meanwhile(w, w.boot(), { ends: true }); assert.equal(await two.start(), null); assert.deepEqual(two.other.result, { cancelled: true }); assert.equal(two.api.notice(), null); assert.equal(which(two.root), CURRENT);
+});
+
+test('a data folder on a drive that is away: the start ends instead of looking for the folder above the drive for ever', { skip: !win }, () => {
+  const root = [...'QYZXWVUTSRPONMLKJI'].map(letter => letter + ':\\').find(dir => !fs.existsSync(dir)) + 'ruyi', home = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ruyi 搬家-'));
+  const script = `const { DataHome } = require(process.argv[1]).loadDataBackup(['DataHome']), root = process.argv[2];
+    DataHome.create({ home: process.argv[3], now: Date.now, dataRoot: () => root, usual: () => root, legacy: () => false, works: () => root + '-components', own: async () => null, preference: { inspect: async () => ({ present: false }) } }).finishAtStart().then(result => console.log('ended', result));`;
+  try { const out = require('node:child_process').spawnSync(process.execPath, ['--max-old-space-size=300', '-e', script, path.join(__dirname, '../lib/data-backup-modules.js'), root, home], { encoding: 'utf8', timeout: 20000, windowsHide: true }); assert.equal(out.stdout.trim(), 'ended null', String(out.error?.code || '') + out.stderr.slice(-300)); } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

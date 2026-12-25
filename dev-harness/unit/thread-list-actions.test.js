@@ -51,7 +51,7 @@ async function open({ rows = [], sessions = rows.map(item => session(item.sessio
   drawer = { setOnClosed: run => { closed = run; }, mountMode: () => mount, setMount: next => { mount = next; }, currentSessionId: () => shown, isOpen: () => Boolean(shown), openThread: id => { shown = id; }, closeDrawer: () => { shown = ''; }, refreshOnce: async () => {} };
   document.documentElement.setAttribute('data-shell-mode', lens);
   const { createStewardBoard } = await page.load('steward-board.js'), { api } = await page.load('net.js');
-  board = createStewardBoard({ api, state, t, drawer, isStewardMode: () => document.documentElement.getAttribute('data-shell-mode') === 'steward', openSession: async id => { sent.push('open ' + id); } });
+  board = createStewardBoard({ api, state, t, drawer, searchState: () => server.search || null, isStewardMode: () => document.documentElement.getAttribute('data-shell-mode') === 'steward', openSession: async id => { sent.push('open ' + id); } });
   board.bindStewardBoard();
   await page.wait(30);
 }
@@ -79,25 +79,48 @@ test('cleaning up history keeps the thread in the column, the one of the workben
   assert.ok(rowOf('column'));
 });
 
-test('a search opens the groups and tasks that have hits, and leaves their usual state alone', async () => {
+test('a search shows one row per thread in groups of its own, and leaves the usual list alone', async () => {
   await open({ rows: [row('today'), row('lease', { title: 'Lease contract', updatedAt: old(4) }), row('letter', { title: 'Lease letter', missionId: 'flat', missionTitle: 'Flat', threadCount: 2, updatedAt: old(5) }), row('photos', { title: 'Photos', missionId: 'flat', missionTitle: 'Flat', threadCount: 2, updatedAt: old(5) })] });
-  const heading = () => rail('[data-group="earlier"] .rail-gh-toggle');
+  const heading = key => rail(`[data-group="${key}"] .rail-gh-toggle`);
   assert.equal(seen(rowOf('lease')), false, 'without a search older threads are folded away');
   search('lease');
   assert.equal(rowOf('today'), null);
-  assert.equal(seen(rowOf('lease')), true);
-  assert.equal(heading().getAttribute('aria-expanded'), 'true');
-  assert.ok(rail('.rail-threads[data-mission-id="flat"]').classList.contains('is-open'), 'the task that holds a hit shows its threads');
-  rail('li.rail-task .rail-chev').click(); heading().click();
+  assert.equal(rail('[data-group="earlier"]'), null, 'the groups by state give way');
+  assert.equal(seen(rowOf('lease')), true); assert.equal(heading('searchWords').getAttribute('aria-expanded'), 'true');
+  assert.match(rowOf('letter').textContent, /Task: Flat/, 'a thread of a task with several threads stands alone and names its task');
+  assert.equal(rail('li.rail-task'), null);
+  heading('searchWords').click();
   assert.equal(seen(rowOf('lease')), false, 'closing by hand still works');
-  assert.equal(rail('.rail-threads[data-mission-id="flat"]').classList.contains('is-open'), false);
   search('leas');
   assert.equal(seen(rowOf('lease')), true, 'another word starts anew');
   search('');
   assert.equal(seen(rowOf('lease')), false, 'the usual state is back');
-  heading().click();
+  heading('earlier').click();
   assert.equal(seen(rowOf('lease')), true);
   assert.equal(rail('.rail-threads[data-mission-id="flat"]').classList.contains('is-open'), false);
+});
+
+test('two groups: the literal hits first, untouched when the related ones arrive, each group with its own line', async () => {
+  const ids = ['w1', 'w2', 'n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'half'];
+  await open({ rows: ids.map((id, n) => row(id, { title: 'thread ' + id, updatedAt: old(n + 1) })) });
+  const hit = (id, match, snippet, extra = {}) => ({ id, match, snippet, ...extra }), group = key => rail(`[data-group="${key}"]`), listed = key => [...group(key).querySelectorAll('li.steward-board-thread')].map(item => item.dataset.sessionId);
+  const long = 'x'.repeat(60) + ' green lamp stands here', words = [hit('w2', 'words', long, { reference: { snippetStart: 0, matchStart: 61 } }), hit('w1', 'words', 'a green lamp')], coverage = { complete: true, sessions: 9, indexedSessions: 9, pendingSessions: 0 };
+  server.search = { query: 'green lamp', results: words, total: 2, coverage, related: { state: 'asking', results: [] } };
+  search('green lamp');
+  assert.deepEqual(listed('searchWords'), ['w2', 'w1'], 'in the order of the server'); assert.match(rowOf('w2').textContent, /…x+ green lamp stands here/);
+  assert.match(group('searchRelated').textContent, /Searching by meaning/);
+  const kept = rowOf('w1'), title = kept.querySelector('.steward-board-thread-title'); title.focus();
+  server.search = { ...server.search, some: [hit('half', 'some', 'a green chair')], related: { state: 'ready', count: { prepared: 9, sessions: 9 }, results: ['n1', 'w1', 'n2', 'n3', 'n4', 'n5', 'n6'].map(id => hit(id, 'related', 'near ' + id)) } };
+  board.renderRail();
+  assert.equal(rowOf('w1'), kept, 'the rows of the first group are the same nodes'); assert.equal(document.activeElement, title);
+  assert.deepEqual(listed('searchWords'), ['w2', 'w1']); assert.deepEqual(listed('searchRelated'), ['n1', 'half', 'n2', 'n3', 'n4']);
+  assert.match(group('searchRelated').textContent, /It may not contain the answer/); assert.match(rowOf('half').textContent, /Some of the words/); assert.doesNotMatch(rowOf('n1').textContent, /Some of the words/);
+  group('searchRelated').querySelector('.rail-search-more').click();
+  assert.deepEqual(listed('searchRelated'), ['n1', 'half', 'n2', 'n3', 'n4', 'n5', 'n6']); assert.equal(group('searchRelated').querySelector('.rail-search-more'), null);
+  rowOf('n1').querySelector('.steward-board-thread-title').click(); assert.ok(sent.includes('open n1'));
+  server.search = { query: 'nothing', results: [], total: 0, coverage: { ...coverage, complete: false, pendingSessions: 3 }, related: { state: 'loading', results: [] } };
+  search('nothing'); assert.match(group('searchWords').textContent, /Nothing yet\. 3 threads/); assert.match(group('searchRelated').textContent, /model .* is loading/);
+  server.search = { ...server.search, coverage }; board.renderRail(); assert.match(group('searchWords').textContent, /No thread contains these words/);
 });
 
 test('"+ Thread" in the workbench does something: the empty list opens a thread, a menu hands the task to the steward', async () => {

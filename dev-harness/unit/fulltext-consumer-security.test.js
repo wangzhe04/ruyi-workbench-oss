@@ -155,6 +155,13 @@ test('consumer search tolerates actual index retirement after epoch observation 
 f.context.createSessionFullTextSource=()=>{const source=original();return{...source,epoch:async sid=>{const epoch=await source.epoch(sid);if(armed&&++calls===2){armed=false;await vm.runInContext('sessionFullTextOwner',f.context).invalidate(sid);}return epoch;}};};
 await f.put('Retired',[row('old retirement needle')]);assert.equal((await f.ui('retirement needle')).results.length,1);armed=true;calls=0;const value=await f.ui('retirement needle');assert.equal(armed,false);assert.equal(value.results.length,0);assert.equal(value.coverage.pendingSessions,1);});
 test('disabled body search remains explicit metadata-only without building or reading old body index',async t=>{const f=await fx(t);await f.put('Disabled',[row('body-only-needle')],{head:{title:'metadata title needle'}});f.changeConfig({sessionSearchIndexV1:false});const value=await f.model('metadata title');assert.equal(value.results.length,1);assert.equal(value.scope.mode,'metadata_only');assert.equal(value.scope.fullText,false);assert.equal((await f.model('body-only-needle')).results.length,0);await assert.rejects(()=>fs.stat(p.join(f.sessions,'_fulltext-index-v1')),error=>error.code==='ENOENT');});
+test('without the index the latest request of a thread is searched too, and only then',async t=>{
+  const f=await fx(t),request={text:'please order the brass lamp',at:'2026-01-02T00:00:00.000Z'};
+  await f.put('Asked',[row('something else')],{head:{title:'old name',recentUserRequest:request}});await f.put('Other',[row('x')],{head:{title:'other name',recentUserRequest:{...request,text:'nothing'}}});
+  f.changeConfig({sessionSearchIndexV1:false});const off=await f.ui('brass lamp');assert.deepEqual(Array.from(off.results,one=>one.id),['Asked']);assert.match(off.results[0].snippet,/brass lamp/);
+  const name=await f.ui('old name');assert.equal(name.results[0].recentUserRequest,undefined,'it goes out only when the words stand in it');
+  f.changeConfig({sessionSearchIndexV1:true});assert.equal((await f.ui('brass lamp')).results.length,0,'with the index the messages themselves are searched');
+});
 test('user pause keeps verified shards searchable and resuming admits missing sources',async t=>{
   const f=await fx(t);
   await f.put('Ready',[row('ReadyBodyNeedle')]);
@@ -225,8 +232,8 @@ test('background progress between preview and continuation is visible without ch
   const f=await fx(t);
   await f.put('First',[row('interleaved needle')]);
   let held=0;
-  const bind=f.hooks.bindSessions;
-  f.hooks.bindSessions=destination=>{
+  const bind=f.hooks.bind;
+  f.hooks.bind=destination=>{
     const index=bind(destination);
     return {...index,beginRead:async options=>{
       const release=await index.beginRead(options);

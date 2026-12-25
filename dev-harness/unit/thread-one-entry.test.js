@@ -118,6 +118,30 @@ test('while words wait for their place, a page that goes takes them along', asyn
 });
 
 // Kimi Code 的计划、提问与表单只认「选了哪一项、填了什么」。修前打的整句话被当成回答递过去:计划被取消,话哪儿也没留下,页面却说递到了。
+test('an answer picked in the question window goes out once, and only what a person typed counts as typed', () => {
+  const options = [{ id: 'option_1', label: 'Blue' }, { id: 'option_2', label: 'Green ' }], one = { id: 'q', question: 'Which colour?', answerMode: 'single', allowOther: true, options };
+  // The shape of the page (interaction-prompts collectAnswers): the picks by id, and once more by name for older versions.
+  const said = (ids, otherText = '', question = one) => {
+    const names = ids.map(id => options.find(option => option.id === id).label), got = s.normalizeQuestionAnswer({ answers: [{ questionId: 'q', selectedOptionIds: ids, otherText, answer: [...names, ...(otherText ? [otherText] : [])] }] }, [question]);
+    return [got.content, got.answers[0].otherText, got.answers[0].selectedOptionIds];
+  };
+  assert.deepEqual(said(['option_1']), ['Which colour?: Blue', '', ['option_1']]);
+  assert.deepEqual(said(['option_2']), ['Which colour?: Green ', '', ['option_2']]);
+  assert.deepEqual(said(['option_1', 'option_2'], '', { ...one, answerMode: 'multiple' }), ['Which colour?: Blue, Green ', '', ['option_1', 'option_2']]);
+  assert.deepEqual(said(['option_1'], 'and a little red', { ...one, answerMode: 'multiple' }), ['Which colour?: Blue, and a little red', 'and a little red', ['option_1']]);
+  assert.deepEqual(said([], 'red'), ['Which colour?: red', 'red', []]);
+  assert.equal(said([], 'Blue')[0], 'Which colour?: Blue', 'typed what is also on the list');
+  // Names that are the number of another option, and two options of the same name.
+  const copies = { ...one, question: 'How many copies?', options: [{ id: '1', label: '2' }, { id: '2', label: '3' }, { id: '3', label: '2' }] };
+  const shaped = (row, question = copies) => { const got = s.normalizeQuestionAnswer({ answers: [{ questionId: 'q', selectedOptionIds: [], otherText: '', ...row }] }, [question]); return [got.answers[0].answer, got.answers[0].selectedOptionIds, got.answers[0].otherText]; };
+  assert.deepEqual(shaped({ selectedOptionIds: ['1'], answer: ['2'] }), [['2'], ['1'], '']);
+  assert.deepEqual(shaped({ selectedOptionIds: ['3'], answer: ['2'] }), [['2'], ['3'], '']);
+  assert.deepEqual(shaped({ answer: ['3'] }), [['3'], ['2'], ''], 'an older page sends only the name: the name counts before a number');
+  assert.deepEqual(shaped({ otherText: '2', answer: ['2'] }), [['2'], [], '2'], 'own words stay own words');
+  assert.deepEqual(shaped({ selectedOptionIds: ['2'], answer: ['3', 'and one for me'] }), [['3', 'and one for me'], ['2'], 'and one for me'], 'own words that only stand in the old place are not lost');
+  assert.equal(s.normalizeQuestionAnswer({ answers: [{ questionId: 'q', answer: ['Blue'] }] }, [one]).content, 'Which colour?: Blue', 'an older page sends only the name');
+});
+
 test('words typed while Kimi waits at its card: an exact choice counts, everything else stays with the person, and no word approves a plan', async () => {
   const { id } = await s.openThread({ by: 'user', title: 'Kimi', cwd: WORK }), session = await s.loadSession(id), wait = ms => new Promise(go => setTimeout(go, ms));
   const reg = { kind: 'kimi-acp', state: 'running', steerQueue: [], acceptingSteer: true, onEvent() {}, session };

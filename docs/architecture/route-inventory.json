@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-24T23:17:02.484Z",
+  "generatedAt": "2026-12-25T05:42:57.006Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -2210,6 +2210,7 @@
         "dev-harness\\steward-stop-receipts.browser.e2e.js",
         "dev-harness\\steward-visible-thread.browser.e2e.js",
         "dev-harness\\thread-arbiter.e2e.js",
+        "dev-harness\\turn-drawn-once.browser.e2e.js",
         "dev-harness\\turn-stop-supersede.e2e.js",
         "dev-harness\\unit\\composer-session-races.test.js",
         "dev-harness\\unit\\foreign-turn-composer.test.js",
@@ -3170,6 +3171,7 @@
         "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\tool-audit-r2-steward.e2e.js",
+        "dev-harness\\turn-drawn-once.browser.e2e.js",
         "dev-harness\\turn-undo.browser.e2e.js",
         "dev-harness\\unit\\data-switch-message-box.test.js"
       ]
@@ -4717,6 +4719,7 @@
         "dev-harness\\tool-result-bounds.e2e.js",
         "dev-harness\\tool-result-render.browser.e2e.js",
         "dev-harness\\tools-v3.e2e.js",
+        "dev-harness\\turn-drawn-once.browser.e2e.js",
         "dev-harness\\turn-stop-supersede.e2e.js",
         "dev-harness\\turn-undo.browser.e2e.js",
         "dev-harness\\ui-misc-wave1.browser.e2e.js",
@@ -4733,7 +4736,6 @@
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
-        "dev-harness\\unit\\semantic-gemma2-consumers.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\steer-attachments.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
@@ -4771,6 +4773,7 @@
       "domain": "session",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\one-workbench-frame.browser.e2e.js",
         "dev-harness\\rail-session-search.browser.e2e.js",
         "dev-harness\\semantic-unavailable-fallback.e2e.js",
         "dev-harness\\session-id-path-guard.e2e.js",
@@ -4779,8 +4782,7 @@
         "dev-harness\\steward-runner.e2e.js",
         "dev-harness\\store-walkthrough-w1.e2e.js",
         "dev-harness\\unit\\fulltext-budget.test.js",
-        "dev-harness\\unit\\fulltext-consumer-entry.test.js",
-        "dev-harness\\unit\\semantic-gemma2-consumers.test.js"
+        "dev-harness\\unit\\fulltext-consumer-entry.test.js"
       ]
     },
     {
@@ -5087,6 +5089,7 @@
         "dev-harness\\tool-result-bounds.e2e.js",
         "dev-harness\\tool-result-render.browser.e2e.js",
         "dev-harness\\tools-v3.e2e.js",
+        "dev-harness\\turn-drawn-once.browser.e2e.js",
         "dev-harness\\turn-stop-supersede.e2e.js",
         "dev-harness\\turn-undo.browser.e2e.js",
         "dev-harness\\ui-misc-wave1.browser.e2e.js",
@@ -5103,7 +5106,6 @@
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
-        "dev-harness\\unit\\semantic-gemma2-consumers.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\steer-attachments.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
@@ -5275,6 +5277,7 @@
         "dev-harness\\observation-recall-replay.e2e.js",
         "dev-harness\\observation-recall-snapshot-cap.e2e.js",
         "dev-harness\\observation-recall.e2e.js",
+        "dev-harness\\one-workbench-frame.browser.e2e.js",
         "dev-harness\\perf.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
         "dev-harness\\plan-mode.e2e.js",
@@ -5377,6 +5380,7 @@
         "dev-harness\\tool-audit-r2-meta.e2e.js",
         "dev-harness\\tool-result-bounds.e2e.js",
         "dev-harness\\tool-result-render.browser.e2e.js",
+        "dev-harness\\turn-drawn-once.browser.e2e.js",
         "dev-harness\\turn-stop-supersede.e2e.js",
         "dev-harness\\turn-undo.browser.e2e.js",
         "dev-harness\\ui-polish.browser.e2e.js",
@@ -5388,7 +5392,6 @@
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
-        "dev-harness\\unit\\semantic-gemma2-consumers.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
         "dev-harness\\unit\\steward-talk-kept.test.js",
@@ -5895,6 +5898,7 @@
         "dev-harness\\steward-viewing-gate.e2e.js",
         "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
+        "dev-harness\\turn-drawn-once.browser.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
         "dev-harness\\unit\\steward-quick-replies.test.js",
@@ -6853,6 +6857,7 @@
         "dev-harness\\steward-viewing-gate.e2e.js",
         "dev-harness\\surface-hardening-w2.e2e.js",
         "dev-harness\\thread-switch-race.browser.e2e.js",
+        "dev-harness\\turn-drawn-once.browser.e2e.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\shutdown-active-turns.test.js"

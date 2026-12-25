@@ -58,6 +58,20 @@ test('the settings page says all of it in both languages, and the wait for an up
     if (locale === 'zh-CN') assert.doesNotMatch(lines[1], /。 /);
   }
 });
+test('a component that does not run says why in words, and keeps the words of the machine apart', async () => {
+  const { componentFailure } = await import(require('node:url').pathToFileURL(path.join(__dirname, '../../ruyi-workbench/app/public/js/component-rules.js')).href);
+  // Every reason the server can write (04f) has a sentence of its own.
+  const written = [...read('04f-toolbox-services.js').matchAll(/'(no-free-port|port-taken|health-timeout|exit |spawn: )'/g)].map(m => m[1]);
+  assert.equal(new Set(written).size, 5);
+  for (const locale of ['zh-CN', 'en-US']) {
+    const table = JSON.parse(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/locales', locale + '.json'), 'utf8')), t = key => { assert.equal(typeof table[key], 'string', key); return table[key]; };
+    const said = ['no-free-port', 'port-taken', 'health-timeout', 'exit 1', 'spawn: python ENOENT'].map(error => componentFailure({ error, stderrTail: 'Traceback' }, t));
+    assert.equal(new Set(said.map(one => one.text)).size, 5);
+    for (const one of said) { assert.doesNotMatch(one.text, /-port|timeout|exit \d|spawn|Traceback/); assert.match(one.detail, /\nTraceback$/); }
+    assert.equal(componentFailure({ error: 'exit SIGKILL' }, t).text, said[3].text);
+  }
+  assert.equal(componentFailure({ state: 'running' }, () => ''), null);
+});
 test('a recognizer that was published before the statement existed is known by its files, and by nothing less', () => {
   let read0 = 0; const os = require('node:os'), crypto = require('node:crypto'), sha = b => crypto.createHash('sha256').update(b).digest('hex');
   const Published = vm.runInNewContext(constBlock(read('03c-component-rules.js'), 'ComponentRules') + '\n' + constBlock(read('03c-component-rules.js'), 'PublishedComponents') + '\nPublishedComponents', { require: name => name === 'fs' ? { ...fs, readFileSync: (...args) => { read0++; return fs.readFileSync(...args); } } : require(name), process, Buffer });

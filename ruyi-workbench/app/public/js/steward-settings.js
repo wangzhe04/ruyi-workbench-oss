@@ -29,8 +29,7 @@ export { STEWARD_TOOL_LABEL_KEYS };
 // 117n-M1②：错误信封解包不再自己写一份弱化版（漏了 error instanceof Error 分支，api() 抛出的
 // 原始 Error 会退化成「[object Object]」那一类）——改成引用 steward-conversation.js 的权威实现，
 // 它正确调用 net.js 的 apiErrorInfo 解结构化信封。
-import { stewardErrorText } from './steward-conversation.js';
-import { stewardPlainReason } from './steward-conversation.js';   // 内部代号不填进给用户看的句子
+import { stewardReason } from './steward-conversation.js';   // 原因先按码说，内部代号不填进给用户看的句子
 // 117 波 F5a：头部两枚常驻控件的字形全部取自 icons.js 的 ICONS 表（本模块零 SVG 路径常量）。
 // permissionIconName 是【纯派生】（档位名 → 盾内字形名），不是第二份四档表 —— 四档的唯一判据
 // 仍然是 steward-chips.js 的 STEWARD_PERMISSION_MODES，本文件一个档位名字面量都没有。
@@ -186,19 +185,19 @@ export function createStewardSettingsDomain({
   }
   // 117n-M1②：稳定信封 → 人话不再自己写弱化版（原来的本地 errorText 少了 error instanceof Error
   // 分支——api() 抛出的原始 Error 会退化成「[object Object]」那一类）。直接引用
-  // steward-conversation.js 的权威实现 stewardErrorText（正确调用 net.js 的 apiErrorInfo 解结构化
+  // steward-conversation.js 的权威实现 stewardReason（先按码；正确调用 net.js 的 apiErrorInfo 解结构化
   // 信封），两处（这里与对话流）从此是同一条纪律的同一份实现，不是「同一条纪律的两份抄本」。
 
   async function call(pathname, options) {
     try {
       const response = await api(pathname, options);
       if (response && response.ok === false) {
-        problem(t('settings.steward.failed', { error: stewardPlainReason(stewardErrorText(response.error) || stewardErrorText(response), t) }));
+        problem(t('settings.steward.failed', { error: stewardReason(response, t) }));
         return null;
       }
       return response;
     } catch (error) {
-      problem(t('settings.steward.failed', { error: stewardPlainReason(stewardErrorText(error), t) }));
+      problem(t('settings.steward.failed', { error: stewardReason(error, t) }));
       return null;
     }
   }
@@ -1296,7 +1295,7 @@ export function createStewardSettingsDomain({
     }
     return body;
   }
-  const scheduleErrorReason = response => { const info = apiErrorInfo(response?.error || response); return scheduleRefusal(info.code, t) || (/^(?:api\.(?:request_failed|internal_error)$|privacy\.|credential)/.test(info.code) ? apiErrorWords(response?.error || response, t) : apiErrorSentence(info, t)) || stewardPlainReason(stewardErrorText(response?.error || response), t); };
+  const scheduleErrorReason = response => { const info = apiErrorInfo(response?.error || response); return scheduleRefusal(info.code, t) || (/^(?:api\.(?:request_failed|internal_error)$|privacy\.|credential)/.test(info.code) ? apiErrorWords(response?.error || response, t) : apiErrorSentence(info, t)) || stewardReason(response?.error || response, t); };
   function scheduleFormIncomplete(body) {
     const gap = scheduleFormGap(body);
     if (gap) scheduleFormError(t('settings.steward.schedule.form.failed', { reason: t(gap) }));
@@ -1642,8 +1641,8 @@ export function createStewardSettingsDomain({
     onlyBarRef = { tab, target, bar };
     paintOnlyBar(tab, target, bar);
   }
-  function openPanel(section) {
-    if (section === 'providers') { openSettingsTab('providers'); return ''; }   // 管家对话里的「改密钥」：直接去服务商那一页
+  function openPanel(section, providerId = '') {
+    if (section === 'providers') { openSettingsTab('providers', providerId); return ''; }   // 管家对话里的「改密钥」：直接到不认密钥的那一家
     openSettingsTab(STEWARD_SETTINGS_TAB);
     fillStewardSettings();
     const loads = [refreshRunState()];

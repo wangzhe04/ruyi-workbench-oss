@@ -4,6 +4,8 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 // 对一条线程说话,两个视角同一个入口、同一份草稿(155 §3.2 第 4 条)。真浏览器;服务端那一半在 thread-say.e2e.js。
 //   D 草稿:工作台里写了一半、带了附件,管家右栏打开同一条线程就接着写;反过来也一样;别的线程各是各的;刷新还在。
 //   C 右栏发话:空闲、在跑都能带附件;没有递进去时说清原因,话和附件都还在框里。
+//   G 右栏的卡旧了:那道题、那个动作在别处已经了结。说的是页面的语言(中文、英文各一遍),那一句不留在下一道题底下。
+//   K 右栏里用键盘答:卡片走了,焦点到下一道题上,没有下一道就到说话的框里(框里有旧草稿时到标题上),不掉回页面开头。
 //   W 工作台的快照旧了也不会错:它其实在跑 → 话变成插话,没有回合被顶掉;它在等批准 → 话和附件回到框里;它在等回答 → 题摆在这一页上了才是回答,没摆出来的不算。
 // 判定行:`THREAD SAY BROWSER E2E: ALL PASS`。
 const fs = require('fs'), path = require('path');
@@ -16,9 +18,13 @@ const { ok } = runner;
   let p = null;
   try {
     p = await startTwoViews({ ok, prefix: 'ruyi-thread-say-', follow: false,
-      // 「两格的表」:一道五选一,一格写字。
+      // 「两格的表」:一道五选一,一格写字。「连着问」:答完一道再问一道。
       provider(c) {
-        const asked = [...c.messages].reverse().find(m => m.role === 'user');
+        const asked = [...c.messages].reverse().find(m => m.role === 'user'), answered = c.messages.slice(c.messages.lastIndexOf(asked)).filter(m => m.role === 'tool').length;
+        if (JSON.stringify(asked?.content || '').includes('连着问') && answered < 2) {
+          c.toolCall('request_user_input', { questions: [{ id: 'q' + answered, header: '第' + (answered + 1) + '道', question: ['先走哪条?', '再走哪条?'][answered], answerMode: 'single', options: ['东', '西'].map(n => ({ id: n, label: '往' + n })), allowOther: true }] }, 'call_row_' + answered);
+          return true;
+        }
         if (!JSON.stringify(asked?.content || '').includes('两格的表') || c.messages.slice(c.messages.lastIndexOf(asked)).some(m => m.role === 'tool')) return false;
         c.toolCall('request_user_input', { questions: [{ id: 'where', header: '发到哪里', question: '发到哪个环境?', answerMode: 'single', allowOther: false, options: ['一', '二', '三', '四', '五'].map(n => ({ id: 'env' + n, label: '环境' + n })) }, { id: 'day', header: '哪一天', question: '哪一天发布?', answerMode: 'text' }] }, 'call_form');
         return true;
@@ -151,6 +157,40 @@ const { ok } = runner;
     ok(Boolean(told) && await ev(`document.querySelector('.ask-modal textarea.ask-text-input:not(.ask-other-input)').value === '明天'`) && (await read(a.id)).relay?.channel === 'answer', `F3 值不行:说清哪一格、要什么,窗口与字都在,题还等着(got ${q([told, await toasts()])})`);
     await ev(`${submit}.click(), true`); await channel(a.id, 'turn');
     const got = q((await read(a.id)).session.messages.at(-1)); ok(got.includes('环境四') && got.includes('明天'), `F4 在窗口里答的两格都到了(got ${got.slice(0, 300)})`);
+    /* ── G 右栏的卡旧了:在别处已经了结 ── */
+    const askNote = () => ev(`({ note: document.getElementById('stewardDrawerNote').textContent.trim(), card: document.getElementById('stewardDrawerAsk').hidden ? '' : document.getElementById('stewardDrawerAskText').textContent.trim() })`);
+    const hold = () => ev(`(window.__sent = window.fetch, window.fetch = (u, o) => String(u).includes('/api/interventions') ? new Promise(() => {}) : window.__sent(u, o), true)`), free = () => ev('(window.fetch = window.__sent, true)');
+    const pressOption = async kind => { await until(`document.querySelector('#stewardDrawerAskOptions [data-reply-kind="${kind}"]') ? 1 : null`); await sleep(700); await p.closeDialogs(); await ev(`([...document.querySelectorAll('#stewardDrawerAskOptions [data-reply-kind="${kind}"]')].at(-1).focus(), true)`); await fx.enter(); };
+    for (const lang of ['zh-CN', 'en-US']) {
+      const words = await ev(`fetch('/locales/${lang}.json').then(r => r.json())`), raw = /no longer pending|unknown or expired/;
+      const right = said => (lang === 'zh-CN' ? /[\u4e00-\u9fff]/.test(said) : said && !/[\u4e00-\u9fff]/.test(said)) && !raw.test(said);
+      await ev(`import('/js/i18n.js').then(m => m.setLocale('${lang}')).then(() => true)`);
+      await elsewhere(a, '问我一件事'); await channel(a.id, 'answer'); await bench(a); await column(a); await until(`document.querySelector('#stewardDrawerAskOptions [data-reply-kind="question"]') ? 1 : null`);
+      await hold(); await p.answer(a); await channel(a.id, 'turn'); await pressOption('question');
+      let told = await eventually(async () => { const at = await askNote(); return at.note ? at : null; }, 100);
+      ok(told && told.card && right(told.note) && told.note.includes(words['stewardShell.chat.errHandled']), `G1 ${lang} 题在别处答过了:用页面的语言说(got ${q(told)})`);
+      await free(); await elsewhere(a, '要批准'); await channel(a.id, 'permission');
+      const next = await eventually(async () => { const at = await askNote(); return at.card.includes('asked.txt') ? at : null; });
+      ok(next && next.note === '', `G2 ${lang} 下一件事来了,上一道题的那一句不留在它底下(got ${q(next)})`);
+      await until(`document.querySelector('#stewardDrawerAskOptions [data-reply-kind="permission"]') ? 1 : null`);
+      await hold(); await p.deny(a); await pressOption('permission');
+      told = await eventually(async () => { const at = await askNote(); return at.note ? at : null; }, 100);
+      ok(told && right(told.note) && told.note.includes(words['permission.request.gone']), `G3 ${lang} 动作在别处已经决定:用页面的语言说(got ${q(told)})`);
+      await free(); await eventually(async () => !(await askNote()).card);
+    }
+    await ev(`import('/js/i18n.js').then(m => m.setLocale('zh-CN')).then(() => true)`);
+
+    /* ── K 用键盘答完,焦点有着落 ── */
+    const spot = () => ev(`({ id: document.activeElement.id, text: document.activeElement.id === 'stewardDrawerAsk' ? document.getElementById('stewardDrawerAskText').textContent : '', button: document.activeElement.dataset.replyKind || '', shell: document.getElementById('stewardShell').scrollLeft })`);
+    const lands = (id, n = 200) => eventually(async () => { const now = await spot(); return now.id === id ? now : null; }, n);
+    const optionReady = text => until(`!document.getElementById('stewardDrawerAsk').hidden && document.getElementById('stewardDrawerAskText').textContent.includes('${text}') && document.querySelector('#stewardDrawerAskOptions [data-reply-kind="question"]') ? 1 : null`);
+    await type(at.column, ''); await elsewhere(a, '连着问'); await channel(a.id, 'answer'); await column(a); await optionReady('先走哪条'); await p.closeDialogs();
+    await ev(`(document.querySelector('#stewardDrawerAskOptions [data-reply-kind="question"]').focus(), true)`); await fx.enter(); await optionReady('再走哪条');
+    let place = await lands('stewardDrawerAsk'); ok(place?.text.includes('再走哪条') && place.shell === 0, `K1 答完一道,焦点在下一道题的卡上(got ${q(place || await spot())})`);
+    await p.closeDialogs(); await ev(`(document.getElementById('stewardDrawerAsk').focus(), true)`); await fx.key('Tab', { keyCode: 9 }); place = await spot(); ok(place.button === 'question', `K1b 按一下 Tab 就是它的第一枚按钮(got ${q(place)})`);
+    await fx.enter(); await channel(a.id, 'turn'); place = await lands('stewardDrawerInput'); ok(place?.shell === 0, `K2 答完最后一道,焦点在这一栏说话的框里(got ${q(place || await spot())})`);
+    await elsewhere(a, '要批准'); await channel(a.id, 'permission'); await until(`document.querySelectorAll('#stewardDrawerAskOptions [data-reply-kind="permission"]').length ? 1 : null`); await type(at.column, '旧草稿'); await pressOption('permission'); await channel(a.id, 'turn');
+    place = await lands('stewardDrawerTitle'); ok(Boolean(place), `K3 拒绝之后,框里还有一份旧草稿:焦点在标题上(got ${q(place || await spot())})`); await type(at.column, '');
     ok(fx.exceptions.length === 0, `T9 页面没有报错(got ${JSON.stringify(fx.exceptions).slice(0, 300)})`);
   } catch (error) { ok(false, 'fixture failure: ' + (error.stack || error)); }
   finally { if (p) await p.close(); }

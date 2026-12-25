@@ -399,7 +399,7 @@ async function runSearch() {
       lexicalPreview: r.json ? r.json.lexicalPreview === true : null, coverage: coverageOf(r.json), failure: failureOf(r) });
     return results;
   };
-  // U1 机制:后端命中 N 条 vs 左栏能画的行 = 主列表页(GET /api/missions)∪ 按 id 补取(?sessionIds=,前端 loadSearchExtras 同口径)。
+  // U1 机制:后端命中 N 条 vs 左栏能画的行 = 主列表页(GET /api/missions)∪ 按 id 补取(?sessionIds=,前端 rail-search.js createHitRows 同口径)。
   const ratioFor = async (results, label) => {
     const hits = (results || []).map(r => String(r && r.id || '')).filter(Boolean);
     const page = await request(s.port, 'GET', '/api/missions', { headers: auth, timeoutMs: 60000 });

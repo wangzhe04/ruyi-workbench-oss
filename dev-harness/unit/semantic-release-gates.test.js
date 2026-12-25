@@ -206,9 +206,11 @@ test('3.1 release rejects pending gates and stale evidence while candidate 3.0 b
       [p => { p.decision.releaseNotes = write('elsewhere.md', 'SR2'); }, unsaid],
     ]) { saveFinal(change); assert.throws(() => check(root), expected, String(change)); }
     saveFinal(); write(notes(), 'SR2, reworded after the decision.\n'); assert.throws(() => check(root), unsaid);
-    for (const other of ['3.1.1', '3.1.10', '3.1.00', '3.1.0 ', '3.1.0+build', '3.2.2', '3.2.10', '3.2.00', '3.2.0-rc.1', '3.3.0', '4.0.0']) {
+    for (const other of ['3.1.1', '3.1.10', '3.1.00', '3.1.0 ', '3.1.0+build', '3.2.2', '3.2.10', '3.2.00', '3.2.0-rc.1']) {
       saveFinal(() => {}, other); assert.throws(() => check(root), invalid, other);
     }
+    // From 3.3.0 on there is a new measure (search-groups-gate.test.js), and no exception at all.
+    for (const later of ['3.3.0-rc.1', '3.3.0', '4.0.0']) { saveFinal(() => {}, later); assert.throws(() => check(root), /there is no exception from 3\.3\.0 on/, later); }
     // The search limit is all that was accepted: automatic memory and every other gate has to pass.
     for (const gate of data.gates.filter(row => row.id !== 'SR2')) {
       saveFinal(); gate.status = 'failed'; save();

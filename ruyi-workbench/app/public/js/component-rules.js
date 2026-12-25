@@ -37,6 +37,14 @@ export function componentLines(component, t) {
   return lines;
 }
 
+// Why it does not run (04f-toolbox-services). The words of the machine come apart, for whoever has to look closer.
+const FAILED = Object.freeze({ 'no-free-port': 'noFreePort', 'port-taken': 'portTaken', 'health-timeout': 'healthTimeout' });
+export function componentFailure(component, t) {
+  const code = String(component?.error || '');
+  if (!code) return null;
+  return { text: t('settings.toolbox.failed.' + (FAILED[code] || (/^exit\b/.test(code) ? 'exit' : 'start'))), detail: [code, component.stderrTail].filter(Boolean).join('\n') };
+}
+
 // What this browser remembers as said. A component that worked and now waits for an update is news again.
 export const componentNewsMark = component => component.id + (component.withheld === 'version' ? ':' + (component.update?.first || '') + ':' + (component.update?.needs || '') : '');
 

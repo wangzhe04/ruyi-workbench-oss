@@ -38,7 +38,7 @@
 // G-search(线程搜索 API 层):200 条会话直接写进数据根(会话头 + messages.ndjson + 空 provider.ndjson,mtime 按 updatedAt
 //   回拨),10 条是「今天」、其余按天往前(threadVisible 窗口外)。首屏 = GET /api/sessions/search?q=…&limit=30&preview=1
 //   (前端每换一个词先发这一发);冷 = 开机后第一次。命中/可画比 = 后端 preview 命中 N 条里,能在 GET /api/missions
-//   主列表页 ∪ /api/missions?sessionIds=(前端 loadSearchExtras 同口径)拿到行的条数 / N。默认配置(语义开)。
+//   主列表页 ∪ /api/missions?sessionIds=(前端 rail-search.js createHitRows 同口径)拿到行的条数 / N。默认配置(语义开)。
 //   误差:preview 在索引没建好时只看标题等元数据,正文词首屏为空(results 计数照记);「超时不清空已有结果」是前端行为,
 //   API 层量不到(见 not-implemented)。
 // G-search-index(400 会话后台索引):400 条会话、语义关,按前端节奏(上一发回来后 500 ms)连发非 preview 搜索,直到

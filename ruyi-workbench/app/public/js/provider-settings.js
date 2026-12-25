@@ -14,7 +14,7 @@ import { visibleText } from './permission-summary.js';
 import { tellMcpRest } from './settings-operations.js';
 import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
-import { componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
+import { componentFailure, componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
 import { describeHealthItem, healthSummaryText, HEALTH_ACTIONS, HEALTH_ALIAS_IDS } from './health-i18n.js';
 // 118b: 「怎么办」跳手册时复用经典壳登记的那一个阅读器实例(见 help-viewer.js 的登记处说明)。
@@ -141,6 +141,13 @@ async function importMcpAsked(send, confirmed = '', id = '') {
 }
 const importMcpFolder = folder => importMcpAsked(confirmed => api('/api/mcp/import-folder', { method: 'POST', body: JSON.stringify({ path: folder, ...(confirmed ? { confirm: confirmed } : {}) }) }));
 const importMcpServer = server => importMcpAsked((confirmed, id) => api('/api/mcp/import-config/apply', { method: 'POST', body: JSON.stringify({ servers: [server], ...(confirmed ? { confirm: { [id]: confirmed } } : {}) }) }));
+// 没起来的那一句人话；机器自己的话（代号、它最后打印的几行）收在「技术详情」里。
+function failureParts(failure) {
+  if (!failure) return [];
+  const detail = el('details', 'error-card-detail');
+  detail.append(el('summary', '', t('health.tech.toggle')), el('div', 'error-card-raw', failure.detail));
+  return [el('p', 'field-help toolbox-error', failure.text), detail];
+}
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
@@ -1733,7 +1740,7 @@ function renderToolboxSettings() {
       open.onclick = () => openPlace('components/' + c.id).catch(error => toast(t('file.open.failed', { reason: apiErrText(error) }), 'err'));
       line.appendChild(open); row.appendChild(line);
     }
-    if (c.error) row.appendChild(el('p', 'field-help toolbox-error', t('settings.toolbox.failedDetail', { reason: c.error }) + (c.stderrTail ? '\n' + c.stderrTail : '')));
+    row.append(...failureParts(componentFailure(c, t)));
     list.appendChild(row);
   }
   block.appendChild(list);
@@ -2176,8 +2183,19 @@ function renderProviders() {
   if (!list.length) { box.appendChild(el('div', 'muted', t('provider.empty'))); return; }
   list.forEach((p, idx) => box.appendChild(providerCard(p, idx)));
 }
+// 失败卡上的「改密钥」：直接到不认密钥的那一家，光标在它的密钥框里。那一格里是掩码（服务端不把密钥发到页面上来），整个选中，
+// 贴进去就是换掉。这条路从不把那一格亮出来：上次点开过小眼睛，也先合上。没有这一家（删了、或是命令行引擎）就停在这一页。
+function focusProviderKey(providerId) {
+  const card = [...($('providersList')?.querySelectorAll('.prov-card') || [])].find(node => providerId && node.dataset.providerId === String(providerId));
+  const field = card?.querySelector('.prov-key-wrap input');
+  if (!field) return false;
+  field.type = 'password'; card.querySelector('.prov-key-eye')?.classList.remove('on');
+  card.scrollIntoView({ block: 'nearest' }); field.focus(); field.select();
+  return true;
+}
 function providerCard(p, idx) {
   const card = el('div', 'prov-card');
+  card.dataset.providerId = p.id;
   const head = el('div', 'prov-head');
   const labelIn = el('input', 'prov-label'); labelIn.value = p.label || ''; labelIn.placeholder = t('provider.displayNamePlaceholder'); labelIn.oninput = () => { p.label = labelIn.value; };
   const idTag = el('span', 'prov-id', p.id);
@@ -2392,6 +2410,7 @@ function providerCard(p, idx) {
   const keyOptional = providerKeyOptional(p);
   const ki = el('input'); ki.type = 'password'; ki.autocomplete = 'off'; ki.value = p.apiKey || '';
   ki.placeholder = keyOptional ? t('provider.apiKeyOptionalPlaceholder') : 'sk-...';
+  ki.setAttribute('aria-label', (p.label || p.id) + ' · ' + t('provider.apiKey'));
   ki.oninput = () => { p.apiKey = ki.value; };
   const eye = el('button', 'prov-key-eye', '👁'); eye.type = 'button'; eye.title = t('provider.toggleApiKeyVisibility');
   eye.onclick = () => { const show = ki.type === 'password'; ki.type = show ? 'text' : 'password'; eye.classList.toggle('on', show); };
@@ -3009,6 +3028,7 @@ function insertTemplate(text) { const ta = $('promptInput'); ta.value = text; au
     refreshModels,
     refreshStatus,
     renderProviders,
+    focusProviderKey,
     renderStatusLine, renderStartNotice,
     saveConfigPartial,
     saveSettings,

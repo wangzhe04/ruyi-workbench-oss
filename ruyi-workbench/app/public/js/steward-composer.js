@@ -1,6 +1,6 @@
 'use strict';
 // 普通消息直接发给管家。只有用户手选线程或修改交付时才直递。
-import { stewardEscapeStack, doc, byId, el, isSubmitEnter } from './steward-chips.js';   // 117j UX-F3：候选列表走同一个 Esc 栈；117n-M1：DOM 基础件复用（doc/byId/el 不再本地重复）；33 号文 §4：回车发送的输入法守卫也只有那一条
+import { apiErrorWords, stewardEscapeStack, doc, byId, el, isSubmitEnter } from './steward-chips.js';   // 117j UX-F3：候选列表走同一个 Esc 栈；117n-M1：DOM 基础件复用（doc/byId/el 不再本地重复）；33 号文 §4：回车发送的输入法守卫也只有那一条
 // 32 号文 §4（M2）：候选列表的开合（Esc／点外／焦点归还／同一时刻只允许一个浮层）交给两壳共用的
 // 浮层原语。它住在 js/popover.js，本模块只取那一套【开合】，把 3.0 自己的 .steward-target-picker
 // 经 opts.layer 交给它 —— 容器、id、类名、role、[hidden] 与「就地在 .stewardComposer 里」一个字不改。
@@ -370,7 +370,7 @@ export function createStewardComposer({
         if (res && res.file) attachments.push(res.file);
       } catch (e) {
         if (generation !== uploadGeneration) return;
-        note(t('toast.uploadFail', { p1: String((e && e.message) || e) }));
+        note(t('toast.uploadFail', { p1: apiErrorWords(e, t) }));   // 与工作台同一句（修前是整段 JSON）
       } finally {
         if (generation === uploadGeneration) {
           pendingUploads -= 1;

@@ -80,10 +80,6 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 //      并把最老的一条挪进 read-frontend-css.PIN-HISTORY.md 末尾(这里只留最近三条)。
 //   同一波里只让一处改 CSS 的改动自己重钉;几刀都动 CSS 时由主会话在都落地之后统一重钉一次。
 // 更早的全部记录(第66波起,七百多行)见同目录 read-frontend-css.PIN-HISTORY.md。最近三条:
-// 3.2 一条线程：css/views/steward-drawer.css 加右栏的几页（.steward-drawer-pages / .steward-drawer-page），css/views/hyperlink.css 加 .hl-home（以前的文件夹、只能看）。其余规则未动。
-// 将这些层替回 4d3d4892e 复现前值 e0a139fe…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-// 3.2 过程页：css/views/steward-drawer.css 加 .thread-transcript（工作台的消息行搬进窄栏），css/views/chat-shell.css 的 brief-fence 四条同时认它。其余规则未动。
-// 将这些层替回 65a3fb1a3 复现前值 b5d0e3b3…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.2 合并：上面三条（设置页的备份卡片、右栏的几页、过程页）来自两条分支，合到一起后统一重钉一次。
 // 3.2.1 提醒：views/quiet-card.css 在管家视角里不再藏整个挂点，只藏提醒以外的卡（到点的提醒两个视角都看得见）。其余层未动。
 // 将该层替回 HEAD 复现前值 15c9b00f…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
@@ -111,7 +107,15 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 把 layout.css 换成 d436f6763 的，复现 84554bef…；把此前改过的 16 层换成 024deaa85 的，复现 b4197e43…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 去掉加密再并入 int/3.3（两边的前值 5d7f125d… 与 f0f2ef67…）：layout.css 来自窄左栏，views/settings.css 来自去掉加密，合到一起后重钉。
 // 把 layout.css 换成 d4aa5f7d1 的，复现 5d7f125d…；把 views/settings.css 换成 b9d23495a 的，复现 f0f2ef67…（算法自证已做）。
-const LEGACY_STYLES_SHA256 = '985001f1a773b3033ad158efb1a4bb69b23f800e3fd70c369c98a40b0c437820';
+// 3.3 线程头：views/chat-shell.css 让连接那一句、对话已用、引擎与权限先让位，模型名最后才省略；连得好好的只留一颗点。其余层未动。
+// 将该层替回 int/3.3（40aa951b0）复现前值 f0f2ef67…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 3.3 会话搜索分两组（前值 5d683b24…）：views/steward-board.css 加 .rail-search-note（组标题下那一句）和 .rail-search-more（「再看几条」），删去 .rail-search-match-semantic / -both。其余层未动。
+// 将该层替回 0060e7506 复现前值 5d683b24…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 3.3 窄左栏里的搜索（前值 82a002b7…）：layout.css 在 ≤980 时收起两组的说明与「再看几条」，「可能相关」那一组的点画成空心、上面一条细线。其余层未动。
+// 将该层替回 3e3219fe1 复现前值 82a002b7…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 3.3 去掉加密第三次并入 int/3.3（两边的前值 985001f1… 与 a9e14145…）：layout.css、views/chat-shell.css、views/steward-board.css 来自 int/3.3，views/settings.css 来自去掉加密，合到一起后重钉。
+// 把前三层换成 2c81ace8e 的，复现 985001f1…；把 views/settings.css 换成 d4424c3fc 的，复现 a9e14145…（算法自证已做）。
+const LEGACY_STYLES_SHA256 = 'a5b5b3fb179eacd0325af3ef22a2fa6df3bd271a7c21b1ae6fe61a8f75c428d0';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

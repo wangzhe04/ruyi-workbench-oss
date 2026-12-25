@@ -7,6 +7,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { pathToFileURL } = require('node:url');
+const { functionBlock, constBlock } = require('../lib/source-slice');
 
 const root = path.resolve(__dirname, '../..');
 const pub = path.join(root, 'ruyi-workbench/app/public');
@@ -242,4 +244,89 @@ test('every HyperLink and picture code that has words is still raised by the bac
   assert.ok(links.length >= 25 && pictures.length >= 5, links.length + ' ' + pictures.length);
   assert.deepEqual([...links, ...pictures].filter(code => !raised(code)), [], 'take these out of the table and, when nothing else uses them, their words out of the four locale files');
   assert.equal(raised('rlink.protected'), false); assert.equal(raised('privacy.image_source_cleanup_unknown'), false);
+});
+
+// What a person reads in the steward's column, on the board and in the talk when something is refused. The codes are not written
+// down here: they are read out of the server, with the sentence that goes with them, and every one is asked for its words in both
+// languages. A new code without words is red, and so is one whose sentence is in the other language.
+const serverSource = name => fs.readFileSync(path.join(root, 'ruyi-workbench/app/src', name), 'utf8');
+const stewardPage = async () => {
+  globalThis.window ??= globalThis; globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
+  globalThis.document ??= { createElement: () => ({ style: {}, classList: { add() {} }, append() {}, setAttribute() {} }), querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, addEventListener() {} };
+  return import(pathToFileURL(path.join(pub, 'js/steward-conversation.js')).href);
+};
+
+function stewardRefusals() {
+  const found = new Map(), add = (code, message = '') => { if (!found.has(code) || !found.get(code)) found.set(code, message.replace(/\$\{[^}]*\}/g, 'x')); };
+  const text = String.raw`(?:'((?:\\.|[^'\\])*)'|\`((?:\\.|[^\`\\])*)\`)`, core = serverSource('13d-core-domain-routes.js');
+  for (const name of fs.readdirSync(path.join(root, 'ruyi-workbench/app/src')).filter(one => /^13/.test(one))) for (const m of serverSource(name).matchAll(new RegExp(String.raw`stewardFail\('([a-z_.]+)'(?:, *` + text + ')?', 'g'))) add(m[1], m[2] || m[3]);
+  // A decision about a question, a permission, a plan or a proposal of the crew.
+  const decide = functionBlock(core, 'decideIntervention') + functionBlock(core, 'mapInterventionTransitionFailure');
+  for (const m of decide.matchAll(new RegExp(String.raw`interventionCommandFailure\('([a-z_]+)',[^\n]*?` + text + String.raw`\)`, 'g'))) add('intervention.' + m[1], m[2] || m[3]);
+  for (const m of decide.matchAll(new RegExp(String.raw`reason: '([a-z_]+)'(?:, runId)?(?:, message: ` + text + ')?', 'g'))) if (m[1]) add('intervention.' + m[1], m[2] || m[3]);
+  for (const m of decide.matchAll(new RegExp(String.raw`if \(reason === '([a-z_]+)'\)[\s\S]{0,260}?interventionCommandFailure\(reason,[\s\S]{0,260}?, ` + text + String.raw`\);`, 'g'))) add('intervention.' + m[1], m[2] || m[3]);
+  for (const m of decide.matchAll(/reason === '([a-z_]+)' \? '([^']+)' : '([^']+)'/g)) { add('intervention.' + m[1], m[2]); add('intervention.run_not_live', m[3]); }
+  for (const m of functionBlock(serverSource('08-agent-runs.js'), 'agentPoolExpansionEligibility').matchAll(/reason: '([a-z_]+)'/g)) if (m[1] !== 'ok') add('intervention.' + m[1], m[1]);
+  // The routes themselves, the stop and the undo of a thread, and the sentences that get their code in json().
+  for (const block of [functionBlock(core, 'handleInterventionApiRoutes'), serverSource('13br-thread-say.js'), serverSource('13h-steward-runner.js')]) for (const m of block.matchAll(new RegExp(String.raw`apiFailure\('([a-z_.]+)', \{[^\n]*?\}, *` + text, 'g'))) add(m[1], m[2] || m[3]);
+  for (const block of [functionBlock(serverSource('02-session-store.js'), 'rewindSession'), functionBlock(serverSource('04-permission-runtime.js'), 'sessionExecutionCheck')]) for (const m of block.matchAll(/error: '([a-z_]+)'/g)) add(m[1], m[1]);
+  for (const m of constBlock(serverSource('00-boot.js'), 'LEGACY_API_ERROR_CODES').matchAll(/\['([^']+)', '([a-z0-9_.]+)'\]/g)) add(m[2], m[1]);
+  return found;
+}
+// Nobody reads these: the tool failed inside, or the turn of the steward is told to do it another way (13p leaves it out of what it tells the person).
+// steward.reset_failed: the line begins with "a new conversation could not be started", and the reason is that of the program.
+const SILENT = new Set(['steward.failed', 'steward.use_run_now', 'steward.reset_failed', 'intervention.execution_failed']);   // "the reason is not clear" is the truth about these
+
+test('every refusal that the column, the board or the talk can show has words in both languages', async () => {
+  const { stewardReason, stewardResultReason } = await stewardPage(), found = stewardRefusals(), wrong = [];
+  assert.ok(found.size > 110, 'the codes were found: ' + found.size);
+  for (const code of ['question.not_pending', 'permission.not_pending', 'intervention.run_paused', 'intervention.already_terminal', 'thread.waits_answer', 'execution_changed', 'compact.nothing_yet']) assert.ok(found.has(code), code);
+  for (const [code, message] of found) for (const lang of ['zh', 'en']) {
+    const t = tFor(lang), refused = new Error(JSON.stringify({ ok: false, error: { code, params: {}, message } }));
+    for (const said of [stewardReason(refused, t), stewardReason({ code, message }, t), stewardResultReason({ ok: false, error: code, message }, t)]) {
+      const foreign = lang === 'en' ? CJK.test(said.replace(/only a Chinese note about the reason: “[^”]*”/, '')) : !CJK.test(said) || Boolean(message && !CJK.test(message) && said.includes(message));
+      if (foreign || /[._]/.test(code) && said.includes(code) || /\[\w+[.\]]/.test(said) || said === t('stewardShell.chat.errNoReason') && !SILENT.has(code)) wrong.push(`${lang} ${code}: ${said}`);
+    }
+  }
+  assert.deepEqual([...new Set(wrong)], []);
+});
+
+test('a sentence without a code is not passed off as words of the page, in either direction', async () => {
+  const { stewardReason, stewardResultReason, stewardPlainReason } = await stewardPage(), zh = tFor('zh'), en = tFor('en'), coded = (code, message, params = {}) => new Error(JSON.stringify({ ok: false, error: { code, params, message } })), http = message => coded('api.request_failed', message);
+  assert.equal(stewardReason(http('the model is not loaded'), zh), '只有一句英文的原因：“the model is not loaded”');
+  assert.equal(stewardReason(http('模型没有装好'), en), 'there is only a Chinese note about the reason: “模型没有装好”');
+  assert.equal(stewardReason(http('the model is not loaded'), en), 'the model is not loaded'); assert.equal(stewardReason(http('模型没有装好'), zh), '模型没有装好');
+  // Written for the model: no part of it is shown to a person who reads another language.
+  assert.equal(stewardResultReason({ ok: false, error: 'new_code', message: 'pass one of these values' }, zh), zh('stewardShell.chat.errNoReason'));
+  assert.equal(stewardResultReason({ ok: false, error: 'new_code', message: '请传一个有效的值' }, en), en('stewardShell.chat.errNoReason'));
+  // A name, a path or one word is no English sentence; a bare code of the server finds its words also inside the envelope of json().
+  for (const text of ['Budget.xlsx', '找不到 the report', 'C:\\Program Files\\some folder\\a.txt']) assert.equal(stewardPlainReason(text, zh).includes('英文'), false, text);
+  assert.equal(stewardReason(http('rewind_in_progress'), en), en('stewardShell.chat.errConflict'));
+  // The reason of this one time stays with the sentence, as long as it is in the language of the page.
+  const pool = message => ({ code: 'intervention.pool_materialize_rejected', message });
+  assert.equal(stewardReason(pool('节点 id 已存在'), zh), zh('stewardShell.chat.errPoolRejected').concat('（节点 id 已存在）'));
+  assert.match(stewardReason(pool('节点 id 已存在'), en), /^This proposal cannot be added .* \(there is only a Chinese note about the reason: “节点 id 已存在”\)$/);
+  assert.equal(stewardResultReason(pool('节点 id 已存在'), en), en('stewardShell.chat.errPoolRejected'), 'not for a result that was written for the model');
+  // Why a turn did not start, in the talk as in the column. Without a reason there is only the sentence.
+  const start = message => stewardReason(coded('thread.not_started', message), zh);
+  assert.equal(start('模型服务「本机」没有启动'), zh('error.code.threadNotStarted') + '（模型服务「本机」没有启动）'); assert.ok(start('HTTP 401: Incorrect API key').includes('Incorrect API key'));
+  assert.equal(start('thread.not_started'), zh('error.code.threadNotStarted'));
+  // A request that is wrong in itself: the server says where, if it is in the language of the page.
+  assert.equal(stewardReason(coded('invalid_request', 'kind must be one of a/b'), en), 'kind must be one of a/b'); assert.equal(stewardReason(coded('invalid_request', 'kind must be one of a/b'), zh), zh('stewardShell.chat.errInvalidAct'));
+  assert.equal(stewardReason(coded('text_too_long', 'text must be at most 300 characters', { max: 300 }), zh), '最多写 300 个字，这次没有存。');
+  // A refusal without a sentence: not the body of the answer.
+  assert.equal(stewardReason(new Error('{"ok":false,"error":{"code":"brand.new","params":{}}}'), zh), zh('stewardShell.chat.errNoReason'));
+});
+
+// data_backup.drive_away and its two neighbours stop the start: they are thrown before the server listens, so there is no page to show
+// them, and no record for the next start either (it would lie in the folder that is missing). The console and the window of the desktop
+// program show the message, which has both languages in it. Every other code of the data backup can reach the page and needs words.
+test('a code of the data backup without words on the page is one that stops the start, and its message is in both languages', async () => {
+  const { apiErrorCopyKey } = await esm('js/api-error-i18n.js'), codes = new Set(), main = serverSource('14-main.js');
+  for (const name of fs.readdirSync(path.join(root, 'ruyi-workbench/app/src')).filter(one => /^13b[k-p]-/.test(one))) for (const m of serverSource(name).matchAll(/\bfail\('([a-z_]+)'|'data_backup\.([a-z_]+)'/g)) codes.add('data_backup.' + (m[1] || m[2]));
+  const rows = functionBlock(serverSource('13bp-data-backup-host.js'), 'stopped').split(/(?='data_backup\.[a-z_]+': \[)/).slice(1).map(row => [/^'([a-z_.]+)'/.exec(row)[1], row]);
+  assert.ok(codes.size >= 45 && rows.length >= 3, [codes.size, rows.length].join());
+  assert.deepEqual([...codes].filter(code => !apiErrorCopyKey(code)).sort(), rows.map(([code]) => code).sort());
+  for (const [code, row] of rows) { assert.ok(CJK.test(row), code); assert.match(row, /[A-Z][a-z]+ [a-z]+ [a-z]+ [a-z]+/, code); }
+  assert.ok(main.indexOf('await DataBackupHooks.finishAtStart()') > 0 && main.indexOf('await DataBackupHooks.finishAtStart()') < main.indexOf('return startWorkbenchServe(argv);'), 'before the server is started');
 });

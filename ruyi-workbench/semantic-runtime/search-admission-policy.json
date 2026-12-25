@@ -1,7 +1,6 @@
 {
   "model": "embeddinggemma-2-text-q4",
   "minimumCosine": 0.7,
-  "sessionSemanticResults": 10,
   "explicitMemoryDistinctResults": 3,
   "automatic": null
 }

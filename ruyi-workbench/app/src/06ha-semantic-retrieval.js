@@ -2,31 +2,16 @@
 const SemanticRetrieval = ((crypto) => {
 const scoreEvidenceRecords=new WeakMap(),scoreEvidenceModel='sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73';
 const gemmaVectorSpace='sha256:e761ff886bb020cf113fd75b6ce37d0a9f3ec1bd9824db788597d6d8830e8f64';
-// Mean of 32 unit document vectors in the locked D5 space. The mean is not normalized.
-const sessionReferenceBase64 = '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';
-let sessionReferenceVector;
-const sessionReferenceScores = new WeakMap();
-function sessionReferenceMean(queryVector, norm) {
-  const cached = sessionReferenceScores.get(queryVector);
-  if (cached !== undefined) return cached;
-  if (!sessionReferenceVector) {
-    const bytes = Buffer.from(sessionReferenceBase64, 'base64');
-    sessionReferenceVector = Array.from({length: 768}, (_, i) => bytes.readFloatLE(i * 4));
-  }
-  const value = queryVector.reduce((sum, v, i) => sum + v * sessionReferenceVector[i], 0) / norm;
-  sessionReferenceScores.set(queryVector, value);
-  return value;
-}
 const vectorSpaceFor=model=>model===scoreEvidenceModel?gemmaVectorSpace:null;
 const scoreEvidenceInvalid=()=>Error('semantic.score_evidence_invalid');
 function scoreEvidenceIdentity(value){if(value===null||['string','boolean'].includes(typeof value)||typeof value==='number'&&Number.isFinite(value))return JSON.stringify(value);if(Array.isArray(value)&&value.length<=64&&value.every(v=>v===null||['string','boolean'].includes(typeof v)||typeof v==='number'&&Number.isFinite(v)))return JSON.stringify(value);throw scoreEvidenceInvalid();}
 function scoreEvidenceVector(v){return Array.isArray(v)&&v.length===768&&v.every(Number.isFinite)&&v.some(n=>n!==0);}
 function scoreEvidenceCosine(a,b){let dot=0,an=0,bn=0;for(let n=0;n<a.length;n++){dot+=a[n]*b[n];an+=a[n]*a[n];bn+=b[n]*b[n];}return dot/Math.sqrt(an*bn);}
-function sealScoreEvidence(result,{query,scopeId,modelFingerprint,docs,identities,queryVector,vectors,encodedTexts,referenceMean,stillCurrent}){ if(!result||typeof result!=='object'||scoreEvidenceRecords.has(result)||typeof query!=='string'||!query.trim()||typeof scopeId!=='string'||!scopeId||modelFingerprint!==scoreEvidenceModel||result.modelFingerprint!==scoreEvidenceModel||!Array.isArray(docs)||!Array.isArray(identities)||identities.length!==docs.length||!docs.every(t=>typeof t==='string')||!Array.isArray(vectors)||vectors.length!==docs.length||!Array.isArray(encodedTexts)||encodedTexts.length!==docs.length||encodedTexts.some((t,n)=>vectors[n]===null?t!==null:typeof t!=='string')||!Array.isArray(result.scores)||result.scores.length!==docs.length||!scoreEvidenceVector(queryVector))throw scoreEvidenceInvalid();
+function sealScoreEvidence(result,{query,scopeId,modelFingerprint,docs,identities,queryVector,vectors,encodedTexts,stillCurrent}){ if(!result||typeof result!=='object'||scoreEvidenceRecords.has(result)||typeof query!=='string'||!query.trim()||typeof scopeId!=='string'||!scopeId||modelFingerprint!==scoreEvidenceModel||result.modelFingerprint!==scoreEvidenceModel||!Array.isArray(docs)||!Array.isArray(identities)||identities.length!==docs.length||!docs.every(t=>typeof t==='string')||!Array.isArray(vectors)||vectors.length!==docs.length||!Array.isArray(encodedTexts)||encodedTexts.length!==docs.length||encodedTexts.some((t,n)=>vectors[n]===null?t!==null:typeof t!=='string')||!Array.isArray(result.scores)||result.scores.length!==docs.length||!scoreEvidenceVector(queryVector))throw scoreEvidenceInvalid();
  const scores=vectors.map((v,n)=>{if(v===null){if(result.scores[n]!==null)throw scoreEvidenceInvalid();return null;}if(!scoreEvidenceVector(v))throw scoreEvidenceInvalid();const value=scoreEvidenceCosine(queryVector,v);if(!Number.isFinite(value)||!Number.isFinite(result.scores[n])||Math.abs(value-result.scores[n])>1e-12)throw scoreEvidenceInvalid();return result.scores[n];});
- scoreEvidenceRecords.set(result,Object.freeze({query,scopeId,modelFingerprint,docs:docs.slice(),identities:identities.map(scoreEvidenceIdentity),scores,encodedTexts:encodedTexts.slice(),referenceMean,stillCurrent}));return result;
+ scoreEvidenceRecords.set(result,Object.freeze({query,scopeId,modelFingerprint,docs:docs.slice(),identities:identities.map(scoreEvidenceIdentity),scores,encodedTexts:encodedTexts.slice(),stillCurrent}));return result;
 }
-function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scoreEvidenceRecords.get(result);if(!p||!p.stillCurrent()||p.query!==query||p.scopeId!==scopeId||p.modelFingerprint!==modelFingerprint||result.modelFingerprint!==p.modelFingerprint||!Array.isArray(result.scores)||result.scores.length!==p.scores.length||p.scores.some((v,n)=>result.scores[n]!==v))throw scoreEvidenceInvalid();return {docs:p.docs.slice(),identities:p.identities.slice(),scores:p.scores.slice(),encodedTexts:p.encodedTexts.slice(),...(p.referenceMean===undefined?{}:{referenceMean:p.referenceMean})};}
+function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scoreEvidenceRecords.get(result);if(!p||!p.stillCurrent()||p.query!==query||p.scopeId!==scopeId||p.modelFingerprint!==modelFingerprint||result.modelFingerprint!==p.modelFingerprint||!Array.isArray(result.scores)||result.scores.length!==p.scores.length||p.scores.some((v,n)=>result.scores[n]!==v))throw scoreEvidenceInvalid();return {docs:p.docs.slice(),identities:p.identities.slice(),scores:p.scores.slice(),encodedTexts:p.encodedTexts.slice()};}
   const searchPolicy=Object.freeze({id:'explicit-scalar-search-v1',modelId:'synthetic-scalar-model',minScore:0.85,structuredIdentifiers:true,purpose:'search-relevance',automatic:null});
   function structuredIdMatches(identifierText) {
     const normalized=String(identifierText).normalize('NFKC').toLowerCase(),matches=[];
@@ -59,8 +44,8 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
     // fits even while another scope/model is being warmed.
     const codecProof=typeof SemanticRuntimeTransportProof!=='undefined'?SemanticRuntimeTransportProof:null;
     const documentLimit=Math.max(4096,Math.min(16384,options.documentLimit||8192)),queryLimit=128;
-    const documents=new Map(),queries=new Map();let cacheGeneration=0,codecToken=null,sourceReserveMs=0;
-    const clear=()=>{cacheGeneration++;sourceReserveMs=0;documents.clear();queries.clear();};
+    const documents=new Map(),queries=new Map();let cacheGeneration=0,codecToken=null;
+    const clear=()=>{cacheGeneration++;documents.clear();queries.clear();};
     // 151 阶段 4A(150 S14):删除一条会话只忘掉它自己的文档向量(调用方在 score 时按行给 owners),查询向量与别的会话不动。
     const forget=owner=>{if(typeof owner!=='string'||!owner)return;for(const [k,row]of documents)if(row.owner===owner)documents.delete(k);};
     if(typeof runtime?.registerCache==='function')runtime.registerCache(clear);
@@ -85,7 +70,7 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
     const vector=value=>Array.isArray(value)&&value.length>0&&value.length<=8192&&value.every(Number.isFinite)&&value.some(n=>n!==0);
     const get=(map,k)=>{const v=map.get(k);if(v){map.delete(k);map.set(k,v);}return v;};
     function put(map,k,v,limit){const owned=v.slice();map.delete(k);map.set(k,owned);while(map.size>limit)map.delete(map.keys().next().value);return owned;}
-    async function score(query,docs,{scopeId,signal,deadlineMs=1000,waitForCompletion=false,deadline:outerDeadline=Infinity,progressDeadline,identities=[],documentCacheIdentities=identities,owners=[],maxEncodeDocuments=128,purpose='search',resolveTexts,beforeEncode,prepareCachedSources,policyContext,stored,documentScopeId,sessionReference=false}={}) {
+    async function score(query,docs,{scopeId,signal,deadlineMs=1000,waitForCompletion=false,deadline:outerDeadline=Infinity,identities=[],documentCacheIdentities=identities,owners=[],maxEncodeDocuments=128,purpose='search',resolveTexts,beforeEncode,policyContext,documentScopeId}={}) {
       // 152 L2: document vectors may live in a shared scope (memory headers are the same text in every session).
       // The cache key still contains the exact identity and text, so only a caller holding that text can hit it.
       // Query vectors, score evidence and the admission request stay bound to the per-request scopeId.
@@ -97,17 +82,13 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
       // Individual encodes still use the resident worker's failure watchdog.
       const waitForSend = waitForCompletion && (purpose === 'rerank' || purpose === 'search');
       const deadline=waitForSend ? outerDeadline : Math.min(Date.now()+Math.max(1,Math.min(1000,deadlineMs)),Number.isFinite(outerDeadline)?outerDeadline:Infinity);
-      // The caller may reserve a bounded window for a slow first fragment or
-      // an admitted native batch. New batches still use the ordinary slice.
-      let finishDeadline=Number.isFinite(progressDeadline)
-        ? Math.max(deadline,Math.min(deadline+2000,progressDeadline)) : deadline;
       const descriptor=await runtime.prepare({scopeId,signal,deadline,...(waitForSend ? {budgetMs:250} : {})});
       if(beforeEncode)await beforeEncode();
       if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;
       if(generation!==cacheGeneration)return empty('unavailable');
       // 150 号文 S18:先看 descriptor 再看期限。冷模型加载期 prepare 往往正好耗尽期限,修前先判期限就把「加载中」报成 timeout。
       if(!descriptor?.available){if(['disabled','unavailable','timeout','overloaded'].includes(descriptor?.reason))return empty(['loading','warming'].includes(descriptor.state)?'loading':descriptor.reason);throw Error('semantic.prepare_failed');}
-      if(Date.now()>=finishDeadline)return empty('timeout');
+      if(Date.now()>=deadline)return empty('timeout');
       // Codec/startup readiness does not qualify a new retrieval policy. Keep
       // the explicit Gemma2 backend unavailable to consumers until its complete
       // K1/identifier/weak-evidence policy is connected across all entry points.
@@ -125,35 +106,11 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
       }
       const qkey=key(scopeId,model,['query',query]),keys=docs.map((text,n)=>key(docScope,model,['document',documentCacheIdentities[n],text]));
       let q=get(queries,qkey),status='ready';const cachedDocuments=keys.map(k=>get(documents,k)||null),vectors=cachedDocuments.map(row=>row?.vector||null),encodedTexts=cachedDocuments.map(row=>row?.encodedText??null);
-      // 151 阶段 4A(150 S14):调用方的持久向量(按模型指纹 + 片段来源 identity 落盘,后台编码)。读盘途中缓存被清(撤权、换模型)就当没读到。
-      // 152 L4:Gemma 的分数证据要绑原文(encodedTexts)。持久层存的是原文片段的 sha256;这里经 resolveTexts(调用方的来源回读与回验)
-      // 取回原文,摘要相符才把向量连同原文放进缓存行,与现场编码出的行同形。取不到、摘要不符、超期的行照常现场编码。
-      if(typeof stored==='function'&&vectors.some(v=>!v)){const lookup=await stored(model);if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;if(generation!==cacheGeneration)return empty('unavailable');
-        if(typeof lookup==='function'&&descriptor.modelId!=='embeddinggemma-2-text-q4'){for(let n=0;n<vectors.length;n++)if(!vectors[n]){const v=lookup(n);if(v&&v.length>0&&v.length<=8192)vectors[n]=v;}}
-        else if(typeof lookup==='function'&&typeof resolveTexts==='function'){
-          const pending=[];for(let n=0;n<vectors.length;n++)if(!vectors[n]){const row=lookup(n);if(row&&typeof row.digest==='string'&&row.vector&&row.vector.length===768)pending.push([n,row]);}
-          const backfillUntil=finishDeadline-(q?0:minimumBudget('query',1,false,[query])+50);
-          for(let at=0;at<pending.length&&Date.now()<backfillUntil;at+=128){
-            const chunk=pending.slice(at,at+128),texts=await resolveTexts(chunk.map(([n])=>n),{signal,deadline:finishDeadline});
-            if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;if(generation!==cacheGeneration)return empty('unavailable');
-            if(!Array.isArray(texts)||texts.length!==chunk.length||texts.some(text=>text!==null&&typeof text!=='string'))throw Error('semantic.invalid_source');
-            chunk.forEach(([n,row],i)=>{const text=texts[i];if(typeof text!=='string'||!text.length||text.length>8192||crypto.createHash('sha256').update(text).digest('hex')!==row.digest)return;
-              const v=Array.from(row.vector);if(!vector(v))return;const cachedRow={vector:v,encodedText:text,owner:typeof owners[n]==='string'?owners[n]:null};
-              vectors[n]=v.slice();encodedTexts[n]=text;cachedDocuments[n]=cachedRow;documents.delete(keys[n]);documents.set(keys[n],{...cachedRow,vector:v.slice()});while(documents.size>documentLimit)documents.delete(documents.keys().next().value);});
-          }
-        }}
-      // If one measured encode exceeds the usual grace, reserve its measured
-      // cost for this request. The source owner keeps time for final validation.
       const needsDocuments=cachedDocuments.some(row=>!row);
       // Automatic header admission requires complete coverage. Spending a query slot
       // on a known miss only delays prewarming and other sessions' ready queries.
       if (waitForSend && maxEncodeDocuments === 0 && needsDocuments && docScope === 'memory-headers') {
         return { ...empty('partial'), coverage:{ cached:cachedDocuments.filter(Boolean).length, total:docs.length, complete:false } };
-      }
-      if(finishDeadline>deadline && (!q||needsDocuments)){
-        const singleCost=(q?0:minimumBudget('query',1,false,[query]))+
-          (needsDocuments?sourceReserveMs+minimumBudget('document',1):0);
-        finishDeadline=Math.min(progressDeadline,deadline+Math.max(2000,singleCost));
       }
       async function encode(texts,role){
         if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;
@@ -168,22 +125,18 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
         texts=texts.slice(0,encodedCount);
         const warmSendQuery=role==='query' && waitForSend && maxEncodeDocuments===0 && !needsDocuments && !!requestCodecToken;
         const minimumBudgetMs=minimumBudget(role,texts.length,warmSendQuery,role==='query'?texts:undefined);
-        if(finishDeadline-Date.now()<minimumBudgetMs)return {ok:false,reason:'timeout'};
-        const encodeOptions={role,scopeId:role==='document'?docScope:scopeId,signal,deadline:finishDeadline,minimumBudgetMs,beforeEncode,...(role==='query'?{priority:'query'}:{})};
+        if(deadline-Date.now()<minimumBudgetMs)return {ok:false,reason:'timeout'};
+        const encodeOptions={role,scopeId:role==='document'?docScope:scopeId,signal,deadline,minimumBudgetMs,beforeEncode,...(role==='query'?{priority:'query'}:{})};
         if(waitForSend)encodeOptions.budgetMs=8000;
-        else if(finishDeadline>deadline)encodeOptions.budgetMs=finishDeadline-Date.now();
         let began=Date.now();
         let result=await runtime.encode(texts,encodeOptions);
-        // A competing batch can occupy the resident worker beyond the normal
-        // 200 ms retry window. Back off within the same absolute reservation.
-        const extended=finishDeadline>deadline;
-        for(let tries=0;result?.reason==='overloaded'&&(waitForSend||tries<(extended?24:8))&&typeof setTimeout==='function';tries++){
+        for(let tries=0;result?.reason==='overloaded'&&(waitForSend||tries<8)&&typeof setTimeout==='function';tries++){
           // A paused runtime (soft-timeout breaker) says how long the pause lasts: wait it out only if it ends within
           // this reservation, otherwise give up now instead of polling until the send deadline.
           // A few ms of slack: a timer may fire a hair early by Date.now() and find the pause not quite over.
           const pausedMs=Number.isFinite(result.retryAfterMs)&&result.retryAfterMs>0?Math.min(60000,result.retryAfterMs)+5:0;
-          const delayMs=Math.max(pausedMs,(waitForSend||extended)&&tries>=8?100:25);
-          if(finishDeadline-Date.now()<=minimumBudgetMs+delayMs)break;
+          const delayMs=Math.max(pausedMs,waitForSend&&tries>=8?100:25);
+          if(deadline-Date.now()<=minimumBudgetMs+delayMs)break;
           await new Promise(resolve=>setTimeout(resolve,delayMs));
           if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;
           if(beforeEncode)await beforeEncode();
@@ -196,9 +149,8 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
         if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;
         if(generation!==cacheGeneration)return {ok:false,reason:'unavailable'};
         const perText=(Date.now()-began)/Math.max(1,texts.length);
-        const costCap=finishDeadline>deadline?5000:250;
-        if(result?.ok)callMsPerText[role]=Math.min(costCap,Math.max(12,callMsPerText[role]*0.6+perText*0.4));
-        else if(result?.reason==='timeout')callMsPerText[role]=Math.min(costCap,Math.max(callMsPerText[role]*1.5,perText));
+        if(result?.ok)callMsPerText[role]=Math.min(250,Math.max(12,callMsPerText[role]*0.6+perText*0.4));
+        else if(result?.reason==='timeout')callMsPerText[role]=Math.min(250,Math.max(callMsPerText[role]*1.5,perText));
         if(!result?.ok){if(['unavailable','disabled','timeout','overloaded'].includes(result?.reason))return result;throw Error('semantic.encode_failed');}
         const validated=descriptor.modelId==='embeddinggemma-2-text-q4'?codecProof.verify(result,{texts,role,scopeId:encodeOptions.scopeId,modelFingerprint:model}):result;
         if(validated.modelFingerprint!==model||!Array.isArray(validated.vectors)||validated.vectors.length!==texts.length||!validated.vectors.every(vector))throw Error('semantic.invalid_vectors');
@@ -206,19 +158,8 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
         return {ok:true,modelFingerprint:validated.modelFingerprint,vectors:validated.vectors.map(v=>v.slice()),...(validated.truncated?{truncated:validated.truncated.slice()}:{}),encodedCount};
       }
       if(!q){
-        const encoding=encode([query],'query');
-        let result;
-        if(requestCodecToken&&!needsDocuments&&prepareCachedSources){
-          const [encoded,sources]=await Promise.allSettled([encoding,Promise.resolve().then(prepareCachedSources)]);
-          if(signal?.aborted)throw signal.reason===undefined?Error('semantic.aborted'):signal.reason;
-          if(sources.status==='rejected')throw sources.reason;
-          if(encoded.status==='rejected')throw encoded.reason;
-          if(generation!==cacheGeneration)return empty('unavailable');
-          result=encoded.value;
-        }else result=await encoding;
+        const result=await encode([query],'query');
         if(!result.ok)return {...empty(result.reason),modelFingerprint:model};if(result.truncated?.[0])return {...empty('truncated'),modelFingerprint:model};q=put(queries,qkey,result.vectors[0],queryLimit);}
-      // 维度与查询不符的持久向量(同指纹却换了维度只可能是坏件)当作没有,不进打分。
-      for(let n=0;n<vectors.length;n++)if(vectors[n]&&!cachedDocuments[n]&&vectors[n].length!==q.length)vectors[n]=null;
       const missing=[];for(let n=0;n<vectors.length;n++)if(!vectors[n])missing.push(n);
       const budget=Math.max(0,Math.min(128,Math.floor(Number(maxEncodeDocuments)||0)));
       const selected=missing.slice(0,budget);
@@ -228,15 +169,8 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
         let batch=selected.slice(offset,offset+count);
         // 151 阶段 2:剩下的预算连一片都编不完时就不再去解析下一批来源(解析要回读会话正文,修前读完才发现编不了,
         // 白白把本次 score 拖过自己的截止)。
-        const admissionDeadline=offset===0?finishDeadline:deadline;
-        if(Date.now()>=admissionDeadline||minimumBudget('document',1)>admissionDeadline-Date.now()){if(beforeEncode)await beforeEncode();status='timeout';break;}
-        const readStarted=Date.now();
-        let texts=typeof resolveTexts==='function'?await resolveTexts(batch,{signal,deadline:finishDeadline}):batch.map(n=>docs[n]);
-        // A source scan may itself consume the whole reservation before any
-        // encode is submitted. Keep its observed cost for the next request.
-        const readMs=Date.now()-readStarted;
-        if(finishDeadline>deadline&&generation===cacheGeneration&&readMs>=100)
-          sourceReserveMs=Math.min(15000,Math.ceil(readMs*1.5));
+        if(Date.now()>=deadline||minimumBudget('document',1)>deadline-Date.now()){if(beforeEncode)await beforeEncode();status='timeout';break;}
+        let texts=typeof resolveTexts==='function'?await resolveTexts(batch,{signal,deadline}):batch.map(n=>docs[n]);
         if(!Array.isArray(texts)||texts.length!==batch.length||texts.some(text=>text!==null&&typeof text!=='string'))throw Error('semantic.invalid_source');
         const usable=batch.map((n,i)=>({n,position:i,text:texts[i]})).filter(item=>typeof item.text==='string'&&item.text.length>0&&item.text.length<=8192);
         if(usable.length<batch.length)status='partial';if(!usable.length){offset+=count;continue;}
@@ -263,7 +197,7 @@ function readScoreEvidence(result,{query,scopeId,modelFingerprint}){const p=scor
       const effectiveMinimum=typeof minScore==='number'&&Number.isFinite(minScore)?minScore:0.85;
       const admission=purpose==='search'&&descriptor.modelId===searchPolicy.modelId && Number.isFinite(descriptor.retrievalThresholds?.search)?assessAdmission(query,docs,scores,{complete,minScore:effectiveMinimum}):null;
       const scored={status,scores,modelFingerprint:model,minScore:admission?admission.features.minimumCosine:effectiveMinimum,coverage:{cached,total:docs.length,complete,encoded:cached-(docs.length-missing.length)},...(admission?{admission}:{})};
-      if(descriptor.modelId==='embeddinggemma-2-text-q4')sealScoreEvidence(scored,{query,scopeId,modelFingerprint:model,docs,identities,queryVector:q,vectors,encodedTexts,referenceMean:sessionReference?sessionReferenceMean(q,qn):undefined,stillCurrent:()=>generation===cacheGeneration&&codecProof.snapshot(model)===requestCodecToken});
+      if(descriptor.modelId==='embeddinggemma-2-text-q4')sealScoreEvidence(scored,{query,scopeId,modelFingerprint:model,docs,identities,queryVector:q,vectors,encodedTexts,stillCurrent:()=>generation===cacheGeneration&&codecProof.snapshot(model)===requestCodecToken});
       return scored;
     }
     // 152 L2: encode documents ahead of any query, into the same cache rows score() reads. Nothing is scored or
@@ -350,12 +284,6 @@ const numberTypes = [
   [/字数|字符|长度|\blength\b|\bcharacters?\b/, /字节|字符|个字|bytes?|characters?|cm\b|mm\b|厘米|毫米/],
 ];
 const count = new RegExp(value + '\\s*(?:个|位|张|份|件|人|名|台|条|把|本|组|次|项|种|套|只|顶|双|床|瓶|页|扇|天|周|年|分钟?|小时|秒|米|(?:摄氏|华氏)?度|(?!is\\b|are\\b|was\\b|were\\b|of\\b|the\\b|and\\b)[a-z]{2,}\\b)', 'i');
-const attrs = [
-  [/品牌|牌子|\bbrand\b/, /(?:品牌|牌子|\bbrand)\s*(?:名|为|是|叫|is|name|[:=])?\s*[^\s:：=。，,;；]{2,}/],
-  [/厂家|制造商|生产商|\bmanufactur(?:er|ed)\b/, /(?:制造商|生产商|厂家)\s*(?:是|为|[:=])\s*\S+|由.{2,24}(?:制造|生产)|(?:made|manufactured|produced) by\s+[\w\p{L}]+|manufacturer\s*[:=]\s*\S+/u],
-  [/作者|编写者|\bauthor\b|\bwho (?:wrote|drew|composed)/, /(?:作者|编写者)\s*(?:是|为|[:=])\s*\S+|由[\p{Script=Han}]{1,12}(?:编写|执笔|作曲|绘制)|\b[a-z]+ (?:wrote|drew|composed)\b|(?:written|drawn|composed) by\s+\w+|author\s*[:=]\s*\S+/u],
-  [/叫什么名字|姓名|\bwhat is the name\b/, /(?:姓名|名字)\s*(?:叫|是|为|[:=])\s*\S+|名叫\S+|\b(?:named|called)\s+\w+|\bname\s*[:=]\s*\S+/],
-];
 
 // A semantic neighbor may describe the right subject but omit the requested
 // fact. For automatic additions require an observable value for explicit,
@@ -721,102 +649,7 @@ const automaticMemoryEvidence = (() => {
   return compile;
 })();
 
-const sessionSearch = (() => {
-// Compare a literal local relation against a multilingual fallback. These features
-// only see original query/source text. Neither language labels nor gold field IDs enter.
-const segment = new Intl.Segmenter('zh', {granularity:'word'});
-const stop = new Set(('which what when where who how many much long is are was were did does do the this that these those of a an by in for to and or with can could would should will after before its at on has have from named name number price cost brand manufacturer author minutes hours days seconds length maximum minimum '+
-  '哪些 哪个 什么 多少 几个 怎么 如何 是否 谁 有的 是 的 有 在 从 对 与 和 后 前 需要 应该 可以 使用 规定 名字 姓名 品牌 价格 费用 几分钟 多少天 分钟 小时 时间 长度 数量 最多 最少').split(/\s+/));
-const negative = /(?:并非|不是|并不|不能|未曾|未被|不含|不得|不再|没有|未获|禁止|除外|\b(?:no|not|never|neither|without|except|prohibited)\b|n['’]t\b)/i;
-function words(text) {
-  return [...segment.segment(normalize(text))].filter(part=>part.isWordLike).map(part=>part.segment)
-    .filter(word=>!stop.has(word) && !/^\d+$/.test(word) && (word.length>1 || /[\p{Script=Han}]/u.test(word)));
-}
-function relation(question) {
-  const q = normalize(question);
-  const phrase = q.match(/\bhow many (.+?)(?=\s+(?:are|were|is|was|do|does|did|can|could|will|may|have|has|before|after|until|per|for|in|on|fit|need|require)\b|[?？]|$)/)?.[1]
-    || q.match(/(?:多少|几)(?:个|张|位|名|条|台|组|份|件|本|辆|棵|枚|套|顶|双|床|瓶|页|扇)([^，。！？?]{1,14})/)?.[1];
-  // An explicit quoted name or a capitalized name inside a sentence anchors the subject.
-  const quoted = [...question.matchAll(/[“「《"]([^”」》"]{2,48})[”」》"]/g)].map(m=>normalize(m[1]));
-  const names = [...question.matchAll(/\b[A-Z][a-z]{2,}(?:[ -][A-Z][a-z]{2,})*\b/g)]
-    .filter(m=>m.index>0 && !/^(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)s?$/.test(m[0])
-      && !Object.hasOwn(languageNames, normalize(m[0]))).map(m=>normalize(m[0]));
-  return {han:/\p{Script=Han}/u.test(q), negative:negative.test(q), topic:words(q),
-    target: phrase ? words(phrase) : [], names:[...new Set([...quoted,...names])]};
-}
-function requirements(query) {
-  const q = normalize(query);
-  const wantsNumber = /多少|几[个位张名人天小分秒行顶双床瓶页扇]|(?:最多|最少).*(?:几|多少)|\bhow (?:many|much|long)\b|\b(?:maximum|minimum) (?:length|number|size)\b/.test(q);
-  const asksMeasurement = /(?:什么|是多少|几何|\bwhat(?:'s| is| are)\b).*(?:价格|费用|时长|长度|\b(?:price|cost|length|duration)\b)|(?:价格|费用|时长|长度).*(?:多少|几何)/.test(q);
-  const numeric = wantsNumber || asksMeasurement;
-  const unit = numeric && numberTypes.find(([ask]) => ask.test(q));
-  const number = !numeric ? null : unit ? new RegExp(value + '\\s*(?:' + unit[1].source.replace(/\\b/g, '') + ')(?![a-z])', 'i')
-    : /\bhow long\b/iu.test(q) ? new RegExp(count.source+'|'+implicitDuration.source,'iu') : count;
-  const currency = /价格|费用|多少钱|\bhow much (?:is|was|are|were)\b|\b(?:price|cost)\b/.test(q) && numeric;
-  const numberPattern = currency ? new RegExp('(?:' + number.source + '|[$€£￥¥]\\s*' + value + ')', 'i') : number;
-  return {relation:relation(query), ids:codes(q), number:numberPattern, attrs:attrs.filter(([ask]) => ask.test(q)).map(([, evidence]) => evidence)};
-}
-function supported(need, clause) {
-  const text = normalize(clause);
-  const hasEvidence = part => {
-    const present = need.ids.length ? codes(part) : [];
-    return need.ids.every(id => present.includes(id)) && (!need.number || need.number.test(part))
-      && need.attrs.every(pattern => pattern.test(part));
-  };
-  const r = need.relation;
-  const answers = part => need.evidence({description:part});
-  if (!(need.number || need.attrs.length || r.names.length || r.negative)) return hasEvidence(text) && answers(clause);
-  const parts = clause.split(/[,，、]|(?:然而|而是|但(?:是)?|而非)|\b(?:but|whereas|rather than|instead of)\b/iu);
-  return parts.some(original => {
-    const part = normalize(original);
-    if (!hasEvidence(part) || negative.test(part) !== r.negative || !r.names.every(name => part.includes(name))) return false;
-    // A translated count noun normally has no literal overlap. The model
-    // has already nominated this window. Keep its typed value, IDs, names
-    // and polarity mandatory in the same visible clause.
-    const translated = r.han ? !/\p{Script=Han}/u.test(part) && /[a-z]{2}/u.test(part) : /\p{Script=Han}/u.test(part);
-    return (translated || (r.target.every(term => part.includes(term))
-      && (need.ids.length || r.names.length || r.target.length || r.topic.some(term => part.includes(term))))) && answers(original);
-  });
-}
-function supportsSnippet(need, text) {
-  const clauses = [...text.matchAll(/[^。！？!?;；\n.]+(?:\.(?=\d)[^。！？!?;；\n.]*)*/gu)].map(m => ({start:m.index,end:m.index+m[0].length,text:m[0]}));
-
-  for (let start = 0; start < text.length; start += 80) {
-    const end = start + 96;
-
-    for (const clause of clauses) {
-      let left = Math.max(start, clause.start);
-      let right = Math.min(end, clause.end);
-      if (left >= right) continue;
-      // A clipped Latin identifier or numeral cannot prove a shorter, different one.
-      const token = /[a-z0-9_-]/i;
-      if (left > 0 && token.test(text.charAt(left-1))) while (left < right && token.test(text.charAt(left))) left++;
-      if (right < text.length && token.test(text.charAt(right))) while (right > left && token.test(text.charAt(right-1))) right--;
-      if (left < right && supported(need,text.slice(left,right))) return true;
-    }
-
-    if (end >= text.length) break;
-  }
-  return false;
-}
-  return Object.freeze({
-    id:'embeddinggemma2-session-question-k10-dev-v5', limit:10,
-    hasSnippetConstraint(query) {
-      // Broaden recall for explicit questions, while keeping keyword searches on the original path.
-      const text = query.trim();
-      if (/[?？][”’」』"']?$/.test(text) ||
-          /(?:为什么|为何|怎么|如何|什么|谁|哪里|哪儿|哪些|哪个|哪种|何时|几时|多久|多少|是否|能否)|[吗么呢]$/.test(text) ||
-          /^(?:who|whom|whose|what|which|where|when|why|how)\b/i.test(text) ||
-          /^(?:can|could|would|should|do|does|did|is|are|was|were|will|has|have)\s+(?:i|we|you|they|he|she|it|the|my|our|your|this|that|these|those)\b/i.test(text)) return true;
-      const need = requirements(query);
-      return Boolean(need.ids.length || need.number || need.attrs.length || need.relation.names.length || need.relation.negative);
-    },
-    rank:(score,count)=>score - .02 * Math.log(Math.max(1,count)),
-    accepts:query=>{ const need={...requirements(query),evidence:automaticMemoryEvidence(query)}; return snippet=>supportsSnippet(need,snippet); }
-  });
-})();
-
-function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvidence, explicitMemory = false, sessionFields = false, sessionReference = false, partialLexicalFields = false }) {
+function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvidence, explicitMemory = false }) {
   if(typeof readScoreEvidence!=='function')throw TypeError('semantic.scorer_reader_required');
   const issuedDecisions = new WeakMap();
   if ([identify, normalize, terms].some(value => typeof value !== 'function')) throw TypeError('composite.host_invalid');
@@ -887,32 +720,14 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
     const globalComplete = poolComplete === true && !sourceUnknown && scores.every((score, index) => eligible[index] === false || Number.isFinite(score));
     for(let i=0;i<eligible.length;i++)if(eligible[i]===false)accepted[i]=false;
     if(globalComplete)accepted.fill(false);
-    // A lexical hit names a particular field. Its best window is known once
-    // every eligible window of that field has a score and the source pool is intact.
-    const allowFieldRanking = partialLexicalFields && poolComplete && !sourceUnknown;
-    const incompleteFields = new Set();
-    if (!globalComplete && allowFieldRanking) {
-      rows.forEach((row, index) => {
-        if (eligible[index] && !Number.isFinite(scores[index])) incompleteFields.add(row.fieldKey);
-      });
-    }
-    const order = globalComplete || allowFieldRanking ? scores.map((score, index) => ({ score, index })).filter(item => eligible[item.index] === true && !incompleteFields.has(rows[item.index].fieldKey))
+    const order = globalComplete ? scores.map((score, index) => ({ score, index })).filter(item => eligible[item.index] === true)
       .sort((a, b) => b.score - a.score || rows[a.index].order.localeCompare(rows[b.index].order) || a.index - b.index) : [];
     const bestByField = new Map();
     for (const item of order) {
       const field = rows[item.index].fieldKey;
       if (!bestByField.has(field)) bestByField.set(field, item);
     }
-    let nominees = order.slice(0, CONTRACT.topK);
-    // Additional fields only help when the projected snippet can disqualify an unrelated field.
-    const expandSession = sessionFields && sessionSearch.hasSnippetConstraint(query);
-    if (globalComplete && expandSession) {
-      const counts = new Map();
-      for (const row of rows) counts.set(row.fieldKey, (counts.get(row.fieldKey) || 0) + 1);
-      const rank = item => sessionSearch.rank(item.score, counts.get(rows[item.index].fieldKey));
-      nominees = [...bestByField.values()].filter(item => item.score >= CONTRACT.threshold)
-        .sort((a,b)=>rank(b)-rank(a)).slice(0,sessionSearch.limit);
-    }
+    const nominees = order.slice(0, CONTRACT.topK);
     const selected = globalComplete ? nominees.map(item=>item.index) : [], work = new Map(), requiredWork = [], strongEvidence = [];
     function* evidence(index, wholeField, role, lexicalKey = null) {
       let source = yield* resolved(index, wholeField);
@@ -978,27 +793,19 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
     if (!Array.isArray(verified.results) || verified.results.length !== items.length) throw Error('composite.verifier_shape');
     yield verify({ phase: 'finish', index: null, source: null });
     const finished = globalComplete && !sourceUnknown && verified.coverage?.complete === true && Date.now() < deadline;
-    const useReference = finished && expandSession && sessionReference;
-    let minimumWindowScore = CONTRACT.threshold;
-    if (useReference && evidenceReads.size) {
-      const reference = evidenceReads.values().next().value.referenceMean;
-      if (!Number.isFinite(reference) || [...evidenceReads.values()].some(proof => proof.referenceMean !== reference))
-        throw Error('semantic.reference_evidence_invalid');
-      minimumWindowScore = Math.max(CONTRACT.threshold, reference + .07);
-    }
     for (let n = 0; n < items.length; n++) {
       const result = verified.results[n];
       if (![true, false, null].includes(result.accepted)) throw Error('composite.verdict_invalid');
       // The host's accepted value must implement this precise frozen policy.
       if (result.accepted !== null && (typeof result.score !== 'number' || !Number.isFinite(result.score) || result.accepted !== (result.score >= CONTRACT.threshold))) throw Error('composite.policy_mismatch');
-      const admitted = result.accepted === true ? result.score >= minimumWindowScore : result.accepted;
+      const admitted = result.accepted === true ? result.score >= CONTRACT.threshold : result.accepted;
       for (const use of items[n].uses) {
         if (use.role === 'semantic') accepted[use.index] = admitted;
         if (use.lexicalKey !== null) { lexicalDecisions.set(use.lexicalKey, admitted); if (admitted === true) lexicalWindowIndices.set(use.lexicalKey, use.index); }
         if (use.metadataKey !== null) { metadataDecisions.set(use.metadataKey, admitted); if (admitted === true) metadataWindowIndices.set(use.metadataKey, use.index); }
       }
     }
-    const policyId=expandSession?sessionSearch.id+(useReference?'-reference-v1':''):explicitMemory?'embeddinggemma2-memory-distinct-k3-cos070-v1':CONTRACT.id;
+    const policyId=explicitMemory?'embeddinggemma2-memory-distinct-k3-cos070-v1':CONTRACT.id;
     const decision=Object.freeze({policyId:literalCodes.length?policyId+'-literal-v1':policyId,purpose:'search-relevance',answerability:'not-assessed',complete:finished,status:finished?'evaluated':'partial',
       counts:Object.freeze({candidates:rows.length,eligible:eligible.filter(x=>x===true).length,excludedIdentifiers:eligible.filter(x=>x===false).length,selected:selected.length,weakWindows:lexicalWindowIndices.size,metadataWindows:metadataWindowIndices.size})});
     issuedDecisions.set(decision,{context,validatePool:()=>{windowContext.assertPool(rows);for(const result of evidenceReads.keys())readScoreEvidence(result,{query,scopeId,modelFingerprint});},semanticAccepted:accepted.slice(),weakAccepted:new Map(lexicalDecisions),metadataAccepted:new Map(metadataDecisions),
@@ -1008,7 +815,7 @@ function createSemanticCoarsePolicy({ identify, normalize, terms, readScoreEvide
   const lookup=(decision,context)=>{const stored=issuedDecisions.get(decision);if(!stored||stored.context!==context)throw Error('semantic.policy_context_invalid');stored.validatePool();return stored;};
   return Object.freeze({ evaluate,contract:CONTRACT,dispose:(decision,context)=>{const stored=issuedDecisions.get(decision);if(!stored||stored.context!==context)throw Error('semantic.policy_context_invalid');issuedDecisions.delete(decision);},decisions:(decision,context)=>{const stored=lookup(decision,context);return {semanticAccepted:stored.semanticAccepted.slice(),weakAccepted:new Map(stored.weakAccepted),metadataAccepted:new Map(stored.metadataAccepted),weakWindowIndices:new Map(stored.weakWindowIndices),metadataWindowIndices:new Map(stored.metadataWindowIndices),globalSelectedIndices:stored.globalSelectedIndices.slice(),globalCoarseComplete:stored.globalCoarseComplete};} });
 }
-return {CONTRACT,sessionSearch,automaticMemoryEvidence,createSemanticCoarsePolicy:options=>createSemanticCoarsePolicy({...options,readScoreEvidence})};
+return {CONTRACT,automaticMemoryEvidence,createSemanticCoarsePolicy:options=>createSemanticCoarsePolicy({...options,readScoreEvidence})};
 
 })();
 const SemanticAdmissionRequest = (() => {

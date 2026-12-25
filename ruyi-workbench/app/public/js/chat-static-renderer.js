@@ -12,6 +12,7 @@ import { withReadAloud } from './read-aloud.js';
 import { toolCardName } from './chat-render-primitives.js';
 import { splitTurnFailure, turnErrorView } from './turn-error.js';
 import { givenTo, questionText } from './direct-question.js';
+import { planEndedWithTurn } from './turn-narrative.js';
 
 export function createChatStaticRenderer(deps = {}) {
   const {
@@ -123,9 +124,10 @@ export function createChatStaticRenderer(deps = {}) {
       card.classList.toggle('kimi-plan-snapshot-removed', segment.status === 'removed');
     }
     const head = el('div', 'plan-card-head');
+    const ended = !kimiSnapshot && segment.status === 'rejected' && planEndedWithTurn(segment.note);   // 没有人驳回过它
     const status = kimiSnapshot
       ? (segment.status === 'removed' ? 'removed' : 'snapshot')
-      : segment.status;
+      : ended ? 'cancelled' : segment.status;
     head.append(
       el('span', '', kimiSnapshot ? t('plan.kimiSnapshot.heading') : t('chat.planSegment')),
       narrativeStatePill(status),
@@ -141,7 +143,7 @@ export function createChatStaticRenderer(deps = {}) {
     card.append(body);
     if (kimiSnapshot && segment.path) {
       card.append(el('div', 'narrative-state-note kimi-plan-snapshot-path', t('plan.kimiSnapshot.path', { path: String(segment.path).slice(0, 2000) })));
-    } else if (segment.note) card.append(el('div', 'narrative-state-note', segment.note));
+    } else if (segment.note) card.append(el('div', 'narrative-state-note', ended ? t('plan.result.expired') : segment.note));
     return card;
   }
   function narrativeQuestionCard(segment) {
@@ -475,11 +477,11 @@ export function createChatStaticRenderer(deps = {}) {
     return { toolIndex, renderedNative };
   }
   // 落盘的失败与实时那一次画同一张卡：说清出了什么事、给下一步。认不出类别的仍按原文画。
-  function turnFailureCard(segment, msg) {
+  function turnFailureCard(segment, msg, offer = null) {
     if (privacyFailure(segment)) return errorCard(segment.errorClass, segment, false);
     // 命令行程序没有正常结束:摆出它自己的那句。
     const own = /^(?:claude_cli|kimi_acp)_error$/.test(segment.errorClass) ? splitTurnFailure(segment.text).text : '';
-    return own || turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) ? errorCard(segment.errorClass, own || segment.text, false, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0 }) : null;
+    return own || turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) ? errorCard(segment.errorClass, own || segment.text, false, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0, offer }) : null;
   }
   function revealNarrativeTarget(target) {
     if (!target) return;
@@ -741,7 +743,7 @@ export function createChatStaticRenderer(deps = {}) {
     narrativeQuestionCard,
     narrativeSemanticCard,
     narrativeToolAnchor,
-    renderStaticMessage,
+    renderStaticMessage, turnFailureCard,
     turnToolIndexCard,
   };
 }

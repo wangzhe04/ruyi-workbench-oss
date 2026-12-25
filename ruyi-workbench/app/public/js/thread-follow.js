@@ -33,9 +33,10 @@ export function createFollower({ open, unseen, reader, refresh, taken = () => fa
     leave(); notBefore.set(one.id, clock() + pause);
     void refresh(one.id);
   }
-  // The thread was read. `live`: a turn runs in it, and it is not one of this page.
+  // The thread was read. `live`: a turn runs in it, and it is not one of this page. If none does, whoever read it draws what is
+  // finished: a turn that was not drawn here by then is not drawn any more.
   function look(id, live) {
-    if (now && now.id !== id) leave();
+    if (now && (now.id !== id || !live && !now.shown && !taken(id))) leave();
     if (!live || now || taken(id) || unseen() || (notBefore.get(id) || 0) > clock()) return;
     const one = now = { id, abort: new AbortController(), reading: null, shown: false };
     void run(one);
@@ -124,7 +125,7 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
         if (!stored && AFTER_STORED_RE.test(line)) { stored = true; void adopt(); }
       },
       async over() { await showing; if (turn?.live) draw.finalizeLive(turn.live); if (its()) { activeTurns.delete(id); draw.settleTurn(turn, id, false); } },
-      async broken() { await showing; takeDown(); },
+      async broken() { await showing; const drawn = its(); if (drawn) draw.finalizeLive(turn.live); takeDown(); if (drawn) draw.settleTurn(turn, id, true); },   // the card stays until there is something better: the second try, the snapshot, the stored answer
       left: takeDown,
     };
   }
@@ -145,17 +146,20 @@ const TAIL_CHARS = 4000, NAME_STAYS_MS = 500;
 // tell({ sessionId, text, tool, updatedAt }): what the turn says at this moment. The words of one stretch, that is
 // since the last tool; a tool that works names itself, and the words before it stay until new ones come. Most tools take a few
 // milliseconds, less than is collected here before it is told: the name of one that has just ended stays for a moment.
+// `turnSeq`: whose words these are. Once the answer of that turn stands in the thread, the column shows that instead.
 export function createTailFollow({ open, unseen, tell, refresh, lines, documentRef = globalThis.document, later = setTimeout } = {}) {
   function reader(id, current) {
-    const tail = { sessionId: id, text: '', tool: '', updatedAt: '' };
-    let fresh = false, waits = false, caught = false, uses = 0;
+    const tail = { sessionId: id, turnSeq: 0, text: '', tool: '', updatedAt: '' };
+    let fresh = false, waits = false, caught = false, uses = 0, ended = false;
     const say = () => { if (!caught || waits) return; waits = true; later(() => { waits = false; if (current()) tell({ ...tail }); }, 50); };
     return {
-      head() {},
+      head(first) { tail.turnSeq = Number(first.turnSeq) || 0; },
       live() { caught = true; say(); },
       line(line) {
         let event; try { event = JSON.parse(line); } catch { return; }
         if (event.subagentId) return;
+        if (event.type === 'result') { ended = true; return; }
+        if (ended && ['assistant_delta', 'thinking_delta', 'tool_use'].includes(event.type)) { ended = false; tail.turnSeq += 1; tail.text = ''; tail.tool = ''; }   // the next round of the same run
         if (event.type === 'assistant_delta') { tail.text = ((fresh ? '' : tail.text) + (event.text || '')).slice(-TAIL_CHARS); fresh = false; tail.tool = ''; }
         else if (event.type === 'tool_use') { fresh = true; uses += 1; tail.tool = String(event.name || ''); }
         else if (event.type === 'tool_result' && !caught) tail.tool = '';

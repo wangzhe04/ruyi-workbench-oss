@@ -1,12 +1,11 @@
 'use strict';
 // 151 阶段 2 / 150 号文 S8、S9、S13 与「预算不够一片」「超时回复不等进程观测」「语义关零开销」:
-//   [B1] S13 来源解析途中撞截止:已编好的批次照样计入本次覆盖(修前整次抛出 → cachedFragments=0,前端误判「语义没进展」);
-//   [B2] S8 回验合并:多批编码时权威复核(authorize/epoch)只在来源解析时与 score 结束后各一次,不再乘以批数;
-//        编码中途外部改盘(不推进程内 sequence)由结束时的权威复核拦下,整次报 source_changed;
+//   [B2] 正文读过之后、交出之前外部改盘(不推进程内 sequence):权威复核拦下,旧文字不出去;
 //   [B3] 剩下的预算连一片都编不完时不再解析下一批来源(修前读完正文才发现编不了);
 //   [B4] S9 worker 不回 workerEncodeMs 时用往返计时更新估计(修前估计永远停在初值,4 条一批要留 592 ms);
 //   [B5] 编码超时先回话再收进程:回复不等那次进程观测(Windows 上是一次 PowerShell,约 0.8 s);
-//   [B6] 语义关(调用方传 semanticDisabled)时零语义开销:不建语义行、不碰运行时。
+//   [B6] 字面搜索零语义开销:不碰运行时;语义关时「可能相关」也不碰;
+//   [B7] 只回读要显示的那几条(上限 + 2)。
 const { test } = require('node:test');
 const a = require('node:assert/strict');
 const fs = require('node:fs'), fsp = require('node:fs/promises'), path = require('node:path'), vm = require('node:vm'), cp = require('node:child_process');
@@ -16,8 +15,6 @@ const SRC = path.resolve(__dirname, '../../ruyi-workbench/app/src');
 const read = name => fs.readFileSync(path.join(SRC, name), 'utf8');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 function virtualClock(start = 1e6) { let now = start; class VirtualDate extends Date { static now() { return now; } } return { Date: VirtualDate, now: () => now, set: value => { now = value; }, advance: async ms => { now += ms; await new Promise(resolve => setImmediate(resolve)); } }; }
-// 13ap 与 06ha 只经 Date.now() 读时间:两边换成同一只冻结的虚拟钟,预算与截止在任何机器负载下都是确定的(2C 复审应改 2)。
-const primitiveApi = (DateClass = Date) => vm.runInNewContext(read('06ha-semantic-retrieval.js') + '\nSemanticRetrieval;', { require, Date: DateClass });
 const text = n => `第${n}号会话的正文,`.padEnd(150, '文');
 
 async function corpus(t, count = 6) {
@@ -26,54 +23,14 @@ async function corpus(t, count = 6) {
   for (let n = 0; n < count; n++) await f.put('S' + n, [{ role: 'user', id: 'm' + n, content: (n === 0 ? 'needle ' : '') + text(n) }]);
   return f;
 }
-const indexWith = (f, runtime, host = f.host) => vm.runInNewContext('SessionFullTextIndex', f.hookContext).create({ ...host, resultUnit: 'sessions', semantic: primitiveApi(f.clock ? f.clock.Date : Date).create(runtime) });
-const fakeRuntime = (onEncode = async () => {}, documentVector = [1, 0]) => ({ calls: { prepare: 0, documents: 0 },
-  async prepare() { this.calls.prepare++; return { available: true, modelFingerprint: 'fake-budget' }; },
-  async encode(texts, options) { if (options.role === 'document') this.calls.documents += texts.length; await onEncode(texts, options); return { ok: true, modelFingerprint: 'fake-budget', vectors: texts.map(() => options.role === 'query' ? [1, 0] : documentVector) }; } });
-
-test('[B1] a deadline hit while resolving a later batch keeps the batches already encoded in this call', async t => {
-  const f = await corpus(t);
-  const runtime = fakeRuntime(), index = indexWith(f, runtime);
-  await index.step(16);
-  let armed = false;
-  // Resolving the third session's source runs past the semantic deadline (the source owner is slow right then):
-  // the frozen clock jumps 2 s inside that source read, nowhere else.
-  f.scan(async id => { if (id === 'S2' && armed) { armed = false; f.clock.set(f.clock.now() + 2000); } });
-  armed = true;
-  const result = await index.search('needle', null, 10, { deadline: f.clock.now() + 600 });
-  a.equal(result.semantic.status, 'timeout');
-  a.ok(runtime.calls.documents >= 4, 'the first batch was encoded before the slow source');
-  a.ok(result.semantic.cachedFragments >= 4, `encoded fragments are reported, not dropped (cached ${result.semantic.cachedFragments})`);
-  a.equal(result.results[0].reference.sessionId, 'S0', 'lexical result unaffected');
-});
-
-test('[B2] authoritative source checks are made at resolution and once after scoring, not once per encoded batch', async t => {
-  const f = await corpus(t, 8);
-  let checks = 0;
-  const host = { ...f.host, authorize: async (...args) => { checks++; return f.host.authorize(...args); }, epoch: async (...args) => { checks++; return f.host.epoch(...args); } };
-  // Orthogonal document vectors: nothing is admitted semantically, so both indexes disclose the same lexical hit and
-  // the difference in authoritative checks is exactly what the semantic scoring pass itself performed.
-  const runtime = fakeRuntime(async () => {}, [0, 1]), index = indexWith(f, runtime, host);
-  const lexicalOnly = vm.runInNewContext('SessionFullTextIndex', f.hookContext).create({ ...host, resultUnit: 'sessions' });
-  await index.step(16);
-  checks = 0; const reference = await lexicalOnly.search('needle', null, 10); const baseline = checks;
-  checks = 0; const result = await index.search('needle', null, 10); const semanticChecks = checks - baseline;
-  a.equal(result.semantic.coverage, 'complete'); a.deepEqual(result.results.map(row => row.reference.sessionId), reference.results.map(row => row.reference.sessionId));
-  a.ok(runtime.calls.documents >= 16, 'several document batches were encoded');
-  // Resolution (authorize + epoch per source) and the closing pass (authorize + epoch per source): 4 per source.
-  // Pre-fix every batch re-ran authorize + epoch for each active source before and after encoding and after resolving.
-  a.ok(semanticChecks <= 8 * 4, `semantic pass made ${semanticChecks} authoritative checks for 8 sources`);
-});
-
-test('[B2] an external rewrite of an encoded source during scoring is refused by the closing authoritative check', async t => {
+test('[B2] an external rewrite of a source between its read and its disclosure keeps the old text in', async t => {
   const f = await corpus(t, 4);
-  let armed = false;
-  const runtime = fakeRuntime(async (texts, options) => { if (armed && options.role === 'document') { armed = false;
-    // Written behind the source owner's back: no in-process sequence bump, only the on-disk stamp changes.
-    await fsp.appendFile(path.join(f.sessions, 'S1.messages.ndjson'), ''); const file = path.join(f.sessions, 'S1.messages.ndjson'), now = new Date(Date.now() + 5000); await fsp.utimes(file, now, now); } });
-  const index = indexWith(f, runtime);
-  await index.step(16); armed = true;
-  await a.rejects(index.search('needle', null, 10), error => ['session_fulltext.source_changed', 'session_fulltext.source_denied', 'session_fulltext.disclosure_changed'].includes(error.code));
+  const index = vm.runInNewContext('SessionFullTextIndex', f.hookContext).create(f.host);
+  await index.step(16);
+  a.equal((await index.search('needle', null, 10)).results.length, 1, 'control');
+  // Written behind the source owner's back: no in-process sequence bump, only the on-disk stamp changes.
+  f.project(async () => { const file = path.join(f.sessions, 'S0.messages.ndjson'), now = new Date(Date.now() + 5000); await fsp.utimes(file, now, now); });
+  a.equal((await index.search('needle', null, 10)).results.length, 0);
 });
 
 test('[B3] when the remaining budget cannot fit one document, the next batch source is not resolved', async () => {
@@ -132,39 +89,36 @@ test('[B5] an encode timeout replies at its own deadline instead of waiting for 
   } finally { await f.close(); }
 });
 
-test('[B7] a lexical preview re-reads only enough candidate sources for its cap and returns the same top results', async t => {
+test('[B7] a search re-reads only the rows it shows, at most cap + 2 conversations', async t => {
   const f = await fixture(); t.after(() => f.close());
   for (let n = 0; n < 40; n++) await f.put('P' + String(n).padStart(2, '0'), [{ role: 'user', id: 'm', content: (n % 3 ? 'broad keyword ' : 'broad keyword exact phrase ') + text(n) }]);
   // authorizedEpoch (as the production consumer provides) lets coverage reuse its per-source proofs, so the scan count
   // below is the candidate re-read itself.
   const epochs = new Map();
   let scans = 0; const host = { ...f.host, scan: async (...args) => { scans++; return f.host.scan(...args); }, authorizedEpoch: sid => f.allowed.get(sid) !== false ? epochs.get(sid) ?? null : null };
-  const index = vm.runInNewContext('SessionFullTextIndex', f.hookContext).create({ ...host, resultUnit: 'sessions' });
+  const index = vm.runInNewContext('SessionFullTextIndex', f.hookContext).create(host);
   for (let n = 0; n < 4; n++) await index.step(16);
   for (const sid of f.catalog) epochs.set(sid, await f.host.epoch(sid));
   await index.search('broad keyword', null, 5);   // warm the per-source coverage proofs
-  scans = 0; const full = await index.search('broad keyword exact', null, 5); const fullScans = scans;
-  scans = 0; const preview = await index.search('broad keyword exact', null, 5, { lexicalOnly: true }); const previewScans = scans;
-  a.equal(full.coverage.indexedSessions, 40);
-  a.deepEqual(preview.results.map(row => row.reference.sessionId), full.results.map(row => row.reference.sessionId));
-  a.ok(fullScans >= 40, `full search re-reads every candidate source (${fullScans})`);
-  a.equal(preview.previewIncomplete, true, 'a preview that stopped early says so (13as maps it to partial:true)'); a.equal(full.previewIncomplete, undefined);
-  a.ok(previewScans <= 5 + 4 + 4, `preview re-read ${previewScans} sources for a cap of 5`);
+  scans = 0; const result = await index.search('broad keyword exact', null, 5);
+  a.equal(result.coverage.indexedSessions, 40);
+  a.equal(result.results.length, 5);
+  a.ok(scans <= 5 + 2, `re-read ${scans} sources for a cap of 5`);
 });
 
-test('[B6] semanticDisabled skips semantic rows and never touches the runtime', async t => {
+test('[B6] the literal search never touches the runtime, and neither does the related group when semantic is off', async t => {
   const f = await corpus(t, 3);
-  const runtime = fakeRuntime(), index = indexWith(f, runtime);
+  let touched = 0; const touch = async () => { touched++; return { available: false }; };
+  const policy = { index: true, semantic: false };
+  const index = vm.runInNewContext('SessionFullTextIndex', f.hookContext).create({ ...f.host, vectors: true, backgroundPolicy: async () => ({ ...policy }),
+    encoder: { descriptor: () => { touched++; return { available: false }; }, prepare: touch, prewarm: touch, encode: touch } });
   await index.step(16);
-  const off = await index.search('needle', null, 10, { semanticDisabled: true });
-  a.equal(runtime.calls.prepare, 0, 'runtime not prepared');
-  a.equal(off.semantic.status, 'disabled'); a.equal(off.semantic.candidateFragments, 0);
-  a.equal(off.results[0].reference.sessionId, 'S0');
-  // 关键词先回、语义后补:调用方本发还在建索引时传 semanticDeferred —— 只交词法、语义标 deferred,不碰运行时。
-  const later = await index.search('needle', null, 10, { semanticDeferred: true });
-  a.equal(runtime.calls.prepare, 0); a.equal(later.semantic.status, 'deferred'); a.equal(later.results[0].reference.sessionId, 'S0');
-  const on = await index.search('needle', null, 10);
-  a.ok(runtime.calls.prepare > 0 && on.semantic.candidateFragments > 0, 'the same index still scores when semantic is on');
+  policy.semantic = true;
+  a.equal((await index.search('needle', null, 10)).results[0].reference.sessionId, 'S0');
+  a.equal(touched, 0, 'runtime not touched by the literal search');
+  policy.semantic = false;
+  a.equal((await index.related('needle', null)).state, 'off');
+  a.equal(touched, 0, 'semantic off: runtime not touched');
 });
 
 // 150 S6 时间片的两条边界(复审建议 6):默认 1.5 s 片、每发至少推进 16 个(修前的保证)、每发至多推进 256 个。

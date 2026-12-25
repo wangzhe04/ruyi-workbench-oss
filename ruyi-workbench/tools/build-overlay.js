@@ -167,6 +167,8 @@ const PAYLOAD_FILES = [
   'app/public/js/thread-workspace-group.js',
   // 150 号文 U2／U11:左栏线程搜索的状态机纯函数(session-experience 静态 import)—— 漏登记即离线包白屏(43e 同款)。
   'app/public/js/session-search-state.js',
+  'app/public/js/session-search.js', // 3.3: session-experience.js imports it; a missing file is a blank page
+  'app/public/js/rail-search.js', // 3.3: steward-board.js imports it
   'app/public/js/interaction-prompts.js',
   'app/public/js/permission-summary.js',
   'app/public/js/prompt-press.js',

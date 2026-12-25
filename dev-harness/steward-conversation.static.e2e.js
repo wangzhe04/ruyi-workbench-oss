@@ -304,11 +304,11 @@ ok(mod.stewardErrorCode({ code: 'steward.busy' }) === 'steward.busy'
   && mod.stewardErrorCode({ error: 'version_conflict' }) === 'version_conflict'
   && mod.stewardActErrorKey({ code: 'version_conflict', message: '版本冲突' }) === 'stewardShell.chat.errConflict',
   'K3 结构化 error 也能查到人话键（stewardActErrorKey 走 stewardErrorCode，不走 String）');
-// 源码锚：errGeneric 的每一处调用都必须把 error 值交给 stewardErrorText，再过 stewardPlainReason（内部代号不给用户看）。
+// 源码锚：errGeneric 的每一处调用都必须把 error 值交给 stewardReason（先按码说，内部代号与别的语言不给用户看；逐码的锁在 unit/api-error-copy.test.js）。
 const errGenericArgs = [...conversationCode.matchAll(/t\('stewardShell\.chat\.errGeneric', \{ error: ([^}]+)\}\)/g)]
   .map(match => match[1].trim());
-ok(errGenericArgs.length >= 5 && errGenericArgs.every(arg => arg.startsWith('stewardPlainReason(stewardErrorText(') || arg.startsWith('stewardResultReason(')),
-  `K4 errGeneric 的每一处调用都过 stewardErrorText 与 stewardPlainReason（实测 ${JSON.stringify(errGenericArgs)}）`);
+ok(errGenericArgs.length >= 5 && errGenericArgs.every(arg => arg.startsWith('stewardReason(') || arg.startsWith('stewardResultReason(')),
+  `K4 errGeneric 的每一处调用都过 stewardReason（实测 ${JSON.stringify(errGenericArgs)}）`);
 // 两个纯函数之外（它们内部本来就要 String 兜底非对象值），全模块零 `String(<含 error 的表达式>)`。
 const afterHelpers = conversationCode.slice(conversationCode.indexOf('export function stewardActErrorKey'));
 ok(!/String\([^)]*\berror\b/.test(afterHelpers),
@@ -325,7 +325,7 @@ ok(!/String\([^)]*\berror\b/.test(afterHelpers),
   const leaks = codes.filter(code => shown(code).includes(code) || !/[\u4e00-\u9fff]/.test(shown(code)));
   ok(codes.length > 30 && leaks.length === 0, `K6 后端给过的 ${codes.length} 个原因码没有一个原样上屏（漏: ${leaks.join(',') || '无'}）`);
   ok(mod.stewardActErrorKey('seated_by_user') === 'stewardShell.chat.errSeated' && mod.stewardPlainReason('线程正在等你', say) === '线程正在等你'
-    && mod.stewardPlainReason('Failed to fetch', say) === 'Failed to fetch' && mod.stewardPlainReason('', say) === say('stewardShell.chat.errNoReason'),
+    && mod.stewardPlainReason('fetch', say) === say('stewardShell.chat.errNoReason') && mod.stewardPlainReason('', say) === say('stewardShell.chat.errNoReason'),
   'K7 人话原样带出去，空的与内部代号换成同一句');
   const en = JSON.parse(fs.readFileSync(path.join(ROOT, 'ruyi-workbench', 'app', 'public', 'locales', 'en-US.json'), 'utf8')), fill = words => (key, params = {}) => String(words[key] || '[' + key + ']').replace(/\{\{(\w+)\}\}/g, (_, name) => params[name]);
   const held = words => mod.stewardResultReason({ error: 'storage.read_failed', message: '现在读不了 steward.json', params: { file: 'steward.json' } }, fill(words));

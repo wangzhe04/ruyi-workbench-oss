@@ -633,6 +633,67 @@ try {
   shots.narrow900 = path.join(shotDir, 'k4-frame-900.png');
   fs.writeFileSync(shots.narrow900, Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
   ok(fs.statSync(shots.narrow900).size > 8000, `D6 900 断点截图已存（${shots.narrow900}）`);
+  /* 搜索（Ctrl+K「在所有线程里找」）也只剩点：两组各自的说明与「再看几条」都不印（它们在 56px 里会折成一条几百像素高的碎字），
+     猜的那几条是空心点，与真含这些词的分得出来；左栏旁边那句提示说得出空心点是什么。
+     反向验证：删掉 layout.css 里 .rail-search-note／.rail-search-more 那两行 → D8 红；删掉空心点那条 → D9 红。 */
+  await cdp.evaluate(`(() => {
+    const real = window.fetch; window.__realFetch = real;
+    window.fetch = async (...args) => {
+      if (!String(args[0]).includes('/api/sessions/search?')) return real(...args);
+      const url = new URL(String(args[0]), location.href), query = url.searchParams.get('q');
+      const body = url.searchParams.get('part') === 'related'
+        ? { ok: true, query, state: 'ready', count: { sessions: 9, prepared: 2 }, results: [{ id: '${created.B}', title: '跑批处理', snippet: '意思相近的一段', match: 'related', near: 0.8 }] }
+        : { ok: true, query, results: query === '只有猜的' ? [] : [{ id: '${created.C}', title: '选个框架', snippet: '框架里的一句', match: 'words', score: 1 }], total: query === '只有猜的' ? 0 : 70,
+          coverage: { phase: 'idle', complete: true, sessions: 9, indexedSessions: 9, pendingSessions: 0 } };
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    return true;
+  })()`);
+  const narrowSearch = async (word, attempts = 200) => {
+    await cdp.evaluate(`(() => { document.querySelectorAll('#toastTray .toast').forEach(node => node.remove());
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); return true; })()`);
+    await waitForEval(cdp, "document.getElementById('paletteModal').classList.contains('hidden') ? null : 1");
+    await cdp.evaluate(`(() => { const box = document.getElementById('paletteInput'); box.value = '${word}'; box.dispatchEvent(new Event('input', { bubbles: true }));
+      [...document.querySelectorAll('#paletteList .palette-item')].find(node => node.textContent.includes('在所有线程的内容里搜')).click(); return true; })()`);
+    return waitForEval(cdp, `(() => {
+      const box = key => document.querySelector('#railList .rail-group[data-group="' + key + '"]');
+      const dots = key => [...(box(key)?.querySelectorAll('.steward-board-thread[data-session-id]') || [])].filter(row => row.getClientRects().length).map(row => {
+        const head = row.querySelector('.steward-board-thread-head'), dot = getComputedStyle(head, '::after');
+        return { id: row.dataset.sessionId, filled: dot.backgroundColor !== 'rgba(0, 0, 0, 0)', size: dot.width, hover: head.title, name: head.querySelector('.steward-board-thread-title').getAttribute('aria-label') || head.textContent };
+      });
+      const guesses = dots('searchRelated'), toast = document.querySelector('#toastTray .toast.has-action span');
+      return guesses.length && toast ? { words: dots('searchWords'), guesses, toast: toast.textContent, high: [...document.querySelectorAll('#railList .rail-group')].reduce((sum, node) => sum + Math.round(node.getBoundingClientRect().height), 0) } : null;
+    })()`, attempts);
+  };
+  const narrowMixed = await narrowSearch('框架');
+  const mixedText = (await snap()).railVisibleText;
+  ok(Boolean(narrowMixed) && mixedText.length === 0,
+    `D8 900 搜索：左栏里仍然一个字都看不见（残留 ${mixedText.length} 处${mixedText.length ? '：' + mixedText.join('、') : ''}）`);
+  ok(narrowMixed && narrowMixed.words.map(row => row.id).join() === created.C && narrowMixed.words.every(row => row.filled)
+    && narrowMixed.guesses.map(row => row.id).join() === created.B && narrowMixed.guesses.every(row => !row.filled && row.size === '10px'),
+    `D9 900 搜索：含这些词的是实心点，猜的是空心点（实测 ${JSON.stringify(narrowMixed)}）`);
+  ok(narrowMixed && narrowMixed.guesses.every(row => /^可能相关/.test(row.hover) && /^可能相关/.test(row.name)) && narrowMixed.words.every(row => !/可能相关/.test(row.hover + row.name)),
+    `D10 900 搜索：悬停与读屏也说得出哪一条是猜的（实测「${narrowMixed && narrowMixed.guesses[0].hover}」）`);
+  ok(narrowMixed && /框架/.test(narrowMixed.toast) && /空心/.test(narrowMixed.toast),
+    `D11 900 搜索：提示说得出空心点是什么（实测「${narrowMixed && narrowMixed.toast}」）`);
+  fs.writeFileSync(path.join(shotDir, 'k4-frame-900-search.png'), Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+  const narrowGuess = await narrowSearch('只有猜的');
+  const guessText = (await snap()).railVisibleText;
+  ok(narrowGuess && narrowGuess.words.length === 0 && narrowGuess.guesses.length === 1 && !narrowGuess.guesses[0].filled && guessText.length === 0 && narrowGuess.high < 60,
+    `D12 900 搜索：一条都不含这些词时只剩那颗空心点，没有竖着折的说明（两组共高 ${narrowGuess && narrowGuess.high}px，残留 ${guessText.length} 处）`);
+  // 两组都没有：窄左栏里没有地方写「没有线程包含这些词」，由提示来说，只说一次。
+  await cdp.evaluate(`(() => { const real = window.fetch; window.fetch = async (...args) => {
+    if (!String(args[0]).includes('/api/sessions/search?') || !/什么都没有/.test(decodeURIComponent(String(args[0])))) return real(...args);
+    const related = String(args[0]).includes('part=related');
+    return new Response(JSON.stringify({ ok: true, query: '什么都没有', results: [], total: 0, ...(related ? { state: 'ready', count: { sessions: 9, prepared: 9 } } : { coverage: { phase: 'idle', complete: true, sessions: 9, indexedSessions: 9, pendingSessions: 0 } }) }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }; return true; })()`);
+  await narrowSearch('什么都没有', 25);
+  const toldNothing = await waitForEval(cdp, "[...document.querySelectorAll('#toastTray .toast.has-action span')].map(node => node.textContent).find(text => text === '没有线程包含这些词。')", 200);
+  await sleep(600);
+  const saidOnce = await cdp.evaluate("[...document.querySelectorAll('#toastTray .toast.has-action span')].filter(node => node.textContent === '没有线程包含这些词。').length");
+  ok(Boolean(toldNothing) && saidOnce === 1, `D14 900 搜索：一条都没找到时说出来，只说一次（实测「${toldNothing}」×${saidOnce}）`);
+  await cdp.evaluate(`(() => { document.querySelector('#toastTray .toast.has-action button').click(); window.fetch = window.__realFetch; return true; })()`);
+  ok(Boolean(await waitForEval(cdp, `document.querySelectorAll('#railList .steward-board-thread').length === ${at900.rows} ? 1 : null`, 200)), 'D13 900 搜索：按「全部显示」，左栏回到原来那几条');
   await cdp.evaluate(`(document.getElementById('appSideToggleBtn') || { click() {} }).click(), true`);
   const opened = await waitForEval(cdp, `(() => {
     const pane = document.getElementById('toolPane');

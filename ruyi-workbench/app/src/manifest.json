@@ -343,6 +343,10 @@
       "note": "113a:离线检索原语(特征哈希向量/TF-IDF/余弦/RRF),记忆召回与会话搜索共用"
     },
     {
+      "file": "06h1-search-words.js",
+      "note": "3.3:会话搜索里「包含这些词」的唯一定义"
+    },
+    {
       "file": "06h9-semantic-policy.js",
       "note": "147: 来源绑定的统一语义准入策略与私有向量证据"
     },
@@ -596,6 +600,10 @@
     {
       "file": "13ag-work-data-maintenance.js",
       "note": "M3-3: work-data-maintenance"
+    },
+    {
+      "file": "13ao-session-related.js",
+      "note": "3.3:会话搜索「可能相关」一组的段落形状、排名与向量文件"
     },
     {
       "file": "13ap-session-fulltext-index.js",

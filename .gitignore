@@ -39,6 +39,9 @@ offline_wheels/
 # Local acceptance fixtures and raw receipts; curated evidence belongs in docs.
 /output/
 
+# The questions of a measurement of the conversation search (document 153). The other files of its folder are evidence.
+/docs/optimization-plan/evidence/**/material.json
+
 # Archives & logs
 *.zip
 *.log

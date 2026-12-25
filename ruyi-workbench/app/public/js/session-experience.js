@@ -26,20 +26,21 @@ import {
   messageDomKey,
   messageRenderSignature,
   restoreScrollAnchor,
-  visibleSessionMessageEntries,
+  turnIsStored, visibleSessionMessageEntries,
   weightedMessageTailStart,
 } from './turn-narrative.js';
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
 import { closePopover } from './popover.js';
-import { turnErrorView } from './turn-error.js';
+import { namedProviderId, turnErrorView } from './turn-error.js';
 import { decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
-import { nextSessionSearchState, failedSessionSearchState, searchMessageIndex, sessionSearchFollowUp, sessionSearchNotices, sessionSearchRestartable } from './session-search-state.js';
+import { searchMessageIndex, sessionSearchNotices } from './session-search-state.js';
+import { createSessionSearch } from './session-search.js';
 
 // 走查 S-11：run 的终态有 succeeded／failed／timed_out／cancelled／partial／stopped／interrupted 七种，而文案键修前只有前四种 ——
 // 其余三种显示成「[chat.background.partial]」，还一律红色。颜色按「这对用户意味着什么」分：成功＝绿、部分完成＝黄（warn）、
@@ -72,6 +73,8 @@ export function createSessionExperienceDomain({
   highlightIn = () => {},
   openModal = () => {},
   switchSettingsTab = () => {},
+  // 「改密钥」：设置开在哪一家上（组合根注入；缺席时只打开服务商那一页）。
+  openProviderKey = () => { openModal('settingsModal'); switchSettingsTab('providers'); },
   activeTurns = new Map(),
   openCapPopover = () => {},
   openPermPopover = () => {},
@@ -148,95 +151,11 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
 }));
 // 「开始引导」/「重新打开引导」共用的入口。设置页按钮由组合根注入本函数。
 function openOnboardingWizard(options) { return onboardingWizard.openOnboardingWizard(options || {}); }   // options.startStep：管家「先接一个模型」卡直达引擎那一步
-// 113b: 内容搜索的客户端状态。旧的子串过滤一字未改，作为回退路径一直在：
-// 端点关闭、请求失败、还没返回时，侧栏看上去就是今天的样子，不会变成空白或报错。
-let sessionSearchState = { query: '', results: null, loading: false, failed: false };
-let sessionSearchTimer = 0;
-let sessionSearchSeq = 0;
-let sessionSearchAbort = null;
-const SESSION_SEARCH_MIN_QUERY = 2;
-const SESSION_SEARCH_DEBOUNCE_MS = 200;
-
-function sessionSearchQuery() {
-  return String($('sessionSearch')?.value || '').trim();
-}
-
-function cancelSessionSearch() {
-  clearTimeout(sessionSearchTimer);
-  sessionSearchTimer = 0;
-  sessionSearchSeq += 1;
-  sessionSearchAbort?.abort();
-  sessionSearchAbort = null;
-}
-
-// resume:用户按下「继续搜索」—— 同一查询词手上已有的结果与覆盖率留着(修前按钮一按就先清成 null,等于又清空一次),
-// 连续超时的计数归零(用户亲手再要一次,退避从头算)。
-// restart:3.1 左栏续搜 —— 上一发被服务端以「前提变了」拒绝(409 …_changed,判据 sessionSearchRestartable),这是那一次静默重开:
-// 同一种请求(预览仍是预览、续搜仍是续搜)再发一遍,已画出的结果留着、不出错误说明;重开的这一发再被拒绝才报错。
-function scheduleSessionSearch(refreshAttempt = 0, continueIndex = false, resume = false, restart = false) {
-  if (!Number.isSafeInteger(refreshAttempt)) refreshAttempt = 0;
-  const q = sessionSearchQuery();
-  const kept = (refreshAttempt > 0 || resume === true || restart === true) && sessionSearchState.query === q ? sessionSearchState : null;
-  const previous = kept && resume === true ? { ...kept, timeouts: 0, canResume: false } : kept;
-  cancelSessionSearch();
-  if (q.length < SESSION_SEARCH_MIN_QUERY) {
-    // 序号同样要推进:清空搜索框时可能还有一次请求在飞,不推序号的话它回来后会把
-    // 已经清掉的搜索态又写回去(渲染时虽有 query 比对兑底,但状态本身不该脏)。
-    sessionSearchState = { query: q, results: null, loading: false, failed: false };
-    renderSessions({ refresh: false });
-    return;
-  }
-  sessionSearchState = previous
-    ? { ...previous, loading: true, error: '' }
-    : { query: q, results: null, loading: true, failed: false };
-  renderSessions({ refresh: false });
-  sessionSearchTimer = setTimeout(async () => {
-    sessionSearchTimer = 0;
-    const seq = ++sessionSearchSeq;
-    const abort = new AbortController();
-    sessionSearchAbort = abort;
-    let response = null;
-    let restartQuietly = false;
-    try {
-      const res = await api(`/api/sessions/search?q=${encodeURIComponent(q)}&limit=30${continueIndex ? '' : '&preview=1'}`, { signal: abort.signal });
-      if (seq !== sessionSearchSeq) return;
-      if (res && res.ok && Array.isArray(res.results)) {
-        // U2:超时的空回包不覆盖已出的结果(判据在 session-search-state.js)。
-        response = res;
-        sessionSearchState = nextSessionSearchState(previous, res, q);
-      } else {
-        // ok:false(如 session_search.disabled):回退子串过滤,与修前一致;不是错误,不出说明。
-        sessionSearchState = { query: q, results: null, loading: false, failed: true };
-      }
-    } catch (error) {
-      if (seq !== sessionSearchSeq) return;
-      // 3.1:「前提变了」的 409 先静默重开一次(状态仍是发请求前那份:结果留着、还在加载,不出错误说明)。
-      if (restart !== true && sessionSearchRestartable(error)) restartQuietly = true;
-      // 5xx／断网(以及重开后仍被拒绝):保留上一次的结果,说一句人话,允许「继续搜索」重试(修前一律清成 null)。
-      else sessionSearchState = failedSessionSearchState(previous, q, error);
-    } finally {
-      if (sessionSearchAbort === abort) sessionSearchAbort = null;
-    }
-    if (restartQuietly) {
-      if (q === sessionSearchQuery()) scheduleSessionSearch(refreshAttempt, continueIndex, resume, true);
-      return;
-    }
-    // A bounded encoding pass can finish its budget after caching useful fragments.
-    // Continue warming that same query; a zero-progress timeout must not poll forever, and consecutive
-    // timeouts back off (0.5 → 1 → 2 → 4 s) before stopping on 「继续搜索」.
-    const step = response ? sessionSearchFollowUp({ response, previous, refreshAttempt, timeouts: sessionSearchState.timeouts || 0 }) : null;
-    // 两发之间的空档(等下一发的那 0.5–4 s)也是「准备中」:说明不在「准备中」与别的状态之间来回跳。
-    if (step && step.next && q === sessionSearchQuery()) sessionSearchState.continuing = true;
-    renderSessions({ refresh: false });
-    if (!step) return;
-    if (q === sessionSearchQuery() && step.next) {
-      sessionSearchTimer = setTimeout(() => { if (q === sessionSearchQuery()) scheduleSessionSearch(refreshAttempt + 1, true); }, step.delayMs);
-    } else if (step.resume) {
-      sessionSearchState.canResume = true;
-      renderSessions({ refresh: false });
-    }
-  }, SESSION_SEARCH_DEBOUNCE_MS);
-}
+// 113b: 内容搜索。请求流程与状态住 session-search.js；旧的子串过滤一直是回退路径：端点关闭、请求失败、还没返回时，侧栏看上去就是
+// 平时的样子，不会变成空白或报错。
+const sessionSearchQuery = () => String($('sessionSearch')?.value || '').trim();
+const sessionSearch = createSessionSearch({ api: (...args) => api(...args), queryText: sessionSearchQuery, changed: () => renderSessions({ refresh: false }) });
+const scheduleSessionSearch = () => sessionSearch.schedule();
 
 // 121-K4（34 号文 §2.3 末条）：2.0 的会话列表 `#sessionList` 由左栏的【任务索引】取代 ——
 // 同一份 DOM 两视角共用，行由 js/steward-board.js 的 renderRail 画（按任务归组、按聚合五态分五组）。
@@ -275,15 +194,16 @@ function renderSessions(opts) {
   if (coverageNode) {
     // U11:一条按状态互斥的说明(准备中／超时已暂停可继续／部分覆盖可继续／完成),判据在 session-search-state.js。
     // 修前这里几条判据各自 push,于是「先显示关键词结果」与「本次搜索超时」同屏、英文叠成五行压住列表。
-    const searchCurrent = sessionSearchState.query === sessionSearchQuery();
-    const lines = searchCurrent ? sessionSearchNotices(sessionSearchState).map(item => t(item.key, item.params)) : [];
+    const searchCurrent = sessionSearch.current().query === sessionSearchQuery();
+    const lines = searchCurrent ? sessionSearchNotices(sessionSearch.current()).map(item => t(item.key, item.params)) : [];
     coverageNode.textContent = lines.join(' ');
     coverageNode.hidden = !lines.length;
   }
   const continueButton = $('sessionSearchContinue');
   if (continueButton) {
-    continueButton.hidden = sessionSearchState.query !== sessionSearchQuery() || sessionSearchState.loading || !sessionSearchState.canResume;
-    continueButton.onclick = () => scheduleSessionSearch(0, true, true);
+    const search = sessionSearch.current();
+    continueButton.hidden = search.query !== sessionSearchQuery() || search.loading || !search.canResume;
+    continueButton.onclick = () => sessionSearch.resume();
   }
   if (!railRenderer) return false;
   try { railRenderer(opts); } catch { /* 左栏画不出来不该把调用方（开会话／改名／删除）打回去 */ }
@@ -293,7 +213,7 @@ function renderSessions(opts) {
 // 113b 的内容搜索结果快照：左栏的过滤要用它（命中的是【正文】，不是标题，所以子串过滤替代不了）。
 // 请求、去抖、序号丢弃仍然只在本文件一处 —— 左栏只读这个快照，不发第二发请求。
 function sessionSearchSnapshot() {
-  return { query: sessionSearchState.query, results: sessionSearchState.results };
+  return sessionSearch.current();
 }
 
 // 121-K4：左栏行上那三枚会话级动作（置顶／重命名／删除）的接线。
@@ -377,6 +297,7 @@ async function openSession(id, opts = {}) {
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     rememberMessagesStamp(res.session.messages, res.messagesStamp);
     currentChangedWhileAway = false;   // 128f-⑫：刚整份读过，「离开期间动过」那一笔作废
+    if (switchedSession) cutOff = null;   // 那张卡不在屏上了：还没完的，照看别处回合的那条路走
     state.resumable = res.resumable || null; // v0.8-S0 A6: dangling-turn info for the resume banner
     captureLiveTurn(id, res, executionRead); // 117m-A5: 在途回合的活文本跟着同一发 GET 回来，零新请求
     const hitIndex = opts?.searchHit ? searchMessageIndex(res.session, opts.searchHit) : -1;
@@ -889,10 +810,10 @@ function errorClassInfo(cls) {
 }
 // Map an errorClass → a concrete 「下一步」 action (button). Not every class gets a button (tool_loop is
 // text-only per spec — there's nothing single-click actionable). Returns {label, run} or null.
-function errorClassAction(cls) {
+function errorClassAction(cls, providerId = '') {
   switch (cls) {
     case 'provider_misconfigured':
-      return { label: t('provider.configureApiKey'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } };
+      return { label: t('provider.configureApiKey'), run: () => openProviderKey(providerId) };
     case 'network_down':
       return { label: t('capability.view'), run: () => { if (typeof openCapPopover === 'function') openCapPopover(); } };
     case 'permission_denied':
@@ -907,9 +828,9 @@ function retryLastTurn() {
   const last = [...document.querySelectorAll('#messages .message.user [data-act="retry"]')].at(-1);
   if (last) last.click();
 }
-function turnErrorButtons(view, progressed) {
+function turnErrorButtons(view, progressed, offer, providerId = '') {
   const buttons = {
-    fixKey: { label: t('error.turn.fixKey'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
+    fixKey: { label: t('error.turn.fixKey'), run: () => openProviderKey(providerId) },
     providers: { label: t('error.turn.openProviders'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
     // 这一轮已经做过事（跑过工具）就接着做，别把同一句话从头再发一遍。
     retry: progressed
@@ -917,7 +838,7 @@ function turnErrorButtons(view, progressed) {
       : { label: t('chat.retry'), act: 'retry', run: retryLastTurn },
   };
   const row = el('div', 'error-card-actions');
-  view.actions.forEach((name, index) => {
+  view.actions.filter(name => !offer || offer.includes(name)).forEach((name, index) => {
     const spec = buttons[name];
     const button = el('button', index ? 'error-card-btn is-secondary' : 'error-card-btn', spec.label);
     button.type = 'button';
@@ -933,9 +854,10 @@ function errorDetail(text) {
 }
 // Render the human error card. `noFilesChanged` appends the reassurance line 「本次未改动任何文件」 (C6) when
 // this turn's turn_summary was empty (a failed turn that touched nothing shouldn't leave the user unsure).
-function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false } = {}) {
+function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false, offer = null } = {}) {   // offer：别处借这张卡时只摆这几枚钮（管家的右栏：不摆「重试」，那按的是工作台中间那条对话）
   const privacy = privacyFailure(rawError);
-  const provider = (state.config?.providers || []).find(p => p && p.id === (providerId || currentEngineMeta().providerId));
+  const providers = state.config?.providers || [], failed = providerId || (privacy ? '' : namedProviderId(rawError, providers)) || currentEngineMeta().providerId || '';
+  const provider = providers.find(p => p && p.id === failed);
   const view = privacy ? null : turnErrorView({ errorClass: cls, raw: rawError, local: isLocalEndpointUrl(provider?.baseUrl) });
   if (view) {
     const card = el('div', 'error-card turn-error-card');
@@ -944,7 +866,7 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
     const head = el('div', 'error-card-head');
     head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', t(view.titleKey, params)));
     const body = el('div', 'error-card-body');
-    body.append(el('div', 'error-card-next', t(view.nextKey, params)), turnErrorButtons(view, progressed));
+    body.append(el('div', 'error-card-next', t(view.nextKey, params)), turnErrorButtons(view, progressed, offer, failed));
     if (view.detail) body.append(errorDetail(view.detail));
     card.append(head, body);
     return card;
@@ -958,7 +880,7 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
   if (info && info.next) body.append(el('div', 'error-card-next', info.next), ...(rawError && !privacy ? [errorDetail(String(rawError))] : []));
   else body.append(el('div', 'error-card-next', rawError ? String(rawError) : t('error.generic.description')));
   if (privacy?.mayHaveExecuted && privacy.code !== 'privacy.tool_result_withheld') body.append(el('div', 'error-card-next', t('privacy.failure.withheld')));
-  const act = privacy ? (privacy.action === 'privacy' ? { label: t('privacy.failure.openSettings'), run: openPrivacySettings } : privacy.action === 'engine' ? { label: t('privacy.failure.chooseEngine'), run: openSessionEngine } : null) : errorClassAction(cls);
+  const act = privacy ? (privacy.action === 'privacy' ? { label: t('privacy.failure.openSettings'), run: openPrivacySettings } : privacy.action === 'engine' && !offer ? { label: t('privacy.failure.chooseEngine'), run: openSessionEngine } : null) : errorClassAction(cls, failed);
   if (act) {
     const btn = el('button', 'error-card-btn', act.label);
     btn.type = 'button';
@@ -1107,7 +1029,7 @@ async function createThread(options, making) {
   // 后端默认 'New session' → 首轮结束自动命名生效;展示侧经 isUntitledTitle 本地化占位。
   const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });
   if (seq !== sessionOpenSeq) return null;
-  invalidateImageOperations();
+  invalidateImageOperations(); cutOff = null;
   state.currentSession = res.session;
   options.onSelected?.();
   state.resumable = null; // fresh session never dangles
@@ -1359,8 +1281,8 @@ function captureLiveTurn(sessionId, res, executionRead) {
   // 117s-G：与 liveTail/liveTurn 同一发 GET 回来的 relay —— 「这条线程此刻该走哪条递话通道」。
   // 服务端空闲时整个键都不下发，这里就归 null（= 走正常回合那条路）。
   state.sessionRelay = res && res.relay && typeof res.relay === 'object'
-    ? { sessionId: String(sessionId || ''), live: liveTurnLive, channel: String(res.relay.channel || ''), wait: res.relay.wait || null }
-    : liveTurnLive ? { sessionId: String(sessionId || ''), live: true, channel: '' } : null;
+    ? { sessionId: String(sessionId || ''), live: liveTurnLive && !liveTurnEnding(), channel: String(res.relay.channel || ''), wait: res.relay.wait || null }
+    : liveTurnLive && !liveTurnEnding() ? { sessionId: String(sessionId || ''), live: true, channel: '' } : null;   // 已经停下、在收尾的不算：按钮不从「发送」又变回「停止」
   updateSendBtn(); follow.look(liveTurnSessionId, liveTurnRuns());
 }
 // 该不该画这张气泡。四条都为真才画 —— 任一为否，renderCurrentSession 就当它不存在。
@@ -1371,8 +1293,45 @@ function liveTurnVisible() {
   if (activeTurns.has(id)) return false;             // 自己的流正在跑：实时那一张已经在画了
   return true;
 }
+// 流已经断了的那个回合（按了停止、网断了；或者跟着看的回合说完了）：屏上还是断开那一刻的那张卡，线程里存好的那份还没画过。
+// { id, turn, from, over }；from = 断开时手上的线程，那句话可能还不在里面；over = 回合完了、整份读过了，回答却不在（服务端中途没了、没存进去）：
+// 那张卡就是仅有的一份，留到线程往下走为止。
+let cutOff = null;
+// 停下了、还没写完：它不会再说什么。那张卡先留着，不逐字再看一遍；写完了（refreshLiveTurn）换上存好的那份。服务重启过、还没问到的也是（undefined）。
+function liveTurnEnding() {
+  const execution = state.sessionExecution?.execution;
+  return Boolean(cutOff && liveTurnVisible() && !liveTurnTail && !liveTurnNarrative
+    && (execution === undefined || execution?.phase === 'stopping' && execution.driverRunId === cutOff.turn.execution?.driverRunId));
+}
 // 有没有一个还会说话的回合。只有后台代理在干活时服务端也说 live，可上一回合的回答已经完整（execution === null：服务端明说没有回合）。
-function liveTurnRuns() { return liveTurnVisible() && Boolean(liveTurnTail || liveTurnNarrative || state.sessionExecution?.execution !== null); }
+function liveTurnRuns() { return liveTurnVisible() && !liveTurnEnding() && Boolean(liveTurnTail || liveTurnNarrative || state.sessionExecution?.execution !== null); }
+// 重画时那张卡留不留：它还在屏上，它那句话（跑了几轮的，最后一轮的）还是线程里最新的一句，回答还没进线程，就留着。
+// 断开以后读到的线程里没有那句话，是撤回了；后面又有了别的回合，那张卡也不该再垫在最底下。
+function cutShell(session) {
+  if (cutOff?.id !== session.id || liveTurnRuns() || !cutOff.turn.live?.narrative?.isConnected) return null;
+  if (session === cutOff.from) return cutOff.turn;
+  const asked = (session.messages || []).filter(message => message?.role === 'user' && !message.steered);
+  let seq = cutOff.turn.initialTurnSeq + 1;
+  for (const message of asked) if (message.source === 'mission-driver' && Number(message.turnSeq) === seq + 1) seq += 1;
+  return Number(asked.at(-1)?.turnSeq) === seq && !turnIsStored(session.messages, seq) ? cutOff.turn : null;
+}
+// 回合的流断了（chat-stream-runtime.js settleTurn）。先当它正在收尾，马上去问一声（跟着看的那条自己会问）：完了就换上存好的那份，
+// 还在说（断的只是网）就接着看。turn 空着 = 自己的下一个回合好好地说完了，手上的线程是新的：前一张还没换的，这时一起换。
+// 那句话还没进线程就断了的不算（归 unsentWords 管），可它在跑的时候推送都不看，前一张可能错过了：替它再问一声。
+function turnCut(sessionId, turn) {
+  if (state.currentSession?.id !== sessionId) return;
+  if (turn && !turn.following && !turn.landed) { if (cutOff && !cutOff.over) void pushLiveTurn(sessionId); return; }
+  if (!turn) {
+    const left = cutOff && !cutOff.over;
+    if (cutOff) { cutOff = null; liveTurnLive = false; }
+    if (left) renderCurrentSession();
+    return;
+  }
+  cutOff = { id: sessionId, turn, from: state.currentSession, over: false };
+  liveTurnSessionId = sessionId; liveTurnTail = null; liveTurnNarrative = null; liveTurnLive = true;
+  state.sessionExecution = { sessionId, execution: { ...turn.execution, phase: 'stopping' } };
+  if (!turn.following) void pushLiveTurn(sessionId);
+}
 // 该不该开表。在 liveTurnVisible 之上再加两道「零后台活动」的门：页面不可见不轮询；不在经典壳里
 // 不轮询（管家壳有它自己的节拍，这张气泡那时根本不在屏幕上）。
 // 121-K2b（§6.2）：第四道门 —— 事件流连着就【不开表】。这张卡的每一次变化都有一帧 thread.live
@@ -1455,6 +1414,7 @@ function bindLiveEventStream() {
   eventStream.on('connection', payload => {
     liveStreamConnected = Boolean(payload && payload.connected);
     syncLivePolling();   // 断连即回到 3 s 那一档；连上即停表（唯一的开关表入口仍然只有它）
+    if (liveStreamConnected && cutOff && !cutOff.over) void pushLiveTurn(cutOff.id);   // 网回来了：断开的那个回合可能早完了，它的推送也错过了
   });
   for (const name of [EVENT_STREAM_LIVE_EVENT, ...EVENT_STREAM_ROW_EVENTS]) {
     eventStream.on(name, data => {
@@ -1524,7 +1484,7 @@ async function refreshLiveTurn() {
   captureLiveTurn(id, res, executionRead);
   if (liveTurnRuns()) {
     if (!follow.pending(id) && !paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次；马上要逐字看着它的（follow）先不画
-  } else if ((wasLive || wasThere && !liveTurnVisible()) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
+  } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || cutOff?.id === id && !cutOff.over) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
     // 要把整份会话换上来的这一支必须拿【刚读的】那份:304 回的 res.session 是上一拍的旧引用(期间可能被本地改过/换过),
     // 与信封无关,信封才是 304 保证「没变」的那部分。所以撞上 304 就无条件重读一发;轻量信封(view:'live')里没有会话本身,同理。
     if (res.notModified || res.view === 'live') {
@@ -1534,7 +1494,7 @@ async function refreshLiveTurn() {
     state.currentSession = res.session;
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     state.resumable = res.resumable || null;
-    liveTurnCardEls = null;
+    liveTurnCardEls = null; if (cutOff) cutOff = cutShell(state.currentSession) && { ...cutOff, over: true };
     renderCurrentSession();
     renderResumeBanner();
   }
@@ -1707,7 +1667,7 @@ function renderCurrentSession() {
     box.setAttribute('aria-busy', 'false');
     queueMicrotask(() => box.setAttribute('aria-live', previousLive === 'off' ? 'polite' : previousLive));
   };
-  const liveForSession = session ? activeTurns.get(session.id) : null;
+  const liveForSession = session ? activeTurns.get(session.id) || cutShell(session) : null;
   // 117m-A5：一条【别处起的】回合可能一条落盘消息都没有（管家新建线程 → 交办书还没写完就开跑），
   // 那时也不能落空态 —— 空态会把「它正在跑」这张气泡整个吞掉。
   if (!session || (!session.messages?.length && !liveForSession && !liveTurnRuns())) {
@@ -1740,6 +1700,7 @@ function renderCurrentSession() {
   const visibleEntries = visibleSessionMessageEntries(msgs, start, {
     activeTurnSeq: session.turnSeq,
     hasLiveTurn: Boolean(liveForSession),
+    liveFrom: liveForSession ? (Number(liveForSession.initialTurnSeq) || 0) + 1 : 0,   // 这几回合由实时壳画，存下来的那份先不画
     gap,
   });
   let gapButton = gap && buildSearchHistoryGap(history, gap.end - gap.start);
@@ -1759,7 +1720,7 @@ function renderCurrentSession() {
   if (liveForSession?.optimisticUserRow && !optimisticPersisted) nodes.push(liveForSession.optimisticUserRow);
   // Locale/config refreshes may legitimately call this while the current turn is streaming. Keep its live
   // keyed shell attached instead of reproducing the old "innerHTML clears the answer in progress" failure.
-  const activeRow = activeTurns.get(session.id)?.live?.narrative?.closest('.message');
+  const activeRow = liveForSession?.live?.narrative?.closest('.message');
   if (activeRow && activeRow.isConnected) nodes.push(activeRow);
   // 117m-A5：在途回合的临时气泡挂在会话末尾。它不是消息，上面那一圈窗口化／签名复用逻辑一个字没改，
   // state.currentSession.messages 也一个字没多 —— 回合结束后 liveTurnRuns() 转假，它就自己不见了。
@@ -2217,7 +2178,7 @@ function buildEmptyCTA() {
   // 117m-A5：页面藏起来／回到前台就重判一次表。挂在本域内，组合根零改动（app.js 不在本切片白名单）。
   try { globalThis.document.addEventListener('visibilitychange', () => syncLivePolling()); }
   catch { /* 非浏览器宿主（静态件 import 本模块时）：没有表可开 */ }
-  globalThis.addEventListener?.('pagehide', cancelSessionSearch);
+  globalThis.addEventListener?.('pagehide', () => sessionSearch.cancel());
   return Object.freeze({
     autonomyFormSync,
     buildEmptyState,
@@ -2237,7 +2198,7 @@ function buildEmptyCTA() {
     openOnboardingWizard,
     openPlaybookModal,
     openSession,
-    patchSession, pushLiveTurn,
+    patchSession, pushLiveTurn, turnCut,
     previewGrant,
     refreshPlaybooks,
     refreshSessions,

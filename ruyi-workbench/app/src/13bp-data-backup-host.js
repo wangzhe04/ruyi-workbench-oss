@@ -46,7 +46,7 @@ const DataBackupHost = (() => {
   let owner = null;
   const startRecord = () => owner ||= WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush });
   const preference = { inspect: () => startRecord().inspect(), write: (value, previous, options) => startRecord().write(value, previous, options), remove: receipt => startRecord().remove(receipt) };
-  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, names: () => [path.resolve(dataRoot()), ...dataRootAliases()], preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs({ allowFailure: true }), desktop: () => desktopLifetimeBootstrap !== null,
+  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, names: () => [path.resolve(dataRoot()), ...dataRootAliases()], preference, adopt: adoptDataRoot, confirm: confirmDataRoot, flushLogs: () => flushWorkbenchLogs({ allowFailure: true }), desktop: () => desktopLifetimeBootstrap !== null,
     settle: (ctx, work, options) => backup.settle(ctx, work, options), converter, place: (target, place) => restore.place(target, place),
     async own(dirs) { try { const lease = await ServerOwnership.acquire(dirs); return () => lease.release(); } catch { return null; } } });
   const backup = DataBackup.create({ where: home.where, maintenance, version: VERSION, now: Date.now, alive: processAlive, secrets,
@@ -113,8 +113,9 @@ const DataBackupHost = (() => {
   // A start that stops because of a move that is not finished. The page cannot open then, so the reason and the way out are
   // in the message; the console and the window of the desktop program show it.
   function stopped(error) {
-    const { path: at = '', usual = '', names = [] } = error?.params || {}, words = {
-      'data_backup.move_unfinished': [`上次把数据搬回普通位置没有做完，现在收不了尾：有程序正开着这里的文件：${at}。你的数据没有丢，也没有新建任何文件夹。请关掉那个程序（例如资源管理器窗口、正在使用如意工具的 Claude Code），或者重新启动电脑，再打开如意。`, `The last move of your data could not be finished: a program has files open here: ${at}. No data is lost and no folder was made. Close that program or restart the computer, then open Ruyi again.`],
+    const { path: at = '', usual = '', names = [] } = error?.params || {}, drive = path.parse(at).root, words = {
+      'data_backup.move_unfinished': drive && !fs.existsSync(drive) ? [`上次把数据搬回普通位置没有做完，而数据文件夹所在的磁盘现在没有接上：${at}。没有改动任何数据，也没有新建任何文件夹。请接好那个磁盘（移动硬盘、网络位置），再打开如意。`, `The last move of your data is not finished, and the drive with the data folder is not connected now: ${at}. Nothing was changed and no folder was made. Connect that drive (an external disk, a network place), then open Ruyi again.`] : [`上次把数据搬回普通位置没有做完，现在收不了尾：有程序正开着这里的文件：${at}。你的数据没有丢，也没有新建任何文件夹。请关掉那个程序（例如资源管理器窗口、正在使用如意工具的 Claude Code），或者重新启动电脑，再打开如意。`, `The last move of your data could not be finished: a program has files open here: ${at}. No data is lost and no folder was made. Close that program or restart the computer, then open Ruyi again.`],
+      'data_backup.drive_away': [`数据文件夹所在的磁盘现在没有接上：${at}（这个位置写在环境变量 ${explicitName()} 里）。没有新建任何文件夹。请接好那个磁盘（移动硬盘、网络位置），再打开如意。`, `The drive with the data folder is not connected now: ${at} (this place is set in the environment variable ${explicitName()}). No folder was made. Connect that drive (an external disk, a network place), then open Ruyi again.`],
       'data_backup.move_journal_busy': [`上次搬动数据的记录现在打不开：${at}。你的数据没有改动，也没有新建任何文件夹。请关掉正开着它的程序，或者重新启动电脑，再打开如意。`, `The record of the last move of your data cannot be opened now: ${at}. Your data was not changed and no folder was made. Close the program that has it open or restart the computer, then open Ruyi again.`],
       'data_backup.move_journal_damaged': [`上次搬动数据的记录损坏了：${at}，数据文件夹也不在原处：${usual}。没有改动任何数据。你的数据在旁边的文件夹里：${names.join('、')}。请把不带 components 的那个名字最新的 old 文件夹改名为 ${path.basename(usual)}，再打开如意。`, `The record of the last move of your data is damaged: ${at}, and the data folder is not in its place: ${usual}. Nothing was changed. Your data is in the folders next to it: ${names.join(', ')}. Rename the latest "old" folder without "components" to ${path.basename(usual)}, then open Ruyi again.`],
     }[error?.code]; return words ? Object.assign(new Error(words.join('\n')), { code: error.code, params: error.params, ruyiStartErrorKind: 'data-dir-owned' }) : error;
@@ -167,7 +168,11 @@ const DataBackupHost = (() => {
     async closeForDesktop() { if (job?.state === 'running') { if (job.phase !== 'exchanging') job.abort.abort(new DOMException('cancelled', 'AbortError')); await job.done; } },
     takeLease: () => home.takeLease(),
     tidyAtStart: () => home.tidyAtStart(),
-    async finishAtStart() { const missed = missedDataRoot(), result = await home.finishAtStart().catch(error => { throw stopped(error); }); if (!home.notice() && missed && !result?.finished) home.setNotice({ kind: 'place-missing', path: missed.path }); return result; },
+    async finishAtStart() {
+      const missed = missedDataRoot(), result = await home.finishAtStart().catch(error => { throw stopped(error); });
+      if (explicitName() && !fs.existsSync(dataRoot()) && !fs.existsSync(path.parse(path.resolve(dataRoot())).root)) throw stopped({ code: 'data_backup.drive_away', params: { path: dataRoot() } });
+      if (!home.notice() && missed && !result?.finished) home.setNotice({ kind: 'place-missing', path: missed.path }); return result;
+    },
     // Shown once in the bar at the top; the settings page keeps showing it. The page has its own words for `notice` in both
     // languages, `message` is for the console.
     startNotice() { const row = home.notice(); if (!row) return null; const message = { 'place-missing': `登记的数据位置现在打不开${row.path ? '：' + row.path : ''}。可能是移动硬盘没有接上。现在用的是普通位置的数据；如果不对，请先关闭如意，接好硬盘再打开。`,

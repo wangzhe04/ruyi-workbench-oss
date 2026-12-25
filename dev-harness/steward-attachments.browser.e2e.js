@@ -133,6 +133,15 @@ let fx;
     const session = await fx.request('GET', '/api/sessions/' + sid);
     const users = session.json.session.messages.filter(row => row.role === 'user');
     ok(users.length === 2 && users.every(row => row.attachments.length === 1), '两次递送各落一条消息,回包丢失和重试不重复执行');
+    // 没传上去:说原因,不是把服务端那一整段 JSON 摆出来。
+    await fx.evaluate(`(() => { const real = window.fetch;
+      window.fetch = async (url, init) => { if (!String(url).endsWith('/api/upload')) return real(url, init); window.fetch = real; return Response.json({ ok: false, error: { code: 'upload.name_invalid', params: {}, message: 'attachment name is invalid' } }, { status: 400 }); };
+      return true; })()`);
+    await fx.evaluate(`(() => { const data = new DataTransfer(); data.items.add(new File(['x'], '拒收.csv', { type: 'text/csv' }));
+      const input = document.getElementById('stewardComposerFile'); input.files = data.files; input.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    const said = await fx.waitForEval("(n => n && n.textContent.trim() || null)(document.getElementById('stewardComposerNote'))", 200);
+    const why = await fx.evaluate("fetch('/locales/zh-CN.json').then(r => r.json()).then(words => words['error.code.uploadNameInvalid'])");
+    ok(Boolean(said && why) && said.includes(why) && !/[{}]/.test(said), '没传上去的附件说得出原因 ' + JSON.stringify(said));
     await fx.evaluate("document.getElementById('cfgSearchType').value = 'deepseek'; document.getElementById('cfgSearchType').dispatchEvent(new Event('change', { bubbles: true })); true");
     ok(await fx.evaluate("!document.getElementById('cfgSearchApiKeyRow').classList.contains('hidden') && !document.getElementById('cfgSearchBaseUrlRow').classList.contains('hidden')"), '选择 DeepSeek 后显示 API Key 与可选端点');
     ok(fx.exceptions.length === 0, '浏览器没有未捕获异常');

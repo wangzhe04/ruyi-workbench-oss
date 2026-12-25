@@ -2,7 +2,7 @@
 // 151 阶段 4A:前端搜索面跟上「后台建索引」。
 //   [B1] 后台还在建(coverage.background.state=building)时,两发之间计数没涨也接着拉(修前停下、露出「继续搜索」);
 //   [B2] 只剩被跳过的会话(超出预算、稍后自动重试)时不空转,说明里讲清跳过了几个;
-//   [B3] 命中方式小标的三个键在中英两份 locale(public 与 docs 各一份)里都有;左栏按 matchMode 取键。
+//   [B3] 两组用到的每一句在中英两份 locale(public 与 docs 各一份)里都有。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -36,14 +36,11 @@ test('[B2] pending sessions that are only skipped do not spin; the notice says h
   assert.deepEqual(notices, [{ key: 'session.searchSkippedSessions', params: { indexed: 99, total: 100, count: 1 } }]);
 });
 
-test('[B3] match-mode labels exist in every locale and the rail maps all three modes', () => {
-  const keys = ['session.searchMatchLexical', 'session.searchMatchSemantic', 'session.searchMatchBoth', 'session.searchSkippedSessions'];
+test('[B3] every text of the two groups exists in every locale', () => {
+  const page = ['session-search-state.js', 'rail-search.js', 'steward-board.js'].map(name => fs.readFileSync(path.join(root, 'ruyi-workbench/app/public/js', name), 'utf8')).join('\n');
+  const keys = [...new Set(page.match(/session\.(?:search|related)\w+/g))]; assert.ok(keys.length > 25, String(keys.length));
   for (const file of ['ruyi-workbench/app/public/locales/zh-CN.json', 'ruyi-workbench/app/public/locales/en-US.json', 'docs/i18n/locales/zh-CN.json', 'docs/i18n/locales/en-US.json']) {
     const catalog = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
     for (const key of keys) assert.ok(typeof catalog[key] === 'string' && catalog[key].length, `${file} has ${key}`);
   }
-  const board = fs.readFileSync(path.join(root, 'ruyi-workbench/app/public/js/steward-board.js'), 'utf8');
-  const table = /const RAIL_MATCH_KEYS = (\{[^}]*\});/.exec(board);
-  assert.ok(table, 'rail match-mode table present');
-  assert.deepEqual(Object.keys(eval('(' + table[1] + ')')).sort(), ['both', 'lexical', 'semantic']);
 });

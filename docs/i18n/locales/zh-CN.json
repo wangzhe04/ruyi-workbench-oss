@@ -1096,7 +1096,6 @@
   "session.new": "新线程",
   "session.untitled": "未命名线程",
   "session.meta.folder": "在「{{name}}」里干活",
-  "session.noMatch": "没有匹配的线程",
   "session.pin": "置顶",
   "session.rename": "重命名",
   "session.search": "搜索线程",
@@ -1112,12 +1111,32 @@
   "session.searchPreparing": "正在准备搜索索引，先显示目前可用的关键词结果。",
   "session.searchPreparingCoverage": "正在准备搜索索引（已索引 {{indexed}} / {{total}} 个线程），先显示目前的关键词结果。",
   "session.searchPreviewEmpty": "目前可用范围内暂无关键词命中，正在准备搜索索引。",
-  "session.semanticLoading": "正在加载本地语义模型，关键词结果已可用。",
-  "session.semanticFallback": "语义检索暂不可用，当前显示关键词结果。",
-  "session.semanticPartial": "语义检索已准备 {{cached}} / {{total}} 个候选片段，结果可能不全。",
-  "session.searchMatchLexical": "关键词",
-  "session.searchMatchSemantic": "按意思",
-  "session.searchMatchBoth": "关键词＋意思",
+  "session.searchWords": "包含这些词",
+  "session.searchRelated": "可能相关",
+  "session.searchRelatedRow": "可能相关：{{title}}",
+  "session.searchWordsLooking": "正在找含这些词的线程…",
+  "session.searchWordsNone": "没有线程包含这些词。",
+  "session.searchWordsNoneYet": "还没找到。另有 {{count}} 个线程没读完。",
+  "session.searchWordsRows": "找到了 {{count}} 个，还没取到它们的内容。",
+  "session.searchWordsShort": "名称里没有。再输入一个字就会搜正文。",
+  "session.searchWordsNames": "名称里没有这些词。正文这次没有搜。",
+  "session.searchWordsMore": "共 {{total}} 个，先列最靠前的 {{shown}} 个。加一个词可以缩小范围。",
+  "session.searchHalfway": "还有 {{count}} 个线程没搜到，正在接着搜…",
+  "session.relatedGuess": "意思相近，不一定含有答案。",
+  "session.relatedPartial": "意思相近，不一定含有答案。目前只比较了 {{prepared}} / {{total}} 个线程。",
+  "session.relatedAsking": "正在按意思找…",
+  "session.relatedLoading": "按意思搜索的模型正在加载，稍后自动补上。",
+  "session.relatedOff": "按意思搜索已关闭，可以在设置里打开。",
+  "session.relatedPaused": "索引已暂停，按意思搜索也停着。",
+  "session.relatedUnavailable": "按意思搜索现在不可用。",
+  "session.relatedTimeout": "这次没来得及按意思找，可以稍后再搜一次。",
+  "session.relatedCode": "搜编号时只列含有它的线程。",
+  "session.relatedNone": "没有意思足够相近的内容。",
+  "session.relatedAbove": "意思最相近的都含有这些词，已经列在上面。",
+  "session.relatedNoneYet": "暂时没有。目前只比较了 {{prepared}} / {{total}} 个线程。",
+  "session.relatedMore": "再看 {{count}} 条",
+  "session.searchMatchSome": "含其中几个词",
+  "session.searchInTask": "任务：{{task}}",
   "session.searchActiveSkipped": "已搜 {{indexed}} / {{total}} 个线程；另有 {{count}} 个正在运行，这次没有搜，等它们停下后再搜一次即可。",
   "session.searchSkippedSessions": "已索引 {{indexed}} / {{total}} 个线程；{{count}} 个线程正文过大或暂时无法索引，已先跳过，稍后会自动重试。",
   "session.searchPaused": "索引构建已暂停。",
@@ -4769,7 +4788,6 @@
   "settings.toolbox.openFolder": "打开文件夹",
   "settings.toolbox.withheld.declaration": "现在不能提供：组件自己的说明没有通过检查，如意分不清配音属于哪个项目。重新安装如意通常能修好。",
   "settings.toolbox.withheld.place": "数据目录是磁盘根目录时不提供，因为旁边没有地方单独存放配音文件。把数据目录换成一个文件夹后自动恢复。",
-  "settings.toolbox.failedDetail": "原因：{{reason}}",
   "settings.toolbox.discovered": "发现并接入了扩展组件：{{name}}",
   "settings.mcp.status.enabled": "已启用",
   "settings.mcp.status.disabled": "已停用",
@@ -5188,7 +5206,7 @@
   ,"stewardShell.drawer.noPausableRun": "这条线程没有可暂停的编排运行。"
   ,"stewardShell.drawer.sent": "已发给它。"
   ,"stewardShell.drawer.steered": "已插话给它。"
-  ,"stewardShell.drawer.answered": "已替你回复。"
+  ,"stewardShell.drawer.answered": "你的回答已送到。"
   ,"stewardShell.drawer.relayAnswered": "已当作那道提问的答案递过去了。"
   ,"stewardShell.drawer.failed": "没成：{{error}}"
   ,"stewardShell.drawer.settledSince": "已收工 · 最近动过 {{elapsed}}"
@@ -7287,7 +7305,7 @@
   ,"startNotice.next.dataDirUnwritable": "磁盘可能满了，或者数据文件夹被安全软件锁住了。请腾出一些空间，免得下次又启动不了。"
   ,"startNotice.next.startupFailed": "如果不止一次这样，在「帮助 → 查看日志」里把最后几行发给支持人员。"
   ,"usage.budget.uncounted": "另有其它币种的费用，没有算进预算：{{costs}}（估算）"
-  ,"palette.searchShown": "左栏现在只列内容或名称含“{{query}}”的线程。"
+  ,"palette.searchShown": "左栏现在只列搜“{{query}}”找到的线程：实心点含有这些词，空心点只是可能相关。"
   ,"palette.searchShowAll": "全部显示"
   ,"stewardShell.acts.answerWith": "回答：{{answer}}"
   ,"stewardShell.chat.delegated": "代批：{{kinds}}"
@@ -7338,4 +7356,39 @@
   ,"error.code.editorNotText": "这个文件不是文字或代码，不能在代码编辑器里查看。"
   ,"media.newerFailed": "新的那一份没能载入（{{reason}}），现在放的还是之前那一份。"
   ,"media.earlier": "放回之前那一份"
+  ,"stewardShell.drawer.stoppedSince": "已停工 · 最近动过 {{elapsed}}"
+  ,"stewardShell.chat.digestStopped": "「{{title}}」停下来了，还没做完。"
+  ,"settings.toolbox.failed.noFreePort": "电脑上没有空着的端口给它用。重启如意后再试。"
+  ,"settings.toolbox.failed.portTaken": "它要用的端口上是别的程序。关掉那个程序，或者重启电脑后再试。"
+  ,"settings.toolbox.failed.healthTimeout": "它启动了，但迟迟没有准备好。电脑很忙时会这样，过一会儿再用它时会重新启动。"
+  ,"settings.toolbox.failed.exit": "它启动后自己退出了。技术详情里可能写着原因。"
+  ,"settings.toolbox.failed.start": "它的程序没能启动，可能没有装完整。请重新安装这个组件。"
+  ,"error.code.compactNothingYet": "这条线程还没有可以压缩的内容。"
+  ,"error.code.compactNoModel": "压缩用的模型没有选，或者已经不在了。请在 设置 → 模型与服务 → 模型分配 里选一个。"
+  ,"error.code.compactFailed": "摘要没有写出来，对话原样留着。可以再试一次，或者换一个压缩用的模型。"
+  ,"error.code.sessionTurnGone": "要撤回的那一轮已经不在这条线程里了，没有改动。"
+  ,"error.code.agentRunNotFound": "找不到这次班组运行，它的记录可能已经删了。"
+  ,"error.code.agentRunNotRunning": "这次班组运行现在没有在跑，这一步用不上。"
+  ,"error.api.englishDetail": "只有一句英文的原因：“{{detail}}”"
+  ,"stewardShell.chat.errNotWaiting": "它已经不在等这个决定了，可能中途停过。到线程里看看它现在怎样。"
+  ,"stewardShell.chat.errRunPaused": "这个班组暂停着。先让它继续，再来决定。"
+  ,"stewardShell.chat.errRevoked": "这项授权已经收回，这一步按不允许处理了。"
+  ,"stewardShell.chat.errStillStopping": "上一轮还没有完全停下，这次没有撤回。过一会儿再试。"
+  ,"stewardShell.chat.errNotYourWords": "这件事要你亲口说过才算，所以没有做。"
+  ,"stewardShell.chat.errReadOff": "那个工作区在设置里关了读取，所以没有读。"
+  ,"stewardShell.chat.errSecretFile": "那像是存密码或密钥的文件，没有读。"
+  ,"stewardShell.chat.errManyFiles": "有好几个工作区里都有这个文件，要说清是哪一个。"
+  ,"stewardShell.chat.errPoolRejected": "这个提案现在加不进班组的计划。"
+  ,"stewardShell.chat.errRunAction": "班组没有接受这一步。"
+  ,"stewardShell.chat.engineNotCompatible": "管家要用的模型服务「{{provider}}」不是 OpenAI 兼容的。换一个，或者去设置里改。"
+  ,"stewardShell.chat.errPlanChange": "这份改计划的提案现在还用不上。"
+  ,"error.code.compactServiceGone": "这条线程的模型服务已经不在了，或者不能用来压缩。先给这条线程换一个模型。"
+  ,"stewardShell.chat.errTextTooLong": "最多写 {{max}} 个字，这次没有存。"
+  ,"stewardShell.chat.errNoRecord": "找不到能作证的记录，所以没有记下来。"
+  ,"stewardShell.chat.errSearchFailed": "这次没有搜成。"
+  ,"stewardShell.chat.errFetchFailed": "那个网页没有读到。"
+  ,"stewardShell.chat.errDraftFailed": "没能从这条线程拟出一键任务。"
+  ,"stewardShell.chat.errTurnFailed": "管家这一回合没有做完。"
+  ,"stewardShell.drawer.answerNotDelivered": "给「{{title}}」的决定没有送到。{{reason}}"
+  ,"stewardShell.drawer.typedNotDelivered": "给「{{title}}」的回答没有送到，写的话还在它的框里。{{reason}}"
 }

@@ -140,7 +140,8 @@
    连接态用 flex-basis:0 只吃剩下的空间。第一轮 1200 实测：给 chip 行 overflow:hidden 会把
    引擎那一枚【整枚切掉半个字】——省略号是 chip 自己的事，容器不该动刀。 */
 .thread-head .th-row-config .steward-chips { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; }
-.thread-head .th-row-config .steward-chip-wrap { min-width: 0; }
+.thread-head .th-row-config .steward-chip-wrap { min-width: 0; flex-shrink: 1000; }
+.thread-head .th-row-config .steward-chip-wrap:has([data-chip="model"]) { flex-shrink: 1; }
 /* 第三波 M8：chip 的值只能省略、不能收成 0 宽（英文 1280＋右栏开着、头宽 ~600 时「Engine」后面是空的，像数据缺失）。
    只在头宽 ≥400 时垫底：更窄时一整排 chip 的「标签＋2em」已经比一行还宽（390 视口英文差 ~18px 会横向溢出），那一档仍让值自己缩到省略号。 */
 @container thhead (min-width: 400px) {
@@ -148,7 +149,7 @@
 }
 /* 上下文电量是一枚图标 ＋ 一个数，缩不了也不该缩。
    第三波 M8：英文「Thread memory 1% used」~230px 且 flex:none，把 chip 挤到只剩标签；改成让它的那句字自己省略（电池图标恒在）。 */
-.thread-head .th-row-config .ctx-meter { flex: 0 1 auto; min-width: 0; }
+.thread-head .th-row-config .ctx-meter { flex: 0 1000 auto; min-width: 0; }
 .thread-head .th-row-config .ctx-meter .ctx-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 3px 色条：只说「这是哪条线程」（F1 纪律：色 ≠ 态，状态由旁边那枚药丸说）。色号问的是同一张
    登记表（steward-conversation.js 的 stewardThreadHueFor），--thread-color 由 [data-thread-hue]
@@ -197,11 +198,11 @@
 /* 它是这一行里最先让位的（chip ＞ 电量 ＞ 连接态：前两样没有别处可看，这一句在 title 里有全文）。
    刻意【不】用 flex 布局：文字节点在 flex 容器里是匿名项，text-overflow 管不到它，收窄时会被
    齐腰砍掉半个字（第一轮 1200 实测）。改成块级 ＋ ::before 那颗点作行内元素，省略号才落在词尾。 */
-/* flex-shrink 100（不是 1）：收缩是按「收缩因子 × 基准宽」摊的，三样都用 1 的话 chip 行会跟着
-   一起缩 —— 1200 实测就是那样，三枚 chip 全被截成「跟随…」「fake-mo…」「F…」。这个权重让
-   deficit 几乎全落在这一句上，chip 行保持完整。 */
+/* 收缩是按「收缩因子 × 基准宽」摊的：因子差得不够大，chip 会跟着缩掉几个像素，省略号一出来就吃掉半个名字
+   （100 倍时 1400 宽、右栏开着，英文三枚全被截：「Follow the global defa…」「fake-mo…」）。3.3 起一样让完才轮到下一样：
+   连接这一句 → 对话已用 → 引擎与权限 → 在用哪个模型最后才省略。 */
 .thread-head .th-conn {
-  flex: 0 100 auto; min-width: 0; margin: 0 0 0 auto;
+  flex: 0 1000000 auto; min-width: 6px; margin: 0 0 0 auto;   /* 点恒在：连不上时更要看得见 */
   color: var(--muted); font-size: var(--fs-xs); line-height: 1.4;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -210,6 +211,9 @@
   width: 6px; height: 6px; border-radius: 50%; background: var(--muted); margin-inline-end: 5px;
 }
 .thread-head .th-conn[data-tone="ok"]::before { background: var(--ok); }
+/* 连得好好的就只留那颗点：一行摆不下整句时，整句折到看不见的第二行去，不留「已连…」半截。连不上时照旧把字写出来、写不下才省略。 */
+.thread-head .th-conn[data-tone="ok"] { display: flex; flex-wrap: wrap; height: 1.4em; }
+.thread-head .th-conn[data-tone="ok"]::before { flex: none; margin-block: calc((1.4em - 6px) / 2); }
 .thread-head .th-conn[data-tone="warn"]::before { background: var(--warn, var(--danger)); }
 
 /* ── W2-F2／F3：线程头按【自己的宽度】收（容器查询，容器＝.thread-head）─────────────────────
