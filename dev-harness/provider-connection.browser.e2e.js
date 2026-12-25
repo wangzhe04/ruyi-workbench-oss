@@ -21,7 +21,8 @@ const SHOTS = process.env.RUYI_SHOTS || '';
     const shot = async name => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); const png = await fx.screenshot(); fs.writeFileSync(path.join(SHOTS, name + '.png'), Buffer.isBuffer(png) ? png : Buffer.from(String(png?.data || png), 'base64')); } };
     await fx.evaluate(`(() => { document.getElementById('appGearBtn').click(); document.getElementById('openSettingsBtn').click(); return true; })()`);
     ok((await fx.waitForEval(`document.querySelector('#providersList .prov-style-select') ? 1 : null`, 200)) === 1, 'B0 the settings show the cards');
-    const helpers = `const card = [...document.querySelectorAll('#providersList .prov-card')].at(-1), wait = ms => new Promise(r => setTimeout(r, ms));
+    // After a save the page may draw the cards again at any moment: every helper looks at the card that stands there now.
+    const helpers = `const card = { get now() { return [...document.querySelectorAll('#providersList .prov-card')].at(-1); }, querySelector: q => card.now.querySelector(q), querySelectorAll: q => card.now.querySelectorAll(q), scrollIntoView: () => card.now.scrollIntoView() }, wait = ms => new Promise(r => setTimeout(r, ms));
       const row = id => card.querySelector('[data-conn="' + id + '"]'), head = id => row(id).querySelector('.prov-conn-head'), said = id => row(id).querySelector('.prov-conn-value').textContent;
       const type = (el, value) => { el.focus(); el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
       const field = name => card.querySelector('[data-prov-field="' + name + '"]'), asks = () => card.querySelector('.prov-real code').textContent;
@@ -29,6 +30,8 @@ const SHOTS = process.env.RUYI_SHOTS || '';
       const until = async done => { for (let i = 0; i < 200 && !done(); i++) await wait(50); }, marked = id => [...row(id).querySelectorAll('.prov-conn-bad')].filter(one => !one.hidden).map(one => one.textContent);`;
     const run = body => fx.evaluate(`(async () => { ${helpers} ${body} })()`);
     await fx.evaluate(`(async () => { document.getElementById('providerPresetSelect').value = 'openai-compatible'; document.querySelector('#settingsTabs button[data-stab="providers"]').click(); document.getElementById('addProviderBtn').click(); await new Promise(r => setTimeout(r, 300)); [...document.querySelectorAll('#providersList .prov-card')].at(-1).scrollIntoView(); return true; })()`);
+    // On a busy computer the list is drawn once more just after it was opened: go on when the last card stays.
+    await fx.evaluate(`(async () => { const last = () => [...document.querySelectorAll('#providersList .prov-card')].at(-1); for (let i = 0, was = null; i < 20 && was !== last(); i++) { was = last(); await new Promise(r => setTimeout(r, 800)); } last().scrollIntoView(); return true; })()`);
     const b1 = await run(`return { rows: ['place', 'extraHeaders', 'query', 'extraBaseUrls'].map(said), controls: card.querySelectorAll('.prov-conn input, .prov-conn select').length, heights: ['place', 'extraHeaders', 'query', 'extraBaseUrls'].map(id => Math.round(row(id).getBoundingClientRect().height)), line: card.querySelector('.prov-real').hidden };`);
     ok(b1.rows.join('|') === '自动|没有|没有|没有' && b1.controls === 0 && b1.heights.every(height => height > 0 && height < 48) && b1.line === true, 'B1 four quiet rows (' + JSON.stringify(b1) + ')');
     const b2 = await run(`type(field('baseUrl'), 'https://ai.corp.example/openai/v1?api-version=2024-10-21'); await until(() => said('query') !== '没有' && asks().includes('?')); const taken = { url: field('baseUrl').value, asks: asks(), query: said('query') };

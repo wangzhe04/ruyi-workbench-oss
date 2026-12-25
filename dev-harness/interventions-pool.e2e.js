@@ -150,9 +150,9 @@ const mkPoolItem = (id, task) => ({ id, proposedBy: 'n1', task, roleId: '', depe
     const runId = launch.json && launch.json.runId;
     ok(launch.json && launch.json.ok && /^run_/.test(runId || ''), '(a) 工作流已启动');
 
-    // 等 3 条提案到齐(run 快照里 proposed)
+    // 等 3 条提案到齐(run 快照里 proposed)。只是等,不量速度:四次模型往返,电脑满载时 10 秒不够,所以给到 60 秒。
     let items = null;
-    for (let i = 0; i < 100 && !items; i++) {
+    for (let i = 0; i < 600 && !items; i++) {
       const runs = await requestJson(WB_PORT, '/api/agent-runs?sessionId=' + encodeURIComponent(sid), null, token);
       const run = runs.json && (runs.json.runs || []).find(r => r.id === runId);
       const tp = run && Array.isArray(run.taskPool) ? run.taskPool.filter(p => p.status === 'proposed') : [];
