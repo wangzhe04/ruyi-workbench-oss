@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-25T10:17:41.041Z",
+  "generatedAt": "2026-12-25T12:44:46.308Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -17,14 +17,15 @@
       "ruyi-workbench/app/src/13ab-privacy-api.js",
       "ruyi-workbench/app/src/13ac-mcp-consumer.js",
       "ruyi-workbench/app/src/13be-media-image-host.js",
-      "ruyi-workbench/app/src/13bp-data-backup-host.js"
+      "ruyi-workbench/app/src/13bp-data-backup-host.js",
+      "ruyi-workbench/app/src/13bu-memory-folders.js"
     ]
   },
   "summary": {
-    "routeAuthEntries": 180,
-    "decisionPoints": 194,
+    "routeAuthEntries": 182,
+    "decisionPoints": 196,
     "byKind": {
-      "exact": 169,
+      "exact": 171,
       "prefix": 13,
       "regex": 12
     },
@@ -442,6 +443,18 @@
       "m": "POST",
       "p": "/api/session/memories",
       "auth": "token-browser",
+      "prefix": false
+    },
+    {
+      "m": "GET",
+      "p": "/api/memory/folder",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/memory/folder",
+      "auth": "token",
       "prefix": false
     },
     {
@@ -1882,6 +1895,7 @@
         "dev-harness\\memory-batch-card.browser.e2e.js",
         "dev-harness\\memory-subagent.e2e.js",
         "dev-harness\\session-id-path-guard.e2e.js",
+        "dev-harness\\unit\\memory-projects-sealed.test.js",
         "dev-harness\\unit\\one-sealed-file.test.js",
         "dev-harness\\unit\\session-memory-cap.test.js",
         "dev-harness\\workbench-memory.e2e.js"
@@ -1907,6 +1921,7 @@
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
+        "dev-harness\\memory-folders.browser.e2e.js",
         "dev-harness\\memory-recall-injection.e2e.js",
         "dev-harness\\memory-scope-card.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
@@ -2072,6 +2087,7 @@
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
+        "dev-harness\\memory-folders.browser.e2e.js",
         "dev-harness\\memory-recall-injection.e2e.js",
         "dev-harness\\memory-scope-card.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
@@ -2189,6 +2205,7 @@
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
+        "dev-harness\\memory-folders.browser.e2e.js",
         "dev-harness\\memory-scope-card.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
@@ -3041,6 +3058,7 @@
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
         "dev-harness\\memory-card.browser.e2e.js",
+        "dev-harness\\memory-folders.browser.e2e.js",
         "dev-harness\\memory-recall-injection.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
         "dev-harness\\mermaid-viewer.browser.e2e.js",
@@ -4391,6 +4409,38 @@
     },
     {
       "kind": "exact",
+      "path": "/api/memory/folder",
+      "file": "13bu-memory-folders.js",
+      "handler": "changeMemoryFolder",
+      "methods": [
+        "GET"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "memory-folders",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\memory-folders.browser.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/memory/folder",
+      "file": "13bu-memory-folders.js",
+      "handler": "changeMemoryFolder",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": true,
+      "domain": "memory-folders",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\memory-folders.browser.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
       "path": "/api/overlay/precheck",
       "file": "13c-overlay-routes.js",
       "handler": "handleOverlayApiRoutes",
@@ -4602,6 +4652,7 @@
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
         "dev-harness\\memory-card.browser.e2e.js",
+        "dev-harness\\memory-folders.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
         "dev-harness\\memory-subagent.e2e.js",
         "dev-harness\\mermaid-viewer.browser.e2e.js",
@@ -4976,6 +5027,7 @@
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
         "dev-harness\\memory-card.browser.e2e.js",
+        "dev-harness\\memory-folders.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
         "dev-harness\\memory-subagent.e2e.js",
         "dev-harness\\mermaid-viewer.browser.e2e.js",

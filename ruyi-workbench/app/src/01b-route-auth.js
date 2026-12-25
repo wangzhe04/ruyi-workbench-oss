@@ -96,6 +96,8 @@ const ROUTE_AUTH = [
   // v2.5: 删除用户技能(写盘 paths.skills/<id>)。token 级同 /api/mcp/connectors DELETE(配置变更)。
   { m: 'DELETE', p: '/api/skills', auth: 'token' },
   { m: 'POST', p: '/api/session/memories', auth: 'token-browser' },
+  { m: 'GET', p: '/api/memory/folder', auth: 'token' },   // names and folders of every project; a program without the token may not join them
+  { m: 'POST', p: '/api/memory/folder', auth: 'token' },
   { m: 'POST', p: '/api/memory', auth: 'token-browser' },
   { m: 'POST', p: '/api/memory/', auth: 'token-browser', prefix: true },
   { m: 'DELETE', p: '/api/memory/', auth: 'token-browser', prefix: true },

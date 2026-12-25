@@ -315,7 +315,7 @@ function stewardMemoryScopeMatches(entry, scope) {
   const own = stewardNormalizeMemoryScope(entry && entry.scope);
   if (!own) return true;
   const want = stewardNormalizeMemoryScope(scope);
-  return !want ? true : own === want;
+  return !want ? true : sameMemoryProject(own.slice(STEWARD_SCOPE_PROJECT_PREFIX.length), want.slice(STEWARD_SCOPE_PROJECT_PREFIX.length));
 }
 // **住在 06i 不住在 13o**:拼接序是 06i -> 13f -> 13j -> 13k -> 13l -> 13g -> 13m -> 13o,
 // 13g 的面板行也要用它 —— 放 13o 就成了 13g 引用它后面的符号(前向边),steward-runner.static ②
@@ -328,12 +328,10 @@ function stewardMemoryScopeLabel(scope, config) {
   if (!normalized) return '';
   const rows = [...(Array.isArray(config && config.workspaces) ? config.workspaces : []),
     ...(Array.isArray(config && config.recentWorkspaces) ? config.recentWorkspaces : [])];
-  for (const row of rows) {
-    const cwd = typeof row === 'string' ? row : String((row && row.cwd) || '');
-    if (cwd && stewardMemoryScopeOf(cwd) === normalized) {
-      return `,只在「${stewardSanitizeText(cwd.split(/[\\/]/).filter(Boolean).pop() || cwd)}」里成立`;
-    }
-  }
+  // 常用文件夹那张表的字段叫 path(修前找的是 cwd,永远对不上,屏上只剩 8 位编号)。先找记下它的那个文件夹,再找同一个项目的别的文件夹。
+  const folders = rows.map(row => (typeof row === 'string' ? row : String((row && (row.path || row.cwd)) || ''))).filter(Boolean);
+  const cwd = folders.find(folder => stewardMemoryScopeOf(folder) === normalized) || folders.find(folder => stewardMemoryScopeMatches({ scope: normalized }, stewardMemoryScopeOf(folder)));
+  if (cwd) return `,只在「${stewardSanitizeText(cwd.split(/[\\/]/).filter(Boolean).pop() || cwd)}」里成立`;
   return `,只在某个项目里成立(${normalized.slice('project:'.length, 'project:'.length + 8)})`;
 }
 
@@ -457,6 +455,14 @@ function stewardMutateMemory(mutator) {
   stewardMemoryChain = next.catch(() => {});
   return next;
 }
+
+// 3.4: the notes of a project are deleted, and with them what the steward kept about it.
+MemoryFolderHooks.forgetStewardProject = belongs => stewardMutateMemory(store => {
+  const kept = store.entries.filter(entry => { const scope = stewardNormalizeMemoryScope(entry.scope); return !scope || !belongs(scope.slice(STEWARD_SCOPE_PROJECT_PREFIX.length)); });
+  const count = store.entries.length - kept.length;
+  store.entries = kept;
+  return { persist: count > 0, result: count };
+});
 
 // ── 深读预算:不限调用次数，累计字符 ≤ stewardReadBudgetChars ─────────────────────────
 // 桶键与 105a observation_recall 同款:会话 id + 回合键(10 providerTurnQuotaKey:优先 turnSeq,回合内稳定、
