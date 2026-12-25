@@ -1,7 +1,7 @@
 'use strict';
 // What the page says at a place is true of that place: the texts of index.html and of the language files, read as a person
 // meets them. RUYI_TEST_PUBLIC runs it against the page of an older commit (lib/page-dom.js).
-const { test } = require('node:test');
+const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -178,4 +178,25 @@ test('the list "Waiting for you": the same words, and the way to the window', as
   assert.ok(row.textContent.includes(NAMED), row.textContent);
   assert.ok(page.button('Answer in the window', row), 'the way to the window');
   list.close();
+});
+
+test('the window of a connector: a second press while the first is on its way sends nothing, and a failure gives both buttons back', async () => {
+  const { page, t } = await inEnglish(), { state } = await page.load('state.js');
+  const { createInteractionPromptsDomain } = await page.load('interaction-prompts.js');
+  let finish; const answers = () => page.calls.filter(call => call.url === '/api/chat/answer');
+  page.api = url => (url === '/api/chat/answer' ? new Promise(resolve => { finish = resolve; }) : url.startsWith('/api/interventions') ? { ok: true, pending: [] } : { ok: true, sessions: [] });
+  state.currentSession = { id: 'sess_a', messages: [] };
+  const later = globalThis.setTimeout; globalThis.setTimeout = (work, ms, ...rest) => (ms >= 1000 ? 0 : later(work, ms, ...rest));   // the polling of the list would keep this process
+  after(() => { globalThis.setTimeout = later; });
+  page.add('div', 'toastTray'); const prompts = createInteractionPromptsDomain({});
+  const open = async id => { prompts.showAskUserModal(id, [question()], 'sess_a'); await prompts.openPrompt(id); await tick(4); const box = document.querySelector('.ask-modal'); page.type(box.querySelector('textarea'), 'B7'); return { box, send: box.querySelector('.ask-submit'), no: box.querySelector('.ask-direct-decline') }; };
+  const one = await open('q1'); one.no.click(); one.no.click(); one.send.click(); await tick(4);
+  assert.deepEqual([answers().length, answers()[0].body.declined, one.no.disabled], [1, true, true]);
+  page.type(one.box.querySelector('textarea'), 'B8'); assert.equal(one.send.disabled, true, 'typing does not switch it on again');
+  finish({ ok: true, delivered: true }); await tick(6);
+  assert.equal(document.querySelector('.ask-modal'), null); assert.equal(document.querySelectorAll('.toast').length, 0, 'no failure is reported for a refusal that arrived');
+  const two = await open('q2'); two.send.click(); two.no.click(); await tick(4); assert.equal(answers().length, 2);
+  assert.equal(two.send.textContent, t('ask.sending')); finish(Response.json({ ok: false, error: 'busy' }, { status: 503 })); await tick(6);
+  assert.deepEqual([two.send.textContent, two.send.disabled, two.no.disabled], [t('ask.submit'), false, false]);
+  prompts.settlePrompt('q2');
 });

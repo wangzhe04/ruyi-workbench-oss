@@ -14,7 +14,7 @@ import { createPromptQueue } from './prompt-queue.js';
 import { questions } from './thread-say.js';
 import { createPressGuard } from './prompt-press.js';
 import { createViewingTracker } from './presence-viewing.js';
-import { askedBy, askIntro, declineButton, pageAddress, protectedNotice, questionText } from './direct-question.js';
+import { askedBy, askIntro, declineButton, oneAnswer, pageAddress, protectedNotice, questionText } from './direct-question.js';
 
 // 打的字能不能当回答，看动笔之前这一页有没有摆出那道题（thread-say.js）。题摆出来不到一秒就动笔的也不算：那句话是写给上一刻的。
 function shownQuestions(queue) {
@@ -300,7 +300,8 @@ function renderAskModal(item, ctx) {
   const footActions = el('div', 'ask-foot-actions');
   if (currentDeadline > 0) footActions.appendChild(countdown);
   const modalRef = { current: null };
-  footActions.append(minimizeButton(ctx, modalRef), ...(from ? [declineButton(() => { void send({ isError: true, declined: true }); })] : []), footHint, submit);
+  const decline = from ? [declineButton(() => { void send({ isError: true, declined: true }); })] : [], one = oneAnswer(submit, decline);
+  footActions.append(minimizeButton(ctx, modalRef), ...decline, footHint, submit);
   const markAnswered = () => { const active = activeTurns.get(sid); if (active?.answeredQuestions) active.answeredQuestions.add(qid); };
   // 135：Esc／✕／点背影 = 收进右下角小窗，不再替用户答一句「取消」—— 这道题照样挂着，排在队列里等你回来。
   // 真要放弃就在小窗里打开它再答；超时仍按后端原语义（questionTimeoutMs）。
@@ -355,7 +356,7 @@ function renderAskModal(item, ctx) {
       state.block.classList.toggle('needs-answer', !answered);
       allAnswered = allAnswered && answered;
     }
-    submit.disabled = !allAnswered;
+    submit.disabled = one.sending || !allAnswered;
     footHint.textContent = allAnswered ? t('ask.ready') : t('ask.answerAll');
     footHint.classList.toggle('ready', allAnswered);
   };
@@ -408,8 +409,7 @@ function renderAskModal(item, ctx) {
     if (!sid) { toast(t("toast.sessionEndedNoAnswer"), 'err'); ctx.done(); return; }
     const answers = more.declined ? [] : collectAnswers();   // 「不回答」:填了一半的字不送出去
     const content = answers.map(a => `${a.question}: ${a.answer.join(', ')}`).join('\n');
-    const prevLabel = submit.textContent;
-    submit.disabled = true; submit.textContent = t('ask.sending');
+    if (!one.begin()) return;
     try {
       const r = await api('/api/chat/answer', { method: 'POST', body: JSON.stringify({ sessionId: sid, questionId: qid, window: true, answers, content, ...more }) });
       if (!r?.ok || !r.delivered) throw new Error('answer was not delivered');
@@ -419,8 +419,7 @@ function renderAskModal(item, ctx) {
       // 服务端回了 200 却没送达(上面那行 throw):修前经 toast.answerFail 在中文界面上屏成「回答发送失败：answer was not delivered」,
       // 这里给人话。两种失败都把弹窗留着、按钮恢复,可以再点。
       if (!protectedNotice(body, e, () => { void send({ confirmed: true }); })) toast(e?.message === 'answer was not delivered' ? t('toast.answerNotDelivered') : t("toast.answerFail", { p1: apiErrText(e) }), 'err');
-      submit.disabled = false; submit.textContent = prevLabel;
-      syncState();
+      one.failed(); syncState();
     }
   }
   return modal;

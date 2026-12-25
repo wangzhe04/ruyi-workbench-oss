@@ -55,6 +55,13 @@ export function declineButton(decline) {
   return button;
 }
 
+// One answer at a time: the second press of a double click would be told as an answer that did not arrive.
+export function oneAnswer(submit, others) {
+  const set = on => { state.sending = on; for (const button of [submit, ...others]) button.disabled = on; submit.textContent = t(on ? 'ask.sending' : 'ask.submit'); };
+  const state = { sending: false, begin: () => !state.sending && (set(true), true), failed: () => set(false) };
+  return state;
+}
+
 // The answer was not sent, because protection found something in it. Says what, and offers to send it as it is. true = shown.
 export function protectedNotice(body, error, send) {
   body.querySelector('.ask-direct-protected')?.remove();
