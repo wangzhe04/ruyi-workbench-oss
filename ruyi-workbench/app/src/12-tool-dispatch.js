@@ -2924,7 +2924,7 @@ const FILE_TOOL_HANDLERS = {
             if (found.timedOut && !/time budget/.test(meta.patternNote || '')) meta.patternNote = (meta.patternNote ? meta.patternNote + '; ' : '') + 'regex search hit its time budget (pattern too slow, possible catastrophic backtracking); results may be incomplete';
             if (found.more.length) { resp.moreFiles = Object.fromEntries(found.more.slice(0, DocumentSearch.FILES_LISTED).map(file => [file.relativePath, file.hits])); resp.moreFilesCount = found.more.length; }
             if (found.hits > found.shown) resp.bestFirst = (found.several ? 'Best passages first: most parts of the pattern (a|b|c), rare ones before. ' : '') + found.shown + ' of ' + found.hits + ' matching lines of documents and .md/.txt/.csv shown'
-              + (found.more.length ? '; moreFiles: other files, matching lines' + (found.more.length > DocumentSearch.FILES_LISTED ? ' (the first ' + DocumentSearch.FILES_LISTED + ')' : '') : '') + (meta.proseCut ? '; of files with very many hits only the first lines were put in order' : '') + '. More: add words, narrow root/glob, or allLines:true.';
+              + (found.more.length ? '; moreFiles: other files, matching lines' + (found.more.length > DocumentSearch.FILES_LISTED ? ' (the first ' + DocumentSearch.FILES_LISTED + ')' : '') : '') + (meta.proseCut ? '; of files with very many hits only the first lines were put in order' : '') + '. More: add the words of what is asked (…|penalty|per day), narrow root/glob, or allLines:true.';
           }
           unread = found.unread;
           if (!g.own && !ctx?.signal?.aborted) DocumentReadingHooks.want?.({ root, folder: walkRoot, sessionId: ctx?.session?.id || ctx?.sessionId, files: found.later });
