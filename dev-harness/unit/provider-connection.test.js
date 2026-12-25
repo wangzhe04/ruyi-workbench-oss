@@ -7,7 +7,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-provider-connection-'))
 process.env.WIN_CLAUDE_WORKBENCH_HOME = root; process.env.RUYI_HOME = root;
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 const { PROVIDER_WIRE_PROTOCOLS: wires, normalizeConfig, maskSecrets, unmaskSecrets, unmaskProviders, maskedSecretConflicts, providerConnectionTestHooks: hooks } = require('../../ruyi-workbench/app/server.js');
-const { ProviderConnection, ProviderConnectionCheck, providersAsGiven, providerConnectionRefusal, providerFetch, providerModelPostOnce, providerScrubSecrets, PrivacyGateway } = hooks;
+const { ProviderConnection, ProviderConnectionCheck, providersAsGiven, providerConnectionRefusal, providerFetch, providerModelPostOnce, providerScrubSecrets, PrivacyGateway, ProviderCheck, maskedSecretConflictMessage } = hooks;
 const clone = value => JSON.parse(JSON.stringify(value));
 const KEY = 'key-' + 'R3alValue-' + '9911', PARAM = 'par-' + 'S1gned-' + '7722', HEAD = 'hdr-' + 'T0ken-' + '5533';
 const service = extra => ({ id: 'corp', label: 'Corp', baseUrl: 'https://ai.corp.example/llm', apiKey: KEY, apiStyle: 'chat',
@@ -42,6 +42,27 @@ test('what was typed behind the question mark of a new address becomes parameter
   assert.deepEqual([repeated.extraBaseUrls, repeated.audioBaseUrl], [['https://b.corp.example/v1', 'https://b.corp.example/v1?api-version=2'], 'https://asr.corp.example/v1']);
   assert.deepEqual(ProviderConnectionCheck.problems(repeated, undefined), [{ field: 'extraBaseUrls', code: 'address_parameters', line: 2 }], 'other parameters than the main address are refused, not dropped');
   assert.equal(own.baseUrl, 'https://ai.corp.example/v1?api-version=1', 'a saved address stays as it is until it is changed');
+});
+
+test('taken as it is, an address with parameters keeps the slash at its end', () => {
+  const [ticked, plain, backups] = providersAsGiven([{ id: 'a', baseUrl: 'https://gw.example/chat/?api-version=1', connection: { exact: true } }, { id: 'b', baseUrl: 'https://gw.example/chat/?api-version=1' },
+    { id: 'c', baseUrl: 'https://gw.example/chat/?api-version=1', extraBaseUrls: ['https://b.example/chat/?api-version=1', 'https://c.example/chat/?api-version=1'], connection: { exact: true, exactBackups: ['https://b.example/chat/?api-version=1'] } }]);
+  assert.deepEqual([ticked.baseUrl, wires.chat.completionUrl(ticked)], ['https://gw.example/chat/', 'https://gw.example/chat/?api-version=1']);
+  assert.deepEqual([plain.baseUrl, wires.chat.completionUrl(plain)], ['https://gw.example/chat', 'https://gw.example/chat/v1/chat/completions?api-version=1']);
+  assert.deepEqual(backups.extraBaseUrls.map(url => wires.chat.completionUrl(ProviderConnection.atBackup(backups, url))), ['https://b.example/chat/?api-version=1', 'https://c.example/chat/v1/chat/completions?api-version=1']);
+});
+
+test('a new service that takes the id of a deleted one starts from nothing', () => {
+  const before = { 'no key': { auth: 'none' }, 'a secret parameter': { query: [{ name: 'sig', value: PARAM }] }, 'as it is': { exact: true }, 'another place': { auth: 'api-key' } };
+  for (const [what, connection] of Object.entries(before)) {
+    const disk = saved({ extraHeaders: {}, connection }), fresh = { id: 'corp', label: 'New', baseUrl: 'https://new.corp.example', apiKey: KEY };
+    const stored = given => { const list = providersAsGiven([given], disk); assert.deepEqual(maskedSecretConflicts({ providers: list }, disk), [], what); return normalizeConfig(unmaskSecrets({ providers: list }, disk)).config.providers[0]; };
+    // The page says so itself; somebody who does not know the field gets nothing along to an address that the old one did not have.
+    for (const given of [{ ...fresh, connection: {} }, { ...fresh, baseUrl: service().baseUrl, connection: {} }, fresh, { ...fresh, baseUrl: service().baseUrl, extraBaseUrls: ['https://new.corp.example'] }]) {
+      const now = stored(given); assert.equal(now.connection, undefined, what); assert.equal(wires.chat.requestHeaders(now, {}).authorization, 'Bearer ' + KEY); assert.equal(wires.chat.completionUrl(now), given.baseUrl + '/v1/chat/completions');
+    }
+    assert.deepEqual(stored({ ...fresh, baseUrl: service().baseUrl, apiKey: '••••9911' }), { ...disk.providers[0], label: 'New' }, what + ': the same service without the field keeps it');
+  }
 });
 
 test('the place of the key: automatic, three known names, an own name, none', () => {
@@ -111,6 +132,63 @@ test('the one rule what is a secret: header and parameter values are, unless the
   assert.equal(maskSecrets(normalizeConfig({ providers: providersAsGiven([{ id: 'n', extraHeaders: { 'X-Organization': 'org-1' } }], {}) }).config).providers[0].extraHeaders['X-Organization'], '••••');
 });
 
+test('a value that comes back is taken out in every spelling: of the address, of JSON, of a page', () => {
+  const odd = "Q8~dept.S3 cret!par('x')*/+=&\"\\中", provider = service({ apiKey: 'k/' + KEY, extraHeaders: {}, connection: { query: [{ name: 'code', value: odd }] } }), sent = new URL(wires.chat.completionUrl(provider)).search.slice(1);
+  assert.ok(sent.includes('%7E') && sent.includes('%21') && sent.includes('+') && !sent.includes(encodeURIComponent(odd)), 'the address writes it in another way than encodeURIComponent');
+  assert.ok(ProviderConnection.secretValues(provider).includes(sent.slice(5)), 'the privacy protection knows it as it is sent');
+  const page = text => text.replace(/[&"'<>]/g, char => ({ '&': '&amp;', '"': '&quot;', "'": '&#39;', '<': '&lt;', '>': '&gt;' })[char]);
+  const spellings = { sent, decoded: 'code=' + odd, component: 'code=' + encodeURIComponent(odd), 'small letters': sent.replace(/%[0-9A-F]{2}/g, code => code.toLowerCase()), 'encodeURI': encodeURI('code=' + odd), 'inside another address': encodeURIComponent('https://x.example/?' + sent), 'inside another address, small': encodeURIComponent('https://x.example/?' + sent).toLowerCase().replace('q8', 'Q8').replace('s3', 'S3'),
+    JSON: JSON.stringify('code=' + odd), 'JSON of PHP': JSON.stringify('code=' + odd).replace(/\//g, '\\/').replace('中', '\\u4e2d'), 'JSON of Go': JSON.stringify('code=' + odd).replace('&', '\\u0026').replace("'", '\\u0027'), page: page('code=' + odd) };
+  for (const [how, text] of Object.entries(spellings)) {
+    const said = providerScrubSecrets('Route /v1?' + text + ' not found', provider);
+    assert.match(said, /^Route .*(?:=|%3D)«redacted»"? not found$/i, how + ': ' + said);
+  }
+  assert.equal(providerScrubSecrets('{"key":"k\\/' + KEY + '"}', provider), '{"key":"«redacted»"}', 'the key too');
+  assert.equal(providerScrubSecrets('dept.S3 cret, Q8~dept', provider), 'dept.S3 cret, Q8~dept', 'a part of it is not the value');
+  const long = 'v%'.repeat(4096), slow = Date.now(); providerScrubSecrets('v%25'.repeat(4000) + 'v%'.repeat(4000), service({ connection: { query: [{ name: 'q', value: long }] } })); assert.ok(Date.now() - slow < 2000, 'a long value takes no time');
+});
+
+test('a failure inside of an answer (status 200) is cleaned like an error reply, an answer is not touched', async () => {
+  const { openAiStreamOnce } = require('../../ruyi-workbench/app/server.js'), real = globalThis.fetch, odd = 'Q8~dept.S3cret!par', core = 'S3cret';
+  const provider = apiStyle => service({ apiStyle, extraHeaders: {}, connection: { query: [{ name: 'code', value: odd }] } });
+  const failures = { chat: said => ({ error: { message: said } }), responses: said => ({ type: 'response.failed', status: 'failed', error: { message: said }, response: { status: 'failed', error: { message: said } } }), anthropic: said => ({ type: 'error', error: { type: 'api_error', message: said } }) };
+  try {
+    for (const [style, failure] of Object.entries(failures)) for (const stream of [false, true]) {
+      const one = provider(style), events = [];
+      globalThis.fetch = async url => { const text = JSON.stringify(failure('no route ' + new URL(url).search)); assert.ok(text.includes(core)); return new Response(stream ? `data: ${text}\n\n` : text, { status: 200, headers: { 'content-type': stream ? 'text/event-stream' : 'application/json' } }); };
+      const out = await openAiStreamOnce({ chatUrl: wires[style].completionUrl(one), headers: wires[style].requestHeaders(one, {}), body: { model: 'm', stream: true, messages: [] }, protocol: wires[style], onEvent: event => events.push(event), markUsage() {}, touch() {}, rawSeqRef: { n: 0 } });
+      assert.match(out.httpError, /no route \?code=«redacted»/, style); assert.ok(!JSON.stringify([out, events]).includes(core), style + ' ' + JSON.stringify([out, events])); assert.equal(events.filter(event => event.type === 'raw_line').length, stream ? 1 : 0);
+    }
+    const one = provider('chat'), said = `the parameter is ${odd}`; globalThis.fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: said }, finish_reason: 'stop' }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    assert.equal((await openAiStreamOnce({ chatUrl: wires.chat.completionUrl(one), headers: wires.chat.requestHeaders(one, {}), body: { model: 'm', messages: [] }, protocol: wires.chat, onEvent() {}, markUsage() {}, touch() {}, rawSeqRef: { n: 0 } })).text, said);
+  } finally { globalThis.fetch = real; }
+});
+
+test('a hidden value whose row was renamed: the refusal names the row, the card marks it, other letters keep it', async () => {
+  const disk = saved({ connection: { ...service().connection, query: [{ name: 'code', value: PARAM }] } }), shown = maskSecrets(disk).providers[0];
+  const refused = change => { const copy = clone(shown); change(copy); return maskedSecretConflicts({ providers: providersAsGiven([copy], disk) }, disk); }, rename = name => copy => { copy.extraHeaders = { 'X-Department': 'sales-east', [name]: copy.extraHeaders['X-Gateway-Token'] }; };
+  const header = refused(rename('X-Gateway-Tokens')), said = maskedSecretConflictMessage(header);
+  assert.deepEqual(header.map(row => [row.reason, row.fields]), [['no_match', ['extraHeaders.X-Gateway-Tokens']]]);
+  assert.match(said, /Corp.*请求头 X-Gateway-Tokens.*重新填/); assert.ok(!/密钥|地址/.test(said), said);
+  // Another name of a parameter is another request: the key is asked for in the same sentence, not one save later.
+  const parameter = refused(copy => { copy.connection.query[0].name = 'token'; }); assert.deepEqual(parameter.map(row => [row.reason, row.fields]), [['endpoint_changed', ['apiKey', 'extraHeaders.X-Gateway-Token', 'query.token']]]);
+  assert.match(maskedSecretConflictMessage(parameter), /密钥、请求头 X-Gateway-Token、网址参数 token/);
+  assert.match(maskedSecretConflictMessage(refused(copy => { copy.apiKey = ''; copy.extraHeaders = {}; copy.baseUrl = 'https://other.example'; copy.connection.query = []; copy.audioBaseUrl = 'https://u:••••@h.example'; })), /语音转写地址/);
+  for (const name of ['x-gateway-token', 'X-GATEWAY-TOKEN']) {
+    const copy = clone(shown); rename(name)(copy); const list = providersAsGiven([copy], disk); assert.deepEqual(maskedSecretConflicts({ providers: list }, disk), [], name);
+    for (const back of [normalizeConfig(unmaskSecrets({ providers: list }, disk)).config.providers[0], unmaskProviders(list, disk.providers)[0]]) { assert.deepEqual([back.extraHeaders[name], back.apiKey], [HEAD, KEY]); assert.ok(!Object.hasOwn(back.extraHeaders, 'X-Gateway-Token')); }
+  }
+  // 3.3 let two spellings of one name stand side by side: each keeps its own value.
+  const both = normalizeConfig({ providers: [service({ extraHeaders: { 'X-Token': 'first-value-1111', 'x-token': 'second-value-2222' }, connection: { plainHeaders: [] } })] }).config;
+  assert.deepEqual(normalizeConfig(unmaskSecrets({ providers: providersAsGiven(maskSecrets(both).providers, both) }, both)).config.providers[0].extraHeaders, { 'X-Token': 'first-value-1111', 'x-token': 'second-value-2222' });
+  // What the card gets under the address: the rows, by their number.
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify(normalizeConfig({ ...disk }).persisted));
+  const marks = async change => { const copy = clone(shown); change(copy); return (await ProviderCheck.address(copy)).problems; };
+  assert.deepEqual(await marks(() => {}), []); assert.deepEqual(await marks(rename('x-gateway-token')), []);
+  assert.deepEqual(await marks(rename('X-Else')), [{ field: 'extraHeaders', code: 'value_again', line: 2 }]);
+  assert.deepEqual(await marks(copy => { copy.connection.query = [{ name: 'v', value: '1' }, { name: 'token', value: copy.connection.query[0].value }]; }), [{ field: 'query', code: 'value_again', line: 2 }]);
+});
+
 test('the privacy protection knows the values of headers and parameters', async () => {
   const config = { ...saved(), privacyModeV1: 'basic', credentialEncryptionV1: true };
   PrivacyGateway.configure(config);
@@ -163,8 +241,30 @@ test('a request with something of the user in it stays with the address that was
   } finally { for (const server of servers) server.close(); }
 });
 
+test('the step from http to https on the same host is followed with everything; no other one is', async () => {
+  const real = globalThis.fetch, seen = [], to = {}; let status = 308;
+  globalThis.fetch = async (url, init) => { seen.push([init.method || 'GET', String(url), new Headers(init.headers).get('x-api-key'), new Headers(init.headers).get('authorization'), init.body || '', init.redirect]); return Object.hasOwn(to, url) ? new Response(null, { status, headers: { location: to[url] } }) : new Response('{"ok":1}', { status: 200 }); };
+  const headers = ProviderConnection.headers({ apiKey: KEY, extraHeaders: { 'x-api-key': HEAD } }), post = { method: 'POST', headers, body: '{"a":1}' }, from = 'http://ai.corp.example/v1/messages?sig=1';
+  const go = async (location, init = post, start = from) => { seen.length = 0; for (const key of Object.keys(to)) delete to[key]; to[start] = location; return providerFetch(start, init); };
+  try {
+    for (status of [307, 308]) {
+      assert.equal((await go('https://ai.corp.example/v1/messages?sig=1')).status, 200);
+      assert.deepEqual(seen, [['POST', from, HEAD, 'Bearer ' + KEY, '{"a":1}', 'manual'], ['POST', 'https://ai.corp.example/v1/messages?sig=1', HEAD, 'Bearer ' + KEY, '{"a":1}', 'manual']], 'the same request, only the way is safer');
+    }
+    for (status of [301, 302, 303, 307, 308]) { assert.equal((await go('https://ai.corp.example/v1/models', { headers }, 'http://ai.corp.example/v1/models')).status, 200, 'a question without a body'); assert.equal(seen.length, 2); }
+    // These would turn the question to the model into a GET without a body: better to name the address.
+    for (status of [301, 302, 303]) { await assert.rejects(go('https://ai.corp.example/v1/messages'), error => error.code === 'provider.redirected' && error.target === 'https://ai.corp.example'); assert.equal(seen.length, 1); }
+    status = 308;
+    for (const [location, start] of [['https://other.example/v1/messages'], ['https://sub.ai.corp.example/v1'], ['http://ai.corp.example/v1/messages', 'https://ai.corp.example/v1/messages'], ['https://ai.corp.example:8443/v1/messages'], ['https://ai.corp.example/v1/messages', 'http://ai.corp.example:8080/v1/messages'], ['http://ai.corp.example:8080/v1/messages']]) {
+      await assert.rejects(go(location, post, start || from), { code: 'provider.redirected' }, location); assert.equal(seen.length, 1, 'nobody asked there');
+    }
+    // Once on https it stays there: the next step does not lead back or away.
+    for (const last of ['http://ai.corp.example/v1/messages', 'https://other.example/v1']) { seen.length = 0; Object.assign(to, { [from]: 'https://ai.corp.example/a', 'https://ai.corp.example/a': last }); await assert.rejects(providerFetch(from, post), { code: 'provider.redirected' }); assert.equal(seen.length, 2); }
+  } finally { globalThis.fetch = real; }
+});
+
 test('a failed test has a code of its own for each reason, also for a certificate and a proxy', async () => {
-  const { ProviderCheck, ProviderCheckHooks } = hooks, real = globalThis.fetch, provider = normalizeConfig({ providers: [service({ baseUrl: 'https://ai.corp.example/v1', model: 'm', extraHeaders: {}, connection: {} })] }).config.providers[0];
+  const { ProviderCheckHooks } = hooks, real = globalThis.fetch, provider = normalizeConfig({ providers: [service({ baseUrl: 'https://ai.corp.example/v1', model: 'm', extraHeaders: {}, connection: {} })] }).config.providers[0];
   const failing = (message, code) => { globalThis.fetch = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(message), { code }) }); }; };
   const replies = (...rows) => { globalThis.fetch = async () => { const [status, text] = rows.length > 1 ? rows.shift() : rows[0]; return new Response(text, { status }); }; };
   const got = async () => { const reply = await ProviderCheck.test(provider); assert.ok(!JSON.stringify(reply).includes(KEY)); return [reply.code, reply.errorClass, reply.request?.status]; };

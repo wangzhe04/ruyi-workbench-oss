@@ -4991,6 +4991,7 @@
         "providerBaseWithV1",
         "providerCallIsTransient",
         "providerCarriesOwn",
+        "providerCleanFailure",
         "providerCleanReply",
         "providerCompletionUrl",
         "providerConnectionReset",
@@ -13210,6 +13211,13 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerCleanFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerConnectionReset",
           "kinds": [
             "call"
@@ -19420,6 +19428,13 @@
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerBaseWithV1",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerCleanFailure",
           "kinds": [
             "call"
           ]
@@ -44418,6 +44433,13 @@
         {
           "provider": "05-claude-engine.js",
           "symbol": "asrFixSanity",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "maskedSecretConflictMessage",
           "kinds": [
             "read"
           ]

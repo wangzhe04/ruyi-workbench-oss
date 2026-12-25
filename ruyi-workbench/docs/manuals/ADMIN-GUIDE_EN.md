@@ -416,7 +416,7 @@ Provider fields (normalized by `sanitizeProvider`):
 | `systemPrompt` | Provider-layer addition to the system prompt |
 | `subagentModel` | Model for sub-agents (empty means the main model) |
 | `temperature` / `extraHeaders` | Sampling temperature / extra request headers (names regardless of case; they replace a built-in header of the same name; the key and each value may have up to 8,192 characters, more is refused) |
-| `connection` | How the service is connected (3.4): `exact` takes the address as it is, `query` holds address parameters, `auth` says where the key goes (`bearer`, `x-api-key`, `api-key`, `header` with `authHeader`, `none`), `plainHeaders` names the headers whose values are no secrets. The API uses this field; `config.json` keeps it in the top-level key `providerConnections`, by service id, so that an older version leaves it in place |
+| `connection` | How the service is connected (3.4): `exact` takes the address as it is, `query` holds address parameters, `auth` says where the key goes (`bearer`, `x-api-key`, `api-key`, `header` with `authHeader`, `none`), `plainHeaders` names the headers whose values are no secrets. The API uses this field; `config.json` keeps it in the top-level key `providerConnections`, by service id, so that an older version leaves it in place. A save without this field keeps the saved connection as long as no address is new; with a new address it starts from nothing |
 
 **`extraBaseUrls` failover semantics (v1.0-S6)** — the one rule to understand when you wire up several endpoints:
 
@@ -427,6 +427,10 @@ Provider fields (normalized by `sanitizeProvider`):
 - It does **not** switch (the attribution is kept, because another endpoint would not help or would hide a real
   problem) for **4xx (including 401 / 403 / 404 / 422), 429 rate limiting, or any error after the SSE body has
   started streaming** (replay protection).
+- When the service answers 3xx with another address (scheme, host or port), Ruyi stops with `provider.redirected`; it
+  neither follows nor switches. The one exception is the step from `http` to `https` on the same host with the usual
+  ports: 307/308 are followed with key, headers and body, and requests without a body (such as the list of models)
+  also after 301/302/303.
 - A switch emits a `failover` event `{type:'failover', providerId, from, to, reason}` and an audit record.
 - **Sticky within a session**: the endpoint that last succeeded is tried first on the next turn; stickiness lives
   only in process memory and is cleared on exit.

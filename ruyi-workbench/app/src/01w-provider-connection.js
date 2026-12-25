@@ -62,12 +62,12 @@ const ProviderConnection = (({ URL: UrlApi, URLSearchParams: QueryApi }, cryptoA
   // the last parameter (a relay: ...?url=https://...), it works today and stays exactly as it is.
   const joinedAsBefore = text => text.includes('#') || text.endsWith('?') || /[?&][^=&]*=https?:\/\/[^&]*$/i.test(text);
   // What was written behind the '?' of an address becomes parameters. An address that already names the conversation endpoint is
-  // complete.
+  // complete. One that is taken as it is keeps the slash at its end.
   function takeOver(address, query = [], exact = false) {
     const text = trimmed(address), at = text.indexOf('?');
     if (at < 0 || joinedAsBefore(text) || text.includes(MASK)) return { address: text, query, exact };
     const own = [...new QueryApi(text.slice(at + 1))].filter(([name]) => name.trim()).map(([name, value]) => ({ name, value }));
-    const path = text.slice(0, at).replace(/\/+$/, '');
+    const path = exact ? text.slice(0, at) : text.slice(0, at).replace(/\/+$/, '');
     return { address: path, query: [...query.filter(row => !own.some(mine => mine.name === row.name)), ...own], exact: exact || ENDPOINT.test(path) };
   }
   function withQuery(url, query) {
@@ -103,7 +103,7 @@ const ProviderConnection = (({ URL: UrlApi, URLSearchParams: QueryApi }, cryptoA
 
   // ── Headers ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
   const sentBy = new WeakMap();   // headers object -> the service it was built for (redirects, cleaning of error replies)
-  const headerOf = (headers, name) => Object.keys(headers).find(key => lower(key) === lower(name));
+  const headerOf = (headers, name) => (Object.hasOwn(headers, name) ? name : Object.keys(headers).find(key => lower(key) === lower(name)));
   function put(headers, name, value) {
     if (!name || name === '__proto__') return;
     const same = headerOf(headers, name);
@@ -139,7 +139,7 @@ const ProviderConnection = (({ URL: UrlApi, URLSearchParams: QueryApi }, cryptoA
   // ── Secrets ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
   // The one rule: the key, every header value and every parameter value that is not marked as no secret. Header and parameter
   // values below six characters ("1", "true") are left out: looked for in a text they would be found everywhere.
-  function secretValues(provider) {
+  function ownSecrets(provider) {
     const out = new Set(), add = (value, least) => { const text = trimmed(value); if (text.length >= least) out.add(text); };
     add(provider?.apiKey, 1);
     for (const [name, value] of Object.entries(provider?.extraHeaders || {})) {
@@ -147,8 +147,46 @@ const ProviderConnection = (({ URL: UrlApi, URLSearchParams: QueryApi }, cryptoA
       add(value, 6);
       add((/^(?:Bearer|Basic|Token)\s+(.+)$/i.exec(trimmed(value)) || [])[1], 6);
     }
-    for (const row of rows(provider)) if (!row.plain) { add(row.value, 6); add(trimmed(row.value).length < 6 ? '' : encodeURIComponent(trimmed(row.value)), 6); }
+    for (const row of rows(provider)) if (!row.plain) add(row.value, 6);
     return [...out];
+  }
+  // A value as an address carries it: encodeURIComponent and URLSearchParams (what is really sent) differ for ~ ! ' ( ) and the space.
+  const inAddress = value => [encodeURIComponent(value), new QueryApi([['x', value]]).toString().slice(2)];
+  function secretValues(provider) {
+    const out = new Set(ownSecrets(provider));
+    for (const row of rows(provider)) if (!row.plain && out.has(trimmed(row.value))) inAddress(trimmed(row.value)).forEach(text => out.add(text));
+    return [...out];
+  }
+  // Others write a value back in their own way: other characters as codes, codes in small letters or encoded once more, \/ and
+  // \u0026 in JSON, &amp; in a page. So a text and a value are compared by the bytes that remain when all of this is undone; a '+'
+  // counts as a space and a backslash does not count. start and end say where a byte stands in the text.
+  const WRITTEN = /%(?:25)*([0-9a-fA-F]{2})|\\+u([0-9a-fA-F]{4})|&#(?:[xX]([0-9a-fA-F]{1,5})|([0-9]{1,6}));|&(amp|quot|apos|lt|gt);|\\+(["/])|\\+|[^%&\\\u0080-\u{10ffff}]+|[^]/gu;
+  const PAGE = Object.freeze({ amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' });
+  function bytesOf(text) {
+    const bytes = [], start = [], end = [], add = (byte, from, to) => { bytes.push(byte === 43 ? 32 : byte); start.push(from); end.push(to); };
+    for (const { 0: all, 1: percent, 2: unit, 3: hex, 4: decimal, 5: name, 6: escaped, index } of text.matchAll(WRITTEN)) {
+      if (percent) { if (lower(percent) !== '5c') add(parseInt(percent, 16), index, index + all.length); continue; }
+      if (all[0] === '\\' && !unit && !escaped) continue;
+      const code = unit || hex ? parseInt(unit || hex, 16) : decimal ? Number(decimal) : -1, char = code >= 0 ? String.fromCodePoint(code) : PAGE[name] || escaped;
+      if (char || all.codePointAt(0) > 127) for (const byte of Buffer.from(char || all)) add(byte, index, index + all.length);
+      else for (let i = 0; i < all.length; i++) add(all.charCodeAt(i), index + i, index + i + 1);
+    }
+    return { bytes: Buffer.from(bytes), start, end };
+  }
+  // A text without the secrets of a service. The bytes first; what looks like a code inside of a value itself is found as it stands.
+  function scrub(text, provider, mark) {
+    let said = text, written = null;
+    for (const value of ownSecrets(provider).filter(one => one.length >= 6).sort((a, b) => b.length - a.length)) {
+      const { bytes: wanted } = bytesOf(value);
+      if (wanted.length >= 4) {
+        written ||= bytesOf(said);
+        let left = '', from = 0;
+        for (let at = written.bytes.indexOf(wanted); at >= 0; at = written.bytes.indexOf(wanted, at + wanted.length)) { left += said.slice(from, written.start[at]) + mark; from = written.end[at + wanted.length - 1]; }
+        if (from) { said = left + said.slice(from); written = null; }
+      }
+      for (const form of [JSON.stringify(value).slice(1, -1), ...inAddress(value), value]) if (said.includes(form)) { said = said.split(form).join(mark); written = null; }
+    }
+    return said;
   }
   const maskValue = value => (!value ? '' : value.length > 8 ? MASK + value.slice(-4) : MASK);
   const masked = value => typeof value === 'string' && value.startsWith(MASK);
@@ -183,8 +221,16 @@ const ProviderConnection = (({ URL: UrlApi, URLSearchParams: QueryApi }, cryptoA
     for (const row of rows(provider)) if (masked(row.value)) hit.push('query.' + row.name);
     return hit;
   }
+  // The names of headers are compared without regard to case: X-Dept written as x-dept is the same header.
   const withoutCounterpart = (provider, before) => Object.entries(provider?.extraHeaders || {}).filter(([name, value]) => masked(value)
-    && (!Object.hasOwn(before?.extraHeaders || {}, name) || headerIsPlain(provider, name) && !headerIsPlain(before, name))).map(([name]) => 'extraHeaders.' + name);
+    && (headerOf(before?.extraHeaders || {}, name) === undefined || headerIsPlain(provider, name) && !headerIsPlain(before, name))).map(([name]) => 'extraHeaders.' + name);
+  // Every masked field that has nothing to come back to, parameters included.
+  const loose = (provider, before) => [...maskedFields(restoreQuery(provider, before)).filter(field => field.startsWith('query.')), ...withoutCounterpart(provider, before)];
+  // The same for the card, by the number of the row.
+  function valuesToTypeAgain(provider, before) {
+    const names = { extraHeaders: Object.keys(provider?.extraHeaders || {}), query: rows(provider).map(row => row.name) };
+    return loose(provider, before).map(field => { const at = field.indexOf('.'), kind = field.slice(0, at); return { field: kind, code: 'value_again', line: names[kind].indexOf(field.slice(at + 1)) + 1 }; });
+  }
   const place = (provider, anthropic) => { const connection = provider?.connection || {}; return JSON.stringify([connection.auth || anthropic && provider.anthropicAuth || 'auto', lower(connection.authHeader || '')]); };
   // A saved key may only go where it went before: no new address, the same parameters, the same place (or none at all).
   function notWidened(next, before) {
@@ -239,7 +285,7 @@ const ProviderConnection = (({ URL: UrlApi, URLSearchParams: QueryApi }, cryptoA
   }
 
   return Object.freeze({ LIMITS, KEY_PLACES, MASK, joinedAsBefore, clean, takeOver, address, joinQuery, withoutQuery, shownQuery, addresses, atBackup,
-    headers, headersKeyLast, serviceOf: sent => sentBy.get(sent), headerIsPlain, secretValues, mask, maskValue, restoreQuery, maskedFields, withoutCounterpart, notWidened, join, split });
+    headers, headersKeyLast, serviceOf: sent => sentBy.get(sent), headerIsPlain, headerOf, secretValues, scrub, mask, maskValue, restoreQuery, maskedFields, withoutCounterpart, loose, valuesToTypeAgain, notWidened, join, split });
 })(require('node:url'), require('node:crypto'));
 
 // What cannot be sent as it was written is refused with a code and the number of the line, never dropped or cut in silence. Only
@@ -286,7 +332,7 @@ const ProviderConnectionCheck = (({ LIMITS, addresses, joinedAsBefore }) => {
     too_many: '最多 ' + LIMITS.rows + ' 行', too_large: '加起来太长', address_too_long: '超过 ' + LIMITS.address + ' 个字', address_parameters: '里不能带自己的参数：它和主地址用同一套网址参数',
   });
   const sentence = ({ field, code, line }) => FIELDS[field] + (line ? '第 ' + line + ' 行' : '') + (SENTENCES[code] || code) + '。';
-  return Object.freeze({ problems, sentence });
+  return Object.freeze({ problems, sentence, FIELDS });
 })(ProviderConnection);
 
 // 13bv (loaded last) hangs its routes here: handleApiRoutes(req, res, pathname). computerProxy(url) tells the proxy that this

@@ -1543,11 +1543,11 @@ function maskedSecretConflicts(incoming, current) {
       if (!maskedSecrets.length) continue;
       const prev = byId.get(id);
       if (!prev) { out.push({ scope: 'provider', id, label, fields: maskedSecrets, reason: 'no_match' }); continue; }
-      // A masked header or parameter that has nothing to come back to: renamed, or called "no secret" while it is hidden.
-      const restored = ProviderConnection.restoreQuery(p, prev);
-      const loose = [...providerMaskedSecretFields(restored).filter(field => field.startsWith('query.')), ...ProviderConnection.withoutCounterpart(p, prev)];
-      if (loose.length) { out.push({ scope: 'provider', id, label, fields: loose, reason: 'no_match' }); continue; }
-      if (!providerVectorNotWidened(restored, prev)) {
+      // A masked header or parameter that has nothing to come back to: renamed, or called "no secret" while it is hidden. Another
+      // name of a parameter is another request as well: everything that is hidden is asked for at once.
+      const loose = ProviderConnection.loose(p, prev), names = (prev.connection?.query || []).map(row => 'query.' + row.name);
+      if (loose.length && loose.every(field => !field.startsWith('query.') || names.includes(field))) { out.push({ scope: 'provider', id, label, fields: loose, reason: 'no_match' }); continue; }
+      if (loose.length || !providerVectorNotWidened(ProviderConnection.restoreQuery(p, prev), prev)) {
         out.push({ scope: 'provider', id, label, fields: maskedSecrets, reason: 'endpoint_changed' });
       }
     }
@@ -1588,12 +1588,18 @@ function maskedSecretConflicts(incoming, current) {
   }
   return out;
 }
-// 拒绝时给用户看的那一句(中文,与 /api/provider/test 那几句人话同口径)。只报条目名与字段名,绝不带值。
+// 拒绝时给用户看的那一句(中文,与 /api/provider/test 那几句人话同口径)。只报条目名与字段名,绝不带值。要重新填哪几样照 fields 说:
+// 改了一个请求头的名字时,重填密钥没有用。
 function maskedSecretConflictMessage(conflicts) {
-  if ((conflicts || []).every(c => c && c.scope === 'network')) return '这次保存没有写入:代理地址改过了,里面的密码还是遮起来的那一串。请把整个地址连同密码重新填一次。';
-  const names = (Array.isArray(conflicts) ? conflicts : []).map(c => (c && (c.label || c.id)) || '?');
-  return `这次保存没有写入:${names.join('、')} 的地址、网址参数或密钥的放法变了(或是新条目),而密钥框里回传的还是遮起来的那一串 ——`
-    + '为防止把真密钥贴到新端点上,如意不会把旧密钥跟过去。请重新填一次密钥(或把密钥框清空后再保存),然后重试。';
+  const names = { ...ProviderConnectionCheck.FIELDS, modelsApiKey: '密钥', modelsApiBase: '地址', url: '地址' };
+  const named = field => { const at = field.indexOf('.'); return at < 0 ? names[field] || field : names[field.slice(0, at)] + ' ' + field.slice(at + 1); };
+  return '这次保存没有写入。' + (Array.isArray(conflicts) ? conflicts : []).filter(Boolean).map(({ id, label, fields, reason, scope }) => {
+    if (scope === 'network') return '代理地址改过了，里面的密码还是遮起来的那一串。请把整个地址连同密码重新填一次。';
+    const who = label || id || '?', what = (fields || []).map(named).join('、');
+    if (reason === 'masked_url') return `${who} 的${what}里还有遮起来的一段，请把它完整地重新填一次。`;
+    if (reason === 'no_match') return `${who} 的${what}：值是藏起来的，而已存的设置里没有同名的一项（改了名称、取消了“这是密码”，或者是新加的）。请把值重新填一次，再保存。`;
+    return `${who} 的地址、网址参数或密钥的放法变了。为防止把已存的值发到别处，请重新填一次（或清空），再保存：${what}。`;
+  }).join('');
 }
 // 107-S0b(46 号文 §5 S0 记录「发现但没修」第 1 条):外部 MCP 连接器的密钥面。
 // externalMcpServers[].env(stdio)与远程条目的 headers 里装的常是 GitHub PAT、Authorization、服务密钥;修前
@@ -1857,28 +1863,29 @@ function restoreProviderSecrets(given, byId, urlRestores) {
   if (out.extraHeaders && typeof out.extraHeaders === 'object') {
     const lost = new Set(from ? ProviderConnection.withoutCounterpart(p, from) : []);
     out.extraHeaders = Object.fromEntries(Object.entries(out.extraHeaders).map(([name, value]) => [name,
-      !masked(value) ? value : from && !lost.has('extraHeaders.' + name) ? from.extraHeaders[name] : '']));
+      !masked(value) ? value : from && !lost.has('extraHeaders.' + name) ? from.extraHeaders[ProviderConnection.headerOf(from.extraHeaders, name)] : '']));
   }
   if (Array.isArray(out.connection?.query)) out.connection = { ...out.connection, query: out.connection.query.map(row => (masked(row?.value) ? { ...row, value: '' } : row)) };
   return out;
 }
 // What the page, a script or the steward hands in, before it is compared with what is saved. A service without `connection` comes
-// from someone who does not know the field: the saved one stays. What was typed behind the '?' of a new address becomes
-// parameters; a backup or speech address that repeats them loses them.
+// from someone who does not know the field: the saved one stays, as long as no address is new. With a new address it may be another
+// service that took the id of a deleted one: nothing goes along, and the page (which knows the field) always says it. What was
+// typed behind the '?' of a new address becomes parameters; a backup or speech address that repeats them loses them.
 function providersAsGiven(incoming, current) {
   const saved = new Map((Array.isArray(current?.providers) ? current.providers : []).map(p => [String((p && p.id) || ''), p])), restores = collectDisplayUrlRestores(current);
   return (Array.isArray(incoming) ? incoming : []).map(raw => {
     if (!raw || typeof raw !== 'object') return raw;
     const p = restoreProviderDisplayUrls(raw, restores), prev = saved.get(String(p.id || ''));
-    const connection = p.connection && typeof p.connection === 'object' ? p.connection : prev && ProviderConnection.mask(prev, url => url).connection || {};
     const known = new Set(providerLaunchUrls(prev)), isNew = url => typeof url === 'string' && url.trim() && !known.has(url.trim());
+    const connection = p.connection && typeof p.connection === 'object' ? p.connection : prev && !providerLaunchUrls(p).some(isNew) && ProviderConnection.mask(prev, url => url).connection || {};
     const taken = isNew(p.baseUrl) ? ProviderConnection.takeOver(p.baseUrl, connection.query, connection.exact === true) : { address: p.baseUrl, query: connection.query, exact: connection.exact };
     const exactBackups = [...(connection.exactBackups || [])], values = new Map((taken.query || []).map(row => [row.name, row.value]));
     const plain = url => {
       if (!isNew(url)) return url;
-      const own = ProviderConnection.takeOver(url);
+      const own = ProviderConnection.takeOver(url, [], exactBackups.includes(url));
       if (!own.query.every(row => values.get(row.name) === row.value)) return url;
-      if (own.exact || exactBackups.includes(url)) exactBackups.push(own.address);
+      if (own.exact) exactBackups.push(own.address);
       return own.address;
     };
     return { ...p, ...(typeof p.baseUrl === 'string' ? { baseUrl: taken.address } : {}),

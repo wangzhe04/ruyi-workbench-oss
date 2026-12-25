@@ -151,7 +151,7 @@ const ProviderCheck = (() => {
     const real = unmaskProviders([given], config.providers)[0];
     return { ok: true, address: shownAddress(given, wire.completionUrl), exact: given.connection.exact === true || String(given.baseUrl || '').includes('#'),
       baseUrl: safeUrlForDisplay(given.baseUrl || ''), connection: { ...given.connection, exactBackups: given.connection.exactBackups.map(safeUrlForDisplay) },
-      extraBaseUrls: (given.extraBaseUrls || []).map(safeUrlForDisplay), problems: ProviderConnectionCheck.problems(real, saved) };
+      extraBaseUrls: (given.extraBaseUrls || []).map(safeUrlForDisplay), problems: [...ProviderConnectionCheck.problems(real, saved), ...ProviderConnection.valuesToTypeAgain(given, saved)] };
   }
 
   async function handleProviderCheckApiRoutes(req, res, pathname) {

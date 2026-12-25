@@ -7946,6 +7946,7 @@
   ,"provider.connection.problem.name_twice": "has the same name as a line above."
   ,"provider.connection.problem.value_characters": "has a value with characters that a request cannot carry, such as Chinese characters or line breaks."
   ,"provider.connection.problem.value_too_long": "has a value longer than 8192 characters and was not saved."
+  ,"provider.connection.problem.value_again": "needs its value again: the hidden one belongs to the old name."
   ,"provider.connection.problem.too_many": "can have at most 20 lines."
   ,"provider.connection.problem.too_large": "are too long in total."
   ,"provider.connection.problem.address_too_long": "is too long; the limit is 400 characters."
