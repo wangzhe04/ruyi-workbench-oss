@@ -84442,7 +84442,7 @@ const CTX_PROBE_TTL_MS = 10 * 60 * 1000;
 function contextObservationKey(provider, model) {
   const id = typeof provider === 'string' ? provider : provider?.id;
   const wire = providerWireProtocol(provider?.apiStyle);
-  const endpoint = crypto.createHash('sha256').update(wire.id + '\0' + wire.completionUrl(ProviderConnection.withoutQuery(provider))).digest('hex');
+  const endpoint = crypto.createHash('sha256').update(wire.id + '\0' + wire.completionUrl(typeof provider === 'string' ? '' : ProviderConnection.withoutQuery(provider))).digest('hex');
   return JSON.stringify([id || '', String(model || ''), endpoint]);
 }
 // 本机端点:【训练长度】不覆盖已知的【运行时】值。Ollama 的 /api/ps 只列已加载的模型,而它默认 keep_alive(5 分钟)比
@@ -133056,7 +133056,8 @@ const ProviderCheck = (() => {
   // 协议选错时测试说成功、之后每个回合都 404。没有清单的端点(多数 Anthropic 兼容网关)必须填了模型才测得了。
   async function test(service) {
     let probe = await fetchOpenAiModels(service, 6000, { reply: true });
-    const exact = service.connection?.exact === true;   // the list then has an address of our making: whatever it says there decides nothing
+    // The list decides nothing where its address is of our making (an exact address), or where it leads away while the model is known: the question to the model does.
+    const exact = service.connection?.exact === true || (probe.code === 'provider.redirected' && Boolean(service.model || service.models?.[0]?.id));
     const modelsMissing = (!probe.ok && (exact || probe.notAList === true || /\bHTTP (?:404|405|501)\b/.test(String(probe.error || '')))) || (probe.ok && !(probe.models || []).length);
     const apiStyle = normalizeProviderApiStyle(service.apiStyle);
     const model = String(service.model || (modelsMissing && service.models && service.models[0] && service.models[0].id) || '').trim();

@@ -241,7 +241,7 @@ const CTX_PROBE_TTL_MS = 10 * 60 * 1000;
 function contextObservationKey(provider, model) {
   const id = typeof provider === 'string' ? provider : provider?.id;
   const wire = providerWireProtocol(provider?.apiStyle);
-  const endpoint = crypto.createHash('sha256').update(wire.id + '\0' + wire.completionUrl(ProviderConnection.withoutQuery(provider))).digest('hex');
+  const endpoint = crypto.createHash('sha256').update(wire.id + '\0' + wire.completionUrl(typeof provider === 'string' ? '' : ProviderConnection.withoutQuery(provider))).digest('hex');
   return JSON.stringify([id || '', String(model || ''), endpoint]);
 }
 // 本机端点:【训练长度】不覆盖已知的【运行时】值。Ollama 的 /api/ps 只列已加载的模型,而它默认 keep_alive(5 分钟)比

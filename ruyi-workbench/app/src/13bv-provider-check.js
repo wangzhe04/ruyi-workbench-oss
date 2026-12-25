@@ -69,7 +69,8 @@ const ProviderCheck = (() => {
   // 协议选错时测试说成功、之后每个回合都 404。没有清单的端点(多数 Anthropic 兼容网关)必须填了模型才测得了。
   async function test(service) {
     let probe = await fetchOpenAiModels(service, 6000, { reply: true });
-    const exact = service.connection?.exact === true;   // the list then has an address of our making: whatever it says there decides nothing
+    // The list decides nothing where its address is of our making (an exact address), or where it leads away while the model is known: the question to the model does.
+    const exact = service.connection?.exact === true || (probe.code === 'provider.redirected' && Boolean(service.model || service.models?.[0]?.id));
     const modelsMissing = (!probe.ok && (exact || probe.notAList === true || /\bHTTP (?:404|405|501)\b/.test(String(probe.error || '')))) || (probe.ok && !(probe.models || []).length);
     const apiStyle = normalizeProviderApiStyle(service.apiStyle);
     const model = String(service.model || (modelsMissing && service.models && service.models[0] && service.models[0].id) || '').trim();

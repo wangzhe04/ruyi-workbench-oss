@@ -181,5 +181,9 @@ test('a failed test has a code of its own for each reason, also for a certificat
     replies([200, '{"data":[{"id":"m"}]}'], [404, '{"error":"no route"}']); assert.deepEqual(await got(), ['provider.test_not_found', 'provider_misconfigured', 404]);
     replies([200, '{"data":[{"id":"m"},{"id":"n"}]}'], [404, '{"error":"model m does not exist"}']); const reply = await ProviderCheck.test(provider);
     assert.deepEqual([reply.code, reply.models.map(model => model.id)], ['provider.test_model_rejected', ['m', 'n']], 'the names the service has come along');
+    // A list that leads to a page elsewhere says nothing while the model is known: the question to the model decides.
+    globalThis.fetch = async url => (String(url).endsWith('/models') ? new Response('', { status: 302, headers: { location: 'https://docs.example/models' } }) : new Response('{"choices":[{"message":{"content":"pong"}}]}', { status: 200 }));
+    const works = await ProviderCheck.test(provider); assert.deepEqual([works.ok, works.modelsUnavailable, works.answered], [true, true, true]);
+    assert.equal((await ProviderCheck.test({ ...provider, model: '', models: [] })).code, 'provider.test_redirected');
   } finally { globalThis.fetch = real; delete ProviderCheckHooks.computerProxy; }
 });
