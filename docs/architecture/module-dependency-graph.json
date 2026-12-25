@@ -10233,8 +10233,39 @@
       ]
     },
     {
-      "file": "06h-retrieval-index.js",
+      "file": "06da-memory-folders.js",
       "order": 98,
+      "layer": "unclassified",
+      "note": "3.4 忆2: which project the notes of a folder belong to (folder.json beside the notes, recognised or joined), the one function from folder key to project key; no edge into the dependency ring, the moving itself is bound late (MemoryFolderHooks, 13bu)",
+      "provides": [
+        "MEMORY_KEY_RE",
+        "MemoryFolderHooks",
+        "MemoryFolders",
+        "isMissing",
+        "lookAtFolder",
+        "memoryFolderDamaged",
+        "memoryFolderRows",
+        "memoryFolderSettled",
+        "memoryGroup",
+        "memoryGroupDir",
+        "memoryGroupHasNotes",
+        "memoryGroupPath",
+        "memoryIdsSince",
+        "memoryProjectFolders",
+        "memoryProjectKey",
+        "memoryProjectOfKey",
+        "memoryProjectStations",
+        "projectKeyForCwd",
+        "sameMemoryProject",
+        "settleMemoryFolder",
+        "updateMemoryFolder",
+        "withMemoryFolders"
+      ],
+      "requires": []
+    },
+    {
+      "file": "06h-retrieval-index.js",
+      "order": 99,
       "layer": "engine",
       "note": "113a:离线检索原语(特征哈希向量/TF-IDF/余弦/RRF),记忆召回与会话搜索共用",
       "provides": [
@@ -10255,7 +10286,7 @@
     },
     {
       "file": "06h1-search-words.js",
-      "order": 99,
+      "order": 100,
       "layer": "unclassified",
       "note": "3.3:会话搜索里「包含这些词」的唯一定义",
       "provides": [
@@ -10265,7 +10296,7 @@
     },
     {
       "file": "06h9-semantic-policy.js",
-      "order": 100,
+      "order": 101,
       "layer": "unclassified",
       "note": "147: 来源绑定的统一语义准入策略与私有向量证据",
       "provides": [
@@ -10276,7 +10307,7 @@
     },
     {
       "file": "06hb-semantic-runtime.js",
-      "order": 101,
+      "order": 102,
       "layer": "unclassified",
       "note": "147: 本地语义检索与隔离模型运行时",
       "provides": [
@@ -10289,7 +10320,7 @@
     },
     {
       "file": "06ha-semantic-retrieval.js",
-      "order": 102,
+      "order": 103,
       "layer": "unclassified",
       "note": "147: 本地语义检索与隔离模型运行时",
       "provides": [
@@ -10317,7 +10348,7 @@
     },
     {
       "file": "06i-steward-core.js",
-      "order": 103,
+      "order": 104,
       "layer": "engine",
       "note": "第116波116a:管家(Steward)引擎侧纯函数与延迟绑定命名空间 StewardHooks(不实现,契约声明)",
       "provides": [
@@ -10579,37 +10610,6 @@
           ]
         }
       ]
-    },
-    {
-      "file": "06da-memory-folders.js",
-      "order": 104,
-      "layer": "unclassified",
-      "note": "3.4 忆2: which project the notes of a folder belong to (folder.json beside the notes, recognised or joined), the one function from folder key to project key; no edge into the dependency ring, the moving itself is bound late (MemoryFolderHooks, 13bu)",
-      "provides": [
-        "MEMORY_KEY_RE",
-        "MemoryFolderHooks",
-        "MemoryFolders",
-        "isMissing",
-        "lookAtFolder",
-        "memoryFolderDamaged",
-        "memoryFolderRows",
-        "memoryFolderSettled",
-        "memoryGroup",
-        "memoryGroupDir",
-        "memoryGroupHasNotes",
-        "memoryGroupPath",
-        "memoryIdsSince",
-        "memoryProjectFolders",
-        "memoryProjectKey",
-        "memoryProjectOfKey",
-        "memoryProjectStations",
-        "projectKeyForCwd",
-        "sameMemoryProject",
-        "settleMemoryFolder",
-        "updateMemoryFolder",
-        "withMemoryFolders"
-      ],
-      "requires": []
     },
     {
       "file": "06d-memory-domain.js",

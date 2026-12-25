@@ -10027,6 +10027,35 @@
       ]
     },
     {
+      "file": "06da-memory-folders.js",
+      "layer": "unclassified",
+      "provides": [
+        "MEMORY_KEY_RE",
+        "MemoryFolderHooks",
+        "MemoryFolders",
+        "isMissing",
+        "lookAtFolder",
+        "memoryFolderDamaged",
+        "memoryFolderRows",
+        "memoryFolderSettled",
+        "memoryGroup",
+        "memoryGroupDir",
+        "memoryGroupHasNotes",
+        "memoryGroupPath",
+        "memoryIdsSince",
+        "memoryProjectFolders",
+        "memoryProjectKey",
+        "memoryProjectOfKey",
+        "memoryProjectStations",
+        "projectKeyForCwd",
+        "sameMemoryProject",
+        "settleMemoryFolder",
+        "updateMemoryFolder",
+        "withMemoryFolders"
+      ],
+      "requires": []
+    },
+    {
       "file": "06h-retrieval-index.js",
       "layer": "engine",
       "provides": [
@@ -10361,35 +10390,6 @@
           ]
         }
       ]
-    },
-    {
-      "file": "06da-memory-folders.js",
-      "layer": "unclassified",
-      "provides": [
-        "MEMORY_KEY_RE",
-        "MemoryFolderHooks",
-        "MemoryFolders",
-        "isMissing",
-        "lookAtFolder",
-        "memoryFolderDamaged",
-        "memoryFolderRows",
-        "memoryFolderSettled",
-        "memoryGroup",
-        "memoryGroupDir",
-        "memoryGroupHasNotes",
-        "memoryGroupPath",
-        "memoryIdsSince",
-        "memoryProjectFolders",
-        "memoryProjectKey",
-        "memoryProjectOfKey",
-        "memoryProjectStations",
-        "projectKeyForCwd",
-        "sameMemoryProject",
-        "settleMemoryFolder",
-        "updateMemoryFolder",
-        "withMemoryFolders"
-      ],
-      "requires": []
     },
     {
       "file": "06d-memory-domain.js",
