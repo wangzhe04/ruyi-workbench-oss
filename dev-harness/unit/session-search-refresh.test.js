@@ -30,6 +30,15 @@ test('a growing index is asked again, a paused or disabled one is not', async ()
     if (phase === 'timeout') assert.equal(f.search.current().canResume, true);
   }
 });
+test('the quick first answer is not the last word, also when the index is paused: the whole library is searched, then the second group', async () => {
+  const { wordsNotice } = await import(require('node:url').pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/session-search-state.js')).href);
+  const paused = more => ({ phase: 'paused', sessions: 9, indexedSessions: 9, pendingSessions: 0, complete: true, ...more });
+  const f = await fixture([{ ok: true, lexicalPreview: true, results: [], total: 0, next: 'p~q~r', coverage: paused({ complete: false, indexedSessions: 3, unsearchedSessions: 6 }) },
+    { ok: true, results: [], total: 0, next: 'x~y~z', coverage: paused({ complete: false, indexedSessions: 5, unsearchedSessions: 4 }) }, { ok: true, results: [], total: 0, coverage: paused() }]);
+  f.search.schedule(); while (f.timers.size) await f.tick();
+  assert.deepEqual(f.urls.map(url => [url.includes('preview=1'), (/from=([^&]*)/.exec(url) || [])[1]]), [[true, undefined], [false, undefined], [false, 'x~y~z']]);
+  const state = f.search.current(); assert.equal(wordsNotice(state).key, 'session.searchWordsNone', 'and not "looking" for ever'); assert.equal(state.related.state, 'ready');
+});
 test('one search reaches a match in the last slice of a 400-thread catalog', async () => {
   const replies = Array.from({ length: 100 }, (_, i) => ({ ok: true, results: i === 99 ? [{ id: 'last' }] : [], coverage: { ...pending(4 * (i + 1)), complete: i === 99 } }));
   const f = await fixture(replies); f.search.schedule();

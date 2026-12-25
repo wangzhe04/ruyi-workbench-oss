@@ -59,7 +59,7 @@ test('real session route and threads_search do not publish a zero when the deadl
  a.equal(result.reason,'deadline');a.equal(result.partial,true);a.equal(result.indexed,null);
 });
 test('real thread rail preview returns an authorized title before any cold shard build',async t=>{
- const f=await consumer();t.after(()=>f.close());
+ const f=await consumer();t.after(()=>f.close());f.stopClock();   // about the order, not about the time limit
  await f.put('A',[{role:'user',id:'a',content:'开场记录'}],{head:{title:'大巴乘车备忘',kind:'mission',cwd:f.directory}});
  await f.put('Z',[{role:'user',id:'z',content:'周末那班大巴'}],{head:{title:'末段线程',kind:'mission',cwd:f.directory}});
  const {handleSessionApiRoutes}=f.installEntrypoints();
@@ -97,7 +97,7 @@ test('cold thread queries prepare bounded slices and find a later session on rep
    a.equal(found.results.some(row=>row.reference.session?.id==='S32'||row.reference.sessionId==='S32'),false);
  }
  // A slice long enough for the rest (the default 1.5 s does this in an idle process; fixed here so load cannot flake it).
- const progress=await index.prepare(null,{incremental:true,threadSearch:true,sliceMs:60000});
+ const progress=await index.prepare(null,{incremental:true,threadSearch:true,sliceMs:3600000});
  const found=await index.search('大巴',null,5);
  a.equal(found.coverage.indexedSessions,33,'one call finishes the library when the time slice allows (was 16 per call)');a.equal(progress.done,true);
  a.equal(found.results.some(row=>row.reference.session?.id==='S32'||row.reference.sessionId==='S32'),true);

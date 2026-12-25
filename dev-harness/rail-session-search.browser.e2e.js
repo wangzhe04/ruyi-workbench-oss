@@ -66,8 +66,14 @@ const seedEarlySessions = fx => { for (let i = 0; i < EARLY_COUNT; i++) seedOldS
     fs.writeFileSync(headFile, JSON.stringify({ ...head, messageCount: rows.length }, null, 2));
     // Index the committed body while the library is small. This scenario tests the rail's
     // page boundary and snippet rendering independently of a full background library rebuild.
-    const indexed = await fx.request('GET', '/api/sessions/search?q=' + encodeURIComponent('项目分三层'));
-    ok(indexed.json?.results?.some(row => row.id === oldId && row.snippet.includes('项目分三层')), 'S0 老会话正文已进入索引');
+    // 一发有时限:机器忙时它先交出手上有的,后台接着读。所以还没读完就再问,读完了还没有才算没有。
+    let indexed = null, held = false;
+    for (let n = 0; n < 60 && !held && (!indexed || indexed.partial || indexed.coverage?.complete !== true); n++) {
+      if (n) await sleep(1000);
+      indexed = (await fx.request('GET', '/api/sessions/search?q=' + encodeURIComponent('项目分三层')))?.json || null;
+      held = Boolean(indexed?.results?.some(row => row.id === oldId && row.snippet.includes('项目分三层')));
+    }
+    ok(held, 'S0 老会话正文已进入索引' + (held ? '' : ' ' + JSON.stringify(indexed).slice(0, 900)));
     const fillerIds = [];
     for (let i = 0; i < 205; i++) fillerIds.push(await create(`填充会话 ${i}`));
     const titled = await create('断点续传方案评审');   // S3:标题里就有查询词
@@ -98,7 +104,8 @@ const seedEarlySessions = fx => { for (let i = 0; i < EARLY_COUNT; i++) seedOldS
           const json = response.json.bind(response);
           response.json = async () => {
             const value = await json();
-            window.__searchReceipts.push({ status: response.status, preview: value.lexicalPreview === true, code: value.code || (value.error && value.error.code) || undefined, partial: value.partial, reason: value.reason, coverage: value.coverage, count: value.results?.length });
+            window.__searchCount = (window.__searchCount || 0) + 1;
+            window.__searchReceipts.push({ status: response.status, first: !String(args[0]).includes('&from='), halfway: Boolean(value.next), preview: value.lexicalPreview === true, code: value.code || (value.error && value.error.code) || undefined, partial: value.partial, reason: value.reason, coverage: value.coverage, count: value.results?.length });
             return value;
           };
         }
@@ -106,12 +113,21 @@ const seedEarlySessions = fx => { for (let i = 0; i < EARLY_COUNT; i++) seedOldS
       };
       const s = document.getElementById('sessionSearch'); s.value = '断点续传'; s.dispatchEvent(new Event('input', { bubbles: true })); return true;
     })()`);
-    const found = await fx.waitForEval(`(() => {
+    // 机器满载时,整个库读一遍要好几分钟(空闲时几秒)。等的是要看的那样东西;服务端一分钟没有新的回包,或者一直有回包却十分钟都等不到,才算等不到了。
+    const whileAnswering = async expression => {
+      for (let count = -1, since = Date.now(), end = since + 600000; Date.now() < end;) {
+        const got = await fx.waitForEval(expression, 25); if (got) return got;
+        const now = await fx.evaluate('window.__searchCount || 0');
+        if (now !== count) { count = now; since = Date.now(); } else if (Date.now() - since > 60000) return null;
+      }
+      return null;
+    };
+    const found = await whileAnswering(`(() => {
       const row = document.querySelector('#railList [data-session-id="${oldId}"]');
       if (!row) return null;
       const snip = row.querySelector('.rail-search-snippet');
       return { snippet: snip ? snip.textContent : '' };
-    })()`, 400);
+    })()`);
     console.log('RAIL-DIAG 最近搜索回包 ' + JSON.stringify(await fx.evaluate('window.__searchReceipts.slice(-3)')));
     ok(Boolean(found), 'S1 老会话中间那句搜得到,并且画进了左栏(按 id 补取了它的行)');
     ok(found && /断点续传/.test(found.snippet), `S2 命中行下挂着摘录(${found && found.snippet})`);
@@ -121,7 +137,7 @@ const seedEarlySessions = fx => { for (let i = 0; i < EARLY_COUNT; i++) seedOldS
     ok(filler === 2, `S4 「包含这些词」里只有命中的两条会话(${filler} 条)`);
     ok(fx.exceptions.length === 0, `S5 页面无未捕获异常(${JSON.stringify(fx.exceptions.slice(0, 2))})`);
     // 首屏之后还有完整的一发；它回来以后这一句才写到了哪一步。
-    await fx.waitForEval(`/\\d+\\D+\\d+/.test(document.getElementById('sessionSearchCoverage').textContent) ? 1 : null`, 300);
+    await whileAnswering(`/\\d+\\D+\\d+/.test(document.getElementById('sessionSearchCoverage').textContent) ? 1 : null`);
     const { coverageProbe, lastReceipt } = await fx.evaluate(`(() => {
       const node = document.querySelector('#sessionSearchCoverage');
       return {
@@ -132,6 +148,53 @@ const seedEarlySessions = fx => { for (let i = 0; i < EARLY_COUNT; i++) seedOldS
     const coverage = coverageProbe && coverageProbe.shown ? coverageProbe.text : '';
     // 搜索框下这一句只说索引到了哪一步;「可能相关」准备得怎样写在它自己的标题下(S15、S16)。
     ok(/\d+\D+\d+/.test(coverage), `S6 左栏显示可访问的索引覆盖率(实 ${JSON.stringify(coverageProbe)},索引已建完 ${Boolean(lastReceipt?.coverage?.complete)})`);
+    // ── S7b–S7f:命中的线程删掉了。手上那份回包还带着它,修前左栏一直写「找到了 1 个，还没取到它们的内容」。
+    // 排在万条记录之前:「没有」只在整个库都读过之后才说,而那一条长的在忙的机器上一发读不完,左栏会如实说还有 1 个没读完。
+    const words = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbench', 'app', 'public', 'locales', 'zh-CN.json'), 'utf8'));
+    const doomed = { mine: await create('只此暗号'), other: await create('别窗暗号'), three: [await create('成组暗号 一'), await create('成组暗号 二'), await create('成组暗号 三')] };
+    const firstGroup = `(() => { const box = document.querySelector('#railList [data-group="searchWords"]'); return { head: box?.querySelector('.rail-gh')?.textContent.replace(/\\D/g, '') || '0', count: document.getElementById('railCount').textContent || '0',
+      note: box?.querySelector('.rail-search-note')?.textContent || '', ids: [...(box?.querySelectorAll('li.steward-board-thread[data-session-id]') || [])].map(n => n.dataset.sessionId) }; })()`;
+    // 搜到了、行画出来了、整个库也都读过了(「没有」只在都读过之后才说)。库可能分几段搜完:从不带 from 的那一发起算一轮,命中相加。
+    // 有一条没来得及读完(cut)就重新搜;停在「继续搜索」就按它。
+    const type = word => fx.evaluate(`(() => { window.confirm = () => true; window.__searchReceipts.length = 0; const s = document.getElementById('sessionSearch'); s.value = ${JSON.stringify(word)}; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    const seek = async (word, ids, read = 'last.coverage?.complete && !last.coverage.pendingSessions') => {
+      await type(word);
+      const seen = await whileAnswering(`(() => { const got = ${firstGroup}, all = window.__searchReceipts, start = all.map(row => row.first && row.preview === false).lastIndexOf(true), part = start < 0 ? [] : all.slice(start), last = part.at(-1);
+        const more = document.getElementById('sessionSearchContinue'); if (more && !more.hidden) { more.click(); return null; }
+        if (!last || last.halfway || !(${read})) return null;
+        if (part.some(row => row.coverage?.cutShort)) { all.length = 0; document.getElementById('sessionSearch').dispatchEvent(new Event('input', { bubbles: true })); return null; }
+        return got.ids.length === ${ids.length} && ${JSON.stringify(ids)}.every(id => got.ids.includes(id)) && part.reduce((sum, row) => sum + row.count, 0) === ${ids.length} ? got : null; })()`);
+      if (!seen) console.log('DIAG 没等到「都读过了」 ' + JSON.stringify(await fx.evaluate(`({ got: ${firstGroup}, receipts: window.__searchReceipts.slice(-4) })`)));
+      return seen;
+    };
+    const erase = id => fx.evaluate(`(document.querySelector('#railList [data-session-action="delete"][data-session-id="${id}"]').click(), true)`);
+    const says = (want, n = 1500) => fx.waitForEval(`(() => { const got = ${firstGroup}; return (${want})(got) ? got : null; })()`, n);
+    const none = `got => got.ids.length === 0 && got.head === '0' && got.count === '0' && got.note === ${JSON.stringify(words['session.searchWordsNone'])}`;
+    ok(Boolean(await seek('只此暗号', [doomed.mine])), 'S7b 前提:搜到那一条');
+    await erase(doomed.mine);
+    let after = await says(none); await sleep(2500);
+    ok(Boolean(after) && Boolean(await says(none, 1)), `S7b 删掉唯一的命中:「没有线程包含这些词」,标题上的数是 0(实 ${JSON.stringify(await fx.evaluate(firstGroup))})`);
+    ok(Boolean(await seek('别窗暗号', [doomed.other])), 'S7c 前提:搜到那一条');
+    await fx.request('DELETE', '/api/sessions/' + doomed.other);
+    after = await says(none); await sleep(1500);
+    ok(Boolean(after) && Boolean(await says(none, 1)), `S7c 在别的窗口里删掉,一样(实 ${JSON.stringify(await fx.evaluate(firstGroup))})`);
+    ok(Boolean(await seek('成组暗号', doomed.three)), 'S7d 前提:搜到三条');
+    await erase(doomed.three[1]);
+    after = await says(`got => got.ids.length === 2`); await sleep(1500); after = await fx.evaluate(firstGroup);
+    ok(after.ids.length === 2 && after.head === '2' && after.count === '2', `S7d 三条里删一条:还剩两行,标题上的数是 2(实 ${JSON.stringify(after)})`);
+    ok(Boolean(await seek('窗外暗号', [OLDEST])), 'S7e 前提:搜到左栏那 200 行之外的一条');
+    await erase(OLDEST);
+    after = await says(none); await sleep(2500);
+    ok(Boolean(after) && Boolean(await says(none, 1)), `S7e 200 行之外的那一条删掉后也不再回来(实 ${JSON.stringify(await fx.evaluate(firstGroup))})`);
+    // 刚建的、正文还没读过的一条:按标题搜得到,也算在「还没读完」里。索引暂停着,没有人再去读,左栏也不会再问 —— 删掉它,那个数就得少一。
+    await fx.request('POST', '/api/config', { sessionSearchIndexPausedV1: true });
+    const late = await create('停着暗号');
+    ok(Boolean(await seek('停着暗号', [late], `last.coverage?.phase === 'paused' && last.coverage.pendingSessions === 1`)), 'S7f 前提:索引停着,搜到刚建的那一条,整个库只有它没读过');
+    await erase(late);
+    after = await says(none); await sleep(1500);
+    ok(Boolean(after) && Boolean(await says(none, 1)), `S7f 删掉没读过的那一条:不说「另有 1 个线程没读完」(实 ${JSON.stringify(await fx.evaluate(firstGroup))})`);
+    await fx.request('POST', '/api/config', { sessionSearchIndexPausedV1: false });
+    ok(Boolean(await seek('断点续传', [oldId, titled])), 'S7g 换回原来的词:两条命中都在,整个库也读过了');
     // Append real committed rows after the reference was issued. The old text remains at its original coordinates.
     const extra = Array.from({ length: 10000 - rows.length }, (_, i) =>
       JSON.stringify({ id: 'tail_' + i, role: 'user', content: '跟进 ' + i, createdAt: head.createdAt, turnSeq: i + 2 }));
@@ -165,41 +228,6 @@ const seedEarlySessions = fx => { for (let i = 0; i < EARLY_COUNT; i++) seedOldS
       'S6c 命中后逐页读较新消息，回到最新恢复原窗口 ' + JSON.stringify(paging));
     await fx.evaluate(`(() => { const s = document.getElementById('sessionSearch'); s.value = ''; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     ok(await fx.evaluate(`document.getElementById('sessionSearchCoverage').hidden`), 'S7 清空搜索同步隐藏旧覆盖率');
-
-    // ── S7b–S7e:命中的线程删掉了。手上那份回包还带着它,修前左栏一直写「找到了 1 个，还没取到它们的内容」。
-    const words = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbench', 'app', 'public', 'locales', 'zh-CN.json'), 'utf8'));
-    const doomed = { mine: await create('只此暗号'), other: await create('别窗暗号'), three: [await create('成组暗号 一'), await create('成组暗号 二'), await create('成组暗号 三')] };
-    const firstGroup = `(() => { const box = document.querySelector('#railList [data-group="searchWords"]'); return { head: box?.querySelector('.rail-gh')?.textContent.replace(/\\D/g, '') || '0', count: document.getElementById('railCount').textContent || '0',
-      note: box?.querySelector('.rail-search-note')?.textContent || '', ids: [...(box?.querySelectorAll('li.steward-board-thread[data-session-id]') || [])].map(n => n.dataset.sessionId) }; })()`;
-    // 搜到了、行画出来了、整个库也都读过了(「没有」只在都读过之后才说)
-    const seek = async (word, ids) => {
-      await fx.evaluate(`(() => { window.confirm = () => true; window.__searchReceipts.length = 0; const s = document.getElementById('sessionSearch'); s.value = ${JSON.stringify(word)}; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
-      const seen = await fx.waitForEval(`(() => { const got = ${firstGroup}, last = window.__searchReceipts.at(-1), more = document.getElementById('sessionSearchContinue');
-        if (more && !more.hidden) { more.click(); return null; }   // 机器很忙时会停在「继续搜索」
-        return got.ids.length === ${ids.length} && ${JSON.stringify(ids)}.every(id => got.ids.includes(id)) && last?.preview === false && last.coverage?.complete && !last.coverage.pendingSessions && last.count === ${ids.length} ? got : null; })()`, 2500);
-      if (!seen) console.log('DIAG 没等到「都读过了」 ' + JSON.stringify(await fx.evaluate(`({ got: ${firstGroup}, receipts: window.__searchReceipts.slice(-4) })`)));
-      return seen;
-    };
-    const erase = id => fx.evaluate(`(document.querySelector('#railList [data-session-action="delete"][data-session-id="${id}"]').click(), true)`);
-    const says = (want, n = 300) => fx.waitForEval(`(() => { const got = ${firstGroup}; return (${want})(got) ? got : null; })()`, n);
-    const none = `got => got.ids.length === 0 && got.head === '0' && got.count === '0' && got.note === ${JSON.stringify(words['session.searchWordsNone'])}`;
-    ok(Boolean(await seek('只此暗号', [doomed.mine])), 'S7b 前提:搜到那一条');
-    await erase(doomed.mine);
-    let after = await says(none); await sleep(2500);
-    ok(Boolean(after) && Boolean(await says(none, 1)), `S7b 删掉唯一的命中:「没有线程包含这些词」,标题上的数是 0(实 ${JSON.stringify(await fx.evaluate(firstGroup))})`);
-    ok(Boolean(await seek('别窗暗号', [doomed.other])), 'S7c 前提:搜到那一条');
-    await fx.request('DELETE', '/api/sessions/' + doomed.other);
-    after = await says(none, 900); await sleep(1500);
-    ok(Boolean(after) && Boolean(await says(none, 1)), `S7c 在别的窗口里删掉,一样(实 ${JSON.stringify(await fx.evaluate(firstGroup))})`);
-    ok(Boolean(await seek('成组暗号', doomed.three)), 'S7d 前提:搜到三条');
-    await erase(doomed.three[1]);
-    after = await says(`got => got.ids.length === 2`); await sleep(1500); after = await fx.evaluate(firstGroup);
-    ok(after.ids.length === 2 && after.head === '2' && after.count === '2', `S7d 三条里删一条:还剩两行,标题上的数是 2(实 ${JSON.stringify(after)})`);
-    ok(Boolean(await seek('窗外暗号', [OLDEST])), 'S7e 前提:搜到左栏那 200 行之外的一条');
-    await erase(OLDEST);
-    after = await says(none); await sleep(2500);
-    ok(Boolean(after) && Boolean(await says(none, 1)), `S7e 200 行之外的那一条删掉后也不再回来(实 ${JSON.stringify(await fx.evaluate(firstGroup))})`);
-    await fx.evaluate(`(() => { const s = document.getElementById('sessionSearch'); s.value = ''; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
 
     // ── S8–S13(150 号文 U1／U2／U11):后端命中 N 条 → 左栏 N 行;之后连发超时空回包也不清空、退避后停在「继续搜索」──
     // 搜索回包由页内桩控制(只桩 /api/sessions/search;/api/missions?sessionIds= 的补取走真服务端):第一发命中全部 15 条

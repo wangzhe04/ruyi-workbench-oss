@@ -108,6 +108,9 @@ function stillListed(before, now, waits) {
   return out;
 }
 
+// 「没读完」的数和它点了名的那些是一份：留就一起留，换就一起换。只留一半，删掉的那条会去抵别的一条真的没读的。
+const unreadOf = state => ({ coverage: state.coverage, skippedActive: state.skippedActive, waiting: state.waiting, cutShort: state.cutShort, cutThreads: state.cutThreads });
+
 // ① 成功回包（ok + results 数组）并进状态。超时（或被索引变化顶掉）且本次结果为空、上一次同一查询词手上有结果时：
 // 保留上一次的结果与上一次的覆盖率（timedOut 照实记下，说明那一句据此说「已暂停」）。
 // 换了查询词（previous.query 不同）就是全新状态，计数归零。from：这一发是上一发 next 之后的那一段，接在后面、总数相加；
@@ -133,12 +136,15 @@ export function nextSessionSearchState(previous, response, query, { from = '' } 
     coverage: response && response.coverage, next,
     cutShort: (whole ? 0 : Number(prior.cutShort) || 0) + (Number(response && response.coverage && response.coverage.cutShort) || 0),   // 太长、只读了一部分的
     lexicalPreview: Boolean(response && response.lexicalPreview === true),
+    // 「没读完」那个数里都有谁（服务端点名）：删掉了的就不再算，见 unreadThreads。太长、只读了一部分的跟着这一轮记着。
+    waiting: list(response && response.waiting),
+    cutThreads: (whole ? [] : list(prior.cutThreads)).concat((response && response.cut) || []),
     related: prior ? prior.related : undefined,
     timedOut, timeouts,
     ...(response && response.skippedActive > 0 ? { skippedActive: response.skippedActive } : {}),   // 正在运行、这次没有搜的对话
   };
   if ((timedOut || sessionSearchSuperseded(response)) && !results.length && prior && Array.isArray(prior.results) && prior.results.length) {
-    return { ...fresh, results: prior.results, total: prior.total, some: list(prior.some), next: '', cutShort: prior.cutShort, coverage: prior.coverage || fresh.coverage, lexicalPreview: false, kept: true };
+    return { ...fresh, ...unreadOf(prior.coverage ? prior : fresh), results: prior.results, total: prior.total, some: list(prior.some), next: '', lexicalPreview: false, kept: true };
   }
   return fresh;
 }
@@ -152,7 +158,7 @@ export function failedSessionSearchState(previous, query, error) {
   return {
     query, results: keep ? keep.results : null, loading: false, failed: true,
     ...(keep ? { total: keep.total, some: list(keep.some), related: keep.related } : {}),
-    coverage: keep ? keep.coverage : undefined,
+    ...unreadOf(keep || {}),
     error: status >= 500 ? 'server' : 'network', timedOut: false, timeouts: 0, canResume: true,
   };
 }
@@ -178,8 +184,9 @@ export function sessionSearchFollowUp({ response, previous, refreshAttempt = 0, 
   const backgroundBusy = Boolean(background && ['building', 'waiting'].includes(background.state) && !skippedOnly && sourcePending);
   const halfway = Boolean(!lexicalPreview && response && response.next), cut = Boolean(!lexicalPreview && coverage && coverage.unsearchedSessions > 0);
   if (halfway && refreshAttempt < SESSION_SEARCH_MAX_REFRESH) return { next: true, delayMs: 0, from: response.next };
-  const canContinue = !['paused', 'disabled'].includes(coverage && coverage.phase)
-    && (lexicalPreview || superseded || sourceAdvanced || backgroundBusy);
+  // 首屏那一发（lexicalPreview）从来不是最后的话：索引暂停着，读过的那些照样要搜完，第二组也等在它后面。
+  const canContinue = lexicalPreview || !['paused', 'disabled'].includes(coverage && coverage.phase)
+    && (superseded || sourceAdvanced || backgroundBusy);
   const timedOut = sessionSearchTimedOut(response);
   const backoffSpent = timedOut && timeouts > SESSION_SEARCH_TIMEOUT_BACKOFF_MS.length;
   if (canContinue && refreshAttempt < SESSION_SEARCH_MAX_REFRESH && !backoffSpent) {
@@ -240,14 +247,19 @@ export function sessionSearchNotices(state) {
   return out;
 }
 
+// 还有几条线程没读完：没读到的、等着重读的、正在运行没有搜的、太长只读了一部分的。gone 里的已经删了，服务端点过名的就不再算它。
+export function unreadThreads(state, gone = new Set()) {
+  const s = state && typeof state === 'object' ? state : {}, coverage = s.coverage || {}, lost = [...list(s.waiting), ...list(s.cutThreads)].filter(id => gone.has(id)).length;
+  return Math.max(0, (coverage.unsearchedSessions || 0) + (coverage.pendingSessions || 0) + (s.skippedActive || 0) + (s.cutShort || 0) - lost);
+}
 // ③ 第一组空着时那一句。「没有」只在每一条都读过之后才说。hidden：命中了、行还在取的条数（取过了没有的不算命中，见 searchSections 的 gone）。
-export function wordsNotice(state, hidden = 0) {
-  const s = state && typeof state === 'object' ? state : {}, coverage = s.coverage || {};
+export function wordsNotice(state, hidden = 0, gone = new Set()) {
+  const s = state && typeof state === 'object' ? state : {};
   if (hidden > 0) return { key: 'session.searchWordsRows', params: { count: hidden } };
   if (s.failed && !s.loading) return { key: 'session.searchWordsNames' };
   if (!s.loading && !Array.isArray(s.results) && String(s.query || '').length < 2) return { key: 'session.searchWordsShort' };
   if (!Array.isArray(s.results) || s.loading && !s.results.length && !s.coverage) return { key: 'session.searchWordsLooking' };
-  const unread = (coverage.unsearchedSessions || 0) + (coverage.pendingSessions || 0) + (s.skippedActive || 0) + (s.cutShort || 0);
+  const unread = unreadThreads(s, gone);
   if (s.lexicalPreview || s.timedOut || unread) return unread ? { key: 'session.searchWordsNoneYet', params: { count: unread } } : { key: 'session.searchWordsLooking' };
   return { key: 'session.searchWordsNone' };
 }
