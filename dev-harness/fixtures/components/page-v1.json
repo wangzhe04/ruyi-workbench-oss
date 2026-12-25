@@ -1,0 +1,21 @@
+{
+  "schema": "ruyi.component.page.v1",
+  "revision": 1,
+  "phrases": {
+    "clipping": { "zh": "{part}破音了", "en": "{part} is clipped" },
+    "pause": { "zh": "两句之间停顿", "en": "Pause between lines" },
+    "score": { "zh": "评分（第 {rules} 版规则）", "en": "Score (rules version {rules})" }
+  },
+  "words": {
+    "second-line": { "zh": "第二句", "en": "The second line" }
+  },
+  "groups": {
+    "level": { "zh": "音量", "en": "Level" },
+    "timing": { "zh": "节奏", "en": "Timing" }
+  },
+  "wishes": [
+    { "zh": "把这段话念给我听", "en": "Read this paragraph to me" },
+    { "zh": "给这个字幕文件配音", "en": "Speak this subtitle file" }
+  ],
+  "forms": []
+}
