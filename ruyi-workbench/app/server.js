@@ -138200,11 +138200,12 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     async function finishAtStart() {
       later = async () => {}; const result = await finishMove();
       // Another start can have finished the move meanwhile. Then the folder of this one is a former copy: it must stay in the list.
-      host.confirm?.(); if (result !== PASSED) return result; later = null; return null;
+      // It is only read, because the file tools stay out of what it names (13bp guardRoots).
+      host.confirm?.(); if (result !== PASSED) return result; later = null; await oldState().catch(() => {}); return null;
     }
     async function tidyAtStart() {
       const orphans = later; if (!orphans) return; later = null;
-      await orphans().catch(() => {}); await noticeRehearsals().catch(() => {}); await forget([await real(host.dataRoot()), await real(p.resolve(host.works()))]).catch(() => {}); await catchUp().catch(() => {});
+      await orphans().catch(() => {}); await noticeRehearsals().catch(() => {}); await Promise.all([host.dataRoot(), p.resolve(host.works())].map(real)).then(forget).catch(() => {}); await catchUp().catch(() => {});
     }
     async function finishMove(until = host.now() + 3000, looks = 20) {
       // While a move is open the usual place can be missing for a moment. A folder of the former product name counts as the
