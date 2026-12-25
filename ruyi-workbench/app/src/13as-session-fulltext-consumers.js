@@ -217,7 +217,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         if(indexState){const now=index.mutationState();if(indexState.active||now.active||now.serial!==indexState.serial)changed=Math.max(1,changed);}
         if(changed)return handoff({ok:true,query:q,results:[],indexed:Math.max(0,(coverage.indexedSessions||0)-changed),coverage:{...coverage,phase:'pending',pendingSessions:Math.max(coverage.pendingSessions||0,changed),complete:false},partial:true,reason:'index_changed',scope:{...scope(enabled),fullText:false}});
         if(indexState&&!cap.indexState)cap.indexState=indexState;
-        return handoff({ok:true,query:q,results,total:[...literal].filter(id=>!scopePart.moved.has(id)).length,...(some.length?{some}:{}),indexed:coverage.indexedSessions,coverage,...(end<order.length?{...(listedOnly?{}:{next:scopePart.after(scopePart.order[end])}),partial:true}:{}),...(quick?{lexicalPreview:true,partial:!coverage.complete}:{}),scope:{...scope(enabled),fullText:enabled&&coverage.complete}});
+        return handoff({ok:true,query:q,results,total:[...literal].filter(id=>!scopePart.moved.has(id)).length,...(some.length?{some}:{}),/* the page keeps the rows of these: they were written to and wait to be read again */...(cap.kind==='ui'&&reached.rereading?.length?{rereading:reached.rereading.slice(0,64)}:{}),indexed:coverage.indexedSessions,coverage,...(end<order.length?{...(listedOnly?{}:{next:scopePart.after(scopePart.order[end])}),partial:true}:{}),...(quick?{lexicalPreview:true,partial:!coverage.complete}:{}),scope:{...scope(enabled),fullText:enabled&&coverage.complete}});
       }finally{drop();}
     }
     async function search(query,limit,options={}){const cap=current(),timeout=Object.freeze(Object.assign(Error('session_search.deadline'),{code:'session_search.deadline'})),budget=Math.max(1,Math.min(30000,Number(host.searchBudgetMs)||(cap.threadSearch?15000:2500))),deadline=cap.startedAt+budget;
@@ -271,7 +271,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       return result;
     }
     return Object.freeze({withUI:(req,res,filter,work,limits)=>enter('ui',config=>host.uiAuthority(req,res,config),filter,work,null,true,limits),
-      searchTotals:()=>current().totals||null,pendingThreads:()=>current().pending||[],
+      searchTotals:()=>{const cap=current();return cap.totals?{...cap.totals,unread:cap.kind==='ui'?cap.totals.unread:[]}:null;},pendingThreads:()=>current().pending||[],
       // Does this conversation belong to the library that was asked? Only yes or no leaves here.
       threadCounts:async(sid,filter)=>{const row=await source.inspect(sid).catch(async error=>{if(/\.deleted$/.test(String(error?.code)))return null;const head=await host.glimpse?.(sid).catch(error=>error?.code==='ENOENT'?null:undefined);return head&&{head};});if(row===undefined)return true;return !!row&&row.head.kind!=='steward'&&row.head.rawKind!=='steward'&&(!filter||host.projectKey(host.metadata(row.head).cwd)===filter);},
       // 只在后台建索引的宿主上分批：请求自己建索引的路径会拿目录清理已删会话，不能给它一份不全的目录。
@@ -370,7 +370,7 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
       if (stopped()) throw failure('session_search.destination_changed');
       // Out of time: those that nobody looked at may belong elsewhere, so the number is only a rough one.
       const counting = out.filter(id => judged.get(id) !== false);
-      return { ids, totals: { ...totals, skipped: counting.filter(id => !untimely.has(id)).length, unsearched: counting.filter(id => untimely.has(id)).length, rough: out.some(id => !judged.has(id)) } };
+      return { ids, totals: { ...totals, unread: own ? [] : [...out.filter(id => judged.get(id) === true), ...[...waiting].filter(id => !finalists.includes(id))].slice(0, 64), skipped: counting.filter(id => !untimely.has(id)).length, unsearched: counting.filter(id => untimely.has(id)).length, rough: out.some(id => !judged.has(id)) } };
     }, work);
   }
   return found ? found.value : { ok: false, code: 'threads_search.busy', retryable: true,
@@ -394,7 +394,8 @@ async function withSearchTotals(work) {
   const total = Number.isSafeInteger(found.total) ? { total: Math.max(found.total, totals.literal - totals.taken + found.total) } : {};
   // The groups went through the whole library, wherever the caller wanted to go on from.
   const unsearched = (totals.unsearched || 0) + (found.coverage?.unsearchedSessions || 0), cut = Math.max(totals.cut || 0, found.coverage?.cutShort || 0);
-  const notes = { whole: true, ...(unsearched && !totals.skipped ? { skippedNote: unsearched + ' 条聊天这次没来得及搜。稍后再搜一次。' } : {}), ...(totals.skipped ? { skippedActive: totals.skipped, skippedNote: (totals.rough ? '大约 ' : '') + totals.skipped + ' 条聊天正在运行或刚改过，没有搜。' + (unsearched ? '另有 ' + unsearched + ' 条没来得及搜。' : '') + '要找的内容若在其中，稍后再搜。' } : {}) };
+  const rereading = [...new Set([...(found.rereading || []), ...(totals.unread || [])])];
+  const notes = { whole: true, ...(rereading.length ? { rereading } : {}), ...(unsearched && !totals.skipped ? { skippedNote: unsearched + ' 条聊天这次没来得及搜。稍后再搜一次。' } : {}), ...(totals.skipped ? { skippedActive: totals.skipped, skippedNote: (totals.rough ? '大约 ' : '') + totals.skipped + ' 条聊天正在运行或刚改过，没有搜。' + (unsearched ? '另有 ' + unsearched + ' 条没来得及搜。' : '') + '要找的内容若在其中，稍后再搜。' } : {}) };
   // With the index off only titles and summaries were compared: there is nothing indexed to count.
   if (found.degraded === 'index_disabled' || found.scope?.messageText === false) return { ...found, ...total,
     ...(found.coverage ? { coverage: { ...found.coverage, sessions: totals.sessions, complete: false, ...(unsearched ? { unsearchedSessions: unsearched } : {}) } } : {}), ...(totals.skipped || unsearched ? { partial: true } : {}), ...notes };

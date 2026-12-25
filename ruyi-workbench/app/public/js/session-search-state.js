@@ -93,6 +93,21 @@ const idOf = row => String((row && row.id) || '');
 // 接在后面的一段：同一条线程只列一次，先到的那一行留着。
 const appended = (rows, more) => { const seen = new Set(rows.map(idOf)); return rows.concat(more.filter(row => !seen.has(idOf(row)))); };
 
+// 一发里少了的命中,多半不是不含这些词了:那条线程刚被写过、正等着重读（服务端点名,response.rereading）,或者这一轮还没搜到它那一段
+// （next）。这样的行先留在原处 —— 人可能正要点它,焦点也在那一行上。别的照新的一发:删掉的、不再含这些词的,当场就不在了。
+// 原处＝跟在原来排它前面、现在还在的那一行后面;前面没有了,就排在原来后面那一行的前面。
+function stillListed(before, now, waits) {
+  const out = now.slice(), at = id => out.findIndex(row => idOf(row) === id), given = new Set(now.map(idOf));
+  before.forEach((row, n) => {
+    if (given.has(idOf(row)) || !waits(idOf(row))) return;
+    let place = -1;
+    for (let k = n - 1; k >= 0 && place < 0; k -= 1) { const found = at(idOf(before[k])); if (found >= 0) place = found + 1; }
+    for (let k = n + 1; k < before.length && place < 0; k += 1) place = at(idOf(before[k]));
+    out.splice(place < 0 ? out.length : place, 0, row);
+  });
+  return out;
+}
+
 // ① 成功回包（ok + results 数组）并进状态。超时（或被索引变化顶掉）且本次结果为空、上一次同一查询词手上有结果时：
 // 保留上一次的结果与上一次的覆盖率（timedOut 照实记下，说明那一句据此说「已暂停」）。
 // 换了查询词（previous.query 不同）就是全新状态，计数归零。from：这一发是上一发 next 之后的那一段，接在后面、总数相加；
@@ -101,14 +116,21 @@ export function nextSessionSearchState(previous, response, query, { from = '' } 
   const prior = sameQuery(previous, query);
   const timedOut = sessionSearchTimedOut(response);
   const timeouts = timedOut ? ((prior && Number(prior.timeouts)) || 0) + 1 : 0;
-  const results = list(response && response.results), added = Boolean(from && prior && Array.isArray(prior.results)), whole = !added || response.whole === true;
+  const results = list(response && response.results), some = list(response && response.some);
+  // answer：服务端这一轮（一发,或接着搜的几发）说的,总数只从它算;results／some 是屏上列的,多出留着的那几行。
+  const round = from && prior && prior.answer ? prior.answer : null, whole = !round || response.whole === true;
   const total = Number.isSafeInteger(response && response.total) ? response.total : results.length;
-  const known = added ? new Set(prior.results.map(idOf)) : null, moved = added ? results.filter(row => row.moved && !known.has(idOf(row))).length : 0;
+  const known = round ? new Set(round.results.map(idOf)) : null, moved = round ? results.filter(row => row.moved && !known.has(idOf(row))).length : 0;
+  const answer = { results: round ? appended(round.results, results) : results, some: round ? appended(round.some, some) : some, total: whole ? total : total + round.total + moved };
+  const next = (response && response.next) || '', unread = new Set(list(response && response.rereading).map(String)), waits = id => Boolean(next) || unread.has(id);
+  const listed = prior ? stillListed(list(prior.results), answer.results, waits) : answer.results, given = new Set(answer.results.map(idOf));
+  // 点了名的那几条服务端没有数;因为还没搜到而留着的,可能已经数在里面了（它给的行比数的少）。
+  const uncounted = listed.filter(row => unread.has(idOf(row)) && !given.has(idOf(row))).length;
   const fresh = {
-    query, loading: false, failed: false,
-    results: added ? appended(prior.results, results) : results, total: whole ? total : total + (Number(prior.total) || 0) + moved,
-    some: !added ? list(response && response.some) : appended(list(prior.some), list(response && response.some)),
-    coverage: response && response.coverage, next: (response && response.next) || '',
+    query, loading: false, failed: false, answer,
+    results: listed, total: Math.max(answer.total + uncounted, listed.length),
+    some: prior ? stillListed(list(prior.some), answer.some, waits) : answer.some,
+    coverage: response && response.coverage, next,
     cutShort: (whole ? 0 : Number(prior.cutShort) || 0) + (Number(response && response.coverage && response.coverage.cutShort) || 0),   // 太长、只读了一部分的
     lexicalPreview: Boolean(response && response.lexicalPreview === true),
     related: prior ? prior.related : undefined,

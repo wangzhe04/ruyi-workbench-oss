@@ -58,6 +58,9 @@ test('while others write, small groups name the candidates and only those go thr
   assert.deepEqual(scopes.slice(1).map(limits => [limits.ids.length, limits.lexicalOnly === true]), [[64, true], [64, true], [23, true], [4, false]]);
   assert.deepEqual([found.skippedActive, found.coverage.sessions, found.coverage.indexedSessions, found.coverage.pendingSessions, found.coverage.complete, found.partial], [2, 151, 151, 0, false, true]);
   assert.match(found.skippedNote, /2 条聊天正在运行/);
+  // The page is told which ones, so that it keeps their rows. A tool gets the number only.
+  assert.equal(found.rereading, undefined); const page = await library({ resting, active: ['busy1', 'busy2', 'steward'], other: ['steward'], refuse: moving }).run({ own: '' }); assert.deepEqual([...page.rereading], ['busy1', 'busy2']);
+  const written = await library({ resting, waiting: resting.slice(0, 30), refuse: moving }).run({ own: '' }); assert.ok(written.rereading.length >= 14 && written.rereading.every(id => resting.slice(0, 30).includes(id)), 'nor those that are written and stood in no last step');
 });
 
 test('a group that changes is asked again on its own; one that never rests is counted, not waited for', async () => {

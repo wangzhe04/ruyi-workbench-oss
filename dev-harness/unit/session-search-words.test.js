@@ -2,7 +2,7 @@
 // The first group of the conversation search, 「包含这些词」. What it promises: every row contains the words, no conversation that
 // contains them is missing from rows and total, the model has no say in it, and what was found is shown when time runs out.
 // The checker below has code of its own on purpose. It must not use 06h1, or it would repeat its mistakes.
-const { test } = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm');
+const { test } = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs'), path = require('node:path');
 const { fixture, actual } = require('../lib/fulltext-consumer-fixture');
 const { installModel } = require('../lib/session-search-model');
 
@@ -201,4 +201,16 @@ test('a tool that waited for a conversation to be read does not lose what it kne
   assert.equal((await search()).total, 8); await put('New', 'copper too, just written', Date.UTC(2026, 3, 30));
   Object.assign(slow, { on: true, list: 60, scan: id => id === 'New' ? 5500 : 10 });   // reading the new one takes longer than the search has left
   const value = await f.model('copper'); assert.equal(value.reason, undefined); assert.ok(value.results.length >= 8, value.results.length + ' of 8 known hits');
+});
+
+test('a conversation that waits to be read again is named to the page, and to nobody else', async t => {
+  const f = await fixture(); t.after(() => f.close()); const put = (id, content) => f.put(id, [{ id: 'm', role: 'user', content }], { head: { title: 'x', kind: 'mission', cwd: 'C:/work' } }), ids = value => Array.from(value.results, row => row.id).sort();
+  await put('A', 'copper wire'); await put('B', 'copper pipe'); await put('C', 'copper pot'); const before = await f.ui('copper'); assert.deepEqual(ids(before), ['A', 'B', 'C']); assert.equal(before.rereading, undefined);
+  f.changeConfig({ sessionSearchIndexPausedV1: true });      // nobody reads anything again
+  await put('A', 'copper wire, and more was said'); await put('New', 'copper too');
+  for (const name of ['C.json', 'C.messages.ndjson']) fs.rmSync(path.join(f.sessions, name)); await f.hooks.retireSession('C');
+  const value = await f.ui('copper'); assert.deepEqual(ids(value), ['B']); assert.deepEqual([...value.rereading], ['A'], 'not the new one, not the deleted one');
+  assert.equal((await f.model('copper')).rereading, undefined);
+  assert.equal((await f.ui('copper', f.projectKey('C:/elsewhere'))).rereading, undefined, 'another project is not even named');
+  f.changeConfig({ sessionSearchIndexPausedV1: false }); const after = await f.ui('copper'); assert.ok(ids(after).includes('A')); assert.equal(after.rereading, undefined);
 });
