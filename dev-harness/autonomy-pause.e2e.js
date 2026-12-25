@@ -75,10 +75,10 @@ const dependencySource = dependencyNames.map(name => {
 }).join('\n');
 const { requestNativePermission } = new Function(
   'makeId', 'toolIsRevertible', 'pendingPermissions', 'setTimeout', 'clearTimeout', 'registerIntervention', 'settleIntervention',
-  'runAutomaticInterventionDecision', 'schedulerAskWaitOverrideMs', 'promptWaitMs', 'turnSettlers', 'permissionCardFacts', 'permissionOwnFolder',
+  'runAutomaticInterventionDecision', 'schedulerAskWaitOverrideMs', 'promptWaitMs', 'turnSettlers', 'permissionCardFacts', 'permissionOwnFolder', 'threadConsentMark',
   targetNameSource + '\n' + dependencySource + '\n' + permissionSource + '\nreturn { requestNativePermission };'
 )(makeId, toolIsRevertible, pending, setTimeoutF, clearTimeoutF, () => {}, () => {}, (_command, fallback) => fallback(),
-  sid => Number(schedulerAskWait.get(String(sid))) || 0, promptWaitMs, turnOwners, () => ({}), () => false);
+  sid => Number(schedulerAskWait.get(String(sid))) || 0, promptWaitMs, turnOwners, () => ({}), () => false, sid => 'mark-of-' + sid);
 const origin = () => ({ owner: null });
 
 (async () => {
@@ -91,6 +91,7 @@ const origin = () => ({ owner: null });
     const d = await p;
     ok(d.behavior === 'deny' && !d.pausedTimeout, 'P(1) 无 pause:基础超时→deny(非 pausedTimeout)');
     ok(events.some(e => e.type === 'permission_request') && !events.some(e => e.type === 'permission_paused'), 'P(1) 只发 permission_request,不发 permission_paused');
+    ok(events.find(e => e.type === 'permission_request').consentMark === 'mark-of-s1', 'P(1) 请求带着这条线程此刻的同意记号(「这条线程里不再问我」到哪里为止)');
   }
   // (2) pause 启用:基础超时→发 permission_paused + onPause;延长到 TTL→回落 deny(pausedTimeout)。
   {
