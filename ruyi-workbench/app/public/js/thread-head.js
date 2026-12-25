@@ -328,7 +328,7 @@ export function createThreadHead({
     const title = byId('sessionTitle');
     if (globalThis.MutationObserver && title) {
       new MutationObserver(() => render())
-        .observe(title, { childList: true, characterData: true, subtree: true });
+        .observe(title, { childList: true, characterData: true, subtree: true, attributeFilter: ['data-thread-id'] });   // 名字在点下去那一刻就换了，真的换过来看的是这个编号
     }
     render();
     return true;

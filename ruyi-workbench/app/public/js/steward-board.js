@@ -746,7 +746,7 @@ export function createStewardBoard({
   // 后者是组合根持有的 state.currentSession）。
   function railSelectedId() {
     if (isStewardMode()) return currentFocusId();
-    const current = (state && state.currentSession) || null;
+    const current = (state && (state.openingThread || state.currentSession)) || null;   // 点了、还没读出来的那条，当场就算选中
     return String((current && current.id) || '');
   }
 

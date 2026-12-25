@@ -91,3 +91,55 @@ test('the height is measured when a line came or went, not at every key; one fun
   const fs = require('node:fs'), path = require('node:path'), js = path.join(__dirname, '../../ruyi-workbench/app/public');
   for (const file of ['app.js', 'js/steward-composer.js', 'js/steward-thread-composer.js']) assert.match(fs.readFileSync(path.join(js, file), 'utf8'), /growTyped\((ta|input)\)/, file);
 });
+
+// A server with threads: it answers the mark as 02 sessionMessagesDelta does, with a stand-in for the hash.
+function server() {
+  const threads = new Map(), asked = [], stamp = (list, n = list.length) => `m1.${n}.${list.slice(0, n).map(m => m.content).join('/')}`;
+  const api = async path => {
+    asked.push(path);
+    const url = new URL(path, 'http://x'), id = decodeURIComponent(url.pathname.split('/').pop()), one = threads.get(id), from = url.searchParams.get('fromIndex');
+    if (!one) throw new Error('gone');
+    const head = { id, title: one.title, turnSeq: one.messages.length }, messages = structuredClone(one.messages);
+    if (from !== null && url.searchParams.get('prefixStamp') === stamp(one.messages, Number(from))) return { ok: true, session: { ...head, messages: messages.slice(Number(from)) }, messagesFrom: Number(from), messageCount: messages.length, messagesStamp: stamp(one.messages) };
+    return { ok: true, session: { ...head, messages }, messagesStamp: stamp(one.messages) };
+  };
+  const put = (id, ...texts) => threads.set(id, { title: 'thread ' + id, messages: texts.map(content => ({ role: 'user', content })) });
+  return { api, asked, threads, put };
+}
+
+test('going back asks with the mark: unchanged brings no messages, changed elsewhere brings the new ones, rewritten the whole', async () => {
+  const { createThreadCopies } = await page.load('thread-copies.js'), { rememberMessagesStamp } = await page.load('chat-stream-runtime.js');
+  const f = server(), copies = createThreadCopies({ api: f.api, documentRef: null, later: run => run(), most: 2, chars: 60 });
+  const open = async id => { const res = await copies.read(id); rememberMessagesStamp(res.session.messages, res.messagesStamp); return res.session; };
+  const said = session => session.messages.map(m => m.content);
+  f.put('A', 'one', 'two'); const first = await open('A'); assert.equal(f.asked[0], '/api/sessions/A?view=transcript');
+  copies.keep(first); const again = await open('A');
+  assert.match(f.asked.at(-1), /fromIndex=2&prefixStamp=/); assert.deepEqual(said(again), ['one', 'two']); assert.equal(again.messages[0], first.messages[0], 'the same rows');
+  f.put('A', 'one', 'two', 'said elsewhere'); f.threads.get('A').title = 'renamed'; const fresh = await open('A');
+  assert.deepEqual([said(fresh), fresh.title], [['one', 'two', 'said elsewhere'], 'renamed']);
+  f.put('A', 'one', 'changed'); assert.deepEqual(said(await open('A')), ['one', 'changed']);
+  first.messages.push({ role: 'system', content: 'put in by the page' }); await open('A'); assert.doesNotMatch(f.asked.at(-1), /fromIndex/, 'a copy the page added to is not asked with');
+  // Two are kept, the oldest goes first; one over the size alone stays, with it nothing else.
+  for (const id of ['B', 'C', 'D']) { f.put(id, 'x'); copies.keep(await open(id)); } assert.deepEqual(copies.held(), ['C', 'D']);
+  f.put('L', 'l'.repeat(200)); copies.keep(await open('L')); assert.deepEqual(copies.held(), ['L']);
+});
+
+test('a click shows the name and the selection at once; the last of two clicks wins; nothing of the old thread takes a click meanwhile', async () => {
+  const { createSessionExperienceDomain } = await page.load('session-experience.js'), { state } = await page.load('state.js');
+  const f = server(), waiting = new Map();
+  for (const id of ['A', 'B', 'C']) f.put(id, 'words of ' + id);
+  page.api = async path => { if (/^\/api\/sessions\/[ABC]\?view=transcript/.test(path)) { const id = path[14]; if (waiting.has(id)) await waiting.get(id).promise; return f.api(path); } return { ok: true, sessions: [], grants: [] }; };
+  const hold = id => { let release; const promise = new Promise((yes, no) => { release = bad => (bad ? no(new Error('down')) : yes()); }); waiting.set(id, { promise, release }); };
+  page.fromIndex();
+  const domain = createSessionExperienceDomain({ renderStaticMessage: (message, key, signature) => { const row = document.createElement('div'); Object.assign(row.dataset, { messageKey: key, renderSignature: signature }); row.textContent = message.content; return row; } }), $ = id => document.getElementById(id), title = () => $('sessionTitle').textContent, held = () => [$('threadHead').inert === true, $('messages').inert === true];
+  state.sessions = ['A', 'B', 'C'].map(id => ({ id, title: 'thread ' + id })); const events = []; for (const name of ['ruyi:thread-opening', 'ruyi:thread-shown', 'ruyi:thread-not-created']) document.addEventListener(name, event => events.push(name.slice(12) + (event.detail?.id || '')));
+  const a = domain.openSession('A'); assert.deepEqual([title(), held()], ['thread A', [false, false]], 'the first one, too'); await a; await tick(); assert.deepEqual([title(), held(), $('sessionTitle').dataset.threadId], ['thread A', [false, false], 'A']);
+  hold('B'); hold('C');
+  const b = domain.openSession('B'); assert.deepEqual([title(), state.currentSession.id, state.openingThread.id, held(), $('sessionTitle').dataset.threadId], ['thread B', 'A', 'B', [true, true], 'A']);
+  const c = domain.openSession('C'), waited = domain.threadBeingOpened(); assert.equal(title(), 'thread C');
+  waiting.get('C').release(); await c; waiting.get('B').release(); await b; assert.equal(await waited, true);
+  assert.deepEqual([title(), state.currentSession.id, state.openingThread, held(), $('sessionTitle').dataset.threadId], ['thread C', 'C', null, [false, false], 'C']);
+  hold('B'); const broken = domain.openSession('B'), lost = domain.threadBeingOpened(); waiting.get('B').release(true); await assert.rejects(broken); assert.equal(await lost, false);
+  assert.deepEqual([title(), state.currentSession.id, held()], ['thread C', 'C', [false, false]], 'not opened: everything is as it was');
+  assert.deepEqual(events, ['openingA', 'shown', 'openingB', 'openingC', 'shown', 'openingB', 'not-created']);
+});
