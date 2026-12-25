@@ -589,13 +589,13 @@ configured, the microphone in the composer is a grey "set up" button, and pressi
 lens and the Steward lens** is the record switch (before that it is a grey "set up" button that opens the page
 above; if the browser itself cannot record, the button is not shown at all).
 
-- Click once to start; the button counts up (`0:01`). Click again to finish; the take goes off to be
-  transcribed and the button shows a busy state.
-- The transcript is **inserted at the caret** (replacing a selection, if you had one). Focus returns to the
-  composer with the caret after the inserted text. It is **never sent automatically** — read it, edit it, then
-  press send yourself.
-- Press **Esc** while recording to cancel: that take is dropped, nothing is transcribed, and the composer is
-  left untouched.
+- Click once to start; the button counts up (`0:01`). At every pause the sentence you just said is turned into text
+  and put into the composer while the microphone keeps recording; with a live recognition component the text appears as
+  you speak and each finished sentence is corrected once more. Click again to finish.
+- The text is **inserted at the caret** (replacing a selection you had when you started). It is **never sent
+  automatically** — read it, edit it, then press send yourself.
+- Press **Esc** while recording to cancel: recording stops and what is not text yet is dropped. **Sentences already in
+  the composer stay there**; delete them yourself if you do not want them.
 - **Three minutes per take.** Recording ends itself at the limit and transcribes what it has.
 - Keyboard-only use works the same: Tab to the microphone, Space or Enter to start, press again to finish. Each
   step is announced for screen readers (recording, turning speech into text, added to the input box, cancelled,
