@@ -79,9 +79,11 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
 // Whether they are there already is asked of the disk: an engine counts the turn and adds the sentence in memory some steps
 // before it saves them (09, 05), and a stop in between leaves nothing behind. For the same reason the copy in the hands of the
 // turn is not saved. While it waited the thread went on, too, and under protection that copy holds clear text.
-// Stored by the engine, and then stopped before the model was asked (it was looking for memories): only the end is missing.
+// Stored by the engine, and then stopped or failed before the model was asked (its program could not be reached): only the end is
+// missing. That goes for a turn that nobody typed as well, of the steward or of the scheduler.
 ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }) {
-  if (!owner.userWords.length || !SessionExecutionHooks.owns(session.id, owner) || body.callerHolds?.()) return;
+  if (!owner.userWords.length && (session.kind === 'steward' || (Number(session.turnSeq) || 0) === owner.turnSeqAtStart)) return;
+  if (!SessionExecutionHooks.owns(session.id, owner) || body.callerHolds?.()) return;
   const turnSeq = owner.turnSeqAtStart + 1, open = rows => { const row = rows.at(-1); return row?.role === 'user' && row.turnSeq === turnSeq && !row.steered; };
   const head = await readSessionHeadResilient(session.id), stored = Boolean(head) && Number(head.turnSeq || 0) !== owner.turnSeqAtStart;
   if (stored && !open(session.messages)) return;
@@ -98,7 +100,7 @@ ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }
   messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
     { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
   thread.turnSeq = turnSeq;
-  if (isUntitledSessionTitle(thread.title)) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;
+  if (isUntitledSessionTitle(thread.title) && owner.userWords.length) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;
   if (await saveTurnFinalSession(thread, 'accepted_words', { executionOwner: owner })) Object.assign(session, { messages, turnSeq, title: thread.title });
 };
 

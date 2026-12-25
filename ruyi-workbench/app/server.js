@@ -83578,8 +83578,29 @@ function leaseAside(hold, checkpoint, again, work) {
   };
   return checkpoint ? checkpoint.aside(free) : free();
 }
+// Which refusal of the protection or of a connector ended the turn. Match the bounded machine-identity gate used by turn segments:
+// never persist exception params, stack or cause.
+function refusalOf(error) {
+  if (typeof error?.code !== 'string' || !/^(?:privacy|mcp_consumer)\.[a-z_]{1,80}$/.test(error.code)) return undefined;
+  return { code: error.code, ...(error.operationMayHaveExecuted === true ? { operationMayHaveExecuted: true } : {}), ...(error.resultUnavailable === true ? { resultUnavailable: true } : {}) };
+}
+// A turn that breaks off after its words were saved and before the model was asked: a step of the preparation failed, or it was
+// stopped there. For everybody else it is running by then, and words can be added to it. So it ends like a turn that failed or was
+// stopped a moment later (10b finish), and what was added goes into the thread, where the model finds it with the next message.
+async function endUnprepared({ session, reg, executionOwner, onEvent, provider, model, config, turn }, error) {
+  const stopped = Boolean(executionOwner?.cancelRequested || reg && reg.state !== 'running');
+  if (reg && activeChildren.get(session.id) === reg) activeChildren.delete(session.id);   // first, so that nothing is accepted any more
+  await drainSteerQueue(reg, session, onEvent, false).catch(() => {});
+  if (stopped && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
+  const why = redact(stripUrlUserinfo(providerThrownErrorText(error)));
+  await SessionExecutionHooks.endTurn({
+    ...turn, session, executionOwner, onEvent, writer: 'openai-turn-unprepared', who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
+    text: '', toolCalls: [], ownHistory: true, nothingSent: true, ok: false, stopped, ...(stopped ? {} : { errorClass: 'launch_error', failure: refusalOf(error),
+      error: (getPromptPack(config?.locale) === PROMPT_EN ? 'Something went wrong while this turn was being prepared. Nothing has been sent to the model yet: ' : '这一轮在准备时出了错，还没有发给模型：') + why }),
+  });
+}
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
-  if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]));
+  if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]).catch(error => { if (!arguments[0].brokeOff) throw error; return arguments[0].brokeOff(error); }));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
   assertSessionExecutionOwner(session.id, executionOwner);
   const turnStartedAt = Date.now();
@@ -83754,6 +83775,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 合并也无从恢复(磁盘上已经没有那本账)。合并在写链内做,与路由那一存的先后两个方向都不丢。
   assertSessionExecutionOwner(session.id, executionOwner);
   await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
+  // From here to the loop an error ends the turn in endUnprepared. The loop has its own end.
+  arguments[0].brokeOff = error => endUnprepared({ session, reg: liveTailReg, executionOwner, onEvent, provider, model, config,
+    turn: { message, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: null, startedAt: turnStartedAt, traceId: activeTraceId } }, error);
   if (revertNoticeSeqs.length) await journalRevertNoticesAck(session.id, revertNoticeSeqs).catch(() => {});
 
   await AgentLoopHooks.dispatchAgentLoopHooks('onTurnStart', {
@@ -85227,6 +85251,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
 
+  arguments[0].brokeOff = null;
   try {
     agentWorkspace = joinAgentWorkspace(session, await realpathForContainment(workingDir));
     parentFiles = agentWorkspace.files('parent');
@@ -86220,13 +86245,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 不并进来用户看到的只是 "terminated",下面的 errorClass 也认不出这是掉线。
     else {
       ok = false; errorMsg = providerThrownErrorText(e);
-      // Match the bounded machine-identity gate used by turn segments. Preserve
-      // ordinary display text; never persist exception params, stack or cause.
-      if (typeof e?.code === 'string' && /^(?:privacy|mcp_consumer)\.[a-z_]{1,80}$/.test(e.code)) privacyFailureInfo = {
-        code: e.code,
-        ...(e.operationMayHaveExecuted === true ? { operationMayHaveExecuted: true } : {}),
-        ...(e.resultUnavailable === true ? { resultUnavailable: true } : {}),
-      };
+      privacyFailureInfo = refusalOf(e) || privacyFailureInfo;
     }
   } finally {
     // Keep the shared write tracker alive until the last late receipt has been recorded. Releasing its
@@ -92188,6 +92207,9 @@ async function runSessionTurn(input) {
       emit({ type: 'error', error: turnError });
     }
   } finally {
+    // The engine is through. What it left on the list of running turns (it broke off with an error) goes now: afterwards the list would
+    // go on to show the thread as running, words could still be added to it, and nothing could wake it.
+    if (activeChildren.get(session.id)?.executionOwner === settleEntry) stopSession(session.id, 'broke_off');
     onFlush();  // D1:回合收尾 flush 残留 delta,防最后一批丢(HTTP 壳的合批缓冲;进程内调用方通常是空实现)
     // Admission/provider failures can leave this owner at the previous turnSeq.
     // They report their own error, but cannot rewrite that turn's durable facts.
@@ -92636,6 +92658,7 @@ const TurnEnd = (() => {
   // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
   // (failureSaysAll: the failure instead). unheard: the text is what the program printed and not an answer it streamed. reasonInText: error stands in text already. ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
   // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
+  // nothingSent: the model was never asked (09 endUnprepared), so a repetition does nothing twice.
   // ownTodos, ownHistory (provider history kept here), heard (words of an earlier turn that the model has read now, 05b unheardWords), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   async function finish(turn) {
@@ -92679,7 +92702,7 @@ const TurnEnd = (() => {
     const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner, takeFromHead: head => takeChoices(session, head, turn.ownTodos) }).catch(failure => { unsaved = failure; return true; })), overtaken = superseded ? { superseded } : {};
     // The answer could not be written down. What the turn did has happened all the same: the class says so, and so neither the
     // scheduler nor the steward does it again by itself (06j schedulerMayHaveExecuted).
-    if (unsaved) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着,也可能是磁盘满了` };
+    if (unsaved && !turn.nothingSent) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着,也可能是磁盘满了` };
     const kept = !superseded && !unsaved;
     if (kept) works.told(summary.works);
     if (kept) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
@@ -130023,9 +130046,11 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
 // Whether they are there already is asked of the disk: an engine counts the turn and adds the sentence in memory some steps
 // before it saves them (09, 05), and a stop in between leaves nothing behind. For the same reason the copy in the hands of the
 // turn is not saved. While it waited the thread went on, too, and under protection that copy holds clear text.
-// Stored by the engine, and then stopped before the model was asked (it was looking for memories): only the end is missing.
+// Stored by the engine, and then stopped or failed before the model was asked (its program could not be reached): only the end is
+// missing. That goes for a turn that nobody typed as well, of the steward or of the scheduler.
 ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }) {
-  if (!owner.userWords.length || !SessionExecutionHooks.owns(session.id, owner) || body.callerHolds?.()) return;
+  if (!owner.userWords.length && (session.kind === 'steward' || (Number(session.turnSeq) || 0) === owner.turnSeqAtStart)) return;
+  if (!SessionExecutionHooks.owns(session.id, owner) || body.callerHolds?.()) return;
   const turnSeq = owner.turnSeqAtStart + 1, open = rows => { const row = rows.at(-1); return row?.role === 'user' && row.turnSeq === turnSeq && !row.steered; };
   const head = await readSessionHeadResilient(session.id), stored = Boolean(head) && Number(head.turnSeq || 0) !== owner.turnSeqAtStart;
   if (stored && !open(session.messages)) return;
@@ -130042,7 +130067,7 @@ ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }
   messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
     { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
   thread.turnSeq = turnSeq;
-  if (isUntitledSessionTitle(thread.title)) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;
+  if (isUntitledSessionTitle(thread.title) && owner.userWords.length) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;
   if (await saveTurnFinalSession(thread, 'accepted_words', { executionOwner: owner })) Object.assign(session, { messages, turnSeq, title: thread.title });
 };
 

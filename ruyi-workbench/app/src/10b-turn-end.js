@@ -47,6 +47,7 @@ const TurnEnd = (() => {
   // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
   // (failureSaysAll: the failure instead). unheard: the text is what the program printed and not an answer it streamed. reasonInText: error stands in text already. ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
   // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
+  // nothingSent: the model was never asked (09 endUnprepared), so a repetition does nothing twice.
   // ownTodos, ownHistory (provider history kept here), heard (words of an earlier turn that the model has read now, 05b unheardWords), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   async function finish(turn) {
@@ -90,7 +91,7 @@ const TurnEnd = (() => {
     const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner, takeFromHead: head => takeChoices(session, head, turn.ownTodos) }).catch(failure => { unsaved = failure; return true; })), overtaken = superseded ? { superseded } : {};
     // The answer could not be written down. What the turn did has happened all the same: the class says so, and so neither the
     // scheduler nor the steward does it again by itself (06j schedulerMayHaveExecuted).
-    if (unsaved) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着,也可能是磁盘满了` };
+    if (unsaved && !turn.nothingSent) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着,也可能是磁盘满了` };
     const kept = !superseded && !unsaved;
     if (kept) works.told(summary.works);
     if (kept) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });

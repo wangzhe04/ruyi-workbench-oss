@@ -1922,8 +1922,29 @@ function leaseAside(hold, checkpoint, again, work) {
   };
   return checkpoint ? checkpoint.aside(free) : free();
 }
+// Which refusal of the protection or of a connector ended the turn. Match the bounded machine-identity gate used by turn segments:
+// never persist exception params, stack or cause.
+function refusalOf(error) {
+  if (typeof error?.code !== 'string' || !/^(?:privacy|mcp_consumer)\.[a-z_]{1,80}$/.test(error.code)) return undefined;
+  return { code: error.code, ...(error.operationMayHaveExecuted === true ? { operationMayHaveExecuted: true } : {}), ...(error.resultUnavailable === true ? { resultUnavailable: true } : {}) };
+}
+// A turn that breaks off after its words were saved and before the model was asked: a step of the preparation failed, or it was
+// stopped there. For everybody else it is running by then, and words can be added to it. So it ends like a turn that failed or was
+// stopped a moment later (10b finish), and what was added goes into the thread, where the model finds it with the next message.
+async function endUnprepared({ session, reg, executionOwner, onEvent, provider, model, config, turn }, error) {
+  const stopped = Boolean(executionOwner?.cancelRequested || reg && reg.state !== 'running');
+  if (reg && activeChildren.get(session.id) === reg) activeChildren.delete(session.id);   // first, so that nothing is accepted any more
+  await drainSteerQueue(reg, session, onEvent, false).catch(() => {});
+  if (stopped && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
+  const why = redact(stripUrlUserinfo(providerThrownErrorText(error)));
+  await SessionExecutionHooks.endTurn({
+    ...turn, session, executionOwner, onEvent, writer: 'openai-turn-unprepared', who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
+    text: '', toolCalls: [], ownHistory: true, nothingSent: true, ok: false, stopped, ...(stopped ? {} : { errorClass: 'launch_error', failure: refusalOf(error),
+      error: (getPromptPack(config?.locale) === PROMPT_EN ? 'Something went wrong while this turn was being prepared. Nothing has been sent to the model yet: ' : '这一轮在准备时出了错，还没有发给模型：') + why }),
+  });
+}
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
-  if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]));
+  if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]).catch(error => { if (!arguments[0].brokeOff) throw error; return arguments[0].brokeOff(error); }));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
   assertSessionExecutionOwner(session.id, executionOwner);
   const turnStartedAt = Date.now();
@@ -2098,6 +2119,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 合并也无从恢复(磁盘上已经没有那本账)。合并在写链内做,与路由那一存的先后两个方向都不丢。
   assertSessionExecutionOwner(session.id, executionOwner);
   await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
+  // From here to the loop an error ends the turn in endUnprepared. The loop has its own end.
+  arguments[0].brokeOff = error => endUnprepared({ session, reg: liveTailReg, executionOwner, onEvent, provider, model, config,
+    turn: { message, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: null, startedAt: turnStartedAt, traceId: activeTraceId } }, error);
   if (revertNoticeSeqs.length) await journalRevertNoticesAck(session.id, revertNoticeSeqs).catch(() => {});
 
   await AgentLoopHooks.dispatchAgentLoopHooks('onTurnStart', {
@@ -3571,6 +3595,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
 
+  arguments[0].brokeOff = null;
   try {
     agentWorkspace = joinAgentWorkspace(session, await realpathForContainment(workingDir));
     parentFiles = agentWorkspace.files('parent');
@@ -4564,13 +4589,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 不并进来用户看到的只是 "terminated",下面的 errorClass 也认不出这是掉线。
     else {
       ok = false; errorMsg = providerThrownErrorText(e);
-      // Match the bounded machine-identity gate used by turn segments. Preserve
-      // ordinary display text; never persist exception params, stack or cause.
-      if (typeof e?.code === 'string' && /^(?:privacy|mcp_consumer)\.[a-z_]{1,80}$/.test(e.code)) privacyFailureInfo = {
-        code: e.code,
-        ...(e.operationMayHaveExecuted === true ? { operationMayHaveExecuted: true } : {}),
-        ...(e.resultUnavailable === true ? { resultUnavailable: true } : {}),
-      };
+      privacyFailureInfo = refusalOf(e) || privacyFailureInfo;
     }
   } finally {
     // Keep the shared write tracker alive until the last late receipt has been recorded. Releasing its

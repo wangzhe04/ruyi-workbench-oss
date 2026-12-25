@@ -399,6 +399,8 @@
   "error.answerNotSaved.next": "Another program (a backup, a sync or a virus scanner, for example) kept this thread’s file open, or the disk is full. The answer is still on the screen: copy it first, then close that program or free some space. It will be gone when you open the thread again. What this turn did has already happened, so check it before you go on.",
   "error.generic.title": "Something went wrong",
   "error.idleTimeout": "The turn was stopped after being idle for too long",
+  "error.launch": "This turn did not start",
+  "error.launch.next": "Send it again. If that does not help, look at the workbench log",
   "error.networkDown": "Network unavailable (currently offline)",
   "error.networkDown.next": "Try again when online, or use a task that can be completed offline",
   "error.permissionDenied": "Permission was denied for this operation",
