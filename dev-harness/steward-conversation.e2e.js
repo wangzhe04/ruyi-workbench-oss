@@ -1452,7 +1452,7 @@ try {
       api: async url => {
         window.__ruyiThreadCalls.push(String(url));
         const path = String(url).split('?')[0];
-        if (path === '/api/sessions/steward?view=transcript') return history;
+        if (path === '/api/sessions/steward') return history;
         const id = path.replace('/api/sessions/', '');
         return envelopes[id] || null;
       },
@@ -1893,9 +1893,9 @@ try {
     const conv = mod.createStewardConversation({
       api: async url => {
         const route = String(url).split('?')[0];
-        window.__ruyiV1Calls.push(route);
+        window.__ruyiV1Calls.push(String(url));
         if (route === '/api/steward/visit') return { ok: true, newVisit: false, pending: [], visit: { startedAt: '2000-01-01T00:00:00.000Z' } };
-        if (route === '/api/sessions/steward?view=transcript') return history;
+        if (route === '/api/sessions/steward') return history;
         if (route === '/api/steward/act') return { ok: true }; // 真信封:顶层 ok(13q stewardRunAct);652802e 起前端按它认回执
         return envelopes[route.replace('/api/sessions/', '')] || null;
       },
@@ -2055,7 +2055,7 @@ try {
         const route = String(url).split('?')[0];
         calls.push(String(url));
         if (route === '/api/steward/visit') return { ok: true, newVisit: false, pending: [], visit: { startedAt: ${JSON.stringify(AB_VISIT_AT)} } };
-        if (route === '/api/sessions/steward?view=transcript') {
+        if (route === '/api/sessions/steward') {
           // 13d:325 的 ?since= 语义：Date.parse(createdAt) > sinceMs，**严格大于**。
           const m = /[?&]since=([^&]*)/.exec(String(url));
           const sinceMs = m ? Date.parse(decodeURIComponent(m[1])) : NaN;
@@ -2187,7 +2187,7 @@ try {
       api: async url => {
         const route = String(url).split('?')[0];
         if (route === '/api/steward/visit') return { ok: true, newVisit: false, pending: [], visit: { startedAt: '2000-01-01T00:00:00.000Z' } };
-        if (route === '/api/sessions/steward?view=transcript') return { session: { messages: ${JSON.stringify(AC_MESSAGES)} } };
+        if (route === '/api/sessions/steward') return { session: { messages: ${JSON.stringify(AC_MESSAGES)} } };
         return null;
       },
       state: { config: { stewardEnabledV1: true } },
