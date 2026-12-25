@@ -101,6 +101,7 @@ const FAILURES = Object.freeze({
   'privacy.export_source_limit': ['exportSourceLimit'],
   'privacy.history_projection_invalid': ['historyInvalid'],
   'privacy.image_cleanup_failed': ['imageCleanup'],
+  'privacy.image_expired': ['imageExpired'],
   'privacy.image_processor_close_unknown': ['imageProcessor'],
   'privacy.image_source_cleanup_unknown': ['imageProcessor'],
   'privacy.image_recognition_invalid': ['imageRecognition'],

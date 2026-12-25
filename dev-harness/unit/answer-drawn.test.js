@@ -93,3 +93,9 @@ test('a step that Stop broke off is "stopped" when the thread is opened again, i
   // While the turn runs, and when the result did arrive, nothing changes.
   assert.deepEqual(draw([tool(1), tool(2, done)], [step(1, 'running'), text('a'), step(2, 'cancelled')]).cards, [['运行中…', 'tc-statusbar running'], DONE]);
 });
+
+test('a turn that did not begin: its reason is kept as a code beside the sentence, and a code without words is not shown', async () => {
+  const drawn = code => page.renderStaticMessage({ role: 'assistant', content: '这一回合没有开始。', source: 'fallback', turnSeq: 1, segments: [{ id: 'segment-1', type: 'text', text: '这一回合没有开始。' }, { id: 'segment-2', type: 'error', text: code, errorClass: '', code }] }, 1).textContent;
+  assert.match(drawn('privacy.some_new_code'), /这一回合没有开始/); assert.ok(!drawn('privacy.some_new_code').includes('some_new_code'));
+  assert.match(drawn('the address is gone'), /the address is gone/, 'words are');
+});

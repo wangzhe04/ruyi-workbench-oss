@@ -13,6 +13,10 @@ import { toolCardName } from './chat-render-primitives.js';
 import { splitTurnFailure, turnErrorView } from './turn-error.js';
 import { givenTo, namedQuestion } from './direct-question.js';
 
+// A turn that did not begin keeps its reason as a code beside the sentence that says so (server 13br keepWords). A code that the page
+// has no words for is not shown.
+const codeBesideWords = (segment, msg) => /^privacy\.[a-z_]+$/.test(String(segment.text || '')) && msg.segments[0] !== segment;
+
 export function createChatStaticRenderer(deps = {}) {
   const {
     attachmentImageUrl,
@@ -464,7 +468,7 @@ export function createChatStaticRenderer(deps = {}) {
       else if (segment.type === 'workflow') narrative.append(narrativeWorkflowCard(segment, tools)); // 代理模式 v2:工作流卡 + 信封摘要
       else if (segment.type === 'permission' || segment.type === 'mission') narrative.append(narrativeSemanticCard(segment, reading));
       else if (segment.type === 'note') narrative.append(el('div', 'msg-note', segment.text || ''));
-      else if (segment.type === 'error') { const card = turnFailureCard(segment, msg); narrative.append(card || el('div', 'msg-error', segment.text || '')); }
+      else if (segment.type === 'error') { const card = turnFailureCard(segment, msg); if (card || !codeBesideWords(segment, msg)) narrative.append(card || el('div', 'msg-error', segment.text || '')); }
       else if (segment.type === 'subagent') {
         const record = nativeAgents.get(String(segment.toolCallId || ''));
         if (record) { narrative.append(renderStaticNativeAgent(record)); renderedNative.add(String(segment.toolCallId || '')); }
@@ -476,7 +480,7 @@ export function createChatStaticRenderer(deps = {}) {
   }
   // 落盘的失败与实时那一次画同一张卡：说清出了什么事、给下一步。认不出类别的仍按原文画。
   function turnFailureCard(segment, msg, offer = null) {
-    if (privacyFailure(segment)) return errorCard(segment.errorClass, segment, false);
+    if (privacyFailure(segment)) return errorCard(segment.errorClass, segment, false, { offer });
     // 命令行程序没有正常结束:摆出它自己的那句。
     const own = /^(?:claude_cli|kimi_acp)_error$/.test(segment.errorClass) ? splitTurnFailure(segment.text).text : '';
     return own || turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) ? errorCard(segment.errorClass, own || segment.text, false, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0, offer }) : null;

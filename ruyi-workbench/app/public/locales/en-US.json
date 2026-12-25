@@ -6856,6 +6856,7 @@
   ,"privacy.failure.exportSourceLimit": "The content to export is too large or too deeply nested for the privacy check, so nothing was exported. Export a smaller part."
   ,"privacy.failure.historyInvalid": "This thread history could not be safely projected for privacy, so the request was not sent. Continue in a new thread with a short summary."
   ,"privacy.failure.imageCleanup": "Temporary image files were not fully cleaned up, so the image was not sent. Restart Ruyi and try again."
+  ,"privacy.failure.imageExpired": "This protected image has expired, so nothing was sent. Add the image again and send it."
   ,"privacy.failure.imageProcessor": "The image processor may still be running, so the image was not sent for safety. Restart Ruyi and try again."
   ,"privacy.failure.imageRecognition": "Image text recognition returned invalid results, so the image was not sent. Process the image again before sending."
   ,"privacy.failure.imageRender": "The protected image preview was invalid (at most 4 images at a time), so nothing was sent. Process the images again."
