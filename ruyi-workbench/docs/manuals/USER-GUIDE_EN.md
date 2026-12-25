@@ -651,9 +651,11 @@ Opening another thread, switching the view or pressing the microphone stops it t
 - **What is this called** — a one-line title, for example "draft the weekly report".
 - **How often** — just once / every day / every week / every month / advanced (cron). Under "every month", 31
   means "the last day of every month" and February lands on the 28th or 29th automatically. Under "advanced",
-  cron is five fields (minute hour day month weekday) in this machine's local time.
+  cron is five fields (minute hour day month weekday). All times are local times of the zone in the **Time zone** field,
+  which starts as this machine's zone; **Preview next five times** shows them before you save.
 - **What happens then** — **Just remind me** (**no model call, no cost**: a reminder appears in the inbox at the
-  appointed time) or **Let Ruyi run one turn** (real work).
+  appointed time), **Let Ruyi run one turn** (real work), or **Run a saved Playbook**: choose a saved one-click task and
+  fill in its inputs and **Acceptance conditions (one per line)**. The version of the task as it was when you saved is used.
 - **Where it runs** — three choices:
   - **The steward decides, usually a new thread** (default): the steward is woken first, looks at the task and at the last
     runs, then continues an existing thread or opens a new one.
