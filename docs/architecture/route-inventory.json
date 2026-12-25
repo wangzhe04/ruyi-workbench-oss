@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-24T23:16:51.772Z",
+  "generatedAt": "2026-12-25T00:02:04.182Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -5090,6 +5090,7 @@
       "domain": "session",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\one-workbench-frame.browser.e2e.js",
         "dev-harness\\rail-session-search.browser.e2e.js",
         "dev-harness\\semantic-unavailable-fallback.e2e.js",
         "dev-harness\\session-id-path-guard.e2e.js",
@@ -5600,6 +5601,7 @@
         "dev-harness\\observation-recall-replay.e2e.js",
         "dev-harness\\observation-recall-snapshot-cap.e2e.js",
         "dev-harness\\observation-recall.e2e.js",
+        "dev-harness\\one-workbench-frame.browser.e2e.js",
         "dev-harness\\perf.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
         "dev-harness\\plan-mode.e2e.js",

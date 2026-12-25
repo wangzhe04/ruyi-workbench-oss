@@ -1110,6 +1110,7 @@
   "session.searchPreviewEmpty": "No keyword matches in the available data yet. Preparing the search index.",
   "session.searchWords": "Contains these words",
   "session.searchRelated": "May be related",
+  "session.searchRelatedRow": "May be related: {{title}}",
   "session.searchWordsLooking": "Looking for threads with these words…",
   "session.searchWordsNone": "No thread contains these words.",
   "session.searchWordsNoneYet": "Nothing yet. {{count}} threads are still unread.",
@@ -7583,7 +7584,7 @@
   ,"startNotice.next.dataDirUnwritable": "The disk may be full, or security software may have locked the data folder. Free some space so that Ruyi can start next time."
   ,"startNotice.next.startupFailed": "If this happens more than once, send the last lines of Help → View logs to support."
   ,"usage.budget.uncounted": "Costs in other currencies, not counted in the budget: {{costs}} (estimate)"
-  ,"palette.searchShown": "The list now shows only the threads with “{{query}}”."
+  ,"palette.searchShown": "The list now shows only what the search for “{{query}}” found: full dots contain these words, hollow dots may only be related."
   ,"palette.searchShowAll": "Show all"
   ,"stewardShell.acts.answerWith": "Answer: {{answer}}"
   ,"stewardShell.chat.delegated": "Approved for you: {{kinds}}"

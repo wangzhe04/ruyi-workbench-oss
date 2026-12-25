@@ -1110,6 +1110,7 @@
   "session.searchPreviewEmpty": "目前可用范围内暂无关键词命中，正在准备搜索索引。",
   "session.searchWords": "包含这些词",
   "session.searchRelated": "可能相关",
+  "session.searchRelatedRow": "可能相关：{{title}}",
   "session.searchWordsLooking": "正在找含这些词的线程…",
   "session.searchWordsNone": "没有线程包含这些词。",
   "session.searchWordsNoneYet": "还没找到。另有 {{count}} 个线程没读完。",
@@ -7583,7 +7584,7 @@
   ,"startNotice.next.dataDirUnwritable": "磁盘可能满了，或者数据文件夹被安全软件锁住了。请腾出一些空间，免得下次又启动不了。"
   ,"startNotice.next.startupFailed": "如果不止一次这样，在「帮助 → 查看日志」里把最后几行发给支持人员。"
   ,"usage.budget.uncounted": "另有其它币种的费用，没有算进预算：{{costs}}（估算）"
-  ,"palette.searchShown": "左栏现在只列内容或名称含“{{query}}”的线程。"
+  ,"palette.searchShown": "左栏现在只列搜“{{query}}”找到的线程：实心点含有这些词，空心点只是可能相关。"
   ,"palette.searchShowAll": "全部显示"
   ,"stewardShell.acts.answerWith": "回答：{{answer}}"
   ,"stewardShell.chat.delegated": "代批：{{kinds}}"

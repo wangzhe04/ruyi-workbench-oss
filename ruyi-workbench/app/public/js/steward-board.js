@@ -55,7 +55,7 @@ import { stewardEngineReady } from './steward-conversation.js';   // 走查 U12�
 // 单开一条 import 行是刻意的：steward-board.static D4 逐字钉着上面那两行 steward-drawer 导入的写法，
 // 而 D4 要守的是「动作走抽屉同一段原语」这件事，不该为一次收编去动它（32 号文 §4 纪律 5）。
 import { confirmDanger } from './confirm-panel.js';
-import { createRailSearch, railSearchFilter, searchLines } from './rail-search.js';
+import { createRailSearch, nameGuess, railSearchFilter, searchLines } from './rail-search.js';
 // 121 走查1-②：行尾那枚「⋯」点开的是【同一份】动作表，开合走两壳共用的浮层原语（layer 模式：
 // 不新建 .popover、不外挂 body，节点与挂载点都是行上现成的那两个）—— Esc／点外／同一时刻只允许
 // 一张菜单／焦点归还锚点全部现成，不在本模块写第二套开合。chip 菜单走的也是它（steward-chips.js）。
@@ -1332,7 +1332,7 @@ export function createStewardBoard({
     'stewardShell.board.stop', 'stewardShell.board.openThread', 'stewardShell.board.newThread', 'session.pin',
     'session.unpin', 'session.rename', 'session.delete', 'rail.collapse', 'rail.expand',
     'stewardShell.drawer.missionUnfiled', 'mission.state.quick_ask', 'stewardShell.board.threadCount',
-    'session.searchMatchSome', 'session.searchInTask']);
+    'session.searchMatchSome', 'session.searchInTask', 'session.searchRelatedRow']);
   let railUnits = new Map();            // 件键 -> { sig, nodes, chips: Map(sessionId -> { host, shown }) }
   let railSections = new Map();         // 组键 -> { section, head, headSig, tasks }
   const railUnitBySession = new Map();  // sessionId -> 件键（paintRailLive 按它作废签名）
@@ -1433,6 +1433,7 @@ export function createStewardBoard({
     // 单线程任务：那一行【就是】它的线程行（不画任务层）。验收 a/b 落在它的卡尾。
     const threadRow = renderThreadRow(group.rows[0], { missionId: group.missionId, selected, facts: hit && group.task ? null : missionFacts(group), chips });
     if (hit) for (const line of searchLines({ el, t }, hit, group.task)) threadRow.appendChild(line);
+    if (hit?.group === 'related') nameGuess(t, threadRow);
     return [key, { sig, timeSig, chips, nodes: [threadRow] }];
   }
   // 按 wanted 的顺序对账 parent 的子节点：已在位的不动，其余插入／挪动，多出来的摘掉。

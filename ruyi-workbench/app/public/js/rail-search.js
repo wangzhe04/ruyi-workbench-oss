@@ -38,6 +38,13 @@ export function searchLines({ el, t }, hit, task) {
   return lines;
 }
 
+// 窄窗口（≤980）里组名和标题都收起了，只剩一颗点：猜的那一条，悬停的提示和读屏念的名字也得说它是猜的。
+export function nameGuess(t, row) {
+  const head = row.querySelector('.steward-board-thread-head'), button = head.querySelector('.steward-board-thread-title');
+  head.title = t('session.searchRelatedRow', { title: button.textContent });
+  button.setAttribute('aria-label', head.title);
+}
+
 // pieces：{ el, t, unit(group, hit), section(key, count, open), isOpen(key), reconcile(parent, nodes), repaint() }，都由 steward-board.js 给。
 export function createRailSearch({ el, t, unit, section, isOpen, reconcile, repaint }) {
   let more = '';   // 点过「再看几条」的那个查询词

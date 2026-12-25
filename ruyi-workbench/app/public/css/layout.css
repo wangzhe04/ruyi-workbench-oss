@@ -473,6 +473,9 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
   .task-rail .steward-board-chips,
   .task-rail .steward-board-tail,
   .task-rail .steward-board-empty,
+  /* 搜索时两组各自的说明和「再看几条」：在 56px 里会折成一条几百像素高的碎字。 */
+  .task-rail .rail-search-note,
+  .task-rail .rail-search-more,
   /* 121-K7（§7.3）：口袋在这一档【只留图标】—— 短词、计数与「新」角标收起，四枚按钮与它们的
      字形一个不少（可访问名仍在 title／aria-label 上，读屏与悬停都还说得出是哪一样）。 */
   .task-rail .rail-pocket-label,
@@ -525,6 +528,13 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
     border-radius: 50%;
     background: var(--thread-color, var(--muted));
   }
+  /* 搜索时组名也收起了：「可能相关」那一组是猜的，点画成空心，与上面一条线隔开，不冒充真含这些词的。 */
+  .task-rail .rail-group[data-group="searchRelated"] .steward-board-thread-head::after {
+    box-sizing: border-box;
+    border: 2px solid var(--thread-color, var(--muted));
+    background: transparent;
+  }
+  .task-rail .rail-group:has(.steward-board-thread) + .rail-group[data-group="searchRelated"]:has(.steward-board-thread) { border-top: 1px solid var(--line); padding-top: 6px; }
   /* 56px 栏里只剩色点，色点只说「是哪条」：等你的那几条加一圈金色，在跑的加一圈蓝色，不用展开就看得出谁在等 */
   .task-rail .steward-board-thread:has(.steward-board-pill.is-asks-you, .steward-board-pill[data-state="needs_you"]) .steward-board-thread-head::after { box-shadow: 0 0 0 3px var(--panel), 0 0 0 5px var(--gold); }
   .task-rail .steward-board-thread:has(.steward-board-pill[data-state="running"]) .steward-board-thread-head::after { box-shadow: 0 0 0 3px var(--panel), 0 0 0 4px var(--accent); }

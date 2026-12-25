@@ -250,6 +250,24 @@ function seedEarlySessions(fx) {
     const filled = await fx.waitForEval(`(() => { const got = ${groups}; return got.related.length ? { ...got, same: window.__kept === document.querySelector('#railList [data-group="searchWords"] li[data-session-id="${earlyIds[0]}"]') } : null; })()`, 200);
     ok(filled && filled.same && filled.words.join() === earlyIds.slice(0, 2).join() && filled.related.join() === earlyIds.slice(4, 6).join() && filled.note === partial,
       `S16 第二组自己补上,不重复字面命中,也不动前一组的行(实 ${JSON.stringify(filled)})`);
+    // 900 宽的窗口:左栏只剩点,搜索从 Ctrl+K 来。组名和说明都不印,猜的那几条画成空心点,提示说的话对两种点都成立。
+    await fx.cdp.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 800, deviceScaleFactor: 1, mobile: false });
+    await fx.waitForEval(`document.getElementById('sessionSearch').getClientRects().length ? null : 1`, 200);
+    await fx.evaluate(`(() => { document.querySelectorAll('#toastTray .toast').forEach(n => n.remove());
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); return true; })()`);
+    await fx.waitForEval(`document.getElementById('paletteModal').classList.contains('hidden') ? null : 1`, 200);
+    await fx.evaluate(`(() => { const box = document.getElementById('paletteInput'); box.value = '窄窗探针'; box.dispatchEvent(new Event('input', { bubbles: true }));
+      [...document.querySelectorAll('#paletteList .palette-item')].find(n => n.textContent.includes('窄窗探针')).click(); return true; })()`);
+    const narrow = await fx.waitForEval(`(() => {
+      const dots = key => [...document.querySelectorAll('#railList [data-group="' + key + '"] li.steward-board-thread[data-session-id]')].filter(n => n.getClientRects().length).map(n => ({ id: n.dataset.sessionId,
+        hollow: getComputedStyle(n.querySelector('.steward-board-thread-head'), '::after').backgroundColor === 'rgba(0, 0, 0, 0)' }));
+      const words = dots('searchWords'), related = dots('searchRelated'), toast = document.querySelector('#toastTray .toast.has-action span');
+      return words.length && related.length && toast ? { words, related, toast: toast.textContent, notes: [...document.querySelectorAll('#railList .rail-search-note, #railList .rail-search-more')].filter(n => n.getClientRects().length).length } : null;
+    })()`, 200);
+    ok(narrow && narrow.words.map(row => row.id).join() === earlyIds.slice(0, 2).join() && narrow.words.every(row => !row.hollow)
+      && narrow.related.map(row => row.id).join() === earlyIds.slice(4, 6).join() && narrow.related.every(row => row.hollow) && narrow.notes === 0,
+    `S18 900 宽:含这些词的是实心点,猜的是空心点,没有竖着折的说明(实 ${JSON.stringify(narrow)})`);
+    ok(narrow && narrow.toast === zh['palette.searchShown'].replace('{{query}}', '窄窗探针') && /空心点/.test(narrow.toast), `S19 900 宽的提示说得出空心点是什么(实「${narrow && narrow.toast}」)`);
     ok(fx.exceptions.length === 0, `S17 页面无未捕获异常(${JSON.stringify(fx.exceptions.slice(0, 2))})`);
   } catch (error) {
     t.fail('fatal: ' + (error && error.stack || error));
