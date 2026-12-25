@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {constBlock,functionBlock}=require('../lib/source-slice');
-const source=name=>fs.readFileSync(path.join(process.env.RUYI_MAINTENANCE_DRAFT||path.resolve(__dirname,'../../ruyi-workbench/app/src'),name),'utf8');
+const source=name=>fs.readFileSync(path.join(path.resolve(__dirname,'../../ruyi-workbench/app/src'),name),'utf8');
 const api=vm.runInNewContext(constBlock(source('13ag-work-data-maintenance.js'),'WorkDataMaintenance')+'\nWorkDataMaintenance',{require,Promise,Set,Object,Error,TypeError});
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{resolve,reject,promise};};
 const tick=()=>new Promise(setImmediate), turns=async()=>{for(let i=0;i<6;i++)await tick();};
@@ -137,4 +137,50 @@ test('projection producer timers cannot arm while closed; autonomous verify reen
  const api=vm.runInNewContext(functionBlock(source('13e-pretender-index.js'),'schedulePretenderPersist')+'\n'+functionBlock(source('13e-pretender-index.js'),'pretenderScheduleVerify')+'\n({persist:schedulePretenderPersist,verify:pretenderScheduleVerify})',context);
  const lease=f.m.begin();api.persist();api.verify();assert.equal(callback,undefined);assert.equal(runtime.persistTimer,null);assert.equal(runtime.verifyTimer,null);lease.resume();
  let later;await f.m.run('http',async()=>{api.verify();later=callback;});later();await turns();assert.equal(calls,1);
+});
+
+// The list of chats is made ready at the start, before anybody asks for it. A pause has to wait for this work, too.
+const quiet=m=>{const now=m.status();return now.phase==='open'&&['admitted','writers','dirty'].every(key=>now[key]===0)&&Object.values(now.busy).every(count=>count===0);};
+function startup(){
+ const reading=deferred(),building=deferred(),writing=deferred(),counts={read:0,build:0,write:0,timers:0};
+ const runtime={building:null,value:null,writeChain:Promise.resolve(),writers:0,persisted:true,verifyTimer:null,verifyScan:null,lastVerifyAt:Date.now()};
+ const m=api.create({owns:()=>false,snapshot:()=>({pending:[runtime.writeChain],busy:{turns:0,index:Number(!!runtime.building)+runtime.writers},dirty:0}),pause:()=>null,resume:()=>{},flush:async()=>{},yield:tick});
+ const context={WorkDataMaintenanceHooks:m,paths:{sessions:'MEMORY ONLY'},pretenderIndexRuntime:runtime,PRETENDER_VERIFY_MS:30000,Date,Math,
+  fsp:{readdir:async()=>{counts.read++;return reading.promise;}},setTimeout:()=>{counts.timers++;return{unref(){}};},
+  buildOrLoadPretenderIndex:async()=>{counts.build++;await building.promise;await work.write({});runtime.value={};return runtime.value;},
+  writePretenderIndexFileNow:async()=>{counts.write++;runtime.writers++;try{return await writing.promise;}finally{runtime.writers--;}}};
+ const code=['warmPretenderProjectionIndex','getPretenderProjectionIndex','getPretenderProjectionIndexShared','writePretenderIndexFile','pretenderScheduleVerify'].map(name=>functionBlock(source('13e-pretender-index.js'),name)).join('\n');
+ const work=vm.runInNewContext(code+'\n({warm:warmPretenderProjectionIndex,write:writePretenderIndexFile})',context);
+ return{m,work,reading,building,writing,counts,runtime};
+}
+test('actual startup warm is admitted before its first read and counts as work until its last write',async()=>{
+ const f=startup(),warm=f.work.warm();let complete=false;warm.then(()=>{complete=true;});
+ assert.equal(f.counts.read,1);assert.equal(f.m.status().admitted,1);assert.equal(f.runtime.building,null);assert.equal(f.m.status().writers,0);
+ assert.equal(quiet(f.m),false,'admission closes the gap before the counters of building and writing exist');
+ f.reading.resolve(['sess_synthetic.json']);await turns();assert.ok(f.m.status().busy.index>0);assert.equal(quiet(f.m),false);
+ f.building.resolve();await turns();assert.ok(f.m.status().writers>0);assert.equal(quiet(f.m),false);assert.equal(complete,false);
+ f.writing.resolve(true);await warm;await turns();assert.equal(complete,true);assert.equal(quiet(f.m),true);assert.equal(f.counts.write,1);
+});
+test('actual maintenance drain covers startup read through the final write and retirement refuses a fresh late warm before IO',async()=>{
+ const f=startup(),warm=f.work.warm(),lease=f.m.begin();let idle=false;
+ const drained=lease.idle().then(()=>{idle=true;});await turns();assert.equal(idle,false);
+ f.reading.resolve(['sess_synthetic.json']);await turns();assert.equal(f.counts.build,1);assert.equal(idle,false);
+ f.building.resolve();await turns();assert.equal(f.counts.write,1);assert.equal(idle,false);assert.equal(f.m.status().writers,1);
+ f.writing.resolve(true);await warm;await drained;assert.equal(idle,true);assert.equal(f.counts.timers,0,'closed admission prevents a new verify timer');
+ lease.retire();await assert.rejects(f.work.warm(),{code:'work_data.maintenance_busy'});assert.equal(f.counts.read,1);assert.equal(f.counts.write,1);
+});
+test('cancelled maintenance cannot retire or make the surviving startup scope look quiet',async()=>{
+ const f=startup(),warm=f.work.warm(),controller=new AbortController(),lease=f.m.begin({signal:controller.signal});
+ const draining=lease.idle();draining.catch(()=>{});await turns();controller.abort();
+ await assert.rejects(draining,{code:'work_data.maintenance_cancelled'});assert.throws(()=>lease.retire(),{code:'work_data.maintenance_cancelled'});
+ assert.equal(f.m.status().phase,'open');assert.equal(f.m.status().admitted,1);assert.equal(quiet(f.m),false);
+ f.reading.resolve(['sess_synthetic.json']);f.building.resolve();f.writing.resolve(true);await warm;
+ assert.equal(quiet(f.m),true);assert.equal(f.counts.write,1,'cancellation resumes intake and leaves the original business scope tracked until completion');
+});
+for(const stage of ['read','build','write'])test('actual startup '+stage+' failure settles admission and never launches a later write',async()=>{
+ const f=startup(),error=Object.assign(Error('synthetic '+stage+' fault'),{code:'work_data.synthetic_fault'}),warm=f.work.warm();warm.catch(()=>{});
+ if(stage==='read')f.reading.reject(error);else{f.reading.resolve(['sess_synthetic.json']);await turns();if(stage==='build')f.building.reject(error);else{f.building.resolve();await turns();f.writing.reject(error);}}
+ if(stage==='read')assert.equal(await warm,null,'the existing absent-directory handling is unchanged');else await assert.rejects(warm,value=>value===error);
+ await turns();assert.equal(f.m.status().admitted,0);assert.equal(f.m.status().writers,0);assert.equal(f.runtime.building,null);
+ assert.equal(f.counts.write,stage==='write'?1:0);assert.equal(f.counts.timers,0);
 });

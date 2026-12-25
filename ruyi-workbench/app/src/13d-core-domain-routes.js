@@ -1,6 +1,6 @@
 // ── 113b: 会话内容搜索 ──────────────────────────────────────────────────────────────────
 // 3.1 精简:旧的派生索引 _search-index-v1.json(头尾分段读正文、每会话 8K 单元、读写缓存与增量刷新)自全文索引
-// (13ap/13as)接管后零生产调用,整段删除。旧文件名仍由 01x 迁移编解码认得 —— 存量文件在开/关加密的迁移里照常处理;
+// (13ap/13as)接管后零生产调用,整段删除。存量文件留在原处,没有人再读;
 // 本版不再写它、也不再读它。这里只留两样仍在用的:查询最短长度,与全文索引共用的「噪声行」判据。
 const SESSION_SEARCH_MIN_QUERY = 2;
 
@@ -686,7 +686,7 @@ async function buildMissionCard(head, runs, opts = {}) {
       result: (mm.result && typeof mm.result === 'object') ? { status: mm.result.status || '', finishedAt: mm.result.finishedAt || '' } : null,
     },
     pending: await missionPendingCounts(head.id, runs, opts.interventions),
-    runCount: (runs || []).length,
+    runCount: (runs || []).length + (runs?.sealed?.length || 0),   // 读不出的密文运行也算跑过
     lastRun: lastRun ? missionRunDigest(lastRun, !opts.persistent) : null,
     // Latest persisted run plus every live run: a healthy newer run cannot hide an older live fault.
     healthRuns: missionHealthRuns(head.id, runs, !opts.persistent),

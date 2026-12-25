@@ -33,10 +33,10 @@ jobs:
       # Fail early on the real Windows credential IPC path before the long serial suite.
       - name: Windows credential IPC smoke
         working-directory: ${{ github.workspace }}
-        run: node dev-harness/external-bot-credentials.e2e.js
+        run: node dev-harness/credential-vault.e2e.js
       # 第46波46a: unit 快通道(node:test,秒级)—— run-all 内也会跑,此处单独一步求最早反馈。
-      # The runner's own TEMP is an 8.3 short name (RUNNER~1). Work data refuses directories whose name is
-      # not their real path, so tests that build fixtures under TEMP need the long one. release-dryrun keeps
+      # The runner's own TEMP is an 8.3 short name (RUNNER~1). Moving and locking of the data folder compare real
+      # paths, so tests that build fixtures under TEMP need the long one. release-dryrun keeps
       # the short TEMP on purpose: there the packaged program itself has to start with it.
       - name: Unit tests (node --test)
         working-directory: ${{ github.workspace }}

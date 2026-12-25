@@ -15,7 +15,7 @@ const harness = path.resolve(__dirname, '..');
 const archivedPath = 'dev-harness/semantic/reference-egress.cjs';
 const archivedSha256 = '23c452f79d977ab4f51e082caa98449a5701d21ff9d1d5631b54034181377b86';
 const fixtures = [
-  'free-port.js', 'observation-messages.e2e.js', 'observation-query.e2e.js', 'observation-full-restore.e2e.js',
+  'free-port.js', 'observation-messages.e2e.js', 'observation-query.e2e.js',
   'semantic/sr6-projected-references.cjs', 'semantic/sr6-compaction-egress.cjs', 'unit/observation-ref-vault-persistence.test.js',
   ...['fake-openai-provider.js','self-isolate-home.js','fixture-home.js','source-slice.js','release-checks.js','kill-own-tree.js',
     'harness.js','privacy-test-fixture.js','observation-ref-vault-fixture.cjs'].map(name => 'lib/' + name)
@@ -35,9 +35,6 @@ const stage = path.join(sandbox, 'dev-harness');
 const record = {schema:1, startedAt:new Date().toISOString(), node:process.version,
   serverSha256:fileHash(path.join(pkg,'app/server.js')), nodeSha256:fileHash(node),
   osRelease:os.release(), archivedProviderFixtureSha256:archivedSha256, inputs:{}, outputs};
-const restoreFlags = ['masterPreserved','instancePreserved','vaultMasterAndInstancePreserved','ownerProofBytesPreserved',
-  'freshProcessQueryAndRead','preBackupMessageRefFreshProcessProtectedRead','restoredReferenceRejectsCrossSessionRewindSourceChange',
-  'originalRefReadAfterRestoringOriginalMessage','secondRestartQueryAndRead'];
 function checkedOutput(name,text) {
   if(name==='observations'||name==='messages'){
     const expected=name==='observations'?['real compaction emits only sealed snapshot references','existing legacy rawRef remains readable without repeating its digest',
@@ -57,10 +54,7 @@ function checkedOutput(name,text) {
   if(name.startsWith('provider-'))return value.shape===name.slice(9) && value.sourceBindings?.['server.js']===record.serverSha256 &&
     value.transport?.status===200 && value.providerCalls===(name==='provider-message-query'?3:2) &&
     value.checks?.length>=12 && value.checks.every(check=>check.passed===true);
-  return restoreFlags.every(flag=>value[flag]===true) && value.observedRejections?.sourceRewrite==='observation_recall.source_changed' &&
-    value.observedRejections?.crossSession==='observation_recall.invalid_ref' && value.observedRejections?.rewind==='observation_recall.source_unavailable' &&
-    (name==='native-restore'?value.protector==='Windows DPAPI CurrentUser'&&value.serverSha256===record.serverSha256&&value.nodeSha256===record.nodeSha256:
-      name==='synthetic-restore'&&value.protectorChanged===true&&value.oldProtectorRefused===true);
+  return false;
 }
 function run(name, args, { native = false, json = false, provider = false } = {}) {
   const env = releaseEnvironment(path.join(sandbox, 'profiles', name), path.join(sandbox, 'data', name));
@@ -100,11 +94,9 @@ try {
   run('observations',[path.join(stage,'observation-query.e2e.js')]);
   run('messages',[path.join(stage,'observation-messages.e2e.js')]);
   run('vault',['--test','--test-reporter=tap',path.join(stage,'unit/observation-ref-vault-persistence.test.js')]);
-  run('synthetic-restore',[path.join(stage,'observation-full-restore.e2e.js')],{json:true});
-  run('native-restore',[path.join(stage,'observation-full-restore.e2e.js')],{json:true,native:true});
   assert.equal(fileHash(path.join(pkg,'app/server.js')), record.serverSha256);
   assert.equal(fileHash(node), record.nodeSha256);
-  record.passed = outputs.length === 11 && outputs.every(row => row.passed);
+  record.passed = outputs.length === 9 && outputs.every(row => row.passed);
   if (!record.passed) process.exitCode = 1;
 } finally {
   record.finishedAt = new Date().toISOString();

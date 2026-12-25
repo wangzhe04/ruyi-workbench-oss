@@ -40,9 +40,9 @@ One request takes up to 100 lines, 20,000 characters and 20 minutes of sound. Ta
 
 The files are beside the data folder of the workbench in `<data folder>-components/voice/studio/jobs/<job>/out/`, by default `.ruyi-workbench-components` in your user folder. Ask Ruyi to copy them into your project. A voice belongs to the project it was made for: threads of other projects can neither read nor find it with the file tools. Commands follow their own permission. Old jobs are not deleted by themselves. The storage page shows how much they use. Delete their folders when you no longer need them; a minute of sound takes about 11 MB.
 
-The text of your lines is in these folders, and it is not encrypted. Ruyi therefore does not offer the local voice while work-data encryption or privacy protection is on. The settings page says why, and it comes back when you turn them off.
+The text of your lines is in these folders, and it is not encrypted. Ruyi therefore does not offer the local voice while privacy protection is on. The settings page says why, and it comes back when you turn it off.
 
-Voices that are finished stay yours. After you switch the component off, turn on privacy protection or rename the project folder, the thread that made them can still play and copy them. A new thread in the renamed folder does not know old voices. Use "Open folder" in the row "Local voice" under Settings → Tools & integrations → Add-on components then; the storage page has the same button. With work-data encryption on, Ruyi cannot read its records of finished work, so use the button, too.
+Voices that are finished stay yours. After you switch the component off, turn on privacy protection or rename the project folder, the thread that made them can still play and copy them. A new thread in the renamed folder does not know old voices. Use "Open folder" in the row "Local voice" under Settings → Tools & integrations → Add-on components then; the storage page has the same button.
 
 The word times come from the speech engine. Words after a pause are corrected by the actual sound. Every result carries a `word_times` check that says how far the sound and the times are apart if they do not match.
 

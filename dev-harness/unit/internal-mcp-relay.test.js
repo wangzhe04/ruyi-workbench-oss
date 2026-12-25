@@ -267,9 +267,9 @@ test('new paid work of a command-line engine in smart auto is put to the user, a
  }
  const free=start('auto');await free.request(free.g.token,rpc('file_read',{path:'x'}));assert.equal(free.state.calls.length,1);
 });
-test('default stdio dispatch leaves consumer and read-only memory transports independent and never starts a disk owner',async()=>{
- for(const [argv,env,want]of [[['--memory-read-only'],{},'memory'],[[],{RUYI_MCP_CONSUMER_TOKEN:'consumer'},'consumer'],[[],{},'internal']]){
-  const calls=[];const start=vm.runInNewContext(functionBlock(read('13-http-router.js'),'startMcp')+'\nstartMcp',{process:{argv,env},MemoryCliHooks:{startRelay:()=>calls.push('memory')},PrivacyCore:{configHooks:{startConsumerMcp:()=>calls.push('consumer')}},InternalMcpHooks:{startRelay:()=>calls.push('internal')},ensureDirs:()=>{throw Error('disk owner must not start');}});await start();assert.deepEqual(calls,[want]);
+test('default stdio dispatch leaves the consumer transport independent and never starts a disk owner',async()=>{
+ for(const [argv,env,want]of [[[],{RUYI_MCP_CONSUMER_TOKEN:'consumer'},'consumer'],[[],{},'internal']]){
+  const calls=[];const start=vm.runInNewContext(functionBlock(read('13-http-router.js'),'startMcp')+'\nstartMcp',{process:{argv,env},PrivacyCore:{configHooks:{startConsumerMcp:()=>calls.push('consumer')}},InternalMcpHooks:{startRelay:()=>calls.push('internal')},ensureDirs:()=>{throw Error('disk owner must not start');}});await start();assert.deepEqual(calls,[want]);
  }
 });
 
@@ -444,9 +444,6 @@ test('real Kimi environment merge keeps its own capability but fixed blanks shie
  for(const name of ['external','desktop']){const childEnv={...mainEnv,...generated.mcpServers[name].env};assert.equal(childEnv.RUYI_INTERNAL_MCP_CAP,'');assert.equal(childEnv.RUYI_INTERNAL_MCP_PORT,'');assert.equal(childEnv.WCW_TOKEN,'');}
  assert.equal(generated.mcpServers.external.env.USER_EXTERNAL_SECRET,'keep');
  const spawnEnv=vm.runInContext(functionBlock(original('04-permission-runtime.js'),'bridgedServerSpawnEnv')+'\nbridgedServerSpawnEnv',f.context);assert.equal(spawnEnv(mainEnv,{USER_EXTERNAL_SECRET:'keep'}).RUYI_INTERNAL_MCP_CAP,undefined);
- f.context.paths.generated='C:/base/generated';
- const memory=vm.runInContext(constBlock(read('13ad-memory-cli-relay.js'),'MemoryCliRelay')+'\nMemoryCliRelay',Object.assign(f.context,{fsp:{mkdir:async()=>{}},atomicWriteJson:async()=>{}}));const restricted=await memory.create({session:f.state.session,executionOwner:f.owner,config:f.state.config});
- assert.equal({...mainEnv,...restricted.definition.env}.RUYI_INTERNAL_MCP_CAP,'');assert.equal(restricted.definition.env.RUYI_INTERNAL_MCP_PORT,'');
  const transport=transportFixture(()=>{});await transport.relay.startRelay();assert.equal(transport.proc.env.RUYI_INTERNAL_MCP_CAP,undefined);assert.equal(transport.proc.env.RUYI_INTERNAL_MCP_PORT,undefined);
 });
 

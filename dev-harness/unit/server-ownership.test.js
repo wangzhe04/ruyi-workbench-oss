@@ -56,29 +56,6 @@ test('unknown legacy runtime blocks without modifying files and releases the acq
   await lease.release();
 });
 
-test('private Windows preserved acquisition still applies the legacy PID gate', {skip:process.platform!=='win32'}, async () => {
-  const dir = path.join(root, 'preserved-runtime');
-  fs.mkdirSync(dir);
-  const file = path.join(dir, 'runtime.json');
-  fs.writeFileSync(file, '{"port":1}'); // the ordinary reader would refuse this one
-  const saved = ownership.Hooks.readLegacyRuntimePreserved;
-  const reads = [];
-  try {
-    ownership.Hooks.readLegacyRuntimePreserved = async selected => {
-      reads.push(selected);
-      return JSON.stringify({pid:process.pid});
-    };
-    const lease = await ownership.acquire([dir],{preserveRuntime:true});
-    try {
-      assert.equal(ownership.owns(lease,await ownership.canonicalRoot(dir)),true);
-      assert.deepEqual(reads,[path.join(await ownership.canonicalRoot(dir),'runtime.json')]);
-    } finally { await lease.release(); }
-    await assert.rejects(ownership.acquire([dir]),{code:'DATA_ROOT_OWNER_UNKNOWN'});
-    ownership.Hooks.readLegacyRuntimePreserved = async () => undefined; // no text is a failed read, not an empty record
-    await assert.rejects(ownership.acquire([dir],{preserveRuntime:true}),{code:'DATA_ROOT_OWNER_UNKNOWN'});
-  } finally { ownership.Hooks.readLegacyRuntimePreserved = saved; }
-});
-
 // 155 §4.3-5: "already in use" right after closing. The old server has stopped answering but still winds down, or Windows
 // has reported it gone before it closed its handles. Neither is a second instance.
 const net = require('node:net'), cp = require('node:child_process');
@@ -128,15 +105,16 @@ test('a start waits for the one that closes before it looks for an unfinished mo
   {
     const events = [], context = { dataRoot: () => 'D', console, DesktopLifetimeHooks: { connect: async () => events.push('connect') }, DataBackupHooks: { finishAtStart: async () => events.push('finish') },
       ServerOwnership: { waitForClosing: async roots => { events.push('wait ' + roots); } },
-      preflightWorkDataBoot: async () => events.push('preflight'), startWorkbenchServe: async () => events.push('serve') };
-    await require('node:vm').runInNewContext(functionBlock(source, 'serveWithWorkDataBootRecovery') + '\nserveWithWorkDataBootRecovery', context)({});
-    assert.deepEqual(events, ['connect', 'wait D', 'finish', 'preflight', 'serve']);
+      startWorkbenchServe: async () => events.push('serve') }, start = () => require('node:vm').runInNewContext(functionBlock(source, 'serveFromCommandLine') + '\nserveFromCommandLine', context)({});
+    await start(); assert.deepEqual(events, ['connect', 'wait D', 'finish', 'serve']);
+    // The window that started this process is gone: nothing about the data is touched.
+    events.length = 0; context.DesktopLifetimeHooks.connect = async () => { throw Error('channel closed'); }; await assert.rejects(start(), /channel closed/); assert.deepEqual(events, []);
   }
   const dir = path.join(root, 'first'); fs.mkdirSync(dir); const held = net.createServer(socket => { socket.on('error', () => {}); socket.end('closing'); });
   await hold(held, dir); setTimeout(() => held.close(), 700);
   const from = Date.now(); assert.equal(await ownership.waitForClosing([dir]), undefined); assert.ok(Date.now() - from >= 600); await (await ownership.acquire([dir])).release();
   const lease = await ownership.acquire([dir]); try { const at = Date.now(); await ownership.waitForClosing([dir]); assert.ok(Date.now() - at < 900, 'one that does not close is not waited for, and refused by the start itself'); } finally { await lease.release(); }
-  for (const name of ['13-http-router', '13au-work-data-runtime-host']) assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src', name + '.js'), 'utf8'), /leavingMs|waitForClosing/, 'only there');
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src/13-http-router.js'), 'utf8'), /leavingMs|waitForClosing/, 'only there');
 });
 // A start knows the place of the data from the moment it was loaded. If the one that closes moves the data, that is out of date.
 test('one that moves the data, or has moved it, never says that it closes; a start that waited lets the other handles close too', async () => {

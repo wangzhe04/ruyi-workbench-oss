@@ -238,7 +238,7 @@ function workbenchLogStream() {
   return logStream;
 }
 function logEvent(record) {
-  if (auditLogContext.getStore()) return;
+  if (dataRootLeftAlone || auditLogContext.getStore()) return;
   try {
     const day = nowIso().slice(0, 10), line = `${JSON.stringify({ ts: nowIso(), ...record })}\n`;
     auditLogSubmitted++; workbenchLogStream().write({ day, line });
@@ -734,7 +734,7 @@ function killChildTree(pid) {
       || typeof DesktopLifetimeHooks === 'undefined' || typeof DesktopLifetimeHooks.environment !== 'function')
       throw Error('desktop_lifetime.helper_unavailable');
     const child = cp.spawn(programToStart('powershell.exe'), ownTreeKillCommand(pid), {
-      windowsHide: true, stdio: 'ignore', env: DesktopLifetimeHooks.environment(process.env, null),
+      windowsHide: true, stdio: 'ignore', env: DesktopLifetimeHooks.environment(process.env),
     });
     WorkDataMaintenanceHooks.trackChild(child);
     child.on('error', () => { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } });
@@ -1020,7 +1020,7 @@ function connectorQuestions(client, { session, config, owner, attended, signal, 
     } finally { if (signal?.aborted) clearPendingQuestions(session.id, 'stopped'); }
   };
   return (requests, note) => meanwhile(() => QuestionForm.respond(requests, {
-    note, ask, fields: count => (fields += count),
+    note, ask, local: !client.url || QuestionForm.onThisComputer(client.url), fields: count => (fields += count),
     recognize: async words => PrivacyGateway.recognize(session.id, await readConfig(), words),
     open: async address => (await open(address)).ok === true,
   }));
@@ -1282,21 +1282,25 @@ function mcpEventReader(onEvent, { max = Infinity, broken = null } = {}) {
     end() { if (rest) line(rest.endsWith('\r') ? rest.slice(0, -1) : rest); rest = ''; line(''); },
   };
 }
-// New way: the stream belongs to one request. The answer is taken as soon as it is there, whatever the server does with the
-// connection afterwards. done(messages, tooLarge) is called once.
+// The stream that answers one request over HTTP, in both ways. The answer is taken as soon as it is there, whatever the server does
+// with the connection afterwards: some leave it open, and a call must not wait for that. The first done(messages, tooLarge) counts.
+// An error without a number is the answer in the new way (refused before our number was read). In the old way it is kept, and it
+// is what we got only if nothing else comes.
 const MCP_REMOTE_ANSWER_MAX = 8 * 1024 * 1024;
-function mcpReadAnswer(client, res, id, done) {
+function mcpReadAnswer(client, res, { id, stateless }, done) {
   let size = 0;
+  const nobodys = [];
   const reader = mcpEventReader((name, data) => {
     size = 0;
     const message = safeJsonParse(data, null);
     if (!message || typeof message !== 'object') return;
     if (message.method != null) { if (message.id == null) ManagedMcp.notify(client, message.method, message.params); return; }
-    if (message.id === id || message.id == null && message.error) done([message]);
+    if (message.id === id || stateless && message.id == null && message.error) done([...nobodys, message]);
+    else if (message.id == null && message.error) nobodys[0] = message;
   });
   res.setEncoding('utf8');
   res.on('data', chunk => { size += chunk.length; reader.push(chunk); if (size > MCP_REMOTE_ANSWER_MAX) done([], true); });
-  res.on('end', () => { reader.end(); done([]); });
+  res.on('end', () => { reader.end(); done(nobodys); });
 }
 // One call of a tool, for both clients. A server of the new way may want something from the user first, or only be asked again a
 // moment later. Then the same call goes again with the answers and with its state, which nobody reads or changes. Every round
@@ -1616,7 +1620,7 @@ const ManagedMcp = (() => {
 
 
 const MCP_RETIRE_LIMIT_MS = 600000;
-const MCP_CALL_LIMIT_MS = 1800000;   // new way: progress keeps a call alive, but not for ever
+const MCP_CALL_LIMIT_MS = 1800000;   // over HTTP: progress keeps a call alive, but not for ever
 // A connector names a program that is not there: said in plain words, with the way out. The same when one of a work folder was passed
 // over and the program that ran instead (file) did not answer: it may lack the packages of this connector.
 function missingConnectorProgram(name, at) {
@@ -2004,19 +2008,19 @@ class McpHttpClient {
     this._pending.clear();
   }
 
-  _baseHeaders(extra, own) {
+  _baseHeaders(extra, stateless) {
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json, text/event-stream',
-      ...(this._sessionId && !own ? { 'Mcp-Session-Id': this._sessionId } : {}),
+      ...(this._sessionId && !stateless ? { 'Mcp-Session-Id': this._sessionId } : {}),
       ...this.headers,
       ...(extra || {}),
     };
   }
 
   // One HTTP request. Returns { status, headers, body, tooLarge } (body = Buffer, capped at 8MB). Never throws.
-  // options.own = { id, limitMs }: the connection belongs to this one request (new way). An event stream then gives { messages }
-  // as soon as the answer is there. timeoutMs counts from the last byte, so that progress keeps a call alive, limitMs from the start.
+  // options.own = { id, limitMs, stateless }: a request that gets an answer. An event stream then gives { messages } as soon as the
+  // answer is there. timeoutMs counts from the last byte, so that progress keeps a call alive, limitMs from the start.
   _request(method, urlStr, payload, timeoutMs, extraHeaders, options = {}) {
     return new Promise(resolve => {
       let u; try { u = new URL(urlStr); } catch { return resolve({ error: 'bad url: ' + urlStr }); }
@@ -2026,7 +2030,7 @@ class McpHttpClient {
       let settled = false;
       let abortHandler = null;
       let why = '';   // 'timeout' / 'abort':这次失败是我们自己的超时 / 用户中断(不是对端的错误),随 error 一起交出去
-      let limit = null;
+      let limit = null, hangUp = null;
       const finish = value => {
         if (settled) return;
         settled = true;
@@ -2037,12 +2041,13 @@ class McpHttpClient {
       try { if (options.managedAssert) options.managedAssert(); } catch (error) { finish({ error: error.code || 'privacy.mcp_dispatch_changed' }); return; }
       const req = lib.request(u, {
         method,
-        headers: { ...this._baseHeaders(extraHeaders, own), ...(bodyBuf ? { 'Content-Length': bodyBuf.length } : {}) },
+        headers: { ...this._baseHeaders(extraHeaders, own?.stateless), ...(bodyBuf ? { 'Content-Length': bodyBuf.length } : {}) },
         timeout: Math.max(1000, timeoutMs || 10000),
       }, res => {
         res.on('error', e => finish({ error: (e && e.message) || String(e) }));
         if (own && String(res.headers['content-type']).includes('text/event-stream')) {
-          mcpReadAnswer(this, res, own.id, (messages, tooLarge) => { finish({ status: res.statusCode, headers: res.headers, messages, tooLarge }); req.destroy(); });
+          // The server gets a second to end the stream itself, so that the connection can serve the next call. In the new way closing it is part of the protocol.
+          mcpReadAnswer(this, res, own, (messages, tooLarge) => { finish({ status: res.statusCode, headers: res.headers, messages, tooLarge }); if (own.stateless || tooLarge) req.destroy(); else hangUp ||= setTimeout(() => req.destroy(), 1000).unref(); });
           return;
         }
         const chunks = [];
@@ -2083,7 +2088,7 @@ class McpHttpClient {
     const id = this._nextId++, wire = options.wire || this.wire, numbered = this._sessionId;
     const tool = method === 'tools/call' ? this.tools.find(t => t?.name === params?.name) : null;
     const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: wire.params(params, Boolean(options.ask)) }, timeoutMs, wire.headers(method, params, tool),
-      wire.stateless ? { ...options, own: { id, limitMs: method === 'tools/call' ? Math.max(timeoutMs, MCP_CALL_LIMIT_MS) : timeoutMs } } : options);
+      { ...options, own: { id, stateless: wire.stateless, limitMs: method === 'tools/call' ? Math.max(timeoutMs, MCP_CALL_LIMIT_MS) : timeoutMs } });
     if (resp.error) {
       // 49c 对抗验证修(第50波):_rpcHttp 超时也发 notifications/cancelled(与 _rpcSse/stdio _rpc 一致--
       //   对端若实现协作式取消可收手,不留无主处理)。连接可能已断,_notify 静默失败 best-effort。
@@ -2557,7 +2562,7 @@ function sanitizeToolboxComponent(raw, fileId) {
 // <安装目录>/components/<id>/component.json,和登记文件同一种格式、同一套校验,进同一张清单,也用同一个 toolbox.disabled 停用。
 // 只有四处不同:command 写 "node" = 工作台自带的 Node;没写 cwd = 组件自己的文件夹;platforms 限定系统;
 // hyperlink.studio 写相对名字 = 组件的作品文件夹下面(componentWorkDir)。用户主目录里不登记任何东西。
-// rules.storesText:它把用户的文字(例如台词)明文存盘(没声明也这样算),所以工作数据加密或隐私保护开着时不提供(componentWithheld)。
+// rules.storesText:它把用户的文字(例如台词)明文存盘(没声明也这样算),所以隐私保护开着时不提供(componentWithheld)。
 // 用户登记了同一个 id 的组件时用用户那份。RUYI_BUNDLED_COMPONENTS:'0' = 不带,绝对路径 = 换一个文件夹(测试)。
 function bundledComponentsDir() {
   const override = String(process.env.RUYI_BUNDLED_COMPONENTS || '').trim();
@@ -2566,8 +2571,8 @@ function bundledComponentsDir() {
   // (单测、脚本)不替别人起程序。
   return override === '0' || require.main !== module ? '' : path.join(externalRoot(), 'components');
 }
-// 作品放在数据目录【旁边】的 <数据目录>-components/<id>/:加密迁移、导出、恢复会整读数据目录且有大小上限,一段长配音就能把它们卡住。
-// 按 dataRoot()(稳定的根)算,不随加密代际变。文件工具当应用内部数据拦,只放行本项目自己做出来的结果(03 guardFileToolPath)。
+// 作品放在数据目录【旁边】的 <数据目录>-components/<id>/:它们可以很大,与聊天、设置分开放;备份会把两个文件夹一起带上(13bl)。
+// 按 dataRoot()(稳定的根)算,不随 .work-data 里用着哪一代数据变。文件工具当应用内部数据拦,只放行本项目自己做出来的结果(03 guardFileToolPath)。
 function componentWorkRoot() { return path.resolve(dataRoot()) + '-components'; }
 function componentWorkDir(id) { return path.join(componentWorkRoot(), id); }
 // 版本对不上的先不接:等用起来才失败,不如现在就说清先更新哪一个(statusView 的 update,设置页照着写成一句话)。
@@ -2593,7 +2598,6 @@ function toolboxMcpEntry(c) {
 function componentWithheld(component, config) {
   if (componentUpdate(component)) return 'version';
   if (!component.bundled || !component.rules.storesText || !config) return '';
-  if (config.workDataEncryptionV1) return 'encryption';
   if (config.privacyModeV1 && config.privacyModeV1 !== 'off') return 'privacy';
   // 声明没通过 = 没有作品记录,也就分不清一段配音属于哪个项目:不提供。数据目录是盘符根时,旁边没有地方放作品。
   return RuyiHyperLink.takesPart(component) ? '' : path.parse(path.resolve(dataRoot())).root === path.resolve(dataRoot()) ? 'place' : 'declaration';
@@ -2669,7 +2673,7 @@ function enabledToolboxComponents(config) {
   const disabled = new Set(Array.isArray(tb.disabled) ? tb.disabled : []);
   return scanToolboxComponents().filter(c => !disabled.has(c.id) && !componentWithheld(c, config));
 }
-// 不再提供的组件(停用、关掉自动发现、加密或隐私保护打开)连进程一起收:工具从清单里消失不等于程序结束了。
+// 不再提供的组件(停用、关掉自动发现、隐私保护打开)连进程一起收:工具从清单里消失不等于程序结束了。
 function dropStrayToolboxClients(config) {
   const running = [...new Set([...mcpClients.keys(), ...mcpStartingClients.keys()])].filter(id => id.startsWith('toolbox-'));
   if (!running.length) return;
@@ -3159,7 +3163,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   invalidateMcpRuntime(wantId); // 杀活客户端 / 清失败冷却:停用后不再重连,启用后可立即重测
   await generateMcpConfig().catch(() => {}); // 与 import 路径一致:启用集变化后再生成 .mcp.json
   const claudeKeeps = await claudeKeepsConnector(next, wantId).catch(() => '');
-  void syncMcpServersToClaude(next).catch(() => {});   // Claude Code 自己的设置里那一条跟着走:只动如意写过去的
+  void connectorsToClis(next);   // 各家 CLI 自己的设置里那一条跟着走:只动如意写过去的
   const shadowKind = op === 'remove' ? 'remove' : (op === 'set-enabled' && !on ? 'disable' : '');
   const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind]
     : lost.length ? `这些值没有了,连接器可能连不上:${lost.join('、')}。换了启动命令、参数、工作目录或地址时,原来的密钥不会跟着换过去,换了程序连参数也不带过去;送来的 env、headers 里没写的键也会去掉。请告诉用户要重新填写哪几项。` : null;
@@ -3292,7 +3296,7 @@ async function getMcpClient(entry) {
   if (mcpClientPending.has(entry.id)) return mcpClientPending.get(entry.id);
   const gen = (mcpClientGen.get(entry.id) || 0);
   const p = (async () => {
-    // 组件可能在这一轮开始之后被停用(或打开了加密/隐私保护),而这一轮还拿着旧配置:起新进程之前按【现在】的配置再认一次。
+    // 组件可能在这一轮开始之后被停用(或打开了隐私保护),而这一轮还拿着旧配置:起新进程之前按【现在】的配置再认一次。
     if (entry._toolbox && !resolveExternalMcpServers(await readConfig()).some(e => e.id === entry.id)) return null;
     const client = (entry.transport === 'sse' || entry.transport === 'http') ? new McpHttpClient(entry) : new McpStdioClient(entry);
     if (entry._toolbox) client.hyperlink = RuyiHyperLink.speaks(entry.id);

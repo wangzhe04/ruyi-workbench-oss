@@ -353,6 +353,29 @@ test('[D] 删掉的线程不算命中:两组都不列,总数减去它,「行还�
   assert.deepEqual([last.total, S.wordsNotice({ query: 'abc', results: hits(['B']), total: 1, ...done }, last.words.length)], [0, { key: 'session.searchWordsNone' }]);
 });
 
+test('[D] 删掉的线程也不算「没读完」:服务端点名的减去它,别的照旧算;连同两段拼起来的一轮和超时留下的那一份', async () => {
+  const S = await loadState(), { railSearchFilter } = await import(pathToFileURL(path.join(publicRoot, 'js/rail-search.js')).href), pending = (n, more = {}) => ({ complete: false, sessions: 9, indexedSessions: 9 - n, pendingSessions: n, ...more });
+  const says = (state, ...gone) => { const filter = railSearchFilter('abc', { ...state, loading: false }, [], () => new Set(gone)); return [filter.sections.words.length, S.wordsNotice(filter.state, 0, filter.gone).key.replace('session.searchWords', ''), S.wordsNotice(filter.state, 0, filter.gone).params?.count]; };
+  const answer = (ids, coverage, more = {}) => ({ ok: true, results: hits(ids), total: ids.length, coverage, ...more });
+  const fresh = S.nextSessionSearchState(null, answer(['New'], pending(1), { waiting: ['New'] }), 'abc');
+  assert.deepEqual(says(fresh, 'New'), [0, 'None', undefined], '标题命中、正文还没读的那一条删掉了:不剩没读完的'); assert.deepEqual(says(fresh, 'Else'), [1, 'NoneYet', 1]);
+  const two = S.nextSessionSearchState(null, answer(['New'], pending(2), { waiting: ['New', 'Other'] }), 'abc'); assert.deepEqual(says(two, 'New'), [0, 'NoneYet', 1], '另一条真的没读');
+  // 刚写过、留在原处等重读的那一行;正在运行、没有搜的那一条。
+  const kept = S.nextSessionSearchState(S.nextSessionSearchState(null, answer(['A'], pending(0)), 'abc'), answer([], pending(1), { rereading: ['A'], waiting: ['A'] }), 'abc'); assert.deepEqual(says(kept, 'A'), [0, 'None', undefined]);
+  assert.deepEqual(says(S.nextSessionSearchState(null, answer([], pending(0), { skippedActive: 1, rereading: ['Run'], waiting: ['Run'] }), 'abc'), 'Run'), [0, 'None', undefined]);
+  // 太长、只读了一部分的:在哪一段里遇到都记着。它删掉以后就不算了;别的一段里等着的不拿来抵。
+  const first = S.nextSessionSearchState(null, answer([], pending(1, { unsearchedSessions: 4, cutShort: 1 }), { next: PLACE, cut: 'Long', waiting: ['Soon'] }), 'abc'), round = S.nextSessionSearchState(first, answer([], pending(0)), 'abc', { from: PLACE });
+  assert.deepEqual([says(round), says(round, 'Long'), says(round, 'Soon')], [[0, 'NoneYet', 1], [0, 'None', undefined], [0, 'NoneYet', 1]]);
+  const slow = S.nextSessionSearchState(fresh, { ok: true, results: [], reason: 'deadline', coverage: { phase: 'timeout' } }, 'abc'); assert.equal(S.wordsNotice({ ...slow, timedOut: false }, 0, new Set(['New'])).key, 'session.searchWordsNone', '超时留下的是上一份的数,名单也是上一份的');
+  assert.equal(S.wordsNotice({ ...S.failedSessionSearchState(fresh, 'abc', { status: 500 }), failed: false, canResume: false }, 0, new Set(['New'])).key, 'session.searchWordsNone');
+  // 数和名单一起留、一起换:正在运行的那条删掉了,不许拿它去抵另一条真的没读的。
+  const both = S.nextSessionSearchState(null, answer(['A'], pending(1), { skippedActive: 1, waiting: ['Run', 'P'] }), 'abc'), moved = { ok: true, results: [], partial: true, reason: 'index_changed', coverage: { phase: 'pending' } };
+  for (const [name, state] of [['顶掉', S.nextSessionSearchState(both, moved, 'abc')], ['超时', { ...S.nextSessionSearchState(both, { ok: true, results: [], reason: 'deadline', coverage: { phase: 'timeout' } }, 'abc'), timedOut: false }], ['出错', { ...S.failedSessionSearchState(both, 'abc', { status: 500 }), failed: false, canResume: false }]])
+    assert.deepEqual([says(state, 'A', 'Run'), says(state, 'A', 'Run', 'P')], [[0, 'NoneYet', 1], [0, 'None', undefined]], name);
+  // 最后一步没来得及做完:服务端没有给数,点了名要留行的那些不拿来抵。
+  assert.deepEqual(says(S.nextSessionSearchState(null, { ok: true, results: [], partial: true, coverage: { phase: 'idle', pendingSessions: null, complete: false }, skippedActive: 1, rereading: ['S'] }, 'abc'), 'S'), [0, 'NoneYet', 1]);
+});
+
 test('[D] 命中的行按 id 补取一次:没回来的那条是删掉了;没取到(断网)不等于没有,隔一会儿再取', async () => {
   const { createHitRows, railSearchFilter } = await import(pathToFileURL(path.join(publicRoot, 'js/rail-search.js')).href), asked = [], answers = [];
   let clock = 0, painted = 0, held = ['A'], timers = [];

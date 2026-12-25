@@ -15,11 +15,19 @@ async function setup(t, options = {}) {
   f.context.turnSettlers.clear();   // no turn is running: with one the preparation gets a slice every three seconds
   const model = installModel(f, options.model);
   const say = (id, content, head = {}, more = {}) => f.put(id, [{ id: 'm', role: 'user', content, ...more }], { head: { title: id, kind: 'mission', cwd: f.directory, ...head } });
-  const related = (query = 'a completely different question', limit = 5, filter = null, more = {}) => f.ui(query, filter, () => f.hooks.related(query, limit, more));
-  // Everything read and prepared, as after some quiet minutes.
-  const ready = async () => { for (let n = 0; n < 150; n++) { const value = await f.ui('zzzz'), near = await related(); if (value.coverage.pendingSessions === 0 && near.count && near.count.prepared === near.count.sessions) return near; await sleep(200); } throw Error('never prepared: ' + JSON.stringify(await related())); };
+  // A question has a few seconds for comparing and showing. Nothing here is about that limit, so the clock stands still while one is asked,
+  // unless a test has put in a clock of its own.
+  const clock = f.context.Date ||= Date; let asking = 0, stopped = false;
+  const related = async (query = 'a completely different question', limit = 5, filter = null, more = {}) => {
+    if (!asking++ && f.context.Date === clock) { f.stopClock(); stopped = true; }
+    try { return await f.ui(query, filter, () => f.hooks.related(query, limit, more)); } finally { if (!--asking && stopped) { f.context.Date = clock; stopped = false; } }
+  };
+  // Everything read and prepared, as after some quiet minutes. Preparation steps aside for every question, so it is watched and not
+  // asked all the time: on a full computer the questions of the test would never let it have its turn.
+  const idle = () => vm.runInContext('sessionFullTextOwner.backgroundStatus().state', f.context) === 'idle', rests = async () => { for (let n = 0; n < 1000; n++) { await sleep(20); if (idle()) return; } };
+  const ready = async () => { for (let n = 0; n < 150; n++) { const value = await f.ui('zzzz'), near = await related(); if (value.coverage.pendingSessions === 0 && near.count && near.count.prepared === near.count.sessions) return near; await rests(); } throw Error('never prepared: ' + JSON.stringify(await related())); };
   const ids = value => Array.from(value.results, row => row.id);
-  return { f, model, say, related, ready, ids };
+  return { f, model, say, related, ready, idle, ids };
 }
 const vectorFile = (f, id) => path.join(f.sessions, '_fulltext-index-v1', id, 'vectors.json');
 
@@ -145,6 +153,16 @@ test('a conversation whose text could not be read yet does not count as prepared
   assert.deepEqual(ids(value).sort(), ['Big', 'Small']); assert.ok(fs.existsSync(vectorFile(f, 'Big')));
 });
 
+test('and it is prepared although nobody names it and nothing in the library changes, however often that failed before', async t => {
+  const f0 = { failing: true }, { f, say, related, idle, ids } = await setup(t, { before: f => { const make = f.context.createSessionFullTextSource; f.context.createSessionFullTextSource = () => { const source = make(); return { ...source, scan: async (id, visit, options) => { if (id === 'Big' && f0.failing) throw Object.assign(Error('busy disk'), { code: 'EBUSY' }); return source.scan(id, visit, options); } }; }; } });
+  await say('Small', 'near one'); await say('Big', 'near two, a very large conversation'); const later = f.stopClock();
+  let value; for (let n = 0; n < 1500; n++) { value = await related(); await sleep(40); if (value.count?.prepared === 1 && idle()) break; later(6000); }     // idle: it has given up
+  assert.ok(idle()); assert.deepEqual(ids(value), ['Small']); assert.equal(value.count.prepared, 1);
+  f0.failing = false; later(20 * 60e3);     // by then the text, too, is tried again
+  for (let n = 0; n < 1500; n++) { value = await related(); if (value.count?.prepared === 2) break; await sleep(60); }
+  assert.deepEqual(ids(value).sort(), ['Big', 'Small']);
+});
+
 test('what is near and contains the words is said to stand above', async t => {
   const { say, related, ready, ids } = await setup(t); await say('Far', 'weather'); await say('Lamp', 'near: the green lamp is here'); await ready();
   const lamp = await related('green lamp'); assert.equal(lamp.state, 'ready'); assert.deepEqual(ids(lamp), []); assert.equal(lamp.count.above, 1);
@@ -170,12 +188,12 @@ test('the numbers do not stay in memory after ten quiet minutes, whoever loaded 
   let go; hold = new Promise(resolve => { go = resolve; }); const loading = store.load('A', 'space'); store.evict('A'); go(); assert.ok(await loading); assert.equal(store.size(), 0);
 });
 
-test('the largest file stays within what the change-over of encrypted data, the full copy and 3.2.1 accept', () => {
+test('the largest file stays within what 3.2.1 accepts after a step back', () => {
   const passages = vm.runInNewContext(actual('13ao-session-related.js') + '\nSessionPassages;', { require, Buffer }), codes = passages.compress(Array.from({ length: 768 }, (_, n) => Math.cos(n)));
   const rows = Array.from({ length: passages.PASSAGES_PER_SESSION }, (_, n) => ({ key: crypto.createHash('sha256').update('k' + n).digest('hex'), sha: crypto.createHash('sha256').update('t' + n).digest('hex'), mark: 1, place: 1e6 + n, codes }));
   const value = passages.pack(rows, { sessionId: 'S', space: 'space', basis: '0'.repeat(64), complete: true });
   const size = Buffer.byteLength(JSON.stringify(value)); assert.ok(size <= passages.FILE_BYTES, String(size));
-  const codec = /'session-fulltext-vectors'[\s\S]{0,400}?maxPlaintextBytes: ([\d *]+)/.exec(actual('01x-work-data-migration-codecs.js')); assert.ok(codec); assert.equal(codec[1].split('*').reduce((product, one) => product * Number(one), 1), passages.FILE_BYTES);
+  assert.equal(passages.FILE_BYTES, 8 * 1024 * 1024);
 });
 
 test('a new message without numbers makes its conversation count as not prepared', async t => {
@@ -184,6 +202,16 @@ test('a new message without numbers makes its conversation count as not prepared
   const indexed = async () => { for (let n = 0; n < 100; n++) { if ((await f.ui('near this topic')).results.length) return; await sleep(20); } throw Error('not indexed'); }; await indexed();
   const now = await related(); assert.ok(now.state !== 'ready' || now.count.prepared === 1, JSON.stringify(now));
   model.set('ready'); const value = await ready(); assert.deepEqual(ids(value), ['A']);
+});
+
+test('numbers that could not be written for a moment are made again, without a change anywhere else', async t => {
+  const { f, say, related, ids } = await setup(t); let failed = 0; const make = f.context.WorkDataStore.createText;   // a virus scanner holds the file
+  f.context.WorkDataStore = { ...f.context.WorkDataStore, createText: options => { const made = make(options); return { ...made, write: async (...given) => { if (options.recordId.endsWith('A:vectors') && failed < 2) { failed++; throw Object.assign(Error('in use'), { code: 'EPERM' }); } return made.write(...given); } }; } };
+  await say('A', 'near this topic'); await say('B', 'weather'); const later = f.stopClock(); let value;
+  // Many questions in the same moment do not use up the attempts: the file is still held.
+  for (let n = 0; n < 1500 && !(failed && value.count?.prepared === 1); n++) { await f.ui('zzzz'); value = await related(); await sleep(40); }
+  for (let n = 0; n < 20; n++) { value = await related(); await sleep(20); } assert.equal(failed, 1); assert.equal(value.count.prepared, 1);
+  for (let n = 0; n < 1500 && value.count.prepared < 2; n++) { if (n % 5 === 0) later(6000); value = await related(); await sleep(40); } assert.equal(failed, 2); assert.deepEqual(ids(value), ['A']);
 });
 
 test('a refused passage does not take the literal answer of the same request with it', async t => {

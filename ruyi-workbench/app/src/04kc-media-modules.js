@@ -149,7 +149,7 @@
     // file_read has already applied its normal path and role guards. Hash a
     // bounded local snapshot. Never store file names, subtitles or raw bytes.
     async record(file,ctx,config) {
-      if (!enabled(config) || config.workDataEncryptionV1) return problem('disabled', 'Local asset receipts disabled.');
+      if (!enabled(config)) return problem('disabled', 'Local asset receipts disabled.');
       // Same containers as MediaInspection's video formats (11d).
       const type = /\.(mp4|m4v|mov|mkv|webm|avi)$/i.test(file) ? 'video' :
         /\.(wav|mp3|m4a|flac|ogg|aac|opus)$/i.test(file) ? 'audio' :
@@ -174,7 +174,7 @@
         link.timeline=cues;
       }
       const latest = await readConfig();
-      if (!enabled(latest) || latest.workDataEncryptionV1) return problem('changed','Project access changed.');
+      if (!enabled(latest)) return problem('changed','Project access changed.');
       const rlink = await capture(link, ctx, latest, real);
       return rlink?.run ? { ok:true, rlink, contentReadByModel:false } : problem('unavailable','Asset was not recorded.');
     }

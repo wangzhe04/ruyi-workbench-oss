@@ -61,7 +61,7 @@ const { ok } = runner;
     const key = text => fx.cdp.send('Input.insertText', { text }), box = () => ev(`(() => { const n = document.getElementById('stewardDrawerInput'); return [n.value, n.selectionStart]; })()`);
     for (const thread of [a, b]) {
       await bench(a); await column(thread); const had = (await box())[0]; await type(at.column, '');
-      await ev(`document.getElementById('stewardDrawerInput').focus(), true`); await key(' '); await key('x'); const first = await box();
+      await until(`(n => (n.focus(), document.activeElement === n ? 1 : null))(document.getElementById('stewardDrawerInput'))`); /* 首屏还没摆好时这一栏不收焦点 */ await key(' '); await key('x'); const first = await box();
       await type(at.column, 'abcdef'); await ev(`document.getElementById('stewardDrawerInput').setSelectionRange(3, 3), true`); await key('1'); await key('2'); const middle = await box();
       ok(q([first, middle]) === q([[' x', 2], ['abc12def', 5]]), `D9 ${thread.title}:在中间补字,光标留在原处;开头的空格还在(got ${q([first, middle])})`);
       await type(at.column, had);
@@ -184,11 +184,13 @@ const { ok } = runner;
     const spot = () => ev(`({ id: document.activeElement.id, text: document.activeElement.id === 'stewardDrawerAsk' ? document.getElementById('stewardDrawerAskText').textContent : '', button: document.activeElement.dataset.replyKind || '', shell: document.getElementById('stewardShell').scrollLeft })`);
     const lands = (id, n = 200) => eventually(async () => { const now = await spot(); return now.id === id ? now : null; }, n);
     const optionReady = text => until(`!document.getElementById('stewardDrawerAsk').hidden && document.getElementById('stewardDrawerAskText').textContent.includes('${text}') && document.querySelector('#stewardDrawerAskOptions [data-reply-kind="question"]') ? 1 : null`);
-    await type(at.column, ''); await elsewhere(a, '连着问'); await channel(a.id, 'answer'); await column(a); await optionReady('先走哪条'); await p.closeDialogs();
+    // 题刚换上来的 0.6 秒里按了不算(prompt-press.js:双击的第二下不答下一道题),所以每一下 Enter 之前都像人一样先看一眼。
+    const look = () => sleep(700);
+    await type(at.column, ''); await elsewhere(a, '连着问'); await channel(a.id, 'answer'); await column(a); await optionReady('先走哪条'); await p.closeDialogs(); await look();
     await ev(`(document.querySelector('#stewardDrawerAskOptions [data-reply-kind="question"]').focus(), true)`); await fx.enter(); await optionReady('再走哪条');
     let place = await lands('stewardDrawerAsk'); ok(place?.text.includes('再走哪条') && place.shell === 0, `K1 答完一道,焦点在下一道题的卡上(got ${q(place || await spot())})`);
     await p.closeDialogs(); await ev(`(document.getElementById('stewardDrawerAsk').focus(), true)`); await fx.key('Tab', { keyCode: 9 }); place = await spot(); ok(place.button === 'question', `K1b 按一下 Tab 就是它的第一枚按钮(got ${q(place)})`);
-    await fx.enter(); await channel(a.id, 'turn'); place = await lands('stewardDrawerInput'); ok(place?.shell === 0, `K2 答完最后一道,焦点在这一栏说话的框里(got ${q(place || await spot())})`);
+    await look(); await fx.enter(); await channel(a.id, 'turn'); place = await lands('stewardDrawerInput'); ok(place?.shell === 0, `K2 答完最后一道,焦点在这一栏说话的框里(got ${q(place || await spot())})`);
     await elsewhere(a, '要批准'); await channel(a.id, 'permission'); await until(`document.querySelectorAll('#stewardDrawerAskOptions [data-reply-kind="permission"]').length ? 1 : null`); await type(at.column, '旧草稿'); await pressOption('permission'); await channel(a.id, 'turn');
     place = await lands('stewardDrawerTitle'); ok(Boolean(place), `K3 拒绝之后,框里还有一份旧草稿:焦点在标题上(got ${q(place || await spot())})`); await type(at.column, '');
     ok(fx.exceptions.length === 0, `T9 页面没有报错(got ${JSON.stringify(fx.exceptions).slice(0, 300)})`);

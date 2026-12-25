@@ -28,7 +28,7 @@ namespace RuyiDesktop
         private Client current;
         private Process original;
         private IntPtr startupHeldProcess, startupHeldThread;
-        private bool disposed, closing, uncertain, closeDeferred;
+        private bool disposed, closing, uncertain;
         private readonly Stopwatch closeClock = new Stopwatch();
         private int outputClosed;
         private bool failureDiagnosticObserved, nodeDiagnosticObserved;
@@ -42,15 +42,13 @@ namespace RuyiDesktop
         private const int LeftoverAfterExitMs=500;   // 收尾时已经等过一轮,服务退出后只再留一小会儿
         private readonly Stopwatch leftoverClock=new Stopwatch();
         private bool leftoversReleased;
-        // 启动时在收尾上一次没做完的数据维护(服务在 stderr 打的固定标记):这段时间与正在维护同等对待。
-        private readonly Stopwatch healingClock=new Stopwatch();
         private TaskCompletionSource<bool> stopped;
         public event Action<string> UrlReady;
         public event Action<int> Exited;
         public event Action<string> ErrorLine;
         // Optional bounded metadata observer for acceptance harnesses; never a command channel.
         public event Action<string> Observed;
-        private sealed class Grant { internal string Cap, Role, Parent, Id, Nonce, PipeName; internal NamedPipeServerStream Endpoint; internal Client Client; }
+        private sealed class Grant { internal string Cap, Role, PipeName; internal NamedPipeServerStream Endpoint; internal Client Client; }
         private sealed class Client
         {
             internal Grant Grant; internal int Pid, Sequence; internal IntPtr Handle;
@@ -72,12 +70,6 @@ namespace RuyiDesktop
             byte[] bytes = new byte[32]; using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes);
             return BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
         }
-        private static bool Hex(string value, int length)
-        {
-            if (value == null || value.Length != length) return false;
-            foreach (char c in value) if (!(c >= '0' && c <= '9' || c >= 'a' && c <= 'f')) return false;
-            return true;
-        }
         private static bool Shape(Dictionary<string, object> value, params string[] keys)
         { if (value == null || value.Count != keys.Length) return false; foreach (string key in keys) if (!value.ContainsKey(key)) return false; return true; }
         private static string Text(Dictionary<string, object> value, string key) { object item; return value.TryGetValue(key, out item) ? item as string : null; }
@@ -91,11 +83,8 @@ namespace RuyiDesktop
         }
         private static void Write(Client client, object message)
         { lock (client) { client.Writer.WriteLine(new JavaScriptSerializer().Serialize(message)); client.Writer.Flush(); } }
-        private static void Reply(Client client, int sequence, Grant grant)
-        {
-            var message = new Dictionary<string, object> { { "schema", 1 }, { "seq", sequence }, { "kind", "ok" } };
-            if (grant != null) { message.Add("cap", grant.Cap);message.Add("pipe",grant.PipeName); } Write(client, message);
-        }
+        private static void Reply(Client client, int sequence)
+        { Write(client, new { schema = 1, seq = sequence, kind = "ok" }); }
         private void Failed(string stage = "unspecified", Exception error = null)
         { lock (sync) { uncertain = true; Observe("uncertain", current); ObserveFailureDiagnostic(stage,error); if (stopped != null) stopped.TrySetResult(false); } }
         private void Observe(string phase, Client client)
@@ -120,8 +109,8 @@ namespace RuyiDesktop
                     case "sequence":reason="sequence";break;case "protocol":reason="protocol";break;case "hello":reason="hello";break;
                     case "client identity":reason="client_identity";break;case "job identity":reason="job_identity";break;
                     case "capability":reason="capability";break;case "duplicate root":reason="duplicate_root";break;
-                    case "frame budget":reason="frame_budget";break;case "role":reason="role";break;
-                    case "transfer":reason="transfer";break;case "listener":reason="listener";break;
+                    case "frame budget":reason="frame_budget";break;
+                    case "listener":reason="listener";break;
                 }
                 if(!DiagnosticAllowed(stage,"unspecified|grant-accept|wait-exit|hello|read-request|request|members|reply-finished|client-exited|client-uncertain|forced|complete-members|stop-send|stop-timeout|startup|output-read|dispose-members|dispose-job"))stage="unspecified";
                 var handler=Observed;if(handler!=null)handler(new JavaScriptSerializer().Serialize(new {schema=1,phase="close-failure-diagnostic",origin="csharp",stage=stage,reason=reason,name=name,nativeCode=error is Win32Exception?(int?)((Win32Exception)error).NativeErrorCode:null,membersCount=lastCloseMembersCount<0?(int?)null:lastCloseMembersCount,membersContainsCurrent=lastCloseMembersCount<0?(bool?)null:lastCloseMembersContainsCurrent,membersElapsedMs=lastCloseMembersCount<0?(long?)null:lastCloseMembersElapsedMilliseconds}));
@@ -133,10 +122,10 @@ namespace RuyiDesktop
             if(line==null||line.Length>512||!line.StartsWith("RUYI_DESKTOP_DIAG_V1 ",StringComparison.Ordinal))return;
             try
             {
-                var match=System.Text.RegularExpressions.Regex.Match(line,@"^RUYI_DESKTOP_DIAG_V1 stage=([a-z-]{1,32}) reason=([a-z_.]{1,80}) name=(Error|TypeError|RangeError|SyntaxError|AbortError|TimeoutError|unknown) kind=(close|finished|deferred) seq=([0-9]{1,10})$");
+                var match=System.Text.RegularExpressions.Regex.Match(line,@"^RUYI_DESKTOP_DIAG_V1 stage=([a-z-]{1,32}) reason=([a-z_.]{1,80}) name=(Error|TypeError|RangeError|SyntaxError|AbortError|TimeoutError|unknown) kind=(close|finished) seq=([0-9]{1,10})$");
                 int sequence;if(!match.Success||!Int32.TryParse(match.Groups[5].Value,out sequence)||sequence<0)return;
                 string stage=match.Groups[1].Value,reason=match.Groups[2].Value;
-                if(!DiagnosticAllowed(stage,"setup|begin|cancel|infrastructure|settlers|first-idle|first-helper-check|http-close|second-idle|second-helper-check|retire|retired|finished-request|deferred-request")||!DiagnosticAllowed(reason,"unclassified|desktop_lifetime.uncertain|desktop_lifetime.helper_uncertain|desktop_lifetime.semantic_uncertain|desktop_lifetime.listener_changed|desktop_lifetime.channel_unavailable|desktop_lifetime.response_timeout|desktop_lifetime.owner_refused|desktop_lifetime.protocol|desktop_lifetime.channel_closed|desktop_lifetime.exit_returned|work_data.maintenance_busy|work_data.maintenance_nested|work_data.maintenance_cancelled|work_data.maintenance_stale_continuation|work_data.maintenance_owner_unavailable|work_data.maintenance_lease_expired|work_data.maintenance_not_idle|work_data.maintenance_infrastructure_unavailable|work_data.maintenance_infrastructure_uncertain"))return;
+                if(!DiagnosticAllowed(stage,"setup|begin|cancel|infrastructure|settlers|first-idle|first-helper-check|http-close|second-idle|second-helper-check|retire|retired|finished-request")||!DiagnosticAllowed(reason,"unclassified|desktop_lifetime.uncertain|desktop_lifetime.helper_uncertain|desktop_lifetime.semantic_uncertain|desktop_lifetime.listener_changed|desktop_lifetime.channel_unavailable|desktop_lifetime.response_timeout|desktop_lifetime.owner_refused|desktop_lifetime.protocol|desktop_lifetime.channel_closed|desktop_lifetime.exit_returned|work_data.maintenance_busy|work_data.maintenance_nested|work_data.maintenance_cancelled|work_data.maintenance_stale_continuation|work_data.maintenance_owner_unavailable|work_data.maintenance_lease_expired|work_data.maintenance_not_idle|work_data.maintenance_infrastructure_unavailable|work_data.maintenance_infrastructure_uncertain"))return;
                 lock(sync)
                 {
                     if(nodeDiagnosticObserved)return;nodeDiagnosticObserved=true;
@@ -145,10 +134,10 @@ namespace RuyiDesktop
             }
             catch{ /* Unrecognized or unavailable diagnostic output is ignored. */ }
         }
-        private Grant CreateGrant(string role, string parent, string id, string nonce)
+        private Grant CreateGrant()
         {
-            if(grants.Count>=64)throw new IOException("endpoint budget");
-            var grant=new Grant{Cap=RandomHex(),Role=role,Parent=parent,Id=id,Nonce=nonce,PipeName="ruyi-desktop-"+RandomHex()};
+            if(grants.Count!=0)throw new IOException("endpoint budget");
+            var grant=new Grant{Cap=RandomHex(),Role="serve",PipeName="ruyi-desktop-"+RandomHex()};
             var security=new PipeSecurity();SecurityIdentifier owner=WindowsIdentity.GetCurrent().User;
             security.SetOwner(owner);security.SetAccessRuleProtection(true,false);
             // libuv opens with GENERIC_WRITE, whose pipe mapping includes
@@ -179,7 +168,7 @@ namespace RuyiDesktop
             // reserved so a delayed legitimate client can never reach a replacement.
         }
         private void SendClose(Client client)
-        { if (client != null && client.Url != null && client.Grant.Role != "cold") {closeDeferred=false;closeClock.Restart();Write(client, new { schema = 1, seq = 0, kind = "close" });} }
+        { if (client != null && client.Url != null) {closeClock.Restart();Write(client, new { schema = 1, seq = 0, kind = "close" });} }
         private void Serve(Grant grant)
         {
             NamedPipeServerStream pipe=grant.Endpoint;
@@ -201,7 +190,7 @@ namespace RuyiDesktop
                     { CloseHandle(handle); throw new IOException("capability"); }
                     client = new Client { Grant = grant, Pid = (int)actual, Handle = handle, Pipe = pipe, Writer = writer, Sequence = 1,Created=((long)created.High<<32)|created.Low };
                     grant.Client = client; clients.Add(client);
-                    if (grant.Role == "serve") { if (current != null) throw new IOException("duplicate root"); current = client; }
+                    if (current != null) throw new IOException("duplicate root"); current = client;
                     Client observed = client;
                     ThreadPool.QueueUserWorkItem(delegate {
                         uint code;
@@ -209,7 +198,7 @@ namespace RuyiDesktop
                         ClientExited(observed,unchecked((int)code));
                     });
                     Observe("registered",client);
-                    Reply(client, 1, null);
+                    Reply(client, 1);
                     if(client==current)Write(client,new {schema=1,seq=0,kind="active"});
                 }
                 while (true)
@@ -222,38 +211,20 @@ namespace RuyiDesktop
                         diagnosticStage="request";
                         if (disposed || uncertain || client.CredentialStartupRefused || Number(request, "schema") != 1 || Number(request, "seq") != client.Sequence + 1) throw new IOException("sequence");
                         client.Sequence++; string kind = Text(request, "kind");
-                        if (kind == "issue" && client == current && Shape(request, "schema", "seq", "kind", "role", "id", "nonce"))
-                        {
-                            string role = Text(request, "role"), id = Text(request, "id"), nonce = Text(request, "nonce");
-                            if (!(role == "cold" && (client.Grant.Role == "serve" || client.Grant.Role == "successor") || role == "successor" && client.Grant.Role == "cold") || !Hex(id, 48) || !Hex(nonce, 64)) throw new IOException("role");
-                            var issued=CreateGrant(role,client.Grant.Cap,id,nonce);Reply(client,client.Sequence,issued);
-                        }
-                        else if (kind == "transfer" && client == current && Shape(request, "schema", "seq", "kind", "cap"))
-                        {
-                            Grant target; if (!grants.TryGetValue(Text(request, "cap") ?? "", out target) || target.Parent != client.Grant.Cap || target.Client == null || target.Client.Finished || WaitForSingleObject(target.Client.Handle,0)!=258) throw new IOException("transfer");
-                            current = target.Client; Reply(client, client.Sequence, null);
-                            closeDeferred=current.Grant.Role=="cold";
-                            Write(current,new {schema=1,seq=0,kind="active"});
-                            Observe("transferred",current);
-                            if (current.Url != null) Publish(current); if (closing) SendClose(current);
-                        }
-                        else if (kind == "serving" && client.Grant.Role != "cold" && Shape(request, "schema", "seq", "kind", "host", "port"))
+                        if (kind == "serving" && Shape(request, "schema", "seq", "kind", "host", "port"))
                         {
                             string host = Text(request, "host"); int port = Number(request, "port");
                             if (!(host == "127.0.0.1" || host == "localhost" || host == "::1") || port < 1 || port > 65535 || client.Url != null) throw new IOException("listener");
                             client.Url = "http://" + (host == "::1" ? "[::1]" : host) + ":" + port + "/";
-                            Observe("serving",client);Reply(client, client.Sequence, null); if (client == current) { Publish(client); if (closing) SendClose(client); }
+                            Observe("serving",client);Reply(client, client.Sequence); if (client == current) { Publish(client); if (closing) SendClose(client); }
                         }
-                        else if (kind == "credentialStartupRefused" && client == current && client.Grant.Role == "serve"
-                            && client.Url == null && grants.Count == 1 && Shape(request, "schema", "seq", "kind"))
+                        else if (kind == "credentialStartupRefused" && client == current && client.Url == null && Shape(request, "schema", "seq", "kind"))
                         {
-                            Reply(client, client.Sequence, null);
+                            Reply(client, client.Sequence);
                             client.CredentialStartupRefused = true;
                         }
-                        else if(kind=="deferred"&&closing&&Shape(request,"schema","seq","kind"))
-                        {if(client==current)closeDeferred=true;Reply(client,client.Sequence,null);}
                         else if(kind=="uncertain"&&Shape(request,"schema","seq","kind"))
-                        {Reply(client,client.Sequence,null);Failed("client-uncertain");}
+                        {Reply(client,client.Sequence);Failed("client-uncertain");}
                         else if (kind == "finished" && client == current && closing && Shape(request, "schema", "seq", "kind"))
                         {
                             finishing=true;
@@ -270,7 +241,7 @@ namespace RuyiDesktop
                         {
                             if(disposed||uncertain)throw new IOException("sequence");
                             diagnosticStage="reply-finished";
-                            client.Finished = true; Observe("finished",client);Reply(client, client.Sequence, null);
+                            client.Finished = true; Observe("finished",client);Reply(client, client.Sequence);
                         }
                     }
                 }
@@ -283,7 +254,7 @@ namespace RuyiDesktop
                     if (!disposed && !expectedEnd && (client == null || !client.Finished && client == current)) Failed(diagnosticStage,error);
                 }
             }
-            finally { if (client != null) lock(sync){client.ChannelClosed=true;Observe("channel-closed",client);TryComplete();RetireClient(client);} }
+            finally { if (client != null) lock(sync){client.ChannelClosed=true;Observe("channel-closed",client);TryComplete();} }
         }
         private void Publish(Client client) { var handler = UrlReady; if (handler != null) handler(client.Url); }
         private void ClientExited(Client client,int code)
@@ -291,7 +262,7 @@ namespace RuyiDesktop
             lock (sync)
             {
                 client.Exited=true;Observe("exited",client);
-                if (client != current) { RetireClient(client);return; }
+                if (client != current) return;
                 if (!closing || !client.Finished)
                 {
                     if (!client.CredentialStartupRefused || code != 1) Failed("client-exited");
@@ -489,11 +460,6 @@ namespace RuyiDesktop
             finally{CloseHandle(snapshot);}
             return rows;
         }
-        private void RetireClient(Client client)
-        {
-            if(client==current||!client.Exited||!client.ChannelClosed||client.Handle==IntPtr.Zero)return;
-            client.Pipe.Dispose();CloseHandle(client.Handle);client.Handle=IntPtr.Zero;clients.Remove(client);grants.Remove(client.Grant.Cap);
-        }
         private int[] Members()
         {
             IntPtr buffer = Marshal.AllocHGlobal(8 + IntPtr.Size * 4096);
@@ -514,15 +480,6 @@ namespace RuyiDesktop
             finally { Marshal.FreeHGlobal(buffer); }
         }
         public bool Running { get { lock (sync) { return !disposed&&(current == null ? original != null && !original.HasExited : WaitForSingleObject(current.Handle,0)==258); } } }
-        // 数据维护(导出 / 加密切换)已经提交,关闭在等它做完:这时不催、也不提供强制关闭。
-        public bool MaintenanceRunning { get { lock(sync){ return !disposed&&(HealingNow()||!uncertain&&InMaintenance()); } } }
-        private bool InMaintenance(){return closeDeferred||current!=null&&current.Grant.Role=="cold";}
-        // 服务还在、还没开始对外服务、也没超过窗口给它的启动时限。
-        private bool HealingNow()
-        {
-            return healingClock.IsRunning&&healingClock.ElapsedMilliseconds<ShellForm.HealingBootWindowMs
-                &&(current==null||current.Url==null&&current.Grant.Role=="serve")&&!ServicesGone();
-        }
         // 如意自己的服务进程是否都已经退了(没有登记过的话看最初那个进程)。
         private bool ServicesGone()
         {
@@ -611,16 +568,13 @@ namespace RuyiDesktop
                     // An unregistered descendant can exit without raising a host event.
                     TryComplete();
                     if(pending.IsCompleted)continue;
-                    // A committed operation keeps its original maintenance budgets.
-                    // Closing must not turn a valid long backup into a failed takeover.
-                    if(InMaintenance()||HealingNow())closeClock.Restart();
-                    else if(closeClock.ElapsedMilliseconds>=60000){Failed("stop-timeout");return false;}
+                    if(closeClock.ElapsedMilliseconds>=60000){Failed("stop-timeout");return false;}
                 }
             }
         }
         public bool Start(string baseDir, string explicitRoot)
         {
-            Grant grant;lock(sync){grant=CreateGrant("serve",null,null,null);}
+            Grant grant;lock(sync){grant=CreateGrant();}
             var env = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (DictionaryEntry row in Environment.GetEnvironmentVariables()) env[(string)row.Key] = (string)row.Value;
             // No preloader may run before 00-boot consumes the private capability.
@@ -693,7 +647,7 @@ namespace RuyiDesktop
         {
             ThreadPool.QueueUserWorkItem(delegate {
                 try { using (var stream = new FileStream(new SafeFileHandle(handle, true), FileAccess.Read)) using (var reader = new StreamReader(stream, Encoding.UTF8))
-                    { string line; while ((line = reader.ReadLine()) != null) { if (error) { if(line.IndexOf(ServerHost.BootHealingMarker,StringComparison.Ordinal)>=0)lock(sync)healingClock.Start(); ObserveNodeDiagnostic(line); var handler = ErrorLine; if (handler != null) handler(line); } } } }
+                    { string line; while ((line = reader.ReadLine()) != null) { if (error) { ObserveNodeDiagnostic(line); var handler = ErrorLine; if (handler != null) handler(line); } } } }
                 catch (Exception failure) { lock (sync) { if (!disposed) Failed("output-read",failure); } }
                 finally { lock(sync){outputClosed++;Observe(error?"stderr-closed":"stdout-closed",null);TryComplete();} }
             });

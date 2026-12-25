@@ -5,7 +5,8 @@ require('./lib/self-isolate-home.js');
 //   U1 启动三次、每次都强行结束：临时目录里一个新文件夹都没有（修前是三个）。
 //   U2 以前的启动留下的文件夹（自己的标记、独占锁空着）启动后被清掉，连同里面没交接过的上传包。
 //   U3 没有标记的、放了别的文件的、有恢复交接记录的、别的程序的文件夹一样都不动。
-// 单元层（独占锁、并发、别名、上限、退出时的清理）见 unit/work-data-upload-folder-lifetime.test.js。
+// 3.3 不再建这种文件夹，只清以前的；rc.14 及更早的名字是六个字母，3.1.0 起是 24 位十六进制，两种都要认。3.5 连同清理一起删。
+// 单元层（谁的锁还在、别名、上限）见 unit/work-data-upload-folder-lifetime.test.js。
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), cp = require('node:child_process');
 const { createRunner } = require('./lib/harness');
 const { releaseEnvironment } = require('./lib/release-checks');
@@ -46,7 +47,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     const leave = (name, files) => { const dir = path.join(temp, name); fs.mkdirSync(dir); for (const [file, value] of Object.entries(files)) fs.writeFileSync(path.join(dir, file), value === MARKER
       ? JSON.stringify({ schema: 1, base: 'c:\\earlier\\data', root: dir.toLowerCase(), nonce: 'a'.repeat(64) }) : value); return name; };
     const sealed = 'restore-upload-' + 'c'.repeat(48) + '.sealed';
-    const gone = [leave(PREFIX + 'aaaaaa', { [MARKER]: MARKER }), leave(PREFIX + 'bbbbbb', { [MARKER]: MARKER, [sealed]: 'synthetic package' })];
+    const gone = [leave(PREFIX + 'aaaaaa', { [MARKER]: MARKER }), leave(PREFIX + 'b'.repeat(24), { [MARKER]: MARKER, [sealed]: 'synthetic package' })];
     const kept = [leave(PREFIX + 'cccccc', {}), leave(PREFIX + 'dddddd', { [MARKER]: MARKER, 'mine.txt': 'user' }),
       leave(PREFIX + 'eeeeee', { [MARKER]: MARKER, [sealed]: 'synthetic package', ['handoff-' + 'd'.repeat(48) + '-' + 'e'.repeat(64) + '.json']: '{}' }), leave(PREFIX + 'ffffff', { 'notes.txt': 'user' })];
     leave('another-program', { [MARKER]: MARKER });
