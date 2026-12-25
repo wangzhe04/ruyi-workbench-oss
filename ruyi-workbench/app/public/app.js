@@ -201,7 +201,7 @@ const {
   renderProviders,
   focusProviderKey,
   renderStatusLine, renderStartNotice,
-  saveConfigPartial,
+  saveConfigPartial, settingsRead,
   saveSettings, saveTemplates,
   updateEngineDependentUI,
   updateSearchBackendVisibility,
@@ -267,7 +267,7 @@ const {
   updateContextMeter,
   usageLine,
   wrapPreWithCopy,
-} = createChatRenderPrimitives({
+} = createChatRenderPrimitives({ settingsRead: () => settingsRead(),
   openHyperLinkProject, warmHyperLink, worksThread: id => stewardShellGuard?.worksThread(id),
   bindDisclosureSource, copyDisclosure: (node, options) => copyDisclosureSource(node, { ...options, renderMarkdownInto }),
   $,
@@ -580,7 +580,7 @@ const {
   toggleUiMode,
 } = createWorkspacePreferencesDomain({
   apiErrText,
-  saveConfigPartial: patch => saveConfigPartial(patch),
+  saveConfigPartial: patch => saveConfigPartial(patch), settingsRead: () => settingsRead(),
   iconTextBtn: (...args) => iconTextBtn(...args),
   syncMoreMenuLabels: () => syncMoreMenuLabels(),
   normalizeTabsForUiMode: mode => normalizeTabsForUiMode(mode),

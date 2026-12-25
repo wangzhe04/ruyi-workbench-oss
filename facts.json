@@ -16,7 +16,7 @@
   "accTools": 108,
   "e2eCount": 726,
   "e2eLiveSkipped": 7,
-  "unitSuites": 740,
+  "unitSuites": 741,
   "accSmokes": 25,
   "defaultPort": 8765,
   "tokenBootstrap": "api-bootstrap",

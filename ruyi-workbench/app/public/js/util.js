@@ -509,6 +509,27 @@ export function rebaseProvidersDraft(base, draft, next, { serverOwned = () => fa
   return { providers: out, changed: !same(out, draft) };
 }
 
+// The page is drawn before its settings are there. Whoever saves something that is built from them (a list, a map, a folder) waits
+// for settingsRead() first: built from nothing, it would replace what is stored. It gives null when they are there.
+// `saved`: a change was saved, and its answer brought all settings. `read`: asks for the status and puts it into the state.
+export function createSettingsGate({ state, saved, read }) {
+  let reading = null;
+  const settingsUnread = () => !state.status?.config && !saved();
+  function refreshStatus() {
+    const run = read(), done = () => { if (reading === run) reading = null; };
+    reading = run; run.then(done, done);
+    return run;
+  }
+  const settingsRead = () => (settingsUnread() ? reading || refreshStatus() : null);
+  // A change to one service says which field it is (providerChange), so it takes nothing else along.
+  function builtOnNothing(patch) {
+    if (!settingsUnread() || !Object.entries(patch).some(([key, value]) => value && typeof value === 'object' && key !== 'providerChange')) return false;
+    settingsRead().catch(() => {});   // so that the next attempt goes through
+    return true;
+  }
+  return { settingsUnread, refreshStatus, settingsRead, builtOnNothing };
+}
+
 // 体验走查 #12:线程头下面那一行。专业模式照旧印整条工作目录;普通模式只说「在「文件夹名」里干活」——
 // 整条路径（常常是一长串临时目录）对非程序员是噪声,留在悬停提示里,要看的人一指就有。
 export function paintSessionMeta(node, session) {

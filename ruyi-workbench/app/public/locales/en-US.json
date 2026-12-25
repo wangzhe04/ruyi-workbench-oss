@@ -1934,6 +1934,7 @@
   "toast.rollbackDone": "Rolled back: {{p1}}",
   "toast.rollbackFail": "Rollback failed: {{p1}}",
   "toast.saveFail": "Save failed: {{p1}}",
+  "toast.settingsNotRead": "The settings are still being read. Please try again in a moment.",
   "toast.sessionEndedNoAnswer": "Thread ended; cannot answer",
   "toast.sessionImported": "Thread imported",
   "toast.steerFail": "Steer failed: {{p1}}",

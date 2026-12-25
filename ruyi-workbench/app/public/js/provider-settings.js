@@ -13,7 +13,7 @@ import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸
 import { $, el, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
 import { visibleText } from './permission-summary.js';
 import { tellMcpRest } from './settings-operations.js';
-import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
+import { createSettingsGate, REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
 import { componentFailure, componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
@@ -199,6 +199,7 @@ function renderDesktopMcpStatus() {
 // 128f-③(48 号文 §2-c):服务端在桌面组件的 Python 探测还在飞时不再让 /api/status 等它,而是回 desktopMcp.probing。
 // 这里起一个【有界】跟进(每 1.5 s 一发,至多 60 s,同一时刻只一条),拿到非 probing 的那一份后【只】替换
 // desktopMcp／health／mcpConfigPath 三个字段、只重画桌面那一行与体检面板 —— 不调 fillSettings、不动别的字段。
+const { settingsUnread, settingsRead, builtOnNothing, ...gate } = createSettingsGate({ state, saved: () => configWriteSeq > 0, read: () => readStatus() });
 let desktopProbeFollow = null; const followAgentCliSearch = createAgentCliFollow({ api, state, refreshStatus });
 const DESKTOP_PROBE_FOLLOW_MS = 1500;
 const DESKTOP_PROBE_FOLLOW_TRIES = 40;
@@ -231,15 +232,13 @@ function followDesktopMcpProbe() {
 // 下面 fillSettings() 又按旧值重画设置页:主模型下拉被画回上一家,保存回包之后也没人再画(settings-ia S2b
 // 在慢机器上稳定复现:下拉停在 fake、配置里已是 qwen)。在飞期间保留当前 state.config,也不重画设置页 ——
 // 页上此刻显示的就是用户刚选的值,那次保存回包会把 state.config 换成服务端的新值。
-let configWriteSeq = 0;
-let configWritesInFlight = 0;
-async function refreshStatus() {
-  const seqAtRequest = configWriteSeq;
-  const fresh = await api('/api/status');
-  const writeRaced = configWriteSeq !== seqAtRequest || configWritesInFlight > 0;
+let configWriteSeq = 0, configWritesInFlight = 0;
+function refreshStatus() { return gate.refreshStatus(); }
+async function readStatus() {
+  const seqAtRequest = configWriteSeq, fresh = await api('/api/status');
+  const first = settingsUnread(), writeRaced = !first && (configWriteSeq !== seqAtRequest || configWritesInFlight > 0);   // 头一回读到：手里那份是空的，不能拿它盖掉读回来的
   if (writeRaced && state.config && fresh) fresh.config = state.config;
-  state.status = fresh;
-  state.config = state.status.config || {};
+  state.status = fresh; state.config = state.status.config || {};
   renderPrivacyIndicators();
   for (const provider of state.config.providers || []) provider.models = providerModels(provider);
   applyTheme(state.config.theme || 'dark');
@@ -249,7 +248,7 @@ async function refreshStatus() {
   // 权限／模型／引擎由线程头那一组 chip 画（会话级），新任务的两个默认值在盾牌与模型菜单里改。
   onEngineConfigChanged();
   updateEngineDependentUI();
-  if (configWritesInFlight === 0) fillSettings();
+  if (first || configWritesInFlight === 0) fillSettings();
   announceConfigChanged('status');   // 走查 P0：依赖 config 的读面（管家「先接一个模型」闸）听这一个事件重判
   renderStatusLine();
   renderStartNotice(); // 118c: 启动提示条(上次启动失败 / 本次改用端口)
@@ -700,6 +699,8 @@ function keepModelCaps(next, previous) {
 }
 // drawn：这次改动是照着哪一份画出来的清单做的；不给就是 state.config。
 async function saveConfigPartial(patch, drawn = {}) {
+  // 设置还没读到：值是一整张清单／一整张表的改动是照着空的算出来的，存下去就把原来的盖掉了（providerChange 只说改哪一家的哪一格，不在此列）。
+  if (builtOnNothing(patch)) { toast(t('toast.settingsNotRead'), 'err'); return false; }
   const shown = { ...state.config, ...drawn }; configWritesInFlight += 1;
   try {
     if (REBASED_SETTINGS.some(key => patch[key])) patch = rebaseSettings(patch, shown, await newestConfig(api, shown));
@@ -3032,7 +3033,7 @@ function insertTemplate(text) { const ta = $('promptInput'); ta.value = text; au
     renderProviders,
     focusProviderKey,
     renderStatusLine, renderStartNotice,
-    saveConfigPartial,
+    saveConfigPartial, settingsRead,
     saveSettings,
     saveTemplates,   // 设置页「技能与模板」改名/删除模板写回 wcw.templates 走这一个口
     updateEngineDependentUI,

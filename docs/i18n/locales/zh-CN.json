@@ -1934,6 +1934,7 @@
   "toast.rollbackDone": "已回撤：{{p1}}",
   "toast.rollbackFail": "回撤失败：{{p1}}",
   "toast.saveFail": "保存失败：{{p1}}",
+  "toast.settingsNotRead": "设置还在读取，请稍后再试一次。",
   "toast.sessionEndedNoAnswer": "线程已结束，无法回答",
   "toast.sessionImported": "已导入线程",
   "toast.steerFail": "插话失败：{{p1}}",

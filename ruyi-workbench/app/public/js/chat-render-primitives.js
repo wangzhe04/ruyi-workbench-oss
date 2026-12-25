@@ -371,7 +371,7 @@ export function createChatRenderPrimitives(deps = {}) {
     apiErrText,
     privacyFailure = () => null,
     privacyFailureCard = () => null,
-    bindDisclosureSource = () => {}, worksThread = () => undefined,
+    bindDisclosureSource = () => {}, worksThread = () => undefined, settingsRead = () => null,
     copyDisclosure = () => { toast(t("privacy.export.sourceMissing"), "err"); },
     // Agent CLI 登记表的查询函数（js/agent-cli-registry.js 的 agentCliMeta）。本模块零 import，由组合根注入。
     agentCliMeta,
@@ -1314,7 +1314,9 @@ export function createChatRenderPrimitives(deps = {}) {
     return 0;
   }
   let contextWindowSave = Promise.resolve();
-  function setCtxWindowManual(n, model) {
+  // Which model this is for, and the limits of the others, are in the settings.
+  function setCtxWindowManual(n, model) { return settingsRead()?.then(() => saveCtxWindow(n, model)) ?? saveCtxWindow(n, model); }
+  function saveCtxWindow(n, model) {
     const key = contextOverrideKey(model), legacyKey = ctxWindowKey(model), value = clampContextWindow(n);
     // Capture the route now, but merge at save time: two quick edits must not drop each other's keys.
     const save = contextWindowSave.catch(() => {}).then(async () => {
@@ -1331,14 +1333,13 @@ export function createChatRenderPrimitives(deps = {}) {
         if (state.status && contextOverrideKey() === key) state.status.contextWindowResolved = fresh.contextWindowResolved;
       } catch { /* The setting is already saved; a status refresh failure must not undo it. */ }
     });
-    contextWindowSave = save;
-    return save;
+    return contextWindowSave = save;
   }
   async function syncContextWindowManual() {
     try {
-      await contextWindowSave;
-      const overrides = state.config?.contextWindowOverrides || {};
-      const value = ctxWindowManual();
+      let old = false; try { old = Object.keys(localStorage).some(key => key.startsWith('wcw.ctxWindow')); } catch { /* ignore */ }
+      if (old) await settingsRead(); await contextWindowSave;
+      const overrides = state.config?.contextWindowOverrides || {}, value = ctxWindowManual();
       if (!Object.prototype.hasOwnProperty.call(overrides, contextOverrideKey()) && value > 0) await setCtxWindowManual(value);
     } catch (e) { contextWindowSave = Promise.resolve(); throw e; }
   }
