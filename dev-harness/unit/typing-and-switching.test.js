@@ -157,6 +157,25 @@ test('going back asks with the mark: unchanged brings no messages, changed elsew
   f.put('L', 'l'.repeat(200)); copies.keep(await open('L')); assert.deepEqual(copies.held(), ['L']);
 });
 
+test('a file added while a thread opens is uploaded for that thread: its model decides what becomes of a picture', async () => {
+  const { createThreadOpening } = await page.load('thread-opening.js'), { createAttachmentTray } = await page.load('attachment-tray.js'), { state } = await page.load('state.js');
+  const wasApi = page.api, wasReader = globalThis.FileReader, sent = [];
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:'; setTimeout(() => this.onload(), 0); } };
+  page.api = async (url, options) => { const body = JSON.parse(options.body); sent.push([body.name, body.sessionId]); return { ok: true, file: { id: body.name, name: body.name, size: 3 } }; };
+  try {
+    page.fromIndex(); const tray = createAttachmentTray();
+    Object.assign(state, { config: {}, sessions: [], attachments: [], uploading: 0, openingThread: null, currentSession: null });
+    const opening = createThreadOpening({ state, repaint: () => {}, documentRef: { dispatchEvent: event => document.dispatchEvent(event), querySelector: () => null }, patience: 60000 });
+    const show = id => { state.currentSession = { id }; document.dispatchEvent(Object.assign(new Event('ruyi:thread-shown'), { detail: {} })); };
+    const add = (name, id) => tray.uploadFiles([{ name, size: 3 }], id);
+    show('A'); await add('a.pdf');
+    opening.begin('B', 1); await add('b.pdf'); await add('named.pdf', 'A'); show('B'); opening.end(1); await add('after.pdf');
+    // "new thread" is pressed and the thread is not there yet: its model is the one of a new thread, so none is named.
+    const failed = tray.captureAttachmentCleanup; failed(); await add('new.pdf');
+    assert.deepEqual(sent, [['a.pdf', 'A'], ['b.pdf', 'B'], ['named.pdf', 'A'], ['after.pdf', 'B'], ['new.pdf', '']]);
+  } finally { document.dispatchEvent(new Event('ruyi:thread-not-created')); page.api = wasApi; globalThis.FileReader = wasReader; Object.assign(state, { currentSession: null, attachments: [], uploading: 0, openingThread: null }); }
+});
+
 test('the line about a busy folder and the earlier consent take no click while another thread is read', async () => {
   const { createThreadOpening } = await page.load('thread-opening.js');
   const { functionBlock } = require('../lib/source-slice.js'), fs = require('node:fs'), path = require('node:path');

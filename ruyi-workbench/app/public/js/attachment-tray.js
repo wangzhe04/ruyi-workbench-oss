@@ -196,6 +196,8 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   // id：这几个文件是给哪条线程的；缺省是工作台开着的那条。
   async function uploadFiles(files, id = '') {
     const to = String(id || state.currentSession?.id || '');
+    // 谁的模型来读它：它将归哪条线程。点了另一条、还没打开时是刚点的那条；正在新建时那条还没有，不指名，按新线程的默认来。
+    const reader = String(id || (captures.size ? '' : ahead?.to || to));
     const list = [...files].filter(Boolean);
     const slots = list.map(file => ({ name: file.name, size: file.size, cancelled: false, owner: to, controller: typeof AbortController === 'function' ? new AbortController() : { abort() {} } }));
     if (to && to !== owner && id) {
@@ -212,7 +214,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
         if (file.size > UPLOAD_MAX_BYTES) { toast(t('toast.fileTooLarge', { p1: file.name }), 'err'); continue; }
         const data = await fileToBase64(file);
         if (slot.cancelled) continue;
-        const res = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: file.name, data, sessionId: slot.owner }), signal: slot.controller.signal });
+        const res = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: file.name, data, sessionId: reader }), signal: slot.controller.signal });
         // 取消／清场之后才回来的结果不进托盘（服务端已落盘的那份文件不会被引用，无害）。
         if (slot.cancelled) continue;
         const record = res.file;
@@ -220,8 +222,8 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
           record.previewUrl = URL.createObjectURL(file);
         }
         if (record) { slot.record = record; (trayOf(slot)?.attachments || state.attachments).push(record); }
-        const thread = slot.owner || state.currentSession?.id;
-        if (record && thread) await prepareProtectedImages([record], thread, { signal:slot.controller.signal, isCurrent:inFront(thread) });
+        const thread = reader || slot.owner || state.currentSession?.id;
+        if (record && thread) await prepareProtectedImages([record], thread, { signal:slot.controller.signal, isCurrent:() => inFront(thread)() || ahead?.to === thread });
       } catch (e) {
         if (slot.cancelled || (e && e.name === 'AbortError')) continue;   // 用户点了 ×：不是失败，不弹错
         toast(t('toast.uploadFail', { p1: apiErrText(e) }), 'err');
