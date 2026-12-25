@@ -684,7 +684,7 @@ function insertSkill(cmd) {
 // 删除(confirm)、编辑、「迁移到当前项目」、手写新建、「从当前会话起草」(provider 才显示)。幽灵启用项可移除。
 let memoryRegistry = [];
 let memoryOtherProjects = [];
-let memoryCurrentProjectKey = '';
+let memoryCurrentProjectKey = '', memoryProjectKeys = [''];   // the second: all folder keys that mean this project (3.4, joined folders)
 let memoryCoreStats = null;
 let memoryLimits = null;   // GET /api/memory 回的 { relevanceMax, fixedSelectionMax }(来自配置;设置页「每回合带几条相关记忆」「会话固定选择上限」可调)
 let memoryToolboxFilter = 'all';
@@ -697,16 +697,16 @@ function enabledMemoryKeySet() {
     return new Set(arr.map(m => ((m && m.scope === 'global') ? 'global' : 'project') + ':' + (m && m.id)).filter(k => !k.endsWith(':')));
   }
   const excluded = new Set((Array.isArray(session && session.memoryExclusions) ? session.memoryExclusions : [])
-    .filter(m => m && m.id && (m.scope === 'global' || !m.projectKey || !memoryCurrentProjectKey || m.projectKey === memoryCurrentProjectKey))
+    .filter(m => m && m.id && (m.scope === 'global' || !m.projectKey || !memoryCurrentProjectKey || memoryProjectKeys.includes(m.projectKey)))
     .map(m => ((m.scope === 'global') ? 'global' : 'project') + ':' + m.id));
   return new Set((memoryRegistry || []).filter(e => e && e.id && !excluded.has(e.scope + ':' + e.id)).map(e => e.scope + ':' + e.id));
 }
 async function loadMemoryData() {
   try {
-    const r = await api('/api/memory?cwd=' + encodeURIComponent(currentWorkspace() || ''));
+    const r = await api('/api/memory?cwd=' + encodeURIComponent(currentWorkspace() || '') + '&sessionId=' + encodeURIComponent(state.currentSession?.id || ''));
     memoryRegistry = (r && r.memories) || [];
     memoryOtherProjects = (r && r.otherProjects) || [];
-    memoryCurrentProjectKey = (r && r.projectKey) || '';
+    memoryCurrentProjectKey = (r && r.projectKey) || ''; memoryProjectKeys = r?.projectKeys || [memoryCurrentProjectKey];
     memoryCoreStats = (r && r.core) || null;
     memoryLimits = (r && r.limits) || null;
   } catch { memoryRegistry = []; memoryOtherProjects = []; memoryCurrentProjectKey = ''; memoryCoreStats = null; memoryLimits = null; }
@@ -901,7 +901,7 @@ function buildMemoryToolboxCard(m) {
 async function updateMemoryMetadata(memory, patch, button) {
   if (button) button.disabled = true;
   try {
-    const result = await api('/api/memory/metadata', { method: 'POST', body: JSON.stringify({ id: memory.id, scope: memory.scope, patch, cwd: currentWorkspace() || '' }) });
+    const result = await api('/api/memory/metadata', { method: 'POST', body: JSON.stringify({ id: memory.id, scope: memory.scope, patch, cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
     if (!result || !result.ok) throw new Error(apiErrText(result && result.error) || t('common.unknownError'));
     await refreshMemoryViews();
   } catch (error) { toast(t('memory.toolbox.updateFailed', { err: apiErrText(error) }), 'err'); if (button) button.disabled = false; }
@@ -915,7 +915,7 @@ function buildMemoryRow(m, enabled) {
   if (on && m.scope === 'project' && memoryCurrentProjectKey) {
     const session = state.currentSession;
     const ent = (session && Array.isArray(session.memories) ? session.memories : []).find(x => x && x.id === m.id && x.scope !== 'global');
-    if (ent && ent.projectKey && ent.projectKey !== memoryCurrentProjectKey) stale = true;
+    if (ent && ent.projectKey && !memoryProjectKeys.includes(ent.projectKey)) stale = true;
   }
   // v3 (§2.12 r2):记忆卡同构 —— 名称主显 + 类型标 + 描述 + 元信息,底部 启用/编辑/删除。启用态 .on 触发青花描边。
   const it = el('div', `skill-item sk-card${on ? ' on' : ''}`);
@@ -1043,7 +1043,7 @@ async function removeGhostMemory(m) {
 async function deleteMemoryRow(m) {
   if (!confirm(t('memory.deleteConfirm', { name: m.name || m.id }))) return;
   try {
-    const r = await api('/api/memory/' + encodeURIComponent(m.id), { method: 'POST', headers: { 'x-http-method': 'DELETE' }, body: JSON.stringify({ scope: m.scope, cwd: currentWorkspace() || '' }) });
+    const r = await api('/api/memory/' + encodeURIComponent(m.id), { method: 'POST', headers: { 'x-http-method': 'DELETE' }, body: JSON.stringify({ scope: m.scope, cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
     if (!r || !r.ok) { toast(t("toast.deleteFail", { p1: apiErrText(r && r.error) || t('common.unknownError') }), 'err'); return; }
     toast(t("toast.memoryDeleted"), 'ok');
   } catch (e) { toast(t("toast.deleteFail", { p1: apiErrText(e) }), 'err'); return; }
@@ -1056,7 +1056,7 @@ async function migrateGroupToCurrent(p) {
   let okCount = 0, conflictCount = 0, errCount = 0;
   for (const item of p.items) {
     try {
-      const r = await api('/api/memory/migrate', { method: 'POST', body: JSON.stringify({ id: item.id, fromKey: p.projectKey, cwd: currentWorkspace() || '' }) });
+      const r = await api('/api/memory/migrate', { method: 'POST', body: JSON.stringify({ id: item.id, fromKey: p.projectKey, cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
       if (r && r.ok) okCount++; else errCount++;
     } catch (e) {
       // api() 对非 2xx 抛错,错误体(JSON)带 conflict 标记 → 归入「冲突跳过」,其它失败单列。
@@ -1362,7 +1362,7 @@ async function openMemoryEditModal(m) {
   let full = m;
   if (m && m.id && !m._isDraft && m.body == null) {
     try {
-      const r = await api(`/api/memory/item?id=${encodeURIComponent(m.id)}&scope=${m.scope}&cwd=${encodeURIComponent(currentWorkspace() || '')}`);
+      const r = await api(`/api/memory/item?id=${encodeURIComponent(m.id)}&scope=${m.scope}&cwd=${encodeURIComponent(currentWorkspace() || '')}&sessionId=${encodeURIComponent(state.currentSession?.id || '')}`);
       if (!r || !r.ok || !r.memory) throw r && r.error ? r : new Error(t('common.unknownError'));
       full = { ...m, ...r.memory };
     } catch (error) { toast(apiErrText(error), 'err'); return; }   // 读不到正文就不开编辑框:空着的正文一保存,原来那篇就没了
@@ -1447,7 +1447,7 @@ async function openMemoryEditModal(m) {
     save.disabled = true; save.textContent = t('common.saving');
     const restoreSave = () => { save.disabled = false; save.textContent = t('common.save'); };
     try {
-      const payload = { memory, cwd: full?._cwd || currentWorkspace() || '' };
+      const payload = { memory, cwd: full?._cwd || currentWorkspace() || '', sessionId: (full?._proposalId && full.sourceSessionId) || state.currentSession?.id || '' };
       if (editing && scopeSel.value !== originalScope) payload.moveFromScope = originalScope;
       if (full && full._proposalId && full.sourceSessionId) { payload.proposalId = full._proposalId; payload.sourceSessionId = full.sourceSessionId; }
       const r = await api('/api/memory', { method: 'POST', body: JSON.stringify(payload) });
@@ -1522,7 +1522,7 @@ async function openMemoryEditModal(m) {
     playbookInputLabel,
     playbookStatusText,
     renderSkillList,
-    restoreMemoryProposalCard, renderMemoryProposalResult,
+    refreshMemoryViews, restoreMemoryProposalCard, renderMemoryProposalResult,
     saveAsMemory,
     updateSkillBadge,
     waitForSkillSelection: skillToggles.settled,

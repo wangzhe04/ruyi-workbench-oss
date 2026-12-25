@@ -50,7 +50,7 @@ import { createAppFrame } from './js/app-frame.js'; // 121-K4
 import { createBootFailure } from './js/boot-failure.js';
 import { createEventStream } from './js/event-stream.js'; // 121-K2b
 import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; import { createLongConnections } from './js/long-connections.js'; import { createThreadFollow, createTailFollow } from './js/thread-follow.js'; // 135c:线程内后台任务条；每条线程自己的草稿
-import { confirmDanger } from './js/confirm-panel.js';
+import { confirmDanger } from './js/confirm-panel.js'; import { createMemoryFolderLine } from './js/memory-folder-line.js';
 import { STEWARD_NEW_THREAD_EVENT } from './js/steward-board.js'; // 121-K4：左栏「＋ 新任务」派的那一条
 import { isProtectedImage } from './js/protected-image-state.js';
 import { createStewardShellDomain } from './js/steward-shell.js'; // 117a
@@ -163,7 +163,7 @@ const {
   playbookStatusText,
   renderSkillList,
   saveAsMemory,
-  settingsSkillsApi, restoreMemoryProposalCard, renderMemoryProposalResult,
+  settingsSkillsApi, refreshMemoryViews, restoreMemoryProposalCard, renderMemoryProposalResult,
   updateSkillBadge,
   waitForSkillSelection,
 } = createSkillsMemoryDomain({
@@ -334,7 +334,7 @@ const {
   agentCliMeta,
   activeTurnUserIsPersisted,
   appendToolOutput: (...args) => appendToolOutput(...args),
-  sayToThread, readNdjsonStream, holdLine: lines.hold, words: { begun: drafts.begun, sending: drafts.sending, fly: drafts.fly, landed: drafts.landed, loose: drafts.loose, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
+  sayToThread, readNdjsonStream, holdLine: lines.hold, words: { begun: drafts.begun, sending: (...args) => { memoryFolderLine.sent(); return drafts.sending(...args); }, fly: drafts.fly, landed: drafts.landed, loose: drafts.loose, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
   autoGrow,
   cliMissingCard: (...args) => cliMissingCard(...args),
   compactNarrativeProcessRuns: (...args) => compactNarrativeProcessRuns(...args),
@@ -587,8 +587,9 @@ const {
   newSession: () => newSession(),
   patchSession: (id, patch) => patchSession(id, patch),
   loadFileTree: () => loadFileTree(),
-  popover: (...args) => popover(...args),
+  popover: (...args) => popover(...args), folderShown: () => memoryFolderLine.refresh(),
 });
+const memoryFolderLine = createMemoryFolderLine({ host: $('memoryFolderLine'), currentWorkspace: () => currentWorkspace(), apiErrText, changed: () => refreshMemoryViews() });
 
 const {
   compactNarrativeProcessRuns,
