@@ -274,9 +274,16 @@ const QuestionForm = (() => {
     if (empty) return content.ok ? { action: 'accept', content: {} } : { action: 'decline' };
     return { action: 'accept', content };
   }
+  // An address of this computer, in every way of writing it (the parser has already made 127.0.0.1 out of 0x7f.1).
+  const thisComputer = url => /^(?:(?:.*\.)?localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|\[::ffff:(?:7f[\da-f]{2}:[\da-f]+|0:0)\])\.?$/i.test(url.hostname);
+  function onThisComputer(address) { try { return thisComputer(new WebAddress(address)); } catch { return false; } }
   async function visit(params, host) {
     let url;
     try { url = new WebAddress(String(params.url || '')); } catch { throw fault('it wants to open something that is not a web address'); }
+    if (thisComputer(url) && !host.local) {   // it cannot know what runs here, and nobody can judge such an address
+      host.note('It wanted to open an address on this computer, but the service itself runs somewhere else. Ruyi does not open that.');
+      return { action: 'decline' };
+    }
     const here = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && here) || url.username || url.password || url.href.length > 800) {
       host.note('It wanted to open an address that Ruyi does not open (not encrypted, with a password in it, or too long to be shown).');
@@ -292,7 +299,7 @@ const QuestionForm = (() => {
   }
   // Everything that a server asks in one round, answered by its own keys.
   // host: ask(questions, check, address) shows them in the window; recognize(words) names what protection finds in them;
-  // open(address); fields(n) counts for the whole call; note(text) is told to the model.
+  // open(address); local: the service itself runs on this computer; fields(n) counts for the whole call; note(text) is told to the model.
   // The round is looked at as a whole before the first window, so that nobody fills in something that is then thrown away.
   async function respond(requests, host) {
     const round = Object.entries(requests).map(([key, request]) => {
@@ -310,5 +317,5 @@ const QuestionForm = (() => {
     return out;
   }
 
-  return Object.freeze({ read, value, refusal, respond });
+  return Object.freeze({ read, value, refusal, respond, onThisComputer });
 })();

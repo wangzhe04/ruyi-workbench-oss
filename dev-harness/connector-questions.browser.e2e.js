@@ -67,6 +67,8 @@ const { ok } = runner;
     /* ── A 网页的地址 ── */
     await type(at.bench, '订房要开网页'); await send(at.bench); m = await open();
     ok(m && m.text.includes(zh['ask.direct.page']) && m.text.includes('https://hotel.example/confirm?ticket=T0P-S3CRET') && m.text.includes('Please confirm there.'), `A1 完整地址写在窗口里(got ${q(m && m.text.slice(160, 520))})`);
+    const site = await ev(`(s => s && [s.innerText, parseFloat(getComputedStyle(s).fontSize), parseFloat(getComputedStyle(document.querySelector('.ask-direct-address')).fontSize)])(document.querySelector('.ask-direct-site'))`);
+    ok(site && site[0] === 'hotel.example' && site[1] > site[2], `A1b 网站单独一行,比整条地址醒目(got ${q(site)})`);
     ok(!(await ev(`[...document.body.children].filter(n => !n.matches('.ask-modal, .modal-backdrop')).some(n => n.innerText?.includes('S3CRET'))`)), 'A2 窗口外面没有这个地址');
     await press('.ask-direct-decline'); await gone(); await channel(a.id, 'turn');
 

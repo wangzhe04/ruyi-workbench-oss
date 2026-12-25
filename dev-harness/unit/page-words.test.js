@@ -121,6 +121,19 @@ async function inEnglish() {
   return { page, t, el: (await page.load('util.js')).el };
 }
 
+test('a page that a service wants to open: the site stands apart, by its end, and a program on this computer is called that', async () => {
+  const { page } = await inEnglish(), { pageAddress } = await page.load('direct-question.js');
+  const seen = address => { const box = pageAddress({ page: address }); return { site: box.querySelector('.ask-direct-site').textContent, strong: box.querySelector('.ask-direct-site strong').textContent, all: box.textContent }; };
+  for (const [address, site, strong] of [
+    ['https://accounts.google.com.login.evil.example/very/long?x=1', 'accounts.google.com.login.evil.example', 'evil.example'], ['https://www.shop.co.uk/', 'www.shop.co.uk', 'shop.co.uk'], ['https://hotel.example:8443/a', 'hotel.example:8443', 'hotel.example:8443'],
+    ['https://203.0.113.9/a', '203.0.113.9', '203.0.113.9'], ['http://localhost:3000/a', 'localhost:3000', 'localhost:3000'], ['http://[::1]:3000/a', '[::1]:3000', '[::1]:3000'],
+  ]) { const box = seen(address); assert.deepEqual([box.site, box.strong, box.all.includes(address)], [site, strong, true]); }
+  const { t } = await page.load('i18n.js'), here = t('ask.direct.thisComputer');
+  assert.match(here, /program on this computer/);
+  assert.deepEqual(['http://127.0.0.1:9/', 'http://localhost:9/', 'http://[::1]:9/', 'https://hotel.example/'].map(address => seen(address).all.includes(here)), [true, true, true, false]);
+  assert.ok(seen('https://xn--pple-43d.com/').all.includes(t('ask.direct.oddAddress')));
+});
+
 test('the column of the steward: the name of the service stands before its words', async () => {
   const { page } = await inEnglish();
   const { asksYouFrom } = await page.load('steward-drawer.js');

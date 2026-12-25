@@ -232,7 +232,12 @@ test('a web address: shown in full, opened only after the click, and only if it 
   const good = await visit('https://example.com/a?key=1', undefined, { open });
   assert.deepEqual([good.out, opened, good.shown[0].page, JSON.stringify({ ...good.shown[0], page: '' }).includes('example.com')], [{ action: 'accept' }, ['https://example.com/a?key=1'], 'https://example.com/a?key=1', false], 'beside the question, not in its text');
   assert.deepEqual([(await visit('https://example.com/', { '打开网页 / Open a page': '不打开 / Do not open' }, { open })).out, opened.length], [{ action: 'decline' }, 1]);
-  assert.equal((await visit('http://127.0.0.1:9/', undefined, { open })).out.action, 'accept');
+  assert.equal((await visit('http://127.0.0.1:9/', undefined, { open, local: true })).out.action, 'accept');
+  // A service somewhere else has no business with the programs on this computer, however it writes the address.
+  for (const url of ['http://127.0.0.1:9/', 'http://localhost:8765/x', 'https://localhost/', 'https://app.localhost/', 'https://127.7.7.7/', 'https://0x7f.1/', 'https://0.0.0.0/', 'https://[::1]/', 'https://[::ffff:127.0.0.1]/', 'https://localhost./']) {
+    const { out, shown, notes } = await visit(url, undefined, { open }); assert.deepEqual([out.action, shown.length, /this computer/.test(notes.join())], ['decline', 0, true], url);
+  }
+  assert.deepEqual(['https://hotel.example/mcp', 'http://127.0.0.1:3000/mcp', 'http://localhost/mcp', 'nonsense'].map(s.QuestionForm.onThisComputer), [false, true, true, false]);
   for (const url of ['http://example.com/', 'file:///C:/x', 'javascript:alert(1)', 'https://me:pw@example.com/', 'https://example.com/' + 'a'.repeat(900)]) { const { out, shown } = await visit(url, undefined, { open }); assert.deepEqual([out.action, shown.length], ['decline', 0], url.slice(0, 40)); }
   await assert.rejects(visit('not an address'), { questionFault: true });
   assert.equal((await visit('https://xn--pple-43d.com/')).shown[0].page, 'https://xn--pple-43d.com/');

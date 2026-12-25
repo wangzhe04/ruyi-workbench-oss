@@ -1015,7 +1015,7 @@ function connectorQuestions(client, { session, config, owner, attended, signal, 
     } finally { if (signal?.aborted) clearPendingQuestions(session.id, 'stopped'); }
   };
   return (requests, note) => meanwhile(() => QuestionForm.respond(requests, {
-    note, ask, fields: count => (fields += count),
+    note, ask, local: !client.url || QuestionForm.onThisComputer(client.url), fields: count => (fields += count),
     recognize: async words => PrivacyGateway.recognize(session.id, await readConfig(), words),
     open: async address => (await open(address)).ok === true,
   }));
