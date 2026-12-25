@@ -335,3 +335,8 @@ test('an address that still leads to the folder is not past', async t => {
   const real = folder('A'), link = path.join(at, 'J'); await save(real, 'alt'); await ids(real); try { fs.symlinkSync(real, link, 'junction'); } catch { return t.skip('no links here'); }
   await ids(link); await yes(link, 'separate'); fs.rmSync(link, { recursive: false, force: true }); const moved = rename(real, 'A2'); restart(); assert.deepEqual(await ids(moved), ['alt']);
 });
+test('"go on with these notes" holds through the next renaming', async () => {
+  const other = folder('D'), here = folder('A'); await save(other, 'fremd'); await ids(other); await save(here, 'alt'); await ids(here);
+  fs.rmSync(here, { recursive: true }); rename(other, 'A'); restart(); assert.equal((await api.describeMemoryFolder(here)).hint, 'replaced'); await yes(here, 'keep');
+  const moved = rename(here, 'E'); restart(); assert.deepEqual(await ids(moved), ['alt']);
+});

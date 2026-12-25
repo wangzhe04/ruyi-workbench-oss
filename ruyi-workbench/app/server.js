@@ -129316,6 +129316,7 @@ const memoryFolderActions = {
     const about = await aboutMemoryFolder(cwd);
     for (const station of memoryProjectStations(folder)) if (memoryFolderRows().get(station)?.damaged) await updateMemoryFolder(station, () => {}, { reset: true });
     await updateMemoryFolder(folder, row => { Object.assign(row, about, decided); }, { reset: true });
+    await passMemoryAddresses(folder);
     return { ok: true };
   },
   async fresh({ cwd, folder }) {
