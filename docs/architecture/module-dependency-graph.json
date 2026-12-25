@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 166,
-    "providedSymbols": 5717,
+    "providedSymbols": 5718,
     "requiredSymbols": 5417,
     "edges": 1125,
     "forwardEdges": 74,
@@ -2200,6 +2200,7 @@
         "recordTurnFiles",
         "recoverSessionBodyState",
         "refuseHeldSession",
+        "refuseSealedSessionHead",
         "registerIntervention",
         "registerWorkspaceAttribution",
         "releaseSessionBodyLineCache",

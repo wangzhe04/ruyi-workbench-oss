@@ -2130,6 +2130,7 @@
         "recordTurnFiles",
         "recoverSessionBodyState",
         "refuseHeldSession",
+        "refuseSealedSessionHead",
         "registerIntervention",
         "registerWorkspaceAttribution",
         "releaseSessionBodyLineCache",

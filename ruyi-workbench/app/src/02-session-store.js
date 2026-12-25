@@ -44,13 +44,13 @@ const sessionHeadIsWorkDataError = error => String((error && error.code) || '').
 // ── 3.3:一个密文文件只挡住它自己 ─────────────────────────────────────────────────────────
 // 加密撤下之后数据是明文的,里面仍可能有个别密文文件(关掉加密时没转到的、从旧备份拷回来的)。单独打开那一条照旧拒绝;
 // 列出一整批的地方跳过它,往日志里说一次(哪里、几个、叫什么),不让一个文件挡住其余几百条。
-//   · 只认 work_data_<层>.…。work_data.maintenance_busy 这类说的是程序此刻不收活,不是哪个文件的事,照旧往外抛;
+//   · 认 work_data_<层>.…,和 work_data.… 里说「这份密文不对」的那几个(改过名的密文文件:内容属于别的名字)。work_data.maintenance_busy 这类说的是程序此刻不收活,不是哪个文件的事,照旧往外抛;
 //     「读的时候文件正在变」(source_changed、write_pending)明文文件也会遇到,同样照旧往外抛。
 //   · 数据本身还开着加密时(片 8 之前还有),读不开就是缺钥、全部打不开:空列表会被当成「都没了」,照旧整个拒绝。
 //   · 设置丢了或坏了时 readConfig 不抛错,给的是「没开加密」的默认值,那是不知道,不是没开:照旧拒绝。
 //     .work-data 里的清单说得准(readConfig 已经按它定),有清单就不看这一条。
 async function sealedFileOnly(error) {
-  if (!/^work_data_(?!store\.(?:switch_unavailable|not_initialised)$|journal\.(?:source_changed|write_pending)$)/.test(String((error && error.code) || ''))) return false;
+  if (!/^work_data\.(?:binding|purpose|key)_mismatch$|^work_data\.(?:envelope_invalid|format_unsupported|decrypt_failed)$|^work_data_(?!store\.(?:switch_unavailable|not_initialised)$|journal\.(?:source_changed|write_pending)$)/.test(String((error && error.code) || ''))) return false;
   try {
     const config = await readConfig(), listed = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guarded?.() === true;
     return config.workDataEncryptionV1 !== true && (listed || config.privacyPolicyRecoveryRequiredV1 !== true);
@@ -4898,6 +4898,17 @@ function claimRewindGeneration(session) {
   sessionRewindGenHighWater.set(id, gen);
   return { gen, prevHighWater };
 }
+// 与写头那一步(01p guardWrite)同一个判据:最外层有 workData。只在里面谈到它的普通头照存。
+async function refuseSealedSessionHead(file) {
+  try {
+    if (!await WorkDataStore.hasContainerMarker(file)) return;
+    const head = safeJsonParse((await fsp.readFile(file, 'utf8')).replace(/^\uFEFF+/, ''), null);
+    if (head && !Object.hasOwn(head, 'workData')) return;
+  } catch { return; }
+  const observed = (await readConfig().catch(() => null))?.workDataEncryptionV1;
+  if (typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(observed) : observed === true) return;   // 数据本身还开着加密:照旧由写头那一步封装
+  throw Object.assign(new Error('work_data_store.downgrade_refused'), { code: 'work_data_store.downgrade_refused', apiCode: 'work_data_store.downgrade_refused', statusCode: 503 });
+}
 async function saveSession(session, opts) {
   ThreadWorkspace.noteHead(session);
   // 不读 provider 正文的装载视图(SESSION_LOAD_OMIT_PROVIDER)给出的对象 providerHistory 是占位的 [] —— 落盘就是把真历史清空。
@@ -4965,6 +4976,9 @@ async function saveSession(session, opts) {
   // v2:整个「正文 append/重写 + 头写」都在链内 —— 进程内状态表与磁盘正文的一致性靠同一条链保证。
   const prevWrite = sessionWriteChains.get(id) || Promise.resolve();
   const writeSessionToDisk = async () => {
+    // 头还是 3.1 存的密文:写头那一步会拒绝,可正文排在它前面,那时已经改写了。所以先看头,拒绝就一个字节都不动。
+    // 本进程写成过一次的头不必再看;看不了(被占着)照旧往下走,写头那一步自己会说。
+    if (!sessionBodyState.get(id)?.headWritten) await refuseSealedSessionHead(finalPath);
     // 122-§2.4:链内落盘前合并 mission(见本函数头注与 mergeMissionBeforeSave)。只读【头文件】就够 ——
     // mission/kind 都在头上;读不到/解析不了(首存、损坏)一律当「磁盘没有账本」,与不传旗子逐字节等价。
     if (opts && opts.mergeMissionFromDisk) {
@@ -5073,7 +5087,7 @@ async function saveSession(session, opts) {
     const [msgStamp, provStamp] = await Promise.all([sessionBodyFileStamp(bp.messages), sessionBodyFileStamp(bp.provider)]);
     msgRecord.stamp = msgStamp;
     provRecord.stamp = provStamp;
-    setSessionBodyState(id, { msg: msgRecord, prov: provRecord, bodiesOk: true });
+    setSessionBodyState(id, { msg: msgRecord, prov: provRecord, bodiesOk: true, headWritten: true });
   };
   const thisWrite = prevWrite.catch(() => {}).then(async () => {
     // Compare the caller's captured owner inside the write chain: two admitted drivers can have

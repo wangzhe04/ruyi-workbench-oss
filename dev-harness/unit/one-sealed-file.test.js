@@ -18,7 +18,7 @@ fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({ configSche
 const maker = require('../lib/sealed-data-maker');
 const { loadServerInternals } = require('../lib/server-internals');
 const api = loadServerInternals(['paths', 'readConfig', 'listSessions', 'loadSession', 'sessionPath', 'sessionIndexPath', 'sessionIndexKnownBadHeads', 'setSessionIndexRebuildScanHookForTest',
-  'invalidateSessionIndex', 'sealedFileOnly', 'flushWorkbenchLogs', 'readWorkbenchAudit', 'getPretenderProjectionIndex', 'pretenderIndexPath', 'pretenderIndexRuntime', 'stewardTickOnce', 'markPretenderIndexDirty',
+  'invalidateSessionIndex', 'saveSession', 'deleteSession', 'sessionBodyState', 'sealedFileOnly', 'flushWorkbenchLogs', 'readWorkbenchAudit', 'getPretenderProjectionIndex', 'pretenderIndexPath', 'pretenderIndexRuntime', 'stewardTickOnce', 'markPretenderIndexDirty',
   'saveAgentRun', 'listAgentRuns', 'listAgentRunDigests', 'agentRunDigestStats', 'agentRunFile', 'readAgentRunSnapshot', 'stewardThreadLastRunIncomplete',
   'markInterruptedInterventions', 'readInterventions', 'interventionFilePath', 'interventionWriteChains',
   'saveMemory', 'readMemoryItem', 'loadMemoryRegistry', 'listMemoryProjectGroups', 'memoryGlobalDir', 'memoryProjectDir', 'proposeMemoryRelation', 'analyzeMemoryMaintenance', 'deleteMemory',
@@ -62,6 +62,19 @@ test('100 条会话里第 50 条是密文:列出 99 条,只说一次,也不必�
   assert.match(rows[0].summary, /sessions · 1/);
   fs.writeFileSync(api.sessionPath(sid(50)), head(50)); assert.equal((await api.listSessions()).length, 100, '换成好文件,下一次列表就有它');
   api.setSessionIndexRebuildScanHookForTest(null);
+});
+
+test('会话的头是密文:改它的名字被拒绝,而且先看头、后写正文,一个字节都不动;正文里谈到 workData 的普通会话照存', async () => {
+  const session = await api.createSession({ title: 'sealed head', cwd }); session.messages.push({ role: 'user', content: 'one', turnSeq: 1 }); await api.saveSession(session);
+  const files = ['.json', '.messages.ndjson', '.provider.ndjson'].map(end => path.join(api.paths.sessions, session.id + end));
+  const plain = fs.readFileSync(files[0]); seal(files[0], { purpose: 'session', scopeId: 'sessions', recordId: session.id, schema: 2 }, maker.whole);
+  const bytes = () => JSON.stringify(fs.readdirSync(api.paths.sessions).filter(name => name.startsWith(session.id)).sort().map(name => [name, fs.readFileSync(path.join(api.paths.sessions, name), 'latin1')])), before = bytes();
+  api.sessionBodyState.delete(session.id);   // 换一次启动:没有任何东西是这个进程写的
+  session.title = 'new name'; session.messages.push({ role: 'user', content: 'two', turnSeq: 2 });
+  await assert.rejects(api.saveSession(session), error => error.code === 'work_data_store.downgrade_refused'); assert.equal(bytes(), before);
+  fs.writeFileSync(files[0], plain); session.todos = [{ content: 'x', workData: 2 }]; session.note = { workData: 3 }; await api.saveSession(session);
+  api.sessionBodyState.delete(session.id); session.title = 'saved again'; await api.saveSession(session); assert.equal(JSON.parse(fs.readFileSync(files[0], 'utf8')).title, 'saved again');
+  await api.deleteSession(session.id);
 });
 
 test('列表的索引自己是密文:它只是缓存,删掉重建,列表照常', async () => {
@@ -232,8 +245,8 @@ test('一份后台任务账本是密文:别的线程照样叫醒', async () => {
 });
 
 test('只有「这个文件是密文」才跳过:暂停收活、开关读不出、文件正在变、平常的读写错误都不算', async () => {
-  for (const code of ['work_data_key.absent', 'work_data_store.downgrade_refused', 'work_data_store.corrupt', 'work_data_chunk.authenticate_failed']) assert.equal(await api.sealedFileOnly({ code }), true, code);
-  for (const code of ['work_data.maintenance_busy', 'work_data_store.switch_unavailable', 'work_data_store.not_initialised', 'work_data_journal.source_changed', 'work_data_journal.write_pending', 'EBUSY', 'ENOENT', '']) assert.equal(await api.sealedFileOnly({ code }), false, code);
+  for (const code of ['work_data_key.absent', 'work_data_store.downgrade_refused', 'work_data_store.corrupt', 'work_data_chunk.authenticate_failed', 'work_data.binding_mismatch', 'work_data.key_mismatch', 'work_data.decrypt_failed']) assert.equal(await api.sealedFileOnly({ code }), true, code);
+  for (const code of ['work_data.maintenance_busy', 'work_data.maintenance_active', 'work_data.body_locked', 'work_data_store.switch_unavailable', 'work_data_store.not_initialised', 'work_data_journal.source_changed', 'work_data_journal.write_pending', 'EBUSY', 'ENOENT', '']) assert.equal(await api.sealedFileOnly({ code }), false, code);
   assert.equal(await api.sealedFileOnly(null), false);
   // 记多久:说这一刻的不记;分不清是一时还是永远的记十分钟;说文件的到文件变了为止。
   const lasts = (code, more) => api.sealedNoteLasts({ code, ...more });

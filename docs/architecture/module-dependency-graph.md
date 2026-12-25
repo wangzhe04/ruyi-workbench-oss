@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 166 | 5717 | 5417 | 1125 | 74 | 0 | 1 |
+| 166 | 5718 | 5417 | 1125 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -44,7 +44,7 @@
 | 26 | `02d-session-overrides.js` | foundation | 15 | 3 | 1 |
 | 27 | `02e-session-engine-route.js` | foundation | 4 | 1 | 1 |
 | 28 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |
-| 29 | `02-session-store.js` | foundation | 518 | 104 | 23 |
+| 29 | `02-session-store.js` | foundation | 519 | 104 | 23 |
 | 30 | `03-bridge-guard.js` | foundation | 155 | 51 | 9 |
 | 31 | `03a-privacy-gateway.js` | foundation | 1 | 2 | 2 |
 | 32 | `03aa-thread-workspace.js` | unclassified | 1 | 1 | 1 |
