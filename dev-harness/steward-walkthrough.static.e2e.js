@@ -168,7 +168,7 @@ const ok = (condition, label) => {
 
   /* ── D：W2-4 收件箱回合实时进对话流 ─────────────────────────────────────────── */
   {
-    ok(/api\('\/api\/sessions\/steward\?since=' \+ encodeURIComponent\(since\)\)/.test(conversation),
+    ok(/api\('\/api\/sessions\/steward\?since=' \+ encodeURIComponent\(since\) \+ '&view=transcript'\)/.test(conversation),
       'D1 走 116-4 新加的 ?since= 增量（整份拉一条长会话是几百 KB 的重复载荷）');
     ok(/let lastRenderedAt = '';/.test(conversation)
       && /if \(stampAt && stampAt > lastRenderedAt\) lastRenderedAt = stampAt;/.test(conversation),
@@ -482,7 +482,7 @@ const ok = (condition, label) => {
       && /applyShellMode\('classic'\);/.test(shellModeCode)
       && !/sessionStorage/.test(shellModeCode),
       'G9 classic-3：返回标记这件事整段退役（「在工作台打开」＝切视角＋openSession，零 sessionStorage）');
-    ok(/if \(visit\.newVisit !== true\) \{\s*try \{ history = await api\('\/api\/sessions\/steward'\); \}/.test(conversation),
+    ok(/if \(visit\.newVisit !== true\) \{\s*try \{ history = await api\('\/api\/sessions\/steward' \+ '\?view=transcript'\); \}/.test(conversation),
       'G10 classic-4：新到访不去拉那条还没落盘的管家会话（那一发必然 404，而 newVisit 分支压根不用 messages）');
   }
 

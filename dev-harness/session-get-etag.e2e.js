@@ -326,6 +326,8 @@ function kill(proc) { if (proc && proc.pid) try { killOwnTree(proc); } catch { /
       const { providerHistory: _ignored, ...session } = envelope.session;
       return { ...envelope, session };
     };
+    // When the delta does not fit, the client gets what its own view answers without one: the whole thread without providerHistory.
+    const transcriptOf = async id => (await getPath(`/api/sessions/${encodeURIComponent(id)}?view=transcript`)).json;
     const clientFetch = async (id, base) => {
       const paths = [];
       const api = async route => {
@@ -408,7 +410,7 @@ function kill(proc) { if (proc && proc.pid) try { killOwnTree(proc); } catch { /
     const r1 = await getPath(deltaRoute(sidM, N, start3.messagesStamp));
     ok(r1.status === 200 && r1.json.messagesFrom === undefined && r1.text === fullR1.text, 'R1 前缀被原地改写 → 旧戳对不上 → 全量(逐字节同无参)');
     const r1Client = await clientFetch(sidM, start3.session);
-    ok(same(r1Client.result, fullR1.json) && /rewritten in place/.test(r1Client.result.session.messages[0].content), 'R1 客户端拿到的就是全量(改写后的第 0 条),不是拼上旧前缀');
+    ok(same(r1Client.result, await transcriptOf(sidM)) && /rewritten in place/.test(r1Client.result.session.messages[0].content), 'R1 客户端拿到的就是全量(改写后的第 0 条),不是拼上旧前缀');
     // R2 后台任务账本合并(loadSession 往末尾追加回执):增量里带着它,拼出来仍与全量相同。
     const start4 = await startEvent(sidM, 'delta four');
     ok(start4 && /rewritten in place/.test(start4.session.messages[0].content), 'R2 前提:新回合起点下发的底子里是改写后的第 0 条');
@@ -441,7 +443,7 @@ function kill(proc) { if (proc && proc.pid) try { killOwnTree(proc); } catch { /
     const fullR4 = await steadyFull(sidM);
     ok(fullR4.json.session.messages.length < baseR4.messages.length, `R4 前提:撤回后条数变少(${fullR4.json.session.messages.length} < ${baseR4.messages.length})`);
     const r4Client = await clientFetch(sidM, baseR4);
-    ok(r4Client.paths.length === 1 && same(r4Client.result, fullR4.json), 'R4 撤回后旧底子(N 超长)→ 服务端回全量,客户端原样收下');
+    ok(r4Client.paths.length === 1 && same(r4Client.result, await transcriptOf(sidM)), 'R4 撤回后旧底子(N 超长)→ 服务端回全量,客户端原样收下');
     for (let i = 0; i < 6; i++) {
       const cur = await get(sidM);
       if (cur.json.session.messages.length >= baseR4.messages.length) break;
@@ -451,9 +453,9 @@ function kill(proc) { if (proc && proc.pid) try { killOwnTree(proc); } catch { /
     ok(fullR4b.json.session.messages.length >= baseR4.messages.length, 'R4 前提:撤回后又跑回合,条数补回到不少于旧底子');
     const r4bRoute = runtime.sessionRefetchPath(sidM, baseR4);
     const r4b = await getPath(r4bRoute);
-    ok(r4bRoute.includes(`fromIndex=${baseR4.messages.length}&`) && r4b.status === 200 && r4b.json.messagesFrom === undefined && r4b.text === fullR4b.text, 'R4 条数够了但前缀内容已变 → 旧戳对不上 → 全量');
+    ok(r4bRoute.includes(`fromIndex=${baseR4.messages.length}&`) && r4b.status === 200 && r4b.json.messagesFrom === undefined && r4b.text === (await getPath(`/api/sessions/${encodeURIComponent(sidM)}?view=transcript`)).text, 'R4 条数够了但前缀内容已变 → 旧戳对不上 → 全量');
     const r4bClient = await clientFetch(sidM, baseR4);
-    ok(same(r4bClient.result, fullR4b.json), 'R4 客户端拿到的就是全量');
+    ok(same(r4bClient.result, await transcriptOf(sidM)), 'R4 客户端拿到的就是全量');
 
     // ── S 回合起点 session 事件的增量(发送体带 knownMessages)────────────────────────────────────────────
     // 真值:同一时刻服务端的整份 messages 的戳(测试端按 02 的口径 m1.<n>.<sha1(每条 JSON + '\n')> 自己算一遍)。
