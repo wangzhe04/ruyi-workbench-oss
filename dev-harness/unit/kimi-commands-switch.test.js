@@ -12,7 +12,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-kimi-switch-')), home =
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data), { KIMI_CODE_HOME: kimi });
 delete process.env.KIMI_CODE_TOOLS_DISABLED;
 for (const dir of [data, kimi, work]) fs.mkdirSync(dir, { recursive: true });
-const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'tomlToolsDisabled', '_parseTomlMcpServers', 'kimiToolsOffEnv', 'refuseKimiPermission', 'handleKimiAcpTerminalCreate', 'cleanupKimiAcpTerminals', 'accPolicyHiddenToolNames', 'renderCliEnvBrief', 'pendingPermissions', 'DataBackupHooks', 'isSensitiveDataPath'], { withEval: true });
+const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'tomlToolsDisabled', '_parseTomlMcpServers', 'kimiToolsOffEnv', 'refuseKimiPermission', 'followKimiTurn', 'cliBehindThread', 'createSession', 'saveSession', 'updateSessionMeta', 'handleKimiAcpTerminalCreate', 'cleanupKimiAcpTerminals', 'accPolicyHiddenToolNames', 'renderCliEnvBrief', 'pendingPermissions', 'DataBackupHooks', 'isSensitiveDataPath'], { withEval: true });
 after(() => { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch { /* a program that is still ending */ } });
 
 const toml = text => fs.writeFileSync(path.join(kimi, 'config.toml'), text);
@@ -158,6 +158,22 @@ test('nobody is asked about a command that is off anyway', async () => {
     ['a tool of another service with the same name', ask('mcp__other__run_command', { toolCallId: 'c8' }), off],
     ['a question', ask('AskUserQuestion', { toolCallId: 'c9' }), off], ['a plan', { ...ask('ExitPlanMode', { toolCallId: 'c10' }), options: [{ optionId: 'plan_approve', kind: 'allow_once' }] }, off],
   ]) { await live({ allowCommandTools: config.allowCommandTools }); assert.equal(await app.refuseKimiPermission(params, context(config)), null, what); }
+});
+
+test('a mode that Kimi did not take is not forgotten when a switch changes afterwards: it is sent again', async () => {
+  await live({ allowCommandTools: true, allowDesktopTools: true });
+  const session = await app.createSession({ title: 'k', cwd: work }), config = { ...await app.readConfig(), permissionMode: 'auto' }, sent = [], told = [];
+  session.permissionMode = 'auto'; await app.saveSession(session); config.permissionModeBasis = { own: 'auto', global: config.permissionMode };
+  let deaf = true; const reg = { permissionModeAtSpawn: 'auto', permissionMode: 'default' };
+  const stop = app.followKimiTurn(reg, { config, session, onEvent: event => told.push(event.state), setMode: async mode => { sent.push(mode); if (deaf) throw new Error('no'); } });
+  const until = async (test, what) => { for (let i = 0; i < 400 && !test(); i++) await new Promise(done => setTimeout(done, 10)); assert.ok(test(), what); };
+  try {
+    await app.updateSessionMeta(session.id, { permissionMode: 'default' }); await until(() => told.length === 1, 'the thread says that it was not taken');
+    await live({ allowCommandTools: false }); await until(() => sent.length === 2, 'sent again with the next change');
+    await until(() => told.length === 2); assert.equal(app.cliBehindThread(reg), true, 'still known to go on in the old mode');
+    deaf = false; await live({ allowDesktopTools: false }); await until(() => sent.length === 3); await until(() => !app.cliBehindThread(reg), 'taken'); assert.equal(reg.permissionModeTaken, 'default');
+    await live({ allowDesktopTools: true }); await new Promise(done => setTimeout(done, 200)); assert.deepEqual(sent, ['default', 'default', 'default'], 'once taken, not sent again');
+  } finally { stop(); await live({ allowCommandTools: true }); }
 });
 
 test('Kimi is told before it tries', () => {

@@ -46827,15 +46827,23 @@ Object.assign(RuyiHyperLink,{
 // 进程不认、没有回话、或根本递不进去(legacy 模式 stdin 已关)时不装作改成了:onMissed 让页面说清楚,要立刻停就按「停止」。
 
 // host:{ events, log, id } —— 事件总线、日志、编号都由调用方给,本模块不依赖别的模块。
-// began / wanted():{ mode, off } —— 起进程时用的,和此刻该用的(off = 该拒的工具名)。apply(next, before) 回「进程确认了没有」。
+// began / wanted():{ mode, off } —— 起进程时用的,和此刻该用的(off = 该拒的工具名)。apply(next, before, ask) 按 ask 里标着的递过去,回 { mode, off }:各自确认了没有。
+// 档位和开关分开记,只记确认过的:一样没接住、另一样接住了,不能把没接住的也当成改好了。没确认的那一样,它此刻是什么样说不准,
+// 下一次改动时不管看着变没变都再递一遍;同一个样子只说一次「没接住」。
 function followCliRights(host, { began, wanted, apply, onMissed, onTaken = () => {} }) {
-  let current = began, chain = Promise.resolve(), closed = false;
+  let current = began, missed = {}, told = '', chain = Promise.resolve(), closed = false;
   const look = async () => {
     const next = closed ? current : await wanted(), before = current;
-    if (closed || JSON.stringify(next) === JSON.stringify(before)) return;
-    current = next;
-    const taken = await Promise.resolve(apply(next, before)).catch(() => false);
-    if (!closed) (taken === true ? onTaken : onMissed)(next, before);
+    const ask = { mode: missed.mode || next.mode !== before.mode, off: missed.off || JSON.stringify(next.off) !== JSON.stringify(before.off) };
+    if (closed || !ask.mode && !ask.off) return;
+    const taken = await Promise.resolve(apply(next, before, ask)).catch(() => ({}));
+    if (closed) return;
+    missed = { mode: taken.mode !== true, off: taken.off !== true };
+    current = { mode: missed.mode ? before.mode : next.mode, off: missed.off ? before.off : next.off };
+    if (ask.mode && !missed.mode) onTaken(next, before);
+    const line = missed.mode || missed.off ? JSON.stringify(next) : '';
+    if (line && line !== told) onMissed(next, missed);
+    told = line;
   };
   const check = () => { chain = chain.then(look).catch(error => host.log({ kind: 'cli_rights_failed', error: String(error && error.message || error).slice(0, 200) })); return chain; };
   const leave = host.events.subscribe(name => { if (['session.permission_mode', 'session.desktop_tools', 'config.written'].includes(name)) check(); });
@@ -46866,11 +46874,10 @@ function claudeControl(host, write) {
 // { hear, close }:一个 Claude Code 进程(主回合或工作流节点)跟着此刻的权限走。
 function followClaudeRights(host, { began, wanted, write, onMissed, onTaken }) {
   const control = claudeControl(host, write);
-  const apply = async (next, before) => {
-    const mode = next.mode === before.mode || await control.ask({ subtype: 'set_permission_mode', mode: next.mode });
-    const off = JSON.stringify(next.off) === JSON.stringify(before.off) || await control.ask({ subtype: 'apply_flag_settings', settings: { permissions: { deny: next.off } } });
-    return mode && off;
-  };
+  const apply = async (next, _before, ask) => ({
+    mode: !ask.mode || await control.ask({ subtype: 'set_permission_mode', mode: next.mode }),
+    off: !ask.off || await control.ask({ subtype: 'apply_flag_settings', settings: { permissions: { deny: next.off } } }),
+  });
   const leave = followCliRights(host, { began, wanted, apply, onMissed, onTaken });
   return { hear: control.hear, close: () => { leave(); control.close(); } };
 }
@@ -46927,7 +46934,7 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent }) {
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
     write: message => interactive && writeToChild(session.id, message),
     onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (!canAsk && asks(next.mode) && next.mode !== before.mode) tell('refuses'); },
-    onMissed: (next, before) => { if (!(canAsk && next.mode === 'bypassPermissions' && next.off.length === before.off.length)) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
+    onMissed: (next, missed) => { if (missed.off || !(canAsk && next.mode === 'bypassPermissions')) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
   });
 }
 const AGENT_CLI_ADAPTERS = Object.freeze({
@@ -50985,16 +50992,20 @@ function kimiAcpPermissionInput(toolCall, context) {
 // 桌面工具它不来问,拦不到,只能说清楚。
 function followKimiTurn(reg, { config, session, onEvent, setMode }) {
   const rights = (mode, now) => ({ mode, off: [...(now.allowCommandTools === false ? ['Bash'] : []), ...accPolicyHiddenToolNames(now, sessionDesktopToolsOf(session))] });
+  const began = rights(String(config.permissionMode || 'default'), config);
+  let engine = kimiAcpMode(began.mode), seen = began.mode;   // engine:Kimi 确认过的模式,'' = 说不准
   return followCliRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
-    began: rights(String(config.permissionMode || 'default'), config),
+    began,
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
     apply: async (next, before) => {
-      if (permissionModeStricter(next.mode, before.mode)) reg.kimiAcpApprovals = [];   // 「这条线程里不再问我」放行过的,改严之后照问
-      if (kimiAcpMode(next.mode) !== kimiAcpMode(before.mode)) await setMode(next.mode);
-      reg.permissionModeTaken = next.mode;
-      const added = next.off.filter(name => !before.off.includes(name));
-      return !added.length || !['auto', 'bypass'].includes(next.mode) || added.every(name => name === 'Bash');
+      if (permissionModeStricter(next.mode, seen)) reg.kimiAcpApprovals = [];   // 「这条线程里不再问我」放行过的,改严之后照问
+      seen = next.mode;
+      const want = kimiAcpMode(next.mode);
+      if (want !== engine) { engine = ''; engine = await Promise.resolve(setMode(next.mode)).then(() => want, () => ''); }
+      const mode = engine === want, added = next.off.filter(name => !began.off.includes(name));   // 关掉的工具递不进去:会来问的模式由如意拒,Bash 也经如意跑
+      return { mode, off: !added.length || !['auto', 'bypass'].includes(mode ? next.mode : before.mode) || added.every(name => name === 'Bash') };
     },
+    onTaken: next => { reg.permissionModeTaken = next.mode; },
     onMissed: () => onEvent({ type: 'cli_rights', agentCliType: 'kimi', agentCliLabel: AGENT_CLI_TYPES.kimi.label, state: 'kept' }),
   });
 }

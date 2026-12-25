@@ -4,7 +4,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //  它们的档位与关掉的工具是启动参数,修前一直管到回合结束,自动续跑的后面几回合也还是旧的。
 //  C1 Claude:改严 → set_permission_mode;关命令 → apply_flag_settings 拒 Bash;C2 它不认时说清楚;C3 自动续跑的下一个进程按新的参数起;
 //  C4 起时不带问话工具的,改严后说清「这一回合会拒」;C5 它来问的那一步按此刻的档与开关答;C6 工作流里的 Claude 助手;
-//  C8 中途改成「改文件不问」,写到工作文件夹外面照样问;K1 Kimi:换模式,写文件当场按新档。
+//  C8 中途改成「改文件不问」,写到工作文件夹外面照样问;C9 没接住的那一档不因为后来接住了一个开关就算接住,下一次改动再告诉它一遍;K1 Kimi:换模式,写文件当场按新档。
 const fs = require('fs'), path = require('path');
 const { createRunner } = require('./lib/harness');
 const { startEngines } = require('./lib/turn-end-fixture');
@@ -17,7 +17,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', async l
   const msg = JSON.parse(line);
   if (msg.type === 'control_request') {
     log({ control: msg.request });
-    const deaf = fs.existsSync(path.join(gate, 'deaf'));
+    const deaf = fs.existsSync(path.join(gate, 'deaf')) || msg.request.subtype === 'set_permission_mode' && fs.existsSync(path.join(gate, 'deaf-mode'));
     return emit({ type: 'control_response', response: { subtype: deaf ? 'error' : 'success', request_id: msg.request_id, ...(deaf ? { error: 'unknown request' } : {}) } });
   }
   emit({ type: 'system', subtype: 'init', tools: [], model: 'claude-test' });
@@ -36,7 +36,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', async l
   const controls = () => seen().filter(row => row.control).map(row => row.control), mode = id => m => app.updateSessionMeta(id, { permissionMode: m });
   const until = async test => { for (let i = 0; i < 400 && !test(); i++) await sleep(25); return Boolean(test()); };
   const thread = async (engine, own, mission) => {
-    for (const name of ['seen', 'deaf']) fs.rmSync(at(name), { force: true });
+    for (const name of ['seen', 'deaf', 'deaf-mode']) fs.rmSync(at(name), { force: true });
     const x = await engines.thread(engine, mission ? s => { s.mission = app.normalizeMission({ goal: '做完', autoMode: 'until-done', milestones: [{ id: 'one', desc: '一' }], budget: { maxAutoTurns: 1 } }, null); } : undefined);
     await mode(x.id)(own); return app.loadSession(x.id);
   };
@@ -85,6 +85,17 @@ require('readline').createInterface({ input: process.stdin }).on('line', async l
       ok(out.behavior === 'deny' && out.asked === 1, 'C8b 写到工作文件夹外面的照样问 ' + JSON.stringify(out));
       await mode(id)('bypass'); const free = await ask(id, 'Write', outside); ok(free.behavior === 'allow' && !free.asked, 'C8c 改成全自动就都不问 ' + JSON.stringify(free));
     } });
+    // ── C9 ──
+    await settings({ allowCommandTools: true });
+    await engines.run('claude', { session: await thread('claude', 'auto'), script: { file: false }, atGate: async id => {
+      const reg = app.activeChildren.get(id), modes = () => controls().filter(c => c.subtype === 'set_permission_mode').length;
+      fs.writeFileSync(at('deaf-mode'), ''); await mode(id)('default'); await until(() => modes() === 1); await sleep(150);
+      await settings({ allowCommandTools: false }); await until(() => controls().some(c => c.subtype === 'apply_flag_settings')); await sleep(150);
+      ok(app.cliBehindThread(reg) && app.cliEngineMode(reg) === 'auto', 'C9 档位没接住,后来接住了开关:仍然认得出它按宽的走 ' + JSON.stringify([app.cliEngineMode(reg), controls()]));
+      fs.rmSync(at('deaf-mode')); await settings({ allowDesktopTools: false }); await until(() => !app.cliBehindThread(reg));
+      ok(modes() >= 2 && !app.cliBehindThread(reg) && app.cliEngineMode(reg) === 'default', 'C9b 下一次改动时把没接住的那一档再告诉它 ' + JSON.stringify(controls()));
+    } });
+    await settings({ allowCommandTools: true, allowDesktopTools: true });
     // ── C7 ──:它没接住,而调用经如意走:如意自己问,不当作「它问过了」。
     await engines.run('claude', { session: await thread('claude', 'auto'), script: { file: false }, atGate: async id => {
       fs.writeFileSync(at('deaf'), ''); const reg = app.activeChildren.get(id), at0 = app.cliBehindThread(reg);
