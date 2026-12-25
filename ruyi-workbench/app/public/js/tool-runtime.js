@@ -5,6 +5,7 @@ import { state } from './state.js';
 import { api } from './net.js';
 import { $, el, escapeHtml, toast } from './util.js';
 import { t } from './i18n.js';
+import { planEndedWithTurn } from './turn-narrative.js';
 
 export function createToolRuntimeDomain({
   apiErrText = error => String(error && error.message || error || ''),
@@ -188,6 +189,7 @@ function buildPlanCard(planId, markdown) {
     noteWrap.style.display = 'none';
     res.textContent = t('plan.result.expired') + t('plan.result.expandHint');
     res.className = 'plan-card-result rej';
+    setComposerHint('');
   };
   card.__expire = setExpired;
 
@@ -263,7 +265,6 @@ function expirePendingPlanCards(root) {
     card.__expire();
     count += 1;
   }
-  if (count) setComposerHint('');
   return count;
 }
 
@@ -272,6 +273,11 @@ function resolveClassicPlanIntervention({ interventionId, action, feedback } = {
   if (!id) return false;
   const card = [...document.querySelectorAll('.plan-card[data-plan-id]')].find(node => node.dataset.planId === id);
   if (!card || typeof card.__resolveIntervention !== 'function') return false;
+  // 按「停止」时，这一条与停止的回执谁先到都有可能：卡上写的是同一句「已失效」，不写成用户放弃了它。
+  if (action === 'reject' && planEndedWithTurn(feedback)) {
+    if (!card.classList.contains('decided')) card.__expire();
+    return true;
+  }
   card.__resolveIntervention(action === 'reject' ? 'reject' : 'approve', String(feedback || ''));
   return true;
 }
