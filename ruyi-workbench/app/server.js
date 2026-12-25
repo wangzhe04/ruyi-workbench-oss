@@ -6142,7 +6142,7 @@ function normalizeConfig(raw, opts = {}) {
       const id = String(typeof rawSkill === 'string' ? rawSkill : (rawSkill && rawSkill.id) || '').trim();
       const source = String(typeof rawSkill === 'object' && rawSkill ? rawSkill.source || '' : '').trim();
       if (!SKILL_ID_RE.test(id) || seen.has(id)) continue;
-      seen.add(id); clean.push({ id, source: ['builtin', 'user', 'project'].includes(source) ? source : '' });
+      seen.add(id); clean.push({ id, source: ['builtin', 'user', 'project', 'claude-code', 'claude-plugin', 'kimi', 'codex'].includes(source) ? source : '' });   // every origin of 12 loadSkillRegistry
       if (clean.length >= 8) break;
     }
     if (JSON.stringify(clean) !== JSON.stringify(config.residentSkills)) { config.residentSkills = clean; changed = true; }
@@ -104303,7 +104303,10 @@ async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unre
   // 目录缺失时 readSkillDir 返回空 Map(优雅 no-op),与 ~/.claude/commands 的读取同精神。
   for (const [id, e] of await readSkillDir(path.join(os.homedir(), '.claude', 'skills'), 'claude-code', caps, unreadable)) skillMap.set(id, e);
   for (const [id, e] of await readSkillDir(paths.skills, 'user', caps, unreadable)) skillMap.set(id, e);
-  if (cwd) for (const [id, e] of await readProjectSkills(cwd, caps, unreadable)) skillMap.set(id, e);
+  if (cwd) for (const [id, e] of await readProjectSkills(cwd, caps, unreadable)) {
+    if (e.nativeToClaude && skillMap.has(id)) Object.defineProperty(e, 'shadows', { value: skillMap.get(id) });   // not listed; see resolveEnabledSkillEntries
+    skillMap.set(id, e);
+  }
   for (const e of skillMap.values()) out.push(e);
 
   // ---- 命令: builtin(toolkit commands)+ user(~/.claude/commands),沿用旧 scanSkills 的 '/'+name 语义 ----
@@ -104363,12 +104366,14 @@ async function resolveEnabledSkillEntries(session, config, cwd, caps, onSourceMi
   for (const raw of enabled) {
     const id = typeof raw === 'string' ? raw : String((raw && raw.id) || '');
     const source = typeof raw === 'string' ? '' : String((raw && raw.source) || '');
-    const e = byId.get(id);
+    let e = byId.get(id);
+    // A .claude/skills of the project does not take the place of the person's own skill that is switched on, also where no origin was kept.
+    if (e?.shadows && (!source || e.shadows.source === source)) e = e.shadows;
     if (!e || e.available === false) {
       if (selected.has(id)) onSourceMismatch?.(id, source, e?.source, e ? '技能依赖不可用' : '未在当前工作区找到技能');
       continue;
     }
-    if (source && e.source !== source) { // 来源被调包 → 跳过注入 + 通知一次(该回合)
+    if (source ? e.source !== source : e.source === 'project') { // 来源被调包,或没记来源的条目撞上项目技能 → 跳过注入 + 通知一次(该回合)
       if (typeof onSourceMismatch === 'function') { try { onSourceMismatch(id, source, e.source); } catch { /* 通知失败不阻断 */ } }
       continue;
     }
@@ -128910,7 +128915,7 @@ StewardHooks.planResources = async function planResources(args, config, pick, se
   }
   // 新线程会继承常驻技能。遇到冲突先说明，不能为了单次交办修改用户的全局设置。
   const resident = (config.residentSkills || []).find(item => !allowSkill(item.id || item)
-    && skills.some(row => row.available !== false && row.id === (item.id || item) && (!item.source || row.source === item.source)));
+    && skills.some(row => row.available !== false && row.id === (item.id || item) && (!item.source || row.source === item.source || row.shadows?.source === item.source)));
   if (resident) return { fail: stewardFail('invalid_request', '本次交办排除了常驻技能，请先在设置中停用该技能或调整交办要求', {
     reason: 'skill_scope_conflict', skill: resident.id || resident,
   }) };

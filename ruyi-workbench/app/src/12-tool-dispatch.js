@@ -5033,7 +5033,10 @@ async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unre
   // 目录缺失时 readSkillDir 返回空 Map(优雅 no-op),与 ~/.claude/commands 的读取同精神。
   for (const [id, e] of await readSkillDir(path.join(os.homedir(), '.claude', 'skills'), 'claude-code', caps, unreadable)) skillMap.set(id, e);
   for (const [id, e] of await readSkillDir(paths.skills, 'user', caps, unreadable)) skillMap.set(id, e);
-  if (cwd) for (const [id, e] of await readProjectSkills(cwd, caps, unreadable)) skillMap.set(id, e);
+  if (cwd) for (const [id, e] of await readProjectSkills(cwd, caps, unreadable)) {
+    if (e.nativeToClaude && skillMap.has(id)) Object.defineProperty(e, 'shadows', { value: skillMap.get(id) });   // not listed; see resolveEnabledSkillEntries
+    skillMap.set(id, e);
+  }
   for (const e of skillMap.values()) out.push(e);
 
   // ---- 命令: builtin(toolkit commands)+ user(~/.claude/commands),沿用旧 scanSkills 的 '/'+name 语义 ----
@@ -5093,12 +5096,14 @@ async function resolveEnabledSkillEntries(session, config, cwd, caps, onSourceMi
   for (const raw of enabled) {
     const id = typeof raw === 'string' ? raw : String((raw && raw.id) || '');
     const source = typeof raw === 'string' ? '' : String((raw && raw.source) || '');
-    const e = byId.get(id);
+    let e = byId.get(id);
+    // A .claude/skills of the project does not take the place of the person's own skill that is switched on, also where no origin was kept.
+    if (e?.shadows && (!source || e.shadows.source === source)) e = e.shadows;
     if (!e || e.available === false) {
       if (selected.has(id)) onSourceMismatch?.(id, source, e?.source, e ? '技能依赖不可用' : '未在当前工作区找到技能');
       continue;
     }
-    if (source && e.source !== source) { // 来源被调包 → 跳过注入 + 通知一次(该回合)
+    if (source ? e.source !== source : e.source === 'project') { // 来源被调包,或没记来源的条目撞上项目技能 → 跳过注入 + 通知一次(该回合)
       if (typeof onSourceMismatch === 'function') { try { onSourceMismatch(id, source, e.source); } catch { /* 通知失败不阻断 */ } }
       continue;
     }

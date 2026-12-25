@@ -1338,7 +1338,7 @@ function normalizeConfig(raw, opts = {}) {
       const id = String(typeof rawSkill === 'string' ? rawSkill : (rawSkill && rawSkill.id) || '').trim();
       const source = String(typeof rawSkill === 'object' && rawSkill ? rawSkill.source || '' : '').trim();
       if (!SKILL_ID_RE.test(id) || seen.has(id)) continue;
-      seen.add(id); clean.push({ id, source: ['builtin', 'user', 'project'].includes(source) ? source : '' });
+      seen.add(id); clean.push({ id, source: ['builtin', 'user', 'project', 'claude-code', 'claude-plugin', 'kimi', 'codex'].includes(source) ? source : '' });   // every origin of 12 loadSkillRegistry
       if (clean.length >= 8) break;
     }
     if (JSON.stringify(clean) !== JSON.stringify(config.residentSkills)) { config.residentSkills = clean; changed = true; }
