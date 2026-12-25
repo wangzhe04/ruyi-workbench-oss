@@ -27,7 +27,7 @@ fs.mkdirSync(work, { recursive: true });
 
 const { startFakeProvider, textFrames, usageFrame } = require('../lib/fake-openai-provider');
 const { loadServerInternals } = require('../lib/server-internals');
-const srv = loadServerInternals(['runSessionTurn', 'createSession', 'stopSession', 'killAllMcpClients', 'invalidateCapabilityCache', 'peekCapabilities', 'readConfig'], { withEval: true });
+const srv = loadServerInternals(['runSessionTurn', 'createSession', 'stopSession', 'killAllMcpClients', 'invalidateCapabilityCache', 'peekCapabilities', 'readConfig', 'loadSession'], { withEval: true });
 const ev = code => srv.__eval(code);
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -417,8 +417,22 @@ function withStubs(stubs, fn) {
   });
 }
 const wdError = (message, code) => Object.assign(new Error(message), { code });
+// A step of the preparation failed: the turn ends (09 endUnprepared), it does not throw. No request has gone out, and the thread
+// and the page say which error it was.
+async function refused(r, sid, word, code) {
+  assert.equal(r.reached, false, 'the request is not sent');
+  assert.deepEqual(r.errors, [], 'the turn ends, nothing is thrown past it');
+  const result = r.events.filter(e => e.type === 'result').at(-1);
+  assert.deepEqual([result && result.ok, result && result.errorClass, result && result.code], [false, 'launch_error', code]);
+  assert.ok(result.error.includes(word), result.error);
+  const answer = (await srv.loadSession(sid)).messages.at(-1);
+  assert.equal(answer.role, 'assistant');
+  assert.ok(answer.content.includes(word), answer.content);
+  assert.deepEqual(answer.segments.filter(s => s.type === 'error').map(s => s.errorClass), ['launch_error'], 'the card stays after a reload');
+  return result;
+}
 
-test('[E1] 两步都抛 work_data:抛的是原顺序里排在前面的那一步,provider 一次都不收,无 unhandled rejection', async () => {
+test('[E1] 两步都抛 work_data:报的是原顺序里排在前面的那一步,provider 一次都不收,无 unhandled rejection', async () => {
   const sid = await newSession();
   const before0 = unhandled;
   let preflightCalls = 0;
@@ -428,9 +442,8 @@ test('[E1] 两步都抛 work_data:抛的是原顺序里排在前面的那一步,
   }, async () => {
     const r = await turn(sid);
     assert.equal(preflightCalls, 0, '有副作用的记忆预检不提前起跑:前面一步抛了,它根本没开始(同修前)');
-    assert.equal(r.reached, false, 'work_data 错误照常上抛,请求不发');
-    assert.ok(r.errors.some(e => e.includes('skills-first')), `原顺序里技能在前:${JSON.stringify(r.errors)}`);
-    assert.ok(!r.errors.some(e => e.includes('memory-second')));
+    const result = await refused(r, sid, 'skills-first');   // 原顺序里技能在前
+    assert.ok(!result.error.includes('memory-second'));
   });
   await sleep(100);
   assert.equal(unhandled, before0, '已起跑那一步的拒绝没有变成 unhandled rejection');
@@ -449,7 +462,7 @@ test('[E4] 技能一步抛 work_data 的回合不为它拉起新的 MCP 子进�
   const sid = await newSession();
   await withStubs({ resolveEnabledSkillEntries: async () => { throw wdError('skills-wd-e4', 'work_data.key_unavailable'); } }, async () => {
     const r = await turn(sid);
-    assert.ok(r.errors.some(e => e.includes('skills-wd-e4')));
+    await refused(r, sid, 'skills-wd-e4');
   });
   await sleep(800);
   assert.equal(fs.existsSync(marker), false, '修前:桥接扫描先起跑,回合抛错之前已经拉起了 MCP 子进程');
@@ -475,17 +488,15 @@ test('[I] CLI 子代理:开机视图里手填的 npm 垫片(claude.cmd)起子进
   }
 });
 
-test('[E2] 预检 work_data / 隐私错误照常上抛;普通错误照旧降级', async () => {
+test('[E2] 预检 work_data / 隐私错误结束这一回合、请求不发;普通错误照旧降级', async () => {
   const sid = await newSession();
   await withStubs({ resolveMemoryPreflight: async () => { throw wdError('wd-preflight', 'work_data.key_unavailable'); } }, async () => {
     const r = await turn(sid);
-    assert.equal(r.reached, false);
-    assert.ok(r.errors.some(e => e.includes('wd-preflight')));
+    await refused(r, sid, 'wd-preflight');
   });
   await withStubs({ resolveMemoryPreflight: async () => { throw wdError('privacy-preflight', 'privacy.vault_locked'); } }, async () => {
     const r = await turn(sid);
-    assert.equal(r.reached, false);
-    assert.ok(r.errors.some(e => e.includes('privacy-preflight')));
+    await refused(r, sid, 'privacy-preflight', 'privacy.vault_locked');
   });
   await withStubs({ resolveMemoryPreflight: async () => { throw new Error('ordinary-preflight-failure'); } }, async () => {
     const r = await turn(sid);
