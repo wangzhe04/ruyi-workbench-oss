@@ -5,7 +5,8 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 // 回答写进线程、与这一回合的流断开,中间隔着一小会儿;停止的回执、「拍过板了」那一条、重读线程、逐字跟着看(thread-follow.js),
 // 也各走各的连接。3.3 的全量回归里,停止一个等批准的计划以后屏上两张计划卡,就是其中一种先后。
 //   D1 停止自己起的回合,服务端收尾慢(lib/hold-turn-end.cjs):计划卡从头到尾一张,不画第二份、不丢,也不又变回「在跑」。
-//   D2 「计划已作废」那一条比停止的回执先到:卡上写的一样是「已失效」,不写成用户放弃了它。
+//   D2 「计划已作废」那一条比停止的回执先到:卡上写的一样是「已失效」,不写成用户放弃了它。回执到的时候流已经读完了、或者还没有,
+//      最后都是存下来的那份。
 //   D3 停止时在等权限、等回答,页面停下以后第一次去问,它已经完了:卡上没有按钮,右下角不再摆着,最后是存下来的那份。
 //   D4 别处起、别处停的回合(计划、提问、权限),页面还没读到线程它就完了:读到时回答已经存好,屏上仍只有一份。
 //   D5 同上,而且页面已经从别的读知道它完了:不再重画一遍正在跑的样子。
@@ -119,12 +120,14 @@ const HOLDS = `(() => {
     ok(once(now) && now.stored && now.has && q(await seen()) === q({ most: await answersOf(a), ran: false }), `D1e 收完了:存下来的那一张,中间没有多过,也没有又「在跑」(got ${q([now, await seen(), await answersOf(a)])})`);
 
     /* ── D2 按停止,「作废」先到 ── */
-    await type(at.bench, '列个计划'); await send(at.bench); await until(planWaits);
+    for (const [name, slow] of [['流先读完', false], ['回执先到', true]]) {
+    await type(at.bench, '列个计划'); await send(at.bench); await until(planWaits); if (slow) fs.writeFileSync(slowEnd, '');
     await hold('stop'); await send(at.bench); await held('stop'); await until(`document.querySelector('#messages .message:last-child .plan-card.decided') ? 1 : null`); now = await shown();
-    ok(once(now) && now.expired[0] && now.words[0].startsWith(zh['plan.result.expired']), `D2a 停止的回执还没到,卡上已经写着失效,按不动(got ${q(now)})`);
+    ok(once(now) && now.expired[0] && now.words[0].startsWith(zh['plan.result.expired']), `D2a ${name}:停止的回执还没到,卡上已经写着失效,按不动(got ${q(now)})`);
     ok(await ev(`document.getElementById('composerHint').textContent`) === '', 'D2b 「等你批准计划」的提示收掉了');
-    await go('stop'); await idle(); await channel(a.id, 'turn'); await until(storedLast); now = await shown();
-    ok(once(now) && now.stored && now.has, `D2c 停完以后一张,是存下来的那份(got ${q(now)})`);
+    if (!slow) await idle(); await go('stop'); await idle(); fs.rmSync(slowEnd, { force: true }); await channel(a.id, 'turn'); await until(storedLast); now = await shown();
+    ok(once(now) && now.stored && now.has, `D2c ${name}:停完以后一张,是存下来的那份(got ${q(now)})`);
+    }
 
     /* ── D3 停下以后第一次去问,它已经完了 ── */
     await mode(a, 'default');
@@ -149,10 +152,10 @@ const HOLDS = `(() => {
         await bench(b); await idle(); await hold('read'); await elsewhere(b, words); const caught = await held('read');   // 逐字看已经接上,正要读线程
         if (!told) await hold('live');
         await asks(b); await stopElsewhere(b); await channel(b.id, 'turn');
-        const drawnStored = `window.state.currentSession.turnSeq === ${(await read(b.id)).session.turnSeq} && ${storedLast} || null`;   // 就是这一回合的那份
+        const known = `window.state.currentSession.turnSeq === ${(await read(b.id)).session.turnSeq} || null`, drawnStored = `(${known}) && (${storedLast})`;   // 页面读到了这一回合 / 画的就是它的那份
         if (told) await until(drawnStored, 1500);
         const answers = await answersOf(b);
-        await watch(); await go('read'); await until(`window.__most >= ${answers} || null`); await sleep(700); await idle(); now = await shown();
+        await watch(); await go('read'); await until(known, 1500); await sleep(500); await idle(); now = await shown();
         ok(caught && once(now) && (await seen()).most === answers, `${step} ${name}${told ? '(页面已经知道它完了)' : ''}:一份(got ${q([now, await seen(), answers])})`);
         if (!told) await go('live');
         await until(drawnStored, 1500); await sleep(300); now = await shown();
@@ -218,13 +221,15 @@ const HOLDS = `(() => {
     ok(now.answers === 1 && now.stored && (await last()).includes('前半句,后半句。') && await said('慢慢说 十') === 1, `D10e 网回来以后:说完的那一份(got ${q([now, await last()])})`); await type(at.bench, '');
 
     /* ── D11 服务没了又回来 ── */
+    // 一条管家不管的线程:乙那条断在半路,管家回来会自己接着做,测试的话就插进了它那一回合。
+    const c = { title: '第三条', cwd: a.cwd }; c.id = (await fx.request('POST', '/api/sessions', { title: c.title, cwd: c.cwd })).json?.session?.id; await bench(c); await idle();
     ok(Boolean(await says('慢慢说 十一', '前半句')), 'D11a 前提:它说到一半');
     await ev('(window.__events = 0, true)'); ok(await fx.restart() && Boolean(await until(`window.state.currentSession.messages.at(-1)?.role === 'user' ? 1 : null`, 1500)), 'D11b 服务没了又回来,页面重读过线程:里面没有回答'); await sleep(500); now = await shown();
     const half = `document.querySelector('#messages .message:last-child')?.textContent.includes('前半句') === true`;
     ok(now.answers === 1 && await ev(half), `D11c 说了一半的那张还在(got ${q(now)})`); await repaint(); now = await shown(); ok(now.answers === 1 && await ev(half), `D11d 重画也在(got ${q(now)})`);
     await until('window.__events || null', 1500); await sleep(300);   // 推送又接上了,别处起的回合才看得见
-    await elsewhere(b, '慢慢说 五五'); ok(Boolean(await until(`${half} && window.state.streaming ? 1 : null`, 750)), 'D11e 前提:别处起的,跟着看到一半');
-    const asked = (await read(b.id)).session.turnSeq; ok(await fx.restart() && Boolean(await until(`window.state.currentSession.turnSeq === ${asked} && !window.state.streaming ? 1 : null`, 1500)), 'D11f 服务又没了,又回来'); await sleep(1000); await repaint(); now = await shown();
+    await elsewhere(c, '慢慢说 五五'); ok(Boolean(await until(`${half} && window.state.streaming ? 1 : null`, 750)), 'D11e 前提:别处起的,跟着看到一半');
+    const asked = (await read(c.id)).session.turnSeq; ok(await fx.restart() && Boolean(await until(`window.state.currentSession.turnSeq === ${asked} && !window.state.streaming ? 1 : null`, 1500)), 'D11f 服务又没了,又回来'); await sleep(1000); await repaint(); now = await shown();
     ok(now.answers === 1 && await ev(half), `D11g 跟着看的那张也一样留着(got ${q(now)})`);
     ok(fx.exceptions.length === 0, `D12 页面没有报错(got ${q(fx.exceptions).slice(0, 400)})`);
   } catch (error) { ok(false, 'fixture failure: ' + (error.stack || error)); }

@@ -67,13 +67,15 @@ const { ok } = runner;
     /* ── A 网页的地址 ── */
     await type(at.bench, '订房要开网页'); await send(at.bench); m = await open();
     ok(m && m.text.includes(zh['ask.direct.page']) && m.text.includes('https://hotel.example/confirm?ticket=T0P-S3CRET') && m.text.includes('Please confirm there.'), `A1 完整地址写在窗口里(got ${q(m && m.text.slice(160, 520))})`);
+    const site = await ev(`(s => s && [s.innerText, parseFloat(getComputedStyle(s).fontSize), parseFloat(getComputedStyle(document.querySelector('.ask-direct-address')).fontSize)])(document.querySelector('.ask-direct-site'))`);
+    ok(site && site[0] === 'hotel.example' && site[1] > site[2], `A1b 网站单独一行,比整条地址醒目(got ${q(site)})`);
     ok(!(await ev(`[...document.body.children].filter(n => !n.matches('.ask-modal, .modal-backdrop')).some(n => n.innerText?.includes('S3CRET'))`)), 'A2 窗口外面没有这个地址');
     await press('.ask-direct-decline'); await gone(); await channel(a.id, 'turn');
 
     await column(b); await type(at.column, '订房四'); await send(at.column); await eventually(async () => (await read(b.id))?.relay?.channel === 'answer');
     const button = `[...document.querySelectorAll('#stewardDrawer button')].find(x => x.offsetParent && x.innerText.trim() === ${q(zh['stewardShell.drawer.reply.inWindow'])})`;
     ok(await until(`${button} ? 1 : null`), 'C1 卡上是「在窗口里回答」');
-    ok(await ev(`!document.getElementById('stewardDrawerAskInput').offsetParent && document.getElementById('stewardDrawerAsk').innerText.includes('Who is coming?')`), 'C2 卡上写着问什么,没有答题框');
+    ok(await ev(`!document.getElementById('stewardDrawerAskInput').offsetParent && document.getElementById('stewardDrawerAsk').innerText.includes(${q(named('ask.direct.named', { name: '订房服务', words: 'Who is coming?' }))})`), 'C2 卡上写着是哪个服务、问什么,没有答题框');
     if (!(await modal())) await ev(`${button}.click(), true`);
     m = await open(); ok(m && m.text.includes(server.url), 'C3 开的是同一扇写明交给谁的窗口');
     await fill('右栏的人'); await press('.ask-submit'); await until(`document.querySelector('.ask-direct-protected button') ? 1 : null`); await press('.ask-direct-protected button');

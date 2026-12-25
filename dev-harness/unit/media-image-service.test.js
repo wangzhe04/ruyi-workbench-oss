@@ -60,6 +60,15 @@ test('preview and wire delivery read the same stored PNG and never read attachme
   }
   assert.equal(f.storageReads(),4);await f.service.remove(prepared.id);assert.equal(f.stored.size,0);assert.equal(f.released(),true);
 });
+test('an observer sees the steps of a prepared image in their order, and one that throws changes nothing',async()=>{
+  const channel='ruyi:media-image-phase',phases=[],observe=event=>phases.push(event.phase),broken=()=>{throw Error('synthetic observer failure');};
+  process.on(channel,broken);process.on(channel,observe);
+  try{
+    const f=fixture(),prepared=await f.prepare();assert.equal(prepared.reference,f.service.referenceFor(f.attachment(prepared)));
+    assert.deepEqual(phases,['service.pipeline.begin','service.pipeline.end','service.store.open.begin','service.store.open.end','service.store.put.begin','service.store.put.end']);
+    await f.service.remove(prepared.id);assert.equal(f.released(),true);
+  }finally{process.removeListener(channel,broken);process.removeListener(channel,observe);}
+});
 for(const mutation of ['setSourceChanged','setPolicyChanged','setProcessorChanged'])test(`final assertion rejects ${mutation} after last storage await`,async()=>{
   const f=fixture(),prepared=await f.prepare();const batch=await f.service.delivery({messages:[{role:'user',content:[{type:'image_url',image_url:{url:prepared.reference}}]}]},f.recipient);
   f[mutation]();assert.throws(()=>batch.assert());batch.release();await f.service.remove(prepared.id);

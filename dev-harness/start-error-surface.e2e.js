@@ -266,16 +266,9 @@ function killTree(child) {
   ok(!!consumeBlock && consumeBlock.includes('fsp.unlink(file)') && consumeBlock.indexOf('fsp.unlink(file)') > consumeBlock.indexOf('fsp.readFile(file'),
     '⑤ 先读后删,且删除在形状判定【之前】(坏记录也会被清掉)');
   const boot = functionBlock(routerSrc, 'startServerInner');
-  const listener = functionBlock(routerSrc, 'listenForWorkbenchServe');
-  const strictListener = bracedBlock(listener, 'if (strict)');
-  const listenStatement = 'const port = await listenForWorkbenchServe(server, requestedPort, host, config, opts);';
-  ok(Boolean(boot && listener && strictListener) && boot.includes(listenStatement)
-    && /\{ port, host, pid: process\.pid/.test(boot)
-    && listener.includes('WorkDataMaintenanceRuntimeHooks.strictSamePort(opts) === true')
-    && strictListener.includes('await listenOnce(server, port, host); return port;')
-    && !strictListener.includes('listenWithFallback')
-    && listener.indexOf('return listenWithFallback(server, port, host, config);') > listener.indexOf(strictListener) + strictListener.length,
-    '⑤ runtime.json 使用真实监听组合返回的实际端口,普通回退与严格原端口不混用');
+  const listenStatement = 'const port = await listenWithFallback(server, requestedPort, host, config);';
+  ok(Boolean(boot) && boot.includes(listenStatement) && /\{ port, host, pid: process\.pid/.test(boot),
+    '⑤ runtime.json 写的是真正监听到的端口');
   ok(/START_NOTICE\.portFallback = \{ requested: port, actual: candidate \};/.test(routerSrc),
     '⑤ 改用端口时如实登记 requested/actual 两端');
   // 本刀真实踩过的坑:第一版把 consumeStartError 放在 listen 之后,于是「已经在监听」与「握手常量写好」

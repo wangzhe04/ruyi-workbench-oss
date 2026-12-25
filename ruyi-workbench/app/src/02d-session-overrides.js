@@ -26,30 +26,89 @@ function applySessionPermissionModeOverride(session) {
   if (mode) session.permissionMode = mode; else delete session.permissionMode;
   return session;
 }
-// 117m-A1(用户第六轮走查②;27 号文 §3.3/§8.6):活回合中途改档,闸门要读【此刻】的会话级档,
-// 而不是回合开始时的那个快照。修前 10-context-governance 在回合开始时把三层解析成一个不可变快照
-// (resolvePermissionMode(request > session > config)),09/08 全程读它 —— 上面 sessionMetaDeferChains
-// 的设计注释 ② 自称「permissionMode 先进内存覆盖表…对所有读者立刻是新值」,但 09 的闸门从来没读过
-// 这张表,那句话对活回合从未成立。后果是用户在最该收紧/放宽的那几分钟里改档等于没改(放宽只是费
-// token,反过来「想临时收紧」失效则是安全问题)。
-// 本函数【只读】,不碰延后落盘那条链;档位仍然只有 PATCH 一个写口。
-// '' = 用户清了会话级设置(回落全局),此时返回 null 让调用方继续用它自己的解析结果 —— 中途「清除」
-// 要到下一个回合才生效。这是有意的保守取舍:清除是回落全局,方向不定,不在活回合里替用户猜。
+// 此刻的会话级档(只有这个进程里改过的才有条目);'' = 清除过,回落全局,与没有条目一样返回 null。
 function liveSessionPermissionMode(id) {
   const mode = sessionPermissionModeOverrides.get(String(id || ''));
   return mode ? mode : null;
 }
 
 const permissionModeStricter = (mode, than) => AGENT_ROLE_MODE_RANK[agentRoleParentMode(mode)] < AGENT_ROLE_MODE_RANK[agentRoleParentMode(than)];
-// 助手按派它时定下的档 given 干活;线程的档在那之后改严了,助手跟着严,改宽了不跟(given 是上限)。返回读「此刻」的函数。
-// 只认【派出之后改过】的:方案批准过的那一回合,线程还停在 plan,given 本来就比它宽。请求自己带档的回合不看线程的档(117m-A6)。
-function helperPermissionMode(sessionId, config, given) {
-  const atStart = liveSessionPermissionMode(sessionId);
-  return () => {
-    const live = config.permissionModeFromRequest === true ? null : liveSessionPermissionMode(sessionId);
-    return live && live !== atStart && permissionModeStricter(live, given || config.permissionMode) ? live : given;
-  };
+
+// ── 活着的工作按【此刻】的权限干活(3.3) ──
+// 一回合可以跑几小时,自动续跑的任务一连几十回合。修前档位只在开头解析一次:第一回合里改严,第二回合起又按旧档写文件、跑命令,
+// 而线程上一直显示着严的那一档。现在:
+//   · 每一回合(含自动续跑、排队等到的)开工前重新解析(roundRights),并记下那一刻线程的档(config.permissionModeBasis);
+//   · 回合里每一步拿此刻的线程档和它比:线程的档变了,就按变了的走;没变过,仍按这一回合解析出来的走。
+// 线程的档 = 会话级设置,没有就是全局默认 —— 与线程上显示的是同一个,所以改全局默认、清除会话级设置也算改。
+// 带了请求级档的回合(定时任务、交办卡)只跟着改严,不跟着改宽:那是这一单自己定下的上限(117m-A6)。
+// 本模块不依赖设置与事件总线(不进环):读设置、此刻手上的那一份、往外说一声,都由 04 填进来。
+const LiveRightsHooks = { readConfig: async () => null, settingsNow: () => null, emit: () => {} };
+const settingsPermissionMode = () => permissionModeFrom(LiveRightsHooks.settingsNow());   // 全局默认档的此刻值;'' = 这个进程还没读过设置,判不出改没改
+function permissionModeBasisOf(own) {
+  return { own: normalizeSessionPermissionMode(own), global: settingsPermissionMode() };
 }
+function permissionModeNow(sessionId, config, basis = config && config.permissionModeBasis) {
+  const given = String(config && config.permissionMode || 'default'), id = String(sessionId || '');
+  if (!basis) return given;
+  const was = basis.own || basis.global;
+  const now = (sessionPermissionModeOverrides.has(id) ? sessionPermissionModeOverrides.get(id) : basis.own) || settingsPermissionMode();
+  if (!now || !was || now === was || (config.permissionModeFromRequest === true && !permissionModeStricter(now, given))) return given;
+  return now;
+}
+// 助手按派它时定下的档 given 干活;线程的档在那之后改严了,助手跟着严,改宽了不跟(given 是上限)。返回读「此刻」的函数。
+// 方案批准过的那一回合,线程还停在 plan,given 本来就比它宽:线程的档没有变过,照 given。
+// follows:能当场问人的交办节点、没有另外给过档的助手,线程改宽了也跟(请求级的上限仍然算数)。
+function helperPermissionMode(sessionId, config, given, follows = false) {
+  const basis = config.permissionModeBasis || permissionModeBasisOf(liveSessionPermissionMode(sessionId)), at = String(given || config.permissionMode || 'default');
+  const limit = { permissionMode: at, permissionModeFromRequest: !follows || config.permissionModeFromRequest === true };
+  const now = () => { const mode = permissionModeNow(sessionId, limit, basis); return mode === at ? given : mode; };
+  return Object.assign(now, { tightened: () => permissionModeStricter(permissionModeNow(sessionId, limit, basis), at) });
+}
+// Claude Code / Kimi Code 的进程自己此刻按哪一档问人:它确认过的那一档,没确认过就是起进程时的。reg.permissionMode 是线程该按的那一档。
+// 两者对不上时(它没接住改动),凡是经如意的调用都由如意按线程的档把关,不能当作「它自己已经问过了」。
+const cliEngineMode = reg => String(reg && (reg.permissionModeTaken || reg.permissionModeAtSpawn || reg.permissionMode) || '');
+const cliBehindThread = reg => Boolean(reg && reg.permissionModeAtSpawn && permissionModeStricter(reg.permissionMode, cliEngineMode(reg)));
+// 一回合开工前:档位、两个总开关、「始终允许」的工具按此刻的设置重新来;模型、路由和其余设置仍是这一次运行开头的。
+// 设置读不出来就照旧。runBasis:整次运行开头时线程的档 —— 请求级的上限要跟着在哪一回合改严的都算。
+async function roundRights({ config, session, request = '', runBasis = null }) {
+  applySessionPermissionModeOverride(session); applySessionDesktopToolsOverride(session);
+  const now = await LiveRightsHooks.readConfig().catch(() => null) || config, { permissionModeFromRequest: _, ...rest } = config;
+  const mode = request ? permissionModeNow(session.id, { permissionMode: request, permissionModeFromRequest: true }, runBasis) : resolvePermissionMode({ session, config: now });
+  return { ...rest, allowCommandTools: now.allowCommandTools, allowDesktopTools: now.allowDesktopTools, toolAllowRules: now.toolAllowRules,
+    permissionMode: mode, permissionModeBasis: permissionModeBasisOf(session.permissionMode), ...(request ? { permissionModeFromRequest: true } : {}) };
+}
+// 交给工具看的那一份设置:中途改过档的,带的是此刻的档(智能自动能不能写到工作文件夹外面、删大文件要不要先问)。
+function configWithModeNow(sessionId, config, basis = config.permissionModeBasis) {
+  const mode = permissionModeNow(sessionId, config, basis);
+  return mode === config.permissionMode ? config : { ...config, permissionMode: mode };
+}
+// 一次工具调用之前:「允许执行命令」「允许桌面控制」和「始终允许」的此刻值。开头就关着的仍算关着(工具本来就没给模型)。
+async function configAtCall(config, session = null) {
+  if (session) applySessionDesktopToolsOverride(session);
+  const now = await LiveRightsHooks.readConfig().catch(() => null);
+  if (!now) return config;
+  const on = key => config[key] !== false && now[key] !== false;
+  return { ...config, allowCommandTools: on('allowCommandTools'), allowDesktopTools: on('allowDesktopTools'), toolAllowRules: now.toolAllowRules };
+}
+
+// ── 「这条线程里,这个操作不再问我」到哪里为止(3.3) ──
+// 同意由各扇窗口自己记着(js/thread-consent.js),这里只管「从哪一刻起不算了」:人把线程的档改严、改严全局默认、按了停止。
+// 每条权限请求带上此刻的记号;窗口拿它和自己记下的比,旧的就照问。另推一帧,让页面上那一句当场收起。
+const CONSENT_RUN = Date.now().toString(36), threadConsentEnds = new Map();
+let consentEndCount = 0, consentEndForAll = 0;
+const threadConsentMark = sessionId => `${CONSENT_RUN}:${Math.max(consentEndForAll, threadConsentEnds.get(String(sessionId || '')) || 0)}`;
+function endThreadConsent(sessionId = '') {
+  const id = String(sessionId || '');
+  consentEndCount += 1;
+  if (id) threadConsentEnds.set(id, consentEndCount); else { consentEndForAll = consentEndCount; threadConsentEnds.clear(); }
+  LiveRightsHooks.emit('thread.consent_ended', { sessionId: id, mark: threadConsentMark(id) });
+}
+let consentSettingsMode = '';
+LiveRightsHooks.settingsWritten = payload => {
+  const mode = permissionModeFrom(payload), before = consentSettingsMode || mode;
+  consentSettingsMode = mode;
+  if (mode && permissionModeStricter(mode, before)) endThreadConsent();
+};
 
 // 「帮我盯着 / 别盯了」(stewardWatch)的此刻值。线程停下来等人时回合还活着,会话头要等收尾才落盘 —— 而用户多半正是在
 // 这时候把它交给管家的(2026-12-22)。读这个标志一律走 stewardWatchOf,不直接读 head.stewardWatch。

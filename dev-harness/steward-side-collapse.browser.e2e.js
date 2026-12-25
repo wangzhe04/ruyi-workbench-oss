@@ -177,8 +177,7 @@ const SIDE = `(() => {
     // 收着的右栏不被「回到管家」顶开:只让钉子记住,窄条亮点。
     await fx.evaluate(`document.getElementById('stewardSideToggleBtn').click(), true`);
     ok(Boolean(await waitSide(`s => s.collapsed === '1'`)), 'F4a 先把右栏收起');
-    await fx.evaluate(`(document.querySelector('#lensSeg [data-lens="classic"]') || { click() {} }).click(), true`);
-    ok(Boolean(await fx.waitForEval(`(() => document.documentElement.getAttribute('data-shell-mode') === 'classic' && !document.documentElement.dataset.vt ? 1 : null)()`)), 'F4b 切到工作台');
+    ok(Boolean(await fx.setLens('classic')), 'F4b 切到工作台');
     await fx.evaluate(`document.getElementById('threadBackToStewardBtn').click(), true`);
     const backCollapsed = await waitSide(`s => s.mode === 'steward' && !s.vt && s.hidden === false`);
     await sleep(600);

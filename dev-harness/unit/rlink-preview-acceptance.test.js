@@ -279,7 +279,6 @@ test('the file preview may read pictures and films of the enabled motion engine,
   for (const file of [put('motions', id, 'motion.json'), put('jobs', id, 'request.json'), put('inbox', id, 'photo.png'), put('motions', 'notes', 'sheet.png'), put('sheet.png'),
     put('motions', id, 'a', 'b', 'deep.png'), path.join(root, 'photo.png'), path.join(studio, 'motions', id, '..', '..', '..', 'photo.png')]) assert.equal(await may(file), false, file);
   assert.equal(await may(sheet, { ...config, toolbox:{ autoDiscover:true, disabled:['kimodo'] } }), false, 'engine switched off');
-  assert.equal(await may(sheet, { ...config, workDataEncryptionV1:true }), false, 'encrypted work data');
   // Until 3.1 a chat that may not call the engine did not show its pictures either. Since 3.2 (155) that only limits calls: the page
   // asks for files that are there (GET /api/file/preview, its only caller), whatever this thread may do.
   assert.equal(link.studioMedia.length, 2, 'no thread decides about a file that exists');

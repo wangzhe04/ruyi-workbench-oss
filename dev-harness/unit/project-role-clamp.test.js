@@ -270,7 +270,7 @@ describe('[D] runClaudeSubAgentOnce(Claude 引擎):--permission-mode 按夹后�
       const runtime = { run: { sessionId: parentSession.id, status: 'running', nodes: [node] }, nodeControls: new Map([[node.id, ctrl]]) };
       I.activeAgentRuns.set(runId, runtime);
       try { await I.runClaudeSubAgentOnce({
-        config, parentSession, memoryCliContext: { session: parentSession, workingDir: ws, runId, runtime, node, ctrl, attempt: 1 }, task: 'say hi', displayTask: 'say hi', agentKey: 'k', dependsOn: [], toolTier,
+        config, parentSession, cliNodeContext: { session: parentSession, workingDir: ws, runId, runtime, node, ctrl, attempt: 1 }, task: 'say hi', displayTask: 'say hi', agentKey: 'k', dependsOn: [], toolTier,
         maxIters: 2, onEvent: e => events.push(e), subagentId: 'csub_' + role.id, ctrl, permModeOverride, roleDefinition: role, cwd: ws,
       }); } finally { I.activeAgentRuns.delete(runId); }
       return { argv: JSON.parse(fs.readFileSync(cap, 'utf8')), start: events.find(e => e.type === 'subagent' && e.state === 'start') };

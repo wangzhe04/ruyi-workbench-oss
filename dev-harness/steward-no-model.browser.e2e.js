@@ -33,8 +33,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   try {
     // 夹具默认带一个 fake 端点；这里把它拿掉 —— 与全新安装同一个起点（主端点落回命令行引擎）。
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-steward-nomodel-', config: { activeProvider: undefined, providers: undefined } });
-    await fx.evaluate(`(document.querySelector('#lensSeg [data-lens="steward"]') || { click() {} }).click(), true`);
-    await fx.waitForEval(`document.documentElement.getAttribute('data-shell-mode') === 'steward' ? 1 : null`);
+    await fx.setLens('steward');
     const PROBE = `(() => {
       const feed = document.getElementById('stewardFeed');
       const input = document.getElementById('stewardComposerInput');

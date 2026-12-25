@@ -159,7 +159,7 @@ class Element extends Target {
       typed: undefined, chosen: undefined, ticked: undefined, picked: false, top: 0, scrollLeft: 0, clientWidth: 600, clientHeight: 200, tabIndex: 0 });
     for (const flag of FLAGS) this[flag] = false;
     this.style = new Proxy({}, {
-      get: (kept, name) => name === 'setProperty' ? (key, value) => { kept[key] = value; } : name === 'removeProperty' ? key => { delete kept[key]; } : kept[name] ?? '',
+      get: (kept, name) => name === 'setProperty' ? (key, value) => { kept[key] = value; } : name === 'removeProperty' ? key => { delete kept[key]; } : name === 'getPropertyValue' ? key => kept[key] ?? '' : kept[name] ?? '',
     });
     const attributes = this.attributes;
     this.dataset = new Proxy({}, {

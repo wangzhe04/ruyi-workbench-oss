@@ -200,6 +200,9 @@
 .ask-other-input { display: none; margin: 0 12px 12px; width: calc(100% - 24px); }
 .ask-other-card:has(.ask-other-choice.selected) .ask-other-input { display: block; }
 .ask-direct-page { margin: 0 0 12px; padding: 10px 14px; border-radius: var(--r-md); background: var(--panel-2); }
+.ask-direct-site { margin-bottom: 8px; overflow-wrap: anywhere; color: var(--muted); font-size: var(--fs-lg); line-height: 1.4; user-select: text; }
+.ask-direct-site strong { color: var(--ink); }
+.ask-direct-here { margin-bottom: 8px; }
 .ask-direct-address { overflow-wrap: anywhere; color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; user-select: text; }
 .ask-direct-secrets { color: var(--warn-fg); }
 .ask-direct-protected { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border: 1px solid var(--warn); border-radius: var(--r-md); color: var(--warn-fg); background: color-mix(in srgb, var(--warn) 10%, var(--panel-2)); font-size: var(--fs-sm); line-height: 1.45; }
