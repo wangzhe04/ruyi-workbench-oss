@@ -302,7 +302,9 @@ your own from before a page reload.
 The composer supports attachments, task cards, slash commands, and ordinary natural-language requests, and it
 exists in both views (with a microphone beside Send; until speech recognition is configured it is a grey "set up" button).
 Each thread keeps the text and files you have not sent; they do not follow you to another thread. Text survives a reload, attached files do not. **Ctrl+K** jumps quickly: threads
-that wait for you come first, then recent ones, and typing a few letters searches all threads, actions and settings.
+that wait for you come first, then recent ones, and typing a few letters searches the names (and folders) of all
+threads, the actions and the settings pages. To find what was said in a thread, choose the last row, "Search “…” inside
+all threads", or use the search box on the left (it reads the texts from two characters on).
 Switch between simple and pro mode from the gear menu, under "Interface" (also under Settings → General →
 General).
 
