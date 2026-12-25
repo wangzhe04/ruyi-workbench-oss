@@ -1,7 +1,7 @@
 'use strict';
 // 3.3: the QQ and Feishu bots are gone (13w and its neighbours). What must hold:
 //   - none of the 16 addresses does anything any more, and no tool, prompt or page module is left;
-//   - what they left on the disk is not touched: the messages, the keys (13y still knows the form, for encrypted data);
+//   - what they left on the disk is not touched: the messages and the keys;
 //   - whoever had a bot is told where it lies, whoever had none is not (13 formerBots, page formerBotsEntry);
 //   - an agent still may not read either file.
 const { test, after } = require('node:test');

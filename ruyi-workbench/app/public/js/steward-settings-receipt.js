@@ -11,7 +11,7 @@ export function settingsReceiptOf(result) {
   const valid = receipt?.kind === 'settings' && receipt.object === 'ruyi' && Array.isArray(receipt.changes) && receipt.changes.length > 0 && receipt.changes.length <= 32
     && receipt.changes.every(change => change && typeof change.key === 'string' && change.key.length > 0 && Object.hasOwn(change, 'value')
       && ['application', 'steward', 'defaults', 'new_threads'].includes(change.scope)
-      && ['next_read', 'next_turn', 'next_wait', 'new_threads'].includes(change.effective));
+      && ['next_read', 'next_step', 'next_turn', 'next_wait', 'new_threads'].includes(change.effective));
   return valid ? receipt : null;
 }
 export function settingsReceiptText(receipt, t) {

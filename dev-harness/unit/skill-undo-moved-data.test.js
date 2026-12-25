@@ -23,6 +23,8 @@ test('the undo finds skill and earlier version in the present folder', async () 
 test('everything else is still looked at: an edited copy stays, a place that never was ours is refused', async () => {
   const edited = await log('vier'); put(path.join(api.paths.skills, 'vier', 'SKILL.md'), 'mine'); assert.deepEqual(await undo(edited), { id: 'vier', outcome: 'kept', reason: 'edited' }); assert.equal(now('vier'), 'mine');
   for (const from of [path.join(root, 'fremd'), path.join(root, 'früher', 'Ruyi2')]) assert.equal((await undo(await log('fünf'.replace('ü', 'u'), { from }))).reason, 'invalid-log', from);
+  // A copy that an earlier generation of this very folder holds: without the store of 3.1 nobody can say more, so the entry stays open.
+  await assert.rejects(undo(await log('elf', { from: path.join(api.paths.data, '.work-data', 'generations', 'c'.repeat(48)) })), /backup is unavailable/); assert.equal(now('elf'), 'new');
   assert.equal((await undo({ ...await log('sechs'), file: path.join(former, 'skills', 'sieben') })).reason, 'invalid-log', 'another skill');
   await assert.rejects(undo(await log('acht', { kept: false })), /backup is unavailable/); assert.equal(now('acht'), 'new', 'nothing is removed when the earlier version is missing');
   // Two different versions of the same time: nobody knows which one it was.

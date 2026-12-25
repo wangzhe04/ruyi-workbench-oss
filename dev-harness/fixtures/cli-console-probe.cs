@@ -137,34 +137,27 @@ internal static class CliConsoleProbe
                         if (!GetProcessTimes(child.Process, out creation, out exit, out kernel, out user)) throw new Win32Exception();
                         Console.WriteLine("started {0} {1}", child.Pid, creation);
                         string action = Console.ReadLine();
-                        if (job != IntPtr.Zero)
+                        if (WaitForSingleObject(child.Process, 0) != 258)
+                            throw new IOException("CLI exited before the requested action");
+                        switch (action)
                         {
-                            if (action != "wait-maintenance") throw new IOException("maintenance exit not requested");
+                            case "ctrl-c":
+                                input.WriteByte(3);
+                                input.Flush();
+                                Console.WriteLine("ctrl-c-written");
+                                break;
+                            case "terminate":
+                                if (!TerminateProcess(child.Process, 73)) throw new Win32Exception();
+                                Console.WriteLine("cli-terminated");
+                                break;
+                            case "terminal-close":
+                                ClosePseudoConsole(console);
+                                console = IntPtr.Zero;
+                                Console.WriteLine("terminal-closed");
+                                break;
+                            default: throw new IOException("CLI exit action not requested");
                         }
-                        else
-                        {
-                            if (WaitForSingleObject(child.Process, 0) != 258)
-                                throw new IOException("CLI exited before the requested action");
-                            switch (action)
-                            {
-                                case "ctrl-c":
-                                    input.WriteByte(3);
-                                    input.Flush();
-                                    Console.WriteLine("ctrl-c-written");
-                                    break;
-                                case "terminate":
-                                    if (!TerminateProcess(child.Process, 73)) throw new Win32Exception();
-                                    Console.WriteLine("cli-terminated");
-                                    break;
-                                case "terminal-close":
-                                    ClosePseudoConsole(console);
-                                    console = IntPtr.Zero;
-                                    Console.WriteLine("terminal-closed");
-                                    break;
-                                default: throw new IOException("CLI exit action not requested");
-                            }
-                        }
-                        if (WaitForSingleObject(child.Process, job == IntPtr.Zero ? 30000U : 65000U) != 0)
+                        if (WaitForSingleObject(child.Process, 30000U) != 0)
                             throw new IOException("CLI did not exit after the requested action");
                         uint code;
                         if (!GetExitCodeProcess(child.Process, out code)) throw new Win32Exception();
@@ -182,40 +175,11 @@ internal static class CliConsoleProbe
         }
     }
 
-    private static void RunMaintenance(string executable, string commandLine)
-    {
-        IntPtr job = CreateJobObject(IntPtr.Zero, null);
-        if (job == IntPtr.Zero) throw new Win32Exception();
-        try { Run(executable, commandLine, job); }
-        finally
-        {
-            try
-            {
-                // Cold/successor processes belong only to this fixture. An
-                // accepted run has already proved original exit independently.
-                if (!TerminateJobObject(job, 1)) throw new Win32Exception();
-                var deadline = Stopwatch.StartNew();
-                while (true)
-                {
-                    JobAccounting accounting;
-                    if (!QueryInformationJobObject(job, 1, out accounting, Marshal.SizeOf(typeof(JobAccounting)), IntPtr.Zero))
-                        throw new Win32Exception();
-                    if (accounting.ActiveProcesses == 0) break;
-                    if (deadline.ElapsedMilliseconds >= 10000) throw new IOException("fixture Job did not drain");
-                    Thread.Sleep(25);
-                }
-                Console.WriteLine("fixture-job-ended");
-            }
-            finally { CloseHandle(job); }
-        }
-    }
-
     private static int Main(string[] args)
     {
         try
         {
-            if (args.Length == 3 && args[2] == "maintenance") RunMaintenance(args[0], args[1]);
-            else Run(args[0], args[1], IntPtr.Zero);
+            Run(args[0], args[1], IntPtr.Zero);
             return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error); return 1; }

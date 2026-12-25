@@ -95,6 +95,22 @@ function unsentWords({ t, toast, words, threadId, title, message, files, key, he
   };
 }
 
+// The first line of a turn of this page: who runs it, and the number before it as the server has it (the thread this page held can have
+// been an older one).
+function takeSessionFrame(turn, line) {
+  let frame = null; try { frame = JSON.parse(line); } catch { return; }   // invalid frame has no authority
+  if (frame?.type !== 'session') return;
+  turn.execution = frame.execution;
+  if (Number.isInteger(frame.session?.turnSeq)) turn.initialTurnSeq = frame.session.turnSeq;
+}
+
+// 停止已经生效，而这一页马上要断开自己的流：「这一问作废了」那几条多半还在路上，等不到了。还等着人的提问与权限当场作废，
+// 卡上不留按钮，右下角也不再摆着。网断了不走这里 —— 那时服务端的回合还在等人回答。
+function voidAsks(live) {
+  return [...(live?.semanticData || [])].filter(([, ask]) => ['question', 'permission'].includes(ask.type) && ['pending', 'paused'].includes(ask.status))
+    .map(([key, ask]) => [key, ask.type === 'question' ? { status: 'cancelled' } : { status: 'denied', note: 'turn stopped' }]);
+}
+
 // 还排着队、被重新画出来的一句插话（刷新、窗口回来、第二扇窗）带着什么：撤回时要还给人的字和附件。
 // own = 这一页自己插进去的那份，附件记录是整的。服务端的名单里附件只有编号和名字：凭这两样当普通消息发出去，文件会悄悄少掉，所以不还，撤回时说一声（lost）。
 function waitingAgain({ text, files = [] }, own, t) {
@@ -133,9 +149,7 @@ export function createChatStreamRuntime(deps = {}) {
     handlePermissionRequest,
     handlePlanEvent,
     // 回合停止 / 失败收尾:把本回合壳里还没决定的计划卡标成已失效(tool-runtime.js);缺省空实现(vm 直跑的单测不注入)。
-    expirePendingPlanCards = () => 0,
-    // 回合的流断了:服务端收完尾以后,换上线程里存好的那份(session-experience.js)。
-    turnCut = () => {},
+    expirePendingPlanCards = () => 0, turnCut = () => {},   // turnCut:回合的流断了,服务端收完尾以后换上线程里存好的那份(session-experience.js)
     // 事件流里看到 plan_decision(含超时自动拒绝、重放):把对应计划卡就地收起成已决(tool-runtime.js);缺省空实现。
     resolvePlanIntervention = () => false,
     humanizeToolName,
@@ -156,7 +170,7 @@ export function createChatStreamRuntime(deps = {}) {
     narrativeToolAnchor,
     newSession,
     sessionSelectionSeq = () => 0,
-    threadBeingCreated = () => null,
+    threadBeingCreated = () => null, sendTyped = () => sendPrompt(),
     openModal,
     pushRawEvent,
     refreshSessions,
@@ -402,13 +416,7 @@ export function createChatStreamRuntime(deps = {}) {
   }
   function rememberTurnLine(turn, line) {
     if (!turn || !line || !line.trim()) return;
-    if (line.includes('"session"')) {
-      try {
-        const frame = JSON.parse(line);
-        // The number before this turn, as the server has it: the thread this page held can have been an older one.
-        if (frame.type === 'session') { turn.execution = frame.execution; if (Number.isInteger(frame.session?.turnSeq)) turn.initialTurnSeq = frame.session.turnSeq; }
-      } catch { /* invalid frame has no authority */ }
-    }
+    if (line.includes('"session"')) takeSessionFrame(turn, line);
     // raw_line is already available in the debug stream and can be extremely large; the visible
     // progress replay only needs normalized events.
     // 只有提到 "raw_line" 的行才值得整行解析去认它(大块 tool_result 行不再为这一问多 parse 一遍);
@@ -513,7 +521,7 @@ export function createChatStreamRuntime(deps = {}) {
     dot.title = t('status.processState', { engine: engineLabel(), state: state_ || 'idle' });
   }
   // Send⇄Stop same-position toggle (§4.3). While streaming, #sendBtn becomes "■ 停止" (danger) wired to
-  // stopTurn; otherwise it is "发送 ▷" (primary) wired to sendPrompt. The old topbar #stopBtn is gone.
+  // stopTurn; otherwise it is "发送 ▷" (primary) wired to sendTyped (js/page-start.js). The old topbar #stopBtn is gone.
   // 50-fix(三态):流式中按钮按输入内容分态 —— 输入框【有文本】→「插话」(sendPrompt 路由 /api/steer,不打扰
   // 当前回合);【空输入】→「■ 停止」(stopTurn)。旧行为流式中恒为停止,插话只剩 Enter 一条隐藏路径,
   // 用户"输入后还是停止,不会变成 Steer"(ChatGPT 同款三态:generating + typing → send)。
@@ -590,7 +598,7 @@ export function createChatStreamRuntime(deps = {}) {
     else if (blockedSteer) { iconTextBtn(btn, 'settings', t('chat.steerEnable')); btn.onclick = showClaudeSteerSetup; btn.title = t('chat.steerEnableHint'); }
     // Every live turn uses the same stop action, regardless of its initiator.
     else if (live) { if (btn.onclick !== stopFromButton) stopSince = Date.now(); iconTextBtn(btn, 'stop', t('common.stop')); btn.onclick = stopFromButton; btn.title = ''; }
-    else { iconTextBtn(btn, 'send', t('chat.send')); btn.onclick = () => sendPrompt(); btn.title = ''; }
+    else { iconTextBtn(btn, 'send', t('chat.send')); btn.onclick = () => sendTyped(); btn.title = ''; }
   }
   function activeTurnSteerCapability() {
     const sid = state.currentSession?.id || '';
@@ -1320,7 +1328,7 @@ export function createChatStreamRuntime(deps = {}) {
       const receipt = await api('/api/stop', { method: 'POST', body: JSON.stringify({ sessionId: sid, expectedExecution }) });
       if (!ownsReceipt()) return;
       if (receipt?.ok === true && (receipt.stopped === true || receipt.queuedStopped === true)) {
-        if (turn && activeTurns.get(sid) === turn && turn.abort) { voidPendingAsks(turn.live); turn.abort.abort(); }
+        if (turn && activeTurns.get(sid) === turn && turn.abort) { for (const [key, end] of voidAsks(turn.live)) { updateLiveSemanticCard(turn.live, key, end); settlePrompt(key); } turn.abort.abort(); }
         if (state.currentSession?.id === sid && (!turn || activeTurns.get(sid) === turn)) setProc('stopped');
       } else if (receipt?.ok !== true && state.currentSession?.id === sid) toast(t('stewardShell.stop.unknown'), 'err');
     } catch (error) {
@@ -1441,16 +1449,6 @@ export function createChatStreamRuntime(deps = {}) {
     old.replaceWith(fresh);
     live.semanticCards.set(normalizedKey, fresh);
     live.semanticData.set(normalizedKey, merged);
-  }
-
-  // 停止已经生效，而这一页马上要断开自己的流：「这一问作废了」那几条多半还在路上，等不到了。还等着人的提问与权限当场作废，
-  // 卡上不留按钮，右下角也不再摆着。网断了不走这里 —— 那时服务端的回合还在等人回答。
-  function voidPendingAsks(live) {
-    for (const [key, segment] of [...(live?.semanticData || [])]) {
-      if (!['question', 'permission'].includes(segment.type) || !['pending', 'paused'].includes(segment.status)) continue;
-      updateLiveSemanticCard(live, key, segment.type === 'question' ? { status: 'cancelled' } : { status: 'denied', note: 'turn stopped' });
-      settlePrompt(key);
-    }
   }
 
   function handleStreamLine(line, live, main, streamSessionId) {
@@ -1759,7 +1757,7 @@ export function createChatStreamRuntime(deps = {}) {
             : errorCard(evt.errorClass, privacyFailure(evt) ? evt : (evt.exitCode === undefined && note || evt.error || note), noFiles, { progressed: Boolean(live && live.toolIndex && live.toolIndex.length) }));
           if (live) live.errorShown = true;
           maybeScrollToBottom();
-        } else if (evt.aborted) appendStoppedNote(main, live);
+        } else if (evt.aborted) { appendStoppedNote(main, live); const turn = activeTurns.get(streamSessionId); if (turn) turn.redraw = true; }   // 停下的回合：流先读完、还是停止的回执先到，最后画的都是存下来的那份
         // v2.7.2: 每轮对话结束自动刷新工具面板(已打开页签;files/artifacts/changes/audit/usage/agent-runs)。
         refreshToolPane(true);
         break;
@@ -1880,7 +1878,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (evt.code === 'cli-missing') { (live && live.narrative ? live.narrative : main).appendChild(cliMissingCard()); if (live) live.errorShown = true; maybeScrollToBottom(); break; }
         // C6: a real .msg-error block (red tint + left bar), text via textContent — never folded into the
         // markdown buffer where it would render as bold prose and could be mis-parsed.
-        if (privacyFailure(evt)) { (live && live.narrative ? live.narrative : main).appendChild(errorCard(evt.errorClass, evt, false)); if (live) live.errorShown = true; maybeScrollToBottom(); }
+        if (privacyFailure(evt) || /^privacy\.[a-z0-9_]{1,80}$/.test(String(evt.error))) { (live && live.narrative ? live.narrative : main).appendChild(errorCard(evt.errorClass, evt, false)); if (live) live.errorShown = true; maybeScrollToBottom(); }
         else appendMsgError(live && live.narrative ? live.narrative : main, live, String(evt.error ?? ''));
         break;
       default: break;

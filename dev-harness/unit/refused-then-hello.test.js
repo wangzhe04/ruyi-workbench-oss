@@ -37,6 +37,8 @@ test('a protected picture that is refused: the words stay, and the thread goes o
     const first = await engines.run('provider', { message: 'Look at this.', script, input: { source: 'http', attachments: [picture] } });
     assert.match(failed(first), /privacy\.image_expired/); assert.equal(engines.state.requests.length, 0, 'the control: it is refused before the model');
     assert.deepEqual(rows(first.session).map(r => r.slice(0, 3)), [['user', 'Look at this.', 'holiday-of-li.png'], ['assistant', '这一回合没有开始。', '']]);
+    // The page has the sentence for the reason, so the reason is kept as its code, where the page looks for it after a reload.
+    assert.deepEqual(JSON.parse(JSON.stringify(first.session.messages.at(-1).segments)), [{ id: 'segment-1', type: 'text', text: '这一回合没有开始。' }, { id: 'segment-2', type: 'error', text: 'privacy.image_expired', errorClass: '', code: 'privacy.image_expired' }]);
     const next = await hello('provider', first.session), text = given('provider');
     assert.match(text, /Look at this\./); assert.match(text, /protected\.png: image of an earlier message, not attached here/);
     assert.ok(!text.includes(reference) && !text.includes('holiday-of-li'), 'neither the reference nor the name goes out');

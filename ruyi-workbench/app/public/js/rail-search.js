@@ -15,10 +15,10 @@ export function railSearchFilter(typed, snapshot, rows, gone = () => undefined) 
   const state = snapshot && lower(snapshot.query) === query ? snapshot : { query, results: null };
   const named = rows.filter(row => [row.displayTitle, row.title, row.missionTitle, row.cwd].some(value => lower(value).includes(query)))
     .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))).map(row => String(row.sessionId || ''));
-  const sections = searchSections(state, named, gone(query)), hits = new Map();
+  const lost = gone(query) || new Set(), sections = searchSections(state, named, lost), hits = new Map();
   for (const hit of sections.words) hits.set(String(hit.id), { ...hit, group: 'words' });
   for (const hit of sections.related) hits.set(String(hit.id), { ...hit, group: 'related' });
-  return { query, state, sections, hits, ids: new Set(hits.keys()) };
+  return { query, state, sections, hits, gone: lost, ids: new Set(hits.keys()) };
 }
 
 // 左栏手上只有最新 200 条线程的行；命中了、行不在里面的按 id 补取，同一组 id 只取一次。补取回来仍没有的那条已经删了（在这里，或在另一个窗口）：
@@ -116,7 +116,7 @@ export function createRailSearch({ el, t, unit, section, isOpen, reconcile, repa
       sections.set(key, entry);
     };
     const { words, related, total } = filter.sections;
-    put('searchWords', words, total, shown => (shown ? (total > words.length ? t('session.searchWordsMore', { shown: words.length, total }) : '') : say(wordsNotice(filter.state, words.length))));
+    put('searchWords', words, total, shown => (shown ? (total > words.length ? t('session.searchWordsMore', { shown: words.length, total }) : '') : say(wordsNotice(filter.state, words.length, filter.gone))));
     if (asked || related.length) {
       const visible = expanded ? related : related.slice(0, RELATED_SHOWN);
       put('searchRelated', visible, visible.length, shown => say(relatedNotice(filter.state.related, shown)), entry => {
@@ -130,7 +130,7 @@ export function createRailSearch({ el, t, unit, section, isOpen, reconcile, repa
     }
     reconcile(host, [...sections.values()].map(entry => entry.section));
     // 两组都搜完了、一条也没有：窄左栏里没有地方写这一句，由外面说（steward-board.js）。
-    const state = filter.state, notice = wordsNotice(state), settled = notice.key !== 'session.searchWordsLooking' && !state.loading && !state.continuing && !state.next && !['asking', 'loading'].includes(state.related?.state);
+    const state = filter.state, notice = wordsNotice(state, 0, filter.gone), settled = notice.key !== 'session.searchWordsLooking' && !state.loading && !state.continuing && !state.next && !['asking', 'loading'].includes(state.related?.state);
     return { units, sections, count: total, nothing: !drawn && !words.length && settled ? say(notice) : '' };
   }
   return { paint };

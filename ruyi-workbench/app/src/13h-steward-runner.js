@@ -453,11 +453,10 @@ function stewardSanitizeAttachments(raw) {
     const rec = { id, name, path: String(a.path || '').slice(0, 1200), size: Math.max(0, Number(a.size) || 0) };
     if (typeof a.protectedImage?.reference === 'string') rec.protectedImage = { reference: a.protectedImage.reference };
     if (a.kind === 'audio') rec.kind = 'audio';
-    if (typeof a.textPreview === 'string') rec.textPreview = a.textPreview.slice(0, 4000);
-    out.push(rec);
+    out.push(Object.assign(rec, attachmentWords(a, 4000)));   // 录音和图片里的字也带上:修前管家只看见一个文件名
   }
   return out;
 }
 
 SessionExecutionHooks.cancelQueuedTurn = stewardCancelQueuedTurn;
-SessionExecutionHooks.revokeGrants = sessionId => revokeAllGrants(sessionId, 'explicit-stop');
+SessionExecutionHooks.revokeGrants = sessionId => { endThreadConsent(sessionId); return revokeAllGrants(sessionId, 'explicit-stop'); };   // 「这条线程里不再问我」也到此为止

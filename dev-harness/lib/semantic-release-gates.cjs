@@ -27,7 +27,7 @@ function sr2Accepted(value) {
   };
   const q = value?.quality, p = value?.performance;
   return value?.schema === 1 && value?.kind === 'semantic-sr2-acceptance'
-    && value.realModel === true && value.encryptedSource === true
+    && value.realModel === true
     && value.frozenBeforeEvaluation === true
     && /^[a-f0-9]{64}$/.test(value.fixtureSha256 || '')
     && Number.isInteger(q?.noAnswerCount) && q.noAnswerCount >= 40
@@ -46,6 +46,8 @@ function sr2Accepted(value) {
 }
 // Confidentiality includes the reference carrier, not only the visible snippet.
 // The evidence must cover real gateway/transport paths and durable key semantics.
+// portableRestore: until 3.2 the two restore runs of semantic/sr6-privacy-qualification.cjs. Since 3.3 its run "vault" (the key under another protector and
+// in another folder, a reference opened by a new process) together with data-backup-locks.e2e.js (the whole way through a backup with a password).
 function sr6Accepted(value) {
   const checks = value?.checks;
   return value?.schema === 1 && value?.kind === 'semantic-sr6-acceptance'

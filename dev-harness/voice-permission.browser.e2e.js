@@ -36,8 +36,7 @@ async function waiting(fx) {
           if (!ctx.answered) { ctx.toolCall('toolbox_voice__voice_generate', { lines: [{ speaker: '小雨', text: '请把车门关上。' }, { speaker: '老康', text: '好的。' }] }); return; }
           ctx.text('done'); ctx.stop();
         } });
-      await fx.evaluate(`(document.querySelector('#lensSeg [data-lens="classic"]') || { click() {} }).click(), true`);
-      await fx.waitForEval(`document.documentElement.getAttribute('data-shell-mode') === 'classic' ? 1 : null`);
+      await fx.setLens('classic');
       await fx.evaluate(`(document.getElementById('newSessionBtn') || { click() {} }).click(), true`);
       await fx.waitForEval(`document.getElementById('promptInput') && !document.getElementById('promptInput').disabled ? 1 : null`);
       await fx.evaluate(`(() => { const i = document.getElementById('promptInput'); i.focus(); i.value = '给这两句台词配音 voice-over'; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('sendBtn').click(); return true; })()`);

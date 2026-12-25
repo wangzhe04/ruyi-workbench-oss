@@ -69,15 +69,15 @@
 |---|---|---|
 | standard | 100 | 默认档，多数任务 |
 | long | 200 | 长任务起始预算（`isLongToolTask` 按任务文本、driverAuto/mission 上下文判定；Agent team 也升至该起始档） |
-| standardHard | 300 | 标准任务的硬上限（`hardLimit`），不可超 |
-| hard | 1000 | 长任务或代理团队（agent-team）回合的硬上限 |
+| standardHard | 无固定值 | 标准任务的 `hardLimit`；取 `Number.MAX_SAFE_INTEGER`，即不设固定总上限 |
+| hard | 无固定值 | 长任务或代理团队（agent-team）回合的 `hardLimit`，同样不设固定总上限 |
 | extension | 50 | 动态扩展增量（`shouldExtendToolIterationBudget`：有进展时按需追加，封顶该回合的 `hardLimit`） |
 
 ### 6.2 子代理预算
 `subagentMaxConcurrent`（同阶段并行上限）、`subagentMaxPerTurn`（回合累计上限，0=禁用，工具不进 schema）。
 
 ### 6.3 当前配置边界与后续项
-`resolveToolIterationBudget` 把用户配置的起始值钳在 1–200；长任务或 Agent team 起始值至少 200。运行时有进展可以按 50 扩展，硬上限另由标准 300 / 长任务 1000 决定，因此起始配置并非总迭代硬上限。根据首轮实际工具使用模式重新判断长任务仍是规划项，当前没有该自动升档机制。
+`resolveToolIterationBudget` 把用户配置的起始值钳在 1–200；长任务或 Agent team 起始值至少 200。运行时有进展就按 50 扩展，没有固定总上限，因此起始配置并非总迭代上限；要限制请用预算或节点／角色的上限。根据首轮实际工具使用模式重新判断长任务仍是规划项，当前没有该自动升档机制。
 
 ## 7. 压缩
 

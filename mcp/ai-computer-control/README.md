@@ -55,6 +55,15 @@
 - **ACC_TOOLSETS 子集注册**：环境变量按能力族裁剪注册（如 `ACC_TOOLSETS=filesystem,shell`），独立部署可裁剪首 token 成本；未设置=全开（向后兼容）。
 - **ACC_HIDE_TOOLS 按名摘除**（2026-10 追加）：逗号分隔的**确切工具名**，注册完后从注册表摘掉（`tools/list` 里没有，`batch_actions` / `macro_run` 也转调不到；未知名字忽略；`diagnostics().hidden_tools` 报出摘了哪些）。如意工作台用它把「能力总闸」（命令工具 / 桌面工具开关）落到 CLI 直挂的 ACC 上；`ACC_TOOLSETS` 只能整族开关，粒度不够。未设置或为空 = 什么都不摘。
 - **读取栈收敛**：`read_document` 的 .pdf/.xlsx 分支标记弃用（响应带 `deprecated`/`successor`），分别指向 `pdf_read_pages`/`excel_read`；.docx 分支保留。
+- **读出来的就是人看到的**（2026-12）：
+  - Word：内容控件、域、修订、超链接、嵌套表里的字照读，文本框各自成行，页眉页脚、脚注尾注、批注列在正文后面各自的标题下。有修订时给【全部接受之后】的文字。自动编号只在数得准时给出，数不准写成「- 」并在 `note` 里说明。
+  - 数字不粘在一起：上标写成 `10^6`，下标写成 `x1_3`，字母后面照旧（`m2`、`H2O`）；PowerPoint 的换行是换行；网页里划掉的旧价和新价分开。
+  - 划掉的旧价和旁边的新价之间隔一个空格（`199 99`，不是 `19999`）；域套着域时只给显示出来的结果。
+  - 没读的点名：`not_read`（机器词，与工作台 `file_read` 相同：`tracked-changes` / `comments` / `embedded-objects` / `drawings` / `form` / `annotations-unreadable` …，另有 `charts`，以及 `fields`：没有存结果的符号域或公式域，正文里是 `�`）加一句 `note`。`form` 是表单里填的、勾选的内容（PDF 表单、Word 旧式下拉框和勾选框）。坏了的部件单独点名，不连累正文。
+  - Excel：图表页跳过并点名；隐藏的表、行、列标出来（`hidden_rows` / `hidden_columns`）；文件里没存结果的公式见 `unsaved_formulas`。声明的大小不可信，读到有东西的最后一行为止；总行数没数完（表太大、写法少见，或文件在半路断了）时 `rows_total` 是 `None`，`next_range` 一直给到第 1048576 行，照着读到 `truncated` 为空就是读完了。
+  - `read_document` 读 .xlsx：每张表 500 行，停在哪见 `cut_sheets`；`truncated` 只表示「用 `next_offset` 接着读」。
+  - PDF：有页被切时最上层给 `truncated` 和 `cut_pages`，每页给 `total_chars`；没有文字层的页见 `no_text_pages`。
+  - 别的程序占着的文件说「正被占用」，不说它坏了。
 - **pyproject 修正**：playwright/uiautomation/python-pptx/matplotlib 等可选依赖移入 extras（`browser`/`uia`/`pptx`/`charts`），硬依赖只剩真必需 9 件——依赖声明与「可选优雅降级」的实际行为对齐；`requirements_offline.txt` 保持全量不受影响。
 - **description 规范**：新工具全部遵守「何时用 + 何时别用 + 参数约定」；`tests/smoke_descriptions.py` 审计 108 件并硬锁新约定。
 - 行为锁：`tests/smoke_v19.py`（53 断言）、`tests/smoke_toolsets.py`、`tests/smoke_descriptions.py`。
@@ -85,7 +94,7 @@
 | `excel_chart` | v1.6 | 在 .xlsx 内嵌原生图表（柱/条/折/饼），v1.7.1 起支持 X/Y 轴标题（缺省自动推导自表头） |
 | `write_pptx` | v1.6 | 16:9 演示文稿：封面/内容（≤3 条大字居中、6–10 条自动两栏）/数字亮点卡（stats）/表格/图片/结尾版式 |
 | `chart_image` | v1.6 | matplotlib 出 .png 制图（Agg 后端、DPI150、中文字体链），带轴标题 |
-| `excel_read` | v1.8 | 结构化读表：单元格值+公式+合并区+数字格式，供「读回再加工」 |
+| `excel_read` | v1.8 | 结构化读表：单元格值+公式+数字格式，标出隐藏的表/行/列、图表页和没存结果的公式，供「读回再加工」 |
 | `pdf_read_pages` | v1.8 | 分页读 PDF（页码范围），大文件不撑爆上下文 |
 | `image_info` | v1.8 | 图像元数据（尺寸/格式/EXIF 摘要） |
 | `image_resize` | v1.8 | 等比缩放/格式转换，输出走 output_path（进工作台检查点，可回撤） |
@@ -218,6 +227,7 @@ ai-computer-control/
 │   │   ├── office_pptx.py    # write_pptx 多版式演示文稿（v1.6+）
 │   │   ├── office_chart.py   # chart_image matplotlib 制图（v1.6）
 │   │   ├── office_read.py    # excel_read / pdf_read_pages（v1.8）
+│   │   ├── office_text.py    # 段落、表格、自动编号读成人看到的样子（read_document / excel_read 共用，不含工具）
 │   │   └── image_tools.py    # image_info / image_resize（v1.8）
 │   └── utils/
 │       └── image.py       # 图像编码工具（含 encode_with_budget 截图预算）

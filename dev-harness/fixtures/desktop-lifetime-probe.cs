@@ -32,7 +32,7 @@ namespace RuyiDesktop
             if(args.Length==1&&args[0]=="ask-layout"){AskLayout();return;}
             if(args.Length<1||args.Length>2)throw new ArgumentException("mode");
             string mode=args.Length==2?args[1]:"idle";
-            if(mode!="idle"&&mode!="window"&&mode!="session-end"&&mode!="healing"&&mode!="nested-job"&&mode!="outer-quota")throw new ArgumentException("mode");
+            if(mode!="idle"&&mode!="window"&&mode!="session-end"&&mode!="nested-job"&&mode!="outer-quota")throw new ArgumentException("mode");
             var outer=(mode=="nested-job"||mode=="outer-quota")?new DesktopNestedJob(mode=="outer-quota",Write):null;
             // Never touches the notification area of whoever runs this: "is there an icon" is answered here. A path names the file with the
             // pid that has one (number 7); "hang" is a shell that does not answer.
@@ -66,12 +66,7 @@ namespace RuyiDesktop
                 outer.Finish();server.Dispose();outer.Dispose();return;
             }
             ThreadPool.QueueUserWorkItem(delegate{
-                if(mode=="healing")
-                {
-                    for(int i=0;i<100&&!server.MaintenanceRunning;i++)Thread.Sleep(100);
-                    Write(new { schema=1,phase="healing",maintenance=server.MaintenanceRunning });
-                }
-                else if(!ready.WaitOne(45000)){Retain();return;}
+                if(!ready.WaitOne(45000)){Retain();return;}
                 if(mode=="session-end")
                 {
                     bool allowed=(bool)form.Invoke((Func<bool>)delegate{bool yes=Native.SendMessage(form.Handle,0x11,IntPtr.Zero,IntPtr.Zero)!=IntPtr.Zero;Native.SendMessage(form.Handle,0x16,IntPtr.Zero,IntPtr.Zero);return yes;});
@@ -93,7 +88,6 @@ namespace RuyiDesktop
             if(window){Application.Run(form);server.Dispose();Write(new { schema=1,phase="probe-complete" });}
             else if(mode=="session-end"){Application.Run();Write(new { schema=1,phase="probe-complete" });}
             else complete.WaitOne();
-            if(mode=="healing")Write(new { schema=1,phase="healing-after",maintenance=server.MaintenanceRunning });
             if(outer!=null){outer.Finish();outer.Dispose();}
         }
     }

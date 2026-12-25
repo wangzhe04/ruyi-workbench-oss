@@ -67,21 +67,17 @@ const src = readServerSource();
   ok(/bridgedToolTier\(/.test(fnSlice) && /rank\[tier\]/.test(fnSlice), '③ read/edit 按 bridgedToolTier 分级过滤(含 config.bridgedToolTiers 用户覆盖)');
 }
 
-// ---- ④ Claude 外部桥接仍 exec-only,加密记忆 relay 不变成完整桥接(安全不变量) ----
+// ---- ④ Claude 外部桥接仍 exec-only(安全不变量) ----
 {
   const fnSlice = functionBlock(src, 'runClaudeSubAgentOnce');
-  const full = constBlock(fnSlice, 'nodeFullMcpPath');
-  const selected = constBlock(fnSlice, 'mcpConfigPath');
-  const internal = bracedBlock(fnSlice, 'if (nodeFullMcpPath)');
-  // The added encrypted-memory condition only narrows complete external MCP.
-  ok(Boolean(full) && /const nodeFullMcpPath = \(tier === 'exec' && !grant\.capped && \(config\.workDataEncryptionV1 !== true \|\| config\.includeWorkbenchMcp\)\)\s*\? await generateAgentNodeMcpConfig\(subagentId, config\.mcpCommandMode, roleMcpServers, parentSession\?\.mcpServers\) : '';/.test(full),
-    '④ Claude 完整外部 MCP 仍仅 exec 且未 capped 时生成,加密策略与线程 MCP 范围只会进一步收窄');
-  ok(Boolean(selected && internal)
-    && /const mcpConfigPath = config\.workDataEncryptionV1 === true\s*\? path\.join\(paths\.generated, `workbench\.memory-mcp\.\$\{subagentId\}\.json`\) : nodeFullMcpPath;/.test(selected)
-    && internal.includes("const raw = JSON.parse(await fsp.readFile(nodeFullMcpPath, 'utf8'));")
-    && internal.includes('InternalMcpHooks.createNode({ config, context: memoryCliContext })')
-    && /MemoryCliHooks\.createNode\(\{ config, context: memoryCliContext, subagentId, baseConfigPath: nodeFullMcpPath \}\)/.test(fnSlice),
-    '④ 加密记忆使用独立受限配置,完整桥接与原执行上下文仍受各自真实入口约束');
+  const full = constBlock(fnSlice, 'mcpConfigPath');
+  const internal = bracedBlock(fnSlice, 'if (mcpConfigPath) {');
+  ok(Boolean(full) && /const mcpConfigPath = \(tier === 'exec' && !grant\.capped\)\s*\? await generateAgentNodeMcpConfig\(subagentId, config\.mcpCommandMode, roleMcpServers, parentSession\?\.mcpServers\) : '';/.test(full),
+    '④ Claude 外部 MCP 仅 exec 且未 capped 时生成,线程 MCP 范围只会进一步收窄');
+  ok(Boolean(internal)
+    && internal.includes("const raw = JSON.parse(await fsp.readFile(mcpConfigPath, 'utf8'));")
+    && internal.includes('InternalMcpHooks.createNode({ config, context: cliNodeContext })'),
+    '④ 如意自己的桥接凭据按这个节点的执行上下文发,不沿用主回合的');
 }
 
 // ---- ⑤ NATIVE_TOOL_TIER 分级不变量 ----

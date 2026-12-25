@@ -48,6 +48,12 @@ test('the entry that is on its way into the settings of the Claude program is le
   const result = await w.run({}), got = await contents(result.file); assert.ok(!got.files.has('data/' + rel)); assert.ok(result.omitted.some(row => row.path === 'data/' + rel && row.reason === 'runtime' && row.files === 1));
 });
 
+test('what a check of 3.1 put aside stays out of the backup and is named: some of it can be sealed, and nobody would notice there', async t => {
+  const w = world(t), dir = path.join(w.base, 'quarantine-v1', '2026-12-01T10-00-00-000Z-0123abcd', 'data', 'sessions'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'sess_one.json.corrupt-1'), '{"workData":2,"version":2}');
+  const result = await w.run({}), got = await contents(result.file); assert.equal(result.complete, true); assert.equal([...got.files.keys()].some(name => /quarantine/.test(name)), false);
+  const row = result.omitted.find(item => item.path === 'data/quarantine-v1'); assert.deepEqual([row.reason, row.files], ['old-copies', 1]); assert.ok(fs.existsSync(path.join(dir, 'sess_one.json.corrupt-1')), 'it stays where it is');
+});
+
 test('emptied attachment lists that 3.1 left in plain data are no sealed data, and do not stop the backup', async t => {
   // Switching encryption off copied these two lists as they were when no attachment was sealed any more.
   const lists = ['uploads/_catalog-attachments-v1.json', 'uploads/_catalog-tool-images-v1.json'], id = 'a'.repeat(48), sealed = '{"workData":3,"rows":0}\n'; const w = world(t, { where: { generation: id } }); for (const rel of lists) fs.writeFileSync(path.join(w.base, rel), sealed);
@@ -224,4 +230,9 @@ test('composed and decomposed letters are two files; keys that could not be save
   // Another Ruyi finishes a backup of the same second in the same folder meanwhile.
   let other; const two = world(t, { idle: async () => { if (!other) { other = path.join(two.out, fs.readdirSync(two.out).find(name => name.endsWith('.partial')).replace(/\.\d+\.partial$/, '')); fs.writeFileSync(other, 'the other one'); } } });
   const mine = await two.run(); assert.notEqual(mine.file, other); assert.equal(fs.readFileSync(other, 'utf8'), 'the other one'); assert.equal((await Format.verify(mine.file)).index.files.size, mine.files); assert.equal(fs.readdirSync(two.out).length, 2);
+});
+
+test('the start files of the helpers stay out of a backup, also those that 3.1 left behind', () => {
+  for (const name of ['workbench.mcp.json', 'workbench.mcp.sess_1.json', 'workbench.memory-mcp.sub_1.json']) assert.equal(DataFolders.omitReason('generated/' + name)?.reason, 'runtime', name);
+  assert.equal(DataFolders.omitReason('generated/screenshot-1.png'), null);
 });

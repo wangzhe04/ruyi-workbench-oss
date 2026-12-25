@@ -64,7 +64,7 @@ for (const refresh of ['refreshLiveTurn', 'reloadCurrentSessionAfterAway']) test
     resetStickyScroll: noop, updateEngineDependentUI: noop, renderSessions: noop, renderCurrentSession: () => renders++,
     renderResumeBanner: noop, syncStreamingUi: noop, mountActiveTurn: noop, syncOwnTurnLiveIndicator: noop,
     syncEventStreamPresence: noop, announceThreadShown: noop, scrollMessagesToBottom: noop, latestUsage: noop, renderContextMeter: noop,
-    liveTurnRuns: () => false, liveTurnEnding: () => false, liveTurnVisible: () => false, cutOff: null, captureLiveTurn: noop, rememberMessagesStamp: noop,
+    liveTurnRuns: () => false, liveTurnEnding: () => false, liveTurnVisible: () => false, cutTurns: { forget: noop, pending: () => false, read: noop, shell: () => null }, captureLiveTurn: noop, rememberMessagesStamp: noop,
   });
   c.response = new Promise(resolve => { c.resolveSelection = resolve; });
   vm.runInContext([functionBlock(source, 'openSession'), functionBlock(source, 'refreshLiveTurn'), functionBlock(source, 'reloadCurrentSessionAfterAway')].join('\n'), c);
@@ -157,10 +157,10 @@ test('the turn is over but its agents work: the answer is read once, not again a
   const running = { execution: { serverInstanceId: 'i', driverRunId: 'r' }, resumable: { live: true } }, agents = { execution: null, resumable: { live: true } }, idle = { execution: null, resumable: { live: false, dangling: true } };
   for (const failing of [false, true]) {
     const { c, state } = fixture(); let now = running, broken = failing; const reads = [], cards = [], drawn = [], banners = [];
-    Object.assign(c, { liveTurnCardEls: null, liveTurnSessionId: '', liveTurnTail: null, liveTurnNarrative: null, liveTurnLive: false, cutOff: null, validExecutionSnapshot: value => value === null || Boolean(value?.driverRunId), wordsSeen() {}, updateSendBtn() {},
+    Object.assign(c, { liveTurnCardEls: null, liveTurnSessionId: '', liveTurnTail: null, liveTurnNarrative: null, liveTurnLive: false, liveTurnEnding: () => false, cutTurns: { pending: () => false, read() {} }, validExecutionSnapshot: value => value === null || Boolean(value?.driverRunId), wordsSeen() {}, updateSendBtn() {},
       follow: { looks: [], look(id, live) { this.looks.push(live); }, pending: () => false }, paintLiveTurnCard: () => { cards.push(now); return true; }, renderCurrentSession: () => drawn.push(state.currentSession.messages[0]), renderResumeBanner: () => banners.push(state.resumable?.dangling === true),
       api: async url => { if (url.endsWith('?view=live')) return { ok: true, view: 'live', session: { id: 's' }, ...now }; reads.push(now); if (broken) { broken = false; throw Error('unreadable'); } return { ok: true, session: { id: 's', messages: ['finished ' + (now === agents ? 1 : 2)] }, ...now }; } });
-    vm.runInContext(['liveTurnVisible', 'liveTurnEnding', 'liveTurnRuns', 'captureLiveTurn', 'refreshLiveTurn'].map(name => functionBlock(source, name)).join('\n'), c);
+    vm.runInContext(['liveTurnVisible', 'liveTurnRuns', 'captureLiveTurn', 'refreshLiveTurn'].map(name => functionBlock(source, name)).join('\n'), c);
     for (now of [running, running, agents, agents, agents, idle, idle]) await c.refreshLiveTurn();
     assert.deepEqual(reads, [agents, idle], 'when the turn ends, and when the agents are done'); assert.equal(cards.length, 2, 'the card of a running turn');
     assert.deepEqual(drawn, failing ? ['finished 2'] : ['finished 1', 'finished 2']); assert.equal(banners.at(-1), true, 'what was not finished can be continued'); assert.deepEqual(c.follow.looks, [true, true, false, false, false, false, false]);
@@ -174,6 +174,8 @@ test('a turn that was cut off: its card stands until its answer is in the thread
   const run = phase => ({ serverInstanceId: 'i', driverRunId: 'r', phase }), asked = { role: 'user', content: 'do it', turnSeq: 2 }, answer = { role: 'assistant', turnSeq: 2 };
   const ending = { execution: run('stopping'), resumable: { live: true } }, agents = { execution: null, resumable: { live: true } }, over = { execution: null, resumable: { live: false } };
   const turn = { message: 'do it', initialTurnSeq: 1, execution: run('running'), landed: true, live: { narrative: { isConnected: true } } };
+  // The lines with which the workbench ties it to its own variables.
+  const wiring = source.slice(source.indexOf('const cutTurns = createCutTurns('), source.indexOf('// 有没有一个还会说话的回合')).replace('const cutTurns', 'var cutTurns').replace('const liveTurnEnding', 'var liveTurnEnding'), cuts = c => c.cutTurns;
   const round = [{ role: 'user', content: 'go on', turnSeq: 3, source: 'mission-driver' }, { role: 'assistant', turnSeq: 3 }], later = { role: 'user', content: 'something else', turnSeq: 3 };
   // What the server says, one after the other; the thread it then has; [redraws, the card still stands at the end].
   for (const [name, says, messages, expected] of [
@@ -187,18 +189,20 @@ test('a turn that was cut off: its card stands until its answer is in the thread
     ['another turn came after it and went with the server', [over], [asked, answer, later], [1, false]],
   ]) {
     const { c, state } = fixture(); let now = null, drawn = 0; const shown = { id: 's', turnSeq: 1, messages: [] }; state.currentSession = shown;
-    Object.assign(c, { cutOff: null, liveTurnCardEls: null, liveTurnSessionId: '', liveTurnTail: null, liveTurnNarrative: null, liveTurnLive: false, validExecutionSnapshot: value => value === null || Boolean(value?.driverRunId), wordsSeen() {}, updateSendBtn() {}, turnIsStored,
+    Object.assign(c, { liveTurnCardEls: null, liveTurnSessionId: '', liveTurnTail: null, liveTurnNarrative: null, liveTurnLive: false, validExecutionSnapshot: value => value === null || Boolean(value?.driverRunId), wordsSeen() {}, updateSendBtn() {}, turnIsStored,
       follow: { looks: 0, look(id, live) { if (live) this.looks += 1; }, pending: () => false }, paintLiveTurnCard: () => { throw Error('no card of a running turn'); }, renderCurrentSession: () => { drawn += 1; }, renderResumeBanner() {}, pushLiveTurn() {},
       api: async url => ({ ok: true, ...(url.endsWith('?view=live') ? { view: 'live', session: { id: 's' } } : { session: { id: 's', turnSeq: 2, messages } }), ...now }) });
-    vm.runInContext(['liveTurnVisible', 'liveTurnEnding', 'liveTurnRuns', 'cutShell', 'turnCut', 'captureLiveTurn', 'refreshLiveTurn'].map(name => functionBlock(source, name)).join('\n'), c);
-    c.turnCut('s', turn); assert.equal(c.cutShell(shown), turn, name + ': the page does not have the sentence yet, the card stays');
-    const known = state.sessionExecution; state.sessionExecution = undefined; assert.equal(c.cutShell(shown), turn, name + ': another server is there and was not asked yet'); state.sessionExecution = known;
-    for (now of says) { await c.refreshLiveTurn(); if (now === ending) assert.deepEqual([drawn, c.cutShell(state.currentSession) === turn, state.sessionRelay], [0, true, null], name + ': nothing moves while it ends'); }
-    assert.deepEqual([drawn, c.cutShell(state.currentSession) === turn], expected, name); assert.equal(c.follow.looks, 0, name + ': it is not shown word by word again');
+    vm.runInContext(['createCutTurns', 'liveTurnVisible', 'liveTurnRuns', 'captureLiveTurn', 'refreshLiveTurn'].map(name => functionBlock(source, name).replace('export ', '')).join('\n') + '\n' + wiring, c);
+    cuts(c).cut('s', turn); assert.equal(cuts(c).shell(shown), turn, name + ': the page does not have the sentence yet, the card stays');
+    const known = state.sessionExecution; state.sessionExecution = undefined; assert.equal(cuts(c).shell(shown), turn, name + ': another server is there and was not asked yet'); state.sessionExecution = known;
+    for (now of says) { await c.refreshLiveTurn(); if (now === ending) assert.deepEqual([drawn, cuts(c).shell(state.currentSession) === turn, state.sessionRelay], [0, true, null], name + ': nothing moves while it ends'); }
+    assert.deepEqual([drawn, cuts(c).shell(state.currentSession) === turn], expected, name); assert.equal(c.follow.looks, 0, name + ': it is not shown word by word again');
   }
   // The next turn of this page: it did not get into the thread, then the one before is asked for again; or it has ended well before
   // anybody asked, then the thread is new and both are drawn from it.
-  const { c, state } = fixture(); let drawn = 0, looked = 0; state.currentSession = { id: 's', turnSeq: 1, messages: [] };
-  Object.assign(c, { cutOff: null, liveTurnLive: false, renderCurrentSession: () => { drawn += 1; }, pushLiveTurn: () => { looked += 1; } }); vm.runInContext(functionBlock(source, 'turnCut'), c);
-  c.turnCut('s', turn); c.turnCut('s', { ...turn, landed: false }); assert.deepEqual([looked, c.cutOff.turn === turn, drawn], [2, true, 0]); c.turnCut('s', null); c.turnCut('s', null); assert.deepEqual([drawn, c.cutOff, c.liveTurnLive], [1, null, false]);
+  let drawn = 0, looked = 0, live = null; const state = { currentSession: { id: 's', turnSeq: 1, messages: [] } }, c = vm.createContext({ turnIsStored });
+  vm.runInContext(functionBlock(source, 'createCutTurns').replace('export ', ''), c);
+  const two = c.createCutTurns({ state, runs: () => false, silent: () => true, ask: () => { looked += 1; }, draw: () => { drawn += 1; }, assume: (id, on) => { live = on; } });
+  two.cut('s', turn); two.cut('s', { ...turn, landed: false }); assert.deepEqual([looked, two.pending('s'), two.pending('other'), drawn, live], [2, true, false, 0, true]);
+  two.cut('s', null); two.cut('s', null); two.askAgain(); assert.deepEqual([looked, drawn, two.pending(), live], [2, 1, false, false]);
 });

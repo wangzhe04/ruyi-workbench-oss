@@ -93,3 +93,22 @@ test('a step that Stop broke off is "stopped" when the thread is opened again, i
   // While the turn runs, and when the result did arrive, nothing changes.
   assert.deepEqual(draw([tool(1), tool(2, done)], [step(1, 'running'), text('a'), step(2, 'cancelled')]).cards, [['运行中…', 'tc-statusbar running'], DONE]);
 });
+
+test('a turn that protection stopped, before it began or half way: the reason stands there, also for a code without a sentence of its own', async () => {
+  const { privacyFailure } = await page.load('privacy-failure.js'), { errorCard } = (await page.load('session-experience.js')).createSessionExperienceDomain({ privacyFailure });
+  const own = await answerPage({ privacyFailure, errorCard }), first = '这一回合没有开始。', half = '第一张图里是一棵树。';
+  const drawn = (text, code, more) => own.renderStaticMessage({ role: 'assistant', content: text, source: 'fallback', turnSeq: 1, segments: [{ id: 'segment-1', type: 'text', text }, { id: 'segment-2', type: 'error', text: code, errorClass: '', code }], ...more }, 1);
+  for (const [text, more] of [[first, {}], [half, { source: 'provider' }]]) for (const code of ['privacy.image_pixel_limit', 'privacy.image_busy', 'privacy.some_new_code']) {
+    const row = drawn(text, code, more), card = row.querySelector('.error-card');
+    assert.ok(row.textContent.includes(text)); assert.equal(card?.querySelector('.error-card-next').textContent, '[privacy.failure.other]', code + ' after: ' + text);
+    assert.equal(card.querySelector('details .error-card-raw').textContent, code, 'the code is among the details, not in the sentence');
+    assert.equal(card.textContent.split(code).length, 2);
+  }
+  assert.equal(drawn(half, 'privacy.image_expired').querySelector('.error-card-next').textContent, '[privacy.failure.imageExpired]', 'one with a sentence keeps it');
+  assert.match(drawn(first, 'the address is gone').textContent, /the address is gone/, 'words are shown as they are'); assert.match(drawn(first, 'see privacy.image_busy').textContent, /see privacy\.image_busy/);
+  // While the turn is still on the screen, the same card.
+  const main = new own.document.body.constructor('div'), { createChatStreamRuntime } = await page.load('chat-stream-runtime.js');
+  createChatStreamRuntime({ el: own.el, state: own.state, privacyFailure, errorCard, maybeScrollToBottom() {} }).followed.handleStreamLine(JSON.stringify({ type: 'error', error: 'privacy.image_busy' }), null, main, 'sess_live');
+  assert.equal(main.querySelector('.error-card-next')?.textContent, '[privacy.failure.other]');
+  for (const lang of ['zh-CN', 'en-US']) assert.ok(JSON.parse(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/locales', lang + '.json'), 'utf8'))['privacy.failure.other']);
+});
