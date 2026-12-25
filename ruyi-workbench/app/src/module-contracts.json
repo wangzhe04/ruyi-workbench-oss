@@ -3432,6 +3432,15 @@
       ]
     },
     {
+      "file": "03a-attachment-text.js",
+      "layer": "foundation",
+      "provides": [
+        "attachmentHead",
+        "attachmentWords"
+      ],
+      "requires": []
+    },
+    {
       "file": "03-bridge-guard.js",
       "layer": "foundation",
       "provides": [
@@ -3483,8 +3492,6 @@
         "_gitCliProbe",
         "_homeRealCache",
         "assertFileAccessCeiling",
-        "attachmentHead",
-        "attachmentWords",
         "auditBridgedWriteCoverage",
         "bridgedCallWriteTargets",
         "bridgedOfficeScriptGate",
@@ -4713,7 +4720,7 @@
           ]
         },
         {
-          "provider": "03-bridge-guard.js",
+          "provider": "03a-attachment-text.js",
           "symbol": "attachmentHead",
           "kinds": [
             "call"
@@ -26220,14 +26227,14 @@
           ]
         },
         {
-          "provider": "03-bridge-guard.js",
+          "provider": "03a-attachment-text.js",
           "symbol": "attachmentHead",
           "kinds": [
             "call"
           ]
         },
         {
-          "provider": "03-bridge-guard.js",
+          "provider": "03a-attachment-text.js",
           "symbol": "attachmentWords",
           "kinds": [
             "call"
@@ -28896,14 +28903,14 @@
         },
         {
           "provider": "03-bridge-guard.js",
-          "symbol": "attachmentWords",
+          "symbol": "pathWithinRoot",
           "kinds": [
             "call"
           ]
         },
         {
-          "provider": "03-bridge-guard.js",
-          "symbol": "pathWithinRoot",
+          "provider": "03a-attachment-text.js",
+          "symbol": "attachmentWords",
           "kinds": [
             "call"
           ]
@@ -35175,7 +35182,7 @@
           ]
         },
         {
-          "provider": "03-bridge-guard.js",
+          "provider": "03a-attachment-text.js",
           "symbol": "attachmentWords",
           "kinds": [
             "call"
