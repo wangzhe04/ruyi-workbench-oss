@@ -41,11 +41,11 @@ test('a step that fails is still reported by its name, the settings also when th
 
 test('the page asks again until the programs are found, one question at a time', async () => {
   const { createAgentCliFollow } = await load('boot-failure.js');
-  const state = { status: { agentCliSearching: true } }; let asked = 0, read = 0;
+  const state = { status: { agentCliSearching: true } }, taken = []; let asked = 0;
   const follow = createAgentCliFollow({ state, pause: 1, api: async () => { asked += 1; if (asked === 1) throw Error('busy'); return asked < 3 ? { agentCliSearching: true } : {}; },
-    refreshStatus: async () => { read += 1; state.status = {}; } });
+    take: fresh => { taken.push(fresh); state.status = {}; } });
   const running = follow(); assert.equal(follow(), running); await running;
-  assert.deepEqual([asked, read], [3, 1]);
+  assert.deepEqual([asked, taken], [3, [{}]], 'the answer is handed on as it is: it is not read a second time as a whole');
   await follow(); assert.equal(asked, 3, 'nothing is looked for: nothing is asked');
 });
 

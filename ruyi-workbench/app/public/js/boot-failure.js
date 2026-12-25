@@ -56,8 +56,10 @@ export function createBootData({
 }
 
 // After a start the server may still be looking for the command line programs (status.agentCliSearching). Ask again until it
-// knows, then read the settings once as a whole. One at a time, bounded: a program that never answers is given up by the server.
-export function createAgentCliFollow({ api, state, refreshStatus, pause = 1500, tries = 40 }) {
+// knows, then hand the answer to `take`, which keeps what the search found. Not a reading of the settings as a whole: that would
+// fill the settings page again, over what somebody has typed there. One at a time, bounded: a program that never answers is given
+// up by the server.
+export function createAgentCliFollow({ api, state, take, pause = 1500, tries = 40 }) {
   let running = null;
   return function follow() {
     if (running || !state.status?.agentCliSearching) return running;
@@ -68,8 +70,7 @@ export function createAgentCliFollow({ api, state, refreshStatus, pause = 1500, 
           if (!state.status?.agentCliSearching) return;   // somebody else has read it
           const fresh = await api('/api/status').catch(() => null);
           if (!fresh || fresh.agentCliSearching) continue;
-          running = null;
-          await refreshStatus();
+          take(fresh);
           return;
         }
       } catch { /* the next reading of the status tells it */ } finally { running = null; }

@@ -30,7 +30,7 @@ import { createAgentCliFollow } from './boot-failure.js';
 import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_AUTH_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
 import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
 // 2026-10 设置补全：修前没有任何控件的约 70 个 config 键，由这一张目录统一渲染、回填、即存。
-import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch, showComponentEntryGap, formFields, mountSettingsForms, fillSettingsForms, formStored } from './settings-catalog.js';
+import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch, showComponentEntryGap, formFields, mountSettingsForms, fillSettingsForms, formStored, formShown } from './settings-catalog.js';
 import { mountReadAloudSettings } from './read-aloud.js'; import { typedIn } from './settings-unsaved.js';
 
 export function renderPrivacyIndicators(onOpen) {
@@ -222,7 +222,21 @@ function renderDesktopMcpStatus() {
 // 这里起一个【有界】跟进(每 1.5 s 一发,至多 60 s,同一时刻只一条),拿到非 probing 的那一份后【只】替换
 // desktopMcp／health／mcpConfigPath 三个字段、只重画桌面那一行与体检面板 —— 不调 fillSettings、不动别的字段。
 const { settingsUnread, settingsRead, builtOnNothing, ...gate } = createSettingsGate({ state, saved: () => configWriteSeq > 0, read: () => readStatus() });
-let desktopProbeFollow = null; const followAgentCliSearch = createAgentCliFollow({ api, state, refreshStatus });
+let desktopProbeFollow = null; const followAgentCliSearch = createAgentCliFollow({ api, state, take: takeAgentCliSearch });
+// What the search for the command line programs found: only that is taken over, and only what shows it is drawn again. In the
+// two path boxes of the settings it replaces what the page had put there itself, not what somebody is typing.
+function takeAgentCliSearch(fresh) {
+  if (!state.status) return;
+  const paths = formFields().filter(field => field.cliPath).map(field => ({ field, node: $(field.id), shown: formShown(field, state.config, state.status) }));
+  for (const key of ['health', 'detectedClaudePath', 'detectedKimiPath']) state.status[key] = fresh[key];
+  delete state.status.agentCliSearching;
+  if (!configWritesInFlight) for (const key of ['claudePath', 'kimiPath']) state.config[key] = fresh.config?.[key] ?? state.config[key];
+  for (const { field, node, shown } of paths) if (node && node !== document.activeElement && node.value === shown) node.value = formShown(field, state.config, state.status);
+  updateEngineDependentUI();   // also the empty state and the head of the thread
+  announceConfigChanged('status');
+  renderStatusLine();
+  renderDoctor();
+}
 const DESKTOP_PROBE_FOLLOW_MS = 1500;
 const DESKTOP_PROBE_FOLLOW_TRIES = 40;
 function followDesktopMcpProbe() {
