@@ -190,7 +190,10 @@ top bar and the left rail are shared by both views, while the middle and the rig
 
 ### Left rail: the thread list (shared)
 
-- The number beside the title "Tasks" is the thread count; "Search threads" searches titles and bodies.
+- The number beside the title "Tasks" is the thread count; "Search threads" searches titles and bodies. The results
+  come in two groups: "Contains these words" lists only threads that really contain them; "May be related" is found by
+  meaning, is only a guess, may not contain the answer, and can be empty. In a very narrow window the rail shows dots
+  only and you search from `Ctrl+K`: full dots belong to the first group, hollow dots to the second.
 - **New thread** opens a thread (in the steward view the button reads **Start a task** and asks the steward to
   start it).
 - Threads are grouped by state: **Waiting on you** (a pending permission, question, plan or proposal),
@@ -649,9 +652,9 @@ as long as its last run succeeded.
   steward master switch or scheduled tasks have been turned off.
 
 **"Later" on a quiet card is a real scheduled task.** It does not merely dismiss the card: it schedules a one-off
-reminder N minutes out (N is set under Settings → Steward → Scheduled tasks, "Snooze a quiet card for how long
-(minutes)", between 1 and 1440) and puts the card away. The neighbouring "Dismiss this card" is the one that
-simply dismisses it.
+reminder N minutes out and puts the card away. N is set under Settings → General → General, below "Notify me when I
+am needed": "Snooze a quiet card for how long (minutes)", between 1 and 1440. The neighbouring "Dismiss this card" is
+the one that simply dismisses it.
 
 ### Service entry in the skill library: type a sentence, see what already exists
 

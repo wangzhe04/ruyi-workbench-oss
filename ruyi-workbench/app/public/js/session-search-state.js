@@ -240,7 +240,7 @@ export function sessionSearchNotices(state) {
   return out;
 }
 
-// ③ 第一组空着时那一句。「没有」只在每一条都读过之后才说。hidden：命中了、但行还没取来的条数。
+// ③ 第一组空着时那一句。「没有」只在每一条都读过之后才说。hidden：命中了、行还在取的条数（取过了没有的不算命中，见 searchSections 的 gone）。
 export function wordsNotice(state, hidden = 0) {
   const s = state && typeof state === 'object' ? state : {}, coverage = s.coverage || {};
   if (hidden > 0) return { key: 'session.searchWordsRows', params: { count: hidden } };
@@ -279,11 +279,13 @@ export function mixRelated(near, some, limit) {
 export const RELATED_SHOWN = 5;
 export const RELATED_MOST = 10;
 // named：左栏自己按显示名、任务名、文件夹认出来的线程 id（服务端搜的是会话里存的标题）。它们也真含这些字，排在服务端给的后面。
-export function searchSections(state, named = []) {
-  const s = state && typeof state === 'object' ? state : {}, words = list(s.results).slice(), listed = new Set(words.map(idOf));
-  for (const id of named) if (id && !listed.has(id)) { listed.add(id); words.push({ id, named: true }); }
+// gone：删掉了的、已经没有行可画的线程 id。手上这份回包还带着它们：两组都不列，总数也减去。
+export function searchSections(state, named = [], gone = new Set()) {
+  const there = row => !gone.has(idOf(row)), s = state && typeof state === 'object' ? state : {}, words = list(s.results).filter(there), listed = new Set(words.map(idOf));
+  const lost = list(s.results).length - words.length;
+  for (const id of named) if (id && !listed.has(id) && !gone.has(id)) { listed.add(id); words.push({ id, named: true }); }
   // 服务端命中的比给出的行多时，名字里有这些字的多半已经数在里面了，不再加一遍。
-  const given = list(s.results).length, extra = Number(s.total) > given ? 0 : words.length - given;
-  const related = mixRelated(list(s.related && s.related.results).filter(row => !listed.has(idOf(row))), list(s.some).filter(row => !listed.has(idOf(row))), RELATED_MOST);
-  return { words, total: Math.max(words.length, (Number(s.total) || 0) + extra), related };
+  const given = list(s.results).length, extra = Number(s.total) > given ? 0 : words.length - (given - lost), below = row => there(row) && !listed.has(idOf(row));
+  const related = mixRelated(list(s.related && s.related.results).filter(below), list(s.some).filter(below), RELATED_MOST);
+  return { words, total: Math.max(words.length, (Number(s.total) || 0) - lost + extra), related };
 }

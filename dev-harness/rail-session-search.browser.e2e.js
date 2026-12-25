@@ -16,23 +16,22 @@ const { ok } = t;
 
 const EARLY_WINDOW = 10;   // 01-config THREAD_INDEX_RECENT_MIN
 const EARLY_COUNT = 15;
+const OLDEST = 'sess_oldest';   // 比那 15 条还早一条：S7e 搜到它再删掉（开机以后才放进去：开机时多于 16 条,第一发搜索就不等索引了）
 const earlyId = i => 'sess_early_' + String(i).padStart(3, '0');
-function seedEarlySessions(fx) {
+function seedOldSession(fx, sid, title, second) {
   const dir = path.join(fx.home, 'sessions');
   fs.mkdirSync(dir, { recursive: true });
-  for (let i = 0; i < EARLY_COUNT; i++) {
-    const sid = earlyId(i);
-    const stamp = new Date(Date.UTC(2025, 10, 1, 0, 0, i)).toISOString();
-    const head = { schemaVersion: 4, storageVersion: 2, id: sid, missionId: sid, kind: 'quick_ask', title: '较早的线程 ' + i,
-      summary: '很久以前聊过', cwd: fx.work, pinned: false, createdAt: stamp, updatedAt: stamp, turnSeq: 1, messageCount: 0, providerHistoryCount: 0, mission: null };
-    const file = path.join(dir, sid + '.json');
-    fs.writeFileSync(file, JSON.stringify(head), 'utf8');
-    fs.writeFileSync(path.join(dir, sid + '.messages.ndjson'), '', 'utf8');
-    fs.writeFileSync(path.join(dir, sid + '.provider.ndjson'), '', 'utf8');
-    const when = Date.parse(stamp) / 1000;
-    fs.utimesSync(file, when, when);
-  }
+  const stamp = new Date(Date.UTC(2025, 10, 1, 0, 0, second)).toISOString();
+  const head = { schemaVersion: 4, storageVersion: 2, id: sid, missionId: sid, kind: 'quick_ask', title,
+    summary: '很久以前聊过', cwd: fx.work, pinned: false, createdAt: stamp, updatedAt: stamp, turnSeq: 1, messageCount: 0, providerHistoryCount: 0, mission: null };
+  const file = path.join(dir, sid + '.json');
+  fs.writeFileSync(file, JSON.stringify(head), 'utf8');
+  fs.writeFileSync(path.join(dir, sid + '.messages.ndjson'), '', 'utf8');
+  fs.writeFileSync(path.join(dir, sid + '.provider.ndjson'), '', 'utf8');
+  const when = Date.parse(stamp) / 1000;
+  fs.utimesSync(file, when, when);
 }
+const seedEarlySessions = fx => { for (let i = 0; i < EARLY_COUNT; i++) seedOldSession(fx, earlyId(i), '较早的线程 ' + i, i); };
 
 (async () => {
   let fx = null;
@@ -74,6 +73,7 @@ function seedEarlySessions(fx) {
     const titled = await create('断点续传方案评审');   // S3:标题里就有查询词
     const missing = fillerIds.filter(id => !id).length + (titled ? 0 : 1);
     ok(missing === 0, `S0 206 条填充/标题会话都建出来了(建失败 ${missing} 条)`);
+    seedOldSession(fx, OLDEST, '窗外暗号', -1);
     fs.rmSync(path.join(sessionsDir, 'index.json'), { force: true });   // 让 listSessions 重扫,读到老会话的新 messageCount
     // 前提先在接口上核一遍:老会话在列表里的位置必须在前 200 之外(左栏只取最新 200 条),否则 S1 验不到它要验的东西。
     const listed = await fx.request('GET', '/api/sessions');
@@ -98,7 +98,7 @@ function seedEarlySessions(fx) {
           const json = response.json.bind(response);
           response.json = async () => {
             const value = await json();
-            window.__searchReceipts.push({ status: response.status, code: value.code || (value.error && value.error.code) || undefined, partial: value.partial, reason: value.reason, coverage: value.coverage, count: value.results?.length });
+            window.__searchReceipts.push({ status: response.status, preview: value.lexicalPreview === true, code: value.code || (value.error && value.error.code) || undefined, partial: value.partial, reason: value.reason, coverage: value.coverage, count: value.results?.length });
             return value;
           };
         }
@@ -165,6 +165,41 @@ function seedEarlySessions(fx) {
       'S6c 命中后逐页读较新消息，回到最新恢复原窗口 ' + JSON.stringify(paging));
     await fx.evaluate(`(() => { const s = document.getElementById('sessionSearch'); s.value = ''; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     ok(await fx.evaluate(`document.getElementById('sessionSearchCoverage').hidden`), 'S7 清空搜索同步隐藏旧覆盖率');
+
+    // ── S7b–S7e:命中的线程删掉了。手上那份回包还带着它,修前左栏一直写「找到了 1 个，还没取到它们的内容」。
+    const words = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbench', 'app', 'public', 'locales', 'zh-CN.json'), 'utf8'));
+    const doomed = { mine: await create('只此暗号'), other: await create('别窗暗号'), three: [await create('成组暗号 一'), await create('成组暗号 二'), await create('成组暗号 三')] };
+    const firstGroup = `(() => { const box = document.querySelector('#railList [data-group="searchWords"]'); return { head: box?.querySelector('.rail-gh')?.textContent.replace(/\\D/g, '') || '0', count: document.getElementById('railCount').textContent || '0',
+      note: box?.querySelector('.rail-search-note')?.textContent || '', ids: [...(box?.querySelectorAll('li.steward-board-thread[data-session-id]') || [])].map(n => n.dataset.sessionId) }; })()`;
+    // 搜到了、行画出来了、整个库也都读过了(「没有」只在都读过之后才说)
+    const seek = async (word, ids) => {
+      await fx.evaluate(`(() => { window.confirm = () => true; window.__searchReceipts.length = 0; const s = document.getElementById('sessionSearch'); s.value = ${JSON.stringify(word)}; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+      const seen = await fx.waitForEval(`(() => { const got = ${firstGroup}, last = window.__searchReceipts.at(-1), more = document.getElementById('sessionSearchContinue');
+        if (more && !more.hidden) { more.click(); return null; }   // 机器很忙时会停在「继续搜索」
+        return got.ids.length === ${ids.length} && ${JSON.stringify(ids)}.every(id => got.ids.includes(id)) && last?.preview === false && last.coverage?.complete && !last.coverage.pendingSessions && last.count === ${ids.length} ? got : null; })()`, 2500);
+      if (!seen) console.log('DIAG 没等到「都读过了」 ' + JSON.stringify(await fx.evaluate(`({ got: ${firstGroup}, receipts: window.__searchReceipts.slice(-4) })`)));
+      return seen;
+    };
+    const erase = id => fx.evaluate(`(document.querySelector('#railList [data-session-action="delete"][data-session-id="${id}"]').click(), true)`);
+    const says = (want, n = 300) => fx.waitForEval(`(() => { const got = ${firstGroup}; return (${want})(got) ? got : null; })()`, n);
+    const none = `got => got.ids.length === 0 && got.head === '0' && got.count === '0' && got.note === ${JSON.stringify(words['session.searchWordsNone'])}`;
+    ok(Boolean(await seek('只此暗号', [doomed.mine])), 'S7b 前提:搜到那一条');
+    await erase(doomed.mine);
+    let after = await says(none); await sleep(2500);
+    ok(Boolean(after) && Boolean(await says(none, 1)), `S7b 删掉唯一的命中:「没有线程包含这些词」,标题上的数是 0(实 ${JSON.stringify(await fx.evaluate(firstGroup))})`);
+    ok(Boolean(await seek('别窗暗号', [doomed.other])), 'S7c 前提:搜到那一条');
+    await fx.request('DELETE', '/api/sessions/' + doomed.other);
+    after = await says(none, 900); await sleep(1500);
+    ok(Boolean(after) && Boolean(await says(none, 1)), `S7c 在别的窗口里删掉,一样(实 ${JSON.stringify(await fx.evaluate(firstGroup))})`);
+    ok(Boolean(await seek('成组暗号', doomed.three)), 'S7d 前提:搜到三条');
+    await erase(doomed.three[1]);
+    after = await says(`got => got.ids.length === 2`); await sleep(1500); after = await fx.evaluate(firstGroup);
+    ok(after.ids.length === 2 && after.head === '2' && after.count === '2', `S7d 三条里删一条:还剩两行,标题上的数是 2(实 ${JSON.stringify(after)})`);
+    ok(Boolean(await seek('窗外暗号', [OLDEST])), 'S7e 前提:搜到左栏那 200 行之外的一条');
+    await erase(OLDEST);
+    after = await says(none); await sleep(2500);
+    ok(Boolean(after) && Boolean(await says(none, 1)), `S7e 200 行之外的那一条删掉后也不再回来(实 ${JSON.stringify(await fx.evaluate(firstGroup))})`);
+    await fx.evaluate(`(() => { const s = document.getElementById('sessionSearch'); s.value = ''; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
 
     // ── S8–S13(150 号文 U1／U2／U11):后端命中 N 条 → 左栏 N 行;之后连发超时空回包也不清空、退避后停在「继续搜索」──
     // 搜索回包由页内桩控制(只桩 /api/sessions/search;/api/missions?sessionIds= 的补取走真服务端):第一发命中全部 15 条
@@ -269,6 +304,25 @@ function seedEarlySessions(fx) {
     ok(stayed.same && stayed.focus && stayed.listed.join() === earlyIds.slice(3, 6).join(), `S18c 那一行还在原处,焦点没丢(实 ${JSON.stringify(stayed)})`);
     await fx.enter();
     ok(Boolean(await fx.waitForEval(`window.state.currentSession?.id === '${lostId}' ? 1 : null`, 200)), 'S18d 这时按回车打得开它');
+    await fx.evaluate(`window.__u2Mode = 'words'; true`);
+    // 900 宽的窗口:左栏只剩点,搜索从 Ctrl+K 来。组名和说明都不印,猜的那几条画成空心点,提示说的话对两种点都成立。
+    await fx.cdp.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 800, deviceScaleFactor: 1, mobile: false });
+    await fx.waitForEval(`document.getElementById('sessionSearch').getClientRects().length ? null : 1`, 200);
+    await fx.evaluate(`(() => { document.querySelectorAll('#toastTray .toast').forEach(n => n.remove());
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); return true; })()`);
+    await fx.waitForEval(`document.getElementById('paletteModal').classList.contains('hidden') ? null : 1`, 200);
+    await fx.evaluate(`(() => { const box = document.getElementById('paletteInput'); box.value = '窄窗探针'; box.dispatchEvent(new Event('input', { bubbles: true }));
+      [...document.querySelectorAll('#paletteList .palette-item')].find(n => n.textContent.includes('窄窗探针')).click(); return true; })()`);
+    const narrow = await fx.waitForEval(`(() => {
+      const dots = key => [...document.querySelectorAll('#railList [data-group="' + key + '"] li.steward-board-thread[data-session-id]')].filter(n => n.getClientRects().length).map(n => ({ id: n.dataset.sessionId,
+        hollow: getComputedStyle(n.querySelector('.steward-board-thread-head'), '::after').backgroundColor === 'rgba(0, 0, 0, 0)' }));
+      const words = dots('searchWords'), related = dots('searchRelated'), toast = document.querySelector('#toastTray .toast.has-action span');
+      return words.length && related.length && toast ? { words, related, toast: toast.textContent, notes: [...document.querySelectorAll('#railList .rail-search-note, #railList .rail-search-more')].filter(n => n.getClientRects().length).length } : null;
+    })()`, 200);
+    ok(narrow && narrow.words.map(row => row.id).join() === earlyIds.slice(0, 2).join() && narrow.words.every(row => !row.hollow)
+      && narrow.related.map(row => row.id).join() === earlyIds.slice(4, 6).join() && narrow.related.every(row => row.hollow) && narrow.notes === 0,
+    `S20 900 宽:含这些词的是实心点,猜的是空心点,没有竖着折的说明(实 ${JSON.stringify(narrow)})`);
+    ok(narrow && narrow.toast === zh['palette.searchShown'].replace('{{query}}', '窄窗探针') && /空心点/.test(narrow.toast), `S21 900 宽的提示说得出空心点是什么(实「${narrow && narrow.toast}」)`);
     ok(fx.exceptions.length === 0, `S17 页面无未捕获异常(${JSON.stringify(fx.exceptions.slice(0, 2))})`);
   } catch (error) {
     t.fail('fatal: ' + (error && error.stack || error));

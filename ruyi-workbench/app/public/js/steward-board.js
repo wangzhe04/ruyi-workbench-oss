@@ -1,6 +1,6 @@
 'use strict';
 
-import { dropHiddenSearch, railIsNarrow } from './util.js';
+import { dropHiddenSearch, railIsNarrow, toast } from './util.js';
 import './mission-state.js';
 import { apiRaw } from './net.js';
 import { getLocale } from './i18n.js';
@@ -19,7 +19,7 @@ import { createQuickSwitchChips, doc, byId, el, clear, chipsWorthPrinting, write
 import { icon, missionStateIcon } from './icons.js';
 import { stewardThreadRunAction, stewardThreadStop } from './steward-drawer.js';
 import { stewardStopControl } from './steward-drawer.js';
-import { stewardPlainReason, stewardStopReceiptText } from './steward-conversation.js';
+import { stewardReason, stewardStopReceiptText } from './steward-conversation.js';
 // 32 号文 §4（M2-b）：暂停／继续的判据（runCanPause/runCanResume + 批量名单 + 文案键）搬进叶子
 // js/run-state.js —— 2.0 顶栏的 run 卡、本看板的行键与「全部暂停」、抽屉底部三处同一份。
 import { runControlAction, runIsLive, runTextKeys, pausableRunsOf, hasPausableRun } from './run-state.js';
@@ -42,7 +42,7 @@ import { stewardThreadStateOf, stewardAcceptanceText, stewardThreadRunUnfinished
 // 121-K6b（§5）：色号的键从 sessionId 换成 missionId 之后，「这条线程属于哪个任务」这件事必须
 // 有人登记 —— 登记者只能是本模块（全仓唯一的 /api/missions 取数者），所以这一行多一个名字。
 import { rememberDisplayTitle } from './thread-facts.js';   // 单开一行：上面那条 import 被 steward-board.static 逐字钉着
-import { stewardErrorCode, stewardErrorText, stewardQueuedWaitLabel, stewardThreadHueFor,
+import { stewardErrorCode, stewardQueuedWaitLabel, stewardThreadHueFor,
   stewardRegisterThreadMission } from './steward-conversation.js';
 // W4b（用户 2026-09-25「重新设计管家界面」）：左栏行右侧那句时间改说人话的「多久以前」（「刚刚」「3 分钟前」），
 // 与焦点卡元信息一行、对话流卡头【同一个】实现（stewardAgoLabel → Intl.RelativeTimeFormat）——修前印的是
@@ -55,7 +55,7 @@ import { stewardEngineReady } from './steward-conversation.js';   // 走查 U12�
 // 单开一条 import 行是刻意的：steward-board.static D4 逐字钉着上面那两行 steward-drawer 导入的写法，
 // 而 D4 要守的是「动作走抽屉同一段原语」这件事，不该为一次收编去动它（32 号文 §4 纪律 5）。
 import { confirmDanger } from './confirm-panel.js';
-import { createRailSearch, railSearchFilter, searchLines } from './rail-search.js';
+import { createHitRows, createRailSearch, nameGuess, railSearchFilter, searchLines } from './rail-search.js';
 // 121 走查1-②：行尾那枚「⋯」点开的是【同一份】动作表，开合走两壳共用的浮层原语（layer 模式：
 // 不新建 .popover、不外挂 body，节点与挂载点都是行上现成的那两个）—— Esc／点外／同一时刻只允许
 // 一张菜单／焦点归还锚点全部现成，不在本模块写第二套开合。chip 菜单走的也是它（steward-chips.js）。
@@ -270,7 +270,7 @@ export function createStewardBoard({
   }
   // 117n-M1②：与 steward-drawer.js:287 的 failNote 同一条纪律——稳定信封先经 stewardErrorCode 查
   // steward.queued，取得到 wait.label 就说「在等什么」；query 不到或不是这个码，落到一般失败文案，
-  // 一律用 stewardErrorText 取值，绝不 String(error) 直落（结构化 error 对象此前会被拍扁成
+  // 一律用 stewardReason 取原因（先按码、两种语言都有），绝不 String(error) 直落（结构化 error 对象此前会被拍扁成
   // "[object Object]"）。
   function failNote(error) {
     const code = stewardErrorCode(error);
@@ -279,7 +279,7 @@ export function createStewardBoard({
       note(label ? t('stewardShell.chat.errQueued', { wait: label }) : t('stewardShell.chat.errQueuedPlain'));
       return;
     }
-    note(t('stewardShell.board.failed', { error: stewardPlainReason(stewardErrorText(error), t) }));
+    note(t('stewardShell.board.failed', { error: stewardReason(error, t) }));
   }
 
   // ── 五态与聚合态：只读，不判 ────────────────────────────────────────────────────
@@ -388,12 +388,12 @@ export function createStewardBoard({
         && (!Object.hasOwn(row, 'execution') || validExecutionSnapshot(row.execution))
         && (row.healthRuns === undefined || (Array.isArray(row.healthRuns) && row.healthRuns.every(run => run && typeof run.id === 'string' && run.id && typeof run.status === 'string' && typeof run.live === 'boolean' && validProjectedRunHealth(run.health)))))) throw new Error('invalid mission list');
       missionsEtag = response.headers.get('etag') || '';
-      rows = payload.missions;
+      rows = payload.missions; hitRows.changed();
       boardReadQuality.missions = { state: 'ok', lastSuccessAt: Date.now(), projectionRevision: typeof payload.projectionRevision === 'string' ? payload.projectionRevision : '', builtAt: typeof payload.index?.builtAt === 'string' ? payload.index.builtAt : '' };
       const removal = removalOf();
       if (removal && removal.done.size) {
         const present = new Set(rows.map(row => String((row && row.sessionId) || '')));
-        for (const id of [...removal.done]) if (!present.has(id)) removal.done.delete(id);
+        for (const id of [...removal.done]) if (!present.has(id)) { hitRows.drop(id); removal.done.delete(id); }
       }
       // 121-K6b（34 号文 §5「色号按任务」）：本模块是全仓唯一那个 /api/missions 取数者，所以
       // 「这条线程属于哪个任务、任务叫什么、这个任务有几条线程」这三件事只有它第一手知道。
@@ -733,39 +733,13 @@ export function createStewardBoard({
 
   // 搜索（Ctrl+K）：框还是 2.0 那一个（#sessionSearch），过滤在这里。
   // 谁算命中、分到哪一组只在 rail-search.js（railSearchFilter）；请求与去抖住 session-search.js，本模块只读它的结果快照。
-  // 左栏只取了最新 200 条会话的行，更早的会话搜到了也没有行可画 —— 缺的那几条按 id 补取（loadSearchExtras），只在搜索时并进来。
-  const railFilter = () => railSearchFilter((byId('sessionSearch') || {}).value, searchState(), rows.concat(searchExtraRows));
-  // 搜索命中、但不在已取到的那一页里的会话:按 id 补取它们的行。同一组 id 只取一次;查询一变旧结果作废。
-  let searchExtraRows = [];
-  let searchExtraKey = '';
-  let searchExtraSeq = 0;
-  function searchExtraHas(sessionId) {
-    const id = String(sessionId || '');
-    return Boolean(id) && searchExtraRows.some(row => row && String(row.sessionId || '') === id);
-  }
-  function loadSearchExtras(filter) {
-    if (!filter) { searchExtraRows = []; searchExtraKey = ''; return; }
-    const have = new Set(rows.map(row => String((row && row.sessionId) || '')));
-    const missing = [...filter.ids].filter(id => id && !have.has(id)).slice(0, 60);
-    const key = filter.query + '|' + missing.join(',');
-    if (key === searchExtraKey) return;
-    // 150 号文 U2:同一查询词续搜(命中集合变了)时,仍被命中的那几条补取行先留着,等新的一发回来再换 ——
-    // 修前这里一律先清空,左栏在每次续搜之间闪成「没有匹配」。换了查询词才整份作废。
-    const sameQuery = searchExtraKey.slice(0, searchExtraKey.lastIndexOf('|')) === filter.query;
-    const still = new Set(missing);
-    searchExtraKey = key;
-    searchExtraRows = sameQuery ? searchExtraRows.filter(row => row && still.has(String(row.sessionId || ''))) : [];
-    if (!missing.length) return;
-    const seq = ++searchExtraSeq;
-    fetchMissionRows('?sessionIds=' + encodeURIComponent(missing.join(',')))
-      .then(response => (response && response.ok ? response.json() : null))
-      .then(payload => {
-        if (seq !== searchExtraSeq || !payload || !Array.isArray(payload.missions)) return;
-        searchExtraRows = payload.missions;
-        renderRail();
-      })
-      .catch(() => {});
-  }
+  // 左栏只取了最新 200 条会话的行，更早的会话搜到了也没有行可画 —— 缺的那几条按 id 补取（rail-search.js createHitRows），只在搜索时并进来。
+  const hitRows = createHitRows({ fetchRows: fetchMissionRows, held: () => new Set(rows.map(row => String((row && row.sessionId) || ''))), repaint: () => renderRail() });
+  const railFilter = () => railSearchFilter((byId('sessionSearch') || {}).value, searchState(), rows.concat(hitRows.rows()), query => {
+    const gone = hitRows.gone(query);
+    for (const id of removalOf()?.done || []) gone.add(id);   // 刚删掉，左栏的行还没重新取
+    return gone;
+  });
 
   // 选中谁：管家视角＝焦点线程（右栏那一份抽屉开着的那条），工作台视角＝当前会话。
   // 两视角同一份 DOM、两套「选中」的来源 —— 但都不是本模块新开的状态（前者是 currentFocusId，
@@ -866,8 +840,8 @@ export function createStewardBoard({
   function groupRows(options = {}) {
     const groups = new Map();
     const removal = removalOf();
-    const have = options.withSearchExtras && searchExtraRows.length ? new Set(rows.map(row => String((row && row.sessionId) || ''))) : null;
-    const source = have ? rows.concat(searchExtraRows.filter(row => row && !have.has(String(row.sessionId || '')))) : rows;
+    const extra = options.withSearchExtras ? hitRows.rows() : [], have = extra.length ? new Set(rows.map(row => String((row && row.sessionId) || ''))) : null;
+    const source = have ? rows.concat(extra.filter(row => row && !have.has(String(row.sessionId || '')))) : rows;
     for (const row of source) {
       if (removal && removal.done.has(String(row.sessionId || ''))) continue;
       const missionId = String(row.missionId || row.sessionId || '');
@@ -1332,7 +1306,7 @@ export function createStewardBoard({
     'stewardShell.board.stop', 'stewardShell.board.openThread', 'stewardShell.board.newThread', 'session.pin',
     'session.unpin', 'session.rename', 'session.delete', 'rail.collapse', 'rail.expand',
     'stewardShell.drawer.missionUnfiled', 'mission.state.quick_ask', 'stewardShell.board.threadCount',
-    'session.searchMatchSome', 'session.searchInTask']);
+    'session.searchMatchSome', 'session.searchInTask', 'session.searchRelatedRow']);
   let railUnits = new Map();            // 件键 -> { sig, nodes, chips: Map(sessionId -> { host, shown }) }
   let railSections = new Map();         // 组键 -> { section, head, headSig, tasks }
   const railUnitBySession = new Map();  // sessionId -> 件键（paintRailLive 按它作废签名）
@@ -1433,6 +1407,7 @@ export function createStewardBoard({
     // 单线程任务：那一行【就是】它的线程行（不画任务层）。验收 a/b 落在它的卡尾。
     const threadRow = renderThreadRow(group.rows[0], { missionId: group.missionId, selected, facts: hit && group.task ? null : missionFacts(group), chips });
     if (hit) for (const line of searchLines({ el, t }, hit, group.task)) threadRow.appendChild(line);
+    if (hit?.group === 'related') nameGuess(t, threadRow);
     return [key, { sig, timeSig, chips, nodes: [threadRow] }];
   }
   // 按 wanted 的顺序对账 parent 的子节点：已在位的不动，其余插入／挪动，多出来的摘掉。
@@ -1513,8 +1488,8 @@ export function createStewardBoard({
     railRenderedSelected = railSelectedId();
     const focusSnap = railFocusSnapshot(host);
     const filter = railFilter();
-    if (!filter) railSearch = null; else if (railSearch?.query !== filter.query) railSearch = { query: filter.query, shut: new Set() };
-    loadSearchExtras(filter);
+    if (!filter) { railSearch = null; toldNothing = ''; } else if (railSearch?.query !== filter.query) railSearch = { query: filter.query, shut: new Set() };
+    hitRows.load(filter);
     const stamp = railLocaleStamp();
     if (stamp !== railStamp) { railStamp = stamp; railUnits = new Map(); railSections = new Map(); }
     const railCount = byId('railCount');
@@ -1571,7 +1546,8 @@ export function createStewardBoard({
     for (const [unitKey, unit] of units) for (const sessionId of unit.chips.keys()) railUnitBySession.set(sessionId, unitKey);
   }
   // 正在搜索：两组（rail-search.js），一条线程一行。
-  const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail() });
+  const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail(), narrow: railIsNarrow });
+  let toldNothing = '';   // 这个查询词已经说过「没有」
   function renderRailSearch(host, filter, railCount, focusSnap) {
     const bySession = new Map();
     for (const group of groupRows({ withSearchExtras: true })) for (const row of group.rows) {
@@ -1582,6 +1558,7 @@ export function createStewardBoard({
     const painted = railSearchView.paint(host, filter, id => bySession.get(id) || null);
     if (railCount) railCount.textContent = painted.count ? String(painted.count) : '';
     keepRail(host, focusSnap, painted.units, painted.sections);
+    if (painted.nothing && railIsNarrow() && toldNothing !== filter.query) { toldNothing = filter.query; toast(painted.nothing, '', { label: t('palette.searchShowAll'), onClick: dropHiddenSearch }); }
     return painted.count;
   }
 
@@ -1979,11 +1956,11 @@ export function createStewardBoard({
     // 会把刚钉上的新线程否掉、回落去自动挑【别的】那条，挑不出来还会把 #stewardNow 整块收起并
     // closeDrawer()，恰好把抽屉刚打开的那一份关掉。所以「还没被行核实」的那一小段无条件认这一钉；
     // 核实完（verifyPinnedRow 的 finally）立刻交回下面这道原判据，一个字不改。
-    if (pinnedId && (rows.some(row => String(row.sessionId) === pinnedId) || searchExtraHas(pinnedId))) pinnedListed = pinnedId;
+    if (pinnedId && (rows.some(row => String(row.sessionId) === pinnedId) || hitRows.has(pinnedId))) pinnedListed = pinnedId;
     if (pinnedId && (pinnedUnverified || rows.some(row => String(row.sessionId) === pinnedId))) return pinnedId;
-    // 150 号文 U1:搜索时按 id 补取进左栏的那几行(searchExtraRows,不在 rows 那一页里)同样是「行核实过」的线程 ——
+    // 150 号文 U1:搜索时按 id 补取进左栏的那几行(hitRows,不在 rows 那一页里)同样是「行核实过」的线程 ——
     // 修前点了它,钉子立刻被上面那道门否掉、焦点回落到别的线程,管家视角下搜到的较早线程点不开。上面那条原判据一字不动。
-    if (pinnedId && searchExtraHas(pinnedId)) return pinnedId;
+    if (pinnedId && hitRows.has(pinnedId)) return pinnedId;
     // 较早的线程不在这一页行里（只取最近 200 条），交付卡却还能把它钉上来写一句话。它开着、框里有字或光标在框里时不换走：
     // 换了，框里的光标还在，接着写的话就发给了别的线程。行里有过、后来没了的（删掉的）不算，照旧放手。
     if (pinnedId && pinnedListed !== pinnedId && drawer && drawer.holdsWords?.(pinnedId)) return pinnedId;

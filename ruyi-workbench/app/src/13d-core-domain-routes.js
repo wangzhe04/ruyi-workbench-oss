@@ -1016,8 +1016,16 @@ async function missionCardForSearchHit(slice, overlayAt) {
   const cacheKey = slice.sourceStamp ? JSON.stringify([sid, String(slice.sourceStamp), slice.interventionRevision ?? null]) : '';
   let card = cacheKey ? missionSearchHitCardCache.get(cacheKey) : undefined;
   if (!card) {
-    let head = null;
-    try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; return null; }
+    // 文件正被替换的那一瞬读不到(见 02 readSessionHeadResilient)：多读几次。当成没有这条，左栏就会说一条还在的线程删了。
+    let text = null;
+    for (let attempt = 0; text === null; attempt++) {
+      try { text = await readSessionHeadText(sid); } catch (error) {
+        if (sessionHeadIsWorkDataError(error)) throw error;
+        if (!SESSION_HEAD_TRANSIENT.has(String((error && error.code) || '')) || attempt >= SESSION_HEAD_READ_RETRIES) return null;
+        await new Promise(resolve => setTimeout(resolve, 5 + attempt * 10));
+      }
+    }
+    const head = safeJsonParse(text, null);
     // 管家会话不是任务（与 06i threadVisible 同口径，纵深防御：不只认固定 id）。
     if (!head || String(head.id || '') !== sid || head.kind === 'steward') return null;
     const runs = await listAgentRuns(sid).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; return []; });
@@ -2067,7 +2075,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     const body = await readJsonBody(req);
     const requestId = String(body.requestId || '');
     const entry = pendingPermissions.get(requestId);
-    if (!entry) return send(res, json({ ok: false, error: 'unknown or expired request' }, 404));
+    if (!entry) return send(res, apiFailure('permission.not_pending', {}, 'unknown or expired request', 404));
     const behavior = body.behavior === 'allow' ? 'allow' : 'deny';
     const result = await decideIntervention({
       missionId: entry.sessionId,
@@ -2078,8 +2086,8 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       source: 'legacy_permission',
       contractRequest: false,
     });
-    if (result.status === 503) return send(res, json({ ok: false, error: 'could not record the decision on disk; nothing was applied, try again' }, 503));
-    if (result.status !== 200) return send(res, json({ ok: false, error: 'unknown or expired request' }, 404));
+    if (result.status === 503) return send(res, apiFailure('intervention.persist_failed', {}, 'could not record the decision on disk; nothing was applied, try again', 503));
+    if (result.status !== 200) return send(res, apiFailure('permission.not_pending', {}, 'unknown or expired request', 404));
     return send(res, json({ ok: true }));
   }
   if (req.method === 'POST' && pathname === '/api/plan/decision') {

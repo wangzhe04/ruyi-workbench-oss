@@ -23609,6 +23609,7 @@
         "agentWorkflowLoopbackRoute",
         "assertWorkDataKeyUsableAtBoot",
         "buildModelHint",
+        "compactAnswer",
         "consumeStartError",
         "discoverKimiModels",
         "discoverModels",
@@ -27093,6 +27094,20 @@
           "symbol": "readSessionHeadText",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_HEAD_READ_RETRIES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_HEAD_TRANSIENT",
+          "kinds": [
+            "read"
           ]
         },
         {

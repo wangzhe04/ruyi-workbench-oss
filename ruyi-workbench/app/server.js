@@ -501,6 +501,17 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['rewind_superseded', 'session.rewind_superseded'],
   ['session.rewound_during_write', 'session.rewound_during_write'],
   ['session.history_changed_during_compact', 'session.history_changed_during_compact'],
+  // 只有英文的那些句子(线程的「压缩」「撤回」、班组的「暂停／继续」):同一个道理,中文页面上修前原样端出英文。
+  ['no conversation history to compact', 'compact.nothing_yet'],
+  ['no provider history to compact', 'compact.nothing_yet'],
+  ['no user turns to summarize', 'compact.nothing_yet'],
+  ['no external compaction model selected', 'compact.no_model'],
+  ['configured compaction provider is unavailable', 'compact.no_model'],
+  ['active engine is not an OpenAI-compatible provider', 'compact.service_gone'],
+  ['target turn not found in this session', 'session.turn_gone'],
+  ['agent run not found', 'agent_run.not_found'],
+  ['工作流当前未运行', 'agent_run.not_running'],
+  ['请先等待或停止当前运行', 'agent_run.still_running'],
   // 只有中文的那些句子:给稳定码,页面才能用自己的语言说(文案在 locales 的 error.code.*)。message 原样保留。
   // 登记的是界面上按得出来的;只有命令行、接口调用才碰得到的不收。带变量的句子在路由里直接用 apiFailure。
   ['回合进行中，请先停止或等待完成', 'thread.turn_running'],
@@ -110182,6 +110193,14 @@ function semanticRuntimeStatusNow(config) {
   catch { return { state: 'unavailable' }; }
 }
 
+// Why a compaction did not work is said by the model or its provider, in words that differ every time: one code for it, those words stay as the detail.
+// A fixed sentence has a code already (00-boot), and so has a refusal that is only a code.
+function compactAnswer(result) {
+  const why = result && result.ok === false && typeof result.error === 'string' ? result.error : '';
+  if (!why || LEGACY_API_ERROR_CODES.has(why) || /^[a-z_]+(?:\.[a-z0-9_]+)+$/.test(why)) return result;
+  return { ...result, error: { code: 'compact.failed', params: {}, message: why } };
+}
+
 // 118a-fix: 应用内手册阅读器的服务端事实源。
 // 反模式治理:118a 的完成页只给了一行相对路径 + 「复制路径」,等于把用户推到文件管理器里自己找手册。
 // 产品口径是「每件事都能在如意里做完」,所以手册改为应用内直接读:本端点只吐 markdown 原文,
@@ -111182,7 +111201,7 @@ async function handleApi(req, res, pathname) {
     if (!sessionId) return send(res, apiSessionIdInvalid());
     if (activeChildren.has(sessionId)) return send(res, json({ ok: false, error: '回合进行中，请先停止或等待完成' }, 409));
     // mode:'summary' = 跳过「L1 够了就停」直接做摘要(缺省 'auto':先 L1,不够再摘要,见 runProviderCompact)。
-    return send(res, json(await runProviderCompactTracked(sessionId, { mode: body.mode })));
+    return send(res, json(compactAnswer(await runProviderCompactTracked(sessionId, { mode: body.mode }))));
   }
   if (req.method === 'POST' && pathname === '/api/agent/compact') {
     const body = await readJsonBody(req);
@@ -111201,7 +111220,7 @@ async function handleApi(req, res, pathname) {
       : (nativeCompact
         ? await nativeCompact.run(sessionId, config, 'manual')
         : { ok: false, error: 'Claude 默认压缩请使用原生 /compact；或先选择通用压缩模型' });
-    return send(res, json(result, result.ok ? 200 : 400));
+    return send(res, json(compactAnswer(result), result.ok ? 200 : 400));
   }
   if (req.method === 'GET' && pathname === '/api/kimi/status') {
     const config = await readConfig();
@@ -115386,8 +115405,16 @@ async function missionCardForSearchHit(slice, overlayAt) {
   const cacheKey = slice.sourceStamp ? JSON.stringify([sid, String(slice.sourceStamp), slice.interventionRevision ?? null]) : '';
   let card = cacheKey ? missionSearchHitCardCache.get(cacheKey) : undefined;
   if (!card) {
-    let head = null;
-    try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; return null; }
+    // 文件正被替换的那一瞬读不到(见 02 readSessionHeadResilient)：多读几次。当成没有这条，左栏就会说一条还在的线程删了。
+    let text = null;
+    for (let attempt = 0; text === null; attempt++) {
+      try { text = await readSessionHeadText(sid); } catch (error) {
+        if (sessionHeadIsWorkDataError(error)) throw error;
+        if (!SESSION_HEAD_TRANSIENT.has(String((error && error.code) || '')) || attempt >= SESSION_HEAD_READ_RETRIES) return null;
+        await new Promise(resolve => setTimeout(resolve, 5 + attempt * 10));
+      }
+    }
+    const head = safeJsonParse(text, null);
     // 管家会话不是任务（与 06i threadVisible 同口径，纵深防御：不只认固定 id）。
     if (!head || String(head.id || '') !== sid || head.kind === 'steward') return null;
     const runs = await listAgentRuns(sid).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; return []; });
@@ -116437,7 +116464,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     const body = await readJsonBody(req);
     const requestId = String(body.requestId || '');
     const entry = pendingPermissions.get(requestId);
-    if (!entry) return send(res, json({ ok: false, error: 'unknown or expired request' }, 404));
+    if (!entry) return send(res, apiFailure('permission.not_pending', {}, 'unknown or expired request', 404));
     const behavior = body.behavior === 'allow' ? 'allow' : 'deny';
     const result = await decideIntervention({
       missionId: entry.sessionId,
@@ -116448,8 +116475,8 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       source: 'legacy_permission',
       contractRequest: false,
     });
-    if (result.status === 503) return send(res, json({ ok: false, error: 'could not record the decision on disk; nothing was applied, try again' }, 503));
-    if (result.status !== 200) return send(res, json({ ok: false, error: 'unknown or expired request' }, 404));
+    if (result.status === 503) return send(res, apiFailure('intervention.persist_failed', {}, 'could not record the decision on disk; nothing was applied, try again', 503));
+    if (result.status !== 200) return send(res, apiFailure('permission.not_pending', {}, 'unknown or expired request', 404));
     return send(res, json({ ok: true }));
   }
   if (req.method === 'POST' && pathname === '/api/plan/decision') {
@@ -124576,7 +124603,7 @@ async function stewardImplSkillToggle(args, ctx, config) {
 function stewardPanelFailure(result) {
   const code = String((result && result.error) || 'invalid_request');
   const status = code === 'version_conflict' ? 409 : (code === 'not_found' ? 404 : 400);
-  return apiFailure(code, {}, String((result && result.message) || code), status);
+  return apiFailure(code, (result && result.params) || {}, String((result && result.message) || code), status);
 }
 
 async function handleStewardApiRoutes(req, res, pathname) {
@@ -124910,7 +124937,7 @@ async function stewardMemoryPanelEdit(body) {
   const text = stewardSanitizeText(body && body.text).trim();
   if (!text) return stewardFail('invalid_request', 'text is required');
   if (text.length > STEWARD_MEMORY_LIMITS.textChars) {
-    return stewardFail('invalid_request', `text must be at most ${STEWARD_MEMORY_LIMITS.textChars} characters`);
+    return stewardFail('text_too_long', `text must be at most ${STEWARD_MEMORY_LIMITS.textChars} characters`, { params: { max: STEWARD_MEMORY_LIMITS.textChars } });
   }
   const kind = body && body.kind ? String(body.kind) : '';
   if (kind && !STEWARD_MEMORY_KINDS.includes(kind)) {
@@ -130004,7 +130031,7 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
     const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
     if (await launched.registration) return {};
     const failed = await launched;
-    return stewardFail('thread.not_started', failed && failed.ran !== true && failed.error ? stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : 'the turn did not begin');
+    return stewardFail('thread.not_started', failed && failed.ran !== true && failed.error ? stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : '');   // no reason of its own: the page has a sentence for the code
   }
   // The page can go while this waits (closed, reloaded, stopped). It still has the words, so nothing is delivered any more.
   const gone = () => res.destroyed === true || res.socket?.destroyed === true;

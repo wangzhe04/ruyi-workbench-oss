@@ -6,6 +6,7 @@
 //       结果不被清空;等待 0.5 → 1 → 2 → 4 s;第 5 次超时停下、按钮露出;说明只有一句且不再自相矛盾;
 //       按「继续搜索」续搜期间结果仍在;5xx 不清空并给人话;换查询词整份重置。
 //   [G] 3.3 的两组:谁在哪一组、什么顺序、标题下那一句。
+//   [D] 命中的线程删掉了(在这里、或在另一个窗口):两组、总数、那一句都不再算它;行还没取来和已经没有了是两回事。
 //   [L] 中英两份 locale 都有新键;英文说明不超过两行(按左栏 268 px、约 44 个字符一行估)。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -341,4 +342,37 @@ test('[P] 分几段搜完的库再问一轮:还没搜到的那一段里的命中
   const slow = S.nextSessionSearchState(state, { ok: true, results: [], reason: 'deadline', coverage: { phase: 'timeout' } }, 'ab'); assert.deepEqual(seen(slow), [['A', 'B'], 2]);
   assert.deepEqual(seen(S.nextSessionSearchState(S.failedSessionSearchState(slow, 'ab', { status: 500 }), part(['A', 'B']), 'ab')), [['A', 'B'], 2]);
   assert.deepEqual(seen(S.nextSessionSearchState(S.nextSessionSearchState(state, part(['A'], { next: PLACE }), 'ab'), part(['B', 'A', 'D'], { whole: true }), 'ab', { from: PLACE })), [['A', 'B', 'D'], 3], '中途改搜整库');
+});
+
+test('[D] 删掉的线程不算命中:两组都不列,总数减去它,「行还没取来」不拿它凑数', async () => {
+  const S = await loadState(), gone = new Set(['B', 'N1', 'Named']), done = { loading: false, coverage: { complete: true, pendingSessions: 0 } };
+  const state = { results: hits(['A', 'B', 'C']), total: 3, some: hits(['S1', 'B']), related: { state: 'ready', results: hits(['N1', 'N2']) } }, out = S.searchSections(state, ['Named', 'Other'], gone);
+  assert.deepEqual([out.words.map(row => row.id), out.total, out.related.map(row => row.id)], [['A', 'C', 'Other'], 3, ['N2', 'S1']]);
+  assert.equal(S.searchSections({ results: hits(['A', 'B']), total: 80 }, [], gone).total, 79, '服务端数的比给出的行多时,也减去它');
+  const last = S.searchSections({ query: 'abc', results: hits(['B']), total: 1, ...done }, [], gone);
+  assert.deepEqual([last.total, S.wordsNotice({ query: 'abc', results: hits(['B']), total: 1, ...done }, last.words.length)], [0, { key: 'session.searchWordsNone' }]);
+});
+
+test('[D] 命中的行按 id 补取一次:没回来的那条是删掉了;没取到(断网)不等于没有,隔一会儿再取', async () => {
+  const { createHitRows, railSearchFilter } = await import(pathToFileURL(path.join(publicRoot, 'js/rail-search.js')).href), asked = [], answers = [];
+  let clock = 0, painted = 0, held = ['A'], timers = [];
+  const rows = createHitRows({ held: () => new Set(held), now: () => clock, later: run => timers.push(run), repaint: () => { painted += 1; },
+    fetchRows: query => { asked.push(decodeURIComponent(query.split('=')[1])); return answers.shift(); } });
+  const answer = ids => Promise.resolve({ ok: true, json: async () => ({ missions: ids.map(sessionId => ({ sessionId })) }) }), settle = () => new Promise(resolve => setImmediate(resolve));
+  const paint = async () => { const filter = railSearchFilter('abc', { query: 'abc', results: hits(['A', 'B', 'C']), total: 3 }, [], rows.gone); rows.load(filter); await settle(); return [...filter.ids].join(); };
+  answers.push(answer(['C']));
+  assert.equal(await paint(), 'A,B,C', '还在取的时候三条都算'); assert.deepEqual(asked, ['B,C']); assert.equal(painted, 1);
+  assert.equal(await paint(), 'A,C', 'B 取过了、没有:它已经删了'); assert.equal(await paint(), 'A,C'); assert.deepEqual(asked, ['B,C'], '同一组只取一次');
+  // 别的窗口删了 C,它不在左栏那一页里:左栏的行一变就再核一次,但不追着问。
+  rows.changed(); clock = 5000; await paint(); assert.equal(asked.length, 1); clock = 11000; answers.push(answer([])); await paint(); assert.deepEqual(asked, ['B,C', 'C']);
+  assert.equal(await paint(), 'A'); assert.equal(rows.has('C'), false);
+  // 左栏那一页里又有了(先前只是还没建好卡片):照样算。
+  held = ['A', 'B']; assert.equal(await paint(), 'A,B');
+  // 在这个窗口里删掉。
+  rows.drop('A'); held = ['B']; assert.equal(await paint(), 'B');
+  // 断网。
+  held = []; rows.load(null); asked.length = 0; answers.push(Promise.reject(new Error('offline')), Promise.resolve({ ok: false }), answer(['A', 'B', 'C']));
+  assert.equal(await paint(), 'A,B,C'); clock += 1000; assert.equal(await paint(), 'A,B,C', '没取到不等于没有'); assert.equal(asked.length, 1);
+  painted = 0; assert.equal(timers.length, 1); timers.shift()(); assert.equal(painted, 1, '没有别的事让左栏重画，也会再试');
+  clock += 3000; await paint(); clock += 4000; await paint(); assert.equal(asked.length, 3); assert.equal(await paint(), 'A,B,C'); assert.equal(rows.rows().length, 3);
 });

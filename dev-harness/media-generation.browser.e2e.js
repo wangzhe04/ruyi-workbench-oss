@@ -133,8 +133,9 @@ const t = createRunner('MEDIA GENERATION BROWSER'), { ok } = t;
     fs.writeFileSync(sound, Buffer.concat([fs.readFileSync(sound), Buffer.alloc(16)]));
     await run(`(async () => ${ask})()`);
     ok(await fx.waitForEval(`document.querySelectorAll('#audio-test .reference-newer').length === 1 && document.querySelector('#audio-test audio') === window.__audio && window.__audio.src === window.__src`, 60), 'written anew: said once, the open one goes on');
-    await run(`document.querySelector('#audio-test .reference-newer button').click()`);
+    await run(`document.querySelector('#audio-test .reference-newer button').focus()`); await fx.enter();
     ok(await fx.waitForEval(`!document.querySelector('.reference-newer') && document.querySelector('#audio-test audio') !== window.__audio && document.querySelector('#audio-test audio')?.readyState >= 2`, 100), 'the new one is loaded when it is asked for');
+    ok(await run(`document.activeElement === document.querySelector('#audio-test audio')`), 'asked for with a key: the focus is on the new one, not at the start of the page');
     // A film that is only partly written can be opened and breaks off while it plays: the one before is still there to go back to.
     const film = path.join(fx.work, 'demo.mp4'), whole = fs.readFileSync(film), broken = `[...document.querySelectorAll('#review-test button')].find(one => one.textContent === '放回之前那一份')`;
     fs.writeFileSync(film, whole.subarray(0, Math.floor(whole.length * 0.9)));

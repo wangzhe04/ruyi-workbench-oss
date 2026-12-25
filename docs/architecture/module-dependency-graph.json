@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5840,
-    "requiredSymbols": 5608,
+    "providedSymbols": 5841,
+    "requiredSymbols": 5610,
     "edges": 1257,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -23887,6 +23887,7 @@
         "agentWorkflowLoopbackRoute",
         "assertWorkDataKeyUsableAtBoot",
         "buildModelHint",
+        "compactAnswer",
         "consumeStartError",
         "discoverKimiModels",
         "discoverModels",
@@ -27379,6 +27380,20 @@
           "symbol": "readSessionHeadText",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_HEAD_READ_RETRIES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_HEAD_TRANSIENT",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -57268,6 +57283,8 @@
       "from": "13d-core-domain-routes.js",
       "to": "02-session-store.js",
       "symbols": [
+        "SESSION_HEAD_READ_RETRIES",
+        "SESSION_HEAD_TRANSIENT",
         "ThreadBatchProposals",
         "buildMissionAcceptanceProjection",
         "bulkDeleteUnpinnedSessions",

@@ -1110,6 +1110,7 @@
   "session.searchPreviewEmpty": "No keyword matches in the available data yet. Preparing the search index.",
   "session.searchWords": "Contains these words",
   "session.searchRelated": "May be related",
+  "session.searchRelatedRow": "May be related: {{title}}",
   "session.searchWordsLooking": "Looking for threads with these words…",
   "session.searchWordsNone": "No thread contains these words.",
   "session.searchWordsNoneYet": "Nothing yet. {{count}} threads are still unread.",
@@ -7583,7 +7584,7 @@
   ,"startNotice.next.dataDirUnwritable": "The disk may be full, or security software may have locked the data folder. Free some space so that Ruyi can start next time."
   ,"startNotice.next.startupFailed": "If this happens more than once, send the last lines of Help → View logs to support."
   ,"usage.budget.uncounted": "Costs in other currencies, not counted in the budget: {{costs}} (estimate)"
-  ,"palette.searchShown": "The list now shows only the threads with “{{query}}”."
+  ,"palette.searchShown": "The list now shows only what the search for “{{query}}” found: full dots contain these words, hollow dots may only be related."
   ,"palette.searchShowAll": "Show all"
   ,"stewardShell.acts.answerWith": "Answer: {{answer}}"
   ,"stewardShell.chat.delegated": "Approved for you: {{kinds}}"
@@ -7641,4 +7642,32 @@
   ,"settings.toolbox.failed.healthTimeout": "It was started but was not ready in time. This happens when the computer is busy. It is started again when it is used a little later."
   ,"settings.toolbox.failed.exit": "It ended by itself after it was started. The technical details may say why."
   ,"settings.toolbox.failed.start": "Its program could not be started. It may not be installed completely, so please install this component again."
+  ,"error.code.compactNothingYet": "There is nothing to compact in this thread yet."
+  ,"error.code.compactNoModel": "No model for compacting is chosen, or it is gone. Choose one under Settings → Models & Services → Model assignment."
+  ,"error.code.compactFailed": "The summary could not be written. The conversation is unchanged. Try again, or choose another model for compacting."
+  ,"error.code.sessionTurnGone": "The turn to undo is no longer in this thread. Nothing was changed."
+  ,"error.code.agentRunNotFound": "This crew run cannot be found. Its record may have been deleted."
+  ,"error.code.agentRunNotRunning": "This crew run is not running now, so this step does not apply."
+  ,"error.api.englishDetail": "{{detail}}"
+  ,"stewardShell.chat.errNotWaiting": "It is no longer waiting for this decision and may have stopped in between. Look at the thread to see where it stands."
+  ,"stewardShell.chat.errRunPaused": "This crew is paused. Let it continue first, then decide."
+  ,"stewardShell.chat.errRevoked": "This permission has been withdrawn, so the step was refused."
+  ,"stewardShell.chat.errStillStopping": "The previous turn has not stopped completely yet, so nothing was undone. Try again in a moment."
+  ,"stewardShell.chat.errNotYourWords": "This counts only when you have said it yourself, so it was not done."
+  ,"stewardShell.chat.errReadOff": "Reading is turned off for that workspace in Settings, so it was not read."
+  ,"stewardShell.chat.errSecretFile": "That looks like a file with passwords or keys, so it was not read."
+  ,"stewardShell.chat.errManyFiles": "Several workspaces have that file. Say which one is meant."
+  ,"stewardShell.chat.errPoolRejected": "This proposal cannot be added to the plan of the crew now."
+  ,"stewardShell.chat.errRunAction": "The crew did not accept this step."
+  ,"stewardShell.chat.engineNotCompatible": "The steward's provider “{{provider}}” is not OpenAI-compatible. Choose another one, or change it in Settings."
+  ,"stewardShell.chat.errPlanChange": "This proposal to change the plan cannot be applied now."
+  ,"error.code.compactServiceGone": "The model service of this thread is gone, or it cannot be used for compacting. Choose another model for this thread first."
+  ,"stewardShell.chat.errTextTooLong": "At most {{max}} characters fit, so this was not saved."
+  ,"stewardShell.chat.errNoRecord": "No record was found that shows this, so it was not saved."
+  ,"stewardShell.chat.errSearchFailed": "The search did not work this time."
+  ,"stewardShell.chat.errFetchFailed": "That web page could not be read."
+  ,"stewardShell.chat.errDraftFailed": "No one-click task could be drafted from this thread."
+  ,"stewardShell.chat.errTurnFailed": "The steward's turn did not finish."
+  ,"stewardShell.drawer.answerNotDelivered": "Your decision for “{{title}}” was not delivered. {{reason}}"
+  ,"stewardShell.drawer.typedNotDelivered": "Your answer for “{{title}}” was not delivered; the words are still in its box. {{reason}}"
 }

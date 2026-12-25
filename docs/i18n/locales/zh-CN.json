@@ -1110,6 +1110,7 @@
   "session.searchPreviewEmpty": "目前可用范围内暂无关键词命中，正在准备搜索索引。",
   "session.searchWords": "包含这些词",
   "session.searchRelated": "可能相关",
+  "session.searchRelatedRow": "可能相关：{{title}}",
   "session.searchWordsLooking": "正在找含这些词的线程…",
   "session.searchWordsNone": "没有线程包含这些词。",
   "session.searchWordsNoneYet": "还没找到。另有 {{count}} 个线程没读完。",
@@ -7583,7 +7584,7 @@
   ,"startNotice.next.dataDirUnwritable": "磁盘可能满了，或者数据文件夹被安全软件锁住了。请腾出一些空间，免得下次又启动不了。"
   ,"startNotice.next.startupFailed": "如果不止一次这样，在「帮助 → 查看日志」里把最后几行发给支持人员。"
   ,"usage.budget.uncounted": "另有其它币种的费用，没有算进预算：{{costs}}（估算）"
-  ,"palette.searchShown": "左栏现在只列内容或名称含“{{query}}”的线程。"
+  ,"palette.searchShown": "左栏现在只列搜“{{query}}”找到的线程：实心点含有这些词，空心点只是可能相关。"
   ,"palette.searchShowAll": "全部显示"
   ,"stewardShell.acts.answerWith": "回答：{{answer}}"
   ,"stewardShell.chat.delegated": "代批：{{kinds}}"
@@ -7641,4 +7642,32 @@
   ,"settings.toolbox.failed.healthTimeout": "它启动了，但迟迟没有准备好。电脑很忙时会这样，过一会儿再用它时会重新启动。"
   ,"settings.toolbox.failed.exit": "它启动后自己退出了。技术详情里可能写着原因。"
   ,"settings.toolbox.failed.start": "它的程序没能启动，可能没有装完整。请重新安装这个组件。"
+  ,"error.code.compactNothingYet": "这条线程还没有可以压缩的内容。"
+  ,"error.code.compactNoModel": "压缩用的模型没有选，或者已经不在了。请在 设置 → 模型与服务 → 模型分配 里选一个。"
+  ,"error.code.compactFailed": "摘要没有写出来，对话原样留着。可以再试一次，或者换一个压缩用的模型。"
+  ,"error.code.sessionTurnGone": "要撤回的那一轮已经不在这条线程里了，没有改动。"
+  ,"error.code.agentRunNotFound": "找不到这次班组运行，它的记录可能已经删了。"
+  ,"error.code.agentRunNotRunning": "这次班组运行现在没有在跑，这一步用不上。"
+  ,"error.api.englishDetail": "只有一句英文的原因：“{{detail}}”"
+  ,"stewardShell.chat.errNotWaiting": "它已经不在等这个决定了，可能中途停过。到线程里看看它现在怎样。"
+  ,"stewardShell.chat.errRunPaused": "这个班组暂停着。先让它继续，再来决定。"
+  ,"stewardShell.chat.errRevoked": "这项授权已经收回，这一步按不允许处理了。"
+  ,"stewardShell.chat.errStillStopping": "上一轮还没有完全停下，这次没有撤回。过一会儿再试。"
+  ,"stewardShell.chat.errNotYourWords": "这件事要你亲口说过才算，所以没有做。"
+  ,"stewardShell.chat.errReadOff": "那个工作区在设置里关了读取，所以没有读。"
+  ,"stewardShell.chat.errSecretFile": "那像是存密码或密钥的文件，没有读。"
+  ,"stewardShell.chat.errManyFiles": "有好几个工作区里都有这个文件，要说清是哪一个。"
+  ,"stewardShell.chat.errPoolRejected": "这个提案现在加不进班组的计划。"
+  ,"stewardShell.chat.errRunAction": "班组没有接受这一步。"
+  ,"stewardShell.chat.engineNotCompatible": "管家要用的模型服务「{{provider}}」不是 OpenAI 兼容的。换一个，或者去设置里改。"
+  ,"stewardShell.chat.errPlanChange": "这份改计划的提案现在还用不上。"
+  ,"error.code.compactServiceGone": "这条线程的模型服务已经不在了，或者不能用来压缩。先给这条线程换一个模型。"
+  ,"stewardShell.chat.errTextTooLong": "最多写 {{max}} 个字，这次没有存。"
+  ,"stewardShell.chat.errNoRecord": "找不到能作证的记录，所以没有记下来。"
+  ,"stewardShell.chat.errSearchFailed": "这次没有搜成。"
+  ,"stewardShell.chat.errFetchFailed": "那个网页没有读到。"
+  ,"stewardShell.chat.errDraftFailed": "没能从这条线程拟出一键任务。"
+  ,"stewardShell.chat.errTurnFailed": "管家这一回合没有做完。"
+  ,"stewardShell.drawer.answerNotDelivered": "给「{{title}}」的决定没有送到。{{reason}}"
+  ,"stewardShell.drawer.typedNotDelivered": "给「{{title}}」的回答没有送到，写的话还在它的框里。{{reason}}"
 }
