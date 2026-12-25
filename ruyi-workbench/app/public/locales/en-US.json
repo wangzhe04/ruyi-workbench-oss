@@ -399,8 +399,6 @@
   "error.answerNotSaved.next": "Another program (a backup, a sync or a virus scanner, for example) kept this thread’s file open, or the disk is full. The answer is still on the screen: copy it first, then close that program or free some space. It will be gone when you open the thread again. What this turn did has already happened, so check it before you go on.",
   "error.generic.title": "Something went wrong",
   "error.idleTimeout": "The turn was stopped after being idle for too long",
-  "error.launch": "This turn did not start",
-  "error.launch.next": "Send it again. If that does not help, look at the workbench log",
   "error.networkDown": "Network unavailable (currently offline)",
   "error.networkDown.next": "Try again when online, or use a task that can be completed offline",
   "error.permissionDenied": "Permission was denied for this operation",
@@ -7230,6 +7228,10 @@
   ,"error.turn.server.next": "It is usually temporary. Try again in a moment."
   ,"error.turn.rejected.title": "{{provider}} returned an error"
   ,"error.turn.rejected.next": "Try again or use another model. The reason is in the original message below."
+  ,"error.turn.launch.title": "This turn did not start"
+  ,"error.turn.launch.next": "Send it again. If that does not help, look at the workbench log."
+  ,"error.turn.launchNotSaved.title": "This turn did not start, and the thread could not be saved"
+  ,"error.turn.launchNotSaved.next": "Another program kept this thread’s file open, or the disk is full. What you added meanwhile stands only on the screen: copy it first, then free the file or some space and send it again."
   ,"error.turn.idle.title": "Nothing happened for a long time, so it was stopped"
   ,"error.turn.idle.next": "You can try again. If it keeps happening, make the task smaller."
   ,"error.turn.thisProvider": "The provider"

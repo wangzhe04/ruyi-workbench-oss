@@ -37,6 +37,7 @@ describe('E 服务商报错的人话', () => {
       ['rate', 'rate_limited', 'HTTP 429: slow down'], ['credit', 'provider_no_credit', 'HTTP 402'], ['idle', 'idle_timeout', ''],
       ['cut', 'network_down', 'terminated (UND_ERR_SOCKET other side closed)'], ['timeout', 'network_down', 'ETIMEDOUT'], ['network', 'network_down', 'fetch failed'],
       ['server', 'provider_error', 'HTTP 500: <html>'], ['rejected', 'provider_error', 'HTTP 422: nope'], ['key', 'provider_misconfigured', 'HTTP 403'],
+      ['launch', 'launch_error', 'role library locked'], ['launchNotSaved', 'launch_error:not_saved', 'role library locked'],
     ];
     const zh = catalog('zh-CN'), en = catalog('en-US');
     for (const [kind, errorClass, raw] of cases) {
