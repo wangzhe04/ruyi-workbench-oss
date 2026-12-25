@@ -17363,7 +17363,7 @@ function createTurnSegmentBuilder() {
         errorClass: String(evt.errorClass || ''),
         // Keep bounded machine identity and execution uncertainty, never the raw
         // structured error/params/stack, for the same live and history guidance.
-        ...(typeof code === 'string' && /^(?:privacy|mcp_consumer)\.[a-z_]{1,80}$/.test(code) ? { code } : {}),
+        ...(typeof code === 'string' && /^(?:(?:privacy|mcp_consumer)\.[a-z_]{1,80}|cli-missing)$/.test(code) ? { code } : {}),
         ...(evt.operationMayHaveExecuted === true || detail.operationMayHaveExecuted === true ? { operationMayHaveExecuted: true } : {}),
         ...(evt.resultUnavailable === true || detail.resultUnavailable === true ? { resultUnavailable: true } : {}),
       });
@@ -92744,8 +92744,11 @@ const TurnEnd = (() => {
   // A turn that could not even start: no program, no address or no model. It says so in the conversation. It has done nothing,
   // so there is nothing to sum up, and what the thread was still to be told waits for the next turn.
   async function refuse(turn) {
-    const { session, onEvent, text, errorClass, error } = turn;
-    session.messages.push({ role: 'assistant', content: text, segments: [{ id: 'segment-1', type: 'text', text }], traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
+    const { session, onEvent, text, errorClass, error } = turn, segments = createTurnSegmentBuilder();
+    // The reason stands beside the sentence, so that a reload draws the card with the way to the settings as well.
+    segments.consume({ type: 'assistant_delta', text });
+    segments.consume({ type: 'result', ok: false, error, errorClass, ...turn.result });
+    session.messages.push({ role: 'assistant', content: text, segments: segments.snapshot(), traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     await saveSession(session, { executionOwner: turn.executionOwner });
     onEvent({ type: 'assistant_delta', text });

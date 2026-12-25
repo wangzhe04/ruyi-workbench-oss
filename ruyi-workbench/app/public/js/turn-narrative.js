@@ -112,6 +112,13 @@ export function turnIsStored(messages, turnSeq) {
   return from >= 0 && rows.slice(from).some(row => row?.role === 'assistant');
 }
 
+// Did the turn change a file, leave something behind or run a command? An error card says so when it did not.
+export function turnTouched(summary) {
+  return (Array.isArray(summary?.filesChanged) && summary.filesChanged.length > 0)
+    || (Array.isArray(summary?.artifacts) && summary.artifacts.some(artifact => artifact && artifact.path && !artifact.reverted))
+    || (Number(summary?.commands) || 0) > 0;
+}
+
 // What the server notes on a plan whose turn ended before anybody decided it (04 clearPendingPlans). Nobody turned it down: the
 // card says so, the live one (tool-runtime.js) as well as the one drawn from the thread (chat-static-renderer.js).
 export const planEndedWithTurn = note => /^(?:turn [a-z_-]+|Ruyi turn cancelled|session ended)$/.test(String(note || ''));

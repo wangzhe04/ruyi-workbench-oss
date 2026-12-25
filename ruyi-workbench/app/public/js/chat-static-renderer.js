@@ -12,7 +12,7 @@ import { withReadAloud } from './read-aloud.js';
 import { toolCardName } from './chat-render-primitives.js';
 import { splitTurnFailure, turnErrorView } from './turn-error.js';
 import { givenTo, questionText } from './direct-question.js';
-import { planEndedWithTurn } from './turn-narrative.js';
+import { planEndedWithTurn, turnTouched } from './turn-narrative.js';
 
 export function createChatStaticRenderer(deps = {}) {
   const {
@@ -39,7 +39,7 @@ export function createChatStaticRenderer(deps = {}) {
     decidePermission = null, permissionView = () => null, openPrompt = null,
     bindMermaidDocument = () => {},
     privacyFailure = () => null,
-    errorCard = () => null,
+    errorCard = () => null, cliMissingCard = () => null,
     resumeTurn = () => {},
     bindDisclosureSource = () => {},
   } = deps;
@@ -479,9 +479,13 @@ export function createChatStaticRenderer(deps = {}) {
   // 落盘的失败与实时那一次画同一张卡：说清出了什么事、给下一步。认不出类别的仍按原文画。
   function turnFailureCard(segment, msg, offer = null) {
     if (privacyFailure(segment)) return errorCard(segment.errorClass, segment, false);
+    const untouched = msg.source === 'fallback' || Boolean(msg.turnSummary) && !turnTouched(msg.turnSummary);
+    // The turn could not begin. The sentence above says why in plain words, so the card only shows the way to the settings.
+    if (segment.code === 'cli-missing') return cliMissingCard(String(segment.text || '').replace(/ CLI not found$/, ''));
+    if (msg.source === 'fallback' && segment.errorClass === 'provider_misconfigured') return errorCard(segment.errorClass, '', untouched, { providerId: msg.providerId, offer });
     // 命令行程序没有正常结束:摆出它自己的那句。
     const own = /^(?:claude_cli|kimi_acp)_error$/.test(segment.errorClass) ? splitTurnFailure(segment.text).text : '';
-    return own || turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) ? errorCard(segment.errorClass, own || segment.text, false, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0, offer }) : null;
+    return own || turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) ? errorCard(segment.errorClass, own || segment.text, untouched, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0, offer }) : null;
   }
   function revealNarrativeTarget(target) {
     if (!target) return;
@@ -694,12 +698,14 @@ export function createChatStaticRenderer(deps = {}) {
       if (record) main.appendChild(record);
       else if (content || !attachmentStrip) {
         const bubble = el('div', 'bubble');
-        if (msg.role === 'assistant' && content.length <= MARKDOWN_SYNC_MAX_CHARS) {
+        const silent = msg.role === 'assistant' && !content && !options.running && !msg.thinking && !visibleToolCalls.length && !nativeAgents.length;
+        if (silent) bubble.textContent = t('chat.noTextOutput');
+        else if (msg.role === 'assistant' && content.length <= MARKDOWN_SYNC_MAX_CHARS) {
           bubble.classList.add('md'); bubble.innerHTML = renderMarkdown(content);
           if (sourceLocator) bindMermaidDocument(bubble, { ...sourceLocator, slot: 'content' }, content);
           highlightIn(bubble);
         } else { bubble.classList.add('plain'); bubble.textContent = content; }
-        main.appendChild(bubble);
+        if (!silent || msg.source !== 'aborted') main.appendChild(bubble);   // stopped before it said a word: the note below says that
       }
     }
     if (!narrativeResult && visibleToolCalls.length) {

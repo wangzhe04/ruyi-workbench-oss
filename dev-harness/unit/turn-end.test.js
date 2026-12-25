@@ -689,7 +689,9 @@ test('a turn that cannot start says why, and ends once', async () => {
       assert.deepEqual(order(turn), ['onError', 'onTurnEnd', 'event result', 'outcome'], engine);
       const why = engine === 'provider' ? 'provider_misconfigured' : 'cli_missing', message = plain(reply(turn));
       assert.deepEqual([of(turn, 'onError')[0].errorClass, of(turn, 'onTurnEnd')[0].errorClass, of(turn, 'onTurnEnd')[0].toolCalls], [why, why, 0], engine);
-      assert.deepEqual(without(message, 'content', 'traceId'), { role: 'assistant', source: 'fallback', createdAt: '*', segments: [{ id: 'segment-1', type: 'text', text: message.content }] }, engine);
+      assert.deepEqual(without(message, 'content', 'traceId'), { role: 'assistant', source: 'fallback', createdAt: '*', segments: [{ id: 'segment-1', type: 'text', text: message.content },
+        // The card with the way to the settings is drawn from this after a reload.
+        { id: 'segment-2', type: 'error', ...(engine === 'provider' ? { text: 'no model is selected for this provider', errorClass: why } : { text: SELF[engine].agentCliLabel + ' CLI not found', errorClass: why, code: 'cli-missing' }) }] }, engine);
       assert.deepEqual(of(turn, 'event result'), [engine === 'provider' ? { type: 'result', ok: false, reason: why, errorClass: why, traceId: '*' } : { type: 'result', ok: false, reason: 'claude_not_found', code: 'cli-missing', traceId: '*' }], engine);
       assert.deepEqual(turn.events.filter(e => e.type === 'assistant_delta').map(e => e.text), [reply(turn).content], engine);
     } finally { engines.state.config = {}; }

@@ -894,8 +894,9 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
 // v1.0.2 (F6c): CLI 缺失的友好引导卡。后端契约:聊天错误事件带 code:'cli-missing'(另一 agent 正在实现)。
 // 向后兼容:没有 code 字段时走原始错误渲染,不依赖后端已上线 —— 只有 code==='cli-missing' 才走这张卡。
 // 主张「推荐直接配置 API 引擎」+ 按钮直达设置 Providers 页签;次链接给「配置 Claude CLI 路径」。
-function cliMissingCard() {
-  const cliName = engineLabel() || 'Agent CLI';
+// name：存下来的那一轮当时用的程序（人后来可能换了引擎）；实时那一次就是现在选的。
+function cliMissingCard(name = '') {
+  const cliName = name || engineLabel() || 'Agent CLI';
   const card = el('div', 'error-card cli-missing-card');
   const head = el('div', 'error-card-head');
   head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', t('error.cliMissing.title', { engine: cliName })));

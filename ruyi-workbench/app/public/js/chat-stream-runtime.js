@@ -126,7 +126,7 @@ export function createChatStreamRuntime(deps = {}) {
     engineLabel,
     errorCard,
     stoppedNote = () => el('div', 'msg-note', t('chat.stoppedByYou')),
-    activeTurnUserIsPersisted = () => false,
+    activeTurnUserIsPersisted = () => false, turnTouched = () => false,
     emitSessionStream = () => {},
     fmtTokens,
     handleAgentWorkflowEvent,
@@ -1355,8 +1355,14 @@ export function createChatStreamRuntime(deps = {}) {
       card.status.classList.remove('ok', 'err'); card.status.classList.add('err');
       card.statusbar.classList.remove('running', 'ok', 'err'); card.statusbar.classList.add('err');
       if (card.dur && card.t0 != null) card.dur.textContent = `· ${((performance.now() - card.t0) / 1000).toFixed(1)}s`;
-      if (card.resPre && !card.resPre.textContent) card.resPre.textContent = t('chat.toolResultMissing');
+      if (card.resPre) card.resPre.textContent = live.stoppedShown ? t('chat.stoppedByYou') : t('chat.toolResultMissing');   // it said that it waits for a result
       settleNarrativeTool(live, id, true);
+    }
+    // The same for a helper that was at work. One in the background goes on after the turn.
+    for (const helper of (live?.subCards || new Map()).values()) {
+      if (helper.settled || helper.d.classList.contains('sa-background') || !helper.status) continue;
+      helper.status.textContent = `${t('chat.nativeAgentInterrupted')}${helper.roleTag || ''}${helper.tierTag || ''}${helper.modelTag || ''}${helper.driverTag || ''}`;
+      helper.status.classList.remove('ok', 'running', 'warn'); helper.status.classList.add('err'); helper.d.classList.add('sa-err');
     }
     compactNarrativeProcessRuns(live && live.narrative, { finished: true }); attachMemoryBadge(live, null);
     if (live.bubble && !live.bufferText && (live.errorShown || live.noteShown || live.narrative.childElementCount > 1)) sealLiveTextSegment(live);
@@ -1739,9 +1745,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (live && live.pendingUsage) { const line = usageLine(live.pendingUsage); attachMemoryBadge(live, line); main.appendChild(line); live.pendingUsage = null; }
         // v0.9-S1 (C6): remember whether anything actually changed, so a following error `result` can decide
         // whether to append the 「本次未改动任何文件」 reassurance line.
-        if (live) live.filesTouched = (Array.isArray(evt.filesChanged) && evt.filesChanged.length > 0)
-          || (Array.isArray(evt.artifacts) && evt.artifacts.some(artifact => artifact && artifact.path && !artifact.reverted))
-          || (Number(evt.commands) || 0) > 0;
+        if (live) live.filesTouched = turnTouched(evt);
         maybeScrollToBottom();
         break;
       case 'result':
@@ -1844,7 +1848,7 @@ export function createChatStreamRuntime(deps = {}) {
         break;
       case 'permission_decision':
         updateLiveSemanticCard(live, evt.requestId, {
-          ...evt, type: 'permission', status: evt.behavior === 'allow' ? 'allowed' : 'denied',
+          ...evt, type: 'permission', status: evt.behavior === 'allow' ? 'allowed' : 'denied', ...(evt.message ? { note: String(evt.message).slice(0, 500) } : {}),
         });
         settlePrompt(evt.requestId);
         break;
@@ -1982,6 +1986,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (!host) return;
       const ok = evt.ok === true;
       const backgroundAck = ok && isNativeClaudeBackgroundAck(evt);
+      host.settled = true;
       host.d.classList.remove('sa-background', 'sa-ok', 'sa-err');
       host.d.classList.add(backgroundAck ? 'sa-background' : (ok ? 'sa-ok' : 'sa-err'));
       // Native Claude Agent/Task calls do not stream the child's internal tool events through the

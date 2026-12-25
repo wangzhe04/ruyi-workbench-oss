@@ -265,7 +265,7 @@ function createTurnSegmentBuilder() {
         errorClass: String(evt.errorClass || ''),
         // Keep bounded machine identity and execution uncertainty, never the raw
         // structured error/params/stack, for the same live and history guidance.
-        ...(typeof code === 'string' && /^(?:privacy|mcp_consumer)\.[a-z_]{1,80}$/.test(code) ? { code } : {}),
+        ...(typeof code === 'string' && /^(?:(?:privacy|mcp_consumer)\.[a-z_]{1,80}|cli-missing)$/.test(code) ? { code } : {}),
         ...(evt.operationMayHaveExecuted === true || detail.operationMayHaveExecuted === true ? { operationMayHaveExecuted: true } : {}),
         ...(evt.resultUnavailable === true || detail.resultUnavailable === true ? { resultUnavailable: true } : {}),
       });

@@ -19723,6 +19723,13 @@
           ]
         },
         {
+          "provider": "02c-turn-segments.js",
+          "symbol": "createTurnSegmentBuilder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
