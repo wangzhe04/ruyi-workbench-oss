@@ -69,15 +69,15 @@ The signature detector runs first; if it already warned, the semantic detector s
 |---|---|---|
 | standard | 100 | default, most tasks |
 | long | 200 | long-task initial budget (`isLongToolTask` uses task text and driverAuto/mission context; Agent team also receives this initial tier) |
-| standardHard | 300 | hard limit (`hardLimit`) for standard turns, cannot be exceeded |
-| hard | 1000 | hard limit for long-task or agent-team turns |
+| standardHard | none | `hardLimit` of standard turns; set to `Number.MAX_SAFE_INTEGER`, so there is no fixed total cap |
+| hard | none | `hardLimit` of long-task or agent-team turns, likewise without a fixed total cap |
 | extension | 50 | dynamic extension increment (`shouldExtendToolIterationBudget`: appended on progress, capped at the turn's `hardLimit`) |
 
 ### 6.2 Sub-agent budget
 `subagentMaxConcurrent` (parallel-within-a-stage cap), `subagentMaxPerTurn` (per-turn total cap, 0=disabled, tool kept out of the schema).
 
 ### 6.3 Current configuration boundary and follow-up
-`resolveToolIterationBudget` clamps the configured initial value to 1–200; long tasks and Agent team start at least at 200. Progress can extend the budget in increments of 50, up to the separate hard limit of 300 for standard turns or 1000 for long turns. The initial setting is therefore not the total hard limit. Reclassifying from actual first-turn tool usage remains planned and is not implemented.
+`resolveToolIterationBudget` clamps the configured initial value to 1–200; long tasks and Agent team start at least at 200. Progress extends the budget in increments of 50, without a fixed total cap. The initial setting is therefore not the total limit; use budgets or the limits of nodes and roles to restrict a turn. Reclassifying from actual first-turn tool usage remains planned and is not implemented.
 
 ## 7. Compaction
 

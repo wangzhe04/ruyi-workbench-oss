@@ -1,0 +1,214 @@
+#!/usr/bin/env node
+'use strict';
+require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib 头注)
+// 一个回合在屏上只有一份。真浏览器,不靠运气:几路消息谁先到,由测试按住再放。
+// 回答写进线程、与这一回合的流断开,中间隔着一小会儿;停止的回执、「拍过板了」那一条、重读线程、逐字跟着看(thread-follow.js),
+// 也各走各的连接。3.3 的全量回归里,停止一个等批准的计划以后屏上两张计划卡,就是其中一种先后。
+//   D1 停止自己起的回合,服务端收尾慢(lib/hold-turn-end.cjs):计划卡从头到尾一张,不画第二份、不丢,也不又变回「在跑」。
+//   D2 「计划已作废」那一条比停止的回执先到:卡上写的一样是「已失效」,不写成用户放弃了它。回执到的时候流已经读完了、或者还没有,
+//      最后都是存下来的那份。
+//   D3 停止时在等权限、等回答,页面停下以后第一次去问,它已经完了:卡上没有按钮,右下角不再摆着,最后是存下来的那份。
+//   D4 别处起、别处停的回合(计划、提问、权限),页面还没读到线程它就完了:读到时回答已经存好,屏上仍只有一份。
+//   D5 同上,而且页面已经从别的读知道它完了:不再重画一遍正在跑的样子。
+//   D6 正跟着看时,一发在途的读先说「完了」:流完了以后照样换上存好的那份,手上的线程里也有它。
+//   D7 自己起的回合,流还没断就换到别的线程再回来:一份;前面的回答都在。
+//   D8 管家右栏「过程」:回答已经写进线程,下面不再摆一遍「它正在说」。
+//   D9 停下时后台代理还在干活:不等它们,存下来的那份当场换上。
+//   D10 网断了,离线时又说了一句(没发出去):网回来以后,断开的那一回合是说完的那一份。
+//   D11 服务中途没了又回来:线程里没有它的回答,屏上说了一半的那张就是仅有的一份,留着,重画也留着。
+// 判定行:`TURN DRAWN ONCE BROWSER E2E: ALL PASS`。
+const fs = require('fs'), os = require('os'), path = require('path');
+const { createRunner } = require('./lib/harness');
+const { startTwoViews } = require('./lib/two-views-page');
+const runner = createRunner('TURN DRAWN ONCE BROWSER');
+const { ok } = runner;
+
+// 按住:read = 整份读线程的请求,live = 只问在跑部分的请求,stop = 停止的回执,stream = 回合的流里往后的字节。
+// __offline(true):网断了 —— 开着的几条流当场断掉,新的请求一律发不出去。
+// 「逐字看」开得慢就放弃的那条时限在这里放长:按着的是测试,不是网络。
+const HOLDS = `(() => {
+  const real = window.fetch, later = window.setTimeout, gates = {}, lines = new Set(); let offline = false; window.__asked = 0; window.__events = 0;
+  const gone = () => new TypeError('Failed to fetch');
+  window.__offline = on => { offline = on; if (on) { for (const end of lines) end(gone()); lines.clear(); } return true; };
+  window.setTimeout = (run, ms, ...rest) => later.call(window, run, ms === 2500 ? 120000 : ms, ...rest);
+  window.__hold = name => { gates[name] = []; return true; };
+  window.__waiting = name => (gates[name] || []).length;
+  window.__go = name => { const all = gates[name] || []; delete gates[name]; all.forEach(go => go()); return true; };
+  const gate = name => gates[name] ? new Promise(go => { gates[name].push(go); }) : null;
+  window.fetch = async (input, init) => {
+    const url = String(input && input.url || input);
+    if (url.includes('view=transcript')) await gate('read');
+    if (url.includes('view=live')) await gate('live');
+    if (offline) { if (url.includes('/api/chat/say')) window.__refused = true; throw gone(); }
+    const response = await real.call(window, input, init);
+    if (url.includes('view=live')) window.__asked += 1;
+    if (url.includes('/api/stop')) await gate('stop');
+    if (!/ndjson|event-stream/.test(response.headers.get('content-type') || '')) return response;
+    if (url.includes('/api/events/stream')) window.__events += 1;
+    const reader = response.body.getReader(), broken = new Promise((_, no) => lines.add(no)), turn = /\\/api\\/chat\\/(follow|say)/.test(url);
+    broken.catch(() => { reader.cancel().catch(() => {}); });
+    return new Response(new ReadableStream({
+      async pull(out) { const { done, value } = await Promise.race([reader.read(), broken]); if (turn) await gate('stream'); if (done) out.close(); else out.enqueue(value); },
+      cancel: why => reader.cancel(why),
+    }), { status: response.status, headers: response.headers });
+  };
+})()`;
+
+(async () => {
+  let p = null, helping = false;
+  // 同一句话可能有几发在等(管家读收件箱时也会引到它):放行就全放。
+  const gates = new Map(), gate = name => { if (!gates.has(name)) { let go; const open = new Promise(done => { go = done; }); gates.set(name, { open, go }); } return gates.get(name); };
+  const slowEnd = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-turn-once-hold-')), 'hold');   // 有这个文件,回合就收不完尾
+  try {
+    p = await startTwoViews({ ok, prefix: 'ruyi-turn-once-',
+      serverEnv: { RUYI_TEST_HOLD_TURN_END: slowEnd, NODE_OPTIONS: `--require ${JSON.stringify(path.join(__dirname, 'lib', 'hold-turn-end.cjs').replace(/\\/g, '/'))}` },
+      async provider(c) {
+        const asked = JSON.stringify([...c.messages].reverse().find(m => m.role === 'user')?.content || '');
+        if (/列个计划/.test(asked)) { c.text('PLAN: 1. 读文件 2. 改文件'); c.stop(); return true; }
+        if (/代理的活/.test(asked) && !/派个代理/.test(asked)) { helping = true; await gate('代理').open; c.text('代理做完了。'); c.stop(); return true; }
+        if (/派个代理/.test(asked) && c.messages.at(-1).role !== 'tool') { c.toolCall('orchestrate_agents', { task: '代理的活', agentKey: 'helper', toolTier: 'read', background: true }); return true; }
+        const word = /慢慢说 [四五十一]+|派个代理/.exec(asked)?.[0]; if (!word) return false;
+        if (word === '慢慢说 四') { c.text('开头,'); await gate('开头').open; }
+        c.text('前半句,'); await gate(word).open; c.text('后半句。'); c.stop(); return true;
+      } });
+    const { fx, a, b, at, ev, until, eventually, read, channel, bench, type, send, elsewhere, sleep } = p, q = JSON.stringify;
+    await fx.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: HOLDS }); await p.reload();
+    const zh = await ev(`fetch('/locales/zh-CN.json').then(r => r.json())`);
+    const hold = name => ev(`window.__hold(${q(name)})`), go = name => ev(`window.__go(${q(name)})`), held = name => until(`window.__waiting(${q(name)}) || null`, 1500);   // 机器忙时推送会晚到好几秒
+    const mode = (thread, permissionMode) => eventually(async () => (await fx.request('PATCH', '/api/sessions/' + thread.id, { permissionMode, confirm: true }))?.json?.ok);   // 机器忙时偶尔有一发没有回音:这几样都可以再来一遍
+    const says = async (words, seen) => { await type(at.bench, words); await send(at.bench); return until(`document.querySelector('#messages .message:last-child')?.textContent.includes(${q(seen)}) ? 1 : null`); };
+    const repaint = async () => { await ev(`(window.dispatchEvent(new CustomEvent('i18n:change', { detail: { changed: true } })), true)`); await sleep(200); };   // 整份重画:换语言、改名都走到这里
+    const asks = thread => eventually(async () => ((await fx.request('GET', '/api/interventions?sessionId=' + thread.id))?.json?.pending || []).length);
+    const stopElsewhere = thread => eventually(async () => { const { execution } = await read(thread.id); return (await fx.request('POST', '/api/stop', { sessionId: thread.id, expectedExecution: execution }))?.json?.ok; });
+    const idle = () => until(`window.state.streaming ? null : 1`);
+    // 最后一句用户的话下面画了什么。cards:计划卡 / 提问卡 / 权限卡;answers:回答的份数;stored:画的是存下来的那份。
+    const shown = () => ev(`(() => {
+      const rows = [...document.querySelectorAll('#messages .message')], last = rows.findLastIndex(n => n.classList.contains('user')), after = rows.slice(last + 1);
+      const cards = after.flatMap(n => [...n.querySelectorAll('.plan-card, .narrative-question, .narrative-permission')]);
+      return { cards: cards.length, answers: after.filter(n => n.classList.contains('assistant')).length, stored: Boolean(after.at(-1)?.dataset.messageKey),
+        expired: cards.map(n => n.classList.contains('plan-expired')), words: cards.map(n => (n.querySelector('.plan-card-result, .narrative-state-pill') || n).textContent),
+        buttons: cards.flatMap(n => [...n.querySelectorAll('button')]).filter(n => !n.disabled).length, has: window.state.currentSession.messages.at(-1)?.role === 'assistant' };
+    })()`);
+    const once = now => now.cards === 1 && now.answers === 1 && now.buttons === 0;
+    const storedLast = `document.querySelector('#messages .message:last-child')?.dataset.messageKey && window.state.currentSession.messages.at(-1)?.role === 'assistant' ? 1 : null`;
+    // 从此刻起一直盯着:多出来一份、又变回「在跑」,哪怕只有一瞬也算。
+    const watch = () => ev(`(() => { const host = document.getElementById('messages'); window.__watch?.disconnect(); window.__most = 0; window.__ran = false;
+      const look = () => { window.__most = Math.max(window.__most, host.querySelectorAll('.message.assistant').length); window.__ran ||= window.state.streaming === true; };
+      look(); window.__watch = new MutationObserver(look); window.__watch.observe(document.body, { childList: true, subtree: true, attributes: true }); return true; })()`);
+    const seen = () => ev(`({ most: window.__most, ran: window.__ran })`), answersOf = async thread => (await read(thread.id)).session.messages.filter(m => m.role === 'assistant').length;
+    const planWaits = `document.querySelectorAll('#messages .message:last-child .plan-card-foot button').length === 3 && /等你拍板/.test(document.getElementById('turnActivityBar')?.textContent || '') ? 1 : null`;
+
+    /* ── D1 停止自己起的,服务端收尾慢 ── */
+    await mode(a, 'plan'); await bench(a); await type(at.bench, '列个计划'); await send(at.bench); ok(Boolean(await until(planWaits)), 'D1a 计划在等批准');
+    fs.writeFileSync(slowEnd, ''); await hold('read'); await ev('(window.__asked = 0, true)'); await send(at.bench); await idle(); await watch();
+    const askedAgain = await until('window.__asked || null'); await sleep(300);   // 停下以后去问过了:服务端还在收尾
+    let now = await shown(); ok(askedAgain && once(now) && now.expired[0], `D1b 还没收完尾:一张,写着失效(got ${q([askedAgain, now])})`);
+    ok(await ev(`document.getElementById('sendBtn').textContent`).then(text => text.includes(zh['chat.send'].replace(/[^\u4e00-\u9fff]/g, ''))), 'D1c 按钮停在「发送」,没有又变回「停止」');
+    await repaint(); now = await shown(); ok(once(now) && now.expired[0], `D1d 这时候整份重画(换语言、改名)也还在(got ${q(now)})`);
+    fs.rmSync(slowEnd); await channel(a.id, 'turn'); await go('read'); await until(storedLast); await sleep(300); now = await shown();
+    ok(once(now) && now.stored && now.has && q(await seen()) === q({ most: await answersOf(a), ran: false }), `D1e 收完了:存下来的那一张,中间没有多过,也没有又「在跑」(got ${q([now, await seen(), await answersOf(a)])})`);
+
+    /* ── D2 按停止,「作废」先到 ── */
+    for (const [name, slow] of [['流先读完', false], ['回执先到', true]]) {
+    await type(at.bench, '列个计划'); await send(at.bench); await until(planWaits); if (slow) fs.writeFileSync(slowEnd, '');
+    await hold('stop'); await send(at.bench); await held('stop'); await until(`document.querySelector('#messages .message:last-child .plan-card.decided') ? 1 : null`); now = await shown();
+    ok(once(now) && now.expired[0] && now.words[0].startsWith(zh['plan.result.expired']), `D2a ${name}:停止的回执还没到,卡上已经写着失效,按不动(got ${q(now)})`);
+    ok(await ev(`document.getElementById('composerHint').textContent`) === '', 'D2b 「等你批准计划」的提示收掉了');
+    if (!slow) await idle(); await go('stop'); await idle(); fs.rmSync(slowEnd, { force: true }); await channel(a.id, 'turn'); await until(storedLast); now = await shown();
+    ok(once(now) && now.stored && now.has, `D2c ${name}:停完以后一张,是存下来的那份(got ${q(now)})`);
+    }
+
+    /* ── D3 停下以后第一次去问,它已经完了 ── */
+    await mode(a, 'default');
+    for (const [name, words] of [['提问', '问我 一下'], ['权限', '要批准 这个']]) {
+      await type(at.bench, words); await send(at.bench); await asks(a); await until(`document.querySelector('#messages .message:last-child .narrative-state-pill.state-pending') ? 1 : null`); await p.closeDialogs();
+      ok(Boolean(await until(`document.getElementById('promptDock')?.hidden === false ? 1 : null`)), `T3 ${name}:收进了右下角`);
+      await hold('live'); await ev(`document.getElementById('sendBtn').click(), true`); await idle(); await channel(a.id, 'turn'); now = await shown();
+      ok(once(now) && await ev(`document.getElementById('promptDock')?.hidden !== false`), `D3a ${name}:停下就作废,没有按钮,右下角也不再摆着(got ${q(now)})`);
+      await go('live'); await until(storedLast); now = await shown(); ok(once(now) && now.stored && now.has, `D3b ${name}:换上了存下来的那份(got ${q(now)})`);
+    }
+    // 停下以后马上说下一句,那一声还没问到:下一回合说完了,整份重画也各是各的。
+    await type(at.bench, '问我 三'); await send(at.bench); await asks(a); await until(`document.querySelector('#messages .message:last-child .narrative-state-pill.state-pending') ? 1 : null`); await p.closeDialogs();
+    await hold('live'); await ev(`document.getElementById('sendBtn').click(), true`); await idle(); await channel(a.id, 'turn'); await type(at.bench, '随便说一句'); await send(at.bench);
+    await until(`document.querySelector('#messages .message:last-child')?.textContent.includes('记下了。') ? 1 : null`); await idle(); await channel(a.id, 'turn');
+    const drawn = await ev(`[...document.querySelectorAll('#messages .message.assistant')].every(n => n.dataset.messageKey)`); await repaint(); now = await shown();
+    ok(drawn && now.answers === 1 && now.stored && now.cards === 0 && await ev(`document.querySelectorAll('#messages .message.assistant').length`) === await answersOf(a), `D3c 接着说的那一句有它自己的回答,前面的也都在(got ${q([drawn, now, await answersOf(a)])})`); await go('live');
+
+    /* ── D4 / D5 读到线程时,回答已经在里面 ── */
+    for (const [name, words, permission] of [['计划', '列个计划', 'plan'], ['提问', '问我 一下', 'default'], ['权限', '要批准 这个', 'default']]) {
+      await mode(b, permission);
+      for (const [step, told] of name === '计划' ? [['D4', false], ['D5', true]] : [['D4', false]]) {
+        await bench(b); await idle(); await hold('read'); await elsewhere(b, words); const caught = await held('read');   // 逐字看已经接上,正要读线程
+        if (!told) await hold('live');
+        await asks(b); await stopElsewhere(b); await channel(b.id, 'turn');
+        const known = `window.state.currentSession.turnSeq === ${(await read(b.id)).session.turnSeq} || null`, drawnStored = `(${known}) && (${storedLast})`;   // 页面读到了这一回合 / 画的就是它的那份
+        if (told) await until(drawnStored, 1500);
+        const answers = await answersOf(b);
+        await watch(); await go('read'); await until(known, 1500); await sleep(500); await idle(); now = await shown();
+        ok(caught && once(now) && (await seen()).most === answers, `${step} ${name}${told ? '(页面已经知道它完了)' : ''}:一份(got ${q([now, await seen(), answers])})`);
+        if (!told) await go('live');
+        await until(drawnStored, 1500); await sleep(300); now = await shown();
+        ok(once(now) && now.stored && now.has && (await seen()).most === answers, `${step}b ${name}:最后留下的是存下来的那份(got ${q([now, await seen()])})`);
+        await p.closeDialogs();
+      }
+    }
+
+    /* ── D6 在途的一发读先说「完了」 ── */
+    await mode(b, 'default'); await bench(b); await idle(); await hold('read'); await elsewhere(b, '慢慢说 四'); await held('read'); await hold('live');
+    await sleep(700); gate('开头').go();   // 它又说了几个字:页面去问一声(两次推送之间至少隔 500 毫秒,挨得太近的那一次不发)
+    ok(Boolean(await held('live')), 'D6a 前提:有一发读在路上');
+    await go('read'); await until(`document.getElementById('messages').textContent.includes('前半句') && window.state.streaming ? 1 : null`);
+    await hold('stream'); gate('慢慢说 四').go(); await channel(b.id, 'turn'); await go('live'); await sleep(500);
+    ok(await ev('window.state.streaming === true'), 'D6b 流还没完:它还算在跑');
+    await go('stream'); await idle(); await until(`document.getElementById('messages').textContent.includes('后半句') && ${storedLast} || null`, 1500); now = await shown();
+    ok(now.answers === 1 && now.stored && now.has && await ev(`document.getElementById('messages').textContent.split('后半句').length`) === 2, `D6c 流完了:换上存好的那份,手上的线程里也有它(got ${q(now)})`);
+
+    /* ── D7 自己起的,换走再回来 ── */
+    await mode(a, 'default'); await bench(a); await idle(); await type(at.bench, '慢慢说 五'); await send(at.bench); await until(`document.getElementById('messages').textContent.includes('前半句') ? 1 : null`);
+    const before = await answersOf(a);
+    await hold('stream'); gate('慢慢说 五').go(); await channel(a.id, 'turn'); await bench(b); await bench(a); await until(`document.getElementById('messages').textContent.includes('前半句') ? 1 : null`); now = await shown();
+    const rows = () => ev(`document.querySelectorAll('#messages .message.assistant').length`);
+    ok(now.answers === 1 && await rows() === before + 1, `D7a 流还没断就换回来:一份,前面的回答都在(got ${q([now, await rows(), before])})`);
+    await go('stream'); await idle(); await until(`document.getElementById('messages').textContent.includes('后半句') ? 1 : null`); now = await shown();
+    ok(now.answers === 1 && now.has && await rows() === before + 1 && await ev(`document.getElementById('messages').textContent.split('后半句').length`) === 2, `D7b 完了以后还是一份,整段都在(got ${q([now, await rows()])})`);
+
+    /* ── D8 管家右栏 ── */
+    await mode(b, 'plan'); await p.column(b); await ev(`document.getElementById('stewardPageTabProcess').click(), true`); await elsewhere(b, '列个计划');
+    ok(Boolean(await until(`document.querySelector('.thread-live')?.textContent.includes('PLAN: 1.') ? 1 : null`)), 'D8a 右栏跟着它说的话');
+    const plans = `document.querySelectorAll('#stewardProcessList .plan-card').length`, was = await ev(plans);
+    await asks(b); await hold('stream'); await stopElsewhere(b); await channel(b.id, 'turn'); await until(`${plans} > ${was} ? 1 : null`); await sleep(600);
+    const column = await ev(`({ live: document.querySelector('.thread-live')?.textContent || '', head: document.getElementById('stewardDrawerLastSayHead').textContent, cards: ${plans} })`);
+    ok(column.cards === was + 1 && column.live === '' && column.head === zh['stewardShell.drawer.lastSay'], `D8b 计划卡已经在上面,下面不再摆一遍「它正在说」(got ${q(column)})`);
+    await go('stream'); await sleep(500); ok(await ev(plans) === was + 1 && await ev(`document.querySelector('.thread-live') === null`), 'D8c 流断了以后也一样');
+
+    /* ── D9 停下时后台代理还在干活 ── */
+    await mode(a, 'auto'); await bench(a); await idle(); ok(Boolean(await says('派个代理', '前半句')) && Boolean(await eventually(() => helping)), 'D9a 前提:它派了代理,自己说到一半');
+    await ev(`document.getElementById('sendBtn').click(), true`); await idle(); ok(Boolean(await eventually(async () => { const s = await read(a.id); return s.execution === null && s.resumable?.live === true; })), 'D9b 回合停下了,代理还在干活');
+    ok(Boolean(await until(storedLast)) && (now = await shown()).answers === 1, `D9c 不等代理,换上了存下来的那份(got ${q(await shown())})`); await repaint(); now = await shown(); ok(now.answers === 1 && now.stored, `D9d 重画也在(got ${q(now)})`); gate('代理').go();
+
+    /* ── D10 网断了 ── */
+    const offline = on => ev(`window.__offline(${on})`);
+    await mode(b, 'default'); await bench(b); await idle(); ok(Boolean(await says('慢慢说 十', '前半句')), 'D10a 前提:它说到一半');
+    await offline(true); await idle(); ok(await until(`document.querySelector('#messages .message:last-child .msg-error') ? 1 : null`), 'D10b 流断了,屏上说了');
+    const last = () => ev(`document.querySelector('#messages .message:last-child')?.textContent || ''`), said = text => ev(`[...document.querySelectorAll('#messages .message.user')].filter(n => n.textContent.includes(${q(text)})).length`);
+    await type(at.bench, '离线时的一句'); await send(at.bench); ok(Boolean(await until('window.__refused || null')), 'D10c 前提:又说的一句没发出去'); await idle(); await repaint();
+    ok((await last()).includes('前半句,') && await said('慢慢说 十') === 1, `D10d 断着的时候重画:问的那句和说了一半的回答都在(got ${q([await last(), await said('慢慢说 十')])})`);
+    gate('慢慢说 十').go(); await channel(b.id, 'turn'); await offline(false); await until(`document.querySelector('#messages .message:last-child')?.textContent.includes('前半句,后半句。') ? 1 : null`, 500); await idle(); await repaint(); now = await shown();
+    ok(now.answers === 1 && now.stored && (await last()).includes('前半句,后半句。') && await said('慢慢说 十') === 1, `D10e 网回来以后:说完的那一份(got ${q([now, await last()])})`); await type(at.bench, '');
+
+    /* ── D11 服务没了又回来 ── */
+    // 一条管家不管的线程:乙那条断在半路,管家回来会自己接着做,测试的话就插进了它那一回合。
+    const c = { title: '第三条', cwd: a.cwd }; c.id = (await fx.request('POST', '/api/sessions', { title: c.title, cwd: c.cwd })).json?.session?.id; await bench(c); await idle();
+    ok(Boolean(await says('慢慢说 十一', '前半句')), 'D11a 前提:它说到一半');
+    await ev('(window.__events = 0, true)'); ok(await fx.restart() && Boolean(await until(`window.state.currentSession.messages.at(-1)?.role === 'user' ? 1 : null`, 1500)), 'D11b 服务没了又回来,页面重读过线程:里面没有回答'); await sleep(500); now = await shown();
+    const half = `document.querySelector('#messages .message:last-child')?.textContent.includes('前半句') === true`;
+    ok(now.answers === 1 && await ev(half), `D11c 说了一半的那张还在(got ${q(now)})`); await repaint(); now = await shown(); ok(now.answers === 1 && await ev(half), `D11d 重画也在(got ${q(now)})`);
+    await until('window.__events || null', 1500); await sleep(300);   // 推送又接上了,别处起的回合才看得见
+    await elsewhere(c, '慢慢说 五五'); ok(Boolean(await until(`${half} && window.state.streaming ? 1 : null`, 750)), 'D11e 前提:别处起的,跟着看到一半');
+    const asked = (await read(c.id)).session.turnSeq; ok(await fx.restart() && Boolean(await until(`window.state.currentSession.turnSeq === ${asked} && !window.state.streaming ? 1 : null`, 1500)), 'D11f 服务又没了,又回来'); await sleep(1000); await repaint(); now = await shown();
+    ok(now.answers === 1 && await ev(half), `D11g 跟着看的那张也一样留着(got ${q(now)})`);
+    ok(fx.exceptions.length === 0, `D12 页面没有报错(got ${q(fx.exceptions).slice(0, 400)})`);
+  } catch (error) { ok(false, 'fixture failure: ' + (error.stack || error)); }
+  finally { for (const g of gates.values()) g.go(); if (p) await p.close(); fs.rmSync(path.dirname(slowEnd), { recursive: true, force: true }); }
+  runner.done({ exit: true });
+})();

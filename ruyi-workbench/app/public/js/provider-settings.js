@@ -4,7 +4,6 @@
 import { state } from './state.js';
 import { downloadPrivacyExport } from './privacy-export.js';
 import { mountPrivacySettings, renderPrivacyIndicators as renderSavedPrivacyIndicators } from './privacy-settings.js';
-import { mountWorkDataSettings } from './work-data-settings.js';
 import { mountDataBackupSettings } from './data-backup-settings.js';
 import { bindModelSelect, providerModels, agentModels, publishProviderModels, publishAgentModels, refreshModelSelects } from './model-catalog.js';
 import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分配」每一行服务商下拉的唯一选项构建器
@@ -869,7 +868,7 @@ function fillWaitSelect(id, choices, current) {
 
 /* 第61波：Agent 角色设置与子代理偏好选择已拆入 ./js/agent-roles.js。 */
 function fillSettings() {
-  mountDataBackupSettings(); mountWorkDataSettings(); // 3.2：备份与恢复；旧面板只在数据仍加密时由前者放出来
+  mountDataBackupSettings(); // 3.2：备份与恢复
   mountPrivacySettings({ onSaved: () => refreshStatus() });
   renderPrivacyIndicators(() => {
     $('openSettingsBtn')?.click();

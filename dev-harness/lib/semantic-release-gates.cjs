@@ -27,7 +27,7 @@ function sr2Accepted(value) {
   };
   const q = value?.quality, p = value?.performance;
   return value?.schema === 1 && value?.kind === 'semantic-sr2-acceptance'
-    && value.realModel === true && value.encryptedSource === true
+    && value.realModel === true
     && value.frozenBeforeEvaluation === true
     && /^[a-f0-9]{64}$/.test(value.fixtureSha256 || '')
     && Number.isInteger(q?.noAnswerCount) && q.noAnswerCount >= 40
@@ -46,6 +46,8 @@ function sr2Accepted(value) {
 }
 // Confidentiality includes the reference carrier, not only the visible snippet.
 // The evidence must cover real gateway/transport paths and durable key semantics.
+// portableRestore: until 3.2 the two restore runs of semantic/sr6-privacy-qualification.cjs. Since 3.3 its run "vault" (the key under another protector and
+// in another folder, a reference opened by a new process) together with data-backup-locks.e2e.js (the whole way through a backup with a password).
 function sr6Accepted(value) {
   const checks = value?.checks;
   return value?.schema === 1 && value?.kind === 'semantic-sr6-acceptance'
@@ -179,7 +181,8 @@ function check(root, { force = false } = {}) {
   const final = version === '3.1.0' || version === '3.2.0' || version === '3.2.1';
   if (groups) {
     if (data.releaseException) errors.push('there is no exception from 3.3.0 on');
-    const notes = item => notesNameTheLimit(item) && /SR2-groups/.test(fs.readFileSync(path.join(root, item.path), 'utf8'));
+    // SR2 for itself: "SR2-groups" holds the same three characters and says nothing about the old measure.
+    const notes = item => { if (!notesNameTheLimit(item)) return false; const text = fs.readFileSync(path.join(root, item.path), 'utf8'); return /SR2(?![\w-])/.test(text) && /SR2-groups/.test(text); };
     errors.push(...candidateErrors(data, { version, source: verify(source) ? source : null, readReceipt, notes }), ...groupErrors(data, { root, source: verify(source) ? source : null, verify, readReceipt }));
   } else if (data.releaseException) {
     const receipt = readReceipt(data.releaseException);

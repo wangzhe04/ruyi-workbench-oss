@@ -60,14 +60,14 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
     function assertAuthorized(sid,token,access){return authorizedInScope(sid,current(token),access);}
     function authorizedEpoch(sid,token,access) {if(!assertAuthorized(sid,token,access))return null;return current(token).sources.get(sid).epoch;}
     function authorizedEmpty(sid,token,access) {return assertAuthorized(sid,token,access)&&current(token).sources.get(sid).head.messageCount===0;}
-    async function final(cap,completeAttachmentCheck=true) {
+    async function final(cap) {
       cap.assert();await cap.grant.revalidate();cap.assert();
       // 披露前的权威复核对本 scope 授权过的【每一条】来源重读 epoch:元数据(标题、相关线程、存在与否)可以不经
       // disclose 就进到输出(13k 的 relatedThreads 取自 metadata()),所以不能只复核 cap.disclosed(2C 复审阻塞 1)。
       // 2F:仍是每条来源一次完整的 source.epoch(会话头+正文的归属核对与重读),只是改成有界滑动窗口并发。
       const sources=[...cap.sources],checked=await settledPool(sources,async([sid,row])=>{if(await source.epoch(sid)!==row.epoch)throw fail('source_changed');cap.assert();});
       const failed=checked.find(row=>row.status==='rejected');if(failed)throw failed.reason;if(checked.length!==sources.length)throw fail('source_changed');
-      for(const check of cap.attachmentChecks)if(!await check(completeAttachmentCheck))throw fail('source_changed');
+      for(const check of cap.attachmentChecks)if(!await check())throw fail('source_changed');
       cap.assert();for(const guard of cap.disclosures)guard();
     }
     const strings=(value,fn)=>typeof value==='string'?fn(value):Array.isArray(value)?value.map(row=>strings(row,fn)):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([key,row])=>[key,strings(row,fn)])):value;
@@ -213,7 +213,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         const results=[];for(const item of listed){const row=rows.get(item.id)?.row||await headRow(item.id,'words');if(row)results.push(row);else literal.delete(item.id);}
         if(!quick&&literal.size<10)for(const id of part){if(some.length>=10)break;if(heads.get(id).some&&!literal.has(id)&&!some.some(row=>row.id===id)){const row=await headRow(id,'some');if(row)some.push(row);}}
         let changed=0,indexState=null;if(found){indexState=index.mutationState();changed=(await index.revalidate(found,token,{check,timeout})).changed;}
-        await final(cap,false);   // proved: from here on it goes out, even if that took a little longer
+        await final(cap);   // proved: from here on it goes out, even if that took a little longer
         if(indexState){const now=index.mutationState();if(indexState.active||now.active||now.serial!==indexState.serial)changed=Math.max(1,changed);}
         if(changed)return handoff({ok:true,query:q,results:[],indexed:Math.max(0,(coverage.indexedSessions||0)-changed),coverage:{...coverage,phase:'pending',pendingSessions:Math.max(coverage.pendingSessions||0,changed),complete:false},partial:true,reason:'index_changed',scope:{...scope(enabled),fullText:false}});
         if(indexState&&!cap.indexState)cap.indexState=indexState;
@@ -248,7 +248,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         cap.headEvidence.set(row.sid,new Set([row.field]));
         const safe=await publicMetadata(row.sid),text=new Map(headFields(safe)).get(row.field);if(text)results.push({...safe,...(safe.brief?{briefTitle:safe.brief.title,briefGist:safe.brief.gist}:{}),snippet:host.redact(text),reference:null,match:'related',near});
       }
-      await final(cap,false);check();
+      await final(cap);check();
       return {...none,results,state:found.state,...(found.count?{count:found.count}:{})};
     }
     async function related(query,limit,options={}) {

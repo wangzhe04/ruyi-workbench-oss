@@ -165,7 +165,7 @@ async function pretenderSessionSourceStamp(sessionId) {
     for (const file of files) {
       const metadata = {};
       try { await readAgentRunSnapshot(sid, file.slice(0, -5), metadata); }
-      catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; /* Legacy IO/shape remains skippable. */ }
+      catch (error) { if (String(error && error.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; /* Legacy IO/shape remains skippable, and so is one sealed snapshot in plain data. */ }
       if (metadata.authStamp) authStamp = metadata.authStamp;
     }
     pretenderRunSourceAuth.set(sid, { sourceStamp, authStamp });
@@ -278,8 +278,9 @@ async function buildPretenderSessionSlice(sessionId, sourceStamp, usage, recentI
   // M3-2c: 唯一解密读口。逐会话隔离 —— 单个坏头不能把整次索引重建打 reject;孤儿会话(无头文件)用
   // readSessionHeadText 直接拿 ENOENT,不走 resilient 那 80ms 退避。
   let head = null;
-  try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; head = null; }
-  let ivMeta = await readInterventionsWithMeta(sid);
+  try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (String(error?.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; head = null; }   // 3.3:明文数据里的一个密文头只让这一条没有卡片
+  // 决定记录里有密文行:这一条标成「记录不完整」(degraded,也就不会去压实它),其余会话照常。
+  let ivMeta = await readInterventionsWithMeta(sid).catch(async error => { if (await sealedFileOnly(error)) return { interventions: [], rowCount: 0, corruptLines: 1, degraded: true, bytes: 0 }; throw error; });
   if ((!head || !head.id) && ivMeta.bytes === 0) return null;
   // External/legacy journals also get bounded maintenance on a rebuild. Never compact degraded authority.
   if (!ivMeta.degraded && interventionJournalWorthCompacting(ivMeta)) {   // 判据与 02 自己的周期压实同一个(修前这里也是 ×3,永不触发)
@@ -392,7 +393,12 @@ async function readPretenderIndexDisk() {
   try {
     const value = safeJsonParse(await pretenderIndexStore(stamp => { pretenderIndexRuntime.workDataAuthRequired = true; pretenderIndexRuntime.workDataAuthStamp = stamp; }).read(), null);
     return validatePretenderIndex(value) ? value : null;
-  } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return null; }
+  } catch (error) {
+    if (!String(error?.code || '').startsWith('work_data')) return null;
+    if (!await sealedFileOnly(error)) throw error;
+    await fsp.unlink(pretenderIndexPath()).catch(() => {});   // 明文数据里的密文缓存读不开、写侧又不许盖掉密文:删掉重建(同 02 readSessionIndex)
+    return null;
+  }
 }
 
 function sameSourceMap(a, b) {

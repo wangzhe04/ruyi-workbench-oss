@@ -15,7 +15,7 @@ const source = fs.readFileSync(path.join(appRoot, 'app/src/13be-media-image-host
 const startupHashes = vm.runInNewContext(constBlock(source, 'localPythonStartupHashes') + '\nlocalPythonStartupHashes;');
 const site = 'python_embed/Lib/site-packages';
 
-function fixture(t, afterInput = () => {}, verifyMediaArtifacts = async () => {}) {
+function fixture(t, afterInput = () => {}, verifyMediaArtifacts = async () => {}, { closes = true, later = setTimeout } = {}) {
   const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'ruyi-python-startup-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const runtime = path.join(root, 'mcp/ai-computer-control');
@@ -34,13 +34,15 @@ function fixture(t, afterInput = () => {}, verifyMediaArtifacts = async () => {}
 
   const spawns = [], hooks = {};
   const spawn = (file, argv, options) => {
-    spawns.push({ file, argv, options });
     const child = new EventEmitter();
+    spawns.push({ file, argv, options, child });
     child.stdin = new EventEmitter();
     child.stdout = new EventEmitter();
+    child.stdin.destroy = () => {};
     child.stdin.end = (bytes, callback) => queueMicrotask(() => {
       assert.equal(bytes.toString(), 'synthetic input');
       callback();
+      if (!closes) return;
       afterInput(write);
       child.stdout.emit('data', Buffer.from('{"ok":true}'));
       child.emit('close', 0);
@@ -60,7 +62,7 @@ function fixture(t, afterInput = () => {}, verifyMediaArtifacts = async () => {}
     },
   });
   vm.runInNewContext(source, {
-    fs, path, crypto: { createHash: hash, randomBytes: crypto.randomBytes }, Buffer, AbortSignal, TextDecoder, setTimeout, clearTimeout,
+    fs, path, crypto: { createHash: hash, randomBytes: crypto.randomBytes }, Buffer, AbortSignal, TextDecoder, setTimeout: later, clearTimeout,
     require: load, process: { platform: 'win32', env: {} }, externalRoot: () => root,
     PrivacyGateway: { setHost() {} }, MediaImageService: { create: () => ({}) }, WorkDataMaintenanceHooks: {},
     MediaInspection: { videoFrames() { throw Error('unexpected video sampling'); } },
@@ -71,7 +73,7 @@ function fixture(t, afterInput = () => {}, verifyMediaArtifacts = async () => {}
       OPENCV_FFMPEG_CAPTURE_OPTIONS: 'protocol_whitelist;ruyi-no-external-io|format_whitelist;matroska,webm|input_format;matroska|max_pixels;8294400',
     },
   });
-  return { executable, spawns, write, run };
+  return { executable, spawns, write, run, hooks };
 }
 
 test('cold inventory gets a bounded budget on both checks, separate from decoding', async t => {
@@ -133,5 +135,23 @@ for (const relative of [
 test('a new startup hook observed after worker close invalidates its result', async t => {
   const f = fixture(t, write => write(`${site}/added.pth`));
   await assert.rejects(f.run(), { code: 'privacy.image_runtime_unavailable' });
+  assert.equal(f.spawns.length, 1);
+});
+
+// Closing the window and every pause ask this: a helper that may still run must never be reported as gone.
+test('a local helper counts as running until it has closed, and one that never closes stays in the way', async t => {
+  const clean = fixture(t);
+  assert.equal(clean.hooks.helperMayStillRun(), false);
+  const running = clean.run();
+  assert.equal(clean.hooks.helperMayStillRun(), true, 'already while its files are checked');
+  await running;
+  assert.equal(clean.hooks.helperMayStillRun(), false);
+
+  const f = fixture(t, undefined, undefined, { closes: false, later: (work, ms) => setTimeout(work, Math.min(ms, 20)) });
+  await assert.rejects(f.run(), { code: 'privacy.image_worker_timeout' });
+  assert.equal(f.hooks.helperMayStillRun(), true);
+  f.spawns[0].child.emit('close', 0);
+  assert.equal(f.hooks.helperMayStillRun(), true, 'a late close does not take it back');
+  await assert.rejects(f.run(), { code: 'privacy.image_worker_busy' });
   assert.equal(f.spawns.length, 1);
 });

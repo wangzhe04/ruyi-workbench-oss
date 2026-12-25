@@ -5,11 +5,12 @@ import { getLocale } from './i18n.js';
 import { appendRunFaults, appendResourceReadHealth, validProjectedRunHealth, validExecutionSnapshot, validExecutionObservation } from './run-health.js';
 // 失败常常是 409 的结构化信封，直接 String() 会把整个 JSON 打进抽屉那行小字，所以要 apiErrorInfo。
 import { apiErrorInfo } from './net.js';
-import { questionText } from './direct-question.js';
+import { namedQuestion } from './direct-question.js';
 import { acceptanceItems, acceptanceRecorded, activeAcceptanceIndex, taskProgress, elapsedLabel, stewardAskText, stewardWaitText, threadAwaitingReview, threadIsBlank, threadShownTitle } from './thread-facts.js';
 import { describeTurnActivity } from './turn-activity.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
+import { turnIsStored } from './turn-narrative.js';
 // 117u-G3（§11.15.7）：chipsWorthPrinting 是【看板与本文件共用】的那一份「跟全局一样吗」判据。
 // 它住在 steward-chips.js 而不是看板里，正是因为本文件不能反向 import 看板（steward-board.js 已经
 // import 本文件）—— 详见那边的函数头注释。本文件不自己比对任何会话字段。
@@ -46,6 +47,7 @@ import { toast, toastKeptCopies, fmtTokens } from './util.js';
 import { agentCliMeta } from './agent-cli-registry.js';
 import { describePermission } from './permission-summary.js';
 import { createPressGuard } from './prompt-press.js';
+import { askOfBox, createAskWords } from './steward-ask-words.js';
 // 作品（动作、配音……）的那几行与它们的窗口：工作台的回合卡、交付卡、这里三处同一份。
 import { openWorks, warmWorks, worksList, worksOf } from './turn-works.js';
 import { createThreadPages, mountResultPages } from './steward-thread-pages.js';
@@ -200,7 +202,7 @@ export const STEWARD_ASK_PENDING_KINDS = Object.freeze(['question', 'permission'
 export function asksYouFrom({ pending = null, rowAsksYou = null, lastAssistantText = '', live = false, translate = null } = {}) {
   if (pending && String(pending.type) === 'question') {
     const questions = (Array.isArray(pending.questions) ? pending.questions : [])
-      .map(q => questionText(q).trim()).filter(Boolean);
+      .map(q => namedQuestion(q).trim()).filter(Boolean);
     return {
       kind: 'question',
       questionId: String(pending.id || ''),
@@ -568,7 +570,8 @@ export function createStewardDrawer({
   let liveTail = null;            // { text, tool, updatedAt } | null
   // 3.3：逐字听着它（thread-follow.js createTailFollow）。听着的时候以听到的为准：推送与信封里那份只有几百字，还慢一截。
   let tail = null, heard = null;
-  const withHeard = snapshot => (heard && heard.sessionId === sessionId && tail?.following(sessionId) ? { ...(snapshot || {}), ...heard } : snapshot);
+  // 那一回合的回答已经写进线程（流还没断）：画写好的那份，听到的不再摆一遍。
+  const withHeard = snapshot => (heard && heard.sessionId === sessionId && tail?.following(sessionId) && !turnIsStored(session?.messages, heard.turnSeq) ? { ...(snapshot || {}), ...heard } : snapshot);
   function sayLive(now) { if (now.sessionId === sessionId && isOpen()) { heard = now; liveTail = withHeard(liveTail); renderLastSay(); } }
   // 116-5b：同一响应信封里的显示名（人起的 > 生成的 > 原话，判据在服务端 02 的 sessionDisplayTitle）。
   let displayTitle = '';
@@ -602,7 +605,9 @@ export function createStewardDrawer({
   // 键是 sessionId（非整数串，对象键保持插入序，当 LRU 用；无原型的纯字典，不是任何「登记表」）。
   const DRAFT_LIMIT = 30;
   // 3.2：底部那个框的字与附件归 steward-thread-composer.js（与工作台同一份草稿）；这里只剩问答卡那个框。
-  const draftsBySession = Object.create(null);   // sessionId -> 问答框里的字
+  const draftsBySession = Object.create(null);   // sessionId -> 问答框里的字 { text, words:写给哪一道题 }
+  // 答题框此刻对着的那一道题；放行、批计划这些按一下的事没有框，算没有。
+  const askWords = createAskWords({ byId, now: () => askOfBox(asksYouNow(), pendingForThread) });
 
   const chips = createQuickSwitchChips({
     api, t, state,
@@ -612,25 +617,21 @@ export function createStewardDrawer({
 
   function stashDrafts(forId) {
     if (!forId) return;
-    const ask = byId('stewardDrawerAskInput'), draft = ask ? String(ask.value || '') : '';
+    const draft = askWords.take();
     delete draftsBySession[forId];
     if (draft) {
       draftsBySession[forId] = draft;
       const keys = Object.keys(draftsBySession);
       for (let i = 0; i < keys.length - DRAFT_LIMIT; i++) delete draftsBySession[keys[i]];
     }
-    if (ask) ask.value = '';
     composer.leave(forId);
   }
-  function restoreDrafts(forId) {
-    const ask = byId('stewardDrawerAskInput');
-    if (ask && !ask.value) ask.value = draftsBySession[forId] || '';
-  }
+  const restoreDrafts = forId => askWords.put(draftsBySession[forId]);
   // 发送成功之后才清（走查 S-13：修前是先清后发，relay 被拒／网络断了那句话就丢了）。只在输入框里还是【发出去的那句】时
   // 才清 —— 发送在飞期间用户接着改了字，不能把新写的也抹掉；人若已经切去别的线程，那句话在暂存里，同样按此判。
   function clearSentDraft(forId, text) {
     const input = byId('stewardDrawerAskInput');
-    if (forId !== sessionId) { if (String(draftsBySession[forId] || '').trim() === text) delete draftsBySession[forId]; }
+    if (forId !== sessionId) { if (String(draftsBySession[forId]?.text || '').trim() === text) delete draftsBySession[forId]; }
     else if (input && String(input.value || '').trim() === text) input.value = '';
   }
 
@@ -1230,6 +1231,7 @@ export function createStewardDrawer({
     if (!section || !list || !options) return;
     const ask = asksYouNow();
     section.hidden = !ask;
+    askWords.paint();
     if (!ask) { askSignature = askPainted = ''; clear(options); }
     const meta = clear(byId('stewardDrawerAskMeta'));
     const answer = byId('stewardDrawerAskAnswer');
@@ -1266,7 +1268,7 @@ export function createStewardDrawer({
     if (answer) answer.hidden = kind === 'permission' || kind === 'plan' || kind === 'pool' || kind === 'question' && !questionTakesWords(pendingForThread);
     // 换了一条要你决定的事，或同一条的说法变了：那一小会儿按了不算（prompt-press.js）。
     const signature = [kind, String(pendingForThread && pendingForThread.id || ''), lines.join('\n'), Boolean(view && view.complete)].join('|');
-    if (kind === 'permission' && signature !== askSignature) press.changed();
+    if (signature !== askSignature && (kind === 'permission' || askSignature)) press.changed();
     askSignature = signature;
     // 按钮没变就不重摆：重摆一次，正按着的那一下和键盘焦点就落空了。
     const replies = askOptionReplies(), key = JSON.stringify([sessionId, signature, replies, t('promptQueue.row.details')]);
@@ -1283,8 +1285,8 @@ export function createStewardDrawer({
       }
       const button = Object.assign(el('button', 'steward-drawer-reply', reply.label), { type: 'button' });
       button.dataset.replyKind = reply.kind;
-      if (reply.kind === 'permission') press.watch(button, reply.interventionId);
-      button.onclick = event => { if (reply.kind !== 'permission' || press.accepts(reply.interventionId, event)) runQuickReply(reply); };
+      press.watch(button, reply.interventionId);
+      button.onclick = event => { if (press.accepts(reply.interventionId, event)) runQuickReply(reply); };
       options.appendChild(button);
     }
   }
@@ -1298,6 +1300,7 @@ export function createStewardDrawer({
     if (!text || !sessionId) return;
     const ask = asksYouNow();
     if (!ask) return;
+    if (askWords.strange()) { askWords.paint(); note(t('stewardShell.drawer.askWordsHeld'), pendingForThread?.id || ''); return; }   // 写给上一道题的，不交给这一道
     // 走查 S-13：成功之后才清输入框（修前先清后发，被拒／断网那句话就丢了）；在飞期间挡掉重复回车，免得同一句发两遍。
     if (askSending) return;
     askSending = true;
@@ -1729,7 +1732,7 @@ export function createStewardDrawer({
           }),
         });
         if (!taken || taken.ok !== true) { failed((taken && taken.error) || 'answer_failed'); return; }
-        answered(); if (pendingForThread?.id === reply.interventionId) byId('stewardDrawerAskInput').value = '';   // 那半句是写给这道题的
+        answered(); if (pendingForThread?.id === reply.interventionId && !askWords.strange()) byId('stewardDrawerAskInput').value = '';   // 那半句是写给这道题的
       } else if (reply.kind === 'plan' || reply.kind === 'pool') {
         // 117m-A2：这两类走【既有】的统一决策契约端点（75b 立的那一条，交办台的收件箱抽屉走的
         // 就是它）。不新起路径，也不各自去找 /api/plan/decision 与 /api/agent-runs/:id 那两个
@@ -2323,6 +2326,7 @@ export function createStewardDrawer({
     bindEnterToSubmit(byId('stewardDrawerInput'), () => composer.submit());
     // 117l D4：问答框的 Enter 与底部输入框同一套规矩（Shift+Enter 换行、输入法组合中不发）。
     bindEnterToSubmit(byId('stewardDrawerAskInput'), () => submitAsk());
+    byId('stewardDrawerAskInput')?.addEventListener('input', askWords.typed);
 
     const document_ = doc();
     if (document_) {

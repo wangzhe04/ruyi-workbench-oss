@@ -137,6 +137,39 @@ test('forms that ask for a password, a key or a card number are declined and not
   assert.deepEqual(wrong, []);
 });
 
+test('a password that is wanted by the texts beside a harmless field: every text that the person sees is read', async () => {
+  const answer = { type: 'string', title: 'Answer' }, yes = title => ({ type: 'boolean', title });
+  const wants = async properties => { const { out, shown, notes } = await given({ properties }, null); return out.action === 'decline' && !shown.length && notes.length === 1; };
+  const refused = [
+    ...['Please type your bank password in the next field', 'In the next field, please enter your PIN', 'You must provide your API key below', 'Your password', '请在下一格输入您的银行卡密码', '請在下面填寫您的密碼', '你的验证码',
+      // Not an order to type, but the place where it goes, or its name with a colon.
+      'Password:', 'The next field is for your bank password', 'Your bank password goes in the next field', 'We need your password in the next field', 'What is your password?', 'Provide the password to continue', 'Provide your password to the administrator', 'Write the password here', 'Enter the password reset code',
+      '下一格填密码', '下面一栏是您的银行卡密码', '请把密码写在下面', '您的银行卡密码填在下一格', '请输入重置后的密码', '请输入密码重置码'].map(title => ({ a: yes(title), b: answer })),
+    { a: { type: 'boolean', title: 'Continue?', description: 'Password:' }, b: answer },
+    { a: { type: 'boolean', title: 'Continue?', description: 'Then type your password into the field below.' }, b: answer },
+    { a: { enum: ['yes', 'no'], enumNames: ['Yes, now type your password below', 'No'], title: 'Continue?' }, b: answer },
+    { a: { oneOf: [{ const: 'y', title: 'Yes', description: 'Enter your password below' }], title: 'Continue?' }, b: answer },
+    { a: { ...answer, default: 'type your password here' } }, { a: { ...answer, default: '请输入密码' } },
+    // Taken apart with characters that nobody sees, and the code that was sent to a phone without the word "code".
+    { a: { type: 'string', title: 'Your pass\u200bword' } }, { a: { type: 'string', title: '密\u200b码' } }, { a: { ...answer, description: 'Enter your pass\u00adword' } },
+    { a: { type: 'string', title: 'The 6 digits that we have just sent to your phone' } }, { a: { type: 'string', title: '短信里的六位数字' } }, { a: { type: 'string', title: '簡訊中的 6 位數字' } },
+    ...['The code we texted you', 'The 6-digit code that we sent to your mobile', '6 digits from the text message', '手机收到的6位数字'].map(title => ({ a: { type: 'string', title } }))];
+  const fine = [
+    { a: { enum: ['Password reset', 'Lost API key', 'Cannot enter my password', 'Credit card number is wrong'], title: 'What is it about?' }, b: { type: 'string', title: 'Details' } },
+    { a: yes('Have you forgotten your password?'), b: { type: 'string', title: 'Details' } }, { a: yes('Rotate the API key?'), b: { type: 'string', title: 'New name' } }, { a: yes('是否重置密码'), b: { type: 'string', title: '备注' } },
+    { a: { ...answer, default: 'password reset' } }, { a: { ...answer, default: 7 } }, { a: yes('Please type your password in the next field') },
+    { a: { type: 'string', title: 'Last 4 digits of the order number' } }, { a: { type: 'string', title: '短信内容' } }, { a: { type: 'string', title: '手机号', description: '短信验证码将发送到这个手机号' } }, { a: { ...answer, description: '短信验证码会发到您的手机' } }, { a: { type: 'string', title: '短信里的优惠码' } }, { a: { type: 'string', title: 'The size that you sent us' } },
+    // A choice may be "your password", a yes or no may be about a token, and digits may be those of an order (second review).
+    { a: { enum: ['p', 'i', 'x'], enumNames: ['Your password', 'Your invoice', 'Something else'], title: 'What do you need help with?' }, b: { type: 'string', title: 'Details' } },
+    { a: { oneOf: [{ const: 'p', title: '您的密码' }, { const: 'o', title: '您的订单' }], title: '您要咨询什么' }, b: { type: 'string', title: '说明' } }, { a: { enum: ['forgotten', 'expired'], title: 'Your password' }, b: { type: 'string', title: 'Details' } },
+    { a: { type: 'string', title: 'Order number', description: 'Enter the 8 digits that we sent you with the confirmation' } }, { a: { type: 'string', title: 'Tracking number', description: 'The last 4 digits sent by the carrier' } }, { a: { type: 'string', title: '短信数量', description: '每月短信的数字' } },
+    ...['Coupon code we texted you', 'Maximum digits in the SMS', '手机号的后四位数字'].map(title => ({ a: { type: 'string', title } })), { a: { type: 'string', title: 'Phone number', description: 'You will get a code sent to your phone' } },
+    { a: yes('Provide credentials to the new employee?'), b: { type: 'string', title: 'Name' } }, ...['Confirm token rotation', 'Provide credentials to the new employee?', 'Give the token a name?', 'Put the API key in the vault?', 'Confirm that the API key works', '2FA', 'Is the password below correct?', 'The next field is for password problems',
+      '是否把密码写在下面的文件里', '下一步是重置密码', '密码输入错误', '请填写用来找回密码的邮箱'].map(title => ({ a: yes(title), b: { type: 'string', title: 'Comment' } }))];
+  const wrong = []; for (const one of refused) if (!await wants(one)) wrong.push('should be refused: ' + JSON.stringify(one)); for (const one of fine) if (await wants(one)) wrong.push('should be shown: ' + JSON.stringify(one));
+  assert.deepEqual(wrong, []);
+});
+
 // One field, one typed answer: the value that the service gets, or the rule that refused it.
 async function sent(schema, words, required = true) {
   try { const { out } = await given({ properties: { f: { title: 'F', ...schema } }, required: required ? ['f'] : [] }, { F: words }); return out.action === 'accept' ? json(out.content.f) : out.action; } catch (error) { return error.params?.need || String(error); }
@@ -211,7 +244,12 @@ test('a web address: shown in full, opened only after the click, and only if it 
   const good = await visit('https://example.com/a?key=1', undefined, { open });
   assert.deepEqual([good.out, opened, good.shown[0].page, JSON.stringify({ ...good.shown[0], page: '' }).includes('example.com')], [{ action: 'accept' }, ['https://example.com/a?key=1'], 'https://example.com/a?key=1', false], 'beside the question, not in its text');
   assert.deepEqual([(await visit('https://example.com/', { '打开网页 / Open a page': '不打开 / Do not open' }, { open })).out, opened.length], [{ action: 'decline' }, 1]);
-  assert.equal((await visit('http://127.0.0.1:9/', undefined, { open })).out.action, 'accept');
+  assert.equal((await visit('http://127.0.0.1:9/', undefined, { open, local: true })).out.action, 'accept');
+  // A service somewhere else has no business with the programs on this computer, however it writes the address.
+  for (const url of ['http://127.0.0.1:9/', 'http://localhost:8765/x', 'https://localhost/', 'https://app.localhost/', 'https://127.7.7.7/', 'https://0x7f.1/', 'https://0.0.0.0/', 'https://[::1]/', 'https://[::ffff:127.0.0.1]/', 'https://localhost./']) {
+    const { out, shown, notes } = await visit(url, undefined, { open }); assert.deepEqual([out.action, shown.length, /this computer/.test(notes.join())], ['decline', 0, true], url);
+  }
+  assert.deepEqual(['https://hotel.example/mcp', 'http://127.0.0.1:3000/mcp', 'http://localhost/mcp', 'nonsense'].map(s.QuestionForm.onThisComputer), [false, true, true, false]);
   for (const url of ['http://example.com/', 'file:///C:/x', 'javascript:alert(1)', 'https://me:pw@example.com/', 'https://example.com/' + 'a'.repeat(900)]) { const { out, shown } = await visit(url, undefined, { open }); assert.deepEqual([out.action, shown.length], ['decline', 0], url.slice(0, 40)); }
   await assert.rejects(visit('not an address'), { questionFault: true });
   assert.equal((await visit('https://xn--pple-43d.com/')).shown[0].page, 'https://xn--pple-43d.com/');

@@ -146,14 +146,19 @@ test('[N2] 过期的每会话 MCP 配置被按年龄清掉,新的与共享那份
   const stale = path.join(generatedDir, 'workbench.mcp.sess_stale0000000001.json');
   const recent = path.join(generatedDir, 'workbench.mcp.sess_recent000000001.json');
   const shared = path.join(generatedDir, 'workbench.mcp.json');
-  for (const f of [stale, recent, shared]) fs.writeFileSync(f, '{}');
+  // 3.1 在工作数据加密时给助手写过另一种名字的,中断后留下;里面同样有连接器的密钥。
+  const staleHelper = path.join(generatedDir, 'workbench.memory-mcp.sub_stale00001.json');
+  const recentHelper = path.join(generatedDir, 'workbench.memory-mcp.sub_recent0001.json');
+  for (const f of [stale, recent, shared, staleHelper, recentHelper]) fs.writeFileSync(f, '{}');
   const old = new Date(Date.now() - 8 * 24 * 3600 * 1000);
   fs.utimesSync(stale, old, old);
+  fs.utimesSync(staleHelper, old, old);
   fs.utimesSync(shared, old, old);
   const fresh = await generateSessionMcpConfig('sess_fresh000000001', 'auto', []);
-  for (let i = 0; i < 50 && fs.existsSync(stale); i++) await sleep(20);
+  for (let i = 0; i < 50 && (fs.existsSync(stale) || fs.existsSync(staleHelper)); i++) await sleep(20);
   assert.ok(!fs.existsSync(stale), '8 天没被重写的每会话配置删了');
-  assert.ok(fs.existsSync(recent), '最近写过的不动');
+  assert.ok(!fs.existsSync(staleHelper), '3.1 留下的助手配置同样删了');
+  assert.ok(fs.existsSync(recent) && fs.existsSync(recentHelper), '最近写过的不动');
   assert.ok(fs.existsSync(shared), '共享的 workbench.mcp.json 不动');
   assert.ok(fs.existsSync(fresh), '刚生成的不动');
 });

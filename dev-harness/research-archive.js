@@ -35,7 +35,7 @@ const MOVED = [
   { path: 'dev-harness/unit/semantic-id-strip.test.js', suite: 'unit', reason: '只测 semantic/calibration-strip-ids.cjs 研究实验' },
   { path: 'dev-harness/unit/semantic-language-projection.test.js', suite: 'unit', reason: '只测 semantic/calibration-language-projection-core.cjs 与研究校准夹具' },
   { path: 'dev-harness/unit/semantic-role-centering.test.js', suite: 'unit', reason: '只测 semantic/calibration-role-centering-core.cjs 与研究校准夹具' },
-  { path: 'dev-harness/unit/work-data-owned-restore-cold-research.test.js', suite: 'unit', reason: '被测源码是 output/ 下的研究草稿副本(未入库)加 semantic/ 研究变换,干净检出必红;产品冷操作由 unit/work-data-cold-operations.test.js 等守着' },
+  { path: 'dev-harness/unit/work-data-owned-restore-cold-research.test.js', suite: 'unit', reason: '被测源码是 output/ 下的研究草稿副本(未入库)加 semantic/ 研究变换,干净检出必红;3.3 起产品里没有冷操作了' },
 ];
 // 留在 dev-harness/semantic/ 原处、不归档的非盲测件。两份产品维护脚本只依赖产品文件(models.lock.json、verify.cjs、
 // licenses/),由 ruyi-workbench/semantic-runtime 的 README 与 licenses/NOTICE.md 按原路径指向。

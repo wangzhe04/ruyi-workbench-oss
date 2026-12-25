@@ -13,8 +13,9 @@ import { buildModal as openModal, focusFirstInteractive, installFocusTrap } from
 import { createPromptQueue } from './prompt-queue.js';
 import { questions } from './thread-say.js';
 import { createPressGuard } from './prompt-press.js';
+import { createConsentWithLines } from './thread-consent.js';
 import { createViewingTracker } from './presence-viewing.js';
-import { askedBy, askIntro, declineButton, pageAddress, protectedNotice, questionText } from './direct-question.js';
+import { askedBy, askIntro, declineButton, oneAnswer, pageAddress, protectedNotice, questionText } from './direct-question.js';
 
 // 打的字能不能当回答，看动笔之前这一页有没有摆出那道题（thread-say.js）。题摆出来不到一秒就动笔的也不算：那句话是写给上一刻的。
 function shownQuestions(queue) {
@@ -24,26 +25,6 @@ function shownQuestions(queue) {
 
 // 哪一枚麦克风正开着（工作台、管家各一枚；状态写在按钮上，见 composer-voice.js）。
 const voiceBusy = () => Boolean(document.querySelector(['starting', 'warming', 'recording', 'transcribing'].map(state => `.composer-voice[data-state="${state}"]`).join()));
-
-// v0.8-S4b: session-scoped auto-allow (front-end only). sessionId → Map<toolName, tier>. Once a permission is
-// allowed with the "本次会话自动允许" box ticked, later permission_requests for the SAME tool in the SAME
-// session are auto-approved without a popup. Not persisted (cleared on reload); the PERSISTENT variant
-// (config.toolAllowRules) is a separate, read/edit-only opt-in below.
-function createThreadConsent() {
-  const sessionAllow = new Map();
-  // 记的是工具名和当时那一档：同名的请求换成更高的一档，照问。哪些请求能算数只有一处判据（permission-summary.js consentLasts）：
-  // 给不给那两个勾、一并放行排着的、替他答下一条，都问它。
-  const TIER_ORDER = ['read', 'edit', 'exec'];
-  const allowKey = payload => String(payload.toolName || 'unknown'), tierLevel = payload => TIER_ORDER.indexOf(permissionTier(payload.tier));
-  function covers(sid, payload) { return consentLasts(payload) && tierLevel(payload) <= (sessionAllow.get(sid)?.get(allowKey(payload)) ?? -1); }
-  function add(sid, payload) {
-    if (!consentLasts(payload)) return;
-    const tools = sessionAllow.get(sid) || new Map(), key = allowKey(payload);
-    tools.set(key, Math.max(tools.get(key) ?? -1, tierLevel(payload)));
-    sessionAllow.set(sid, tools);
-  }
-  return { covers, add };
-}
 
 export function createInteractionPromptsDomain({
   apiErrText = error => String(error && error.message || error || ''),
@@ -300,7 +281,8 @@ function renderAskModal(item, ctx) {
   const footActions = el('div', 'ask-foot-actions');
   if (currentDeadline > 0) footActions.appendChild(countdown);
   const modalRef = { current: null };
-  footActions.append(minimizeButton(ctx, modalRef), ...(from ? [declineButton(() => { void send({ isError: true, declined: true }); })] : []), footHint, submit);
+  const decline = from ? [declineButton(() => { void send({ isError: true, declined: true }); })] : [], one = oneAnswer(submit, decline);
+  footActions.append(minimizeButton(ctx, modalRef), ...decline, footHint, submit);
   const markAnswered = () => { const active = activeTurns.get(sid); if (active?.answeredQuestions) active.answeredQuestions.add(qid); };
   // 135：Esc／✕／点背影 = 收进右下角小窗，不再替用户答一句「取消」—— 这道题照样挂着，排在队列里等你回来。
   // 真要放弃就在小窗里打开它再答；超时仍按后端原语义（questionTimeoutMs）。
@@ -355,7 +337,7 @@ function renderAskModal(item, ctx) {
       state.block.classList.toggle('needs-answer', !answered);
       allAnswered = allAnswered && answered;
     }
-    submit.disabled = !allAnswered;
+    submit.disabled = one.sending || !allAnswered;
     footHint.textContent = allAnswered ? t('ask.ready') : t('ask.answerAll');
     footHint.classList.toggle('ready', allAnswered);
   };
@@ -408,8 +390,7 @@ function renderAskModal(item, ctx) {
     if (!sid) { toast(t("toast.sessionEndedNoAnswer"), 'err'); ctx.done(); return; }
     const answers = more.declined ? [] : collectAnswers();   // 「不回答」:填了一半的字不送出去
     const content = answers.map(a => `${a.question}: ${a.answer.join(', ')}`).join('\n');
-    const prevLabel = submit.textContent;
-    submit.disabled = true; submit.textContent = t('ask.sending');
+    if (!one.begin()) return;
     try {
       const r = await api('/api/chat/answer', { method: 'POST', body: JSON.stringify({ sessionId: sid, questionId: qid, window: true, answers, content, ...more }) });
       if (!r?.ok || !r.delivered) throw new Error('answer was not delivered');
@@ -419,8 +400,7 @@ function renderAskModal(item, ctx) {
       // 服务端回了 200 却没送达(上面那行 throw):修前经 toast.answerFail 在中文界面上屏成「回答发送失败：answer was not delivered」,
       // 这里给人话。两种失败都把弹窗留着、按钮恢复,可以再点。
       if (!protectedNotice(body, e, () => { void send({ confirmed: true }); })) toast(e?.message === 'answer was not delivered' ? t('toast.answerNotDelivered') : t("toast.answerFail", { p1: apiErrText(e) }), 'err');
-      submit.disabled = false; submit.textContent = prevLabel;
-      syncState();
+      one.failed(); syncState();
     }
   }
   return modal;
@@ -470,7 +450,8 @@ function humanizeToolName(name) {
   if (n.startsWith('ai_computer_control__')) return t('tools.verb.desktop', { name: n.slice('ai_computer_control__'.length) });
   return n;
 }
-const { covers: sessionAllowCovers, add: sessionAllowAdd } = createThreadConsent();   // 「这条线程里不再问我」
+// 「这条线程里不再问我」：到哪里为止、哪儿收回来，都住 thread-consent.js。对话框上方那一句两个视角各一处。
+const { covers: sessionAllowCovers, add: sessionAllowAdd, start: startConsentLines } = createConsentWithLines({ toolName: humanizeToolName, threads: () => [state.currentSession?.id, openDrawerSession()] });
 
 // 返回 true = 这条申请已有结论(决定送达了,或服务端说它早已了结 / 过期 = 404);false = 请求失败(网络、落盘 503……),
 // 申请其实还在等。调用方只在 true 时把它从队列撤掉、把卡上的按钮留成已决;false 时留着它、恢复按钮。
@@ -773,7 +754,7 @@ function handleAgentWorkflowEvent(evt, live) {
         eventStream.setViewingProvider(() => viewingTracker.current());
         viewingTracker.start();
       }
-      return promptQueue.bindEventStream(eventStream);
+      startConsentLines(eventStream); return promptQueue.bindEventStream(eventStream);
     },
   });
 }

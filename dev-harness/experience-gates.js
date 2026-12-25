@@ -27,8 +27,7 @@
 //   客户端写出 POST /api/chat/stream 的时刻 → 假 provider 的 handler 拿到【这条消息的主请求体】(stream 请求、最后一条
 //   user 消息带本回合唯一标记)的时刻,同一 performance.now() 时钟。记忆用 saveMemory 逐条写(走查 B 线同一生成器,
 //   约 10% 命中查询词,前 5 条核心);每个条件(N × 语义开/关)新开一条会话,首回合当预热丢掉,随后 samples 回合计数。
-//   查询固定为有词法命中的那句(较重的一路)。加密档:workDataEncryptionV1 + workDataKeys.ensure() 后再写记忆,并核盘上
-//   记忆文件不含正文明文。误差:同进程客户端解析 SSE 的开销计入(<1 ms 级);会话逐回合变长(每条件 ≤6 回合,影响可忽略);
+//   查询固定为有词法命中的那句(较重的一路)。误差:同进程客户端解析 SSE 的开销计入(<1 ms 级);会话逐回合变长(每条件 ≤6 回合,影响可忽略);
 //   本检出没有安装语义运行时资产(semantic-runtime 无 node_modules/模型,worker 起来即 RUNTIME_UNAVAILABLE 退出,产品报
 //   semantic.owner_identity),所以「语义开」= 开关开 + 运行时 failed;N≥200 时产品本来就判 budget 不重排,影响有限。
 // G-first(开机首条):每个样本一个新进程。startWorkbenchServe 返回后立刻发第一条消息,量到 provider 收到主请求体。
@@ -119,25 +118,24 @@ const round = v => (Number.isFinite(v) ? Number(v.toFixed(1)) : v);
 
 // ── 各门的取数 ────────────────────────────────────────────────────────────────────────────────
 const SEND_TARGET = { 0: 100, 200: 400, 1000: 600 };
-function sendGates(job, { encrypted }) {
+function sendGates(job) {
   const gates = [];
   const r = job && job.result;
   if (!r || r.fatal || !Array.isArray(r.conditions)) {
-    const id = encrypted ? 'G-send/encrypted/N=200' : 'G-send';
-    return [errored(id, encrypted ? '发消息到请求发出(加密 200 条)' : '发消息到请求发出(热态)', 'provider 引擎热态', job)];
+    return [errored('G-send', '发消息到请求发出(热态)', 'provider 引擎热态', job)];
   }
   for (const c of r.conditions) {
-    const target = encrypted ? 800 : SEND_TARGET[c.n];
-    const id = `G-send/${encrypted ? 'encrypted/' : ''}N=${c.n}/semantic=${c.semantic ? 'on' : 'off'}`;
+    const target = SEND_TARGET[c.n];
+    const id = `G-send/N=${c.n}/semantic=${c.semantic ? 'on' : 'off'}`;
     const values = c.turns.filter(t => t.reached).map(t => t.ms);
     const statuses = {};
     for (const t of c.turns) statuses[t.semantic || 'none'] = (statuses[t.semantic || 'none'] || 0) + 1;
     gates.push(latencyGate({
-      id, title: encrypted ? '发消息到请求发出(加密记忆,热态)' : '发消息到请求发出(热态)',
-      condition: `provider 引擎热态;${c.n} 条项目记忆${encrypted ? '(工作数据加密已开,盘上已核封印)' : ''};语义检索${c.semantic ? '开' : '关'};每条件新会话、首回合预热后计数`,
+      id, title: '发消息到请求发出(热态)',
+      condition: `provider 引擎热态;${c.n} 条项目记忆;语义检索${c.semantic ? '开' : '关'};每条件新会话、首回合预热后计数`,
       values, failures: c.turns.filter(t => !t.reached).length, target,
       details: { warmupMs: c.warmup && c.warmup.ms, semanticStatus: statuses, semanticRuntime: c.runtime, memoryMatches: c.turns[0] && c.turns[0].memory,
-        resultMsP50: stats(c.turns.map(t => t.resultMs)).p50, ...(encrypted ? { sealedVerified: r.sealedVerified === true } : {}) },
+        resultMsP50: stats(c.turns.map(t => t.resultMs)).p50 },
     }));
   }
   return gates;
@@ -281,10 +279,6 @@ const NOT_IMPLEMENTED = [
     '同上夹具,搜标题词,读 #sessionList 下的行数与 /api/sessions/search 返回条数之比。'),
   notImplemented('G-fail-ui-no-raw', '界面不出现原始码或 JSON', '前端各失败面', '需要在浏览器里逐个失败面触发并读屏;静态侧已由 G-codes 覆盖「有没有文案」那一半。',
     '无头 Edge + 假 provider 注入一组失败(provider 429/500、隐私 control_field_sensitive、维护期 busy、work_data_* 失败);抓气泡/toast/设置页可见文本,断言不匹配 /^[a-z_]+\\.[a-z_.]+$/ 与以 { 开头的 JSON。'),
-  notImplemented('G-encrypt-recover', '加密任何一步失败后无需隐藏 CLI 即可回到可用状态', '工作数据加密', '要逐步注入失败(verify-backup / flush / verifier 超时 / 交接 uncertain)并观察冷进程 hold 与重启后的 handoff_pending,需要真实维护进程与 DPAPI,单件就要数分钟,超出本量具 10 分钟预算。',
-    '复用 work-data-production-host-fixture 的维护进程夹具:每个注入点一个样本,量「从失败到 /api/status 正常 + 面板可操作」是否不经 doctor --recover-work-data-source 达成,记成功占比。'),
-  notImplemented('G-encrypt-backup-no-plaintext', '加密失败后备份目录不留明文', '工作数据加密', '同上,需要真实演练/备份流程(150 W7)。',
-    '在上面每个失败样本后扫备份目录,按种子明文的特征串计数命中文件(期望 0)。'),
   notImplemented('G-load-semantic-3x', '4 路并发下语义相关 e2e 连续 3 轮通过', '回归负载', '这是回归门而非单点测量,一轮就超出本量具 10 分钟预算。',
     'node dev-harness/run-all.js --parallel 4 只跑 memory-semantic / memory-explicit-semantic / semantic-retrieval / memory-recall-injection 等语义件,连跑 3 轮,记每轮通过数与 CPU 忙闲;另在本量具里加一个「后台并发压测」选项复用 G-send 量语义预算被吃掉的比例。'),
 ];
@@ -346,14 +340,11 @@ async function main() {
   if (wanted(args.only, 'G-privacy-trunc')) gates.push(...privacyGate(await run('privacy', 'privacy', {}, 90000)));
   if (wanted(args.only, 'G-privacy-short-learned')) gates.push(...privacyLearnedGate(await run('privacy-learned', 'privacy-learned', {}, 180000)));
   if (wanted(args.only, 'G-privacy-detect')) gates.push(...privacyDetectGates(await run('privacy-detect', 'privacy-detect', {}, 90000)));
-  // 3) G-send(明文)
+  // 3) G-send
   if (wanted(args.only, 'G-send')) {
     const sizes = args.quick ? [0, 200] : [0, 200, 1000];
-    const job = await run('send-plain', 'send', { sizes, samples: args.quick ? 3 : 5 }, 420000);
-    gates.push(...sendGates(job, { encrypted: false }));
-    // 加密 200 条
-    const enc = await run('send-encrypted', 'send', { encrypted: true, sizes: [200], samples: args.quick ? 2 : 3, semanticOrder: [false] }, 300000);
-    gates.push(...sendGates(enc, { encrypted: true }));
+    const job = await run('send', 'send', { sizes, samples: args.quick ? 3 : 5 }, 420000);
+    gates.push(...sendGates(job));
   }
   // 4) G-first 第一轮(每种条件一个进程)
   const firstJobs = { baseline: [], 'anchor-hang': [], 'mcp-hang': [] };

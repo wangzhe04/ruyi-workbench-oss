@@ -42,7 +42,7 @@ function fixture(snapshotMode = 'auto', liveMode = snapshotMode, globalMode = 'a
     onEvent: () => { eventCount++; },
     activeChildren: new Map(), stopSession: () => { throw Error('no actual engine capability'); },
     executionAbort: new AbortController(), settleResolve: null, driverRunId: 'driver_control', turnStopped: false,
-    makeId: () => 'permission_control', toolIsRevertible: () => true, permissionExemptCategories: () => ({}),permissionCardFacts: () => ({}), permissionOwnFolder: () => false,
+    makeId: () => 'permission_control', toolIsRevertible: () => true, permissionExemptCategories: () => ({}),permissionCardFacts: () => ({}), threadConsentMark: () => 'run:0', permissionOwnFolder: () => false,
     registerIntervention() {}, settleIntervention() {}, pendingPermissions: new Map(),
     setTimeout: fn => ({ callbackOnly: fn }), clearTimeout() {}, schedulerAskWaitOverrideMs: () => 1000, promptWaitMs: () => 1000,
     TOOL_HANDLERS: { file_write: { handler: () => { effects++; return { captureOnly: true }; } } },

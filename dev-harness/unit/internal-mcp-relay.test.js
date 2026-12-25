@@ -24,7 +24,7 @@ function fixture(extra={}){
   normalizeTodoItems:items=>items||[],loadSession:async()=>state.session,mutateSession:async(sid,work)=>{if(state.beforeMutate)await state.beforeMutate();const out=await work(state.session);state.mutations.push(sid);return{session:state.session,ok:true,value:out};},
   makeId:prefix=>prefix+'_one',nowIso:()=> '2026-10-24',MISSION_MAX_TEXT:1000,applyMissionUpdate:(mission,body,trusted)=>{state.trusted=trusted;return{...mission,...body};},maybeFinalizeMission:async()=>{},bumpMissionChangeSeq:async()=>1,
   requestUserQuestion:async(sid,id,questions,onEvent)=>{state.question={sid,id,questions};onEvent({type:'question'});return{ok:true,answers:{one:'two'},content:'answer'};},
-  inWorkFolder:(folder,work)=>work(),CLI_WRITE_TOOLS:['Write','Edit','MultiEdit','NotebookEdit'],cliWriteTarget:async()=>({}),liveSessionPermissionMode:()=>null,toolDisabledByPolicy:()=>false,stewardPaidSubmissionReason:(name,args)=>state.paid?.(name,args)?'paid_generation':'',sessionDesktopToolsOf:()=>null,bridgedReadPathGate:async()=>null,CLI_TOOL_TIER:{Read:'read'},nativeToolTier:()=> 'exec',resolvePermissionMode:()=> 'auto',nativeToolGate:()=> 'allow',toolIsRevertible:()=>false,consumeGrant:()=>null,
+  inWorkFolder:(folder,work)=>work(),CLI_WRITE_TOOLS:['Write','Edit','MultiEdit','NotebookEdit'],cliWriteTarget:async()=>({}),liveSessionPermissionMode:()=>null,configAtCall:async config=>config,applySessionPermissionModeOverride:session=>session,applySessionDesktopToolsOverride:session=>session,threadConsentMark:()=>'run:0',cliBehindThread:()=>false,cliEngineMode:reg=>reg.permissionMode,CLAUDE_COMMAND_TOOLS:['Bash'],toolDisabledByPolicy:()=>false,stewardPaidSubmissionReason:(name,args)=>state.paid?.(name,args)?'paid_generation':'',sessionDesktopToolsOf:()=>null,bridgedReadPathGate:async()=>null,CLI_TOOL_TIER:{Read:'read'},nativeToolTier:()=> 'exec',resolvePermissionMode:()=> 'auto',nativeToolGate:()=> 'allow',toolIsRevertible:()=>false,consumeGrant:()=>null,
   logEvent:()=>{},driverAutoSessions:new Set(),permissionWaitMs:()=>3000,pendingPermissions:new Map(),registerIntervention:()=>{},
   EventStreamHooks:{markAgentEnvelopeDelivered:(session,id)=>{session.delivered=id;}},resolveWaitAgentsMs:value=>value||1000,waitForAgentRunResults:async(sid,ids,ms,signal,heartbeat)=>{heartbeat();return{ok:true,runIds:ids};},settleWaitEnvelopes:(session,out)=>{session.settled=out.runIds;},agentRunResultSlice:async args=>({ok:true,live:false,runStatus:'succeeded',runId:args.runId}),
   ...extra};
@@ -250,7 +250,14 @@ test('new paid work of a command-line engine in smart auto is put to the user, a
  // The engine keeps the mode its turn began with. A stricter mode set meanwhile must not make the workbench believe the engine has asked.
  for(const kind of ['claude','kimi-acp']){const f=start('default');Object.assign(f.g.reg,{kind,permissionMode:'auto'});
   const pending=f.request(f.g.token,call),entry=await permissionEntry(pending,f.context.pendingPermissions,'perm_one');assert.equal(f.state.calls.length,0,kind);clearTimeout(entry.timer);entry.resolve({behavior:'deny',message:'No.'});await pending;}
- for(const [file,at] of [['05-claude-engine.js','const reg = {'],['05b-kimi-bridge.js','    reg = {']]){const source=read(file),i=source.indexOf(at);assert.match(source.slice(i,source.indexOf('};',i)),/permissionMode: String\(config\.permissionMode/,file);}
+ // The thread was made stricter during the turn and the engine did not take it over: what it calls through the workbench is asked
+ // here, by the present mode. Its own question (permission_prompt) is not asked about once more.
+ for(const answer of ['allow','deny','block']){const gates=[],f=start('default',{cliBehindThread:()=>true,nativeToolGate:(mode,tier,name)=>{gates.push(name);return answer==='block'?'block':'ask';}});f.g.reg.permissionMode='default';
+  const pending=f.request(f.g.token,rpc('file_write',{path:'a',content:'b'}));
+  if(answer!=='block'){const entry=await permissionEntry(pending,f.context.pendingPermissions,'perm_one');assert.equal(f.state.calls.length,0);clearTimeout(entry.timer);entry.resolve({behavior:answer,message:'No.'});}
+  const out=said(await pending);if(answer==='allow')assert.equal(f.state.calls.length,1);else{assert.equal(f.state.calls.length,0,answer);assert.deepEqual([out.ok,out.code],[false,'permission_denied']);}
+  const own=f.request(f.g.token,rpc('permission_prompt',{tool_name:'Write',input:{}}));await own;assert.equal(gates.includes('permission_prompt'),false);}
+ for(const [file,at] of [['05-claude-engine.js','const reg = {'],['05b-kimi-bridge.js','    reg = {']]){const source=read(file),i=source.indexOf(at);assert.match(source.slice(i,source.indexOf('};',i)),/get permissionMode\(\) \{ return permissionModeNow\(session\.id, config\)/,file);}
  for(const mode of ['bypass','default','acceptEdits']){const f=start(mode);await f.request(f.g.token,call);assert.equal(f.state.calls.length,1,mode+': the user chose it, or the engine asked itself');assert.equal(f.state.events.some(e=>e.type==='permission_request'),false,mode);}
  // A helper of a workflow has nobody to ask. The mode of its thread counts, not the one its own process runs with.
  for(const mode of ['auto','default','bypass']){
@@ -260,9 +267,9 @@ test('new paid work of a command-line engine in smart auto is put to the user, a
  }
  const free=start('auto');await free.request(free.g.token,rpc('file_read',{path:'x'}));assert.equal(free.state.calls.length,1);
 });
-test('default stdio dispatch leaves consumer and read-only memory transports independent and never starts a disk owner',async()=>{
- for(const [argv,env,want]of [[['--memory-read-only'],{},'memory'],[[],{RUYI_MCP_CONSUMER_TOKEN:'consumer'},'consumer'],[[],{},'internal']]){
-  const calls=[];const start=vm.runInNewContext(functionBlock(read('13-http-router.js'),'startMcp')+'\nstartMcp',{process:{argv,env},MemoryCliHooks:{startRelay:()=>calls.push('memory')},PrivacyCore:{configHooks:{startConsumerMcp:()=>calls.push('consumer')}},InternalMcpHooks:{startRelay:()=>calls.push('internal')},ensureDirs:()=>{throw Error('disk owner must not start');}});await start();assert.deepEqual(calls,[want]);
+test('default stdio dispatch leaves the consumer transport independent and never starts a disk owner',async()=>{
+ for(const [argv,env,want]of [[[],{RUYI_MCP_CONSUMER_TOKEN:'consumer'},'consumer'],[[],{},'internal']]){
+  const calls=[];const start=vm.runInNewContext(functionBlock(read('13-http-router.js'),'startMcp')+'\nstartMcp',{process:{argv,env},PrivacyCore:{configHooks:{startConsumerMcp:()=>calls.push('consumer')}},InternalMcpHooks:{startRelay:()=>calls.push('internal')},ensureDirs:()=>{throw Error('disk owner must not start');}});await start();assert.deepEqual(calls,[want]);
  }
 });
 
@@ -437,9 +444,6 @@ test('real Kimi environment merge keeps its own capability but fixed blanks shie
  for(const name of ['external','desktop']){const childEnv={...mainEnv,...generated.mcpServers[name].env};assert.equal(childEnv.RUYI_INTERNAL_MCP_CAP,'');assert.equal(childEnv.RUYI_INTERNAL_MCP_PORT,'');assert.equal(childEnv.WCW_TOKEN,'');}
  assert.equal(generated.mcpServers.external.env.USER_EXTERNAL_SECRET,'keep');
  const spawnEnv=vm.runInContext(functionBlock(original('04-permission-runtime.js'),'bridgedServerSpawnEnv')+'\nbridgedServerSpawnEnv',f.context);assert.equal(spawnEnv(mainEnv,{USER_EXTERNAL_SECRET:'keep'}).RUYI_INTERNAL_MCP_CAP,undefined);
- f.context.paths.generated='C:/base/generated';
- const memory=vm.runInContext(constBlock(read('13ad-memory-cli-relay.js'),'MemoryCliRelay')+'\nMemoryCliRelay',Object.assign(f.context,{fsp:{mkdir:async()=>{}},atomicWriteJson:async()=>{}}));const restricted=await memory.create({session:f.state.session,executionOwner:f.owner,config:f.state.config});
- assert.equal({...mainEnv,...restricted.definition.env}.RUYI_INTERNAL_MCP_CAP,'');assert.equal(restricted.definition.env.RUYI_INTERNAL_MCP_PORT,'');
  const transport=transportFixture(()=>{});await transport.relay.startRelay();assert.equal(transport.proc.env.RUYI_INTERNAL_MCP_CAP,undefined);assert.equal(transport.proc.env.RUYI_INTERNAL_MCP_PORT,undefined);
 });
 

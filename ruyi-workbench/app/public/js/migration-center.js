@@ -99,7 +99,7 @@ export function migrationErrorText(e) {
   const info = apiErrorInfo(src);
   const code = String(info.code || '').replace(/^migration\./, '');
   if (ERROR_CODES.has(code)) return t('migration.error.' + code, info.params);
-  // 151 阶段 1 · W10：迁移中心也会收到 work_data_backup.* 等工作数据码（13u）—— 有专属文案就用；绝不把响应体 JSON 原样端上屏。
+  // 151 阶段 1 · W10：迁移中心也会收到 work_data_store.*、storage.* 等存储码（13u）—— 有专属文案就用；绝不把响应体 JSON 原样端上屏。
   const copy = apiErrorCopyKey(info.code);
   if (copy) return t(copy, info.params);
   const text = info.message || String(e || '');
@@ -121,9 +121,9 @@ function button(text, className, onClick) {
 // 位置对不上的一条没有撤销,也不是「改过」:照实说。
 function skillUndoLine(kept) {
   const names = rows => rows.map(x => x.id).join(t('migration.card.sep'));
-  const elsewhere = kept.filter(x => x.reason === 'invalid-log'), edited = kept.filter(x => x.reason !== 'invalid-log');
+  const elsewhere = kept.filter(x => x.reason === 'invalid-log'), sealed = kept.filter(x => x.reason === 'sealed-backup'), edited = kept.filter(x => !['invalid-log', 'sealed-backup'].includes(x.reason));
   if (!kept.length) return t('migration.skill.undone');
-  return [elsewhere.length && t('migration.skill.undoElsewhere', { names: names(elsewhere) }), edited.length && t('migration.skill.undoneKept', { names: names(edited) })].filter(Boolean).join(' ');
+  return [elsewhere.length && t('migration.skill.undoElsewhere', { names: names(elsewhere) }), sealed.length && t('migration.skill.undoSealed', { names: names(sealed) }), edited.length && t('migration.skill.undoneKept', { names: names(edited) })].filter(Boolean).join(' ');
 }
 export function bindMigrationCenter({ openIntegrations = () => {}, promptDelayMs = 1200, doc = document } = {}) {
   let busy = false;

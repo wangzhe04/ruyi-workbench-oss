@@ -382,12 +382,6 @@ namespace RuyiDesktop
         public event Action<string> UrlReady;
         public event Action<int> Exited;
         public event Action<string> Observed;
-        // 151 阶段 3A：服务在启动闸门处自动收尾上一次没完成的工作数据维护时，在 stderr 打一行固定标记
-        // （14-main WORK_DATA_BOOT_HEALING_MARKER）。认到就通知窗口延长启动等待窗口（有自己的上限），
-        // 免得 30 秒到点关窗、KILL_ON_JOB_CLOSE 把正在收尾的 doctor 一起杀掉。只触发一次。
-        public const string BootHealingMarker = "RUYI-BOOT-HEALING v1";
-        public event Action Healing;
-        private int healingSeen;
         public bool Running { get { return lifetime.Running; } }
         public string StderrTail { get { lock(stderrTail) { return stderrTail.ToString(); } } }
         public ServerHost()
@@ -398,17 +392,11 @@ namespace RuyiDesktop
             lifetime.ErrorLine += delegate(string line)
             {
                 lock(stderrTail) { stderrTail.AppendLine(line); if(stderrTail.Length>8000)stderrTail.Remove(0,stderrTail.Length-8000); }
-                if (line != null && line.IndexOf(BootHealingMarker, StringComparison.Ordinal) >= 0
-                    && System.Threading.Interlocked.Exchange(ref healingSeen, 1) == 0)
-                {
-                    var handler=Healing; if(handler!=null)handler();
-                }
             };
         }
         public bool Start(string baseDir) { return lifetime.Start(baseDir, DesktopIsolation.ExplicitDataRoot()); }
         public System.Threading.Tasks.Task<bool> StopAsync() { return lifetime.StopAsync(); }
         public System.Threading.Tasks.Task<bool> ForceStopAsync() { return lifetime.ForceStopAsync(); }
-        public bool MaintenanceRunning { get { return lifetime.MaintenanceRunning; } }
         public void Dispose() { lifetime.Dispose(); }
     }
 
@@ -1021,21 +1009,6 @@ namespace RuyiDesktop
             webView.Navigate(serverUrl);
         }
 
-        // 151 阶段 3A：服务自动收尾时的启动等待上限（从认到标记那一刻起算）。服务那边整次自动收尾自带 300 秒上限
-        // （14-main WORK_DATA_BOOT_HEAL_BUDGET_MS），这里多留一分钟给收尾之后的普通启动。
-        internal const int HealingBootWindowMs = 360000;
-        private readonly Stopwatch healingElapsed = new Stopwatch();
-        private bool bootHealing;   // 只在 UI 线程读写
-
-        public void OnServerHealing()
-        {
-            if (IsDisposed || bootHealing || bootFailureShown || !string.IsNullOrEmpty(serverUrl)) return;
-            bootHealing = true;
-            healingElapsed.Start();
-            titlePanel.SetStatus("正在自动收尾上一次的工作数据维护，请稍候（最长约 6 分钟）…", false);
-            try { bootTimer.Change(HealingBootWindowMs, System.Threading.Timeout.Infinite); } catch (ObjectDisposedException) { /* 已就绪 */ }
-        }
-
         private void OnBootTimeout(object state)
         {
             if (IsDisposed) return;
@@ -1043,25 +1016,7 @@ namespace RuyiDesktop
             BeginInvoke((Action)delegate
             {
                 if (!string.IsNullOrEmpty(serverUrl) || IsDisposed || bootFailureShown) return;
-                if (!bootHealing)
-                {
-                    titlePanel.SetStatus("后台服务仍在启动，历史数据较多时可能需要更长时间。可继续等待或关闭窗口。", false);
-                    return;
-                }
-                // A callback queued by the ordinary timer may arrive after the healing marker.
-                int remaining = HealingBootWindowMs - (int)Math.Min(HealingBootWindowMs, healingElapsed.ElapsedMilliseconds);
-                if (remaining > 0)
-                {
-                    bootTimer.Change(remaining, System.Threading.Timeout.Infinite);
-                    return;
-                }
-                bootFailureShown = true;
-                string tail = server.StderrTail.Trim();
-                string detail = tail.Length > 0 ? "\n\n服务输出：\n" + tail : "";
-                string what = "后台服务自动收尾后仍未就绪（已等待约 6 分钟）。";
-                MessageBox.Show(this, what + detail, "如意工作台",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
-                Close();
+                titlePanel.SetStatus("后台服务仍在启动，历史数据较多时可能需要更长时间。可继续等待或关闭窗口。", false);
             });
         }
 
@@ -1554,7 +1509,7 @@ namespace RuyiDesktop
         {
             // Windows 在问「能不能关机」:这时只回答,不动手 —— 别的程序可能把关机取消掉,服务先停了就只剩一个空壳。
             // 真的要关了会再发 WM_ENDSESSION,收尾在 EndSession。
-            if(!closeCompleted&&e.CloseReason==CloseReason.WindowsShutDown&&!server.MaintenanceRunning){base.OnFormClosing(e);return;}
+            if(!closeCompleted&&e.CloseReason==CloseReason.WindowsShutDown){base.OnFormClosing(e);return;}
             if(!closeCompleted)
             {
                 e.Cancel=true;
@@ -1598,14 +1553,8 @@ namespace RuyiDesktop
                 if(stopping.IsCompleted)
                 {
                     if(await stopping)return true;
-                    if(server.MaintenanceRunning)return false;   // 还在动工作数据:不提供强制关闭
                     // 收尾失败,服务还在:没有别的可等了。
                     return AskForceClose(null)&&await ForceStop();
-                }
-                if(server.MaintenanceRunning)
-                {
-                    titlePanel.SetStatus("正在完成工作数据维护，做完会自动关闭…", false);
-                    continue;
                 }
                 if(AskForceClose(stopping))return await ForceStop();
             }
@@ -1888,10 +1837,6 @@ namespace RuyiDesktop
                     server.Exited += delegate(int code)
                     {
                         try { form.BeginInvoke((Action)delegate { form.OnServerExited(code); }); } catch { /* ignore */ }
-                    };
-                    server.Healing += delegate
-                    {
-                        try { form.BeginInvoke((Action)delegate { form.OnServerHealing(); }); } catch { /* 窗口已关 */ }
                     };
                     try
                     {

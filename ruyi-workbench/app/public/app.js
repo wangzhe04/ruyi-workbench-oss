@@ -47,7 +47,7 @@ import { createChatStreamRuntime, rememberMessagesStamp } from './js/chat-stream
 import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js';
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
 import { createAppFrame } from './js/app-frame.js'; // 121-K4
-import { createBootFailure } from './js/boot-failure.js';
+import { createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js';
 import { createEventStream } from './js/event-stream.js'; // 121-K2b
 import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; import { createLongConnections } from './js/long-connections.js'; import { createThreadFollow, createTailFollow } from './js/thread-follow.js'; // 135c:线程内后台任务条；每条线程自己的草稿
 import { confirmDanger } from './js/confirm-panel.js';
@@ -326,7 +326,7 @@ const {
   updateAgentTeamButton,
   updateSendBtn, followed,
 } = createChatStreamRuntime({
-  waitForSkillSelection, threadCommands: () => (stewardShellGuard ? stewardShellGuard.threadCommands() : null),
+  sendTyped: () => pageStart.sendTyped(), waitForSkillSelection, threadCommands: () => (stewardShellGuard ? stewardShellGuard.threadCommands() : null),
   openThreadBatch: id => openThreadBatchModal(id),
   $,
   api,
@@ -351,7 +351,7 @@ const {
   handleAgentWorkflowEvent: (...args) => handleAgentWorkflowEvent(...args),
   handlePermissionRequest: (...args) => handlePermissionRequest(...args),
   handlePlanEvent: (...args) => handlePlanEvent(...args),
-  expirePendingPlanCards: (...args) => expirePendingPlanCards(...args),   // 停止/失败收尾:本回合未决的计划卡标成已失效
+  expirePendingPlanCards: (...args) => expirePendingPlanCards(...args), turnCut: (id, turn) => turnCut(id, turn),   // 停止/失败收尾:本回合未决的计划卡标成已失效;流断了的回合,存好以后换上线程里那份
   resolvePlanIntervention: (...args) => resolveClassicPlanIntervention(...args),   // plan_decision 事件:卡还亮着就收起成已决
   humanizeToolName: name => humanizeToolName(name),
   highlightIn,
@@ -834,13 +834,13 @@ const {
   paintSessionTitle,
   loadAutonomyGrants,
   newSession,
-  sessionSelectionSeq, threadBeingCreated,
+  sessionSelectionSeq, threadOnItsWay, threadBeingCreated,
   openBulkCleanupModal,
   openThreadBatchModal,
   openOnboardingWizard,
   openPlaybookModal,
   openSession,
-  patchSession, pushLiveTurn,
+  patchSession, pushLiveTurn, turnCut,
   previewGrant,
   refreshPlaybooks,
   refreshSessions,
@@ -1084,9 +1084,9 @@ function bindEvents() {
   const ta = $('promptInput');
   ta.addEventListener('input', () => { composerEditSequence++; autoGrow(ta); try { localStorage.setItem('wcw.draft', ta.value); } catch { /* ignore */ } updateSendBtn(); }); stewardShellDomain.drawer.connectThread({ drawMemory: renderMemoryProposalResult, drafts, trayAt, filesGone, errText: apiErrText, prepareImages: prepareProtectedImages }); // 50-fix:输入变化即时切「插话/停止」；草稿跟着线程走
   ta.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendPrompt(); }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); pageStart.sendTyped(); }
   });
-  $('sendBtn').onclick = () => sendPrompt();
+  $('sendBtn').onclick = () => pageStart.sendTyped();
   createComposerVoice({ state, t, privacyFailure, privacyVoiceFailure, id: 'composerVoiceBtn', input: () => $('promptInput'), anchor: () => $('sendBtn') }); // 127-⑦：只回填不发送
   // 128f-⑭：两个视角的待开启麦克风都派这一帧。定位排在 openModal 自己那一拍「聚焦第一个可交互件」（setTimeout 0）之后，否则被它抢走。
   document.addEventListener(COMPOSER_VOICE_SETUP_EVENT, () => { openModal('settingsModal'); switchSettingsTab('voice', true); setTimeout(() => { focusAsrSettings(); }, 0); });
@@ -1206,11 +1206,15 @@ function downloadRawEvents(plaintext = false) {
 /* ---------------- v1.5 (§1.3): 首次连接失败故障卡 ---------------- */
 // 128f-① 用户首启走查改造后整块搬进 js/boot-failure.js（头注在那边）；这里只剩接线。
 const { bootFailureKind, tagBootStep, bootStep, bootStepSync, renderBootFailure } = createBootFailure({
-  apiErrText: error => apiErrText(error),
-  bootData: () => bootData(),
+  apiErrText: error => apiErrText(error), closedWhy: (error, again) => maintenanceGate.noteStartFailure(error, again),
+  bootData: () => pageStart.run(bootData),
   // 首跑时配置没读到，界面语言只是按浏览器猜的；重试拉起来之后按用户设的来（只应用、不写回）。
   afterRecover: () => setLocale(state.config?.locale || 'auto'),
 });
+
+// What was clicked, typed and sent before the page was ready.
+const pageStart = createPageStart({ box: () => $('promptInput'), sendButton: () => $('sendBtn'), hasFiles: () => state.attachments.length > 0, sendPrompt: () => sendPrompt(), openThread: () => state.currentSession?.id || '',
+  selection: () => sessionSelectionSeq(), threadOnItsWay: () => threadOnItsWay(), threadBeingCreated: () => threadBeingCreated(), keepers: text => drafts.keepers(text), resize: autoGrow, notSent: () => { toast(t('composer.notSentYet'), 'err'); $('promptInput').focus(); } });
 
 async function boot() {
   await initToken(); // 47c(S1):bootstrap 握手取 token 进 sessionStorage(HTML 不再明文下发);须在任何 api() 前
@@ -1223,8 +1227,8 @@ async function boot() {
   restoreToolsCollapsed(); // 桌面外壳首启默认收起工具面板；用户偏好优先
   restoreRightWidth(); initRightResize(); // v3 (§2.7 P2): 恢复右栏三档宽 + 绑定拖拽手柄
   restoreMainView(); // v3 P3a: 恢复中栏主视图(对话/工作台)记忆
-  try { const d = localStorage.getItem('wcw.draft'); if (d) { $('promptInput').value = d; autoGrow($('promptInput')); } } catch { /* ignore */ }
-  try { await bootData(); }
+  pageStart.takeOver();   // the draft of last time, and what was done before the page listened
+  try { await pageStart.run(bootData); }
   catch (err) {
     // 用户首启走查：连不上（传输层）才整段中止、交给 boot().catch 画卡；服务应答了、只是某一步没走通 —— 卡照画，
     // boot 照走完（语言、推送连接）。修前一抛就整段中止，推送连接根本没起，界面能用却不再自己更新。
@@ -1270,4 +1274,4 @@ async function bootData() {
 }
 // v1.5 (§1.3): 首次连接本地服务失败 —— 不再只把英文错误塞进状态行 + toast,而是在对话区渲染显式故障卡
 // (大标题 +「无法连接本地服务」+ 三条可能原因 +「重试连接」+「查看日志/诊断」)。主画像第一次翻车最狠的点。
-boot().catch(err => renderBootFailure(err));
+boot().catch(err => { globalThis.ruyiEarly?.release(false); renderBootFailure(err); });

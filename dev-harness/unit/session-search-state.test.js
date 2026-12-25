@@ -367,10 +367,10 @@ test('[D] 删掉的线程也不算「没读完」:服务端点名的减去它,�
   const first = S.nextSessionSearchState(null, answer([], pending(1, { unsearchedSessions: 4, cutShort: 1 }), { next: PLACE, cut: 'Long', waiting: ['Soon'] }), 'abc'), round = S.nextSessionSearchState(first, answer([], pending(0)), 'abc', { from: PLACE });
   assert.deepEqual([says(round), says(round, 'Long'), says(round, 'Soon')], [[0, 'NoneYet', 1], [0, 'None', undefined], [0, 'NoneYet', 1]]);
   const slow = S.nextSessionSearchState(fresh, { ok: true, results: [], reason: 'deadline', coverage: { phase: 'timeout' } }, 'abc'); assert.equal(S.wordsNotice({ ...slow, timedOut: false }, 0, new Set(['New'])).key, 'session.searchWordsNone', '超时留下的是上一份的数,名单也是上一份的');
-  assert.equal(S.wordsNotice({ ...S.failedSessionSearchState(fresh, 'abc', { status: 500 }), failed: false }, 0, new Set(['New'])).key, 'session.searchWordsNone');
+  assert.equal(S.wordsNotice({ ...S.failedSessionSearchState(fresh, 'abc', { status: 500 }), failed: false, canResume: false }, 0, new Set(['New'])).key, 'session.searchWordsNone');
   // 数和名单一起留、一起换:正在运行的那条删掉了,不许拿它去抵另一条真的没读的。
   const both = S.nextSessionSearchState(null, answer(['A'], pending(1), { skippedActive: 1, waiting: ['Run', 'P'] }), 'abc'), moved = { ok: true, results: [], partial: true, reason: 'index_changed', coverage: { phase: 'pending' } };
-  for (const [name, state] of [['顶掉', S.nextSessionSearchState(both, moved, 'abc')], ['超时', { ...S.nextSessionSearchState(both, { ok: true, results: [], reason: 'deadline', coverage: { phase: 'timeout' } }, 'abc'), timedOut: false }], ['出错', { ...S.failedSessionSearchState(both, 'abc', { status: 500 }), failed: false }]])
+  for (const [name, state] of [['顶掉', S.nextSessionSearchState(both, moved, 'abc')], ['超时', { ...S.nextSessionSearchState(both, { ok: true, results: [], reason: 'deadline', coverage: { phase: 'timeout' } }, 'abc'), timedOut: false }], ['出错', { ...S.failedSessionSearchState(both, 'abc', { status: 500 }), failed: false, canResume: false }]])
     assert.deepEqual([says(state, 'A', 'Run'), says(state, 'A', 'Run', 'P')], [[0, 'NoneYet', 1], [0, 'None', undefined]], name);
   // 最后一步没来得及做完:服务端没有给数,点了名要留行的那些不拿来抵。
   assert.deepEqual(says(S.nextSessionSearchState(null, { ok: true, results: [], partial: true, coverage: { phase: 'idle', pendingSessions: null, complete: false }, skippedActive: 1, rereading: ['S'] }, 'abc'), 'S'), [0, 'NoneYet', 1]);

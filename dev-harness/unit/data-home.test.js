@@ -99,7 +99,7 @@ test('switching writes the start record, locks the new folder, can be undone, an
 test('back to former data: a run that the data in use already made is not due there any more, one that nobody made still is', async t => {
   const file = root => path.join(root, 'scheduler', 'tasks-v1.json'), due = '2026-05-05T00:00:00.000Z', rows = root => JSON.parse(read(file(root))).tasks, tasks = JSON.stringify({ schema: 1, tasks: [{ id: 'a', title: 'mail', state: { enabled: true, nextFireAt: due, queuedOccurrence: { dueMs: 1 }, lastFiredAt: 'x' } }, null] });
   const run = async ({ here = tasks, config = '{}', generation = false }) => {
-    const w = world(t), other = path.join(w.user, 'zweite'), data = generation ? path.join(other, '.work-data', 'generations', GENERATION) : other; if (generation) put(path.join(other, '.work-data', 'active-v1.json'), JSON.stringify({ id: GENERATION, mode: 'plain' }));
+    const w = world(t), other = path.join(w.user, 'zweite'), data = generation ? path.join(other, '.work-data', 'generations', GENERATION) : other; if (generation) put(path.join(other, '.work-data', 'active-v1.json'), JSON.stringify({ schema: 1, generation: 1, id: GENERATION, mode: 'plain', activeRoot: 'generations/' + GENERATION }));
     put(path.join(data, 'config.json'), '{"which":"other"}'); put(file(data), tasks); put(path.join(w.start, 'config.json'), config); if (here) put(file(w.start), here);
     const me = await w.serve(); await me.api.switchTo({ target: other }, ctx()); assert.equal(w.resolve(), other); assert.equal(read(file(w.start)), here || null, 'the data that is left keeps its times'); return rows(data)[0];
   };
@@ -274,9 +274,16 @@ test('the way back: with its own works, through a link, and never into data that
   // The usual place is a link to another disk: moving is refused, switching back is not.
   { const w = world(t), far = path.join(w.dir, 'platte F'); fs.mkdirSync(far); fs.renameSync(w.usual, path.join(far, 'Ruyi')); fs.symlinkSync(path.join(far, 'Ruyi'), w.usual, 'junction'); const me = await w.serve(), row = (await me.api.oldCopies())[0]; assert.deepEqual([row.path, row.usable], [w.usual, true]); await me.api.switchTo({ target: row.path }, ctx()); assert.equal(read(w.record), null); assert.ok(w.locked.has(path.join(far, 'Ruyi').toLowerCase())); await me.api.undoSwitch(); assert.equal(w.resolve(), w.start); await me.api.switchTo({ target: row.path }, ctx()); me.end(); assert.equal(which((await w.serve()).root), OLD); }
   // The command line converted encrypted data and switched to it; the list knows nothing of the original.
-  for (const [name, seal] of [['written encrypted', w => put(path.join(w.usual, 'config.json'), '{"workDataEncryptionV1":true}')], ['a sealed record is left', w => put(path.join(w.usual, 'sessions', 'zu.json'), '{"workData":2,"x":1}')], ['a job of the old machinery is not finished', w => put(path.join(w.usual, '.work-data', 'maintenance-v1.json'), '{}')]]) {
+  const key = w => put(path.join(w.usual, 'work-data-key-v1.json'), '{"instanceId":"x"}');
+  for (const [name, seal] of [['written encrypted', w => { put(path.join(w.usual, 'config.json'), '{"workDataEncryptionV1":true}'); key(w); }], ['a sealed record is left', w => put(path.join(w.usual, 'sessions', 'zu.json'), '{"workData":2,"x":1}')],
+    ['one record deep inside, beside a key file', w => { put(path.join(w.usual, 'agent-runs', 'sess_a', 'run_1.json'), '{"workData":2,"x":1}'); key(w); }]]) {
     const w = world(t); seal(w); const me = await w.serve(), row = (await me.api.oldCopies())[0]; assert.deepEqual([row.path, row.reason, row.usable], [w.usual, 'usual', false], name); await assert.rejects(me.api.switchTo({ target: w.usual }, ctx()), code('target_encrypted'), name); assert.equal(w.resolve(), w.start); assert.equal(me.open, true); assert.equal(w.locked.size, 1);
   }
+  // The start decides, and nobody else: an old switch without a key file, or a key file alone, stops no start. A key file that a program holds: later again.
+  for (const seal of [w => put(path.join(w.usual, 'config.json'), '{"which":"old","workDataEncryptionV1":true}'), key]) { const w = world(t); seal(w); const me = await w.serve(); assert.equal((await me.api.oldCopies())[0].usable, true); await me.api.switchTo({ target: w.usual }, ctx()); me.end(); assert.match(which((await w.serve()).root), /"which":"old"/); }
+  { const w = world(t), me = await w.serve(), readFile = fsp.readFile; key(w); fsp.readFile = async (file, ...rest) => { if (/work-data-key/.test(String(file))) throw Object.assign(Error('EBUSY'), { code: 'EBUSY', syscall: 'open', path: String(file) }); return readFile(file, ...rest); }; try { await assert.rejects(me.api.switchTo({ target: w.usual }, ctx()), code('folder_busy')); assert.equal(me.open, true); } finally { fsp.readFile = readFile; } }
+  // An unfinished job of 3.1 says nothing about the data: the list is written in one step, so what it names is whole. Ruyi starts on it (3.3).
+  { const w = world(t), job = path.join(w.usual, '.work-data', 'maintenance-v1.json'); put(job, '{}'); const me = await w.serve(), row = (await me.api.oldCopies())[0]; assert.deepEqual([row.path, row.reason, row.usable], [w.usual, 'usual', true]); await me.api.switchTo({ target: w.usual }, ctx()); me.end(); assert.equal(which((await w.serve()).root), OLD); assert.equal(read(job), '{}'); }
   // A start record that is gone although its remover reports an error is put back.
   { const w = world(t), me = await w.serve(), unlink = fsp.unlink; fsp.unlink = async file => { await unlink(file); if (file === w.record) throw Object.assign(Error('late'), { code: 'EIO' }); }; await assert.rejects(me.api.switchTo({ target: w.usual }, ctx())); fsp.unlink = unlink; assert.equal(w.resolve(), w.start); assert.equal(me.open, true); assert.deepEqual((await me.api.oldCopies()).map(row => row.reason), ['usual']); }
 });
@@ -286,6 +293,30 @@ test('files that chats name below a former place are found below the present one
   assert.equal(await me.api.current('C:\\Früher\\data\\uploads\\file_1\\bild.png'), here); assert.equal(await me.api.current('C:\\Früher\\data\\.work-data\\generations\\' + 'b'.repeat(48) + '\\uploads\\file_1\\bild.png'), here); for (const other of ['C:\\Früher\\data\\config.json', 'C:\\Anderes\\uploads\\file_1\\bild.png', 'C:\\Früher\\data\\uploads\\..\\config.json', 'C:\\Früher\\data2\\uploads\\file_1\\bild.png', 'uploads\\file_1\\bild.png']) assert.equal(await me.api.current(other), null, other);
   // Windows does not tell apart letters and slashes, on the computer where the chat was written; and a former place of this one.
   assert.equal(await me.api.current('c:/früher/DATA/uploads/file_1/bild.png'), here); assert.equal(await me.api.current(path.join(w.dir, 'weg', 'uploads', 'file_1', 'bild.png')), here);
+});
+
+test('a copy that 3.1 made to try its encryption and left behind is shown and can be removed, whatever is in it; a folder with a similar name is not touched', async t => {
+  const w = world(t), beside = name => path.join(path.dirname(w.start), name), left = beside('.ruyi-work-data-rehearsal-' + 'c'.repeat(48)), alike = ['.ruyi-work-data-rehearsal-' + 'c'.repeat(47), '.ruyi-work-data-rehearsal-mein', 'x.ruyi-work-data-rehearsal-' + 'c'.repeat(48)].map(beside), old = Date.now() - 24 * HOUR;
+  for (const dir of [left, ...alike]) { put(path.join(dir, 'config.json'), '{}', old); put(path.join(dir, 'sessions', 'nur hier.json'), 'only here', old); } fs.utimesSync(left, new Date(old), new Date(old));
+  // The disk keeps the time finer than a millisecond, and setting it can end up just below: whole milliseconds are taken as the program takes them.
+  const at = Number(fs.statSync(left, { bigint: true }).mtimeMs); assert.ok(Math.abs(at - old) <= 1);
+  const me = await w.serve(), rows = (await me.api.oldCopies({ measure: true })).filter(row => /rehearsal/.test(row.path)); assert.deepEqual(rows.map(row => [row.path, row.reason, row.removable, row.usable, row.createdAt]), [[left, 'rehearsal', true, false, new Date(at).toISOString()]]); assert.ok(me.api.known().includes(left), 'the file tools of the model stay out of it');
+  // A version 3.2 beside this one that still works in it keeps it.
+  w.locked.set(path.resolve(left).toLowerCase(), {}); await assert.rejects(me.api.removeOld({ paths: [left] }), code('old_copy_not_removable')); assert.ok(fs.existsSync(path.join(left, 'config.json'))); w.locked.clear();
+  assert.deepEqual((await me.api.removeOld({ paths: [left] }, ctx())).removed, [left]); assert.ok(!fs.existsSync(left)); for (const dir of alike) assert.equal(read(path.join(dir, 'config.json')), '{}');
+});
+
+test('such a copy is found, too, when the data has moved since: beside the usual place and beside a former folder on another disk', async t => {
+  const w = world(t), name = n => '.ruyi-work-data-rehearsal-' + String(n).repeat(48), far = path.join(w.dir, 'platte F'), former = path.join(far, 'früher'), gone = path.join(w.dir, 'weg', 'daten'); put(path.join(former, 'config.json'), '{}');
+  const moved = path.join(w.dir, 'platte G', 'neu'); fs.mkdirSync(path.dirname(moved)); fs.renameSync(w.start, moved); fs.renameSync(w.start + '-components', moved + '-components'); put(w.record, JSON.stringify({ base: moved, baseIdentity: idOf(moved) }));
+  put(path.join(w.user, '.ruyi', 'data-old-copies-v1.json'), JSON.stringify({ schema: 1, items: [{ path: gone, dev: '1', ino: '1', reason: 'converted' }, { path: former, ...idOf(former), reason: 'converted' }], late: [] })); const left = [path.join(w.user, name(1)), path.join(far, name(2)), path.join(w.dir, 'platte G', name(3))]; for (const dir of left) put(path.join(dir, 'config.json'), '{}');
+  const me = await w.serve(), rows = (await me.api.oldCopies({ measure: true })).filter(row => row.reason === 'rehearsal'); assert.deepEqual(rows.map(row => row.path).sort(), [...left].sort()); assert.ok(rows.every(row => row.removable && me.api.known().includes(row.path))); assert.deepEqual((await me.api.removeOld({ paths: left }, ctx())).removed, left); me.end();
+});
+
+test('a start that stops before the data is opened finishes a move, but changes no list; the next one that opens it catches up', async t => {
+  const w = world(t), copyDir = w.usual + '.incoming-0123abcd', list = path.join(w.user, '.ruyi', 'old-data-folders-v1.json'); put(path.join(copyDir, 'config.json'), '{}'); const control = () => fs.readdirSync(path.join(w.user, '.ruyi')).sort().map(name => [name, read(path.join(w.user, '.ruyi', name))]), before = control();
+  const stops = w.boot(); assert.equal(await stops.api.finishAtStart(), null); stops.end(); assert.deepEqual(control(), before);
+  const opens = await w.serve(); assert.ok((await opens.api.oldCopies()).some(row => row.path === copyDir && row.reason === 'unfinished'), list); const after = control(); await opens.api.tidyAtStart(); assert.deepEqual(control(), after, 'only once for each start');
 });
 
 // Every start takes the lock of its data folder for a few milliseconds before it does anything else. Two starts at the same moment
