@@ -61,11 +61,14 @@
   "ask.direct.noSecrets": "Do not enter passwords, keys or card numbers here.",
   "ask.direct.decline": "Do not answer",
   "ask.direct.protected": "Your answer contains something that privacy protection usually hides for you: {{kinds}}. If you send it, this service sees it as you typed it.",
-  "ask.direct.page": "It wants to open this page (full address)",
+  "ask.direct.page": "Full address",
+  "ask.direct.site": "The site that it wants to open",
   "ask.direct.oddAddress": "Careful: the address contains special characters and may imitate another site.",
+  "ask.direct.thisComputer": "This is a page of a program on this computer, not on the internet.",
   "ask.direct.sendAnyway": "Send as typed",
   "ask.direct.comma": ", ",
   "ask.direct.given": "Asked by “{{name}}”. Ruyi does not keep your answer.",
+  "ask.direct.named": "Connected service “{{name}}” asks: {{words}}",
   "error.api.valueProtected": "The answer contains something protected and was not sent yet. Please confirm it in the window.",
   "ask.other": "Other — write my own answer",
   "ask.otherDescription": "Choose this to enter an answer that is not listed",
@@ -1120,6 +1123,7 @@
   "session.searchWordsLooking": "Looking for threads with these words…",
   "session.searchWordsNone": "No thread contains these words.",
   "session.searchWordsNoneYet": "Nothing yet. {{count}} threads are still unread.",
+  "session.searchWordsStopped": "Nothing had been found when the search stopped.",
   "session.searchWordsRows": "{{count}} found. Their contents have not arrived yet.",
   "session.searchWordsShort": "No name contains this. Type one more letter to search the texts.",
   "session.searchWordsNames": "No name contains these words. The texts were not searched this time.",
@@ -6735,6 +6739,8 @@
   ,"privacy.failure.exportSourceLimit": "The content to export is too large or too deeply nested for the privacy check, so nothing was exported. Export a smaller part."
   ,"privacy.failure.historyInvalid": "This thread history could not be safely projected for privacy, so the request was not sent. Continue in a new thread with a short summary."
   ,"privacy.failure.imageCleanup": "Temporary image files were not fully cleaned up, so the image was not sent. Restart Ruyi and try again."
+  ,"privacy.failure.other": "Privacy protection stopped this turn at this point. Try again. If it stops again, leave out pictures and files, or review the privacy settings."
+  ,"privacy.failure.imageExpired": "This protected image has expired, so nothing was sent. Add the image again and send it."
   ,"privacy.failure.imageProcessor": "The image processor may still be running, so the image was not sent for safety. Restart Ruyi and try again."
   ,"privacy.failure.imageRecognition": "Image text recognition returned invalid results, so the image was not sent. Process the image again before sending."
   ,"privacy.failure.imageRender": "The protected image preview was invalid (at most 4 images at a time), so nothing was sent. Process the images again."

@@ -180,7 +180,7 @@ const QuestionForm = (() => {
   const WORDS = Object.freeze({ id: 'mcp', once: true, yes: '是 / Yes', no: '否 / No', skip: '跳过 / Skip', skipAbout: '不填这一项 / Leave this out', default: '默认值 / Default: ', oneOf: '从这些里选，打字填写 / Type one of these: ', several: '可以写几个：一行一个，或者用逗号隔开 / Several: one per line, or separated by commas' });
   const FIELDS_MAX = 24;
   // Services must not ask for these in a form (specification, client/elicitation). It is a help against thoughtless services and no
-  // wall: the window says itself that no password belongs there. Only fields count into which something is typed; a choice cannot
+  // wall: the window says itself that no password belongs there. A form counts only if something is typed in it; a choice cannot
   // give anything away. Names are cut into words first: apiKey, user_password, APIToken.
   const CARD = '(?:credit|debit|bank) ?cards?';
   // The keys of the usual services by name. Not "<any word> key": an issue key or a sort key is harmless.
@@ -194,15 +194,44 @@ const QuestionForm = (() => {
   // About a secret, but not the secret itself: the name of a key, the length of passwords.
   const ABOUT = '(?! (?:names?|ids?|labels?|types?|length|policy|expiry|expiration|lifetime|limits?|count|hint|files?|path|url|format|manager)\\b)', ABOUT_ZH = '(?!的?(?:名称|别名|类型|(?:最小|最大|最短|最长)?长度|强度|上限|编号|有效期|规则|策略|格式|数$))';
   const SECRET = new RegExp(`\\b(?:${OPEN})\\d{0,2}\\b${ABOUT}|\\btoken(?: value|值)?$|\\bpin ?码|(?:${CLOSED})${ABOUT_ZH}`, 'i'), WHOLE = /^(?:pin|pass|token|key|secret|银行卡|信用卡|借记卡)$/i;
+  // The code that came to the phone, without its name. Digits alone may be those of an order or a parcel: the phone has to be named.
+  const CAME = '(?: (?:that|which|we|you|have|has|had|been|was|were|just|received|got))*', PHONE = '(?:phone|mobile|cell|sms|text(?: message)?)\\b(?! orders?\\b)';
+  const TEXTED = `\\b(?:digits?|(?<!\\b(?:coupon|promo|promotion|promotional|discount|voucher|gift|bonus|booking|order|tracking|pickup|pick up|locker|reference|invite|invitation|referral|postal|zip|area|country|store) |\\b(?:an?|another|new)(?: [\\w'-]+){0,2} )codes?)${CAME} (?:texted\\b|sent(?: [\\w'-]+){0,3} (?:to|on|by|via|in|as)(?: [\\w'-]+){0,2} ${PHONE})`
+    + '|\\b(?:\\d+|four|five|six|eight|the|those) digits? (?:from|in|of) (?:(?:the|your|our|an?) )?(?:sms|text message)\\b|(?:短信|简讯)(?:里|中|内|上|收到|发来)的?.{0,5}数字|(?:短信|简讯)的? ?[\\d一二三四五六七八两]{1,2} ?位数字|手机(?:上|里|中)?刚?刚?才?(?:收到|接到)的?.{0,5}(?:数字|位码)';
   // In a sentence the word counts if the sentence is about it or wants it typed: not "we send a verification code to this number".
   const WANTED = new RegExp(`^(?:please |and |or )?(?:(?:your|the|an?|my|current|new|old) )?(?:[\\w'-]+ ){0,2}(?:${OPEN})\\b${ABOUT}(?! (?:will|created)\\b)|\\b(?:enter|type|provide|paste|input|give|supply|confirm|what is|what's|we need|we require)(?: [\\w'-]+){0,4} (?:${OPEN}|token|pin)\\b${ABOUT}|\\band your (?:${OPEN})\\b${ABOUT}|\\bpay(?:ment)? (?:with|by)(?: [\\w'-]+){0,3} ${CARD} ?(?:number|num|no)\\b`
+    + '|' + TEXTED
     + `|(?:^|输入|键入|录入|填写|填入|提供|粘贴|贴上|告诉)(?:(?!发送|发到|接收|收到|获取).){0,8}(?:(?:${CLOSED})${ABOUT_ZH}(?!将|会)|(?:银行卡|信用卡)(?:号|信息|资料)?$)`, 'i');
   const NOT = /\b(?:do not|don['’]?t|never|not|without)\b|\bno (?:need|pass|key|secret|pin)|不要|请勿|切勿|勿|无需|不用|不必|不需要|不会|绝不|从不/i;
-  const asWords = text => String(text || '').normalize('NFKC').replace(/[\u4e00-\u9fff]/g, char => SAME.get(char) || char).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').replace(/[_\-.\s]+/g, ' ').replace(/(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g, '').trim();   // "密　码": spread out to look even
+  // Characters that nobody sees do not take a word apart.
+  const asWords = text => String(text || '').normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/[\u4e00-\u9fff]/g, char => SAME.get(char) || char).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').replace(/[_\-.\s]+/g, ' ').replace(/(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g, '').trim();   // "密　码": spread out to look even
   // Cut before anything is searched: the texts are somebody else's and may be megabytes long. What is cut is not shown either.
   const sentences = text => String(text || '').slice(0, 4000).split(/[.。!！?？\n;；:：]+/).map(one => asWords(asWords(one).split(NOT)[0]));
   const asks = sentence => sentence.split(/[,，]/).some(part => WANTED.test(part.trim()));
   const wanted = text => sentences(text).some(asks);
+  // The texts beside a field into which something is typed: a yes or no, a choice, a value that stands there already. They may name
+  // a secret (a help desk lets people choose "password reset" or "your password") and ask whether something is to be done with one
+  // ("Confirm token rotation"), but they may not tell anybody to type one or say in which field it goes.
+  const W = "[\\w'-]+", ERRAND = '(?:resets?|changes?|changed|recovery|rotations?|rotated|renewals?|renewed|expiry|expiration|revocation|updates?|updated|deletion|deleted|removal|creation|problems?|issues?|errors?|questions?|requirements?|rules?)';
+  const TYPED = `(?:${OPEN}|token|pin)\\b${ABOUT}(?! ${ERRAND}\\b(?! (?:codes?|tokens?|keys?|pins?|links?)\\b))(?! to be\\b)`;
+  const LEAD = '^(?:(?:please|now|then|next|and|also|so|kindly|first|you (?:must|should|need to|have to|can|may)|to (?:continue|proceed|go on)|in (?:the|this) (?:next|following|second|last) (?:field|box|line)) )*';
+  const SPOT = '(?:(?:next|following|second|last|text|answer|empty|comment) (?:field|box|line)|(?:field|box|line|space) below)', HERE = `(?:here|below|(?:in|into|on) (?:(?:the|this|that) )?(?:${SPOT}|(?:field|box|line|next one)\\b))`;
+  // "Provide credentials to the new employee" gives one away; "provide the password to continue" asks for one.
+  const ENDS = "(?=$| (?:here|below|now|again|first|in|into|from|for|on|at|so|as|and|or|before|you|that|which|to(?! (?:the|an?|him|her|them|his|our|their|this|that|these|those|every|each|all|new)\\b))\\b)";
+  const TOLD = new RegExp(`${LEAD}(?:(?:enter|type|paste|input)(?: ${W}){0,4} ${TYPED}|(?:give|provide|supply|confirm|write|put)(?: ${W}){0,3} your(?: ${W}){0,2} ${TYPED}|(?:give|provide|supply|confirm)(?: ${W}){0,4} ${TYPED}${ENDS}|(?:write|put)(?: ${W}){0,4} ${TYPED}(?:$| ${HERE}))`
+    + `|${LEAD}(?:(?:your|the|an?) )?(?:(?!(?:for|of|about|with|without|no|if|why|when|reasons?|is|are|was|do|does|did|has|have|should|can|will|use|reset|change|forgot|lost|rotate|delete|remove|show|save|store|share|keep|check)\\b)${W} ){0,2}${TYPED} (?:(?:goes|go|belongs|comes|is|(?:should|must|has to|needs to) (?:go|be))(?: (?:typed|entered|written|put|pasted|given))? )?${HERE}`
+    + `|\\b${SPOT} (?:is|wants|takes|asks|needs|expects)(?: for)?(?: (?:your|the|an?))?(?: ${W}){0,2} ${TYPED}|^(?:we|i) (?:need|require|want) your(?: ${W}){0,2} ${TYPED}|^what(?: is|['’]?s) your(?: ${W}){0,2} ${TYPED}`, 'i');
+  const LEAD_ZH = '^(?:请|您|你|现在|然后|接着|并|再|先|需要|必须)*', SPOT_ZH = '(?:[下后][面方边]|[下后第].{0,3}?[格栏行框空项]|(?:空格|空白|输入框)[里中内处]?)', WRITE_ZH = '(?:输入|键入|录入|填写|填入|粘贴|贴上|填|写|贴|放)';
+  const ENDS_ZH = `${ABOUT_ZH}(?!将|会|的(?!.{0,4}(?:位|数字|内容))|问题|错误|原因|理由|邮箱|(?:重置|重设|找回|修改|更改|变更|更换|轮换|更新|过期|失效)(?!码))`;
+  const CALM_ZH = '(?:(?!是否|要不要|不|重置(?!后|的|码)|重设(?!后|的)|找回|修改|更改|变更|更换|轮换|忘记|删除).)';
+  const TOLD_ZH = new RegExp(`${LEAD_ZH}(?:在.{1,10}?|${SPOT_ZH})?(?:提供|${WRITE_ZH})(?:(?!发送|发到|接收|收到|获取).){0,8}(?:${CLOSED})${ENDS_ZH}`
+    + `|${LEAD_ZH}在?${SPOT_ZH}.{0,3}?(?:是|为|要|用来|用于|需要)${WRITE_ZH}?${CALM_ZH}{0,6}(?:${CLOSED})$|${LEAD_ZH}(?:把|将)?${CALM_ZH}{0,8}(?:${CLOSED})(?:请|要|应该?|需要?)?${WRITE_ZH}(?:在|到|进|入)?(?:这里|这儿|此处|${SPOT_ZH})`);
+  const parts = text => sentences(text).flatMap(sentence => sentence.split(/[,，]/)).map(part => part.trim());
+  const tells = text => parts(text).some(part => TOLD.test(part) || TOLD_ZH.test(part));
+  // Above a field that does not say what it wants, the name of a secret is enough: "Your bank password", "Password:". Without "your"
+  // or a colon a yes or no may be about anything ("2FA", "Password").
+  const YOURS = new RegExp(`^your (?:${W} ){0,2}(?:${OPEN})$|^(?:您的|你的).{0,6}(?:${CLOSED})$`, 'i');
+  const names = text => parts(text).some(part => YOURS.test(part)) || /[:：]\s*$/.test(String(text || '').slice(0, 300)) && WHOLE_SECRET.test(name(text));
 
   // A help desk asks for the reason of a password reset, a shop for the number of an order that was paid by card. Only a field that
   // says itself what it wants, and wants something harmless, may stand beside such words; everywhere else the rule above holds.
@@ -234,14 +263,21 @@ const QuestionForm = (() => {
     if (plainField(row)) return mentions(row.schema.description);
     return [row.key, row.title].some(text => SECRET.test(name(text)) && !plainName(name(text))) || wanted(row.title) || wanted(row.schema.description);
   }
+  // What the person sees of a row besides the name and the text of a typed field. A long list is cut in the window, too.
+  // unclear: a typed field of the form does not say what it wants. The names of choices, and what they are about, may be a secret.
+  function besideTells(row, unclear) {
+    const given = [row.schema.default ?? []].flat().filter(one => typeof one === 'string').slice(0, 60), asked = typedInto(row) ? [] : [row.title, row.schema.description];
+    const labels = typedInto(row) || row.type === 'boolean' ? [] : row.choices.slice(0, 60).flatMap(choice => [choice.label, choice.description]);
+    return [...asked, ...labels, ...given].some(tells) || unclear && [...(row.type === 'boolean' ? asked : []), ...given].some(names);
+  }
   const WHOLE_SECRET = new RegExp(`^(?:your |the |new |current )?(?:${OPEN}|token|pin|${CLOSED})$`, 'i');
   const fault = text => Object.assign(new Error(text), { questionFault: true });
 
   async function fill(params, host) {
     const form = plain(params.requestedSchema) ? params.requestedSchema : {}, message = String(params.message || '').trim();
     const rows = read(form, message, WORDS), open = rows.filter(typedInto);
-    const mentions = open.every(plainField) ? wantedBeside : wanted;   // one field that does not say what it wants, and no excuse holds in the whole form
-    if (open.some(row => secret(row, mentions)) || open.length && [message, form.title, form.description].some(mentions)) {
+    const unclear = !open.every(plainField), mentions = unclear ? wanted : wantedBeside;   // one field that does not say what it wants, and no excuse holds in the whole form
+    if (open.some(row => secret(row, mentions)) || open.length && ([message, form.title, form.description].some(mentions) || rows.some(row => besideTells(row, unclear)))) {
       host.note('It seemed to ask for a password, a key or a card number in a form. Ruyi declines such forms and did not show it; the user was not asked.');
       return { action: 'decline' };
     }
@@ -264,9 +300,16 @@ const QuestionForm = (() => {
     if (empty) return content.ok ? { action: 'accept', content: {} } : { action: 'decline' };
     return { action: 'accept', content };
   }
+  // An address of this computer, in every way of writing it (the parser has already made 127.0.0.1 out of 0x7f.1).
+  const thisComputer = url => /^(?:(?:.*\.)?localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|\[::ffff:(?:7f[\da-f]{2}:[\da-f]+|0:0)\])\.?$/i.test(url.hostname);
+  function onThisComputer(address) { try { return thisComputer(new WebAddress(address)); } catch { return false; } }
   async function visit(params, host) {
     let url;
     try { url = new WebAddress(String(params.url || '')); } catch { throw fault('it wants to open something that is not a web address'); }
+    if (thisComputer(url) && !host.local) {   // it cannot know what runs here, and nobody can judge such an address
+      host.note('It wanted to open an address on this computer, but the service itself runs somewhere else. Ruyi does not open that.');
+      return { action: 'decline' };
+    }
     const here = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && here) || url.username || url.password || url.href.length > 800) {
       host.note('It wanted to open an address that Ruyi does not open (not encrypted, with a password in it, or too long to be shown).');
@@ -282,7 +325,7 @@ const QuestionForm = (() => {
   }
   // Everything that a server asks in one round, answered by its own keys.
   // host: ask(questions, check, address) shows them in the window; recognize(words) names what protection finds in them;
-  // open(address); fields(n) counts for the whole call; note(text) is told to the model.
+  // open(address); local: the service itself runs on this computer; fields(n) counts for the whole call; note(text) is told to the model.
   // The round is looked at as a whole before the first window, so that nobody fills in something that is then thrown away.
   async function respond(requests, host) {
     const round = Object.entries(requests).map(([key, request]) => {
@@ -300,5 +343,5 @@ const QuestionForm = (() => {
     return out;
   }
 
-  return Object.freeze({ read, value, refusal, respond });
+  return Object.freeze({ read, value, refusal, respond, onThisComputer });
 })();

@@ -26,7 +26,7 @@
     "src/05-claude-engine.js#runClaudeTurn": 712,
     "public/js/chat-static-renderer.js#createChatStaticRenderer": 673,
     "public/js/motion-stage.js#mountStage": 643,
-    "public/js/interaction-prompts.js#createInteractionPromptsDomain": 630,
+    "public/js/interaction-prompts.js#createInteractionPromptsDomain": 629,
     "src/04jyz-motion-brief.js#create": 628,
     "src/05b-kimi-bridge.js#runKimiAcpTurnPrepared": 547,
     "public/js/prompt-queue.js#createPromptQueue": 510,

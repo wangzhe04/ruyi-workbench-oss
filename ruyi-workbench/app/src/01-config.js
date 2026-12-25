@@ -2844,16 +2844,30 @@ async function restoreClaudeDesktopEntry(config) {
 // 架构还债批 4:把如意的 MCP 清单推给「从自己的用户配置文件读 MCP」的 CLI —— 登记表(01f)各项的 syncMcpManifest
 // (现在只有 Kimi 真推;Claude 每回合走 --mcp-config 命令行参数,它的钩子是空操作)。修前 06k 与 13 各写一份 `=== 'kimi'`,现在三处都调这一个:
 //   · 13 startServerInner 启动预热:syncAgentCliMcpManifests(config) —— 只推选中的那家;
-//   · 06k applyConfigPatch 改了 externalMcpServers:(next, null, { requireWorkbenchMcp: true }) —— 工作台 MCP 开着才推;
+//   · 连接器变了(下面 connectorsToClis):(config, null, { requireWorkbenchMcp: true }) —— 工作台 MCP 开着才推;没选中、但手里有如意条目的那家
+//     也推(某条线程自己用着它,05b 在它的回合里写过);
 //   · 06k applyConfigPatch 改了 agentCliType / includeWorkbenchMcp:(next, current) —— 选中的那家推一次;从某一家切走时,
 //     对被切走的那家用 includeWorkbenchMcp:false 再推一次,把如意接管的条目清掉(还原成接管前的样子)。
 // 先推选中的、再清切走的;两步都 await(各家同步函数自己吞错,失败不阻断配置保存)。
 async function syncAgentCliMcpManifests(config, previousConfig = null, { requireWorkbenchMcp = false } = {}) {
   const selected = AGENT_CLI_TYPES[normalizeAgentCliType(config && config.agentCliType)];
   if (!requireWorkbenchMcp || config.includeWorkbenchMcp) await selected.syncMcpManifest(AGENT_CLI_HOST, config);
+  if (requireWorkbenchMcp) for (const other of Object.values(AGENT_CLI_TYPES)) if (other !== selected && await other.holdsMcpManifest(AGENT_CLI_HOST)) await other.syncMcpManifest(AGENT_CLI_HOST, config);
   if (!previousConfig) return;
   const previous = AGENT_CLI_TYPES[normalizeAgentCliType(previousConfig.agentCliType)];
   if (previous.id !== selected.id) await previous.syncMcpManifest(AGENT_CLI_HOST, { ...config, includeWorkbenchMcp: false });
+}
+
+// A connector was added, changed, switched, removed or imported: the settings of the CLIs follow at once, for they also start it when
+// they are used without Ruyi. Nobody has to wait for Claude Code (one start of its program for every new entry). The promise is the
+// one of the files that are written here: one after the other, each with the settings of its moment, so that the last one counts.
+// Settings that could not be read take nothing out.
+function connectorsToClis(config) {
+  void syncMcpServersToClaude(config).catch(() => {});
+  return runKeyedChain(kimiMcpSyncChains, 'connectors', async () => {
+    const now = await readConfig();
+    if (!now.privacyPolicyRecoveryRequiredV1) await syncAgentCliMcpManifests(now, null, { requireWorkbenchMcp: true });
+  }).catch(() => {});
 }
 
 // v2.8: Kimi Code reads user MCP declarations from $KIMI_CODE_HOME/mcp.json (default ~/.kimi-code/mcp.json) and currently has no
@@ -3263,6 +3277,7 @@ const AGENT_CLI_HOST = Object.freeze({
   resolveKimiNpmEntry: (command, at) => resolveKimiNpmEntry(command, at),
   bundledNodeExe: () => bundledNodeExe(),
   syncMcpServersToKimi: config => syncMcpServersToKimi(config),
+  kimiMcpManagedIds: () => kimiMcpManagedIds(),
 });
 let _agentCliPathProbe = new Map(); // type -> { at, value }
 

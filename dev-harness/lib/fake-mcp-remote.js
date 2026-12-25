@@ -66,7 +66,8 @@ function refusedNew(msg, headers, version) {
   return null;
 }
 
-// Gives { status, body }, or { stream: [messages], open: true } for an answer in an event stream, or null for no answer.
+// Gives { status, body }, or { stream: [messages], open: true } for an answer in an event stream (chatty: it stays open and goes on
+// writing comments), or null for no answer.
 function answerNew(msg, headers, state) {
   const { id, method, params } = msg, refused = refusedNew(msg, headers, state.speaks === 'later' ? LATER : NEW);
   if (refused) return refused;
@@ -132,12 +133,14 @@ async function startFakeMcp(options = {}) {
       row.status = 200;
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(': hello\n\n');
-      if (out.busy) { timer = setInterval(() => res.write('data: ' + JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress', params: { progress: 1 } }) + '\n\n'), 100); return; }
+      const again = text => { timer = setInterval(() => res.write(text + '\n\n'), 100); };
+      if (out.busy) return again('data: ' + JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress', params: { progress: 1 } }));
       for (const message of out.stream) {
         const text = JSON.stringify(message), cut = text.indexOf(',') + 1;
         res.write('event: message\r\ndata: ' + text.slice(0, cut) + '\r\ndata: ' + text.slice(cut) + '\r\n\r\n');
       }
-      if (!out.open) res.end();
+      if (out.chatty) again(': still here');   // a sign of life that says nothing
+      else if (!out.open) res.end();
     });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

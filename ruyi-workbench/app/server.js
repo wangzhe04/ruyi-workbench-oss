@@ -2882,6 +2882,7 @@ function mergeAgentRole(base, override, source) {
 //   detectPath(cliHost)                      自动探测到的启动器路径('' = 没找到)
 //   prepareSpawn(cliHost, command, argv, at) 起子进程的 { command, args, opts }(.cmd 走 cmd.exe、npm 垫片改 Node 直启……);at = { cwd, env },裸名按它找(00c)
 //   syncMcpManifest(cliHost, config) async   把如意的 MCP 清单推进这家 CLI 自己的用户配置(走命令行参数的 CLI 给空操作)
+//   holdsMcpManifest(cliHost) async   那份用户配置里现在有没有如意写进去的条目(没选中它,单条线程也可能用着它)
 // 函数成员在 JSON 里自然消失,所以 /api/status 下发的形状与只有数据成员时逐字节相同 —— 钩子一律是函数,
 // 不用 null 表示「没有这一步」(null 会出现在下发的 JSON 里)。
 const AGENT_CLI_DEFAULT_TYPE = 'claude';
@@ -2894,6 +2895,7 @@ const AGENT_CLI_TYPES = Object.freeze({
     prepareSpawn: (cliHost, command, argv, at) => batchSafeSpawn(command, argv, at),
     // Claude 每回合经 --mcp-config 拿如意的 MCP 配置(05 适配器 buildArgs),没有用户配置文件要推。
     syncMcpManifest: async () => {},
+    holdsMcpManifest: async () => false,
   }),
   kimi: Object.freeze({
     id: 'kimi', label: 'Kimi Code', pathKey: 'kimiPath', detectedKey: 'detectedKimiPath', streaming: true, interactive: true, mcp: 'user-config',
@@ -2919,6 +2921,7 @@ const AGENT_CLI_TYPES = Object.freeze({
       return batchSafeSpawn(command, argv, at);
     },
     syncMcpManifest: (cliHost, config) => cliHost.syncMcpServersToKimi(config),
+    holdsMcpManifest: async cliHost => (await cliHost.kimiMcpManagedIds()).size > 0,
   }),
 });
 
@@ -7502,16 +7505,30 @@ async function restoreClaudeDesktopEntry(config) {
 // 架构还债批 4:把如意的 MCP 清单推给「从自己的用户配置文件读 MCP」的 CLI —— 登记表(01f)各项的 syncMcpManifest
 // (现在只有 Kimi 真推;Claude 每回合走 --mcp-config 命令行参数,它的钩子是空操作)。修前 06k 与 13 各写一份 `=== 'kimi'`,现在三处都调这一个:
 //   · 13 startServerInner 启动预热:syncAgentCliMcpManifests(config) —— 只推选中的那家;
-//   · 06k applyConfigPatch 改了 externalMcpServers:(next, null, { requireWorkbenchMcp: true }) —— 工作台 MCP 开着才推;
+//   · 连接器变了(下面 connectorsToClis):(config, null, { requireWorkbenchMcp: true }) —— 工作台 MCP 开着才推;没选中、但手里有如意条目的那家
+//     也推(某条线程自己用着它,05b 在它的回合里写过);
 //   · 06k applyConfigPatch 改了 agentCliType / includeWorkbenchMcp:(next, current) —— 选中的那家推一次;从某一家切走时,
 //     对被切走的那家用 includeWorkbenchMcp:false 再推一次,把如意接管的条目清掉(还原成接管前的样子)。
 // 先推选中的、再清切走的;两步都 await(各家同步函数自己吞错,失败不阻断配置保存)。
 async function syncAgentCliMcpManifests(config, previousConfig = null, { requireWorkbenchMcp = false } = {}) {
   const selected = AGENT_CLI_TYPES[normalizeAgentCliType(config && config.agentCliType)];
   if (!requireWorkbenchMcp || config.includeWorkbenchMcp) await selected.syncMcpManifest(AGENT_CLI_HOST, config);
+  if (requireWorkbenchMcp) for (const other of Object.values(AGENT_CLI_TYPES)) if (other !== selected && await other.holdsMcpManifest(AGENT_CLI_HOST)) await other.syncMcpManifest(AGENT_CLI_HOST, config);
   if (!previousConfig) return;
   const previous = AGENT_CLI_TYPES[normalizeAgentCliType(previousConfig.agentCliType)];
   if (previous.id !== selected.id) await previous.syncMcpManifest(AGENT_CLI_HOST, { ...config, includeWorkbenchMcp: false });
+}
+
+// A connector was added, changed, switched, removed or imported: the settings of the CLIs follow at once, for they also start it when
+// they are used without Ruyi. Nobody has to wait for Claude Code (one start of its program for every new entry). The promise is the
+// one of the files that are written here: one after the other, each with the settings of its moment, so that the last one counts.
+// Settings that could not be read take nothing out.
+function connectorsToClis(config) {
+  void syncMcpServersToClaude(config).catch(() => {});
+  return runKeyedChain(kimiMcpSyncChains, 'connectors', async () => {
+    const now = await readConfig();
+    if (!now.privacyPolicyRecoveryRequiredV1) await syncAgentCliMcpManifests(now, null, { requireWorkbenchMcp: true });
+  }).catch(() => {});
 }
 
 // v2.8: Kimi Code reads user MCP declarations from $KIMI_CODE_HOME/mcp.json (default ~/.kimi-code/mcp.json) and currently has no
@@ -7921,6 +7938,7 @@ const AGENT_CLI_HOST = Object.freeze({
   resolveKimiNpmEntry: (command, at) => resolveKimiNpmEntry(command, at),
   bundledNodeExe: () => bundledNodeExe(),
   syncMcpServersToKimi: config => syncMcpServersToKimi(config),
+  kimiMcpManagedIds: () => kimiMcpManagedIds(),
 });
 let _agentCliPathProbe = new Map(); // type -> { at, value }
 
@@ -27279,7 +27297,7 @@ const QuestionForm = (() => {
   const WORDS = Object.freeze({ id: 'mcp', once: true, yes: '是 / Yes', no: '否 / No', skip: '跳过 / Skip', skipAbout: '不填这一项 / Leave this out', default: '默认值 / Default: ', oneOf: '从这些里选，打字填写 / Type one of these: ', several: '可以写几个：一行一个，或者用逗号隔开 / Several: one per line, or separated by commas' });
   const FIELDS_MAX = 24;
   // Services must not ask for these in a form (specification, client/elicitation). It is a help against thoughtless services and no
-  // wall: the window says itself that no password belongs there. Only fields count into which something is typed; a choice cannot
+  // wall: the window says itself that no password belongs there. A form counts only if something is typed in it; a choice cannot
   // give anything away. Names are cut into words first: apiKey, user_password, APIToken.
   const CARD = '(?:credit|debit|bank) ?cards?';
   // The keys of the usual services by name. Not "<any word> key": an issue key or a sort key is harmless.
@@ -27293,15 +27311,44 @@ const QuestionForm = (() => {
   // About a secret, but not the secret itself: the name of a key, the length of passwords.
   const ABOUT = '(?! (?:names?|ids?|labels?|types?|length|policy|expiry|expiration|lifetime|limits?|count|hint|files?|path|url|format|manager)\\b)', ABOUT_ZH = '(?!的?(?:名称|别名|类型|(?:最小|最大|最短|最长)?长度|强度|上限|编号|有效期|规则|策略|格式|数$))';
   const SECRET = new RegExp(`\\b(?:${OPEN})\\d{0,2}\\b${ABOUT}|\\btoken(?: value|值)?$|\\bpin ?码|(?:${CLOSED})${ABOUT_ZH}`, 'i'), WHOLE = /^(?:pin|pass|token|key|secret|银行卡|信用卡|借记卡)$/i;
+  // The code that came to the phone, without its name. Digits alone may be those of an order or a parcel: the phone has to be named.
+  const CAME = '(?: (?:that|which|we|you|have|has|had|been|was|were|just|received|got))*', PHONE = '(?:phone|mobile|cell|sms|text(?: message)?)\\b(?! orders?\\b)';
+  const TEXTED = `\\b(?:digits?|(?<!\\b(?:coupon|promo|promotion|promotional|discount|voucher|gift|bonus|booking|order|tracking|pickup|pick up|locker|reference|invite|invitation|referral|postal|zip|area|country|store) |\\b(?:an?|another|new)(?: [\\w'-]+){0,2} )codes?)${CAME} (?:texted\\b|sent(?: [\\w'-]+){0,3} (?:to|on|by|via|in|as)(?: [\\w'-]+){0,2} ${PHONE})`
+    + '|\\b(?:\\d+|four|five|six|eight|the|those) digits? (?:from|in|of) (?:(?:the|your|our|an?) )?(?:sms|text message)\\b|(?:短信|简讯)(?:里|中|内|上|收到|发来)的?.{0,5}数字|(?:短信|简讯)的? ?[\\d一二三四五六七八两]{1,2} ?位数字|手机(?:上|里|中)?刚?刚?才?(?:收到|接到)的?.{0,5}(?:数字|位码)';
   // In a sentence the word counts if the sentence is about it or wants it typed: not "we send a verification code to this number".
   const WANTED = new RegExp(`^(?:please |and |or )?(?:(?:your|the|an?|my|current|new|old) )?(?:[\\w'-]+ ){0,2}(?:${OPEN})\\b${ABOUT}(?! (?:will|created)\\b)|\\b(?:enter|type|provide|paste|input|give|supply|confirm|what is|what's|we need|we require)(?: [\\w'-]+){0,4} (?:${OPEN}|token|pin)\\b${ABOUT}|\\band your (?:${OPEN})\\b${ABOUT}|\\bpay(?:ment)? (?:with|by)(?: [\\w'-]+){0,3} ${CARD} ?(?:number|num|no)\\b`
+    + '|' + TEXTED
     + `|(?:^|输入|键入|录入|填写|填入|提供|粘贴|贴上|告诉)(?:(?!发送|发到|接收|收到|获取).){0,8}(?:(?:${CLOSED})${ABOUT_ZH}(?!将|会)|(?:银行卡|信用卡)(?:号|信息|资料)?$)`, 'i');
   const NOT = /\b(?:do not|don['’]?t|never|not|without)\b|\bno (?:need|pass|key|secret|pin)|不要|请勿|切勿|勿|无需|不用|不必|不需要|不会|绝不|从不/i;
-  const asWords = text => String(text || '').normalize('NFKC').replace(/[\u4e00-\u9fff]/g, char => SAME.get(char) || char).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').replace(/[_\-.\s]+/g, ' ').replace(/(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g, '').trim();   // "密　码": spread out to look even
+  // Characters that nobody sees do not take a word apart.
+  const asWords = text => String(text || '').normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/[\u4e00-\u9fff]/g, char => SAME.get(char) || char).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').replace(/[_\-.\s]+/g, ' ').replace(/(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g, '').trim();   // "密　码": spread out to look even
   // Cut before anything is searched: the texts are somebody else's and may be megabytes long. What is cut is not shown either.
   const sentences = text => String(text || '').slice(0, 4000).split(/[.。!！?？\n;；:：]+/).map(one => asWords(asWords(one).split(NOT)[0]));
   const asks = sentence => sentence.split(/[,，]/).some(part => WANTED.test(part.trim()));
   const wanted = text => sentences(text).some(asks);
+  // The texts beside a field into which something is typed: a yes or no, a choice, a value that stands there already. They may name
+  // a secret (a help desk lets people choose "password reset" or "your password") and ask whether something is to be done with one
+  // ("Confirm token rotation"), but they may not tell anybody to type one or say in which field it goes.
+  const W = "[\\w'-]+", ERRAND = '(?:resets?|changes?|changed|recovery|rotations?|rotated|renewals?|renewed|expiry|expiration|revocation|updates?|updated|deletion|deleted|removal|creation|problems?|issues?|errors?|questions?|requirements?|rules?)';
+  const TYPED = `(?:${OPEN}|token|pin)\\b${ABOUT}(?! ${ERRAND}\\b(?! (?:codes?|tokens?|keys?|pins?|links?)\\b))(?! to be\\b)`;
+  const LEAD = '^(?:(?:please|now|then|next|and|also|so|kindly|first|you (?:must|should|need to|have to|can|may)|to (?:continue|proceed|go on)|in (?:the|this) (?:next|following|second|last) (?:field|box|line)) )*';
+  const SPOT = '(?:(?:next|following|second|last|text|answer|empty|comment) (?:field|box|line)|(?:field|box|line|space) below)', HERE = `(?:here|below|(?:in|into|on) (?:(?:the|this|that) )?(?:${SPOT}|(?:field|box|line|next one)\\b))`;
+  // "Provide credentials to the new employee" gives one away; "provide the password to continue" asks for one.
+  const ENDS = "(?=$| (?:here|below|now|again|first|in|into|from|for|on|at|so|as|and|or|before|you|that|which|to(?! (?:the|an?|him|her|them|his|our|their|this|that|these|those|every|each|all|new)\\b))\\b)";
+  const TOLD = new RegExp(`${LEAD}(?:(?:enter|type|paste|input)(?: ${W}){0,4} ${TYPED}|(?:give|provide|supply|confirm|write|put)(?: ${W}){0,3} your(?: ${W}){0,2} ${TYPED}|(?:give|provide|supply|confirm)(?: ${W}){0,4} ${TYPED}${ENDS}|(?:write|put)(?: ${W}){0,4} ${TYPED}(?:$| ${HERE}))`
+    + `|${LEAD}(?:(?:your|the|an?) )?(?:(?!(?:for|of|about|with|without|no|if|why|when|reasons?|is|are|was|do|does|did|has|have|should|can|will|use|reset|change|forgot|lost|rotate|delete|remove|show|save|store|share|keep|check)\\b)${W} ){0,2}${TYPED} (?:(?:goes|go|belongs|comes|is|(?:should|must|has to|needs to) (?:go|be))(?: (?:typed|entered|written|put|pasted|given))? )?${HERE}`
+    + `|\\b${SPOT} (?:is|wants|takes|asks|needs|expects)(?: for)?(?: (?:your|the|an?))?(?: ${W}){0,2} ${TYPED}|^(?:we|i) (?:need|require|want) your(?: ${W}){0,2} ${TYPED}|^what(?: is|['’]?s) your(?: ${W}){0,2} ${TYPED}`, 'i');
+  const LEAD_ZH = '^(?:请|您|你|现在|然后|接着|并|再|先|需要|必须)*', SPOT_ZH = '(?:[下后][面方边]|[下后第].{0,3}?[格栏行框空项]|(?:空格|空白|输入框)[里中内处]?)', WRITE_ZH = '(?:输入|键入|录入|填写|填入|粘贴|贴上|填|写|贴|放)';
+  const ENDS_ZH = `${ABOUT_ZH}(?!将|会|的(?!.{0,4}(?:位|数字|内容))|问题|错误|原因|理由|邮箱|(?:重置|重设|找回|修改|更改|变更|更换|轮换|更新|过期|失效)(?!码))`;
+  const CALM_ZH = '(?:(?!是否|要不要|不|重置(?!后|的|码)|重设(?!后|的)|找回|修改|更改|变更|更换|轮换|忘记|删除).)';
+  const TOLD_ZH = new RegExp(`${LEAD_ZH}(?:在.{1,10}?|${SPOT_ZH})?(?:提供|${WRITE_ZH})(?:(?!发送|发到|接收|收到|获取).){0,8}(?:${CLOSED})${ENDS_ZH}`
+    + `|${LEAD_ZH}在?${SPOT_ZH}.{0,3}?(?:是|为|要|用来|用于|需要)${WRITE_ZH}?${CALM_ZH}{0,6}(?:${CLOSED})$|${LEAD_ZH}(?:把|将)?${CALM_ZH}{0,8}(?:${CLOSED})(?:请|要|应该?|需要?)?${WRITE_ZH}(?:在|到|进|入)?(?:这里|这儿|此处|${SPOT_ZH})`);
+  const parts = text => sentences(text).flatMap(sentence => sentence.split(/[,，]/)).map(part => part.trim());
+  const tells = text => parts(text).some(part => TOLD.test(part) || TOLD_ZH.test(part));
+  // Above a field that does not say what it wants, the name of a secret is enough: "Your bank password", "Password:". Without "your"
+  // or a colon a yes or no may be about anything ("2FA", "Password").
+  const YOURS = new RegExp(`^your (?:${W} ){0,2}(?:${OPEN})$|^(?:您的|你的).{0,6}(?:${CLOSED})$`, 'i');
+  const names = text => parts(text).some(part => YOURS.test(part)) || /[:：]\s*$/.test(String(text || '').slice(0, 300)) && WHOLE_SECRET.test(name(text));
 
   // A help desk asks for the reason of a password reset, a shop for the number of an order that was paid by card. Only a field that
   // says itself what it wants, and wants something harmless, may stand beside such words; everywhere else the rule above holds.
@@ -27333,14 +27380,21 @@ const QuestionForm = (() => {
     if (plainField(row)) return mentions(row.schema.description);
     return [row.key, row.title].some(text => SECRET.test(name(text)) && !plainName(name(text))) || wanted(row.title) || wanted(row.schema.description);
   }
+  // What the person sees of a row besides the name and the text of a typed field. A long list is cut in the window, too.
+  // unclear: a typed field of the form does not say what it wants. The names of choices, and what they are about, may be a secret.
+  function besideTells(row, unclear) {
+    const given = [row.schema.default ?? []].flat().filter(one => typeof one === 'string').slice(0, 60), asked = typedInto(row) ? [] : [row.title, row.schema.description];
+    const labels = typedInto(row) || row.type === 'boolean' ? [] : row.choices.slice(0, 60).flatMap(choice => [choice.label, choice.description]);
+    return [...asked, ...labels, ...given].some(tells) || unclear && [...(row.type === 'boolean' ? asked : []), ...given].some(names);
+  }
   const WHOLE_SECRET = new RegExp(`^(?:your |the |new |current )?(?:${OPEN}|token|pin|${CLOSED})$`, 'i');
   const fault = text => Object.assign(new Error(text), { questionFault: true });
 
   async function fill(params, host) {
     const form = plain(params.requestedSchema) ? params.requestedSchema : {}, message = String(params.message || '').trim();
     const rows = read(form, message, WORDS), open = rows.filter(typedInto);
-    const mentions = open.every(plainField) ? wantedBeside : wanted;   // one field that does not say what it wants, and no excuse holds in the whole form
-    if (open.some(row => secret(row, mentions)) || open.length && [message, form.title, form.description].some(mentions)) {
+    const unclear = !open.every(plainField), mentions = unclear ? wanted : wantedBeside;   // one field that does not say what it wants, and no excuse holds in the whole form
+    if (open.some(row => secret(row, mentions)) || open.length && ([message, form.title, form.description].some(mentions) || rows.some(row => besideTells(row, unclear)))) {
       host.note('It seemed to ask for a password, a key or a card number in a form. Ruyi declines such forms and did not show it; the user was not asked.');
       return { action: 'decline' };
     }
@@ -27363,9 +27417,16 @@ const QuestionForm = (() => {
     if (empty) return content.ok ? { action: 'accept', content: {} } : { action: 'decline' };
     return { action: 'accept', content };
   }
+  // An address of this computer, in every way of writing it (the parser has already made 127.0.0.1 out of 0x7f.1).
+  const thisComputer = url => /^(?:(?:.*\.)?localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|\[::ffff:(?:7f[\da-f]{2}:[\da-f]+|0:0)\])\.?$/i.test(url.hostname);
+  function onThisComputer(address) { try { return thisComputer(new WebAddress(address)); } catch { return false; } }
   async function visit(params, host) {
     let url;
     try { url = new WebAddress(String(params.url || '')); } catch { throw fault('it wants to open something that is not a web address'); }
+    if (thisComputer(url) && !host.local) {   // it cannot know what runs here, and nobody can judge such an address
+      host.note('It wanted to open an address on this computer, but the service itself runs somewhere else. Ruyi does not open that.');
+      return { action: 'decline' };
+    }
     const here = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && here) || url.username || url.password || url.href.length > 800) {
       host.note('It wanted to open an address that Ruyi does not open (not encrypted, with a password in it, or too long to be shown).');
@@ -27381,7 +27442,7 @@ const QuestionForm = (() => {
   }
   // Everything that a server asks in one round, answered by its own keys.
   // host: ask(questions, check, address) shows them in the window; recognize(words) names what protection finds in them;
-  // open(address); fields(n) counts for the whole call; note(text) is told to the model.
+  // open(address); local: the service itself runs on this computer; fields(n) counts for the whole call; note(text) is told to the model.
   // The round is looked at as a whole before the first window, so that nobody fills in something that is then thrown away.
   async function respond(requests, host) {
     const round = Object.entries(requests).map(([key, request]) => {
@@ -27399,7 +27460,7 @@ const QuestionForm = (() => {
     return out;
   }
 
-  return Object.freeze({ read, value, refusal, respond });
+  return Object.freeze({ read, value, refusal, respond, onThisComputer });
 })();
 
 // 117w-W1 提交②(27 号文 §11.19.2):Windows 文件系统非法字符的【唯一一份】替换表 —— 尖括号、
@@ -28421,7 +28482,7 @@ function connectorQuestions(client, { session, config, owner, attended, signal, 
     } finally { if (signal?.aborted) clearPendingQuestions(session.id, 'stopped'); }
   };
   return (requests, note) => meanwhile(() => QuestionForm.respond(requests, {
-    note, ask, fields: count => (fields += count),
+    note, ask, local: !client.url || QuestionForm.onThisComputer(client.url), fields: count => (fields += count),
     recognize: async words => PrivacyGateway.recognize(session.id, await readConfig(), words),
     open: async address => (await open(address)).ok === true,
   }));
@@ -28683,21 +28744,25 @@ function mcpEventReader(onEvent, { max = Infinity, broken = null } = {}) {
     end() { if (rest) line(rest.endsWith('\r') ? rest.slice(0, -1) : rest); rest = ''; line(''); },
   };
 }
-// New way: the stream belongs to one request. The answer is taken as soon as it is there, whatever the server does with the
-// connection afterwards. done(messages, tooLarge) is called once.
+// The stream that answers one request over HTTP, in both ways. The answer is taken as soon as it is there, whatever the server does
+// with the connection afterwards: some leave it open, and a call must not wait for that. The first done(messages, tooLarge) counts.
+// An error without a number is the answer in the new way (refused before our number was read). In the old way it is kept, and it
+// is what we got only if nothing else comes.
 const MCP_REMOTE_ANSWER_MAX = 8 * 1024 * 1024;
-function mcpReadAnswer(client, res, id, done) {
+function mcpReadAnswer(client, res, { id, stateless }, done) {
   let size = 0;
+  const nobodys = [];
   const reader = mcpEventReader((name, data) => {
     size = 0;
     const message = safeJsonParse(data, null);
     if (!message || typeof message !== 'object') return;
     if (message.method != null) { if (message.id == null) ManagedMcp.notify(client, message.method, message.params); return; }
-    if (message.id === id || message.id == null && message.error) done([message]);
+    if (message.id === id || stateless && message.id == null && message.error) done([...nobodys, message]);
+    else if (message.id == null && message.error) nobodys[0] = message;
   });
   res.setEncoding('utf8');
   res.on('data', chunk => { size += chunk.length; reader.push(chunk); if (size > MCP_REMOTE_ANSWER_MAX) done([], true); });
-  res.on('end', () => { reader.end(); done([]); });
+  res.on('end', () => { reader.end(); done(nobodys); });
 }
 // One call of a tool, for both clients. A server of the new way may want something from the user first, or only be asked again a
 // moment later. Then the same call goes again with the answers and with its state, which nobody reads or changes. Every round
@@ -29017,7 +29082,7 @@ const ManagedMcp = (() => {
 
 
 const MCP_RETIRE_LIMIT_MS = 600000;
-const MCP_CALL_LIMIT_MS = 1800000;   // new way: progress keeps a call alive, but not for ever
+const MCP_CALL_LIMIT_MS = 1800000;   // over HTTP: progress keeps a call alive, but not for ever
 // A connector names a program that is not there: said in plain words, with the way out. The same when one of a work folder was passed
 // over and the program that ran instead (file) did not answer: it may lack the packages of this connector.
 function missingConnectorProgram(name, at) {
@@ -29405,19 +29470,19 @@ class McpHttpClient {
     this._pending.clear();
   }
 
-  _baseHeaders(extra, own) {
+  _baseHeaders(extra, stateless) {
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json, text/event-stream',
-      ...(this._sessionId && !own ? { 'Mcp-Session-Id': this._sessionId } : {}),
+      ...(this._sessionId && !stateless ? { 'Mcp-Session-Id': this._sessionId } : {}),
       ...this.headers,
       ...(extra || {}),
     };
   }
 
   // One HTTP request. Returns { status, headers, body, tooLarge } (body = Buffer, capped at 8MB). Never throws.
-  // options.own = { id, limitMs }: the connection belongs to this one request (new way). An event stream then gives { messages }
-  // as soon as the answer is there. timeoutMs counts from the last byte, so that progress keeps a call alive, limitMs from the start.
+  // options.own = { id, limitMs, stateless }: a request that gets an answer. An event stream then gives { messages } as soon as the
+  // answer is there. timeoutMs counts from the last byte, so that progress keeps a call alive, limitMs from the start.
   _request(method, urlStr, payload, timeoutMs, extraHeaders, options = {}) {
     return new Promise(resolve => {
       let u; try { u = new URL(urlStr); } catch { return resolve({ error: 'bad url: ' + urlStr }); }
@@ -29427,7 +29492,7 @@ class McpHttpClient {
       let settled = false;
       let abortHandler = null;
       let why = '';   // 'timeout' / 'abort':这次失败是我们自己的超时 / 用户中断(不是对端的错误),随 error 一起交出去
-      let limit = null;
+      let limit = null, hangUp = null;
       const finish = value => {
         if (settled) return;
         settled = true;
@@ -29438,12 +29503,13 @@ class McpHttpClient {
       try { if (options.managedAssert) options.managedAssert(); } catch (error) { finish({ error: error.code || 'privacy.mcp_dispatch_changed' }); return; }
       const req = lib.request(u, {
         method,
-        headers: { ...this._baseHeaders(extraHeaders, own), ...(bodyBuf ? { 'Content-Length': bodyBuf.length } : {}) },
+        headers: { ...this._baseHeaders(extraHeaders, own?.stateless), ...(bodyBuf ? { 'Content-Length': bodyBuf.length } : {}) },
         timeout: Math.max(1000, timeoutMs || 10000),
       }, res => {
         res.on('error', e => finish({ error: (e && e.message) || String(e) }));
         if (own && String(res.headers['content-type']).includes('text/event-stream')) {
-          mcpReadAnswer(this, res, own.id, (messages, tooLarge) => { finish({ status: res.statusCode, headers: res.headers, messages, tooLarge }); req.destroy(); });
+          // The server gets a second to end the stream itself, so that the connection can serve the next call. In the new way closing it is part of the protocol.
+          mcpReadAnswer(this, res, own, (messages, tooLarge) => { finish({ status: res.statusCode, headers: res.headers, messages, tooLarge }); if (own.stateless || tooLarge) req.destroy(); else hangUp ||= setTimeout(() => req.destroy(), 1000).unref(); });
           return;
         }
         const chunks = [];
@@ -29484,7 +29550,7 @@ class McpHttpClient {
     const id = this._nextId++, wire = options.wire || this.wire, numbered = this._sessionId;
     const tool = method === 'tools/call' ? this.tools.find(t => t?.name === params?.name) : null;
     const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: wire.params(params, Boolean(options.ask)) }, timeoutMs, wire.headers(method, params, tool),
-      wire.stateless ? { ...options, own: { id, limitMs: method === 'tools/call' ? Math.max(timeoutMs, MCP_CALL_LIMIT_MS) : timeoutMs } } : options);
+      { ...options, own: { id, stateless: wire.stateless, limitMs: method === 'tools/call' ? Math.max(timeoutMs, MCP_CALL_LIMIT_MS) : timeoutMs } });
     if (resp.error) {
       // 49c 对抗验证修(第50波):_rpcHttp 超时也发 notifications/cancelled(与 _rpcSse/stdio _rpc 一致--
       //   对端若实现协作式取消可收手,不留无主处理)。连接可能已断,_notify 静默失败 best-effort。
@@ -30559,7 +30625,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   invalidateMcpRuntime(wantId); // 杀活客户端 / 清失败冷却:停用后不再重连,启用后可立即重测
   await generateMcpConfig().catch(() => {}); // 与 import 路径一致:启用集变化后再生成 .mcp.json
   const claudeKeeps = await claudeKeepsConnector(next, wantId).catch(() => '');
-  void syncMcpServersToClaude(next).catch(() => {});   // Claude Code 自己的设置里那一条跟着走:只动如意写过去的
+  void connectorsToClis(next);   // 各家 CLI 自己的设置里那一条跟着走:只动如意写过去的
   const shadowKind = op === 'remove' ? 'remove' : (op === 'set-enabled' && !on ? 'disable' : '');
   const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind]
     : lost.length ? `这些值没有了,连接器可能连不上:${lost.join('、')}。换了启动命令、参数、工作目录或地址时,原来的密钥不会跟着换过去,换了程序连参数也不带过去;送来的 env、headers 里没写的键也会去掉。请告诉用户要重新填写哪几项。` : null;
@@ -69243,15 +69309,12 @@ async function applyConfigPatch(rawBody, options = {}) {
     for (const id of new Set([...beforeMcp.keys(), ...afterMcp.keys()])) {
       if (beforeMcp.get(id) !== afterMcp.get(id)) invalidateMcpRuntime(id);
     }
-    // 不等它:它要替每个新连接器起一次 Claude 的程序(每次约 1.5 秒),保存的人不需要知道结果。
-    void syncMcpServersToClaude(next).catch(() => {});
-    await syncAgentCliMcpManifests(next, null, { requireWorkbenchMcp: true });
+    await connectorsToClis(next);
   } else if (body && ['allowCommandTools', 'allowDesktopTools'].some(k => Object.prototype.hasOwnProperty.call(body, k)
       && (current && current[k]) !== (next && next[k]))) {
     // 2026-10 能力总闸:两个开关一变,写给 CLI 的直挂 ACC 条目里的 ACC_HIDE_TOOLS(01 desktopMcpPolicyEnv)就过时了 —— 推一次
     // Claude 的用户级条目(只补缺的:Claude 不改已有的同名条目,如意的 Claude 线程靠启动参数,07 claudeSwitchedOffTools)与 Kimi 的 mcp.json(同一次保存里 externalMcpServers 也改了的话上面那支已经推过)。不等它,同上;Kimi 每个回合起手还会再推一次(05b),这里只是把空窗缩短。
-    void syncMcpServersToClaude(next).catch(() => {});
-    void syncAgentCliMcpManifests(next, null, { requireWorkbenchMcp: true }).catch(() => {});
+    void connectorsToClis(next);
   }
   // 选中的 CLI 若从用户配置读 MCP(登记表 syncMcpManifest),推一次;从这样一家切走时把如意接管的条目清掉(见 01)。
   if (body && (Object.prototype.hasOwnProperty.call(body, 'agentCliType') || Object.prototype.hasOwnProperty.call(body, 'includeWorkbenchMcp'))) {
@@ -108869,7 +108932,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     invalidateMcpRuntime(cleaned.id);
     await generateMcpConfig().catch(() => {}); // 再生成 .mcp.json(缺失时不阻断导入)
     const claudeKeeps = await claudeKeepsConnector(next, cleaned.id).catch(() => '');
-    void syncMcpServersToClaude(next).catch(() => {});
+    void connectorsToClis(next);
     logEvent({ kind: 'mcp_import', id: cleaned.id, updated, source: folder });
     // 响应附清洗后的条目, env 值掩码(参考 apiKey 掩码模式, 防泄漏 token 类环境变量)。
     // 107-S0b:改用与 GET /api/status 同一个 MCP 掩码 —— 修前只遮 env,远程清单的 headers 与 args 里的 `--token xyz` 原样回显。
@@ -108932,7 +108995,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     await generateMcpConfig().catch(() => {});
     const keeps = {};   // 哪几条在 Claude Code 里还是原来的样子(同 import-folder 的 claudeKeeps,按 id)
     for (const id of updated) { const kept = await claudeKeepsConnector(next, id).catch(() => ''); if (kept) keeps[id] = kept; }
-    void syncMcpServersToClaude(next).catch(() => {});
+    void connectorsToClis(next);
     logEvent({ kind: 'mcp_import', ids: [...added, ...updated], added: added.length, updated: updated.length, source: 'import-config' });
     return send(res, json({ ok: true, added, updated, skipped, ...(Object.keys(keeps).length ? { claudeKeeps: keeps } : {}) }));
   }
@@ -125763,12 +125826,14 @@ ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }
   if (stored && !(Number(thread.turnSeq) === turnSeq && open(messages))) return;
   const words = owner.userWords.filter(said => !messages.some(m => m.role === 'user' && m.content === said.content && String(m.createdAt || '') >= said.createdAt));
   if (!words.length && !stored) return;
-  // The reason in words, if there is one in words: a bare code says nothing to a person (the page has its own sentence for it).
+  // The reason in words, if there is one in words. A bare code says nothing to a person; the page has its own sentence for the ones of
+  // the protection, so they are kept as the failure of the turn, as the engines keep theirs (02c).
+  const code = /^privacy\.[a-z_]{1,80}$/.test(String(error)) ? String(error) : '';
   const english = stewardSpeaksEnglish(await readConfig()), why = /^[a-z][\w.:-]*$/i.test(String(error)) ? '' : redact(String(error || '')).slice(0, 500);
   const last = words.length - 1, text = !error ? '' : (english ? 'This turn did not begin. ' : '这一回合没有开始。') + why;
   // Several sentences in a row are one turn, also when it is taken back (02, `overtaken`).
   messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
-    { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
+    { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }, ...(code ? [{ id: 'segment-2', type: 'error', text: code, errorClass: '', code }] : [])] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
   thread.turnSeq = turnSeq;
   if (isUntitledSessionTitle(thread.title)) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;
   if (await saveTurnFinalSession(thread, 'accepted_words', { executionOwner: owner })) Object.assign(session, { messages, turnSeq, title: thread.title });
@@ -129954,6 +130019,17 @@ async function migrationScan() {
   });
 }
 
+// The settings of the CLIs follow (01 connectorsToClis) when connectors have come, gone or changed, also if the work broke off half
+// way. After all files, not between them: these settings are among the files that are repaired here.
+async function migrationThenClis(work) {
+  const connectors = async () => { try { return JSON.stringify((await readConfig()).externalMcpServers || []); } catch { return ''; } }, before = await connectors();
+  try { return await work(); }
+  finally { if (await connectors() !== before) await readConfig().then(connectorsToClis).catch(() => {}); }
+}
+// An entry in Kimi's file that Ruyi wrote there follows Ruyi's own connector. Undo puts back the connector and leaves the copy to
+// connectorsToClis: put back by hand, it would count as the user's own entry, and come back whenever the connector is removed.
+const migrationFollowsRuyi = (item, log) => item.ruyiCopy === true && (log.files || []).some(f => f.kind === 'ruyi-config' && (f.items || []).some(own => own.removed && own.serverId === item.serverId));
+
 // ── 应用:导入 / 改写老包引用 / 记「看过了」/ 两个开关 ────────────────────────────────────────
 async function migrationImportMcp(list) {
   const want = (Array.isArray(list) ? list : []).map(x => ({ origin: String(x && x.origin || ''), id: String(x && x.id || '') })).filter(x => x.origin && x.id).slice(0, 20);
@@ -130057,6 +130133,7 @@ async function migrationRewriteRefs(ids) {
   const selected = refs.filter(r => wantIds.has(r.id) && (r.action === 'rewrite' || r.action === 'remove'));
   const stale = [...wantIds].filter(id => !refs.some(r => r.id === id));
   if (!selected.length) return { ok: false, error: 'nothing-to-apply', stale, status: 409 };
+  const managedKimi = await kimiMcpManagedIds();
   await migrationRememberPackages(selected.flatMap(item => item.packageRoots)).catch(() => 0);
   const ts = await migrationNextLogStamp();
   const log = { schema: MIGRATION_LOG_SCHEMA, id: ts, createdAt: nowIso(), currentRoot: migrationCurrentRoot(), version: VERSION, files: [] };
@@ -130100,7 +130177,7 @@ async function migrationRewriteRefs(ids) {
           const container = migrationGetAt(obj, item.container);
           if (!container || typeof container !== 'object' || !container[item.serverId]) continue;
           if (item.action === 'remove') {
-            entry.items.push({ ...item, removed: container[item.serverId] });
+            entry.items.push({ ...item, removed: container[item.serverId], ...(item.owner === 'kimi' && managedKimi.has(item.serverId) ? { ruyiCopy: true } : {}) });
             delete container[item.serverId];
           } else {
             const server = container[item.serverId];
@@ -130229,6 +130306,7 @@ async function migrationUndo(body) {
           for (const item of f.items || []) {
             let container = migrationGetAt(obj, item.container);
             if (item.removed) {
+              if (migrationFollowsRuyi(item, log)) continue;
               if (!container || typeof container !== 'object') {
                 container = obj;
                 for (const k of item.container) { if (!container[k] || typeof container[k] !== 'object') container[k] = {}; container = container[k]; }
@@ -130407,8 +130485,8 @@ Object.assign(MigrationHooks, {
   recover: () => migrationSerial(migrationRestoreSkillFolders),
   withSkillRead: work => migrationSerial(work),
   scan: migrationScan,
-  apply: migrationApply,
-  undo: migrationUndo,
+  apply: body => migrationThenClis(() => migrationApply(body)),
+  undo: body => migrationThenClis(() => migrationUndo(body)),
   recycle: migrationRecycle,
   copySkills: migrationCopySkills,
 });

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-25T07:04:38.413Z",
+  "generatedAt": "2026-12-25T07:22:22.103Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -3660,6 +3660,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\mcp-config.e2e.js",
+        "dev-harness\\unit\\claude-connector-handover.test.js",
         "dev-harness\\unit\\provider-settings-page.test.js"
       ]
     },
@@ -3695,6 +3696,7 @@
         "dev-harness\\action-feedback.static.e2e.js",
         "dev-harness\\mcp-import-config.e2e.js",
         "dev-harness\\mcp-import-origin.e2e.js",
+        "dev-harness\\unit\\claude-connector-handover.test.js",
         "dev-harness\\unit\\provider-settings-page.test.js"
       ]
     },
@@ -5906,6 +5908,7 @@
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\turn-drawn-once.browser.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
+        "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
         "dev-harness\\unit\\steward-quick-replies.test.js",
         "dev-harness\\voice-permission.browser.e2e.js",
@@ -5973,6 +5976,7 @@
         "dev-harness\\unit\\connector-questions.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\net-errors.test.js",
+        "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\question-answered-elsewhere.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js"
