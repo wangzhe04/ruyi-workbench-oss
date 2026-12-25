@@ -123,8 +123,7 @@ function isDescendantOf(node, ancestor) {
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 (async () => {
-  const source = fs.readFileSync(primitivesPath, 'utf8');
-  const mod = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+  const mod = await import(require('node:url').pathToFileURL(primitivesPath).href);
 
   // ① detectToolImagePath 纯函数覆盖
   ok(mod.detectToolImagePath('chart_image', { path: 'C:/out/chart.png', success: true }) === 'C:/out/chart.png',

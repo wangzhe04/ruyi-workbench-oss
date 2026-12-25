@@ -1,5 +1,5 @@
 'use strict';
-const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),url=require('node:url');
 const root=path.resolve(__dirname,'../..');
 const load=()=>import('data:text/javascript;base64,'+fs.readFileSync(path.join(root,'ruyi-workbench/app/public/js/privacy-failure.js')).toString('base64'));
 test('privacy failures recognize exact stable legacy and structured errors without treating prose as authority',async()=>{
@@ -106,7 +106,7 @@ test('successful MCP and ordinary data cannot manufacture privacy failures or ex
 });
 test('actual tool renderer keeps successful and unflagged business results visible and localizes explicit errors only',async()=>{
   const {privacyFailure}=await load();
-  const {createChatRenderPrimitives}=await import('data:text/javascript;base64,'+fs.readFileSync(path.join(root,'ruyi-workbench/app/public/js/chat-render-primitives.js')).toString('base64'));
+  const {createChatRenderPrimitives}=await loadPublicModule('chat-render-primitives');
   let cards=0; const renderer=createChatRenderPrimitives({privacyFailure,privacyFailureCard:()=>{cards++;return {textContent:'localized error'};}});
   const host=()=>({textContent:'',children:[],classList:{add(){},toggle(){}},appendChild(value){this.children.push(value);}});
   const business=[{text:JSON.stringify({ok:false,code:'mcp_consumer.revoked'})},{message:'privacy.policy_unavailable'},
@@ -120,7 +120,7 @@ test('actual tool renderer keeps successful and unflagged business results visib
   assert.equal(cards,3);
 });
 
-const loadPublicModule=name=>import('data:text/javascript;base64,'+fs.readFileSync(path.join(root,'ruyi-workbench/app/public/js',name+'.js')).toString('base64'));
+const loadPublicModule=name=>import(url.pathToFileURL(path.join(root,'ruyi-workbench/app/public/js',name+'.js')).href);
 test('privacy resource limits give bounded bilingual guidance and preserve execution uncertainty',async()=>{
   const {privacyFailure}=await load();
   const {createChatRenderPrimitives}=await loadPublicModule('chat-render-primitives');

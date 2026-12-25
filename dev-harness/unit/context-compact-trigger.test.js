@@ -247,6 +247,12 @@ function frontend(config = configFor(), legacy = {}) {
       source = source.replace(importLine, '');
       context.prepareProtectedImages = imageBindings(state, api).prepareProtectedImages;
     }
+    if (file === 'chat-render-primitives.js') {
+      const importLine = "import { buildRuyiMark } from './brand-mark.js';";
+      assert.deepEqual(source.match(/^import .*;$/gm), [importLine]);
+      source = source.replace(importLine, '');
+      context.buildRuyiMark = () => null;   // nothing is drawn here
+    }
     return vm.runInContext(source.replace(/export function /g, 'function ') + `\n${name}`, context);
   };
   const api = async (url, options) => {

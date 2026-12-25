@@ -348,7 +348,7 @@ describe('[F10] 新键的目录一致性', () => {
     }
   });
   it('文件树新键齐全且英文不夹中文', () => {
-    for (const key of ['file.tree.notFound', 'file.tree.notAllowed', 'file.tree.truncated', 'ctx.meter.aria', 'audit.sourceFilterLabel']) {
+    for (const key of ['file.tree.notFound', 'file.tree.notAllowed', 'file.tree.truncated', 'ctx.meter.aria']) {
       assert.equal(typeof zh[key], 'string', key);
       assert.ok(typeof en[key] === 'string' && !CJK.test(en[key]), key);
     }

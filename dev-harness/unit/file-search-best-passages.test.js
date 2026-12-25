@@ -13,6 +13,7 @@ fs.mkdirSync(data, { recursive: true });
 const python = [process.env.RUYI_BUNDLED_PYTHON, 'python', 'python3'].filter(Boolean).map(exe => { const r = cp.spawnSync(exe, ['-I', '-B', '-c', 'import zipfile, sys; print(sys.executable)'], { windowsHide: true, encoding: 'utf8', timeout: 20000 }); return r.status === 0 ? r.stdout.trim() : ''; }).find(Boolean);
 if (python) process.env.RUYI_BUNDLED_PYTHON = python;
 const needsPython = { skip: python ? false : 'no Python' };
+const rg = cp.spawnSync('rg', ['--version'], { windowsHide: true }).status === 0, needsRg = { skip: rg ? false : 'no rg: what only rg can find or count is not to be had here' };
 const app = require('../lib/server-internals').loadServerInternals(['DocumentSearch', 'FileVisualIo', 'toolCall', 'zipWrite', 'killAllMcpClients', 'encodeModelToolResult'], { withEval: true });
 after(() => { try { app.killAllMcpClients(); } catch {} try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch {} });
 
@@ -83,7 +84,7 @@ test('a pattern that matches nothing is searched as plain text, and one that nev
   const slow = await f.search('(a+)+(?=$)', { regexTimeoutMs: 400 }); assert.ok(slow.truncated); assert.match(slow.patternNote, /time budget/);
 });
 
-test('what rg found is not lost to the rules of JavaScript, and a pattern that hangs on one line loses only that', needsPython, async () => {
+test('what rg found is not lost to the rules of JavaScript, and a pattern that hangs on one line loses only that', { skip: needsPython.skip || needsRg.skip }, async () => {
   const f = folder({ 'c.docx': word('合同编号 8 号'), 'a.md': '合同编号 7 号\n', 'code.js': '// 合同编号 6 号\n' });
   for (const pattern of ['\\p{Han}+编号', '合同\\w+', '\\b合同编号\\b']) assert.ok(names(await f.search(pattern)).includes('a.md'), pattern);
   // The name of a file is compared as a word, never with the pattern: this one would run for minutes.
@@ -100,13 +101,13 @@ test('without rg the same files are found, also when the pattern is plain text',
   finally { app.__eval('hasRgAsync = globalThis.__rg'); }
 });
 
-test('very many hits in a table do not hide the ones in code', async () => {
+test('very many hits in a table do not hide the ones in code', needsRg, async () => {
   const row = '甲,' + 'x'.repeat(180) + '\n', files = { 'c.docx': word('无关'), 'a.js': '// 甲\n', 'b.py': '# 甲\n' }; for (let i = 0; i < 3; i += 1) files[`data${i}.csv`] = row.repeat(60000);
   const r = await folder(files).search('甲'); assert.ok(['a.js', 'b.py'].every(name => names(r).includes(name)), JSON.stringify(names(r)));
   assert.equal(new Set(names(r).filter(name => name.endsWith('.csv'))).size + (r.moreFilesCount || 0), 3); assert.match(r.bestFirst, /of 180000/);
 });
 
-test('a long line shows its hit, and the lines around a hit come also from a big file', async () => {
+test('a long line shows its hit, and the lines around a hit come also from a big file', needsRg, async () => {
   const far = 'x'.repeat(30000) + ' 违约金 ' + 'y'.repeat(30000), near = 'x '.repeat(601) + '编号七八 ' + 'y '.repeat(900), big = 'z\n'.repeat(1200000) + 'before\n甲甲\n\n甲乙\nafter\n';
   const f = folder({ 'c.docx': word('无关'), 'far.csv': far, 'near.md': near, 'big.txt': big });
   const one = (await f.search('违约金')).matches[0].text; assert.ok(/违约金/.test(one) && one.length < 510 && one.startsWith('…') && one.endsWith('…'), one.slice(0, 80));
@@ -114,7 +115,7 @@ test('a long line shows its hit, and the lines around a hit come also from a big
   assert.equal((await f.search('甲甲|甲乙', { context: 1 })).matches[0].text, 'before\n甲甲\n甲乙\nafter'); assert.equal((await f.search('甲甲|甲乙')).matches[0].text, '甲甲\n甲乙', 'an empty line is not a missing one');
 });
 
-test('with very many hits the texts are not all asked for, and what was not put in order is said', async () => {
+test('with very many hits the texts are not all asked for, and what was not put in order is said', needsRg, async () => {
   let asked = 0; const files = Array.from({ length: 100 }, (_, at) => ({ at, relativePath: at + '.csv', hits: 5000, all: 1, inPath: 0, found: Array.from({ length: 10 }, (_, i) => ({ from: i * 5, to: i * 5, bits: 1, hits: 1, size: 300 })) }));
   const best = await app.DocumentSearch.order(files, 1, { total: 100, textOf: () => { asked += 1; return 'x'.repeat(300); } });
   assert.ok(best.passages.length >= 9 && asked <= best.passages.length + 2, asked + ' texts for ' + best.passages.length); assert.equal(best.hits, 500000); assert.equal(best.rest.length + new Set(best.passages.map(p => p.file)).size, 100);
