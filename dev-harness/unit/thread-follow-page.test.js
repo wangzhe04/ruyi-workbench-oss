@@ -72,7 +72,7 @@ test('an opening that hangs, a thread that cannot be read: the snapshot comes ba
 
 test('a broken stream is tried once more from the beginning', async () => {
   const f = await page(); f.follow.look('A', true); await tick(); f.net.all[0].send(HEAD, text('one'), LIVE); await tick(); f.net.all[0].fail(); await tick();
-  assert.deepEqual([f.net.all.length, f.did.at(-1)], [2, 'settle'], 'what was drawn stands there meanwhile'); f.net.all[1].send(HEAD, text('one'), text('two'), LIVE); await tick(); assert.deepEqual(f.drawn.map(row => row[1]), ['one', 'one', 'two']); f.net.all[1].fail(); await tick(); assert.deepEqual([f.net.all.length, f.activeTurns.size, f.did.at(-1)], [2, 0, 'refresh A']);
+  assert.deepEqual([f.net.all.length, f.did.slice(-3)], [2, ['finalize', 'dispose', 'settle']], 'what was drawn is brought to an end and stands there meanwhile'); f.net.all[1].send(HEAD, text('one'), text('two'), LIVE); await tick(); assert.deepEqual(f.drawn.map(row => row[1]), ['one', 'one', 'two']); f.net.all[1].fail(); await tick(); assert.deepEqual([f.net.all.length, f.activeTurns.size, f.did.at(-1)], [2, 0, 'refresh A']);
 });
 
 test('the second try has a limit of its own', async () => {

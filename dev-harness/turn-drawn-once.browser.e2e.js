@@ -26,7 +26,7 @@ const { ok } = runner;
 // __offline(true):网断了 —— 开着的几条流当场断掉,新的请求一律发不出去。
 // 「逐字看」开得慢就放弃的那条时限在这里放长:按着的是测试,不是网络。
 const HOLDS = `(() => {
-  const real = window.fetch, later = window.setTimeout, gates = {}, lines = new Set(); let offline = false; window.__asked = 0;
+  const real = window.fetch, later = window.setTimeout, gates = {}, lines = new Set(); let offline = false; window.__asked = 0; window.__events = 0;
   const gone = () => new TypeError('Failed to fetch');
   window.__offline = on => { offline = on; if (on) { for (const end of lines) end(gone()); lines.clear(); } return true; };
   window.setTimeout = (run, ms, ...rest) => later.call(window, run, ms === 2500 ? 120000 : ms, ...rest);
@@ -43,6 +43,7 @@ const HOLDS = `(() => {
     if (url.includes('view=live')) window.__asked += 1;
     if (url.includes('/api/stop')) await gate('stop');
     if (!/ndjson|event-stream/.test(response.headers.get('content-type') || '')) return response;
+    if (url.includes('/api/events/stream')) window.__events += 1;
     const reader = response.body.getReader(), broken = new Promise((_, no) => lines.add(no)), turn = /\\/api\\/chat\\/(follow|say)/.test(url);
     broken.catch(() => { reader.cancel().catch(() => {}); });
     return new Response(new ReadableStream({
@@ -194,10 +195,11 @@ const HOLDS = `(() => {
 
     /* ── D11 服务没了又回来 ── */
     ok(Boolean(await says('慢慢说 十一', '前半句')), 'D11a 前提:它说到一半');
-    ok(await fx.restart() && Boolean(await until(`window.state.currentSession.messages.at(-1)?.role === 'user' ? 1 : null`, 1500)), 'D11b 服务没了又回来,页面重读过线程:里面没有回答'); await sleep(500); now = await shown();
+    await ev('(window.__events = 0, true)'); ok(await fx.restart() && Boolean(await until(`window.state.currentSession.messages.at(-1)?.role === 'user' ? 1 : null`, 1500)), 'D11b 服务没了又回来,页面重读过线程:里面没有回答'); await sleep(500); now = await shown();
     const half = `document.querySelector('#messages .message:last-child')?.textContent.includes('前半句') === true`;
     ok(now.answers === 1 && await ev(half), `D11c 说了一半的那张还在(got ${q(now)})`); await repaint(); now = await shown(); ok(now.answers === 1 && await ev(half), `D11d 重画也在(got ${q(now)})`);
-    await elsewhere(b, '慢慢说 五五'); ok(Boolean(await until(`${half} && window.state.streaming ? 1 : null`)), 'D11e 前提:别处起的,跟着看到一半');
+    await until('window.__events || null', 1500); await sleep(300);   // 推送又接上了,别处起的回合才看得见
+    await elsewhere(b, '慢慢说 五五'); ok(Boolean(await until(`${half} && window.state.streaming ? 1 : null`, 750)), 'D11e 前提:别处起的,跟着看到一半');
     const asked = (await read(b.id)).session.turnSeq; ok(await fx.restart() && Boolean(await until(`window.state.currentSession.turnSeq === ${asked} && !window.state.streaming ? 1 : null`, 1500)), 'D11f 服务又没了,又回来'); await sleep(1000); await repaint(); now = await shown();
     ok(now.answers === 1 && await ev(half), `D11g 跟着看的那张也一样留着(got ${q(now)})`);
     ok(fx.exceptions.length === 0, `D12 页面没有报错(got ${q(fx.exceptions).slice(0, 400)})`);

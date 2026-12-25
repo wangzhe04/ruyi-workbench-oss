@@ -125,7 +125,7 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
         if (!stored && AFTER_STORED_RE.test(line)) { stored = true; void adopt(); }
       },
       async over() { await showing; if (turn?.live) draw.finalizeLive(turn.live); if (its()) { activeTurns.delete(id); draw.settleTurn(turn, id, false); } },
-      async broken() { await showing; const drawn = its(); takeDown(); if (drawn) draw.settleTurn(turn, id, true); },   // the card stays until there is something better: the second try, the snapshot, the stored answer
+      async broken() { await showing; const drawn = its(); if (drawn) draw.finalizeLive(turn.live); takeDown(); if (drawn) draw.settleTurn(turn, id, true); },   // the card stays until there is something better: the second try, the snapshot, the stored answer
       left: takeDown,
     };
   }
