@@ -9,7 +9,7 @@ import { mountCatalog, catalogLine } from './hyperlink-catalog.js';
 import { timingSource, revertedTime } from './hyperlink-timing-model.js';
 import { referenceSource, inventorySource } from './hyperlink-brief-model.js';
 import { auditionDetails, constraintWarnings, olderFindings, evidenceShortcut, unmeasuredDraft } from './hyperlink-body.js';
-import { conclusions, mountFindings, summary as concluded } from './hyperlink-findings.js';
+import { conclusions, mountFindings, flagged, whose, summary as concluded } from './hyperlink-findings.js';
 import { bodyRank } from './hyperlink-body-model.js';
 import { mountSelection, mountIntervals, showComparison } from './hyperlink-actions.js';
 import { mountSearch, motionDetails, editorDetails, playbackDetails, reportSummary, jobTiming } from './hyperlink-library.js';
@@ -128,7 +128,7 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
       (lines?.querySelector('button') || lines?.closest('.hl-pane'))?.focus({preventScroll:true});
     });
     go.dataset.go='evidence';
-    if (list.failed || list.open) go.classList.add('hl-flag');
+    if (flagged(list)) go.classList.add('hl-flag');
     hints.append(go);
   } else evidenceShortcut(hints,pane,item);
   if (hints.childElementCount) pane.append(hints);
@@ -229,7 +229,7 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
   // With a list of conclusions the measurements behind them are one closed box.
   let numbers=pane;
   if (list) {
-    mountFindings(pane,list,{draft,ref:item.ref,jump:(first,last)=>{ if (last<item.frames) intervals.select(first,last+1); }});
+    mountFindings(pane,list,{draft,ref:item.ref,named:f=>f.args?.take===item.candidate?'':whose()(f),jump:(first,last)=>{ if (last<item.frames) intervals.select(first,last+1); }});
     const {wrap,panel}=group('findings.numbers');
     pane.append(wrap);
     numbers=panel;
@@ -237,7 +237,7 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
   numbers.append(metricList(item));
   motionDetails(numbers,item,intervals);
   if (item.delivery==='ue_package_only') pane.append(note(t('hyperlink.package')));
-  if (rows(item.checks).some(c=>c?.name==='seam_sliding' && c.status==='inconclusive')) pane.append(note(t('hyperlink.contact')));
+  if (!list && rows(item.checks).some(c=>c?.name==='seam_sliding' && c.status==='inconclusive')) pane.append(note(t('hyperlink.contact')));
   const from=origin(item);
   if (from.childElementCount) pane.append(from);
   pane.append(receiptNote(item));
@@ -275,7 +275,7 @@ function showRecord(pane,r,shell) {
   }
   if (r.delivery==='ue_package_only') pane.append(note(t('hyperlink.package')));
   for (const warning of constraintWarnings(r,!!list)) pane.append(badge(warning,'warn'));
-  if (list) mountFindings(pane,list);
+  if (list) mountFindings(pane,list,{named:whose(r)});
   const batch=promptBatch(r);
   if (batch) pane.append(note(text('promptBatch',{n:batch.count,reuses:batch.reuses,frames:batch.frames.join(', ')})));
   if (scoped && ['done','partial'].includes(r.state)) pane.append(badge(text('mastersOnly'),'warn'));

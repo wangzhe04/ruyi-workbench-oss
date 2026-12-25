@@ -161,6 +161,7 @@ Object.assign(RuyiHyperLink, (() => {
       row = { ...compact(module, link, base.run, base.identity), jobId: base.jobId, legacy: !!link.legacy };
       if (toolRow(link.operation)?.role === 'submit') row.operation = link.operation;
       module.finish(row, link, {name,args,id:base.jobId,result,part});
+      Object.assign(row, HyperLinkFindings.read(link, row.artifacts.length, row.sources));
     } else {
       const state = changedFiles || done ? 'invalid' :
         ['running', 'cancelling', 'cancelled', 'failed'].includes(result.state) ? result.state : 'unknown';
@@ -748,7 +749,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (submits) {
         const run = anticipated ? runFor(anticipated) : crypto.randomBytes(16).toString('hex');
         const row = await save({ schema, identity: ownerOf(anticipated), profile: module.id, run, state: 'unknown', ...(anticipated ? { jobId: anticipated } : {}) });
-        return { ...result, ok: false, rlink: view(row), hint: 'Check the job before retrying. No automatic resubmission.' };
+        return { ...result, ok: false, rlink: HyperLinkFindings.brief(view(row), 8), hint: 'Check the job before retrying. No automatic resubmission.' };
       }
       // The component does not know this job (any more): nothing to wait for.
       if (!submits && module.jobId(anticipated) && await unknownJob(module, studio.root, anticipated, result)) {
@@ -818,7 +819,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (dir && received === 'invalid' && module.adopts) for (const copy of await studio.records(dir, id).catch(() => []))
       if (copy.run !== row.run && delivered(copy) && !!copy.scope === !!part)
         await put(module, dir, { ...base(id), identity: copy.identity, run: copy.run, state: 'invalid' }).catch(() => {});
-    if (row.state !== received && row.state !== 'invalid' && !(delivered(row) && delivered(told))) return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: view(row)});
+    if (row.state !== received && row.state !== 'invalid' && !(delivered(row) && delivered(told))) return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: HyperLinkFindings.brief(view(row), 8)});
     const pending = ['running', 'cancelling'].includes(row.state);
     const rlink = { ...HyperLinkFindings.brief(view(row), 8), ...(pending ? { reason, ...(statusTool ? { resume: resume(id, part?.args) } : {}) } : {}) };
     const notes = advice(link);

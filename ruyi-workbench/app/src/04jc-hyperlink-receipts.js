@@ -231,15 +231,17 @@ const HyperLinkReceipts=(()=>{
   const mayReturn = (module, old) => old?.state === 'invalid' && !(old.contradicted && (!module.byFiles || old.contradicted !== true));
   // Conclusions take no part in what is decided about a record. They are laid aside first and come back last, so they get the
   // room that the rest leaves, and one more of them is no other delivery. An answer without a list takes none away.
-  function concluded(row, before, said, files) {
-    const names = row.legacy, find = i => {
+  function concluded(row, old, before, told, said) {
+    const files = told.artifacts, names = row.legacy, now = row.sources||[], handed = sources => i => now.indexOf(sources?.[i]), find = i => {
       const a = files[i], here = row.artifacts[i], at = b => !!b && (names ? b.path === a.path : !!a.sha256 && b.sha256 === a.sha256 && b.bytes === a.bytes);
       return at(here) ? i : row.artifacts.indexOf(twin(a, row.artifacts, names));
     };
-    return HyperLinkFindings.beside(row, said && delivered(row) && !row.contradicted ? HyperLinkFindings.placed(said, find) : before, limit - 960);
+    const last = said && delivered(row) && !row.contradicted ? HyperLinkFindings.placed(said, find, handed(told.sources)) :
+      before && HyperLinkFindings.placed(before, i => i, handed(old.sources));
+    return HyperLinkFindings.beside(row, last, limit - 960);
   }
   async function put(module, dir, item, masterFailure=false, asked=0, present=false) {
-    const file = path.join(dir, item.run + '.json'), [told, said] = HyperLinkFindings.apart(item), files = item.artifacts;
+    const file = path.join(dir, item.run + '.json'), [told, said] = HyperLinkFindings.apart(item);
     item = told;
     return runKeyedChain(writers, file, async () => {
       let whole = await read(dir, item.run + '.json'), digest;
@@ -280,7 +282,7 @@ const HyperLinkReceipts=(()=>{
             if (small(placed)) next = placed;
           }
           if (item.verifiedAt>(old.verifiedAt||0)) next = { ...next, verifiedAt:item.verifiedAt };
-          next = concluded(next, before, said, files);
+          next = concluded(next, old, before, told, said);
           if (JSON.stringify(next) !== JSON.stringify(whole)) await saveReceipt(file,next);
           return next;
         }
@@ -292,7 +294,7 @@ const HyperLinkReceipts=(()=>{
       if (old?.operation && !item.operation) item.operation = old.operation;
       item.created = old?.created || Date.now();
       item.updated = Date.now();
-      item = concluded({ ...fitting(module, item), ...(digest ? { digest } : {}) }, before, said, files);
+      item = concluded({ ...fitting(module, item), ...(digest ? { digest } : {}) }, old, before, told, said);
       await saveReceipt(file,item);
       return item;
     });
@@ -349,7 +351,6 @@ const HyperLinkReceipts=(()=>{
       .map(s => module.path(s) ? s : digestPattern.test(s?.sha256) ? s.sha256 : null).filter(Boolean);
     if (module.byFiles && (said.length > 24 || files.some((_, i) => !listed(i)))) item.unlisted = true;
     module.receipt(item, link);
-    Object.assign(item, HyperLinkFindings.read(link, artifacts.length));
     // A negative result is valid diagnostic evidence. Keep the measured
     // issue, never turn a failed constraint into a positive delivery check.
     if (module.broken(module.byFiles ? said.filter(readable) : checks, link.operation, link).length) item.state = 'invalid';

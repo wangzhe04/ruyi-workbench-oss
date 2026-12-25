@@ -3725,6 +3725,8 @@
   "hl.file.flagged": "A check failed",
   "hl.findings.failed": "{{n}} not met",
   "hl.findings.open": "{{n}} undecided",
+  "hl.findings.warned": "{{n}} will be seen",
+  "hl.findings.cut": "The list is not complete",
   "hl.findings.score": "Score {{n}}",
   "hl.findings.scoreRules": "Score {{n}} (rules version {{rules}})",
   "hl.findings.fine": "No problem reported",

@@ -21,13 +21,15 @@
    "code": "analysis_limits",
    "group": "numbers",
    "status": "inconclusive",
-   "text": "Analysis limits could not be decided: something could not be measured."
+   "text": "Analysis limits could not be decided: something could not be measured.",
+   "source": 0
   },
   {
    "code": "max_contact_drift_metres",
    "group": "numbers",
    "status": "inconclusive",
-   "text": "Max contact drift could not be measured, and the limit is 0.02."
+   "text": "Max contact drift could not be measured, and the limit is 0.02.",
+   "source": 0
   }
  ],
  "85ec4ed3bfaf4ad1b703333150341a36": [
@@ -35,18 +37,17 @@
    "code": "scene_constraints",
    "group": "space",
    "status": "inconclusive",
-   "text": "Scene constraints could not be decided: something could not be measured."
+   "text": "Scene constraints could not be decided: something could not be measured.",
+   "source": 0
   },
   {
    "code": "scene_contact",
    "group": "space",
    "status": "inconclusive",
-   "text": "Right hand should stay on its place (scene 1): this could not be measured in all frames (frames 77 to 80).",
+   "text": "Right hand should stay on its place (scene 1): this could not be measured in all frames.",
+   "source": 0,
    "args": {
-    "part": "right-hand",
-    "source": "inbox/idle.npz",
-    "first": 77,
-    "last": 80
+    "part": "right-hand"
    }
   }
  ],
@@ -55,21 +56,25 @@
    "code": "space_constraints",
    "group": "space",
    "status": "failed",
-   "text": "The motion breaks a rule of space in the request."
+   "text": "The motion breaks a rule of space in the request.",
+   "source": 0
   },
   {
    "code": "space_avoid",
    "group": "space",
    "status": "failed",
    "text": "Pelvis should stay out of its box (space 1): 0.011 m off at frame 20.",
+   "source": 0,
+   "frames": [
+    20,
+    21
+   ],
+   "at": 20,
    "value": 0.01099999999999989,
    "limit": 0.0,
    "unit": "m",
    "args": {
-    "part": "pelvis",
-    "source": "inbox/run.npz",
-    "first": 20,
-    "last": 21
+    "part": "pelvis"
    }
   }
  ],
@@ -86,6 +91,7 @@
    "group": "numbers",
    "status": "inconclusive",
    "text": "Forward min fraction could not be measured, and the limit is 0.",
+   "source": 0,
    "args": {
     "take": 1
    }
@@ -162,7 +168,7 @@
    "code": "not_everything",
    "group": "list",
    "status": "inconclusive",
-   "text": "This list is not everything: nobody can tell how much is missing from the bytes of result."
+   "text": "This list is not everything: nobody can tell how much is missing from the bytes of the answer."
   }
  ],
  "23e9e172eef0d000cad82e778545bbb9": [
@@ -170,7 +176,7 @@
    "code": "not_everything",
    "group": "list",
    "status": "inconclusive",
-   "text": "This list is not everything: nobody can tell how much is missing from the bytes of result."
+   "text": "This list is not everything: nobody can tell how much is missing from the bytes of the answer."
   }
  ],
  "3f62f0f39202dc0ab576ccdb253611b3": [
@@ -178,7 +184,7 @@
    "code": "not_everything",
    "group": "list",
    "status": "inconclusive",
-   "text": "This list is not everything: nobody can tell how much is missing from the bytes of result, frames checked of result, max root step of result and 7 more parts."
+   "text": "This list is not everything: nobody can tell how much is missing from the bytes of the answer, frames checked of the answer, max root step of the answer and 7 more parts."
   }
  ],
  "f2ec1752ff30ca2811e8df6900dcd815": [
@@ -186,7 +192,7 @@
    "code": "not_everything",
    "group": "list",
    "status": "inconclusive",
-   "text": "This list is not everything: nobody can tell how much is missing from the bytes of result, frames checked of result, max root step of result and 7 more parts."
+   "text": "This list is not everything: nobody can tell how much is missing from the bytes of the answer, frames checked of the answer, max root step of the answer and 7 more parts."
   }
  ],
  "8b359e9b52fd4714b96e46bd2163d10d": [],

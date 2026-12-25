@@ -7,24 +7,39 @@ import { text, note, button } from './hyperlink-controls.js';
 const grades=['failed','inconclusive','measured','passed'];
 const span=f=>Array.isArray(f.frames) && f.frames.length===2 && f.frames.every(count) && f.frames[0]<=f.frames[1]?f.frames:null;
 // What breaks no limit and will still be seen comes before the bare numbers.
-const weight=f=>f.status==='measured'?f.args?.level==='warning'?2:3:f.status==='passed'?4:grades.indexOf(f.status);
+const weight=f=>f.status==='measured'?f.level==='warning'?2:3:f.status==='passed'?4:grades.indexOf(f.status);
+// The last entry of a component that did not write everything: a remark about the list, in no count.
+const remark='not_everything';
 
 // The list of a job or of one of its files, or null for an answer without one. `older` is what the workbench found in the
 // checks by itself, as {code,status,text}. What the component left out of its own list is added, so nothing gets lost.
 export function conclusions(row,older=[]) {
-  const said=rows(row?.findings,64).filter(f=>typeof f?.code==='string' && grades.includes(f.status) && plain(f.text,300));
-  if (!said.length) return null;
-  const open=said.filter(f=>['failed','inconclusive'].includes(f.status)), lines=[...older.filter(o=>!open.some(f=>f.code===o.code)),...said];
+  const all=rows(row?.findings,64).filter(f=>typeof f?.code==='string' && grades.includes(f.status) && plain(f.text,300));
+  if (!all.length) return null;
+  const said=all.filter(f=>f.code!==remark), remarks=[...new Set(all.filter(f=>f.code===remark).map(f=>plain(f.text,300)))];
+  // What the component has explained in any way is not undecided once more. Only a failure has to be open there, too.
+  const open=['failed','inconclusive'], lines=[...older.filter(o=>!said.some(f=>f.code===o.code && (o.status!=='failed' || open.includes(f.status)))),...said];
   const score=said.find(f=>f.code==='score' && f.status==='measured' && Number.isFinite(f.value));
   const sorted=lines.filter(f=>f!==score).map((f,i)=>[f,i]).sort(([a,i],[b,j])=>weight(a)-weight(b) || i-j).map(([f])=>f);
   const number=status=>sorted.filter(f=>f.status===status).length;
-  return {lines:score?[...sorted,score]:sorted,shown:sorted,score,failed:number('failed'),open:number('inconclusive'),left:positive(row.findingsLeft)?row.findingsLeft:0};
+  return {lines:score?[...sorted,score]:sorted,shown:sorted,score,failed:number('failed'),open:number('inconclusive'),
+    warned:sorted.filter(f=>weight(f)===2).length,remarks,left:positive(row.findingsLeft)?row.findingsLeft:0};
 }
 export function summary(list) {
   const {score}=list, rules=score?.args?.rules;
   return [list.failed?text('findings.failed',{n:list.failed}):'',list.open?text('findings.open',{n:list.open}):'',
-    score?text(Number.isFinite(rules)?'findings.scoreRules':'findings.score',{n:score.value,rules}):''].filter(Boolean).join(' · ') || text('findings.fine');
+    list.warned?text('findings.warned',{n:list.warned}):'',score?text(Number.isFinite(rules)?'findings.scoreRules':'findings.score',{n:score.value,rules}):''].filter(Boolean).join(' · ') || text(list.left || list.remarks.length?'findings.cut':'findings.fine');
 }
+// Something in the list wants to be looked at.
+export const flagged=list=>list.failed+list.open+list.warned>0;
+// Which take or file of a job a line is about, or nothing where there is only one.
+export const whose=row=>f=>{
+  const files=rows(row?.artifacts,128), file=files[f.of], given=rows(row?.sources,128)[f.source];
+  const who=plain(f.args?.performer,40), take=positive(f.args?.take)?f.args.take:file?.candidate;
+  if (!who && !positive(f.args?.take) && (f.source===undefined?files.filter(a=>a?.role==='master').length<2:rows(row.sources,2).length<2)) return '';
+  const base=typeof (file?.path ?? given)==='string'?(file?.path ?? given).split('/').pop():'';
+  return who?text('performer',{name:who}):positive(take)?text('candidate',{n:take}):plain(file?.name) || (/^[a-f0-9]{64}$/.test(base)?'':plain(base));
+};
 const seconds=ms=>(ms/1000).toFixed(2)+' s';
 // `timed`: the frames of this file are milliseconds.
 function place(f,timed) {
@@ -34,14 +49,16 @@ function place(f,timed) {
   return at[0]===at[1]?text('findings.frame',{frame:at[0]}):text('findings.frames',{start:at[0],end:at[1]});
 }
 // Draws the list. `jump(first,last,at)` shows a place, `draft` and `ref` offer to have it changed: only words for the
-// message box, no job starts. `most` lines are on the page at once, the rest waits behind one button.
-export function mountFindings(host,list,{jump,draft,ref,timed=false,most=6,label=''}={}) {
+// message box, no job starts. `most` lines are on the page at once, the rest waits behind one button. `named(f)` says which
+// take or file a line is about.
+export function mountFindings(host,list,{jump,draft,ref,timed=false,most=6,label='',named=()=>''}={}) {
   const box=el('section','hl-findings'), head=note([label,summary(list)].filter(Boolean).join(' · ')), items=el('ul');
   box.dataset.failed=String(list.failed);
   box.append(head,items);
   const add=f=>{
     const line=el('li'), sign=el('span','hl-finding-sign'), said=plain(f.text,300), fix=plain(f.fix,300), at=place(f,timed);
-    line.dataset.status=f.args?.level==='warning' && f.status==='measured'?'warning':f.status;
+    const where=[named(f),at].filter(Boolean).join(' · ');
+    line.dataset.status=weight(f)===2?'warning':f.status;
     line.dataset.code=f.code;
     sign.setAttribute('role','img');
     sign.setAttribute('aria-label',text('findings.status.'+line.dataset.status));
@@ -51,9 +68,9 @@ export function mountFindings(host,list,{jump,draft,ref,timed=false,most=6,label
       go.title=text('findings.show',{place:at});
       line.append(go);
     } else line.append(el('span','hl-finding-text',said));
-    if (at) line.append(el('span','hl-sub',at));
+    if (where) line.append(el('span','hl-sub',where));
     if (draft && refRun(ref) && ['failed','warning'].includes(line.dataset.status)) {
-      const ask=button(text('findings.fix'),()=>draft(text('findings.fixDraft',{ref,place:at?text('findings.at',{place:at}):'',what:said,fix:fix && fix!==said?' '+fix:''})),'hl-finding-fix');
+      const ask=button(text('findings.fix'),()=>draft(text('findings.fixDraft',{ref,place:where?text('findings.at',{place:where}):'',what:said,fix:fix && fix!==said?' '+fix:''})),'hl-finding-fix');
       ask.title=fix || text('findings.fixHint');
       ask.dataset.draft='fix';
       line.append(ask);
@@ -75,11 +92,12 @@ export function mountFindings(host,list,{jump,draft,ref,timed=false,most=6,label
     box.append(more);
   }
   if (list.left) box.append(note(text('findings.left',{n:list.left})));
+  for (const said of list.remarks) box.append(note(said));
   host.append(box);
   return box;
 }
 // Under a result in the conversation. The answer holds the first of them, the project window all.
 export function mountAnswer(host,link) {
   const list=conclusions(link);
-  if (list) mountFindings(host,list,{most:3,timed:link.profile!=='motion' && !rows(link.artifacts,128).some(a=>positive(a?.frames))});
+  if (list) mountFindings(host,list,{most:3,named:whose(link),timed:link.profile!=='motion' && !rows(link.artifacts,128).some(a=>positive(a?.frames))});
 }

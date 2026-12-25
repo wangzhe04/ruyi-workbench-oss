@@ -42062,6 +42062,8 @@ const HyperLinkIndex=(()=>{
 // again: a list is read, bounded, kept with its files and shortened before anything else.
 const HyperLinkFindings=(()=>{
   const most=64, bytes=24*1024, status=['failed','inconclusive','measured','passed'];
+  // The last entry of a component that did not write everything. It is a remark about the list, not a conclusion.
+  const remark='not_everything';
   const name=/^[a-z][a-z0-9_.-]{0,47}$/;
   const whole=n=>Number.isSafeInteger(n) && n>=0;
   // What a call says to a component that can make the list. One that does not know the word ignores it.
@@ -42082,19 +42084,22 @@ const HyperLinkFindings=(()=>{
     return out;
   }
   // One entry, or null when something in it is of another kind. What points at a file that is not there loses the place and
-  // keeps its sentence.
-  function entry(raw, files) {
+  // keeps its sentence. `source` counts the files that were handed in, and `handed` says where the record has each of them.
+  function entry(raw, files, handed) {
     if (!raw || typeof raw!=='object' || Array.isArray(raw)) return null;
-    const {code,group,of,frames,at,unit,args,fix}=raw, given=value=>value!==undefined && value!==null, text=sentence(raw.text,300);
+    const {code,group,level,of,source,frames,at,unit,args,fix}=raw, given=value=>value!==undefined && value!==null, text=sentence(raw.text,300);
     if (typeof code!=='string' || !name.test(code) || !status.includes(raw.status) || !text) return null;
-    if (given(group) && (typeof group!=='string' || !name.test(group)) || given(of) && !whole(of) || given(at) && !whole(at) ||
+    if (given(group) && (typeof group!=='string' || !name.test(group)) || given(of) && !whole(of) || given(source) && !whole(source) || given(level) && typeof level!=='string' || given(at) && !whole(at) ||
         given(unit) && typeof unit!=='string' || given(fix) && typeof fix!=='string' || given(args) && !values(args) ||
         ['value','limit','before'].some(key=>given(raw[key]) && !Number.isFinite(raw[key])) ||
         given(frames) && !(Array.isArray(frames) && frames.length===2 && frames.every(whole) && frames[0]<=frames[1])) return null;
     const row={code,status:raw.status,text};
+    if (raw.status==='measured' && ['warning','note'].includes(level)) row.level=level;
     if (given(group)) row.group=group;
-    if (given(of) && of<files) {
-      row.of=of;
+    // Never both: then nobody knows which file is meant.
+    const own=given(of) && !given(source) && of<files, theirs=given(source) && !given(of) && handed[source]>=0;
+    if (own || theirs) {
+      if (own) row.of=of; else row.source=handed[source];
       if (given(frames)) row.frames=[...frames];
       if (given(frames) && given(at) && at>=frames[0] && at<=frames[1]) row.at=at;
     }
@@ -42104,11 +42109,12 @@ const HyperLinkFindings=(()=>{
     if (given(fix) && sentence(fix,300)) row.fix=sentence(fix,300);
     return row;
   }
-  // The part of a list that has room: what failed first, in the order of the component.
+  // The part of a list that has room: what failed first, in the order of the component. The remark that something is missing
+  // has its place before all others.
   function chosen(list, count, room) {
-    const kept=new Set(), order=status.flatMap(word=>list.filter(f=>f.status===word));
+    const kept=new Set(), said=list.filter(f=>f.code!==remark), order=status.flatMap(word=>said.filter(f=>f.status===word));
     let left=room-2;
-    for (const f of order) {
+    for (const f of [...list.filter(f=>f.code===remark),...order]) {
       left-=Buffer.byteLength(JSON.stringify(f))+1;
       if (left<0 || kept.size>=count) break;
       kept.add(f);
@@ -42116,11 +42122,17 @@ const HyperLinkFindings=(()=>{
     return list.filter(f=>kept.has(f));
   }
   const counted=(list,all,more=0)=>({findings:list,...(all-list.length+more>0?{findingsLeft:all-list.length+more}:{})});
-  // The fields of a receipt for the list of an answer. Without a list there are none.
-  function read(link, files) {
+  // The fields of a receipt for the list of an answer. Without a list there are none. The record names a file that was handed
+  // in by its path or only by its digest, and not always in the same place, so its number is looked up in `sources`.
+  function read(link, files, sources) {
     if (!Array.isArray(link?.findings)) return {};
-    const list=link.findings.slice(0,1024).map(raw=>entry(raw,files)).filter(Boolean);
-    return counted(chosen(list,most,bytes),list.length,Math.max(0,link.findings.length-1024));
+    const handed=(Array.isArray(link.sources)?link.sources.slice(0,1024):[]).map(s=>{
+      const there=(sources||[]).indexOf(s?.sha256??s);
+      return there<0 && typeof s==='string' && link.sourceHashes?.[s]?(sources||[]).indexOf(link.sourceHashes[s]):there;
+    });
+    const all=link.findings, list=[...all.slice(0,1023),...all.slice(1023).slice(-1)].map(raw=>entry(raw,files,handed)).filter(Boolean);
+    const last=list.findLast(f=>f.code===remark), once=list.filter(f=>f.code!==remark || f===last);
+    return counted(chosen(once,most,bytes),once.length,Math.max(0,all.length-1024));
   }
   // A receipt without its conclusions, and these alone.
   function apart(row) {
@@ -42134,11 +42146,14 @@ const HyperLinkFindings=(()=>{
     if (!said || room<64) return row;
     return {...row,...counted(chosen(said.findings,most,Math.min(bytes,room-64)),said.findings.length,said.findingsLeft)};
   }
-  // The same conclusions for files that stand in another order. `find(i)` is the new place of file i, or -1.
-  const placed=(said,find)=>({...said,findings:said.findings.map(f=>{
-    if (f.of===undefined) return f;
-    const {of,frames,at,...rest}=f, now=find(of);
-    return now<0?rest:{...f,of:now};
+  // A conclusion without its place.
+  const adrift=({of,source,frames,at,...rest})=>rest;
+  // The same conclusions for files that stand in another order. `find(i)` is the new place of file i, or -1, and `handed(i)`
+  // that of a file that was handed in.
+  const placed=(said,find,handed)=>({...said,findings:said.findings.map(f=>{
+    if (f.of===undefined && f.source===undefined) return f;
+    const now=f.of===undefined?handed(f.source):find(f.of);
+    return now<0?adrift(f):{...f,...(f.of===undefined?{source:now}:{of:now})};
   })});
   // What a model gets: nothing that passed, and of a long list the first.
   function brief(row, count) {
@@ -42147,13 +42162,24 @@ const HyperLinkFindings=(()=>{
     const open=said.findings.filter(f=>f.status!=='passed');
     return {...rest,...counted(chosen(open,count,bytes),open.length,said.findingsLeft)};
   }
-  // The conclusions about one file: its own, and those about the whole job.
+  // The conclusions about one file: its own, and those about the whole job. Frames of a file that was handed in are no place
+  // in this one.
   function about(row, a) {
     if (!row.findings) return {};
     const place=row.artifacts.indexOf(a);
-    return {findings:row.findings.filter(f=>f.of===undefined || f.of===place),...(row.findingsLeft?{findingsLeft:row.findingsLeft}:{})};
+    return {findings:row.findings.filter(f=>f.of===undefined || f.of===place).map(f=>f.source===undefined?f:adrift(f)),
+      ...(row.findingsLeft?{findingsLeft:row.findingsLeft}:{})};
   }
-  return Object.freeze({wish,sentence,read,apart,beside,placed,brief,about});
+  // The conclusions about a file, and after them those of a later job that was given this file. That job counts its files in
+  // its own way, so a place in this file gets the number that it has here. Together they are no longer than one list.
+  function joined(row, a, later, frames) {
+    const own=about(row,a), place=row.artifacts.indexOf(a);
+    if (!later?.findings) return own;
+    const list=[...(own.findings||[]),...later.findings.map(f=>f.source!==undefined && later.sources?.[f.source]===a.path && f.frames?.[1]<frames?
+      {...adrift(f),of:place,frames:f.frames,...(f.at===undefined?{}:{at:f.at})}:adrift(f))];
+    return counted(chosen(list,most,bytes),list.length,(own.findingsLeft||0)+(later.findingsLeft||0));
+  }
+  return Object.freeze({wish,sentence,read,apart,beside,placed,brief,about,joined});
 })();
 
 // Ruyi HyperLink: the ledger of one project and the shape of a receipt.
@@ -42389,15 +42415,17 @@ const HyperLinkReceipts=(()=>{
   const mayReturn = (module, old) => old?.state === 'invalid' && !(old.contradicted && (!module.byFiles || old.contradicted !== true));
   // Conclusions take no part in what is decided about a record. They are laid aside first and come back last, so they get the
   // room that the rest leaves, and one more of them is no other delivery. An answer without a list takes none away.
-  function concluded(row, before, said, files) {
-    const names = row.legacy, find = i => {
+  function concluded(row, old, before, told, said) {
+    const files = told.artifacts, names = row.legacy, now = row.sources||[], handed = sources => i => now.indexOf(sources?.[i]), find = i => {
       const a = files[i], here = row.artifacts[i], at = b => !!b && (names ? b.path === a.path : !!a.sha256 && b.sha256 === a.sha256 && b.bytes === a.bytes);
       return at(here) ? i : row.artifacts.indexOf(twin(a, row.artifacts, names));
     };
-    return HyperLinkFindings.beside(row, said && delivered(row) && !row.contradicted ? HyperLinkFindings.placed(said, find) : before, limit - 960);
+    const last = said && delivered(row) && !row.contradicted ? HyperLinkFindings.placed(said, find, handed(told.sources)) :
+      before && HyperLinkFindings.placed(before, i => i, handed(old.sources));
+    return HyperLinkFindings.beside(row, last, limit - 960);
   }
   async function put(module, dir, item, masterFailure=false, asked=0, present=false) {
-    const file = path.join(dir, item.run + '.json'), [told, said] = HyperLinkFindings.apart(item), files = item.artifacts;
+    const file = path.join(dir, item.run + '.json'), [told, said] = HyperLinkFindings.apart(item);
     item = told;
     return runKeyedChain(writers, file, async () => {
       let whole = await read(dir, item.run + '.json'), digest;
@@ -42438,7 +42466,7 @@ const HyperLinkReceipts=(()=>{
             if (small(placed)) next = placed;
           }
           if (item.verifiedAt>(old.verifiedAt||0)) next = { ...next, verifiedAt:item.verifiedAt };
-          next = concluded(next, before, said, files);
+          next = concluded(next, old, before, told, said);
           if (JSON.stringify(next) !== JSON.stringify(whole)) await saveReceipt(file,next);
           return next;
         }
@@ -42450,7 +42478,7 @@ const HyperLinkReceipts=(()=>{
       if (old?.operation && !item.operation) item.operation = old.operation;
       item.created = old?.created || Date.now();
       item.updated = Date.now();
-      item = concluded({ ...fitting(module, item), ...(digest ? { digest } : {}) }, before, said, files);
+      item = concluded({ ...fitting(module, item), ...(digest ? { digest } : {}) }, old, before, told, said);
       await saveReceipt(file,item);
       return item;
     });
@@ -42507,7 +42535,6 @@ const HyperLinkReceipts=(()=>{
       .map(s => module.path(s) ? s : digestPattern.test(s?.sha256) ? s.sha256 : null).filter(Boolean);
     if (module.byFiles && (said.length > 24 || files.some((_, i) => !listed(i)))) item.unlisted = true;
     module.receipt(item, link);
-    Object.assign(item, HyperLinkFindings.read(link, artifacts.length));
     // A negative result is valid diagnostic evidence. Keep the measured
     // issue, never turn a failed constraint into a positive delivery check.
     if (module.broken(module.byFiles ? said.filter(readable) : checks, link.operation, link).length) item.state = 'invalid';
@@ -48176,6 +48203,7 @@ Object.assign(RuyiHyperLink, (() => {
       row = { ...compact(module, link, base.run, base.identity), jobId: base.jobId, legacy: !!link.legacy };
       if (toolRow(link.operation)?.role === 'submit') row.operation = link.operation;
       module.finish(row, link, {name,args,id:base.jobId,result,part});
+      Object.assign(row, HyperLinkFindings.read(link, row.artifacts.length, row.sources));
     } else {
       const state = changedFiles || done ? 'invalid' :
         ['running', 'cancelling', 'cancelled', 'failed'].includes(result.state) ? result.state : 'unknown';
@@ -48763,7 +48791,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (submits) {
         const run = anticipated ? runFor(anticipated) : crypto.randomBytes(16).toString('hex');
         const row = await save({ schema, identity: ownerOf(anticipated), profile: module.id, run, state: 'unknown', ...(anticipated ? { jobId: anticipated } : {}) });
-        return { ...result, ok: false, rlink: view(row), hint: 'Check the job before retrying. No automatic resubmission.' };
+        return { ...result, ok: false, rlink: HyperLinkFindings.brief(view(row), 8), hint: 'Check the job before retrying. No automatic resubmission.' };
       }
       // The component does not know this job (any more): nothing to wait for.
       if (!submits && module.jobId(anticipated) && await unknownJob(module, studio.root, anticipated, result)) {
@@ -48833,7 +48861,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (dir && received === 'invalid' && module.adopts) for (const copy of await studio.records(dir, id).catch(() => []))
       if (copy.run !== row.run && delivered(copy) && !!copy.scope === !!part)
         await put(module, dir, { ...base(id), identity: copy.identity, run: copy.run, state: 'invalid' }).catch(() => {});
-    if (row.state !== received && row.state !== 'invalid' && !(delivered(row) && delivered(told))) return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: view(row)});
+    if (row.state !== received && row.state !== 'invalid' && !(delivered(row) && delivered(told))) return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: HyperLinkFindings.brief(view(row), 8)});
     const pending = ['running', 'cancelling'].includes(row.state);
     const rlink = { ...HyperLinkFindings.brief(view(row), 8), ...(pending ? { reason, ...(statusTool ? { resume: resume(id, part?.args) } : {}) } : {}) };
     const notes = advice(link);
@@ -49718,18 +49746,6 @@ const RuyiMotionLibrary=(()=>{
         requested[0].sourceEnd<actual[0].sourceEnd) return;
     return requested;
   }
-  // The conclusions about a take: those of its own job, and of the newest analysis that measured this very file. An analysis
-  // has the take as its source and not among its files, so it names file and frames in words of its own.
-  function conclusions(row,a,report,measured) {
-    const own=HyperLinkFindings.about(row,a);
-    if (!measured || !report?.findings) return own;
-    const later=report.findings.map(f=>{
-      const {source,first,last,...args}=f.args||{};
-      return source===a.path && bounded(first,a.frames-1) && bounded(last,a.frames-1) && first<=last?{...f,args,frames:[first,last]}:f;
-    });
-    const left=(own.findingsLeft||0)+(report.findingsLeft||0);
-    return {findings:[...(own.findings||[]),...later],...(left?{findingsLeft:left}:{})};
-  }
   // Materialize only summaries in the project panel. A review belongs to a
   // master through its recorded source path AND bytes, never by recency.
   async function candidates({dir,lookup,args,ctx,names,catalog}, onlyRefs, frameCounts) {
@@ -49817,7 +49833,8 @@ const RuyiMotionLibrary=(()=>{
         ...(allView?{view:allView}:{}),...(allGlb?{glb:allGlb}:{})};
       const quality=row.quality?{limits:row.quality.limits,passed:row.quality.passed,mode:row.quality.mode,
         acceptedCount:row.quality.acceptedCount,targetAccepted:row.quality.targetAccepted}:undefined;
-      const judged=ctx.recheckProject?conclusions(row,a,analysisByPath.get(a.path+'/'+a.sha256),details(a).analysis):{};
+      // Those of its own job, and of the newest analysis that measured this very file.
+      const judged=ctx.recheckProject?HyperLinkFindings.joined(row,a,details(a).analysis && analysisByPath.get(a.path+'/'+a.sha256),a.frames):{};
       const patch=row.replaceRange && {...row.replaceRange,sourceSha256:row.sourceHashes?.[row.replaceRange.source]};
       if (patch) delete patch.source;
       return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,

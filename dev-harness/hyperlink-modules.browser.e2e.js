@@ -185,19 +185,20 @@ const { ok } = suite;
 
     // ---- the conclusions of a job: one line each, a click shows the place, and a wish that starts nothing -----------------------------
     const told = { findings: [{ of: 0, code: 'clipping', status: 'failed', frames: [20, 28], text: 'The left hand is 4 cm inside the door. <img src=x onerror=hacked=1>', fix: 'Move the hand outward.' },
-      { code: 'score', status: 'measured', value: 82, args: { rules: 2 }, text: 'Score 82 of 100.' }, { code: 'floor', status: 'passed', text: 'Both feet stay on the floor.' }], findingsLeft: 3 };
+      { code: 'score', status: 'measured', value: 82, args: { rules: 2 }, text: 'Score 82 of 100.' }, { code: 'floor', status: 'passed', text: 'Both feet stay on the floor.' },
+      { of: 0, code: 'slide', status: 'measured', level: 'warning', text: 'The left foot slides 0.2 m.' }, { code: 'not_everything', status: 'inconclusive', text: 'This list is not everything.' }], findingsLeft: 3 };
     await evaluate(`Object.assign(hl.library[0],${q(told)},{checks:[{name:'scene_constraints',status:'failed'}]})`);
     await evaluate("document.querySelector('.hl-dialog .modal-head button')?.click()");
     await click('#hyperlinkProjectBtn');
-    ok(await wait("document.querySelectorAll('.hl-findings li').length===2 && !!document.querySelector('.hl-look .ms')"), 'what is wrong stands in one list, also the check that the component left out');
-    ok(await evaluate("(()=>{const t=document.querySelector('.hl-findings').textContent;return document.querySelector('.hl-findings [data-code=clipping]').textContent.includes('<img') && t.includes('82') && t.includes('3') && !window.hacked && !document.querySelector('.hl-findings img') && !document.querySelector('.hl-findings [data-code=floor]')})()"), 'as plain text, with the score, and what passed waits behind a button');
+    ok(await wait("document.querySelectorAll('.hl-findings li').length===3 && !!document.querySelector('.hl-look .ms')"), 'what is wrong stands in one list, also the check that the component left out');
+    ok(await evaluate("(()=>{const t=document.querySelector('.hl-findings').textContent;return document.querySelector('.hl-findings [data-code=clipping]').textContent.includes('<img') && t.includes('82') && t.includes('3') && t.includes('This list is not everything.') && !!document.querySelector('.hl-findings [data-status=warning] [data-draft=fix]') && !window.hacked && !document.querySelector('.hl-findings img') && !document.querySelector('.hl-findings [data-code=floor]')})()"), 'as plain text, with the score, and what passed waits behind a button');
     ok(await evaluate("!document.querySelector('.hl-group[data-group=\"findings.numbers\"]').open && [...document.querySelectorAll('.hl-facts > *')].length===1"), 'the measurements behind it are closed, and above the player there is one word about it');
     await click('.hl-findings [data-code=clipping] .hl-finding-text');
     ok(await wait("document.querySelector('.ms-slider').value==='20' && document.querySelector('.hl-pickbar strong')?.textContent.includes('28')"), 'a click shows these frames in the player');
     await evaluate("document.querySelector('.hl-findings').scrollIntoView({block:'center'})");
     await shot('findings-take');
     await click('.hl-findings [data-go=findings]');
-    ok(await evaluate("document.querySelectorAll('.hl-findings li').length===3 && !document.querySelector('.hl-findings [data-go=findings]')"), 'the rest comes on request');
+    ok(await evaluate("document.querySelectorAll('.hl-findings li').length===5 && !document.querySelector('.hl-findings [data-go=findings]')"), 'the rest comes on request');
     const callsBefore = await evaluate('hl.calls.length');
     await click('.hl-findings [data-code=clipping] [data-draft=fix]');
     ok(await wait("!document.querySelector('.hl-dialog')") && await evaluate(`(()=>{const v=document.querySelector('#promptInput').value;return v.includes(${q(library[0].ref)}) && v.includes('4 cm inside') && v.includes('Move the hand') && hl.calls.length===${callsBefore}})()`), 'the wish is a sentence in the message box, nothing was started');

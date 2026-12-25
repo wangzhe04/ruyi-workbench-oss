@@ -56,7 +56,7 @@ The workbench writes `_meta["ruyi.hyperlink/host"] = { "findings": [1] }` (the v
 
 ## Components that only later know their conclusions
 
-Same files, no conclusions in the record, conclusions in this answer: they are added. A later answer with conclusions replaces them; one without leaves what is recorded.
+Same files, no conclusions in the record, conclusions in this answer: they are added. The workbench does not ask about finished jobs by itself: after an update an earlier work has the list only when somebody asks for its status again, and until then the page shows its boxes as before. A later answer with conclusions replaces them; one without leaves what is recorded.
 A component that seals its stored status adds the conclusions after checking the seal, when it answers, and does not change the stored file.
 
 ## How the workbench asks for it

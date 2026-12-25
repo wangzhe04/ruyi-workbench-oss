@@ -67,6 +67,66 @@ test('only the faulty entry is lost, and nothing in the list ends a receipt', as
   assert.equal('findings' in stored((await said(job('voice-4', { rows: [] }))).rlink.run), false);
 });
 
+test('a level and a file that was handed in are kept, by the number that this file has in the record', async () => {
+  const more = { args: { a: 1 } }, sources = ['inbox/none.wav', 'inbox/in.wav', 'jobs/0/audio.wav'], place = { frames: [20, 21], at: 20 };
+  const list = [line('slides', 'measured', { level: 'warning', ...more }), line('aside', 'measured', { level: 'note' }), line('odd', 'measured', { level: 'loud' }), line('no_level', 'failed', { level: 'warning' }),
+    line('hashed', 'failed', { source: 1, ...place }), line('named', 'failed', { source: 2, ...place }), line('unknown', 'failed', { source: 0, ...place }), line('nowhere', 'failed', { source: 7, ...place }),
+    line('both', 'failed', { source: 2, of: 0, ...place }), line('faulty', 'failed', { source: '1' })];
+  const row = stored((await said(job('voice-20', list, { sources, sourceHashes: { 'inbox/in.wav': sha('in'), 'jobs/0/audio.wav': sha('old') } }))).rlink.run), at = name => row.sources.indexOf(name);
+  assert.ok(at(sha('in')) >= 0 && at('jobs/0/audio.wav') >= 0 && !JSON.stringify(row).includes('inbox/'));
+  assert.deepEqual(row.findings, [list[0], list[1], line('odd', 'measured'), line('no_level'), line('hashed', 'failed', { source: at(sha('in')), ...place }), line('named', 'failed', { source: at('jobs/0/audio.wav'), ...place }),
+    line('unknown'), line('nowhere'), line('both')]);
+});
+
+test('the remark that something is missing stays whenever a list is shortened', async () => {
+  const rest = line('not_everything', 'inconclusive'), many = [...Array.from({ length: 70 }, (_, i) => line('bad_' + i)), rest];
+  const reply = await said(job('voice-21', many)), row = stored(reply.rlink.run);
+  assert.deepEqual([row.findings.length, row.findingsLeft, row.findings.at(-1)], [64, 7, rest]);
+  assert.deepEqual([reply.rlink.findings.length, reply.rlink.findingsLeft, reply.rlink.findings.at(-1)], [8, 63, rest]);
+  // Also of a list that nobody reads to its end.
+  assert.deepEqual(stored((await said(job('voice-22', [...Array.from({ length: 1100 }, (_, i) => line('l_' + i)), rest]))).rlink.run).findings.at(-1), rest);
+});
+
+test('no answer to a model carries the whole list', async () => {
+  const { run } = (await said(job('voice-23', [...Array.from({ length: 20 }, (_, i) => line('bad_' + i)), line('fine', 'passed')]))).rlink;
+  const late = await said({ ok: true, id: 'voice-23', state: 'running' });
+  assert.deepEqual([late.code, late.rlink.run, late.rlink.findings.length, late.rlink.findingsLeft], ['rlink.stale_response', run, 8, 12]);
+});
+
+test('conclusions of an analysis join those of its take with a place in the take, and what failed is never cut', () => {
+  const take = { path: 'jobs/a/motion.npz' }, row = { artifacts: [{}, take], findings: Array.from({ length: 64 }, (_, i) => line('open_' + i, 'inconclusive', { of: 1 })) };
+  const later = { sources: [take.path], findings: [line('far', 'failed', { source: 0, frames: [5, 9], at: 6 }), line('beyond', 'failed', { source: 0, frames: [5, 60] }), line('report', 'failed', { of: 0, frames: [1, 2] })], findingsLeft: 2 };
+  const { findings, findingsLeft } = app.HyperLinkFindings.joined(row, take, later, 60);
+  assert.deepEqual([findings.length, findingsLeft, findings.slice(-3)], [64, 5, [line('far', 'failed', { of: 1, frames: [5, 9], at: 6 }), line('beyond'), line('report')]]);
+  assert.deepEqual(app.HyperLinkFindings.joined(row, take, null, 60).findings, row.findings);
+  // Frames of a file that was handed in are no place in a take.
+  assert.deepEqual(app.HyperLinkFindings.about({ artifacts: [take], findings: [line('x', 'failed', { source: 0, frames: [1, 2], at: 1 })] }, take).findings, [line('x')]);
+});
+
+test('the page: warnings are named, a cut list is not called fine, nothing is said twice, and a line names its take', async () => {
+  const { conclusions, summary, flagged, whose } = await import(pathToFileURL(path.join(__dirname, '../../ruyi-workbench/app/public/js/hyperlink-findings.js')).href);
+  const { t, setLocale } = await import(pathToFileURL(path.join(__dirname, '../../ruyi-workbench/app/public/js/i18n.js')).href), { fetch } = globalThis;
+  Object.assign(globalThis, { document: { documentElement: {}, querySelectorAll: () => [] }, window: { dispatchEvent() {} }, fetch: async url => ({ ok: true, json: async () => JSON.parse(fs.readFileSync(url, 'utf8')) }) });
+  try { await setLocale('en-US'); } finally { globalThis.fetch = fetch; delete globalThis.document; delete globalThis.window; }
+  assert.equal(t('hl.candidate', { n: 2 }), 'Take 2');
+  const of = (findings, older, row = {}) => conclusions({ findings, ...row }, older), slide = line('seam_sliding', 'measured', { level: 'warning' }), rest = line('not_everything', 'inconclusive');
+  const warned = of([slide]);
+  assert.deepEqual([warned.warned, warned.open, flagged(warned)], [1, 0, true]);
+  assert.equal(summary(warned), t('hl.findings.warned', { n: 1 }));
+  assert.equal(summary(of([slide, line('score', 'measured', { value: 82 })])), [t('hl.findings.warned', { n: 1 }), t('hl.findings.score', { n: 82 })].join(' · '));
+  const cut = of([line('fine', 'passed'), rest, rest]);
+  assert.deepEqual([cut.open, cut.remarks, cut.lines.length, flagged(cut), summary(cut)], [0, [rest.text], 1, false, t('hl.findings.cut')]);
+  assert.equal(summary(of([line('fine', 'passed')])), t('hl.findings.fine'));
+  // An undecided check that the component has explained is not undecided once more. A failed one has to be open there, too.
+  assert.equal(of([slide], [line('seam_sliding', 'inconclusive')]).lines.length, 1);
+  assert.equal(of([slide], [line('seam_sliding')]).failed, 1);
+  // Which take or file a line is about, only where there is a choice.
+  const clip = n => ({ role: 'master', candidate: n, path: 'jobs/a/0' + n + '/motion.npz' }), two = whose({ artifacts: [clip(1), clip(2)] }), take = n => t('hl.candidate', { n });
+  assert.deepEqual([two({ of: 1 }), two({}), whose({ artifacts: [clip(1)] })({ of: 0 }), whose({})({ args: { take: 3 } }), whose({})({ source: 0 })], [take(2), '', '', take(3), '']);
+  assert.equal(whose({ artifacts: [{ role: 'master', name: 'Hall' }, { role: 'master', path: 'jobs/a/b.wav' }] })({ of: 1 }), 'b.wav');
+  assert.equal(whose({ sources: ['jobs/a/b.wav', sha('x')] })({ source: 1 }), '');
+});
+
 test('too many: what failed stays, in the order of the component, and the rest is counted', async () => {
   const many = [...Array.from({ length: 70 }, (_, i) => line('fine_' + i, 'passed')), line('seen', 'measured'), line('open', 'inconclusive'), line('bad')];
   const row = stored((await said(job('voice-5', many))).rlink.run);
@@ -135,7 +195,9 @@ test('recorded answers with the list of the real engine: same receipts, and noth
     await status(motion, 'kimodo_status', recorded.id);
     const { findings, verifiedAt, ...row } = stored(run), { verifiedAt: _, ...first } = plain;
     assert.deepEqual(row, first, recorded.id);
-    assert.deepEqual(findings, lists[recorded.id], recorded.id);
+    // The record knows a file from the inbox by its digest only, so its number can be another one.
+    const { sources = [], sourceHashes = {} } = recorded.rlink, here = name => [name, sourceHashes[name]].map(s => (row.sources || []).indexOf(s)).find(i => i >= 0);
+    assert.deepEqual(findings, lists[recorded.id].map(f => f.source === undefined ? f : { ...f, source: here(sources[f.source]) }), recorded.id);
     for (const c of row.checks.filter(c => ['failed', 'invalid', 'inconclusive'].includes(c.status))) {
       looked++;
       // Both with the list of the engine and with one that forgot everything.

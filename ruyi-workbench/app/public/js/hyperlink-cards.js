@@ -8,7 +8,7 @@ import { count, positive, runId, refRun, digest, rows, plain, trackName, trackPl
 import { text, note, heading, button, badge, group, label, progress, feedback, date, numberField, trackInput, projectCopyButton,
   opName, statusText } from './hyperlink-controls.js';
 import { artifactBlob, masterBlob, maxArtifactBytes, saveBlob } from './hyperlink-files.js';
-import { conclusions, mountFindings } from './hyperlink-findings.js';
+import { conclusions, mountFindings, whose } from './hyperlink-findings.js';
 
 const kinds=['audio','video','image','text','model','data'];
 const shown={audio:48e6,video:maxArtifactBytes,image:40e6,text:4e6};
@@ -34,7 +34,7 @@ const failedOf=row=>failedChecks(row).map(c=>c.text);
 // that is still on its way. Its clock is the clock of the file.
 function told(host,row,{media,draft,most,label}={}) {
   const list=conclusions(row,failedChecks(row)), wrong=list?[]:failedOf(row), byFrame=positive(row.fps) && positive(row.frames);
-  if (list) mountFindings(host,list,{draft,ref:row.ref,most,label,timed:!byFrame,jump:media && ['audio','video'].includes(kindOf(row)) && (async (first,last,at)=>{
+  if (list) mountFindings(host,list,{draft,ref:row.ref,most,label,named:whose(row),timed:!byFrame,jump:media && ['audio','video'].includes(kindOf(row)) && (async (first,last,at)=>{
     const player=await media;
     if (player?.isConnected) player.currentTime=byFrame?at/row.fps:at/1000;
   })});
