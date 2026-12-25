@@ -101,6 +101,24 @@ Ctrl+Enter (or Command+Enter on macOS) as a shortcut.
 Ruyi does not preselect an answer. Closing the card cancels the question. After submission, the card stays open
 until delivery is confirmed, so a temporary network failure can be retried without losing the response.
 
+### Questions from a connected service
+
+A connected tool service (an MCP connector) may need something in the middle of its work that only you know, such as
+which project or which day, or it may want you to confirm something on its web page. Since 3.3 it can ask you.
+
+- **What you see**: a window headed "“name” asks you something". It holds either a small form, which you send with
+  **Submit answers**, or a request to open a web page: the full address is shown, and the page opens only after you
+  choose **Open** and submit. To refuse, press **Do not answer**.
+- **Who gets the answer**: that service only. Ruyi does not write it into the conversation or the log and does not show
+  it to the model. The service itself may mention it in its result, and then it does stand in the conversation. While
+  privacy protection is on and your answer holds something that it usually hides, you are asked once more before it goes.
+- **When it can ask**: only a service connected over the new MCP protocol (2026-07-28), only in a thread that uses a
+  model provider, and only in a turn that you started yourself on the page. It cannot ask in the steward conversation,
+  from a helper, or in a turn that the steward, a schedule or a background task started. In Claude Code and Kimi Code
+  threads those programs handle connectors themselves.
+- **Passwords and card numbers**: a form that visibly asks for a password, key or card number is declined by Ruyi and
+  not shown. That only stops thoughtless services, so do not type such things even if asked.
+
 ### Checkpoints, audit, and rollback
 
 Ruyi separates recovery points, execution records and rollback controls. **Automatic recovery requires a supported operation and the necessary saved checkpoint.**
