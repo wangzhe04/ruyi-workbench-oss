@@ -101,6 +101,10 @@ test('separating after a merge: the unreadable note is still ours, taken along o
   }
   const main = folder('haupt'), side = folder('neben'); await save(main, 'h'); await yes(side, 'join', { project: key(main) }); for (const id of ['neu', 'alt']) await save(side, id); await link(side, 'neu', 'alt'); seal(main, '_relations.json');
   assert.equal((await api.describeMemoryFolder(side)).noted, 2); await assert.rejects(api.changeMemoryFolder(side, { action: 'separate', take: true }), refused); assert.deepEqual(await list(side), ['alt', 'h', 'neu'], 'still together'); await yes(side, 'separate'); assert.deepEqual([await list(side), await list(main)], [[], ['alt', 'h', 'neu']]);
+  // Unreadable links under our own address matter only if our notes go back there. This folder has gone on to another project since.
+  const far = folder('fern'), own = folder('eigen'); await save(far, 'f'); await save(own, 'e'); await save(own, 'e2'); await link(own, 'e', 'e2'); const ours = seal(own, '_relations.json'); await yes(own, 'merge', { project: key(far) }); await assert.rejects(api.changeMemoryFolder(own, { action: 'separate', take: true }), refused);
+  const next = folder('naechster'); await save(next, 'x'); await save(own, 'zu'); await yes(own, 'separate'); await yes(own, 'join', { project: key(next) }); await save(own, 'von-hier'); assert.equal((await yes(own, 'separate', { take: true })).moved, 1); assert.deepEqual([await list(own), await list(next), await list(far)], [['von-hier'], ['x'], ['e', 'e2', 'f', 'zu']]);
+  ours.open(); await list(far); assert.deepEqual([await replaced(far), await replaced(own), linksIn(own)], [['project:e2'], [], []], 'and the links find the project where their notes have stayed');
 });
 
 test('one note by hand to another project: an unreadable one stays, one that is in the way is not written over, and a link knows its ends', async () => {

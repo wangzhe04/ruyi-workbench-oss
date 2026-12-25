@@ -128528,7 +128528,9 @@ async function turnMemoryFolder(folder, cwd, target, more = {}) {
   // It takes its notes along, and those that could not go into the project before (held, or unreadable) still lie under its own address:
   // then it goes back there, and they are its own again under the ids they have.
   const back = more.from && !memoryFolderRows().get(folder)?.use ? await memoryNoteIds(folder) : [];
-  const about = await aboutMemoryFolder(cwd), stays = memoryGroupServesOthers(folder) || !(more.from && back.length) && await memoryGroupHasNotes(folder);
+  // Notes or unreadable links that still lie there belong to the project it leaves, and stay on their way to it.
+  const lies = await memoryGroupHasNotes(folder) || await memoryLinksForMove(folder).then(() => false, memorySealedAs(true));
+  const about = await aboutMemoryFolder(cwd), stays = memoryGroupServesOthers(folder) || lies && !(more.from && back.length);
   let use = target;
   if (!target && stays) {
     use = crypto.randomBytes(8).toString('hex');
@@ -128602,7 +128604,8 @@ const memoryFolderActions = {
   },
   async separate({ cwd, folder, key, body }) {
     if (memoryProjectFolders(key).every(own => own === folder)) return memoryFolderRefusal('memory.folder_alone', 'this folder already has a project of its own');
-    if (body.take === true) for (const group of [key, folder]) await memoryLinksForMove(group);   // sealed: refused before anything has changed. Leaving the notes there still works
+    // Sealed links, here or (when the notes go back there) under our own address: refused before anything has changed. Leaving them still works.
+    if (body.take === true) for (const group of memoryFolderRows().get(folder)?.use ? [key] : [key, folder]) await memoryLinksForMove(group);
     await turnMemoryFolder(folder, cwd, '', { apart: true, from: body.take === true ? key : '' });
     const { moved, stay, left, sealed } = body.take === true ? await takeMemoryNotesBack(folder, key) : { moved: [], stay: 0, left: 0 };
     return { ok: true, moved: moved.length, stay, left, ...(sealed ? { sealed } : {}) };
