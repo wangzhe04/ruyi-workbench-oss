@@ -76,6 +76,7 @@ and have to be entered again elsewhere.
 
 Left out by default, listed with sizes: `webcache`, `agent-worktrees` (both can be included), `desktop/EBWebView`,
 `.work-data` (older copies; also the skill versions that an encrypted 3.1 kept there: moving home brings them back),
+`quarantine-v1` (what a crash had left behind and a check of 3.1 or 3.2 put aside; some of it can be sealed),
 `*.<pid>.<8 hex>.tmp`, `runtime.json`, `mcp-host-v1.json`, `generated/workbench.mcp*.json`, `gemma2-resident-owners`,
 the unused key file of data that left encryption. Links are listed, never followed. Not kept: permissions, alternate
 streams, access times. Names are refused only if they could leave the folder; `aux.md` is a legal name here.

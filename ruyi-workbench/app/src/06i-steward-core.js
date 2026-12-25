@@ -608,7 +608,7 @@ const STEWARD_DATAROOT_TAIL = `[^\\n]{0,160}?(?:\\b(?:config|runtime)\\.json\\b|
 const STEWARD_DATAROOT_SEP = `(?:['"]?[\\\\/]{1,16}['"]?|['"][\\s,+)\\\\/]{1,8}['"])`;
 const STEWARD_DATAROOT_OWN = `(?:${['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler',
   'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots',
-  'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted',
+  'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'quarantine-v1',
   'kimi-mcp-sync.json'].join('|').replace(/\./g, '\\.')})(?![\\w-])`;
 const STEWARD_DATAROOT_CHILD = `(?:\\.[\\\\/]{1,16}){0,8}(?:${STEWARD_DATAROOT_OWN}|[^\\\\/\\s'"]{0,80}(?:[*?[{]|~\\d))`;
 const STEWARD_DATAROOT_GENERATION = `(?:${STEWARD_DATAROOT_SEP}\\.work-data${STEWARD_DATAROOT_SEP}generations${STEWARD_DATAROOT_SEP}[\\w-]{1,80}(?![\\w.~*?[{-]))?`;

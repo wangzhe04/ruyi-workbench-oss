@@ -48,6 +48,12 @@ test('the entry that is on its way into the settings of the Claude program is le
   const result = await w.run({}), got = await contents(result.file); assert.ok(!got.files.has('data/' + rel)); assert.ok(result.omitted.some(row => row.path === 'data/' + rel && row.reason === 'runtime' && row.files === 1));
 });
 
+test('what a check of 3.1 put aside stays out of the backup and is named: some of it can be sealed, and nobody would notice there', async t => {
+  const w = world(t), dir = path.join(w.base, 'quarantine-v1', '2026-12-01T10-00-00-000Z-0123abcd', 'data', 'sessions'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'sess_one.json.corrupt-1'), '{"workData":2,"version":2}');
+  const result = await w.run({}), got = await contents(result.file); assert.equal(result.complete, true); assert.equal([...got.files.keys()].some(name => /quarantine/.test(name)), false);
+  const row = result.omitted.find(item => item.path === 'data/quarantine-v1'); assert.deepEqual([row.reason, row.files], ['old-copies', 1]); assert.ok(fs.existsSync(path.join(dir, 'sess_one.json.corrupt-1')), 'it stays where it is');
+});
+
 test('emptied attachment lists that 3.1 left in plain data are no sealed data, and do not stop the backup', async t => {
   // Switching encryption off copied these two lists as they were when no attachment was sealed any more.
   const lists = ['uploads/_catalog-attachments-v1.json', 'uploads/_catalog-tool-images-v1.json'], id = 'a'.repeat(48), sealed = '{"workData":3,"rows":0}\n'; const w = world(t, { where: { generation: id } }); for (const rel of lists) fs.writeFileSync(path.join(w.base, rel), sealed);
