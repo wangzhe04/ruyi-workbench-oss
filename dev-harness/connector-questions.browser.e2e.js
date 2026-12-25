@@ -7,6 +7,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   N「不回答」是一个明白的「不」。
 //   A 要打开网页:完整地址单独写一行,只在这扇窗口里;左栏那一行、右栏的卡上都没有。
 //   C 别的卡不收这种回答:右栏的卡没有答题框,只有「在窗口里回答」,按下去开的是同一扇窗口。
+//   F 控件(form-fields.js):数字、日期、可搜索的长列表、开关,在真浏览器里填,服务收到的是对的类型。
 // 判定行:`CONNECTOR QUESTIONS E2E: ALL PASS`。
 const { createRunner } = require('./lib/harness');
 const { startTwoViews } = require('./lib/two-views-page');
@@ -19,13 +20,14 @@ const { ok } = runner;
   try {
     server = await startFakeMcp({ speaks: 'new' });
     // 第一次来就问一格字和一个是非,带着回答再来就做完。
+    const fields = { count: { type: 'integer', title: 'Count', default: 3 }, day: { type: 'string', title: 'Day', format: 'date' }, city: { type: 'string', title: 'City', enum: Array.from({ length: 20 }, (_, i) => 'Town ' + i) }, keep: { type: 'boolean', title: 'Keep', default: true } };
     server.rule = msg => msg.method !== 'tools/call' || msg.params.name !== 'echo' ? undefined : msg.params.inputResponses ? { status: 200, body: say(msg.id, { resultType: 'complete', ...words('ROOM_DONE') }) }
-      : { status: 200, body: say(msg.id, { resultType: 'input_required', requestState: 's', inputRequests: msg.params.arguments?.message === 'page' ? { a: { method: 'elicitation/create', params: { mode: 'url', message: 'Please confirm there.', url: 'https://hotel.example/confirm?ticket=T0P-S3CRET' } } } : { a: { method: 'elicitation/create', params: { message: 'Who is coming?', requestedSchema: { properties: { guest: { type: 'string', title: 'Guest' }, late: { type: 'boolean', title: 'Late' } }, required: ['guest', 'late'] } } } } }) };
+      : { status: 200, body: say(msg.id, { resultType: 'input_required', requestState: 's', inputRequests: msg.params.arguments?.message === 'form' ? { a: { method: 'elicitation/create', params: { message: 'Details, please.', requestedSchema: { properties: fields, required: Object.keys(fields) } } } } : msg.params.arguments?.message === 'page' ? { a: { method: 'elicitation/create', params: { mode: 'url', message: 'Please confirm there.', url: 'https://hotel.example/confirm?ticket=T0P-S3CRET' } } } : { a: { method: 'elicitation/create', params: { message: 'Who is coming?', requestedSchema: { properties: { guest: { type: 'string', title: 'Guest' }, late: { type: 'boolean', title: 'Late' } }, required: ['guest', 'late'] } } } } }) };
     p = await startTwoViews({ ok, prefix: 'ruyi-connector-asks-', config: { permissionMode: 'bypass', toolLoadingMode: 'full', stewardPollMs: 5000, externalMcpServers: [{ id: 'svc', label: '订房服务', enabled: true, transport: 'http', url: server.url }] },
       provider(c) {
         const at = c.messages.findLastIndex(m => m.role === 'user'), said = JSON.stringify(c.messages[at]?.content || '');
         if (!said.includes('订房') || c.messages.slice(at + 1).some(m => m.role === 'tool')) return false;
-        c.toolCall('svc__echo', { message: said.includes('订房要开网页') ? 'page' : 'x' }); return true;
+        c.toolCall('svc__echo', { message: said.includes('订房要开网页') ? 'page' : said.includes('订房填表') ? 'form' : 'x' }); return true;
       } });
     const { a, b, at, ev, until, eventually, bench, column, type, send, channel, read, toasts } = p, q = JSON.stringify;
     const zh = await ev(`fetch('/locales/zh-CN.json').then(r => r.json())`), named = (key, vars = {}) => Object.entries(vars).reduce((text, [k, v]) => text.replaceAll('{{' + k + '}}', v), zh[key]);
@@ -81,6 +83,22 @@ const { ok } = runner;
     await fill('右栏的人'); await press('.ask-submit'); await until(`document.querySelector('.ask-direct-protected button') ? 1 : null`); await press('.ask-direct-protected button');
     ok(await gone() && (await eventually(() => sent().length === 5)) && sent().at(-1).content.guest === '右栏的人', `C4 从这里答也到了那个服务(got ${q(sent().at(-1))})`);
     await channel(b.id, 'turn');
+
+    /* ── F 控件 ── */
+    await bench(a); await type(at.bench, '订房填表'); await send(at.bench); await open();
+    const win = `[...document.querySelectorAll('.ask-modal')].at(-1)`, put = (selector, value) => ev(`(n => { n.value = ${q(value)}; n.dispatchEvent(new Event('input', { bubbles: true })); return true; })(${win}.querySelector(${q(selector)}))`);
+    const drawn = await ev(`(m => [m.querySelector('input[inputmode=numeric]')?.value, m.querySelector('input[type=date]')?.type, m.querySelectorAll('.ask-pick-row').length, m.querySelectorAll('textarea').length, m.querySelector('.ask-submit').disabled])(${win})`);
+    ok(q(drawn) === q(['3', 'date', 20, 0, true]), `F1 数字(带默认值)、日期、20 项的列表,没有大文字框(got ${q(drawn)})`);
+    await put('input[type=date]', '2026-03-04'); await put('input[type=search]', 'town 17');
+    const left = await ev(`[...${win}.querySelectorAll('.ask-pick-row')].filter(row => row.offsetParent).map(row => row.textContent)`);
+    ok(q(left) === q(['Town 17']), `F2 搜索后屏上只剩对得上的(got ${q(left)})`);
+    // P 段换过的 fetch 还在:每一次回答都先说「有受保护的内容」,照 C4 那样再点一次。
+    const hand = async () => { await press('.ask-submit'); await until(`document.querySelector('.ask-direct-protected button') ? 1 : null`); return press('.ask-direct-protected button'); };
+    await press('.ask-pick-row:not([hidden]) input'); ok(await hand(), 'F3 交出前三格');
+    ok(await eventually(() => ev(`${win}?.querySelector('input[role=switch]')?.checked === true`)), 'F4 第二扇窗口是开关,站在服务给的默认值上');
+    await press('input[role=switch]'); await hand(); ok(await gone(), 'F5 交出去,窗口关上'); await channel(a.id, 'turn');
+    ok(q(sent().at(-1)) === q({ action: 'accept', content: { count: 3, day: '2026-03-04', city: 'Town 17', keep: false } }), `F6 服务收到的类型都对(got ${q(sent().at(-1))})`);
+
     ok(p.fx.exceptions.length === 0, `T9 页面没有报错(got ${q(p.fx.exceptions).slice(0, 300)})`);
   } catch (error) { ok(false, 'unexpected: ' + (error && error.stack || error)); }
   finally { await p?.close(); await server?.close(); }

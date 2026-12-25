@@ -138,7 +138,10 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 合并（两边的前值 3f24d865… 与 e0c7049b…）：css/tokens.css = HEAD；css/themes/color-schemes.css = HEAD；css/layout.css = HEAD；css/components/chat-primitives.css = HEAD；css/states/chat-live.css  = MERGE_HEAD；css/views/workspace.css = HEAD；css/views/steward-avatar.css = HEAD；css/views/prompt-dock.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 3.4 作业的结论列表（前值 c4f2302d…）：views/hyperlink.css 加结论几行的样子。其余层未动。
 // 将该层替回 90406e8a4 复现前值 c4f2302d…（算法自证已做）。
-const LEGACY_STYLES_SHA256 = '616e82cc6480f52623cd040f12572a82d2bedc7fe456e52d2578ba6962a430c4';
+// 3.5 提问窗口的新控件（前值 b0f7edff…）：components/tool-pane.css 加 .ask-field*、.ask-pick*（可搜索的长列表）和 .ask-switch（开关）。其余层未动。
+// 将该层替回 claude/w33-page-3（e71d021a9）复现前值 b0f7edff…（算法自证已做）。
+// 合并（两边的前值 616e82cc… 与 a39168b2…）：css/tokens.css = HEAD；css/themes/color-schemes.css = HEAD；css/layout.css = HEAD；css/components/chat-primitives.css = HEAD；css/states/chat-live.css = HEAD；css/components/tool-pane.css  = MERGE_HEAD；css/views/workspace.css = HEAD；css/views/steward-avatar.css = HEAD；css/views/settings.css = HEAD；css/views/prompt-dock.css = HEAD；css/views/hyperlink.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+const LEGACY_STYLES_SHA256 = 'fe86281c8e6ed71dbe99ca1bb8543d6c2074b29ccb40faab41a5f0d8b78e32ba';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

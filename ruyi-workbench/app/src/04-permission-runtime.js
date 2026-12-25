@@ -882,6 +882,7 @@ function normalizeUserQuestions(raw) {
       otherLabel: String(q.otherLabel || '').trim().slice(0, 120),
       otherPlaceholder: String(q.otherPlaceholder || '').trim().slice(0, 300),
       options,
+      ...(q.input && typeof q.input === 'object' ? { input: q.input } : {}),   // a control of a form (04m), kept only for one that checks
     };
   }).filter(q => q.question);
 }
@@ -955,9 +956,15 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   // it, and neither its words nor anything made from them are kept (13d); what stays is for whom it was.
   // The text of a question also reaches the steward, its model, the bots and every list. What the service says, and the page that it
   // wants to open, are for the window alone (public direct-question.js), so they stand beside the text and not in it.
+  // Only a form that judges what comes back may bring a control (04m `input`): a question of the model may not.
+  if (!origin.check) for (const question of normalized) delete question.input;
   if (origin.direct) for (const question of normalized) {
     const name = String(origin.direct.name || '').slice(0, 80);
-    question.from = { name, address: String(origin.direct.address || '').slice(0, 300), says: question.question, ...(origin.direct.page ? { page: String(origin.direct.page).slice(0, 1000) } : {}) };
+    // The names of a long list and the words above it are the service's own: they stand beside the text, like the rest. A number,
+    // a date or a switch carries limits and a default of that kind, no words.
+    const own = question.input?.kind === 'list' ? { input: question.input } : null;
+    question.from = { name, address: String(origin.direct.address || '').slice(0, 300), says: question.question, ...(origin.direct.page ? { page: String(origin.direct.page).slice(0, 1000) } : {}), ...own };
+    if (own) delete question.input;
     question.question = `「${name}」在问你，只能在它的窗口里答 / asks you; answer in its window`;
   }
   const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check, direct: Boolean(origin.direct) };

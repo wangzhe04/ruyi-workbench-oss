@@ -27381,6 +27381,61 @@ const QuestionForm = (() => {
     return Array.isArray(items.enum) ? bare(items.enum, items.enumNames) : [];
   }
 
+  // A field with parts of its own (an object, a list of objects) cannot be drawn: whatever is typed for it would be sent as a text.
+  // A pointer that is still there (inPlace) says nothing about what it stands for: it counts as a part.
+  const parts = one => plain(one) && (one.$ref != null || one.const === undefined && (['object', 'array'].includes([].concat(one.type ?? []).find(type => type !== 'null')) || plain(one.properties)));
+  const withParts = one => [one.anyOf, one.oneOf, one.allOf].some(list => [].concat(list || []).some(parts));
+  function drawable(schema) {
+    const type = [].concat(schema.type ?? []).find(one => one !== 'null');
+    if (schema.$ref != null || plain(schema.properties) || withParts(schema)) return false;
+    if (type !== undefined && !['string', 'number', 'integer', 'boolean', 'array'].includes(type)) return false;
+    if (type !== 'array' || schema.items === undefined) return true;
+    const items = schema.items, kind = [].concat(items?.type ?? []).find(one => one !== 'null'), choices = choicesOf(schema);
+    if (!plain(items) || plain(items.properties) || items.$ref != null || [].concat(items.allOf || []).some(parts)) return false;
+    const titled = items.anyOf || items.oneOf;   // each of these has to name its value; a plain list may offer an empty text
+    if (choices.length) return !titled || [].concat(titled).every(one => one?.const != null && !parts(one));
+    return !titled && [undefined, 'string', 'number', 'integer'].includes(kind);
+  }
+  // Generated forms keep a list of words once and point to it: {"$ref": "#/$defs/Colour"}, alone or as the only part beside
+  // "null". Such a piece of the same form is read in its place, and what stands beside the pointer wins over what is in it.
+  function pointed(schema, form) {
+    const listed = [].concat(schema.anyOf || schema.allOf || []).filter(part => part?.type !== 'null');
+    const path = /^#\/(\$defs|definitions)\/([^/]+)$/.exec(String(schema.$ref ?? (listed.length === 1 ? listed[0]?.$ref ?? '' : '')));
+    const shelf = path && Object.hasOwn(form, path[1]) && plain(form[path[1]]) ? form[path[1]] : null;
+    const piece = shelf && Object.hasOwn(shelf, path[2]) ? shelf[path[2]] : null;
+    if (!plain(piece) || piece.$ref != null) return schema;
+    const { $ref, anyOf, allOf, ...own } = schema;
+    return { ...piece, ...own };
+  }
+  function inPlace(schema, form) {
+    const own = pointed(plain(schema) ? schema : {}, form);
+    return plain(own.items) ? { ...own, items: pointed(own.items, form) } : own;
+  }
+  // A number as people type it, also with the full-width digits of a Chinese keyboard. Number() alone takes 0x10 for 16.
+  const numberOf = text => { const said = String(text).normalize('NFKC').trim(); return /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(said) ? Number(said) : NaN; };
+
+  // What the window may draw in place of a text box or two buttons (public form-fields.js): a number, a date, a switch, a list
+  // that is searched. It only draws: what comes back is judged by value() like any typed answer. The limits are there to be read.
+  const LIST_MAX = 500, LIMITS = [['minimum', 'min'], ['maximum', 'max'], ['exclusiveMinimum', 'above'], ['exclusiveMaximum', 'below'], ['multipleOf', 'multipleOf'], ['minItems', 'minItems'], ['maxItems', 'maxItems']];
+  // Draft 4 writes an exclusive limit as a yes beside minimum or maximum: the words under the box follow it, as value() does.
+  const DRAFT4 = { minimum: ['exclusiveMinimum', 'above'], maximum: ['exclusiveMaximum', 'below'] };
+  const limitsOf = schema => LIMITS.flatMap(([key, need]) => typeof schema[key] === 'number' ? [[DRAFT4[key] && schema[DRAFT4[key][0]] === true ? DRAFT4[key][1] : need, schema[key]]] : []);
+  function control({ type, schema, choices, typed, values }, options, lead) {
+    // A switch shows a yes or no as it stands. Where the service has set none, nobody else does either: the two choices stay.
+    if (type === 'boolean') return typeof schema.default === 'boolean' ? { kind: 'switch', on: options[0].id, off: options[1].id, value: schema.default } : null;
+    if (typed) {   // the window sends the names back, so each must arrive as it stands here
+      const labels = choices.map(choice => choice.label), set = [schema.default ?? []].flat().map(String);
+      if (labels.length > LIST_MAX || labels.some(label => label.length > 200 || /[\r\n]/.test(label))) return null;
+      return { kind: 'list', multiple: type === 'array', choices: labels, lead, limits: limitsOf(schema), value: choices.filter(choice => set.includes(String(choice.value))).map(choice => choice.label) };
+    }
+    if (values.size || choices.length) return null;
+    if (type === 'number' || type === 'integer') return { kind: 'number', integer: type === 'integer', limits: limitsOf(schema), value: typeof schema.default === 'number' ? String(schema.default) : '' };
+    // A picker writes a date in one way only. A service with a pattern of its own may want another: that one is typed.
+    if (type !== 'string' || schema.pattern || !['date', 'date-time'].includes(schema.format)) return null;
+    const day = schema.format === 'date', written = String(schema.default ?? '');
+    return { kind: day ? 'date' : 'datetime', value: (day ? /^\d{4}-\d\d-\d\d$/ : /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?$/).test(written) ? written : '' };
+  }
+
   // One field as one question. words: how the fixed answers read, `id`, the beginning of all numbers of this asker, and `once`:
   // what the asker says stands above the first question of a window and not above each, and the title only in the headline.
   // More choices than the window can show: they are typed, and compared with the list. The numbers count and do not repeat the
@@ -27412,6 +27467,8 @@ const QuestionForm = (() => {
       id: `${words.id}_field_${index}`, header: clip(title, HEADLINE), question: typed ? lead + '\n' + named(all, words.oneOf, 995 - lead.length) : lead,
       answerMode: type === 'array' && choosing ? 'multiple' : (choosing || !required ? 'single' : 'text'), allowOther: !choosing && !required, options,
     };
+    const input = control(row, options, lead);
+    if (input) row.ui.input = input;
     return row;
   }
   // The choices that fit, and how many more there are.
@@ -27422,7 +27479,11 @@ const QuestionForm = (() => {
   }
   function read(form, message, words) {
     const properties = Object.entries(plain(form?.properties) ? form.properties : {}), required = new Set(Array.isArray(form?.required) ? form.required.map(String) : []);
-    return properties.map(([key, schema], index) => field(key, plain(schema) ? schema : {}, required.has(key), message, index, words));
+    return properties.map(([key, schema], index) => {
+      const own = inPlace(schema, form), row = field(key, own, required.has(key), message, index, words);
+      if (!drawable(own)) row.unknown = true;
+      return row;
+    });
   }
 
   // The pattern is somebody else's and may be made to run for ever: it gets 250 ms. One that is no pattern, or takes longer, is
@@ -27437,7 +27498,10 @@ const QuestionForm = (() => {
     return name.get(text) || small.get(text.toLowerCase()) || bare.get(text);
   }
   // Several, with a comma or a line between them. A name may have a comma itself ("Paris, France"): the longest that fits counts.
+  // The window sends the names one per line: where every line is a name, nothing in it is taken apart.
   function listed(row, said) {
+    const lines = said.split('\n').filter(line => line.trim()).map(line => oneOf(row, line));
+    if (lines.length && !lines.includes(undefined)) return lines;
     const parts = said.split(/([,，、;；|\n]+)/), found = [];
     for (let at = 0; at < parts.length;) {
       let to = Math.min(parts.length, at + 13), hit;
@@ -27468,6 +27532,19 @@ const QuestionForm = (() => {
       if (!row.required) return { present: false };
       throw wrong('is required', 'required');
     }
+    // The limits of a number. The two exclusive ones are a number of their own, or (draft 4) a yes beside minimum and maximum.
+    const ranged = (number, rules) => {
+      const { minimum: min, maximum: max, multipleOf: step } = rules;
+      const above = rules.exclusiveMinimum === true ? Number(min) : rules.exclusiveMinimum, below = rules.exclusiveMaximum === true ? Number(max) : rules.exclusiveMaximum;
+      if (typeof above === 'number' && number <= above) throw wrong('is not above its exclusive minimum', 'above', above);
+      if (typeof below === 'number' && number >= below) throw wrong('is not below its exclusive maximum', 'below', below);
+      if (min != null && number < Number(min)) throw wrong('is below its minimum', 'min', min);
+      if (max != null && number > Number(max)) throw wrong('exceeds its maximum', 'max', max);
+      const times = step > 0 ? number / step : 0;   // 0.3 / 0.1 is not quite 3
+      // Only the rounding of the two numbers and of the division is let pass: it grows with the quotient, a wrong value does not.
+      if (Math.abs(times - Math.round(times)) > 4 * Number.EPSILON * Math.max(1, Math.abs(times))) throw wrong('is not a multiple of its step', 'multipleOf', step);
+      return number;
+    };
     const selected = Array.isArray(answer.selectedOptionIds) ? answer.selectedOptionIds : [], said = String(answer.otherText || answer.answer?.[0] || '');
     if (selected.includes(row.skipId)) return { present: false };
     let given;
@@ -27480,17 +27557,15 @@ const QuestionForm = (() => {
       given = said.split(/\n/.test(said.trim()) ? /\n+/ : /[;；]/.test(said) ? /[;；]+/ : /[,，、]+/).map(part => part.trim()).filter(Boolean);
       if (!given.length && row.required) throw wrong('is required', 'required');
       const kind = String(schema.items?.type || '');
-      if (kind === 'number' || kind === 'integer') { given = given.map(Number); if (given.some(one => !Number.isFinite(one) || kind === 'integer' && !Number.isInteger(one))) throw wrong(`must be a list of ${kind}s`, kind); }
+      if (kind === 'number' || kind === 'integer') { given = given.map(numberOf); if (given.some(one => !Number.isFinite(one) || kind === 'integer' && !Number.isInteger(one))) throw wrong(`must be a list of ${kind}s`, kind); given.forEach(one => ranged(one, schema.items)); }
     } else if (row.type === 'array') given = selected.filter(id => row.values.has(id)).map(id => row.values.get(id));
     else if (selected.length && row.values.has(selected[0])) given = row.values.get(selected[0]);
     else given = said;
     if (row.type !== 'array' && row.values.size && !selected.some(id => row.values.has(id))) throw wrong('must use one of the offered values', 'choice');
     if (row.type === 'number' || row.type === 'integer') {
-      const number = String(given).trim() === '' ? NaN : Number(given);
+      const number = numberOf(given);
       if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw wrong(`must be a valid ${row.type}`, row.type);
-      if (schema.minimum != null && number < Number(schema.minimum)) throw wrong('is below its minimum', 'min', schema.minimum);
-      if (schema.maximum != null && number > Number(schema.maximum)) throw wrong('exceeds its maximum', 'max', schema.maximum);
-      given = number;
+      given = ranged(number, schema);
     } else if (row.type === 'string') {
       given = String(given);
       const fits = (text, sure) => {   // sure: a rule that could not be asked counts as broken
@@ -27634,6 +27709,10 @@ const QuestionForm = (() => {
     const unclear = !open.every(plainField), mentions = unclear ? wanted : wantedBeside;   // one field that does not say what it wants, and no excuse holds in the whole form
     if (open.some(row => secret(row, mentions)) || open.length && ([message, form.title, form.description].some(mentions) || rows.some(row => besideTells(row, unclear)))) {
       host.note('It seemed to ask for a password, a key or a card number in a form. Ruyi declines such forms and did not show it; the user was not asked.');
+      return { action: 'decline' };
+    }
+    if (rows.some(row => row.unknown)) {
+      host.note('It asked for a field that Ruyi cannot draw (an object, or a list of objects). Ruyi declines such forms and did not show it; the user was not asked.');
       return { action: 'decline' };
     }
     const empty = !rows.length, content = Object.create(null);
@@ -28585,6 +28664,7 @@ function normalizeUserQuestions(raw) {
       otherLabel: String(q.otherLabel || '').trim().slice(0, 120),
       otherPlaceholder: String(q.otherPlaceholder || '').trim().slice(0, 300),
       options,
+      ...(q.input && typeof q.input === 'object' ? { input: q.input } : {}),   // a control of a form (04m), kept only for one that checks
     };
   }).filter(q => q.question);
 }
@@ -28658,9 +28738,15 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   // it, and neither its words nor anything made from them are kept (13d); what stays is for whom it was.
   // The text of a question also reaches the steward, its model, the bots and every list. What the service says, and the page that it
   // wants to open, are for the window alone (public direct-question.js), so they stand beside the text and not in it.
+  // Only a form that judges what comes back may bring a control (04m `input`): a question of the model may not.
+  if (!origin.check) for (const question of normalized) delete question.input;
   if (origin.direct) for (const question of normalized) {
     const name = String(origin.direct.name || '').slice(0, 80);
-    question.from = { name, address: String(origin.direct.address || '').slice(0, 300), says: question.question, ...(origin.direct.page ? { page: String(origin.direct.page).slice(0, 1000) } : {}) };
+    // The names of a long list and the words above it are the service's own: they stand beside the text, like the rest. A number,
+    // a date or a switch carries limits and a default of that kind, no words.
+    const own = question.input?.kind === 'list' ? { input: question.input } : null;
+    question.from = { name, address: String(origin.direct.address || '').slice(0, 300), says: question.question, ...(origin.direct.page ? { page: String(origin.direct.page).slice(0, 1000) } : {}), ...own };
+    if (own) delete question.input;
     question.question = `「${name}」在问你，只能在它的窗口里答 / asks you; answer in its window`;
   }
   const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check, direct: Boolean(origin.direct) };
@@ -52024,6 +52110,7 @@ async function handleKimiAcpElicitation(params, context, requestMeta) {
     if (mode !== 'form') throw kimiAcpRequestError(-32602, `Unsupported elicitation mode: ${mode}`);
     const rows = QuestionForm.read(params && params.requestedSchema, message, KIMI_FORM_WORDS);
     if (rows.length > 60) throw kimiAcpRequestError(-32602, 'Elicitation form exceeds the 60-field Ruyi limit');
+    if (rows.some(row => row.unknown)) throw kimiAcpRequestError(-32602, 'Elicitation form has a field that Ruyi cannot draw (an object or a list of objects)');
     const content = Object.create(null);
     for (let start = 0; start < rows.length; start += 3) {
       const batch = rows.slice(start, start + 3);
