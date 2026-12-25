@@ -349,6 +349,14 @@ test('the start that comes second opens nothing, and every copy stays known', as
   }
 });
 
+test('the start that has finished the move runs, although another one holds its folder for a moment right after it', async t => {
+  for (const [setup, hit] of [['restored', atRecord], ['restored', between], ['generation', between]]) {
+    const w = await killedMove(t, setup, hit), me = w.boot(), drop = w.locked.delete.bind(w.locked), at = setup + ' ' + hit.name; let once = true;
+    w.locked.delete = key => { const gone = drop(key); if (once && key === path.resolve(w.usual).toLowerCase()) { once = false; held(w, w.usual, 1); } return gone; };
+    assert.equal((await me.start()).finished, true, at); assert.equal(once, false, at); assert.equal(me.root, w.usual, at); assert.equal(which(me.root), CURRENT, at); me.end();
+  }
+});
+
 test('a folder of the former product name is not opened instead of data that is being moved', async t => {
   const older = async () => { const w = await killedMove(t, 'generation', between), old = path.join(w.user, '.win-claude-workbench'); put(path.join(old, 'config.json'), OLD); return { w, me: w.boot({ old }), old }; };
   { const { w, me } = await older(); meanwhile(w, me); await assert.rejects(me.start(), { code: 'DATA_ROOT_IN_USE' }); assert.equal(me.root, w.usual, 'the other one has finished'); }
