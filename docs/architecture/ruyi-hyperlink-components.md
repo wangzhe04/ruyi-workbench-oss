@@ -208,6 +208,20 @@ hashlib.sha256(f"ruyi.hyperlink.v1/my-voice/{key}".encode()).hexdigest()[:32]
 
 这样以后加工具不用改登记文件。登记文件里要先有 `hyperlink` 字段。
 
+## 只给工作台用的工具
+
+从 3.4 起，工作台每次读工具清单（`tools/list`，包括重读和重连）都向扩展组件说明自己是谁：
+
+```json
+{ "_meta": { "ruyi.hyperlink/host": { "preflight": [1] } } }
+```
+
+认得这个词的引擎，可以只在收到它时多列出只给工作台的工具，并在该条目上写 `_meta["ruyi.hyperlink/preflight"]`，
+例如 `{ "protocols": [1], "kinds": ["single"] }`。带这个标记的工具和别的工具分开放，不进模型的工具表，模型也不能调用。
+不认识这个词的引擎忽略 `_meta`，什么都不变。用户自己接的 MCP 服务收到的请求和以前一样。
+调用时工作台可以在 `params._meta` 里附带自己的话，模型和审计记录都看不到。
+要让工作台什么都不说，设环境变量 `RUYI_MOTION_PREFLIGHT=workbench` 后重启。
+
 ## 试一试
 
 工作台仓库里有一个完整的假配音组件，照着改最快：
