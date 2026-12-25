@@ -1,0 +1,41 @@
+# release-tools:协调会话用过的发布与合并工具
+
+2026-12-25 从维护者本机搬进仓库,为的是换一台电脑也能出版本。**它们不是测试**:不在任何门里跑,也不进任何发布包。
+脚本里没有任何密钥。需要登录 GitHub 的几个(`gh-get.js`、`gh-tail.js`、`ci-reg.cjs`、`merge-pr.js`、`open-pr.js`、`edit-release.js`,
+以及调用它们的脚本)运行时向 git 自己的凭据助手要(`git credential fill`),不打印、不落盘。
+
+## 换电脑先设路径
+
+| 环境变量 | 默认 | 是什么 |
+|---|---|---|
+| `RY_ROOT` | `C:/ry` | 工作根目录:发布工作树 `w33`、打包树 `pack`、产物 `out`、`publish3xx` |
+| `REL_ROOT` | `C:/rel-1222` | 打包输入(`inputs/acc`、`inputs/media`、`gemma-profile` 等,清单见 `RUNBOOK.md` 第 2 节;**这些大文件不在仓库里,要另外带走或重新取**) |
+
+除此之外,下面这些是按 3.3.0 / 当时的批次写死的,下一个版本要照改:文件名里的 `330`、版本号、分支名、
+`publish-cm013.sh` 与 `publish-motion220.sh` 里的提交和目录、仓库名(`wangzhe04/...`)。正文与注释里出现的 `C:\ry\...` 只是当时的例子。
+`publish-*.sh` 调用的发布脚本是仓库里的 `dev-harness/publish-github-release.js`。
+
+## 顺序
+
+出一个工作台版本(细节与每步的前提见 `STEPS-3.3.0.md`;`RUNBOOK.md` 是更早的 RC14 手册,讲打包输入与总流程):
+
+1. **合并**:`merge-line.sh`(合一条完成的线,生成件自动重算)、`merge-many.sh`(连着合几条,末尾推送)、`regen.sh`(只重算生成件并提交)、
+   `css-merge.js` + `css-pin.js`(样式指纹冲突时)、`readme-counts.py`(把 facts 的计数写进两份 README)。
+2. **冻结前**:`missing.sh`(发布分支漏了哪些提交)、`unit.sh`(单测并给出红件名)、`gh-wait.js` / `gh-get.js`(看 CI)、
+   `gh-tail.js`(取某个任务日志末尾)、`unit-fails.py`(从日志里列失败单测)。
+3. **改版本号与文档**:`set-workbench-version.js` → `freeze330.py`(发行说明草稿在 `notes/`)。
+4. **打包**:`export-worktree.js`(只在试包时用)→ `build330.ps1`(先 slim 后 full,自带 `check-package-sources.js`)→
+   `quick-smoke-workbench.js`、`compare-package.py`、`check-cm.py`(查包里有没有个人信息;要拦的词用 `PRIVATE_WORDS`)。
+5. **验收**:`chain330.sh <冻结提交>` 依次跑 `accept330.ps1`、`accept330b.ps1`。
+6. **证据**:`ci-reg.cjs` → `prepare-evidence.cjs collect` → `fill330.py` → `decision330.cjs`。
+7. **发布**:`open-pr.js` → `merge-pr.js` → 打标签 → `publish-github-release.js` → `body330.py` 给出的正文、`edit-release.js` 改已发布正文 →
+   `verify-published.js`(公开文件与本地逐字节核对,不需要登录)。
+
+动作引擎与组件管理器:`publish-motion220.sh`、`publish-cm013.sh`(当次用过的一次性脚本,作样板);`smoke-motion-package.py` 对解开的引擎包做无模型冒烟。
+
+## 注意
+
+- 这些脚本搬进来时只做了语法检查,改过路径写法后**没有实际跑过**。第一次用时逐条看输出。
+- 会话搜索的保密题库不在仓库里,任何人和任何代理都不要打开它;脚本只接收它的路径。
+
+`RUNBOOK.md` 里提到的 `build-motion.sh`、`build-workbench.ps1`、`check-hyperlink-inputs.py` 是更早批次的脚本,没有搬进来。
