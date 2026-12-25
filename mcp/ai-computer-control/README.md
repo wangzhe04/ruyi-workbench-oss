@@ -54,6 +54,14 @@
 - **新工具 7 件**：`edit_file`（局部精确替换——此前只能整文件 `write_file`，又险又费 token；唯一性安全闸 + 编码回环 + protected 护栏，入工作台检查点快照表天然可撤销）、`fetch`（http(s) 抓取，SSRF 防护镜像工作台原生模式：scheme 白名单 + 私网/回环/保留段/IPv4-mapped 拒绝 + 逐跳重定向重校验 + 字节预算）、`memory_save/read/list/delete`（独立持久记忆库，tmp+rename 防撕裂、腐败隔离 .corrupt，与如意工作台记忆库互补）、`sequential_thinking`（社区契约镜像：链式思考 + 修订 + 分支）。
 - **ACC_TOOLSETS 子集注册**：环境变量按能力族裁剪注册（如 `ACC_TOOLSETS=filesystem,shell`），独立部署可裁剪首 token 成本；未设置=全开（向后兼容）。
 - **ACC_HIDE_TOOLS 按名摘除**（2026-10 追加）：逗号分隔的**确切工具名**，注册完后从注册表摘掉（`tools/list` 里没有，`batch_actions` / `macro_run` 也转调不到；未知名字忽略；`diagnostics().hidden_tools` 报出摘了哪些）。如意工作台用它把「能力总闸」（命令工具 / 桌面工具开关）落到 CLI 直挂的 ACC 上；`ACC_TOOLSETS` 只能整族开关，粒度不够。未设置或为空 = 什么都不摘。
+- **停止键**（2026-12 追加，`utils/hands.py`）：
+  - 鼠标键盘的事件只从一个出口发出，每个都带记号（`dwExtraInfo` = `0x52555949`）；位置、布局、节奏仍是 pyautogui / uiautomation 自己的。`SetCursorPos` 没有这个字段，照旧使用。
+  - 动手期间和之后 20 秒，用 `RegisterHotKey` 占住停止键（默认 Ctrl+Alt+Esc，被占用时换 Ctrl+Alt+Backspace）。不用键盘钩子，不看也不记别的键；进程没了，Windows 自己收回。屏幕上沿有一行小字，截图里没有它（Windows 10 2004 以前没有这行字）。
+  - 按下后：不再发任何事件，松开自己按着的键和鼠标按钮，放回剪贴板文字，丢掉 `batch_actions` / `macro_run` 剩下的步骤，`wait*` 提前结束；工具回 `{ok:false, stopped_by_person:true}`。之后动桌面的工具一律拒绝，直到人允许。
+  - 同一台机器上的几个本服务进程一起停。停下记在数据目录的 `hands-stopped.json`：如意工作台收着它，人点「让它继续」才删；没有工作台时，写它的那个进程结束就作废（重启客户端即可）。
+  - 选哪个键：数据目录的 `hands.json`（工作台写）或环境变量 `ACC_STOP_KEY`（`ctrl-alt-esc` / `ctrl-alt-backspace` / `pause` / `off`，优先）。
+  - 人的手指按着停止键里的 Ctrl 或 Alt 时，按键和点击最多等 1.5 秒，免得字母变成快捷键。
+  - 行为锁：`tests/smoke_stop_key.py`（Windows 函数全是假的，不发事件、不占键、不开窗）。
 - **读取栈收敛**：`read_document` 的 .pdf/.xlsx 分支标记弃用（响应带 `deprecated`/`successor`），分别指向 `pdf_read_pages`/`excel_read`；.docx 分支保留。
 - **读出来的就是人看到的**（2026-12）：
   - Word：内容控件、域、修订、超链接、嵌套表里的字照读，文本框各自成行，页眉页脚、脚注尾注、批注列在正文后面各自的标题下。有修订时给【全部接受之后】的文字。自动编号只在数得准时给出，数不准写成「- 」并在 `note` 里说明。

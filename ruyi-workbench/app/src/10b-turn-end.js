@@ -63,7 +63,7 @@ const TurnEnd = (() => {
     await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => {});
     const works = await RuyiHyperLink.takeResults(session, { hurry: stopped && !turn.idleMs });
     const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
-    const news = works.news(summary.works);
+    const news = works.news(summary.works), byKey = stopped && turn.executionOwner?.stopReason === 'stop_key' ? { stoppedBy: 'key' } : {};   // 13bw: the thread says which stop it was
     if (news.length) summary.news = news;
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
@@ -73,7 +73,7 @@ const TurnEnd = (() => {
     session.messages.push({
       role: 'assistant', content: text, turnSeq: session.turnSeq, thinking: turn.thinking || undefined,
       toolCalls: toolCalls.length ? toolCalls : undefined, segments: turn.segments.snapshot(), nativeAgents: turn.nativeAgents?.length ? turn.nativeAgents : undefined,
-      turnSummary: summary, usage: usage || undefined, traceId: turn.traceId, createdAt: nowIso(), source: stopped ? 'aborted' : turn.source, ...who, exitCode,
+      turnSummary: summary, usage: usage || undefined, traceId: turn.traceId, createdAt: nowIso(), source: stopped ? 'aborted' : turn.source, ...byKey, ...who, exitCode,
     });
     if (turn.stderr) session.messages.push({ role: 'system', content: redact(turn.stderr), createdAt: nowIso(), source: 'stderr' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
@@ -100,7 +100,7 @@ const TurnEnd = (() => {
     // The tokens are spent either way.
     for (const row of turn.ledger || []) appendUsageLedger(row);
     onEvent({ type: 'turn_summary', ...summary });
-    onEvent({ type: 'process', state: stopped ? 'stopped' : 'idle', ...(turn.idleMs ? { gaveUp: true } : {}) });
+    onEvent({ type: 'process', state: stopped ? 'stopped' : 'idle', ...(turn.idleMs ? { gaveUp: true } : {}), ...byKey });
     if (session.mission && kept) await bumpMissionChangeSeq(session.id, {
       type: errorClass || !ok && !stopped ? 'failure' : 'progress', cursor: { turnSeq: session.turnSeq, engine: who.engine },
       detail: { ok, aborted: stopped, errorClass: errorClass || '', filesChanged: summary.filesChanged.length, artifacts: summary.artifacts.length, commands: Number(summary.commands) || 0 },

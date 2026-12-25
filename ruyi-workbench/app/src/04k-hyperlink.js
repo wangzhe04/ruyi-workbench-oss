@@ -460,7 +460,9 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // The original, permission-checked bridge owns every submission. The host can
   // only query that exact job on the same connection, never resubmit or cancel.
-  async function call(client, bridge, input, ctx) {
+  // A call that acts on the desktop first passes the stop key of the person (13bw).
+  const call = (client, bridge, input, ctx) => DesktopHandsHooks.around ? DesktopHandsHooks.around(bridge, input, ctx, () => callComponent(client, bridge, input, ctx)) : callComponent(client, bridge, input, ctx);
+  async function callComponent(client, bridge, input, ctx) {
     const found = moduleFor(bridge.serverId, ctx?.config), module = found?.module;
     if (module?.source !== 'declared' || toolOf(module, bridge.toolName, {component:found.component,tools:client.tools})?.role !== 'submit') return answerCall(client, bridge, input, ctx);
     // The program also stays until the caller has the answer: a job of a second would otherwise end it before that.

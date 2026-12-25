@@ -17,11 +17,15 @@ import types
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_ROOT, "src"))
 os.environ.setdefault("WCW_DATA_DIR", os.path.join(tempfile.gettempdir(), "acc_smoke_action_data"))
+os.environ["ACC_STOP_KEY"] = "off"   # these tests take no hot key; smoke_stop_key.py has its own
 
 import ai_computer_control.server as server  # noqa: E402
 from ai_computer_control.tools import (act_and_verify, batch, desktop_extra, dialog, keyboard,  # noqa: E402
                                        mouse, record, sync, uia, window)
 from ai_computer_control.utils import geometry, waits  # noqa: E402
+from ai_computer_control.utils.hands import HANDS  # noqa: E402
+
+HANDS._windows = object()   # the layers above the sender are faked; an event that gets through must fail, not reach the desktop
 
 _FAILURES: list[str] = []
 

@@ -27,6 +27,7 @@ import os
 import threading
 
 from ai_computer_control.server import mcp
+from ai_computer_control.utils.hands import adopt_pyautogui
 
 try:
     import winsdk.windows.media.ocr as _ocr  # type: ignore
@@ -913,7 +914,7 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
 
     try:
         import pyautogui
-        pyautogui.click(chosen["center"][0], chosen["center"][1])
+        adopt_pyautogui(pyautogui).click(chosen["center"][0], chosen["center"][1])
         out = {"success": True, "clicked": chosen, "count": len(matches)}
         if len(matches) > 1:
             out["candidates"] = matches  # surface the alternatives for follow-up disambiguation
@@ -956,7 +957,7 @@ async def ocr_find_text(text: str, region: str | None = None, click: bool = Fals
     if click:
         try:
             import pyautogui
-            pyautogui.click(match["center"][0], match["center"][1])
+            adopt_pyautogui(pyautogui).click(match["center"][0], match["center"][1])
             out["clicked"] = True
         except Exception as e:  # noqa: BLE001
             out["clicked"] = False

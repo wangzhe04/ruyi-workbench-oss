@@ -1,9 +1,11 @@
 """Mouse control tools."""
 
-import ctypes
 import pyautogui
 from ai_computer_control.server import mcp
 from ai_computer_control.utils import geometry
+from ai_computer_control.utils.hands import HANDS, adopt_pyautogui
+
+adopt_pyautogui(pyautogui)   # every event gets Ruyi's signature and obeys the stop key
 
 # Disable pyautogui fail-safe. NOTE: this is process-wide and intentional — the agent may legitimately
 # need to reach a screen corner, which pyautogui's default FAILSAFE would abort with an exception.
@@ -194,7 +196,7 @@ def mouse_scroll(
         if direction == "horizontal":
             # pyautogui.hscroll delegates to the vertical wheel on Windows -> content moves the wrong
             # way. Send a genuine horizontal wheel event instead. dwData>0 = right.
-            ctypes.windll.user32.mouse_event(_MOUSEEVENTF_HWHEEL, 0, 0, int(clicks) * _WHEEL_DELTA, 0)
+            HANDS.mouse(_MOUSEEVENTF_HWHEEL, 0, 0, int(clicks) * _WHEEL_DELTA)
         else:
             pyautogui.scroll(clicks)
         return {"ok": True, "clicks": clicks, "direction": direction}

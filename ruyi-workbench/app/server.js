@@ -74,6 +74,7 @@ const desktopLifetimeBootstrap = (() => {
   return value;
 })();
 const DesktopLifetimeHooks = {};
+const DesktopHandsHooks = {}; // 3.4: 13bw (the stop key of the desktop component) ← 04k each call, 10 each event, 12 keyboard_send_keys, 13 status and route
 const DEFAULT_PORT = 8765;
 const MAX_BODY_BYTES = 128 * 1024 * 1024;
 // 127-114b(26 号文 §3/45 号文 §2 ②): ASR 转写入站专用上限 25 MB —— 早于上面的 128 MB 总闸判定
@@ -2332,6 +2333,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/memory/', auth: 'token-browser', prefix: true },
   { m: 'DELETE', p: '/api/memory/', auth: 'token-browser', prefix: true },
   { m: 'POST', p: '/api/stop', auth: 'token-browser' },
+  { m: 'POST', p: '/api/desktop-hands/resume', auth: 'token' },   // 13bw: after the stop key; only the person allows the desktop again
   { m: 'POST', p: '/api/provider/compact', auth: 'token-browser' },
   { m: 'POST', p: '/api/agent/compact', auth: 'token-browser' },
   { m: 'GET', p: '/api/kimi/status', auth: 'token-browser' },
@@ -5216,6 +5218,7 @@ function defaultConfig() {
     extraClaudeArgs: [],
     allowCommandTools: true,
     allowDesktopTools: true,
+    desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13bw): ctrl-alt-esc | ctrl-alt-backspace | pause | off
     // --- v0.3 additions ---
     theme: 'system',   // 体验走查 #17:新装跟随系统(修前强制深色;存过 dark/light 的老用户不受影响)
     // UI language preference. `auto` is resolved to the browser language on first successful UI boot,
@@ -5999,6 +6002,13 @@ function normalizeNetworkSettings(config) {
   return changed;
 }
 
+// The key that stops mouse and keyboard (13bw). The names are those of the desktop component (utils/hands.py KEYS).
+function normalizeDesktopStop(config) {
+  if (['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey)) return false;
+  config.desktopStopKey = 'ctrl-alt-esc';
+  return true;
+}
+
 // Fold older config files onto the current schema. Returns { config, changed, persisted }.
 //   config    —— 整份内存视图(defaults ＋ 盘上),全部消费方读它;
 //   persisted —— 该落盘的投影(128a);changed ＝ 投影与传进来的 raw 不同(＝该写盘)。
@@ -6473,7 +6483,7 @@ function normalizeConfig(raw, opts = {}) {
     config.compactModel = '';
     changed = true;
   }
-  if (normalizeNetworkSettings(config)) changed = true;
+  if (normalizeNetworkSettings(config)) changed = true; if (normalizeDesktopStop(config)) changed = true;
   // v0.9-S1 (C1): uiMode / outputStyle — cleanse to their enums. An unknown value falls back to the
   // default ('simple' / 'detailed') so a corrupt config can never leave the UI in an undefined density/style.
   // 第36波(v1.7): uiMode 回退值与 defaultConfig 对齐('simple' = 人人可用面是产品默认;此前回退 'pro' 与
@@ -45504,7 +45514,9 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // The original, permission-checked bridge owns every submission. The host can
   // only query that exact job on the same connection, never resubmit or cancel.
-  async function call(client, bridge, input, ctx) {
+  // A call that acts on the desktop first passes the stop key of the person (13bw).
+  const call = (client, bridge, input, ctx) => DesktopHandsHooks.around ? DesktopHandsHooks.around(bridge, input, ctx, () => callComponent(client, bridge, input, ctx)) : callComponent(client, bridge, input, ctx);
+  async function callComponent(client, bridge, input, ctx) {
     const found = moduleFor(bridge.serverId, ctx?.config), module = found?.module;
     if (module?.source !== 'declared' || toolOf(module, bridge.toolName, {component:found.component,tools:client.tools})?.role !== 'submit') return answerCall(client, bridge, input, ctx);
     // The program also stays until the caller has the answer: a job of a second would otherwise end it before that.
@@ -54990,6 +55002,7 @@ async function probeDesktopMcp(config) {
       return false;
     };
     out.optional = { ocr: pick('ocr'), uia: pick('uia'), cv2: pick('cv2'), playwright: pick('playwright') };
+    out.stopKey = Boolean(diag?.stop_key);   // an older component has none (13bw)
     return out;
   } catch { return out; }
 }
@@ -63364,6 +63377,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   'stewardManagedWorkspaces',                                            // W7:如意自己开的文件夹那张表(进已知工作区与可读根)
   'claudePath', 'kimiPath', 'extraClaudeArgs', 'appendSystemPrompt', 'agentRoleOverrides', 'residentSkills',   // 命令行与提示词注入面
   'allowCommandTools', 'allowDesktopTools', 'desktopMcp', 'toolAllowRules', 'bridgedToolTiers',
+  'desktopStopKey',                                                      // 停止键(13bw):人用来停下如意的,如意自己不能改、不能关
   'mcpCommandMode', 'permissionBridge', 'autonomyAutoResume', 'bridgeExternalToolsToProvider', 'toolbox', 'autoImportClaudeCodeMcp',
   'mediaProtocolProfiles', 'stewardWorkspaceParallelV1',                // 媒体请求协议与同工作区并发策略由用户配置
   'capabilityProbeUrl',                                                  // 出网探针地址(SSRF 面)
@@ -76911,7 +76925,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                     recheck();
                     if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session: place.session, config, workingDir: place.dir, signal: ctrl && ctrl.signal });
                     resultObj = await RuyiHyperLink.call(client, bridge, args, {
-                      session: place.session, config, workingDir: place.dir, signal: ctrl?.signal, recheck, agreed: state.agreed,
+                      session: place.session, config, workingDir: place.dir, signal: ctrl?.signal, recheck, agreed: state.agreed, runId,
                       canPoll: (cfg = config) => !rlinkDenied.includes(bridge.serverId) && TOOL_TIER_RANK[tier] >= TOOL_TIER_RANK[bridgedToolTier({ ...bridge, toolName: RuyiHyperLink.statusToolOf(bridge.serverId) || bridge.toolName }, cfg, {})]
                     });
                     recordThreadResource(parentSession, 'mcpServers', bridge.serverId, resultObj);
@@ -89855,7 +89869,7 @@ async function runSessionTurn(input) {
         turnSeq: Math.max(0, Number(session.turnSeq) || 0),
       };
     }
-    ThreadHooks.turnEvent?.(session, driverRunId, evt);   // 13bs:别处的页面照着同一串事件看这一回合
+    ThreadHooks.turnEvent?.(session, driverRunId, evt); DesktopHandsHooks.turnEvent?.(session, evt);   // 13bs:别处的页面照着同一串事件看这一回合;13bw:命令行引擎自己动了桌面
     onEvent(evt);
   };
   // 第27波:本次回合 = 一个「run」。登记活动 runId,scope:'run' 授权绑定它(含首回合内经 UI 签发的 bindNextRun 补绑)。
@@ -90514,7 +90528,7 @@ const TurnEnd = (() => {
     await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => {});
     const works = await RuyiHyperLink.takeResults(session, { hurry: stopped && !turn.idleMs });
     const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
-    const news = works.news(summary.works);
+    const news = works.news(summary.works), byKey = stopped && turn.executionOwner?.stopReason === 'stop_key' ? { stoppedBy: 'key' } : {};   // 13bw: the thread says which stop it was
     if (news.length) summary.news = news;
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
@@ -90524,7 +90538,7 @@ const TurnEnd = (() => {
     session.messages.push({
       role: 'assistant', content: text, turnSeq: session.turnSeq, thinking: turn.thinking || undefined,
       toolCalls: toolCalls.length ? toolCalls : undefined, segments: turn.segments.snapshot(), nativeAgents: turn.nativeAgents?.length ? turn.nativeAgents : undefined,
-      turnSummary: summary, usage: usage || undefined, traceId: turn.traceId, createdAt: nowIso(), source: stopped ? 'aborted' : turn.source, ...who, exitCode,
+      turnSummary: summary, usage: usage || undefined, traceId: turn.traceId, createdAt: nowIso(), source: stopped ? 'aborted' : turn.source, ...byKey, ...who, exitCode,
     });
     if (turn.stderr) session.messages.push({ role: 'system', content: redact(turn.stderr), createdAt: nowIso(), source: 'stderr' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
@@ -90551,7 +90565,7 @@ const TurnEnd = (() => {
     // The tokens are spent either way.
     for (const row of turn.ledger || []) appendUsageLedger(row);
     onEvent({ type: 'turn_summary', ...summary });
-    onEvent({ type: 'process', state: stopped ? 'stopped' : 'idle', ...(turn.idleMs ? { gaveUp: true } : {}) });
+    onEvent({ type: 'process', state: stopped ? 'stopped' : 'idle', ...(turn.idleMs ? { gaveUp: true } : {}), ...byKey });
     if (session.mission && kept) await bumpMissionChangeSeq(session.id, {
       type: errorClass || !ok && !stopped ? 'failure' : 'progress', cursor: { turnSeq: session.turnSeq, engine: who.engine },
       detail: { ok, aborted: stopped, errorClass: errorClass || '', filesChanged: summary.filesChanged.length, artifacts: summary.artifacts.length, commands: Number(summary.commands) || 0 },
@@ -103834,6 +103848,8 @@ const DESKTOP_TOOL_HANDLERS = {
   } },
   keyboard_send_keys: { paths: null, guardNote: "键盘注入,不触文件路径", handler: async (args, ctx) => {
       const keys = String(args.keys == null ? '' : args.keys);
+      const stopped = DesktopHandsHooks.begin?.(ctx?.sessionId, ctx?.runId);   // 13bw: the person pressed the stop key and has not allowed it again
+      if (stopped) return stopped;
       if (!keys) return { ok: false, code: 'invalid_args', error: 'keys 不能为空', hint: '传入要发送的按键(SendKeys 语法,如 ^c、%{F4}、{ENTER});要发的是普通文字就加 literal:true' };
       // delayMs:发送前的等待(给目标窗口切到前台的时间)。限在 0..10000:修前不设上限,一个 99999999 能让工具挂上一天。
       const delayMs = Number.isFinite(Number(args.delayMs)) ? Math.min(10000, Math.max(0, Number(args.delayMs))) : 200; // b2-P1: 非法值回退默认,不再 NaN 进 PS 脚本
@@ -109468,7 +109484,7 @@ async function handleApi(req, res, pathname) {
       manifest,
       // 118c: 一次性启动提示(上次启动失败的人话 / 本次改用了哪个端口)。纯进程内常量,恒定形状,
       // 两个位都可能为 null。前端顶部条消费,详见 START_NOTICE 处的口径说明。
-      startNotice: START_NOTICE,
+      startNotice: START_NOTICE, desktopHands: DesktopHandsHooks.status ? DesktopHandsHooks.status() : null,   // 13bw: stopped with the key?
       // v0.8-S1: vendored-binary capability probe (additive). S6's capability matrix will formally own
       // this; the `rg` field is established here so file_search's fast-path status is observable now.
       // 145-W3:异步探测＋进程级缓存(修前 hasRg() 冷缓存在请求路径上 spawnSync rg --version);rgSource 加法字段。
@@ -109713,8 +109729,8 @@ async function handleApi(req, res, pathname) {
     if (scope === 'project') { const cwdBad = await projectCwdDirectoryFailure(cwd); if (cwdBad) return send(res, cwdBad); }
     return send(res, json({ ok: await deleteAgentWorkflow(scope, cwd, id), id, scope }));
   }
-  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定)
-  if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname)) return;
+  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/resume(13bw)
+  if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)) return;
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;
   // 第70波(EC-E):/api/missions 聚合只读投影,同在 13d。
@@ -110911,6 +110927,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   }
   let config = await readConfig(); // Surface credential failures before scanning session history.
   await OutboundNetworkHooks.apply(config);   // settings 「网络」, before anything goes out
+  void DesktopHandsHooks.apply?.(config);     // the chosen stop key, for the desktop components
   await markInterruptedAgentRuns();
   await markInterruptedInterventions(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
   await resetOrphanedMissionDrivers().catch(() => 0); // hunt2-steward ⑤:重启后没有驱动器了,until-done 账本降成 supervised(见 resetOrphanedMissionDrivers 头注)
@@ -130423,6 +130440,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
   // 紧接着若把事件循环占住(同步起子进程之类),那一发读只走完「打开文件」,读与关要等循环回来,句柄就一直开着;
   // Windows 上这期间别的进程把新头 rename 过来会一直 EPERM(session-rewind-gen E 第一轮实测:父进程撤回之后
   // spawnSync 子进程,子进程存盘 8 次重试全撞上)。推迟一拍的代价是这一帧晚一个 tick。
+  if (name === 'desktop.hands') { eventStreamPublish(name, data); return; }   // 13bw: the stop key was pressed, or the person allowed it again
   if (name === 'thread.consent_ended') { eventStreamPublish(name, { sessionId: String(data.sessionId || ''), mark: String(data.mark || '') }); return; }   // 02d:「不再问我」到此为止;sessionId 空 = 所有线程
   if (name === 'thread.state') { const sid = data.sessionId; setImmediate(() => { void eventStreamEmitThreadState(sid); }); return; }
   // 128f-⑫:会话头落盘(02 saveSession)—— 只在这一行看得见的东西变了才推(见 eventStreamEmitThreadState 头注)。
@@ -134381,6 +134399,146 @@ const ProviderCheck = (() => {
   return Object.freeze({ handleApiRoutes: handleProviderCheckApiRoutes, test, address });
 })();
 Object.assign(ProviderCheckHooks, { handleApiRoutes: ProviderCheck.handleApiRoutes });
+
+// The stop key of the desktop component, as the workbench sees it (3.4; plan 168, step 共0).
+//
+// The key itself belongs to the component (mcp/ai-computer-control, utils/hands.py): that is the process which moves the mouse, so the key
+// works in the browser version as well, for the components that Claude Code starts itself, and is gone when the process is gone. The two
+// sides share two small files in the data folder of the component, because Claude Code's component has no other line to the workbench:
+//
+//   hands-stopped.json   written by the component after it has let go: { why, key, at, pid, created }. The workbench adds kept: true, and
+//                        then it holds until the person allows it again (resume), whatever becomes of the process that wrote it.
+//   hands.json           what the person chose in the settings: { stop_key, lang }.
+//
+// When the key was pressed, every turn and every helper that used the desktop is stopped as with the Stop button. Which ones: `around` notes
+// it for each call that Ruyi makes, `turnEvent` for the calls of a command-line engine. A turn that never touched the desktop goes on.
+// Nobody calls this file by name: it binds what it offers to DesktopHandsHooks, and so stays outside the ring of modules.
+const DesktopHands = (() => {
+  const LOOK_MS = 100, LOOK_STOPPED_MS = 1000, AFTER_MS = 30000;   // the key works 20 s after the last input (hands.py AFTER_S)
+  const folder = () => String(process.env.WCW_DATA_DIR || '').trim()
+    || (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'ai-computer-control', 'data') : path.join(os.homedir(), '.ai-computer-control'));
+  const stopFile = () => path.join(folder(), 'hands-stopped.json'), choiceFile = () => path.join(folder(), 'hands.json');
+  const read = file => { try { return Object(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (error) { return error.code === 'ENOENT' ? null : {}; } };
+  let stopped = null, timer = null, until = 0, keeping = Promise.resolve();
+
+  // A stop that nobody kept ends with the program that wrote it; the component clears such a file away itself.
+  function isOver(row) {
+    if (row.kept || !row.pid || Date.now() - Number(row.at) * 1000 < 10000) return false;
+    try { process.kill(Number(row.pid), 0); return false; } catch (error) { return error.code === 'ESRCH'; }
+  }
+  function look() {
+    const row = read(stopFile());
+    if (row && !isOver(row)) { if (!stopped) pressed(row); return stopped; }
+    if (stopped) { stopped = null; tell(); }   // allowed again, perhaps from another window or another Ruyi
+    return null;
+  }
+  const status = () => ({ stopped: look() });
+  const tell = news => RUYI_EVENTS.emit('desktop.hands', { stopped, ...news });
+  function pressed(row) {
+    stopped = { key: String(row.key || '').slice(0, 40), at: new Date((Number(row.at) || Date.now() / 1000) * 1000).toISOString() };
+    const turns = stopAll();
+    if (!row.kept) keeping = atomicWriteJson(stopFile(), { ...row, kept: true }).catch(error => logEvent({ kind: 'desktop_stop_not_kept', error: String(error?.code || error).slice(0, 200) }));
+    logEvent({ kind: 'desktop_stop_key', key: stopped.key, ...turns });
+    tell(); watch();
+  }
+  function stopAll() {
+    let turns = 0, crews = 0;
+    for (const [sessionId, owner] of [...turnSettlers]) {
+      if (!owner?.usedDesktop) continue;
+      const done = requestSessionExecutionStop(sessionId, sessionExecutionSnapshot(sessionId), 'stop_key', 'you');
+      if (!done.ok || !done.stopped) continue;
+      turns += 1;
+      if (!done.alreadyRequested && typeof StewardHooks.appendUserStop === 'function') StewardHooks.appendUserStop(sessionId, done).catch(() => { /* the record never holds up the stop */ });
+    }
+    for (const [runId, live] of [...activeAgentRuns]) {
+      if (!live?.usedDesktop) continue;
+      crews += 1;
+      void EventStreamHooks.agentRunAction({ sessionId: live.run.sessionId, runId, action: 'stop', by: 'you' });
+    }
+    return { turns, crews };
+  }
+  async function resume() {
+    await keeping;
+    await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
+    look();
+    logEvent({ kind: 'desktop_stop_lifted' });
+    return status();
+  }
+
+  // Looks at the file while something of ours has its hands on the desktop, and for as long after it as the key works.
+  function watch() {
+    until = Date.now() + AFTER_MS;
+    if (timer) return;
+    const again = () => {
+      look();
+      const busy = stopped || Date.now() < until || [...turnSettlers.values(), ...activeAgentRuns.values()].some(one => one?.usedDesktop);
+      timer = busy ? setTimeout(again, stopped ? LOOK_STOPPED_MS : LOOK_MS) : null;
+      timer?.unref?.();
+    };
+    timer = setTimeout(again, LOOK_MS);
+    timer.unref?.();
+  }
+
+  // Reading the screen is not the hand on the mouse. A batch counts when one of its steps does.
+  function acts(tool, input) {
+    if (tool === 'batch_actions' || tool === 'macro_run') return [].concat(input?.actions || input?.steps || []).some(step => acts(step?.tool || step?.name, step?.args || step?.arguments));
+    if (tool === 'ocr_find_text') return input?.click === true;
+    return ACC_DESKTOP_WRITE_TOOLS.has(tool) && tool !== 'message_box' && tool !== 'show_notification';
+  }
+  const refusal = () => look() && { ok: false, stopped_by_person: true, error: '用户按了停止键,如意已经放开鼠标和键盘。用户点「让它继续」之前不能再动桌面:不要重试,也不要改用命令或别的工具去点、去输入。用一句话告诉用户已经停下,停下之前做到了哪里。' };
+  // The call of a turn or of a helper that is about to act on the desktop. Returns the refusal while the person has not allowed it again.
+  function begin(sessionId, runId) {
+    const no = refusal();
+    if (no) return no;
+    const who = activeAgentRuns.get(runId) || turnSettlers.get(sessionId);
+    if (who) who.usedDesktop = true;
+    // A helper that the turn waits for works for the turn: both stop.
+    const turn = turnSettlers.get(sessionId);
+    if (turn && who?.run && who.run.background !== true) turn.usedDesktop = true;
+    watch();
+    return null;
+  }
+  // 04k call: every call of a connector that Ruyi makes itself passes here.
+  async function around(bridge, input, ctx, work) {
+    if (!isDesktopComponentTool(bridge.serverId + '__' + bridge.toolName, ctx?.config) || !acts(bridge.toolName, input)) return work();
+    void apply(ctx?.config);
+    const no = begin(ctx?.session?.id || ctx?.sessionId, ctx?.runId);
+    if (no) return no;
+    const answer = await work();
+    if (answer?.stopped_by_person) look();   // sooner than the next look at the file
+    if (answer?.stop_key) tell({ otherKey: { key: String(answer.stop_key.key || '').slice(0, 40), insteadOf: String(answer.stop_key.instead_of || '').slice(0, 40) } });   // another program owns the chosen key
+    return answer;
+  }
+  // 10 runSessionTurn, each event: Claude Code and Kimi Code call the component themselves.
+  function turnEvent(session, event) {
+    if (event?.type !== 'tool_use') return;
+    const name = String(event.nativeName || event.name || '');
+    if (!name.startsWith('mcp__') || stopped || !isDesktopComponentTool(name, lastGoodConfig) || !acts(name.slice(name.lastIndexOf('__') + 2), event.input)) return;
+    begin(session.id);
+  }
+
+  // The choice in the settings, for all components on this computer. Without the component nothing is written.
+  let applying = Promise.resolve();
+  const apply = config => (applying = applying.then(async () => {
+    if (!config?.desktopStopKey || !fs.existsSync(folder())) return;
+    const now = read(choiceFile()), lang = { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale];
+    if (now?.stop_key === config.desktopStopKey && now.lang === lang) return;
+    await atomicWriteJson(choiceFile(), { ...now, stop_key: config.desktopStopKey, lang });
+  }).catch(error => logEvent({ kind: 'desktop_stop_key_not_written', error: String(error?.code || error).slice(0, 200) })));
+  RUYI_EVENTS.subscribe(name => { if (name === 'config.written') void apply(lastGoodConfig); });
+
+  // POST /api/desktop-hands/resume: the person lets Ruyi go on. With the token only, so that no command of a model can do it.
+  async function handleDesktopHandsApiRoutes(req, res, pathname) {
+    if (req.method === 'POST' && pathname === '/api/desktop-hands/resume') {
+      try { send(res, json({ ok: true, ...await resume() })); }
+      catch (error) { send(res, apiFailure('desktop.resume_failed', { code: String(error?.code || 'error') }, 'the note of the stop could not be removed', 500)); }
+      return true;
+    }
+    return false;
+  }
+
+  return Object.assign(DesktopHandsHooks, { around, begin, turnEvent, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
+})();
 
 PrivacyRecipientHooks.isPrivateExecution = () => PrivacyGateway.isExecutingOriginal();
 PrivacyRecipientHooks.configState = () => ({ generation: configReadGeneration, config: configReadCache?.snapshot });

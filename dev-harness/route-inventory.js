@@ -58,6 +58,8 @@ const ROUTER_FILES = [
   '13be-media-image-host.js',
   // 3.4（方案 167）：「测试连接」与「实际会请求哪个地址」（经 01w 的 ProviderCheckHooks 延迟绑定挂接）。
   '13bv-provider-check.js',
+  // 3.4: the person allows the desktop again after the stop key (over DesktopHandsHooks of 00-boot).
+  '13bw-desktop-hands.js',
   '13bp-data-backup-host.js',
   '13bu-memory-folders.js',
 ];

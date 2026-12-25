@@ -330,6 +330,16 @@ all threads", or use the search box on the left (it reads the texts from two cha
 Switch between simple and expert mode from the gear menu, under "Interface" (also under Settings → General →
 General).
 
+### Making Ruyi stop while it uses your mouse and keyboard
+
+- While Ruyi uses the mouse and keyboard, a small line at the top of the screen says so and names the key that stops it. As shipped this is **Ctrl + Alt + Esc**. It works in every program; you need not switch back to Ruyi first.
+- When you press it, Ruyi stops at once, releases the keys and mouse buttons it holds, puts the text of your clipboard back and drops the remaining steps. Every thread, helper and scheduled task that used the desktop stops; the others go on. The thread says "You pressed the stop key".
+- After that Ruyi does not touch the desktop again by itself, not from another thread either. A line at the top of Ruyi's page stays until you click "Let it go on". If you want the stopped work continued, tell Ruyi.
+- Under Settings → General → Permissions & safety → Stop key you can choose Ctrl + Alt + Backspace or Pause instead, or no key at all. If another program owns the chosen key, Ruyi takes another one and tells you.
+- 20 seconds after Ruyi's last action the key belongs to your other programs again. Ruyi knows this one combination only; it neither sees nor stores any other key you press.
+- What has left already cannot be taken back, for example a "Send" that was just clicked.
+- The desktop component has to be updated together with this version of Ruyi; an older component has no stop key.
+
 ## 5. Settings
 
 Steward setting receipts show actual values, scope and effective timing in chat and the activity ledger. Simple settings that require no confirmation offer guarded undo: later changes to the same value block the old undo. If a response is unconfirmed, check current settings before submitting again. Other settings can be reviewed and changed in Settings.

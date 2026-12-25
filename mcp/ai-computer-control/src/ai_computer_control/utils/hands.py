@@ -1,0 +1,574 @@
+"""The hands of this server: the one place that sends mouse and keyboard input, and the key that stops it.
+
+What goes through here
+  pyautogui and uiautomation keep their own logic (positions, layouts, shift, timing). Only the last step is ours: their
+  calls of ``keybd_event`` / ``mouse_event`` / ``SetCursorPos`` / ``SendInput`` and of ``time.sleep`` land in ``HANDS``
+  (see ``adopt``). Every event gets Ruyi's signature in ``dwExtraInfo``; an event without it is the person's.
+  ``SetCursorPos`` has no such field. It stays, because it reaches every point of every screen exactly, and Raw Input, by
+  which a person is recognised, does not report it.
+
+The stop key
+  While Ruyi has its hands on the desktop, and for AFTER_S seconds after the last event, a thread of this process holds a
+  system-wide hot key. RegisterHotKey is used and not a keyboard hook: Windows tells us about this one combination and
+  nothing else, no other key is seen, logged or stored, and Windows takes the key back by itself when the process ends,
+  however it ends. Outside that time nobody holds the key, so it is never swallowed.
+  Pressing it: no further event leaves this process, everything Ruyi holds down is released (and nothing else), a changed
+  clipboard is put back, the rest of a batch is dropped, and every further input is refused until the person allows it.
+
+Several of these processes can run at once (the workbench has one, each Claude Code thread starts its own). They share a
+few bytes of memory, so that one press stops all of them, and the file ``hands-stopped.json`` in the data directory. The
+workbench reads that file, shows it, and deletes it when the person lets Ruyi go on. Without the workbench the stop ends
+when the process that wrote the file has ended, that is, when the person starts the client again.
+"""
+
+import asyncio
+import contextvars
+import json
+import os
+import sys
+import threading
+import time
+from contextlib import contextmanager
+
+from ai_computer_control.paths import data_dir
+
+SIGNATURE = 0x52555949      # "RUYI", in dwExtraInfo of every event we send
+AFTER_S = 20.0              # so long after the last event the stop key still works: a model thinks between two steps
+TICK_MS = 25                # how often the watching thread looks around when no key arrives
+SLICE_S = 0.02              # a sleeping tool looks this often whether it was stopped
+FINGERS_S = 1.5             # longest wait for the person's fingers on the modifiers of the stop key
+TOLD_S = 2.5                # so long the label says that Ruyi has let go
+
+MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN = 1, 2, 4, 8
+_CTRL_ALT = MOD_CONTROL | MOD_ALT
+# name -> (what the person reads, modifiers, virtual key, further modifiers with which it works as well). The last ones are
+# there because Ruyi itself may hold Shift or the Windows key at that moment, and Windows compares modifiers exactly.
+KEYS = {
+    "ctrl-alt-esc": ("Ctrl+Alt+Esc", _CTRL_ALT, 0x1B, (MOD_SHIFT, MOD_WIN, MOD_SHIFT | MOD_WIN)),
+    "ctrl-alt-backspace": ("Ctrl+Alt+Backspace", _CTRL_ALT, 0x08, (MOD_SHIFT, MOD_WIN, MOD_SHIFT | MOD_WIN)),
+    "pause": ("Pause", 0, 0x13, (MOD_SHIFT, MOD_ALT)),
+}
+DEFAULT_KEY, SECOND_KEY = "ctrl-alt-esc", "ctrl-alt-backspace"
+_MOD_KEYS = {MOD_CONTROL: (0x11, 0xA2, 0xA3), MOD_ALT: (0x12, 0xA4, 0xA5), MOD_SHIFT: (0x10, 0xA0, 0xA1), MOD_WIN: (0x5B, 0x5C)}
+
+KEYUP, KEY_UNICODE = 0x0002, 0x0004
+_BUTTONS = ((0x0002, 0x0004), (0x0008, 0x0010), (0x0020, 0x0040), (0x0080, 0x0100))   # left, right, middle, X: down, up
+
+# Tools that act on the desktop. After a stop they do nothing until the person allows it.
+ACTS = frozenset({
+    "mouse_click", "mouse_move", "mouse_drag", "mouse_scroll", "scroll_at", "type_text", "press_key", "hotkey", "key_down", "key_up",
+    "ui_invoke", "ocr_click", "vision_click", "act_and_verify", "focus_window", "resize_window", "move_window", "minimize_window",
+    "maximize_window", "close_window", "set_window_topmost", "launch_application", "set_clipboard", "set_clipboard_image",
+})
+# These act without sending an event of their own, so the hands go on before they start; for the others the first event does it.
+_HANDS_FIRST = frozenset({"ui_invoke", "focus_window"})
+# Tools that a stop ends early although they send nothing themselves.
+_LASTING = frozenset({"batch_actions", "macro_run", "wait", "wait_for_pixel", "wait_for_image", "wait_for_window", "wait_for_window_idle",
+                      "ocr_find_text"})
+
+_TEXT = {
+    "zh": {"on": "如意在用鼠标和键盘 · 按 {key} 停下", "nokey": "如意在用鼠标和键盘 · 停止键被别的程序占用",
+           "off": "如意停手了，不会再动鼠标和键盘"},
+    "en": {"on": "Ruyi is using the mouse and keyboard · {key} stops it", "nokey": "Ruyi is using the mouse and keyboard · another program owns the stop key",
+           "off": "Ruyi has stopped and will not touch the mouse or keyboard"},
+}
+_ANSWER = {
+    "key": "The person pressed the stop key. Ruyi let go of the mouse and keyboard and sent nothing more. The desktop stays off limits "
+           "until the person allows it again in Ruyi (without Ruyi: until this client is started again). Do not try again and do not "
+           "look for another way. Say in plain words that the person stopped it, and what was already done.",
+}
+
+
+class Stopped(BaseException):
+    """The person stopped Ruyi. Not an Exception on purpose: no ``except Exception`` on the way out may turn it into an
+    ordinary error, after which a tool would go on."""
+
+    def __init__(self, why="key"):
+        super().__init__(why)
+        self.why = why
+
+
+_CALL: contextvars.ContextVar = contextvars.ContextVar("ruyi_hands_call", default=None)
+
+
+class Board:
+    """Bytes shared by all processes of this server in one Windows session: how often the stop key was pressed, and which
+    process holds which key at the moment. The memory disappears with the last process, a dead holder by its old beat."""
+
+    def __init__(self, name="Local\\RuyiHands.v1"):
+        import mmap
+        import struct
+        self._map, self._struct = mmap.mmap(-1, 64, tagname=name), struct
+
+    def _get(self, form, at):
+        return self._struct.unpack_from(form, self._map, at)[0]
+
+    def _put(self, form, at, value):
+        self._struct.pack_into(form, self._map, at, value)
+
+    @property
+    def stops(self):
+        return self._get("<I", 0)
+
+    def stopped(self):
+        self._put("<I", 0, (self.stops + 1) & 0xFFFFFFFF)
+        return self.stops
+
+    def hold(self, pid, key):
+        """`pid` holds `key`; repeated as a sign of life. key None: it does not any more."""
+        if key is None:
+            if self._get("<I", 4) == pid:
+                self._put("<d", 16, 0.0)
+            return
+        self._put("<I", 4, pid)
+        self._put("<I", 8, list(KEYS).index(key))
+        self._put("<d", 16, time.time())
+
+    def held_by_another(self, pid, key):
+        return (self._get("<I", 4) != pid and self._get("<I", 8) == list(KEYS).index(key)
+                and abs(time.time() - self._get("<d", 16)) < 0.4)
+
+
+def _modifiers(held, wanted):
+    return all(any(("key", vk) in held for vk in _MOD_KEYS[mod]) for mod in _MOD_KEYS if wanted & mod)
+
+
+class Hands:
+    def __init__(self, windows=None, board=None, home=None):
+        self._windows, self._board, self._home, self._me = windows, board, home, os.getpid()
+        self._lock = threading.RLock()          # one event, or the letting go, at a time
+        self._starting = threading.Lock()
+        self._held = {}                         # what Ruyi holds down -> what releases it
+        self._watcher = None
+        self._taken = threading.Event()         # the key is there, or it is known that it cannot be had
+        self._key = self._chosen = None         # the key that works now, and the one the person chose
+        self._borrowed = False                  # another process of this server holds it for all
+        self._note = None
+        self._last = self._looked = self._since = self._broken = float("-inf")
+        self._busy = self._restores = 0
+        self._restored = threading.Event()
+        self._restored.set()
+        self._stopped = None                    # why: "key"
+        self._filed = False                     # the stop stands in the file; when the file is gone, the person has allowed it
+        self._elsewhere = False                 # another process took the key and writes the file
+        self._seen = None                       # Board.stops as we know it
+        self._tolerated = False
+        self.stops = 0                          # grows with each stop, so that a tool can tell whether one came while it ran
+        self.sent = 0
+
+    # ── What the person chose ─────────────────────────────────────────────────────────────────────────────────────────
+    @property
+    def windows(self):
+        if self._windows is None:
+            from ai_computer_control.utils.hands_win import Windows
+            self._windows = Windows()
+        return self._windows
+
+    @property
+    def board(self):
+        if self._board is None:
+            self._board = Board()
+        return self._board
+
+    def _path(self, name):
+        return os.path.join(self._home or data_dir(), name)
+
+    def _read(self, name):
+        try:
+            with open(self._path(name), encoding="utf-8") as f:
+                row = json.load(f)
+            return row if isinstance(row, dict) else {}
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            return {}
+
+    def settings(self):
+        """{key: a name in KEYS or "off", lang}. ACC_STOP_KEY goes before hands.json, which the workbench writes. It is read when
+        the hands go on, so a change in the settings holds from the next time on."""
+        row = self._read("hands.json") or {}
+        key = str(os.environ.get("ACC_STOP_KEY") or row.get("stop_key") or DEFAULT_KEY).strip().lower()
+        return {"key": key if key in KEYS or key == "off" else DEFAULT_KEY, "lang": row.get("lang")}
+
+    def status(self):
+        """For diagnostics(): that this version has a stop key, and which one works at the moment."""
+        return {"chosen": self.settings()["key"], "active": self._key, "stopped": self._stopped or None}
+
+    # ── The end of all input ──────────────────────────────────────────────────────────────────────────────────────────
+    def let_go(self, why="key", elsewhere=False):
+        """At once: nothing more is sent, and what Ruyi holds down is released. Other keys and buttons stay as they are."""
+        with self._lock:
+            if self._stopped:
+                return False
+            self._stopped, self._since, self._elsewhere, self._filed = why, time.monotonic(), elsewhere, False
+            self.stops += 1
+            self._release()
+        return True
+
+    def _release(self):
+        held, self._held = list(self._held.items()), {}
+        for (kind, *_), how in reversed(held):
+            try:
+                (self.windows.key if kind == "key" else self.windows.mouse)(*how)
+            except Exception as e:  # noqa: BLE001 — the next one has to be released all the same
+                print(f"[ai-computer-control] could not release {kind}: {e}", file=sys.stderr)
+
+    def _pressed(self):
+        """The person pressed the stop key. Runs on the watching thread."""
+        if not self.let_go("key"):
+            return
+        self._seen = self.board.stopped()
+        self._show()
+        # The workbench ends this process when it reads the file, so the person's clipboard has to be back before.
+        self._restored.wait(1.5)
+        row = {"why": "key", "key": KEYS[self._key][0] if self._key else "", "at": time.time(), "pid": os.getpid(), "created": self._created(os.getpid())}
+        try:
+            path = self._path("hands-stopped.json")
+            with open(path + f".{os.getpid()}.tmp", "w", encoding="utf-8") as f:
+                json.dump(row, f)
+            os.replace(f.name, path)
+            self._filed = True
+        except OSError as e:   # then it stays stopped until this process ends
+            print(f"[ai-computer-control] could not note the stop: {e}", file=sys.stderr)
+
+    @staticmethod
+    def _created(pid):
+        try:
+            import psutil
+            return round(psutil.Process(pid).create_time(), 2)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _look(self):
+        """What the file says now. Kept by the workbench: until it is deleted. Otherwise as long as its writer lives."""
+        self._looked = time.monotonic()
+        row = self._read("hands-stopped.json")
+        if row and not row.get("kept") and row.get("pid") and self._created(row["pid"]) != row.get("created"):
+            try:
+                os.remove(self._path("hands-stopped.json"))
+            except OSError:
+                pass
+            row = None
+        if row is not None:
+            self.let_go("key", elsewhere=True)
+            self._filed = True
+        elif self._stopped and (self._filed or self._elsewhere and self._looked - self._since > 3):
+            self._stopped, self._filed = None, False
+
+    def _follow(self):
+        now = self.board.stops
+        if self._seen is None:
+            self._seen = now
+        elif now != self._seen:
+            self._seen = now
+            self.let_go("key", elsewhere=True)
+
+    def check(self):
+        if self._stopped:
+            raise Stopped(self._stopped)
+
+    # ── The time in which Ruyi has its hands on the desktop ───────────────────────────────────────────────────────────
+    def begin(self):
+        """Returns when the stop key works, or when it is known that it cannot."""
+        self._last = time.monotonic()
+        if self._watcher and self._taken.is_set() or self._last < self._broken:
+            return
+        with self._starting:
+            if not self._watcher:
+                chosen = self.settings()
+                if chosen["key"] == "off":
+                    return
+                self._taken.clear()
+                self._watcher = threading.Thread(target=self._watch, args=(chosen,), name="ruyi-hands", daemon=True)
+                self._watcher.start()
+        self._taken.wait(0.5)
+
+    def _over(self):
+        now = time.monotonic()
+        if self._stopped:
+            return now - self._since > TOLD_S
+        return not self._busy and not self._held and now - self._last > AFTER_S
+
+    def _watch(self, chosen):
+        lang = chosen["lang"] if chosen["lang"] in _TEXT else "zh" if self.windows.speaks_chinese() else "en"
+        self._chosen, self._words, retry = chosen["key"], _TEXT[lang], 0.0
+        try:
+            while True:
+                if self._stopped and self._taken.is_set():      # no key is held while Ruyi does nothing
+                    self._taken.clear()
+                    self._give_key_back()
+                    self._show()
+                    retry = 0.0
+                elif self._borrowed and not self.board.held_by_another(self._me, self._key):
+                    self._give_key_back()
+                    retry = 0.0
+                if not self._stopped and not self._key and time.monotonic() >= retry:
+                    self._take_key()
+                    retry = time.monotonic() + 1
+                    self._taken.set()
+                    self._show()
+                if self._key and not self._borrowed:
+                    self.board.hold(self._me, self._key)
+                for message in self.windows.messages(TICK_MS):
+                    if message == "hotkey" and self._key:
+                        self._pressed()
+                self._follow()
+                if self._over() and self._end():
+                    return
+        except Exception as e:  # noqa: BLE001 — without this thread there is no stop key; an event some seconds later tries again
+            print(f"[ai-computer-control] the stop key does not work: {type(e).__name__}: {e}", file=sys.stderr)
+            with self._starting:
+                self._broken = time.monotonic() + 10
+                self._leave()
+                self._taken.set()      # whoever waits for the key goes on
+
+    def _end(self):
+        """begin() may put the hands on again at this very moment: it notes the time first and then looks at _taken."""
+        with self._starting:
+            self._taken.clear()
+            if not self._over():
+                self._taken.set()
+                return False
+            self._leave()
+            return True
+
+    def _leave(self):
+        self._taken.clear()
+        self._give_key_back()
+        self.windows.hide()
+        self._watcher = None
+
+    def _take_key(self):
+        for name in (self._chosen, *(k for k in (DEFAULT_KEY, SECOND_KEY) if k != self._chosen)):
+            _, mods, vk, more = KEYS[name]
+            if self.windows.register(1, mods, vk):
+                for number, extra in enumerate(more, 2):
+                    self.windows.register(number, mods | extra, vk)
+                self._key = name
+            elif self.board.held_by_another(self._me, name):
+                self._key, self._borrowed = name, True
+            if self._key:
+                break
+        self._note = None if self._key == self._chosen else {
+            "key": KEYS[self._key][0] if self._key else None, "instead_of": KEYS[self._chosen][0]}
+
+    def _give_key_back(self):
+        if self._key and not self._borrowed:
+            for number in range(1, 5):
+                self.windows.unregister(number)
+            self.board.hold(self._me, None)
+        self._key, self._borrowed = None, False
+
+    def _show(self):
+        """A small label at the edge of the screen, for as long as the key works: who uses the mouse, and what stops it."""
+        if self._stopped:
+            text = self._words["off"]
+        else:
+            text = self._words["on"].format(key=KEYS[self._key][0]) if self._key else self._words["nokey"]
+        self.windows.show(text)
+
+    # ── Sending ───────────────────────────────────────────────────────────────────────────────────────────────────────
+    def _ready(self):
+        self._follow()
+        if time.monotonic() - self._looked > 0.1:
+            self._look()
+        self.check()
+        self.begin()
+
+    def key(self, vk, scan, flags):
+        vk &= 0xFF
+        up, name = flags & KEYUP, ("key", vk) if vk else ("key", 0, scan)
+        self._ready()
+        if not up:
+            self._not_the_stop_key(vk)
+            self._wait_for_fingers()
+        with self._lock:
+            self.check()
+            self.windows.key(vk, scan, flags)
+            self.sent += 1
+            if up:
+                self._held.pop(name, None)
+            else:
+                self._held[name] = (vk, scan, flags | KEYUP)
+
+    def mouse(self, flags, dx, dy, data):
+        self._ready()
+        if flags & ~0xC001:   # more than a move
+            self._wait_for_fingers()
+        with self._lock:
+            self.check()
+            self.windows.mouse(flags, dx, dy, data)
+            self.sent += 1
+            for down, up in _BUTTONS:
+                if flags & up:
+                    self._held.pop(("button", down), None)
+                elif flags & down:
+                    self._held[("button", down)] = (up, 0, 0, data if down == 0x80 else 0)
+
+    def move(self, x, y):
+        self._ready()
+        with self._lock:
+            self.check()
+            self.sent += 1
+            return self.windows.move(x, y)
+
+    def _not_the_stop_key(self, vk):
+        if self._key and vk == KEYS[self._key][2] and _modifiers(self._held, KEYS[self._key][1]):
+            with self._lock:
+                self._release()
+            raise ValueError(f"{KEYS[self._key][0]} is the key with which the person stops Ruyi; Ruyi does not press it")
+
+    def _wait_for_fingers(self):
+        """The person reaches for the stop key: Ctrl and Alt go down first. A letter sent now would arrive as Ctrl+letter and
+        could close a tab. So keys and clicks wait a moment. If the modifiers stay down, it goes on as it always did."""
+        mods, end = KEYS[self._key][1] if self._key else 0, None
+        while any(mods & mod and not _modifiers(self._held, mod) and self.windows.is_down(_MOD_KEYS[mod][0]) for mod in (MOD_CONTROL, MOD_ALT)):
+            self.check()
+            if self._tolerated:
+                return
+            end = end or time.monotonic() + FINGERS_S
+            if time.monotonic() > end:
+                self._tolerated = True
+                return
+            time.sleep(0.005)
+        self._tolerated = False
+
+    # ── Waiting ───────────────────────────────────────────────────────────────────────────────────────────────────────
+    def _began(self):
+        call = _CALL.get()
+        return self.stops if call is None else call["stops"]
+
+    def sleep(self, seconds):
+        """time.sleep that ends with Stopped when the person stops Ruyi."""
+        began, end = self._began(), time.perf_counter() + seconds
+        while True:
+            if self.stops != began:
+                raise Stopped(self._stopped or "key")
+            left = end - time.perf_counter()
+            if left <= 0:
+                return
+            time.sleep(min(left, SLICE_S))
+
+    async def asleep(self, seconds):
+        """The same for tools that let others run meanwhile."""
+        began, end = self._began(), time.perf_counter() + seconds
+        while True:
+            if self.stops != began:
+                raise Stopped(self._stopped or "key")
+            left = end - time.perf_counter()
+            if left <= 0:
+                return
+            await asyncio.sleep(min(left, SLICE_S))
+
+    @contextmanager
+    def restoring(self):
+        """Something of the person's is changed for a moment (the clipboard). A stop is reported when it is back."""
+        with self._lock:
+            self._restores += 1
+            self._restored.clear()
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._restores -= 1
+                if not self._restores:
+                    self._restored.set()
+
+    # ── Around every tool call (server.tool) ──────────────────────────────────────────────────────────────────────────
+    @contextmanager
+    def call(self, name):
+        """The steps of a batch belong to the call of the batch: a stop during the batch counts for all of them."""
+        if name not in ACTS and name not in _LASTING:
+            yield None
+            return
+        call = _CALL.get() or {"stops": self.stops}
+        token = _CALL.set(call)
+        lasting = 0 if name == "launch_application" else 1      # it may wait for a console program for minutes
+        self._busy += lasting
+        try:
+            if name in ACTS:
+                self._look()
+                self.check()
+                if name in _HANDS_FIRST:
+                    self.begin()
+            yield call
+        finally:
+            self._busy -= lasting
+            _CALL.reset(token)
+
+    def tell(self, out, call):
+        """What the answer of a finished tool has to say besides: that the person stopped it, and that another key works."""
+        if call is not None and self.stops != call["stops"]:
+            out.update(self.answer())
+        if call is not None and self._note:
+            out["stop_key"], self._note = self._note, None
+        return out
+
+    @staticmethod
+    def answer(stopped=None):
+        why = stopped.why if stopped else "key"
+        return {"ok": False, "stopped_by_person": True, "error": _ANSWER[why]}
+
+    def close(self):
+        with self._lock:
+            self._release()
+
+
+HANDS = Hands()
+
+
+class _User32:
+    """user32 as pyautogui and uiautomation call it. What sends input goes to the hands, the rest to Windows."""
+
+    def __init__(self, real, hands):
+        self._real, self._hands = real, hands
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+    def keybd_event(self, vk, scan, flags, extra=0):
+        self._hands.key(_plain(vk), _plain(scan), _plain(flags))
+
+    def mouse_event(self, flags, dx, dy, data, extra=0):
+        self._hands.mouse(_plain(flags), _plain(dx), _plain(dy), _plain(data))
+
+    def SetCursorPos(self, x, y):  # noqa: N802 — the name of the Windows function
+        return self._hands.move(_plain(x), _plain(y))
+
+    def SendInput(self, count, inputs, size):  # noqa: N802
+        from ai_computer_control.utils.hands_win import events_of
+        for kind, fields in events_of(count, inputs):
+            (self._hands.key if kind == "key" else self._hands.mouse)(*fields)
+        return _plain(count)
+
+
+def _plain(value):
+    return int(getattr(value, "value", value) or 0)
+
+
+class _Over:
+    """`real` with a few attributes of its own."""
+
+    def __init__(self, real, **own):
+        self.__dict__.update(own, _real=real)
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+def adopt(*modules, hands=HANDS):
+    """Let these modules send and sleep through the hands. Undone by giving them back the real ctypes and time."""
+    for module in modules:
+        if module is None or isinstance(getattr(module, "ctypes", None) or getattr(module, "time", None), _Over):
+            continue
+        real = getattr(module, "ctypes", None)
+        if real is not None and hasattr(real, "windll"):
+            module.ctypes = _Over(real, windll=_Over(real.windll, user32=_User32(real.windll.user32, hands)))
+        if hasattr(module, "time"):
+            module.time = _Over(module.time, sleep=hands.sleep)
+
+
+def adopt_pyautogui(pyautogui):
+    """pyautogui moves, clicks and types in its Windows module and sleeps in its main module."""
+    adopt(getattr(pyautogui, "_pyautogui_win", None), pyautogui)
+    return pyautogui

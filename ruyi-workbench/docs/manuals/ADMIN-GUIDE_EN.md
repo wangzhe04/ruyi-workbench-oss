@@ -443,6 +443,12 @@ See section 7.
 
 ### Desktop MCP and honest metering
 
+**Stop key (3.4).** The desktop component itself holds the key, only while it uses the mouse and keyboard and for 20 seconds
+after. `desktopStopKey` in `config.json` is `ctrl-alt-esc` (as shipped), `ctrl-alt-backspace`, `pause` or `off`. Two small files lie in the data
+folder of the component (`%LOCALAPPDATA%\ai-computer-control\data`): `hands.json` holds the chosen key; while
+`hands-stopped.json` exists, the person has pressed the stop key and not yet clicked "Let it go on", and no desktop component
+on this computer acts.
+
 ai-computer-control (ACC) is optional. Install its required Python environment only where desktop/Office control is
 needed. ACC v1.9.1 exposes 108 tools (the exact count is `accTools` in the repository's `facts.json`): screenshots,
 window control, OCR, UIA, keyboard and mouse, browser, Word / Excel / PowerPoint / PDF reading and writing

@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 183,
-    "providedSymbols": 5993,
-    "requiredSymbols": 5809,
-    "edges": 1241,
+    "modules": 184,
+    "providedSymbols": 5996,
+    "requiredSymbols": 5833,
+    "edges": 1248,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -40,6 +40,7 @@
         "DataBackupHooks",
         "DataStopHooks",
         "DeliveryHooks",
+        "DesktopHandsHooks",
         "DesktopLifetimeHooks",
         "DocumentReadingHooks",
         "EventStreamHooks",
@@ -763,6 +764,7 @@
         "mutateConfig",
         "normalizeConfig",
         "normalizeDesktopPythonCandidate",
+        "normalizeDesktopStop",
         "normalizeNetworkSettings",
         "normalizeStewardManagedWorkspaces",
         "normalizeVisionHistoryBudgetMiB",
@@ -6547,6 +6549,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
           "kinds": [
             "read"
           ]
@@ -19190,6 +19199,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "EventStreamHooks",
           "kinds": [
             "read"
@@ -22260,6 +22276,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "DocumentReadingHooks",
           "kinds": [
             "read"
@@ -25087,6 +25110,13 @@
           "symbol": "defaultDataRoots",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -40060,8 +40090,159 @@
       ]
     },
     {
-      "file": "13ab-privacy-api.js",
+      "file": "13bw-desktop-hands.js",
       "order": 159,
+      "layer": "unclassified",
+      "note": "3.4: the stop key of the desktop component as the workbench sees it: stops every turn and helper that used the desktop, refuses the desktop until the person allows it, hands over the chosen key; fills DesktopHandsHooks (00-boot)",
+      "provides": [
+        "DesktopHands"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "EventStreamHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "os",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "atomicWriteJson",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "lastGoodConfig",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "isDesktopComponentTool",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "requestSessionExecutionStop",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "sessionExecutionSnapshot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "activeAgentRuns",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13ab-privacy-api.js",
+      "order": 160,
       "layer": "unclassified",
       "note": "81-P2: token-authenticated security settings and recovery API",
       "provides": [
@@ -40362,7 +40543,7 @@
     },
     {
       "file": "13ac-mcp-consumer.js",
-      "order": 160,
+      "order": 161,
       "layer": "unclassified",
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants",
       "provides": [
@@ -40668,7 +40849,7 @@
     },
     {
       "file": "13ae-cli-business-services.js",
-      "order": 161,
+      "order": 162,
       "layer": "unclassified",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks",
       "provides": [
@@ -41233,7 +41414,7 @@
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "order": 162,
+      "order": 163,
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
@@ -41559,7 +41740,7 @@
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "order": 163,
+      "order": 164,
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
@@ -42235,7 +42416,7 @@
     },
     {
       "file": "13ao-session-related.js",
-      "order": 164,
+      "order": 165,
       "layer": "unclassified",
       "note": "3.3:会话搜索「可能相关」一组的段落形状、排名与向量文件",
       "provides": [
@@ -42260,7 +42441,7 @@
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "order": 165,
+      "order": 166,
       "layer": "unclassified",
       "note": "M3-4 committed-message text index owner",
       "provides": [
@@ -42506,7 +42687,7 @@
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "order": 166,
+      "order": 167,
       "layer": "unclassified",
       "note": "M3-4 authorized UI/model/MCP fulltext consumers",
       "provides": [
@@ -42745,7 +42926,7 @@
     },
     {
       "file": "13ba-media-image-contract.js",
-      "order": 167,
+      "order": 168,
       "layer": "unclassified",
       "note": "M4 bounded in-memory image contract; production media owners unbound",
       "provides": [
@@ -42763,7 +42944,7 @@
     },
     {
       "file": "13bb-media-derived-store.js",
-      "order": 168,
+      "order": 169,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -42781,7 +42962,7 @@
     },
     {
       "file": "13bc-media-image-processor.js",
-      "order": 169,
+      "order": 170,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -42799,7 +42980,7 @@
     },
     {
       "file": "13bd-media-image-service.js",
-      "order": 170,
+      "order": 171,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -42817,7 +42998,7 @@
     },
     {
       "file": "13be-media-image-host.js",
-      "order": 171,
+      "order": 172,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -43052,7 +43233,7 @@
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "order": 172,
+      "order": 173,
       "layer": "unclassified",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted",
       "provides": [
@@ -43070,7 +43251,7 @@
     },
     {
       "file": "13bk-data-backup-format.js",
-      "order": 173,
+      "order": 174,
       "layer": "unclassified",
       "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes",
       "provides": [
@@ -43080,7 +43261,7 @@
     },
     {
       "file": "13bl-data-folders.js",
-      "order": 174,
+      "order": 175,
       "layer": "unclassified",
       "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data",
       "provides": [
@@ -43105,7 +43286,7 @@
     },
     {
       "file": "13bm-data-backup.js",
-      "order": 175,
+      "order": 176,
       "layer": "unclassified",
       "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name",
       "provides": [
@@ -43130,7 +43311,7 @@
     },
     {
       "file": "13bn-data-restore.js",
-      "order": 176,
+      "order": 177,
       "layer": "unclassified",
       "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here",
       "provides": [
@@ -43155,7 +43336,7 @@
     },
     {
       "file": "13bo-data-home.js",
-      "order": 177,
+      "order": 178,
       "layer": "unclassified",
       "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill",
       "provides": [
@@ -43187,7 +43368,7 @@
     },
     {
       "file": "13bp-data-backup-host.js",
-      "order": 178,
+      "order": 179,
       "layer": "unclassified",
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting",
       "provides": [
@@ -43493,7 +43674,7 @@
     },
     {
       "file": "13bs-data-stop-page.js",
-      "order": 179,
+      "order": 180,
       "layer": "unclassified",
       "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing",
       "provides": [
@@ -43658,7 +43839,7 @@
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "order": 180,
+      "order": 181,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -43777,7 +43958,7 @@
     },
     {
       "file": "13bs-document-reading.js",
-      "order": 181,
+      "order": 182,
       "layer": "unclassified",
       "note": "After a search in a folder with many documents the rest is read in the background, into the same memory; bound late to DocumentReadingHooks, no inbound edges",
       "provides": [
@@ -43921,7 +44102,7 @@
     },
     {
       "file": "14-main.js",
-      "order": 182,
+      "order": 183,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -50434,6 +50615,7 @@
       "to": "00-boot.js",
       "symbols": [
         "DataBackupHooks",
+        "DesktopHandsHooks",
         "RuyiHyperLink",
         "WorkDataMaintenanceHooks",
         "crypto",
@@ -53889,6 +54071,7 @@
       "symbols": [
         "ActivityHooks",
         "DataBackupHooks",
+        "DesktopHandsHooks",
         "EventStreamHooks",
         "InternalMcpHooks",
         "MediaImageHooks",
@@ -54841,6 +55024,7 @@
       "symbols": [
         "ASR_MAX_BODY_BYTES",
         "DataBackupHooks",
+        "DesktopHandsHooks",
         "DocumentReadingHooks",
         "InternalMcpHooks",
         "MediaImageHooks",
@@ -55522,6 +55706,7 @@
         "DEFAULT_PORT",
         "DataBackupHooks",
         "DataStopHooks",
+        "DesktopHandsHooks",
         "DesktopLifetimeHooks",
         "DocumentReadingHooks",
         "EventStreamHooks",
@@ -58694,6 +58879,75 @@
       "symbols": [
         "fetchOpenAiModels",
         "probeProviderCompletion"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-desktop-hands.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "DesktopHandsHooks",
+        "EventStreamHooks",
+        "RUYI_EVENTS",
+        "apiFailure",
+        "fs",
+        "fsp",
+        "json",
+        "os",
+        "path"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-desktop-hands.js",
+      "to": "01-config.js",
+      "symbols": [
+        "atomicWriteJson",
+        "lastGoodConfig",
+        "send"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-desktop-hands.js",
+      "to": "03-bridge-guard.js",
+      "symbols": [
+        "isDesktopComponentTool"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-desktop-hands.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "logEvent",
+        "requestSessionExecutionStop",
+        "sessionExecutionSnapshot",
+        "turnSettlers"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-desktop-hands.js",
+      "to": "06g-resource-leases.js",
+      "symbols": [
+        "ACC_DESKTOP_WRITE_TOOLS"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-desktop-hands.js",
+      "to": "06i-steward-core.js",
+      "symbols": [
+        "StewardHooks"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-desktop-hands.js",
+      "to": "07-autonomy.js",
+      "symbols": [
+        "activeAgentRuns"
       ],
       "direction": "backward"
     },
