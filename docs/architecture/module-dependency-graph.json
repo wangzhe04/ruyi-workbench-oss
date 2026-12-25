@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5841,
-    "requiredSymbols": 5611,
+    "providedSymbols": 5842,
+    "requiredSymbols": 5612,
     "edges": 1258,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -12517,6 +12517,7 @@
         "getAgentRoleLibrary",
         "gitExec",
         "hasInterruptingSteer",
+        "helperSays",
         "httpRequestInternalTargetReason",
         "hyperlinkComponentEnabled",
         "legacyToolCatalogSearch",
@@ -14936,6 +14937,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "fetchOpenAiModels",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "helperSays",
           "kinds": [
             "call"
           ]
@@ -51598,6 +51606,7 @@
         "buildOpenAiTools",
         "dropPolicyDisabledBridgedTools",
         "fetchOpenAiModels",
+        "helperSays",
         "nativeToolGate",
         "nativeToolTier",
         "neutralizeInjectedPrefixes",

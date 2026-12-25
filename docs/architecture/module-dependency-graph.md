@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 196 | 5841 | 5611 | 1258 | 74 | 0 | 1 |
+| 196 | 5842 | 5612 | 1258 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -130,8 +130,8 @@
 | 112 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
 | 113 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 114 | `06z-turn-notes.js` | engine | 15 | 0 | 0 |
-| 115 | `07-autonomy.js` | orchestration | 180 | 160 | 26 |
-| 116 | `08-agent-runs.js` | orchestration | 173 | 192 | 31 |
+| 115 | `07-autonomy.js` | orchestration | 181 | 160 | 26 |
+| 116 | `08-agent-runs.js` | orchestration | 173 | 193 | 31 |
 | 117 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 118 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
 | 119 | `09-workflow.js` | orchestration | 49 | 371 | 34 |
@@ -644,7 +644,7 @@
 | `08-agent-runs.js` | `06i-steward-core.js` | backward | `stewardAutoAskReason`, `stewardHelperPlace`, `stewardRunIncomplete`, `stewardSanitizeText` |
 | `08-agent-runs.js` | `06x-tool-batch.js` | backward | `LOOP_GUARD_LIMITS`, `NO_PROGRESS_WARN_AT`, `createLoopGuard`, `createToolBatchLedger`, `createToolCallCheck`, `createToolCallIds`, `readAhead`, `remindInResult`, `toolArgsRefusal` |
 | `08-agent-runs.js` | `06y-tool-directory.js` | backward | `TOOL_CALL_NAME`, `TOOL_LOAD_CHEAP_TOKENS`, `TOOL_OPEN_NAME`, `ToolDirectoryHooks`, `finishToolCall`, `helperToolLoading`, `routeToolCall`, `toolCallEnvelope`, `unresolvedToolCall`, `wireToolCall`, `withIgnoredArguments` |
-| `08-agent-runs.js` | `07-autonomy.js` | backward | `AGENT_RUN_TERMINAL`, `MAIL_QUEUE_MAX`, `MEMORY_WRITE_TOOL_NAMES`, `activeAgentRuns`, `agentRunDir`, `agentRunFile`, `agentRunSnapshotStamp`, `agentRunSnapshotStore`, `agentRunWriteChains`, `bridgedToolTier`, `buildOpenAiTools`, `dropPolicyDisabledBridgedTools`, `fetchOpenAiModels`, `nativeToolGate`, `nativeToolTier`, `neutralizeInjectedPrefixes`, `openAiStreamOnce`, `probeProviderCompletion`, `readAgentRunSnapshot`, `requestNativePermission`, `runClaudeSubAgentOnce`, `toolCallCanUndo`, `toolDisabledByPolicy`, `toolDisabledResult`, `webPayloadReason` |
+| `08-agent-runs.js` | `07-autonomy.js` | backward | `AGENT_RUN_TERMINAL`, `MAIL_QUEUE_MAX`, `MEMORY_WRITE_TOOL_NAMES`, `activeAgentRuns`, `agentRunDir`, `agentRunFile`, `agentRunSnapshotStamp`, `agentRunSnapshotStore`, `agentRunWriteChains`, `bridgedToolTier`, `buildOpenAiTools`, `dropPolicyDisabledBridgedTools`, `fetchOpenAiModels`, `helperSays`, `nativeToolGate`, `nativeToolTier`, `neutralizeInjectedPrefixes`, `openAiStreamOnce`, `probeProviderCompletion`, `readAgentRunSnapshot`, `requestNativePermission`, `runClaudeSubAgentOnce`, `toolCallCanUndo`, `toolDisabledByPolicy`, `toolDisabledResult`, `webPayloadReason` |
 | `08-agent-runs.js` | `09-workflow.js` | forward | `isParallelNativeRead`, `launchPersistedAgentRun` |
 | `08-agent-runs.js` | `09d-token-estimation.js` | forward | `estimateContentTokens`, `estimateHistoryTokens`, `setEstimateBucketsV1` |
 | `08-agent-runs.js` | `10-context-governance.js` | forward | `TOOL_RESULT_CAP`, `ToolPreparedMedia`, `appendPromptToLastUserMessage`, `boundToolResultForDisplay`, `calibratedEstimate`, `contextRecoveryReason`, `encodeModelToolResult`, `isContextOverflowError`, `maybeCompactSubHistory`, `modelTextReadMax`, `noteWindowOvershoot`, `providerConversationContextWindow`, `recordCompactUsage`, `refreshLocalContextProbe`, `runForcedOverflowCompaction`, `toolResultCharCap`, `writeHistorySnapshot` |

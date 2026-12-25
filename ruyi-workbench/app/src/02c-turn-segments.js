@@ -16,6 +16,9 @@
 //   · **工具结果一个字节都不出现在这里**。结果可能是整份文件、可能含密钥,而这条信封是
 //     「看一眼它在干嘛」用的,不是审计面。回合一结束真消息落盘,经典壳照常拿到全部。
 // snapshot()(落盘那一份)与本函数各走各的:落盘形状一个字节不变。
+// What only the page knew until the turn was over is kept here too, so that a thread that is opened again shows the same: how long
+// a tool took, and of a helper its task, role, model, state and a short result. `at` is when the event came. It is handed in, this
+// file never looks at the clock: a page that goes back to a running turn replays its events in one go, and would measure nothing.
 function createTurnSegmentBuilder() {
   // 这几个常量与这个小函数【故意留在函数体内】:dev-harness/turn-narrative.static.e2e.js 是把
   // createTurnSegmentBuilder 整段抠出来在 vm 沙箱里跑的,挂在模块顶层的东西那边一个也看不见。
@@ -26,6 +29,9 @@ function createTurnSegmentBuilder() {
   // A5 的 full 只攒 assistant_delta,不含思考,所以这里的总量本来就该比它宽一档。
   const LIVE_TURN_TEXT_BUDGET = 24000;
   const LIVE_TURN_PREVIEW_CHARS = 200;
+  const HELPER_TASK_CHARS = 200, HELPER_LABEL_CHARS = 120, HELPER_RESULT_CHARS = 4000;
+  // Stays out of the snapshot of a running turn: it is there to see what goes on, and results do not leave with it.
+  const STORED_ONLY_KEYS = ['durationMs', 'result', 'resultTruncated'];
   // 只有这两个键装得下长文本;其余字段(status/name/planId…)都是短标量,不进预算。
   const LIVE_TURN_LONG_KEYS = ['text', 'markdown'];
   // 工具卡头一行的「参数摘要」挑哪个字段:与前端 chat-render-primitives.js 的 TC_ARG_KEYS 逐字对齐
@@ -44,6 +50,7 @@ function createTurnSegmentBuilder() {
   };
   const segments = [];
   const toolSegments = new Map();
+  const toolStarts = new Map();   // when each running tool began
   // 117o-A7:工具参数摘要【与段分开存】—— 落盘的 snapshot() 一个字节都拿不到它(段上不加字段),
   // 只有在途的 liveSnapshot() 会去查。有界:条数与段数同顶,超顶丢最早的。
   const toolPreviews = new Map();
@@ -77,7 +84,32 @@ function createTurnSegmentBuilder() {
     fallbackBatchId = '';
     lastEventType = type;
   };
-  const consume = evt => {
+  const isTime = value => typeof value === 'number' && Number.isFinite(value);
+  const settleTool = (segment, status, at) => {
+    segment.status = status;
+    const from = toolStarts.get(segment.toolCallId);
+    if (isTime(at) && isTime(from)) segment.durationMs = Math.max(0, Math.round(at - from));
+    toolStarts.delete(segment.toolCallId);
+  };
+  // Who a helper is, from the event that starts it. The agents of Claude Code bring a record of their own (nativeAgents) with the
+  // result in it, so theirs is not kept twice.
+  const helperFacts = evt => {
+    const facts = { task: String(evt.task || '').slice(0, HELPER_TASK_CHARS) };
+    for (const [key, value] of [['role', evt.roleLabel || evt.roleId], ['model', evt.model], ['agentKey', evt.agentKey], ['workflowId', evt.runId]]) {
+      if (value) facts[key] = String(value).slice(0, HELPER_LABEL_CHARS);
+    }
+    if (evt.roleClamped) facts.roleClamped = true;
+    if (evt.native === true && evt.engine === 'claude') facts.driver = 'claude';
+    return facts;
+  };
+  const settleHelper = (segment, evt) => {
+    segment.status = evt.ok === false ? 'error' : 'done';
+    if (isTime(evt.resultChars)) segment.resultChars = evt.resultChars;
+    const result = segment.driver === 'claude' || typeof evt.result !== 'string' ? '' : evt.result;
+    if (result) segment.result = result.slice(0, HELPER_RESULT_CHARS);
+    if (result && (evt.resultTruncated === true || result.length > HELPER_RESULT_CHARS)) segment.resultTruncated = true;
+  };
+  const consume = (evt, at) => {
     if (!evt || typeof evt !== 'object') return;
     if (evt.type === 'assistant_delta') { appendText('text', evt.text); return; }
     if (evt.type === 'thinking_delta') { appendText('thinking', evt.text); return; }
@@ -90,6 +122,7 @@ function createTurnSegmentBuilder() {
       const segment = { id: nextId(), type: 'tool', toolCallId, name: String(evt.name || 'tool'), batchId, status: 'running' };
       segments.push(segment);
       toolSegments.set(toolCallId, segment);
+      toolStarts.set(toolCallId, at);
       // 117o-A7:参数摘要只进这张【旁挂】表,不进段 —— 落盘形状因此逐字节不变。
       toolPreviews.set(toolCallId, liveTurnInputPreview(evt.input));
       while (toolPreviews.size > LIVE_TURN_SEGMENTS_MAX) toolPreviews.delete(toolPreviews.keys().next().value);
@@ -98,7 +131,7 @@ function createTurnSegmentBuilder() {
     }
     if (evt.type === 'tool_result' && !evt.subagentId) {
       const segment = toolSegments.get(String(evt.id || ''));
-      if (segment) segment.status = evt.isError ? 'error' : 'done';
+      if (segment) settleTool(segment, evt.isError ? 'error' : 'done', at);
       fallbackBatchId = '';
       lastEventType = 'tool_result';
       return;
@@ -107,11 +140,12 @@ function createTurnSegmentBuilder() {
       const key = String(evt.id || '');
       if (!key) return;
       if (evt.state === 'start' && !subagentSegments.has(key)) {
-        const segment = { id: nextId(), type: 'subagent', toolCallId: key, status: 'running' };
+        const segment = { id: nextId(), type: 'subagent', toolCallId: key, status: 'running', ...helperFacts(evt) };
         if (evt.background === true) segment.background = true; // 代理模式 v2:后台 run 的节点,回合收尾不标 cancelled
         segments.push(segment); subagentSegments.set(key, segment);
       } else if (subagentSegments.has(key) && (evt.state === 'end' || evt.state === 'background')) {
-        subagentSegments.get(key).status = evt.state === 'background' ? 'running' : (evt.ok === false ? 'error' : 'done');
+        if (evt.state === 'background') subagentSegments.get(key).status = 'running';
+        else settleHelper(subagentSegments.get(key), evt);
       }
       fallbackBatchId = '';
       lastEventType = 'subagent';
@@ -288,6 +322,7 @@ function createTurnSegmentBuilder() {
       if (!keepable(segment)) continue;
       if (kept.length >= LIVE_TURN_SEGMENTS_MAX || budget <= 0) { truncated = true; break; }
       const copy = { ...segment };
+      for (const key of STORED_ONLY_KEYS) delete copy[key];
       for (const key of LIVE_TURN_LONG_KEYS) {
         const value = typeof copy[key] === 'string' ? copy[key] : '';
         if (!value) continue;
@@ -317,7 +352,7 @@ function createTurnSegmentBuilder() {
   // 与 loadSession 的 healStalePendingSegments 同语义 -- 区别是这里在落盘前修,免去重进会话才修复的窗口。
   // 代理模式 v2:后台代理 run(segment.background)与父回合解耦 —— 回合结束它仍在跑,不能标 cancelled;改标 'background'
   // (静态重绘读作「后台运行」,真实终态看代理面板/后台任务条)。
-  const finalizeAll = (reason) => {
+  const finalizeAll = (reason, at) => {
     const note = String(reason || 'turn ended; in-flight tool was interrupted').slice(0, 200);
     let healed = 0;
     for (const seg of segments) {
@@ -327,6 +362,7 @@ function createTurnSegmentBuilder() {
         continue;
       }
       if ((seg.type === 'tool' || seg.type === 'subagent') && seg.status === 'running') {
+        if (seg.type === 'tool') settleTool(seg, 'cancelled', at);
         seg.status = 'cancelled'; seg.note = note; healed += 1;
       } else if (seg.type === 'workflow' && (seg.status === 'running' || seg.status === 'paused')) {
         seg.status = 'cancelled'; seg.note = note; healed += 1;

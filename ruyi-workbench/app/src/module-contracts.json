@@ -12275,6 +12275,7 @@
         "getAgentRoleLibrary",
         "gitExec",
         "hasInterruptingSteer",
+        "helperSays",
         "httpRequestInternalTargetReason",
         "hyperlinkComponentEnabled",
         "legacyToolCatalogSearch",
@@ -14692,6 +14693,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "fetchOpenAiModels",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "helperSays",
           "kinds": [
             "call"
           ]

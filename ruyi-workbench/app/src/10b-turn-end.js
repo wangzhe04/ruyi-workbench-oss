@@ -50,7 +50,7 @@ const TurnEnd = (() => {
   // ownTodos, ownHistory (provider history kept here), heard (words of an earlier turn that the model has read now, 05b unheardWords), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   async function finish(turn) {
-    const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
+    const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped, endedAt = Date.now();
     const note = failureNote(turn), gap = turn.text && note ? '\n\n' : '', text = turn.text + gap + note, errorClass = turn.errorClass || (turn.idleMs ? 'idle_timeout' : undefined);
     if (turn.unheard && turn.text) turn.segments.consume({ type: 'assistant_delta', text: turn.text });   // a reload draws the segments
     if (note) {
@@ -67,7 +67,7 @@ const TurnEnd = (() => {
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
     wordsWereRead(turn.heard || [], session.turnSeq);
     // Nothing of an ended turn may be stored as still running.
-    turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
+    turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成', endedAt);
     session.messages.push({
       role: 'assistant', content: text, turnSeq: session.turnSeq, thinking: turn.thinking || undefined,
       toolCalls: toolCalls.length ? toolCalls : undefined, segments: turn.segments.snapshot(), nativeAgents: turn.nativeAgents?.length ? turn.nativeAgents : undefined,

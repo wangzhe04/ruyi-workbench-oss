@@ -1762,9 +1762,20 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       if (segment && ['text', 'thinking'].includes(segment.type) && typeof segment.text === 'string') {
         const restoredText = await context.text(segment.text); if (restoredText !== segment.text) { result.push({ ...segment, text: restoredText }); changed = true; continue; }
       }
+      const helper = await displayHelper(context, segment);
+      if (helper !== segment) { result.push(helper); changed = true; continue; }
       result.push(segment);
     }
     return changed ? result : segments;
+  }
+  // What a helper was asked and what it found are words of the model, in the stored segment as in the event of the running turn.
+  async function displayHelper(context, row) {
+    if (row?.type !== 'subagent') return row;
+    let next = row;
+    for (const key of ['task', 'result']) if (typeof row[key] === 'string') {
+      const value = await context.text(row[key]); if (value !== row[key]) next = { ...next, [key]: value };
+    }
+    return next;
   }
   // 150 P6: session/list metadata (names, summaries, recent request) is a display copy too.
   // Legacy rows may carry references or a reference cut in half; never show either raw.
@@ -1832,6 +1843,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   async function displayLabels(rows, idOf) { return (await displayLabelsStamped(rows, idOf)).rows; }
   async function displayEnvelopeCopy(context, envelope) {
     if (!envelope || typeof envelope !== 'object') return envelope;
+    if (envelope.type === 'subagent') return displayHelper(context, envelope);
     let next = envelope;
     const set = (key, value) => { if (value !== envelope[key]) { if (next === envelope) next = { ...envelope }; next[key] = value; } };
     if (typeof envelope.displayTitle === 'string') set('displayTitle', await context.text(envelope.displayTitle));

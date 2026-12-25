@@ -69,6 +69,8 @@ for (const end of ['ok', 'fail', 'stop']) for (const engine of ENGINES) test(`${
   assert.equal(message.toolCalls.length, 1); assert.equal(message.memoryCheck.checked, true);
   // A failure has a segment of its own, so that it is still drawn as one after a reload.
   assert.deepEqual(message.segments.map(row => [row.type, row.status || row.text, row.errorClass]), [['tool', 'done', undefined], ...(ok ? [['text', ANSWER, undefined]] : end === 'fail' ? [['error', text, CLASS[engine]]] : [])]);
+  // How long the tool took is kept in its segment, for the card after a reload.
+  assert.ok(Number.isInteger(reply(turn).segments[0].durationMs), JSON.stringify(message.segments[0]));
   assert.deepEqual(without(summary, 'deliveryEvidence', 'commands', 'irreversible'), { turnSeq: 1, artifacts: [{ path: 'report.md', kind: 'md' }],
     // Only a tool of the workbench keeps the text from before, so only its change can be taken back.
     filesChanged: [{ path: 'report.md', op: 'create', revertible: engine === 'provider', entrySeq: 0 }] });
@@ -696,4 +698,23 @@ test('a turn that cannot start says why, and ends once', async () => {
       assert.deepEqual(turn.events.filter(e => e.type === 'assistant_delta').map(e => e.text), [reply(turn).content], engine);
     } finally { engines.state.config = {}; }
   }
+});
+
+test('what is kept of tools and helpers for the page does not reach the model', async () => {
+  const kept = [{ id: 'segment-1', type: 'text', text: 'Before.' }, { id: 'segment-2', type: 'tool', toolCallId: 'c', name: 'file_read', batchId: 'b', status: 'done', durationMs: 4321 },
+    { id: 'segment-3', type: 'subagent', toolCallId: 's', status: 'done', task: 'HELPER TASK', role: 'HELPER ROLE', model: 'm', agentKey: 'n1', workflowId: 'run', resultChars: 4, result: 'HELPER RESULT' }];
+  const bare = kept.map(row => without(row, 'durationMs', 'task', 'role', 'model', 'agentKey', 'workflowId', 'resultChars', 'result')), sent = [];
+  for (const segments of [kept, bare]) {
+    const session = await engines.thread('provider', session => {
+      session.turnSeq = 1;
+      session.messages.push({ role: 'user', content: 'First.', turnSeq: 1, createdAt: '2026-12-24T01:00:00.000Z' }, { role: 'assistant', content: 'Before.', turnSeq: 1, createdAt: '2026-12-24T01:00:01.000Z', source: 'provider:fake', ...SELF.provider,
+        toolCalls: [{ id: 'c', name: 'file_read', input: { path: 'a' }, result: 'x' }], segments });
+    });
+    await engines.run('provider', { session, message: 'Second.', script: { file: false } });
+    assert.ok(engines.state.requests.length);
+    sent.push(engines.state.requests.map(request => request.raw.split(session.id).join('ID')));
+  }
+  assert.match(sent[0][0], /Before\./);
+  assert.deepEqual(sent[0], sent[1]);
+  assert.doesNotMatch(sent[0].join(), /HELPER|durationMs/);
 });

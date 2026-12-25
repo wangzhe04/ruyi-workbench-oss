@@ -251,7 +251,7 @@ async function runClaudeTurn({
   onEvent = evt => {
     const normalized = evt && typeof evt === 'object' && !evt.traceId ? { ...evt, traceId: activeTraceId } : evt;
     if (liveTailReg) appendLiveTail(liveTailReg, normalized);
-    turnSegments.consume(normalized);
+    turnSegments.consume(normalized, Date.now());
     downstreamEvent(normalized);
   };
   const config = turnConfig || await readConfig();
