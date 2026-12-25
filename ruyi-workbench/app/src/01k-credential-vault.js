@@ -61,6 +61,11 @@ const CredentialVault = ((cryptoApi) => {
       visit(['providers', i, 'extraHeaders'], provider.extraHeaders, binding, 'value');
       for (const name of ['baseUrl', 'audioBaseUrl']) visit(['providers', i, name], provider[name], binding, 'url');
       visit(['providers', i, 'extraBaseUrls'], provider.extraBaseUrls, binding, 'urls');
+      visit(['providers', i, 'connection'], provider.connection, binding, 'value');   // in memory only; config.json holds the rows below
+    }
+    // 01w: parameter values and long keys or headers beside providers[], by service id. The row names the addresses it is for.
+    for (const [service, row] of Object.entries(object(config.providerConnections) ? config.providerConnections : {})) {
+      if (object(row)) visit(['providerConnections', service, 'keep'], row.keep, ['provider-connection', service, row.at || []], 'value');
     }
     visit(['privacyRulesV1'], config.privacyRulesV1, ['privacy-rules-v1'], 'value');
     visit(['modelsApiKey'], config.modelsApiKey, ['claude', config.modelsApiBase || ''], 'value');

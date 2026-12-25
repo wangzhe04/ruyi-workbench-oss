@@ -33,20 +33,72 @@ function providerResponsesBase(baseUrl) {
 function providerApiBase(baseUrl, responses) {
   return responses ? providerResponsesBase(baseUrl) : providerBaseWithV1(baseUrl);
 }
-// 补全端点的完整 URL:base 为空 → ''(调用方据此报「provider base URL is not set」)。
-function providerCompletionUrl(baseUrl, responses) {
-  const base = providerApiBase(baseUrl, responses);
-  return base ? base + (responses ? '/responses' : '/chat/completions') : '';
+// 以上三个只认一段地址文字(怎么补全)。真正要请求的地址由整家服务决定(01w):照写的地址、网址参数都在那里,所以下面的
+// 函数收整个服务商对象;给一段文字 = 一家什么都没另设的服务。
+// 补全端点的完整 URL:没有地址 → ''(调用方据此报「provider base URL is not set」)。
+function providerCompletionUrl(service, responses) {
+  return ProviderConnection.address(service, address => {
+    const base = providerApiBase(address, responses);
+    return base ? base + (responses ? '/responses' : '/chat/completions') : '';
+  }, true);
 }
-// 出站请求头:content-type、再 Bearer(apiKey 去空白;空 key = keyOptional 端点,不带 authorization)、
-// 最后自定义头(providers[].extraHeaders)整份覆盖 —— 自定义头里写了 authorization 就以它为准。键序即插入序。
-// (语音转写 05 transcribeAudioViaProvider 是 multipart、头序与 key 口径都不同,不走这里。)
+// 同一家服务的另一个端点({v1} 之后的 path;'' = 只要那一级,不带参数):模型清单、语音、图片。「照这个地址」只管对话,不管它们。
+function providerServiceUrl(service, path) {
+  return ProviderConnection.address(path ? service : ProviderConnection.withoutQuery(service), address => {
+    const base = providerBaseWithV1(address);
+    return base && base + path;
+  });
+}
+// 显示、日志与粘住键用的 base:不带参数;照写的地址就是它自己。
+function providerShownBase(service, responses) {
+  return ProviderConnection.address(ProviderConnection.withoutQuery(service), address => providerApiBase(address, responses), true);
+}
+// 出站请求头:content-type、再密钥(缺省 Bearer;apiKey 去空白;空 key = keyOptional 端点,不带)、最后自定义头
+// (providers[].extraHeaders)—— 名字不分大小写,用户写的为准。键序即插入序。
+// (语音转写 05 transcribeAudioViaProvider 是 multipart、头序不同,走 01w headersKeyLast。)
 function providerRequestHeaders(provider) {
-  const headers = { 'content-type': 'application/json' };
-  const key = String((provider && provider.apiKey) || '').trim();
-  if (key) headers['authorization'] = 'Bearer ' + key;
-  if (provider && provider.extraHeaders) Object.assign(headers, provider.extraHeaders);
-  return headers;
+  return ProviderConnection.headers(provider, { fixed: { 'content-type': 'application/json' } });
+}
+// Requests of a service stay with the address that was entered. Inside the same origin a redirect is followed as fetch follows
+// it; to another scheme, host or port it stops with provider.redirected and names the target, so that a person can enter that
+// address. A request that carries nothing of the user's (no key, no header or parameter of his) goes the way it always did.
+const PROVIDER_PLAIN_HEADERS = new Set(['content-type', 'content-length', 'accept', 'anthropic-version', 'anthropic-beta', 'x-ruyi-hyperlink']);
+function providerCarriesOwn(url, headers) {
+  const names = typeof headers?.keys === 'function' ? [...headers.keys()] : Object.keys(headers || {});
+  return String(url).includes('?') || names.some(name => !PROVIDER_PLAIN_HEADERS.has(name.toLowerCase()));
+}
+function providerRedirected(status, next) {
+  const target = next.protocol + '//' + next.host;
+  return Object.assign(new Error('HTTP ' + status + ': provider.redirected: the service answered with another address (' + target + '). Requests stay with the address that was entered; if the other one is right, enter it.'),
+    { code: 'provider.redirected', target, status });
+}
+async function providerFetch(url, init) {
+  if (init.redirect || !providerCarriesOwn(url, init.headers)) return fetch(url, init);
+  let target = url, request = { ...init, redirect: 'manual' };
+  for (let hop = 0; ; hop++) {
+    const response = await fetch(target, request), status = response?.status;
+    const location = [301, 302, 303, 307, 308].includes(status) && response.headers?.get?.('location');
+    if (!location) return response;
+    await response.body?.cancel?.();
+    const { URL: HopUrl } = require('node:url'), from = new HopUrl(String(target)); let next; try { next = new HopUrl(location, from); } catch { next = from; }
+    if (next.origin !== from.origin || next.protocol !== from.protocol || hop >= 5) throw providerRedirected(status, next);
+    if (status === 303 || status < 303 && request.method === 'POST') {   // what fetch does: these become a GET without a body
+      const { body, ...rest } = request;
+      const kept = typeof rest.headers?.entries === 'function' ? [...rest.headers.entries()] : Object.entries(rest.headers || {});
+      request = { ...rest, method: 'GET', headers: Object.fromEntries(kept.filter(([name]) => !/^content-/i.test(name))) };
+    }
+    target = next.href;
+  }
+}
+// An error reply may repeat what was sent. The key, the header and parameter values of the service leave it here, before any
+// caller shows, keeps or logs it.
+async function providerCleanReply(response, headers) {
+  const service = response && response.ok === false && typeof response.text === 'function' && ProviderConnection.serviceOf(headers);
+  if (!service || !ProviderConnection.secretValues(service).length) return response;
+  let said = ''; try { said = providerScrubSecrets(await response.text(), service); } catch { /* the callers treat an unreadable reply as empty */ }
+  const { status, statusText = '' } = response;
+  try { return new Response(said || null, { status, statusText, headers: response.headers }); }
+  catch { return { ok: false, status, statusText, headers: response.headers, body: null, text: async () => said, json: async () => JSON.parse(said), clone() { return this; } }; }
 }
 // 有的端点／代理不理 stream:false 照样回 SSE:把 data: 行里的 delta 拼起来当一份非流式回体,别白白当成空。
 function providerSseAsCompletion(raw) {
@@ -91,10 +143,10 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
       if (assertRequest) assertRequest();
       // Media authority is bound to this exact URL. A redirect would submit the
       // same prepared bytes to a different recipient outside the final fence.
-      const response = await fetch(url, { method: 'POST', headers, body: encoded, signal,
+      const response = await providerFetch(url, { method: 'POST', headers, body: encoded, signal,
         ...(nativeMedia || media && media.body !== prepared ? { redirect: 'error' } : {}) });
       if (media?.complete) media.complete(response?.ok === true);
-      return response;
+      return await providerCleanReply(response, headers);
     } catch (error) { if (media?.complete) media.complete(false); throw error; }
     } finally { if (media) media.release(); }
   };
@@ -109,7 +161,7 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
 // recipient the gate accepts for exactly this address, and then over that recipient's own direct connection. A form is
 // turned into bytes first, so nothing is awaited between the check and the send.
 async function sendRecording(url, providerId, init) {
-  if (typeof PrivacyGateway === 'undefined') return fetch(url, init);
+  if (typeof PrivacyGateway === 'undefined') return providerFetch(url, init);
   let direct = init;
   if (PrivacyGateway.protectedNow() && init.body instanceof FormData) {
     const form = new Response(init.body);
@@ -119,13 +171,14 @@ async function sendRecording(url, providerId, init) {
   init.signal?.throwIfAborted();
   if (local) return local.send(direct);
   PrivacyGateway.assertAnswering(url, providerId);
-  return fetch(url, init);
+  return providerFetch(url, init);
 }
 // Hosted video belongs to the exact Responses endpoint that receives its reference.
 // Expiry also bounds retention if the process stops before DELETE or loses the upload receipt.
 async function providerUploadVideo({ chatUrl, headers, signal, assertRequest }, blob, extension) {
   const { URL: FileUrl } = require('node:url');
   const url = new FileUrl('files', chatUrl);
+  if (!chatUrl.includes('#')) url.search = new FileUrl(chatUrl).search;   // the parameters of the service belong to every request
   const fileHeaders = new Headers(headers);
   fileHeaders.delete('content-type');
   fileHeaders.delete('content-length');
@@ -160,7 +213,8 @@ async function providerUploadVideo({ chatUrl, headers, signal, assertRequest }, 
     return { failure: timeout.aborted ? 'files_timeout' : 'files_transport_error' };
   }
   return { fileId, async release() {
-    const res = await fetch(new FileUrl('files/' + fileId, url), { method: 'DELETE', headers: fileHeaders,
+    const own = new FileUrl('files/' + fileId, url); own.search = url.search;
+    const res = await fetch(own, { method: 'DELETE', headers: fileHeaders,
       redirect: 'error', signal: AbortSignal.timeout(5000) });
     await res.body?.cancel();
     if (!res.ok && res.status !== 404) throw Error('Video cleanup failed');
@@ -227,7 +281,7 @@ function providerOutOfCredit(httpError) {
   if (/insufficient[_ -]?(?:quota|balance|credits?|funds)|credit balance is too low|\barrearage\b|overdue[_ -]?(?:balance|payment)|account[_ ]?overdue|余额不足|余额已用完|欠费/i.test(said)) return true;
   return /exceeded your current quota|\bbilling\b/i.test(said) && /^\s*HTTP 429\b/.test(said) && !/retry[_ ]?(?:delay|after|in\b)|per[_ ]?(?:minute|day)|RESOURCE_EXHAUSTED/i.test(said);
 }
-// 把【本次请求带出去的凭据】(provider.apiKey 与 extraHeaders 的各个值)在文本里按字面抹掉。redact() 的模式表认的是常见形态
+// 把【本次请求带出去的凭据】(密钥,没标「不是密码」的请求头与网址参数的值;01w secretValues)在文本里按字面抹掉。redact() 的模式表认的是常见形态
 // (sk- / Bearer / 「key: 值」标签…),服务商把 key 回显成别的形态(zk9.xxx、前面是「key=」而不是标签)时它抹不掉 —— 「测试连接」把
 // 服务商报文的前 300 字原样回给界面,所以先按字面抹、再过 redact()。短于 6 个字符的值不抹(免得把「k」「1」之类处处替换);
 // 「Bearer xxx」「Basic xxx」形的头值连同它去掉前缀后的部分一起抹;JSON 转义形(含引号 / 反斜杠的 key)同样抹。
@@ -235,17 +289,11 @@ function providerScrubSecrets(source, provider) {   // 形参不叫 text:裸 tex
   let s = String(source == null ? '' : source);
   if (!provider || typeof provider !== 'object') return s;
   const secrets = new Set();
-  const add = value => {
-    const v = String(value == null ? '' : value).trim();
-    if (v.length < 6) return;
-    secrets.add(v);
-    const escaped = JSON.stringify(v).slice(1, -1);
-    if (escaped !== v) secrets.add(escaped);
-    const m = /^(?:bearer|basic|token)\s+(.+)$/i.exec(v);
-    if (m && m[1].trim().length >= 6) secrets.add(m[1].trim());
-  };
-  add(provider.apiKey);
-  if (provider.extraHeaders && typeof provider.extraHeaders === 'object') for (const value of Object.values(provider.extraHeaders)) add(value);
+  for (const value of ProviderConnection.secretValues(provider)) {
+    if (value.length < 6) continue;
+    secrets.add(value);
+    secrets.add(JSON.stringify(value).slice(1, -1));
+  }
   for (const secret of [...secrets].sort((a, b) => b.length - a.length)) s = s.split(secret).join('«redacted»');
   return s;
 }

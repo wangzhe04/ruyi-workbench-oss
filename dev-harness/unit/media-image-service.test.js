@@ -239,7 +239,7 @@ test('host validation before admission releases a supplied source and does not t
   const accepted=f.lease(),prepared=await f.prepare(accepted);await f.service.remove(prepared.id);assertReleased(accepted);
 });
 
-const wireSource=['04h-provider-http.js','04i-provider-anthropic.js'].map(name=>fs.readFileSync(path.join(sourceRoot,name),'utf8')).join('\n');
+const wireSource=['01w-provider-connection.js','04h-provider-http.js','04i-provider-anthropic.js'].map(name=>fs.readFileSync(path.join(sourceRoot,name),'utf8')).join('\n');
 const wireOwners=vm.runInNewContext(wireSource+';({providerRequestHeaders,providerCompletionUrl,providerResponsesBase,anthropicRequestHeaders,anthropicMessagesUrl});',{require,Buffer});
 for(const style of ['chat','responses','anthropic'])test(`${style} real wire headers bind custom credentials and tenant to the artifact recipient`,async()=>{
   const f=fixture(),provider={baseUrl:'https://api.example.test',apiKey:'synthetic-account-key',model:'synthetic-model',

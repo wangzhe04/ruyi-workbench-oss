@@ -189,7 +189,7 @@ const ActivityRecord = (() => {
     const lists = config => [new Set(config.toolbox?.seen || []), new Set(config.toolbox?.disabled || [])], [[seenBefore, offBefore], [seenNow, offNow]] = [lists(before), lists(after)];
     for (const name of seenNow) if (!seenBefore.has(name)) record(by, 'component', { did: 'added', name });
     for (const name of new Set([...offBefore, ...offNow])) if (offBefore.has(name) !== offNow.has(name)) record(by, 'component', { did: offNow.has(name) ? 'off' : 'on', name });
-    const services = config => new Map((config.providers || []).filter(row => row?.id && !String(row.id).startsWith('toolbox-')).map(row => [row.id, [row.baseUrl, row.apiKey, row.extraHeaders]]));
+    const services = config => new Map((config.providers || []).filter(row => row?.id && !String(row.id).startsWith('toolbox-')).map(row => [row.id, [row.baseUrl, row.apiKey, row.extraHeaders, row.connection]]));
     const [served, serves] = [services(before), services(after)];
     for (const [key, way] of serves) if (!served.has(key)) record(by, 'service', { did: 'added' }); else if (!same(served.get(key), way)) record(by, 'service', { did: 'changed' });
     for (const key of served.keys()) if (!serves.has(key)) record(by, 'service', { did: 'removed' });

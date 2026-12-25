@@ -241,7 +241,7 @@ const CTX_PROBE_TTL_MS = 10 * 60 * 1000;
 function contextObservationKey(provider, model) {
   const id = typeof provider === 'string' ? provider : provider?.id;
   const wire = providerWireProtocol(provider?.apiStyle);
-  const endpoint = crypto.createHash('sha256').update(wire.id + '\0' + wire.completionUrl(provider?.baseUrl)).digest('hex');
+  const endpoint = crypto.createHash('sha256').update(wire.id + '\0' + wire.completionUrl(ProviderConnection.withoutQuery(provider))).digest('hex');
   return JSON.stringify([id || '', String(model || ''), endpoint]);
 }
 // 本机端点:【训练长度】不覆盖已知的【运行时】值。Ollama 的 /api/ps 只列已加载的模型,而它默认 keep_alive(5 分钟)比
@@ -814,7 +814,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
   const placements = []; // Only wire offsets and digests, never media or history snapshots.
   const policyGuard = PrivacyGateway.disclosurePolicyGuard();
   const fileRoute = adapter.fileVideo === true ? Object.freeze({ id: provider.id, model,
-    style: providerWireProtocol(provider).id, url: providerWireProtocol(provider).completionUrl(provider.baseUrl) }) : null;
+    style: providerWireProtocol(provider).id, url: providerWireProtocol(provider).completionUrl(provider) }) : null;
   let bytesHeld = 0, inlineBytes = 0, destination, closed = false;
   function assertAllowed() {
     signal?.throwIfAborted();
@@ -955,7 +955,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
     const current = stored.providers?.find(p => p.id === fileRoute.id);
     if (!current) return false;
     const wire = providerWireProtocol(current);
-    return wire.id === fileRoute.style && wire.completionUrl(current.baseUrl) === fileRoute.url
+    return wire.id === fileRoute.style && wire.completionUrl(current) === fileRoute.url
       && wire.nativeMedia(current, fileRoute.model)?.fileVideo === true;
   }
   function withhold(item) {
@@ -2893,7 +2893,7 @@ function summaryTranscript(history) {
 async function singleSummaryCall(provider, messages, model, econCtx, promptOverride, extraSignal, config, prepared) {
   const wire = providerWireProtocol(provider); // 58 号批 1:端点、请求头、请求体、回体解析都问协议登记表
   const summaryPrompt = typeof promptOverride === 'string' && promptOverride ? promptOverride : summaryPromptWithGuidance(config);
-  const chatUrl = prepared ? prepared.url : wire.completionUrl(provider.baseUrl);
+  const chatUrl = prepared ? prepared.url : wire.completionUrl(provider);
   const headers = prepared ? prepared.headers : wire.requestHeaders(provider, { model });
   const sysIdentity = buildProviderSystemPrompt(provider, model, '', [], null, null, null, true);
   const stage = econCtx && SUMMARY_POLICY_STAGES.has(econCtx.summaryStage)

@@ -923,7 +923,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   if (Number(depth) >= 1) { /* expected — this IS the sub-turn; the tool set below excludes the agent tools */ }
   // 线协议与父回合同一份(58 号批 1:04i 协议登记表)。
   const wire = providerWireProtocol(provider);
-  const chatUrl = wire.completionUrl(provider.baseUrl);
+  const chatUrl = wire.completionUrl(provider);
   const role = roleDefinition || null;
   const subModel = String(model || (role && role.models && role.models.openai) || config.subagentPreferredModel || provider.subagentModel || provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
   const execution = Object.freeze(buildModelExecutionFacts(provider, subModel, 'subagent'));
@@ -2576,7 +2576,7 @@ async function resolveAgentTeamRoute(config, currentProvider, currentEngine = 'o
   // 没有模型清单不等于用不了：多数 Anthropic 兼容网关、不少内网网关的 /models 是 404。和「测试连接」一样改发一次最小补全，
   // 修前这类端点永远当不成子代理端点，每次都悄悄换成主对话的。
   if (probe && (probe.ok ? !availableIds.size : probe.notAList === true || /\bHTTP (?:404|405|501)\b/.test(String(probe.error || '')))) {
-    const key = JSON.stringify([candidate.id, candidate.baseUrl, candidate.apiStyle, candidateModel]);
+    const key = JSON.stringify([candidate.id, candidate.baseUrl, candidate.apiStyle, candidateModel, candidate.connection]);
     if (!(agentRouteProbedUntil.get(key) > Date.now())) {
       const reach = await probeProviderCompletion(candidate, candidateModel, 10000);
       if (reach.ok) agentRouteProbedUntil.set(key, Date.now() + 10 * 60 * 1000);

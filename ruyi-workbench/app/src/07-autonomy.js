@@ -10,14 +10,14 @@ function providerLooksLikeOllama(provider) {
 // `qwen3`、清单里是 `qwen3:latest`);不传 = 清单里前 32 个缺窗口的模型(/api/models、测试连接)。
 async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
   const wire = providerWireProtocol(provider);
-  const modelsUrl = wire.modelsUrl(provider && provider.baseUrl);
+  const modelsUrl = wire.modelsUrl(provider);
   if (!modelsUrl || typeof fetch !== 'function') return { ok: false, error: modelsUrl ? 'fetch unavailable' : 'no base URL', models: [] };
   const headers = wire.requestHeaders(provider);
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs) : null;
   try {
-    const res = await fetch(modelsUrl, { headers, signal: ctrl ? ctrl.signal : undefined });
-    if (!res || !res.ok) return { ok: false, error: 'HTTP ' + (res ? res.status : '?'), models: [] };
+    const res = await providerFetch(modelsUrl, { headers, signal: ctrl ? ctrl.signal : undefined });
+    if (!res || !res.ok) return { ok: false, error: 'HTTP ' + (res ? res.status : '?'), status: res?.status, ...(opts.reply ? { reply: providerScrubSecrets(await res.text().catch(() => ''), provider) } : {}), models: [] };
     // 200 却不是 JSON(/models 被 SPA 兜底页 / 反代的登录页 / 空体顶掉):这不是「连接失败」,是「这个端点没有模型清单」。
     // 带 notAList 交给「测试连接」当缺清单处理(改用补全试探);超时中止(AbortError)照旧往外抛给下面的 catch。
     let body;
@@ -59,7 +59,7 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
       const loaded = new Map();
       if (targets.length) {
         try {
-          const ps = await fetch(ollamaOrigin + '/api/ps', { headers, signal: ctrl ? ctrl.signal : undefined });
+          const ps = await providerFetch(ollamaOrigin + '/api/ps', { headers, signal: ctrl ? ctrl.signal : undefined });
           const running = ps && ps.ok ? await ps.json() : null;
           for (const row of (running && Array.isArray(running.models) ? running.models : [])) {
             const n = Number(row && row.context_length);
@@ -72,7 +72,7 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
         const running = loadedWindow(m.id);
         if (running) { m.contextLength = running; kinds.set(m.id, 'runtime'); return; }
         try {
-          const shown = await fetch(ollamaOrigin + '/api/show', {
+          const shown = await providerFetch(ollamaOrigin + '/api/show', {
             method: 'POST', headers, body: JSON.stringify({ model: m.id }), signal: ctrl ? ctrl.signal : undefined,
           });
           if (!shown || !shown.ok) return;
@@ -91,15 +91,20 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
     for (const m of models) if (m.contextLength) m.contextLength = cachedContextLength(provider, m.id) || m.contextLength;
     return { ok: true, models };
   } catch (e) {
-    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), models: [] };
+    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), ...providerFailureCause(e), models: [] };
   } finally { if (timer) clearTimeout(timer); }
+}
+// Why a request got no answer, for "Test the connection" (13bv): undici says "fetch failed" and hangs the reason on the cause.
+function providerFailureCause(error) {
+  if (!error || error.name === 'AbortError') return {};
+  return { cause: providerThrownErrorText(error), ...(error.code === 'provider.redirected' ? { code: error.code, target: error.target } : {}) };
 }
 // 「测试连接」的第二条路:端点不提供模型清单(多数 Anthropic 兼容网关的 /anthropic/v1/models 是 404,一些 OpenAI 兼容
 // 内网网关也没有 /models)时,用填好的模型发一次最小的非流式补全来确认地址、密钥与模型都对。用短补全的编码(400 token、
 // 尽量关思考),失败时回 'HTTP <status>: <正文开头>' 供调用方分类。Never throws.
 async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
   const wire = providerWireProtocol(provider);
-  const url = wire.completionUrl(provider && provider.baseUrl);
+  const url = wire.completionUrl(provider);
   if (!url || typeof fetch !== 'function') return { ok: false, error: url ? 'fetch unavailable' : 'no base URL' };
   const body = wire.encodeQuick({ model, messages: [{ role: 'user', content: 'ping' }], plain: true, provider });
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
@@ -116,7 +121,7 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
     const said = decoded && (String(decoded.text || '').trim() || String(decoded.reasoning || '').trim() || (decoded.toolCalls || []).length || Number((wire.normalizeUsage(decoded.usage) || {}).completion_tokens) > 0);
     return { ok: true, answered: Boolean(said) };
   } catch (e) {
-    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed') };
+    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), ...providerFailureCause(e) };
   } finally { if (timer) clearTimeout(timer); }
 }
 // v0.6: expose the workbench's own tools to a native provider as OpenAI function-calling schema.
@@ -2476,6 +2481,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   // anything else is re-thrown to preserve the existing error path & attribution.
   const transportFailure = e => {
     if (e && e.name === 'AbortError') throw e;
+    if (e?.code === 'provider.redirected') return { httpError: e.message, text: '', reasoning: '', toolCalls: [] };   // the answer of the address, not a failure to reach it
     const disconnected = providerConnectionReset(e);
     const reason = failoverConnectReason(e) || (disconnected ? 'connect' : null);
     if (reason) return { transportError: (e && e.message) ? e.message : String(e), transportReason: reason,

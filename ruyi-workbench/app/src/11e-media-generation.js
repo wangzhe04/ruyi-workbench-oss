@@ -279,7 +279,7 @@ const MediaGeneration = (() => {
     if (veo && ![4,6,8].includes(duration)) return failure('media.invalid_duration', { hint: 'Use 4, 6 or 8 seconds for Veo.' });
     if (mode === 'gemini' && !/^[a-z0-9][a-z0-9_.-]{0,159}$/i.test(model)) return failure('media.invalid_model');
 
-    const endpoint = String(provider.baseUrl || base).trim().replace(/\/+$/, '');
+    const exact = provider.connection?.exact === true, endpoint = String(!exact && provider.baseUrl || base).trim().replace(/\/+$/, '');   // as it is: only for the conversation
     const native = base.replace(/\/(?:compatible-mode\/|api\/)?v\d+$/i, '') + '/api/v1';
     const google = endpoint.replace(/\/(?:openai|v\d+)$/i, '').replace(/\/v1beta$/i, '') + '/v1beta';
     const isGoogle = mode === 'gemini' && new URL(google).origin === 'https://generativelanguage.googleapis.com';
@@ -299,18 +299,13 @@ const MediaGeneration = (() => {
       status = undefined;
       // Chat-style generation authenticates exactly like the provider's own wire protocol (an Anthropic gateway
       // may need x-api-key, bearer or both). The dedicated media APIs keep their own documented header.
-      const headers = new Headers(chatStyle ? providerWireProtocol(provider).requestHeaders(provider) : provider.extraHeaders || {});
-      const key = String(provider.apiKey || '').trim();
-      if (key && !chatStyle) {
-        if (sound) headers.set('xi-api-key', key);
-        else if (isGoogle) headers.set('x-goog-api-key', key);
-        else if (!headers.has('authorization')) headers.set('authorization', 'Bearer ' + key);
-      }
+      const headers = new Headers(chatStyle ? providerWireProtocol(provider).requestHeaders(provider)
+        : ProviderConnection.headersKeyLast(provider, key => [sound ? ['xi-api-key', key] : isGoogle ? ['x-goog-api-key', key] : ['authorization', 'Bearer ' + key]]));
       if (body) headers.set('content-type', 'application/json');
       if (mode === 'wan' && body) headers.set('X-DashScope-Async', 'enable');
       const timeout = AbortSignal.timeout(video && !binary && !chatStyle ? 30000 : video ? 300000 : 120000);
       assertAllowed();
-      const response = await fetch(target, {
+      const response = await fetch(ProviderConnection.joinQuery(provider, target), {
         method: body ? 'POST' : 'GET', headers, redirect: redirect ? 'manual' : 'error',
         body: body && JSON.stringify(body), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
@@ -564,8 +559,8 @@ const MediaGeneration = (() => {
       } else if (['chat','responses'].includes(mode)) {
         const input = video ? text + '\nVideo: ' + duration + 's, ' + ratio + '.' : text;
         const json = mode === 'chat'
-          ? await request(base + '/chat/completions', { model, messages: [{ role: 'user', content: input }], stream: false })
-          : await request(endpoint + '/responses', { model, input, stream: false });
+          ? await request(exact ? providerWireProtocol(mode).completionUrl(provider) : base + '/chat/completions', { model, messages: [{ role: 'user', content: input }], stream: false })
+          : await request(exact ? providerWireProtocol(mode).completionUrl(provider) : endpoint + '/responses', { model, input, stream: false });
         data = await readAsset(mediaSource(json, video));
       } else if (video) {
         data = await videoJob();

@@ -1315,7 +1315,7 @@ async function planPrivacyToolDisclosure(name, original, execution, restorePath)
   const selectAuthority = config => JSON.stringify({
     defaultWorkspace: config.defaultWorkspace, recentWorkspaces: config.recentWorkspaces, workspaces: config.workspaces,
     allowOutsideWorkspace: config.allowOutsideWorkspace, permissionMode: config.permissionMode, activeProvider: config.activeProvider,
-    providers: (config.providers || []).map(provider => [provider.id, provider.type, provider.baseUrl]),
+    providers: (config.providers || []).map(provider => [provider.id, provider.type, provider.baseUrl, ...(provider.connection ? [provider.connection] : [])]),
     mcpIdentity: crypto.createHash('sha256').update(JSON.stringify(config.externalMcpServers || [])).digest('hex'),
   });
   const authority = await readConfig(), authoritySignature = selectAuthority(authority);
@@ -2068,7 +2068,7 @@ const FILE_TOOL_HANDLERS = {
     PrivacyGateway.assertMediaAllowed(config);
     const route = config.mediaGeneration?.[args.kind];
     const provider = resolveProvider(config, route?.providerId);
-    const base = providerBaseWithV1(provider?.baseUrl);
+    const base = providerServiceUrl(provider, '');
     if (!route?.model || !base) return { ok: false, code: 'media.not_configured', error: 'Configure this kind under Settings > Model assignment > Media generation.' };
     if (route.protocol === 'tower-web' && config.allowCommandTools === false) {
       return {ok:false, code:'media.web_disabled', error:'Tower Web requires the RuyiTower desktop helper and command tools.'};

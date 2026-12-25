@@ -77,15 +77,11 @@ function anthropicBaseUrl(baseUrl) {
 function anthropicApiBase(baseUrl) {
   return providerBaseWithV1(anthropicBaseUrl(baseUrl));
 }
-function anthropicMessagesUrl(baseUrl) {
-  const base = anthropicApiBase(baseUrl);
-  return base ? base + '/messages' : '';
-}
-function anthropicModelsUrl(baseUrl) {
-  const base = anthropicApiBase(baseUrl);
-  return base ? base + '/models' : '';
-}
-// 学到的上限的键。endpoint 可以是 Base URL(编码一侧手里有 provider.baseUrl),也可以是本次请求的完整端点(重打一侧手里有 chatUrl):
+const anthropicEndpoint = path => address => { const base = anthropicApiBase(address); return base ? base + path : ''; };
+function anthropicMessagesUrl(service) { return ProviderConnection.address(service, anthropicEndpoint('/messages'), true); }
+function anthropicModelsUrl(service) { return ProviderConnection.address(service, anthropicEndpoint('/models')); }
+function anthropicShownBase(service) { return ProviderConnection.address(ProviderConnection.withoutQuery(service), anthropicApiBase, true); }
+// 学到的上限的键。endpoint 是本次请求的完整端点(编码一侧由整家服务算出来,重打一侧手里有 chatUrl),给 Base URL 也认:
 // 两者都过 anthropicApiBase,于是「…/anthropic」「…/anthropic/」「…/anthropic/v1/messages」是同一个键;主机名大小写不分。缺省端点 = ''。
 function anthropicLearnedCapKey(endpoint, model) {
   return anthropicApiBase(endpoint).toLowerCase() + '\n' + String(model || '');
@@ -130,19 +126,12 @@ function anthropicOfficialFeatures(provider, model) {
   };
 }
 function anthropicRequestHeaders(provider, opts) {
-  const headers = { 'content-type': 'application/json', 'anthropic-version': ANTHROPIC_API_VERSION };
-  const key = String((provider && provider.apiKey) || '').trim();
-  if (key) {
-    const mode = normalizeAnthropicAuth(provider && provider.anthropicAuth);
-    const official = anthropicOfficialHost(provider && provider.baseUrl);
-    if (mode !== 'bearer') headers['x-api-key'] = key;
-    if (mode === 'bearer' || (!mode && !official)) headers['authorization'] = 'Bearer ' + key;
-  }
+  const mode = normalizeAnthropicAuth(provider && provider.anthropicAuth), official = anthropicOfficialHost(provider && provider.baseUrl);
+  const auto = key => [...(mode !== 'bearer' ? [['x-api-key', key]] : []), ...(mode === 'bearer' || (!mode && !official) ? [['authorization', 'Bearer ' + key]] : [])];
   const features = anthropicOfficialFeatures(provider, opts && opts.model);
   const betas = [features.thinkingBinding ? ANTHROPIC_BETA_THINKING_BINDING : '', features.fallbacks ? ANTHROPIC_BETA_FALLBACK : ''].filter(Boolean);
-  if (betas.length) headers['anthropic-beta'] = betas.join(',');
-  if (provider && provider.extraHeaders) Object.assign(headers, provider.extraHeaders);
-  return headers;
+  return ProviderConnection.headers(provider, { fixed: { 'content-type': 'application/json', 'anthropic-version': ANTHROPIC_API_VERSION }, auto,
+    more: betas.length ? { 'anthropic-beta': betas.join(',') } : {} });
 }
 // 思考配置。display:'summarized' 让界面拿得到可读的推理摘要 —— Opus 5.5 / Sonnet 5.5 把工具调用之间的进度说明也放进思考块,
 // 缺省 display:'omitted' 时界面会在整个长回合里一声不吭。官方主机再带 block_binding:drop_block(前缀对不上的思考块由 API 丢掉,
@@ -157,7 +146,7 @@ function anthropicClassicThinking(maxTokens, effort) {
   return budget >= ANTHROPIC_THINKING_BUDGET_MIN ? { type: 'enabled', budget_tokens: budget } : null;
 }
 function anthropicThinkingFor(provider, model, maxTokens) {
-  if (anthropicLearnedNoThinking.has(anthropicLearnedCapKey(provider && provider.baseUrl, model))) return null;
+  if (anthropicLearnedNoThinking.has(anthropicLearnedCapKey(anthropicMessagesUrl(provider), model))) return null;
   const mode = normalizeAnthropicThinking(provider && provider.anthropicThinking);
   const traits = anthropicModelTraits(model);
   // 网关上的 DeepSeek / Kimi 等缺省就会思考:什么都不发等于没关(实测「关」与「缺省」思考量一样)。不认的端点由 retryOn400 去掉并记住。
@@ -327,7 +316,7 @@ function anthropicMessagesFromHistory(history, model, hasTools, cacheUserPrefix,
 // foldSystem 在这里没有区别:后插的 system 规则总是以 <system-reminder> 留在对话里(Messages 没有多 system 通道,但丢掉不行)。
 // hasTools:这一发会不会带 tools(调用方随后 applyTools)。不是 true 时工具块改写成文字(见 anthropicAssistantBlocks),也不回放思考块。
 function anthropicMaxTokensFor(provider, model, wanted) {
-  const cap = anthropicLearnedMaxTokens.get(anthropicLearnedCapKey(provider && provider.baseUrl, model));
+  const cap = anthropicLearnedMaxTokens.get(anthropicLearnedCapKey(anthropicMessagesUrl(provider), model));
   return cap && cap < wanted ? cap : wanted;
 }
 // 从 400 报文里读出网关允许的 max_tokens 上限:「valid range … is [1, 8192]」/「max_tokens: 64000 > 32000」/「less than or equal to 8192」。

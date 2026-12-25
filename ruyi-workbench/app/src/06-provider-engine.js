@@ -183,7 +183,7 @@ function networkAnchors(config) {
   if (networkNotAsked(config)) return [];
   const list = [];
   const provider = activeOpenAiProvider(config);
-  if (provider && provider.baseUrl && !(providerBaseIsLocalOrLan(provider.baseUrl) && process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR !== '1')) list.push(providerBaseWithV1(provider.baseUrl));
+  if (provider && provider.baseUrl && !(providerBaseIsLocalOrLan(provider.baseUrl) && process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR !== '1')) list.push(providerServiceUrl(provider, ''));
   if (process.env.WCW_TEST_NO_NET_ANCHORS !== '1') { for (const a of NETWORK_ANCHORS) list.push(a); }
   return [...new Set(list.filter(Boolean))];
 }
@@ -1574,7 +1574,7 @@ function mergeAuxCallUsage(rows) {
 // 每次调用至多一次 400/422 兼容重打(推理模型拒收 temperature、端点不认推理 / 输出字段)与一次输出升档(命中上限)。
 async function providerRawCompletion(provider, history, options) {
   const wire = providerWireProtocol(provider);
-  const chatUrl = wire.completionUrl(provider.baseUrl);
+  const chatUrl = wire.completionUrl(provider);
   const model = String(provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
   if (!chatUrl || !model || typeof fetch !== 'function') {
     return { ok: false, error: !chatUrl ? 'provider base URL is not set' : (!model ? 'no model selected for this provider' : 'fetch unavailable') };
