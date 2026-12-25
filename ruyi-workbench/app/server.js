@@ -48297,7 +48297,7 @@ async function runClaudeTurn({
         // P2-2: 传 onSourceMismatch —— 某技能的注册表来源与启用时锁定的 source 不一致(换 cwd 被顶替)→ 跳过注入并通知一次。
         const skillEntries = await resolveEnabledSkillEntries(session, config, workingDir, capsForSkills,
           (id, was, now, reason) => { try { onEvent({ type: 'stderr', text: reason ? `[技能] ${id} 未载入，${reason}。` : `[技能] 技能 ${id} 来源已变化(启用时为 ${was || '未知'},现为 ${now || '未知'}),已暂停注入,请在技能库重新启用。` }); } catch { /* 通知失败不阻断 */ } }
-        ).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
+        ).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; }).then(list => list.filter(e => !e.nativeToClaude));
         const skillSec = buildSkillsPromptSection(skillEntries, 'claude', config);
         // 第35波 P2: 技能索引改走 stdin(indexSecs),不再经 cmd.exe 命令行 —— 无需 %/! 全角中和,原文注入保真。
         if (skillSec) indexSecs.push(skillSec);
@@ -104252,6 +104252,18 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   return { ok: false, id, error: '技能说明无法放入工具结果预算' };
 }
 
+// The skills of a project: <project>/.claude/skills and <project>/.ruyi/skills, read and trusted alike; the same name in .ruyi/skills wins.
+// Claude Code reads .claude/skills itself (nativeToClaude: not handed to it a second time). Where the project is the home folder, those
+// are the person's own skills and stay what they were (source claude-code).
+async function readProjectSkills(cwd, caps, unreadable) {
+  const root = path.resolve(String(cwd)), claude = path.join(root, '.claude', 'skills');
+  const own = [path.join(os.homedir(), '.claude', 'skills'), path.join(agentCliHomes().claude, 'skills')].some(dir => path.relative(dir, claude) === '');
+  const out = new Map();
+  if (!own) for (const [id, e] of await readSkillDir(claude, 'project', caps, unreadable)) out.set(id, { ...e, nativeToClaude: true });
+  for (const [id, e] of await readSkillDir(path.join(root, '.ruyi', 'skills'), 'project', caps, unreadable)) out.set(id, e);
+  return out;
+}
+
 async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unreadable = null) {
   if (!migrationOwned && typeof MigrationHooks !== 'undefined' && typeof MigrationHooks.withSkillRead === 'function') {
     return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true, unreadable));
@@ -104259,7 +104271,7 @@ async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unre
   if (caps === undefined) caps = await getCapabilities(config).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
   const out = [];
   const tk = path.join(externalRoot(), 'resources', 'plugins', 'ruyi-offline', 'offline-toolkit');
-  // ---- 技能: builtin(toolkit)→ user(dataRoot/skills)→ project(<cwd>/.ruyi/skills),后写覆盖同 id ----
+  // ---- 技能: builtin(toolkit)→ user(dataRoot/skills)→ project(<cwd>/.claude/skills,再 <cwd>/.ruyi/skills),后写覆盖同 id ----
   const skillMap = new Map();
   {
     const skillDir = path.join(tk, 'skills');
@@ -104291,7 +104303,7 @@ async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unre
   // 目录缺失时 readSkillDir 返回空 Map(优雅 no-op),与 ~/.claude/commands 的读取同精神。
   for (const [id, e] of await readSkillDir(path.join(os.homedir(), '.claude', 'skills'), 'claude-code', caps, unreadable)) skillMap.set(id, e);
   for (const [id, e] of await readSkillDir(paths.skills, 'user', caps, unreadable)) skillMap.set(id, e);
-  if (cwd) for (const [id, e] of await readSkillDir(path.join(path.resolve(String(cwd)), '.ruyi', 'skills'), 'project', caps, unreadable)) skillMap.set(id, e);
+  if (cwd) for (const [id, e] of await readProjectSkills(cwd, caps, unreadable)) skillMap.set(id, e);
   for (const e of skillMap.values()) out.push(e);
 
   // ---- 命令: builtin(toolkit commands)+ user(~/.claude/commands),沿用旧 scanSkills 的 '/'+name 语义 ----

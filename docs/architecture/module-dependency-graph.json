@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 179,
-    "providedSymbols": 5883,
+    "providedSymbols": 5884,
     "requiredSymbols": 5664,
     "edges": 1205,
     "forwardEdges": 74,
@@ -21809,6 +21809,7 @@
         "readDocuments",
         "readEnabledSkill",
         "readNativeMedia",
+        "readProjectSkills",
         "readSkillDir",
         "readSkillImportRecord",
         "resolveEnabledSkillEntries",

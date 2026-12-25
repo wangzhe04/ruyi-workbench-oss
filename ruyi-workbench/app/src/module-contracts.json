@@ -21547,6 +21547,7 @@
         "readDocuments",
         "readEnabledSkill",
         "readNativeMedia",
+        "readProjectSkills",
         "readSkillDir",
         "readSkillImportRecord",
         "resolveEnabledSkillEntries",

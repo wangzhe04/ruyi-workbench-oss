@@ -11,6 +11,11 @@
 - 这两项需要 Node 24.14 或更高版本;旧版本上开关不出现。
 - 电脑上的 Claude Code、外部工具程序(MCP)这些如意启动的别的程序,不受这两项影响。
 
+### 项目里的 .claude/skills
+
+**新增**
+- 如意自己的引擎现在也读项目里 `.claude/skills` 下的技能,和 `.ruyi/skills` 一样对待;两边同名时用 `.ruyi/skills` 的那一份。Claude Code 的线程仍由 Claude Code 自己读,不会给两遍。
+
 ### 做动作之前，先说清要做什么
 
 **有变化**
