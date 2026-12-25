@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 170,
-    "providedSymbols": 5775,
-    "requiredSymbols": 5478,
+    "providedSymbols": 5777,
+    "requiredSymbols": 5482,
     "edges": 1142,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -1782,6 +1782,7 @@
         "consentEndForAll",
         "consentSettingsMode",
         "endThreadConsent",
+        "helperLaunch",
         "helperPermissionMode",
         "liveSessionPermissionMode",
         "normalizeSessionDesktopTools",
@@ -1800,7 +1801,8 @@
         "settingsPermissionMode",
         "stewardWatchOf",
         "threadConsentEnds",
-        "threadConsentMark"
+        "threadConsentMark",
+        "threadPermissionModeNow"
       ],
       "requires": [
         {
@@ -15784,6 +15786,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "helperLaunch",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "helperPermissionMode",
           "kinds": [
             "call"
@@ -15806,6 +15815,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadPermissionModeNow",
           "kinds": [
             "call"
           ]
@@ -38498,6 +38514,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "helperLaunch",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "liveSessionPermissionMode",
           "kinds": [
             "call"
@@ -38520,6 +38543,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "threadConsentMark",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadPermissionModeNow",
           "kinds": [
             "call"
           ]
@@ -50340,10 +50370,12 @@
       "symbols": [
         "configAtCall",
         "configWithModeNow",
+        "helperLaunch",
         "helperPermissionMode",
         "permissionModeBasisOf",
         "permissionModeNow",
-        "sessionDesktopToolsOf"
+        "sessionDesktopToolsOf",
+        "threadPermissionModeNow"
       ],
       "direction": "backward"
     },
@@ -53399,10 +53431,12 @@
       "to": "02d-session-overrides.js",
       "symbols": [
         "applySessionDesktopToolsOverride",
+        "helperLaunch",
         "liveSessionPermissionMode",
         "permissionModeStricter",
         "sessionDesktopToolsOf",
-        "threadConsentMark"
+        "threadConsentMark",
+        "threadPermissionModeNow"
       ],
       "direction": "backward"
     },
