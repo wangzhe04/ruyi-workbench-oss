@@ -1,6 +1,7 @@
-// What a thread can do while another one holds its folder (3.4): look at the holder, answer it, or work beside it.
+// What a thread can do while another one holds its folder (3.4): look at the holder, answer it, work beside it, or go to another
+// folder with the same sentence.
 // The sentence is made in turn-activity.js; this puts the buttons next to it, in the line above the input box.
-export function createFolderWait({ api, apiErrText, el, t, toast, openSession, waitingId }) {
+export function createFolderWait({ api, apiErrText, apiErrorInfo, el, t, toast, openSession, waitingId, moved }) {
   const button = (cls, label, act) => {
     const node = el('button', cls, label); node.type = 'button';
     node.onclick = async () => { node.disabled = true; try { await act(); } catch (error) { toast(apiErrText(error), 'err'); } finally { node.disabled = false; } };
@@ -10,13 +11,31 @@ export function createFolderWait({ api, apiErrText, el, t, toast, openSession, w
     const done = await api('/api/steward/arbiter/together', { method: 'POST', body: JSON.stringify({ sessionId }) });
     if (!done.together) toast(t('folderWait.goesOn'));
   }
-  function choices(sessionId, holder) {
+  // The question that the server has first (files without a commit), or another way if git cannot make a copy, take the place of the buttons.
+  async function elsewhere(acts, sessionId, options = {}) {
+    let done;
+    try { done = await api('/api/steward/arbiter/elsewhere', { method: 'POST', body: JSON.stringify({ sessionId, ...options }) }); }
+    catch (error) {
+      const code = apiErrorInfo(error).code, open = code === 'thread.copy_uncommitted';
+      if (!open && !['thread.copy_failed', 'thread.copy_no_commit'].includes(code) || !acts.isConnected) throw error;
+      const before = [...acts.childNodes];
+      acts.replaceChildren(el('span', 'ta-ask', apiErrText(error)),
+        button('mini', t(open ? 'folderWait.openAnyway' : 'folderWait.emptyFolder'), () => elsewhere(acts, sessionId, open ? { uncommitted: true } : { empty: true })),
+        button('mini', t('folderWait.keepWaiting'), () => acts.replaceChildren(...before)));
+      return;
+    }
+    if (!done.moved) { toast(t('folderWait.goesOn')); return; }
+    toast(t(done.kind === 'copy' ? 'folderWait.inCopy' : 'folderWait.inEmpty', { folder: done.cwd, branch: done.branch }));
+    await moved(done);
+  }
+  function choices(acts, sessionId, holder) {
     const more = el('details', 'ta-more'), summary = el('summary', 'mini', '…'), list = el('div', 'ta-menu');
     summary.title = t('folderWait.more'); summary.setAttribute('aria-label', t('folderWait.more'));
     more.onkeydown = event => { if (event.key === 'Escape' && more.open) { event.stopPropagation(); more.open = false; summary.focus(); } };
     list.append(button('mini', t('folderWait.together'), () => together(sessionId)), el('p', 'ta-cost', t('folderWait.togetherCost')));
     more.append(summary, list);
-    return [...(holder.asks ? [button('mini', t('folderWait.answer'), () => openSession(holder.sessionId))] : []), more];
+    const away = button('mini', t('folderWait.elsewhere'), () => elsewhere(acts, sessionId)); away.title = t('folderWait.elsewhereHint');
+    return [...(holder.asks ? [button('mini', t('folderWait.answer'), () => openSession(holder.sessionId))] : []), away, more];
   }
   // Called with every drawing of the line, once a second: what stands there already stays, an open menu too.
   return function paint(bar, holder) {
@@ -31,7 +50,7 @@ export function createFolderWait({ api, apiErrText, el, t, toast, openSession, w
     old?.remove();
     if (!holder) return;
     const acts = el('span', 'ta-acts'); acts.dataset.signature = signature;
-    acts.append(...choices(sessionId, holder));
+    acts.append(...choices(acts, sessionId, holder));
     bar.append(acts);
   };
 }

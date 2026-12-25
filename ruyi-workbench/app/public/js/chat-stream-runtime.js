@@ -45,7 +45,8 @@ export function isThinkingNarrativeBoundary(evt) { // 批 3·D:导出只为 thin
 }
 
 // 引擎开口说话、动手做事，都在用户那句写进线程之后：见到其中一样，这句就算到了（words-in-flight.js）。
-const AFTER_STORED_RE = /"type":"(?:assistant_delta|thinking_delta|tool_use)"/;
+// 也算到了：它等文件夹时被人换到另一条线程里去做了（movedTo，13bt）。
+const AFTER_STORED_RE = /"type":"(?:assistant_delta|thinking_delta|tool_use)"|"movedTo":"sess_/;
 // 一句话没有变成回合（155 §3.2 第 4 条）：没被收下、人撤回了、或者没等到回话。为它先画的那一行与那只壳撤掉（undo），话与附件还给【那条线程】的草稿，
 // 不看屏幕上此刻是谁。typed = 他打的字，一定还；按钮替他说的话（重试、模板）只还进空着的框，不混进他正写的那份。
 function unsentWords({ t, toast, words, threadId, title, message, files, key, here, undo, turnSeq, api, halted, renew, unknown, replaced }) {

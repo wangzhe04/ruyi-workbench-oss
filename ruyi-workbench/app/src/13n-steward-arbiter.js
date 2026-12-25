@@ -458,10 +458,10 @@ async function stewardArbiterDrain() {
   }
   stewardArbiterStarvationBump(Date.now());
   for (const entry of [...stewardArbiter.queue]) {
-    if (entry.cancelled || stewardArbiter.queue.indexOf(entry) < 0) continue;
+    if (entry.cancelled || entry.hold || stewardArbiter.queue.indexOf(entry) < 0) continue;
     const blocked = await stewardArbiterBlocked(entry, config);
     const at = stewardArbiter.queue.indexOf(entry);   // await 期间队列可能被别的路径改过,重新定位
-    if (entry.cancelled || at < 0) continue;
+    if (entry.cancelled || entry.hold || at < 0) continue;
     // 116-3 P0-5:waited 在这里置(而不是入队时)—— 全新条目现在也先入队,只有【真的被挡住】的那些
     // 才该在事件流里出现 waiting/acquired/released 三帧。
     if (blocked) {
@@ -529,6 +529,8 @@ async function stewardAcquireTurnSlot(input) {
     wait: null,
     waitSignature: '',
     lastResource: '',
+    turn: opts.turn || null,
+    hold: false,
     resolve: null,
     onAbort: null,
     onEvent: typeof opts.onEvent === 'function' ? opts.onEvent : null,
@@ -612,6 +614,20 @@ function stewardArbiterWorkTogether(sessionId) {
   logEvent({ kind: 'steward_arbiter_together', sessionId, cwdKey: entry.cwdKey, holder: entry.wait?.lock?.sessionId || '' });
   stewardArbiterScheduleDrain();
   return { ok: true, sessionId, together: true };
+}
+// Another folder is made for a turn that waits (13bt). Until that is done it keeps its place and does not start. null: it does
+// not wait for a folder (any more), or its folder is being made already.
+function stewardArbiterHold(sessionId, on = true) {
+  const entry = stewardArbiter.queue.find(row => !row.cancelled && row.sessionId === sessionId);
+  if (!on) { if (entry) { entry.hold = false; stewardArbiterScheduleDrain(); } return null; }
+  if (!entry?.turn || !entry.wait?.lock || entry.hold) return null;
+  entry.hold = true;
+  return entry;
+}
+const stewardArbiterWaits = entry => !entry.cancelled && stewardArbiter.queue.includes(entry);
+function stewardArbiterMove(entry, cwd) {
+  entry.cwdKey = stewardArbiterCwdKey(cwd);
+  if (entry.sharedRoot) entry.sharedRoot = workspaceBaselinePathKey(cwd);
 }
 // The holder begins or stops to wait for a person: whoever waits for it says so at once.
 RUYI_EVENTS.subscribe((name, payload) => {

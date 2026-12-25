@@ -96,3 +96,25 @@ test('the page: one plain sentence, in both languages, and which buttons stand n
     assert.notEqual(view({ sessionId: id(1), title: 'B', queued: true }).head, works.head);
   }
 });
+
+test('the page: the buttons, the name to click, and the question before a copy', async () => {
+  require('../lib/page-dom.js').install(); const doc = globalThis.document;
+  const { createFolderWait } = await import('../../ruyi-workbench/app/public/js/folder-wait.js');
+  const el = (tag, cls, text) => { const node = doc.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
+  const asked = [], opened = [], went = [], told = [], answers = [];
+  const paint = createFolderWait({ el, t: key => key, toast: text => told.push(text), apiErrText: error => error.code, apiErrorInfo: error => error, openSession: to => opened.push(to), waitingId: () => 'sess_me', moved: done => went.push(done.sessionId),
+    async api(url, { body }) { asked.push([url.split('/').at(-1), JSON.parse(body)]); const answer = answers.shift(); if (answer.code) throw answer; return answer; } });
+  const bar = el('div'); bar.append(el('span', 'ta-text', '「B」占着')); doc.body.append(bar);
+  const labels = () => [...bar.querySelector('.ta-acts').children].filter(node => node.tagName === 'BUTTON').map(node => node.textContent), click = async (scope, label) => { await [...scope.querySelectorAll('button')].find(node => node.textContent === label).onclick(); };
+  const holder = { sessionId: 'sess_b', name: 'B', asks: '' };
+  paint(bar, holder); assert.deepEqual(labels(), ['folderWait.elsewhere']);
+  await click(bar, 'B'); paint(bar, { ...holder, asks: 'question' }); assert.deepEqual(labels(), ['folderWait.answer', 'folderWait.elsewhere']);
+  await click(bar, 'folderWait.answer'); assert.deepEqual(opened, ['sess_b', 'sess_b']);
+  const acts = bar.querySelector('.ta-acts'); paint(bar, { ...holder, asks: 'question' }); assert.equal(bar.querySelector('.ta-acts'), acts, 'an open menu stays');
+  answers.push({ code: 'thread.copy_uncommitted' }, { moved: true, sessionId: 'sess_me', kind: 'copy' });
+  await click(bar, 'folderWait.elsewhere'); assert.deepEqual(labels(), ['folderWait.openAnyway', 'folderWait.keepWaiting']);
+  await click(bar, 'folderWait.openAnyway'); assert.deepEqual(asked.map(row => row[1].uncommitted), [undefined, true]); assert.deepEqual(went, ['sess_me']);
+  await click(bar, 'folderWait.keepWaiting'); answers.push({ together: false }); await click(bar, 'folderWait.together');
+  assert.deepEqual(asked.at(-1), ['together', { sessionId: 'sess_me' }]); assert.equal(told.at(-1), 'folderWait.goesOn');
+  paint(bar, undefined); assert.equal(bar.querySelector('.ta-acts'), null);
+});

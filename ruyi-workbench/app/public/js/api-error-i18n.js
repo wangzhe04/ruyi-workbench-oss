@@ -118,6 +118,7 @@ const CODE_COPY = new Set([
   'storage.read_failed', 'storage.file_damaged', 'storage.delete_failed', 'skills.list_unreadable',
   // 3.2:对线程说的话没有递进去(13br)。话留在输入框里,每一句都说清它在等什么、接下来能做什么。
   'thread.waits_permission', 'thread.queued', 'thread.answer_text_only', 'thread.not_started', 'thread.waits_answer', 'thread.choose_on_card', 'thread.answer_missed',
+  'thread.copy_uncommitted', 'thread.copy_no_commit', 'thread.copy_failed', 'thread.folder_failed', 'thread.folder_limited', 'thread.cannot_move',   // 3.4: another folder for a thread that waits (13bt)
   'thread.answer_too_long', 'thread.words_too_long', 'thread.files_unusable', 'thread.page_gone', 'steer.answer_pending', 'steer.queue_full', 'steer.kimi_settling', 'steer.engine_unsupported', 'steer.inject_failed', 'steer.no_live_turn',
   // 3.3:以前只有服务端那句中文的(00-boot LEGACY_API_ERROR_CODES 给的码,和几条路由直接给的)。
   'thread.turn_running', 'agent_run.still_running', 'agent_run.delete_running', 'agent_run.already_ended', 'agent_run.proposal_gone', 'agent_run.proposal_handled',
@@ -129,7 +130,7 @@ const CODE_COPY = new Set([
   'playbook.incomplete', 'skill.not_found', 'skill.not_yours', 'kimi.cli_missing', 'kimi.models_unreadable', 'kimi.no_session', 'claude.compact_native',
 ]);
 // 服务端 message 里带着「这一次具体为什么」的码（不是固定英文句）：文案后面附上原话。
-export const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed', 'thread.not_started', 'overlay.tool_failed', 'overlay.unpack_failed', 'compact.failed']);
+export const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed', 'thread.not_started', 'thread.copy_failed', 'overlay.tool_failed', 'overlay.unpack_failed', 'compact.failed']);
 const STABLE_CODE = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/;
 export function apiErrorCopyKey(code) {
   const value = typeof code === 'string' ? code : '';

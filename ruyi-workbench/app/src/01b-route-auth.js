@@ -236,6 +236,7 @@ const ROUTE_AUTH = [
   { m: 'GET', p: '/api/steward/arbiter', auth: 'token' },
   { m: 'POST', p: '/api/steward/arbiter/prioritize', auth: 'token' },
   { m: 'POST', p: '/api/steward/arbiter/together', auth: 'token' },
+  { m: 'POST', p: '/api/steward/arbiter/elsewhere', auth: 'token' },
   // 第116波116-2e(27号文§4「面板」): 管家记忆面板。读面透出的是「管家记得的关于你」的全部原文
   // (身份/偏好/习惯),写面能改能清 —— 敏感度同上,六条一律 token 级(不给 token-browser)。
   { m: 'GET', p: '/api/steward/memory', auth: 'token' },
