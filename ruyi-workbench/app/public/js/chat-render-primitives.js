@@ -24,6 +24,29 @@ function stripBridgedToolPrefix(toolName) {
   const idx = name.lastIndexOf('__');
   return idx >= 0 ? name.slice(idx + 2) : name;
 }
+// 这一步没有开始：内容在点头之后变了，或者计划里的这一步已经失效。回话可能是对象、JSON 文本，或 MCP 的内容块。
+// 只信如意自己给的（code 以 rlink. 开头）：别的工具或一份文件里也可能写着 step。
+export function toolStepNoticeKey(result) {
+  let value = result?.step ? result : result?.content ?? result;
+  if (Array.isArray(value)) value = value.find(block => block?.type === 'text')?.text;
+  if (typeof value === 'string') {
+    if (!value.includes('"step"')) return '';
+    try { value = JSON.parse(value); } catch { return ''; }
+  }
+  return value?.ok === false && String(value.code || '').startsWith('rlink.') && (value.step === 'changed' || value.step === 'expired') ? 'hyperlink.step.' + value.step : '';
+}
+
+// 清空徽标位。回 true = 不用再往下画：没有这个位置，或已经写上了「这一步没有开始」（不展开卡片也要读得到）。
+function startStaleBadge(host, result, t) {
+  if (!host) return true;
+  host.textContent = '';
+  delete host.dataset.stale;
+  const step = toolStepNoticeKey(result);
+  if (!step) return false;
+  host.dataset.stale = 'step'; host.textContent = t(step); host.title = '';
+  return true;
+}
+
 export function detectToolImagePath(toolName, result) {
   if (!result || typeof result !== 'object') return null;
   if (result.success === false || result.ok === false) return null;
@@ -1033,9 +1056,7 @@ export function createChatRenderPrimitives(deps = {}) {
   }
   // 幂等(先清空 + 去掉标记):流式路径拿到结果后再调一次也不会画两枚。
   function renderStaleBadgeInto(host, name, result) {
-    if (!host) return;
-    host.textContent = '';
-    delete host.dataset.stale;
+    if (startStaleBadge(host, result, t)) return;
     const days = staleCacheDays(name, result);
     if (days == null) return;
     host.dataset.stale = 'cache';

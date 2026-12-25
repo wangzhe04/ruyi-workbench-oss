@@ -1016,7 +1016,7 @@ test('⑰ 带着大段数据的联网请求：管家的「事项待决」与右�
     ASK_HEAD_KEYS: { permission: 'stewardShell.drawer.asksYouPermission' }, ASK_TIER_KEYS: { read: 'stewardShell.drawer.askTier.read' }, press: { changed() {} }, questionTakesWords: () => false, askWords: { paint() {} },
     session: null, missionRow: null, sessionId: 's2', doc: () => document, threadToolLabel: name => name, describePermission, el, t };
   const meta = pending => {
-    new Function(...Object.keys(names), 'pendingForThread', 'let askSignature = "", askPainted = "";' + functionBlock(readJs('steward-drawer.js'), 'renderAsk') + '\nrenderAsk();')(...Object.values(names), pending);
+    new Function(...Object.keys(names), 'pendingForThread', 'let askSignature = "", askPainted = "";' + functionBlock(readJs('steward-drawer.js'), 'appendAskMeta') + '\n' + functionBlock(readJs('steward-drawer.js'), 'renderAsk') + '\nrenderAsk();')(...Object.values(names), pending);
     return nodes.stewardDrawerAskMeta.children[0].textContent;
   };
   assert.equal(meta(request), why);

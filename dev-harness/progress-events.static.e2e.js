@@ -143,7 +143,7 @@ ok(classic.includes('activityBoundSession') && /sid !== activityBoundSession/.te
 
 const app = read('ruyi-workbench/app/public/app.js');
 ok(/import \{ createTurnActivity, describeTurnActivity \} from '\.\/js\/turn-activity\.js'/.test(app)
-  && /^\s*createTurnActivity,/m.test(app) && /^\s*describeTurnActivity,/m.test(app),
+  && /^\s*createTurnActivity,/m.test(app) && /^\s*describeTurnActivity[,:]/m.test(app),
   'D10 组装根把状态机注入 chat-stream-runtime(该文件全篇零 import 的既有纪律)');
 
 // 121-K1(34 号文 §8.1):D11–D14 原本钉的是【交办台】那一侧对同一个状态机的接线(共用 turnActivity、

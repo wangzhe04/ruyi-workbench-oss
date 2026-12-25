@@ -26,6 +26,39 @@ function shownQuestions(queue) {
 // 哪一枚麦克风正开着（工作台、管家各一枚；状态写在按钮上，见 composer-voice.js）。
 const voiceBusy = () => Boolean(document.querySelector(['starting', 'warming', 'recording', 'transcribing'].map(state => `.composer-voice[data-state="${state}"]`).join()));
 
+// 权限弹窗里动作任务（payload.job）的几块，以及与它共用位置的两行。
+function appendJobSentence(body, job) {
+  body.appendChild(el('p', 'perm-plain', job.text));
+  if (job.facts.length) body.appendChild(el('p', 'perm-facts', job.facts.join(' · ')));
+}
+// Revertibility line — the decision-moment trust signal (B3). Uses the event's `revertible` field
+// (server truth); the front-end does NOT re-implement the tier→revertible table.
+function appendRevertLine(body, { revertible, own, job }) {
+  const revLine = el('div', `perm-revert ${revertible ? 'yes' : 'no'}`,
+    revertible ? t('permission.revertible') : t('permission.notRevertible'));
+  if (job?.warning) revLine.textContent += ' ' + job.warning;
+  if (!own && !job?.harmless) body.append(revLine);   // 只写组件自己的文件夹：没有要撤销的改动
+  else if (job?.warning) body.append(el('div', 'perm-revert no', job.warning));
+}
+function appendJobWords(body, job, preStyle) {   // 发给引擎的原话，一字不改
+  const words = el('pre', 'perm-preview perm-words'); words.style.cssText = preStyle;
+  words.textContent = job.words.join('\n');
+  body.append(el('div', 'perm-words-label', t('permission.motion.words')), words);
+}
+function appendTechArgs(tech, { job, input, preStyle }) {
+  if (job?.sent) tech.appendChild(el('div', 'perm-words-label', t('permission.motion.sent')));
+  const pre = el('pre'); pre.style.cssText = preStyle;
+  const raw = job?.sent || input;   // 有最终发出去的那一份就给那一份
+  pre.textContent = (() => { try { return typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2); } catch { return String(raw); } })();
+  tech.appendChild(pre);
+}
+function appendLasting(body, sessBox, id) {
+  const lasting = el('p', 'perm-lasting', t('permission.motion.lasting'));
+  lasting.id = 'permLasting-' + id;
+  sessBox.setAttribute('aria-describedby', lasting.id);
+  body.appendChild(lasting);
+}
+
 export function createInteractionPromptsDomain({
   apiErrText = error => String(error && error.message || error || ''),
   engineLabel = () => '',
@@ -485,7 +518,7 @@ function autoAnswer(raw) {
   if (raw.type !== 'permission' || !sessionAllowCovers(raw.sessionId, raw.payload)) return false;
   if (autoAllowing.has(raw.id)) return true;
   autoAllowing.add(raw.id);
-  void decide(raw.id, 'allow', { standing: true }, true).then(ok => {
+  void decide(raw.id, 'allow', { standing: true, consent: 'thread' }, true).then(ok => {   // 记进计划的账:是先前那一句「不再问我」答的
     autoAllowing.delete(raw.id);
     if (ok) promptQueue.settle(raw.id);
     else promptQueue.offer(raw);
@@ -518,36 +551,33 @@ function renderPermissionModal(item, ctx) {
   // Humanized title + raw tool name (mono, secondary) so power users still see exactly what runs.
   const titleRow = el('div', 'perm-title-row');
   const own = evt.ownFolder === true, verb = permissionVerb(display.name, { humanizeToolName, ownFolder: own });
-  titleRow.append(el('span', 'perm-verb', verb));
-  const badge = el('span', `perm-tier ${tierMeta.cls}`), view = describePermission(item);
+  const view = describePermission(item), job = view.title ? view : null;   // 动作任务：标题和这一句代替工具名与参数
+  if (!job) titleRow.append(el('span', 'perm-verb', verb));
+  const badge = el('span', `perm-tier ${tierMeta.cls}`);
   badge.append(el('span', 'perm-tier-dot'), el('span', '', tierMeta.label));
-  if (!own) titleRow.append(badge);   // 「修改」说的是项目里的文件，这次一个都不碰
+  if (!own && !job?.harmless) titleRow.append(badge);   // 「修改」说的是项目里的文件，这次一个都不碰
   // 为什么停下来问(删数据 / 关程序 / 往外发一大段数据 …),与管家「事项待决」同一份说法。
   if (view.note) titleRow.append(el('span', 'steward-decision-category', view.note));
-  body.append(titleRow);
-  const plain = permissionPlainSummary(display.name, display.input, { t, humanizeToolName, ownFolder: own });
+  if (titleRow.childNodes.length) body.append(titleRow);
+  const plain = job ? null : permissionPlainSummary(display.name, display.input, { t, humanizeToolName, ownFolder: own });
   if (plain) body.appendChild(el('p', 'perm-plain', plain.text));
+  if (job) appendJobSentence(body, job);
   if (view.folder) body.appendChild(el('p', 'perm-folder', view.folder));
-  // Revertibility line — the decision-moment trust signal (B3). Uses the event's `revertible` field
-  // (server truth); the front-end does NOT re-implement the tier→revertible table.
-  const revLine = el('div', `perm-revert ${revertible ? 'yes' : 'no'}`,
-    revertible ? t('permission.revertible') : t('permission.notRevertible'));
-  if (!own) body.append(revLine);   // 只写组件自己的文件夹：没有要撤销的改动
+  appendRevertLine(body, { revertible, own, job });
   const preStyle = 'background:var(--code-bg);border-radius:6px;padding:8px;max-height:200px;overflow:auto;font-family:var(--mono);font-size:var(--fs-sm);white-space:pre-wrap;word-break:break-word';
   if (plain && plain.preview) {
     const preview = el('pre', 'perm-preview'); preview.style.cssText = preStyle;
     preview.textContent = permissionPreviewText(plain.preview, t, { whole: isCommandTool(display.name) });
     body.appendChild(preview);
   }
+  if (job?.words.length) appendJobWords(body, job, preStyle);
   const tech = document.createElement('details');
   tech.className = 'perm-tech';
   // 认得的动作：人话已经说清，技术详情收起。带着大段数据往外发、又认不出的：直接摊开，不让人只看着一个动词按「允许」。
-  tech.open = !plain && (evt.carriesData === true || document.documentElement.getAttribute('data-ui-mode') === 'pro');
+  tech.open = !job && !plain && (evt.carriesData === true || document.documentElement.getAttribute('data-ui-mode') === 'pro');
   tech.appendChild(el('summary', '', t('permission.plain.techDetails')));
   tech.appendChild(el('div', 's-title perm-rawname', tool));
-  const pre = el('pre'); pre.style.cssText = preStyle;
-  pre.textContent = (() => { try { return JSON.stringify(evt.input, null, 2); } catch { return String(evt.input); } })();
-  tech.appendChild(pre);
+  appendTechArgs(tech, { job, input: evt.input, preStyle });
   body.appendChild(tech);
   // "本次线程自动允许" 与 "永久" 两个勾选都只给 read/edit 档(与收件坞「都允许」、永久规则同一条线)。
   // 执行档(命令/脚本/桌面)不给:按工具名放行等于这条线程里之后任何【不同】的命令都静默执行。
@@ -559,6 +589,7 @@ function renderPermissionModal(item, ctx) {
     const sessWrap = el('label', 'check');
     sessWrap.append(sessBox, document.createTextNode(' ' + t('permission.allowSession')));
     body.appendChild(sessWrap);
+    if (job) appendLasting(body, sessBox, item.id);
     const permWrap = el('label', 'check perm-persist');
     permBox = document.createElement('input'); permBox.type = 'checkbox';
     permWrap.append(permBox, document.createTextNode(' ' + t('permission.allowPersistent')));
@@ -575,7 +606,7 @@ function renderPermissionModal(item, ctx) {
   foot.append(minimizeButton(ctx, modalRef), deny, allow);
   // 135：Esc／✕／点背影 = 收进右下角小窗。修前是「取消即拒绝」,叠着几个弹窗时一次 Esc 全部拒掉。
   // 拒绝只剩那枚明确的「拒绝」按钮;没人管的申请仍按后端超时自动拒绝(小窗里有倒计时)。
-  const modal = buildModal(t('permission.request.title', { action: verb }), body, foot, () => ctx.minimize());
+  const modal = buildModal(job ? job.title : t('permission.request.title', { action: verb }), body, foot, () => ctx.minimize());
   modalRef.current = modal;
   modal.backdrop.classList.add('permission-modal', 'prompt-queue-modal');
   modal.backdrop.dataset.sessionId = sid;

@@ -875,6 +875,14 @@ async function requestDelegationPermission(session, config, name, args, tier, on
   if (signal) { signal.addEventListener('abort', cancel, { once: true }); if (signal.aborted) cancel(); }
   try { return await decision; } finally { if (signal) signal.removeEventListener('abort', cancel); }
 }
+// How a helper asks (07 callQuestion put). A node that waits for an answer is not idle: waits(true) while somebody decides (09 onPermissionWait).
+function helperQuestion({ waits, session, config, name, tier, onEvent, signal }) {
+  return async (given, origin) => {
+    if (typeof waits === 'function') waits(true);
+    try { return await requestDelegationPermission(session, config, name, given, tier, onEvent, signal, await origin()); }
+    finally { if (typeof waits === 'function') waits(false); }
+  };
+}
 // 同一次派出去的几个助手:谁在做什么、有没有都要写同一个文件。修前只给一串节点编号 —— 助手不知道哪些文件归别人,也不知道别人在等什么,
 // 常见的结果是两个助手各写一份同名报告、后写的盖掉先写的。只列【可能同时在跑】的:上游的结果本来就会注入,下游还没开始。
 const PEER_FILE_RE = /[\w\u4e00-\u9fff][\w\u4e00-\u9fff./\\-]{0,80}\.[a-z][a-z0-9]{0,5}(?![\w])/gi;
@@ -1508,7 +1516,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             recheckAfterWait(tc, ntier, args, state);
             shared.begin();
             // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
-            result = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: place.session, config, provider, execution, workingDir: place.dir, projectDir: place.project, effectivePermissionMode: state.mode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, fileReader: subagentId || agentKey, textReadMax, contextWindow }));
+            result = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkDenied, agreed: state.agreed, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: place.session, config, provider, execution, workingDir: place.dir, projectDir: place.project, effectivePermissionMode: state.mode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, fileReader: subagentId || agentKey, textReadMax, contextWindow }));
           }
           catch (e) { result = toolFailureResult(e); } // 审计 N5:未知工具附 did-you-mean(N4 的命令/桌面开关由 toolCall 按 ctx.config 拒绝)
           finally { stopToolBeat(); releaseResourceLease(toolLease); if (shared) result = shared.leave(result); }
@@ -1545,7 +1553,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           toolCallCount += 1;
           // Forward the sub-turn's tool_use TAGGED with subagentId so the UI nests it (additive field).
           onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input: args, subagentId });
-          let resultObj; const state = { mode: '', approved: false, blocked: false };
+          let resultObj; const state = { mode: '', approved: false, blocked: false, agreed: { how: 'mode' } };
           // Arguments that cannot be read, or a result fetched again and again after a compaction: the call does not run (06x).
           const check = checkToolCall(tc, loopStep, subHistory, call.finishReason);
           if (check.refetch) logEvent({ kind: 'compaction_refetch', ...check.refetch, scope: 'subagent', ...(parentSession && parentSession.id ? { sessionId: String(parentSession.id) } : {}), ...(subagentId ? { subagentId: String(subagentId) } : {}), tool: loopStep.bare });
@@ -1609,19 +1617,20 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             // 会话覆盖取 parentSession —— 这里取同一个,两边同口径)。
             const switchedOff = async () => toolDisabledByPolicy(tc.name, await configAtCall(config, parentSession), sessionDesktopToolsOf(parentSession), bridge);   // 此刻的开关
             const bridgedPolicyOff = bridge || interactivePermissions ? await switchedOff() : '';
+            let expired;   // a step of a plan that is over: nobody was asked, and it is no denial
             if (interactivePermissions && gate === 'ask' && !bridgedPolicyOff) {
               const boundary = !bridge ? await preflightWriteBoundary(tc.name, args, { session: parentSession, config, workingDir }) : null;
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
-              let decision;
-              if (typeof onPermissionWait === 'function') onPermissionWait(true);
-              try { decision = await requestDelegationPermission(parentSession, config, tc.name, args, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, args, { session: parentSession, config, workingDir }), canUndo: await toolCallCanUndo(tc.name, args, { session: parentSession, config, workingDir }),
-                bridge: routeOf(unwrapToolInvokeCall({ name: tc.name, input: args }).name), stillAsks: () => nativeToolGate(modeNow(), ntier, tc.name, args, routeOf) !== 'allow' }); }
-              finally { if (typeof onPermissionWait === 'function') onPermissionWait(false); }
+              // The same card as in the main turn (07 askAboutCall), worked out with what the call itself gets below.
+              const asked = await askAboutCall(args, callQuestion({ name: tc.name, bridge, ctx: { session: parentSession, config, workingDir, ...(bridge ? {} : { rlinkDenied }) },
+                routeOf, gateNow: given => nativeToolGate(modeNow(), ntier, tc.name, given, routeOf), stopped: () => Boolean(ctrl && ctrl.signal.aborted),
+                put: helperQuestion({ waits: onPermissionWait, session: parentSession, config, name: tc.name, tier: ntier, onEvent: evt => onEvent({ ...evt, subagentId }), signal: ctrl && ctrl.signal }) }));
               if (ctrl && ctrl.signal.aborted) throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' });
-              if (decision && decision.behavior === 'allow') {
+              expired = asked.refusal;
+              if (asked.agreed) {
                 gate = 'allow';
                 state.approved = true;
-                if (decision.updatedInput && typeof decision.updatedInput === 'object') args = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(args, decision.updatedInput, tc.name) : decision.updatedInput;
+                ({ args, agreed: state.agreed } = asked);
                 recheck();
               }
             }
@@ -1630,8 +1639,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               resultObj = toolDisabledResult(tc.name, bridgedPolicyOff);
               state.blocked = true;
             } else if (gate !== 'allow') {
-              state.blocked = true;
-              resultObj = subAgentGateRefusal(tc.name, args, ntier, state.mode);
+              state.blocked = !expired;
+              resultObj = expired || subAgentGateRefusal(tc.name, args, ntier, state.mode);
             } else if ((place = early.results.get(tc)?.place || stewardHelperPlace(await enterSubWorkspace(tc.name, args, bridge, ntier), state.approved ? '' : state.mode, ntier, tc.name)).refusal) {
               resultObj = place.refusal;
             } else if (bridge) {
@@ -1662,7 +1671,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                     recheck();
                     if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session: place.session, config, workingDir: place.dir, signal: ctrl && ctrl.signal });
                     resultObj = await RuyiHyperLink.call(client, bridge, args, {
-                      session: place.session, config, workingDir: place.dir, signal: ctrl?.signal, recheck,
+                      session: place.session, config, workingDir: place.dir, signal: ctrl?.signal, recheck, agreed: state.agreed,
                       canPoll: (cfg = config) => !rlinkDenied.includes(bridge.serverId) && TOOL_TIER_RANK[tier] >= TOOL_TIER_RANK[bridgedToolTier({ ...bridge, toolName: RuyiHyperLink.statusToolOf(bridge.serverId) || bridge.toolName }, cfg, {})]
                     });
                     recordThreadResource(parentSession, 'mcpServers', bridge.serverId, resultObj);

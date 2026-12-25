@@ -136,8 +136,9 @@ function pushNotice(state, key, severity, data) {
   while (state.notices.length > NOTICE_LIMIT) state.notices.shift();
 }
 
-function setPending(state, key, kind, id, label) {
-  state.pending.set(key, { kind, id: String(id || ''), label: String(label || '') });
+// job：动作任务是哪一种（事实里的 kind），有它就说它的名字，不说工具名。
+function setPending(state, key, kind, id, label, job) {
+  state.pending.set(key, { kind, id: String(id || ''), label: String(label || ''), ...(job ? { job: String(job) } : {}) });
 }
 
 function clearPending(state, key) {
@@ -395,10 +396,10 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         break;
 
       case 'permission_request':
-        setPending(state, permissionKey(evt.requestId), 'permission', evt.requestId, evt.toolName);
+        setPending(state, permissionKey(evt.requestId), 'permission', evt.requestId, evt.toolName, evt.job?.kind);
         break;
       case 'permission_paused':
-        setPending(state, permissionKey(evt.requestId), 'permission_paused', evt.requestId, evt.toolName);
+        setPending(state, permissionKey(evt.requestId), 'permission_paused', evt.requestId, evt.toolName, state.pending.get(permissionKey(evt.requestId))?.job);
         break;
       case 'permission_decision':
         if (evt.requestId) clearPending(state, permissionKey(evt.requestId));
@@ -509,8 +510,8 @@ export function resourceHolderWords(groups, translate) {
 
 // ── 渲染侧:结构化状态 -> 一行人话。文案键在四份 locale 里,t() 由调用方注入(与 health-i18n.js 同款)。
 // 返回 { severity, label, action, parts, text, notices },两壳各自决定放在哪、怎么排版。
-// toolLabel：工具名 → 人话动词（「执行命令」），不给就照原样。
-export function describeTurnActivity(snapshot, t, { toolLabel = name => name } = {}) {
+// toolLabel：工具名 → 人话动词（「执行命令」），不给就照原样。jobLabel：动作任务的名字（motion-card motionTitle）。
+export function describeTurnActivity(snapshot, t, { toolLabel = name => name, jobLabel = () => '' } = {}) {
   const translate = typeof t === 'function' ? t : (key => key);
   if (!snapshot) return { severity: 'idle', label: '', action: '', parts: [], text: '', notices: [] };
 
@@ -524,7 +525,7 @@ export function describeTurnActivity(snapshot, t, { toolLabel = name => name } =
     severity = 'attention';
     const waiting = snapshot.waiting || {};
     action = waiting.kind === 'permission' || waiting.kind === 'permission_paused'
-      ? translate('turnActivity.waiting.permission', { p1: waiting.label ? toolLabel(waiting.label) : translate('turnActivity.waiting.someTool') })
+      ? translate('turnActivity.waiting.permission', { p1: waiting.job && jobLabel(waiting.job) || (waiting.label ? toolLabel(waiting.label) : translate('turnActivity.waiting.someTool')) })
       : waiting.kind === 'plan'
         ? translate('turnActivity.waiting.plan')
         : translate('turnActivity.waiting.question');

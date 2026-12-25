@@ -6078,6 +6078,29 @@
       ]
     },
     {
+      "file": "04jyg-motion-card.js",
+      "layer": "unclassified",
+      "provides": [
+        "RuyiMotionCard"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jy-motion-evidence.js",
+          "symbol": "RuyiMotionEvidence",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04jyz-motion-brief.js",
       "layer": "unclassified",
       "provides": [
@@ -6585,7 +6608,8 @@
       "file": "04kb-motion-module.js",
       "layer": "unclassified",
       "provides": [
-        "RuyiMotionModule"
+        "RuyiMotionModule",
+        "motionEditorProject"
       ],
       "requires": [
         {
@@ -6689,6 +6713,13 @@
         {
           "provider": "04jye-motion-revision.js",
           "symbol": "RuyiMotionRevision",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jyg-motion-card.js",
+          "symbol": "RuyiMotionCard",
           "kinds": [
             "read"
           ]
@@ -12068,6 +12099,7 @@
         "BRIDGED_TOOL_NAME_MODIFIERS",
         "BRIDGED_TOOL_NAME_TERMS",
         "BRIDGED_TOOL_NAME_TERM_MAX_WORDS",
+        "CALL_FACTS_MS",
         "CLAUDE_COMMAND_TOOLS",
         "CLAUDE_PROGRESS_CHAR_STEP",
         "CLAUDE_SUBAGENT_EDIT_TOOLS",
@@ -12130,6 +12162,7 @@
         "agentRunWriteChains",
         "agentWorktreePathOwned",
         "applyAgentWorktree",
+        "askAboutCall",
         "blockedSinceAsked",
         "bridgedCallTierFloor",
         "bridgedShadowNative",
@@ -12142,6 +12175,9 @@
         "buildClaudeAgentDefinitions",
         "buildOpenAiTools",
         "buildToolCatalog",
+        "callFacts",
+        "callNotAllowed",
+        "callQuestion",
         "classifyClaudeSubagentFailure",
         "classifyRuntimeToolFailure",
         "classifyToolPacks",
@@ -12746,6 +12782,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "guardWorkspacePath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "nativeWriteAlwaysAsks",
           "kinds": [
             "call"
           ]
@@ -13500,6 +13543,7 @@
         "getAgentWorkflowLayers",
         "getAgentWorkflows",
         "getEvidenceSet",
+        "helperQuestion",
         "indexNodeEvidence",
         "listAgentRunDigests",
         "listAgentRuns",
@@ -14029,13 +14073,6 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "journalBridgedWrite",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "nativeWriteAlwaysAsks",
           "kinds": [
             "call"
           ]
@@ -14616,6 +14653,13 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "askAboutCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "bridgedToolTier",
           "kinds": [
             "call"
@@ -14624,6 +14668,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "buildOpenAiTools",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "callQuestion",
           "kinds": [
             "call"
           ]
@@ -14708,13 +14759,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "runClaudeSubAgentOnce",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "toolCallCanUndo",
           "kinds": [
             "call"
           ]
@@ -15098,6 +15142,7 @@
         "toolSchemaNamesSentBySession",
         "toolSwitchedOffNow",
         "toolsUnavailableNotice",
+        "unattendedPause",
         "unmarkAgentEnvelopeDelivered",
         "unwrapProxiedControlCall",
         "waitAgentsMaxMs",
@@ -15724,13 +15769,6 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "journalBridgedWrite",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "nativeWriteAlwaysAsks",
           "kinds": [
             "call"
           ]
@@ -16690,6 +16728,13 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "askAboutCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "bridgedToolTier",
           "kinds": [
             "call"
@@ -16698,6 +16743,20 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "buildOpenAiTools",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "callNotAllowed",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "callQuestion",
           "kinds": [
             "call"
           ]
@@ -16901,13 +16960,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "sanitizeToolSchemaNames",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "toolCallCanUndo",
           "kinds": [
             "call"
           ]
@@ -27068,6 +27120,7 @@
         "pendingInterventionItem",
         "pendingInterventionRefs",
         "pendingInterventionRefsMemo",
+        "permissionAgreedBy",
         "searchSessionsByContent",
         "sessionBackgroundRunRows",
         "sessionEnvelopeEtag",
@@ -30178,6 +30231,13 @@
           "symbol": "logEvent",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPermissions",
+          "kinds": [
+            "read"
           ]
         },
         {

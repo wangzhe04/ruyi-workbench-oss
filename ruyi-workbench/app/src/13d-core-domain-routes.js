@@ -1477,6 +1477,12 @@ function mapInterventionTransitionFailure(result) {
   }, String(result && result.message || 'intervention cannot be delivered'));
 }
 
+// Who or what allowed a call, for the journal of a plan (04jg agreements).
+function permissionAgreedBy(command, source) {
+  if (command.decidedBy === 'steward') return 'steward';
+  if (source === 'permission_mode_change') return 'mode';
+  return command.consent === 'thread' ? 'thread' : 'card';
+}
 async function decideIntervention(command = {}) {
   const rawMissionId = String(command.missionId || '');
   const missionId = safeSessionId(rawMissionId);
@@ -1687,7 +1693,8 @@ async function decideIntervention(command = {}) {
       const decision = action === 'allow'
         ? { behavior: 'allow', updatedInput: payload.updatedInput, ...(payload.scope === 'session' ? { scope: 'session' } : {}) }
         : { behavior: 'deny', message: String(payload.message || 'denied by user') };
-      runtimeEntry.resolve(decision, { skipInterventionSettle: true });
+      // `how` stands beside the decision, not in it: the bridge of a CLI engine sends that on as it is (13ae).
+      runtimeEntry.resolve(decision, { skipInterventionSettle: true, how: permissionAgreedBy(command, source) });
       return { ok: true, delivered: true };
     }
     if (type === 'question') {
@@ -1866,7 +1873,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}) } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(pendingPermissions.get(String(iv.id))?.job ? { job: pendingPermissions.get(String(iv.id)).job } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
@@ -2088,6 +2095,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
         ? { action: 'allow', updatedInput: body.updatedInput, ...(body.scope === 'session' ? { scope: 'session' } : {}) }
         : { action: 'deny', message: body.message || 'denied by user' },
       source: 'legacy_permission',
+      consent: body.consent,   // 'thread': the page answers for the user, who had said yes for the whole thread before
       contractRequest: false,
     });
     if (result.status === 503) return send(res, apiFailure('intervention.persist_failed', {}, 'could not record the decision on disk; nothing was applied, try again', 503));

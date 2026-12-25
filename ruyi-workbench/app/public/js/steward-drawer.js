@@ -8,6 +8,7 @@ import { apiErrorInfo } from './net.js';
 import { namedQuestion } from './direct-question.js';
 import { acceptanceItems, acceptanceRecorded, activeAcceptanceIndex, taskProgress, elapsedLabel, stewardAskText, stewardWaitText, threadAwaitingReview, threadIsBlank, threadShownTitle } from './thread-facts.js';
 import { describeTurnActivity } from './turn-activity.js';
+import { motionTitle } from './motion-card.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 import { turnIsStored } from './turn-narrative.js';
@@ -547,6 +548,27 @@ function createDrawerNotes({ t, threadId, asking }) {
     toast(t(typed ? 'stewardShell.drawer.typedNotDelivered' : 'stewardShell.drawer.answerNotDelivered', { title, reason: stewardReason(error, t) }), 'err');
   }
   return { note, dropStaleNote, failNote, answerFailed };
+}
+
+// 右栏「问你」卡下面那两行：这一步要动什么（为什么停下来问），能不能撤回。
+function appendAskMeta(meta, { ask, view, request }, { t, el, threadToolLabel, tierKeys }) {
+  const reasons = view ? view.note : '';
+  // 只在自己新开的文件夹里添东西的动作任务（harmless）：不说「会动什么」，也不说撤不撤得回。
+  if (!view?.harmless) meta.appendChild(el('li', 'steward-drawer-ask-meta-line', t('stewardShell.drawer.askScope', {
+    tool: view?.title || threadToolLabel(ask.toolName),
+    tier: t(tierKeys[String(ask.tier || '')] || tierKeys.exec),
+  })));
+  if (reasons) {   // 为什么停下来问（删数据 · 对外发送）比「会动系统」「只看不动」具体
+    if (view.harmless) meta.appendChild(el('li', 'steward-drawer-ask-meta-line', reasons));
+    else meta.firstElementChild.textContent = reasons;
+  }
+  if (request?.ownFolder !== true && !view?.harmless) {   // 只写组件自己的文件夹时没有要撤销的改动
+    const badge = el('li', 'steward-drawer-ask-meta-line',
+      t(ask.revertible === true ? 'stewardShell.drawer.askRevertible' : 'stewardShell.drawer.askIrreversible'));
+    badge.dataset.revertible = ask.revertible === true ? '1' : '0';
+    if (view?.warning) badge.textContent += ' ' + view.warning;
+    meta.appendChild(badge);
+  } else if (view?.warning) meta.appendChild(el('li', 'steward-drawer-ask-meta-line', view.warning));
 }
 
 export function createStewardDrawer({
@@ -1243,24 +1265,13 @@ export function createStewardDrawer({
     const request = kind === 'permission' && pendingForThread && pendingForThread.type === 'permission' && pendingForThread.input ? pendingForThread : null;
     const target = request && (request.displayTarget || { name: request.toolName, input: request.input });
     const view = target ? describePermission({ ...request, displayTarget: target }, { t, humanizeToolName: threadToolLabel, threadFolder: String((session && session.cwd) || (missionRow && missionRow.cwd) || '') }) : null;
-    const lines = view ? [view.text, view.folder].filter(Boolean) : ask.texts;
+    const lines = view ? [view.text, view.brief, view.folder].filter(Boolean) : ask.texts;
     for (const text of lines) list.appendChild(el('li', 'steward-drawer-ask-line', text));
     // permission 多两行：「这一步要动：⟨工具人话⟩（⟨档⟩）」＋ 一枚能不能撤回的徽章。
     // 徽章只说【真的知道】的事：revertible 为真才说「可以撤回」，否则如实说「无法自动撤销」——
     // 两句都由服务端那一位落盘的事实决定（07 的 toolIsRevertible），不许编第三种说法。
     if (meta && kind === 'permission') {
-      meta.appendChild(el('li', 'steward-drawer-ask-meta-line', t('stewardShell.drawer.askScope', {
-        tool: threadToolLabel(ask.toolName),
-        tier: t(ASK_TIER_KEYS[String(ask.tier || '')] || ASK_TIER_KEYS.exec),
-      })));
-      const reasons = view ? view.note : '';
-      if (reasons) meta.firstElementChild.textContent = reasons;   // 为什么停下来问（删数据 · 对外发送）比「会动系统」「只看不动」具体
-      if (request?.ownFolder !== true) {   // 只写组件自己的文件夹时没有要撤销的改动
-        const badge = el('li', 'steward-drawer-ask-meta-line',
-          t(ask.revertible === true ? 'stewardShell.drawer.askRevertible' : 'stewardShell.drawer.askIrreversible'));
-        badge.dataset.revertible = ask.revertible === true ? '1' : '0';
-        meta.appendChild(badge);
-      }
+      appendAskMeta(meta, { ask, view, request }, { t, el, threadToolLabel, tierKeys: ASK_TIER_KEYS });
     }
     if (meta) meta.hidden = !meta.firstChild;
     // 自由输入只对「答一句话」有意义。permission／plan／pool 是按一下的事，留着输入框只会让人
@@ -1518,7 +1529,7 @@ export function createStewardDrawer({
     const doing = byId('stewardDrawerActivityDoing');
     const progress = byId('stewardDrawerActivityProgress');
     const waiting = byId('stewardDrawerActivityWaiting');
-    const view = describeTurnActivity(activitySnapshot(), t);
+    const view = describeTurnActivity(activitySnapshot(), t, { jobLabel: kind => motionTitle(kind, t) });
     if (doing) doing.textContent = (view && view.head) || settledHead() || t('stewardShell.drawer.none');
     if (progress) progress.textContent = progressText();
     if (waiting) {

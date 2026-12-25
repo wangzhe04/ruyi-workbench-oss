@@ -1851,7 +1851,8 @@ async function stewardImplQuickAsk(args, ctx, config) {
 // 收件箱行(stewardEnrichInboxRows)与 steward_thread_status.pending[] 读的是这同一个函数。
 function stewardPendingExecutionSummary(iv) {
   if (!iv || iv.type !== 'permission' || iv.status !== 'pending') return null;
-  const input = stewardExemptScanInput(iv.tier, iv.input);
+  const job = pendingPermissions.get(String(iv.id))?.job, scan = stewardExemptScanInput(iv.tier, iv.input);
+  const input = scan != null && job?.planned ? job : scan;   // a step of a plan names only its number: what it makes stands on the card. A direct call holds every argument itself
   if (input == null) return null; // 文件写入正文不作为命令摘录泄露。
   const text = stewardSanitizeBlock(redact(typeof input === 'string' ? input : JSON.stringify(input)));
   if (!text) return null;

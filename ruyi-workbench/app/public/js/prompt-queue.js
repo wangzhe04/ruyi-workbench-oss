@@ -117,7 +117,7 @@ function registerItem(iv, nowMs) {
     requestedAt: Date.parse(iv.requestedAt) || nowMs,
     deadlineAt: Number(iv.deadlineAt) || 0,
     payload: iv.type === 'permission'
-      ? { requestId: String(iv.id), toolName: iv.toolName, displayTarget: iv.displayTarget, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, carriesData: iv.carriesData === true, alwaysAsk: iv.alwaysAsk === true, consentMark: iv.consentMark, exemptCategories: iv.exemptCategories, input: iv.input || {} }
+      ? { requestId: String(iv.id), toolName: iv.toolName, displayTarget: iv.displayTarget, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, carriesData: iv.carriesData === true, alwaysAsk: iv.alwaysAsk === true, consentMark: iv.consentMark, exemptCategories: iv.exemptCategories, input: iv.input || {}, job: iv.job }
       : { questions: Array.isArray(iv.questions) ? iv.questions : [], context: iv.context || '' },
   };
 }
@@ -126,6 +126,13 @@ function registerItem(iv, nowMs) {
 function focusTypingBox(doc, last) {
   [last, doc.querySelector('#promptInput'), doc.querySelector('#stewardComposerInput')]
     .find(box => box?.getClientRects?.().length)?.focus({ preventScroll: true });
+}
+
+// 小窗一行里的正文：一句话、发给引擎的原话的开头（动作任务）、在哪个文件夹。
+function appendRowText(main, summary, view, el) {
+  main.append(el('span', 'pd-summary', summary));
+  if (view.brief) main.append(el('span', 'pd-words', view.brief));
+  if (view.folder) main.append(el('span', 'pd-folder', view.folder));
 }
 
 export function createPromptQueue({
@@ -532,6 +539,7 @@ export function createPromptQueue({
         el('span', 'pd-group-count', String(group.rows.length)));
       section.append(gh);
       for (const item of group.rows) {
+        const view = item.type === 'permission' ? describe(item) || {} : {};
         const row = el('button', `pd-row pd-${item.type}`);
         row.type = 'button';
         row.dataset.interventionId = item.id;
@@ -539,10 +547,8 @@ export function createPromptQueue({
         const kind = el('span', 'pd-kind', t(item.type === 'question' ? 'promptQueue.row.question' : 'promptQueue.row.permission'));
         const main = el('span', 'pd-row-main');
         const time = el('span', 'pd-time', '');
-        const note = item.type === 'permission' ? (describe(item) || {}).note : '';
-        main.append(el('span', 'pd-summary', itemSummary(item)));
-        const folder = item.type === 'permission' ? (describe(item) || {}).folder : '';
-        if (folder) main.append(el('span', 'pd-folder', folder));
+        const note = [view.note, view.warning ? '⚠ ' + view.warning : ''].filter(Boolean).join(' · ');
+        appendRowText(main, itemSummary(item), view, el);
         if (note) main.append(el('span', 'pd-note', note));
         main.append(time);
         row.append(kind, main);

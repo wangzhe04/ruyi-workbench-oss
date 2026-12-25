@@ -124,6 +124,7 @@ function createTurnSegmentBuilder() {
         id: nextId(), type: 'permission', requestId,
         toolName: String(evt.toolName || 'tool'), tier: String(evt.tier || 'exec'),
         revertible: evt.revertible === true, status: 'pending',
+        ...(evt.job ? { jobKind: String(evt.job.kind || '').slice(0, 20) } : {}),   // which kind of motion job it was: the title of the card in the thread later on
       };
       segments.push(segment); permissionSegments.set(requestId, segment);
       fallbackBatchId = ''; lastEventType = 'permission';

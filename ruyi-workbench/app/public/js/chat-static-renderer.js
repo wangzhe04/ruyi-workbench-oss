@@ -10,6 +10,8 @@ import { appendStaticMemoryBadge } from './memory-check-badge.js';
 import { withReadAloud } from './read-aloud.js';
 // A failed tool_call card names the tool that was meant (pure leaf function, no deps).
 import { toolCardName } from './chat-render-primitives.js';
+import { describePermission } from './permission-summary.js';
+import { motionTitle } from './motion-card.js';
 import { splitTurnFailure, turnErrorView } from './turn-error.js';
 import { givenTo, namedQuestion } from './direct-question.js';
 import { planEndedWithTurn } from './turn-narrative.js';
@@ -17,6 +19,20 @@ import { unnamedPrivacyFailure } from './privacy-failure.js';
 
 // 回合先没了的计划：没有人驳回过它，卡上写「已取消」和同一句「已失效」（实时那张也是，tool-runtime.js）。
 const planAsItStands = (plan, t) => (plan.status === 'rejected' && planEndedWithTurn(plan.note) ? { ...plan, status: 'cancelled', note: t('plan.result.expired') } : plan);
+
+// 卡头上「·」后面那一小段：权限说工具（动作任务说它的标题），工作流说节点数，账本说进度。
+function narrativeDetail(type, segment, asked, { t, humanizeToolName }) {
+  if (type === 'permission') return asked?.title || (segment.toolName ? humanizeToolName(segment.toolName) : '');
+  if (type === 'workflow') {
+    const total = Number(segment.nodeCount) || 0;
+    return total ? t('narrative.workflowNodes', { count: total }) : '';
+  }
+  if (type === 'mission') {
+    const total = Number(segment.total) || 0;
+    return total ? t('narrative.missionProgress', { done: Number(segment.completed) || 0, total }) : (segment.goal || '');
+  }
+  return '';
+}
 
 export function createChatStaticRenderer(deps = {}) {
   const {
@@ -187,15 +203,8 @@ export function createChatStaticRenderer(deps = {}) {
       workflow: 'narrative.workflow',
       mission: 'narrative.mission',
     }[type] || 'narrative.event';
-    let detail = '';
-    if (type === 'permission') detail = segment.toolName ? humanizeToolName(segment.toolName) : '';
-    else if (type === 'workflow') {
-      const total = Number(segment.nodeCount) || 0;
-      detail = total ? t('narrative.workflowNodes', { count: total }) : '';
-    } else if (type === 'mission') {
-      const total = Number(segment.total) || 0;
-      detail = total ? t('narrative.missionProgress', { done: Number(segment.completed) || 0, total }) : (segment.goal || '');
-    }
+    const asked = type === 'permission' && segment.job ? describePermission(segment, { t, tCount }) : null;   // 动作任务：说它的标题，不说工具名
+    const detail = narrativeDetail(type, segment, asked, { t, humanizeToolName });
     const head = el('div', 'narrative-state-head');
     head.append(el('span', 'narrative-state-title', `${t(titleKey)}${detail ? ' · ' + detail : ''}`), narrativeStatePill(segment.status));
     card.append(head);
@@ -222,10 +231,10 @@ export function createChatStaticRenderer(deps = {}) {
         allow.addEventListener('click', view?.complete ? decide('allow') : () => { void openPrompt?.(id); });
         deny.addEventListener('click', decide('deny'));
         actions.append(allow, deny);
-        box.replaceChildren(...(view ? [view.text, view.folder, view.note] : []).filter(Boolean).map(line => el('div', 'narrative-state-note', line)), actions);
+        box.replaceChildren(...(view ? [view.text, view.brief, view.folder, view.note, view.warning ? '⚠ ' + view.warning : ''] : []).filter(Boolean).map(line => el('div', 'narrative-state-note', line)), actions);
       };
       const known = permissionView(id);
-      paint(known);
+      paint(known || (asked?.title ? asked : null));
       // 这张卡常常比队列先画出来：队列知道了再把话说全。
       if (!known) {
         const learn = event => {

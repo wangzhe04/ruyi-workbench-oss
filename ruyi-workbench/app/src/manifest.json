@@ -295,6 +295,10 @@
       "note": "Aggregate bounded motion reservations and observed engine time for explicit brief IDs"
     },
     {
+      "file": "04jyg-motion-card.js",
+      "note": "Motion: what a job will make, in numbers and names, for the card that asks before it starts"
+    },
+    {
       "file": "04jyz-motion-brief.js",
       "note": "Motion brief: what a take must show, the next bounded production step and when it is done"
     },
