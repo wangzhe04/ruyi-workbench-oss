@@ -31393,6 +31393,26 @@ const QuestionForm = (() => {
   // A number as people type it, also with the full-width digits of a Chinese keyboard. Number() alone takes 0x10 for 16.
   const numberOf = text => { const said = String(text).normalize('NFKC').trim(); return /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(said) ? Number(said) : NaN; };
 
+  // What the window may draw in place of a text box or two buttons (public form-fields.js): a number, a date, a switch, a list
+  // that is searched. It only draws: what comes back is judged by value() like any typed answer. The limits are there to be read.
+  const LIST_MAX = 500, LIMITS = [['minimum', 'min'], ['maximum', 'max'], ['exclusiveMinimum', 'above'], ['exclusiveMaximum', 'below'], ['multipleOf', 'multipleOf'], ['minItems', 'minItems'], ['maxItems', 'maxItems']];
+  const limitsOf = schema => LIMITS.flatMap(([key, need]) => typeof schema[key] === 'number' ? [[need, schema[key]]] : []);
+  function control({ type, schema, choices, typed, values }, options, lead) {
+    // A switch shows a yes or no as it stands. Where the service has set none, nobody else does either: the two choices stay.
+    if (type === 'boolean') return typeof schema.default === 'boolean' ? { kind: 'switch', on: options[0].id, off: options[1].id, value: schema.default } : null;
+    if (typed) {   // the window sends the names back, so each must arrive as it stands here
+      const labels = choices.map(choice => choice.label), set = [schema.default ?? []].flat().map(String);
+      if (labels.length > LIST_MAX || labels.some(label => label.length > 200 || /[\r\n]/.test(label))) return null;
+      return { kind: 'list', multiple: type === 'array', choices: labels, lead, limits: limitsOf(schema), value: choices.filter(choice => set.includes(String(choice.value))).map(choice => choice.label) };
+    }
+    if (values.size || choices.length) return null;
+    if (type === 'number' || type === 'integer') return { kind: 'number', integer: type === 'integer', limits: limitsOf(schema), value: typeof schema.default === 'number' ? String(schema.default) : '' };
+    // A picker writes a date in one way only. A service with a pattern of its own may want another: that one is typed.
+    if (type !== 'string' || schema.pattern || !['date', 'date-time'].includes(schema.format)) return null;
+    const day = schema.format === 'date', written = String(schema.default ?? '');
+    return { kind: day ? 'date' : 'datetime', value: (day ? /^\d{4}-\d\d-\d\d$/ : /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?$/).test(written) ? written : '' };
+  }
+
   // One field as one question. words: how the fixed answers read, `id`, the beginning of all numbers of this asker, and `once`:
   // what the asker says stands above the first question of a window and not above each, and the title only in the headline.
   // More choices than the window can show: they are typed, and compared with the list. The numbers count and do not repeat the
@@ -31424,6 +31444,8 @@ const QuestionForm = (() => {
       id: `${words.id}_field_${index}`, header: clip(title, HEADLINE), question: typed ? lead + '\n' + named(all, words.oneOf, 995 - lead.length) : lead,
       answerMode: type === 'array' && choosing ? 'multiple' : (choosing || !required ? 'single' : 'text'), allowOther: !choosing && !required, options,
     };
+    const input = control(row, options, lead);
+    if (input) row.ui.input = input;
     return row;
   }
   // The choices that fit, and how many more there are.
@@ -32569,6 +32591,7 @@ function normalizeUserQuestions(raw) {
       otherLabel: String(q.otherLabel || '').trim().slice(0, 120),
       otherPlaceholder: String(q.otherPlaceholder || '').trim().slice(0, 300),
       options,
+      ...(q.input && typeof q.input === 'object' ? { input: q.input } : {}),   // a control of a form (04m), kept only for one that checks
     };
   }).filter(q => q.question);
 }
@@ -32642,9 +32665,15 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   // it, and neither its words nor anything made from them are kept (13d); what stays is for whom it was.
   // The text of a question also reaches the steward, its model, the bots and every list. What the service says, and the page that it
   // wants to open, are for the window alone (public direct-question.js), so they stand beside the text and not in it.
+  // Only a form that judges what comes back may bring a control (04m `input`): a question of the model may not.
+  if (!origin.check) for (const question of normalized) delete question.input;
   if (origin.direct) for (const question of normalized) {
     const name = String(origin.direct.name || '').slice(0, 80);
-    question.from = { name, address: String(origin.direct.address || '').slice(0, 300), says: question.question, ...(origin.direct.page ? { page: String(origin.direct.page).slice(0, 1000) } : {}) };
+    // The names of a long list and the words above it are the service's own: they stand beside the text, like the rest. A number,
+    // a date or a switch carries limits and a default of that kind, no words.
+    const own = question.input?.kind === 'list' ? { input: question.input } : null;
+    question.from = { name, address: String(origin.direct.address || '').slice(0, 300), says: question.question, ...(origin.direct.page ? { page: String(origin.direct.page).slice(0, 1000) } : {}), ...own };
+    if (own) delete question.input;
     question.question = `「${name}」在问你，只能在它的窗口里答 / asks you; answer in its window`;
   }
   const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check, direct: Boolean(origin.direct) };

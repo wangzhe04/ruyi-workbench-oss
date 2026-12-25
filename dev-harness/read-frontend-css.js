@@ -108,7 +108,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将该层替回 3e3219fe1 复现前值 82a002b7…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 连接器要打开的网页（前值 a9e14145…）：components/tool-pane.css 加 .ask-direct-site（网站单独一行，末尾那一段加重）和 .ask-direct-here（本机程序的网页）。其余层未动。
 // 将该层替回 d18541db5 复现前值 a9e14145…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = 'b0f7edff8159e1bd2aa840a070ed3951317ab708ba69228cf53cb912f4473226';
+// 3.5 提问窗口的新控件（前值 b0f7edff…）：components/tool-pane.css 加 .ask-field*、.ask-pick*（可搜索的长列表）和 .ask-switch（开关）。其余层未动。
+// 将该层替回 claude/w33-page-3（e71d021a9）复现前值 b0f7edff…（算法自证已做）。
+const LEGACY_STYLES_SHA256 = 'a39168b2cf54dda0243647afc2feafd2c44650814b4c6832ea0b6bde69583eaa';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));
