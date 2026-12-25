@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-25T06:31:33.217Z",
+  "generatedAt": "2026-12-25T07:07:41.931Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -4839,6 +4839,7 @@
         "dev-harness\\dns-rebind.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
         "dev-harness\\e3-engine-switch-continuity.e2e.js",
+        "dev-harness\\early-clicks.browser.e2e.js",
         "dev-harness\\event-stream-client.browser.e2e.js",
         "dev-harness\\event-stream-replay.browser.e2e.js",
         "dev-harness\\event-stream.e2e.js",
@@ -5029,6 +5030,7 @@
         "dev-harness\\thread-batch.e2e.js",
         "dev-harness\\thread-brief.static.e2e.js",
         "dev-harness\\thread-commission.browser.e2e.js",
+        "dev-harness\\thread-consent-ends.browser.e2e.js",
         "dev-harness\\thread-follow.browser.e2e.js",
         "dev-harness\\thread-index-visibility.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
@@ -5217,6 +5219,7 @@
         "dev-harness\\dns-rebind.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
         "dev-harness\\e3-engine-switch-continuity.e2e.js",
+        "dev-harness\\early-clicks.browser.e2e.js",
         "dev-harness\\event-stream-client.browser.e2e.js",
         "dev-harness\\event-stream-replay.browser.e2e.js",
         "dev-harness\\event-stream.e2e.js",
@@ -5407,6 +5410,7 @@
         "dev-harness\\thread-batch.e2e.js",
         "dev-harness\\thread-brief.static.e2e.js",
         "dev-harness\\thread-commission.browser.e2e.js",
+        "dev-harness\\thread-consent-ends.browser.e2e.js",
         "dev-harness\\thread-follow.browser.e2e.js",
         "dev-harness\\thread-index-visibility.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
@@ -5593,6 +5597,7 @@
         "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\data-generation-start.e2e.js",
         "dev-harness\\e3-engine-switch-continuity.e2e.js",
+        "dev-harness\\early-clicks.browser.e2e.js",
         "dev-harness\\event-stream-client.browser.e2e.js",
         "dev-harness\\event-stream-replay.browser.e2e.js",
         "dev-harness\\event-stream.e2e.js",
@@ -5714,6 +5719,7 @@
         "dev-harness\\thread-batch.e2e.js",
         "dev-harness\\thread-brief.static.e2e.js",
         "dev-harness\\thread-commission.browser.e2e.js",
+        "dev-harness\\thread-consent-ends.browser.e2e.js",
         "dev-harness\\thread-index-visibility.e2e.js",
         "dev-harness\\thread-pages.browser.e2e.js",
         "dev-harness\\thread-relay-nested.e2e.js",
@@ -6331,6 +6337,8 @@
         "dev-harness\\unit\\connector-questions.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\net-errors.test.js",
+        "dev-harness\\unit\\question-answered-elsewhere.test.js",
+        "dev-harness\\unit\\steward-column-kept.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js",
         "dev-harness\\unit\\work-data-setup.test.js"
       ]
@@ -6821,6 +6829,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\data-backup-waiting.e2e.js",
+        "dev-harness\\early-clicks.browser.e2e.js",
         "dev-harness\\mission-index-late-materialize.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
         "dev-harness\\steward-deliverable.e2e.js",

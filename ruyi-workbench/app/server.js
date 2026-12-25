@@ -17483,30 +17483,89 @@ function applySessionPermissionModeOverride(session) {
   if (mode) session.permissionMode = mode; else delete session.permissionMode;
   return session;
 }
-// 117m-A1(用户第六轮走查②;27 号文 §3.3/§8.6):活回合中途改档,闸门要读【此刻】的会话级档,
-// 而不是回合开始时的那个快照。修前 10-context-governance 在回合开始时把三层解析成一个不可变快照
-// (resolvePermissionMode(request > session > config)),09/08 全程读它 —— 上面 sessionMetaDeferChains
-// 的设计注释 ② 自称「permissionMode 先进内存覆盖表…对所有读者立刻是新值」,但 09 的闸门从来没读过
-// 这张表,那句话对活回合从未成立。后果是用户在最该收紧/放宽的那几分钟里改档等于没改(放宽只是费
-// token,反过来「想临时收紧」失效则是安全问题)。
-// 本函数【只读】,不碰延后落盘那条链;档位仍然只有 PATCH 一个写口。
-// '' = 用户清了会话级设置(回落全局),此时返回 null 让调用方继续用它自己的解析结果 —— 中途「清除」
-// 要到下一个回合才生效。这是有意的保守取舍:清除是回落全局,方向不定,不在活回合里替用户猜。
+// 此刻的会话级档(只有这个进程里改过的才有条目);'' = 清除过,回落全局,与没有条目一样返回 null。
 function liveSessionPermissionMode(id) {
   const mode = sessionPermissionModeOverrides.get(String(id || ''));
   return mode ? mode : null;
 }
 
 const permissionModeStricter = (mode, than) => AGENT_ROLE_MODE_RANK[agentRoleParentMode(mode)] < AGENT_ROLE_MODE_RANK[agentRoleParentMode(than)];
-// 助手按派它时定下的档 given 干活;线程的档在那之后改严了,助手跟着严,改宽了不跟(given 是上限)。返回读「此刻」的函数。
-// 只认【派出之后改过】的:方案批准过的那一回合,线程还停在 plan,given 本来就比它宽。请求自己带档的回合不看线程的档(117m-A6)。
-function helperPermissionMode(sessionId, config, given) {
-  const atStart = liveSessionPermissionMode(sessionId);
-  return () => {
-    const live = config.permissionModeFromRequest === true ? null : liveSessionPermissionMode(sessionId);
-    return live && live !== atStart && permissionModeStricter(live, given || config.permissionMode) ? live : given;
-  };
+
+// ── 活着的工作按【此刻】的权限干活(3.3) ──
+// 一回合可以跑几小时,自动续跑的任务一连几十回合。修前档位只在开头解析一次:第一回合里改严,第二回合起又按旧档写文件、跑命令,
+// 而线程上一直显示着严的那一档。现在:
+//   · 每一回合(含自动续跑、排队等到的)开工前重新解析(roundRights),并记下那一刻线程的档(config.permissionModeBasis);
+//   · 回合里每一步拿此刻的线程档和它比:线程的档变了,就按变了的走;没变过,仍按这一回合解析出来的走。
+// 线程的档 = 会话级设置,没有就是全局默认 —— 与线程上显示的是同一个,所以改全局默认、清除会话级设置也算改。
+// 带了请求级档的回合(定时任务、交办卡)只跟着改严,不跟着改宽:那是这一单自己定下的上限(117m-A6)。
+// 本模块不依赖设置与事件总线(不进环):读设置、此刻手上的那一份、往外说一声,都由 04 填进来。
+const LiveRightsHooks = { readConfig: async () => null, settingsNow: () => null, emit: () => {} };
+const settingsPermissionMode = () => permissionModeFrom(LiveRightsHooks.settingsNow());   // 全局默认档的此刻值;'' = 这个进程还没读过设置,判不出改没改
+function permissionModeBasisOf(own) {
+  return { own: normalizeSessionPermissionMode(own), global: settingsPermissionMode() };
 }
+function permissionModeNow(sessionId, config, basis = config && config.permissionModeBasis) {
+  const given = String(config && config.permissionMode || 'default'), id = String(sessionId || '');
+  if (!basis) return given;
+  const was = basis.own || basis.global;
+  const now = (sessionPermissionModeOverrides.has(id) ? sessionPermissionModeOverrides.get(id) : basis.own) || settingsPermissionMode();
+  if (!now || !was || now === was || (config.permissionModeFromRequest === true && !permissionModeStricter(now, given))) return given;
+  return now;
+}
+// 助手按派它时定下的档 given 干活;线程的档在那之后改严了,助手跟着严,改宽了不跟(given 是上限)。返回读「此刻」的函数。
+// 方案批准过的那一回合,线程还停在 plan,given 本来就比它宽:线程的档没有变过,照 given。
+// follows:能当场问人的交办节点、没有另外给过档的助手,线程改宽了也跟(请求级的上限仍然算数)。
+function helperPermissionMode(sessionId, config, given, follows = false) {
+  const basis = config.permissionModeBasis || permissionModeBasisOf(liveSessionPermissionMode(sessionId)), at = String(given || config.permissionMode || 'default');
+  const limit = { permissionMode: at, permissionModeFromRequest: !follows || config.permissionModeFromRequest === true };
+  const now = () => { const mode = permissionModeNow(sessionId, limit, basis); return mode === at ? given : mode; };
+  return Object.assign(now, { tightened: () => permissionModeStricter(permissionModeNow(sessionId, limit, basis), at) });
+}
+// Claude Code / Kimi Code 的进程自己此刻按哪一档问人:它确认过的那一档,没确认过就是起进程时的。reg.permissionMode 是线程该按的那一档。
+// 两者对不上时(它没接住改动),凡是经如意的调用都由如意按线程的档把关,不能当作「它自己已经问过了」。
+const cliEngineMode = reg => String(reg && (reg.permissionModeTaken || reg.permissionModeAtSpawn || reg.permissionMode) || '');
+const cliBehindThread = reg => Boolean(reg && reg.permissionModeAtSpawn && permissionModeStricter(reg.permissionMode, cliEngineMode(reg)));
+// 一回合开工前:档位、两个总开关、「始终允许」的工具按此刻的设置重新来;模型、路由和其余设置仍是这一次运行开头的。
+// 设置读不出来就照旧。runBasis:整次运行开头时线程的档 —— 请求级的上限要跟着在哪一回合改严的都算。
+async function roundRights({ config, session, request = '', runBasis = null }) {
+  applySessionPermissionModeOverride(session); applySessionDesktopToolsOverride(session);
+  const now = await LiveRightsHooks.readConfig().catch(() => null) || config, { permissionModeFromRequest: _, ...rest } = config;
+  const mode = request ? permissionModeNow(session.id, { permissionMode: request, permissionModeFromRequest: true }, runBasis) : resolvePermissionMode({ session, config: now });
+  return { ...rest, allowCommandTools: now.allowCommandTools, allowDesktopTools: now.allowDesktopTools, toolAllowRules: now.toolAllowRules,
+    permissionMode: mode, permissionModeBasis: permissionModeBasisOf(session.permissionMode), ...(request ? { permissionModeFromRequest: true } : {}) };
+}
+// 交给工具看的那一份设置:中途改过档的,带的是此刻的档(智能自动能不能写到工作文件夹外面、删大文件要不要先问)。
+function configWithModeNow(sessionId, config, basis = config.permissionModeBasis) {
+  const mode = permissionModeNow(sessionId, config, basis);
+  return mode === config.permissionMode ? config : { ...config, permissionMode: mode };
+}
+// 一次工具调用之前:「允许执行命令」「允许桌面控制」和「始终允许」的此刻值。开头就关着的仍算关着(工具本来就没给模型)。
+async function configAtCall(config, session = null) {
+  if (session) applySessionDesktopToolsOverride(session);
+  const now = await LiveRightsHooks.readConfig().catch(() => null);
+  if (!now) return config;
+  const on = key => config[key] !== false && now[key] !== false;
+  return { ...config, allowCommandTools: on('allowCommandTools'), allowDesktopTools: on('allowDesktopTools'), toolAllowRules: now.toolAllowRules };
+}
+
+// ── 「这条线程里,这个操作不再问我」到哪里为止(3.3) ──
+// 同意由各扇窗口自己记着(js/thread-consent.js),这里只管「从哪一刻起不算了」:人把线程的档改严、改严全局默认、按了停止。
+// 每条权限请求带上此刻的记号;窗口拿它和自己记下的比,旧的就照问。另推一帧,让页面上那一句当场收起。
+const CONSENT_RUN = Date.now().toString(36), threadConsentEnds = new Map();
+let consentEndCount = 0, consentEndForAll = 0;
+const threadConsentMark = sessionId => `${CONSENT_RUN}:${Math.max(consentEndForAll, threadConsentEnds.get(String(sessionId || '')) || 0)}`;
+function endThreadConsent(sessionId = '') {
+  const id = String(sessionId || '');
+  consentEndCount += 1;
+  if (id) threadConsentEnds.set(id, consentEndCount); else { consentEndForAll = consentEndCount; threadConsentEnds.clear(); }
+  LiveRightsHooks.emit('thread.consent_ended', { sessionId: id, mark: threadConsentMark(id) });
+}
+let consentSettingsMode = '';
+LiveRightsHooks.settingsWritten = payload => {
+  const mode = permissionModeFrom(payload), before = consentSettingsMode || mode;
+  consentSettingsMode = mode;
+  if (mode && permissionModeStricter(mode, before)) endThreadConsent();
+};
 
 // 「帮我盯着 / 别盯了」(stewardWatch)的此刻值。线程停下来等人时回合还活着,会话头要等收尾才落盘 —— 而用户多半正是在
 // 这时候把它交给管家的(2026-12-22)。读这个标志一律走 stewardWatchOf,不直接读 head.stewardWatch。
@@ -18354,13 +18413,12 @@ function bumpMissionChangeSeq(sessionId, payload = {}) {
   w.then(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); }, () => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
   return w;
 }
-// 正文正被别的程序占着时整份存不上,头却写得了:只把「不再自动推进」写进头(06e 驱动器收手)。和上面同一条写链;写不了就算了。
-function disarmMissionInHead(sessionId) {
+// 只改会话头里的几格,正文不碰。change(head) 返回 false = 不用写。和上面同一条写链;写不了就算了(返回 false)。
+function changeSessionHead(sessionId, change) {
   const sid = String(sessionId || ''), prev = sessionWriteChains.get(sid) || Promise.resolve();
   const w = prev.catch(() => {}).then(async () => {
     const head = JSON.parse(await readSessionHeadText(sid));
-    if (head?.mission?.autoMode !== 'until-done') return false;
-    head.mission.autoMode = 'supervised'; head.mission.updatedAt = nowIso();
+    if (change(head) === false) return false;
     bumpSessionDiskWriteSeq(sid);
     await writeSessionHead(sid, JSON.stringify(head, null, 2));
     return true;
@@ -18368,6 +18426,13 @@ function disarmMissionInHead(sessionId) {
   sessionWriteChains.set(sid, w);
   return w.finally(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
 }
+// 正文正被别的程序占着时整份存不上,头却写得了:只把「不再自动推进」写进头(06e 驱动器收手)。
+const disarmMissionInHead = sessionId => changeSessionHead(sessionId, head => {
+  if (head?.mission?.autoMode !== 'until-done') return false;
+  head.mission.autoMode = 'supervised'; head.mission.updatedAt = nowIso();
+});
+// 回合跑着的时候改的权限:整份要等回合收尾才存,一个回合可以跑几小时 —— 这期间程序关了、断电了,改严的那一档不能跟着没了。
+const saveRightsInHead = sessionId => changeSessionHead(sessionId, head => { applySessionPermissionModeOverride(head); applySessionDesktopToolsOverride(head); });
 
 // ── 116-2b:停滞/预算信号的【写入端频控】────────────────────────────────────────────────────
 // 为什么频控放在写入端而不是读取端(收件箱):loop_recovery 每纠偏一次就是一条信号,一个卡住的
@@ -19911,7 +19976,8 @@ function applySessionMetaPatch(session, patch, options = {}) {
   // 纪律)。null/''/非法值 = 清除会话级设置回落全局(白名单校验在 API 层已经把非法值挡成 400,这里
   // 是第二道:任何内部调用方写进来的垃圾都只会退化成「跟随全局」,绝不会写出一个野档)。
   if (Object.prototype.hasOwnProperty.call(patch, 'permissionMode')) {
-    const mode = normalizeSessionPermissionMode(patch.permissionMode);
+    const mode = normalizeSessionPermissionMode(patch.permissionMode), fallback = settingsPermissionMode();
+    if (permissionModeStricter(mode || fallback, sessionPermissionModeOf(applySessionPermissionModeOverride(session)) || fallback)) endThreadConsent(id);
     sessionPermissionModeOverrides.set(id, mode);
     RUYI_EVENTS.emit('session.permission_mode', { sessionId: id });   // 07 settlePromptsAfterModeChange:已经停着等人的请求按新档位重判
     if (mode) session.permissionMode = mode; else delete session.permissionMode;
@@ -19928,6 +19994,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
     const desk = normalizeSessionDesktopTools(patch.desktopTools);
     sessionDesktopToolsOverrides.set(id, desk);
     if (desk === null) delete session.desktopTools; else session.desktopTools = desk;
+    RUYI_EVENTS.emit('session.desktop_tools', { sessionId: id });   // 05a:正在跑的 CLI 进程也要知道
   }
   // 117z-E2 提交①(§11.21.3):`createdBy` 【故意不在这张白名单里】,一个分支都不给它。
   // 它记的是【出身】(这条线程是不是管家开的),不是状态 —— 只在 13k 的两处 createSession 调用点
@@ -20147,6 +20214,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
   }
   logEvent({ kind: 'session_meta_deferred', sessionId: id, keys: Object.keys(p).slice(0, 8) });
   ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi'));   // it holds from now on
+  if ('permissionMode' in p || 'desktopTools' in p) await saveRightsInHead(id);
   // 交接事件现在就派,不等落盘:回合正停在一道提问上时,落盘要等那道题被答掉 —— 等它,管家就永远赶不上这道题。
   if (p.stewardWatch === true) RUYI_EVENTS.emit('thread.adopted', { sessionId: id, missionId: String(session.missionId || ''), title: String(session.title || ''), by: 'user', ...(watchNote ? { note: watchNote } : {}) });
   const previous = sessionMetaDeferChains.get(id) || Promise.resolve();
@@ -32208,6 +32276,8 @@ function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'sto
   }
   return { ok: true, stopped: true, queuedStopped, execution: sessionExecutionSnapshot(sessionId), alreadyRequested };
 }
+Object.assign(LiveRightsHooks, { readConfig: () => readConfig(), settingsNow: () => lastGoodConfig, emit: (name, payload) => RUYI_EVENTS.emit(name, payload) });   // 02d
+RUYI_EVENTS.subscribe((name, payload) => { if (name === 'config.written') LiveRightsHooks.settingsWritten(payload); });
 SessionExecutionHooks.owns = (sessionId, owner) => Boolean(owner && turnSettlers.get(sessionId) === owner);
 SessionExecutionHooks.observation = sessionExecutionObservation;
 SessionExecutionHooks.snapshot = sessionExecutionSnapshot;
@@ -50982,6 +51052,61 @@ Object.assign(RuyiHyperLink,{
     generated:(file,ctx,config)=>record('generated',file,ctx,config).catch(()=>undefined)});
 })();
 
+// 05a-cli-live-rights.js - 3.3:Claude Code / Kimi Code 的回合跑到一半,用户改了权限档或关了「允许执行命令」「允许桌面控制」:告诉正在跑的那个进程。
+// 它们的档位和关掉的工具是启动参数,修前一直管到这个回合结束,而线程上早就显示着新的那一档。
+// Claude Code(交互模式,stdin 开着)认两条控制消息:set_permission_mode 与 apply_flag_settings;Kimi 认 ACP 的 mode 设置。
+// 本机 Claude Code 2.1.202 配本地假端点实测:下一个工具调用起就按新的走。
+// 进程不认、没有回话、或根本递不进去(legacy 模式 stdin 已关)时不装作改成了:onMissed 让页面说清楚,要立刻停就按「停止」。
+
+// host:{ events, log, id } —— 事件总线、日志、编号都由调用方给,本模块不依赖别的模块。
+// began / wanted():{ mode, off } —— 起进程时用的,和此刻该用的(off = 该拒的工具名)。apply(next, before) 回「进程确认了没有」。
+function followCliRights(host, { began, wanted, apply, onMissed, onTaken = () => {} }) {
+  let current = began, chain = Promise.resolve(), closed = false;
+  const look = async () => {
+    const next = closed ? current : await wanted(), before = current;
+    if (closed || JSON.stringify(next) === JSON.stringify(before)) return;
+    current = next;
+    const taken = await Promise.resolve(apply(next, before)).catch(() => false);
+    if (!closed) (taken === true ? onTaken : onMissed)(next, before);
+  };
+  const check = () => { chain = chain.then(look).catch(error => host.log({ kind: 'cli_rights_failed', error: String(error && error.message || error).slice(0, 200) })); return chain; };
+  const leave = host.events.subscribe(name => { if (['session.permission_mode', 'session.desktop_tools', 'config.written'].includes(name)) check(); });
+  check();   // 从解析档位到进程起来隔着好几步,这中间改的也要补上
+  return () => { closed = true; leave(); };
+}
+
+const CLAUDE_CONTROL_WAIT_MS = 10000;
+// Claude Code 的控制消息:一问一答,按 request_id 对上。hear(evt) 认得就返回 true。
+function claudeControl(host, write) {
+  const waiting = new Map();
+  const settle = (id, ok) => { const entry = waiting.get(id); if (!entry) return; waiting.delete(id); clearTimeout(entry.timer); entry.resolve(ok); };
+  return {
+    ask: request => new Promise(resolve => {
+      const id = host.id('ctl'), timer = setTimeout(settle, CLAUDE_CONTROL_WAIT_MS, id, false);
+      if (timer.unref) timer.unref();
+      waiting.set(id, { resolve, timer });
+      if (write({ type: 'control_request', request_id: id, request }) === false) settle(id, false);
+    }),
+    hear: evt => {
+      if (!evt || evt.type !== 'control_response') return false;
+      settle(String(evt.response && evt.response.request_id || ''), Boolean(evt.response && evt.response.subtype === 'success'));
+      return true;
+    },
+    close: () => { for (const id of [...waiting.keys()]) settle(id, false); },
+  };
+}
+// { hear, close }:一个 Claude Code 进程(主回合或工作流节点)跟着此刻的权限走。
+function followClaudeRights(host, { began, wanted, write, onMissed, onTaken }) {
+  const control = claudeControl(host, write);
+  const apply = async (next, before) => {
+    const mode = next.mode === before.mode || await control.ask({ subtype: 'set_permission_mode', mode: next.mode });
+    const off = JSON.stringify(next.off) === JSON.stringify(before.off) || await control.ask({ subtype: 'apply_flag_settings', settings: { permissions: { deny: next.off } } });
+    return mode && off;
+  };
+  const leave = followCliRights(host, { began, wanted, apply, onMissed, onTaken });
+  return { hear: control.hear, close: () => { leave(); control.close(); } };
+}
+
 // ============================================================================
 // 架构还债批 3 A:Agent CLI 适配器。runClaudeTurn 是 Claude Code 与 Kimi Code 两个命令行引擎共用的唯一回合骨架;
 // 凡是「这一家 CLI 怎么做」的决定(命令行参数、续接旗标、子进程环境、事件解析、回合后用量、原生子代理……)
@@ -51023,6 +51148,20 @@ Object.assign(RuyiHyperLink,{
 //   nativeCompact                   null | CLI 原生压缩:mode(压缩事件的 mode 名)、run(sessionId, config, trigger, onEvent) async
 //                                   (05b 回合前自动压缩、13 /api/agent/compact 手动压缩;null = 只能走外部摘要重播)
 // ============================================================================
+// 主回合的 Claude 进程跟着此刻的权限走(05a)。它没带权限问话工具起的(智能自动 / 全自动),改严之后问不了人,只会拒 —— 也要说清楚。
+function followClaudeTurn(reg, { config, session, interactive, onEvent }) {
+  const own = Object.fromEntries(PERMISSION_MODES.map(mode => [CLAUDE_PERMISSION_MODE_MAP[mode], mode]));
+  const rights = (mode, now) => ({ mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }) });
+  const began = String(config.permissionMode || 'default'), canAsk = config.permissionBridge && !['auto', 'bypass'].includes(began), asks = mode => ['default', 'acceptEdits'].includes(mode);
+  const tell = state => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state });
+  return followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
+    began: rights(began, config),
+    wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
+    write: message => interactive && writeToChild(session.id, message),
+    onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (!canAsk && asks(next.mode) && next.mode !== before.mode) tell('refuses'); },
+    onMissed: (next, before) => { if (!(canAsk && next.mode === 'bypassPermissions' && next.off.length === before.off.length)) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
+  });
+}
 const AGENT_CLI_ADAPTERS = Object.freeze({
   claude: Object.freeze({
     id: 'claude',
@@ -51732,7 +51871,7 @@ async function runClaudeTurn({
   } catch (error) { await tellWords(session, heard, false).catch(() => {}); throw error; }   // 没有起来,那几句还是没读到
   // P2-3: hold a reference to the in-memory session so a mid-turn POST /api/session/skills can update
   // session.skills on the LIVE turn object (otherwise the turn's end-of-turn saveSession clobbers it).
-  const reg = { buildSteerAttachmentPrompt: buildAttachmentPrompt, child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, permissionMode: String(config.permissionMode || ''), permissionModeFromRequest: config.permissionModeFromRequest === true, liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合 spawn CLI 时用的解析档(请求级 > 会话级 > 全局),13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
+  const reg = { buildSteerAttachmentPrompt: buildAttachmentPrompt, child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, get permissionMode() { return permissionModeNow(session.id, config); }, permissionModeAtSpawn: String(config.permissionMode || ''), permissionModeFromRequest: config.permissionModeFromRequest === true, liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合的解析档(请求级 > 会话级 > 全局),中途改过就是此刻的;13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
   // MCP-triggered workflows report progress through the active turn registry rather than through Claude's
   // stdout.  Count those events as activity too; otherwise Claude can be quietly waiting on an active DAG while
   // the parent CLI watchdog mistakes it for an idle process.
@@ -51750,7 +51889,7 @@ async function runClaudeTurn({
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
   onEvent({ type: 'process', state: 'running', pid: child.pid, interactive });
-  const stopSideChannelWatch = adapter.watchSideChannel(session, reg.onEvent);
+  const stopSideChannelWatch = adapter.watchSideChannel(session, reg.onEvent), liveRights = followClaudeTurn(reg, { config, session, interactive, onEvent });
 
   // Watchdog: if the child goes idle for too long (e.g. never emits `result`, or blocks on an
   // unanswered prompt), end the turn so the HTTP stream and process can't hang forever.
@@ -52076,7 +52215,7 @@ async function runClaudeTurn({
       onEvent({ type: 'raw_stdout', text: line });
       return;
     }
-    reg.lastEventAt = Date.now();
+    reg.lastEventAt = Date.now(); if (liveRights.hear(evt)) return;
     if (evt.type === 'result' && evt.is_error === true) frameError = String(evt.result || '').trim();   // the CLI may give its reason here and nowhere else
     for (const ev of adapter.parseEvent(evt)) handleNormalized(ev);
     // Reset per-message delta dedup after each whole assistant message so a later whole-only
@@ -52095,7 +52234,7 @@ async function runClaudeTurn({
   });
   clearInterval(watchdog);
   clearInterval(nativeAgentProgressTimer);
-  stopSideChannelWatch();
+  stopSideChannelWatch(); liveRights.close();
   stdoutFeeder.flush();
   stderrCapture.append(decodeClaudeCliText(null, stderrDecodeStream));   // hunt2-engines#8:冲出流尾的残字节
   stderrText = stderrCapture.toString();
@@ -55086,6 +55225,24 @@ function kimiAcpPermissionInput(toolCall, context) {
   return input;
 }
 
+// 回合中途改了档位或开关(05a)。写文件和跑命令都经如意,当场按新的判;它自己的 MCP 工具要它换了模式才会来问,全自动 / 智能自动下关掉的
+// 桌面工具它不来问,拦不到,只能说清楚。
+function followKimiTurn(reg, { config, session, onEvent, setMode }) {
+  const rights = (mode, now) => ({ mode, off: [...(now.allowCommandTools === false ? ['Bash'] : []), ...accPolicyHiddenToolNames(now, sessionDesktopToolsOf(session))] });
+  return followCliRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
+    began: rights(String(config.permissionMode || 'default'), config),
+    wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
+    apply: async (next, before) => {
+      if (permissionModeStricter(next.mode, before.mode)) reg.kimiAcpApprovals = [];   // 「这条线程里不再问我」放行过的,改严之后照问
+      if (kimiAcpMode(next.mode) !== kimiAcpMode(before.mode)) await setMode(next.mode);
+      reg.permissionModeTaken = next.mode;
+      const added = next.off.filter(name => !before.off.includes(name));
+      return !added.length || !['auto', 'bypass'].includes(next.mode) || added.every(name => name === 'Bash');
+    },
+    onMissed: () => onEvent({ type: 'cli_rights', agentCliType: 'kimi', agentCliLabel: AGENT_CLI_TYPES.kimi.label, state: 'kept' }),
+  });
+}
+
 async function ensureKimiAcpOperationPermission(context, kind, input) {
   const mode = String(context.config && context.config.permissionMode || 'default');
   if (mode === 'bypass' || mode === 'auto' || (mode === 'acceptEdits' && kind === 'write')) return;
@@ -55234,7 +55391,7 @@ async function kimiToolsOffEnv(config, session, env = process.env) {
 }
 // The settings of this moment count, not those of the start of the turn.
 async function kimiSwitchedOff(title, context) {
-  const config = await readConfig().catch(() => context.config), tool = kimiAccTool(title);
+  const config = await readConfig().catch(() => context.config), tool = kimiAccTool(title); applySessionDesktopToolsOverride(context.session);
   if (tool) return toolDisabledByPolicy(title, config, sessionDesktopToolsOf(context.session), { serverId: DESKTOP_MCP_SERVER_ID, toolName: tool });
   return title === 'Bash' && config.allowCommandTools === false ? 'allowCommandTools=false' : '';
 }
@@ -55971,7 +56128,7 @@ async function runKimiAcpTurnPrepared(context) {
   const stderrCapture = createCappedDiagnosticText();   // hunt2-engines#17:同 05,stderr 头尾截断后才落盘
   const stderrDecodeStream = {};   // hunt2-engines#8:同 05,一条 stderr 一个解码状态
   let nativeSessionId = '';
-  let stopKimiWireWatch = () => {};
+  let stopKimiWireWatch = () => {}, stopKimiRights = () => {};
   const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs);
   let watchdog = null;
   let child = null;
@@ -56159,15 +56316,14 @@ async function runKimiAcpTurnPrepared(context) {
     reg = {
       child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(),
       lastEventAt: Date.now(), interactive: true, onEvent: null, session, kind: 'kimi-acp', traceId: activeTraceId,
-      permissionModeFromRequest: config.permissionModeFromRequest === true, permissionMode: String(config.permissionMode || ''),   // Kimi 整回合按起跑时的档位走;用户中途收紧,付费的调用由内部转发按这一份判断该不该问
+      permissionModeFromRequest: config.permissionModeFromRequest === true, get permissionMode() { return permissionModeNow(session.id, config); }, permissionModeAtSpawn: String(config.permissionMode || ''),   // 此刻的档;付费的调用由内部转发按它判断该不该问
       questionContext: '', steerQueue: [], acceptingSteer: true, abort: null,
       nativeSessionId: '', kimiAcpApprovals: [], kimiAcpTerminals: new Map(), kimiAcpTerminalResults: new Map(), kimiAcpElicitations: new Map(),
       kimiAcpPlanFile: '', kimiAcpPlanPaths: new Map(), kimiAcpPlanApproved: false, kimiAcpPlanApprovalTurn: 0,
       kimiAcpNativeMode: '', kimiAcpLatestModeId: '', kimiAcpModeUpdateSeq: 0, kimiAcpLatestThinkingId: '', kimiAcpThinkingUpdateSeq: 0,
       kimiAcpConfigActualSeq: Object.create(null), kimiAcpLatestConfigActual: Object.create(null),
       kimiAcpLoadReplay: false,
-      kimiAcpWire: { subagents: new Map(), childTools: new Map() },
-    };
+      kimiAcpWire: { subagents: new Map(), childTools: new Map() } };
     reg.onEvent = event => { reg.lastEventAt = Date.now(); onEvent(event); };
     registerSessionExecutionChild(session.id, reg, executionOwner);
     try { InternalMcpHooks.bind(internalMcpGrant, reg, executionOwner); }
@@ -56189,7 +56345,7 @@ async function runKimiAcpTurnPrepared(context) {
       if (text.trim()) onEvent({ type: 'stderr', text: redact(text) });
     });
     const reverseContext = {
-      session, config, workingDir, additionalDirectories,
+      session, get config() { return configWithModeNow(session.id, config); }, workingDir, additionalDirectories,
       dataRoot: typeof dataRoot === 'function' ? dataRoot() : (typeof paths !== 'undefined' ? paths.data : ''),
       onEvent: reg.onEvent, reg, state,
     };
@@ -56430,6 +56586,7 @@ async function runKimiAcpTurnPrepared(context) {
     await applyOption('mode', kimiAcpMode(config.permissionMode));
     await applyOption('model', config.model);
     await applyOption('thinking', ['low', 'medium', 'high', 'max'].includes(config.claudeThinkingEffort) ? config.claudeThinkingEffort : '');
+    stopKimiRights = followKimiTurn(reg, { config, session, onEvent, setMode: mode => applyOption('mode', kimiAcpMode(mode)) });
     if (!state.model) state.model = kimiAcpActualConfigValue(session.kimiAcpConfigOptions, 'model') || String(session.claudeSessionModel || '');
     if (state.model) session.claudeSessionModel = state.model;
     stopKimiWireWatch = watchKimiWire(nativeSessionId, reg.onEvent, session.kimiContextStatus && session.kimiContextStatus.contextWindow, reg.kimiAcpWire);
@@ -56501,7 +56658,7 @@ async function runKimiAcpTurnPrepared(context) {
       if (undelivered) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${undelivered} 条插话已记入会话,下一条消息时模型会看到` });
     }
     await updateQueue.catch(() => {});
-    if (watchdog) clearInterval(watchdog); stopKimiWireWatch();
+    if (watchdog) clearInterval(watchdog); stopKimiWireWatch(); stopKimiRights();
     if (reg && activeChildren.get(session.id) === reg) {
       clearPendingPermissions(session.id, 'turn ended');
       clearPendingQuestions(session.id, 'turn ended');
@@ -76178,6 +76335,7 @@ function settlePromptsAfterModeChange(sessionId) {
   }
 }
 RUYI_EVENTS.subscribe((name, payload) => { if (name === 'session.permission_mode' && payload) setImmediate(settlePromptsAfterModeChange, String(payload.sessionId || '')); });
+RUYI_EVENTS.subscribe(name => { if (name === 'config.written') for (const id of new Set([...pendingPermissions.values()].map(entry => entry.sessionId))) setImmediate(settlePromptsAfterModeChange, id); });   // 跟着全局默认的线程同理
 
 function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs, tier, pause, origin = {}) {
   const canUndo = !!origin && origin.canUndo === true;
@@ -76186,7 +76344,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
   const owner = { owner: turnSettlers.get(sessionId) || null, ...origin }.owner;   // whoever asks may name another one, or none
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
-    const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), ...(alwaysAsk ? { alwaysAsk: true } : {}) };
+    const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), consentMark: threadConsentMark(sessionId), ...(alwaysAsk ? { alwaysAsk: true } : {}) };
     onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(toolName || ''), tier: tier || 'exec', revertible: canUndo,
@@ -77004,6 +77162,16 @@ function claudeSubagentPermission(requestedMode, tier, roleTools) {
   const base = declared.length ? declared : ceiling; // exec 档的空清单 = 不限 → 收到该档的上限
   return { mode: 'dontAsk', tools: base.filter(t => ceiling.includes(t)), deny, capped: true };
 }
+// 节点干着活时线程的档改严了、开关关了:它的 Claude 进程跟着改(05a)。改严后的上限落在拒绝名单上 —— 起进程时给的 --allowed-tools 撤不回来,拒绝压过放行。
+function claudeHelperRights({ config, parentSession, role, tier, roleMode, given }) {
+  const modeNow = helperPermissionMode(parentSession?.id, config, given);
+  const rights = (mode, now) => {
+    const own = roleMode && mode !== 'plan' && !(modeNow.tightened() && permissionModeStricter(mode, roleMode)) ? roleMode : mode;
+    const grant = claudeSubagentPermission(own, tier, role && role.claudeTools), cap = !grant.capped ? tier : own === 'acceptEdits' && tier !== 'read' ? 'edit' : 'read';
+    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] })])] };
+  };
+  return { began: rights(given, config), wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); } };
+}
 
 // One-shot, session-free Claude CLI turn for a single DAG node: spawns `claude -p` with the node/role's
 // own model + tool restriction, feeds stdout through the same parseClaudeEvent normalizer runClaudeTurn
@@ -77095,6 +77263,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   // 线程 / 工作流下发的只做计划档压过角色自带的档(与 OpenAI 路径 08 runSubAgentCoreBody 同一条优先级)。
   const requestedMode = permModeOverride === 'plan' ? 'plan' : (roleMode || permModeOverride || config.permissionMode || 'default');
   const grant = claudeSubagentPermission(requestedMode, tier, role && role.claudeTools);
+  const liveRights = claudeHelperRights({ config, parentSession, role, tier, roleMode, given: permModeOverride || config.permissionMode || 'default' });
   const effMode = grant.mode;
 
   // Keep the print-mode process input channel open. Claude's documented stream-json input accepts additional
@@ -77280,11 +77449,13 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     let msgBillInMax = 0, msgBillOutMax = 0;
     // No --include-partial-messages here (a DAG node's aggregated result is all runAgentWorkflow consumes),
     // so parseClaudeEvent only ever emits whole (non-partial) text - no delta/whole dedup needed.
+    const rights = followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, { ...liveRights, write: message => { if (stdinClosed) return false; try { child.stdin.write(JSON.stringify(message) + '\n', 'utf8'); return true; } catch { return false; } },
+      onMissed: () => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state: 'kept', subagentId }) });
     const consumeLine = line => {
       if (!line.trim()) return;
       lastEventAt = Date.now();
       const evt = safeJsonParse(line);
-      if (!evt) return;
+      if (!evt || rights.hear(evt)) return;
       for (const ev of parseClaudeEvent(evt)) {
         if (ev.kind === 'text') {
           assistantText += ev.text;
@@ -77320,7 +77491,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     const stdoutFeeder = createNdjsonLineFeeder(consumeLine);
     child.stdout.on('data', chunk => { stdoutFeeder.push(chunk); });
     let settled = false;
-    const finish = exitCode => { if (settled) return; settled = true; clearInterval(watchdog); clearInterval(steerTimer); closeStdin(); stdoutFeeder.flush(); currentChild = null; resolve({ exitCode, stderrText, assistantText, toolCallCount, resultOk, resultText, gotResult, resultUsage, resultCostUsd, msgBillInMax, msgBillOutMax }); };
+    const finish = exitCode => { if (settled) return; settled = true; rights.close(); clearInterval(watchdog); clearInterval(steerTimer); closeStdin(); stdoutFeeder.flush(); currentChild = null; resolve({ exitCode, stderrText, assistantText, toolCallCount, resultOk, resultText, gotResult, resultUsage, resultCostUsd, msgBillInMax, msgBillOutMax }); };
     child.on('error', () => finish(-1));
     child.on('close', code => finish(code == null ? -1 : code));
       });
@@ -78345,18 +78516,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const roleGuard = clampAgentRoleToParent(role, tier0, permModeOverride === 'plan' ? 'plan' : (permModeOverride || config.permissionMode || 'default'));
   const tier = roleGuard.toolTier;
   if (roleGuard.clamped) { try { logEvent({ kind: 'agent_role_clamped', engine: 'openai', roleId: role && role.id || '', source: role && role.source || '', clamped: roleGuard.clamped }); } catch { /* 遥测不阻断 */ } }
-  // 117m-A1(同 09 的 gateWithLiveMode,判据一字不差):子回合跑在父会话的档下,父线程中途改档要对
-  // 【这个】子回合生效。只有在本子回合期间【被改过】才接管;没改过返回 '' → 下面的 effMode 逐字节
-  // 走原来的优先级。角色自带的档(roleMode)与工作流下发的 permModeOverride 都排在它前面 —— 那两个
-  // 是节点级的授权约束,不能被会话级快切放宽。
-  // 改严是例外:permModeOverride 是派它时的档,线程之后改严了要跟(helperPermissionMode)。
-  const parentPermissionModeAtStart = liveSessionPermissionMode(parentSession && parentSession.id), overrideNow = helperPermissionMode(parentSession && parentSession.id, config, permModeOverride);
-  const liveParentPermissionMode = () => {
-    // 117m-A6（审查报回 P0-1，与 09 同一条判据）：父回合带了请求级档时，会话级中途改动不得接管。
-    if (config && config.permissionModeFromRequest === true) return '';
-    const live = liveSessionPermissionMode(parentSession && parentSession.id);
-    return (live && live !== parentPermissionModeAtStart) ? live : '';
-  };
+  // 117m-A1:子回合跑在父会话的档下,父线程中途改档要对【这个】子回合生效(判据与 09 同一个,02d permissionModeNow)。
+  // 派它时给了档的(permModeOverride)以那一档为上限:线程改严了跟着严,改宽了不跟;能当场问人的交办节点两头都跟。
+  const parentModeNow = helperPermissionMode(parentSession && parentSession.id, config, permModeOverride || config.permissionMode, interactivePermissions || !permModeOverride);
   const budgetPolicy = resolveSubAgentIterationBudget(maxIters, role, displayTask ?? task, config);
   const iterations = createToolIterationTracker(budgetPolicy);
 
@@ -78897,10 +79059,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         const contextWindow = providerConversationContextWindow(config, provider, subModel);   // 本批工具结果的预算口径(同主回合)
         const subToolImages = [];
         // 安全走查 S3:角色自带档(项目来源的先夹到不高于父档)排在 permModeOverride / 父线程实时档前面的优先级逐字不变 —— 只是项目角色那一档不再能比父档宽。
-        const currentParentMode = () => interactivePermissions && config.permissionModeFromRequest !== true
-          ? (liveSessionPermissionMode(parentSession && parentSession.id) || permModeOverride || config.permissionMode)
-          : (overrideNow() || liveParentPermissionMode() || config.permissionMode);
-        const modeNow = () => { const mode = currentParentMode(); return mode === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, mode).permissionMode || mode); };
+        // 用户自己的角色带着更宽的档:派出去之后线程又改严了,照样以线程的为准。
+        const modeNow = () => { const mode = parentModeNow(), own = mode === 'plan' ? '' : clampAgentRoleToParent(role, tier, mode).permissionMode;
+          return !own || parentModeNow.tightened() && permissionModeStricter(mode, own) ? mode : own; };
         const routeOf = name => resolveBridge(bridgedRoute, name);
         // One call and its permissions, judged again when it waited. state: the mode that counted, whether the user approved it, and
         // whether the permissions took it back (blocked).
@@ -79033,7 +79194,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             const recheck = () => recheckPermission(tc, ntier, args, state);
             // 2026-10 能力总闸补桥接面:内置桌面 MCP 里被设置关掉的工具在分发点拒绝(原生工具由下面的 toolCall 按 ctx 判,
             // 会话覆盖取 parentSession —— 这里取同一个,两边同口径)。
-            const bridgedPolicyOff = bridge || interactivePermissions ? toolDisabledByPolicy(tc.name, config, sessionDesktopToolsOf(parentSession), bridge) : '';
+            const switchedOff = async () => toolDisabledByPolicy(tc.name, await configAtCall(config, parentSession), sessionDesktopToolsOf(parentSession), bridge);   // 此刻的开关
+            const bridgedPolicyOff = bridge || interactivePermissions ? await switchedOff() : '';
             if (interactivePermissions && gate === 'ask' && !bridgedPolicyOff) {
               const boundary = !bridge ? await preflightWriteBoundary(tc.name, args, { session: parentSession, config, workingDir }) : null;
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
@@ -79082,6 +79244,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                     toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
                     recheckAfterWait(tc, ntier, args, state);
                     shared.begin();
+                    const off = await switchedOff(); if (off) throw new Error(toolDisabledResult(tc.name, off).error);   // 问人、排队都可能等上很久
                     checkpoint = await journalBridgedWrite(tc.name, args, place.session, config, { sessionId: parentSession.id, turnSeq: parentSession.turnSeq });
                     recheck();
                     if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session: place.session, config, workingDir: place.dir, signal: ctrl && ctrl.signal });
@@ -84989,28 +85152,16 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let planApproved = false, planRejected = false, planPhase = planMode, planRejectNote = '';
   const isProviderPlanMode = planMode; // stable snapshot for the gate (config isn't mutated, but read once)
   // 117m-A1(用户第六轮走查②;27 号文 §3.3/§8.6「点开即换、立即生效」):活回合中途改档要对【这个】
-  // 回合生效。config.permissionMode 是 10-context-governance 在回合开始时解析出来的快照(请求级 >
-  // 会话级 > 全局);02 的 sessionPermissionModeOverrides 才是会话级档的【此刻】权威副本。
-  // 判据刻意写成「只有在这个回合里【被改过】才接管」,而不是「有会话级档就接管」:
-  //   · 没改过 → 一律返回快照的判定,行为与修前逐字节一致(含既有断言「请求级优先于会话级」——
-  //     请求级 plan + 会话级 auto 的回合里没人改档,于是仍旧按 plan 走);
-  //   · 改过 → 用户刚刚按下的那一档是最新的意思表示,收紧与放宽都当场生效(收紧比放宽更重要)。
-  // liveSessionPermissionMode 对 '' (用户清除会话级设置)返回 null → 落回快照,不在活回合里替用户猜。
-  const permissionModeAtTurnStart = liveSessionPermissionMode(session.id);
+  // 回合生效。config.permissionMode 是 10 在这一回合开工前解析出来的;线程的档从那时起变没变,由 02d permissionModeNow 比。
+  // 不经 10 直接进来的调用没有 basis,就以此刻为准。
+  const permissionBasis = config.permissionModeBasis || permissionModeBasisOf(session.permissionMode);
   let permissionModeLiveLogged = false;
   // 127 波 2-quater B2(45 号文 §2-quater.2 闸 2):「这个回合此刻真正按哪一档在跑」抽成一个函数,闸门与
   // 管家代批读同一份。修前这段判断只长在 gateWithLiveMode 里面;管家那边能拿到的只有会话头 / 全局
   // (13j stewardThreadPermissionMode),而定时任务与请求级 permissionMode 的回合走的是请求级
   // (13s:501 → 10 resolvePermissionMode),两者可以不一致 —— 代批要看的恰恰是这一个。
-  // 口径与修前逐字相同:带了请求级档 → 快照;会话级在本回合里没被改过 → 快照;改过 → 此刻的会话级档。
-  const effectivePermissionModeNow = () => {
-    // 117m-A6（审查报回 P0-1）：这一单带了请求级档时，会话级中途改动不得接管。
-    // 否则 request > session 这条契约在回合中途会被静默推翻（请求级 plan 本该全程 block）。
-    if (config.permissionModeFromRequest === true) return config.permissionMode;
-    const live = liveSessionPermissionMode(session.id);
-    if (!live || live === permissionModeAtTurnStart) return config.permissionMode;
-    return live;
-  };
+  const effectivePermissionModeNow = () => permissionModeNow(session.id, config, permissionBasis);
+  const callConfig = () => configWithModeNow(session.id, config, permissionBasis);
   // 挂到活回合登记表上(只读的一个函数引用,零新增状态):13k stewardExemptLiveTurn 经 activeChildren 调它。
   // Claude CLI / Kimi 的登记表上没有它 —— 管家那一侧读不到就按「判不出档位」拦下(那两个引擎在 auto 档
   // 本来就不经这道闸问人,45 号文 §2-quater.1 取证 10)。
@@ -85922,6 +86073,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           const gateBefore = gate;
           let shared; const hold = {}, stopped = () => Boolean(ctrl?.signal?.aborted);
           const recheckAfterWait = () => {
+            if (isStewardTurn) return;   // 管家的工具不按线程的档判(上面的 gate)
             const now = gateWithLiveMode(tier, tc.name, args);
             if (now === 'block' && !(isProviderPlanMode && planApproved) || now === 'ask' && gateBefore === 'allow')
               throw new Error(`等待期间权限模式变成了 '${effectivePermissionModeNow()}',这次调用没有发出;仍然需要就再调用一次`);
@@ -85946,7 +86098,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // having cleansed the rule table upstream. Only read/edit-tier native tools may be auto-allowed by a
           // persistent rule; an exec/desktop rule (however it got into the file) can never short-circuit here.
           // 安全走查 S1:联网请求带疑似载荷时的这一问,不被「始终允许」规则短路 —— 否则用户对一次长网址点过「始终允许」,保护就对所有后续请求永久失效。
-          if (gate === 'ask' && !bridge && config.toolAllowRules && config.toolAllowRules[tc.name] === 'allow'
+          if (gate === 'ask' && !bridge && (await configAtCall(config)).toolAllowRules?.[tc.name] === 'allow'
               && (nativeToolTier(tc.name) === 'read' || nativeToolTier(tc.name) === 'edit') && !webPayloadReason(tc.name, args)) gate = 'allow';
           // 第27波:自主性授权书消耗点(native 主 gate)。仅在 gate==='ask' 且 !bridge 时介入(子集律:只 ask→allow);
           // 命中 → 就地降 allow + 计数 + 事件。exec/edit/read 全档可授,但均受 grant 的路径 glob / cmdAllow / TTL / 次数约束,
@@ -85959,13 +86111,14 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // 审计 N4:设置里关掉的命令/桌面工具在分发点拒绝(不弹权限窗、不执行;offer 面只是藏 schema,bypass/auto 下 gate 恒放行)。
           // 2026-10:桥接目标同样判(内置桌面 MCP 的命令族 / 桌面族 / 转调器,见 07 toolDisabledByPolicy;外部 MCP 恒放行)。
           // 管家回合不判:它的工具面只有 steward_*,非管家工具在上面的 gate 里已经一律 block。
-          const policyOff = !isStewardTurn ? toolDisabledByPolicy(tc.name, config, sessionDesktopToolsOf(session), bridge) : '';
+          const switchedOff = async () => isStewardTurn ? '' : toolDisabledByPolicy(tc.name, await configAtCall(config, session), sessionDesktopToolsOf(session), bridge);   // 此刻的开关,不是回合开头的
+          const policyOff = await switchedOff();
           if (policyOff) {
             resultObj = toolDisabledResult(tc.name, policyOff);
           } else if (gate === 'block') {
             resultObj = { ok: false, error: `blocked by permission mode '${effectivePermissionModeNow()}' (${tier} tool)` };
           } else {
-            if (gate === 'ask' && !bridge) resultObj = (await preflightWriteBoundary(tc.name, args, { session, config, workingDir })) || undefined;   // 走查 U5:越界的写不弹窗
+            if (gate === 'ask' && !bridge) resultObj = (await preflightWriteBoundary(tc.name, args, { session, config: callConfig(), workingDir })) || undefined;   // 走查 U5:越界的写不弹窗
             if (gate === 'ask' && !resultObj) {
               // 第27f波:仅【无人值守(driverAuto)+ 用户 opt-in】时启用超时→存档暂停;否则维持"超时即拒杀"安全默认。
               const pauseOpts = (config.autonomyPauseOnTimeout && driverAuto) ? {
@@ -85973,7 +86126,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 // 存档暂停开始:置 reg.pausePending 令 idle 看门狗豁免(否则 TTL 内先杀回合)。onPause 闭包持 reg(runOpenAiTurn 作用域)。
                 onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool: tc.name, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, turnSaveOpts).catch(() => {}); },
               } : null;
-              const decision = await requestNativePermission(session.id, tc.name, args, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, args, { session, config, workingDir }), owner: executionOwner, canUndo: await toolCallCanUndo(tc.name, args, { session, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name),
+              const decision = await requestNativePermission(session.id, tc.name, args, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, args, { session, config: callConfig(), workingDir }), owner: executionOwner, canUndo: await toolCallCanUndo(tc.name, args, { session, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name),
                 stillAsks: () => gateWithLiveMode(tier, tc.name, args) !== 'allow' });   // 128f-⑪
               reg.pausePending = false; // 决定/TTL-deny/clearPending 任一使 await 返回 → 解除暂停豁免;并把看门狗时钟重置(暂停不算空闲)
               reg.lastEventAt = Date.now();
@@ -86002,6 +86155,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                       resultObj = await awaitProviderTool(
                         tc, hold,
                         async signal => {
+                          recheckAfterWait(); const off = await switchedOff(); if (off) return toolDisabledResult(tc.name, off);   // 问人、排队都可能等上很久
                           const checkpoint = await journalBridgedWrite(tc.name, args, session, config, { sessionId: session.id, turnSeq: session.turnSeq });
                           try {
                             if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session, config, workingDir, signal });
@@ -86099,7 +86253,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     tc, hold,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
-                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: hold.token, stopped, asks: asksFor(resources, signal || undefined), sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
+                    async signal => recheckAfterWait() || toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: hold.token, stopped, asks: asksFor(resources, signal || undefined), sessionId: session.id, turnSeq: session.turnSeq, session, config: callConfig(), provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
                     INTERRUPTIBLE_NATIVE_TOOLS.has(target.name) || RuyiHyperLink.speaks(target.bridge?.serverId),
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)
@@ -91933,22 +92087,19 @@ async function runSessionTurn(input) {
   }
   // 116-2a(§3.3):档位解析挪到会话装载【之后】,因为多了中间一层「会话级」。优先级固定
   // 请求级 > 会话级 > 全局,解析器是 01-config 的纯函数 resolvePermissionMode(三层各自只认
-  // PERMISSION_MODES 白名单,非法/缺失静默回落下一层)。没有设过会话级档的会话(含全部存量会话)
-  // 解析结果 === storedConfig.permissionMode,下面那行的恒等判定让 permissionConfig 仍是 storedConfig
-  // 【同一个对象】—— 行为与搬家前逐字节一致。
-  const resolvedPermissionMode = resolvePermissionMode({ request: body.permissionMode, session, config: storedConfig });
+  // PERMISSION_MODES 白名单,非法/缺失静默回落下一层)。这里只是收下这一单时的样子:每一回合开工前(runTurn,
+  // 排队等完之后、自动续跑的每一轮)都由 02d roundRights 按那一刻重新解析。
   // 117m-A6（审查报回 P0-1）：这一单到底带没带【请求级】档位。117m-A1 让闸门读会话级的【此刻】值，
   // 于是一个与本回合无关的会话级 PATCH 能静默顶掉本回合专门要的收紧（请求级 plan 被中途改成
   // auto 后变成 allow）—— 而优先级契约写得很清楚：请求级 > 会话级 > 全局。带了请求级档的回合
   // 就是【这一单自己的意思表示】，中途任何会话级改动都不得接管它。
-  // 只在真带了请求级档时才停用「同一个对象」那个恒等优化（否则行为与修前逐字节一致）。
-  const requestPermissionMode = permissionModeFrom(body.permissionMode);
-  const permissionConfig = (resolvedPermissionMode === storedConfig.permissionMode && !requestPermissionMode)
-    ? storedConfig
-    : { ...storedConfig, permissionMode: resolvedPermissionMode, ...(requestPermissionMode ? { permissionModeFromRequest: true } : {}) };
+  // 中途改严是例外:线程上显示着严的那一档,这一单就不能还按宽的走(permissionModeNow)。
+  const requestPermissionMode = permissionModeFrom(body.permissionMode), runBasis = permissionModeBasisOf(session.permissionMode);
+  const permissionConfig = { ...storedConfig, permissionMode: resolvePermissionMode({ request: requestPermissionMode, session, config: storedConfig }),
+    permissionModeBasis: runBasis, ...(requestPermissionMode ? { permissionModeFromRequest: true } : {}) };
   const routeOverride = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
   const routeSource = routeOverride ? { ...session, engineRoute: routeOverride } : session;
-  const config = configForSessionEngineRoute(permissionConfig, routeSource);
+  let config = configForSessionEngineRoute(permissionConfig, routeSource);
   // 123-N2 写入点②(实现在 02 的 rememberLastUsedEngineRoute,那里有完整头注):用户【自己】发起
   // 的这一回合实际跑在哪个引擎上,就是他「上一次用的」。记的是【解析后的实际路由】而不是请求体里
   // 的那一份 —— routeOverride 可能为空、会话头上可能钉着别的,只有 inferSessionEngineRoute 这一次
@@ -92204,6 +92355,7 @@ async function runSessionTurn(input) {
     }
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
     const runTurn = async (msg, driverAuto) => {
+      config = await roundRights({ config, session, request: requestPermissionMode, runBasis });
       assertSessionExecutionOwner(session.id, settleEntry);
       lastTurnTokens = 0; const told = ActivityHooks.turnBegins({ session, source, body, driverAuto, owner: settleEntry });
       const atts = driverAuto ? [] : attachments;
@@ -102049,7 +102201,7 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
   // toolDisabledByPolicy;配置优先用回合 ctx 里那份(主循环),MCP 子进程里没有就用盘上的。原生目标照旧由下面的 toolCall 判。
   const policyBridge = resolveBridge(bridged.route, targetName);
   if (policyBridge) {
-    const off = toolDisabledByPolicy(targetName, (ctx && ctx.config) || config, desktopOverride, policyBridge);
+    const off = toolDisabledByPolicy(targetName, await configAtCall((ctx && ctx.config) || config, options.session), sessionDesktopToolsOf(options.session), policyBridge);
     if (off) return toolDisabledResult(targetName, off);
   }
   const item = catalog.find(x => x.name === targetName);
@@ -103164,6 +103316,7 @@ async function fileDeleteUnaskedMode(ctx) {
     if (cfg && !relay && typeof cfg.permissionMode === 'string' && cfg.permissionMode) votes.push(cfg.permissionMode);
     const turnMode = fileDeleteLiveTurnMode(sessionId);
     if (turnMode) votes.push(turnMode);
+    if (cliBehindThread(activeChildren.get(sessionId))) votes.push(cliEngineMode(activeChildren.get(sessionId)));   // 没接住改严的 CLI 还按宽档走,没问过人
     if (!votes.length) votes.push(resolvePermissionMode({ session: c.session, config: (relay && cfg) || await readConfig() }));
     const live = liveSessionPermissionMode(sessionId);
     if (live) votes.push(live);
@@ -106055,11 +106208,10 @@ async function toolCall(name, args = {}, ctx = null) {
   // ctx 带 config 的调用(主循环 / 子代理 / tool_invoke_* 转发)才判;MCP 子进程与 HTTP 回环不带 config,由 offer 面把关。
   // 不带 config 的调用面(MCP 子进程 / HTTP 回环)修前直接放行 —— allowCommandTools:false 时 script_run、shell_start
   // 经这条路照样跑得起来,与设置页「关掉后模型只能读写文件、不能跑命令」不符。现在没带就读一次盘上配置,同一判据。
+  // 3.3:带了的也按此刻的设置再看一眼(configAtCall)—— 回合开头的那一份管不到用户在回合中途关掉的开关。
   {
     let policyConfig = ctx && ctx.config ? ctx.config : null;
-    if (!policyConfig && (NATIVE_COMMAND_TOOL_NAMES.has(name) || NATIVE_DESKTOP_TOOL_NAMES.has(name))) {
-      try { policyConfig = await readConfig(); } catch { policyConfig = null; }
-    }
+    if (NATIVE_COMMAND_TOOL_NAMES.has(name) || NATIVE_DESKTOP_TOOL_NAMES.has(name)) policyConfig = policyConfig ? await configAtCall(policyConfig, ctx.session) : await readConfig().catch(() => null);
     if (policyConfig) {
       // 会话级桌面覆盖:ctx 带 session 就用它;MCP 子进程(ctx 为空)里只为两个原生桌面工具按 WCW_SESSION_ID 装会话头
       // (与 invokeAdaptiveMcpTool 同一个 policySessionFor),其余工具不多一次 IO。修前这里一律 null:Claude / Kimi CLI 经如意
@@ -116634,7 +116786,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}) } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
@@ -116814,6 +116966,8 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     if (result.body.reason === 'choose_on_card') return send(res, apiFailure('thread.choose_on_card', {}, result.body.error.message, 409));
     if (result.body.reason === 'value_protected') return send(res, apiFailure('question.value_protected', result.body.error.params, result.body.error.message, 409));   // 窗口再问一次:照原样发吗
     if (result.body.reason === 'value_invalid') return send(res, apiFailure('question.value_invalid', result.body.error.params, result.body.error.message, 409));   // 题目接着等,改好再答
+    // 另一扇窗口、管家或到点先了结了它:照实说已经结束。修前说成「没送达,请重试」,而重试只会再碰一次。
+    if (['already_terminal', 'expired', 'not_pending', 'not_found'].includes(result.body.reason)) return send(res, apiFailure('question.not_pending', {}, 'question is no longer pending', 409));
     if (result.status !== 200) return send(res, apiFailure('question.delivery_failed', {}, 'answer could not be delivered; the question is still pending', 409));
     return send(res, json({ ok: true, delivered: true, questionId }));
   }
@@ -124679,7 +124833,7 @@ async function stewardImplNotify(args, ctx, config) {
 //     并暗示它的形状,而 forbidden 的意思是「这一族根本不经管家」。
 // 只描述可证明的时机。未列出的参数不承诺即时改变在途回合；相关功能下次读取配置时使用。
 function stewardSettingScope(key) {
-  if (key === 'permissionMode') return { scope: 'defaults', effective: 'next_turn' };
+  if (key === 'permissionMode') return { scope: 'defaults', effective: 'next_step' };   // 跟着默认走的线程,正在跑的也一样(02d)
   if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
   if (['stewardProviderId', 'stewardModel'].includes(key)) return { scope: 'steward', effective: 'next_turn' };
   if (key === 'turnIdleTimeoutMs') return { scope: 'application', effective: 'next_turn' };
@@ -130366,7 +130520,7 @@ function stewardSanitizeAttachments(raw) {
 }
 
 SessionExecutionHooks.cancelQueuedTurn = stewardCancelQueuedTurn;
-SessionExecutionHooks.revokeGrants = sessionId => revokeAllGrants(sessionId, 'explicit-stop');
+SessionExecutionHooks.revokeGrants = sessionId => { endThreadConsent(sessionId); return revokeAllGrants(sessionId, 'explicit-stop'); };   // 「这条线程里不再问我」也到此为止
 
 // The one entry for the words of a person to a thread (155, 3.2), typed in the workbench or in the steward's column.
 //
@@ -131346,6 +131500,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
   // 紧接着若把事件循环占住(同步起子进程之类),那一发读只走完「打开文件」,读与关要等循环回来,句柄就一直开着;
   // Windows 上这期间别的进程把新头 rename 过来会一直 EPERM(session-rewind-gen E 第一轮实测:父进程撤回之后
   // spawnSync 子进程,子进程存盘 8 次重试全撞上)。推迟一拍的代价是这一帧晚一个 tick。
+  if (name === 'thread.consent_ended') { eventStreamPublish(name, { sessionId: String(data.sessionId || ''), mark: String(data.mark || '') }); return; }   // 02d:「不再问我」到此为止;sessionId 空 = 所有线程
   if (name === 'thread.state') { const sid = data.sessionId; setImmediate(() => { void eventStreamEmitThreadState(sid); }); return; }
   // 128f-⑫:会话头落盘(02 saveSession)—— 只在这一行看得见的东西变了才推(见 eventStreamEmitThreadState 头注)。
   // (perf 复盘,别再试一遍:「零 SSE 客户端时跳过这一趟现算」看着白赚 —— 每次 saveSession 省一次读头 + 读待决账本 —— 但【不能】加
@@ -143357,7 +143512,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
         // 同样覆盖不到 CLI 不来问的档(bypass / auto、exec 档 DAG 节点)—— 那几档只靠源头裁剪。
         const accPrefix = `mcp__${DESKTOP_MCP_SERVER_ID}__`;
         if (cliToolName.startsWith(accPrefix)) {
-          const policyOff = toolDisabledByPolicy(cliToolName, config, sessionDesktopToolsOf(reg.session),
+          const policyOff = toolDisabledByPolicy(cliToolName, config, sessionDesktopToolsOf(applySessionDesktopToolsOverride(reg.session)),
             { serverId: DESKTOP_MCP_SERVER_ID, toolName: cliToolName.slice(accPrefix.length) });
           if (policyOff) {
             logEvent({ kind: 'permission_bridge_policy_deny', sessionId, tool: cliToolName, reason: policyOff });
@@ -143371,6 +143526,10 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
           return (json({ behavior: 'deny', message: readRefusal.error || 'path not allowed', requestId }));
         }
       }
+    }
+    // 「允许执行命令」在回合中途关掉的:起进程时没带这条拒绝,它来问的这一步拒,不拿关着的东西去问人。
+    if (config.allowCommandTools === false && CLAUDE_COMMAND_TOOLS.includes(String(body.toolName || ''))) {
+      return (json({ behavior: 'deny', message: toolDisabledResult(String(body.toolName), 'allowCommandTools=false').error, requestId }));
     }
     // Claude Code 自己的写文件工具:不许写的位置当场拒,工作文件夹外面的每一次都由人来答(03 cliWriteTarget)。
     const writeTarget = CLI_WRITE_TOOLS.includes(String(body.toolName || '')) ? await cliWriteTarget(body.input, { session: reg.session, config }, 'cli_write') : {};
@@ -143395,7 +143554,9 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     const bridgeGate = nativeToolGate(bridgeMode, bridgeTier, String(body.toolName || ''), body.input || {});
     // auto 档的低风险动作在原生引擎里已经不弹窗了,CLI 桥必须同口径 —— 否则同一个「全自动」在两个引擎
     // 下行为不一致。只对 auto 档短路(其余档位一行不变:read/bypass 的既有落点仍走下面那条路)。
-    if (bridgeMode === 'auto' && bridgeGate === 'allow' && !writeTarget.runs) {
+    // 回合中途改宽的同理:它是按改之前的档来问的(05a 已经告诉它,它不认的那几种由这里放行)。
+    const widened = reg && reg.permissionModeAtSpawn && permissionModeStricter(reg.permissionModeAtSpawn, bridgeMode);
+    if ((bridgeMode === 'auto' || widened) && bridgeGate === 'allow' && !writeTarget.runs) {
       return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
     // 对抗轮 P3(天花板对称):与 native 主 gate 对齐 —— 仅当工作台自身权限模式对该档判定为 'ask' 时才允许授权书降级。
@@ -143407,7 +143568,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), ...(writeTarget.alwaysAsk ? { alwaysAsk: true } : {}) };   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
+    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), consentMark: threadConsentMark(sessionId), ...(writeTarget.alwaysAsk ? { alwaysAsk: true } : {}) };   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
     ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: false, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(body.toolName || ''), tier: bridgeTier, revertible: false,
@@ -143653,19 +143814,32 @@ const InternalMcpRelay = (() => {
   // New paid work: a paid tool of a component, or media_generate. Claude Code and Kimi Code do not ask anybody in smart
   // auto, and neither does a helper they run for a workflow. So the question is put here, through the permission card of
   // the main turn. Where nobody can be asked, nothing is submitted. In the other modes the engine itself has asked.
+  // The same question is put here for every call that needs a yes when the thread was made stricter during this turn and the
+  // engine did not take that over (02d cliBehindThread): it goes on without asking anybody.
   async function paidAnswer(name, args, grant, ctx) {
-    if (!stewardPaidSubmissionReason(name, args)) return { args };
+    if (!stewardPaidSubmissionReason(name, args)) return name === 'permission_prompt' || grant.nodeContext || !cliBehindThread(grant.reg) ? { args } : stricterAnswer(name, args, grant, ctx);
     // For a helper the mode of the thread it works for counts, not the one its own process was started with.
-    const config = await readConfig(), mode = String(!grant.nodeContext && grant.reg?.permissionMode || resolvePermissionMode({ session: grant.nodeContext?.session || ctx.session, config }) || '');
-    if (mode === 'bypass' || mode === 'bypassPermissions' || !grant.nodeContext && mode !== 'auto') return { args };
+    const config = await readConfig(), mode = String(!grant.nodeContext && grant.reg?.permissionMode || resolvePermissionMode({ session: applySessionPermissionModeOverride(grant.nodeContext?.session || ctx.session), config }) || '');
+    if (mode === 'bypass' || mode === 'bypassPermissions' || !grant.nodeContext && mode !== 'auto' && !cliBehindThread(grant.reg)) return { args };
     const refused = error => ({ refusal: { ok: false, code: 'paid_submission_not_approved', executed: false, error } });
     if (grant.nodeContext) return refused('This call costs money, and a helper cannot ask the user. Nothing was submitted. Name the call in your result, so that the main conversation can make it.');
+    const decision = await askUser(name, args, grant, ctx);
+    if (decision.behavior !== 'allow') return refused('The user did not allow this paid call' + (decision.message ? ': ' + decision.message : '') + '. Nothing was submitted. Do not try it another way.');
+    return { args: decision.args };
+  }
+  async function askUser(name, args, grant, ctx) {
     const response = await cliPermissionService({ sessionId: grant.sessionId, toolName: name, input: args }, { ownerReg: grant.reg, trusted: false,
       ownerCheck: () => contextOwner(ctx), isClosed: () => ctx.signal?.aborted === true });
     contextOwner(ctx);
-    const decision = JSON.parse(response.body);
-    if (decision.behavior !== 'allow') return refused('The user did not allow this paid call' + (decision.message ? ': ' + decision.message : '') + '. Nothing was submitted. Do not try it another way.');
-    return { args: decision.updatedInput && typeof decision.updatedInput === 'object' && !Array.isArray(decision.updatedInput) ? decision.updatedInput : args };
+    const decision = JSON.parse(response.body), changed = decision.updatedInput;
+    return { ...decision, args: changed && typeof changed === 'object' && !Array.isArray(changed) ? changed : args };
+  }
+  async function stricterAnswer(name, args, grant, ctx) {
+    const mode = String(grant.reg.permissionMode), gate = nativeToolGate(mode, nativeToolTier(name), name, args);
+    if (gate === 'allow') return { args };
+    const decision = gate === 'ask' ? await askUser(name, args, grant, ctx) : { behavior: 'deny' };
+    return decision.behavior === 'allow' ? { args: decision.args } : { refusal: { ok: false, code: 'permission_denied', executed: false,
+      error: `The user made this thread stricter ('${mode}') while this turn was running, and this call was not allowed${decision.message ? ': ' + decision.message : ''}. Do not try it another way.` } };
   }
   async function dispatch(msg, grant, ctx, check, notify) {
         if (msg.method === 'initialize') {

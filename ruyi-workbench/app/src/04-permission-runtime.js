@@ -552,6 +552,8 @@ function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'sto
   }
   return { ok: true, stopped: true, queuedStopped, execution: sessionExecutionSnapshot(sessionId), alreadyRequested };
 }
+Object.assign(LiveRightsHooks, { readConfig: () => readConfig(), settingsNow: () => lastGoodConfig, emit: (name, payload) => RUYI_EVENTS.emit(name, payload) });   // 02d
+RUYI_EVENTS.subscribe((name, payload) => { if (name === 'config.written') LiveRightsHooks.settingsWritten(payload); });
 SessionExecutionHooks.owns = (sessionId, owner) => Boolean(owner && turnSettlers.get(sessionId) === owner);
 SessionExecutionHooks.observation = sessionExecutionObservation;
 SessionExecutionHooks.snapshot = sessionExecutionSnapshot;

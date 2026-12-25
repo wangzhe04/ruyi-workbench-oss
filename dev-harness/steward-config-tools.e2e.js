@@ -91,7 +91,7 @@ try {
     ok(all.confirmKeys.includes('permissionMode') && all.confirmKeys.every(k => srv.stewardConfigTierFor(k) === 'confirm'),
       'A12 总览仍说清哪些键要用户按按钮');
     const named = await call('steward_config_get', { keys: ['permissionMode'] });
-    ok(named.help.permissionMode && named.tiers.permissionMode === 'confirm' && named.settings.permissionMode.effective === 'next_turn',
+    ok(named.help.permissionMode && named.tiers.permissionMode === 'confirm' && named.settings.permissionMode.effective === 'next_step',
       'A13 点名读仍带说明、分级和生效时机');
     ok(JSON.stringify(all).length < 8800, `A14 总览不超过 8800 字符(got ${JSON.stringify(all).length})`);
   }

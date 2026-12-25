@@ -235,9 +235,10 @@ the table below.
 | The record of the last move cannot be opened | The same |
 | The data folder has just been moved; nothing was started | Open Ruyi again |
 | The record of the last move is damaged and the data folder is not in its place | Give the latest `…-old-…` folder without `components` its former name, then open Ruyi |
+| The drive with the data folder is not connected (the place is set in `RUYI_HOME`, or the last move is not finished) | Connect that drive, then open Ruyi |
 
-If the registered disk is not connected, Ruyi starts with the default place and says so at the top. Close Ruyi, connect the disk
-and open it again.
+If `RUYI_HOME` is not set, no move is unfinished and only the registered disk is not connected, Ruyi starts with the
+default place and says so at the top. Close Ruyi, connect the disk and open it again.
 
 **Data that 3.1 encrypted**
 
@@ -380,9 +381,9 @@ If you use the pure `setx` path, check these when something looks wrong:
 ### OpenAI-compatible providers
 
 `activeProvider` is some `providers[].id`. The engine speaks HTTP + SSE directly and has its own **native tool loop**
-(local MCP tools are translated to function calling; the iteration limit `openaiMaxToolIterations` defaults to 100:
-a base budget of 1..200, with long turns starting at 200 and allowed to extend to a hard cap of 300 while they make
-progress). Add a provider with an ID, display label, base URL, API key, and model. Ruyi ships **no vendor presets**:
+(local MCP tools are translated to function calling; the starting number of rounds `openaiMaxToolIterations` defaults
+to 100 and can be 1..200; long turns and team mode start at 200, and while a turn keeps making progress it gets 50 more
+at a time, without a fixed total cap; a round limit set on a node or a custom role still applies). Add a provider with an ID, display label, base URL, API key, and model. Ruyi ships **no vendor presets**:
 the starting templates under Settings → Models & Services → Model providers are local Ollama
 (`http://127.0.0.1:11434/v1`), local LM Studio (`http://127.0.0.1:1234/v1`; neither needs a key) and one "custom (OpenAI-compatible / self-hosted)"
 entry (a standing rule since 2026-09-27, locked by `start-experience.static`; there is no second one); anything else (a
@@ -451,13 +452,19 @@ window control, OCR, UIA, keyboard and mouse, browser, Word / Excel / PowerPoint
   "Write again" brings them back. Ruyi writes only when you click, and only these tools; the rest of the entry stays. If the entry has
   fields that Ruyi never writes (somebody changed it by hand), the line does not appear and you have to change it yourself. The component
   has to be named `ai-computer-control`; one that
-  you registered under another name is not affected.
+  you registered under another name is not affected. A switch that is turned off in the middle of a turn is passed to the running
+  Claude Code through its standard input (control message `apply_flag_settings`; a changed permission mode uses `set_permission_mode`)
+  and counts from its next tool call; a command that has already started is not taken back. If Claude Code is too old for these
+  messages, or the engine runs in legacy mode (standard input already closed), it counts from the next turn; the thread says so, and
+  Stop ends the turn at once.
 - **Switched off in Kimi threads**: with "Allow running commands" off, Ruyi runs no Bash for Kimi in any permission mode, the automatic
   ones included, nor for helper agents that Kimi starts by itself, and it does not ask you either. The thread says so once and the tool
   card gives the reason; reading, writing and searching go on. From Kimi 2.11.0 Ruyi also takes the tools away at the start, through the
   environment variable `KIMI_CODE_TOOLS_DISABLED`, and then the desktop switch of a thread counts, too. That variable replaces the list
   `[tools] disabled` in Kimi's `config.toml`, so Ruyi carries your list along; if the list cannot be read for certain, the variable is not
   set and only the refusal above remains. Before 2.11.0 the desktop tools cannot be switched off for a single Kimi thread, only for all.
+  Switched off in the middle of a turn: commands are refused at once; desktop tools are refused at once in the modes that ask first,
+  while in the two automatic modes Kimi does not ask and keeps them until the next turn. The thread says so, and Stop ends the turn.
   Two cases are out of Ruyi's reach. If you registered `ai-computer-control` in Kimi's `mcp.json` yourself and switched the component or
   Ruyi's MCP off in Ruyi, Kimi before 2.11.0 can still use its `run_command` in the two automatic modes. And agents that Kimi's
   experimental tower mode starts run commands without passing through Ruyi.
@@ -489,6 +496,16 @@ capability names (`desktop`, `office`, `browser`, `filesystem`, `shell`, `uia`, 
 `audit` and `diagnostics` are always registered; an unknown name is ignored with one line on stderr. There is **no**
 `toolset` field in the workbench's MCP configuration; on the workbench side, desktop tools are tightened through
 permission tiers (`BRIDGED_TOOL_TIERS` / `config.bridgedToolTiers`) and a role's tool allowlist.
+
+**MCP protocol versions (since 3.3).** An external connector (`stdio` or `http`) is first connected the old way, with
+the `initialize` handshake (2025-11-25 and earlier). Only when the handshake is refused does Ruyi ask once the MCP
+2026-07-28 way (`server/discover`); a proper answer means a connection without a session. The result holds for that
+connection only and is not written to the configuration. Servers that accept the handshake are treated as before. `sse`
+is the old way only. A server that speaks only a newer version fails to connect, and the reason names both versions.
+The new way has no subscription to single resources. Only these servers can ask the user for something in the middle of
+a tool call ("Questions from a connected service" in section 2 of the user guide), and only in provider threads, in turns
+that the user sent from the page, not in the further rounds of a task that is advancing automatically. In Claude Code and Kimi Code threads the CLI connects these connectors itself, so
+support depends on the CLI. The new way was tried only against the official example server.
 
 **Import MCP from folder.** "Import MCP from folder" on the Integrations and MCP page reads `ruyi-mcp.json` in the
 chosen folder, validates it, writes it to the configuration and applies it at once (no hand-editing of
@@ -712,23 +729,26 @@ M2-7 covers managed MCP text results, resources and bounded notifications in nat
 Encryption of all work data, including chats, attachments and indexes, is being withdrawn: as of 3.1.0 it can no longer be turned on, and a later version removes it. How to turn encrypted data into normal data is in "Data that 3.1 encrypted" in section 1.
 
 - App copy buttons use a protected copy bound to its source. For content without a verifiable source, literal copying requires the host to confirm protection is currently off; aliases are never restored by this fallback. The startup-failure diagnostic-copy button always produces a safe summary. Manual text selection and Ctrl+C remain under your control.
-- Review settings and Choose engine in a privacy error only open the relevant page; they do not disable protection or resend. Explicitly save recovered settings or select a native engine, then start a fresh request. If a result was withheld, check local changes or delivery status before repeating any operation.
+- "Review privacy settings" and "Choose this thread’s engine" in a privacy error only open the relevant page; they do not disable protection or resend. Explicitly save recovered settings or select a native engine, then start a fresh request. If a result was withheld, check local changes or delivery status before repeating any operation.
 
 Independent MCP setup: start Ruyi and open a thread in the required workspace, or set the default workspace. Then open Settings → Tools & integrations → Integrations & MCP. Check the fixed directory displayed by the panel, configure grants for the named app, download the standard MCP JSON configuration once, and import it in that app. The directory stays fixed after the panel opens; switching threads does not update that panel or an issued connection’s workspace grant. Normal calls do not require setup again. The displayed directory matches the actual grant; ordinary local tools add no routine dialogs. Up to seven file tools and two fixed summary resources are intersected with existing workbench permissions; the ruyi://consumer/{kind} template covers only granted capabilities/workspace kinds, with subscribe/unsubscribe and update notifications for those two fixed resources. Updates are checked every 15 seconds through the existing connection, with bounded connection state; arbitrary resource URIs and binary paths remain unavailable. The JSON contains a dedicated access token, provided only in this one download and never recoverable from the connection list. Keep it in the target app configuration, not in chat or logs. Grants can be revoked; revocation or disconnect retires connection-owned aliases. Off does not remove authentication or workspace restrictions. No routine port entry or repeated password is needed. This is an application grant boundary; support is limited to the M2-8 scope described here.
 
-## 4. Pro mode and diagnostics
+## 4. Expert mode and diagnostics
 
-The right-hand workspace keeps seven tabs in both simple and pro mode: Files, Artifacts, Changes, Memory, Workflows,
-Usage, and Activity (what was done, and the technical entries). Workflows presents run summaries, approvals and member details; the middle Crew tab presents the collaboration canvas. Terminal, desktop, MCP, search, and file-read capabilities remain available
+In Expert mode the right-hand workspace has seven tabs: Files, Artifacts, Changes, Memory, Workflows,
+Usage, and Activity (what was done, and the technical entries). Simple mode, the factory setting, shows five of them: Usage and Activity are
+hidden, the Workflows tab is called **AI work**, and the two pages open from the **Usage and cost** and **Record** links
+at its top. Workflows presents run summaries, approvals and member details; the middle Crew tab presents the collaboration canvas. Terminal, desktop, MCP, search, and file-read capabilities remain available
 to the model through the normal read/edit/exec permission, checkpoint, and audit paths; they are no longer exposed
 as context-free manual runners. ruyi-toolbox discovery and component switches are under **Settings → Tools & integrations → Add-on components**.
 
 Connector operations remain under **Settings → Tools & integrations → Integrations and MCP**, where connector
 sources, health, tool counts and failure reasons are shown and user connectors can be managed (a configuration
-surface, not a per-tool runner). Deployment checks, storage management, performance metrics, and raw event logs are
-grouped into collapsible sections under **Settings → System → Diagnostics**: deployment diagnostics cover engine
-paths, git/rg/python detection, overlay integrity and `/health`, and the raw log can be cleared or downloaded as
-`.ndjson`. Storage diagnostics offer per-store usage analysis, retention policy and manual cleanup, and
+surface, not a per-tool runner). Deployment checks and raw event logs are under **Settings → System → Diagnostics**:
+deployment diagnostics cover engine paths, git/rg/python detection, overlay integrity and `/health`, and the raw log can
+be cleared or downloaded as `.ndjson`. **Settings → System → Storage & data** holds the data folder, thread export and
+import, the log viewer, storage use, the retention policy, clean-up and performance: it offers per-store usage analysis
+and manual cleanup, and
 `GET /api/metrics` (token required) returns process memory, request-time percentiles (P50/P95/P99) and storage
 trends for operations monitoring.
 
@@ -967,6 +987,8 @@ gain on the 105 total gate), `runtimeBudgetGuardV1` + `budgetGuardTurnTokensV1`,
 `runtimeToolTimeBudgetShadowV1` / `runtimeToolTimeBudgetV1` + two millisecond thresholds (synthetic readings only),
 `runtimeFailureTelemetryV1`, `boundedReadSchedulerV1`, `metaToolHintsV1` and `actionArgumentModelViewV1`.
 
+(This is the list as of 2.8.0. `runtimeVolatileTailLayoutV1` and `boundedReadSchedulerV1` have since been turned on by default.)
+
 ### 8.3 Upgrading from 2.7.0
 
 - **How to upgrade**: download the 2.8.0 Slim or Full **full package**, **extract it into a new folder**, close
@@ -1037,8 +1059,8 @@ v2.7.0 in wave 107's P1 drill (a provider carrying all four fields, one downgrad
 
 ### 8.5 3.0 migration supplement: `CONFIG_SCHEMA` 12 → 14
 
-Sections 8.1–8.4 were written at 2.8.0 and remain accurate for 2.7.0 ↔ 2.8.0. The current tree is
-**3.0.0** and `CONFIG_SCHEMA` is **14** (`app/src/00-boot.js`; the migration table is
+Sections 8.1–8.4 were written at 2.8.0 and remain accurate for 2.7.0 ↔ 2.8.0. Since 3.0
+`CONFIG_SCHEMA` is **14**, and 3.3 still has 14 (`app/src/00-boot.js`; the migration table is
 `CONFIG_MIGRATIONS` in `app/src/01-config.js`). Upgrading from 2.8.0 works as in section 8.3: download the full
 package, extract it into a new folder, keep the old one as the way back; the data-root and MCP-server-id renames are
 described under "Data root" and "Brand and compatibility". Two more one-shot migrations arrive:
