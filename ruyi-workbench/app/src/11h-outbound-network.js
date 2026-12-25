@@ -168,24 +168,16 @@ const OutboundNetwork = (() => {
     return Promise.resolve();
   }
 
-  // A failed connection test (13 /api/provider/test) that this page of the settings can help with.
-  const UNKNOWN_ISSUER = /SELF_SIGNED|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT|CERT_UNTRUSTED/;
-  function explainTest(probe, provider, config) {
-    if (!probe || probe.ok) return probe;
-    if (UNKNOWN_ISSUER.test(String(probe.detail || probe.error || ''))) {
-      const trusted = config.trustSystemCertificates === true, can = support().certificates;
-      return { ...probe, errorClass: 'network_down', code: can && !trusted ? 'provider.test_certificate' : 'provider.test_certificate_unknown',
-        error: can && !trusted ? '这个证书不在如意信任的名单里。公司内网常见:打开「信任 Windows 里已装的证书」再试。'
-          : '这个证书不在如意信任的名单里:请公司的 IT 把根证书装进 Windows' + (can ? ',装好后重启如意。' : '(当前运行的 Node 需要 24.14 以上才能使用 Windows 里的证书)。'),
-        ...(can && !trusted ? { setting: 'trustSystemCertificates' } : {}) };
-    }
-    const mode = config.networkProxyMode;
-    if (probe.code === 'provider.test_unreachable' && support().proxy && mode !== 'system' && mode !== 'manual' && proxyForUrl(provider.baseUrl, computerProxy())) {
-      return { ...probe, code: 'provider.test_proxy_available', setting: 'networkProxyMode', error: '连不上,而这台电脑设了代理。要走它试试吗?' };
-    }
-    return probe;
+  // For a failed connection test (13bv): the proxy a request to this address goes through; the one this computer has while none
+  // is chosen; and whether switching on the certificates of Windows is still possible.
+  const proxyInUse = url => (NetworkEnv.proxy && proxyForUrl(url)?.display) || '';
+  async function unusedProxy(url) {
+    if (!support().proxy || ['system', 'manual'].includes(settings?.networkProxyMode)) return '';
+    if (Date.now() - readAt > FAILURE_GAP_MS) await firstAnswer();
+    return proxyForUrl(url, computerProxy())?.display || '';
   }
-
-  return { support, apply, explainTest, agentFor, environmentProxy, windowsProxy, proxyHref };
+  const certificateSwitch = () => support().certificates && settings?.trustSystemCertificates !== true;
+  return { support, apply, agentFor, environmentProxy, windowsProxy, proxyHref, proxyInUse, unusedProxy, certificateSwitch };
 })();
 Object.assign(OutboundNetworkHooks, OutboundNetwork);
+Object.assign(ProviderCheckHooks, { proxyInUse: OutboundNetwork.proxyInUse, computerProxy: OutboundNetwork.unusedProxy, certificateSwitch: OutboundNetwork.certificateSwitch });

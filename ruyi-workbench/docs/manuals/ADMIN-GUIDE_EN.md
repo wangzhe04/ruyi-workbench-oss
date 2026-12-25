@@ -415,7 +415,8 @@ Provider fields (normalized by `sanitizeProvider`):
 | `contextWindow` | Context window size (used by automatic compaction) |
 | `systemPrompt` | Provider-layer addition to the system prompt |
 | `subagentModel` | Model for sub-agents (empty means the main model) |
-| `temperature` / `extraHeaders` | Sampling temperature / extra request headers |
+| `temperature` / `extraHeaders` | Sampling temperature / extra request headers (names regardless of case; they replace a built-in header of the same name; the key and each value may have up to 8,192 characters, more is refused) |
+| `connection` | How the service is connected (3.4): `exact` takes the address as it is, `query` holds address parameters, `auth` says where the key goes (`bearer`, `x-api-key`, `api-key`, `header` with `authHeader`, `none`), `plainHeaders` names the headers whose values are no secrets. The API uses this field; `config.json` keeps it in the top-level key `providerConnections`, by service id, so that an older version leaves it in place |
 
 **`extraBaseUrls` failover semantics (v1.0-S6)** — the one rule to understand when you wire up several endpoints:
 

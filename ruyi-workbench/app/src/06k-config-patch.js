@@ -30,6 +30,7 @@ async function applyConfigPatch(rawBody, options = {}) {
   const confirmed = raw.confirm === true;
   const body = { ...raw };
   delete body.confirm;
+  delete body.providerConnections;   // how config.json holds providers[].connection (01w), not a setting of its own
   // Only the authenticated HTTP route can convey this request-only intent via options.
   delete body.selectFirstChatProvider;
   // providerChange = { id, fields }:「只改这一家的这几个字段」(推理强度、默认模型、删模型行、加语音模型)。页面原来为此把手里的整张
@@ -85,6 +86,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     // 哪几条的密钥 —— 不静默把旧密钥贴到新端点上(那是 M5 的洞),也不静默清空(那是用户看不见的丢失)。
     // 判据在 05 的 maskedSecretConflicts;它与 unmaskSecrets 读的是【同一份 current】(都在这个临界区里),
     // 所以不存在「检查用的是旧快照、落盘用的是新快照」那一类竞态。
+    if (Array.isArray(body.providers)) body.providers = providersAsGiven(body.providers, current);   // 3.4: parameters out of a new address; no `connection` = the saved one
     const conflicts = maskedSecretConflicts(body, current);
     if (conflicts.length) {
       throw Object.assign(new Error(maskedSecretConflictMessage(conflicts)), {
@@ -98,6 +100,9 @@ async function applyConfigPatch(rawBody, options = {}) {
       || (body && Array.isArray(body.externalMcpServers)) || (body && typeof body.networkProxyUrl === 'string')) {
       const restored = unmaskSecrets(body, current);
       if (Array.isArray(body.providers)) merged.providers = restored.providers;
+      // What cannot be sent as it was written is refused as a whole, with the line (01w ProviderConnectionCheck).
+      const refusal = Array.isArray(body.providers) ? providerConnectionRefusal(restored.providers, current) : null;
+      if (refusal) throw Object.assign(new Error(refusal.message), { code: refusal.code, statusCode: 400, params: refusal.params });
       if (body.searchBackend && typeof body.searchBackend === 'object') merged.searchBackend = restored.searchBackend;
       if (typeof body.modelsApiKey === 'string') merged.modelsApiKey = restored.modelsApiKey;
       if (typeof body.modelsApiBase === 'string') merged.modelsApiBase = restored.modelsApiBase;

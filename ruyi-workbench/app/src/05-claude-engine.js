@@ -1306,7 +1306,7 @@ function sanitizeProvider(raw) {
   const extraHeaders = {};
   if (raw.extraHeaders && typeof raw.extraHeaders === 'object') {
     for (const [k, v] of Object.entries(raw.extraHeaders)) {
-      if (typeof k === 'string' && typeof v === 'string') extraHeaders[k.slice(0, 80)] = configSecretValueOrCleared(v.slice(0, 2048));
+      if (typeof k === 'string' && typeof v === 'string') extraHeaders[k] = configSecretValueOrCleared(v);   // never cut: what is too long is refused when it is saved (providerConnectionProblems)
     }
   }
   let temperature = '';
@@ -1345,6 +1345,7 @@ function sanitizeProvider(raw) {
   // 凭空发明一道 provider 级 URL 准入(那是独立安全决定,两条出网面要收一起收,已记 107 未完成项)。
   // localCommand 本波【不加】—— 唯一消费方 114d 已后置 128+,持久字段不养闲人(35 号文 §2 退出门)。
   const audioBaseUrl = configUrlOrCleared(str(raw.audioBaseUrl, 400).trim());   // 107-S2
+  const connection = ProviderConnection.clean(raw.connection, { headers: extraHeaders, backups: extraBaseUrls, baseUrl: mainBase, realValue: configSecretValueOrCleared });
   // 107-A1(46 号文 §5 A1,45 号文 §9.6.3 实测):asrProtocol —— 这家 provider 的转写【协议】。
   //   'transcriptions'(缺省)= 今天的 OpenAI/Whisper 形 multipart POST {base}/audio/transcriptions;
   //   'chat-audio'        = MiMo/百炼官方文档形 POST {base}/chat/completions + input_audio data URI。
@@ -1367,7 +1368,7 @@ function sanitizeProvider(raw) {
     extraBaseUrls, // v1.0-S6 (B): failover 备用端点 (≤3, cleansed)
     ...(audioBaseUrl ? { audioBaseUrl } : {}), // 114a: 可选 ASR 端点(空不落字段,存量 config 零漂移)
     ...(asrProtocol ? { asrProtocol } : {}), // 107-A1: 可选 ASR 协议(空不落字段,同上)
-    apiKey: configSecretValueOrCleared(str(raw.apiKey, 400)),   // 107-S2 最后一道闸:掩码永不落盘
+    apiKey: configSecretValueOrCleared(typeof raw.apiKey === 'string' ? raw.apiKey : ''),   // 107-S2 最后一道闸:掩码永不落盘
     model: str(raw.model, 120).trim(),
     models,
     ...(hiddenModels.length ? { hiddenModels } : {}),
@@ -1400,6 +1401,7 @@ function sanitizeProvider(raw) {
     contextWindow, // v0.8-S5
     ...(pricing ? { pricing } : {}), // v1.4-OSS: optional cost pricing (omitted when unset -> no config churn)
     extraHeaders,
+    ...(connection ? { connection } : {}),   // 01w: address as it is, parameters, place of the key, marks; config.json holds it beside providers[]
   };
 }
 
@@ -1416,19 +1418,8 @@ function maskKey(key) {
   const k = typeof key === 'string' ? key : '';
   return k.length > 0 ? (KEY_MASK_PREFIX + k.slice(-4)) : '';
 }
-// 自定义请求头(providers[].extraHeaders)可能携带认证令牌(Authorization / X-API-Key / token / cookie …)。
-// 与 apiKey 同款掩码:下发给浏览器时把敏感头的值替换为 ••••<末4>,保存时若值未被改动(仍是掩码)则从磁盘配置还原。
-// 非敏感头(如 X-Organization)明文往返,方便用户在 UI 里看到并编辑。
-const SENSITIVE_HEADER_RE = /(authorization|api[-_]?key|token|secret|cookie|password|passwd|auth)/i;
-function isSensitiveHeaderName(name) { return typeof name === 'string' && SENSITIVE_HEADER_RE.test(name); }
-function maskExtraHeaders(headers) {
-  if (!headers || typeof headers !== 'object') return headers;
-  const out = {};
-  for (const [k, v] of Object.entries(headers)) {
-    out[k] = isSensitiveHeaderName(k) ? maskKey(typeof v === 'string' ? v : String(v)) : v;
-  }
-  return out;
-}
+// 自定义请求头与网址参数的值按密钥对待:下发时遮成 ••••<末4>,保存时仍是掩码就从磁盘配置还原。哪些值算密码只有一条规则
+// (01w ProviderConnection):用户没标「不是密码」的都算。
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════
 // 107-S2(46 号文 §5 ⑦b 的 M5 与 L3)—— 掩码回传的【启动向量闸】与 URL 里的凭据。
@@ -1457,23 +1448,15 @@ function maskExtraHeaders(headers) {
 //   · audioBaseUrl || baseUrl —— ASR 转写(05 的 `provider.audioBaseUrl || provider.baseUrl`,
 //     所以留空不是「少一个地址」而是【回落到 baseUrl】,那本来就在集合里);
 //   · extraBaseUrls —— streamWithFailover 逐个试的备用端点,每一个都带同一个 Authorization。
-function providerLaunchUrls(provider) {
-  const one = v => String(v == null ? '' : v).trim();
-  const p = (provider && typeof provider === 'object') ? provider : {};
-  const base = one(p.baseUrl);
-  const urls = [base, one(p.audioBaseUrl) || base, ...(Array.isArray(p.extraBaseUrls) ? p.extraBaseUrls : []).map(one)];
-  return [...new Set(urls.filter(Boolean))].sort();
-}
+function providerLaunchUrls(provider) { return ProviderConnection.addresses(provider); }
 function providerLaunchVectorKey(provider) { return JSON.stringify(providerLaunchUrls(provider)); }
 // 闸的判据是【没有新增地址】(子集),不是「逐字节相等」。
 // 危险的从来只有一种形状:密钥被送到一个它【原本去不到】的地址。把地址删掉、或者把 audioBaseUrl
 // 清空让它回落到 baseUrl,都是【收窄】—— 剩下的每一个地址原本就在收这份密钥,收窄不可能泄漏。
 // 按「逐字节相等」判会把这类合法操作也拒掉(asr-transcribe 的 F1 就是这个形状:先设一个
 // audioBaseUrl、再把整份 providers 还原回去,还原那一下会被误拒)。
-function providerVectorNotWidened(next, prev) {
-  const before = new Set(providerLaunchUrls(prev));
-  return providerLaunchUrls(next).every(url => before.has(url));
-}
+// 3.4 起网址参数和密钥的放法也算在内:它们一变,已存的密钥同样要重填(01w notWidened)。
+function providerVectorNotWidened(next, prev) { return ProviderConnection.notWidened(next, prev); }
 
 // 「掩码 URL -> 真 URL」的对照表,按【整串显示形】索引而不是按 id。
 // 为什么不按 id:URL 自己的凭据只会回到它自己那个地址上去 —— 还原一个 URL 的凭据【不可能】把它送到
@@ -1514,6 +1497,7 @@ function restoreProviderDisplayUrls(provider, restores) {
   if (typeof out.baseUrl === 'string') out.baseUrl = restoreDisplayUrl(out.baseUrl, restores);
   if (typeof out.audioBaseUrl === 'string') out.audioBaseUrl = restoreDisplayUrl(out.audioBaseUrl, restores);
   if (Array.isArray(out.extraBaseUrls)) out.extraBaseUrls = out.extraBaseUrls.map(v => restoreDisplayUrl(v, restores));
+  if (Array.isArray(out.connection?.exactBackups)) out.connection = { ...out.connection, exactBackups: out.connection.exactBackups.map(v => restoreDisplayUrl(v, restores)) };
   return out;
 }
 // 还留着掩码前缀的 URL = 调用方把我们遮过的那一串【改了一部分】再交回来(`?api_key=••••cdef` 里的
@@ -1527,17 +1511,7 @@ function providerMaskedUrlFields(provider) {
   if ((Array.isArray(p.extraBaseUrls) ? p.extraBaseUrls : []).some(urlStillMasked)) hit.push('extraBaseUrls');
   return hit;
 }
-function providerMaskedSecretFields(provider) {
-  const p = (provider && typeof provider === 'object') ? provider : {};
-  const hit = [];
-  if (typeof p.apiKey === 'string' && p.apiKey.startsWith(KEY_MASK_PREFIX)) hit.push('apiKey');
-  if (p.extraHeaders && typeof p.extraHeaders === 'object') {
-    for (const [hk, hv] of Object.entries(p.extraHeaders)) {
-      if (isSensitiveHeaderName(hk) && typeof hv === 'string' && hv.startsWith(KEY_MASK_PREFIX)) { hit.push('extraHeaders.' + hk); }
-    }
-  }
-  return hit;
-}
+function providerMaskedSecretFields(provider) { return ProviderConnection.maskedFields(provider); }
 // 落盘前的【唯一】判据:这份来件里有没有「我们还不清楚该怎么处理的掩码」。返回空数组 = 可以写。
 // 调用它的三个写口(POST /api/config、POST /api/provider/test、管家 steward_config_set 经 applyConfigPatch)
 // 在非空时【整份拒绝、零写入】,并把受影响的条目告诉用户 —— 见下面「为什么是拒绝不是清空」。
@@ -1569,7 +1543,11 @@ function maskedSecretConflicts(incoming, current) {
       if (!maskedSecrets.length) continue;
       const prev = byId.get(id);
       if (!prev) { out.push({ scope: 'provider', id, label, fields: maskedSecrets, reason: 'no_match' }); continue; }
-      if (!providerVectorNotWidened(p, prev)) {
+      // A masked header or parameter that has nothing to come back to: renamed, or called "no secret" while it is hidden.
+      const restored = ProviderConnection.restoreQuery(p, prev);
+      const loose = [...providerMaskedSecretFields(restored).filter(field => field.startsWith('query.')), ...ProviderConnection.withoutCounterpart(p, prev)];
+      if (loose.length) { out.push({ scope: 'provider', id, label, fields: loose, reason: 'no_match' }); continue; }
+      if (!providerVectorNotWidened(restored, prev)) {
         out.push({ scope: 'provider', id, label, fields: maskedSecrets, reason: 'endpoint_changed' });
       }
     }
@@ -1614,7 +1592,7 @@ function maskedSecretConflicts(incoming, current) {
 function maskedSecretConflictMessage(conflicts) {
   if ((conflicts || []).every(c => c && c.scope === 'network')) return '这次保存没有写入:代理地址改过了,里面的密码还是遮起来的那一串。请把整个地址连同密码重新填一次。';
   const names = (Array.isArray(conflicts) ? conflicts : []).map(c => (c && (c.label || c.id)) || '?');
-  return `这次保存没有写入:${names.join('、')} 的地址变了(或是新条目),而密钥框里回传的还是遮起来的那一串 ——`
+  return `这次保存没有写入:${names.join('、')} 的地址、网址参数或密钥的放法变了(或是新条目),而密钥框里回传的还是遮起来的那一串 ——`
     + '为防止把真密钥贴到新端点上,如意不会把旧密钥跟过去。请重新填一次密钥(或把密钥框清空后再保存),然后重试。';
 }
 // 107-S0b(46 号文 §5 S0 记录「发现但没修」第 1 条):外部 MCP 连接器的密钥面。
@@ -1842,7 +1820,7 @@ function maskSecrets(config) {
         ...(typeof p.baseUrl === 'string' && p.baseUrl ? { baseUrl: safeUrlForDisplay(p.baseUrl) } : {}),
         ...(typeof p.audioBaseUrl === 'string' && p.audioBaseUrl ? { audioBaseUrl: safeUrlForDisplay(p.audioBaseUrl) } : {}),
         ...(Array.isArray(p.extraBaseUrls) ? { extraBaseUrls: p.extraBaseUrls.map(v => (typeof v === 'string' ? safeUrlForDisplay(v) : v)) } : {}),
-        ...(p.extraHeaders ? { extraHeaders: maskExtraHeaders(p.extraHeaders) } : {}),
+        ...ProviderConnection.mask(p, safeUrlForDisplay),   // extraHeaders and connection
       };
     });
   }
@@ -1865,6 +1843,60 @@ function maskSecrets(config) {
   if (Array.isArray(config.externalMcpServers)) out.externalMcpServers = config.externalMcpServers.map(maskExternalMcpServerForDisplay);
   return out;
 }
+// One service back from the page: masked values become the saved ones, but only where they went before.
+// 启动向量闸(M5):同 id、且这次保存【没有把密钥送去任何新地方】(收窄可以,见 providerVectorNotWidened),回传的掩码才算
+// 「用户没动这个框」;否则一律清空 —— 请求头、网址参数与 apiKey 去的是同一批地址,共用这一道闸。
+function restoreProviderSecrets(given, byId, urlRestores) {
+  if (!given || typeof given !== 'object') return given;
+  const p = restoreProviderDisplayUrls(given, urlRestores), prev = byId.get(String(p.id || ''));
+  const masked = value => typeof value === 'string' && value.startsWith(KEY_MASK_PREFIX);
+  const whole = prev ? ProviderConnection.restoreQuery(p, prev) : p;
+  const from = prev && providerVectorNotWidened(whole, prev) ? prev : null;
+  const out = { ...(from ? whole : p) };
+  if (masked(out.apiKey)) out.apiKey = typeof from?.apiKey === 'string' ? from.apiKey : '';
+  if (out.extraHeaders && typeof out.extraHeaders === 'object') {
+    const lost = new Set(from ? ProviderConnection.withoutCounterpart(p, from) : []);
+    out.extraHeaders = Object.fromEntries(Object.entries(out.extraHeaders).map(([name, value]) => [name,
+      !masked(value) ? value : from && !lost.has('extraHeaders.' + name) ? from.extraHeaders[name] : '']));
+  }
+  if (Array.isArray(out.connection?.query)) out.connection = { ...out.connection, query: out.connection.query.map(row => (masked(row?.value) ? { ...row, value: '' } : row)) };
+  return out;
+}
+// What the page, a script or the steward hands in, before it is compared with what is saved. A service without `connection` comes
+// from someone who does not know the field: the saved one stays. What was typed behind the '?' of a new address becomes
+// parameters; a backup or speech address that repeats them loses them.
+function providersAsGiven(incoming, current) {
+  const saved = new Map((Array.isArray(current?.providers) ? current.providers : []).map(p => [String((p && p.id) || ''), p])), restores = collectDisplayUrlRestores(current);
+  return (Array.isArray(incoming) ? incoming : []).map(raw => {
+    if (!raw || typeof raw !== 'object') return raw;
+    const p = restoreProviderDisplayUrls(raw, restores), prev = saved.get(String(p.id || ''));
+    const connection = p.connection && typeof p.connection === 'object' ? p.connection : prev && ProviderConnection.mask(prev, url => url).connection || {};
+    const known = new Set(providerLaunchUrls(prev)), isNew = url => typeof url === 'string' && url.trim() && !known.has(url.trim());
+    const taken = isNew(p.baseUrl) ? ProviderConnection.takeOver(p.baseUrl, connection.query, connection.exact === true) : { address: p.baseUrl, query: connection.query, exact: connection.exact };
+    const exactBackups = [...(connection.exactBackups || [])], values = new Map((taken.query || []).map(row => [row.name, row.value]));
+    const plain = url => {
+      if (!isNew(url)) return url;
+      const own = ProviderConnection.takeOver(url);
+      if (!own.query.every(row => values.get(row.name) === row.value)) return url;
+      if (own.exact || exactBackups.includes(url)) exactBackups.push(own.address);
+      return own.address;
+    };
+    return { ...p, ...(typeof p.baseUrl === 'string' ? { baseUrl: taken.address } : {}),
+      ...(p.audioBaseUrl ? { audioBaseUrl: plain(p.audioBaseUrl) } : {}), ...(Array.isArray(p.extraBaseUrls) ? { extraBaseUrls: p.extraBaseUrls.map(plain) } : {}),
+      connection: { ...connection, query: taken.query || [], exact: taken.exact === true, exactBackups } };
+  });
+}
+// The first thing that cannot be sent as it was written, over all services of a save. null = nothing.
+function providerConnectionRefusal(providers, current) {
+  const saved = new Map((Array.isArray(current?.providers) ? current.providers : []).map(p => [String((p && p.id) || ''), p]));
+  for (const p of Array.isArray(providers) ? providers : []) {
+    const problems = p && typeof p === 'object' ? ProviderConnectionCheck.problems(p, saved.get(String(p.id || ''))) : [];
+    if (!problems.length) continue;
+    const id = String(p.id || ''), label = String(p.label || id);
+    return { code: 'provider.connection_invalid', params: { id, label, problems }, message: `这次保存没有写入。${label}：` + problems.slice(0, 5).map(ProviderConnectionCheck.sentence).join('') };
+  }
+  return null;
+}
 // F2: reverse of the mask on the SAVE path. The UI echoes the masked apiKey (`••••abcd`) straight back on
 // POST /api/config; restore the real key from the same-id provider (or the on-disk searchBackend) before
 // persisting (no match → treat as cleared, i.e. empty). A genuinely new plaintext key (not starting with
@@ -1881,36 +1913,7 @@ function unmaskSecrets(incoming, current) {
   const urlRestores = collectDisplayUrlRestores(current);
   if (Array.isArray(incoming.providers)) {
     const byId = new Map(currentProviders.map(p => [String(p && p.id || ''), p]));
-    out.providers = incoming.providers.map(p0 => {
-      if (!p0 || typeof p0 !== 'object') return p0;
-      const p = restoreProviderDisplayUrls(p0, urlRestores);
-      const prev = byId.get(String(p.id || ''));
-      // 启动向量闸(M5):同 id、且这次保存【没有把密钥送去任何新地址】(收窄可以,见
-      // providerVectorNotWidened),回传的掩码才算「用户没动这个框」;否则它就是一把
-      // 「看不见密钥也能把它贴到新端点上」的钥匙。
-      const sameVector = !!prev && providerVectorNotWidened(p, prev);
-      const from = sameVector ? prev : null;
-      let r = p;
-      const key = typeof p.apiKey === 'string' ? p.apiKey : '';
-      if (key.startsWith(KEY_MASK_PREFIX)) {
-        r = { ...r, apiKey: (from && typeof from.apiKey === 'string') ? from.apiKey : '' };
-      }
-      // 还原仍为掩码的敏感自定义头(用户没改它,原样回显 -> 取磁盘上的真实值);非掩码值(用户新填/改的)直通。
-      // 它们与 apiKey 去的是同一批地址,所以共用上面那道向量闸。
-      if (r.extraHeaders && typeof r.extraHeaders === 'object') {
-        const prevHeaders = (from && from.extraHeaders && typeof from.extraHeaders === 'object') ? from.extraHeaders : {};
-        const restored = {};
-        let changed = false;
-        for (const [hk, hv] of Object.entries(r.extraHeaders)) {
-          if (isSensitiveHeaderName(hk) && typeof hv === 'string' && hv.startsWith(KEY_MASK_PREFIX)) {
-            restored[hk] = Object.prototype.hasOwnProperty.call(prevHeaders, hk) ? prevHeaders[hk] : '';
-            changed = true;
-          } else restored[hk] = hv;
-        }
-        if (changed) r = { ...r, extraHeaders: restored };
-      }
-      return r;
-    });
+    out.providers = incoming.providers.map(p => restoreProviderSecrets(p, byId, urlRestores));
   }
   if (typeof incoming.networkProxyUrl === 'string') out.networkProxyUrl = restoredProxyUrl(incoming.networkProxyUrl, current);
   if (incoming.searchBackend && typeof incoming.searchBackend === 'object') {
@@ -1951,29 +1954,7 @@ function unmaskProviders(incoming, currentProviders) {
   const list = Array.isArray(currentProviders) ? currentProviders : [];
   const byId = new Map(list.map(p => [String(p && p.id || ''), p]));
   const urlRestores = collectDisplayUrlRestores({ providers: list });
-  return incoming.map(p0 => {
-    if (!p0 || typeof p0 !== 'object') return p0;
-    const p = restoreProviderDisplayUrls(p0, urlRestores);
-    const prevEntry = byId.get(String(p.id || ''));
-    const prev = (prevEntry && providerVectorNotWidened(p, prevEntry)) ? prevEntry : null;
-    let r = p;
-    const key = typeof p.apiKey === 'string' ? p.apiKey : '';
-    if (key.startsWith(KEY_MASK_PREFIX)) {
-      r = { ...r, apiKey: (prev && typeof prev.apiKey === 'string') ? prev.apiKey : '' };
-    }
-    if (r.extraHeaders && typeof r.extraHeaders === 'object') {
-      const prevHeaders = (prev && prev.extraHeaders && typeof prev.extraHeaders === 'object') ? prev.extraHeaders : {};
-      const restored = {}; let changed = false;
-      for (const [hk, hv] of Object.entries(r.extraHeaders)) {
-        if (isSensitiveHeaderName(hk) && typeof hv === 'string' && hv.startsWith(KEY_MASK_PREFIX)) {
-          restored[hk] = Object.prototype.hasOwnProperty.call(prevHeaders, hk) ? prevHeaders[hk] : '';
-          changed = true;
-        } else restored[hk] = hv;
-      }
-      if (changed) r = { ...r, extraHeaders: restored };
-    }
-    return r;
-  });
+  return incoming.map(p => restoreProviderSecrets(p, byId, urlRestores));
 }
 
 // v0.7d: sanitize one user-defined external MCP server entry. stdio: id + command required (a server
@@ -2279,7 +2260,7 @@ function asrFixSanity(input, output) {
 // 与回体取字(decodeCompletion)按协议问 04i 的登记表。
 async function providerFixCompletion(provider, model, messages, options) {
   const wire = providerWireProtocol(provider);
-  const url = wire.completionUrl(provider.baseUrl);
+  const url = wire.completionUrl(provider);
   if (!url || !model || typeof fetch !== 'function') {
     return { ok: false, error: !url ? 'provider base URL is not set' : (!model ? 'no model' : 'fetch unavailable') };
   }
@@ -2447,6 +2428,9 @@ function asrHyperlinkReceipt(wire, audio, text) {
 // 抄第二份迟早分叉(一边补了脱敏一边没补)。
 // 133f:warmup=true 是 /api/audio/warmup 装模型用的静音探针 —— 走的就是这一条出站路径(所以「预热好了」＝「真请求不会再等加载」),
 // 但它不是用户的一次转写:成功时不记账、不记 asr_transcribe_ok(调用方自己记 asr_warmup);失败照记,并标 warmup。
+// Where recordings go: the speech address, else the ordinary one. The parameters of the service go along; "this address as it is"
+// is about the conversation only.
+function speechService(provider) { return provider.audioBaseUrl ? ProviderConnection.atBackup(provider, provider.audioBaseUrl) : provider; }
 async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal }) {
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(provider.id, await readConfig());
   // 出站目标 URL【只来自配置】(audioBaseUrl || baseUrl),绝不接受请求体里的地址(威胁模型见 13b audio 域头注)。
@@ -2463,11 +2447,11 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     if (fresh && provider.id === 'toolbox-asr-shim') {
       const local = ToolboxHooks.statusView?.(current)?.components?.find(c =>
         c.kind === 'service' && c.enabled && c.state === 'running' && c.provides.includes('asr') && 'toolbox-' + c.id === provider.id);
-      shim = local?.id === 'asr-shim' && providerBaseWithV1(provider.audioBaseUrl || provider.baseUrl) === 'http://127.0.0.1:' + local.port + '/v1';
+      shim = local?.id === 'asr-shim' && providerServiceUrl(speechService(provider), '') === 'http://127.0.0.1:' + local.port + '/v1';
       rlink = shim && hyperlink === true && !warmup && process.env.RUYI_HYPERLINK !== '0';
     }
   }
-  const base = providerBaseWithV1(provider.audioBaseUrl || provider.baseUrl);
+  const speech = speechService(provider), base = providerServiceUrl(speech, '');
   if (!base) return { failure: { code: 'asr.not_configured', params: {}, message: '语音识别端点 baseUrl 为空', status: 409 } };
   const chatAudio = provider.asrProtocol === 'chat-audio';
   const dashscopeNative = asrUsesDashscopeNative(provider, asrModel);   // 2026-10:百炼 Fun-ASR 系(见 asrUsesDashscopeNative 头注)
@@ -2483,14 +2467,13 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     return { failure };
   };
   const t0 = Date.now();
-  const headers = { ...(provider.extraHeaders || {}) };
-  if (provider.apiKey) headers.authorization = `Bearer ${provider.apiKey}`;
+  const headers = ProviderConnection.headersKeyLast(provider);
   if (rlink) headers['X-Ruyi-HyperLink'] = '1';
   let target = '', payload = null;
   if (dashscopeNative) {
     // 同 chat-audio 一样用 input_audio data URI(mime 原样);提示词不带(原生口的这条路不认),语言给 language_hints。
     const mime = /^audio\/[-\w.+]{1,60}$/.test(String(contentType || '')) ? contentType : 'application/octet-stream';
-    target = asrDashscopeNativeUrl(base);
+    target = ProviderConnection.address({ ...speech, baseUrl: base }, asrDashscopeNativeUrl);
     headers['content-type'] = 'application/json';
     payload = JSON.stringify({
       model: asrModel,
@@ -2505,7 +2488,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     const parts = [];
     if (prompt) parts.push({ type: 'text', text: prompt });
     parts.push({ type: 'input_audio', input_audio: { data: 'data:' + mime + ';base64,' + audio.toString('base64') } });
-    target = base + '/chat/completions';
+    target = provider.audioBaseUrl ? providerServiceUrl(speech, '/chat/completions') : providerWireProtocol('chat').completionUrl(provider);   // the conversation endpoint itself
     headers['content-type'] = 'application/json';
     payload = JSON.stringify({
       model: asrModel,
@@ -2520,7 +2503,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     if (language) form.append('language', language);
     if (prompt) form.append('prompt', prompt);
     form.append('file', new Blob([audio], { type: contentType }), filename);
-    target = base + '/audio/transcriptions';
+    target = providerServiceUrl(speech, '/audio/transcriptions');
     payload = form;
   }
   let upstream = null, upstreamText = '';
@@ -2564,7 +2547,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     // 会回显请求头的端点能把 `Authorization: Bearer <真 key>` 原样送回这两处。
     // redact 住在 04,05→04 是既有边(本文件多处在用),零新增依赖;顺序与 S0 的教训一致:
     // 先裁 1000 字会把密钥切成半截,正则一条都咬不到。控制字符仍在 redact 之前压掉(不改既有形状)。
-    const snippet = redact(upstreamText.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]+/g, ' ')).slice(0, 1000);
+    const snippet = redact(providerScrubSecrets(upstreamText, provider).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]+/g, ' ')).slice(0, 1000);
     return failed({ code: 'asr.upstream', params: { status: upstream.status }, message: 'ASR 上游返回 ' + upstream.status + ': ' + snippet, status: 502 }, snippet);
   }
   const parsed = safeJsonParse(upstreamText, null);

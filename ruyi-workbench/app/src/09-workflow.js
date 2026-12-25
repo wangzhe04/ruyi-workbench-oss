@@ -2027,8 +2027,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const apiStyle = wire.id;
   // 显示用 base 见 meta 事件:剥 basic-auth userinfo —— baseUrl 写成 https://user:pass@host 时,明文凭据会随 meta 的 command 进界面头部与回放
   // (failover 候选的 base 早就剥了;chatUrl 仍保留原样以完成认证)。
-  const base = stripUrlUserinfo(wire.endpointBase(provider.baseUrl));
-  const chatUrl = wire.completionUrl(provider.baseUrl);
+  const base = stripUrlUserinfo(maskUrlQueryCredentials(wire.endpointBase(provider)));
+  const chatUrl = wire.completionUrl(provider);
   const model = String(provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
   const execution = Object.freeze(buildModelExecutionFacts(provider, model, session.kind === 'steward' ? 'steward' : 'main'));
   const plannedTurnSeq = (Number(session.turnSeq) || 0) + 1;
@@ -2043,12 +2043,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   {
     const seenUrls = new Set();
     for (const raw of [provider.baseUrl, ...(Array.isArray(provider.extraBaseUrls) ? provider.extraBaseUrls : [])]) {
-      const b = wire.endpointBase(raw);
-      const u = wire.completionUrl(raw);
+      const own = raw === provider.baseUrl ? provider : ProviderConnection.atBackup(provider, raw);
+      const b = wire.endpointBase(own), u = wire.completionUrl(own);
       if (!u || seenUrls.has(u)) continue;
       seenUrls.add(u);
       // base(显示/日志/粘住键)剥 userinfo 防明文凭据外泄;chatUrl 保留原样以完成 basic-auth 请求。
-      failoverCandidates.push({ base: stripUrlUserinfo(b), chatUrl: u, provider: raw === provider.baseUrl ? provider : { ...provider, baseUrl: raw } });
+      failoverCandidates.push({ base: stripUrlUserinfo(maskUrlQueryCredentials(b)), chatUrl: u, provider: own });
     }
   }
 
@@ -4689,7 +4689,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 限流在重试用尽后仍是限流,不是「工具执行出错」:单独归 rate_limited(人话「稍等再发」,而不是让用户去查工具)。
     // 没有余额先认出来(402 / 429 insufficient_quota 等):等多久都不会好,不能说「稍等再发」;地址填成网页的也不是断网。
     if (providerOutOfCredit(errorMsg)) errorClass = 'provider_no_credit';
-    else if (/returned a web page/.test(errorMsg)) errorClass = 'provider_misconfigured';
+    else if (/returned a web page|provider\.redirected/.test(errorMsg)) errorClass = 'provider_misconfigured';
     else if (/^HTTP 429\b/.test(errorMsg)) errorClass = 'rate_limited';
     else if (/\bHTTP 40[13]\b|unauthorized|invalid.{0,16}api.?key|api.?key.{0,20}(invalid|无效|错误)|无效.{0,6}(密钥|api ?key)/i.test(errorMsg)) errorClass = 'provider_misconfigured';
     // 掉线:除了 fetch / DNS / 超时,还认流中途被掐断的写法 —— undici 的 'terminated'(真因在 cause:other side closed / UND_ERR_SOCKET)、

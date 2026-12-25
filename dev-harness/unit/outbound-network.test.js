@@ -14,7 +14,7 @@ const native = src('11-native-tools.js');
 const rule = ['isPrivateIpv4', 'embeddedIpv4FromV6', 'isPrivateAddress', 'parseProxyUrl', 'proxyIpv4ToInt', 'proxyNoProxyMatches', 'proxyForUrl']
   .map(name => functionBlock(native, name)).concat(constBlock(src('04h-provider-http.js'), 'PROVIDER_LAN_HOST_SUFFIXES')).join('\n');
 const proxyForUrl = new Function(`const NetworkEnv = { proxy: null };\n${rule}\nreturn proxyForUrl;`)();
-const network = new Function('require', `const NetworkEnv = { proxy: null }, OutboundNetworkHooks = {}, logEvent = () => {}, programToStart = n => n, http = require('http');
+const network = new Function('require', `const NetworkEnv = { proxy: null }, OutboundNetworkHooks = {}, ProviderCheckHooks = {}, logEvent = () => {}, programToStart = n => n, http = require('http');
 ${rule}\n${constBlock(src('11h-outbound-network.js'), 'OutboundNetwork')}\nreturn OutboundNetwork;`)(require);
 
 test('nothing of this computer or the local network goes to a proxy', () => {
@@ -100,7 +100,7 @@ function world(t) {
   const childProcess = { execFile: (file, args, options, done) => { state.asked += 1; if (!state.silent) setImmediate(done, null, state.answer); } };
   const env = { NetworkEnv: { proxy: null } };
   const made = new Function('require', 'process', 'setInterval', 'clearInterval', 'env',
-    `const NetworkEnv = env.NetworkEnv, OutboundNetworkHooks = {}, logEvent = () => {}, programToStart = n => n, http = require('http');
+    `const NetworkEnv = env.NetworkEnv, OutboundNetworkHooks = {}, ProviderCheckHooks = {}, logEvent = () => {}, programToStart = n => n, http = require('http');
 ${rule}\n${constBlock(src('11h-outbound-network.js'), 'OutboundNetwork')}\nreturn OutboundNetwork;`)(
     name => (name === 'child_process' ? childProcess : require(name)), { platform: 'win32', env: {} },
     (run, ms) => { const timer = { run, ms, unref() {} }; state.ticks.push(timer); return timer; }, timer => { state.ticks.splice(state.ticks.indexOf(timer), 1); }, env);
@@ -144,4 +144,15 @@ test('a Windows that does not answer holds the start back only shortly', async t
   await made.apply({ networkProxyMode: 'system' });
   assert.ok(state.asked === 1 && Date.now() - began < 4000);
   assert.equal(proxy(), '');
+});
+
+test('each language file says every key once, and each code of a failed test has its sentence', () => {
+  const page = fs.readFileSync(path.join(app, 'public/js/provider-settings.js'), 'utf8');
+  const codes = constBlock(page, 'PROVIDER_TEST_ERROR_KEYS');
+  for (const locale of ['zh-CN', 'en-US']) {
+    const text = fs.readFileSync(path.join(app, `public/locales/${locale}.json`), 'utf8');
+    const keys = [...text.matchAll(/^\s*,?\s*"((?:[^"\\]|\\.)*)"\s*:/gm)].map(m => m[1]);
+    assert.deepEqual(keys.filter((key, i) => keys.indexOf(key) !== i), [], locale);
+    for (const [, name] of codes.matchAll(/'provider\.test_\w+': '(\w+)'/g)) assert.ok(keys.includes('provider.testError.' + name), locale + ' ' + name);
+  }
 });

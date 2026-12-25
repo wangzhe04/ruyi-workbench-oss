@@ -114,7 +114,7 @@ function defaultConfig() {
                                    // (ANTHROPIC_API_KEY, Anthropic official) — see buildClaudeCliEnv
     // --- v0.5: multi-provider engine (native OpenAI-compatible: DeepSeek / DashScope / local vLLM/Ollama) ---
     activeProvider: '',           // '' | 'claude-cli' -> Anthropic via the claude CLI (default). Else a providers[].id -> native engine.
-    providers: [],                // [{ id,label,type:'openai-compat',baseUrl,apiKey,model,models,reasoning,systemPrompt,temperature,extraHeaders }]
+    providers: [],                // [{ id,label,type:'openai-compat',baseUrl,apiKey,model,models,reasoning,systemPrompt,temperature,extraHeaders,connection }]
     // 114a(45 号文 §7): 语音识别(ASR)端点选择 —— provider id + 模型 id。两值皆非空才算「已配置」
     // (26 号文冻结边界:未配置=麦克风不可见)。纯增量 + normalizeConfig 消毒形状,CONFIG_SCHEMA 故意
     // 不 bump(45 号文 §6.1 对 26 号文的显式改判:无旧值要改写,读回空串即「未配置」)。
@@ -714,7 +714,7 @@ function persistableConfig(config, base) {
     out.workDataEncryptionV1 = WorkDataRootHooks.mode(config.workDataEncryptionV1);
   out.configSchema = CONFIG_SCHEMA;
   out.version = VERSION;
-  return out;
+  return ProviderConnection.split(out);
 }
 function finalizeConfigExplicitKeys(config, explicit) {
   config.configExplicitKeysV1 = [...explicit]
@@ -1009,7 +1009,7 @@ function normalizeConfig(raw, opts = {}) {
   if (Object.prototype.hasOwnProperty.call(config, 'killPortOnStart')) delete config.killPortOnStart;
   // v0.5: providers (native OpenAI-compatible engines). Sanitize each, drop malformed, dedupe by id, cap count.
   {
-    const rawArr = Array.isArray(config.providers) ? config.providers : [];
+    const rawArr = ProviderConnection.join(config);   // providers[].connection from the row beside it (01w)
     const seen = new Set();
     const clean = [];
     for (const p of rawArr) {

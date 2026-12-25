@@ -191,16 +191,16 @@ export function stewardModelCandidates(config) {
 // Front-of-the-line API key shape check. It never talks to the network: it only catches the mistakes that
 // otherwise turn into an opaque HTTP 401 (empty paste, a copied line break, half a key, the masked value
 // read back from /api/status). `presetId === 'local'` means a local endpoint, where a blank key is normal.
-export function validateApiKeyShape(presetId, key) {
+export function validateApiKeyShape(presetId, key, hasHeader = false) {
   const preset = String(presetId || '');
   const raw = key == null ? '' : String(key);
   // 118e: 'local' (free-form endpoint) plus the ollama/lmstudio presets all run without a key.
-  const allowsEmpty = presetAllowsEmptyKey(preset);
+  const allowsEmpty = presetAllowsEmptyKey(preset) || hasHeader;   // 已经设了请求头的服务可以不用密钥
   if (!raw.trim()) return allowsEmpty ? { ok: true, code: '', warn: '' } : { ok: false, code: 'keyEmpty', warn: '' };
   if (/[\s]/.test(raw)) return { ok: false, code: 'keyWhitespace', warn: '' };
   if (raw.startsWith('•')) return { ok: false, code: 'keyMasked', warn: '' };
   if (raw.length < 8) return { ok: false, code: 'keyTooShort', warn: '' };
-  if (raw.length > 512) return { ok: false, code: 'keyTooLong', warn: '' };
+  if (raw.length > 8192) return { ok: false, code: 'keyTooLong', warn: '' };   // 公司的令牌常有一两千字；与服务端同一个上限（01w）
   // Non-blocking nudge: most hosted OpenAI-compatible vendors issue sk-prefixed keys. A local or
   // custom endpoint may legitimately use anything, so this never blocks the flow.
   const wantsSkPrefix = preset === 'openai' || preset === 'openai-compatible';
@@ -960,7 +960,7 @@ export function createOnboardingWizardDomain({
       // 同一端点已存过密钥（服务端回来的是掩码）且这次没重填：不逼用户再贴一遍，沿用已存的那把。
       const saved = reusableProviderFor(asObject(state.config).providers, currentPreset() && currentPreset().id, wiz.baseUrl, comparableUrl);
       const keepsSavedKey = !String(wiz.apiKey || '').trim() && !!saved && String(saved.apiKey || '').startsWith('•');
-      const key = keepsSavedKey ? { ok: true, code: '', warn: '' } : validateApiKeyShape(presetKey, wiz.apiKey);
+      const key = keepsSavedKey ? { ok: true, code: '', warn: '' } : validateApiKeyShape(presetKey, wiz.apiKey, Object.keys(asObject(saved?.extraHeaders)).length > 0);
       if (!key.ok) { setMessage(t('onboarding.wizard.validate.' + key.code), 'err'); return null; }
       if (key.warn) setMessage(t('onboarding.wizard.validate.' + key.warn), 'warn');
       return buildDraft();

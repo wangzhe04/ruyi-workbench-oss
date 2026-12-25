@@ -143,7 +143,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 合并（两边的前值 616e82cc… 与 a39168b2…）：css/tokens.css = HEAD；css/themes/color-schemes.css = HEAD；css/layout.css = HEAD；css/components/chat-primitives.css = HEAD；css/states/chat-live.css = HEAD；css/components/tool-pane.css  = MERGE_HEAD；css/views/workspace.css = HEAD；css/views/steward-avatar.css = HEAD；css/views/settings.css = HEAD；css/views/prompt-dock.css = HEAD；css/views/hyperlink.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 3.4 等文件夹时说清谁占着（前值 fe86281c…）：components/chat-composer.css 加等待那一行的样子。其余层未动。
 // 将该层替回 109d70672 复现前值 fe86281c…（算法自证已做）。
-const LEGACY_STYLES_SHA256 = '4713d9cdefc3a7b1df3fec1ef0a12317d93fdc087fa60be0327d268a6392309f';
+// 3.4 服务怎么连（前值 4713d9cd…）：views/settings.css 加 .prov-real（实际会请求）、.prov-conn-*（密钥放在哪、请求头、网址参数、备用地址，每项一行字）与 .prov-report（给 IT 看的那一段）。其余层未动。
+// 将该层替回 b553243c3 复现前值 4713d9cd…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+const LEGACY_STYLES_SHA256 = 'd526c1cf0082c0b3e00c5feed63fb9cbd011febf5b3e3eb1967916c0cdb13d5f';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

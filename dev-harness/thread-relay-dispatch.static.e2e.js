@@ -60,10 +60,10 @@ function ownerHooks(owners) {
     }
     // Text-only dispatch composition still needs the provider module's real registration cell.
     const postSource = constBlock(read('04h-provider-http.js'), 'ProviderMediaHooks') + '\n'
-      + functionBlock(read('04h-provider-http.js'), 'providerModelPostOnce');
+      + require('./lib/provider-send-source').sendSource();
     for (const mode of ['privacy-source', 'privacy-policy', 'final-source', 'final-pending', 'late-owner', 'own-write', 'normal']) {
       const { f } = await setup('wire_' + mode), hooks = ownerHooks(f.owners);
-      const post = vm.runInNewContext(postSource + '\nproviderModelPostOnce', {
+      const post = vm.runInNewContext(postSource + '\nproviderModelPostOnce', { require, Buffer,
         ModelDispatchContext: hooks.context,
         PrivacyGateway: { active: () => null, withPolicy: (sid, work) => work(), disclosurePolicyGuard: () => () => {}, assertPolicyAvailable() {},
           beforeModelRequest: async body => { if (mode.startsWith('privacy-')) mutate(f, mode.slice('privacy-'.length)); if (mode === 'late-owner') f.owners.delete('b'); return body; } },

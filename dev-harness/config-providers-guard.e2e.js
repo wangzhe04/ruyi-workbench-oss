@@ -227,18 +227,21 @@ try {
     ok(evilAuth.length === 0 && seenAuth.length === 0 && !r.text.includes(KEY_E),
       `E7 …and the attacker endpoint（真在监听）收到 0 个请求，真 key 一个字节都没出门（evil ${evilAuth.length} 次，首个 ${head6(evilAuth[0])}）`);
     r = await reqJson('POST', '/api/provider/test', { provider: JSON.parse(JSON.stringify(shown2)) });
-    // undici 把大小写不同的两个 Authorization 合成一行（内置 bearer 在前、extraHeaders 的在后），
-    // 所以这一行同时证明了 apiKey 与敏感头【两个掩码】都按真值还原了。
-    ok(r.json && r.json.ok === true && seenAuth.length >= 1 && seenAuth.every(row => String(row).includes(KEY_E) && String(row).includes(HDR_E)),
-      `E8 the same masked draft against the UNCHANGED endpoint still probes with the real key + header (${head6(seenAuth[0])}, len ${String(seenAuth[0] || '').length})`);
+    // 3.4 起名字不分大小写、用户写的为准:自定义的 Authorization 盖住内置的那一个,只发一行(修前 undici 把两个合成一行)。
+    // 所以这一行证明敏感头按真值还原;apiKey 的还原由下面不带 Authorization 的那一次证明。
+    ok(r.json && r.json.ok === true && seenAuth.length >= 1 && seenAuth.every(row => row === HDR_E),
+      `E8 the same masked draft against the UNCHANGED endpoint still probes with the real header, once (${head6(seenAuth[0])}, len ${String(seenAuth[0] || '').length})`);
+    const withoutHeader = JSON.parse(JSON.stringify(shown2)); withoutHeader.extraHeaders = {}; seenAuth.length = 0;
+    r = await reqJson('POST', '/api/provider/test', { provider: withoutHeader });
+    ok(r.json && r.json.ok === true && seenAuth.length >= 1 && seenAuth.every(row => row === 'Bearer ' + KEY_E), `E8 …and with the real key when no header of the user takes its place (${head6(seenAuth[0])})`);
 
     // ⑥ 机械锁：maskSecrets 里每多一处掩码，就必须在 maskedSecretConflicts 里给它声明一条启动向量，
     //    否则又是一个「掩码回传把密钥搬到新端点」的洞。这里把掩码点的数量钉住 —— 数量一变就红，
     //    改的人被迫回来读这条注释（手攒的名单必须配锁；本仓已经因为漏登记翻车过几次）。
     const src = fs.readFileSync(path.join(WB, 'app', 'src', '05-claude-engine.js'), 'utf8');
-    const body = src.slice(src.indexOf('function maskSecrets(config)'), src.indexOf('function unmaskSecrets('));
-    const maskPoints = (body.match(/maskKey\(|maskExtraHeaders\(|maskExternalMcpServerForDisplay\b/g) || []).length;
-    ok(maskPoints === 6, `E9 maskSecrets 的掩码点恰好 6 处（providers.apiKey / providers.extraHeaders / searchBackend.apiKey / modelsApiKey / externalMcpServers ×2 引用）——实得 ${maskPoints}；新增一处就要在 maskedSecretConflicts 里同时声明它的启动向量`);
+    const body = src.slice(src.indexOf('function maskSecrets(config)'), src.indexOf('function restoreProviderSecrets('));
+    const maskPoints = (body.match(/maskKey\(|ProviderConnection\.mask\(|maskExternalMcpServerForDisplay\b/g) || []).length;
+    ok(maskPoints === 6, `E9 maskSecrets 的掩码点恰好 6 处（providers.apiKey / providers.extraHeaders 与 connection / searchBackend.apiKey / modelsApiKey / externalMcpServers ×2 引用）——实得 ${maskPoints}；新增一处就要在 maskedSecretConflicts 里同时声明它的启动向量`);
     ok(/config\.masked_secret_vector_changed/.test(ps), 'E9 设置页按【稳定码】分支渲染这条拒绝（不匹配中文）');
   } finally {
     await new Promise(resolve => upstream.close(resolve));

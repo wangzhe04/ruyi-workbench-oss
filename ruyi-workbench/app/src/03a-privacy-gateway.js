@@ -163,9 +163,9 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
     const proxy = String(config.networkProxyUrl || '');   // may be typed without a scheme
     if (proxy) urlSecrets(proxy.includes('://') ? proxy : 'http://' + proxy);
     for (const provider of config.providers || []) {
-      add(provider.apiKey);
-      for (const value of [provider.baseUrl, provider.audioBaseUrl, ...(provider.extraBaseUrls || [])]) urlSecrets(value);
-      for (const [name, value] of Object.entries(provider.extraHeaders || {})) configuredField(name, value);
+      // The key and every header and parameter value that is not marked as no secret: one rule for all (01w).
+      ProviderConnection.secretValues(provider).forEach(add);
+      for (const value of [provider.baseUrl, provider.audioBaseUrl, ...(provider.extraBaseUrls || []), ...Object.values(provider.extraHeaders || {})]) urlSecrets(value);
     }
     for (const server of config.externalMcpServers || []) {
       urlSecrets(server.url);

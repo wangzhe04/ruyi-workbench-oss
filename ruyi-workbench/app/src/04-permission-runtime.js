@@ -1994,7 +1994,7 @@ function mcpSseMessageAddress(raw, own) {
   throw new Error(`mcp sse: 服务让消息发到 ${said},连接器的地址却是 ${own.origin},所以没有发送。两边的协议、主机和端口要一致:把连接器的地址改成服务报出的那个,或者让服务(或它前面的代理)报出你填的那个 / the service wants the messages at ${said}, on another origin than the connector (${own.origin}), so nothing was sent. Scheme, host and port must be the same: enter the connector with the address that the service names, or let the service, or the proxy in front of it, name the address you entered`);
 }
 
-// Settings 「网络」: filled by 11h, which is loaded later and stays outside the dependency ring (apply, support, explainTest, agentFor).
+// Settings 「网络」: filled by 11h, which is loaded later and stays outside the dependency ring (apply, support, agentFor).
 const OutboundNetworkHooks = {};
 // ===================================================================================================
 // 49c — zero-dependency remote MCP client (03 §4.2). Two transports:

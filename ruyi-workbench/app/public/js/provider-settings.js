@@ -26,7 +26,8 @@ import { providerKeyOptional, localEndpointDownKey, LOCAL_MODELS_ANCHOR_KEY, ONB
 // 每个 Agent CLI 的知识（品牌名、路径键、思考强度档位、头像字母……）只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { AGENT_CLI_DEFAULT_ID, AGENT_CLI_IDS, agentCliMeta, knownAgentCliMeta, normalizeAgentCliType } from './agent-cli-registry.js';
 // 服务商线协议(provider.apiStyle)只问这一张表(58 号方案批 1;键集合与服务端 04i PROVIDER_WIRE_PROTOCOLS 相同)。
-import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_AUTH_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
+import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
+import { connectionParts, failureActions, forgetConnectionRows, placeText, problemsText, setKeyPlace } from './provider-connection.js';   // 3.4：这家服务怎么连（地址照写、参数、密钥放哪、请求头、备用地址）
 import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
 // 2026-10 设置补全：修前没有任何控件的约 70 个 config 键，由这一张目录统一渲染、回填、即存。
 import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch, showComponentEntryGap, formFields, mountSettingsForms, fillSettingsForms, formStored } from './settings-catalog.js';
@@ -71,7 +72,7 @@ export function normalizeProviderDraftEndpoint(draft) {
   const raw = String(draft.baseUrl || '');
   const inferred = inferProviderApiStyleFromUrl(raw);
   if (!draft.apiStyle && inferred && inferred !== PROVIDER_API_STYLE_DEFAULT) draft.apiStyle = inferred;
-  draft.baseUrl = stripProviderEndpointSuffix(raw);
+  draft.baseUrl = draft.connection?.exact === true ? raw.trim() : stripProviderEndpointSuffix(raw);
   return draft;
 }
 
@@ -81,7 +82,8 @@ const PROVIDER_TEST_ERROR_KEYS = Object.freeze({
   'provider.test_unauthorized': 'unauthorized', 'provider.test_not_found': 'notFound', 'provider.test_model_rejected': 'modelRejected',
   'provider.test_unreachable': 'unreachable', 'provider.test_needs_model': 'needsModel', 'provider.test_failed': 'failed',
   'provider.test_wrong_protocol': 'wrongProtocol', 'provider.test_no_credit': 'noCredit',
-  'provider.test_certificate': 'certificate', 'provider.test_certificate_unknown': 'certificateUnknown', 'provider.test_proxy_available': 'proxyAvailable',
+  'provider.test_key_place': 'keyPlace', 'provider.test_no_place': 'noPlace', 'provider.test_redirected': 'redirected', 'provider.test_certificate': 'certificate', 'provider.test_certificate_unknown': 'certificateUnknown',
+  'provider.test_unreachable_proxy': 'unreachableProxy', 'provider.test_proxy_failed': 'proxyFailed', 'provider.test_proxy_refused': 'proxyRefused', 'provider.test_proxy_password': 'proxyPassword',
 });
 // 这次没通、而设置「网络」里有一项帮得上(服务端 11h 在回包里点名):一枚带过去的按钮。
 export function networkSettingButtons(payload, openTab) {
@@ -94,10 +96,13 @@ export function networkSettingButtons(payload, openTab) {
 }
 // 住在模块顶层并导出:设置页(下面工厂里的 paintProviderTestFailure)与向导(session-experience.js 注入)「测试连接」的失败文案同一张表、同一个函数,不各写一份。
 export function providerTestErrorText(payload) {
+  if (payload?.code === 'provider.connection_invalid') return problemsText(payload.problems);
   const coded = payload && PROVIDER_TEST_ERROR_KEYS[payload.code];
   if (coded) {
-    const line = t('provider.testError.' + coded, { detail: String(payload.detail || ''), current: t(providerApiStyleMeta(payload.apiStyle).labelKey), working: t(providerApiStyleMeta(payload.workingApiStyle).labelKey) });
-    return coded === 'notFound' ? line + ' ' + t('provider.apiStyle.urlHint.' + normalizeProviderApiStyle(payload.apiStyle)) : line;
+    const line = t('provider.testError.' + coded, { detail: String(payload.detail || ''), target: String(payload.target || ''), proxy: String(payload.proxy || ''), asked: Number(payload.asked) || 0, current: t(providerApiStyleMeta(payload.apiStyle).labelKey), working: t(providerApiStyleMeta(payload.workingApiStyle).labelKey) });
+    const has = coded === 'modelRejected' && Array.isArray(payload.models) ? payload.models.map(model => String(model?.id || '')).filter(Boolean) : [];
+    if (has.length) return line + ' ' + t('provider.testError.modelNames', { names: has.slice(0, 8).join(t('common.listSeparator')) + (has.length > 8 ? '…' : '') });
+    return coded === 'notFound' ? line + (payload.address ? ' ' + t('provider.testError.askedAddress', { address: payload.address }) : '') + ' ' + t('provider.apiStyle.urlHint.' + normalizeProviderApiStyle(payload.apiStyle)) : line;
   }
   const raw = payload && payload.error;
   if (typeof raw === 'string' && raw) return raw;
@@ -763,7 +768,7 @@ async function saveConfigPartial(patch, drawn = {}) {
       const bar = $('settingsStatus');
       if (bar) bar.textContent = info.message;
     }
-    toast(t("toast.saveFail", { p1: apiErrText(e) }), 'err');
+    toast(t("toast.saveFail", { p1: info.code === 'provider.connection_invalid' ? String(info.params?.label || '') + ' ' + problemsText(info.params?.problems) : apiErrText(e) }), 'err');
     return false;
   } finally {
     configWritesInFlight -= 1;
@@ -2005,6 +2010,8 @@ async function saveInstantSetting(entry) {
 // 「设为新任务默认」、管家改配置、另一个标签页）改 providers 时不一定经过本页的 saveConfigPartial，不对齐就会把它们回滚。
 // 对齐是三方合并：用户在卡片上改过的字段留用户的，没改过的跟最新值走。成功后草稿按落盘值重新播种、保存条回到干净。
 async function saveSettings() {
+  const invalidRow = $('providersList')?.querySelector?.('.prov-conn [aria-invalid="true"]');
+  if (invalidRow) { toast(t('provider.connection.fixFirst'), 'err'); invalidRow.focus(); return false; }
   const invalidWindow = $('providersList')?.querySelector?.('[data-prov-field="contextWindow"][aria-invalid="true"]');
   if (invalidWindow) {
     toast(t('ctx.invalidLimit'), 'err');
@@ -2137,7 +2144,7 @@ function providerCard(p, idx) {
   const delBtn = el('button', 'file-label prov-del', t('common.delete')); delBtn.type = 'button';
   // A6: deleting a provider also drops its API key — confirm so a misclick can't silently lose it.
   // 对抗轮(reverify A):删卡时清 providerCapOpen 记忆,避免 id 复用时新卡继承旧卡折叠状态。
-  delBtn.onclick = () => { if (!confirm(t('provider.deleteConfirm', { name: p.label || p.id }))) return; state.providersDraft.splice(idx, 1); providerCapOpen.delete(p.id); renderProviders(); markProvidersDirty(); };
+  delBtn.onclick = () => { if (!confirm(t('provider.deleteConfirm', { name: p.label || p.id }))) return; state.providersDraft.splice(idx, 1); providerCapOpen.delete(p.id); forgetConnectionRows(p.id); renderProviders(); markProvidersDirty(); };
   head.append(labelIn, idTag, modChip, testBtn, delBtn);
 
   // v1.8.2 重构:把零散的「协议与能力」开关(reasoning / vision / apiStyle / serverWebSearch)从头部收进
@@ -2190,6 +2197,7 @@ function providerCard(p, idx) {
   // 缺省协议不落字段(存量 config 零漂移);切到不支持服务端搜索的协议时连同 serverWebSearch 一起删(显式用户操作)。
   let styleTouched = false;   // 用户亲手选过协议:之后填地址不再自动改
   let autoStyle = null;       // { from, to }:协议是被地址自动切过去的(见 stepAutoProviderStyle);推断落空时据此切回。手动选过之后恒为 null
+  let conn = null;            // 「怎么连」那几行(provider-connection.js);密钥框画好之后才有
   let autoSws;                // 第一次自动切走那一刻的 p.serverWebSearch(applyStyle 切到不支持服务端搜索的协议会删它;切回时还回去)
   const applyStyle = value => {
     sc.value = normalizeProviderApiStyle(value);
@@ -2197,6 +2205,7 @@ function providerCard(p, idx) {
     if (!providerApiStyleMeta(sc.value).serverWebSearch) delete p.serverWebSearch;
     syncServerSearchVisibility();
     syncAnthropicVisibility();
+    conn?.redraw();
   };
   sc.onchange = () => { styleTouched = true; autoStyle = null; autoSws = undefined; applyStyle(sc.value); };
   styleLbl.appendChild(sc);
@@ -2244,7 +2253,7 @@ function providerCard(p, idx) {
 
   // 2026-10 补字段：Anthropic 协议专属三项（认证方式 / 思考方式 / 拒答自动改派）。是否显示只问协议登记表的 anthropicOptions 能力位。
   // 与「服务端搜索」同口径：切协议只改显隐，不删已存的值。空 = 缺省、不落字段（存量 config 零漂移）。
-  // 2026-10 简化:这一组搬到主区(Base URL 下面),只露一个「思考」;认证方式与拒答改派收进「连接细节」(一般不用改),
+  // 2026-10 简化:这一组搬到主区(Base URL 下面),只露一个「思考」;认证方式在 3.4 并进「密钥放在哪」那一行,「连接细节」里只剩拒答改派,
   // 拒答改派只在官方地址上显示(别处它不生效)。Anthropic 协议下通用的「推理链」开关隐藏 —— 思考只认这一个选择,不再两处打架。
   const anthropicBox = el('div', 'prov-cap-grid prov-anthropic-opts');
   const choiceField = (cls, captionKey, hintKey, choices, labelKeyOf, field) => {
@@ -2261,8 +2270,6 @@ function providerCard(p, idx) {
   const thinkingSel = thinkingField.querySelector('select');
   thinkingSel.addEventListener('change', () => syncEffortEnabled());
   const more = el('details', 'prov-anthropic-more'); more.append(el('summary', '', t('provider.anthropic.more')));
-  more.append(choiceField('prov-anthropic-auth', 'provider.anthropicAuth', 'provider.anthropicAuth.hint', ANTHROPIC_AUTH_CHOICES,
-    v => ({ '': 'provider.anthropicAuth.auto', 'x-api-key': 'provider.anthropicAuth.xApiKey', bearer: 'provider.anthropicAuth.bearer' })[v], 'anthropicAuth'));
   const fbLbl = el('label', 'check prov-cap-field prov-anthropic-fallbacks');
   const fbc = el('input'); fbc.type = 'checkbox'; fbc.checked = p.anthropicFallbacks !== 'off';
   fbc.onchange = () => { if (fbc.checked) delete p.anthropicFallbacks; else p.anthropicFallbacks = 'off'; };
@@ -2279,7 +2286,7 @@ function providerCard(p, idx) {
     const anth = isAnthropic();
     mediaBox.hidden = anth;
     anthropicBox.style.display = anth ? '' : 'none';
-    fbLbl.style.display = isAnthropicOfficialUrl(p.baseUrl) ? '' : 'none';
+    more.style.display = isAnthropicOfficialUrl(p.baseUrl) ? '' : 'none';   // 里面只剩「拒答改派」，别处它不生效
     // Anthropic 协议:思考只认上面那一个选择;语音转写(协议 / 地址)是 OpenAI 形端点的能力,Anthropic 端点没有。
     reason.style.display = anth ? 'none' : '';
     asrLbl.style.display = anth ? 'none' : '';
@@ -2315,6 +2322,7 @@ function providerCard(p, idx) {
   bi.oninput = () => {
     p.baseUrl = bi.value.trim();
     if (!autoStyleFromUrl(p.baseUrl)) syncAnthropicVisibility();
+    conn?.ask();
     syncLocalContextHint();
   };
   // 失焦:先按【粘进来的原文】做最后一次协议推断(完整端点 …/v1/messages 本身就是证据),再剥掉端点后缀(服务端会自己补),免得拼成 …/v1/messages/v1/messages。
@@ -2322,7 +2330,8 @@ function providerCard(p, idx) {
     const raw = bi.value.trim();
     p.baseUrl = raw;
     autoStyleFromUrl(raw);
-    const stripped = stripProviderEndpointSuffix(bi.value);
+    const stripped = p.connection?.exact === true ? raw : stripProviderEndpointSuffix(bi.value);
+    void conn.addressLeft();
     if (stripped !== raw) {
       bi.value = stripped; p.baseUrl = stripped;
       // 证据随后缀一起剥掉了:剥完的地址不再说明协议时,这次自动切换就定下来 —— 之后接着编辑不再因为「推断落空」把它切回去。
@@ -2330,7 +2339,6 @@ function providerCard(p, idx) {
       showUrlNote(t('provider.baseUrlSuffixStripped')); syncAnthropicVisibility();
     }
   };
-  b2.append(bi, styleLbl, urlNote);
   syncServerSearchVisibility();
   syncAnthropicVisibility();
 
@@ -2345,6 +2353,8 @@ function providerCard(p, idx) {
   const eye = el('button', 'prov-key-eye', '👁'); eye.type = 'button'; eye.title = t('provider.toggleApiKeyVisibility');
   eye.onclick = () => { const show = ki.type === 'password'; ki.type = show ? 'text' : 'password'; eye.classList.toggle('on', show); };
   keyWrap.append(ki, eye); kb.append(keyWrap);
+  conn = connectionParts({ p, addressInput: bi, keyInput: ki, changed: markProvidersDirty }); connections.set(p, conn);
+  b2.append(bi, conn.exact, conn.real, conn.general, styleLbl, urlNote);
   if (keyOptional) kb.append(el('p', 'field-help muted prov-key-optional', t('provider.apiKeyOptionalHint')));
   const mb = el('div', 'field-block'); mb.append(el('label', '', t('provider.model')));
   const mi = el('select');
@@ -2570,41 +2580,11 @@ function providerCard(p, idx) {
   const tb = el('div', 'field-block'); tb.append(el('label', '', t('provider.temperature')));
   const ti = el('input'); ti.type = 'text'; ti.value = (p.temperature === 0 || p.temperature) ? String(p.temperature) : ''; ti.placeholder = t('provider.temperaturePlaceholder');
   ti.oninput = () => { const v = ti.value.trim(); p.temperature = v === '' ? '' : (Number.isFinite(Number(v)) ? Number(v) : ''); }; tb.append(ti);
-  // v1.0-S6 (B4): 备用端点（每行一个，最多 3）。主端点「预首字节」失败（连不上 / 502·503·504）时按顺序切换。
-  // 读写 p.extraBaseUrls，空行过滤；后端 sanitizeProvider 会再做 trim/去重/去主端点/截断≤3 的清洗。
-  const eb = el('div', 'field-block'); eb.append(el('label', '', t('provider.backupEndpoints')));
-  const eti = el('textarea'); eti.rows = 2; eti.placeholder = 'https://backup1.example.com\nhttps://backup2.example.com';
-  eti.value = Array.isArray(p.extraBaseUrls) ? p.extraBaseUrls.join('\n') : '';
-  eti.oninput = () => { p.extraBaseUrls = eti.value.split('\n').map(s => s.trim()).filter(Boolean).slice(0, 3); }; eb.append(eti);
-  // 自定义请求头(后端 sanitizeProvider 已支持 extraHeaders: key<=80/value<=2048,
-  // 06/07/08/09/10 五处发请求都 Object.assign 到 headers)。每行 "Name: value",与备用端点同款 textarea。
-  const hb = el('div', 'field-block'); hb.append(el('label', '', t('provider.customHeaders')));
-  const headersToText = obj => {
-    if (!obj || typeof obj !== 'object') return '';
-    return Object.entries(obj).map(([k, v]) => `${k}: ${v}`).join('\n');
-  };
-  const hi = el('textarea'); hi.rows = 2; hi.placeholder = t('provider.customHeadersPlaceholder');
-  hi.value = headersToText(p.extraHeaders);
-  hi.oninput = () => {
-    const out = {};
-    for (const line of hi.value.split('\n')) {
-      const s = line.trim();
-      if (!s) continue;
-      const ci = s.indexOf(':');
-      if (ci <= 0) continue;                 // 没有冒号或冒号在首位 -> 忽略畸形行
-      const k = s.slice(0, ci).trim();
-      const v = s.slice(ci + 1).trim();
-      if (!k) continue;
-      out[k.slice(0, 80)] = v.slice(0, 2048); // 与后端 sanitizeProvider 同口径,避免保存时被裁
-    }
-    if (Object.keys(out).length) p.extraHeaders = out; else delete p.extraHeaders;
-  };
-  hb.append(hi);
-  adv.append(sb, tb, eb, hb);
+  adv.append(sb, tb);
 
   const status = el('div', 'prov-status muted'); status.id = `provStatus_${idx}`;
   // 第三波 M6：测试结果紧跟卡头（「测试连接」钮就在卡头）。原先在卡片最底，卡高 ~900px 时结果在视口外，像「点了没反应」。
-  card.append(head, status, b2, anthropicBox, grid, modelListB, cap, cwB, visualBudget, priceB, adv);
+  card.append(head, status, b2, anthropicBox, grid, conn.rows, modelListB, cap, cwB, visualBudget, priceB, adv);
   return card;
 }
 // v1.0.2 (G5b): 「当前生效」小字。仅当此 provider 是当前激活引擎时,从 /api/status.contextWindowResolved 取
@@ -2633,14 +2613,28 @@ function paintProviderTestFailure(status, provider, payload) {
   status.classList.add('bad');
   const downKey = localEndpointDownKey(String((provider && provider.id) || '').replace(/-\d+$/, ''), provider && provider.baseUrl);
   const local = downKey && payload && payload.errorClass === 'network_down';
-  const line = el('span', '', '✗ ' + (local ? t(downKey) : providerTestErrorText(payload)));
-  if (!downKey) { status.replaceChildren(line, ...networkSettingButtons(payload, switchSettingsTab)); return; }
+  const sentence = local ? t(downKey) : providerTestErrorText(payload), line = el('span', '', '✗ ' + sentence);
+  if (!downKey) { status.replaceChildren(line, ...nextSteps(provider, payload, sentence)); return; }
   const readBtn = el('button', 'btn-sm prov-local-manual', t('onboarding.wizard.provider.localDown.readManual'));
   readBtn.type = 'button';
   readBtn.onclick = () => { openSharedHelpDoc({ docId: ONBOARDING_MANUAL_DOC_ID, anchor: t(LOCAL_MODELS_ANCHOR_KEY) }); };
   status.replaceChildren(line, readBtn);
 }
-async function testProvider(idx, btn) {
+// 失败那句话旁边能直接做的事：照写地址、给密钥换个地方再试、把经过抄给公司的 IT（provider-connection.js）。
+const connections = new WeakMap();   // 草稿里的一家服务 → 它卡片上「怎么连」那几行
+function nextSteps(p, payload, sentence) {
+  const card = [...($('providersList')?.children || [])].find(node => node.dataset?.providerId === p.id), idx = () => (state.providersDraft || []).findIndex(row => row.id === p.id);
+  if (!card || !payload) return [];
+  return [...networkSettingButtons(payload, switchSettingsTab), ...failureActions({ payload, sentence, p, again: () => testProvider(idx()), tryPlaces: () => testProvider(idx(), null, true),
+    useExact: () => { p.connection = { ...(p.connection || {}), exact: true }; connections.get(p)?.redraw(); markProvidersDirty(); } })];
+}
+// [换一种试试] 答上来了：这种放法进卡片；用的是已存的密钥时服务端当场就记住了，这里只把最新设置取回来。
+async function placeFound(p, found) {
+  setKeyPlace(p, found.auth, found.authHeader || ''); connections.get(p)?.redraw();
+  if (found.remembered) await refreshStatus(); else markProvidersDirty();
+  return t(found.remembered ? 'provider.fix.placeKept' : 'provider.fix.placeFound', { place: placeText(p) });
+}
+async function testProvider(idx, btn, otherPlaces = false) {
   const p = state.providersDraft[idx]; if (!p) return;
   // 等回包的这段时间卡片可能重画、可能删掉一张：结果写到这家服务商【现在】的那张卡上。
   const statusNow = () => $(`provStatus_${(state.providersDraft || []).findIndex(row => row.id === p.id)}`);
@@ -2650,20 +2644,22 @@ async function testProvider(idx, btn) {
     if (status) { status.textContent = '✗ ' + t('onboarding.wizard.validate.urlEmpty'); status.classList.remove('good'); status.classList.add('bad'); }
     return;
   }
-  const snapshot = { baseUrl: p.baseUrl, apiKey: p.apiKey };
+  const snapshot = { baseUrl: p.baseUrl, apiKey: p.apiKey }, running = statusNow();
+  if (!btn && running) { running.textContent = t('provider.testing'); running.classList.remove('good', 'bad'); }
   const requested = normalizeProviderDraftEndpoint({ ...p });   // 粘进来的完整端点照样能测(与保存口径一致)
   if (btn) { btn.disabled = true; btn.textContent = t('provider.testing'); }
   try {
-    const r = await api('/api/provider/test', { method: 'POST', body: JSON.stringify({ provider: requested }) });
+    const r = await api('/api/provider/test', { method: 'POST', body: JSON.stringify({ provider: requested, ...(otherPlaces ? { otherPlaces: true } : {}) }) });
     if (p.baseUrl !== snapshot.baseUrl || p.apiKey !== snapshot.apiKey) return;
+    // 模型名不对时服务也给了名单：一样并进「模型」那个下拉，当场就能换一个。
+    if (Array.isArray(r?.models) && r.models.length) whenManualListIsLeft(statusNow()?.closest('.prov-card'), () => {
+      publishProviderModels(p, r.models, [...(state.config.providers || []), ...(state.providersDraft || [])]);
+      onEngineConfigChanged();
+    });
     if (r && r.ok) {
-      if (Array.isArray(r.models) && r.models.length) whenManualListIsLeft(statusNow()?.closest('.prov-card'), () => {
-        publishProviderModels(p, r.models, [...(state.config.providers || []), ...(state.providersDraft || [])]);
-        onEngineConfigChanged();
-      });
       // 不整张重画：publishProviderModels 已经把这张卡的清单、下拉与计数刷新；重画会打断别的卡里正在填的密钥，也擦掉别的卡的测试结果。
       const fresh = statusNow();
-      const okText = r.modelsUnavailable ? t('provider.testSuccessNoList', { model: String(r.model || '') })
+      const okText = otherPlaces ? await placeFound(p, r) : r.modelsUnavailable ? t('provider.testSuccessNoList', { model: String(r.model || '') })
         : tCount('provider.testSuccess', r.models ? r.models.length : 0) + (r.modelSlow ? ' ' + t('provider.testSuccessSlow', { model: String(r.model || '') }) : '');
       if (fresh) { fresh.textContent = okText; fresh.classList.remove('bad'); fresh.classList.add('good'); }
     } else { const status = statusNow(); if (status) paintProviderTestFailure(status, p, r); }

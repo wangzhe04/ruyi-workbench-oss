@@ -32,6 +32,7 @@ function makeCertificate() {
   fs.writeFileSync(path.join(BASE, 'ext.cnf'), `subjectAltName=DNS:${FAR},IP:127.0.0.1\nbasicConstraints=CA:FALSE\n`);
   openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-keyout', 'ca.key', '-out', 'ca.pem', '-subj', '/CN=Ruyi test company root', '-addext', 'basicConstraints=critical,CA:TRUE']);
   openssl(['req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'server.key', '-out', 'server.csr', '-subj', `/CN=${FAR}`]);
+  openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-keyout', 'lone.key', '-out', 'lone.pem', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1']);
   openssl(['x509', '-req', '-in', 'server.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-days', '2', '-out', 'server.pem', '-extfile', 'ext.cnf']);
 }
 const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
@@ -63,7 +64,12 @@ function answer(req, res) {
       up.on('error', () => socket.destroy()); socket.on('error', () => up.destroy());
     });
     const proxyPort = await listen(proxy);
-    servers.push(secure, plain, proxy);
+    // a proxy that wants a password nobody typed, and a service under a certificate that Windows does not know either
+    const locked = http.createServer((req, res) => { req.resume(); res.writeHead(407, { 'proxy-authenticate': 'Basic realm="corp"' }); res.end(); });
+    locked.on('connect', (req, socket) => socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="corp"\r\n\r\n'));
+    const lone = https.createServer({ key: fs.readFileSync(path.join(BASE, 'lone.key')), cert: fs.readFileSync(path.join(BASE, 'lone.pem')) }, answer);
+    const lockedPort = await listen(locked), lonePort = await listen(lone);
+    servers.push(secure, plain, proxy, locked, lone);
     const proxyUrl = `http://127.0.0.1:${proxyPort}`;
     const sawFar = () => seen.filter(row => row.target.includes(FAR));
     const sawNear = () => seen.filter(row => !row.target.includes(FAR));
@@ -115,10 +121,13 @@ function answer(req, res) {
     r = await test(local);
     ok(r.ok === true, 'C2 switched on, the service answers, without a restart → ' + JSON.stringify(r));
 
+    r = await test(`https://127.0.0.1:${lonePort}/v1`);
+    ok(r.ok === false && r.code === 'provider.test_certificate_unknown' && !r.setting, 'C3 switched on and still unknown: the sentence about IT, no button → ' + r.code);
+
     // ── proxy ────────────────────────────────────────────────────────────────────────────────────────────────
     const far = `https://${FAR}:${securePort}/v1`;
     r = await test(far);
-    ok(r.ok === false && r.code === 'provider.test_proxy_available' && r.setting === 'networkProxyMode', 'P1 off: cannot connect while the computer has a proxy → ' + JSON.stringify(r));
+    ok(r.ok === false && r.code === 'provider.test_unreachable_proxy' && r.setting === 'networkProxyMode' && r.proxy === `127.0.0.1:${proxyPort}`, 'P1 off: cannot connect while the computer has a proxy → ' + JSON.stringify(r));
     ok(seen.length === 0, 'P2 off: the proxy was given nothing, although the environment names it');
 
     await save({ networkProxyMode: 'system' });
@@ -168,6 +177,22 @@ function answer(req, res) {
     await save({ networkProxyBypass: '', networkProxyMode: 'off' });
     r = await test(far);
     ok(r.ok === false && seen.length === mark, 'M7 off again: nothing goes through the proxy');
+
+    // ── a proxy that is in use and fails ───────────────────────────────────────────────────────────────────
+    const through = async (port, base) => { await save({ networkProxyMode: 'manual', networkProxyUrl: `http://127.0.0.1:${port}` }); return test(base); };
+    const failed = (got, code, port) => got.ok === false && got.code === code && got.setting === 'networkProxyMode' && got.proxy === `127.0.0.1:${port}`;
+    const dead = await getFreePort();
+    r = await through(dead, far);
+    ok(failed(r, 'provider.test_proxy_failed', dead), 'F1 the proxy does not answer: said, with the setting beside it → ' + JSON.stringify(r).slice(0, 600));
+    r = await through(proxyPort, `https://other.corp.example:${securePort}/v1`);
+    ok(failed(r, 'provider.test_proxy_refused', proxyPort), 'F2 the proxy does not let the request through → ' + JSON.stringify(r).slice(0, 600));
+    r = await through(lockedPort, far);
+    ok(failed(r, 'provider.test_proxy_password', lockedPort), 'F3 the proxy wants a password (https) → ' + JSON.stringify(r).slice(0, 600));
+    r = await through(lockedPort, `http://${FAR}:8009/v1`);
+    ok(failed(r, 'provider.test_proxy_password', lockedPort), 'F4 the proxy wants a password (http) → ' + JSON.stringify(r).slice(0, 600));
+    r = await through(proxyPort, `https://${FAR}:${lonePort}/v1`);
+    ok(r.ok === false && r.code === 'provider.test_certificate_unknown', 'F5 an unknown certificate behind the proxy stays a matter of the certificate → ' + JSON.stringify(r).slice(0, 600));
+    await save({ networkProxyMode: 'off', networkProxyUrl: '' });
 
     // ── the next start ───────────────────────────────────────────────────────────────────────────────────────
     await save({ networkProxyMode: 'system' });

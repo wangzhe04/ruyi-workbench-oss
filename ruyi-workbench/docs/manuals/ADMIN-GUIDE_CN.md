@@ -378,7 +378,8 @@ foreach ($v in $vars) {
 | `contextWindow` | 上下文窗口大小（触发自动压缩用） |
 | `systemPrompt` | 追加到系统提示词的 provider 层 |
 | `subagentModel` | 子代理专用模型（空 = 同主 model） |
-| `temperature` / `extraHeaders` | 采样温度 / 额外请求头 |
+| `temperature` / `extraHeaders` | 采样温度 / 额外请求头（名称不分大小写，与内置的同名时以这里写的为准；密钥与每个值最长 8,192 字，超过就拒绝保存） |
+| `connection` | 这家服务怎么连（3.4）：`exact` 照写地址不补路径、`query` 网址参数、`auth` 密钥放哪（`bearer`／`x-api-key`／`api-key`／`header`＋`authHeader`／`none`）、`plainHeaders` 哪些请求头的值不是密码。在接口里是这个字段；在 `config.json` 里存在最外层的 `providerConnections`，按服务编号对应，退回旧版本时原样留着 |
 
 **不内置任何厂商预设**：「模型服务商」页的起点模板只有本机 Ollama（`http://127.0.0.1:11434/v1`）、本机 LM Studio（`http://127.0.0.1:1234/v1`，两者免密钥）和一条「自定义 (OpenAI 兼容 / 内网自建)」（用户 2026-09-27 的规矩，`start-experience.static` 锁着，不会再加第二条）；云端 API、Anthropic 兼容网关、one-api 网关、内网 vLLM / Xinference 等一律走「自定义」手填 Base URL 与密钥。协议下拉（`apiStyle`）就在 Base URL 正下方，**按地址推断**：`api.anthropic.com`、以 `/anthropic`（或 `/anthropic/vN`）结尾、或以 `/messages` 结尾 → Anthropic Messages；以 `/chat/completions` 结尾 → Chat；以 `/responses` 结尾 → Responses。用户一旦手动选过协议，地址就不再改它；地址框失焦时粘贴进来的 `/v1/messages`、`/chat/completions`、`/responses` 后缀会被剥掉。「测试连接」先读端点的模型清单，再用填好的模型按所选协议发一次最小补全；返回 404 / 405 时另外两种协议各试一次，能通就说明该改成哪一种。端点没有模型清单、又没填模型时，会请用户先填一个。已经配好的服务商不受影响。
 
@@ -388,6 +389,7 @@ foreach ($v in $vars) {
   - 连接类错误（ECONNREFUSED / ETIMEDOUT / ENOTFOUND / EHOSTUNREACH / ECONNRESET / TLS 握手失败）；
   - 响应头阶段的 HTTP **502 / 503 / 504**（上游网关不可用）。
 - **不切换**的情况（归因保留，换端点无益或会掩盖真问题）：**4xx（含 401 / 403 / 404 / 422）、429 限流、以及 SSE 正文已开始流式之后的任何错误**（防重放）。
+- 对方回 3xx 要如意去另一个地址（协议、主机或端口不同）时停下并报 `provider.redirected`，不转过去，也不切换。
 - 切换时发 `failover` 事件 `{type:'failover', providerId, from, to, reason}` 并落审计日志。
 - **会话内粘住**：某端点成功后记为 sticky，下一轮优先试它；sticky 仅进程内内存、不持久化，进程退出即清。
 

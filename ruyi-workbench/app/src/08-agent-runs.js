@@ -312,7 +312,7 @@ function agentNodeFailure(node, run) {
     : errorClass === 'context_overflow' || isContextOverflowError(error) ? 'context'
     : /network|timeout/.test(errorClass) || /^HTTP 5\d\d\b/.test(error) ? 'transient'
     : /tool|workspace_file_conflict|evidence_missing/.test(errorClass) ? 'tool'
-    : /capability|provider_misconfigured/.test(errorClass) || /Claude CLI 未找到|model_not_found|^HTTP 404\b/i.test(error) ? 'capability'
+    : /capability|provider_misconfigured/.test(errorClass) || /Claude CLI 未找到|model_not_found|^HTTP 404\b|provider\.redirected/i.test(error) ? 'capability'
     : 'task';
   // 被停止的运行不接受重试(09 planFailedNodeRetry):停是用户的决定。次数也得照实报 0,否则模型照着去重试只会被拒。
   const eligible = node.status === 'failed' && run?.status !== 'stopped' && !node.wait && !['vote', 'dedupe', 'coverage', 'propagate'].includes(node.gate?.mode);
@@ -320,7 +320,7 @@ function agentNodeFailure(node, run) {
   // 服务商那一头的问题,原因和下一步都说死:光一个 HTTP 401 配 kind:'permission',读起来像是工具权限不够。
   const hint = providerOutOfCredit(error) ? '这家服务商没有余额了,重试没有用。换一个 provider 重试,或由你来做,并告诉用户。'
     : /^HTTP (401|403)\b/.test(error) ? '服务商拒绝了密钥或这个账号没有权限(与工具权限无关),要用户到设置里检查。这次可以换一个 provider 重试,或由你来做,并告诉用户。'
-    : /^HTTP 404\b|model_not_found/i.test(error) ? '这家服务商不认这个模型(或地址不对)。换它清单里的模型或换一个 provider 重试。'
+    : /^HTTP 404\b|model_not_found|provider\.redirected/i.test(error) ? '这家服务商不认这个模型(或地址不对)。换它清单里的模型或换一个 provider 重试。'
     : (node.engine || 'openai') === 'openai' && ['transient', 'rate_limit'].includes(kind) && !/^(?:node_)?timeout/.test(errorClass) ? '这家服务商这会儿连不上、出错或限流,已经自动重试过。换一个 provider 重试,或由你来做,并告诉用户。' : '';
   return { kind, errorClass, ...(hint ? { hint } : {}), attempt: Number(node.attempts) || 0, remaining: eligible ? Math.max(0, AGENT_NODE_RETRY_LIMIT - used) : 0 };
 }
@@ -923,7 +923,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   if (Number(depth) >= 1) { /* expected — this IS the sub-turn; the tool set below excludes the agent tools */ }
   // 线协议与父回合同一份(58 号批 1:04i 协议登记表)。
   const wire = providerWireProtocol(provider);
-  const chatUrl = wire.completionUrl(provider.baseUrl);
+  const chatUrl = wire.completionUrl(provider);
   const role = roleDefinition || null;
   const subModel = String(model || (role && role.models && role.models.openai) || config.subagentPreferredModel || provider.subagentModel || provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
   const execution = Object.freeze(buildModelExecutionFacts(provider, subModel, 'subagent'));
@@ -2576,7 +2576,7 @@ async function resolveAgentTeamRoute(config, currentProvider, currentEngine = 'o
   // 没有模型清单不等于用不了：多数 Anthropic 兼容网关、不少内网网关的 /models 是 404。和「测试连接」一样改发一次最小补全，
   // 修前这类端点永远当不成子代理端点，每次都悄悄换成主对话的。
   if (probe && (probe.ok ? !availableIds.size : probe.notAList === true || /\bHTTP (?:404|405|501)\b/.test(String(probe.error || '')))) {
-    const key = JSON.stringify([candidate.id, candidate.baseUrl, candidate.apiStyle, candidateModel]);
+    const key = JSON.stringify([candidate.id, candidate.baseUrl, candidate.apiStyle, candidateModel, candidate.connection]);
     if (!(agentRouteProbedUntil.get(key) > Date.now())) {
       const reach = await probeProviderCompletion(candidate, candidateModel, 10000);
       if (reach.ok) agentRouteProbedUntil.set(key, Date.now() + 10 * 60 * 1000);

@@ -2345,6 +2345,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/hyperlink/master', auth: 'token' },
   { m: 'POST', p: '/api/config', auth: 'token' },
   { m: 'POST', p: '/api/provider/test', auth: 'token' },
+  { m: 'POST', p: '/api/provider/address', auth: 'token' },
   // 127-114b(26 号文 §3): ASR 语音转写 —— 全波唯一出网面(用户音频字节出网到所配 ASR 端点),
   // 写面且内容敏感,一律 token 级(不给 token-browser,与 /api/steward/* 同一档)。
   { m: 'POST', p: '/api/audio/transcribe', auth: 'token' },
@@ -4802,6 +4803,301 @@ try {
   return Object.freeze({ run, supported: () => process.platform === 'win32', helperMayStillRun: () => helperUncertain });
 })();
 
+// How a service is connected, in one place (plan 167, slice 接1): the address as it is or completed, address parameters, where the
+// key goes, which header and parameter values are no secret. Everything that builds an address or headers for a service, hides
+// their values or stores them asks here.
+//
+//   provider.connection = {                 absent = connected as every service before 3.4
+//     exact: true,                          the conversation request goes to baseUrl as it stands
+//     exactBackups: [url],                  the same for these entries of extraBaseUrls
+//     auth, authHeader,                     where the key goes (KEY_PLACES); the name belongs to auth 'header'
+//     query: [{ name, value, plain }],      joined to every address of the service, last, with URL
+//     plainHeaders: [name] }                headers whose values the user calls no secret; every other value is one
+//
+// config.json holds none of this inside providers[]: 3.3 and earlier drop fields they do not know there, but keep a top-level key
+// they do not know. So one key, providerConnections, holds a row per service id (toDisk / fromDisk). The row also keeps the whole
+// of a key or header value that those versions would cut (400 / 2048 characters). It belongs to the addresses it was written for:
+// if one of them was changed by an older version, the row does not follow.
+//
+// No outgoing edges: URL comes from node:url, everything else is handed in.
+const ProviderConnection = (({ URL: UrlApi, URLSearchParams: QueryApi }, cryptoApi) => {
+  const LIMITS = Object.freeze({ value: 8192, name: 80, rows: 20, address: 400, bytes: 24576 });
+  const KEY_PLACES = Object.freeze(['auto', 'bearer', 'x-api-key', 'api-key', 'header', 'none']);
+  const MASK = '••••';
+  const OLD_CUTS = Object.freeze({ key: 400, header: 2048 });   // where 3.3 and earlier cut
+  const ENDPOINT = /\/(?:chat\/completions|responses|messages)$/i;
+  const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const trimmed = value => String(value == null ? '' : value).trim();
+  const lower = value => String(value).toLowerCase();
+  const list = value => (Array.isArray(value) ? value : []);
+  const rows = provider => list(provider?.connection?.query);
+
+  // ── Shape ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  // Services saved before 3.4 have no marks. What those versions showed in clear stays in clear; everything else is a secret.
+  const LOOKS_SECRET = /(?:auth|key|token|secret|credential|signature|cookie|password|passwd|session|bearer|^sig$)|(?:^|[_-])(?:pat|pwd|pass|pin|ak|sk)(?:$|[_-])/i;
+  const oldMark = (name, value) => !LOOKS_SECRET.test(name) && !/^(?:Bearer|Basic|Token)\s+\S/i.test(String(value)) && !/:\/\/[^/@]*@|[?&][^=&]*(?:key|token|secret|sig)[^=&]*=/i.test(String(value));
+  function headerIsPlain(provider, name) {
+    const marks = provider?.connection?.plainHeaders;
+    if (Array.isArray(marks)) return marks.some(mark => lower(mark) === lower(name));
+    return oldMark(name, provider?.extraHeaders?.[name] ?? '');
+  }
+  // One canonical shape from what the page, the disk or memory hands in; undefined when nothing differs from an ordinary service.
+  // headers and backups are the cleaned ones of the same service. realValue empties a mask that got this far.
+  function clean(raw, { headers = {}, backups = [], baseUrl = '', realValue = value => value } = {}) {
+    const given = object(raw) ? raw : {}, names = Object.keys(headers), out = {};
+    if (given.exact === true && baseUrl) out.exact = true;
+    const exactBackups = backups.filter(url => list(given.exactBackups).includes(url));
+    if (exactBackups.length) out.exactBackups = exactBackups;
+    if (KEY_PLACES.includes(given.auth) && given.auth !== 'auto') {
+      out.auth = given.auth;
+      if (given.auth === 'header') out.authHeader = trimmed(given.authHeader);
+    }
+    const query = list(given.query).filter(row => object(row) && typeof row.name === 'string' && row.name.trim())
+      .map(row => ({ name: row.name.trim(), value: realValue(typeof row.value === 'string' ? row.value : ''), ...(row.plain === true ? { plain: true } : {}) }));
+    if (query.length) out.query = query;
+    if (names.length) {
+      const marks = (object(raw) ? list(given.plainHeaders) : names.filter(name => oldMark(name, headers[name]))).map(lower);
+      out.plainHeaders = names.filter(name => marks.includes(lower(name)));
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
+  // ── Addresses ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  // 3.3 and earlier glue the path to the end of the text. Where that ends up after a '#', a bare '?' or inside an address in
+  // the last parameter (a relay: ...?url=https://...), it works today and stays exactly as it is.
+  const joinedAsBefore = text => text.includes('#') || text.endsWith('?') || /[?&][^=&]*=https?:\/\/[^&]*$/i.test(text);
+  // What was written behind the '?' of an address becomes parameters. An address that already names the conversation endpoint is
+  // complete.
+  function takeOver(address, query = [], exact = false) {
+    const text = trimmed(address), at = text.indexOf('?');
+    if (at < 0 || joinedAsBefore(text) || text.includes(MASK)) return { address: text, query, exact };
+    const own = [...new QueryApi(text.slice(at + 1))].filter(([name]) => name.trim()).map(([name, value]) => ({ name, value }));
+    const path = text.slice(0, at).replace(/\/+$/, '');
+    return { address: path, query: [...query.filter(row => !own.some(mine => mine.name === row.name)), ...own], exact: exact || ENDPOINT.test(path) };
+  }
+  function withQuery(url, query) {
+    if (!url || !query.length) return url;
+    let joined; try { joined = new UrlApi(url); } catch { return url; }
+    for (const row of query) joined.searchParams.delete(row.name);
+    for (const row of query) joined.searchParams.append(row.name, row.value);
+    joined.hash = '';
+    return joined.href;
+  }
+  // The address of one request. complete(text) is the rule of the protocol for an ordinary address. Only the conversation request
+  // uses an exact address; the others are completed from it, without the conversation endpoint at its end.
+  function address(service, complete, conversation = false) {
+    const provider = typeof service === 'string' ? { baseUrl: service } : service || {}, connection = provider.connection;
+    if (!connection) return complete(provider.baseUrl);
+    const text = trimmed(provider.baseUrl);
+    if (!connection.exact || !text) return withQuery(complete(provider.baseUrl), rows(provider));
+    return withQuery(conversation ? text : complete(text.replace(/\/+$/, '').replace(ENDPOINT, '')), rows(provider));
+  }
+  const joinQuery = (provider, url) => withQuery(url, rows(provider));   // for an address that a caller made from the one above
+  // The address without its parameters, for names, logs and keys of a cache.
+  const withoutQuery = provider => (rows(provider).length ? { ...provider, connection: { ...provider.connection, query: [] } } : provider);
+  // For people to read: the values that are secrets are not in it.
+  const shownQuery = provider => rows(provider).map(row => encodeURIComponent(row.name) + '=' + (row.plain ? encodeURIComponent(row.value) : MASK)).join('&');
+  // Every address the key of a service goes to: the conversation, speech (audioBaseUrl, else the same) and the backups.
+  function addresses(provider) {
+    const base = trimmed(provider?.baseUrl);
+    return [...new Set([base, trimmed(provider?.audioBaseUrl) || base, ...list(provider?.extraBaseUrls).map(trimmed)].filter(Boolean))].sort();
+  }
+  // The same service at one of its backup addresses.
+  const atBackup = (provider, url) => ({ ...provider, baseUrl: url,
+    ...(provider.connection ? { connection: { ...provider.connection, exact: list(provider.connection.exactBackups).includes(url) } } : {}) });
+
+  // ── Headers ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  const sentBy = new WeakMap();   // headers object -> the service it was built for (redirects, cleaning of error replies)
+  const headerOf = (headers, name) => Object.keys(headers).find(key => lower(key) === lower(name));
+  function put(headers, name, value) {
+    if (!name || name === '__proto__') return;
+    const same = headerOf(headers, name);
+    if (same !== undefined && same !== name) delete headers[same];
+    headers[name] = value;
+  }
+  // [name, value] of the key; place 'auto' is what the caller's own rule says, null = no key is sent.
+  function keyHeader(provider, auto) {
+    const key = trimmed(provider?.apiKey), place = provider?.connection?.auth || 'auto';
+    if (!key || place === 'none') return null;
+    if (place === 'auto') return auto(key);
+    return place === 'bearer' ? [['authorization', 'Bearer ' + key]] : [[place === 'header' ? provider.connection.authHeader : place, key]];
+  }
+  const bearer = key => [['authorization', 'Bearer ' + key]];
+  // fixed first, then the key, then more, then what the user wrote: names are compared without regard to case, the user's own win.
+  function headers(provider, { fixed = {}, auto = bearer, more = {} } = {}) {
+    const out = { ...fixed };
+    for (const [name, value] of keyHeader(provider, auto) || []) put(out, name, value);
+    Object.assign(out, more);
+    for (const [name, value] of Object.entries(provider?.extraHeaders || {})) put(out, name, value);
+    sentBy.set(out, provider);
+    return out;
+  }
+  // Speech, pictures and films send the user's headers first and the key behind them.
+  function headersKeyLast(provider, auto = bearer) {
+    const out = {};
+    for (const [name, value] of Object.entries(provider?.extraHeaders || {})) put(out, name, value);
+    for (const [name, value] of keyHeader(provider, auto) || []) if (name && headerOf(out, name) === undefined) out[name] = value;
+    sentBy.set(out, provider);
+    return out;
+  }
+
+  // ── Secrets ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  // The one rule: the key, every header value and every parameter value that is not marked as no secret. Header and parameter
+  // values below six characters ("1", "true") are left out: looked for in a text they would be found everywhere.
+  function secretValues(provider) {
+    const out = new Set(), add = (value, least) => { const text = trimmed(value); if (text.length >= least) out.add(text); };
+    add(provider?.apiKey, 1);
+    for (const [name, value] of Object.entries(provider?.extraHeaders || {})) {
+      if (headerIsPlain(provider, name)) continue;
+      add(value, 6);
+      add((/^(?:Bearer|Basic|Token)\s+(.+)$/i.exec(trimmed(value)) || [])[1], 6);
+    }
+    for (const row of rows(provider)) if (!row.plain) { add(row.value, 6); add(trimmed(row.value).length < 6 ? '' : encodeURIComponent(trimmed(row.value)), 6); }
+    return [...out];
+  }
+  const maskValue = value => (!value ? '' : value.length > 8 ? MASK + value.slice(-4) : MASK);
+  const masked = value => typeof value === 'string' && value.startsWith(MASK);
+  // For the page: values that are secrets are masked; the mask of an address is the caller's rule.
+  function mask(provider, shownUrl) {
+    const out = {};
+    if (provider.extraHeaders) out.extraHeaders = Object.fromEntries(Object.entries(provider.extraHeaders).map(([name, value]) => [name, headerIsPlain(provider, name) ? value : maskValue(String(value))]));
+    if (provider.connection) {
+      out.connection = { ...provider.connection };
+      if (provider.connection.exactBackups) out.connection.exactBackups = provider.connection.exactBackups.map(shownUrl);
+      if (provider.connection.query) out.connection.query = rows(provider).map(row => ({ ...row, value: row.plain ? row.value : maskValue(row.value) }));
+    }
+    return out;
+  }
+  // Masked parameter values get back what stands under the same name; what has no counterpart stays masked and is refused.
+  function restoreQuery(provider, before) {
+    const left = [...rows(before)];
+    if (!rows(provider).some(row => masked(row.value))) return provider;
+    const query = rows(provider).map(row => {
+      if (!masked(row.value)) return row;
+      const at = left.findIndex(old => old.name === row.name && maskValue(old.value) === row.value && !(row.plain === true && old.plain !== true));
+      return at < 0 ? row : { ...row, value: left.splice(at, 1)[0].value };
+    });
+    return { ...provider, connection: { ...provider.connection, query } };
+  }
+  // Fields that still carry a mask. A masked header needs the same header in the saved service, and it cannot be called "no
+  // secret" while its value is hidden: that would show it.
+  function maskedFields(provider) {
+    const hit = [];
+    if (masked(provider?.apiKey)) hit.push('apiKey');
+    for (const [name, value] of Object.entries(provider?.extraHeaders || {})) if (masked(value)) hit.push('extraHeaders.' + name);
+    for (const row of rows(provider)) if (masked(row.value)) hit.push('query.' + row.name);
+    return hit;
+  }
+  const withoutCounterpart = (provider, before) => Object.entries(provider?.extraHeaders || {}).filter(([name, value]) => masked(value)
+    && (!Object.hasOwn(before?.extraHeaders || {}, name) || headerIsPlain(provider, name) && !headerIsPlain(before, name))).map(([name]) => 'extraHeaders.' + name);
+  const place = (provider, anthropic) => { const connection = provider?.connection || {}; return JSON.stringify([connection.auth || anthropic && provider.anthropicAuth || 'auto', lower(connection.authHeader || '')]); };
+  // A saved key may only go where it went before: no new address, the same parameters, the same place (or none at all).
+  function notWidened(next, before) {
+    const known = new Set(addresses(before)), anthropic = next?.apiStyle === 'anthropic' && before?.apiStyle === 'anthropic';
+    const query = provider => JSON.stringify(rows(provider).map(row => row.name + '=' + row.value).sort());
+    return addresses(next).every(url => known.has(url)) && query(next) === query(before) && (next?.connection?.auth === 'none' || place(next, anthropic) === place(before, anthropic));
+  }
+
+  // ── config.json ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+  const spot = url => cryptoApi.createHash('sha256').update(trimmed(url).replace(/[?#].*$/, '').replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, '$1').replace(/\/+$/, '')).digest('hex').slice(0, 16);
+  function toDisk(provider) {
+    const connection = provider.connection, keep = {}, row = { at: [...new Set(addresses(provider).map(spot))] };
+    const long = Object.entries(provider.extraHeaders || {}).filter(([, value]) => value.length > OLD_CUTS.header);
+    if (String(provider.apiKey || '').length > OLD_CUTS.key) keep.key = provider.apiKey;
+    if (long.length) keep.headers = Object.fromEntries(long);
+    if (!connection && !Object.keys(keep).length) return null;
+    const exact = [...(connection?.exact ? [provider.baseUrl] : []), ...list(connection?.exactBackups)].map(spot);
+    if (exact.length) row.exact = exact;
+    for (const name of ['auth', 'authHeader', 'plainHeaders']) if (connection?.[name] !== undefined) row[name] = connection[name];
+    if (rows(provider).length) {
+      row.query = rows(provider).map(({ name, plain }) => ({ name, ...(plain ? { plain } : {}) }));
+      keep.query = rows(provider).map(({ value }) => value);
+    }
+    if (Object.keys(keep).length) row.keep = keep;
+    return row;
+  }
+  function fromDisk(provider, row) {
+    if (!object(row) || !object(provider)) return provider;
+    const marks = Array.isArray(row.plainHeaders) ? { plainHeaders: row.plainHeaders } : {};
+    if (!addresses(provider).every(url => list(row.at).includes(spot(url)))) return { ...provider, connection: marks };
+    const keep = object(row.keep) ? row.keep : {}, is = url => list(row.exact).includes(spot(url)), out = { ...provider };
+    if (typeof keep.key === 'string' && provider.apiKey === keep.key.slice(0, OLD_CUTS.key)) out.apiKey = keep.key;
+    if (object(keep.headers) && object(provider.extraHeaders)) out.extraHeaders = Object.fromEntries(Object.entries(provider.extraHeaders).map(([name, value]) => [name,
+      typeof keep.headers[name] === 'string' && value === keep.headers[name].slice(0, OLD_CUTS.header) ? keep.headers[name] : value]));
+    out.connection = { ...marks, exact: is(provider.baseUrl), exactBackups: list(provider.extraBaseUrls).filter(is), auth: row.auth, authHeader: row.authHeader,
+      query: list(row.query).map((item, i) => ({ ...item, value: list(keep.query)[i] ?? '' })) };
+    return out;
+  }
+  // The services of a configuration as the program uses them. What came from memory or from the page carries its connection itself.
+  function join(config) {
+    const saved = object(config.providerConnections) ? config.providerConnections : {};
+    delete config.providerConnections;
+    return list(config.providers).map(provider => (object(provider) && !Object.hasOwn(provider, 'connection') && Object.hasOwn(saved, provider.id) ? fromDisk(provider, saved[provider.id]) : provider));
+  }
+  // The services as config.json holds them, and beside them the rows. A service that is gone takes its row along.
+  function split(config) {
+    if (!Array.isArray(config.providers)) return config;
+    const held = config.providers.map(provider => [String(provider.id), toDisk(provider)]).filter(([, row]) => row);
+    config.providers = config.providers.map(({ connection, ...provider }) => provider);
+    if (held.length) config.providerConnections = Object.fromEntries(held);
+    return config;
+  }
+
+  return Object.freeze({ LIMITS, KEY_PLACES, MASK, joinedAsBefore, clean, takeOver, address, joinQuery, withoutQuery, shownQuery, addresses, atBackup,
+    headers, headersKeyLast, serviceOf: sent => sentBy.get(sent), headerIsPlain, secretValues, mask, maskValue, restoreQuery, maskedFields, withoutCounterpart, notWidened, join, split });
+})(require('node:url'), require('node:crypto'));
+
+// What cannot be sent as it was written is refused with a code and the number of the line, never dropped or cut in silence. Only
+// what changed against the saved service is looked at: a service that was saved before keeps working and can be saved again.
+const ProviderConnectionCheck = (({ LIMITS, addresses, joinedAsBefore }) => {
+  const NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/, VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;   // what HTTP allows in a header
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const bytes = value => Buffer.byteLength(JSON.stringify(value));
+  const nameProblem = name => (!name.trim() ? 'name_empty' : !NAME.test(name.trim()) ? 'name_characters' : name.trim().length > LIMITS.name ? 'name_too_long' : '');
+  const valueProblem = value => (value.length > LIMITS.value ? 'value_too_long' : !VALUE.test(value) ? 'value_characters' : '');
+  function problems(provider, before) {
+    const out = [], say = (field, code, line) => { if (code) out.push({ field, code, ...(line ? { line } : {}) }); };
+    const key = String(provider?.apiKey || '').trim(), connection = provider?.connection || {}, was = before?.connection || {};
+    if (provider?.apiKey !== before?.apiKey) say('apiKey', key.length > LIMITS.value ? 'key_too_long' : valueProblem(key) && 'key_characters');
+    const known = new Set(addresses(before));
+    for (const [field, urls] of [['baseUrl', [provider?.baseUrl]], ['audioBaseUrl', [provider?.audioBaseUrl]], ['extraBaseUrls', provider?.extraBaseUrls || []]]) {
+      urls.forEach((url, i) => {
+        const given = String(url || '').trim(); if (!given || known.has(given)) return;
+        const line = field === 'extraBaseUrls' ? i + 1 : 0;
+        say(field, given.length > LIMITS.address ? 'address_too_long' : field !== 'baseUrl' && given.includes('?') && !joinedAsBefore(given) ? 'address_parameters' : '', line);
+      });
+    }
+    const headers = Object.entries(provider?.extraHeaders || {});
+    if (!same(provider?.extraHeaders || {}, before?.extraHeaders || {})) {
+      headers.forEach(([name, value], i) => {
+        const twice = headers.slice(0, i).some(([other]) => other.trim().toLowerCase() === name.trim().toLowerCase());
+        say('extraHeaders', nameProblem(name) || (twice ? 'name_twice' : valueProblem(String(value))), i + 1);
+      });
+      say('extraHeaders', headers.length > LIMITS.rows ? 'too_many' : bytes(headers) > LIMITS.bytes ? 'too_large' : '');
+    }
+    const query = connection.query || [];
+    if (!same(query, was.query || [])) {
+      query.forEach((row, i) => say('query', !String(row?.name || '').trim() ? 'name_empty' : row.name.length > LIMITS.name ? 'name_too_long' : String(row.value || '').length > LIMITS.value ? 'value_too_long' : '', i + 1));
+      say('query', query.length > LIMITS.rows ? 'too_many' : bytes(query) > LIMITS.bytes ? 'too_large' : '');
+    }
+    if (connection.auth === 'header' && !same([connection.auth, connection.authHeader], [was.auth, was.authHeader])) say('authHeader', nameProblem(String(connection.authHeader || '')));
+    return out;
+  }
+  const FIELDS = Object.freeze({ apiKey: '密钥', baseUrl: '地址', audioBaseUrl: '语音转写地址', extraBaseUrls: '备用地址', extraHeaders: '请求头', query: '网址参数', authHeader: '放密钥的请求头' });
+  const SENTENCES = Object.freeze({
+    key_too_long: '超过 ' + LIMITS.value + ' 个字，没有保存', key_characters: '里有网络请求不允许的字（例如中文或换行）',
+    name_empty: '没有写名称', name_characters: '的名称里有不允许的字：名称只能用英文字母、数字和 - _ . 这类符号，冒号后面的内容写在“值”里', name_too_long: '的名称超过 ' + LIMITS.name + ' 个字',
+    name_twice: '的名称和上面某一行相同（不分大小写）', value_characters: '的值里有网络请求不允许的字（例如中文或换行）', value_too_long: '的值超过 ' + LIMITS.value + ' 个字，没有保存',
+    too_many: '最多 ' + LIMITS.rows + ' 行', too_large: '加起来太长', address_too_long: '超过 ' + LIMITS.address + ' 个字', address_parameters: '里不能带自己的参数：它和主地址用同一套网址参数',
+  });
+  const sentence = ({ field, code, line }) => FIELDS[field] + (line ? '第 ' + line + ' 行' : '') + (SENTENCES[code] || code) + '。';
+  return Object.freeze({ problems, sentence });
+})(ProviderConnection);
+
+// 13bv (loaded last) hangs its routes here: handleApiRoutes(req, res, pathname). computerProxy(url) tells the proxy that this
+// computer is set to use for an address, '' = none; without it only the environment variables count.
+const ProviderCheckHooks = {};
+
 // 浏览器目标的合法模式(normalizeConfig 清洗与 mcp_configure set-browser 的入口校验共用一份,别再各抄一个数组)。
 const BROWSER_AUTOMATION_MODES = ['system', 'managed', 'custom', 'cdp', 'bundled'];
 
@@ -4918,7 +5214,7 @@ function defaultConfig() {
                                    // (ANTHROPIC_API_KEY, Anthropic official) — see buildClaudeCliEnv
     // --- v0.5: multi-provider engine (native OpenAI-compatible: DeepSeek / DashScope / local vLLM/Ollama) ---
     activeProvider: '',           // '' | 'claude-cli' -> Anthropic via the claude CLI (default). Else a providers[].id -> native engine.
-    providers: [],                // [{ id,label,type:'openai-compat',baseUrl,apiKey,model,models,reasoning,systemPrompt,temperature,extraHeaders }]
+    providers: [],                // [{ id,label,type:'openai-compat',baseUrl,apiKey,model,models,reasoning,systemPrompt,temperature,extraHeaders,connection }]
     // 114a(45 号文 §7): 语音识别(ASR)端点选择 —— provider id + 模型 id。两值皆非空才算「已配置」
     // (26 号文冻结边界:未配置=麦克风不可见)。纯增量 + normalizeConfig 消毒形状,CONFIG_SCHEMA 故意
     // 不 bump(45 号文 §6.1 对 26 号文的显式改判:无旧值要改写,读回空串即「未配置」)。
@@ -5518,7 +5814,7 @@ function persistableConfig(config, base) {
     out.workDataEncryptionV1 = WorkDataRootHooks.mode(config.workDataEncryptionV1);
   out.configSchema = CONFIG_SCHEMA;
   out.version = VERSION;
-  return out;
+  return ProviderConnection.split(out);
 }
 function finalizeConfigExplicitKeys(config, explicit) {
   config.configExplicitKeysV1 = [...explicit]
@@ -5813,7 +6109,7 @@ function normalizeConfig(raw, opts = {}) {
   if (Object.prototype.hasOwnProperty.call(config, 'killPortOnStart')) delete config.killPortOnStart;
   // v0.5: providers (native OpenAI-compatible engines). Sanitize each, drop malformed, dedupe by id, cap count.
   {
-    const rawArr = Array.isArray(config.providers) ? config.providers : [];
+    const rawArr = ProviderConnection.join(config);   // providers[].connection from the row beside it (01w)
     const seen = new Set();
     const clean = [];
     for (const p of rawArr) {
@@ -9477,6 +9773,11 @@ const CredentialVault = ((cryptoApi) => {
       visit(['providers', i, 'extraHeaders'], provider.extraHeaders, binding, 'value');
       for (const name of ['baseUrl', 'audioBaseUrl']) visit(['providers', i, name], provider[name], binding, 'url');
       visit(['providers', i, 'extraBaseUrls'], provider.extraBaseUrls, binding, 'urls');
+      visit(['providers', i, 'connection'], provider.connection, binding, 'value');   // in memory only; config.json holds the rows below
+    }
+    // 01w: parameter values and long keys or headers beside providers[], by service id. The row names the addresses it is for.
+    for (const [service, row] of Object.entries(object(config.providerConnections) ? config.providerConnections : {})) {
+      if (object(row)) visit(['providerConnections', service, 'keep'], row.keep, ['provider-connection', service, row.at || []], 'value');
     }
     visit(['privacyRulesV1'], config.privacyRulesV1, ['privacy-rules-v1'], 'value');
     visit(['modelsApiKey'], config.modelsApiKey, ['claude', config.modelsApiBase || ''], 'value');
@@ -24308,9 +24609,9 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
     const proxy = String(config.networkProxyUrl || '');   // may be typed without a scheme
     if (proxy) urlSecrets(proxy.includes('://') ? proxy : 'http://' + proxy);
     for (const provider of config.providers || []) {
-      add(provider.apiKey);
-      for (const value of [provider.baseUrl, provider.audioBaseUrl, ...(provider.extraBaseUrls || [])]) urlSecrets(value);
-      for (const [name, value] of Object.entries(provider.extraHeaders || {})) configuredField(name, value);
+      // The key and every header and parameter value that is not marked as no secret: one rule for all (01w).
+      ProviderConnection.secretValues(provider).forEach(add);
+      for (const value of [provider.baseUrl, provider.audioBaseUrl, ...(provider.extraBaseUrls || []), ...Object.values(provider.extraHeaders || {})]) urlSecrets(value);
     }
     for (const server of config.externalMcpServers || []) {
       urlSecrets(server.url);
@@ -29958,7 +30259,7 @@ function mcpSseMessageAddress(raw, own) {
   throw new Error(`mcp sse: 服务让消息发到 ${said},连接器的地址却是 ${own.origin},所以没有发送。两边的协议、主机和端口要一致:把连接器的地址改成服务报出的那个,或者让服务(或它前面的代理)报出你填的那个 / the service wants the messages at ${said}, on another origin than the connector (${own.origin}), so nothing was sent. Scheme, host and port must be the same: enter the connector with the address that the service names, or let the service, or the proxy in front of it, name the address you entered`);
 }
 
-// Settings 「网络」: filled by 11h, which is loaded later and stays outside the dependency ring (apply, support, explainTest, agentFor).
+// Settings 「网络」: filled by 11h, which is loaded later and stays outside the dependency ring (apply, support, agentFor).
 const OutboundNetworkHooks = {};
 // ===================================================================================================
 // 49c — zero-dependency remote MCP client (03 §4.2). Two transports:
@@ -33670,20 +33971,72 @@ function providerResponsesBase(baseUrl) {
 function providerApiBase(baseUrl, responses) {
   return responses ? providerResponsesBase(baseUrl) : providerBaseWithV1(baseUrl);
 }
-// 补全端点的完整 URL:base 为空 → ''(调用方据此报「provider base URL is not set」)。
-function providerCompletionUrl(baseUrl, responses) {
-  const base = providerApiBase(baseUrl, responses);
-  return base ? base + (responses ? '/responses' : '/chat/completions') : '';
+// 以上三个只认一段地址文字(怎么补全)。真正要请求的地址由整家服务决定(01w):照写的地址、网址参数都在那里,所以下面的
+// 函数收整个服务商对象;给一段文字 = 一家什么都没另设的服务。
+// 补全端点的完整 URL:没有地址 → ''(调用方据此报「provider base URL is not set」)。
+function providerCompletionUrl(service, responses) {
+  return ProviderConnection.address(service, address => {
+    const base = providerApiBase(address, responses);
+    return base ? base + (responses ? '/responses' : '/chat/completions') : '';
+  }, true);
 }
-// 出站请求头:content-type、再 Bearer(apiKey 去空白;空 key = keyOptional 端点,不带 authorization)、
-// 最后自定义头(providers[].extraHeaders)整份覆盖 —— 自定义头里写了 authorization 就以它为准。键序即插入序。
-// (语音转写 05 transcribeAudioViaProvider 是 multipart、头序与 key 口径都不同,不走这里。)
+// 同一家服务的另一个端点({v1} 之后的 path;'' = 只要那一级,不带参数):模型清单、语音、图片。「照这个地址」只管对话,不管它们。
+function providerServiceUrl(service, path) {
+  return ProviderConnection.address(path ? service : ProviderConnection.withoutQuery(service), address => {
+    const base = providerBaseWithV1(address);
+    return base && base + path;
+  });
+}
+// 显示、日志与粘住键用的 base:不带参数;照写的地址就是它自己。
+function providerShownBase(service, responses) {
+  return ProviderConnection.address(ProviderConnection.withoutQuery(service), address => providerApiBase(address, responses), true);
+}
+// 出站请求头:content-type、再密钥(缺省 Bearer;apiKey 去空白;空 key = keyOptional 端点,不带)、最后自定义头
+// (providers[].extraHeaders)—— 名字不分大小写,用户写的为准。键序即插入序。
+// (语音转写 05 transcribeAudioViaProvider 是 multipart、头序不同,走 01w headersKeyLast。)
 function providerRequestHeaders(provider) {
-  const headers = { 'content-type': 'application/json' };
-  const key = String((provider && provider.apiKey) || '').trim();
-  if (key) headers['authorization'] = 'Bearer ' + key;
-  if (provider && provider.extraHeaders) Object.assign(headers, provider.extraHeaders);
-  return headers;
+  return ProviderConnection.headers(provider, { fixed: { 'content-type': 'application/json' } });
+}
+// Requests of a service stay with the address that was entered. Inside the same origin a redirect is followed as fetch follows
+// it; to another scheme, host or port it stops with provider.redirected and names the target, so that a person can enter that
+// address. A request that carries nothing of the user's (no key, no header or parameter of his) goes the way it always did.
+const PROVIDER_PLAIN_HEADERS = new Set(['content-type', 'content-length', 'accept', 'anthropic-version', 'anthropic-beta', 'x-ruyi-hyperlink']);
+function providerCarriesOwn(url, headers) {
+  const names = typeof headers?.keys === 'function' ? [...headers.keys()] : Object.keys(headers || {});
+  return String(url).includes('?') || names.some(name => !PROVIDER_PLAIN_HEADERS.has(name.toLowerCase()));
+}
+function providerRedirected(status, next) {
+  const target = next.protocol + '//' + next.host;
+  return Object.assign(new Error('HTTP ' + status + ': provider.redirected: the service answered with another address (' + target + '). Requests stay with the address that was entered; if the other one is right, enter it.'),
+    { code: 'provider.redirected', target, status });
+}
+async function providerFetch(url, init) {
+  if (init.redirect || !providerCarriesOwn(url, init.headers)) return fetch(url, init);
+  let target = url, request = { ...init, redirect: 'manual' };
+  for (let hop = 0; ; hop++) {
+    const response = await fetch(target, request), status = response?.status;
+    const location = [301, 302, 303, 307, 308].includes(status) && response.headers?.get?.('location');
+    if (!location) return response;
+    await response.body?.cancel?.();
+    const { URL: HopUrl } = require('node:url'), from = new HopUrl(String(target)); let next; try { next = new HopUrl(location, from); } catch { next = from; }
+    if (next.origin !== from.origin || next.protocol !== from.protocol || hop >= 5) throw providerRedirected(status, next);
+    if (status === 303 || status < 303 && request.method === 'POST') {   // what fetch does: these become a GET without a body
+      const { body, ...rest } = request;
+      const kept = typeof rest.headers?.entries === 'function' ? [...rest.headers.entries()] : Object.entries(rest.headers || {});
+      request = { ...rest, method: 'GET', headers: Object.fromEntries(kept.filter(([name]) => !/^content-/i.test(name))) };
+    }
+    target = next.href;
+  }
+}
+// An error reply may repeat what was sent. The key, the header and parameter values of the service leave it here, before any
+// caller shows, keeps or logs it.
+async function providerCleanReply(response, headers) {
+  const service = response && response.ok === false && typeof response.text === 'function' && ProviderConnection.serviceOf(headers);
+  if (!service || !ProviderConnection.secretValues(service).length) return response;
+  let said = ''; try { said = providerScrubSecrets(await response.text(), service); } catch { /* the callers treat an unreadable reply as empty */ }
+  const { status, statusText = '' } = response;
+  try { return new Response(said || null, { status, statusText, headers: response.headers }); }
+  catch { return { ok: false, status, statusText, headers: response.headers, body: null, text: async () => said, json: async () => JSON.parse(said), clone() { return this; } }; }
 }
 // 有的端点／代理不理 stream:false 照样回 SSE:把 data: 行里的 delta 拼起来当一份非流式回体,别白白当成空。
 function providerSseAsCompletion(raw) {
@@ -33728,10 +34081,10 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
       if (assertRequest) assertRequest();
       // Media authority is bound to this exact URL. A redirect would submit the
       // same prepared bytes to a different recipient outside the final fence.
-      const response = await fetch(url, { method: 'POST', headers, body: encoded, signal,
+      const response = await providerFetch(url, { method: 'POST', headers, body: encoded, signal,
         ...(nativeMedia || media && media.body !== prepared ? { redirect: 'error' } : {}) });
       if (media?.complete) media.complete(response?.ok === true);
-      return response;
+      return await providerCleanReply(response, headers);
     } catch (error) { if (media?.complete) media.complete(false); throw error; }
     } finally { if (media) media.release(); }
   };
@@ -33746,7 +34099,7 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
 // recipient the gate accepts for exactly this address, and then over that recipient's own direct connection. A form is
 // turned into bytes first, so nothing is awaited between the check and the send.
 async function sendRecording(url, providerId, init) {
-  if (typeof PrivacyGateway === 'undefined') return fetch(url, init);
+  if (typeof PrivacyGateway === 'undefined') return providerFetch(url, init);
   let direct = init;
   if (PrivacyGateway.protectedNow() && init.body instanceof FormData) {
     const form = new Response(init.body);
@@ -33756,13 +34109,14 @@ async function sendRecording(url, providerId, init) {
   init.signal?.throwIfAborted();
   if (local) return local.send(direct);
   PrivacyGateway.assertAnswering(url, providerId);
-  return fetch(url, init);
+  return providerFetch(url, init);
 }
 // Hosted video belongs to the exact Responses endpoint that receives its reference.
 // Expiry also bounds retention if the process stops before DELETE or loses the upload receipt.
 async function providerUploadVideo({ chatUrl, headers, signal, assertRequest }, blob, extension) {
   const { URL: FileUrl } = require('node:url');
   const url = new FileUrl('files', chatUrl);
+  if (!chatUrl.includes('#')) url.search = new FileUrl(chatUrl).search;   // the parameters of the service belong to every request
   const fileHeaders = new Headers(headers);
   fileHeaders.delete('content-type');
   fileHeaders.delete('content-length');
@@ -33797,7 +34151,8 @@ async function providerUploadVideo({ chatUrl, headers, signal, assertRequest }, 
     return { failure: timeout.aborted ? 'files_timeout' : 'files_transport_error' };
   }
   return { fileId, async release() {
-    const res = await fetch(new FileUrl('files/' + fileId, url), { method: 'DELETE', headers: fileHeaders,
+    const own = new FileUrl('files/' + fileId, url); own.search = url.search;
+    const res = await fetch(own, { method: 'DELETE', headers: fileHeaders,
       redirect: 'error', signal: AbortSignal.timeout(5000) });
     await res.body?.cancel();
     if (!res.ok && res.status !== 404) throw Error('Video cleanup failed');
@@ -33864,7 +34219,7 @@ function providerOutOfCredit(httpError) {
   if (/insufficient[_ -]?(?:quota|balance|credits?|funds)|credit balance is too low|\barrearage\b|overdue[_ -]?(?:balance|payment)|account[_ ]?overdue|余额不足|余额已用完|欠费/i.test(said)) return true;
   return /exceeded your current quota|\bbilling\b/i.test(said) && /^\s*HTTP 429\b/.test(said) && !/retry[_ ]?(?:delay|after|in\b)|per[_ ]?(?:minute|day)|RESOURCE_EXHAUSTED/i.test(said);
 }
-// 把【本次请求带出去的凭据】(provider.apiKey 与 extraHeaders 的各个值)在文本里按字面抹掉。redact() 的模式表认的是常见形态
+// 把【本次请求带出去的凭据】(密钥,没标「不是密码」的请求头与网址参数的值;01w secretValues)在文本里按字面抹掉。redact() 的模式表认的是常见形态
 // (sk- / Bearer / 「key: 值」标签…),服务商把 key 回显成别的形态(zk9.xxx、前面是「key=」而不是标签)时它抹不掉 —— 「测试连接」把
 // 服务商报文的前 300 字原样回给界面,所以先按字面抹、再过 redact()。短于 6 个字符的值不抹(免得把「k」「1」之类处处替换);
 // 「Bearer xxx」「Basic xxx」形的头值连同它去掉前缀后的部分一起抹;JSON 转义形(含引号 / 反斜杠的 key)同样抹。
@@ -33872,17 +34227,11 @@ function providerScrubSecrets(source, provider) {   // 形参不叫 text:裸 tex
   let s = String(source == null ? '' : source);
   if (!provider || typeof provider !== 'object') return s;
   const secrets = new Set();
-  const add = value => {
-    const v = String(value == null ? '' : value).trim();
-    if (v.length < 6) return;
-    secrets.add(v);
-    const escaped = JSON.stringify(v).slice(1, -1);
-    if (escaped !== v) secrets.add(escaped);
-    const m = /^(?:bearer|basic|token)\s+(.+)$/i.exec(v);
-    if (m && m[1].trim().length >= 6) secrets.add(m[1].trim());
-  };
-  add(provider.apiKey);
-  if (provider.extraHeaders && typeof provider.extraHeaders === 'object') for (const value of Object.values(provider.extraHeaders)) add(value);
+  for (const value of ProviderConnection.secretValues(provider)) {
+    if (value.length < 6) continue;
+    secrets.add(value);
+    secrets.add(JSON.stringify(value).slice(1, -1));
+  }
   for (const secret of [...secrets].sort((a, b) => b.length - a.length)) s = s.split(secret).join('«redacted»');
   return s;
 }
@@ -34379,15 +34728,11 @@ function anthropicBaseUrl(baseUrl) {
 function anthropicApiBase(baseUrl) {
   return providerBaseWithV1(anthropicBaseUrl(baseUrl));
 }
-function anthropicMessagesUrl(baseUrl) {
-  const base = anthropicApiBase(baseUrl);
-  return base ? base + '/messages' : '';
-}
-function anthropicModelsUrl(baseUrl) {
-  const base = anthropicApiBase(baseUrl);
-  return base ? base + '/models' : '';
-}
-// 学到的上限的键。endpoint 可以是 Base URL(编码一侧手里有 provider.baseUrl),也可以是本次请求的完整端点(重打一侧手里有 chatUrl):
+const anthropicEndpoint = path => address => { const base = anthropicApiBase(address); return base ? base + path : ''; };
+function anthropicMessagesUrl(service) { return ProviderConnection.address(service, anthropicEndpoint('/messages'), true); }
+function anthropicModelsUrl(service) { return ProviderConnection.address(service, anthropicEndpoint('/models')); }
+function anthropicShownBase(service) { return ProviderConnection.address(ProviderConnection.withoutQuery(service), anthropicApiBase, true); }
+// 学到的上限的键。endpoint 是本次请求的完整端点(编码一侧由整家服务算出来,重打一侧手里有 chatUrl),给 Base URL 也认:
 // 两者都过 anthropicApiBase,于是「…/anthropic」「…/anthropic/」「…/anthropic/v1/messages」是同一个键;主机名大小写不分。缺省端点 = ''。
 function anthropicLearnedCapKey(endpoint, model) {
   return anthropicApiBase(endpoint).toLowerCase() + '\n' + String(model || '');
@@ -34432,19 +34777,12 @@ function anthropicOfficialFeatures(provider, model) {
   };
 }
 function anthropicRequestHeaders(provider, opts) {
-  const headers = { 'content-type': 'application/json', 'anthropic-version': ANTHROPIC_API_VERSION };
-  const key = String((provider && provider.apiKey) || '').trim();
-  if (key) {
-    const mode = normalizeAnthropicAuth(provider && provider.anthropicAuth);
-    const official = anthropicOfficialHost(provider && provider.baseUrl);
-    if (mode !== 'bearer') headers['x-api-key'] = key;
-    if (mode === 'bearer' || (!mode && !official)) headers['authorization'] = 'Bearer ' + key;
-  }
+  const mode = normalizeAnthropicAuth(provider && provider.anthropicAuth), official = anthropicOfficialHost(provider && provider.baseUrl);
+  const auto = key => [...(mode !== 'bearer' ? [['x-api-key', key]] : []), ...(mode === 'bearer' || (!mode && !official) ? [['authorization', 'Bearer ' + key]] : [])];
   const features = anthropicOfficialFeatures(provider, opts && opts.model);
   const betas = [features.thinkingBinding ? ANTHROPIC_BETA_THINKING_BINDING : '', features.fallbacks ? ANTHROPIC_BETA_FALLBACK : ''].filter(Boolean);
-  if (betas.length) headers['anthropic-beta'] = betas.join(',');
-  if (provider && provider.extraHeaders) Object.assign(headers, provider.extraHeaders);
-  return headers;
+  return ProviderConnection.headers(provider, { fixed: { 'content-type': 'application/json', 'anthropic-version': ANTHROPIC_API_VERSION }, auto,
+    more: betas.length ? { 'anthropic-beta': betas.join(',') } : {} });
 }
 // 思考配置。display:'summarized' 让界面拿得到可读的推理摘要 —— Opus 5.5 / Sonnet 5.5 把工具调用之间的进度说明也放进思考块,
 // 缺省 display:'omitted' 时界面会在整个长回合里一声不吭。官方主机再带 block_binding:drop_block(前缀对不上的思考块由 API 丢掉,
@@ -34459,7 +34797,7 @@ function anthropicClassicThinking(maxTokens, effort) {
   return budget >= ANTHROPIC_THINKING_BUDGET_MIN ? { type: 'enabled', budget_tokens: budget } : null;
 }
 function anthropicThinkingFor(provider, model, maxTokens) {
-  if (anthropicLearnedNoThinking.has(anthropicLearnedCapKey(provider && provider.baseUrl, model))) return null;
+  if (anthropicLearnedNoThinking.has(anthropicLearnedCapKey(anthropicMessagesUrl(provider), model))) return null;
   const mode = normalizeAnthropicThinking(provider && provider.anthropicThinking);
   const traits = anthropicModelTraits(model);
   // 网关上的 DeepSeek / Kimi 等缺省就会思考:什么都不发等于没关(实测「关」与「缺省」思考量一样)。不认的端点由 retryOn400 去掉并记住。
@@ -34629,7 +34967,7 @@ function anthropicMessagesFromHistory(history, model, hasTools, cacheUserPrefix,
 // foldSystem 在这里没有区别:后插的 system 规则总是以 <system-reminder> 留在对话里(Messages 没有多 system 通道,但丢掉不行)。
 // hasTools:这一发会不会带 tools(调用方随后 applyTools)。不是 true 时工具块改写成文字(见 anthropicAssistantBlocks),也不回放思考块。
 function anthropicMaxTokensFor(provider, model, wanted) {
-  const cap = anthropicLearnedMaxTokens.get(anthropicLearnedCapKey(provider && provider.baseUrl, model));
+  const cap = anthropicLearnedMaxTokens.get(anthropicLearnedCapKey(anthropicMessagesUrl(provider), model));
   return cap && cap < wanted ? cap : wanted;
 }
 // 从 400 报文里读出网关允许的 max_tokens 上限:「valid range … is [1, 8192]」/「max_tokens: 64000 > 32000」/「less than or equal to 8192」。
@@ -35074,9 +35412,9 @@ function anthropicRetryBodyOn400(body, errText, ctx) {
 // 表项成员(每项冻结;函数成员一律是函数,不用 null 表示「没有这一步」):
 //   id                         协议值(= provider.apiStyle,经 normalizeProviderApiStyle 归一)
 //   serverWebSearch            能否把本地 web_search 映射成服务端工具(provider.serverWebSearch 只对它为 true 的协议生效)
-//   endpointBase(baseUrl)      显示 / failover 粘住键用的 base
-//   completionUrl(baseUrl)     补全端点;base 没配 → ''(调用方据此报「provider base URL is not set」)
-//   modelsUrl(baseUrl)         模型清单端点;base 没配 → ''
+//   endpointBase(service)      显示 / failover 粘住键用的 base(不带网址参数)
+//   completionUrl(service)     补全端点;没有地址 → ''(调用方据此报「provider base URL is not set」)
+//   modelsUrl(service)         模型清单端点;没有地址 → ''。三个都收整个服务商对象:照写的地址与参数住在 01w,只给地址文字会丢掉它们
 //   requestHeaders(provider, { model })            出站请求头(anthropic 按模型带 beta 头;另两种协议不看 model)
 //   encodeMessages({ model, messages, stream, instructions, serverItems, foldSystem })
 //                              基础请求体。messages 是 chat 形历史,首条是 system;instructions 缺省取首条 system 的正文,
@@ -35253,10 +35591,7 @@ function responsesHistoryWithCompleteToolPairs(history) {
 
 // ── 协议无关的小件 ─────────────────────────────────────────────────────────────────────────────────────
 // 模型清单:两种 OpenAI 协议都在 {v1}/models(Responses 的补全端点不加 /v1,清单端点照旧加)。
-function providerWireModelsUrl(baseUrl) {
-  const base = providerBaseWithV1(baseUrl);
-  return base ? base + '/models' : '';
-}
+function providerWireModelsUrl(service) { return providerServiceUrl(service, '/models'); }
 // 服务商侧响应 id(21-E0 辅助关联;请求侧 modelCallId 为主键,无 id 的端点保持空串)。
 function providerWireResponseIdOf(evt) {
   if (evt && evt.response && typeof evt.response.id === 'string' && evt.response.id) return evt.response.id;
@@ -36200,8 +36535,8 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     thinkingBoundToPrefix: () => false,
     id: 'chat', displayLabel: 'Chat Completions',
     serverWebSearch: false,
-    endpointBase: baseUrl => providerApiBase(baseUrl, false),
-    completionUrl: baseUrl => providerCompletionUrl(baseUrl, false),
+    endpointBase: service => providerShownBase(service, false),
+    completionUrl: service => providerCompletionUrl(service, false),
     modelsUrl: providerWireModelsUrl,
     requestHeaders: provider => providerRequestHeaders(provider),
     encodeMessages: ({ model, messages, stream, cacheEndpoint, cacheScope }) => {
@@ -36226,7 +36561,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     // flash 系模型缺省思考,400 token 的预算会被隐藏推理吃光、正文为空(52 号文 §3 实测),所以显式关思考;端点不认这两个字段回 400 时
     // 调用方以 plain:true 去掉重打一次。temperature:0 求稳;这个端点 + 模型已从 400 学到拒收采样参数(推理模型)就不带(见 retryWithoutSampling)。
     encodeQuick: ({ model, messages, plain, provider }) => ({ model, messages, stream: false,
-      ...(samplingRejected(providerCompletionUrl(provider && provider.baseUrl, false), model) ? {} : { temperature: 0 }),
+      ...(samplingRejected(providerCompletionUrl(provider, false), model) ? {} : { temperature: 0 }),
       max_tokens: 400, ...(plain ? {} : { thinking: { type: 'disabled' }, enable_thinking: false }) }),
     decodeCompletion: decodeChatCompletion,
     createStreamDecoder: createChatStreamDecoder,
@@ -36242,8 +36577,8 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     id: 'responses', displayLabel: 'Responses API',
     serverWebSearch: true,
     // 对抗轮(open-risk):responses 走原样 baseUrl + /responses(不加 /v1,与官方 SDK 示例一致),见 04h providerResponsesBase。
-    endpointBase: baseUrl => providerApiBase(baseUrl, true),
-    completionUrl: baseUrl => providerCompletionUrl(baseUrl, true),
+    endpointBase: service => providerShownBase(service, true),
+    completionUrl: service => providerCompletionUrl(service, true),
     modelsUrl: providerWireModelsUrl,
     requestHeaders: provider => providerRequestHeaders(provider),
     encodeMessages: ({ model, messages, stream, instructions, serverItems, foldSystem, cacheEndpoint, cacheUserPrefix, cacheScope, cacheUserOffset }) => openAiPromptHints({
@@ -36285,7 +36620,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     id: 'anthropic', displayLabel: 'Anthropic Messages',
     preferVolatileTail: model => anthropicModelTraits(model).claude,
     serverWebSearch: false, // 批 3 映射 web_search_20260209
-    endpointBase: anthropicApiBase,
+    endpointBase: anthropicShownBase,
     completionUrl: anthropicMessagesUrl,
     modelsUrl: anthropicModelsUrl,
     requestHeaders: anthropicRequestHeaders,
@@ -49077,7 +49412,7 @@ function sanitizeProvider(raw) {
   const extraHeaders = {};
   if (raw.extraHeaders && typeof raw.extraHeaders === 'object') {
     for (const [k, v] of Object.entries(raw.extraHeaders)) {
-      if (typeof k === 'string' && typeof v === 'string') extraHeaders[k.slice(0, 80)] = configSecretValueOrCleared(v.slice(0, 2048));
+      if (typeof k === 'string' && typeof v === 'string') extraHeaders[k] = configSecretValueOrCleared(v);   // never cut: what is too long is refused when it is saved (providerConnectionProblems)
     }
   }
   let temperature = '';
@@ -49116,6 +49451,7 @@ function sanitizeProvider(raw) {
   // 凭空发明一道 provider 级 URL 准入(那是独立安全决定,两条出网面要收一起收,已记 107 未完成项)。
   // localCommand 本波【不加】—— 唯一消费方 114d 已后置 128+,持久字段不养闲人(35 号文 §2 退出门)。
   const audioBaseUrl = configUrlOrCleared(str(raw.audioBaseUrl, 400).trim());   // 107-S2
+  const connection = ProviderConnection.clean(raw.connection, { headers: extraHeaders, backups: extraBaseUrls, baseUrl: mainBase, realValue: configSecretValueOrCleared });
   // 107-A1(46 号文 §5 A1,45 号文 §9.6.3 实测):asrProtocol —— 这家 provider 的转写【协议】。
   //   'transcriptions'(缺省)= 今天的 OpenAI/Whisper 形 multipart POST {base}/audio/transcriptions;
   //   'chat-audio'        = MiMo/百炼官方文档形 POST {base}/chat/completions + input_audio data URI。
@@ -49138,7 +49474,7 @@ function sanitizeProvider(raw) {
     extraBaseUrls, // v1.0-S6 (B): failover 备用端点 (≤3, cleansed)
     ...(audioBaseUrl ? { audioBaseUrl } : {}), // 114a: 可选 ASR 端点(空不落字段,存量 config 零漂移)
     ...(asrProtocol ? { asrProtocol } : {}), // 107-A1: 可选 ASR 协议(空不落字段,同上)
-    apiKey: configSecretValueOrCleared(str(raw.apiKey, 400)),   // 107-S2 最后一道闸:掩码永不落盘
+    apiKey: configSecretValueOrCleared(typeof raw.apiKey === 'string' ? raw.apiKey : ''),   // 107-S2 最后一道闸:掩码永不落盘
     model: str(raw.model, 120).trim(),
     models,
     ...(hiddenModels.length ? { hiddenModels } : {}),
@@ -49171,6 +49507,7 @@ function sanitizeProvider(raw) {
     contextWindow, // v0.8-S5
     ...(pricing ? { pricing } : {}), // v1.4-OSS: optional cost pricing (omitted when unset -> no config churn)
     extraHeaders,
+    ...(connection ? { connection } : {}),   // 01w: address as it is, parameters, place of the key, marks; config.json holds it beside providers[]
   };
 }
 
@@ -49187,19 +49524,8 @@ function maskKey(key) {
   const k = typeof key === 'string' ? key : '';
   return k.length > 0 ? (KEY_MASK_PREFIX + k.slice(-4)) : '';
 }
-// 自定义请求头(providers[].extraHeaders)可能携带认证令牌(Authorization / X-API-Key / token / cookie …)。
-// 与 apiKey 同款掩码:下发给浏览器时把敏感头的值替换为 ••••<末4>,保存时若值未被改动(仍是掩码)则从磁盘配置还原。
-// 非敏感头(如 X-Organization)明文往返,方便用户在 UI 里看到并编辑。
-const SENSITIVE_HEADER_RE = /(authorization|api[-_]?key|token|secret|cookie|password|passwd|auth)/i;
-function isSensitiveHeaderName(name) { return typeof name === 'string' && SENSITIVE_HEADER_RE.test(name); }
-function maskExtraHeaders(headers) {
-  if (!headers || typeof headers !== 'object') return headers;
-  const out = {};
-  for (const [k, v] of Object.entries(headers)) {
-    out[k] = isSensitiveHeaderName(k) ? maskKey(typeof v === 'string' ? v : String(v)) : v;
-  }
-  return out;
-}
+// 自定义请求头与网址参数的值按密钥对待:下发时遮成 ••••<末4>,保存时仍是掩码就从磁盘配置还原。哪些值算密码只有一条规则
+// (01w ProviderConnection):用户没标「不是密码」的都算。
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════
 // 107-S2(46 号文 §5 ⑦b 的 M5 与 L3)—— 掩码回传的【启动向量闸】与 URL 里的凭据。
@@ -49228,23 +49554,15 @@ function maskExtraHeaders(headers) {
 //   · audioBaseUrl || baseUrl —— ASR 转写(05 的 `provider.audioBaseUrl || provider.baseUrl`,
 //     所以留空不是「少一个地址」而是【回落到 baseUrl】,那本来就在集合里);
 //   · extraBaseUrls —— streamWithFailover 逐个试的备用端点,每一个都带同一个 Authorization。
-function providerLaunchUrls(provider) {
-  const one = v => String(v == null ? '' : v).trim();
-  const p = (provider && typeof provider === 'object') ? provider : {};
-  const base = one(p.baseUrl);
-  const urls = [base, one(p.audioBaseUrl) || base, ...(Array.isArray(p.extraBaseUrls) ? p.extraBaseUrls : []).map(one)];
-  return [...new Set(urls.filter(Boolean))].sort();
-}
+function providerLaunchUrls(provider) { return ProviderConnection.addresses(provider); }
 function providerLaunchVectorKey(provider) { return JSON.stringify(providerLaunchUrls(provider)); }
 // 闸的判据是【没有新增地址】(子集),不是「逐字节相等」。
 // 危险的从来只有一种形状:密钥被送到一个它【原本去不到】的地址。把地址删掉、或者把 audioBaseUrl
 // 清空让它回落到 baseUrl,都是【收窄】—— 剩下的每一个地址原本就在收这份密钥,收窄不可能泄漏。
 // 按「逐字节相等」判会把这类合法操作也拒掉(asr-transcribe 的 F1 就是这个形状:先设一个
 // audioBaseUrl、再把整份 providers 还原回去,还原那一下会被误拒)。
-function providerVectorNotWidened(next, prev) {
-  const before = new Set(providerLaunchUrls(prev));
-  return providerLaunchUrls(next).every(url => before.has(url));
-}
+// 3.4 起网址参数和密钥的放法也算在内:它们一变,已存的密钥同样要重填(01w notWidened)。
+function providerVectorNotWidened(next, prev) { return ProviderConnection.notWidened(next, prev); }
 
 // 「掩码 URL -> 真 URL」的对照表,按【整串显示形】索引而不是按 id。
 // 为什么不按 id:URL 自己的凭据只会回到它自己那个地址上去 —— 还原一个 URL 的凭据【不可能】把它送到
@@ -49285,6 +49603,7 @@ function restoreProviderDisplayUrls(provider, restores) {
   if (typeof out.baseUrl === 'string') out.baseUrl = restoreDisplayUrl(out.baseUrl, restores);
   if (typeof out.audioBaseUrl === 'string') out.audioBaseUrl = restoreDisplayUrl(out.audioBaseUrl, restores);
   if (Array.isArray(out.extraBaseUrls)) out.extraBaseUrls = out.extraBaseUrls.map(v => restoreDisplayUrl(v, restores));
+  if (Array.isArray(out.connection?.exactBackups)) out.connection = { ...out.connection, exactBackups: out.connection.exactBackups.map(v => restoreDisplayUrl(v, restores)) };
   return out;
 }
 // 还留着掩码前缀的 URL = 调用方把我们遮过的那一串【改了一部分】再交回来(`?api_key=••••cdef` 里的
@@ -49298,17 +49617,7 @@ function providerMaskedUrlFields(provider) {
   if ((Array.isArray(p.extraBaseUrls) ? p.extraBaseUrls : []).some(urlStillMasked)) hit.push('extraBaseUrls');
   return hit;
 }
-function providerMaskedSecretFields(provider) {
-  const p = (provider && typeof provider === 'object') ? provider : {};
-  const hit = [];
-  if (typeof p.apiKey === 'string' && p.apiKey.startsWith(KEY_MASK_PREFIX)) hit.push('apiKey');
-  if (p.extraHeaders && typeof p.extraHeaders === 'object') {
-    for (const [hk, hv] of Object.entries(p.extraHeaders)) {
-      if (isSensitiveHeaderName(hk) && typeof hv === 'string' && hv.startsWith(KEY_MASK_PREFIX)) { hit.push('extraHeaders.' + hk); }
-    }
-  }
-  return hit;
-}
+function providerMaskedSecretFields(provider) { return ProviderConnection.maskedFields(provider); }
 // 落盘前的【唯一】判据:这份来件里有没有「我们还不清楚该怎么处理的掩码」。返回空数组 = 可以写。
 // 调用它的三个写口(POST /api/config、POST /api/provider/test、管家 steward_config_set 经 applyConfigPatch)
 // 在非空时【整份拒绝、零写入】,并把受影响的条目告诉用户 —— 见下面「为什么是拒绝不是清空」。
@@ -49340,7 +49649,11 @@ function maskedSecretConflicts(incoming, current) {
       if (!maskedSecrets.length) continue;
       const prev = byId.get(id);
       if (!prev) { out.push({ scope: 'provider', id, label, fields: maskedSecrets, reason: 'no_match' }); continue; }
-      if (!providerVectorNotWidened(p, prev)) {
+      // A masked header or parameter that has nothing to come back to: renamed, or called "no secret" while it is hidden.
+      const restored = ProviderConnection.restoreQuery(p, prev);
+      const loose = [...providerMaskedSecretFields(restored).filter(field => field.startsWith('query.')), ...ProviderConnection.withoutCounterpart(p, prev)];
+      if (loose.length) { out.push({ scope: 'provider', id, label, fields: loose, reason: 'no_match' }); continue; }
+      if (!providerVectorNotWidened(restored, prev)) {
         out.push({ scope: 'provider', id, label, fields: maskedSecrets, reason: 'endpoint_changed' });
       }
     }
@@ -49385,7 +49698,7 @@ function maskedSecretConflicts(incoming, current) {
 function maskedSecretConflictMessage(conflicts) {
   if ((conflicts || []).every(c => c && c.scope === 'network')) return '这次保存没有写入:代理地址改过了,里面的密码还是遮起来的那一串。请把整个地址连同密码重新填一次。';
   const names = (Array.isArray(conflicts) ? conflicts : []).map(c => (c && (c.label || c.id)) || '?');
-  return `这次保存没有写入:${names.join('、')} 的地址变了(或是新条目),而密钥框里回传的还是遮起来的那一串 ——`
+  return `这次保存没有写入:${names.join('、')} 的地址、网址参数或密钥的放法变了(或是新条目),而密钥框里回传的还是遮起来的那一串 ——`
     + '为防止把真密钥贴到新端点上,如意不会把旧密钥跟过去。请重新填一次密钥(或把密钥框清空后再保存),然后重试。';
 }
 // 107-S0b(46 号文 §5 S0 记录「发现但没修」第 1 条):外部 MCP 连接器的密钥面。
@@ -49613,7 +49926,7 @@ function maskSecrets(config) {
         ...(typeof p.baseUrl === 'string' && p.baseUrl ? { baseUrl: safeUrlForDisplay(p.baseUrl) } : {}),
         ...(typeof p.audioBaseUrl === 'string' && p.audioBaseUrl ? { audioBaseUrl: safeUrlForDisplay(p.audioBaseUrl) } : {}),
         ...(Array.isArray(p.extraBaseUrls) ? { extraBaseUrls: p.extraBaseUrls.map(v => (typeof v === 'string' ? safeUrlForDisplay(v) : v)) } : {}),
-        ...(p.extraHeaders ? { extraHeaders: maskExtraHeaders(p.extraHeaders) } : {}),
+        ...ProviderConnection.mask(p, safeUrlForDisplay),   // extraHeaders and connection
       };
     });
   }
@@ -49636,6 +49949,60 @@ function maskSecrets(config) {
   if (Array.isArray(config.externalMcpServers)) out.externalMcpServers = config.externalMcpServers.map(maskExternalMcpServerForDisplay);
   return out;
 }
+// One service back from the page: masked values become the saved ones, but only where they went before.
+// 启动向量闸(M5):同 id、且这次保存【没有把密钥送去任何新地方】(收窄可以,见 providerVectorNotWidened),回传的掩码才算
+// 「用户没动这个框」;否则一律清空 —— 请求头、网址参数与 apiKey 去的是同一批地址,共用这一道闸。
+function restoreProviderSecrets(given, byId, urlRestores) {
+  if (!given || typeof given !== 'object') return given;
+  const p = restoreProviderDisplayUrls(given, urlRestores), prev = byId.get(String(p.id || ''));
+  const masked = value => typeof value === 'string' && value.startsWith(KEY_MASK_PREFIX);
+  const whole = prev ? ProviderConnection.restoreQuery(p, prev) : p;
+  const from = prev && providerVectorNotWidened(whole, prev) ? prev : null;
+  const out = { ...(from ? whole : p) };
+  if (masked(out.apiKey)) out.apiKey = typeof from?.apiKey === 'string' ? from.apiKey : '';
+  if (out.extraHeaders && typeof out.extraHeaders === 'object') {
+    const lost = new Set(from ? ProviderConnection.withoutCounterpart(p, from) : []);
+    out.extraHeaders = Object.fromEntries(Object.entries(out.extraHeaders).map(([name, value]) => [name,
+      !masked(value) ? value : from && !lost.has('extraHeaders.' + name) ? from.extraHeaders[name] : '']));
+  }
+  if (Array.isArray(out.connection?.query)) out.connection = { ...out.connection, query: out.connection.query.map(row => (masked(row?.value) ? { ...row, value: '' } : row)) };
+  return out;
+}
+// What the page, a script or the steward hands in, before it is compared with what is saved. A service without `connection` comes
+// from someone who does not know the field: the saved one stays. What was typed behind the '?' of a new address becomes
+// parameters; a backup or speech address that repeats them loses them.
+function providersAsGiven(incoming, current) {
+  const saved = new Map((Array.isArray(current?.providers) ? current.providers : []).map(p => [String((p && p.id) || ''), p])), restores = collectDisplayUrlRestores(current);
+  return (Array.isArray(incoming) ? incoming : []).map(raw => {
+    if (!raw || typeof raw !== 'object') return raw;
+    const p = restoreProviderDisplayUrls(raw, restores), prev = saved.get(String(p.id || ''));
+    const connection = p.connection && typeof p.connection === 'object' ? p.connection : prev && ProviderConnection.mask(prev, url => url).connection || {};
+    const known = new Set(providerLaunchUrls(prev)), isNew = url => typeof url === 'string' && url.trim() && !known.has(url.trim());
+    const taken = isNew(p.baseUrl) ? ProviderConnection.takeOver(p.baseUrl, connection.query, connection.exact === true) : { address: p.baseUrl, query: connection.query, exact: connection.exact };
+    const exactBackups = [...(connection.exactBackups || [])], values = new Map((taken.query || []).map(row => [row.name, row.value]));
+    const plain = url => {
+      if (!isNew(url)) return url;
+      const own = ProviderConnection.takeOver(url);
+      if (!own.query.every(row => values.get(row.name) === row.value)) return url;
+      if (own.exact || exactBackups.includes(url)) exactBackups.push(own.address);
+      return own.address;
+    };
+    return { ...p, ...(typeof p.baseUrl === 'string' ? { baseUrl: taken.address } : {}),
+      ...(p.audioBaseUrl ? { audioBaseUrl: plain(p.audioBaseUrl) } : {}), ...(Array.isArray(p.extraBaseUrls) ? { extraBaseUrls: p.extraBaseUrls.map(plain) } : {}),
+      connection: { ...connection, query: taken.query || [], exact: taken.exact === true, exactBackups } };
+  });
+}
+// The first thing that cannot be sent as it was written, over all services of a save. null = nothing.
+function providerConnectionRefusal(providers, current) {
+  const saved = new Map((Array.isArray(current?.providers) ? current.providers : []).map(p => [String((p && p.id) || ''), p]));
+  for (const p of Array.isArray(providers) ? providers : []) {
+    const problems = p && typeof p === 'object' ? ProviderConnectionCheck.problems(p, saved.get(String(p.id || ''))) : [];
+    if (!problems.length) continue;
+    const id = String(p.id || ''), label = String(p.label || id);
+    return { code: 'provider.connection_invalid', params: { id, label, problems }, message: `这次保存没有写入。${label}：` + problems.slice(0, 5).map(ProviderConnectionCheck.sentence).join('') };
+  }
+  return null;
+}
 // F2: reverse of the mask on the SAVE path. The UI echoes the masked apiKey (`••••abcd`) straight back on
 // POST /api/config; restore the real key from the same-id provider (or the on-disk searchBackend) before
 // persisting (no match → treat as cleared, i.e. empty). A genuinely new plaintext key (not starting with
@@ -49652,36 +50019,7 @@ function unmaskSecrets(incoming, current) {
   const urlRestores = collectDisplayUrlRestores(current);
   if (Array.isArray(incoming.providers)) {
     const byId = new Map(currentProviders.map(p => [String(p && p.id || ''), p]));
-    out.providers = incoming.providers.map(p0 => {
-      if (!p0 || typeof p0 !== 'object') return p0;
-      const p = restoreProviderDisplayUrls(p0, urlRestores);
-      const prev = byId.get(String(p.id || ''));
-      // 启动向量闸(M5):同 id、且这次保存【没有把密钥送去任何新地址】(收窄可以,见
-      // providerVectorNotWidened),回传的掩码才算「用户没动这个框」;否则它就是一把
-      // 「看不见密钥也能把它贴到新端点上」的钥匙。
-      const sameVector = !!prev && providerVectorNotWidened(p, prev);
-      const from = sameVector ? prev : null;
-      let r = p;
-      const key = typeof p.apiKey === 'string' ? p.apiKey : '';
-      if (key.startsWith(KEY_MASK_PREFIX)) {
-        r = { ...r, apiKey: (from && typeof from.apiKey === 'string') ? from.apiKey : '' };
-      }
-      // 还原仍为掩码的敏感自定义头(用户没改它,原样回显 -> 取磁盘上的真实值);非掩码值(用户新填/改的)直通。
-      // 它们与 apiKey 去的是同一批地址,所以共用上面那道向量闸。
-      if (r.extraHeaders && typeof r.extraHeaders === 'object') {
-        const prevHeaders = (from && from.extraHeaders && typeof from.extraHeaders === 'object') ? from.extraHeaders : {};
-        const restored = {};
-        let changed = false;
-        for (const [hk, hv] of Object.entries(r.extraHeaders)) {
-          if (isSensitiveHeaderName(hk) && typeof hv === 'string' && hv.startsWith(KEY_MASK_PREFIX)) {
-            restored[hk] = Object.prototype.hasOwnProperty.call(prevHeaders, hk) ? prevHeaders[hk] : '';
-            changed = true;
-          } else restored[hk] = hv;
-        }
-        if (changed) r = { ...r, extraHeaders: restored };
-      }
-      return r;
-    });
+    out.providers = incoming.providers.map(p => restoreProviderSecrets(p, byId, urlRestores));
   }
   if (typeof incoming.networkProxyUrl === 'string') out.networkProxyUrl = restoredProxyUrl(incoming.networkProxyUrl, current);
   if (incoming.searchBackend && typeof incoming.searchBackend === 'object') {
@@ -49722,29 +50060,7 @@ function unmaskProviders(incoming, currentProviders) {
   const list = Array.isArray(currentProviders) ? currentProviders : [];
   const byId = new Map(list.map(p => [String(p && p.id || ''), p]));
   const urlRestores = collectDisplayUrlRestores({ providers: list });
-  return incoming.map(p0 => {
-    if (!p0 || typeof p0 !== 'object') return p0;
-    const p = restoreProviderDisplayUrls(p0, urlRestores);
-    const prevEntry = byId.get(String(p.id || ''));
-    const prev = (prevEntry && providerVectorNotWidened(p, prevEntry)) ? prevEntry : null;
-    let r = p;
-    const key = typeof p.apiKey === 'string' ? p.apiKey : '';
-    if (key.startsWith(KEY_MASK_PREFIX)) {
-      r = { ...r, apiKey: (prev && typeof prev.apiKey === 'string') ? prev.apiKey : '' };
-    }
-    if (r.extraHeaders && typeof r.extraHeaders === 'object') {
-      const prevHeaders = (prev && prev.extraHeaders && typeof prev.extraHeaders === 'object') ? prev.extraHeaders : {};
-      const restored = {}; let changed = false;
-      for (const [hk, hv] of Object.entries(r.extraHeaders)) {
-        if (isSensitiveHeaderName(hk) && typeof hv === 'string' && hv.startsWith(KEY_MASK_PREFIX)) {
-          restored[hk] = Object.prototype.hasOwnProperty.call(prevHeaders, hk) ? prevHeaders[hk] : '';
-          changed = true;
-        } else restored[hk] = hv;
-      }
-      if (changed) r = { ...r, extraHeaders: restored };
-    }
-    return r;
-  });
+  return incoming.map(p => restoreProviderSecrets(p, byId, urlRestores));
 }
 
 // v0.7d: sanitize one user-defined external MCP server entry. stdio: id + command required (a server
@@ -50050,7 +50366,7 @@ function asrFixSanity(input, output) {
 // 与回体取字(decodeCompletion)按协议问 04i 的登记表。
 async function providerFixCompletion(provider, model, messages, options) {
   const wire = providerWireProtocol(provider);
-  const url = wire.completionUrl(provider.baseUrl);
+  const url = wire.completionUrl(provider);
   if (!url || !model || typeof fetch !== 'function') {
     return { ok: false, error: !url ? 'provider base URL is not set' : (!model ? 'no model' : 'fetch unavailable') };
   }
@@ -50218,6 +50534,9 @@ function asrHyperlinkReceipt(wire, audio, text) {
 // 抄第二份迟早分叉(一边补了脱敏一边没补)。
 // 133f:warmup=true 是 /api/audio/warmup 装模型用的静音探针 —— 走的就是这一条出站路径(所以「预热好了」＝「真请求不会再等加载」),
 // 但它不是用户的一次转写:成功时不记账、不记 asr_transcribe_ok(调用方自己记 asr_warmup);失败照记,并标 warmup。
+// Where recordings go: the speech address, else the ordinary one. The parameters of the service go along; "this address as it is"
+// is about the conversation only.
+function speechService(provider) { return provider.audioBaseUrl ? ProviderConnection.atBackup(provider, provider.audioBaseUrl) : provider; }
 async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal }) {
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(provider.id, await readConfig());
   // 出站目标 URL【只来自配置】(audioBaseUrl || baseUrl),绝不接受请求体里的地址(威胁模型见 13b audio 域头注)。
@@ -50234,11 +50553,11 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     if (fresh && provider.id === 'toolbox-asr-shim') {
       const local = ToolboxHooks.statusView?.(current)?.components?.find(c =>
         c.kind === 'service' && c.enabled && c.state === 'running' && c.provides.includes('asr') && 'toolbox-' + c.id === provider.id);
-      shim = local?.id === 'asr-shim' && providerBaseWithV1(provider.audioBaseUrl || provider.baseUrl) === 'http://127.0.0.1:' + local.port + '/v1';
+      shim = local?.id === 'asr-shim' && providerServiceUrl(speechService(provider), '') === 'http://127.0.0.1:' + local.port + '/v1';
       rlink = shim && hyperlink === true && !warmup && process.env.RUYI_HYPERLINK !== '0';
     }
   }
-  const base = providerBaseWithV1(provider.audioBaseUrl || provider.baseUrl);
+  const speech = speechService(provider), base = providerServiceUrl(speech, '');
   if (!base) return { failure: { code: 'asr.not_configured', params: {}, message: '语音识别端点 baseUrl 为空', status: 409 } };
   const chatAudio = provider.asrProtocol === 'chat-audio';
   const dashscopeNative = asrUsesDashscopeNative(provider, asrModel);   // 2026-10:百炼 Fun-ASR 系(见 asrUsesDashscopeNative 头注)
@@ -50254,14 +50573,13 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     return { failure };
   };
   const t0 = Date.now();
-  const headers = { ...(provider.extraHeaders || {}) };
-  if (provider.apiKey) headers.authorization = `Bearer ${provider.apiKey}`;
+  const headers = ProviderConnection.headersKeyLast(provider);
   if (rlink) headers['X-Ruyi-HyperLink'] = '1';
   let target = '', payload = null;
   if (dashscopeNative) {
     // 同 chat-audio 一样用 input_audio data URI(mime 原样);提示词不带(原生口的这条路不认),语言给 language_hints。
     const mime = /^audio\/[-\w.+]{1,60}$/.test(String(contentType || '')) ? contentType : 'application/octet-stream';
-    target = asrDashscopeNativeUrl(base);
+    target = ProviderConnection.address({ ...speech, baseUrl: base }, asrDashscopeNativeUrl);
     headers['content-type'] = 'application/json';
     payload = JSON.stringify({
       model: asrModel,
@@ -50276,7 +50594,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     const parts = [];
     if (prompt) parts.push({ type: 'text', text: prompt });
     parts.push({ type: 'input_audio', input_audio: { data: 'data:' + mime + ';base64,' + audio.toString('base64') } });
-    target = base + '/chat/completions';
+    target = provider.audioBaseUrl ? providerServiceUrl(speech, '/chat/completions') : providerWireProtocol('chat').completionUrl(provider);   // the conversation endpoint itself
     headers['content-type'] = 'application/json';
     payload = JSON.stringify({
       model: asrModel,
@@ -50291,7 +50609,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     if (language) form.append('language', language);
     if (prompt) form.append('prompt', prompt);
     form.append('file', new Blob([audio], { type: contentType }), filename);
-    target = base + '/audio/transcriptions';
+    target = providerServiceUrl(speech, '/audio/transcriptions');
     payload = form;
   }
   let upstream = null, upstreamText = '';
@@ -50335,7 +50653,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     // 会回显请求头的端点能把 `Authorization: Bearer <真 key>` 原样送回这两处。
     // redact 住在 04,05→04 是既有边(本文件多处在用),零新增依赖;顺序与 S0 的教训一致:
     // 先裁 1000 字会把密钥切成半截,正则一条都咬不到。控制字符仍在 redact 之前压掉(不改既有形状)。
-    const snippet = redact(upstreamText.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]+/g, ' ')).slice(0, 1000);
+    const snippet = redact(providerScrubSecrets(upstreamText, provider).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]+/g, ' ')).slice(0, 1000);
     return failed({ code: 'asr.upstream', params: { status: upstream.status }, message: 'ASR 上游返回 ' + upstream.status + ': ' + snippet, status: 502 }, snippet);
   }
   const parsed = safeJsonParse(upstreamText, null);
@@ -54454,7 +54772,7 @@ function networkAnchors(config) {
   if (networkNotAsked(config)) return [];
   const list = [];
   const provider = activeOpenAiProvider(config);
-  if (provider && provider.baseUrl && !(providerBaseIsLocalOrLan(provider.baseUrl) && process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR !== '1')) list.push(providerBaseWithV1(provider.baseUrl));
+  if (provider && provider.baseUrl && !(providerBaseIsLocalOrLan(provider.baseUrl) && process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR !== '1')) list.push(providerServiceUrl(provider, ''));
   if (process.env.WCW_TEST_NO_NET_ANCHORS !== '1') { for (const a of NETWORK_ANCHORS) list.push(a); }
   return [...new Set(list.filter(Boolean))];
 }
@@ -55845,7 +56163,7 @@ function mergeAuxCallUsage(rows) {
 // 每次调用至多一次 400/422 兼容重打(推理模型拒收 temperature、端点不认推理 / 输出字段)与一次输出升档(命中上限)。
 async function providerRawCompletion(provider, history, options) {
   const wire = providerWireProtocol(provider);
-  const chatUrl = wire.completionUrl(provider.baseUrl);
+  const chatUrl = wire.completionUrl(provider);
   const model = String(provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
   if (!chatUrl || !model || typeof fetch !== 'function') {
     return { ok: false, error: !chatUrl ? 'provider base URL is not set' : (!model ? 'no model selected for this provider' : 'fetch unavailable') };
@@ -70057,6 +70375,7 @@ async function applyConfigPatch(rawBody, options = {}) {
   const confirmed = raw.confirm === true;
   const body = { ...raw };
   delete body.confirm;
+  delete body.providerConnections;   // how config.json holds providers[].connection (01w), not a setting of its own
   // Only the authenticated HTTP route can convey this request-only intent via options.
   delete body.selectFirstChatProvider;
   // providerChange = { id, fields }:「只改这一家的这几个字段」(推理强度、默认模型、删模型行、加语音模型)。页面原来为此把手里的整张
@@ -70112,6 +70431,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     // 哪几条的密钥 —— 不静默把旧密钥贴到新端点上(那是 M5 的洞),也不静默清空(那是用户看不见的丢失)。
     // 判据在 05 的 maskedSecretConflicts;它与 unmaskSecrets 读的是【同一份 current】(都在这个临界区里),
     // 所以不存在「检查用的是旧快照、落盘用的是新快照」那一类竞态。
+    if (Array.isArray(body.providers)) body.providers = providersAsGiven(body.providers, current);   // 3.4: parameters out of a new address; no `connection` = the saved one
     const conflicts = maskedSecretConflicts(body, current);
     if (conflicts.length) {
       throw Object.assign(new Error(maskedSecretConflictMessage(conflicts)), {
@@ -70125,6 +70445,9 @@ async function applyConfigPatch(rawBody, options = {}) {
       || (body && Array.isArray(body.externalMcpServers)) || (body && typeof body.networkProxyUrl === 'string')) {
       const restored = unmaskSecrets(body, current);
       if (Array.isArray(body.providers)) merged.providers = restored.providers;
+      // What cannot be sent as it was written is refused as a whole, with the line (01w ProviderConnectionCheck).
+      const refusal = Array.isArray(body.providers) ? providerConnectionRefusal(restored.providers, current) : null;
+      if (refusal) throw Object.assign(new Error(refusal.message), { code: refusal.code, statusCode: 400, params: refusal.params });
       if (body.searchBackend && typeof body.searchBackend === 'object') merged.searchBackend = restored.searchBackend;
       if (typeof body.modelsApiKey === 'string') merged.modelsApiKey = restored.modelsApiKey;
       if (typeof body.modelsApiBase === 'string') merged.modelsApiBase = restored.modelsApiBase;
@@ -70881,24 +71204,19 @@ function providerLooksLikeOllama(provider) {
   if (/ollama/i.test(String(provider.id || '') + ' ' + String(provider.label || ''))) return true;
   try { return new URL(String(provider.baseUrl || '')).port === '11434'; } catch { return false; }
 }
-// fetch says only "fetch failed"; of a certificate the reason is kept, so that the connection test can say what helps (11h).
-function connectionErrorText(error) {
-  const code = String(error?.cause?.code || '');
-  return ((error && error.message) || 'fetch failed') + (/CERT|SIGNATURE/.test(code) ? ' (' + code + ')' : '');
-}
 // Best-effort model list from a provider's GET …/models. Never throws. 端点与请求头按协议问 04i 的登记表(与补全请求同一份)。
 // opts.contextModel:只为这一个模型补探窗口(10 refreshLocalContextProbe 的回合起点重探),即使它不在清单里(用户写的是
 // `qwen3`、清单里是 `qwen3:latest`);不传 = 清单里前 32 个缺窗口的模型(/api/models、测试连接)。
 async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
   const wire = providerWireProtocol(provider);
-  const modelsUrl = wire.modelsUrl(provider && provider.baseUrl);
+  const modelsUrl = wire.modelsUrl(provider);
   if (!modelsUrl || typeof fetch !== 'function') return { ok: false, error: modelsUrl ? 'fetch unavailable' : 'no base URL', models: [] };
   const headers = wire.requestHeaders(provider);
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs) : null;
   try {
-    const res = await fetch(modelsUrl, { headers, signal: ctrl ? ctrl.signal : undefined });
-    if (!res || !res.ok) return { ok: false, error: 'HTTP ' + (res ? res.status : '?'), models: [] };
+    const res = await providerFetch(modelsUrl, { headers, signal: ctrl ? ctrl.signal : undefined });
+    if (!res || !res.ok) return { ok: false, error: 'HTTP ' + (res ? res.status : '?'), status: res?.status, ...(opts.reply ? { reply: providerScrubSecrets(await res.text().catch(() => ''), provider) } : {}), models: [] };
     // 200 却不是 JSON(/models 被 SPA 兜底页 / 反代的登录页 / 空体顶掉):这不是「连接失败」,是「这个端点没有模型清单」。
     // 带 notAList 交给「测试连接」当缺清单处理(改用补全试探);超时中止(AbortError)照旧往外抛给下面的 catch。
     let body;
@@ -70940,7 +71258,7 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
       const loaded = new Map();
       if (targets.length) {
         try {
-          const ps = await fetch(ollamaOrigin + '/api/ps', { headers, signal: ctrl ? ctrl.signal : undefined });
+          const ps = await providerFetch(ollamaOrigin + '/api/ps', { headers, signal: ctrl ? ctrl.signal : undefined });
           const running = ps && ps.ok ? await ps.json() : null;
           for (const row of (running && Array.isArray(running.models) ? running.models : [])) {
             const n = Number(row && row.context_length);
@@ -70953,7 +71271,7 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
         const running = loadedWindow(m.id);
         if (running) { m.contextLength = running; kinds.set(m.id, 'runtime'); return; }
         try {
-          const shown = await fetch(ollamaOrigin + '/api/show', {
+          const shown = await providerFetch(ollamaOrigin + '/api/show', {
             method: 'POST', headers, body: JSON.stringify({ model: m.id }), signal: ctrl ? ctrl.signal : undefined,
           });
           if (!shown || !shown.ok) return;
@@ -70972,15 +71290,22 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
     for (const m of models) if (m.contextLength) m.contextLength = cachedContextLength(provider, m.id) || m.contextLength;
     return { ok: true, models };
   } catch (e) {
-    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : connectionErrorText(e), models: [] };
+    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), ...providerFailureCause(e), models: [] };
   } finally { if (timer) clearTimeout(timer); }
+}
+// Why a request got no answer, for "Test the connection" (13bv): undici says "fetch failed" and hangs the reason on the cause.
+function providerFailureCause(error) {
+  if (!error || error.name === 'AbortError') return {};
+  let cause = providerThrownErrorText(error);   // through a proxy the reason lies further down the chain
+  for (let deeper = error.cause?.cause, n = 0; deeper && n < 3; deeper = deeper.cause, n++) cause += ' ' + String(deeper.code || '') + ' ' + String(deeper.message || '');
+  return { cause, ...(error.code === 'provider.redirected' ? { code: error.code, target: error.target } : {}) };
 }
 // 「测试连接」的第二条路:端点不提供模型清单(多数 Anthropic 兼容网关的 /anthropic/v1/models 是 404,一些 OpenAI 兼容
 // 内网网关也没有 /models)时,用填好的模型发一次最小的非流式补全来确认地址、密钥与模型都对。用短补全的编码(400 token、
 // 尽量关思考),失败时回 'HTTP <status>: <正文开头>' 供调用方分类。Never throws.
 async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
   const wire = providerWireProtocol(provider);
-  const url = wire.completionUrl(provider && provider.baseUrl);
+  const url = wire.completionUrl(provider);
   if (!url || typeof fetch !== 'function') return { ok: false, error: url ? 'fetch unavailable' : 'no base URL' };
   const body = wire.encodeQuick({ model, messages: [{ role: 'user', content: 'ping' }], plain: true, provider });
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
@@ -70997,7 +71322,7 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
     const said = decoded && (String(decoded.text || '').trim() || String(decoded.reasoning || '').trim() || (decoded.toolCalls || []).length || Number((wire.normalizeUsage(decoded.usage) || {}).completion_tokens) > 0);
     return { ok: true, answered: Boolean(said) };
   } catch (e) {
-    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : connectionErrorText(e) };
+    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), ...providerFailureCause(e) };
   } finally { if (timer) clearTimeout(timer); }
 }
 // v0.6: expose the workbench's own tools to a native provider as OpenAI function-calling schema.
@@ -73357,6 +73682,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   // anything else is re-thrown to preserve the existing error path & attribution.
   const transportFailure = e => {
     if (e && e.name === 'AbortError') throw e;
+    if (e?.code === 'provider.redirected') return { httpError: e.message, text: '', reasoning: '', toolCalls: [] };   // the answer of the address, not a failure to reach it
     const disconnected = providerConnectionReset(e);
     const reason = failoverConnectReason(e) || (disconnected ? 'connect' : null);
     if (reason) return { transportError: (e && e.message) ? e.message : String(e), transportReason: reason,
@@ -74684,7 +75010,7 @@ function agentNodeFailure(node, run) {
     : errorClass === 'context_overflow' || isContextOverflowError(error) ? 'context'
     : /network|timeout/.test(errorClass) || /^HTTP 5\d\d\b/.test(error) ? 'transient'
     : /tool|workspace_file_conflict|evidence_missing/.test(errorClass) ? 'tool'
-    : /capability|provider_misconfigured/.test(errorClass) || /Claude CLI 未找到|model_not_found|^HTTP 404\b/i.test(error) ? 'capability'
+    : /capability|provider_misconfigured/.test(errorClass) || /Claude CLI 未找到|model_not_found|^HTTP 404\b|provider\.redirected/i.test(error) ? 'capability'
     : 'task';
   // 被停止的运行不接受重试(09 planFailedNodeRetry):停是用户的决定。次数也得照实报 0,否则模型照着去重试只会被拒。
   const eligible = node.status === 'failed' && run?.status !== 'stopped' && !node.wait && !['vote', 'dedupe', 'coverage', 'propagate'].includes(node.gate?.mode);
@@ -74692,7 +75018,7 @@ function agentNodeFailure(node, run) {
   // 服务商那一头的问题,原因和下一步都说死:光一个 HTTP 401 配 kind:'permission',读起来像是工具权限不够。
   const hint = providerOutOfCredit(error) ? '这家服务商没有余额了,重试没有用。换一个 provider 重试,或由你来做,并告诉用户。'
     : /^HTTP (401|403)\b/.test(error) ? '服务商拒绝了密钥或这个账号没有权限(与工具权限无关),要用户到设置里检查。这次可以换一个 provider 重试,或由你来做,并告诉用户。'
-    : /^HTTP 404\b|model_not_found/i.test(error) ? '这家服务商不认这个模型(或地址不对)。换它清单里的模型或换一个 provider 重试。'
+    : /^HTTP 404\b|model_not_found|provider\.redirected/i.test(error) ? '这家服务商不认这个模型(或地址不对)。换它清单里的模型或换一个 provider 重试。'
     : (node.engine || 'openai') === 'openai' && ['transient', 'rate_limit'].includes(kind) && !/^(?:node_)?timeout/.test(errorClass) ? '这家服务商这会儿连不上、出错或限流,已经自动重试过。换一个 provider 重试,或由你来做,并告诉用户。' : '';
   return { kind, errorClass, ...(hint ? { hint } : {}), attempt: Number(node.attempts) || 0, remaining: eligible ? Math.max(0, AGENT_NODE_RETRY_LIMIT - used) : 0 };
 }
@@ -75295,7 +75621,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   if (Number(depth) >= 1) { /* expected — this IS the sub-turn; the tool set below excludes the agent tools */ }
   // 线协议与父回合同一份(58 号批 1:04i 协议登记表)。
   const wire = providerWireProtocol(provider);
-  const chatUrl = wire.completionUrl(provider.baseUrl);
+  const chatUrl = wire.completionUrl(provider);
   const role = roleDefinition || null;
   const subModel = String(model || (role && role.models && role.models.openai) || config.subagentPreferredModel || provider.subagentModel || provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
   const execution = Object.freeze(buildModelExecutionFacts(provider, subModel, 'subagent'));
@@ -76948,7 +77274,7 @@ async function resolveAgentTeamRoute(config, currentProvider, currentEngine = 'o
   // 没有模型清单不等于用不了：多数 Anthropic 兼容网关、不少内网网关的 /models 是 404。和「测试连接」一样改发一次最小补全，
   // 修前这类端点永远当不成子代理端点，每次都悄悄换成主对话的。
   if (probe && (probe.ok ? !availableIds.size : probe.notAList === true || /\bHTTP (?:404|405|501)\b/.test(String(probe.error || '')))) {
-    const key = JSON.stringify([candidate.id, candidate.baseUrl, candidate.apiStyle, candidateModel]);
+    const key = JSON.stringify([candidate.id, candidate.baseUrl, candidate.apiStyle, candidateModel, candidate.connection]);
     if (!(agentRouteProbedUntil.get(key) > Date.now())) {
       const reach = await probeProviderCompletion(candidate, candidateModel, 10000);
       if (reach.ok) agentRouteProbedUntil.set(key, Date.now() + 10 * 60 * 1000);
@@ -80669,8 +80995,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const apiStyle = wire.id;
   // 显示用 base 见 meta 事件:剥 basic-auth userinfo —— baseUrl 写成 https://user:pass@host 时,明文凭据会随 meta 的 command 进界面头部与回放
   // (failover 候选的 base 早就剥了;chatUrl 仍保留原样以完成认证)。
-  const base = stripUrlUserinfo(wire.endpointBase(provider.baseUrl));
-  const chatUrl = wire.completionUrl(provider.baseUrl);
+  const base = stripUrlUserinfo(maskUrlQueryCredentials(wire.endpointBase(provider)));
+  const chatUrl = wire.completionUrl(provider);
   const model = String(provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
   const execution = Object.freeze(buildModelExecutionFacts(provider, model, session.kind === 'steward' ? 'steward' : 'main'));
   const plannedTurnSeq = (Number(session.turnSeq) || 0) + 1;
@@ -80685,12 +81011,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   {
     const seenUrls = new Set();
     for (const raw of [provider.baseUrl, ...(Array.isArray(provider.extraBaseUrls) ? provider.extraBaseUrls : [])]) {
-      const b = wire.endpointBase(raw);
-      const u = wire.completionUrl(raw);
+      const own = raw === provider.baseUrl ? provider : ProviderConnection.atBackup(provider, raw);
+      const b = wire.endpointBase(own), u = wire.completionUrl(own);
       if (!u || seenUrls.has(u)) continue;
       seenUrls.add(u);
       // base(显示/日志/粘住键)剥 userinfo 防明文凭据外泄;chatUrl 保留原样以完成 basic-auth 请求。
-      failoverCandidates.push({ base: stripUrlUserinfo(b), chatUrl: u, provider: raw === provider.baseUrl ? provider : { ...provider, baseUrl: raw } });
+      failoverCandidates.push({ base: stripUrlUserinfo(maskUrlQueryCredentials(b)), chatUrl: u, provider: own });
     }
   }
 
@@ -83331,7 +83657,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 限流在重试用尽后仍是限流,不是「工具执行出错」:单独归 rate_limited(人话「稍等再发」,而不是让用户去查工具)。
     // 没有余额先认出来(402 / 429 insufficient_quota 等):等多久都不会好,不能说「稍等再发」;地址填成网页的也不是断网。
     if (providerOutOfCredit(errorMsg)) errorClass = 'provider_no_credit';
-    else if (/returned a web page/.test(errorMsg)) errorClass = 'provider_misconfigured';
+    else if (/returned a web page|provider\.redirected/.test(errorMsg)) errorClass = 'provider_misconfigured';
     else if (/^HTTP 429\b/.test(errorMsg)) errorClass = 'rate_limited';
     else if (/\bHTTP 40[13]\b|unauthorized|invalid.{0,16}api.?key|api.?key.{0,20}(invalid|无效|错误)|无效.{0,6}(密钥|api ?key)/i.test(errorMsg)) errorClass = 'provider_misconfigured';
     // 掉线:除了 fetch / DNS / 超时,还认流中途被掐断的写法 —— undici 的 'terminated'(真因在 cause:other side closed / UND_ERR_SOCKET)、
@@ -84157,7 +84483,7 @@ const CTX_PROBE_TTL_MS = 10 * 60 * 1000;
 function contextObservationKey(provider, model) {
   const id = typeof provider === 'string' ? provider : provider?.id;
   const wire = providerWireProtocol(provider?.apiStyle);
-  const endpoint = crypto.createHash('sha256').update(wire.id + '\0' + wire.completionUrl(provider?.baseUrl)).digest('hex');
+  const endpoint = crypto.createHash('sha256').update(wire.id + '\0' + wire.completionUrl(typeof provider === 'string' ? '' : ProviderConnection.withoutQuery(provider))).digest('hex');
   return JSON.stringify([id || '', String(model || ''), endpoint]);
 }
 // 本机端点:【训练长度】不覆盖已知的【运行时】值。Ollama 的 /api/ps 只列已加载的模型,而它默认 keep_alive(5 分钟)比
@@ -84730,7 +85056,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
   const placements = []; // Only wire offsets and digests, never media or history snapshots.
   const policyGuard = PrivacyGateway.disclosurePolicyGuard();
   const fileRoute = adapter.fileVideo === true ? Object.freeze({ id: provider.id, model,
-    style: providerWireProtocol(provider).id, url: providerWireProtocol(provider).completionUrl(provider.baseUrl) }) : null;
+    style: providerWireProtocol(provider).id, url: providerWireProtocol(provider).completionUrl(provider) }) : null;
   let bytesHeld = 0, inlineBytes = 0, destination, closed = false;
   function assertAllowed() {
     signal?.throwIfAborted();
@@ -84871,7 +85197,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
     const current = stored.providers?.find(p => p.id === fileRoute.id);
     if (!current) return false;
     const wire = providerWireProtocol(current);
-    return wire.id === fileRoute.style && wire.completionUrl(current.baseUrl) === fileRoute.url
+    return wire.id === fileRoute.style && wire.completionUrl(current) === fileRoute.url
       && wire.nativeMedia(current, fileRoute.model)?.fileVideo === true;
   }
   function withhold(item) {
@@ -86809,7 +87135,7 @@ function summaryTranscript(history) {
 async function singleSummaryCall(provider, messages, model, econCtx, promptOverride, extraSignal, config, prepared) {
   const wire = providerWireProtocol(provider); // 58 号批 1:端点、请求头、请求体、回体解析都问协议登记表
   const summaryPrompt = typeof promptOverride === 'string' && promptOverride ? promptOverride : summaryPromptWithGuidance(config);
-  const chatUrl = prepared ? prepared.url : wire.completionUrl(provider.baseUrl);
+  const chatUrl = prepared ? prepared.url : wire.completionUrl(provider);
   const headers = prepared ? prepared.headers : wire.requestHeaders(provider, { model });
   const sysIdentity = buildProviderSystemPrompt(provider, model, '', [], null, null, null, true);
   const stage = econCtx && SUMMARY_POLICY_STAGES.has(econCtx.summaryStage)
@@ -90008,7 +90334,7 @@ const ActivityRecord = (() => {
     const lists = config => [new Set(config.toolbox?.seen || []), new Set(config.toolbox?.disabled || [])], [[seenBefore, offBefore], [seenNow, offNow]] = [lists(before), lists(after)];
     for (const name of seenNow) if (!seenBefore.has(name)) record(by, 'component', { did: 'added', name });
     for (const name of new Set([...offBefore, ...offNow])) if (offBefore.has(name) !== offNow.has(name)) record(by, 'component', { did: offNow.has(name) ? 'off' : 'on', name });
-    const services = config => new Map((config.providers || []).filter(row => row?.id && !String(row.id).startsWith('toolbox-')).map(row => [row.id, [row.baseUrl, row.apiKey, row.extraHeaders]]));
+    const services = config => new Map((config.providers || []).filter(row => row?.id && !String(row.id).startsWith('toolbox-')).map(row => [row.id, [row.baseUrl, row.apiKey, row.extraHeaders, row.connection]]));
     const [served, serves] = [services(before), services(after)];
     for (const [key, way] of serves) if (!served.has(key)) record(by, 'service', { did: 'added' }); else if (!same(served.get(key), way)) record(by, 'service', { did: 'changed' });
     for (const key of served.keys()) if (!serves.has(key)) record(by, 'service', { did: 'removed' });
@@ -98549,7 +98875,7 @@ const MediaGeneration = (() => {
     if (veo && ![4,6,8].includes(duration)) return failure('media.invalid_duration', { hint: 'Use 4, 6 or 8 seconds for Veo.' });
     if (mode === 'gemini' && !/^[a-z0-9][a-z0-9_.-]{0,159}$/i.test(model)) return failure('media.invalid_model');
 
-    const endpoint = String(provider.baseUrl || base).trim().replace(/\/+$/, '');
+    const exact = provider.connection?.exact === true, endpoint = String(!exact && provider.baseUrl || base).trim().replace(/\/+$/, '');   // as it is: only for the conversation
     const native = base.replace(/\/(?:compatible-mode\/|api\/)?v\d+$/i, '') + '/api/v1';
     const google = endpoint.replace(/\/(?:openai|v\d+)$/i, '').replace(/\/v1beta$/i, '') + '/v1beta';
     const isGoogle = mode === 'gemini' && new URL(google).origin === 'https://generativelanguage.googleapis.com';
@@ -98569,18 +98895,13 @@ const MediaGeneration = (() => {
       status = undefined;
       // Chat-style generation authenticates exactly like the provider's own wire protocol (an Anthropic gateway
       // may need x-api-key, bearer or both). The dedicated media APIs keep their own documented header.
-      const headers = new Headers(chatStyle ? providerWireProtocol(provider).requestHeaders(provider) : provider.extraHeaders || {});
-      const key = String(provider.apiKey || '').trim();
-      if (key && !chatStyle) {
-        if (sound) headers.set('xi-api-key', key);
-        else if (isGoogle) headers.set('x-goog-api-key', key);
-        else if (!headers.has('authorization')) headers.set('authorization', 'Bearer ' + key);
-      }
+      const headers = new Headers(chatStyle ? providerWireProtocol(provider).requestHeaders(provider)
+        : ProviderConnection.headersKeyLast(provider, key => [sound ? ['xi-api-key', key] : isGoogle ? ['x-goog-api-key', key] : ['authorization', 'Bearer ' + key]]));
       if (body) headers.set('content-type', 'application/json');
       if (mode === 'wan' && body) headers.set('X-DashScope-Async', 'enable');
       const timeout = AbortSignal.timeout(video && !binary && !chatStyle ? 30000 : video ? 300000 : 120000);
       assertAllowed();
-      const response = await fetch(target, {
+      const response = await fetch(ProviderConnection.joinQuery(provider, target), {
         method: body ? 'POST' : 'GET', headers, redirect: redirect ? 'manual' : 'error',
         body: body && JSON.stringify(body), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
@@ -98834,8 +99155,8 @@ const MediaGeneration = (() => {
       } else if (['chat','responses'].includes(mode)) {
         const input = video ? text + '\nVideo: ' + duration + 's, ' + ratio + '.' : text;
         const json = mode === 'chat'
-          ? await request(base + '/chat/completions', { model, messages: [{ role: 'user', content: input }], stream: false })
-          : await request(endpoint + '/responses', { model, input, stream: false });
+          ? await request(exact ? providerWireProtocol(mode).completionUrl(provider) : base + '/chat/completions', { model, messages: [{ role: 'user', content: input }], stream: false })
+          : await request(exact ? providerWireProtocol(mode).completionUrl(provider) : endpoint + '/responses', { model, input, stream: false });
         data = await readAsset(mediaSource(json, video));
       } else if (video) {
         data = await videoJob();
@@ -99293,27 +99614,19 @@ const OutboundNetwork = (() => {
     return Promise.resolve();
   }
 
-  // A failed connection test (13 /api/provider/test) that this page of the settings can help with.
-  const UNKNOWN_ISSUER = /SELF_SIGNED|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT|CERT_UNTRUSTED/;
-  function explainTest(probe, provider, config) {
-    if (!probe || probe.ok) return probe;
-    if (UNKNOWN_ISSUER.test(String(probe.detail || probe.error || ''))) {
-      const trusted = config.trustSystemCertificates === true, can = support().certificates;
-      return { ...probe, errorClass: 'network_down', code: can && !trusted ? 'provider.test_certificate' : 'provider.test_certificate_unknown',
-        error: can && !trusted ? '这个证书不在如意信任的名单里。公司内网常见:打开「信任 Windows 里已装的证书」再试。'
-          : '这个证书不在如意信任的名单里:请公司的 IT 把根证书装进 Windows' + (can ? ',装好后重启如意。' : '(当前运行的 Node 需要 24.14 以上才能使用 Windows 里的证书)。'),
-        ...(can && !trusted ? { setting: 'trustSystemCertificates' } : {}) };
-    }
-    const mode = config.networkProxyMode;
-    if (probe.code === 'provider.test_unreachable' && support().proxy && mode !== 'system' && mode !== 'manual' && proxyForUrl(provider.baseUrl, computerProxy())) {
-      return { ...probe, code: 'provider.test_proxy_available', setting: 'networkProxyMode', error: '连不上,而这台电脑设了代理。要走它试试吗?' };
-    }
-    return probe;
+  // For a failed connection test (13bv): the proxy a request to this address goes through; the one this computer has while none
+  // is chosen; and whether switching on the certificates of Windows is still possible.
+  const proxyInUse = url => (NetworkEnv.proxy && proxyForUrl(url)?.display) || '';
+  async function unusedProxy(url) {
+    if (!support().proxy || ['system', 'manual'].includes(settings?.networkProxyMode)) return '';
+    if (Date.now() - readAt > FAILURE_GAP_MS) await firstAnswer();
+    return proxyForUrl(url, computerProxy())?.display || '';
   }
-
-  return { support, apply, explainTest, agentFor, environmentProxy, windowsProxy, proxyHref };
+  const certificateSwitch = () => support().certificates && settings?.trustSystemCertificates !== true;
+  return { support, apply, agentFor, environmentProxy, windowsProxy, proxyHref, proxyInUse, unusedProxy, certificateSwitch };
 })();
 Object.assign(OutboundNetworkHooks, OutboundNetwork);
+Object.assign(ProviderCheckHooks, { proxyInUse: OutboundNetwork.proxyInUse, computerProxy: OutboundNetwork.unusedProxy, certificateSwitch: OutboundNetwork.certificateSwitch });
 
 // 文件族只读工具默认根(修复:旧实现统一回退 process.cwd()=服务器启动目录,与系统 workspace
 // 概念脱节 —— MCP/API 调用不带 root 时永远列到 dist/Ruyi-full 这类产物目录)。
@@ -100632,7 +100945,7 @@ async function planPrivacyToolDisclosure(name, original, execution, restorePath)
   const selectAuthority = config => JSON.stringify({
     defaultWorkspace: config.defaultWorkspace, recentWorkspaces: config.recentWorkspaces, workspaces: config.workspaces,
     allowOutsideWorkspace: config.allowOutsideWorkspace, permissionMode: config.permissionMode, activeProvider: config.activeProvider,
-    providers: (config.providers || []).map(provider => [provider.id, provider.type, provider.baseUrl]),
+    providers: (config.providers || []).map(provider => [provider.id, provider.type, provider.baseUrl, ...(provider.connection ? [provider.connection] : [])]),
     mcpIdentity: crypto.createHash('sha256').update(JSON.stringify(config.externalMcpServers || [])).digest('hex'),
   });
   const authority = await readConfig(), authoritySignature = selectAuthority(authority);
@@ -101385,7 +101698,7 @@ const FILE_TOOL_HANDLERS = {
     PrivacyGateway.assertMediaAllowed(config);
     const route = config.mediaGeneration?.[args.kind];
     const provider = resolveProvider(config, route?.providerId);
-    const base = providerBaseWithV1(provider?.baseUrl);
+    const base = providerServiceUrl(provider, '');
     if (!route?.model || !base) return { ok: false, code: 'media.not_configured', error: 'Configure this kind under Settings > Model assignment > Media generation.' };
     if (route.protocol === 'tower-web' && config.allowCommandTools === false) {
       return {ok:false, code:'media.web_disabled', error:'Tower Web requires the RuyiTower desktop helper and command tools.'};
@@ -108746,6 +109059,7 @@ async function handleApi(req, res, pathname) {
         return send(res, apiFailure('config.masked_secret_vector_changed',
           { conflicts: Array.isArray(error.conflicts) ? error.conflicts : [] }, String(error.message || ''), 409));
       }
+      if (error && error.code === 'provider.connection_invalid') return send(res, apiFailure(error.code, error.params, String(error.message || ''), 400));
       throw error;
     }
     // 设置页停用／启用了某个 toolbox 组件(或动了总开关)→ 对账一次:该停的停、该起的起、自动生成的服务商条目跟上。
@@ -108819,79 +109133,8 @@ async function handleApi(req, res, pathname) {
     if (scope === 'project') { const cwdBad = await projectCwdDirectoryFailure(cwd); if (cwdBad) return send(res, cwdBad); }
     return send(res, json({ ok: await deleteAgentWorkflow(scope, cwd, id), id, scope }));
   }
-  if (req.method === 'POST' && pathname === '/api/provider/test') {
-    // Test a provider's base URL + key by listing its models. Body: { provider } (saved or draft) or a bare provider.
-    const body = await readJsonBody(req);
-    let rawProvider = (body && body.provider) || body;
-    // F2 (安全): the UI may send back a masked apiKey (`••••…`) from GET /api/status — restore the real
-    // key from the same-id provider in config before firing the test, else the test would use the mask.
-    if (rawProvider && typeof rawProvider === 'object') {
-      const cfg = await readConfig();
-      // 107-S2(M5):这条路会拿还原后的 key 真的往 baseUrl 发一次请求 —— 「改了地址 + 回传掩码」在这里
-      // 不是「写错一份配置」而是【当场把真密钥送出去】。所以先过同一道闸,命中就【不发请求】直接回错,
-      // 错误形状沿用本路由既有的 {ok:false,error,errorClass} (前端 errorMessageOf/ERROR_CLASSES 已认它),
-      // 另带一个稳定 code 供按码分支。
-      const conflicts = maskedSecretConflicts({ providers: [rawProvider] }, cfg);
-      if (conflicts.length) {
-        return send(res, json({
-          ok: false, code: 'config.masked_secret_vector_changed', errorClass: 'provider_misconfigured',
-          error: maskedSecretConflictMessage(conflicts), models: [],
-        }));
-      }
-      rawProvider = unmaskProviders([rawProvider], cfg.providers)[0];
-    }
-    const sp = sanitizeProvider(rawProvider);
-    if (!sp) return send(res, json({ ok: false, error: 'invalid provider (need at least an id + baseUrl)' }));
-    // 先列模型清单(顺带回填下拉),再用填好的模型按选定的协议发一次最小补全。修前有清单就算通:清单不分协议、有的网关还不查密钥,
-    // 协议选错时测试说成功、之后每个回合都 404。没有清单的端点(多数 Anthropic 兼容网关)必须填了模型才测得了。
-    let probe = await fetchOpenAiModels(sp, 6000);
-    const modelsMissing = (!probe.ok && (probe.notAList === true || /\bHTTP (?:404|405|501)\b/.test(String(probe.error || '')))) || (probe.ok && !(probe.models || []).length);
-    const apiStyle = normalizeProviderApiStyle(sp.apiStyle);
-    const model = String(sp.model || (modelsMissing && sp.models && sp.models[0] && sp.models[0].id) || '').trim();
-    if (modelsMissing && !model) {
-      return send(res, json({ ok: false, code: 'provider.test_needs_model', errorClass: 'provider_misconfigured', apiStyle, models: [],
-        error: '这个端点不提供模型清单:请先填写模型名再测试' }));
-    }
-    // 只做语音识别的模型没有对话接口,拿它发补全必然 404:清单拿到了就是通了;清单也拿不到时按清单那一次的报错说。
-    const caps = (sp.models || []).find(m => m && m.id === model)?.caps;
-    const speech = Array.isArray(caps) && caps.length > 0 && caps.every(cap => cap === 'asr' || cap === 'asr-stream');
-    if (speech && probe.ok) return send(res, json({ ok: true, models: probe.models || [], model, apiStyle }));
-    if (!speech && (modelsMissing || (probe.ok && model))) {
-      const listed = modelsMissing ? { models: [], modelsUnavailable: true } : { models: probe.models };
-      const reach = await probeProviderCompletion(sp, model, 15000);
-      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', answered: reach.answered === true, model, apiStyle }));
-      // 清单拿到了、只是模型 15 秒内没答完:多半是本机模型还在装载。地址与密钥没有问题,不报失败,界面补一句。
-      if (!modelsMissing && reach.error === 'timeout') return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle, modelSlow: true }));
-      // 404 / 405:这个地址多半说的是另一种协议。另外两种各试一次,有应答的就点名。
-      const others = /\bHTTP 40[45]\b/.test(String(reach.error || '')) ? Object.keys(PROVIDER_WIRE_PROTOCOLS).filter(style => style !== apiStyle) : [];
-      const answers = await Promise.all(others.map(style => probeProviderCompletion({ ...sp, apiStyle: style }, model, 8000)));
-      const workingApiStyle = others.find((style, i) => answers[i].ok);
-      if (workingApiStyle) {
-        return send(res, json({ ok: false, code: 'provider.test_wrong_protocol', errorClass: 'provider_misconfigured', apiStyle, workingApiStyle, model, models: listed.models,
-          error: '协议选错了:这个地址用的是 ' + workingApiStyle + ' 协议' }));
-      }
-      probe = { ok: false, error: reach.error, models: listed.models, probe: 'completion', model };
-    }
-    // 审计 P2: 测试连接把裸 'HTTP 401' 直接回吐给用户 —— 首跑最高频故障(密钥错/无权限)却无人话、无下一步。常见状态映射成
-    // 稳定 code(前端按 code 取本地化文案,并按协议给 Base URL 的写法提示)+ errorClass;error 仍是中文兜底句,detail 是原始报文。
-    if (!probe.ok && probe.error) {
-      const e = String(probe.error);
-      // 先按字面抹掉本次请求带出去的 key / 自定义头的值(服务商常把它们回显在报文里,模式表认不全),再过模式表。
-      const detail = redact(providerScrubSecrets(e, sp)).slice(0, 300);
-      if (providerOutOfCredit(e)) Object.assign(probe, { code: 'provider.test_no_credit', errorClass: 'provider_no_credit', error: '账户余额不足或额度用尽(' + detail + '):请充值或提高额度' });
-      else if (/\bHTTP 40[13]\b|unauthorized|authentication/i.test(e)) Object.assign(probe, { code: 'provider.test_unauthorized', errorClass: 'provider_misconfigured', error: '密钥无效或无权限(' + detail + '):请检查 API Key 是否正确、是否有额度/权限' });
-      // 补全试探的 404 若正文点名了模型(Anthropic 官方 / OpenAI / vLLM 对未知模型都回 404)是「模型名」的问题,不是地址;
-      // 裸 404(地址 / 路径错)正文里没有独立的 model 一词。model 后面接 _ 的(model_not_found)照算,models / remodel 不算。
-      else if (probe.probe === 'completion' && /\bHTTP 404\b/.test(e) && /(?<![a-z])model(?![a-z])/i.test(e)) Object.assign(probe, { code: 'provider.test_model_rejected', errorClass: 'provider_misconfigured', error: '模型名可能不对(' + detail + ')' });
-      else if (/\bHTTP 404\b/i.test(e)) Object.assign(probe, { code: 'provider.test_not_found', errorClass: 'provider_misconfigured', error: '端点地址可能不对(' + detail + '):检查 Base URL' });
-      else if (probe.probe === 'completion' && /\bHTTP 4\d\d\b/.test(e) && /model/i.test(e)) Object.assign(probe, { code: 'provider.test_model_rejected', errorClass: 'provider_misconfigured', error: '模型名可能不对(' + detail + ')' });
-      else if (/timeout|fetch failed|ECONN|ENOTFOUND|EAI_AGAIN/i.test(e)) Object.assign(probe, { code: 'provider.test_unreachable', errorClass: 'network_down', error: '连不上端点(' + detail + '):检查网络与 Base URL,内网端点确认可达' });
-      else Object.assign(probe, { code: 'provider.test_failed', error: detail });
-      probe.detail = detail;
-      probe.apiStyle = apiStyle;
-    }
-    return send(res, json(OutboundNetworkHooks.explainTest(probe, sp, await readConfig())));
-  }
+  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定)
+  if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname)) return;
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;
   // 第70波(EC-E):/api/missions 聚合只读投影,同在 13d。
@@ -110587,7 +110830,7 @@ async function fetchProxyModels(config, timeoutMs = 2500) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs);
   try {
-    const res = await fetch(base + '/v1/models?limit=1000', { headers, signal: ctrl.signal });
+    const res = await providerFetch(base + '/v1/models?limit=1000', { headers, signal: ctrl.signal });
     if (!res || !res.ok) return [];
     const body = await res.json();
     const data = Array.isArray(body && body.data) ? body.data
@@ -132993,6 +133236,180 @@ Object.assign(MigrationHooks, {
   copySkills: migrationCopySkills,
 });
 
+// "Test the connection" and "which address will be asked" (plan 167, 3.3). Nothing refers to this module: 13 reaches it through
+// ProviderCheckHooks (01w), so it stays outside of every cycle.
+//
+// Every failure has a stable code; the page says it in its language and puts the next step beside it. A failure also carries
+// `request`: what was asked and what came back, without secrets, for the text that a person can copy for the IT of the company.
+const ProviderCheck = (() => {
+  const REPLY_MAX = 300, OTHER_PLACES_MAX = 6, OTHER_PLACE_MS = 15000;
+  const misconfigured = (code, error, more) => ({ ok: false, code, errorClass: 'provider_misconfigured', error, ...more });
+
+  // The address of a request as people may read it: no user name or password, values that are secrets hidden.
+  function shownAddress(service, urlOf) {
+    const url = safeUrlForDisplay(String(urlOf(ProviderConnection.withoutQuery(service)) || '').split('#')[0]), query = ProviderConnection.shownQuery(service);
+    return url && query ? url + (url.includes('?') ? '&' : '?') + query : url;
+  }
+  function requestReport(service, probe, model) {
+    const wire = providerWireProtocol(service), listed = probe.probe !== 'completion';
+    return { method: listed ? 'GET' : 'POST', address: shownAddress(service, listed ? wire.modelsUrl : wire.completionUrl), apiStyle: wire.id, ...(listed || !model ? {} : { model }),
+      headers: Object.keys(wire.requestHeaders(service, { model })), status: probe.status || 0,
+      reply: redact(providerScrubSecrets(String(probe.reply || ''), service)).replace(/\s+/g, ' ').trim().slice(0, REPLY_MAX), ...(probe.cause ? { cause: redact(providerScrubSecrets(probe.cause, service)).slice(0, REPLY_MAX) } : {}) };
+  }
+
+  // The service as it would be saved, or the answer that refuses it. Real values stay in here.
+  async function serviceOf(raw) {
+    const config = await readConfig(), given = providersAsGiven([raw], config)[0];
+    // 107-S2(M5):这条路会拿还原后的 key 真的发一次请求 ——「改了地址 + 回传掩码」在这里不是「写错一份配置」而是【当场把真密钥
+    // 送出去】。所以先过同一道闸,命中就【不发请求】直接回错。
+    const conflicts = maskedSecretConflicts({ providers: [given] }, config);
+    if (conflicts.length) return { refused: misconfigured('config.masked_secret_vector_changed', maskedSecretConflictMessage(conflicts), { models: [] }) };
+    const real = unmaskProviders([given], config.providers)[0], refusal = providerConnectionRefusal([real], config);
+    if (refusal) return { refused: misconfigured(refusal.code, refusal.message, { problems: refusal.params.problems, models: [] }) };
+    const service = sanitizeProvider(real);
+    return service ? { service, usesSavedKey: String(given.apiKey || '').startsWith(ProviderConnection.MASK) } : { refused: { ok: false, error: 'invalid provider (need at least an id + baseUrl)' } };
+  }
+
+  // 401 / 403 while a key was sent: does the reply say that it did not see one? Then it wants it in another place.
+  const NOT_SEEN = /(?:missing|\bno\b|without|not (?:provided|found|present|supplied)|must (?:provide|include)|required?|未提供|缺少|没有|未携带|为空)[^.。]{0,40}(?:api[-_ ]?key|token|authorization|credential|header|密钥|令牌|认证|请求头)|(?:api[-_ ]?key|token|authorization|credential|header|密钥|令牌|认证|请求头)[^.。]{0,40}(?:missing|not (?:provided|found|present|supplied)|required|未提供|缺少|为空)/i;
+  const CERTIFICATE = /certificate|self[- ]signed|\bCERT_|_CERT\b|UNABLE_TO_(?:GET|VERIFY)|ERR_TLS/i;
+  async function explain(service, probe, model) {
+    const e = String(probe.error), cause = String(probe.cause || ''), hasKey = !!String(service.apiKey || '').trim();
+    // 先按字面抹掉本次请求带出去的值(服务商常把它们回显在报文里,模式表认不全),再过模式表。
+    const detail = redact(providerScrubSecrets(e, service)).slice(0, REPLY_MAX);
+    const request = requestReport(service, probe, model), others = hasKey ? otherPlaces(service).length : 0;
+    const say = (code, error, more) => ({ ...misconfigured(code, error), detail, request, ...more });
+    if (probe.code === 'provider.redirected') return say('provider.test_redirected', '它让我们去另一个地址(' + probe.target + ')。请求只发给填写的地址:如果那个才对,就把地址改成它', { target: probe.target });
+    // What the settings 「网络」 can do about it, and the proxy a request went through, are known to 11h (ProviderCheckHooks).
+    const url = providerWireProtocol(service).completionUrl(service), via = proxyInUse(url);
+    const proxied = (code, error) => say(code, error, { errorClass: 'network_down', proxy: via, setting: 'networkProxyMode' });
+    if (CERTIFICATE.test(cause)) {
+      return typeof ProviderCheckHooks.certificateSwitch === 'function' && ProviderCheckHooks.certificateSwitch()
+        ? say('provider.test_certificate', '这个证书不在如意信任的名单里。公司内网常见:打开「信任 Windows 里已装的证书」再试', { setting: 'trustSystemCertificates' })
+        : say('provider.test_certificate_unknown', '这个证书不在如意信任的名单里:请公司的 IT 把根证书装进 Windows(' + request.cause + ')');
+    }
+    if (via && /\bHTTP 407\b|Proxy response \(407\)/.test(e + ' ' + cause)) return proxied('provider.test_proxy_password', '代理 ' + via + ' 要另外的用户名和密码');
+    if (via && /Proxy response \(\d{3}\)/.test(cause)) return proxied('provider.test_proxy_refused', '代理 ' + via + ' 没有放行这次请求(' + detail + ')');
+    if (providerOutOfCredit(e)) return say('provider.test_no_credit', '账户余额不足或额度用尽(' + detail + '):请充值或提高额度', { errorClass: 'provider_no_credit' });
+    if (/\bHTTP 40[13]\b|unauthorized|authentication/i.test(e)) {
+      return hasKey && NOT_SEEN.test(e + ' ' + request.reply) ? say('provider.test_key_place', '它要的可能不是这种给法(' + detail + '):密钥可能要放在别的请求头里', { others })
+        : say('provider.test_unauthorized', '密钥无效或无权限(' + detail + '):请检查 API Key 是否正确、是否有额度/权限', { others });
+    }
+    // 补全试探的 404 若正文点名了模型(Anthropic 官方 / OpenAI / vLLM 对未知模型都回 404)是「模型名」的问题,不是地址;
+    // 裸 404(地址 / 路径错)正文里没有独立的 model 一词。model 后面接 _ 的(model_not_found)照算,models / remodel 不算。
+    const completion = probe.probe === 'completion';
+    if (completion && /\bHTTP 404\b/.test(e) && /(?<![a-z])model(?![a-z])/i.test(e)) return say('provider.test_model_rejected', '模型名可能不对(' + detail + ')');
+    if (/\bHTTP 404\b/i.test(e)) return say('provider.test_not_found', '端点地址可能不对(' + detail + '):实际请求的是 ' + request.address, { address: request.address, canBeExact: service.connection?.exact !== true && !/#/.test(service.baseUrl) });
+    if (completion && /\bHTTP 4\d\d\b/.test(e) && /model/i.test(e)) return say('provider.test_model_rejected', '模型名可能不对(' + detail + ')');
+    if (/timeout|fetch failed|ECONN|ENOTFOUND|EAI_AGAIN/i.test(e)) {
+      if (via) return proxied('provider.test_proxy_failed', '连不上端点(' + detail + ')。这次请求经过代理 ' + via + ',没有得到回答');
+      const proxy = await proxyOfComputer(url);
+      return proxy ? say('provider.test_unreachable_proxy', '连不上端点(' + detail + ')。这台电脑设了代理(' + proxy + '),这次没有走它。要走它试试吗?', { errorClass: 'network_down', proxy, setting: 'networkProxyMode' })
+        : say('provider.test_unreachable', '连不上端点(' + detail + '):检查网络与 Base URL,内网端点确认可达', { errorClass: 'network_down' });
+    }
+    return { ok: false, code: 'provider.test_failed', error: detail, detail, request };
+  }
+  function proxyInUse(url) {
+    try { return String((typeof ProviderCheckHooks.proxyInUse === 'function' && ProviderCheckHooks.proxyInUse(url)) || ''); } catch { return ''; }
+  }
+  // The proxy this computer has and Ruyi does not use (11h answers '' while the setting is on).
+  async function proxyOfComputer(url) {
+    try { return String((typeof ProviderCheckHooks.computerProxy === 'function' && await ProviderCheckHooks.computerProxy(url)) || ''); } catch { return ''; }
+  }
+
+  // 先列模型清单(顺带回填下拉),再用填好的模型按选定的协议发一次最小补全。修前有清单就算通:清单不分协议、有的网关还不查密钥,
+  // 协议选错时测试说成功、之后每个回合都 404。没有清单的端点(多数 Anthropic 兼容网关)必须填了模型才测得了。
+  async function test(service) {
+    let probe = await fetchOpenAiModels(service, 6000, { reply: true });
+    // The list decides nothing where its address is of our making (an exact address), or where it leads away while the model is known: the question to the model does.
+    const exact = service.connection?.exact === true || (probe.code === 'provider.redirected' && Boolean(service.model || service.models?.[0]?.id));
+    const modelsMissing = (!probe.ok && (exact || probe.notAList === true || /\bHTTP (?:404|405|501)\b/.test(String(probe.error || '')))) || (probe.ok && !(probe.models || []).length);
+    const apiStyle = normalizeProviderApiStyle(service.apiStyle);
+    const model = String(service.model || (modelsMissing && service.models && service.models[0] && service.models[0].id) || '').trim();
+    if (modelsMissing && !model) return misconfigured('provider.test_needs_model', '这个端点不提供模型清单:请先填写模型名再测试', { apiStyle, models: [] });
+    // 只做语音识别的模型没有对话接口,拿它发补全必然 404:清单拿到了就是通了;清单也拿不到时按清单那一次的报错说。
+    const caps = (service.models || []).find(m => m && m.id === model)?.caps;
+    const speech = Array.isArray(caps) && caps.length > 0 && caps.every(cap => cap === 'asr' || cap === 'asr-stream');
+    if (speech && probe.ok) return { ok: true, models: probe.models || [], model, apiStyle };
+    if (!speech && (modelsMissing || (probe.ok && model))) {
+      const listed = modelsMissing ? { models: [], modelsUnavailable: true } : { models: probe.models };
+      const reach = await probeProviderCompletion(service, model, 15000);
+      if (reach.ok) return { ok: true, ...listed, probe: 'completion', answered: reach.answered === true, model, apiStyle };
+      // 清单拿到了、只是模型 15 秒内没答完:多半是本机模型还在装载。地址与密钥没有问题,不报失败,界面补一句。
+      if (!modelsMissing && reach.error === 'timeout') return { ok: true, ...listed, probe: 'completion', model, apiStyle, modelSlow: true };
+      // 404 / 405:这个地址多半说的是另一种协议。另外两种各试一次,有应答的就点名。
+      const others = /\bHTTP 40[45]\b/.test(String(reach.error || '')) ? Object.keys(PROVIDER_WIRE_PROTOCOLS).filter(style => style !== apiStyle) : [];
+      const answers = await Promise.all(others.map(style => probeProviderCompletion({ ...service, apiStyle: style }, model, 8000)));
+      const workingApiStyle = others.find((style, i) => answers[i].ok);
+      if (workingApiStyle) return misconfigured('provider.test_wrong_protocol', '协议选错了:这个地址用的是 ' + workingApiStyle + ' 协议', { apiStyle, workingApiStyle, model, models: listed.models });
+      probe = { ...reach, ok: false, reply: String(reach.error || '').replace(/^HTTP \d{3}(?:: )?/, ''), models: listed.models, probe: 'completion', model };
+    }
+    if (probe.ok || !probe.error) return probe;
+    return { models: probe.models || [], ...(probe.probe ? { probe: probe.probe, model } : {}), ...await explain(service, probe, model), apiStyle };
+  }
+
+  // Other places for the key at the same address. The one in use is left out; "no key" only where the user's own headers are sent.
+  function otherPlaces(service) {
+    const fixed = { auth: service.connection?.auth, authHeader: service.connection?.authHeader }, at = place => JSON.stringify(Object.entries(providerWireProtocol(service).requestHeaders({ ...service, connection: { ...service.connection, ...place } }, {})).sort());
+    const now = at(fixed);
+    return [{ auth: 'bearer' }, { auth: 'x-api-key' }, { auth: 'api-key' }, { auth: 'header', authHeader: 'Authorization' }, { auth: 'header', authHeader: 'Token' },
+      ...(Object.keys(service.extraHeaders || {}).length ? [{ auth: 'none' }] : [])].filter(place => at(place) !== now).slice(0, OTHER_PLACES_MAX);
+  }
+  async function tryOtherPlaces(service, usesSavedKey) {
+    const model = String(service.model || service.models?.[0]?.id || '').trim();
+    if (!model) return misconfigured('provider.test_needs_model', '请先填写模型名再测试', { models: [] });
+    let asked = 0, reach = null;
+    for (const place of otherPlaces(service)) {
+      asked++;
+      reach = await probeProviderCompletion({ ...service, connection: { ...service.connection, authHeader: undefined, ...place } }, model, OTHER_PLACE_MS);
+      if (reach.ok) return { ok: true, ...place, asked, model, answered: reach.answered === true, remembered: usesSavedKey && await remember(service, place) };
+      if (!reach.status) break;   // nobody answers there: more questions would say nothing
+    }
+    return misconfigured('provider.test_no_place', '换了 ' + asked + ' 种给法,它都不认', { asked, models: [], ...(reach ? { request: requestReport(service, { ...reach, probe: 'completion', reply: String(reach.error || '').replace(/^HTTP \d{3}(?:: )?/, '') }, model) } : {}) });
+  }
+  // The person pressed "try another way" for the service as it is saved: what works is kept with it. For a draft with a new key
+  // the page puts it into the draft.
+  async function remember(service, place) {
+    const done = await mutateConfig(async config => {
+      const saved = (config.providers || []).find(p => p.id === service.id);
+      if (!saved || saved.apiKey !== service.apiKey || !ProviderConnection.notWidened({ ...service, connection: { ...service.connection } }, saved)) return { abort: true };
+      saved.connection = { ...(saved.connection || {}), authHeader: undefined, ...place };
+      return {};
+    }, { by: 'you' });
+    return done.ok;
+  }
+
+  // What the card shows under the address, and what is wrong with the rows, both by the functions that build the request.
+  // `connection` holds only what the page itself sent (masks stay masks): after an address was typed with parameters the page
+  // takes the rows from here.
+  async function address(raw) {
+    const config = await readConfig(), given = providersAsGiven([raw], config)[0];
+    if (!given || typeof given !== 'object') return { ok: false, error: 'invalid provider' };
+    const saved = (config.providers || []).find(p => p.id === given.id), wire = providerWireProtocol(given);
+    const real = unmaskProviders([given], config.providers)[0];
+    return { ok: true, address: shownAddress(given, wire.completionUrl), exact: given.connection.exact === true || String(given.baseUrl || '').includes('#'),
+      baseUrl: safeUrlForDisplay(given.baseUrl || ''), connection: { ...given.connection, exactBackups: given.connection.exactBackups.map(safeUrlForDisplay) },
+      extraBaseUrls: (given.extraBaseUrls || []).map(safeUrlForDisplay), problems: ProviderConnectionCheck.problems(real, saved) };
+  }
+
+  async function handleProviderCheckApiRoutes(req, res, pathname) {
+    if (req.method === 'POST' && pathname === '/api/provider/test') {
+      // Test a provider's base URL + key. Body: { provider } (saved or draft) or a bare provider; otherPlaces: true tries other places for the key.
+      const body = await readJsonBody(req), { service, usesSavedKey, refused } = await serviceOf((body && body.provider) || body);
+      send(res, json(refused || (body.otherPlaces === true ? await tryOtherPlaces(service, usesSavedKey) : await test(service))));
+      return true;
+    }
+    if (req.method === 'POST' && pathname === '/api/provider/address') {
+      const body = await readJsonBody(req);
+      send(res, json(await address((body && body.provider) || body)));
+      return true;
+    }
+    return false;
+  }
+  return Object.freeze({ handleApiRoutes: handleProviderCheckApiRoutes, test, address });
+})();
+Object.assign(ProviderCheckHooks, { handleApiRoutes: ProviderCheck.handleApiRoutes });
+
 PrivacyRecipientHooks.isPrivateExecution = () => PrivacyGateway.isExecutingOriginal();
 PrivacyRecipientHooks.configState = () => ({ generation: configReadGeneration, config: configReadCache?.snapshot });
 PrivacyRecipientHooks.queryDrives = (roots, signal) => PrivacyLocalDriveProbe.query(roots, signal);
@@ -138730,7 +139147,7 @@ const MediaImageHost = (() => {
     const provider = activeOpenAiProvider(config);
     if (!provider || provider.vision !== true) fail('vision_required');
     const wire = providerWireProtocol(provider);
-    return MediaImageService.recipientHash(wire.completionUrl(provider.baseUrl), wire.requestHeaders(provider, { model: provider.model }));
+    return MediaImageService.recipientHash(wire.completionUrl(provider), wire.requestHeaders(provider, { model: provider.model }));
   }
   async function prepare(input, signal) {
     tracePhase('host.prepare.begin');
@@ -141510,6 +141927,9 @@ module.exports = {
   // 瞬时错误重试骨架 —— unit/transient-retry.test.js 钉判据、次数、退避序列与「首字节后不重试」。
   providerBaseWithV1, providerResponsesBase, providerApiBase, providerCompletionUrl, providerRequestHeaders, providerRawCompletion, providerFixCompletion,
   providerCallIsTransient, abortableDelay, withTransientRetry, openAiStreamOnce,
+  // 3.4(方案 167 接1):一家服务怎么连(01w)、请求不跟着转到别处与报错回体的清洗(04h)、存盘前的两道检查(05)—— 一个键收口,
+  // unit/provider-connection.test.js 与 unit/provider-request-differential.test.js 直调。
+  providerConnectionTestHooks: { ProviderConnection, ProviderConnectionCheck, providerServiceUrl, providerFetch, providerModelPostOnce, providerScrubSecrets, providersAsGiven, providerConnectionRefusal, speechService, PrivacyGateway, ProviderCheck, ProviderCheckHooks },
   // 58 号批 1:服务商线协议登记表(04i)—— unit/provider-wire-protocols.test.js 钉成员齐全、归一口径与各成员金样。
   PROVIDER_WIRE_PROTOCOLS, normalizeProviderApiStyle, providerWireProtocol,
   // 131b(52 号文):句尾改错的三个纯函数 — exposed for unit(提示词加固形状／出参合理性／端点解析的失败码)。
