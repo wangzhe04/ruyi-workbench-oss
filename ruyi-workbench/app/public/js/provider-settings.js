@@ -284,6 +284,13 @@ function followDesktopMcpProbe() {
 // 页上此刻显示的就是用户刚选的值,那次保存回包会把 state.config 换成服务端的新值。
 let configWriteSeq = 0, configWritesInFlight = 0;
 function refreshStatus() { return gate.refreshStatus(); }
+// The fields of the page show the stored settings only once fillSettings has drawn them from settings that had been read. A save ends
+// "unread" but draws nothing: then the page is filled here, or a group of fields would still be saved with empty neighbours.
+let pageFilled = false;
+function fillPageOnce() {
+  if (pageFilled) return;
+  try { fillSettings(); } catch (error) { console.warn('[settings] filling the page failed', error); }
+}
 async function readStatus() {
   const seqAtRequest = configWriteSeq, fresh = await api('/api/status');
   const first = settingsUnread(), writeRaced = !first && (configWriteSeq !== seqAtRequest || configWritesInFlight > 0);   // 头一回读到：手里那份是空的，不能拿它盖掉读回来的
@@ -759,6 +766,7 @@ async function saveConfigPartial(patch, drawn = {}) {
     // 别处改过的文件夹与规则要重画：不然下一次勾选又照着旧的一张算。
     if (REBASED_SETTINGS.some(key => canonicalJson(shown[key]) !== canonicalJson(state.config[key]))) { renderWorkspacePerms(); refreshSettingsCatalog(); }
     configWriteSeq += 1;   // W6：在飞的 refreshStatus 回来时认得出「我那份 config 已经过期」（见 refreshStatus 头注）
+    fillPageOnce();
     for (const provider of state.config.providers || []) provider.models = providerModels(provider);
     refreshModelSelects();
     // 117j B2（权限口径同步）：谁写全局配置都在这一处刷一次读面，不必给每个调用方各补一遍
@@ -988,6 +996,7 @@ function fillSettings() {
   }
   paintProvidersDirty();
   if (keepTyping && keepTyping.node.value !== keepTyping.value) keepTyping.node.value = keepTyping.value;
+  if (!settingsUnread()) pageFilled = true;
 }
 // 114a(45 号文 §2 ①/§7): 设置页「语音识别」选择器 —— 服务商页签内,provider+模型一对,选中即存
 // (saveConfigPartial 部分补丁,与 compactProviderId 选择器同模具)。只列 models[].caps 含 'asr' 的模型;
@@ -2012,7 +2021,7 @@ function bindInstantSettings() {
   }
 }
 async function saveInstantSetting(entry) {
-  if (entry.whole && settingsUnread()) { toast(t('toast.settingsNotRead'), 'err'); settingsRead().catch(() => {}); return false; }   // whole: it writes its other fields too, and those are still empty
+  if ((entry.whole || entry.ids.length > 1) && !pageFilled) { toast(t('toast.settingsNotRead'), 'err'); settingsRead()?.catch(() => {}); return false; }   // a group writes its other fields too, and those are still empty
   if (entry.save) return entry.save(entry.patch());
   const patch = await entry.patch(); if (!patch) return false;
   const saved = await saveConfigPartial(patch);

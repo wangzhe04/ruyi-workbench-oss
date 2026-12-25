@@ -63,3 +63,23 @@ for (const [name, id, value, kept] of [['the gateway address and key', 'cfgClaud
     assert.deepEqual(stored[kept], before[kept]); assert.equal(stored.modelsApiKey, 'sk-test');
   });
 }
+// One single value saved before the settings are read ends nothing: the page was drawn empty and its groups still are.
+for (const [name, id, value, neighbour] of [['the gateway address and key', 'cfgClaudeAuthMode', 'bearer', config => [config.modelsApiBase, config.modelsApiKey]],
+  ['the prices', 'cfgClaudePriceCurrency', 'USD', config => config.claudePricing?.inputPerM], ['the budget', 'cfgUsageBudgetCurrency', 'USD', config => config.usageBudget?.monthly],
+  ['the search service', 'cfgSearchType', '', config => config.searchBackend?.baseUrl]]) {
+  test(`after another value was saved while the settings were on their way, a change in a group does not wipe ${name}`, async () => {
+    stored.searchBackend = { type: 'searxng', baseUrl: 'https://search.example.test', apiKey: '' };
+    const before = neighbour(structuredClone(stored));
+    const start = load.settings.refreshStatus(); load.settings.fillSettings();
+    assert.equal(await load.settings.saveConfigPartial({ theme: 'light' }), true);
+    const node = page.document.getElementById(id); if (value) node.value = value; node.dispatchEvent(new Event('change'));
+    await page.wait(20);
+    assert.deepEqual(neighbour(stored), before); assert.equal(stored.modelsApiKey, 'sk-test');
+    release(); await start;
+  });
+}
+test('once the page has been filled from the settings a group is saved again', async () => {
+  load.settings.fillSettings(); const start = load.settings.refreshStatus(); release(); await start;
+  const node = page.document.getElementById('cfgClaudeAuthMode'); node.value = 'bearer'; node.dispatchEvent(new Event('change'));
+  await page.wait(20); assert.deepEqual([stored.claudeAuthMode, stored.modelsApiBase, stored.modelsApiKey], ['bearer', 'https://gateway.example.test/v1', 'sk-test']);
+});
