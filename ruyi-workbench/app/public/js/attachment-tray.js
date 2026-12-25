@@ -14,25 +14,13 @@ import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { prepareProtectedImages, releaseImagePreviews, discardProtectedImage, isProtectedImage } from './protected-image-state.js';
 import { openImageRegionEditor } from './image-region-editor.js';
+import { pictureWordsNote } from './picture-words.js';
 export { prepareProtectedImages } from './protected-image-state.js';
 
 const IMAGE_NAME_RE = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i;
 const UPLOAD_MAX_BYTES = 90 * 1048576;
 const SLOW_PICTURE_MS = 1500;   // 文件就在本机,传得很快:还没完就是在读图里的字
-// 当前模型看不了图时,图里的字是谁读的(服务端 13b IMAGE_WORDS_BY)。以前一个字都不说,Windows 读错的数字看着像真的。
-const PICTURE_WORDS = Object.freeze({
-  'scan-text': ['chat.pictureWords.component', 'chat.pictureWords.componentHelp'], windows: ['chat.pictureWords.windows', 'chat.pictureWords.windowsHelp'],
-  empty: ['chat.pictureWords.empty', 'chat.pictureWords.emptyHelp'], nobody: ['chat.pictureWords.nobody', 'chat.pictureWords.nobodyHelp'],
-});
 const needsProtectedPreview = record => isProtectedImage(record) && (state.config?.privacyModeV1 || 'off') !== 'off';
-
-// 附件上的一小句话:图里的字是谁读的。两处托盘(工作台、管家)共用;没有这回事时是 null。
-export function pictureWordsNote(file) {
-  if (!Object.hasOwn(PICTURE_WORDS, file.ocrBy || '')) return null;
-  const words = el('span', 'muted', t(PICTURE_WORDS[file.ocrBy][0]));
-  words.title = t(PICTURE_WORDS[file.ocrBy][1]);
-  return words;
-}
 
 export function createAttachmentTray({ apiErrText = error => String((error && error.message) || error || ''), onChange = () => {} } = {}) {
   // 每条线程自己的托盘（只在这一页里记着）：没发出去的附件、还在传的那几个，都跟着线程走，不跟着人走。

@@ -18,7 +18,7 @@ import { privacyFailure, privacyVoiceFailure } from './privacy-failure.js';
 import { questions } from './thread-say.js';   // 这一页摆出过哪几道题：没看过的题，打的字不当它的回答
 // 151 阶段 1E：管家壳输入框接工作数据维护闸门（与工作台 #promptInput 同一个闸门）。
 import { setComposerDisabled, maintenanceBlocked } from './work-data-maintenance-gate.js';
-import { pictureWordsNote } from './attachment-tray.js';
+import { pictureWordsNote } from './picture-words.js';
 
 export const STEWARD_PICKER_MAX = 8;               // 候选列表最多 8 条
 const STEWARD_TARGET_KEYS = Object.freeze({
