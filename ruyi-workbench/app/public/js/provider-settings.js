@@ -170,6 +170,18 @@ function providerKeyInput(card, p, keyOptional) {
   return ki;
 }
 
+// What the search for the command line programs found (boot-failure.js createAgentCliFollow): only that is taken over, not the
+// settings as a whole. In the two path boxes of the settings it replaces what the page had put there itself, not what somebody
+// is typing. writing: a save of the settings is on its way, and its answer brings the newer paths.
+function keepCliSearch(state, fresh, writing) {
+  if (!state.status) return false;
+  const paths = formFields().filter(field => field.cliPath).map(field => ({ field, node: $(field.id), shown: formShown(field, state.config, state.status) }));
+  for (const key of ['health', 'detectedClaudePath', 'detectedKimiPath']) state.status[key] = fresh[key];
+  delete state.status.agentCliSearching;
+  if (!writing) for (const key of ['claudePath', 'kimiPath']) state.config[key] = fresh.config?.[key] ?? state.config[key];
+  for (const { field, node, shown } of paths) if (node && node !== document.activeElement && node.value === shown) node.value = formShown(field, state.config, state.status);
+  return true;
+}
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
@@ -222,21 +234,7 @@ function renderDesktopMcpStatus() {
 // 这里起一个【有界】跟进(每 1.5 s 一发,至多 60 s,同一时刻只一条),拿到非 probing 的那一份后【只】替换
 // desktopMcp／health／mcpConfigPath 三个字段、只重画桌面那一行与体检面板 —— 不调 fillSettings、不动别的字段。
 const { settingsUnread, settingsRead, builtOnNothing, ...gate } = createSettingsGate({ state, saved: () => configWriteSeq > 0, read: () => readStatus() });
-let desktopProbeFollow = null; const followAgentCliSearch = createAgentCliFollow({ api, state, take: takeAgentCliSearch });
-// What the search for the command line programs found: only that is taken over, and only what shows it is drawn again. In the
-// two path boxes of the settings it replaces what the page had put there itself, not what somebody is typing.
-function takeAgentCliSearch(fresh) {
-  if (!state.status) return;
-  const paths = formFields().filter(field => field.cliPath).map(field => ({ field, node: $(field.id), shown: formShown(field, state.config, state.status) }));
-  for (const key of ['health', 'detectedClaudePath', 'detectedKimiPath']) state.status[key] = fresh[key];
-  delete state.status.agentCliSearching;
-  if (!configWritesInFlight) for (const key of ['claudePath', 'kimiPath']) state.config[key] = fresh.config?.[key] ?? state.config[key];
-  for (const { field, node, shown } of paths) if (node && node !== document.activeElement && node.value === shown) node.value = formShown(field, state.config, state.status);
-  updateEngineDependentUI();   // also the empty state and the head of the thread
-  announceConfigChanged('status');
-  renderStatusLine();
-  renderDoctor();
-}
+let desktopProbeFollow = null; const followAgentCliSearch = createAgentCliFollow({ api, state, take: fresh => { if (keepCliSearch(state, fresh, configWritesInFlight)) { updateEngineDependentUI(); announceConfigChanged('status'); renderStatusLine(); renderDoctor(); } } });   // updateEngineDependentUI: also the empty state and the head of the thread
 const DESKTOP_PROBE_FOLLOW_MS = 1500;
 const DESKTOP_PROBE_FOLLOW_TRIES = 40;
 function followDesktopMcpProbe() {
@@ -1998,11 +1996,9 @@ function bindInstantSettings() {
   }
 }
 async function saveInstantSetting(entry) {
-  // whole: the group writes its other fields too, and before the settings are read those are still empty.
-  if (entry.whole && settingsUnread()) { toast(t('toast.settingsNotRead'), 'err'); settingsRead().catch(() => {}); return false; }
+  if (entry.whole && settingsUnread()) { toast(t('toast.settingsNotRead'), 'err'); settingsRead().catch(() => {}); return false; }   // whole: it writes its other fields too, and those are still empty
   if (entry.save) return entry.save(entry.patch());
-  const patch = await entry.patch();
-  if (!patch) return false;
+  const patch = await entry.patch(); if (!patch) return false;
   const saved = await saveConfigPartial(patch);
   if (saved && typeof entry.after === 'function') {
     try { await entry.after(patch); } catch (error) { console.warn('[settings] after-save failed', error); }
