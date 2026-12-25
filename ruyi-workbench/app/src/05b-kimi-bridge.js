@@ -1544,6 +1544,7 @@ async function ensureKimiAcpOperationPermission(context, kind, input) {
     context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), kind === 'terminal' ? 'exec' : 'edit', undefined, { alwaysAsk, owner: context.reg?.executionOwner }   // 128f-⑪
   );
   if (!decision || decision.behavior !== 'allow') throw kimiAcpRequestError(-32000, 'Operation denied by user');
+  if (blockedSinceAsked(mode, String(context.config.permissionMode || 'default'), kind === 'terminal' ? 'exec' : 'edit', kind === 'terminal' ? 'Bash' : 'Write', visibleInput)) throw kimiAcpRequestError(-32000, 'The user set this thread to plan mode while the question was open; nothing was run');
   if (decision.scope === 'session') {
     if (!Array.isArray(context.reg.kimiAcpApprovals)) context.reg.kimiAcpApprovals = [];
     context.reg.kimiAcpApprovals.push({
@@ -1693,6 +1694,20 @@ async function refuseKimiPermission(params, context) {
   kimiRefusal(title, reason, context, String(toolCall.toolCallId || ''));
   const reject = (params.options || []).find(option => String(option?.kind || '').startsWith('reject') || option?.optionId === 'reject');
   return { outcome: reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' } };
+}
+// 问之前看一眼,人点了「允许」之后再看一眼:停着的时候开关可能关了,线程可能改成了只看不动。
+async function answerKimiPermission(params, context) {
+  const modeNow = () => String(context.config && context.config.permissionMode || 'default'), asked = modeNow();
+  const refused = await refuseKimiPermission(params, context);
+  if (refused) return refused;
+  const answer = await handleKimiAcpPermissionRequest(params, context), options = params.options || [];
+  const chosen = options.find(option => option && option.optionId === answer.outcome.optionId);
+  if (kimiAcpQuestionKind(params) !== 'permission' || !String(chosen?.kind || '').startsWith('allow')) return answer;
+  const toolCall = kimiAcpPermissionToolCall(params, context), off = await refuseKimiPermission(params, context);
+  if (!off && !blockedSinceAsked(asked, modeNow(), kimiAcpToolTier(toolCall), String(toolCall.title || ''), kimiAcpPermissionInput(toolCall, context))) return answer;
+  context.reg.kimiAcpApprovals = (context.reg.kimiAcpApprovals || []).filter(row => row.toolCallId !== String(toolCall.toolCallId || ''));   // 没放行,就不留着以后用
+  const reject = options.find(option => String(option?.kind || '').startsWith('reject'));
+  return off || { outcome: reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' } };
 }
 async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   kimiAcpAssertSession(params, context);
@@ -2690,7 +2705,7 @@ async function runKimiAcpTurnPrepared(context) {
         }
         const scoped = reverseRequestContext(requestMeta);
         try {
-          if (method === 'session/request_permission') return await refuseKimiPermission(params, scoped.context) || await handleKimiAcpPermissionRequest(params, scoped.context);
+          if (method === 'session/request_permission') return await answerKimiPermission(params, scoped.context);
           if (method === 'fs/read_text_file' || method === 'fs/write_text_file') return await handleKimiAcpFsRequest(method, params, scoped.context);
           if (method.startsWith('terminal/')) return await handleKimiAcpTerminalRequest(method, params, scoped.context, requestMeta);
           if (method === 'elicitation/create') return await handleKimiAcpElicitation(params, scoped.context, requestMeta);

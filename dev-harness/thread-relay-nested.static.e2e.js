@@ -29,7 +29,7 @@ async function probe({ source = 'thread_relay', background = false, delegation =
     readAgentRunRecord: async () => null, deliverAgentRunEnvelope: async () => { cleanup.resolve(); }, agentRunCapabilities: () => ({}),
     fetch: url => { if (url === 'inert-child-provider') nestedFetches++; else parentFetches++; return { ok: true }; },
   });
-  Object.assign(box.PrivacyGateway, { active: () => null, withPolicy: (sid, work) => work(), beforeModelRequest: async body => body, disclosurePolicyGuard: () => () => {}, assertPolicyAvailable() {} });
+  Object.assign(box.PrivacyGateway, { active: () => null, covers: () => false, withPolicy: (sid, work) => work(), beforeModelRequest: async body => body, disclosurePolicyGuard: () => () => {}, assertPolicyAvailable() {} });
   const launch = sliceBlock(read('09-workflow.js'), '  const launchOrchestrateFromTurn =', '\n  // v1.0-S6'); assert.ok(launch.length > 5000);
   // This text-only provider slice shares its real module registration cell in the same VM.
   // runAgentWorkflow 新建运行时调同文件的 deriveRunTitleFromText 定标题：一并取真函数进同一 VM（基线源码没有它时 functionBlock 回空串）。

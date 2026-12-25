@@ -300,6 +300,23 @@ async function cliQuestionService(body, { method = 'POST', trusted = false, owne
 
 }
 
+// 设置里关着的命令 / 桌面工具:CLI 来问时直接拒,不拿去问人;停着问人的时候才关掉的,点了「允许」也不放行。'' = 没关。
+// 内置桌面 MCP(mcp__ai-computer-control__<tool>)按与 09/08/12 同一个 toolDisabledByPolicy 判(2026-10 能力总闸的纵深:主防线在源头,
+// 01 把同一张表算成 ACC_HIDE_TOOLS 交给 ACC,它根本不注册这些工具;这里兜旧版 ACC)。CLI 不来问的档(bypass / auto、exec 档 DAG 节点)覆盖不到。
+function cliSwitchedOff(toolName, config, reg) {
+  const accPrefix = `mcp__${DESKTOP_MCP_SERVER_ID}__`;
+  if (toolName.startsWith(accPrefix)) return toolDisabledByPolicy(toolName, config, sessionDesktopToolsOf(applySessionDesktopToolsOverride(reg.session)),
+    { serverId: DESKTOP_MCP_SERVER_ID, toolName: toolName.slice(accPrefix.length) }) || '';
+  return config.allowCommandTools === false && CLAUDE_COMMAND_TOOLS.includes(toolName) ? 'allowCommandTools=false' : '';
+}
+const cliThreadMode = (reg, config) => String((reg && reg.permissionMode) || resolvePermissionMode({ session: reg && reg.session, config }) || '');
+// 人点了「允许」之后再看一眼此刻的开关和档位(可能停了一个小时)。回拒绝的理由,'' = 照旧放行。
+async function cliAllowTooLate(toolName, input, tier, askedMode, reg) {
+  const config = await readConfig(), off = cliSwitchedOff(toolName, config, reg), mode = cliThreadMode(reg, config);
+  if (off) return toolDisabledResult(toolName, off).error;
+  return blockedSinceAsked(askedMode, mode, tier, toolName, input) ? `blocked by permission mode '${mode}' (${tier} tool): the user changed the mode while this question was open` : '';
+}
+
 async function cliPermissionService(body, { method = 'POST', trusted = false, ownerReg = null, ownerCheck = () => {}, isClosed = () => false } = {}) {
   ownerCheck();
 
@@ -316,6 +333,11 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     if (!body.input || typeof body.input !== 'object' || Array.isArray(body.input)) {
       return (json({ behavior: 'deny', message: 'the input of this tool call did not arrive, so it was not allowed; make the call again', requestId }));
     }
+    const switchedOff = cliSwitchedOff(String(body.toolName || ''), config, reg);
+    if (switchedOff) {
+      logEvent({ kind: 'permission_bridge_policy_deny', sessionId, tool: String(body.toolName), reason: switchedOff });
+      return (json({ behavior: 'deny', message: toolDisabledResult(String(body.toolName), switchedOff).error, requestId }));
+    }
     // 审计 A② 后续(CLI 直挂面):toolLoadingMode:'full' 时桥接服务器(ACC 等)直接写进 --mcp-config,由 CLI 自己调,
     // 不经工作台的三个分发点 —— 唯一还能插手的地方就是这里:CLI 为 mcp__<server>__<tool> 来问权限时,按与分发点
     // 同一个 bridgedReadPathGate 判读路径,越界 / 内部数据 / 相对路径直接拒(不弹窗、不走授权书、不走 auto 短路)。
@@ -324,19 +346,6 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     {
       const cliToolName = String(body.toolName || '');
       if (cliToolName.startsWith('mcp__') && !cliToolName.startsWith(RUYI_MCP_CLI_TOOL_PREFIX)) {
-        // 2026-10 能力总闸(纵深):CLI 直挂的内置桌面 MCP(mcp__ai-computer-control__<tool>)来问权限时,按与 09/08/12 同一个
-        // toolDisabledByPolicy 判,被 allowCommandTools / allowDesktopTools(+ 这条线程的 desktopTools)关掉的直接拒,不弹窗。
-        // 主防线在源头:01 把同一张表算成 ACC_HIDE_TOOLS 交给 ACC,它根本不注册这些工具;这里兜的是旧版 ACC(不认该变量)。
-        // 同样覆盖不到 CLI 不来问的档(bypass / auto、exec 档 DAG 节点)—— 那几档只靠源头裁剪。
-        const accPrefix = `mcp__${DESKTOP_MCP_SERVER_ID}__`;
-        if (cliToolName.startsWith(accPrefix)) {
-          const policyOff = toolDisabledByPolicy(cliToolName, config, sessionDesktopToolsOf(applySessionDesktopToolsOverride(reg.session)),
-            { serverId: DESKTOP_MCP_SERVER_ID, toolName: cliToolName.slice(accPrefix.length) });
-          if (policyOff) {
-            logEvent({ kind: 'permission_bridge_policy_deny', sessionId, tool: cliToolName, reason: policyOff });
-            return (json({ behavior: 'deny', message: toolDisabledResult(cliToolName, policyOff).error, requestId }));
-          }
-        }
         const input = body.input && typeof body.input === 'object' && !Array.isArray(body.input) ? body.input : {};
         const readRefusal = await bridgedReadPathGate(cliToolName, input, { sessionId, session: reg.session, config }); ownerCheck();
         if (readRefusal) {
@@ -344,10 +353,6 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
           return (json({ behavior: 'deny', message: readRefusal.error || 'path not allowed', requestId }));
         }
       }
-    }
-    // 「允许执行命令」在回合中途关掉的:起进程时没带这条拒绝,它来问的这一步拒,不拿关着的东西去问人。
-    if (config.allowCommandTools === false && CLAUDE_COMMAND_TOOLS.includes(String(body.toolName || ''))) {
-      return (json({ behavior: 'deny', message: toolDisabledResult(String(body.toolName), 'allowCommandTools=false').error, requestId }));
     }
     // Claude Code 自己的写文件工具:不许写的位置当场拒,工作文件夹外面的每一次都由人来答(03 cliWriteTarget)。
     const writeTarget = CLI_WRITE_TOOLS.includes(String(body.toolName || '')) ? await cliWriteTarget(body.input, { session: reg.session, config }, 'cli_write') : {};
@@ -368,7 +373,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     // (请求级 > 会话级 > 全局,10 runSessionTurn 解析);修前读 config.permissionMode —— 全局 auto 时,一条被
     // 收紧到 default/plan 的线程(或交办卡/定时任务的请求级收紧)经 CLI 桥发来的 edit/exec 请求被静默放行。
     // 登记表上没有这个值(Kimi 等其它引擎)就按会话头 + 全局解析,仍比「只看全局」更紧或相等。
-    const bridgeMode = String((reg && reg.permissionMode) || resolvePermissionMode({ session: reg && reg.session, config }) || '');
+    const bridgeMode = cliThreadMode(reg, config);
     const bridgeGate = nativeToolGate(bridgeMode, bridgeTier, String(body.toolName || ''), body.input || {});
     // auto 档的低风险动作在原生引擎里已经不弹窗了,CLI 桥必须同口径 —— 否则同一个「全自动」在两个引擎
     // 下行为不一致。只对 auto 档短路(其余档位一行不变:read/bypass 的既有落点仍走下面那条路)。
@@ -399,7 +404,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     // TTL 内无决定则回落 deny(fail-closed)。entry.timer 重赋为 TTL 定时器,/api/permission/decision 与 clearPendingPermissions 照常清对。
     const ownerAlive = () => { try { ownerCheck(); return true; } catch { return false; } };
     const cliPause = config.autonomyPauseOnTimeout && driverAutoSessions.has(sessionId);
-    const decision = await new Promise(resolve => {
+    let decision = await new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
       const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true };
@@ -459,6 +464,8 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       pendingPermissions.set(requestId, entry);
     });
     ownerCheck();
+    const tooLate = decision && decision.behavior === 'allow' ? await cliAllowTooLate(String(body.toolName || ''), body.input, bridgeTier, bridgeMode, reg) : ''; ownerCheck();
+    if (tooLate) decision = { behavior: 'deny', message: tooLate };
     try { reg.onEvent({ type: 'permission_decision', requestId, behavior: decision && decision.behavior === 'allow' ? 'allow' : 'deny', message: decision && decision.message }); } catch { /* stream gone */ }
     if (reg) { reg.pausePending = false; reg.lastEventAt = Date.now(); } // 解除暂停豁免 + 重置看门狗时钟(暂停不算子进程空闲)
     if (isClosed()) return; // request already gone (e.g. child died)

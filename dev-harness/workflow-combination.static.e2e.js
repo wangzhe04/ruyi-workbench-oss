@@ -44,7 +44,7 @@ async function combined() {
       args.onEvent({ type: 'result', ok: true });
     },
   });
-  Object.assign(box.PrivacyGateway, { enabled: () => false });
+  Object.assign(box.PrivacyGateway, { enabled: () => false, covers: () => false });
   const runtime = read('04-permission-runtime.js'), store = read('02-session-store.js');
   Object.assign(box, {path, process:{platform:process.platform,env:{}}, fs:{realpathSync:{native:cwd=>path.resolve(cwd)}}});
   const code = read('01e-permission-modes.js') + '\n' + read('03c-model-dispatch-context.js')

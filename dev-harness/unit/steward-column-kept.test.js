@@ -144,7 +144,7 @@ test('the buttons under "it asks you" stay the same ones while the question does
   assert.equal(buttons().length, 0);
 });
 
-test('words begun for one question are never sent to the next one', async () => {
+test('words begun for one question are never sent to the next one', async t => {
   const { shell, $, rows } = world, sent = () => world.answers || [];
   const question = (id, text, more) => ({ id, type: 'question', status: 'pending', sessionId: 'sess_B', requestedAt: new Date().toISOString(), questions: [{ id: 'q', question: text, answerMode: 'text', allowOther: true, options: [], ...more }] });
   const card = async list => { world.asking = list; Object.assign(rows[1], list.length ? { aggregateState: 'needs_you', asksYou: { kind: 'question', text: list[0].questions[0].question } } : { asksYou: null, pending: {}, aggregateState: 'done' }); await shell.drawer.refreshOnce(); await tick(20); };
@@ -169,9 +169,11 @@ test('words begun for one question are never sent to the next one', async () => 
   assert.equal(sent().at(-1).questionId, 'q_E');
   // An option that was pressed for the question before does not answer the one that took its place under the hand.
   const pick = { answerMode: 'single', options: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }] }, count = sent().length;
+  // The clock of the page stands still here: on a busy machine more than the guard's 600 ms pass between drawing and pressing.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   await card([question('q_F', 'Keep it?', pick)]); await card([question('q_G', 'Remove it?', pick)]);
   const button = $('stewardDrawerAskOptions').querySelectorAll('button')[0]; button.onpointerdown?.(); button.click(); await tick(20); assert.equal(sent().length, count);
-  await new Promise(done => setTimeout(done, 650)); button.onpointerdown?.(); button.click(); await tick(20); assert.equal(sent().at(-1).questionId, 'q_G');
+  t.mock.timers.tick(650); button.onpointerdown?.(); button.click(); await tick(20); assert.equal(sent().at(-1).questionId, 'q_G'); t.mock.timers.reset();
   await card([]); world.asking = [];
 });
 

@@ -382,6 +382,9 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     let later = null;
     async function finishAtStart() {
       later = async () => {}; const result = await finishMove();
+      // Another start of the same moment can still have read the plan. It holds this folder for a moment, sees that the move is over and
+      // ends. If this one asked for its lock just then, nobody would run. Somebody who stays is told by the start itself.
+      if (result?.finished || result?.cancelled) for (let looks = 0; looks < 10; looks++) { const free = await host.own([host.dataRoot()]); if (free) { await free(); break; } await pause(150); }
       // Another start can have finished the move meanwhile. Then the folder of this one is a former copy: it must stay in the list.
       // It is only read, because the file tools stay out of what it names (13bp guardRoots).
       host.confirm?.(); if (result !== PASSED) return result; later = null; await oldState().catch(() => {}); return null;

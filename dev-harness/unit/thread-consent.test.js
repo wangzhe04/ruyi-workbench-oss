@@ -43,16 +43,18 @@ test('the server moves the mark when the mode gets stricter, for the thread or f
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ configSchema: 12, permissionMode: 'auto', autoImportMcpServers: false, autoImportClaudeCodeMcp: false, desktopMcp: { enabled: false, autodetect: false } }));
   const s = require('../lib/server-internals').loadServerInternals(['createSession', 'saveSession', 'updateSessionMeta', 'mutateConfig', 'readConfig', 'threadConsentMark', 'requestSessionExecutionStop', 'recordSessionExecutionOwner', 'sessionExecutionSnapshot', 'turnSettlers', 'RUYI_EVENTS']);
   try {
-    await s.readConfig();
+    const first = Number(s.threadConsentMark('x').split(':')[1]);
+    await s.mutateConfig(cfg => { cfg.permissionMode = 'default'; }); assert.ok(Number(s.threadConsentMark('x').split(':')[1]) > first, 'the very first change after the start counts');
+    await s.mutateConfig(cfg => { cfg.permissionMode = 'auto'; }); const all = Number(s.threadConsentMark('x').split(':')[1]);
     const a = await s.createSession({ title: 'a' }), b = await s.createSession({ title: 'b' }), frames = []; for (const x of [a, b]) await s.saveSession(x);
     s.RUYI_EVENTS.subscribe((name, payload) => { if (name === 'thread.consent_ended') frames.push(payload); });
     const seq = x => Number(s.threadConsentMark(x.id).split(':')[1]), mode = m => s.updateSessionMeta(a.id, { permissionMode: m });
     let before = seq(a);
     await mode('bypass'); assert.equal(seq(a), before, 'looser');
-    await mode('default'); assert.ok(seq(a) > before, 'stricter'); assert.equal(seq(b), 0, 'the other thread keeps its own');
+    await mode('default'); assert.ok(seq(a) > before, 'stricter'); assert.equal(seq(b), all, 'the other thread keeps its own');
     before = seq(a); await mode(null); await mode('auto'); assert.equal(seq(a), before, 'back to the default, which is looser');
-    await s.mutateConfig(cfg => { cfg.permissionMode = 'bypass'; }); assert.equal(seq(b), 0);
-    await s.mutateConfig(cfg => { cfg.permissionMode = 'default'; }); assert.ok(seq(a) > before && seq(b) > 0, 'a stricter default ends it everywhere');
+    await s.mutateConfig(cfg => { cfg.permissionMode = 'bypass'; }); assert.equal(seq(b), all);
+    await s.mutateConfig(cfg => { cfg.permissionMode = 'default'; }); assert.ok(seq(a) > before && seq(b) > all, 'a stricter default ends it everywhere');
     before = seq(b);
     const owner = { driverRunId: 'drun_1', sessionId: b.id, cancel() {}, signal: new AbortController().signal };
     s.turnSettlers.set(b.id, owner); s.recordSessionExecutionOwner(b.id, owner);
