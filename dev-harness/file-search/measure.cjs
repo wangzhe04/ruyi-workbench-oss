@@ -6,7 +6,7 @@
 // asked.json has, for each question with an answer, the searches that a model (deepseek-flash) really made with the tool of 3.2,
 // and the words it used when it could ask for words. For every search: does the result hold the passage with the answer, does it
 // name the file, how long is it. The numbers behind the plan of 3.4; not a test, it needs the big folder.
-// texts.ndjson = one line { path, text, headings, why } per document, as `native-file-read.py --search` gives them (load.cjs).
+// texts.ndjson = one line { path, text, headings, why } per document, written by make-texts.cjs.
 // --every 5: every fifth question. --cold: only as many as fit in the time are read, 12 per second. --ahead 1000: that many were read in the background before the question (13bs), the small ones first.
 const fs = require('node:fs'), path = require('node:path'), { load, holds, plainPattern } = require('./load.cjs');
 const args = process.argv.slice(2), at = name => args.indexOf('--' + name), [corpus, textFile] = args, cold = at('cold') >= 0, every = at('every') >= 0 ? Number(args[at('every') + 1]) : 1;
