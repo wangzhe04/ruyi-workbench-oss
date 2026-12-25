@@ -1725,9 +1725,14 @@
       "file": "02c-turn-segments.js",
       "layer": "foundation",
       "provides": [
+        "HELPER_LABEL_CHARS",
+        "HELPER_RESULT_CHARS",
+        "HELPER_TASK_CHARS",
         "createToolGap",
         "createTurnSegmentBuilder",
-        "iterationTextGap"
+        "helperSegmentFacts",
+        "iterationTextGap",
+        "settleHelperSegment"
       ],
       "requires": []
     },
@@ -12300,6 +12305,7 @@
         "getAgentRoleLibrary",
         "gitExec",
         "hasInterruptingSteer",
+        "helperSays",
         "httpRequestInternalTargetReason",
         "hyperlinkComponentEnabled",
         "legacyToolCatalogSearch",
@@ -14819,6 +14825,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "fetchOpenAiModels",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "helperSays",
           "kinds": [
             "call"
           ]
@@ -19875,6 +19888,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "wordsWereRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
+          "symbol": "createTurnSegmentBuilder",
           "kinds": [
             "call"
           ]

@@ -12916,6 +12916,9 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
 //   · **工具结果一个字节都不出现在这里**。结果可能是整份文件、可能含密钥,而这条信封是
 //     「看一眼它在干嘛」用的,不是审计面。回合一结束真消息落盘,经典壳照常拿到全部。
 // snapshot()(落盘那一份)与本函数各走各的:落盘形状一个字节不变。
+// What only the page knew until the turn was over is kept here too, so that a thread that is opened again shows the same: how long
+// a tool took, and of a helper its task, role, model, state and a short result. `at` is when the event came. It is handed in, this
+// file never looks at the clock: a page that goes back to a running turn replays its events in one go, and would measure nothing.
 function createTurnSegmentBuilder() {
   // 这几个常量与这个小函数【故意留在函数体内】:dev-harness/turn-narrative.static.e2e.js 是把
   // createTurnSegmentBuilder 整段抠出来在 vm 沙箱里跑的,挂在模块顶层的东西那边一个也看不见。
@@ -12926,6 +12929,8 @@ function createTurnSegmentBuilder() {
   // A5 的 full 只攒 assistant_delta,不含思考,所以这里的总量本来就该比它宽一档。
   const LIVE_TURN_TEXT_BUDGET = 24000;
   const LIVE_TURN_PREVIEW_CHARS = 200;
+  // Stays out of the snapshot of a running turn: it is there to see what goes on, and results do not leave with it.
+  const STORED_ONLY_KEYS = ['durationMs', 'result', 'resultTruncated'];
   // 只有这两个键装得下长文本;其余字段(status/name/planId…)都是短标量,不进预算。
   const LIVE_TURN_LONG_KEYS = ['text', 'markdown'];
   // 工具卡头一行的「参数摘要」挑哪个字段:与前端 chat-render-primitives.js 的 TC_ARG_KEYS 逐字对齐
@@ -12944,6 +12949,7 @@ function createTurnSegmentBuilder() {
   };
   const segments = [];
   const toolSegments = new Map();
+  const toolStarts = new Map();   // when each running tool began
   // 117o-A7:工具参数摘要【与段分开存】—— 落盘的 snapshot() 一个字节都拿不到它(段上不加字段),
   // 只有在途的 liveSnapshot() 会去查。有界:条数与段数同顶,超顶丢最早的。
   const toolPreviews = new Map();
@@ -12977,7 +12983,13 @@ function createTurnSegmentBuilder() {
     fallbackBatchId = '';
     lastEventType = type;
   };
-  const consume = evt => {
+  const settleTool = (segment, status, at) => {
+    segment.status = status;
+    const took = Math.round(at - toolStarts.get(segment.toolCallId));   // not a number without both times
+    if (Number.isFinite(took)) segment.durationMs = Math.max(0, took);
+    toolStarts.delete(segment.toolCallId);
+  };
+  const consume = (evt, at) => {
     if (!evt || typeof evt !== 'object') return;
     if (evt.type === 'assistant_delta') { appendText('text', evt.text); return; }
     if (evt.type === 'thinking_delta') { appendText('thinking', evt.text); return; }
@@ -12990,6 +13002,7 @@ function createTurnSegmentBuilder() {
       const segment = { id: nextId(), type: 'tool', toolCallId, name: String(evt.name || 'tool'), batchId, status: 'running' };
       segments.push(segment);
       toolSegments.set(toolCallId, segment);
+      toolStarts.set(toolCallId, at);
       // 117o-A7:参数摘要只进这张【旁挂】表,不进段 —— 落盘形状因此逐字节不变。
       toolPreviews.set(toolCallId, liveTurnInputPreview(evt.input));
       while (toolPreviews.size > LIVE_TURN_SEGMENTS_MAX) toolPreviews.delete(toolPreviews.keys().next().value);
@@ -12998,7 +13011,7 @@ function createTurnSegmentBuilder() {
     }
     if (evt.type === 'tool_result' && !evt.subagentId) {
       const segment = toolSegments.get(String(evt.id || ''));
-      if (segment) segment.status = evt.isError ? 'error' : 'done';
+      if (segment) settleTool(segment, evt.isError ? 'error' : 'done', at);
       fallbackBatchId = '';
       lastEventType = 'tool_result';
       return;
@@ -13007,11 +13020,13 @@ function createTurnSegmentBuilder() {
       const key = String(evt.id || '');
       if (!key) return;
       if (evt.state === 'start' && !subagentSegments.has(key)) {
-        const segment = { id: nextId(), type: 'subagent', toolCallId: key, status: 'running' };
+        const segment = { id: nextId(), type: 'subagent', toolCallId: key, status: 'running', ...helperSegmentFacts(evt) };
         if (evt.background === true) segment.background = true; // 代理模式 v2:后台 run 的节点,回合收尾不标 cancelled
         segments.push(segment); subagentSegments.set(key, segment);
       } else if (subagentSegments.has(key) && (evt.state === 'end' || evt.state === 'background')) {
-        subagentSegments.get(key).status = evt.state === 'background' ? 'running' : (evt.ok === false ? 'error' : 'done');
+        // Sent into the background by the engine itself (Kimi Code, Claude Code): unlike `background`, which is a run of our own that
+        // reports later, nothing more need come. It was not interrupted, so finalizeAll leaves this state as it is.
+        if (evt.state === 'background') subagentSegments.get(key).status = 'background'; else settleHelperSegment(subagentSegments.get(key), evt);
       }
       fallbackBatchId = '';
       lastEventType = 'subagent';
@@ -13163,10 +13178,10 @@ function createTurnSegmentBuilder() {
       segments.push({
         id: nextId(), type: 'error',
         text: String(evt.error || evt.reason || '').slice(0, 4000),
-        errorClass: String(evt.errorClass || ''),
+        errorClass: String(evt.errorClass || ''), ...(typeof evt.providerId === 'string' && evt.providerId ? { providerId: evt.providerId.slice(0, 120) } : {}),
         // Keep bounded machine identity and execution uncertainty, never the raw
         // structured error/params/stack, for the same live and history guidance.
-        ...(typeof code === 'string' && /^(?:privacy|mcp_consumer)\.[a-z_]{1,80}$/.test(code) ? { code } : {}),
+        ...(typeof code === 'string' && /^(?:(?:privacy|mcp_consumer)\.[a-z_]{1,80}|cli-missing)$/.test(code) ? { code } : {}),
         ...(evt.operationMayHaveExecuted === true || detail.operationMayHaveExecuted === true ? { operationMayHaveExecuted: true } : {}),
         ...(evt.resultUnavailable === true || detail.resultUnavailable === true ? { resultUnavailable: true } : {}),
       });
@@ -13189,6 +13204,7 @@ function createTurnSegmentBuilder() {
       if (!keepable(segment)) continue;
       if (kept.length >= LIVE_TURN_SEGMENTS_MAX || budget <= 0) { truncated = true; break; }
       const copy = { ...segment };
+      for (const key of STORED_ONLY_KEYS) delete copy[key];
       for (const key of LIVE_TURN_LONG_KEYS) {
         const value = typeof copy[key] === 'string' ? copy[key] : '';
         if (!value) continue;
@@ -13218,7 +13234,7 @@ function createTurnSegmentBuilder() {
   // 与 loadSession 的 healStalePendingSegments 同语义 -- 区别是这里在落盘前修,免去重进会话才修复的窗口。
   // 代理模式 v2:后台代理 run(segment.background)与父回合解耦 —— 回合结束它仍在跑,不能标 cancelled;改标 'background'
   // (静态重绘读作「后台运行」,真实终态看代理面板/后台任务条)。
-  const finalizeAll = (reason) => {
+  const finalizeAll = (reason, at) => {
     const note = String(reason || 'turn ended; in-flight tool was interrupted').slice(0, 200);
     let healed = 0;
     for (const seg of segments) {
@@ -13228,6 +13244,7 @@ function createTurnSegmentBuilder() {
         continue;
       }
       if ((seg.type === 'tool' || seg.type === 'subagent') && seg.status === 'running') {
+        if (seg.type === 'tool') settleTool(seg, 'cancelled', at);
         seg.status = 'cancelled'; seg.note = note; healed += 1;
       } else if (seg.type === 'workflow' && (seg.status === 'running' || seg.status === 'paused')) {
         seg.status = 'cancelled'; seg.note = note; healed += 1;
@@ -13236,6 +13253,27 @@ function createTurnSegmentBuilder() {
     return healed;
   };
   return { consume, snapshot, liveSnapshot, createBatchId, finalizeAll };
+}
+
+const HELPER_TASK_CHARS = 200, HELPER_LABEL_CHARS = 120, HELPER_RESULT_CHARS = 4000;
+// Who a helper is, from the event that starts it. The agents of Claude Code bring a record of their own (nativeAgents) with the
+// result in it, so theirs is not kept twice.
+function helperSegmentFacts(evt) {
+  const facts = { task: String(evt.task || '').slice(0, HELPER_TASK_CHARS) };
+  for (const [key, value] of [['role', evt.roleLabel || evt.roleId], ['model', evt.model], ['agentKey', evt.agentKey], ['workflowId', evt.runId]]) {
+    if (value) facts[key] = String(value).slice(0, HELPER_LABEL_CHARS);
+  }
+  if (evt.roleClamped) facts.roleClamped = true;
+  if (Array.isArray(evt.dependsOn) && evt.dependsOn.length) facts.dependsOn = evt.dependsOn.slice(0, 20).map(key => String(key).slice(0, HELPER_LABEL_CHARS));
+  if (evt.native === true && evt.engine === 'claude') facts.driver = 'claude';
+  return facts;
+}
+function settleHelperSegment(segment, evt) {
+  segment.status = evt.ok === false ? 'error' : 'done';
+  if (Number.isFinite(evt.resultChars)) segment.resultChars = evt.resultChars;
+  const result = segment.driver === 'claude' || typeof evt.result !== 'string' ? '' : evt.result;
+  if (result) segment.result = result.slice(0, HELPER_RESULT_CHARS);
+  if (result && (evt.resultTruncated === true || result.length > HELPER_RESULT_CHARS)) segment.resultTruncated = true;
 }
 
 // 两段文字拼成一份时之间补一个空行:修前直接首尾相接,「我先看一下文件。」+「结论:…」粘成一句。前后任一侧为空不补;
@@ -25897,9 +25935,20 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       if (segment && ['text', 'thinking'].includes(segment.type) && typeof segment.text === 'string') {
         const restoredText = await context.text(segment.text); if (restoredText !== segment.text) { result.push({ ...segment, text: restoredText }); changed = true; continue; }
       }
+      const helper = await displayHelper(context, segment);
+      if (helper !== segment) { result.push(helper); changed = true; continue; }
       result.push(segment);
     }
     return changed ? result : segments;
+  }
+  // What a helper was asked and what it found are words of the model, in the stored segment as in the event of the running turn.
+  async function displayHelper(context, row) {
+    if (row?.type !== 'subagent') return row;
+    let next = row;
+    for (const key of ['task', 'result']) if (typeof row[key] === 'string') {
+      const value = await context.text(row[key]); if (value !== row[key]) next = { ...next, [key]: value };
+    }
+    return next;
   }
   // 150 P6: session/list metadata (names, summaries, recent request) is a display copy too.
   // Legacy rows may carry references or a reference cut in half; never show either raw.
@@ -25967,6 +26016,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   async function displayLabels(rows, idOf) { return (await displayLabelsStamped(rows, idOf)).rows; }
   async function displayEnvelopeCopy(context, envelope) {
     if (!envelope || typeof envelope !== 'object') return envelope;
+    if (envelope.type === 'subagent') return displayHelper(context, envelope);
     let next = envelope;
     const set = (key, value) => { if (value !== envelope[key]) { if (next === envelope) next = { ...envelope }; next[key] = value; } };
     if (typeof envelope.displayTitle === 'string') set('displayTitle', await context.text(envelope.displayTitle));
@@ -48011,7 +48061,7 @@ async function runClaudeTurn({
   onEvent = evt => {
     const normalized = evt && typeof evt === 'object' && !evt.traceId ? { ...evt, traceId: activeTraceId } : evt;
     if (liveTailReg) appendLiveTail(liveTailReg, normalized);
-    turnSegments.consume(normalized);
+    turnSegments.consume(normalized, Date.now());
     downstreamEvent(normalized);
   };
   const config = turnConfig || await readConfig();
@@ -73980,6 +74030,12 @@ function claudeSubAgentTurnBudget(maxIters, role) {
   if (maxIters != null && maxIters !== '' && Number.isFinite(Number(maxIters))) return Math.max(0, Math.round(Number(maxIters)));
   return Math.max(0, Math.round(Number(explicitAgentRoleBudget(role, 'claude')) || 0));
 }
+// What a helper came to, or why it did not, as its card shows it while the turn runs and after a reload (02c). Bounded: the whole
+// text goes to the model that asked for it.
+function helperSays(text) {
+  const said = String(text || ''), kept = said.slice(0, 4000);
+  return kept ? { result: kept, ...(kept.length < said.length ? { resultTruncated: true } : {}) } : {};
+}
 async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, cliNodeContext, enterCliAttempt }) {
   if (typeof PrivacyGateway !== 'undefined') { PrivacyGateway.assertSupported(config, 'cli'); PrivacyGateway.assertSupported(await readConfig(), 'cli'); }
   const started = Date.now();
@@ -74309,14 +74365,14 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       },
     });
     if (okText !== null) {
-      onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: true, resultChars: okText.length, task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
+      onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: true, resultChars: okText.length, ...helperSays(okText), task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
       return { ok: true, result: okText, iters: 1, toolCalls: okToolCalls };
     }
     if (!killed && lastFinalText.trim().length >= 80 && lastToolCalls > 0) {
-      onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: true, degraded: true, resultChars: lastFinalText.length, task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
+      onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: true, degraded: true, resultChars: lastFinalText.length, ...helperSays(lastFinalText), task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
       return { ok: true, degraded: true, warning: lastErr || 'Claude CLI exited after producing usable output', result: lastFinalText, iters: 1, toolCalls: lastToolCalls };
     }
-    onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: false, resultChars: lastFinalText.length, task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
+    onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: false, resultChars: lastFinalText.length, ...helperSays(lastErr || lastFinalText), task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
     return { ok: false, error: lastErr || '子代理未产出结论', result: lastFinalText, iters: 1, toolCalls: lastToolCalls };
   } finally {
     // v1.4-OSS 用量看板(补): ONE ledger row for the whole node (accumulated across attempts). Billing fields via
@@ -76139,7 +76195,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     });
     onEvent({ type: 'subagent_usage', id: subagentId, agentKey, inTok: subIn, outTok: subOut, cost, currency, estimated }); // 29c: 同 Claude 路径(两引擎对称)
   } catch { /* accounting must never break the sub-agent */ }
-  onEvent({ type: 'subagent', id: subagentId, state: 'end', ok, resultChars: finalText.length, task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel, engine: 'openai' });
+  onEvent({ type: 'subagent', id: subagentId, state: 'end', ok, resultChars: finalText.length, ...helperSays(ok ? finalText : blocker?.error || subErr || finalText), task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel, engine: 'openai' });
   if (!ok) {
     const fail = { ok: false, error: blocker?.error || subErr || '子代理未产出结论', result: finalText, iters, toolCalls: toolCallCount };
     if (blocker) fail.errorClass = blocker.errorClass;
@@ -79781,7 +79837,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               });
             }
             if (evt && evt.type === 'subagent' && evt.state === 'start' && !node.modelStartedAt) node.modelStartedAt = nowIso();
-            try { onEvent(evt); } finally { if (evt && evt.type === 'subagent_usage') accumulateRunUsage(run, evt); recordAgentNodeProgress(run, node, evt); recordNodeContinuation(node, evt, evt?.type === 'tool_use' && nodeToolOnlyLooks(evt.name)); throttledSaveRun(); }
+            try { onEvent(evt?.type === 'subagent' ? { ...evt, runId } : evt); } finally { if (evt && evt.type === 'subagent_usage') accumulateRunUsage(run, evt); recordAgentNodeProgress(run, node, evt); recordNodeContinuation(node, evt, evt?.type === 'tool_use' && nodeToolOnlyLooks(evt.name)); throttledSaveRun(); }
           };
           // 同一个助手跑一趟;合并撞车时 place.finish 还会再叫它一次。
           runHelper = async helperTask => {
@@ -80622,7 +80678,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 117l D4:尾巴接在【这个】包装里而不是 reg.onEvent 上 —— reg.onEvent 只看得见桥接/MCP
     // 那一路的事件(见它自己的头注),工具循环里的 assistant_delta / tool_use 走的是本地 onEvent。
     if (liveTailReg) appendLiveTail(liveTailReg, normalized);
-    turnSegments.consume(normalized);
+    turnSegments.consume(normalized, Date.now());
     downstreamEvent(normalized);
   };
   config = config || await readConfig();
@@ -89593,7 +89649,7 @@ const TurnEnd = (() => {
   // ownTodos, ownHistory (provider history kept here), heard (words of an earlier turn that the model has read now, 05b unheardWords), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   async function finish(turn) {
-    const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
+    const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped, endedAt = Date.now();
     const note = failureNote(turn), gap = turn.text && note ? '\n\n' : '', text = turn.text + gap + note, errorClass = turn.errorClass || (turn.idleMs ? 'idle_timeout' : undefined);
     if (turn.unheard && turn.text) turn.segments.consume({ type: 'assistant_delta', text: turn.text });   // a reload draws the segments
     if (note) {
@@ -89610,7 +89666,7 @@ const TurnEnd = (() => {
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
     wordsWereRead(turn.heard || [], session.turnSeq);
     // Nothing of an ended turn may be stored as still running.
-    turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
+    turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成', endedAt);
     session.messages.push({
       role: 'assistant', content: text, turnSeq: session.turnSeq, thinking: turn.thinking || undefined,
       toolCalls: toolCalls.length ? toolCalls : undefined, segments: turn.segments.snapshot(), nativeAgents: turn.nativeAgents?.length ? turn.nativeAgents : undefined,
@@ -89659,9 +89715,13 @@ const TurnEnd = (() => {
   // A turn that could not even start: no program, no address or no model. It says so in the conversation. It has done nothing,
   // so there is nothing to sum up, and what the thread was still to be told waits for the next turn.
   async function refuse(turn) {
-    const { session, onEvent, text, errorClass, error } = turn;
+    const { session, onEvent, text, errorClass, error } = turn, segments = createTurnSegmentBuilder();
     if (turn.executionOwner) turn.executionOwner.did = { how: 'none' };
-    session.messages.push({ role: 'assistant', content: text, segments: [{ id: 'segment-1', type: 'text', text }], traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
+    // The reason stands beside the sentence, so that a reload draws the card with the way to the settings as well.
+    segments.consume({ type: 'assistant_delta', text });
+    // Which provider it was stands there too: the person may use another one by the time the card is clicked.
+    segments.consume({ type: 'result', ok: false, error, errorClass, providerId: turn.who.providerId, ...turn.result });
+    session.messages.push({ role: 'assistant', content: text, segments: segments.snapshot(), traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     await saveSession(session, { executionOwner: turn.executionOwner });
     onEvent({ type: 'assistant_delta', text });

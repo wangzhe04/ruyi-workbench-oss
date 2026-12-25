@@ -4806,6 +4806,7 @@
   "chat.agentEnvelopeSummary": "Agent summary",
   "chat.agentEnvelopeArtifacts": "Artifacts: {{list}}",
   "chat.nativeAgentCompleted": "✓ Completed",
+  "chat.helperWentOn": "Moved to the background · no result came back here",
   "chat.nativeAgentInterrupted": "⚠ Interrupted",
   "workflow.nativeClaude.runTitle": "Claude Native Agents",
   "workflow.spawnAgent.runTitle": "Ad-hoc agent",

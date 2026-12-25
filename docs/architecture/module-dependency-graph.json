@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 178,
-    "providedSymbols": 5878,
-    "requiredSymbols": 5658,
-    "edges": 1201,
+    "providedSymbols": 5884,
+    "requiredSymbols": 5660,
+    "edges": 1202,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -1789,9 +1789,14 @@
       "layer": "foundation",
       "note": "110-3b: 从 02-session-store.js 搬出回合分段构建器 createTurnSegmentBuilder(纯搬家,零行为变更)",
       "provides": [
+        "HELPER_LABEL_CHARS",
+        "HELPER_RESULT_CHARS",
+        "HELPER_TASK_CHARS",
         "createToolGap",
         "createTurnSegmentBuilder",
-        "iterationTextGap"
+        "helperSegmentFacts",
+        "iterationTextGap",
+        "settleHelperSegment"
       ],
       "requires": []
     },
@@ -12526,6 +12531,7 @@
         "getAgentRoleLibrary",
         "gitExec",
         "hasInterruptingSteer",
+        "helperSays",
         "httpRequestInternalTargetReason",
         "hyperlinkComponentEnabled",
         "legacyToolCatalogSearch",
@@ -15047,6 +15053,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "fetchOpenAiModels",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "helperSays",
           "kinds": [
             "call"
           ]
@@ -20115,6 +20128,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "wordsWereRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
+          "symbol": "createTurnSegmentBuilder",
           "kinds": [
             "call"
           ]
@@ -51692,6 +51712,7 @@
         "callQuestion",
         "dropPolicyDisabledBridgedTools",
         "fetchOpenAiModels",
+        "helperSays",
         "nativeToolGate",
         "nativeToolTier",
         "neutralizeInjectedPrefixes",
@@ -52966,6 +52987,14 @@
         "updateSessionMeta",
         "whileSessionHeld",
         "wordsWereRead"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "10b-turn-end.js",
+      "to": "02c-turn-segments.js",
+      "symbols": [
+        "createTurnSegmentBuilder"
       ],
       "direction": "backward"
     },

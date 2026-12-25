@@ -12,7 +12,7 @@ import { $, el, keepEndInView, escapeHtml, fmtTime, fmtTokens, toast, toastKeptC
 import { sayToThread } from './js/thread-say.js'; import { authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, readNdjsonStream, initToken, setNetworkErrorMessage } from './js/net.js';
 import { icon, hydrateIcons } from './js/icons.js';
 import { initI18n, setLocale, t, tCount } from './js/i18n.js';
-import { activeTurnUserIsPersisted, normalizeTurnSegments, turnToolAnchorId } from './js/turn-narrative.js';
+import { activeTurnUserIsPersisted, normalizeTurnSegments, turnToolAnchorId, turnTouched } from './js/turn-narrative.js';
 import { createChatScrollController, enableSmoothWheelScroll } from './js/chat-scroll.js';
 import { createSettingsOperationsDomain } from './js/settings-operations.js';
 import { mountReference } from './js/reference-player.js';
@@ -335,7 +335,7 @@ const {
   api,
   apiErrText,
   agentCliMeta,
-  activeTurnUserIsPersisted,
+  activeTurnUserIsPersisted, turnTouched,
   appendToolOutput: (...args) => appendToolOutput(...args),
   sayToThread, readNdjsonStream, holdLine: lines.hold, words: { begun: drafts.begun, sending: drafts.sending, fly: drafts.fly, landed: drafts.landed, loose: drafts.loose, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
   autoGrow,
@@ -601,7 +601,7 @@ const {
   turnToolIndexCard,
   messageAttachmentStrip, stoppedNote,
 } = createChatStaticRenderer({
-  privacyFailure, errorCard: (...args) => errorCard(...args), resumeTurn: () => sendPrompt(t('chat.resume.prompt'), { attachments: [] }),
+  privacyFailure, errorCard: (...args) => errorCard(...args), cliMissingCard: name => cliMissingCard(name), resumeTurn: () => sendPrompt(t('chat.resume.prompt'), { attachments: [] }),
   bindDisclosureSource,
   bindMermaidDocument,
   attachmentImageUrl,

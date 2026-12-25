@@ -122,6 +122,20 @@ function waitingAgain({ text, files = [] }, own, t) {
   return { text, typed: written ? '' : text, files: [], lost: files };
 }
 
+// A helper that was at work when its turn ended does not go on. One in the background does: that of a team reports later (the card of
+// the team, background-tray.js), of one that Kimi Code sent there nothing more is heard, and its card says so, as after a reload.
+function stopHelpers(live, t) {
+  for (const helper of (live?.subCards || new Map()).values()) {
+    const away = helper.d.classList.contains('sa-background');
+    if (helper.settled || !helper.status || away && !helper.unheard) continue;
+    if (away) { helper.settled = true; helper.d.classList.remove('sa-background'); helper.status.classList.remove('running'); }
+    const words = t(away ? 'chat.helperWentOn' : 'chat.nativeAgentInterrupted');
+    helper.status.textContent = `${words}${helper.roleTag || ''}${helper.tierTag || ''}${helper.modelTag || ''}${helper.driverTag || ''}${helper.dependencyTag || ''}`;
+    if (away) continue;
+    helper.status.classList.remove('ok', 'running', 'warn'); helper.status.classList.add('err'); helper.d.classList.add('sa-err');
+  }
+}
+
 export function createChatStreamRuntime(deps = {}) {
   const {
     $,
@@ -143,7 +157,7 @@ export function createChatStreamRuntime(deps = {}) {
     engineLabel,
     errorCard,
     stoppedNote = () => el('div', 'msg-note', t('chat.stoppedByYou')),
-    activeTurnUserIsPersisted = () => false,
+    activeTurnUserIsPersisted = () => false, turnTouched = () => false,
     emitSessionStream = () => {},
     fmtTokens,
     handleAgentWorkflowEvent,
@@ -1364,9 +1378,10 @@ export function createChatStreamRuntime(deps = {}) {
       card.status.classList.remove('ok', 'err'); card.status.classList.add('err');
       card.statusbar.classList.remove('running', 'ok', 'err'); card.statusbar.classList.add('err');
       if (card.dur && card.t0 != null) card.dur.textContent = `· ${((performance.now() - card.t0) / 1000).toFixed(1)}s`;
-      if (card.resPre && !card.resPre.textContent) card.resPre.textContent = t('chat.toolResultMissing');
+      if (card.resPre) card.resPre.textContent = live.stoppedShown ? t('chat.stoppedByYou') : t('chat.toolResultMissing');   // it said that it waits for a result
       settleNarrativeTool(live, id, true);
     }
+    stopHelpers(live, t);
     compactNarrativeProcessRuns(live && live.narrative, { finished: true }); attachMemoryBadge(live, null);
     if (live.bubble && !live.bufferText && (live.errorShown || live.noteShown || live.narrative.childElementCount > 1)) sealLiveTextSegment(live);
     else if (live.bubble) {
@@ -1738,9 +1753,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (live && live.pendingUsage) { const line = usageLine(live.pendingUsage); attachMemoryBadge(live, line); main.appendChild(line); live.pendingUsage = null; }
         // v0.9-S1 (C6): remember whether anything actually changed, so a following error `result` can decide
         // whether to append the 「本次未改动任何文件」 reassurance line.
-        if (live) live.filesTouched = (Array.isArray(evt.filesChanged) && evt.filesChanged.length > 0)
-          || (Array.isArray(evt.artifacts) && evt.artifacts.some(artifact => artifact && artifact.path && !artifact.reverted))
-          || (Number(evt.commands) || 0) > 0;
+        if (live) live.filesTouched = turnTouched(evt);
         maybeScrollToBottom();
         break;
       case 'result':
@@ -1843,7 +1856,7 @@ export function createChatStreamRuntime(deps = {}) {
         break;
       case 'permission_decision':
         updateLiveSemanticCard(live, evt.requestId, {
-          ...evt, type: 'permission', status: evt.behavior === 'allow' ? 'allowed' : 'denied',
+          ...evt, type: 'permission', status: evt.behavior === 'allow' ? 'allowed' : 'denied', ...(evt.message ? { note: String(evt.message).slice(0, 500) } : {}),
         });
         settlePrompt(evt.requestId);
         break;
@@ -1948,7 +1961,7 @@ export function createChatStreamRuntime(deps = {}) {
       const body = el('div', 'subagent-body');
       d.appendChild(body);
       live.toolsWrap.appendChild(d);
-      live.subCards.set(id, { d, body, status: sum.querySelector('.sa-status'), tierTag, roleTag, modelTag, driverTag, dependencyTag, name: String(evt.roleLabel || '') || taskShort.slice(0, 20) });
+      live.subCards.set(id, { d, body, status: sum.querySelector('.sa-status'), tierTag, roleTag, modelTag, driverTag, dependencyTag, unheard: evt.native === true && evt.engine !== 'claude', name: String(evt.roleLabel || '') || taskShort.slice(0, 20) });
       if (evt.background === true) {
         // 代理模式 v2:后台 run 的节点 —— 卡片标成后台样式;回合结束它照跑,结果经后台任务条/信封送达。
         d.classList.add('sa-background');
@@ -1981,6 +1994,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (!host) return;
       const ok = evt.ok === true;
       const backgroundAck = ok && isNativeClaudeBackgroundAck(evt);
+      host.settled = true;
       host.d.classList.remove('sa-background', 'sa-ok', 'sa-err');
       host.d.classList.add(backgroundAck ? 'sa-background' : (ok ? 'sa-ok' : 'sa-err'));
       // Native Claude Agent/Task calls do not stream the child's internal tool events through the
