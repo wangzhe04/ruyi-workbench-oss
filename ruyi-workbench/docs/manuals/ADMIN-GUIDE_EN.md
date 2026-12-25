@@ -490,6 +490,16 @@ capability names (`desktop`, `office`, `browser`, `filesystem`, `shell`, `uia`, 
 `toolset` field in the workbench's MCP configuration; on the workbench side, desktop tools are tightened through
 permission tiers (`BRIDGED_TOOL_TIERS` / `config.bridgedToolTiers`) and a role's tool allowlist.
 
+**MCP protocol versions (since 3.3).** An external connector (`stdio` or `http`) is first connected the old way, with
+the `initialize` handshake (2025-11-25 and earlier). Only when the handshake is refused does Ruyi ask once the MCP
+2026-07-28 way (`server/discover`); a proper answer means a connection without a session. The result holds for that
+connection only and is not written to the configuration. Servers that accept the handshake are treated as before. `sse`
+is the old way only. A server that speaks only a newer version fails to connect, and the reason names both versions.
+The new way has no subscription to single resources. Only these servers can ask the user for something in the middle of
+a tool call ("Questions from a connected service" in section 2 of the user guide), and only in provider threads, in turns
+that the user sent from the page. In Claude Code and Kimi Code threads the CLI connects these connectors itself, so
+support depends on the CLI. The new way was tried only against the official example server.
+
 **Import MCP from folder.** "Import MCP from folder" on the Integrations and MCP page reads `ruyi-mcp.json` in the
 chosen folder, validates it, writes it to the configuration and applies it at once (no hand-editing of
 `~/.ruyi-workbench/generated/.mcp.json`). The page has no box for pasting an `mcp.json` fragment. If there is an

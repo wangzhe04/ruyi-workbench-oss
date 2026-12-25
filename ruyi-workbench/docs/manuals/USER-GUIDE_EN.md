@@ -438,6 +438,19 @@ You can also ask the AI to retarget the browser or add, disable, or remove an MC
 sanitized current state and proposed difference, then waits for an execution-level permission confirmation before
 saving. Secret environment values are never returned in the inventory.
 
+### Tool servers of the new MCP kind
+
+MCP is the common way for other programs to offer tools to an AI. Version 2026-07-28 changed how a connection is made
+(there is no handshake any more), and since 3.3 a server that speaks only this new way can be connected, too.
+
+- **Where and how**: as before, add it under **Settings → Tools & integrations → Integrations and MCP**, or ask the AI in
+  chat to add it. There is no version to choose: Ruyi connects the old way first and asks the new way only if that is
+  refused. Connectors that worked before work as before.
+- **Limits**: an old-style SSE address is only connected the old way. The new way was tried only against the official
+  example server. A server that speaks only a newer version does not connect, and the reason names both versions.
+  Whether it works in Claude Code and Kimi Code threads depends on those programs.
+- Such a server can ask you something in the middle of its work: see "Questions from a connected service" in section 2.
+
 Workbench memory stores personal practices or project conventions after a draft-and-confirm step. Project memories
 are retrieved by relevance with global memories by default; a session can pin a selection or disable memory. Active reads respect that selection, exclusions, project scope and expiry. Keep repository-wide shared rules in
 CLAUDE.md and personal habits in workbench memory.

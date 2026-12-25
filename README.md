@@ -404,6 +404,7 @@ Kimi Code 经官方 ACP（JSON-RPC / NDJSON）驱动：原生工具事件、如�
 ### 14. 扩展：MCP 连接器与 ruyi-toolbox
 
 - **drop-in 连接器**：任意 stdio MCP 做成文件夹放进发布包的 `mcp/` 或数据目录的 `mcp/`，写一个 `ruyi-mcp.json`（`{id, command, args…}`），重启即自动注册；删文件夹即卸载。工具默认桥接给两种引擎，走同一套分级审批（`bridgedToolTiers` 可给桥接工具定级）。见 [mcp/README.md](mcp/README.md)。
+- **新版 MCP 与连接器提问**（3.3）：只支持 MCP 2026-07-28（无握手）的服务也能接。这类服务在模型服务商线程里、你自己发出的回合中，可以弹窗让你填一张小表或打开一个网页；回答只交给它。见[用户手册](ruyi-workbench/docs/manuals/USER-GUIDE_CN.md)。
 - **ruyi-toolbox**：[可选组件仓库](https://github.com/wangzhe04/ruyi-toolbox)，放「要装一堆东西才能跑、而且不是人人都需要」的组件：本地语音识别、长录音转写、扫描件识字等，用[组件管理器](https://github.com/wangzhe04/ruyi-toolbox/releases)安装。装好后登记文件在 `~/.ruyi-toolbox/components/`，如意启动时扫描：是服务就拉起并接成端点，是 MCP 就加进连接器清单；第一次接入有提示，在 设置 → 工具与集成 →「扩展组件」里可以逐个停用或关掉自动发现，MCP 连接器仍在「集成与 MCP」里管理。命令只来自磁盘上的登记文件，不经 shell，每次拉起都记审计，如意退出时回收自己拉起的进程。
 - **本地配音**：随如意一起安装。用 Windows 已有的语音离线念台词，每个角色一个声音，给出每个词的起止时间（误差通常在 20 毫秒以内）、口型和字幕，方便让动作落在某个词上。见[本地配音](docs/architecture/ruyi-voice.md)。
 - **Ruyi HyperLink**：把长任务、素材来源和可检验的结果关联起来。装上可选的本地动作组件和本地语音识别组件（另行安装和授权）后，动作项目可以先检查再生成：步数、路线、脚步锁定、可达范围、碰撞和预算，在动用显卡之前就能核对。支持连续多段动作、对白和音乐卡点、动作库分类与版本记录，以及 Godot 和 Unreal 的导入回读。需要同一个动作组件的线程会排队使用，动作试镜期间不会锁住整个工作区。没装组件时，素材登记和检查仍可用。「产物 → HyperLink 作品」里可以用 3D 看动作、并排比较，也收着配音、转写和生成的图片视频。自己做的本地组件写一份说明就能接进来，见[组件指南](docs/architecture/ruyi-hyperlink-components.md)。说明见 [HyperLink 接入说明](docs/architecture/ruyi-hyperlink.md) 和 [动作项目面板指南](docs/architecture/ruyi-hyperlink-project.md)。

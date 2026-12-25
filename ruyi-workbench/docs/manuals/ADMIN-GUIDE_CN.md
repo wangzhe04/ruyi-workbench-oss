@@ -411,6 +411,8 @@ foreach ($v in $vars) {
 
 **ACC 传输与工具面（49c/49d）**：ACC server 只有 `stdio` 一种传输（`server.py` 里是 `mcp.run(transport="stdio")`），工作台把它当本地子进程拉起；工作台自己作为 MCP 客户端接**外部**连接器时才认 `stdio` / `sse` / `http` 三种形态（见 §2.3 末尾的 MCP 配置导入器）。按场景裁剪 ACC 工具面靠 ACC 进程的环境变量 `ACC_TOOLSETS`：逗号分隔的能力名（`desktop` / `office` / `browser` / `filesystem` / `shell` / `uia` / `ocr` / `vision` / `macro` / `memory` / `web` / `thinking` / `observe` / `audio` / `sync`），例如 `filesystem,shell,office`；不设就是全开，`audit` 与 `diagnostics` 永远注册，不认识的名字忽略并在 stderr 给一行提示。工作台的 MCP 配置里**没有** `toolset` 字段；工作台这一侧收紧桌面工具靠权限分级（`BRIDGED_TOOL_TIERS` / `config.bridgedToolTiers`）与角色的工具白名单。
 
+**MCP 协议版本（3.3 起）**：外部连接器（`stdio` 与 `http`）连接时先按旧办法握手（`initialize`，2025-11-25 及更早）；握手被拒绝才按 MCP 2026-07-28 问一次（`server/discover`），答得上来就按无会话方式连，结果只在这一次连接里有效，不写进配置。能握手的服务照旧。`sse` 只走旧办法。服务只会更新的版本时连接失败，原因里写明两边的版本。新办法下不能订阅单个资源的变化。只有这类服务能在工具调用中途向用户要东西（用户手册第 2 章「连接的服务也会问你」），且只在模型服务商线程里、用户本人在页面上发出的回合中。Claude Code／Kimi Code 线程由 CLI 自己连这些连接器，能否使用取决于 CLI。新办法只对照过官方示例服务。
+
 **从文件夹导入 MCP**：工作台设置 → 工具与集成 → 集成与 MCP 页的「从文件夹导入 MCP」读取所选文件夹里的 `ruyi-mcp.json`，校验后写入配置并即时生效（无需手动编辑 `~/.ruyi-workbench/generated/.mcp.json`）。页面上没有粘贴 `mcp.json` 片段的输入框。已经有同名 server id 时，如意先把新旧两条启动命令、会交过去和会丢掉的变量名摆出来问；点了头才替换，你设的开关、停用的工具和时限保持不变，已保存的密钥只在还是同一个文件夹、新条目又没有带来新的或改过的变量时才交给它，否则要重新填写。
 
 **offline wheels 安装**：ACC 支持离线部署——`python installer/build_offline_package.py`（需联网一次）生成含 CPython 3.12 + 全部 wheels + Playwright Chromium 的 zip，目标机解压跑 `install.bat` 即可，无需公网。默认 OCR 调用 Windows.Media.Ocr（`winsdk`），不使用 Tesseract；构建、安装与导入探针都会验证 `winsdk`，且 CPython 3.12 是因为其提供 cp312 wheel。旧安装做 overlay 时先运行 `update.bat --deps`（安装 uiautomation / comtypes / winsdk）再运行 `update.bat --code`。可选依赖缺失时对应工具优雅降级，不崩服务；`write_pdf` 的中文字体按「微软雅黑 → 宋体 → 内置 STSong-Light CID → Helvetica」顺序注册。
