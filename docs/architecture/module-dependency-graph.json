@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 180,
-    "providedSymbols": 5891,
-    "requiredSymbols": 5697,
+    "providedSymbols": 5892,
+    "requiredSymbols": 5700,
     "edges": 1220,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -5093,6 +5093,7 @@
         "providerBaseWithV1",
         "providerCallIsTransient",
         "providerCarriesOwn",
+        "providerCleanFailure",
         "providerCleanReply",
         "providerCompletionUrl",
         "providerConnectionReset",
@@ -13434,6 +13435,13 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerCleanFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerConnectionReset",
           "kinds": [
             "call"
@@ -19656,6 +19664,13 @@
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerBaseWithV1",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerCleanFailure",
           "kinds": [
             "call"
           ]
@@ -44709,6 +44724,13 @@
         },
         {
           "provider": "05-claude-engine.js",
+          "symbol": "maskedSecretConflictMessage",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
           "symbol": "maskedSecretConflicts",
           "kinds": [
             "read"
@@ -51579,6 +51601,7 @@
       "to": "04h-provider-http.js",
       "symbols": [
         "providerBaseIsLocalOrLan",
+        "providerCleanFailure",
         "providerConnectionReset",
         "providerFetch",
         "providerModelPostOnce",
@@ -53122,6 +53145,7 @@
       "symbols": [
         "providerBaseIsLocalOrLan",
         "providerBaseWithV1",
+        "providerCleanFailure",
         "providerConnectionReset",
         "providerModelPostOnce"
       ],
@@ -61207,6 +61231,7 @@
         "asrFixMessages",
         "asrFixSanity",
         "maskSecrets",
+        "maskedSecretConflictMessage",
         "maskedSecretConflicts",
         "providerConnectionRefusal",
         "providerFixCompletion",

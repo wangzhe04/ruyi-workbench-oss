@@ -61,6 +61,7 @@ export function providerDraftFromPreset(preset, existingIds = []) {
     // v1.8.2: DeepSeek 预设声明 serverWebSearch:true(Responses 服务端 web_search)。
     // 透传进草稿,否则从 UI 添加的 DeepSeek 会静默退化为本地搜索保底(后端 sanitize 兜底默认 false)。
     ...(preset.serverWebSearch ? { serverWebSearch: true } : {}),
+    connection: {},   // 这家没有另设怎么连。编号可能是刚删掉的那家用过的：不写明，服务端会当成“不知道有这一项”而沿用旧的
   };
 }
 

@@ -6,7 +6,7 @@ const { test, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-connection-page-')); process.env.RUYI_HOME = process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
-const { providerConnectionTestHooks: { ProviderCheck } } = require('../../ruyi-workbench/app/server.js');
+const { maskSecrets, unmaskSecrets, maskedSecretConflicts, normalizeConfig, PROVIDER_WIRE_PROTOCOLS: wires, providerConnectionTestHooks: { ProviderCheck, providersAsGiven } } = require('../../ruyi-workbench/app/server.js');
 const { openPage } = require('../lib/page-dom');
 const page = openPage(), { document } = page, node = id => document.getElementById(id);
 const provider = (more = {}) => ({ id: 'corp', label: 'Corp', type: 'openai-compat', apiStyle: 'chat', baseUrl: 'https://ai.corp.example/llm', apiKey: '••••4411', model: 'm1', models: [{ id: 'm1', label: 'm1' }], extraHeaders: {}, extraBaseUrls: [], ...more });
@@ -33,7 +33,9 @@ beforeEach(() => {
 });
 // The page asks 250 ms after the last key. Then wait for the answers that are still under way, however long this computer takes.
 const settle = async () => { await new Promise(resolve => setTimeout(resolve, 300)); do await new Promise(resolve => setTimeout(resolve, 20)); while (underWay > 0); };
+// The settings of the server hold what the page shows, with a value behind every mask.
 async function open(one) {
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify(normalizeConfig({ providers: [JSON.parse(JSON.stringify(one).replaceAll('••••', 'hidden-value-'))] }).persisted));
   document.activeElement = document.body; state.config = { workspaces: [], providers: [one] }; state.status = { config: state.config, health: [] };
   Object.assign(state, { providersDraft: undefined, providersDraftSeeded: false, providersDraftDirty: false });
   domain.fillSettings(); await settle();
@@ -59,6 +61,8 @@ test('use this address as it is: the line below says so at once; an old "#" coun
   assert.equal(asks(), 'https://ai.corp.example/llm'); assert.equal(draft().connection.exact, true); assert.equal(state.providersDraftDirty, true);
   const url = field(card(), 'baseUrl')[0]; type(url, 'https://ai.corp.example/llm/chat/completions'); url.onchange(); await settle();
   assert.equal(draft().baseUrl, 'https://ai.corp.example/llm/chat/completions', 'nothing is cut off an address that is taken as it is');
+  type(url, 'https://ai.corp.example/chat/?v=1'); url.onchange(); await settle();
+  assert.deepEqual([url.value, asks()], ['https://ai.corp.example/chat/', 'https://ai.corp.example/chat/?v=••••'], 'nor the slash at its end, when parameters are moved out');
   await open(provider({ baseUrl: 'https://ai.corp.example/raw#' }));
   assert.deepEqual([exact().checked, asks()], [true, 'https://ai.corp.example/raw']);
   exact().checked = false; exact().onchange(); await settle();
@@ -72,6 +76,12 @@ test('parameters typed behind the address move into their row', async () => {
   assert.equal(said('query'), 'api-version=••••、sig=••••'); assert.equal(asks(), 'https://ai.corp.example/openai/v1/chat/completions?api-version=••••&sig=••••');
   const line = show('query').querySelector('.prov-conn-pair'), check = line.querySelector('input[type="checkbox"]'); check.checked = false; check.onchange(); await settle();
   assert.equal(said('query'), 'api-version=2024-10-21、sig=••••'); assert.match(asks(), /api-version=2024-10-21&sig=••••$/); close('query');
+});
+test('they move also when the server is slow and other questions come in between', async () => {
+  await open(provider({ apiKey: '' })); const { api } = page; let slow = 3;
+  page.api = async (url, request) => { if (url === '/api/provider/address' && slow-- > 0) { underWay += 1; try { await new Promise(resolve => setTimeout(resolve, 400)); } finally { underWay -= 1; } } return api(url, request); };
+  const url = field(card(), 'baseUrl')[0], label = card().querySelector('.prov-label'); type(url, 'https://ai.corp.example/openai/v1?api-version=2024-10-21'); url.onchange(); url.onchange(); label.oninput(); pick(field(show('place'), 'keyPlace')[0], 'api-key'); await settle();
+  assert.deepEqual([url.value, draft().baseUrl, said('query'), said('place')], ['https://ai.corp.example/openai/v1', 'https://ai.corp.example/openai/v1', 'api-version=••••', '放在 api-key']); assert.ok(page.calls.filter(call => String(call.url || call[0]).includes('/api/provider/address')).length < 12); close('place');
 });
 test('headers: a wrong line is marked with its number and cannot be saved; lines from a document can be pasted', async () => {
   await open(provider({ extraHeaders: { 'X-Department': 'sales', 'X-Token': '••••9911' }, connection: { plainHeaders: ['X-Department'] } }));
@@ -92,6 +102,38 @@ test('headers: a wrong line is marked with its number and cannot be saved; lines
   const second = [...row('extraHeaders').querySelectorAll('.prov-conn-pair')][1], tick = second.querySelector('input[type="checkbox"]'); tick.checked = false; tick.onchange();
   assert.equal(draft().extraHeaders['X-Token'], ''); type(values()[1], 'open'); await domain.saveSettings();
   assert.deepEqual([saves.length, saves[0].providers[0].extraHeaders['X-Token'], saves[0].providers[0].connection.plainHeaders], [1, 'open', ['X-Department', 'X-Token']]); close('extraHeaders');
+});
+test('a hidden value belongs to its name: under another name the row asks for it, the old name brings it back', async () => {
+  for (const [kind, line, other, more] of [['extraHeaders', 1, 'X-Department', 'x-DEPT'], ['query', 0, 'token', null]]) {
+    await open(provider({ extraHeaders: { 'X-Team': 'finance', 'X-Dept': '••••4422' }, connection: { plainHeaders: ['X-Team'], query: [{ name: 'code', value: '••••4433' }] } })); show(kind); await settle();
+    const name = () => field(row(kind), kind + 'Name')[line], value = () => field(row(kind), kind + 'Value')[line], bad = () => [...row(kind).querySelectorAll('.prov-conn-bad')].filter(one => !one.hidden).map(one => one.textContent), was = name().value, hidden = value().value;
+    assert.match(hidden, /^••••44/); assert.deepEqual(bad(), []);
+    type(name(), other); await settle();
+    assert.deepEqual([value().value, value().getAttribute('aria-invalid'), name().getAttribute('aria-invalid')], ['', 'true', 'false']); assert.deepEqual(bad(), [t('provider.connection.field.' + kind) + '第 ' + (line + 1) + ' 行的值要重新填一次：藏起来的旧值只跟着原来的名称。']);
+    await domain.saveSettings(); assert.equal(saves.length, 0, 'it is not sent, and nothing is saved empty');
+    close(kind); type(field(card(), 'baseUrl')[0], 'https://ai.corp.example/llm'); await settle(); assert.equal(row(kind).querySelector('.prov-conn-head').getAttribute('aria-expanded'), 'true', 'a closed row opens again'); assert.equal(bad().length, 1);
+    type(name(), was); await settle(); assert.deepEqual([value().value, bad()], [hidden, []], 'the old name again');
+    if (more) { type(name(), more); await settle(); assert.deepEqual([value().value, bad()], [hidden, []], 'only other letters: the same header'); }
+    type(name(), other); await settle(); type(value(), 'typed-again-1'); await settle(); assert.deepEqual([value().value, bad()], ['typed-again-1', []]);
+    await domain.saveSettings(); assert.equal(saves.length, 1); saves = []; close(kind);
+  }
+});
+test('a service is deleted and added again with the same id in one save: the new one starts from nothing', async () => {
+  const { providerDraftFromPreset } = await page.load('provider-settings.js'), preset = { id: 'openai-compatible', label: 'Own', baseUrl: '', models: [] }, confirmed = globalThis.confirm;
+  globalThis.confirm = () => true;
+  try {
+    for (const [what, connection] of Object.entries({ 'no key': { auth: 'none' }, 'as it is': { exact: true }, 'a plain parameter': { query: [{ name: 'v', value: '1', plain: true }] }, 'a secret parameter': { query: [{ name: 'code', value: 'par-secret-4433' }] } })) {
+      const disk = normalizeConfig({ providers: [provider({ id: 'openai-compatible', apiKey: 'corp-key-4411', connection })] }).config;
+      await open(maskSecrets(disk).providers[0]); state.status.providerPresets = [preset];
+      card().querySelector('.prov-del').onclick(); domain.addProviderFromPreset(); await settle();
+      assert.equal(draft().id, 'openai-compatible', 'the free id is given again'); assert.deepEqual(['place', 'extraHeaders', 'query', 'extraBaseUrls'].map(said), ['自动', '没有', '没有', '没有']);
+      const url = field(card(), 'baseUrl')[0], key = card().querySelector('.prov-key-wrap input'); type(url, 'https://ai.corp.example/llm'); url.onchange(); type(key, 'typed-key-7788'); await settle(); await domain.saveSettings();
+      const sent = { providers: providersAsGiven(saves.at(-1).providers, disk) }; assert.deepEqual(maskedSecretConflicts(sent, disk), [], what);
+      const [now] = normalizeConfig(unmaskSecrets(sent, disk)).config.providers;
+      assert.deepEqual([wires.chat.completionUrl(now), wires.chat.requestHeaders(now, {}).authorization], ['https://ai.corp.example/llm/v1/chat/completions', 'Bearer typed-key-7788'], what);
+    }
+  } finally { globalThis.confirm = confirmed; }
+  assert.deepEqual(providerDraftFromPreset(preset, []).connection, {}, 'the first-start guide takes the same draft');
 });
 test('where the key goes: a name of one\'s own, or no key at all', async () => {
   await open(provider());

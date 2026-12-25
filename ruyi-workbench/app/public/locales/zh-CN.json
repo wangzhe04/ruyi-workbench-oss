@@ -7925,6 +7925,7 @@
   ,"provider.connection.problem.name_twice": "和上面某一行的名称相同。"
   ,"provider.connection.problem.value_characters": "的值里有网络请求不允许的字，例如中文或换行。"
   ,"provider.connection.problem.value_too_long": "的值超过 8192 个字，没有保存。"
+  ,"provider.connection.problem.value_again": "的值要重新填一次：藏起来的旧值只跟着原来的名称。"
   ,"provider.connection.problem.too_many": "最多 20 行。"
   ,"provider.connection.problem.too_large": "加起来太长了。"
   ,"provider.connection.problem.address_too_long": "太长了，最多 400 个字。"

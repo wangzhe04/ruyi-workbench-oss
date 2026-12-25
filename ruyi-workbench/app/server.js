@@ -4867,12 +4867,12 @@ const ProviderConnection = (({ URL: UrlApi, URLSearchParams: QueryApi }, cryptoA
   // the last parameter (a relay: ...?url=https://...), it works today and stays exactly as it is.
   const joinedAsBefore = text => text.includes('#') || text.endsWith('?') || /[?&][^=&]*=https?:\/\/[^&]*$/i.test(text);
   // What was written behind the '?' of an address becomes parameters. An address that already names the conversation endpoint is
-  // complete.
+  // complete. One that is taken as it is keeps the slash at its end.
   function takeOver(address, query = [], exact = false) {
     const text = trimmed(address), at = text.indexOf('?');
     if (at < 0 || joinedAsBefore(text) || text.includes(MASK)) return { address: text, query, exact };
     const own = [...new QueryApi(text.slice(at + 1))].filter(([name]) => name.trim()).map(([name, value]) => ({ name, value }));
-    const path = text.slice(0, at).replace(/\/+$/, '');
+    const path = exact ? text.slice(0, at) : text.slice(0, at).replace(/\/+$/, '');
     return { address: path, query: [...query.filter(row => !own.some(mine => mine.name === row.name)), ...own], exact: exact || ENDPOINT.test(path) };
   }
   function withQuery(url, query) {
@@ -4908,7 +4908,7 @@ const ProviderConnection = (({ URL: UrlApi, URLSearchParams: QueryApi }, cryptoA
 
   // ── Headers ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
   const sentBy = new WeakMap();   // headers object -> the service it was built for (redirects, cleaning of error replies)
-  const headerOf = (headers, name) => Object.keys(headers).find(key => lower(key) === lower(name));
+  const headerOf = (headers, name) => (Object.hasOwn(headers, name) ? name : Object.keys(headers).find(key => lower(key) === lower(name)));
   function put(headers, name, value) {
     if (!name || name === '__proto__') return;
     const same = headerOf(headers, name);
@@ -4944,7 +4944,7 @@ const ProviderConnection = (({ URL: UrlApi, URLSearchParams: QueryApi }, cryptoA
   // ── Secrets ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
   // The one rule: the key, every header value and every parameter value that is not marked as no secret. Header and parameter
   // values below six characters ("1", "true") are left out: looked for in a text they would be found everywhere.
-  function secretValues(provider) {
+  function ownSecrets(provider) {
     const out = new Set(), add = (value, least) => { const text = trimmed(value); if (text.length >= least) out.add(text); };
     add(provider?.apiKey, 1);
     for (const [name, value] of Object.entries(provider?.extraHeaders || {})) {
@@ -4952,8 +4952,46 @@ const ProviderConnection = (({ URL: UrlApi, URLSearchParams: QueryApi }, cryptoA
       add(value, 6);
       add((/^(?:Bearer|Basic|Token)\s+(.+)$/i.exec(trimmed(value)) || [])[1], 6);
     }
-    for (const row of rows(provider)) if (!row.plain) { add(row.value, 6); add(trimmed(row.value).length < 6 ? '' : encodeURIComponent(trimmed(row.value)), 6); }
+    for (const row of rows(provider)) if (!row.plain) add(row.value, 6);
     return [...out];
+  }
+  // A value as an address carries it: encodeURIComponent and URLSearchParams (what is really sent) differ for ~ ! ' ( ) and the space.
+  const inAddress = value => [encodeURIComponent(value), new QueryApi([['x', value]]).toString().slice(2)];
+  function secretValues(provider) {
+    const out = new Set(ownSecrets(provider));
+    for (const row of rows(provider)) if (!row.plain && out.has(trimmed(row.value))) inAddress(trimmed(row.value)).forEach(text => out.add(text));
+    return [...out];
+  }
+  // Others write a value back in their own way: other characters as codes, codes in small letters or encoded once more, \/ and
+  // \u0026 in JSON, &amp; in a page. So a text and a value are compared by the bytes that remain when all of this is undone; a '+'
+  // counts as a space and a backslash does not count. start and end say where a byte stands in the text.
+  const WRITTEN = /%(?:25)*([0-9a-fA-F]{2})|\\+u([0-9a-fA-F]{4})|&#(?:[xX]([0-9a-fA-F]{1,5})|([0-9]{1,6}));|&(amp|quot|apos|lt|gt);|\\+(["/])|\\+|[^%&\\\u0080-\u{10ffff}]+|[^]/gu;
+  const PAGE = Object.freeze({ amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' });
+  function bytesOf(text) {
+    const bytes = [], start = [], end = [], add = (byte, from, to) => { bytes.push(byte === 43 ? 32 : byte); start.push(from); end.push(to); };
+    for (const { 0: all, 1: percent, 2: unit, 3: hex, 4: decimal, 5: name, 6: escaped, index } of text.matchAll(WRITTEN)) {
+      if (percent) { if (lower(percent) !== '5c') add(parseInt(percent, 16), index, index + all.length); continue; }
+      if (all[0] === '\\' && !unit && !escaped) continue;
+      const code = unit || hex ? parseInt(unit || hex, 16) : decimal ? Number(decimal) : -1, char = code >= 0 ? String.fromCodePoint(code) : PAGE[name] || escaped;
+      if (char || all.codePointAt(0) > 127) for (const byte of Buffer.from(char || all)) add(byte, index, index + all.length);
+      else for (let i = 0; i < all.length; i++) add(all.charCodeAt(i), index + i, index + i + 1);
+    }
+    return { bytes: Buffer.from(bytes), start, end };
+  }
+  // A text without the secrets of a service. The bytes first; what looks like a code inside of a value itself is found as it stands.
+  function scrub(text, provider, mark) {
+    let said = text, written = null;
+    for (const value of ownSecrets(provider).filter(one => one.length >= 6).sort((a, b) => b.length - a.length)) {
+      const { bytes: wanted } = bytesOf(value);
+      if (wanted.length >= 4) {
+        written ||= bytesOf(said);
+        let left = '', from = 0;
+        for (let at = written.bytes.indexOf(wanted); at >= 0; at = written.bytes.indexOf(wanted, at + wanted.length)) { left += said.slice(from, written.start[at]) + mark; from = written.end[at + wanted.length - 1]; }
+        if (from) { said = left + said.slice(from); written = null; }
+      }
+      for (const form of [JSON.stringify(value).slice(1, -1), ...inAddress(value), value]) if (said.includes(form)) { said = said.split(form).join(mark); written = null; }
+    }
+    return said;
   }
   const maskValue = value => (!value ? '' : value.length > 8 ? MASK + value.slice(-4) : MASK);
   const masked = value => typeof value === 'string' && value.startsWith(MASK);
@@ -4988,8 +5026,16 @@ const ProviderConnection = (({ URL: UrlApi, URLSearchParams: QueryApi }, cryptoA
     for (const row of rows(provider)) if (masked(row.value)) hit.push('query.' + row.name);
     return hit;
   }
+  // The names of headers are compared without regard to case: X-Dept written as x-dept is the same header.
   const withoutCounterpart = (provider, before) => Object.entries(provider?.extraHeaders || {}).filter(([name, value]) => masked(value)
-    && (!Object.hasOwn(before?.extraHeaders || {}, name) || headerIsPlain(provider, name) && !headerIsPlain(before, name))).map(([name]) => 'extraHeaders.' + name);
+    && (headerOf(before?.extraHeaders || {}, name) === undefined || headerIsPlain(provider, name) && !headerIsPlain(before, name))).map(([name]) => 'extraHeaders.' + name);
+  // Every masked field that has nothing to come back to, parameters included.
+  const loose = (provider, before) => [...maskedFields(restoreQuery(provider, before)).filter(field => field.startsWith('query.')), ...withoutCounterpart(provider, before)];
+  // The same for the card, by the number of the row.
+  function valuesToTypeAgain(provider, before) {
+    const names = { extraHeaders: Object.keys(provider?.extraHeaders || {}), query: rows(provider).map(row => row.name) };
+    return loose(provider, before).map(field => { const at = field.indexOf('.'), kind = field.slice(0, at); return { field: kind, code: 'value_again', line: names[kind].indexOf(field.slice(at + 1)) + 1 }; });
+  }
   const place = (provider, anthropic) => { const connection = provider?.connection || {}; return JSON.stringify([connection.auth || anthropic && provider.anthropicAuth || 'auto', lower(connection.authHeader || '')]); };
   // A saved key may only go where it went before: no new address, the same parameters, the same place (or none at all).
   function notWidened(next, before) {
@@ -5044,7 +5090,7 @@ const ProviderConnection = (({ URL: UrlApi, URLSearchParams: QueryApi }, cryptoA
   }
 
   return Object.freeze({ LIMITS, KEY_PLACES, MASK, joinedAsBefore, clean, takeOver, address, joinQuery, withoutQuery, shownQuery, addresses, atBackup,
-    headers, headersKeyLast, serviceOf: sent => sentBy.get(sent), headerIsPlain, secretValues, mask, maskValue, restoreQuery, maskedFields, withoutCounterpart, notWidened, join, split });
+    headers, headersKeyLast, serviceOf: sent => sentBy.get(sent), headerIsPlain, headerOf, secretValues, scrub, mask, maskValue, restoreQuery, maskedFields, withoutCounterpart, loose, valuesToTypeAgain, notWidened, join, split });
 })(require('node:url'), require('node:crypto'));
 
 // What cannot be sent as it was written is refused with a code and the number of the line, never dropped or cut in silence. Only
@@ -5091,7 +5137,7 @@ const ProviderConnectionCheck = (({ LIMITS, addresses, joinedAsBefore }) => {
     too_many: '最多 ' + LIMITS.rows + ' 行', too_large: '加起来太长', address_too_long: '超过 ' + LIMITS.address + ' 个字', address_parameters: '里不能带自己的参数：它和主地址用同一套网址参数',
   });
   const sentence = ({ field, code, line }) => FIELDS[field] + (line ? '第 ' + line + ' 行' : '') + (SENTENCES[code] || code) + '。';
-  return Object.freeze({ problems, sentence });
+  return Object.freeze({ problems, sentence, FIELDS });
 })(ProviderConnection);
 
 // 13bv (loaded last) hangs its routes here: handleApiRoutes(req, res, pathname). computerProxy(url) tells the proxy that this
@@ -33979,8 +34025,10 @@ function providerRequestHeaders(provider) {
   return ProviderConnection.headers(provider, { fixed: { 'content-type': 'application/json' } });
 }
 // Requests of a service stay with the address that was entered. Inside the same origin a redirect is followed as fetch follows
-// it; to another scheme, host or port it stops with provider.redirected and names the target, so that a person can enter that
-// address. A request that carries nothing of the user's (no key, no header or parameter of his) goes the way it always did.
+// it; to another host, port or scheme it stops with provider.redirected and names the target, so that a person can enter that
+// address. One step is no other party and only a safer way: http://host -> https://host (usual ports). It is followed with the
+// key and the headers, unless the question to the model would lose its body on the way (301-303). A request that carries
+// nothing of the user's (no key, no header or parameter of his) goes the way it always did.
 const PROVIDER_PLAIN_HEADERS = new Set(['content-type', 'content-length', 'accept', 'anthropic-version', 'anthropic-beta', 'x-ruyi-hyperlink']);
 function providerCarriesOwn(url, headers) {
   const names = typeof headers?.keys === 'function' ? [...headers.keys()] : Object.keys(headers || {});
@@ -34000,7 +34048,8 @@ async function providerFetch(url, init) {
     if (!location) return response;
     await response.body?.cancel?.();
     const { URL: HopUrl } = require('node:url'), from = new HopUrl(String(target)); let next; try { next = new HopUrl(location, from); } catch { next = from; }
-    if (next.origin !== from.origin || next.protocol !== from.protocol || hop >= 5) throw providerRedirected(status, next);
+    const secured = from.protocol === 'http:' && next.protocol === 'https:' && next.hostname === from.hostname && !from.port && !next.port && (status > 303 || request.method !== 'POST');
+    if (next.origin !== from.origin && !secured || hop >= 5) throw providerRedirected(status, next);
     if (status === 303 || status < 303 && request.method === 'POST') {   // what fetch does: these become a GET without a body
       const { body, ...rest } = request;
       const kept = typeof rest.headers?.entries === 'function' ? [...rest.headers.entries()] : Object.entries(rest.headers || {});
@@ -34018,6 +34067,14 @@ async function providerCleanReply(response, headers) {
   const { status, statusText = '' } = response;
   try { return new Response(said || null, { status, statusText, headers: response.headers }); }
   catch { return { ok: false, status, statusText, headers: response.headers, body: null, text: async () => said, json: async () => JSON.parse(said), clone() { return this; } }; }
+}
+// The same for a failure that comes inside of an answer (HTTP 200 with an error in it, whole or as one event of a stream).
+// Answers are not touched, and the object itself comes back when nothing of the service was in it.
+function providerCleanFailure(payload, headers) {
+  const service = payload && typeof payload === 'object' && (payload.error || payload.response?.error || payload.choices?.[0]?.error || payload.type === 'error') && ProviderConnection.serviceOf(headers);
+  if (!service) return payload;
+  try { const said = JSON.stringify(payload), clean = providerScrubSecrets(said, service); return clean === said ? payload : JSON.parse(clean); }
+  catch { return { type: 'error', error: { message: 'the service reported an error' } }; }
 }
 // 有的端点／代理不理 stream:false 照样回 SSE:把 data: 行里的 delta 拼起来当一份非流式回体,别白白当成空。
 function providerSseAsCompletion(raw) {
@@ -34163,7 +34220,7 @@ async function providerPostJsonOnce({ url, headers, body, timeoutMs, sseFallback
     if (cancelled) return { threw: true, cancelled: true, timedOut: false, error: abortError() };
     // 读回体时才到的超时同理:计时覆盖读回体,读不出来就是超时,不是「空补全」。
     if (timedOut && (readFailed || !raw)) return { threw: true, cancelled: false, timedOut: true, error: abortError() };
-    let parsed = null; try { parsed = JSON.parse(raw); } catch { parsed = null; }
+    let parsed = null; try { parsed = providerCleanFailure(JSON.parse(raw), headers); } catch { parsed = null; }
     if (sseFallback && !parsed && /(^|\n)data:/.test(raw)) parsed = providerSseAsCompletion(raw);
     return { res, status: res ? res.status : undefined, ok: Boolean(res && res.ok), raw, parsed };
   } catch (e) {
@@ -34203,18 +34260,11 @@ function providerOutOfCredit(httpError) {
 // 把【本次请求带出去的凭据】(密钥,没标「不是密码」的请求头与网址参数的值;01w secretValues)在文本里按字面抹掉。redact() 的模式表认的是常见形态
 // (sk- / Bearer / 「key: 值」标签…),服务商把 key 回显成别的形态(zk9.xxx、前面是「key=」而不是标签)时它抹不掉 —— 「测试连接」把
 // 服务商报文的前 300 字原样回给界面,所以先按字面抹、再过 redact()。短于 6 个字符的值不抹(免得把「k」「1」之类处处替换);
-// 「Bearer xxx」「Basic xxx」形的头值连同它去掉前缀后的部分一起抹;JSON 转义形(含引号 / 反斜杠的 key)同样抹。
+// 「Bearer xxx」「Basic xxx」形的头值连同它去掉前缀后的部分一起抹。对方可能用另一种写法抄回来(网址编码、JSON 转义、网页实体),
+// 各种写法都认(01w scrub)。
 function providerScrubSecrets(source, provider) {   // 形参不叫 text:裸 text 会被依赖扫描器记成一条 04h → 00-boot 的边(见 04i-provider-wire.js 头注)
-  let s = String(source == null ? '' : source);
-  if (!provider || typeof provider !== 'object') return s;
-  const secrets = new Set();
-  for (const value of ProviderConnection.secretValues(provider)) {
-    if (value.length < 6) continue;
-    secrets.add(value);
-    secrets.add(JSON.stringify(value).slice(1, -1));
-  }
-  for (const secret of [...secrets].sort((a, b) => b.length - a.length)) s = s.split(secret).join('«redacted»');
-  return s;
+  const said = String(source == null ? '' : source);
+  return provider && typeof provider === 'object' ? ProviderConnection.scrub(said, provider, '«redacted»') : said;
 }
 // 服务商 Retry-After(429/503 常带):`retry-after-ms`(OpenAI 系,毫秒)优先,其次 `retry-after`(整数/小数秒,或 HTTP 日期)。
 // 封顶 maxMs(缺省 30 s):退避睡眠要可被停止截断、且不能让一回合被一个离谱的头挂住。认不出 / 非正 → 0(调用方回落自己的退避)。
@@ -49630,11 +49680,11 @@ function maskedSecretConflicts(incoming, current) {
       if (!maskedSecrets.length) continue;
       const prev = byId.get(id);
       if (!prev) { out.push({ scope: 'provider', id, label, fields: maskedSecrets, reason: 'no_match' }); continue; }
-      // A masked header or parameter that has nothing to come back to: renamed, or called "no secret" while it is hidden.
-      const restored = ProviderConnection.restoreQuery(p, prev);
-      const loose = [...providerMaskedSecretFields(restored).filter(field => field.startsWith('query.')), ...ProviderConnection.withoutCounterpart(p, prev)];
-      if (loose.length) { out.push({ scope: 'provider', id, label, fields: loose, reason: 'no_match' }); continue; }
-      if (!providerVectorNotWidened(restored, prev)) {
+      // A masked header or parameter that has nothing to come back to: renamed, or called "no secret" while it is hidden. Another
+      // name of a parameter is another request as well: everything that is hidden is asked for at once.
+      const loose = ProviderConnection.loose(p, prev), names = (prev.connection?.query || []).map(row => 'query.' + row.name);
+      if (loose.length && loose.every(field => !field.startsWith('query.') || names.includes(field))) { out.push({ scope: 'provider', id, label, fields: loose, reason: 'no_match' }); continue; }
+      if (loose.length || !providerVectorNotWidened(ProviderConnection.restoreQuery(p, prev), prev)) {
         out.push({ scope: 'provider', id, label, fields: maskedSecrets, reason: 'endpoint_changed' });
       }
     }
@@ -49672,11 +49722,17 @@ function maskedSecretConflicts(incoming, current) {
   }
   return out;
 }
-// 拒绝时给用户看的那一句(中文,与 /api/provider/test 那几句人话同口径)。只报条目名与字段名,绝不带值。
+// 拒绝时给用户看的那一句(中文,与 /api/provider/test 那几句人话同口径)。只报条目名与字段名,绝不带值。要重新填哪几样照 fields 说:
+// 改了一个请求头的名字时,重填密钥没有用。
 function maskedSecretConflictMessage(conflicts) {
-  const names = (Array.isArray(conflicts) ? conflicts : []).map(c => (c && (c.label || c.id)) || '?');
-  return `这次保存没有写入:${names.join('、')} 的地址、网址参数或密钥的放法变了(或是新条目),而密钥框里回传的还是遮起来的那一串 ——`
-    + '为防止把真密钥贴到新端点上,如意不会把旧密钥跟过去。请重新填一次密钥(或把密钥框清空后再保存),然后重试。';
+  const names = { ...ProviderConnectionCheck.FIELDS, modelsApiKey: '密钥', modelsApiBase: '地址', url: '地址' };
+  const named = field => { const at = field.indexOf('.'); return at < 0 ? names[field] || field : names[field.slice(0, at)] + ' ' + field.slice(at + 1); };
+  return '这次保存没有写入。' + (Array.isArray(conflicts) ? conflicts : []).filter(Boolean).map(({ id, label, fields, reason }) => {
+    const who = label || id || '?', what = (fields || []).map(named).join('、');
+    if (reason === 'masked_url') return `${who} 的${what}里还有遮起来的一段，请把它完整地重新填一次。`;
+    if (reason === 'no_match') return `${who} 的${what}：值是藏起来的，而已存的设置里没有同名的一项（改了名称、取消了“这是密码”，或者是新加的）。请把值重新填一次，再保存。`;
+    return `${who} 的地址、网址参数或密钥的放法变了。为防止把已存的值发到别处，请重新填一次（或清空），再保存：${what}。`;
+  }).join('');
 }
 // 107-S0b(46 号文 §5 S0 记录「发现但没修」第 1 条):外部 MCP 连接器的密钥面。
 // externalMcpServers[].env(stdio)与远程条目的 headers 里装的常是 GitHub PAT、Authorization、服务密钥;修前
@@ -49927,28 +49983,29 @@ function restoreProviderSecrets(given, byId, urlRestores) {
   if (out.extraHeaders && typeof out.extraHeaders === 'object') {
     const lost = new Set(from ? ProviderConnection.withoutCounterpart(p, from) : []);
     out.extraHeaders = Object.fromEntries(Object.entries(out.extraHeaders).map(([name, value]) => [name,
-      !masked(value) ? value : from && !lost.has('extraHeaders.' + name) ? from.extraHeaders[name] : '']));
+      !masked(value) ? value : from && !lost.has('extraHeaders.' + name) ? from.extraHeaders[ProviderConnection.headerOf(from.extraHeaders, name)] : '']));
   }
   if (Array.isArray(out.connection?.query)) out.connection = { ...out.connection, query: out.connection.query.map(row => (masked(row?.value) ? { ...row, value: '' } : row)) };
   return out;
 }
 // What the page, a script or the steward hands in, before it is compared with what is saved. A service without `connection` comes
-// from someone who does not know the field: the saved one stays. What was typed behind the '?' of a new address becomes
-// parameters; a backup or speech address that repeats them loses them.
+// from someone who does not know the field: the saved one stays, as long as no address is new. With a new address it may be another
+// service that took the id of a deleted one: nothing goes along, and the page (which knows the field) always says it. What was
+// typed behind the '?' of a new address becomes parameters; a backup or speech address that repeats them loses them.
 function providersAsGiven(incoming, current) {
   const saved = new Map((Array.isArray(current?.providers) ? current.providers : []).map(p => [String((p && p.id) || ''), p])), restores = collectDisplayUrlRestores(current);
   return (Array.isArray(incoming) ? incoming : []).map(raw => {
     if (!raw || typeof raw !== 'object') return raw;
     const p = restoreProviderDisplayUrls(raw, restores), prev = saved.get(String(p.id || ''));
-    const connection = p.connection && typeof p.connection === 'object' ? p.connection : prev && ProviderConnection.mask(prev, url => url).connection || {};
     const known = new Set(providerLaunchUrls(prev)), isNew = url => typeof url === 'string' && url.trim() && !known.has(url.trim());
+    const connection = p.connection && typeof p.connection === 'object' ? p.connection : prev && !providerLaunchUrls(p).some(isNew) && ProviderConnection.mask(prev, url => url).connection || {};
     const taken = isNew(p.baseUrl) ? ProviderConnection.takeOver(p.baseUrl, connection.query, connection.exact === true) : { address: p.baseUrl, query: connection.query, exact: connection.exact };
     const exactBackups = [...(connection.exactBackups || [])], values = new Map((taken.query || []).map(row => [row.name, row.value]));
     const plain = url => {
       if (!isNew(url)) return url;
-      const own = ProviderConnection.takeOver(url);
+      const own = ProviderConnection.takeOver(url, [], exactBackups.includes(url));
       if (!own.query.every(row => values.get(row.name) === row.value)) return url;
-      if (own.exact || exactBackups.includes(url)) exactBackups.push(own.address);
+      if (own.exact) exactBackups.push(own.address);
       return own.address;
     };
     return { ...p, ...(typeof p.baseUrl === 'string' ? { baseUrl: taken.address } : {}),
@@ -71270,11 +71327,12 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs) : null;
   try {
-    const res = await providerModelPostOnce({ url, headers: wire.requestHeaders(provider, { model }), body, signal: ctrl ? ctrl.signal : undefined });
+    const headers = wire.requestHeaders(provider, { model });
+    const res = await providerModelPostOnce({ url, headers, body, signal: ctrl ? ctrl.signal : undefined });
     const raw = await res.text().catch(() => '');
     // 报文原样回给界面之前,先把本次请求带出去的凭据按字面抹掉再截断(先截会把横跨 300 字边界的 key 切成认不出的半截)。
     if (!res.ok) return { ok: false, status: res.status, error: 'HTTP ' + res.status + (raw ? ': ' + providerScrubSecrets(raw, provider).replace(/\s+/g, ' ').slice(0, 300) : '') };
-    let payload = null; try { payload = JSON.parse(raw); } catch { payload = null; }
+    let payload = null; try { payload = providerCleanFailure(JSON.parse(raw), headers); } catch { payload = null; }
     const decoded = payload ? wire.decodeCompletion(payload, { requestModel: model }) : null;
     if (decoded && decoded.failed) return { ok: false, error: String(decoded.failureText || 'provider error').slice(0, 300) };
     // answered:真有模型答了(有字、有思考、有工具调用,或报了输出用量)。200 的网页、空壳 JSON 只说明有人应门 —— 引导的最后一页据它才说「都配好了」。
@@ -73724,7 +73782,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   if (/\btext\/html\b/i.test(contentType)) { try { await res.body?.cancel(); } catch { /* 连接已断 */ } return webPage(); }
   const withPlainArgs = calls => (calls || []).map(tc => (tc.rawArgs === undefined ? tc : { ...tc, rawArgs: providerToolArgsUnwrapped(tc.rawArgs) }));
   const fromJson = j => {
-    const d = wire.decodeCompletion(j, { requestModel: body.model });
+    const d = wire.decodeCompletion(providerCleanFailure(j, headers), { requestModel: body.model });
     // 回体本身装着失败(200 + 顶层 error、Responses status:'failed'、Anthropic type:'error' / refusal):与流式分支一致地报 httpError。
     // 修前这里把 failed / failedDetail 全丢了,落成「空回复」,真因(额度用尽 / 拒答 / 服务端报错)用户看不到。用量照记(失败那一发也花了钱)。
     if (d.usage) markUsage(d.usage);
@@ -73763,8 +73821,9 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   // Returns true when this event terminates the stream (responses' completed/incomplete/failed; chat keeps
   // relying on the `[DONE]` sentinel inside handleEventBlock).
   const processEvt = (evt, rawStr) => {
-    onEvent({ type: 'raw_line', line: rawStr, seq: rawSeqRef.n++ });
-    return wireDecoder.feed(evt);
+    const clean = providerCleanFailure(evt, headers);   // an error event may repeat what was sent
+    onEvent({ type: 'raw_line', line: clean === evt ? rawStr : JSON.stringify(clean), seq: rawSeqRef.n++ });
+    return wireDecoder.feed(clean);
   };
   // E5: standard SSE framing. Events are separated by a BLANK line; within one event, multiple `data:` field
   // lines concatenate (joined by '\n') into a single payload before parsing (per the WHATWG SSE spec). The
@@ -87188,7 +87247,7 @@ async function singleSummaryCall(provider, messages, model, econCtx, promptOverr
       const payload = await res.json().catch(error => { if (error instanceof SyntaxError) return null; throw error; });
       // 105j:非流式回体按协议解析(04i decodeCompletion)。尤其要保留 status/incomplete_details/usage,不能把
       // reasoning-only 或命中输出上限的响应误报成普通 empty summary。
-      const decoded = wire.decodeCompletion(payload);
+      const decoded = wire.decodeCompletion(providerCleanFailure(payload, headers));
       const summary = decoded.text.trim();
       const usage = decoded.usage;
       let result;
@@ -133124,7 +133183,7 @@ const ProviderCheck = (() => {
     const real = unmaskProviders([given], config.providers)[0];
     return { ok: true, address: shownAddress(given, wire.completionUrl), exact: given.connection.exact === true || String(given.baseUrl || '').includes('#'),
       baseUrl: safeUrlForDisplay(given.baseUrl || ''), connection: { ...given.connection, exactBackups: given.connection.exactBackups.map(safeUrlForDisplay) },
-      extraBaseUrls: (given.extraBaseUrls || []).map(safeUrlForDisplay), problems: ProviderConnectionCheck.problems(real, saved) };
+      extraBaseUrls: (given.extraBaseUrls || []).map(safeUrlForDisplay), problems: [...ProviderConnectionCheck.problems(real, saved), ...ProviderConnection.valuesToTypeAgain(given, saved)] };
   }
 
   async function handleProviderCheckApiRoutes(req, res, pathname) {
@@ -141664,7 +141723,7 @@ module.exports = {
   providerCallIsTransient, abortableDelay, withTransientRetry, openAiStreamOnce,
   // 3.4(方案 167 接1):一家服务怎么连(01w)、请求不跟着转到别处与报错回体的清洗(04h)、存盘前的两道检查(05)—— 一个键收口,
   // unit/provider-connection.test.js 与 unit/provider-request-differential.test.js 直调。
-  providerConnectionTestHooks: { ProviderConnection, ProviderConnectionCheck, providerServiceUrl, providerFetch, providerModelPostOnce, providerScrubSecrets, providersAsGiven, providerConnectionRefusal, speechService, PrivacyGateway, ProviderCheck, ProviderCheckHooks },
+  providerConnectionTestHooks: { ProviderConnection, ProviderConnectionCheck, providerServiceUrl, providerFetch, providerModelPostOnce, providerScrubSecrets, providersAsGiven, providerConnectionRefusal, maskedSecretConflictMessage, speechService, PrivacyGateway, ProviderCheck, ProviderCheckHooks },
   // 58 号批 1:服务商线协议登记表(04i)—— unit/provider-wire-protocols.test.js 钉成员齐全、归一口径与各成员金样。
   PROVIDER_WIRE_PROTOCOLS, normalizeProviderApiStyle, providerWireProtocol,
   // 131b(52 号文):句尾改错的三个纯函数 — exposed for unit(提示词加固形状／出参合理性／端点解析的失败码)。

@@ -75,6 +75,8 @@ function pairEditor(kind, p, changed) {
       const inValue = /^value_/.test(code);
       name.setAttribute('aria-invalid', String(Boolean(code) && !inValue)); value.setAttribute('aria-invalid', String(inValue));
       note.textContent = code ? problemText({ field: kind, line: at + 1, code }) : ''; note.hidden = !code;
+      // A hidden value belongs to its name. Under another name the field is empty and asks for the value; the old name brings it back.
+      const shown = code === 'value_again' && masked(row.value) ? '' : row.value; if (value.value !== shown) value.value = shown;
     });
   };
   const write = () => { if (!own().some(code => code === 'name_twice')) store.write(p, used(rows).filter(row => row.name.trim())); mark(); changed(); };
@@ -197,12 +199,14 @@ export function connectionParts({ p, addressInput, keyInput, changed = () => {} 
   }
   const keySwitch = () => { keyInput.disabled = keyPlaceOf(p).auth === 'none'; };
   function touched() { drawn.forEach(({ one }) => one.say()); keySwitch(); changed(); ask(); }
-  // The answer of the server for the draft as it is: the address and what is wrong. A later question makes an earlier answer void.
+  // The answer of the server for the draft as it is: the address and what is wrong. A later question makes an earlier answer void
+  // (undefined); null = no answer.
   async function askNow() {
-    const mine = ++asked;
+    const mine = ++asked; clearTimeout(timer);
     if (!String(p.baseUrl || '').trim()) { real.hidden = true; return null; }
     const answer = await api('/api/provider/address', { method: 'POST', body: JSON.stringify({ provider: p }) }).catch(() => null);
-    if (mine !== asked || !answer?.address) return null;
+    if (mine !== asked) return undefined;
+    if (!answer?.address) return null;
     said.textContent = answer.address; real.hidden = false; check.checked = answer.exact === true;
     wrong = Array.isArray(answer.problems) ? answer.problems : [];
     general.textContent = problemsText(wrong.filter(problem => !problem.line && problem.field !== 'authHeader')); general.hidden = !general.textContent;   // the key, the address, too many rows
@@ -210,12 +214,15 @@ export function connectionParts({ p, addressInput, keyInput, changed = () => {} 
     return answer;
   }
   const ask = () => { clearTimeout(timer); timer = setTimeout(() => void askNow(), 250); };
-  // The address was left: parameters typed behind the '?' move into their row.
+  // The address was left: parameters typed behind the '?' move into their row. When something else was asked in between, the draft
+  // has changed: ask once more, however slow the server is.
+  let left = 0;
   async function addressLeft() {
     const typed = String(p.baseUrl || '');
     if (!typed.includes('?')) { ask(); return; }
-    const answer = await askNow();
-    if (!answer || p.baseUrl !== typed || answer.baseUrl === typed || answer.baseUrl.includes(MASK)) return;
+    const mine = ++left; let answer;
+    do answer = await askNow(); while (answer === undefined && mine === left && p.baseUrl === typed);
+    if (!answer || mine !== left || p.baseUrl !== typed || answer.baseUrl === typed || answer.baseUrl.includes(MASK)) return;
     p.baseUrl = answer.baseUrl; addressInput.value = answer.baseUrl; setConnection(p, answer.connection);
     open.add('query'); draw(); changed(); toast(t('provider.connection.taken'));
   }

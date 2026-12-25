@@ -12,7 +12,10 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //  W8 GET /api/status, the refusals and the logs show no value; what cannot be sent is refused with its line and nothing is written;
 //  W9 3.4 -> older version -> 3.4: the service still answers. RUYI_OLD_APPS=<app folder;app folder> runs real older versions in
 //     between (with and without encrypted keys); without it the file is changed the way those versions change it;
-//  W10 encrypted keys, deleting a service, and the package of credentials carry the parameters like the key.
+//  W10 encrypted keys, deleting a service, and the package of credentials carry the parameters like the key;
+//  W11 a service that is deleted and added again with the same id in one save starts from nothing;
+//  W12 a renamed header whose value is hidden: the refusal names that header, not the key.
+// The parameter has characters that an address writes in more than one way ( ~ ! / ( ) = + and a space ).
 const cp = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), net = require('net');
 const { killOwnTree } = require('./lib/kill-own-tree');
 const { getFreePort } = require('./free-port.js');
@@ -22,8 +25,9 @@ const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-gateway-')), HOME = pat
 fs.mkdirSync(HOME); fs.mkdirSync(WORK);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const t = createRunner('PROVIDER GATEWAY'), { ok } = t;
-const KEY = 'corp-' + 'S3cretKey-' + '4411', HEAD = 'dept-' + 'S3cretHead-' + '4422', PARAM = 'sig+' + 'S3cretPar/' + '4433=', LONG = 'eyJ' + 'aB3'.repeat(999) + '.end', MODEL = 'corp-chat-large';
-const SECRETS = [KEY, HEAD, PARAM, encodeURIComponent(PARAM), LONG];
+const KEY = 'corp-' + 'S3cretKey-' + '4411', HEAD = 'dept-' + 'S3cretHead-' + '4422', CORE = 'S3cret' + 'Par', PARAM = 'sig+~' + CORE + '!/(44 33)=', LONG = 'eyJ' + 'aB3'.repeat(999) + '.end', MODEL = 'corp-chat-large';
+const SENT = new URLSearchParams([['sig', PARAM]]).toString();
+const SECRETS = [KEY, HEAD, CORE, LONG];   // whatever the spelling of the parameter, its middle is in it
 
 // ── The gateway: keeps the bytes of every request; rule(request) says what it answers ──
 function gateway(rule) {
@@ -88,7 +92,7 @@ const base = (id, extra) => ({ id, label: id, type: 'openai-compat', apiStyle: '
     fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ configSchema: 14, permissionMode: 'default', defaultWorkspace: WORK, credentialEncryptionV1: false, providers: [] }));
     await start();
     // ── W1 ──
-    const path1 = '/openai/v1/chat/completions?api-version=2024-10-21&sig=' + encodeURIComponent(PARAM), own1 = ['content-type: application/json', 'api-key: ' + KEY, 'X-Department: ' + HEAD];
+    const path1 = '/openai/v1/chat/completions?api-version=2024-10-21&' + SENT, own1 = ['content-type: application/json', 'api-key: ' + KEY, 'X-Department: ' + HEAD];
     const g1 = await listen(request => (same(request, `POST ${path1} HTTP/1.1`, own1) ? answer(request) : request.line.startsWith('GET ' + path1.replace('chat/completions', 'models')) && same(request, request.line, own1) ? { text: `{"data":[{"id":"${MODEL}"}]}` } : { status: 401, text: '{"error":"no"}' }));
     const one = base('w1', { baseUrl: `${g1.url}/openai/v1/?api-version=2024-10-21&sig=${encodeURIComponent(PARAM)}`, extraHeaders: { 'X-Department': HEAD }, connection: { auth: 'api-key' } });
     const w1 = await test(one);
@@ -153,6 +157,13 @@ const base = (id, extra) => ({ id, label: id, type: 'openai-compat', apiStyle: '
     const w7 = await test(base('w7', { baseUrl: g7.url + '/v1?tenant=blue&sig=' + encodeURIComponent(PARAM), extraHeaders: { 'X-Department': HEAD } }));
     ok(w7?.code === 'provider.test_unauthorized' && w7.request.address === g7.url + '/v1/models?tenant=••••&sig=••••' && w7.request.headers.join() === 'content-type,authorization,X-Department' && w7.request.status === 401 && w7.request.method === 'GET', 'W7 the report names address, method, headers and status (' + JSON.stringify({ ...w7?.request, reply: '' }) + ')');
     ok(w7.request.reply.length <= 300 && w7.request.reply.includes('invalid api key') && clean(JSON.stringify(w7)), 'W7 and the first 300 characters of the reply, without a secret');
+    // A gateway that answers with the address it was asked, in its own spelling: the test, a turn, and everything a turn leaves behind.
+    for (const [how, spell, status = 404] of [['as it was sent', at => at], ['with small letters in the codes', at => at.replace(/%[0-9A-F]{2}/g, code => code.toLowerCase())], ['decoded', at => decodeURIComponent(at.replace(/\+/g, ' '))], ['as PHP writes JSON', at => at.replace(/\//g, '\\/')], ['in an error with status 200', at => at, 200]]) {
+      const text = request => `"Route ${spell(request.line.split(' ')[1])} not found"`, g = await listen(request => ({ status, text: status === 200 ? `{"error":{"message":${text(request)}}}` : `{"message":${text(request)},"statusCode":404}` })), echo = base('w7e', { baseUrl: g.url + '/v1?' + SENT });
+      const tested = JSON.stringify(await test(echo)); await save([shown, echo]); const said = await turn(echo);
+      ok(tested.includes('not found') && clean(tested) && said.includes('not found') && clean(said), 'W7 the asked address comes back ' + how + ': neither the test nor the turn shows the parameter (' + [tested, said].map(text => (/sig=.{0,60}/.exec(text.split('api-version').at(-1)) || [''])[0]).join(' | ') + ')');
+    }
+    await save([shown, two, five, await saved('w6') || six]);
     const closed = await getFreePort(), w7b = await test(base('w7b', { baseUrl: 'http://127.0.0.1:' + closed })); ok(w7b?.code === 'provider.test_unreachable' && w7b.errorClass === 'network_down', 'W7 nobody there: ' + w7b?.code);
 
     // ── W8 ──
@@ -164,7 +175,9 @@ const base = (id, extra) => ({ id, label: id, type: 'openai-compat', apiStyle: '
     ok(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8') === before, 'W8 neither wrote anything');
     const logs = path.join(HOME, 'logs'), written = fs.existsSync(logs) ? fs.readdirSync(logs).map(name => { try { return fs.readFileSync(path.join(logs, name), 'utf8'); } catch { return ''; } }).join('\n') : '';
     ok(written.length > 0 && clean(written), 'W8 no value is in the logs');
-    const threads = fs.readdirSync(path.join(HOME, 'sessions')).map(name => { try { return fs.readFileSync(path.join(HOME, 'sessions', name), 'utf8'); } catch { return ''; } }).join('\n'); ok(clean(threads), 'W8 nor in the threads');
+    const kept = fs.readdirSync(HOME, { recursive: true, withFileTypes: true }).filter(one => one.isFile() && !/^config\b/.test(one.name)).map(one => path.join(one.parentPath, one.name)).filter(name => !path.relative(HOME, name).startsWith('config'));
+    const showing = kept.filter(name => { try { return !clean(fs.readFileSync(name, 'utf8')); } catch { return false; } }).map(name => path.relative(HOME, name));
+    ok(kept.some(name => name.endsWith('.messages.ndjson')) && showing.length === 0, 'W8 nor in any file beside the settings (' + kept.length + ' files; ' + showing.join(', ') + ')');
 
     // ── W9 ──
     const longSaved = base('w9', { baseUrl: g3.url + '/long?' + 'v=1', apiKey: LONG, connection: {} });
@@ -185,6 +198,24 @@ const base = (id, extra) => ({ id, label: id, type: 'openai-compat', apiStyle: '
         await start(); await answersAll('after ' + (app ? path.basename(path.resolve(app, '../..')) : 'an older version') + (sealed ? ', encrypted' : ''));
       }
     }
+
+    // ── W11 ──
+    const g11 = await listen(request => (request.line === 'POST /v1/chat/completions HTTP/1.1' && same(request, request.line, ['content-type: application/json', 'authorization: Bearer ' + KEY]) ? answer(request) : { status: 401, text: '{}' })), keep = [await saved('w1'), await saved('w2'), await saved('w9')];
+    for (const [what, before] of Object.entries({ 'no key': { auth: 'none' }, 'a secret parameter': { query: [{ name: 'sig', value: PARAM }] }, 'an address as it is': { exact: true } })) {
+      // The page says that nothing is set, also for the same address. Somebody else who does not know the field gets nothing along to a new address.
+      for (const [who, where, more] of [['the page', '', { connection: {} }], ['somebody who does not know the field', '/old', { connection: undefined }]]) {
+        await save([...keep, base('again', { baseUrl: g11.url + where, connection: before })]);
+        const fresh = base('again', { baseUrl: g11.url, extraHeaders: undefined, ...more }), put = await save([...keep, fresh]); g11.seen.length = 0; const said = put.status === 200 ? await turn(fresh) : '';
+        ok(put.status === 200 && said.includes('公司服务答上话了') && g11.seen.every(row => row.line === 'POST /v1/chat/completions HTTP/1.1'), `W11 before: ${what}; added again by ${who}: the typed key goes out as for any new service (${put.status} ${JSON.stringify(g11.seen.map(row => [row.line, row.own.length]))})`);
+      }
+    }
+    // ── W12 ──
+    await save([...keep, base('dept', { label: 'Dept', baseUrl: g11.url, extraHeaders: { 'X-Dept': HEAD } })]);
+    const dept = await saved('dept'), under = name => ({ ...dept, extraHeaders: { [name]: dept.extraHeaders['X-Dept'] } });
+    const renamed = await save([...keep, under('X-Department')]), sentence = renamed.json?.error?.message || '';
+    ok(renamed.status === 409 && sentence.includes('Dept') && sentence.includes('请求头 X-Department') && !sentence.includes('密钥') && clean(renamed.text), 'W12 a renamed header: the refusal names it (' + sentence + ')');
+    ok((await save([...keep, under('x-dept')])).status === 200 && file().providers.find(row => row.id === 'dept').extraHeaders['x-dept'] === HEAD, 'W12 other letters only, X-Dept as x-dept, keep the value');
+    await save(keep);
 
     // ── W10 The package of credentials (Windows): what it brings back is the whole connection ──
     if (process.platform === 'win32') {

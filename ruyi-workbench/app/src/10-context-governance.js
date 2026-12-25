@@ -2987,7 +2987,7 @@ async function singleSummaryCall(provider, messages, model, econCtx, promptOverr
       const payload = await res.json().catch(error => { if (error instanceof SyntaxError) return null; throw error; });
       // 105j:非流式回体按协议解析(04i decodeCompletion)。尤其要保留 status/incomplete_details/usage,不能把
       // reasoning-only 或命中输出上限的响应误报成普通 empty summary。
-      const decoded = wire.decodeCompletion(payload);
+      const decoded = wire.decodeCompletion(providerCleanFailure(payload, headers));
       const summary = decoded.text.trim();
       const usage = decoded.usage;
       let result;

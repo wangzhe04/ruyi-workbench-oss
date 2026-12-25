@@ -110,11 +110,12 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs) : null;
   try {
-    const res = await providerModelPostOnce({ url, headers: wire.requestHeaders(provider, { model }), body, signal: ctrl ? ctrl.signal : undefined });
+    const headers = wire.requestHeaders(provider, { model });
+    const res = await providerModelPostOnce({ url, headers, body, signal: ctrl ? ctrl.signal : undefined });
     const raw = await res.text().catch(() => '');
     // 报文原样回给界面之前,先把本次请求带出去的凭据按字面抹掉再截断(先截会把横跨 300 字边界的 key 切成认不出的半截)。
     if (!res.ok) return { ok: false, status: res.status, error: 'HTTP ' + res.status + (raw ? ': ' + providerScrubSecrets(raw, provider).replace(/\s+/g, ' ').slice(0, 300) : '') };
-    let payload = null; try { payload = JSON.parse(raw); } catch { payload = null; }
+    let payload = null; try { payload = providerCleanFailure(JSON.parse(raw), headers); } catch { payload = null; }
     const decoded = payload ? wire.decodeCompletion(payload, { requestModel: model }) : null;
     if (decoded && decoded.failed) return { ok: false, error: String(decoded.failureText || 'provider error').slice(0, 300) };
     // answered:真有模型答了(有字、有思考、有工具调用,或报了输出用量)。200 的网页、空壳 JSON 只说明有人应门 —— 引导的最后一页据它才说「都配好了」。
@@ -2564,7 +2565,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   if (/\btext\/html\b/i.test(contentType)) { try { await res.body?.cancel(); } catch { /* 连接已断 */ } return webPage(); }
   const withPlainArgs = calls => (calls || []).map(tc => (tc.rawArgs === undefined ? tc : { ...tc, rawArgs: providerToolArgsUnwrapped(tc.rawArgs) }));
   const fromJson = j => {
-    const d = wire.decodeCompletion(j, { requestModel: body.model });
+    const d = wire.decodeCompletion(providerCleanFailure(j, headers), { requestModel: body.model });
     // 回体本身装着失败(200 + 顶层 error、Responses status:'failed'、Anthropic type:'error' / refusal):与流式分支一致地报 httpError。
     // 修前这里把 failed / failedDetail 全丢了,落成「空回复」,真因(额度用尽 / 拒答 / 服务端报错)用户看不到。用量照记(失败那一发也花了钱)。
     if (d.usage) markUsage(d.usage);
@@ -2603,8 +2604,9 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   // Returns true when this event terminates the stream (responses' completed/incomplete/failed; chat keeps
   // relying on the `[DONE]` sentinel inside handleEventBlock).
   const processEvt = (evt, rawStr) => {
-    onEvent({ type: 'raw_line', line: rawStr, seq: rawSeqRef.n++ });
-    return wireDecoder.feed(evt);
+    const clean = providerCleanFailure(evt, headers);   // an error event may repeat what was sent
+    onEvent({ type: 'raw_line', line: clean === evt ? rawStr : JSON.stringify(clean), seq: rawSeqRef.n++ });
+    return wireDecoder.feed(clean);
   };
   // E5: standard SSE framing. Events are separated by a BLANK line; within one event, multiple `data:` field
   // lines concatenate (joined by '\n') into a single payload before parsing (per the WHATWG SSE spec). The

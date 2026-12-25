@@ -60,8 +60,10 @@ function providerRequestHeaders(provider) {
   return ProviderConnection.headers(provider, { fixed: { 'content-type': 'application/json' } });
 }
 // Requests of a service stay with the address that was entered. Inside the same origin a redirect is followed as fetch follows
-// it; to another scheme, host or port it stops with provider.redirected and names the target, so that a person can enter that
-// address. A request that carries nothing of the user's (no key, no header or parameter of his) goes the way it always did.
+// it; to another host, port or scheme it stops with provider.redirected and names the target, so that a person can enter that
+// address. One step is no other party and only a safer way: http://host -> https://host (usual ports). It is followed with the
+// key and the headers, unless the question to the model would lose its body on the way (301-303). A request that carries
+// nothing of the user's (no key, no header or parameter of his) goes the way it always did.
 const PROVIDER_PLAIN_HEADERS = new Set(['content-type', 'content-length', 'accept', 'anthropic-version', 'anthropic-beta', 'x-ruyi-hyperlink']);
 function providerCarriesOwn(url, headers) {
   const names = typeof headers?.keys === 'function' ? [...headers.keys()] : Object.keys(headers || {});
@@ -81,7 +83,8 @@ async function providerFetch(url, init) {
     if (!location) return response;
     await response.body?.cancel?.();
     const { URL: HopUrl } = require('node:url'), from = new HopUrl(String(target)); let next; try { next = new HopUrl(location, from); } catch { next = from; }
-    if (next.origin !== from.origin || next.protocol !== from.protocol || hop >= 5) throw providerRedirected(status, next);
+    const secured = from.protocol === 'http:' && next.protocol === 'https:' && next.hostname === from.hostname && !from.port && !next.port && (status > 303 || request.method !== 'POST');
+    if (next.origin !== from.origin && !secured || hop >= 5) throw providerRedirected(status, next);
     if (status === 303 || status < 303 && request.method === 'POST') {   // what fetch does: these become a GET without a body
       const { body, ...rest } = request;
       const kept = typeof rest.headers?.entries === 'function' ? [...rest.headers.entries()] : Object.entries(rest.headers || {});
@@ -99,6 +102,14 @@ async function providerCleanReply(response, headers) {
   const { status, statusText = '' } = response;
   try { return new Response(said || null, { status, statusText, headers: response.headers }); }
   catch { return { ok: false, status, statusText, headers: response.headers, body: null, text: async () => said, json: async () => JSON.parse(said), clone() { return this; } }; }
+}
+// The same for a failure that comes inside of an answer (HTTP 200 with an error in it, whole or as one event of a stream).
+// Answers are not touched, and the object itself comes back when nothing of the service was in it.
+function providerCleanFailure(payload, headers) {
+  const service = payload && typeof payload === 'object' && (payload.error || payload.response?.error || payload.choices?.[0]?.error || payload.type === 'error') && ProviderConnection.serviceOf(headers);
+  if (!service) return payload;
+  try { const said = JSON.stringify(payload), clean = providerScrubSecrets(said, service); return clean === said ? payload : JSON.parse(clean); }
+  catch { return { type: 'error', error: { message: 'the service reported an error' } }; }
 }
 // 有的端点／代理不理 stream:false 照样回 SSE:把 data: 行里的 delta 拼起来当一份非流式回体,别白白当成空。
 function providerSseAsCompletion(raw) {
@@ -244,7 +255,7 @@ async function providerPostJsonOnce({ url, headers, body, timeoutMs, sseFallback
     if (cancelled) return { threw: true, cancelled: true, timedOut: false, error: abortError() };
     // 读回体时才到的超时同理:计时覆盖读回体,读不出来就是超时,不是「空补全」。
     if (timedOut && (readFailed || !raw)) return { threw: true, cancelled: false, timedOut: true, error: abortError() };
-    let parsed = null; try { parsed = JSON.parse(raw); } catch { parsed = null; }
+    let parsed = null; try { parsed = providerCleanFailure(JSON.parse(raw), headers); } catch { parsed = null; }
     if (sseFallback && !parsed && /(^|\n)data:/.test(raw)) parsed = providerSseAsCompletion(raw);
     return { res, status: res ? res.status : undefined, ok: Boolean(res && res.ok), raw, parsed };
   } catch (e) {
@@ -284,18 +295,11 @@ function providerOutOfCredit(httpError) {
 // 把【本次请求带出去的凭据】(密钥,没标「不是密码」的请求头与网址参数的值;01w secretValues)在文本里按字面抹掉。redact() 的模式表认的是常见形态
 // (sk- / Bearer / 「key: 值」标签…),服务商把 key 回显成别的形态(zk9.xxx、前面是「key=」而不是标签)时它抹不掉 —— 「测试连接」把
 // 服务商报文的前 300 字原样回给界面,所以先按字面抹、再过 redact()。短于 6 个字符的值不抹(免得把「k」「1」之类处处替换);
-// 「Bearer xxx」「Basic xxx」形的头值连同它去掉前缀后的部分一起抹;JSON 转义形(含引号 / 反斜杠的 key)同样抹。
+// 「Bearer xxx」「Basic xxx」形的头值连同它去掉前缀后的部分一起抹。对方可能用另一种写法抄回来(网址编码、JSON 转义、网页实体),
+// 各种写法都认(01w scrub)。
 function providerScrubSecrets(source, provider) {   // 形参不叫 text:裸 text 会被依赖扫描器记成一条 04h → 00-boot 的边(见 04i-provider-wire.js 头注)
-  let s = String(source == null ? '' : source);
-  if (!provider || typeof provider !== 'object') return s;
-  const secrets = new Set();
-  for (const value of ProviderConnection.secretValues(provider)) {
-    if (value.length < 6) continue;
-    secrets.add(value);
-    secrets.add(JSON.stringify(value).slice(1, -1));
-  }
-  for (const secret of [...secrets].sort((a, b) => b.length - a.length)) s = s.split(secret).join('«redacted»');
-  return s;
+  const said = String(source == null ? '' : source);
+  return provider && typeof provider === 'object' ? ProviderConnection.scrub(said, provider, '«redacted»') : said;
 }
 // 服务商 Retry-After(429/503 常带):`retry-after-ms`(OpenAI 系,毫秒)优先,其次 `retry-after`(整数/小数秒,或 HTTP 日期)。
 // 封顶 maxMs(缺省 30 s):退避睡眠要可被停止截断、且不能让一回合被一个离谱的头挂住。认不出 / 非正 → 0(调用方回落自己的退避)。
