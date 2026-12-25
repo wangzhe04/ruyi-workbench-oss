@@ -20233,6 +20233,7 @@
         "rgSearchedNames",
         "rgSkippedLargeFiles",
         "rgUnreadable",
+        "rgWithoutTypes",
         "runGit",
         "safeFromCodePoint",
         "searchBackendNeverFallsBack",

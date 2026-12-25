@@ -2873,12 +2873,12 @@ const FILE_TOOL_HANDLERS = {
       // Hits in a protected file, or in another name of one, go. The search is made again without that file: "there is more", a note or a hit
       // that found no room would tell what stands in it.
       let matches = null;
-      for (let round = 1; ; round += 1) {
+      for (;;) {
         matches = await searchFileContent(walkRoot, String(args.pattern || ''), { ...args, maxResults, ranked, ...fileToolPrivacySourceOptions(ctx, 'file_search'), ownRoot: own, without });
-        const hit = [...new Set([...(Array.isArray(matches) ? matches : []), ...(matches?.prose || [])].map(row => row.path))].map(file => ({ path: file }));
-        const fine = new Set((await noAlias(own ? hit : hit.filter(row => !isSensitiveDataPath(row.path)))).map(row => row.path)), gone = hit.filter(row => !fine.has(row.path));
-        if (!gone.length || round === 4) break;
-        without.push(...gone.map(row => path.relative(walkRoot, row.path)));
+        const hit = [...new Set([...(Array.isArray(matches) ? matches : []), ...(matches?.prose || []), ...(matches?.moreFrom ? [{ path: matches.moreFrom }] : [])].map(row => row.path))].map(file => ({ path: file }));
+        const fine = new Set((await noAlias(own ? hit : hit.filter(row => !isSensitiveDataPath(row.path)))).map(row => row.path)), gone = hit.filter(row => !fine.has(row.path)).map(row => path.relative(walkRoot, row.path)).filter(name => !without.includes(name));
+        if (!gone.length || ctx?.signal?.aborted) break;   // each time at least one more: it ends
+        without.push(...gone);
       }
       // 审计 P1(对抗轮补漏): JS 扫描路径已在 walkFiles 跳过敏感子树;rg 路径不经 walkFiles,这里补一道结果层过滤
       // (对 flat 与 group:true 两种形态,项内都带 .path)。ensureDataRootReal 已由上游 guardFileToolPath(root) 预热。
@@ -2922,7 +2922,7 @@ const FILE_TOOL_HANDLERS = {
             if (found.timedOut && !/time budget/.test(meta.patternNote || '')) meta.patternNote = (meta.patternNote ? meta.patternNote + '; ' : '') + 'regex search hit its time budget (pattern too slow, possible catastrophic backtracking); results may be incomplete';
             if (found.more.length) { resp.moreFiles = Object.fromEntries(found.more.slice(0, DocumentSearch.FILES_LISTED).map(file => [file.relativePath, file.hits])); resp.moreFilesCount = found.more.length; }
             if (found.hits > found.shown) resp.bestFirst = (found.several ? 'Best passages first: most parts of the pattern (a|b|c), rare ones before. ' : '') + found.shown + ' of ' + found.hits + ' matching lines of documents and .md/.txt/.csv shown'
-              + (found.more.length ? '; moreFiles: other files, matching lines' + (found.more.length > DocumentSearch.FILES_LISTED ? ' (the first ' + DocumentSearch.FILES_LISTED + ')' : '') : '') + (meta.proseCut ? '; of files with very many hits only the first lines were put in order' : '') + '. More: add words, narrow root/glob, or allLines:true.';
+              + (found.more.length ? '; moreFiles: other files, matching lines' + (found.more.length > DocumentSearch.FILES_LISTED ? ' (the first ' + DocumentSearch.FILES_LISTED + ')' : '') : '') + (meta.proseCut ? '; of files with very many hits only the first lines were put in order' : '') + '. More: add the words of what is asked (…|penalty|per day), narrow root/glob, or allLines:true.';
           }
           unread = found.unread;
           if (!own && !ctx?.signal?.aborted) DocumentReadingHooks.want?.({ root, folder: walkRoot, sessionId: ctx?.session?.id || ctx?.sessionId, files: found.later });
