@@ -127,3 +127,39 @@ test('notes taken over from an earlier project all come to the folder they were 
     assert.deepEqual(at.sent.filter(row => row.url === '/api/memory/migrate').map(row => [row.id, row.cwd, row.sessionId]), [['eins', 'C:\\Afold', 'sA'], ['zwei', 'C:\\Afold', 'sA']]);
   } finally { page.api = real; at.restore(); }
 });
+test('a new note refused because the folder now uses another project keeps its text and goes there at the next press', async () => {
+  const at = await library(), real = page.api, lists = []; let project = 'a'.repeat(16);
+  page.api = async (url, options) => {
+    if (url === '/api/memory' && options?.body) { at.sent.push({ url, ...options.body }); if (options.body.projectKey !== project) throw new Error(JSON.stringify({ ok: false, error: { code: 'memory.folder_moved', message: 'moved' } })); return { ok: true }; }
+    if (url.startsWith('/api/memory/folder?')) return { ok: true, project: { key: project, label: 'Ziel' } };
+    if (url.startsWith('/api/memory?')) { lists.push(project); return { ok: true, memories: [], projectKey: project, otherProjects: [] }; }
+    return real(url, options);
+  };
+  try {
+    await press(await at.byText('#memoryList button', 'memory.createNew')); at.fill(); project = 'z'.repeat(16); const before = lists.length;
+    await press(await at.byText('.modal button', 'common.save'));
+    assert.ok(page.document.querySelector('.modal'), 'the window stays'); assert.equal([...page.document.querySelectorAll('.modal .pb-field-input')].at(-1).value, 'In Afold');
+    assert.match(page.document.getElementById('toastTray').textContent, /Ziel/); assert.ok(lists.length > before, 'the list behind the window is read again');
+    await press(await at.byText('.modal button', 'common.save'));
+    assert.deepEqual(at.saved().map(row => row.projectKey), ['a'.repeat(16), 'z'.repeat(16)]); assert.equal(page.document.querySelector('.modal'), null);
+  } finally { page.api = real; at.restore(); }
+});
+test('an edit or a delete refused for the same reason reads the list again', async () => {
+  const at = await library(), real = page.api; let lists = 0;
+  const note = { id: 'n', scope: 'project', name: 'N', description: 'd', type: 'lesson' };
+  page.api = async (url, options) => {
+    if (options?.body && url.startsWith('/api/memory')) throw new Error(JSON.stringify({ ok: false, error: { code: 'memory.folder_moved', message: 'moved' } }));
+    if (url.startsWith('/api/memory?')) { lists += 1; return { ok: true, memories: [note], projectKey: 'a'.repeat(16), otherProjects: [] }; }
+    if (url.startsWith('/api/memory/item?')) return { ok: true, memory: { ...note, body: 'Text' } };
+    return real(url, options);
+  };
+  globalThis.confirm = () => true;
+  try {
+    await at.domain.refreshMemoryViews(); await settle();
+    for (const key of ['common.delete', 'common.edit']) {
+      let before = lists; await press(await at.byText('#memoryToolboxList button, #memoryList button', key));
+      if (key === 'common.edit') { before = lists; await press(await at.byText('.modal button', 'common.save')); }
+      assert.ok(lists > before, key);
+    }
+  } finally { page.api = real; at.restore(); }
+});
