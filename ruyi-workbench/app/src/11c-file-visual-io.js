@@ -107,58 +107,100 @@ const FileVisualIo = (() => {
       hint: 'Use the bundled Python runtime or install Python. PDF requires pdfplumber; image conversion requires Pillow. No computer use/MCP connection is needed.' };
   }
   // 一批文档的正文(file_search 用):一个 Python 进程依次读,读完一份交一份,到时限就停。
-  // 正文按「路径 + 大小 + 修改时间」缓存(总量 32 MB 字符),同一批文件换个词再搜不必重读。
-  const textCache = new Map();
-  let textCacheChars = 0;
-  function rememberText(key, value) {
-    const before = textCache.get(key);
+  // 正文按「路径 + 大小 + 修改时间」留在内存里,同一批文件换个词再搜不必重读:文件一变就不再用,总量到上限先丢最久没用的,不写盘。
+  // 留的是 UTF-8 字节,放在搜索线程不用复制就看得见的内存里(shared);要文字时用 textOf。
+  const KEPT_BYTES = 96 * 1024 * 1024, FRESH_MS = 30 * 60000;
+  // 读取器自己加的小标题(## Page 3、## Sheet "订单" (xl/…)、## word/document.xml)不是文档里的字:定位用它,匹配时不看它。
+  const HEADING = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\([^()]*\.xml\)$|[\w./-]+\.xml$)/i;
+  const SHEET_NAME = /^## Sheet "(.*)" (?:\(hidden\) )?\([^()]*\.xml\)$/i;   // 表名是人写的字,可以搜;这一行的其余部分不是
+  // dropped:哪些因为满了被丢过、第几个丢的。再有时间时先读从没读过的,再按丢的先后来 —— 否则总是同样几份小的读了又丢,别的永远轮不到。
+  const textCache = new Map(), dropped = new Map(), slowFiles = new Set();   // slowFiles:上次把时间用光的那一份,下次排到最后,别的才轮得到
+  let keptBytes = 0, turn = 0, generation = 0;
+  const sizeOf = row => 200 + (row.shared ? row.shared.byteLength : 0), textOf = row => (row.shared ? Buffer.from(row.shared.buffer).toString('utf8') : '');
+  function keep({ text, ...row }) {
+    if (typeof text !== 'string') return row;
+    const shared = new Uint8Array(new SharedArrayBuffer(Buffer.byteLength(text, 'utf8')));
+    Buffer.from(shared.buffer).write(text, 'utf8');
+    return { ...row, shared, blank: !text.split(/\r?\n/).some(line => /\S/.test(line) && !HEADING.test(line)) };
+  }
+  // Room for text that nobody asked for yet (13bs): it never pushes out what was read or used in the last half hour. A search in turn pushes
+  // out such text first (row.ahead).
+  function roomAhead(size = 1024 * 1024) {
+    let free = KEPT_BYTES - keptBytes;
+    for (const item of textCache.values()) { if (free >= size || item.used > Date.now() - FRESH_MS) break; free += sizeOf(item); }
+    return free >= size;
+  }
+  function forgetTexts() { textCache.clear(); dropped.clear(); keptBytes = 0; generation += 1; }   // 正在读的那一批也不再留下
+  function rememberText(key, value, ahead = false) {
+    const before = textCache.get(key), stale = item => item.used <= Date.now() - FRESH_MS;
+    value.used = Date.now(); value.ahead = ahead && !(before && !before.ahead);
     // 两次搜索同时在读同一份长 PDF:读得更远的那份留下。
     if (before && (!before.nextPage || (value.nextPage || 0) < before.nextPage) && value.nextPage) return;
-    if (before) { textCache.delete(key); textCacheChars -= (before.text || '').length; }
-    textCache.set(key, value); textCacheChars += (value.text || '').length;
-    for (const [old, item] of textCache) {
+    if (before) { textCache.delete(key); keptBytes -= sizeOf(before); }
+    textCache.set(key, value); keptBytes += sizeOf(value);
+    for (const first of ahead ? [stale] : [item => item.ahead, () => true]) for (const [old, item] of textCache) {
       // 最新的一份总留着:否则一份特别长的文档每次都把自己的进度清掉,永远读不完。
-      if (textCacheChars <= 32 * 1024 * 1024 || textCache.size === 1) break;
-      textCache.delete(old); textCacheChars -= (item.text || '').length;
+      if (keptBytes <= KEPT_BYTES || textCache.size === 1) return;
+      if (item === value || !first(item)) continue;
+      textCache.delete(old); keptBytes -= sizeOf(item); dropped.set(old, turn += 1);
+      if (dropped.size > 100000) dropped.delete(dropped.keys().next().value);
     }
   }
-  async function documentTexts(files, helperPath, signal, seconds) {
-    const found = new Map(), keys = new Map(), ask = [], begun = new Map();
-    for (const file of files) {
-      const st = await io.stat(file).catch(() => null);
-      if (!st || !st.isFile()) continue;
-      const key = file + '\0' + st.size + '\0' + st.mtimeMs;
+  // wanted(file) = how much the name of the file has to do with the search: those are read first, then the small ones.
+  // refuse(stat): files that must not be read (another name of a protected file); they come back as { refused: true }.
+  // ahead: for a later search (13bs), in the given order, with the lowest priority. Only what is complete or was read just now is in the result,
+  // { gone: true } for a file that is away. Stops when there is no more room (found.full); found.noReader = there is no Python.
+  async function documentTexts(files, helperPath, signal, seconds, wanted = () => 0, refuse = null, ahead = false) {
+    const found = new Map(), keys = new Map(), ask = [], begun = new Map(), stats = [], since = generation; let known = 0;   // known: a search used them before
+    for (let i = 0; i < files.length; i += 64) stats.push(...await Promise.all(files.slice(i, i + 64).map(file => io.stat(file, { bigint: true }).catch(() => null))));
+    for (const [i, file] of files.entries()) {
+      const st = stats[i];
+      if (!st || !st.isFile()) { found.set(file, ahead ? { gone: true } : { code: 'file_unavailable' }); continue; }   // 列出来之后没了,或者盘够不着
+      if (refuse && await refuse(st)) { found.set(file, { refused: true }); continue; }
+      const key = [file, st.size, st.mtimeNs, st.ctimeNs].join('\0');
       const hit = textCache.get(key);
-      if (hit) { textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
+      if (hit && ahead) { if (!hit.nextPage) found.set(file, hit); }
+      else if (hit) { if (!hit.ahead) known += 1; hit.ahead = false; hit.used = Date.now(); textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
       if (hit && hit.nextPage) begun.set(file, hit);   // 上次时间到了只读了前一部分:接着往后读
       if (hit && !hit.nextPage) continue;
-      keys.set(file, key); ask.push({ file, size: st.size });
+      keys.set(file, key); ask.push({ file, size: Number(st.size), wanted: wanted(file), dropped: dropped.get(key) || 0 });
     }
-    ask.sort((a, b) => a.size - b.size);   // 小的先读:时限内能搜到的份数最多
-    if (!ask.length) return found;
+    if (!ahead) ask.sort((a, b) => slowFiles.has(keys.get(a.file)) - slowFiles.has(keys.get(b.file)) || b.wanted - a.wanted || a.dropped - b.dropped || a.size - b.size);   // 名字对得上的先读;一样的,小的先读:时限内能搜到的份数最多
+    if (!ask.length || typeof seconds === 'function' && !(seconds = seconds(known))) return found;
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
     candidates.push([programToStart('python'), []], process.platform === 'win32' ? [programToStart('py'), ['-3']] : [programToStart('python3'), []]);
     for (const [exe, pre] of candidates) {
       const out = await new Promise(resolve => {
-        const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, '--search', JSON.stringify({ seconds })],
+        const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, '--search', JSON.stringify({ seconds, ...(ahead ? { background: true } : {}) })],
           { windowsHide: true, timeout: (seconds + 5) * 1000, maxBuffer: 64 * 1024 * 1024, ...(signal ? { signal } : {}) },
-          (err, stdout) => resolve({ missing: !!err && (err.code === 'ENOENT' || err.code === 9009), stdout: String(stdout || '') }));
+          (err, stdout) => resolve({ missing: !!err && (err.code === 'ENOENT' || err.code === 9009), killed: !!err && err.killed === true, stdout: String(stdout || '') }));
+        if (ahead) try { require('os').setPriority(child.pid, 19); } catch { /* it ends in a few seconds anyway */ }
         child.stdin.on('error', () => {});
         child.stdin.end(JSON.stringify(ask.map(item => [item.file, begun.has(item.file) ? begun.get(item.file).nextPage : 1])));
       });
       if (out.missing) continue;
+      let parsed = 0;
+      const answered = new Set();
       for (const line of out.stdout.split('\n')) {
+        if ((parsed += line.length) > 1000000) { parsed = 0; await new Promise(setImmediate); }   // much text: others get their turn in between
         let row; try { row = JSON.parse(line); } catch { continue; }   // 到时被停下时最后一行可能是半截
         if (!row || !keys.has(row.path)) continue;
+        answered.add(row.path); slowFiles.delete(keys.get(row.path));
         const before = begun.get(row.path);
-        if (before && typeof row.text === 'string') { row.text = before.text + '\n\n' + row.text; row.notRead = [...new Set([...(before.notRead || []), ...(row.notRead || [])])].sort(); }
-        if (before && typeof row.text !== 'string') continue;
+        if (before && typeof row.text === 'string') { row.text = textOf(before) + '\n\n' + row.text; row.notRead = [...new Set([...(before.notRead || []), ...(row.notRead || [])])].sort(); }
+        if (before && typeof row.text !== 'string') { if (ahead) found.set(row.path, row); continue; }
+        row = keep(row);
+        if (ahead && !roomAhead(sizeOf(row))) { found.full = true; break; }
         found.set(row.path, row);
-        if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable') rememberText(keys.get(row.path), row);
+        // 只对眼下成立的原因不记(partial 而没有 nextPage):文件被占着、内存不够。记下来的话,之后每次搜索都说它坏了。
+        if ((!row.partial || row.nextPage) && !['reader_unavailable', 'file_unavailable', 'read_failed'].includes(row.code) && since === generation) rememberText(keys.get(row.path), row, ahead);
       }
+      const stuck = out.killed && !signal?.aborted && ask.find(item => !answered.has(item.file));
+      if (stuck) slowFiles.add(keys.get(stuck.file));
       return found;
     }
+    found.noReader = true;
     for (const item of ask) found.set(item.file, { code: 'reader_unavailable' });
     return found;
   }
@@ -170,6 +212,17 @@ const FileVisualIo = (() => {
   const isDocumentPath = p => DOCUMENT_EXT.test(String(p || ''));
   const documentRefusals = new Set(['document_encrypted', 'document_stub', 'document_hidden_content', 'document_projection_limit',
     'document_visual_required', 'document_render_unavailable', 'document_page_range', 'document_invalid', 'reader_unavailable']);
+  // The reader puts a sign between numbers that stand apart (10^6, a struck 199 beside 99), under protection with \x01 before it. Where both
+  // sides together are something private, such as a phone number whose end is struck, the sign goes: the protection has to see it whole.
+  // Asked are the rules of the user and the built-in ones for personal and technical data, also when they are off: the text may still be
+  // sent when they are on. Without a policy to ask (the index), or if that fails, all signs go, and numbers stand as they did before.
+  async function settleAdded(text, policy, signal) {
+    const [first, ...rest] = text.split('\x01'); if (!rest.length) return text;
+    let joined = first; const cuts = rest.map(part => { const at = joined.length; joined += part.slice(1); return at; });
+    if (!policy) return joined;
+    let whole; try { whole = [...PrivacyCore.createDetector({ personal: true, technical: true }).detect(joined), ...(await policy.prepareDetector([joined], { signal, deadline: Date.now() + 10000 })).detect(joined)]; } catch { return joined; }
+    return first + rest.map((part, i) => (whole.some(({ start, end }) => start < cuts[i] && cuts[i] < end) ? part.slice(1) : part)).join('');
+  }
   async function protectedDocument(p, args, _helperPath, signal, bytes, mediaPolicy) {
     const refuse = (code, hint) => ({ ok: false, code, hint });
     const cancelled = () => refuse('aborted', 'The protected document read was cancelled.');
@@ -203,7 +256,8 @@ const FileVisualIo = (() => {
       return { ...refuse(result.code, result.hint), ...found };
     }
     if (result?.ok !== true || result.mode !== 'document' || typeof result.content !== 'string' || !Array.isArray(result.images)) return invalid();
-    const { projection, content, images } = result;
+    const { projection, images } = result, content = visual || ext === '.pdf' ? result.content : await settleAdded(result.content, mediaPolicy, signal);
+    if (signal?.aborted) return cancelled();
     if (!visual) {
       return projection === 'document-text' && content.length <= 40000 && !images.length
         ? { ok: true, mode: 'document', projection, content, images: [] } : invalid();
@@ -256,5 +310,5 @@ const FileVisualIo = (() => {
       ...(index < unique.length ? { nextImageOffset: index } : {}),
       ...(index < end ? { imageBudgetReached: true } : {}) };
   }
-  return Object.freeze({ kind, image, document, documentTexts, sheetRows, isDocumentPath, protectedDocument, linkedImages });
+  return Object.freeze({ kind, image, document, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
 })();

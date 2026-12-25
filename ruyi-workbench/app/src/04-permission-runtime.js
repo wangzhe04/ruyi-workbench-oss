@@ -25,11 +25,13 @@ async function makeAttachmentRecord(input) {
   try { await fsp.writeFile(target, buffer); }
   catch (error) { await fsp.rm(targetDir, { recursive: true, force: true }).catch(() => {}); throw error; }   // 不留空的 uploads/<id>/
 
-  let textPreview = '';
+  let textPreview = '', textChars = 0;   // textChars:只带了开头时,全文有多少字
   // v1.9:svg 是文本(矢量图源码)进 textPreview;像素图(png/jpg/…)不进,打 kind:'image' 走图片预处理。
   const textLike = /\.(txt|md|json|js|ts|tsx|jsx|py|ps1|bat|cmd|csv|xml|svg|html|css|yaml|yml|ini|log)$/i.test(safeName);
   if (textLike && buffer.length <= 256 * 1024) {
-    textPreview = decodeTextFileBytes(buffer, true).slice(0, 12000);   // 走查 W1·F4:GBK / UTF-16(带 BOM)按内容判编码,不再一律当 UTF-8
+    const whole = decodeTextFileBytes(buffer, true);
+    textPreview = attachmentHead(whole, 12000);
+    if (whole.length > textPreview.length) textChars = whole.length;   // 走查 W1·F4:GBK / UTF-16(带 BOM)按内容判编码,不再一律当 UTF-8
   }
   // 127-114c②(26 号文 §3):音频附件打 kind:'audio'(扩展名白名单)——上传路由凭它触发尽力转写;
   // 非音频不落此字段(与 hiddenModels/caps「空不落字段」同模具,存量记录形状零漂移)。
@@ -45,6 +47,7 @@ async function makeAttachmentRecord(input) {
     size: buffer.length,
     createdAt: nowIso(),
     textPreview,
+    ...(textChars ? { textChars } : {}),
     ...(audioLike ? { kind: 'audio' } : {}),
     ...(imageLike ? { kind: 'image' } : {}),
   };
@@ -53,9 +56,8 @@ async function makeAttachmentRecord(input) {
 // 图里的字和它们是谁读的(13b maybeOcrImageAttachment 写下:组件「扫描件识字」、Windows、图里没有字、没有谁能读)。
 // 附件记录从页面或别的线程回来时只认这几种写法,别的一律不要。
 function pictureWords(item, most = 12000) {
-  const mark = '\n[...]', all = typeof item?.ocrText === 'string' ? item.ocrText : '';   // 放不下的截掉,末尾看得出来
-  const text = all.length > most ? all.slice(0, most - mark.length) + mark : all;
-  return { ...(text ? { ocrText: text } : {}), ...(['scan-text', 'windows', 'empty', 'nobody'].includes(item?.ocrBy) ? { ocrBy: item.ocrBy } : {}) };
+  const words = typeof item?.ocrText === 'string' && item.ocrText ? attachmentWords({ ocrText: item.ocrText, ocrChars: item.ocrChars }, most) : {};
+  return { ...words, ...(['scan-text', 'windows', 'empty', 'nobody'].includes(item?.ocrBy) ? { ocrBy: item.ocrBy } : {}) };
 }
 
 // --- Secret redaction (unconditional, CLI-independent). Redacts DISPLAY copy only, never the

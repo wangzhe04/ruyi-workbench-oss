@@ -416,9 +416,7 @@ async function steerAttachments(raw) {
     out.push({ id, name, path: file, size: stat.size, ...(image ? { kind: 'image' } : {}),
       ...(typeof item.protectedImage?.reference === 'string' ? { protectedImage: { reference: item.protectedImage.reference } } : {}),
       ...(sendPath && insideUploads(sendPath) ? { sendPath } : {}),
-      ...(typeof item.textPreview === 'string' ? { textPreview: item.textPreview.slice(0, 12000) } : {}),
-      ...(image ? pictureWords(item) : {}),
-      ...(typeof item.transcript === 'string' ? { transcript: item.transcript.slice(0, 12000) } : {}) });
+      ...attachmentWords(item, 12000), ...(image ? pictureWords(item) : {}) });
   }
   return out;
 }
@@ -990,7 +988,9 @@ async function maybeTranscribeAudioAttachment(file) {
     const prompt = await voiceLexiconAsrPromptFor(resolved.provider, '');   // 59 号文:个人词当提示(会议录音里的人名、项目名)
     const result = await transcribeAudioViaProvider(resolved.provider, resolved.asrModel, { audio, contentType: mime, filename: file.name, language: '', prompt });
     if (result.failure) { file.transcribeError = result.failure.code; return; }
-    file.transcript = String(result.text || '').slice(0, 12000);
+    const said = String(result.text || '');
+    file.transcript = attachmentHead(said, 12000);
+    if (said.length > file.transcript.length) file.transcriptChars = said.length;
   } catch { file.transcribeError = 'asr.internal'; }
 }
 // v1.9 图片输入增强(与上面音频转写同模具:尽力而为、绝不 throw、未配置/缺席零行为):
@@ -1064,7 +1064,7 @@ async function readImageNow(file, config) {
     for (let i = 0; i < 100 && (!i || piece.next !== undefined); i++) {   // 超出上限的也取完:取到最后一段,组件才删
       piece = await ask('scan_text', { id, ...(i ? { next: piece.next } : {}) });
       if (!piece?.ok) return null;
-      if (text.length < IMAGE_OCR_MAX_CHARS) text += (i ? '\n' : '') + String(piece.text || '');
+      text += (i ? '\n' : '') + String(piece.text || '');   // 全长要数得出来;带多少由 pictureWords 定
     }
     if (piece.next === undefined) id = '';
     text = text.replace(/^== 第 1 页 ==\s*/, '').trim();

@@ -594,6 +594,34 @@ function isSensitiveDataPath(p) {
   } catch { /* 非法路径按不敏感处理，由其它围栏兜底 */ }
   return false;
 }
+// Can anything below this folder be private at all? Most folders have nothing of Ruyi in or around them, and to ask isSensitiveDataPath
+// about 10,000 files one by one takes seconds in which nothing else runs. The folders are the ones that it knows; unit/sensitive-folders.test.js
+// compares the two.
+function mayHoldSensitiveData(dir) {
+  const bases = [dataRoot(), ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
+    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(dir) : []),
+    ...(typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardRoots ? DataBackupHooks.guardRoots() : [])].map(base => path.resolve(base));
+  const folders = [...bases.flatMap(base => [base, base + '-components']), ...(typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardFolders ? DataBackupHooks.guardFolders() : [])];
+  if (folders.some(folder => pathWithinRoot(folder, dir) || pathWithinRoot(dir, folder))) return true;
+  return bases.some(base => pathWithinRoot(path.dirname(base), dir) || /^\.ruyi-work-data-rehearsal-/i.test(path.relative(path.dirname(base), path.resolve(dir)).split(/[\\/]/)[0]));
+}
+// The files among rows ({ path }) that are not private. One question per folder; file by file only in a data folder itself, where private and
+// other files lie side by side.
+async function withoutSensitivePaths(rows, root) {
+  if (!mayHoldSensitiveData(root)) return rows;
+  const folders = new Map(), kept = [];
+  for (const row of rows) {
+    const dir = path.dirname(row.path);
+    if (!folders.has(dir)) {
+      folders.set(dir, isSensitiveDataPath(dir) ? 'all' : isSensitiveDataPath(path.join(dir, 'config.json')) || /[\\/]\.work-data(?:[\\/]|$)/i.test(dir) ? 'each' : 'none');
+      if (folders.size % 50 === 0) await new Promise(setImmediate);
+    }
+    const how = folders.get(dir);
+    if (how === 'all' || (how === 'each' || /[\\/]\.ruyi-[^\\/]*$/i.test(row.path)) && isSensitiveDataPath(row.path)) continue;
+    kept.push(row);
+  }
+  return kept;
+}
 // 安全走查 S7(硬链接):isSensitiveDataPath 是按路径(词法 / realpath)比的,工作区里 `ln config.json hard.json` 造出的硬链接
 // 是同一个 inode 的另一个名字,路径上与数据根毫无关系 —— file_read / file_search / archive_zip 都会把里面的明文密钥读出来。
 // 所以对两份最要命的文件(config.json 明文 provider 密钥、runtime.json WCW token)再按 dev+ino 比一道:
@@ -2051,7 +2079,9 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
   // textPreview 与音频转写文本先全量尖括号中和(<>→[],同 playbook 索引那道更严的模具)再进围栏,
   // 否则内容里的 </preview>/</attachment> 会破栏注入。name/path 行不需要:safeName 已按
   // sanitizeFsSegmentName 消掉尖括号,path 是服务端 uploads 目录,两者都不含可伪造围栏的字符。
-  const fence = t => String(t).replace(/[<>]/g, ch => (ch === '<' ? '[' : ']'));
+  // 小于号后面跟着数字的留着:「p < 0.05」改成「p [ 0.05」就看不懂了,而标签名不会以数字开头。
+  const fence = t => String(t).replace(/[<>](?!=?\s*[-+]?\.?\d)/g, ch => (ch === '<' ? '[' : ']'));
+  const cut = (shown, total, rest) => { if (Number.isSafeInteger(total) && total > shown.length) lines.push(`  (only the ${rest ? 'beginning' : 'first'}${rest ? ':' : ''} ${shown.length} of ${total} characters${rest || ' are here; what comes after them is not known'})`); };
   const lines = [
     '',
     '<attached_files>',
@@ -2071,13 +2101,15 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
       lines.push(whole ? '  <preview whole-file="true">' : '  <preview>');
       lines.push(fence(file.textPreview));
       lines.push('  </preview>');
+      cut(text, file.textChars, '; read the file for the rest');
     }
     // 音频附件转写文本:26 号文 §3 指定围栏形状 <attachment kind="audio-transcript" untrusted>。
     if (file.transcript) {
       lines.push('  <attachment kind="audio-transcript" untrusted>');
       lines.push(fence(file.transcript));
       lines.push('  </attachment>');
-    }
+      cut(file.transcript, file.transcriptChars);
+    } else if (/^[a-z][a-z0-9_.]{0,60}$/.test(String(file.transcribeError || ''))) lines.push(`  (this recording could not be written down (${file.transcribeError}); what is said in it is not known here)`);
     // v1.9 图片 OCR 文本兜底:图片没随消息发像素时(端点不收图/图超限),OCR 文本走同款围栏＋中和,
     // 纯文本模型也能拿到图里的文字。只有 OCR 真跑过的才落 record.ocrText(13b maybeOcrImageAttachment)。
     // 换过模型、或这句话以后重发给能看图的模型,都还是这份记录:所以只说读字的结果,看没看见图由它自己对照。
@@ -2088,6 +2120,7 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
       lines.push('  <attachment kind="image-ocr" untrusted>');
       lines.push(fence(file.ocrText));
       lines.push('  </attachment>');
+      cut(file.ocrText, file.ocrChars);
     }
   }
   if (names && attachments.length > 20) lines.push(`- (+${attachments.length - 20})`);

@@ -10,7 +10,7 @@ description: 制作带格式的 PPT、Excel、Word 交付物：版式、图表�
 
 ## 选择工具
 
-先通过工具目录与 diagnostics 确认实际能力；不要猜测 MCP 前缀或把 Office 二进制交给 file_read。
+先通过工具目录与 diagnostics 确认实际能力；不要猜测 MCP 前缀。只是读现有的 Office 或 PDF 文件，先用 file_read。
 
 | 需求 | 默认路径 | 超出默认能力时 |
 | --- | --- | --- |

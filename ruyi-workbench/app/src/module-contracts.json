@@ -29,6 +29,7 @@
         "DataStopHooks",
         "DeliveryHooks",
         "DesktopLifetimeHooks",
+        "DocumentReadingHooks",
         "EventStreamHooks",
         "INSTALL_REGISTRY_MAX",
         "INSTALL_REGISTRY_SCHEMA",
@@ -3142,6 +3143,15 @@
       ]
     },
     {
+      "file": "03a-attachment-text.js",
+      "layer": "foundation",
+      "provides": [
+        "attachmentHead",
+        "attachmentWords"
+      ],
+      "requires": []
+    },
+    {
       "file": "03-bridge-guard.js",
       "layer": "foundation",
       "provides": [
@@ -3245,6 +3255,7 @@
         "listChildDirs",
         "madeForProject",
         "materializeCheckpointEditorDiff",
+        "mayHoldSensitiveData",
         "nameSetJaccard",
         "nativeWriteAlwaysAsks",
         "normalizeAutoexecPath",
@@ -3295,6 +3306,7 @@
         "windowsFileAssociationExecutable",
         "windowsRegistryString",
         "withFileAccessCeiling",
+        "withoutSensitivePaths",
         "workspaceChangeDisplayPath",
         "workspaceWriteRoots",
         "writePathTargets",
@@ -4461,6 +4473,20 @@
           "symbol": "LiveRightsHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "03a-attachment-text.js",
+          "symbol": "attachmentHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-attachment-text.js",
+          "symbol": "attachmentWords",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -19920,6 +19946,14 @@
       ]
     },
     {
+      "file": "10c-document-search.js",
+      "layer": "orchestration",
+      "provides": [
+        "DocumentSearch"
+      ],
+      "requires": []
+    },
+    {
       "file": "11-native-tools.js",
       "layer": "tools",
       "provides": [
@@ -19967,10 +20001,17 @@
         "HTML_DROP_TAGS",
         "HTML_MAX_LINKS",
         "HTML_VOID_TAGS",
+        "NOT_READ_REASONS",
         "NativeSourceHooks",
+        "OTHER_DOCUMENT_EXT",
+        "OTHER_DOCUMENT_TYPES",
         "PATH_MATCH_WORKER_SRC",
+        "PATTERN_BOTH_WAYS",
         "PROFILE_CELL_MAX_CHARS",
         "PROFILE_DELIMITER_NAMES",
+        "PROSE_CHARS_MAX",
+        "PROSE_FILE_ROWS",
+        "PROSE_ROWS_MAX",
         "READ_PAGE_JSON_BUDGET",
         "REGEX_SCAN_MAX_MS",
         "REGEX_SCAN_WORKER_SRC",
@@ -19978,6 +20019,8 @@
         "SEARCH_CJK_RE",
         "SEARCH_DEFAULT_MAX_FILE_BYTES",
         "SEARCH_DOCUMENT_EXT",
+        "SEARCH_DOCUMENT_GLOB",
+        "SEARCH_DOCUMENT_TYPES",
         "SEARCH_JS_DEFAULT_MAX_FILES",
         "SEARCH_MAX_FILE_BYTES_CEILING",
         "SECRET_PLACEHOLDER_RE",
@@ -20069,6 +20112,7 @@
         "explicitSegmentsOfRegex",
         "extractMainText",
         "findExternalAssetHost",
+        "firstHits",
         "frontendAudit",
         "genShellId",
         "gitCommit",
@@ -20090,6 +20134,7 @@
         "globToRegExp",
         "guardDownloadDest",
         "hasRgAsync",
+        "holdsWords",
         "htmlAttr",
         "htmlBlocksByClass",
         "htmlClassTokens",
@@ -20122,8 +20167,10 @@
         "normalizeGlobPatternForRoot",
         "normalizeProfileDelimiter",
         "normalizeSearchPattern",
+        "notReadReason",
         "numericStats",
         "openHttpRequest",
+        "otherDocumentsUnread",
         "parseBaiduHtml",
         "parseBingHtml",
         "parseCsv",
@@ -20147,12 +20194,17 @@
         "probeRgAsync",
         "probeRgInfoSync",
         "profileBinaryKind",
+        "profileBlank",
         "profileCellValue",
         "profileColumnCapMeta",
         "profileGb18030Decoder",
         "profileJsonArrayHead",
         "profileJsonColumns",
+        "profileJsonLines",
+        "profileNumber",
         "profileRows",
+        "proseContext",
+        "proseFiles",
         "proxyConnectTunnel",
         "proxyForUrl",
         "proxyIpv4ToInt",
@@ -20167,12 +20219,17 @@
         "resolveGitCwd",
         "responseBodyStream",
         "rgExeName",
+        "rgFilter",
+        "rgForFolder",
         "rgListHighByteFiles",
         "rgListedFiles",
         "rgProbeCandidates",
         "rgProbeResolve",
+        "rgProseHits",
         "rgRepairNonUtf8",
+        "rgSearchedNames",
         "rgSkippedLargeFiles",
+        "rgUnreadable",
         "runGit",
         "safeFromCodePoint",
         "searchBackendNeverFallsBack",
@@ -20181,6 +20238,7 @@
         "searchFileContent",
         "searchFileContentJs",
         "searchFileContentOnce",
+        "searchFileContentRanked",
         "searchFileContentRg",
         "searchLineWindow",
         "searchMaxDepth",
@@ -20190,6 +20248,7 @@
         "searchQueryTerms",
         "searchResultKey",
         "searchSnippetText",
+        "searchedDocuments",
         "sensitiveGlobsForRg",
         "sessionBackgroundShellRows",
         "sessionShellOutputTail",
@@ -20226,6 +20285,7 @@
         "walkDepthHint",
         "walkEnvelopeEntries",
         "walkFiles",
+        "walkGaps",
         "walkTruncationHint",
         "webCachePath",
         "webCacheStore",
@@ -20268,7 +20328,21 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "createNdjsonLineFeeder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]
@@ -20744,6 +20818,13 @@
           ]
         },
         {
+          "provider": "10c-document-search.js",
+          "symbol": "DocumentSearch",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13f-native-tool-schemas.js",
           "symbol": "MCP_TOOLS",
           "kinds": [
@@ -20779,6 +20860,13 @@
           "symbol": "programToStart",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01h-privacy-core.js",
+          "symbol": "PrivacyCore",
+          "kinds": [
+            "read"
           ]
         }
       ]
@@ -21015,7 +21103,6 @@
         "CORE_TOOL_HANDLERS",
         "DESKTOP_CONTROL_DETAILS",
         "DESKTOP_TOOL_HANDLERS",
-        "DOCUMENT_HEADING_RE",
         "EXEC_CACHE_ENTRY_MAX_BYTES",
         "EXEC_CACHE_MAX_SESSIONS",
         "EXEC_CACHE_WHITELIST",
@@ -21050,7 +21137,6 @@
         "SCAN_COMPONENT_MISSING",
         "SCRATCHPAD_WRITE_NOTE",
         "SCREENSHOT_EMBED_MAX_BYTES",
-        "SEARCH_DOCUMENTS_MAX",
         "SEARCH_DOCUMENTS_SECONDS",
         "SHELL_TOOL_HANDLERS",
         "SINGLE_FILE_CHECKPOINTS",
@@ -21074,6 +21160,7 @@
         "addressOfThisComputer",
         "agentToolLoopback",
         "attachScreenshotImage",
+        "bestPassages",
         "binaryFormatHead",
         "binaryFormatRefusal",
         "buildDesktopScreenshotScript",
@@ -21092,6 +21179,7 @@
         "detectTextLineEnding",
         "docBody",
         "docMeta",
+        "documentPlace",
         "editedLines",
         "effectiveSkillSelection",
         "execCacheContext",
@@ -21126,6 +21214,7 @@
         "firstParaDesc",
         "foldFrontmatterBlock",
         "foldLookalikes",
+        "foldersNotOpened",
         "getsNoPictures",
         "guardedWalkRoot",
         "hasTextLineBreak",
@@ -21159,12 +21248,15 @@
         "pageSpans",
         "parseFrontmatter",
         "parseSkillRequires",
+        "passageText",
         "pdfPagesWithoutText",
+        "placeDocumentHits",
         "planPrivacyToolDisclosure",
         "policySessionFor",
         "privacyLocalCleanup",
         "psSingleQuoted",
         "publishStagedFileExclusive",
+        "readDocuments",
         "readEnabledSkill",
         "readNativeMedia",
         "readSkillDir",
@@ -21229,6 +21321,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
           "kinds": [
             "read"
           ]
@@ -21902,6 +22001,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "isSensitiveHardlinkStat",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "journalBridgedWrite",
           "kinds": [
             "call"
@@ -21998,6 +22104,13 @@
           "symbol": "UNC_DENIED_ERROR",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "withoutSensitivePaths",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -22640,6 +22753,13 @@
           ]
         },
         {
+          "provider": "10c-document-search.js",
+          "symbol": "DocumentSearch",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "11-native-tools.js",
           "symbol": "adaptiveCatalogForMcp",
           "kinds": [
@@ -22767,6 +22887,13 @@
         },
         {
           "provider": "11-native-tools.js",
+          "symbol": "firstHits",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
           "symbol": "frontendAudit",
           "kinds": [
             "call"
@@ -22810,6 +22937,13 @@
         {
           "provider": "11-native-tools.js",
           "symbol": "guardDownloadDest",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "holdsWords",
           "kinds": [
             "call"
           ]
@@ -22888,6 +23022,20 @@
         },
         {
           "provider": "11-native-tools.js",
+          "symbol": "otherDocumentsUnread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "PATTERN_BOTH_WAYS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
           "symbol": "powershellMissingOr",
           "kinds": [
             "call"
@@ -22961,6 +23109,20 @@
           "symbol": "readIfExists",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "REGEX_SCAN_MAX_MS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "REGEX_SCAN_WORKER_SRC",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -23976,6 +24138,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DesktopLifetimeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
           "kinds": [
             "read"
           ]
@@ -26364,6 +26533,20 @@
           ]
         },
         {
+          "provider": "03a-attachment-text.js",
+          "symbol": "attachmentHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-attachment-text.js",
+          "symbol": "attachmentWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -26910,6 +27093,13 @@
           "symbol": "dataRootAliases",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -29097,6 +29287,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "pathWithinRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-attachment-text.js",
+          "symbol": "attachmentWords",
           "kinds": [
             "call"
           ]
@@ -35368,6 +35565,13 @@
           ]
         },
         {
+          "provider": "03a-attachment-text.js",
+          "symbol": "attachmentWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -40600,6 +40804,13 @@
           ]
         },
         {
+          "provider": "11c-file-visual-io.js",
+          "symbol": "FileVisualIo",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "11d-media-inspection.js",
           "symbol": "MediaInspection",
           "kinds": [
@@ -41266,6 +41477,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fs",
           "kinds": [
             "read"
@@ -41330,6 +41548,148 @@
         {
           "provider": "13s-scheduler.js",
           "symbol": "stopScheduler",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13bs-document-reading.js",
+      "layer": "unclassified",
+      "provides": [
+        "DocumentReading"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "inWorkFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01g-server-ownership.js",
+          "symbol": "ServerOwnership",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "asResultObject",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionRouteHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "guardFileToolPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "isSensitiveHardlinkStat",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "sensitiveFileIdentities",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "withoutSensitivePaths",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "searchedDocuments",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11c-file-visual-io.js",
+          "symbol": "FileVisualIo",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "12-tool-dispatch.js",
+          "symbol": "guardedWalkRoot",
           "kinds": [
             "call"
           ]

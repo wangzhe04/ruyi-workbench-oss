@@ -42,7 +42,7 @@ test('the component is asked although the list of tools does not have it yet, as
 test('everything is fetched, also what no longer fits, because the last piece deletes it', async () => {
   component = reads('a'.repeat(9000), 'b'.repeat(9000), 'c');
   const file = await read();
-  assert.equal(file.ocrText.length, 12000); assert.ok(file.ocrText.endsWith('\n[...]'), 'one sees that something is missing'); assert.deepEqual(calls.filter(([tool]) => tool === 'scan_text').map(([, args]) => args.next), [undefined, 1, 2]);
+  assert.ok(file.ocrText.length <= 12000 && file.ocrChars > 18000, 'one sees that something is missing: the full length stands beside the words'); assert.deepEqual(calls.filter(([tool]) => tool === 'scan_text').map(([, args]) => args.next), [undefined, 1, 2]);
 });
 test('a component that would keep the words of every picture is not used', async () => {
   component = { ...reads('x'), tools: [{ name: 'scan_read', inputSchema: { properties: { paths: {} } } }] };

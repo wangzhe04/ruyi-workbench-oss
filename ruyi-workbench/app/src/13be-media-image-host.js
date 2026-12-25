@@ -30,7 +30,7 @@ const MediaImageHost = (() => {
   }
   const LOCAL_SOURCE_LIMIT = 50 * 1024 * 1024;
   const localHelperHashes = Object.freeze({
-    'native-file-read.py': '821945902ad245226ec3845d5a41428e16cbed409c5a85fbaa8af454d8a53a73',
+    'native-file-read.py': 'a04da56468df00c7dbd99c1f4f66912052ead49287a1781b50bfb7771d57a02c',
     'native-video-read.py': '6507276ec499d10ef249d20e6955d1877cd3cebd3f04e39720d5107600aaf32d',
   });
   const localPythonStartupHashes = Object.freeze({
@@ -508,7 +508,7 @@ const MediaImageHost = (() => {
       send(res, apiFailure(code, {}, code, error?.statusCode || 409)); return true;
     } finally { req.removeListener('aborted', abort); res.removeListener('close', closed); }
   }
-  PrivacyGateway.setHost({ projectMediaPart: projectPart, invalidateMedia: () => { void service.invalidate().catch(() => {}); } });
+  PrivacyGateway.setHost({ projectMediaPart: projectPart, invalidateMedia: () => { FileVisualIo.forgetTexts(); void service.invalidate().catch(() => {}); } });
   Object.assign(ProviderMediaHooks, { beforeModelPost });
   // A reference in an old message while protection is off: it was made while it was on, and nobody can load it.
   const leftBehind = url => !PrivacyGateway.active() && MediaImageService.referenceId(url) !== null;

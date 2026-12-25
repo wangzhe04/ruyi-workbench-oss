@@ -145,7 +145,7 @@ function stopFixture({ helper = false, backup = {}, hooks = {} } = {}) {
   const globals = { desktopLifetimeStopping: false,desktopLifetimeFailureSet:false,desktopLifetimeClient:null, ServerOwnership: { announceClosing: () => events.push('says closing') }, DataBackupHooks: typeof backup === 'function' ? backup(events, moved) : backup, 
     WorkDataMaintenanceHooks: { prepareInfrastructure:()=>({}),closeInfrastructure:async()=>{events.push('toolbox','kimi');},begin() { events.push('begin'); return { idle: async () => events.push('drain'), assertIdle: () => events.push('idle'), retire: () => events.push('retired') }; } },
     turnSettlers: new Map([['owner', owner]]), activeAgentRuns: new Map(), stopAllActiveTurnsSync: () => events.push('stop'),
-    PrivacyLocalDriveProbe: { stopSync() {} }, StewardHooks: {}, stopScheduler() {},
+    PrivacyLocalDriveProbe: { stopSync() {} }, StewardHooks: {}, stopScheduler() {}, DocumentReadingHooks: { stop: () => events.push('documents') },
     ToolboxHooks: { stopForDesktop: async () => events.push('toolbox') }, stopKimiModelProbes() {}, stopKimiServer: async () => events.push('kimi'),
     killAllMcpClients() {}, killAllShellSessions() {}, desktopLifetimeChildren: children,
     workDataInfrastructureFailureSet: false, LocalSecretCrypto: { helperMayStillRun: () => helper }, MediaImageHooks: { helperMayStillRun: silent },
@@ -155,7 +155,7 @@ function stopFixture({ helper = false, backup = {}, hooks = {} } = {}) {
 }
 test('normal close uses original cancellation, waits for settle, drains and checks helpers before retirement', async () => {
   const f = stopFixture(); const pending = f.stop(); await tick();
-  assert.deepEqual(f.events, ['says closing', 'begin', 'cancel', 'stop', 'toolbox', 'kimi']);
+  assert.deepEqual(f.events, ['says closing', 'begin', 'cancel', 'stop', 'documents', 'toolbox', 'kimi']);
   f.release(); assert.equal(await pending, true);
   assert.deepEqual(f.events.slice(-6), ['drain', 'idle', 'listener', 'drain', 'idle', 'retired']);
 });
