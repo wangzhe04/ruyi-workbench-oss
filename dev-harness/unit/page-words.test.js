@@ -78,7 +78,31 @@ test('the matrix says "not checked" when nobody was asked whether there is a net
   assert.match(page.document.querySelector('.cap-pop').textContent, /NetworkNot checked/);
 });
 
+// The guides are read next to the page. "Settings → Group → Page … a field": the field stands on that page. A field that is moved in
+// index.html shows here which guide still sends people to the old place.
 const guide = name => fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/docs/manuals', name), 'utf8').replace(/\*\*/g, '').replace(/\s+/g, ' ');
+test('a field of the settings that a guide names stands on the page the guide sends people to', () => {
+  const pages = [...index.slice(index.indexOf('settings-nav-group'), index.indexOf('id="stab-basic"')).matchAll(/data-stab="(\w+)"[^>]*data-i18n="([^"]+)"/g)]
+    .map(([, id, key]) => ({ key, at: index.indexOf(`id="stab-${id}"`), fields: new Set() })).sort((a, b) => a.at - b.at);
+  pages.forEach((page, i) => { for (const [, key] of index.slice(page.at, pages[i + 1]?.at ?? index.indexOf('</dialog>', page.at) + 1).matchAll(/data-i18n="([^"]+)"/g)) page.fields.add(key); });
+  const wrong = []; let read = 0;
+  for (const [words, start, least, names] of [[zh, '设置 →', 4, ['USER-GUIDE_CN.md', 'ADMIN-GUIDE_CN.md']], [en, 'Settings →', 8, ['USER-GUIDE_EN.md', 'ADMIN-GUIDE_EN.md']]]) for (const name of names) {
+    const text = guide(name);
+    for (const key of new Set(pages.flatMap(page => [...page.fields]))) {
+      const label = words[key];
+      if (!label || label.length < least || pages.some(page => words[page.key] === label)) continue;
+      for (let at = text.indexOf(label); at >= 0; at = text.indexOf(label, at + 1)) {
+        const before = text.slice(Math.max(0, at - 90), at), way = before.slice(before.lastIndexOf(start));   // the way that is named right before it, in the same sentence
+        if (!way.startsWith(start) || /。|；|\. |; /.test(way)) continue;
+        const steps = way.replace(/[「」“”"]/g, '').split('→').slice(1).map(step => step.trim()), page = pages.filter(one => steps.some(step => step.startsWith(words[one.key]))).at(-1);
+        read += 1; if (!page?.fields.has(key)) wrong.push(`${name}: ${way}${label}`);
+      }
+    }
+  }
+  assert.ok(read >= 20, 'the ways were found: ' + read);
+  assert.deepEqual(wrong, []);
+});
+
 test('the guides name the two groups of the thread search as the page does, and what the dots of a narrow window mean', () => {
   for (const [words, name, dots] of [[zh, 'USER-GUIDE_CN.md', /实心点.*空心点/], [en, 'USER-GUIDE_EN.md', /full dots.*hollow dots/]]) {
     for (const key of ['session.searchWords', 'session.searchRelated']) assert.ok(guide(name).includes(words[key]), name + ': ' + words[key]);
