@@ -7938,6 +7938,7 @@
   ,"memory.folder.keepBoth": "都留"
   ,"memory.folder.keepOurs": "只留这里的"
   ,"memory.folder.keepTheirs": "只留「{{name}}」的"
+  ,"memory.folder.threadChanged": "已经换到别的线程了，什么都没改。回到那个线程再点一次。"
   ,"memory.folder.merged": "已合在一起，搬进「{{name}}」{{count}} 条"
   ,"memory.folder.notedHere": "在这个文件夹里记的有 {{count}} 条。"
   ,"memory.folder.tied": "另有 {{count}} 条和留在「{{name}}」的记忆有取代关系，会一起留下。"
