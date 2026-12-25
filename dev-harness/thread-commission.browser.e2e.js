@@ -338,12 +338,18 @@ try {
   const openThread = async sessionId => {
     await cdp.evaluate(`(() => {
       const probe = window.__threadOpenProbe = { done: false };
-      const originalFetch = window.fetch.bind(window), path = '/api/sessions/' + encodeURIComponent('${sessionId}') + '?view=transcript';
+      // The page's read of the thread: whole or only what is new, unchanged (304) or not, however it reads the body.
+      const originalFetch = window.fetch.bind(window), path = '/api/sessions/' + encodeURIComponent('${sessionId}') + '?';
       window.fetch = async (...args) => {
-        if (String(args[0]) !== path) return originalFetch(...args);
+        const url = String(args[0]);
+        if (!url.startsWith(path) || !url.includes('view=transcript')) return originalFetch(...args);
         window.fetch = originalFetch;
-        const response = await originalFetch(...args), json = response.json.bind(response);
-        response.json = async () => { const value = await json(); probe.done = true; return value; };
+        const response = await originalFetch(...args);
+        if (response.status === 304) probe.done = true;
+        for (const name of ['json', 'text']) {
+          const read = response[name].bind(response);
+          response[name] = async () => { const value = await read(); probe.done = true; return value; };
+        }
         return response;
       };
       const row = document.querySelector('#railList .steward-board-thread[data-session-id="${sessionId}"] .steward-board-thread-title');
