@@ -119,7 +119,7 @@ export function createChatStreamRuntime(deps = {}) {
     compactNarrativeProcessRuns,
     // 112c: 回合活动状态机。本文件全篇零 import(vm 直跑的 unit 会编译失败),故与其它协作者一样走 deps 注入。
     createTurnActivity = null,
-    describeTurnActivity = null,
+    describeTurnActivity = null, folderWait = () => {},   // folderWait: the buttons of a thread that waits for a folder (folder-wait.js)
     currentEngineMeta,
     currentWorkspace,
     el,
@@ -720,7 +720,7 @@ export function createChatStreamRuntime(deps = {}) {
     bar.dataset.phase = snapshot.phase;
     bar.dataset.severity = view.severity;
     const textEl = bar.querySelector('.ta-text');
-    if (textEl && textEl.textContent !== view.head) textEl.textContent = view.head;
+    if (textEl && textEl.textContent !== view.head) textEl.textContent = view.head; folderWait(bar, view.folder);
     const partsEl = bar.querySelector('.ta-parts');
     if (partsEl && partsEl.dataset.signature !== view.parts.join('|')) {
       partsEl.dataset.signature = view.parts.join('|');

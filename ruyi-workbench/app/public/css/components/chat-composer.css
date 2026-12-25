@@ -194,6 +194,16 @@
 /* 等你拍板不是出错：用「等你」那一族的金色，和左栏、小窗一致 */
 .turn-activity[data-phase="waiting_you"] { color: var(--warn-fg); background: var(--warn-bg); }
 .turn-activity[data-phase="waiting_you"] .ta-dot { background: var(--warn); }
+/* A thread waits for its folder (folder-wait.js): a sentence with a name to click, then what can be done about it. The sentence is never cut. */
+.turn-activity:has(.ta-acts) { flex-wrap: wrap; }
+.turn-activity:has(.ta-acts) .ta-text { flex: 0 1 auto; max-width: 100%; white-space: normal; overflow: visible; }
+.turn-activity .ta-holder { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.turn-activity .ta-acts { display: flex; flex: none; align-items: center; gap: 6px; margin-left: auto; }
+.turn-activity .ta-more { position: relative; }
+.turn-activity .ta-more > summary { list-style: none; cursor: pointer; }
+.turn-activity .ta-more > summary::-webkit-details-marker { display: none; }
+.turn-activity .ta-menu { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 30; width: min(300px, 80vw); padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+.turn-activity .ta-cost { margin: 6px 0 0; color: var(--muted); font-size: var(--fs-xs); }
 @media (prefers-reduced-motion: reduce) { .turn-activity .ta-dot { animation: none; } }
 /* 窄屏(≤560px):通知先让位;≤430px 再把「本回合已运行/第几次工具调用」这些尾部细节也丢掉,
    只保留「在干什么」与本次工具计时 —— 390px 实测整句会被省略号从中间切断,而句首才是要看的。 */

@@ -44,7 +44,7 @@ import { providerBaseIsLocalOrLan } from './js/provider-api-styles.js';   // 电
 import { renderMermaidBlocks, bindMermaidDocument } from './js/mermaid-runtime.js';
 import { createChatStaticRenderer } from './js/chat-static-renderer.js'; import { offerReadAloud } from './js/read-aloud.js';
 import { createChatStreamRuntime, rememberMessagesStamp } from './js/chat-stream-runtime.js';
-import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js';
+import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js'; import { createFolderWait } from './js/folder-wait.js';
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
 import { createAppFrame } from './js/app-frame.js'; // 121-K4
 import { createBootFailure } from './js/boot-failure.js';
@@ -340,7 +340,7 @@ const {
   compactNarrativeProcessRuns: (...args) => compactNarrativeProcessRuns(...args),
   paintSessionMeta,
   createTurnActivity, // 112c: 回合活动状态机(chat-stream-runtime 全篇零 import,按既有纪律由这里注入)
-  describeTurnActivity,
+  describeTurnActivity, folderWait: createFolderWait({ api, apiErrText, el, t, toast, openSession: id => openSession(id), waitingId: () => state.currentSession?.id || '' }),
   currentEngineMeta: () => currentEngineMeta(),
   currentWorkspace: () => currentWorkspace(),
   el,

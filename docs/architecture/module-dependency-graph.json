@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5841,
-    "requiredSymbols": 5610,
+    "providedSymbols": 5846,
+    "requiredSymbols": 5616,
     "edges": 1257,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -2616,6 +2616,7 @@
         "refuseHeldSession",
         "registerIntervention",
         "registerWorkspaceAttribution",
+        "registeredWorktreeHome",
         "releaseSessionBodyLineCache",
         "rememberFormerFolder",
         "rememberLastUsedEngineRoute",
@@ -2785,6 +2786,8 @@
         "workspaceBaselineSnapshotsEqual",
         "workspaceBaselineUnseen",
         "workspaceJournalBusy",
+        "workspaceRootsShared",
+        "worktreeApartFrom",
         "writeMissionContainer",
         "writeSessionHead",
         "writeSessionIndex",
@@ -33122,6 +33125,7 @@
         "stewardArbiterGrant",
         "stewardArbiterGrantPending",
         "stewardArbiterHasPending",
+        "stewardArbiterHolderAsks",
         "stewardArbiterMaxParallel",
         "stewardArbiterPrioritize",
         "stewardArbiterRecordBudget",
@@ -33136,6 +33140,7 @@
         "stewardArbiterState",
         "stewardArbiterWait",
         "stewardArbiterWaitSignature",
+        "stewardArbiterWorkTogether",
         "stewardCancelQueuedTurn"
       ],
       "requires": [
@@ -33210,6 +33215,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "workspaceBaselinePathKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "assertSessionExecutionOwner",
           "kinds": [
@@ -33221,6 +33233,27 @@
           "symbol": "logEvent",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPermissions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPlans",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingQuestions",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -35384,6 +35417,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "apiSessionIdInvalid",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "json",
           "kinds": [
             "call"
@@ -35612,6 +35652,13 @@
           "kinds": [
             "call",
             "read"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterWorkTogether",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -57776,6 +57823,7 @@
       "symbols": [
         "SessionExecutionHooks",
         "apiFailure",
+        "apiSessionIdInvalid",
         "json",
         "nowIso"
       ],
@@ -57871,6 +57919,7 @@
         "stewardArbiterRefresh",
         "stewardArbiterState",
         "stewardArbiterWait",
+        "stewardArbiterWorkTogether",
         "stewardCancelQueuedTurn"
       ],
       "direction": "backward"
@@ -59079,7 +59128,8 @@
       "to": "02-session-store.js",
       "symbols": [
         "readInterventions",
-        "recordMissionBudgetTrippedChange"
+        "recordMissionBudgetTrippedChange",
+        "workspaceBaselinePathKey"
       ],
       "direction": "backward"
     },
@@ -59089,6 +59139,9 @@
       "symbols": [
         "assertSessionExecutionOwner",
         "logEvent",
+        "pendingPermissions",
+        "pendingPlans",
+        "pendingQuestions",
         "turnSettlers"
       ],
       "direction": "backward"

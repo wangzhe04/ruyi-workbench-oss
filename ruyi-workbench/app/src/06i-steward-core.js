@@ -2361,7 +2361,7 @@ function stewardThreadStateRank(state) {
 // label 是服务端中文整句(给 agent 工具与日志读);W2-F5:前端按 reason ＋ 结构化字段(pending / blockedBy / axis·spent·limit / ahead)
 // 自己取本地化文案,英文界面不再印中文 label —— 所以每个原因都把它句子里用到的数带出来(只加字段,label 一个字没动)。
 const STEWARD_WAIT_REASONS = Object.freeze(['needs_you', 'lock', 'budget', 'slot']);
-const STEWARD_WAIT_LABELS = Object.freeze({ needs_you: '等你', lock: '等锁', budget: '等预算', slot: '等并发位' });
+const STEWARD_WAIT_LABELS = Object.freeze({ needs_you: '等你', lock: '等文件夹', budget: '等预算', slot: '等并发位' });
 function waitReasonFor(thread, ctx) {
   const t = (thread && typeof thread === 'object') ? thread : {};
   const c = (ctx && typeof ctx === 'object') ? ctx : {};
@@ -2375,8 +2375,8 @@ function waitReasonFor(thread, ctx) {
     const who = title || sessionId;
     return {
       reason: 'lock',
-      label: who ? `等锁：同一个文件夹被「${who}」占着` : '等锁：同一个文件夹被别的线程占着',
-      blockedBy: { sessionId, title },
+      label: !who ? '等文件夹：另一条线程正在这里干活' : lock.asks ? `等文件夹：「${who}」占着它，在等你答复` : `等文件夹：「${who}」正在这里干活`,
+      blockedBy: { sessionId, title, ...(lock.asks ? { asks: String(lock.asks) } : {}), ...(lock.queued ? { queued: true } : {}) },
     };
   }
   const budget = (c.budget && typeof c.budget === 'object') ? c.budget : null;

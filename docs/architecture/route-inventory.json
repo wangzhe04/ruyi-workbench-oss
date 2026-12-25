@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-25T04:54:42.797Z",
+  "generatedAt": "2026-12-25T05:30:40.636Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -22,10 +22,10 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 188,
-    "decisionPoints": 201,
+    "routeAuthEntries": 189,
+    "decisionPoints": 202,
     "byKind": {
-      "exact": 174,
+      "exact": 175,
       "prefix": 15,
       "regex": 12
     },
@@ -39,7 +39,7 @@
       "token",
       "token-browser"
     ],
-    "uncoveredPoints": 4,
+    "uncoveredPoints": 5,
     "problems": 0,
     "warnings": 0
   },
@@ -1079,6 +1079,12 @@
     {
       "m": "POST",
       "p": "/api/steward/arbiter/prioritize",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/steward/arbiter/together",
       "auth": "token",
       "prefix": false
     },
@@ -7016,6 +7022,20 @@
         "dev-harness\\unit\\steward-journals.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js"
       ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/steward/arbiter/together",
+      "file": "13h-steward-runner.js",
+      "handler": "handleStewardRunnerApiRoutes",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": true,
+      "methodOverride": false,
+      "domain": "steward",
+      "auth": "token",
+      "coveredBy": []
     },
     {
       "kind": "exact",

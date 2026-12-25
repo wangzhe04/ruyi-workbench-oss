@@ -2518,6 +2518,7 @@
         "refuseHeldSession",
         "registerIntervention",
         "registerWorkspaceAttribution",
+        "registeredWorktreeHome",
         "releaseSessionBodyLineCache",
         "rememberFormerFolder",
         "rememberLastUsedEngineRoute",
@@ -2687,6 +2688,8 @@
         "workspaceBaselineSnapshotsEqual",
         "workspaceBaselineUnseen",
         "workspaceJournalBusy",
+        "workspaceRootsShared",
+        "worktreeApartFrom",
         "writeMissionContainer",
         "writeSessionHead",
         "writeSessionIndex",
@@ -32818,6 +32821,7 @@
         "stewardArbiterGrant",
         "stewardArbiterGrantPending",
         "stewardArbiterHasPending",
+        "stewardArbiterHolderAsks",
         "stewardArbiterMaxParallel",
         "stewardArbiterPrioritize",
         "stewardArbiterRecordBudget",
@@ -32832,6 +32836,7 @@
         "stewardArbiterState",
         "stewardArbiterWait",
         "stewardArbiterWaitSignature",
+        "stewardArbiterWorkTogether",
         "stewardCancelQueuedTurn"
       ],
       "requires": [
@@ -32906,6 +32911,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "workspaceBaselinePathKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "assertSessionExecutionOwner",
           "kinds": [
@@ -32917,6 +32929,27 @@
           "symbol": "logEvent",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPermissions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPlans",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingQuestions",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -35070,6 +35103,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "apiSessionIdInvalid",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "json",
           "kinds": [
             "call"
@@ -35298,6 +35338,13 @@
           "kinds": [
             "call",
             "read"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterWorkTogether",
+          "kinds": [
+            "call"
           ]
         },
         {
