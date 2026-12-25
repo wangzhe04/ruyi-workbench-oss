@@ -155,6 +155,15 @@ const RESIDUE = ['TODO', '待补'];                             // editorial res
     ok(stale.length === 0, '(h) docs/' + name + ' names no cap of 300 or 1000 rounds' + (stale.length ? ' — ' + stale.length + ' line(s)' : ''));
   }
 
+  // ============ (i) who is asked by a connector: not in the rounds a task takes by itself ============
+  // 09 hands a connector's question to the window only with `attended: !driverAuto`, so of a task that advances
+  // automatically only the round that the user sent can ask. Each place that says when a connector may ask says this too.
+  for (const [name, start, told] of [['USER-GUIDE_CN.md', '- **什么时候会问**', /任务自动推进/], ['USER-GUIDE_EN.md', '- **When it can ask**', /advanc\w+ automatically/],
+    ['ADMIN-GUIDE_CN.md', '**MCP 协议版本', /任务自动推进/], ['ADMIN-GUIDE_EN.md', '**MCP protocol versions', /advanc\w+ automatically/]]) {
+    const said = paragraphs(doc(name)).flatMap(p => p.split(/\r?\n(?=- )/)).find(p => p.startsWith(start)) || '';
+    ok(told.test(said.replace(/\s+/g, ' ')), '(i) ' + name + ' says that a task advancing automatically cannot ask');
+  }
+
   // Verdict line (harness convention): exact "MANUALS E2E: ALL PASS".
   console.log('\nMANUALS E2E: ' + (fail ? 'FAIL (' + fail + ')' : 'ALL PASS'));
   process.exit(fail ? 1 : 0);

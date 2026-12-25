@@ -498,7 +498,7 @@ connection only and is not written to the configuration. Servers that accept the
 is the old way only. A server that speaks only a newer version fails to connect, and the reason names both versions.
 The new way has no subscription to single resources. Only these servers can ask the user for something in the middle of
 a tool call ("Questions from a connected service" in section 2 of the user guide), and only in provider threads, in turns
-that the user sent from the page. In Claude Code and Kimi Code threads the CLI connects these connectors itself, so
+that the user sent from the page, not in the further rounds of a task that is advancing automatically. In Claude Code and Kimi Code threads the CLI connects these connectors itself, so
 support depends on the CLI. The new way was tried only against the official example server.
 
 **Import MCP from folder.** "Import MCP from folder" on the Integrations and MCP page reads `ruyi-mcp.json` in the

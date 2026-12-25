@@ -114,7 +114,8 @@ which project or which day, or it may want you to confirm something on its web p
   privacy protection is on and your answer holds something that it usually hides, you are asked once more before it goes.
 - **When it can ask**: only a service connected over the new MCP protocol (2026-07-28), only in a thread that uses a
   model provider, and only in a turn that you started yourself on the page. It cannot ask in the steward conversation,
-  from a helper, or in a turn that the steward, a schedule or a background task started. In Claude Code and Kimi Code
+  from a helper, or in a turn that the steward, a schedule or a background task started. Nor can it in the further
+  rounds that a task takes while it is advancing automatically, even one that you started. In Claude Code and Kimi Code
   threads those programs handle connectors themselves.
 - **Passwords and card numbers**: a form that visibly asks for a password, key or card number is declined by Ruyi and
   not shown. That only stops thoughtless services, so do not type such things even if asked.
