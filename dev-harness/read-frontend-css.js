@@ -136,7 +136,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将这五层替回 int/3.4（d211f493e）复现前值 9a2c0079…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 合并（两边的前值 9a2c0079… 与 3f24d865…）：css/tokens.css  = MERGE_HEAD；css/themes/color-schemes.css  = MERGE_HEAD；css/layout.css  = MERGE_HEAD；css/components/chat-primitives.css  = MERGE_HEAD；css/views/steward-avatar.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 合并（两边的前值 3f24d865… 与 e0c7049b…）：css/tokens.css = HEAD；css/themes/color-schemes.css = HEAD；css/layout.css = HEAD；css/components/chat-primitives.css = HEAD；css/states/chat-live.css  = MERGE_HEAD；css/views/workspace.css = HEAD；css/views/steward-avatar.css = HEAD；css/views/prompt-dock.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
-const LEGACY_STYLES_SHA256 = 'c4f2302d35826564428e9bd6cf1edfc011670662128a333963f82156ee05e0d7';
+// 3.4 作业的结论列表（前值 c4f2302d…）：views/hyperlink.css 加结论几行的样子。其余层未动。
+// 将该层替回 90406e8a4 复现前值 c4f2302d…（算法自证已做）。
+const LEGACY_STYLES_SHA256 = '616e82cc6480f52623cd040f12572a82d2bedc7fe456e52d2578ba6962a430c4';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));
