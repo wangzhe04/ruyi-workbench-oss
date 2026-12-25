@@ -186,7 +186,7 @@ const FileVisualIo = (() => {
         if ((parsed += line.length) > 1000000) { parsed = 0; await new Promise(setImmediate); }   // much text: others get their turn in between
         let row; try { row = JSON.parse(line); } catch { continue; }   // 到时被停下时最后一行可能是半截
         if (!row || !keys.has(row.path)) continue;
-        answered.add(row.path);
+        answered.add(row.path); slowFiles.delete(keys.get(row.path));
         const before = begun.get(row.path);
         if (before && typeof row.text === 'string') { row.text = textOf(before) + '\n\n' + row.text; row.notRead = [...new Set([...(before.notRead || []), ...(row.notRead || [])])].sort(); }
         if (before && typeof row.text !== 'string') { if (ahead) found.set(row.path, row); continue; }

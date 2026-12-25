@@ -166,10 +166,10 @@ test('files that another program holds, and what the search program cannot open,
 test('a pattern that is also plain text finds it in documents, too', needsPython, async () => {
   const f = folder({ 'a.docx': word(para(run('金额(元)写在这里'))), 'b.docx': word(para(run('别的'))) }), r = await f.search('金额(元)');
   assert.deepEqual(names(r.matches), ['a.docx']); assert.match(r.patternNote, /literal/);
-  fs.writeFileSync(path.join(f.ws, 'c.txt'), '金额元'); const both = await f.search('金额(元)'); assert.deepEqual(names(both.matches).sort(), ['a.docx', 'c.txt'], 'the text file fits the pattern, the document the words'); assert.match(both.patternNote, /PDF files the regex matched nothing.*literal/);
+  fs.writeFileSync(path.join(f.ws, 'c.txt'), '金额元'); const both = await f.search('金额(元)'); assert.deepEqual(names(both.matches).sort(), ['a.docx', 'c.txt'], 'the text file fits the pattern, the document the words'); assert.match(both.patternNote, /also searched as literal text/);
   assert.equal((await f.search('没有(这个)')).patternNote, undefined);
   const plus = folder({ 'a.docx': word(para(run('AAB'))), 'b.docx': word(para(run('A+B'))) }); assert.deepEqual(names((await plus.search('A+B')).matches).sort(), ['a.docx', 'b.docx']);
-  const g = folder({ 'a.docx': word(para(run('金额元'))), 'b.docx': word(para(run('金额(元)'))), 'c.txt': '金额(元)' }), all = await g.search('金额(元)'); assert.deepEqual(names(all.matches).sort(), ['a.docx', 'b.docx', 'c.txt'], JSON.stringify(all).slice(0, 500)); assert.match(all.patternNote, /literal text are included/);
+  const g = folder({ 'a.docx': word(para(run('金额元'))), 'b.docx': word(para(run('金额(元)'))), 'c.txt': '金额(元)' }), all = await g.search('金额(元)'); assert.deepEqual(names(all.matches).sort(), ['a.docx', 'b.docx', 'c.txt'], JSON.stringify(all).slice(0, 500)); assert.match(all.patternNote, /also searched as literal text/);
 });
 
 // The smallest PDF with one font. objects[2] is the font; pages: the operators of each page.

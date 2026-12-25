@@ -459,12 +459,16 @@ async function readDocuments(documents, pattern, opts, signal) {
   const texts = await FileVisualIo.documentTexts(documents.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS, wanted, opts.refuse);
   const tells = name => !['links', 'open-action', 'additional-actions'].includes(name);   // 这几样里没有人写的字
   const read = [], partly = [], unread = [], later = [];   // later: what time was too short for; read on when the turn has ended (13bs)
+  let counted = 0, refused = 0;
   for (const d of documents) {
     const got = texts.get(d.path);
-    if (got?.refused) continue;
+    if (got?.refused) { refused += 1; continue; }
     if (!got || got.partial) later.push(d.path);
     if (got?.shared) {
-      if (/\.pdf$/i.test(d.relativePath)) got.pages ||= pdfPagesWithoutText({ content: FileVisualIo.textOf(got) });   // 一份只数一次
+      if (/\.pdf$/i.test(d.relativePath) && !got.pages) {   // 一份只数一次;很多份时中间让别人也轮到
+        if ((counted += got.shared.byteLength) > 2000000) { counted = 0; await new Promise(setImmediate); }
+        got.pages = pdfPagesWithoutText({ content: FileVisualIo.textOf(got) });
+      }
       const { empty, seen, coded } = got.pages || { empty: [], coded: [] };
       // 扫描件、纯图片的文稿:读得开,但没有字可搜。算「搜过了没有」就是在骗人。
       // 字可能只写在表单、批注里:那不是「只有图片」,要说出哪些没读。
@@ -480,7 +484,7 @@ async function readDocuments(documents, pattern, opts, signal) {
     } else unread.push({ relativePath: d.relativePath, reason: got ? got.code : 'time_limit' });
   }
   // 只有链接、打开动作没读的排在后面:它们最多,也最不要紧。
-  return { read, unread, later, partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)) };
+  return { read, unread, later, refused, partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)) };
 }
 // 行号数的是抽出来的正文;人要的是第几页、哪张表。
 function documentPlace(lines, headings, line) {
@@ -501,28 +505,20 @@ function placeDocumentHits(hits, read) {
   }
   return hits;
 }
-// The pattern as plain text, for a search such as 金额(元): as a regex it finds 金额元 and not what was meant. With such a sign in it and no
-// backslash (then the signs are meant) both forms are searched.
-const literalPattern = pattern => pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), hasBrackets = pattern => !/\\/.test(pattern) && /[()[\]{}+*?]/.test(pattern);
 // allLines: every line with a hit, in the order of the folder (the only form until 3.3).
 async function searchDocuments(documents, pattern, opts, signal) {
-  const norm = normalizeSearchPattern(pattern), { read, unread, later, partly } = await readDocuments(documents, pattern, opts, signal);
-  const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || ''), literal = literalPattern(norm.pattern);
-  const body = row => FileVisualIo.textOf(row).split(/\r?\n/).map(line => (FileVisualIo.HEADING.test(line) ? FileVisualIo.SHEET_NAME.exec(line)?.[1] || '' : line)).join('\n');
+  const norm = normalizeSearchPattern(pattern), both = norm.note ? null : DocumentSearch.bothWays(norm.pattern), { read, unread, later, refused, partly } = await readDocuments(documents, pattern, opts, signal);
+  const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || ''), plain = DocumentSearch.literal(norm.pattern);
+  // The thread takes a file with a NUL in it for a picture or a program; in the text of a PDF it is only a letter without a name.
+  const body = row => FileVisualIo.textOf(row).split(/\r?\n/).map(line => (FileVisualIo.HEADING.test(line) ? FileVisualIo.SHEET_NAME.exec(line)?.[1] || '' : line)).join('\n').replaceAll('\0', ' ');
   const match = wanted => regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(body(d.row), 'utf8') })),
     wanted, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
-  let scan = await match(norm.pattern), asLiteral = false;
-  // 「金额(元)」当正则没有命中,就按字面再搜一遍,与普通文件同一个规矩(11 searchFileContent)。
-  // 有命中时,带括号的词也再按字面搜一遍:一份写着「金额元」,另一份写着「金额(元)」,两份都要。
-  if (!scan.error && !scan.timedOut && !norm.note && literal !== norm.pattern && read.length && (!scan.results.length || hasBrackets(norm.pattern) && scan.results.length <= opts.maxResults)) {
-    const again = await match(literal), had = new Set(scan.results.map(hit => hit.path + '\0' + hit.line)), order = new Map(read.map((d, i) => [d.path, i])), more = again.results.filter(hit => !had.has(hit.path + '\0' + hit.line));
-    if (again.error && !scan.results.length) scan = again;
-    else if (again.error || again.timedOut) scan.timedOut = true;   // 第二遍没做完:说可能不全
-    if (more.length) { asLiteral = scan.results.length ? 'too' : 'only'; scan = { ...again, results: [...scan.results, ...more].sort((a, b) => order.get(a.path) - order.get(b.path) || a.line - b.line).slice(0, opts.maxResults + 1), timedOut: scan.timedOut || again.timedOut }; }
-  }
+  let scan = await match(both ? both.pattern : norm.pattern), literal = false;
+  // C:\Users is a regex that finds nothing: once more as it stands, as in text files (11 searchFileContent).
+  if (!scan.error && !scan.timedOut && !scan.results.length && read.length && both && plain !== norm.pattern && !both.words.includes(norm.pattern)) { scan = await match(plain); literal = !scan.error && scan.results.length > 0; }
   // 线程坏了:这些文档没有搜成,不能当成「没有匹配」。
-  if (scan.error) return { results: [], unread: [...unread, ...read.map(d => ({ relativePath: d.relativePath, reason: 'search_failed' }))], later, partly: [], searched: 0, timedOut: false };
-  return { results: placeDocumentHits(scan.results, read), unread, later, partly, searched: read.length, timedOut: scan.timedOut === true, asLiteral };
+  if (scan.error) return { results: [], unread: [...unread, ...read.map(d => ({ relativePath: d.relativePath, reason: 'search_failed' }))], later, refused, partly: [], searched: 0, timedOut: false, broken: true };
+  return { results: placeDocumentHits(scan.results, read), unread, later, refused, partly, searched: read.length, timedOut: scan.timedOut === true, literal, asLiteral: holdsWords(scan.results, both?.words || [], opts.ignoreCase !== false) };
 }
 // The text of a passage: of a document from the kept text, of a text file from the lines that were found and the ones around them.
 function passageText(file, passage, context) {
@@ -539,21 +535,17 @@ function passageText(file, passage, context) {
 }
 // The best passages of the documents and of the text files beside them, and what else has hits (10c). prose = the text files with hits, by file.
 async function bestPassages(documents, prose, pattern, opts, signal) {
-  const norm = normalizeSearchPattern(pattern), ignoreCase = opts.ignoreCase !== false, { read, unread, later, partly } = await readDocuments(documents, pattern, opts, signal);
+  const norm = normalizeSearchPattern(pattern), ignoreCase = opts.ignoreCase !== false, { read, unread, later, refused, partly } = await readDocuments(documents, pattern, opts, signal);
   const files = [...read, ...prose].sort((a, b) => (a.relativePath < b.relativePath ? -1 : 1)), flags = (ignoreCase ? 'i' : '') + (norm.extraFlags || ''), context = Math.max(0, Math.min(5, Number(opts.context) || 0));
   const thread = { source: REGEX_SCAN_WORKER_SRC, heading: FileVisualIo.HEADING, name: FileVisualIo.SHEET_NAME, limitMs: REGEX_SCAN_MAX_MS };
   const ask = (text, list) => DocumentSearch.find(files.map(({ shared, row, rows, hits }) => (rows ? { rows, hits } : { shared, headings: row.headings })), text, list, thread, { flags, regexTimeoutMs: opts.regexTimeoutMs, signal });
-  // 金额(元)|总价(元): each part that has such a sign also counts in its literal form, in the same pass.
-  const plain = literalPattern(norm.pattern), given = DocumentSearch.parts(norm.pattern), plains = norm.note ? [] : [...new Set(given.filter(hasBrackets).map(literalPattern))].slice(0, 30 - given.length);
-  const onlyPlain = bits => bits && !(bits & ((1 << given.length) - 1));
-  let parts = [...given, ...plains], found = await ask([norm.pattern, ...plains].join('|'), parts), literal = false, asLiteral = false;
-  // Nothing anywhere, or only in text files and there only as plain text (11): code such as handler1(req) is a valid regex that matches nothing.
+  const both = norm.note ? null : DocumentSearch.bothWays(norm.pattern), given = both ? both.given : 1, plain = DocumentSearch.literal(norm.pattern);
+  let parts = both ? both.parts : [norm.pattern], found = await ask(both ? both.pattern : norm.pattern, parts), literal = false, asLiteral = false;
+  const asWritten = bits => bits >>> given !== 0;
+  if (found.files.some(row => asWritten(row.all))) { asLiteral = true; literal = !opts.others && !opts.textLiteral && found.files.every(row => row.all && !(row.all & ((1 << given) - 1))); }
+  // Nothing anywhere, or only in text files and there only as plain text (11): C:\Users is a valid regex that matches nothing.
   const nothing = opts.textLiteral ? !found.files.some(row => !files[row.at].rows) : !found.files.length && !opts.others;
-  if (plains.length && !(nothing && !found.files.length)) {
-    const own = found.files.filter(row => !files[row.at].rows);
-    if (own.length && own.every(row => onlyPlain(row.all))) { asLiteral = 'only'; literal = !!opts.textLiteral || !opts.others && own.length === found.files.length; }
-    else if (own.some(row => row.found.some(p => onlyPlain(p.bits)))) asLiteral = 'too';
-  } else if (nothing && found.done === files.length && !found.error && plain !== norm.pattern && !plains.includes(plain)) {
+  if (nothing && found.done === files.length && !found.error && both && plain !== norm.pattern && !both.words.includes(norm.pattern)) {
     const again = await ask(plain, [plain]);
     if (again.files.some(row => !files[row.at].rows)) { found = again; parts = [plain]; literal = true; }
   }
@@ -566,8 +558,8 @@ async function bestPassages(documents, prose, pattern, opts, signal) {
   const best = await DocumentSearch.order(hit, parts.length, { total: opts.total || files.length, most: opts.maxResults, textOf: (file, passage) => passageText(file, passage, context) });
   const results = best.passages.map(p => ({ path: p.file.path, relativePath: p.file.relativePath, line: p.from + 1, text: p.text }));
   for (const file of late) if (!file.rows) unread.push({ relativePath: file.relativePath, reason: lost });
-  return { results: placeDocumentHits(results, read), more: best.rest, hits: best.hits, shown: best.shown, several: given.length > 1, literal, asLiteral,
-    unread, later, partly, searched: read.length - late.filter(file => !file.rows).length, timedOut: lost === 'time_limit' && found.done < files.length };
+  return { results: placeDocumentHits(results, read), more: best.rest, hits: best.hits, shown: best.shown, several: given > 1, literal, asLiteral, broken: lost !== 'time_limit',
+    unread, later, refused, partly, searched: read.length - late.filter(file => !file.rows).length, timedOut: lost === 'time_limit' && found.done < files.length };
 }
 
 // 扫描件读得开,页上却没有字。装着组件「扫描件识字」就交给它(管家自己没有这个工具,线程有);没装、模型又看不了图,就让它告诉用户有这么个组件。
@@ -2870,7 +2862,25 @@ const FILE_TOOL_HANDLERS = {
       const maxResults = args.maxResults != null && maxResultsReq >= 1 ? Math.floor(maxResultsReq) : 200;
       const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active(), ranked = !sealed && args.allLines !== true;
       if (sealed) FileVisualIo.forgetTexts();   // 保护开着时不搜文档,也不留它们的字
-      let matches = await searchFileContent(walkRoot, String(args.pattern || ''), { ...args, maxResults, ranked, ...fileToolPrivacySourceOptions(ctx, 'file_search'), ownRoot: g.own === true });
+      const ids = await sensitiveFileIdentities(), refuse = ids.size ? st => isSensitiveHardlinkStat(st, ids) : null, without = [];
+      const open = async rows => (g.own || !rows?.length ? rows || [] : withoutSensitivePaths(rows, walkRoot)), noAlias = async rows => {
+        const kept = []; if (!ids.size) return rows;
+        for (let i = 0; i < rows.length; i += 64) {
+          const part = rows.slice(i, i + 64), alias = await Promise.all(part.map(file => isSensitiveHardlinkAlias(file.path, ids)));
+          kept.push(...part.filter((file, k) => !alias[k]));
+        }
+        return kept;
+      };
+      // Hits in a protected file, or in another name of one, go. The search is made again without that file: "there is more", a note or a hit
+      // that found no room would tell what stands in it.
+      let matches = null;
+      for (let round = 1; ; round += 1) {
+        matches = await searchFileContent(walkRoot, String(args.pattern || ''), { ...args, maxResults, ranked, ...fileToolPrivacySourceOptions(ctx, 'file_search'), ownRoot: g.own === true, without });
+        const hit = [...new Set([...(Array.isArray(matches) ? matches : []), ...(matches?.prose || [])].map(row => row.path))].map(file => ({ path: file }));
+        const fine = new Set((await noAlias(g.own ? hit : hit.filter(row => !isSensitiveDataPath(row.path)))).map(row => row.path)), gone = hit.filter(row => !fine.has(row.path));
+        if (!gone.length || round === 4) break;
+        without.push(...gone.map(row => path.relative(walkRoot, row.path)));
+      }
       // 审计 P1(对抗轮补漏): JS 扫描路径已在 walkFiles 跳过敏感子树;rg 路径不经 walkFiles,这里补一道结果层过滤
       // (对 flat 与 group:true 两种形态,项内都带 .path)。ensureDataRootReal 已由上游 guardFileToolPath(root) 预热。
       const regexTimedOut = !!(matches && matches.regexTimedOut);   // 审计 F:JS 正则撞了时间预算
@@ -2878,7 +2888,6 @@ const FILE_TOOL_HANDLERS = {
       const meta = matches || {};
       if (Array.isArray(matches)) {
         // 安全走查 S7:rg 路径不经 walkFiles,结果层再按 dev+ino 挡一道硬链接别名(只对命中的那几个文件 stat,不是对遍历的每个文件)。
-        const ids = await sensitiveFileIdentities();
         const kept = [];
         for (const m of matches) {
           if (!g.own && isSensitiveDataPath(m && m.path)) continue;
@@ -2890,32 +2899,27 @@ const FILE_TOOL_HANDLERS = {
       }
       const resp = { ok: true, root, matches };
       // Protected files go before anything is read, put in order or counted: a number or a gap would tell of them, too.
-      const listed = ['documents', 'prose', 'otherDocuments', 'unreadable'].some(key => meta[key]?.length), ids = listed ? await sensitiveFileIdentities() : new Set(), refuse = ids.size ? st => isSensitiveHardlinkStat(st, ids) : null;
-      const open = async rows => (g.own || !rows?.length ? rows || [] : withoutSensitivePaths(rows, walkRoot)), noAlias = async rows => {
-        const kept = []; if (!ids.size) return rows;
-        for (let i = 0; i < rows.length; i += 64) {
-          const part = rows.slice(i, i + 64), alias = await Promise.all(part.map(file => isSensitiveHardlinkAlias(file.path, ids)));
-          kept.push(...part.filter((file, k) => !alias[k]));
-        }
-        return kept;
-      };
-      const documents = await open(meta.documents), prose = await noAlias(await open(meta.prose)), unreadable = await noAlias((meta.unreadable || []).filter(row => g.own || !isSensitiveDataPath(row.path)));   // another name of a document: refused by the reader, before it reads
+      const documents = await open(meta.documents), prose = await (without.length ? noAlias : rows => rows)(await open(meta.prose)), unreadable = await noAlias((meta.unreadable || []).filter(row => g.own || !isSensitiveDataPath(row.path)));   // another name of a document: refused by the reader, before it reads
       const others = await otherDocumentsUnread(await noAlias(await open(meta.otherDocuments)));
       if (documents.length || prose.length || others.length || meta.documentsListIncomplete) {
         const room = maxResults - (args.group ? matches.reduce((n, m) => n + m.matches.length, 0) : matches.length);
-        let unread = documents.map(d => ({ path: d.path, relativePath: d.relativePath, reason: sealed ? 'privacy_protection' : 'result_limit' }));
-        if (!sealed && (documents.length || prose.length) && (ranked || room > 0 && !meta.moreMatches)) {
+        let unread = [];
+        if (sealed || !ranked && (room <= 0 || meta.moreMatches)) unread = (await noAlias(documents)).map(d => ({ path: d.path, relativePath: d.relativePath, reason: sealed ? 'privacy_protection' : 'result_limit' }));
+        else if (documents.length || prose.length) {
           // Text that is already kept needs no time; a folder that was searched before gets less of it for new files. Hits in code leave at
           // least half of the places to the documents.
           const opts = { ignoreCase: args.ignoreCase, context: args.context, regexTimeoutMs: args.regexTimeoutMs, total: meta.rankedFiles, others: room < maxResults, textLiteral: /^regex matched nothing/.test(meta.patternNote || ''), refuse,
             maxResults: ranked ? Math.max(Math.floor(maxResults / 2), room) : room, seconds: known => (matches.length ? 5 : known >= 60 ? 4 : SEARCH_DOCUMENTS_SECONDS) };
           const found = await (ranked ? bestPassages(documents, prose, String(args.pattern || ''), opts, ctx && ctx.signal) : searchDocuments(documents, String(args.pattern || ''), opts, ctx && ctx.signal));
-          if (!ranked && found.results.length > room || found.timedOut || ranked && meta.proseCut) resp.truncated = true;
+          if (!ranked && found.results.length > room || found.timedOut || found.broken || ranked && meta.proseCut) resp.truncated = true;
           if (!ranked && found.results.length > room) found.results.length = room;
+          const slow = /regex search hit its time budget.*$/.exec(meta.patternNote || '')?.[0], before = meta.patternNote;
+          if (found.literal) meta.patternNote = matches.length && !opts.textLiteral ? 'in Word/Excel/PowerPoint/PDF files the regex matched nothing; those matches are for the pattern as literal text' : 'regex matched nothing; matches below are for the pattern as literal text';
+          else if (opts.textLiteral && found.results.some(hit => hit.document)) meta.patternNote = 'in text files the regex matched nothing; matches there are for the pattern as literal text';
+          else if (found.asLiteral && !(before || '').startsWith(PATTERN_BOTH_WAYS)) meta.patternNote = PATTERN_BOTH_WAYS + (before ? '; ' + before : '');
+          if (slow && !meta.patternNote.includes(slow)) meta.patternNote += '; ' + slow;
           if (ranked) {
             if (found.results.length > room) { matches = resp.matches = firstHits(matches, maxResults - found.results.length); resp.truncated = true; }
-            if (found.literal) meta.patternNote = 'regex matched nothing; matches below are for the pattern as literal text';
-            else if (opts.textLiteral && found.asLiteral !== 'only' && found.results.some(hit => hit.document)) meta.patternNote = 'in text files the regex matched nothing; matches there are for the pattern as literal text';
             if (found.timedOut && !/time budget/.test(meta.patternNote || '')) meta.patternNote = (meta.patternNote ? meta.patternNote + '; ' : '') + 'regex search hit its time budget (pattern too slow, possible catastrophic backtracking); results may be incomplete';
             if (found.more.length) { resp.moreFiles = Object.fromEntries(found.more.slice(0, DocumentSearch.FILES_LISTED).map(file => [file.relativePath, file.hits])); resp.moreFilesCount = found.more.length; }
             if (found.hits > found.shown) resp.bestFirst = (found.several ? 'Best passages first: most parts of the pattern (a|b|c), rare ones before. ' : '') + found.shown + ' of ' + found.hits + ' matching lines of documents and .md/.txt/.csv shown'
@@ -2925,8 +2929,7 @@ const FILE_TOOL_HANDLERS = {
           if (!g.own && !ctx?.signal?.aborted) DocumentReadingHooks.want?.({ root, folder: walkRoot, sessionId: ctx?.session?.id || ctx?.sessionId, files: found.later });
           respellWalkPaths(found.results, walkRoot, root);
           matches.push(...maybeGroup(found.results, args.group));
-          if (documents.length) resp.documentsSearched = found.searched;
-          if (found.asLiteral && !found.literal) resp.patternNote = (meta.patternNote ? meta.patternNote + '; ' : '') + (found.asLiteral === 'too' ? 'in Word/Excel/PowerPoint/PDF files the matches for the pattern as literal text are included' : 'in Word/Excel/PowerPoint/PDF files the regex matched nothing; those matches are for the pattern as literal text');
+          if (documents.length > found.refused) resp.documentsSearched = found.searched;
           if (found.partly.length) {
             resp.documentsPartlySearched = found.partly.slice(0, 20); resp.documentsPartlySearchedCount = found.partly.length;
             resp.documentsPartlyHint = 'In these documents, what notRead names was not searched (comments, form fields, attachments, link addresses, drawings, …): a word that stands only there is not found. file_read refuses most of these files as they are.';
@@ -2970,7 +2973,7 @@ const FILE_TOOL_HANDLERS = {
       // Lists of names: nothing private in them either.
       for (const [list, count, name] of [['skippedLargeFiles', '', row => row], ['nonUtf8Files', 'nonUtf8Count', row => row.relativePath], ['skippedNonUtf8', 'skippedNonUtf8Count', row => row]]) {
         if (!meta[list] || g.own) continue;
-        const kept = (await withoutSensitivePaths(meta[list].map(row => ({ row, path: path.join(walkRoot, name(row)) })), walkRoot)).map(one => one.row), gone = meta[list].length - kept.length;
+        const kept = (await noAlias(await withoutSensitivePaths(meta[list].map(row => ({ row, path: path.join(walkRoot, name(row)) })), walkRoot))).map(one => one.row), gone = meta[list].length - kept.length;
         if (gone) { meta[list] = kept.length ? kept : null; if (count) meta[count] -= gone; }
       }
       if (meta.skippedLargeFiles) {

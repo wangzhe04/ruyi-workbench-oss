@@ -130,6 +130,13 @@ test('protected files leave no trace: not in the numbers, not in the room', asyn
   const f = folder({ 'c.docx': word('无关'), 'mine.md': '甲 mine\n' }); fs.linkSync(secret, path.join(f.ws, 'alias.txt')); fs.linkSync(secret, path.join(f.ws, 'alias.docx'));
   const r = await f.search('甲|sk-S'); assert.deepEqual(names(r), ['mine.md']); assert.deepEqual([r.moreFiles, r.moreFilesCount, r.bestFirst], [undefined, undefined, undefined]);
   assert.ok(!JSON.stringify(r).includes('alias'), JSON.stringify(r));
+  // Neither does a number tell that there is one, nor "there is more" what stands in it.
+  const only = folder({}); fs.linkSync(secret, path.join(only.ws, 'alias.docx')); fs.linkSync(secret, path.join(only.ws, 'alias.log'));
+  for (const more of [{}, { allLines: true }, { maxResults: 1 }, { maxFileBytes: 10 }]) {
+    const tells = ({ skippedLargeHint, ...r }) => r;   // that one says only whether there was time to look
+    const [there, not] = [tells(await only.search('sk-SECRET', more)), tells(await only.search('sk-NOTHING', more))]; assert.deepEqual(there, not, JSON.stringify(more)); assert.ok(!/alias|documents|truncated/.test(JSON.stringify(there)), JSON.stringify(there));
+  }
+  fs.writeFileSync(path.join(only.ws, 'z.js'), 'sk-SECRET mine\n'); const mine = await only.search('sk-SECRET', { allLines: true, maxResults: 1 }); assert.deepEqual([names(mine), mine.truncated, mine.documentsNotSearchedCount], [['z.js'], undefined, undefined], 'the hit of the user is not pushed out');
   const whole = (pattern, more) => app.toolCall('file_search', { pattern, root, ...more }, { sessionId: 'sess_root', turnSeq: 1, workingDir: root, session: { cwd: root }, config: {} });
   fs.mkdirSync(path.join(data + '-components', 'voice'), { recursive: true }); for (let i = 0; i < 60; i += 1) fs.writeFileSync(path.join(data + '-components', 'voice', i + '.txt'), '甲 线 private\n');
   fs.writeFileSync(path.join(data + '-components', 'voice', 'geheim-1.log'), 'x'.repeat(5000)); fs.writeFileSync(path.join(data + '-components', 'voice', 'geheim-2.log'), Buffer.from([0xcf, 0xdf, 0x0a]));
@@ -138,14 +145,22 @@ test('protected files leave no trace: not in the numbers, not in the room', asyn
 });
 
 test('notes say what is true', needsPython, async () => {
-  const mixed = await folder({ 'c.docx': word('call f(x) now'), 'a.js': 'f(x);\n' }).search('f(x)'); assert.deepEqual(names(mixed).sort(), ['a.js', 'c.docx'], 'the document is asked for the plain text, too'); assert.match(mixed.patternNote, /^regex matched nothing/);
+  const mixed = await folder({ 'c.docx': word('call f(x) now'), 'a.js': 'f(x);\n' }).search('f(x)'); assert.deepEqual(names(mixed).sort(), ['a.js', 'c.docx'], 'the document is asked for the plain text, too'); assert.match(mixed.patternNote, /also searched as literal text/);
   const broken = await folder({ 'c.docx': word('call foo( now'), 'a.md': 'foo(\n' }).search('foo('); assert.deepEqual(names(broken).sort(), ['a.md', 'c.docx']); assert.equal(broken.patternNote, 'invalid regex; searched as literal text');
-  const both = await folder({ 'c.docx': word('fx here'), 'a.md': 'f(x)\n' }).search('f(x)'); assert.deepEqual(names(both).sort(), ['a.md', 'c.docx']); assert.match(both.patternNote, /^in text files the regex matched nothing/);
-  const only = await folder({ 'c.docx': word('call f(x) now') }).search('f(x)'); assert.deepEqual(names(only), ['c.docx']); assert.match(only.patternNote, /literal text/);
+  const both = await folder({ 'c.docx': word('fx here'), 'a.md': 'f(x)\n' }).search('f(x)'); assert.deepEqual(names(both).sort(), ['a.md', 'c.docx']); assert.match(both.patternNote, /^the pattern was also searched as literal text/);
+  // A path is a regex, too, and means something else: what it finds in the document is not what it finds in the text file.
+  const path_ = folder({ 'c.docx': word('C:Users'), 'a.md': 'C:\\Users\n' }); await path_.search('warm');   // the document is kept from here on, so the time that a search has does not matter
+  for (const allLines of [false, true]) { const slashed = await path_.search('C:\\Users', { allLines }); assert.deepEqual(names(slashed).sort(), ['a.md', 'c.docx']); assert.match(slashed.patternNote, /^in text files the regex matched nothing/); }
+  const only = await folder({ 'c.docx': word('call f(x) now') }).search('f(x)'); assert.deepEqual(names(only), ['c.docx']); assert.match(only.patternNote, /^regex matched nothing; matches below are for the pattern as literal text$/);
   // Two such words with | between them: each is also looked for as it stands, in one pass, and a text file that fits the pattern does not hide it.
-  const parts = folder({ 'a.docx': word('金额(元) 360'), 'b.docx': word('总价(元) 99'), 'c.docx': word('金额元 7'), 'd.txt': '总价元 8\n' }), each = await parts.search('金额(元)|总价(元)');
-  assert.deepEqual(names(each).sort(), ['a.docx', 'b.docx', 'c.docx', 'd.txt']); assert.match(each.patternNote, /for the pattern as literal text are included/); assert.equal(await parts.search('金额元').then(r => r.patternNote), undefined);
-  const lines = await parts.search('金额(元)|总价(元)', { allLines: true }); assert.ok(names(lines).includes('c.docx'));
+  const all = ['a.docx', 'b.docx', 'c.docx', 'd.txt', 'e.csv', 'f.js'], parts = folder({ 'a.docx': word('金额(元) 360'), 'b.docx': word('总价(元) 99'), 'c.docx': word('金额元 7'), 'd.txt': '总价元 8\n', 'e.csv': '日期,金额(元),总价(元)\n', 'f.js': "row['总价(元)']\n" });
+  await parts.search('warm');
+  for (const pattern of ['金额(元)|总价(元)', '金额(元)|总价(元)|(?=x)y']) for (const allLines of [false, true]) {   // the second one only the built-in engine understands
+    const each = await parts.search(pattern, { allLines }); assert.deepEqual(names(each).sort(), all, pattern + allLines); assert.match(each.patternNote, /^the pattern was also searched as literal text/);
+  }
+  assert.equal((await parts.search('金额元')).patternNote, undefined); assert.deepEqual(names(await parts.search('金额(元)')).sort(), ['a.docx', 'c.docx', 'e.csv']);
+  // Without documents, too: a text file that fits the pattern does not hide the one that has the words.
+  assert.deepEqual(names(await folder({ 'a.js': 'fx\n', 'b.js': 'f(x)\n' }).search('f(x)')).sort(), ['a.js', 'b.js']); assert.deepEqual(names(await folder({ 'a.txt': '€200\n', 'b.txt': '$100\n' }).search('$100|€200')).sort(), ['a.txt', 'b.txt']);
   const gbk = Buffer.from([0xce, 0xa5, 0xd4, 0xbc, 0xbd, 0xf0, 0x0a]), two = await folder({ 'c.docx': word('无关'), 'a.txt': gbk, 'b.js': gbk }).search('违约金');
   assert.equal(two.nonUtf8Count, 2); assert.deepEqual(names(two).sort(), ['a.txt', 'b.js']);
 });

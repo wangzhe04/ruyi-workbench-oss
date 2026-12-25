@@ -1629,16 +1629,17 @@ async function privacyProjectSearch(scan, opts) {
 }
 async function searchFileContent(root, pattern, opts = {}) {
   // F2: single normalization point shared by the rg fast path and the JS scanner.
-  const norm = normalizeSearchPattern(pattern);
+  const norm = normalizeSearchPattern(pattern), both = norm.note ? null : DocumentSearch.bothWays(norm.pattern);
   const effOpts = norm.extraFlags ? { ...opts, extraFlags: norm.extraFlags } : opts;
-  let results = await searchFileContentOnce(root, norm.pattern, effOpts);
+  let results = await searchFileContentOnce(root, both ? both.pattern : norm.pattern, effOpts);
   // `handler1(req)` 这样的代码是合法的正则,括号成了分组,零命中也没有任何提示。同 docs_search:按字面再搜一遍,命中了就说明。
-  const literal = norm.pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const literal = DocumentSearch.literal(norm.pattern);
   const nothing = found => !found.length && !found.prose?.length;
-  if (nothing(results) && !results.regexTimedOut && !results.walkTruncated && !norm.note && literal !== norm.pattern) {
+  if (nothing(results) && !results.regexTimedOut && !results.walkTruncated && !norm.note && literal !== norm.pattern && !both.words.includes(norm.pattern)) {
     const retry = await searchFileContentOnce(root, literal, effOpts);
     if (!nothing(retry)) { results = retry; norm.note = 'regex matched nothing; matches below are for the pattern as literal text'; }
   }
+  if (!norm.note && holdsWords(results, both.words, opts.ignoreCase !== false)) norm.note = PATTERN_BOTH_WAYS;
   // Carry the literal-fallback note on the array (JSON.stringify of an array drops extra props, so the
   // file_search handler lifts it into the response as `patternNote`; other callers safely ignore it).
   if (norm.note) results.patternNote = norm.note;
@@ -1648,6 +1649,12 @@ async function searchFileContent(root, pattern, opts = {}) {
       + 'regex search hit its time budget (pattern too slow, possible catastrophic backtracking); results may be incomplete';
   }
   return results;
+}
+const PATTERN_BOTH_WAYS = 'the pattern was also searched as literal text (brackets and other signs as they stand); such matches are included';
+// Is one of these words, as it is written, in what was found?
+function holdsWords(found, words, ignoreCase) {
+  const wanted = ignoreCase ? words.map(word => word.toLowerCase()) : words, holds = text => { const line = ignoreCase ? String(text).toLowerCase() : String(text); return wanted.some(word => line.includes(word)); };
+  return wanted.length > 0 && (found.some(row => (row.matches || [row]).some(hit => holds(hit.text))) || (found.prose || []).some(file => file.rows.some(([, text]) => holds(text))));
 }
 async function searchFileContentOnce(root, pattern, effOpts) {
   let results = null;
@@ -1983,7 +1990,7 @@ async function searchFileContentJs(root, pattern, opts = {}) {
     // 隐藏文件/目录(.ssh/.aws/.env …)默认不搜,includeHidden:true 才搜;glob 字面点名的隐藏段(.github/**)例外。
     skipHidden: opts.includeHidden !== true,
     allowHidden: names.allowHidden,
-    accept: globRe ? (rel => globRe.test(rel)) : null,
+    accept: globRe || opts.without?.length ? (rel => (!globRe || globRe.test(rel)) && !opts.without?.includes(path.normalize(rel))) : null,
     ownRoot: opts.ownRoot === true,
   });
   // F2: extraFlags carries m/s harvested from a stripped inline-flag prefix (normalizeSearchPattern).
@@ -2201,6 +2208,7 @@ function rgFilter(base, opts) {
   if (opts.glob) { filt.push('-g', String(opts.glob)); }
   for (const g of ignoreGlobsForRg(opts, names.allowDirs)) filt.push(exclFlag, g);
   for (const g of sensitiveGlobsForRg(base)) filt.push(exclFlag, g);
+  for (const name of opts.without || []) filt.push('--iglob', '!/' + name.replaceAll('\\', '/').replace(/[[\]{}*?]/g, '[$&]'));
   filt.push('--max-filesize', String(searchMaxFileBytes(opts)));
   // 深度:调用方没传就不限(见 searchMaxDepth);传了按路径段 +1 与 JS 对齐。
   const depthCap = searchMaxDepth(opts);
@@ -2226,8 +2234,9 @@ async function rgProseHits(rg, base, filt, pattern, opts) {
   const only = opts.glob ? filt : ['--iglob', DocumentSearch.PROSE_GLOB, ...filt], files = new Map(), odd = new Set(), around = String(proseContext(opts)); let stderr = '', room = PROSE_CHARS_MAX, rows = PROSE_ROWS_MAX, now = null, said = false, dropped = false;
   const cut = await new Promise(resolve => {
     const child = cp.spawn(rg, ['--json', '--crlf', '-C', around, ...(opts.ignoreCase !== false ? ['-i'] : []), ...only, '--', String(pattern), base], { cwd: base, windowsHide: true });
-    let late = false; const timer = setTimeout(() => { late = true; try { child.kill('SIGTERM'); } catch {} }, Number(opts.rgTimeoutMs || 10000));
+    let late = false; const timer = setTimeout(() => { late = true; try { child.kill('SIGTERM'); } catch {} resolve(true); }, Number(opts.rgTimeoutMs || 10000));   // 不等它退出
     const lines = createNdjsonLineFeeder(line => {
+      if (late) return;
       let ev; try { ev = JSON.parse(line); } catch { return; }
       said = true;
       if (ev.type === 'begin') { const file = ev.data?.path?.text && path.resolve(base, ev.data.path.text); now = file && DocumentSearch.PROSE_EXT.test(file) ? { path: file, relativePath: path.relative(base, file) || '.', hits: 0, rows: [], near: new Map() } : null; }
@@ -2283,7 +2292,7 @@ function searchFileContentRg(root, pattern, opts = {}) {
   const args = ['--json', '--crlf'];   // 不带 --no-messages:打不开的文件和文件夹要说出来
   if (opts.ignoreCase !== false) args.push('-i');
   if (ctx > 0) { args.push('-C', String(ctx)); }
-  args.push(...filt, '--', String(pattern), base);
+  args.push(...filt, '--iglob', '!' + SEARCH_DOCUMENT_GLOB, '--', String(pattern), base);   // documents are read, not matched byte by byte: a hit in the bytes would only take the place of another
   // 范围里有哪些文档:与主搜索同一套筛选、同样长的时限;没给 glob 时只列文档扩展名,省得把整棵树列一遍。
   const patience = Number(opts.rgTimeoutMs || 10000), documentList = opts.documentList || rgSearchedNames(rg, base, filt, opts, SEARCH_DOCUMENT_TYPES + ',' + OTHER_DOCUMENT_TYPES);
   return new Promise(resolve => {

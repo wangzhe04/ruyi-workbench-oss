@@ -31,6 +31,13 @@ const DocumentSearch = (() => {
     // A part with a group number or a name belongs to the whole pattern; it means something else alone.
     return found.length > 1 && found.length <= PARTS_MAX && !/\\[1-9k]/.test(text) ? found : [String(pattern || '')];
   }
+  // 金额(元)|总价(元): as a regex this finds 金额元, and not what was meant. Each part that has such a sign and no backslash (then the signs
+  // are meant) is also looked for as it stands, in the same pass. parts: first those of the regex (as many as `given`), then the `words` as regex.
+  const literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function bothWays(pattern) {
+    const given = parts(pattern), words = [...new Set(given.filter(part => !/\\/.test(part) && /[()[\]{}+*?]|\$.|.\^/.test(part)))].slice(0, PARTS_MAX - given.length);
+    return { pattern: [pattern, ...words.map(literal)].join('|'), parts: [...given, ...words.map(literal)], given: given.length, words };
+  }
   // The parts that are plain words, for names of files and folders; null for the others.
   function words(list, ignoreCase = true) {
     return list.map(part => { const plain = part.replace(/\\([^A-Za-z0-9])/g, '$1'); return /[.*+?^${}()|[\]\\]/.test(part.replace(/\\[^A-Za-z0-9]/g, '')) ? null : ignoreCase ? plain.toLowerCase() : plain; });
@@ -107,5 +114,5 @@ const DocumentSearch = (() => {
     }
     return { passages, rest: files.filter(file => !file.shown), hits: files.reduce((n, file) => n + file.hits, 0), shown: passages.reduce((n, p) => n + p.hits, 0) };
   }
-  return Object.freeze({ PROSE_EXT, PROSE_TYPES, PROSE_GLOB, FILES_LISTED, parts, words, inName, find, order });
+  return Object.freeze({ PROSE_EXT, PROSE_TYPES, PROSE_GLOB, FILES_LISTED, parts, literal, bothWays, words, inName, find, order });
 })();
