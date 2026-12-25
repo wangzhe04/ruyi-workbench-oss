@@ -10,8 +10,12 @@ const KINDS = Object.freeze({ make: 'make', several: 'make', redo: 'make', poses
   stop: 'stop', state: 'engine', advice: 'engine', unknown: 'engine' });
 const PROGRAMS = Object.freeze({ ue: 'Unreal', godot: 'Godot', blender: 'Blender' });
 const FORMATS = Object.freeze({ 'soma-bvh': 'BVH', 'g1-csv': 'CSV', amass: 'AMASS', glb: 'GLB', kimodo: 'NPZ' });
+const formatName = to => (Object.hasOwn(FORMATS, to) ? FORMATS[to] : String(to || ''));
 // The sentence of these already says that nothing else changes.
 const QUIET = new Set(['redo', 'film', 'pictures', 'view', 'check', 'compare', 'inspect', 'listen', 'export', 'project', 'state', 'advice']);
+
+// The title alone, for a line that names what is waiting.
+export const motionTitle = (kind, t) => (Object.hasOwn(KINDS, kind) ? t('permission.motion.title.' + KINDS[kind]) : '');
 
 export function motionCard(job, { t, tCount, now = new Date(), time = value => String(value) } = {}) {
   if (!job || typeof job !== 'object' || !Object.hasOwn(KINDS, job.kind)) return null;
@@ -33,7 +37,7 @@ export function motionCard(job, { t, tCount, now = new Date(), time = value => S
   const SENTENCES = {
     make: () => made({ about, seconds: job.seconds || 0 }) + (job.parts ? say('parts', { n: job.parts }) : ''),
     several: () => say('several', { count: job.different, seconds: job.seconds || 0 }),
-    redo: () => many('redo', job.versions || 1, { start: job.start || 0, end: job.end || 0, part: job.part ? say('part', { name: t((PARTS[job.part] || '') + job.part) }) : '', from: from() }),
+    redo: () => many('redo', job.versions || 1, { start: job.start || 0, end: job.end || 0, part: job.part ? say('part', { name: t((Object.hasOwn(PARTS, job.part) ? PARTS[job.part] : '') + job.part) }) : '', from: from() }),
     edit: () => say('edit', { from: from() }) + length() + each(), repair: () => say('repair', { from: from() }) + each(), speed: () => say('speed', { from: from() }) + each(),
     join: () => say('join', { count: job.motions }) + length('total'), loop: () => say('loop', { from: from() }) + each(), export: () => say('export', { from: from() }),
     poses: () => many('poses', job.poses || 0) + length(), change: () => many('change', job.poses || 0, { from: from() }) + length(), continue: () => say('continue', { from: from() }) + length(),
@@ -42,7 +46,7 @@ export function motionCard(job, { t, tCount, now = new Date(), time = value => S
     follow: () => say('follow', { from: from() }), film: () => say('film', { from: from(), span: span() }), pictures: () => say('pictures', { from: from() }), view: () => say('view', { from: from() }), video: () => say('video', { from: from() }),
     check: () => job.from ? say('checkOne', { from: from() }) : many('check', job.motions || 0), compare: () => many('compare', job.motions || 0),
     inspect: () => say('inspect', { from: from() }), listen: () => say('listen', { from: from() }), import: () => say('import', { from: from() }),
-    convert: () => job.motions > 1 ? say('convertMany', { count: job.motions, to: FORMATS[job.to] || String(job.to || '') }) : say('convert', { from: from(), to: FORMATS[job.to] || String(job.to || '') }),
+    convert: () => job.motions > 1 ? say('convertMany', { count: job.motions, to: formatName(job.to) }) : say('convert', { from: from(), to: formatName(job.to) }),
     project: () => job.project ? say('project', { name: job.project }) : say('projects'), unreal: () => say('unreal'),
     add: () => say(job.program === 'blender' ? 'addBlender' : 'add', { program: project(), name: job.project || '', from: from() }),
     set: () => say('set', { program: project(), name: job.project || '', count: job.items || 0 }), verify: () => say('verify', { name: job.project || '' }),

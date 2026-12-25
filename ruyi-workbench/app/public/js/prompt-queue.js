@@ -541,7 +541,7 @@ export function createPromptQueue({
         const time = el('span', 'pd-time', '');
         const note = [view.note, view.warning ? '⚠ ' + view.warning : ''].filter(Boolean).join(' · ');
         main.append(el('span', 'pd-summary', itemSummary(item)));
-        for (const words of view.words || []) main.append(el('span', 'pd-words', words));
+        if (view.brief) main.append(el('span', 'pd-words', view.brief));
         if (view.folder) main.append(el('span', 'pd-folder', view.folder));
         if (note) main.append(el('span', 'pd-note', note));
         main.append(time);

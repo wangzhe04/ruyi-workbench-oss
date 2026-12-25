@@ -23,6 +23,7 @@ function stripBridgedToolPrefix(toolName) {
   return idx >= 0 ? name.slice(idx + 2) : name;
 }
 // 这一步没有开始：内容在点头之后变了，或者计划里的这一步已经失效。回话可能是对象、JSON 文本，或 MCP 的内容块。
+// 只信如意自己给的（code 以 rlink. 开头）：别的工具或一份文件里也可能写着 step。
 export function toolStepNoticeKey(result) {
   let value = result?.step ? result : result?.content ?? result;
   if (Array.isArray(value)) value = value.find(block => block?.type === 'text')?.text;
@@ -30,7 +31,7 @@ export function toolStepNoticeKey(result) {
     if (!value.includes('"step"')) return '';
     try { value = JSON.parse(value); } catch { return ''; }
   }
-  return value?.ok === false && (value.step === 'changed' || value.step === 'expired') ? 'hyperlink.step.' + value.step : '';
+  return value?.ok === false && String(value.code || '').startsWith('rlink.') && (value.step === 'changed' || value.step === 'expired') ? 'hyperlink.step.' + value.step : '';
 }
 
 export function detectToolImagePath(toolName, result) {

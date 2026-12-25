@@ -1,5 +1,6 @@
 'use strict';
 import { prepareProtectedImages } from './attachment-tray.js';
+import { motionTitle } from './motion-card.js';
 
 export function applyToolUseUpdate(card, evt, deps = {}) {
   if (!card || !evt) return;
@@ -707,7 +708,7 @@ export function createChatStreamRuntime(deps = {}) {
     const snapshot = turnActivity.snapshot();
     const bar = ensureActivityBar();
     if (!bar) return;
-    const view = describeTurnActivity(snapshot, t, { toolLabel: humanizeToolName });
+    const view = describeTurnActivity(snapshot, t, { toolLabel: humanizeToolName, jobLabel: kind => motionTitle(kind, t) });
     const visible = snapshot.phase !== 'idle' && Boolean(view.text);
     bar.classList.toggle('hidden', !visible);
     if (!visible) {

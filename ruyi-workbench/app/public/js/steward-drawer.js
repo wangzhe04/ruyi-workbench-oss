@@ -8,6 +8,7 @@ import { apiErrorInfo } from './net.js';
 import { questionText } from './direct-question.js';
 import { acceptanceItems, acceptanceRecorded, activeAcceptanceIndex, taskProgress, elapsedLabel, stewardAskText, stewardWaitText, threadAwaitingReview, threadIsBlank, threadShownTitle } from './thread-facts.js';
 import { describeTurnActivity } from './turn-activity.js';
+import { motionTitle } from './motion-card.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 import { turnIsStored } from './turn-narrative.js';
@@ -1227,7 +1228,7 @@ export function createStewardDrawer({
     const request = kind === 'permission' && pendingForThread && pendingForThread.type === 'permission' && pendingForThread.input ? pendingForThread : null;
     const target = request && (request.displayTarget || { name: request.toolName, input: request.input });
     const view = target ? describePermission({ ...request, displayTarget: target }, { t, humanizeToolName: threadToolLabel, threadFolder: String((session && session.cwd) || (missionRow && missionRow.cwd) || '') }) : null;
-    const lines = view ? [view.text, ...(view.words || []), view.folder].filter(Boolean) : ask.texts;
+    const lines = view ? [view.text, view.brief, view.folder].filter(Boolean) : ask.texts;
     for (const text of lines) list.appendChild(el('li', 'steward-drawer-ask-line', text));
     // permission 多两行：「这一步要动：⟨工具人话⟩（⟨档⟩）」＋ 一枚能不能撤回的徽章。
     // 徽章只说【真的知道】的事：revertible 为真才说「可以撤回」，否则如实说「无法自动撤销」——
@@ -1507,7 +1508,7 @@ export function createStewardDrawer({
     const doing = byId('stewardDrawerActivityDoing');
     const progress = byId('stewardDrawerActivityProgress');
     const waiting = byId('stewardDrawerActivityWaiting');
-    const view = describeTurnActivity(activitySnapshot(), t);
+    const view = describeTurnActivity(activitySnapshot(), t, { jobLabel: kind => motionTitle(kind, t) });
     if (doing) doing.textContent = (view && view.head) || settledHead() || t('stewardShell.drawer.none');
     if (progress) progress.textContent = progressText();
     if (waiting) {

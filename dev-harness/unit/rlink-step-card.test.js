@@ -204,6 +204,7 @@ test('the list of open decisions carries the card, and so does what the steward 
     const iv = (await app.readInterventions(at.id)).find(one => one.id === card.requestId);
     assert.equal(iv.job, undefined, 'only in memory');
     [shown, summary] = [app.stewardPendingShown(iv), app.stewardPendingExecutionSummary(iv)];
+    assert.equal(app.stewardPendingExecutionSummary({ ...iv, tier: 'edit' }), null, 'what the steward does not get to read of an edit does not come in through the card');
     await decide(at, card);
   });
   assert.ok(row.job && card.job);
@@ -399,18 +400,21 @@ test('an error in between, a stop before the question and facts that come too la
   assert.deepEqual(released, [1]);
   const ended = await asking(() => assert.fail('nobody is there'), { stopped: () => true });
   assert.deepEqual([ended.decision.behavior, released], ['deny', [1, 1]]);
+  // The mode became wider while the facts were worked out: nobody is asked any more, and what goes out is still what was worked out.
+  const wider = await asking(() => assert.fail('nobody has to be asked'), { allowed: () => true });
+  assert.deepEqual([wider.agreed.how, typeof wider.agreed.digest, released], ['mode', 'string', [1, 1, 1]]);
 
   // Slow or broken facts: asked as before, without a card.
   let come; released = [];
   link.describe = async (...given) => { await new Promise(resolve => { come = resolve; }); return counted(...given); };
   const from = realNow(), late = await asking(async (_, { job }) => ({ behavior: 'allow', job }));
   assert.ok(realNow() - from < 6000, 'a few seconds at most');
-  assert.deepEqual(late, { args: step.args, agreed: { how: 'card' } });
+  assert.deepEqual(late, { args: step.args, agreed: {} }, 'the journal does not say that there was a card');
   come(); await until(() => released.length && released[0] === 1);
   link.describe = async () => { throw Error('broken'); };
-  assert.deepEqual((await asking(async (_, { job }) => { assert.equal(job, undefined); return { behavior: 'allow' }; })).agreed, { how: 'card' });
+  assert.deepEqual((await asking(async (_, { job }) => { assert.equal(job, undefined); return { behavior: 'allow' }; })).agreed, {});
   // What is not a component of the workbench is asked about as before, and edited arguments go through as before.
   link.describe = counted;
   const other = await app.askAboutCall({ a: 1 }, { target: input => ({ bridge: { serverId: 'svc', toolName: 'x' }, input }), ctx: at.ctx, change: (_, edited) => edited, ask: async () => ({ behavior: 'allow', updatedInput: { a: 2 } }) });
-  assert.deepEqual(other, { args: { a: 2 }, agreed: { how: 'card' } });
+  assert.deepEqual(other, { args: { a: 2 }, agreed: {} });
 });

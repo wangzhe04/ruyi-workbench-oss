@@ -486,7 +486,7 @@ function autoAnswer(raw) {
   if (raw.type !== 'permission' || !sessionAllowCovers(raw.sessionId, raw.payload)) return false;
   if (autoAllowing.has(raw.id)) return true;
   autoAllowing.add(raw.id);
-  void decide(raw.id, 'allow', undefined, true).then(ok => {
+  void decide(raw.id, 'allow', { consent: 'thread' }, true).then(ok => {   // 记进计划的账:是先前那一句「不再问我」答的
     autoAllowing.delete(raw.id);
     if (ok) promptQueue.settle(raw.id);
     else promptQueue.offer(raw);

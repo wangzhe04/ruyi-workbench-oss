@@ -1614,7 +1614,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               const boundary = !bridge ? await preflightWriteBoundary(tc.name, args, { session: parentSession, config, workingDir }) : null;
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
               // The same card as in the main turn (07 askAboutCall), worked out with what the call itself gets below.
-              const asked = await askAboutCall(args, { ctx: { session: parentSession, config, workingDir, ...(bridge ? {} : { rlinkDenied }) }, stopped: () => Boolean(ctrl && ctrl.signal.aborted),
+              const asked = await askAboutCall(args, { ctx: { session: parentSession, config, workingDir, ...(bridge ? {} : { rlinkDenied }) }, stopped: () => Boolean(ctrl && ctrl.signal.aborted), allowed: given => nativeToolGate(modeNow(), ntier, tc.name, given, routeOf) === 'allow',
                 target: given => { const inner = unwrapToolInvokeCall({ name: tc.name, input: given }); return { bridge: routeOf(inner.name), input: inner.input }; },
                 change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, tc.name) : edited,
                 ask: async (given, facts) => {

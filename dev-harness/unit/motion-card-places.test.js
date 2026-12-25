@@ -158,11 +158,27 @@ test('the right column of the steward', async () => {
 
 test('a step that was not started is said on the tool card without opening it', async () => {
   const { toolStepNoticeKey } = await page.load('chat-render-primitives.js');
-  assert.equal(toolStepNoticeKey({ ok: false, step: 'changed' }), 'hyperlink.step.changed');
-  assert.equal(toolStepNoticeKey(JSON.stringify({ ok: false, step: 'expired' })), 'hyperlink.step.expired');
-  assert.equal(toolStepNoticeKey([{ type: 'text', text: '{"ok":false,"step":"changed"}' }]), 'hyperlink.step.changed');
-  for (const other of [{ ok: true, step: 'changed' }, { ok: false, step: 'other' }, { ok: false }, 'plain words', null]) assert.equal(toolStepNoticeKey(other), '');
+  assert.equal(toolStepNoticeKey({ ok: false, code: 'rlink.changed', step: 'changed' }), 'hyperlink.step.changed');
+  assert.equal(toolStepNoticeKey(JSON.stringify({ ok: false, code: 'rlink.brief', step: 'expired' })), 'hyperlink.step.expired');
+  assert.equal(toolStepNoticeKey([{ type: 'text', text: '{"ok":false,"code":"rlink.changed","step":"changed"}' }]), 'hyperlink.step.changed');
+  for (const other of [{ ok: true, code: 'rlink.changed', step: 'changed' }, { ok: false, code: 'rlink.changed', step: 'other' }, { ok: false, step: 'expired' }, { ok: false, code: 'svc.gone', step: 'expired' }, { ok: false }, 'plain words', null]) assert.equal(toolStepNoticeKey(other), '');
   const { t } = await tools('zh-CN');
   assert.equal(t('hyperlink.step.changed'), '内容刚刚变了，这一步没有开始。');
   assert.equal(t('hyperlink.step.expired'), '这一步已经失效，没有开始。');
+});
+
+test('the line that says what the thread waits for names the job, also after the question was kept waiting', async () => {
+  const { t } = await tools('zh-CN'), { createTurnActivity, describeTurnActivity } = await page.load('turn-activity.js'), { motionTitle } = await page.load('motion-card.js');
+  const said = event => { const activity = createTurnActivity(); for (const one of event) activity.consume(one); return describeTurnActivity(activity.snapshot(), t, { toolLabel: name => name, jobLabel: kind => motionTitle(kind, t) }).action; };
+  assert.equal(said([request({ type: 'permission_request' })]), '要不要允许「做新动作」');
+  assert.equal(said([request({ type: 'permission_request' }), { type: 'permission_paused', requestId: 'p1', toolName: TOOL }]), '要不要允许「做新动作」');
+  assert.equal(said([{ type: 'permission_request', requestId: 'p1', toolName: 'file_write' }]), '要不要允许「file_write」');
+});
+
+test('a very long text does not fill the small places, and a finished thread still names the job', async () => {
+  const { t } = await tools('zh-CN'), { describePermission } = await page.load('permission-summary.js'), { motionCard, motionTitle } = await page.load('motion-card.js');
+  const long = Array.from({ length: 32 }, () => 'walk '.repeat(100)), view = describePermission(request({}, { ...JOB, text: long }), { t, now: NOW });
+  assert.equal(view.words.length, 32, 'the dialog has all of it'); assert.ok(view.brief.length <= 240 && view.brief.endsWith('…'));
+  assert.equal(motionTitle('make', t), '做新动作'); assert.equal(motionTitle(undefined, t), ''); assert.equal(motionTitle('constructor', t), '');
+  assert.ok(!/function/.test(motionCard({ kind: 'convert', to: 'constructor', from: {} }, { t, tCount: t }).text));
 });

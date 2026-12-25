@@ -4281,7 +4281,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 // 存档暂停开始:置 reg.pausePending 令 idle 看门狗豁免(否则 TTL 内先杀回合)。onPause 闭包持 reg(runOpenAiTurn 作用域)。
                 onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool: tc.name, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, turnSaveOpts).catch(() => {}); },
               } : null;
-              const asked = await askAboutCall(args, { ctx: { session, config, workingDir }, stopped,
+              const asked = await askAboutCall(args, { ctx: { session, config, workingDir }, stopped, allowed: given => gateWithLiveMode(tier, tc.name, given) === 'allow',
                 target: given => { const inner = unwrapToolInvokeCall({ name: tc.name, input: given }); return { bridge: resolveBridge(bridgedRoute, inner.name), input: inner.input }; },
                 change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, tc.name) : edited,
                 ask: async (given, facts) => requestNativePermission(session.id, tc.name, given, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { ...facts, alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, given, { session, config: callConfig(), workingDir }), owner: executionOwner, canUndo: await toolCallCanUndo(tc.name, given, { session, config, workingDir }),

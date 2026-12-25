@@ -12853,6 +12853,7 @@ function createTurnSegmentBuilder() {
         id: nextId(), type: 'permission', requestId,
         toolName: String(evt.toolName || 'tool'), tier: String(evt.tier || 'exec'),
         revertible: evt.revertible === true, status: 'pending',
+        ...(evt.job ? { jobKind: String(evt.job.kind || '').slice(0, 20) } : {}),   // which kind of motion job it was: the title of the card in the thread later on
       };
       segments.push(segment); permissionSegments.set(requestId, segment);
       fallbackBatchId = ''; lastEventType = 'permission';
@@ -72330,9 +72331,10 @@ async function callFacts(bridge, input, ctx) {
 // answerCall). Used by the main turn (09) and by helpers that may ask (08). Returns { refusal } for a step of a plan that is no longer valid,
 // and then nobody was asked, { decision } for a no, or { args, agreed }.
 //   target(args): { bridge, input } of the tool that really runs, also behind tool_invoke_*. ask(args, { bridge, job }): one question.
+//   allowed(args): whether nobody has to be asked any more. The facts can take some seconds, and the mode may have become wider meanwhile.
 //   change(args, edited): the arguments that somebody edited while saying yes. Nobody has seen on a card what those make, so they are
 //   worked out and asked about again, unless they make the same.
-async function askAboutCall(args, { target, ctx, ask, change, stopped = () => false }) {
+async function askAboutCall(args, { target, ctx, ask, change, stopped = () => false, allowed = () => false }) {
   let before = null;
   for (;;) {
     const { bridge, input } = target(args), facts = bridge ? await callFacts(bridge, input, ctx) : null;
@@ -72340,9 +72342,11 @@ async function askAboutCall(args, { target, ctx, ask, change, stopped = () => fa
       if (facts?.refused) return { refusal: facts.refused };
       if (before && facts?.digest === before.digest) return { args, agreed: before };
       if (stopped()) return { decision: { behavior: 'deny', message: 'stopped' } };   // the turn ended meanwhile: nobody would answer any more
+      if (!before && bridge && allowed(args)) return { args, agreed: { how: 'mode', ...(facts ? { digest: facts.digest } : {}) } };
       const decision = await ask(args, { bridge, job: facts?.job });
       if (!decision || decision.behavior !== 'allow') return { decision };
-      const agreed = { how: decision.how || 'card', ...(facts ? { digest: facts.digest } : {}) }, edited = decision.updatedInput;
+      // Without a card the journal does not say that there was one.
+      const how = decision.how && decision.how !== 'card' ? decision.how : facts ? 'card' : '', agreed = { ...(how ? { how } : {}), ...(facts ? { digest: facts.digest } : {}) }, edited = decision.updatedInput;
       if (!edited || typeof edited !== 'object') return { args, agreed };
       args = change(args, edited);
       if (!facts) return { args, agreed };   // without a card the arguments themselves were what was shown and edited
@@ -75149,7 +75153,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               const boundary = !bridge ? await preflightWriteBoundary(tc.name, args, { session: parentSession, config, workingDir }) : null;
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
               // The same card as in the main turn (07 askAboutCall), worked out with what the call itself gets below.
-              const asked = await askAboutCall(args, { ctx: { session: parentSession, config, workingDir, ...(bridge ? {} : { rlinkDenied }) }, stopped: () => Boolean(ctrl && ctrl.signal.aborted),
+              const asked = await askAboutCall(args, { ctx: { session: parentSession, config, workingDir, ...(bridge ? {} : { rlinkDenied }) }, stopped: () => Boolean(ctrl && ctrl.signal.aborted), allowed: given => nativeToolGate(modeNow(), ntier, tc.name, given, routeOf) === 'allow',
                 target: given => { const inner = unwrapToolInvokeCall({ name: tc.name, input: given }); return { bridge: routeOf(inner.name), input: inner.input }; },
                 change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, tc.name) : edited,
                 ask: async (given, facts) => {
@@ -82086,7 +82090,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 // 存档暂停开始:置 reg.pausePending 令 idle 看门狗豁免(否则 TTL 内先杀回合)。onPause 闭包持 reg(runOpenAiTurn 作用域)。
                 onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool: tc.name, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, turnSaveOpts).catch(() => {}); },
               } : null;
-              const asked = await askAboutCall(args, { ctx: { session, config, workingDir }, stopped,
+              const asked = await askAboutCall(args, { ctx: { session, config, workingDir }, stopped, allowed: given => gateWithLiveMode(tier, tc.name, given) === 'allow',
                 target: given => { const inner = unwrapToolInvokeCall({ name: tc.name, input: given }); return { bridge: resolveBridge(bridgedRoute, inner.name), input: inner.input }; },
                 change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, tc.name) : edited,
                 ask: async (given, facts) => requestNativePermission(session.id, tc.name, given, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { ...facts, alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, given, { session, config: callConfig(), workingDir }), owner: executionOwner, canUndo: await toolCallCanUndo(tc.name, given, { session, config, workingDir }),
@@ -118463,8 +118467,8 @@ async function stewardImplQuickAsk(args, ctx, config) {
 // 收件箱行(stewardEnrichInboxRows)与 steward_thread_status.pending[] 读的是这同一个函数。
 function stewardPendingExecutionSummary(iv) {
   if (!iv || iv.type !== 'permission' || iv.status !== 'pending') return null;
-  const job = pendingPermissions.get(String(iv.id))?.job;   // a step of a plan names only its number: what it makes stands on the card. A direct call holds every argument itself
-  const input = job?.planned ? job : stewardExemptScanInput(iv.tier, iv.input);
+  const job = pendingPermissions.get(String(iv.id))?.job, scan = stewardExemptScanInput(iv.tier, iv.input);
+  const input = scan != null && job?.planned ? job : scan;   // a step of a plan names only its number: what it makes stands on the card. A direct call holds every argument itself
   if (input == null) return null; // 文件写入正文不作为命令摘录泄露。
   const text = stewardSanitizeBlock(redact(typeof input === 'string' ? input : JSON.stringify(input)));
   if (!text) return null;

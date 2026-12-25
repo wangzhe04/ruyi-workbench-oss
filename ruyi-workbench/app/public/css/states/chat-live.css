@@ -318,6 +318,7 @@ span.ts-undo, span.ts-undo-all { cursor: default; }   /* 刷新后画的「已�
 .perm-tier.exec { color: var(--danger-fg); background: var(--danger-bg); }
 .perm-tier.exec .perm-tier-dot { background: var(--danger); }
 .perm-facts, .perm-lasting, .perm-words-label { font-size: var(--fs-sm); color: var(--muted); margin: 4px 0; overflow-wrap: anywhere; }
+.perm-lasting { margin-inline-start: 26px; }   /* 勾选框下面的说明，与勾选框的字对齐 */
 .perm-revert { font-size: var(--fs-md); margin: 6px 0; padding: 6px 10px; border-radius: 6px; }
 .perm-revert.yes { color: var(--ok-fg); background: var(--ok-bg); }
 .perm-revert.no { color: var(--warn-fg); background: var(--warn-bg); }

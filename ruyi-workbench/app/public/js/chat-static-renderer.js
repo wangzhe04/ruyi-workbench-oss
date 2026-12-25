@@ -11,6 +11,7 @@ import { withReadAloud } from './read-aloud.js';
 // A failed tool_call card names the tool that was meant (pure leaf function, no deps).
 import { toolCardName } from './chat-render-primitives.js';
 import { describePermission } from './permission-summary.js';
+import { motionTitle } from './motion-card.js';
 import { splitTurnFailure, turnErrorView } from './turn-error.js';
 import { givenTo, questionText } from './direct-question.js';
 import { planEndedWithTurn } from './turn-narrative.js';
@@ -187,7 +188,7 @@ export function createChatStaticRenderer(deps = {}) {
     }[type] || 'narrative.event';
     let detail = '';
     const asked = type === 'permission' && segment.job ? describePermission(segment, { t, tCount }) : null;   // 动作任务：说它的标题，不说工具名
-    if (type === 'permission') detail = asked?.title || (segment.toolName ? humanizeToolName(segment.toolName) : '');
+    if (type === 'permission') detail = asked?.title || motionTitle(segment.jobKind, t) || (segment.toolName ? humanizeToolName(segment.toolName) : '');
     else if (type === 'workflow') {
       const total = Number(segment.nodeCount) || 0;
       detail = total ? t('narrative.workflowNodes', { count: total }) : '';
@@ -221,7 +222,7 @@ export function createChatStaticRenderer(deps = {}) {
         allow.addEventListener('click', view?.complete ? decide('allow') : () => { void openPrompt?.(id); });
         deny.addEventListener('click', decide('deny'));
         actions.append(allow, deny);
-        box.replaceChildren(...(view ? [view.text, ...(view.words || []), view.folder, view.note, view.warning ? '⚠ ' + view.warning : ''] : []).filter(Boolean).map(line => el('div', 'narrative-state-note', line)), actions);
+        box.replaceChildren(...(view ? [view.text, view.brief, view.folder, view.note, view.warning ? '⚠ ' + view.warning : ''] : []).filter(Boolean).map(line => el('div', 'narrative-state-note', line)), actions);
       };
       const known = permissionView(id);
       paint(known || (asked?.title ? asked : null));

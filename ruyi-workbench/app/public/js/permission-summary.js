@@ -179,7 +179,8 @@ export function describePermission(payload, { t, tCount = countedText, humanizeT
   const card = payload?.job ? motionCard(payload.job, { t, tCount, now, time }) : null;
   if (card) {
     return {
-      title: visibleText(card.title), text: visibleText(card.text), words: card.words.map(visibleText), facts: card.facts.map(visibleText),
+      // brief：小窗、线程、右栏里只放得下开头；整段在对话框里。
+      title: visibleText(card.title), text: visibleText(card.text), words: card.words.map(visibleText), brief: clipText(card.words.map(visibleText).join(' · '), 240), facts: card.facts.map(visibleText),
       harmless: card.harmless, warning: card.warning, sent: card.sent, folder: '', note: permissionReasons(payload, t), complete: false,
     };
   }

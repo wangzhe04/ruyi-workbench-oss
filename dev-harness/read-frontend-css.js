@@ -119,7 +119,7 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将该层替回 int/3.3（d18541db5）复现前值 a9e14145…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 上面两刀并到一起（两边的前值 a5b5b3fb… 与 a235a783…）：layout.css 来自 int/3.3，views/settings.css 来自去掉加密，合到一起后重钉。
 // 把 layout.css 换成 6b56a1ff2 的，复现 a5b5b3fb…；把 views/settings.css 换成 81f100638 的，复现 a235a783…（算法自证已做）。
-const LEGACY_STYLES_SHA256 = '06a5620661570c8122a7a3e7cb5a5c6e141a26420bb45dd97a395b4d698d9e7a';
+const LEGACY_STYLES_SHA256 = 'ac95a3e91fec5b189930ca152b671c043a28cc4825477f34ad94e06ab697b63c';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));
