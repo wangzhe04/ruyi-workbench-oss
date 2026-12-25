@@ -746,7 +746,7 @@ function openCapPopover(anchorOverride) {
     wrap.appendChild(item(t('capability.projectSearch'), caps.binaries && caps.binaries.rg ? t('capability.ripgrepAccelerated') : t('capability.builtinSearch'), 'ok'));
     wrap.appendChild(el('h4', null, t('capability.desktopControl')));
     const dm = caps.desktopMcp || {};
-    wrap.appendChild(item(t('capability.desktopMcp'), dm.present ? tCount('capability.connected', dm.toolCount || 0) : t('capability.notConnected'), dm.present ? 'ok' : 'muted'));
+    wrap.appendChild(item(t('capability.desktopMcp'), dm.present ? tCount('capability.connected', dm.toolCount || 0) + (dm.stopKey === false ? t('capability.noStopKey') : '') : t('capability.notConnected'), dm.present ? 'ok' : 'muted'));
     const opt = dm.optional || {};
     const optStr = ['ocr', 'uia', 'cv2', 'playwright'].filter(k => opt[k]).join(', ') || t('capability.none');
     wrap.appendChild(item(t('capability.optionalModules'), optStr, opt.ocr || opt.uia ? 'ok' : 'muted'));

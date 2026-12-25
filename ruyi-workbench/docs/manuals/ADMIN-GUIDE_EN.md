@@ -444,9 +444,10 @@ See section 7.
 ### Desktop MCP and honest metering
 
 **Stop key (3.4).** The desktop component itself holds the key, only while it uses the mouse and keyboard and for 20 seconds
-after. `desktopStopKey` in `config.json` is `ctrl-alt-esc` (as shipped), `ctrl-alt-backspace`, `pause` or `off`. Two small files lie in the data
-folder of the component (`%LOCALAPPDATA%\ai-computer-control\data`): `hands.json` holds the chosen key; while
-`hands-stopped.json` exists, the person has pressed the stop key and not yet clicked "Let it go on", and no desktop component
+after. `desktopStopKey` in `config.json` is `ctrl-alt-esc` (as shipped), `ctrl-alt-backspace`, `pause` or `off`; with `desktopPauseOnPerson`
+(`false` as shipped) it also lets go when the person moves the mouse or presses a key. Two small files lie in the data
+folder of the component (`%LOCALAPPDATA%\ai-computer-control\data`): `hands.json` holds the two settings; while
+`hands-stopped.json` exists, the person has pressed the stop key (or taken over) and not yet clicked "Let it go on", and no desktop component
 on this computer acts.
 
 ai-computer-control (ACC) is optional. Install its required Python environment only where desktop/Office control is

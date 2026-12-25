@@ -6,6 +6,7 @@ thread and takes them away when it ends. Tests put an object with the same metho
 
 import ctypes
 import itertools
+import struct
 import sys
 from ctypes import wintypes as w
 
@@ -66,6 +67,13 @@ class _Monitor(ctypes.Structure):
     _fields_ = [("size", w.DWORD), ("all", w.RECT), ("work", w.RECT), ("flags", w.DWORD)]
 
 
+class _Device(ctypes.Structure):
+    _fields_ = [("page", w.USHORT), ("usage", w.USHORT), ("flags", w.DWORD), ("window", w.HWND)]
+
+
+_RAW_HEAD = 8 + 2 * ctypes.sizeof(ctypes.c_void_p)      # RAWINPUTHEADER
+
+
 def _user32():
     u = ctypes.WinDLL("user32", use_last_error=True)      # an own object: argtypes set here change nothing for others
     u.SendInput.argtypes = [w.UINT, ctypes.POINTER(Input), ctypes.c_int]
@@ -92,6 +100,8 @@ def _user32():
     u.DrawTextW.argtypes = [w.HDC, w.LPCWSTR, ctypes.c_int, ctypes.POINTER(w.RECT), w.UINT]
     u.GetDC.argtypes, u.GetDC.restype, u.ReleaseDC.argtypes = [w.HWND], w.HDC, [w.HWND, w.HDC]
     u.GetCursorPos.argtypes = [ctypes.POINTER(w.POINT)]
+    u.RegisterRawInputDevices.argtypes = [ctypes.POINTER(_Device), w.UINT, w.UINT]
+    u.GetRawInputData.argtypes, u.GetRawInputData.restype = [w.LPARAM, w.UINT, ctypes.c_void_p, ctypes.POINTER(w.UINT), w.UINT], w.UINT
     u.MonitorFromPoint.argtypes, u.MonitorFromPoint.restype = [w.POINT, w.DWORD], w.HANDLE
     u.GetMonitorInfoW.argtypes = [w.HANDLE, ctypes.POINTER(_Monitor)]
     return u
@@ -110,12 +120,16 @@ def _gdi32():
 
 
 class Windows:
-    WM_HOTKEY, WM_PAINT, WM_NCHITTEST = 0x0312, 0x000F, 0x0084
+    WM_HOTKEY, WM_PAINT, WM_NCHITTEST, WM_INPUT = 0x0312, 0x000F, 0x0084, 0x00FF
     MOD_NOREPEAT = 0x4000
 
     def __init__(self):
         self._u, self._g = _user32(), _gdi32()
-        self._label = self._font = self._proc = None
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.GetModuleHandleW.argtypes, kernel.GetModuleHandleW.restype = [w.LPCWSTR], w.HMODULE
+        self._module = kernel.GetModuleHandleW(None)
+        self._label = self._font = self._proc = self._ear = None
+        self._found, self._raw = [], ctypes.create_string_buffer(256)
         self._text = ""
 
     # ── events ──
@@ -144,15 +158,51 @@ class Windows:
         self._u.UnregisterHotKey(None, number)
 
     def messages(self, ms):
-        """Waits up to `ms` and handles what came. "hotkey" for each press of the stop key."""
+        """Waits up to `ms` and handles what came. "hotkey" for each press of the stop key, a number for each event of the person
+        while watch_input is on: how far the mouse went, or 1000 for a key or a button."""
         self._u.MsgWaitForMultipleObjectsEx(0, None, ms, 0x04FF, 0x0004)
-        found, msg = [], w.MSG()
+        self._found = found = []
+        msg = w.MSG()
         while self._u.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):
             if msg.message == self.WM_HOTKEY and not msg.hWnd:
                 found.append("hotkey")
             else:
                 self._u.DispatchMessageW(ctypes.byref(msg))
         return found
+
+    # ── the person's own events ──
+    # Raw Input tells what happened in every program without slowing anybody, unlike a hook. It is on only while a tool sends input.
+    def watch_input(self, on):
+        if on == bool(self._ear):
+            return
+        if on:
+            self._register_class()
+            self._ear = self._u.CreateWindowExW(0, self._class, "", 0, 0, 0, 0, 0, w.HWND(-3), None, self._module, None)      # HWND_MESSAGE: never visible
+        rows = (_Device * 2)(*(_Device(1, usage, 0x100 if on else 0x1, self._ear if on else None) for usage in (2, 6)))      # mouse, keyboard; INPUTSINK or REMOVE
+        self._u.RegisterRawInputDevices(rows, 2, ctypes.sizeof(_Device))
+        if not on:
+            self._u.DestroyWindow(self._ear)
+            self._ear = None
+
+    def _heard(self, handle):
+        """One event. Read are: the signature, how far, and whether something went down. Not read: which key."""
+        size = w.UINT(ctypes.sizeof(self._raw))
+        if self._u.GetRawInputData(handle, 0x10000003, self._raw, ctypes.byref(size), _RAW_HEAD) in (0, 0xFFFFFFFF):
+            return
+        kind = struct.unpack_from("<I", self._raw, 0)[0]
+        if kind == 0:
+            flags, _, buttons, _, _, dx, dy, extra = struct.unpack_from("<HHHHIiiI", self._raw, _RAW_HEAD)
+            weight = 1000 if buttons else 8 if flags & 1 else abs(dx) + abs(dy)      # flags & 1: absolute places, as from a remote desktop
+        elif kind == 1:
+            up, extra = struct.unpack_from("<H", self._raw, _RAW_HEAD + 2)[0] & 1, struct.unpack_from("<I", self._raw, _RAW_HEAD + 12)[0]
+            weight = 0 if up else 1000
+        else:
+            return
+        if extra != SIGNATURE and weight:
+            self._found.append(weight)
+
+    def anything_down(self):
+        return any(self._u.GetAsyncKeyState(vk) & 0x8000 for vk in range(1, 255))
 
     # ── the label ──
     # Clicks go through it, it never gets the focus, and it is left out of every picture of the screen, Ruyi's own included.
@@ -175,14 +225,15 @@ class Windows:
             self._g.DeleteObject(self._font)
         self._label = self._font = None
 
-    def _create(self):
-        module = ctypes.WinDLL("kernel32").GetModuleHandleW
-        module.restype = w.HMODULE
+    def _register_class(self):
         if not self._proc:
             self._proc, self._class = _PROC(self._on_message), f"RuyiHands{next(_classes)}"
-            self._u.RegisterClassExW(ctypes.byref(_Class(ctypes.sizeof(_Class), 0, self._proc, 0, 0, module(None), None, None, None, None, self._class, None)))
+            self._u.RegisterClassExW(ctypes.byref(_Class(ctypes.sizeof(_Class), 0, self._proc, 0, 0, self._module, None, None, None, None, self._class, None)))
+
+    def _create(self):
+        self._register_class()
         # LAYERED | TRANSPARENT | TOPMOST | TOOLWINDOW | NOACTIVATE, a popup; no title, so that no list of windows names it
-        window = self._u.CreateWindowExW(0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000, self._class, "", 0x80000000, 0, 0, 1, 1, None, None, module(None), None)
+        window = self._u.CreateWindowExW(0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000, self._class, "", 0x80000000, 0, 0, 1, 1, None, None, self._module, None)
         if not window:
             return
         if not self._u.SetWindowDisplayAffinity(window, 0x11):      # WDA_EXCLUDEFROMCAPTURE
@@ -213,6 +264,8 @@ class Windows:
     def _on_message(self, window, message, wp, lp):
         if message == self.WM_NCHITTEST:
             return -1      # HTTRANSPARENT
+        if message == self.WM_INPUT:
+            self._heard(lp)
         if message == self.WM_PAINT:
             paint, u, g = _Paint(), self._u, self._g
             dc = u.BeginPaint(window, ctypes.byref(paint))

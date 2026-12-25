@@ -153,7 +153,7 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
     out = lift_batch_images({"success": failed == 0, "completed": completed, "failed": failed,
                              "results": results})
     if results and isinstance(results[-1].get("result"), dict) and results[-1]["result"].get("stopped_by_person"):
-        out.update(HANDS.answer())
+        out.update(HANDS.answer(Stopped("person" if results[-1]["result"].get("person_took_over") else "key")))
     return out
 
 

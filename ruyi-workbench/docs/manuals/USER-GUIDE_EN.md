@@ -336,6 +336,7 @@ General).
 - When you press it, Ruyi stops at once, releases the keys and mouse buttons it holds, puts the text of your clipboard back and drops the remaining steps. Every thread, helper and scheduled task that used the desktop stops; the others go on. The thread says "You pressed the stop key".
 - After that Ruyi does not touch the desktop again by itself, not from another thread either. A line at the top of Ruyi's page stays until you click "Let it go on". If you want the stopped work continued, tell Ruyi.
 - Under Settings → General → Permissions & safety → Stop key you can choose Ctrl + Alt + Backspace or Pause instead, or no key at all. If another program owns the chosen key, Ruyi takes another one and tells you.
+- The same place has "Let go when I use the mouse or keyboard", off as shipped. Switched on, Ruyi lets go and waits as soon as you move the mouse or press a key while it is acting. The thread does not end; Ruyi says what is left to do. It acts again only after you click "Let it go on" and tell it to.
 - 20 seconds after Ruyi's last action the key belongs to your other programs again. Ruyi knows this one combination only; it neither sees nor stores any other key you press.
 - What has left already cannot be taken back, for example a "Send" that was just clicked.
 - The desktop component has to be updated together with this version of Ruyi; an older component has no stop key.

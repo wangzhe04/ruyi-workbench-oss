@@ -7,6 +7,7 @@ require('./lib/self-isolate-home.js');
 //      scheduled task, a Claude Code thread (its component is no child of ours), a helper in the background. A turn that never used it goes on
 //   C  until the person allows it nothing acts, in no thread and by no other tool; looking still works; it survives a restart of the server
 //   D  only the token lifts it; then it works again
+//   E  the person takes the mouse (off as shipped): the turn goes on, the model hears it, the desktop stays off limits until the person allows it
 const fs = require('fs'), path = require('path'), cp = require('child_process');
 const { createRunner } = require('./lib/harness');
 const { fixtureChildEnv } = require('./lib/fixture-home');
@@ -123,7 +124,7 @@ setTimeout(() => process.exit(0), 60000);`);
     const claude = turn(ids.claude, 'click please');
     await until(() => hold.events.some(e => e.type === 'assistant_delta'), 'the turn without the desktop');
     await until(() => claude.events.some(e => e.type === 'tool_use' && /mouse_click$/.test(e.name)), 'the click of Claude Code');
-    const asked = fake.requests.length, before = calls().length, t0 = Date.now();
+    const asked = fake.requests.length, before = calls().length;
     fs.writeFileSync(path.join(ACC, 'press'), '');
     await until(() => calls().some(c => c.stopped), 'the component to let go');
     const letGo = calls().find(c => c.stopped).at;
@@ -171,7 +172,21 @@ setTimeout(() => process.exit(0), 60000);`);
     ok(stoppedByKey(think), 'D4 a model that thinks after its click is stopped too: nothing more is tried');
     const clock = await lastWords((outcome?.json?.run || outcome?.json || {}).sessionId || (await request('GET', `/api/scheduler/tasks/${task.json.task.id}/runs?limit=1`)).json.runs[0].sessionId);
     ok(clock.stoppedBy === 'key' && outcome?.json?.outcome !== 'succeeded', `D5 the scheduled task is stopped, and does not count as done (${outcome?.json?.outcome})`);
-    void t0;
+
+    // ── E
+    ok(readJson(choice).pause_on_person === false, 'E1 as shipped Ruyi does not let go when the person moves');
+    await request('POST', '/api/desktop-hands/resume', {});
+    await request('POST', '/api/config', { desktopPauseOnPerson: true });
+    ok(await until(() => readJson(choice)?.pause_on_person === true, 'the setting').catch(() => false), 'E2 switched on, the components hear it');
+    const n5 = calls().length, hand = turn(ids.drag, 'DO-DRAG until the person comes');
+    await until(() => calls().length === n5 + 1, 'the drag');
+    await sleep(100); fs.writeFileSync(path.join(ACC, 'press'), 'person');
+    await hand.end;
+    ok(/person_took_over/.test(toolText('until the person comes')) && hand.events.some(e => e.type === 'result' && !e.aborted) && !stoppedByKey(hand), 'E3 the model hears it as the answer of its tool, and the turn ends by itself');
+    const state = (await request('GET', '/api/status')).json.desktopHands?.stopped;
+    ok(state?.why === 'person' && readJson(stopFile)?.kept === true, 'E4 the page knows that it was the hand of the person');
+    const n6 = calls().length; await turn(ids.drag, 'DO-CLICK after the person came').end;
+    ok(calls().filter(c => c.tool).length === calls().slice(0, n6).filter(c => c.tool).length && /用户自己动了鼠标或键盘/.test(toolText('after the person came')), 'E5 nothing is taken back by itself');
   } catch (error) { ok(false, 'the test ran to its end: ' + (error?.stack || error)); for (const row of turns) console.log('  ' + row.message, JSON.stringify(row.events.filter(e => e.type !== 'session')).slice(-400)); }
   finally {
     stream.abort();

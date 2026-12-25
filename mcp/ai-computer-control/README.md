@@ -59,6 +59,7 @@
   - 动手期间和之后 20 秒，用 `RegisterHotKey` 占住停止键（默认 Ctrl+Alt+Esc，被占用时换 Ctrl+Alt+Backspace）。不用键盘钩子，不看也不记别的键；进程没了，Windows 自己收回。屏幕上沿有一行小字，截图里没有它（Windows 10 2004 以前没有这行字）。
   - 按下后：不再发任何事件，松开自己按着的键和鼠标按钮，放回剪贴板文字，丢掉 `batch_actions` / `macro_run` 剩下的步骤，`wait*` 提前结束；工具回 `{ok:false, stopped_by_person:true}`。之后动桌面的工具一律拒绝，直到人允许。
   - 同一台机器上的几个本服务进程一起停。停下记在数据目录的 `hands-stopped.json`：如意工作台收着它，人点「让它继续」才删；没有工作台时，写它的那个进程结束就作废（重启客户端即可）。
+  - 人一动就停手（`hands.json` 的 `pause_on_person`，默认关）：工具发送事件期间用 Raw Input 听鼠标键盘，没有自己记号的都算人的；按键和鼠标按钮立刻算，移动要在 0.3 秒里超过 25 个计数，避免把抖动当成人；开始时人正按着键也算。不看是哪个键。工具回 `{ok:false, stopped_by_person:true, person_took_over:true}`，之后同样等人允许。
   - 选哪个键：数据目录的 `hands.json`（工作台写）或环境变量 `ACC_STOP_KEY`（`ctrl-alt-esc` / `ctrl-alt-backspace` / `pause` / `off`，优先）。
   - 人的手指按着停止键里的 Ctrl 或 Alt 时，按键和点击最多等 1.5 秒，免得字母变成快捷键。
   - 行为锁：`tests/smoke_stop_key.py`（Windows 函数全是假的，不发事件、不占键、不开窗）。

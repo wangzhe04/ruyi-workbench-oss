@@ -55,6 +55,7 @@ export const SETTINGS_CATALOG = Object.freeze([
     id: 'setcatDesktopStop', tab: 'security', titleKey: 'settings.catalog.desktopStop.title', hintKey: 'settings.catalog.desktopStop.hint',
     fields: [
       { key: 'desktopStopKey', type: 'select', options: ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'], optionKeyPrefix: 'settings.catalog.stopKey.', fallback: 'ctrl-alt-esc' },
+      { key: 'desktopPauseOnPerson', type: 'toggle', fallback: false },
     ],
   },
   {

@@ -47,7 +47,7 @@ class FakeWindows:
     def __init__(self, owned=(), keyboard=None):
         self.log, self.came, self.down, self.labels = [], queue.Queue(), set(), []
         self.owned, self.keyboard, self.mine = set(owned), {} if keyboard is None else keyboard, {}
-        self.at = (100, 100)
+        self.at, self.ears, self.listened = (100, 100), False, False
 
     def key(self, vk, scan, flags):
         self.log.append((time.perf_counter(), "key", vk, scan, flags))
@@ -80,6 +80,20 @@ class FakeWindows:
             return [self.came.get(timeout=ms / 1000)]
         except queue.Empty:
             return []
+
+    def watch_input(self, on):
+        self.ears = on
+        self.listened |= on
+
+    def anything_down(self):
+        return bool(self.down)
+
+    def person(self, *weights):
+        """The person moves the mouse so far, or presses something (1000). Heard only while somebody listens."""
+        t = time.perf_counter()
+        for weight in weights if self.ears else ():
+            self.came.put(weight)
+        return t
 
     def show(self, text):
         self.labels.append(text)
@@ -467,16 +481,16 @@ def test_the_key():
     print("the key")
     fake = fresh()
     check(fake.press(*STOP) is None and not fake.keyboard and fake.labels == [], "before the first event nobody holds the key: it goes to the program in front")
-    old, hands.AFTER_S = hands.AFTER_S, 0.4
+    old, hands.AFTER_S = hands.AFTER_S, 1.0
     keyboard.press_key("a")
     check(STOP in fake.keyboard, "it is there from the first event on")
     check(fake.labels[-1] == "如意在用鼠标和键盘 · 按 Ctrl+Alt+Esc 停下", f"the label says who has the hands and what stops it: {fake.labels[-1:]}")
-    time.sleep(0.3)
+    time.sleep(0.4)
     check(STOP in fake.keyboard, "and still a short time after the last event")
-    time.sleep(0.6)
+    time.sleep(1.2)
     check(not fake.keyboard and fake.labels[-1] is None and HANDS._watcher is None, "then the key, the label and the thread are gone")
     keyboard.key_down("shift")
-    time.sleep(0.8)
+    time.sleep(1.4)
     check(STOP in fake.keyboard, "as long as Ruyi holds a key down, the stop key stays")
     keyboard.key_up("shift")
     hands.AFTER_S = old
@@ -504,6 +518,83 @@ def test_the_key():
     check(keyboard.press_key("escape")["ok"] is True, "Esc alone is an ordinary key")
 
 
+def test_takeover():
+    print("the person takes the mouse or the keyboard (a setting, off as shipped)")
+    fake = fresh()
+    done = {}
+    thread = threading.Thread(target=lambda: done.update(out=keyboard.type_text("x" * 20, use_clipboard=False)))
+    thread.start()
+    time.sleep(0.15)
+    fake.came.put(1000)
+    thread.join(3)
+    check(done["out"].get("ok") is True and not fake.listened, "as shipped nobody listens, and Ruyi goes on")
+
+    def acting(tool, *args, person, after=0.3, **kwargs):
+        done.clear()
+        thread = threading.Thread(target=lambda: done.update(out=asyncio.run(tool(*args, **kwargs)) if asyncio.iscoroutinefunction(tool) else tool(*args, **kwargs), at=time.perf_counter()))
+        thread.start()
+        time.sleep(after)
+        t = person()
+        thread.join(6)
+        return t, done["out"], done["at"]
+
+    fake = fresh(pause_on_person=True)
+    _, out, _ = acting(mouse.mouse_drag, 10, 10, 500, 500, duration=0.8, person=lambda: fake.person(3, 2, 4, 1))
+    check(out.get("ok") is True and fake.listened, "a trembling of the table is not the person")
+    t, out, at = acting(mouse.mouse_drag, 10, 10, 900, 700, duration=3, person=lambda: fake.person(9, 14, 11))
+    check(out.get("person_took_over") is True and out.get("stopped_by_person") is True and at - t < LIMIT, f"a real movement in the middle of a drag: Ruyi lets go ({(at - t) * 1000:.1f} ms)")
+    check(not downs(fake.events()) and all(row[0] <= t + LIMIT for row in fake.log), "the button is released and nothing more is sent")
+    path = os.path.join(HANDS._home, "hands-stopped.json")
+    time.sleep(0.1)
+    with open(path, encoding="utf-8") as f:
+        check(json.load(f)["why"] == "person", "the workbench reads that it was the person's hand and not the stop key")
+    check(fake.labels[-1] == "你动了鼠标或键盘，如意先停手了", "the label says so")
+    n = len(fake.log)
+    check(keyboard.press_key("a").get("person_took_over") is True and len(fake.log) == n, "Ruyi does not take it back by itself")
+    check(fake.press(*STOP) is not None, "the stop key still works for a moment")
+    time.sleep(0.15)
+    with open(path, encoding="utf-8") as f:
+        check(json.load(f)["why"] == "key" and keyboard.press_key("a").get("person_took_over") is None, "and says more than the hand: now everything is stopped")
+
+    fake = fresh(pause_on_person=True)
+    t, out, at = acting(batch.batch_actions, [{"tool": "type_text", "args": {"text": "b" * 60, "use_clipboard": False}}, {"tool": "press_key", "args": {"key": "c"}}],
+                        on_error="continue", person=lambda: fake.person(1000))
+    check(out.get("person_took_over") is True and len(out["results"]) == 1 and at - t < LIMIT, "a key of the person in the middle of a batch: the rest is dropped")
+    os.remove(os.path.join(HANDS._home, "hands-stopped.json")) if os.path.exists(os.path.join(HANDS._home, "hands-stopped.json")) else time.sleep(0.1)
+
+    fake = fresh(pause_on_person=True)
+    keyboard.press_key("a")
+    fake.came.put(1000)
+    time.sleep(0.1)
+    check(keyboard.press_key("a").get("ok") is True, "what the person does between two actions of Ruyi is no takeover")
+    fake.down, n = {0x41}, len(fake.log)
+    out = keyboard.press_key("b")
+    check(out.get("person_took_over") is True and len(fake.log) == n, "the person holds a key when Ruyi wants to begin: nothing is sent")
+    fake.down = set()
+    time.sleep(0.2)
+    os.remove(os.path.join(HANDS._home, "hands-stopped.json"))
+    check(keyboard.press_key("b").get("ok") is True, "allowed again, it goes on")
+
+    fake = fresh(pause_on_person=True, stop_key="off")
+    keyboard.press_key("a")
+    time.sleep(0.05)
+    check(not fake.keyboard and fake.labels[-1] == "如意在用鼠标和键盘 · 你一动它就停手", "it works without a stop key too, and the label says what stops it")
+
+    def heard(raw):
+        one = hands_win.Windows.__new__(hands_win.Windows)
+        one._found, one._raw = [], hands_win.ctypes.create_string_buffer(256)
+        one._u = types.SimpleNamespace(GetRawInputData=lambda handle, what, into, size, head: hands_win.ctypes.memmove(into, raw, len(raw)) and len(raw))
+        one._heard(1)
+        return one._found
+
+    head = lambda kind: hands_win.struct.pack("<II", kind, 0) + bytes(hands_win._RAW_HEAD - 8)
+    moved = lambda dx, dy, extra=0, buttons=0, flags=0: head(0) + hands_win.struct.pack("<HHHHIiiI", flags, 0, buttons, 0, 0, dx, dy, extra)
+    pressed = lambda up, extra=0: head(1) + hands_win.struct.pack("<HHHHII", 30, up, 0, 0x41, 0x100, extra)
+    check(heard(moved(3, -4)) == [7] and heard(moved(0, 0, buttons=1)) == [1000] and heard(pressed(0)) == [1000], "an event without the signature is the person's")
+    check(heard(moved(300, 4, hands.SIGNATURE)) == heard(pressed(0, hands.SIGNATURE)) == [], "an event with the signature is Ruyi's")
+    check(heard(moved(0, 0)) == heard(pressed(1)) == [], "a key that goes up, and a movement by nothing, say nothing")
+
+
 def test_every_sender():
     """Each place that uses pyautogui to act has to hand it to the hands."""
     print("no other way out")
@@ -525,7 +616,7 @@ def test_every_sender():
 
 
 for test in (test_same_calls, test_uiautomation, test_stop_in_the_middle, test_held, test_fingers, test_clipboard, test_until_allowed,
-             test_two_processes, test_the_key, test_every_sender):
+             test_two_processes, test_the_key, test_takeover, test_every_sender):
     test()
 fresh()
 

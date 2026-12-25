@@ -2,6 +2,7 @@
 // The desktop component as the workbench sees it, for the tests of the stop key: an MCP server over stdio with the names and the two files of
 // the real one (mcp/ai-computer-control, utils/hands.py) and no mouse, no keyboard and no hot key.
 //   WCW_DATA_DIR/press            put there by the test: "the person presses the stop key now". The component lets go, writes hands-stopped.json and answers.
+//                                 With "person" in it: the person took the mouse.
 //   WCW_DATA_DIR/calls.ndjson     every call that arrived: { tool, args, at }, and { stopped, at } when the key came
 // mouse_drag lasts args.duration seconds. An answer of mouse_move says once that another program owns the chosen key.
 const fs = require('fs'), path = require('path');
@@ -19,11 +20,12 @@ async function call(tool, args) {
   const end = Date.now() + (Number(args.duration) || 0) * 1000;
   while (Date.now() < end) {
     if (fs.existsSync(PRESS)) {
+      const why = fs.readFileSync(PRESS, 'utf8') === 'person' ? 'person' : 'key';
       fs.rmSync(PRESS, { force: true });
-      fs.writeFileSync(STOPPED + '.tmp', JSON.stringify({ why: 'key', key: 'Ctrl+Alt+Esc', at: Date.now() / 1000, pid: process.pid, created: 1 }));
+      fs.writeFileSync(STOPPED + '.tmp', JSON.stringify({ why, key: 'Ctrl+Alt+Esc', at: Date.now() / 1000, pid: process.pid, created: 1 }));
       fs.renameSync(STOPPED + '.tmp', STOPPED);
       note({ stopped: tool });
-      return answer;
+      return why === 'person' ? { ...answer, person_took_over: true, error: 'The person took the mouse or keyboard.' } : answer;
     }
     await new Promise(resolve => setTimeout(resolve, 5));
   }

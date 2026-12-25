@@ -8047,4 +8047,8 @@
   ,"settings.catalog.stopKey.ctrl-alt-backspace": "Ctrl + Alt + Backspace"
   ,"settings.catalog.stopKey.pause": "Pause"
   ,"settings.catalog.stopKey.off": "No stop key"
+  ,"desktopHands.tookOver": "You took the mouse or keyboard, so Ruyi let go. It will not touch them until you click \"Let it go on\"."
+  ,"settings.catalog.desktopPauseOnPerson": "Let go when I use the mouse or keyboard"
+  ,"settings.catalog.desktopPauseOnPerson.hint": "If you move the mouse or press a key while Ruyi is acting, it lets go and waits until you click \"Let it go on\". A slight tremble does not count. Off as shipped; the stop key above works either way."
+  ,"capability.noStopKey": " (older component, no stop key)"
 }

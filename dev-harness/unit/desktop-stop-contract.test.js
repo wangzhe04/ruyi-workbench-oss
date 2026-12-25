@@ -34,7 +34,7 @@ test('a tool that the component refuses after a stop is one that the workbench c
 
 test('both sides read and write the same files', () => {
   const server = fs.readFileSync(path.join(APP, 'src/13bw-desktop-hands.js'), 'utf8');
-  for (const text of ['hands-stopped.json', 'hands.json', 'kept', 'stop_key', 'stopped_by_person', 'instead_of']) {
+  for (const text of ['hands-stopped.json', 'hands.json', 'kept', 'stop_key', 'pause_on_person', 'stopped_by_person', 'person_took_over', 'instead_of']) {
     assert.ok(python.includes(text), 'component: ' + text);
     assert.ok(server.includes(text), 'workbench: ' + text);
   }

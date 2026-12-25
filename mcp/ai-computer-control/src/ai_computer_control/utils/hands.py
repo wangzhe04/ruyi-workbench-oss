@@ -15,6 +15,12 @@ The stop key
   Pressing it: no further event leaves this process, everything Ruyi holds down is released (and nothing else), a changed
   clipboard is put back, the rest of a batch is dropped, and every further input is refused until the person allows it.
 
+The person takes over (a setting, off as shipped)
+  While a tool sends input, Raw Input tells the same thread that something moved or was pressed. Every event without Ruyi's
+  signature is the person's, whatever sent it. A key or a button counts at once, a movement only when it is more than the
+  trembling of a table. Which key it was is not looked at. Ruyi lets go as after the stop key and waits until the person
+  allows it again, but the work of the model is not ended.
+
 Several of these processes can run at once (the workbench has one, each Claude Code thread starts its own). They share a
 few bytes of memory, so that one press stops all of them, and the file ``hands-stopped.json`` in the data directory. The
 workbench reads that file, shows it, and deletes it when the person lets Ruyi go on. Without the workbench the stop ends
@@ -37,7 +43,8 @@ AFTER_S = 20.0              # so long after the last event the stop key still wo
 TICK_MS = 25                # how often the watching thread looks around when no key arrives
 SLICE_S = 0.02              # a sleeping tool looks this often whether it was stopped
 FINGERS_S = 1.5             # longest wait for the person's fingers on the modifiers of the stop key
-TOLD_S = 2.5                # so long the label says that Ruyi has let go
+TOLD_S = {"key": 2.5, "person": 5.0}   # so long the label says that Ruyi has let go; after a takeover the stop key still works meanwhile
+MOVED, MOVED_S = 25, 0.3    # counts of the mouse within this time that are no trembling any more
 
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN = 1, 2, 4, 8
 _CTRL_ALT = MOD_CONTROL | MOD_ALT
@@ -63,19 +70,24 @@ ACTS = frozenset({
 # These act without sending an event of their own, so the hands go on before they start; for the others the first event does it.
 _HANDS_FIRST = frozenset({"ui_invoke", "focus_window"})
 # Tools that a stop ends early although they send nothing themselves.
+_APART = frozenset({"launch_application", "set_clipboard", "set_clipboard_image"})      # act, but neither with the mouse nor with keys
 _LASTING = frozenset({"batch_actions", "macro_run", "wait", "wait_for_pixel", "wait_for_image", "wait_for_window", "wait_for_window_idle",
                       "ocr_find_text"})
 
 _TEXT = {
     "zh": {"on": "如意在用鼠标和键盘 · 按 {key} 停下", "nokey": "如意在用鼠标和键盘 · 停止键被别的程序占用",
-           "off": "如意停手了，不会再动鼠标和键盘"},
+           "plain": "如意在用鼠标和键盘 · 你一动它就停手", "key": "如意停手了，不会再动鼠标和键盘", "person": "你动了鼠标或键盘，如意先停手了"},
     "en": {"on": "Ruyi is using the mouse and keyboard · {key} stops it", "nokey": "Ruyi is using the mouse and keyboard · another program owns the stop key",
-           "off": "Ruyi has stopped and will not touch the mouse or keyboard"},
+           "plain": "Ruyi is using the mouse and keyboard · it stops when you move", "key": "Ruyi has stopped and will not touch the mouse or keyboard",
+           "person": "You took the mouse or keyboard, so Ruyi has let go"},
 }
 _ANSWER = {
     "key": "The person pressed the stop key. Ruyi let go of the mouse and keyboard and sent nothing more. The desktop stays off limits "
            "until the person allows it again in Ruyi (without Ruyi: until this client is started again). Do not try again and do not "
            "look for another way. Say in plain words that the person stopped it, and what was already done.",
+    "person": "The person took the mouse or keyboard. Ruyi let go and sent nothing more. The desktop stays off limits until the person lets "
+              "Ruyi go on (in Ruyi: the button above the page). Do not try again on your own. Say in plain words that you stopped because the "
+              "person took over, and what is left to do.",
 }
 
 
@@ -148,7 +160,12 @@ class Hands:
         self._busy = self._restores = 0
         self._restored = threading.Event()
         self._restored.set()
-        self._stopped = None                    # why: "key"
+        self._stopped = None                    # why: "key", or "person" who took the mouse
+        self._untold = False                    # it is not in the file yet
+        self._pause = False                     # let go when the person takes the mouse or the keyboard
+        self._acting = self._acting_from = 0    # tools that send input now, and `sent` when the first of them began
+        self._moves = []
+        self._shown = None
         self._filed = False                     # the stop stands in the file; when the file is gone, the person has allowed it
         self._elsewhere = False                 # another process took the key and writes the file
         self._seen = None                       # Board.stops as we know it
@@ -184,21 +201,23 @@ class Hands:
             return {}
 
     def settings(self):
-        """{key: a name in KEYS or "off", lang}. ACC_STOP_KEY goes before hands.json, which the workbench writes. It is read when
+        """{key: a name in KEYS or "off", pause, lang}. ACC_STOP_KEY goes before hands.json, which the workbench writes. It is read when
         the hands go on, so a change in the settings holds from the next time on."""
         row = self._read("hands.json") or {}
         key = str(os.environ.get("ACC_STOP_KEY") or row.get("stop_key") or DEFAULT_KEY).strip().lower()
-        return {"key": key if key in KEYS or key == "off" else DEFAULT_KEY, "lang": row.get("lang")}
+        return {"key": key if key in KEYS or key == "off" else DEFAULT_KEY, "pause": row.get("pause_on_person") is True, "lang": row.get("lang")}
 
     def status(self):
         """For diagnostics(): that this version has a stop key, and which one works at the moment."""
-        return {"chosen": self.settings()["key"], "active": self._key, "stopped": self._stopped or None}
+        chosen = self.settings()
+        return {"chosen": chosen["key"], "pause_on_person": chosen["pause"], "active": self._key, "stopped": self._stopped or None}
 
     # ── The end of all input ──────────────────────────────────────────────────────────────────────────────────────────
     def let_go(self, why="key", elsewhere=False):
-        """At once: nothing more is sent, and what Ruyi holds down is released. Other keys and buttons stay as they are."""
+        """At once: nothing more is sent, and what Ruyi holds down is released. Other keys and buttons stay as they are.
+        The stop key says more than a takeover: pressed after one, it counts as well."""
         with self._lock:
-            if self._stopped:
+            if self._stopped in (why, "key"):
                 return False
             self._stopped, self._since, self._elsewhere, self._filed = why, time.monotonic(), elsewhere, False
             self.stops += 1
@@ -215,13 +234,21 @@ class Hands:
 
     def _pressed(self):
         """The person pressed the stop key. Runs on the watching thread."""
-        if not self.let_go("key"):
-            return
-        self._seen = self.board.stopped()
+        if self.let_go("key"):
+            self._seen = self.board.stopped()
+            self._announce()
+
+    def _took_over(self):
+        """The person has the mouse or the keyboard. The watching thread does the rest."""
+        if self.let_go("person"):
+            self._untold = True
+
+    def _announce(self):
+        self._untold = False
         self._show()
         # The workbench ends this process when it reads the file, so the person's clipboard has to be back before.
         self._restored.wait(1.5)
-        row = {"why": "key", "key": KEYS[self._key][0] if self._key else "", "at": time.time(), "pid": os.getpid(), "created": self._created(os.getpid())}
+        row = {"why": self._stopped or "key", "key": KEYS[self._key][0] if self._key else "", "at": time.time(), "pid": os.getpid(), "created": self._created(os.getpid())}
         try:
             path = self._path("hands-stopped.json")
             with open(path + f".{os.getpid()}.tmp", "w", encoding="utf-8") as f:
@@ -250,8 +277,9 @@ class Hands:
                 pass
             row = None
         if row is not None:
-            self.let_go("key", elsewhere=True)
-            self._filed = True
+            if self.let_go("person" if row.get("why") == "person" else "key", elsewhere=True):
+                self._untold = False
+            self._filed = not self._untold
         elif self._stopped and (self._filed or self._elsewhere and self._looked - self._since > 3):
             self._stopped, self._filed = None, False
 
@@ -276,7 +304,7 @@ class Hands:
         with self._starting:
             if not self._watcher:
                 chosen = self.settings()
-                if chosen["key"] == "off":
+                if chosen["key"] == "off" and not chosen["pause"]:
                     return
                 self._taken.clear()
                 self._watcher = threading.Thread(target=self._watch, args=(chosen,), name="ruyi-hands", daemon=True)
@@ -286,18 +314,19 @@ class Hands:
     def _over(self):
         now = time.monotonic()
         if self._stopped:
-            return now - self._since > TOLD_S
+            return not self._untold and now - self._since > TOLD_S[self._stopped]
         return not self._busy and not self._held and now - self._last > AFTER_S
 
     def _watch(self, chosen):
         lang = chosen["lang"] if chosen["lang"] in _TEXT else "zh" if self.windows.speaks_chinese() else "en"
-        self._chosen, self._words, retry = chosen["key"], _TEXT[lang], 0.0
+        self._chosen, self._pause, self._words, self._shown, retry = chosen["key"], chosen["pause"], _TEXT[lang], None, 0.0
         try:
             while True:
-                if self._stopped and self._taken.is_set():      # no key is held while Ruyi does nothing
+                if self._untold:
+                    self._announce()
+                if self._stopped == "key" and self._taken.is_set():      # no key is held while Ruyi does nothing
                     self._taken.clear()
                     self._give_key_back()
-                    self._show()
                     retry = 0.0
                 elif self._borrowed and not self.board.held_by_another(self._me, self._key):
                     self._give_key_back()
@@ -306,12 +335,15 @@ class Hands:
                     self._take_key()
                     retry = time.monotonic() + 1
                     self._taken.set()
-                    self._show()
+                self._show()
+                self.windows.watch_input(self._pause and self._acting > 0 and not self._stopped)
                 if self._key and not self._borrowed:
                     self.board.hold(self._me, self._key)
                 for message in self.windows.messages(TICK_MS):
                     if message == "hotkey" and self._key:
                         self._pressed()
+                    elif message != "hotkey":
+                        self._moved(message)
                 self._follow()
                 if self._over() and self._end():
                     return
@@ -335,11 +367,12 @@ class Hands:
     def _leave(self):
         self._taken.clear()
         self._give_key_back()
+        self.windows.watch_input(False)
         self.windows.hide()
         self._watcher = None
 
     def _take_key(self):
-        for name in (self._chosen, *(k for k in (DEFAULT_KEY, SECOND_KEY) if k != self._chosen)):
+        for name in () if self._chosen == "off" else (self._chosen, *(k for k in (DEFAULT_KEY, SECOND_KEY) if k != self._chosen)):
             _, mods, vk, more = KEYS[name]
             if self.windows.register(1, mods, vk):
                 for number, extra in enumerate(more, 2):
@@ -349,7 +382,7 @@ class Hands:
                 self._key, self._borrowed = name, True
             if self._key:
                 break
-        self._note = None if self._key == self._chosen else {
+        self._note = None if self._chosen in (self._key, "off") else {
             "key": KEYS[self._key][0] if self._key else None, "instead_of": KEYS[self._chosen][0]}
 
     def _give_key_back(self):
@@ -362,10 +395,32 @@ class Hands:
     def _show(self):
         """A small label at the edge of the screen, for as long as the key works: who uses the mouse, and what stops it."""
         if self._stopped:
-            text = self._words["off"]
+            text = self._words[self._stopped]
+        elif self._key:
+            text = self._words["on"].format(key=KEYS[self._key][0])
         else:
-            text = self._words["on"].format(key=KEYS[self._key][0]) if self._key else self._words["nokey"]
-        self.windows.show(text)
+            text = self._words["plain" if self._chosen == "off" else "nokey"]
+        if text != self._shown:
+            self._shown = text
+            self.windows.show(text)
+
+    # ── The person takes over ─────────────────────────────────────────────────────────────────────────────────────────
+    def _moved(self, weight):
+        """Something moved or was pressed without Ruyi's signature. It counts only after the running tool has sent something."""
+        now = time.monotonic()
+        if not self._pause or self._stopped or not self._acting or self.sent == self._acting_from:
+            self._moves = []
+            return
+        self._moves = [row for row in self._moves if now - row[0] < MOVED_S] + [(now, weight)]
+        if sum(row[1] for row in self._moves) >= MOVED:
+            self._moves = []
+            self._took_over()
+
+    def _find_held(self):
+        """Before the first event of a tool: the person holds a key or a button. Raw Input reports only what changes."""
+        if self._pause and self._acting and self.sent == self._acting_from and not self._held and self.windows.anything_down():
+            self._took_over()
+            self.check()
 
     # ── Sending ───────────────────────────────────────────────────────────────────────────────────────────────────────
     def _ready(self):
@@ -374,6 +429,7 @@ class Hands:
             self._look()
         self.check()
         self.begin()
+        self._find_held()
 
     def key(self, vk, scan, flags):
         vk &= 0xFF
@@ -485,6 +541,10 @@ class Hands:
         token = _CALL.set(call)
         lasting = 0 if name == "launch_application" else 1      # it may wait for a console program for minutes
         self._busy += lasting
+        acting = name in ACTS - _APART or name in ("batch_actions", "macro_run")
+        if acting and not self._acting:
+            self._acting_from = self.sent
+        self._acting += acting
         try:
             if name in ACTS:
                 self._look()
@@ -494,12 +554,13 @@ class Hands:
             yield call
         finally:
             self._busy -= lasting
+            self._acting -= acting
             _CALL.reset(token)
 
     def tell(self, out, call):
         """What the answer of a finished tool has to say besides: that the person stopped it, and that another key works."""
         if call is not None and self.stops != call["stops"]:
-            out.update(self.answer())
+            out.update(self.answer(Stopped(self._stopped or "key")))
         if call is not None and self._note:
             out["stop_key"], self._note = self._note, None
         return out
@@ -507,7 +568,7 @@ class Hands:
     @staticmethod
     def answer(stopped=None):
         why = stopped.why if stopped else "key"
-        return {"ok": False, "stopped_by_person": True, "error": _ANSWER[why]}
+        return {"ok": False, "stopped_by_person": True, **({"person_took_over": True} if why == "person" else {}), "error": _ANSWER[why]}
 
     def close(self):
         with self._lock:

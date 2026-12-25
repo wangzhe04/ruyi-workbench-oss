@@ -30,6 +30,10 @@ const { ok } = t;
     ok(await until(() => readJson(path.join(ACC, 'hands.json'))?.stop_key === 'pause'), 'S2 a choice is saved at once and reaches the component');
     await ev(`(() => { const n = document.getElementById('setcat_desktopStopKey'); n.value = 'off'; n.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     ok(await until(() => readJson(path.join(ACC, 'hands.json'))?.stop_key === 'off'), 'S3 it can be switched off');
+    const hand = `document.getElementById('setcat_desktopPauseOnPerson')`;
+    ok(await ev(`${hand}.checked`) === false, 'S4 "let go when I move" is off as shipped');
+    await ev(`(${hand}.checked = true, ${hand}.dispatchEvent(new Event('change', { bubbles: true })))`);
+    ok(await until(() => readJson(path.join(ACC, 'hands.json'))?.pause_on_person === true), 'S5 and can be switched on');
     await fx.escape();
     ok(await ev(bar) === null, 'L0 no line while nothing was stopped');
 
@@ -49,6 +53,9 @@ const { ok } = t;
     ok(await ev(`(() => { const b = document.getElementById('desktopHandsResume'); return b.tagName === 'BUTTON' && b.offsetHeight >= 20 && document.documentElement.scrollWidth <= innerWidth; })()`), 'L4 with a button that can be reached, and no sideways scrolling');
     await ev(`document.getElementById('desktopHandsResume').click()`);
     ok(await until(async () => !fs.existsSync(stopFile) && await ev(bar) === null), 'L5 one click lets Ruyi go on, and the line is gone');
+    fs.writeFileSync(stopFile, JSON.stringify({ why: 'person', key: 'Ctrl+Alt+Esc', at: Date.now() / 1000, kept: true }));
+    await fx.reload();
+    ok(/^你动了鼠标或键盘，如意先停手了。/.test(await fx.waitForEval(bar, 200) || ''), 'L6 when the person took the mouse the line says that');
     ok(!(fx.exceptions || []).length, `X no uncaught error (${JSON.stringify(fx.exceptions || []).slice(0, 300)})`);
   } catch (error) { ok(false, 'the test ran to its end: ' + (error?.stack || error)); }
   finally { try { await fx?.close?.(); } catch { /* gone */ } fs.rmSync(ACC, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }

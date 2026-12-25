@@ -5219,6 +5219,7 @@ function defaultConfig() {
     allowCommandTools: true,
     allowDesktopTools: true,
     desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13bw): ctrl-alt-esc | ctrl-alt-backspace | pause | off
+    desktopPauseOnPerson: false,      // the component also lets go when the person moves the mouse or presses a key (13bw)
     // --- v0.3 additions ---
     theme: 'system',   // 体验走查 #17:新装跟随系统(修前强制深色;存过 dark/light 的老用户不受影响)
     // UI language preference. `auto` is resolved to the browser language on first successful UI boot,
@@ -6002,10 +6003,11 @@ function normalizeNetworkSettings(config) {
   return changed;
 }
 
-// The key that stops mouse and keyboard (13bw). The names are those of the desktop component (utils/hands.py KEYS).
+// What makes Ruyi let go of mouse and keyboard (13bw). The names of the keys are those of the desktop component (utils/hands.py KEYS).
 function normalizeDesktopStop(config) {
-  if (['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey)) return false;
-  config.desktopStopKey = 'ctrl-alt-esc';
+  const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc', pause = config.desktopPauseOnPerson === true;
+  if (config.desktopStopKey === key && config.desktopPauseOnPerson === pause) return false;
+  Object.assign(config, { desktopStopKey: key, desktopPauseOnPerson: pause });
   return true;
 }
 
@@ -55002,7 +55004,7 @@ async function probeDesktopMcp(config) {
       return false;
     };
     out.optional = { ocr: pick('ocr'), uia: pick('uia'), cv2: pick('cv2'), playwright: pick('playwright') };
-    out.stopKey = Boolean(diag?.stop_key);   // an older component has none (13bw)
+    if (diag?.version) out.stopKey = Boolean(diag.stop_key);   // an older component has none (13bw); the capability list says so
     return out;
   } catch { return out; }
 }
@@ -63377,7 +63379,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   'stewardManagedWorkspaces',                                            // W7:如意自己开的文件夹那张表(进已知工作区与可读根)
   'claudePath', 'kimiPath', 'extraClaudeArgs', 'appendSystemPrompt', 'agentRoleOverrides', 'residentSkills',   // 命令行与提示词注入面
   'allowCommandTools', 'allowDesktopTools', 'desktopMcp', 'toolAllowRules', 'bridgedToolTiers',
-  'desktopStopKey',                                                      // 停止键(13bw):人用来停下如意的,如意自己不能改、不能关
+  'desktopStopKey', 'desktopPauseOnPerson',                              // 停止键与「你一动它就停手」(13bw):人用来停下如意的,如意自己不能改、不能关
   'mcpCommandMode', 'permissionBridge', 'autonomyAutoResume', 'bridgeExternalToolsToProvider', 'toolbox', 'autoImportClaudeCodeMcp',
   'mediaProtocolProfiles', 'stewardWorkspaceParallelV1',                // 媒体请求协议与同工作区并发策略由用户配置
   'capabilityProbeUrl',                                                  // 出网探针地址(SSRF 面)
@@ -134408,10 +134410,12 @@ Object.assign(ProviderCheckHooks, { handleApiRoutes: ProviderCheck.handleApiRout
 //
 //   hands-stopped.json   written by the component after it has let go: { why, key, at, pid, created }. The workbench adds kept: true, and
 //                        then it holds until the person allows it again (resume), whatever becomes of the process that wrote it.
-//   hands.json           what the person chose in the settings: { stop_key, lang }.
+//   hands.json           what the person chose in the settings: { stop_key, pause_on_person, lang }.
 //
 // When the key was pressed, every turn and every helper that used the desktop is stopped as with the Stop button. Which ones: `around` notes
 // it for each call that Ruyi makes, `turnEvent` for the calls of a command-line engine. A turn that never touched the desktop goes on.
+// why 'person' (a setting, off as shipped): the person took the mouse. The desktop is off limits in the same way, but no turn is ended: the model
+// hears it as the answer of its tool.
 // Nobody calls this file by name: it binds what it offers to DesktopHandsHooks, and so stays outside the ring of modules.
 const DesktopHands = (() => {
   const LOOK_MS = 100, LOOK_STOPPED_MS = 1000, AFTER_MS = 30000;   // the key works 20 s after the last input (hands.py AFTER_S)
@@ -134428,17 +134432,17 @@ const DesktopHands = (() => {
   }
   function look() {
     const row = read(stopFile());
-    if (row && !isOver(row)) { if (!stopped) pressed(row); return stopped; }
+    if (row && !isOver(row)) { if (!stopped || stopped.why === 'person' && row.why !== 'person') pressed(row); return stopped; }
     if (stopped) { stopped = null; tell(); }   // allowed again, perhaps from another window or another Ruyi
     return null;
   }
   const status = () => ({ stopped: look() });
   const tell = news => RUYI_EVENTS.emit('desktop.hands', { stopped, ...news });
   function pressed(row) {
-    stopped = { key: String(row.key || '').slice(0, 40), at: new Date((Number(row.at) || Date.now() / 1000) * 1000).toISOString() };
-    const turns = stopAll();
+    stopped = { why: row.why === 'person' ? 'person' : 'key', key: String(row.key || '').slice(0, 40), at: new Date((Number(row.at) || Date.now() / 1000) * 1000).toISOString() };
+    const turns = stopped.why === 'key' ? stopAll() : {};
     if (!row.kept) keeping = atomicWriteJson(stopFile(), { ...row, kept: true }).catch(error => logEvent({ kind: 'desktop_stop_not_kept', error: String(error?.code || error).slice(0, 200) }));
-    logEvent({ kind: 'desktop_stop_key', key: stopped.key, ...turns });
+    logEvent({ kind: 'desktop_stop_key', why: stopped.why, key: stopped.key, ...turns });
     tell(); watch();
   }
   function stopAll() {
@@ -134485,7 +134489,8 @@ const DesktopHands = (() => {
     if (tool === 'ocr_find_text') return input?.click === true;
     return ACC_DESKTOP_WRITE_TOOLS.has(tool) && tool !== 'message_box' && tool !== 'show_notification';
   }
-  const refusal = () => look() && { ok: false, stopped_by_person: true, error: '用户按了停止键,如意已经放开鼠标和键盘。用户点「让它继续」之前不能再动桌面:不要重试,也不要改用命令或别的工具去点、去输入。用一句话告诉用户已经停下,停下之前做到了哪里。' };
+  const refusal = () => look() && { ok: false, stopped_by_person: true, ...(stopped.why === 'person' ? { person_took_over: true } : {}),
+    error: (stopped.why === 'person' ? '用户自己动了鼠标或键盘,如意先停手了。' : '用户按了停止键,如意已经放开鼠标和键盘。') + '用户点「让它继续」之前不能再动桌面:不要重试,也不要改用命令或别的工具去点、去输入。用一句话告诉用户已经停下,停下之前做到了哪里。' };
   // The call of a turn or of a helper that is about to act on the desktop. Returns the refusal while the person has not allowed it again.
   function begin(sessionId, runId) {
     const no = refusal();
@@ -134522,8 +134527,8 @@ const DesktopHands = (() => {
   const apply = config => (applying = applying.then(async () => {
     if (!config?.desktopStopKey || !fs.existsSync(folder())) return;
     const now = read(choiceFile()), lang = { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale];
-    if (now?.stop_key === config.desktopStopKey && now.lang === lang) return;
-    await atomicWriteJson(choiceFile(), { ...now, stop_key: config.desktopStopKey, lang });
+    const want = { ...now, stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, lang };
+    if (JSON.stringify(now) !== JSON.stringify(want)) await atomicWriteJson(choiceFile(), want);
   }).catch(error => logEvent({ kind: 'desktop_stop_key_not_written', error: String(error?.code || error).slice(0, 200) })));
   RUYI_EVENTS.subscribe(name => { if (name === 'config.written') void apply(lastGoodConfig); });
 

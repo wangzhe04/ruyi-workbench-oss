@@ -270,7 +270,7 @@ async function probeDesktopMcp(config) {
       return false;
     };
     out.optional = { ocr: pick('ocr'), uia: pick('uia'), cv2: pick('cv2'), playwright: pick('playwright') };
-    out.stopKey = Boolean(diag?.stop_key);   // an older component has none (13bw)
+    if (diag?.version) out.stopKey = Boolean(diag.stop_key);   // an older component has none (13bw); the capability list says so
     return out;
   } catch { return out; }
 }
