@@ -58,6 +58,6 @@ const { ok } = t;
     ok(/^你动了鼠标或键盘，如意先停手了。/.test(await fx.waitForEval(bar, 200) || ''), 'L6 when the person took the mouse the line says that');
     ok(!(fx.exceptions || []).length, `X no uncaught error (${JSON.stringify(fx.exceptions || []).slice(0, 300)})`);
   } catch (error) { ok(false, 'the test ran to its end: ' + (error?.stack || error)); }
-  finally { try { await fx?.close?.(); } catch { /* gone */ } fs.rmSync(ACC, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+  finally { try { if (fx) await fx.close(); } catch { /* gone */ } fs.rmSync(ACC, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
   t.done();
 })();
