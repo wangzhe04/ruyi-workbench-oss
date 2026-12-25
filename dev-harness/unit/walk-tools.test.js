@@ -27,6 +27,12 @@ const cp = require('child_process');
 const { EventEmitter } = require('events');
 const { describe, it, after } = require('node:test');
 
+// 被超时或人为停掉的运行走不到下面的 after,整棵临时树就留下了:开头顺手删掉本件自己前缀、一天以前的。
+for (const name of fs.readdirSync(os.tmpdir())) {
+  if (!name.startsWith('ruyi-walk-tools-')) continue;
+  const old = path.join(os.tmpdir(), name);
+  try { if (Date.now() - fs.statSync(old).mtimeMs > 24 * 3600 * 1000) fs.rmSync(old, { recursive: true, force: true }); } catch { /* 删不掉下次再说 */ }
+}
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-walk-tools-'));
 const home = path.join(root, 'home');
 const dataRootDir = path.join(home, '.ruyi-workbench');
@@ -44,10 +50,49 @@ const norm = s => String(s).replace(/\\/g, '/');
 const rels = files => files.map(f => norm(f.relativePath));
 const JS_ONLY = '(?=.*)';   // 追加在模式末尾,迫使走 JS 引擎
 
+// 一个装着一大堆文件的文件夹,只在内存里:readdir / lstat / readFile 由这里回答,别的路径照走真函数。
+// 这些件要证的是配额与条目数上限,与磁盘无关;真写几千上万个文件,在装了杀毒软件的机器上要几分钟到几小时。
+// 磁盘上的文件夹是空的:产品哪天换了别的读法,打包的两件当场红(条目数不对)。件结束时(含失败)还原。
+// 不用 t.mock:它给每次调用记一笔带栈的账,几十万次下来光记账就十几秒。
+function inventFolder(t, dir, names, contentOf = () => '') {
+  fs.mkdirSync(dir, { recursive: true });
+  const files = new Set(names);
+  const swap = (obj, key, make) => { const real = obj[key]; obj[key] = make(real); t.after(() => { obj[key] = real; }); };
+  let last, lastIs;   // 同一条路径连着问几十次
+  const isKid = p => {
+    if (p !== last) { last = p; lastIs = typeof p === 'string' && p.startsWith(dir + path.sep) && files.has(p.slice(dir.length + 1)); }
+    return lastIs;
+  };
+  const entry = name => ({ name, isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false });
+  swap(fsp, 'readdir', real => async (p, ...rest) => (p === dir ? [...files].map(entry) : real(p, ...rest)));
+  swap(fsp, 'lstat', real => async (p, ...rest) => (isKid(p) ? { ...entry(path.basename(p)), size: Buffer.byteLength(contentOf(path.basename(p))), nlink: 1 } : real(p, ...rest)));
+  swap(fsp, 'readFile', real => async (p, ...rest) => (isKid(p) ? Buffer.from(contentOf(path.basename(p))) : real(p, ...rest)));
+  // 产品对每一条都拿它和几十个敏感路径各算一次 join + relative(纯字符串,65534 条要两分半)。答案不变,只是少算:
+  // join 按原参数记住;「别处的根 → 这里的文件」= 「根 → 本文件夹」(按根记住)+ 文件名。
+  const joined = new Map(), toDir = new Map();
+  swap(os, 'homedir', real => { const home = real(); return () => home; });   // 数据根的缓存键每次都问一遍
+  swap(path, 'join', real => (...args) => {
+    if (args.length !== 2 || args[0] === dir) return real(...args);
+    let row = joined.get(args[0]);
+    if (!row) joined.set(args[0], row = new Map());
+    let out = row.get(args[1]);
+    if (out === undefined) row.set(args[1], out = real(...args));
+    return out;
+  });
+  swap(path, 'relative', real => (from, to) => {
+    if (!isKid(to) || from === dir || from.startsWith(dir + path.sep)) return real(from, to);
+    let rel = toDir.get(from);
+    if (rel === undefined) toDir.set(from, rel = real(from, dir));
+    return rel ? rel + path.sep + to.slice(dir.length + 1) : to.slice(dir.length + 1);
+  });
+  return { delete: name => { last = undefined; return files.delete(name); } };
+}
+const manyNames = (n, prefix, ext = '') => Array.from({ length: n }, (_, i) => prefix + i + ext);
+
 describe('[W1][W2][W3] 遍历配额与忽略清单', () => {
-  it('[W1] glob:前面有 6000 个无关文件,后面的 **/*.md 仍找得到', async () => {
+  it('[W1] glob:前面有 6000 个无关文件,后面的 **/*.md 仍找得到', async t => {
     const ws = freshWs();
-    for (let i = 0; i < 6000; i++) put(path.join(ws, 'aaa', 'g' + (i % 60), 'f' + i + '.txt'), 'x');
+    inventFolder(t, path.join(ws, 'aaa'), manyNames(6000, 'f', '.txt'), () => 'x');
     put(path.join(ws, 'zdocs', 'guide.md'), '# g');
     put(path.join(ws, 'zdocs', 'deep', 'more.md'), '# m');
     const r = await srv.toolCall('glob', { root: ws, pattern: '**/*.md' }, ctxFor(ws));
@@ -56,9 +101,9 @@ describe('[W1][W2][W3] 遍历配额与忽略清单', () => {
     assert.ok(!r.truncated, '2 个命中、没撞任何上限 → 不该报 truncated');
   });
 
-  it('[W1] file_search(JS 引擎)带 glob:配额只数匹配 glob 的文件', async () => {
+  it('[W1] file_search(JS 引擎)带 glob:配额只数匹配 glob 的文件', async t => {
     const ws = freshWs();
-    for (let i = 0; i < 6000; i++) put(path.join(ws, 'aaa', 'g' + (i % 60), 'f' + i + '.txt'), 'x');
+    inventFolder(t, path.join(ws, 'aaa'), manyNames(6000, 'f', '.txt'), () => 'x');
     put(path.join(ws, 'zsrc', 'deep.js'), 'var NEEDLE_W1 = 1;\n');
     const r = await srv.toolCall('file_search', { root: ws, pattern: 'NEEDLE_W1' + JS_ONLY, glob: '*.js' }, ctxFor(ws));
     assert.equal(r.ok, true);
@@ -67,9 +112,9 @@ describe('[W1][W2][W3] 遍历配额与忽略清单', () => {
     assert.ok(!r.truncated);
   });
 
-  it('[W1] codebase_symbol_search:1500 个非代码文件排在前面,符号仍找得到', async () => {
+  it('[W1] codebase_symbol_search:1500 个非代码文件排在前面,符号仍找得到', async t => {
     const ws = freshWs();
-    for (let i = 0; i < 1600; i++) put(path.join(ws, 'aaa', 'n' + i + '.txt'), 'x');
+    inventFolder(t, path.join(ws, 'aaa'), manyNames(1600, 'n', '.txt'), () => 'x');
     put(path.join(ws, 'zsrc', 'mod.js'), 'function handlerW1(x) { return x; }\n');
     const r = await srv.toolCall('codebase_symbol_search', { root: ws, symbol: 'handlerW1' }, ctxFor(ws));
     assert.equal(r.ok, true);
@@ -341,7 +386,21 @@ describe('[W8] data_profile', () => {
 });
 
 describe('[W9] archive_zip / archive_unzip', () => {
-  it('[W9] 自己打的包自己能解:2500 个条目(修前 unzip 用 2000 条目上限把它当 zip 炸弹拒收)', async () => {
+  // archive_unzip 的条目数检查在 list 与解压之前只有一处,所以到处都跑的这一件只列不解。
+  it('[W9] 自己打的包自己认:2500 个条目(修前 unzip 用 2000 条目上限把它当 zip 炸弹拒收)', async t => {
+    const ws = freshWs();
+    inventFolder(t, path.join(ws, 'proj'), manyNames(2500, 'f', '.txt'), name => 'c' + name);
+    const ctx = ctxFor(ws);
+    const z = await srv.toolCall('archive_zip', { paths: [path.join(ws, 'proj')], dest: path.join(ws, 'p.zip') }, ctx);
+    assert.equal(z.ok, true, JSON.stringify(z).slice(0, 300));
+    assert.equal(z.entries, 2501);
+    const l = await srv.toolCall('archive_unzip', { src: path.join(ws, 'p.zip'), list: true }, ctx);
+    assert.equal(l.ok, true, JSON.stringify(l).slice(0, 300));
+    assert.equal(l.entryCount, 2501);
+  });
+
+  // 真解 2500 个文件:每个新文件第一次被读时杀毒软件要扫一遍,实测本机这一件要半小时,所以只在 CI 上跑。
+  it('[W9] 2500 个条目的包真解出来', { skip: !process.env.CI && '只在 CI 上跑(本机要半小时);CI=1 可强制' }, async () => {
     const ws = freshWs();
     for (let i = 0; i < 2500; i++) put(path.join(ws, 'proj', 'src', 'd' + (i % 25), 'f' + i + '.txt'), 'c' + i);
     const ctx = ctxFor(ws);
@@ -640,21 +699,23 @@ describe('[W10] file_list pattern 按 "/" 归一路径(Windows)', () => {
 });
 
 describe('[W10] zip 条目上限 / data_profile 流式数组', () => {
-  it('[W10] archive_zip 不写 65535 条(0xFFFF 是 zip64 哨兵);65534 条的包 archive_unzip 能列', async () => {
+  it('[W10] archive_zip 不写 65535 条(0xFFFF 是 zip64 哨兵);65534 条的包 archive_unzip 能列', async t => {
     const ws = freshWs();
     const big = path.join(ws, 'many');
-    fs.mkdirSync(big);
-    for (let i = 0; i < 65534; i++) fs.writeFileSync(path.join(big, 'f' + i), '');
+    const files = inventFolder(t, big, manyNames(65534, 'f'));
     const ctx = ctxFor(ws);
     // 65534 个文件 + 根目录条目 = 65535 条:必须被拒(修前写成功,自己又解不开)。
     const z = await srv.toolCall('archive_zip', { paths: [big], dest: path.join(ws, 'a.zip') }, ctx);
     assert.equal(z.ok, false, JSON.stringify(z).slice(0, 300));
     assert.match(String(z.error), /65534/);
-    fs.unlinkSync(path.join(big, 'f0'));
+    files.delete('f0');
     const y = await srv.toolCall('archive_zip', { paths: [big], dest: path.join(ws, 'b.zip') }, ctx);
     assert.equal(y.ok, true, JSON.stringify(y).slice(0, 300));
+    assert.equal(y.entries, 65534);
+    assert.equal(y.files, 65533);
     const l = await srv.toolCall('archive_unzip', { src: path.join(ws, 'b.zip'), list: true }, ctx);
     assert.equal(l.ok, true, JSON.stringify(l).slice(0, 300));
+    assert.equal(l.entryCount, 65534);
   });
 
   it('[W10] data_profile:顶层数组在 `]` 处结束、后面还有大量空白 → sampled:false,rowCount 精确', async () => {
