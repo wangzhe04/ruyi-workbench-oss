@@ -25933,6 +25933,7 @@
         "readImageWithComponent",
         "recordingMayGoTo",
         "runAudioWarmup",
+        "scanTextClient",
         "silentWav16k",
         "spokenStays",
         "steerAttachments",

@@ -12,13 +12,14 @@ after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retr
 
 const calls = []; let vision, component, windows;
 global.__picture = {
+  entries: () => (component ? [{ id: 'toolbox-scan-text' }] : []),
   config: () => ({}), provider: () => (vision === null ? null : { id: 'p', vision }),
   client: name => {
     const [, reader, tool] = name === 'ai_computer_control__ocr_image' ? [0, windows, 'ocr_image'] : name === 'toolbox_scan_text__scan_read' ? [0, component, 'scan_read'] : [];
     return reader ? { toolName: tool, client: { tools: reader.tools || [{ name: tool }], callTool: async (called, args) => { calls.push([called, args]); return reader.answer(called, args); } } } : null;
   },
 };
-app.__eval('readConfig = async () => __picture.config(); activeOpenAiProvider = () => __picture.provider(); bridgedToolClient = async (config, name) => __picture.client(name);');
+app.__eval('readConfig = async () => __picture.config(); activeOpenAiProvider = () => __picture.provider(); bridgedToolClient = async (config, name) => __picture.client(name); resolveExternalMcpServers = () => __picture.entries(); getBridgedClient = async id => id === "toolbox-scan-text" ? (__picture.client("toolbox_scan_text__scan_read") || {}).client : null;');
 const able = [{ name: 'scan_read', inputSchema: { properties: { paths: {}, temporary: {} } } }], page = text => '== 第 1 页 ==\n\n' + text;
 const reads = (...pieces) => ({ tools: able, answer: (tool, args) => tool === 'scan_read' ? { ok: true, id: 'j1', state: 'queued' } : tool === 'scan_status' ? { ok: true, id: 'j1', state: 'done' }
   : tool === 'scan_text' ? { ok: true, text: (args.next ? '' : '== 第 1 页 ==\n\n') + pieces[args.next || 0], ...((args.next || 0) + 1 < pieces.length ? { next: (args.next || 0) + 1 } : {}) } : { ok: true } });
@@ -31,6 +32,12 @@ test('the component reads the picture, deletes its copy of the words, and Window
   const file = await read();
   assert.equal(file.ocrText, '合计 66,560.59 元[?]', 'without the line that counts the pages'); assert.equal(file.ocrBy, 'scan-text');
   assert.deepEqual(asked(), ['scan_read', 'scan_status', 'scan_text']); assert.deepEqual({ ...calls[0][1], idempotencyKey: '' }, { paths: [file.path], temporary: true, idempotencyKey: '' }); assert.match(calls[0][1].idempotencyKey, /^[0-9a-f]{32}$/);
+});
+test('the component is asked although the list of tools does not have it yet, as right after the start', async () => {
+  component = reads('first picture'); const { client } = global.__picture; let listed = 0;
+  app.__eval('bridgedToolClient = async (config, name) => __picture.listed(name)'); global.__picture.listed = () => { listed++; return null; };
+  try { assert.equal((await read()).ocrText, 'first picture'); assert.equal(listed, 0); component = null; assert.equal((await read()).ocrBy, 'nobody', 'and not when it is switched off or not installed'); }
+  finally { app.__eval('bridgedToolClient = async (config, name) => __picture.client(name)'); global.__picture.client = client; }
 });
 test('everything is fetched, also what no longer fits, because the last piece deletes it', async () => {
   component = reads('a'.repeat(9000), 'b'.repeat(9000), 'c');

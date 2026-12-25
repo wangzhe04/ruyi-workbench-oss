@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5850,
+    "providedSymbols": 5851,
     "requiredSymbols": 5616,
     "edges": 1258,
     "forwardEdges": 74,
@@ -26215,6 +26215,7 @@
         "readImageWithComponent",
         "recordingMayGoTo",
         "runAudioWarmup",
+        "scanTextClient",
         "silentWav16k",
         "spokenStays",
         "steerAttachments",

@@ -114119,20 +114119,25 @@ function readImageWithComponent(file, config) {
   imageWordsTurn = mine.catch(() => {});
   return mine;
 }
+// 直接向这个组件要连接,不看工具目录:如意刚启动时目录里常常还没有它(只等它 3.5 秒),第一张图就会白白换成 Windows。
+async function scanTextClient(config) {
+  if (config.bridgeExternalToolsToProvider === false || !resolveExternalMcpServers(config).some(entry => entry.id === 'toolbox-scan-text')) return null;
+  return getBridgedClient('toolbox-scan-text', config).catch(() => null);
+}
 async function readImageNow(file, config) {
   if (Date.now() < imageWordsBusyUntil) return null;
-  let target = await bridgedToolClient(config, 'toolbox_scan_text__scan_read');
-  if (!target?.client.tools?.find(tool => tool.name === target.toolName)?.inputSchema?.properties?.temporary) return null;
+  let client = await scanTextClient(config);
+  if (!client?.tools?.find(tool => tool.name === 'scan_read')?.inputSchema?.properties?.temporary) return null;
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
   // 一时读不出来(杀毒、备份正占着文件)、连接刚好断了:等一下再问,作业在组件那边照样往下做。它说了「不行」的不再问。
   const ask = async (tool, args) => {
     for (let left = 5; ; left--) {
-      const answer = await target.client.callTool(tool, args, 60000).catch(() => null);
+      const answer = await client.callTool(tool, args, 60000).catch(() => null);
       if (answer?.ok || /^scan\.(?!busy$)/.test(answer?.code || '') || left <= 1) return answer;
       await new Promise(resolve => setTimeout(resolve, IMAGE_WORDS_AGAIN_MS));
       const now = await readConfig();
       if (tool !== 'scan_cancel' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(now);
-      target = await bridgedToolClient(now, 'toolbox_scan_text__scan_read') || target;
+      client = await scanTextClient(now) || client;
     }
   };
   const begun = Date.now();
