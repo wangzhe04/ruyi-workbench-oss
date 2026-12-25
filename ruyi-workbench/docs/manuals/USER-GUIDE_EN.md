@@ -10,9 +10,14 @@ See also: [Chinese edition](USER-GUIDE_CN.md) · [administrator guide](ADMIN-GUI
 
 ### Open the workbench
 
-Double-click Start-Workbench.cmd or the shortcut prepared by your administrator. A browser opens the local Ruyi
-page; the window title reads Ruyi Workbench and the top bar carries a **Steward | Workbench** segmented control. If
-the page does not open, open the local address supplied by the administrator; the default port is 8765.
+Double-click Start-Workbench.cmd or the shortcut prepared by your administrator. Ruyi opens in its own window,
+or in the browser when this computer cannot show that window; the window title reads Ruyi Workbench and the top bar carries a **Steward | Workbench** segmented control. If
+neither opens, open the local address supplied by the administrator; the default port is 8765.
+
+**The first time, Windows may stop the double click.** "Windows protected your PC" appears because the program is not
+signed. If the package came from the release page or from your administrator, click **More info**, then **Run anyway**;
+in "Open File - Security Warning", click **Run**. If there is no **Run anyway**, a policy of your organisation forbids
+it: ask your administrator.
 
 ### Complete first-run setup
 
