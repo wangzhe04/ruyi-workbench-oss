@@ -3,7 +3,7 @@
 // the keys, two files and the list of tools that act. Each side is tested on its own; here they are compared.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs'), path = require('path');
+const fs = require('fs'), path = require('path'), os = require('os');
 const { pathToFileURL } = require('url');
 const { loadServerInternals } = require('../lib/server-internals');
 
@@ -30,6 +30,36 @@ test('a tool that the component refuses after a stop is one that the workbench c
   // a batch is judged by its steps; a message to the person is no hand on the mouse
   const apart = ['batch_actions', 'macro_run', 'message_box', 'show_notification'];
   assert.deepEqual([...acts].sort(), [...ACC_DESKTOP_WRITE_TOOLS].filter(name => !apart.includes(name)).sort());
+});
+
+// What a command-line engine or a helper says it is doing is all the workbench has of its calls (13bw turnEvent).
+test('a call of a command-line engine or of a helper is noted on the turn or the helper it belongs to', () => {
+  process.env.WCW_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-hands-'));
+  const { DesktopHandsHooks: hands, turnSettlers, activeAgentRuns } = loadServerInternals(['DesktopHandsHooks', 'turnSettlers', 'activeAgentRuns']);
+  const NAME = 'mcp__ai-computer-control__', click = { type: 'tool_use', id: 'a', name: NAME + 'mouse_click', input: { x: 1 } };
+  const turnAfter = events => { const turn = {}; turnSettlers.set('s', turn); for (const event of events) hands.turnEvent({ id: 's' }, event); turnSettlers.delete('s'); return turn; };
+  const steps = { actions: [{ tool: 'mouse_click', args: { x: 1 } }] };
+  assert.equal(turnAfter([click]).usedDesktop, true);
+  assert.equal(turnAfter([{ type: 'tool_use', id: 'a', name: NAME + 'batch_actions', input: {} }, { type: 'tool_use_update', id: 'a', name: NAME + 'batch_actions', input: steps }]).usedDesktop, true, 'the steps come with the update');
+  assert.equal(turnAfter([{ type: 'tool_use', id: 'a', name: 'KimiTool', input: {} }, { type: 'tool_use_update', id: 'a', name: NAME + 'mouse_click', input: { x: 1 } }]).usedDesktop, true, 'the name comes with the update');
+  assert.equal(turnAfter([{ ...click, name: 'mcp__acc__mouse_click' }]).usedDesktop, true, 'the component under another name');
+  assert.equal(turnAfter([{ ...click, name: 'mcp__acc__screenshot' }, { ...click, name: 'mcp__files__read_file' }]).usedDesktop, undefined);
+
+  // the person took over during the call: the engine reads it in the answer, the workbench in the same one
+  const answer = { type: 'tool_result', id: 'a', content: [{ type: 'text', text: JSON.stringify({ ok: false, stopped_by_person: true, person_took_over: true }) }] };
+  assert.equal(turnAfter([click, answer]).desktopRefused, 'person_took_over');
+  assert.equal(turnAfter([click, { ...answer, id: 'other' }]).desktopRefused, undefined, 'only the answer of a call of the component');
+
+  // a helper: itself, and the turn only when the turn waits for it
+  for (const background of [false, true]) {
+    const turn = {}, live = { run: { background } };
+    turnSettlers.set('s', turn); activeAgentRuns.set('r', live);
+    hands.turnEvent({ id: 's' }, { ...click, subagentId: 'sub' }, 'r');
+    assert.equal(live.usedDesktop, true);
+    assert.equal(turn.usedDesktop === true, !background);
+    if (background) { hands.turnEvent({ id: 's' }, { ...click, subagentId: 'sub', background: true }); assert.equal(turn.usedDesktop, undefined, 'its events pass the turn that started it too'); }
+    turnSettlers.delete('s'); activeAgentRuns.delete('r');
+  }
 });
 
 test('both sides read and write the same files', () => {

@@ -6783,6 +6783,8 @@
   ,"settings.steward.schedule.form.zoneInvalid": "Choose a valid time zone, such as Asia/Shanghai or America/New_York."
   ,"settings.steward.schedule.payload.playbook": "Run a saved Playbook"
   ,"settings.steward.schedule.recovery.approval": "Review permissions in the pending list. Approving a Playbook does not grant future permissions."
+  ,"settings.steward.schedule.recovery.desktopStopped": "The stop key still held, so this run could not use the mouse and keyboard. Click \"Let it go on\" above the page, then run it again."
+  ,"settings.steward.schedule.recovery.personTookOver": "You took the mouse or keyboard, so Ruyi let go. Click \"Let it go on\" above the page, check how far it got, then decide whether to run it."
   ,"settings.steward.schedule.recovery.emptyReply": "The model returned no text. Open the thread and check which actions ran before retrying."
   ,"settings.steward.schedule.recovery.outputLimit": "The reply reached the output limit. Review the partial result, then narrow the task or split it into steps."
   ,"settings.steward.schedule.recovery.contextExceeded": "The input exceeded the context limit. Shorten the instructions or include less reference material."

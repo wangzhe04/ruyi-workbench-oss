@@ -489,6 +489,8 @@ const SCHEDULER_NOTICE_TEXT = Object.freeze({
   // 后者不能说成「要你批准」—— 那会让人直接点「立即运行」,把已经发出去的东西再发一遍。
   needs_you: (title, reason) => schedulerMayHaveExecuted(reason)
     ? `定时任务《${title}》已经执行了操作但没有正常收尾,操作可能已经生效;请先打开线程核对,再决定要不要重跑`
+    : reason === 'desktop_stopped' ? `定时任务《${title}》没能用鼠标和键盘:停止键还按着,点「让它继续」后再跑`
+    : reason === 'person_took_over' ? `定时任务《${title}》停手了:你动了鼠标或键盘,点「让它继续」后再跑`
     : `定时任务《${title}》要你批准之后才跑得下去`,
   failed: title => `定时任务《${title}》这次未完成，请打开运行记录核对原因`,
   unknown: title => `定时任务《${title}》上一次的结果不明(如意当时被关掉了),先核对一下`,

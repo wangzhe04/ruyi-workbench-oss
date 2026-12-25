@@ -919,6 +919,8 @@ export function createStewardSettingsDomain({
     if (/target_session_not_found/.test(error)) return 'settings.steward.schedule.recovery.targetMissing';
     if (/target_busy/.test(error)) return 'settings.steward.schedule.recovery.targetBusy';
     if (/permission_denied/.test(error)) return 'settings.steward.schedule.recovery.approval';
+    if (error === 'desktop_stopped') return 'settings.steward.schedule.recovery.desktopStopped';
+    if (error === 'person_took_over') return 'settings.steward.schedule.recovery.personTookOver';
     if (/interrupted/.test(error)) return 'settings.steward.schedule.recovery.unknown';
     return 'settings.steward.schedule.recovery.failedRun';
   }

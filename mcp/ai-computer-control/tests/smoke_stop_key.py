@@ -458,7 +458,6 @@ def test_two_processes():
     check(not downs(first.events()) and not downs(second._windows.events()), "both let go of what they hold")
     time.sleep(0.1)
     os.remove(os.path.join(home, "hands-stopped.json"))
-    second._since -= 4
     check(keyboard.press_key("a").get("ok") is True, "allowed again: the first goes on")
     with second.call("press_key"):
         second.key(0x41, 0, 0)
@@ -475,6 +474,139 @@ def test_two_processes():
     time.sleep(0.6)
     hands.AFTER_S = old
     check(not keys and second._watcher is None, "and in the end nobody holds it")
+
+
+def two_processes(used_before=False):
+    """Two processes of this server with one keyboard, one board and one data folder. `used_before`: the second one has used the
+    desktop earlier and is done with it (no watching thread any more)."""
+    keys, home = {}, tempfile.mkdtemp(prefix="acc_smoke_idle_")
+    first = fresh(FakeWindows(keyboard=keys), home)
+    second = Hands(FakeWindows(keyboard=keys), HANDS._board, home)
+    second._me = HANDS._me + 1
+    if used_before:
+        old, hands.AFTER_S = hands.AFTER_S, 0.2
+        press(second)
+        until = time.time() + 2
+        while second._watcher and time.time() < until:
+            time.sleep(0.02)
+        hands.AFTER_S = old
+    return first, second, home
+
+
+def press(who):
+    """What a tool does: a call around two events. True, or why it was refused."""
+    try:
+        with who.call("press_key"):
+            who.key(0x41, 0, 0)
+            who.key(0x41, 0, 2)
+        return True
+    except hands.Stopped as e:
+        return "refused: " + e.why
+
+
+def test_allowed_again_for_the_others():
+    print("after the person lets it go on, in a process that did not take the key")
+    note = lambda home: os.path.join(home, "hands-stopped.json")
+
+    first, second, home = two_processes(used_before=True)
+    check(second._watcher is None and press(HANDS) is True, "one process was done, the other one acts")
+    first.press(*STOP)
+    time.sleep(0.3)
+    time.sleep(2.2)            # the person takes a while
+    os.remove(note(home))
+    check(press(HANDS) is True, "allowed again: the one that was stopped goes on")
+    check(press(second) is True, "the one that was idle during the stop goes on at once")
+
+    first, second, home = two_processes(used_before=True)
+    press(HANDS)
+    first.press(*STOP)
+    time.sleep(0.3)
+    check(press(second) == "refused: key", "asked while the stop holds, the idle one is refused")
+    os.remove(note(home))
+    check(press(second) is True, "and goes on as soon as it is allowed")
+
+    first, second, home = two_processes()
+    press(HANDS)
+    press(second)
+    first.press(*STOP)
+    time.sleep(0.4)
+    os.remove(note(home))
+    check(press(HANDS) is True and press(second) is True, "both were acting and the person clicks at once: both go on")
+
+    first, second, home = two_processes()
+    press(HANDS)
+    first.press(*STOP)
+    time.sleep(0.1)
+    os.remove(note(home))
+    check(press(second) is True, "a process that starts after the click is not stopped")
+
+    first, second, home = two_processes(used_before=True)
+    press(HANDS)
+    with second.call("batch_actions"):      # queued: it began before the stop and has sent nothing yet
+        first.press(*STOP)
+        time.sleep(2.4)
+        os.remove(note(home))
+        check(press(second) == "refused: key", "what was queued before the stop stays dropped, also in an idle process")
+    check(press(second) is True, "and the next call goes on")
+
+
+def test_no_board():
+    print("the shared memory cannot be opened (another process with more rights made it)")
+    fake = fresh()
+    real = Board.__init__
+
+    def init(self, name="Local\\RuyiHands.v1"):
+        if name is not None:
+            raise PermissionError(13, "access denied")
+        real(self, name)
+
+    Board.__init__, HANDS._board = init, None
+    try:
+        out = [keyboard.press_key("a"), mouse.mouse_move(5, 5), keyboard.type_text("abc", use_clipboard=False)]
+        check(all(r.get("ok") is True for r in out) and fake.log, f"mouse and keyboard work: {[r.get('error') for r in out]}")
+        t = fake.press(*STOP)
+        time.sleep(0.15)
+        check(t is not None and keyboard.press_key("a").get("stopped_by_person") is True, "and the stop key too")
+    finally:
+        Board.__init__ = real
+
+
+def test_window_tools():
+    print("tools that move windows send no event, and still Ruyi has its hands on the desktop")
+    fake = fresh()
+    moved = []
+
+    class Gui:
+        def __getattr__(self, name):
+            if name == "GetWindowRect":
+                return lambda h: (0, 0, 10, 10)
+            if name in ("GetWindowText", "GetClassName"):
+                return lambda h: "x"
+            if name in ("MoveWindow", "SetWindowPos", "ShowWindow", "PostMessage", "SetForegroundWindow"):
+                return lambda *a: moved.append((time.perf_counter(), name))
+            return lambda *a: 0
+
+    old = window.win32gui, window._resolve
+    window.win32gui, window._resolve = Gui(), lambda t, h: (1, [(1, "x")])
+    try:
+        for tool, args in (("move_window", {"x": 1, "y": 1}), ("resize_window", {"width": 5, "height": 5}), ("minimize_window", {}),
+                           ("maximize_window", {}), ("close_window", {}), ("set_window_topmost", {"topmost": True})):
+            fake = fresh()
+            getattr(window, tool)(handle=1, **args)
+            check(STOP in fake.keyboard and fake.labels[-1:] != [], f"{tool}: the stop key and the label are there")
+        fake = fresh()
+        moved.clear()
+        done = {}
+        steps = [{"tool": "move_window", "args": {"x": i, "y": i, "handle": 1}} for i in range(20)]
+        thread = threading.Thread(target=lambda: done.update(out=asyncio.run(batch.batch_actions(steps, delay_ms=100))))
+        thread.start()
+        time.sleep(0.6)
+        t = fake.press(*STOP)
+        thread.join(5)
+        check(t is not None and done.get("out", {}).get("stopped_by_person") is True and len(moved) < 20
+              and all(row[0] <= t + LIMIT for row in moved), f"a batch of window moves stops ({len(moved)} of 20 done)")
+    finally:
+        window.win32gui, window._resolve = old
 
 
 def test_the_key():
@@ -616,7 +748,7 @@ def test_every_sender():
 
 
 for test in (test_same_calls, test_uiautomation, test_stop_in_the_middle, test_held, test_fingers, test_clipboard, test_until_allowed,
-             test_two_processes, test_the_key, test_takeover, test_every_sender):
+             test_two_processes, test_allowed_again_for_the_others, test_no_board, test_window_tools, test_the_key, test_takeover, test_every_sender):
     test()
 fresh()
 

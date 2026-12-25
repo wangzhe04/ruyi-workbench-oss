@@ -68,7 +68,8 @@ ACTS = frozenset({
     "maximize_window", "close_window", "set_window_topmost", "launch_application", "set_clipboard", "set_clipboard_image",
 })
 # These act without sending an event of their own, so the hands go on before they start; for the others the first event does it.
-_HANDS_FIRST = frozenset({"ui_invoke", "focus_window"})
+_HANDS_FIRST = frozenset({"ui_invoke", "focus_window", "resize_window", "move_window", "minimize_window", "maximize_window",
+                          "close_window", "set_window_topmost"})
 # Tools that a stop ends early although they send nothing themselves.
 _APART = frozenset({"launch_application", "set_clipboard", "set_clipboard_image"})      # act, but neither with the mouse nor with keys
 _LASTING = frozenset({"batch_actions", "macro_run", "wait", "wait_for_pixel", "wait_for_image", "wait_for_window", "wait_for_window_idle",
@@ -104,8 +105,9 @@ _CALL: contextvars.ContextVar = contextvars.ContextVar("ruyi_hands_call", defaul
 
 
 class Board:
-    """Bytes shared by all processes of this server in one Windows session: how often the stop key was pressed, and which
-    process holds which key at the moment. The memory disappears with the last process, a dead holder by its old beat."""
+    """Bytes shared by all processes of this server in one Windows session: how often the stop key was pressed, when, up to which
+    press the file has been written, and which process holds which key at the moment. The memory disappears with the last process,
+    a dead holder by its old beat. name None: of this process alone."""
 
     def __init__(self, name="Local\\RuyiHands.v1"):
         import mmap
@@ -122,7 +124,21 @@ class Board:
     def stops(self):
         return self._get("<I", 0)
 
+    @property
+    def stopped_at(self):
+        return self._get("<d", 24)
+
+    @property
+    def filed(self):
+        """The press for which hands-stopped.json was written last."""
+        return self._get("<I", 32)
+
+    @filed.setter
+    def filed(self, stops):
+        self._put("<I", 32, stops)
+
     def stopped(self):
+        self._put("<d", 24, time.time())      # before the count: who sees the new count sees its time
         self._put("<I", 0, (self.stops + 1) & 0xFFFFFFFF)
         return self.stops
 
@@ -184,7 +200,11 @@ class Hands:
     @property
     def board(self):
         if self._board is None:
-            self._board = Board()
+            try:
+                self._board = Board()
+            except OSError as e:   # made by a process with more rights: the file still carries a stop from one process to the others
+                print(f"[ai-computer-control] the stop is not shared with the other processes at once: {e}", file=sys.stderr)
+                self._board = Board(None)
         return self._board
 
     def _path(self, name):
@@ -255,6 +275,8 @@ class Hands:
                 json.dump(row, f)
             os.replace(f.name, path)
             self._filed = True
+            if row["why"] == "key":
+                self.board.filed = self._seen      # from now on, a file that is gone means: the person has allowed it
         except OSError as e:   # then it stays stopped until this process ends
             print(f"[ai-computer-control] could not note the stop: {e}", file=sys.stderr)
 
@@ -269,6 +291,7 @@ class Hands:
     def _look(self):
         """What the file says now. Kept by the workbench: until it is deleted. Otherwise as long as its writer lives."""
         self._looked = time.monotonic()
+        stops, filed = self.board.stops, self.board.filed      # before the file: what was filed by now is in it, or has been allowed
         row = self._read("hands-stopped.json")
         if row and not row.get("kept") and row.get("pid") and self._created(row["pid"]) != row.get("created"):
             try:
@@ -277,10 +300,12 @@ class Hands:
                 pass
             row = None
         if row is not None:
+            if row.get("why") != "person":
+                self._seen = stops      # this press is known: the board does not bring it a second time, after the person allowed it
             if self.let_go("person" if row.get("why") == "person" else "key", elsewhere=True):
                 self._untold = False
             self._filed = not self._untold
-        elif self._stopped and (self._filed or self._elsewhere and self._looked - self._since > 3):
+        elif self._stopped and (self._filed or self._elsewhere and (filed == self._seen or self._looked - self._since > 3)):
             self._stopped, self._filed = None, False
 
     def _follow(self):
@@ -289,7 +314,12 @@ class Hands:
             self._seen = now
         elif now != self._seen:
             self._seen = now
-            self.let_go("key", elsewhere=True)
+            # A process that was idle learns of a press only now, perhaps long after the person has allowed everything again: the
+            # file was written, or had its time to be, and is gone. A call that was already waiting at the press is stopped all the same.
+            call, at = _CALL.get(), self.board.stopped_at
+            over = (self.board.filed == now or time.time() - at > 2) and not (call and call["at"] <= at)
+            if not (over and not os.path.exists(self._path("hands-stopped.json"))):
+                self.let_go("key", elsewhere=True)
 
     def check(self):
         if self._stopped:
@@ -537,7 +567,7 @@ class Hands:
         if name not in ACTS and name not in _LASTING:
             yield None
             return
-        call = _CALL.get() or {"stops": self.stops}
+        call = _CALL.get() or {"stops": self.stops, "at": time.time()}
         token = _CALL.set(call)
         lasting = 0 if name == "launch_application" else 1      # it may wait for a console program for minutes
         self._busy += lasting

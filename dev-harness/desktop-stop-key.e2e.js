@@ -8,6 +8,8 @@ require('./lib/self-isolate-home.js');
 //   C  until the person allows it nothing acts, in no thread and by no other tool; looking still works; it survives a restart of the server
 //   D  only the token lifts it; then it works again
 //   E  the person takes the mouse (off as shipped): the turn goes on, the model hears it, the desktop stays off limits until the person allows it
+//   F  a stop is noticed without any call that the workbench recognised; a helper on Claude Code is stopped; a scheduled task that was
+//      refused the desktop waits for the person and does not count as done
 const fs = require('fs'), path = require('path'), cp = require('child_process');
 const { createRunner } = require('./lib/harness');
 const { fixtureChildEnv } = require('./lib/fixture-home');
@@ -38,6 +40,7 @@ const textOf = content => (typeof content === 'string' ? content : (content || [
     KEYS: () => toolCallFrames('keyboard_send_keys', { keys: 'a' }, 'c1'),
     FILES: () => toolCallFrames(DESK + 'batch_actions', { actions: [{ tool: 'read_file', args: { path: 'x' } }] }, 'c1'),
     CREW: () => toolCallFrames('orchestrate_agents', { task: 'HELPERDRAG', agentKey: 'hand', toolTier: 'exec', background: true }, 'c1'),
+    CLCREW: () => toolCallFrames('orchestrate_agents', { task: 'CLHELPER click', agentKey: 'hand', engine: 'claude', toolTier: 'exec', background: true }, 'c1'),
     HELPERDRAG: () => toolCallFrames(DESK + 'mouse_drag', { duration: 30 }, 'c1'),
   };
   const fake = await startFakeProvider({ handler(req) {
@@ -187,6 +190,40 @@ setTimeout(() => process.exit(0), 60000);`);
     ok(state?.why === 'person' && readJson(stopFile)?.kept === true, 'E4 the page knows that it was the hand of the person');
     const n6 = calls().length; await turn(ids.drag, 'DO-CLICK after the person came').end;
     ok(calls().filter(c => c.tool).length === calls().slice(0, n6).filter(c => c.tool).length && /用户自己动了鼠标或键盘/.test(toolText('after the person came')), 'E5 nothing is taken back by itself');
+
+    // ── F
+    stream.abort(); await stopServer(); fs.rmSync(stopFile, { force: true }); await start();
+    const component = cp.spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', windowsHide: true });
+    const note = () => fs.writeFileSync(stopFile, JSON.stringify({ why: 'key', key: 'Ctrl+Alt+Esc', at: Date.now() / 1000, pid: component.pid, created: 1 }));
+    try {
+      note();   // by a component whose calls the workbench never saw
+      ok(await until(() => readJson(stopFile)?.kept === true, 'kept', 4000).catch(() => false), 'F1 a stop is noticed and kept although the workbench recognised no desktop call');
+      await request('POST', '/api/desktop-hands/resume', {});
+      await request('POST', '/api/config', { desktopPauseOnPerson: false });
+      const boss = await thread('claude helper');
+      await turn(boss, 'DO-CLCREW').end;
+      const helper = async () => (await request('GET', `/api/agent-runs?sessionId=${boss}&view=digest`)).json?.runs?.[0];
+      await until(helper, 'the helper on Claude Code');
+      await sleep(3000);
+      note();
+      const after = await until(async () => { const r = await helper(); return r.status !== 'running' && r; }, 'the end of the helper', 10000).catch(() => null);
+      ok(after?.status === 'stopped', `F2 a helper on Claude Code is stopped by the key (${after?.status})`);
+    } finally { component.kill(); }
+
+    const byClock = async text => {
+      const task = await request('POST', '/api/scheduler/tasks', { title: text, schedule: { kind: 'daily', at: '03:00' }, payload: { kind: 'prompt', text }, autonomy: { permissionMode: 'auto' } });
+      return { id: task.json.task.id, run: request('POST', `/api/scheduler/tasks/${task.json.task.id}/run-now`, {}) };
+    };
+    const recorded = async id => (await request('GET', `/api/scheduler/tasks/${id}/runs?limit=1`)).json.runs[0];
+    const n7 = calls().length, held = await byClock('DO-DRAG while the stop holds'), heldOut = await held.run, heldRow = await recorded(held.id);
+    ok(calls().length === n7 && heldOut.json.outcome === 'needs_you' && heldRow.error === 'desktop_stopped', `F3 a scheduled task that an old stop refuses waits for the person (${heldOut.json.outcome}, ${heldRow.error})`);
+    await request('POST', '/api/desktop-hands/resume', {});
+    await request('POST', '/api/config', { desktopPauseOnPerson: true });
+    const n8 = calls().length, taken = await byClock('DO-DRAG and the person comes');
+    await until(() => calls().length === n8 + 1, 'the drag of the schedule');
+    await sleep(100); fs.writeFileSync(path.join(ACC, 'press'), 'person');
+    const takenOut = await taken.run, takenRow = await recorded(taken.id);
+    ok(takenOut.json.outcome === 'needs_you' && takenRow.error === 'person_took_over', `F4 the same when the person took over (${takenOut.json.outcome}, ${takenRow.error})`);
   } catch (error) { ok(false, 'the test ran to its end: ' + (error?.stack || error)); for (const row of turns) console.log('  ' + row.message, JSON.stringify(row.events.filter(e => e.type !== 'session')).slice(-400)); }
   finally {
     stream.abort();

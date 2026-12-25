@@ -80692,7 +80692,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
                 count: Number(evt.type === 'loop_recovery' ? evt.attempt : evt.count) || 0,
               });
             }
-            if (evt && evt.type === 'subagent' && evt.state === 'start' && !node.modelStartedAt) node.modelStartedAt = nowIso();
+            if (evt && evt.type === 'subagent' && evt.state === 'start' && !node.modelStartedAt) node.modelStartedAt = nowIso(); DesktopHandsHooks.turnEvent?.(parentSession, evt, runId);   // 13bw: a helper on a command-line engine uses the desktop itself
             try { onEvent(evt?.type === 'subagent' ? { ...evt, runId } : evt); } finally { if (evt && evt.type === 'subagent_usage') accumulateRunUsage(run, evt); recordAgentNodeProgress(run, node, evt); recordNodeContinuation(node, evt, evt?.type === 'tool_use' && nodeToolOnlyLooks(evt.name)); throttledSaveRun(); }
           };
           // 同一个助手跑一趟;合并撞车时 place.finish 还会再叫它一次。
@@ -90616,7 +90616,7 @@ const TurnEnd = (() => {
   function recordOf(run, seq) {
     const { session, body, source, result, error, stopped, todosStartSig } = run;
     if (source === 'scheduler') {
-      const turn = { ok: !error, turnSeq: seq, result, stopped, error: error || undefined };
+      const turn = { ok: !error, turnSeq: seq, result, stopped, error: error || undefined, desktopRefused: run.owner?.desktopRefused };
       return typeof body.schedulerOutcome === 'function' ? body.schedulerOutcome(turn)
         : { seq, ok: !error && result?.ok === true, aborted: result ? turnResultStopped(result) : stopped, errorClass: String(result?.errorClass || error || ''), at: nowIso(), todosStartSig };
     }
@@ -110929,7 +110929,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   }
   let config = await readConfig(); // Surface credential failures before scanning session history.
   await OutboundNetworkHooks.apply(config);   // settings 「网络」, before anything goes out
-  void DesktopHandsHooks.apply?.(config);     // the chosen stop key, for the desktop components
+  void DesktopHandsHooks.apply?.(config); DesktopHandsHooks.serve?.();     // the chosen stop key, for the desktop components, and a stop of theirs
   await markInterruptedAgentRuns();
   await markInterruptedInterventions(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
   await resetOrphanedMissionDrivers().catch(() => 0); // hunt2-steward ⑤:重启后没有驱动器了,until-done 账本降成 supervised(见 resetOrphanedMissionDrivers 头注)
@@ -126245,6 +126245,7 @@ async function stewardSelfServeGate(plan, config) {
     const last = targetHead.stewardLastTurn;
     if (last && last.ok === true && Date.parse(last.at) >= Date.parse(plan.at)) return { silent: true };
     if (plan.errorClasses.includes('permission_denied')) return { allowed: false, reason: '是权限不够才失败的,重试只会再被拦下,只能提议' };
+    if (plan.errorClasses.some(one => one === 'desktop_stopped' || one === 'person_took_over')) return { allowed: false, reason: '是人让如意停手的,只有人能让它继续,只能提议' };
   }
   const stoppedWhich = stewardStoppedTarget(
     targetHead,
@@ -131505,6 +131506,8 @@ function schedulerTurnOutcome(result, options = {}) {
   else if (options.timedOut) { outcome = 'failed'; error = error || 'timeout'; }
   else if (!result || !turnOk) { outcome = 'failed'; error = error || (neverRan ? 'stopped' : String(inner?.errorClass || 'turn_failed')); }
   else if (options.permissionDenied > 0) { outcome = 'needs_you'; error = 'permission_denied'; }
+  // 13bw:停止键还按着、或人自己接过了鼠标,回合被挡在桌面外面。活没做成,要等人点「让它继续」——不是成功。可能已经执行过的仍按下面那一支说。
+  else if (options.desktopRefused && !(inner?.incompleteReason && inner.effectsApplied === true)) { outcome = 'needs_you'; error = options.desktopRefused; }
   // 已正常收到服务商响应，但没有完整答复(09 providerTurnIncompleteReason:空回复 / 截断 / 拦截 / 死循环护栏 / 工具调用上限)。
   // 任务记录和会话收尾共用此判据，不能静默报成功。此前已经成功执行过有副作用的操作(09 result.effectsApplied)时不是
   // 「什么都没做成」:记 needs_you —— 不计入连败熔断(收尾段只给 failed 记连败),错误码(06j SCHEDULER_MAY_HAVE_EXECUTED
@@ -131748,7 +131751,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         }
       };
       let timedOut = false;        // 真的因超时叫停了一个【活回合】
-      let queueTimedOut = false;   // 回合在 13n 仲裁器里排队排过了超时、还没起跑就被撤出队列
+      let queueTimedOut = false, desktopRefused = '';   // 回合在 13n 仲裁器里排队排过了超时、还没起跑就被撤出队列;回合被挡在桌面外面的原因(13bw)
       // 127 波 2-ter 登记的已知债(C18 code-review finding)的前一半早已修:回合在仲裁器里等锁/等并发位、
       // 或本身跑得慢时,下面这个 await 一直挂着只挡【这一条任务自己】—— 不再借道 schedulerRuntime.ticking
       // 把整个调度器一起拖住(见 schedulerDispatchFire / schedulerTick 头注:tick 不再 await 单条任务的
@@ -131798,11 +131801,11 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           ...(authority ? { executionAuthority: authority } : {}),
           source: 'scheduler',
           schedulerOutcome: turn => {
-            executionFinished = true;
+            executionFinished = true; desktopRefused = turn.desktopRefused || '';
             if (timer) { clearTimeout(timer); timer = null; }
             if (queueTimedOut) return null;
             return { ...schedulerTurnOutcome(turn, {
-              timedOut, permissionDenied, quiet: task.payload.kind === 'playbook' && !meaningfulChange,
+              timedOut, permissionDenied, desktopRefused, quiet: task.payload.kind === 'playbook' && !meaningfulChange,
             }).patch, scheduler: { taskId: task.id, runId, occurrenceKey: occKey, state: 'settled' } };
           },
           requestMeta: { taskId: task.id, runId, occurrenceKey: occKey, ...(task.payload.kind === 'playbook' ? { playbookRevision: task.payload.revision } : {}) },
@@ -131824,7 +131827,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       }
       // 成败口径与 10 写成败账同源:取【内层】 result.result.ok ——
       // 外层 ok 只表示「这次调用完成了」,一条 HTTP 500 的回合外层仍然是 ok:true(116-4 实测)。
-      ({ outcome, error } = schedulerTurnOutcome(result, { error, timedOut, queueTimedOut, permissionDenied }));
+      ({ outcome, error } = schedulerTurnOutcome(result, { error, timedOut, queueTimedOut, permissionDenied, desktopRefused }));
       if (targetBusy || queueTimedOut) {
         // 8a:按「这一次不跑」记 skipped(与撞上限同一个结果值,原因 target_busy),不计连败;日程推进到【下一个】
         // 时点(收尾段对非 manual 一律如此)—— 不选「下一拍重试」:用户在那条线程里一聊半小时,每 30 秒一拍的
@@ -132854,6 +132857,8 @@ const SCHEDULER_NOTICE_TEXT = Object.freeze({
   // 后者不能说成「要你批准」—— 那会让人直接点「立即运行」,把已经发出去的东西再发一遍。
   needs_you: (title, reason) => schedulerMayHaveExecuted(reason)
     ? `定时任务《${title}》已经执行了操作但没有正常收尾,操作可能已经生效;请先打开线程核对,再决定要不要重跑`
+    : reason === 'desktop_stopped' ? `定时任务《${title}》没能用鼠标和键盘:停止键还按着,点「让它继续」后再跑`
+    : reason === 'person_took_over' ? `定时任务《${title}》停手了:你动了鼠标或键盘,点「让它继续」后再跑`
     : `定时任务《${title}》要你批准之后才跑得下去`,
   failed: title => `定时任务《${title}》这次未完成，请打开运行记录核对原因`,
   unknown: title => `定时任务《${title}》上一次的结果不明(如意当时被关掉了),先核对一下`,
@@ -134413,7 +134418,9 @@ Object.assign(ProviderCheckHooks, { handleApiRoutes: ProviderCheck.handleApiRout
 //   hands.json           what the person chose in the settings: { stop_key, pause_on_person, lang }.
 //
 // When the key was pressed, every turn and every helper that used the desktop is stopped as with the Stop button. Which ones: `around` notes
-// it for each call that Ruyi makes, `turnEvent` for the calls of a command-line engine. A turn that never touched the desktop goes on.
+// it for each call that Ruyi makes, `turnEvent` for the calls of a command-line engine and of a helper. A turn that never touched the desktop
+// goes on. The file is looked at all the same, once a second while the server runs: a stop holds also when no call was recognised.
+// A turn that was refused the desktop, or lost it, keeps that (`desktopRefused`): a scheduled task then waits for the person (13s).
 // why 'person' (a setting, off as shipped): the person took the mouse. The desktop is off limits in the same way, but no turn is ended: the model
 // hears it as the answer of its tool.
 // Nobody calls this file by name: it binds what it offers to DesktopHandsHooks, and so stays outside the ring of modules.
@@ -134423,7 +134430,10 @@ const DesktopHands = (() => {
     || (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'ai-computer-control', 'data') : path.join(os.homedir(), '.ai-computer-control'));
   const stopFile = () => path.join(folder(), 'hands-stopped.json'), choiceFile = () => path.join(folder(), 'hands.json');
   const read = file => { try { return Object(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (error) { return error.code === 'ENOENT' ? null : {}; } };
-  let stopped = null, timer = null, until = 0, keeping = Promise.resolve();
+  // Names that only a server for the desktop has, for one that the person gave another name in the settings of a command-line engine.
+  const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ocr_click', 'vision_click']);
+  const whyRefused = person => person ? 'person_took_over' : 'desktop_stopped';
+  let stopped = null, timer = null, until = 0, heartbeat = null, keeping = Promise.resolve();
 
   // A stop that nobody kept ends with the program that wrote it; the component clears such a file away itself.
   function isOver(row) {
@@ -134469,6 +134479,14 @@ const DesktopHands = (() => {
     return status();
   }
 
+  // 13 at the start of the server: the slow look, whatever runs.
+  function serve() {
+    if (heartbeat) return;
+    heartbeat = setInterval(look, LOOK_STOPPED_MS);
+    heartbeat.unref?.();
+    look();
+  }
+
   // Looks at the file while something of ours has its hands on the desktop, and for as long after it as the key works.
   function watch() {
     until = Date.now() + AFTER_MS;
@@ -134493,13 +134511,12 @@ const DesktopHands = (() => {
     error: (stopped.why === 'person' ? '用户自己动了鼠标或键盘,如意先停手了。' : '用户按了停止键,如意已经放开鼠标和键盘。') + '用户点「让它继续」之前不能再动桌面:不要重试,也不要改用命令或别的工具去点、去输入。用一句话告诉用户已经停下,停下之前做到了哪里。' };
   // The call of a turn or of a helper that is about to act on the desktop. Returns the refusal while the person has not allowed it again.
   function begin(sessionId, runId) {
-    const no = refusal();
-    if (no) return no;
-    const who = activeAgentRuns.get(runId) || turnSettlers.get(sessionId);
+    const no = refusal(), who = activeAgentRuns.get(runId) || turnSettlers.get(sessionId);
+    // A helper that the turn waits for works for the turn: both stop, and both hear a refusal.
+    const turn = who?.run?.background === true ? null : turnSettlers.get(sessionId);
+    if (no) { if (turn) turn.desktopRefused = whyRefused(no.person_took_over); return no; }
     if (who) who.usedDesktop = true;
-    // A helper that the turn waits for works for the turn: both stop.
-    const turn = turnSettlers.get(sessionId);
-    if (turn && who?.run && who.run.background !== true) turn.usedDesktop = true;
+    if (turn) turn.usedDesktop = true;
     watch();
     return null;
   }
@@ -134510,16 +134527,31 @@ const DesktopHands = (() => {
     const no = begin(ctx?.session?.id || ctx?.sessionId, ctx?.runId);
     if (no) return no;
     const answer = await work();
-    if (answer?.stopped_by_person) look();   // sooner than the next look at the file
+    if (answer?.stopped_by_person) { look(); lost(ctx?.session?.id || ctx?.sessionId, ctx?.runId, answer.person_took_over); }   // sooner than the next look at the file
     if (answer?.stop_key) tell({ otherKey: { key: String(answer.stop_key.key || '').slice(0, 40), insteadOf: String(answer.stop_key.instead_of || '').slice(0, 40) } });   // another program owns the chosen key
     return answer;
   }
-  // 10 runSessionTurn, each event: Claude Code and Kimi Code call the component themselves.
-  function turnEvent(session, event) {
-    if (event?.type !== 'tool_use') return;
+  const lost = (sessionId, runId, person) => { const turn = activeAgentRuns.get(runId)?.run?.background === true ? null : turnSettlers.get(sessionId); if (turn) turn.desktopRefused = whyRefused(person); };
+  // 10 runSessionTurn, each event of a turn: Claude Code and Kimi Code call the component themselves. 09, each event of a helper, with its
+  // runId; what a helper in the background says passes the turn that started it too, and is not the turn's own.
+  // Kimi Code may give the name and the arguments only in the update.
+  const calls = new WeakMap();   // turn or helper -> the ids of its calls of the component, to read their answers
+  function turnEvent(session, event, runId) {
+    const type = event?.type;
+    if (type !== 'tool_use' && type !== 'tool_use_update' && type !== 'tool_result' || !runId && event.background && event.subagentId) return;
+    const who = activeAgentRuns.get(runId) || turnSettlers.get(session.id);
+    if (type === 'tool_result') {
+      if (!calls.get(who)?.has(event.id)) return;
+      const said = JSON.stringify(event.content) || '';
+      if (said.includes('stopped_by_person')) lost(session.id, runId, said.includes('person_took_over'));
+      return;
+    }
     const name = String(event.nativeName || event.name || '');
-    if (!name.startsWith('mcp__') || stopped || !isDesktopComponentTool(name, lastGoodConfig) || !acts(name.slice(name.lastIndexOf('__') + 2), event.input)) return;
-    begin(session.id);
+    if (!name.startsWith('mcp__')) return;
+    const tool = name.slice(name.lastIndexOf('__') + 2);
+    if (!(isDesktopComponentTool(name, lastGoodConfig) || UNMISTAKABLE.has(tool)) || !acts(tool, event.input)) return;
+    if (who && event.id) calls.set(who, (calls.get(who) || new Set()).add(event.id));
+    begin(session.id, runId);
   }
 
   // The choice in the settings, for all components on this computer. Without the component nothing is written.
@@ -134542,7 +134574,7 @@ const DesktopHands = (() => {
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, turnEvent, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, turnEvent, serve, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();
 
 PrivacyRecipientHooks.isPrivateExecution = () => PrivacyGateway.isExecutingOriginal();

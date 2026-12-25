@@ -9,7 +9,9 @@
 //   hands.json           what the person chose in the settings: { stop_key, pause_on_person, lang }.
 //
 // When the key was pressed, every turn and every helper that used the desktop is stopped as with the Stop button. Which ones: `around` notes
-// it for each call that Ruyi makes, `turnEvent` for the calls of a command-line engine. A turn that never touched the desktop goes on.
+// it for each call that Ruyi makes, `turnEvent` for the calls of a command-line engine and of a helper. A turn that never touched the desktop
+// goes on. The file is looked at all the same, once a second while the server runs: a stop holds also when no call was recognised.
+// A turn that was refused the desktop, or lost it, keeps that (`desktopRefused`): a scheduled task then waits for the person (13s).
 // why 'person' (a setting, off as shipped): the person took the mouse. The desktop is off limits in the same way, but no turn is ended: the model
 // hears it as the answer of its tool.
 // Nobody calls this file by name: it binds what it offers to DesktopHandsHooks, and so stays outside the ring of modules.
@@ -19,7 +21,10 @@ const DesktopHands = (() => {
     || (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'ai-computer-control', 'data') : path.join(os.homedir(), '.ai-computer-control'));
   const stopFile = () => path.join(folder(), 'hands-stopped.json'), choiceFile = () => path.join(folder(), 'hands.json');
   const read = file => { try { return Object(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (error) { return error.code === 'ENOENT' ? null : {}; } };
-  let stopped = null, timer = null, until = 0, keeping = Promise.resolve();
+  // Names that only a server for the desktop has, for one that the person gave another name in the settings of a command-line engine.
+  const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ocr_click', 'vision_click']);
+  const whyRefused = person => person ? 'person_took_over' : 'desktop_stopped';
+  let stopped = null, timer = null, until = 0, heartbeat = null, keeping = Promise.resolve();
 
   // A stop that nobody kept ends with the program that wrote it; the component clears such a file away itself.
   function isOver(row) {
@@ -65,6 +70,14 @@ const DesktopHands = (() => {
     return status();
   }
 
+  // 13 at the start of the server: the slow look, whatever runs.
+  function serve() {
+    if (heartbeat) return;
+    heartbeat = setInterval(look, LOOK_STOPPED_MS);
+    heartbeat.unref?.();
+    look();
+  }
+
   // Looks at the file while something of ours has its hands on the desktop, and for as long after it as the key works.
   function watch() {
     until = Date.now() + AFTER_MS;
@@ -89,13 +102,12 @@ const DesktopHands = (() => {
     error: (stopped.why === 'person' ? '用户自己动了鼠标或键盘,如意先停手了。' : '用户按了停止键,如意已经放开鼠标和键盘。') + '用户点「让它继续」之前不能再动桌面:不要重试,也不要改用命令或别的工具去点、去输入。用一句话告诉用户已经停下,停下之前做到了哪里。' };
   // The call of a turn or of a helper that is about to act on the desktop. Returns the refusal while the person has not allowed it again.
   function begin(sessionId, runId) {
-    const no = refusal();
-    if (no) return no;
-    const who = activeAgentRuns.get(runId) || turnSettlers.get(sessionId);
+    const no = refusal(), who = activeAgentRuns.get(runId) || turnSettlers.get(sessionId);
+    // A helper that the turn waits for works for the turn: both stop, and both hear a refusal.
+    const turn = who?.run?.background === true ? null : turnSettlers.get(sessionId);
+    if (no) { if (turn) turn.desktopRefused = whyRefused(no.person_took_over); return no; }
     if (who) who.usedDesktop = true;
-    // A helper that the turn waits for works for the turn: both stop.
-    const turn = turnSettlers.get(sessionId);
-    if (turn && who?.run && who.run.background !== true) turn.usedDesktop = true;
+    if (turn) turn.usedDesktop = true;
     watch();
     return null;
   }
@@ -106,16 +118,31 @@ const DesktopHands = (() => {
     const no = begin(ctx?.session?.id || ctx?.sessionId, ctx?.runId);
     if (no) return no;
     const answer = await work();
-    if (answer?.stopped_by_person) look();   // sooner than the next look at the file
+    if (answer?.stopped_by_person) { look(); lost(ctx?.session?.id || ctx?.sessionId, ctx?.runId, answer.person_took_over); }   // sooner than the next look at the file
     if (answer?.stop_key) tell({ otherKey: { key: String(answer.stop_key.key || '').slice(0, 40), insteadOf: String(answer.stop_key.instead_of || '').slice(0, 40) } });   // another program owns the chosen key
     return answer;
   }
-  // 10 runSessionTurn, each event: Claude Code and Kimi Code call the component themselves.
-  function turnEvent(session, event) {
-    if (event?.type !== 'tool_use') return;
+  const lost = (sessionId, runId, person) => { const turn = activeAgentRuns.get(runId)?.run?.background === true ? null : turnSettlers.get(sessionId); if (turn) turn.desktopRefused = whyRefused(person); };
+  // 10 runSessionTurn, each event of a turn: Claude Code and Kimi Code call the component themselves. 09, each event of a helper, with its
+  // runId; what a helper in the background says passes the turn that started it too, and is not the turn's own.
+  // Kimi Code may give the name and the arguments only in the update.
+  const calls = new WeakMap();   // turn or helper -> the ids of its calls of the component, to read their answers
+  function turnEvent(session, event, runId) {
+    const type = event?.type;
+    if (type !== 'tool_use' && type !== 'tool_use_update' && type !== 'tool_result' || !runId && event.background && event.subagentId) return;
+    const who = activeAgentRuns.get(runId) || turnSettlers.get(session.id);
+    if (type === 'tool_result') {
+      if (!calls.get(who)?.has(event.id)) return;
+      const said = JSON.stringify(event.content) || '';
+      if (said.includes('stopped_by_person')) lost(session.id, runId, said.includes('person_took_over'));
+      return;
+    }
     const name = String(event.nativeName || event.name || '');
-    if (!name.startsWith('mcp__') || stopped || !isDesktopComponentTool(name, lastGoodConfig) || !acts(name.slice(name.lastIndexOf('__') + 2), event.input)) return;
-    begin(session.id);
+    if (!name.startsWith('mcp__')) return;
+    const tool = name.slice(name.lastIndexOf('__') + 2);
+    if (!(isDesktopComponentTool(name, lastGoodConfig) || UNMISTAKABLE.has(tool)) || !acts(tool, event.input)) return;
+    if (who && event.id) calls.set(who, (calls.get(who) || new Set()).add(event.id));
+    begin(session.id, runId);
   }
 
   // The choice in the settings, for all components on this computer. Without the component nothing is written.
@@ -138,5 +165,5 @@ const DesktopHands = (() => {
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, turnEvent, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, turnEvent, serve, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();
