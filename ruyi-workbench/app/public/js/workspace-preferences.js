@@ -17,8 +17,7 @@ export function createWorkspacePreferencesDomain({
   newSession = async () => {},
   patchSession = async () => {},
   loadFileTree = async () => {},
-  popover = () => null,
-  folderShown = () => {},   // the line about whose notes this folder uses (memory-folder-line.js)
+  popover = () => null, folderShown = () => {},   // the second: the line about whose notes this folder uses (memory-folder-line.js)
 } = {}) {
 function effectiveTheme(pref) {
   return pref === 'system'
@@ -121,8 +120,7 @@ function renderWorkspacePicker() {
   if (nameEl) nameEl.textContent = short;         // textContent → XSS-safe (paths are attacker-influenced)
   btn.title = full || t('workspace.select');
   // v2.7.2: 文件面板常用工作区 chips 与顶栏选择器同步刷新(boot/会话切换/工作区变更均经此)。
-  renderWorkspaceFavChips();
-  void folderShown();
+  renderWorkspaceFavChips(); void folderShown();
 }
 // 代码走查 C14:同一个文件夹带不带结尾的「\」、用「\」还是「/」都是同一个(Windows 不分大小写)。修前只比小写,
 // 粘贴一个带结尾斜杠的路径就多出一条重复的常用文件夹。存的时候去掉结尾分隔符(盘符根 C:\ 与 / 保留)。
