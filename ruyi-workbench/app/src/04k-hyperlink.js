@@ -1446,6 +1446,25 @@ Object.assign(RuyiHyperLink, (() => {
       return !!dir && (await studioOf(module,null).records(dir,jobId)).some(delivered);
     } catch { return false; }
   }
+  // The source of a file_copy: one file that an installed component delivered to this project. The record has to name this
+  // very file, and it still has to be what was delivered. Returns its digest, for a second look at the copy; '' for all else.
+  async function deliveredFile(real, ctx, config) {
+    try {
+      if (!enabled(config)) return '';
+      const open=access(config,ctx);
+      for (const {module,studio,entry} of open.rows.values()) {
+        const root=entry && studio?.root && await fsp.realpath(studio.root).catch(()=>'');
+        const name=root ? path.relative(root,real).split(path.sep).join('/') : '', id=name.split('/')[1];
+        if (!name || name.startsWith('..') || path.isAbsolute(name) || !module.path(name) || !module.jobId(id)) continue;
+        for (const row of await studio.records(await project(ctx),id)) for (const a of delivered(row) && open.visible(row) && row.artifacts || []) {
+          if (a.path!==name || !digestPattern.test(a.sha256)) continue;
+          const at=await HyperLinkFiles.inStudio(root,name);
+          if (at && at.st.size===a.bytes && (await HyperLinkFiles.digest(at.file,ctx?.signal)).sha256===a.sha256) return a.sha256;
+        }
+      }
+    } catch { /* nothing that this project was given */ }
+    return '';
+  }
   // The records of a project folder that was renamed or moved, for a thread that still names it. Never made new.
   function formerProject(ctx) {
     const home=path.resolve(ctx.projectDir||ctx.workingDir||ctx.session.cwd);
@@ -1503,5 +1522,5 @@ Object.assign(RuyiHyperLink, (() => {
     return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
   return { contract: RuyiHyperLinkModules.contract, call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
-    paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
+    paidTool, programs, leases, declaration, takesPart, made, deliveredFile, digestOf:async file=>(await HyperLinkFiles.digest(file)).sha256, jobId:general.jobId };
 })());

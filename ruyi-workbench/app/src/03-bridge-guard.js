@@ -1448,6 +1448,15 @@ async function guardFileToolPath(rawPath, ctx, opts) {
     }
   } else realRoots.push(...await Promise.all(roots.map(r => realpathForContainment(r))));
   if (pathWithinAnyRoot(real, realRoots)) return { ok: true, absPath: real };
+  // 只有 file_copy 的来源这样问(opts.delivered):已装组件交付给这个项目的那一个文件,记录里写着它的大小和摘要。
+  // 只许复制出来:直接读、列、搜,组件文件夹里的别的文件,任何写入,都照下面拒。
+  if (!write && opts?.delivered) {
+    const sha256 = await RuyiHyperLink.deliveredFile?.(real, ctx, config);
+    if (sha256) {
+      logEvent({ kind: 'workspace_boundary', tool, op: 'read', decision: 'allow-delivered', pathLen: abs.length });
+      return { ok: true, absPath: real, sha256 };
+    }
+  }
   if (write) {
     logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny', pathLen: abs.length });
     return { ok: false, code: 'not-allowed', error: OUTSIDE_WORKSPACE_WRITE_ERROR };
