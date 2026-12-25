@@ -27383,17 +27383,17 @@ const QuestionForm = (() => {
 
   // A field with parts of its own (an object, a list of objects) cannot be drawn: whatever is typed for it would be sent as a text.
   // A pointer that is still there (inPlace) says nothing about what it stands for: it counts as a part.
-  const parts = one => plain(one) && (one.$ref != null || one.const === undefined && (['object', 'array'].includes([].concat(one.type ?? []).find(type => type !== 'null')) || plain(one.properties)));
-  const withParts = one => [one.anyOf, one.oneOf, one.allOf].some(list => [].concat(list || []).some(parts));
+  const nested = one => plain(one) && (one.$ref != null || one.const === undefined && (['object', 'array'].includes([].concat(one.type ?? []).find(type => type !== 'null')) || plain(one.properties)));
+  const withParts = one => [one.anyOf, one.oneOf, one.allOf].some(list => [].concat(list || []).some(nested));
   function drawable(schema) {
     const type = [].concat(schema.type ?? []).find(one => one !== 'null');
     if (schema.$ref != null || plain(schema.properties) || withParts(schema)) return false;
     if (type !== undefined && !['string', 'number', 'integer', 'boolean', 'array'].includes(type)) return false;
     if (type !== 'array' || schema.items === undefined) return true;
     const items = schema.items, kind = [].concat(items?.type ?? []).find(one => one !== 'null'), choices = choicesOf(schema);
-    if (!plain(items) || plain(items.properties) || items.$ref != null || [].concat(items.allOf || []).some(parts)) return false;
+    if (!plain(items) || plain(items.properties) || items.$ref != null || [].concat(items.allOf || []).some(nested)) return false;
     const titled = items.anyOf || items.oneOf;   // each of these has to name its value; a plain list may offer an empty text
-    if (choices.length) return !titled || [].concat(titled).every(one => one?.const != null && !parts(one));
+    if (choices.length) return !titled || [].concat(titled).every(one => one?.const != null && !nested(one));
     return !titled && [undefined, 'string', 'number', 'integer'].includes(kind);
   }
   // Generated forms keep a list of words once and point to it: {"$ref": "#/$defs/Colour"}, alone or as the only part beside
