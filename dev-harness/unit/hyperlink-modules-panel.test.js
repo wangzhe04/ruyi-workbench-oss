@@ -21,7 +21,7 @@ function closure(start) {
 const own = set => [...set].map(f => path.posix.basename(f)).filter(f => /^(hyperlink|motion-stage)/.test(f)).sort();
 // Shared by every module. Nothing here may know a motion.
 const core = ['hyperlink-alignment.js', 'hyperlink-anchor-model.js', 'hyperlink-anchors.js', 'hyperlink-cards.js', 'hyperlink-controls.js', 'hyperlink-core.js', 'hyperlink-files.js',
-  'hyperlink-home.js', 'hyperlink-open.js', 'hyperlink-orchestration.js', 'hyperlink-project.js', 'hyperlink-timeline.js', 'hyperlink-transfer.js'];
+  'hyperlink-findings.js', 'hyperlink-home.js', 'hyperlink-open.js', 'hyperlink-orchestration.js', 'hyperlink-project.js', 'hyperlink-timeline.js', 'hyperlink-transfer.js'];
 
 test('the home page loads the opener only, no panel and no 3D player', () => {
   assert.deepEqual(own(closure('app.js')), ['hyperlink-open.js']);

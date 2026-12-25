@@ -29025,9 +29025,10 @@ function mcpReadAnswer(client, res, { id, stateless }, done) {
 // passes the same checks before it is sent, and the time the user needs does not count against the limit of the tool.
 // options.ask(requests, note) exists only where a person is at hand (09); without it a server is not offered to ask.
 // options.stopped(): the turn has ended; a call that cannot be interrupted goes on without it, but is not sent again.
+// options.meta: what the workbench itself says about the call, sent as params._meta. No model writes it or reads it.
 const MCP_ROUNDS_MAX = 5;
 async function mcpCallTool(client, name, args, limit, options) {
-  const first = { name, arguments: args || {} }, notes = new Set();
+  const first = { name, arguments: args || {}, ...(options.meta ? { _meta: options.meta } : {}) }, notes = new Set();
   const failed = (code, error) => ({ ok: false, code, error, ...(notes.size ? { note: [...notes].join(' ') } : {}) });
   const stopped = () => ({ ...failed('mcp.stopped', 'The turn was stopped while the tool waited for the user. Nothing more was sent to it.'), steerInterrupted: true });
   let params = first, result;
@@ -38144,10 +38145,135 @@ const HyperLinkIndex=(()=>{
   return Object.freeze({scan,forget,clear});
 })();
 
+// Ruyi HyperLink: the conclusions of a finished job, in the words of its component (docs/components/findings-v1).
+// They lie beside the files of a receipt. They never end it, they are not part of its digest, and nothing here is judged
+// again: a list is read, bounded, kept with its files and shortened before anything else.
+const HyperLinkFindings=(()=>{
+  const most=64, bytes=24*1024, status=['failed','inconclusive','measured','passed'];
+  // The last entry of a component that did not write everything. It is a remark about the list, not a conclusion.
+  const remark='not_everything';
+  const name=/^[a-z][a-z0-9_.-]{0,47}$/;
+  const whole=n=>Number.isSafeInteger(n) && n>=0;
+  // What a call says to a component that can make the list. One that does not know the word ignores it.
+  const wish=Object.freeze({'ruyi.hyperlink/host':{findings:[1]}});
+  // One plain line of a component: no control or direction characters, not longer than max.
+  function sentence(value, max) {
+    const text = typeof value === 'string' ? value.slice(0, 4096).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069\s]+/g, ' ').trim() : '';
+    return [...text].length > max ? [...text].slice(0, max - 1).join('') + '\u2026' : text;
+  }
+  // The values that fill the places of a phrase, or nothing when one of them is something else.
+  function values(args) {
+    if (!args || typeof args!=='object' || Array.isArray(args)) return null;
+    const out={};
+    for (const [key,value] of Object.entries(args).slice(0,6)) {
+      if (!name.test(key) || typeof value!=='string' && !Number.isFinite(value)) return null;
+      out[key]=typeof value==='string'?sentence(value,80):value;
+    }
+    return out;
+  }
+  // One entry, or null when something in it is of another kind. What points at a file that is not there loses the place and
+  // keeps its sentence. `source` counts the files that were handed in, and `handed` says where the record has each of them.
+  function entry(raw, files, handed) {
+    if (!raw || typeof raw!=='object' || Array.isArray(raw)) return null;
+    const {code,group,level,of,source,frames,at,unit,args,fix}=raw, given=value=>value!==undefined && value!==null, text=sentence(raw.text,300);
+    if (typeof code!=='string' || !name.test(code) || !status.includes(raw.status) || !text) return null;
+    if (given(group) && (typeof group!=='string' || !name.test(group)) || given(of) && !whole(of) || given(source) && !whole(source) || given(level) && typeof level!=='string' || given(at) && !whole(at) ||
+        given(unit) && typeof unit!=='string' || given(fix) && typeof fix!=='string' || given(args) && !values(args) ||
+        ['value','limit','before'].some(key=>given(raw[key]) && !Number.isFinite(raw[key])) ||
+        given(frames) && !(Array.isArray(frames) && frames.length===2 && frames.every(whole) && frames[0]<=frames[1])) return null;
+    const row={code,status:raw.status,text};
+    if (raw.status==='measured' && ['warning','note'].includes(level)) row.level=level;
+    if (given(group)) row.group=group;
+    // Never both: then nobody knows which file is meant.
+    const own=given(of) && !given(source) && of<files, theirs=given(source) && !given(of) && handed[source]>=0;
+    if (own || theirs) {
+      if (own) row.of=of; else row.source=handed[source];
+      if (given(frames)) row.frames=[...frames];
+      if (given(frames) && given(at) && at>=frames[0] && at<=frames[1]) row.at=at;
+    }
+    for (const key of ['value','limit','before']) if (given(raw[key])) row[key]=raw[key];
+    if (given(unit) && sentence(unit,12)) row.unit=sentence(unit,12);
+    if (given(args) && Object.keys(args).length) row.args=values(args);
+    if (given(fix) && sentence(fix,300)) row.fix=sentence(fix,300);
+    return row;
+  }
+  // The part of a list that has room: what failed first, in the order of the component. The remark that something is missing
+  // has its place before all others.
+  function chosen(list, count, room) {
+    const kept=new Set(), said=list.filter(f=>f.code!==remark), order=status.flatMap(word=>said.filter(f=>f.status===word));
+    let left=room-2;
+    for (const f of [...list.filter(f=>f.code===remark),...order]) {
+      left-=Buffer.byteLength(JSON.stringify(f))+1;
+      if (left<0 || kept.size>=count) break;
+      kept.add(f);
+    }
+    return list.filter(f=>kept.has(f));
+  }
+  const counted=(list,all,more=0)=>({findings:list,...(all-list.length+more>0?{findingsLeft:all-list.length+more}:{})});
+  // The fields of a receipt for the list of an answer. Without a list there are none. The record names a file that was handed
+  // in by its path or only by its digest, and not always in the same place, so its number is looked up in `sources`.
+  function read(link, files, sources) {
+    if (!Array.isArray(link?.findings)) return {};
+    const handed=(Array.isArray(link.sources)?link.sources.slice(0,1024):[]).map(s=>{
+      const there=(sources||[]).indexOf(s?.sha256??s);
+      return there<0 && typeof s==='string' && link.sourceHashes?.[s]?(sources||[]).indexOf(link.sourceHashes[s]):there;
+    });
+    const all=link.findings, list=[...all.slice(0,1023),...all.slice(1023).slice(-1)].map(raw=>entry(raw,files,handed)).filter(Boolean);
+    const last=list.findLast(f=>f.code===remark), once=list.filter(f=>f.code!==remark || f===last);
+    return counted(chosen(once,most,bytes),once.length,Math.max(0,all.length-1024));
+  }
+  // A receipt without its conclusions, and these alone.
+  function apart(row) {
+    if (!row?.findings) return [row,null];
+    const {findings,findingsLeft,...rest}=row;
+    return [rest,counted(findings,findings.length,findingsLeft)];
+  }
+  // Together again. The conclusions get the room that the rest leaves, and they stand last.
+  function beside(row, said, limit) {
+    const room=limit-Buffer.byteLength(JSON.stringify(row));
+    if (!said || room<64) return row;
+    return {...row,...counted(chosen(said.findings,most,Math.min(bytes,room-64)),said.findings.length,said.findingsLeft)};
+  }
+  // A conclusion without its place.
+  const adrift=({of,source,frames,at,...rest})=>rest;
+  // The same conclusions for files that stand in another order. `find(i)` is the new place of file i, or -1, and `handed(i)`
+  // that of a file that was handed in.
+  const placed=(said,find,handed)=>({...said,findings:said.findings.map(f=>{
+    if (f.of===undefined && f.source===undefined) return f;
+    const now=f.of===undefined?handed(f.source):find(f.of);
+    return now<0?adrift(f):{...f,...(f.of===undefined?{source:now}:{of:now})};
+  })});
+  // What a model gets: nothing that passed, and of a long list the first.
+  function brief(row, count) {
+    const [rest,said]=apart(row);
+    if (!said) return row;
+    const open=said.findings.filter(f=>f.status!=='passed');
+    return {...rest,...counted(chosen(open,count,bytes),open.length,said.findingsLeft)};
+  }
+  // The conclusions about one file: its own, and those about the whole job. Frames of a file that was handed in are no place
+  // in this one.
+  function about(row, a) {
+    if (!row.findings) return {};
+    const place=row.artifacts.indexOf(a);
+    return {findings:row.findings.filter(f=>f.of===undefined || f.of===place).map(f=>f.source===undefined?f:adrift(f)),
+      ...(row.findingsLeft?{findingsLeft:row.findingsLeft}:{})};
+  }
+  // The conclusions about a file, and after them those of a later job that was given this file. That job counts its files in
+  // its own way, so a place in this file gets the number that it has here. Together they are no longer than one list.
+  function joined(row, a, later, frames) {
+    const own=about(row,a), place=row.artifacts.indexOf(a);
+    if (!later?.findings) return own;
+    const list=[...(own.findings||[]),...later.findings.map(f=>f.source!==undefined && later.sources?.[f.source]===a.path && f.frames?.[1]<frames?
+      {...adrift(f),of:place,frames:f.frames,...(f.at===undefined?{}:{at:f.at})}:adrift(f))];
+    return counted(chosen(list,most,bytes),list.length,(own.findingsLeft||0)+(later.findingsLeft||0));
+  }
+  return Object.freeze({wish,sentence,read,apart,beside,placed,brief,about,joined});
+})();
+
 // Ruyi HyperLink: the ledger of one project and the shape of a receipt.
 // It holds bounded receipts only. No prompts, recordings, transcript text, arbitrary paths or credentials.
 const HyperLinkReceipts=(()=>{
-  const {schema,token,kindOf}=RuyiHyperLinkModules;
+  const {schema,token,kindOf}=RuyiHyperLinkModules, {sentence}=HyperLinkFindings;
   const idPattern = /^[a-f0-9]{32}$/;
   const digestPattern = /^[a-f0-9]{64}$/;
   const sha = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -38337,7 +38463,7 @@ const HyperLinkReceipts=(()=>{
   const reread = (old, item) => ({ artifacts: recorded(old).map(a => { const b = twin(a, item.artifacts); return !b || b.cut ? a : { ...b, ...(a.cut ? { ref: a.ref } : a) }; }), digest: old.digest });
   // What the caller gets of a shortened record: everything that was measured, for the files in the places of the record.
   // Its references count places, and the answer may name the files in another order.
-  const inFull = (row, kept) => ({ ...row, ...reread(kept, row), created: kept.created, updated: kept.updated, reduced: kept.reduced,
+  const inFull = (row, kept) => ({ ...row, ...reread(kept, row), created: kept.created, updated: kept.updated, reduced: kept.reduced, findings: kept.findings, findingsLeft: kept.findingsLeft,
     ...(kept.differs ? { differs: kept.differs, warnings: kept.warnings, quality_gate: kept.quality_gate } : {}) });
   // What a finished record becomes after another reading of the same files.
   function retold(module, old, item) {
@@ -38375,23 +38501,36 @@ const HyperLinkReceipts=(()=>{
   // Whether a record that ended as unusable can come back at all. Two different accounts of the same files are never settled
   // by repeating one of them.
   const mayReturn = (module, old) => old?.state === 'invalid' && !(old.contradicted && (!module.byFiles || old.contradicted !== true));
+  // Conclusions take no part in what is decided about a record. They are laid aside first and come back last, so they get the
+  // room that the rest leaves, and one more of them is no other delivery. An answer without a list takes none away.
+  function concluded(row, old, before, told, said) {
+    const files = told.artifacts, names = row.legacy, now = row.sources||[], handed = sources => i => now.indexOf(sources?.[i]), find = i => {
+      const a = files[i], here = row.artifacts[i], at = b => !!b && (names ? b.path === a.path : !!a.sha256 && b.sha256 === a.sha256 && b.bytes === a.bytes);
+      return at(here) ? i : row.artifacts.indexOf(twin(a, row.artifacts, names));
+    };
+    const last = said && delivered(row) && !row.contradicted ? HyperLinkFindings.placed(said, find, handed(told.sources)) :
+      before && HyperLinkFindings.placed(before, i => i, handed(old.sources));
+    return HyperLinkFindings.beside(row, last, limit - 960);
+  }
   async function put(module, dir, item, masterFailure=false, asked=0, present=false) {
-    const file = path.join(dir, item.run + '.json');
+    const file = path.join(dir, item.run + '.json'), [told, said] = HyperLinkFindings.apart(item);
+    item = told;
     return runKeyedChain(writers, file, async () => {
-      let old = await read(dir, item.run + '.json'), digest;
-      if (old === damaged) old = null;
+      let whole = await read(dir, item.run + '.json'), digest;
+      if (whole === damaged) whole = null;
+      const [old, before] = HyperLinkFindings.apart(whole);
       if (old && (old.identity !== item.identity || old.profile !== item.profile)) throw Error('receipt identity changed');
       // A shortened record is compared with, and replaced by, an answer shortened in the same way.
       if (old?.reduced && delivered(item)) item = shrink(module, item, old.reduced);
       // A master-only probe of an editor report or a review has no masters to
       // verify and must not revoke the independent delivery.
-      if (masterFailure && (!delivered(old) || !old.artifacts?.some(a=>module.isMain(a)))) return old;
+      if (masterFailure && (!delivered(old) || !old.artifacts?.some(a=>module.isMain(a)))) return whole;
       if (old?.state === 'invalid') {
         // The component compares every file with its own seal before it answers. An answer requested after the damage
         // was seen that names the recorded files again shows that they are back. A late answer shows nothing, unless
         // the files were looked at since then (`present`).
         if (!item.verifiedAt && !present || asked < old.updated || !mayReturn(module, old) ||
-            old.digest && differs(module, old, item)) return old;
+            old.digest && differs(module, old, item)) return whole;
         // Choices name the recorded digest, so the recorded list comes back as it was.
         if (module.byFiles) { item = returned(module, old, item); if (item.digest === old.digest) digest = old.digest; }
         else if (old.digest && item.digest !== old.digest && old.invalidated) Object.assign(item, { artifacts: old.invalidated, digest: old.digest });
@@ -38415,19 +38554,20 @@ const HyperLinkReceipts=(()=>{
             if (small(placed)) next = placed;
           }
           if (item.verifiedAt>(old.verifiedAt||0)) next = { ...next, verifiedAt:item.verifiedAt };
-          if (next !== old && JSON.stringify(next) !== JSON.stringify(old)) await saveReceipt(file,next);
+          next = concluded(next, old, before, told, said);
+          if (JSON.stringify(next) !== JSON.stringify(whole)) await saveReceipt(file,next);
           return next;
         }
-        return old;
+        return whole;
       }
       if (old && old.state === item.state && old.stage === item.stage && old.jobId === item.jobId && old.progress === item.progress &&
-          old.queue?.lane === item.queue?.lane && old.queue?.ahead === item.queue?.ahead) return old;
+          old.queue?.lane === item.queue?.lane && old.queue?.ahead === item.queue?.ahead) return whole;
       // Only the submission names the operation. A later answer about the same unfinished job does not.
       if (old?.operation && !item.operation) item.operation = old.operation;
       if (old?.ownJob) item.ownJob = true;   // nor whether it was submitted from this project
       item.created = old?.created || Date.now();
       item.updated = Date.now();
-      item = { ...fitting(module, item), ...(digest ? { digest } : {}) };
+      item = concluded({ ...fitting(module, item), ...(digest ? { digest } : {}) }, old, before, told, said);
       await saveReceipt(file,item);
       return item;
     });
@@ -38459,11 +38599,6 @@ const HyperLinkReceipts=(()=>{
   function sizes(row, a, names) {
     for (const name of names) if (bounded(a?.[name], 2 ** 40)) row[name] = a[name];
     return row;
-  }
-  // One plain line of a component: no control or direction characters, not longer than max.
-  function sentence(value, max) {
-    const text = typeof value === 'string' ? value.slice(0, 4096).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069\s]+/g, ' ').trim() : '';
-    return [...text].length > max ? [...text].slice(0, max - 1).join('') + '\u2026' : text;
   }
   function compact(module, link, run, identity) {
     const files = Array.isArray(link.artifacts) ? link.artifacts : [], said = Array.isArray(link.checks) ? link.checks : [];
@@ -39225,7 +39360,8 @@ const HyperLinkTimeline=(()=>{
       for (const a of row.artifacts||[]) {
         if (!a.sha256 || !module.onShelf(a) && !wanted?.includes(a.ref)) continue;
         if (wanted ? !wanted.includes(a.ref) : !words.every(w=>[row.operation,row.run,row.jobId,a.ref,a.type,a.role,a.name].join(' ').toLowerCase().includes(w))) continue;
-        found.push({...shelfRow(module,row,a),...(wanted && row.timeline?{timeline:row.timeline}:{})});
+        // Only the page draws them. A model reads the record of the job.
+        found.push({...shelfRow(module,row,a),...(wanted && row.timeline?{timeline:row.timeline}:{}),...(ctx.recheckProject?HyperLinkFindings.about(row,a):{})});
       }
     }
     if (wanted) {
@@ -44331,6 +44467,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (toolRow(link.operation)?.role === 'submit') row.operation = link.operation;
       if (base.ownJob) row.ownJob = true;
       module.finish(row, link, {name,args,id:base.jobId,result,part});
+      Object.assign(row, HyperLinkFindings.read(link, row.artifacts.length, row.sources));
     } else {
       const state = changedFiles || done ? 'invalid' :
         ['running', 'cancelling', 'cancelled', 'failed'].includes(result.state) ? result.state : 'unknown';
@@ -44481,7 +44618,7 @@ Object.assign(RuyiHyperLink, (() => {
   async function ask(client, module, id, part) {
     const row = module.tools.get(module.statusTool);
     if (!row || !client.tools?.some(t => t.name === row.name)) return null;
-    const said = await client.callTool(row.name, {[row.id]:id,...(row.wait?{[row.wait]:0}:{}),...part});
+    const said = await client.callTool(row.name, {[row.id]:id,...(row.wait?{[row.wait]:0}:{}),...part}, undefined, {meta:HyperLinkFindings.wish});
     const result = said && typeof said === 'object' && (said.id === undefined || said.id === id) ? ending(module, settled(said)) : null;
     track(client, module, id, result);
     return result;
@@ -44766,7 +44903,7 @@ Object.assign(RuyiHyperLink, (() => {
         const ordering = module.source === 'declared' && spec?.role === 'submit';
         if (ordering) client.submitting = (client.submitting || 0) + 1;
         try {
-          const raw = await client.callTool(tool, value);
+          const raw = await client.callTool(tool, value, undefined, ['submit','status'].includes(spec?.role) ? {meta:HyperLinkFindings.wish} : undefined);
           const result = ['submit','status','cancel'].includes(spec?.role) ? ending(module, settled(raw)) : raw;
           // Another question of this kind says nothing about the card.
           if (spec?.role === 'info' && result?.compute !== undefined) {
@@ -44965,7 +45102,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (submits) {
         const run = anticipated ? runFor(anticipated) : crypto.randomBytes(16).toString('hex');
         const row = await save({ schema, identity: ownerOf(anticipated), profile: module.id, run, state: 'unknown', ...(anticipated ? { jobId: anticipated } : {}) });
-        return { ...result, ok: false, rlink: view(row), hint: 'Check the job before retrying. No automatic resubmission.' };
+        return { ...result, ok: false, rlink: HyperLinkFindings.brief(view(row), 8), hint: 'Check the job before retrying. No automatic resubmission.' };
       }
       // The component does not know this job (any more): nothing to wait for.
       if (!submits && module.jobId(anticipated) && await unknownJob(module, studio.root, anticipated, result)) {
@@ -45035,9 +45172,9 @@ Object.assign(RuyiHyperLink, (() => {
     if (dir && received === 'invalid' && module.adopts) for (const copy of await studio.records(dir, id).catch(() => []))
       if (copy.run !== row.run && delivered(copy) && !!copy.scope === !!part)
         await put(module, dir, { ...base(id), identity: copy.identity, run: copy.run, state: 'invalid' }).catch(() => {});
-    if (row.state !== received && row.state !== 'invalid' && !(delivered(row) && delivered(told))) return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: view(row)});
+    if (row.state !== received && row.state !== 'invalid' && !(delivered(row) && delivered(told))) return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: HyperLinkFindings.brief(view(row), 8)});
     const pending = ['running', 'cancelling'].includes(row.state);
-    const rlink = { ...view(row), ...(pending ? { reason, ...(statusTool ? { resume: resume(id, part?.args) } : {}) } : {}) };
+    const rlink = { ...HyperLinkFindings.brief(view(row), 8), ...(pending ? { reason, ...(statusTool ? { resume: resume(id, part?.args) } : {}) } : {}) };
     const notes = advice(link);
     if (row.state === 'invalid') {
       const failed = link ? module.broken(link.checks, link.operation, link) : [];
@@ -45458,7 +45595,7 @@ Object.assign(RuyiHyperLink, (() => {
         if (reference && !row.awaitingVerification && row.artifacts?.[Number(reference[2])]?.ref!==args.ref)
           return problem('not_found','No such artifact in this visible receipt.',{run:row.run,state:row.state,jobId:row.jobId,
             nextActions:[row.jobId?'Call '+statusTool+' with this jobId, then inspect by run.':'Inspect by run to list current refs.']});
-        const receipt=view(row);
+        const receipt=ctx.recheckProject?view(row):HyperLinkFindings.brief(view(row),24);
         if (module.graded && !receipt.quality_gate) Object.assign(receipt,module.verdict(row));
         if (row.awaitingVerification) return {ok:true,cached:false,execution_state:row.execution_state,
           quality_gate:'not_evaluated',receipt:{...receipt,state:row.execution_state,stage:undefined},recheck:statusTool,
@@ -46025,12 +46162,14 @@ const RuyiMotionLibrary=(()=>{
         ...(allView?{view:allView}:{}),...(allGlb?{glb:allGlb}:{})};
       const quality=row.quality?{limits:row.quality.limits,passed:row.quality.passed,mode:row.quality.mode,
         acceptedCount:row.quality.acceptedCount,targetAccepted:row.quality.targetAccepted}:undefined;
+      // Those of its own job, and of the newest analysis that measured this very file.
+      const judged=ctx.recheckProject?HyperLinkFindings.joined(row,a,details(a).analysis && analysisByPath.get(a.path+'/'+a.sha256),a.frames):{};
       const patch=row.replaceRange && {...row.replaceRange,sourceSha256:row.sourceHashes?.[row.replaceRange.source]};
       if (patch) delete patch.source;
       return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
         ...(patch?{patch}:{}),
         quality_gate:row.quality_gate,differs:row.differs,conflicts:row.conflicts,warnings:row.warnings,scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
-        updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),
+        updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),...judged,
         ...(row.operation==='kimodo_generate' && row.ranking?{ranking:row.ranking.find(r=>r.candidate===a.candidate)}:{}),
         ...(score?.sha256===a.sha256?{score:{run:score.run,cosine:score.cosine}}:{}),
         ...(cast?{cast}:{}),...(view?{view}:{}),...(glb?{glb}:{}),

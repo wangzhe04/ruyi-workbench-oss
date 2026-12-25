@@ -6,7 +6,8 @@ import { text, note, heading, button, opName, statusText, badge, feedback, numbe
 import { clipTitle, clipKind, partialStatus } from './hyperlink-evidence.js';
 import { mountPlayback } from './hyperlink-playback.js';
 import { mountLook } from './hyperlink-look.js';
-import { pairEvidence, compareBody, constraintWarnings } from './hyperlink-body.js';
+import { pairEvidence, compareBody, constraintWarnings, olderFindings } from './hyperlink-body.js';
+import { conclusions, mountFindings } from './hyperlink-findings.js';
 
 const title = item => clipTitle(item) + ' · ' + item.run.slice(0,6);
 function jobList(items) {
@@ -78,7 +79,9 @@ export function showComparison(host,a,b,ctx) {
     pick.dataset.choice=role;
     buttons.append(pick);
     if (item.scope==='masters') choices.append(badge(role+' · '+text('mastersOnly'),'warn'));
-    for (const warning of constraintWarnings(item)) choices.append(badge(role+' · '+warning,'warn'));
+    const list=conclusions(item,olderFindings(item));
+    for (const warning of constraintWarnings(item,!!list)) choices.append(badge(role+' · '+warning,'warn'));
+    if (list) mountFindings(choices,list,{label:role,most:3,jump:(first,last,at)=>watch.seek(at)});
     if (item.state==='partial') choices.append(note(role+' · '+partialStatus(item)));
   }
   const stage = el('section','hl-media'), peaks=el('div','hl-stack');

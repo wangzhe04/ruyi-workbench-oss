@@ -210,7 +210,8 @@ New tools then need no change to the registration file. The file must have a `hy
 
 ## Fields to come
 
-Three additions for 3.4, format fixed but not read by any program yet: [three new fields of the registration](../components/registration-v2_EN.md), [the list of conclusions](../components/findings-v1_EN.md), [the description of a page](../components/page-v1_EN.md).
+From 3.4 on a finished job can carry [a list of conclusions](../components/findings-v1_EN.md): what was measured, where, and what to do about it.
+Two more have a fixed format and are not read by any program yet: [three new fields of the registration](../components/registration-v2_EN.md), [the description of a page](../components/page-v1_EN.md).
 
 ## Try it
 

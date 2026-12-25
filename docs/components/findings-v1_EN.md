@@ -2,7 +2,7 @@
 
 [中文](findings-v1.md)
 
-Status: the format for 3.4. **No program reads it yet.** This description and its examples are under Apache-2.0.
+Status: read and shown by the workbench from 3.4 on. This description and its examples are under Apache-2.0.
 Example (one `status` answer): [`findings-v1.json`](../../dev-harness/fixtures/components/findings-v1.json). The rest of a receipt is in the [component guide](../architecture/ruyi-hyperlink-components_EN.md#what-the-tools-answer).
 
 A finished job adds a list `findings` to its `rlink`, **beside `artifacts` and `checks`**. The contract is still `ruyi.hyperlink.v1`.
@@ -56,8 +56,13 @@ The workbench writes `_meta["ruyi.hyperlink/host"] = { "findings": [1] }` (the v
 
 ## Components that only later know their conclusions
 
-Same files, no conclusions in the record, conclusions in this answer: they are added. A later answer with conclusions replaces them; one without leaves what is recorded.
+Same files, no conclusions in the record, conclusions in this answer: they are added. The workbench does not ask about finished jobs by itself: after an update an earlier work has the list only when somebody asks for its status again, and until then the page shows its boxes as before. A later answer with conclusions replaces them; one without leaves what is recorded.
 A component that seals its stored status adds the conclusions after checking the seal, when it answers, and does not change the stored file.
+
+## How the workbench asks for it
+
+The list can be as large as the rest of the answer. From 3.4 on the workbench sends `params._meta["ruyi.hyperlink/host"] = {"findings": [1]}` with the `tools/call` of a submission and of `status`.
+A component may add the list only when it gets this, or always. One that does not know the word ignores it.
 
 ## What an old program does with it
 

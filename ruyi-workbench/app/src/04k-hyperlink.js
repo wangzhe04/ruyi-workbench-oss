@@ -162,6 +162,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (toolRow(link.operation)?.role === 'submit') row.operation = link.operation;
       if (base.ownJob) row.ownJob = true;
       module.finish(row, link, {name,args,id:base.jobId,result,part});
+      Object.assign(row, HyperLinkFindings.read(link, row.artifacts.length, row.sources));
     } else {
       const state = changedFiles || done ? 'invalid' :
         ['running', 'cancelling', 'cancelled', 'failed'].includes(result.state) ? result.state : 'unknown';
@@ -312,7 +313,7 @@ Object.assign(RuyiHyperLink, (() => {
   async function ask(client, module, id, part) {
     const row = module.tools.get(module.statusTool);
     if (!row || !client.tools?.some(t => t.name === row.name)) return null;
-    const said = await client.callTool(row.name, {[row.id]:id,...(row.wait?{[row.wait]:0}:{}),...part});
+    const said = await client.callTool(row.name, {[row.id]:id,...(row.wait?{[row.wait]:0}:{}),...part}, undefined, {meta:HyperLinkFindings.wish});
     const result = said && typeof said === 'object' && (said.id === undefined || said.id === id) ? ending(module, settled(said)) : null;
     track(client, module, id, result);
     return result;
@@ -597,7 +598,7 @@ Object.assign(RuyiHyperLink, (() => {
         const ordering = module.source === 'declared' && spec?.role === 'submit';
         if (ordering) client.submitting = (client.submitting || 0) + 1;
         try {
-          const raw = await client.callTool(tool, value);
+          const raw = await client.callTool(tool, value, undefined, ['submit','status'].includes(spec?.role) ? {meta:HyperLinkFindings.wish} : undefined);
           const result = ['submit','status','cancel'].includes(spec?.role) ? ending(module, settled(raw)) : raw;
           // Another question of this kind says nothing about the card.
           if (spec?.role === 'info' && result?.compute !== undefined) {
@@ -796,7 +797,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (submits) {
         const run = anticipated ? runFor(anticipated) : crypto.randomBytes(16).toString('hex');
         const row = await save({ schema, identity: ownerOf(anticipated), profile: module.id, run, state: 'unknown', ...(anticipated ? { jobId: anticipated } : {}) });
-        return { ...result, ok: false, rlink: view(row), hint: 'Check the job before retrying. No automatic resubmission.' };
+        return { ...result, ok: false, rlink: HyperLinkFindings.brief(view(row), 8), hint: 'Check the job before retrying. No automatic resubmission.' };
       }
       // The component does not know this job (any more): nothing to wait for.
       if (!submits && module.jobId(anticipated) && await unknownJob(module, studio.root, anticipated, result)) {
@@ -866,9 +867,9 @@ Object.assign(RuyiHyperLink, (() => {
     if (dir && received === 'invalid' && module.adopts) for (const copy of await studio.records(dir, id).catch(() => []))
       if (copy.run !== row.run && delivered(copy) && !!copy.scope === !!part)
         await put(module, dir, { ...base(id), identity: copy.identity, run: copy.run, state: 'invalid' }).catch(() => {});
-    if (row.state !== received && row.state !== 'invalid' && !(delivered(row) && delivered(told))) return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: view(row)});
+    if (row.state !== received && row.state !== 'invalid' && !(delivered(row) && delivered(told))) return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: HyperLinkFindings.brief(view(row), 8)});
     const pending = ['running', 'cancelling'].includes(row.state);
-    const rlink = { ...view(row), ...(pending ? { reason, ...(statusTool ? { resume: resume(id, part?.args) } : {}) } : {}) };
+    const rlink = { ...HyperLinkFindings.brief(view(row), 8), ...(pending ? { reason, ...(statusTool ? { resume: resume(id, part?.args) } : {}) } : {}) };
     const notes = advice(link);
     if (row.state === 'invalid') {
       const failed = link ? module.broken(link.checks, link.operation, link) : [];
@@ -1289,7 +1290,7 @@ Object.assign(RuyiHyperLink, (() => {
         if (reference && !row.awaitingVerification && row.artifacts?.[Number(reference[2])]?.ref!==args.ref)
           return problem('not_found','No such artifact in this visible receipt.',{run:row.run,state:row.state,jobId:row.jobId,
             nextActions:[row.jobId?'Call '+statusTool+' with this jobId, then inspect by run.':'Inspect by run to list current refs.']});
-        const receipt=view(row);
+        const receipt=ctx.recheckProject?view(row):HyperLinkFindings.brief(view(row),24);
         if (module.graded && !receipt.quality_gate) Object.assign(receipt,module.verdict(row));
         if (row.awaitingVerification) return {ok:true,cached:false,execution_state:row.execution_state,
           quality_gate:'not_evaluated',receipt:{...receipt,state:row.execution_state,stage:undefined},recheck:statusTool,
