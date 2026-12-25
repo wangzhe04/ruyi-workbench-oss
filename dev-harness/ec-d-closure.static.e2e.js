@@ -61,7 +61,7 @@ const sessionStoreDomain = read(path.join(SRC, '02-session-store.js')) + read(pa
 ok(/function createTurnSegmentBuilder\(/.test(sessionStoreDomain)
   && /const batchId = String\(evt\.batchId/.test(sessionStoreDomain)
   && /createTurnSegmentBuilder\(\)/.test(read(path.join(SRC, '05-claude-engine.js')))
-  && /activeProviderBatchId/.test(read(path.join(SRC, '09-workflow.js'))),
+  && /activeProviderBatchId/.test(require('./lib/turn-source').turnSource()),
 'E5 双引擎统一有序 segments，并保留并行工具 batchId');
 
 ok(/turn-record/.test(frontend)
