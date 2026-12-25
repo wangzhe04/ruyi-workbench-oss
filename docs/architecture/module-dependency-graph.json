@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5842,
-    "requiredSymbols": 5610,
+    "providedSymbols": 5844,
+    "requiredSymbols": 5611,
     "edges": 1257,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -37416,6 +37416,7 @@
         "migrationFileHash",
         "migrationFileHashCache",
         "migrationFinishPlainHistory",
+        "migrationFollowsRuyi",
         "migrationForeignInPackage",
         "migrationForgetPackage",
         "migrationGetAt",
@@ -37464,6 +37465,7 @@
         "migrationSkillTree",
         "migrationStamp",
         "migrationStoragePreflight",
+        "migrationThenClis",
         "migrationTomlReplace",
         "migrationTomlSections",
         "migrationTreeHash",
@@ -37645,6 +37647,13 @@
           "symbol": "classifyAgentMcpCandidate",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "connectorsToClis",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -60260,6 +60269,7 @@
         "agentMcpImportSources",
         "atomicWriteJson",
         "classifyAgentMcpCandidate",
+        "connectorsToClis",
         "generateMcpConfig",
         "isStorageFailure",
         "kimiMcpManagedIds",

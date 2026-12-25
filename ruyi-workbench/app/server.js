@@ -137996,6 +137996,17 @@ async function migrationScan() {
   });
 }
 
+// The settings of the CLIs follow (01 connectorsToClis) when connectors have come, gone or changed, also if the work broke off half
+// way. After all files, not between them: these settings are among the files that are repaired here.
+async function migrationThenClis(work) {
+  const connectors = async () => { try { return JSON.stringify((await readConfig()).externalMcpServers || []); } catch { return ''; } }, before = await connectors();
+  try { return await work(); }
+  finally { if (await connectors() !== before) await readConfig().then(connectorsToClis).catch(() => {}); }
+}
+// An entry in Kimi's file that Ruyi wrote there follows Ruyi's own connector. Undo puts back the connector and leaves the copy to
+// connectorsToClis: put back by hand, it would count as the user's own entry, and come back whenever the connector is removed.
+const migrationFollowsRuyi = (item, log) => item.ruyiCopy === true && (log.files || []).some(f => f.kind === 'ruyi-config' && (f.items || []).some(own => own.removed && own.serverId === item.serverId));
+
 // ── 应用:导入 / 改写老包引用 / 记「看过了」/ 两个开关 ────────────────────────────────────────
 async function migrationImportMcp(list) {
   const want = (Array.isArray(list) ? list : []).map(x => ({ origin: String(x && x.origin || ''), id: String(x && x.id || '') })).filter(x => x.origin && x.id).slice(0, 20);
@@ -138100,6 +138111,7 @@ async function migrationRewriteRefs(ids) {
   const stale = [...wantIds].filter(id => !refs.some(r => r.id === id));
   if (!selected.length) return { ok: false, error: 'nothing-to-apply', stale, status: 409 };
   await migrationStoragePreflight();
+  const managedKimi = await kimiMcpManagedIds();
   await migrationRememberPackages(selected.flatMap(item => item.packageRoots)).catch(() => 0);
   const ts = await migrationNextLogStamp();
   const log = { schema: MIGRATION_LOG_SCHEMA, id: ts, createdAt: nowIso(), currentRoot: migrationCurrentRoot(), version: VERSION, files: [] };
@@ -138143,7 +138155,7 @@ async function migrationRewriteRefs(ids) {
           const container = migrationGetAt(obj, item.container);
           if (!container || typeof container !== 'object' || !container[item.serverId]) continue;
           if (item.action === 'remove') {
-            entry.items.push({ ...item, removed: container[item.serverId] });
+            entry.items.push({ ...item, removed: container[item.serverId], ...(item.owner === 'kimi' && managedKimi.has(item.serverId) ? { ruyiCopy: true } : {}) });
             delete container[item.serverId];
           } else {
             const server = container[item.serverId];
@@ -138270,6 +138282,7 @@ async function migrationUndo(body) {
           for (const item of f.items || []) {
             let container = migrationGetAt(obj, item.container);
             if (item.removed) {
+              if (migrationFollowsRuyi(item, log)) continue;
               if (!container || typeof container !== 'object') {
                 container = obj;
                 for (const k of item.container) { if (!container[k] || typeof container[k] !== 'object') container[k] = {}; container = container[k]; }
@@ -141034,8 +141047,8 @@ Object.assign(MigrationHooks, {
   recover: () => migrationSerial(migrationRestoreSkillFolders),
   withSkillRead: work => migrationSerial(work),
   scan: migrationScan,
-  apply: migrationApply,
-  undo: migrationUndo,
+  apply: body => migrationThenClis(() => migrationApply(body)),
+  undo: body => migrationThenClis(() => migrationUndo(body)),
   recycle: migrationRecycle,
   copySkills: migrationCopySkills,
 });
