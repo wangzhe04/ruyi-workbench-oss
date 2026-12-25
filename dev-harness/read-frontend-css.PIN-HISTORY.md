@@ -1032,3 +1032,5 @@ semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 stew
 3.2 过程页：css/views/steward-drawer.css 加 .thread-transcript（工作台的消息行搬进窄栏），css/views/chat-shell.css 的 brief-fence 四条同时认它。其余规则未动。
 将这些层替回 65a3fb1a3 复现前值 b5d0e3b3…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 3.2 合并：上面三条（设置页的备份卡片、右栏的几页、过程页）来自两条分支，合到一起后统一重钉一次。
+3.2.1 提醒：views/quiet-card.css 在管家视角里不再藏整个挂点，只藏提醒以外的卡（到点的提醒两个视角都看得见）。其余层未动。
+将该层替回 HEAD 复现前值 15c9b00f…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。

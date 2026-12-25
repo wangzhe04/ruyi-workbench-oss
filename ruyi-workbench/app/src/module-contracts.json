@@ -2091,13 +2091,26 @@
       "file": "02d-session-overrides.js",
       "layer": "foundation",
       "provides": [
+        "CONSENT_RUN",
+        "LiveRightsHooks",
         "applySessionDesktopToolsOverride",
         "applySessionPermissionModeOverride",
+        "cliBehindThread",
+        "cliEngineMode",
+        "configAtCall",
+        "configWithModeNow",
+        "consentEndCount",
+        "consentEndForAll",
+        "consentSettingsMode",
+        "endThreadConsent",
         "helperPermissionMode",
         "liveSessionPermissionMode",
         "normalizeSessionDesktopTools",
         "normalizeSessionPermissionMode",
+        "permissionModeBasisOf",
+        "permissionModeNow",
         "permissionModeStricter",
+        "roundRights",
         "sessionDesktopToolsOf",
         "sessionDesktopToolsOverrides",
         "sessionEngineRouteOverrides",
@@ -2105,7 +2118,10 @@
         "sessionPermissionModeOf",
         "sessionPermissionModeOverrides",
         "sessionWatchOverrides",
-        "stewardWatchOf"
+        "settingsPermissionMode",
+        "stewardWatchOf",
+        "threadConsentEnds",
+        "threadConsentMark"
       ],
       "requires": [
         {
@@ -2127,6 +2143,20 @@
           "symbol": "PERMISSION_MODES",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "permissionModeFrom",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "resolvePermissionMode",
+          "kinds": [
+            "call"
           ]
         }
       ]
@@ -2294,6 +2324,7 @@
         "captureGitWorkspaceBaseline",
         "captureTreeWorkspaceBaseline",
         "captureWorkspaceTurnBaseline",
+        "changeSessionHead",
         "claimRewindGeneration",
         "collectBridgedWriteTarget",
         "collectBridgedWriteTargets",
@@ -2536,6 +2567,7 @@
         "safeMissionId",
         "sanitizeImportedSessionMessages",
         "sanitizeSessionScratchpad",
+        "saveRightsInHead",
         "saveSession",
         "saveTurnFinalSession",
         "scheduleSessionIndexUpdate",
@@ -3089,6 +3121,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "endThreadConsent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "normalizeSessionDesktopTools",
           "kinds": [
             "call"
@@ -3097,6 +3136,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "normalizeSessionPermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeStricter",
           "kinds": [
             "call"
           ]
@@ -3141,6 +3187,13 @@
           "symbol": "sessionWatchOverrides",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "settingsPermissionMode",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -4426,6 +4479,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "RuyiHyperLink",
           "kinds": [
             "read"
@@ -4643,6 +4703,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "lastGoodConfig",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "mutateConfig",
           "kinds": [
             "call"
@@ -4709,6 +4776,13 @@
           "symbol": "settleIntervention",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "LiveRightsHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -6970,6 +7044,17 @@
       ]
     },
     {
+      "file": "05a-cli-live-rights.js",
+      "layer": "engine",
+      "provides": [
+        "CLAUDE_CONTROL_WAIT_MS",
+        "claudeControl",
+        "followClaudeRights",
+        "followCliRights"
+      ],
+      "requires": []
+    },
+    {
       "file": "05-claude-engine.js",
       "layer": "engine",
       "provides": [
@@ -7007,6 +7092,7 @@
         "collectDisplayUrlRestores",
         "configSecretValueOrCleared",
         "configUrlOrCleared",
+        "followClaudeTurn",
         "hyperlinkPcmDuration",
         "isSensitiveHeaderName",
         "maskExternalMcpServerForDisplay",
@@ -7137,6 +7223,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "InternalMcpHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "makeId",
           "kinds": [
             "read"
           ]
@@ -7415,6 +7508,20 @@
           ]
         },
         {
+          "provider": "01e-permission-modes.js",
+          "symbol": "PERMISSION_MODES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "AGENT_CLI_TYPES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01f-agent-cli-types.js",
           "symbol": "normalizeAgentCliType",
           "kinds": [
@@ -7466,6 +7573,20 @@
         {
           "provider": "02c-turn-segments.js",
           "symbol": "createTurnSegmentBuilder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "configAtCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeNow",
           "kinds": [
             "call"
           ]
@@ -7643,7 +7764,8 @@
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -7805,6 +7927,13 @@
           "symbol": "VoiceLexicon",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "05a-cli-live-rights.js",
+          "symbol": "followClaudeRights",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -8182,6 +8311,7 @@
         "ensureKimiServer",
         "ensureKimiWireSubagent",
         "fileURLToPath",
+        "followKimiTurn",
         "freeLoopbackPort",
         "friendlyKimiAcpError",
         "handleKimiAcpElicitation",
@@ -8371,7 +8501,8 @@
           "provider": "00-boot.js",
           "symbol": "makeId",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -8557,6 +8688,13 @@
           ]
         },
         {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "AGENT_CLI_TYPES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "captureWorkspaceTurnBaseline",
           "kinds": [
@@ -8616,6 +8754,41 @@
         {
           "provider": "02c-turn-segments.js",
           "symbol": "createToolGap",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "applySessionDesktopToolsOverride",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "configAtCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "configWithModeNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeStricter",
           "kinds": [
             "call"
           ]
@@ -8773,7 +8946,8 @@
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -8830,6 +9004,13 @@
           "symbol": "QuestionForm",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "05a-cli-live-rights.js",
+          "symbol": "followCliRights",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -12258,6 +12439,7 @@
         "classifyClaudeSubagentFailure",
         "classifyRuntimeToolFailure",
         "classifyToolPacks",
+        "claudeHelperRights",
         "claudePermissionMode",
         "claudeSubAgentTurnBudget",
         "claudeSubagentPermission",
@@ -12716,6 +12898,13 @@
           ]
         },
         {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "AGENT_CLI_TYPES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01p-work-data-store.js",
           "symbol": "WorkDataStore",
           "kinds": [
@@ -12787,7 +12976,35 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "configAtCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "helperPermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeStricter",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadConsentMark",
           "kinds": [
             "call"
           ]
@@ -12908,7 +13125,8 @@
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -13188,6 +13406,13 @@
         {
           "provider": "04i-provider-wire.js",
           "symbol": "retryWithToolDefinitions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05a-cli-live-rights.js",
+          "symbol": "followClaudeRights",
           "kinds": [
             "call"
           ]
@@ -14027,6 +14252,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "configAtCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "helperPermissionMode",
           "kinds": [
             "call"
@@ -14034,7 +14266,7 @@
         },
         {
           "provider": "02d-session-overrides.js",
-          "symbol": "liveSessionPermissionMode",
+          "symbol": "permissionModeStricter",
           "kinds": [
             "call"
           ]
@@ -15664,6 +15896,20 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "configAtCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "configWithModeNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "helperPermissionMode",
           "kinds": [
             "call"
@@ -15671,7 +15917,14 @@
         },
         {
           "provider": "02d-session-overrides.js",
-          "symbol": "liveSessionPermissionMode",
+          "symbol": "permissionModeBasisOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeNow",
           "kinds": [
             "call"
           ]
@@ -19015,6 +19268,20 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeBasisOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "roundRights",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
           "kinds": [
             "call"
@@ -21645,6 +21912,27 @@
         {
           "provider": "02-session-store.js",
           "symbol": "watchTurnFiles",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "cliBehindThread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "cliEngineMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "configAtCall",
           "kinds": [
             "call"
           ]
@@ -27249,6 +27537,13 @@
           "symbol": "sessionPermissionModeOverrides",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadConsentMark",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -35126,6 +35421,13 @@
           ]
         },
         {
+          "provider": "02d-session-overrides.js",
+          "symbol": "endThreadConsent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -38588,6 +38890,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "applySessionDesktopToolsOverride",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "liveSessionPermissionMode",
           "kinds": [
             "call"
@@ -38603,6 +38912,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadConsentMark",
           "kinds": [
             "call"
           ]
@@ -38743,6 +39059,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "AGENT_RUN_TERMINAL",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "CLAUDE_COMMAND_TOOLS",
           "kinds": [
             "read"
           ]
@@ -39023,6 +39346,20 @@
           ]
         },
         {
+          "provider": "02d-session-overrides.js",
+          "symbol": "applySessionPermissionModeOverride",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "cliBehindThread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -39095,6 +39432,20 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "nativeToolAvailableInContext",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "nativeToolGate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "nativeToolTier",
           "kinds": [
             "call"
           ]

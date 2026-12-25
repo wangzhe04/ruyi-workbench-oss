@@ -3,7 +3,7 @@
   "functions": {
     "src/13u-migration-center.js#createMigrationBackupOwner": 2432,
     "public/js/provider-settings.js#createProviderSettingsDomain": 2409,
-    "src/09-workflow.js#runOpenAiTurn": 2134,
+    "src/09-workflow.js#runOpenAiTurn": 2132,
     "public/js/steward-conversation.js#createStewardConversation": 1765,
     "public/js/session-experience.js#createSessionExperienceDomain": 1760,
     "public/js/chat-stream-runtime.js#createChatStreamRuntime": 1515,
@@ -21,7 +21,7 @@
     "public/js/composer-voice.js#createComposerVoice": 756,
     "src/13ap-session-fulltext-index.js#create": 755,
     "src/04kb-motion-module.js#RuyiMotionModule": 737,
-    "src/08-agent-runs.js#runSubAgentCoreBody": 730,
+    "src/08-agent-runs.js#runSubAgentCoreBody": 725,
     "src/13au-work-data-runtime-host.js#create": 723,
     "src/05-claude-engine.js#runClaudeTurn": 718,
     "src/01-config.js#normalizeConfig": 714,
@@ -60,8 +60,8 @@
     "src/13ah-work-data-setup.js#create": 330,
     "src/04k-hyperlink.js#answerCall": 326,
     "src/13d-core-domain-routes.js#decideIntervention": 323,
-    "src/10-context-governance.js#runSessionTurn": 319,
     "public/js/operations-observability.js#createOperationsObservabilityDomain": 318,
+    "src/10-context-governance.js#runSessionTurn": 318,
     "public/js/hyperlink-brief.js#renderSingle": 305,
     "public/js/steward-decisions.js#createStewardDecisions": 303,
     "src/13s-scheduler.js#schedulerFireOnce": 302

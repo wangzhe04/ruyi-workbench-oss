@@ -117,7 +117,7 @@ function registerItem(iv, nowMs) {
     requestedAt: Date.parse(iv.requestedAt) || nowMs,
     deadlineAt: Number(iv.deadlineAt) || 0,
     payload: iv.type === 'permission'
-      ? { requestId: String(iv.id), toolName: iv.toolName, displayTarget: iv.displayTarget, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, carriesData: iv.carriesData === true, alwaysAsk: iv.alwaysAsk === true, exemptCategories: iv.exemptCategories, input: iv.input || {} }
+      ? { requestId: String(iv.id), toolName: iv.toolName, displayTarget: iv.displayTarget, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, carriesData: iv.carriesData === true, alwaysAsk: iv.alwaysAsk === true, consentMark: iv.consentMark, exemptCategories: iv.exemptCategories, input: iv.input || {} }
       : { questions: Array.isArray(iv.questions) ? iv.questions : [], context: iv.context || '' },
   };
 }

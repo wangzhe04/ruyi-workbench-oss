@@ -909,18 +909,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const roleGuard = clampAgentRoleToParent(role, tier0, permModeOverride === 'plan' ? 'plan' : (permModeOverride || config.permissionMode || 'default'));
   const tier = roleGuard.toolTier;
   if (roleGuard.clamped) { try { logEvent({ kind: 'agent_role_clamped', engine: 'openai', roleId: role && role.id || '', source: role && role.source || '', clamped: roleGuard.clamped }); } catch { /* 遥测不阻断 */ } }
-  // 117m-A1(同 09 的 gateWithLiveMode,判据一字不差):子回合跑在父会话的档下,父线程中途改档要对
-  // 【这个】子回合生效。只有在本子回合期间【被改过】才接管;没改过返回 '' → 下面的 effMode 逐字节
-  // 走原来的优先级。角色自带的档(roleMode)与工作流下发的 permModeOverride 都排在它前面 —— 那两个
-  // 是节点级的授权约束,不能被会话级快切放宽。
-  // 改严是例外:permModeOverride 是派它时的档,线程之后改严了要跟(helperPermissionMode)。
-  const parentPermissionModeAtStart = liveSessionPermissionMode(parentSession && parentSession.id), overrideNow = helperPermissionMode(parentSession && parentSession.id, config, permModeOverride);
-  const liveParentPermissionMode = () => {
-    // 117m-A6（审查报回 P0-1，与 09 同一条判据）：父回合带了请求级档时，会话级中途改动不得接管。
-    if (config && config.permissionModeFromRequest === true) return '';
-    const live = liveSessionPermissionMode(parentSession && parentSession.id);
-    return (live && live !== parentPermissionModeAtStart) ? live : '';
-  };
+  // 117m-A1:子回合跑在父会话的档下,父线程中途改档要对【这个】子回合生效(判据与 09 同一个,02d permissionModeNow)。
+  // 派它时给了档的(permModeOverride)以那一档为上限:线程改严了跟着严,改宽了不跟;能当场问人的交办节点两头都跟。
+  const parentModeNow = helperPermissionMode(parentSession && parentSession.id, config, permModeOverride || config.permissionMode, interactivePermissions || !permModeOverride);
   const budgetPolicy = resolveSubAgentIterationBudget(maxIters, role, displayTask ?? task, config);
   const iterations = createToolIterationTracker(budgetPolicy);
 
@@ -1461,10 +1452,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         const contextWindow = providerConversationContextWindow(config, provider, subModel);   // 本批工具结果的预算口径(同主回合)
         const subToolImages = [];
         // 安全走查 S3:角色自带档(项目来源的先夹到不高于父档)排在 permModeOverride / 父线程实时档前面的优先级逐字不变 —— 只是项目角色那一档不再能比父档宽。
-        const currentParentMode = () => interactivePermissions && config.permissionModeFromRequest !== true
-          ? (liveSessionPermissionMode(parentSession && parentSession.id) || permModeOverride || config.permissionMode)
-          : (overrideNow() || liveParentPermissionMode() || config.permissionMode);
-        const modeNow = () => { const mode = currentParentMode(); return mode === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, mode).permissionMode || mode); };
+        // 用户自己的角色带着更宽的档:派出去之后线程又改严了,照样以线程的为准。
+        const modeNow = () => { const mode = parentModeNow(), own = mode === 'plan' ? '' : clampAgentRoleToParent(role, tier, mode).permissionMode;
+          return !own || parentModeNow.tightened() && permissionModeStricter(mode, own) ? mode : own; };
         const routeOf = name => resolveBridge(bridgedRoute, name);
         // One call and its permissions, judged again when it waited. state: the mode that counted, whether the user approved it, and
         // whether the permissions took it back (blocked).
@@ -1597,7 +1587,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             const recheck = () => recheckPermission(tc, ntier, args, state);
             // 2026-10 能力总闸补桥接面:内置桌面 MCP 里被设置关掉的工具在分发点拒绝(原生工具由下面的 toolCall 按 ctx 判,
             // 会话覆盖取 parentSession —— 这里取同一个,两边同口径)。
-            const bridgedPolicyOff = bridge || interactivePermissions ? toolDisabledByPolicy(tc.name, config, sessionDesktopToolsOf(parentSession), bridge) : '';
+            const switchedOff = async () => toolDisabledByPolicy(tc.name, await configAtCall(config, parentSession), sessionDesktopToolsOf(parentSession), bridge);   // 此刻的开关
+            const bridgedPolicyOff = bridge || interactivePermissions ? await switchedOff() : '';
             if (interactivePermissions && gate === 'ask' && !bridgedPolicyOff) {
               const boundary = !bridge ? await preflightWriteBoundary(tc.name, args, { session: parentSession, config, workingDir }) : null;
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
@@ -1646,6 +1637,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                     toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
                     recheckAfterWait(tc, ntier, args, state);
                     shared.begin();
+                    const off = await switchedOff(); if (off) throw new Error(toolDisabledResult(tc.name, off).error);   // 问人、排队都可能等上很久
                     checkpoint = await journalBridgedWrite(tc.name, args, place.session, config, { sessionId: parentSession.id, turnSeq: parentSession.turnSeq });
                     recheck();
                     if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session: place.session, config, workingDir: place.dir, signal: ctrl && ctrl.signal });

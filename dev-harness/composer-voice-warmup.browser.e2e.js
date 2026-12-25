@@ -91,8 +91,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
       return { asr: String(window.state.config.asrProviderId || ''), stream: String(window.state.config.asrStreamProviderId || '') };
     })()`, 600);
     ok(Boolean(ready) && ready.asr === 'toolbox-fake-cold' && ready.stream === 'toolbox-fake-stream', `A4 首屏就绪,页面里的 config 带着两个 toolbox 端点(实得 ${JSON.stringify(ready)})`);
-    await fx.evaluate(`(document.querySelector('#lensSeg [data-lens="classic"]') || { click() {} }).click(), true`);
-    await fx.waitForEval(`(() => document.documentElement.getAttribute('data-shell-mode') === 'classic' && !document.documentElement.dataset.vt ? 1 : null)()`);
+    await fx.setLens('classic');
 
     // 页内探针:按钮状态序列(MutationObserver)、getUserMedia 次数(桩)、/api/audio/* 请求、播报与 toast。
     // document.hasFocus 固定成可控的开关:无头浏览器对它的回答不可靠,而 H 段要专门验「人不在前台」。
