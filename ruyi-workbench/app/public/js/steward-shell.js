@@ -9,6 +9,7 @@ import { createStewardBoard, STEWARD_FOCUS_THREAD_EVENT } from './steward-board.
 import { createThreadHead } from './thread-head.js';
 import { createQuietCard } from './quiet-card.js';
 import { createStewardDecisions } from './steward-decisions.js';
+import { bindOldTalks } from './steward-old-talks.js';
 import { toast, CONFIG_CHANGED_EVENT } from './util.js';   // 123-M2：安静卡「稍后」建不成那条 reminder 时的一句提示；走查 P0：配置换新的那一个事件名
 import { stewardEscapeStack, byId, STEWARD_POLL_MS_MIN, STEWARD_POLL_MS_DEFAULT, STEWARD_POLL_MS_CONNECTED, STEWARD_POLL_DUE_SLACK_MS as POLL_DUE_SLACK_MS, createPollLifecycle } from './steward-chips.js';   // 117j UX-F3：Esc 逐层的唯一监听点；33 号文 §4：轮询常量（下限/默认/容差）也只有那一份；121-K2b：事件流连着时的兜底节拍同源；轮询生命周期（启停／门控）同一份
 // 33 号文 §4「`steward-shell.js:92,105,108`」：壳模式本机偏好只有一份定义，byId 只有
@@ -466,14 +467,14 @@ export function createStewardShellDomain({
     // （js/shell-mode.js 一处实现：切视角 ＋ openSession，不再有返回标记与返回带）。
     openClassicWindow: sessionId => openInWorkbench(sessionId),
     // 117s-C：转注入渲染器。对话区自己不 import 它（A2 锁：本域内相对路径），缺席时回落纯文本。
-    renderMarkdownInto, highlightIn, humanizeToolName,
-    renderFilePreviewInto,
+    renderMarkdownInto, highlightIn, humanizeToolName, renderFilePreviewInto,
     prepareDeliveryRevision: source => composer.beginDeliveryRevision(source),
     openOnboardingWizard,   // 122-L1b（36 号文 §2.13）：管家问候行下那枚「开始引导」，与工作台空态同一个入口
   });
   // 128h-J03:焦点＝右栏抽屉此刻那一条。drawer 在下面才建 —— 这里是个闭包,输入时才调(那时早已就位;
   // 真在建好之前被调到会抛 TDZ,composer 那一侧 try/catch 当「没有焦点」)。
   const composer = createStewardComposer({ api, state, t, isStewardMode, conversation, isProtectedImage });
+  bindOldTalks({ api, t, renderMarkdownInto });
   // 117d：线程抽屉。它自己持有轮询与模式观察者（本文件的 C2a「恰好一处 setInterval」不受影响 ——
   // 抽屉那一处住在 steward-drawer.js 里，与 avatar 轮询各自独立门控）。
   const drawer = createStewardDrawer({ api, state, t, isStewardMode, applyShellMode, openSession });

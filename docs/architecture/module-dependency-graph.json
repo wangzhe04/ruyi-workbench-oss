@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 170,
-    "providedSymbols": 5776,
-    "requiredSymbols": 5478,
-    "edges": 1142,
+    "providedSymbols": 5783,
+    "requiredSymbols": 5482,
+    "edges": 1143,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -34515,6 +34515,8 @@
         "STEWARD_COMMITMENT_I18N",
         "STEWARD_COMMITMENT_TEXT",
         "STEWARD_RELAY_SETTLE_WAIT_MS",
+        "STEWARD_TALK_ID",
+        "STEWARD_TALK_LIMITS",
         "STEWARD_VISIT_DIGEST_PAGES",
         "kimiChoiceByWords",
         "runStewardTurn",
@@ -34551,6 +34553,11 @@
         "stewardRunActOnce",
         "stewardRunClaimedTurn",
         "stewardScheduleInboxDrain",
+        "stewardTalkOpen",
+        "stewardTalkRead",
+        "stewardTalkRow",
+        "stewardTalkShown",
+        "stewardTalksList",
         "stewardTrimVisits",
         "stewardUnusedVisitFile",
         "stewardUserWaiters",
@@ -34728,6 +34735,13 @@
           "symbol": "normalizeSessionEngineRoute",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -35302,6 +35316,13 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
@@ -35621,6 +35642,20 @@
         {
           "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardRunAct",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardTalkOpen",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardTalksList",
           "kinds": [
             "call"
           ]
@@ -55697,6 +55732,7 @@
       "to": "00-boot.js",
       "symbols": [
         "SessionExecutionHooks",
+        "URL",
         "apiFailure",
         "json",
         "nowIso"
@@ -55844,6 +55880,8 @@
         "stewardRelayDeliver",
         "stewardResetConversation",
         "stewardRunAct",
+        "stewardTalkOpen",
+        "stewardTalksList",
         "stewardVisit"
       ],
       "direction": "backward"
@@ -57617,6 +57655,14 @@
       "to": "02e-session-engine-route.js",
       "symbols": [
         "normalizeSessionEngineRoute"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13q-steward-runner-turn.js",
+      "to": "03a-privacy-gateway.js",
+      "symbols": [
+        "PrivacyGateway"
       ],
       "direction": "backward"
     },
