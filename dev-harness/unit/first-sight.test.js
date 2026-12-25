@@ -54,11 +54,18 @@ test('the status says that it is still looking: neither found nor missing', asyn
   assert.equal(Object.hasOwn(JSON.parse(fs.readFileSync(CONFIG, 'utf8')), 'claudePath'), false, 'what is not known yet is not written down');
 });
 
+// Windows does not rename a folder while a file in it is open, and the program may just be writing its list there.
+async function rename(from, to) {
+  for (let i = 0; ; i++) {
+    try { return fs.renameSync(from, to); }
+    catch (error) { if (i >= 100 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error; await new Promise(go => setTimeout(go, 50)); }
+  }
+}
 test('no thread at all, and settings that cannot be read, are answered as well', async () => {
   const kept = path.join(HOME, 'sessions'), aside = path.join(HOME, 'aside');
-  fs.renameSync(kept, aside);
+  await rename(kept, aside);
   try { await s.invalidateSessionIndex(); assert.deepEqual((await get('/api/sessions')).sessions, []); }
-  finally { fs.rmSync(kept, { recursive: true, force: true }); fs.renameSync(aside, kept); await s.invalidateSessionIndex(); }
+  finally { fs.rmSync(kept, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); await rename(aside, kept); await s.invalidateSessionIndex(); }
   const good = fs.readFileSync(CONFIG, 'utf8');
   fs.writeFileSync(CONFIG, '{ "configSchema": 12, "defaultWorkspace": ');
   try { assert.equal((await get('/api/status')).ok, true); assert.equal((await get('/api/sessions')).sessions.length, 1); }
