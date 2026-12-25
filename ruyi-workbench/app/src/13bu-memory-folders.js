@@ -238,8 +238,8 @@ async function describeMemoryFolder(cwd) {
 
 // ── what the page changes; all of it inside withMemoryFolders ───────────────────────────────────────────────────
 const memoryGroupServesOthers = key => [...memoryFolderRows()].some(([own, row]) => own !== key && (row.use === key || row.into === key));
-async function aboutMemoryFolder(cwd) { const { real, id } = await lookAtFolder(cwd); return { path: path.resolve(cwd), ...(real ? { real, id } : {}) }; }
-const decided = { quiet: true, auto: false, past: false, late: 0 };
+async function aboutMemoryFolder(cwd) { const { real, id } = await lookAtFolder(cwd); return { path: path.resolve(cwd), ...(real ? { real, id } : {}), past: false }; }   // what stands at this address now is not past
+const decided = { quiet: true, auto: false, late: 0 };
 // The folder leaves its project for `target`, or for a project of its own. The group under its address may still serve other folders, or
 // keep notes: then only the folder turns away and a new group is made for it.
 async function turnMemoryFolder(folder, cwd, target, more = {}) {

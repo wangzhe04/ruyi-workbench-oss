@@ -313,3 +313,8 @@ test('choosing a project again after separating holds through the next renaming'
   const third = path.join(at, 'A_2'); fs.renameSync(second, third); restart(); assert.deepEqual(await ids(third), []); await yes(third, 'join', { project: key(first) });
   const fourth = path.join(at, 'A_3'); fs.renameSync(third, fourth); restart(); assert.deepEqual(await ids(fourth), ['alt']);
 });
+test('an earlier name stays past when another folder later moves the notes that lie under it', async () => {
+  const first = folder('A'), other = folder('C'), far = folder('D'); await save(first, 'alt'); await ids(first); await yes(other, 'join', { project: key(first) }); await save(far, 'fern');
+  const second = path.join(at, 'A_1'); fs.renameSync(first, second); await ids(second); await yes(second, 'separate'); await yes(other, 'merge', { project: key(far) });
+  const third = path.join(at, 'A_2'); fs.renameSync(second, third); restart(); assert.deepEqual(await ids(third), []);
+});
