@@ -2071,7 +2071,10 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
     }
     // v1.9 图片 OCR 文本兜底:图片没随消息发像素时(端点不收图/图超限),OCR 文本走同款围栏＋中和,
     // 纯文本模型也能拿到图里的文字。只有 OCR 真跑过的才落 record.ocrText(13b maybeOcrImageAttachment)。
+    if (['nobody', 'empty'].includes(file.ocrBy)) lines.push(file.ocrBy === 'empty' ? '  (you cannot see this picture; no words were found in it)' : '  (you cannot see this picture, and nobody could read the words in it: say so instead of guessing)');
     if (file.ocrText) {
+      if (file.ocrBy === 'windows') lines.push('  (the words in this picture as the text recognition of Windows read them; figures are often wrong: say so when you use one)');
+      if (file.ocrBy === 'scan-text') lines.push('  (the words in this picture as the component Scan text read them; [?] marks what it is not sure of, other places can be wrong too)');
       lines.push('  <attachment kind="image-ocr" untrusted>');
       lines.push(fence(file.ocrText));
       lines.push('  </attachment>');

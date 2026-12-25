@@ -28066,7 +28066,10 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
     }
     // v1.9 图片 OCR 文本兜底:图片没随消息发像素时(端点不收图/图超限),OCR 文本走同款围栏＋中和,
     // 纯文本模型也能拿到图里的文字。只有 OCR 真跑过的才落 record.ocrText(13b maybeOcrImageAttachment)。
+    if (['nobody', 'empty'].includes(file.ocrBy)) lines.push(file.ocrBy === 'empty' ? '  (you cannot see this picture; no words were found in it)' : '  (you cannot see this picture, and nobody could read the words in it: say so instead of guessing)');
     if (file.ocrText) {
+      if (file.ocrBy === 'windows') lines.push('  (the words in this picture as the text recognition of Windows read them; figures are often wrong: say so when you use one)');
+      if (file.ocrBy === 'scan-text') lines.push('  (the words in this picture as the component Scan text read them; [?] marks what it is not sure of, other places can be wrong too)');
       lines.push('  <attachment kind="image-ocr" untrusted>');
       lines.push(fence(file.ocrText));
       lines.push('  </attachment>');
@@ -113468,6 +113471,8 @@ const STEER_REFUSAL = Object.freeze({
 });
 const steerRefusal = which => ({ kind: 'json', body: { ok: false, error: { ...STEER_REFUSAL[which], params: {} } } });
 // 附件只按上传 id/name 重定位,绝不把请求里的 path 当可读文件。与普通消息使用同一上传目录。
+// 图里的字由谁读的:组件「扫描件识字」、Windows、图里没有字、没有谁能读。跟着附件走到模型和人面前,别的写法一律不认。
+const IMAGE_WORDS_BY = Object.freeze(['scan-text', 'windows', 'empty', 'nobody']);
 async function steerAttachments(raw, sessionId, live) {
   if (raw == null) return [];
   if (!Array.isArray(raw) || raw.length > 12) throw new Error('最多递送 12 个上传附件');
@@ -113502,6 +113507,7 @@ async function steerAttachments(raw, sessionId, live) {
       ...(sendPath && insideUploads(sendPath) ? { sendPath } : {}),
       ...(typeof item.textPreview === 'string' ? { textPreview: item.textPreview.slice(0, 12000) } : {}),
       ...(typeof item.ocrText === 'string' ? { ocrText: item.ocrText.slice(0, 12000) } : {}),
+      ...(image && IMAGE_WORDS_BY.includes(item.ocrBy) ? { ocrBy: item.ocrBy } : {}),
       ...(typeof item.transcript === 'string' ? { transcript: item.transcript.slice(0, 12000) } : {}) });
   }
   return out;
@@ -114079,8 +114085,8 @@ async function maybeTranscribeAudioAttachment(file) {
   } catch { file.transcribeError = 'asr.internal'; }
 }
 // v1.9 图片输入增强(与上面音频转写同模具:尽力而为、绝不 throw、未配置/缺席零行为):
-//   ① maybeOcrImageAttachment —— OCR 文本兜底。当前主端点【不收图】(provider.vision !== true)时,上传即经
-//      桥接的 ai_computer_control__ocr_image 把图里的文字落 record.ocrText;进提示词由 03 buildAttachmentPrompt
+//   ① maybeOcrImageAttachment —— OCR 文本兜底。当前主端点【不收图】(provider.vision !== true)时,上传即由组件「扫描件识字」
+//      (没有它就经桥接的 ai_computer_control__ocr_image)把图里的文字落 record.ocrText,谁读的落 record.ocrBy;进提示词由 03 buildAttachmentPrompt
 //      打 <attachment kind="image-ocr" untrusted> 围栏,纯文本模型也能拿到图内文字。端点收图(vision=true)时
 //      不 OCR —— 像素随消息直达模型,OCR 是纯开销。
 //   ② maybeCompressImageAttachment —— 超限压缩。图片 >5MB 且端点收图时,用桥接的 ai_computer_control__image_resize
@@ -114097,6 +114103,32 @@ async function bridgedToolClient(config, toolName) {
   return client ? { client, toolName: bridge.toolName } : null;
 }
 
+let IMAGE_WORDS_WAIT_MS = 120000;
+// 组件「扫描件识字」:画出来的测试页上数字全对,Windows 只对六成。只用会「取完就删」的版本 —— 旧版会把每张贴进来的图里的字
+// 留在组件自己的文件夹里,线程删了它还在。回文字;'' = 图里没有字;null = 它读不了,换 Windows。
+async function readImageWithComponent(file, config) {
+  if (!/\.(?:png|jpe?g|webp|bmp)$/i.test(String(file.name || file.path))) return null;
+  const target = await bridgedToolClient(config, 'toolbox_scan_text__scan_read');
+  if (!target?.client.tools?.find(tool => tool.name === target.toolName)?.inputSchema?.properties?.temporary) return null;
+  const ask = (tool, args) => target.client.callTool(tool, args, 60000);
+  try {
+    let job = await ask('scan_read', { paths: [file.path], temporary: true });
+    for (const end = Date.now() + IMAGE_WORDS_WAIT_MS; job?.ok && ['queued', 'running'].includes(job.state);) {
+      if (Date.now() > end) { await ask('scan_cancel', { id: job.id }); return null; }
+      job = await ask('scan_status', { id: job.id, waitSeconds: 5 });
+    }
+    if (!job?.ok || job.state !== 'done') return null;
+    let text = '', piece = {};
+    for (let i = 0; i < 100 && (!i || piece.next !== undefined); i++) {   // 超出上限的也取完:取到最后一段,组件才删
+      piece = await ask('scan_text', { id: job.id, ...(i ? { next: piece.next } : {}) });
+      if (!piece?.ok) return null;
+      if (text.length < IMAGE_OCR_MAX_CHARS) text += (i ? '\n' : '') + String(piece.text || '');
+    }
+    text = text.replace(/^== 第 1 页 ==\s*/, '').trim();
+    return text === '（没有找到文字）' ? '' : text;
+  } catch { return null; }
+}
+
 async function maybeOcrImageAttachment(file) {
   try {
     if (!file || file.kind !== 'image' || !file.path) return;
@@ -114104,14 +114136,17 @@ async function maybeOcrImageAttachment(file) {
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
     const provider = activeOpenAiProvider(config);
     if (provider && provider.vision === true) return; // 收图端点:像素直达,不需要 OCR 文本
+    const keep = (text, by) => { if (text.trim()) { file.ocrText = text.slice(0, IMAGE_OCR_MAX_CHARS); file.ocrBy = by; } else if (provider) file.ocrBy = 'empty'; };
+    if (provider) file.ocrBy = 'nobody';   // 命令行引擎(没有 provider)自己会看图,不说它看不见
+    const words = provider ? await readImageWithComponent(file, config) : null;
+    if (words !== null) return keep(words, 'scan-text');
     const target = await bridgedToolClient(config, 'ai_computer_control__ocr_image');
     if (!target) return;
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
     const result = await target.client.callTool(target.toolName, { path: file.path, lang: 'zh' });
     if (!result || result.ok === false) return;
-    const text = typeof result.text === 'string' ? result.text
-      : (typeof result.content === 'string' ? result.content : '');
-    if (text.trim()) file.ocrText = text.slice(0, IMAGE_OCR_MAX_CHARS);
+    keep(typeof result.text === 'string' ? result.text
+      : (typeof result.content === 'string' ? result.content : ''), 'windows');
   } catch (error) { file.ocrError = error.code === 'privacy.media_not_supported' ? error.code : 'ocr.internal'; }
 }
 
