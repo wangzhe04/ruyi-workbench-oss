@@ -10042,7 +10042,9 @@
         "MEMORY_KEY_RE",
         "MemoryFolderHooks",
         "MemoryFolders",
+        "forgetMemoryRename",
         "isMissing",
+        "keepMemoryNoteHere",
         "lookAtFolder",
         "memoryFolderDamaged",
         "memoryFolderRows",
@@ -10062,6 +10064,7 @@
         "memoryProjectOfKey",
         "memoryProjectStations",
         "memorySelectionKey",
+        "memoryStoredFor",
         "projectKeyForCwd",
         "sameFolderId",
         "sameMemoryProject",
@@ -10516,8 +10519,10 @@
         "memoryBodyStore",
         "memoryCardKey",
         "memoryCardMergedNote",
+        "memoryCardNow",
         "memoryCardOccupied",
         "memoryCardSame",
+        "memoryCardTargets",
         "memoryConfigBytes",
         "memoryCoreLine",
         "memoryCoreScore",
@@ -10528,6 +10533,7 @@
         "memoryExplicitRetrievalText",
         "memoryFailureResponse",
         "memoryField",
+        "memoryFileRevision",
         "memoryGlobalDir",
         "memoryGlobalScopeAllowed",
         "memoryHabitStandsApart",
@@ -10537,7 +10543,6 @@
         "memoryIsExpired",
         "memoryItemWriteChains",
         "memoryLibraryWriteGeneration",
-        "memoryLinkCardNow",
         "memoryLinkIds",
         "memoryMaintenanceAllowed",
         "memoryMaintenanceRevision",
@@ -11061,6 +11066,20 @@
         },
         {
           "provider": "06da-memory-folders.js",
+          "symbol": "forgetMemoryRename",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "keepMemoryNoteHere",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
           "symbol": "MEMORY_KEY_RE",
           "kinds": [
             "read"
@@ -11145,6 +11164,13 @@
         },
         {
           "provider": "06da-memory-folders.js",
+          "symbol": "memoryStoredFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
           "symbol": "projectKeyForCwd",
           "kinds": [
             "call"
@@ -11160,6 +11186,13 @@
         {
           "provider": "06da-memory-folders.js",
           "symbol": "settleMemoryFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "withMemoryFolders",
           "kinds": [
             "call"
           ]
@@ -36618,6 +36651,8 @@
         "MEMORY_PROJECT_NAME_MAX",
         "aboutMemoryFolder",
         "bothMemoryRelationFiles",
+        "carryLateMemoryNotes",
+        "carryMemoryNotes",
         "changeMemoryFolder",
         "decided",
         "describeMemoryFolder",
@@ -36634,6 +36669,7 @@
         "memoryNotedIn",
         "memoryNotesOf",
         "memoryNotesToTake",
+        "memoryRenames",
         "memorySealedAs",
         "memoryTextNotedIn",
         "moveMemoryNotes",
@@ -36882,6 +36918,13 @@
         {
           "provider": "06da-memory-folders.js",
           "symbol": "isMissing",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "keepMemoryNoteHere",
           "kinds": [
             "call"
           ]

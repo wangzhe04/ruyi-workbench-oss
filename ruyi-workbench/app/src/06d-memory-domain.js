@@ -501,6 +501,7 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
   if (Buffer.byteLength(content, 'utf8') > 260 * 1024) return { ok: false, error: '记忆正文超过 256KB 上限(按 UTF-8 字节计,中文约 8 万字)' };   // 260KB=正文上限+frontmatter 余量,与读侧一致
   // 第25波 25.1: 收编 atomicWriteJson(载荷是 markdown 字符串,直接透传;获得 rename 重试 + 失败清 tmp)。
   memoryLibraryWriteGeneration++; try { await memoryBodyStore(dir, id).write(content); } finally { memoryLibraryWriteGeneration++; }
+  if (scope === 'project' && !hadPrev) await forgetMemoryRename(path.basename(dir), id);
   if (typeof MemorySemanticHooks !== 'undefined') MemorySemanticHooks.changed?.(cwd, memoryRetrievalKey({scope,id}));
   return { ok: true, memory: { id, scope, name, description, type, file: dest, createdAt, updatedAt, core, coreSummary, importance, reviewAfter, expiresAt } };
 }
@@ -1567,7 +1568,7 @@ async function commitToolMemoryProposalUnlocked(sid, turnSeq, cwd, proposal, sem
     if (!await memoryProposalTargetsAllowed(previous, sid, cwd)) return { error: 'The pending card contains a memory no longer selected by this thread' };
     const unchanged = { proposalId: state.current.id, proposal: previous, source: state.current.source, alreadyPending: true };
     if (state.current.source !== 'tool' || !mergeable(previous) || !mergeable(proposal)) return unchanged;
-    if (!sameMemoryProject(state.current.projectKey, projectKeyForCwd(cwd))) return { error: 'Pending card belongs to another project' };
+    if (!memoryStoredFor(state.current.projectKey, projectKeyForCwd(cwd))) return { error: 'Pending card belongs to another project' };
     const current = unpack(previous).map(item => ({ status: 'pending', ...item }));
     if (current.some(item => item.status !== 'pending')) return { error: 'The current card is already being applied' };
     const keys = new Set(current.map(memoryBatchItemKey));
@@ -1587,11 +1588,11 @@ async function commitToolMemoryProposalUnlocked(sid, turnSeq, cwd, proposal, sem
   // 由新的取代;装不下、换了项目或种类不能同卡的才丢,并按名字写进回执。
   let prior = null;
   if (!append && state.current?.status === 'pending') {
-    const old = state.current, open = unpack(old.proposal).filter(item => !item.status || item.status === 'pending');
+    const old = state.current, open = unpack(memoryCardNow(old.proposal, old.projectKey)).filter(item => !item.status || item.status === 'pending');
     const fresh = unpack(proposal), named = item => String(item.name || '').trim().toLowerCase();
     const same = (a, b) => memoryBatchItemKey(a) === memoryBatchItemKey(b) || (!a.targetId && !b.targetId && named(a) && named(a) === named(b));
     const replaced = open.filter(item => fresh.some(row => same(item, row)));
-    let carried = old.source === 'tool' && mergeable(old.proposal) && mergeable(proposal) && sameMemoryProject(old.projectKey, projectKeyForCwd(cwd))
+    let carried = old.source === 'tool' && mergeable(old.proposal) && mergeable(proposal) && memoryStoredFor(old.projectKey, projectKeyForCwd(cwd))
       && await memoryProposalTargetsAllowed(old.proposal, sid, cwd) ? open.filter(item => !replaced.includes(item)) : [];
     carried = carried.slice(0, Math.max(0, MEMORY_PROPOSAL_BATCH_MAX - fresh.length));
     const batch = rows => ({ kind: 'memory_batch', items: rows.map(({ sourceSessionId: _s, sourceTurnSeq: _t, ...item }) => ({ ...item, status: 'pending' })) });
@@ -1738,7 +1739,14 @@ async function prepareMemoryMaintenanceItem(input, cwd, session, config, registr
   return { ok: true, proposal };
 }
 
+// What a waiting card was made for: what the note says. Not the file it is in: a note that moves to another project is written anew, with
+// or without its `folder:` line.
 async function memoryMaintenanceRevision(memory) {
+  const text = String(await memoryBodyStore(path.dirname(memory.file), memory.id).read()).replace(/^\uFEFF/, ''), { folder, ...head } = parseFrontmatter(text);
+  return crypto.createHash('sha256').update(JSON.stringify([head, text.replace(/^---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '').trim()])).digest('hex');
+}
+// Cards made before 3.4 carry a hash of the file instead.
+async function memoryFileRevision(memory) {
   const stat = await fsp.stat(memory.file, { bigint: true });
   const identity = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('/');
   return crypto.createHash('sha256').update(identity).digest('hex');
@@ -1825,6 +1833,7 @@ async function migrateMemoryUnlocked(id, fromKey, targetCwd) {
   try { await fsp.access(dest); return { ok: false, conflict: true, error: '目标项目组已存在同名记忆(' + safe + '),请先重命名或删除' }; } catch (error) { if (error?.code !== 'ENOENT') throw error; }
   try { await fsp.mkdir(destDir, { recursive: true }); } catch { /* 已存在 */ }
   await writeMemoryMeta(destDir, targetCwd);
+  await withMemoryFolders(() => keepMemoryNoteHere(targetKey, safe));
   memoryLibraryWriteGeneration++; try { await memoryBodyStore(destDir, safe).write(content); } finally { memoryLibraryWriteGeneration++; }   // authenticate source, then rebind to the destination project
   // 3.4 忆1: the links go along, or an old note that was replaced comes back as if it were valid. A link moves with its second end.
   let links;
@@ -2257,8 +2266,8 @@ async function replayPendingMemoryProposal(sessionId) {
   if (!session || session.id !== sid) return { ok: true, proposal: null, reason: 'session_unavailable' };
   const config = await readConfig();
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
-  if (cur.projectKey && !sameMemoryProject(cur.projectKey, projectKeyForCwd(cwd))) return cur.confirming ? unavailableMemoryReview(cur.id) : { ok: true, proposal: null, reason: 'project_changed' };
-  if (!await memoryProposalTargetsAllowed(cur.proposal, sid, cwd)) return unavailableMemoryReview(cur.id);
+  if (cur.projectKey && !memoryStoredFor(cur.projectKey, projectKeyForCwd(cwd))) return cur.confirming ? unavailableMemoryReview(cur.id) : { ok: true, proposal: null, reason: 'project_changed' };
+  if (!await memoryProposalTargetsAllowed(memoryCardNow(cur.proposal, cur.projectKey), sid, cwd)) return unavailableMemoryReview(cur.id);
   return { ok: true, proposal: cur.proposal, proposalId: cur.id, replayed: true, reason: 'pending_replay' };
 }
 
@@ -2299,9 +2308,9 @@ async function decideMemoryProposalUnlocked(sid, proposalId, decided) {
 async function applyMemoryBatchProposal(sid, proposalId, cwd, accept, overrides) {
   const state = await readMemoryProposalState(sid);
   if (!state.current || state.current.id !== proposalId || state.current.status !== 'pending') return { ok: false, errorCode: 'memory.proposal_gone', error: 'proposal not found' };
-  if (state.current.projectKey && !sameMemoryProject(state.current.projectKey, projectKeyForCwd(cwd))) return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再操作' };
+  if (state.current.projectKey && !memoryStoredFor(state.current.projectKey, projectKeyForCwd(cwd))) return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再操作' };
   if (!Array.isArray(accept)) return { ok: false, error: 'accept (indexes of the items the user confirmed) is required for a batch proposal' };
-  const p = state.current.proposal;
+  const p = memoryCardNow(state.current.proposal, state.current.projectKey);
   const items = Array.isArray(p.items) ? p.items : [];
   if (!accept.every(i => Number.isInteger(i) && i >= 0 && i < items.length))
     return { ok: false, error: 'The selected rows do not match this card' };
@@ -2377,25 +2386,28 @@ async function applyMemoryRelationProposal(sessionId, proposalId, cwd, opts = {}
 async function applyMemoryRelationProposalUnlocked(sid, proposalId, cwd, opts) {
   const state = await readMemoryProposalState(sid);
   if (!state.current || state.current.id !== String(proposalId) || state.current.status !== 'pending') return { ok: false, errorCode: 'memory.proposal_gone', error: 'proposal not found' };
-  if (state.current.projectKey && !sameMemoryProject(state.current.projectKey, projectKeyForCwd(cwd))) return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再操作' };
+  if (state.current.projectKey && !memoryStoredFor(state.current.projectKey, projectKeyForCwd(cwd))) return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再操作' };
   const p = state.current.proposal || {};
   const kind = p.kind || 'memory';
   if (kind === 'memory_batch') {
     return applyMemoryBatchProposal(sid, proposalId, cwd, opts?.accept, opts?.overrides);
   }
   if (kind !== 'memory_revise' && kind !== 'relation_propose' && kind !== 'relation_revoke') return { ok: false, error: '该候选不是记忆维护提议，请用编辑弹窗保存' };
-  const applied = await applyMemoryMaintenanceItem(memoryLinkCardNow(p, state.current.projectKey), cwd, sid, () => { state.current.confirming = true; return writeMemoryProposalState(sid, state); });
+  const applied = await applyMemoryMaintenanceItem(memoryCardNow(p, state.current.projectKey), cwd, sid, () => { state.current.confirming = true; return writeMemoryProposalState(sid, state); });
   if (!applied || !applied.ok) return { ok: false, ...(applied && applied.conflict ? { conflict: true } : {}), ...(applied && applied.errorCode ? { errorCode: applied.errorCode, errorParams: applied.errorParams } : {}), error: (applied && applied.error) || 'apply failed' };
   await decideMemoryProposalUnlocked(sid, proposalId, 'saved');
   return { ok: true, proposalId, kind, applied };
 }
 
-// A card about a link names two notes. If this folder's notes went to another project meanwhile, one of them can have another id there, and
-// its old id be another note: the card means the note it named. A card written after that keeps the project instead of the folder
-// (as memorySelectionKey does), for then the id is already the one of today.
+// A card names notes: the two ends of a link, or what it changes or deletes. If this folder's notes went to another project meanwhile, one
+// of them can have another id there, and its old id be another note: the card means the note it named. A card written after that keeps the
+// project instead of the folder (as memorySelectionKey does), for then the id is already the one of today.
+const memoryCardTargets = p => (p?.kind === 'memory_batch' ? p.items || [] : [p]).filter(row => row?.targetId && row.targetScope !== 'global');
 const memoryLinkIds = p => (p.kind === 'relation_propose' && p.scope !== 'global' ? [String(p.from || ''), String(p.to || '')] : []);
-const memoryCardKey = (p, folderKey) => (memoryLinkIds(p).some(id => memoryIdsSince(id, folderKey).length > 1) ? memoryProjectOfKey(folderKey) : folderKey);
-function memoryLinkCardNow(p, key) {
+const memoryCardKey = (p, folderKey) => ([...memoryLinkIds(p), ...memoryCardTargets(p).map(row => row.targetId)].some(id => memoryIdsSince(id, folderKey).length > 1) ? memoryProjectOfKey(folderKey) : folderKey);
+// Targets are renamed in the card itself (what is stored about the confirmation belongs to it); a link card is answered with a copy.
+function memoryCardNow(p, key) {
+  for (const row of memoryCardTargets(p)) row.targetId = memoryIdsSince(row.targetId, key).at(-1);
   const [from, to] = memoryLinkIds(p).map(id => memoryIdsSince(id, key).at(-1));
   return from && to ? { ...p, from, to } : p;
 }
@@ -2447,7 +2459,7 @@ async function applyMemoryMaintenanceItemUnlocked(p, cwd, sid, persistIntent) {
     }
     if (!target.ok) return { ok: false, error: '目标记忆已不存在' };
     // 版本校验:建议是对着提议那一刻的内容写的;之后用户手改过(updatedAt 变了)就不应用,否则旧建议会静默盖掉新的手改。
-    if ((p.baseRevision && await memoryMaintenanceRevision(target.memory) !== p.baseRevision) ||
+    if ((p.baseRevision && await memoryMaintenanceRevision(target.memory) !== p.baseRevision && await memoryFileRevision(target.memory) !== p.baseRevision) ||
         (p.baseUpdatedAt && String(target.memory.updatedAt || '') !== String(p.baseUpdatedAt))) {
       return { ok: false, conflict: true, errorCode: 'memory.proposal_stale', errorParams: { name: target.memory.name },
         error: `「${target.memory.name}」在这条修改建议提出之后又被改过了；为免覆盖你的改动，这张卡没有应用。请忽略它，需要的话让 AI 对着最新内容重新提议` };
@@ -2499,7 +2511,7 @@ async function saveConfirmedNewMemory(sessionId, proposalId, input, cwd) {
     if (!current || current.id !== proposalId || current.status !== 'pending' ||
         (current.proposal?.kind && current.proposal.kind !== 'memory'))
       return { ok: false, missingProposal: true, errorCode: 'memory.proposal_gone', error: 'single memory proposal not found' };
-    if (current.projectKey && !sameMemoryProject(current.projectKey, projectKeyForCwd(cwd)))
+    if (current.projectKey && !memoryStoredFor(current.projectKey, projectKeyForCwd(cwd)))
       return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再保存' };
     const session = await loadSession(sid);
     if (!session || !sameMemoryProject(projectKeyForCwd(session.cwd), projectKeyForCwd(cwd)))
@@ -3367,7 +3379,7 @@ function memoryExclusionSet(session, cwd) {
     const id = String((raw && raw.id) || '').trim();
     if (!id) continue;
     const scope = raw && raw.scope === 'global' ? 'global' : 'project';
-    if (scope === 'project' && raw.projectKey && !sameMemoryProject(String(raw.projectKey), curKey) && raw.projectKey !== memoryProjectOfKey(curKey)) continue;   // the last: memorySelectionKey keeps the project where a folder would be ambiguous
+    if (scope === 'project' && raw.projectKey && !memoryStoredFor(String(raw.projectKey), curKey)) continue;
     for (const now of scope === 'project' ? memoryIdsSince(id, raw.projectKey || curKey) : [id]) out.add(scope + ':' + now);
   }
   return out;
@@ -3409,7 +3421,7 @@ function eligibleMemoryEntries(session, registry, cwd, config, onSourceMismatch,
     if (seen.has(key)) continue;
     // P3-3: project 条目锁定「启用当时的 projectKey」。换了项目目录(当前 cwd 的 projectKey 与之不符)→ 跳过注入并
     // 通知一次(即便当前项目恰有同 id 记忆也不顶替,防调包)。空 projectKey = 旧数据宽松匹配(下次保存固化)。
-    if (s.scope === 'project' && s.projectKey && !sameMemoryProject(s.projectKey, curKey)) {
+    if (s.scope === 'project' && s.projectKey && !memoryStoredFor(s.projectKey, curKey)) {
       seen.add(key);
       if (typeof onSourceMismatch === 'function') { try { onSourceMismatch(s.id, s.projectKey, curKey); } catch { /* 通知失败不阻断 */ } }
       continue;

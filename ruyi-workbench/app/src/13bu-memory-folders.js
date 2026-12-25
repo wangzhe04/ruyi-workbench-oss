@@ -43,7 +43,7 @@ function sameMemoryNote(a, b) {
 }
 async function writeMemoryNote(key, id, text) {
   memoryLibraryWriteGeneration++;
-  try { await fsp.mkdir(memoryGroupDir(key), { recursive: true }); await memoryBodyStore(memoryGroupDir(key), id).write(text); } finally { memoryLibraryWriteGeneration++; }
+  try { await fsp.mkdir(memoryGroupDir(key), { recursive: true }); await keepMemoryNoteHere(key, id); await memoryBodyStore(memoryGroupDir(key), id).write(text); } finally { memoryLibraryWriteGeneration++; }
 }
 async function unlinkMemoryNote(key, id) {
   memoryLibraryWriteGeneration++;
@@ -51,22 +51,30 @@ async function unlinkMemoryNote(key, id) {
   catch (error) { return isMissing(error); }
   finally { memoryLibraryWriteGeneration++; MemorySemanticHooks.changed?.(memoryGroup(key), memoryRetrievalKey({ scope: 'project', id })); }
 }
-// Which ids are taken over there by another note, and what ours are called then. The same answer after a crash. Where one of the two
-// cannot be read nobody can say that they are the same, so they are two.
-async function memoryIdsTaken(from, to, ids) {
-  const out = {}, over = new Set((await memoryNoteIds(to)).map(id => id.toLowerCase()));
+// What each of these notes is called over there, where that is not its own id. An id is free there when no other of ours has it or gets
+// it, and nothing is there, or the same note. known: what was set aside for them before. The same answer after a crash. Where one of the
+// two cannot be read nobody can say that they are the same, so they are two.
+async function memoryIdsTaken(from, to, ids, known = {}) {
+  const out = {}, own = new Set(ids.map(id => id.toLowerCase())), given = new Set(), over = new Set((await memoryNoteIds(to)).map(id => id.toLowerCase()));
   for (const id of ids) {
-    if (!over.has(id.toLowerCase())) continue;
-    const [here, there] = await Promise.all([memoryNoteOrSealed(from, id), memoryNoteOrSealed(to, id)]);
-    if (here === undefined || there === undefined || here !== null && there !== null && sameMemoryNote(here, there)) continue;
-    for (const length of [6, 16]) {
-      out[id] = id.slice(0, 63 - length) + '-' + from.slice(0, length);
-      const next = await memoryNoteOrSealed(to, out[id]);
-      if (next === undefined || here !== null && next !== null && sameMemoryNote(here, next)) break;
-    }
+    const here = await memoryNoteOrSealed(from, id);
+    if (here === undefined) continue;
+    const free = async name => {
+      const low = name.toLowerCase();
+      if (given.has(low) || low !== id.toLowerCase() && own.has(low)) return false;
+      const there = over.has(low) ? await memoryNoteOrSealed(to, name) : undefined;
+      return there === undefined || here !== null && there !== null && sameMemoryNote(here, there);
+    };
+    const set = suffix => id.slice(0, 63 - suffix.length) + '-' + suffix, full = from.slice(0, 16), names = [known[id], id, set(from.slice(0, 6)), set(full)].filter(Boolean);
+    let name, n = 1;
+    while (!await free(name = names.shift() || set(full + '-' + ++n)));
+    given.add(name.toLowerCase());
+    if (name !== id) out[id] = name;
   }
   return out;
 }
+// What was set aside before for notes that are not among these stays: links and threads still name them by it.
+const memoryRenames = (known, ids, taken) => ({ ...Object.fromEntries(Object.entries(known || {}).filter(([id]) => !ids.includes(id))), ...taken });
 // One note after the other: whole there, then gone here. What cannot be moved now (a file held by another program) stays for the next time.
 // -> the ids that moved, with .sealed: those that cannot be read (said once in the log, not at every look).
 async function moveMemoryNotes(from, to, ids, renamed) {
@@ -109,9 +117,8 @@ async function moveMemoryUsage(from, to, renamed, whole = false) {
 async function moveWholeMemoryGroup(from, to) {
   const ids = await memoryNoteIds(from), links = await memoryLinksForMove(from).catch(memorySealedAs([]));   // sealed: the file stays, and its links follow when it can be read
   if (!ids.length && !links.length && !Object.keys((await readMemoryUsageState()).entries).some(name => name.startsWith('project:' + from + ':'))) return [];
-  const taken = await memoryIdsTaken(from, to, ids);
-  if (Object.keys(taken).length) await updateMemoryFolder(from, row => { row.renamed = { ...row.renamed, ...taken }; });
-  const renamed = memoryFolderRows().get(from)?.renamed || {};
+  const known = memoryFolderRows().get(from)?.renamed || {}, renamed = memoryRenames(known, ids, await memoryIdsTaken(from, to, ids, known));
+  if (JSON.stringify(renamed) !== JSON.stringify(known)) await updateMemoryFolder(from, row => { row.renamed = renamed; });
   // Links first: one whose ends are not there yet means nothing, but a replaced note without its link would look valid. Once they are there
   // they are gone here, also while a note stays behind: brought again at every look, a link that was deleted there would come back.
   await addMemoryRelations(memoryGroup(to), links.map(row => ({ ...row, from: renamed[row.from] || row.from, to: renamed[row.to] || row.to })));
@@ -138,16 +145,35 @@ async function memoryNotesToTake(source, folder, { dest = '', only = null, links
   const goes = links.filter(row => [row.from, row.to].every(id => take.has(id) || (there.has(id) && !here.has(id))));
   return { ids: [...take].filter(id => !sealed.has(id)), rest: [...take].filter(id => sealed.has(id)), stay: written - take.size, links: goes };
 }
-async function takeMemoryNotesBack(folder, source) {
-  const dest = memoryProjectOfKey(folder);
-  if (dest === source) { await updateMemoryFolder(folder, row => { row.from = ''; row.rest = undefined; }); return { moved: [], stay: 0, left: 0, sealed: 0 }; }   // it has come back meanwhile
-  // After the first pass only what could not come then: a note that somebody has put into the project since is meant to be there.
-  const { ids, rest, stay, links } = await memoryNotesToTake(source, folder, { dest, only: memoryFolderRows().get(folder)?.rest }), renamed = await memoryIdsTaken(source, dest, ids);
+// Some of the notes written down in this folder go from one project to another, with what links them among themselves.
+async function carryMemoryNotes(source, dest, folder, only) {
+  const { ids, rest, stay, links } = await memoryNotesToTake(source, folder, { dest, only }), renamed = await memoryIdsTaken(source, dest, ids);
   await addMemoryRelations(memoryGroup(dest), links.map(row => ({ ...row, from: renamed[row.from] || row.from, to: renamed[row.to] || row.to })));
   const moved = await moveMemoryNotes(source, dest, ids, renamed);
   await moveMemoryUsage(source, dest, renamed);
   // What pointed from a note that left to one that stayed has lost an end.
   await dropMemoryRelations(memoryGroup(source), links.concat((await readMemoryRelations('project', memoryGroup(source))).filter(row => moved.includes(row.from) || moved.includes(row.to))));
+  return { ids, rest, stay, moved };
+}
+// The folder has turned away from the notes under its own address, which others still use. 3.3 knows only that address, so what it wrote
+// there after a step back (not among `stayed`, no `folder:` line) is this folder's and goes where the folder is. -> how many are held
+async function carryLateMemoryNotes(folder) {
+  const stayed = new Set(memoryFolderRows().get(folder).stayed.map(id => id.toLowerCase())), dest = memoryProjectOfKey(folder), late = [];
+  if (dest === memoryProjectOfGroup(folder)) return 0;
+  for (const id of await memoryNoteIds(folder)) {
+    const text = stayed.has(id.toLowerCase()) ? null : await memoryNoteOrSealed(folder, id);
+    if (text && !parseFrontmatter(text).folder) late.push(id);
+  }
+  if (!late.length) return 0;
+  const { ids, moved } = await carryMemoryNotes(folder, dest, folder, late);
+  if (moved.length) await updateMemoryFolder(dest, row => { row.late = (Number(row.late) || 0) + moved.length; });
+  return ids.length - moved.length;
+}
+async function takeMemoryNotesBack(folder, source) {
+  const dest = memoryProjectOfKey(folder);
+  if (dest === source) { await updateMemoryFolder(folder, row => { row.from = ''; row.rest = undefined; }); return { moved: [], stay: 0, left: 0, sealed: 0 }; }   // it has come back meanwhile
+  // After the first pass only what could not come then: a note that somebody has put into the project since is meant to be there.
+  const { ids, rest, stay, moved } = await carryMemoryNotes(source, dest, folder, memoryFolderRows().get(folder)?.rest);
   const held = ids.filter(id => !moved.includes(id)), later = [...held, ...rest], was = memoryFolderRows().get(folder);
   if (later.length ? String(was?.rest) !== String(later) : was?.from) await updateMemoryFolder(folder, row => { row.from = later.length ? source : ''; row.rest = later.length ? later : undefined; });
   return { moved, stay, left: held.length, sealed: rest.length };
@@ -156,7 +182,8 @@ async function takeMemoryNotesBack(folder, source) {
 // another program, so look again soon. What cannot be read changes only when the converter has been at it: the next start is soon enough.
 MemoryFolderHooks.sweep = async key => {
   const row = memoryFolderRows().get(key);
-  const left = row?.from ? (await takeMemoryNotesBack(key, memoryProjectOfGroup(row.from)).catch(memorySealedAs({ left: 0 }))).left : 0;
+  let left = row?.from ? (await takeMemoryNotesBack(key, memoryProjectOfGroup(row.from)).catch(memorySealedAs({ left: 0 }))).left : 0;
+  if (row?.stayed) left += await carryLateMemoryNotes(key).catch(memorySealedAs(0));
   const project = memoryProjectOfGroup(key);   // not the way of the folder (use): the way of the notes
   if (project === key) return left > 0;
   const moved = await moveWholeMemoryGroup(key, project).catch(memorySealedAs(null));
@@ -222,6 +249,7 @@ async function turnMemoryFolder(folder, cwd, target, more = {}) {
   // Notes or unreadable links that still lie there belong to the project it leaves, and stay on their way to it.
   const lies = await memoryGroupHasNotes(folder) || await memoryLinksForMove(folder).then(() => false, memorySealedAs(true));
   const about = await aboutMemoryFolder(cwd), stays = memoryGroupServesOthers(folder) || lies && !(more.from && back.length);
+  const stayed = stays ? await memoryNoteIds(folder) : undefined;
   let use = target;
   if (!target && stays) {
     use = crypto.randomBytes(8).toString('hex');
@@ -234,6 +262,7 @@ async function turnMemoryFolder(folder, cwd, target, more = {}) {
     if (target === folder) row.use = '';   // back to the notes under its own address
     else if (stays) row.use = use;
     else { row.use = ''; row.into = target; }
+    row.stayed = row.use ? stayed : undefined;
   }, { reset: true });
 }
 async function bothMemoryRelationFiles(from, to, work) {   // nobody is writing links of either project while it changes hands
@@ -280,10 +309,10 @@ const memoryFolderActions = {
   async merge({ cwd, folder, key, target, body }) {
     if (!target || target === key) return memoryFolderRefusal('memory.project_gone', 'this project no longer exists');
     const drop = (Array.isArray(body.drop) ? body.drop : []).filter(row => row && SKILL_ID_RE.test(String(row.id || '')) && ['here', 'there'].includes(row.side)), about = await aboutMemoryFolder(cwd);
-    const taken = await memoryIdsTaken(key, target, await memoryNoteIds(key));
+    const ids = await memoryNoteIds(key), taken = await memoryIdsTaken(key, target, ids);
     if ((await memoryLinksForMove(key).catch(memorySealedAs([]))).length) await memoryLinksForMove(target);   // refused here, or not at all
     // The one step that decides. Before it nothing has changed, after it everything belongs to the target, wherever it still lies.
-    await bothMemoryRelationFiles(key, target, () => updateMemoryFolder(key, row => { Object.assign(row, decided, { apart: false, into: target, renamed: { ...row.renamed, ...taken } }); }, { reset: true }));
+    await bothMemoryRelationFiles(key, target, () => updateMemoryFolder(key, row => { Object.assign(row, decided, { apart: false, into: target, renamed: memoryRenames(row.renamed, ids, taken) }); }, { reset: true }));
     // What the person does not want goes first, there where it lies: once both sides are one, the same id is one file, the kept one.
     const dropped = [];
     for (const { side, id } of drop) { const group = side === 'here' ? key : target; if (await unlinkMemoryNote(group, id)) dropped.push('project:' + group + ':' + id); }

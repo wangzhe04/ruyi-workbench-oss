@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 180,
-    "providedSymbols": 5945,
-    "requiredSymbols": 5737,
+    "providedSymbols": 5953,
+    "requiredSymbols": 5742,
     "edges": 1214,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -10234,7 +10234,9 @@
         "MEMORY_KEY_RE",
         "MemoryFolderHooks",
         "MemoryFolders",
+        "forgetMemoryRename",
         "isMissing",
+        "keepMemoryNoteHere",
         "lookAtFolder",
         "memoryFolderDamaged",
         "memoryFolderRows",
@@ -10254,6 +10256,7 @@
         "memoryProjectOfKey",
         "memoryProjectStations",
         "memorySelectionKey",
+        "memoryStoredFor",
         "projectKeyForCwd",
         "sameFolderId",
         "sameMemoryProject",
@@ -10722,8 +10725,10 @@
         "memoryBodyStore",
         "memoryCardKey",
         "memoryCardMergedNote",
+        "memoryCardNow",
         "memoryCardOccupied",
         "memoryCardSame",
+        "memoryCardTargets",
         "memoryConfigBytes",
         "memoryCoreLine",
         "memoryCoreScore",
@@ -10734,6 +10739,7 @@
         "memoryExplicitRetrievalText",
         "memoryFailureResponse",
         "memoryField",
+        "memoryFileRevision",
         "memoryGlobalDir",
         "memoryGlobalScopeAllowed",
         "memoryHabitStandsApart",
@@ -10743,7 +10749,6 @@
         "memoryIsExpired",
         "memoryItemWriteChains",
         "memoryLibraryWriteGeneration",
-        "memoryLinkCardNow",
         "memoryLinkIds",
         "memoryMaintenanceAllowed",
         "memoryMaintenanceRevision",
@@ -11267,6 +11272,20 @@
         },
         {
           "provider": "06da-memory-folders.js",
+          "symbol": "forgetMemoryRename",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "keepMemoryNoteHere",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
           "symbol": "MEMORY_KEY_RE",
           "kinds": [
             "read"
@@ -11351,6 +11370,13 @@
         },
         {
           "provider": "06da-memory-folders.js",
+          "symbol": "memoryStoredFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
           "symbol": "projectKeyForCwd",
           "kinds": [
             "call"
@@ -11366,6 +11392,13 @@
         {
           "provider": "06da-memory-folders.js",
           "symbol": "settleMemoryFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "withMemoryFolders",
           "kinds": [
             "call"
           ]
@@ -36926,6 +36959,8 @@
         "MEMORY_PROJECT_NAME_MAX",
         "aboutMemoryFolder",
         "bothMemoryRelationFiles",
+        "carryLateMemoryNotes",
+        "carryMemoryNotes",
         "changeMemoryFolder",
         "decided",
         "describeMemoryFolder",
@@ -36942,6 +36977,7 @@
         "memoryNotedIn",
         "memoryNotesOf",
         "memoryNotesToTake",
+        "memoryRenames",
         "memorySealedAs",
         "memoryTextNotedIn",
         "moveMemoryNotes",
@@ -37190,6 +37226,13 @@
         {
           "provider": "06da-memory-folders.js",
           "symbol": "isMissing",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "keepMemoryNoteHere",
           "kinds": [
             "call"
           ]
@@ -51227,6 +51270,8 @@
       "symbols": [
         "MEMORY_KEY_RE",
         "MemoryFolderHooks",
+        "forgetMemoryRename",
+        "keepMemoryNoteHere",
         "memoryFolderDamaged",
         "memoryFolderRows",
         "memoryFolderSettled",
@@ -51237,9 +51282,11 @@
         "memoryNotesExpected",
         "memoryProjectKey",
         "memoryProjectOfKey",
+        "memoryStoredFor",
         "projectKeyForCwd",
         "sameMemoryProject",
-        "settleMemoryFolder"
+        "settleMemoryFolder",
+        "withMemoryFolders"
       ],
       "direction": "backward"
     },
@@ -57858,6 +57905,7 @@
         "MEMORY_KEY_RE",
         "MemoryFolderHooks",
         "isMissing",
+        "keepMemoryNoteHere",
         "lookAtFolder",
         "memoryFolderRows",
         "memoryFolderSettled",
