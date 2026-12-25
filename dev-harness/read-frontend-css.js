@@ -141,7 +141,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 3.5 提问窗口的新控件（前值 b0f7edff…）：components/tool-pane.css 加 .ask-field*、.ask-pick*（可搜索的长列表）和 .ask-switch（开关）。其余层未动。
 // 将该层替回 claude/w33-page-3（e71d021a9）复现前值 b0f7edff…（算法自证已做）。
 // 合并（两边的前值 616e82cc… 与 a39168b2…）：css/tokens.css = HEAD；css/themes/color-schemes.css = HEAD；css/layout.css = HEAD；css/components/chat-primitives.css = HEAD；css/states/chat-live.css = HEAD；css/components/tool-pane.css  = MERGE_HEAD；css/views/workspace.css = HEAD；css/views/steward-avatar.css = HEAD；css/views/settings.css = HEAD；css/views/prompt-dock.css = HEAD；css/views/hyperlink.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
-const LEGACY_STYLES_SHA256 = 'fe86281c8e6ed71dbe99ca1bb8543d6c2074b29ccb40faab41a5f0d8b78e32ba';
+// 3.4 等文件夹时说清谁占着（前值 fe86281c…）：components/chat-composer.css 加等待那一行的样子。其余层未动。
+// 将该层替回 109d70672 复现前值 fe86281c…（算法自证已做）。
+const LEGACY_STYLES_SHA256 = '4713d9cdefc3a7b1df3fec1ef0a12317d93fdc087fa60be0327d268a6392309f';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));
