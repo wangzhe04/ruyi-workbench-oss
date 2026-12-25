@@ -176,7 +176,7 @@ const {
   openPlaybookModal: playbook => openPlaybookModal(playbook),
   renderMarkdown: text => renderMarkdown(text),
   saveConfigPartial: patch => saveConfigPartial(patch),
-  iconTextBtn: (...args) => iconTextBtn(...args),
+  iconTextBtn: (...args) => iconTextBtn(...args), folderPanel: () => memoryFolderLine.panel(),
 });
 
 const {
@@ -589,7 +589,7 @@ const {
   loadFileTree: () => loadFileTree(),
   popover: (...args) => popover(...args), folderShown: () => memoryFolderLine.refresh(),
 });
-const memoryFolderLine = createMemoryFolderLine({ host: $('memoryFolderLine'), currentWorkspace: () => currentWorkspace(), apiErrText, changed: () => refreshMemoryViews() });
+const memoryFolderLine = createMemoryFolderLine({ host: $('memoryFolderLine'), lasting: $('memoryFolderPanel'), currentWorkspace: () => currentWorkspace(), apiErrText, changed: () => refreshMemoryViews() });
 
 const {
   compactNarrativeProcessRuns,

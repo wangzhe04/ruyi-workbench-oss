@@ -7671,6 +7671,9 @@
   ,"stewardShell.drawer.answerNotDelivered": "Your decision for “{{title}}” was not delivered. {{reason}}"
   ,"stewardShell.drawer.typedNotDelivered": "Your answer for “{{title}}” was not delivered; the words are still in its box. {{reason}}"
   ,"memory.folder.new": "A new folder: its memory starts empty."
+  ,"memory.folder.now": "The memory used here is that of “{{name}}”."
+  ,"memory.folder.nowShared": "The memory used here is that of “{{name}}”, shared by {{count}} folders."
+  ,"memory.folder.held": "Still held by another program: {{count}}. They will follow by themselves."
   ,"memory.folder.useOther": "Use another project's memory…"
   ,"memory.folder.auto": "This is another folder of “{{name}}”; its memory is used here too."
   ,"memory.folder.joined": "This folder now uses the memory of “{{name}}”. What is saved here goes there too."
@@ -7707,5 +7710,7 @@
   ,"error.api.memoryFolderAlone": "This folder is already a project of its own."
   ,"error.api.memoryProjectChanged": "The number of memories has changed (now {{count}}); nothing was deleted. Look again first."
   ,"error.api.memoryProjectPartlyDeleted": "{{left}} memories are held by another program and were not deleted; the others are gone. Close it and try again."
+  ,"error.api.memoryFolderSlow": "The folder “{{name}}” does not answer at the moment, so it is not known yet which project it belongs to. Nothing was saved; try again shortly."
+  ,"error.api.memoryFolderMoved": "This folder uses the memory of another project by now. Nothing was changed; look at the list again."
   ,"error.api.memoryFolderNotOpen": "No conversation works in this folder."
 }

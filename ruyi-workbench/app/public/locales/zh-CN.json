@@ -7671,6 +7671,9 @@
   ,"stewardShell.drawer.answerNotDelivered": "给「{{title}}」的决定没有送到。{{reason}}"
   ,"stewardShell.drawer.typedNotDelivered": "给「{{title}}」的回答没有送到，写的话还在它的框里。{{reason}}"
   ,"memory.folder.new": "新文件夹，记忆从零开始。"
+  ,"memory.folder.now": "这里用的是「{{name}}」的记忆。"
+  ,"memory.folder.nowShared": "这里用的是「{{name}}」的记忆，{{count}} 个文件夹共用。"
+  ,"memory.folder.held": "还有 {{count}} 条被别的程序占着，稍后会自己跟过来。"
   ,"memory.folder.useOther": "用另一个项目的记忆…"
   ,"memory.folder.auto": "这是「{{name}}」的另一个文件夹，记忆接着用。"
   ,"memory.folder.joined": "这个文件夹现在用「{{name}}」的记忆，以后在这里记的也进「{{name}}」。"
@@ -7707,5 +7710,7 @@
   ,"error.api.memoryFolderAlone": "这个文件夹本来就是单独的项目。"
   ,"error.api.memoryProjectChanged": "记忆的条数变了（现在 {{count}} 条），什么都没删。请看过再删。"
   ,"error.api.memoryProjectPartlyDeleted": "有 {{left}} 条被别的程序占着没删掉，其余已删。关掉那个程序再试一次。"
+  ,"error.api.memoryFolderSlow": "文件夹「{{name}}」暂时没有回应，还不知道它属于哪个项目，所以这条没有保存。稍后再试。"
+  ,"error.api.memoryFolderMoved": "这个文件夹现在用的是另一个项目的记忆，所以什么都没改。请再看一眼列表。"
   ,"error.api.memoryFolderNotOpen": "没有线程在这个文件夹里干活。"
 }

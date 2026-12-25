@@ -5,18 +5,18 @@ const { test } = require('node:test'), assert = require('node:assert/strict'), {
 
 const X = { key: 'x'.repeat(16), label: 'repo', name: 'repo', count: 3, folders: [{ path: 'C:\\repo' }] }, HERE = { key: 'h'.repeat(16), label: 'neu', name: 'neu', count: 0, folders: [{ path: 'C:\\neu' }] };
 test('one line, once per folder; a message means "leave it"; joining, putting together and separating send what was chosen', async () => {
-  let answer = { ok: true, hint: 'new', project: HERE, projects: [X], candidate: null, late: 0, noted: 0, tied: 0 }; const posts = [];
+  let answer = { ok: true, hint: 'new', project: HERE, projects: [X], candidate: null, late: 0, noted: 0, tied: 0 }; const posts = [], note = id => ({ id, name: id, description: 'd ' + id }); let similar = [{ here: note('a'), there: note('b') }], left = 0;
   const page = openPage({ api: (url, options) => {
     if (!options?.body) return answer;
     posts.push(options.body);
-    if (options.body.action === 'preview') return { ok: true, count: 2, similar: [{ here: { id: 'a', name: 'A', description: 'd' }, there: { id: 'b', name: 'B', description: 'e' }, }] };
+    if (options.body.action === 'preview') return { ok: true, count: 2, similar };
     if (options.body.action === 'join') answer = { ...answer, hint: '', project: X, projects: [] };
-    return { ok: true, moved: 2 };
+    return { ok: true, moved: 2, left };
   } });
   await (await page.load('i18n.js')).setLocale('zh-CN');
   const { createMemoryFolderLine } = await page.load('memory-folder-line.js'), { state } = await page.load('state.js'), { document } = page;
-  const host = page.add('div', 'memoryFolderLine', 'hidden'); page.add('div', 'toastTray'); let cwd = 'C:\\neu', changed = 0; state.currentSession = { id: 's1', messages: [] };
-  const line = createMemoryFolderLine({ host, currentWorkspace: () => cwd, changed: () => { changed += 1; } }), buttons = () => host.querySelectorAll('button'), settle = async () => { for (let n = 0; n < 6; n++) await new Promise(go => setImmediate(go)); };
+  const host = page.add('div', 'memoryFolderLine', 'hidden'); page.add('div', 'toastTray'); const lasting = page.add('div', 'memoryFolderPanel', 'hidden'); let cwd = 'C:\\neu', changed = 0; state.currentSession = { id: 's1', messages: [] };
+  const line = createMemoryFolderLine({ host, lasting, currentWorkspace: () => cwd, changed: () => { changed += 1; } }), buttons = () => host.querySelectorAll('button'), settle = async () => { for (let n = 0; n < 6; n++) await new Promise(go => setImmediate(go)); };
   const press = async node => { node.click(); await settle(); };
   await line.refresh(); assert.equal(host.classList.contains('hidden'), false); assert.equal(buttons().length, 1);
 
@@ -26,6 +26,13 @@ test('one line, once per folder; a message means "leave it"; joining, putting to
 
   answer = { ...answer, hint: 'merge', project: { ...HERE, count: 2 }, candidate: X, projects: [X] }; cwd = 'C:\\b'; await line.refresh(); await press(buttons()[0]);
   const select = document.querySelector('.modal select'); select.value = 'here'; await press(document.querySelector('.modal-foot .primary')); assert.deepEqual([posts.at(-1).action, posts.at(-1).drop], ['merge', [{ side: 'there', id: 'b' }]]);
+
+  similar = [{ here: note('a'), there: note('b') }, { here: note('c'), there: note('b') }]; left = 2; cwd = 'C:\\b2'; await line.refresh(); await press(buttons()[0]); const two = document.querySelectorAll('.modal select'); two[0].value = 'here'; two[1].value = 'there'; await press(document.querySelector('.modal-foot .primary'));
+  assert.deepEqual(posts.at(-1).drop, [{ side: 'here', id: 'c' }], 'what one choice keeps no other one throws away'); assert.match(document.getElementById('toastTray').textContent, /还有 2 条/, 'what is held by another program is said'); left = 0;
+
+  answer = { ...answer, hint: '', project: { ...X, folders: [{}, {}] }, projects: [HERE] }; await line.panel(); assert.deepEqual([lasting.classList.contains('hidden'), lasting.querySelectorAll('button').length, /repo/.test(lasting.textContent)], [false, 2, true], 'in the library the way out and the way in stay, long after the line has gone');
+  await press(lasting.querySelectorAll('button')[0]); await press(document.querySelector('.modal-foot .primary')); assert.equal(posts.at(-1).action, 'separate'); await press(lasting.querySelectorAll('button')[1]); await press(document.querySelector('.wp-pop-browse')); assert.deepEqual([posts.at(-1).action, posts.at(-1).project], ['join', HERE.key]);
+  answer = { ...answer, project: HERE, projects: [] }; await line.panel(); assert.equal(lasting.classList.contains('hidden'), true, 'one project alone needs no choice');
 
   answer = { ...answer, hint: 'auto', project: { ...X, folders: [{}, {}] }, noted: 2, tied: 1 }; cwd = 'C:\\c'; await line.refresh(); await press(buttons()[0]); await press(document.querySelector('.modal-foot .primary')); assert.deepEqual([posts.at(-1).action, posts.at(-1).take], ['separate', true]);
 

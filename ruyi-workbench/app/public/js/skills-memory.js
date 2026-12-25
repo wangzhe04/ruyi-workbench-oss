@@ -46,7 +46,7 @@ export function createSkillsMemoryDomain({
   openPlaybookModal = () => {},
   renderMarkdown = text => String(text || ''),
   saveConfigPartial = async () => false,
-  iconTextBtn = () => {},
+  iconTextBtn = () => {}, folderPanel = () => {},   // the second: whose notes these are, above the library (memory-folder-line.js)
 } = {}) {
 let skillRegistry = [];
 let skillFiltered = [];
@@ -682,8 +682,7 @@ function insertSkill(cmd) {
 /* ---------------- workbench memory panel (v2 跨会话记忆) ---------------- */
 // 「工作台记忆」面板:global / 当前项目两组,启停 toggle(POST /api/session/memories,串行化仿 toggleSkill)、
 // 删除(confirm)、编辑、「迁移到当前项目」、手写新建、「从当前会话起草」(provider 才显示)。幽灵启用项可移除。
-let memoryRegistry = [];
-let memoryOtherProjects = [];
+let memoryRegistry = [], memoryOtherProjects = [];
 let memoryCurrentProjectKey = '', memoryProjectKeys = [''];   // the second: all folder keys that mean this project (3.4, joined folders)
 let memoryCoreStats = null;
 let memoryLimits = null;   // GET /api/memory 回的 { relevanceMax, fixedSelectionMax }(来自配置;设置页「每回合带几条相关记忆」「会话固定选择上限」可调)
@@ -711,6 +710,9 @@ async function loadMemoryData() {
     memoryLimits = (r && r.limits) || null;
   } catch { memoryRegistry = []; memoryOtherProjects = []; memoryCurrentProjectKey = ''; memoryCoreStats = null; memoryLimits = null; }
 }
+// Goes along with every change of a project note that is already there: the project whose list is on the screen (3.4). If the folder uses
+// another one by now the server refuses, for there the same id can be another note.
+const shownProject = scope => (scope !== 'global' && memoryCurrentProjectKey ? { projectKey: memoryCurrentProjectKey } : {});
 // 面板里出现的记忆数量上限一律读配置,不再各写一份旧常量(修前文案写死「每轮最多补充 3 条」「最多同时启用 12 条」、
 // 核心预算兜底 4200/24,而后端默认早已是 8 / 64 / 16000 / 200 且设置页都能调)。优先用后端随 /api/memory 回的值,
 // 其次前端已有的配置,最后才是与后端默认一致的兜底。
@@ -726,7 +728,7 @@ function renderMemoryViews() {
   renderMemoryToolbox();
 }
 async function refreshMemoryViews() {
-  await loadMemoryData();
+  void folderPanel(); await loadMemoryData();
   renderMemoryViews();
 }
 async function openMemoryPanel() {
@@ -901,7 +903,7 @@ function buildMemoryToolboxCard(m) {
 async function updateMemoryMetadata(memory, patch, button) {
   if (button) button.disabled = true;
   try {
-    const result = await api('/api/memory/metadata', { method: 'POST', body: JSON.stringify({ id: memory.id, scope: memory.scope, patch, cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
+    const result = await api('/api/memory/metadata', { method: 'POST', body: JSON.stringify({ id: memory.id, scope: memory.scope, patch, ...shownProject(memory.scope), cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
     if (!result || !result.ok) throw new Error(apiErrText(result && result.error) || t('common.unknownError'));
     await refreshMemoryViews();
   } catch (error) { toast(t('memory.toolbox.updateFailed', { err: apiErrText(error) }), 'err'); if (button) button.disabled = false; }
@@ -1043,7 +1045,7 @@ async function removeGhostMemory(m) {
 async function deleteMemoryRow(m) {
   if (!confirm(t('memory.deleteConfirm', { name: m.name || m.id }))) return;
   try {
-    const r = await api('/api/memory/' + encodeURIComponent(m.id), { method: 'POST', headers: { 'x-http-method': 'DELETE' }, body: JSON.stringify({ scope: m.scope, cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
+    const r = await api('/api/memory/' + encodeURIComponent(m.id), { method: 'POST', headers: { 'x-http-method': 'DELETE' }, body: JSON.stringify({ scope: m.scope, ...shownProject(m.scope), cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
     if (!r || !r.ok) { toast(t("toast.deleteFail", { p1: apiErrText(r && r.error) || t('common.unknownError') }), 'err'); return; }
     toast(t("toast.memoryDeleted"), 'ok');
   } catch (e) { toast(t("toast.deleteFail", { p1: apiErrText(e) }), 'err'); return; }
@@ -1359,7 +1361,7 @@ function buildMemoryBatchProposalCard(sessionId, result, place = {}) {
 }
 // 编辑/新建弹窗。编辑现有项时先拉全文回填正文(注册表不带 body)。
 async function openMemoryEditModal(m) {
-  let full = m;
+  let full = m; const shown = m?.id && !m._isDraft ? shownProject(m.scope) : {};   // of the moment it was opened
   if (m && m.id && !m._isDraft && m.body == null) {
     try {
       const r = await api(`/api/memory/item?id=${encodeURIComponent(m.id)}&scope=${m.scope}&cwd=${encodeURIComponent(currentWorkspace() || '')}&sessionId=${encodeURIComponent(state.currentSession?.id || '')}`);
@@ -1447,7 +1449,7 @@ async function openMemoryEditModal(m) {
     save.disabled = true; save.textContent = t('common.saving');
     const restoreSave = () => { save.disabled = false; save.textContent = t('common.save'); };
     try {
-      const payload = { memory, cwd: full?._cwd || currentWorkspace() || '', sessionId: (full?._proposalId && full.sourceSessionId) || state.currentSession?.id || '' };
+      const payload = { memory, ...shown, cwd: full?._cwd || currentWorkspace() || '', sessionId: (full?._proposalId && full.sourceSessionId) || state.currentSession?.id || '' };
       if (editing && scopeSel.value !== originalScope) payload.moveFromScope = originalScope;
       if (full && full._proposalId && full.sourceSessionId) { payload.proposalId = full._proposalId; payload.sourceSessionId = full.sourceSessionId; }
       const r = await api('/api/memory', { method: 'POST', body: JSON.stringify(payload) });
