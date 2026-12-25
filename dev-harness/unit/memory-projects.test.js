@@ -9,10 +9,11 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi 项目-
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, '数据')));
 const NAMES = ['paths', 'flushWorkbenchLogs', 'saveMemory', 'readMemoryItem', 'deleteMemory', 'migrateMemory', 'loadMemoryRegistry', 'projectKeyForCwd', 'memoryProjectKey', 'memoryProjectDir', 'touchMemoryUsage', 'readMemoryUsageState',
   'proposeMemoryRelation', 'confirmMemoryRelation', 'readMemoryRelations', 'buildMemoryConflictMap', 'eligibleMemoryEntries', 'commitToolMemoryProposal', 'applyMemoryRelationProposal', 'createSession', 'mutateSession', 'readConfig', 'memoryRequestFolder',
-  'describeMemoryFolder', 'changeMemoryFolder', 'stewardMemoryScopeOf', 'stewardMemoryScopeMatches', 'stewardMemoryScopeLabel', 'stewardMutateMemory', 'stewardReadMemoryStore', 'stewardNormalizeMemoryEntry'];
+  'describeMemoryFolder', 'changeMemoryFolder', 'stewardMemoryScopeOf', 'stewardMemoryScopeMatches', 'stewardMemoryScopeLabel', 'stewardMutateMemory', 'stewardReadMemoryStore', 'stewardNormalizeMemoryEntry', 'memorySelectionEntry'];
 const start = () => { const copy = require('../lib/server-internals').loadServerInternals(NAMES, { withEval: true }); for (const name of ['detectClaudePath', 'detectKimiPath']) copy.__eval(name + " = () => ''"); return copy.__internals ? { ...copy.__internals, __eval: copy.__eval } : copy; };
 const api = start(), restart = () => api.__eval('MemoryFolders.forgetMemoryFolders(); MEMORY_HEAD_CACHE.clear()');   // all that a start would read again
 fs.mkdirSync(api.paths.logs, { recursive: true }); fs.writeFileSync(api.paths.config, JSON.stringify({ configSchema: 7, defaultWorkspace: path.join(root, 'default') }));
+api.__eval('MemoryFolderHooks.host.lookMs = 60000');   // this computer may be busy; the limit itself has a test of its own
 const unlink = fsp.unlink; let refuse = null; fsp.unlink = async (file, ...rest) => { if (refuse && refuse(String(file))) throw Object.assign(Error('EBUSY'), { code: 'EBUSY' }); return unlink(file, ...rest); };
 let round = 0, at = '';
 runner.beforeEach(() => { refuse = null; fs.rmSync(api.paths.memory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); at = path.join(root, 'r' + (++round)); fs.mkdirSync(at); restart(); });
@@ -122,9 +123,77 @@ test('the power goes out in the middle of putting together, at every note: the n
 test('separate: a note that replaces one that stays, stays; the first folder of a project can leave too', async () => {
   const main = folder('haupt'), side = folder('neben'); await save(main, 'alt'); await yes(side, 'join', { project: key(main) }); await save(side, 'neu'); await save(side, 'frei'); await replaces(side, 'neu', 'alt');
   const shown = await api.describeMemoryFolder(side); assert.deepEqual([shown.noted, shown.tied], [1, 1]);
-  assert.deepEqual(await yes(side, 'separate', { take: true }), { ok: true, moved: 1, stay: 1 }); assert.deepEqual([await ids(side), await ids(main), await replaced(main)], [['frei'], ['alt', 'neu'], ['project:alt']]); assert.equal((await say(side, 'separate')).errorCode, 'memory.folder_alone');
+  assert.deepEqual(await yes(side, 'separate', { take: true }), { ok: true, moved: 1, stay: 1, left: 0 }); assert.deepEqual([await ids(side), await ids(main), await replaced(main)], [['frei'], ['alt', 'neu'], ['project:alt']]); assert.equal((await say(side, 'separate')).errorCode, 'memory.folder_alone');
   const third = folder('dritter'); await yes(third, 'join', { project: key(main) }); await save(third, 'von-drei'); await yes(main, 'separate', { take: true }); restart();
   assert.deepEqual([await ids(main), await ids(third)], [[], ['alt', 'neu', 'von-drei']], 'the two linked notes stay together'); await save(main, 'eigen'); assert.deepEqual([await ids(main), (await ids(third)).includes('eigen')], [['eigen'], false]);
+});
+
+test('after the first folder of a project has left, the project is still the one that was meant: join, rename, notes of 3.3, delete', async () => {
+  const main = folder('haupt'), side = folder('neben'), third = folder('dritter'); await save(main, 'm1'); await yes(side, 'join', { project: key(main) }); await save(side, 's1'); await yes(main, 'separate', { take: true }); await save(main, 'neu');
+  const listed = (await api.describeMemoryFolder(third)).projects; assert.deepEqual(listed.map(row => [row.label, row.count]).sort(), [['haupt', 2], ['neben', 1]], 'named after a folder that is still there'); const old = listed.find(row => row.count === 1).key; assert.equal(old, key(main));
+  await yes(third, 'join', { project: old }); assert.deepEqual([await ids(third), await ids(side), await ids(main)], [['s1'], ['s1'], ['m1', 'neu']]);
+  await yes(third, 'rename', { name: 'Altes', project: old }); assert.deepEqual([(await api.describeMemoryFolder(side)).project.name, (await api.describeMemoryFolder(main)).project.name], ['Altes', 'haupt']);
+  fs.writeFileSync(path.join(group(side), 'aus-3-3.md'), '---\nname: Aus 3.3\ncreatedAt: 2026-01-01T00:00:00.000Z\n---\n\nText\n'); restart(); assert.deepEqual([await ids(main), await ids(side)], [['m1', 'neu'], ['aus-3-3', 's1']]); assert.equal((await api.describeMemoryFolder(side)).late, 1); await yes(side, 'dismiss'); assert.equal((await api.describeMemoryFolder(side)).late, 0);
+  assert.equal((await yes(main, 'delete', { expect: 2 })).deleted, 2); restart(); assert.deepEqual([await ids(main), await ids(side), await ids(third)], [[], ['aus-3-3', 's1'], ['aus-3-3', 's1']], 'the others are not cut loose');
+  await yes(main, 'join', { project: old }); assert.deepEqual(await ids(main), ['aus-3-3', 's1'], 'and the way back is open');
+});
+
+test('after "start empty" the old notes can be chosen again, and the two are told apart in the list', async () => {
+  const cwd = folder('platz'), other = folder('andere'); await save(cwd, 'alt'); await yes(cwd, 'fresh'); assert.deepEqual(await ids(cwd), []);
+  await save(cwd, 'neu'); const labels = (await api.describeMemoryFolder(other)).projects.map(row => [row.label, row.count]); assert.equal(new Set(labels.map(([label]) => label)).size, 2, JSON.stringify(labels)); await api.deleteMemory('neu', 'project', cwd);
+  await yes(cwd, 'join', { project: key(cwd) }); restart(); assert.deepEqual(await ids(cwd), ['alt']);
+});
+
+test('separating is cut off at every note, for the first folder and for a joined one: the next look finishes, nothing is there twice', async () => {
+  for (const first of [true, false]) for (let stop = 0; stop < 3; stop++) {
+    const main = folder('haupt'), side = folder('neben'), leaves = first ? main : side, stays = first ? side : main; await save(main, 'm'); await yes(side, 'join', { project: key(main) }); await save(side, 's');
+    for (const id of ['a', 'b']) await save(leaves, id); await touch(leaves, 'b'); let steps = 0; refuse = file => file.startsWith(group(main)) && file.endsWith('.md') && steps++ >= stop;
+    const done = await yes(leaves, 'separate', { take: true }); assert.deepEqual([done.moved, done.left], [stop, 3 - stop], 'and it says so');
+    assert.equal((await ids(leaves)).length > 0, true); refuse = null; await ids(stays);   // no start in between: what is not finished is not kept as finished
+    assert.deepEqual([await ids(leaves), await ids(stays), (await used()).length], [['a', 'b', first ? 'm' : 's'].sort(), [first ? 's' : 'm'], 1]); assert.doesNotMatch(read(path.join(group(leaves), 'folder.json')), /"from"/);
+    restart(); assert.deepEqual([await ids(leaves), await ids(stays)], [['a', 'b', first ? 'm' : 's'].sort(), [first ? 's' : 'm']]); fs.rmSync(api.paths.memory, { recursive: true }); restart();
+  }
+});
+
+test('"keep only this one" for a note that both sides have keeps it, on either side', async () => {
+  for (const side of ['there', 'here']) {
+    const a = folder('a'), b = folder('b'); await save(a, 'selbst'); await save(b, 'fern'); for (const cwd of [a, b]) fs.writeFileSync(path.join(group(cwd), 'gleich.md'), '---\nname: Gleich\ncreatedAt: 2026-01-01T00:00:00.000Z\nupdatedAt: 2026-01-0' + (cwd === a ? 1 : 2) + 'T00:00:00.000Z\n---\n\n' + (cwd === a ? 'von a' : 'von b') + '\n'); restart();
+    await yes(a, 'merge', { project: key(b), drop: [{ side, id: 'gleich' }] }); assert.deepEqual(await ids(a), ['fern', 'gleich', 'selbst']); assert.equal((await api.readMemoryItem('gleich', 'project', a)).memory.body, side === 'there' ? 'von a\n' : 'von b\n', 'the chosen text, not the later one');
+    fs.rmSync(api.paths.memory, { recursive: true }); restart();
+  }
+  const { main, side } = await twoProjects(); await yes(side, 'merge', { project: key(main), drop: [{ side: 'here', id: 'gleich' }, { side: 'there', id: 'h1' }] }); assert.deepEqual([await ids(main), (await api.readMemoryItem('gleich', 'project', main)).memory.body], [['gleich', 'n-alt', 'n1'], 'aus haupt\n']);
+});
+
+test('a folder that does not answer is not taken for a new one: nothing is saved there until it is known, and then it is recognised', async () => {
+  const main = folder('repo'), copy = folder('kopie'); await save(main, 'eins'); worktree(main, copy, 'kopie'); restart(); const stat = fsp.stat, waiting = []; let asked = 0;
+  api.__eval('MemoryFolderHooks.host.lookMs = 40'); fsp.stat = (file, ...rest) => (String(file) === copy ? (asked++, new Promise(go => { waiting.push(() => go(stat(file, ...rest))); })) : stat(file, ...rest));
+  try {
+    const refused = await api.saveMemory({ scope: 'project', name: 'x', body: 'y' }, copy); assert.equal(refused.errorCode, 'memory.folder_slow'); assert.equal(fs.existsSync(group(copy)), false); assert.equal((await api.describeMemoryFolder(copy)).hint, ''); assert.equal(asked, 1, 'one question is enough, however often somebody asks');
+  } finally { fsp.stat = stat; api.__eval('MemoryFolderHooks.host.lookMs = 60000'); for (const go of waiting) go(); }
+  await new Promise(go => setTimeout(go, 50)); assert.deepEqual(await ids(copy), ['eins']); await save(copy, 'zwei'); assert.deepEqual(await ids(main), ['eins', 'zwei']);
+});
+
+test('a downloaded folder whose .git leads to another computer does not make us ask that computer', async t => {
+  if (process.platform !== 'win32') return t.skip('Windows addresses');
+  const cwd = folder('geladen'), record = folder('geladen', 'r', 'worktrees', 'w'), other = folder('andere'); await save(other, 'eins'); const seen = [], real = { readFile: fsp.readFile, stat: fsp.stat };
+  for (const name of Object.keys(real)) fsp[name] = (file, ...rest) => { if (/^[\\/]{2}/.test(String(file))) { seen.push(String(file)); throw Object.assign(Error('no'), { code: 'ENOENT' }); } return real[name](file, ...rest); };
+  try {
+    fs.writeFileSync(path.join(cwd, '.git'), 'gitdir: //nirgends/frei/worktrees/w\n'); assert.deepEqual(await ids(cwd), []); restart();
+    fs.writeFileSync(path.join(cwd, '.git'), 'gitdir: ' + record + '\n'); fs.writeFileSync(path.join(record, 'gitdir'), '\\\\nirgends\\frei\\.git\n'); assert.deepEqual(await ids(cwd), []); assert.deepEqual(seen, []);
+  } finally { Object.assign(fsp, real); }
+});
+
+test('changing the thread does not ask every folder again, and the default folder is never called new', async () => {
+  const a = folder('a'), b = folder('b'), home = path.join(root, 'default'); fs.mkdirSync(home, { recursive: true }); await save(a, 'eins'); assert.equal((await api.describeMemoryFolder(b)).hint, 'new'); const stat = fsp.stat, seen = [];
+  fsp.stat = (file, ...rest) => { seen.push(String(file)); return stat(file, ...rest); }; try { assert.equal((await api.describeMemoryFolder(b)).hint, 'new'); } finally { fsp.stat = stat; } assert.deepEqual([seen.includes(b), seen.includes(a)], [true, false]);
+  const shown = await api.describeMemoryFolder(home); assert.deepEqual([shown.hint, shown.projects.length], ['', 1]);
+});
+
+test('an id that means another note since two projects were put together: a fixed choice stays with its note, and an old list changes nothing', async () => {
+  const { main, side } = await twoProjects(), fixed = [{ id: 'gleich', scope: 'project', projectKey: key(side) }]; await yes(side, 'merge', { project: key(main) }); const rows = await api.loadMemoryRegistry(side), sent = memories => api.eligibleMemoryEntries({ cwd: side, memoriesExplicit: true, memories }, rows, side, {}).map(row => row.id);
+  assert.deepEqual(sent(fixed), [other(side)]); assert.deepEqual(sent([api.memorySelectionEntry(fixed[0], key(side))]), [other(side)], 'also after the page has sent it back'); assert.deepEqual(sent([api.memorySelectionEntry({ id: 'gleich', scope: 'project' }, key(side))]), ['gleich'], 'chosen today it is the one of today');
+  assert.deepEqual(api.memorySelectionEntry({ id: 'n1', scope: 'project' }, key(side)), { id: 'n1', scope: 'project', projectKey: key(side) }, 'otherwise the folder is stored, as in 3.3');
+  assert.deepEqual([(await api.memoryRequestFolder({ cwd: side, projectKey: key(side) })).moved, (await api.memoryRequestFolder({ cwd: side, projectKey: key(main) })).moved, (await api.memoryRequestFolder({ cwd: side })).moved], [true, false, false]);
 });
 
 test('a damaged slip stops only new notes of this folder, and one choice repairs it', async () => {

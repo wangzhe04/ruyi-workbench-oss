@@ -10042,12 +10042,16 @@
         "memoryGroupDir",
         "memoryGroupHasNotes",
         "memoryGroupPath",
+        "memoryGroups",
         "memoryIdsSince",
         "memoryProjectFolders",
         "memoryProjectKey",
+        "memoryProjectOfGroup",
         "memoryProjectOfKey",
         "memoryProjectStations",
+        "memorySelectionKey",
         "projectKeyForCwd",
+        "sameFolderId",
         "sameMemoryProject",
         "settleMemoryFolder",
         "updateMemoryFolder",
@@ -23750,8 +23754,10 @@
         "listenOnNextFreePort",
         "listenOnce",
         "listenWithFallback",
+        "memoryFolderMoved",
         "memoryReadFolder",
         "memoryRequestFolder",
+        "memorySelectionEntry",
         "modelCapabilityTier",
         "offlineModelList",
         "openPathTargetDir",
@@ -25402,9 +25408,23 @@
         },
         {
           "provider": "06da-memory-folders.js",
+          "symbol": "MEMORY_KEY_RE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
           "symbol": "MemoryFolderHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryIdsSince",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -25423,7 +25443,21 @@
         },
         {
           "provider": "06da-memory-folders.js",
+          "symbol": "memorySelectionKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
           "symbol": "projectKeyForCwd",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "settleMemoryFolder",
           "kinds": [
             "call"
           ]
@@ -35850,13 +35884,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "paths",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "runKeyedChain",
           "kinds": [
             "call"
@@ -35878,6 +35905,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "readForUpdate",
           "kinds": [
             "call"
@@ -35893,6 +35927,13 @@
         {
           "provider": "01-config.js",
           "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "normalizeCwd",
           "kinds": [
             "call"
           ]
@@ -36102,6 +36143,13 @@
         },
         {
           "provider": "06da-memory-folders.js",
+          "symbol": "memoryGroups",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
           "symbol": "memoryProjectFolders",
           "kinds": [
             "call"
@@ -36110,6 +36158,13 @@
         {
           "provider": "06da-memory-folders.js",
           "symbol": "memoryProjectKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryProjectOfGroup",
           "kinds": [
             "call"
           ]
@@ -36131,6 +36186,13 @@
         {
           "provider": "06da-memory-folders.js",
           "symbol": "projectKeyForCwd",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "sameFolderId",
           "kinds": [
             "call"
           ]

@@ -3358,7 +3358,7 @@ function memoryExclusionSet(session, cwd) {
 function effectiveMemorySelection(session, registry, cwd) {
   if (session && session.memoriesExplicit === true) {
     return (Array.isArray(session.memories) ? session.memories : [])
-      .flatMap(m => (m && m.scope !== 'global' && m.projectKey ? memoryIdsSince(String(m.id || '').trim(), m.projectKey).map(id => ({ ...m, id })) : [m]))
+      .map(m => (m && m.scope !== 'global' && m.projectKey ? { ...m, id: memoryIdsSince(String(m.id || '').trim(), m.projectKey).at(-1) } : m))   // the note it is now, never another one that has its old id
       .map(m => {
         const id = String((m && m.id) || '').trim();
         const scope = (m && m.scope === 'global') ? 'global' : 'project';

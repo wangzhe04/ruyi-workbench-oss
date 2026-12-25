@@ -61167,7 +61167,7 @@ return Object.freeze({
 const MemoryFolderHooks = { host: {} };   // sweep(groupKey) 13bu; forgetStewardProject(belongs) 13j; handleApiRoutes 13bu
 const MemoryFolders = ((fs, fsp, path, crypto, host) => {
 const MEMORY_KEY_RE = /^[a-f0-9]{16}$/;
-const MEMORY_FOLDER_LOOK_MS = 1500;   // a drive that does not answer must not hold up a message
+const MEMORY_FOLDER_LOOK_MS = 1500, MEMORY_FOLDER_RECOGNISE_MS = 4000;   // a drive that does not answer must not hold up a message (host.lookMs: tests)
 
 // The key of a folder: sha256 of its address (win32: lower case), 16 hex. Kept from 3.3 to the letter.
 function projectKeyForCwd(cwd) {
@@ -61208,13 +61208,18 @@ function memoryFolderRows() {
   }
   return (memoryFolderTable = rows);
 }
-// The stations from a folder to its project; the last one is the project. A ring (never written by us) ends where it began.
-function memoryProjectStations(key) {
-  const rows = memoryFolderRows(), first = rows.size && rows.get(key)?.use || key, out = [first];
-  for (let next = rows.get(first)?.into; next && !out.includes(next); next = rows.get(next)?.into) out.push(next);
+// The same 16 hex can mean a folder or a group of notes, and after the first folder of a project has left (use) the two go different ways:
+//   a FOLDER goes by use, then into (memoryProjectOfKey: threads, cards, notes of the steward);
+//   a GROUP goes by into alone (memoryProjectOfGroup: into, from, and the project somebody chose in the list).
+// The stations on the way; the last one is the project. A ring (never written by us) ends where it began.
+function memoryGroupStations(key) {
+  const rows = memoryFolderRows(), out = [key];
+  for (let next = rows.get(key)?.into; next && !out.includes(next); next = rows.get(next)?.into) out.push(next);
   return out;
 }
+const memoryProjectStations = key => memoryGroupStations(memoryFolderRows().get(key)?.use || key);
 const memoryProjectOfKey = key => memoryProjectStations(key).at(-1);
+const memoryProjectOfGroup = key => memoryGroupStations(key).at(-1);
 function memoryProjectKey(cwd) {
   if (cwd && typeof cwd === 'object') return String(cwd.memoryGroup);
   return memoryProjectOfKey(projectKeyForCwd(cwd));
@@ -61235,16 +61240,20 @@ function memoryIdsSince(id, folderKey) {
   }
   return out;
 }
-// Notes are not written while a slip on the way is damaged: they could land in the wrong project.
+// What a thread stores for a note it has just chosen: the folder, as in 3.3. Only where the id means another note when it comes from
+// this folder's old notes (renamed) the project itself is stored.
+const memorySelectionKey = (id, folderKey) => (memoryIdsSince(id, folderKey).length > 1 ? memoryProjectOfKey(folderKey) : folderKey);
+// Notes are not written while a slip on the way is damaged, or while a new folder does not answer: they could land in the wrong project.
 function memoryFolderDamaged(cwd) {
   if (!cwd || typeof cwd === 'object') return null;
   const rows = memoryFolderRows(), key = projectKeyForCwd(cwd);
+  if (memoryFolderUnknown.has(key)) return { ok: false, conflict: true, errorCode: 'memory.folder_slow', errorParams: { name: path.basename(path.resolve(cwd)) }, error: 'This folder does not answer, so it is not known yet which project it belongs to. Nothing was saved; try again in a moment.' };
   return rows.size && [key, ...memoryProjectStations(key)].some(station => rows.get(station)?.damaged)
     ? { ok: false, conflict: true, errorCode: 'memory.folder_damaged', errorParams: { name: path.basename(path.resolve(cwd)) }, error: 'The record of which project this folder belongs to cannot be read. Choose the project again; until then no new note is saved here.' } : null;
 }
 
 // Everything that changes or looks at the slips happens one after another, moves included: whoever asks for the project of a folder waits.
-const memoryFolderChain = new Map(), memoryFolderSettled = new Map();
+const memoryFolderChain = new Map(), memoryFolderSettled = new Map(), memoryFolderUnknown = new Set();   // the last: new folders that did not answer
 const withMemoryFolders = work => host.runKeyedChain(memoryFolderChain, 'folders', work);
 // Only inside withMemoryFolders. change(row) alters it in place. reset: put a damaged slip aside and begin anew.
 async function updateMemoryFolder(key, change, { reset = false } = {}) {
@@ -61264,20 +61273,29 @@ async function updateMemoryFolder(key, change, { reset = false } = {}) {
 
 const memoryFolderKey = file => projectKeyForCwd(file);
 const isMissing = error => error?.code === 'ENOENT' || error?.code === 'ENOTDIR';
+// Disks are asked with a limit. What does not come back in time stays asked: until it does nobody waits for it again, and it is not
+// started a second time (a few hanging requests would block every other file of the program).
+const memoryFolderAsked = new Map();
+async function inTime(name, limit, work, slow) {
+  let asked = memoryFolderAsked.get(name);
+  if (!asked) memoryFolderAsked.set(name, asked = { late: false, answer: work().finally(() => memoryFolderAsked.delete(name)) });
+  if (asked.late) return slow;
+  let timer;
+  try { return await Promise.race([asked.answer, new Promise(resolve => { timer = setTimeout(() => { asked.late = true; resolve(slow); }, host.lookMs || limit); })]); }
+  finally { clearTimeout(timer); }
+}
 // What this folder is: { real, id }. The number counts only on NTFS (a file number there carries its use count in the upper 16 bits,
 // so it is never small; FAT and exFAT make theirs up) and never over the network. gone: nothing is at this address any more.
-async function lookAtFolder(folder) {
-  const look = (async () => {
+// slow: no answer yet, so nothing is known.
+function lookAtFolder(folder) {
+  return inTime('look ' + path.resolve(folder), MEMORY_FOLDER_LOOK_MS, async () => {
     try {
       const [stat, real] = await Promise.all([fsp.stat(folder, { bigint: true }), fsp.realpath(folder)]);
       if (!stat.isDirectory()) return { gone: false };
       const counts = !real.startsWith('\\\\') && stat.ino > 0n && stat.birthtimeNs > 0n && (process.platform !== 'win32' || stat.ino >= 0x1000000000000n);
       return { real, ...(counts ? { id: { volume: String(stat.dev), file: String(stat.ino), born: String(stat.birthtimeNs) } } : {}) };
     } catch (error) { return { gone: isMissing(error) }; }
-  })();
-  let timer;
-  try { return await Promise.race([look, new Promise(resolve => { timer = setTimeout(() => resolve({ gone: false }), MEMORY_FOLDER_LOOK_MS); })]); }
-  finally { clearTimeout(timer); }
+  }, { gone: false, slow: true });
 }
 const sameFolderId = (a, b) => !!a && !!b && a.volume === b.volume && a.file === b.file && a.born === b.born;
 async function samePlace(a, b) {
@@ -61286,12 +61304,19 @@ async function samePlace(a, b) {
   return !!left.real && !!right.real && path.basename(a).toLowerCase() === path.basename(b).toLowerCase() && memoryFolderKey(left.real) === memoryFolderKey(right.real);
 }
 // The other checkouts of this repository, main one first. Both sides must name each other; one side alone can be forged. Runs no Git.
+// The paths come out of files that anybody may have written: one that leads to another computer is never opened.
 async function registeredCheckouts(folder) {
   const text = async file => String(await fsp.readFile(file, 'utf8')).slice(0, 4096), own = path.join(folder, '.git');
-  const named = async file => path.resolve(path.dirname(file), (await text(file)).replace(/^gitdir:\s*/, '').trim());
+  const named = async file => {
+    const target = path.resolve(path.dirname(file), (await text(file)).replace(/^gitdir:\s*/, '').trim());
+    if (/^[\\/]{2}/.test(target) && path.parse(target).root.toLowerCase() !== path.parse(folder).root.toLowerCase()) throw Error('another computer');
+    return target;
+  };
   try {
     let common = own;
-    if (!(await fsp.lstat(own)).isDirectory()) {
+    const what = await fsp.lstat(own);
+    if (!what.isDirectory()) {
+      if (!what.isFile()) return [];
       const record = await named(own);
       if (path.basename(path.dirname(record)) !== 'worktrees' || !await samePlace(await named(path.join(record, 'gitdir')), own)) return [];
       common = path.dirname(path.dirname(record));
@@ -61305,6 +61330,7 @@ async function registeredCheckouts(folder) {
     return out;
   } catch { return []; }
 }
+const memoryGroups = async () => (await fsp.readdir(path.join(host.paths.memory, 'project')).catch(() => [])).filter(name => MEMORY_KEY_RE.test(name));
 async function memoryGroupHasNotes(key) {
   return (await fsp.readdir(memoryGroupDir(key)).catch(() => [])).some(name => /\.md$/i.test(name) && host.SKILL_ID_RE.test(name.slice(0, -3)));
 }
@@ -61318,7 +61344,7 @@ async function memoryGroupPath(key) {
 }
 // The project this folder can be PROVEN to belong to, or ''. Two different answers are no proof.
 async function recogniseMemoryProject(key, folder, now) {
-  const keys = (await fsp.readdir(path.join(host.paths.memory, 'project')).catch(() => [])).filter(name => MEMORY_KEY_RE.test(name) && name !== key);
+  const keys = (await memoryGroups()).filter(name => name !== key);
   const withNotes = async projects => { const out = []; for (const project of new Set(projects)) if (project !== memoryProjectOfKey(key) && await memoryGroupHasNotes(project)) out.push(project); return out; };
   const same = (await Promise.all(keys.map(async other => {
     const was = await memoryGroupPath(other), row = memoryFolderRows().get(other);
@@ -61335,12 +61361,16 @@ async function recogniseMemoryProject(key, folder, now) {
 
 // Find out once per start (again after a change, or when the page asks) where the notes of this folder are, finish an interrupted move,
 // and take over by itself only what is proven. Never throws, never changes the answer for a folder that has notes of its own.
-// hint: 'damaged' | 'replaced' | 'auto' | 'merge' (candidate) | 'new' | ''.
+// hint: 'damaged' | 'replaced' | 'auto' | 'merge' (candidate) | 'new' | ''. id: what stood at this address when we looked.
+// open: not finished (no answer yet, or a note is held by another program), so it is not kept and the next one who asks looks again.
 function settleMemoryFolder(cwd, { again = false } = {}) {
   if (!cwd || typeof cwd !== 'string') return Promise.resolve({ hint: '' });
   const key = projectKeyForCwd(cwd);
   if (again || !memoryFolderSettled.has(key)) {
-    const pending = withMemoryFolders(() => settleMemoryFolderNow(key, path.resolve(cwd))).catch(error => {
+    const pending = withMemoryFolders(() => settleMemoryFolderNow(key, path.resolve(cwd))).then(settled => {
+      if (settled.open && memoryFolderSettled.get(key) === pending) memoryFolderSettled.delete(key);
+      return settled;
+    }).catch(error => {
       if (memoryFolderSettled.get(key) === pending) memoryFolderSettled.delete(key);   // a slip that was held for a moment: look again next time
       try { host.logEvent({ kind: 'memory_folder_failed', code: String(error?.code || error?.message || 'unknown') }); } catch { /* only a note for us */ }
       return { hint: '' };
@@ -61355,10 +61385,20 @@ async function settleMemoryFolderNow(key, folder) {
     try { rows.set(station, await memoryFolderStore(station).read()); } catch { return { hint: 'damaged' }; }   // perhaps it was only held at that moment
   }
   const project = memoryProjectOfKey(key);
+  let open = false;
   for (const [other, row] of [...rows])
-    if ([row.into && memoryProjectOfKey(row.into), row.from && memoryProjectOfKey(row.from), row.from && memoryProjectOfKey(other)].includes(project)) await MemoryFolderHooks.sweep?.(other);
-  const now = await lookAtFolder(folder), row = rows.get(key) || {}, hasNotes = await memoryGroupHasNotes(project);
-  if (!now.real) return { hint: '' };
+    if ([row.into && memoryProjectOfGroup(row.into), row.from && memoryProjectOfGroup(row.from), row.from && memoryProjectOfKey(other)].includes(project)) open = !!await MemoryFolderHooks.sweep?.(other) || open;
+  const now = await lookAtFolder(folder), hasNotes = await memoryGroupHasNotes(project);
+  const unknown = !rows.has(key) && !hasNotes && (await memoryGroups()).some(other => other !== key);
+  memoryFolderUnknown.delete(key);
+  if (now.slow && unknown) memoryFolderUnknown.add(key);
+  if (!now.real) return { hint: '', open: open || !!now.slow };
+  const settled = await settleKnownFolder(key, folder, now, hasNotes);
+  if (settled.slow && unknown) memoryFolderUnknown.add(key);
+  return { ...settled, id: now.id, open: open || !!settled.slow };
+}
+async function settleKnownFolder(key, folder, now, hasNotes) {
+  const row = memoryFolderRows().get(key) || {};
   if (row.id && now.id && row.id.volume === now.id.volume && !sameFolderId(row.id, now.id) && hasNotes) return { hint: 'replaced' };
   const about = { path: folder, real: now.real, id: now.id };
   if (hasNotes || row.into || row.use) {
@@ -61366,7 +61406,8 @@ async function settleMemoryFolderNow(key, folder) {
     if (row.into || row.use || row.apart) return { hint: row.auto && !row.quiet ? 'auto' : '' };
   }
   if (row.apart) return { hint: '' };
-  const candidate = await recogniseMemoryProject(key, folder, now);
+  const candidate = await inTime('recognise ' + key, MEMORY_FOLDER_RECOGNISE_MS, () => recogniseMemoryProject(key, folder, now), null);
+  if (candidate === null) return { hint: '', slow: true };
   if (candidate && !hasNotes && memoryProjectFolders(key).every(other => other === key)) {
     await updateMemoryFolder(key, next => { Object.assign(next, about, { into: candidate, auto: true }); });
     memoryFolderSettled.clear();
@@ -61377,10 +61418,10 @@ async function settleMemoryFolderNow(key, folder) {
 }
 
   // Read the slips anew, as a start does.
-  function forgetMemoryFolders() { memoryFolderTable = null; memoryFolderSettled.clear(); }
-  return { forgetMemoryFolders, MEMORY_KEY_RE, projectKeyForCwd, memoryGroupDir, memoryGroup, memoryFolderRows, memoryProjectStations, memoryProjectOfKey, memoryProjectKey, sameMemoryProject, memoryProjectFolders, memoryIdsSince, memoryFolderDamaged, memoryFolderSettled, withMemoryFolders, updateMemoryFolder, isMissing, lookAtFolder, memoryGroupHasNotes, memoryGroupPath, settleMemoryFolder };
+  function forgetMemoryFolders() { memoryFolderTable = null; memoryFolderSettled.clear(); memoryFolderUnknown.clear(); }
+  return { forgetMemoryFolders, MEMORY_KEY_RE, projectKeyForCwd, memoryGroupDir, memoryGroup, memoryFolderRows, memoryProjectStations, memoryProjectOfKey, memoryProjectOfGroup, memoryProjectKey, sameMemoryProject, memoryProjectFolders, memoryGroups, memoryIdsSince, memorySelectionKey, memoryFolderDamaged, memoryFolderSettled, withMemoryFolders, updateMemoryFolder, isMissing, lookAtFolder, sameFolderId, memoryGroupHasNotes, memoryGroupPath, settleMemoryFolder };
 })(require('node:fs'), require('node:fs/promises'), require('node:path'), require('node:crypto'), MemoryFolderHooks.host);
-const { MEMORY_KEY_RE, projectKeyForCwd, memoryGroupDir, memoryGroup, memoryFolderRows, memoryProjectStations, memoryProjectOfKey, memoryProjectKey, sameMemoryProject, memoryProjectFolders, memoryIdsSince, memoryFolderDamaged, memoryFolderSettled, withMemoryFolders, updateMemoryFolder, isMissing, lookAtFolder, memoryGroupHasNotes, memoryGroupPath, settleMemoryFolder } = MemoryFolders;
+const { MEMORY_KEY_RE, projectKeyForCwd, memoryGroupDir, memoryGroup, memoryFolderRows, memoryProjectStations, memoryProjectOfKey, memoryProjectOfGroup, memoryProjectKey, sameMemoryProject, memoryProjectFolders, memoryGroups, memoryIdsSince, memorySelectionKey, memoryFolderDamaged, memoryFolderSettled, withMemoryFolders, updateMemoryFolder, isMissing, lookAtFolder, sameFolderId, memoryGroupHasNotes, memoryGroupPath, settleMemoryFolder } = MemoryFolders;
 
 // ============================================================================
 // 113a: 离线检索原语(特征哈希向量 + TF-IDF + 余弦 + RRF 融合)。零依赖、零网络、零模型。
@@ -69758,7 +69799,7 @@ function memoryExclusionSet(session, cwd) {
 function effectiveMemorySelection(session, registry, cwd) {
   if (session && session.memoriesExplicit === true) {
     return (Array.isArray(session.memories) ? session.memories : [])
-      .flatMap(m => (m && m.scope !== 'global' && m.projectKey ? memoryIdsSince(String(m.id || '').trim(), m.projectKey).map(id => ({ ...m, id })) : [m]))
+      .map(m => (m && m.scope !== 'global' && m.projectKey ? { ...m, id: memoryIdsSince(String(m.id || '').trim(), m.projectKey).at(-1) } : m))   // the note it is now, never another one that has its old id
       .map(m => {
         const id = String((m && m.id) || '').trim();
         const scope = (m && m.scope === 'global') ? 'global' : 'project';
@@ -110635,10 +110676,21 @@ function sessionSkillRecords(registry, skills) {
 
 // Which folder a request about notes means. The one it names, if the person listed it or the named thread works there: until 3.4 only
 // the listed ones counted, so a thread under ~/Ruyi could not save a project note, and its page showed the notes of the default folder.
-async function memoryRequestFolder({ cwd, sessionId } = {}) {
+// projectKey: the project whose list the page was showing when somebody changed a note in it. moved: this folder uses another one by now,
+// where the same id can be another note.
+async function memoryRequestFolder({ cwd, sessionId, projectKey } = {}) {
   const config = await readConfig(), folder = normalizeCwd(cwd || config.defaultWorkspace, config.defaultWorkspace), sid = sessionId ? safeSessionId(String(sessionId)) : '';
   const head = sid ? await readSessionRouteHead(sid).catch(() => null) : null;
-  return { cwd: folder, allowed: pathWithinAnyRoot(path.resolve(folder), fileAllowedRoots(head && head.id === sid ? { id: sid, cwd: head.cwd } : null, config)) };
+  if (projectKey) await settleMemoryFolder(folder);
+  return { cwd: folder, moved: !!projectKey && projectKey !== memoryProjectKey(folder), allowed: pathWithinAnyRoot(path.resolve(folder), fileAllowedRoots(head && head.id === sid ? { id: sid, cwd: head.cwd } : null, config)) };
+}
+const memoryFolderMoved = () => apiFailure('memory.folder_moved', {}, 'this folder uses the notes of another project by now; look at the list again', 409);
+// What a thread keeps about a note that the page names: the note it is now, and which project it means.
+function memorySelectionEntry(raw, folderKey) {
+  const scope = raw && raw.scope === 'global' ? 'global' : 'project', id = String((raw && raw.id) || '').trim();
+  if (scope === 'global') return { id, scope };
+  const now = memoryIdsSince(id, MEMORY_KEY_RE.test(String(raw && raw.projectKey || '')) ? raw.projectKey : '').at(-1);
+  return { id: now, scope, projectKey: memorySelectionKey(now, folderKey) };
 }
 // For reading: a folder that is not allowed quietly becomes the default one, as before.
 async function memoryReadFolder(query, config) {
@@ -111272,12 +111324,10 @@ async function handleApi(req, res, pathname) {
       const excluded = [];
       const excludedSeen = new Set();
       for (const raw of (Array.isArray(body.memoryExclusions) ? body.memoryExclusions : [])) {
-        const id = String((raw && raw.id) || '').trim();
-        const scope = raw && raw.scope === 'global' ? 'global' : 'project';
-        const key = scope + ':' + id;
+        const entry = memorySelectionEntry(raw, projKey), key = entry.scope + ':' + entry.id;
         if (!byKey.has(key) || excludedSeen.has(key)) continue;
         excludedSeen.add(key);
-        excluded.push(scope === 'project' ? { id, scope, projectKey: projKey } : { id, scope });
+        excluded.push(entry);
         if (excluded.length >= MEMORY_EXCLUSION_MAX) break;
       }
       if (await writeMemoryFields({ memories: [], memoriesExplicit: false, memoryExclusions: excluded })) return;
@@ -111286,13 +111336,11 @@ async function handleApi(req, res, pathname) {
     const cleaned = [];
     const seen = new Set();
     for (const raw of (Array.isArray(body && body.memories) ? body.memories : [])) {
-      const id = String((raw && raw.id) || '').trim();
-      const scope = (raw && raw.scope === 'global') ? 'global' : 'project';
-      const key = scope + ':' + id;
+      const entry = memorySelectionEntry(raw, projKey), key = entry.scope + ':' + entry.id;
       if (!byKey.has(key) || seen.has(key)) continue; // 只收注册表里存在的(存在性校验)
       seen.add(key);
       // P3-3: project 条目落盘 projectKey(锁定「启用当时的项目组」);global 无此概念。前端如传 projectKey 一律以服务端权威值覆盖。
-      cleaned.push(scope === 'project' ? { id, scope, projectKey: projKey } : { id, scope });
+      cleaned.push(entry);
       if (cleaned.length >= memoryFixedSelectionMax(config)) break;
     }
     // memoriesExplicit:true = 用户显式设置过 → 关闭默认自动启用
@@ -111377,9 +111425,10 @@ async function handleApi(req, res, pathname) {
   // LRU 只据这些元数据调整核心席位，不会在此路由删除或替换任何记忆。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/metadata') {
     const body = await readJsonBody(req);
-    const { cwd, allowed } = await memoryRequestFolder(body);
+    const { cwd, allowed, moved } = await memoryRequestFolder(body);
     const scope = body && body.scope === 'global' ? 'global' : 'project';
     if (scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    if (scope === 'project' && moved) return send(res, memoryFolderMoved());
     const patch = body && body.patch && typeof body.patch === 'object' ? body.patch : {};
     const { notFound, ...r } = await patchMemoryMetadata(String(body && body.id || ''), scope, cwd, patch);
     return send(res, json(r, r.ok ? 200 : notFound ? 404 : 400));
@@ -111387,12 +111436,13 @@ async function handleApi(req, res, pathname) {
   // POST /api/memory {memory:{id?,scope,name,description,type,body}, cwd} —— 保存(id 缺省合成,原子写)。
   if (req.method === 'POST' && pathname === '/api/memory') {
     const body = await readJsonBody(req);
-    const { cwd, allowed } = await memoryRequestFolder(body);
+    const { cwd, allowed, moved } = await memoryRequestFolder(body);
     const memIn = (body && body.memory) || {};
     // 围栏:saveMemory 把【任何】非 global 的 scope(含缺省、拼错)都当 project 落进 cwd 的项目组,所以这里也一律按「非 global」校验
     // (修前只拦 === 'project',缺省 scope 能绕过去,在围栏外的 cwd 下建出项目目录)。换作用域时旧作用域是 project 也要校验。
     const moveFrom = body && (body.moveFromScope === 'global' || body.moveFromScope === 'project') ? body.moveFromScope : '';
     if ((memIn.scope !== 'global' || moveFrom === 'project') && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    if (moved && memIn.id && (moveFrom || memIn.scope) !== 'global') return send(res, memoryFolderMoved());
     const proposalSourceSessionId = body && body.proposalId ? String(body.sourceSessionId || '') : '';
     const proposalId = body && body.proposalId ? String(body.proposalId || '') : '';
     if (proposalId) {
@@ -111457,8 +111507,9 @@ async function handleApi(req, res, pathname) {
     const id = path.basename(pathname); // guards traversal
     const body = await readJsonBody(req);
     const scope = body && body.scope === 'global' ? 'global' : 'project';
-    const { cwd, allowed } = await memoryRequestFolder(body);
+    const { cwd, allowed, moved } = await memoryRequestFolder(body);
     if (scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));   // 对抗轮 P3: 与保存分支同款 root 校验
+    if (scope === 'project' && moved) return send(res, memoryFolderMoved());
     const r = await deleteMemory(id, scope, cwd);
     return send(res, json(r, r.ok ? 200 : (r.unlinkFailed ? 500 : 404)));   // 文件还在、删不掉(占用/权限)是 500,不是「找不到」
   }
@@ -130516,7 +130567,7 @@ async function memoryNotesToTake(source, folder, dest) {
 }
 async function takeMemoryNotesBack(folder, source) {
   const dest = memoryProjectOfKey(folder);
-  if (dest === source) return { moved: [], stay: 0 };
+  if (dest === source) { await updateMemoryFolder(folder, row => { row.from = ''; }); return { moved: [], stay: 0, left: 0 }; }   // it has come back meanwhile
   const { ids, stay, links } = await memoryNotesToTake(source, folder, dest), renamed = await memoryIdsTaken(source, dest, ids);
   await addMemoryRelations(memoryGroup(dest), links.map(row => ({ ...row, from: renamed[row.from] || row.from, to: renamed[row.to] || row.to })));
   const moved = await moveMemoryNotes(source, dest, ids, renamed);
@@ -130524,44 +130575,59 @@ async function takeMemoryNotesBack(folder, source) {
   // What pointed from a note that left to one that stayed has lost an end.
   await dropMemoryRelations(memoryGroup(source), links.concat((await readMemoryRelations('project', memoryGroup(source))).filter(row => moved.includes(row.from) || moved.includes(row.to))));
   if (moved.length === ids.length) await updateMemoryFolder(folder, row => { row.from = ''; });
-  return { moved, stay };
+  return { moved, stay, left: ids.length - moved.length };
 }
-// Called by 06da while it holds the chain. late: shown once above the input box ("2 more notes came in").
+// Called by 06da while it holds the chain. late: shown once above the input box ("2 more notes came in"). true: something is still held.
 MemoryFolderHooks.sweep = async key => {
   const row = memoryFolderRows().get(key);
-  if (row?.from) await takeMemoryNotesBack(key, memoryProjectOfKey(row.from));
-  const project = row?.into ? memoryProjectOfKey(row.into) : key;   // not the way of the folder (use): the way of the notes
-  if (project === key) return;
+  const left = row?.from ? (await takeMemoryNotesBack(key, memoryProjectOfGroup(row.from))).left : 0;
+  const project = memoryProjectOfGroup(key);   // not the way of the folder (use): the way of the notes
+  if (project === key) return left > 0;
   const moved = await moveWholeMemoryGroup(key, project);
   if (moved.length) await updateMemoryFolder(key, next => { next.late = (Number(next.late) || 0) + moved.length; });
+  return left > 0 || (await memoryNoteIds(key)).length > 0;
 };
 
 // ── what the page shows ─────────────────────────────────────────────────────────────────────────────────────────
 async function listMemoryProjects() {
   const usage = (await readMemoryUsageState()).entries, used = new Map();
   for (const [name, entry] of Object.entries(usage)) { const key = /^project:([a-f0-9]{16}):/.exec(name)?.[1]; if (key && String(entry?.lastUsedAt || '') > (used.get(key) || '')) used.set(key, String(entry.lastUsedAt)); }
-  const keys = (await fsp.readdir(path.join(paths.memory, 'project')).catch(() => [])).filter(key => MEMORY_KEY_RE.test(key) && !memoryFolderRows().get(key)?.into);
+  const keys = (await memoryGroups()).filter(key => !memoryFolderRows().get(key)?.into);
   const out = (await Promise.all(keys.map(async key => {
     const notes = await memoryNotesOf(key).catch(() => []), row = memoryFolderRows().get(key) || {};
-    const folders = await Promise.all(memoryProjectFolders(key).map(async own => { const place = await memoryGroupPath(own); return place && { key: own, path: place, missing: !!(await lookAtFolder(place)).gone }; }));
+    const folders = await Promise.all(memoryProjectFolders(key).map(async own => { const place = await memoryGroupPath(own); return place && { key: own, path: place }; }));   // no disk is asked here: this runs at every change of thread
     if (!notes.length && (!row.name || row.virtual)) return null;
-    const place = await memoryGroupPath(key) || folders.find(Boolean)?.path || '';
+    // Named after its own folder; if that one has left, after one that is still there.
+    const own = memoryProjectOfKey(key) === key && await memoryGroupPath(key), place = own || folders.find(Boolean)?.path || await memoryGroupPath(key) || '';
     return { key, name: row.name || path.basename(place) || place || key.slice(0, 8), parent: path.basename(path.dirname(place || '.')), count: notes.length, folders: folders.filter(Boolean),
       lastUsedAt: notes.reduce((last, note) => (note.updatedAt > last ? note.updatedAt : last), used.get(key) || '') };
   }))).filter(Boolean);
   // Two projects of the same name are told apart by the folder above, everywhere.
   const names = out.map(row => row.name.toLowerCase());
   for (const row of out) { row.label = names.filter(name => name === row.name.toLowerCase()).length > 1 && row.parent ? row.parent + path.sep + row.name : row.name; delete row.parent; }
+  // Still the same (someone began anew at the old address): the one that no folder leads to gets a number.
+  const labels = new Map();
+  for (const row of [...out].sort((a, b) => b.folders.length - a.folders.length || a.key.localeCompare(b.key))) {
+    const known = row.label.toLowerCase(), count = (labels.get(known) || 0) + 1;
+    labels.set(known, count);
+    if (count > 1) row.label += ` (${count})`;
+  }
   return out.sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt) || a.label.localeCompare(b.label));
 }
 async function describeMemoryFolder(cwd) {
-  const { hint, candidate } = await settleMemoryFolder(cwd, { again: true }), folder = projectKeyForCwd(cwd), key = memoryProjectOfKey(folder);
+  // The page asks at every change of thread: only another folder at this address is a reason to find out everything anew.
+  let settled = await settleMemoryFolder(cwd);
+  const now = await lookAtFolder(cwd);
+  if (now.id && !sameFolderId(now.id, settled.id)) settled = await settleMemoryFolder(cwd, { again: true });
+  const { hint, candidate } = settled, folder = projectKeyForCwd(cwd), key = memoryProjectOfKey(folder), config = await readConfig();
+  // Threads without a folder of their own work in the default one: that is no new folder, and joining it would join them all.
+  const fresh = hint === 'new' && folder !== projectKeyForCwd(normalizeCwd(config.defaultWorkspace, config.defaultWorkspace));
   const projects = await listMemoryProjects(), project = projects.find(row => row.key === key), others = projects.filter(row => row.key !== key);
-  const folders = project ? project.folders : [{ key: folder, path: path.resolve(cwd), missing: false }];
-  const late = [...memoryFolderRows()].filter(([own]) => memoryProjectOfKey(own) === key).reduce((sum, [, row]) => sum + (Number(row.late) || 0), 0);
+  const folders = project ? project.folders : [{ key: folder, path: path.resolve(cwd) }];
+  const late = [...memoryFolderRows()].filter(([own]) => memoryProjectOfGroup(own) === key).reduce((sum, [, row]) => sum + (Number(row.late) || 0), 0);
   const noted = folders.length > 1 && project ? (await memoryNotesToTake(key, folder).catch(() => ({ ids: [], stay: 0 }))) : { ids: [], stay: 0 };
   return { ok: true, cwd, folder, project: project || { key, name: path.basename(path.resolve(cwd)) || cwd, label: path.basename(path.resolve(cwd)) || cwd, count: 0, folders, lastUsedAt: '' },
-    hint: hint === 'new' && !others.some(row => row.count) ? '' : hint || (late ? 'late' : ''), late, noted: noted.ids.length, tied: noted.stay,
+    hint: hint === 'new' && !(fresh && others.some(row => row.count)) ? '' : hint || (late ? 'late' : ''), late, noted: noted.ids.length, tied: noted.stay,
     candidate: hint === 'merge' ? others.find(row => row.key === candidate) || null : null, projects: others };
 }
 
@@ -130572,7 +130638,7 @@ const decided = { quiet: true, auto: false, late: 0 };
 // The folder leaves its project for `target`, or for a project of its own. The group under its address may still serve other folders, or
 // keep notes: then only the folder turns away and a new group is made for it.
 async function turnMemoryFolder(folder, cwd, target, more = {}) {
-  const about = await aboutMemoryFolder(cwd), stays = memoryGroupServesOthers(folder) || (!memoryFolderRows().get(folder)?.into && await memoryGroupHasNotes(folder));
+  const about = await aboutMemoryFolder(cwd), stays = memoryGroupServesOthers(folder) || await memoryGroupHasNotes(folder);
   let use = target;
   if (!target && stays) {
     use = crypto.randomBytes(8).toString('hex');
@@ -130580,7 +130646,9 @@ async function turnMemoryFolder(folder, cwd, target, more = {}) {
   }
   await updateMemoryFolder(folder, row => {
     Object.assign(row, about, decided, { apart: false }, more);
-    if (stays) row.use = use; else { row.use = ''; row.into = target; }
+    if (target === folder) row.use = '';   // back to the notes under its own address
+    else if (stays) row.use = use;
+    else { row.use = ''; row.into = target; }
   }, { reset: true });
 }
 async function bothMemoryRelationFiles(from, to, work) {   // nobody is writing links of either project while it changes hands
@@ -130592,7 +130660,7 @@ async function similarMemoryNotes(from, to) {
 }
 const memoryFolderActions = {
   async dismiss({ cwd, folder, key }) {
-    for (const own of memoryProjectFolders(key)) if (memoryFolderRows().get(own)?.late) await updateMemoryFolder(own, row => { row.late = 0; });
+    for (const [own, { late }] of [...memoryFolderRows()]) if (late && memoryProjectOfGroup(own) === key) await updateMemoryFolder(own, row => { row.late = 0; });
     if (memoryFolderRows().get(folder)?.damaged) return { ok: true };
     await updateMemoryFolder(folder, row => { row.quiet = true; if (!row.path) row.path = path.resolve(cwd); });
     return { ok: true };
@@ -130604,7 +130672,7 @@ const memoryFolderActions = {
     return { ok: true };
   },
   async fresh({ cwd, folder }) {
-    await turnMemoryFolder(folder, cwd, '', { apart: true });
+    await turnMemoryFolder(folder, cwd, '', { apart: true, from: '' });
     return { ok: true };
   },
   async join({ cwd, folder, key, target }) {
@@ -130622,18 +130690,19 @@ const memoryFolderActions = {
     const taken = await memoryIdsTaken(key, target, await memoryNoteIds(key));
     // The one step that decides. Before it nothing has changed, after it everything belongs to the target, wherever it still lies.
     await bothMemoryRelationFiles(key, target, () => updateMemoryFolder(key, row => { Object.assign(row, decided, { apart: false, into: target, renamed: { ...row.renamed, ...taken } }); }, { reset: true }));
+    // What the person does not want goes first, there where it lies: once both sides are one, the same id is one file, the kept one.
+    const dropped = [];
+    for (const { side, id } of drop) { const group = side === 'here' ? key : target; if (await unlinkMemoryNote(group, id)) dropped.push('project:' + group + ':' + id); }
+    if (dropped.length) await mutateMemoryUsageState(entries => { let changed = false; for (const name of dropped) if (entries[name]) changed = delete entries[name]; return changed; });
     const moved = await moveWholeMemoryGroup(key, target);
     await updateMemoryFolder(folder, row => { Object.assign(row, about, decided, { apart: false }); });
-    const dropped = [];
-    for (const { side, id } of drop) { const own = side === 'here' ? taken[id] || id : id; if (await unlinkMemoryNote(target, own)) dropped.push(own); }
-    await mutateMemoryUsageState(entries => { let changed = false; for (const id of dropped) changed = delete entries['project:' + target + ':' + id] || changed; return changed; });
     return { ok: true, moved: moved.length, left: (await memoryNoteIds(key)).length };
   },
   async separate({ cwd, folder, key, body }) {
     if (memoryProjectFolders(key).every(own => own === folder)) return memoryFolderRefusal('memory.folder_alone', 'this folder already has a project of its own');
     await turnMemoryFolder(folder, cwd, '', { apart: true, from: body.take === true ? key : '' });
-    const { moved, stay } = body.take === true ? await takeMemoryNotesBack(folder, key) : { moved: [], stay: 0 };
-    return { ok: true, moved: moved.length, stay };
+    const { moved, stay, left } = body.take === true ? await takeMemoryNotesBack(folder, key) : { moved: [], stay: 0, left: 0 };
+    return { ok: true, moved: moved.length, stay, left };
   },
   async rename({ key, target, body }) {
     const name = fmVal(body.name).slice(0, MEMORY_PROJECT_NAME_MAX), project = body.project ? target : key;
@@ -130647,7 +130716,7 @@ const memoryFolderActions = {
     if (!project) return memoryFolderRefusal('memory.project_gone', 'this project no longer exists');
     const count = (await memoryNoteIds(project)).length;
     if (body.expect !== count) return { ...memoryFolderRefusal('memory.project_changed', 'the number of notes has changed; look again before deleting', { count }), conflict: true };
-    const groups = [...new Set([project, ...[...memoryFolderRows()].filter(([own, row]) => row.into && memoryProjectStations(row.into).at(-1) === project).map(([own]) => own)])];
+    const groups = [...new Set([project, ...[...memoryFolderRows().keys()].filter(own => memoryProjectOfGroup(own) === project)])];
     await MemoryFolderHooks.forgetStewardProject?.(own => memoryProjectOfKey(own) === project);
     let left = 0;
     for (const group of groups) {
@@ -130669,7 +130738,7 @@ async function changeMemoryFolder(cwd, body) {
   try {
     return await withMemoryFolders(async () => {
       const folder = projectKeyForCwd(cwd), key = memoryProjectOfKey(folder), wanted = String(body.project || '');
-      const target = MEMORY_KEY_RE.test(wanted) && await fsp.stat(memoryGroupDir(wanted)).then(() => true, () => false) ? memoryProjectOfKey(wanted) : '';
+      const target = MEMORY_KEY_RE.test(wanted) && await fsp.stat(memoryGroupDir(wanted)).then(() => true, () => false) ? memoryProjectOfGroup(wanted) : '';
       const result = await memoryFolderActions[action]({ cwd, folder, key, target, body });
       logEvent({ kind: 'memory_folder', action, ok: result.ok, code: result.errorCode, moved: result.moved, deleted: result.deleted });
       return result;
@@ -130687,7 +130756,7 @@ MemoryFolderHooks.handleApiRoutes = async function handleMemoryFolderApiRoutes(r
     if (!allowed) return send(res, apiFailure('memory.folder_not_open', {}, 'no thread works in this folder', 400));
     if (body.action === 'preview') {
       await settleMemoryFolder(cwd);
-      const key = memoryProjectKey(cwd), target = MEMORY_KEY_RE.test(String(body.project || '')) ? memoryProjectOfKey(body.project) : '';
+      const key = memoryProjectKey(cwd), target = MEMORY_KEY_RE.test(String(body.project || '')) ? memoryProjectOfGroup(body.project) : '';
       if (!target || target === key) return send(res, apiFailure('memory.project_gone', {}, 'this project no longer exists', 404));
       return send(res, json({ ok: true, count: (await memoryNoteIds(key)).length, similar: await similarMemoryNotes(key, target) }));
     }

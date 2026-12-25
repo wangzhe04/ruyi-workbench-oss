@@ -235,10 +235,21 @@ function sessionSkillRecords(registry, skills) {
 
 // Which folder a request about notes means. The one it names, if the person listed it or the named thread works there: until 3.4 only
 // the listed ones counted, so a thread under ~/Ruyi could not save a project note, and its page showed the notes of the default folder.
-async function memoryRequestFolder({ cwd, sessionId } = {}) {
+// projectKey: the project whose list the page was showing when somebody changed a note in it. moved: this folder uses another one by now,
+// where the same id can be another note.
+async function memoryRequestFolder({ cwd, sessionId, projectKey } = {}) {
   const config = await readConfig(), folder = normalizeCwd(cwd || config.defaultWorkspace, config.defaultWorkspace), sid = sessionId ? safeSessionId(String(sessionId)) : '';
   const head = sid ? await readSessionRouteHead(sid).catch(() => null) : null;
-  return { cwd: folder, allowed: pathWithinAnyRoot(path.resolve(folder), fileAllowedRoots(head && head.id === sid ? { id: sid, cwd: head.cwd } : null, config)) };
+  if (projectKey) await settleMemoryFolder(folder);
+  return { cwd: folder, moved: !!projectKey && projectKey !== memoryProjectKey(folder), allowed: pathWithinAnyRoot(path.resolve(folder), fileAllowedRoots(head && head.id === sid ? { id: sid, cwd: head.cwd } : null, config)) };
+}
+const memoryFolderMoved = () => apiFailure('memory.folder_moved', {}, 'this folder uses the notes of another project by now; look at the list again', 409);
+// What a thread keeps about a note that the page names: the note it is now, and which project it means.
+function memorySelectionEntry(raw, folderKey) {
+  const scope = raw && raw.scope === 'global' ? 'global' : 'project', id = String((raw && raw.id) || '').trim();
+  if (scope === 'global') return { id, scope };
+  const now = memoryIdsSince(id, MEMORY_KEY_RE.test(String(raw && raw.projectKey || '')) ? raw.projectKey : '').at(-1);
+  return { id: now, scope, projectKey: memorySelectionKey(now, folderKey) };
 }
 // For reading: a folder that is not allowed quietly becomes the default one, as before.
 async function memoryReadFolder(query, config) {
@@ -872,12 +883,10 @@ async function handleApi(req, res, pathname) {
       const excluded = [];
       const excludedSeen = new Set();
       for (const raw of (Array.isArray(body.memoryExclusions) ? body.memoryExclusions : [])) {
-        const id = String((raw && raw.id) || '').trim();
-        const scope = raw && raw.scope === 'global' ? 'global' : 'project';
-        const key = scope + ':' + id;
+        const entry = memorySelectionEntry(raw, projKey), key = entry.scope + ':' + entry.id;
         if (!byKey.has(key) || excludedSeen.has(key)) continue;
         excludedSeen.add(key);
-        excluded.push(scope === 'project' ? { id, scope, projectKey: projKey } : { id, scope });
+        excluded.push(entry);
         if (excluded.length >= MEMORY_EXCLUSION_MAX) break;
       }
       if (await writeMemoryFields({ memories: [], memoriesExplicit: false, memoryExclusions: excluded })) return;
@@ -886,13 +895,11 @@ async function handleApi(req, res, pathname) {
     const cleaned = [];
     const seen = new Set();
     for (const raw of (Array.isArray(body && body.memories) ? body.memories : [])) {
-      const id = String((raw && raw.id) || '').trim();
-      const scope = (raw && raw.scope === 'global') ? 'global' : 'project';
-      const key = scope + ':' + id;
+      const entry = memorySelectionEntry(raw, projKey), key = entry.scope + ':' + entry.id;
       if (!byKey.has(key) || seen.has(key)) continue; // 只收注册表里存在的(存在性校验)
       seen.add(key);
       // P3-3: project 条目落盘 projectKey(锁定「启用当时的项目组」);global 无此概念。前端如传 projectKey 一律以服务端权威值覆盖。
-      cleaned.push(scope === 'project' ? { id, scope, projectKey: projKey } : { id, scope });
+      cleaned.push(entry);
       if (cleaned.length >= memoryFixedSelectionMax(config)) break;
     }
     // memoriesExplicit:true = 用户显式设置过 → 关闭默认自动启用
@@ -977,9 +984,10 @@ async function handleApi(req, res, pathname) {
   // LRU 只据这些元数据调整核心席位，不会在此路由删除或替换任何记忆。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/metadata') {
     const body = await readJsonBody(req);
-    const { cwd, allowed } = await memoryRequestFolder(body);
+    const { cwd, allowed, moved } = await memoryRequestFolder(body);
     const scope = body && body.scope === 'global' ? 'global' : 'project';
     if (scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    if (scope === 'project' && moved) return send(res, memoryFolderMoved());
     const patch = body && body.patch && typeof body.patch === 'object' ? body.patch : {};
     const { notFound, ...r } = await patchMemoryMetadata(String(body && body.id || ''), scope, cwd, patch);
     return send(res, json(r, r.ok ? 200 : notFound ? 404 : 400));
@@ -987,12 +995,13 @@ async function handleApi(req, res, pathname) {
   // POST /api/memory {memory:{id?,scope,name,description,type,body}, cwd} —— 保存(id 缺省合成,原子写)。
   if (req.method === 'POST' && pathname === '/api/memory') {
     const body = await readJsonBody(req);
-    const { cwd, allowed } = await memoryRequestFolder(body);
+    const { cwd, allowed, moved } = await memoryRequestFolder(body);
     const memIn = (body && body.memory) || {};
     // 围栏:saveMemory 把【任何】非 global 的 scope(含缺省、拼错)都当 project 落进 cwd 的项目组,所以这里也一律按「非 global」校验
     // (修前只拦 === 'project',缺省 scope 能绕过去,在围栏外的 cwd 下建出项目目录)。换作用域时旧作用域是 project 也要校验。
     const moveFrom = body && (body.moveFromScope === 'global' || body.moveFromScope === 'project') ? body.moveFromScope : '';
     if ((memIn.scope !== 'global' || moveFrom === 'project') && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    if (moved && memIn.id && (moveFrom || memIn.scope) !== 'global') return send(res, memoryFolderMoved());
     const proposalSourceSessionId = body && body.proposalId ? String(body.sourceSessionId || '') : '';
     const proposalId = body && body.proposalId ? String(body.proposalId || '') : '';
     if (proposalId) {
@@ -1057,8 +1066,9 @@ async function handleApi(req, res, pathname) {
     const id = path.basename(pathname); // guards traversal
     const body = await readJsonBody(req);
     const scope = body && body.scope === 'global' ? 'global' : 'project';
-    const { cwd, allowed } = await memoryRequestFolder(body);
+    const { cwd, allowed, moved } = await memoryRequestFolder(body);
     if (scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));   // 对抗轮 P3: 与保存分支同款 root 校验
+    if (scope === 'project' && moved) return send(res, memoryFolderMoved());
     const r = await deleteMemory(id, scope, cwd);
     return send(res, json(r, r.ok ? 200 : (r.unlinkFailed ? 500 : 404)));   // 文件还在、删不掉(占用/权限)是 500,不是「找不到」
   }

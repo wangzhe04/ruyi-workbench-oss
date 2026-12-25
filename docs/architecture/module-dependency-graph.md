@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 198 | 5895 | 5679 | 1268 | 74 | 0 | 1 |
+| 198 | 5901 | 5687 | 1269 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -113,7 +113,7 @@
 | 95 | `06-provider-engine.js` | engine | 183 | 88 | 20 |
 | 96 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 97 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
-| 98 | `06da-memory-folders.js` | unclassified | 22 | 0 | 0 |
+| 98 | `06da-memory-folders.js` | unclassified | 26 | 0 | 0 |
 | 99 | `06h-retrieval-index.js` | engine | 12 | 0 | 0 |
 | 100 | `06h1-search-words.js` | unclassified | 1 | 0 | 0 |
 | 101 | `06h9-semantic-policy.js` | unclassified | 2 | 0 | 0 |
@@ -149,7 +149,7 @@
 | 131 | `12-tool-dispatch.js` | tools | 198 | 275 | 32 |
 | 132 | `12b-agent-sub-workspaces.js` | tools | 169 | 54 | 14 |
 | 133 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
-| 134 | `13-http-router.js` | transport | 83 | 301 | 41 |
+| 134 | `13-http-router.js` | transport | 85 | 305 | 41 |
 | 135 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
 | 136 | `13b-api-domain-routes.js` | transport | 45 | 79 | 13 |
 | 137 | `13c-overlay-routes.js` | transport | 12 | 15 | 4 |
@@ -169,7 +169,7 @@
 | 151 | `13q-steward-runner-turn.js` | transport | 49 | 99 | 20 |
 | 152 | `13h-steward-runner.js` | transport | 7 | 49 | 13 |
 | 153 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
-| 154 | `13bu-memory-folders.js` | unclassified | 28 | 52 | 7 |
+| 154 | `13bu-memory-folders.js` | unclassified | 28 | 56 | 8 |
 | 155 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
 | 156 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 157 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
@@ -841,7 +841,7 @@
 | `13-http-router.js` | `05b-kimi-bridge.js` | backward | `applyKimiStatusToSession`, `kimiSessionStatus`, `kimiStatusFingerprint`, `kimiUsageFromStatus` |
 | `13-http-router.js` | `06-provider-engine.js` | backward | `ERROR_CLASSES`, `buildMetricsPayload`, `buildOpsMetrics`, `collectAudit`, `collectStorageStats`, `deleteUserPlaybook`, `draftPlaybookFromSession`, `getCapabilities`, `listPlaybooksNonBlocking`, `listPlaybooksWithAvailability`, `matchServiceEntry`, `maybeRecordStorageTrend`, `normalizePlaybook`, `playbookReuseSources`, `recordRequestMetric`, `saveUserPlaybook`, `storageSweep` |
 | `13-http-router.js` | `06d-memory-domain.js` | backward | `MEMORY_EXCLUSION_MAX`, `analyzeMemoryMaintenance`, `applyMemoryRelationProposal`, `confirmMemoryRelation`, `decideMemoryProposal`, `deleteMemory`, `deleteMemoryRelation`, `draftMemoryFromSession`, `listMemoryProjectGroups`, `listMemoryRelations`, `loadMemoryRegistry`, `memoryFailureResponse`, `migrateLegacyAccMemory`, `migrateMemory`, `moveMemoryScope`, `patchMemoryMetadata`, `proposeMemoryRelation`, `readMemoryItem`, `replayPendingMemoryProposal`, `resolveCoreMemoryState`, `saveConfirmedNewMemory`, `saveMemory`, `syncAgentInstructionImports` |
-| `13-http-router.js` | `06da-memory-folders.js` | backward | `MemoryFolderHooks`, `memoryProjectFolders`, `memoryProjectKey`, `projectKeyForCwd` |
+| `13-http-router.js` | `06da-memory-folders.js` | backward | `MEMORY_KEY_RE`, `MemoryFolderHooks`, `memoryIdsSince`, `memoryProjectFolders`, `memoryProjectKey`, `memorySelectionKey`, `projectKeyForCwd`, `settleMemoryFolder` |
 | `13-http-router.js` | `06f-autonomy-grants.js` | backward | `activeDriverRuns`, `autonomyGrants`, `dryRunGrantFiles`, `listGrantsView`, `normalizeGrant`, `revokeAllGrants`, `revokeGrant` |
 | `13-http-router.js` | `06ha-semantic-retrieval.js` | backward | `SemanticPolicyConsumers`, `SemanticWindowPolicy` |
 | `13-http-router.js` | `06hb-semantic-runtime.js` | backward | `SemanticRuntimeCore` |
@@ -1140,11 +1140,12 @@
 | `13bs-thread-follow.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `13bs-thread-follow.js` | `04-permission-runtime.js` | backward | `activeChildren`, `sessionExecutionSnapshot`, `turnSettlers` |
 | `13bs-thread-follow.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
-| `13bu-memory-folders.js` | `00-boot.js` | backward | `MemorySemanticHooks`, `SKILL_ID_RE`, `URL`, `apiFailure`, `crypto`, `fsp`, `json`, `path`, `paths`, `runKeyedChain` |
-| `13bu-memory-folders.js` | `01-config.js` | backward | `readForUpdate`, `readJsonBody`, `send` |
+| `13bu-memory-folders.js` | `00-boot.js` | backward | `MemorySemanticHooks`, `SKILL_ID_RE`, `URL`, `apiFailure`, `crypto`, `fsp`, `json`, `path`, `runKeyedChain` |
+| `13bu-memory-folders.js` | `01-config.js` | backward | `readConfig`, `readForUpdate`, `readJsonBody`, `send` |
+| `13bu-memory-folders.js` | `03-bridge-guard.js` | backward | `normalizeCwd` |
 | `13bu-memory-folders.js` | `04-permission-runtime.js` | backward | `logEvent` |
 | `13bu-memory-folders.js` | `06d-memory-domain.js` | backward | `addMemoryRelations`, `dropMemoryRelations`, `findMemoryProposalDuplicate`, `fmVal`, `memoryBodyIsWorkDataError`, `memoryBodyStore`, `memoryFailureResponse`, `memoryLibraryWriteGeneration`, `memoryPathStamp`, `memoryRelationChains`, `memoryRelationsFile`, `memoryRetrievalKey`, `mutateMemoryUsageState`, `readMemoryDir`, `readMemoryRelations`, `readMemoryUsageState`, `updateMemoryRelations`, `writeMemoryRelations` |
-| `13bu-memory-folders.js` | `06da-memory-folders.js` | backward | `MEMORY_KEY_RE`, `MemoryFolderHooks`, `isMissing`, `lookAtFolder`, `memoryFolderRows`, `memoryFolderSettled`, `memoryGroup`, `memoryGroupDir`, `memoryGroupHasNotes`, `memoryGroupPath`, `memoryProjectFolders`, `memoryProjectKey`, `memoryProjectOfKey`, `memoryProjectStations`, `projectKeyForCwd`, `settleMemoryFolder`, `updateMemoryFolder`, `withMemoryFolders` |
+| `13bu-memory-folders.js` | `06da-memory-folders.js` | backward | `MEMORY_KEY_RE`, `MemoryFolderHooks`, `isMissing`, `lookAtFolder`, `memoryFolderRows`, `memoryFolderSettled`, `memoryGroup`, `memoryGroupDir`, `memoryGroupHasNotes`, `memoryGroupPath`, `memoryGroups`, `memoryProjectFolders`, `memoryProjectKey`, `memoryProjectOfGroup`, `memoryProjectOfKey`, `memoryProjectStations`, `projectKeyForCwd`, `sameFolderId`, `settleMemoryFolder`, `updateMemoryFolder`, `withMemoryFolders` |
 | `13bu-memory-folders.js` | `12-tool-dispatch.js` | backward | `parseFrontmatter` |
 | `13bu-memory-folders.js` | `13-http-router.js` | backward | `memoryRequestFolder` |
 | `13c-overlay-routes.js` | `00-boot.js` | backward | `apiFailure`, `cp`, `crypto`, `dataRoot`, `decodeConsoleText`, `externalRoot`, `fs`, `fsp`, `json`, `path` |
