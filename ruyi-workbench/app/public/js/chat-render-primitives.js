@@ -223,6 +223,16 @@ export function moduleSummary(result, t) {
   return [t('hl.state.'+link.state), ...(files ? [t('hl.card.files',{n:files})] : [])];
 }
 
+// Puts the conclusions of a finished job under its card. Their code is only fetched for an answer that has some.
+function withConclusions(host, link) {
+  if (Array.isArray(link?.findings) && link.findings.length) {
+    const told = el('div');
+    host.appendChild(told);
+    import('./hyperlink-findings.js').then(m => m.mountAnswer(told, link)).catch(() => {});
+  }
+  return link;
+}
+
 export function toolResultRichParts(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const texts = [], images = [], meta = {};
@@ -1178,8 +1188,7 @@ export function createChatRenderPrimitives(deps = {}) {
       if (linkedTool === 'audio_transcribe') details.open = true;
       details.appendChild(el('div', 'tc-res-meta', safeStringify(result)));
       resPre.appendChild(details);
-      const link = linkedTool === 'hyperlink' ? result?.receipt : result?.rlink;
-      if (Array.isArray(link?.findings) && link.findings.length) { const told = el('div'); resPre.appendChild(told); import('./hyperlink-findings.js').then(m => m.mountAnswer(told, link)).catch(() => {}); }
+      const link = withConclusions(resPre, linkedTool === 'hyperlink' ? result?.receipt : result?.rlink);
       if (typeof openHyperLinkProject === 'function' && (link?.profile === 'motion' || moduleLabels.length)
           && typeof link.run === 'string' && /^[a-f0-9]{32}$/.test(link.run)) {
         const open = el('button','mini hl-card-open',t('hl.openReceipt'));
