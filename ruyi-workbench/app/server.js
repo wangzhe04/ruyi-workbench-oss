@@ -2089,6 +2089,106 @@ const {
   };
 })();
 
+// 00d-this-computer.js - what is different on a real computer than on the one Ruyi is written on (3.5 slice 机1):
+//   UserFolders      where Windows keeps "Desktop", "Documents" and "Downloads"; OneDrive and administrators move them
+//   VcRuntime        whether the five files of the Microsoft Visual C++ runtime are there that onnxruntime.dll loads
+//   withoutHomePath  a text without the user's home folder, and so without the user's name, for logs that are handed on
+// Refers only to 00c; 01-config and the others may use it without closing a ring. unit/this-computer.test.js.
+const { UserFolders, VcRuntime, withoutHomePath } = (() => {
+  const files = require('node:fs'), nodePath = require('node:path'), system = require('node:os'), childProcess = require('node:child_process');
+
+  // ── the folders of the user ───────────────────────────────────────────────────────────────────────────────────────
+  const SHELL_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders';
+  const SHELL_NAMES = { desktop: 'Desktop', documents: 'Personal', downloads: '{374DE290-123F-4565-9164-39C4925E467B}' };
+  // The export and not `reg query`: that one prints in the code page of the console, where a name it does not have becomes "?".
+  function exportShellFolders() {
+    return new Promise(resolve => {
+      const file = nodePath.join(system.tmpdir(), 'ruyi-folders-' + require('node:crypto').randomBytes(8).toString('hex') + '.reg');
+      childProcess.execFile(programToStart('reg.exe'), ['export', SHELL_KEY, file, '/y'], { windowsHide: true, timeout: 5000 }, () => {
+        let text = '';
+        try { text = files.readFileSync(file).toString('utf16le').replace(/^\uFEFF/, ''); } catch { /* no export: unknown */ }
+        try { files.unlinkSync(file); } catch { /* it was never written */ }
+        resolve(text);
+      });
+    });
+  }
+  // "Name"="C:\\path" or "Name"=hex(2):25,00,… (REG_EXPAND_SZ in UTF-16LE), long values broken with a backslash at the end of the line.
+  function readShellFolders(text, env = process.env) {
+    const variables = new Map(Object.entries(env).map(([name, value]) => [name.toLowerCase(), value])), found = {};
+    for (const line of String(text || '').replace(/\\\r?\n\s*/g, '').split(/\r?\n/)) {
+      const [, name, plain, hex] = /^"([^"]+)"=(?:"(.*)"|hex\(2\):([0-9a-f,]*))\s*$/i.exec(line) || [];
+      const key = Object.keys(SHELL_NAMES).find(one => name && SHELL_NAMES[one].toLowerCase() === name.toLowerCase());
+      if (!key) continue;
+      const raw = plain !== undefined ? plain.replace(/\\(.)/g, '$1') : Buffer.from(hex.replace(/,/g, ''), 'hex').toString('utf16le').replace(/\0+$/, '');
+      const dir = raw.replace(/%([^%]+)%/g, (whole, variable) => variables.get(variable.toLowerCase()) ?? whole);
+      if (/^(?:[a-z]:[\\/]|\\\\)/i.test(dir) && !dir.includes('%')) found[key] = nodePath.win32.normalize(dir);
+    }
+    return found;
+  }
+  let known = {};
+  // Ruyi with a home folder that is not the one of the signed-in user (a test, a portable copy) keeps to that home folder.
+  const ownHome = () => { try { return nodePath.relative(system.userInfo().homedir, system.homedir()) === ''; } catch { return false; } };
+  async function ask() {
+    if (process.platform !== 'win32' || !ownHome()) return known;
+    const found = readShellFolders(await exportShellFolders());
+    if (Object.keys(found).length) known = found;
+    return known;
+  }
+  // A folder on a share that is switched off answers after half a minute or never.
+  const isFolder = dir => Promise.race([files.promises.stat(dir).then(stat => stat.isDirectory(), () => false), new Promise(resolve => { setTimeout(resolve, 2000, false).unref?.(); })]);
+  // "Documents" as Windows has it; without an answer the folder of that name in the home folder, and without that the home folder.
+  async function documents() {
+    const home = system.homedir();
+    for (const dir of [(await UserFolders.ask()).documents, nodePath.join(home, 'Documents')]) if (dir && await isFolder(dir)) return dir;
+    return home;
+  }
+
+  // ── the Microsoft Visual C++ runtime ──────────────────────────────────────────────────────────────────────────────
+  const VC_FILES = Object.freeze(['MSVCP140.dll', 'MSVCP140_1.dll', 'MSVCP140_ATOMIC_WAIT.dll', 'VCRUNTIME140.dll', 'VCRUNTIME140_1.dll']);
+  function isX64Library(file) {
+    let handle;
+    try {
+      handle = files.openSync(file, 'r');
+      const at = (length, position) => { const bytes = Buffer.alloc(length); return files.readSync(handle, bytes, 0, length, position) === length ? bytes : null; };
+      const head = at(64, 0);
+      if (!head || head.toString('latin1', 0, 2) !== 'MZ') return false;
+      const sign = at(6, head.readUInt32LE(60));
+      return Boolean(sign) && sign.readUInt32LE(0) === 0x4550 && sign.readUInt16LE(4) === 0x8664;
+    } catch { return false; } finally { if (handle !== undefined) files.closeSync(handle); }
+  }
+  // Which of the five cannot be loaded. Windows looks beside onnxruntime.dll first and takes a file of that name whatever is in it.
+  function missing(besideDll, systemFolder = nodePath.join(process.env.SystemRoot || 'C:\\Windows', 'System32')) {
+    return VC_FILES.filter(name => {
+      const beside = besideDll && nodePath.join(besideDll, name);
+      return !isX64Library(beside && files.existsSync(beside) ? beside : nodePath.join(systemFolder, name));
+    });
+  }
+
+  // ── a text that can be handed on ──────────────────────────────────────────────────────────────────────────────────
+  // Every way a home folder is written in a log: one or more slashes of either kind (JSON inside JSON), as a file address, and
+  // C--Users-name as Claude Code names its folders. Another user whose name only begins the same is left alone.
+  const homePatterns = new Map();
+  function homePattern(home) {
+    const literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), parts = home.split(/[\\/]+/).filter(Boolean);
+    const whole = parts.map(part => [...new Set([part, encodeURIComponent(part), encodeURI(part)])].map(literal).join('|'));
+    const end = '(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])';
+    return new RegExp((/^[\\/]/.test(home) ? '[\\\\/]+' : '') + whole.map(part => `(?:${part})`).join('[\\\\/]+') + end
+      + '|' + literal(home.replace(/[^A-Za-z0-9]/g, '-')) + '(?![A-Za-z0-9])', 'giu');
+  }
+  function withoutHomePath(text, homes = [system.homedir()]) {
+    let out = String(text ?? '');
+    for (const home of new Set(homes.map(dir => String(dir || '').replace(/[\\/]+$/, '')))) {
+      if (home.split(/[\\/]+/).filter(Boolean).length < 2) continue;   // a whole drive or /root names nobody
+      if (!homePatterns.has(home)) homePatterns.set(home, homePattern(home));
+      out = out.replace(homePatterns.get(home), '~');
+    }
+    return out;
+  }
+
+  const UserFolders = { ask, documents, known: () => Object.values(known), readShellFolders };
+  return { UserFolders, VcRuntime: Object.freeze({ FILES: VC_FILES, missing }), withoutHomePath };
+})();
+
 // 01b-route-auth.js - 110-2a: 从 01-config.js 搬出的 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)。
 const ROUTE_AUTH = [
   // 3.2:备份、恢复与数据位置(13bp)。整棵都要接口令牌:读得到本机路径,写得动整份数据。
@@ -25731,7 +25831,7 @@ async function createMissionContainer(input) {
     createdAt: nowIso(),
     sessionIds: Array.isArray(src.sessionIds) ? src.sessionIds : [],
   });
-  logEvent({ kind: 'mission_container_created', missionId: mission.missionId, title: mission.title });
+  logEvent({ kind: 'mission_container_created', missionId: mission.missionId });   // no title: the log is handed on to whoever helps
   return { ok: true, mission };
 }
 
@@ -26237,12 +26337,14 @@ function normalizeCwd(cwd, fallback) {
 
 // v0.8-S0 cwd guardrail: a resolved working dir sitting AT the user's home or its Desktop/Documents/
 // Downloads root is the highest-risk "tidy this folder" target (it acts on everything the user owns).
+// "Desktop" and "Documents" are also the places where Windows really has them (OneDrive moves them): UserFolders.known(),
+// asked for once after the start.
 // Returns { path, reason } to attach to the turn's meta event, or null when the dir is task-specific.
 function cwdWarning(resolvedDir) {
   if (!resolvedDir) return null;
   const norm = p => path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
   const home = os.homedir();
-  const roots = new Set([home, path.join(home, 'Desktop'), path.join(home, 'Documents'), path.join(home, 'Downloads')].map(norm));
+  const roots = new Set([home, path.join(home, 'Desktop'), path.join(home, 'Documents'), path.join(home, 'Downloads'), ...UserFolders.known()].map(norm));
   if (roots.has(norm(resolvedDir))) {
     return { path: resolvedDir, reason: 'working-dir-is-user-root' };
   }
@@ -32057,7 +32159,8 @@ async function readLogTailSnapshot(requested, { stable = false } = {}) {
   const { lines, more } = tailLinesFromBuffer(Buffer.from(snapshot.text, 'utf8'), snapshot.droppedHead, wanted);
   const check = async () => { if (snapshot.check) await snapshot.check(); assert(); };
   if (stable) assert();
-  return { file: path.basename(file), lines, count: lines.length, requested: wanted, maxLines: LOG_TAIL_MAX_LINES, more, assert, check };
+  // Shown, and copied for whoever helps: the home folder, and with it the name of the user, becomes ~ in both.
+  return { file: path.basename(file), lines: lines.map(line => withoutHomePath(line)), count: lines.length, requested: wanted, maxLines: LOG_TAIL_MAX_LINES, more, assert, check };
 }
 
 // --- Active claude child registry keyed by session id, for stop/restart/interrupt + disconnect kill. ---
@@ -110658,7 +110761,7 @@ Object.assign(SemanticRuntimeHooks,semanticRuntimeHostPorts);
 //   cooldown    可用性失败（缺文件、进程观测前退出、预热失败、超时、工作进程退出）—— 06hb 的冷却退避（30 s 起倍增、
 //               封顶 5 min）过了之后，【下一次用到语义检索的请求】才会再试（没有后台轮询），修好组件不必重启
 //   unavailable 契约违例等（06hb startingFailure，要重启或修复）、清理未完成
-// reason：assets_missing（组件文件缺失）/ assets_mismatch（组件与本版本记录的锁不一致，多见于升级后组件没跟上）。
+// reason：runtime_missing（这台电脑缺微软 VC++ 运行库，另带 missing：缺哪几个文件；装上再打开如意就好）/ assets_missing（组件文件缺失）/ assets_mismatch（组件与本版本记录的锁不一致，多见于升级后组件没跟上）。
 // 06hb 的 legacy 后端在 worker 回 ready ok:false 时不保留工作进程给的码（descriptor 只剩 failed），那一种只能报 cooldown。
 const SEMANTIC_STATUS_COOLDOWN_CODES = new Set(['semantic.owner_identity', 'semantic.invalid_pid', 'semantic.process_observer_unavailable',
   'semantic.warmup_unavailable', 'semantic.assets_unavailable', 'semantic.worker_exited', 'semantic.gemma2_profile_unavailable', 'semantic.startup_timeout',
@@ -110667,7 +110770,17 @@ const SEMANTIC_STATUS_COOLDOWN_CODES = new Set(['semantic.owner_identity', 'sema
 const SEMANTIC_STATUS_ASSETS_MISSING = new Set(['semantic.assets_unavailable', 'semantic.gemma2_profile_unavailable', 'ENOENT']);
 const SEMANTIC_STATUS_ASSETS_MISMATCH = new Set(['semantic.gemma2_lock_integrity', 'semantic.gemma2_profile_contract', 'semantic.provider_source_integrity']);
 const SEMANTIC_STATUS_LOADING = new Set(['cold', 'loading', 'warming', 'preparing', 'disabled', 'config-change', 'model-change', 'cancelled']);
-function semanticRuntimeStatusView(config, descriptor, env = process.env) {
+// The folder of onnxruntime.dll, read from the same lock that the worker is started with.
+function semanticRuntimeLibraryFolder() {
+  try {
+    const own = process.env.RUYI_SEMANTIC_GEMMA2_ROOT, base = externalRoot();
+    const lock = JSON.parse(fs.readFileSync(own ? path.join(own, 'asset-lock.json') : path.join(base, 'resources', 'gemma2', 'portable-lock.json'), 'utf8'));
+    const library = lock.runtimeInventory.find(entry => /(?:^|\/)win32\/x64\/onnxruntime\.dll$/i.test(entry.path));
+    return path.dirname(path.join(path.resolve(base, lock.runtimeRoot), 'node_modules', library.path));
+  } catch { return ''; }
+}
+function missingVcRuntime() { return process.platform === 'win32' ? VcRuntime.missing(semanticRuntimeLibraryFolder()) : []; }
+function semanticRuntimeStatusView(config, descriptor, env = process.env, missingRuntime = missingVcRuntime) {
   if ((env && env.RUYI_DISABLE_SEMANTIC === '1') || !config || config.semanticRetrievalV1 === false) return { state: 'off' };
   const d = descriptor && typeof descriptor === 'object' ? descriptor : {};
   const code = typeof d.diagnosticCode === 'string' ? d.diagnosticCode : '';
@@ -110675,7 +110788,11 @@ function semanticRuntimeStatusView(config, descriptor, env = process.env) {
   const withReason = state => (reason ? { state, reason } : { state });
   if (d.available === true && d.state === 'ready') return { state: 'ready' };
   if (SEMANTIC_STATUS_LOADING.has(d.state)) return { state: 'loading' };
-  if (d.state === 'failed' || d.state === 'timeout' || d.state === 'fault') return withReason(!code || SEMANTIC_STATUS_COOLDOWN_CODES.has(code) ? 'cooldown' : 'unavailable');
+  // Without the Visual C++ runtime the worker ends while it loads onnxruntime.dll and cannot say why. Looked at only after a failure.
+  if (d.state === 'failed' || d.state === 'timeout' || d.state === 'fault') {
+    const state = !code || SEMANTIC_STATUS_COOLDOWN_CODES.has(code) ? 'cooldown' : 'unavailable', missing = reason ? [] : missingRuntime();
+    return missing.length ? { state, reason: 'runtime_missing', missing } : withReason(state);
+  }
   return withReason('unavailable');
 }
 function semanticRuntimeStatusNow(config) {
@@ -111139,8 +111256,8 @@ async function handleApi(req, res, pathname) {
   // 「用一个专用文件夹」:建(已有就复用)「文档\如意工作区」(没有「文档」就放在用户目录下)并回它的路径。
   // 只建这一个固定名字的目录,不收任何路径参数;设成默认工作区仍走前端既有的 setWorkspace(带护栏)。
   if (req.method === 'POST' && pathname === '/api/workspace/dedicated') {
-    const docs = path.join(os.homedir(), 'Documents');
-    const dir = path.join(fs.existsSync(docs) ? docs : os.homedir(), '如意工作区');
+    // 「文档」在哪由 Windows 说了算(OneDrive、公司策略都会挪走它);问不到才用家目录下的 Documents。
+    const dir = path.join(await UserFolders.documents(), '如意工作区');
     try { await fsp.mkdir(dir, { recursive: true }); } catch (e) { return send(res, json({ ok: false, error: String(e && e.message || e) }, 500)); }
     return send(res, json({ ok: true, path: dir }));
   }
@@ -112821,6 +112938,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // Fixed public warm input is encoded by the resident transport itself. No
   // user query/cache is involved, and HTTP/UI readiness does not await loading.
   if (typeof SemanticRuntimeHooks.prewarm === 'function') setImmediate(() => { void SemanticRuntimeHooks.prewarm().then(result => { if (result?.available) MemorySemanticHooks.prewarmGlobal?.(); }).catch(() => {}); });
+  setImmediate(() => { void UserFolders.ask(); });   // for cwdWarning, which cannot wait
   logEvent({ kind: 'server_start', port, launchMode: LAUNCH_MODE, version: VERSION });
   // 122-§2.5:启动探针一律排在 listen 之后的 setImmediate 里(挪家详情见上面 autoImport 前那段注释)。
   //   · syncMcpServersToClaude / syncMcpServersToKimi:同步前缀 resolveExternalMcpServers → detectDesktopMcp
@@ -130057,7 +130175,7 @@ async function stewardRunActOnce(act, config) {
   const raw = (act && typeof act === 'object') ? act : {};
   const kind = String(raw.kind || (raw.tool ? 'tool' : ''));
   if (kind === 'dismiss') {
-    logEvent({ kind: 'steward_act_dismissed', label: String(raw.label || '').slice(0, 40) });
+    logEvent({ kind: 'steward_act_dismissed', labelLen: String(raw.label || '').length });
     return { ok: true, kind: 'dismiss' };
   }
   if (kind === 'open_thread') {

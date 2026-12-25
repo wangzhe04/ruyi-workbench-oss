@@ -7882,7 +7882,7 @@ async function createMissionContainer(input) {
     createdAt: nowIso(),
     sessionIds: Array.isArray(src.sessionIds) ? src.sessionIds : [],
   });
-  logEvent({ kind: 'mission_container_created', missionId: mission.missionId, title: mission.title });
+  logEvent({ kind: 'mission_container_created', missionId: mission.missionId });   // no title: the log is handed on to whoever helps
   return { ok: true, mission };
 }
 

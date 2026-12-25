@@ -520,7 +520,7 @@
   "help.doc.unknown": "没有这份文档。",
   "help.logs.empty": "这份日志暂时还是空的。",
   "help.logs.fileLabel": "{{file}} · 最近 {{count}} 行",
-  "help.logs.hint": "这是如意自己的运行记录。遇到问题时，把下面的内容整段复制发给支持人员就行。",
+  "help.logs.hint": "这是如意自己的运行记录。遇到问题时，把下面的内容整段复制发给支持人员就行。你的用户文件夹已经写成 ~，但里面仍可能有其他文件夹和文件的名字，发出去之前请看一眼。",
   "help.logs.lines": "显示行数",
   "help.logs.loadFailed": "日志没能读出来：{{reason}}",
   "help.logs.loading": "正在读取日志…",
@@ -7130,6 +7130,7 @@
   ,"settings.catalog.semanticRetrievalV1.status.cooldown": "模型状态：冷却中。上次没能启动；冷却过后，下一次用到按意思检索时会再试一次（不会在后台反复尝试）；期间用关键词。"
   ,"settings.catalog.semanticRetrievalV1.status.unavailable": "模型状态：不可用。需要重启如意或修复本地语义组件；期间用关键词。"
   ,"settings.catalog.semanticRetrievalV1.status.assetsMissing": "模型状态：冷却中。本地语义组件缺文件；修好后，下一次用到按意思检索时会再试；期间用关键词。"
+  ,"settings.catalog.semanticRetrievalV1.status.runtimeMissing": "模型状态：起不来。这台电脑缺少微软 Visual C++ 运行库（缺 {{files}}）。请从 https://aka.ms/vc14/vc_redist.x64.exe 下载安装（需要管理员密码）；装好后重新打开如意就行；期间用关键词，其他功能不受影响。"
   ,"settings.catalog.semanticRetrievalV1.status.assetsMismatch": "模型状态：不可用。本地语义组件与这个版本记录的不一致（多见于升级后组件没跟着更新），请重新安装语义组件；期间用关键词。"
   ,"settings.catalog.semanticRetrievalV1.status.disabledByHost": "模型状态：已被启动参数停用（RUYI_DISABLE_SEMANTIC）。"
   ,"settings.catalog.semanticRetrievalV1.status.unknown": "模型状态：读取中…"

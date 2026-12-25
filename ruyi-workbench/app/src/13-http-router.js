@@ -54,7 +54,7 @@ Object.assign(SemanticRuntimeHooks,semanticRuntimeHostPorts);
 //   cooldown    可用性失败（缺文件、进程观测前退出、预热失败、超时、工作进程退出）—— 06hb 的冷却退避（30 s 起倍增、
 //               封顶 5 min）过了之后，【下一次用到语义检索的请求】才会再试（没有后台轮询），修好组件不必重启
 //   unavailable 契约违例等（06hb startingFailure，要重启或修复）、清理未完成
-// reason：assets_missing（组件文件缺失）/ assets_mismatch（组件与本版本记录的锁不一致，多见于升级后组件没跟上）。
+// reason：runtime_missing（这台电脑缺微软 VC++ 运行库，另带 missing：缺哪几个文件；装上再打开如意就好）/ assets_missing（组件文件缺失）/ assets_mismatch（组件与本版本记录的锁不一致，多见于升级后组件没跟上）。
 // 06hb 的 legacy 后端在 worker 回 ready ok:false 时不保留工作进程给的码（descriptor 只剩 failed），那一种只能报 cooldown。
 const SEMANTIC_STATUS_COOLDOWN_CODES = new Set(['semantic.owner_identity', 'semantic.invalid_pid', 'semantic.process_observer_unavailable',
   'semantic.warmup_unavailable', 'semantic.assets_unavailable', 'semantic.worker_exited', 'semantic.gemma2_profile_unavailable', 'semantic.startup_timeout',
@@ -63,7 +63,17 @@ const SEMANTIC_STATUS_COOLDOWN_CODES = new Set(['semantic.owner_identity', 'sema
 const SEMANTIC_STATUS_ASSETS_MISSING = new Set(['semantic.assets_unavailable', 'semantic.gemma2_profile_unavailable', 'ENOENT']);
 const SEMANTIC_STATUS_ASSETS_MISMATCH = new Set(['semantic.gemma2_lock_integrity', 'semantic.gemma2_profile_contract', 'semantic.provider_source_integrity']);
 const SEMANTIC_STATUS_LOADING = new Set(['cold', 'loading', 'warming', 'preparing', 'disabled', 'config-change', 'model-change', 'cancelled']);
-function semanticRuntimeStatusView(config, descriptor, env = process.env) {
+// The folder of onnxruntime.dll, read from the same lock that the worker is started with.
+function semanticRuntimeLibraryFolder() {
+  try {
+    const own = process.env.RUYI_SEMANTIC_GEMMA2_ROOT, base = externalRoot();
+    const lock = JSON.parse(fs.readFileSync(own ? path.join(own, 'asset-lock.json') : path.join(base, 'resources', 'gemma2', 'portable-lock.json'), 'utf8'));
+    const library = lock.runtimeInventory.find(entry => /(?:^|\/)win32\/x64\/onnxruntime\.dll$/i.test(entry.path));
+    return path.dirname(path.join(path.resolve(base, lock.runtimeRoot), 'node_modules', library.path));
+  } catch { return ''; }
+}
+function missingVcRuntime() { return process.platform === 'win32' ? VcRuntime.missing(semanticRuntimeLibraryFolder()) : []; }
+function semanticRuntimeStatusView(config, descriptor, env = process.env, missingRuntime = missingVcRuntime) {
   if ((env && env.RUYI_DISABLE_SEMANTIC === '1') || !config || config.semanticRetrievalV1 === false) return { state: 'off' };
   const d = descriptor && typeof descriptor === 'object' ? descriptor : {};
   const code = typeof d.diagnosticCode === 'string' ? d.diagnosticCode : '';
@@ -71,7 +81,11 @@ function semanticRuntimeStatusView(config, descriptor, env = process.env) {
   const withReason = state => (reason ? { state, reason } : { state });
   if (d.available === true && d.state === 'ready') return { state: 'ready' };
   if (SEMANTIC_STATUS_LOADING.has(d.state)) return { state: 'loading' };
-  if (d.state === 'failed' || d.state === 'timeout' || d.state === 'fault') return withReason(!code || SEMANTIC_STATUS_COOLDOWN_CODES.has(code) ? 'cooldown' : 'unavailable');
+  // Without the Visual C++ runtime the worker ends while it loads onnxruntime.dll and cannot say why. Looked at only after a failure.
+  if (d.state === 'failed' || d.state === 'timeout' || d.state === 'fault') {
+    const state = !code || SEMANTIC_STATUS_COOLDOWN_CODES.has(code) ? 'cooldown' : 'unavailable', missing = reason ? [] : missingRuntime();
+    return missing.length ? { state, reason: 'runtime_missing', missing } : withReason(state);
+  }
   return withReason('unavailable');
 }
 function semanticRuntimeStatusNow(config) {
@@ -535,8 +549,8 @@ async function handleApi(req, res, pathname) {
   // 「用一个专用文件夹」:建(已有就复用)「文档\如意工作区」(没有「文档」就放在用户目录下)并回它的路径。
   // 只建这一个固定名字的目录,不收任何路径参数;设成默认工作区仍走前端既有的 setWorkspace(带护栏)。
   if (req.method === 'POST' && pathname === '/api/workspace/dedicated') {
-    const docs = path.join(os.homedir(), 'Documents');
-    const dir = path.join(fs.existsSync(docs) ? docs : os.homedir(), '如意工作区');
+    // 「文档」在哪由 Windows 说了算(OneDrive、公司策略都会挪走它);问不到才用家目录下的 Documents。
+    const dir = path.join(await UserFolders.documents(), '如意工作区');
     try { await fsp.mkdir(dir, { recursive: true }); } catch (e) { return send(res, json({ ok: false, error: String(e && e.message || e) }, 500)); }
     return send(res, json({ ok: true, path: dir }));
   }
@@ -2217,6 +2231,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // Fixed public warm input is encoded by the resident transport itself. No
   // user query/cache is involved, and HTTP/UI readiness does not await loading.
   if (typeof SemanticRuntimeHooks.prewarm === 'function') setImmediate(() => { void SemanticRuntimeHooks.prewarm().then(result => { if (result?.available) MemorySemanticHooks.prewarmGlobal?.(); }).catch(() => {}); });
+  setImmediate(() => { void UserFolders.ask(); });   // for cwdWarning, which cannot wait
   logEvent({ kind: 'server_start', port, launchMode: LAUNCH_MODE, version: VERSION });
   // 122-§2.5:启动探针一律排在 listen 之后的 setImmediate 里(挪家详情见上面 autoImport 前那段注释)。
   //   · syncMcpServersToClaude / syncMcpServersToKimi:同步前缀 resolveExternalMcpServers → detectDesktopMcp
