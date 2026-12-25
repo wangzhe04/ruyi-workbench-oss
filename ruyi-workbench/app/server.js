@@ -501,6 +501,17 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['rewind_superseded', 'session.rewind_superseded'],
   ['session.rewound_during_write', 'session.rewound_during_write'],
   ['session.history_changed_during_compact', 'session.history_changed_during_compact'],
+  // 只有英文的那些句子(线程的「压缩」「撤回」、班组的「暂停／继续」):同一个道理,中文页面上修前原样端出英文。
+  ['no conversation history to compact', 'compact.nothing_yet'],
+  ['no provider history to compact', 'compact.nothing_yet'],
+  ['no user turns to summarize', 'compact.nothing_yet'],
+  ['no external compaction model selected', 'compact.no_model'],
+  ['configured compaction provider is unavailable', 'compact.no_model'],
+  ['active engine is not an OpenAI-compatible provider', 'compact.other_engine'],
+  ['target turn not found in this session', 'session.turn_gone'],
+  ['agent run not found', 'agent_run.not_found'],
+  ['工作流当前未运行', 'agent_run.not_running'],
+  ['请先等待或停止当前运行', 'agent_run.still_running'],
   // 只有中文的那些句子:给稳定码,页面才能用自己的语言说(文案在 locales 的 error.code.*)。message 原样保留。
   // 登记的是界面上按得出来的;只有命令行、接口调用才碰得到的不收。带变量的句子在路由里直接用 apiFailure。
   ['回合进行中，请先停止或等待完成', 'thread.turn_running'],
@@ -110163,6 +110174,13 @@ function singleByteRange(header, total) {
   return { start, end };
 }
 // 手册体量在 30~60KB 量级;512KB 上限只是防止有人把巨型文件放进 docs/manuals 后一次性灌进浏览器。
+// Why a compaction did not work is said by the model or its provider, in words that differ every time: one code for it, those words stay as the detail.
+// A fixed sentence has a code already (00-boot), and so has a refusal that is only a code.
+function compactAnswer(result) {
+  const why = result && result.ok === false && typeof result.error === 'string' ? result.error : '';
+  if (!why || LEGACY_API_ERROR_CODES.has(why) || /^[a-z_]+(?:\.[a-z0-9_]+)+$/.test(why)) return result;
+  return { ...result, error: { code: 'compact.failed', params: {}, message: why } };
+}
 const HELP_DOC_MAX_BYTES = 512 * 1024;
 
 // 手册目录。发布件把 docs/ 放在 Ruyi.exe 同级(externalRoot),源码运行时是 <repo>/ruyi-workbench/docs。
@@ -111134,7 +111152,7 @@ async function handleApi(req, res, pathname) {
     if (!sessionId) return send(res, apiSessionIdInvalid());
     if (activeChildren.has(sessionId)) return send(res, json({ ok: false, error: '回合进行中，请先停止或等待完成' }, 409));
     // mode:'summary' = 跳过「L1 够了就停」直接做摘要(缺省 'auto':先 L1,不够再摘要,见 runProviderCompact)。
-    return send(res, json(await runProviderCompactTracked(sessionId, { mode: body.mode })));
+    return send(res, json(compactAnswer(await runProviderCompactTracked(sessionId, { mode: body.mode }))));
   }
   if (req.method === 'POST' && pathname === '/api/agent/compact') {
     const body = await readJsonBody(req);
@@ -111153,7 +111171,7 @@ async function handleApi(req, res, pathname) {
       : (nativeCompact
         ? await nativeCompact.run(sessionId, config, 'manual')
         : { ok: false, error: 'Claude 默认压缩请使用原生 /compact；或先选择通用压缩模型' });
-    return send(res, json(result, result.ok ? 200 : 400));
+    return send(res, json(compactAnswer(result), result.ok ? 200 : 400));
   }
   if (req.method === 'GET' && pathname === '/api/kimi/status') {
     const config = await readConfig();
@@ -116389,7 +116407,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     const body = await readJsonBody(req);
     const requestId = String(body.requestId || '');
     const entry = pendingPermissions.get(requestId);
-    if (!entry) return send(res, json({ ok: false, error: 'unknown or expired request' }, 404));
+    if (!entry) return send(res, apiFailure('permission.not_pending', {}, 'unknown or expired request', 404));
     const behavior = body.behavior === 'allow' ? 'allow' : 'deny';
     const result = await decideIntervention({
       missionId: entry.sessionId,
@@ -116400,8 +116418,8 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       source: 'legacy_permission',
       contractRequest: false,
     });
-    if (result.status === 503) return send(res, json({ ok: false, error: 'could not record the decision on disk; nothing was applied, try again' }, 503));
-    if (result.status !== 200) return send(res, json({ ok: false, error: 'unknown or expired request' }, 404));
+    if (result.status === 503) return send(res, apiFailure('intervention.persist_failed', {}, 'could not record the decision on disk; nothing was applied, try again', 503));
+    if (result.status !== 200) return send(res, apiFailure('permission.not_pending', {}, 'unknown or expired request', 404));
     return send(res, json({ ok: true }));
   }
   if (req.method === 'POST' && pathname === '/api/plan/decision') {

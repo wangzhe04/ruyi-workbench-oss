@@ -319,8 +319,8 @@ const ok = (condition, label) => {
       && !/renderPermChip/.test(providerSettings),
       'F2 B2：任何一处写全局配置都会刷新线程头那组 chip（放在 saveConfigPartial 里 = 谁写都刷）');
 
-    // UX-F2：引擎问题分两种人话，后端给了 message 就原文照登。
-    ok(/const message = String\(\(info && info\.message\) \|\| ''\)\.trim\(\);\s*if \(message\) return message;/.test(conversation),
+    // UX-F2：引擎问题分两种人话，后端给了 message 就原文照登（3.3：不是页面的语言就不登，按下面几种情形说）。
+    ok(/const message = sayable\(String\(\(info && info\.message\) \|\| ''\)\.trim\(\), t\);\s*if \(message\) return message;/.test(conversation),
       'F3 UX-F2：后端的 message 原文照登（它比前端更知道是哪一种）');
     ok(/t\('stewardShell\.chat\.engineNotListed', \{ provider: configured \}\)/.test(conversation)
       && /: t\('stewardShell\.chat\.engineUnsupported'\)/.test(conversation),

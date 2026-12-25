@@ -108,6 +108,13 @@ function singleByteRange(header, total) {
   return { start, end };
 }
 // 手册体量在 30~60KB 量级;512KB 上限只是防止有人把巨型文件放进 docs/manuals 后一次性灌进浏览器。
+// Why a compaction did not work is said by the model or its provider, in words that differ every time: one code for it, those words stay as the detail.
+// A fixed sentence has a code already (00-boot), and so has a refusal that is only a code.
+function compactAnswer(result) {
+  const why = result && result.ok === false && typeof result.error === 'string' ? result.error : '';
+  if (!why || LEGACY_API_ERROR_CODES.has(why) || /^[a-z_]+(?:\.[a-z0-9_]+)+$/.test(why)) return result;
+  return { ...result, error: { code: 'compact.failed', params: {}, message: why } };
+}
 const HELP_DOC_MAX_BYTES = 512 * 1024;
 
 // 手册目录。发布件把 docs/ 放在 Ruyi.exe 同级(externalRoot),源码运行时是 <repo>/ruyi-workbench/docs。
@@ -1079,7 +1086,7 @@ async function handleApi(req, res, pathname) {
     if (!sessionId) return send(res, apiSessionIdInvalid());
     if (activeChildren.has(sessionId)) return send(res, json({ ok: false, error: '回合进行中，请先停止或等待完成' }, 409));
     // mode:'summary' = 跳过「L1 够了就停」直接做摘要(缺省 'auto':先 L1,不够再摘要,见 runProviderCompact)。
-    return send(res, json(await runProviderCompactTracked(sessionId, { mode: body.mode })));
+    return send(res, json(compactAnswer(await runProviderCompactTracked(sessionId, { mode: body.mode }))));
   }
   if (req.method === 'POST' && pathname === '/api/agent/compact') {
     const body = await readJsonBody(req);
@@ -1098,7 +1105,7 @@ async function handleApi(req, res, pathname) {
       : (nativeCompact
         ? await nativeCompact.run(sessionId, config, 'manual')
         : { ok: false, error: 'Claude 默认压缩请使用原生 /compact；或先选择通用压缩模型' });
-    return send(res, json(result, result.ok ? 200 : 400));
+    return send(res, json(compactAnswer(result), result.ok ? 200 : 400));
   }
   if (req.method === 'GET' && pathname === '/api/kimi/status') {
     const config = await readConfig();

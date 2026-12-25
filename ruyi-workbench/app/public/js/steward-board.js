@@ -19,7 +19,7 @@ import { createQuickSwitchChips, doc, byId, el, clear, chipsWorthPrinting, write
 import { icon, missionStateIcon } from './icons.js';
 import { stewardThreadRunAction, stewardThreadStop } from './steward-drawer.js';
 import { stewardStopControl } from './steward-drawer.js';
-import { stewardPlainReason, stewardStopReceiptText } from './steward-conversation.js';
+import { stewardReason, stewardStopReceiptText } from './steward-conversation.js';
 // 32 号文 §4（M2-b）：暂停／继续的判据（runCanPause/runCanResume + 批量名单 + 文案键）搬进叶子
 // js/run-state.js —— 2.0 顶栏的 run 卡、本看板的行键与「全部暂停」、抽屉底部三处同一份。
 import { runControlAction, runIsLive, runTextKeys, pausableRunsOf, hasPausableRun } from './run-state.js';
@@ -42,7 +42,7 @@ import { stewardThreadStateOf, stewardAcceptanceText, stewardThreadRunUnfinished
 // 121-K6b（§5）：色号的键从 sessionId 换成 missionId 之后，「这条线程属于哪个任务」这件事必须
 // 有人登记 —— 登记者只能是本模块（全仓唯一的 /api/missions 取数者），所以这一行多一个名字。
 import { rememberDisplayTitle } from './thread-facts.js';   // 单开一行：上面那条 import 被 steward-board.static 逐字钉着
-import { stewardErrorCode, stewardErrorText, stewardQueuedWaitLabel, stewardThreadHueFor,
+import { stewardErrorCode, stewardQueuedWaitLabel, stewardThreadHueFor,
   stewardRegisterThreadMission } from './steward-conversation.js';
 // W4b（用户 2026-09-25「重新设计管家界面」）：左栏行右侧那句时间改说人话的「多久以前」（「刚刚」「3 分钟前」），
 // 与焦点卡元信息一行、对话流卡头【同一个】实现（stewardAgoLabel → Intl.RelativeTimeFormat）——修前印的是
@@ -270,7 +270,7 @@ export function createStewardBoard({
   }
   // 117n-M1②：与 steward-drawer.js:287 的 failNote 同一条纪律——稳定信封先经 stewardErrorCode 查
   // steward.queued，取得到 wait.label 就说「在等什么」；query 不到或不是这个码，落到一般失败文案，
-  // 一律用 stewardErrorText 取值，绝不 String(error) 直落（结构化 error 对象此前会被拍扁成
+  // 一律用 stewardReason 取原因（先按码、两种语言都有），绝不 String(error) 直落（结构化 error 对象此前会被拍扁成
   // "[object Object]"）。
   function failNote(error) {
     const code = stewardErrorCode(error);
@@ -279,7 +279,7 @@ export function createStewardBoard({
       note(label ? t('stewardShell.chat.errQueued', { wait: label }) : t('stewardShell.chat.errQueuedPlain'));
       return;
     }
-    note(t('stewardShell.board.failed', { error: stewardPlainReason(stewardErrorText(error), t) }));
+    note(t('stewardShell.board.failed', { error: stewardReason(error, t) }));
   }
 
   // ── 五态与聚合态：只读，不判 ────────────────────────────────────────────────────

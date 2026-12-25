@@ -501,6 +501,17 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['rewind_superseded', 'session.rewind_superseded'],
   ['session.rewound_during_write', 'session.rewound_during_write'],
   ['session.history_changed_during_compact', 'session.history_changed_during_compact'],
+  // 只有英文的那些句子(线程的「压缩」「撤回」、班组的「暂停／继续」):同一个道理,中文页面上修前原样端出英文。
+  ['no conversation history to compact', 'compact.nothing_yet'],
+  ['no provider history to compact', 'compact.nothing_yet'],
+  ['no user turns to summarize', 'compact.nothing_yet'],
+  ['no external compaction model selected', 'compact.no_model'],
+  ['configured compaction provider is unavailable', 'compact.no_model'],
+  ['active engine is not an OpenAI-compatible provider', 'compact.other_engine'],
+  ['target turn not found in this session', 'session.turn_gone'],
+  ['agent run not found', 'agent_run.not_found'],
+  ['工作流当前未运行', 'agent_run.not_running'],
+  ['请先等待或停止当前运行', 'agent_run.still_running'],
   // 只有中文的那些句子:给稳定码,页面才能用自己的语言说(文案在 locales 的 error.code.*)。message 原样保留。
   // 登记的是界面上按得出来的;只有命令行、接口调用才碰得到的不收。带变量的句子在路由里直接用 apiFailure。
   ['回合进行中，请先停止或等待完成', 'thread.turn_running'],

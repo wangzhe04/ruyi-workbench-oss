@@ -2067,7 +2067,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     const body = await readJsonBody(req);
     const requestId = String(body.requestId || '');
     const entry = pendingPermissions.get(requestId);
-    if (!entry) return send(res, json({ ok: false, error: 'unknown or expired request' }, 404));
+    if (!entry) return send(res, apiFailure('permission.not_pending', {}, 'unknown or expired request', 404));
     const behavior = body.behavior === 'allow' ? 'allow' : 'deny';
     const result = await decideIntervention({
       missionId: entry.sessionId,
@@ -2078,8 +2078,8 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       source: 'legacy_permission',
       contractRequest: false,
     });
-    if (result.status === 503) return send(res, json({ ok: false, error: 'could not record the decision on disk; nothing was applied, try again' }, 503));
-    if (result.status !== 200) return send(res, json({ ok: false, error: 'unknown or expired request' }, 404));
+    if (result.status === 503) return send(res, apiFailure('intervention.persist_failed', {}, 'could not record the decision on disk; nothing was applied, try again', 503));
+    if (result.status !== 200) return send(res, apiFailure('permission.not_pending', {}, 'unknown or expired request', 404));
     return send(res, json({ ok: true }));
   }
   if (req.method === 'POST' && pathname === '/api/plan/decision') {

@@ -22,6 +22,7 @@ const API_ERROR_I18N = {
   'question.not_pending': 'error.api.questionNotPending',
   'question.delivery_failed': 'error.api.questionDeliveryFailed',
   'question.value_invalid': 'error.api.valueInvalid', 'intervention.value_invalid': 'error.api.valueInvalid', 'question.value_protected': 'error.api.valueProtected',
+  'permission.not_pending': 'permission.request.gone', 'intervention.persist_failed': 'stewardShell.chat.errNotSaved', 'intervention.value_protected': 'error.api.valueProtected',
   'steer.claude_requires_interactive': 'error.api.steerClaudeRequiresInteractive',
   // 128b:撤回与读改写冲突的三个稳定码(Brief §4.2 第 18 条:修前以原串 'rewind_superseded' 显示)。
   'session.rewind_superseded': 'error.api.rewindSuperseded',
@@ -123,10 +124,12 @@ const CODE_COPY = new Set([
   'steer.not_in_queue', 'steer.cannot_take_back', 'workspace.not_allowed', 'file.missing', 'file.explorer_failed', 'file.link_folder_unknown', 'mcp.folder_invalid',
   'mcp.manifest_missing', 'mcp.manifest_invalid', 'mcp.id_reserved', 'mcp.named_twice', 'mcp.too_many', 'editor.file_deleted', 'editor.not_text', 'mcp.nothing_to_import', 'mcp.connector_off', 'overlay.zip_invalid',
   'overlay.unpack_failed', 'overlay.not_a_package', 'overlay.tool_failed', 'agent_workflow.invalid', 'agent_workflow.too_many_nodes', 'agent_workflow.text_too_long',
+  // 3.3:以前只有服务端那句英文的(同一张表,和 13 的两条压缩路由)。
+  'compact.nothing_yet', 'compact.no_model', 'compact.other_engine', 'compact.failed', 'session.turn_gone', 'agent_run.not_found', 'agent_run.not_running',
   'playbook.incomplete', 'skill.not_found', 'skill.not_yours', 'kimi.cli_missing', 'kimi.models_unreadable', 'kimi.no_session', 'claude.compact_native',
 ]);
 // 服务端 message 里带着「这一次具体为什么」的码（不是固定英文句）：文案后面附上原话。
-const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed', 'thread.not_started', 'overlay.tool_failed', 'overlay.unpack_failed']);
+const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed', 'thread.not_started', 'overlay.tool_failed', 'overlay.unpack_failed', 'compact.failed']);
 const STABLE_CODE = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/;
 export function apiErrorCopyKey(code) {
   const value = typeof code === 'string' ? code : '';
@@ -188,6 +191,12 @@ export function isForeignChinese(text, t) {
   const bare = whole.replace(/["'“‘「`][^"'”’」`]*["'”’」`]|(?:[A-Za-z]:[\\/]|\\\\|https?:\/\/)[^\s"'“”‘’「」<>|]*/g, ' '), sentence = /[A-Za-z\u4e00-\u9fff]/.test(bare) ? bare : whole;
   const unnamed = sentence.replace(/\S*\.[A-Za-z0-9]{1,5}(?![A-Za-z0-9])/g, ' '), rest = words(unnamed) > 1 ? unnamed : sentence;
   return (rest.match(/[\u4e00-\u9fff]/g) || []).length > words(rest);
+}
+// The other direction: an English sentence on the Chinese page. A single word, a name or a path is no sentence.
+export function isForeignEnglish(text, t) {
+  const whole = String(text == null ? '' : text);
+  if (HAN.test(whole) || !HAN.test(String(t('error.api.requestFailed') || ''))) return false;
+  return (whole.replace(/["'“‘`][^"'”’`]*["'”’`]|[A-Za-z]:[\\/][^"'“”<>|\n]*\.[A-Za-z0-9]{1,5}\b|(?:[A-Za-z]:[\\/]|\\\\|https?:\/\/)[^\s"'“”‘’<>|]*/g, ' ').match(/[A-Za-z]{2,}/g) || []).length > 1;
 }
 const inPageWords = (text, t) => (isForeignChinese(text, t) ? t('error.api.chineseNote', { detail: humanizeEmbeddedPayload(text) }) : text);
 export function createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText, privacyFailure }) {

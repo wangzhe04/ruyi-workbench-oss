@@ -4,6 +4,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 // 对一条线程说话,两个视角同一个入口、同一份草稿(155 §3.2 第 4 条)。真浏览器;服务端那一半在 thread-say.e2e.js。
 //   D 草稿:工作台里写了一半、带了附件,管家右栏打开同一条线程就接着写;反过来也一样;别的线程各是各的;刷新还在。
 //   C 右栏发话:空闲、在跑都能带附件;没有递进去时说清原因,话和附件都还在框里。
+//   G 右栏的卡旧了:那道题、那个动作在别处已经了结。说的是页面的语言(中文、英文各一遍),那一句不留在下一道题底下。
 //   W 工作台的快照旧了也不会错:它其实在跑 → 话变成插话,没有回合被顶掉;它在等批准 → 话和附件回到框里;它在等回答 → 题摆在这一页上了才是回答,没摆出来的不算。
 // 判定行:`THREAD SAY BROWSER E2E: ALL PASS`。
 const fs = require('fs'), path = require('path');
@@ -151,6 +152,28 @@ const { ok } = runner;
     ok(Boolean(told) && await ev(`document.querySelector('.ask-modal textarea.ask-text-input:not(.ask-other-input)').value === '明天'`) && (await read(a.id)).relay?.channel === 'answer', `F3 值不行:说清哪一格、要什么,窗口与字都在,题还等着(got ${q([told, await toasts()])})`);
     await ev(`${submit}.click(), true`); await channel(a.id, 'turn');
     const got = q((await read(a.id)).session.messages.at(-1)); ok(got.includes('环境四') && got.includes('明天'), `F4 在窗口里答的两格都到了(got ${got.slice(0, 300)})`);
+    /* ── G 右栏的卡旧了:在别处已经了结 ── */
+    const askNote = () => ev(`({ note: document.getElementById('stewardDrawerNote').textContent.trim(), card: document.getElementById('stewardDrawerAsk').hidden ? '' : document.getElementById('stewardDrawerAskText').textContent.trim() })`);
+    const hold = () => ev(`(window.__sent = window.fetch, window.fetch = (u, o) => String(u).includes('/api/interventions') ? new Promise(() => {}) : window.__sent(u, o), true)`), free = () => ev('(window.fetch = window.__sent, true)');
+    const pressOption = async kind => { await until(`document.querySelector('#stewardDrawerAskOptions [data-reply-kind="${kind}"]') ? 1 : null`); await sleep(700); await p.closeDialogs(); await ev(`([...document.querySelectorAll('#stewardDrawerAskOptions [data-reply-kind="${kind}"]')].at(-1).focus(), true)`); await fx.enter(); };
+    for (const lang of ['zh-CN', 'en-US']) {
+      const words = await ev(`fetch('/locales/${lang}.json').then(r => r.json())`), raw = /no longer pending|unknown or expired/;
+      const right = said => (lang === 'zh-CN' ? /[\u4e00-\u9fff]/.test(said) : said && !/[\u4e00-\u9fff]/.test(said)) && !raw.test(said);
+      await ev(`import('/js/i18n.js').then(m => m.setLocale('${lang}')).then(() => true)`);
+      await elsewhere(a, '问我一件事'); await channel(a.id, 'answer'); await bench(a); await column(a); await until(`document.querySelector('#stewardDrawerAskOptions [data-reply-kind="question"]') ? 1 : null`);
+      await hold(); await p.answer(a); await channel(a.id, 'turn'); await pressOption('question');
+      let told = await eventually(async () => { const at = await askNote(); return at.note ? at : null; }, 100);
+      ok(told && told.card && right(told.note) && told.note.includes(words['stewardShell.chat.errHandled']), `G1 ${lang} 题在别处答过了:用页面的语言说(got ${q(told)})`);
+      await free(); await elsewhere(a, '要批准'); await channel(a.id, 'permission');
+      const next = await eventually(async () => { const at = await askNote(); return at.card.includes('asked.txt') ? at : null; });
+      ok(next && next.note === '', `G2 ${lang} 下一件事来了,上一道题的那一句不留在它底下(got ${q(next)})`);
+      await until(`document.querySelector('#stewardDrawerAskOptions [data-reply-kind="permission"]') ? 1 : null`);
+      await hold(); await p.deny(a); await pressOption('permission');
+      told = await eventually(async () => { const at = await askNote(); return at.note ? at : null; }, 100);
+      ok(told && right(told.note) && told.note.includes(words['permission.request.gone']), `G3 ${lang} 动作在别处已经决定:用页面的语言说(got ${q(told)})`);
+      await free(); await eventually(async () => !(await askNote()).card);
+    }
+    await ev(`import('/js/i18n.js').then(m => m.setLocale('zh-CN')).then(() => true)`);
     ok(fx.exceptions.length === 0, `T9 页面没有报错(got ${JSON.stringify(fx.exceptions).slice(0, 300)})`);
   } catch (error) { ok(false, 'fixture failure: ' + (error.stack || error)); }
   finally { if (p) await p.close(); }

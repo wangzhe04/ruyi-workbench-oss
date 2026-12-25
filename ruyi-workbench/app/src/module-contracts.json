@@ -23603,6 +23603,7 @@
         "agentWorkflowLoopbackRoute",
         "assertWorkDataKeyUsableAtBoot",
         "buildModelHint",
+        "compactAnswer",
         "consumeStartError",
         "discoverKimiModels",
         "discoverModels",

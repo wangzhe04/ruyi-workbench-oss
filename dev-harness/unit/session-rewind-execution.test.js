@@ -282,7 +282,7 @@ function undoFixture(response = { ok: true, filesReverted: [{ keptCopy: 'k' }] }
     api: async (url, options) => { calls.push({ url, body: JSON.parse(options.body) }); return response; }, giveBack: words => returned.push(words),
     showActProblem: (_row, text) => problems.push(text), t: (key, params) => params?.error || key,
     stewardActErrorMessage: () => '',
-    stewardErrorText: value => typeof value === 'object' ? value?.code : value, stewardPlainReason: value => String(value || ''),
+    stewardErrorText: value => typeof value === 'object' ? value?.code : value, stewardReason: value => String((typeof value === 'object' ? value?.code : value) || ''),
     settleRow: (...args) => settled.push(args), appendSteward() {}, pickTarget() {},
     toastKeptCopies: rows => kept.push(rows),
   });

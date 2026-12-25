@@ -9,6 +9,7 @@ const { pathToFileURL } = require('node:url');
 const { install, markup, tick, PUBLIC } = require('../lib/page-dom');
 const load = name => import(pathToFileURL(path.join(PUBLIC, 'js', name)).href);
 
+const refused = ({ status, ...error }) => { throw Object.assign(new Error(JSON.stringify({ ok: false, error })), { status }); };   // what net.js throws
 let world;
 test('Esc closes the open menu or leaves the search box, the right column stays; a plain Esc still folds it', async () => {
   install();
@@ -26,7 +27,7 @@ test('Esc closes the open menu or leaves the search box, the right column stays;
   const row = { sessionId: 'sess_A', missionId: 'sess_A', title: 'Budget', displayTitle: 'Budget', status: 'none', turnSeq: 1, lastTurn: { ok: true }, updatedAt: new Date().toISOString(), aggregateState: 'done', threadCount: 1, acceptance: { done: 0, total: 0 }, pending: {} };
   const rows = [row, { ...row, sessionId: 'sess_B', title: 'Letter', displayTitle: 'Letter' }];
   globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, missions: rows }), { headers: { 'content-type': 'application/json' } });
-  const api = async url => (url.startsWith('/api/permission/') && await world?.hold, url.startsWith('/api/interventions') ? { ok: true, pending: world?.asking || [] } : url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'sess_A', title: 'Budget', turnSeq: 1, messages: world?.said || [] }, displayTitle: 'Budget' } : { ok: true, missions: rows, pending: [] });
+  const api = async url => (url.startsWith('/api/permission/') && (await world?.hold, world?.refuse) ? refused(world.refuse) : url.startsWith('/api/interventions') ? { ok: true, pending: world?.asking || [] } : url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'sess_A', title: 'Budget', turnSeq: 1, messages: world?.said || [] }, displayTitle: 'Budget' } : { ok: true, missions: rows, pending: [] });
   const state = { config: { stewardEnabledV1: true, permissionMode: 'default', providers: [{ id: 'p', type: 'openai', model: 'm' }], activeProvider: 'p' }, sessions: [], status: {}, activeTurns: new Map() };
   const { createStewardShellDomain } = await load('steward-shell.js'), { createAppFrame } = await load('app-frame.js');
   // Bound in the order of app.js.
@@ -95,12 +96,28 @@ test('the buttons under "it asks you" stay the same ones while the question does
   await look(); assert.match(note(), /drawer\.answered$/, 'the question may still be there for a moment');
   world.asking = []; await look(); assert.match(note(), /drawer\.answered$/);
   world.asking = [ask('perm_3', 'Get-Item x')]; await look(); assert.equal(note(), '');
+  // The same for a line that says why an answer did not go through. Settled elsewhere: it explains why the card is gone, until
+  // another question comes. Not delivered: it goes with the question, whoever settled that.
+  const pressFirst = async refusal => { await new Promise(done => setTimeout(done, 650)); world.refuse = refusal; buttons()[0].onpointerdown?.(); buttons()[0].click(); await tick(20); world.refuse = null; };
+  await pressFirst({ status: 404, code: 'permission.not_pending', message: 'unknown or expired request' }); assert.match(note(), /drawer\.failed$/);
+  world.asking = []; await look(); assert.match(note(), /drawer\.failed$/, 'why it is gone');
+  world.asking = [ask('perm_4', 'Get-Item y')]; await look(); assert.equal(note(), '', 'not under another question');
+  await pressFirst({ status: 503, code: 'intervention.persist_failed', message: 'could not record it' }); assert.match(note(), /drawer\.failed$/);
+  await look(); assert.match(note(), /drawer\.failed$/, 'the question is still there');
+  world.asking = []; await look(); assert.equal(note(), '');
+  world.asking = [ask('perm_5', 'Get-Item z')]; await look();
   // The answer is still on its way when the person looks at another thread: the line does not land there.
   await new Promise(done => setTimeout(done, 650));
   let arrive; world.hold = new Promise(done => { arrive = done; });
   buttons()[0].onpointerdown(); buttons()[0].click(); await tick(5);
   world.asking = []; await shell.drawer.openThread('sess_A'); await tick(20); arrive(); world.hold = null; await tick(20);
   assert.equal(note(), ''); await shell.drawer.openThread('sess_B'); await tick(20);
+  // Nor does the line about one that was refused: it is said by itself, with the name of its thread.
+  world.asking = [ask('perm_6', 'Get-Item q')]; await look(); await new Promise(done => setTimeout(done, 650));
+  world.hold = new Promise(done => { arrive = done; }); world.refuse = { status: 404, code: 'permission.not_pending', message: 'unknown or expired request' };
+  buttons()[0].onpointerdown(); buttons()[0].click(); await tick(5); world.asking = []; await shell.drawer.openThread('sess_A'); await tick(20);
+  arrive(); await tick(20); world.hold = world.refuse = null;
+  assert.equal(note(), ''); assert.match($('toastTray').textContent, /buttonNotSentElsewhere/); $('toastTray').replaceChildren(); await shell.drawer.openThread('sess_B'); await tick(20);
   world.asking = []; Object.assign(rows[1], { aggregateState: 'done', pending: {}, asksYou: null }); await look();
   assert.equal(buttons().length, 0);
 });

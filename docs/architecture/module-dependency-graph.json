@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5834,
+    "providedSymbols": 5835,
     "requiredSymbols": 5608,
     "edges": 1257,
     "forwardEdges": 74,
@@ -23881,6 +23881,7 @@
         "agentWorkflowLoopbackRoute",
         "assertWorkDataKeyUsableAtBoot",
         "buildModelHint",
+        "compactAnswer",
         "consumeStartError",
         "discoverKimiModels",
         "discoverModels",

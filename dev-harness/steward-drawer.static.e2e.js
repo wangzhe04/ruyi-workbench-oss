@@ -348,7 +348,7 @@ ok(count(chipsCode, /\bfetch\(/g) === 0, 'F3 chip 模块一律经注入的 api()
 const failNoteBody = drawerCode.slice(drawerCode.indexOf('function failNote'), drawerCode.indexOf('function failNote') + 800);
 ok(/const code = stewardErrorCode\(info\);/.test(failNoteBody)
   && /stewardQueuedWaitLabel\(info(?:, t)?\)/.test(failNoteBody)   // W2-F5：可带第二个参数 t（本地化等待原因）
-  && /stewardErrorText\(info\)/.test(failNoteBody)
+  && /stewardReason\(info, t\)/.test(functionBlock(drawerCode, 'failNote'))
   && !/String\(\(info && info\.message\)/.test(failNoteBody)
   && ['stewardErrorCode', 'stewardErrorText', 'stewardQueuedWaitLabel'].every(name => drawerConversationNames.includes(name)),
   'F4d 抽屉 failNote 与看板同判据：稳定码 / wait.label / 人话文本三处都只经 steward-conversation.js（零本地弱化解包）');

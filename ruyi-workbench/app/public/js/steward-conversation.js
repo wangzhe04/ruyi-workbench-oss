@@ -30,7 +30,7 @@ import { stewardWaitText } from './thread-facts.js';   // W2-F5：等待原因�
 // 点背影都在它里面，33 号文 §4 的「四套收一套」），本文件不自己搭第二个模态。
 import { confirmDanger } from './confirm-panel.js';
 import { privacyFailure } from './privacy-failure.js';
-import { apiErrorSentence, isForeignChinese } from './api-error-i18n.js';   // 填的值不合规矩时的那句人话，与答题窗口同一份
+import { apiErrorCopyKey, apiErrorSentence, isForeignChinese, isForeignEnglish, looksLikeRawPayload } from './api-error-i18n.js';   // 填的值不合规矩时的那句人话，与答题窗口同一份
 import { splitTurnFailure, turnErrorView } from './turn-error.js';   // 服务商报错的人话，与工作台同一份
 import { appendSettingsReceipt, settingsReceiptOf, settingsReceiptText, refreshSettingsAfterReceipt } from './steward-settings-receipt.js';
 import { createHandoffRecoveryStore } from './steward-handoff-recovery.js';
@@ -602,7 +602,7 @@ export function stewardStopReceiptOf(response) {
 export function stewardStopReceiptText(receipt, translate) {
   const outcome = receipt && receipt.outcome;
   if (outcome === 'failed') return stewardActErrorMessage(receipt.error, translate)
-    || translate('stewardShell.stop.failed', { error: stewardPlainReason(stewardErrorText(receipt.error), translate) });
+    || translate('stewardShell.stop.failed', { error: stewardReason(receipt.error, translate) });
   const keys = { accepted: 'stewardShell.stop.accepted', noop: 'stewardShell.stop.noop',
     pending: 'stewardShell.stop.pending', unknown: 'stewardShell.stop.unknown' };
   return translate(keys[outcome] || keys.unknown);
@@ -654,6 +654,34 @@ const STEWARD_ACT_ERROR_KEYS = Object.freeze({
   attempt_unknown: 'stewardShell.chat.errUnsureSent',
   relay_failed: 'stewardShell.chat.errUnsureSent',
   choose_by_option: 'stewardShell.chat.errChooseOnCard',
+  // 一条待决的决定没有被接受(13d decideIntervention 的 reason；HTTP 那一面在前面加 intervention.，见 stewardRefusalOf)。
+  delivery_unavailable: 'stewardShell.chat.errNotWaiting',
+  pool_item_unavailable: 'stewardShell.chat.errHandled',
+  replan_patch_unavailable: 'stewardShell.chat.errHandled',
+  invalid_session: 'stewardShell.chat.errNotFound',
+  'steward.failed': 'stewardShell.chat.errNoReason',
+  run_state_changed: 'stewardShell.chat.errConflict',
+  idempotency_conflict: 'stewardShell.chat.errConflict',
+  run_not_live: 'stewardShell.chat.errNotRunning',
+  run_not_found: 'stewardShell.chat.errNotRunning',
+  run_stopping: 'stewardShell.chat.errNotRunning',
+  run_paused: 'stewardShell.chat.errRunPaused',
+  authorization_revoked: 'stewardShell.chat.errRevoked',
+  rewind_settle_timeout: 'stewardShell.chat.errStillStopping',
+  choose_on_card: 'stewardShell.chat.errChooseOnCard',
+  action_invalid: 'stewardShell.chat.errUnavailableAct',
+  payload_invalid: 'stewardShell.chat.errUnavailableAct',
+  type_unsupported: 'stewardShell.chat.errUnavailableAct',
+  // 管家的工具没有照做，服务端那句话是写给模型看的。
+  no_basis: 'stewardShell.chat.errLeftToYou',
+  check_unanswered: 'stewardShell.chat.errLeftToYou',
+  source_not_user: 'stewardShell.chat.errNotYourWords',
+  source_not_activity: 'stewardShell.chat.errNotYourWords',
+  quote_unrelated: 'stewardShell.chat.errNotYourWords',
+  read_disabled: 'stewardShell.chat.errReadOff',
+  sensitive_path: 'stewardShell.chat.errSecretFile',
+  ambiguous_path: 'stewardShell.chat.errManyFiles',
+  not_in_artifacts: 'stewardShell.chat.errNotFound',
   already_terminal: 'stewardShell.chat.errHandled',
   expired: 'stewardShell.chat.errHandled',
   not_pending: 'stewardShell.chat.errHandled',
@@ -702,24 +730,48 @@ export function stewardErrorText(error) {
 
 // 要给用户看的那半句：人话原样放过；下面几种换成一句「原因不清楚」——
 //   · 一个词连着写的内部代号（seated_by_user、steward.xxx）；
-//   · 后端写给管家看的话（「把它作为提议交给用户，不要重试」）与程序自己的报错；
-//   · 英文界面里的中文。
+//   · 后端写给管家看的话（「把它作为提议交给用户，不要重试」）与程序自己的报错。
+// 与页面不是同一种语言的句子（两个方向都一样）：说明它是一句中文／英文的原因，原话留着；forModel（工具的结果，写给模型看的）就不留。
 // 界面上凡是把原因填进句子的地方都过它 —— 后端多一个码、表里还没登记时，用户看到的也不是这些。
 const STEWARD_NOT_FOR_USER = /steward_|userQuote|不要重试|不用重试|告诉用户|交给(?:他|用户)|\bdo not retry\b|\btell the user\b|\b(?:Type|Reference|Range|Syntax)Error\b|\b(?:undefined|not a function|not iterable)\b|\b(?:EPERM|EBUSY|ENOENT|EACCES)\b/i;
 // 发送前保护拦下的有自己的一句（与工作台同一份 js/privacy-failure.js）：说清是保护不支持、该换什么，不叫人「再试一次」。
-export function stewardPlainReason(text, translate) {
+export function stewardPlainReason(text, translate, { forModel = false } = {}) {
   const privacy = privacyFailure(String(text == null ? '' : text).trim());
   if (privacy) return translate(privacy.key);
-  const said = String(text == null ? '' : text).trim(), otherwise = translate('stewardShell.chat.errNoReason'), chinese = /[\u4e00-\u9fff]/;
-  return said && !/^[A-Za-z][\w.:-]*$/.test(said) && !STEWARD_NOT_FOR_USER.test(said) && (chinese.test(otherwise) || !chinese.test(said)) ? said : otherwise;
+  const said = String(text == null ? '' : text).trim(), otherwise = translate('stewardShell.chat.errNoReason');
+  if (!said || /^[A-Za-z][\w.:-]*$/.test(said) || STEWARD_NOT_FOR_USER.test(said) || looksLikeRawPayload(said)) return otherwise;
+  const other = isForeignChinese(said, translate) ? 'error.api.chineseDetail' : isForeignEnglish(said, translate) ? 'error.api.englishDetail' : '';
+  return !other ? said : forModel ? otherwise : translate(other, { detail: said });
 }
-// 一次没办成的结果 → 填进「没做成：…」的那半句：表外的码先用服务端给的那句话。
-// 服务端那句是中文而页面不是：不端出来，由调用方换成按码的那一句。
-const sayable = (text, t) => (isForeignChinese(text, t) ? '' : text);
-export function stewardResultReason(result, translate) {
-  const code = stewardErrorCode(result && result.error);   // 文件被别的程序占着：有自己的一句，两种语言都有
-  return (code.startsWith('storage.') && result.params && apiErrorSentence({ code, params: result.params }, translate)) || stewardPlainReason(stewardErrorText((result && result.message) || (result && result.error)), translate);
+// 一次被拒绝：错误信封（HTTP、api() 抛的 Error）、工具结果（{ok:false,error:'码',message}）、裸码或裸句，都读成 { code, message, params }。
+// intervention.xxx 是同一个原因码的 HTTP 写法（13d interventionCommandFailure）；它有自己的一句时照旧按全名查。
+function stewardRefusalOf(refusal) {
+  if (refusal instanceof Error) return apiErrorInfo(refusal);
+  if (!refusal || typeof refusal !== 'object') return { code: String(refusal || ''), message: String(refusal || ''), params: {} };
+  const inner = refusal.error && typeof refusal.error === 'object' ? refusal.error : refusal;
+  return { code: stewardErrorCode(inner), message: stewardErrorText(refusal.message || inner), params: inner.params || refusal.params || {} };
 }
+// 有自己的一句、后面还要带上这一次的原因的（原因是页面的语言才带）。
+const STEWARD_ERRORS_WITH_REASON = Object.freeze({ pool_materialize_rejected: 'stewardShell.chat.errPoolRejected', pool_materialize_failed: 'stewardShell.chat.errPoolRejected', pool_off: 'stewardShell.chat.errPoolRejected',
+  turn_budget_exhausted: 'stewardShell.chat.errPoolRejected', turn_budget_unavailable: 'stewardShell.chat.errPoolRejected', replan_changes_pending: 'stewardShell.chat.errPlanChange', replan_apply_failed: 'stewardShell.chat.errPlanChange',
+  run_action_failed: 'stewardShell.chat.errRunAction' });
+// 「没成」后面的那半句，右栏、看板、对话流、设置页共用。先按码：对话流自己的表，再是整页那张（api-error-i18n.js）；
+// 码只是个兜底的（json() 给裸句派的那一枚），就看那句话本身是不是一个码。两张表都没有，才轮到服务端那句话。
+export function stewardReason(refusal, translate, options = {}) {
+  const { code, message, params } = stewardRefusalOf(refusal);
+  const name = !code || /^api\.(?:request_failed|internal_error)$/.test(code) ? message : code, bare = name.replace(/^intervention\./, '');
+  const privacy = privacyFailure(name);
+  if (privacy) return translate(privacy.key);
+  const listed = [name, 'intervention.' + bare].find(one => apiErrorCopyKey(one));
+  const own = stewardActErrorMessage({ code: bare, params }, translate) || (listed ? apiErrorSentence({ code: listed, params }, translate) : '');
+  if (own) return own;
+  const sentence = STEWARD_ERRORS_WITH_REASON[bare], said = stewardPlainReason(message, translate, { forModel: options.forModel || Boolean(sentence) });
+  if (!sentence) return said;
+  return said === translate('stewardShell.chat.errNoReason') ? translate(sentence) : translate('error.code.withDetail', { text: translate(sentence), detail: said });
+}
+// 服务端那句与页面不是同一种语言：不端出来，由调用方换成按码的那一句。
+const sayable = (text, t) => (isForeignChinese(text, t) || isForeignEnglish(text, t) ? '' : text);
+export const stewardResultReason = (result, translate) => stewardReason(result, translate, { forModel: true });
 
 export function stewardActErrorKey(error) {
   return STEWARD_ACT_ERROR_KEYS[stewardErrorCode(error)] || '';
@@ -1386,19 +1438,17 @@ export function createStewardConversation({
   // 117j UX-F2：引擎问题不写死一句话。后端对这两种情形早就各给了各自的人话（13h stewardResolveRoute：
   // 「管家端点 X 不在 Provider 列表里，请到设置里改」／「管家本版只支持 OpenAI 兼容端点，当前主端点是 X」），
   // 而前端此前把它们统统折成同一句 engineUnsupported —— 用户看不出该去改哪一个。
-  // 口径：**后端给了 message 就原文照登**（它比前端更知道是哪一种）；没给才按「管家端点配没配、配的那个
-  // 在不在 Provider 列表里」二选一。
+  // 口径：**后端给了 message 就原文照登**（它比前端更知道是哪一种）；没给、或者不是页面的语言，才按
+  // 「管家端点配没配、配的那个在不在 Provider 列表里、有没有能用的端点」来说。
   function engineProblemSay(info) {
-    const message = String((info && info.message) || '').trim();
+    const message = sayable(String((info && info.message) || '').trim(), t);
     if (message) return message;
     const cfg = (state && state.config) || {};
-    const configured = String(cfg.stewardProviderId || '').trim()
-      || String((info && info.params && info.params.engine) || '').trim();
-    const providers = Array.isArray(cfg.providers) ? cfg.providers : [];
-    const listed = Boolean(configured) && providers.some(p => p && p.id === configured);
-    return (configured && !listed)
-      ? t('stewardShell.chat.engineNotListed', { provider: configured })
-      : t('stewardShell.chat.engineUnsupported');
+    const configured = String(cfg.stewardProviderId || '').trim();
+    const listed = (Array.isArray(cfg.providers) ? cfg.providers : []).some(p => p && p.id === configured);
+    if (configured && !listed) return t('stewardShell.chat.engineNotListed', { provider: configured });
+    if (configured) return t('stewardShell.chat.engineNotCompatible', { provider: configured });
+    return !firstOpenAiProvider() ? t('stewardShell.chat.needModel') : t('stewardShell.chat.engineUnsupported');
   }
 
   // 管家这一回合没答上来，是服务商那边的原因：说清是什么事，给下一步。修前屏上是一段「HTTP 401: {"error":…}」，
@@ -1446,7 +1496,7 @@ export function createStewardConversation({
           settleRow(actsRow, t('stewardShell.chat.providerSwitched', { provider: candidate.id }));
           if (typeof retry === 'function') await retry();
         } catch (error) {
-          showActProblem(actsRow, t('stewardShell.chat.errGeneric', { error: stewardPlainReason(stewardErrorText(error), t) }));
+          showActProblem(actsRow, t('stewardShell.chat.errGeneric', { error: stewardReason(error, t) }));
           use.disabled = false;
         }
       });
@@ -2105,7 +2155,7 @@ export function createStewardConversation({
       }
       const failure = turnErrorView({ errorClass: reply.errorClass, raw: reply.message });
       if (failure) { paintFailure(row, node, failure, () => sendToSteward(sourceMessage, opts)); return; }
-      if (!say && node) { const said = stewardErrorText(reply.message || reply.error); node.textContent = said ? stewardResultReason(reply, t) : t('stewardShell.chat.streamFailed'); }
+      if (!say && node) { const said = stewardErrorText(reply.message || reply.error); node.textContent = said ? stewardReason(reply, t) : t('stewardShell.chat.streamFailed'); }
       keepRefused(row, reply, sourceMessage, opts, said);
       return;
     }
@@ -2365,9 +2415,9 @@ export function createStewardConversation({
       const status = Number(error && error.status);
       if (Number.isInteger(status) && status >= 400 && status < 500) {
         if (stewardErrorCode(error) === 'attempt_unknown') return pending();
-        attempt.failure = stewardPlainReason(stewardErrorText(error), t); try { handoffRecovery.put(attempt); } catch { /* Keep the earlier recovery record. */ }
+        attempt.failure = stewardReason(error, t); try { handoffRecovery.put(attempt); } catch { /* Keep the earlier recovery record. */ }
         if ((attempt.attachments.length || attempt.deliverySource) && !options.silentPending) return pending(attempt.failure);
-        reportFailure(t('stewardShell.chat.errGeneric', { error: stewardPlainReason(stewardErrorText(error), t) }));
+        reportFailure(t('stewardShell.chat.errGeneric', { error: stewardReason(error, t) }));
         return null;
       }
       if (options.silentPending) return { sessionId: sid, pending: true, row: null, actsRow: null };
@@ -2529,12 +2579,12 @@ export function createStewardConversation({
       // 回退没成真就不许说「已撤回」（§8.1 原则 2 诚实优先）：按钮行留着，用户可以再点一次。
       if (!rewound || rewound.ok !== true) {
         showActProblem(actsRow, stewardActErrorMessage(rewound && rewound.error, t)
-          || t('stewardShell.chat.errGeneric', { error: stewardPlainReason(stewardErrorText(rewound && rewound.error), t) }));
+          || t('stewardShell.chat.errGeneric', { error: stewardReason(rewound && rewound.error, t) }));
         return false;
       }
       filesReverted = Array.isArray(rewound.filesReverted) ? rewound.filesReverted.length : 0; toastKeptCopies(rewound.filesReverted);
     } catch (error) {
-      showActProblem(actsRow, stewardActErrorMessage(error, t) || t('stewardShell.chat.errGeneric', { error: stewardPlainReason(stewardErrorText(error), t) }));
+      showActProblem(actsRow, stewardActErrorMessage(error, t) || t('stewardShell.chat.errGeneric', { error: stewardReason(error, t) }));
       return false;
     }
     // 引擎没有检查点时 rewind 只回消息不回文件——如实标注，不假装全撤了（§8.1 原则 2「诚实优先」）。
@@ -3022,7 +3072,7 @@ export function createStewardConversation({
     setPresence({ streaming: false, phase: 'idle' });
     try {
       const result = await api('/api/steward/reset', { method: 'POST', body: '{}' });
-      if (!result?.ok) throw new Error(stewardErrorText(result));
+      if (!result?.ok) throw new Error(JSON.stringify({ ok: false, error: result?.error }));   // 与 api() 抛的同形：码留着
       clearFeed();
       visitStartedAt = String(result.startedAt || '');
       lastRenderedAt = visitStartedAt;
@@ -3030,7 +3080,7 @@ export function createStewardConversation({
       appendSteward(t('stewardShell.chat.newConversationDone'), '');
       if (!unsent.length) composerNote('');
     } catch (error) {
-      composerNote(t('stewardShell.chat.newConversationFailed') + ' ' + stewardPlainReason(stewardErrorText(error), t) + (waits ? ' ' + t('stewardShell.chat.handOffDraftBusy') : ''));
+      composerNote(t('stewardShell.chat.newConversationFailed') + ' ' + stewardReason(error, t) + (waits ? ' ' + t('stewardShell.chat.handOffDraftBusy') : ''));
     } finally {
       resetBusy = false;
       if (control) control.disabled = false;
