@@ -156,7 +156,7 @@ export function createChatStreamRuntime(deps = {}) {
     narrativeToolAnchor,
     newSession,
     sessionSelectionSeq = () => 0,
-    threadBeingCreated = () => null,
+    threadBeingCreated = () => null, sendTyped = () => sendPrompt(),
     openModal,
     pushRawEvent,
     refreshSessions,
@@ -513,7 +513,7 @@ export function createChatStreamRuntime(deps = {}) {
     dot.title = t('status.processState', { engine: engineLabel(), state: state_ || 'idle' });
   }
   // Send⇄Stop same-position toggle (§4.3). While streaming, #sendBtn becomes "■ 停止" (danger) wired to
-  // stopTurn; otherwise it is "发送 ▷" (primary) wired to sendPrompt. The old topbar #stopBtn is gone.
+  // stopTurn; otherwise it is "发送 ▷" (primary) wired to sendTyped (js/page-start.js). The old topbar #stopBtn is gone.
   // 50-fix(三态):流式中按钮按输入内容分态 —— 输入框【有文本】→「插话」(sendPrompt 路由 /api/steer,不打扰
   // 当前回合);【空输入】→「■ 停止」(stopTurn)。旧行为流式中恒为停止,插话只剩 Enter 一条隐藏路径,
   // 用户"输入后还是停止,不会变成 Steer"(ChatGPT 同款三态:generating + typing → send)。
@@ -590,7 +590,7 @@ export function createChatStreamRuntime(deps = {}) {
     else if (blockedSteer) { iconTextBtn(btn, 'settings', t('chat.steerEnable')); btn.onclick = showClaudeSteerSetup; btn.title = t('chat.steerEnableHint'); }
     // Every live turn uses the same stop action, regardless of its initiator.
     else if (live) { if (btn.onclick !== stopFromButton) stopSince = Date.now(); iconTextBtn(btn, 'stop', t('common.stop')); btn.onclick = stopFromButton; btn.title = ''; }
-    else { iconTextBtn(btn, 'send', t('chat.send')); btn.onclick = () => sendPrompt(); btn.title = ''; }
+    else { iconTextBtn(btn, 'send', t('chat.send')); btn.onclick = () => sendTyped(); btn.title = ''; }
   }
   function activeTurnSteerCapability() {
     const sid = state.currentSession?.id || '';

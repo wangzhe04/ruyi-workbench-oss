@@ -107,7 +107,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将该层替回 0060e7506 复现前值 5d683b24…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 窄左栏里的搜索（前值 82a002b7…）：layout.css 在 ≤980 时收起两组的说明与「再看几条」，「可能相关」那一组的点画成空心、上面一条细线。其余层未动。
 // 将该层替回 3e3219fe1 复现前值 82a002b7…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = 'a9e141452fec5fcfe6ef6c11bfc31be2e0399bb66f165db374458253c2c4909b';
+// 3.3 页面还没接上线时的点击（前值 a9e14145…）：layout.css 加一条 .early-held（按下去先变淡、光标在等）。其余层未动。
+// 将该层替回 int/3.3（d18541db5）复现前值 a9e14145…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+const LEGACY_STYLES_SHA256 = 'a235a783b9aefdc7edce87954e0e12380c8f404c20db06b2fe947d63a036c15a';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

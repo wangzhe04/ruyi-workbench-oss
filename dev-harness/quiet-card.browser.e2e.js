@@ -46,6 +46,7 @@ const path = require('path');
 const { getFreePort } = require('./free-port.js');
 const { stopRuyiTestBrowsers } = require('./lib/browser-cleanup');
 const { findBrowserExecutable } = require('./lib/browser-path');
+const { switchLens } = require('./lib/switch-lens');
 
 const ROOT = path.resolve(__dirname, '..');
 const WB = path.join(ROOT, 'ruyi-workbench');
@@ -325,16 +326,10 @@ try {
   await cdp.send('Runtime.enable');
   ok(Boolean(await waitForEval(cdp, READY)), 'A0f 首屏就绪（config 到达、安静卡挂点已在 DOM 里）');
 
-  const setLens = async lens => {
-    // 重试点击：首帧 config 刚到、#lensSeg 可能还没挂上就点了个空（点击器里的 { click(){} } 兜底
-    // 会悄悄吞掉这一次）——按「点了没生效就再点一次」而不是赌第一次一定来得及。
-    for (let i = 0; i < 40; i++) {
-      if (await cdp.evaluate(`(() => document.documentElement.getAttribute('data-shell-mode') === '${lens}')()`)) return 1;
-      await cdp.evaluate(`(() => { const b = document.querySelector('#lensSeg [data-lens="${lens}"]'); if (b) b.click(); return Boolean(b); })()`);
-      await sleep(80);
-    }
-    return waitForEval(cdp, `(() => document.documentElement.getAttribute('data-shell-mode') === '${lens}' ? 1 : null)()`);
-  };
+  const setLens = lens => switchLens({
+    evaluate: expression => cdp.evaluate(expression),
+    waitForEval: expression => waitForEval(cdp, expression),
+  }, lens);
   const openInWorkbench = async sessionId => {
     // 与 workbench-thread-head.browser.e2e.js 同一手法：左栏点该行的标题（K4 的点击语义——单线程
     // 任务一行，点它＝把中栏换成那条线程）。五条线程都在 A0c 一步交给管家盯过，会进左栏索引。
@@ -358,7 +353,7 @@ try {
   // 理由（第一版这里踩过）：READY 只要求 `state.config` 在，而 provider-settings.js 的
   // refreshStatus() 是「拿到 status → 写 state.config → fillSettings() → syncStewardShellAvailability()」
   // 一串同步动作 —— 那一下 applyShellMode('steward') 的写回调被 View Transitions 推迟约一帧才落。
-  // 于是 READY 刚成立的那 ~30 ms 里属性还是 classic，下面 setLens 的「已经是 classic 就直接返回」
+  // 于是 READY 刚成立的那 ~30 ms 里属性还是 classic，原先那份 setLens 的「已经是 classic 就直接返回」
   // 会**一次都不点**，随后排队的写才把画面翻成管家 —— 本机实测约 1/3 概率。那不是竞态（用户什么
   // 都没点，落到默认的管家视角本来就对，34 号文 §8.4 拍板③），是这一件的等法不对。
   // 等到默认落点真的落下来（≤1.6 s），再点一下工作台 —— 这才是一次【显式选择】。
