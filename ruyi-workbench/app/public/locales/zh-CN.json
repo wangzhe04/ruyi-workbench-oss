@@ -4664,6 +4664,7 @@
   "chat.agentEnvelopeSummary": "代理摘要",
   "chat.agentEnvelopeArtifacts": "产物：{{list}}",
   "chat.nativeAgentCompleted": "✓ 已完成",
+  "chat.helperWentOn": "已转到后台 · 这里没有收到结果",
   "chat.nativeAgentInterrupted": "⚠ 已中断",
   "workflow.nativeClaude.runTitle": "Claude 原生子代理",
   "workflow.spawnAgent.runTitle": "临时代理",

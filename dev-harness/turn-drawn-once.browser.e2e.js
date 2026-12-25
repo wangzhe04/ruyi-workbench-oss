@@ -73,9 +73,9 @@ const HOLDS = `(() => {
           if (step === 0) { c.text('先写下来。'); c.toolCall('file_write', { path: /停下/.test(asked) ? 'half.txt' : 'made.txt', content: 'x' }, 'call_w' + c.messages.length); return true; }
           if (/然后停下/.test(asked)) { c.text('写好了,'); await gate('停下').open; c.stop(); return true; }
           if (step === 1) { c.toolCall('orchestrate_agents', { task: '查一查', agentKey: 'finder', toolTier: 'read', background: true }, 'call_h' + c.messages.length); return true; }
-          await gate('代理开工').open; c.text('都做完了。'); c.stop(); return true;
+          await gate('代理做完').open; c.text('都做完了。'); c.stop(); return true;
         }
-        if (/查一查/.test(asked)) { gate('代理开工').go(); c.text('查到三条。'); c.stop(); return true; }
+        if (/查一查/.test(asked)) { c.text('查到三条。'); c.stop(); return true; }
         if (/派个代理/.test(asked) && c.messages.at(-1).role !== 'tool') { c.toolCall('orchestrate_agents', { task: '代理的活', agentKey: 'helper', toolTier: 'read', background: true }); return true; }
         const word = /慢慢说 [四五十一]+|派个代理/.exec(asked)?.[0]; if (!word) return false;
         if (word === '慢慢说 四') { c.text('开头,'); await gate('开头').open; }
@@ -196,7 +196,10 @@ const HOLDS = `(() => {
     const picture = said => ev(`(() => { const row = [...document.querySelectorAll('#messages .message.assistant')].findLast(n => n.textContent.includes(${q(said)})), words = n => n ? n.textContent.replace(/\\s+/g, ' ').trim() : '';
       return { tools: [...row.querySelectorAll('.turn-narrative .tool-card')].map(n => [words(n.querySelector('.tc-name')), words(n.querySelector('.tc-status')), words(n.querySelector('.tc-dur'))]),
         helpers: [...row.querySelectorAll('.subagent-card[data-agent-key]')].map(n => [n.dataset.agentKey, words(n.querySelector('.sa-title'))]), files: row.querySelectorAll('.turn-summary-file').length, undo: Boolean(row.querySelector('.ts-undo, .ts-undo-all')) }; })()`);
-    await mode(a, 'auto'); await bench(a); await idle(); ok(Boolean(await says('一起做完', '都做完了。')), 'D13 前提:它说完了'); await idle(); await sleep(300); const atEnd = await picture('都做完了。');
+    await mode(a, 'auto'); await bench(a); await idle();
+    // 代理在这一回合里做完,重开以后才有自己的卡;还在后台做着的,由它那一队的卡说(turn-parity)。
+    const helperDone = until(`document.querySelector('#messages .message:last-child .subagent-card.sa-ok') ? 1 : null`).then(done => { gate('代理做完').go(); return done; });
+    ok(Boolean(await says('一起做完', '都做完了。')) && Boolean(await helperDone), 'D13 前提:代理做完了,它也说完了'); await idle(); await sleep(300); const atEnd = await picture('都做完了。');
     await p.reload(); await bench(a); await until(`document.getElementById('messages').textContent.includes('都做完了。') ? 1 : null`); const again = await picture('都做完了。');
     const seconds = cards => cards.tools.map(([name, status]) => [name, status]);
     ok(atEnd.tools.length === 2 && q(seconds(again)) === q(seconds(atEnd)) && again.tools.every(row => /\d+\.\ds$/.test(row[2])), `D13a 工具、它们的结果和用时都在(got ${q([atEnd.tools, again.tools])})`);

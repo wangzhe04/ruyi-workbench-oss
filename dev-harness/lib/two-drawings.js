@@ -65,13 +65,14 @@ async function openTwoDrawings() {
   const { $, el, fmtTokens, escapeHtml } = await load('util'), { state } = await load('state'), narrative = await load('turn-narrative'), { turnErrorView } = await load('turn-error');
   const P = await load('chat-render-primitives'), S = await load('chat-static-renderer'), L = await load('chat-stream-runtime'), T = await load('tool-runtime'), I = await load('interaction-prompts');
   Object.assign(state, { config: { providers: [], subagentMaxPerTurn: 0 }, streaming: false, attachments: [], sessions: [] });
-  const nothing = () => {}, meta = () => ({ engine: 'openai', model: 'm1' }), icon = () => el('i'), renderMarkdown = text => String(text), highlightIn = nothing, privacyFailure = () => null;
+  let chosen = 'fake';   // the provider the page would use now
+  const nothing = () => {}, meta = () => ({ engine: 'openai', providerId: chosen, model: 'm1' }), icon = () => el('i'), renderMarkdown = text => String(text), highlightIn = nothing, privacyFailure = () => null;
 
   // Stand-ins, shared by both drawings: the card of the changes, the card of an error (which one, with what in it), the way to the settings.
   const turnSummaryCard = summary => ((summary?.filesChanged?.length || summary?.artifacts?.length) ? el('div', 'turn-summary', 'files changed') : null);
-  const errorCard = (cls, raw, noFiles, { progressed = false } = {}) => {
+  const errorCard = (cls, raw, noFiles, { progressed = false, providerId } = {}) => {
     const view = turnErrorView({ errorClass: cls, raw });
-    return el('div', 'error-card', [view?.kind || cls || 'error', view ? view.detail : raw, progressed && 'goes on', noFiles && 'no files changed'].filter(Boolean).join(' | '));
+    return el('div', 'error-card', [view?.kind || cls || 'error', 'of ' + (providerId || meta().providerId), view ? view.detail : raw, progressed && 'goes on', noFiles && 'no files changed'].filter(Boolean).join(' | '));
   };
   const cliMissingCard = (name = 'Claude Code') => el('div', 'cli-missing-card', 'no program ' + name);
   const calls = { drawnAgain: 0 };
@@ -151,12 +152,14 @@ async function openTwoDrawings() {
         state.currentSession = { id: 'elsewhere', messages: [], turnSeq: 0 }; box.replaceChildren();
         state.currentSession = held; live.mountActiveTurn(id);
       } };
-      state.currentSession = { id: session.id, messages: [], turnSeq: 0 }; calls.drawnAgain = 0;
+      state.currentSession = { id: session.id, messages: [], turnSeq: 0 }; calls.drawnAgain = 0; chosen = 'fake';
       box.setAttribute('aria-live', 'polite'); box.replaceChildren();
       box.constructor.prototype.insertBefore = function (node, before) { const put = insert.call(this, node, before); if (watch && box.contains(this) && box.getAttribute('aria-live') !== 'off' && words(node)) read.push((node.className || 'text').split(' ')[0]); return put; };
       try { await live.sendPrompt('Go.', { attachments: [] }); await tick(4); } finally { box.constructor.prototype.insertBefore = insert; }
       const message = session.messages.findLast(row => row.role === 'assistant'), row = box.children.filter(node => node.matches('.assistant')).at(-1);
-      return { live: outline(main(row)), stored: outline(main(drawStored(message))), message, session, rows, read, drawnAgain: calls.drawnAgain, row };
+      const atEnd = outline(main(row));
+      chosen = 'another';   // the thread is opened again, and the person has changed the provider since
+      return { live: atEnd, stored: outline(main(drawStored(message))), message, session, rows, read, drawnAgain: calls.drawnAgain, row };
     });
   }
   async function close() { await app.flushWorkbenchLogs(); await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }

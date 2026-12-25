@@ -117,7 +117,8 @@ const TurnEnd = (() => {
     const { session, onEvent, text, errorClass, error } = turn, segments = createTurnSegmentBuilder();
     // The reason stands beside the sentence, so that a reload draws the card with the way to the settings as well.
     segments.consume({ type: 'assistant_delta', text });
-    segments.consume({ type: 'result', ok: false, error, errorClass, ...turn.result });
+    // Which provider it was stands there too: the person may use another one by the time the card is clicked.
+    segments.consume({ type: 'result', ok: false, error, errorClass, providerId: turn.who.providerId, ...turn.result });
     session.messages.push({ role: 'assistant', content: text, segments: segments.snapshot(), traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     await saveSession(session, { executionOwner: turn.executionOwner });

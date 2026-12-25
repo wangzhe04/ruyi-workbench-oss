@@ -21,17 +21,19 @@ const planAsItStands = (plan, t) => (plan.status === 'rejected' && planEndedWith
 function createStoredHelpers({ el, t, wrapPreWithCopy, renderStaticNativeAgent }) {
   // A helper that has no record of its own (everything but the agents of Claude Code): what its segment says, in the words of the
   // running card (chat-stream-runtime.js handleSubagentEvent). Its single tools are not kept.
-  function renderStoredHelper(segment) {
-    const status = String(segment.status || ''), ok = status === 'done', failed = status === 'error', behind = status === 'background' || status === 'running' && segment.background === true;
+  function renderStoredHelper(segment, segments) {
+    const status = String(segment.status || ''), ok = status === 'done', failed = status === 'error', behind = status === 'running' && segment.background === true, away = status === 'background';
     const card = el('details', ['subagent-card', ok && 'sa-ok', (failed || status === 'cancelled') && 'sa-err', behind && 'sa-background'].filter(Boolean).join(' '));
     card.open = failed;
     if (segment.agentKey) { card.dataset.agentKey = String(segment.agentKey); card.title = String(segment.agentKey); }
     const said = ok || failed ? `${t(ok ? 'chat.subagent.done' : 'status.failed')} · ${t('chat.subagent.resultChars', { chars: Number(segment.resultChars) || 0 })}`
-      : t(behind ? 'chat.agentBackground' : status === 'running' ? 'chat.subagent.running' : 'chat.nativeAgentInterrupted');
+      : t(behind ? 'chat.agentBackground' : away ? 'chat.helperWentOn' : status === 'running' ? 'chat.subagent.running' : 'chat.nativeAgentInterrupted');
     const who = [segment.role, segment.model].filter(Boolean).map(name => ` · ${name}`), limited = segment.roleClamped ? t('chat.subagent.roleClamped') : '';
+    const nameOf = key => { const other = segments.find(one => one.type === 'subagent' && one.agentKey === key && one.workflowId === segment.workflowId); return other && (other.role || helperTask(other.task).slice(0, 20)) || key; };
+    const waits = Array.isArray(segment.dependsOn) && segment.dependsOn.length ? t('chat.subagent.dependsOn', { deps: segment.dependsOn.map(nameOf).join(', ') }) : '';
     const head = el('summary', 'subagent-head');
     head.append(el('span', 'sa-icon', '🤖'), el('span', 'sa-title', t('chat.subtask', { desc: helperTask(segment.task) || t('chat.noDescription') })),
-      el('span', `sa-status ${ok ? 'ok' : behind ? 'running' : status === 'running' ? '' : 'err'}`.trim(), `${said}${segment.role ? who.shift() : ''}${limited}${who.join('')}${segment.driver === 'claude' ? t('chat.claudeNative') : ''}`));
+      el('span', `sa-status ${ok ? 'ok' : behind ? 'running' : away || status === 'running' ? '' : 'err'}`.trim(), `${said}${segment.role ? who.shift() : ''}${limited}${who.join('')}${segment.driver === 'claude' ? t('chat.claudeNative') : ''}${waits}`));
     const body = el('div', 'subagent-body');
     if (segment.result) {
       const wrap = el('div', 'sa-result');
@@ -51,14 +53,15 @@ function createStoredHelpers({ el, t, wrapPreWithCopy, renderStaticNativeAgent }
     }
     return null;
   }
-  // Which card a helper gets: its record, its segment, or none. None if the card of its team lists it with its result already, and
-  // in chats of before, where nothing about it was kept.
-  function helperCard(segment, nativeAgents, tools) {
+  // Which card a helper gets: its record, its segment, or none. None if the card of its team lists it with its result already, if it
+  // went on in the background after its turn (nobody tells this message how that ended, and the card of the team stands for it), and in
+  // chats of before, where nothing about it was kept.
+  function helperCard(segment, nativeAgents, tools, segments = []) {
     const record = nativeAgents.get(String(segment.toolCallId || ''));
     if (record) return () => renderStaticNativeAgent(record);
-    if (typeof segment.task !== 'string') return null;
+    if (typeof segment.task !== 'string' || segment.status === 'background' && segment.workflowId) return null;
     const nodes = segment.workflowId ? crewEnvelope(segment.workflowId, tools)?.envelope.nodes : null;
-    return Array.isArray(nodes) && nodes.some(node => segment.agentKey && [node.nodeId, node.agentKey].includes(segment.agentKey)) ? null : () => renderStoredHelper(segment);
+    return Array.isArray(nodes) && nodes.some(node => segment.agentKey && [node.nodeId, node.agentKey].includes(segment.agentKey)) ? null : () => renderStoredHelper(segment, segments);
   }
   return { crewEnvelope, helperCard };
 }
@@ -511,7 +514,7 @@ export function createChatStaticRenderer(deps = {}) {
       else if (segment.type === 'note') narrative.append(el('div', 'msg-note', segment.text || ''));
       else if (segment.type === 'error') { const card = turnFailureCard(segment, msg); narrative.append(card || el('div', 'msg-error', segment.text || '')); }
       else if (segment.type === 'subagent') {
-        const draw = helperCard(segment, nativeAgents, tools);
+        const draw = helperCard(segment, nativeAgents, tools, segments);
         if (draw) { narrative.append(draw()); renderedNative.add(String(segment.toolCallId || '')); }
       }
     }
@@ -525,7 +528,7 @@ export function createChatStaticRenderer(deps = {}) {
     const untouched = msg.source === 'fallback' || Boolean(msg.turnSummary) && !turnTouched(msg.turnSummary);
     // The turn could not begin. The sentence above says why in plain words, so the card only shows the way to the settings.
     if (segment.code === 'cli-missing') return cliMissingCard(String(segment.text || '').replace(/ CLI not found$/, ''));
-    if (msg.source === 'fallback' && segment.errorClass === 'provider_misconfigured') return errorCard(segment.errorClass, '', untouched, { providerId: msg.providerId, offer });
+    if (msg.source === 'fallback' && segment.errorClass === 'provider_misconfigured') return errorCard(segment.errorClass, '', untouched, { providerId: segment.providerId, offer });
     // 命令行程序没有正常结束:摆出它自己的那句。
     const own = /^(?:claude_cli|kimi_acp)_error$/.test(segment.errorClass) ? splitTurnFailure(segment.text).text : '';
     return own || turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) ? errorCard(segment.errorClass, own || segment.text, untouched, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0, offer }) : null;

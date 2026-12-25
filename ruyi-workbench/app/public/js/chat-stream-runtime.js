@@ -121,11 +121,16 @@ function waitingAgain({ text, files = [] }, own, t) {
   return { text, typed: written ? '' : text, files: [], lost: files };
 }
 
-// A helper that was at work when its turn ended does not go on. One in the background does.
-function stopHelpers(live, words) {
+// A helper that was at work when its turn ended does not go on. One in the background does: that of a team reports later (the card of
+// the team, background-tray.js), of one that Kimi Code sent there nothing more is heard, and its card says so, as after a reload.
+function stopHelpers(live, t) {
   for (const helper of (live?.subCards || new Map()).values()) {
-    if (helper.settled || helper.d.classList.contains('sa-background') || !helper.status) continue;
-    helper.status.textContent = `${words}${helper.roleTag || ''}${helper.tierTag || ''}${helper.modelTag || ''}${helper.driverTag || ''}`;
+    const away = helper.d.classList.contains('sa-background');
+    if (helper.settled || !helper.status || away && !helper.unheard) continue;
+    if (away) { helper.settled = true; helper.d.classList.remove('sa-background'); helper.status.classList.remove('running'); }
+    const words = t(away ? 'chat.helperWentOn' : 'chat.nativeAgentInterrupted');
+    helper.status.textContent = `${words}${helper.roleTag || ''}${helper.tierTag || ''}${helper.modelTag || ''}${helper.driverTag || ''}${helper.dependencyTag || ''}`;
+    if (away) continue;
     helper.status.classList.remove('ok', 'running', 'warn'); helper.status.classList.add('err'); helper.d.classList.add('sa-err');
   }
 }
@@ -1375,7 +1380,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (card.resPre) card.resPre.textContent = live.stoppedShown ? t('chat.stoppedByYou') : t('chat.toolResultMissing');   // it said that it waits for a result
       settleNarrativeTool(live, id, true);
     }
-    stopHelpers(live, t('chat.nativeAgentInterrupted'));
+    stopHelpers(live, t);
     compactNarrativeProcessRuns(live && live.narrative, { finished: true }); attachMemoryBadge(live, null);
     if (live.bubble && !live.bufferText && (live.errorShown || live.noteShown || live.narrative.childElementCount > 1)) sealLiveTextSegment(live);
     else if (live.bubble) {
@@ -1955,7 +1960,7 @@ export function createChatStreamRuntime(deps = {}) {
       const body = el('div', 'subagent-body');
       d.appendChild(body);
       live.toolsWrap.appendChild(d);
-      live.subCards.set(id, { d, body, status: sum.querySelector('.sa-status'), tierTag, roleTag, modelTag, driverTag, dependencyTag, name: String(evt.roleLabel || '') || taskShort.slice(0, 20) });
+      live.subCards.set(id, { d, body, status: sum.querySelector('.sa-status'), tierTag, roleTag, modelTag, driverTag, dependencyTag, unheard: evt.native === true && evt.engine !== 'claude', name: String(evt.roleLabel || '') || taskShort.slice(0, 20) });
       if (evt.background === true) {
         // 代理模式 v2:后台 run 的节点 —— 卡片标成后台样式;回合结束它照跑,结果经后台任务条/信封送达。
         d.classList.add('sa-background');

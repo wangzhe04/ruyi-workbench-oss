@@ -12871,7 +12871,9 @@ function createTurnSegmentBuilder() {
         if (evt.background === true) segment.background = true; // 代理模式 v2:后台 run 的节点,回合收尾不标 cancelled
         segments.push(segment); subagentSegments.set(key, segment);
       } else if (subagentSegments.has(key) && (evt.state === 'end' || evt.state === 'background')) {
-        if (evt.state === 'background') subagentSegments.get(key).status = 'running'; else settleHelperSegment(subagentSegments.get(key), evt);
+        // Sent into the background by the engine itself (Kimi Code, Claude Code): unlike `background`, which is a run of our own that
+        // reports later, nothing more need come. It was not interrupted, so finalizeAll leaves this state as it is.
+        if (evt.state === 'background') subagentSegments.get(key).status = 'background'; else settleHelperSegment(subagentSegments.get(key), evt);
       }
       fallbackBatchId = '';
       lastEventType = 'subagent';
@@ -13022,7 +13024,7 @@ function createTurnSegmentBuilder() {
       segments.push({
         id: nextId(), type: 'error',
         text: String(evt.error || evt.reason || '').slice(0, 4000),
-        errorClass: String(evt.errorClass || ''),
+        errorClass: String(evt.errorClass || ''), ...(typeof evt.providerId === 'string' && evt.providerId ? { providerId: evt.providerId.slice(0, 120) } : {}),
         // Keep bounded machine identity and execution uncertainty, never the raw
         // structured error/params/stack, for the same live and history guidance.
         ...(typeof code === 'string' && /^(?:(?:privacy|mcp_consumer)\.[a-z_]{1,80}|cli-missing)$/.test(code) ? { code } : {}),
@@ -13108,6 +13110,7 @@ function helperSegmentFacts(evt) {
     if (value) facts[key] = String(value).slice(0, HELPER_LABEL_CHARS);
   }
   if (evt.roleClamped) facts.roleClamped = true;
+  if (Array.isArray(evt.dependsOn) && evt.dependsOn.length) facts.dependsOn = evt.dependsOn.slice(0, 20).map(key => String(key).slice(0, HELPER_LABEL_CHARS));
   if (evt.native === true && evt.engine === 'claude') facts.driver = 'claude';
   return facts;
 }
@@ -88737,7 +88740,8 @@ const TurnEnd = (() => {
     const { session, onEvent, text, errorClass, error } = turn, segments = createTurnSegmentBuilder();
     // The reason stands beside the sentence, so that a reload draws the card with the way to the settings as well.
     segments.consume({ type: 'assistant_delta', text });
-    segments.consume({ type: 'result', ok: false, error, errorClass, ...turn.result });
+    // Which provider it was stands there too: the person may use another one by the time the card is clicked.
+    segments.consume({ type: 'result', ok: false, error, errorClass, providerId: turn.who.providerId, ...turn.result });
     session.messages.push({ role: 'assistant', content: text, segments: segments.snapshot(), traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     await saveSession(session, { executionOwner: turn.executionOwner });

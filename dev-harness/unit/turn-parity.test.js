@@ -43,6 +43,8 @@ const TURNS = {
   'a helper': [[helper('s'), { ...uses('x'), subagentId: 's' }, { ...gets('x'), subagentId: 's' }, helped('s', { result: '结论' }), says('好')]],
   'a helper that fails': [[helper('s', { roleClamped: 'read' }), helped('s', { ok: false, result: '网断了', roleClamped: 'read' }), says('好')]],
   'a helper of Kimi Code': [[helper('s', KIMI), helped('s', { ...KIMI, result: '结论' }), says('好')]],
+  'a helper of Kimi Code that goes into the background': [[thinks('一'), helper('s', KIMI), { ...helper('s', KIMI), state: 'background' }, thinks('二'), says('先走了')]],
+  'a helper that waits for another': [[helper('s'), helped('s', { result: '结论' }), helper('w', { agentKey: 'n2', task: '写', roleLabel: '', dependsOn: ['n1'] }), helped('w', { agentKey: 'n2', result: '稿' }), helper('z', { agentKey: 'n3', dependsOn: ['n2', 'n9'] }), helped('z', { agentKey: 'n3' }), says('好')]],
   'a helper of Claude Code': [[helper('s', NATIVE), helped('s', { ...NATIVE, result: '结论' }), says('好')], { nativeAgents: [{ toolUseId: 's', ok: true, task: '查资料', roleLabel: '研究员', result: '结论' }] }],
   'a team of helpers': [[uses('o', 'orchestrate_agents'), crew('start'), helper('s'), helped('s', { result: '结论' }), crew('end', { status: 'succeeded', succeeded: 1, failed: 0 }),
     gets('o', { ok: true, kind: 'agent_envelope', runId: 'run', nodes: [{ nodeId: 'n1', status: 'succeeded', role: '研究员', summary: '结论' }] }), says('好')]],
@@ -70,7 +72,7 @@ const KNOWN = {
   'a helper of Claude Code': ['one card for a helper', ['- subagent-card: 🤖子任务：查资料✓ 完成 · 2 字结论 · 研究员 · Claude 原生', '+ subagent-card: 🤖子任务：查资料✓ 已完成 · 研究员 · Claude 原生']],
   'a team of helpers': ['one card for a team', ['- subagent-card: 🕸️助手分头做 · 1 个助手已完成 · 成功 1 / 失败 0', '-   workflow-note: 按先后顺序做，后面的等前面的做完。', '- subagent-card: 🤖子任务：查资料✓ 完成 · 2 字结论 · 研究员 · m1', '-   sa-result: 子任务结论结论复制⋯仅本次复制明文',
     '+ narrative-state-card: 助手分头做 · 1 个助手完成', '+   subagent-card: 🤖研究员完成', '+     sa-result: 代理摘要结论']],
-  'a team in the background': ['one card for a team', ['- subagent-card: 🕸️助手分头做 · 1 个助手后台运行 · 并行 1 · 本回合不等待', '-   workflow-note: 按先后顺序做，后面的等前面的做完。', '+ narrative-state-card: 助手分头做 · 1 个助手后台运行']],
+  'a team in the background': ['one card for a team', ['- subagent-card: 🕸️助手分头做 · 1 个助手后台运行 · 并行 1 · 本回合不等待', '-   workflow-note: 按先后顺序做，后面的等前面的做完。', '- subagent-card: 🤖子任务：查资料后台运行中 · 完成后自动送达信封 · 研究员 · m1', '+ narrative-state-card: 助手分头做 · 1 个助手后台运行']],
   'the task ledger between two thoughts': ['one way to split thoughts', ['- thinking: 思考 · 2 字 | 想一', '- thinking: 思考 · 2 字 | 想二', '+ thinking: 思考 · 4 字 | 想一想二']],
   'the person says something in between': ['the badge confirms that it was handed over', ['- turn-segment: ✓ 已注入快点', '+ turn-segment: 插话快点']],
 };
@@ -84,6 +86,19 @@ test('every turn: at its end and drawn from the thread', async t => {
     assert.ok(live.length && stored.length, 'both drew something');
     assert.deepEqual(difference(live, stored), KNOWN[name]?.[1] || []);
   });
+});
+
+// Nobody tells the stored message how such a helper went on. So it says nothing about it that will be untrue tomorrow.
+test('a helper in the background: once its turn is over the card of the team stands for it, unless it had come to its end', async () => {
+  const cards = lines => lines.filter(line => line.startsWith('subagent-card')), team = [uses('o', 'orchestrate_agents'), crew('start', { background: true, nodeCount: 2 }), gets('o', { ok: true, accepted: true, runId: 'run' })];
+  const away = { background: true }, { stored, message } = await two.turn([...team, helper('s', away), helper('w', { ...away, agentKey: 'n2' }), helped('s', { ...away, result: '结论' }), says('先走了')]);
+  assert.deepEqual(cards(stored), ['subagent-card: 🤖子任务：查资料✓ 完成 · 2 字结论 · 研究员 · m1']);
+  assert.ok(stored.some(line => line.startsWith('narrative-state-card: 助手分头做')), stored.join('\n'));
+  // While the turn runs, a page that comes to it later still sees both at work.
+  const running = { ...message, segments: message.segments.map(row => (row.status === 'background' ? { ...row, status: 'running' } : row)) };
+  assert.equal(cards(two.drawStored(running, { readonly: true, running: true })).length, 2);
+  const kimi = await two.turn([helper('s', KIMI), { ...helper('s', KIMI), state: 'background' }, STOP], { end: 'stop' });
+  assert.deepEqual([cards(kimi.stored), cards(kimi.live)], Array(2).fill(['subagent-card: 🤖子任务：查资料已转到后台 · 这里没有收到结果 · 研究员 · m1']));
 });
 
 test('the page dropped the beginning of a very long turn: it is said, and at the end the whole row is drawn from the thread', async () => {
