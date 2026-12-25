@@ -216,7 +216,7 @@ const stewardPage = async () => {
 function stewardRefusals() {
   const found = new Map(), add = (code, message = '') => { if (!found.has(code) || !found.get(code)) found.set(code, message.replace(/\$\{[^}]*\}/g, 'x')); };
   const text = String.raw`(?:'((?:\\.|[^'\\])*)'|\`((?:\\.|[^\`\\])*)\`)`, core = serverSource('13d-core-domain-routes.js');
-  for (const name of fs.readdirSync(path.join(root, 'ruyi-workbench/app/src')).filter(one => /^13/.test(one))) for (const m of serverSource(name).matchAll(new RegExp(String.raw`stewardFail\('([a-z_.]+)', *` + text, 'g'))) add(m[1], m[2] || m[3]);
+  for (const name of fs.readdirSync(path.join(root, 'ruyi-workbench/app/src')).filter(one => /^13/.test(one))) for (const m of serverSource(name).matchAll(new RegExp(String.raw`stewardFail\('([a-z_.]+)'(?:, *` + text + ')?', 'g'))) add(m[1], m[2] || m[3]);
   // A decision about a question, a permission, a plan or a proposal of the crew.
   const decide = functionBlock(core, 'decideIntervention') + functionBlock(core, 'mapInterventionTransitionFailure');
   for (const m of decide.matchAll(new RegExp(String.raw`interventionCommandFailure\('([a-z_]+)',[^\n]*?` + text + String.raw`\)`, 'g'))) add('intervention.' + m[1], m[2] || m[3]);
@@ -231,7 +231,8 @@ function stewardRefusals() {
   return found;
 }
 // Nobody reads these: the tool failed inside, or the turn of the steward is told to do it another way (13p leaves it out of what it tells the person).
-const SILENT = new Set(['steward.failed', 'steward.use_run_now', 'intervention.execution_failed']);   // "the reason is not clear" is the truth about these
+// steward.reset_failed: the line begins with "a new conversation could not be started", and the reason is that of the program.
+const SILENT = new Set(['steward.failed', 'steward.use_run_now', 'steward.reset_failed', 'intervention.execution_failed']);   // "the reason is not clear" is the truth about these
 
 test('every refusal that the column, the board or the talk can show has words in both languages', async () => {
   const { stewardReason, stewardResultReason } = await stewardPage(), found = stewardRefusals(), wrong = [];
@@ -240,15 +241,15 @@ test('every refusal that the column, the board or the talk can show has words in
   for (const [code, message] of found) for (const lang of ['zh', 'en']) {
     const t = tFor(lang), refused = new Error(JSON.stringify({ ok: false, error: { code, params: {}, message } }));
     for (const said of [stewardReason(refused, t), stewardReason({ code, message }, t), stewardResultReason({ ok: false, error: code, message }, t)]) {
-      const foreign = lang === 'en' ? CJK.test(said) : !CJK.test(said) || Boolean(message && !CJK.test(message) && said.includes(message));
-      if (foreign || said.includes(code) || /\[\w+[.\]]/.test(said) || said === t('stewardShell.chat.errNoReason') && !SILENT.has(code)) wrong.push(`${lang} ${code}: ${said}`);
+      const foreign = lang === 'en' ? CJK.test(said.replace(/only a Chinese note about the reason: “[^”]*”/, '')) : !CJK.test(said) || Boolean(message && !CJK.test(message) && said.includes(message));
+      if (foreign || /[._]/.test(code) && said.includes(code) || /\[\w+[.\]]/.test(said) || said === t('stewardShell.chat.errNoReason') && !SILENT.has(code)) wrong.push(`${lang} ${code}: ${said}`);
     }
   }
   assert.deepEqual([...new Set(wrong)], []);
 });
 
 test('a sentence without a code is not passed off as words of the page, in either direction', async () => {
-  const { stewardReason, stewardResultReason, stewardPlainReason } = await stewardPage(), zh = tFor('zh'), en = tFor('en'), http = message => new Error(JSON.stringify({ ok: false, error: { code: 'api.request_failed', params: {}, message } }));
+  const { stewardReason, stewardResultReason, stewardPlainReason } = await stewardPage(), zh = tFor('zh'), en = tFor('en'), coded = (code, message, params = {}) => new Error(JSON.stringify({ ok: false, error: { code, params, message } })), http = message => coded('api.request_failed', message);
   assert.equal(stewardReason(http('the model is not loaded'), zh), '只有一句英文的原因：“the model is not loaded”');
   assert.equal(stewardReason(http('模型没有装好'), en), 'there is only a Chinese note about the reason: “模型没有装好”');
   assert.equal(stewardReason(http('the model is not loaded'), en), 'the model is not loaded'); assert.equal(stewardReason(http('模型没有装好'), zh), '模型没有装好');
@@ -261,7 +262,15 @@ test('a sentence without a code is not passed off as words of the page, in eithe
   // The reason of this one time stays with the sentence, as long as it is in the language of the page.
   const pool = message => ({ code: 'intervention.pool_materialize_rejected', message });
   assert.equal(stewardReason(pool('节点 id 已存在'), zh), zh('stewardShell.chat.errPoolRejected').concat('（节点 id 已存在）'));
-  assert.equal(stewardReason(pool('节点 id 已存在'), en), en('stewardShell.chat.errPoolRejected'));
+  assert.match(stewardReason(pool('节点 id 已存在'), en), /^This proposal cannot be added .* \(there is only a Chinese note about the reason: “节点 id 已存在”\)$/);
+  assert.equal(stewardResultReason(pool('节点 id 已存在'), en), en('stewardShell.chat.errPoolRejected'), 'not for a result that was written for the model');
+  // Why a turn did not start, in the talk as in the column. Without a reason there is only the sentence.
+  const start = message => stewardReason(coded('thread.not_started', message), zh);
+  assert.equal(start('模型服务「本机」没有启动'), zh('error.code.threadNotStarted') + '（模型服务「本机」没有启动）'); assert.ok(start('HTTP 401: Incorrect API key').includes('Incorrect API key'));
+  assert.equal(start('thread.not_started'), zh('error.code.threadNotStarted'));
+  // A request that is wrong in itself: the server says where, if it is in the language of the page.
+  assert.equal(stewardReason(coded('invalid_request', 'kind must be one of a/b'), en), 'kind must be one of a/b'); assert.equal(stewardReason(coded('invalid_request', 'kind must be one of a/b'), zh), zh('stewardShell.chat.errInvalidAct'));
+  assert.equal(stewardReason(coded('text_too_long', 'text must be at most 300 characters', { max: 300 }), zh), '最多写 300 个字，这次没有存。');
   // A refusal without a sentence: not the body of the answer.
   assert.equal(stewardReason(new Error('{"ok":false,"error":{"code":"brand.new","params":{}}}'), zh), zh('stewardShell.chat.errNoReason'));
 });

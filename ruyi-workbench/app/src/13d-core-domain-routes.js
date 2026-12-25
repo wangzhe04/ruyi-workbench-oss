@@ -1016,8 +1016,16 @@ async function missionCardForSearchHit(slice, overlayAt) {
   const cacheKey = slice.sourceStamp ? JSON.stringify([sid, String(slice.sourceStamp), slice.interventionRevision ?? null]) : '';
   let card = cacheKey ? missionSearchHitCardCache.get(cacheKey) : undefined;
   if (!card) {
-    let head = null;
-    try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; return null; }
+    // 文件正被替换的那一瞬读不到(见 02 readSessionHeadResilient)：多读几次。当成没有这条，左栏就会说一条还在的线程删了。
+    let text = null;
+    for (let attempt = 0; text === null; attempt++) {
+      try { text = await readSessionHeadText(sid); } catch (error) {
+        if (sessionHeadIsWorkDataError(error)) throw error;
+        if (!SESSION_HEAD_TRANSIENT.has(String((error && error.code) || '')) || attempt >= SESSION_HEAD_READ_RETRIES) return null;
+        await new Promise(resolve => setTimeout(resolve, 5 + attempt * 10));
+      }
+    }
+    const head = safeJsonParse(text, null);
     // 管家会话不是任务（与 06i threadVisible 同口径，纵深防御：不只认固定 id）。
     if (!head || String(head.id || '') !== sid || head.kind === 'steward') return null;
     const runs = await listAgentRuns(sid).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; return []; });

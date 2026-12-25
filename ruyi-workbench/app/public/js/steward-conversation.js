@@ -30,7 +30,7 @@ import { stewardWaitText } from './thread-facts.js';   // W2-F5：等待原因�
 // 点背影都在它里面，33 号文 §4 的「四套收一套」），本文件不自己搭第二个模态。
 import { confirmDanger } from './confirm-panel.js';
 import { privacyFailure } from './privacy-failure.js';
-import { apiErrorCopyKey, apiErrorSentence, isForeignChinese, isForeignEnglish, looksLikeRawPayload } from './api-error-i18n.js';   // 填的值不合规矩时的那句人话，与答题窗口同一份
+import { apiErrorCopyKey, apiErrorSentence, isForeignChinese, isForeignEnglish, looksLikeRawPayload, WITH_DETAIL } from './api-error-i18n.js';   // 填的值不合规矩时的那句人话，与答题窗口同一份
 import { namedProviderId, splitTurnFailure, turnErrorView } from './turn-error.js';   // 服务商报错的人话，与工作台同一份
 import { appendSettingsReceipt, settingsReceiptOf, settingsReceiptText, refreshSettingsAfterReceipt } from './steward-settings-receipt.js';
 import { createHandoffRecoveryStore } from './steward-handoff-recovery.js';
@@ -672,12 +672,12 @@ const STEWARD_ACT_ERROR_KEYS = Object.freeze({
   action_invalid: 'stewardShell.chat.errUnavailableAct',
   payload_invalid: 'stewardShell.chat.errUnavailableAct',
   type_unsupported: 'stewardShell.chat.errUnavailableAct',
+  text_too_long: 'stewardShell.chat.errTextTooLong',
   // 管家的工具没有照做，服务端那句话是写给模型看的。
-  no_basis: 'stewardShell.chat.errLeftToYou',
-  check_unanswered: 'stewardShell.chat.errLeftToYou',
   source_not_user: 'stewardShell.chat.errNotYourWords',
-  source_not_activity: 'stewardShell.chat.errNotYourWords',
-  quote_unrelated: 'stewardShell.chat.errNotYourWords',
+  source_not_activity: 'stewardShell.chat.errNoRecord',
+  quote_unrelated: 'stewardShell.chat.errNoRecord',
+  unavailable: 'stewardShell.chat.errUnavailableAct',
   read_disabled: 'stewardShell.chat.errReadOff',
   sensitive_path: 'stewardShell.chat.errSecretFile',
   ambiguous_path: 'stewardShell.chat.errManyFiles',
@@ -751,10 +751,11 @@ function stewardRefusalOf(refusal) {
   const inner = refusal.error && typeof refusal.error === 'object' ? refusal.error : refusal;
   return { code: stewardErrorCode(inner), message: stewardErrorText(refusal.message || inner), params: inner.params || refusal.params || {} };
 }
-// 有自己的一句、后面还要带上这一次的原因的（原因是页面的语言才带）。
+// 有自己的一句、后面还要带上这一次的原因的。
 const STEWARD_ERRORS_WITH_REASON = Object.freeze({ pool_materialize_rejected: 'stewardShell.chat.errPoolRejected', pool_materialize_failed: 'stewardShell.chat.errPoolRejected', pool_off: 'stewardShell.chat.errPoolRejected',
   turn_budget_exhausted: 'stewardShell.chat.errPoolRejected', turn_budget_unavailable: 'stewardShell.chat.errPoolRejected', replan_changes_pending: 'stewardShell.chat.errPlanChange', replan_apply_failed: 'stewardShell.chat.errPlanChange',
-  run_action_failed: 'stewardShell.chat.errRunAction' });
+  run_action_failed: 'stewardShell.chat.errRunAction', search_failed: 'stewardShell.chat.errSearchFailed', fetch_failed: 'stewardShell.chat.errFetchFailed', draft_failed: 'stewardShell.chat.errDraftFailed',
+  'steward.turn_failed': 'stewardShell.chat.errTurnFailed' });
 // 「没成」后面的那半句，右栏、看板、对话流、设置页共用。先按码：对话流自己的表，再是整页那张（api-error-i18n.js）；
 // 码只是个兜底的（json() 给裸句派的那一枚），就看那句话本身是不是一个码。两张表都没有，才轮到服务端那句话。
 export function stewardReason(refusal, translate, options = {}) {
@@ -763,11 +764,14 @@ export function stewardReason(refusal, translate, options = {}) {
   const privacy = privacyFailure(name);
   if (privacy) return translate(privacy.key);
   const listed = [name, 'intervention.' + bare].find(one => apiErrorCopyKey(one));
+  const said = stewardPlainReason(message, translate, options), none = said === translate('stewardShell.chat.errNoReason');
+  // 请求本身不对：服务端说得出是哪里不对，而且是页面的语言，就用它那句（工具的结果除外，那是写给模型看的）。
+  if (bare === 'invalid_request' && !options.forModel && !none && sayable(message, translate)) return said;
   const own = stewardActErrorMessage({ code: bare, params }, translate) || (listed ? apiErrorSentence({ code: listed, params }, translate) : '');
-  if (own) return own;
-  const sentence = STEWARD_ERRORS_WITH_REASON[bare], said = stewardPlainReason(message, translate, { forModel: options.forModel || Boolean(sentence) });
+  if (own && !WITH_DETAIL.has(listed)) return own;
+  const sentence = own || (STEWARD_ERRORS_WITH_REASON[bare] ? translate(STEWARD_ERRORS_WITH_REASON[bare]) : '');
   if (!sentence) return said;
-  return said === translate('stewardShell.chat.errNoReason') ? translate(sentence) : translate('error.code.withDetail', { text: translate(sentence), detail: said });
+  return none ? sentence : translate('error.code.withDetail', { text: sentence, detail: said });
 }
 // 服务端那句与页面不是同一种语言：不端出来，由调用方换成按码的那一句。
 const sayable = (text, t) => (isForeignChinese(text, t) || isForeignEnglish(text, t) ? '' : text);
@@ -804,7 +808,7 @@ export function stewardActErrorMessage(error, translate) {
   const say = typeof translate === 'function' ? translate : (key => key);
   const key = stewardActErrorKey(error);
   if (!key) return '';
-  if (key !== 'stewardShell.chat.errQueued') return say(key);
+  if (key !== 'stewardShell.chat.errQueued') return say(key, (error && typeof error === 'object' && error.params) || {});
   const wait = stewardQueuedWaitLabel(error, say);
   return wait ? say(key, { wait }) : say('stewardShell.chat.errQueuedPlain');
 }

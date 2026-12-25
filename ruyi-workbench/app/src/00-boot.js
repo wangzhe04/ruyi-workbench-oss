@@ -507,7 +507,7 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['no user turns to summarize', 'compact.nothing_yet'],
   ['no external compaction model selected', 'compact.no_model'],
   ['configured compaction provider is unavailable', 'compact.no_model'],
-  ['active engine is not an OpenAI-compatible provider', 'compact.other_engine'],
+  ['active engine is not an OpenAI-compatible provider', 'compact.service_gone'],
   ['target turn not found in this session', 'session.turn_gone'],
   ['agent run not found', 'agent_run.not_found'],
   ['工作流当前未运行', 'agent_run.not_running'],

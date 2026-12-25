@@ -350,7 +350,7 @@ ok(/const code = stewardErrorCode\(info\);/.test(failNoteBody)
   && /stewardQueuedWaitLabel\(info(?:, t)?\)/.test(failNoteBody)   // W2-F5：可带第二个参数 t（本地化等待原因）
   && /stewardReason\(info, t\)/.test(functionBlock(drawerCode, 'failNote'))
   && !/String\(\(info && info\.message\)/.test(failNoteBody)
-  && ['stewardErrorCode', 'stewardErrorText', 'stewardQueuedWaitLabel'].every(name => drawerConversationNames.includes(name)),
+  && ['stewardErrorCode', 'stewardReason', 'stewardQueuedWaitLabel'].every(name => drawerConversationNames.includes(name)),
   'F4d 抽屉 failNote 与看板同判据：稳定码 / wait.label / 人话文本三处都只经 steward-conversation.js（零本地弱化解包）');
 const composerCode = stripComments(read('js/steward-thread-composer.js')), sayCode = stripComments(read('js/thread-say.js'));
 const sayers = fs.readdirSync(path.join(PUBLIC, 'js')).filter(name => name.endsWith('.js') && /['"`]\/api\/chat\/(?:say|stream)['"`]/.test(stripComments(read('js/' + name))));
@@ -554,7 +554,7 @@ ok(openForFocus.includes("pendingAskFocus = wantFocus || emptiesAskBox ? id : ''
   && /deliverAskFocus\(\);\s*\}$/.test(functionBlock(drawerCode, 'columnShown').trim())
   && openForFocus.includes("const emptiesAskBox = !keep && sessionId === id && doc().activeElement === byId('stewardDrawerAskInput');")
   && /renderAsk\(\);\s*deliverAskFocus\(\);/.test(paintForFocus)
-  && /if \(!sessionId \|\| pendingAskFocus !== sessionId \|\| drawerReadQuality\.session\.state !== 'ok' \|\| drawerReadQuality\.pending\.state !== 'ok'\) return;\s*const active = doc\(\)\.activeElement;[\s\S]{0,240}?const idle = \[byId\('stewardDrawerTitle'\), byId\('stewardShell'\), doc\(\)\.body\]\.includes\(active\);\s*if \(!idle \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(deliverForFocus)
+  && /if \(!sessionId \|\| pendingAskFocus !== sessionId \|\| drawerReadQuality\.session\.state !== 'ok' \|\| drawerReadQuality\.pending\.state !== 'ok'\) return;\s*const active = doc\(\)\.activeElement;[\s\S]{0,240}?const idle = \[byId\('stewardDrawerTitle'\), byId\('stewardShell'\), doc\(\)\.body\]\.includes\(active\) \|\| composer\.resting\(\);\s*if \(!idle \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(deliverForFocus)
   && /function userIsTyping\(\)/.test(drawer)
   && /return active\.isContentEditable === true;/.test(drawer)
   && /const wantFocus = opts && opts\.focus === true \? true : \(opts && opts\.focus === false \? false : !userIsTyping\(\) && !focusInOtherDialog\(\)\);/.test(drawer),

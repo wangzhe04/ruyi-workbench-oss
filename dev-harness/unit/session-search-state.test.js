@@ -330,8 +330,8 @@ test('[D] 删掉的线程不算命中:两组都不列,总数减去它,「行还�
 
 test('[D] 命中的行按 id 补取一次:没回来的那条是删掉了;没取到(断网)不等于没有,隔一会儿再取', async () => {
   const { createHitRows, railSearchFilter } = await import(pathToFileURL(path.join(publicRoot, 'js/rail-search.js')).href), asked = [], answers = [];
-  let clock = 0, painted = 0, held = ['A'];
-  const rows = createHitRows({ held: () => new Set(held), now: () => clock, repaint: () => { painted += 1; },
+  let clock = 0, painted = 0, held = ['A'], timers = [];
+  const rows = createHitRows({ held: () => new Set(held), now: () => clock, later: run => timers.push(run), repaint: () => { painted += 1; },
     fetchRows: query => { asked.push(decodeURIComponent(query.split('=')[1])); return answers.shift(); } });
   const answer = ids => Promise.resolve({ ok: true, json: async () => ({ missions: ids.map(sessionId => ({ sessionId })) }) }), settle = () => new Promise(resolve => setImmediate(resolve));
   const paint = async () => { const filter = railSearchFilter('abc', { query: 'abc', results: hits(['A', 'B', 'C']), total: 3 }, [], rows.gone); rows.load(filter); await settle(); return [...filter.ids].join(); };
@@ -348,5 +348,6 @@ test('[D] 命中的行按 id 补取一次:没回来的那条是删掉了;没取�
   // 断网。
   held = []; rows.load(null); asked.length = 0; answers.push(Promise.reject(new Error('offline')), Promise.resolve({ ok: false }), answer(['A', 'B', 'C']));
   assert.equal(await paint(), 'A,B,C'); clock += 1000; assert.equal(await paint(), 'A,B,C', '没取到不等于没有'); assert.equal(asked.length, 1);
+  painted = 0; assert.equal(timers.length, 1); timers.shift()(); assert.equal(painted, 1, '没有别的事让左栏重画，也会再试');
   clock += 3000; await paint(); clock += 4000; await paint(); assert.equal(asked.length, 3); assert.equal(await paint(), 'A,B,C'); assert.equal(rows.rows().length, 3);
 });

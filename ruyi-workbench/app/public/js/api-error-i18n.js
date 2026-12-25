@@ -125,11 +125,11 @@ const CODE_COPY = new Set([
   'mcp.manifest_missing', 'mcp.manifest_invalid', 'mcp.id_reserved', 'mcp.named_twice', 'mcp.too_many', 'editor.file_deleted', 'editor.not_text', 'mcp.nothing_to_import', 'mcp.connector_off', 'overlay.zip_invalid',
   'overlay.unpack_failed', 'overlay.not_a_package', 'overlay.tool_failed', 'agent_workflow.invalid', 'agent_workflow.too_many_nodes', 'agent_workflow.text_too_long',
   // 3.3:以前只有服务端那句英文的(同一张表,和 13 的两条压缩路由)。
-  'compact.nothing_yet', 'compact.no_model', 'compact.other_engine', 'compact.failed', 'session.turn_gone', 'agent_run.not_found', 'agent_run.not_running',
+  'compact.nothing_yet', 'compact.no_model', 'compact.service_gone', 'compact.failed', 'session.turn_gone', 'agent_run.not_found', 'agent_run.not_running',
   'playbook.incomplete', 'skill.not_found', 'skill.not_yours', 'kimi.cli_missing', 'kimi.models_unreadable', 'kimi.no_session', 'claude.compact_native',
 ]);
 // 服务端 message 里带着「这一次具体为什么」的码（不是固定英文句）：文案后面附上原话。
-const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed', 'thread.not_started', 'overlay.tool_failed', 'overlay.unpack_failed', 'compact.failed']);
+export const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed', 'thread.not_started', 'overlay.tool_failed', 'overlay.unpack_failed', 'compact.failed']);
 const STABLE_CODE = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/;
 export function apiErrorCopyKey(code) {
   const value = typeof code === 'string' ? code : '';

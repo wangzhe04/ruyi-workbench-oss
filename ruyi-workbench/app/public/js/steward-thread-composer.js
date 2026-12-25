@@ -25,7 +25,7 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
   const own = new Map();
   let drafts = { draftOf: sid => own.get(sid) || '', write: (sid, text) => { own.set(sid, text); }, sending: () => {}, seen: () => {}, begun: () => 0, gone: (sid, text) => { if ((own.get(sid) || '').trim() === text) own.delete(sid); }, onChange: () => {} };
   let tray = null, prepare = async () => {}, filesGone = () => {}, explain = apiErrText;
-  let shown = '', touched = false, lastKey = 0, askBegun = 0, picking = '';   // what the box was last filled with, whether a key was pressed since and when; the thread a file dialog is open for
+  let shown = '', touched = false, rested = false, lastKey = 0, askBegun = 0, picking = '';   // what the box was last filled with, whether a key was pressed since and when; the thread a file dialog is open for
   const sending = new Set();           // threads with a sentence on its way
   const box = () => byId('stewardDrawerInput');
   // What this box itself writes is not read back into it: that would move the caret and eat a space at the start.
@@ -90,6 +90,7 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     const input = box();
     if (!input || !row || byId('stewardDrawerAttachBtn')) return;
     for (const field of [input, byId('stewardDrawerAskInput')]) for (const name of ['focus', 'input']) field?.addEventListener(name, () => { lastKey = Date.now(); });
+    for (const name of ['input', 'keydown', 'pointerdown', 'blur']) input.addEventListener(name, () => { rested = false; });
     byId('stewardDrawerAskInput')?.addEventListener('input', event => { askBegun = event.target.value.trim() ? askBegun || Date.now() : 0; });
     input.addEventListener('input', () => { touched = true; shown = input.value; keep(id(), input.value); });
     const pick = el('input'), button = el('button', 'steward-drawer-btn'), files = el('div', 'attachment-tray steward-attach-tray');
@@ -136,9 +137,11 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     const input = box();
     if (!input || input.disabled || input.value) return false;
     input.focus({ preventScroll: true }); lastKey = 0;
-    return document.activeElement === input;
+    return rested = document.activeElement === input;
   };
+  // The cursor only stands here since a card went away. Whoever opens another thread may take it.
+  const resting = () => rested && document.activeElement === box();
   // The thread was read: words that a reload left on their way are in it, or they come back into the box.
   const seen = (sid, answer) => drafts.seen(sid, answer);
-  return Object.freeze({ bind, connect, show, leave, seen, add, say, submit, addFiles, holds, writes, rest });
+  return Object.freeze({ bind, connect, show, leave, seen, add, say, submit, addFiles, holds, writes, rest, resting });
 }

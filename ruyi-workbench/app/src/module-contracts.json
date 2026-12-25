@@ -27092,6 +27092,20 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "SESSION_HEAD_READ_RETRIES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_HEAD_TRANSIENT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionBodyPaths",
           "kinds": [
             "call"

@@ -507,7 +507,7 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['no user turns to summarize', 'compact.nothing_yet'],
   ['no external compaction model selected', 'compact.no_model'],
   ['configured compaction provider is unavailable', 'compact.no_model'],
-  ['active engine is not an OpenAI-compatible provider', 'compact.other_engine'],
+  ['active engine is not an OpenAI-compatible provider', 'compact.service_gone'],
   ['target turn not found in this session', 'session.turn_gone'],
   ['agent run not found', 'agent_run.not_found'],
   ['工作流当前未运行', 'agent_run.not_running'],
@@ -110145,6 +110145,14 @@ function semanticRuntimeStatusNow(config) {
   catch { return { state: 'unavailable' }; }
 }
 
+// Why a compaction did not work is said by the model or its provider, in words that differ every time: one code for it, those words stay as the detail.
+// A fixed sentence has a code already (00-boot), and so has a refusal that is only a code.
+function compactAnswer(result) {
+  const why = result && result.ok === false && typeof result.error === 'string' ? result.error : '';
+  if (!why || LEGACY_API_ERROR_CODES.has(why) || /^[a-z_]+(?:\.[a-z0-9_]+)+$/.test(why)) return result;
+  return { ...result, error: { code: 'compact.failed', params: {}, message: why } };
+}
+
 // 118a-fix: 应用内手册阅读器的服务端事实源。
 // 反模式治理:118a 的完成页只给了一行相对路径 + 「复制路径」,等于把用户推到文件管理器里自己找手册。
 // 产品口径是「每件事都能在如意里做完」,所以手册改为应用内直接读:本端点只吐 markdown 原文,
@@ -110174,13 +110182,6 @@ function singleByteRange(header, total) {
   return { start, end };
 }
 // 手册体量在 30~60KB 量级;512KB 上限只是防止有人把巨型文件放进 docs/manuals 后一次性灌进浏览器。
-// Why a compaction did not work is said by the model or its provider, in words that differ every time: one code for it, those words stay as the detail.
-// A fixed sentence has a code already (00-boot), and so has a refusal that is only a code.
-function compactAnswer(result) {
-  const why = result && result.ok === false && typeof result.error === 'string' ? result.error : '';
-  if (!why || LEGACY_API_ERROR_CODES.has(why) || /^[a-z_]+(?:\.[a-z0-9_]+)+$/.test(why)) return result;
-  return { ...result, error: { code: 'compact.failed', params: {}, message: why } };
-}
 const HELP_DOC_MAX_BYTES = 512 * 1024;
 
 // 手册目录。发布件把 docs/ 放在 Ruyi.exe 同级(externalRoot),源码运行时是 <repo>/ruyi-workbench/docs。
@@ -115356,8 +115357,16 @@ async function missionCardForSearchHit(slice, overlayAt) {
   const cacheKey = slice.sourceStamp ? JSON.stringify([sid, String(slice.sourceStamp), slice.interventionRevision ?? null]) : '';
   let card = cacheKey ? missionSearchHitCardCache.get(cacheKey) : undefined;
   if (!card) {
-    let head = null;
-    try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; return null; }
+    // 文件正被替换的那一瞬读不到(见 02 readSessionHeadResilient)：多读几次。当成没有这条，左栏就会说一条还在的线程删了。
+    let text = null;
+    for (let attempt = 0; text === null; attempt++) {
+      try { text = await readSessionHeadText(sid); } catch (error) {
+        if (sessionHeadIsWorkDataError(error)) throw error;
+        if (!SESSION_HEAD_TRANSIENT.has(String((error && error.code) || '')) || attempt >= SESSION_HEAD_READ_RETRIES) return null;
+        await new Promise(resolve => setTimeout(resolve, 5 + attempt * 10));
+      }
+    }
+    const head = safeJsonParse(text, null);
     // 管家会话不是任务（与 06i threadVisible 同口径，纵深防御：不只认固定 id）。
     if (!head || String(head.id || '') !== sid || head.kind === 'steward') return null;
     const runs = await listAgentRuns(sid).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; return []; });
@@ -124545,7 +124554,7 @@ async function stewardImplSkillToggle(args, ctx, config) {
 function stewardPanelFailure(result) {
   const code = String((result && result.error) || 'invalid_request');
   const status = code === 'version_conflict' ? 409 : (code === 'not_found' ? 404 : 400);
-  return apiFailure(code, {}, String((result && result.message) || code), status);
+  return apiFailure(code, (result && result.params) || {}, String((result && result.message) || code), status);
 }
 
 async function handleStewardApiRoutes(req, res, pathname) {
@@ -124879,7 +124888,7 @@ async function stewardMemoryPanelEdit(body) {
   const text = stewardSanitizeText(body && body.text).trim();
   if (!text) return stewardFail('invalid_request', 'text is required');
   if (text.length > STEWARD_MEMORY_LIMITS.textChars) {
-    return stewardFail('invalid_request', `text must be at most ${STEWARD_MEMORY_LIMITS.textChars} characters`);
+    return stewardFail('text_too_long', `text must be at most ${STEWARD_MEMORY_LIMITS.textChars} characters`, { params: { max: STEWARD_MEMORY_LIMITS.textChars } });
   }
   const kind = body && body.kind ? String(body.kind) : '';
   if (kind && !STEWARD_MEMORY_KINDS.includes(kind)) {
@@ -129973,7 +129982,7 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
     const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
     if (await launched.registration) return {};
     const failed = await launched;
-    return stewardFail('thread.not_started', failed && failed.ran !== true && failed.error ? stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : 'the turn did not begin');
+    return stewardFail('thread.not_started', failed && failed.ran !== true && failed.error ? stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : '');   // no reason of its own: the page has a sentence for the code
   }
   // The page can go while this waits (closed, reloaded, stopped). It still has the words, so nothing is delivered any more.
   const gone = () => res.destroyed === true || res.socket?.destroyed === true;

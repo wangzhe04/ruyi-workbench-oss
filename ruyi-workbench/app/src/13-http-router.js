@@ -79,6 +79,14 @@ function semanticRuntimeStatusNow(config) {
   catch { return { state: 'unavailable' }; }
 }
 
+// Why a compaction did not work is said by the model or its provider, in words that differ every time: one code for it, those words stay as the detail.
+// A fixed sentence has a code already (00-boot), and so has a refusal that is only a code.
+function compactAnswer(result) {
+  const why = result && result.ok === false && typeof result.error === 'string' ? result.error : '';
+  if (!why || LEGACY_API_ERROR_CODES.has(why) || /^[a-z_]+(?:\.[a-z0-9_]+)+$/.test(why)) return result;
+  return { ...result, error: { code: 'compact.failed', params: {}, message: why } };
+}
+
 // 118a-fix: 应用内手册阅读器的服务端事实源。
 // 反模式治理:118a 的完成页只给了一行相对路径 + 「复制路径」,等于把用户推到文件管理器里自己找手册。
 // 产品口径是「每件事都能在如意里做完」,所以手册改为应用内直接读:本端点只吐 markdown 原文,
@@ -108,13 +116,6 @@ function singleByteRange(header, total) {
   return { start, end };
 }
 // 手册体量在 30~60KB 量级;512KB 上限只是防止有人把巨型文件放进 docs/manuals 后一次性灌进浏览器。
-// Why a compaction did not work is said by the model or its provider, in words that differ every time: one code for it, those words stay as the detail.
-// A fixed sentence has a code already (00-boot), and so has a refusal that is only a code.
-function compactAnswer(result) {
-  const why = result && result.ok === false && typeof result.error === 'string' ? result.error : '';
-  if (!why || LEGACY_API_ERROR_CODES.has(why) || /^[a-z_]+(?:\.[a-z0-9_]+)+$/.test(why)) return result;
-  return { ...result, error: { code: 'compact.failed', params: {}, message: why } };
-}
 const HELP_DOC_MAX_BYTES = 512 * 1024;
 
 // 手册目录。发布件把 docs/ 放在 Ruyi.exe 同级(externalRoot),源码运行时是 <repo>/ruyi-workbench/docs。

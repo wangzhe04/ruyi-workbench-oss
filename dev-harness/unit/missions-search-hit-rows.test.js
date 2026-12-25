@@ -66,6 +66,15 @@ async function missions(query = '', headers = {}) {
 }
 const idsOf = r => ((r.json && r.json.missions) || []).map(row => String(row.sessionId || ''));
 
+test('[E] 会话头正被替换的那一瞬读不到,不当成没有这条(左栏会说它删了)', async t => {
+  await missions('?limit=200');
+  const fsp = require('fs/promises'), readFile = fsp.readFile, head = path.join(root, 'sessions', oldId(4) + '.json'); let missed = 0;
+  t.after(() => { fsp.readFile = readFile; });
+  fsp.readFile = async (file, ...rest) => { if (path.resolve(String(file)) === head && missed < 2) { missed += 1; throw Object.assign(new Error('gone for a moment'), { code: 'ENOENT' }); } return readFile(file, ...rest); };
+  const picked = await missions('?sessionIds=' + oldId(4));
+  assert.equal(missed, 2, '真的有两次没读到'); assert.deepEqual(idsOf(picked), [oldId(4)]);
+});
+
 test('[U1] ?sessionIds= 对窗口外(无卡片)的命中会话按需现算行;不编行;不写回索引', async () => {
   const before = await missions('?limit=200');
   assert.equal(before.status, 200);

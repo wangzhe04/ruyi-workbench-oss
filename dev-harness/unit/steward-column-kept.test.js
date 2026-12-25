@@ -117,7 +117,7 @@ test('the buttons under "it asks you" stay the same ones while the question does
   world.hold = new Promise(done => { arrive = done; }); world.refuse = { status: 404, code: 'permission.not_pending', message: 'unknown or expired request' };
   buttons()[0].onpointerdown(); buttons()[0].click(); await tick(5); world.asking = []; await shell.drawer.openThread('sess_A'); await tick(20);
   arrive(); await tick(20); world.hold = world.refuse = null;
-  assert.equal(note(), ''); assert.match($('toastTray').textContent, /buttonNotSentElsewhere/); $('toastTray').replaceChildren(); await shell.drawer.openThread('sess_B'); await tick(20);
+  assert.equal(note(), ''); assert.match($('toastTray').textContent, /answerNotDelivered/); $('toastTray').replaceChildren(); await shell.drawer.openThread('sess_B'); await tick(20);
   // The card that has the focus goes away: to the next card, then to the message box. That is nobody writing: the column may still
   // go to another thread by itself. A box with an old draft does not take the focus, the title does. A focus elsewhere stays there.
   const card = async list => { world.asking = list; Object.assign(rows[1], list.length ? { asksYou: { kind: 'permission', toolName: 'powershell_run', tier: 'exec', text: 'run a command' } } : { asksYou: null, pending: {}, aggregateState: 'done' }); await look(); };
@@ -125,6 +125,21 @@ test('the buttons under "it asks you" stay the same ones while the question does
   await card([]); assert.equal(document.activeElement.id, 'stewardDrawerInput'); assert.equal(shell.drawer.staysPut(), false);
   await card([ask('perm_9', 'Get-Item c')]); assert.equal(document.activeElement.id, 'stewardDrawerInput');
   buttons().at(-1).focus(); $('stewardDrawerInput').value = 'an old draft'; await card([]); assert.equal(document.activeElement.id, 'stewardDrawerTitle'); $('stewardDrawerInput').value = '';
+  // Somebody writes an answer and the question goes: the cursor does not land in the message box, the rest of the answer would be sent as a message.
+  const question = id => ({ id, type: 'question', status: 'pending', sessionId: 'sess_B', requestedAt: new Date().toISOString(), questions: [{ id: 'q', question: 'A or B?', answerMode: 'text', allowOther: true, options: [] }] });
+  await card([question('q_1')]); const answer = $('stewardDrawerAskInput'); answer.focus(); answer.value = 'Take A, but'; await card([]);
+  assert.equal(document.activeElement.id, 'stewardDrawerTitle'); answer.value = '';
+  // The cursor that only rests in the message box does not keep the next thread from getting the focus; one key there, and somebody is writing.
+  await card([ask('perm_10', 'Get-Item d')]); buttons().at(-1).focus(); await card([]); assert.equal(document.activeElement.id, 'stewardDrawerInput');
+  await shell.drawer.openThread('sess_A'); await tick(20); assert.equal(document.activeElement.id, 'stewardDrawerTitle');
+  await shell.drawer.openThread('sess_B'); await tick(20); await card([ask('perm_11', 'Get-Item e')]); buttons().at(-1).focus(); await card([]);
+  $('stewardDrawerInput').dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true })); await shell.drawer.openThread('sess_A'); await tick(20); assert.equal(document.activeElement.id, 'stewardDrawerInput');
+  await shell.drawer.openThread('sess_B'); await tick(20);
+  // Refused after the next question is already there: said by itself, with the name of the thread, not under that question.
+  await card([ask('perm_12', 'Get-Item f')]); await new Promise(done => setTimeout(done, 650)); $('toastTray').replaceChildren();
+  world.hold = new Promise(done => { arrive = done; }); world.refuse = { status: 404, code: 'permission.not_pending', message: 'unknown or expired request' };
+  buttons()[0].onpointerdown(); buttons()[0].click(); await tick(5); await card([ask('perm_13', 'Get-Item g')]); arrive(); await tick(20); world.hold = world.refuse = null;
+  assert.equal(note(), ''); assert.match($('toastTray').textContent, /answerNotDelivered/); $('toastTray').replaceChildren();
   world.asking = []; Object.assign(rows[1], { aggregateState: 'done', pending: {}, asksYou: null }); await look();
   assert.equal(buttons().length, 0);
 });

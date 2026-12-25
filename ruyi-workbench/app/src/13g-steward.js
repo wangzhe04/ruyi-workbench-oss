@@ -34,7 +34,7 @@
 function stewardPanelFailure(result) {
   const code = String((result && result.error) || 'invalid_request');
   const status = code === 'version_conflict' ? 409 : (code === 'not_found' ? 404 : 400);
-  return apiFailure(code, {}, String((result && result.message) || code), status);
+  return apiFailure(code, (result && result.params) || {}, String((result && result.message) || code), status);
 }
 
 async function handleStewardApiRoutes(req, res, pathname) {
@@ -368,7 +368,7 @@ async function stewardMemoryPanelEdit(body) {
   const text = stewardSanitizeText(body && body.text).trim();
   if (!text) return stewardFail('invalid_request', 'text is required');
   if (text.length > STEWARD_MEMORY_LIMITS.textChars) {
-    return stewardFail('invalid_request', `text must be at most ${STEWARD_MEMORY_LIMITS.textChars} characters`);
+    return stewardFail('text_too_long', `text must be at most ${STEWARD_MEMORY_LIMITS.textChars} characters`, { params: { max: STEWARD_MEMORY_LIMITS.textChars } });
   }
   const kind = body && body.kind ? String(body.kind) : '';
   if (kind && !STEWARD_MEMORY_KINDS.includes(kind)) {

@@ -649,7 +649,7 @@ try {
     };
     return true;
   })()`);
-  const narrowSearch = async word => {
+  const narrowSearch = async (word, attempts = 200) => {
     await cdp.evaluate(`(() => { document.querySelectorAll('#toastTray .toast').forEach(node => node.remove());
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); return true; })()`);
     await waitForEval(cdp, "document.getElementById('paletteModal').classList.contains('hidden') ? null : 1");
@@ -663,7 +663,7 @@ try {
       });
       const guesses = dots('searchRelated'), toast = document.querySelector('#toastTray .toast.has-action span');
       return guesses.length && toast ? { words: dots('searchWords'), guesses, toast: toast.textContent, high: [...document.querySelectorAll('#railList .rail-group')].reduce((sum, node) => sum + Math.round(node.getBoundingClientRect().height), 0) } : null;
-    })()`, 200);
+    })()`, attempts);
   };
   const narrowMixed = await narrowSearch('框架');
   const mixedText = (await snap()).railVisibleText;
@@ -681,6 +681,17 @@ try {
   const guessText = (await snap()).railVisibleText;
   ok(narrowGuess && narrowGuess.words.length === 0 && narrowGuess.guesses.length === 1 && !narrowGuess.guesses[0].filled && guessText.length === 0 && narrowGuess.high < 60,
     `D12 900 搜索：一条都不含这些词时只剩那颗空心点，没有竖着折的说明（两组共高 ${narrowGuess && narrowGuess.high}px，残留 ${guessText.length} 处）`);
+  // 两组都没有：窄左栏里没有地方写「没有线程包含这些词」，由提示来说，只说一次。
+  await cdp.evaluate(`(() => { const real = window.fetch; window.fetch = async (...args) => {
+    if (!String(args[0]).includes('/api/sessions/search?') || !/什么都没有/.test(decodeURIComponent(String(args[0])))) return real(...args);
+    const related = String(args[0]).includes('part=related');
+    return new Response(JSON.stringify({ ok: true, query: '什么都没有', results: [], total: 0, ...(related ? { state: 'ready', count: { sessions: 9, prepared: 9 } } : { coverage: { phase: 'idle', complete: true, sessions: 9, indexedSessions: 9, pendingSessions: 0 } }) }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }; return true; })()`);
+  await narrowSearch('什么都没有', 25);
+  const toldNothing = await waitForEval(cdp, "[...document.querySelectorAll('#toastTray .toast.has-action span')].map(node => node.textContent).find(text => text === '没有线程包含这些词。')", 200);
+  await sleep(600);
+  const saidOnce = await cdp.evaluate("[...document.querySelectorAll('#toastTray .toast.has-action span')].filter(node => node.textContent === '没有线程包含这些词。').length");
+  ok(Boolean(toldNothing) && saidOnce === 1, `D14 900 搜索：一条都没找到时说出来，只说一次（实测「${toldNothing}」×${saidOnce}）`);
   await cdp.evaluate(`(() => { document.querySelector('#toastTray .toast.has-action button').click(); window.fetch = window.__realFetch; return true; })()`);
   ok(Boolean(await waitForEval(cdp, `document.querySelectorAll('#railList .steward-board-thread').length === ${at900.rows} ? 1 : null`, 200)), 'D13 900 搜索：按「全部显示」，左栏回到原来那几条');
   await cdp.evaluate(`(document.getElementById('appSideToggleBtn') || { click() {} }).click(), true`);

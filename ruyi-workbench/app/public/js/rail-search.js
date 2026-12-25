@@ -25,7 +25,7 @@ export function railSearchFilter(typed, snapshot, rows, gone = () => undefined) 
 // 它从此不算命中，不然标题上的数一直多一条，全删光了还说「行还没取来」。
 //   fetchRows(query)  GET /api/missions 的那一发    held()  左栏手上的行的 id    repaint()  重画左栏
 const RECHECK_MS = 10000, RETRY_MS = 3000, HIT_ROWS_MOST = 60;
-export function createHitRows({ fetchRows, held, repaint, now = () => Date.now() }) {
+export function createHitRows({ fetchRows, held, repaint, now = () => Date.now(), later = (run, ms) => setTimeout(run, ms) }) {
   const deleted = new Set(), absent = new Set(), idOf = row => String((row && row.sessionId) || '');
   let rows = [], query = '', asked = '', seq = 0, at = 0, busy = false, wait = Infinity;   // wait：隔多久可以把同一组再取一次
   const clear = () => { rows = []; query = asked = ''; seq += 1; busy = false; wait = Infinity; };
@@ -56,7 +56,7 @@ export function createHitRows({ fetchRows, held, repaint, now = () => Date.now()
         for (const id of missing) if (!came.has(id)) absent.add(id);
         asked = missing.filter(id => came.has(id)).join(',');
         repaint();
-      }).catch(() => { if (mine === seq && busy) { busy = false; wait = RETRY_MS; } });   // 没取到不等于没有：过一会儿重画时再取
+      }).catch(() => { if (mine === seq && busy) { busy = false; wait = RETRY_MS; later(() => { if (mine === seq) repaint(); }, RETRY_MS + 100); } });   // 没取到不等于没有：过一会儿重画，那时再取
     },
   };
 }
@@ -85,8 +85,9 @@ export function nameGuess(t, row) {
   button.setAttribute('aria-label', head.title);
 }
 
-// pieces：{ el, t, unit(group, hit), section(key, count, open), isOpen(key), reconcile(parent, nodes), repaint() }，都由 steward-board.js 给。
-export function createRailSearch({ el, t, unit, section, isOpen, reconcile, repaint }) {
+// pieces：{ el, t, unit(group, hit), section(key, count, open), isOpen(key), reconcile(parent, nodes), repaint(), narrow() }，都由 steward-board.js 给。
+// narrow()：左栏只剩一列点（≤980）。「再看几条」摆不下，猜的那几条就全画出来。
+export function createRailSearch({ el, t, unit, section, isOpen, reconcile, repaint, narrow = () => false }) {
   let more = '';   // 点过「再看几条」的那个查询词
 
   // 一句话，内容变了才改字：组里的行不跟着重建。
@@ -100,14 +101,15 @@ export function createRailSearch({ el, t, unit, section, isOpen, reconcile, repa
 
   // groupOf(sessionId)：那条线程自成一件的组；手上还没有它的行就回 null（按 id 补取的在路上）。
   function paint(host, filter, groupOf) {
-    const units = new Map(), sections = new Map(), asked = Boolean(filter.state.related), expanded = more === filter.query;
+    const units = new Map(), sections = new Map(), asked = Boolean(filter.state.related), expanded = more === filter.query || narrow();
+    let drawn = 0;
     const put = (key, hits, count, note, tail) => {
       const entry = section(key, count, isOpen(key)), nodes = [];
       for (const hit of hits) {
         const group = groupOf(String(hit.id));
         if (!group) continue;
         const [unitKey, made] = unit(group, { ...hit, group: key === 'searchWords' ? 'words' : 'related' });
-        units.set(unitKey, made); nodes.push(...made.nodes);
+        units.set(unitKey, made); nodes.push(...made.nodes); drawn += 1;
       }
       reconcile(entry.tasks, nodes);
       reconcile(entry.section, [entry.head, line(entry, 'note', note(nodes.length)), entry.tasks, tail ? tail(entry, nodes.length) : null].filter(Boolean));
@@ -127,7 +129,9 @@ export function createRailSearch({ el, t, unit, section, isOpen, reconcile, repa
       });
     }
     reconcile(host, [...sections.values()].map(entry => entry.section));
-    return { units, sections, count: total };
+    // 两组都搜完了、一条也没有：窄左栏里没有地方写这一句，由外面说（steward-board.js）。
+    const state = filter.state, notice = wordsNotice(state), settled = notice.key !== 'session.searchWordsLooking' && !state.loading && !state.continuing && !state.next && !['asking', 'loading'].includes(state.related?.state);
+    return { units, sections, count: total, nothing: !drawn && !words.length && settled ? say(notice) : '' };
   }
   return { paint };
 }

@@ -31,7 +31,7 @@ import { missionStateIcon, icon } from './icons.js';
 // 33 号文 §4「抽屉 failNote 对齐看板」：错误信封的三处判据（稳定码 / wait.label / 人话文本）同样
 // 只留 conversation 那一份，抽屉不再自写弱化版 —— 同一条理由，同一行加三个名字。
 import { stewardThreadHueFor, stewardThreadStateKey, stewardAgoLabel, stewardDeliverableText, lastTurnFailure,
-  stewardActErrorKey, stewardErrorCode, stewardErrorText, stewardPlainReason, stewardQueuedWaitLabel, stewardReason, stewardStopReceiptOf, stewardStopReceiptText } from './steward-conversation.js';
+  stewardActErrorKey, stewardErrorCode, stewardQueuedWaitLabel, stewardReason, stewardStopReceiptOf, stewardStopReceiptText } from './steward-conversation.js';
 // 32 号文 §4（M2-b）：暂停／继续的判据（含 pausableRunOf）搬到叶子 js/run-state.js，2.0 的 run 卡
 // 与 3.0 的看板行同一份。本文件原来那一处 export function pausableRunOf 就地改成 re-export ——
 // 看板/抽屉的既有 import 面（`{ stewardThreadRunAction, stewardThreadStop }` + pausableRunOf）
@@ -594,7 +594,7 @@ export function createStewardDrawer({
   }
   // 33 号文 §4「抽屉 failNote 对齐看板」：判据与看板那一条（steward-board.js 的 117n-M1② 版本）
   // 逐条同 —— 稳定码先经 stewardErrorCode 查 steward.queued，取 wait.label 说「在等什么」（与看板
-  // 行、服务端一处算出的 label 逐字同源）；其余情形一律经 stewardErrorText 取值，绝不 String(error)
+  // 行、服务端一处算出的 label 逐字同源）；其余情形一律经 stewardReason 取值（先按码），绝不 String(error)
   // 直落（结构化信封会被拍扁成 "[object Object]"）—— 对齐之前这里正是那个弱化版。
   // apiErrorInfo 仍在：api() 抛的 Error 把整个 JSON 信封放在 message 里，先解成信封形状，
   // 随后三处判据读到的字段与看板逐个等价。
@@ -615,10 +615,9 @@ export function createStewardDrawer({
       return;
     }
     // 对线程说的话没有递进去（13br）：每个码有自己的一句，说清它在等什么；开不了跑的那个再带上原因。
-    const why = /^(?:thread|steer)\.|^question\.value_invalid$/.test(code) && apiErrorSentence({ code, params: info && info.params }, t);
-    if (why) { note([why, code === 'thread.not_started' ? stewardPlainReason(stewardErrorText(info), t) : ''].filter(Boolean).join(' '), ask); return; }
+    if (/^(?:thread|steer)\.|^question\.value_invalid$/.test(code) && apiErrorSentence({ code }, t)) { note(stewardReason(info, t), ask); return; }
     // 别处已经答过、或者它不再等了：这一句说的就是那张卡为什么不见了。
-    const settled = code === 'permission.not_pending' || stewardActErrorKey(code) === 'stewardShell.chat.errHandled';
+    const settled = code === 'permission.not_pending' || ['stewardShell.chat.errHandled', 'stewardShell.chat.errNotWaiting'].includes(stewardActErrorKey(code.replace(/^intervention\./, '')));
     note(t('stewardShell.drawer.failed', { error: stewardReason(info, t) }), ask, settled);
   }
 
@@ -1300,9 +1299,9 @@ export function createStewardDrawer({
               content: text,
             }),
           });
-          if (!answered || answered.ok !== true) { answerFailed((answered && answered.error) || 'answer_failed', asked, id, name); return; }
+          if (!answered || answered.ok !== true) { answerFailed((answered && answered.error) || 'answer_failed', asked, id, name, true); return; }
           if (id === sessionId) note(t('stewardShell.drawer.answered'), asked, true);
-        } catch (error) { answerFailed(error, asked, id, name); return; }
+        } catch (error) { answerFailed(error, asked, id, name, true); return; }
       } else if (!(await composer.say(text))) return;
       clearSentDraft(id, text);
     } finally { askSending = false; }
@@ -1645,7 +1644,7 @@ export function createStewardDrawer({
     if (!sessionId || pendingAskFocus !== sessionId || drawerReadQuality.session.state !== 'ok' || drawerReadQuality.pending.state !== 'ok') return;
     const active = doc().activeElement;
     // The frame takes the focus when the view changes (shell-mode focusAnchors); nobody is typing in it.
-    const idle = [byId('stewardDrawerTitle'), byId('stewardShell'), doc().body].includes(active);
+    const idle = [byId('stewardDrawerTitle'), byId('stewardShell'), doc().body].includes(active) || composer.resting();
     if (!idle || focusAsk()) pendingAskFocus = '';
   }
 
@@ -1662,16 +1661,17 @@ export function createStewardDrawer({
 
   // 按过的那枚按钮跟着它的卡片一起走了：焦点不掉回页面开头。下一道题来了就到那张卡上（读屏先念出问的是什么，按一下 Tab 是第一枚按钮），
   // 没有就到这一栏说话的框里（框里搁着一份旧草稿时到标题上，见 composer.rest）。人已经在别处就不动。
+  // 正在回答框里写、那道题没了：到标题上。光标要是落进说话的框，后半句回答就成了发给线程的一句话。
   const cardHeld = () => { const active = doc().activeElement; return Boolean(active) && ['stewardDrawerAsk', 'stewardDrawerQuickReplies', 'stewardDrawerFailure'].some(id => byId(id)?.contains(active)); };
-  function keepPlace() {
+  function keepPlace(from) {
     const active = doc().activeElement, ask = byId('stewardDrawerAsk');
-    if (!isOpen() || active && active !== doc().body && active.isConnected && !active.closest('[hidden]')) return;
+    if (loading || !isOpen() || active && active !== doc().body && active.isConnected && !active.closest('[hidden]')) return;
     if (ask && !ask.hidden) { ask.tabIndex = -1; ask.focus({ preventScroll: true }); try { ask.scrollIntoView?.({ block: 'nearest' }); } catch { /* 老浏览器不支持 options 形参 */ } }
-    else if (!composer.rest()) { const title = byId('stewardDrawerTitle'); if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); } }
+    else if (from === byId('stewardDrawerAskInput') || !composer.rest()) { const title = byId('stewardDrawerTitle'); if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); } }
     keepShellUnscrolled();
   }
   function renderAll() {
-    const held = cardHeld();
+    const held = cardHeld() ? doc().activeElement : null;
     renderHealth();
     renderChips();
     renderHead();
@@ -1688,15 +1688,18 @@ export function createStewardDrawer({
     renderAcceptance();
     renderFoot(sections);   // W4b：「停止」的显隐要读它算好的 queued，不在 renderFoot 里再判一遍排队
     pages.sync(); memory.sync();
-    if (held) keepPlace();
+    if (held) keepPlace(held);
   }
 
   // ── 直连发话（§8.13「不经管家」）：steward-thread-composer.js。话往哪儿走由服务端一处定（13br），本栏与工作台同一个入口。
   const composer = createThreadComposer({ byId, id: () => sessionId, title: () => displayTitle, note, fail: failNote, after: refreshOnce });
 
-  // 等回音的时候换了线程：没成的那一句也不落到别的线程底下，单独说清是给哪一条的。
-  function answerFailed(error, ask, id, title) {
-    if (id === sessionId) failNote(error, ask); else toast(t('chat.buttonNotSentElsewhere', { title, reason: stewardReason(error, t) }), 'err');
+  // 没成的那一句只写在它那道题底下。等回音的时候换了线程、或者这里已经是下一道题了，就单独说清是给哪一条的。
+  // typed：是在回答框里写的（写的话还在那条线程的框里）。
+  function answerFailed(error, ask, id, title, typed = false) {
+    const now = String(pendingForThread?.id || '');
+    if (id === sessionId && (!ask || !now || now === String(ask))) { failNote(error, ask); return; }
+    toast(t(typed ? 'stewardShell.drawer.typedNotDelivered' : 'stewardShell.drawer.answerNotDelivered', { title, reason: stewardReason(error, t) }), 'err');
   }
   async function runQuickReply(reply) {
     const id = sessionId, name = displayTitle, failed = error => answerFailed(error, reply.interventionId, id, name), answered = () => { if (id === sessionId) note(t('stewardShell.drawer.answered'), reply.interventionId, true); };   // 等回音的时候换了线程：那一句不落到别的线程底下
@@ -2122,7 +2125,7 @@ export function createStewardDrawer({
   function userIsTyping() {
     const document_ = doc();
     const active = document_ && document_.activeElement;
-    if (!active) return false;
+    if (!active || composer.resting()) return false;   // 光标是卡片走了以后搁在那儿的，没有人在写
     const tag = String(active.tagName || '').toLowerCase();
     if (tag === 'textarea' || tag === 'input') return true;
     return active.isContentEditable === true;

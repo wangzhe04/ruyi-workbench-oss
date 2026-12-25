@@ -1,6 +1,6 @@
 'use strict';
 
-import { dropHiddenSearch, railIsNarrow } from './util.js';
+import { dropHiddenSearch, railIsNarrow, toast } from './util.js';
 import './mission-state.js';
 import { apiRaw } from './net.js';
 import { getLocale } from './i18n.js';
@@ -1488,7 +1488,7 @@ export function createStewardBoard({
     railRenderedSelected = railSelectedId();
     const focusSnap = railFocusSnapshot(host);
     const filter = railFilter();
-    if (!filter) railSearch = null; else if (railSearch?.query !== filter.query) railSearch = { query: filter.query, shut: new Set() };
+    if (!filter) { railSearch = null; toldNothing = ''; } else if (railSearch?.query !== filter.query) railSearch = { query: filter.query, shut: new Set() };
     hitRows.load(filter);
     const stamp = railLocaleStamp();
     if (stamp !== railStamp) { railStamp = stamp; railUnits = new Map(); railSections = new Map(); }
@@ -1546,7 +1546,8 @@ export function createStewardBoard({
     for (const [unitKey, unit] of units) for (const sessionId of unit.chips.keys()) railUnitBySession.set(sessionId, unitKey);
   }
   // 正在搜索：两组（rail-search.js），一条线程一行。
-  const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail() });
+  const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail(), narrow: railIsNarrow });
+  let toldNothing = '';   // 这个查询词已经说过「没有」
   function renderRailSearch(host, filter, railCount, focusSnap) {
     const bySession = new Map();
     for (const group of groupRows({ withSearchExtras: true })) for (const row of group.rows) {
@@ -1557,6 +1558,7 @@ export function createStewardBoard({
     const painted = railSearchView.paint(host, filter, id => bySession.get(id) || null);
     if (railCount) railCount.textContent = painted.count ? String(painted.count) : '';
     keepRail(host, focusSnap, painted.units, painted.sections);
+    if (painted.nothing && railIsNarrow() && toldNothing !== filter.query) { toldNothing = filter.query; toast(painted.nothing, '', { label: t('palette.searchShowAll'), onClick: dropHiddenSearch }); }
     return painted.count;
   }
 
