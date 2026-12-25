@@ -106,6 +106,16 @@ test('the page can say why a request was refused, in both languages, and locks t
   assert.ok(isMaintenanceFailureCode(code), `the message box does not know "${code}" and stays open`);
 });
 
+test('during a pause the page can ask whether new work is taken in, and that neither counts as work nor holds the pause up', async () => {
+  const ask = async (options = {}) => call('GET', '/api/data-backup/status?brief=1', undefined, options), open = { phase: 'open', accepting: true }; assert.deepEqual((await ask()).value, { ok: true, maintenance: open, job: null, restart: null });
+  await paused(async ({ quiet }) => {
+    const admitted = count(); assert.deepEqual((await ask()).value.maintenance, { phase: 'waiting', accepting: false }); await quiet(); assert.deepEqual((await ask()).value, { ok: true, maintenance: { phase: 'idle', accepting: false }, job: null, restart: null });
+    const whole = await call('GET', '/api/data-backup/status'); assert.equal(whole.status, 200, whole.raw); assert.deepEqual(whole.value.maintenance, { phase: 'idle', accepting: false }); assert.ok(whole.value.place.start, 'the settings page needs the rest as well');
+    assert.equal((await ask({ token: 'guessed' })).status, 403); assert.equal(count(), admitted, 'asking counts as work');
+  });
+  assert.deepEqual((await ask()).value.maintenance, open);
+});
+
 test('a page without the token is turned away as always, also during a pause, and is never counted as work', async () => {
   const question = askToWrite(await runningTurn('Fremd')), stranger = { token: 'guessed', headers: { origin: 'http://127.0.0.1:' + app.RUNTIME.port } };
   const knock = async () => {
@@ -159,13 +169,14 @@ test('open questions can still be answered during a pause; otherwise the work it
 });
 
 test('the stop buttons of running work and the proposals of a running team work during a pause', async () => {
-  const { id, owner } = await runningTurn('Läuft'), proposal = name => ({ id: name, status: 'proposed', task: 'mehr', proposedBy: 'a' }), one = team('run_eins', id, [proposal('pool-1'), proposal('pool-2')]), two = team('run_zwei', id);
+  const { id, owner } = await runningTurn('Läuft'), proposal = name => ({ id: name, status: 'proposed', task: 'mehr', proposedBy: 'a' }), one = team('run_eins', id, ['pool-1', 'pool-2', 'pool-3', 'pool-4'].map(proposal)), two = team('run_zwei', id);
   for (const { id: name } of one.run.taskPool) app.registerIntervention(id, 'pool', name, { runId: 'run_eins', task: 'mehr' });
   app.shellSessions.set('shell_eins', { sessionId: id, running: true, mode: 'background', child: null, buf: '', baseOffset: 0, startedAt: Date.now(), lastUsedAt: Date.now() });
   await paused(async () => {
     const pass = async (route, body) => { const answer = await call('POST', route, body); assert.equal(answer.status, 200, route + ' ' + JSON.stringify(body) + ' did not get through: ' + answer.raw); };
     await pass('/api/agent-runs/run_eins', { sessionId: id, action: 'pool_reject', poolId: 'pool-1' }); await pass(`/api/missions/${id}/interventions/pool-2/decision`, { action: 'reject', expectedVersion: 0, idempotencyKey: 'k2' });
-    assert.deepEqual(one.run.taskPool.map(row => row.status), ['rejected', 'rejected']);
+    await pass('/api/agent-runs/run_eins', { sessionId: id, action: 'pool_approve', poolId: 'pool-3' }); await pass(`/api/missions/${id}/interventions/pool-4/decision`, { action: 'approve', expectedVersion: 0, idempotencyKey: 'k3' });
+    assert.deepEqual(one.run.taskPool.map(row => row.status), ['rejected', 'rejected', 'materialized', 'materialized']); assert.equal(one.run.nodes.length, 2, 'the team got the work that was agreed to');
     await pass('/api/agent-runs/run_eins', { sessionId: id, action: 'stop' }); assert.equal(one.ctrl.signal.aborted, true, 'the team goes on');
     await pass(`/api/sessions/${id}/background/stop`, { id: 'run:run_zwei' }); assert.equal(two.stopRequested, true, 'the team in the background goes on');
     await pass(`/api/sessions/${id}/background/stop`, { id: 'shell:shell_eins' }); assert.equal(app.shellSessions.has('shell_eins'), false, 'the command goes on');
@@ -196,7 +207,7 @@ test('a damaged or far too large answer is refused as such, the question stays o
   await paused(async () => {
     const send = bytes => call('POST', '/api/permission/decision', Buffer.from(bytes));
     for (const [what, bytes, status = 400] of [['half an answer', good.slice(0, -1)], ['a list', `[${good}]`], ['null', 'null'], ['not UTF-8', Buffer.concat([Buffer.from(good.slice(0, -1) + ',"note":"'), Buffer.from([0xff]), Buffer.from('"}')])], ['one byte too much', good.padEnd(LIMIT + 1), 413]]) {
-      const answer = await send(bytes); assert.equal(answer.status, status, what + ' is taken: ' + answer.raw); assert.equal(question.decided(), false, what + ' decided the question');
+      const answer = await send(bytes); assert.deepEqual([answer.status, answer.code], [status, status === 413 ? 'api.body_too_large' : 'api.body_invalid'], what + ' is taken: ' + answer.raw); assert.equal(question.decided(), false, what + ' decided the question');
     }
     const right = await send(good.padEnd(LIMIT)); assert.equal(right.status, 200, right.raw); assert.equal((await question.answer).behavior, 'allow');
   });

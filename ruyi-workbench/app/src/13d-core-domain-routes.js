@@ -1,6 +1,6 @@
 // ── 113b: 会话内容搜索 ──────────────────────────────────────────────────────────────────
 // 3.1 精简:旧的派生索引 _search-index-v1.json(头尾分段读正文、每会话 8K 单元、读写缓存与增量刷新)自全文索引
-// (13ap/13as)接管后零生产调用,整段删除。旧文件名仍由 01x 迁移编解码认得 —— 存量文件在开/关加密的迁移里照常处理;
+// (13ap/13as)接管后零生产调用,整段删除。存量文件留在原处,没有人再读;
 // 本版不再写它、也不再读它。这里只留两样仍在用的:查询最短长度,与全文索引共用的「噪声行」判据。
 const SESSION_SEARCH_MIN_QUERY = 2;
 
@@ -686,7 +686,7 @@ async function buildMissionCard(head, runs, opts = {}) {
       result: (mm.result && typeof mm.result === 'object') ? { status: mm.result.status || '', finishedAt: mm.result.finishedAt || '' } : null,
     },
     pending: await missionPendingCounts(head.id, runs, opts.interventions),
-    runCount: (runs || []).length,
+    runCount: (runs || []).length + (runs?.sealed?.length || 0),   // 读不出的密文运行也算跑过
     lastRun: lastRun ? missionRunDigest(lastRun, !opts.persistent) : null,
     // Latest persisted run plus every live run: a healthy newer run cannot hide an older live fault.
     healthRuns: missionHealthRuns(head.id, runs, !opts.persistent),
@@ -1865,7 +1865,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}) } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
@@ -2045,6 +2045,8 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     if (result.body.reason === 'choose_on_card') return send(res, apiFailure('thread.choose_on_card', {}, result.body.error.message, 409));
     if (result.body.reason === 'value_protected') return send(res, apiFailure('question.value_protected', result.body.error.params, result.body.error.message, 409));   // 窗口再问一次:照原样发吗
     if (result.body.reason === 'value_invalid') return send(res, apiFailure('question.value_invalid', result.body.error.params, result.body.error.message, 409));   // 题目接着等,改好再答
+    // 另一扇窗口、管家或到点先了结了它:照实说已经结束。修前说成「没送达,请重试」,而重试只会再碰一次。
+    if (['already_terminal', 'expired', 'not_pending', 'not_found'].includes(result.body.reason)) return send(res, apiFailure('question.not_pending', {}, 'question is no longer pending', 409));
     if (result.status !== 200) return send(res, apiFailure('question.delivery_failed', {}, 'answer could not be delivered; the question is still pending', 409));
     return send(res, json({ ok: true, delivered: true, questionId }));
   }

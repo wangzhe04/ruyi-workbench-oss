@@ -1,11 +1,11 @@
 'use strict';
 // Who switched the encryption of 3.1 off has plain data in .work-data/generations/<id>; a short list beside it names the
 // folder that counts, and older data still lies around it. Whoever passes over that list shows the user old chats. The
-// real program on such a folder, made by hand: it shows the present chats, lets no second Ruyi in, stops before it writes
-// anything when the list cannot be followed, and moves everything to the usual place.
+// real program on such a folder, made by hand: it shows the present chats, lets no second Ruyi in and moves everything to
+// the usual place. What it does when the list cannot be followed is in encrypted-data-stop.e2e.js.
 require('./lib/self-isolate-home');
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), cp = require('node:child_process');
-const { createRunner } = require('./lib/harness'), { home, serve, job, SERVER } = require('./lib/data-backup-server'), { releaseEnvironment } = require('./lib/release-checks'), { getFreePort } = require('./free-port');
+const { createRunner } = require('./lib/harness'), { home, serve, job, SERVER } = require('./lib/data-backup-server'), { releaseEnvironment } = require('./lib/release-checks'), { getFreePort } = require('./free-port'), Seal = require('./lib/sealed-data-maker');
 const t = createRunner('DATA GENERATION START'), { ok } = t, ID = 'c3'.repeat(24), CHAT = 'mein echtes Gespräch', OLD = 'ein altes Gespräch';
 // Exactly these five fields, as every 3.1 version wrote them.
 const LIST = JSON.stringify({ schema: 1, generation: 2, id: ID, mode: 'plain', activeRoot: 'generations/' + ID }) + '\n';
@@ -44,6 +44,12 @@ const refusal = async place => {
 
     const second = await refusal(place); ok(second.code === 1 && /正在使用|already/.test(second.said) && ![place.usual, place.active].some(root => fs.existsSync(path.join(root, 'last-start-error.json'))) && (await titles(rt)).length === 2, 'B1 a second start on this data is refused and ends, and the first one works on: ' + second.code + ' ' + second.said.slice(0, 300));
 
+    // 3.1 ended in the middle of leaving the encryption, or somebody copied the folder to another disk: the earlier versions of
+    // skills cannot be opened then. Nothing else is wrong, so the chats must be there, and what was left is not touched.
+    const half = make(), rest = ['maintenance-v1.json', path.join('skill-backups', 'catalog-v1.sealed')].map(name => path.join(half.usual, '.work-data', name)); for (const file of rest) put(file, '{"schema":1,"half":true}'); put(path.join(half.active, 'work-data-key-v1.json'), '{"instanceId":""}'); put(path.join(half.active, 'config.json'), JSON.stringify({ ...JSON.parse(conf('neu')), workDataEncryptionV1: true }));
+    const still = await up(half); ok((await titles(still)).join() === CHAT && (await still.call('POST', '/api/sessions', { title: 'danach' })).status === 200 && rest.every(file => fs.readFileSync(file, 'utf8') === '{"schema":1,"half":true}'), 'B2 an unfinished job of 3.1 and damaged earlier versions of skills do not keep the program from starting: ' + still.output().split('\n').filter(line => /earlier versions/.test(line))); await still.stop();
+    const fresh = fs.readdirSync(path.join(half.active, 'sessions')).filter(name => /^sess_.*\.json$/.test(name) && name !== 'sess_neu.json').map(name => fs.readFileSync(path.join(half.active, 'sessions', name), 'utf8')); ok(fresh.length === 1 && /"danach"/.test(fresh[0]), 'B3 and the switch that was left on seals nothing: ' + String(fresh[0]).slice(0, 80));
+
     // What the settings page goes by (data-backup-settings.js, needHome): "Move back", or with the key file "Turn into normal data".
     let where = await page(rt); ok(where.active === place.active && where.mode === 'plain' && !where.atHome && !where.leftovers && !where.unfinished && where.obstacle === null, 'C1 the page offers to move the data back: ' + JSON.stringify(where)); await rt.stop();
     // 3.1 left its key file behind. This one holds no key.
@@ -52,14 +58,17 @@ const refusal = async place => {
     rt = await up(place); where = await page(rt); ok(rt.data === place.usual && (await titles(rt)).join() === 'danach,' + CHAT && settings(place.usual).agentAutoWake === false && fs.existsSync(path.join(place.usual + '-components', 'neu.wav')) && where.atHome && !where.leftovers, 'D1 after that the present chats, settings and works are in the usual place, and nothing is offered any more: ' + rt.data + ' ' + await titles(rt) + ' ' + JSON.stringify(where));
     const aside = path.join(place.user, fs.readdirSync(place.user).find(name => /^\.ruyi-workbench-old-[\d-]+$/.test(name)) || 'none'); ok([path.join('sessions', 'sess_alt.json'), path.relative(place.usual, path.join(place.active, 'sessions', 'sess_neu.json'))].every(name => fs.existsSync(path.join(aside, name))), 'D2 the former folder is kept beside it, older chats included: ' + path.basename(aside)); await rt.stop();
 
-    // Slice 3 of 3.3 brings the stop page: the program then shows it instead of ending, and E1 and E2 move to
-    // encrypted-data-stop.e2e.js.
-    for (const [what, spoil] of [['a half written list', broken => fs.writeFileSync(broken.list, LIST.slice(0, 60))], ['a list whose folder is gone', broken => fs.renameSync(broken.active, path.join(broken.user, 'weg'))]]) {
-      // Temp and AppData belong to the system; the helper that starts the program makes them.
-      const broken = make(), look = () => census(broken.user, ['Temp', 'AppData']); spoil(broken); const before = look(), { code, said } = await refusal(broken), written = changes(before, look());
-      ok(code === 1 && /\bwork_data_(?:manifest|root)\.[a-z_]+/.test(said) && !written.length, `E1 ${what}: the start refuses because of the list and ends before anything is written: ${code} ${written} ${said.slice(0, 300)}`);
-      if (what === 'a half written list') ok(said.includes(broken.usual) && /没有改动/.test(said) && /did not change|nothing was changed/i.test(said), `E2 ${what}: it names the folder and says in both languages that nothing was changed: ${said.slice(-700)}`);
-    }
+    // The list got lost, and the folder it named is encrypted: the older plain data around it opens, as in 3.2. The log says that something lies
+    // there, and no file of it changes. A sealed file in the plain data itself: deleting it is refused with the reason, not "there is no such".
+    const lost = make(), beside = 'a1'.repeat(24), kept = path.join(lost.usual, '.work-data', 'generations', beside); fs.rmSync(lost.list); fs.rmSync(lost.active, { recursive: true }); Seal.sealedFolder(lost.usual); fs.rmSync(lost.list);
+    const locked = ['eigen', 'archive-by-content'].map(id => path.join(lost.usual, 'playbooks', id + '.json')); for (const file of locked) put(file, Seal.whole('{"a":1}', { purpose: 'workflow', scopeId: 'user', recordId: 'playbook:' + Seal.sha(path.basename(file)) }));
+    const bytes = locked.map(file => fs.readFileSync(file, 'utf8')), inside = census(kept, []); rt = await up(lost); let told = [];
+    for (const until = Date.now() + 20000; !told.length && Date.now() < until; await new Promise(resolve => setTimeout(resolve, 200))) told = ((await rt.call('GET', '/api/audit?limit=200&source=workbench')).value.entries || []).filter(row => row.type === 'sealed_files_skipped' && row.detail.place === '.work-data/generations');
+    ok((await titles(rt)).join() === OLD && told.length === 1 && told[0].detail.files.join() === beside.slice(0, 12) + '…', 'E1 without its list the encrypted data beside the older chats is named in the log: ' + await titles(rt) + ' ' + JSON.stringify(told));
+    const gone = [], saves = []; for (const id of ['eigen', 'archive-by-content']) { gone.push(await rt.call('DELETE', '/api/playbooks/' + id)); saves.push(await rt.call('POST', '/api/playbooks', { id, title: id, promptTemplate: 'x' })); } const none = await rt.call('DELETE', '/api/playbooks/nirgends'), code = answer => answer.value?.error?.code || answer.value?.error;
+    ok(gone.every((answer, n) => answer.status === saves[n].status && code(answer) === code(saves[n]) && /^work_data_/.test(code(answer))) && none.status === 404 && locked.every((file, n) => fs.readFileSync(file, 'utf8') === bytes[n]), 'E2 deleting a sealed playbook is refused as saving over it is, and the file stays: ' + JSON.stringify([...gone, ...saves, none].map(answer => [answer.status, code(answer)]))); await rt.stop();
+    const inner = changes(inside, census(kept, [])); ok(!inner.length, 'E3 nothing in the encrypted data was changed: ' + inner);
+
   } catch (error) { t.fail('fatal: ' + (error?.stack || error)); }
   for (const rt of servers) if (rt.child.exitCode === null) await rt.stop().catch(() => {});
   for (const place of places) fs.rmSync(place.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); t.done({ exit: true });

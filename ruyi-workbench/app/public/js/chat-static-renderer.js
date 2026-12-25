@@ -11,8 +11,12 @@ import { withReadAloud } from './read-aloud.js';
 // A failed tool_call card names the tool that was meant (pure leaf function, no deps).
 import { toolCardName } from './chat-render-primitives.js';
 import { splitTurnFailure, turnErrorView } from './turn-error.js';
-import { givenTo, questionText } from './direct-question.js';
+import { givenTo, namedQuestion } from './direct-question.js';
 import { planEndedWithTurn } from './turn-narrative.js';
+import { unnamedPrivacyFailure } from './privacy-failure.js';
+
+// 回合先没了的计划：没有人驳回过它，卡上写「已取消」和同一句「已失效」（实时那张也是，tool-runtime.js）。
+const planAsItStands = (plan, t) => (plan.status === 'rejected' && planEndedWithTurn(plan.note) ? { ...plan, status: 'cancelled', note: t('plan.result.expired') } : plan);
 
 export function createChatStaticRenderer(deps = {}) {
   const {
@@ -124,10 +128,9 @@ export function createChatStaticRenderer(deps = {}) {
       card.classList.toggle('kimi-plan-snapshot-removed', segment.status === 'removed');
     }
     const head = el('div', 'plan-card-head');
-    const ended = !kimiSnapshot && segment.status === 'rejected' && planEndedWithTurn(segment.note);   // 没有人驳回过它
     const status = kimiSnapshot
       ? (segment.status === 'removed' ? 'removed' : 'snapshot')
-      : ended ? 'cancelled' : segment.status;
+      : segment.status;
     head.append(
       el('span', '', kimiSnapshot ? t('plan.kimiSnapshot.heading') : t('chat.planSegment')),
       narrativeStatePill(status),
@@ -143,18 +146,18 @@ export function createChatStaticRenderer(deps = {}) {
     card.append(body);
     if (kimiSnapshot && segment.path) {
       card.append(el('div', 'narrative-state-note kimi-plan-snapshot-path', t('plan.kimiSnapshot.path', { path: String(segment.path).slice(0, 2000) })));
-    } else if (segment.note) card.append(el('div', 'narrative-state-note', ended ? t('plan.result.expired') : segment.note));
+    } else if (segment.note) card.append(el('div', 'narrative-state-note', segment.note));
     return card;
   }
   function narrativeQuestionCard(segment) {
     const card = el('div', 'msg-note narrative-question narrative-state-card');
     card.dataset.segmentKey = String(segment.questionId || segment.id || '');
     const questions = Array.isArray(segment.questions) ? segment.questions : [];
-    const labels = questions.map(q => q && (questionText(q) || q.prompt || q.label)).filter(Boolean);
+    const labels = questions.map(q => q && (namedQuestion(q) || q.prompt || q.label)).filter(Boolean);
     const title = el('div', 'narrative-state-head');
     title.append(el('span', '', labels.length ? t('chat.questionSegmentLabeled', { label: t('chat.questionSegment'), questions: labels.join(' / ') }) : t('chat.questionSegment')), narrativeStatePill(segment.status));
     card.append(title);
-    if (segment.answerSummary || segment.answeredTo) card.append(el('div', 'narrative-state-note', segment.answerSummary || givenTo(segment.answeredTo)));
+    const note = segment.answerSummary || givenTo(segment); if (note) card.append(el('div', 'narrative-state-note', note));
     return card;
   }
   function narrativeStateLabel(status) {
@@ -457,7 +460,7 @@ export function createChatStaticRenderer(deps = {}) {
         // preserves the same markdown/path that live rendering retained when those fields were omitted.
         const normalizedSegment = previous ? { ...previous.segment, ...segment } : segment;
         const sourceIndex = typeof segment.markdown === 'string' ? msg.segments.indexOf(segment) : previous?.sourceIndex;
-        const card = narrativePlanCard(normalizedSegment, sourceLocator && Number.isSafeInteger(sourceIndex) && sourceIndex >= 0 ? { ...sourceLocator, slot: 'segment-markdown', segmentIndex: sourceIndex } : null);
+        const card = narrativePlanCard(planAsItStands(normalizedSegment, t), sourceLocator && Number.isSafeInteger(sourceIndex) && sourceIndex >= 0 ? { ...sourceLocator, slot: 'segment-markdown', segmentIndex: sourceIndex } : null);
         if (previous) previous.card.replaceWith(card);
         else narrative.append(card);
         if (isKimiSnapshot && planId) kimiPlanCards.set(planId, { card, segment: normalizedSegment, sourceIndex });
@@ -478,7 +481,7 @@ export function createChatStaticRenderer(deps = {}) {
   }
   // 落盘的失败与实时那一次画同一张卡：说清出了什么事、给下一步。认不出类别的仍按原文画。
   function turnFailureCard(segment, msg, offer = null) {
-    if (privacyFailure(segment)) return errorCard(segment.errorClass, segment, false);
+    if (privacyFailure(segment) || unnamedPrivacyFailure(segment)) return errorCard(segment.errorClass, segment, false, { offer });
     // 命令行程序没有正常结束:摆出它自己的那句。
     const own = /^(?:claude_cli|kimi_acp)_error$/.test(segment.errorClass) ? splitTurnFailure(segment.text).text : '';
     return own || turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) ? errorCard(segment.errorClass, own || segment.text, false, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0, offer }) : null;

@@ -1013,7 +1013,7 @@ test('⑰ 带着大段数据的联网请求：管家的「事项待决」与右�
   const { el } = await load('util.js');
   const nodes = Object.fromEntries(['Ask', 'AskText', 'AskOptions', 'AskMeta', 'AskAnswer', 'AskHead'].map(name => ['stewardDrawer' + name, document.createElement('div')]));
   const names = { byId: id => nodes[id], clear: node => { node.textContent = ''; return node; }, asksYouNow: () => ({ kind: 'permission', toolName: 'web_fetch', tier: 'read', texts: [] }), askOptionReplies: () => [],
-    ASK_HEAD_KEYS: { permission: 'stewardShell.drawer.asksYouPermission' }, ASK_TIER_KEYS: { read: 'stewardShell.drawer.askTier.read' }, press: { changed() {} }, questionTakesWords: () => false,
+    ASK_HEAD_KEYS: { permission: 'stewardShell.drawer.asksYouPermission' }, ASK_TIER_KEYS: { read: 'stewardShell.drawer.askTier.read' }, press: { changed() {} }, questionTakesWords: () => false, askWords: { paint() {} },
     session: null, missionRow: null, sessionId: 's2', doc: () => document, threadToolLabel: name => name, describePermission, el, t };
   const meta = pending => {
     new Function(...Object.keys(names), 'pendingForThread', 'let askSignature = "", askPainted = "";' + functionBlock(readJs('steward-drawer.js'), 'renderAsk') + '\nrenderAsk();')(...Object.values(names), pending);

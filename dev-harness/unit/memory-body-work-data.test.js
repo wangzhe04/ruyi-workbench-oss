@@ -18,7 +18,7 @@ function fixture() {
     memoryBodyIsWorkDataError: error => String(error?.code || '').startsWith('work_data'), readConfig: async () => ({ workDataEncryptionV1: state.enabled }), nowIso: () => '2026-10-23T00:00:00.000Z', makeId: () => 'mem_synthetic', writeMemoryMeta: async () => {}, mutateMemoryUsageState: async callback => callback({}), planAgentInstructionEntries: () => state.plan, sha256Hex: text => crypto.createHash('sha256').update(text).digest('hex'),
     atomicWriteJson: async (...args) => { state.writes++; if (state.failWrite) throw state.failWrite; return fx.atomicWriteJson(...args); },
   };
-  const code = [storageReadSource(read('01-config.js')),constBlock(read('06d-memory-domain.js'),'memoryUnlinkFailedText'),functionBlock(read('00-boot.js'),'runKeyedChain'),functionBlock(read('02-session-store.js'),'sessionTextPrefix'),constBlock(read('06d-memory-domain.js'),'memoryItemWriteChains'),
+  const code = [storageReadSource(read('01-config.js')),constBlock(read('06d-memory-domain.js'),'memoryUnlinkFailedText'),functionBlock(read('00-boot.js'),'runKeyedChain'),functionBlock(read('02-session-store.js'),'sessionTextPrefix'),constBlock(read('02-session-store.js'),'sealedFilesTold'),functionBlock(read('02-session-store.js'),'sealedFileOnly'),functionBlock(read('02-session-store.js'),'sealedFilesIn'),constBlock(read('06d-memory-domain.js'),'memoryItemWriteChains'),
     functionBlock(read('06d-memory-domain.js'),'saveMemoryUnlocked'), ...functions.map(name => functionBlock(read('06d-memory-domain.js'), name))]
     .concat(['stripLeadingBom','foldFrontmatterBlock','parseFrontmatter','firstParaDesc'].map(name => functionBlock(read('12-tool-dispatch.js'), name)));
   code.forEach(part => assert.ok(part.length > 20)); const api = vm.runInNewContext(code.join('\n') + '\n({' + functions.join(',') + '})', context);
@@ -157,7 +157,7 @@ test('150 S3: sealed headers hit the head cache while file identity and key auth
   // A missing directory stays the zero-cost empty result: no key access, no throw, even with the key absent.
   const acquires=f.state.acquires;assert.equal((await f.readMemoryDir(path.join(f.dir,'no-such-dir'),'global')).size,0);assert.equal(f.state.acquires,acquires);
 });
-test('2A review F1: with the encryption toggle OFF a cached sealed header still needs the current key; a missing key throws instead of serving cached plaintext', async () => {
+test('2A review F1: with the encryption toggle OFF a cached sealed header still needs the current key; without it the entry is skipped, never served from cached plaintext', async () => {
   const f=fixture();f.state.enabled=true;await f.saveMemory(input('sealed-off','SEALED-OFF-BODY'),f.dir);
   assert.ok(!fs.readFileSync(f.file('sealed-off'),'utf8').includes('SEALED-OFF-BODY'),'fixture is really sealed');
   f.state.enabled=false;const dir=f.memoryGlobalDir();
@@ -167,8 +167,9 @@ test('2A review F1: with the encryption toggle OFF a cached sealed header still 
   const opens=f.state.opens;
   assert.equal((await f.readMemoryDir(dir,'global')).get('sealed-off'),first,'toggle off, same key: reuse the authenticated entry');
   assert.equal(f.state.opens,opens,'toggle off, same key: served from the head cache');
-  f.state.missing=true;await assert.rejects(()=>f.readMemoryDir(dir,'global'),{code:'work_data_key.absent'},'toggle off, key gone: the cached sealed header is not served');
-  f.state.missing=false;f.state.instanceId='other-instance';await assert.rejects(()=>f.readMemoryDir(dir,'global'),privateError,'toggle off, different key: re-authenticated and refused');
+  const skipped=async why=>{const rows=await f.readMemoryDir(dir,'global');assert.equal(rows.size,0,why);assert.deepEqual([...rows.sealed],['sealed-off']);};
+  f.state.missing=true;await skipped('toggle off, key gone: the cached sealed header is not served');await assert.rejects(()=>f.readMemoryItem('sealed-off','global',f.dir),{code:'work_data_key.absent'});
+  f.state.missing=false;f.state.instanceId='other-instance';await skipped('toggle off, different key: re-authenticated and not served');await assert.rejects(()=>f.readMemoryItem('sealed-off','global',f.dir),privateError);
   // A plain file under the OFF toggle keeps its zero-key-access cache.
   f.state.instanceId='memory-unit';const plain=fixture();await plain.saveMemory(input('plain-off'),plain.dir);await plain.readMemoryDir(plain.memoryGlobalDir(),'global');
   const acquires=plain.state.acquires;await plain.readMemoryDir(plain.memoryGlobalDir(),'global');assert.equal(plain.state.acquires,acquires,'plain files under OFF never touch the key');

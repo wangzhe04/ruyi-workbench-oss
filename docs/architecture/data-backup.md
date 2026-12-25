@@ -1,6 +1,6 @@
 # Backup, restore, moving home, and converting encrypted data (3.2)
 
-Replaces the cold-process backup (`01aa`, `13ah`–`13av`) for everybody whose data is not encrypted. The
+Replaced the cold-process backup of 3.1, which 3.3 deleted. The
 converter is the only way out of the experimental encryption of the 3.1 previews and stays in every package.
 
 **Rule for all four jobs: the source is only read. A result gets its final name after every file in it was read
@@ -20,7 +20,39 @@ back from the disk and compared. Nothing old is deleted except by the user, from
   `config.json` without a manifest; `work-data-key-v1.json`; a sealed marker (`workData` 2/3, row `w` 2/3) in a file.
   The first two mean "written encrypted now"; the last two alone mean "was encrypted, look for leftovers". With a plain
   manifest the two lists `uploads/_catalog-*-v1.json` are no marker: 3.1 left them behind, emptied.
-  3.3 must check all four before it reads or creates anything, and then only offer the converter (`DataSigns`, 3.2).
+  From 3.3 on the start looks for these signs itself (next section).
+
+## A start on encrypted data (3.3)
+
+`DataSigns.look` (`01v-data-signs.js`) looks at the start root as soon as its lock is held, before anything is made or read
+into memory; only an unfinished move is finished before it. It only reads.
+
+| Found | The start |
+|---|---|
+| a list (`active-v1.json`) with mode `plain` | goes on, whatever other signs there are: they are leftovers |
+| a list with mode `encrypted` | stops: encrypted |
+| a list that cannot be followed (damaged, folder gone, a link) | stops: damaged. It never falls back to the older data around it |
+| no list, the old switch is `true` in the text of `config.json` (else `.prev`), and a key file | stops: encrypted |
+| no list, a sealed record in the first or last 4 KB of 16 files in each of 8 places; in any byte of any file if there is a key file or the switch | stops: encrypted |
+| only the key file, or only the switch, and no sealed record | goes on. A switch alone was left behind by a restore of 3.2; there is nothing to convert |
+| the list or the key file cannot be read for 12 seconds, or the settings beside a key file | stops: a page that names the file; nobody can tell yet what the folder is |
+| no list and no key file, and the settings cannot be read | goes on if there is no sealed record: `readConfig` has its own way to start without settings. Whoever never had the encryption is never stopped by a virus scanner |
+| the folder cannot be locked because its drive is away, or the disk refuses a file while the list is opened | stops: the same page that names the file. Before 3.3 such a start ended with the bare error of the disk |
+
+A start that stops lets go of the lock and shows one page (`DataStop`, `13bs-data-stop-page.js`), in the window or, with
+`--open`, in the browser: the folder, the converter, what to enter there. `install`, `doctor` and `mcp-config` print the same
+words and end with 1. Nothing is written: no `runtime.json`, no log, no start error, no folder (`leaveDataRootAlone` makes
+`ensureDirs` throw and `logEvent` return). The lock is free because the converter takes it. Without the desktop window the
+process ends ten minutes after the page was last asked for. The check at the opening (`WorkDataRootHooks.bind`) is stricter than the look;
+its refusal of a list leads to the same page. A restore leaves out the old switch, because the list that made it harmless is not
+part of a backup.
+
+A whole copy `.ruyi-work-data-rehearsal-<48 hex>` next to the data was made by 3.1 to try the encryption and stays behind when its
+process was killed. It holds the data and the keys in plain form. It is shown under "old copies" and can be removed there. The
+start looks for it next to the data, the usual place and every folder in the list of old copies, for 3 seconds at most.
+
+The settings page asks the same `look` before it offers to switch to a folder (`13bo` `holdsPlainData`): a folder on which the
+next start would stop is not offered.
 
 ## Backup file
 
@@ -44,6 +76,7 @@ and have to be entered again elsewhere.
 
 Left out by default, listed with sizes: `webcache`, `agent-worktrees` (both can be included), `desktop/EBWebView`,
 `.work-data` (older copies; also the skill versions that an encrypted 3.1 kept there: moving home brings them back),
+`quarantine-v1` (what a crash had left behind and a check of 3.1 or 3.2 put aside; some of it can be sealed),
 `*.<pid>.<8 hex>.tmp`, `runtime.json`, `mcp-host-v1.json`, `generated/workbench.mcp*.json`, `gemma2-resident-owners`,
 the unused key file of data that left encryption. Links are listed, never followed. Not kept: permissions, alternate
 streams, access times. Names are refused only if they could leave the folder; `aux.md` is a legal name here.
@@ -174,6 +207,17 @@ cannot be removed.
 **Closing the window during a job:** a job that has not switched is cancelled; after a switch or move the held pause is
 handed to the normal shutdown instead of asking for a second one.
 
+**What gets in while intake is closed:** every request passes `WorkDataIntake.runHttp` (`13ag`) before anything is done for it.
+A new one is refused before its body is read, a GET as well. The answer to an open question, a stop button and a proposal of a
+running team get through if the work they belong to still runs; so do signed calls of a running CLI, the event stream and the
+token of a page. `/api/data-backup/*` is answered before the gate.
+
+**The message box:** `GET /api/data-backup/status?brief=1` says whether new work is taken in, which job runs and whether Ruyi has to
+be opened again, without reading the disk. The settings page passes a needed restart on at once; otherwise the page asks when a
+message was refused, and then every few seconds until the box is free (`work-data-maintenance-gate.js`).
+Moving back and converting copy inside the pause, so that nothing changes meanwhile. With a lot of data that takes minutes: until the
+exchange the box therefore names the step (`job.phase`) instead of speaking of the last one.
+
 ## Old copies
 
 `~/.ruyi/data-old-copies-v1.json` lists folders that a switch or move left behind, with their folder ids. The page shows
@@ -210,7 +254,7 @@ not read these copies, nor a restored one: they hold the same chats and keys as 
    The job is named in the report. Only the skill store is shared by generations and can be half way; its versions are
    collected from all its places, equal ones once, different ones side by side.
 2. Key: from the key file, or from an old recovery package plus password; it must open samples of the data.
-3. **Where** sealed data may be is decided by the path (the same families as `01x`), **what** it is by its content, opened
+3. **Where** sealed data may be is decided by the path (`converter/lib/places.cjs`), **what** it is by its content, opened
    with the identity written in it (authenticated) and compared with the place. Everything else is copied byte for byte:
    a user's file that looks sealed stays as it is. Whole records, chunked records, rows, archives of agent runs,
    attachments (back to `uploads/<id>/<name>`), skill capsules (back to folders).

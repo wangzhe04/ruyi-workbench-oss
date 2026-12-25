@@ -75,6 +75,9 @@ export function auditSummaryText(entry) {
   } else if (type === 'autonomy_grant_revoked') {
     if (detail.count != null) bits.push(tCount('audit.bit.grants', Number(detail.count)));
     else if (detail.tool) bits.push(String(detail.tool));
+  } else if (type === 'sealed_files_skipped') {
+    if (detail.place) bits.push(String(detail.place));
+    if (detail.count != null) bits.push(tCount('audit.bit.files', Number(detail.count)));
   }
   const base = t(key);
   return bits.length ? t('audit.summaryWithBits', { base, bits: bits.join(' · ') }) : base;

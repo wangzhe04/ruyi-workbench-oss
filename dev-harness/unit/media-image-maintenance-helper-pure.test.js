@@ -9,7 +9,7 @@ const {constBlock,functionBlock,sliceBlock}=require('../lib/source-slice');
 const { windowsOnly } = require('../lib/windows-only');
 const sourceDir=path.resolve(__dirname,'../../ruyi-workbench/app/src');
 const read=name=>fs.readFileSync(path.join(sourceDir,name),'utf8');
-const names=['01j-local-crypto.js','01i-privacy-rules.js','01h-privacy-core.js','13ba-media-image-contract.js','13bc-media-image-processor.js','13bd-media-image-service.js','13be-media-image-host.js','13ag-work-data-maintenance.js','13u-migration-center.js','13au-work-data-runtime-host.js'];
+const names=['01j-local-crypto.js','01i-privacy-rules.js','01h-privacy-core.js','13ba-media-image-contract.js','13bc-media-image-processor.js','13bd-media-image-service.js','13be-media-image-host.js','13ag-work-data-maintenance.js'];
 const sources=Object.fromEntries(names.map(name=>[name,read(name)]));
 const hasDesktop=fs.existsSync(path.join(sourceDir,'13ax-desktop-lifetime.js'));
 if(hasDesktop)sources['13ax-desktop-lifetime.js']=read('13ax-desktop-lifetime.js');
@@ -40,10 +40,10 @@ function fixture({verification}={}){
     WorkDataStore:{requireKeys:()=>({})},MediaDerivedStore:{create(){throw Error('failed preparation must not reach storage');}},atomicWriteJson(){throw Error('actual writes forbidden');},
     activeOpenAiProvider:()=>({vision:true,model:'synthetic',baseUrl:'https://model.invalid'}),providerWireProtocol:()=>({completionUrl:value=>value,requestHeaders:()=>({'X-Tenant':'synthetic'})}),
     MediaInspection:{videoFrames(){throw Error('unexpected video sampling');}},
-    ProviderMediaHooks:{},VisualMediaHooks:{},MediaImageHooks:{},DesktopLifetimeHooks:{},WorkDataMaintenanceHooks:{},DataBackupHooks:{},WorkDataSetupHooks:{closeForDesktop:async()=>true},WorkDataMaintenanceRuntimeHooks:{},
+    ProviderMediaHooks:{},VisualMediaHooks:{},MediaImageHooks:{},DesktopLifetimeHooks:{},WorkDataMaintenanceHooks:{},DataBackupHooks:{},WorkDataSetupHooks:{},
     turnSettlers:new Map(),activeAgentRuns:new Map(),shellSessions:new Map(),activeChildren:new Map(),turnOutcomePending:new Map(),toolboxServices:new Map(),pendingSessionIndex:new Map(),inflightSessionIndex:new Map(),sessionIndexRebuildsActive:0,
     configMutateChain:Promise.resolve(),configWriteChain:Promise.resolve(),usageLedgerChain:Promise.resolve(),engineTranscriptLedgerChain:Promise.resolve(),sessionIndexChain:Promise.resolve(),memoryUsageWriteChain:Promise.resolve(),agentInstructionChain:Promise.resolve(),toolboxReconcileChain:Promise.resolve(),stewardDecisionChain:Promise.resolve(),stewardMemoryChain:Promise.resolve(),stewardAppendChain:Promise.resolve(),schedulerTasksChain:Promise.resolve(),schedulerFiresChain:Promise.resolve(),migrationChain:Promise.resolve(),
-    McpConsumers:{maintenanceState:()=>({pending:[],active:0})},SessionFullTextHooks:{},InternalMcpHooks:{Hooks:{},maintenanceState:()=>({active:0})},MemoryCliHooks:{Hooks:{}},PrivacyLocalDriveProbe:{setHost(){},stopSync(){}},
+    McpConsumers:{maintenanceState:()=>({pending:[],active:0})},SessionFullTextHooks:{},InternalMcpHooks:{Hooks:{},maintenanceState:()=>({active:0})},PrivacyLocalDriveProbe:{setHost(){},stopSync(){}},
     sessionIndexFlushTimer:null,logStream:null,pretenderIndexRuntime:{writeChain:Promise.resolve(),value:null,writers:0},schedulerRuntime:{ticking:false,inFlightTaskIds:new Set()},stewardRuntime:{ticking:false,carry:[],adopted:[],wakeTimers:[]},stewardRunnerRuntime:{inflight:null,queue:[],viewHeld:[]},stewardQueuedWork:()=>0,stewardUserWaiters:[],stewardArbiter:{draining:false},
     kimiBridgeState:{starting:null},kimiHttpControllers:new Set(),kimiModelProbeChildren:new Set(),agentWakeTimers:new Map(),
     stewardClearWake(){},flushSessionIndex:async()=>{},flushPretenderPersist:async()=>{},flushWorkbenchLogs:async()=>{},ToolboxHooks:{stopAll:async()=>{}},stopKimiModelProbes(){},stopKimiServer:async()=>{},killAllMcpClients(){},killAllShellSessions(){},StewardHooks:{},stopScheduler(){},stopAllActiveTurnsSync(){},desktopLifetimeBootstrap:null,
@@ -53,11 +53,7 @@ function fixture({verification}={}){
   const modules=['01j-local-crypto.js','01i-privacy-rules.js','01h-privacy-core.js','13ba-media-image-contract.js','13bc-media-image-processor.js','13bd-media-image-service.js','13ag-work-data-maintenance.js','13be-media-image-host.js'];
   if(hasDesktop)modules.push('13ax-desktop-lifetime.js');
   vm.runInContext(modules.map(name=>sources[name]).join('\n'),ctx);
-  const migrationObserver=sources['13u-migration-center.js'].split('\n').find(line=>line.trim().startsWith('helperMayStillRun: () => migrationCapsuleBroker.helperMayStillRun'));
-  a.ok(migrationObserver,'original migration observer');
-  vm.runInContext(constBlock(sources['13u-migration-center.js'],'migrationCapsuleIssuedChildren')+'\n'+constBlock(sources['13u-migration-center.js'],'migrationCapsuleBrokerChildren')+'\n'+functionBlock(sources['13u-migration-center.js'],'migrationCapsuleBroker')+'\nconst MigrationHooks={'+migrationObserver+'};\n'+constBlock(sources['13au-work-data-runtime-host.js'],'WorkDataServeUploadBootstrap')+'\n'+
-    "const serveUploads=WorkDataServeUploadBootstrap.create({ownership:{acquire(){},canonicalRoot(){},isLease(){},owns(){},createSourceKeeper(){},isSourceKeeper(){}},hostApi:{create(){}},proc:process,temp:require('node:path').resolve('synthetic-temp')});WorkDataMaintenanceRuntimeHooks.helperMayStillRun=serveUploads.helperMayStillRun;",ctx);
-  const api=vm.runInContext('({MediaImageHost,MediaImageHooks,WorkDataMaintenanceHooks,WorkDataMaintenanceRuntimeHooks,local:()=>LocalSecretCrypto.helperMayStillRun(),migration:()=>MigrationHooks.helperMayStillRun()})',ctx);
+  const api=vm.runInContext('({MediaImageHost,MediaImageHooks,WorkDataMaintenanceHooks,local:()=>LocalSecretCrypto.helperMayStillRun()})',ctx);
   const prepare=signal=>api.WorkDataMaintenanceHooks.run('http',()=>api.MediaImageHost.prepare({sessionId:'synthetic_scope',id:'file_one',name:'image.png'},signal));
   async function abortActive(){
     const controller=new AbortController();let failure;
@@ -94,7 +90,7 @@ test('uninitialized and pending verification create no helper; real admission co
 
 test('resolved clean owner stays cached across environment changes without creating or granting another worker', windowsOnly, async()=>{
   const f=fixture();await f.cleanOwner();
-  a.equal(f.api.MediaImageHooks.helperMayStillRun(),false);a.equal(f.api.WorkDataMaintenanceHooks.helperMayStillRun(),false);a.equal(f.api.WorkDataMaintenanceRuntimeHooks.helperMayStillRun(),false);
+  a.equal(f.api.MediaImageHooks.helperMayStillRun(),false);a.equal(f.api.WorkDataMaintenanceHooks.helperMayStillRun(),false);a.equal(f.api.WorkDataMaintenanceHooks.anyHelperMayStillRun(),false);
   f.ctx.process.env.RUYI_MEDIA_RUNTIME_ROOT=path.resolve('different-runtime');f.ctx.process.env.RUYI_MEDIA_OCR_LANGUAGE='en-US';
   await f.cleanOwner();a.equal(f.stats().verifications,1,'original cached owner is retained');a.equal(f.children.length,0);
 });
@@ -108,10 +104,10 @@ test('cached initialization rejection is not unknown helper and does not retry u
 
 test('real cached processor abort permanently propagates unknown after source/token release and late child close', windowsOnly, async()=>{
   const f=fixture();await f.abortActive();
-  a.equal(f.api.MediaImageHooks.helperMayStillRun(),true);a.equal(f.api.WorkDataMaintenanceHooks.helperMayStillRun(),true);a.equal(f.api.WorkDataMaintenanceRuntimeHooks.helperMayStillRun(),true);
-  a.equal(f.api.local(),false);a.equal(f.api.migration(),false);a.equal(f.keepers.length,2,'genuine media and serve unknown keepers');
+  a.equal(f.api.MediaImageHooks.helperMayStillRun(),true);a.equal(f.api.WorkDataMaintenanceHooks.helperMayStillRun(),true);a.equal(f.api.WorkDataMaintenanceHooks.anyHelperMayStillRun(),true);
+  a.equal(f.api.local(),false);a.equal(f.keepers.length,1,'the image helper keeps the process');
   f.children[0].emit('exit',0);f.children[0].emit('close',0);await tick();
-  a.equal(f.api.MediaImageHooks.helperMayStillRun(),true);a.equal(f.api.WorkDataMaintenanceHooks.helperMayStillRun(),true);a.equal(f.api.WorkDataMaintenanceRuntimeHooks.helperMayStillRun(),true);
+  a.equal(f.api.MediaImageHooks.helperMayStillRun(),true);a.equal(f.api.WorkDataMaintenanceHooks.helperMayStillRun(),true);a.equal(f.api.WorkDataMaintenanceHooks.anyHelperMayStillRun(),true);
   const verifications=f.stats().verifications;
   await a.rejects(f.prepare(),error=>error.helperMayStillRun===true);a.equal(f.stats().verifications,verifications,'unknown owner is not replaced or reverified');a.equal(f.children.length,1);
 });
@@ -131,14 +127,14 @@ test('resolved owner query missing, throwing or non-false is fail closed through
   }
 });
 
-test('malformed or throwing hook query fails closed and the original serve observer retains that uncertainty', windowsOnly, async()=>{
+test('a malformed or throwing answer of the image helper counts as still running', windowsOnly, async()=>{
   const f=fixture();await f.cleanOwner();const hooks=f.api.MediaImageHooks,maintenance=f.api.WorkDataMaintenanceHooks;
   const original=hooks.helperMayStillRun;hooks.helperMayStillRun=42;a.equal(maintenance.helperMayStillRun(),true);
   hooks.helperMayStillRun=()=>undefined;a.equal(maintenance.helperMayStillRun(),true);
   Object.defineProperty(hooks,'helperMayStillRun',{configurable:true,get(){throw Error('synthetic observer failure');}});
-  a.equal(maintenance.helperMayStillRun(),true);a.equal(f.api.WorkDataMaintenanceRuntimeHooks.helperMayStillRun(),true);
+  a.equal(maintenance.helperMayStillRun(),true);a.equal(maintenance.anyHelperMayStillRun(),true);
   Object.defineProperty(hooks,'helperMayStillRun',{configurable:true,writable:true,value:original});
-  a.equal(maintenance.helperMayStillRun(),false);a.equal(f.api.WorkDataMaintenanceRuntimeHooks.helperMayStillRun(),true,'serve owner never clears retained unknown');
+  a.equal(maintenance.helperMayStillRun(),false);
 });
 
 test('maintenance waiting still rejects fresh admission after media uncertainty', windowsOnly, async()=>{
@@ -154,6 +150,12 @@ test('Desktop transport refuses retire, finished and exit after genuine media un
   a.equal(result.stopResult,undefined);a.equal(result.stopError?.message,'desktop_lifetime.helper_uncertain');a.equal(result.status.phase,'idle');a.equal(result.status.admitted,0);a.equal(result.unknown,true);
   a.throws(()=>f.api.WorkDataMaintenanceHooks.admitHelper(),error=>error.code==='work_data.maintenance_busy');
   a.equal(f.api.MediaImageHooks.helperMayStillRun(),true);
+});
+
+test('closing hears about an uncertain picture helper without the host of the old encryption jobs, which used to pass it on',{skip:!hasDesktop||windowsOnly.skip},async()=>{
+  const close=async work=>{const f=fixture();await f[work]();return f.desktopClose();};
+  const refused=await close('abortActive');a.equal(refused.stopError?.message,'desktop_lifetime.helper_uncertain');a.equal(refused.frames.some(row=>row.kind==='finished'),false);a.deepEqual(refused.exits,[]);
+  const clean=await close('cleanOwner');a.equal(clean.stopError,undefined);a.deepEqual(clean.exits,[0]);
 });
 
 test('Desktop normal close still accepts an initialized clean owner',{skip:!hasDesktop||windowsOnly.skip},async()=>{

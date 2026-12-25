@@ -1365,8 +1365,8 @@ const runs = await listAgentRuns(sid).catch(error => { if (String(error && error
       if (knownSeq == null) afterSeq = (stewardRuntime.cold || !runRecent || eventSeq > STEWARD_FIRST_SIGHT_MAX_EVENT_SEQ) ? eventSeq : 0;
       else afterSeq = knownSeq;
       stewardRuntime.cursor.agentRuns[runId] = afterSeq;
-      const page = await readAgentRunEvents(sid, runId, afterSeq, STEWARD_RUN_EVENT_PAGE).catch(error => {
-        if (String(error && error.code || '').startsWith('work_data')) throw error;
+      const page = await readAgentRunEvents(sid, runId, afterSeq, STEWARD_RUN_EVENT_PAGE).catch(async error => {
+        if (String(error && error.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error;   // 一次运行的事件读不开:少它这几条,别的线程照收
         return { events: [] };
       });
       let maxSeq = afterSeq;

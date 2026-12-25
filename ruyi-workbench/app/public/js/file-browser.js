@@ -212,7 +212,7 @@ export function createFileBrowserDomain({
     const root = currentWorkspace();
     rootElement.textContent = root ? '📂 ' + fileBasename(root) : t('file.tree.rootUnset');
     rootElement.title = root || '';
-    $('filePreview')?.classList.add('hidden');
+    { const box = $('filePreview'); box?.replaceChildren(); box?.classList.add('hidden'); }   // 只藏起来的话，放着的声音会一直响下去
     tree.textContent = '';
     shown = new Map(); tucked.clear();
     if (!root) return;

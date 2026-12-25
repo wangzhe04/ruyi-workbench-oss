@@ -133,7 +133,8 @@
   // 自己不执行),它的取消说的是下游,不算这条线程自己的活。
   // **本函数是 06i stewardRunIncomplete 的抄写件**,改一边必须同刀改另一边
   // (unit/thread-state-differential.test.js 的 [D4]/[D8] 在卡片网格上逐格比对两边输出)。
-  const RUN_INCOMPLETE_STATUSES = ['failed', 'partial', 'stopped', 'interrupted', 'cancelled', 'paused'];
+  // 'unreadable':最近一次运行的文件读不出(服务端 08 missionLatestRun),不能说它跑成了。
+  const RUN_INCOMPLETE_STATUSES = ['failed', 'partial', 'stopped', 'interrupted', 'cancelled', 'paused', 'unreadable'];
   function runIncomplete(run) {
     if (!run || typeof run !== 'object') return false;
     if (String(run.kind || '') === 'thread_relay') return false;

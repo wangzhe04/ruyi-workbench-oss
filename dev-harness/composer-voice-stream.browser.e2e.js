@@ -155,8 +155,7 @@ http.createServer((req, res) => {
     };
     const clickMic = () => fx.evaluate(`(document.getElementById('composerVoiceBtn').click(), true)`);
 
-    await fx.evaluate(`(document.querySelector('#lensSeg [data-lens="classic"]') || { click() {} }).click(), true`);
-    await fx.waitForEval(`(() => document.documentElement.getAttribute('data-shell-mode') === 'classic' && !document.documentElement.dataset.vt ? 1 : null)()`);
+    await fx.setLens('classic');
     const idle = await fx.evaluate(BOX);
     ok(idle.state === 'idle' && idle.title === ZH['composer.voice.hintStream'], `A4 麦克风空闲、悬停提示是流式那句(实得 state=${idle.state} title=${JSON.stringify(idle.title)})`);
 

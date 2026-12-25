@@ -1,7 +1,7 @@
 'use strict';
 // 151 阶段 1E:桌面关闭(或关闭未完成)期间的拒收有自己的稳定码 desktop_lifetime.closing 与中英文案。
 // 修前 13ag run()/admitHelper 与 13ax admit 一律报 work_data.maintenance_busy,用户在关窗那几秒发的话看到「正在进行工作数据维护」。
-// 内部语义不变:code/message 仍是 maintenance_busy(04f、13ah、桌面诊断理由表按它分支),只有对外的 apiCode 换成「正在关闭」。
+// 内部语义不变:code/message 仍是 maintenance_busy(04f、桌面诊断理由表按它分支),只有对外的 apiCode 换成「正在关闭」。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -50,22 +50,6 @@ test('13ag admitHelper and 13ax admit report the closing api code; other refusal
   vm.runInNewContext(read('13ax-desktop-lifetime.js') + '\ndesktopLifetimeStopping = true;', { Buffer, DesktopLifetimeHooks: hooks, require, process });
   assert.throws(() => hooks.admit(), error => error.code === 'work_data.maintenance_busy' && error.message === 'work_data.maintenance_busy' && error.apiCode === 'desktop_lifetime.closing');
   assert.equal(hooks.closing(), true); assert.equal(hooks.closingCopy(), true);
-});
-
-// 1E 复审建议 3:关窗时已有提交了的维护任务(13ah closeForDesktop 返回 false),关闭让位给维护交接,stopping 不复位、照样拒收,
-// 但正在跑的是维护交接 —— 对用户应说维护,不说「正在关闭」。准入事实 closing() 不变。
-test('a desktop close deferred to a committed maintenance handoff keeps refusing but says maintenance', async () => {
-  const hooks = {}, context = { Buffer, DesktopLifetimeHooks: hooks, require, process, WorkDataSetupHooks: { closeForDesktop: async () => false } };
-  vm.runInNewContext(read('13ax-desktop-lifetime.js'), context);
-  assert.equal(await context.desktopLifetimeStop(), false, 'the close is deferred');
-  assert.equal(hooks.closing(), true, 'admission still refuses');
-  assert.equal(hooks.closingCopy(), false);
-  assert.throws(() => hooks.admit(), error => error.code === 'work_data.maintenance_busy' && error.apiCode === 'work_data.maintenance_busy');
-  const block = sliceBlock(read('13ag-work-data-maintenance.js'), '// Completion obligations belong', 'WorkDataMaintenanceHooks.deferStewardWake');
-  const ag = {};
-  vm.runInNewContext(block, { WorkDataMaintenanceHooks: ag, workDataMaintenance: { status: () => ({ phase: 'idle' }) }, DesktopLifetimeHooks: hooks,
-    PrivacyLocalDriveProbe: { stopSync() {} }, ToolboxHooks: { stopAll: async () => {} }, stopKimiModelProbes() {}, stopKimiServer: async () => {}, killAllMcpClients() {}, killAllShellSessions() {} });
-  assert.throws(() => ag.admitHelper(), error => error.code === 'work_data.maintenance_busy' && error.apiCode === undefined, '13ag reads the same copy fact');
 });
 
 // 1E 复审建议 2:sendError 对关闭拒收给出 code=desktop_lifetime.closing、message=work_data.maintenance_busy;

@@ -132,7 +132,7 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
     ok(got.said.join().includes('请先等待或停止当前运行') && got.acts.includes('重试'), `G9a 没登记的码:用服务端给的人话(${JSON.stringify(got)})`);
     for (const message of ['不能自动重试,把它作为提议交给用户,不要重试', "Cannot read properties of undefined (reading 'id')", 'brand_new_reason', '']) {
       got = await lab(retry, '重试', { ok: false, error: 'run_action_failed', message });
-      ok(/原因/.test(got.said.join()) && !/提议|不要重试|undefined|brand_new/.test(got.said.join()), `G9b 写给模型的话、程序报错不给用户看(${JSON.stringify([message, got.said])})`);
+      ok(/原因|班组没有接受这一步/.test(got.said.join()) && !/提议|不要重试|undefined|brand_new/.test(got.said.join()), `G9b 写给模型的话、程序报错不给用户看(${JSON.stringify([message, got.said])})`);
     }
     const pair = [decide('放行', 'p1', 'allow'), decide('拒绝', 'p1', 'deny'), decide('放行第二条', 'p2', 'allow'), look];
     for (const error of ['already_terminal', 'expired', 'not_pending']) {

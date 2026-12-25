@@ -2,6 +2,22 @@
 // Private source candidate. This module performs no file, process, network, or
 // permission I/O. Trusted host owners must be bound by the production composition.
 const MediaImageContract = ((cryptoApi, zlibApi) => {
+  // Read-only test diagnostics: fixed primitive events, no authority or payload.
+  // Invoke each observer separately: Node diagnostics_channel would turn a
+  // throwing subscriber into a later uncaughtException outside this try/catch.
+  const phaseObservers = require('node:process'), phaseChannel = 'ruyi:media-image-phase';
+  function tracePhase(phase) {
+    try {
+      if (!phaseObservers.listenerCount(phaseChannel)) return;
+      const event = Object.freeze({ phase });
+      for (const observer of phaseObservers.rawListeners(phaseChannel)) {
+        try {
+          const returned = Reflect.apply(observer, phaseObservers, [event]);
+          if (returned && typeof returned.then === 'function') Promise.resolve(returned).catch(() => {});
+        } catch { /* Observation cannot change settlement. */ }
+      }
+    } catch { /* Diagnostics cannot replace a product outcome. */ }
+  }
   const LIMITS = Object.freeze({ sourceBytes: 8 * 1024 * 1024, pixels: 8000000,
     outputBytes: 5 * 1024 * 1024, words: 20000, text: 1024 * 1024, regions: 4096, ttlMs: 60000, artifacts: 4 });
   // Capture the trusted intrinsic before any borrowed Buffer reaches a consumer.
@@ -377,5 +393,5 @@ const MediaImageContract = ((cryptoApi, zlibApi) => {
     }
     return Object.freeze({ prepare, describe, borrow, release, invalidate() { epoch++; stopPending?.(); const errors = []; for (const record of [...active]) { try { retire(record); } catch (error) { errors.push(error); } } if (errors.length) throw cleanupFailure(errors); } });
   }
-  return Object.freeze({ create, LIMITS });
+  return Object.freeze({ create, LIMITS, tracePhase });
 })(require('node:crypto'), require('node:zlib'));

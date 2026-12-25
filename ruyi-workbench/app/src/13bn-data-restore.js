@@ -81,6 +81,14 @@ const DataRestore = ((io, p, cryptoApi) => {
       }
       return result;
     }
+    // Data that left the encryption of 3.1 can still have its switch on in the settings. The list that made it harmless is not part of a
+    // backup, so a start on the restored folder would look for encrypted data in every file (01v). Other settings keep every byte.
+    async function withoutOldSwitch(root) {
+      for (const name of ['config.json', 'config.json.prev']) {
+        const file = p.join(root, name), value = await readJson(file), keys = ['workDataEncryptionV1', 'workDataEncryptionExperimentalV1']; if (!value || typeof value !== 'object' || !keys.some(key => value[key] === true)) continue;
+        for (const key of keys) delete value[key]; await Folders.writeDurable(file, JSON.stringify(value, null, 2));
+      }
+    }
     // The first start of a restored copy must not run missed tasks again.
     async function quiet(root) {
       // The program takes the previous settings while the present ones are damaged; so does this.
@@ -119,7 +127,7 @@ const DataRestore = ((io, p, cryptoApi) => {
         if (index.sha256 !== proof.index.sha256) fail('damaged', { where: 'changed' }); for (const name of MARKS) index.files.delete(name); Format.compare(index, out.seen);
         for (const name of index.directories) await out.folder(out.locate(name));
         ctx.phase('checking'); ctx.total(index.files.size, index.bytes); await checkOnDisk(index, out.locate, ctx);
-        ctx.phase('finishing'); const hasWorks = [...index.files.keys(), ...index.directories].some(name => name.startsWith('components/')), locked = await locks(staging, secrets), paused = pauseAutomation ? await quiet(staging) : [];
+        ctx.phase('finishing'); await withoutOldSwitch(staging); const hasWorks = [...index.files.keys(), ...index.directories].some(name => name.startsWith('components/')), locked = await locks(staging, secrets), paused = pauseAutomation ? await quiet(staging) : [];
         // Chats name pictures by their full path. The list of places the data lived in lets the program find them again.
         const origin = await readJson(p.join(staging, ORIGIN));
         await Folders.writeDurable(p.join(staging, ORIGIN), JSON.stringify({ schema: 1, roots: Folders.places(origin?.roots, [...Folders.places(manifest.names, []), manifest.source]), works: Folders.places(origin?.works, Folders.places(manifest.works, [])) }));

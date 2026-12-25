@@ -5,7 +5,7 @@ import { getLocale } from './i18n.js';
 import { appendRunFaults, appendResourceReadHealth, validProjectedRunHealth, validExecutionSnapshot, validExecutionObservation } from './run-health.js';
 // 失败常常是 409 的结构化信封，直接 String() 会把整个 JSON 打进抽屉那行小字，所以要 apiErrorInfo。
 import { apiErrorInfo } from './net.js';
-import { questionText } from './direct-question.js';
+import { namedQuestion } from './direct-question.js';
 import { acceptanceItems, acceptanceRecorded, activeAcceptanceIndex, taskProgress, elapsedLabel, stewardAskText, stewardWaitText, threadAwaitingReview, threadIsBlank, threadShownTitle } from './thread-facts.js';
 import { describeTurnActivity } from './turn-activity.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
@@ -47,6 +47,7 @@ import { toast, toastKeptCopies, fmtTokens } from './util.js';
 import { agentCliMeta } from './agent-cli-registry.js';
 import { describePermission } from './permission-summary.js';
 import { createPressGuard } from './prompt-press.js';
+import { askOfBox, createAskWords } from './steward-ask-words.js';
 // 作品（动作、配音……）的那几行与它们的窗口：工作台的回合卡、交付卡、这里三处同一份。
 import { openWorks, warmWorks, worksList, worksOf } from './turn-works.js';
 import { createThreadPages, mountResultPages } from './steward-thread-pages.js';
@@ -201,7 +202,7 @@ export const STEWARD_ASK_PENDING_KINDS = Object.freeze(['question', 'permission'
 export function asksYouFrom({ pending = null, rowAsksYou = null, lastAssistantText = '', live = false, translate = null } = {}) {
   if (pending && String(pending.type) === 'question') {
     const questions = (Array.isArray(pending.questions) ? pending.questions : [])
-      .map(q => questionText(q).trim()).filter(Boolean);
+      .map(q => namedQuestion(q).trim()).filter(Boolean);
     return {
       kind: 'question',
       questionId: String(pending.id || ''),
@@ -496,6 +497,58 @@ function stayRule(open, pendingType, busy) {
   return { staysPut, yields: detail => Boolean(detail?.auto && (detail.stays ??= staysPut())) };
 }
 
+// 128b(Brief §4.2 第 18 条):撤回相关的稳定码给人话 —— 修前两次撤回交错时,管家壳把原串 'rewind_superseded' 摆给用户。
+const STEWARD_DRAWER_SESSION_ERROR_KEYS = Object.freeze({
+  'session.rewind_superseded': 'error.api.rewindSuperseded',
+  'session.rewound_during_write': 'error.api.rewoundDuringWrite',
+  'session.history_changed_during_compact': 'error.api.historyChangedDuringCompact',
+});
+
+// 右栏底下那一行小字（stewardDrawerNote）：说什么、说的是哪一道题、什么时候收走。
+// threadId：右栏此刻是哪条线程；asking：它摆着的那道题。两样都会变，所以传取值函数。
+function createDrawerNotes({ t, threadId, asking }) {
+  let noteAsk = { id: '', stays: false };
+  // ask：这一句说的是哪一道题（「你的回答已送到」、「没成：……」）。下一道题一来它就收走，不留在新问题底下。
+  // stays：那道题走了、后面也没有别的题时还留着 —— 它说的正是那道题怎么走的。没送成的那几句跟着题走。
+  function note(text, ask = '', stays = false) {
+    writeNote('stewardDrawerNote', text); noteAsk = { id: String(ask), stays };
+  }
+  function dropStaleNote() {
+    const now = String(asking() || '');
+    if (noteAsk.id && now !== noteAsk.id && (now || !noteAsk.stays)) note('');
+  }
+  // 33 号文 §4「抽屉 failNote 对齐看板」：判据与看板那一条（steward-board.js 的 117n-M1② 版本）
+  // 逐条同 —— 稳定码先经 stewardErrorCode 查 steward.queued，取 wait.label 说「在等什么」（与看板
+  // 行、服务端一处算出的 label 逐字同源）；其余情形一律经 stewardReason 取值（先按码），绝不 String(error)
+  // 直落（结构化信封会被拍扁成 "[object Object]"）—— 对齐之前这里正是那个弱化版。
+  // apiErrorInfo 仍在：api() 抛的 Error 把整个 JSON 信封放在 message 里，先解成信封形状，
+  // 随后三处判据读到的字段与看板逐个等价。
+  // ask：没成的是对哪一道题的回答。
+  function failNote(error, ask = '') {
+    const info = (error instanceof Error) ? apiErrorInfo(error) : error;
+    const code = stewardErrorCode(info);
+    if (STEWARD_DRAWER_SESSION_ERROR_KEYS[code]) { note(t(STEWARD_DRAWER_SESSION_ERROR_KEYS[code]), ask); return; }
+    if (code === 'steward.queued' || code === 'thread.queued') {
+      const label = stewardQueuedWaitLabel(info, t);   // W2-F5：递 t，等待原因按本地化键说
+      note(label ? t('stewardShell.chat.errQueued', { wait: label }) : t('stewardShell.chat.errQueuedPlain'), ask);
+      return;
+    }
+    // 对线程说的话没有递进去（13br）：每个码有自己的一句，说清它在等什么；开不了跑的那个再带上原因。
+    if (/^(?:thread|steer)\.|^question\.value_invalid$/.test(code) && apiErrorSentence({ code }, t)) { note(stewardReason(info, t), ask); return; }
+    // 别处已经答过、或者它不再等了：这一句说的就是那张卡为什么不见了。
+    const settled = code === 'permission.not_pending' || ['stewardShell.chat.errHandled', 'stewardShell.chat.errNotWaiting'].includes(stewardActErrorKey(code.replace(/^intervention\./, '')));
+    note(t('stewardShell.drawer.failed', { error: stewardReason(info, t) }), ask, settled);
+  }
+  // 没成的那一句只写在它那道题底下。等回音的时候换了线程、或者这里已经是下一道题了，就单独说清是给哪一条的。
+  // typed：是在回答框里写的（写的话还在那条线程的框里）。
+  function answerFailed(error, ask, id, title, typed = false) {
+    const now = String(asking() || '');
+    if (id === threadId() && (!ask || !now || now === String(ask))) { failNote(error, ask); return; }
+    toast(t(typed ? 'stewardShell.drawer.typedNotDelivered' : 'stewardShell.drawer.answerNotDelivered', { title, reason: stewardReason(error, t) }), 'err');
+  }
+  return { note, dropStaleNote, failNote, answerFailed };
+}
+
 export function createStewardDrawer({
   api = async () => null,
   state = null,
@@ -527,7 +580,7 @@ export function createStewardDrawer({
   let snapshot = null;            // GET /api/missions/:id 的 snapshot（验收项与控制面）
   const press = createPressGuard();   // 按得准：换了一条的那一小会儿按了不算
   let askSignature = '', askPainted = '';
-  let noteAsk = { id: '', stays: false }, pendingForThread = null;    // GET /api/interventions 里本线程最早的一条未决
+  let pendingForThread = null;    // GET /api/interventions 里本线程最早的一条未决
   // 117g/117h 的三条迟绑定接线（与 117c 的 setPickTargetHandler 同一纪律：不让抽屉 import 那两个
   // 模块，也不动 steward-shell.js 里被静态锁逐字钉住的那一行构造调用）。
   let mountMode = 'overlay';      // 'overlay' | 'docked'（见 STEWARD_DRAWER_MOUNTS）
@@ -552,7 +605,9 @@ export function createStewardDrawer({
   // 键是 sessionId（非整数串，对象键保持插入序，当 LRU 用；无原型的纯字典，不是任何「登记表」）。
   const DRAFT_LIMIT = 30;
   // 3.2：底部那个框的字与附件归 steward-thread-composer.js（与工作台同一份草稿）；这里只剩问答卡那个框。
-  const draftsBySession = Object.create(null);   // sessionId -> 问答框里的字
+  const draftsBySession = Object.create(null);   // sessionId -> 问答框里的字 { text, words:写给哪一道题 }
+  // 答题框此刻对着的那一道题；放行、批计划这些按一下的事没有框，算没有。
+  const askWords = createAskWords({ byId, now: () => askOfBox(asksYouNow(), pendingForThread) });
 
   const chips = createQuickSwitchChips({
     api, t, state,
@@ -562,66 +617,26 @@ export function createStewardDrawer({
 
   function stashDrafts(forId) {
     if (!forId) return;
-    const ask = byId('stewardDrawerAskInput'), draft = ask ? String(ask.value || '') : '';
+    const draft = askWords.take();
     delete draftsBySession[forId];
     if (draft) {
       draftsBySession[forId] = draft;
       const keys = Object.keys(draftsBySession);
       for (let i = 0; i < keys.length - DRAFT_LIMIT; i++) delete draftsBySession[keys[i]];
     }
-    if (ask) ask.value = '';
     composer.leave(forId);
   }
-  function restoreDrafts(forId) {
-    const ask = byId('stewardDrawerAskInput');
-    if (ask && !ask.value) ask.value = draftsBySession[forId] || '';
-  }
+  const restoreDrafts = forId => askWords.put(draftsBySession[forId]);
   // 发送成功之后才清（走查 S-13：修前是先清后发，relay 被拒／网络断了那句话就丢了）。只在输入框里还是【发出去的那句】时
   // 才清 —— 发送在飞期间用户接着改了字，不能把新写的也抹掉；人若已经切去别的线程，那句话在暂存里，同样按此判。
   function clearSentDraft(forId, text) {
     const input = byId('stewardDrawerAskInput');
-    if (forId !== sessionId) { if (String(draftsBySession[forId] || '').trim() === text) delete draftsBySession[forId]; }
+    if (forId !== sessionId) { if (String(draftsBySession[forId]?.text || '').trim() === text) delete draftsBySession[forId]; }
     else if (input && String(input.value || '').trim() === text) input.value = '';
   }
 
   // 117n-M1：el/clear 从 steward-chips.js import（六个消费方零本地重复定义）。
-  // ask：这一句说的是哪一道题（「你的回答已送到」、「没成：……」）。下一道题一来它就收走，不留在新问题底下。
-  // stays：那道题走了、后面也没有别的题时还留着 —— 它说的正是那道题怎么走的。没送成的那几句跟着题走。
-  function note(text, ask = '', stays = false) {
-    writeNote('stewardDrawerNote', text); noteAsk = { id: String(ask), stays };
-  }
-  function dropStaleNote() {
-    const now = String(pendingForThread?.id || '');
-    if (noteAsk.id && now !== noteAsk.id && (now || !noteAsk.stays)) note('');
-  }
-  // 33 号文 §4「抽屉 failNote 对齐看板」：判据与看板那一条（steward-board.js 的 117n-M1② 版本）
-  // 逐条同 —— 稳定码先经 stewardErrorCode 查 steward.queued，取 wait.label 说「在等什么」（与看板
-  // 行、服务端一处算出的 label 逐字同源）；其余情形一律经 stewardReason 取值（先按码），绝不 String(error)
-  // 直落（结构化信封会被拍扁成 "[object Object]"）—— 对齐之前这里正是那个弱化版。
-  // apiErrorInfo 仍在：api() 抛的 Error 把整个 JSON 信封放在 message 里，先解成信封形状，
-  // 随后三处判据读到的字段与看板逐个等价。
-  // 128b(Brief §4.2 第 18 条):撤回相关的稳定码给人话 —— 修前两次撤回交错时,管家壳把原串 'rewind_superseded' 摆给用户。
-  const STEWARD_DRAWER_SESSION_ERROR_KEYS = Object.freeze({
-    'session.rewind_superseded': 'error.api.rewindSuperseded',
-    'session.rewound_during_write': 'error.api.rewoundDuringWrite',
-    'session.history_changed_during_compact': 'error.api.historyChangedDuringCompact',
-  });
-  // ask：没成的是对哪一道题的回答。
-  function failNote(error, ask = '') {
-    const info = (error instanceof Error) ? apiErrorInfo(error) : error;
-    const code = stewardErrorCode(info);
-    if (STEWARD_DRAWER_SESSION_ERROR_KEYS[code]) { note(t(STEWARD_DRAWER_SESSION_ERROR_KEYS[code]), ask); return; }
-    if (code === 'steward.queued' || code === 'thread.queued') {
-      const label = stewardQueuedWaitLabel(info, t);   // W2-F5：递 t，等待原因按本地化键说
-      note(label ? t('stewardShell.chat.errQueued', { wait: label }) : t('stewardShell.chat.errQueuedPlain'), ask);
-      return;
-    }
-    // 对线程说的话没有递进去（13br）：每个码有自己的一句，说清它在等什么；开不了跑的那个再带上原因。
-    if (/^(?:thread|steer)\.|^question\.value_invalid$/.test(code) && apiErrorSentence({ code }, t)) { note(stewardReason(info, t), ask); return; }
-    // 别处已经答过、或者它不再等了：这一句说的就是那张卡为什么不见了。
-    const settled = code === 'permission.not_pending' || ['stewardShell.chat.errHandled', 'stewardShell.chat.errNotWaiting'].includes(stewardActErrorKey(code.replace(/^intervention\./, '')));
-    note(t('stewardShell.drawer.failed', { error: stewardReason(info, t) }), ask, settled);
-  }
+  const { note, dropStaleNote, failNote, answerFailed } = createDrawerNotes({ t, threadId: () => sessionId, asking: () => pendingForThread?.id });
 
   // ── 五态：只经 mission-state.js（全仓唯一判据），人话走 i18n（LABELS 是中文单语） ──────
   // 33 号文 §4：判据本体已收进本模块导出的 stewardThreadStateOf（看板 import 同一份），这里只剩短名。
@@ -1216,6 +1231,7 @@ export function createStewardDrawer({
     if (!section || !list || !options) return;
     const ask = asksYouNow();
     section.hidden = !ask;
+    askWords.paint();
     if (!ask) { askSignature = askPainted = ''; clear(options); }
     const meta = clear(byId('stewardDrawerAskMeta'));
     const answer = byId('stewardDrawerAskAnswer');
@@ -1252,7 +1268,7 @@ export function createStewardDrawer({
     if (answer) answer.hidden = kind === 'permission' || kind === 'plan' || kind === 'pool' || kind === 'question' && !questionTakesWords(pendingForThread);
     // 换了一条要你决定的事，或同一条的说法变了：那一小会儿按了不算（prompt-press.js）。
     const signature = [kind, String(pendingForThread && pendingForThread.id || ''), lines.join('\n'), Boolean(view && view.complete)].join('|');
-    if (kind === 'permission' && signature !== askSignature) press.changed();
+    if (signature !== askSignature && (kind === 'permission' || askSignature)) press.changed();
     askSignature = signature;
     // 按钮没变就不重摆：重摆一次，正按着的那一下和键盘焦点就落空了。
     const replies = askOptionReplies(), key = JSON.stringify([sessionId, signature, replies, t('promptQueue.row.details')]);
@@ -1269,8 +1285,8 @@ export function createStewardDrawer({
       }
       const button = Object.assign(el('button', 'steward-drawer-reply', reply.label), { type: 'button' });
       button.dataset.replyKind = reply.kind;
-      if (reply.kind === 'permission') press.watch(button, reply.interventionId);
-      button.onclick = event => { if (reply.kind !== 'permission' || press.accepts(reply.interventionId, event)) runQuickReply(reply); };
+      press.watch(button, reply.interventionId);
+      button.onclick = event => { if (press.accepts(reply.interventionId, event)) runQuickReply(reply); };
       options.appendChild(button);
     }
   }
@@ -1284,6 +1300,7 @@ export function createStewardDrawer({
     if (!text || !sessionId) return;
     const ask = asksYouNow();
     if (!ask) return;
+    if (askWords.strange()) { askWords.paint(); note(t('stewardShell.drawer.askWordsHeld'), pendingForThread?.id || ''); return; }   // 写给上一道题的，不交给这一道
     // 走查 S-13：成功之后才清输入框（修前先清后发，被拒／断网那句话就丢了）；在飞期间挡掉重复回车，免得同一句发两遍。
     if (askSending) return;
     askSending = true;
@@ -1696,13 +1713,6 @@ export function createStewardDrawer({
   // ── 直连发话（§8.13「不经管家」）：steward-thread-composer.js。话往哪儿走由服务端一处定（13br），本栏与工作台同一个入口。
   const composer = createThreadComposer({ byId, id: () => sessionId, title: () => displayTitle, note, fail: failNote, after: refreshOnce });
 
-  // 没成的那一句只写在它那道题底下。等回音的时候换了线程、或者这里已经是下一道题了，就单独说清是给哪一条的。
-  // typed：是在回答框里写的（写的话还在那条线程的框里）。
-  function answerFailed(error, ask, id, title, typed = false) {
-    const now = String(pendingForThread?.id || '');
-    if (id === sessionId && (!ask || !now || now === String(ask))) { failNote(error, ask); return; }
-    toast(t(typed ? 'stewardShell.drawer.typedNotDelivered' : 'stewardShell.drawer.answerNotDelivered', { title, reason: stewardReason(error, t) }), 'err');
-  }
   async function runQuickReply(reply) {
     const id = sessionId, name = displayTitle, failed = error => answerFailed(error, reply.interventionId, id, name), answered = () => { if (id === sessionId) note(t('stewardShell.drawer.answered'), reply.interventionId, true); };   // 等回音的时候换了线程：那一句不落到别的线程底下
     if (!reply || reply.kind === 'window') { if (reply) doc().dispatchEvent(new CustomEvent('ruyi:open-prompt', { detail: { id: reply.interventionId } })); return; }
@@ -1722,7 +1732,7 @@ export function createStewardDrawer({
           }),
         });
         if (!taken || taken.ok !== true) { failed((taken && taken.error) || 'answer_failed'); return; }
-        answered(); if (pendingForThread?.id === reply.interventionId) byId('stewardDrawerAskInput').value = '';   // 那半句是写给这道题的
+        answered(); if (pendingForThread?.id === reply.interventionId && !askWords.strange()) byId('stewardDrawerAskInput').value = '';   // 那半句是写给这道题的
       } else if (reply.kind === 'plan' || reply.kind === 'pool') {
         // 117m-A2：这两类走【既有】的统一决策契约端点（75b 立的那一条，交办台的收件箱抽屉走的
         // 就是它）。不新起路径，也不各自去找 /api/plan/decision 与 /api/agent-runs/:id 那两个
@@ -2316,6 +2326,7 @@ export function createStewardDrawer({
     bindEnterToSubmit(byId('stewardDrawerInput'), () => composer.submit());
     // 117l D4：问答框的 Enter 与底部输入框同一套规矩（Shift+Enter 换行、输入法组合中不发）。
     bindEnterToSubmit(byId('stewardDrawerAskInput'), () => submitAsk());
+    byId('stewardDrawerAskInput')?.addEventListener('input', askWords.typed);
 
     const document_ = doc();
     if (document_) {

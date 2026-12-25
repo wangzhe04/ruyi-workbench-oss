@@ -117,27 +117,11 @@ async function observeReady(scene, entry, pid, stopped) {
   return runtime;
 }
 
-async function requestMaintenance(dir, url, token) {
-  const initial = await requestJson(url, token, '/api/work-data/status');
-  assert.equal(initial.status, 200, 'maintenance status HTTP');
-  assert.equal(initial.value.capabilities?.worker, true, 'production maintenance worker available');
-  assert.equal(initial.value.job, null, 'no existing maintenance job');
-  const backupDirectory = path.join(dir, 'backups');
-  fs.mkdirSync(backupDirectory);
-  const result = await requestJson(url, token, '/api/work-data/jobs', {
-    operation: 'export', password: 'synthetic SR6 packaged export password', backupDirectory,
-    expectedAuthority: initial.value.authority
-  });
-  assert.equal(result.status, 202, 'maintenance accepted: ' + (result.value.error?.code || 'export'));
-  assert.match(result.value.job?.id || '', /^[a-f0-9]{48}$/, 'accepted maintenance job');
-  return { id: result.value.job.id, operation: 'export' };
-}
-
 async function runMode(root, probe, entry, mode) {
   const dir = path.join(root, mode);
   fs.mkdirSync(dir);
   const scene = prepareScene(dir);
-  const maintenance = mode === 'maintenance', terminalClose = mode === 'terminal-close';
+  const terminalClose = mode === 'terminal-close';
   const abnormal = mode === 'terminate' || terminalClose;
   const conpty = mode !== 'graceful';
   let args = entry.args;
@@ -146,7 +130,7 @@ async function runMode(root, probe, entry, mode) {
     args = ['--require', preload, ...args];
   }
   const commandLine = fixedSpawnCommandLine(entry.executable, args);
-  const probeArgs = [entry.executable, commandLine, ...(maintenance ? ['maintenance'] : [])];
+  const probeArgs = [entry.executable, commandLine];
   const child = spawn(conpty ? probe : entry.executable, conpty ? probeArgs : args,
     { cwd: entry.cwd, env: scene.env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   const lines = [];
@@ -154,7 +138,7 @@ async function runMode(root, probe, entry, mode) {
   const events = readline.createInterface({ input: child.stdout });
   events.on('line', line => {
     if (Object.values(actionReceipts).includes(line)
-      || /^(?:started |exited |console-released$|fixture-job-ended$|fixture-sigterm(?:-armed)?$)/.test(line)) lines.push(line);
+      || /^(?:started |exited |console-released$|fixture-sigterm(?:-armed)?$)/.test(line)) lines.push(line);
   });
   child.stdout.once('end', () => { stdoutEOF = true; });
   child.stderr.setEncoding('utf8');
@@ -195,14 +179,11 @@ async function runMode(root, probe, entry, mode) {
     let cliExitCode;
     if (conpty) {
       assert.ok(!stopped() && !lines.some(line => line.startsWith('exited ')), 'ConPTY is active before the exit request');
-      if (maintenance) {
-        child.stdin.write('wait-maintenance\n');
-        checkpoint('maintenance-accepted', await requestMaintenance(dir, 'http://127.0.0.1:' + port, token));
-      } else child.stdin.write(mode + '\n');
+      child.stdin.write(mode + '\n');
       const exited = await waitFor(() => lines.map(line => /^exited (\d+)$/.exec(line)).find(Boolean),
-        maintenance ? 65000 : 35000, 'original CLI exits after ' + mode, stopped);
+        35000, 'original CLI exits after ' + mode, stopped);
       assert.deepEqual(lines.slice(0, lines.indexOf(exited[0])).filter(line => Object.values(actionReceipts).includes(line)),
-        maintenance ? [] : [actionReceipts[mode]], 'only the requested native exit action precedes CLI exit');
+        [actionReceipts[mode]], 'only the requested native exit action precedes CLI exit');
       cliExitCode = Number(exited[1]);
       if (!terminalClose) assert.equal(cliExitCode, abnormal ? 73 : 0, 'original CLI reports the requested exit code');
     } else {
@@ -223,7 +204,7 @@ async function runMode(root, probe, entry, mode) {
     const homeCount = remainingHomes.length;
     const originalHomeRemoved = !remainingHomes.includes(homes[0]);
     if (!abnormal) assert.ok(originalHomeRemoved, 'original model resident home is removed by the CLI');
-    if (!maintenance && !abnormal) assert.equal(homeCount, 0, 'no model resident homes remain');
+    if (!abnormal) assert.equal(homeCount, 0, 'no model resident homes remain');
     const exitProof = { cliExitCode, remaining, homeCount, originalHomeRemoved };
     if (conpty) {
       assert.ok(!stopped() && !lines.includes('console-released'), 'process and home checks precede probe release');
@@ -231,7 +212,6 @@ async function runMode(root, probe, entry, mode) {
       child.stdin.end('release\n');
       await waitFor(() => terminal, 15000, 'pseudoconsole release');
       assert.ok(lines.includes('console-released'), 'fixture releases its console after acceptance');
-      if (maintenance) assert.ok(lines.includes('fixture-job-ended'), 'fixture job settles detached maintenance processes separately');
     }
     assert.deepEqual(terminal, { code: 0, signal: null }, conpty ? 'probe exits zero' : 'CLI exits zero');
     assert.ok(stdoutEOF && stderrEOF, 'both controller streams reached EOF');
@@ -240,8 +220,7 @@ async function runMode(root, probe, entry, mode) {
       console.log(mode + ': CLI exit ' + cliExitCode + ', resident home ' + (originalHomeRemoved ? 'removed' : 'retained'));
       runner.ok(true, mode + ' leaves neither original CLI nor model process');
     } else {
-      runner.ok(true, maintenance ? 'production maintenance normally exits the original packaged CLI and cleans up its real model'
-        : conpty ? 'terminal Ctrl+C reaps the real CLI and model before closing the pseudoconsole'
+      runner.ok(true, conpty ? 'terminal Ctrl+C reaps the real CLI and model before closing the pseudoconsole'
         : 'production graceful handler reaps the real CLI and model after fixture SIGTERM dispatch');
     }
   } catch (error) {
@@ -279,7 +258,7 @@ async function main() {
   const csc = path.join(process.env.WINDIR, 'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
   execFileSync(csc, ['/nologo', '/target:exe', '/platform:x64', '/out:' + probe, path.join(__dirname, 'fixtures/cli-console-probe.cs')],
     { windowsHide: true, timeout: 30000 });
-  const modes = abnormal ? ['terminate', 'terminal-close'] : [packaged ? 'maintenance' : 'graceful', 'ctrl-c'];
+  const modes = abnormal ? ['terminate', 'terminal-close'] : packaged ? ['ctrl-c'] : ['graceful', 'ctrl-c'];
   for (const mode of modes) {
     try { await runMode(dir, probe, entry, mode); }
     catch (error) { runner.fail(mode + ': ' + error.stack); }

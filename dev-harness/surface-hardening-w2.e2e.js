@@ -232,13 +232,10 @@ const alive = pid => { try { process.kill(pid, 0); return true; } catch { return
       ok(rt.status === 200, `R7 非本机对端自带正确头 token 仍可用(显式放行的远端靠 token 鉴权,实得 ${rt.status})`);
       const rh = await req(lanIp, portR, 'GET', '/health', { hostHeader });
       ok(rh.status === 200, 'R8 /health 对远端照常');
-      const maintenance = await lo(portR, 'GET', '/api/work-data/status', { token: tokenR });
-      ok(maintenance.status === 200 && maintenance.json?.ok === true && maintenance.json.capabilities?.worker === false,
-        'R9 non-loopback ordinary serve reports maintenance worker unavailable');
-      const unavailable = await lo(portR, 'POST', '/api/work-data/jobs', { token: tokenR, body: {
-        operation: 'enable', password: 'surface synthetic backup password', expectedAuthority: maintenance.json?.authority, backupDirectory: R.work } });
-      ok(unavailable.status === 501 && unavailable.json?.error?.code === 'work_data_setup.worker_unavailable',
-        'R10 unavailable loopback maintenance refuses typed admission without stopping ordinary serve');
+      const far = await req(lanIp, portR, 'GET', '/api/data-backup/status', { hostHeader }), ask = await req(lanIp, portR, 'POST', '/api/data-backup/jobs', { hostHeader, body: { kind: 'backup', directory: R.work } });
+      ok(far.status === 403 && ask.status === 403 && !/ruyi/i.test(far.json?.place?.start || ''), `R9 非本机对端不带 token:读不到数据位置,也做不了备份(实得 ${far.status} / ${ask.status})`);
+      const old = await Promise.all([['GET', 'status'], ['POST', 'jobs'], ['POST', 'uploads'], ['GET', 'hygiene']].map(([method, name]) => lo(portR, method, '/api/work-data/' + name, { token: tokenR, ...(method === 'POST' ? { body: {} } : {}) })));
+      ok(old.every(row => row.status === 403 && row.json?.error?.code === 'auth.denied'), 'R10 旧加密的接口没有了(没登记的地址一律 403 auth.denied,带对的 token 也一样):' + old.map(row => row.status));
     }
 
     /* ═══ [P] 端口:另一个数据目录的实例占着端口 → 顺延,不杀 ═══ */

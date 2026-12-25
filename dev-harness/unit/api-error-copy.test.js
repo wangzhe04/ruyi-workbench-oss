@@ -57,9 +57,10 @@ test('presenter localizes stable codes from HTTP bodies and never returns a raw 
     const present = await presenterFor(lang);
     const t = tFor(lang);
     const http = value => new Error(JSON.stringify(value));
-    // 维护期发消息的真实形状：无 message 的结构化错误（冷端服务的 denied()）、遗留裸串、只带 code 的 internal_error。
+    // 停收新活时发消息的真实形状：无 message 的结构化错误、message 就是码、只带 code 的 internal_error；以及没有专属文案的旧码。
     const cases = [
-      [http({ ok: false, error: { code: 'work_data_setup.takeover_committed' }, retry: false }), t('error.code.workDataSetupTakeoverCommitted')],
+      [http({ ok: false, error: { code: 'work_data_setup.receipt_owner_unavailable' }, retry: false }), t('error.code.workDataSetupReceiptOwnerUnavailable')],
+      [http({ ok: false, error: { code: 'work_data_setup.no_such_code' }, retry: false }), t('error.api.codeOnly', { code: 'work_data_setup.no_such_code' })],
       [http({ ok: false, error: { code: 'work_data_setup.busy', params: {}, message: 'work_data_setup.busy' } }), t('error.code.workDataSetupBusy')],
       [http({ ok: false, error: { code: 'api.internal_error', params: {}, message: 'work_data.maintenance_busy' } }), t('error.code.workDataMaintenanceBusy')],
       [http({ ok: false, error: { code: 'auth.token_invalid' }, retry: false }), t('error.api.authToken')],
@@ -152,6 +153,30 @@ test('a refused value names the field and what it wants, in both languages', asy
   }
 });
 
+// 3.3 takes the encryption of the working data out module by module. Its words must not outlive the code that raises them.
+test('a code of the withdrawn encryption has words only while something in the back end raises it', () => {
+  const list = fs.readFileSync(path.join(pub, 'js/api-error-i18n.js'), 'utf8'), src = path.join(root, 'ruyi-workbench/app/src');
+  const sources = fs.readdirSync(src).filter(name => name.endsWith('.js')).map(name => fs.readFileSync(path.join(src, name), 'utf8'));
+  const codes = [...new Set([...list.matchAll(/'(work_data[a-z_]*\.[a-z0-9_]+|upload\.sealed_unavailable|rlink\.protected)'/g)].map(m => m[1]))];
+  assert.ok(codes.includes('work_data.maintenance_busy'), codes.join());
+  // Written out, or put together from its first part and a quoted second part in the same module.
+  const raised = code => { const at = code.indexOf('.') + 1, tail = new RegExp("['\"`]" + code.slice(at) + "['\"`]"); return sources.some(text => text.includes(code) || text.includes(code.slice(0, at)) && tail.test(text)); };
+  assert.deepEqual(codes.filter(code => !raised(code)), [], 'take these out of js/api-error-i18n.js and out of the four locale files');
+  assert.equal(raised('work_data_setup.no_such_code'), false);
+});
+
+// The page "Backup and restore" names what a backup waits for by its kind, and joins the key from it (data-backup-settings.js).
+test('every kind of work that a backup can wait for has its words in both languages', () => {
+  const { bracedBlock } = require('../lib/source-slice.js'), source = file => fs.readFileSync(path.join(root, 'ruyi-workbench/app/src', file), 'utf8');
+  const counted = [...bracedBlock(source('13ag-work-data-maintenance.js'), /\bbusy:(?= \{\r?\n)/).matchAll(/(?:[{,]\s*)([a-zA-Z]+):/g)].map(m => m[1]);
+  const named = [...source('13bm-data-backup.js').matchAll(/kind: '([a-zA-Z]+)', count/g)].map(m => m[1]);
+  for (const name of ['turns', 'agentRuns', 'scheduler', 'services', 'helperRequests']) assert.ok(counted.includes(name), name + ' in ' + counted.join());
+  for (const name of ['questions', 'requests', 'pendingWrites', 'writes', 'other']) assert.ok(named.includes(name), name + ' in ' + named.join());
+  for (const kind of new Set([...counted, ...named])) for (const [lang, catalog] of Object.entries(catalogs)) {
+    const text = catalog['workData.blocker.' + kind]; assert.ok(typeof text === 'string' && text.trim().length >= 4, lang + ' ' + kind); assert.equal(CJK.test(text), /^(?:zh|docsZh)$/.test(lang), text);
+  }
+});
+
 test('privacy failure table covers gateway, regex and credential vault codes with mirrored copy', async () => {
   const { privacyFailure } = await esm('js/privacy-failure.js');
   const { collectEmitted } = require('../lib/experience-gates-codes.js');
@@ -201,6 +226,24 @@ test('G-codes gate: missing dedicated copy for HTTP-reachable and privacy codes 
   const scan = await scanErrorCopy(root);
   // 151 阶段 1 改前 146（A 102 + B 44）。上限按本批落地后的实测值钉住：新增后端码时同一刀补文案，不许回涨。
   assert.ok(scan.gateMissing <= 0, 'gate missing ' + scan.gateMissing + ': ' + scan.missing.filter(r => r.tier !== 'C').map(r => r.code).join(', '));
+});
+
+// Words must not outlive the code that raises them. The whole code counts, or its last part where the module itself joins the two:
+// 'protected' alone is also a result of the motion checks (04jt) and of the correction of speech (05), so a loose search finds everything.
+test('every HyperLink and picture code that has words is still raised by the back end', () => {
+  const src = path.join(root, 'ruyi-workbench/app/src'), read = file => fs.readFileSync(path.join(pub, 'js', file), 'utf8');
+  const modules = fs.readdirSync(src).filter(name => name.endsWith('.js')).map(name => ({ name, text: fs.readFileSync(path.join(src, name), 'utf8') }));
+  const raised = code => {
+    const [, family, tail] = /^(rlink\.|privacy\.image_)(.+)$/.exec(code), quoted = word => new RegExp("['\"`]" + word.replaceAll('.', '\\.') + "['\"`]");
+    const call = (name, word) => new RegExp('\\b' + name + "\\(\\s*'" + word + "'");
+    return modules.some(({ name, text }) => quoted(code).test(text) || (family === 'rlink.' ? /^04[jk]/.test(name) && call('problem', tail).test(text)
+      : text.includes("'privacy.image_' + ") && call('fail', tail).test(text) || name === '03a-privacy-gateway.js' && call('fail', 'image_' + tail).test(text)));
+  };
+  const listed = (file, family) => [...new Set([...read(file).matchAll(/'((?:rlink\.|privacy\.image_)[a-z_]+)'/g)].map(m => m[1]).filter(code => code.startsWith(family)))];
+  const links = listed('api-error-i18n.js', 'rlink.'), pictures = listed('privacy-failure.js', 'privacy.image_');
+  assert.ok(links.length >= 25 && pictures.length >= 5, links.length + ' ' + pictures.length);
+  assert.deepEqual([...links, ...pictures].filter(code => !raised(code)), [], 'take these out of the table and, when nothing else uses them, their words out of the four locale files');
+  assert.equal(raised('rlink.protected'), false); assert.equal(raised('privacy.image_source_cleanup_unknown'), false);
 });
 
 // What a person reads in the steward's column, on the board and in the talk when something is refused. The codes are not written
