@@ -1,0 +1,133 @@
+'use strict';
+// A turn looks the same while it runs, up to its end, as when its thread is opened again. The same events go to the real page
+// modules one by one, and through the real 02c and 10b into the message that is drawn from the thread (lib/two-drawings.js).
+//
+// KNOWN holds what still differs, with the reason. The list may only get shorter: a line that is no longer true turns this red
+// as well, and MOST is lowered with it. `for good` is what stays different on purpose.
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { openTwoDrawings, difference } = require('../lib/two-drawings');
+
+let two;
+before(async () => { two = await openTwoDrawings(); });
+after(() => two?.close());
+
+const says = text => ({ type: 'assistant_delta', text }), thinks = text => ({ type: 'thinking_delta', text });
+const uses = (id, name = 'file_read', batchId = id) => ({ type: 'tool_use', id, name, input: { path: id }, batchId }), gets = (id, content = 'ok', isError = false) => ({ type: 'tool_result', id, content, isError });
+const STOP = { type: 'STOP' }, CUT = { type: 'CUT' }, AWAY = { type: 'AWAY' };
+const WHO = { task: '查资料', roleLabel: '研究员', model: 'm1' };
+const helper = (id, more = {}) => ({ type: 'subagent', id, state: 'start', toolTier: 'read', agentKey: 'n1', runId: 'run', ...WHO, ...more });
+const helped = (id, more = {}) => ({ type: 'subagent', id, state: 'end', ok: true, resultChars: 2, agentKey: 'n1', runId: 'run', ...WHO, ...more });
+const crew = (state, more = {}) => ({ type: 'agent_workflow', state, id: 'run', nodeCount: 1, concurrency: 1, ...more });
+const ledger = done => ({ type: 'mission', mission: { id: 'm', goal: 'g', milestones: [{ status: 'done' }, { status: done ? 'done' : 'open' }] } });
+const NATIVE = { native: true, engine: 'claude', model: undefined, agentKey: undefined, toolTier: '', runId: undefined }, KIMI = { native: true, engine: 'kimi', agentKey: undefined, toolTier: undefined, runId: undefined };
+const refused = (text, errorClass, error, result) => [[], { refused: { text, errorClass, error, result } }];
+
+const TURNS = {
+  'thinking and an answer': [[thinks('想'), says('好')]],
+  'one tool': [[says('看。'), uses('a'), gets('a'), says('好')]],
+  'thinking and tools by turns': [[thinks('一'), uses('a'), gets('a'), thinks('二'), uses('b'), gets('b'), thinks('三'), uses('c'), gets('c'), says('好')]],
+  'two batches of two tools': [[says('先看。'), uses('a', 'file_read', '1'), uses('b', 'file_read', '1'), gets('a'), gets('b'), uses('c', 'file_read', '2'), uses('d', 'file_read', '2'), gets('c'), gets('d'), says('好')]],
+  'a pair of tools, one fails': [[uses('a', 'file_read', '1'), uses('b', 'file_read', '1'), gets('a'), gets('b', 'no', true), says('好')]],
+  'back in the thread while a tool runs': [[uses('a'), AWAY, gets('a'), says('好')]],
+  'stopped while a tool runs': [[says('我来跑。'), uses('a', 'powershell_run'), STOP], { end: 'stop' }],
+  'stopped after a file was written': [[uses('a', 'file_write'), gets('a', { ok: true }), says('写了'), STOP], { end: 'stop' }],
+  'stopped before it said a word': [[STOP], { end: 'stop' }],
+  'stopped while a helper works': [[helper('s'), STOP], { end: 'stop' }],
+  'the connection breaks': [[says('说一半'), CUT, says('说完')]],
+  'compaction in the middle of an answer': [[says('前半句'), { type: 'compact', phase: 'completed', beforeTokens: 9000, afterTokens: 3000 }, says('后半句')]],
+  'a plan, approved with a note': [[says('PLAN: 做'), { type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, { type: 'plan_decision', planId: 'p', decision: 'approve', note: '先测' }, { type: 'plan_note', text: '先测' }, says('做完')]],
+  'a plan of Kimi Code': [[{ type: 'kimi_plan_snapshot', planId: 'k', markdown: '一', path: 'p.md' }, { type: 'kimi_plan_snapshot', planId: 'k', markdown: '一二' }, says('好')]],
+  'a permission that is refused with a reason': [[{ type: 'permission_request', requestId: 'r', toolName: 'file_write', tier: 'edit' }, { type: 'permission_decision', requestId: 'r', behavior: 'deny', message: 'turn disconnected' }, says('好')]],
+  'a question': [[{ type: 'ask_user', questionId: 'q', questions: [{ id: '1', question: '哪个?' }] }, { type: 'question_answer', questionId: 'q', ok: true, summary: '左边' }, says('好')]],
+  'a helper': [[helper('s'), { ...uses('x'), subagentId: 's' }, { ...gets('x'), subagentId: 's' }, helped('s', { result: '结论' }), says('好')]],
+  'a helper that fails': [[helper('s', { roleClamped: 'read' }), helped('s', { ok: false, result: '网断了', roleClamped: 'read' }), says('好')]],
+  'a helper of Kimi Code': [[helper('s', KIMI), helped('s', { ...KIMI, result: '结论' }), says('好')]],
+  'a helper of Claude Code': [[helper('s', NATIVE), helped('s', { ...NATIVE, result: '结论' }), says('好')], { nativeAgents: [{ toolUseId: 's', ok: true, task: '查资料', roleLabel: '研究员', result: '结论' }] }],
+  'a team of helpers': [[uses('o', 'orchestrate_agents'), crew('start'), helper('s'), helped('s', { result: '结论' }), crew('end', { status: 'succeeded', succeeded: 1, failed: 0 }),
+    gets('o', { ok: true, kind: 'agent_envelope', runId: 'run', nodes: [{ nodeId: 'n1', status: 'succeeded', role: '研究员', summary: '结论' }] }), says('好')]],
+  'a team in the background': [[uses('o', 'orchestrate_agents'), crew('start', { background: true }), gets('o', { ok: true, accepted: true, runId: 'run' }), helper('s', { background: true }), says('先走了')]],
+  'the task ledger between two thoughts': [[ledger(false), thinks('想一'), ledger(true), thinks('想二'), says('好')]],
+  'the person says something in between': [[says('做'), { type: 'steered', text: '快点' }, says('好')]],
+  'the provider refuses': [[says('我看看。')], { end: 'fail', error: 'HTTP 401: {"error":{"message":"bad key"}}', errorClass: 'provider_misconfigured' }],
+  'it fails after a file was written': [[uses('a', 'file_write'), gets('a', { ok: true })], { end: 'fail', error: 'HTTP 502: upstream', errorClass: 'provider_error' }],
+  'a command-line engine fails': [[says('我看看。')], { end: 'fail', error: 'boom', errorClass: 'claude_cli_error', exitCode: 1 }],
+  'no program': refused('未检测到 Claude Code CLI。', 'cli_missing', 'Claude Code CLI not found', { reason: 'claude_not_found', code: 'cli-missing' }),
+  'the provider is not set up': refused('还没有选定模型。', 'provider_misconfigured', 'no model is selected for this provider', { reason: 'provider_misconfigured', errorClass: 'provider_misconfigured' }),
+  'nothing said': [[]],
+  'the tokens': [[{ type: 'usage', usage: { input_tokens: 10, output_tokens: 5 } }, says('好')], { usage: { usage: { input_tokens: 10, output_tokens: 5 } } }],
+};
+
+// '-' only while it runs and at its end, '+' only in the thread that is opened again.
+const KNOWN = {
+  'two batches of two tools': ['one grouping for both', ['-   tool-group: ▸已完成 2 个工具调用', '+   tool-group: ▸已完成 4 个工具调用', '-   tool-group: ▸已完成 2 个工具调用']],
+  'a pair of tools, one fails': ['one grouping for both: the failure must be seen', ['- tool-group: ▸已完成 2 个工具调用', '-   tool file_read [完成] · 2.5s -> ok', '-   tool file_read [出错] · 2.5s -> no', '+ tool file_read [完成] · 2.5s -> ok', '+ tool file_read [出错] · 2.5s -> no']],
+  'stopped after a file was written': ['only until the server has finished: then the stored row takes its place (turnCut)', ['+ turn-summary: files changed']],
+  'the connection breaks': ['only until the connection is back: then the stored row takes its place (turnCut)', ['- bubble: 说一半', '- msg-error: the connection broke', '+ bubble: 说一半说完']],
+  'compaction in the middle of an answer': ['the note belongs into the status bar', ['- bubble: 前半句', '- msg-note: 🗜 自动压缩已完成：9K → 3K', '- bubble: 后半句', '+ bubble: 前半句后半句']],
+  'a plan, approved with a note': ['one card for the plan', ['- plan-card: E 提出了执行计划，待你批准PLAN: 做带意见批准批准执行修改意见放弃✓ 计划已批准（带修改意见）（点此展开原文）', '- msg-note: 已按你的补充意见继续：先测', '+ plan-card: 执行计划已批准PLAN: 做先测', '+ msg-note: 先测']],
+  'a helper': ['for good: the single tools of a helper are not kept', ['-   tool file_read [完成] · 1.2s -> ok']],
+  'a helper of Claude Code': ['one card for a helper', ['- subagent-card: 🤖子任务：查资料✓ 完成 · 2 字结论 · 研究员 · Claude 原生', '+ subagent-card: 🤖子任务：查资料✓ 已完成 · 研究员 · Claude 原生']],
+  'a team of helpers': ['one card for a team', ['- subagent-card: 🕸️助手分头做 · 1 个助手已完成 · 成功 1 / 失败 0', '-   workflow-note: 按先后顺序做，后面的等前面的做完。', '- subagent-card: 🤖子任务：查资料✓ 完成 · 2 字结论 · 研究员 · m1', '-   sa-result: 子任务结论结论复制⋯仅本次复制明文',
+    '+ narrative-state-card: 助手分头做 · 1 个助手完成', '+   subagent-card: 🤖研究员完成', '+     sa-result: 代理摘要结论']],
+  'a team in the background': ['one card for a team', ['- subagent-card: 🕸️助手分头做 · 1 个助手后台运行 · 并行 1 · 本回合不等待', '-   workflow-note: 按先后顺序做，后面的等前面的做完。', '+ narrative-state-card: 助手分头做 · 1 个助手后台运行']],
+  'the task ledger between two thoughts': ['one way to split thoughts', ['- thinking: 思考 · 2 字 | 想一', '- thinking: 思考 · 2 字 | 想二', '+ thinking: 思考 · 4 字 | 想一想二']],
+  'the person says something in between': ['the badge confirms that it was handed over', ['- turn-segment: ✓ 已注入快点', '+ turn-segment: 插话快点']],
+};
+const MOST = 12;
+
+test('every turn: at its end and drawn from the thread', async t => {
+  assert.ok(Object.keys(KNOWN).length <= MOST, 'the list only gets shorter');
+  assert.deepEqual(Object.keys(KNOWN).filter(name => !TURNS[name]), []);
+  for (const [name, [script, options]] of Object.entries(TURNS)) await t.test(name, async () => {
+    const { live, stored } = await two.turn(script, options);
+    assert.ok(live.length && stored.length, 'both drew something');
+    assert.deepEqual(difference(live, stored), KNOWN[name]?.[1] || []);
+  });
+});
+
+test('the page dropped the beginning of a very long turn: it is said, and at the end the whole row is drawn from the thread', async () => {
+  const long = Array.from({ length: 11 }, (_, i) => says('段' + i + ' ' + 'x'.repeat(200000)));
+  const { live, stored, drawnAgain } = await two.turn([...long, AWAY, says('完')]);
+  assert.match(live[0], /^msg-note: /); assert.doesNotMatch(live.join(), /段0 /); assert.match(stored[0], /段0 /);
+  assert.equal(drawnAgain, 1);
+  assert.equal((await two.turn([says('短'), AWAY, says('完')])).drawnAgain, 0, 'nothing was dropped');
+});
+
+// What a screen reader is given again once the turn is over. The answer was read while it came.
+test('the end of a turn, read aloud: the last stretch again and two rows of buttons', async () => {
+  const { read } = await two.turn([says('看。'), uses('a'), gets('a'), says('好')]);
+  assert.deepEqual(read, ['text', 'msg-actions', 'msg-actions'], 'known; the live region is to be silent here, and then this list is empty');
+});
+
+test('a running turn as a snapshot names its helpers and does not carry what they found, nor times', async () => {
+  const builder = two.app.createTurnSegmentBuilder(), long = 'x'.repeat(5000);
+  builder.consume(uses('a'), 1000); builder.consume(gets('a'), 3500);
+  builder.consume(helper('s', { task: 't'.repeat(300) }), 4000); builder.consume(helped('s', { result: long, resultChars: 5000 }), 5000);
+  builder.consume(helper('n', NATIVE), 5000); builder.consume(helped('n', { ...NATIVE, result: long }), 5000);
+  builder.consume(uses('b'), 6000);
+  const { segments, toolCalls } = builder.liveSnapshot(), [tool, found] = segments;
+  assert.deepEqual([tool.durationMs, found.result, found.resultTruncated], [undefined, undefined, undefined]);
+  assert.deepEqual([found.role, found.model, found.status, found.agentKey, found.workflowId, found.task.length], ['研究员', 'm1', 'done', 'n1', 'run', 200]);
+  assert.ok(!JSON.stringify([segments, toolCalls]).includes('xxxx'));
+  assert.match(two.drawStored({ role: 'assistant', segments, toolCalls }, { readonly: true, running: true })[1], /^subagent-card: .* · 研究员 · m1$/);
+  builder.finalizeAll('stopped', 7000);
+  const kept = builder.snapshot();
+  assert.deepEqual(kept.map(row => [row.status, row.durationMs, row.result?.length, row.resultTruncated]), [['done', 2500, undefined, undefined], ['done', undefined, 4000, true], ['done', undefined, undefined, undefined], ['cancelled', 1000, undefined, undefined]]);
+  // Without a time there is no time, not 0 seconds.
+  const quiet = two.app.createTurnSegmentBuilder(); quiet.consume(uses('a')); quiet.consume(gets('a'));
+  assert.ok(!('durationMs' in quiet.snapshot()[0]));
+});
+
+test('chats of before look as they did', () => {
+  const call = i => ({ id: 'c' + i, name: 'file_read', input: { path: 'p' + i }, result: 'ok' }), old = (count, more = {}) => ({ role: 'assistant', content: '好', thinking: '想', toolCalls: Array.from({ length: count }, (_, i) => call(i)), ...more });
+  const tool = 'tool file_read [完成]  -> ok', head = ['thinking: 思考 · 1 字 | 想', 'bubble: 好'];
+  assert.deepEqual(two.drawStored(old(2)), [...head, tool, tool]);
+  assert.deepEqual(two.drawStored(old(3)), [...head, tool, tool, tool]);
+  assert.deepEqual(two.drawStored(old(5)), [...head, 'tool-group: ▸5 个工具调用', ...Array(5).fill('  ' + tool)]);
+  assert.deepEqual(two.drawStored(old(1, { toolCalls: [{ id: 'g', name: 'Agent', input: {}, result: 'x' }], nativeAgents: [{ toolUseId: 'g', ok: true, task: '查', result: '结论' }] })),
+    [...head, 'subagent-card: 🤖子任务：查✓ 已完成 · Claude 原生', '  sa-result: 子任务结论结论复制⋯仅本次复制明文']);
+  // A helper of which only the number was kept is not drawn, and does not cut a thought in two.
+  assert.deepEqual(two.drawStored({ role: 'assistant', segments: [{ id: '1', type: 'thinking', text: '一' }, { id: '2', type: 'subagent', toolCallId: 's', status: 'done' }, { id: '3', type: 'thinking', text: '二' }] }), ['thinking: 思考 · 2 字 | 一二']);
+  assert.deepEqual(two.drawStored({ role: 'assistant', content: '未检测到 CLI。', source: 'fallback', segments: [{ id: '1', type: 'text', text: '未检测到 CLI。' }] }), ['bubble: 未检测到 CLI。']);
+});

@@ -15,6 +15,8 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   D9 停下时后台代理还在干活:不等它们,存下来的那份当场换上。
 //   D10 网断了,离线时又说了一句(没发出去):网回来以后,断开的那一回合是说完的那一份。
 //   D11 服务中途没了又回来:线程里没有它的回答,屏上说了一半的那张就是仅有的一份,留着,重画也留着。
+//   D13 自己的回合刚说完,对比页面重开以后(单元测试 turn-parity 比的是编出来的事件,这里是真的一轮):工具用了几秒、代理是谁、
+//       做得怎样、说了什么,都还在。按停止的那一轮也一样:换上去的那份里有改动卡和「撤销」。
 // 判定行:`TURN DRAWN ONCE BROWSER E2E: ALL PASS`。
 const fs = require('fs'), os = require('os'), path = require('path');
 const { createRunner } = require('./lib/harness');
@@ -65,6 +67,14 @@ const HOLDS = `(() => {
         const asked = JSON.stringify([...c.messages].reverse().find(m => m.role === 'user')?.content || '');
         if (/列个计划/.test(asked)) { c.text('PLAN: 1. 读文件 2. 改文件'); c.stop(); return true; }
         if (/代理的活/.test(asked) && !/派个代理/.test(asked)) { helping = true; await gate('代理').open; c.text('代理做完了。'); c.stop(); return true; }
+        if (/一起做完/.test(asked)) {
+          const step = c.messages.slice(c.messages.findLastIndex(m => m.role === 'user')).filter(m => m.role === 'tool').length;
+          if (step === 0) { c.text('先写下来。'); c.toolCall('file_write', { path: /停下/.test(asked) ? 'half.txt' : 'made.txt', content: 'x' }, 'call_w' + c.messages.length); return true; }
+          if (/然后停下/.test(asked)) { c.text('写好了,'); await gate('停下').open; c.stop(); return true; }
+          if (step === 1) { c.toolCall('orchestrate_agents', { task: '查一查', agentKey: 'finder', toolTier: 'read', background: true }, 'call_h' + c.messages.length); return true; }
+          await gate('代理开工').open; c.text('都做完了。'); c.stop(); return true;
+        }
+        if (/查一查/.test(asked)) { gate('代理开工').go(); c.text('查到三条。'); c.stop(); return true; }
         if (/派个代理/.test(asked) && c.messages.at(-1).role !== 'tool') { c.toolCall('orchestrate_agents', { task: '代理的活', agentKey: 'helper', toolTier: 'read', background: true }); return true; }
         const word = /慢慢说 [四五十一]+|派个代理/.exec(asked)?.[0]; if (!word) return false;
         if (word === '慢慢说 四') { c.text('开头,'); await gate('开头').open; }
@@ -177,6 +187,19 @@ const HOLDS = `(() => {
     const column = await ev(`({ live: document.querySelector('.thread-live')?.textContent || '', head: document.getElementById('stewardDrawerLastSayHead').textContent, cards: ${plans} })`);
     ok(column.cards === was + 1 && column.live === '' && column.head === zh['stewardShell.drawer.lastSay'], `D8b 计划卡已经在上面,下面不再摆一遍「它正在说」(got ${q(column)})`);
     await go('stream'); await sleep(500); ok(await ev(plans) === was + 1 && await ev(`document.querySelector('.thread-live') === null`), 'D8c 流断了以后也一样');
+
+    /* ── D13 刚说完,对比重开以后 ── */
+    const picture = said => ev(`(() => { const row = [...document.querySelectorAll('#messages .message.assistant')].findLast(n => n.textContent.includes(${q(said)})), words = n => n ? n.textContent.replace(/\\s+/g, ' ').trim() : '';
+      return { tools: [...row.querySelectorAll('.turn-narrative .tool-card')].map(n => [words(n.querySelector('.tc-name')), words(n.querySelector('.tc-status')), words(n.querySelector('.tc-dur'))]),
+        helpers: [...row.querySelectorAll('.subagent-card[data-agent-key]')].map(n => [n.dataset.agentKey, words(n.querySelector('.sa-title'))]), files: row.querySelectorAll('.turn-summary-file').length, undo: Boolean(row.querySelector('.ts-undo, .ts-undo-all')) }; })()`);
+    await mode(a, 'auto'); await bench(a); await idle(); ok(Boolean(await says('一起做完', '都做完了。')), 'D13 前提:它说完了'); await idle(); await sleep(300); const atEnd = await picture('都做完了。');
+    await p.reload(); await bench(a); await until(`document.getElementById('messages').textContent.includes('都做完了。') ? 1 : null`); const again = await picture('都做完了。');
+    const seconds = cards => cards.tools.map(([name, status]) => [name, status]);
+    ok(atEnd.tools.length === 2 && q(seconds(again)) === q(seconds(atEnd)) && again.tools.every(row => /\d+\.\ds$/.test(row[2])), `D13a 工具、它们的结果和用时都在(got ${q([atEnd.tools, again.tools])})`);
+    ok(atEnd.helpers.length === 1 && q(again.helpers) === q(atEnd.helpers), `D13b 代理还在,说得出它是谁(got ${q([atEnd.helpers, again.helpers])})`);
+    ok(atEnd.files === 1 && again.files === 1 && again.undo, `D13c 改动卡和「撤销」都在(got ${q([atEnd, again])})`);
+    ok(Boolean(await says('一起做完,然后停下', '写好了,')), 'D13d 前提:写了文件,说到一半'); await send(at.bench); await idle(); gate('停下').go(); await until(storedLast); now = await picture('写好了,');
+    ok(now.files === 1 && now.undo, `D13e 停下以后,改动卡和「撤销」都在(got ${q(now)})`);
 
     /* ── D9 停下时后台代理还在干活 ── */
     await mode(a, 'auto'); await bench(a); await idle(); ok(Boolean(await says('派个代理', '前半句')) && Boolean(await eventually(() => helping)), 'D9a 前提:它派了代理,自己说到一半');
