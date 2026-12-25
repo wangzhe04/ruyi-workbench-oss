@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 197 | 5856 | 5656 | 1269 | 74 | 0 | 1 |
+| 197 | 5859 | 5661 | 1269 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -161,7 +161,7 @@
 | 143 | `13l-steward-ops.js` | transport | 68 | 179 | 26 |
 | 144 | `13g-steward.js` | transport | 23 | 85 | 14 |
 | 145 | `13m-steward-runner-base.js` | transport | 49 | 20 | 8 |
-| 146 | `13n-steward-arbiter.js` | transport | 47 | 22 | 6 |
+| 146 | `13n-steward-arbiter.js` | transport | 49 | 22 | 6 |
 | 147 | `13o-steward-runner-prompt.js` | transport | 27 | 72 | 19 |
 | 148 | `13p-steward-runner-actions.js` | transport | 47 | 73 | 15 |
 | 149 | `13p1-steward-checks.js` | unclassified | 25 | 28 | 13 |
@@ -169,7 +169,7 @@
 | 151 | `13h-steward-runner.js` | transport | 7 | 52 | 14 |
 | 152 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
 | 153 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
-| 154 | `13bt-thread-folder.js` | unclassified | 7 | 39 | 11 |
+| 154 | `13bt-thread-folder.js` | unclassified | 8 | 44 | 11 |
 | 155 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 156 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
 | 157 | `13s-scheduler.js` | transport | 81 | 56 | 11 |
@@ -1136,17 +1136,17 @@
 | `13bs-thread-follow.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `13bs-thread-follow.js` | `04-permission-runtime.js` | backward | `activeChildren`, `sessionExecutionSnapshot`, `turnSettlers` |
 | `13bs-thread-follow.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
-| `13bt-thread-folder.js` | `00-boot.js` | backward | `apiFailure`, `apiSessionIdInvalid`, `fs`, `json`, `path` |
+| `13bt-thread-folder.js` | `00-boot.js` | backward | `apiFailure`, `apiSessionIdInvalid`, `fs`, `fsp`, `json`, `path` |
 | `13bt-thread-folder.js` | `01-config.js` | backward | `mutateConfig`, `readConfig`, `readJsonBody`, `safeSessionId`, `send` |
 | `13bt-thread-folder.js` | `02-session-store.js` | backward | `ThreadHooks`, `deleteSession`, `isUntitledSessionTitle`, `loadSession`, `openThread`, `sessionAutoTitle`, `sessionDisplayTitle`, `sessionGoneError`, `updateSessionMeta`, `workspaceBaselinePathKey` |
 | `13bt-thread-folder.js` | `03-bridge-guard.js` | backward | `normalizeCwd`, `pathWithinRoot`, `realpathForContainment` |
 | `13bt-thread-folder.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
-| `13bt-thread-folder.js` | `04-permission-runtime.js` | backward | `logEvent`, `redact` |
+| `13bt-thread-folder.js` | `04-permission-runtime.js` | backward | `logEvent`, `redact`, `requestSessionExecutionStop`, `sessionExecutionSnapshot` |
 | `13bt-thread-folder.js` | `06i-steward-core.js` | backward | `stewardSanitizeText` |
 | `13bt-thread-folder.js` | `11-native-tools.js` | backward | `gitReadOnlyGuard`, `runGit` |
 | `13bt-thread-folder.js` | `13j-steward-tool-base.js` | backward | `stewardCanonWorkspacePath`, `stewardDiscardDerivedWorkspaceDir`, `stewardFoldWorkspacePath`, `stewardSpeaksEnglish` |
 | `13bt-thread-folder.js` | `13k-steward-threads.js` | backward | `stewardDeriveThreadCwd`, `stewardLaunchTurn` |
-| `13bt-thread-folder.js` | `13n-steward-arbiter.js` | backward | `stewardArbiterCancel`, `stewardArbiterHold`, `stewardArbiterMove`, `stewardArbiterWaits` |
+| `13bt-thread-folder.js` | `13n-steward-arbiter.js` | backward | `stewardArbiterCanLeave`, `stewardArbiterCancel`, `stewardArbiterHold`, `stewardArbiterLetGo`, `stewardArbiterMove`, `stewardArbiterWaits` |
 | `13c-overlay-routes.js` | `00-boot.js` | backward | `apiFailure`, `cp`, `crypto`, `dataRoot`, `decodeConsoleText`, `externalRoot`, `fs`, `fsp`, `json`, `path` |
 | `13c-overlay-routes.js` | `00c-program-start.js` | backward | `programToStart` |
 | `13c-overlay-routes.js` | `01-config.js` | backward | `readJsonBody`, `send`, `tokenOk` |

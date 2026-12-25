@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 5856,
-    "requiredSymbols": 5656,
+    "providedSymbols": 5859,
+    "requiredSymbols": 5661,
     "edges": 1269,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -33114,6 +33114,7 @@
         "stewardArbiterArmRetry",
         "stewardArbiterBlocked",
         "stewardArbiterBudget",
+        "stewardArbiterCanLeave",
         "stewardArbiterCancel",
         "stewardArbiterClearRetry",
         "stewardArbiterCwdKey",
@@ -33127,6 +33128,7 @@
         "stewardArbiterHasPending",
         "stewardArbiterHold",
         "stewardArbiterHolderAsks",
+        "stewardArbiterLetGo",
         "stewardArbiterMaxParallel",
         "stewardArbiterMove",
         "stewardArbiterPrioritize",
@@ -36119,6 +36121,7 @@
         "threadFolderContinue",
         "threadFolderCopy",
         "threadFolderFail",
+        "threadFolderHasGit",
         "threadFolderLimited",
         "threadFolderMake",
         "threadFolderWhy"
@@ -36141,6 +36144,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
           "kinds": [
             "read"
           ]
@@ -36307,6 +36317,20 @@
           ]
         },
         {
+          "provider": "04-permission-runtime.js",
+          "symbol": "requestSessionExecutionStop",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "sessionExecutionSnapshot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
           "kinds": [
@@ -36378,7 +36402,21 @@
         },
         {
           "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterCanLeave",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
           "symbol": "stewardArbiterHold",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterLetGo",
           "kinds": [
             "call"
           ]
@@ -57527,6 +57565,7 @@
         "apiFailure",
         "apiSessionIdInvalid",
         "fs",
+        "fsp",
         "json",
         "path"
       ],
@@ -57584,7 +57623,9 @@
       "to": "04-permission-runtime.js",
       "symbols": [
         "logEvent",
-        "redact"
+        "redact",
+        "requestSessionExecutionStop",
+        "sessionExecutionSnapshot"
       ],
       "direction": "backward"
     },
@@ -57629,8 +57670,10 @@
       "from": "13bt-thread-folder.js",
       "to": "13n-steward-arbiter.js",
       "symbols": [
+        "stewardArbiterCanLeave",
         "stewardArbiterCancel",
         "stewardArbiterHold",
+        "stewardArbiterLetGo",
         "stewardArbiterMove",
         "stewardArbiterWaits"
       ],

@@ -45,9 +45,10 @@ import { renderMermaidBlocks, bindMermaidDocument } from './js/mermaid-runtime.j
 import { createChatStaticRenderer } from './js/chat-static-renderer.js'; import { offerReadAloud } from './js/read-aloud.js';
 import { createChatStreamRuntime, rememberMessagesStamp } from './js/chat-stream-runtime.js';
 import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js'; import { createFolderWait } from './js/folder-wait.js';
-// A thread that waited for its folder works in another one now: this very thread, or a new one that goes on for it.
-async function moved({ sessionId, cwd }) {
-  if (state.currentSession?.id !== sessionId) return openSession(sessionId);
+// A thread that waited for its folder (`from`) works in another one now: this very thread, or a new one that goes on for it.
+async function moved({ sessionId, cwd }, from) {
+  if (state.currentSession?.id !== from) return;   // the person looks at another thread by now
+  if (sessionId !== from) return openSession(sessionId);
   state.currentSession.cwd = cwd; paintSessionMeta($('sessionMeta'), state.currentSession); renderWorkspacePicker();
 }
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1

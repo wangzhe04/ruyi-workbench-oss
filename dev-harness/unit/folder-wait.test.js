@@ -102,8 +102,8 @@ test('the page: the buttons, the name to click, and the question before a copy',
   const { createFolderWait } = await import('../../ruyi-workbench/app/public/js/folder-wait.js');
   const el = (tag, cls, text) => { const node = doc.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
   const asked = [], opened = [], went = [], told = [], answers = [];
-  const paint = createFolderWait({ el, t: key => key, toast: text => told.push(text), apiErrText: error => error.code, apiErrorInfo: error => error, openSession: to => opened.push(to), waitingId: () => 'sess_me', moved: done => went.push(done.sessionId),
-    async api(url, { body }) { asked.push([url.split('/').at(-1), JSON.parse(body)]); const answer = answers.shift(); if (answer.code) throw answer; return answer; } });
+  const paint = createFolderWait({ el, t: key => key, toast: text => told.push(text), apiErrText: error => error.code, apiErrorInfo: error => error, openSession: to => opened.push(to), waitingId: () => 'sess_me', moved: (done, from) => went.push([done.sessionId, from]),
+    async api(url, { body }) { asked.push([url.split('/').at(-1), JSON.parse(body)]); const answer = await answers.shift(); if (answer.code) throw answer; return answer; } });
   const bar = el('div'); bar.append(el('span', 'ta-text', '「B」占着')); doc.body.append(bar);
   const labels = () => [...bar.querySelector('.ta-acts').children].filter(node => node.tagName === 'BUTTON').map(node => node.textContent), click = async (scope, label) => { await [...scope.querySelectorAll('button')].find(node => node.textContent === label).onclick(); };
   const holder = { sessionId: 'sess_b', name: 'B', asks: '' };
@@ -113,8 +113,26 @@ test('the page: the buttons, the name to click, and the question before a copy',
   const acts = bar.querySelector('.ta-acts'); paint(bar, { ...holder, asks: 'question' }); assert.equal(bar.querySelector('.ta-acts'), acts, 'an open menu stays');
   answers.push({ code: 'thread.copy_uncommitted' }, { moved: true, sessionId: 'sess_me', kind: 'copy' });
   await click(bar, 'folderWait.elsewhere'); assert.deepEqual(labels(), ['folderWait.openAnyway', 'folderWait.keepWaiting']);
-  await click(bar, 'folderWait.openAnyway'); assert.deepEqual(asked.map(row => row[1].uncommitted), [undefined, true]); assert.deepEqual(went, ['sess_me']);
+  await click(bar, 'folderWait.openAnyway'); assert.deepEqual(asked.map(row => row[1].uncommitted), [undefined, true]); assert.deepEqual(went, [['sess_me', 'sess_me']]);
   await click(bar, 'folderWait.keepWaiting'); answers.push({ together: false }); await click(bar, 'folderWait.together');
   assert.deepEqual(asked.at(-1), ['together', { sessionId: 'sess_me' }]); assert.equal(told.at(-1), 'folderWait.goesOn');
+  // While the copy is made the line says so, also when the holder begins to ask; a second window is told the same.
+  let ready; answers.push(new Promise(done => { ready = done; })); paint(bar, holder); const pressed = click(bar, 'folderWait.elsewhere');
+  paint(bar, { ...holder, asks: 'question' }); assert.deepEqual(labels(), []); assert.equal(bar.querySelector('.ta-ask').textContent, 'folderWait.making');
+  ready({ moved: false, reason: 'being_made' }); await pressed; assert.equal(told.at(-1), 'folderWait.making');
+  paint(bar, { ...holder, asks: 'question' }); assert.deepEqual(labels(), ['folderWait.answer', 'folderWait.elsewhere']);
+  const said = told.length; answers.push({ moved: false, reason: 'stopped' }); await click(bar, 'folderWait.elsewhere'); assert.equal(told.length, said);
+  paint(bar, { ...holder, stays: true }); assert.deepEqual(labels(), [], 'words of the steward: no way to another folder');
   paint(bar, undefined); assert.equal(bar.querySelector('.ta-acts'), null);
+});
+
+test('the page: the new thread opens only if the old one is still on the screen', async () => {
+  const { functionBlock } = require('../lib/source-slice.js'), source = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/app.js'), 'utf8');
+  const state = { currentSession: { id: 'sess_me' } }, opened = [];
+  const moved = Function('state', 'openSession', 'paintSessionMeta', 'renderWorkspacePicker', '$', functionBlock(source, 'moved') + '; return moved;')(state, id => opened.push(id), () => {}, () => {}, () => {});
+  await moved({ sessionId: 'sess_me', cwd: 'C:/copy' }, 'sess_me'); assert.equal(state.currentSession.cwd, 'C:/copy');
+  await moved({ sessionId: 'sess_new', cwd: 'C:/copy' }, 'sess_me'); assert.deepEqual(opened, ['sess_new']);
+  state.currentSession = { id: 'sess_other', cwd: 'C:/other' };
+  await moved({ sessionId: 'sess_new', cwd: 'C:/copy' }, 'sess_me'); await moved({ sessionId: 'sess_me', cwd: 'C:/copy' }, 'sess_me');
+  assert.deepEqual(opened, ['sess_new']); assert.equal(state.currentSession.cwd, 'C:/other');
 });

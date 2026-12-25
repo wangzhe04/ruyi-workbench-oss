@@ -504,11 +504,12 @@ export function resourceHolderWords(groups, translate) {
 
 // Another thread holds the folder: one sentence that says who, whether it waits for the person, and when this one goes on. No
 // word about resources or locks. `folder` lets the line put buttons next to it (folder-wait.js).
-function describeFolderWait(blocker, translate) {
+// `stays`: this turn cannot go to another folder.
+function describeFolderWait({ blockedBy: blocker, stays }, translate) {
   const name = String(blocker.title || '').trim() || translate('turnActivity.folder.someone');
   const how = blocker.queued ? 'queued' : !blocker.asks ? 'works' : blocker.asks === 'question' ? 'asks' : 'asksYes';
   const head = translate(`turnActivity.folder.${how}`, { p1: name });
-  return { severity: 'warn', label: '', action: head, head, text: head, folder: { sessionId: String(blocker.sessionId || ''), name, asks: String(blocker.asks || '') } };
+  return { severity: 'warn', label: '', action: head, head, text: head, folder: { sessionId: String(blocker.sessionId || ''), name, asks: String(blocker.asks || ''), ...(stays ? { stays: true } : {}) } };
 }
 function describeNotices(snapshot, translate) {
   return (snapshot.notices || []).map(notice => ({ severity: notice.severity, key: notice.key, text: describeTurnNotice(notice, translate) })).filter(notice => notice.text);
@@ -545,7 +546,7 @@ export function describeTurnActivity(snapshot, t, { toolLabel = name => name } =
     const blockers = (wait.blockers || []).join(listSeparator);
     const programs = (wait.resources || []).filter(name => String(name).startsWith('shared:')).map(name => String(name).slice(7));
     const why = wait.why || {}, resource = String((wait.resources || [])[0] || '');
-    if (why.reason === 'lock' && why.blockedBy) return { ...describeFolderWait(why.blockedBy, translate), parts, notices: describeNotices(snapshot, translate) };
+    if (why.reason === 'lock' && why.blockedBy) return { ...describeFolderWait(why, translate), parts, notices: describeNotices(snapshot, translate) };
     if (resource === 'steward:slot') action = translate('turnActivity.waiting.slot');
     else if (resource === 'steward:budget') action = !['cost_per_day', 'turns_per_hour'].includes(why.axis) || why.spent == null ? translate('turnActivity.waiting.budget')
       : translate(why.axis === 'cost_per_day' ? 'turnActivity.waiting.budgetCost' : 'turnActivity.waiting.budgetTurns', { p1: [why.spent, why.currency].filter(part => part != null && part !== '').join(' '), p2: why.limit });

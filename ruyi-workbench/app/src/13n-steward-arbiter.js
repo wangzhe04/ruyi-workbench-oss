@@ -139,7 +139,7 @@ function stewardArbiterEmit(entry, state, resource, blockers, wait) {
   if (!entry || typeof entry.onEvent !== 'function') return;
   const payload = { type: 'agent_resource', state, resources: [String(resource || '')] };
   if (Array.isArray(blockers) && blockers.length) payload.blockers = blockers.map(String);
-  if (wait) payload.wait = waitReasonFor({ pending: 0 }, wait);   // the page says it in words: who holds the folder, which limit, how much
+  if (wait) payload.wait = { ...waitReasonFor({ pending: 0 }, wait), ...(wait.lock && !stewardArbiterCanLeave(entry) ? { stays: true } : {}) };   // the page says it in words: who holds the folder, which limit, how much
   try { entry.onEvent(payload); } catch { /* sink 已断,等待照常 */ }
 }
 
@@ -192,6 +192,13 @@ function stewardArbiterHolderAsks(sessionId) {
     for (const row of table.values()) if (row && row.sessionId === sessionId && !row.commandApplying) return kind;
   }
   return '';
+}
+// May this turn go to work in another folder (13bt)? A thread that has not begun moves itself. One that has been talking goes on in
+// a new thread, and that takes only the person's own words with it.
+function stewardArbiterCanLeave({ turn, executionOwner: owner }) {
+  if (!turn || !owner) return false;
+  const fresh = !Number(turn.session.turnSeq) && !turn.session.messages.length;
+  return owner.source === 'http' ? fresh || owner.userWords.length > 0 : fresh && owner.source === 'steward';
 }
 function stewardArbiterCwdLock(entry) {
   if (entry.together) return null;   // a person said that both may work in the folder at once
@@ -449,6 +456,7 @@ async function stewardArbiterDrain() {
   // 开关在排队期间被关掉:全部放行(仲裁不生效时不该有人还被它挡着)。
   if (!config || config.stewardEnabledV1 !== true) {
     for (const entry of [...stewardArbiter.queue]) {
+      if (entry.hold) continue;   // its folder is being made: let in here now, it would run twice. The end of that wakes the queue again.
       const i = stewardArbiter.queue.indexOf(entry);
       if (i >= 0) stewardArbiter.queue.splice(i, 1);
       stewardArbiterDetach(entry);
@@ -616,14 +624,15 @@ function stewardArbiterWorkTogether(sessionId) {
   return { ok: true, sessionId, together: true };
 }
 // Another folder is made for a turn that waits (13bt). Until that is done it keeps its place and does not start. null: it does
-// not wait for a folder (any more), or its folder is being made already.
-function stewardArbiterHold(sessionId, on = true) {
+// not wait for a folder (any more). { making: true }: its folder is being made already.
+function stewardArbiterHold(sessionId) {
   const entry = stewardArbiter.queue.find(row => !row.cancelled && row.sessionId === sessionId);
-  if (!on) { if (entry) { entry.hold = false; stewardArbiterScheduleDrain(); } return null; }
-  if (!entry?.turn || !entry.wait?.lock || entry.hold) return null;
+  if (entry?.hold) return { making: true };
+  if (!entry?.turn || !entry.wait?.lock) return null;
   entry.hold = true;
   return entry;
 }
+function stewardArbiterLetGo(entry) { entry.hold = false; stewardArbiterScheduleDrain(); }
 const stewardArbiterWaits = entry => !entry.cancelled && stewardArbiter.queue.includes(entry);
 function stewardArbiterMove(entry, cwd) {
   entry.cwdKey = stewardArbiterCwdKey(cwd);

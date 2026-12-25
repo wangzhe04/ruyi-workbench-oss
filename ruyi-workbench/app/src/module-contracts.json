@@ -32810,6 +32810,7 @@
         "stewardArbiterArmRetry",
         "stewardArbiterBlocked",
         "stewardArbiterBudget",
+        "stewardArbiterCanLeave",
         "stewardArbiterCancel",
         "stewardArbiterClearRetry",
         "stewardArbiterCwdKey",
@@ -32823,6 +32824,7 @@
         "stewardArbiterHasPending",
         "stewardArbiterHold",
         "stewardArbiterHolderAsks",
+        "stewardArbiterLetGo",
         "stewardArbiterMaxParallel",
         "stewardArbiterMove",
         "stewardArbiterPrioritize",
@@ -35799,6 +35801,7 @@
         "threadFolderContinue",
         "threadFolderCopy",
         "threadFolderFail",
+        "threadFolderHasGit",
         "threadFolderLimited",
         "threadFolderMake",
         "threadFolderWhy"
@@ -35821,6 +35824,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
           "kinds": [
             "read"
           ]
@@ -35987,6 +35997,20 @@
           ]
         },
         {
+          "provider": "04-permission-runtime.js",
+          "symbol": "requestSessionExecutionStop",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "sessionExecutionSnapshot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
           "kinds": [
@@ -36058,7 +36082,21 @@
         },
         {
           "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterCanLeave",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
           "symbol": "stewardArbiterHold",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterLetGo",
           "kinds": [
             "call"
           ]
