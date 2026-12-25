@@ -25,8 +25,6 @@ node dev-harness\run-all.js --parallel 4
 
 `media-image-http-lifecycle.e2e.js` 默认验证真实 HTTP 入口取消和缺组件拒绝；`--full-components` 使用显式 `RUYI_MEDIA_LIFECYCLE_ROOT` 资格目录、`RUYI_MEDIA_RUNTIME_ROOT`、`RUYI_MEDIA_SOURCES_ROOT` 和 `RUYI_MEDIA_OCR_LANGUAGE` 验证真实媒体组件。它按票据原始到期时间等待，随后持续四次准备，每次立即核验预览 200 和 PNG 摘要；较早票据可以在后续处理期间自然到期，此时仅接受已到原期限的 `privacy.image_expired`。该门不要求四张票同时有效，不修改产品的 60 秒期限，也不模拟原生处理超时。
 
-线程接力和定时 Playbook 的加密浏览器组合分别用 `node dev-harness/thread-relay.browser.e2e.js --sealed`、`node dev-harness/scheduled-playbooks.browser.e2e.js --sealed` 串行运行。它们保留默认真实 UI、双语及原有业务断言，另以真实 Windows owner 和 CurrentUser DPAPI 建立活动加密代；原服务退出后，用全新只读生产进程核对完整任务、Playbook 和运行收据，要求密文无业务明文、没有稳定根回退，也不新增模型或文件效应。成功和失败的进程事实均留在输出的资格目录；测试收尾不追认先前的清理未知。
-
 ### 实际发布包验收（Windows，按需）
 
 先用 `ruyi-workbench/tools/package-offline.ps1` 分别生成真正包含 EXE 的 Slim 和 Full，保留打包退出码、日志、ZIP 及其同名 stage。Full 需要已验证的 ACC 离线载荷。不要用 `-SkipExeBuild` 的源码运行包代替 EXE 验收。
@@ -40,7 +38,7 @@ node dev-harness/release-package-acceptance.js --slim <Slim.zip> --full <Full.zi
 
 脚本验证实际 ZIP 及当前源码字节、随包 Node 和 EXE 的四份全新数据目录、候选特有的隐私保护行为、丢失配置后的两种冷恢复、旧版数据副本升级/重启/续写/备份回退、每包 19 项核心旅程，以及 Full 安装版 Python 的完整性、重复安装、WinSDK OCR 和两个真实 MCP stdio 入口。旧数据默认由 `v3.0.1` 标签源码和随包 Node 生成，不冒充下载的旧发行二进制；`--baseline-tag <tag>` 换基线（该标签树内 `ruyi-workbench/package.json` 的版本须与标签一致，未知或重复参数直接拒绝），`--baseline-zip` 改用该标签实际发布的 ZIP（其 `package.json` 版本与 `app/server.js` 字节须与标签一致，优先用包内 Node）。旧写法 `--baseline-ref v3.0.1` 仍可用，但须与基线标签指向同一提交。`validation.json` 逐项记录结果和来源 SHA-256；失败保留现场，已有输出目录会拒绝复用。测试采用离线 Fake provider，原用户配置及工具箱目录被隔离。桌面窗口的实际启动/操作/关闭仍须另行观察，并核对 GUI 与后台的进程归属。
 
-包内 EXE 的工作数据加密及默认媒体路径另用 `node dev-harness/lib/offline-package-qualification.cjs --stage <绝对目录> --zip <绝对ZIP路径> --output <全新或空的绝对目录> --expected-server-sha <server.js的SHA256>`。它逐项解压读取 ZIP 至 CRC 校验结束，并与完整 stage 双向核对字节；随后在两个全新目录直接启动 `Ruyi.exe`，核验真实模型／原生文件工具回环。加密分支使用真实 CurrentUser DPAPI、独立生产冷读取和密封盘面检查。Full-local 加 `--full-media`，通过 EXE 默认组件与来源路径准备、预览并发送同一受保护 PNG；不会用环境变量重定向到开发组件。归档核验使用宿主 Python 标准库（默认 `py.exe -3`，可用 `--python <绝对exe>`），并非应用运行依赖。该手动入口不进入默认回归，也不替代上面的升级／安装门、桌面 GUI 验收或公开分发来源审核；Full-local 仍仅为本机开发资格包。
+包内 EXE 的默认媒体路径，以及遇到旧加密数据时的停下页，另用 `node dev-harness/lib/offline-package-qualification.cjs --stage <绝对目录> --zip <绝对ZIP路径> --output <全新或空的绝对目录> --expected-server-sha <server.js的SHA256>`。它逐项解压读取 ZIP 至 CRC 校验结束，并与完整 stage 双向核对字节；随后在两个全新目录直接启动 `Ruyi.exe`，核验真实模型／原生文件工具回环。加密数据那一支只核对停下页：程序不打开这样的数据，目录里的字节一个不变。Full-local 加 `--full-media`，通过 EXE 默认组件与来源路径准备、预览并发送同一受保护 PNG；不会用环境变量重定向到开发组件。归档核验使用宿主 Python 标准库（默认 `py.exe -3`，可用 `--python <绝对exe>`），并非应用运行依赖。该手动入口不进入默认回归，也不替代上面的升级／安装门、桌面 GUI 验收或公开分发来源审核；Full-local 仍仅为本机开发资格包。
 
 隐私规则另有按需真实输入框验证：`node dev-harness/privacy-31/browser-input-validation.js --output=ruyi-workbench/dist/privacy-validation`。它在独立 home 启动真实浏览器，通过聊天与管家输入框填写、点击发送 45 条目录及对抗语料，检查四档位／技术开关、公开负例、未保存草稿和工具代号读写闭环；另用三代自然段验证整段输入、实际文件返回及代号回填，最新一代含 27 个敏感正例、25 个公开或已打码负例，并审计递归 JSON 解码后的完整模型请求。使用本地假模型，不连接用户实例或真实模型。标题截断与策略切换另由 `unit/privacy-thread-brief-boundary.test.js` 验证；用户显示与 HTTP／历史隔离由 `unit/privacy-display.test.js` 和 `unit/privacy-display-http.test.js` 验证。真实端点矩阵为 `privacy-31/live-matrix.js --live --report=<path>`，含 28 个场景（包括第二／三轮六场景正反例、管家自然语言规则管理和类型异常历史续跑），须显式启用并使用合成材料。
 

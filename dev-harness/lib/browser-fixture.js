@@ -17,6 +17,7 @@ const { getFreePort } = require('../free-port.js');
 const { stopRuyiTestBrowsers } = require('./browser-cleanup');
 const { findBrowserExecutable } = require('./browser-path');
 const { killOwnTree } = require('./kill-own-tree');
+const { switchLens } = require('./switch-lens');
 const { aggregate } = require('./fake-openai-provider');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -308,7 +309,9 @@ async function startBrowserFixture(opts = {}) {
     const gone = new Promise(resolve => fx.server.once('exit', resolve)); killTree(fx.server); await gone;
     await between(); fx.server = serve();
     const back = await waitForHttp(appPort, 'GET', '/health', result => result.status === 200);
-    fx.token = readToken() || fx.token; return Boolean(back);
+    // 新的 token 可能比 /health 晚写出来一点:拿着旧的去发,每一发都是 403。
+    const old = fx.token; for (let i = 0; i < 50 && (fx.token = readToken() || old) === old; i++) await sleep(100);
+    return Boolean(back);
   };
   const up = await waitForHttp(appPort, 'GET', '/health', result => result.status === 200);
   ok(Boolean(up), 'F0 工作台起来了');
@@ -387,16 +390,7 @@ async function startBrowserFixture(opts = {}) {
     await fx.cdp.evaluate('(window.__oldPage = true, location.reload(), true)');
     if (!await fx.waitForEval(`window.__oldPage ? null : ${READY}`)) throw new Error('the page did not get ready after the reload');
   };
-  // 分段钮在 HTML 里就有,接线要等脚本跑完:机器忙时点早了,这一下就丢了,页面随后落在缺省的管家视角。修前这里空等 32 秒、回 null,
-  // 没人看返回值,整件就在另一个视角里往下跑(rail-session-search 的 S6b／S6c 时红时绿就是它)。现在先等钮接上线;切不过去就当场报错。
-  fx.setLens = async lens => {
-    const button = `document.querySelector('#lensSeg [data-lens="${lens}"]')`;
-    if (!await fx.waitForEval(`typeof ${button}?.onclick === 'function' ? 1 : null`)) throw new Error('nobody listens to the switch of the view');
-    await fx.cdp.evaluate(`${button}.click(), true`);
-    if (await fx.waitForEval(`(() => document.documentElement.getAttribute('data-shell-mode') === '${lens}'
-      && !document.documentElement.dataset.vt ? 1 : null)()`)) return 1;
-    throw new Error('the page did not change to the view "' + lens + '"');
-  };
+  fx.setLens = lens => switchLens(fx, lens);
   fx.screenshot = async (clip) => {
     const shot = await fx.cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false, ...(clip ? { clip: { ...clip, scale: 1 } } : {}) });
     return Buffer.from(shot.data || '', 'base64');

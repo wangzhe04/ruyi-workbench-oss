@@ -8,19 +8,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/data-backup/cancel', auth: 'token' },
   { m: 'POST', p: '/api/data-backup/undo-switch', auth: 'token' },
   { m: 'POST', p: '/api/data-backup/exit', auth: 'token' },
-  { m: 'GET', p: '/api/work-data/status', auth: 'token' },
-  { m: 'POST', p: '/api/work-data/jobs', auth: 'token' },
-  { m: 'POST', p: '/api/work-data/uploads', auth: 'token' },
-  { m: 'GET', p: '/api/work-data/results/', auth: 'token', prefix: true },
-  { m: 'GET', p: '/api/work-data/jobs/', auth: 'token', prefix: true },
-  { m: 'POST', p: '/api/work-data/jobs/', auth: 'token', prefix: true },
-  // 151 阶段 3G:数据根体检(只读)、残留移入隔离区的计划/执行与撤销(13ah)。
-  { m: 'GET', p: '/api/work-data/hygiene', auth: 'token' },
-  { m: 'GET', p: '/api/work-data/hygiene/plan', auth: 'token' },
-  { m: 'POST', p: '/api/work-data/hygiene/quarantine', auth: 'token' },
-  { m: 'POST', p: '/api/work-data/hygiene/undo', auth: 'token' },
   { m: 'POST', p: '/api/mcp/internal/request', auth: 'internal-mcp' },
-  { m: 'POST', p: '/api/memory-cli', auth: 'memory-cli' },
   { m: 'POST', p: '/api/mcp/consumer', auth: 'mcp-consumer' },
   { m: 'POST', p: '/api/mcp/consumers', auth: 'token' },
   { m: 'POST', p: '/api/mcp/internal/verify', auth: 'token' },
@@ -226,6 +214,7 @@ const ROUTE_AUTH = [
   // act 替用户执行一条按钮 —— 三条都是写面,内容敏感度同上,一律 token 级(不给 token-browser)。
   { m: 'POST', p: '/api/steward/visit', auth: 'token' },
   { m: 'POST', p: '/api/steward/reset', auth: 'token' },
+  { m: 'GET', p: '/api/steward/talks', auth: 'token' },   // 「新对话」收起来的旧对话:只读
   { m: 'POST', p: '/api/steward/message', auth: 'token' },
   { m: 'POST', p: '/api/steward/act', auth: 'token' },
   { m: 'GET', p: '/api/steward/delivery', auth: 'token' },

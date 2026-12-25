@@ -33,8 +33,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   try {
     // 夹具默认带一个 fake 端点；这里把它拿掉 —— 与全新安装同一个起点（主端点落回命令行引擎）。
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-steward-nomodel-', config: { activeProvider: undefined, providers: undefined } });
-    await fx.evaluate(`(document.querySelector('#lensSeg [data-lens="steward"]') || { click() {} }).click(), true`);
-    await fx.waitForEval(`document.documentElement.getAttribute('data-shell-mode') === 'steward' ? 1 : null`);
+    await fx.setLens('steward');
     const PROBE = `(() => {
       const feed = document.getElementById('stewardFeed');
       const input = document.getElementById('stewardComposerInput');
@@ -115,6 +114,14 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
       await clickIn('.onboard-wizard .onboard-wiz-next');
       await sleep(200);
     }
+    // N12e: the guide has only seen a list of models so far. "Ready" comes with a real answer, when the person asks for it.
+    const doneTitle = () => fx.evaluate(`document.querySelector('.onboard-wiz-done h4')?.textContent || ''`);
+    const notYet = await doneTitle(), readyTitle = require('../ruyi-workbench/app/public/locales/zh-CN.json')['onboarding.wizard.done.title'];
+    if (process.env.RUYI_SHOT) require('fs').writeFileSync(process.env.RUYI_SHOT, Buffer.from((await fx.cdp.send('Page.captureScreenshot', {})).data, 'base64'));
+    ok(Boolean(notYet) && notYet !== readyTitle && await fx.evaluate(`document.querySelectorAll('.onboard-wiz-playbook').length`) === 0, `N12e 模型还没答过话：最后一页不说「都配好了」（实测「${notYet}」）`);
+    await clickIn('.onboard-wiz-ask');
+    ok(Boolean(await fx.waitForEval(`document.querySelector('.onboard-wiz-done h4')?.textContent === ${JSON.stringify(readyTitle)} && document.querySelectorAll('.onboard-wiz-playbook').length === 3 ? 1 : null`, 300)),
+      `N12f 按「现在问一句试试」、模型真的答了 → 才说「都配好了」，任务卡出来（实测「${await doneTitle()}」）`);
     await clickIn('.onboard-wiz-finish');
     await fx.waitForEval(`!document.querySelector('.onboard-wizard-backdrop') ? 1 : null`, 300);
     const afterWizard = await fx.waitForEval(`(() => { const p = ${PROBE}; return p.examples === 3 && p.disabled === false ? p : null; })()`, 400) || await fx.evaluate(PROBE);

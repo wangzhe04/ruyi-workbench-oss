@@ -35,6 +35,7 @@ const path = require('path');
 const { getFreePort } = require('./free-port.js');
 const { stopRuyiTestBrowsers } = require('./lib/browser-cleanup');
 const { findBrowserExecutable } = require('./lib/browser-path');
+const { switchLens } = require('./lib/switch-lens');
 
 const ROOT = path.resolve(__dirname, '..');
 const WB = path.join(ROOT, 'ruyi-workbench');
@@ -398,11 +399,10 @@ try {
   ok(Boolean(await waitForEval(cdp, READY)), 'A10 首屏就绪（config 真到达、线程头与那组 chip 已挂上）');
   await waitForEval(cdp, `(() => document.querySelectorAll('#railList .steward-board-thread').length >= 4 ? 1 : null)()`);
 
-  const setLens = async lens => {
-    await cdp.evaluate(`(document.querySelector('#lensSeg [data-lens="${lens}"]') || { click() {} }).click(), true`);
-    return waitForEval(cdp, `(() => document.documentElement.getAttribute('data-shell-mode') === '${lens}'
-      && !document.documentElement.dataset.vt ? 1 : null)()`);
-  };
+  const setLens = lens => switchLens({
+    evaluate: expression => cdp.evaluate(expression),
+    waitForEval: expression => waitForEval(cdp, expression),
+  }, lens);
   // 真鼠标：CSS 的 :hover 与 elementFromPoint 都要真的命中测试，所以点击一律走 CDP Input
   // （.click() 绕过命中测试，恰恰测不到「被谁盖住了」这件事）。
   const mouseAt = async (x, y, type) => cdp.send('Input.dispatchMouseEvent', {
@@ -721,7 +721,19 @@ try {
     return m && !m.hidden && m.matches(':hover') ? 1 : null;
   })()`, 50)), 'F0c 指针先落进模型菜单（此后用量迟到也不再重画 —— 下一步量到的位置就是点下去的位置）');
   await clickSelector(`#threadChips .steward-chip-menu [data-model-id="${MODEL_2}"]`);
-  await sleep(600);
+  // 等到 F1–F7 要读的东西都到了（等不到就照常往下读、当场红）。600 ms 这个下限留着：F1 判「恰发一发」，
+  // 不能比原来更早读账，否则晚到的第二发会漏掉。
+  await Promise.all([sleep(600), waitForEval(cdp, `(() => {
+    const posts = window.__w1.posts.filter(item => item.line === 'PATCH /api/sessions/${created.D}');
+    const text = selector => (document.querySelector(selector) || {}).textContent || '';
+    return posts.some(item => item.status === 200)
+      && String(((window.state.currentSession || {}).engineRoute || {}).model || '') === ${JSON.stringify(MODEL_2)}
+      && text('#threadChips [data-chip="model"] .steward-chip-value').includes(${JSON.stringify(MODEL_2)})
+      && text('.empty-engine').includes(${JSON.stringify(MODEL_2)})
+      && ((document.getElementById('statusLine') || {}).title || '').includes(${JSON.stringify(MODEL_2)})
+      && [...document.querySelectorAll('.toast-tray *')].map(n => n.textContent || '').join(' | ')
+        .includes(${JSON.stringify(zh['settingsReceipt.threadSaved'].replace('{{model}}', MODEL_2))}) ? 1 : null;
+  })()`, 250)]);
 
   const posts = await cdp.evaluate('window.__w1.posts.slice()');
   const patches = (posts || []).filter(item => item.line === `PATCH /api/sessions/${created.D}`);
@@ -761,7 +773,13 @@ try {
   await clickSelector('#threadChips [data-chip="engine"]');
   await waitForEval(cdp, `(() => document.querySelector('#threadChips .steward-chip-menu [data-engine-key="agent:kimi"]') ? 1 : null)()`, 200);
   await clickSelector(`#threadChips .steward-chip-menu [data-engine-key="agent:kimi"]`);
-  await sleep(600);
+  // 反复读服务端与页面，直到 F9／F10 要的两样都到了，至多 10 s。
+  for (const until = Date.now() + 10000; Date.now() < until; await sleep(100)) {
+    const read = await request(appPort, 'GET', `/api/sessions/${encodeURIComponent(created.D)}`, null, token);
+    const route = read && read.json && (read.json.session || read.json).engineRoute;
+    if (route && route.engine === 'agent' && route.agentCliType === 'kimi'
+      && await cdp.evaluate(`JSON.stringify((window.state.currentSession || {}).engineRoute || null).includes('kimi')`)) break;
+  }
   const engineBack = await request(appPort, 'GET', `/api/sessions/${encodeURIComponent(created.D)}`, null, token);
   const engineRoute = engineBack && engineBack.json && (engineBack.json.session || engineBack.json).engineRoute;
   const engineState = await cdp.evaluate(`(() => JSON.stringify((window.state.currentSession || {}).engineRoute || null))()`);

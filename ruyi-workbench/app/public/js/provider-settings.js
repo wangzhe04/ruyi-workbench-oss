@@ -4,7 +4,6 @@
 import { state } from './state.js';
 import { downloadPrivacyExport } from './privacy-export.js';
 import { mountPrivacySettings, renderPrivacyIndicators as renderSavedPrivacyIndicators } from './privacy-settings.js';
-import { mountWorkDataSettings } from './work-data-settings.js';
 import { mountDataBackupSettings } from './data-backup-settings.js';
 import { bindModelSelect, providerModels, agentModels, publishProviderModels, publishAgentModels, refreshModelSelects } from './model-catalog.js';
 import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分配」每一行服务商下拉的唯一选项构建器
@@ -30,7 +29,7 @@ import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiSt
 import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
 // 2026-10 设置补全：修前没有任何控件的约 70 个 config 键，由这一张目录统一渲染、回填、即存。
 import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch, showComponentEntryGap } from './settings-catalog.js';
-import { mountReadAloudSettings } from './read-aloud.js';
+import { mountReadAloudSettings } from './read-aloud.js'; import { typedIn } from './settings-unsaved.js';
 
 export function renderPrivacyIndicators(onOpen) {
   renderSavedPrivacyIndicators(state.config, onOpen);
@@ -149,6 +148,26 @@ function failureParts(failure) {
   detail.append(el('summary', '', t('health.tech.toggle')), el('div', 'error-card-raw', failure.detail));
   return [el('p', 'field-help toolbox-error', failure.text), detail];
 }
+// 失败卡上的「改密钥」：直接到不认密钥的那一家，光标在它的密钥框里。那一格里是掩码（服务端不把密钥发到页面上来），整个选中，
+// 贴进去就是换掉。这条路从不把那一格亮出来：上次点开过小眼睛，也先合上。没有这一家（删了、或是命令行引擎）就停在这一页。
+function focusProviderKey(providerId) {
+  const card = [...($('providersList')?.querySelectorAll('.prov-card') || [])].find(node => providerId && node.dataset.providerId === String(providerId));
+  const field = card?.querySelector('.prov-key-wrap input');
+  if (!field) return false;
+  field.type = 'password'; card.querySelector('.prov-key-eye')?.classList.remove('on');
+  card.scrollIntoView({ block: 'nearest' }); field.focus(); field.select();
+  return true;
+}
+// 一张服务商卡的密钥框。卡上记下它是哪一家（focusProviderKey 照着找），框自己带上说得出是哪一家的名字。
+function providerKeyInput(card, p, keyOptional) {
+  card.dataset.providerId = p.id;
+  const ki = el('input'); ki.type = 'password'; ki.autocomplete = 'off'; ki.value = p.apiKey || '';
+  ki.placeholder = keyOptional ? t('provider.apiKeyOptionalPlaceholder') : 'sk-...';
+  ki.setAttribute('aria-label', (p.label || p.id) + ' · ' + t('provider.apiKey'));
+  ki.oninput = () => { p.apiKey = ki.value; };
+  return ki;
+}
+
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
@@ -849,7 +868,7 @@ function fillWaitSelect(id, choices, current) {
 
 /* 第61波：Agent 角色设置与子代理偏好选择已拆入 ./js/agent-roles.js。 */
 function fillSettings() {
-  mountDataBackupSettings(); mountWorkDataSettings(); // 3.2：备份与恢复；旧面板只在数据仍加密时由前者放出来
+  mountDataBackupSettings(); // 3.2：备份与恢复
   mountPrivacySettings({ onSaved: () => refreshStatus() });
   renderPrivacyIndicators(() => {
     $('openSettingsBtn')?.click();
@@ -1113,7 +1132,7 @@ function buildAsrAddRow() {
     const saved = await addAsrModel(providerId, modelId, protocolSelect.value);
     add.disabled = false;
     if (!saved) return;   // saveConfigPartial 自己已经把原因说了
-    toast(t('settings.asr.added', { model: modelId }), 'ok');
+    toast(t('settings.asr.added', { model: modelId }), 'ok'); modelInput.value = '';
     renderAsrSettings();
   };
   const row = el('div', 'asr-add-row');
@@ -1417,12 +1436,12 @@ function buildAsrLexiconBlock() {
   const paint = (view, keepText = false) => {
     if (!view) return;
     last = view;
-    if (!keepText) { area.value = String(view.text || ''); asrLexiconDirty = false; }
+    if (!keepText) { area.value = String(view.text || ''); asrLexiconDirty = false; area.dispatchEvent(new Event('settings:clean', { bubbles: true })); }
     baseBox.checked = !(view.base && view.base.enabled === false);
     learnBox.checked = view.learn !== false;
     asrLexiconRelabel();
   };
-  area.addEventListener('input', () => { asrLexiconDirty = true; });
+  area.addEventListener('input', () => { asrLexiconDirty = true; }); area.addEventListener('settings:discard', () => { asrLexiconDirty = false; });   // settings-unsaved.js
   asrLexiconLoad = async () => {
     try { const view = await api('/api/audio/lexicon'); paint(view, asrLexiconDirty); }
     catch { count.textContent = t('settings.asrLexicon.loadFailed'); }
@@ -1491,7 +1510,7 @@ function mediaProtocolFor(kind, provider, model, protocol) {
 
 function renderMediaGeneration() {
   const host = $('mediaGenerationRows'), save = $('saveMediaGeneration');
-  if (!host || !save) return;
+  if (!host || !save || typedIn(host)) return;   // 有没保存的改动：别的刷新不重画
   const providers = (state.config?.providers || []).filter(p => p.type === 'openai-compat');
   const controls = [];
   const key = (kind, provider, model) => JSON.stringify([kind, provider, model]);
@@ -1629,7 +1648,7 @@ function renderMediaGeneration() {
     save.disabled = true;
     try {
       if (await saveConfigPartial({ mediaGeneration, mediaProtocolProfiles:[...profiles.values()] })) {
-        renderMediaGeneration();
+        host.dispatchEvent(new Event('settings:clean', { bubbles: true })); renderMediaGeneration();
         toast(t('media.saved'), 'ok');
       }
     } finally { save.disabled = false; }
@@ -1639,7 +1658,7 @@ function renderMediaGeneration() {
 function renderAsrSettings() {
   // 2026-10 设置补全：语音识别有了自己的页签 #stab-voice（修前追加在服务商页最底下，被服务商卡片淹没）。
   const host = $('stab-voice') || $('stab-providers');
-  if (!host) return;
+  if (!host || typedIn(asrSettingsBlock?.querySelector('.asr-add-model'))) return;   // 名字填了一半：不重画
   const options = asrCapableOptions();
   if (!asrSettingsBlock) { asrSettingsBlock = el('div', 'asr-settings'); host.appendChild(asrSettingsBlock); }
   renderAsrLexicon(host);   // 59 号文：语音词库挂在下面几栏之后（只建一次，见 buildAsrLexiconBlock 头注）
@@ -2184,19 +2203,8 @@ function renderProviders() {
   if (!list.length) { box.appendChild(el('div', 'muted', t('provider.empty'))); return; }
   list.forEach((p, idx) => box.appendChild(providerCard(p, idx)));
 }
-// 失败卡上的「改密钥」：直接到不认密钥的那一家，光标在它的密钥框里。那一格里是掩码（服务端不把密钥发到页面上来），整个选中，
-// 贴进去就是换掉。这条路从不把那一格亮出来：上次点开过小眼睛，也先合上。没有这一家（删了、或是命令行引擎）就停在这一页。
-function focusProviderKey(providerId) {
-  const card = [...($('providersList')?.querySelectorAll('.prov-card') || [])].find(node => providerId && node.dataset.providerId === String(providerId));
-  const field = card?.querySelector('.prov-key-wrap input');
-  if (!field) return false;
-  field.type = 'password'; card.querySelector('.prov-key-eye')?.classList.remove('on');
-  card.scrollIntoView({ block: 'nearest' }); field.focus(); field.select();
-  return true;
-}
 function providerCard(p, idx) {
   const card = el('div', 'prov-card');
-  card.dataset.providerId = p.id;
   const head = el('div', 'prov-head');
   const labelIn = el('input', 'prov-label'); labelIn.value = p.label || ''; labelIn.placeholder = t('provider.displayNamePlaceholder'); labelIn.oninput = () => { p.label = labelIn.value; };
   const idTag = el('span', 'prov-id', p.id);
@@ -2409,10 +2417,7 @@ function providerCard(p, idx) {
   // 服务端 sanitizeProvider 本来就接受空 apiKey,保存路径一行未动,所以 sk-... 的占位符是唯一会
   // 让新手以为「必须填」的东西。
   const keyOptional = providerKeyOptional(p);
-  const ki = el('input'); ki.type = 'password'; ki.autocomplete = 'off'; ki.value = p.apiKey || '';
-  ki.placeholder = keyOptional ? t('provider.apiKeyOptionalPlaceholder') : 'sk-...';
-  ki.setAttribute('aria-label', (p.label || p.id) + ' · ' + t('provider.apiKey'));
-  ki.oninput = () => { p.apiKey = ki.value; };
+  const ki = providerKeyInput(card, p, keyOptional);
   const eye = el('button', 'prov-key-eye', '👁'); eye.type = 'button'; eye.title = t('provider.toggleApiKeyVisibility');
   eye.onclick = () => { const show = ki.type === 'password'; ki.type = show ? 'text' : 'password'; eye.classList.toggle('on', show); };
   keyWrap.append(ki, eye); kb.append(keyWrap);

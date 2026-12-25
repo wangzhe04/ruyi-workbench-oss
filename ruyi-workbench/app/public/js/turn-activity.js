@@ -35,6 +35,7 @@ export const TURN_ACTIVITY_CONSUMED = Object.freeze([
   'ask_user',
   'assistant_delta',
   'budget_guard',
+  'cli_rights',
   'commands_off',
   'compact',
   'context_estimate',
@@ -302,6 +303,10 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
 
       case 'commands_off':
         pushNotice(state, 'commands_off', 'warn', {});
+        break;
+
+      case 'cli_rights':   // 权限或开关中途改了:Claude Code / Kimi Code 这一回合接不住(kept),或者接住了但问不了人(refuses)
+        pushNotice(state, 'cli_rights', 'warn', { state: String(evt.state || ''), cli: String(evt.agentCliLabel || '') });
         break;
 
       case 'resume_recovery':
@@ -600,6 +605,8 @@ export function describeTurnNotice(notice, t) {
       return data.scope === 'subagent' ? translate('turnActivity.notice.subagentRoute', { p1: data.from, p2: data.to }) : translate('turnActivity.notice.failover', { p1: data.to });
     case 'commands_off':
       return translate('turnActivity.notice.commandsOff');
+    case 'cli_rights':
+      return translate(data.state === 'refuses' ? 'turnActivity.notice.cliRightsRefuses' : 'turnActivity.notice.cliRightsKept', { p1: data.cli });
     case 'resume_recovery':
       return translate('turnActivity.notice.resumeRecovery');
     case 'subagent_no_progress':

@@ -1196,20 +1196,14 @@ async function boundToolResultForDisplay(name, resultObj, opts = null) {
         const fname = `${String(name || 'tool').replace(/^.+?__/, '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40) || 'tool'}.${ext}`;
         let stored = false;
         try {
-          let sealed = false;
-          if (typeof WorkDataAttachmentUploadHooks !== 'undefined' && typeof WorkDataAttachmentUploadHooks.sealToolImage === 'function') {
-            sealed = await WorkDataAttachmentUploadHooks.sealToolImage({ id, name: fname, mime, data: buf }) === true;
-          }
-          if (!sealed) {
-            await fsp.mkdir(path.join(paths.uploads, id), { recursive: true });
-            const target = path.join(paths.uploads, id, fname);
-            // 先写临时文件再 rename:崩在半路只会留下 .tmp,不会留下「id = 内容哈希 → 永远被当成完整」的截断图。
-            await fsp.access(target).catch(async () => {
-              const tmp = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-              try { await fsp.writeFile(tmp, buf); await fsp.rename(tmp, target); }
-              catch (e) { fsp.unlink(tmp).catch(() => {}); throw e; }
-            });
-          }
+          await fsp.mkdir(path.join(paths.uploads, id), { recursive: true });
+          const target = path.join(paths.uploads, id, fname);
+          // 先写临时文件再 rename:崩在半路只会留下 .tmp,不会留下「id = 内容哈希 → 永远被当成完整」的截断图。
+          await fsp.access(target).catch(async () => {
+            const tmp = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+            try { await fsp.writeFile(tmp, buf); await fsp.rename(tmp, target); }
+            catch (e) { fsp.unlink(tmp).catch(() => {}); throw e; }
+          });
           stored = true;
         } catch { stored = false; }
         const parent = cowToolResultParent(resultObj, img.path, cloneOf);
@@ -1259,44 +1253,23 @@ async function writeHistorySnapshot(sessionId, turnSeq, history, stableRef = fal
   } catch { return ''; /* safety net, never fatal */ }
 }
 
-// Only a trusted main-session compaction may publish a persistent owner proof.
-// Unregistered legacy/child snapshots are never inferred from their names.
+// Which snapshots belong to a session is kept in memory, bound to the session object: after a restart only the references
+// that stand in the compacted history still open an original. (3.1 also kept a list on the disk, but only for encrypted
+// data; its files are left alone.) Unregistered legacy/child snapshots are never inferred from their names.
 const observationSnapshotOwners = new WeakMap();
-async function rememberObservationSnapshot(session, history, prefix, authorityGuard=null) {
+async function rememberObservationSnapshot(session, history, prefix) {
   if (!session || session.providerHistory !== history || !/^history:\d+:[a-f0-9]{16}$/.test(String(prefix || '')) || sessionObjectIsStale(session)) return;
   try {
     const source=createSessionFullTextSource(),selected=await source.inspect(session.id),generation=Number(session.rewindGen)||0;
     if(!selected||typeof selected.head.createdAt!=='string'||!selected.head.createdAt||selected.head.createdAt!==session.createdAt||(Number(selected.head.rewindGen)||0)!==generation||Number(prefix.split(':')[1])>(Number(selected.head.turnSeq)||0))return;
     const anchor=crypto.createHash('sha256').update(JSON.stringify([session.id,selected.head.createdAt])).digest('hex');
-    const guard=async()=>{if(authorityGuard)await authorityGuard();if(sessionObjectIsStale(session)||(Number(session.rewindGen)||0)!==generation||session.providerHistory!==history||await source.epoch(session.id)!==selected.epoch||source.sequence(session.id)!==selected.sequence)throw Object.assign(Error('observation_recall.source_changed'),{code:'observation_recall.source_changed'});if(authorityGuard)await authorityGuard();};
-    const config=await readConfig(),digest=crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex');await guard();
-    const committed=config.workDataEncryptionV1===true&&await journalObservationSnapshotCommitted(session.id,selected.head,digest);await guard();
-    if(committed){const commitGuard=async()=>{await guard();if(!await journalObservationSnapshotCommitted(session.id,selected.head,digest))throw Object.assign(Error('observation_recall.source_changed'),{code:'observation_recall.source_changed'});await guard();};await journalRegisterObservationOwner(session.id,anchor,generation,prefix,commitGuard);}
-    else{
-      const parts=prefix.split(':'),verified=await journalReadHistory(session.id,`history-${parts[1]}-${parts[2]}.json.gz`,null,{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024}),actual=crypto.createHash('sha256').update(JSON.stringify(verified)).digest('hex');
-      if(actual!==digest||!digest.startsWith(parts[2]))throw Error('observation_recall.owner_mismatch');await guard();
-      const prior=observationSnapshotOwners.get(session),items=prior&&prior.anchor===anchor&&prior.rewindGen===generation?prior.items.filter(row=>row.prefix!==prefix):[];
-      items.push({prefix,digest});if(items.length>16)items.shift();observationSnapshotOwners.set(session,{anchor,rewindGen:generation,items});
-    }
-  } catch(error) { if(error?.observationPrecompactGuardFailure)throw error;if(authorityGuard&&!['ENOSPC','EIO','EMFILE','ENFILE','EBUSY'].includes(error?.code))throw Object.assign(Error('observation_recall.precompact_owner',{cause:error}),{code:error?.code||'observation_recall.precompact_owner',observationPrecompactGuardFailure:true});try { logEvent({kind:'observation_owner_registration_failed',sessionId:session.id,error:String(error?.code||'registration_failed')}); } catch {} }
-}
-
-// A saved pre-compaction history is an independent committed fact, not proof
-// that the enclosing turn completed. The later owner still authenticates the
-// exact saved body and snapshot, and every read applies current authority.
-async function observationCommitBeforeCompact(session,history,config,executionOwner,signal,saveOptions={}) {
-  if(!executionOwner||!session||session.providerHistory!==history||config.workDataEncryptionV1!==true||!observationRecallEnabled(config))return null;
-  const id=session.id,anchor=session.createdAt,generation=Number(session.rewindGen)||0,turn=session.turnSeq,configGeneration=configReadGeneration;
-  const serialized=JSON.stringify(history);if(Buffer.byteLength(serialized)>16*1024*1024)return null;const digest=crypto.createHash('sha256').update(serialized).digest('hex');
-  const guardedError=cause=>Object.assign(Error('observation_recall.precompact_authority',{cause}),{code:cause?.code||'observation_recall.precompact_authority',observationPrecompactGuardFailure:true});
-  const guard=async()=>{try{if(signal?.aborted||executionOwner.cancelRequested||sessionObjectIsStale(session)||session.id!==id||session.createdAt!==anchor||(Number(session.rewindGen)||0)!==generation||session.turnSeq!==turn||session.providerHistory!==history||configReadGeneration!==configGeneration||crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex')!==digest)throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});assertSessionExecutionOwner(id,executionOwner);await revalidateSessionExecutionPermission(id,executionOwner);assertSessionExecutionOwner(id,executionOwner);if(signal?.aborted||executionOwner.cancelRequested||sessionObjectIsStale(session)||session.id!==id||session.createdAt!==anchor||session.providerHistory!==history||(Number(session.rewindGen)||0)!==generation||session.turnSeq!==turn||configReadGeneration!==configGeneration||crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex')!==digest)throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});}catch(error){throw guardedError(error);}};
-  try{await guard();const source=createSessionFullTextSource(),before=await source.inspect(id);await guard();if(!before||before.head.createdAt!==anchor||(Number(before.head.rewindGen)||0)!==generation)return null;
-  if(!await journalObservationSnapshotCommitted(id,before.head,digest)){
-    const sequence=sessionDiskWriteSeqOf(id);await guard();
-    try{await saveSession(session,{...saveOptions,executionOwner,throwIfTurnSuperseded:true,throwIfStale:true,ifUnwrittenSince:sequence,writer:'observation-before-compact'});}
-    catch(error){if(['ENOSPC','EIO','EMFILE','ENFILE','EBUSY'].includes(error?.code)){try{logEvent({kind:'observation_precompact_save_unavailable',sessionId:id,error:error.code});}catch{}return null;}throw guardedError(error);}
-  }
-  await guard();const after=await source.inspect(id);await guard();if(!after||after.head.createdAt!==anchor||(Number(after.head.rewindGen)||0)!==generation||!await journalObservationSnapshotCommitted(id,after.head,digest))return null;await guard();return guard;}catch(error){if(error?.observationPrecompactGuardFailure)throw error;throw guardedError(error);}
+    const guard=async()=>{if(sessionObjectIsStale(session)||(Number(session.rewindGen)||0)!==generation||session.providerHistory!==history||await source.epoch(session.id)!==selected.epoch||source.sequence(session.id)!==selected.sequence)throw Object.assign(Error('observation_recall.source_changed'),{code:'observation_recall.source_changed'});};
+    const digest=crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex');await guard();
+    const parts=prefix.split(':'),verified=await journalReadHistory(session.id,`history-${parts[1]}-${parts[2]}.json.gz`,null,{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024}),actual=crypto.createHash('sha256').update(JSON.stringify(verified)).digest('hex');
+    if(actual!==digest||!digest.startsWith(parts[2]))throw Error('observation_recall.owner_mismatch');await guard();
+    const prior=observationSnapshotOwners.get(session),items=prior&&prior.anchor===anchor&&prior.rewindGen===generation?prior.items.filter(row=>row.prefix!==prefix):[];
+    items.push({prefix,digest});if(items.length>16)items.shift();observationSnapshotOwners.set(session,{anchor,rewindGen:generation,items});
+  } catch(error) { try { logEvent({kind:'observation_owner_registration_failed',sessionId:session.id,error:String(error?.code||'registration_failed')}); } catch {} }
 }
 
 let observationSemanticRetrieval=null;
@@ -1331,15 +1304,15 @@ async function searchObservationSnapshots(session, query, ctx, maxChars) {
   if(ctx.signal?.aborted||sessionObjectIsStale(session))throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});
   let semanticFeatureEnabled=true;
   const generation=Number(session.rewindGen)||0,id=session.id;
-  const coverage={source:'tool-snapshots',persistence:'journal-owner',complete:false,reason:'registered-main-session-snapshots-only'};
+  const coverage={source:'tool-snapshots',persistence:'process-local',complete:false,reason:'registered-main-session-snapshots-only'};
   const guard=typeof PrivacyGateway!=='undefined'?PrivacyGateway.disclosurePolicyGuard():()=>{};
   const source=createSessionFullTextSource(),selected=await source.inspect(id),sequence=sessionFullTextSequence(id),epoch=selected?.epoch,turn=providerTurnQuotaKey(session),configGeneration=configReadGeneration;
   if(!epoch||typeof selected.head.createdAt!=='string'||!selected.head.createdAt||selected.head.createdAt!==session.createdAt||(Number(selected.head.rewindGen)||0)!==generation)throw Object.assign(Error('observation_recall.source_unavailable'),{code:'observation_recall.source_unavailable'});
-  const createdAt=selected.head.createdAt,anchor=crypto.createHash('sha256').update(JSON.stringify([id,createdAt])).digest('hex'),owner=await journalReadObservationOwners(id),local=observationSnapshotOwners.get(session);
-  const owned=owner&&owner.anchor===anchor&&owner.rewindGen===generation?owner.items:[],temporary=local&&local.anchor===anchor&&local.rewindGen===generation?local.items:[];
-  if(!owned.length&&!temporary.length)return {mode:'search',candidates:[],coverage:{...coverage,reason:'no-owned-snapshots'},semantic:{status:'unavailable'}};
-  if(temporary.length)coverage.persistence=owned.length?'mixed':'process-local';
-  const unique=new Map([...owned,...temporary].map(row=>[row.prefix,row])),ownerHash=crypto.createHash('sha256').update(JSON.stringify(owner)).digest('hex'),refs=[...unique.values()].filter(row=>Number(row.prefix.split(':')[1])<=Math.min(Number(session.turnSeq)||0,Number(selected.head.turnSeq)||0)).slice(-8).reverse();
+  const createdAt=selected.head.createdAt,anchor=crypto.createHash('sha256').update(JSON.stringify([id,createdAt])).digest('hex'),local=observationSnapshotOwners.get(session);
+  const owned=local&&local.anchor===anchor&&local.rewindGen===generation?local.items:[];
+  if(!owned.length)return {mode:'search',candidates:[],coverage:{...coverage,reason:'no-owned-snapshots'},semantic:{status:'unavailable'}};
+  const unique=new Map(owned.map(row=>[row.prefix,row])),refs=[...unique.values()].filter(row=>Number(row.prefix.split(':')[1])<=Math.min(Number(session.turnSeq)||0,Number(selected.head.turnSeq)||0)).slice(-8).reverse();
+  const ownedRevision=crypto.createHash('sha256').update(JSON.stringify(local)).digest('hex');   // `check` refuses as soon as this session has another list
   const check=async()=>{
     if(ctx.session!==session||session.id!==id||session.createdAt!==createdAt||(ctx.sessionId!==undefined&&ctx.sessionId!==id)||!observationMainReadAllowed(ctx)||ctx.signal?.aborted||ctx.executionOwner?.cancelRequested||sessionObjectIsStale(session)||(Number(session.rewindGen)||0)!==generation||providerTurnQuotaKey(session)!==turn||sessionFullTextSequence(id)!==sequence||observationSnapshotOwners.get(session)!==local||configReadGeneration!==configGeneration)throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});
     guard();const config=await readConfig();guard();semanticFeatureEnabled=config.semanticRetrievalV1!==false;
@@ -1347,7 +1320,7 @@ async function searchObservationSnapshots(session, query, ctx, maxChars) {
     if(typeof InternalMcpHooks!=='undefined'&&InternalMcpHooks.isContext(ctx))InternalMcpHooks.assertTool(ctx,'observation_recall');
     if(ctx.executionOwner?.authority)await revalidateSessionExecutionPermission(id,ctx.executionOwner);
     if(await source.epoch(id)!==epoch||sessionFullTextSequence(id)!==sequence||ctx.signal?.aborted||configReadGeneration!==configGeneration)throw Object.assign(Error('observation_recall.source_changed'),{code:'observation_recall.source_changed'});
-    const current=await journalReadObservationOwners(id);if(crypto.createHash('sha256').update(JSON.stringify(current)).digest('hex')!==ownerHash)throw Object.assign(Error('observation_recall.owner_changed'),{code:'observation_recall.owner_changed'});guard();if(ctx.session!==session||session.id!==id||session.createdAt!==createdAt||(ctx.sessionId!==undefined&&ctx.sessionId!==id)||ctx.signal?.aborted||ctx.executionOwner?.cancelRequested||sessionObjectIsStale(session)||(Number(session.rewindGen)||0)!==generation||providerTurnQuotaKey(session)!==turn||sessionFullTextSequence(id)!==sequence||configReadGeneration!==configGeneration)throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});
+    guard();if(ctx.session!==session||session.id!==id||session.createdAt!==createdAt||(ctx.sessionId!==undefined&&ctx.sessionId!==id)||ctx.signal?.aborted||ctx.executionOwner?.cancelRequested||sessionObjectIsStale(session)||(Number(session.rewindGen)||0)!==generation||providerTurnQuotaKey(session)!==turn||sessionFullTextSequence(id)!==sequence||configReadGeneration!==configGeneration)throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});
   };
   const samePath=(a,b)=>process.platform==='win32'?path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase():path.resolve(a)===path.resolve(b);
   const read=async proof=>{
@@ -1372,7 +1345,7 @@ async function searchObservationSnapshots(session, query, ctx, maxChars) {
   let semantic={status:'unavailable',scores:[]},windowAdmission=null;
   if(fragments.length&&typeof SemanticRetrieval!=='undefined'&&typeof SemanticRuntimeHooks!=='undefined'){
     if(!observationSemanticRetrieval)observationSemanticRetrieval=SemanticRetrieval.create(SemanticRuntimeHooks);
-    if(typeof SemanticWindowPolicy!=='undefined'&&semanticFeatureEnabled&&typeof SemanticRuntimeTransportProof!=='undefined'&&SemanticRuntimeTransportProof.method()!==null){windowAdmission=await observationWindowAdmission(query,fragments,{scopeId:'observation:'+id,signal:ctx.signal,deadline:Date.now()+1000,poolComplete:!truncated&&!missing,check,fieldText:row=>row.fieldText,identity:row=>({sourceId:JSON.stringify([id,row.rawRef]),field:'tool.content',revision:row.snapshotRevision,epoch,sourceRevision:ownerHash}),coordinates:row=>[row.offset,row.offset+row.text.length],order:row=>[row.rawRef],identities:fragments.map(row=>[row.rawRef,row.offset])});semantic=windowAdmission?windowAdmission.scored:{status:'unavailable',scores:[]};}
+    if(typeof SemanticWindowPolicy!=='undefined'&&semanticFeatureEnabled&&typeof SemanticRuntimeTransportProof!=='undefined'&&SemanticRuntimeTransportProof.method()!==null){windowAdmission=await observationWindowAdmission(query,fragments,{scopeId:'observation:'+id,signal:ctx.signal,deadline:Date.now()+1000,poolComplete:!truncated&&!missing,check,fieldText:row=>row.fieldText,identity:row=>({sourceId:JSON.stringify([id,row.rawRef]),field:'tool.content',revision:row.snapshotRevision,epoch,sourceRevision:ownedRevision}),coordinates:row=>[row.offset,row.offset+row.text.length],order:row=>[row.rawRef],identities:fragments.map(row=>[row.rawRef,row.offset])});semantic=windowAdmission?windowAdmission.scored:{status:'unavailable',scores:[]};}
     else try{semantic=await observationSemanticRetrieval.score(query,fragments.map(row=>row.text),{scopeId:'observation:'+id,signal:ctx.signal,identities:fragments.map(row=>[row.rawRef,row.offset]),maxEncodeDocuments:128,beforeEncode:SemanticFailurePolicy.guard(check)});}catch(error){if(!SemanticFailurePolicy.degradable(error,ctx.signal))throw error;semantic={status:'unavailable',scores:[]};}await check();
   }
   const minScore=semantic.minScore??0.85;
@@ -4277,14 +4250,13 @@ async function runAutoCompaction(ctx) {
   // Safety-net snapshot BEFORE any mutation (non-blocking on failure).
   const rawRefPrefix = typeof snapshot === 'function' ? await snapshot() : '';
   if (early && !rawRefPrefix) return { compacted: false, level: 0, before };
-  if (scope==='main') await rememberObservationSnapshot(ctx.privacyHistoryOwner,history,rawRefPrefix,ctx.precompactGuard?.());
+  if (scope==='main') await rememberObservationSnapshot(ctx.privacyHistoryOwner,history,rawRefPrefix);
   // A subagent has its own privacy projection, but its checkpoint and recall
   // tool belong to the parent session. Bind sealed references to that owner.
   const refOwner = scope === 'subagent' ? ctx.snapshotOwner : ctx.privacyHistoryOwner;
   const rawRefLookup = refOwner?.id && rawRefPrefix && (config?.runtimeObservationReducerV1 === true || historyReadDedupEnabled(config))
     ? await observationPrepareRefLookup(refOwner.id, history, rawRefPrefix) : new Map();
   if (refOwner && sessionObjectIsStale(refOwner)) throw Object.assign(Error('observation_recall.scope_changed'), {code:'observation_recall.scope_changed'});
-  if(ctx.precompactGuard?.())await ctx.precompactGuard()();
   if(signal?.aborted||ctx.privacyHistoryOwner&&sessionObjectIsStale(ctx.privacyHistoryOwner))throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});
 
   let compacted = false;
@@ -4497,14 +4469,13 @@ async function runForcedOverflowCompaction(ctx) {
   // 强压同样要等一次摘要调用:先报 started;level 1/2 由调用方重试前发 completed(带 afterTokens),零成果在这里发 failed。
   onEvent({ type: 'compact', mode: 'forced_400', phase: 'started', trigger: 'forced_400', ...eventFields, beforeTokens });
   const rawRefPrefix = typeof snapshot === 'function' ? await snapshot() : '';
-  if (scope==='main') await rememberObservationSnapshot(ctx.privacyHistoryOwner,history,rawRefPrefix,ctx.precompactGuard?.());
+  if (scope==='main') await rememberObservationSnapshot(ctx.privacyHistoryOwner,history,rawRefPrefix);
   // A subagent has its own privacy projection, but its checkpoint and recall
   // tool belong to the parent session. Bind sealed references to that owner.
   const refOwner = scope === 'subagent' ? ctx.snapshotOwner : ctx.privacyHistoryOwner;
   const rawRefLookup = refOwner?.id && rawRefPrefix && (config?.runtimeObservationReducerV1 === true || historyReadDedupEnabled(config))
     ? await observationPrepareRefLookup(refOwner.id, history, rawRefPrefix) : new Map();
   if (refOwner && sessionObjectIsStale(refOwner)) throw Object.assign(Error('observation_recall.scope_changed'), {code:'observation_recall.scope_changed'});
-  if(ctx.precompactGuard?.())await ctx.precompactGuard()();
   if(signal?.aborted||ctx.privacyHistoryOwner&&sessionObjectIsStale(ctx.privacyHistoryOwner))throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});
   // 与 beforeTokens 同一把尺子(未校准的估算),差额就是系统提示和工具表。
   const overheadTokens = Math.max(0, (Number(beforeTokens) || 0) - estimateHistoryTokens(history));
@@ -4616,9 +4587,10 @@ async function runProviderCompactTracked(sessionId, opts = {}) {
     scheduleAgentWake(sid, 'after_compact');
   }
 }
-async function runProviderCompact(sessionId, opts = {}) {
+async function runProviderCompact(sessionId, opts = {}, privacyBound = false) {
   const storedConfig = await readConfig();
-  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && !PrivacyGateway.active()) return PrivacyGateway.run(String(sessionId), storedConfig, () => runProviderCompact(sessionId, opts));
+  // Bound also while the protection is off, as in runAgentExternalCompact: the pieces are cut from the texts as they are.
+  if (!privacyBound && typeof PrivacyGateway !== 'undefined' && !PrivacyGateway.active()) return PrivacyGateway.withPolicy(String(sessionId), () => runProviderCompact(sessionId, opts, true));
   let session;
   try { session = await loadSession(String(sessionId || '')); }
   catch { return { ok: false, error: 'session not found' }; }
@@ -4781,11 +4753,11 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
     const key = CompactionPlan.watermarkKey(config, provider, model, budget);
     const watermark = session.autoCompactWatermarkKey === key && Date.now() < session.autoCompactWatermarkUntil
       ? session.autoCompactWatermark : 0;
-    let precompactGuard=null;const r = await runAutoCompaction({
+    const r = await runAutoCompaction({
       history, privacyHistoryOwner: session, scope: 'main', provider, model, sys, tools, config, budget, window, watermark, observedTokens: ownerOptions?.observedTokens,
       canRecall: ownerOptions?.canRecall,
       // 128b:撤回之前读出来的那份(垂死回合)不写快照 —— 快照按回合号落名,撤回之后的会话迟早会再走到同一个回合号。
-      snapshot: async()=>{if(sessionObjectIsStale(session))return '';if(ownerOptions?.executionOwner)precompactGuard=await observationCommitBeforeCompact(session,history,config,ownerOptions.executionOwner,signal,ownerOptions.saveOptions);const prefix=await writeHistorySnapshot(session.id,session.turnSeq,history,config.runtimeObservationReducerV1===true);if(precompactGuard)await precompactGuard();return prefix;},precompactGuard:()=>precompactGuard,
+      snapshot: async () => sessionObjectIsStale(session) ? '' : writeHistorySnapshot(session.id, session.turnSeq, history, config.runtimeObservationReducerV1 === true),
       onEvent, logFields: { sessionId: session.id, turnSeq: session.turnSeq },
       onLevel1: ({ evaporated, before, after }) => upsertCompactMarker(session, { kind: 'auto', label: '自动压缩', evaporated, saved: before - after, beforeTokens: before, afterTokens: after }),
       summaryAuxCtx: { sessionId: session.id, turnSeq: session.turnSeq, trigger: 'auto_L2' },
@@ -4810,7 +4782,6 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
     if (r.compacted) await saveSession(session, { dropIfTurnSuperseded: true, writer: 'auto-compact' }).catch(() => {});
     return r.compacted;
   } catch (e) {
-    if(e?.observationPrecompactGuardFailure)throw e;
     // Compaction is best-effort; a failure must never break the turn.
     try { logEvent({ kind: 'auto_compact', sessionId: session && session.id, ok: false, error: (e && e.message) || String(e) }); } catch { /* ignore */ }
     return false;
@@ -4926,7 +4897,7 @@ async function runSessionTurn(input) {
       return runSessionTurn({ ...body, sessionId: session.id });
     }
   }
-  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && PrivacyGateway.active()?.scopeId !== session.id) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
+  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.covers(storedConfig) && PrivacyGateway.active()?.scopeId !== session.id) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
   // 回合开头的计划条指纹:收尾时随成败账一起落(stewardLastTurn.todosStartSig),管家据此分辨「这一回合推进过的计划」
   // 与「早就搁下的旧计划」(见 02 sessionTodosSignature)。
   const todosStartSig = SessionExecutionHooks.planAtStart(session, source === AGENT_WAKE_SOURCE);
@@ -4979,22 +4950,19 @@ async function runSessionTurn(input) {
   }
   // 116-2a(§3.3):档位解析挪到会话装载【之后】,因为多了中间一层「会话级」。优先级固定
   // 请求级 > 会话级 > 全局,解析器是 01-config 的纯函数 resolvePermissionMode(三层各自只认
-  // PERMISSION_MODES 白名单,非法/缺失静默回落下一层)。没有设过会话级档的会话(含全部存量会话)
-  // 解析结果 === storedConfig.permissionMode,下面那行的恒等判定让 permissionConfig 仍是 storedConfig
-  // 【同一个对象】—— 行为与搬家前逐字节一致。
-  const resolvedPermissionMode = resolvePermissionMode({ request: body.permissionMode, session, config: storedConfig });
+  // PERMISSION_MODES 白名单,非法/缺失静默回落下一层)。这里只是收下这一单时的样子:每一回合开工前(runTurn,
+  // 排队等完之后、自动续跑的每一轮)都由 02d roundRights 按那一刻重新解析。
   // 117m-A6（审查报回 P0-1）：这一单到底带没带【请求级】档位。117m-A1 让闸门读会话级的【此刻】值，
   // 于是一个与本回合无关的会话级 PATCH 能静默顶掉本回合专门要的收紧（请求级 plan 被中途改成
   // auto 后变成 allow）—— 而优先级契约写得很清楚：请求级 > 会话级 > 全局。带了请求级档的回合
   // 就是【这一单自己的意思表示】，中途任何会话级改动都不得接管它。
-  // 只在真带了请求级档时才停用「同一个对象」那个恒等优化（否则行为与修前逐字节一致）。
-  const requestPermissionMode = permissionModeFrom(body.permissionMode);
-  const permissionConfig = (resolvedPermissionMode === storedConfig.permissionMode && !requestPermissionMode)
-    ? storedConfig
-    : { ...storedConfig, permissionMode: resolvedPermissionMode, ...(requestPermissionMode ? { permissionModeFromRequest: true } : {}) };
+  // 中途改严是例外:线程上显示着严的那一档,这一单就不能还按宽的走(permissionModeNow)。
+  const requestPermissionMode = permissionModeFrom(body.permissionMode), runBasis = permissionModeBasisOf(session.permissionMode);
+  const permissionConfig = { ...storedConfig, permissionMode: resolvePermissionMode({ request: requestPermissionMode, session, config: storedConfig }),
+    permissionModeBasis: runBasis, ...(requestPermissionMode ? { permissionModeFromRequest: true } : {}) };
   const routeOverride = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
   const routeSource = routeOverride ? { ...session, engineRoute: routeOverride } : session;
-  const config = configForSessionEngineRoute(permissionConfig, routeSource);
+  let config = configForSessionEngineRoute(permissionConfig, routeSource);
   // 123-N2 写入点②(实现在 02 的 rememberLastUsedEngineRoute,那里有完整头注):用户【自己】发起
   // 的这一回合实际跑在哪个引擎上,就是他「上一次用的」。记的是【解析后的实际路由】而不是请求体里
   // 的那一份 —— routeOverride 可能为空、会话头上可能钉着别的,只有 inferSessionEngineRoute 这一次
@@ -5250,6 +5218,7 @@ async function runSessionTurn(input) {
     }
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
     const runTurn = async (msg, driverAuto) => {
+      config = await roundRights({ config, session, request: requestPermissionMode, runBasis });
       assertSessionExecutionOwner(session.id, settleEntry);
       lastTurnTokens = 0;
       const atts = driverAuto ? [] : attachments;

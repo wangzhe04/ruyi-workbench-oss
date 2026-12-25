@@ -559,11 +559,11 @@ test('entries of a scope are released when it moves to a newer revision, is clos
   const open = api.projectionCacheStats().entries;
   connection.close();
   assert.ok(api.projectionCacheStats().entries < open, 'closing a connection scope releases its entries');
-  // Superseding a scope (detector options change) releases the old scope's entries even without a global clear.
+  // Superseding a scope (detector options change) releases the old scope's entries. The options in force are what counts, so they change first.
   const entriesBefore = api.projectionCacheStats().entries;
   assert.ok(entriesBefore > 0);
   const ruled = { ...config, privacyRulesV1: [{ id: 'lit', kind: 'literal', value: 'never-present-literal', category: 'INTERNAL' }] };
-  await api.run('release', ruled, async () => {});
+  api.configure(ruled); await api.run('release', ruled, async () => {});
   assert.equal(api.projectionCacheStats().entries, 0, 'superseded scope entries are gone');
 });
 test('slots above the per-entry cap are not fingerprinted into one giant string', async t => {

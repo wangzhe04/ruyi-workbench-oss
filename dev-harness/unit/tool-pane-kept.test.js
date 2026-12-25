@@ -185,6 +185,36 @@ test('a sound that the turn has written anew: the open one goes on, the player s
   Object.assign(URL, { createObjectURL, revokeObjectURL });
 });
 
+test('a sound does not go on where nobody can stop it: gone with its folder, silent when its page or the workbench is out of sight', async () => {
+  const create = page.document.createElement; let stopped = [];
+  globalThis.customElements ||= {}; globalThis.customElements.get = () => class {};
+  const sound = async folder => {
+    tab('files'); server.folders[folder] = [file(folder + '\\song.mp3')]; state.currentSession = { id: folder, cwd: folder, messages: [] }; await views.files.loadFileTree();
+    const before = page.api; page.api = (url, options) => (url.startsWith('/api/file/preview') ? new Response('abc', { headers: { 'content-type': 'audio/mpeg' } }) : before(url, options));
+    node('fileTree').querySelector('.ftree-row').click(); await page.wait(20);
+    const player = node('filePreview').querySelector('audio'); assert.ok(player, node('filePreview').textContent);
+    player.paused = false; player.pause = () => { player.paused = true; stopped.push(folder); };
+    return player;
+  };
+  const shown = () => page.document.dispatchEvent(new CustomEvent('ruyi:thread-shown', { detail: {} }));
+  // The page of a tab that is not open, and the workbench while the steward's view is there, are not drawn.
+  const drawn = page.style; page.style = one => ({ ...drawn(one), display: one.closest?.('.tool-section') && !node('tab-files').classList.contains('active') || document.documentElement.getAttribute('data-shell-mode') === 'steward' ? 'none' : 'block' });
+  const { createObjectURL, revokeObjectURL } = URL; URL.createObjectURL = () => 'blob:x'; URL.revokeObjectURL = () => {};
+  page.lens('classic'); node('tab-files').classList.add('active');
+  try {
+    const first = await sound('C:\\one'); shown(); await page.wait(10);
+    assert.deepEqual([first.paused, first.isConnected], [false, true], 'another thread in the same folder: the player is there and goes on');
+    state.currentSession = { id: 'two', cwd: 'C:\\two', messages: [] }; server.folders['C:\\two'] = []; shown(); await page.wait(20);
+    assert.equal(first.isConnected, false, 'another folder: the player goes with its page, and gives up its sound when it goes');
+    const second = await sound('C:\\three'); node('tab-files').classList.remove('active'); tab('usage');
+    assert.equal(second.paused, false, 'the person who opened another page can go back to it');
+    shown(); assert.equal(second.paused, true, 'but the next thread does not hear it');
+    node('tab-files').classList.add('active');
+    const third = await sound('C:\\four'); page.lens('steward'); assert.equal(third.paused, true, 'nor the view of the steward');
+    third.paused = false; page.lens('classic'); assert.equal(third.paused, false, 'and coming back stops nothing');
+  } finally { page.style = drawn; page.lens('classic'); node('tab-files').classList.remove('active'); page.document.createElement = create; Object.assign(URL, { createObjectURL, revokeObjectURL }); node('filePreview').replaceChildren(); }
+});
+
 test('the activity record keeps the open entry, its focus and the place', async () => {
   tab('audit'); views.record.openAuditTab(); await page.wait(10);
   const list = node('auditList'), row = list.querySelectorAll('.audit-row')[5];

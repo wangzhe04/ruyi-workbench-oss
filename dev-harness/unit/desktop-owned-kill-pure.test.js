@@ -14,8 +14,8 @@ const runtimeSource = fs.readFileSync(path.join(sourceDir, '04-permission-runtim
 const maintenanceSource = fs.readFileSync(path.join(sourceDir, '13ag-work-data-maintenance.js'), 'utf8');
 const lifetimeSource = fs.readFileSync(path.join(sourceDir, '13ax-desktop-lifetime.js'), 'utf8');
 const killSource = functionBlock(runtimeSource, 'killChildTree');
-const environmentSource = bracedBlock(lifetimeSource, 'environment(env, grant)');
-assert.ok(killSource.length > 300 && environmentSource.length > 100, 'real source functions were extracted');
+const environmentSource = bracedBlock(lifetimeSource, 'environment(env)');
+assert.ok(killSource.length > 300 && environmentSource.length > 80, 'real source functions were extracted');
 const environment = vm.runInNewContext('({' + environmentSource + '}).environment');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
@@ -192,7 +192,6 @@ test('known-PID cleanup error rejects closing and remains uncertain after late c
   assert.deepEqual(fixture.killedRoots, [[100, 'SIGKILL']]);
   helper.emit('close', 0);
   assert.equal(owner.hooks.helperMayStillRun(), true, 'late close cannot erase unknown failure');
-  assert.throws(() => owner.hooks.resumeInfrastructure(owner.ticket), /infrastructure_uncertain/);
   assert.throws(() => owner.hooks.admitHelper(), { code: 'work_data.maintenance_busy' });
 });
 

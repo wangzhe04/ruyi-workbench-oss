@@ -19,7 +19,7 @@ from ai_computer_control.server import mcp
 from ai_computer_control.tools.safety import protected_path_reason
 from ai_computer_control.tools.filesystem import _non_ascii_report
 from ai_computer_control.tools import office_style as style_tokens
-from ai_computer_control.tools import office_io, office_markup
+from ai_computer_control.tools import office_io, office_markup, office_text
 
 
 # v1.0 收官安全加固(对抗复核 CONFIRMED·minor):写族(write_document/write_excel/write_pdf)此前不接
@@ -44,7 +44,7 @@ def read_document(path: str, max_chars: int = _READ_DEFAULT_CHARS, offset: int =
     何时别用:
       * .pdf -> 用 pdf_read_pages(分页点读 + 大纲 + 每页字符上限 + 总预算续读);本分支【已弃用】,无分页上限会
         整本抽取,50 页 PDF 直接爆上下文。
-      * .xlsx -> 用 excel_read(结构化二维 data + 表头 + 公式/数字格式);本分支【已弃用】,静默截 500 行且拍平成文本。
+      * .xlsx -> 用 excel_read(结构化二维 data + 表头 + 公式/数字格式);本分支【已弃用】,每张表只读 500 行且拍平成文本。
       * .docx / .pptx 是本工具的主用途。.csv/.txt/.md 等纯文本用 read_file;老 .doc/.xls/.ppt 先另存为新版格式。
 
     Args:
@@ -56,7 +56,8 @@ def read_document(path: str, max_chars: int = _READ_DEFAULT_CHARS, offset: int =
         dict with 'content', 'type', 'total_chars', 'truncated'/'next_offset', 'pages'/'sheets'/'slides' count.
         .docx 输出 markdown 风格结构(# 标题、- 列表、| 表格 |)并附 'headings' 大纲;.pptx 每张幻灯片为
         「## Slide N: 标题」+ 文字 + 表格 + 备注。加密/损坏文件 -> error;扫描件 PDF(无文字层) -> ok 且 note 建议 OCR。
-        已弃用分支附带 'deprecated'/'successor' 字段。
+        'not_read': 文件里有、但没有读的东西(tracked-changes / charts / comments / embedded-objects …),'note' 用一句话说明。
+        .xlsx 每张表最多 500 行,停在哪、怎么接着读见 'note'/'cut_sheets'。已弃用分支附带 'deprecated'/'successor'。
     """
     from ai_computer_control.tools.office_read import describe_read_error
 
@@ -101,6 +102,7 @@ def read_document(path: str, max_chars: int = _READ_DEFAULT_CHARS, offset: int =
         non_ascii = _non_ascii_report(piece)
         if non_ascii["samples"]:
             out["non_ascii"] = non_ascii
+        out["content"] = out.pop("content")   # 正文放最后: 宿主切长文时切不掉 note / not_read / truncated
         return out
     except Exception as e:
         return {"error": describe_read_error(e, path)}
@@ -110,82 +112,97 @@ def _md_cell(text: str) -> str:
     return (text or "").replace("\r", " ").replace("\n", " ").replace("|", "\\|").strip()
 
 
-def _table_to_md(table) -> str:
-    """Word 表 → markdown 行。合并单元格只在首次出现处写文字(python-docx 的 row.cells 对合并格重复返回同一个
-    单元格),避免「合并表头 | 合并表头 | 合并表头」。"""
-    seen = set()   # 存 <w:tc> 元素本身(会被引用住);别存 id() —— lxml 代理对象释放后 id 会被复用
-    rows = []
-    for row in table.rows:
-        cells = []
-        for cell in row.cells:
-            tc = cell._tc
-            if tc in seen:
-                cells.append("")
-            else:
-                seen.add(tc)
-                cells.append(_md_cell(cell.text))
-        rows.append(cells)
+def _table_to_md(rows) -> str:
+    """一行行的字(office_text.table_rows)→ markdown 行。"""
     if not rows:
         return ""
     width = max(len(r) for r in rows)
     lines = []
     for i, r in enumerate(rows):
-        r = r + [""] * (width - len(r))
+        r = [_md_cell(c) for c in r] + [""] * (width - len(r))
         lines.append("| " + " | ".join(r) + " |")
         if i == 0:
             lines.append("|" + " --- |" * width)
     return "\n".join(lines)
 
 
-def _iter_block_items(parent_elm, doc):
-    """按文档顺序产出 Paragraph / Table(含 sdt 内容控件里的块)。"""
-    from docx.table import Table
-    from docx.text.paragraph import Paragraph
+# 正文之外也写着字的部件: 关系类型的末段 -> 标题。
+_DOCX_AROUND = {"header": "页眉", "footer": "页脚", "footnotes": "脚注", "endnotes": "尾注", "comments": "批注(没有标出说的是哪几个字)"}
 
-    for child in parent_elm.iterchildren():
-        tag = child.tag.rsplit("}", 1)[-1]
-        if tag == "p":
-            yield Paragraph(child, doc)
-        elif tag == "tbl":
-            yield Table(child, doc)
-        elif tag == "sdt":
-            for sub in child.iterchildren():
-                if sub.tag.rsplit("}", 1)[-1] == "sdtContent":
-                    yield from _iter_block_items(sub, doc)
+
+def _docx_around(doc, raised: dict) -> tuple[list[str], list]:
+    """页眉页脚、脚注尾注、批注,各有自己的标题: (行, [(部件, 它的字有没有用上, 有没有丢了结果的域)])。"""
+    from docx.oxml import parse_xml
+
+    lines, roots = [], []
+    rels = [(r.reltype.rsplit("/", 1)[-1], r.target_part) for r in doc.part.rels.values() if not r.is_external]
+    for kind, title in _DOCX_AROUND.items():
+        said: list[str] = []
+        for part in sorted((p for k, p in rels if k == kind), key=lambda p: str(p.partname)):
+            try:
+                root = parse_xml(part.blob)
+            except Exception:
+                said.append("(这一部分已损坏,没有读出来)")
+                continue
+            lost_fields = office_text.tidy(root, raised)
+            before = len(said)
+            if kind in ("header", "footer"):
+                said += [line for line in office_text.lines_of(root) if line not in said]   # 每一节各存一份同样的页眉
+                roots.append((root, len(said) > before, lost_fields))
+                continue
+            roots.append((root, True, lost_fields))
+            for note in root:
+                if office_text.named(note, "type") in (None, "normal"):   # 分隔线也是一条「脚注」
+                    text = " ".join(office_text.lines_of(note))
+                    who = office_text.named(note, "author") if kind == "comments" else ""
+                    said += [f"- {who}: {text}" if who else f"- {text}"] if text else []
+        if said:
+            lines += ["", f"=== {title} ===", *said]
+    return lines, roots
 
 
 def _read_docx(path: str) -> dict:
     from docx import Document
+    from docx.text.paragraph import Paragraph
     from ai_computer_control.tools.office_read import ole_password_hint
 
     hint = ole_password_hint(path)
     if hint:
         return {"error": hint}
     doc = Document(path)
+    body = doc.element.body
+    raised = office_text.raised_styles(doc.styles.element)
+    fields = office_text.tidy(body, raised)
+    around, roots = _docx_around(doc, raised)
+    every = [body, *(root for root, _, _ in roots)]
+    tracked = any(office_text.has_tracked_changes(root) for root in every)
+    numbers = office_text.ListNumbers(doc, tracked)
+    for root, shown, _ in roots:
+        if shown:
+            numbers.beside(root)
     lines: list[str] = []
     headings: list[dict] = []
     n_par = n_tbl = 0
-    num_counter = 0   # 连续「编号列表」段落的序号(遇到非列表段落归零)
-    for block in _iter_block_items(doc.element.body, doc):
-        if block.__class__.__name__ == "Table":
+    for block in office_text.blocks(body, "p", "tbl"):
+        if office_text.local_name(block.tag) == "tbl":
             n_tbl += 1
-            md = _table_to_md(block)
+            md = _table_to_md(office_text.table_rows(block, numbers.of))
             if md:
                 lines.append("")
                 lines.append(md)
                 lines.append("")
-            num_counter = 0
             continue
         n_par += 1
-        text = block.text
+        text, *boxed = office_text.paragraph_lines(block)
         try:
-            sname = (block.style.name or "") if block.style is not None else ""
+            style = Paragraph(block, doc).style
+            sname = (style.name or "") if style is not None else ""
         except Exception:
             sname = ""
         lowered = sname.lower()
         if not text.strip():
             lines.append("")
-            num_counter = 0
+            lines += boxed
             continue
         level = 0
         if lowered == "title":
@@ -195,20 +212,21 @@ def _read_docx(path: str) -> dict:
                 level = min(6, int(lowered.split()[-1]))
             except ValueError:
                 level = 0
+        number = numbers.of(block)
         if level:
             lines.append("")
-            lines.append("#" * level + " " + text.strip())
+            lines.append("#" * level + " " + number + text.strip())
             lines.append("")
+            lines += boxed
             if len(headings) < 100:
                 headings.append({"level": level, "text": text.strip()[:120]})
-            num_counter = 0
             continue
-        ppr = block._p.pPr
+        ppr = block.pPr
         numpr = ppr.numPr if ppr is not None else None
-        if "list number" in lowered:
-            num_counter += 1
-            lines.append(f"{num_counter}. {text.strip()}")
-        elif "list bullet" in lowered or "list paragraph" in lowered or numpr is not None:
+        plain = numpr is not None and numpr.numId is not None and numpr.numId.val == 0   # 列表样式,但这一段关掉了编号
+        if number:
+            lines.append(number + text.strip())
+        elif not plain and ("list number" in lowered or "list bullet" in lowered or "list paragraph" in lowered or numpr is not None):
             ilvl = 0
             if numpr is not None and numpr.ilvl is not None:
                 try:
@@ -216,10 +234,10 @@ def _read_docx(path: str) -> dict:
                 except Exception:
                     ilvl = 0
             lines.append("  " * ilvl + "- " + text.strip())
-            num_counter = 0
         else:
             lines.append(text)
-            num_counter = 0
+        lines += boxed
+    lines += around
     # 折叠连续空行
     content = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip("\n")
     out = {
@@ -230,6 +248,24 @@ def _read_docx(path: str) -> dict:
     }
     if headings:
         out["headings"] = headings
+    unread, broken = office_text.unread_parts(path)
+    if next(body.iter("{*}altChunk"), None) is not None:   # 整段正文嵌成了另一个文件
+        unread = sorted({*unread, "embedded-objects"})
+    if any(office_text.has_old_form(root) for root in every):
+        unread = sorted({*unread, "form"})
+    if fields or any(lost for _, _, lost in roots):
+        unread = sorted({*unread, "fields"})
+    said = "有修订: 这里是全部接受之后的文字,删去的字没有显示。" if tracked else ""
+    return _with_notes(out, sorted([*unread, "tracked-changes"]) if tracked else unread, said, numbers.note(), office_text.unread_note(unread, broken))
+
+
+def _with_notes(out: dict, not_read: list[str], *said: str) -> dict:
+    """没读的(机器词)与一句话说明;没有就不加这两个键。"""
+    if not_read:
+        out["not_read"] = not_read
+    text = " ".join(filter(None, [out.get("note"), *said]))
+    if text:
+        out["note"] = text
     return out
 
 
@@ -259,94 +295,127 @@ def _read_pptx(path: str) -> dict:
                 _shape_lines(sh.shapes, out)
                 continue
             if getattr(sh, "has_table", False) and sh.has_table:
-                rows = [[_md_cell(c.text) for c in r.cells] for r in sh.table.rows]
-                if rows:
-                    w = max(len(r) for r in rows)
-                    for i, r in enumerate(rows):
-                        out.append("| " + " | ".join(r + [""] * (w - len(r))) + " |")
-                        if i == 0:
-                            out.append("|" + " --- |" * w)
+                md = _table_to_md([[_frame_text(c.text_frame) for c in r.cells] for r in sh.table.rows])
+                if md:
+                    out.append(md)
                 continue
             if getattr(sh, "has_text_frame", False) and sh.has_text_frame:
                 for para in sh.text_frame.paragraphs:
-                    t = "".join(r.text for r in para.runs).strip() or para.text.strip()
+                    t = office_text.plain_paragraph(para._p).strip()
                     if t:
                         out.append(("  " * (para.level or 0) + "- " + t) if (para.level or 0) > 0 else t)
             elif _stype(sh) == 13:  # PICTURE
                 out.append("[图片]")
+            elif getattr(sh, "has_chart", False):
+                out.append("[图表]")
+
+    def _frame_text(frame):
+        return "\n".join(office_text.plain_paragraph(p._p) for p in frame.paragraphs).strip()
 
     parts = []
+    hidden = []
     n_notes = 0
     for idx, slide in enumerate(prs.slides, 1):
         title = ""
         try:
             if slide.shapes.title is not None:
-                title = (slide.shapes.title.text_frame.text or "").strip()
+                title = _frame_text(slide.shapes.title.text_frame).replace("\n", " ")
         except Exception:
             title = ""
         body_shapes = [sh for sh in slide.shapes
                        if not (slide.shapes.title is not None and sh.shape_id == slide.shapes.title.shape_id)]
         lines: list[str] = []
         _shape_lines(body_shapes, lines)
+        # 带公式等新写法的形状存成新旧两份,python-pptx 整个跳过: 同一段字取一遍。
+        office_text.tidy(slide.shapes._spTree, {})
+        for twice in slide.shapes._spTree.iter("{http://schemas.openxmlformats.org/markup-compatibility/2006}AlternateContent"):
+            if not any(office_text.local_name(a.tag) in ("txBody", "AlternateContent") for a in twice.iterancestors()):
+                lines += [t for p in twice.iter("{*}p") if (t := office_text.plain_paragraph(p).strip())]
         head = f"## Slide {idx}" + (f": {title}" if title else "")
+        if slide._element.get("show") in ("0", "false"):
+            hidden.append(idx)
+            head += " (hidden)"
         block = [head] + lines
         try:
             if slide.has_notes_slide:
-                nt = (slide.notes_slide.notes_text_frame.text or "").strip()
+                nt = _frame_text(slide.notes_slide.notes_text_frame)
                 if nt:
                     n_notes += 1
                     block.append("[备注] " + nt.replace("\n", "\n[备注] "))
         except Exception:
             pass
         parts.append("\n".join(block))
-    return {
+    out = {
         "content": "\n\n".join(parts),
         "type": "pptx",
         "slides": len(prs.slides),
         "slides_with_notes": n_notes,
     }
+    if hidden:
+        out["hidden_slides"] = hidden
+    unread, broken = office_text.unread_parts(path)
+    return _with_notes(out, unread, office_text.unread_note(unread, broken))
+
+
+_XLSX_ROWS = 500
 
 
 def _read_xlsx(path: str) -> dict:
     from openpyxl import load_workbook
+    from ai_computer_control.tools import office_read
 
     wb = load_workbook(path, read_only=True, data_only=True)
-    sheets = {}
+    office_read.mark_raised_digits(wb, path)
+    charts = office_read.chart_sheets(wb)
+    parts, cut, facts_of = [], [], {}
+    names = [n for n in wb.sheetnames if n not in charts]
 
-    for sheet_name in wb.sheetnames:
-        ws = wb[sheet_name]
-        rows = []
-        # Bound the iteration: a 500K-row sheet would otherwise be fully materialized before the
-        # 500-row output cap is applied, hanging the tool. Stop reading once we have enough headroom.
-        for row in ws.iter_rows(values_only=True):
-            rows.append([str(cell) if cell is not None else "" for cell in row])
-            if len(rows) >= 500:
-                break
-        sheets[sheet_name] = rows
-
+    for name in names:
+        ws = wb[name]
+        facts = office_read.sheet_facts(ws, _XLSX_ROWS)
+        rows, more = office_read.first_rows(ws, facts, _XLSX_ROWS)
+        rows = [[str(v) if v is not None else "" for v in row] for row in rows]
+        width = max((len(r) for r in rows), default=0)
+        parts.append(f"=== Sheet: {name}{' (hidden)' if ws.sheet_state != 'visible' else ''} ===")
+        parts += [" | ".join(r + [""] * (width - len(r))) for r in rows]
+        facts_of[name] = facts
+        if more:
+            total = None if facts["stopped"] else facts["last_row"]
+            cut.append({"sheet": name, "rows_returned": len(rows), "rows_total": total,
+                        "next_range": f"A{_XLSX_ROWS + 1}:{office_read._col_letter(max(width, facts['last_col'], 1))}{total or office_read.LAST_ROW}"})
     wb.close()
 
-    content_parts = []
-    for name, rows in sheets.items():
-        content_parts.append(f"=== Sheet: {name} ===")
-        for row in rows[:500]:
-            content_parts.append(" | ".join(row))
-
-    return {
-        "content": "\n".join(content_parts),
+    out = {
+        "content": "\n".join(parts),
         "type": "xlsx",
-        "sheets": list(sheets.keys()),
-        "sheet_count": len(sheets),
+        "sheets": names,
+        "sheet_count": len(names),
     }
+    stopped = ""
+    if cut:
+        out["cut_sheets"] = cut   # 不写 truncated: 那是「用 next_offset 接着读」的意思,在这里会叫人从头再读一遍
+        stopped = "没有读完: " + ";".join(f"「{c['sheet']}」停在第 {c['rows_returned']} 行(共 {c['rows_total'] or '未知'} 行)" for c in cut[:5]) \
+            + (f" 等 {len(cut)} 张表" if len(cut) > 5 else "") \
+            + f"。接着读: excel_read(sheet=\"{cut[0]['sheet']}\", range=\"{cut[0]['next_range']}\")。"
+    for key in ("hidden_rows", "hidden_columns", "unsaved_formulas"):
+        by_sheet = {n: f[key] for n, f in facts_of.items() if f[key]}
+        if by_sheet:
+            out[key] = by_sheet
+    unread, broken = office_text.unread_parts(path)
+    return _with_notes(out, unread, stopped, office_read.sheet_note(facts_of, charts),
+                       office_text.unread_note([w for w in unread if w != "charts" or not charts], broken))
 
 
 def _read_pdf(path: str) -> dict:
     import pdfplumber
+    from ai_computer_control.tools.office_read import no_text_note, pdf_page_layers, pdf_layers_note
 
     # Hard page cap: a huge/complex PDF can make extract_text() take minutes. read_document is a
     # quick-content probe; deep extraction should use pdf_read_pages (per-page + char budgets).
     _MAX_PAGES = 80
     text_parts = []
+    no_text = []
+    layers: dict = {}
     truncated = False
     with pdfplumber.open(path) as pdf:
         page_count = len(pdf.pages)
@@ -355,17 +424,24 @@ def _read_pdf(path: str) -> dict:
                 truncated = True
                 break
             text = page.extract_text()
+            for word in pdf_page_layers(page):
+                layers.setdefault(word, []).append(i + 1)
             if text:
                 text_parts.append(f"--- Page {i + 1} ---\n{text}")
+            else:
+                no_text.append(i + 1)
 
     out = {
         "content": "\n\n".join(text_parts),
         "type": "pdf",
         "pages": page_count,
     }
-    if truncated:
-        out["truncated"] = True
-        out["note"] = f"only the first {_MAX_PAGES} of {page_count} pages were extracted; use pdf_read_pages for the rest"
+    if truncated:                 # 不写 truncated: 那是「用 next_offset 接着读」的意思,剩下的页要用 next_pages 去读
+        out["note"] = f"only the first {_MAX_PAGES} of {page_count} pages were extracted; use pdf_read_pages for the rest (offset does not reach them)"
+        out["next_pages"] = f"{_MAX_PAGES + 1}-{page_count}"
+    if no_text:
+        out["no_text_pages"] = no_text
+    _with_notes(out, sorted(layers), no_text_note(no_text) if no_text and text_parts else "", pdf_layers_note(layers))
     if not text_parts and page_count:
         msg = ("没有抽到任何文字:该 PDF 多半是扫描件/图片 PDF(无文字层)。可把页面导出/截图为图片后用 ocr_image 做 OCR 识别。")
         out["note"] = (out["note"] + " " + msg) if out.get("note") else msg

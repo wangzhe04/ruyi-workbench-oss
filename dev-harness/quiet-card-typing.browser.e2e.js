@@ -33,6 +33,7 @@ const path = require('path');
 const { getFreePort } = require('./free-port.js');
 const { stopRuyiTestBrowsers } = require('./lib/browser-cleanup');
 const { findBrowserExecutable } = require('./lib/browser-path');
+const { switchLens } = require('./lib/switch-lens');
 
 const ROOT = path.resolve(__dirname, '..');
 const WB = path.join(ROOT, 'ruyi-workbench');
@@ -375,17 +376,17 @@ try {
   const LENS_HOLD_MS = 700;
   const isLens = async lens => Boolean(await cdp.evaluate(`(() => document.documentElement.getAttribute('data-shell-mode') === '${lens}')()`));
   const setLens = async lens => {
-    for (let i = 0; i < 40; i++) {
-      if (await isLens(lens)) {
-        let held = true;
-        for (let waited = 0; waited < LENS_HOLD_MS; waited += 100) {
-          await sleep(100);
-          if (!(await isLens(lens))) { held = false; break; }
-        }
-        if (held) return 1;
+    for (let i = 0; i < 5; i++) {
+      // 点不过去时回 null（不往外抛），让 B0 那一条带着视角变迁记录红。
+      try {
+        await switchLens({ evaluate: expression => cdp.evaluate(expression), waitForEval: expression => waitForEval(cdp, expression) }, lens);
+      } catch (error) { console.log('#   ' + error.message); return null; }
+      let held = true;
+      for (let waited = 0; waited < LENS_HOLD_MS; waited += 100) {
+        await sleep(100);
+        if (!(await isLens(lens))) { held = false; break; }
       }
-      await cdp.evaluate(`(() => { const b = document.querySelector('#lensSeg [data-lens="${lens}"]'); if (b) b.click(); return Boolean(b); })()`);
-      await sleep(80);
+      if (held) return 1;
     }
     return null;
   };

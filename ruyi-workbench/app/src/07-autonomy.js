@@ -112,7 +112,9 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
     let payload = null; try { payload = JSON.parse(raw); } catch { payload = null; }
     const decoded = payload ? wire.decodeCompletion(payload, { requestModel: model }) : null;
     if (decoded && decoded.failed) return { ok: false, error: String(decoded.failureText || 'provider error').slice(0, 300) };
-    return { ok: true };
+    // answered:真有模型答了(有字、有思考、有工具调用,或报了输出用量)。200 的网页、空壳 JSON 只说明有人应门 —— 引导的最后一页据它才说「都配好了」。
+    const said = decoded && (String(decoded.text || '').trim() || String(decoded.reasoning || '').trim() || (decoded.toolCalls || []).length || Number((wire.normalizeUsage(decoded.usage) || {}).completion_tokens) > 0);
+    return { ok: true, answered: Boolean(said) };
   } catch (e) {
     return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed') };
   } finally { if (timer) clearTimeout(timer); }
@@ -2008,6 +2010,8 @@ function nativeToolGate(mode, tier, toolName, input, resolve = null) {
   }
   return 'ask';
 }
+// 停着问人的时候线程改成了更严的档(只看不动),这一类已经不许做:之后点的「允许」不算。问的时候就不许做的(方案、退出计划)是另一回事,答了算数。
+const blockedSinceAsked = (was, now, tier, toolName, input) => now !== was && nativeToolGate(now, tier, toolName, input) === 'block' && nativeToolGate(was, tier, toolName, input) !== 'block';
 // v0.8-S4b B3: which tools produce a change that the checkpoint journal can undo? Exactly the journaled
 // file mutations (file_write/file_edit/file_delete → create/modify/delete `before` snapshots). Everything
 // else (exec, desktop, network) leaves no journal entry → not auto-revertible. The permission popup shows
@@ -2125,6 +2129,7 @@ function settlePromptsAfterModeChange(sessionId) {
   }
 }
 RUYI_EVENTS.subscribe((name, payload) => { if (name === 'session.permission_mode' && payload) setImmediate(settlePromptsAfterModeChange, String(payload.sessionId || '')); });
+RUYI_EVENTS.subscribe(name => { if (name === 'config.written') for (const id of new Set([...pendingPermissions.values()].map(entry => entry.sessionId))) setImmediate(settlePromptsAfterModeChange, id); });   // 跟着全局默认的线程同理
 
 function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs, tier, pause, origin = {}) {
   const canUndo = !!origin && origin.canUndo === true;
@@ -2133,7 +2138,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
   const owner = { owner: turnSettlers.get(sessionId) || null, ...origin }.owner;   // whoever asks may name another one, or none
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
-    const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), ...(alwaysAsk ? { alwaysAsk: true } : {}) };
+    const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), consentMark: threadConsentMark(sessionId), ...(alwaysAsk ? { alwaysAsk: true } : {}) };
     onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(toolName || ''), tier: tier || 'exec', revertible: canUndo,
@@ -2951,6 +2956,16 @@ function claudeSubagentPermission(requestedMode, tier, roleTools) {
   const base = declared.length ? declared : ceiling; // exec 档的空清单 = 不限 → 收到该档的上限
   return { mode: 'dontAsk', tools: base.filter(t => ceiling.includes(t)), deny, capped: true };
 }
+// 节点干着活时线程的档改严了、开关关了:它的 Claude 进程跟着改(05a)。改严后的上限落在拒绝名单上 —— 起进程时给的 --allowed-tools 撤不回来,拒绝压过放行。
+function claudeHelperRights({ config, parentSession, role, tier, roleMode, given }) {
+  const modeNow = helperPermissionMode(parentSession, config, given);
+  const rights = (mode, now) => {
+    const own = roleMode && mode !== 'plan' && !(modeNow.tightened() && permissionModeStricter(mode, roleMode)) ? roleMode : mode;
+    const grant = claudeSubagentPermission(own, tier, role && role.claudeTools), cap = !grant.capped ? tier : own === 'acceptEdits' && tier !== 'read' ? 'edit' : 'read';
+    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] })])] };
+  };
+  return { began: rights(given, config), wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); } };
+}
 
 // One-shot, session-free Claude CLI turn for a single DAG node: spawns `claude -p` with the node/role's
 // own model + tool restriction, feeds stdout through the same parseClaudeEvent normalizer runClaudeTurn
@@ -3012,7 +3027,7 @@ function claudeSubAgentTurnBudget(maxIters, role) {
   if (maxIters != null && maxIters !== '' && Number.isFinite(Number(maxIters))) return Math.max(0, Math.round(Number(maxIters)));
   return Math.max(0, Math.round(Number(explicitAgentRoleBudget(role, 'claude')) || 0));
 }
-async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, memoryCliContext, enterCliAttempt }) {
+async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, cliNodeContext, enterCliAttempt }) {
   if (typeof PrivacyGateway !== 'undefined') { PrivacyGateway.assertSupported(config, 'cli'); PrivacyGateway.assertSupported(await readConfig(), 'cli'); }
   const started = Date.now();
   // 150 S17:provider 回合的配置可能是开机视图(CLI 路径探测没落定时 claudePath 自动那一格暂为空,见 01 readConfig 头注)。
@@ -3042,6 +3057,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   // 线程 / 工作流下发的只做计划档压过角色自带的档(与 OpenAI 路径 08 runSubAgentCoreBody 同一条优先级)。
   const requestedMode = permModeOverride === 'plan' ? 'plan' : (roleMode || permModeOverride || config.permissionMode || 'default');
   const grant = claudeSubagentPermission(requestedMode, tier, role && role.claudeTools);
+  const liveRights = claudeHelperRights({ config, parentSession, role, tier, roleMode, given: permModeOverride || config.permissionMode || 'default' });
   const effMode = grant.mode;
 
   // Keep the print-mode process input channel open. Claude's documented stream-json input accepts additional
@@ -3051,10 +3067,8 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const pm = claudePermissionMode(effMode); if (pm) args.push('--permission-mode', pm);
   if (subModel && subModel !== 'inherit') args.push('--model', subModel);
   if (config.claudeThinkingEffort) args.push('--effort', config.claudeThinkingEffort);
-  const cliTools = config.workDataEncryptionV1 === true
-    ? [...new Set([...grant.tools, MemoryCliHooks.readerTool(config).replace(/workbench_memory_read$/, 'workbench_memory_list'), MemoryCliHooks.readerTool(config)])] : grant.tools;
-  if (cliTools.length) args.push('--allowed-tools', cliTools.join(','));
-  // read / edit 节点与按档收紧的节点不挂桥接面(下面 nodeFullMcpPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
+  if (grant.tools.length) args.push('--allowed-tools', grant.tools.join(','));
+  // read / edit 节点与按档收紧的节点不挂桥接面(下面 mcpConfigPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
   const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] })])];
   if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
@@ -3078,10 +3092,8 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   // role.mcpServers narrows an exec-tier node to just those servers; empty/absent means everything the
   // workbench has configured (generateAgentNodeMcpConfig mirrors generateSessionMcpConfig, keyed by subagentId).
   const roleMcpServers = (role && role.mcpServers) || [];
-  const nodeFullMcpPath = (tier === 'exec' && !grant.capped && (config.workDataEncryptionV1 !== true || config.includeWorkbenchMcp))
+  const mcpConfigPath = (tier === 'exec' && !grant.capped)
     ? await generateAgentNodeMcpConfig(subagentId, config.mcpCommandMode, roleMcpServers, parentSession?.mcpServers) : '';
-  const mcpConfigPath = config.workDataEncryptionV1 === true
-    ? path.join(paths.generated, `workbench.memory-mcp.${subagentId}.json`) : nodeFullMcpPath;
   if (mcpConfigPath) args.push('--mcp-config', mcpConfigPath);
 
   // cmd8191 防线(子代理): 子代理 args 小(无技能索引),但自定义 role.claudeTools/超长路径仍可能顶爆 cmd 上限。
@@ -3143,23 +3155,21 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
     const shared = readOnly && await fsp.stat(workingDir).then(s => s.isDirectory(), () => false);
     const leave = await enterCliAttempt?.(shared ? 'read' : 'write');
-    let closed, memoryGrant;
+    let closed;
     try {
       ctrl?.signal?.throwIfAborted();
       if (!shared) await fsp.mkdir(workingDir, { recursive: true }).catch(() => {});
       // Mint the per-attempt credentials only after directory admission.
       let internalMcpGrant = null;
-      if (nodeFullMcpPath) {
-        const raw = JSON.parse(await fsp.readFile(nodeFullMcpPath, 'utf8'));
+      if (mcpConfigPath) {
+        const raw = JSON.parse(await fsp.readFile(mcpConfigPath, 'utf8'));
         const own = raw.mcpServers?.[RUYI_MCP_SERVER_ID];
         if (own) {
-          internalMcpGrant = InternalMcpHooks.createNode({ config, context: memoryCliContext });
+          internalMcpGrant = InternalMcpHooks.createNode({ config, context: cliNodeContext });
           own.env = InternalMcpHooks.launchEnv(internalMcpGrant);
-          await atomicWriteJson(nodeFullMcpPath, raw);
+          await atomicWriteJson(mcpConfigPath, raw);
         }
       }
-      memoryGrant = config.workDataEncryptionV1 === true
-        ? await MemoryCliHooks.createNode({ config, context: memoryCliContext, subagentId, baseConfigPath: nodeFullMcpPath }) : null;
       // Recheck after a potentially long resource wait, adjacent to spawn.
       ctrl?.signal?.throwIfAborted();
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed();
@@ -3169,10 +3179,6 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     currentChild = child;
     if (internalMcpGrant) {
       try { InternalMcpHooks.bindNode(internalMcpGrant, child); }
-      catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
-    }
-    if (memoryGrant) {
-      try { MemoryCliHooks.bindNode(memoryGrant, child); }
       catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
     }
     let lastEventAt = Date.now();
@@ -3227,11 +3233,13 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     let msgBillInMax = 0, msgBillOutMax = 0;
     // No --include-partial-messages here (a DAG node's aggregated result is all runAgentWorkflow consumes),
     // so parseClaudeEvent only ever emits whole (non-partial) text - no delta/whole dedup needed.
+    const rights = followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, { ...liveRights, write: message => { if (stdinClosed) return false; try { child.stdin.write(JSON.stringify(message) + '\n', 'utf8'); return true; } catch { return false; } },
+      onMissed: () => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state: 'kept', subagentId }) });
     const consumeLine = line => {
       if (!line.trim()) return;
       lastEventAt = Date.now();
       const evt = safeJsonParse(line);
-      if (!evt) return;
+      if (!evt || rights.hear(evt)) return;
       for (const ev of parseClaudeEvent(evt)) {
         if (ev.kind === 'text') {
           assistantText += ev.text;
@@ -3267,7 +3275,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     const stdoutFeeder = createNdjsonLineFeeder(consumeLine);
     child.stdout.on('data', chunk => { stdoutFeeder.push(chunk); });
     let settled = false;
-    const finish = exitCode => { if (settled) return; settled = true; clearInterval(watchdog); clearInterval(steerTimer); closeStdin(); stdoutFeeder.flush(); currentChild = null; resolve({ exitCode, stderrText, assistantText, toolCallCount, resultOk, resultText, gotResult, resultUsage, resultCostUsd, msgBillInMax, msgBillOutMax }); };
+    const finish = exitCode => { if (settled) return; settled = true; rights.close(); clearInterval(watchdog); clearInterval(steerTimer); closeStdin(); stdoutFeeder.flush(); currentChild = null; resolve({ exitCode, stderrText, assistantText, toolCallCount, resultOk, resultText, gotResult, resultUsage, resultCostUsd, msgBillInMax, msgBillOutMax }); };
     child.on('error', () => finish(-1));
     child.on('close', code => finish(code == null ? -1 : code));
       });
@@ -3275,7 +3283,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       // A child error or failed relay binding can precede process teardown.
       // Keep the directory protected until the pipes and process have closed.
       if (closed) await closed;
-      try { leave?.(); } finally { await memoryGrant?.cleanup(); }
+      leave?.();
     }
   };
   const MAX_ATTEMPTS = 3;

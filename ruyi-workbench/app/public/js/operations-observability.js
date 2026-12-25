@@ -75,6 +75,9 @@ export function auditSummaryText(entry) {
   } else if (type === 'autonomy_grant_revoked') {
     if (detail.count != null) bits.push(tCount('audit.bit.grants', Number(detail.count)));
     else if (detail.tool) bits.push(String(detail.tool));
+  } else if (type === 'sealed_files_skipped') {
+    if (detail.place) bits.push(String(detail.place));
+    if (detail.count != null) bits.push(tCount('audit.bit.files', Number(detail.count)));
   }
   const base = t(key);
   return bits.length ? t('audit.summaryWithBits', { base, bits: bits.join(' · ') }) : base;
@@ -213,7 +216,7 @@ export function createOperationsObservabilityDomain({
   function applyStoragePolicyToForm(policy, { keepTyped = false } = {}) {
     if (!policy) return;
     for (const { key, box, typed } of policyBoxes()) if (!keepTyped || !typed) box.value = policy[key];
-    shownPolicy = policy;
+    shownPolicy = policy; if (!keepTyped) $('storagePolicySaveBtn')?.parentElement.dispatchEvent(new Event('settings:clean', { bubbles: true }));   // settings-unsaved.js
   }
 
   async function loadStorage() {

@@ -120,7 +120,11 @@ test('"New conversation" gives the waiting words and files back, and says what b
   assert.equal(page.note(), t('chat.notSent'), 'and says that they were not sent');
   assert.equal(page.rows().length, 1);
   assert.ok(page.rows()[0].startsWith(t('stewardShell.chat.newConversationDone')));
-  for (const file of ['zh-CN', 'en-US']) assert.match(JSON.parse(fs.readFileSync(path.join(PUBLIC, `locales/${file}.json`), 'utf8'))['stewardShell.chat.newConversationDone'], /还不能|cannot be opened/);
+  // The old one can be opened: the sentence names the button for it as the button is called (steward-old-talks.js).
+  for (const file of ['zh-CN', 'en-US']) {
+    const words = JSON.parse(fs.readFileSync(path.join(PUBLIC, `locales/${file}.json`), 'utf8'));
+    assert.ok(words['stewardShell.oldTalks.title'] && words['stewardShell.chat.newConversationDone'].includes(words['stewardShell.oldTalks.title']));
+  }
   void page.composer.submit(); await tick();
   assert.deepEqual(page.posts.map(post => post.message), ['first', 'do not forget the contract\nand the date'], 'sent when he sends them');
 });

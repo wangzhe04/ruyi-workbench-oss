@@ -74,8 +74,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
     const killOnDisconnect = await fx.waitForEval(`window.state && window.state.config && 'killOnDisconnect' in window.state.config ? String(window.state.config.killOnDisconnect) : null`, 200);
     ok(killOnDisconnect === 'false', `P7 新装的 killOnDisconnect 缺省是 false（实测 ${killOnDisconnect}）`);
 
-    await fx.evaluate(`(document.querySelector('#lensSeg [data-lens="classic"]') || { click() {} }).click(), true`);
-    await fx.waitForEval(`document.documentElement.getAttribute('data-shell-mode') === 'classic' ? 1 : null`);
+    await fx.setLens('classic');
     await fx.evaluate(`(document.getElementById('newSessionBtn') || { click() {} }).click(), true`);
     await sleep(800);
     // 走查 #12 的另两处：普通模式下上下文计量与线程头下那一行都说人话，数字与整条路径留在悬停提示里。

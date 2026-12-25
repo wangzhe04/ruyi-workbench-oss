@@ -40,6 +40,7 @@ const path = require('path');
 const { getFreePort } = require('./free-port.js');
 const { stopRuyiTestBrowsers } = require('./lib/browser-cleanup');
 const { findBrowserExecutable } = require('./lib/browser-path');
+const { switchLens } = require('./lib/switch-lens');
 
 const ROOT = path.resolve(__dirname, '..');
 const WB = path.join(ROOT, 'ruyi-workbench');
@@ -317,11 +318,10 @@ try {
     await sleep(500);   // 容器查询重排 ＋ 视角容器的过渡
     return cdp.evaluate('({ w: document.documentElement.clientWidth, h: document.documentElement.clientHeight })');
   };
-  const setLens = async lens => {
-    await cdp.evaluate(`(document.querySelector('#lensSeg [data-lens="${lens}"]') || { click() {} }).click(), true`);
-    return waitForEval(cdp, `(() => document.documentElement.getAttribute('data-shell-mode') === '${lens}'
-      && !document.documentElement.dataset.vt ? 1 : null)()`);
-  };
+  const setLens = lens => switchLens({
+    evaluate: expression => cdp.evaluate(expression),
+    waitForEval: expression => waitForEval(cdp, expression),
+  }, lens);
 
   /* ═════════ A 视口 640×480（≈200% 字体的等效可视区）═════════ */
   const metrics = await resize(NARROW_W, NARROW_H);

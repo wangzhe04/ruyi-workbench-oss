@@ -96,16 +96,16 @@ describe('全局快捷键（app.js）', () => {
       },
       state: { streaming }, escBelongsToOtherField: () => false, exitRightFullscreen: () => false,
       escapePrompt: () => { did.push('escapePrompt'); return prompt; },
-      openPalette: note('openPalette'), startFromRail: note('startFromRail'), closeModal: note('closeModal'), closeToolDrawer: note('closeToolDrawer'), stopTurn: note('stopTurn'), openModal: note('openModal'),
+      openPalette: note('openPalette'), startFromRail: note('startFromRail'), closeModal: note('closeModal'), closeToolDrawer: note('closeToolDrawer'), escStop: note('escStop'), openModal: note('openModal'),
     });
     handler({ preventDefault() { did.push('preventDefault'); }, target: null, ...event });
     return did.filter(name => name !== 'escapePrompt');
   }
   const esc = { key: 'Escape' };
-  it('Esc：小窗或刚收走的窗口用掉了这一下，就不停回合；按住不放的那一串也不停；单独一下照旧是停止', () => {
+  it('Esc：小窗或刚收走的窗口用掉了这一下，就不停回合；按住不放的那一串也不停；单独一下交给 esc-stop.js（先说一句，再按才停）', () => {
     assert.deepEqual(press(esc, { prompt: true }), []);
     assert.deepEqual(press({ ...esc, repeat: true }), []);
-    assert.deepEqual(press(esc), ['stopTurn']);
+    assert.deepEqual(press(esc), ['escStop']);
     assert.deepEqual(press(esc, { open: [{ id: 'helpModal' }], prompt: true }), ['closeModal:helpModal'], '开着的弹窗在最上面');
   });
   it('Ctrl+K：别的弹窗盖在上面时面板不在底下打开（也不让浏览器接手这个键）；没盖着照旧', () => {

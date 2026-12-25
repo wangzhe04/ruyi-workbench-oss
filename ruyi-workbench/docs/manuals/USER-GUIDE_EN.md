@@ -73,7 +73,8 @@ Changes**. Process is its whole conversation, for reading. Artifacts and Changes
 workbench, with preview and undo. You can write to the thread there and attach files (paper clip, pasted pictures, or
 drop files on the column). What you have started to write to a thread, and its files, are the same in both views. While
 the thread works, your words go into the running turn; while it waits for an answer, they are the answer; while it
-waits for permission, a sentence is no yes, use the card.
+waits for permission, a sentence is no yes, use the card. If the question is settled elsewhere while you are writing the
+answer and another one takes its place, your words stay and say which question they were for; they are not sent to the new one.
 
 ### Permission modes
 
@@ -89,24 +90,54 @@ safety); set a single thread from the **permission chip** in its header.
 | Fully automatic | Never asks and nothing is vetted - even floor actions such as payments, shutdown, or sending mail run straight away; only system folders stay write-protected (red warning style). | Only in an isolated environment or when you fully trust the task. Scheduled tasks never use it. |
 
 Switching to Smart auto or Fully automatic asks you to confirm first, each with its own explanation. When unsure, use
-Ask me every step. A change applies from the next turn and does not interrupt a turn in progress.
+Ask me every step. You can change the mode at any time, also while work is going on:
+
+- It holds from the next step, for the later rounds of a task that continues by itself and for its helpers, too. In a thread
+  without a mode of its own, changing the default counts as well.
+- A step that has already begun is finished. To end the work at once, press Stop.
+- A scheduled task with a mode of its own follows when you make the thread stricter, but not when you make it looser.
+- In threads with Claude Code or Kimi Code, Ruyi tells the running program right away. Now and then it cannot take the change;
+  the thread says so, and the next turn follows the new mode.
+
+A permission window can offer "Do not ask again for this in this thread". While that is active, a line above the
+message box names the actions, with "Ask again now" beside it. Making the mode stricter, pressing Stop or reloading the page
+ends it as well.
 
 ### Questions from the AI
 
 When information is missing, Ruyi opens a question card instead of guessing. A question may accept one choice,
 multiple choices, or typed text. Option descriptions explain their effects, and an Other choice can accept a
-custom response when available. Submit answer becomes available only after every question is answered; use
+custom response when available. Submit answers becomes available only after every question is answered; use
 Ctrl+Enter (or Command+Enter on macOS) as a shortcut.
 
 Ruyi does not preselect an answer. Closing the card cancels the question. After submission, the card stays open
 until delivery is confirmed, so a temporary network failure can be retried without losing the response.
+
+### Questions from a connected service
+
+A connected tool service (an MCP connector) may need something in the middle of its work that only you know, such as
+which project or which day, or it may want you to confirm something on its web page. Since 3.3 it can ask you.
+
+- **What you see**: a window headed "“name” asks you something". It holds either a small form, which you send with
+  **Submit answers**, or a request to open a web page: the full address is shown, and the page opens only after you
+  choose **Open** and submit. To refuse, press **Do not answer**.
+- **Who gets the answer**: that service only. Ruyi does not write it into the conversation or the log and does not show
+  it to the model. The service itself may mention it in its result, and then it does stand in the conversation. While
+  privacy protection is on and your answer holds something that it usually hides, you are asked once more before it goes.
+- **When it can ask**: only a service connected over the new MCP protocol (2026-07-28), only in a thread that uses a
+  model provider, and only in a turn that you started yourself on the page. It cannot ask in the steward conversation,
+  from a helper, or in a turn that the steward, a schedule or a background task started. Nor can it in the further
+  rounds that a task takes while it is advancing automatically, even one that you started. In Claude Code and Kimi Code
+  threads those programs handle connectors themselves.
+- **Passwords and card numbers**: a form that visibly asks for a password, key or card number is declined by Ruyi and
+  not shown. That only stops thoughtless services, so do not type such things even if asked.
 
 ### Checkpoints, audit, and rollback
 
 Ruyi separates recovery points, execution records and rollback controls. **Automatic recovery requires a supported operation and the necessary saved checkpoint.**
 
 - **Checkpoints** save originals before supported file writes, edits and deletes. A size limit or another failure can prevent an original from being stored; rollback reports this.
-- **Activity** records tool and permission events for inspection.
+- **Activity** records tool and permission events for inspection (in Simple mode: the **Audit** link at the top of the **AI work** tab).
 - **Changes** rolls back recoverable edits individually or by turn, reporting successful and unsuccessful restores separately.
 
 Renames that the file tools make of files up to 5 MB can be undone per round; larger files keep the new name. Renames by a script, outbound messages, payments and arbitrary script side effects cannot all be undone. An audit entry shows what happened; it does not guarantee a recovery point.
@@ -122,11 +153,11 @@ The following is available since 3.1. Open Local privacy protection in settings,
 - M2-7 covers managed MCP text results, resources and bounded notifications in native turns; original-value inputs still require purpose adapters. M2-8 independent MCP passed this batch’s runtime validation: only a local connection explicitly created for a named app, limited to granted workspace file tools and safe summary resources, with no OS isolation. Direct access without issued credentials and protected CLI execution remain unsupported.
 - **Pictures and videos with redaction on**: the originals do not go to a model. A picture that you attach is first drawn again on this computer, and sensitive text that is recognized in it, also inside QR codes and barcodes, is covered in black. You can look at the result and cover more by hand. This needs the Full package and a model that accepts pictures. Faces, signatures and text that was not recognized stay visible, so look at the picture before you send it. Pictures that the model reads from files itself, and at most four stills of a video at a time, are covered the same way, but without a preview.
 - **Speech recognition with redaction on**: a recording goes only to a speech component on this computer that states that nothing leaves the computer. A cloud recognizer gets nothing. Components from the time of 3.1 do not state this. They have to be updated first, to a version that does. Settings → Tools & integrations → Add-on components shows what each component states; Ruyi cannot check what it does inside. The recognized text is redacted as usual before it goes to a model.
-- **Encryption of all work data**, including chats, attachments and indexes, is being withdrawn: as of 3.1.0 it can no longer be turned on, and a later version removes it. Data that is already encrypted is read and written as before. Turn it into normal data before you update to a version without it: under Settings → General → Permissions & safety → Backup and restore, press "Turn into normal data", or "Convert into a new folder" if that button is there instead. There is no size limit, and the original is only read. See "Data that 3.1 encrypted" in section 11.
+- **Encryption of all work data**, including chats, attachments and indexes, has been withdrawn and cannot be turned on any more. From 3.3 on Ruyi does not open data that was encrypted this way either: it stops at a page that explains it and changes no file. How to turn it into normal data is in "Data that 3.1 encrypted" in section 11.
 - App copy buttons use a protected copy bound to its source. For content without a verifiable source, literal copying requires the host to confirm protection is currently off; aliases are never restored by this fallback. The startup-failure diagnostic-copy button always produces a safe summary. Manual text selection and Ctrl+C remain under your control.
-- Review settings and Choose engine in a privacy error only open the relevant page; they do not disable protection or resend. Explicitly save recovered settings or select a native engine, then start a fresh request. If a result was withheld, check local changes or delivery status before repeating any operation.
+- "Review privacy settings" and "Choose this thread’s engine" in a privacy error only open the relevant page; they do not disable protection or resend. Explicitly save recovered settings or select a native engine, then start a fresh request. If a result was withheld, check local changes or delivery status before repeating any operation.
 
-While privacy protection or work-data encryption is on, three things are not offered: local voice, separate project copies for helpers, and the HyperLink project page with its records of works. Each would leave more unencrypted content on this computer.
+While privacy protection is on, three things are not offered: local voice, separate project copies for helpers, and the HyperLink project page with its records of works. Each would leave more unencrypted content on this computer.
 
 ## 3. Common tasks
 
@@ -169,6 +200,14 @@ to remember Git commands, but you should review the proposed change summary befo
 
 Ruyi includes **built-in search with no API key required**; searches still need a working network. The Web search settings page lets you choose another service or disable search. Existing cached material may remain available offline; when no usable cache exists, Ruyi reports the failure.
 
+### Find words in many files
+
+When you ask Ruyi to find a word in the workspace, the text of Word, Excel, PowerPoint and PDF files is searched, too.
+Files with links, comments, forms, attachments or macros are searched as well; what was not searched (comments,
+filled-in form fields, attachments, link addresses) is listed. Files with open tracked changes or a password are not
+searched and are listed. Scanned pages hold no text to search, see "Summarize PDFs or run OCR" above. On Slim this needs
+Python on the computer, and for PDF also `pdfplumber`. Example: Which files in D:\Contracts mention a penalty?
+
 ## 4. Tour of the interface
 
 Ruyi is **one workbench with two views**. The screen has a top bar, a left rail, a middle area and a right pane: the
@@ -178,15 +217,15 @@ top bar and the left rail are shared by both views, while the middle and the rig
 
 - **The view control, Steward | Workbench**: click to switch views, shortcut ``Ctrl+` ``. A new install starts in
   the steward view.
-- **"N running · M waiting on you"**: a global status pill counting running threads and items waiting for you;
+- **"N running · M waiting"**: a global status pill counting running threads and items waiting for you;
   click it and the rail scrolls to the matching group. It is hidden while there are no threads.
 - **The shield**: the default permission level for new threads; open it to pick one of the five levels (section 2).
   A single thread can be changed from its own permission chip without affecting others.
 - **The power button, "Stop the steward"**: halts the steward's own polling and in-flight turns (threads already
   running carry on); once stopped, the same button reads "Wake the steward".
-- **The gear**: Settings, Help (user manual, administrator manual, reopen the setup guide, view logs), keyboard
-  shortcuts, dark / light theme, interface (simple / pro), the capability matrix, and, last, the destructive
-  "Clean up history".
+- **The gear**: Settings, Help (user manual, administrator manual, reopen the setup guide, view logs, open data folder), keyboard
+  shortcuts, dark / light theme, interface (simple / expert), the capability matrix, and, below a line, "Thread actions" and the
+  destructive "Clean up history".
 
 ### Left rail: the thread list (shared)
 
@@ -236,9 +275,9 @@ Allow, Deny or Answer, and does not cover the whole screen. If a command is too 
 | Thread header | The thread name and state, the **workspace folder** button (click it to change folder), the "Let the steward watch" toggle and a way back to the steward, this thread's own **permission / model / engine** chips (affecting only this thread), the **context meter** (used / limit; click it to see usage, set the limit, or **Compact now**), and the connection status |
 | Middle | **Conversation** and **Crew** (the live multi-agent canvas) tabs; under each answer: the turn record (tool calls), the turn's file changes (undoable) and the turn's usage |
 | Composer | See the next paragraph; while a turn runs you can steer it or stop it |
-| Right pane, seven tabs | Below |
+| Right pane | Below |
 
-The seven tabs on the right:
+The tabs on the right (all seven of Expert mode):
 
 - **Files**: the workspace tree. Click a text file to preview it; ask Ruyi in chat when you need to search content or
   read a specific path.
@@ -248,24 +287,40 @@ The seven tabs on the right:
 - **Changes**: reversible file edits grouped by turn; undo one at a time or roll back a whole turn.
 - **Memory**: workbench memory (section 6).
 - **Workflows**: run summaries, pending approvals and issues. Expand details for member tasks, logs and handled items, or launch a template. The **Crew** tab in the middle shows the collaboration canvas.
-- **Usage**: token consumption and cost for the current turn.
+- **Usage**: tokens and cost for today, this week, this month or all time (section 6).
 - **Activity**: a filterable timeline of everything the AI did; click a row for the full record.
 
-Simple mode emphasizes files, artifacts, changes, and progress with plain-language labels. Pro mode adds richer
-status and configuration, while low-level terminal, desktop, MCP, search, and read operations remain model tools
+A new installation starts in Simple mode (switch in the gear menu). There the right pane has five tabs: **Usage** and **Activity** are not among them, and the **Workflows** tab is called **AI work**. Open the two pages with the small links at the top of that tab, **Usage and cost** and **Audit**.
+
+Simple mode emphasizes files, artifacts, changes, and progress with plain-language labels. Expert mode shows fuller
+status and details in the conversation and the right pane; the settings are the same in both modes. In both, low-level terminal, desktop, MCP, search, and read operations remain model tools
 governed by permissions rather than manual runners. Connector management lives in Settings → Tools &
-integrations → Integrations and MCP; diagnostics, storage, metrics, and raw logs live in Settings → System →
-Diagnostics.
+integrations → Integrations and MCP; diagnostics and raw logs live in Settings → System → Diagnostics, and data,
+storage use, clean-up and performance in Settings → System → Storage & data.
 
 The right tool panel can be closed and reopened; its category tabs remain at the top while long content scrolls. Optional components such as local speech recognition, long recordings to text and text from scans are installed with the Ruyi component manager: download it from the [ruyi-toolbox releases](https://github.com/wangzhe04/ruyi-toolbox/releases), extract the whole archive, double-click `组件管理器.cmd`, then reopen Ruyi. **Settings → Tools & integrations → Add-on components** shows what is installed and turns components off.
+
+### Turns started elsewhere
+
+Since 3.3 you can watch turns that you did not just send: those of the steward, of a schedule, of another window, and
+your own from before a page reload.
+
+- **Where**: open the thread in the workbench view and the answer appears word by word, with tool cards, questions and
+  permission requests as usual. The right column of the steward view shows what it is saying and which tool it is using.
+- **What you can do**: stop it, or add a sentence to the running turn. Watching changes nothing in the turn.
+- **Limits**: a browser opens only a few connections at a time. When several Ruyi windows use them up, or the connection
+  is not there quickly, the content is refreshed every so often, as before. In a very long turn that you open late, the
+  earliest part of the process may be missing. The steward's own conversation is not covered.
 
 ### Composer
 
 The composer supports attachments, task cards, slash commands, and ordinary natural-language requests, and it
 exists in both views (with a microphone beside Send; until speech recognition is configured it is a grey "set up" button).
 Each thread keeps the text and files you have not sent; they do not follow you to another thread. Text survives a reload, attached files do not. **Ctrl+K** jumps quickly: threads
-that wait for you come first, then recent ones, and typing a few letters searches all threads, actions and settings.
-Switch between simple and pro mode from the gear menu, under "Interface" (also under Settings → General →
+that wait for you come first, then recent ones, and typing a few letters searches the names (and folders) of all
+threads, the actions and the settings pages. To find what was said in a thread, choose the last row, "Search “…” inside
+all threads", or use the search box on the left (it reads the texts from two characters on).
+Switch between simple and expert mode from the gear menu, under "Interface" (also under Settings → General →
 General).
 
 ## 5. Settings
@@ -313,7 +368,7 @@ In the Steward composer, select an existing task and attach materials to continu
 
 The Web search page (Settings → Tools & integrations) defaults to built-in search without a key. You can choose SearXNG, Bing, Brave, Tavily, Bocha, DeepSeek, or a custom endpoint and enter the address or key it requires. For DeepSeek, enter a DeepSeek API key and leave Base URL empty for the official service. Tasks and the Steward share its Search / Fetch APIs; fetched Markdown supports paging. Disabling search leaves local file tools available; it does not disable a configured remote model or other network tools.
 
-On the General page (Settings → General → General), choose Simple or Pro UI, detailed or concise response style,
+On the General page (Settings → General → General), choose the Simple or Expert interface, detailed or concise response style,
 language (Follow system, Simplified Chinese, or English), and the **Default view on launch**: whether the next start
 lands in the **Steward (default)** or the **Workbench**. That is only a local interface preference: it migrates and
 rewrites no thread data, you can switch back at any time, and the top-bar control always works too. While the
@@ -408,13 +463,26 @@ You can also ask the AI to retarget the browser or add, disable, or remove an MC
 sanitized current state and proposed difference, then waits for an execution-level permission confirmation before
 saving. Secret environment values are never returned in the inventory.
 
+### Tool servers of the new MCP kind
+
+MCP is the common way for other programs to offer tools to an AI. Version 2026-07-28 changed how a connection is made
+(there is no handshake any more), and since 3.3 a server that speaks only this new way can be connected, too.
+
+- **Where and how**: as before, add it under **Settings → Tools & integrations → Integrations and MCP**, or ask the AI in
+  chat to add it. There is no version to choose: Ruyi connects the old way first and asks the new way only if that is
+  refused. Connectors that worked before work as before.
+- **Limits**: an old-style SSE address is only connected the old way. The new way was tried only against the official
+  example server. A server that speaks only a newer version does not connect, and the reason names both versions.
+  Whether it works in Claude Code and Kimi Code threads depends on those programs.
+- Such a server can ask you something in the middle of its work: see "Questions from a connected service" in section 2.
+
 Workbench memory stores personal practices or project conventions after a draft-and-confirm step. Project memories
 are retrieved by relevance with global memories by default; a session can pin a selection or disable memory. Active reads respect that selection, exclusions, project scope and expiry. Keep repository-wide shared rules in
 CLAUDE.md and personal habits in workbench memory.
 
 Memory is reference material; the current request takes precedence. Superseded entries are marked as historical. If selection or memory changes during an ordinary provider turn, later requests discard the old summary snapshot and use active reads within the current scope or the next turn's preflight. This never saves a new memory automatically. Already sent requests and historical tool results remain intact.
 
-The Usage tab in the right pane groups tokens and cost by engine, provider, thread, and day. It labels subscription-plan traffic
+The Usage tab in the right pane (in Simple mode: the **Usage and cost** link at the top of the **AI work** tab) groups tokens and cost by engine, provider, thread, and day. It labels subscription-plan traffic
 honestly rather than inventing a monetary cost, and includes sub-agent and compaction usage. You can set a monthly
 budget warning. Provider settings support default input, cache-hit, and output rates plus exact per-model overrides
 within the same provider. Blank model fields inherit provider defaults, and a blank cache-hit rate conservatively
@@ -434,13 +502,13 @@ To turn copies off, switch off "Separate folders for helpers" under Settings →
 
 ### Workflows: steering a member and approving tasks
 
-In a multi-agent workflow, the middle **Crew** tab shows members and dependencies, while **Workflows** in the right panel shows run summaries. Select a member for details or use the run selector to inspect earlier runs. Open a running member to send a directed instruction; the interface states when it can be delivered. A proposed task card identifies the proposed work and its budget; choose Add task or No thanks.
+In a multi-agent workflow, the middle **Crew** tab shows members and dependencies, while **Workflows** in the right panel shows run summaries. Select a member for details or use the run selector to inspect earlier runs. Open a running member to send a directed instruction; the interface states when it can be delivered. A proposed task card identifies the proposed work and its budget; choose Approve or Decline.
 
 Crew and Workflows distinguish run faults from failed reads. Persistence failures, idle aborts and resource waits can appear together. If a refresh fails, the last result stays visible with a warning; unavailable details are not presented as an empty crew. A successful refresh clears the read warning. An older snapshot does not establish that the task is now complete.
 
 Steward stop controls distinguish an accepted request, nothing running, a rejection and an unconfirmed result. Check the task state when the result is unconfirmed; the interface does not automatically resend the request. Feedback beside a button refers to the latest stop request and does not establish that a later turn has also stopped.
 
-Stop actions and Steward rewinds bind to the execution you saw. If another turn starts during confirmation, or the server restarts, the old action is rejected; check the task again before acting. Rewinding a whole task checks for intervening executions even if the task was idle when confirmation opened. A Steward rewind first stops an active task and waits for it to settle; a timeout prevents rollback. Older undo records without reliable execution identity no longer offer an undo that could affect a newer task. Per-message rewind in Workbench retains its existing behavior.
+Stop actions and Steward rewinds bind to the execution you saw. If another turn starts during confirmation, or the server restarts, the old action is rejected; check the task again before acting. "Rewind the whole thread" checks for intervening executions even if the thread was idle when confirmation opened. A Steward rewind first stops an active task and waits for it to settle; a timeout prevents rollback. Older undo records without reliable execution identity no longer offer an undo that could affect a newer task. Per-message rewind in Workbench retains its existing behavior.
 
 Steward lists and details show persistence failures, idle aborts and resource waits. Failed task, decision or acceptance reads retain the previous content with a warning instead of showing an empty or completed task. A server restart triggers fresh reads automatically; a restored connection alone does not establish that the content has refreshed successfully.
 
@@ -538,19 +606,19 @@ configured, the microphone in the composer is a grey "set up" button, and pressi
 lens and the Steward lens** is the record switch (before that it is a grey "set up" button that opens the page
 above; if the browser itself cannot record, the button is not shown at all).
 
-- Click once to start; the button counts up (`0:01`). Click again to finish; the take goes off to be
-  transcribed and the button shows a busy state.
-- The transcript is **inserted at the caret** (replacing a selection, if you had one). Focus returns to the
-  composer with the caret after the inserted text. It is **never sent automatically** — read it, edit it, then
-  press send yourself.
-- Press **Esc** while recording to cancel: that take is dropped, nothing is transcribed, and the composer is
-  left untouched.
+- Click once to start; the button counts up (`0:01`). At every pause the sentence you just said is turned into text
+  and put into the composer while the microphone keeps recording; with a live recognition component the text appears as
+  you speak and each finished sentence is corrected once more. Click again to finish.
+- The text is **inserted at the caret** (replacing a selection you had when you started). It is **never sent
+  automatically** — read it, edit it, then press send yourself.
+- Press **Esc** while recording to cancel: recording stops and what is not text yet is dropped. **Sentences already in
+  the composer stay there**; delete them yourself if you do not want them.
 - **Three minutes per take.** Recording ends itself at the limit and transcribes what it has.
 - Keyboard-only use works the same: Tab to the microphone, Space or Enter to start, press again to finish. Each
   step is announced for screen readers (recording, turning speech into text, added to the input box, cancelled,
   failed).
 
-**What failure looks like.** Every one of these is only a message; **the composer is never changed**.
+**What failure looks like.** Every one of these is only a message; nothing already in the composer is removed.
 
 | Message | What it means and what to do |
 |---|---|
@@ -558,7 +626,10 @@ above; if the browser itself cannot record, the button is not shown at all).
 | No microphone was found | This machine has no recording device, or another program holds it exclusively. |
 | Speech recognition is not set up yet | No provider and model pair is selected, or that provider was deleted. Choose them again in Settings. |
 | This recording is too long to transcribe | Over the 25 MB transcription limit; you will not normally reach it inside three minutes. |
-| The transcription service did not succeed this time | The provider's end errored or is unreachable — most often **the wrong protocol** as described above (the default `/audio/transcriptions` is missing there and returns 404). |
+| The speech-to-text service returned an error | Most likely a wrong model name or an outage at the provider. Check the model name and try again later. |
+| This provider does not accept the current speech interface type | The prerequisite above: under Settings → Models & Services → Speech recognition, add the model again and choose the other interface type. |
+| The speech-to-text provider rejected the API key | The key is wrong, or this account has no access to the speech model. Check the key under Settings → Models & Services → Model providers. |
+| Transcription did not succeed | Usually a passing problem of the network or the service. Try again later. |
 | No words were recognized | The transcript came back empty. Try a quieter room, closer to the microphone, and say it again. |
 
 **Two known limits.** First, microphone permission inside the desktop shell (the WebView2 host) **has not been
@@ -595,9 +666,11 @@ Opening another thread, switching the view or pressing the microphone stops it t
 - **What is this called** — a one-line title, for example "draft the weekly report".
 - **How often** — just once / every day / every week / every month / advanced (cron). Under "every month", 31
   means "the last day of every month" and February lands on the 28th or 29th automatically. Under "advanced",
-  cron is five fields (minute hour day month weekday) in this machine's local time.
+  cron is five fields (minute hour day month weekday). All times are local times of the zone in the **Time zone** field,
+  which starts as this machine's zone; **Preview next five times** shows them before you save.
 - **What happens then** — **Just remind me** (**no model call, no cost**: a reminder appears in the inbox at the
-  appointed time) or **Let Ruyi run one turn** (real work).
+  appointed time), **Let Ruyi run one turn** (real work), or **Run a saved Playbook**: choose a saved one-click task and
+  fill in its inputs and **Acceptance conditions (one per line)**. The version of the task as it was when you saved is used.
 - **Where it runs** — three choices:
   - **The steward decides, usually a new thread** (default): the steward is woken first, looks at the task and at the last
     runs, then continues an existing thread or opens a new one.
@@ -658,7 +731,7 @@ the one that simply dismisses it.
 
 ### Service entry in the skill library: type a sentence, see what already exists
 
-**How.** Press `/` in the composer (or press the "Skills" button in the composer, in simple and pro mode alike) and **type a plain sentence into the
+**How.** Press `/` in the composer (or press the "Skills" button in the composer, in simple and expert mode alike) and **type a plain sentence into the
 search box**: "tidy up downloads", "compare these PDFs", "summarize this every day". When it matches one of six
 services, a **service row** appears at the **top** of the list. Unrelated words produce nothing, and clearing the
 search box removes the row — it does not sit there taking up space.
@@ -817,7 +890,7 @@ It comes with Ruyi, works completely offline, downloads no model and uses no gra
   them; threads of other projects cannot read them with the file tools. A thread that changed its folder in 3.2 or later can
   still play its own. If it changed before 3.2, change back to the old folder to see them. Old jobs are not deleted by
   themselves.
-- **Not offered while work-data encryption or privacy protection is on.** It comes back when you turn them off.
+- **Not offered while privacy protection is on.** It comes back when you turn it off.
 - **If you do not want it**: switch it off under Settings → Tools & integrations → Add-on components.
 
 See [local voice](../../../docs/architecture/ruyi-voice_EN.md) for everything else.
@@ -941,17 +1014,21 @@ which the page says that you can delete it yourself.
 
 ### Data that 3.1 encrypted
 
-The previews and candidates of 3.1 had "work data encryption". It has been withdrawn. Encrypted data cannot be backed up
-directly; turn it into normal data first:
+The previews and candidates of 3.1 had "work data encryption". It has been withdrawn. From 3.3 on Ruyi does not open encrypted
+data: it stops at a page that explains it and changes no file. Turn the data into normal data first:
 
-- **Ruyi still opens**: press "Turn into normal data" on the same page. Where that is not possible in place, the button is
-  "Convert into a new folder". Open Ruyi again afterwards.
-- **Ruyi does not open any more**: quit Ruyi, double-click `Convert-Encrypted-Data.cmd` in the program folder and follow its
-  questions (they are in Chinese). In your former Windows account you usually need nothing else.
+- **How**: double-click `Convert-Encrypted-Data.cmd` in the program folder and follow its questions (they are in Chinese). The
+  page can stay open; if you still have 3.2 or older, quit Ruyi first. The data goes into a new folder. In your former Windows
+  account you usually need nothing else. When the program asks whether Ruyi should use the new data next time, type `y` and
+  press Enter, then close Ruyi and open it again.
 - **The program says that the key cannot be opened**, for example after Windows was installed again or on a new computer: only
   then you need the "full recovery package" that you exported earlier, and its password. Without it the data cannot be opened.
 - **All you have is an old recovery package**: double-click the same program, and when it asks for the data folder, enter the
   place of the package file. "Restore from a backup" does not take old packages; it tells you to use this program.
+- **You turned the encryption off earlier, and a few old encrypted files are still in the data**: Ruyi opens as usual, but it
+  cannot read those files, and a backup stops and says so. Press "Turn into normal data" under "Backup and restore". Where
+  that is not possible in place, the button is "Convert into a new folder". Open Ruyi again afterwards.
+- **You do not want to convert it now**: 3.2 still opens encrypted data.
 
 The encrypted original is only read, never changed. The former limit of 120 MB does not apply.
 

@@ -1328,7 +1328,7 @@ export function createStewardSettingsDomain({
     const preview = byId('cfgStewardSchedulePreview'); if (preview) clear(preview);
     const form = byId('cfgStewardScheduleForm');
     if (!form) return false;
-    form.hidden = !open;
+    form.hidden = !open; form.dispatchEvent(new Event('settings:clean', { bubbles: true }));   // settings-unsaved.js
     const submit = byId('cfgStewardScheduleSubmitBtn');
     if (submit) { const key = scheduleEditingId ? 'common.save' : 'settings.steward.schedule.form.submit'; submit.dataset.i18n = key; submit.textContent = t(key); }
     if (open) {
@@ -1449,7 +1449,7 @@ export function createStewardSettingsDomain({
     if (shellBtn) shellBtn.onclick = () => switchToStewardShell();
     for (const id of ['cfgStewardStopBtn', 'stewardStopBtn']) {
       const node = byId(id);
-      if (node) node.onclick = () => toggleStopped();
+      if (node) { node.onclick = () => toggleStopped(); node.disabled = false; }   // index.html has it disabled until it can be pressed
     }
     const shield = byId('stewardShieldBtn');
     if (shield) shield.onclick = () => toggleShield();

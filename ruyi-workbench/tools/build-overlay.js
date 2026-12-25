@@ -128,7 +128,6 @@ const PAYLOAD_FILES = [
   'app/public/js/skills-memory.js',
   'app/public/js/provider-settings.js',
   'app/public/js/data-backup-settings.js', // 3.2: backup, restore, moving the data back.
-  'app/public/js/work-data-settings.js', // Managed-data setup, progress and completion receipts.
   'app/public/js/work-data-maintenance-gate.js', // 151 phase 1 U3: composer gate while work-data maintenance runs.
   'app/public/js/memory-check-badge.js', // 151 phase 1 U4: visible per-turn memory check summary.
   'app/public/js/read-aloud.js', // 3.3: reads an answer aloud with the local voices of Windows.
@@ -173,6 +172,8 @@ const PAYLOAD_FILES = [
   'app/public/js/interaction-prompts.js',
   'app/public/js/permission-summary.js',
   'app/public/js/prompt-press.js',
+  'app/public/js/thread-consent.js',
+  'app/public/js/steward-ask-words.js',
   'app/public/js/direct-question.js', // 3.3:interaction-prompts.js、steward-drawer.js 静态 import 它(连接器自己要问用户的窗口)
   'app/public/js/prompt-queue.js', // 135:interaction-prompts.js 静态 import 它,漏发即提问/权限弹窗全挂
   'app/public/js/presence-viewing.js', // 2026-10:interaction-prompts.js 静态 import 它(用户正看着的提问/权限,管家不插手),漏发即弹窗全挂
@@ -187,6 +188,10 @@ const PAYLOAD_FILES = [
   // 121-K1:一台两视的视角登记表(data-shell-mode 的唯一常规写者)。缺文件会让离线包的 app.js
   // import 整条挂掉 —— 两个视角都起不来。
   'app/public/js/shell-mode.js',
+  'app/public/js/early.js', // 3.3: index.html loads it in <head>; without it clicks before the page listens are lost
+  'app/public/js/page-start.js', // 3.3: app.js imports it
+  'app/public/js/esc-stop.js', // 3.3: app.js imports it
+  'app/public/js/settings-unsaved.js', // 3.3: navigation-controls.js imports it
   // 121-K4:应用外框的框架件(顶栏视角分段钮/齿轮菜单、左栏密度与 Ctrl+K、右栏抽屉开合)。
   // 缺文件同 shell-mode.js:app.js 的 import 整条挂掉,两个视角都起不来。
   'app/public/js/app-frame.js',
@@ -215,6 +220,7 @@ const PAYLOAD_FILES = [
   'app/public/js/steward-conversation.js',
   'app/public/js/steward-delivery.js',
   'app/public/js/steward-decisions.js',
+  'app/public/js/steward-old-talks.js',   // the earlier talks with the steward, to read
   'app/public/js/steward-composer.js',
   // 117d:线程抽屉与三处复用的快切 chip(steward-shell.js 静态 import 它们,缺任一都会整条挂掉)。
   'app/public/js/steward-drawer.js',

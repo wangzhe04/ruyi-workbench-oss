@@ -27,7 +27,7 @@ test('Esc closes the open menu or leaves the search box, the right column stays;
   const row = { sessionId: 'sess_A', missionId: 'sess_A', title: 'Budget', displayTitle: 'Budget', status: 'none', turnSeq: 1, lastTurn: { ok: true }, updatedAt: new Date().toISOString(), aggregateState: 'done', threadCount: 1, acceptance: { done: 0, total: 0 }, pending: {} };
   const rows = [row, { ...row, sessionId: 'sess_B', title: 'Letter', displayTitle: 'Letter' }];
   globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, missions: rows }), { headers: { 'content-type': 'application/json' } });
-  const api = async url => (url.startsWith('/api/permission/') && (await world?.hold, world?.refuse) ? refused(world.refuse) : url.startsWith('/api/interventions') ? { ok: true, pending: world?.asking || [] } : url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'sess_A', title: 'Budget', turnSeq: 1, messages: world?.said || [] }, displayTitle: 'Budget' } : { ok: true, missions: rows, pending: [] });
+  const api = async (url, options) => (url === '/api/chat/answer' && world?.answers ? (world.answers.push(JSON.parse(options.body)), { ok: true }) : url.startsWith('/api/permission/') && (await world?.hold, world?.refuse) ? refused(world.refuse) : url.startsWith('/api/interventions') ? { ok: true, pending: world?.asking || [] } : url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'sess_A', title: 'Budget', turnSeq: 1, messages: world?.said || [] }, displayTitle: 'Budget' } : { ok: true, missions: rows, pending: [] });
   const state = { config: { stewardEnabledV1: true, permissionMode: 'default', providers: [{ id: 'p', type: 'openai', model: 'm' }], activeProvider: 'p' }, sessions: [], status: {}, activeTurns: new Map() };
   const { createStewardShellDomain } = await load('steward-shell.js'), { createAppFrame } = await load('app-frame.js');
   // Bound in the order of app.js.
@@ -144,6 +144,39 @@ test('the buttons under "it asks you" stay the same ones while the question does
   assert.equal(buttons().length, 0);
 });
 
+test('words begun for one question are never sent to the next one', async t => {
+  const { shell, $, rows } = world, sent = () => world.answers || [];
+  const question = (id, text, more) => ({ id, type: 'question', status: 'pending', sessionId: 'sess_B', requestedAt: new Date().toISOString(), questions: [{ id: 'q', question: text, answerMode: 'text', allowOther: true, options: [], ...more }] });
+  const card = async list => { world.asking = list; Object.assign(rows[1], list.length ? { aggregateState: 'needs_you', asksYou: { kind: 'question', text: list[0].questions[0].question } } : { asksYou: null, pending: {}, aggregateState: 'done' }); await shell.drawer.refreshOnce(); await tick(20); };
+  const box = $('stewardDrawerAskInput'), old = $('stewardDrawerAskOld'), send = async () => { $('stewardDrawerAskSendBtn').click(); await tick(20); };
+  const write = text => { box.value = text; box.dispatchEvent(new Event('input', { bubbles: true })); };
+  world.answers = []; await shell.drawer.openThread('sess_B'); await tick(20);
+  await card([question('q_A', 'Which colour?')]); write('blue, but');
+  assert.equal(old.hidden, true);
+  // Answered in another window; the thread asks the next thing at once.
+  await card([question('q_B', 'Delete the folder?')]);
+  assert.equal(box.value, 'blue, but', 'the words stay'); assert.equal(old.hidden, false); assert.match(old.textContent, /askWordsOther|Which colour/);
+  await send(); assert.deepEqual(sent(), []); assert.equal(box.value, 'blue, but'); assert.match($('stewardDrawerNote').textContent, /askWordsHeld/);
+  // The same with a pause between the two questions, and after a look at another thread.
+  await card([]); await card([question('q_C', 'And the log?')]); await send(); assert.deepEqual(sent(), []);
+  await shell.drawer.openThread('sess_A'); await tick(20); assert.equal(box.value, ''); await shell.drawer.openThread('sess_B'); await tick(20);
+  assert.equal(box.value, 'blue, but'); assert.equal(old.hidden, false); await send(); assert.deepEqual(sent(), []);
+  // Whoever has read the new question may use the words for it.
+  old.querySelector('button').click(); assert.equal(old.hidden, true); await send();
+  assert.deepEqual(sent().map(body => [body.questionId, body.content]), [['q_C', 'blue, but']]); assert.equal(box.value, '');
+  // Words written for this question, and words after an emptied box, go straight through.
+  await card([question('q_D', 'Which size?')]); write('x'); write(''); await card([question('q_E', 'Which day?')]); write('Monday'); assert.equal(old.hidden, true); await send();
+  assert.equal(sent().at(-1).questionId, 'q_E');
+  // An option that was pressed for the question before does not answer the one that took its place under the hand.
+  const pick = { answerMode: 'single', options: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }] }, count = sent().length;
+  // The clock of the page stands still here: on a busy machine more than the guard's 600 ms pass between drawing and pressing.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  await card([question('q_F', 'Keep it?', pick)]); await card([question('q_G', 'Remove it?', pick)]);
+  const button = $('stewardDrawerAskOptions').querySelectorAll('button')[0]; button.onpointerdown?.(); button.click(); await tick(20); assert.equal(sent().length, count);
+  t.mock.timers.tick(650); button.onpointerdown?.(); button.click(); await tick(20); assert.equal(sent().at(-1).questionId, 'q_G'); t.mock.timers.reset();
+  await card([]); world.asking = [];
+});
+
 test('"It last said" keeps the numbers of a list with their words, and shows where it was cut', async () => {
   const { shell, $ } = world, quote = async content => {
     world.said = [{ role: 'assistant', content, turnSeq: 1 }];
@@ -160,7 +193,7 @@ test('"It last said" keeps the numbers of a list with their words, and shows whe
 test('a refused key is told in the column as in the workbench, with "Change key", and the thread is not called wrapped up', async () => {
   const { shell, $, rows, state } = world, opened = [];
   const { createSessionExperienceDomain } = await load('session-experience.js'), { createChatStaticRenderer } = await load('chat-static-renderer.js'), { privacyFailure } = await load('privacy-failure.js');
-  const { errorCard } = createSessionExperienceDomain({ openModal: id => opened.push(id), switchSettingsTab: tab => opened.push(tab) });
+  const { errorCard } = createSessionExperienceDomain({ privacyFailure, openModal: id => opened.push(id), switchSettingsTab: tab => opened.push(tab) });
   const { turnFailureCard } = createChatStaticRenderer({ privacyFailure, errorCard });
   const page = () => new Proxy({}, { get: () => () => {} });
   shell.drawer.setResultViews({ artifactsView: page, changesView: page, failureCard: (segment, msg) => turnFailureCard(segment, msg, ['fixKey', 'providers']) }, null);
@@ -171,6 +204,11 @@ test('a refused key is told in the column as in the workbench, with "Change key"
   const buttons = box.querySelectorAll('.error-card-actions button');
   assert.equal(buttons.length, 1, 'only "Change key": trying again is among the things one can say below');
   buttons[0].click(); assert.deepEqual(opened, ['settingsModal', 'providers']);
+  // A thread of Claude Code that protection does not let begin: the reason stands in both places. The button for another engine opens the
+  // menu of the thread in the workbench, so only the workbench has it.
+  const refusal = { type: 'error', text: 'privacy.engine_not_supported', errorClass: '', code: 'privacy.engine_not_supported' }, card = offer => turnFailureCard(refusal, { role: 'assistant' }, offer);
+  assert.deepEqual([card(null), card(['fixKey', 'providers'])].map(one => [one.textContent.includes('privacy.failure.engine'), one.querySelectorAll('.error-card-btn').length]), [[true, 1], [true, 0]]);
+  assert.ok(turnFailureCard({ ...refusal, text: 'privacy.image_expired', code: 'privacy.image_expired' }, { role: 'assistant' }), 'a picture whose time is over has a sentence, too');
   assert.match($('stewardDrawerActivityDoing').textContent, /stoppedSince/);
   assert.equal(box.parentNode.id, 'stewardDrawerLastSay', 'a part of the overview: the other pages of the column hide it');
   await shell.drawer.openThread('sess_A'); await tick(20);
