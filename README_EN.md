@@ -12,7 +12,7 @@
 [![Zero npm deps](https://img.shields.io/badge/npm%20runtime%20deps-0-orange.svg)](./ruyi-workbench/app/server.js)
 [![Third-Party Notices](https://img.shields.io/badge/third--party-notices-informational.svg)](./THIRD-PARTY-NOTICES.md)
 
-**Ruyi** is a clean-room, local AI workbench for Windows. Give it a model it can reach — an Anthropic Messages or OpenAI-compatible endpoint (a cloud API, an on-prem vLLM, a local Ollama or LM Studio) or a locally installed Claude Code / Kimi Code CLI — and it **actually does the work on your machine**: reads and writes files, runs scripts, drives Office and the desktop, and dispatches teams of sub-agents. A **steward** keeps watch over everything in flight.
+**Ruyi** is a clean-room, local AI workbench for Windows. Give it a model it can reach — an Anthropic Messages or OpenAI-compatible endpoint (a cloud API, an on-prem vLLM, a local Ollama or LM Studio) or a locally installed Claude Code CLI — and it **actually does the work on your machine**: reads and writes files, runs scripts, drives Office and the desktop, and dispatches teams of sub-agents. A **steward** keeps watch over everything in flight.
 
 > **Ruyi 3.2 · Windows x64** · [Download](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [Upgrade notes and known limitations](docs/release-notes/v3.2.1_EN.md) · [Changelog](CHANGELOG.md)
 
@@ -28,7 +28,7 @@ The feature descriptions and development counts below track the current source a
 - **Keep long conversations useful, and remembered.** Older tool output folds away. Old conversations are searched by words and, with the local model in the package, by meaning; adding relevant memories uses the same model. Neither needs the internet.
 - **Shield sensitive content.** Optional privacy protection swaps keys and personal details for placeholders before text goes to the model and restores them on your machine. It is off by default.
 - **Motion, voice and video material.** Local voice speaks lines offline with the voices Windows already has. HyperLink can connect a local motion component, checks a motion plan before generating, and shows the result in 3D. Media generation makes reference videos, voiceovers and sound effects.
-- **Use your preferred model and get everyday things done.** Connect Anthropic, OpenAI-compatible services, local or intranet models, Claude Code or Kimi Code, and change provider in the middle of a thread. Voice input, scheduled tasks, diagrams and a migration center are included. File search reads the text of Word, Excel, PowerPoint and PDF files.
+- **Use your preferred model and get everyday things done.** Connect Anthropic, OpenAI-compatible services, local or intranet models, or Claude Code, and change provider in the middle of a thread. Voice input, scheduled tasks, diagrams and a migration center are included. File search reads the text of Word, Excel, PowerPoint and PDF files.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png" />
@@ -62,7 +62,7 @@ The feature descriptions and development counts below track the current source a
 3. **Follow the welcome wizard**: language → engine → model provider → steward model → workspace → safety → done. Complete the steps needed for your chosen engine; enter the provider address and model name before testing the connection.
    - **Local models**: install Ollama or LM Studio, pull a model, and choose it in the wizard — no key needed.
    - **Cloud or on-prem endpoints**: enter the Base URL and API key your provider gave you and press "Test connection".
-   - **CLI engines**: if Claude Code or Kimi Code is installed, the wizard detects it.
+   - **CLI engines**: if Claude Code is installed, the wizard detects it.
 
 You can skip the wizard and reopen it from the top-bar gear menu → **Help → Reopen the setup guide**. Help also contains the manuals and logs; diagnostics are available from **Health · usage** at the bottom of the left rail or **Settings → System → Diagnostics**.
 
@@ -87,7 +87,7 @@ Most AI tools fall into one of three camps: cloud chat apps (they can only talk)
 |---|---|
 | **One file, zero dependencies** | The backend runtime is a single `app/server.js` (concatenated from the ordered modules in `app/src/`, byte-reproducible) with **zero npm runtime dependencies** — Node built-ins only. The frontend uses framework-free ES modules with no build step. |
 | **127 native tools · 108 ACC tools** | Files, terminal, search, Git, web, Office hand-off, cross-thread history, sub-agent orchestration and steward tools; the optional ACC desktop-control component adds 108 more (screenshot, OCR, UIA, keyboard and mouse, windows, browser, Office, PDF). |
-| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **704 e2e cases** (697 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 703 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
+| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **704 e2e cases** (697 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 705 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
 
 > Formerly **Win Claude Workbench**, renamed **Ruyi** at v0.8 — partly for trademark caution, partly because an old system prompt made provider models introduce themselves as "Claude". *Ruyi* (如意) means "as you wish"; the mark is a blue-and-white *ruyi* cloud motif.
 
@@ -169,7 +169,7 @@ Letting the AI act only works if you can undo what it did:
 
 | Capability | Summary | More |
 |---|---|---|
-| **Engines: any model endpoint** | OpenAI-compatible endpoints (Chat Completions or Responses API) and Anthropic Messages endpoints (Anthropic itself or a compatible gateway), with no bundled vendor presets; local Ollama / LM Studio need no key; Claude Code or Kimi Code as Agent CLIs; switch engines mid-thread and keep the context | [§1](#1-engines-and-models) |
+| **Engines: any model endpoint** | OpenAI-compatible endpoints (Chat Completions or Responses API) and Anthropic Messages endpoints (Anthropic itself or a compatible gateway), with no bundled vendor presets; local Ollama / LM Studio need no key; the Claude Code on your computer works too; switch engines mid-thread and keep the context | [§1](#1-engines-and-models) |
 | **Native tool loop** | **127 native built-in tools** with read / edit / exec approval tiers, on-demand tool loading, batching of independent calls and staging of dependent ones | [§2](#2-native-tools) |
 | **Structured questions** | Single choice, multiple choice, free text, "choices + other"; the card closes only once the answer reached the model | [§1](#1-engines-and-models) |
 | **Multi-agent orchestration** | 8 templates, 10 roles, 5 quality gates, conditions and loops, resource leases, worktree isolation, a graphical editor and live canvas; team mode; background sub-agents | [§3](#3-multi-agent-orchestration) |
@@ -194,7 +194,7 @@ Letting the AI act only works if you can undo what it did:
 ### 1. Engines and models
 
 - **OpenAI-compatible endpoints (the native engine)**: direct HTTP + SSE streaming with a full native tool loop. A thread can change provider and protocol at any time; earlier tool records are rewritten into a form the new one accepts. Choose Chat Completions, the Responses API (server-side tool loop) or Anthropic Messages (Anthropic itself and Anthropic-compatible gateways; signed thinking blocks are passed back unchanged within a tool loop); main turns, sub-agents, summaries and Playbook drafting all follow the chosen protocol. **No vendor presets are bundled** (the starting points are local Ollama, local LM Studio and one "custom" entry; an Anthropic-compatible gateway uses "custom" too, and the protocol drop-down follows the address automatically — paste an address ending in `/anthropic` and it switches to Anthropic Messages): enter the Base URL and key your provider gives you (a cloud API, a one-api gateway, an on-prem vLLM); local Ollama / LM Studio need no key. Configure as many providers as you like, each with its own model list, prices, cache-hit prices and request headers.
-- **Agent CLIs**: choose **Claude Code** or **Kimi Code**. Claude Code supports live streaming, interactive steering, permission bridging, native agents and per-turn MCP configuration, and can target third-party Anthropic-compatible endpoints (Coding Plans); Kimi Code is driven through its official ACP protocol (see the compatibility limits below). Both receive a "Ruyi environment briefing" describing which Ruyi tools exist, how the UI renders things and how permissions work.
+- **Agent CLI**: **Claude Code**. It supports live streaming, interactive steering, permission bridging, native agents and per-turn MCP configuration, and can target third-party Anthropic-compatible endpoints (Coding Plans). It receives a "Ruyi environment briefing" describing which Ruyi tools exist, how the UI renders things and how permissions work.
 - **Model assignment**: one settings page decides which model does what — the main conversation model, the default engine for new threads (last used / follow global), the steward, the strong and fast tiers, sub-agents, context compaction and voice correction. Changes save immediately; "follow" means the row is not set separately.
 - **Cross-engine continuation**: switch a thread from an endpoint to Claude Code or back and the history is grafted over; the context carries on. Switching on the thread header affects only that thread.
 - **Structured questions**: both engines share one `request_user_input` channel with single choice, multiple choice, free text and "choices + other", stable option IDs and descriptions; the card closes only once the answer is confirmed delivered, and questions from background threads surface right away.
@@ -202,9 +202,9 @@ Letting the AI act only works if you can undo what it did:
 - **Capability matrix**: vision, reasoning traces and tool calling are probed and labelled per endpoint, so the UI tells you what is missing.
 
 <details>
-<summary><b>Kimi Code compatibility limits</b></summary>
+<summary><b>Threads that Kimi Code used to answer</b></summary>
 
-Kimi Code is driven through its official ACP (JSON-RPC / NDJSON). Native tool events, Ruyi's permission approvals, native plan snapshots (read-only, updated in place by `planId`) and structured questions are bridged into Ruyi's UI, and context usage and native compaction read Kimi's own authoritative state. Capabilities follow the ACP shapes: `request_permission` is single-select and `elicitation/form` supports multiple choice; not every native question shape is claimed to support multi-select. The ACP child process currently closes when a prompt ends, so cross-turn Goal / Cron / background-task continuity is **not claimed as complete**. A compatibility patch for npm-installed Kimi Code 0.37.2 is enabled only on an exact match and never rewrites your installation; unknown layouts and non-npm installs degrade explicitly. `dev-harness/kimi-acp-live-probe.js` exercises a real Kimi CLI against a local simulated model, with no credentials.
+Ruyi no longer starts Kimi Code. The threads it answered are all there: you can read them, export them and undo their changes, and go on as soon as you choose a model above the input box. To keep using Kimi models, enter their key under AI services. Connectors, skills and global instructions can still be imported from Kimi Code.
 </details>
 
 ### 2. Native tools
@@ -225,7 +225,7 @@ All tools are implemented with Node built-ins (zero dependencies), with separate
 | Sub-agents | `orchestrate_agents` (a single agent goes through it too) · `wait_agents` · `agent_result` (fetch a sub-agent's full output on demand) · `spawn_agent` (kept for older sessions) |
 | Planning and interaction | `request_user_input` · `todo_write` (drives the UI step list) · `mission_update` (the task ledger) · `permission_prompt` · `workbench_self_status` |
 | Memory | `workbench_memory_list` / `_read` / `_propose` / `_revise` plus relation proposals and revocation · `observation_recall` (recall the original of a shrunk tool result) |
-| Tool directory | `tool_open` (show how to use a tool) · `tool_call` (call it by name); Claude Code and Kimi Code use `tool_search` · `tool_invoke_read` / `_edit` / `_exec` |
+| Tool directory | `tool_open` (show how to use a tool) · `tool_call` (call it by name); Claude Code uses `tool_search` · `tool_invoke_read` / `_edit` / `_exec` |
 | Skills and integrations | `skill_read` · `mcp_list` · `mcp_configure` (changes MCP configuration behind an exec-tier confirmation) |
 
 `file_search` reads the text of Word, Excel, PowerPoint and PDF files. Files with links, comments, forms, attachments, macros or embedded objects are searched, too, and what was not searched (comments, filled-in form fields, attachments, link addresses and the like) is listed; files with open tracked changes or a password are not searched and are listed. (On Slim this text needs Python on the computer, and PDF also pdfplumber.) Spreadsheets are read by sheet name and Excel row number, and duplicate rows and formulas without a saved result are pointed out. `powershell_run` and `script_run` report the exit code of the program they ran, and Chinese output stays intact. When a file is read-only or missing, the model explains and asks you first. It does not change attributes or create another file on its own.
@@ -524,8 +524,8 @@ Set `RUYI_HOME` to the original data root and close its old instance before runn
 | `RUYI_HOME` | Sets the data directory (the legacy `WIN_CLAUDE_WORKBENCH_HOME` is still read; `RUYI_HOME` wins) |
 | `RUYI_RG_PATH` | Path to ripgrep; otherwise the package's `vendor-bin/rg.exe`, then `rg` on `PATH`, then a built-in scanner (slower on large repositories) |
 | `RUYI_TOOLBOX_HOME` | Where ruyi-toolbox components register (default `~/.ruyi-toolbox`) |
-| `CLAUDE_CLI_PATH` / `KIMI_CLI_PATH` | Paths to the Agent CLIs (also settable in Settings) |
-| `KIMI_CODE_HOME` | Kimi Code's configuration folder (Ruyi merges its MCP list into Kimi's `mcp.json`) |
+| `CLAUDE_CLI_PATH` | Path to Claude Code (also settable in Settings) |
+| `KIMI_CODE_HOME` | Kimi Code's configuration folder (its connectors, skills and global instructions are imported from here) |
 
 ---
 

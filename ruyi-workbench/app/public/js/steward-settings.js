@@ -914,7 +914,7 @@ export function createStewardSettingsDomain({
       case 'budget_guard': return 'settings.steward.schedule.recovery.budgetGuard';
       case 'provider_misconfigured': return 'settings.steward.schedule.recovery.providerConfig';
       case 'not_started': return 'settings.steward.schedule.recovery.notStarted';
-      case 'withdrawn': return 'settings.steward.schedule.recovery.withdrawn';
+      case 'withdrawn': return 'settings.steward.schedule.recovery.withdrawn'; case 'no_model': return 'settings.steward.schedule.recovery.noModel';
     }
     if (/target_session_not_found/.test(error)) return 'settings.steward.schedule.recovery.targetMissing';
     if (/target_busy/.test(error)) return 'settings.steward.schedule.recovery.targetBusy';

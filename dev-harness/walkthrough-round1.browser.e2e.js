@@ -768,24 +768,24 @@ try {
   ok(modelsAfter.length > 0 && modelsAfter.every(model => model === MODEL_2),
     `F8 下一回合真的打到新模型上（fake provider 抓到的 model=${JSON.stringify(modelsAfter)}）`);
 
-  // 引擎 chip：agent 引擎的路由形状（{engine:'agent', agentCliType:'kimi'}）也要写得进去、读得回来。
+  // 引擎 chip：agent 引擎的路由形状（{engine:'agent', agentCliType:'claude'}）也要写得进去、读得回来。
   await cdp.evaluate('window.__w1Reset(), true');
   await clickSelector('#threadChips [data-chip="engine"]');
-  await waitForEval(cdp, `(() => document.querySelector('#threadChips .steward-chip-menu [data-engine-key="agent:kimi"]') ? 1 : null)()`, 200);
-  await clickSelector(`#threadChips .steward-chip-menu [data-engine-key="agent:kimi"]`);
+  await waitForEval(cdp, `(() => document.querySelector('#threadChips .steward-chip-menu [data-engine-key="agent:claude"]') ? 1 : null)()`, 200);
+  await clickSelector(`#threadChips .steward-chip-menu [data-engine-key="agent:claude"]`);
   // 反复读服务端与页面，直到 F9／F10 要的两样都到了，至多 10 s。
   for (const until = Date.now() + 10000; Date.now() < until; await sleep(100)) {
     const read = await request(appPort, 'GET', `/api/sessions/${encodeURIComponent(created.D)}`, null, token);
     const route = read && read.json && (read.json.session || read.json).engineRoute;
-    if (route && route.engine === 'agent' && route.agentCliType === 'kimi'
-      && await cdp.evaluate(`JSON.stringify((window.state.currentSession || {}).engineRoute || null).includes('kimi')`)) break;
+    if (route && route.engine === 'agent' && route.agentCliType === 'claude'
+      && await cdp.evaluate(`JSON.stringify((window.state.currentSession || {}).engineRoute || null).includes('claude')`)) break;
   }
   const engineBack = await request(appPort, 'GET', `/api/sessions/${encodeURIComponent(created.D)}`, null, token);
   const engineRoute = engineBack && engineBack.json && (engineBack.json.session || engineBack.json).engineRoute;
   const engineState = await cdp.evaluate(`(() => JSON.stringify((window.state.currentSession || {}).engineRoute || null))()`);
-  ok(Boolean(engineRoute && engineRoute.engine === 'agent' && engineRoute.agentCliType === 'kimi'),
+  ok(Boolean(engineRoute && engineRoute.engine === 'agent' && engineRoute.agentCliType === 'claude'),
     `F9 切引擎也写得进去（agent 路由形状；服务端回读 ${JSON.stringify(engineRoute)}）`);
-  ok(Boolean(engineState && engineState.includes('kimi')),
+  ok(Boolean(engineState && engineState.includes('claude')),
     `F10 切引擎之后组合根手里那份也跟着变（实测 ${engineState}）`);
 
   console.log('SHOTS ' + JSON.stringify(shots));

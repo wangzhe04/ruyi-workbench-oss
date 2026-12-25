@@ -196,6 +196,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
     // 只把请求体里这四格交给唯一的入口(02 openThread):整份透传等于让任意调用方把自己的普通会话刷成「管家开的」——
     // 那正是 02 把 origin 挡在 PATCH 白名单外要防的同一件事。
     const { title, cwd, messages, engineRoute } = body && typeof body === 'object' ? body : {};
+    // An imported conversation may name a retired program: it was its own. Nobody chooses one for a new thread.
+    if (!Array.isArray(messages) || !messages.length) runnableAgentCli(engineRoute?.engine === 'openai' ? '' : engineRoute?.agentCliType);
     const session = await openThread({ by: 'user', title, cwd, messages, engineRoute });
     return send(res, json({ ok: true, session }));
   }
@@ -1540,8 +1542,8 @@ async function decideIntervention(command = {}) {
     return interventionCommandFailure('not_found', 404, {}, 'mission or intervention not found');
   }
 
-  const type = String(current.type || '');
-  const action = String(payload.action || '');
+  const type = String(current.type || ''), action = String(payload.action || '');
+  if (current.choose === 'model' && current.status === 'pending') return SessionExecutionHooks.modelCard(missionId, current, action);   // 13bw: no turn waits for it
   if (contractRequest) {
     const commonFields = new Set(['expectedVersion', 'idempotencyKey', 'action']);
     const typeFields = type === 'permission' ? ['updatedInput', 'scope']
@@ -1887,6 +1889,7 @@ function pendingInterventionItem(slice, iv) {
     ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(pendingPermissions.get(String(iv.id))?.job ? { job: pendingPermissions.get(String(iv.id)).job } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
+    ...(iv.choose ? { choose: String(iv.choose), modelState: String(iv.modelState || ''), source: String(iv.source || '') } : {}),   // no question: a model is to be chosen (13bw)
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
     context: iv.type === 'question' ? String(iv.context || '').slice(0, 6000) : '',
     planSummary: iv.type === 'plan' ? String(iv.planSummary || '') : '',

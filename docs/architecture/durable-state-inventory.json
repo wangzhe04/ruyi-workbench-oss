@@ -293,30 +293,30 @@
     {
       "id": "kimi-mcp",
       "pattern": "~/.kimi-code/mcp.json",
-      "owner": "01-config.js",
+      "owner": "13bx-kimi-leftovers.js",
       "anchor": "'mcp.json'",
       "schema": "external object",
-      "writePrimitive": "atomicWriteJson after merge",
-      "corruption": "missing/blank file treated as empty; invalid JSON / non-object root / unreadable (EBUSY, EPERM) file is left untouched and the sync skipped (BOM stripped before parsing)",
-      "capacity": "managed IDs only",
+      "writePrimitive": "atomicWriteJson after a comparison entry by entry; a copy mcp.json.bak-ruyi-<time> is put beside it first",
+      "corruption": "missing, unreadable, invalid JSON or no object of servers: left untouched, none is made",
+      "capacity": "only entries that 3.3 or earlier put there and that still are this workbench program or say what it would write; what stood there before comes back",
       "cache": "none",
-      "recovery": "Kimi retains built-ins",
+      "recovery": "nothing is written into it any more (3.4); the list of what was written is looked at at every start",
       "lifecycle": "external-exemption",
-      "exemptionReason": "externally owned merge target; sidecar proves server ownership"
+      "exemptionReason": "externally owned; taken back, not merged"
     },
     {
       "id": "kimi-mcp-sidecar",
       "pattern": "<data>/kimi-mcp-sync.json",
-      "owner": "01-config.js",
+      "owner": "13bx-kimi-leftovers.js",
       "anchor": "'kimi-mcp-sync.json'",
-      "schema": "object / implicit v1",
+      "schema": "object / implicit v1 ({managedIds, previous} of 3.3 and earlier, place since 3.4)",
       "writePrimitive": "atomicWriteJson",
-      "corruption": "missing means no managed IDs; a read before a change that fails refuses the change (01 readForUpdate); damaged plaintext is copied to .corrupt first",
+      "corruption": "missing or empty means nothing is left to take back; a read before a change that fails refuses the change (01 readForUpdate); damaged plaintext is copied to .corrupt first; a list of another place or older than a restore proves nothing",
       "capacity": "one record",
       "cache": "none",
-      "recovery": "recreated on next sync",
+      "recovery": "emptied once the entries are taken back; 3.3 writes a new one and keeps place",
       "lifecycle": "shared-lifecycle",
-      "exemptionReason": "small shared-atomic ownership sidecar"
+      "exemptionReason": "small shared-atomic ownership sidecar; not in a backup"
     },
     {
       "id": "generated-mcp",

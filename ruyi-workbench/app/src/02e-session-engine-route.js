@@ -10,16 +10,27 @@ function normalizeSessionEngineRoute(raw) {
     return providerId ? { engine: 'openai', providerId, model } : null;
   }
   if (raw.engine === 'agent' || raw.engine === 'claude') {
-    // 登记过的 CLI 类型原样保留,其余归 claude(01f normalizeAgentCliType;修前是 `=== 'kimi' ? 'kimi' : 'claude'`)。
+    // 登记过的 CLI 类型原样保留(停用的那一家也是:换掉它,这条对话以后就再也认不出来),其余归 claude(01f normalizeAgentCliType)。
     const agentCliType = normalizeAgentCliType(raw.agentCliType);
     return { engine: 'agent', agentCliType, model };
   }
   return null;
 }
 
+// What answers by default (plan 167, 2.2): the id of a service, 'claude-cli' for Claude Code, '' for "no model chosen".
+// activeProvider says 'claude-cli' since a person can choose Claude Code by that name. Empty is what nobody has chosen: until the
+// people who use Claude Code are told apart (引4) it still means Claude Code, except beside a retired program, which nothing replaces.
+function modelChoiceOf(config) {
+  const providerId = String((config && config.activeProvider) || '').trim();
+  if (providerId && providerId !== 'claude-cli') return providerId;
+  return agentCliRetired(config && config.agentCliType) ? '' : 'claude-cli';
+}
+
+// The route the settings give, null while no model is chosen.
 function sessionEngineRouteFromConfig(config) {
   const cfg = config && typeof config === 'object' ? config : {};
   const providerId = String(cfg.activeProvider || '').trim();
+  if (!modelChoiceOf(cfg)) return null;
   if (providerId && providerId !== 'claude-cli') {
     const provider = (cfg.providers || []).find(item => item && item.id === providerId);
     return normalizeSessionEngineRoute({ engine: 'openai', providerId, model: provider && provider.model });
@@ -42,9 +53,46 @@ function inferSessionEngineRoute(session) {
   return null;
 }
 
-function configForSessionEngineRoute(config, session) {
+// What a thread without a route of its own goes by. Such a thread was made while no model was chosen, or is older than routes.
+//   undefined   the settings, as they are
+//   null        no model is chosen: new threads began with a retired program until now, and nobody has chosen another one since
+//   a route     the settings name none, but a model was chosen in some thread since: that one
+function unroutedThreadRoute(config) {
+  const last = config && config.newThreadEngine === 'last' ? normalizeSessionEngineRoute(config.lastUsedEngineRoute) : null;
+  if (last && agentCliRetired(last.agentCliType)) return null;
+  if (modelChoiceOf(config)) return undefined;
+  return last && (last.engine !== 'openai' || (config.providers || []).some(item => item && item.id === last.providerId)) ? last : null;
+}
+
+// Can this thread be answered? 'ready', 'retired' (its program is not started any more) or 'none' (no model chosen).
+// Without a session: what a new thread would be. The page has the same three (public/js/model-choice.js).
+function sessionModelState(config, session) {
   const route = inferSessionEngineRoute(session);
-  if (!route) return config;
+  if (route) return agentCliRetired(route.agentCliType) ? 'retired' : 'ready';
+  return unroutedThreadRoute(config) === null ? 'none' : 'ready';
+}
+
+// The refusal of a turn that has nobody to answer it, null if somebody can. Thrown before anything is registered, so the words stay
+// where they were typed. The page has the sentences in both languages (api-error-i18n.js).
+function sessionModelRefusal(config, session) {
+  const state = sessionModelState(config, session);
+  if (state === 'ready') return null;
+  const engine = state === 'retired' ? AGENT_CLI_TYPES[inferSessionEngineRoute(session).agentCliType].label : '';
+  const code = state === 'retired' ? 'model.thread_retired' : 'model.not_chosen';
+  const message = state === 'retired'
+    ? `这条对话以前靠电脑上的 ${engine} 程序回答，如意不再启动那个程序了。对话都在，选一个模型就能接着聊`
+    : '还没选模型。先接一个 AI 服务，或者选一个模型';
+  return Object.assign(new Error(message), { code, apiCode: code, statusCode: 409, modelState: state, ...(engine ? { apiParams: { engine } } : {}) });
+}
+const isModelRefusal = error => ['model.thread_retired', 'model.not_chosen'].includes(error && error.code);
+
+function configForSessionEngineRoute(config, session) {
+  const route = inferSessionEngineRoute(session) || unroutedThreadRoute(config);
+  if (route === undefined) return config;
+  // Nobody answers: no service, and a retired type, so that every reader of this config sees what modelChoiceOf says about it.
+  if (!route || agentCliRetired(route.agentCliType)) {
+    return { ...config, activeProvider: '', agentCliType: route ? route.agentCliType : retiredTypeOf(config), model: route ? route.model : '' };
+  }
   if (route.engine === 'openai') {
     const providers = (config.providers || []).map(provider => provider && provider.id === route.providerId
       ? { ...provider, model: route.model || provider.model || '' }
@@ -53,8 +101,9 @@ function configForSessionEngineRoute(config, session) {
   }
   return {
     ...config,
-    activeProvider: '',
+    activeProvider: 'claude-cli',
     agentCliType: route.agentCliType,
     model: route.model,
   };
 }
+const retiredTypeOf = config => [config.lastUsedEngineRoute && config.lastUsedEngineRoute.agentCliType, config.agentCliType].find(agentCliRetired);

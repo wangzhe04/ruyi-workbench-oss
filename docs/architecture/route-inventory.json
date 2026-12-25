@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-25T14:44:09.668Z",
+  "generatedAt": "2026-12-25T15:42:26.643Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1183,7 +1183,6 @@
         "dev-harness\\facts.static.e2e.js",
         "dev-harness\\help-menu.e2e.js",
         "dev-harness\\help-viewer.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\media-image-http-lifecycle.e2e.js",
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\net-token-replay.static.e2e.js",
@@ -1555,7 +1554,6 @@
         "dev-harness\\asr-config-ui.static.e2e.js",
         "dev-harness\\claude-models-cache.e2e.js",
         "dev-harness\\context-window.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\navigation-integrity.browser.e2e.js",
         "dev-harness\\openai-engine.e2e.js",
         "dev-harness\\session-id-path-guard.e2e.js",
@@ -1607,7 +1605,6 @@
         "dev-harness\\help-viewer.e2e.js",
         "dev-harness\\i18n.e2e.js",
         "dev-harness\\interactive-question.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\locale-en-us.browser.e2e.js",
         "dev-harness\\mcp-config.e2e.js",
         "dev-harness\\mcp-consumer-restart.e2e.js",
@@ -2230,7 +2227,6 @@
         "dev-harness\\chat-stream-remount.browser.e2e.js",
         "dev-harness\\focus-rail.browser.e2e.js",
         "dev-harness\\frontend-wave2.browser.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\live-full-text.static.e2e.js",
         "dev-harness\\privacy-preparation-stop.e2e.js",
         "dev-harness\\provider-turnloop-hardening.e2e.js",
@@ -2306,7 +2302,6 @@
       "domain": "core-inline",
       "auth": "token-browser",
       "coveredBy": [
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\store-walkthrough-w1.e2e.js"
       ]
     },
@@ -3040,7 +3035,6 @@
         "dev-harness\\interventions-persist.e2e.js",
         "dev-harness\\interventions-snapshot.e2e.js",
         "dev-harness\\keyboard-walkthrough.browser.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\live-full-text.browser.e2e.js",
         "dev-harness\\live-full-text.e2e.js",
         "dev-harness\\long-tool-liveness-steer.e2e.js",
@@ -3714,7 +3708,6 @@
       "coveredBy": [
         "dev-harness\\activity-record.e2e.js",
         "dev-harness\\mcp-config.e2e.js",
-        "dev-harness\\unit\\claude-connector-handover.test.js",
         "dev-harness\\unit\\provider-settings-page.test.js"
       ]
     },
@@ -3750,7 +3743,6 @@
         "dev-harness\\action-feedback.static.e2e.js",
         "dev-harness\\mcp-import-config.e2e.js",
         "dev-harness\\mcp-import-origin.e2e.js",
-        "dev-harness\\unit\\claude-connector-handover.test.js",
         "dev-harness\\unit\\provider-settings-page.test.js"
       ]
     },
@@ -3991,7 +3983,6 @@
         "dev-harness\\agent-steer-node.e2e.js",
         "dev-harness\\classic-window-live-steer.e2e.js",
         "dev-harness\\composer-session-races.browser.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\long-tool-liveness-steer.e2e.js",
         "dev-harness\\protocol-switch-matrix.e2e.js",
         "dev-harness\\provider-turnloop-hardening.e2e.js",
@@ -4021,7 +4012,6 @@
         "dev-harness\\agent-steer-node.e2e.js",
         "dev-harness\\classic-window-live-steer.e2e.js",
         "dev-harness\\composer-session-races.browser.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\long-tool-liveness-steer.e2e.js",
         "dev-harness\\protocol-switch-matrix.e2e.js",
         "dev-harness\\provider-turnloop-hardening.e2e.js",
@@ -4686,7 +4676,6 @@
         "dev-harness\\interventions-snapshot.e2e.js",
         "dev-harness\\judge-json-repair.e2e.js",
         "dev-harness\\keyboard-walkthrough.browser.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\live-full-text.browser.e2e.js",
         "dev-harness\\live-full-text.e2e.js",
         "dev-harness\\live-full-text.static.e2e.js",
@@ -4713,6 +4702,7 @@
         "dev-harness\\mission-start-race.e2e.js",
         "dev-harness\\mission-threads.e2e.js",
         "dev-harness\\missions-readmodel.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\model-menu-no-shift.browser.e2e.js",
         "dev-harness\\monitor-incremental.e2e.js",
         "dev-harness\\multi-session-parallel.e2e.js",
@@ -5066,7 +5056,6 @@
         "dev-harness\\interventions-snapshot.e2e.js",
         "dev-harness\\judge-json-repair.e2e.js",
         "dev-harness\\keyboard-walkthrough.browser.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\live-full-text.browser.e2e.js",
         "dev-harness\\live-full-text.e2e.js",
         "dev-harness\\live-full-text.static.e2e.js",
@@ -5093,6 +5082,7 @@
         "dev-harness\\mission-start-race.e2e.js",
         "dev-harness\\mission-threads.e2e.js",
         "dev-harness\\missions-readmodel.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\model-menu-no-shift.browser.e2e.js",
         "dev-harness\\monitor-incremental.e2e.js",
         "dev-harness\\multi-session-parallel.e2e.js",
@@ -5425,7 +5415,6 @@
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\intervention-mission-gate.e2e.js",
         "dev-harness\\interventions-pool.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\live-full-text.browser.e2e.js",
         "dev-harness\\live-full-text.e2e.js",
         "dev-harness\\live-full-text.static.e2e.js",
@@ -5437,6 +5426,7 @@
         "dev-harness\\mission-result.e2e.js",
         "dev-harness\\mission-start-race.e2e.js",
         "dev-harness\\mission-threads.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\multi-session-parallel.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
         "dev-harness\\observation-recall-replay.e2e.js",
@@ -6130,7 +6120,6 @@
         "dev-harness\\interventions-changeseq.e2e.js",
         "dev-harness\\interventions-persist.e2e.js",
         "dev-harness\\interventions-snapshot.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\mission-index-gate.e2e.js",
         "dev-harness\\quiet-card-snooze.browser.e2e.js",
         "dev-harness\\quiet-card.browser.e2e.js",
@@ -6223,7 +6212,6 @@
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\intervention-mission-gate.e2e.js",
         "dev-harness\\interventions-snapshot.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\permission-plain.browser.e2e.js",
         "dev-harness\\preflight-relative-write.e2e.js",
         "dev-harness\\prompt-safety.browser.e2e.js",
@@ -7128,6 +7116,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\quiet-card-snooze.browser.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
@@ -7167,6 +7156,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\quiet-card-snooze.browser.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
@@ -7207,6 +7197,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
@@ -7239,6 +7230,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
@@ -7271,6 +7263,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
@@ -7303,6 +7296,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",

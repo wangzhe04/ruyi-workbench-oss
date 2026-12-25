@@ -1,0 +1,81 @@
+'use strict';
+
+// model-choice.js: who answers a thread, when nobody does (plan 167). Two cases: the thread was answered by a program that Ruyi does not
+// start any more, or no model is chosen at all. The server decides and refuses (src/02e sessionModelState, 13bw); this file says the same
+// about the settings and the thread the page holds, so the line above the input box is there before a sentence is lost. The two are kept
+// alike by dev-harness/unit/model-choice.test.js, which asks both about every combination.
+//
+//   modelStateOf(session, config)   'ready' | 'retired' | 'none'. Without a session: what a new thread would be
+//   createModelLine(...)            the line above an input box: the workbench has one, the steward's column has one
+//   modelCardBody(...)              the same thing in the list of what waits for the person
+import { agentCliMeta, agentCliRetired, normalizeAgentCliType } from './agent-cli-registry.js';
+import { el } from './util.js';
+
+const routeOf = raw => {
+  if (!raw || typeof raw !== 'object') return null;
+  if (raw.engine === 'openai') return String(raw.providerId || '').trim() ? { engine: 'openai', providerId: String(raw.providerId).trim() } : null;
+  return ['agent', 'claude'].includes(raw.engine) ? { engine: 'agent', agentCliType: normalizeAgentCliType(raw.agentCliType) } : null;
+};
+export function threadRouteOf(session) {
+  const own = routeOf(session?.engineRoute); if (own) return own;
+  const said = Array.isArray(session?.messages) ? session.messages.filter(message => message?.role === 'assistant') : [];
+  for (const message of said.reverse()) {
+    const route = routeOf(message.engine === 'openai' || message.providerId ? { engine: 'openai', providerId: message.providerId } : { engine: 'agent', agentCliType: message.agentCliType });
+    if (route) return route;
+  }
+  return null;
+}
+const settingsChoose = config => { const id = String(config?.activeProvider || '').trim(); return Boolean(id && id !== 'claude-cli') || !agentCliRetired(config?.agentCliType); };
+// The route a thread without one goes by: undefined = the settings as they are, null = no model is chosen (02e unroutedThreadRoute).
+export function unroutedRoute(config) {
+  const last = config?.newThreadEngine === 'last' ? routeOf(config.lastUsedEngineRoute) : null;
+  if (last && agentCliRetired(last.agentCliType)) return null;
+  if (settingsChoose(config)) return undefined;
+  return last && (last.engine !== 'openai' || (config?.providers || []).some(item => item?.id === last.providerId)) ? { ...last, model: String(config.lastUsedEngineRoute.model || '') } : null;
+}
+export function modelStateOf(session, config) {
+  const route = threadRouteOf(session);
+  if (route) return agentCliRetired(route.agentCliType) ? 'retired' : 'ready';
+  return unroutedRoute(config) === null ? 'none' : 'ready';
+}
+// The first choice of all, made in a thread, is the one for new threads too (02 applySessionMetaPatch). The page knows it at once.
+export function noteFirstChoice(config, route) { const first = Boolean(config && route) && unroutedRoute(config) === null; if (first) config.lastUsedEngineRoute = { ...route }; return first; }
+export const retiredNameOf = session => { const type = threadRouteOf(session)?.agentCliType; return agentCliRetired(type) ? agentCliMeta(type).label : ''; };
+
+// host()      where the line stands      session()  the thread beside the box, null for none
+// choose()    opens the menu of models   connect()  opens the settings of the services     hasModels()  is there one to choose from
+// After the choice the line says once what the new model does not know, until it is read, the thread is left or a sentence is sent.
+export function createModelLine({ host, t, session, config, choose, connect, hasModels }) {
+  let seen = { id: '', state: '' }, told = '';
+  const button = (key, run, primary) => { const node = el('button', 'resume-banner-btn' + (primary ? ' primary' : ''), t(key)); node.type = 'button'; node.onclick = run; return node; };
+  function paint() {
+    const line = host(), thread = session(), id = String(thread?.id || '');
+    if (!line) return '';
+    const state = id ? modelStateOf(thread, config()) : 'ready';
+    if (id !== seen.id) told = '';
+    else if (seen.state === 'retired' && state === 'ready') told = id;
+    seen = { id, state };
+    const say = state !== 'ready' ? state : told ? 'chosen' : '', key = say && JSON.stringify([say, id, t('modelChoice.choose'), hasModels()]);
+    line.classList.toggle('hidden', !say); line.hidden = !say;
+    if (line.dataset.says === key) return say;
+    line.dataset.says = key; line.dataset.state = say;
+    if (!say) { line.replaceChildren(); return ''; }
+    if (say === 'chosen') { line.replaceChildren(el('span', 'resume-banner-text', t('modelChoice.chosen')), button('common.gotIt', () => { told = ''; paint(); })); return say; }
+    const connecting = button('modelChoice.connect', connect, !hasModels()), choosing = button('modelChoice.choose', choose, hasModels());
+    line.replaceChildren(el('span', 'resume-banner-text', t(say === 'retired' ? 'modelChoice.retired' : 'modelChoice.none', { engine: retiredNameOf(thread) })), ...(hasModels() ? [choosing] : [connecting, choosing]));
+    return say;
+  }
+  return Object.freeze({ paint, sent() { if (told) { told = ''; paint(); } } });
+}
+
+// The card "choose a model" in the list of what waits: who wanted to go on there, and the two things that can be done about it.
+const WAITED = new Set(['scheduler', 'steward', 'thread_relay', 'agent_wake', 'agent_run']);
+export const modelCardSays = (iv, t) => iv.choose !== 'model' ? '' : t(iv.modelState === 'retired' ? 'modelChoice.card.retired' : 'modelChoice.card.none');
+export function modelCardBody(iv, { t, openThread, dismiss }) {
+  const body = el('div', 'steward-decision-model'), acts = el('div', 'steward-decision-actions');
+  const button = (key, run, primary) => { const node = el('button', 'mini' + (primary ? ' primary' : ''), t(key)); node.type = 'button'; node.onclick = run; return node; };
+  acts.append(button('modelChoice.later', dismiss), button('modelChoice.choose', openThread, true));
+  if (WAITED.has(iv.source)) body.append(el('p', '', t('modelChoice.waited.' + iv.source)));
+  body.append(acts);
+  return body;
+}

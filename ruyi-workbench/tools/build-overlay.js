@@ -55,6 +55,7 @@ const PAYLOAD_FILES = [
   'app/public/js/words-in-flight.js',
   'app/public/js/thread-follow.js',
   'app/public/js/memory-folder-line.js',
+  'app/public/js/model-choice.js',
   'app/public/js/long-connections.js',
   'app/public/js/command-palette.js',
   'app/public/js/chat-render-primitives.js',

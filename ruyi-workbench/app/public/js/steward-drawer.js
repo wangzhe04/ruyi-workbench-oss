@@ -44,7 +44,7 @@ export { pausableRunOf };
 // （不跟主题、不跟语言、焦点不归壳管），现在走 js/confirm-panel.js 那一套（建在 js/modal.js 上，
 // 与本文件底部的抽屉浮层共用同一份焦点陷阱/焦点归还语义）。
 import { confirmDanger } from './confirm-panel.js';
-import { toast, toastKeptCopies, fmtTokens } from './util.js';
+import { chatProviders, toast, toastKeptCopies, fmtTokens } from './util.js';
 import { agentCliMeta } from './agent-cli-registry.js';
 import { describePermission } from './permission-summary.js';
 import { createPressGuard } from './prompt-press.js';
@@ -53,6 +53,7 @@ import { askOfBox, createAskWords } from './steward-ask-words.js';
 import { openWorks, warmWorks, worksList, worksOf } from './turn-works.js';
 import { createThreadPages, mountResultPages } from './steward-thread-pages.js';
 import { createThreadComposer } from './steward-thread-composer.js';
+import { createModelLine } from './model-choice.js';
 import { createThreadMemory } from './steward-thread-memory.js';
 import { apiErrorSentence } from './api-error-i18n.js';
 // 121-K7（§2.6 末条「接下来：定时任务最近两条」）：读口与排序判据只有 js/rail-pocket.js 那一份
@@ -201,6 +202,7 @@ export const STEWARD_ASKS_YOU_CHARS = 300;
 // （经行上的 asksYou.text 送过来）；行还没到就先不摆那句话，绝不在前端另写一句。
 export const STEWARD_ASK_PENDING_KINDS = Object.freeze(['question', 'permission', 'plan', 'pool']);
 export function asksYouFrom({ pending = null, rowAsksYou = null, lastAssistantText = '', live = false, translate = null } = {}) {
+  if (pending?.choose === 'model' || rowAsksYou?.kind === 'model') return null;   // it waits for a model, not for words: the line above the input box says so (model-choice.js)
   if (pending && String(pending.type) === 'question') {
     const questions = (Array.isArray(pending.questions) ? pending.questions : [])
       .map(q => namedQuestion(q).trim()).filter(Boolean);
@@ -611,7 +613,7 @@ export function createStewardDrawer({
   // 不许把抽屉以覆盖式开出来。缺省恒开；判据只住看板一处（sideCollapsedActive），这里只问。
   let openGate = () => true;
   let openClassicWindow = null;   // 117g/121-K5：统一的「在工作台打开」入口（切视角＋选中会话；返回带已退役）
-  let openDelivery = null, highlightIn = null;
+  let openDelivery = null, highlightIn = null, openServices = () => {};
   // 3.1 走查（「它最后说」把 `- 要点一` 原样印出来）：全仓唯一那条 markdown＋净化路径（chat-render-primitives.js 的
   // renderMarkdownInto，经典壳与管家对话流拿的是同一份），由组合根迟绑定注入（构造那一行被 I3 逐字钉着）。
   // 本文件因此仍然零 innerHTML；缺席时（Node 里 import、注入前那一帧）回落 textContent。
@@ -635,7 +637,7 @@ export function createStewardDrawer({
     api, t, state,
     // chip 改完立即回填：PATCH 的响应已经把新 session 交回来了，这里只需把抽屉其它面刷新一遍。
     onChanged: next => { session = next || session; renderAll(); },
-  });
+  }), modelLine = createModelLine({ host: () => byId('stewardDrawerModelLine'), t, session: () => session, config: () => state?.config, choose: () => chips.open('model'), connect: () => openServices(), hasModels: () => chatProviders(state?.config).length > 0 });
 
   function stashDrafts(forId) {
     if (!forId) return;
@@ -1463,7 +1465,7 @@ export function createStewardDrawer({
     const wait = (missionRow && missionRow.wait) || null;
     const reason = String((wait && wait.reason) || '');
     const queued = !ask && !streaming
-      && (value === 'dispatching' || (Boolean(reason) && reason !== 'user'));
+      && (value === 'dispatching' || (Boolean(reason) && !['user', 'needs_you'].includes(reason)));   // needs_you without a question: it waits for a model
     renderQueue(queued);
     const label = byId('stewardDrawerComposerLabel');
     if (label) label.textContent = t(FOOT_LABEL_KEYS[value] || 'stewardShell.drawer.composerLabel');
@@ -1662,7 +1664,7 @@ export function createStewardDrawer({
   // 3.1 走查（右栏「权限 · 模型 · 引擎」三个词后面什么都没有，读着像坏了）：样式层不再藏值，只把它弱下去
   // （steward-drawer.css 的 .is-default 那条）—— 本函数一个字没变，判据与 class 仍是这一处。
   function renderChips() {
-    chips.setSession(session);
+    chips.setSession(session); if (state?.config) modelLine.paint();
     const host = byId('stewardDrawerChips');
     if (!host) return;
     host.classList.toggle('is-default', !chipsWorthPrinting(session, (state && state.config) || {}, host));
@@ -1722,7 +1724,7 @@ export function createStewardDrawer({
   }
 
   // ── 直连发话（§8.13「不经管家」）：steward-thread-composer.js。话往哪儿走由服务端一处定（13br），本栏与工作台同一个入口。
-  const composer = createThreadComposer({ byId, id: () => sessionId, title: () => displayTitle, note, fail: failNote, after: refreshOnce });
+  const composer = createThreadComposer({ byId, id: () => sessionId, title: () => displayTitle, note, fail: failNote, after: () => { modelLine.sent(); return refreshOnce(); } });
 
   async function runQuickReply(reply) {
     const id = sessionId, name = displayTitle, failed = error => answerFailed(error, reply.interventionId, id, name), answered = () => { if (id === sessionId) note(t('stewardShell.drawer.answered'), reply.interventionId, true); };   // 等回音的时候换了线程：那一句不落到别的线程底下
@@ -2431,7 +2433,7 @@ export function createStewardDrawer({
     stopThread, compactThread,
     setResultViews: (views, transcript) => { failureCard = views && views.failureCard; return mountResultPages(pages, { byId, thread: pageThread, views, transcript, openWorks: openThreadWorks }); },
     setTailFollow: make => { tail = make({ unseen: () => !isOpen() || !isStewardMode() || doc().hidden === true, tell: sayLive, refresh: () => { heard = null; return pushRefreshSlice(); } }); },
-    setHighlighter: handler => { highlightIn = typeof handler === 'function' ? handler : null; quoteShown = ''; if (sessionId) renderLastSay(); },
+    setHighlighter: handler => { highlightIn = typeof handler === 'function' ? handler : null; quoteShown = ''; if (sessionId) renderLastSay(); }, setOpenServices: handler => { openServices = handler; },
     setOpenDelivery: handler => { openDelivery = typeof handler === 'function' ? handler : null; },
     // 3.1 走查：「它最后说」的 markdown 渲染器（同一条迟绑定纪律；注入后立刻按新渲染器重画那一段）。
     setMarkdownRenderer: renderer => { renderMarkdownInto = typeof renderer === 'function' ? renderer : null; if (sessionId) renderLastSay(); },

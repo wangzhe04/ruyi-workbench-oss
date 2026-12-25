@@ -1848,7 +1848,7 @@ async function stewardImplConfigSet(args, ctx, config) {
   patch.confirm = true;
   let saved;
   try { saved = await ConfigPatchHooks.applyConfigPatch(patch, { capture: true, expected, by: confirmKeys.length || ctx?.userPressed === true ? 'you:steward' : 'steward' }); }
-  catch (error) { if (error && error.code === 'config.conflict') return stewardFail('config.conflict', error.message); throw error; }
+  catch (error) { if (error && ['config.conflict', 'model.engine_retired'].includes(error.code)) return stewardFail(error.code, error.message); throw error; }
   const next = saved.config;
   const before = Object.fromEntries(keys.map(key => [key, maskProviders(saved.previous)[key]]));
   const maskedNext = maskProviders(next);

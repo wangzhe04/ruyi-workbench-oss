@@ -762,7 +762,7 @@
   "onboarding.wizard.done.playbookMissing": "这张任务卡还没加载出来，关掉向导后在首页也能找到它",
   "onboarding.wizard.done.title": "都配好了，试一个任务",
   "onboarding.wizard.engine.cli.action": "打开命令行工具设置",
-  "onboarding.wizard.engine.cli.description": "本机已装好 Claude Code 或 Kimi Code。",
+  "onboarding.wizard.engine.cli.description": "本机已装好 Claude Code。",
   "onboarding.wizard.engine.cli.hint": "命令行工具的路径与端点在设置里配置，配好后回到这里继续。",
   "onboarding.wizard.engine.cli.summary": "已装命令行工具的用户看这里",
   "onboarding.wizard.engine.cli.title": "我已装好命令行工具",
@@ -1321,11 +1321,8 @@
   "settings.newThreadEngine.lastNone": "「上次用的」还没有记录，新线程先跟随全局设置。只记你自己的选择：在线程头上换引擎／模型，或你自己发起的一次对话；管家派出去的回合不算。",
   "settings.newThreadEngine.lastIs": "「上次用的」现在是：{{p1}}。只记你自己的选择：在线程头上换引擎／模型，或你自己发起的一次对话；管家派出去的回合不算。",
   "settings.agentCli.hint.claude": "完整支持：实时流式、交互式转向、权限桥接、原生 Agent 与按回合 MCP 配置。",
-  "settings.agentCli.hint.kimi": "Kimi Code 使用官方 ACP 交互协议：会话续接、增量回复/思考、工具、模型、思考强度、Manual/YOLO/Auto/Plan、停止、权限审批与结构化提问均映射到 Ruyi；上下文与原生压缩继续读取 Kimi 的权威状态。当前 ACP 尚无进行中原生 steer，Ruyi 会在同一原生会话中排队为紧随提示。Ruyi MCP 会合并到 KIMI_CODE_HOME/mcp.json（默认 ~/.kimi-code/mcp.json）。",
   "settings.claudePath": "Claude CLI 路径",
   "settings.claudePathPlaceholder": "claude.cmd 或内网 CLI 完整路径",
-  "settings.kimiPath": "Kimi Code CLI 路径",
-  "settings.kimiPathPlaceholder": "kimi.cmd、kimi.exe 或完整路径",
   "settings.commandOverride": "命令覆盖（留空 = 自动探测）",
   "settings.commandOverridePlaceholder": "留空自动探测；或 python / ai-computer-control.exe 完整路径",
   "settings.currency": "币种",
@@ -4766,7 +4763,6 @@
   "ctx.meter.aria": "上下文用量（点击查看、设置上限或立即压缩）",
   "ctx.compact.label": "压缩模型",
   "ctx.compact.defaultProvider": "默认（当前对话用的模型）",
-  "ctx.compact.defaultKimi": "默认（Kimi 原生压缩）",
   "ctx.compact.defaultClaude": "默认（Claude 原生 /compact）",
   "ctx.compact.windowNote": "压缩输入会按 {{window}} 窗口安全分段；上方上限仍表示当前对话模型。",
   "ctx.compact.hintDefault": "默认会使用当前接入方式的原生压缩能力。",
@@ -5130,7 +5126,7 @@
   ,"stewardShell.chat.needModel": "我还没接上能用的模型，暂时回不了话。"
   ,"stewardShell.chat.needModelHow": "先接一个模型（大约 5 分钟）：本机的 Ollama／LM Studio，或者一个云端服务的密钥都可以。接好之后就能直接跟我说要办的事。"
   ,"stewardShell.chat.connectModel": "接一个模型"
-  ,"stewardShell.chat.engineNeedsOpenAi": "管家需要原生模型 API 端点才能回话；当前主模型走的是命令行引擎。可以让管家单独使用下面这个服务。"
+  ,"stewardShell.chat.engineNeedsOpenAi": "管家要有一个 AI 服务才能回话，现在的对话主模型不是。可以让管家单独使用下面这个服务。"
   ,"stewardShell.chat.digest": "你不在的这段时间里有 {{count}} 件事："
   ,"stewardShell.chat.digestNone": "你不在的这段时间里没有新事。"
   ,"stewardShell.digest.commitment.upcoming": "24 小时内要触发的定时任务：{{count}} 件"
@@ -5186,7 +5182,7 @@
   ,"stewardShell.chat.errConflict": "这条刚被别处改过，刷新一下再试。"
   ,"stewardShell.chat.errGeneric": "没做成：{{error}}"
   ,"stewardShell.chat.engineNotListed": "管家设的服务商「{{provider}}」已经不在服务商列表里了，所以它现在一句话也跑不了。换一家，或者去设置里把它加回来。"
-  ,"stewardShell.chat.engineUnsupported": "管家需要原生模型 API 端点，而你的对话主模型走的是命令行引擎。给管家单独选一家服务商，就能聊了。"
+  ,"stewardShell.chat.engineUnsupported": "管家要有一个 AI 服务才能回话，你的对话主模型不是。给管家单独选一家服务商，就能聊了。"
   ,"stewardShell.chat.useProvider": "改用「{{provider}}」"
   ,"stewardShell.chat.providerSwitched": "已改用「{{provider}}」"
   ,"stewardShell.chat.listSeparator": "、"
@@ -6134,7 +6130,7 @@
   ,"provider.testError.openNetwork.networkProxyMode": "去设置代理"
   ,"settings.catalog.capabilityProbeUrl.hint": "检测「能不能上网」时访问的地址。留空时访问当前服务商地址（本机和局域网地址除外）、www.baidu.com 和 cn.bing.com；如果只配了本机或局域网的模型、默认也用它们、又关了联网搜索，就一个都不访问。填了就只访问这一个，内网环境可填内网地址。"
   ,"settings.catalog.includeWorkbenchMcp": "把如意的工具提供给命令行引擎"
-  ,"settings.catalog.includeWorkbenchMcp.hint": "Claude Code、Kimi Code 通过 MCP 用上如意的文件、搜索、桌面等工具。关掉后它们只用自己的工具。"
+  ,"settings.catalog.includeWorkbenchMcp.hint": "Claude Code 通过 MCP 用上如意的文件、搜索、桌面等工具。关掉后它只用自己的工具。"
   ,"settings.catalog.enableMcpDropIn": "自动发现放进 mcp 文件夹的连接器"
   ,"settings.catalog.enableMcpDropIn.hint": "安装目录 mcp 下带 ruyi-mcp.json 的子文件夹会自动接入。"
   ,"settings.catalog.toolCatalogCacheTtlMs": "外部工具清单缓存"
@@ -6537,7 +6533,7 @@
   ,"privacy.blocked": "开启脱敏时阻止"
   ,"privacy.channel.nativeText": "原生模型：聊天、子任务、摘要与重试"
   ,"privacy.channel.managedMcpText": "原生回合内受管 MCP：文字工具结果、资源与受限通知"
-  ,"privacy.channel.cli": "Claude / Kimi CLI（含原生工具、恢复与压缩）"
+  ,"privacy.channel.cli": "Claude Code（含原生工具、恢复与压缩）"
   ,"privacy.channel.standaloneMcp": "未签发凭据的独立 MCP 直连"
   ,"privacy.channel.media": "图片、视频、二进制附件，以及要交给别处识别的录音"
   ,"privacy.channel.serverTools": "服务端工具与签名／加密思考"
@@ -7887,7 +7883,7 @@
   ,"folderWait.answer": "去回答"
   ,"folderWait.more": "别的做法"
   ,"folderWait.together": "一起做"
-  ,"folderWait.togetherCost": "不等了，两条同时在这个文件夹里做。命令、Claude Code 和 Kimi Code 改的文件，这一轮两边都不能一键撤销。"
+  ,"folderWait.togetherCost": "不等了，两条同时在这个文件夹里做。命令和 Claude Code 改的文件，这一轮两边都不能一键撤销。"
   ,"folderWait.goesOn": "已经轮到它了"
   ,"error.code.threadCopyUncommitted": "有 {{count}} 个文件还没提交，新副本里没有它们。"
   ,"error.code.threadCopyNoCommit": "这个仓库还没有提交过，开不了副本。"
@@ -8031,4 +8027,28 @@
   ,"provider.testError.modelNames": "它那里有：{{names}}。已经列进“默认模型”里。"
   ,"provider.testError.askedAddress": "实际请求的是 {{address}}。"
   ,"error.code.providerConnectionInvalid": "这家服务的连接方式里有写错的地方，没有保存。请按标出来的那一行改好再存。"
+  ,"modelChoice.none": "还没选模型。接一个 AI 服务，或者选一个模型，就能开始聊。"
+  ,"modelChoice.noneShort": "还没选模型"
+  ,"modelChoice.retired": "这条对话以前靠电脑上的 {{engine}} 程序回答，如意不再启动那个程序了。对话都在，选一个模型就能接着聊；想继续用 Kimi 的模型，在 AI 服务里填它的密钥就行。"
+  ,"modelChoice.chosen": "以前说过的话都带过去了。它看过的文件和跑过的命令，新模型不知道，需要时会再看一遍。"
+  ,"modelChoice.choose": "选模型"
+  ,"modelChoice.connect": "接一个 AI 服务"
+  ,"modelChoice.firstSaved": "已选择模型 {{model}}，从下一回合使用；新任务也用它。"
+  ,"modelChoice.later": "先不选"
+  ,"modelChoice.noCompact": "先选一个模型，才能压缩"
+  ,"modelChoice.card.retired": "这条对话以前靠一个如意不再启动的程序回答。选一个模型，它才能接着往下走。"
+  ,"modelChoice.card.none": "还没选模型。选一个，这条对话才能接着往下走。"
+  ,"modelChoice.waited.scheduler": "一条定时任务要在这里开工，这次没有跑，任务已经暂停。选好模型以后，再把任务打开。"
+  ,"modelChoice.waited.steward": "管家要往这里递一句话，没有送进去。选好模型以后，再让它说一遍。"
+  ,"modelChoice.waited.thread_relay": "另一条对话要把成果交过来，没有开始。选好模型以后，再交一次。"
+  ,"modelChoice.waited.agent_wake": "后台的活做完了。结果留着，你下次在这里说话时一起交给它。"
+  ,"modelChoice.waited.agent_run": "如意重新启动时，有一组助手被打断了，停在那里。选好模型以后，在「班组」里点继续。"
+  ,"decisions.type.model": "选模型"
+  ,"stewardShell.board.asksYou.model": "等你选模型"
+  ,"settings.steward.schedule.recovery.noModel": "它要用的那条对话没有模型能答，任务已经暂停。在那条对话里选一个模型，再把任务打开。"
+  ,"acts.connector.left_in_kimi": "连接器“{{name}}”在 Kimi Code 的设置里被改过，没有动它。"
+  ,"acts.connector.left_in_kimi.unnamed": "Kimi Code 的设置里有一个连接器被改过，没有动它。"
+  ,"error.code.modelEngineRetired": "如意不再启动 {{engine}} 了，不能选它。换一个模型就行；想继续用 Kimi 的模型，在 AI 服务里填它的密钥。"
+  ,"error.code.modelThreadRetired": "没有开始。这条对话以前靠 {{engine}} 回答，如意不再启动那个程序了。先在输入框上方选一个模型，再来一次。"
+  ,"error.code.modelNotChosen": "没有开始。还没选模型：先在输入框上方接一个 AI 服务，或者选一个模型，再来一次。"
 }

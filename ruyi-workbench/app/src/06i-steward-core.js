@@ -2539,6 +2539,7 @@ function stewardAsksYouForThread(input) {
     pending = list.find(iv => iv && iv.type === type) || null;
     if (pending) break;
   }
+  if (pending && pending.choose === 'model') return { kind: 'model', text: stewardClipSay(pending.questionSummary), interventionId: String(pending.id || '') };   // 13bw: nothing to answer, a model is to be chosen
   if (pending && pending.type !== 'question') {
     // 活回合【不】压过正式待决:待决是「机器已经停在那儿等你按一下」,回合在不在跑都不改变这个事实
     // (question 一支的既有语义同此 —— stewardAsksYou 里 question 也判在 activeTurn 之前)。
@@ -2598,7 +2599,7 @@ function stewardPendingOneLine(iv) {
   if (type === 'permission') return '等你放行:' + stewardPermissionPlain(iv);   // 走查 #12:不再印「工具 file_write(edit 级)」
   if (type === 'question') {
     const first = (Array.isArray(iv && iv.questions) ? iv.questions : [])[0];
-    return stewardClipSay((first && (first.question || first.title)) || '等待你回答');
+    return stewardClipSay((first && (first.question || first.title)) || iv.choose === 'model' && iv.questionSummary || '等待你回答');
   }
   if (type === 'plan') return stewardClipSay(iv.planSummary || '计划等待批准');
   if (type === 'pool') return stewardClipSay(iv.task || '任务池提案等待批准');
@@ -2935,9 +2936,9 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['toolCatalogCacheTtlMs', '工具目录缓存多久,毫秒', 'Tool catalog cache lifetime, ms'],
   ['sessionSearchIndexV1', '本地会话搜索索引开关', 'Local session search index'],
   ['runtimeFailureTelemetryV1', '本地失败遥测(只记本机,不出网)', 'Local failure telemetry (never leaves the machine)'],
-  ['agentCliType', 'CLI 引擎:claude / kimi', 'CLI engine: claude / kimi'],
+  ['agentCliType', '命令行引擎:claude(Kimi Code 已停用,不能选)', 'Command line engine: claude (Kimi Code is retired and cannot be chosen)'],
   ['engineMode', '引擎模式:interactive / headless', 'Engine mode: interactive / headless'],
-  ['activeProvider', '对话主端点:空或 claude-cli = CLI,否则 providers[].id', 'Main endpoint: empty or claude-cli = the CLI, else a providers[].id'],
+  ['activeProvider', '对话主端点:claude-cli = 命令行引擎,否则 providers[].id;空 = 没人选过', 'Main endpoint: claude-cli = the command line engine, else a providers[].id; empty = nobody chose'],
   ['model', '对话主模型名;空 = 用默认模型', 'Main model; empty = the default model'],
   ['compactProviderId', '上下文压缩用哪个端点;空 = 跟随主端点', 'Endpoint used for context compaction; empty = main'],
   ['compactModel', '上下文压缩用哪个模型', 'Model used for context compaction'],

@@ -335,6 +335,15 @@
 `syncMcpManifest` 是空操作）。同一模块给出全仓唯一的 CLI 类型归一：`AGENT_CLI_DEFAULT_TYPE`（`claude`）、`isAgentCliType(v)`
 （只认登记表自己的键，不认 `toString` 这类原型链名字）、`normalizeAgentCliType(v, fallback = 'claude')`。
 
+**停用的类型 `retired`（3.4，167 号文）**：`kimi` 这一项还在三张表里，但只剩名字。
+认得（`normalizeAgentCliType` 原样保留，不改写成别家）、画得出（标签、字母、旧用量行）、不启动（`prepareSpawn`、`buildArgs`、
+`runPreparedTurn` 都抛 `model.engine_retired`）、不提供（菜单、下拉、`agentCliDrivers` 只取 `offeredAgentClis()` ／ `OFFERED_AGENT_CLI_IDS`）。
+一条线程有没有模型能答，只问 `02e` `sessionModelState(config, session)`（`ready`／`retired`／`none`；页面的同一份在
+`public/js/model-choice.js`，两边由 `unit/model-choice.test.js` 逐格比对）。所有回合都在 `10` `runSessionTurn` 登记之前经过
+`13bw` 的 `admitModel`，别处不再判。`activeProvider` 从此有三种值：服务商 id、`'claude-cli'`（点名要 Claude Code）、空（没人选过：
+旁边是停用的类型就是「还没选模型」，否则仍按 Claude Code）。`05b`、`05c`、`05d` 的代码还没删，已经没有路走到。
+下面和表里提到 Kimi 的行为都是 3.3 的。
+
 **适配器接口**（两家逐项同构，[S] 钉方法集；可选钩子取 `null` 表示「这一家没有这一步」）：
 `id`、`interactive(config)`、`slashCommandVerbatim`、`buildArgs(ctx)`、`resumeArgs(id)`、`extraArgs(config)`、
 `prepareSpawn(command, args)`、`cmdLineBudget(command)`、`appendSystemPromptFlag`、`runPreparedTurn(context)|null`、

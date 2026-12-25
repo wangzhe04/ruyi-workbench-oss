@@ -4,15 +4,15 @@
     "public/js/provider-settings.js#createProviderSettingsDomain": 2327,
     "src/09-workflow.js#runOpenAiTurn": 2109,
     "public/js/steward-conversation.js#createStewardConversation": 1763,
-    "public/js/session-experience.js#createSessionExperienceDomain": 1721,
+    "public/js/session-experience.js#createSessionExperienceDomain": 1709,
     "public/js/chat-stream-runtime.js#createChatStreamRuntime": 1511,
     "public/js/steward-board.js#createStewardBoard": 1504,
     "public/js/skills-memory.js#createSkillsMemoryDomain": 1392,
     "public/js/steward-settings.js#createStewardSettingsDomain": 1323,
     "public/js/steward-drawer.js#createStewardDrawer": 1311,
     "public/js/chat-render-primitives.js#createChatRenderPrimitives": 1198,
-    "src/13-http-router.js#handleApi": 1033,
-    "public/js/navigation-controls.js#createNavigationControlsDomain": 1022,
+    "src/13-http-router.js#handleApi": 1032,
+    "public/js/navigation-controls.js#createNavigationControlsDomain": 1007,
     "public/js/workbench.js#createWorkbenchDomain": 997,
     "src/09-workflow.js#runAgentWorkflow": 996,
     "public/js/agent-workflows.js#createAgentWorkflowsDomain": 925,
@@ -52,7 +52,6 @@
     "public/js/operations-observability.js#createOperationsObservabilityDomain": 318,
     "src/10-context-governance.js#runSessionTurn": 318,
     "public/js/hyperlink-brief.js#renderSingle": 305,
-    "public/js/steward-decisions.js#createStewardDecisions": 302,
-    "src/13s-scheduler.js#schedulerFireOnce": 302
+    "public/js/steward-decisions.js#createStewardDecisions": 302
   }
 }

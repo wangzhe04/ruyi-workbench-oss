@@ -269,9 +269,9 @@ ok(['createQuickSwitchChips', 'doc', 'byId', 'el', 'clear', 'chipsWorthPrinting'
   'D1 快切 chip 与「跟全局一样吗」判据都是 steward-chips.js 的同一份（紧凑模式：权限＋模型，引擎收进模型菜单）；看板零第二套回落规则、零第二份判据定义');
 ok(count(boardCode, /method: 'PATCH'/g) === 0 && !/permissionMode/.test(boardCode),
   'D2 看板不自己 PATCH 线程权限（唯一写口仍是 steward-chips.js）');
-ok(/if \(compact\) \{[\s\S]{0,240}buildEngineMenu\(menu\);/.test(chips)
+ok(/if \(compact \|\| route\.none\) \{[\s\S]{0,240}buildEngineMenu\(menu\);/.test(chips)
   && /if \(!compact\) host\.appendChild\(buildChip\('engine'/.test(chips),
-  'D3 紧凑模式把引擎收进模型菜单，而不是另写一份引擎菜单');
+  'D3 紧凑模式（和还没有模型的线程）把引擎收进模型菜单，而不是另写一份引擎菜单');
 ok(/import \{ stewardThreadRunAction, stewardThreadStop \} from '\.\/steward-drawer\.js';/.test(board)
   && typeof drawerMod.stewardThreadRunAction === 'function' && typeof drawerMod.stewardThreadStop === 'function'
   && typeof drawerMod.pausableRunOf === 'function',
@@ -669,10 +669,10 @@ for (const selector of ['\\.steward-board-maxwrap', '\\.steward-board-thread', '
 // ⑤「系统提示的需要我通知，在管家界面也点不开」／⑥「需要我允许的也没在线程中」。
 // 根因在服务端（06i 的 asksYou 只认 question），界面这一侧要跟上两件事：
 //   pill 按【哪一类待决】说话；「N 条等你」那个数字要有【去处】。
-ok(JSON.stringify(Object.keys(mod.STEWARD_BOARD_ASKS_YOU_KEYS)) === JSON.stringify(['question', 'permission', 'plan', 'pool', 'soft'])
+ok(JSON.stringify(Object.keys(mod.STEWARD_BOARD_ASKS_YOU_KEYS)) === JSON.stringify(['question', 'permission', 'plan', 'pool', 'model', 'soft'])
   && Object.isFrozen(mod.STEWARD_BOARD_ASKS_YOU_KEYS)
   && Object.values(mod.STEWARD_BOARD_ASKS_YOU_KEYS).every(key => typeof zh[key] === 'string' && typeof en[key] === 'string'),
-  'J1 pill 文案表覆盖四类待决 ＋ 软问句，五个键中英都齐备（导出常量，不是散落字面量）');
+  'J1 pill 文案表覆盖四类待决、等人选模型 ＋ 软问句，六个键中英都齐备（导出常量，不是散落字面量）');
 ok(/t\(STEWARD_BOARD_ASKS_YOU_KEYS\[kind\] \|\| STEWARD_BOARD_ASKS_YOU_KEYS\.soft\)/.test(boardCode)
   && !/t\('stewardShell\.board\.asksYou'\)/.test(boardCode),
   'J1b pill 文案【由 kind 决定】，看板里没有第二处写死的「它在问你」');

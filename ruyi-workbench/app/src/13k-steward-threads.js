@@ -793,7 +793,8 @@ function stewardLaunchTurn(input, tool) {
       result = await drive();
     } catch (error) {
       logEvent({ kind: 'steward_turn_error', tool, sessionId: launchSid, message: String(error?.message || error).slice(0, 400) });
-      if (!refusedInPerson()) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
+      // Without a model nothing went wrong: the thread has a card that asks for one (13bw), and that is the one thing to tell.
+      if (!refusedInPerson() && !isModelRefusal(error)) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
       throw error;
     }
     logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
@@ -812,9 +813,14 @@ function stewardLaunchTurn(input, tool) {
   return promise;
 }
 
+// The thread has no model that could answer: what the steward is told about it. null for anything else.
+function stewardNoModel(error, sessionId) {
+  return isModelRefusal(error) ? stewardFail(error.code, error.message + '。话没有送进去,那条对话上已经有一张「选模型」的卡片,等用户自己选;不要替他选,也不要换一条线程重发。', { sessionId, ...(error.apiParams ? { params: error.apiParams } : {}) }) : null;
+}
 // 回合结束仍没有本次执行的登记事件时，保留已建会话供核对，不把创建成功说成已开跑。
-function stewardUnconfirmedLaunch(session) {
-  return stewardFail('relay_failed', '线程已创建，但未收到首轮启动回执。先查这条线程的状态，不要重复新建。', {
+async function stewardUnconfirmedLaunch(session, launched) {
+  const noModel = stewardNoModel(await launched.then(() => null, error => error), session.id);
+  return noModel || stewardFail('relay_failed', '线程已创建，但未收到首轮启动回执。先查这条线程的状态，不要重复新建。', {
     reason: 'launch_unconfirmed', sessionId: session.id, title: session.title, created: true,
   });
 }
@@ -1118,7 +1124,7 @@ async function stewardImplThreadNew(args, ctx, config) {
     undoRef,
     basis: { memoryIds: composed.memoryIds, ...(pbResolved ? { playbookId: pbResolved.id } : {}) },
   });
-  if (!registration) return stewardUnconfirmedLaunch(session);
+  if (!registration) return stewardUnconfirmedLaunch(session, launched);
   return {
     ok: true, sessionId: session.id, missionId: sessionMissionId(session), title: session.title,
     ...stewardLaunchReceipt(session.id, forwarded.attachments),
@@ -1401,7 +1407,9 @@ async function stewardImplThreadContinue(args, ctx, config) {
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
       if (!registration) {
-        await launched;
+        const failed = await launched.catch(error => error), noModel = stewardNoModel(failed, sessionId);
+        if (noModel) return noModel;
+        if (failed instanceof Error) throw failed;
         return stewardFail('relay_failed', '目标回合未登记,这句话和附件尚未确认递送');
       }
       if (registration) undoRef = { kind: 'turn', sessionId, turnSeq: beforeTurnSeq, ...registration };
@@ -1822,7 +1830,7 @@ async function stewardImplQuickAsk(args, ctx, config) {
     undoRef,
     basis: stewardBasisOf(args),
   });
-  if (!registration) return stewardUnconfirmedLaunch(session);
+  if (!registration) return stewardUnconfirmedLaunch(session, launched);
   return {
     ok: true, sessionId: session.id, kind: STEWARD_QUICK_KIND, ...selection, question: stewardSanitizeText(question), tier: quickTier.tier, engine: quickTier.engine, undoRef,
     ...stewardLaunchReceipt(session.id, forwarded.attachments),

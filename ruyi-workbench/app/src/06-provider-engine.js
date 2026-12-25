@@ -1452,8 +1452,10 @@ function playbookReuseMessages(session) {
   }).filter(row => row.text.trim() && !row.source.startsWith('aborted') && !row.meta?.origin && !['mission-driver', 'repair'].includes(row.source));
 }
 // A draft sends the words of one thread. They go to the service that this thread uses, never quietly to the default for new threads
-// (13ae has the same rule for a launch from the panel). A thread of an agent CLI has no such service and keeps the default.
+// (13ae has the same rule for a launch from the panel). A thread of an agent CLI has no such service and keeps the default. A thread that
+// nobody answers any more sends its words to no one until a model is chosen for it (plan 167).
 function draftProviderOf(config, session) {
+  if (sessionModelState(config, session) !== 'ready') return { provider: null, gone: { reason: 'thread_service_gone', error: '这条线程用的模型服务已经不在设置里。先给这条线程选一个模型,再起草' } };
   const own = inferSessionEngineRoute(session)?.engine === 'openai';
   const provider = activeOpenAiProvider(own ? configForSessionEngineRoute(config, session) : config);
   // reason: the page has these words in both languages (draft.threadServiceGone).

@@ -44,7 +44,7 @@ const ActivityRecord = (() => {
     schedule: { did: word('added', 'changed', 'on', 'off', 'removed') },
     program: { did: word('added', 'removed') },
     service: { did: word('added', 'changed', 'removed') },
-    connector: { did: word('added', 'changed', 'on', 'off', 'removed'), name },
+    connector: { did: word('added', 'changed', 'on', 'off', 'removed', 'left_in_kimi'), name },
     component: { did: word('added', 'on', 'off'), name },
     skill: { did: word('added', 'taken_out', 'always', 'on_demand', 'removed'), name, count },
     update: { did: word('added', 'removed') },

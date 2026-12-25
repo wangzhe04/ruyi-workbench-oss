@@ -1640,6 +1640,10 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   const provider = resolveProvider(config, run.providerId) || activeOpenAiProvider(config);
   const parentSession = await loadSession(sessionId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; });
   if (!parentSession) return { ok: false, error: 'session not found' };
+  // A run of a thread that nobody answers any more does not go on with another model, neither by hand nor by itself after a start. What
+  // another thread hands over is one turn of this thread: the gate of the turn answers for it (10).
+  const nobody = run.kind === 'existing_thread_relay' ? null : sessionModelRefusal(config, parentSession);
+  if (nobody) return { ok: false, reason: 'no_model', error: { code: nobody.code, params: nobody.apiParams || {}, message: nobody.message } };
   let retryPlan;
   if (retryRequest) {
     retryPlan = planFailedNodeRetry(run, retryRequest.args, config, parentSession);

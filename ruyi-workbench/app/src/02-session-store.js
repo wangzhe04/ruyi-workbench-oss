@@ -890,7 +890,9 @@ async function markInterruptedInterventions() {
     const sessionId = f.slice(0, -'.interventions.ndjson'.length);
     if (!/^sess_[A-Za-z0-9_-]+$/.test(sessionId)) continue; // 跳过非法名(防穿越/脏文件)
     const ivs = await readInterventions(sessionId).catch(() => []);
-    const pending = ivs.filter(iv => iv && iv.status === 'pending');
+    // "Choose a model" (13bw) waits for the person and not for a turn that is gone: it stays.
+    for (const iv of ivs) if (iv && iv.status === 'pending' && iv.choose === 'model') SessionExecutionHooks.modelCardFound?.(sessionId, String(iv.id));
+    const pending = ivs.filter(iv => iv && iv.status === 'pending' && iv.choose !== 'model');
     const applying = ivs.filter(iv => iv && iv.status === 'applying'); // 75a-2: crash mid-transition (SCHEMA §7)
     if (!pending.length && !applying.length) continue;
     // 71b: pool 型 pending 不一刀切 —— 池提案随 run 快照存活,paused run 恢复后仍可审批(13d pool_approve),
@@ -2201,6 +2203,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
   if (typeof patch.pinned === 'boolean') session.pinned = patch.pinned;
   if (Object.prototype.hasOwnProperty.call(patch, 'engineRoute')) {
     const route = normalizeSessionEngineRoute(patch.engineRoute);
+    if (route && agentCliRetired(route.agentCliType)) throw agentCliRetiredError(route.agentCliType);   // a page that was left open, a script
     if (route) {
       session.engineRoute = route;
       // 显式「仅此任务」跨回合保留，不能在下次用户发消息时又写成新任务的“上次用的”。
@@ -2214,7 +2217,9 @@ function applySessionMetaPatch(session, patch, options = {}) {
       // 本函数是同步的(它有两条调用路径:立即落盘与活回合 settle 之后重放),不能 await;
       // 记账是旁路,fire-and-forget 且内部整段 try —— 见 rememberLastUsedEngineRoute 头注第三条。
       // 重放那条路会再记一次:同值第二次是 mutateConfig 锁内的一次 abort,无副作用。
-      if (session.engineRouteScope !== 'thread') void rememberLastUsedEngineRoute(route);
+      // While new threads have no model at all, a choice in any thread is theirs too: nobody has to choose twice (plan 167).
+      void rememberLastUsedEngineRoute(route, null, { ifNoneChosen: session.engineRouteScope === 'thread' });
+      RUYI_EVENTS.emit('session.engine_route', { sessionId: id });   // 13bw: the card "choose a model" is answered
     }
   }
   // 116-2a(§3.3/§8.6):线程级权限档,形状与 engineRoute 这个既有的会话级先例对齐(同端点、同覆盖表
@@ -2850,7 +2855,7 @@ function rememberLastUsedEngineRouteInConfig(current, nextRoute) {
   current.lastUsedEngineRoute = clean;
   return true;
 }
-async function rememberLastUsedEngineRoute(nextRoute, knownConfig) {
+async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChosen = false } = {}) {
   try {
     const clean = normalizeSessionEngineRoute(nextRoute);
     if (!clean) return false;
@@ -2859,6 +2864,7 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig) {
       && JSON.stringify(normalizeSessionEngineRoute(knownConfig.lastUsedEngineRoute)) === wanted) return false;
     let wrote = false;
     await mutateConfig(async current => {
+      if (ifNoneChosen && sessionModelState(current, null) !== 'none') return { abort: 'chosen' };
       if (!rememberLastUsedEngineRouteInConfig(current, clean)) return { abort: 'unchanged' };
       wrote = true;
     });
@@ -2885,7 +2891,7 @@ function lastUsedEngineRouteUsable(route, config) {
 //      「这一条线程就要这个」压过一切;
 //   ② 从导入进来的消息里推断 —— 导入历史对话时沿用它原来的引擎(既有行为);
 //   ③ newThreadEngine === 'last' 且 lastUsedEngineRoute 【仍可用】→ 用它(本波新增);
-//   ④ 全局设置 —— 老行为,同时也是 ③ 的回落去处。
+//   ④ 全局设置 —— 老行为,同时也是 ③ 的回落去处。一个模型都没选过时是 null:线程不带路由。
 // ③ 因「不可用」回落到 ④ 时必须留痕:用户明明设了「跟上次用的」却拿到别的引擎,不记一条
 // 审计事件就无从解释。**「还没有上一次」不算回落**(那是首次使用,不记)。
 // 150 S17:newSessionEngineRoute 这一次会不会走到「上一次用的 CLI 还检不检得到」那一问(唯一读 CLI 路径的分支)。
@@ -2895,13 +2901,15 @@ function newSessionEngineRouteNeedsCliPaths(config, explicitRoute, initialMessag
   if (inferSessionEngineRoute({ messages: initialMessages })) return false;
   if (!config || config.newThreadEngine !== 'last') return false;
   const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);
-  return !!last && last.engine !== 'openai';
+  return !!last && last.engine !== 'openai' && !agentCliRetired(last.agentCliType);
 }
 function newSessionEngineRoute(config, explicitRoute, initialMessages, sessionId) {
   const explicit = normalizeSessionEngineRoute(explicitRoute);
   if (explicit) return explicit;
   const inferred = inferSessionEngineRoute({ messages: initialMessages });
   if (inferred) return inferred;
+  // No model chosen (plan 167): the thread is made without a route and asks for one, or follows what is chosen later (02e).
+  if (sessionModelState(config, null) === 'none') return null;
   const fromGlobal = sessionEngineRouteFromConfig(config);
   if (!config || config.newThreadEngine !== 'last') return fromGlobal;
   const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);

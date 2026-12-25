@@ -1,11 +1,12 @@
 'use strict';
-// One scripted turn, run by all three engines (provider, Claude Code, Kimi Code) in this process on the real server.js:
+// One scripted turn, run by three engines (provider, Claude Code, and the retired bridge of Kimi Code, retired-kimi.js) in this process on the real server.js:
 // the engine writes report.md, waits at a gate, then answers, fails or is stopped. While it waits a test can change the
 // conversation on disk or let a newer turn take over. The steps of the end are recorded in the order in which they happen.
 // Use: const engines = await startEngines([...names of server.js]); const turn = await engines.run('claude', {...}); await engines.close();
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 const { loadServerInternals } = require('./server-internals');
 const { releaseEnvironment } = require('./release-checks');
+const { withKimi } = require('./retired-kimi');
 const { startFakeProvider, textFrames, toolCallFrames, usageFrame } = require('./fake-openai-provider');
 
 const ENGINES = ['provider', 'claude', 'kimi'];
@@ -109,7 +110,7 @@ async function startEngines(names = [], options = {}) {
     killPortOnStart: false, permissionMode: 'bypass', engineMode: 'legacy', stewardEnabledV1: true, stewardGlobalMaxTurnsPerHour: 2000, agentAutoWake: false, autoResumeClaudeSessions: false, kimiPath: kimi, claudePath: claude,
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url + '/v1', apiKey: 'test', model: 'fake-model', models: ['fake-model'], enabled: true, pricing: { inputPerM: 1, outputPerM: 1, currency: 'USD' } }], ...(options.config || {}) };
   const app = loadServerInternals([...new Set(['createSession', 'loadSession', 'saveSession', 'mutateSession', 'runSessionTurn', 'updateSessionMeta', 'normalizeMission', 'activeChildren', 'turnSettlers', 'turnOutcomePending',
-    'requestSessionExecutionStop', 'sessionExecutionSnapshot', 'AgentLoopHooks', 'RUYI_EVENTS', 'flushWorkbenchLogs', ...names])], { withEval: true });
+    'requestSessionExecutionStop', 'sessionExecutionSnapshot', 'AgentLoopHooks', 'RUYI_EVENTS', 'flushWorkbenchLogs', ...names])], { withEval: true, transform: withKimi });
   // The settings of a test go into the file of the program behind its back. A write of the program that is still on its way would put the
   // old ones back, so `run` and `thread` wait for it, and a read that has already begun counts as overtaken, as after a write of its own.
   const settled = () => app.__eval(`(async () => { for (let a, b; a !== configMutateChain || b !== configWriteChain;) { a = configMutateChain; b = configWriteChain; await a.catch(() => {}); await b.catch(() => {}); } })()`);

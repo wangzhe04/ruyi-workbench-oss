@@ -36,7 +36,7 @@ const read = (from, key) => key.split('.').reduce((at, part) => (at === null || 
 function open(config) {
   document.activeElement = document.body;
   state.config = { workspaces: [], providers: [], ...config };
-  state.status = { config: state.config, health: [], detectedClaudePath: 'C:\\found\\claude.cmd', detectedKimiPath: '' };
+  state.status = { config: state.config, health: [], detectedClaudePath: 'C:\\found\\claude.cmd' };
   Object.assign(state, { providersDraft: undefined, providersDraftSeeded: false, providersDraftDirty: false });
   domain.fillSettings();
 }
@@ -62,7 +62,6 @@ const ROWS = [
   ['cfgAgentNodeWrapUpMinutes', 'agentNodeWrapUpMs', '0', 300000, '5', '500', 7200000, '', 0],
   ['cfgTurnIdleMinutes', 'turnIdleTimeoutMs', '10', 120000, '2', '99', 3600000, '', 600000],
   ['claudePathInput', 'claudePath', 'C:\\found\\claude.cmd', 'C:\\a\\claude.cmd', 'C:\\a\\claude.cmd', '  C:\\b.cmd ', 'C:\\b.cmd', '', ''],
-  ['kimiPathInput', 'kimiPath', '', 'C:\\a\\kimi.exe', 'C:\\a\\kimi.exe', ' k.exe ', 'k.exe', '', ''],
   ['cfgPartial', 'includePartialMessages', false, true, true, true, true, false, false],
   ['cfgResume', 'autoResumeClaudeSessions', false, true, true, true, true, false, false],
   ['cfgThinkingEffort', 'claudeThinkingEffort', '', 'high', 'high', 'max', 'max', '', ''],
@@ -112,7 +111,7 @@ test('a stored value is shown again', () => {
   assert.deepEqual(ROWS.map(([id]) => [id, shown(id)]), ROWS.map(([id, , , , expected]) => [id, expected]));
 });
 
-test('with Kimi a stored thinking effort stays in sight, also one that this list does not offer for it', () => {
+test('settings from the time of Kimi Code show those of Claude Code, with the stored thinking effort', () => {
   for (const effort of ['', 'medium', 'high', 'xhigh']) {
     open({ agentCliType: 'kimi', claudeThinkingEffort: effort });
     assert.equal(shown('cfgThinkingEffort'), effort);
