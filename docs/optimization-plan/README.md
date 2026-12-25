@@ -4,7 +4,7 @@
 > [159 · 3.4 计划](159-3.4-plan-20261225.md)、[160 · 记忆与项目](160-3.4-memory-and-projects-20261225.md)、[161 · 资料库](161-3.4-library-20261225.md)、
 > [162 · 3.5 计划](162-3.5-plan-20261225.md)、[163 · 3.5 真机验收](163-3.5-real-machines-20261225.md);未结缺陷:[164 · 页面](164-open-defects-page-20261225.md)、
 > [165 · 后端](165-open-defects-backend-20261225.md)、[166 · 其他线](166-open-defects-lines-20261225.md)；
-> [167 · 引擎去留与首次配置](167-engines-and-first-setup-20261225.md)；**最新交接：[169](169-handover-20261226.md)**。新设计在 [mockups/3.5](../mockups/3.5/README.md)。
+> [167 · 引擎去留与首次配置](167-engines-and-first-setup-20261225.md)；**最新交接：[169](169-handover-20261226.md)**；[170 · 管家连跑好几天](170-steward-for-days-20261226.md)、[171 · 同一个文件夹一起干活](171-one-folder-together-20261226.md)。新设计在 [mockups/3.5](../mockups/3.5/README.md)。
 > 代码行号与提交号以各文开头写的提交为准。
 
 > 2026-12-23 RC14 复核：[154 · RC14 的独立复核记录](154-rc14-review-record-20261223.md)。六轮独立复核各看了什么、找到什么、怎么处理，以及没有核对到的部分。
