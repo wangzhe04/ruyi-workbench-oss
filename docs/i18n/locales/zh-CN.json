@@ -7948,6 +7948,7 @@
   ,"provider.testError.redirected": "它让我们去另一个地址：{{target}}。请求只发给你填写的地址；如果那个才对，就把地址改成它。"
   ,"provider.testError.certificate": "这个证书不在如意信任的名单里。请公司的 IT 把根证书装进 Windows，或核对地址。"
   ,"provider.testError.unreachableProxy": "连不上端点（{{detail}}）。这台电脑设了代理（{{proxy}}），这次请求没有走它。"
+  ,"provider.testError.modelNames": "它那里有：{{names}}。已经列进“默认模型”里。"
   ,"provider.testError.askedAddress": "实际请求的是 {{address}}。"
   ,"error.code.providerConnectionInvalid": "这家服务的连接方式里有写错的地方，没有保存。请按标出来的那一行改好再存。"
 }

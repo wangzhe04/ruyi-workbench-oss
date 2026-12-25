@@ -90,6 +90,8 @@ export function providerTestErrorText(payload) {
   const coded = payload && PROVIDER_TEST_ERROR_KEYS[payload.code];
   if (coded) {
     const line = t('provider.testError.' + coded, { detail: String(payload.detail || ''), target: String(payload.target || ''), proxy: String(payload.proxy || ''), asked: Number(payload.asked) || 0, current: t(providerApiStyleMeta(payload.apiStyle).labelKey), working: t(providerApiStyleMeta(payload.workingApiStyle).labelKey) });
+    const has = coded === 'modelRejected' && Array.isArray(payload.models) ? payload.models.map(model => String(model?.id || '')).filter(Boolean) : [];
+    if (has.length) return line + ' ' + t('provider.testError.modelNames', { names: has.slice(0, 8).join(t('common.listSeparator')) + (has.length > 8 ? '…' : '') });
     return coded === 'notFound' ? line + (payload.address ? ' ' + t('provider.testError.askedAddress', { address: payload.address }) : '') + ' ' + t('provider.apiStyle.urlHint.' + normalizeProviderApiStyle(payload.apiStyle)) : line;
   }
   const raw = payload && payload.error;
@@ -2639,11 +2641,12 @@ async function testProvider(idx, btn, otherPlaces = false) {
   try {
     const r = await api('/api/provider/test', { method: 'POST', body: JSON.stringify({ provider: requested, ...(otherPlaces ? { otherPlaces: true } : {}) }) });
     if (p.baseUrl !== snapshot.baseUrl || p.apiKey !== snapshot.apiKey) return;
+    // 模型名不对时服务也给了名单：一样并进「模型」那个下拉，当场就能换一个。
+    if (Array.isArray(r?.models) && r.models.length) whenManualListIsLeft(statusNow()?.closest('.prov-card'), () => {
+      publishProviderModels(p, r.models, [...(state.config.providers || []), ...(state.providersDraft || [])]);
+      onEngineConfigChanged();
+    });
     if (r && r.ok) {
-      if (Array.isArray(r.models) && r.models.length) whenManualListIsLeft(statusNow()?.closest('.prov-card'), () => {
-        publishProviderModels(p, r.models, [...(state.config.providers || []), ...(state.providersDraft || [])]);
-        onEngineConfigChanged();
-      });
       // 不整张重画：publishProviderModels 已经把这张卡的清单、下拉与计数刷新；重画会打断别的卡里正在填的密钥，也擦掉别的卡的测试结果。
       const fresh = statusNow();
       const okText = otherPlaces ? await placeFound(p, r) : r.modelsUnavailable ? t('provider.testSuccessNoList', { model: String(r.model || '') })

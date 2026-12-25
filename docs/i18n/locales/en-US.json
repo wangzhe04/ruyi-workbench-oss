@@ -7948,6 +7948,7 @@
   ,"provider.testError.redirected": "It sends us to another address: {{target}}. Requests stay with the address you entered; if the other one is right, enter it instead."
   ,"provider.testError.certificate": "Ruyi does not trust the certificate of this address. Ask the IT of your company to install the root certificate in Windows, or check the address."
   ,"provider.testError.unreachableProxy": "The address cannot be reached ({{detail}}). This computer is set to use a proxy ({{proxy}}); this request did not go through it."
+  ,"provider.testError.modelNames": "It has: {{names}}. They are now in the list of models."
   ,"provider.testError.askedAddress": "The address that was asked: {{address}}."
   ,"error.code.providerConnectionInvalid": "Something in the way this service is connected is not right, so nothing was saved. Correct the marked line and save again."
 }

@@ -118,6 +118,13 @@ test('a failed test puts the next step beside the sentence, and a text for the I
   assert.match(press('place').textContent, /最多会问 5 句话/); press('place').onclick(); await settle();
   assert.equal(status().textContent, '接上了（放在 api-key）。保存后就一直这样给。'); assert.equal(draft().connection.auth, 'api-key'); assert.equal(said('place'), '放在 api-key');
 });
+test('a wrong model name: the names the service has are said and can be chosen at once', async () => {
+  await open(provider({ model: 'corp-lagre', models: [{ id: 'corp-lagre', label: 'corp-lagre' }] }));
+  tests.push(() => ({ ok: false, code: 'provider.test_model_rejected', detail: 'HTTP 404: model not found', models: [{ id: 'corp-large' }, { id: 'corp-small' }] }));
+  card().querySelector('.prov-head button').onclick(); await settle();
+  assert.match(card().querySelector('.prov-status').textContent, /它那里有：corp-large、corp-small。/);
+  assert.ok(draft().models.some(model => model.id === 'corp-large'));
+});
 test('the first-start guide takes a long company token, and no key where the service already has a header', async () => {
   const { validateApiKeyShape: shape } = await page.load('onboarding-wizard.js');
   assert.deepEqual(['k'.repeat(8192), 'k'.repeat(8193), ''].map(key => shape('openai-compatible', key).code), ['', 'keyTooLong', 'keyEmpty']);
