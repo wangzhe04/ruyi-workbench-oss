@@ -284,3 +284,13 @@ test('a first folder that was separated and then uses another project: what 3.3 
   const main = folder('haupt'), side = folder('neben'), third = folder('dritter'); await save(third, 'd'); await save(main, 'm'); await yes(side, 'join', { project: key(main) }); await yes(main, 'separate'); await yes(main, 'join', { project: key(third) });
   fs.writeFileSync(path.join(group(main), 'neu33.md'), '---\nname: neu33\ncreatedAt: 2026-01-01T00:00:00.000Z\n---\n\nText\n'); restart(); assert.deepEqual([await ids(main), await ids(side)], [['d', 'neu33'], ['m']]);
 });
+
+test('a note that 3.4 saved for the folders that stayed does not move away after 3.3 has edited it', async () => {
+  for (const how of ['separate', 'fresh']) {
+    const main = folder('haupt'), side = folder('neben'); await save(main, 'm'); await yes(side, 'join', { project: key(main) });
+    await yes(main, how, how === 'separate' ? { take: false } : {}); await save(side, 'spaeter'); assert.match(read(path.join(group(main), 'spaeter.md')), /folder:/);
+    fs.writeFileSync(path.join(group(main), 'spaeter.md'), read(path.join(group(main), 'spaeter.md')).replace(/^folder: .*\r?\n/m, '').replace('Text spaeter', 'in 3.3'));   // 3.3 drops the line it does not know
+    restart(); assert.deepEqual([await ids(main), await ids(side)], [[], ['m', 'spaeter']], how);
+    fs.rmSync(api.paths.memory, { recursive: true }); restart();
+  }
+});
