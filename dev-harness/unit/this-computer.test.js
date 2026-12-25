@@ -9,7 +9,7 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-compute
 fs.mkdirSync(home, { recursive: true });
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, path.join(root, 'data')));
 const api = require('../lib/server-internals').loadServerInternals(['UserFolders', 'VcRuntime', 'withoutHomePath', 'cwdWarning', 'handleApi', 'semanticRuntimeStatusView',
-  'createMissionContainer', 'logEvent', 'readLogTailSnapshot', 'RUNTIME', 'sendError', 'semanticRuntimeLibraryFolder']);
+  'createMissionContainer', 'logEvent', 'readLogTailSnapshot', 'RUNTIME', 'sendError', 'semanticRuntimeLibraryFolder', 'healthToHandOn']);
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 const onWindows = { skip: process.platform !== 'win32' && 'paths of Windows' };
 
@@ -30,6 +30,15 @@ test('the answer of the registry: values with a variable, plain ones, letters of
 test('a home folder that is not the one of the signed-in user is not looked up in the registry of that user', async () => {
   assert.deepEqual(await api.UserFolders.ask(), {});
   assert.equal(await api.UserFolders.documents(), home, 'no "Documents" there: the home folder, as before');
+});
+
+test('where the tools of the registry are forbidden, Windows is asked another way, once', async () => {
+  const { find } = api.UserFolders, documents = 'D:\\Firma\\Documents', exported = '"Personal"="E:\\\\Docs"'; let asked = 0;
+  const slowly = async () => { asked++; return { documents }; };
+  assert.deepEqual(await find({}, async () => exported, slowly), { documents: 'E:\\Docs' }); assert.equal(asked, 0, 'the export is enough');
+  const known = await find({}, async () => '', slowly); assert.deepEqual(known, { documents }); assert.equal(asked, 1);
+  assert.deepEqual(await find(known, async () => '', slowly), { documents }); assert.equal(asked, 1, 'the answer from before is kept');
+  assert.deepEqual(await find({}, async () => '', async () => ({})), {}, 'no answer at all: as before');
 });
 
 test('"Documents" somewhere else: the work folder is made there, and the whole folder gets the warning', async t => {
@@ -81,15 +90,29 @@ test('the page names the files and where the runtime is found, in both languages
 test('the log that is handed on has no title of a task and no name of the user in it', async () => {
   await api.createMissionContainer({ title: '给王总的离职方案' });
   api.logEvent({ kind: 'http_unhandled', path: path.join(home, 'Desktop', '表.xlsx'), stack: ['at x (' + home + path.sep + 'app.js:1:2)', JSON.stringify({ inner: home })] });
+  api.logEvent({ kind: 'mission_container_created', missionId: 'old', title: '旧版写的离职标题' }); api.logEvent({ kind: 'steward_act_dismissed', label: '旧版写的按钮' });
+  api.logEvent({ kind: 'other', title: 'this one stays' });
   const { lines } = await api.readLogTailSnapshot(50), text = lines.join('\n');
   assert.ok(lines.length >= 2 && lines.every(line => JSON.parse(line).kind), 'every line is still readable');
-  assert.match(text, /mission_container_created/); assert.doesNotMatch(text, /离职|张 三/); assert.match(text, /表\.xlsx/);
+  assert.match(text, /mission_container_created/); assert.match(text, /"missionId":"old"/); assert.match(text, /this one stays/); assert.doesNotMatch(text, /离职|按钮|张 三/); assert.match(text, /表\.xlsx/);
 });
 
 test('every way a home folder is written becomes ~, and nobody else is touched', onWindows, () => {
   const clean = text => api.withoutHomePath(text, ['C:\\Users\\Al Bo']);
   for (const [from, to] of [['C:\\Users\\Al Bo\\x.txt', '~\\x.txt'], ['c:/users/al bo', '~'], ['"C:\\\\Users\\\\Al Bo\\\\x"', '"~\\\\x"'], ['file:///C:/Users/Al%20Bo/x', 'file:///~/x'],
-    ['.claude/projects/C--Users-Al-Bo-Documents', '.claude/projects/~-Documents'], ['(C:\\Users\\Al Bo)', '(~)'], ['C:\\Users\\Al Bo.', '~.']]) assert.equal(clean(from), to);
-  for (const other of ['C:\\Users\\Al Bob\\x', 'C:\\Users\\Al Bo.old\\x', 'D:\\Al Bo\\x', 'Al Bo']) assert.equal(clean(other), other);
+    ['.claude/projects/C--Users-Al-Bo-Documents', '.claude/projects/~-Documents'], ['(C:\\Users\\Al Bo)', '(~)'], ['C:\\Users\\Al Bo.', '~.'],
+    ['EPERM: /c/Users/Al Bo/x', 'EPERM: ~/x'], ['/mnt/c/Users/Al Bo', '~'], ['cut at C:\\Users\\Al B', 'cut at ~'], ['{"error":"at C:\\\\Users\\\\A"}', '{"error":"at ~"}'],
+    ['{"a":"{\\"b\\":\\"C:/Users/Al\\"}"}', '{"a":"{\\"b\\":\\"~\\"}"}'], ['file:///C:/Users/Al%2', 'file:///~'], ['projects/C--Users-Al-', 'projects/~'], ['C:\\Users\\Al…', '~…']]) assert.equal(clean(from), to);
+  for (const other of ['C:\\Users\\Al Bob\\x', 'C:\\Users\\Al Bo.old\\x', 'C:\\Users\\Al\\x', 'C:\\Users\\Public', 'C:\\Users\\', 'D:\\Al Bo\\x', 'Al Bo']) assert.equal(clean(other), other);
   assert.equal(api.withoutHomePath('C:\\x', ['C:\\']), 'C:\\x', 'a whole drive names nobody');
+});
+
+test('the short form of the home folder that TEMP has, in the log and in the details of the health check', onWindows, t => {
+  const before = process.env.TEMP; t.after(() => { process.env.TEMP = before; });
+  for (const temp of ['C:\\Users\\FIRSTN~1\\AppData\\Local\\Temp', 'C:\\Users\\FIRSTN~1\\AppData\\Local\\Temp\\2']) {
+    process.env.TEMP = temp;
+    assert.equal(api.withoutHomePath('EPERM: ' + temp + '\\x and C:/Users/FIRSTN~1/y'), 'EPERM: ~' + temp.slice(17) + '\\x and ~/y');
+  }
+  process.env.TEMP = 'D:\\Temp'; assert.equal(api.withoutHomePath('D:\\Temp\\x'), 'D:\\Temp\\x', 'a folder of nobody');
+  assert.deepEqual(api.healthToHandOn([{ id: 'data-writable', ok: false, detail: 'EPERM: ' + home + '\\.ruyi-workbench\\x' }]), [{ id: 'data-writable', ok: false, detail: 'EPERM: ~\\.ruyi-workbench\\x' }]);
 });

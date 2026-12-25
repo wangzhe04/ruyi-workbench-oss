@@ -2124,14 +2124,29 @@ const { UserFolders, VcRuntime, withoutHomePath } = (() => {
     }
     return found;
   }
+  // Where a company forbids the tools of the registry, reg.exe writes nothing. PowerShell asks Windows itself; Base64, because it
+  // too prints in the code page of the console. Windows names no folder that is not there.
+  function askPowerShell() {
+    const command = "[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes([Environment]::GetFolderPath('DesktopDirectory') + '|' + [Environment]::GetFolderPath('MyDocuments')))";
+    return new Promise(resolve => {
+      const child = childProcess.execFile(programToStart('powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command], { windowsHide: true, timeout: 20000 }, (error, stdout) => {
+        const [desktop, documentsDir] = error ? [] : Buffer.from(String(stdout).trim(), 'base64').toString('utf16le').split('|');
+        resolve(Object.fromEntries(Object.entries({ desktop, documents: documentsDir }).filter(([, dir]) => /^(?:[a-z]:[\\/]|\\\\)/i.test(dir || ''))));
+      });
+      child.stdin?.end();
+    });
+  }
   let known = {};
+  // An answer from before is good enough where only the slow way is left.
+  async function find(before = {}, exported = exportShellFolders, slowly = askPowerShell) {
+    const text = await exported(), found = text ? readShellFolders(text) : Object.keys(before).length ? before : await slowly();
+    return Object.keys(found).length ? found : before;
+  }
   // Ruyi with a home folder that is not the one of the signed-in user (a test, a portable copy) keeps to that home folder.
   const ownHome = () => { try { return nodePath.relative(system.userInfo().homedir, system.homedir()) === ''; } catch { return false; } };
   async function ask() {
     if (process.platform !== 'win32' || !ownHome()) return known;
-    const found = readShellFolders(await exportShellFolders());
-    if (Object.keys(found).length) known = found;
-    return known;
+    return (known = await find(known));
   }
   // A folder on a share that is switched off answers after half a minute or never.
   const isFolder = dir => Promise.race([files.promises.stat(dir).then(stat => stat.isDirectory(), () => false), new Promise(resolve => { setTimeout(resolve, 2000, false).unref?.(); })]);
@@ -2164,17 +2179,27 @@ const { UserFolders, VcRuntime, withoutHomePath } = (() => {
   }
 
   // ── a text that can be handed on ──────────────────────────────────────────────────────────────────────────────────
-  // Every way a home folder is written in a log: one or more slashes of either kind (JSON inside JSON), as a file address, and
-  // C--Users-name as Claude Code names its folders. Another user whose name only begins the same is left alone.
+  // Every way a home folder is written in a log: one or more slashes of either kind (JSON inside JSON), as a file address, as Git
+  // Bash and WSL write a drive (/c, /mnt/c), and C--Users-name as Claude Code names its folders. Another user whose name only begins
+  // the same is left alone, except where the text ends inside the name: many entries are cut at 200 characters.
   const homePatterns = new Map();
   function homePattern(home) {
-    const literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), parts = home.split(/[\\/]+/).filter(Boolean);
-    const whole = parts.map(part => [...new Set([part, encodeURIComponent(part), encodeURI(part)])].map(literal).join('|'));
-    const end = '(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])';
-    return new RegExp((/^[\\/]/.test(home) ? '[\\\\/]+' : '') + whole.map(part => `(?:${part})`).join('[\\\\/]+') + end
-      + '|' + literal(home.replace(/[^A-Za-z0-9]/g, '-')) + '(?![A-Za-z0-9])', 'giu');
+    const literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), parts = home.split(/[\\/]+/).filter(Boolean), slash = '[\\\\/]+';
+    const spellings = part => [...new Set([part, encodeURIComponent(part), encodeURI(part)])];
+    const begun = text => [...text].reduceRight((rest, letter) => literal(letter) + (rest && `(?:${rest})?`), '');
+    const whole = parts.map(part => `(?:${spellings(part).map(literal).join('|')})`), name = parts[parts.length - 1];
+    if (/^[a-z]:$/i.test(parts[0])) whole[0] = `(?:${whole[0]}|(?:${slash}(?:mnt|cygdrive))?${slash}${parts[0][0]})`;
+    const above = (/^[\\/]/.test(home) ? slash : '') + whole.slice(0, -1).map(part => part + slash).join('');
+    const dashed = text => text.replace(/[^A-Za-z0-9]/g, '-'), folder = dashed(home), cut = '(?=\\\\*"|…|\\.{3}|$)';
+    return new RegExp([above + whole[whole.length - 1] + '(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])', literal(folder) + '(?![A-Za-z0-9])',
+      above + `(?:${spellings(name).map(begun).join('|')})` + cut, literal(folder.slice(0, -name.length)) + begun(dashed(name)) + cut].join('|'), 'giu');
   }
-  function withoutHomePath(text, homes = [system.homedir()]) {
+  // TEMP often has the home folder in its short form (C:\Users\FIRSTN~1), and so has everything that Ruyi puts there.
+  function homesOfUser() {
+    const inTemp = [system.tmpdir(), process.env.TEMP, process.env.TMP].map(dir => /^(.+?)[\\/]+AppData[\\/]+Local[\\/]+Temp(?:[\\/]|$)/i.exec(dir || '')?.[1]);
+    return [system.homedir(), ...inTemp];
+  }
+  function withoutHomePath(text, homes = homesOfUser()) {
     let out = String(text ?? '');
     for (const home of new Set(homes.map(dir => String(dir || '').replace(/[\\/]+$/, '')))) {
       if (home.split(/[\\/]+/).filter(Boolean).length < 2) continue;   // a whole drive or /root names nobody
@@ -2184,7 +2209,7 @@ const { UserFolders, VcRuntime, withoutHomePath } = (() => {
     return out;
   }
 
-  const UserFolders = { ask, documents, known: () => Object.values(known), readShellFolders };
+  const UserFolders = { ask, documents, find, known: () => Object.values(known), readShellFolders };
   return { UserFolders, VcRuntime: Object.freeze({ FILES: VC_FILES, missing }), withoutHomePath };
 })();
 
@@ -32044,6 +32069,14 @@ function logFileIdentity(file) {
     return [value.dev, value.ino, value.size, value.mtimeNs, value.ctimeNs].join(':');
   } catch { return ''; }
 }
+// Shown, and copied for whoever helps: the home folder, and with it the name of the user, becomes ~ in both. The title of a task and
+// the label of a button are not logged any more; a file that an older Ruyi began on the same day still has them.
+const LOG_FIELDS_NOT_HANDED_ON = new Map([['mission_container_created', 'title'], ['steward_act_dismissed', 'label']]);
+function logLineToHandOn(line) {
+  const row = /"(?:mission_container_created|steward_act_dismissed)"/.test(line) ? safeJsonParse(line, null) : null, field = LOG_FIELDS_NOT_HANDED_ON.get(row?.kind);
+  if (field) delete row[field];
+  return withoutHomePath(field ? JSON.stringify(row) : line);
+}
 async function readLogTailSnapshot(requested, { stable = false } = {}) {
   await flushWorkbenchLogs();
   const wanted = Number.isSafeInteger(requested) ? Math.min(Math.max(requested, 1), LOG_TAIL_MAX_LINES) : LOG_TAIL_DEFAULT_LINES;
@@ -32058,8 +32091,7 @@ async function readLogTailSnapshot(requested, { stable = false } = {}) {
   const { lines, more } = tailLinesFromBuffer(Buffer.from(snapshot.text, 'utf8'), snapshot.droppedHead, wanted);
   const check = async () => { if (snapshot.check) await snapshot.check(); assert(); };
   if (stable) assert();
-  // Shown, and copied for whoever helps: the home folder, and with it the name of the user, becomes ~ in both.
-  return { file: path.basename(file), lines: lines.map(line => withoutHomePath(line)), count: lines.length, requested: wanted, maxLines: LOG_TAIL_MAX_LINES, more, assert, check };
+  return { file: path.basename(file), lines: lines.map(logLineToHandOn), count: lines.length, requested: wanted, maxLines: LOG_TAIL_MAX_LINES, more, assert, check };
 }
 
 // --- Active claude child registry keyed by session id, for stop/restart/interrupt + disconnect kill. ---
@@ -110289,6 +110321,8 @@ function semanticRuntimeLibraryFolder() {
     return path.dirname(path.join(path.resolve(base, lock.runtimeRoot), 'node_modules', library.path));
   } catch { return ''; }
 }
+// The page and `doctor --human` ask people to send the details of a check to whoever helps: without the home folder, like the log.
+function healthToHandOn(health) { return Array.isArray(health) ? health.map(item => ({ ...item, detail: withoutHomePath(item.detail) })) : health; }
 function missingVcRuntime() { return process.platform === 'win32' ? VcRuntime.missing(semanticRuntimeLibraryFolder()) : []; }
 function semanticRuntimeStatusView(config, descriptor, env = process.env, missingRuntime = missingVcRuntime) {
   if ((env && env.RUYI_DISABLE_SEMANTIC === '1') || !config || config.semanticRetrievalV1 === false) return { state: 'off' };
@@ -110676,7 +110710,7 @@ async function handleApi(req, res, pathname) {
           resolved: resolved ? { command: resolved.command, args: resolved.args, cwd: resolved.cwd || '', pythonSource: resolved.pythonSource || '' } : null,
         };
       })(),
-      health,
+      health: healthToHandOn(health),
       manifest,
       // 118c: 一次性启动提示(上次启动失败的人话 / 本次改用了哪个端口)。纯进程内常量,恒定形状,
       // 两个位都可能为 null。前端顶部条消费,详见 START_NOTICE 处的口径说明。
@@ -113006,7 +113040,7 @@ async function doctor(argv) {
   const { health } = await computeHealth(config).catch(() => ({ health: [] }));
   const catalog = doctorLocaleCatalog(String(config.locale || ''));
   console.log('');
-  for (const line of doctorHumanLines(health, catalog)) console.log(line);
+  for (const line of doctorHumanLines(healthToHandOn(health), catalog)) console.log(line);
 }
 
 function parseArgs(argv) {

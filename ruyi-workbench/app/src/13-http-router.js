@@ -72,6 +72,8 @@ function semanticRuntimeLibraryFolder() {
     return path.dirname(path.join(path.resolve(base, lock.runtimeRoot), 'node_modules', library.path));
   } catch { return ''; }
 }
+// The page and `doctor --human` ask people to send the details of a check to whoever helps: without the home folder, like the log.
+function healthToHandOn(health) { return Array.isArray(health) ? health.map(item => ({ ...item, detail: withoutHomePath(item.detail) })) : health; }
 function missingVcRuntime() { return process.platform === 'win32' ? VcRuntime.missing(semanticRuntimeLibraryFolder()) : []; }
 function semanticRuntimeStatusView(config, descriptor, env = process.env, missingRuntime = missingVcRuntime) {
   if ((env && env.RUYI_DISABLE_SEMANTIC === '1') || !config || config.semanticRetrievalV1 === false) return { state: 'off' };
@@ -459,7 +461,7 @@ async function handleApi(req, res, pathname) {
           resolved: resolved ? { command: resolved.command, args: resolved.args, cwd: resolved.cwd || '', pythonSource: resolved.pythonSource || '' } : null,
         };
       })(),
-      health,
+      health: healthToHandOn(health),
       manifest,
       // 118c: 一次性启动提示(上次启动失败的人话 / 本次改用了哪个端口)。纯进程内常量,恒定形状,
       // 两个位都可能为 null。前端顶部条消费,详见 START_NOTICE 处的口径说明。
@@ -2789,7 +2791,7 @@ async function doctor(argv) {
   const { health } = await computeHealth(config).catch(() => ({ health: [] }));
   const catalog = doctorLocaleCatalog(String(config.locale || ''));
   console.log('');
-  for (const line of doctorHumanLines(health, catalog)) console.log(line);
+  for (const line of doctorHumanLines(healthToHandOn(health), catalog)) console.log(line);
 }
 
 function parseArgs(argv) {

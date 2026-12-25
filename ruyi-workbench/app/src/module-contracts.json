@@ -4085,6 +4085,7 @@
         "LIVE_FULL_CHARS",
         "LIVE_TAIL_CHARS",
         "LIVE_TOOLS_MAX",
+        "LOG_FIELDS_NOT_HANDED_ON",
         "LOG_TAIL_DEFAULT_LINES",
         "LOG_TAIL_MAX_BYTES",
         "LOG_TAIL_MAX_LINES",
@@ -4219,6 +4220,7 @@
         "latestLogFile",
         "logEvent",
         "logFileIdentity",
+        "logLineToHandOn",
         "logStream",
         "logToolboxSkip",
         "makeAttachmentRecord",
@@ -23655,6 +23657,7 @@
         "formerBots",
         "getProxyModelsCache",
         "handleApi",
+        "healthToHandOn",
         "helpDocTitle",
         "helpDocsDir",
         "installIntegration",
@@ -24156,6 +24159,13 @@
           "symbol": "VcRuntime",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00d-this-computer.js",
+          "symbol": "withoutHomePath",
+          "kinds": [
+            "call"
           ]
         },
         {
