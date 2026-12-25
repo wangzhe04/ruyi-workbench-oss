@@ -70,8 +70,9 @@ ok(keyOptionalIds.length === 2 && declaredIds.join(',') === keyOptionalIds.join(
 
 /* ═══════════════ ② 118e:免 Key 与人话探测失败的前端接线 ═══════════════ */
 
-ok(/export function presetAllowsEmptyKey\(presetId\)/.test(wizardSrc)
-  && /const allowsEmpty = presetAllowsEmptyKey\(preset\);/.test(wizardSrc),
+const { presetAllowsEmptyKey, validateApiKeyShape } = wizardMod;
+ok([...declaredIds, 'local', 'openai', 'openai-compatible', 'anthropic', ''].every(id => validateApiKeyShape(id, '').ok === presetAllowsEmptyKey(id))
+  && declaredIds.every(presetAllowsEmptyKey) && !presetAllowsEmptyKey('openai') && validateApiKeyShape('openai', '', true).ok,   // 设了请求头的公司服务也可以不用密钥
   '② validateApiKeyShape 认「本预设免 Key」(走同一个纯函数,不各写一份判定)');
 ok(/export function localEndpointDownKey\(presetId, baseUrl = ''\)/.test(wizardSrc)
   && /'onboarding\.wizard\.provider\.localDown\.' \+ id/.test(wizardSrc),
