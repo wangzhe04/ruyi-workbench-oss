@@ -341,6 +341,7 @@ Select **Responses API** and `gpt-6.3-astra` in provider settings. Attach a reco
 - **Text as you speak**: every time you pause, the sentence you just said is transcribed into the composer while the microphone keeps recording; each sentence is finalised when you finish it. **Nothing is sent automatically.**
 - **Sentence-end correction**: each finalised sentence is checked once more with a more accurate pass, and if the result differs it quietly replaces the sentence — only sentences you have not touched. Modes: auto (re-listen if possible, then let an LLM merge the two), re-listen only, LLM text fix only, or off. The LLM only sees that sentence's text and treats it as data ("translate this into English" gets corrected, never executed).
 - **Where recognition comes from**: install `asr-stream` (sherpa-onnx streaming on CPU, with SenseVoice sentence recognition) and `asr-shim` (local Qwen3-ASR that picks the 1.7B or 0.6B model by free GPU memory) from [ruyi-toolbox](https://github.com/wangzhe04/ruyi-toolbox), and Ruyi discovers and wires them up at start-up; or mark a cloud model as speech-capable on its provider card and choose its interface type. Failures say what went wrong and where to fix it.
+- **Read aloud** (3.3): in the workbench view, point at an answer and press "Read aloud"; a Windows voice on this computer reads it, and no text leaves the computer. Voice and speed: Settings → General → General → Read aloud.
 
 ### 8. Skills, memory and Playbooks
 
