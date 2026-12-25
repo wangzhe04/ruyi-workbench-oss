@@ -340,3 +340,12 @@ test('"go on with these notes" holds through the next renaming', async () => {
   fs.rmSync(here, { recursive: true }); rename(other, 'A'); restart(); assert.equal((await api.describeMemoryFolder(here)).hint, 'replaced'); await yes(here, 'keep');
   const moved = rename(here, 'E'); restart(); assert.deepEqual(await ids(moved), ['alt']);
 });
+test('a note that is being saved while the folder separates goes with the folder', async () => {
+  const main = folder('haupt'), side = folder('neben'); await save(main, 'm'); await yes(side, 'join', { project: key(main) });
+  // Between choosing where to write and writing: the save looks at what stands there under this id.
+  let during = true;
+  const restore = api.__eval(`wrap => { const made = memoryBodyStore; memoryBodyStore = (dir, id, more) => wrap(made(dir, id, more), id); return () => { memoryBodyStore = made; }; }`)(
+    (store, id) => (id !== 'eben' ? store : { read: async () => { if (during) { during = false; await yes(main, 'separate', { take: false }); } return store.read(); }, write: text => store.write(text) }));
+  try { await save(main, 'eben'); } finally { restore(); }
+  assert.equal(during, false); restart(); assert.deepEqual([await ids(main), await ids(side)], [['eben'], ['m']]);
+});

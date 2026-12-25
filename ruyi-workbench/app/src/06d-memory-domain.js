@@ -501,7 +501,8 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
   if (Buffer.byteLength(content, 'utf8') > 260 * 1024) return { ok: false, error: '记忆正文超过 256KB 上限(按 UTF-8 字节计,中文约 8 万字)' };   // 260KB=正文上限+frontmatter 余量,与读侧一致
   // 第25波 25.1: 收编 atomicWriteJson(载荷是 markdown 字符串,直接透传;获得 rename 重试 + 失败清 tmp)。
   // A group that a folder has turned away from: what is saved here belongs to those who stayed, also after 3.3 has dropped `folder:`.
-  if (scope === 'project') await withMemoryFolders(() => keepMemoryNoteHere(path.basename(dir), id));
+  // Not if the folder has separated since `dir` was chosen: then the note is its own, and follows it.
+  if (scope === 'project') await withMemoryFolders(() => (memoryProjectKey(cwd) === path.basename(dir) ? keepMemoryNoteHere(path.basename(dir), id) : null));
   memoryLibraryWriteGeneration++; try { await memoryBodyStore(dir, id).write(content); } finally { memoryLibraryWriteGeneration++; }
   if (scope === 'project' && !hadPrev) await forgetMemoryRename(path.basename(dir), id);
   if (typeof MemorySemanticHooks !== 'undefined') MemorySemanticHooks.changed?.(cwd, memoryRetrievalKey({scope,id}));
