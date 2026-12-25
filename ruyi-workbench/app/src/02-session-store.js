@@ -2855,6 +2855,7 @@ function rememberLastUsedEngineRouteInConfig(current, nextRoute) {
   current.lastUsedEngineRoute = clean;
   return true;
 }
+// ifNoneChosen: a choice for one thread. It says something about new threads only while nobody has chosen a model for them.
 async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChosen = false } = {}) {
   try {
     const clean = normalizeSessionEngineRoute(nextRoute);
@@ -2865,8 +2866,13 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChose
     let wrote = false;
     await mutateConfig(async current => {
       if (ifNoneChosen && sessionModelState(current, null) !== 'none') return { abort: 'chosen' };
-      if (!rememberLastUsedEngineRouteInConfig(current, clean)) return { abort: 'unchanged' };
-      wrote = true;
+      wrote = rememberLastUsedEngineRouteInConfig(current, clean);
+      // New threads follow the settings (newThreadEngine 'global'), and the settings name nobody: then the first choice is theirs.
+      if (ifNoneChosen && sessionModelState(current, null) === 'none') {
+        Object.assign(current, clean.engine === 'openai' ? { activeProvider: clean.providerId } : { activeProvider: 'claude-cli', agentCliType: clean.agentCliType, model: clean.model });
+        wrote = true;
+      }
+      if (!wrote) return { abort: 'unchanged' };
     });
     return wrote;
   } catch { return false; }

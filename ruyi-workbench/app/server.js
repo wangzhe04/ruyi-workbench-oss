@@ -16983,6 +16983,7 @@ function rememberLastUsedEngineRouteInConfig(current, nextRoute) {
   current.lastUsedEngineRoute = clean;
   return true;
 }
+// ifNoneChosen: a choice for one thread. It says something about new threads only while nobody has chosen a model for them.
 async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChosen = false } = {}) {
   try {
     const clean = normalizeSessionEngineRoute(nextRoute);
@@ -16993,8 +16994,13 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChose
     let wrote = false;
     await mutateConfig(async current => {
       if (ifNoneChosen && sessionModelState(current, null) !== 'none') return { abort: 'chosen' };
-      if (!rememberLastUsedEngineRouteInConfig(current, clean)) return { abort: 'unchanged' };
-      wrote = true;
+      wrote = rememberLastUsedEngineRouteInConfig(current, clean);
+      // New threads follow the settings (newThreadEngine 'global'), and the settings name nobody: then the first choice is theirs.
+      if (ifNoneChosen && sessionModelState(current, null) === 'none') {
+        Object.assign(current, clean.engine === 'openai' ? { activeProvider: clean.providerId } : { activeProvider: 'claude-cli', agentCliType: clean.agentCliType, model: clean.model });
+        wrote = true;
+      }
+      if (!wrote) return { abort: 'unchanged' };
     });
     return wrote;
   } catch { return false; }
@@ -90884,7 +90890,7 @@ const ActivityRecord = (() => {
   // row: the whole entry in the book of decisions (02); tooLate: allowed, but the right behind it was gone by then; kept: allowed for the
   // whole thread. who: named by the caller where decidedBy says less than is known.
   function decided(row, who) {
-    if (!row || !ENDS[row.status] || decidedIds.has(row.id)) return;
+    if (!row || row.choose || !ENDS[row.status] || decidedIds.has(row.id)) return;   // choose: a card that asks for a model (13bw) is no question that somebody answered
     if (decidedIds.size > 500) decidedIds.clear();
     decidedIds.add(row.id);   // a request that is cleared while it is being answered can be settled twice; the first is what happened
     const person = { user: who || 'you', steward: who || 'steward' }[row.decidedBy] || 'nobody', plan = row.type === 'question' && (row.questions || []).some(one => one?.id === 'kimi_plan');
@@ -121982,6 +121988,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   // 用户在这条消息里亲口说「批了那条」:这就是他的决定,不再请他按一次。上面那几道(付费、外发、看不全的命令……)照旧排在前面。
   // 用户亲手按下管家给的「放行」同样是他的决定 —— 那枚按钮按下去先摆出命令原文(13p stewardReplaceDeadDecideActs)。probe 问的就是「他按了行不行」。
   const questions = type === 'question' && Array.isArray(current.questions) ? current.questions : [];
+  if (current.choose === 'model') return stewardFail('choose_by_option', '这条对话在等用户选一个模型,不是一道能回答的题。请用户在那条对话的输入框上方自己选,不要替他选,也不要替他收掉。', { missionId, interventionId, type });
   if (!refusing && questions.some(q => q?.from)) return stewardFail('choose_by_option', '是它连接的一个服务在问用户,答案只能由用户自己在那扇窗口里填。请用户去那条线程里答,不要替他答。', { missionId, interventionId, type });
   if (type === 'question' && !refusing) args = { ...args, payload: stewardFillQuestionIds(args.payload || {}, questions, interventionId) };
   const answered = type === 'question' && !refusing ? normalizeContractQuestionDecision(args.payload || {}, questions) : null, reply = answered && answered.answer;

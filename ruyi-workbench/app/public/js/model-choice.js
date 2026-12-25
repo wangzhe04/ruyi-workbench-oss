@@ -38,8 +38,14 @@ export function modelStateOf(session, config) {
   if (route) return agentCliRetired(route.agentCliType) ? 'retired' : 'ready';
   return unroutedRoute(config) === null ? 'none' : 'ready';
 }
-// The first choice of all, made in a thread, is the one for new threads too (02 applySessionMetaPatch). The page knows it at once.
-export function noteFirstChoice(config, route) { const first = Boolean(config && route) && unroutedRoute(config) === null; if (first) config.lastUsedEngineRoute = { ...route }; return first; }
+// The first choice of all, made in a thread, is the one for new threads too (02 applySessionMetaPatch). The page knows it at once,
+// and says so (true).
+export function noteFirstChoice(config, route) {
+  if (!config || !route || unroutedRoute(config) !== null) return false;
+  config.lastUsedEngineRoute = { ...route };
+  if (unroutedRoute(config) === null) Object.assign(config, route.engine === 'openai' ? { activeProvider: route.providerId } : { activeProvider: 'claude-cli', agentCliType: route.agentCliType, model: route.model || '' });
+  return true;
+}
 export const retiredNameOf = session => { const type = threadRouteOf(session)?.agentCliType; return agentCliRetired(type) ? agentCliMeta(type).label : ''; };
 
 // host()      where the line stands      session()  the thread beside the box, null for none

@@ -8,7 +8,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-model-choice-')), home 
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data)); for (const dir of [home, data, work]) fs.mkdirSync(dir, { recursive: true });
 const s = require('../lib/server-internals').loadServerInternals(['sessionModelState', 'configForSessionEngineRoute', 'modelChoiceOf', 'sessionEngineRouteFromConfig', 'newSessionEngineRoute',
   'normalizeConfig', 'readConfig', 'writeConfig', 'applyConfigPatch', 'createSession', 'saveSession', 'loadSession', 'applySessionMetaPatch', 'runSessionTurn', 'SessionExecutionHooks', 'readInterventions', 'markInterruptedInterventions',
-  'decideIntervention', 'stewardImplConfigSet', 'runAgentExternalCompact', 'activeChildren']);
+  'decideIntervention', 'stewardImplConfigSet', 'stewardImplDecide', 'runAgentExternalCompact', 'activeChildren']);
 after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 
 const provider = { id: 'svc', label: 'Service', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'one', models: ['one', 'two'] };
@@ -97,12 +97,24 @@ test('choosing settles the card: for the thread, or in the settings for all that
   assert.deepEqual((await s.readConfig()).lastUsedEngineRoute, SERVICE, 'later choices for one thread stay with it');
 });
 
+test('the first choice is the one for new threads, also where new threads follow the settings; the page does the same with its copy', async () => {
+  const page = openPage(), { noteFirstChoice, modelStateOf } = await page.load('model-choice.js');
+  for (const newThreadEngine of ['last', 'global']) for (const route of [SERVICE, CLAUDE]) {
+    await settings({ newThreadEngine }); const copy = await s.readConfig(), id = await thread(KIMI); await choose(id, route); await quiet();
+    const now = await s.readConfig(), pick = c => [s.normalizeConfig(c).config].map(({ activeProvider, agentCliType, lastUsedEngineRoute }) => [activeProvider, agentCliType, lastUsedEngineRoute])[0];
+    assert.equal(noteFirstChoice(copy, route), true); assert.deepEqual(pick(copy), pick(now), newThreadEngine);
+    assert.deepEqual([s.sessionModelState(now, null), modelStateOf(null, copy), noteFirstChoice(copy, KIMI)], ['ready', 'ready', false]);
+    assert.equal((await s.createSession({ title: 'n', cwd: work })).engineRoute.engine, route.engine);
+  }
+});
+
 test('a card outlives a restart, takes no answer, and can be put away', async () => {
   await settings(); const id = await thread(KIMI); await turn(id, 'steward').catch(() => {});
   await s.markInterruptedInterventions(); await s.SessionExecutionHooks.lookAtModelCards(); await quiet();
   assert.deepEqual(await cardsOf(id), [['question', 'pending', 'retired', 'steward']], 'what waits for the person stays');
   const [card] = (await s.readInterventions(id)).filter(iv => iv.choose === 'model'), decide = action => s.decideIntervention({ missionId: id, interventionId: card.id, payload: { action }, contractRequest: false });
   assert.equal((await decide('answer')).status, 409); assert.deepEqual(await cardsOf(id), [['question', 'pending', 'retired', 'steward']]);
+  for (const action of ['answer', 'dismiss']) { const steward = await s.stewardImplDecide({ missionId: id, interventionId: card.id, action, payload: {} }, { userPressed: true }, await s.readConfig()); assert.deepEqual([steward.ok, steward.error], [false, 'choose_by_option'], 'the steward neither answers it nor puts it away'); }
   const away = await decide('dismiss'); assert.deepEqual([away.status, away.body.status], [200, 'cancelled']); assert.deepEqual(await cardsOf(id), [['question', 'cancelled', 'retired', 'steward']]);
   await turn(id, 'scheduler').catch(() => {}); assert.equal((await cardsOf(id)).length, 2, 'the next one that wants to go on asks again');
 });

@@ -481,6 +481,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   // 用户在这条消息里亲口说「批了那条」:这就是他的决定,不再请他按一次。上面那几道(付费、外发、看不全的命令……)照旧排在前面。
   // 用户亲手按下管家给的「放行」同样是他的决定 —— 那枚按钮按下去先摆出命令原文(13p stewardReplaceDeadDecideActs)。probe 问的就是「他按了行不行」。
   const questions = type === 'question' && Array.isArray(current.questions) ? current.questions : [];
+  if (current.choose === 'model') return stewardFail('choose_by_option', '这条对话在等用户选一个模型,不是一道能回答的题。请用户在那条对话的输入框上方自己选,不要替他选,也不要替他收掉。', { missionId, interventionId, type });
   if (!refusing && questions.some(q => q?.from)) return stewardFail('choose_by_option', '是它连接的一个服务在问用户,答案只能由用户自己在那扇窗口里填。请用户去那条线程里答,不要替他答。', { missionId, interventionId, type });
   if (type === 'question' && !refusing) args = { ...args, payload: stewardFillQuestionIds(args.payload || {}, questions, interventionId) };
   const answered = type === 'question' && !refusing ? normalizeContractQuestionDecision(args.payload || {}, questions) : null, reply = answered && answered.answer;

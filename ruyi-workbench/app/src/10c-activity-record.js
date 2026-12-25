@@ -140,7 +140,7 @@ const ActivityRecord = (() => {
   // row: the whole entry in the book of decisions (02); tooLate: allowed, but the right behind it was gone by then; kept: allowed for the
   // whole thread. who: named by the caller where decidedBy says less than is known.
   function decided(row, who) {
-    if (!row || !ENDS[row.status] || decidedIds.has(row.id)) return;
+    if (!row || row.choose || !ENDS[row.status] || decidedIds.has(row.id)) return;   // choose: a card that asks for a model (13bw) is no question that somebody answered
     if (decidedIds.size > 500) decidedIds.clear();
     decidedIds.add(row.id);   // a request that is cleared while it is being answered can be settled twice; the first is what happened
     const person = { user: who || 'you', steward: who || 'steward' }[row.decidedBy] || 'nobody', plan = row.type === 'question' && (row.questions || []).some(one => one?.id === 'kimi_plan');
