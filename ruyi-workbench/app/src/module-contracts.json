@@ -37777,6 +37777,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_BRIEF_CLOSE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "STEWARD_BRIEF_OPEN",
           "kinds": [
             "read"

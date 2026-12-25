@@ -1155,7 +1155,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       try {
         result = await runSessionTurn({
           sessionId,
-          message: route && route.note && task.payload.kind !== 'playbook' ? stewardComposeRelay(task.payload.text, route.note) : task.payload.text,
+          // The mark lets a saved copy tell the steward's note from the task. It is no `origin`: the row counts as before.
+          ...(route && route.note && task.payload.kind !== 'playbook' ? { message: stewardComposeRelay(task.payload.text, route.note), messageMeta: { stewardNote: true } } : { message: task.payload.text }),
           cwd: session.cwd,
           permissionMode: within(authority ? await authority.revalidate() : schedulerPermissionModeFor(task, config, schedTask)),
           ...(authority ? { executionAuthority: authority } : {}),
