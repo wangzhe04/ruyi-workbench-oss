@@ -1,0 +1,132 @@
+'use strict';
+// Scripts for whole turns, drawn from a seed: what the provider answers, and what happens to the thread meanwhile.
+//  - batches(work): random batches of tool calls (size, kind, repeated and missing ids, a loop, an interruption). unit/tool-batch-pairing
+//    judges one version of server.js with them.
+//  - drawTurn(seed, work): one case for ../turn-differential.js, which plays it on two versions. The theme goes round with the seed, so
+//    that `THEMES.length` cases in a row have each theme once; protocol, language, layout and the rest are drawn.
+// Plain data only: the program that plays a script is lib/turn-recorder.js.
+const path = require('node:path');
+
+// A small random generator with a seed (mulberry32).
+function dice(seed) {
+  let a = seed >>> 0;
+  const next = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const upTo = n => Math.floor(next() * n);
+  return { upTo, one: list => list[upTo(list.length)], chance: p => next() < p };
+}
+
+function batches(work) {
+  const KINDS = {
+    read: die => ['file_read', { path: path.join(work, `f${die.upTo(6)}.txt`) }],
+    missing: die => ['file_read', { path: path.join(work, `none${die.upTo(3)}.txt`) }],
+    list: () => ['file_list', { path: work }],
+    again: () => ['file_write', { path: path.join(work, 'same.txt'), content: 'same' }],
+    cut: () => ['file_read', '{"path": "C:/wor'],
+    unknown: () => ['no_such_tool', {}],
+    todo: () => ['todo_write', { items: [{ content: 'a', status: 'pending' }] }],
+    search: () => ['tool_search', { query: 'read a file' }],
+    open: () => ['tool_open', { names: ['file_read'] }],
+    wrapped: die => ['tool_invoke_read', { name: 'file_read', arguments: { path: path.join(work, `f${die.upTo(6)}.txt`) } }],
+    wrappedTodo: () => ['tool_invoke_read', { name: 'todo_write', arguments: { items: [{ content: 'b', status: 'pending' }] } }],
+    handed: () => ['tool_call', { name: 'file_list', arguments: { path: work } }],
+    nothing: () => ['file_write', 'null'],
+  };
+  // One case: one to three batches and then an answer, and what happens after the n-th result.
+  function draw(seed, interrupts) {
+    const die = dice(seed), ids = die.one(['fresh', 'fresh', 'restart', 'twice', 'none']), looping = die.chance(0.35);
+    const batches = Array.from({ length: 1 + die.upTo(3) }, () => Array.from({ length: 1 + die.upTo(looping ? 8 : 6) }, () => looping && die.chance(0.8) ? 'again' : die.one(Object.keys(KINDS))));
+    const calls = batches.flat().length;
+    let made = 0;
+    const frames = batches.map(batch => batch.map((kind, i) => {
+      const [name, args] = KINDS[kind](die); made++;
+      return { index: i, id: ids === 'fresh' ? 'call_' + made : ids === 'restart' ? 'call_' + i : ids === 'twice' ? 'call_' + (i >> 1) : '', name, args: typeof args === 'string' ? args : JSON.stringify(args) };
+    }));
+    // Not every service streams: some answer in one piece, and then repeated ids reach the loop as they are.
+    return { seed, ids, looping, batches, frames, interrupt: die.one(interrupts), at: 1 + die.upTo(calls), finish: die.one(['length', 'tool_calls']), whole: die.chance(0.4) };
+  }
+  return { KINDS, draw };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// One case is { seed, theme, wire, kind, loose, config, provider, session, skills, memory, mission, grant, turns, side, acts, answers, refuseSave }.
+//   turns: [{ message, steps, input }]. A step is what one request gets: { text, thinking, calls: [{ id, name, args }], usage, finish, whole },
+//     { status, json, headers }, { html: true }, or { cut: 'before' | 'after' } for a connection that breaks before or after the first word.
+//     After the last step comes a closing answer.
+//   side: answers for the small requests of the workbench itself (summaries); the last one is repeated.
+//   acts: [{ on, n, do, … }]: at the n-th event of that type (or hook, 'hook:beforeModelCall') do something to the thread.
+//     'hang' is a write to hang.txt, which returns only after the turn.
+//   answers: what the user says to permissions, questions and plans, in turn; the last one is repeated.
+//   loose: helpers in the background run beside the turn. Log rows then have no place between two requests.
+const MAIN = '[main script]', HELPER = name => `[helper ${name}]`;
+const call = (id, name, args) => ({ id, name, args: typeof args === 'string' ? args : JSON.stringify(args) });
+const say = (text, more) => ({ text, ...more });
+const USAGE = { input: 900, output: 40, cached: 300 };
+const overflow = { status: 400, json: { error: { message: "This model's maximum context length is 60000 tokens. However, your messages resulted in 61200 tokens.", type: 'invalid_request_error', code: 'context_length_exceeded' } } };
+const busy = (status, headers) => ({ status, headers, json: { error: { message: 'overloaded, try again', type: 'server_error' } } });
+
+const SUMMARY = `## Goal\n${MAIN} Read the big files and report.\n## Decisions\nNone\n## Open\nThe report\n## Current Status\nDone: the files are read. In progress: the report. Blocked: None. Next step: write it.\n## Files\nbig0.txt, big1.txt, big2.txt`;
+
+const THEMES = {
+  // The random batches, and an interruption somewhere.
+  batch(d, w, seed) {
+    const drawn = batches(w).draw(seed, ['nothing', 'interjection', 'stop', 'late interjection']);
+    return { note: `${drawn.interrupt} after ${drawn.at}`, turns: [{ steps: drawn.frames.map((calls, i) => ({ calls, finish: drawn.finish, whole: drawn.whole, text: i % 2 ? 'I look at it.' : '', usage: USAGE })) }],
+      acts: drawn.interrupt === 'nothing' ? [] : [{ on: 'tool_result', n: drawn.at, do: drawn.interrupt === 'stop' ? 'stop' : 'steer', mode: drawn.interrupt === 'interjection' ? 'interrupt' : 'queue' }] };
+  },
+  // Two addresses; the first one is down for good.
+  'two addresses': (d, w) => ({ provider: { second: true }, turns: [{ steps: [say('I read it.', { calls: [call('c1', 'file_read', { path: path.join(w, 'f1.txt') })], usage: USAGE }), say('Read.', { usage: USAGE })] }], down: '/a/', downStatus: d.one([502, 503]) }),
+  'busy service': d => ({ turns: [{ steps: [busy(429, { 'retry-after': '2' }), busy(503), d.one([busy(429), { cut: 'before' }]), say('Here it is.', { usage: USAGE })] }] }),
+  'broken before the first word': (d, w) => ({ turns: [{ steps: [{ calls: [call('c1', 'file_list', { path: w })], usage: USAGE }, { cut: 'before' }, say('Here it is.')] }] }),
+  'broken after the first word': () => ({ turns: [{ steps: [{ thinking: 'Let me see.', text: 'The answer begins', cut: 'after' }] }] }),
+  'no tools here': () => ({ turns: [{ steps: [{ status: 400, json: { error: { message: 'This model does not support tools.', type: 'invalid_request_error' } } }, say('I answer without tools.', { usage: USAGE })] }, { steps: [] }] }),
+  // Too long at once and after large results; the summary works or fails.
+  'too long': (d, w) => ({ provider: { contextWindow: 60000 }, turns: [{ steps: [{ calls: [0, 1, 2].map(i => call('b' + i, 'file_read', { path: path.join(w, `big${i}.txt`) })), usage: { input: 2000, output: 30 } }, { calls: [call('b3', 'file_read', { path: path.join(w, 'f3.txt') })], usage: { input: 30000, output: 30 } }, { calls: [call('b4', 'file_list', { path: w })], usage: { input: 31000, output: 30 } }, overflow, say('It fits now.', { usage: { input: 9000, output: 12 } })] }, { steps: [say('Still here.', { usage: USAGE })] }],
+    side: [say(SUMMARY)] }),
+  'too long, no summary': (d, w) => ({ provider: { contextWindow: 60000 }, turns: [{ steps: [{ calls: [0, 1, 2].map(i => call('b' + i, 'file_read', { path: path.join(w, `big${i}.txt`) })), usage: { input: 2000, output: 30 } }, { calls: [call('b3', 'file_read', { path: path.join(w, 'f3.txt') })] }, { calls: [call('b4', 'file_list', { path: w })] }, overflow, say('It fits now.')] }], side: [{ status: 400, json: { error: { message: 'no' } } }] }),
+  'compaction by itself': (d, w) => ({ provider: { contextWindow: 24000 }, turns: [{ steps: [0, 1, 2].map(i => ({ calls: [call('b' + i, 'file_read', { path: path.join(w, `big${i}.txt`) })], usage: { input: 9000 + i * 6500, output: 30 } })) }, { steps: [say('Still here.', { usage: USAGE })] }],
+    side: [say(SUMMARY)] }),
+  // Permissions: allowed, refused, changed; the mode changes while the question stands; a rule and a grant.
+  permissions: (d, w) => ({ config: { permissionMode: 'default', toolAllowRules: { file_edit: 'allow' } }, turns: [{ steps: [{ calls: [1, 2, 3].map(i => call('p' + i, 'file_write', { path: path.join(w, `new${i}.txt`), content: 'text ' + i })), usage: USAGE },
+    { calls: [call('p4', 'file_edit', { path: path.join(w, 'new1.txt'), oldText: 'text', newText: 'word' }), call('p5', 'file_write', { path: '../outside.txt', content: 'x' })] }] }], answers: d.one([['allow', 'deny', 'change'], ['change', 'allow', 'deny']]) }),
+  'mode changes': (d, w) => ({ config: { permissionMode: d.one(['default', 'bypass']) }, turns: [{ steps: [{ calls: [1, 2, 3].map(i => call('p' + i, 'file_write', { path: path.join(w, `new${i}.txt`), content: 'text ' + i })) }] }], answers: ['allow'], acts: [{ on: 'tool_result', n: 1, do: 'mode', mode: d.one(['acceptEdits', 'plan', 'bypass']) }] }),
+  'a grant is used up': (d, w) => ({ config: { permissionMode: 'default' }, grant: { tool: 'file_write', uses: 1 }, turns: [{ steps: [{ calls: [1, 2].map(i => call('g' + i, 'file_write', { path: path.join(w, `new${i}.txt`), content: 'text ' + i })) }] }], answers: ['deny'] }),
+  question: d => ({ turns: [{ steps: [{ text: 'One question first.', calls: [call('q1', 'request_user_input', { questions: [{ id: 'colour', header: 'Colour', question: 'Which colour?', options: [{ id: 'r', label: 'Red', description: 'warm' }, { id: 'b', label: 'Blue', description: 'cold' }] }] })] }, { calls: [call('q2', 'request_user_input', { questions: [] })] }] }], answers: [d.upTo(2)] }),
+  plan: (d, w) => ({ config: { permissionMode: 'plan' }, turns: [{ steps: [{ calls: [call('l0', 'file_read', { path: path.join(w, 'f1.txt') })] }, say('PLAN:\n1. Read the file.\n2. Write new2.txt.'), { calls: [call('l2', 'file_write', { path: path.join(w, 'new2.txt'), content: 'planned' })] }] }], answers: [d.one(['approve', 'approve with a note'])] }),
+  'a plan is refused': (d, w) => ({ config: { permissionMode: 'plan' }, turns: [{ steps: [{ calls: [call('l1', 'file_write', { path: path.join(w, 'new1.txt'), content: 'early' })] }, say('PLAN:\n1. Write new2.txt.')] }, { steps: [say('PLAN:\n1. Another way.')] }], answers: ['reject', 'approve'] }),
+  // Helpers: waited for, in the background, and every way to be refused.
+  helpers: (d, w) => ({ turns: [{ steps: [{ calls: [call('h1', 'orchestrate_agents', { nodes: [{ id: 'one', task: HELPER('one') + ' Read f1.txt.', toolTier: 'read' }, { id: 'two', task: HELPER('two') + ' Read f2.txt.', toolTier: 'read', dependsOn: ['one'] }] })] },
+    { calls: [call('h2', 'orchestrate_agents', { nodes: [] }), call('h3', 'orchestrate_agents', { action: 'dance' }), call('h4', 'orchestrate_agents', { action: 'stop', runId: 'run_none' }), call('h5', 'agent_result', { runId: 'run_none', nodeId: 'one' }), call('h6', 'send_to_agent', { action: 'list' }), call('h7', 'send_to_agent', { targetSessionId: 'self', message: 'x' }), call('h8', 'orchestrate_agents', { action: 'retry_node', runId: 'run_none', nodeId: 'one', expectedAttempt: 1 })] },
+    { calls: [call('h9', 'orchestrate_agents', { task: HELPER('three') + ' One more.', toolTier: 'read' })] }] }], config: { subagentMaxPerTurn: 2 } }),
+  'helpers in the background': () => ({ loose: true, turns: [{ steps: [{ calls: [call('h1', 'orchestrate_agents', { background: true, nodes: [{ id: 'one', task: HELPER('one') + ' Read f1.txt.', toolTier: 'read' }] })] }, { calls: [call('h2', 'wait_agents', {})] }] }] }),
+  // What the layers of the prompt come from changes while the turn runs.
+  'a skill is switched off': (d, w) => ({ skills: ['diff-skill'], turns: [{ steps: [{ calls: [call('s1', 'file_read', { path: path.join(w, 'f1.txt') })] }, { calls: [call('s2', 'skill_read', { id: 'diff-skill' })] }] }, { steps: [] }], acts: [{ on: 'hook:beforeModelCall', n: 1 + d.upTo(2), do: 'skills off' }] }),
+  'a memory changes': (d, w) => ({ memory: true, turns: [{ steps: [{ calls: [call('m1', 'file_read', { path: path.join(w, 'f1.txt') })] }, { calls: [call('m2', 'file_list', { path: w })] }] }, { steps: [] }], acts: [{ on: 'tool_result', n: 1, do: d.one(['memory changes', 'memories off']) }] }),
+  // The message of the user is saved first; without that there is no turn. What a later refusal does differs from save to save.
+  'the first save is refused': () => ({ refuseSave: 1, turns: [{ steps: [] }, { steps: [] }] }),
+  'a later save is refused': (d, w, seed) => ({ refuseSave: 2 + Math.floor(seed / THEME_COUNT) % 5, turns: [{ steps: [{ calls: [call('r1', 'file_read', { path: path.join(w, 'f1.txt') })] }, { calls: [call('r2', 'file_list', { path: w })] }] }, { steps: [] }] }),
+  privacy: (d, w) => ({ windowsOnly: true, config: { privacyModeV1: 'basic', credentialEncryptionV1: true }, turns: [{ message: 'Ask kim.lee@example.com about it.', steps: [{ calls: [call('v1', 'file_read', { path: path.join(w, 'secret.txt') })] }, say('I read it.')] }] }),
+  steward: () => ({ kind: 'steward', turns: [{ steps: [{ calls: [call('w1', 'steward_self_status', {}), call('w2', 'steward_missions', {}), call('w3', 'file_list', { path: '.' })], usage: USAGE }, { calls: [call('w4', 'no_such_tool', {})] }, say('All is quiet.', { usage: USAGE })] }, { steps: [] }] }),
+  'a limit is reached': (d, w, seed) => ({ config: Math.floor(seed / THEME_COUNT) % 2 ? { runtimeBudgetGuardV1: true, budgetGuardTurnTokensV1: 1000 } : { openaiMaxToolIterations: 2 }, turns: [{ steps: [1, 2, 3].map(i => ({ calls: [call('n' + i, 'file_read', { path: path.join(w, `f${i}.txt`) })], usage: USAGE })) }] }),
+  // How an answer can end.
+  'cut and empty answers': d => ({ turns: [{ steps: [d.one([say('Half of', { finish: 'length' }), say('', {}), { html: true }, say('', { finish: 'content_filter' })])] }, { steps: [say('', { thinking: 'I say nothing.' })] }] }),
+  'a long search for a tool': (d, w) => ({ turns: [{ steps: [{ calls: [call('t1', 'tool_search', { query: 'zip archive' })] }, { calls: [call('t2', 'tool_load', { tools: ['archive_zip'] })] }, { calls: [call('t3', 'tool_invoke_read', { name: 'file_list', arguments: { path: w } })] },
+    ...Array.from({ length: 13 }, (_, i) => ({ calls: [call('t' + (i + 4), 'file_read', { path: path.join(w, `f${i % 6}.txt`), offset: i + 1 })], usage: USAGE })), { calls: [call('t30', 'list_tools', {})] }] }] }),
+  'a loop': (d, w) => ({ turns: [{ steps: [{ calls: Array.from({ length: 8 }, (_, i) => call('o' + i, 'file_write', { path: path.join(w, 'same.txt'), content: 'same' })) }, { calls: Array.from({ length: 7 }, (_, i) => call('u' + i, 'file_write', { path: path.join(w, 'same.txt'), content: 'same' })) }] }] }),
+  // A tool that hangs, and the user presses Stop.
+  'a hanging tool': (d, w) => ({ turns: [{ steps: [{ calls: [call('k1', 'file_read', { path: path.join(w, 'f1.txt') }), call('k2', 'file_write', { path: path.join(w, 'hang.txt'), content: 'x' }), call('k3', 'file_list', { path: w })] }] }, { steps: [] }], acts: [{ on: 'hang', n: 1, do: 'stop' }] }),
+  'the task list': d => ({ mission: true, turns: [{ steps: [{ calls: [call('y1', 'todo_write', { items: [{ content: 'a', status: 'in_progress' }, { content: 'b', status: 'pending' }] }), call('y2', 'mission_update', { milestones: [{ id: 'm1', title: 'First', status: 'done' }] })] }, { calls: [call('y3', 'todo_write', { items: [{ content: 'a', status: 'completed' }] })] }] }], acts: d.chance(0.5) ? [{ on: 'assistant_delta', n: 1, do: 'steer', mode: 'queue' }] : [] }),
+  'another model and back': (d, w) => ({ turns: [{ steps: [{ thinking: 'Hm.', text: 'First.', calls: [call('x1', 'file_read', { path: path.join(w, 'f1.txt') })], usage: USAGE }] }, { model: 'other-model', steps: [{ calls: [call('x1', 'file_read', { path: path.join(w, 'f2.txt') })] }] }, { model: 'first', steps: [] }] }),
+};
+const THEME_NAMES = Object.keys(THEMES), THEME_COUNT = THEME_NAMES.length;
+const themeOf = seed => THEME_NAMES[(seed - 1) % THEME_COUNT];
+
+function drawTurn(seed, work) {
+  const theme = themeOf(seed), d = dice(seed * 7919), round = Math.floor((seed - 1) / THEME_COUNT);
+  const common = { wire: ['chat', 'responses', 'anthropic'][(seed + round) % 3], locale: d.one(['zh-CN', 'en-US']), tail: d.chance(0.5), full: d.chance(0.3), thread: d.one(['user', 'user', 'steward']), summary: d.chance(0.5) };
+  const drawn = THEMES[theme](d, work, seed);
+  return { seed, theme, wire: common.wire, openedBy: common.thread, kind: 'thread', acts: [], answers: ['allow'], side: [say('no')], session: {}, ...drawn,
+    config: { locale: common.locale, runtimeVolatileTailLayoutV1: common.tail, toolLoadingMode: common.full ? 'full' : 'auto', permissionMode: 'bypass', ...(drawn.config || {}) }, provider: { contextWindow: 200000, ...(drawn.provider || {}) } };
+}
+const aboutTurn = drawn => `case ${drawn.seed} "${drawn.theme}"${drawn.note ? ` (${drawn.note})` : ''}, ${drawn.wire}, ${drawn.kind === 'steward' ? 'the steward' : 'thread opened by the ' + drawn.openedBy}, ${drawn.config.permissionMode}, ${drawn.config.locale}, ${drawn.config.toolLoadingMode} tools, prompt ${drawn.config.runtimeVolatileTailLayoutV1 ? 'at the end' : 'at the start'}`;
+
+module.exports = { dice, batches, MAIN, THEME_NAMES, themeOf, drawTurn, aboutTurn };

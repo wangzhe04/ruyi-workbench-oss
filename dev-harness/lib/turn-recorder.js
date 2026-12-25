@@ -1,0 +1,282 @@
+'use strict';
+// Child process of ../turn-differential.js: plays scripts (turn-scripts.js) on ONE version of server.js and writes down all that can
+// be seen of each turn, one JSON line for each case. One process for each version, because server.js keeps state in the process.
+//   node turn-recorder.js <job.json>      job: { server, root, port, seeds, salt, out, coverage }
+// Clock and random numbers are fixed, so that only the version differs. The clock goes on by one second with each request and not
+// with each question for the time: a changed version may ask more or less often. `salt` changes all ids and keys (never the script):
+// the comparison has to stand that, because a changed version may also draw them in another number.
+// What would come from this computer and at any time is fixed as well: which programs it has, whether the network is there, the key store of
+// Windows (a PowerShell that may take too long), and the note of the engine used last, which is written beside the turn. Nothing beats by itself:
+// signs of life and watchdogs come once an hour, because on a busy computer they would show up here and there. No command-line engine is looked for.
+const fs = require('node:fs'), path = require('node:path'), http = require('node:http'), crypto = require('node:crypto');
+const { drawTurn, dice, MAIN } = require('./turn-scripts');
+const { releaseEnvironment } = require('./release-checks');
+
+const START = Date.UTC(2027, 2, 3, 2, 0, 0);
+const NAMES = ['createSession', 'loadSession', 'runSessionTurn', 'activeChildren', 'turnSettlers', 'turnOutcomePending', 'requestSessionExecutionStop', 'sessionExecutionSnapshot', 'AgentLoopHooks',
+  'ensureStewardSession', 'readConfig', 'saveMemory', 'normalizeGrant', 'autonomyGrants', 'normalizeMission', 'decideIntervention', 'normalizeQuestionAnswer', 'pendingQuestions',
+  'sessionPermissionModeOverrides', 'settlePromptsAfterModeChange', 'activeAgentRuns', 'flushWorkbenchLogs'];
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// ----- one answer of the provider in the three protocols: { type, lines } for a stream, or one JSON body -------------------------
+const usageOf = (wire, u) => !u ? undefined : wire === 'chat' ? { prompt_tokens: u.input, completion_tokens: u.output, ...(u.cached ? { prompt_tokens_details: { cached_tokens: u.cached } } : {}) }
+  : wire === 'responses' ? { input_tokens: u.input, output_tokens: u.output, ...(u.cached ? { input_tokens_details: { cached_tokens: u.cached } } : {}) }
+    : { input_tokens: u.input - (u.cached || 0), cache_read_input_tokens: u.cached || 0, cache_creation_input_tokens: 0, output_tokens: u.output };
+const argsObject = text => { try { return JSON.parse(text); } catch { return {}; } };
+function streamed(wire, r) {
+  const calls = r.calls || [], usage = usageOf(wire, r.usage), rows = [];
+  if (wire === 'chat') {
+    const row = (delta, finish = null) => rows.push({ id: 'x', choices: [{ index: 0, delta, finish_reason: finish }] });
+    if (r.thinking) row({ reasoning_content: r.thinking });
+    if (r.text) row({ role: 'assistant', content: r.text });
+    if (r.cut) return { rows };
+    if (calls.length) row({ tool_calls: calls.map((c, i) => ({ index: c.index ?? i, ...(c.id ? { id: c.id } : {}), type: 'function', function: { name: c.name, arguments: c.args } })) });
+    row({}, r.finish || (calls.length ? 'tool_calls' : 'stop'));
+    if (usage) rows.push({ id: 'x', choices: [], usage });
+    return { rows: [...rows, '[DONE]'] };
+  }
+  if (wire === 'responses') {
+    rows.push({ type: 'response.created', response: { id: 'resp_1', status: 'in_progress' } });
+    if (r.thinking) rows.push({ type: 'response.output_item.added', item: { type: 'reasoning', id: 'rs_1' } }, { type: 'response.reasoning_text.delta', item_id: 'rs_1', delta: r.thinking });
+    if (r.text) rows.push({ type: 'response.output_item.added', item: { type: 'message', id: 'msg_1', role: 'assistant' } }, { type: 'response.output_text.delta', item_id: 'msg_1', delta: r.text });
+    if (r.cut) return { rows };
+    calls.forEach((c, i) => rows.push({ type: 'response.output_item.added', item: { type: 'function_call', id: 'fc_' + i, ...(c.id ? { call_id: c.id } : {}), name: c.name, arguments: '' } }, { type: 'response.function_call_arguments.delta', item_id: 'fc_' + i, delta: c.args }));
+    const incomplete = r.finish === 'length' ? 'max_output_tokens' : r.finish === 'content_filter' ? 'content_filter' : '';
+    rows.push({ type: incomplete ? 'response.incomplete' : 'response.completed', response: { id: 'resp_1', status: incomplete ? 'incomplete' : 'completed', ...(incomplete ? { incomplete_details: { reason: incomplete } } : {}), ...(usage ? { usage } : {}) } });
+    return { rows };
+  }
+  let index = 0;
+  const block = (start, deltas) => { rows.push({ type: 'content_block_start', index, content_block: start }, ...deltas.map(delta => ({ type: 'content_block_delta', index, delta }))); if (!r.cut) rows.push({ type: 'content_block_stop', index }); index++; };
+  rows.push({ type: 'message_start', message: { id: 'msg_x', type: 'message', role: 'assistant', model: 'fake-model', content: [], stop_reason: null, usage: { ...(usage || { input_tokens: 0 }), output_tokens: 0 } } });
+  if (r.thinking) block({ type: 'thinking', thinking: '', signature: '' }, [{ type: 'thinking_delta', thinking: r.thinking }, { type: 'signature_delta', signature: 'SIG' }]);
+  if (r.text) block({ type: 'text', text: '' }, [{ type: 'text_delta', text: r.text }]);
+  if (r.cut) return { rows };
+  for (const c of calls) block({ type: 'tool_use', id: c.id || '', name: c.name, input: {} }, [{ type: 'input_json_delta', partial_json: c.args }]);
+  rows.push({ type: 'message_delta', delta: { stop_reason: r.finish === 'length' ? 'max_tokens' : r.finish === 'content_filter' ? 'refusal' : calls.length ? 'tool_use' : 'end_turn', stop_sequence: null }, ...(usage ? { usage: { output_tokens: r.usage.output } } : {}) }, { type: 'message_stop' });
+  return { rows };
+}
+function inOnePiece(wire, r) {
+  const calls = r.calls || [], usage = usageOf(wire, r.usage);
+  if (wire === 'chat') return { id: 'x', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: r.text || null, ...(calls.length ? { tool_calls: calls.map((c, i) => ({ index: c.index ?? i, ...(c.id ? { id: c.id } : {}), type: 'function', function: { name: c.name, arguments: c.args } })) } : {}) }, finish_reason: r.finish || (calls.length ? 'tool_calls' : 'stop') }], ...(usage ? { usage } : {}) };
+  if (wire === 'responses') return { id: 'resp_1', object: 'response', status: 'completed', output: [...(r.text ? [{ type: 'message', id: 'msg_1', role: 'assistant', content: [{ type: 'output_text', text: r.text }] }] : []), ...calls.map((c, i) => ({ type: 'function_call', id: 'fc_' + i, ...(c.id ? { call_id: c.id } : {}), name: c.name, arguments: c.args }))], ...(usage ? { usage } : {}) };
+  return { id: 'msg_x', type: 'message', role: 'assistant', model: 'fake-model', content: [...(r.text ? [{ type: 'text', text: r.text }] : []), ...calls.map(c => ({ type: 'tool_use', id: c.id || '', name: c.name, input: argsObject(c.args) }))], stop_reason: calls.length ? 'tool_use' : 'end_turn', usage: usage || { input_tokens: 0, output_tokens: 0 } };
+}
+
+// The key store: a cipher with a key that lies here, in place of the one of Windows. Nothing real is ever in it.
+const keyStore = {
+  supported: () => true, helperMayStillRun: () => false,
+  async run(op, value, domain) {
+    const key = crypto.createHash('sha256').update('SYNTHETIC KEY STORE').digest(), how = 'aes-256-gcm';
+    if (op === 'protect') { const nonce = crypto.randomBytes(12), c = crypto.createCipheriv(how, key, nonce); c.setAAD(domain); return Buffer.concat([nonce, c.update(value), c.final(), c.getAuthTag()]); }
+    const c = crypto.createDecipheriv(how, key, value.subarray(0, 12)); c.setAAD(domain); c.setAuthTag(value.subarray(-16)); return Buffer.concat([c.update(value.subarray(12, -16)), c.final()]);
+  },
+};
+
+// ----- the fixed world ------------------------------------------------------------------------------------------------------------
+const clock = { now: START };
+let random = dice(1), chance = dice(1);
+function fixTheWorld() {
+  const Real = Date;
+  global.Date = class Date extends Real { constructor(...a) { if (a.length) super(...a); else super(clock.now); } static now() { return clock.now; } };
+  Math.random = () => chance.upTo(2 ** 30) / 2 ** 30;   // how long a retry waits; no id comes from here
+  const every = global.setInterval;
+  global.setInterval = (work, ms, ...a) => every(work, Math.max(ms, 3600000), ...a);
+  const bytes = n => { const out = Buffer.alloc(n); for (let i = 0; i < n; i++) out[i] = random.upTo(256); return out; }, realBytes = crypto.randomBytes;
+  crypto.randomBytes = (n, done) => done ? realBytes(n, done) : bytes(n);
+  crypto.randomUUID = () => bytes(16).toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+}
+
+async function main(job) {
+  const data = path.join(job.root, 'data'), work = path.join(job.root, 'work');
+  for (const dir of [data, work, path.join(data, 'skills', 'diff-skill')]) fs.mkdirSync(dir, { recursive: true });
+  for (const key of Object.keys(process.env)) if (/^(?:WCW|RUYI|ANTHROPIC|OPENAI)_/i.test(key)) delete process.env[key];
+  Object.assign(process.env, releaseEnvironment(path.join(job.root, 'home'), data), { TZ: 'UTC', LANG: 'en_US.UTF-8' });
+  fs.writeFileSync(path.join(data, 'skills', 'diff-skill', 'SKILL.md'), '---\nname: diff-skill\ndescription: A skill for the comparison of two versions.\n---\n\nCount to three.\n');
+  fixTheWorld();
+  let inspector = null;
+  if (job.coverage) { inspector = new (require('node:inspector').Session)(); inspector.connect(); inspector.post('Profiler.enable'); inspector.post('Profiler.startPreciseCoverage', { callCount: true, detailed: true }); }
+
+  let the = null;                                              // the case that runs
+  const text = value => { try { return JSON.stringify(value === undefined ? null : value, (k, v) => typeof v === 'function' ? undefined : v); } catch (error) { return '"cannot be written: ' + error.message + '"'; } };
+  // One row of the record. `lane`: what happens beside the turn is compared by itself.
+  const note = (kind, value, lane = 'main') => { if (the) the.rows.push({ kind, lane, text: typeof value === 'string' ? value : text(value) }); };
+  const fire = (on, event) => {
+    const n = the.seen[on] = (the.seen[on] || 0) + 1;
+    for (const act of the.drawn.acts) if (act.on === on && act.n === n && the.turn === 0) { note('act', act.do); doing[act.do](act, event); }
+  };
+  const live = () => app.activeChildren.get(the.id);
+  const doing = {
+    stop: () => app.requestSessionExecutionStop(the.id, app.sessionExecutionSnapshot(the.id), 'stopped'),
+    steer: act => live()?.steerQueue.push({ text: 'One more thing: ' + act.mode + '.', mode: act.mode }),
+    mode: act => { app.sessionPermissionModeOverrides.set(the.id, act.mode); app.settlePromptsAfterModeChange(the.id); },
+    'skills off': () => { const reg = live(); if (reg) reg.session.skills = []; },
+    'memories off': () => { const reg = live(); if (reg) Object.assign(reg.session, { memoriesExplicit: true, memories: [] }); },
+    'memory changes': () => fs.appendFileSync(the.memory.file, '\nIt changed.\n'),
+  };
+
+  // ----- the provider -----
+  const fake = http.createServer((req, res) => {
+    let raw = '';
+    req.setEncoding('utf8'); req.on('data', part => { raw += part; });
+    req.on('end', async () => {
+      const wire = the?.drawn.wire;
+      const json = (status, body, headers) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(body)); };
+      if (req.method !== 'POST' || !the) return json(200, { object: 'list', data: [{ id: 'fake-model', object: 'model' }] });
+      if (!the.drawn.loose) clock.now += 1000;   // with helpers in the background nobody knows whose request comes first
+      const { date, connection, 'keep-alive': alive, ...headers } = req.headers, streams = argsObject(raw).stream === true;
+      const helper = /\[helper (\w+)\]/.exec(raw)?.[1], lane = !streams ? 'side' : raw.includes(MAIN) || !helper ? 'main' : 'helper ' + helper;
+      note('request', { method: req.method, url: req.url, headers }, lane); note('body', raw, lane);
+      let reply;
+      if (lane === 'side') reply = { ...(the.drawn.side[Math.min(the.side++, the.drawn.side.length - 1)]), whole: true };
+      else if (lane !== 'main') reply = (the.helpers[helper] = (the.helpers[helper] || 0) + 1) === 1 ? { calls: [{ id: 'r1', name: 'file_read', args: JSON.stringify({ path: path.join(the.at, 'f1.txt') }) }] } : { text: 'Helper ' + helper + ' is done.', usage: { input: 50, output: 5 } };
+      else if (the.drawn.down && req.url.includes(the.drawn.down)) reply = { status: the.drawn.downStatus, json: { error: { message: 'down' } } };
+      else reply = the.steps.shift() || { text: 'Done. Here is the short answer to the question.', usage: { input: 1000, output: 11 } };
+      if (reply.status) return json(reply.status, reply.json, reply.headers);
+      if (reply.html) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<html><body>Sign in</body></html>'); }
+      if (reply.cut === 'before') return req.socket.destroy();
+      if (reply.whole) return json(200, inOnePiece(wire, reply));
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+      const before = the.seen.assistant_delta || 0;
+      for (const row of streamed(wire, reply).rows) res.write((wire === 'anthropic' ? 'event: ' + row.type + '\n' : '') + 'data: ' + (typeof row === 'string' ? row : JSON.stringify(row)) + '\n\n');
+      if (reply.cut !== 'after') return res.end();
+      for (let i = 0; i < 400 && (the?.seen.assistant_delta || 0) === before; i++) await sleep(5);   // the word has to arrive before the line breaks
+      req.socket.destroy();
+    });
+  });
+  await new Promise((resolve, reject) => { fake.once('error', reject); fake.listen(job.port, '127.0.0.1', resolve); });
+
+  // ----- the version, and the places where one can look -----
+  const configFile = path.join(data, 'config.json');
+  const base = { defaultWorkspace: work, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, autoImportMcpServers: false, importAgentInstructions: false, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [], killPortOnStart: false,
+    stewardEnabledV1: true, schedulerEnabledV1: false, agentAutoWake: false, missionAutoContinue: false, memoryAutoProposeEnabled: false, semanticRetrievalV1: false, privacyModeV1: 'off', credentialEncryptionV1: false, engineMode: 'legacy', stewardGlobalMaxTurnsPerHour: 2000 };
+  fs.writeFileSync(configFile, JSON.stringify(base));
+  const source = fs.readFileSync(job.server, 'utf8');
+  // Reads that run at the same time seal their references in any order. So the nonce comes from the text and not from the row of random numbers:
+  // the length of a sealed text counts in the estimates, letter by letter.
+  const fixed = [['protector: LocalSecretCrypto,', 'protector: globalThis.__turnKeyStore,'],
+    ["const nonce = cryptoApi.randomBytes(12), cipher = cryptoApi.createCipheriv('aes-256-gcm', key, nonce);", "const nonce = globalThis.__turnNonce(aad, privacyText), cipher = cryptoApi.createCipheriv('aes-256-gcm', key, nonce);"]];
+  for (const [find] of fixed) if (!source.includes(find)) throw new Error('this place has moved, follow it: ' + find);
+  global.__turnKeyStore = keyStore;
+  global.__turnNonce = (aad, said) => crypto.createHash('sha256').update(job.salt + ' ').update(aad).update(said).digest().subarray(0, 12);
+  const app = require('./server-internals').loadServerInternals(NAMES, { withEval: true, transform: () => fixed.reduce((now, [find, put]) => now.replaceAll(find, put), source) });
+  global.__turnRecorder = {
+    log: record => note('log', record, 'log'),
+    usage: entry => note('usage', entry),
+    wait: ms => note('wait', { ms }), lastRoute: route => note('engine used last', route),
+    // The whole conversation at the moment of the save. A row that this place already had is not written again.
+    save(session, options) {
+      if (!the) return;
+      const { executionOwner, ...how } = options || {}, { messages, providerHistory, ...head } = session, changed = {};
+      for (const [name, list] of Object.entries({ messages, providerHistory })) {
+        const old = the.saved[session.id + name] || [], rows = (Array.isArray(list) ? list : []).map(text);
+        the.saved[session.id + name] = rows; changed[name] = { length: rows.length, rows: Object.fromEntries(rows.map((row, i) => [i, row]).filter(([i, row]) => old[i] !== row).map(([i, row]) => [i, JSON.parse(row)])) };
+      }
+      const refuse = session.id === the.id && the.turn === 0 && ++the.saves === the.drawn.refuseSave;
+      note('save', { how, refused: refuse || undefined, head, ...changed });
+      if (refuse) throw Object.assign(new Error('EBUSY: the script refuses this save'), { code: 'EBUSY' });
+    },
+    // From the last look at skills and memories to the finished request there must be no await: in one breath.
+    looked() { if (!the) return; const breath = the.breath = { open: true }; queueMicrotask(() => { breath.open = false; }); },
+    built(body) { if (the && the.drawn.kind !== 'steward' && text(body).includes(MAIN)) note('built', { inOneBreath: the.breath?.open === true }); },
+    async hang(args) { if (!the || !String(args?.path || '').endsWith('hang.txt')) return; fire('hang'); await the.over; },
+  };
+  const wrap = (name, before, isAsync = false) => app.__eval(`{ const real = ${name}; ${name} = ${isAsync ? 'async ' : ''}function (...a) { ${before}; return real.apply(this, a); }; }`);
+  wrap('logEvent', '__turnRecorder.log(a[0])');
+  wrap('appendUsageLedger', '__turnRecorder.usage(a[0])');
+  wrap('saveSession', '__turnRecorder.save(a[0], a[1])', true);
+  wrap('memorySelectionSignature', '__turnRecorder.looked()');
+  wrap('applyProviderReasoningEffort', '__turnRecorder.built(a[0])');
+  wrap('toolCall', 'await __turnRecorder.hang(a[1])', true);
+  app.__eval('{ const real = abortableDelay; abortableDelay = (ms, signal) => { __turnRecorder.wait(ms); return real(1, signal); }; }');   // how long it would wait, without the waiting
+  app.__eval(`{ const desktop = { present: false, toolCount: 0, optional: { ocr: false, uia: false, cv2: false, playwright: false } }, here = { binaries: { git: true, rg: false, rgSource: null, rgShell: '' }, gitCli: true };
+    const fixed = config => { const { provisional, ...caps } = provisionalCapabilities(config, { network: true, desktop }, here); return caps; };
+    getCapabilities = async config => fixed(config || await readConfig()); capabilitiesForTurn = async config => fixed(config); capabilitiesForSessionTurn = async (id, config) => fixed(config);
+    detectClaudePath = () => ''; detectKimiPath = () => '';
+    rememberLastUsedEngineRoute = async route => { __turnRecorder.lastRoute(route); }; }`);
+  const hooks = {};
+  for (const phase of ['onTurnStart', 'beforeModelCall', 'preToolCall', 'postToolCall', 'onTurnEnd', 'onError']) hooks[phase] = ctx => {
+    if (!the) return;
+    note('hook', { phase, historyRows: live()?.session.providerHistory.length, ctx }); if (ctx.sessionId === the.id) fire('hook:' + phase);
+  };
+  app.AgentLoopHooks.registerAgentLoopHook({ id: 'turn-recorder', timeoutMs: 2000, ...hooks });
+
+  // What the user answers. The question has to be in its register first, so not in the event itself.
+  async function answer(kind, event, onEvent) {
+    const list = the.drawn.answers, said = list[Math.min(the.asked++, list.length - 1)], id = event.requestId || event.planId || event.questionId;
+    let payload;
+    if (kind === 'permission') payload = said === 'deny' ? { action: 'deny', message: 'not this one' } : { action: 'allow', ...(said === 'change' ? { updatedInput: { ...event.input, content: 'changed by the user' } } : {}) };
+    else if (kind === 'plan') payload = { action: said === 'reject' ? 'reject' : 'approve', feedback: said === 'approve' ? '' : 'Mind the first step.' };
+    else { const q = event.questions[0], option = q.options[typeof said === 'number' ? said : 0]; payload = { action: 'answer', normalizedAnswer: app.normalizeQuestionAnswer({ answers: [{ questionId: q.id, selectedOptionIds: [option.id] }] }, event.questions) }; }
+    const done = await app.decideIntervention({ missionId: the.id, interventionId: id, payload, source: 'legacy_' + kind, contractRequest: false });
+    note('answered', { kind, said, status: done?.status }, 'answers');
+  }
+  const asks = { permission_request: 'permission', plan: 'plan', ask_user: 'question' };
+  const beside = event => /^(?:agent|subagent|workflow)/.test(event.type) || event.subagentId || event.runId;
+
+  const tree = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? tree(path.join(dir, e.name)) : [path.join(dir, e.name)]);
+  const out = fs.openSync(job.out, 'w');
+  for (const seed of job.seeds) {
+    const at = path.join(work, 's' + String(seed).padStart(5, '0')); fs.mkdirSync(at);
+    for (let i = 0; i < 6; i++) fs.writeFileSync(path.join(at, `f${i}.txt`), `content ${i}\nsecond line of ${i}\n`);
+    for (let i = 0; i < 3; i++) fs.writeFileSync(path.join(at, `big${i}.txt`), Array.from({ length: 700 }, (_, n) => `file ${i}, line ${n}: the quick brown fox jumps over the lazy dog`).join('\n'));
+    fs.writeFileSync(path.join(at, 'secret.txt'), 'Write to kim.lee@example.com\n');
+    for (const file of tree(at)) fs.utimesSync(file, START / 1000 - 3600, START / 1000 - 3600);
+    const drawn = drawTurn(seed, at);
+    clock.now = START + seed * 3600000; random = dice(seed * 31 + job.salt * 1e6); chance = dice(seed);
+    if (drawn.windowsOnly && process.platform !== 'win32') { fs.writeSync(out, JSON.stringify({ seed, rows: [] }) + '\n'); continue; }
+    const suffix = drawn.wire === 'anthropic' ? '' : '/v1', url = where => `http://127.0.0.1:${job.port}/s${seed}/${where}${suffix}`;
+    const model = drawn.wire === 'anthropic' ? 'claude-sonnet-4-6' : 'fake-model';   // a Claude model gets the prompt in layers for its cache
+    const provider = { id: 'fake' + seed, label: 'Fake', type: 'openai-compat', apiStyle: drawn.wire, baseUrl: url('a'), ...(drawn.provider.second ? { extraBaseUrls: [url('b')] } : {}), apiKey: 'NOT-A-REAL-KEY', model, models: [model], enabled: true, pricing: { inputPerM: 1, outputPerM: 2, currency: 'USD' }, ...drawn.provider };
+    delete provider.second;
+    const config = { ...base, defaultWorkspace: at, ...drawn.config, providers: [provider], activeProvider: provider.id, stewardProviderId: provider.id, stewardModel: model };
+    fs.writeFileSync(configFile, JSON.stringify(config));
+    the = { drawn, at, rows: [], seen: {}, saved: {}, helpers: {}, steps: [], side: 0, asked: 0, saves: -1e9, turn: -1, id: '' };
+    let release; the.over = new Promise(resolve => { release = resolve; });
+    try {
+      let session;
+      if (drawn.kind === 'steward') { const ready = await app.ensureStewardSession(await app.readConfig()); if (!ready.ok) throw new Error('no steward: ' + text(ready)); session = ready.session; }
+      else session = await app.createSession({ cwd: at, title: 'Case', engineRoute: { engine: 'openai', providerId: provider.id, model } });
+      the.id = session.id;
+      if (drawn.memory) { the.memory = (await app.saveMemory({ name: 'Colours', description: 'colours of the files', body: 'The files are blue.', scope: 'project', core: true, coreSummary: 'Files are blue.' }, at)).memory; }
+      if (drawn.skills || drawn.mission || drawn.openedBy === 'steward' && drawn.kind !== 'steward') {
+        const fresh = await app.loadSession(session.id);
+        if (drawn.skills) fresh.skills = drawn.skills.map(id => ({ id, source: 'user' }));
+        if (drawn.openedBy === 'steward' && drawn.kind !== 'steward') fresh.createdBy = 'steward';
+        if (drawn.mission) { fresh.kind = 'mission'; fresh.mission = app.normalizeMission({ goal: 'Read the files', milestones: [{ id: 'm1', title: 'First' }, { id: 'm2', title: 'Second' }] }, null); }
+        await app.__eval('saveSession')(fresh);
+      }
+      if (drawn.grant) { const made = app.normalizeGrant({ tool: drawn.grant.tool, maxUses: drawn.grant.uses, scope: 'session' }, await app.loadSession(session.id), config, Date.now()); if (!made.ok) throw new Error('no grant: ' + made.error); app.autonomyGrants.set(session.id, [made.grant]); }
+      the.saves = 0;
+      for (const [n, turn] of drawn.turns.entries()) {
+        the.turn = n; the.steps = turn.steps.slice(); the.seen = {};
+        note('turn', { n });
+        const chosen = turn.model === 'first' ? model : turn.model;
+        if (chosen) fs.writeFileSync(configFile, JSON.stringify({ ...config, providers: [{ ...provider, model: chosen }] }));
+        const onEvent = event => {
+          note('event', event, beside(event) ? 'agents' : 'main'); fire(event.type, event);
+          if (asks[event.type]) setImmediate(() => answer(asks[event.type], event).catch(error => note('answered', { failed: error.message }, 'answers')));
+        };
+        const input = { sessionId: session.id, cwd: drawn.kind === 'steward' ? undefined : at, source: drawn.kind === 'steward' ? 'steward' : drawn.openedBy === 'steward' ? 'steward' : 'http', ...(chosen ? { engineRoute: { engine: 'openai', providerId: provider.id, model: chosen } } : {}), message: MAIN + ' ' + (turn.message || (n ? 'And now?' : 'Look at the files and create a short report.')), onEvent };
+        let timer; const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('the turn did not end within five minutes')), 300000); });
+        await Promise.race([app.runSessionTurn(input), late]).then(result => note('result', result), error => note('result', { threw: error.message, code: error.code })).finally(() => clearTimeout(timer));
+        for (let i = 0; i < 1000 && (app.turnOutcomePending.has(session.id) || app.turnSettlers.has(session.id) || [...app.activeAgentRuns.values()].some(r => r.run.sessionId === session.id)); i++) await sleep(5);
+        await sleep(20);
+      }
+      release(); await sleep(5);
+      const disk = await app.loadSession(session.id);
+      note('on disk', disk);
+      note('files', Object.fromEntries(tree(at).filter(f => !/[\\/]big\d/.test(f)).map(f => [path.relative(at, f), fs.readFileSync(f, 'utf8')])));
+    } catch (error) { note('broken', { message: error.message, stack: String(error.stack).split('\n').slice(0, 4) }); }
+    release();
+    const rows = the.rows; the = null;
+    fs.writeSync(out, JSON.stringify({ seed, loose: drawn.loose === true, rows }) + '\n');
+  }
+  fs.closeSync(out);
+  if (inspector) inspector.post('Profiler.takePreciseCoverage', (error, taken) => {
+    const file = taken?.result.find(r => /[\\/]app[\\/]server\.js$/.test(r.url));
+    fs.writeFileSync(job.coverage, JSON.stringify(file?.functions || []));
+  });
+  await app.flushWorkbenchLogs().catch(() => {});
+  fake.closeAllConnections(); fake.close();
+}
+main(JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))).then(() => process.exit(0), error => { console.error(error); process.exit(1); });
