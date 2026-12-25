@@ -21777,6 +21777,26 @@ function createSessionFullTextSource() {
   return Object.freeze({epoch:async id=>(await select(id))?.epoch||null,scan,sequence:sessionFullTextSequence,inspect});
 }
 
+// 03a-attachment-text.js - 附件记录里带着的文字:只带开头一段时断在哪里、全长是多少。不认识别的模块。
+// 附件的文字只带开头一段:断在行尾,没有行尾就别断在一个数中间 —— item1014,1014014 断成 item1014,101 就是另一个数。
+function attachmentHead(text, most) {
+  if (text.length <= most) return text;
+  const line = text.lastIndexOf('\n', most - 1);
+  return line > most / 2 ? text.slice(0, line + 1) : text.slice(0, most).replace(/[\ud800-\udbff]$|[\d.,]{1,40}$/, '');
+}
+// 附件记录里的文字(开头一段)和它的全长,从页面交回来的记录里取:只收认得的字段。
+function attachmentWords(item, most) {
+  const out = {};
+  for (const [field, total] of [['textPreview', 'textChars'], ['transcript', 'transcriptChars'], ['ocrText', 'ocrChars']]) {
+    if (typeof item[field] !== 'string') continue;
+    out[field] = attachmentHead(item[field], most);
+    const whole = Math.max(item[field].length, Number.isSafeInteger(item[total]) ? item[total] : 0);
+    if (whole > out[field].length) out[total] = whole;
+  }
+  if (!out.transcript && typeof item.transcribeError === 'string') out.transcribeError = item.transcribeError.slice(0, 60);
+  return out;
+}
+
 // ===================================================================================================
 // v1.2-B (本切片灵魂): 机制性防漏 —— 把「新增桥接写族工具时逐个补 BRIDGED_WRITE_PATH_ARGS」从人肉纪律
 // 升级成【离线回归可断言】的机制。前科:ACC v1.6 四个 Office 写族上线时漏进快照表,用户真机撞出「PPT/Excel
@@ -23819,7 +23839,9 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
   // textPreview 与音频转写文本先全量尖括号中和(<>→[],同 playbook 索引那道更严的模具)再进围栏,
   // 否则内容里的 </preview>/</attachment> 会破栏注入。name/path 行不需要:safeName 已按
   // sanitizeFsSegmentName 消掉尖括号,path 是服务端 uploads 目录,两者都不含可伪造围栏的字符。
-  const fence = t => String(t).replace(/[<>]/g, ch => (ch === '<' ? '[' : ']'));
+  // 小于号后面跟着数字的留着:「p < 0.05」改成「p [ 0.05」就看不懂了,而标签名不会以数字开头。
+  const fence = t => String(t).replace(/[<>](?!=?\s*[-+]?\.?\d)/g, ch => (ch === '<' ? '[' : ']'));
+  const cut = (shown, total, rest) => { if (Number.isSafeInteger(total) && total > shown.length) lines.push(`  (only the ${rest ? 'beginning' : 'first'}${rest ? ':' : ''} ${shown.length} of ${total} characters${rest || ' are here; what comes after them is not known'})`); };
   const lines = [
     '',
     '<attached_files>',
@@ -23839,19 +23861,22 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
       lines.push(whole ? '  <preview whole-file="true">' : '  <preview>');
       lines.push(fence(file.textPreview));
       lines.push('  </preview>');
+      cut(text, file.textChars, '; read the file for the rest');
     }
     // 音频附件转写文本:26 号文 §3 指定围栏形状 <attachment kind="audio-transcript" untrusted>。
     if (file.transcript) {
       lines.push('  <attachment kind="audio-transcript" untrusted>');
       lines.push(fence(file.transcript));
       lines.push('  </attachment>');
-    }
+      cut(file.transcript, file.transcriptChars);
+    } else if (/^[a-z][a-z0-9_.]{0,60}$/.test(String(file.transcribeError || ''))) lines.push(`  (this recording could not be written down (${file.transcribeError}); what is said in it is not known here)`);
     // v1.9 图片 OCR 文本兜底:图片没随消息发像素时(端点不收图/图超限),OCR 文本走同款围栏＋中和,
     // 纯文本模型也能拿到图里的文字。只有 OCR 真跑过的才落 record.ocrText(13b maybeOcrImageAttachment)。
     if (file.ocrText) {
       lines.push('  <attachment kind="image-ocr" untrusted>');
       lines.push(fence(file.ocrText));
       lines.push('  </attachment>');
+      cut(file.ocrText, file.ocrChars);
     }
   }
   if (names && attachments.length > 20) lines.push(`- (+${attachments.length - 20})`);
@@ -27490,11 +27515,13 @@ async function makeAttachmentRecord(input) {
   try { await fsp.writeFile(target, buffer); }
   catch (error) { await fsp.rm(targetDir, { recursive: true, force: true }).catch(() => {}); throw error; }   // 不留空的 uploads/<id>/
 
-  let textPreview = '';
+  let textPreview = '', textChars = 0;   // textChars:只带了开头时,全文有多少字
   // v1.9:svg 是文本(矢量图源码)进 textPreview;像素图(png/jpg/…)不进,打 kind:'image' 走图片预处理。
   const textLike = /\.(txt|md|json|js|ts|tsx|jsx|py|ps1|bat|cmd|csv|xml|svg|html|css|yaml|yml|ini|log)$/i.test(safeName);
   if (textLike && buffer.length <= 256 * 1024) {
-    textPreview = decodeTextFileBytes(buffer, true).slice(0, 12000);   // 走查 W1·F4:GBK / UTF-16(带 BOM)按内容判编码,不再一律当 UTF-8
+    const whole = decodeTextFileBytes(buffer, true);
+    textPreview = attachmentHead(whole, 12000);
+    if (whole.length > textPreview.length) textChars = whole.length;   // 走查 W1·F4:GBK / UTF-16(带 BOM)按内容判编码,不再一律当 UTF-8
   }
   // 127-114c②(26 号文 §3):音频附件打 kind:'audio'(扩展名白名单)——上传路由凭它触发尽力转写;
   // 非音频不落此字段(与 hiddenModels/caps「空不落字段」同模具,存量记录形状零漂移)。
@@ -27510,6 +27537,7 @@ async function makeAttachmentRecord(input) {
     size: buffer.length,
     createdAt: nowIso(),
     textPreview,
+    ...(textChars ? { textChars } : {}),
     ...(audioLike ? { kind: 'audio' } : {}),
     ...(imageLike ? { kind: 'image' } : {}),
   };
@@ -90083,6 +90111,7 @@ async function walkFiles(root, opts = {}) {
   // (file_read 读同一个链接是 not-allowed)。只对链接条目多做一次 realpath,普通文件不受影响。
   const baseReal = await privacyLocalIo(base, false, () => realpathForContainment(base));
   let skippedLinks = 0;
+  const unreadable = [];   // 打不开的文件夹:里面有什么没人知道,不能当成空的
   const depthExamples = [];   // 到 maxDepth 不再下钻、且里面非空的目录(最多 5 个例子)
   let depthProbes = 0;
   let hitCap = false;  // 审计 P2 对抗修正:用 hitCap 标志而非 out.length>=maxFiles 事后判断,避免"正好 maxFiles 个文件"误判 truncated
@@ -90122,7 +90151,7 @@ async function walkFiles(root, opts = {}) {
     while (hasDir() && !stopped && !patternTimedOut) {
       if (Date.now() > walkUntil) { capped('time'); break; }
       const { dir, relDir, depth, hiddenOk } = nextDir();
-      const entries = await privacyLocalIo(dir, false, () => fsp.readdir(dir, { withFileTypes: true })).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return []; });
+      const entries = await privacyLocalIo(dir, false, () => fsp.readdir(dir, { withFileTypes: true })).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; const reason = notReadReason(error); if (reason) unreadable.push({ path: dir, relativePath: relDir || '.', reason }); return []; });
       // 排序:各平台 readdir 顺序不同(Linux 不定序、NTFS 字典序),截断时「取到哪些」必须可复现。
       entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
       const dotnetDir = ignore.dotnet && entries.some(e => !e.isDirectory() && DOTNET_PROJECT_RE.test(e.name));
@@ -90194,13 +90223,24 @@ async function walkFiles(root, opts = {}) {
   out.visited = visited;
   if (pruned.size) out.prunedDirs = [...pruned];
   if (skippedLinks) out.skippedLinks = skippedLinks;
+  if (unreadable.length) out.unreadable = unreadable;
   if (depthExamples.length) { out.depthLimited = true; out.depthCutDirs = depthExamples; out.maxDepthUsed = maxDepth; }
   return out;
 }
+// 打不开的文件和文件夹:系统的错误码 → 给模型看的理由。刚被删掉的不算。
+const NOT_READ_REASONS = Object.freeze({ EBUSY: 'in_use', 32: 'in_use', 33: 'in_use', EACCES: 'no_access', EPERM: 'no_access', 1: 'no_access', 5: 'no_access', 13: 'no_access', ENOENT: '', 2: '', 3: '' });
+function notReadReason(error) { const code = error && typeof error === 'object' ? error.code : error; return Object.hasOwn(NOT_READ_REASONS, String(code)) ? NOT_READ_REASONS[code] : 'not_reachable'; }
 // 深度截断的提示语(file_list / glob / project_snapshot 共用):截了就说,并说怎么放开。
 function walkDepthHint(files, tool) {
   const eg = (files.depthCutDirs || []).slice(0, 3).join(', ');
   return `${tool}: directories at depth ${files.maxDepthUsed} were not entered (e.g. ${eg}); results below that depth are missing - pass a larger maxDepth to include them`;
+}
+
+// 走不到的深处、打不开的文件夹和文件:搜索的结果里写出来。
+function walkGaps(out, files, tool, unread = []) {
+  if (files.depthLimited) { out.depthLimited = true; out.depthCutDirs = files.depthCutDirs; out.depthHint = walkDepthHint(files, tool); }
+  const gaps = [...(files.unreadable || []), ...unread];
+  if (gaps.length) { out.filesNotRead = gaps.slice(0, 20).map(row => ({ relativePath: row.relativePath, reason: row.reason })); out.filesNotReadCount = gaps.length; }
 }
 
 // F12:file_list / glob / project_snapshot 的信封。每条只带相对路径(root 在顶层只出现一次,模型自己拼);
@@ -90489,7 +90529,7 @@ const REGEX_SCAN_WORKER_SRC = `
       // onlyNonUtf8:rg 引擎的补扫 —— UTF-8 文件 rg 已经搜过了,这里只重搜 rg 看不懂的(GBK / UTF-16);lossy 的 rg 本来就按 U+FFFD 给过命中,不重复。
       if (onlyNonUtf8 && (!nonUtf8 || dec.lossy)) continue;
       raw = dec.text;
-    } catch { continue; }
+    } catch (e) { parentPort.postMessage({ type: 'unread', path: file.path, relativePath: file.relativePath, code: String((e && e.code) || '') }); continue; }
     if (wholeFile) {
       re.lastIndex = 0;
       if (re.test(raw.slice(0, wholeFileChars))) { parentPort.postMessage({ type: 'match', rec: { path: file.path, relativePath: file.relativePath, line: 1 } }); count += 1; }
@@ -90540,14 +90580,14 @@ async function regexScanFilesBounded(files, pattern, flags, opts = {}) {
   return new Promise(resolve => {
     const results = [];
     const encs = [];   // 非 UTF-8 文件的编码上报 [{path, relativePath, enc}]
-    const sources = new Map();
+    const sources = new Map(), unread = [];   // unread:打不开的文件(别的程序占着、没有权限)
     let settled = false, worker = null, timer = null;
     const finish = extra => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
       if (worker) { try { worker.terminate(); } catch { /* already gone */ } }
-      resolve({ results, encs, sources, timedOut: false, error: '', ...extra });
+      resolve({ results, encs, sources, unread, timedOut: false, error: '', ...extra });
     };
     try {
       const { Worker } = require('worker_threads');
@@ -90567,6 +90607,7 @@ async function regexScanFilesBounded(files, pattern, flags, opts = {}) {
       if (!m || settled) return;
       if (m.type === 'match') results.push(m.rec);
       else if (m.type === 'source') sources.set(m.path, m.raw);
+      else if (m.type === 'unread') { const reason = notReadReason(m.code); if (reason) unread.push({ path: m.path, relativePath: m.relativePath, reason }); }
       else if (m.type === 'enc') encs.push({ path: m.path, relativePath: m.relativePath, enc: m.enc });
       else if (m.type === 'done') finish({});
       else if (m.type === 'error') finish({ error: String(m.error || 'regex error') });
@@ -90639,7 +90680,33 @@ async function discoverPrunedDirs(root, opts, names) {
   return found;
 }
 
+const SEARCH_DOCUMENT_TYPES = 'pdf,docx,docm,dotx,pptx,pptm,xlsx,xlsm,odt,ods,odp';
 const SEARCH_DOCUMENT_EXT = /\.(?:pdf|docx|docm|dotx|pptx|pptm|xlsx|xlsm|odt|ods|odp)$/i;
+// 也是文档,但读取器不认:97 版 Office、WPS 自己的格式、模板和放映。搜不到,就要点名,不能让「没命中」冒充「没有」。
+const OTHER_DOCUMENT_TYPES = 'doc,dot,wps,wpt,xls,xlt,et,ett,ppt,pot,pps,dps,dpt,xlsb,dotm,xltx,xltm,potx,potm,ppsx,ppsm,rtf,ofd,msg,epub';
+const OTHER_DOCUMENT_EXT = /\.(?:doc|dot|wps|wpt|xls|xlt|et|ett|ppt|pot|pps|dps|dpt|xlsb|dotm|xltx|xltm|potx|potm|ppsx|ppsm|rtf|ofd|msg|epub)$/i;
+// 看内容,不看名字:很多「.xls」其实是网页或文本表格,那些照样被当文本搜过了。只读开头 8 个字节;文件太多或盘太慢就只看前面一批。
+async function otherDocumentsUnread(files) {
+  const found = [], until = Date.now() + 2000;
+  let next = 0;
+  await Promise.all(Array.from({ length: 16 }, async () => {
+    while (next < files.length) {
+      const file = files[next++];
+      let reason = 'not_checked';
+      if (next <= 1000 && Date.now() < until) {
+        try {
+          const handle = await fsp.open(file.path, 'r');
+          try {
+            const head = Buffer.alloc(8), { bytesRead } = await handle.read(head, 0, 8, 0), start = head.subarray(0, bytesRead).toString('latin1');
+            reason = start === '\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1' ? (/\.msg$/i.test(file.relativePath) ? 'format_not_read' : 'old_format') : start.startsWith('PK') || start.startsWith('{\\rtf') ? 'format_not_read' : '';
+          } finally { await handle.close(); }
+        } catch (error) { reason = notReadReason(error) && 'file_unavailable'; }
+      }
+      if (reason) found.push({ relativePath: file.relativePath, reason });
+    }
+  }));
+  return found.sort((a, b) => (a.relativePath < b.relativePath ? -1 : 1));
+}
 async function searchFileContentJs(root, pattern, opts = {}) {
   // 不含 '/' 的 glob(`*.js`)按文件名在任意层级匹配(与 rg 的 -g 同一语义;修前 JS 引擎只配根下的文件)。
   const globRe = opts.glob ? globToRegExp(/[\\/]/.test(String(opts.glob)) ? String(opts.glob) : '**/' + String(opts.glob)) : null;
@@ -90665,9 +90732,10 @@ async function searchFileContentJs(root, pattern, opts = {}) {
   const maxFileBytes = searchMaxFileBytes(opts);
   const scanFiles = [];
   const skippedLarge = [];
-  const documents = [];   // Word / Excel / PPT / PDF 不是文本,另走文档读取(file_search 的处理器)
+  const documents = [], otherDocuments = [];   // Word / Excel / PPT / PDF 不是文本,另走文档读取(file_search 的处理器)
   for (const f of files) {
     if (f.type !== 'file') continue;
+    if (OTHER_DOCUMENT_EXT.test(f.relativePath)) otherDocuments.push({ path: f.path, relativePath: f.relativePath });
     if (SEARCH_DOCUMENT_EXT.test(f.relativePath)) documents.push({ path: f.path, relativePath: f.relativePath });
     else if (f.size > maxFileBytes) skippedLarge.push(f.relativePath); else scanFiles.push(f);
   }
@@ -90685,6 +90753,9 @@ async function searchFileContentJs(root, pattern, opts = {}) {
   if (scan.timedOut) grouped.regexTimedOut = true;
   grouped.engine = 'js';
   if (documents.length) grouped.documents = documents;
+  if (otherDocuments.length) grouped.otherDocuments = otherDocuments;
+  const unreadable = [...(files.unreadable || []), ...scan.unread.filter(row => !OTHER_DOCUMENT_EXT.test(row.relativePath))];
+  if (unreadable.length) grouped.unreadable = unreadable;
   grouped.scannedFiles = scanFiles.length;
   grouped.maxFileBytes = maxFileBytes;
   if (files.truncated) { grouped.walkTruncated = true; grouped.walkTruncatedReason = files.truncatedReason || 'maxFiles'; }
@@ -90768,46 +90839,63 @@ function rgListHighByteFiles(rg, base, filt, timeoutMs) {
     child.on('close', code => finish(code === 2 && !out ? null : out.split(/\r?\n/).filter(Boolean)));
   });
 }
-// rg 按 --max-filesize 跳过的文件它自己不说。带与不带这个上限各列一遍文件名,差集就是没搜到的那些;列不全(超时、太多)就不报。
-function rgListedFiles(rg, base, filt) {
+// 范围里的文件名(keep 挑要的那些)。时限到了、太多、rg 中途停了:交出已经列到的,并说 whole:false —— 「没列全」不是「没有」。
+function rgListedFiles(rg, base, filt, { ms = 3000, keep = null } = {}) {
   return new Promise(resolve => {
-    let out = '', whole = true;
+    const files = [];
+    let rest = '', size = 0, whole = true, timer = null;
     const child = cp.spawn(rg, ['--files', '--no-messages', ...filt, '--', base], { cwd: base, windowsHide: true });
-    const stop = () => { whole = false; try { child.kill('SIGTERM'); } catch {} };
-    const timer = setTimeout(stop, 3000);
+    const stop = () => { whole = false; try { child.kill('SIGTERM'); } catch {} finish(); };   // 不等它退出:杀不掉的 rg 不能把搜索挂住
+    const take = line => { if (line && (!keep || keep(line))) { files.push(line); size += line.length; } };
+    const finish = () => { clearTimeout(timer); resolve({ files, whole }); };
+    timer = setTimeout(stop, ms);
     child.stdout.setEncoding('utf8');
-    child.stdout.on('data', d => { out += d; if (out.length > 32_000_000) stop(); });
-    child.on('error', () => { clearTimeout(timer); resolve(null); });
-    child.on('close', () => { clearTimeout(timer); resolve(whole ? out.split(/\r?\n/).filter(Boolean) : null); });
+    child.stdout.on('data', d => { if (!whole) return; const lines = (rest + d).split(/\r?\n/); rest = lines.pop(); lines.forEach(take); if (size > 32_000_000) stop(); });
+    child.on('error', () => { whole = false; finish(); });
+    child.on('close', code => { if (code === null) whole = false; else if (whole) take(rest); finish(); });   // 停在半路时,最后那半个名字不要
   });
 }
+// rg 按 --max-filesize 跳过的文件它自己不说。带与不带这个上限各列一遍文件名,差集就是没搜到的那些。列不全就回 null:不知道。
 async function rgSkippedLargeFiles(rg, base, filt) {
   const at = filt.indexOf('--max-filesize');
   const [all, searched] = await Promise.all([rgListedFiles(rg, base, filt.filter((_, i) => i !== at && i !== at + 1)), rgListedFiles(rg, base, filt)]);
-  if (!all || !searched || all.length <= searched.length) return [];
-  const seen = new Set(searched);
-  return all.filter(file => !seen.has(file)).map(file => path.relative(base, path.resolve(base, file)) || '.').sort();
+  if (!all.whole || !searched.whole) return null;
+  const seen = new Set(searched.files);
+  return all.files.filter(file => !seen.has(file)).map(file => path.relative(base, path.resolve(base, file)) || '.').sort();
+}
+// rg 打不开的文件和文件夹写在错误输出里:rg: C:\…\a.csv: 另一个程序正在使用此文件… (os error 32)
+function rgUnreadable(stderr, base) {
+  const found = new Map();
+  for (const line of String(stderr || '').split(/\r?\n/)) {
+    const said = /^(?:rg: )?(.*?)(?:: IO error for operation on .*)?: [^:]*\(os error (\d+)\)\s*$/i.exec(line), full = said && path.resolve(base, said[1]), reason = said && notReadReason(said[2]);
+    if (reason && pathWithinRoot(full, base) && !SEARCH_DOCUMENT_EXT.test(full) && !OTHER_DOCUMENT_EXT.test(full)) found.set(full, { path: full, relativePath: path.relative(base, full) || '.', reason });
+  }
+  return [...found.values()];
 }
 const RG_REPAIR_MAX_FILES = 3000;
 async function rgRepairNonUtf8(c) {
   const { rg, base, filt, pattern, opts, results, suspectPaths, maxResults } = c;
-  const files = new Map();
+  const files = new Map(), given = more => (incomplete ? { results, moreMatches: false, encs: [], incomplete } : more);
+  let incomplete = false;   // 有没有哪些文件没补扫到:列不全、太多、时限到了
   for (const f of suspectPaths) files.set(f, path.relative(base, f) || '.');
   if (patternMayMatchNonAscii(pattern)) {
     const listed = await rgListHighByteFiles(rg, base, filt, 8000);
+    if (!listed) incomplete = true;
     for (const line of listed || []) { const full = path.resolve(base, line); if (!SEARCH_DOCUMENT_EXT.test(full) && !files.has(full)) files.set(full, path.relative(base, full) || '.'); }
   }
-  if (!files.size) return null;
+  if (!files.size) return given(null);
+  if (files.size > RG_REPAIR_MAX_FILES) incomplete = true;
   const list = [...files.entries()].slice(0, RG_REPAIR_MAX_FILES).map(([p, r]) => ({ path: p, relativePath: r }));
   const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (opts.extraFlags || '');
   const scan = await regexScanFilesBounded(list, pattern, flags, { ...opts, maxResults: maxResults + 1, onlyNonUtf8: true, regexTimeoutMs: 6000 });
-  if (scan.error) return null;
+  if (scan.error || scan.timedOut) incomplete = true;
+  if (scan.error) return given(null);
   const decoded = new Set(scan.encs.filter(e => e.enc !== 'lossy').map(e => e.path));
-  if (!decoded.size && !scan.encs.length) return null;
+  if (!decoded.size && !scan.encs.length) return given(null);
   const merged = results.filter(r => !decoded.has(r.path)).concat(scan.results);
   const more = merged.length > maxResults;
   if (more) merged.length = maxResults;
-  return { results: merged, moreMatches: more, encs: scan.encs };
+  return { results: merged, moreMatches: more, encs: scan.encs, incomplete };
 }
 
 // rg --json emits NDJSON: one JSON object per line. We care about type:'match' events. The matched
@@ -90828,7 +90916,7 @@ function searchFileContentRg(root, pattern, opts = {}) {
   // --crlf:CRLF 文件里 `$` 也锚在 \r 之前(修前 `hello$` / `^b$` 在 Windows 换行的文件里一条都配不上,
   // 而空结果被当成「确实没有」)。
   // filt = 决定「搜哪些文件」的那部分参数(隐藏/忽略/glob/体积/深度);非 UTF-8 文件的补扫(rgRepairNonUtf8)用同一份,保证范围一致。
-  const args = ['--json', '--no-messages', '--crlf'];
+  const args = ['--json', '--crlf'];
   const filt = [];
   if (opts.includeHidden === true || names.allowHidden.length) filt.push('--hidden');
   const defaultNames = new Set(DEFAULT_IGNORE_DIRS.filter(x => !x.includes('/')).map(x => (process.platform === 'win32' ? x.toLowerCase() : x)));
@@ -90847,19 +90935,21 @@ function searchFileContentRg(root, pattern, opts = {}) {
   const depthCap = searchMaxDepth(opts);
   if (depthCap) filt.push('--max-depth', String(depthCap + 1));
   args.push(...filt, '--', String(pattern), base);
-  // 范围里有哪些文档:与主搜索同一套筛选;没给 glob 时只列文档扩展名,省得把整棵树列一遍。
-  const documentList = rgListedFiles(rg, base, opts.glob ? filt : ['--iglob', '*.{pdf,docx,docm,dotx,pptx,pptm,xlsx,xlsm,odt,ods,odp}', ...filt]).catch(() => null);
+  // 范围里有哪些文档:与主搜索同一套筛选、同样长的时限;没给 glob 时只列文档扩展名,省得把整棵树列一遍。
+  const patience = Number(opts.rgTimeoutMs || 10000);
+  const documentList = rgListedFiles(rg, base, opts.glob ? filt : ['--iglob', '*.{' + SEARCH_DOCUMENT_TYPES + ',' + OTHER_DOCUMENT_TYPES + '}', ...filt], { ms: patience, keep: name => SEARCH_DOCUMENT_EXT.test(name) || OTHER_DOCUMENT_EXT.test(name) }).catch(() => ({ files: [], whole: false }));
   return new Promise(resolve => {
     let stdout = '', stderr = '', done = false;
     const finish = v => { if (!done) { done = true; try { clearTimeout(timer); } catch {} resolve(v); } };
     const child = cp.spawn(rg, args, { cwd: base, windowsHide: true });
-    const timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch {} finish(null); }, Number(opts.rgTimeoutMs || 10000));
+    const timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch {} finish(null); }, patience);
     child.stdout.setEncoding('utf8');   // 同上:按块 toString 会把跨块的中文路径 / 命中行劈成 U+FFFD
     child.stderr.setEncoding('utf8');
     child.stdout.on('data', d => { stdout += d; if (stdout.length > 32_000_000) { try { child.kill('SIGTERM'); } catch {} } });
-    child.stderr.on('data', d => { stderr += d; });
+    child.stderr.on('data', d => { if (stderr.length < 1_000_000) stderr += d; });
     child.on('error', () => finish(null));
     child.on('close', async code => {
+      if (!done) clearTimeout(timer);   // 搜完了:后面的补扫和两份文件清单各有自己的时限,不能让它们把结果拖到作废
       // rg exit 1 = no matches (valid: empty result). exit 2 = error → fall back.
       if (code === 2 && !stdout) return finish(null);
       const results = [];
@@ -90927,22 +91017,28 @@ function searchFileContentRg(root, pattern, opts = {}) {
       // 文档(PDF 等)按原始字节搜出来的命中没有意义,去掉;正文由 file_search 的处理器另读。
       const textResults = results.filter(r => !SEARCH_DOCUMENT_EXT.test(r.path));
       for (const p of suspectPaths) if (SEARCH_DOCUMENT_EXT.test(p)) suspectPaths.delete(p);
-      let finalResults = textResults;
+      let finalResults = textResults, otherTextIncomplete = false;
       try {
         const rep = await rgRepairNonUtf8({ rg, base, filt, pattern, opts, results: textResults, suspectPaths, maxResults });
-        if (rep) { finalResults = rep.results; if (rep.moreMatches) moreMatches = true; sweepEncs = rep.encs; }
-      } catch { /* 补扫是增强,失败就用 rg 原结果 */ }
+        if (rep) { finalResults = rep.results; if (rep.moreMatches) moreMatches = true; sweepEncs = rep.encs; otherTextIncomplete = rep.incomplete === true; }
+      } catch { otherTextIncomplete = true; }   // 补扫没做成:用 rg 原结果,并说出来
       const grouped = maybeGroup(finalResults, opts.group);
+      if (otherTextIncomplete) grouped.otherTextIncomplete = true;
       grouped.engine = 'rg';
       if (moreMatches) grouped.moreMatches = true;
       if (sweepEncs) applyNonUtf8Report(grouped, sweepEncs);
       grouped.maxFileBytes = searchMaxFileBytes(opts);
-      const listed = await documentList;
-      if (listed && listed.length) grouped.documents = listed.filter(p => SEARCH_DOCUMENT_EXT.test(p)).map(p => ({ path: path.resolve(base, p), relativePath: rel(path.resolve(base, p)) }));
+      const unreadable = rgUnreadable(stderr, base);
+      if (unreadable.length) grouped.unreadable = unreadable;
+      const listed = await documentList, place = p => ({ path: path.resolve(base, p), relativePath: rel(path.resolve(base, p)) });
+      const documents = listed.files.filter(p => SEARCH_DOCUMENT_EXT.test(p)).map(place), otherDocuments = listed.files.filter(p => !SEARCH_DOCUMENT_EXT.test(p)).map(place);
+      if (documents.length) grouped.documents = documents;
+      if (otherDocuments.length) grouped.otherDocuments = otherDocuments;
+      if (!listed.whole) grouped.documentsListIncomplete = true;
       if (!moreMatches) {
-        clearTimeout(timer);   // 搜索已经做完:列大文件另有自己的时限,不能让它把结果拖到作废
-        const large = await rgSkippedLargeFiles(rg, base, filt).catch(() => []);
-        if (large.length) grouped.skippedLargeFiles = large;
+        const large = await rgSkippedLargeFiles(rg, base, filt).catch(() => null);
+        if (!large) grouped.largeFilesUnknown = true;
+        else if (large.length) grouped.skippedLargeFiles = large;
       }
       finish(grouped);
     });
@@ -91998,6 +92094,7 @@ async function frontendAudit(root, opts = {}) {
     if (file.size > 1024 * 1024) { skippedLargeFiles.push(file.relativePath); continue; }
     scannedFiles += 1;
     const raw = await readIfExists(file.path, 1024 * 1024);
+    if (!raw && file.size) { const why = await fsp.access(file.path, fs.constants.R_OK).then(() => null, error => error); unread.push({ relativePath: file.relativePath, reason: notReadReason(why || 'EBUSY') || 'not_reachable' }); }
     let sourceView = null, sourceOffsets = null;
     const allLines = raw.split(/\r?\n/);
     const checks = [
@@ -92162,6 +92259,7 @@ async function docsSearch(root, query, opts = {}) {
     out.maxFileBytes = maxFileBytes;
   }
   if (files.prunedDirs) out.prunedDirs = files.prunedDirs;
+  walkGaps(out, files, 'docs_search', scan.unread);
   return out;
 }
 
@@ -92323,7 +92421,7 @@ async function codebaseSymbolSearch(root, opts = {}) {
   const fileMap = new Map();
   let truncated = false;
   let scannedFiles = 0;
-  const skippedLargeFiles = [];
+  const skippedLargeFiles = [], unread = [];
 
   outer: for (const file of files.filter(f => f.type === 'file' && CODE_SYMBOL_SUFFIXES.test(f.path))) {
     if (file.size > 1024 * 1024) { skippedLargeFiles.push(file.relativePath); continue; }
@@ -92390,6 +92488,7 @@ async function codebaseSymbolSearch(root, opts = {}) {
   if (hints.length) res.hint = hints.join(';');
   if (skippedLargeFiles.length) res.skippedLargeFiles = skippedLargeFiles.slice(0, 20);
   if (files.prunedDirs) res.prunedDirs = files.prunedDirs;
+  walkGaps(res, files, 'codebase_symbol_search', unread);
   return res;
 }
 
@@ -92579,6 +92678,7 @@ function debugHypothesis(args = {}) {
 // seen(可选):{ lines } 收每一行起始的物理行号,{ openQuoteLine } 是到结尾都没闭合的引号所在行。
 function parseCsv(text, delimiter, maxRows, seen = null) {
   let line = 1, rowLine = 1, quoteLine = 0;
+  if (!text.includes('\n') && text.includes('\r')) text = text.replace(/\r/g, '\n');   // 老 Mac 的表格只用 CR 换行
   const rows = [];
   let row = [];
   let field = '';
@@ -92592,8 +92692,8 @@ function parseCsv(text, delimiter, maxRows, seen = null) {
         if (text[i + 1] === '"') { field += '"'; i += 1; }
         else inQuotes = false;
       } else field += c;
-    } else if (c === '"') {
-      inQuotes = true; quoted = true; quoteLine = line;
+    } else if (c === '"' && !quoted && !field.trim()) {   // 引号只在一格的开头才是引号:12" 是英寸,当成引号会把后面几行吞进同一格
+      inQuotes = true; quoted = true; quoteLine = line; field = '';
     } else if (c === delimiter) {
       row.push(field); field = ''; quoted = false;
     } else if (c === '\n') {
@@ -92610,14 +92710,27 @@ function parseCsv(text, delimiter, maxRows, seen = null) {
   if (seen && inQuotes) seen.openQuoteLine = quoteLine;
   return rows;
 }
-function inferColumnType(values) {
-  const nonNull = values.filter(v => v !== '' && v !== null && v !== undefined);
+// 表里的金额常带千分位、货币符号,负数写在括号里。认不出的回 NaN(1.200,50 是一千二还是一点二,不猜)。
+// 用分号隔开各列的表,逗号多半是小数点(德文、法文的 Excel):1,250 是一点二五。
+function profileNumber(value, commaIsDecimal = false) {
+  const text = String(value).trim();
+  if (text === '') return NaN;
+  const plain = Number(text);
+  if (Number.isFinite(plain)) return plain;
+  const said = /^(\()?([-+]?)\s*[¥￥$€£]?\s*([1-9]\d{0,2}(?:[,，]\d{3})+|\d+)(\.\d+)?\s*(\))?$/.exec(text);
+  if (!said || commaIsDecimal && /[,，]/.test(text) || !!said[1] !== !!said[5] || said[1] && said[2]) return NaN;
+  const amount = Number(said[3].replace(/[,，]/g, '') + (said[4] || ''));
+  return said[1] || said[2] === '-' ? -amount : amount;
+}
+const profileBlank = v => v === null || v === undefined || typeof v === 'string' && !v.trim();
+function inferColumnType(values, commaIsDecimal) {
+  const nonNull = values.filter(v => !profileBlank(v));
   if (!nonNull.length) return 'text';
   let num = 0, bool = 0, dt = 0;
   for (const v of nonNull) {
     const s = String(v).trim();
     if (s === 'true' || s === 'false') bool += 1;
-    else if (s !== '' && Number.isFinite(Number(s))) num += 1;
+    else if (Number.isFinite(profileNumber(s, commaIsDecimal))) num += 1;
     else if (/^\d{4}-\d{2}-\d{2}([T ].*)?$/.test(s)) dt += 1;
   }
   if (bool === nonNull.length) return 'boolean';
@@ -92625,8 +92738,8 @@ function inferColumnType(values) {
   if (num / nonNull.length >= 0.9) return 'numeric';
   return 'text';
 }
-function numericStats(values) {
-  const nums = values.filter(v => v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v))).map(Number).sort((a, b) => a - b);
+function numericStats(values, commaIsDecimal) {
+  const read = values.map(v => (profileBlank(v) ? null : profileNumber(v, commaIsDecimal))), nums = read.filter(Number.isFinite).sort((a, b) => a - b);
   if (!nums.length) return null;
   const min = nums[0], max = nums[nums.length - 1];
   const sum = nums.reduce((a, b) => a + b, 0), mean = sum / nums.length;
@@ -92639,10 +92752,16 @@ function numericStats(values) {
   const q1 = q(0.25), q3 = q(0.75), iqr = q3 - q1;
   const lo = q1 - 1.5 * iqr, hi = q3 + 1.5 * iqr;
   const outlierCount = nums.filter(v => v < lo || v > hi).length;
-  const outlierRows = outlierCount ? profileRows(values, v => v !== '' && v !== null && v !== undefined && (Number(v) < lo || Number(v) > hi)) : null;
+  const outlierRows = outlierCount ? profileRows(read, v => Number.isFinite(v) && (v < lo || v > hi)) : null;
   // 对抗验证(LOW): 极值列(如 [1e308, -1e308])可使 mean/std 变 Infinity —— JSON 序列化时 Infinity -> null,
   // 显式置 null 避免失真(JSON.stringify(Infinity) 返回 null 会静默丢失语义)。
   const fin = x => Number.isFinite(x) ? Math.round(x * 1000) / 1000 : null;
+  // 有几格不是数:不给一个看着像全部的合计,把那几格说出来。
+  const odd = read.filter(Number.isNaN).length;
+  if (odd) {
+    const rows = profileRows(read, Number.isNaN);
+    return { min, max, median: fin(median), notNumeric: { count: odd, rows, ...(privacySourceActive() ? {} : { examples: rows.map(n => String(values[n - 1]).slice(0, 40)) }), sumOfTheOthers: fin(sum) }, outlierCount, ...(outlierRows ? { outlierRows } : {}) };
+  }
   return { min, max, sum: fin(sum), mean: fin(mean), median: fin(median), std: fin(std), outlierCount, ...(outlierRows ? { outlierRows } : {}) };
 }
 // The first rows a count is about: 1 = the first data row, without the header.
@@ -92664,10 +92783,10 @@ function profileCellValue(v) {
   }
   return v;
 }
-function columnProfile(name, rawValues, maxSampleValues) {
+function columnProfile(name, rawValues, maxSampleValues, commaIsDecimal = false) {
   const values = rawValues.map(profileCellValue);
-  const nonNull = values.filter(v => v !== '' && v !== null);
-  const type = inferColumnType(values);
+  const nonNull = values.filter(v => !profileBlank(v));
+  const type = inferColumnType(values, commaIsDecimal);
   // 样例值与唯一值只看【有值】的单元格:空串/缺失统计在 nullCount 里,不再冒充一个取值(修前 JSON 缺字段的样例里混着 "undefined")。
   const seen = [];
   const uniq = new Set();
@@ -92678,15 +92797,22 @@ function columnProfile(name, rawValues, maxSampleValues) {
   }
   const prof = {
     name, type, nonNullCount: nonNull.length, nullCount: values.length - nonNull.length,
-    ...(nonNull.length < values.length ? { nullRows: profileRows(values, v => v === '' || v === null) } : {}),
+    ...(nonNull.length < values.length ? { nullRows: profileRows(values, profileBlank) } : {}),
     uniqueCount: uniq.size, sampleValues: seen,
   };
   if (privacySourceActive()) privacyProfileSamples.set(prof, seen.map(value => {
     const index = values.findIndex(item => item !== null && String(item) === value), original = rawValues[index];
     return typeof original === 'object' && original !== null ? JSON.stringify(original) : value;
   }));
-  if (type === 'numeric') { const ns = numericStats(values); if (ns) Object.assign(prof, ns); }
+  if (type === 'numeric') { const ns = numericStats(values, commaIsDecimal), grouped = values.filter(v => typeof v === 'string' && /[,，]/.test(v) && Number.isFinite(profileNumber(v, commaIsDecimal))).length; if (ns) Object.assign(prof, ns, grouped ? { thousandsSeparators: grouped } : {}); }   // 1,250 按一千二百五十算了几格,说出来
   return prof;
+}
+// 一行一个 JSON:坏掉的行不进画像,要数出来。
+function profileJsonLines(lines, maxRows) {
+  const rows = [];
+  let bad = 0;
+  for (const line of lines) { if (rows.length >= maxRows) break; const item = safeJsonParse(line, null); if (item != null && typeof item === 'object') rows.push(item); else bad += 1; }
+  return { rows, badLines: bad ? { badLines: bad } : {}, said: bad ? ` 有 ${bad} 行不是 JSON 对象,没有算进来。` : '' };
 }
 // 列数上限:几千列的宽表逐列画像会产出几百 KB 的结果、把上下文冲掉。超出只画前 N 列并如实标 columnsTruncated。
 const DATA_PROFILE_MAX_COLUMNS = 200;
@@ -92995,11 +93121,10 @@ async function dataProfileRaw(filePath, args = {}, snapshot = null, table = fals
     if (parsed == null) {
       cutPartialLine();
       const lines = raw.split(/\r?\n/).filter(l => l.trim());
-      const rows = [];
-      for (const l of lines) { if (rows.length >= maxRows) break; const o = safeJsonParse(l, null); if (o != null && typeof o === 'object') rows.push(o); }
+      const { rows, badLines, said } = profileJsonLines(lines, maxRows);
       if (rows.length) {
         const jc = profileJsonColumns(rows, maxSampleValues);
-        return { ok: true, path: p, format: 'jsonl', rowCount: rows.length, colCount: jc.colCount, sampled: lines.length > maxRows || truncatedInput, ...inputMeta({ exact: lines.length, estimate: estimateLines() }), columns: jc.columns, ...profileColumnCapMeta(jc.colCount), note: jc.note || '采样画像(grep 级启发式)。' };
+        return { ok: true, path: p, format: 'jsonl', rowCount: rows.length, colCount: jc.colCount, sampled: lines.length > maxRows || truncatedInput, ...inputMeta({ exact: lines.length, estimate: estimateLines() }), columns: jc.columns, ...profileColumnCapMeta(jc.colCount), ...badLines, note: (jc.note || '采样画像(grep 级启发式)。') + said };
       }
       if (truncatedInput) return { ok: false, error: `JSON 文件超过 ${Math.round(DATA_PROFILE_JSON_FULL_BYTES / 1048576)}MB 且顶层不是数组(或不是 UTF-8),无法做画像`, code: 'json_too_large', path: p, fileBytes, hint: '用 file_read 看开头几行了解结构,或先拆成 JSONL/数组再画像' };
       return { ok: false, error: 'JSON 解析失败,不是合法 JSON', path: p, fileBytes };
@@ -93012,10 +93137,9 @@ async function dataProfileRaw(filePath, args = {}, snapshot = null, table = fals
   if (format === 'jsonl') {
     cutPartialLine();
     const lines = raw.split(/\r?\n/).filter(l => l.trim());
-    const rows = [];
-    for (const l of lines) { if (rows.length >= maxRows) break; const o = safeJsonParse(l, null); if (o != null && typeof o === 'object') rows.push(o); }
+    const { rows, badLines, said } = profileJsonLines(lines, maxRows);
     const jc = profileJsonColumns(rows, maxSampleValues);
-    return { ok: true, path: p, format: 'jsonl', rowCount: rows.length, colCount: jc.colCount, sampled: lines.length > maxRows || truncatedInput, ...inputMeta({ exact: lines.length, estimate: estimateLines() }), columns: jc.columns, ...profileColumnCapMeta(jc.colCount), note: jc.note || '采样画像(grep 级启发式)。' };
+    return { ok: true, path: p, format: 'jsonl', rowCount: rows.length, colCount: jc.colCount, sampled: lines.length > maxRows || truncatedInput, ...inputMeta({ exact: lines.length, estimate: estimateLines() }), columns: jc.columns, ...profileColumnCapMeta(jc.colCount), ...badLines, note: (jc.note || '采样画像(grep 级启发式)。') + said };
   }
   if (format === 'csv' || format === 'tsv') {
     cutPartialLine();
@@ -93033,7 +93157,7 @@ async function dataProfileRaw(filePath, args = {}, snapshot = null, table = fals
     for (let c = 0; c < Math.min(colCount, DATA_PROFILE_MAX_COLUMNS); c += 1) {
       const name = String(header[c] || '').trim() || ('col' + (c + 1));
       const values = dataRows.map(r => (r[c] !== undefined ? r[c] : ''));
-      columns.push(columnProfile(name, values, maxSampleValues));
+      columns.push(columnProfile(name, values, maxSampleValues, delim === ';'));
     }
     const est = estimateLines();
     // 坏行以前一声不吭:多出的字段被丢掉,没闭合的引号把后面所有行吞进一个单元格,rowCount 少了也看不出来。
@@ -93237,6 +93361,7 @@ function htmlRenderTokens(tokens, mode, baseUrl, maxLinks) {
   const droppable = tag => { const c = counts.get(tag); return !c || c.c >= c.o; };
   const parts = [], pres = [], links = [], linkIdx = new Map();
   let skipTag = null, skipDepth = 0, mainDepth = 0, articleDepth = 0, preDepth = 0, preBuf = '', anchor = null, cell = 0;
+  let shift = '', shown = '', struck = false;   // 上标下标、划掉的价钱:去掉标签后不能和旁边的数字连成一个数
   const inRegion = () => mode === 'all' || (mode === 'main' ? mainDepth > 0 : articleDepth > 0);
   const flushPre = () => {
     let body = preBuf.replace(/\r\n?/g, '\n').replace(/^\n/, '').replace(/\s+$/, '');
@@ -93250,7 +93375,10 @@ function htmlRenderTokens(tokens, mode, baseUrl, maxLinks) {
       if (skipTag || !inRegion()) continue;
       const d = decodeEntities(tk.t);
       if (preDepth > 0) { preBuf += d; continue; }
-      const s = d.replace(/[ \t\r\n\f\v\u00a0]+/g, ' ');
+      let s = d.replace(/[ \t\r\n\f\v\u00a0]+/g, ' ');
+      if (shift !== shown && /\d$/.test(parts.at(-1) || '') && /^[-+\u2212]?\d/.test(s)) s = (shift || ' ') + s;
+      else if (struck && /^[\p{L}\p{N}\p{Sc}]/u.test(s)) s = ' ' + s;
+      if (s) { shown = shift; struck = false; }
       parts.push(s);
       if (anchor) anchor.text += s;
       continue;
@@ -93281,6 +93409,9 @@ function htmlRenderTokens(tokens, mode, baseUrl, maxLinks) {
     }
     if (preDepth > 0) { if (tag === 'br') preBuf += '\n'; continue; }
     if (tag === 'br') { parts.push('\n'); continue; }
+    if (tag === 'sup' || tag === 'sub') { shift = close ? '' : tag === 'sup' ? '^' : '_'; continue; }
+    if (tag === 'del' || tag === 's' || tag === 'strike') { if (close && parts.at(-1) === '~~') parts.pop(); else { parts.push('~~'); struck = close; } continue; }
+    if (tag === 'label' || tag === 'legend') { parts.push(' '); continue; }
     if (/^h[1-6]$/.test(tag)) { parts.push(close ? '\n\n' : '\n\n' + '#'.repeat(Number(tag[1])) + ' '); continue; }
     if (tag === 'li') { if (!close) parts.push('\n- '); continue; }
     if (tag === 'p' || tag === 'hr') { parts.push('\n\n'); continue; }
@@ -94038,7 +94169,7 @@ function webFetchFailMessage(got) {
 // Truncated to ≤300 chars. Defensive: any input coerces to a string first.
 // 行内标签(高亮词 em / strong、span、a …)直接去掉不补空格 —— 修前一律换成空格,中文摘要里每个高亮词两边都多出空格。
 function htmlFragmentToText(frag) {
-  return decodeEntities(String(frag == null ? '' : frag).replace(/<\/?(?:em|strong|b|i|u|span|a|font|mark|small|sup|sub)\b[^>]*>/gi, '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 300);
+  return decodeEntities(String(frag == null ? '' : frag).replace(/<\/?(?:em|strong|b|i|u|span|a|font|mark|small)\b[^>]*>/gi, '').replace(/(\d)<(sup|sub)\b[^>]*>\s*(?=[-+]?\d)/gi, (all, digit, kind) => digit + (/sup/i.test(kind) ? '^' : '_')).replace(/(\d)<\/(?:sup|sub)\s*>(?=\d)/gi, '$1 ').replace(/<\/?(?:sup|sub)\b[^>]*>/gi, '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 300);
 }
 // ── 内置免费搜索(builtin:Bing CN 为主、百度补充)的解析与合并 ────────────────────────────────────────────
 // 2026-09 排查「搜不准、不全、搜到垃圾」的根因,都在这一段:
@@ -95743,7 +95874,7 @@ const FileVisualIo = (() => {
   }
   // 一批文档的正文(file_search 用):一个 Python 进程依次读,读完一份交一份,到时限就停。
   // 正文按「路径 + 大小 + 修改时间」缓存(总量 32 MB 字符),同一批文件换个词再搜不必重读。
-  const textCache = new Map();
+  const textCache = new Map(), slowFiles = new Set();   // slowFiles:上次把时间用光的那一份,下次排到最后,别的才轮得到
   let textCacheChars = 0;
   function rememberText(key, value) {
     const before = textCache.get(key);
@@ -95761,7 +95892,7 @@ const FileVisualIo = (() => {
     const found = new Map(), keys = new Map(), ask = [], begun = new Map();
     for (const file of files) {
       const st = await io.stat(file).catch(() => null);
-      if (!st || !st.isFile()) continue;
+      if (!st || !st.isFile()) { found.set(file, { code: 'file_unavailable' }); continue; }   // 列出来之后没了,或者盘够不着
       const key = file + '\0' + st.size + '\0' + st.mtimeMs;
       const hit = textCache.get(key);
       if (hit) { textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
@@ -95769,7 +95900,7 @@ const FileVisualIo = (() => {
       if (hit && !hit.nextPage) continue;
       keys.set(file, key); ask.push({ file, size: st.size });
     }
-    ask.sort((a, b) => a.size - b.size);   // 小的先读:时限内能搜到的份数最多
+    ask.sort((a, b) => slowFiles.has(keys.get(a.file)) - slowFiles.has(keys.get(b.file)) || a.size - b.size);   // 小的先读:时限内能搜到的份数最多
     if (!ask.length) return found;
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
@@ -95778,20 +95909,25 @@ const FileVisualIo = (() => {
       const out = await new Promise(resolve => {
         const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, '--search', JSON.stringify({ seconds })],
           { windowsHide: true, timeout: (seconds + 5) * 1000, maxBuffer: 64 * 1024 * 1024, ...(signal ? { signal } : {}) },
-          (err, stdout) => resolve({ missing: !!err && (err.code === 'ENOENT' || err.code === 9009), stdout: String(stdout || '') }));
+          (err, stdout) => resolve({ missing: !!err && (err.code === 'ENOENT' || err.code === 9009), killed: !!err && err.killed === true, stdout: String(stdout || '') }));
         child.stdin.on('error', () => {});
         child.stdin.end(JSON.stringify(ask.map(item => [item.file, begun.has(item.file) ? begun.get(item.file).nextPage : 1])));
       });
       if (out.missing) continue;
+      const answered = new Set();
       for (const line of out.stdout.split('\n')) {
         let row; try { row = JSON.parse(line); } catch { continue; }   // 到时被停下时最后一行可能是半截
         if (!row || !keys.has(row.path)) continue;
+        answered.add(row.path);
         const before = begun.get(row.path);
         if (before && typeof row.text === 'string') { row.text = before.text + '\n\n' + row.text; row.notRead = [...new Set([...(before.notRead || []), ...(row.notRead || [])])].sort(); }
         if (before && typeof row.text !== 'string') continue;
         found.set(row.path, row);
-        if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable') rememberText(keys.get(row.path), row);
+        // 只对眼下成立的原因不记:文件被占着、内存不够。记下来的话,之后每次搜索都说它坏了。
+        if ((!row.partial || row.nextPage) && !['reader_unavailable', 'file_unavailable', 'read_failed'].includes(row.code)) rememberText(keys.get(row.path), row);
       }
+      const stuck = out.killed && !signal?.aborted && ask.find(item => !answered.has(item.file));
+      if (stuck) slowFiles.add(keys.get(stuck.file));
       return found;
     }
     for (const item of ask) found.set(item.file, { code: 'reader_unavailable' });
@@ -95805,6 +95941,17 @@ const FileVisualIo = (() => {
   const isDocumentPath = p => DOCUMENT_EXT.test(String(p || ''));
   const documentRefusals = new Set(['document_encrypted', 'document_stub', 'document_hidden_content', 'document_projection_limit',
     'document_visual_required', 'document_render_unavailable', 'document_page_range', 'document_invalid', 'reader_unavailable']);
+  // The reader puts a sign between numbers that stand apart (10^6, a struck 199 beside 99), under protection with \x01 before it. Where both
+  // sides together are something private, such as a phone number whose end is struck, the sign goes: the protection has to see it whole.
+  // Asked are the rules of the user and the built-in ones for personal and technical data, also when they are off: the text may still be
+  // sent when they are on. Without a policy to ask (the index), or if that fails, all signs go, and numbers stand as they did before.
+  async function settleAdded(text, policy, signal) {
+    const [first, ...rest] = text.split('\x01'); if (!rest.length) return text;
+    let joined = first; const cuts = rest.map(part => { const at = joined.length; joined += part.slice(1); return at; });
+    if (!policy) return joined;
+    let whole; try { whole = [...PrivacyCore.createDetector({ personal: true, technical: true }).detect(joined), ...(await policy.prepareDetector([joined], { signal, deadline: Date.now() + 10000 })).detect(joined)]; } catch { return joined; }
+    return first + rest.map((part, i) => (whole.some(({ start, end }) => start < cuts[i] && cuts[i] < end) ? part.slice(1) : part)).join('');
+  }
   async function protectedDocument(p, args, _helperPath, signal, bytes, mediaPolicy) {
     const refuse = (code, hint) => ({ ok: false, code, hint });
     const cancelled = () => refuse('aborted', 'The protected document read was cancelled.');
@@ -95838,7 +95985,8 @@ const FileVisualIo = (() => {
       return { ...refuse(result.code, result.hint), ...found };
     }
     if (result?.ok !== true || result.mode !== 'document' || typeof result.content !== 'string' || !Array.isArray(result.images)) return invalid();
-    const { projection, content, images } = result;
+    const { projection, images } = result, content = visual || ext === '.pdf' ? result.content : await settleAdded(result.content, mediaPolicy, signal);
+    if (signal?.aborted) return cancelled();
     if (!visual) {
       return projection === 'document-text' && content.length <= 40000 && !images.length
         ? { ok: true, mode: 'document', projection, content, images: [] } : invalid();
@@ -97798,13 +97946,20 @@ function officeToolsAvailable(config) {
   catch { return false; }
 }
 
+// 打不开的文件夹:列表里没有它们里面的东西,要说出来,不能像是空的。
+function foldersNotOpened(resp, walked) {
+  if (!walked.unreadable) return;
+  resp.foldersNotRead = walked.unreadable.slice(0, 20).map(row => ({ relativePath: row.relativePath, reason: row.reason })); resp.foldersNotReadCount = walked.unreadable.length;
+  resp.foldersNotReadHint = 'these folders could not be opened (no permission, or the drive gave an error); what is in them is missing here';
+}
 // file_search 的文档部分:Word / Excel / PPT / PDF 的正文读出来(读取器与 file_read 同一个)再逐行匹配。
 // 一次最多 60 份、12 秒;没搜到的、读不了的都列出来,不让「没命中」冒充「没有」。
 const SEARCH_DOCUMENTS_MAX = 60, SEARCH_DOCUMENTS_SECONDS = 12;
 // 读取器自己加的小标题(## Page 3、## Sheet "订单" (xl/…)、## word/document.xml)不是文档里的字:定位用它,匹配时不看它。
-const DOCUMENT_HEADING_RE = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\(xl\/[^)]*\)$|[\w./-]+\.xml$)/;
+const DOCUMENT_HEADING_RE = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\([^()]*\.xml\)$|[\w./-]+\.xml$)/i;
+const SHEET_NAME_RE = /^## Sheet "(.*)" (?:\(hidden\) )?\([^()]*\.xml\)$/i;   // 表名是人写的字,可以搜;这一行的其余部分不是
 async function searchDocuments(documents, pattern, opts, signal) {
-  const norm = normalizeSearchPattern(pattern);
+  const norm = normalizeSearchPattern(pattern), literal = norm.pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const picked = documents.slice(0, SEARCH_DOCUMENTS_MAX);
   const helper = path.join(externalRoot(), 'resources', 'native-file-read.py');
   const texts = await FileVisualIo.documentTexts(picked.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS);
@@ -97813,21 +97968,36 @@ async function searchDocuments(documents, pattern, opts, signal) {
   for (const d of picked) {
     const got = texts.get(d.path);
     if (got && typeof got.text === 'string') {
-      const body = got.text.split(/\r?\n/).map(line => (DOCUMENT_HEADING_RE.test(line) ? '' : line)).join('\n');
+      const body = got.text.split(/\r?\n/).map(line => (DOCUMENT_HEADING_RE.test(line) ? '' : line)).join('\n'), sheets = got.text.split(/\r?\n/).map(line => SHEET_NAME_RE.exec(line)?.[1] ?? null);
       // 扫描件、纯图片的文稿:读得开,但没有字可搜。算「搜过了没有」就是在骗人。
       // 字可能只写在表单、批注里:那不是「只有图片」,要说出哪些没读。
       if (!/\S/.test(body)) { unread.push({ relativePath: d.relativePath, reason: got.partial ? 'time_limit' : /\.pdf$/i.test(d.relativePath) && !got.notRead?.some(tells) ? 'no_text_only_images' : 'no_text', ...(got.notRead?.length ? { notRead: got.notRead } : {}) }); continue; }
-      read.push({ ...d, text: got.text, body, headings: got.headings || [] });
+      const { empty, seen, coded } = /\.pdf$/i.test(d.relativePath) ? pdfPagesWithoutText({ content: got.text }) : { empty: [], coded: [] };
+      // 有些 PDF 里没有「字形对哪个字」的表:抽出来全是代号,哪个词都搜不到。
+      if (coded.length && coded.length + empty.length === seen) { unread.push({ relativePath: d.relativePath, reason: 'text_not_decodable' }); continue; }
+      read.push({ ...d, text: got.text, body: sheets.some(Boolean) ? body.split('\n').map((line, i) => sheets[i] || line).join('\n') : body, headings: got.headings || [] });
       if (got.notRead?.length) partly.push({ relativePath: d.relativePath, notRead: got.notRead });
-      if (got.partial) { unread.push({ relativePath: d.relativePath, reason: 'only_the_first_part_was_read' }); continue; }
+      if (coded.length) unread.push({ relativePath: d.relativePath, reason: 'some_pages_not_decodable', pages: pageSpans(coded) });
+      if (got.partial) { unread.push({ relativePath: d.relativePath, reason: 'only_the_first_part_was_read', ...(got.nextPage ? { goesOn: true } : {}) }); continue; }
       // 封面有字、后面全是扫描页:有字的搜过了,大半份没有。只有几张空白页的普通文件不列。
-      const { empty, seen } = /\.pdf$/i.test(d.relativePath) ? pdfPagesWithoutText({ content: got.text }) : { empty: [] };
       if (empty.length * 2 > seen) unread.push({ relativePath: d.relativePath, reason: 'most_pages_have_no_text', pages: pageSpans(empty) });
     } else unread.push({ relativePath: d.relativePath, reason: got ? got.code : 'time_limit' });
   }
   const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || '');
-  const scan = await regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(d.body, 'utf8') })),
-    norm.pattern, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
+  const match = wanted => regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(d.body, 'utf8') })),
+    wanted, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
+  let scan = await match(norm.pattern), asLiteral = false;
+  // 「金额(元)」当正则没有命中,就按字面再搜一遍,与普通文件同一个规矩(11 searchFileContent)。
+  // 有命中时,带括号的词也再按字面搜一遍:一份写着「金额元」,另一份写着「金额(元)」,两份都要。
+  const brackets = !/\\/.test(norm.pattern) && /[()[\]{}+*?]/.test(norm.pattern);
+  if (!scan.error && !scan.timedOut && !norm.note && literal !== norm.pattern && read.length && (!scan.results.length || brackets && scan.results.length <= opts.maxResults)) {
+    const again = await match(literal), had = new Set(scan.results.map(hit => hit.path + '\0' + hit.line)), order = new Map(read.map((d, i) => [d.path, i])), more = again.results.filter(hit => !had.has(hit.path + '\0' + hit.line));
+    if (again.error && !scan.results.length) scan = again;
+    else if (again.error || again.timedOut) scan.timedOut = true;   // 第二遍没做完:说可能不全
+    if (more.length) { asLiteral = scan.results.length ? 'too' : 'only'; scan = { ...again, results: [...scan.results, ...more].sort((a, b) => order.get(a.path) - order.get(b.path) || a.line - b.line).slice(0, opts.maxResults + 1), timedOut: scan.timedOut || again.timedOut }; }
+  }
+  // 线程坏了:这些文档没有搜成,不能当成「没有匹配」。
+  if (scan.error) return { results: [], unread: [...unread, ...read.map(d => ({ relativePath: d.relativePath, reason: 'search_failed' })), ...late], partly: [], searched: 0, timedOut: false };
   const byPath = new Map(read.map(d => [d.path, d.text.split(/\r?\n/)])), headings = new Map(read.map(d => [d.path, d.headings]));
   for (const hit of scan.results) {
     // 行号数的是抽出来的正文;人要的是第几页、哪张表。
@@ -97839,7 +98009,7 @@ async function searchDocuments(documents, pattern, opts, signal) {
     hit.document = /^## (?:word|ppt|xl)\/(?:diagrams|charts|drawings)\//.test(lines[at] || '') ? 'drawing' : at >= 0 && !/\.xml$/.test(lines[at]) ? lines[at].slice(3).replace(/ \(xl\/[^)]*\)$/, '') : heading ? String(lines[heading[0] - 1] || '').trim().slice(0, 120) : true;
   }
   // 只有链接、打开动作没读的排在后面:它们最多,也最不要紧。
-  return { results: scan.results, unread: [...unread, ...late], partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)), searched: read.length, timedOut: scan.timedOut === true };
+  return { results: scan.results, unread: [...unread, ...late], partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)), searched: read.length, timedOut: scan.timedOut === true, asLiteral };
 }
 
 // 扫描件读得开,页上却没有字。装着组件「扫描件识字」就交给它(管家自己没有这个工具,线程有);没装、模型又看不了图,就让它告诉用户有这么个组件。
@@ -97851,15 +98021,21 @@ async function scanReader(ctx) {
   return ctx?.steward ? 'a thread can read them with its tool scan_read.' : 'scan_read (component scan-text) reads the words off the page on this computer: give it full paths; tool_search finds it.';
 }
 // 读取器给每页一行「## Page 3」。下面一个字没有的就是这种页;窗口从中间截断时,最后一页没看全,不算。
+// coded:字抽得出来、但大半是代号的页((cid:258)、替换符、私用区):一两个徽标不算。
 function pdfPagesWithoutText(read) {
-  const empty = [];
-  let page = 0, words = true, seen = 0;
+  const empty = [], coded = [];
+  let page = 0, words = true, seen = 0, codes = 0, letters = 0;
+  const end = whole => { if (!words) { if (whole) empty.push(page); } else if (page && codes >= 5 && codes * 2 > letters) coded.push(page); };
   for (const line of String(read.content || '').split('\n')) {
     const next = Number(/^## Page (\d+)$/.exec(line)?.[1]);
-    if (next && (!page || next === page + 1)) { if (!words) empty.push(page); page = next; words = false; seen += 1; } else if (/\S/.test(line)) words = true;
+    if (next && (!page || next === page + 1)) { end(true); page = next; words = false; seen += 1; codes = letters = 0; continue; }
+    if (!/\S/.test(line)) continue;
+    words = true;
+    const known = line.replace(/\(cid:\d+\)|[\ufffd\ue000-\uf8ff]/g, () => { codes += 1; return ''; });
+    letters += known.replace(/\s+/g, '').length;
   }
-  if (!words && !read.truncated) empty.push(page);
-  return { empty, seen };
+  end(!read.truncated);
+  return { empty, seen, coded };
 }
 const pageSpans = pages => pages.filter(n => !pages.includes(n - 1)).map(first => { let last = first; while (pages.includes(last + 1)) last += 1; return first === last ? String(first) : first + '-' + last; }).join(', ');
 async function sayPagesWithoutText(read, file, args, ctx) {
@@ -97875,12 +98051,13 @@ async function sayPagesWithoutText(read, file, args, ctx) {
     const reader = await scanReader(ctx);
     return reader ? { ...read, hint: read.hint + (drawn ? ' If they are scans, ' : ' If its pages are scans, ') + reader } : read;
   }
-  const { empty, seen } = read.ok ? pdfPagesWithoutText(read) : { empty: [] };
+  const { empty, seen, coded } = read.ok ? pdfPagesWithoutText(read) : { empty: [], coded: [] };
+  if (coded.length) read = { ...read, hint: [read.hint, `${coded.length > 1 ? 'Pages' : 'Page'} ${pageSpans(coded)}: the letters cannot be decoded (this PDF has no table of its characters), so the text above is not what the page says.` + (blind ? '' : ctx?.steward ? '' : ' Look at the page with as:"image".')].filter(Boolean).join(' ') };
   if (!empty.length) return read;
   const many = empty.length > 1, reader = await scanReader(ctx);
   const telling = !(read.pageOffset > 1 && empty.length < 3 && empty.at(-1) === read.totalPages);   // 长文件末尾剩下的一两张空白页,不值得叫人去装组件
   const pictures = blind ? '' : empty.every(n => read.images?.some(image => image.name === `page-${n}.png`)) ? (many ? ' Their pictures are attached.' : ' Its picture is attached.') : ctx?.steward ? '' : ` as:"image" shows ${many ? 'them' : 'it'}.`;
-  return { ...read, hint: `${many ? 'Pages' : 'Page'} ${pageSpans(empty)} ${many ? 'have' : 'has'} no text: scanned, drawn or blank` + (telling && empty.length === seen ? ', which is not the same as an empty document.' : '.') + pictures
+  return { ...read, hint: (read.hint && coded.length ? read.hint + ' ' : '') + `${many ? 'Pages' : 'Page'} ${pageSpans(empty)} ${many ? 'have' : 'has'} no text: scanned, drawn or blank` + (telling && empty.length === seen ? ', which is not the same as an empty document.' : '.') + pictures
     + (reader ? (many ? ' If they are scans, ' : ' If it is a scan, ') + reader : blind && telling && empty.length * 2 > seen ? SCAN_COMPONENT_MISSING : '') };
 }
 
@@ -100121,6 +100298,7 @@ const FILE_TOOL_HANDLERS = {
       if (cls.kind === 'glob') resp.patternNote = cls.note;
       // 审计 F 后续:pattern 撞了时间预算(可能是灾难性回溯)—— 已匹配到的照给,如实说「可能不全」(口径同 file_search)。
       if (walked.patternTimedOut) resp.patternNote = 'pattern matching hit its time budget (pattern too slow, possible catastrophic backtracking); listing may be incomplete';
+      foldersNotOpened(resp, walked);
       return resp;
   } },
   file_search: { paths: "read", guardNote: '', handler: async (args, ctx) => {
@@ -100152,20 +100330,26 @@ const FILE_TOOL_HANDLERS = {
         respellWalkPaths(matches, walkRoot, root);   // 第三波(复核 #6):敏感名单与硬链接判据已按 realpath 判完,回给模型的 path 换回调用方的写法
       }
       const resp = { ok: true, root, matches };
-      if (Array.isArray(meta.documents) && meta.documents.length) {
-        const ids = await sensitiveFileIdentities();
-        const documents = [];
-        for (const d of meta.documents) if ((g.own || !isSensitiveDataPath(d.path)) && !(ids.size && await isSensitiveHardlinkAlias(d.path, ids))) documents.push(d);
+      // 内部文件的名字也不说。
+      const ids = ['documents', 'otherDocuments', 'unreadable'].some(key => meta[key]?.length) ? await sensitiveFileIdentities() : new Set(), allowed = [];
+      for (const key of ['documents', 'otherDocuments', 'unreadable']) {
+        const list = [];
+        for (const d of meta[key] || []) if ((g.own || !isSensitiveDataPath(d.path)) && !(ids.size && await isSensitiveHardlinkAlias(d.path, ids))) list.push(d);
+        allowed.push(list);
+      }
+      const [documents, otherDocuments, unreadable] = allowed, others = otherDocuments.length ? await otherDocumentsUnread(otherDocuments) : [];
+      if (documents.length || others.length || meta.documentsListIncomplete) {
         const room = maxResults - (args.group ? matches.reduce((n, m) => n + m.matches.length, 0) : matches.length);
         const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
         let unread = documents.map(d => ({ relativePath: d.relativePath, reason: sealed ? 'privacy_protection' : 'result_limit' }));
-        if (!sealed && room > 0 && !meta.moreMatches) {
+        if (documents.length && !sealed && room > 0 && !meta.moreMatches) {
           const found = await searchDocuments(documents, String(args.pattern || ''), { ignoreCase: args.ignoreCase, context: args.context, maxResults: room, seconds: matches.length ? 5 : 12 }, ctx && ctx.signal);   // 普通文件里已经有命中,文档就少等一会
           if (found.results.length > room || found.timedOut) { found.results.length = Math.min(room, found.results.length); resp.truncated = true; }
           unread = found.unread;
           respellWalkPaths(found.results, walkRoot, root);
           matches.push(...maybeGroup(found.results, args.group));
           resp.documentsSearched = found.searched;
+          if (found.asLiteral) resp.patternNote = (meta.patternNote ? meta.patternNote + '; ' : '') + (found.asLiteral === 'too' ? 'in Word/Excel/PowerPoint/PDF files the matches for the pattern as literal text are included' : 'in Word/Excel/PowerPoint/PDF files the regex matched nothing; those matches are for the pattern as literal text');
           if (found.partly.length) {
             resp.documentsPartlySearched = found.partly.slice(0, 20); resp.documentsPartlySearchedCount = found.partly.length;
             resp.documentsPartlyHint = 'In these documents, what notRead names was not searched (comments, form fields, attachments, link addresses, drawings, …): a word that stands only there is not found. file_read refuses most of these files as they are.';
@@ -100173,13 +100357,25 @@ const FILE_TOOL_HANDLERS = {
           if (found.results.length) resp.documentNote = 'Hits marked document are in the text of Word/Excel/PowerPoint/PDF files; line counts lines of that extracted text. file_read shows the text around it' + (found.partly.length ? '; for files in documentsPartlySearched search again with context (up to 5) instead.' : '.')
             + (found.results.some(hit => hit.document === 'drawing') ? ' Hits with document "drawing" stand in SmartArt, a chart or a text box, which file_read does not show: search again with context (up to 5).' : '');
         }
-        if (unread.length) {
+        unread.push(...others);
+        if (unread.length || meta.documentsListIncomplete) {
+          const has = (...wanted) => unread.some(row => wanted.includes(row.reason)), again = unread.some(row => row.reason === 'time_limit' || row.goesOn);
           const scans = unread.filter(row => ['no_text_only_images', 'most_pages_have_no_text'].includes(row.reason) || row.reason === 'no_text' && /\.pdf$/i.test(row.relativePath));
-          resp.documentsNotSearched = [...scans, ...unread.filter(row => !scans.includes(row))].slice(0, 20); resp.documentsNotSearchedCount = unread.length;   // 扫描件在前:它们有办法读
-          resp.documentsHint = 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF; it refuses most rows that have notRead). Searching again goes on where the time ran out.';
+          if (unread.length) { resp.documentsNotSearched = [...scans, ...unread.filter(row => !scans.includes(row))].slice(0, 20).map(({ goesOn, ...row }) => row); resp.documentsNotSearchedCount = unread.length; }   // 扫描件在前:它们有办法读
+          resp.documentsHint = (unread.length ? 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF; it refuses most rows that have notRead).' : '')
+            + (again ? ' Searching again goes on where the time ran out.' : '') + (has('file_unavailable', 'read_failed') ? ' file_unavailable: in use by another program, just removed, or its drive cannot be reached; close that program and search again.' : '')
+            + (has('old_format', 'format_not_read', 'not_checked') ? ' Old and other formats (.doc, .xls, .ppt, .wps, .xlsb, .rtf …) cannot be read here: save them as .docx, .xlsx, .pptx or .pdf.' : '')
+            + (has('text_not_decodable', 'some_pages_not_decodable') ? ' text_not_decodable: the PDF has no table of its characters, no word in it can be found; look at it with file_read as:"image".' : '');
+          if (meta.documentsListIncomplete) { resp.documentsListIncomplete = true; resp.truncated = true; resp.documentsHint = 'The folder is too large to list its documents in the time of one search: NOT all Word/Excel/PowerPoint/PDF files were looked at, and the missing ones are not named here. Search a smaller root or pass a glob. ' + resp.documentsHint; }
+          resp.documentsHint = resp.documentsHint.trim();
           const reader = scans.length ? await scanReader(ctx) : '';
           if (reader || scans.length && getsNoPictures(ctx)) resp.documentsHint += ` Most likely scans: ${scans.length} (${[...new Set(scans.map(row => row.reason))].join(', ')}).` + (reader ? ' ' + reader : SCAN_COMPONENT_MISSING);
         }
+      }
+      // 打不开的文件和文件夹:别的程序占着、没有权限。里面有没有要找的,没人知道。
+      if (unreadable.length) {
+        resp.filesNotRead = unreadable.slice(0, 20).map(row => ({ relativePath: row.relativePath, reason: row.reason })); resp.filesNotReadCount = unreadable.length;
+        resp.filesNotReadHint = 'these files and folders could not be opened and were NOT searched: in_use = another program holds it, no_access = no permission, not_reachable = the drive or the file gave an error';
       }
       if (Array.isArray(matches) && !matches.length && /\n|(?:^|[^\\])(?:\\\\)*\\n/.test(String(args.pattern || ''))) resp.patternNote = '逐行匹配:含换行的模式不会命中。先搜其中一行,再用 file_read 看上下文。';
       if (meta.engine) resp.engine = meta.engine;
@@ -100198,12 +100394,14 @@ const FILE_TOOL_HANDLERS = {
         if (!matches.length) resp.hint = (resp.hint ? resp.hint + '. ' : '') + 'Nothing found, but ' + meta.skippedLargeFiles.length + ' larger file(s) were NOT searched (see skippedLargeFiles): raise maxFileBytes and search again.';
         resp.skippedLargeHint = 'files larger than maxFileBytes (' + meta.maxFileBytes + ' bytes) were not searched; raise maxFileBytes (max 200MB) to include them';
       } else if (meta.engine === 'rg') resp.maxFileBytes = meta.maxFileBytes;
+      if (meta.otherTextIncomplete) { resp.truncated = true; resp.otherEncodingsHint = 'files that are not UTF-8 (GBK, common for Chinese .txt and .csv) could not all be searched in time; a miss may be in one of them - narrow root or pass a glob'; }
+      if (meta.largeFilesUnknown) resp.skippedLargeHint = 'files larger than maxFileBytes (' + meta.maxFileBytes + ' bytes) are not searched; whether there are any could not be checked in time';
       // 2026-10 走查(R2):非 UTF-8 文件如实上报。nonUtf8Files = 已按 GBK / UTF-16 解码后搜过的文件(命中文本是解码后的,
       // 中文可搜);skippedNonUtf8 = 既不是合法 UTF-8 也不是合法 GBK 的文件(只能按 U+FFFD 宽松解码,命中可能不全)。
       if (meta.nonUtf8Files) { resp.nonUtf8Files = meta.nonUtf8Files; resp.nonUtf8Count = meta.nonUtf8Count; resp.nonUtf8Hint = 'these files are not UTF-8 (GBK / UTF-16); they were decoded accordingly before matching - file_read decodes them the same way'; }
       if (meta.skippedNonUtf8) { resp.skippedNonUtf8 = meta.skippedNonUtf8; resp.skippedNonUtf8Count = meta.skippedNonUtf8Count; resp.skippedNonUtf8Hint = 'these files are neither valid UTF-8 nor GBK; they were matched as lossy UTF-8 so hits may be missing or garbled - try file_read with an explicit encoding'; }
       // F2: literal-fallback marker (invalid regex was searched as escaped literal text) — additive field.
-      if (meta.patternNote) resp.patternNote = meta.patternNote;
+      if (meta.patternNote && !resp.patternNote) resp.patternNote = meta.patternNote;
       // 被默认清单剪掉的目录(build/dist/out/target/coverage …):两个引擎都报,并说怎么放开(修前 handler 把它丢了)。
       if (Array.isArray(meta.prunedDirs) && meta.prunedDirs.length) { resp.prunedDirs = meta.prunedDirs; resp.prunedHint = prunedDirsHint('file_search'); }
       // rg 引擎在 git 仓库里遵守 .gitignore(既有设计),被忽略的文件不搜、返回里却没有任何信号:零命中时如实说一句,
@@ -100256,6 +100454,7 @@ const FILE_TOOL_HANDLERS = {
       if (all.prunedDirs) { resp.prunedDirs = all.prunedDirs; resp.prunedHint = prunedDirsHint('glob'); }
       if (all.depthLimited) { resp.depthLimited = true; resp.depthCutDirs = all.depthCutDirs; resp.depthHint = walkDepthHint(all, 'glob'); }
       if (gp.note) resp.patternNote = gp.note;
+      foldersNotOpened(resp, all);
       return resp;
   } },
   project_snapshot: { paths: "read", guardNote: '', handler: async (args, ctx) => {
@@ -100275,6 +100474,7 @@ const FILE_TOOL_HANDLERS = {
       if (walked.truncated) { resp.truncated = true; resp.hint = walkTruncationHint(walked, 'project_snapshot') + ' (entries are listed breadth-first: every top-level entry comes before deeper ones)'; }
       if (walked.prunedDirs) { resp.prunedDirs = walked.prunedDirs; resp.prunedHint = prunedDirsHint('project_snapshot'); }
       if (walked.depthLimited) { resp.depthLimited = true; resp.depthCutDirs = walked.depthCutDirs; resp.depthHint = walkDepthHint(walked, 'project_snapshot'); }
+      foldersNotOpened(resp, walked);
       return resp;
   } },
 };
@@ -101180,7 +101380,7 @@ const CODE_TOOL_HANDLERS = {
         const { delimiter, fileBytes, ...rest } = out;
         // 行号换成表格里的行号(空行被跳过,序号会错位)。
         for (const pair of rest.duplicateRows ? rest.duplicateRows.rows : []) { pair.line = table.numbers[pair.line - 1]; pair.sameAsLine = table.numbers[pair.sameAsLine - 1]; }
-        return { ...rest, ...(table.unsaved ? { unsavedFormulas: table.unsaved, unsavedFormulasNote: 'These formula cells have no saved value in the file and count as empty here. Open and save the workbook in Excel first.' } : {}), format: 'xlsx', sheet: table.sheet, sheets: table.sheets, fileBytes: table.size,
+        return { ...rest, ...(table.sheetsNotRead ? { sheetsNotRead: table.sheetsNotRead } : {}), ...(table.unsaved ? { unsavedFormulas: table.unsaved, unsavedFormulasNote: 'These formula cells have no saved value in the file and count as empty here. Open and save the workbook in Excel first.' } : {}), format: 'xlsx', sheet: table.sheet, sheets: table.sheets, fileBytes: table.size,
           ...(table.more ? { sampled: true, rowsNote: 'Only the first 50000 rows were read.' } : {}) };
       }
       return dataProfile(p, args);
@@ -109242,9 +109442,7 @@ async function steerAttachments(raw) {
     out.push({ id, name, path: file, size: stat.size, ...(image ? { kind: 'image' } : {}),
       ...(typeof item.protectedImage?.reference === 'string' ? { protectedImage: { reference: item.protectedImage.reference } } : {}),
       ...(sendPath && insideUploads(sendPath) ? { sendPath } : {}),
-      ...(typeof item.textPreview === 'string' ? { textPreview: item.textPreview.slice(0, 12000) } : {}),
-      ...(typeof item.ocrText === 'string' ? { ocrText: item.ocrText.slice(0, 12000) } : {}),
-      ...(typeof item.transcript === 'string' ? { transcript: item.transcript.slice(0, 12000) } : {}) });
+      ...attachmentWords(item, 12000) });
   }
   return out;
 }
@@ -109816,7 +110014,9 @@ async function maybeTranscribeAudioAttachment(file) {
     const prompt = await voiceLexiconAsrPromptFor(resolved.provider, '');   // 59 号文:个人词当提示(会议录音里的人名、项目名)
     const result = await transcribeAudioViaProvider(resolved.provider, resolved.asrModel, { audio, contentType: mime, filename: file.name, language: '', prompt });
     if (result.failure) { file.transcribeError = result.failure.code; return; }
-    file.transcript = String(result.text || '').slice(0, 12000);
+    const said = String(result.text || '');
+    file.transcript = attachmentHead(said, 12000);
+    if (said.length > file.transcript.length) file.transcriptChars = said.length;
   } catch { file.transcribeError = 'asr.internal'; }
 }
 // v1.9 图片输入增强(与上面音频转写同模具:尽力而为、绝不 throw、未配置/缺席零行为):
@@ -109852,7 +110052,10 @@ async function maybeOcrImageAttachment(file) {
     if (!result || result.ok === false) return;
     const text = typeof result.text === 'string' ? result.text
       : (typeof result.content === 'string' ? result.content : '');
-    if (text.trim()) file.ocrText = text.slice(0, IMAGE_OCR_MAX_CHARS);
+    if (text.trim()) {
+      file.ocrText = attachmentHead(text, IMAGE_OCR_MAX_CHARS);
+      if (text.length > file.ocrText.length) file.ocrChars = text.length;
+    }
   } catch (error) { file.ocrError = error.code === 'privacy.media_not_supported' ? error.code : 'ocr.internal'; }
 }
 
@@ -115922,9 +116125,8 @@ async function stewardContinueAttachments(raw) {
     const textLike = /\.(txt|md|json|js|ts|tsx|jsx|py|ps1|bat|cmd|csv|xml|svg|html|css|yaml|yml|ini|log)$/i.test(name);
     const media = /\.(png|jpe?g|gif|webp|bmp|wav|mp3|m4a|webm|ogg|flac)$/i.test(name);
     // 图片 OCR / 音频转写由上传端生成,仍按用户资料传递;文本文件的预览则重新从真实文件读取。
-    const textPreview = textLike && stat.size <= 256 * 1024 ? decodeTextFileBytes(await fsp.readFile(real), true).slice(0, 12000)
-      : media && typeof item.textPreview === 'string' ? item.textPreview.slice(0, 4000) : '';
-    attachments.push({ id, name, path: real, size: stat.size, textPreview,
+    const words = textLike && stat.size <= 256 * 1024 ? attachmentWords({ textPreview: decodeTextFileBytes(await fsp.readFile(real), true) }, 12000) : media ? attachmentWords(item, 4000) : {};
+    attachments.push({ id, name, path: real, size: stat.size, textPreview: '', ...words,
       ...(/\.(png|jpe?g|gif|webp|bmp)$/i.test(name) ? { kind: 'image' } : {}),
       ...(/\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(name) ? { kind: 'audio' } : {}) });
   }
@@ -119978,7 +120180,7 @@ function stewardFileReadArgs(args, ctx) {
 }
 function stewardFileVisualResult(out) {
   const result = {};
-  for (const key of ['mode', 'images', 'imageWarnings', 'totalImages', 'nextImageOffset', 'totalPages', 'pageOffset', 'nextPageOffset', 'truncated', 'offset', 'nextOffset', 'totalChars', 'nextLine', 'lineTruncated', 'lineOffset', 'lineLimit', 'hint', 'note']) {
+  for (const key of ['mode', 'images', 'imageWarnings', 'totalImages', 'nextImageOffset', 'totalPages', 'pageOffset', 'nextPageOffset', 'truncated', 'offset', 'nextOffset', 'totalChars', 'nextLine', 'lineTruncated', 'lineOffset', 'lineLimit', 'hint', 'note', 'notRead', 'sheetsNotRead', 'encodingWarning']) {
     if (out[key] !== undefined) result[key] = out[key];
   }
   return result;
@@ -125724,8 +125926,7 @@ function stewardSanitizeAttachments(raw) {
     const rec = { id, name, path: String(a.path || '').slice(0, 1200), size: Math.max(0, Number(a.size) || 0) };
     if (typeof a.protectedImage?.reference === 'string') rec.protectedImage = { reference: a.protectedImage.reference };
     if (a.kind === 'audio') rec.kind = 'audio';
-    if (typeof a.textPreview === 'string') rec.textPreview = a.textPreview.slice(0, 4000);
-    out.push(rec);
+    out.push(Object.assign(rec, attachmentWords(a, 4000)));   // 录音和图片里的字也带上:修前管家只看见一个文件名
   }
   return out;
 }
@@ -135891,7 +136092,7 @@ const MediaImageHost = (() => {
   }
   const LOCAL_SOURCE_LIMIT = 50 * 1024 * 1024;
   const localHelperHashes = Object.freeze({
-    'native-file-read.py': '821945902ad245226ec3845d5a41428e16cbed409c5a85fbaa8af454d8a53a73',
+    'native-file-read.py': '081821802cc1b0ed8dc775909e6a4a2e1c687c36f0fb96fb5e3a2f3b6e109d47',
     'native-video-read.py': '6507276ec499d10ef249d20e6955d1877cd3cebd3f04e39720d5107600aaf32d',
   });
   const localPythonStartupHashes = Object.freeze({

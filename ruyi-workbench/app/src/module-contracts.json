@@ -3108,6 +3108,15 @@
       ]
     },
     {
+      "file": "03a-attachment-text.js",
+      "layer": "foundation",
+      "provides": [
+        "attachmentHead",
+        "attachmentWords"
+      ],
+      "requires": []
+    },
+    {
       "file": "03-bridge-guard.js",
       "layer": "foundation",
       "provides": [
@@ -4412,6 +4421,13 @@
           "symbol": "LiveRightsHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "03a-attachment-text.js",
+          "symbol": "attachmentHead",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -19699,7 +19715,10 @@
         "HTML_DROP_TAGS",
         "HTML_MAX_LINKS",
         "HTML_VOID_TAGS",
+        "NOT_READ_REASONS",
         "NativeSourceHooks",
+        "OTHER_DOCUMENT_EXT",
+        "OTHER_DOCUMENT_TYPES",
         "PATH_MATCH_WORKER_SRC",
         "PROFILE_CELL_MAX_CHARS",
         "PROFILE_DELIMITER_NAMES",
@@ -19710,6 +19729,7 @@
         "SEARCH_CJK_RE",
         "SEARCH_DEFAULT_MAX_FILE_BYTES",
         "SEARCH_DOCUMENT_EXT",
+        "SEARCH_DOCUMENT_TYPES",
         "SEARCH_JS_DEFAULT_MAX_FILES",
         "SEARCH_MAX_FILE_BYTES_CEILING",
         "SECRET_PLACEHOLDER_RE",
@@ -19854,8 +19874,10 @@
         "normalizeGlobPatternForRoot",
         "normalizeProfileDelimiter",
         "normalizeSearchPattern",
+        "notReadReason",
         "numericStats",
         "openHttpRequest",
+        "otherDocumentsUnread",
         "parseBaiduHtml",
         "parseBingHtml",
         "parseCsv",
@@ -19879,11 +19901,14 @@
         "probeRgAsync",
         "probeRgInfoSync",
         "profileBinaryKind",
+        "profileBlank",
         "profileCellValue",
         "profileColumnCapMeta",
         "profileGb18030Decoder",
         "profileJsonArrayHead",
         "profileJsonColumns",
+        "profileJsonLines",
+        "profileNumber",
         "profileRows",
         "proxyConnectTunnel",
         "proxyForUrl",
@@ -19905,6 +19930,7 @@
         "rgProbeResolve",
         "rgRepairNonUtf8",
         "rgSkippedLargeFiles",
+        "rgUnreadable",
         "runGit",
         "safeFromCodePoint",
         "searchBackendNeverFallsBack",
@@ -19958,6 +19984,7 @@
         "walkDepthHint",
         "walkEnvelopeEntries",
         "walkFiles",
+        "walkGaps",
         "walkTruncationHint",
         "webCachePath",
         "webCacheStore",
@@ -20512,6 +20539,13 @@
           "kinds": [
             "call"
           ]
+        },
+        {
+          "provider": "01h-privacy-core.js",
+          "symbol": "PrivacyCore",
+          "kinds": [
+            "read"
+          ]
         }
       ]
     },
@@ -20784,6 +20818,7 @@
         "SCREENSHOT_EMBED_MAX_BYTES",
         "SEARCH_DOCUMENTS_MAX",
         "SEARCH_DOCUMENTS_SECONDS",
+        "SHEET_NAME_RE",
         "SHELL_TOOL_HANDLERS",
         "SINGLE_FILE_CHECKPOINTS",
         "SKILL_IMPORT_RECORD",
@@ -20858,6 +20893,7 @@
         "firstParaDesc",
         "foldFrontmatterBlock",
         "foldLookalikes",
+        "foldersNotOpened",
         "getsNoPictures",
         "guardedWalkRoot",
         "hasTextLineBreak",
@@ -22613,6 +22649,13 @@
         {
           "provider": "11-native-tools.js",
           "symbol": "normalizeSearchPattern",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "otherDocumentsUnread",
           "kinds": [
             "call"
           ]
@@ -26028,6 +26071,20 @@
           ]
         },
         {
+          "provider": "03a-attachment-text.js",
+          "symbol": "attachmentHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-attachment-text.js",
+          "symbol": "attachmentWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -28712,6 +28769,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "pathWithinRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-attachment-text.js",
+          "symbol": "attachmentWords",
           "kinds": [
             "call"
           ]
@@ -34985,6 +35049,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "endThreadConsent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-attachment-text.js",
+          "symbol": "attachmentWords",
           "kinds": [
             "call"
           ]

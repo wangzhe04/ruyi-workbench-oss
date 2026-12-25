@@ -123,6 +123,10 @@
       "note": "会话存储 v2(head+NDJSON 正文)/索引/load-save/checkpoint journal/日志"
     },
     {
+      "file": "03a-attachment-text.js",
+      "note": "Words of an attached file in its record: the beginning, cut at a line, and how long the whole is"
+    },
+    {
       "file": "03-bridge-guard.js",
       "note": "桥接写族覆盖审计/工作区护栏"
     },
