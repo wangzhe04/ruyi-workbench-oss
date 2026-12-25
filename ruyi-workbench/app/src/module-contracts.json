@@ -20675,6 +20675,13 @@
           "kinds": [
             "call"
           ]
+        },
+        {
+          "provider": "01h-privacy-core.js",
+          "symbol": "PrivacyCore",
+          "kinds": [
+            "read"
+          ]
         }
       ]
     },

@@ -10,7 +10,7 @@ const candidates = [process.env.RUYI_BUNDLED_PYTHON, 'python', 'python3'].filter
 const withPdf = candidates.map(exe => runs(exe, 'import pdfplumber')).find(Boolean), python = withPdf || candidates.map(exe => runs(exe, 'import zipfile')).find(Boolean);
 if (python) process.env.RUYI_BUNDLED_PYTHON = python;
 const srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
-const { FileVisualIo } = require('../lib/server-internals').loadServerInternals(['FileVisualIo']);
+const { FileVisualIo, __eval } = require('../lib/server-internals').loadServerInternals(['FileVisualIo'], { withEval: true });
 const HELPER = path.resolve(__dirname, '../../ruyi-workbench/resources/native-file-read.py');
 after(() => { try { srv.killAllMcpClients(); } catch {} try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {} });
 const needsPython = { skip: python ? false : 'no Python' }, needsPdf = { skip: withPdf ? false : 'no Python with pdfplumber' };
@@ -30,6 +30,9 @@ const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main
 const word = (body, more = {}) => zip({ 'word/document.xml': `<w:document ${W}><w:body>${body}</w:body></w:document>`, ...more });
 const run = (text, props = '') => `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''}<w:t>${text}</w:t></w:r>`, raised = text => run(text, '<w:vertAlign w:val="superscript"/>'), lowered = text => run(text, '<w:vertAlign w:val="subscript"/>');
 const para = (...inside) => `<w:p>${inside.join('')}</w:p>`, math = inside => `<m:oMath>${inside}</m:oMath>`, mr = text => `<m:r><m:t>${text}</m:t></m:r>`;
+const field = kind => `<w:r><w:fldChar w:fldCharType="${kind}"/></w:r>`, tick = state => `<w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:checkBox><w:sizeAuto/>${state}</w:checkBox></w:ffData></w:fldChar></w:r><w:r><w:instrText> FORMCHECKBOX </w:instrText></w:r>${field('end')}`;
+const STYLES = `<w:styles ${W}><w:style w:type="character" w:styleId="Up"><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style><w:style w:type="character" w:styleId="UpToo"><w:basedOn w:val="Up"/></w:style><w:style w:type="character" w:styleId="Old"><w:rPr><w:strike/></w:rPr></w:style><w:style w:type="character" w:styleId="Round"><w:basedOn w:val="Round"/></w:style></w:styles>`;
+const pick = text => `<w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:ddList><w:listEntry w:val="${text}"/></w:ddList></w:ffData></w:fldChar></w:r><w:r><w:instrText> FORMDROPDOWN </w:instrText></w:r>`;
 // Each row: what stands in the paragraph, and what a person reads there.
 const WORD = [
   [para('<w:pPr><w:tabs><w:tab w:val="right" w:pos="9000"/><w:tab w:val="clear" w:pos="1"/></w:tabs></w:pPr>', run('12'), '<w:r><w:tab/></w:r>', run('30'), '<w:r><w:tab/></w:r>', run('360')), '12\t30\t360'],
@@ -54,12 +57,31 @@ const WORD = [
   [para(run('盒'), '<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:txbxContent>' + para(run('甲')) + '</w:txbxContent></mc:Choice><mc:Fallback><w:txbxContent>' + para(run('甲')) + para(run('乙 88')) + '</w:txbxContent></mc:Fallback></mc:AlternateContent></w:r>'), '盒\n甲\n乙 88'],
   [para('<w:hyperlink>'.repeat(900) + run('很深') + '</w:hyperlink>'.repeat(900)), '很深'],
   [para(run('第 '), '<w:r><w:instrText> PAGE </w:instrText></w:r>', run('7'), run(' 页')), '第 7 页'],
+  // A field inside a field: { = { NUMPAGES } - 1 } shows 11. What the inner one shows is part of the formula of the outer one.
+  [para(run('共 '), field('begin'), '<w:r><w:instrText> = </w:instrText></w:r>', field('begin'), '<w:r><w:instrText> NUMPAGES </w:instrText></w:r>', field('separate'), run('12'), field('end'), '<w:r><w:instrText> - 1 </w:instrText></w:r>', field('separate'), run('11'), field('end'), run(' 页')), '共 11 页'],
+  [para(field('begin'), run('没有写完的域 5')), '没有写完的域 5'],
+  // Struck: the old price and the new one are two numbers.
+  [para(run('价 '), run('199', '<w:strike/>'), run('99'), run('0', '<w:strike w:val="0"/>')), '价 199 990'],
+  // Raised, lowered or struck by a style of its own, or by the one that this comes from.
+  [para(run('10'), run('6', '<w:rStyle w:val="Up"/>'), run(' 与 10'), run('3', '<w:rStyle w:val="UpToo"/>'), run('，10'), run('4', '<w:rStyle w:val="UpToo"/><w:vertAlign w:val="baseline"/>'), run('；5'), run('7', '<w:rStyle w:val="Old"/>'), run('；10'), run('8', '<w:rStyle w:val="Up"/><w:strike w:val="0"/>')), '10^6 与 10^3，104；5 7；10^8'],
+  // What was picked in an old form stands in the field itself, not in its text.
+  [para(run('颜色 '), '<w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:name w:val="a"/><w:ddList><w:result w:val="1"/><w:listEntry w:val="红"/><w:listEntry w:val="蓝"/></w:ddList></w:ffData></w:fldChar></w:r>', '<w:r><w:instrText> FORMDROPDOWN </w:instrText></w:r>', field('end'), run(' 同意 '), tick('<w:default w:val="0"/><w:checked/>'), run(' 加急 '), tick('<w:default w:val="0"/>')), '颜色 蓝 同意 ☑ 加急 ☐'],
+  // … once: some programs write the choice as text, too. And it stays apart from the numbers beside it, or inside the formula of another field.
+  [para(run('共 '), pick('12'), field('separate'), run('12'), field('end'), run(' 件')), '共 12 件'],
+  [para(run('等级 5'), pick('12'), field('end'), run('3 公斤')), '等级 5 12 3 公斤'],
+  [para(run('甲 '), field('begin'), '<w:r><w:instrText> IF </w:instrText></w:r>', tick('<w:checked/>'), field('separate'), run('11'), field('end')), '甲 11'],
+  // A field that draws a sign and has no text: something is missing here.
+  [para(run('5'), field('begin'), '<w:r><w:instrText> SYMBOL 177 \\f "Symbol" </w:instrText></w:r>', field('end'), run('3 mm')), '5\ufffd3 mm'],
+  [para(run('5 '), field('begin'), '<w:r><w:instrText> SYMBOL 177 </w:instrText></w:r>', field('separate'), field('end'), run('3 mm')), '5 \ufffd3 mm'],
+  [para(run('色 '), pick('红'), field('separate'), run(' '), field('end'), run('完')), '色 红 完'],
+  [para(run('3 '), field('begin'), '<w:r><w:instrText> e</w:instrText></w:r><w:r><w:instrText>q \\f(1,2) </w:instrText></w:r>', field('end'), run(' kg')), '3 \ufffd kg'],
   [para(run('好'), '<w:r><mc:AlternateContent><mc:Choice Requires="w16se"><w16se:symEx w16se:font="Segoe UI Emoji" w16se:char="1F60A"/></mc:Choice><mc:Fallback><w:t>😊</w:t></mc:Fallback></mc:AlternateContent></w:r>'), '好😊'],
 ];
 test('Word: what stands apart stays apart', needsPython, async () => {
-  const f = folder({ 'a.docx': word(WORD.map(([xml]) => xml).join('')) });
+  const f = folder({ 'a.docx': word(WORD.map(([xml]) => xml).join(''), { 'word/styles.xml': STYLES }) });
   assert.deepEqual(lines(await f.read('a.docx')), WORD.flatMap(([, text]) => text.split('\n')));
   // The search reads the same text, and a hit after a line break still finds its heading.
+  assert.deepEqual((await f.search('没有写完的域')).documentsPartlySearched, [{ relativePath: 'a.docx', notRead: ['fields'] }]);
   assert.deepEqual((await f.search('12\\t30\\t360')).matches.map(hit => hit.text), ['12\t30\t360']); assert.equal((await f.search('1230360')).matches.length, 0);
   const g = folder({ 'b.docx': word('<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr>' + run('甲') + '</w:p>' + para(run('一'), '<w:r><w:br/></w:r>', run('二')) + '<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr>' + run('乙') + '</w:p>' + para(run('金额 360'))) });
   assert.deepEqual((await g.search('360')).matches.map(hit => hit.document), ['乙']);
@@ -67,20 +89,39 @@ test('Word: what stands apart stays apart', needsPython, async () => {
 test('PowerPoint, OpenDocument and Excel: the same', needsPython, async () => {
   const A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"', ODF = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"';
   const f = folder({
-    'a.pptx': zip({ 'ppt/presentation.xml': '<p/>', 'ppt/slides/slide.xml': `<s ${A}><a:p><a:r><a:t>10</a:t></a:r><a:br/><a:r><a:t>20</a:t></a:r></a:p><a:p><a:r><a:t>10</a:t></a:r><a:r><a:rPr baseline="30000"/><a:t>6</a:t></a:r></a:p></s>`, 'ppt/slides/slide2.xml': `<s ${A}><a:p><a:r><a:t>第二张</a:t></a:r></a:p></s>` }),
-    'b.odt': zip({ 'content.xml': `<office:document-content ${ODF}><office:automatic-styles><style:style style:name="T1"><style:text-properties style:text-position="super 58%"/></style:style></office:automatic-styles><office:body>`
+    'a.pptx': zip({ 'ppt/presentation.xml': '<p/>', 'ppt/slides/slide.xml': `<s ${A}><a:p><a:r><a:t>10</a:t></a:r><a:br/><a:r><a:t>20</a:t></a:r></a:p><a:p><a:r><a:t>10</a:t></a:r><a:r><a:rPr baseline="30000"/><a:t>6</a:t></a:r></a:p><a:p><a:r><a:rPr strike="sngStrike"/><a:t>199</a:t></a:r><a:r><a:rPr strike="noStrike"/><a:t>99</a:t></a:r></a:p></s>`, 'ppt/slides/slide2.xml': `<s ${A}><a:p><a:r><a:t>第二张</a:t></a:r></a:p></s>` }),
+    'b.odt': zip({ 'content.xml': `<office:document-content ${ODF}><office:automatic-styles><style:style style:name="T1"><style:text-properties style:text-position="super 58%"/></style:style><style:style style:name="T2"><style:text-properties style:text-line-through-style="solid"/></style:style></office:automatic-styles><office:body>`
       + '<text:p>12<text:tab/>30<text:line-break/>40<text:s text:c="3"/>56</text:p><text:p>360<text:note><text:note-citation>1</text:note-citation><text:note-body><text:p>含税 13</text:p></text:note-body></text:note>元</text:p>'
-      + '<text:p>10<text:span text:style-name="T1">6</text:span></text:p><text:p>共 5<draw:frame><svg:desc>图 7</svg:desc></draw:frame>8</text:p></office:body></office:document-content>' }),
-    'c.xlsx': zip({ 'xl/workbook.xml': '<workbook/>', 'xl/sharedStrings.xml': '<sst><si><r><t>10</t></r><r><rPr><vertAlign val="superscript"/></rPr><t>6</t></r></si><si><t>東京</t><rPh><t>トウキョウ</t></rPh></si></sst>', 'xl/worksheets/sheet1.xml': '<worksheet><row><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1"><v>12</v></c></row></worksheet>' }),
+      + '<text:p>10<text:span text:style-name="T1">6</text:span></text:p><text:p><text:span text:style-name="T2">199</text:span>99</text:p><text:p>共 5<draw:frame><svg:desc>图 7</svg:desc></draw:frame>8</text:p></office:body></office:document-content>' }),
+    'c.xlsx': zip({ 'xl/workbook.xml': '<workbook/>', 'xl/sharedStrings.xml': '<sst><si><r><t>10</t></r><r><rPr><vertAlign val="superscript"/></rPr><t>6</t></r></si><si><t>東京</t><rPh><t>トウキョウ</t></rPh></si><si><r><rPr><strike/></rPr><t>199</t></r><r><t>99</t></r></si></sst>', 'xl/worksheets/sheet1.xml': '<worksheet><row><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1"><v>12</v></c><c r="D1" t="s"><v>2</v></c><c r="E1" t="inlineStr"><is><r><rPr><strike/></rPr><t>5</t></r><r><t>4</t></r></is></c></row></worksheet>' }),
   });
-  assert.deepEqual(lines(await f.read('a.pptx')), ['10', '20', '10^6', '第二张']);
-  assert.deepEqual(lines(await f.read('b.odt')), ['12\t30', '40   56', '360 [1] 元', '含税 13', '10^6', '共 5 图 7 8']);
-  assert.deepEqual(lines(await f.read('c.xlsx')), ['A1: 10^6\tB1: 東京\tC1: 12']);
+  assert.deepEqual(lines(await f.read('a.pptx')), ['10', '20', '10^6', '199 99', '第二张']);
+  assert.deepEqual(lines(await f.read('b.odt')), ['12\t30', '40   56', '360 [1] 元', '含税 13', '10^6', '199 99', '共 5 图 7 8']);
+  assert.deepEqual(lines(await f.read('c.xlsx')), ['A1: 10^6\tB1: 東京\tC1: 12\tD1: 199 99\tE1: 5 4']);
 });
-test('under protection the text is the same, and a mark that cannot be read is refused', needsPython, () => {
-  const read = body => JSON.parse(cp.spawnSync(python, ['-I', '-B', '-X', 'utf8', HELPER, '--protected', '.docx', JSON.stringify({ pageOffset: 1, pageLimit: 1, visual: false, ownerStub: false })], { windowsHide: true, encoding: 'utf8', input: zip({ '[Content_Types].xml': '<Types/>', 'word/document.xml': `<w:document ${W}><w:body>${body}</w:body></w:document>` }) }).stdout);
-  for (const [xml, text] of WORD.slice(0, 4).concat([WORD[5], WORD[7]])) assert.equal(read(xml).content, text, JSON.stringify(read(xml)));
-  assert.equal(read(para(run('5'), '<w:r><w:sym w:font="Company Logo" w:char="F0A1"/></w:r>', run('3'))).ok, false);
+test('under protection the text is the same, and what is private stays in one piece', needsPython, async () => {
+  // The real reader behind the real host side; only the checked runtime of the full package is replaced by this Python.
+  __eval('MediaImageHooks.runLocalMediaHelper = (...args) => globalThis.__truthHelper(...args)');
+  globalThis.__truthHelper = async (_name, args, input) => JSON.parse(cp.spawnSync(python, ['-I', '-B', '-X', 'utf8', HELPER, ...args], { windowsHide: true, input }).stdout.toString('utf8'));
+  // Personal data on, and a rule of the user's own (in the product a worker finds its hits).
+  const rules = [{ kind: 'regex', id: 'own', value: 'PRJ-\\d{8}', category: 'CREDENTIAL' }], config = { personal: true, rules }, hits = text => [...text.matchAll(/PRJ-\d{8}/g)].map(hit => ({ ruleIds: ['own'], category: 'CREDENTIAL', start: hit.index, end: hit.index + hit[0].length }));
+  const policy = { config, prepareDetector: async () => __eval('PrivacyCore').createDetector({ ...config, regexMatches: hits }) };
+  const file = (ext, parts) => FileVisualIo.protectedDocument('a' + ext, { as: 'text' }, null, undefined, zip({ '[Content_Types].xml': '<Types/>', ...parts }), policy), read = body => file('.docx', { 'word/document.xml': `<w:document ${W}><w:body>${body}</w:body></w:document>` });
+  for (const [xml, text] of WORD.slice(0, 4).concat([WORD[5], WORD[7]])) assert.equal((await read(xml)).content, text);
+  // The sign that is put between two numbers must not hide an address, a phone number or an ID from the protection …
+  const struck = text => run(text, '<w:strike/>');
+  for (const [parts, text] of [[[run('user12'), struck('34@example.com')], 'user1234@example.com'], [[run('user12'), struck('34＠example.com')], 'user1234＠example.com'], [[run('身份证 11010519491231'), struck('002X')], '身份证 11010519491231002X'],
+    [[run('电话 1380013'), raised('8000')], '电话 13800138000'], [[run('138-1234'), struck('-5678')], '138-1234-5678'], [[run('PRJ-2024'), struck('0017')], 'PRJ-20240017']]) assert.equal((await read(para(...parts))).content, text);
+  // … nor in a picture or for the index, where nobody can ask the rules: there it is one piece as it always was.
+  assert.equal((await FileVisualIo.protectedDocument('a.docx', { as: 'text' }, null, undefined, zip({ '[Content_Types].xml': '<Types/>', 'word/document.xml': `<w:document ${W}><w:body>${para(run('PRJ-2024'), struck('0017'))}</w:body></w:document>` }))).content, 'PRJ-20240017');
+  // … and everything else stays readable and apart.
+  for (const [parts, text] of [[[run('价 '), struck('199'), run('99 元')], '价 199 99 元'], [[run('电话 13812345678'), raised('1')], '电话 13812345678^1'], [[struck('1200000'), run('1150000')], '1200000 1150000'], [[struck('2024-12-25'), run('2024-12-26')], '2024-12-25 2024-12-26'],
+    [[run('10'), raised('3'), run(' 10'), raised('4'), run(' 10'), raised('5'), run(' 10'), raised('6')], '10^3 10^4 10^5 10^6'], [[run('不认识的字 \ufffd')], '不认识的字 \ufffd'], [[run('面积10'), raised('6'), run('平方米,联系zhang@example.com。')], '面积10^6平方米,联系zhang@example.com。']]) assert.equal((await read(para(...parts))).content, text);
+  const X = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"', cell = (ref, i) => `<c r="${ref}" t="s"><v>${i}</v></c>`;
+  const table = await file('.xlsx', { 'xl/workbook.xml': `<workbook ${X}><sheets><sheet name="a" sheetId="1" r:id="r1"/></sheets></workbook>`, 'xl/_rels/workbook.xml.rels': '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+    'xl/sharedStrings.xml': `<sst ${X}><si><t>不认识的字 \ufffd</t></si><si><r><t>电话 1380013</t></r><r><rPr><strike/></rPr><t>8000</t></r></si><si><r><t>10</t></r><r><rPr><vertAlign val="superscript"/></rPr><t>6</t></r></si></sst>`, 'xl/worksheets/sheet1.xml': `<worksheet ${X}><sheetData><row r="1">${cell('A1', 0)}${cell('B1', 1)}${cell('C1', 2)}</row></sheetData></worksheet>` });
+  assert.equal(table.content, 'A1: 不认识的字 \ufffd\tB1: 电话 13800138000\tC1: 10^6', JSON.stringify(table));
+  assert.equal((await read(para(run('5'), '<w:r><w:sym w:font="Company Logo" w:char="F0A1"/></w:r>', run('3')))).ok, false);
 });
 test('every worksheet counts, whatever its part is called, and one that is not there is named', needsPython, async () => {
   const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', sheet = text => `<worksheet><row><c r="A1" t="str"><v>${text}</v></c></row></worksheet>`;

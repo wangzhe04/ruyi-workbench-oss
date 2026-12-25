@@ -175,6 +175,17 @@ const FileVisualIo = (() => {
   const isDocumentPath = p => DOCUMENT_EXT.test(String(p || ''));
   const documentRefusals = new Set(['document_encrypted', 'document_stub', 'document_hidden_content', 'document_projection_limit',
     'document_visual_required', 'document_render_unavailable', 'document_page_range', 'document_invalid', 'reader_unavailable']);
+  // The reader puts a sign between numbers that stand apart (10^6, a struck 199 beside 99), under protection with \x01 before it. Where both
+  // sides together are something private, such as a phone number whose end is struck, the sign goes: the protection has to see it whole.
+  // Asked are the rules of the user and the built-in ones for personal and technical data, also when they are off: the text may still be
+  // sent when they are on. Without a policy to ask (the index), or if that fails, all signs go, and numbers stand as they did before.
+  async function settleAdded(text, policy, signal) {
+    const [first, ...rest] = text.split('\x01'); if (!rest.length) return text;
+    let joined = first; const cuts = rest.map(part => { const at = joined.length; joined += part.slice(1); return at; });
+    if (!policy) return joined;
+    let whole; try { whole = [...PrivacyCore.createDetector({ personal: true, technical: true }).detect(joined), ...(await policy.prepareDetector([joined], { signal, deadline: Date.now() + 10000 })).detect(joined)]; } catch { return joined; }
+    return first + rest.map((part, i) => (whole.some(({ start, end }) => start < cuts[i] && cuts[i] < end) ? part.slice(1) : part)).join('');
+  }
   async function protectedDocument(p, args, _helperPath, signal, bytes, mediaPolicy) {
     const refuse = (code, hint) => ({ ok: false, code, hint });
     const cancelled = () => refuse('aborted', 'The protected document read was cancelled.');
@@ -208,7 +219,8 @@ const FileVisualIo = (() => {
       return { ...refuse(result.code, result.hint), ...found };
     }
     if (result?.ok !== true || result.mode !== 'document' || typeof result.content !== 'string' || !Array.isArray(result.images)) return invalid();
-    const { projection, content, images } = result;
+    const { projection, images } = result, content = visual || ext === '.pdf' ? result.content : await settleAdded(result.content, mediaPolicy, signal);
+    if (signal?.aborted) return cancelled();
     if (!visual) {
       return projection === 'document-text' && content.length <= 40000 && !images.length
         ? { ok: true, mode: 'document', projection, content, images: [] } : invalid();

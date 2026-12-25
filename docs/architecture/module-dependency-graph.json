@@ -5,8 +5,8 @@
   "summary": {
     "modules": 197,
     "providedSymbols": 5856,
-    "requiredSymbols": 5616,
-    "edges": 1261,
+    "requiredSymbols": 5617,
+    "edges": 1262,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -20938,6 +20938,13 @@
           "symbol": "programToStart",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01h-privacy-core.js",
+          "symbol": "PrivacyCore",
+          "kinds": [
+            "read"
           ]
         }
       ]
@@ -53157,6 +53164,14 @@
       "to": "00c-program-start.js",
       "symbols": [
         "programToStart"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "11c-file-visual-io.js",
+      "to": "01h-privacy-core.js",
+      "symbols": [
+        "PrivacyCore"
       ],
       "direction": "backward"
     },
