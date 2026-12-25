@@ -278,7 +278,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   ok(mod.validateApiKeyShape('openai-compatible', 'sk-abc\ndef123').code === 'keyWhitespace', 'C4 含换行 -> keyWhitespace');
   ok(mod.validateApiKeyShape('openai-compatible', '\u2022\u2022\u2022\u20221234').code === 'keyMasked', 'C5 遮盖值 -> keyMasked');
   ok(mod.validateApiKeyShape('openai-compatible', 'sk-abc').code === 'keyTooShort', 'C6 过短 -> keyTooShort');
-  ok(mod.validateApiKeyShape('openai-compatible', 'sk-' + 'a'.repeat(600)).code === 'keyTooLong', 'C7 过长 -> keyTooLong');
+  ok(mod.validateApiKeyShape('openai-compatible', 'sk-' + 'a'.repeat(8190)).code === 'keyTooLong' && mod.validateApiKeyShape('openai-compatible', 'sk-' + 'a'.repeat(3000)).ok, 'C7 过长 -> keyTooLong');
   ok(mod.validateApiKeyShape('openai-compatible', 'sk-1234567890').ok === true && mod.validateApiKeyShape('openai-compatible', 'sk-1234567890').warn === '',
     'C8 正常 sk- key 通过且无提示');
   ok(mod.validateApiKeyShape('openai-compatible', 'abcdefghij').ok === true && mod.validateApiKeyShape('openai-compatible', 'abcdefghij').warn === 'keyPrefixWarning',

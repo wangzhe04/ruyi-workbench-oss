@@ -1017,14 +1017,11 @@
   "playbook.create.saveFailed": "保存失败：{{reason}}",
   "playbook.create.saved": "已存为一键任务",
   "playbook.create.saving": "保存中…",
-  "provider.advanced": "高级（系统提示 / 采样温度 / 备用端点）",
+  "provider.advanced": "高级（系统提示 / 采样温度）",
   "provider.apiKey": "API 密钥",
   "provider.apiKeyOptionalPlaceholder": "本机模型不用填，留空就行",
   "provider.apiKeyOptionalHint": "本机模型不需要 API Key，留空即可。",
   "provider.autoDetect": "自动检测",
-  "provider.backupEndpoints": "备用端点（每行一个，最多 3；主端点连不上时按序切换）",
-  "provider.customHeaders": "自定义请求头（每行一个，名称: 值；每次请求此服务商都会带上；同名会覆盖内置头）",
-  "provider.customHeadersPlaceholder": "X-Organization: org-123",
   "provider.configureApiKey": "配置 API 密钥",
   "provider.contextAutoHint": "留空自动检测，也可输入 128K、3.5M 等数值，范围为 8,000 至 10,000,000。切换到此引擎后可查看生效值与来源。",
   "provider.contextLocalHint": "本机模型的实际上下文长度由服务端决定：Ollama 看 OLLAMA_CONTEXT_LENGTH 或模型的 num_ctx，LM Studio 看加载模型时设置的「上下文长度」，llama.cpp 看启动参数 --ctx-size。服务端设得比对话所需小时，超出部分会被悄悄截掉而不会报错——请在服务端调大，或在上方填入服务端的实际窗口，如意会据此提前压缩。如果这个地址是转发到云端模型的中转网关（如 new-api、one-api、LiteLLM），请在上方填入上游模型的窗口。",
@@ -1587,7 +1584,7 @@
   "settings.monthlyBudget.amountPlaceholder": "如 200（留空 = 不设）",
   "settings.monthlyBudget.hint": "设置每月成本上限后，「用量」页签会显示进度；超出时给一条不阻断的软提示。只计所选币种的费用，别的币种不换算、不计入。留空 = 不设预算。金额只作估算参照，非实际扣费。",
   "settings.monthlyBudget.title": "月度成本预算（可选）",
-  "settings.network": "联网搜索",
+  "settings.network": "网络",
   "settings.network.hint": "配置后 AI 可以联网搜索；断网时自动读本地缓存。",
   "settings.outputStyle": "输出风格",
   "settings.outputStyle.concise": "简洁（直接给结果）",
@@ -6114,6 +6111,27 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin": "搜索服务失败时改用内置搜索"
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "你配的搜索服务出错时，退回公网的内置免费搜索。注意：查询词会发到公网。"
   ,"settings.catalog.capabilityProbeUrl": "联网探测地址"
+  ,"settings.catalog.outbound.title": "网络:代理与公司证书"
+  ,"settings.catalog.outbound.hint": "管整个如意发出的请求,不只是某一家服务。本机、内网地址、不带点的主机名,以及以 .local、.lan、.internal、.localdomain、.home.arpa 结尾的名字永远直连。"
+  ,"settings.catalog.outbound.needsNode": "当前运行的 Node 没有这项功能,需要 24.14 或更高版本。"
+  ,"settings.catalog.trustSystemCertificates": "信任 Windows 里已装的证书"
+  ,"settings.catalog.trustSystemCertificates.hint": "公司内网常用自己的证书。打开后立即生效;关掉要重启如意才生效。开着时,能往 Windows 里装证书的一方(公司、安全软件)可以看到往来内容,浏览器也是这样。"
+  ,"settings.catalog.networkProxyMode": "代理"
+  ,"settings.catalog.networkProxyMode.hint": "「这台电脑的设置」读环境变量 HTTPS_PROXY、HTTP_PROXY、NO_PROXY,没有时读 Windows 里填的「地址:端口」(不支持自动配置脚本)。「不设代理」时联网工具仍照旧读这几个环境变量。"
+  ,"settings.catalog.proxyMode.off": "不设代理"
+  ,"settings.catalog.proxyMode.system": "用这台电脑的设置"
+  ,"settings.catalog.proxyMode.manual": "自己填"
+  ,"settings.catalog.networkProxyUrl": "代理地址"
+  ,"settings.catalog.networkProxyUrl.hint": "写成 主机:端口,或 http://用户名:密码@主机:端口。密码里的 @ 写成 %40。存好后密码只显示 ••••。凭据恢复包不带代理设置,换了电脑要重新填。"
+  ,"settings.catalog.networkProxyUrl.refused": "这个代理地址没有记下。请写成 主机:端口(前面可以带 http:// 和 用户名:密码@)。不支持 socks 和自动配置脚本。"
+  ,"settings.catalog.networkProxyUrl.placeholder": "http://proxy.corp.example:8080"
+  ,"settings.catalog.networkProxyBypass": "另外直连的地址"
+  ,"settings.catalog.networkProxyBypass.hint": "用逗号隔开,例如 *.corp.example, git.example.com。"
+  ,"settings.catalog.networkProxyBypass.placeholder": "*.corp.example"
+  ,"provider.testError.certificate": "这个证书不在如意信任的名单里。公司内网常见:打开「信任 Windows 里已装的证书」再试。"
+  ,"provider.testError.certificateUnknown": "这个证书不在如意信任的名单里:请公司的 IT 把根证书装进 Windows,装好后重启如意。({{detail}})"
+  ,"provider.testError.openNetwork.trustSystemCertificates": "去打开证书设置"
+  ,"provider.testError.openNetwork.networkProxyMode": "去设置代理"
   ,"settings.catalog.capabilityProbeUrl.hint": "检测「能不能上网」时访问的地址。留空时访问当前服务商地址（本机和局域网地址除外）、www.baidu.com 和 cn.bing.com；如果只配了本机或局域网的模型、默认也用它们、又关了联网搜索，就一个都不访问。填了就只访问这一个，内网环境可填内网地址。"
   ,"settings.catalog.includeWorkbenchMcp": "把如意的工具提供给命令行引擎"
   ,"settings.catalog.includeWorkbenchMcp.hint": "Claude Code、Kimi Code 通过 MCP 用上如意的文件、搜索、桌面等工具。关掉后它们只用自己的工具。"
@@ -6209,11 +6227,6 @@
   ,"provider.subagentModel": "子代理使用的模型"
   ,"provider.subagentModel.follow": "同默认模型"
   ,"provider.subagentModel.hint": "这家服务商上，子代理（主助手派出去干活的小助手）用哪个模型。留空就和主模型一样；想省钱可以选个便宜的小模型。"
-  ,"provider.anthropicAuth": "认证方式"
-  ,"provider.anthropicAuth.auto": "自动（推荐）"
-  ,"provider.anthropicAuth.xApiKey": "x-api-key 请求头"
-  ,"provider.anthropicAuth.bearer": "Bearer 令牌"
-  ,"provider.anthropicAuth.hint": "密钥怎么交给对方。自动：官方地址只发 x-api-key，其它地址两种都发。网关提示认证失败时再手动换。"
   ,"provider.anthropicThinking": "思考"
   ,"provider.anthropicThinking.auto": "按模型默认（新一代 Claude 自动开）"
   ,"provider.anthropicThinking.adaptive": "开"
@@ -7942,4 +7955,80 @@
   ,"error.api.memoryFolderSlow": "文件夹「{{name}}」暂时没有回应，还不知道它属于哪个项目，所以这条没有保存。稍后再试。"
   ,"error.api.memoryFolderMoved": "这个文件夹现在用的是另一个项目的记忆，所以什么都没改。请再看一眼列表。"
   ,"error.api.memoryFolderNotOpen": "没有线程在这个文件夹里干活。"
+  ,"provider.connection.asks": "实际会请求："
+  ,"provider.connection.exact": "就用这个地址，别补"
+  ,"provider.connection.exactHint": "勾上以后，对话就发到这个地址，不再自动补 /v1/chat/completions 这样的路径。模型清单、语音和图片不走它。"
+  ,"provider.connection.change": "改"
+  ,"provider.connection.close": "收起"
+  ,"provider.connection.none": "没有"
+  ,"provider.connection.count": "{{count}} 个：{{names}}"
+  ,"provider.connection.field.place": "密钥放在哪"
+  ,"provider.connection.field.extraHeaders": "请求头"
+  ,"provider.connection.field.query": "网址参数"
+  ,"provider.connection.field.extraBaseUrls": "备用地址"
+  ,"provider.connection.field.apiKey": "API 密钥"
+  ,"provider.connection.field.baseUrl": "地址"
+  ,"provider.connection.field.audioBaseUrl": "语音转写地址"
+  ,"provider.connection.field.authHeader": "放密钥的请求头"
+  ,"provider.connection.problemAt": "{{field}}第 {{line}} 行{{problem}}"
+  ,"provider.connection.problemIn": "{{field}}{{problem}}"
+  ,"provider.connection.name": "名称"
+  ,"provider.connection.value": "值"
+  ,"provider.connection.name.extraHeaders": "名称，例如 X-Department"
+  ,"provider.connection.name.query": "名称，例如 api-version"
+  ,"provider.connection.secret": "这是密码"
+  ,"provider.connection.remove": "去掉"
+  ,"provider.connection.removeOne": "去掉 {{name}}"
+  ,"provider.connection.add.extraHeaders": "＋ 加一行请求头"
+  ,"provider.connection.add.query": "＋ 加一个网址参数"
+  ,"provider.connection.add.extraBaseUrls": "＋ 加一个备用地址"
+  ,"provider.connection.backupHint": "最多三个。主地址连不上时按顺序换；密钥、请求头和网址参数与主地址相同。"
+  ,"provider.connection.typeAgain": "这个值已经藏起来了。要显示它，请重新填一次。"
+  ,"provider.connection.keyAgain": "换了密钥的放法，保存前要把密钥重新填一次。"
+  ,"provider.connection.taken": "地址里的参数已移到“网址参数”里，不用再写在地址后面。"
+  ,"provider.connection.fixFirst": "有一行写得不对，已经标出来了。改好再保存。"
+  ,"provider.connection.place.auto": "自动"
+  ,"provider.connection.place.none": "不用密钥（只靠请求头）"
+  ,"provider.connection.place.own": "自己写名字"
+  ,"provider.connection.place.in": "放在 {{name}}"
+  ,"provider.connection.place.unnamed": "（还没写名字）"
+  ,"provider.connection.place.hint": "“自动”适合大多数服务。公司的说明里写了别的请求头时再改。"
+  ,"provider.connection.place.noneHint": "不发密钥，只带下面写的请求头。"
+  ,"provider.connection.problem.key_too_long": "超过 8192 个字，没有保存。"
+  ,"provider.connection.problem.key_characters": "里有网络请求不允许的字，例如中文或换行。"
+  ,"provider.connection.problem.name_empty": "没有写名称。"
+  ,"provider.connection.problem.name_characters": "的名称里有不允许的字。名称只能用英文字母、数字和连字符，冒号后面的内容写在“值”里。"
+  ,"provider.connection.problem.name_too_long": "的名称太长。"
+  ,"provider.connection.problem.name_twice": "和上面某一行的名称相同。"
+  ,"provider.connection.problem.value_characters": "的值里有网络请求不允许的字，例如中文或换行。"
+  ,"provider.connection.problem.value_too_long": "的值超过 8192 个字，没有保存。"
+  ,"provider.connection.problem.value_again": "的值要重新填一次：藏起来的旧值只跟着原来的名称。"
+  ,"provider.connection.problem.too_many": "最多 20 行。"
+  ,"provider.connection.problem.too_large": "加起来太长了。"
+  ,"provider.connection.problem.address_too_long": "太长了，最多 400 个字。"
+  ,"provider.connection.problem.address_parameters": "里不能带自己的参数，它和主地址用同一套网址参数。"
+  ,"provider.connection.problem.line_without_colon": "没有冒号。一行写成“名称: 值”。"
+  ,"provider.fix.exact": "就用这个地址，别补"
+  ,"provider.fix.otherPlace": "换一种试试（最多会问 {{count}} 句话）"
+  ,"provider.fix.placeKept": "接上了（{{place}}）。已经记住这种给法。"
+  ,"provider.fix.placeFound": "接上了（{{place}}）。保存后就一直这样给。"
+  ,"provider.report.show": "复制给 IT 看"
+  ,"provider.report.copy": "复制"
+  ,"provider.report.note": "密钥和标成密码的值没有带上。地址里若夹着密钥，请自己删掉。"
+  ,"provider.report.title": "如意接 AI 服务没接上：{{value}}"
+  ,"provider.report.address": "地址：{{value}}"
+  ,"provider.report.way": "方式：{{value}}"
+  ,"provider.report.headers": "请求头（只写名字）：{{value}}"
+  ,"provider.report.reply": "对方回的：{{value}}"
+  ,"provider.report.nothing": "（没有回话）"
+  ,"provider.testError.keyPlace": "它要的可能不是这种给法：密钥可能要放在别的请求头里（{{detail}}）"
+  ,"provider.testError.noPlace": "换了 {{asked}} 种给法，它都不认。请核对密钥，或看看公司的说明里写的是哪个请求头。"
+  ,"provider.testError.redirected": "它让我们去另一个地址：{{target}}。请求只发给你填写的地址；如果那个才对，就把地址改成它。"
+  ,"provider.testError.unreachableProxy": "连不上端点（{{detail}}）。这台电脑设了代理（{{proxy}}），这次请求没有走它。要走它试试吗？"
+  ,"provider.testError.proxyFailed": "连不上端点（{{detail}}）。这次请求经过代理 {{proxy}}，没有得到回答：请确认代理在运行，地址也没有写错。"
+  ,"provider.testError.proxyRefused": "代理 {{proxy}} 没有放行这次请求（{{detail}}）。请核对服务地址，或到设置里换一个代理。"
+  ,"provider.testError.proxyPassword": "代理 {{proxy}} 要另外的用户名和密码：请在设置的代理地址里填好。"
+  ,"provider.testError.modelNames": "它那里有：{{names}}。已经列进“默认模型”里。"
+  ,"provider.testError.askedAddress": "实际请求的是 {{address}}。"
+  ,"error.code.providerConnectionInvalid": "这家服务的连接方式里有写错的地方，没有保存。请按标出来的那一行改好再存。"
 }

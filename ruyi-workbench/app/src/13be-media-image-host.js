@@ -308,7 +308,7 @@ const MediaImageHost = (() => {
     const provider = activeOpenAiProvider(config);
     if (!provider || provider.vision !== true) fail('vision_required');
     const wire = providerWireProtocol(provider);
-    return MediaImageService.recipientHash(wire.completionUrl(provider.baseUrl), wire.requestHeaders(provider, { model: provider.model }));
+    return MediaImageService.recipientHash(wire.completionUrl(provider), wire.requestHeaders(provider, { model: provider.model }));
   }
   async function prepare(input, signal) {
     tracePhase('host.prepare.begin');

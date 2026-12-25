@@ -108,7 +108,8 @@ const { ok } = t;
       const d = window.state.providersDraft[0];
       sc.value = 'anthropic'; fire(sc, 'change');
       const shown = anth.style.display !== 'none';
-      const auth = anth.querySelector('.prov-anthropic-auth select');
+      if (!card.querySelector('[data-prov-field=keyPlace]')) card.querySelector('[data-conn=place] .prov-conn-head').click();
+      const auth = card.querySelector('[data-prov-field=keyPlace]');   // 3.4:认证方式并进「密钥放在哪」
       const thinking = anth.querySelector('.prov-anthropic-thinking select');
       const fb = anth.querySelector('.prov-anthropic-fallbacks input');
       const authValues = [...auth.options].map(o => o.value);
@@ -120,13 +121,13 @@ const { ok } = t;
       const off = d.anthropicFallbacks;
       fb.checked = true; fire(fb, 'change');
       const backOn = !('anthropicFallbacks' in d);
-      auth.value = ''; fire(auth, 'change');
+      auth.value = 'auto'; fire(auth, 'change');
       thinking.value = ''; fire(thinking, 'change');
       const cleared = !('anthropicAuth' in d) && !('anthropicThinking' in d);
       sc.value = 'chat'; fire(sc, 'change');
       return { shown, authValues, afterPick, fallbacksDefaultOn, off, backOn, cleared, hiddenAgain: anth.style.display === 'none' };
     })()`);
-    ok(s5b.shown === true && JSON.stringify(s5b.authValues) === JSON.stringify(['', 'x-api-key', 'bearer'])
+    ok(s5b.shown === true && JSON.stringify(s5b.authValues) === JSON.stringify(['auto', 'bearer', 'x-api-key', 'api-key', 'header', 'none'])
       && s5b.afterPick.anthropicAuth === 'bearer' && s5b.afterPick.anthropicThinking === 'adaptive',
       `S5 切到 anthropic:专属三项出现,选值写草稿(${JSON.stringify(s5b)})`);
     ok(s5b.fallbacksDefaultOn === true && s5b.off === 'off' && s5b.backOn === true && s5b.cleared === true && s5b.hiddenAgain === true,

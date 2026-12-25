@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-25T13:34:11.046Z",
+  "generatedAt": "2026-12-25T14:44:09.668Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -17,15 +17,16 @@
       "ruyi-workbench/app/src/13ab-privacy-api.js",
       "ruyi-workbench/app/src/13ac-mcp-consumer.js",
       "ruyi-workbench/app/src/13be-media-image-host.js",
+      "ruyi-workbench/app/src/13bv-provider-check.js",
       "ruyi-workbench/app/src/13bp-data-backup-host.js",
       "ruyi-workbench/app/src/13bu-memory-folders.js"
     ]
   },
   "summary": {
-    "routeAuthEntries": 182,
-    "decisionPoints": 196,
+    "routeAuthEntries": 183,
+    "decisionPoints": 197,
     "byKind": {
-      "exact": 171,
+      "exact": 172,
       "prefix": 13,
       "regex": 12
     },
@@ -550,6 +551,12 @@
     {
       "m": "POST",
       "p": "/api/provider/test",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/provider/address",
       "auth": "token",
       "prefix": false
     },
@@ -1180,6 +1187,7 @@
         "dev-harness\\media-image-http-lifecycle.e2e.js",
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\net-token-replay.static.e2e.js",
+        "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\onboarding.e2e.js",
         "dev-harness\\overlay-update-core.e2e.js",
         "dev-harness\\session-search-background.e2e.js",
@@ -1248,10 +1256,12 @@
         "dev-harness\\mcp-consumer-restart.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
         "dev-harness\\navigation-integrity.browser.e2e.js",
+        "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\onboard.e2e.js",
         "dev-harness\\onboarding.e2e.js",
         "dev-harness\\perf-config-cache.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\provider-turnloop-hardening.e2e.js",
         "dev-harness\\quiet-losses.browser.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
@@ -1293,6 +1303,7 @@
         "dev-harness\\unit\\page-boot.test.js",
         "dev-harness\\unit\\page-start-after-switch.test.js",
         "dev-harness\\unit\\privacy-missing-config-vault.test.js",
+        "dev-harness\\unit\\provider-connection-page.test.js",
         "dev-harness\\unit\\provider-list-two-windows.test.js",
         "dev-harness\\unit\\provider-settings-page.test.js",
         "dev-harness\\unit\\semantic-switch-merge.test.js",
@@ -1602,6 +1613,7 @@
         "dev-harness\\mcp-consumer-restart.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
+        "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
         "dev-harness\\onboard.e2e.js",
         "dev-harness\\onboarding-workspace.browser.e2e.js",
@@ -1611,6 +1623,8 @@
         "dev-harness\\privacy-failure.browser.e2e.js",
         "dev-harness\\privacy-gateway.e2e.js",
         "dev-harness\\privacy-preparation-stop.e2e.js",
+        "dev-harness\\provider-connection.browser.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\provider-no-model-locale.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
         "dev-harness\\rail-session-search.browser.e2e.js",
@@ -1654,6 +1668,7 @@
         "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\mermaid-drawing-clean.test.js",
         "dev-harness\\unit\\onboarding-wizard-page.test.js",
+        "dev-harness\\unit\\provider-connection-page.test.js",
         "dev-harness\\unit\\provider-list-two-windows.test.js",
         "dev-harness\\unit\\provider-settings-page.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
@@ -1784,31 +1799,6 @@
         "dev-harness\\agent-workflow-audit-fixes.e2e.js",
         "dev-harness\\auth-deny-default.e2e.js",
         "dev-harness\\store-walkthrough-w1.e2e.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/provider/test",
-      "file": "13-http-router.js",
-      "handler": "handleApi",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "core-inline",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\anthropic-gateway-setup.e2e.js",
-        "dev-harness\\anthropic-provider-setup.browser.e2e.js",
-        "dev-harness\\audit-w23.e2e.js",
-        "dev-harness\\config-providers-guard.e2e.js",
-        "dev-harness\\meta-guard.e2e.js",
-        "dev-harness\\onboarding.e2e.js",
-        "dev-harness\\onboarding.static.e2e.js",
-        "dev-harness\\provider-custom-headers.e2e.js",
-        "dev-harness\\unit\\onboarding-wizard-page.test.js",
-        "dev-harness\\unit\\provider-settings-page.test.js"
       ]
     },
     {
@@ -3098,6 +3088,7 @@
         "dev-harness\\protocol-switch-matrix.e2e.js",
         "dev-harness\\provider-compact-recall.e2e.js",
         "dev-harness\\provider-compact.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\provider-model-switch.browser.e2e.js",
         "dev-harness\\provider-no-model-locale.e2e.js",
         "dev-harness\\provider-pairing-repair.e2e.js",
@@ -3290,6 +3281,7 @@
         "dev-harness\\git.e2e.js",
         "dev-harness\\memory-active-scope.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
+        "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\search-robust.e2e.js",
         "dev-harness\\shell-session.e2e.js",
@@ -3428,6 +3420,7 @@
         "dev-harness\\offline-upgrade-drill.e2e.js",
         "dev-harness\\onboard.e2e.js",
         "dev-harness\\privacy-gateway.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\thread-workspace-group.browser.e2e.js",
         "dev-harness\\unit\\privacy-missing-config-vault.test.js"
       ]
@@ -3478,6 +3471,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\privacy-gateway.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\unit\\privacy-missing-config-vault.test.js"
       ]
     },
@@ -3495,6 +3489,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\privacy-gateway.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\unit\\privacy-missing-config-vault.test.js"
       ]
     },
@@ -3512,6 +3507,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\privacy-gateway.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\unit\\privacy-missing-config-vault.test.js"
       ]
     },
@@ -3776,6 +3772,7 @@
         "dev-harness\\mcp-import-config.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
         "dev-harness\\mcp-ops-gui.static.e2e.js",
+        "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\toolbox-discovery.e2e.js"
       ]
@@ -3836,6 +3833,7 @@
         "dev-harness\\mcp-import-config.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
         "dev-harness\\mcp-ops-gui.static.e2e.js",
+        "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\toolbox-discovery.e2e.js"
       ]
@@ -4446,6 +4444,51 @@
     },
     {
       "kind": "exact",
+      "path": "/api/provider/test",
+      "file": "13bv-provider-check.js",
+      "handler": "ProviderCheck",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "provider-check",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\anthropic-gateway-setup.e2e.js",
+        "dev-harness\\anthropic-provider-setup.browser.e2e.js",
+        "dev-harness\\audit-w23.e2e.js",
+        "dev-harness\\config-providers-guard.e2e.js",
+        "dev-harness\\meta-guard.e2e.js",
+        "dev-harness\\network-outbound.e2e.js",
+        "dev-harness\\onboarding.e2e.js",
+        "dev-harness\\onboarding.static.e2e.js",
+        "dev-harness\\provider-custom-headers.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
+        "dev-harness\\unit\\onboarding-wizard-page.test.js",
+        "dev-harness\\unit\\provider-connection-page.test.js",
+        "dev-harness\\unit\\provider-settings-page.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/provider/address",
+      "file": "13bv-provider-check.js",
+      "handler": "ProviderCheck",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "provider-check",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\provider-gateway.e2e.js",
+        "dev-harness\\unit\\provider-connection-page.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
       "path": "/api/overlay/precheck",
       "file": "13c-overlay-routes.js",
       "handler": "handleOverlayApiRoutes",
@@ -4704,6 +4747,7 @@
         "dev-harness\\protocol-switch-matrix.e2e.js",
         "dev-harness\\provider-compact-recall.e2e.js",
         "dev-harness\\provider-compact.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\provider-model-switch.browser.e2e.js",
         "dev-harness\\provider-no-model-locale.e2e.js",
         "dev-harness\\provider-pairing-repair.e2e.js",
@@ -5083,6 +5127,7 @@
         "dev-harness\\protocol-switch-matrix.e2e.js",
         "dev-harness\\provider-compact-recall.e2e.js",
         "dev-harness\\provider-compact.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\provider-model-switch.browser.e2e.js",
         "dev-harness\\provider-no-model-locale.e2e.js",
         "dev-harness\\provider-pairing-repair.e2e.js",

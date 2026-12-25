@@ -137,6 +137,19 @@ export const SETTINGS_CATALOG = Object.freeze([
     fields: [{ key: 'additionalDirectories', type: 'lines', maxItems: 20, rows: 3, fallback: [] }],
   },
   // ── 联网搜索 ──
+  // 设置「网络」:管整个如意的两件事(服务端 11h)。needs:运行的 Node 没有那个函数时这一行不出现(/api/status 的 network)。
+  {
+    id: 'setcatOutbound', tab: 'network', titleKey: 'settings.catalog.outbound.title', hintKey: 'settings.catalog.outbound.hint', before: 'settingsSecSearch',
+    needsKey: 'settings.catalog.outbound.needsNode',
+    fields: [
+      { key: 'trustSystemCertificates', type: 'toggle', needs: 'certificates', fallback: false },
+      { key: 'networkProxyMode', type: 'select', needs: 'proxy', options: ['off', 'system', 'manual'], optionKeyPrefix: 'settings.catalog.proxyMode.', fallback: 'off' },
+      { key: 'networkProxyUrl', type: 'text', needs: 'proxy', format: 'proxy', refusedKey: 'settings.catalog.networkProxyUrl.refused', maxLength: 500, fallback: '', placeholderKey: 'settings.catalog.networkProxyUrl.placeholder',
+        dependsOn: { key: 'networkProxyMode', equals: 'manual' } },
+      { key: 'networkProxyBypass', type: 'text', needs: 'proxy', maxLength: 1000, fallback: '', placeholderKey: 'settings.catalog.networkProxyBypass.placeholder',
+        dependsOn: { key: 'networkProxyMode', equals: 'manual' } },
+    ],
+  },
   {
     id: 'setcatNetworkExtra', tab: 'network', titleKey: 'settings.catalog.networkExtra.title',
     fields: [
@@ -495,7 +508,11 @@ export function catalogStoredValue(field, input) {
       return [...new Set(items)].slice(0, field.maxItems || 50);
     }
     case 'text':
-    case 'textarea': return String(input || '').trim().slice(0, field.maxLength || 4000);
+    case 'textarea': {
+      const text = String(input || '').trim().slice(0, field.maxLength || 4000);
+      // 代理地址只收 http(s) 的「主机:端口」(可带 用户名:密码@);认不出的不写盘,回显旧值。
+      return field.format === 'proxy' && text && !/^(?:https?:\/\/)?(?:[^\s/]*@)?(?:\[[0-9a-f:.]+\]|[^\s/:@[\]]+):\d{1,5}\/?$/i.test(text) ? undefined : text;
+    }
     default: return input;
   }
 }
@@ -726,6 +743,12 @@ function renderSection(doc, section, t) {
     node.appendChild(heading);
   }
   if (section.hintKey) body.appendChild(make(doc, 'p', 'muted prov-hint', t(section.hintKey)));
+  if (section.needsKey) {
+    const note = make(doc, 'p', 'muted prov-hint', t(section.needsKey));
+    note.id = `${section.id}Needs`;
+    note.hidden = true;
+    body.appendChild(note);
+  }
   const list = make(doc, 'div', 'setcat-list');
   for (const field of section.fields) {
     if (field.type === 'allowRules' || field.type === 'tierMap') {
@@ -783,6 +806,14 @@ function wireField(doc, field, onSave) {
   });
 }
 
+// 运行的 Node 没有这项功能:整行收起,段里说一句要哪个版本。
+function showNeeded(doc, field, node, status) {
+  const missing = status?.network?.[field.needs] === false, row = node.closest?.('.setcat-row');
+  if (row) row.style.display = missing ? 'none' : '';
+  const note = doc.getElementById(`${field.section}Needs`);
+  if (note && missing) note.hidden = false;
+}
+
 // 回填：按 config 写每个控件的值与置灰态；正在打字的那一格不动。
 export function fillSettingsCatalog({ doc = document, t, config, onSave, status = null }) {
   const focused = doc.activeElement;
@@ -792,6 +823,7 @@ export function fillSettingsCatalog({ doc = document, t, config, onSave, status 
     const node = doc.getElementById(catalogFieldId(field));
     if (!node) continue;
     if (field.status === 'semanticRuntime') paintSemanticStatus({ doc, t, config, status });
+    if (field.needs) showNeeded(doc, field, node, status);
     const met = catalogDependencyMet(field, config);
     node.disabled = !met;
     const row = node.closest ? node.closest('.setcat-row') : null;

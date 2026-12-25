@@ -524,6 +524,7 @@ const STARTS = {
   '01g-server-ownership.js': { executable: SYSTEM_POWERSHELL },
   '01j-local-crypto.js': { executable: SYSTEM_POWERSHELL },
   '03-bridge-guard.js': { "programToStart('reg.exe'": LOOKED_UP, 's.command': 'batchSafeSpawn' },
+  '11h-outbound-network.js': { "programToStart('reg.exe'": LOOKED_UP },
   '03b-privacy-local-drive.js': { executable: SYSTEM_POWERSHELL },
   '04-desktop-shell.js': { 's.command': 'runProcess: batchSafeSpawn; a shell command gets commandInterpreter()', "programToStart('powershell.exe'": LOOKED_UP },
   '04-permission-runtime.js': { "programToStart('powershell.exe'": LOOKED_UP, "programToStart('cmd.exe'": LOOKED_UP, powershell: 'looked up above it', 's.command': 'connectors: batchSafeSpawn' },

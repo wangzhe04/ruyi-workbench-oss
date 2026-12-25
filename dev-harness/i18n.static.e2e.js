@@ -124,7 +124,7 @@ const placeholders = value => [...String(value).matchAll(/{{\s*([\w.-]+)\s*}}/g)
   assert.ok(html.includes('data-i18n="app.title"'), 'browser title must use the catalog');
   assert.ok(html.includes('data-i18n-attr="placeholder:session.search"'), 'static attribute translation must be wired');
   const englishCriticalUi = {
-    'settings.network': 'Web search',
+    'settings.network': 'Network',
     'settings.defaultWorkspace': 'Default workspace folder',
     'settings.uiMode': 'Interface mode',
     'settings.outputStyle': 'Response style',

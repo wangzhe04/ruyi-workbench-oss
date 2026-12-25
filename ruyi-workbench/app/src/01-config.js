@@ -114,7 +114,7 @@ function defaultConfig() {
                                    // (ANTHROPIC_API_KEY, Anthropic official) — see buildClaudeCliEnv
     // --- v0.5: multi-provider engine (native OpenAI-compatible: DeepSeek / DashScope / local vLLM/Ollama) ---
     activeProvider: '',           // '' | 'claude-cli' -> Anthropic via the claude CLI (default). Else a providers[].id -> native engine.
-    providers: [],                // [{ id,label,type:'openai-compat',baseUrl,apiKey,model,models,reasoning,systemPrompt,temperature,extraHeaders }]
+    providers: [],                // [{ id,label,type:'openai-compat',baseUrl,apiKey,model,models,reasoning,systemPrompt,temperature,extraHeaders,connection }]
     // 114a(45 号文 §7): 语音识别(ASR)端点选择 —— provider id + 模型 id。两值皆非空才算「已配置」
     // (26 号文冻结边界:未配置=麦克风不可见)。纯增量 + normalizeConfig 消毒形状,CONFIG_SCHEMA 故意
     // 不 bump(45 号文 §6.1 对 26 号文的显式改判:无旧值要改写,读回空串即「未配置」)。
@@ -365,6 +365,11 @@ function defaultConfig() {
     // baseUrl (HEAD, 3s, cached 60s). A non-empty value overrides it (useful when no provider is set, or
     // for an air-gapped intranet health endpoint). normalizeConfig trims + length-caps it.
     capabilityProbeUrl: '',
+    // Settings 「网络」 (11h): for all of Ruyi's own requests. Off / off = as before these settings.
+    trustSystemCertificates: false,
+    networkProxyMode: 'off',       // off | system (of this computer) | manual
+    networkProxyUrl: '',           // manual only; may carry a password: masked on the way out, encrypted by the vault
+    networkProxyBypass: '',        // manual only; more addresses that go direct
     // v0.9-S1 (C1): UI density mode. 'pro' = full three-pane developer surface; 'simple' = the 人人可用
     // surface (debug/mcp tabs + composer advanced buttons hidden via CSS, humanized tool cards, +1px font).
     // Front-end drives it via document.documentElement[data-ui-mode]; normalizeConfig cleanses to the enum.
@@ -709,7 +714,7 @@ function persistableConfig(config, base) {
     out.workDataEncryptionV1 = WorkDataRootHooks.mode(config.workDataEncryptionV1);
   out.configSchema = CONFIG_SCHEMA;
   out.version = VERSION;
-  return out;
+  return ProviderConnection.split(out);
 }
 function finalizeConfigExplicitKeys(config, explicit) {
   config.configExplicitKeysV1 = [...explicit]
@@ -827,6 +832,20 @@ function componentReadAgreements(raw) {
   const rows = Object.entries(raw).filter(([id, names]) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(id) && Array.isArray(names)).slice(0, 50)
     .map(([id, names]) => [id, [...new Set(names.filter(name => typeof name === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(name)))].slice(0, 16)]).filter(([, names]) => names.length);
   return rows.length ? { readOnly: Object.fromEntries(rows) } : {};
+}
+
+// The settings of the network: the probe address of the capability matrix (§7.2), certificates and proxy (11h). Returns "changed".
+function normalizeNetworkSettings(config) {
+  let changed = false;
+  const set = (key, value) => { if (config[key] !== value) { config[key] = value; changed = true; } };
+  const text = (key, max) => (typeof config[key] === 'string' ? config[key].trim().slice(0, max) : '');
+  // '' = probe the active provider's baseUrl. No scheme check here: getCapabilities guards the HEAD itself.
+  set('capabilityProbeUrl', text('capabilityProbeUrl', 400));
+  set('trustSystemCertificates', config.trustSystemCertificates === true);
+  set('networkProxyMode', ['system', 'manual'].includes(config.networkProxyMode) ? config.networkProxyMode : 'off');
+  set('networkProxyUrl', configUrlOrCleared(text('networkProxyUrl', 500)));   // a mask is never written
+  set('networkProxyBypass', text('networkProxyBypass', 1000).split(/[\s,;，；、]+/).filter(Boolean).join(','));   // the commas people type
+  return changed;
 }
 
 // Fold older config files onto the current schema. Returns { config, changed, persisted }.
@@ -990,7 +1009,7 @@ function normalizeConfig(raw, opts = {}) {
   if (Object.prototype.hasOwnProperty.call(config, 'killPortOnStart')) delete config.killPortOnStart;
   // v0.5: providers (native OpenAI-compatible engines). Sanitize each, drop malformed, dedupe by id, cap count.
   {
-    const rawArr = Array.isArray(config.providers) ? config.providers : [];
+    const rawArr = ProviderConnection.join(config);   // providers[].connection from the row beside it (01w)
     const seen = new Set();
     const clean = [];
     for (const p of rawArr) {
@@ -1303,12 +1322,7 @@ function normalizeConfig(raw, opts = {}) {
     config.compactModel = '';
     changed = true;
   }
-  // v0.8-S6: capabilityProbeUrl — string; trim + cap length. A non-string coerces to '' (probe the active
-  // provider's baseUrl instead). No scheme validation here: getCapabilities guards the HEAD fetch itself.
-  {
-    const raw0 = typeof config.capabilityProbeUrl === 'string' ? config.capabilityProbeUrl.trim().slice(0, 400) : '';
-    if (raw0 !== config.capabilityProbeUrl) { config.capabilityProbeUrl = raw0; changed = true; }
-  }
+  if (normalizeNetworkSettings(config)) changed = true;
   // v0.9-S1 (C1): uiMode / outputStyle — cleanse to their enums. An unknown value falls back to the
   // default ('simple' / 'detailed') so a corrupt config can never leave the UI in an undefined density/style.
   // 第36波(v1.7): uiMode 回退值与 defaultConfig 对齐('simple' = 人人可用面是产品默认;此前回退 'pro' 与
@@ -1324,7 +1338,7 @@ function normalizeConfig(raw, opts = {}) {
       const id = String(typeof rawSkill === 'string' ? rawSkill : (rawSkill && rawSkill.id) || '').trim();
       const source = String(typeof rawSkill === 'object' && rawSkill ? rawSkill.source || '' : '').trim();
       if (!SKILL_ID_RE.test(id) || seen.has(id)) continue;
-      seen.add(id); clean.push({ id, source: ['builtin', 'user', 'project'].includes(source) ? source : '' });
+      seen.add(id); clean.push({ id, source: ['builtin', 'user', 'project', 'claude-code', 'claude-plugin', 'kimi', 'codex'].includes(source) ? source : '' });   // every origin of 12 loadSkillRegistry
       if (clean.length >= 8) break;
     }
     if (JSON.stringify(clean) !== JSON.stringify(config.residentSkills)) { config.residentSkills = clean; changed = true; }

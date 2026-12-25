@@ -179,7 +179,7 @@ test('the synchronous exit-index raw fast path cannot persist plaintext under an
 });
 test('direct config persistence projects only the manifest-derived mirror without changing unrelated explicit fields', () => {
   const code = functionBlock(source('01-config.js'), 'persistableConfig');
-  const context = { WorkDataRootHooks: { guarded: () => true, mode: () => false }, CONFIG_BOOKKEEPING_KEYS: [], CONFIG_SCHEMA: 1, VERSION: '3.0.1', configComparableValue: (config, key) => config[key] };
+  const context = { WorkDataRootHooks: { guarded: () => true, mode: () => false }, CONFIG_BOOKKEEPING_KEYS: [], CONFIG_SCHEMA: 1, VERSION: '3.0.1', configComparableValue: (config, key) => config[key], ProviderConnection: { split: out => out } };
   const persist = vm.runInNewContext(code + '\npersistableConfig;', context);
   const saved = persist({ workDataEncryptionV1: true, useful: 7, configExplicitKeysV1: ['useful'] }, { workDataEncryptionV1: false });
   assert.equal(saved.workDataEncryptionV1, false); assert.equal(saved.useful, 7);
@@ -310,7 +310,7 @@ test('reserved control without a manifest protects aliases, turns a switch that 
   assert.equal(f.factory.hasReserved(), true); assert.equal(f.factory.hardlinkGuarded(), true); assert.equal(f.factory.guarded(), false);
   assert.equal(f.factory.mode(true), false); assert.equal(f.factory.mode(false), false);
   const persist = vm.runInNewContext(functionBlock(source('01-config.js'), 'persistableConfig') + '\npersistableConfig;', {
-    WorkDataRootHooks: f.factory, CONFIG_BOOKKEEPING_KEYS: [], CONFIG_SCHEMA: 1, VERSION: '3.0.1', configComparableValue: (config, key) => config[key],
+    WorkDataRootHooks: f.factory, CONFIG_BOOKKEEPING_KEYS: [], CONFIG_SCHEMA: 1, VERSION: '3.0.1', configComparableValue: (config, key) => config[key], ProviderConnection: { split: out => out },
   });
   assert.equal(persist({ workDataEncryptionV1: true, configExplicitKeysV1: ['workDataEncryptionV1'] }, { workDataEncryptionV1: false }).workDataEncryptionV1, true);
   assert.equal(Object.hasOwn(persist({ workDataEncryptionV1: false, configExplicitKeysV1: [] }, { workDataEncryptionV1: false }), 'workDataEncryptionV1'), false);

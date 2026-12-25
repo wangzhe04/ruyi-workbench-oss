@@ -56,6 +56,8 @@ const ROUTER_FILES = [
   '13ab-privacy-api.js',
   '13ac-mcp-consumer.js',
   '13be-media-image-host.js',
+  // 3.4（方案 167）：「测试连接」与「实际会请求哪个地址」（经 01w 的 ProviderCheckHooks 延迟绑定挂接）。
+  '13bv-provider-check.js',
   '13bp-data-backup-host.js',
   '13bu-memory-folders.js',
 ];
@@ -95,6 +97,7 @@ const DOMAIN_BY_HANDLER = [
   ['handleStewardRunnerApiRoutes', 'steward'],
   ['handleEventStreamApiRoutes', 'event-stream'],
   ['handleSchedulerApiRoutes', 'scheduler'],
+  ['handleProviderCheckApiRoutes', 'provider-check'],
 ];
 const DOMAIN_BY_FILE = {
   '13-http-router.js': 'core-inline',
@@ -107,6 +110,7 @@ const DOMAIN_BY_FILE = {
   '13r-event-stream.js': 'event-stream',
   '13s-scheduler.js': 'scheduler',
   '13ac-mcp-consumer.js': 'mcp-consumer',
+  '13bv-provider-check.js': 'provider-check',
   '13bp-data-backup-host.js': 'data-backup',
   '13bu-memory-folders.js': 'memory-folders',
 };

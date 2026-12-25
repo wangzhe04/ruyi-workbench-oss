@@ -281,7 +281,7 @@ async function additional() {
     const insert = () => f.f.cache.set('a\0late-replan', { id: 'late-replan', sessionId: 'a', type: 'replan', status: 'pending' });
     // Keep the text-only provider's actual registration cell alongside its original POST function.
     const post = vm.runInNewContext(constBlock(file('04h-provider-http.js'), 'ProviderMediaHooks') + '\n'
-      + functionBlock(file('04h-provider-http.js'), 'providerModelPostOnce') + '\nproviderModelPostOnce', {
+      + require('./lib/provider-send-source').sendSource() + '\nproviderModelPostOnce', { require, Buffer,
       ModelDispatchContext: context, fetch: () => { f.f.state.engines++; return { ok: true }; },
       PrivacyGateway: { active: () => null, withPolicy: (sid, work) => work(), disclosurePolicyGuard: () => () => {}, assertPolicyAvailable() {},
         beforeModelRequest: async body => { if (when === 'privacy') insert(); return body; } },

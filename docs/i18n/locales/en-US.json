@@ -1017,14 +1017,11 @@
   "playbook.create.saveFailed": "Could not save the playbook: {{reason}}",
   "playbook.create.saved": "Saved as a one-click task",
   "playbook.create.saving": "Saving…",
-  "provider.advanced": "Advanced (system prompt / sampling temperature / backup endpoints)",
+  "provider.advanced": "Advanced (system prompt / temperature)",
   "provider.apiKey": "API key",
   "provider.apiKeyOptionalPlaceholder": "Not needed for a local model - leave it blank",
   "provider.apiKeyOptionalHint": "A local model needs no API key; leave this blank.",
   "provider.autoDetect": "Auto-detect",
-  "provider.backupEndpoints": "Backup endpoints (one per line, up to 3; used in order if the primary endpoint is unavailable)",
-  "provider.customHeaders": "Custom HTTP headers (one per line, Name: value; sent on every request to this provider; overrides built-in headers if names collide)",
-  "provider.customHeadersPlaceholder": "X-Organization: org-123",
   "provider.configureApiKey": "Configure API key",
   "provider.contextAutoHint": "Leave blank for automatic detection or enter 8,000 to 10,000,000 tokens, such as 128K or 3.5M. Switch to this engine to see the active value and source.",
   "provider.contextLocalHint": "A local model server decides the real context length: Ollama uses OLLAMA_CONTEXT_LENGTH or the model's num_ctx; LM Studio uses the Context Length set when the model is loaded; llama.cpp uses --ctx-size. If it is smaller than the conversation needs, the server silently drops the overflow instead of reporting an error. Raise it on the server, or enter the server's actual window above so Ruyi compacts in time. If this address is a relay gateway to a cloud model (such as new-api, one-api or LiteLLM), enter the upstream model's window above.",
@@ -1587,7 +1584,7 @@
   "settings.monthlyBudget.amountPlaceholder": "e.g. 200 (leave blank for no budget)",
   "settings.monthlyBudget.hint": "Set a monthly cost cap to show progress in Usage. Going over it shows a non-blocking reminder. Only costs in the chosen currency count; others are neither converted nor added. Leave it blank for no budget; amounts are estimates, not actual charges.",
   "settings.monthlyBudget.title": "Monthly cost budget (optional)",
-  "settings.network": "Web search",
+  "settings.network": "Network",
   "settings.network.hint": "Once configured, AI can search the web and automatically use the local cache while offline.",
   "settings.outputStyle": "Response style",
   "settings.outputStyle.concise": "Concise (answer first)",
@@ -6114,6 +6111,27 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin": "Fall back to built-in search"
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "If your configured search service fails, fall back to the free public built-in search. Note: queries go to the public internet."
   ,"settings.catalog.capabilityProbeUrl": "Connectivity probe URL"
+  ,"settings.catalog.outbound.title": "Network: proxy and company certificates"
+  ,"settings.catalog.outbound.hint": "Applies to every request Ruyi itself sends, not to one service. This computer, private addresses, names without a dot, and names ending in .local, .lan, .internal, .localdomain or .home.arpa always go direct."
+  ,"settings.catalog.outbound.needsNode": "The Node that runs Ruyi does not have this; it needs 24.14 or later."
+  ,"settings.catalog.trustSystemCertificates": "Trust the certificates installed in Windows"
+  ,"settings.catalog.trustSystemCertificates.hint": "Company networks often use their own certificate. On takes effect at once; off takes effect after Ruyi restarts. While it is on, whoever can install certificates in Windows (your company, security software) can see the traffic, as with a browser."
+  ,"settings.catalog.networkProxyMode": "Proxy"
+  ,"settings.catalog.networkProxyMode.hint": "\"This computer's settings\" reads HTTPS_PROXY, HTTP_PROXY and NO_PROXY, else the plain host:port set in Windows (no automatic configuration script). With \"No proxy\" the web tools still read these variables as before."
+  ,"settings.catalog.proxyMode.off": "No proxy"
+  ,"settings.catalog.proxyMode.system": "This computer's settings"
+  ,"settings.catalog.proxyMode.manual": "Typed in"
+  ,"settings.catalog.networkProxyUrl": "Proxy address"
+  ,"settings.catalog.networkProxyUrl.hint": "Write host:port, or http://user:password@host:port. Write @ inside a password as %40. A saved password is shown as ••••. The credential recovery package does not carry the proxy settings: type them again on another computer."
+  ,"settings.catalog.networkProxyUrl.refused": "This proxy address was not taken. Write host:port (http:// and user:password@ may stand in front). socks and automatic configuration scripts are not supported."
+  ,"settings.catalog.networkProxyUrl.placeholder": "http://proxy.corp.example:8080"
+  ,"settings.catalog.networkProxyBypass": "More addresses that go direct"
+  ,"settings.catalog.networkProxyBypass.hint": "Separated by commas, for example *.corp.example, git.example.com."
+  ,"settings.catalog.networkProxyBypass.placeholder": "*.corp.example"
+  ,"provider.testError.certificate": "This certificate is not on the list Ruyi trusts. Common in company networks: turn on \"Trust the certificates installed in Windows\" and try again."
+  ,"provider.testError.certificateUnknown": "This certificate is not on the list Ruyi trusts: ask your IT to install the root certificate in Windows, then restart Ruyi. ({{detail}})"
+  ,"provider.testError.openNetwork.trustSystemCertificates": "Open the certificate setting"
+  ,"provider.testError.openNetwork.networkProxyMode": "Open the proxy setting"
   ,"settings.catalog.capabilityProbeUrl.hint": "The address used to check network access. When empty: the current provider address (unless it is on this computer or the local network), www.baidu.com and cn.bing.com. With only local models, one of them as the default, and web search off, none of them is contacted. When set: only this one; in closed networks use an intranet host."
   ,"settings.catalog.includeWorkbenchMcp": "Offer Ruyi's tools to CLI engines"
   ,"settings.catalog.includeWorkbenchMcp.hint": "Lets Claude Code and Kimi Code use Ruyi's file, search and desktop tools via MCP. When off, they use only their own tools."
@@ -6209,11 +6227,6 @@
   ,"provider.subagentModel": "Model for sub-agents"
   ,"provider.subagentModel.follow": "Same as the default model"
   ,"provider.subagentModel.hint": "Which model the sub-agents (helpers the main assistant sends off to work) use on this provider. Empty = same as the main model; pick a cheaper, smaller one to save cost."
-  ,"provider.anthropicAuth": "Authentication"
-  ,"provider.anthropicAuth.auto": "Automatic (recommended)"
-  ,"provider.anthropicAuth.xApiKey": "x-api-key header"
-  ,"provider.anthropicAuth.bearer": "Bearer token"
-  ,"provider.anthropicAuth.hint": "How the key is sent. Automatic: the official host gets x-api-key only, other hosts get both. Switch manually only if a gateway rejects the key."
   ,"provider.anthropicThinking": "Thinking"
   ,"provider.anthropicThinking.auto": "Model default (on for newer Claude models)"
   ,"provider.anthropicThinking.adaptive": "On"
@@ -7942,4 +7955,80 @@
   ,"error.api.memoryFolderSlow": "The folder “{{name}}” does not answer at the moment, so it is not known yet which project it belongs to. Nothing was saved; try again shortly."
   ,"error.api.memoryFolderMoved": "This folder uses the memory of another project by now. Nothing was changed; look at the list again."
   ,"error.api.memoryFolderNotOpen": "No conversation works in this folder."
+  ,"provider.connection.asks": "Will actually request: "
+  ,"provider.connection.exact": "Use this address as it is"
+  ,"provider.connection.exactHint": "When ticked, conversations go to exactly this address and no path such as /v1/chat/completions is added. The list of models, speech and pictures do not use it."
+  ,"provider.connection.change": "Change"
+  ,"provider.connection.close": "Close"
+  ,"provider.connection.none": "None"
+  ,"provider.connection.count": "{{count}}: {{names}}"
+  ,"provider.connection.field.place": "Where the key goes"
+  ,"provider.connection.field.extraHeaders": "Request headers"
+  ,"provider.connection.field.query": "Address parameters"
+  ,"provider.connection.field.extraBaseUrls": "Backup addresses"
+  ,"provider.connection.field.apiKey": "API key"
+  ,"provider.connection.field.baseUrl": "Address"
+  ,"provider.connection.field.audioBaseUrl": "Speech address"
+  ,"provider.connection.field.authHeader": "Header for the key"
+  ,"provider.connection.problemAt": "{{field}}, line {{line}}, {{problem}}"
+  ,"provider.connection.problemIn": "{{field}} {{problem}}"
+  ,"provider.connection.name": "Name"
+  ,"provider.connection.value": "Value"
+  ,"provider.connection.name.extraHeaders": "Name, for example X-Department"
+  ,"provider.connection.name.query": "Name, for example api-version"
+  ,"provider.connection.secret": "This is a secret"
+  ,"provider.connection.remove": "Remove"
+  ,"provider.connection.removeOne": "Remove {{name}}"
+  ,"provider.connection.add.extraHeaders": "+ Add a header"
+  ,"provider.connection.add.query": "+ Add a parameter"
+  ,"provider.connection.add.extraBaseUrls": "+ Add a backup address"
+  ,"provider.connection.backupHint": "Up to three. They are tried in order when the main address cannot be reached, with the same key, headers and parameters."
+  ,"provider.connection.typeAgain": "This value is hidden. To show it, type it again."
+  ,"provider.connection.keyAgain": "The key goes to another place now: enter it again before you save."
+  ,"provider.connection.taken": "The parameters in the address have moved to \"Address parameters\"."
+  ,"provider.connection.fixFirst": "One row is not right; it is marked. Correct it, then save."
+  ,"provider.connection.place.auto": "Automatic"
+  ,"provider.connection.place.none": "No key (headers only)"
+  ,"provider.connection.place.own": "A header of your own"
+  ,"provider.connection.place.in": "In {{name}}"
+  ,"provider.connection.place.unnamed": "(no name yet)"
+  ,"provider.connection.place.hint": "Automatic fits most services. Change it only if your company names another header."
+  ,"provider.connection.place.noneHint": "No key is sent, only the headers below."
+  ,"provider.connection.problem.key_too_long": "is longer than 8192 characters and was not saved."
+  ,"provider.connection.problem.key_characters": "contains characters that a request cannot carry, such as Chinese characters or line breaks."
+  ,"provider.connection.problem.name_empty": "has no name."
+  ,"provider.connection.problem.name_characters": "has a name with characters that are not allowed. Use letters, digits and hyphens; what follows the colon belongs in the value."
+  ,"provider.connection.problem.name_too_long": "has a name that is too long."
+  ,"provider.connection.problem.name_twice": "has the same name as a line above."
+  ,"provider.connection.problem.value_characters": "has a value with characters that a request cannot carry, such as Chinese characters or line breaks."
+  ,"provider.connection.problem.value_too_long": "has a value longer than 8192 characters and was not saved."
+  ,"provider.connection.problem.value_again": "needs its value again: the hidden one belongs to the old name."
+  ,"provider.connection.problem.too_many": "can have at most 20 lines."
+  ,"provider.connection.problem.too_large": "are too long in total."
+  ,"provider.connection.problem.address_too_long": "is too long; the limit is 400 characters."
+  ,"provider.connection.problem.address_parameters": "cannot have parameters of its own; it uses the address parameters of the main address."
+  ,"provider.connection.problem.line_without_colon": "has no colon. Write a line as \"Name: value\"."
+  ,"provider.fix.exact": "Use this address as it is"
+  ,"provider.fix.otherPlace": "Try another way (at most {{count}} questions)"
+  ,"provider.fix.placeKept": "Connected ({{place}}). This is now saved with the service."
+  ,"provider.fix.placeFound": "Connected ({{place}}). Save to keep it."
+  ,"provider.report.show": "Copy for IT"
+  ,"provider.report.copy": "Copy"
+  ,"provider.report.note": "Keys and values marked as secret are not in it. If the address itself contains a key, remove it yourself."
+  ,"provider.report.title": "Ruyi could not connect to the AI service: {{value}}"
+  ,"provider.report.address": "Address: {{value}}"
+  ,"provider.report.way": "Request: {{value}}"
+  ,"provider.report.headers": "Headers (names only): {{value}}"
+  ,"provider.report.reply": "Reply: {{value}}"
+  ,"provider.report.nothing": "(nothing)"
+  ,"provider.testError.keyPlace": "It may want the key in another place, for example in another header ({{detail}})"
+  ,"provider.testError.noPlace": "{{asked}} other places were tried and none was accepted. Check the key, or see which header the instructions of your company name."
+  ,"provider.testError.redirected": "It sends us to another address: {{target}}. Requests stay with the address you entered; if the other one is right, enter it instead."
+  ,"provider.testError.unreachableProxy": "The address cannot be reached ({{detail}}). This computer is set to use a proxy ({{proxy}}); this request did not go through it. Try going through it?"
+  ,"provider.testError.proxyFailed": "The address cannot be reached ({{detail}}). This request went through the proxy {{proxy}}, which did not answer: check that the proxy runs and that the address is right."
+  ,"provider.testError.proxyRefused": "The proxy {{proxy}} did not let this request through ({{detail}}). Check the address of the service, or choose another proxy in the settings."
+  ,"provider.testError.proxyPassword": "The proxy {{proxy}} wants another user name and password: enter them in the proxy address in the settings."
+  ,"provider.testError.modelNames": "It has: {{names}}. They are now in the list of models."
+  ,"provider.testError.askedAddress": "The address that was asked: {{address}}."
+  ,"error.code.providerConnectionInvalid": "Something in the way this service is connected is not right, so nothing was saved. Correct the marked line and save again."
 }

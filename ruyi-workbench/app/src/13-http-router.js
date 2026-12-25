@@ -444,7 +444,7 @@ async function handleApi(req, res, pathname) {
       exePresent: fs.existsSync(path.join(externalRoot(), 'Ruyi.exe')) || fs.existsSync(path.join(externalRoot(), 'WinClaudeWorkbench.exe')),
       isPkg: isPkg(), ...(agentCliSearching ? { agentCliSearching } : {}),   // neither found nor missing yet: the page says so and asks again
       config: maskProviders(config), // F2: never emit plaintext provider api keys in the response
-      semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
+      network: OutboundNetworkHooks.support(), semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
       permissionModes: PERMISSION_MODES,
       ...conversationStatus,
       providerPresets: PROVIDER_PRESETS, // v0.5: built-in OpenAI-compatible provider templates (local Ollama/LM Studio + custom; no vendor presets)
@@ -646,12 +646,13 @@ async function handleApi(req, res, pathname) {
         return send(res, apiFailure('config.masked_secret_vector_changed',
           { conflicts: Array.isArray(error.conflicts) ? error.conflicts : [] }, String(error.message || ''), 409));
       }
+      if (error && error.code === 'provider.connection_invalid') return send(res, apiFailure(error.code, error.params, String(error.message || ''), 400));
       throw error;
     }
     // 设置页停用／启用了某个 toolbox 组件(或动了总开关)→ 对账一次:该停的停、该起的起、自动生成的服务商条目跟上。
     // 只在这次补丁确实带了 toolbox 键时才做 —— 平常的保存不该顺手去探一圈端口。不 await:保存的回包不等进程起来。
     if (body && typeof body === 'object' && Object.prototype.hasOwnProperty.call(body, 'toolbox') && typeof ToolboxHooks.reconcile === 'function') void ToolboxHooks.reconcile().catch(() => {});
-    return send(res, json({ ok: true, config: maskProviders(next) })); // F2: masked response
+    await OutboundNetworkHooks.apply(next); return send(res, json({ ok: true, config: maskProviders(next) })); // F2: masked response
   }
   if (req.method === 'GET' && pathname === '/api/agent-roles') {
     const config = await readConfig();
@@ -719,79 +720,8 @@ async function handleApi(req, res, pathname) {
     if (scope === 'project') { const cwdBad = await projectCwdDirectoryFailure(cwd); if (cwdBad) return send(res, cwdBad); }
     return send(res, json({ ok: await deleteAgentWorkflow(scope, cwd, id), id, scope }));
   }
-  if (req.method === 'POST' && pathname === '/api/provider/test') {
-    // Test a provider's base URL + key by listing its models. Body: { provider } (saved or draft) or a bare provider.
-    const body = await readJsonBody(req);
-    let rawProvider = (body && body.provider) || body;
-    // F2 (安全): the UI may send back a masked apiKey (`••••…`) from GET /api/status — restore the real
-    // key from the same-id provider in config before firing the test, else the test would use the mask.
-    if (rawProvider && typeof rawProvider === 'object') {
-      const cfg = await readConfig();
-      // 107-S2(M5):这条路会拿还原后的 key 真的往 baseUrl 发一次请求 —— 「改了地址 + 回传掩码」在这里
-      // 不是「写错一份配置」而是【当场把真密钥送出去】。所以先过同一道闸,命中就【不发请求】直接回错,
-      // 错误形状沿用本路由既有的 {ok:false,error,errorClass} (前端 errorMessageOf/ERROR_CLASSES 已认它),
-      // 另带一个稳定 code 供按码分支。
-      const conflicts = maskedSecretConflicts({ providers: [rawProvider] }, cfg);
-      if (conflicts.length) {
-        return send(res, json({
-          ok: false, code: 'config.masked_secret_vector_changed', errorClass: 'provider_misconfigured',
-          error: maskedSecretConflictMessage(conflicts), models: [],
-        }));
-      }
-      rawProvider = unmaskProviders([rawProvider], cfg.providers)[0];
-    }
-    const sp = sanitizeProvider(rawProvider);
-    if (!sp) return send(res, json({ ok: false, error: 'invalid provider (need at least an id + baseUrl)' }));
-    // 先列模型清单(顺带回填下拉),再用填好的模型按选定的协议发一次最小补全。修前有清单就算通:清单不分协议、有的网关还不查密钥,
-    // 协议选错时测试说成功、之后每个回合都 404。没有清单的端点(多数 Anthropic 兼容网关)必须填了模型才测得了。
-    let probe = await fetchOpenAiModels(sp, 6000);
-    const modelsMissing = (!probe.ok && (probe.notAList === true || /\bHTTP (?:404|405|501)\b/.test(String(probe.error || '')))) || (probe.ok && !(probe.models || []).length);
-    const apiStyle = normalizeProviderApiStyle(sp.apiStyle);
-    const model = String(sp.model || (modelsMissing && sp.models && sp.models[0] && sp.models[0].id) || '').trim();
-    if (modelsMissing && !model) {
-      return send(res, json({ ok: false, code: 'provider.test_needs_model', errorClass: 'provider_misconfigured', apiStyle, models: [],
-        error: '这个端点不提供模型清单:请先填写模型名再测试' }));
-    }
-    // 只做语音识别的模型没有对话接口,拿它发补全必然 404:清单拿到了就是通了;清单也拿不到时按清单那一次的报错说。
-    const caps = (sp.models || []).find(m => m && m.id === model)?.caps;
-    const speech = Array.isArray(caps) && caps.length > 0 && caps.every(cap => cap === 'asr' || cap === 'asr-stream');
-    if (speech && probe.ok) return send(res, json({ ok: true, models: probe.models || [], model, apiStyle }));
-    if (!speech && (modelsMissing || (probe.ok && model))) {
-      const listed = modelsMissing ? { models: [], modelsUnavailable: true } : { models: probe.models };
-      const reach = await probeProviderCompletion(sp, model, 15000);
-      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', answered: reach.answered === true, model, apiStyle }));
-      // 清单拿到了、只是模型 15 秒内没答完:多半是本机模型还在装载。地址与密钥没有问题,不报失败,界面补一句。
-      if (!modelsMissing && reach.error === 'timeout') return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle, modelSlow: true }));
-      // 404 / 405:这个地址多半说的是另一种协议。另外两种各试一次,有应答的就点名。
-      const others = /\bHTTP 40[45]\b/.test(String(reach.error || '')) ? Object.keys(PROVIDER_WIRE_PROTOCOLS).filter(style => style !== apiStyle) : [];
-      const answers = await Promise.all(others.map(style => probeProviderCompletion({ ...sp, apiStyle: style }, model, 8000)));
-      const workingApiStyle = others.find((style, i) => answers[i].ok);
-      if (workingApiStyle) {
-        return send(res, json({ ok: false, code: 'provider.test_wrong_protocol', errorClass: 'provider_misconfigured', apiStyle, workingApiStyle, model, models: listed.models,
-          error: '协议选错了:这个地址用的是 ' + workingApiStyle + ' 协议' }));
-      }
-      probe = { ok: false, error: reach.error, models: listed.models, probe: 'completion', model };
-    }
-    // 审计 P2: 测试连接把裸 'HTTP 401' 直接回吐给用户 —— 首跑最高频故障(密钥错/无权限)却无人话、无下一步。常见状态映射成
-    // 稳定 code(前端按 code 取本地化文案,并按协议给 Base URL 的写法提示)+ errorClass;error 仍是中文兜底句,detail 是原始报文。
-    if (!probe.ok && probe.error) {
-      const e = String(probe.error);
-      // 先按字面抹掉本次请求带出去的 key / 自定义头的值(服务商常把它们回显在报文里,模式表认不全),再过模式表。
-      const detail = redact(providerScrubSecrets(e, sp)).slice(0, 300);
-      if (providerOutOfCredit(e)) Object.assign(probe, { code: 'provider.test_no_credit', errorClass: 'provider_no_credit', error: '账户余额不足或额度用尽(' + detail + '):请充值或提高额度' });
-      else if (/\bHTTP 40[13]\b|unauthorized|authentication/i.test(e)) Object.assign(probe, { code: 'provider.test_unauthorized', errorClass: 'provider_misconfigured', error: '密钥无效或无权限(' + detail + '):请检查 API Key 是否正确、是否有额度/权限' });
-      // 补全试探的 404 若正文点名了模型(Anthropic 官方 / OpenAI / vLLM 对未知模型都回 404)是「模型名」的问题,不是地址;
-      // 裸 404(地址 / 路径错)正文里没有独立的 model 一词。model 后面接 _ 的(model_not_found)照算,models / remodel 不算。
-      else if (probe.probe === 'completion' && /\bHTTP 404\b/.test(e) && /(?<![a-z])model(?![a-z])/i.test(e)) Object.assign(probe, { code: 'provider.test_model_rejected', errorClass: 'provider_misconfigured', error: '模型名可能不对(' + detail + ')' });
-      else if (/\bHTTP 404\b/i.test(e)) Object.assign(probe, { code: 'provider.test_not_found', errorClass: 'provider_misconfigured', error: '端点地址可能不对(' + detail + '):检查 Base URL' });
-      else if (probe.probe === 'completion' && /\bHTTP 4\d\d\b/.test(e) && /model/i.test(e)) Object.assign(probe, { code: 'provider.test_model_rejected', errorClass: 'provider_misconfigured', error: '模型名可能不对(' + detail + ')' });
-      else if (/timeout|fetch failed|ECONN|ENOTFOUND|EAI_AGAIN/i.test(e)) Object.assign(probe, { code: 'provider.test_unreachable', errorClass: 'network_down', error: '连不上端点(' + detail + '):检查网络与 Base URL,内网端点确认可达' });
-      else Object.assign(probe, { code: 'provider.test_failed', error: detail });
-      probe.detail = detail;
-      probe.apiStyle = apiStyle;
-    }
-    return send(res, json(probe));
-  }
+  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定)
+  if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname)) return;
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;
   // 第70波(EC-E):/api/missions 聚合只读投影,同在 13d。
@@ -1987,6 +1917,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
     try { logEvent({ kind: 'data_root_migration', ...DATA_ROOT_MIGRATION }); } catch { /* 日志绝不阻断启动 */ }
   }
   let config = await readConfig(); // Surface credential failures before scanning session history.
+  await OutboundNetworkHooks.apply(config);   // settings 「网络」, before anything goes out
   await markInterruptedAgentRuns();
   await markInterruptedInterventions(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
   await resetOrphanedMissionDrivers().catch(() => 0); // hunt2-steward ⑤:重启后没有驱动器了,until-done 账本降成 supervised(见 resetOrphanedMissionDrivers 头注)
@@ -2485,7 +2416,7 @@ async function fetchProxyModels(config, timeoutMs = 2500) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs);
   try {
-    const res = await fetch(base + '/v1/models?limit=1000', { headers, signal: ctrl.signal });
+    const res = await providerFetch(base + '/v1/models?limit=1000', { headers, signal: ctrl.signal });
     if (!res || !res.ok) return [];
     const body = await res.json();
     const data = Array.isArray(body && body.data) ? body.data

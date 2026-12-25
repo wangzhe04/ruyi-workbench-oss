@@ -144,7 +144,10 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 3.4 等文件夹时说清谁占着（前值 fe86281c…）：components/chat-composer.css 加等待那一行的样子。其余层未动。
 // 将该层替回 109d70672 复现前值 fe86281c…（算法自证已做）。
 // 3.4 记忆跟着项目走（前值 4713d9cd…）：components/tool-pane.css 加记忆页顶上那一行（用谁的记忆）的样子。其余层未动；换回合并前的这一层，复现前值（算法自证已做）。
-const LEGACY_STYLES_SHA256 = '2d653b1b0cf74e99399873bfd58422a2975d4d74aae949392cd58aa30a3da5ca';
+// 3.4 服务怎么连（前值 4713d9cd…）：views/settings.css 加 .prov-real（实际会请求）、.prov-conn-*（密钥放在哪、请求头、网址参数、备用地址，每项一行字）与 .prov-report（给 IT 看的那一段）。其余层未动。
+// 将该层替回 b553243c3 复现前值 4713d9cd…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 合并（两边的前值 2d653b1b… 与 d526c1cf…）：css/components/tool-pane.css = HEAD；css/views/settings.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+const LEGACY_STYLES_SHA256 = '5ac3c0efafde53069fe1fbed05228bb5504563acce65cad3c107fad80681265f';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

@@ -1315,7 +1315,7 @@ async function planPrivacyToolDisclosure(name, original, execution, restorePath)
   const selectAuthority = config => JSON.stringify({
     defaultWorkspace: config.defaultWorkspace, recentWorkspaces: config.recentWorkspaces, workspaces: config.workspaces,
     allowOutsideWorkspace: config.allowOutsideWorkspace, permissionMode: config.permissionMode, activeProvider: config.activeProvider,
-    providers: (config.providers || []).map(provider => [provider.id, provider.type, provider.baseUrl]),
+    providers: (config.providers || []).map(provider => [provider.id, provider.type, provider.baseUrl, ...(provider.connection ? [provider.connection] : [])]),
     mcpIdentity: crypto.createHash('sha256').update(JSON.stringify(config.externalMcpServers || [])).digest('hex'),
   });
   const authority = await readConfig(), authoritySignature = selectAuthority(authority);
@@ -2068,7 +2068,7 @@ const FILE_TOOL_HANDLERS = {
     PrivacyGateway.assertMediaAllowed(config);
     const route = config.mediaGeneration?.[args.kind];
     const provider = resolveProvider(config, route?.providerId);
-    const base = providerBaseWithV1(provider?.baseUrl);
+    const base = providerServiceUrl(provider, '');
     if (!route?.model || !base) return { ok: false, code: 'media.not_configured', error: 'Configure this kind under Settings > Model assignment > Media generation.' };
     if (route.protocol === 'tower-web' && config.allowCommandTools === false) {
       return {ok:false, code:'media.web_disabled', error:'Tower Web requires the RuyiTower desktop helper and command tools.'};
@@ -4985,6 +4985,18 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   return { ok: false, id, error: '技能说明无法放入工具结果预算' };
 }
 
+// The skills of a project: <project>/.claude/skills and <project>/.ruyi/skills, read and trusted alike; the same name in .ruyi/skills wins.
+// Claude Code reads .claude/skills itself (nativeToClaude: not handed to it a second time). Where the project is the home folder, those
+// are the person's own skills and stay what they were (source claude-code).
+async function readProjectSkills(cwd, caps, unreadable) {
+  const root = path.resolve(String(cwd)), claude = path.join(root, '.claude', 'skills');
+  const own = [path.join(os.homedir(), '.claude', 'skills'), path.join(agentCliHomes().claude, 'skills')].some(dir => path.relative(dir, claude) === '');
+  const out = new Map();
+  if (!own) for (const [id, e] of await readSkillDir(claude, 'project', caps, unreadable)) out.set(id, { ...e, nativeToClaude: true });
+  for (const [id, e] of await readSkillDir(path.join(root, '.ruyi', 'skills'), 'project', caps, unreadable)) out.set(id, e);
+  return out;
+}
+
 async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unreadable = null) {
   if (!migrationOwned && typeof MigrationHooks !== 'undefined' && typeof MigrationHooks.withSkillRead === 'function') {
     return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true, unreadable));
@@ -4992,7 +5004,7 @@ async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unre
   if (caps === undefined) caps = await getCapabilities(config).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
   const out = [];
   const tk = path.join(externalRoot(), 'resources', 'plugins', 'ruyi-offline', 'offline-toolkit');
-  // ---- 技能: builtin(toolkit)→ user(dataRoot/skills)→ project(<cwd>/.ruyi/skills),后写覆盖同 id ----
+  // ---- 技能: builtin(toolkit)→ user(dataRoot/skills)→ project(<cwd>/.claude/skills,再 <cwd>/.ruyi/skills),后写覆盖同 id ----
   const skillMap = new Map();
   {
     const skillDir = path.join(tk, 'skills');
@@ -5024,7 +5036,10 @@ async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unre
   // 目录缺失时 readSkillDir 返回空 Map(优雅 no-op),与 ~/.claude/commands 的读取同精神。
   for (const [id, e] of await readSkillDir(path.join(os.homedir(), '.claude', 'skills'), 'claude-code', caps, unreadable)) skillMap.set(id, e);
   for (const [id, e] of await readSkillDir(paths.skills, 'user', caps, unreadable)) skillMap.set(id, e);
-  if (cwd) for (const [id, e] of await readSkillDir(path.join(path.resolve(String(cwd)), '.ruyi', 'skills'), 'project', caps, unreadable)) skillMap.set(id, e);
+  if (cwd) for (const [id, e] of await readProjectSkills(cwd, caps, unreadable)) {
+    if (e.nativeToClaude && skillMap.has(id)) Object.defineProperty(e, 'shadows', { value: skillMap.get(id) });   // not listed; see resolveEnabledSkillEntries
+    skillMap.set(id, e);
+  }
   for (const e of skillMap.values()) out.push(e);
 
   // ---- 命令: builtin(toolkit commands)+ user(~/.claude/commands),沿用旧 scanSkills 的 '/'+name 语义 ----
@@ -5084,12 +5099,14 @@ async function resolveEnabledSkillEntries(session, config, cwd, caps, onSourceMi
   for (const raw of enabled) {
     const id = typeof raw === 'string' ? raw : String((raw && raw.id) || '');
     const source = typeof raw === 'string' ? '' : String((raw && raw.source) || '');
-    const e = byId.get(id);
+    let e = byId.get(id);
+    // A .claude/skills of the project does not take the place of the person's own skill that is switched on, also where no origin was kept.
+    if (e?.shadows && (!source || e.shadows.source === source)) e = e.shadows;
     if (!e || e.available === false) {
       if (selected.has(id)) onSourceMismatch?.(id, source, e?.source, e ? '技能依赖不可用' : '未在当前工作区找到技能');
       continue;
     }
-    if (source && e.source !== source) { // 来源被调包 → 跳过注入 + 通知一次(该回合)
+    if (source ? e.source !== source : e.source === 'project') { // 来源被调包,或没记来源的条目撞上项目技能 → 跳过注入 + 通知一次(该回合)
       if (typeof onSourceMismatch === 'function') { try { onSourceMismatch(id, source, e.source); } catch { /* 通知失败不阻断 */ } }
       continue;
     }

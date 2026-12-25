@@ -852,3 +852,17 @@ test('JSON resource metadata cannot form URL credentials across string boundarie
     }
   });
 });
+
+test('the password of the typed proxy is a configured secret', async t => {
+  const { api } = await setup(t);
+  for (const address of ['http://ann:fixture%40proxy-pw@proxy.fixture.invalid:8080', 'ann:fixture%40proxy-pw@proxy.fixture.invalid:8080']) {
+    const policy = { ...config, networkProxyUrl: address };
+    api.configure(policy);
+    await api.run('proxy-password', policy, async () => {
+      for (const value of ['fixture@proxy-pw', 'fixture%40proxy-pw']) {
+        const wire = await api.beforeModelRequest({ model: 'model-1', messages: [{ role: 'user', content: 'the proxy wants ' + value }], max_tokens: 1024 });
+        assert.ok(!JSON.stringify(wire).includes(value), address + ' → ' + value);
+      }
+    });
+  }
+});

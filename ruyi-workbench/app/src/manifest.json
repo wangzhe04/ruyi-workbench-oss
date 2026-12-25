@@ -59,6 +59,10 @@
       "note": "81-P1: bounded shared Windows DPAPI helper, no app dependencies"
     },
     {
+      "file": "01w-provider-connection.js",
+      "note": "3.4 (plan 167): how a service is connected, in one place (ProviderConnection): the address as it is or completed, address parameters, the place of the key, headers merged without regard to case, which values are secrets, and the row beside providers[] in config.json (providerConnections); no outgoing edges"
+    },
+    {
       "file": "01-config.js",
       "note": "defaultConfig/normalizeConfig/readConfig/launcher 解析/ROUTE_AUTH"
     },
@@ -502,6 +506,10 @@
       "note": "HyperLink core: a component job that outlives its turn wakes its thread once, over the ledger of background work"
     },
     {
+      "file": "11h-outbound-network.js",
+      "note": "3.4: settings 「网络」 (certificates Windows trusts; proxy off / of this computer / typed in) for Ruyi's own requests; where a request goes is decided by 11 proxyForUrl; fills OutboundNetworkHooks (04)"
+    },
+    {
       "file": "12-tool-dispatch.js",
       "note": "invokeAdaptiveMcpTool/TOOL_DISPATCH 注册表/toolCall"
     },
@@ -624,6 +632,10 @@
     {
       "file": "13u-migration-center.js",
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环"
+    },
+    {
+      "file": "13bv-provider-check.js",
+      "note": "3.4 (plan 167): POST /api/provider/test (moved out of 13, with codes for every failure, other places for the key at the same address, and a report without secrets) and POST /api/provider/address (what will be asked, what is wrong with the rows); reached through ProviderCheckHooks, no incoming edges"
     },
     {
       "file": "13ab-privacy-api.js",

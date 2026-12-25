@@ -529,6 +529,16 @@
       "requires": []
     },
     {
+      "file": "01w-provider-connection.js",
+      "layer": "foundation",
+      "provides": [
+        "ProviderCheckHooks",
+        "ProviderConnection",
+        "ProviderConnectionCheck"
+      ],
+      "requires": []
+    },
+    {
       "file": "01-config.js",
       "layer": "foundation",
       "provides": [
@@ -711,6 +721,7 @@
         "mutateConfig",
         "normalizeConfig",
         "normalizeDesktopPythonCandidate",
+        "normalizeNetworkSettings",
         "normalizeStewardManagedWorkspaces",
         "normalizeVisionHistoryBudgetMiB",
         "normalizeWorkspacePathString",
@@ -1228,6 +1239,13 @@
         {
           "provider": "01h-privacy-core.js",
           "symbol": "PrivacyCore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
           "kinds": [
             "read"
           ]
@@ -3715,6 +3733,13 @@
           "kinds": [
             "read"
           ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
         }
       ]
     },
@@ -3839,6 +3864,7 @@
         "NATIVE_CLAUDE_AGENT_RESULT_MAX_CHARS",
         "OLDEST_COMPONENT_CONTRACT",
         "OWN_TREE_KILL_PS",
+        "OutboundNetworkHooks",
         "PROMPT_DEADLINE_HORIZON_MS",
         "PROMPT_WAIT_UNLIMITED_MS",
         "PermissionWaitHooks",
@@ -4965,6 +4991,7 @@
       "layer": "foundation",
       "provides": [
         "PROVIDER_LAN_HOST_SUFFIXES",
+        "PROVIDER_PLAIN_HEADERS",
         "PROVIDER_TRANSIENT_STATUSES",
         "ProviderMediaHooks",
         "abortableDelay",
@@ -4972,15 +4999,22 @@
         "providerBaseIsLocalOrLan",
         "providerBaseWithV1",
         "providerCallIsTransient",
+        "providerCarriesOwn",
+        "providerCleanFailure",
+        "providerCleanReply",
         "providerCompletionUrl",
         "providerConnectionReset",
+        "providerFetch",
         "providerModelPostOnce",
         "providerOutOfCredit",
         "providerPostJsonOnce",
+        "providerRedirected",
         "providerRequestHeaders",
         "providerResponsesBase",
         "providerRetryAfterMs",
         "providerScrubSecrets",
+        "providerServiceUrl",
+        "providerShownBase",
         "providerSseAsCompletion",
         "providerThrownErrorText",
         "providerUploadVideo",
@@ -4988,6 +5022,13 @@
         "withTransientRetry"
       ],
       "requires": [
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
@@ -5081,6 +5122,7 @@
         "anthropicBaseUrl",
         "anthropicCacheRetryBodyOn400",
         "anthropicClassicThinking",
+        "anthropicEndpoint",
         "anthropicFinishReason",
         "anthropicImageBlock",
         "anthropicInputSchema",
@@ -5103,6 +5145,7 @@
         "anthropicReplayableBlocks",
         "anthropicRequestHeaders",
         "anthropicRetryBodyOn400",
+        "anthropicShownBase",
         "anthropicStreamErrorText",
         "anthropicThinkingFor",
         "anthropicToolId",
@@ -5125,6 +5168,13 @@
         "normalizeAnthropicUsage"
       ],
       "requires": [
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerBaseWithV1",
@@ -5239,20 +5289,6 @@
       "requires": [
         {
           "provider": "04h-provider-http.js",
-          "symbol": "providerApiBase",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04h-provider-http.js",
-          "symbol": "providerBaseWithV1",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04h-provider-http.js",
           "symbol": "providerCompletionUrl",
           "kinds": [
             "call"
@@ -5261,6 +5297,20 @@
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerRequestHeaders",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerServiceUrl",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerShownBase",
           "kinds": [
             "call"
           ]
@@ -5330,13 +5380,6 @@
         },
         {
           "provider": "04i-provider-anthropic.js",
-          "symbol": "anthropicApiBase",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04i-provider-anthropic.js",
           "symbol": "anthropicCacheRetryBodyOn400",
           "kinds": [
             "call"
@@ -5373,6 +5416,13 @@
         {
           "provider": "04i-provider-anthropic.js",
           "symbol": "anthropicRetryBodyOn400",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04i-provider-anthropic.js",
+          "symbol": "anthropicShownBase",
           "kinds": [
             "read"
           ]
@@ -6887,7 +6937,6 @@
         "MCP_STEERING_VARS",
         "PROVIDER_MODEL_CAPS",
         "PROVIDER_PRESETS",
-        "SENSITIVE_HEADER_RE",
         "activeOpenAiProvider",
         "agentCliAdapter",
         "asrAudioFormat",
@@ -6907,12 +6956,11 @@
         "configUrlOrCleared",
         "followClaudeTurn",
         "hyperlinkPcmDuration",
-        "isSensitiveHeaderName",
         "maskExternalMcpServerForDisplay",
-        "maskExtraHeaders",
         "maskKey",
         "maskMcpSecretValues",
         "maskProviders",
+        "maskProxyUrl",
         "maskSecrets",
         "maskedSecretConflictMessage",
         "maskedSecretConflicts",
@@ -6926,6 +6974,7 @@
         "mcpSecretValueOrCleared",
         "mcpUpsertEntry",
         "memoryPreflightMustPropagate",
+        "providerConnectionRefusal",
         "providerFixCompletion",
         "providerLaunchUrls",
         "providerLaunchVectorKey",
@@ -6933,6 +6982,7 @@
         "providerMaskedUrlFields",
         "providerModelCaps",
         "providerVectorNotWidened",
+        "providersAsGiven",
         "recoveryAfterSummary",
         "recoveryCopy",
         "resolveAsrFixProvider",
@@ -6945,10 +6995,13 @@
         "restoreMcpArgs",
         "restoreMcpSecretValues",
         "restoreProviderDisplayUrls",
+        "restoreProviderSecrets",
+        "restoredProxyUrl",
         "runClaudeTurn",
         "sanitizeExternalMcpCommon",
         "sanitizeExternalMcpServer",
         "sanitizeProvider",
+        "speechService",
         "stripUrlUserinfo",
         "transcribeAudioViaProvider",
         "unmaskProviders",
@@ -7342,6 +7395,20 @@
           ]
         },
         {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnectionCheck",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "captureWorkspaceTurnBaseline",
           "kinds": [
@@ -7634,7 +7701,8 @@
           "provider": "04-permission-runtime.js",
           "symbol": "safeUrlForDisplay",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -7667,14 +7735,21 @@
         },
         {
           "provider": "04h-provider-http.js",
-          "symbol": "providerBaseWithV1",
+          "symbol": "providerPostJsonOnce",
           "kinds": [
             "call"
           ]
         },
         {
           "provider": "04h-provider-http.js",
-          "symbol": "providerPostJsonOnce",
+          "symbol": "providerScrubSecrets",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerServiceUrl",
           "kinds": [
             "call"
           ]
@@ -9884,14 +9959,14 @@
         },
         {
           "provider": "04h-provider-http.js",
-          "symbol": "providerBaseWithV1",
+          "symbol": "providerPostJsonOnce",
           "kinds": [
             "call"
           ]
         },
         {
           "provider": "04h-provider-http.js",
-          "symbol": "providerPostJsonOnce",
+          "symbol": "providerServiceUrl",
           "kinds": [
             "call"
           ]
@@ -12221,6 +12296,20 @@
         },
         {
           "provider": "05-claude-engine.js",
+          "symbol": "providerConnectionRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "providersAsGiven",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
           "symbol": "sanitizeProvider",
           "kinds": [
             "read"
@@ -12522,6 +12611,7 @@
         "projectAgentRoleFile",
         "projectCwdDirectoryFailure",
         "projectRolesShape",
+        "providerFailureCause",
         "providerLooksLikeOllama",
         "rankToolCatalog",
         "readAgentRunSnapshot",
@@ -13315,7 +13405,21 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerCleanFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerConnectionReset",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerFetch",
           "kinds": [
             "call"
           ]
@@ -15816,6 +15920,13 @@
           ]
         },
         {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "applyMissionUpdate",
           "kinds": [
@@ -16268,6 +16379,13 @@
           "symbol": "ManagedMcp",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "maskUrlQueryCredentials",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -19160,6 +19278,13 @@
           ]
         },
         {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "createSession",
           "kinds": [
@@ -19505,6 +19630,13 @@
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerBaseWithV1",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerCleanFailure",
           "kinds": [
             "call"
           ]
@@ -20449,6 +20581,7 @@
         "HTML_VOID_TAGS",
         "NOT_READ_REASONS",
         "NativeSourceHooks",
+        "NetworkEnv",
         "OTHER_DOCUMENT_EXT",
         "OTHER_DOCUMENT_TYPES",
         "PATH_MATCH_WORKER_SRC",
@@ -21195,6 +21328,13 @@
           ]
         },
         {
+          "provider": "04h-provider-http.js",
+          "symbol": "PROVIDER_LAN_HOST_SUFFIXES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06-provider-engine.js",
           "symbol": "markNetworkOnline",
           "kinds": [
@@ -21405,6 +21545,13 @@
           ]
         },
         {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04i-provider-wire.js",
           "symbol": "providerWireProtocol",
           "kinds": [
@@ -21529,6 +21676,78 @@
         {
           "provider": "11-native-tools.js",
           "symbol": "readBackgroundJobs",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "11h-outbound-network.js",
+      "layer": "tools",
+      "provides": [
+        "OutboundNetwork"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "http",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderCheckHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "OutboundNetworkHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "NetworkEnv",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "parseProxyUrl",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "proxyForUrl",
           "kinds": [
             "call"
           ]
@@ -21706,6 +21925,7 @@
         "readDocuments",
         "readEnabledSkill",
         "readNativeMedia",
+        "readProjectSkills",
         "readSkillDir",
         "readSkillImportRecord",
         "resolveEnabledSkillEntries",
@@ -22724,7 +22944,7 @@
         },
         {
           "provider": "04h-provider-http.js",
-          "symbol": "providerBaseWithV1",
+          "symbol": "providerServiceUrl",
           "kinds": [
             "call"
           ]
@@ -25292,6 +25512,13 @@
           ]
         },
         {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderCheckHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "flushSessionIndexSync",
           "kinds": [
@@ -25636,6 +25863,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "OutboundNetworkHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "readLogTailSnapshot",
           "kinds": [
             "call"
@@ -25678,30 +25912,9 @@
         },
         {
           "provider": "04h-provider-http.js",
-          "symbol": "providerOutOfCredit",
+          "symbol": "providerFetch",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "04h-provider-http.js",
-          "symbol": "providerScrubSecrets",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04i-provider-wire.js",
-          "symbol": "normalizeProviderApiStyle",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04i-provider-wire.js",
-          "symbol": "PROVIDER_WIRE_PROTOCOLS",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -25727,20 +25940,6 @@
         },
         {
           "provider": "05-claude-engine.js",
-          "symbol": "maskedSecretConflictMessage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05-claude-engine.js",
-          "symbol": "maskedSecretConflicts",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05-claude-engine.js",
           "symbol": "maskProviders",
           "kinds": [
             "call"
@@ -25751,20 +25950,6 @@
           "symbol": "PROVIDER_PRESETS",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "05-claude-engine.js",
-          "symbol": "sanitizeProvider",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05-claude-engine.js",
-          "symbol": "unmaskProviders",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -26232,13 +26417,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "getAgentRoleLibrary",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "probeProviderCompletion",
           "kinds": [
             "call"
           ]
@@ -39382,6 +39560,177 @@
       ]
     },
     {
+      "file": "13bv-provider-check.js",
+      "layer": "unclassified",
+      "provides": [
+        "ProviderCheck"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "mutateConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderCheckHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnectionCheck",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "redact",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "safeUrlForDisplay",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerOutOfCredit",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerScrubSecrets",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "normalizeProviderApiStyle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "PROVIDER_WIRE_PROTOCOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "providerWireProtocol",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "maskedSecretConflictMessage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "maskedSecretConflicts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "providerConnectionRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "providersAsGiven",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "sanitizeProvider",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "unmaskProviders",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "fetchOpenAiModels",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "probeProviderCompletion",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "13ab-privacy-api.js",
       "layer": "unclassified",
       "provides": [
@@ -43907,6 +44256,27 @@
           ]
         },
         {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderCheckHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnectionCheck",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "BRIDGED_WRITE_PATH_ARGS",
           "kinds": [
@@ -44734,6 +45104,20 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerFetch",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerModelPostOnce",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerRequestHeaders",
           "kinds": [
             "read"
@@ -44742,6 +45126,20 @@
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerResponsesBase",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerScrubSecrets",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerServiceUrl",
           "kinds": [
             "read"
           ]
@@ -44846,6 +45244,13 @@
         },
         {
           "provider": "05-claude-engine.js",
+          "symbol": "maskedSecretConflictMessage",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
           "symbol": "maskedSecretConflicts",
           "kinds": [
             "read"
@@ -44854,6 +45259,13 @@
         {
           "provider": "05-claude-engine.js",
           "symbol": "maskSecrets",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "providerConnectionRefusal",
           "kinds": [
             "read"
           ]
@@ -44874,6 +45286,13 @@
         },
         {
           "provider": "05-claude-engine.js",
+          "symbol": "providersAsGiven",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
           "symbol": "resolveAsrFixProvider",
           "kinds": [
             "read"
@@ -44882,6 +45301,13 @@
         {
           "provider": "05-claude-engine.js",
           "symbol": "sanitizeExternalMcpServer",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "speechService",
           "kinds": [
             "read"
           ]
@@ -47416,6 +47842,13 @@
         {
           "provider": "13bs-data-stop-page.js",
           "symbol": "DataStop",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bv-provider-check.js",
+          "symbol": "ProviderCheck",
           "kinds": [
             "read"
           ]
