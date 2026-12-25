@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 170 | 5775 | 5478 | 1142 | 74 | 0 | 1 |
+| 170 | 5776 | 5478 | 1142 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -169,7 +169,7 @@
 | 151 | `13ag-work-data-maintenance.js` | unclassified | 22 | 92 | 26 |
 | 152 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
 | 153 | `13ap-session-fulltext-index.js` | unclassified | 4 | 33 | 14 |
-| 154 | `13as-session-fulltext-consumers.js` | unclassified | 11 | 31 | 13 |
+| 154 | `13as-session-fulltext-consumers.js` | unclassified | 12 | 31 | 13 |
 | 155 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
 | 156 | `13bb-media-derived-store.js` | unclassified | 1 | 1 | 1 |
 | 157 | `13bc-media-image-processor.js` | unclassified | 1 | 1 | 1 |

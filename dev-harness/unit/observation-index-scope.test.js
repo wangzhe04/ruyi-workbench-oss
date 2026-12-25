@@ -1,6 +1,8 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path');
-const {fixture}=require('../lib/fulltext-consumer-fixture');
+const {fixture:timed}=require('../lib/fulltext-consumer-fixture');
+// An observation search has two and a half seconds. None of these tests is about that limit, so none may depend on the computer.
+const fixture=async options=>{const f=await timed(options);f.stopClock();return f;};
 test('observation index prepares only its own session without purging another index',async t=>{
  const f=await fixture();t.after(()=>f.close());await f.put('Own',[{role:'user',id:'u',turnSeq:1,content:'own old needle'}]);await f.put('Other',[{role:'user',id:'v',turnSeq:1,content:'foreign secret needle'}]);
  const base=f.context.createSessionFullTextSource,accessed=[];f.context.createSessionFullTextSource=()=>{const source=base();return {...source,inspect:async id=>{accessed.push(id);return source.inspect(id);},scan:async(id,...args)=>{accessed.push(id);return source.scan(id,...args);}};};

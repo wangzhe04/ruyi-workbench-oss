@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 170,
-    "providedSymbols": 5775,
+    "providedSymbols": 5776,
     "requiredSymbols": 5478,
     "edges": 1142,
     "forwardEdges": 74,
@@ -40102,6 +40102,7 @@
         "relatedAgain",
         "searchSettledThreads",
         "sessionFullTextConsumers",
+        "unreadNames",
         "withSearchTotals"
       ],
       "requires": [

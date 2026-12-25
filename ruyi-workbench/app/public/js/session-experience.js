@@ -56,6 +56,15 @@ export function backgroundToastOutcome(status) {
   if (!Object.prototype.hasOwnProperty.call(BACKGROUND_TOAST_OUTCOMES, name)) return { key: 'chat.background.finished', kind: '' };
   return { key: 'chat.background.' + name, kind: BACKGROUND_TOAST_OUTCOMES[name] };
 }
+// 这次没答上来的是哪一家：调用方给了就是它，原话里点了名的其次，都没有就是此刻用的引擎那一家。发送前保护拦下的话不读原话（raw 传空）。
+function failedProvider(providers, { providerId, raw, currentEngineMeta }) {
+  const failed = providerId || (raw ? namedProviderId(raw, providers) : '') || currentEngineMeta().providerId || '';
+  return { failed, provider: providers.find(p => p && p.id === failed) };
+}
+function errorDetail(text) {
+  const detail = el('details', 'error-card-detail'); detail.append(el('summary', '', t('error.turn.detail')), el('div', 'error-card-raw', text));
+  return detail;
+}
 
 // 流已经断了的那个回合（按了停止、网断了；或者跟着看的回合说完了）：屏上还是断开那一刻的那张卡，线程里存好的那份还没画过。
 //   silent  服务端说线程还活着，可没有正在说的字；runs  有一个还会说话的回合；ask  去问一声；draw  整份重画；
@@ -923,16 +932,11 @@ function turnErrorButtons(view, progressed, offer, providerId = '') {
   });
   return row;
 }
-function errorDetail(text) {
-  const detail = el('details', 'error-card-detail'); detail.append(el('summary', '', t('error.turn.detail')), el('div', 'error-card-raw', text));
-  return detail;
-}
 // Render the human error card. `noFilesChanged` appends the reassurance line 「本次未改动任何文件」 (C6) when
 // this turn's turn_summary was empty (a failed turn that touched nothing shouldn't leave the user unsure).
 function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false, offer = null } = {}) {   // offer：别处借这张卡时只摆这几枚钮（管家的右栏：不摆「重试」，那按的是工作台中间那条对话）
   const privacy = privacyFailure(rawError) || unnamedPrivacyFailure(rawError);
-  const providers = state.config?.providers || [], failed = providerId || (privacy ? '' : namedProviderId(rawError, providers)) || currentEngineMeta().providerId || '';
-  const provider = providers.find(p => p && p.id === failed);
+  const { failed, provider } = failedProvider(state.config?.providers || [], { providerId, raw: privacy ? '' : rawError, currentEngineMeta });
   const view = privacy ? null : turnErrorView({ errorClass: cls, raw: rawError, local: isLocalEndpointUrl(provider?.baseUrl) });
   if (view) {
     const card = el('div', 'error-card turn-error-card');
