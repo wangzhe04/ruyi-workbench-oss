@@ -1117,6 +1117,7 @@
   "session.searchWordsLooking": "正在找含这些词的线程…",
   "session.searchWordsNone": "没有线程包含这些词。",
   "session.searchWordsNoneYet": "还没找到。另有 {{count}} 个线程没读完。",
+  "session.searchWordsStopped": "到停下为止还没找到。",
   "session.searchWordsRows": "找到了 {{count}} 个，还没取到它们的内容。",
   "session.searchWordsShort": "名称里没有。再输入一个字就会搜正文。",
   "session.searchWordsNames": "名称里没有这些词。正文这次没有搜。",

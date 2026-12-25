@@ -1117,6 +1117,7 @@
   "session.searchWordsLooking": "Looking for threads with these words…",
   "session.searchWordsNone": "No thread contains these words.",
   "session.searchWordsNoneYet": "Nothing yet. {{count}} threads are still unread.",
+  "session.searchWordsStopped": "Nothing had been found when the search stopped.",
   "session.searchWordsRows": "{{count}} found. Their contents have not arrived yet.",
   "session.searchWordsShort": "No name contains this. Type one more letter to search the texts.",
   "session.searchWordsNames": "No name contains these words. The texts were not searched this time.",
