@@ -55,6 +55,80 @@ export function backgroundToastOutcome(status) {
   if (!Object.prototype.hasOwnProperty.call(BACKGROUND_TOAST_OUTCOMES, name)) return { key: 'chat.background.finished', kind: '' };
   return { key: 'chat.background.' + name, kind: BACKGROUND_TOAST_OUTCOMES[name] };
 }
+
+// 流已经断了的那个回合（按了停止、网断了；或者跟着看的回合说完了）：屏上还是断开那一刻的那张卡，线程里存好的那份还没画过。
+//   silent  服务端说线程还活着，可没有正在说的字；runs  有一个还会说话的回合；ask  去问一声；draw  整份重画；
+//   assume(id, live)  先当它（不）活着，等下一发读来纠正
+export function createCutTurns({ state, runs, silent, ask, draw, assume }) {
+  // { id, turn, from, over }；from = 断开时手上的线程，那句话可能还不在里面；over = 回合完了、整份读过了，回答却不在（服务端中途没了、没存进去）：
+  // 那张卡就是仅有的一份，留到线程往下走为止。
+  let cutOff = null;
+  const pending = id => Boolean(cutOff && !cutOff.over && (id === undefined || cutOff.id === id));
+  // 停下了、还没写完：它不会再说什么。那张卡先留着，不逐字再看一遍；写完了（refreshLiveTurn）换上存好的那份。服务重启过、还没问到的也是（undefined）。
+  function ending() {
+    const execution = state.sessionExecution?.execution;
+    return Boolean(cutOff && silent() && (execution === undefined || execution?.phase === 'stopping' && execution.driverRunId === cutOff.turn.execution?.driverRunId));
+  }
+  // 重画时那张卡留不留：它还在屏上，它那句话（跑了几轮的，最后一轮的）还是线程里最新的一句，回答还没进线程，就留着。
+  // 断开以后读到的线程里没有那句话，是撤回了；后面又有了别的回合，那张卡也不该再垫在最底下。
+  function shell(session) {
+    if (cutOff?.id !== session.id || runs() || !cutOff.turn.live?.narrative?.isConnected) return null;
+    if (session === cutOff.from) return cutOff.turn;
+    const asked = (session.messages || []).filter(message => message?.role === 'user' && !message.steered);
+    let seq = cutOff.turn.initialTurnSeq + 1;
+    for (const message of asked) if (message.source === 'mission-driver' && Number(message.turnSeq) === seq + 1) seq += 1;
+    return Number(asked.at(-1)?.turnSeq) === seq && !turnIsStored(session.messages, seq) ? cutOff.turn : null;
+  }
+  // 回合的流断了（chat-stream-runtime.js settleTurn）。先当它正在收尾，马上去问一声（跟着看的那条自己会问）：完了就换上存好的那份，
+  // 还在说（断的只是网）就接着看。turn 空着 = 自己的下一个回合好好地说完了，手上的线程是新的：前一张还没换的，这时一起换。
+  // 那句话还没进线程就断了的不算（归 unsentWords 管），可它在跑的时候推送都不看，前一张可能错过了：替它再问一声。
+  function cut(sessionId, turn) {
+    if (state.currentSession?.id !== sessionId) return;
+    if (turn && !turn.following && !turn.landed) { if (pending()) ask(sessionId); return; }
+    if (!turn) {
+      const left = pending();
+      if (cutOff) { cutOff = null; assume(sessionId, false); }
+      if (left) draw();
+      return;
+    }
+    cutOff = { id: sessionId, turn, from: state.currentSession, over: false };
+    assume(sessionId, true);
+    state.sessionExecution = { sessionId, execution: { ...turn.execution, phase: 'stopping' } };
+    if (!turn.following) ask(sessionId);
+  }
+  return Object.freeze({ pending, ending, shell, cut,
+    forget: () => { cutOff = null; },
+    askAgain: () => { if (pending()) ask(cutOff.id); },
+    read: session => { if (cutOff) cutOff = shell(session) && { ...cutOff, over: true }; } });   // 回合完了，整份读过了
+}
+
+// 展开态的身份：优先用元素自己的 id（工具卡有稳定锚点 id），没有 id 的按「同类里的第几个」定位。
+// 两个函数用同一套键，配对使用。
+function openDetailsKey(node, seen) {
+  if (node.id) return `#${node.id}`;
+  const cls = node.className || 'details';
+  const n = seen.get(cls) || 0;
+  seen.set(cls, n + 1);
+  return `${cls}#${n}`;
+}
+function captureOpenDetails(host) {
+  const open = new Set();
+  if (!host) return open;
+  const seen = new Map();
+  for (const node of host.querySelectorAll('details')) {
+    const key = openDetailsKey(node, seen);
+    if (node.open) open.add(key);
+  }
+  return open;
+}
+function restoreOpenDetails(host, open) {
+  if (!host || !open || !open.size) return;
+  const seen = new Map();
+  for (const node of host.querySelectorAll('details')) {
+    if (open.has(openDetailsKey(node, seen))) node.open = true;
+  }
+}
+
 export function createSessionExperienceDomain({
   openChangeDiff = null,
   rememberMessagesStamp = () => {}, wordsSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
@@ -297,7 +371,7 @@ async function openSession(id, opts = {}) {
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     rememberMessagesStamp(res.session.messages, res.messagesStamp);
     currentChangedWhileAway = false;   // 128f-⑫：刚整份读过，「离开期间动过」那一笔作废
-    if (switchedSession) cutOff = null;   // 那张卡不在屏上了：还没完的，照看别处回合的那条路走
+    if (switchedSession) cutTurns.forget();   // 那张卡不在屏上了：还没完的，照看别处回合的那条路走
     state.resumable = res.resumable || null; // v0.8-S0 A6: dangling-turn info for the resume banner
     captureLiveTurn(id, res, executionRead); // 117m-A5: 在途回合的活文本跟着同一发 GET 回来，零新请求
     const hitIndex = opts?.searchHit ? searchMessageIndex(res.session, opts.searchHit) : -1;
@@ -1029,7 +1103,7 @@ async function createThread(options, making) {
   // 后端默认 'New session' → 首轮结束自动命名生效;展示侧经 isUntitledTitle 本地化占位。
   const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });
   if (seq !== sessionOpenSeq) return null;
-  invalidateImageOperations(); cutOff = null;
+  invalidateImageOperations(); cutTurns.forget();
   state.currentSession = res.session;
   options.onSelected?.();
   state.resumable = null; // fresh session never dangles
@@ -1293,45 +1367,12 @@ function liveTurnVisible() {
   if (activeTurns.has(id)) return false;             // 自己的流正在跑：实时那一张已经在画了
   return true;
 }
-// 流已经断了的那个回合（按了停止、网断了；或者跟着看的回合说完了）：屏上还是断开那一刻的那张卡，线程里存好的那份还没画过。
-// { id, turn, from, over }；from = 断开时手上的线程，那句话可能还不在里面；over = 回合完了、整份读过了，回答却不在（服务端中途没了、没存进去）：
-// 那张卡就是仅有的一份，留到线程往下走为止。
-let cutOff = null;
-// 停下了、还没写完：它不会再说什么。那张卡先留着，不逐字再看一遍；写完了（refreshLiveTurn）换上存好的那份。服务重启过、还没问到的也是（undefined）。
-function liveTurnEnding() {
-  const execution = state.sessionExecution?.execution;
-  return Boolean(cutOff && liveTurnVisible() && !liveTurnTail && !liveTurnNarrative
-    && (execution === undefined || execution?.phase === 'stopping' && execution.driverRunId === cutOff.turn.execution?.driverRunId));
-}
+// 流断了的那个回合：它的卡先留着，等存好的那份（createCutTurns，文件开头）。
+const cutTurns = createCutTurns({ state, runs: () => liveTurnRuns(), silent: () => liveTurnVisible() && !liveTurnTail && !liveTurnNarrative, ask: id => void pushLiveTurn(id), draw: () => renderCurrentSession(),
+  assume: (id, live) => { liveTurnSessionId = id; liveTurnTail = null; liveTurnNarrative = null; liveTurnLive = live; } });
+const liveTurnEnding = () => cutTurns.ending();
 // 有没有一个还会说话的回合。只有后台代理在干活时服务端也说 live，可上一回合的回答已经完整（execution === null：服务端明说没有回合）。
 function liveTurnRuns() { return liveTurnVisible() && !liveTurnEnding() && Boolean(liveTurnTail || liveTurnNarrative || state.sessionExecution?.execution !== null); }
-// 重画时那张卡留不留：它还在屏上，它那句话（跑了几轮的，最后一轮的）还是线程里最新的一句，回答还没进线程，就留着。
-// 断开以后读到的线程里没有那句话，是撤回了；后面又有了别的回合，那张卡也不该再垫在最底下。
-function cutShell(session) {
-  if (cutOff?.id !== session.id || liveTurnRuns() || !cutOff.turn.live?.narrative?.isConnected) return null;
-  if (session === cutOff.from) return cutOff.turn;
-  const asked = (session.messages || []).filter(message => message?.role === 'user' && !message.steered);
-  let seq = cutOff.turn.initialTurnSeq + 1;
-  for (const message of asked) if (message.source === 'mission-driver' && Number(message.turnSeq) === seq + 1) seq += 1;
-  return Number(asked.at(-1)?.turnSeq) === seq && !turnIsStored(session.messages, seq) ? cutOff.turn : null;
-}
-// 回合的流断了（chat-stream-runtime.js settleTurn）。先当它正在收尾，马上去问一声（跟着看的那条自己会问）：完了就换上存好的那份，
-// 还在说（断的只是网）就接着看。turn 空着 = 自己的下一个回合好好地说完了，手上的线程是新的：前一张还没换的，这时一起换。
-// 那句话还没进线程就断了的不算（归 unsentWords 管），可它在跑的时候推送都不看，前一张可能错过了：替它再问一声。
-function turnCut(sessionId, turn) {
-  if (state.currentSession?.id !== sessionId) return;
-  if (turn && !turn.following && !turn.landed) { if (cutOff && !cutOff.over) void pushLiveTurn(sessionId); return; }
-  if (!turn) {
-    const left = cutOff && !cutOff.over;
-    if (cutOff) { cutOff = null; liveTurnLive = false; }
-    if (left) renderCurrentSession();
-    return;
-  }
-  cutOff = { id: sessionId, turn, from: state.currentSession, over: false };
-  liveTurnSessionId = sessionId; liveTurnTail = null; liveTurnNarrative = null; liveTurnLive = true;
-  state.sessionExecution = { sessionId, execution: { ...turn.execution, phase: 'stopping' } };
-  if (!turn.following) void pushLiveTurn(sessionId);
-}
 // 该不该开表。在 liveTurnVisible 之上再加两道「零后台活动」的门：页面不可见不轮询；不在经典壳里
 // 不轮询（管家壳有它自己的节拍，这张气泡那时根本不在屏幕上）。
 // 121-K2b（§6.2）：第四道门 —— 事件流连着就【不开表】。这张卡的每一次变化都有一帧 thread.live
@@ -1414,7 +1455,7 @@ function bindLiveEventStream() {
   eventStream.on('connection', payload => {
     liveStreamConnected = Boolean(payload && payload.connected);
     syncLivePolling();   // 断连即回到 3 s 那一档；连上即停表（唯一的开关表入口仍然只有它）
-    if (liveStreamConnected && cutOff && !cutOff.over) void pushLiveTurn(cutOff.id);   // 网回来了：断开的那个回合可能早完了，它的推送也错过了
+    if (liveStreamConnected) cutTurns.askAgain();   // 网回来了：断开的那个回合可能早完了，它的推送也错过了
   });
   for (const name of [EVENT_STREAM_LIVE_EVENT, ...EVENT_STREAM_ROW_EVENTS]) {
     eventStream.on(name, data => {
@@ -1484,7 +1525,7 @@ async function refreshLiveTurn() {
   captureLiveTurn(id, res, executionRead);
   if (liveTurnRuns()) {
     if (!follow.pending(id) && !paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次；马上要逐字看着它的（follow）先不画
-  } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || cutOff?.id === id && !cutOff.over) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
+  } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || cutTurns.pending(id)) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
     // 要把整份会话换上来的这一支必须拿【刚读的】那份:304 回的 res.session 是上一拍的旧引用(期间可能被本地改过/换过),
     // 与信封无关,信封才是 304 保证「没变」的那部分。所以撞上 304 就无条件重读一发;轻量信封(view:'live')里没有会话本身,同理。
     if (res.notModified || res.view === 'live') {
@@ -1494,7 +1535,7 @@ async function refreshLiveTurn() {
     state.currentSession = res.session;
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     state.resumable = res.resumable || null;
-    liveTurnCardEls = null; if (cutOff) cutOff = cutShell(state.currentSession) && { ...cutOff, over: true };
+    liveTurnCardEls = null; cutTurns.read(state.currentSession);
     renderCurrentSession();
     renderResumeBanner();
   }
@@ -1601,32 +1642,6 @@ function liveTurnNarrativeSignature(turn, segments) {
     tools.map(tc => `${(tc && tc.id) || ''}:${(tc && tc.status) || ''}:${String((tc && tc.inputPreview) || '').length}`).join(','),
   ].join('|');
 }
-// 展开态的身份：优先用元素自己的 id（工具卡有稳定锚点 id），没有 id 的按「同类里的第几个」定位。
-// 两个函数用同一套键，配对使用。
-function openDetailsKey(node, seen) {
-  if (node.id) return `#${node.id}`;
-  const cls = node.className || 'details';
-  const n = seen.get(cls) || 0;
-  seen.set(cls, n + 1);
-  return `${cls}#${n}`;
-}
-function captureOpenDetails(host) {
-  const open = new Set();
-  if (!host) return open;
-  const seen = new Map();
-  for (const node of host.querySelectorAll('details')) {
-    const key = openDetailsKey(node, seen);
-    if (node.open) open.add(key);
-  }
-  return open;
-}
-function restoreOpenDetails(host, open) {
-  if (!host || !open || !open.size) return;
-  const seen = new Map();
-  for (const node of host.querySelectorAll('details')) {
-    if (open.has(openDetailsKey(node, seen))) node.open = true;
-  }
-}
 // perf: keep rows that are already in place (never move them through a fragment / replaceChildren, which detaches every reused row
 // and makes the engine drop and rebuild its layout). New/moved rows are inserted, stale children removed.
 function reconcileMessageChildren(box, wanted) {
@@ -1667,7 +1682,7 @@ function renderCurrentSession() {
     box.setAttribute('aria-busy', 'false');
     queueMicrotask(() => box.setAttribute('aria-live', previousLive === 'off' ? 'polite' : previousLive));
   };
-  const liveForSession = session ? activeTurns.get(session.id) || cutShell(session) : null;
+  const liveForSession = session ? activeTurns.get(session.id) || cutTurns.shell(session) : null;
   // 117m-A5：一条【别处起的】回合可能一条落盘消息都没有（管家新建线程 → 交办书还没写完就开跑），
   // 那时也不能落空态 —— 空态会把「它正在跑」这张气泡整个吞掉。
   if (!session || (!session.messages?.length && !liveForSession && !liveTurnRuns())) {
@@ -2198,7 +2213,7 @@ function buildEmptyCTA() {
     openOnboardingWizard,
     openPlaybookModal,
     openSession,
-    patchSession, pushLiveTurn, turnCut,
+    patchSession, pushLiveTurn, turnCut: cutTurns.cut,
     previewGrant,
     refreshPlaybooks,
     refreshSessions,
