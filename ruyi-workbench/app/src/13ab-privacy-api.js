@@ -162,10 +162,12 @@ const PrivacyTextExports = (() => {
     return visit(value);
   }
 
-  // 3.5 出1:Markdown 与网页是拿去给别人看的读本,只带页面上看得到的话;JSON 是记录,仍是全部。页面藏起来或换了说法的:
-  // 后台任务回执(backgroundJobId,带最多 6000 字输出)、命令行程序的 stderr、唤醒话(存成 user,页面只画一句短话)、
-  // 委托书线程第一条里管家补的那一块(页面收进折叠块,playbook 正文根本不画)。判据与页面同口径:
-  // turn-narrative.js visibleSessionMessageEntries、chat-static-renderer.js 的 agent_wake、thread-transcript.js 的委托书。
+  // 3.5 出1:Markdown 与网页是拿去给别人看的读本;JSON 是记录,仍是全部。页面藏起来或换了说法的:后台任务回执
+  // (backgroundJobId,带最多 6000 字输出)、唤醒话(存成 user,页面只画一句短话)、委托书线程第一条里管家补的那一块
+  // (页面收进折叠块,playbook 正文根本不画)。判据与页面同口径:turn-narrative.js visibleSessionMessageEntries、
+  // chat-static-renderer.js 的 agent_wake、thread-transcript.js 的委托书。
+  // 两处与页面不同:命令行程序的 stderr 页面是画的,这里仍不写(排错用的原始输出,不该跟着读本给别人);
+  // 定时任务上管家的 note 页面连标签原样画,这里拆开另署名。
   const EXPORT_WORDS = Object.freeze({
     zh: { steward: '管家补充的交办要点（管家写的，不是用户的话）', wake: n => `后台任务已完成（${n} 个），工作台已自动唤醒本对话，把结果交给模型继续处理` },
     en: { steward: 'What the steward added (written by the steward, not by the user)', wake: n => n === 1
@@ -181,6 +183,12 @@ const PrivacyTextExports = (() => {
       const content = String(m.content || '');
       if (index === 0 && m.role === 'user' && userText && content.startsWith(userText) && content.includes(STEWARD_BRIEF_OPEN)) {
         return [{ role: 'user', content: userText }, { role: 'steward', heading: words.steward, content: String(session.brief.supplement || '') }];
+      }
+      // A scheduled task with a note of the steward: the note is the last block of the row (stewardComposeRelay).
+      const at = m.role === 'user' && m.meta?.stewardNote === true ? content.lastIndexOf('\n\n' + STEWARD_BRIEF_OPEN + '\n') : -1;
+      if (at >= 0 && content.endsWith('\n' + STEWARD_BRIEF_CLOSE)) {
+        const note = content.slice(at + STEWARD_BRIEF_OPEN.length + 3, -(STEWARD_BRIEF_CLOSE.length + 1));
+        return [{ role: 'user', content: content.slice(0, at) }, { role: 'steward', heading: words.steward, content: note }];
       }
       return [{ role: m.role, content }];
     });

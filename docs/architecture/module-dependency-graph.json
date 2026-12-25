@@ -5,7 +5,7 @@
   "summary": {
     "modules": 174,
     "providedSymbols": 5832,
-    "requiredSymbols": 5578,
+    "requiredSymbols": 5579,
     "edges": 1175,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -38498,6 +38498,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_BRIEF_CLOSE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "STEWARD_BRIEF_OPEN",
           "kinds": [
             "read"
@@ -54134,6 +54141,7 @@
       "from": "13ab-privacy-api.js",
       "to": "06i-steward-core.js",
       "symbols": [
+        "STEWARD_BRIEF_CLOSE",
         "STEWARD_BRIEF_OPEN",
         "STEWARD_SESSION_ID",
         "StewardHooks"

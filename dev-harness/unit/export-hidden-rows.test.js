@@ -1,14 +1,16 @@
 'use strict';
 // A conversation saved as Markdown or as a web page goes to other people. It used to carry every row as it was stored, so
 // the file said more than the screen: receipts of background jobs with up to 6,000 characters of output, the words of the
-// Workbench that woke a thread (stored as a "user" message), the error output of the command-line program, and what the
-// steward had added to the first message. JSON stays everything: it is the record, not the reading copy.
+// Workbench that woke a thread (stored as a "user" message) and what the steward had added to the first message. The error
+// output of the command-line program is left out too, although the page does draw it: it is not for a file that goes to
+// others. JSON stays everything: it is the record, not the reading copy.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const { pathToFileURL } = require('node:url');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-export-rows-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')));
-const app = require('../lib/server-internals').loadServerInternals(['PrivacyGateway', 'PrivacyCore', 'PrivacyTextExports', 'buildStewardBrief', 'createSession', 'saveSession', 'mutateConfig', 'readConfig', 'flushWorkbenchLogs']);
+const app = require('../lib/server-internals').loadServerInternals(['PrivacyGateway', 'PrivacyCore', 'PrivacyTextExports', 'buildStewardBrief', 'stewardComposeRelay', 'createSession', 'saveSession', 'mutateConfig', 'readConfig', 'flushWorkbenchLogs']);
 const { vault } = require('../lib/privacy-test-fixture').fixture();
 app.PrivacyCore.configHooks.sealLocal = vault.sealLocal; app.PrivacyCore.configHooks.openLocal = vault.openLocal;
 after(async () => { vault.clear(); await app.flushWorkbenchLogs(); await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
@@ -40,7 +42,7 @@ async function exported(session, format, extra = {}) {
   return artifact.content;
 }
 
-for (const protection of ['off', 'enhanced']) test('Markdown and web page carry only what the page shows, protection ' + protection, async () => {
+for (const protection of ['off', 'enhanced']) test('Markdown and web page leave out the rows that are not for others, protection ' + protection, async () => {
   await mode(protection);
   const session = await thread();
   for (const format of ['md', 'html']) {
@@ -70,4 +72,26 @@ test('words a user wrote himself stay, whatever they look like', async () => {
   session.messages = [{ role: 'user', content: 'look:\n<steward-brief added-by="steward">\nMY_OWN_TEXT\n</steward-brief>', createdAt: at, turnSeq: 1 }];
   await app.saveSession(session);
   assert.ok((await exported(session, 'md')).includes('MY_OWN_TEXT'), 'a thread without a brief is not cut');
+});
+
+test('the error output of the command line is on the page, and still not in a file that goes to others', async () => {
+  const { visibleSessionMessageEntries } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/turn-narrative.js')));
+  await mode('off');
+  const session = await thread();
+  assert.ok(visibleSessionMessageEntries(session.messages).some(e => e.message.content === STDERR), 'the page draws the row');
+  assert.ok(!(await exported(session, 'md')).includes(STDERR), 'the file does not carry it');
+});
+
+for (const protection of ['off', 'enhanced']) test('a note the steward put under a scheduled task stands apart, protection ' + protection, async () => {
+  await mode(protection);
+  const session = await app.createSession({ title: 'Scheduled', cwd: root }), at = new Date().toISOString();
+  session.messages = [
+    { role: 'user', content: 'EARLIER_WORDS', createdAt: at, turnSeq: 1 },
+    { role: 'user', content: app.stewardComposeRelay('WEEKLY_TASK_TEXT', 'NOTE_OF_THE_STEWARD'), meta: { stewardNote: true }, createdAt: at, turnSeq: 2 },
+  ];
+  await app.saveSession(session);
+  const text = await exported(session, 'md', { locale: 'en-US' });
+  assert.ok(!text.includes('steward-brief'), 'no tags');
+  const order = ['EARLIER_WORDS', 'WEEKLY_TASK_TEXT', 'written by the steward', 'NOTE_OF_THE_STEWARD'].map(w => text.indexOf(w));
+  assert.ok(order.every((at, i) => at >= 0 && (!i || at > order[i - 1])), 'the task, then the note under the name of its writer: ' + text);
 });

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 174 | 5832 | 5578 | 1175 | 74 | 0 | 1 |
+| 174 | 5832 | 5579 | 1175 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -165,7 +165,7 @@
 | 147 | `13s-scheduler.js` | transport | 81 | 57 | 11 |
 | 148 | `13t-steward-schedule.js` | transport | 31 | 61 | 14 |
 | 149 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
-| 150 | `13ab-privacy-api.js` | unclassified | 4 | 40 | 16 |
+| 150 | `13ab-privacy-api.js` | unclassified | 4 | 41 | 16 |
 | 151 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
 | 152 | `13ae-cli-business-services.js` | unclassified | 6 | 77 | 14 |
 | 153 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
@@ -835,7 +835,7 @@
 | `13ab-privacy-api.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `13ab-privacy-api.js` | `03b-privacy-local-drive.js` | backward | `PrivacyLocalDriveProbe` |
 | `13ab-privacy-api.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `activeChildren`, `readLogTailSnapshot`, `turnSettlers` |
-| `13ab-privacy-api.js` | `06i-steward-core.js` | backward | `STEWARD_BRIEF_OPEN`, `STEWARD_SESSION_ID`, `StewardHooks` |
+| `13ab-privacy-api.js` | `06i-steward-core.js` | backward | `STEWARD_BRIEF_CLOSE`, `STEWARD_BRIEF_OPEN`, `STEWARD_SESSION_ID`, `StewardHooks` |
 | `13ab-privacy-api.js` | `07-autonomy.js` | backward | `nativeToolSchema` |
 | `13ab-privacy-api.js` | `12-tool-dispatch.js` | backward | `TOOL_HANDLERS`, `planPrivacyToolDisclosure` |
 | `13ab-privacy-api.js` | `13j-steward-tool-base.js` | backward | `STEWARD_MEMORY_SCHEMA`, `stewardAppendDecision`, `stewardMemoryChain`, `stewardMemoryWriteEpoch`, `stewardPanelGate`, `stewardReadMemoryStore` |
