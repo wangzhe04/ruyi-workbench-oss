@@ -294,3 +294,22 @@ test('a note that 3.4 saved for the folders that stayed does not move away after
     fs.rmSync(api.paths.memory, { recursive: true }); restart();
   }
 });
+
+test('a folder that was separated and renamed again does not join the old project by itself', async () => {
+  const first = folder('A'); await save(first, 'alt'); await ids(first); const second = path.join(at, 'A_1'); fs.renameSync(first, second);
+  assert.deepEqual(await ids(second), ['alt']); await yes(second, 'separate'); assert.deepEqual(await ids(second), []);
+  const third = path.join(at, 'A_2'); fs.renameSync(second, third); restart(); assert.deepEqual([await ids(third), (await api.describeMemoryFolder(third)).hint], [[], 'new']);
+  // What was noted after the separation goes with the folder through the next renaming.
+  const fourth = path.join(at, 'A_3'); await save(third, 'neu'); await ids(third); fs.renameSync(third, fourth); restart(); assert.deepEqual(await ids(fourth), ['neu']);
+  await yes(fourth, 'separate'); const fifth = path.join(at, 'A_4'); fs.renameSync(fourth, fifth); restart(); assert.deepEqual(await ids(fifth), []);
+});
+test('a checkout that was separated and then moved is not joined to its repository again', async () => {
+  const main = folder('repo'), copy = folder('kopie'); await save(main, 'eins'); worktree(main, copy, 'kopie'); restart(); assert.deepEqual(await ids(copy), ['eins']); await yes(copy, 'separate');
+  const moved = path.join(at, 'woanders'); fs.renameSync(copy, moved); fs.writeFileSync(path.join(main, '.git', 'worktrees', 'kopie', 'gitdir'), path.join(moved, '.git').replace(/\\/g, '/') + '\n'); restart();
+  assert.deepEqual(await ids(moved), []);
+});
+test('choosing a project again after separating holds through the next renaming', async () => {
+  const first = folder('A'); await save(first, 'alt'); await ids(first); const second = path.join(at, 'A_1'); fs.renameSync(first, second); await ids(second); await yes(second, 'separate');
+  const third = path.join(at, 'A_2'); fs.renameSync(second, third); restart(); assert.deepEqual(await ids(third), []); await yes(third, 'join', { project: key(first) });
+  const fourth = path.join(at, 'A_3'); fs.renameSync(third, fourth); restart(); assert.deepEqual(await ids(fourth), ['alt']);
+});

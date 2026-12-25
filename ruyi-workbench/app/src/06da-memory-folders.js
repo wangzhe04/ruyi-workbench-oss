@@ -12,6 +12,7 @@
 //   name             what the user calls the project;  virtual: a project without a folder address of its own
 //   late             notes that came in later (written by 3.3 after a step back, or left behind by a crash) and were not shown yet
 //   auto / apart / quiet   recognised by Ruyi / separated by the user, never joined again by itself / the user has been asked
+//   past     the folder had this address before the person last chosen for it: not used to recognise it again
 // Without the file everything is as it was before 3.4.
 //
 // Rule for the 16 hex: what is STORED (threads, cards, notes of the steward) stays the key of the folder, as in 3.3. What is
@@ -235,8 +236,11 @@ async function recogniseMemoryProject(key, folder, now) {
     if (there.real) return sameFolderId(there.id, now.id) || (now.real && memoryFolderKey(there.real) === memoryFolderKey(now.real)) ? other : '';   // another spelling
     return there.gone && sameFolderId(row?.id, now.id) ? other : '';   // renamed or moved, and nothing is left at the old address
   }))).filter(Boolean);
-  const here = await withNotes(same.map(memoryProjectOfKey));
+  // past: an earlier name of this folder, from before the person last chosen where its notes are. It proves nothing any more.
+  const here = await withNotes(same.filter(other => !memoryFolderRows().get(other)?.past).map(memoryProjectOfKey));
   if (here.length) return here.length === 1 ? here[0] : '';
+  // Separated on purpose: its repository does not lead back either.
+  if (same.some(other => memoryFolderRows().get(other)?.apart)) return '';
   const checkouts = await withNotes((await registeredCheckouts(folder)).map(other => memoryProjectKey(other)));
   return checkouts.length === 1 ? checkouts[0] : '';
 }
