@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 196 | 5841 | 5610 | 1257 | 74 | 0 | 1 |
+| 196 | 5841 | 5612 | 1257 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -137,7 +137,7 @@
 | 119 | `09-workflow.js` | orchestration | 49 | 371 | 34 |
 | 120 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
 | 121 | `10-context-governance.js` | orchestration | 290 | 155 | 29 |
-| 122 | `10b-turn-end.js` | orchestration | 1 | 39 | 7 |
+| 122 | `10b-turn-end.js` | orchestration | 1 | 41 | 7 |
 | 123 | `11-native-tools.js` | tools | 327 | 70 | 13 |
 | 124 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
 | 125 | `11c-file-visual-io.js` | tools | 1 | 2 | 2 |
@@ -733,7 +733,7 @@
 | `10-context-governance.js` | `09d-token-estimation.js` | backward | `CONTEXT_WINDOW_FALLBACK`, `EVAPORATED_PREFIX`, `countCjkCodeUnits`, `countDenseText`, `estimateContentTokens`, `estimateHistoryTokens`, `estimateTextTokens`, `fmtTokensServer`, `tokensFromTextCounts` |
 | `10b-turn-end.js` | `00-boot.js` | backward | `DeliveryHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SessionExecutionHooks`, `appendUsageLedger`, `nowIso`, `text` |
 | `10b-turn-end.js` | `02-session-store.js` | backward | `buildTurnSummary`, `bumpMissionChangeSeq`, `finalizeMissionAfterTurn`, `isUntitledSessionTitle`, `loadSession`, `mergeMissionBeforeSave`, `reconcileWorkspaceTurnBaseline`, `refuseHeldSession`, `saveSession`, `saveTurnFinalSession`, `sessionAutoSummary`, `sessionAutoTitle`, `sessionMissionId`, `sessionSaveIsTombstoned`, `sessionSchedulerTurnMatches`, `sessionSchedulerTurnReceipt`, `sessionTodosSignature`, `turnEffectsApplied`, `turnJournalEntries`, `updateSessionMeta`, `whileSessionHeld`, `wordsWereRead` |
-| `10b-turn-end.js` | `04-permission-runtime.js` | backward | `logEvent`, `redact`, `turnOutcomePending` |
+| `10b-turn-end.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent`, `redact`, `stopSession`, `turnOutcomePending` |
 | `10b-turn-end.js` | `06c-agent-loop-hooks.js` | backward | `AgentLoopHooks` |
 | `10b-turn-end.js` | `06d-memory-domain.js` | backward | `proposeMemoryFromSession` |
 | `10b-turn-end.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `StewardHooks`, `stewardWatchedThread`, `turnResultStopped` |

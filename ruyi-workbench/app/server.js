@@ -92207,9 +92207,6 @@ async function runSessionTurn(input) {
       emit({ type: 'error', error: turnError });
     }
   } finally {
-    // The engine is through. What it left on the list of running turns (it broke off with an error) goes now: afterwards the list would
-    // go on to show the thread as running, words could still be added to it, and nothing could wake it.
-    if (activeChildren.get(session.id)?.executionOwner === settleEntry) stopSession(session.id, 'broke_off');
     onFlush();  // D1:回合收尾 flush 残留 delta,防最后一批丢(HTTP 壳的合批缓冲;进程内调用方通常是空实现)
     // Admission/provider failures can leave this owner at the previous turnSeq.
     // They report their own error, but cannot rewrite that turn's durable facts.
@@ -92772,6 +92769,9 @@ const TurnEnd = (() => {
   // 04 and 13i), so that nobody reads "no record" in between. Second step, `write()`, when the thread is free again.
   function outcome(run) {
     const { session, owner, body, source, result, error, stopped, stillOwned } = run, id = session.id, seq = Number(session.turnSeq) || 0;
+    // The engine is through. What it left on the list of running turns (it broke off with an error) goes now, before 10 tells the list
+    // that the turn is over: it would go on to show the thread as running, take words for it, and nothing could wake it.
+    if (activeChildren.get(id)?.executionOwner === owner) stopSession(id, 'broke_off');
     const over = () => { if (turnOutcomePending.get(id) === owner) turnOutcomePending.delete(id); };
     // One that a newer turn has overtaken leaves the record to that one. The steward's own conversation has none.
     const mine = stillOwned && !result?.superseded && seq > (Number(owner.turnSeqAtStart) || 0) && (source === 'scheduler' || id !== STEWARD_SESSION_ID);

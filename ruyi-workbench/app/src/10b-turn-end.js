@@ -161,6 +161,9 @@ const TurnEnd = (() => {
   // 04 and 13i), so that nobody reads "no record" in between. Second step, `write()`, when the thread is free again.
   function outcome(run) {
     const { session, owner, body, source, result, error, stopped, stillOwned } = run, id = session.id, seq = Number(session.turnSeq) || 0;
+    // The engine is through. What it left on the list of running turns (it broke off with an error) goes now, before 10 tells the list
+    // that the turn is over: it would go on to show the thread as running, take words for it, and nothing could wake it.
+    if (activeChildren.get(id)?.executionOwner === owner) stopSession(id, 'broke_off');
     const over = () => { if (turnOutcomePending.get(id) === owner) turnOutcomePending.delete(id); };
     // One that a newer turn has overtaken leaves the record to that one. The steward's own conversation has none.
     const mine = stillOwned && !result?.superseded && seq > (Number(owner.turnSeqAtStart) || 0) && (source === 'scheduler' || id !== STEWARD_SESSION_ID);

@@ -5302,9 +5302,6 @@ async function runSessionTurn(input) {
       emit({ type: 'error', error: turnError });
     }
   } finally {
-    // The engine is through. What it left on the list of running turns (it broke off with an error) goes now: afterwards the list would
-    // go on to show the thread as running, words could still be added to it, and nothing could wake it.
-    if (activeChildren.get(session.id)?.executionOwner === settleEntry) stopSession(session.id, 'broke_off');
     onFlush();  // D1:回合收尾 flush 残留 delta,防最后一批丢(HTTP 壳的合批缓冲;进程内调用方通常是空实现)
     // Admission/provider failures can leave this owner at the previous turnSeq.
     // They report their own error, but cannot rewrite that turn's durable facts.
