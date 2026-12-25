@@ -34,3 +34,6 @@ The mark and the steward are **C2** (满云 · 只见一顶) of docs/mockups/3.5
 ## The maintainer's words, 25 December 2026, 17:00, after seeing the three looks
 "What about 青花 and 墨 combined a little; and could the density of the text come down a little bit?"
 So the look is **青花 + 墨** (not 晨光): the calm and the one porcelain blue of 青花 with the clarity, the strong first sentence and the exact rhythm of 墨; and a little more air everywhere (fewer words at once, more line height and distance), not only larger type.
+
+## Decided by the maintainer, 25 December 2026, 17:35
+"All right, 青墨 it is." The look is **L4 青墨** (design/L4, board-look4.png, sample2.html).
