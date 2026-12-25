@@ -29,7 +29,7 @@ import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiSt
 import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
 // 2026-10 设置补全：修前没有任何控件的约 70 个 config 键，由这一张目录统一渲染、回填、即存。
 import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch, showComponentEntryGap } from './settings-catalog.js';
-import { mountReadAloudSettings } from './read-aloud.js';
+import { mountReadAloudSettings } from './read-aloud.js'; import { typedIn } from './settings-unsaved.js';
 
 export function renderPrivacyIndicators(onOpen) {
   renderSavedPrivacyIndicators(state.config, onOpen);
@@ -1132,7 +1132,7 @@ function buildAsrAddRow() {
     const saved = await addAsrModel(providerId, modelId, protocolSelect.value);
     add.disabled = false;
     if (!saved) return;   // saveConfigPartial 自己已经把原因说了
-    toast(t('settings.asr.added', { model: modelId }), 'ok');
+    toast(t('settings.asr.added', { model: modelId }), 'ok'); modelInput.value = '';
     renderAsrSettings();
   };
   const row = el('div', 'asr-add-row');
@@ -1436,12 +1436,12 @@ function buildAsrLexiconBlock() {
   const paint = (view, keepText = false) => {
     if (!view) return;
     last = view;
-    if (!keepText) { area.value = String(view.text || ''); asrLexiconDirty = false; }
+    if (!keepText) { area.value = String(view.text || ''); asrLexiconDirty = false; area.dispatchEvent(new Event('settings:clean', { bubbles: true })); }
     baseBox.checked = !(view.base && view.base.enabled === false);
     learnBox.checked = view.learn !== false;
     asrLexiconRelabel();
   };
-  area.addEventListener('input', () => { asrLexiconDirty = true; });
+  area.addEventListener('input', () => { asrLexiconDirty = true; }); area.addEventListener('settings:discard', () => { asrLexiconDirty = false; });   // settings-unsaved.js
   asrLexiconLoad = async () => {
     try { const view = await api('/api/audio/lexicon'); paint(view, asrLexiconDirty); }
     catch { count.textContent = t('settings.asrLexicon.loadFailed'); }
@@ -1510,7 +1510,7 @@ function mediaProtocolFor(kind, provider, model, protocol) {
 
 function renderMediaGeneration() {
   const host = $('mediaGenerationRows'), save = $('saveMediaGeneration');
-  if (!host || !save) return;
+  if (!host || !save || typedIn(host)) return;   // 有没保存的改动：别的刷新不重画
   const providers = (state.config?.providers || []).filter(p => p.type === 'openai-compat');
   const controls = [];
   const key = (kind, provider, model) => JSON.stringify([kind, provider, model]);
@@ -1648,7 +1648,7 @@ function renderMediaGeneration() {
     save.disabled = true;
     try {
       if (await saveConfigPartial({ mediaGeneration, mediaProtocolProfiles:[...profiles.values()] })) {
-        renderMediaGeneration();
+        host.dispatchEvent(new Event('settings:clean', { bubbles: true })); renderMediaGeneration();
         toast(t('media.saved'), 'ok');
       }
     } finally { save.disabled = false; }
@@ -1658,7 +1658,7 @@ function renderMediaGeneration() {
 function renderAsrSettings() {
   // 2026-10 设置补全：语音识别有了自己的页签 #stab-voice（修前追加在服务商页最底下，被服务商卡片淹没）。
   const host = $('stab-voice') || $('stab-providers');
-  if (!host) return;
+  if (!host || typedIn(asrSettingsBlock?.querySelector('.asr-add-model'))) return;   // 名字填了一半：不重画
   const options = asrCapableOptions();
   if (!asrSettingsBlock) { asrSettingsBlock = el('div', 'asr-settings'); host.appendChild(asrSettingsBlock); }
   renderAsrLexicon(host);   // 59 号文：语音词库挂在下面几栏之后（只建一次，见 buildAsrLexiconBlock 头注）

@@ -7410,4 +7410,9 @@
   ,"composer.notSentYet": "The page was still starting, so this was not sent. It is still in the box: have a look and press send again."
   ,"chat.escAgain": "Press Esc once more to stop this run."
   ,"chat.escWaiting": "It is waiting for your answer, so Esc does not stop it. To stop it, press “Stop”."
+  ,"settings.unsaved.title": "Something is not saved yet"
+  ,"settings.unsaved.body": "What you typed under “{{where}}” is not saved yet."
+  ,"settings.unsaved.save": "Save and close"
+  ,"settings.unsaved.discard": "Close without saving"
+  ,"settings.unsaved.back": "Back to it"
 }

@@ -7410,4 +7410,9 @@
   ,"composer.notSentYet": "页面刚才还在启动，这句话没有发出去，还在输入框里。看一眼，再按一次发送。"
   ,"chat.escAgain": "再按一次 Esc，就停止这一轮。"
   ,"chat.escWaiting": "它在等你回答，所以 Esc 不会停下它。要停，请点「停止」。"
+  ,"settings.unsaved.title": "还有没保存的内容"
+  ,"settings.unsaved.body": "你在「{{where}}」里写的还没有保存。"
+  ,"settings.unsaved.save": "保存并关闭"
+  ,"settings.unsaved.discard": "不保存，直接关闭"
+  ,"settings.unsaved.back": "回去看看"
 }

@@ -176,7 +176,7 @@ export function createSettingsSkillsDomain({
       node.appendChild(inner);
       host.appendChild(node);
     }
-    renderAll();
+    doc.getElementById('settingsModal')?.addEventListener('ruyi:modalclosed', () => { editingPlaybook = ''; editTemplate(-1); renderAll(); }); renderAll();
     return true;
   }
 
@@ -532,7 +532,7 @@ export function createSettingsSkillsDomain({
 
   // 切到「技能与模板」页签时调：先用手上有的画一遍（模板是本地的，立刻就有），再并行重拉技能与一键任务。
   async function open() {
-    if (!mount()) return;
+    if (!mount() || doc.querySelector('#stab-skills .setskill-edit')) return;   // 编辑框还开着（去别的页签看了一眼回来）：不重画，字还在；设置关上时才收起
     const mine = ++seq;
     editingPlaybook = '';
     editTemplate(-1);

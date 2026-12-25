@@ -1328,7 +1328,7 @@ export function createStewardSettingsDomain({
     const preview = byId('cfgStewardSchedulePreview'); if (preview) clear(preview);
     const form = byId('cfgStewardScheduleForm');
     if (!form) return false;
-    form.hidden = !open;
+    form.hidden = !open; form.dispatchEvent(new Event('settings:clean', { bubbles: true }));   // settings-unsaved.js
     const submit = byId('cfgStewardScheduleSubmitBtn');
     if (submit) { const key = scheduleEditingId ? 'common.save' : 'settings.steward.schedule.form.submit'; submit.dataset.i18n = key; submit.textContent = t(key); }
     if (open) {
