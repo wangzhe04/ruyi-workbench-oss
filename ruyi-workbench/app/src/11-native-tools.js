@@ -2014,10 +2014,10 @@ async function searchFileContentJs(root, pattern, opts = {}) {
   if (scan.error) throw new Error('搜索没有完成,不能当作没有匹配:' + scan.error);
   const beside = ranked ? await regexScanFilesBounded(prose, pattern, flags, { regexTimeoutMs: opts.regexTimeoutMs, maxResults: 20000, context: proseContext(opts) }) : null;
   if (beside?.error) throw new Error('搜索没有完成,不能当作没有匹配:' + beside.error);
-  const moreMatches = scan.results.length > wantMax;
+  const moreMatches = scan.results.length > wantMax, moreFrom = moreMatches ? scan.results[wantMax].path : '';
   if (moreMatches) scan.results.length = wantMax;
   const grouped = maybeGroup(scan.results, opts.group);
-  if (moreMatches) grouped.moreMatches = true;
+  if (moreMatches) { grouped.moreMatches = true; grouped.moreFrom = moreFrom; }
   applyNonUtf8Report(grouped, [...scan.encs, ...(beside?.encs || [])]);
   if (scan.timedOut || beside?.timedOut) grouped.regexTimedOut = true;
   if (ranked) { grouped.prose = proseFiles(beside.results); grouped.proseCut = beside.results.length >= 20000; grouped.rankedFiles = documents.length + prose.length; }
@@ -2179,9 +2179,9 @@ async function rgRepairNonUtf8(c) {
   const decoded = new Set(scan.encs.filter(e => e.enc !== 'lossy').map(e => e.path));
   if (!decoded.size && !scan.encs.length) return given(null);
   const merged = results.filter(r => !decoded.has(r.path)).concat(scan.results);
-  const more = merged.length > maxResults;
+  const more = merged.length > maxResults, moreFrom = more ? merged[maxResults].path : '';
   if (more) merged.length = maxResults;
-  return { results: merged, moreMatches: more, encs: scan.encs, incomplete };
+  return { results: merged, moreMatches: more, moreFrom, encs: scan.encs, incomplete };
 }
 
 // rg --json emits NDJSON: one JSON object per line. We care about type:'match' events. The matched
@@ -2327,6 +2327,7 @@ function searchFileContentRg(root, pattern, opts = {}) {
       // shared line once), whereas the JS path gives every match its full ±ctx window — an acceptable
       // display-level difference.
       let pendingCtx = [];
+      let moreFrom = '';   // the file of the first hit that found no room: the handler looks whether it is a protected one
       let moreMatches = cutShort;   // 上限之后还见到了命中(或者 rg 的输出太长、没有读完)→ 才算「还有更多」
       let lastMatch = null; // most recent match record (for trailing-context attachment)
       const rel = full => path.relative(base, full) || '.';
@@ -2358,7 +2359,7 @@ function searchFileContentRg(root, pattern, opts = {}) {
         }
         if (ev.type === 'match') {
           if (ev.data?.path?.text && apart(ev.data.path.text)) continue;   // before the count: it must not take the place of another
-          if (results.length >= maxResults) { moreMatches = true; break; }
+          if (results.length >= maxResults) { moreMatches = true; moreFrom = path.resolve(base, ev.data?.path?.text || ''); break; }
           finalizeBlock(lastMatch);
           const d = ev.data || {};
           const full = d.path && d.path.text ? path.resolve(base, d.path.text) : base;
@@ -2385,12 +2386,12 @@ function searchFileContentRg(root, pattern, opts = {}) {
       let finalResults = textResults, otherTextIncomplete = false;
       try {
         const rep = await rgRepairNonUtf8({ rg, base, filt, pattern, opts, results: textResults, suspectPaths, maxResults });
-        if (rep) { finalResults = rep.results.filter(r => !apart(r.path)); if (rep.moreMatches) moreMatches = true; sweepEncs = rep.encs.filter(row => !apart(row.path)); otherTextIncomplete = rep.incomplete === true; }
+        if (rep) { finalResults = rep.results.filter(r => !apart(r.path)); if (rep.moreMatches) { moreMatches = true; moreFrom ||= rep.moreFrom; } sweepEncs = rep.encs.filter(row => !apart(row.path)); otherTextIncomplete = rep.incomplete === true; }
       } catch { otherTextIncomplete = true; }   // 补扫没做成:用 rg 原结果,并说出来
       const grouped = maybeGroup(finalResults, opts.group);
       if (otherTextIncomplete) grouped.otherTextIncomplete = true;
       grouped.engine = 'rg';
-      if (moreMatches) grouped.moreMatches = true;
+      if (moreMatches) { grouped.moreMatches = true; grouped.moreFrom = moreFrom; }
       if (sweepEncs) { applyNonUtf8Report(grouped, sweepEncs); grouped.encs = sweepEncs; }
       grouped.maxFileBytes = searchMaxFileBytes(opts);
       const unreadable = rgUnreadable(stderr, base);

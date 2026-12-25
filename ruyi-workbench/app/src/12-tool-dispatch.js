@@ -2877,7 +2877,7 @@ const FILE_TOOL_HANDLERS = {
       let matches = null;
       for (;;) {
         matches = await searchFileContent(walkRoot, String(args.pattern || ''), { ...args, maxResults, ranked, ...fileToolPrivacySourceOptions(ctx, 'file_search'), ownRoot: g.own === true, without });
-        const hit = [...new Set([...(Array.isArray(matches) ? matches : []), ...(matches?.prose || [])].map(row => row.path))].map(file => ({ path: file }));
+        const hit = [...new Set([...(Array.isArray(matches) ? matches : []), ...(matches?.prose || []), ...(matches?.moreFrom ? [{ path: matches.moreFrom }] : [])].map(row => row.path))].map(file => ({ path: file }));
         const fine = new Set((await noAlias(g.own ? hit : hit.filter(row => !isSensitiveDataPath(row.path)))).map(row => row.path)), gone = hit.filter(row => !fine.has(row.path)).map(row => path.relative(walkRoot, row.path)).filter(name => !without.includes(name));
         if (!gone.length || ctx?.signal?.aborted) break;   // each time at least one more: it ends
         without.push(...gone);

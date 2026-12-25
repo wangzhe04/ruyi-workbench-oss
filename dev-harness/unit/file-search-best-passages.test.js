@@ -146,7 +146,8 @@ test('protected files leave no trace: not in the numbers, not in the room', asyn
     const tells = ({ skippedLargeHint, ...r }) => r;   // that one says only whether there was time to look
     const [there, not] = [tells(await only.search('sk-SECRET', more)), tells(await only.search('sk-NOTHING', more))]; assert.deepEqual(there, not, JSON.stringify(more)); assert.ok(!/alias|documents|truncated/.test(JSON.stringify(there)), JSON.stringify(there));
   }
-  fs.writeFileSync(path.join(only.ws, 'z.js'), 'sk-SECRET mine\n'); const mine = await only.search('sk-SECRET', { allLines: true, maxResults: 1 }); assert.deepEqual([names(mine), mine.truncated, mine.documentsNotSearchedCount], [['z.js'], undefined, undefined], 'the hit of the user is not pushed out');
+  fs.writeFileSync(path.join(only.ws, 'z.js'), 'sk-SECRET mine\n');   // rg gives its hits in no fixed order: whichever comes first, the hit of the user is there and nothing says that there is more.
+  for (let round = 0; round < 4; round += 1) { const mine = await only.search('sk-SECRET', { allLines: true, maxResults: 1 }); assert.deepEqual([names(mine), mine.truncated && !mine.documentsListIncomplete, mine.documentsNotSearchedCount], [['z.js'], undefined, undefined]); }
   const whole = (pattern, more) => app.toolCall('file_search', { pattern, root, ...more }, { sessionId: 'sess_root', turnSeq: 1, workingDir: root, session: { cwd: root }, config: {} });
   fs.mkdirSync(path.join(data + '-components', 'voice'), { recursive: true }); for (let i = 0; i < 60; i += 1) fs.writeFileSync(path.join(data + '-components', 'voice', i + '.txt'), '甲 线 private\n');
   fs.writeFileSync(path.join(data + '-components', 'voice', 'geheim-1.log'), 'x'.repeat(5000)); fs.writeFileSync(path.join(data + '-components', 'voice', 'geheim-2.log'), Buffer.from([0xcf, 0xdf, 0x0a]));
