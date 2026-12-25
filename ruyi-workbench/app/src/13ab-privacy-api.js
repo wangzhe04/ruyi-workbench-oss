@@ -162,6 +162,30 @@ const PrivacyTextExports = (() => {
     return visit(value);
   }
 
+  // 3.5 出1:Markdown 与网页是拿去给别人看的读本,只带页面上看得到的话;JSON 是记录,仍是全部。页面藏起来或换了说法的:
+  // 后台任务回执(backgroundJobId,带最多 6000 字输出)、命令行程序的 stderr、唤醒话(存成 user,页面只画一句短话)、
+  // 委托书线程第一条里管家补的那一块(页面收进折叠块,playbook 正文根本不画)。判据与页面同口径:
+  // turn-narrative.js visibleSessionMessageEntries、chat-static-renderer.js 的 agent_wake、thread-transcript.js 的委托书。
+  const EXPORT_WORDS = Object.freeze({
+    zh: { steward: '管家补充的交办要点（管家写的，不是用户的话）', wake: n => `后台任务已完成（${n} 个），工作台已自动唤醒本对话，把结果交给模型继续处理` },
+    en: { steward: 'What the steward added (written by the steward, not by the user)', wake: n => n === 1
+      ? '1 background task finished — the Workbench woke this conversation so the model can pick up the result'
+      : `${n} background tasks finished — the Workbench woke this conversation so the model can pick up the results` },
+  });
+  function readableExportSession(session, locale) {
+    const words = EXPORT_WORDS[/^en/i.test(String(locale || '')) ? 'en' : 'zh'];
+    const userText = String(session.brief?.userText || '').trim();
+    const messages = (session.messages || []).flatMap((m, index) => {
+      if (m.backgroundJobId || (m.role === 'system' && m.source === 'stderr')) return [];
+      if (m.role === 'user' && m.meta?.origin === 'agent_wake') return [{ role: 'system', content: words.wake(Math.max(1, m.meta.runIds?.length || 0)) }];
+      const content = String(m.content || '');
+      if (index === 0 && m.role === 'user' && userText && content.startsWith(userText) && content.includes(STEWARD_BRIEF_OPEN)) {
+        return [{ role: 'user', content: userText }, { role: 'steward', heading: words.steward, content: String(session.brief.supplement || '') }];
+      }
+      return [{ role: m.role, content }];
+    });
+    return { title: session.title, messages };
+  }
   async function memorySource() {
     const store = await stewardReadMemoryStore();
     return { ok: true, schema: STEWARD_MEMORY_SCHEMA, entries: store.entries.filter(e => e.state === 'active') };
@@ -201,7 +225,7 @@ const PrivacyTextExports = (() => {
         session = plaintext ? local.value : local.value.session; sourceGuards.push(local.assert);
       }
       format = ['json', 'html', 'md'].includes(format) ? format : 'md';
-      value = { session, filename: `${session.title || 'session'}.${format}` };
+      value = { session: format === 'json' ? session : readableExportSession(session, body.locale || config.locale), filename: `${session.title || 'session'}.${format}` };
     } else if (body.kind === 'mermaid-document') {
       if (!['copy', 'svg', 'png'].includes(format) || typeof body.expectedDocumentHash !== 'string' || !/^[a-f0-9]{64}$/.test(body.expectedDocumentHash)) fail('privacy.export_invalid');
       const id = safeSessionId(body.sessionId);
@@ -391,9 +415,9 @@ const PrivacyTextExports = (() => {
       const s = value.session;
       if (format === 'json') { content = JSON.stringify(s, null, 2); mime = 'application/json'; }
       else if (format === 'html') {
-        const rows = (s.messages || []).map(m => `<div class="m ${escape(m.role)}"><b>${escape(m.role)}</b><pre>${escape(m.content || '')}</pre></div>`).join('\n');
+        const rows = (s.messages || []).map(m => `<div class="m ${escape(m.role)}"><b>${escape(m.heading || m.role)}</b><pre>${escape(m.content || '')}</pre></div>`).join('\n');
         content = `<!doctype html><meta charset="utf-8"><title>${escape(s.title || '')}</title><style>body{font-family:sans-serif;max-width:820px;margin:2rem auto}pre{white-space:pre-wrap;background:#f4f4f4;padding:8px;border-radius:6px}.m{margin:1rem 0}</style><h1>${escape(s.title || '')}</h1>${rows}`; mime = 'text/html';
-      } else { content = `# ${s.title || 'Session'}\n\n` + (s.messages || []).map(m => `## ${m.role}\n\n${m.content || ''}`).join('\n\n'); mime = 'text/markdown'; }
+      } else { content = `# ${s.title || 'Session'}\n\n` + (s.messages || []).map(m => `## ${m.heading || m.role}\n\n${m.content || ''}`).join('\n\n'); mime = 'text/markdown'; }
     } else if (body.kind === 'mermaid-document') { content = value.document; mime = 'text/markdown'; }
     else if (body.kind === 'clipboard-local') { content = value.localText; mime = 'text/plain'; }
     else if (body.kind === 'clipboard-source') { content = value.logical.source == null ? '' : typeof value.logical.source === 'string' ? value.logical.source : JSON.stringify(value.logical.source, null, 2); mime = 'text/plain'; }

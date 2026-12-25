@@ -1003,6 +1003,19 @@ function computeProviderCost(provider, inTok, outTok, cachedInTok = 0, model = '
   return computeCostFromPricing(resolved, inTok, outTok, cachedInTok);
 }
 
+// 一次小请求(起草、起名、修 JSON、核对)的费用行。端点没报用量就不记、不估;记账绝不影响调用它的那件事。
+function bookAuxUsage(provider, completion, note, sessionId, turnSeq, agentKey) {
+  try {
+    const u = completion && completion.usage;
+    if (!u) return;
+    const inTok = Number(u.prompt_tokens ?? u.input_tokens) || 0, outTok = Number(u.completion_tokens ?? u.output_tokens) || 0;
+    if (inTok <= 0 && outTok <= 0) return;
+    const cachedInTok = cachedInputTokensFromUsage(u), model = completion.model || provider.model || '';
+    const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, model);
+    appendUsageLedger({ sessionId, engine: 'openai', provider: provider.id, model, inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq, kind: 'aux', note, agentKey });
+  } catch { /* 记账绝不可影响起草、核对与节点执行 */ }
+}
+
 function appendUsageLedger(entry) {
   try {
     const inTok = Math.max(0, Math.round(Number(entry.inTok) || 0));
@@ -59234,22 +59247,7 @@ async function draftPlaybookBound(sessionId, options) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const userMsg = attempt === 0 ? promptText : (promptText + (withheld ? '\n\n上一次的输出里还留着受保护内容的代号。请去掉代号再写一遍,只输出一个 JSON 对象。' : '\n\n上一次输出不是合法 JSON。请只输出一个合法的 JSON 对象,不要任何多余字符。'));
     const sc = await providerRawCompletion(provider, [{ role: 'user', content: userMsg }]);
-    // v1.4-OSS 用量看板(补): 每次实际发出的起草补全各记一行 aux(note:'playbook-draft')。usage 缺失直接跳过
-    // 不估算(量级小,宁缺毋滥)。防御式 —— 记账绝不可影响起草流程。
-    try {
-      const u = sc && sc.usage;
-      const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-      const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-      const cachedInTok = cachedInputTokensFromUsage(u);
-      if (inTok > 0 || outTok > 0) {
-        const ledgerModel = sc.model || provider.model || '';
-        const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-        appendUsageLedger({
-          sessionId: session.id, engine: 'openai', provider: provider.id, model: ledgerModel,
-          inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq: session.turnSeq, kind: 'aux', note: 'playbook-draft',
-        });
-      }
-    } catch { /* accounting must never break drafting */ }
+    bookAuxUsage(provider, sc, 'playbook-draft', session.id, session.turnSeq);   // 每次实际发出的起草补全各记一行
     if (!sc.ok) { if (attempt === 1) return { ok: false, error: sc.error }; continue; }
     // 草稿存下来是给别的线程用的:代号换回原话,离了这条线程就认不出来的不能留在里面(03a answerForAll)。先看整份、再按栏裁长度,
     // 裁过的半个值谁也认不出来。编号不是话,带代号的另起一个;reuse 由用户选定的成果来定,不归模型写。
@@ -59602,24 +59600,9 @@ async function threadBriefOnce(o, sid, policyBound = false, admitted = false) {
       // Deleted in the meantime (its file may still be there): the person's words do not leave for a thread that is gone.
       if (sessionSaveIsTombstoned(head)) return null;
       const sc = await providerRawCompletion(provider, messages);
-      // 记账:与 playbook-draft / json-repair 逐条同款(kind:'aux' + note)。usage 缺失直接跳过不估算。
       // **不计入 stewardMaxCostPerDay**(note 不是 'steward')—— 它不是管家回合,混进去会让管家因为
-      // 用户开了几条新线程而提前停机。防御式:记账绝不可影响摘要,更不可影响回合。
-      try {
-        const u = sc && sc.usage;
-        const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-        const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-        const cachedInTok = cachedInputTokensFromUsage(u);
-        if (inTok > 0 || outTok > 0) {
-          const ledgerModel = (sc && sc.model) || provider.model || '';
-          const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-          appendUsageLedger({
-            sessionId: sid, engine: 'openai', provider: provider.id, model: ledgerModel,
-            inTok, outTok, cachedInTok, cost, currency, estimated: false,
-            turnSeq: Math.max(0, Number(head.turnSeq) || 0), kind: 'aux', note: 'thread-brief',
-          });
-        }
-      } catch { /* accounting must never break the brief */ }
+      // 用户开了几条新线程而提前停机。
+      bookAuxUsage(provider, sc, 'thread-brief', sid, Math.max(0, Number(head.turnSeq) || 0));
       const parsed = (sc && sc.ok) ? parseThreadBrief(sc.content) : null;
       // 150 U6:模型回了话、只是解析不出合法名字 —— 不重试(修前同一提示词再问三遍,一条消息 4 次起名调用)。
       // 取消的也不重试。只有端点没回话(sc.ok 为假)才走下面的退避。
@@ -59666,23 +59649,7 @@ async function repairNodeJsonViaProvider(provider, config, session, node, schema
     const rawSlice = rawStr.length <= 12000 ? rawStr : (rawStr.slice(0, 2000) + '\n…(中段省略)…\n' + rawStr.slice(-10000));
     const user = '下面的文本本应是一个 JSON 对象，但解析失败了。请只输出修正后的 JSON 对象。\n\n解析错误：' + String(parseError || '').slice(0, 300) + schemaHint + '\n\n原始输出：\n' + rawSlice;
     const sc = await providerRawCompletion(provider, [{ role: 'system', content: sys }, { role: 'user', content: user }], options);
-    // v1.4-OSS 用量看板(补): 每次实际发出的修复补全记一行 aux(note:'json-repair')。usage 缺失直接跳过不估算。
-    // 防御式 —— 记账绝不可影响修复流程。
-    try {
-      const u = sc && sc.usage;
-      const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-      const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-      const cachedInTok = cachedInputTokensFromUsage(u);
-      if ((inTok > 0 || outTok > 0) && session && session.id) {
-        const ledgerModel = sc.model || provider.model || '';
-        const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-        appendUsageLedger({
-          sessionId: session.id, engine: 'openai', provider: provider.id, model: ledgerModel,
-          inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq: session.turnSeq, kind: 'aux', note: 'json-repair',
-          agentKey: node && node.id,
-        });
-      }
-    } catch { /* accounting must never break repair */ }
+    if (session && session.id) bookAuxUsage(provider, sc, 'json-repair', session.id, session.turnSeq, node && node.id);
     if (sc && sc.ok && sc.content) return sc.content;
   } catch { /* repair must never break node execution */ }
   return null;
@@ -68323,17 +68290,7 @@ async function draftMemoryFromSessionBound(sessionId) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const userMsg = attempt === 0 ? instruction : (instruction + '\n\n上一次输出不是合法 JSON。请只输出一个合法的 JSON 对象,不要任何多余字符。');
     const sc = await providerRawCompletion(provider, [{ role: 'user', content: userMsg }]);
-    try {
-      const u = sc && sc.usage;
-      const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-      const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-      const cachedInTok = cachedInputTokensFromUsage(u);
-      if (inTok > 0 || outTok > 0) {
-        const ledgerModel = sc.model || provider.model || '';
-        const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-        appendUsageLedger({ sessionId: session.id, engine: 'openai', provider: provider.id, model: ledgerModel, inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq: session.turnSeq, kind: 'aux', note: 'memory-draft' });
-      }
-    } catch { /* 记账绝不可影响起草 */ }
+    bookAuxUsage(provider, sc, 'memory-draft', session.id, session.turnSeq);
     if (!sc.ok) { if (attempt === 1) return { ok: false, error: sc.error }; continue; }
     const draft = parseMemoryDraft(await memoryAnswerInWords(session.id, sc.content));
     if (draft) return { ok: true, draft: { ...draft, sourceSessionId: session.id } };
@@ -68536,16 +68493,7 @@ async function writeMemoryProposalState(sessionId, state) {
 }
 
 function recordMemoryProposalUsage(sc, provider, session) {
-  try {
-    const u = sc && sc.usage;
-    const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-    const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-    const cachedInTok = cachedInputTokensFromUsage(u);
-    if (inTok <= 0 && outTok <= 0) return;
-    const ledgerModel = sc.model || provider.model || '';
-    const priced = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-    appendUsageLedger({ sessionId: session.id, engine: 'openai', provider: provider.id, model: ledgerModel, inTok, outTok, cachedInTok, cost: priced.cost, currency: priced.currency, estimated: false, turnSeq: session.turnSeq, kind: 'aux', note: 'memory-proposal-check' });
-  } catch { /* 记账失败不影响安静降级 */ }
+  bookAuxUsage(provider, sc, 'memory-proposal-check', session.id, session.turnSeq);
 }
 
 // Most completed turns have their assistant reply and three recent user requests in
@@ -104777,18 +104725,14 @@ const FILE_TOOL_HANDLERS = {
       });
   } },
   file_list: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'file_list', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      const walkRoot = guardedWalkRoot(root, g);
+      const { problem, root, walkRoot, own } = await openReadRoot(args, ctx, 'file_list');
+      if (problem) return problem;
       // F13:pattern 是正则;写成 glob(`*.js`)的按 glob 处理并说明,真正非法的给 bad_pattern + hint(修前是原始 SyntaxError)。
       const cls = classifyListPattern(args.pattern, root);
       if (cls.kind === 'invalid') return { ok: false, error: cls.error, code: 'bad_pattern', hint: cls.hint, root };
       const recursive = args.recursive !== false;
       const walked = await walkFiles(walkRoot, {
-        recursive, maxFiles: args.maxFiles, maxDepth: args.maxDepth, ignoreCase: args.ignoreCase, ownRoot: g.own === true,
+        recursive, maxFiles: args.maxFiles, maxDepth: args.maxDepth, ignoreCase: args.ignoreCase, ownRoot: own,
         pattern: cls.kind === 'regex' ? String(args.pattern) : '', accept: cls.kind === 'glob' ? cls.accept : null,
         // 递归列举:广度优先(先把浅层列全);非递归 = 目录浏览,只藏 node_modules/.git/.venv(build/dist 也要能点开看)。
         bfs: true, browse: !recursive, ignoreDirs: args.ignoreDirs, includeIgnored: args.includeIgnored === true,
@@ -104807,16 +104751,12 @@ const FILE_TOOL_HANDLERS = {
       return resp;
   } },
   file_search: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'file_search', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      const walkRoot = guardedWalkRoot(root, g);
+      const { problem, root, walkRoot, own } = await openReadRoot(args, ctx, 'file_search');
+      if (problem) return problem;
       // maxResults ≤0 / 非数字按没传(200)—— 修前 0 或负数让两个引擎都立刻停在 0 条并报 truncated。
       const maxResultsReq = Number(args.maxResults);
       const maxResults = args.maxResults != null && maxResultsReq >= 1 ? Math.floor(maxResultsReq) : 200;
-      let matches = await searchFileContent(walkRoot, String(args.pattern || ''), { ...args, maxResults, ...fileToolPrivacySourceOptions(ctx, 'file_search'), ownRoot: g.own === true });
+      let matches = await searchFileContent(walkRoot, String(args.pattern || ''), { ...args, maxResults, ...fileToolPrivacySourceOptions(ctx, 'file_search'), ownRoot: own });
       // 审计 P1(对抗轮补漏): JS 扫描路径已在 walkFiles 跳过敏感子树;rg 路径不经 walkFiles,这里补一道结果层过滤
       // (对 flat 与 group:true 两种形态,项内都带 .path)。ensureDataRootReal 已由上游 guardFileToolPath(root) 预热。
       const regexTimedOut = !!(matches && matches.regexTimedOut);   // 审计 F:JS 正则撞了时间预算
@@ -104827,7 +104767,7 @@ const FILE_TOOL_HANDLERS = {
         const ids = await sensitiveFileIdentities();
         const kept = [];
         for (const m of matches) {
-          if (!g.own && isSensitiveDataPath(m && m.path)) continue;
+          if (!own && isSensitiveDataPath(m && m.path)) continue;
           if (ids.size && m && m.path && await isSensitiveHardlinkAlias(m.path, ids)) continue;
           kept.push(m);
         }
@@ -104904,12 +104844,8 @@ const FILE_TOOL_HANDLERS = {
       // v0.8-S1: glob file matcher. Self-written `**`/`*`/`?` → RegExp; reuses walkFiles for traversal
       // (its default ignoreDirs: node_modules/.git/.venv). Returns files sorted by mtime DESC, capped
       // at maxResults (default 500) with a `truncated` flag.
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'glob', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      const walkRoot = guardedWalkRoot(root, g);   // 安全走查 S7:遍历用 realpath 根
+      const { problem, root, walkRoot, own } = await openReadRoot(args, ctx, 'glob');   // 安全走查 S7:遍历用 realpath 根
+      if (problem) return problem;
       const rawPattern = String(args.pattern || '');
       if (!rawPattern) return { ok: false, code: 'invalid-arguments', error: 'pattern is required and must be non-empty', root, hint: '例如 "**/*.js" 或 "src/**/test_*.py"' };
       // 前导 ./ 与「落在 root 内的绝对路径 pattern」改写成相对 root 的写法;root 之外的绝对 pattern 配不到任何东西 —— 明说,别静默回空表。
@@ -104924,7 +104860,7 @@ const FILE_TOOL_HANDLERS = {
       // 个条目(含目录、无关文件)再事后匹配,前面塞满 __pycache__/.github 时 `**/*.md` 一个都找不到。
       const scanCap = Math.max(maxResults * 4, 4000);
       const all = await walkFiles(walkRoot, {
-        recursive: true, maxFiles: scanCap, maxDepth: args.maxDepth != null ? Number(args.maxDepth) : 12, ownRoot: g.own === true,
+        recursive: true, maxFiles: scanCap, maxDepth: args.maxDepth != null ? Number(args.maxDepth) : 12, ownRoot: own,
         emitDirs: false, accept: rel => globRe.test(rel), ignoreDirs: args.ignoreDirs, includeIgnored: args.includeIgnored === true,
         allowDirs: explicitAllowDirs(walkRoot, explicitSegmentsOfGlob(pattern)),   // `dist/**/*.js` 点名了 dist → 不剪
       });
@@ -104942,14 +104878,10 @@ const FILE_TOOL_HANDLERS = {
       return resp;
   } },
   project_snapshot: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
       // 第41波(41a 表驱动首擒):file_list/file_search/glob 都有读闸,唯独本工具没有 —— 远端模型可越界列目录。
       // 注册表声明让这条不对称现形,补上同族读闸(本地模型越界读仍放行,与 file_list 完全同闸,行为只收不松)。
-      const g = await guardFileToolPath(root, ctx, { tool: 'project_snapshot', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      const walkRoot = guardedWalkRoot(root, g);   // 安全走查 S7:遍历用 realpath 根
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'project_snapshot');   // 安全走查 S7:遍历用 realpath 根
+      if (problem) return problem;
       // F2/F12:广度优先 + 共用忽略清单 —— 顶层条目永远先于任何子目录内容列出(修前 DFS 先到先得,
       // 本仓库上 300 个名额全被 .claude/worktrees 吃掉);信封只带相对路径。
       const walked = await walkFiles(walkRoot, { recursive: true, maxFiles: Number(args.maxFiles) >= 1 ? args.maxFiles : 300, maxDepth: args.maxDepth != null ? Number(args.maxDepth) : 4, bfs: true, ignoreDirs: args.ignoreDirs, includeIgnored: args.includeIgnored === true, allowDirs: explicitAllowDirs(walkRoot, []) });
@@ -105266,6 +105198,15 @@ async function toolRootProblem(root) {
   if (!st) return { ok: false, code: 'not_found', error: `目录不存在: ${root}`, hint: '确认 root 拼写(相对路径接在当前工作目录下),或省略 root 使用当前工作目录。', root };
   if (!st.isDirectory()) return { ok: false, code: 'not_a_directory', error: `root 是一个文件,不是目录: ${root}`, hint: '读单个文件用 file_read;要在它所在的目录里找,把 root 设成那个目录(可配 glob 只看这个文件)。', root };
   return null;
+}
+// 读代码与遍历类工具开头的三步:定 root -> 读闸 -> root 得是一个目录。修前十个工具各抄一份。
+// problem 非空就原样返回它;walkRoot 是遍历用的 realpath 根(见 guardedWalkRoot),own 是读闸说的「本项目自己的结果」。
+async function openReadRoot(args, ctx, tool) {
+  const root = await resolveFileToolRoot(args, ctx);
+  const g = await guardFileToolPath(root, ctx, { tool, write: false });
+  if (!g.ok) return { problem: { ok: false, error: g.error, code: g.code, root } };
+  const problem = await toolRootProblem(root);
+  return problem ? { problem } : { root, walkRoot: guardedWalkRoot(root, g), own: g.own === true };
 }
 // NE-13/NE-6:执行类与 git 工具共用的 cwd 校验。Node 把「cwd 不存在」报成 `spawn python ENOENT`(模型会误判成没装解释器),
 // 所以起进程前先确认目录在,并明说「工作目录不存在」。
@@ -105763,54 +105704,36 @@ const CODE_TOOL_HANDLERS = {
       return gitCommit({ ...args, cwd: g.cwd });
   } },
   dependency_inventory: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'dependency_inventory', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await dependencyInventory(guardedWalkRoot(root, g)), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'dependency_inventory');
+      if (problem) return problem;
+      return respellWalkPaths(await dependencyInventory(walkRoot), walkRoot, root);
   } },
   code_review_scan: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'code_review_scan', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await codeReviewScan(guardedWalkRoot(root, g), { ...args, ...fileToolPrivacySourceOptions(ctx, 'code_review_scan') }), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'code_review_scan');
+      if (problem) return problem;
+      return respellWalkPaths(await codeReviewScan(walkRoot, { ...args, ...fileToolPrivacySourceOptions(ctx, 'code_review_scan') }), walkRoot, root);
   } },
   frontend_audit: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'frontend_audit', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await frontendAudit(guardedWalkRoot(root, g), { ...args, ...fileToolPrivacySourceOptions(ctx, 'frontend_audit') }), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'frontend_audit');
+      if (problem) return problem;
+      return respellWalkPaths(await frontendAudit(walkRoot, { ...args, ...fileToolPrivacySourceOptions(ctx, 'frontend_audit') }), walkRoot, root);
   } },
   claude_md_audit: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'claude_md_audit', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await claudeMdAudit(guardedWalkRoot(root, g)), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'claude_md_audit');
+      if (problem) return problem;
+      return respellWalkPaths(await claudeMdAudit(walkRoot), walkRoot, root);
   } },
   docs_search: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'docs_search', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await docsSearch(guardedWalkRoot(root, g), String(args.query || ''), { ...args, ...fileToolPrivacySourceOptions(ctx, 'docs_search') }), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'docs_search');
+      if (problem) return problem;
+      return respellWalkPaths(await docsSearch(walkRoot, String(args.query || ''), { ...args, ...fileToolPrivacySourceOptions(ctx, 'docs_search') }), walkRoot, root);
   } },
   codebase_symbol_search: { paths: "read", guardNote: '', handler: async (args, ctx) => {
       // v2.6 (对抗验证 HIGH 收口): 与 file_search/file_list/glob/project_snapshot 同款读闸 —— 仅靠 walkFiles
       // 敏感子树跳过不覆盖工作区外任意路径,远端模型可传越界 root 把符号匹配行(代码内容)确定性外传。
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'codebase_symbol_search', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await codebaseSymbolSearch(guardedWalkRoot(root, g), { ...args, ...fileToolPrivacySourceOptions(ctx, 'codebase_symbol_search') }), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'codebase_symbol_search');
+      if (problem) return problem;
+      return respellWalkPaths(await codebaseSymbolSearch(walkRoot, { ...args, ...fileToolPrivacySourceOptions(ctx, 'codebase_symbol_search') }), walkRoot, root);
   } },
   debug_hypothesis: { paths: null, guardNote: "纯确定性状态机计算,不触文件路径", handler: async (args, ctx) => {
       return debugHypothesis(args);
@@ -117462,8 +117385,8 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
         if (reason === 'not_found') return send(res, json({ ok: false, error: '提案不存在' }, 404));
         const item = (Array.isArray(live.run.taskPool) ? live.run.taskPool : []).find(p => p && String(p.id) === poolId);
         if (item && item.status !== 'proposed') return send(res, apiFailure('agent_run.proposal_handled', { status: item.status }, `该提案已处理(${item.status})`, 409));
-        const message = result.body && result.body.error && result.body.error.message;
-        return send(res, json({ ok: false, error: message || '运行已结束或提案已处理' }, result.status === 404 ? 404 : 409));
+        // 原因带着码交给页面(intervention.<reason>),页面用自己的语言说;只给 message 时中文页面上出的是英文原话。
+        return send(res, json({ ok: false, error: result.body?.error || '运行已结束或提案已处理' }, result.status === 404 ? 404 : 409));
       }
       return send(res, json({
         ok: true,
@@ -128715,13 +128638,7 @@ async function stewardCheckCall(ctx, note, system, facts) {
     const local = /^https?:\/\/(?:localhost|127\.|\[::1\]|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(String(provider.baseUrl || '')), signals = [ctx?.signal, AbortSignal.timeout(local ? STEWARD_CHECK_LOCAL_TIMEOUT_MS : STEWARD_CHECK_TIMEOUT_MS)].filter(Boolean);
     const call = async () => providerRawCompletion(provider, [{ role: 'system', content: system }, { role: 'user', content: await facts() }], { signal: AbortSignal.any(signals) });
     const done = typeof PrivacyGateway !== 'undefined' ? await PrivacyGateway.withPolicy(STEWARD_SESSION_ID, call) : await call();
-    try {
-      const u = done?.usage, inTok = u ? Number(u.prompt_tokens ?? u.input_tokens) || 0 : 0, outTok = u ? Number(u.completion_tokens ?? u.output_tokens) || 0 : 0, cachedInTok = cachedInputTokensFromUsage(u);
-      if (inTok || outTok) {
-        const model = done.model || provider.model || '', { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, model);
-        appendUsageLedger({ sessionId: STEWARD_SESSION_ID, engine: 'openai', provider: provider.id, model, inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq: Math.max(0, Number(ctx?.session?.turnSeq) || 0), kind: 'aux', note });
-      }
-    } catch { /* 记账不影响核对 */ }
+    bookAuxUsage(provider, done, note, STEWARD_SESSION_ID, Math.max(0, Number(ctx?.session?.turnSeq) || 0));
     const parsed = done?.ok ? parseStructuredAgentOutput(done.content) : null;
     return parsed?.ok && parsed.value && typeof parsed.value === 'object' && !Array.isArray(parsed.value) ? parsed.value : null;
   } catch (error) {
@@ -142140,6 +142057,30 @@ const PrivacyTextExports = (() => {
     return visit(value);
   }
 
+  // 3.5 出1:Markdown 与网页是拿去给别人看的读本,只带页面上看得到的话;JSON 是记录,仍是全部。页面藏起来或换了说法的:
+  // 后台任务回执(backgroundJobId,带最多 6000 字输出)、命令行程序的 stderr、唤醒话(存成 user,页面只画一句短话)、
+  // 委托书线程第一条里管家补的那一块(页面收进折叠块,playbook 正文根本不画)。判据与页面同口径:
+  // turn-narrative.js visibleSessionMessageEntries、chat-static-renderer.js 的 agent_wake、thread-transcript.js 的委托书。
+  const EXPORT_WORDS = Object.freeze({
+    zh: { steward: '管家补充的交办要点（管家写的，不是用户的话）', wake: n => `后台任务已完成（${n} 个），工作台已自动唤醒本对话，把结果交给模型继续处理` },
+    en: { steward: 'What the steward added (written by the steward, not by the user)', wake: n => n === 1
+      ? '1 background task finished — the Workbench woke this conversation so the model can pick up the result'
+      : `${n} background tasks finished — the Workbench woke this conversation so the model can pick up the results` },
+  });
+  function readableExportSession(session, locale) {
+    const words = EXPORT_WORDS[/^en/i.test(String(locale || '')) ? 'en' : 'zh'];
+    const userText = String(session.brief?.userText || '').trim();
+    const messages = (session.messages || []).flatMap((m, index) => {
+      if (m.backgroundJobId || (m.role === 'system' && m.source === 'stderr')) return [];
+      if (m.role === 'user' && m.meta?.origin === 'agent_wake') return [{ role: 'system', content: words.wake(Math.max(1, m.meta.runIds?.length || 0)) }];
+      const content = String(m.content || '');
+      if (index === 0 && m.role === 'user' && userText && content.startsWith(userText) && content.includes(STEWARD_BRIEF_OPEN)) {
+        return [{ role: 'user', content: userText }, { role: 'steward', heading: words.steward, content: String(session.brief.supplement || '') }];
+      }
+      return [{ role: m.role, content }];
+    });
+    return { title: session.title, messages };
+  }
   async function memorySource() {
     const store = await stewardReadMemoryStore();
     return { ok: true, schema: STEWARD_MEMORY_SCHEMA, entries: store.entries.filter(e => e.state === 'active') };
@@ -142179,7 +142120,7 @@ const PrivacyTextExports = (() => {
         session = plaintext ? local.value : local.value.session; sourceGuards.push(local.assert);
       }
       format = ['json', 'html', 'md'].includes(format) ? format : 'md';
-      value = { session, filename: `${session.title || 'session'}.${format}` };
+      value = { session: format === 'json' ? session : readableExportSession(session, body.locale || config.locale), filename: `${session.title || 'session'}.${format}` };
     } else if (body.kind === 'mermaid-document') {
       if (!['copy', 'svg', 'png'].includes(format) || typeof body.expectedDocumentHash !== 'string' || !/^[a-f0-9]{64}$/.test(body.expectedDocumentHash)) fail('privacy.export_invalid');
       const id = safeSessionId(body.sessionId);
@@ -142369,9 +142310,9 @@ const PrivacyTextExports = (() => {
       const s = value.session;
       if (format === 'json') { content = JSON.stringify(s, null, 2); mime = 'application/json'; }
       else if (format === 'html') {
-        const rows = (s.messages || []).map(m => `<div class="m ${escape(m.role)}"><b>${escape(m.role)}</b><pre>${escape(m.content || '')}</pre></div>`).join('\n');
+        const rows = (s.messages || []).map(m => `<div class="m ${escape(m.role)}"><b>${escape(m.heading || m.role)}</b><pre>${escape(m.content || '')}</pre></div>`).join('\n');
         content = `<!doctype html><meta charset="utf-8"><title>${escape(s.title || '')}</title><style>body{font-family:sans-serif;max-width:820px;margin:2rem auto}pre{white-space:pre-wrap;background:#f4f4f4;padding:8px;border-radius:6px}.m{margin:1rem 0}</style><h1>${escape(s.title || '')}</h1>${rows}`; mime = 'text/html';
-      } else { content = `# ${s.title || 'Session'}\n\n` + (s.messages || []).map(m => `## ${m.role}\n\n${m.content || ''}`).join('\n\n'); mime = 'text/markdown'; }
+      } else { content = `# ${s.title || 'Session'}\n\n` + (s.messages || []).map(m => `## ${m.heading || m.role}\n\n${m.content || ''}`).join('\n\n'); mime = 'text/markdown'; }
     } else if (body.kind === 'mermaid-document') { content = value.document; mime = 'text/markdown'; }
     else if (body.kind === 'clipboard-local') { content = value.localText; mime = 'text/plain'; }
     else if (body.kind === 'clipboard-source') { content = value.logical.source == null ? '' : typeof value.logical.source === 'string' ? value.logical.source : JSON.stringify(value.logical.source, null, 2); mime = 'text/plain'; }

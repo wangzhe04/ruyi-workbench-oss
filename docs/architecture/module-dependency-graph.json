@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 199,
-    "providedSymbols": 5883,
-    "requiredSymbols": 5714,
+    "providedSymbols": 5885,
+    "requiredSymbols": 5710,
     "edges": 1282,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -105,6 +105,7 @@
         "apiSessionNotFound",
         "appRoot",
         "appendUsageLedger",
+        "bookAuxUsage",
         "bootRootPreferenceAbsolute",
         "bootRootPreferenceAlias",
         "bootRootPreferenceAuthority",
@@ -9803,7 +9804,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "appendUsageLedger",
+          "symbol": "bookAuxUsage",
           "kinds": [
             "call"
           ]
@@ -9811,13 +9812,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
           "kinds": [
             "call"
           ]
@@ -11073,21 +11067,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "appendUsageLedger",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
+          "symbol": "bookAuxUsage",
           "kinds": [
             "call"
           ]
@@ -21855,6 +21835,7 @@
         "observationRecallError",
         "observationRecallQuotaTake",
         "officeToolsAvailable",
+        "openReadRoot",
         "openToolUncDenied",
         "pageSpans",
         "parseFrontmatter",
@@ -35123,21 +35104,7 @@
       "requires": [
         {
           "provider": "00-boot.js",
-          "symbol": "appendUsageLedger",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
+          "symbol": "bookAuxUsage",
           "kinds": [
             "call"
           ]
@@ -38876,6 +38843,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_BRIEF_OPEN",
           "kinds": [
             "read"
           ]
@@ -51009,9 +50983,8 @@
         "VERSION",
         "WorkDataMaintenanceHooks",
         "WorkDataRootHooks",
-        "appendUsageLedger",
+        "bookAuxUsage",
         "cachedInputTokensFromUsage",
-        "computeProviderCost",
         "cp",
         "crypto",
         "dataRoot",
@@ -51260,9 +51233,7 @@
         "WorkDataRootHooks",
         "agentCliHomes",
         "apiFailure",
-        "appendUsageLedger",
-        "cachedInputTokensFromUsage",
-        "computeProviderCost",
+        "bookAuxUsage",
         "crypto",
         "fsp",
         "json",
@@ -55662,6 +55633,7 @@
       "from": "13ab-privacy-api.js",
       "to": "06i-steward-core.js",
       "symbols": [
+        "STEWARD_BRIEF_OPEN",
         "STEWARD_SESSION_ID",
         "StewardHooks"
       ],
@@ -60579,9 +60551,7 @@
       "from": "13p1-steward-checks.js",
       "to": "00-boot.js",
       "symbols": [
-        "appendUsageLedger",
-        "cachedInputTokensFromUsage",
-        "computeProviderCost"
+        "bookAuxUsage"
       ],
       "direction": "backward"
     },

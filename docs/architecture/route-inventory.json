@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-25T07:17:03.958Z",
+  "generatedAt": "2026-12-25T07:25:16.465Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -6546,6 +6546,7 @@
         "dev-harness\\unit\\helper-copy-gaps.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\poll-path-caches.test.js",
+        "dev-harness\\unit\\pool-decision-refusal.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\unit\\workflow-editor-keeps-text.test.js",
         "dev-harness\\usage-claude-cached.e2e.js",
@@ -6605,6 +6606,7 @@
         "dev-harness\\unit\\agent-sub-workspaces-cards.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
         "dev-harness\\unit\\http-admission.test.js",
+        "dev-harness\\unit\\pool-decision-refusal.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\wait-primitive.e2e.js",
         "dev-harness\\workflow-combination.static.e2e.js"
@@ -6660,6 +6662,7 @@
         "dev-harness\\unit\\agent-sub-workspaces-cards.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
         "dev-harness\\unit\\http-admission.test.js",
+        "dev-harness\\unit\\pool-decision-refusal.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\wait-primitive.e2e.js",
         "dev-harness\\workflow-combination.static.e2e.js"
@@ -6715,6 +6718,7 @@
         "dev-harness\\unit\\agent-sub-workspaces-cards.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
         "dev-harness\\unit\\http-admission.test.js",
+        "dev-harness\\unit\\pool-decision-refusal.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\wait-primitive.e2e.js",
         "dev-harness\\workflow-combination.static.e2e.js"
@@ -6770,6 +6774,7 @@
         "dev-harness\\unit\\agent-sub-workspaces-cards.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
         "dev-harness\\unit\\http-admission.test.js",
+        "dev-harness\\unit\\pool-decision-refusal.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\wait-primitive.e2e.js",
         "dev-harness\\workflow-combination.static.e2e.js"

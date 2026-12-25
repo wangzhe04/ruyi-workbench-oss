@@ -7938,4 +7938,13 @@
   ,"acts.skill.taken_out.one": "Took out {{count}} skill again that had come from another program."
   ,"acts.skill.taken_out.other": "Took out {{count}} skills again that had come from other programs."
   ,"composer.notSentYet": "The page was still starting, so this was not sent. It is still in the box: have a look and press send again."
+  ,"error.code.interventionRunStopping": "The crew is stopping, so this proposal cannot be decided now. The task can be done in a new run."
+  ,"error.code.interventionRunStateChanged": "The crew changed just now, so this did not take effect. Look at where it stands, then decide again."
+  ,"error.code.interventionPoolItemUnavailable": "This proposal is not waiting for a decision any more. Refresh and look again."
+  ,"error.code.interventionAlreadyTerminal": "This request has been decided already. Nothing more to press."
+  ,"error.code.interventionNotPending": "This request is being handled. Wait a moment; nothing more to press."
+  ,"error.code.interventionPoolOff": "This crew does not take proposed tasks, so this one cannot be added."
+  ,"error.code.interventionTurnBudgetExhausted": "This turn has started as many helpers as it may, so this task cannot be added now. It can be done in a new run."
+  ,"error.code.interventionTurnBudgetUnavailable": "The Workbench cannot tell how many helpers this turn may still start, so the task was not added."
+  ,"error.code.interventionExecutionFailed": "Carrying out this decision failed, so it did not take effect."
 }

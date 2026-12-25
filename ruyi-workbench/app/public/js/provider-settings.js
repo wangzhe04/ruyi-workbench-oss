@@ -2967,7 +2967,7 @@ function healthRow(ok, id, detail) {
 function exportSession(fmt, plaintext = false) {
   const sessionId = visibleThreadId();   // 155 F20：导出屏幕上那条；管家视角里没开线程就说一句，不去导出看不见的那条
   if (!sessionId) { toast(t(state.currentSession?.id ? 'toast.noVisibleThread' : 'toast.openSessionFirst'), 'err'); return; }
-  return downloadPrivacyExport({ kind: 'session', sessionId, format: fmt, plaintext });
+  return downloadPrivacyExport({ kind: 'session', sessionId, format: fmt, plaintext, locale: getLocale() });   // 读本里工作台自己写的句子按页面语言
 }
 function importSession() {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json';

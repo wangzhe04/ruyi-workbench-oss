@@ -62,13 +62,7 @@ async function stewardCheckCall(ctx, note, system, facts) {
     const local = /^https?:\/\/(?:localhost|127\.|\[::1\]|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(String(provider.baseUrl || '')), signals = [ctx?.signal, AbortSignal.timeout(local ? STEWARD_CHECK_LOCAL_TIMEOUT_MS : STEWARD_CHECK_TIMEOUT_MS)].filter(Boolean);
     const call = async () => providerRawCompletion(provider, [{ role: 'system', content: system }, { role: 'user', content: await facts() }], { signal: AbortSignal.any(signals) });
     const done = typeof PrivacyGateway !== 'undefined' ? await PrivacyGateway.withPolicy(STEWARD_SESSION_ID, call) : await call();
-    try {
-      const u = done?.usage, inTok = u ? Number(u.prompt_tokens ?? u.input_tokens) || 0 : 0, outTok = u ? Number(u.completion_tokens ?? u.output_tokens) || 0 : 0, cachedInTok = cachedInputTokensFromUsage(u);
-      if (inTok || outTok) {
-        const model = done.model || provider.model || '', { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, model);
-        appendUsageLedger({ sessionId: STEWARD_SESSION_ID, engine: 'openai', provider: provider.id, model, inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq: Math.max(0, Number(ctx?.session?.turnSeq) || 0), kind: 'aux', note });
-      }
-    } catch { /* 记账不影响核对 */ }
+    bookAuxUsage(provider, done, note, STEWARD_SESSION_ID, Math.max(0, Number(ctx?.session?.turnSeq) || 0));
     const parsed = done?.ok ? parseStructuredAgentOutput(done.content) : null;
     return parsed?.ok && parsed.value && typeof parsed.value === 'object' && !Array.isArray(parsed.value) ? parsed.value : null;
   } catch (error) {

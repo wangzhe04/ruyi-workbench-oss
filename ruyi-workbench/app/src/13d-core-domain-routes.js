@@ -2387,8 +2387,8 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
         if (reason === 'not_found') return send(res, json({ ok: false, error: '提案不存在' }, 404));
         const item = (Array.isArray(live.run.taskPool) ? live.run.taskPool : []).find(p => p && String(p.id) === poolId);
         if (item && item.status !== 'proposed') return send(res, apiFailure('agent_run.proposal_handled', { status: item.status }, `该提案已处理(${item.status})`, 409));
-        const message = result.body && result.body.error && result.body.error.message;
-        return send(res, json({ ok: false, error: message || '运行已结束或提案已处理' }, result.status === 404 ? 404 : 409));
+        // 原因带着码交给页面(intervention.<reason>),页面用自己的语言说;只给 message 时中文页面上出的是英文原话。
+        return send(res, json({ ok: false, error: result.body?.error || '运行已结束或提案已处理' }, result.status === 404 ? 404 : 409));
       }
       return send(res, json({
         ok: true,

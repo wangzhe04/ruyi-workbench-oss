@@ -1,0 +1,73 @@
+'use strict';
+// A conversation saved as Markdown or as a web page goes to other people. It used to carry every row as it was stored, so
+// the file said more than the screen: receipts of background jobs with up to 6,000 characters of output, the words of the
+// Workbench that woke a thread (stored as a "user" message), the error output of the command-line program, and what the
+// steward had added to the first message. JSON stays everything: it is the record, not the reading copy.
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-export-rows-'));
+Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')));
+const app = require('../lib/server-internals').loadServerInternals(['PrivacyGateway', 'PrivacyCore', 'PrivacyTextExports', 'buildStewardBrief', 'createSession', 'saveSession', 'mutateConfig', 'readConfig', 'flushWorkbenchLogs']);
+const { vault } = require('../lib/privacy-test-fixture').fixture();
+app.PrivacyCore.configHooks.sealLocal = vault.sealLocal; app.PrivacyCore.configHooks.openLocal = vault.openLocal;
+after(async () => { vault.clear(); await app.flushWorkbenchLogs(); await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
+
+const mode = value => app.mutateConfig(config => Object.assign(config, { privacyModeV1: value, privacyRulesV1: [], privacyTechnicalV1: false, credentialEncryptionV1: true, providers: [], activeProvider: '',
+  stewardEnabledV1: false, schedulerEnabledV1: false, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, externalMcpServers: [], desktopMcp: { enabled: false, autodetect: false } }));
+
+const WORDS = 'Please tidy the quarterly figures', RECEIPT = 'RECEIPT_OUTPUT_LINE', STDERR = 'STDERR_LINE', WAKE = 'WAKE_PROMPT_FOR_THE_MODEL', PLAYBOOK = 'PLAYBOOK_BODY_LINE';
+async function thread() {
+  const session = await app.createSession({ title: 'Figures', cwd: root }), at = new Date().toISOString();
+  const brief = app.buildStewardBrief({ userText: WORDS, goal: 'STEWARD_GOAL_LINE', playbookText: PLAYBOOK, playbookId: 'pb', playbookTitle: 'pb' });
+  session.brief = { schema: 1, by: 'steward', userText: brief.userText, supplement: brief.supplement, fields: brief.fields };
+  session.messages = [
+    { role: 'user', content: brief.text, createdAt: at, turnSeq: 1 },
+    { role: 'assistant', content: 'FIRST_ANSWER', createdAt: at, turnSeq: 1 },
+    { role: 'system', content: '[后台任务 completed] build (s1)\n' + RECEIPT, backgroundJobId: 'job-1', createdAt: at },
+    { role: 'user', content: WAKE, meta: { origin: 'agent_wake', runIds: ['r1', 'r2'] }, createdAt: at, turnSeq: 2 },
+    { role: 'assistant', content: 'SECOND_ANSWER', createdAt: at, turnSeq: 2 },
+    { role: 'system', source: 'stderr', content: STDERR, createdAt: at },
+    { role: 'system', source: 'repair', content: 'REPAIR_NOTE_ON_SCREEN', createdAt: at },
+  ];
+  await app.saveSession(session);
+  return session;
+}
+async function exported(session, format, extra = {}) {
+  const config = await app.readConfig();
+  const { artifact } = await app.PrivacyTextExports.prepare({ kind: 'session', sessionId: session.id, format, ...extra,
+    expectedPrivacy: { mode: config.privacyModeV1 || 'off', technical: false, rules: [] } }, false);
+  return artifact.content;
+}
+
+for (const protection of ['off', 'enhanced']) test('Markdown and web page carry only what the page shows, protection ' + protection, async () => {
+  await mode(protection);
+  const session = await thread();
+  for (const format of ['md', 'html']) {
+    const text = await exported(session, format, { locale: 'en-US' });
+    for (const hidden of [RECEIPT, STDERR, WAKE, PLAYBOOK, 'steward-brief']) assert.ok(!text.includes(hidden), `${format} carries ${hidden}`);
+    for (const shown of [WORDS, 'FIRST_ANSWER', 'SECOND_ANSWER', 'REPAIR_NOTE_ON_SCREEN', 'STEWARD_GOAL_LINE', '2 background tasks finished', 'written by the steward']) assert.ok(text.includes(shown), `${format} misses ${shown}`);
+    assert.ok(text.indexOf(WORDS) < text.indexOf('written by the steward') && text.indexOf('written by the steward') < text.indexOf('STEWARD_GOAL_LINE'), 'what the steward added stands apart, under its own name');
+  }
+  const json = await exported(session, 'json', { plaintext: true });
+  for (const kept of [RECEIPT, STDERR, WAKE, PLAYBOOK]) assert.ok(json.includes(kept), 'JSON keeps ' + kept);
+});
+
+test('the sentences are those of the page, in both languages', async () => {
+  await mode('off');
+  const session = await thread();
+  for (const locale of ['zh-CN', 'en-US']) {
+    const catalog = require(`../../ruyi-workbench/app/public/locales/${locale}.json`);
+    const text = await exported(session, 'md', { locale });
+    assert.ok(text.includes(catalog['chat.agentWake.other'].replace('{{n}}', '2')), locale);
+  }
+  assert.ok((await exported(session, 'md')).includes('后台任务已完成'), 'without a language the server writes Chinese, as the workbench does');
+});
+
+test('words a user wrote himself stay, whatever they look like', async () => {
+  await mode('off');
+  const session = await app.createSession({ title: 'Own words', cwd: root }), at = new Date().toISOString();
+  session.messages = [{ role: 'user', content: 'look:\n<steward-brief added-by="steward">\nMY_OWN_TEXT\n</steward-brief>', createdAt: at, turnSeq: 1 }];
+  await app.saveSession(session);
+  assert.ok((await exported(session, 'md')).includes('MY_OWN_TEXT'), 'a thread without a brief is not cut');
+});

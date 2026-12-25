@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 199 | 5883 | 5714 | 1282 | 74 | 0 | 1 |
+| 199 | 5885 | 5710 | 1282 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -15,7 +15,7 @@
 
 | # | 模块 | 层 | provides | requires | 直接依赖 |
 |---:|---|---|---:|---:|---:|
-| 0 | `00-boot.js` | bootstrap | 198 | 7 | 4 |
+| 0 | `00-boot.js` | bootstrap | 199 | 7 | 4 |
 | 1 | `00b-ruyi-names.js` | bootstrap | 6 | 0 | 0 |
 | 2 | `00c-program-start.js` | bootstrap | 14 | 0 | 0 |
 | 3 | `00d-this-computer.js` | bootstrap | 3 | 1 | 1 |
@@ -112,7 +112,7 @@
 | 94 | `05b-kimi-bridge.js` | engine | 139 | 99 | 21 |
 | 95 | `05c-kimi-search-policy.js` | engine | 43 | 14 | 2 |
 | 96 | `05d-kimi-prompt-parts.js` | engine | 15 | 4 | 2 |
-| 97 | `06-provider-engine.js` | engine | 183 | 88 | 20 |
+| 97 | `06-provider-engine.js` | engine | 183 | 87 | 20 |
 | 98 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 99 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
 | 100 | `06h-retrieval-index.js` | engine | 12 | 0 | 0 |
@@ -121,7 +121,7 @@
 | 103 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 104 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
 | 105 | `06i-steward-core.js` | engine | 241 | 2 | 2 |
-| 106 | `06d-memory-domain.js` | engine | 236 | 63 | 14 |
+| 106 | `06d-memory-domain.js` | engine | 236 | 61 | 14 |
 | 107 | `06hc-memory-semantic.js` | unclassified | 6 | 29 | 7 |
 | 108 | `06e-mission-domain.js` | engine | 3 | 15 | 5 |
 | 109 | `06f-autonomy-grants.js` | engine | 25 | 13 | 5 |
@@ -148,7 +148,7 @@
 | 130 | `11e-media-generation.js` | tools | 1 | 4 | 3 |
 | 131 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 132 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
-| 133 | `12-tool-dispatch.js` | tools | 198 | 278 | 32 |
+| 133 | `12-tool-dispatch.js` | tools | 199 | 278 | 32 |
 | 134 | `12b-agent-sub-workspaces.js` | tools | 169 | 55 | 14 |
 | 135 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 136 | `13-http-router.js` | transport | 83 | 301 | 41 |
@@ -167,7 +167,7 @@
 | 149 | `13n-steward-arbiter.js` | transport | 42 | 18 | 6 |
 | 150 | `13o-steward-runner-prompt.js` | transport | 27 | 72 | 19 |
 | 151 | `13p-steward-runner-actions.js` | transport | 47 | 73 | 15 |
-| 152 | `13p1-steward-checks.js` | unclassified | 25 | 28 | 13 |
+| 152 | `13p1-steward-checks.js` | unclassified | 25 | 26 | 13 |
 | 153 | `13q-steward-runner-turn.js` | transport | 49 | 99 | 20 |
 | 154 | `13h-steward-runner.js` | transport | 7 | 51 | 14 |
 | 155 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
@@ -178,7 +178,7 @@
 | 160 | `13t-steward-schedule.js` | transport | 31 | 61 | 14 |
 | 161 | `13u-migration-center.js` | transport | 140 | 56 | 16 |
 | 162 | `13y-external-bot-credentials.js` | transport | 1 | 8 | 4 |
-| 163 | `13ab-privacy-api.js` | unclassified | 4 | 39 | 16 |
+| 163 | `13ab-privacy-api.js` | unclassified | 4 | 40 | 16 |
 | 164 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
 | 165 | `13ad-memory-cli-relay.js` | unclassified | 1 | 24 | 8 |
 | 166 | `13ae-cli-business-services.js` | unclassified | 6 | 75 | 14 |
@@ -528,7 +528,7 @@
 | `05c-kimi-search-policy.js` | `03-bridge-guard.js` | backward | `fileAllowedRoots`, `guardFileToolPath`, `isSensitiveDataPath`, `pathWithinRoot`, `realpathForContainment` |
 | `05d-kimi-prompt-parts.js` | `00-boot.js` | backward | `fsp`, `path` |
 | `05d-kimi-prompt-parts.js` | `03-bridge-guard.js` | backward | `guardFileToolPath`, `realpathForContainment` |
-| `06-provider-engine.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `APP_NAME`, `DEFAULT_PORT`, `EventStreamHooks`, `OVERLAY_ID`, `RUYI_EVENTS`, `VERSION`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `appendUsageLedger`, `cachedInputTokensFromUsage`, `computeProviderCost`, `cp`, `crypto`, `dataRoot`, `externalRoot`, `fsp`, `isPkg`, `neutralizeFenceTag`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse` |
+| `06-provider-engine.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `APP_NAME`, `DEFAULT_PORT`, `EventStreamHooks`, `OVERLAY_ID`, `RUYI_EVENTS`, `VERSION`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `bookAuxUsage`, `cachedInputTokensFromUsage`, `cp`, `crypto`, `dataRoot`, `externalRoot`, `fsp`, `isPkg`, `neutralizeFenceTag`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse` |
 | `06-provider-engine.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_CLI_TOOL_PREFIX` |
 | `06-provider-engine.js` | `00c-program-start.js` | backward | `programToStart` |
 | `06-provider-engine.js` | `01-config.js` | backward | `RUNTIME`, `atomicWriteJson`, `desktopMcpDetectionPending`, `ensureDesktopMcpWarm`, `isStorageFailure`, `keepDamagedCopy`, `readConfig`, `readForUpdate`, `readJsonForUpdate`, `safeSessionId`, `storageFailure` |
@@ -551,7 +551,7 @@
 | `06b-prompt-registry.js` | `00-boot.js` | backward | `text` |
 | `06c-agent-loop-hooks.js` | `00-boot.js` | backward | `makeId` |
 | `06c-agent-loop-hooks.js` | `04-permission-runtime.js` | backward | `logEvent`, `redact` |
-| `06d-memory-domain.js` | `00-boot.js` | backward | `MemoryCliHooks`, `MemorySemanticHooks`, `SKILL_ID_RE`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `agentCliHomes`, `apiFailure`, `appendUsageLedger`, `cachedInputTokensFromUsage`, `computeProviderCost`, `crypto`, `fsp`, `json`, `makeId`, `neutralizeFenceTag`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeJsonParse`, `tildePath` |
+| `06d-memory-domain.js` | `00-boot.js` | backward | `MemoryCliHooks`, `MemorySemanticHooks`, `SKILL_ID_RE`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `agentCliHomes`, `apiFailure`, `bookAuxUsage`, `crypto`, `fsp`, `json`, `makeId`, `neutralizeFenceTag`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeJsonParse`, `tildePath` |
 | `06d-memory-domain.js` | `01-config.js` | backward | `DurableJsonStore`, `atomicWriteJson`, `configFileStamp`, `configReadGeneration`, `isStorageFailure`, `keepDamagedCopy`, `readConfig`, `readForUpdate`, `readJsonForUpdate`, `safeSessionId`, `storageFailure` |
 | `06d-memory-domain.js` | `01c-runtime-flags.js` | backward | `coreMemoryCharBudget`, `coreMemoryMaxItems`, `memoryFixedSelectionMax`, `memoryIndexCharCap`, `memoryRelevanceMax`, `memoryVectorRecallEnabled` |
 | `06d-memory-domain.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
@@ -895,7 +895,7 @@
 | `13ab-privacy-api.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `13ab-privacy-api.js` | `03b-privacy-local-drive.js` | backward | `PrivacyLocalDriveProbe` |
 | `13ab-privacy-api.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `activeChildren`, `readLogTailSnapshot`, `turnSettlers` |
-| `13ab-privacy-api.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `StewardHooks` |
+| `13ab-privacy-api.js` | `06i-steward-core.js` | backward | `STEWARD_BRIEF_OPEN`, `STEWARD_SESSION_ID`, `StewardHooks` |
 | `13ab-privacy-api.js` | `07-autonomy.js` | backward | `nativeToolSchema` |
 | `13ab-privacy-api.js` | `12-tool-dispatch.js` | backward | `TOOL_HANDLERS`, `planPrivacyToolDisclosure` |
 | `13ab-privacy-api.js` | `13j-steward-tool-base.js` | backward | `STEWARD_MEMORY_SCHEMA`, `stewardAppendDecision`, `stewardMemoryChain`, `stewardMemoryWriteEpoch`, `stewardPanelGate`, `stewardReadMemoryStore` |
@@ -1353,7 +1353,7 @@
 | `13p-steward-runner-actions.js` | `13l-steward-ops.js` | backward | `stewardReadRunSnapshot`, `stewardRunResumeTier` |
 | `13p-steward-runner-actions.js` | `13m-steward-runner-base.js` | backward | `STEWARD_ACTION_HOOKS`, `STEWARD_ACTS_MAX`, `STEWARD_ACT_CONFIRM_LABEL_MAX`, `STEWARD_ACT_LABEL_MAX`, `STEWARD_CONTINUE_FRESH_MS`, `STEWARD_CONTINUE_PROMPT`, `STEWARD_FAILED_EN`, `STEWARD_INBOX_DELIVERABLE_CHARS`, `STEWARD_INBOX_EVENTS_PER_TURN`, `STEWARD_INBOX_EVENT_CHARS`, `STEWARD_INBOX_MESSAGE_CHARS`, `STEWARD_INTERRUPTED_PROMPT`, `STEWARD_PLAIN_STATES`, `STEWARD_PLAIN_TOOL_NAMES`, `STEWARD_SELF_SERVE_ATTEMPT_MAX`, `STEWARD_SELF_SERVE_RETRY_WINDOW_MS`, `STEWARD_TOOL_LABELS_EN`, `STEWARD_TURN_DAY_MS`, `STEWARD_TURN_WINDOW_MS`, `stewardFailureExplain`, `stewardRunnerRuntime` |
 | `13p-steward-runner-actions.js` | `13o-steward-runner-prompt.js` | backward | `stewardActAsk`, `stewardActLabel`, `stewardNormalizeAct`, `stewardThreadDigestRows` |
-| `13p1-steward-checks.js` | `00-boot.js` | backward | `appendUsageLedger`, `cachedInputTokensFromUsage`, `computeProviderCost` |
+| `13p1-steward-checks.js` | `00-boot.js` | backward | `bookAuxUsage` |
 | `13p1-steward-checks.js` | `01-config.js` | backward | `readConfig` |
 | `13p1-steward-checks.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |
 | `13p1-steward-checks.js` | `02-session-store.js` | backward | `SESSION_LOAD_OMIT_PROVIDER`, `listSessions`, `loadSession`, `sessionDisplayTitle`, `sessionTextPrefix` |

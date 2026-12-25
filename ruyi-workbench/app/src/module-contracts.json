@@ -93,6 +93,7 @@
         "apiSessionNotFound",
         "appRoot",
         "appendUsageLedger",
+        "bookAuxUsage",
         "bootRootPreferenceAbsolute",
         "bootRootPreferenceAlias",
         "bootRootPreferenceAuthority",
@@ -9597,7 +9598,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "appendUsageLedger",
+          "symbol": "bookAuxUsage",
           "kinds": [
             "call"
           ]
@@ -9605,13 +9606,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
           "kinds": [
             "call"
           ]
@@ -10849,21 +10843,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "appendUsageLedger",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
+          "symbol": "bookAuxUsage",
           "kinds": [
             "call"
           ]
@@ -21577,6 +21557,7 @@
         "observationRecallError",
         "observationRecallQuotaTake",
         "officeToolsAvailable",
+        "openReadRoot",
         "openToolUncDenied",
         "pageSpans",
         "parseFrontmatter",
@@ -34807,21 +34788,7 @@
       "requires": [
         {
           "provider": "00-boot.js",
-          "symbol": "appendUsageLedger",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
+          "symbol": "bookAuxUsage",
           "kinds": [
             "call"
           ]
@@ -38538,6 +38505,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_BRIEF_OPEN",
           "kinds": [
             "read"
           ]
