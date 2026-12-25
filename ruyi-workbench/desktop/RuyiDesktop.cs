@@ -1532,7 +1532,7 @@ namespace RuyiDesktop
         private void ReleaseWindow()
         {
             bootTimer.Dispose();
-            if (trayIcon != null) { trayIcon.Visible = false; trayIcon.Dispose(); }
+            if (trayIcon != null) { trayIcon.Visible = false; trayIcon.Dispose(); trayIcon = null; }
             if (controller != null) { try { controller.Close(); } catch { /* ignore */ } }
         }
         // 关机 / 注销已成定局。在线程池上收尾,续体不回到这条被阻塞的界面线程。

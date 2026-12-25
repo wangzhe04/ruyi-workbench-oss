@@ -92,7 +92,7 @@ const importLines = [...stewardShell.matchAll(/^import .*$/gm)].map(match => mat
 ok(JSON.stringify(importLines) === JSON.stringify([
   "import { derivePresence, presenceLabelKey } from './steward-presence.js';",
   // 3.4 新标与新管家：换状态就换图，图与 thread-head.js 用同一个 showStewardFigure。形态不变：本域内相对路径、零第三方库、零裸包名。
-  "import { showStewardFigure } from './steward-avatar.js';",
+  "import { greetStewardState, nodStewardFigure, showStewardFigure } from './steward-avatar.js';",
   "import { createStewardConversation } from './steward-conversation.js';",
   "import { createStewardComposer } from './steward-composer.js';",
   "import { createStewardDrawer, STEWARD_NEW_THREAD_EVENT } from './steward-drawer.js';",
@@ -155,8 +155,8 @@ ok(/\.steward-avatar\[data-state="waiting_you"\]\.pulse \.sa-sign \{ animation: 
   'E1 waiting_you 的一次性提示(.pulse)只在该态生效，跳的是那点金');
 ok(/\.steward-avatar\[data-state="error"\]\.shake \.sa-figure \{ animation: sa-shake/.test(cssCode),
   'E2 error 的一次性摇头(.shake)只在该态生效');
-ok(/if \(next === 'waiting_you'\) \{ void avatar\.offsetWidth; avatar\.classList\.add\('pulse'\); \}/.test(stewardShell)
-  && /else if \(next === 'error'\) \{ void avatar\.offsetWidth; avatar\.classList\.add\('shake'\); \}/.test(stewardShell)
+ok(/if \(entering\) greetStewardState\(avatar, next\);/.test(stewardShell)
+  && /if \(state === 'waiting_you'\) playOnce\(host, 'pulse'\);\s*else if \(state === 'error'\) playOnce\(host, 'shake'\);/.test(avatarSrc)
   && /const entering = next !== presenceState;/.test(stewardShell),
   'E3 renderPresence 只在真正切换到该态(entering)时才补一次性类，同态内重复渲染不重放动效');
 
@@ -181,14 +181,29 @@ const rounds = [...cssCode.matchAll(/(sa-[a-z-]+) ([\d.]+)s ease-in-out(?: [\d.]
   const before = Math.max(...at.filter(x => x < middle)), after = Math.min(...at.filter(x => x > middle));
   return { name: m[1], moving: (after - before) / 100 * Number(m[2]) };
 });
+const single = [...cssCode.matchAll(/(sa-[a-z-]+) ([\d.]+)s (?:var\(--ease-out\)|linear) 1\b/g)].map(m => ({ name: m[1], moving: Number(m[2]) }));
+ok(new Set(single.map(r => r.name)).size === 5 && single.every(r => r.moving <= 0.6), `E6a 一次性动作不超过 600ms（实测 ${single.map(r => `${r.name} ${r.moving * 1000}ms`).join('、')}）`);
+ok(['idle', 'listening', 'thinking', 'working', 'waiting_you'].every(state => new RegExp(`\\.steward-avatar\\[data-state="${state}"\\] \\.sa-[a-z]+ \\{ animation: `).test(cssCode))
+  && /\.steward-avatar\[data-state="sleeping"\] \.sa-eye \{ fill: var\(--muted\);/.test(cssCode), 'E6c 在动的五态各有自己的动作，休息是灰的');
 ok(rounds.length >= 7 && rounds.every(r => r.moving <= 0.601), `E6b 循环动作每次不超过 600ms（实测 ${rounds.map(r => `${r.name} ${Math.round(r.moving * 1000)}ms`).join('、')}）`);
 // 触发点唯一性：nudge 只在壳层轮询判定 trigger==='inbox' 的那一分支里发一次。
 ok(/!firstSeen && lastReply\.trigger === 'inbox'\) \{ nudgeAvatar\(\);/.test(stewardShell)
   && (stewardShell.match(/nudgeAvatar\(\)/g) || []).length === 2,
   'E7 nudgeAvatar 只有「定义 1 ＋ 调用 1」两处，调用点就在 trigger===\'inbox\' 那一分支');
-ok(/function nudgeAvatar\(\) \{[\s\S]{0,420}addEventListener\('animationend'[\s\S]{0,120}\{ once: true \}\)/.test(stewardShell)
-  && (stewardShell.match(/setTimeout\(/g) || []).length === 0,
-  'E8 nudge 零计时器：类由 animationend 摘（steward-shell.js 仍然零 setTimeout）');
+// 摘类的判据真的跑一遍：点头不被别的动作的结束事件（冒泡上来的）截断，播完恰好摘掉自己。
+const figureUrl = `data:text/javascript;base64,${Buffer.from(read('js/steward-figure.js')).toString('base64')}`;
+const avatarMod = await import(`data:text/javascript;base64,${Buffer.from(avatarSrc.replace("'./steward-figure.js'", JSON.stringify(figureUrl))).toString('base64')}`);
+{
+  const classes = new Set(), ends = [];
+  const host = { offsetWidth: 0, classList: { add: (...n) => n.forEach(x => classes.add(x)), remove: (...n) => n.forEach(x => classes.delete(x)) }, addEventListener: (type, run) => { if (type === 'animationend') ends.push(run); } };
+  const end = animationName => ends.forEach(run => run({ animationName }));
+  avatarMod.greetStewardState(host, 'waiting_you'); avatarMod.nodStewardFigure(host); avatarMod.nodStewardFigure(host);
+  end('sa-arrive'); end('sa-blink'); end('sa-pulse');
+  const kept = classes.has('is-nudged') && !classes.has('pulse');
+  end('sa-nod');
+  ok(kept && classes.size === 0 && ends.length === 1 && (stewardShell.match(/setTimeout\(/g) || []).length === 0,
+    'E8 nudge 零计时器：每个一次性的类只由自己那段动画的结束来摘，监听只装一次（steward-shell.js 仍然零 setTimeout）');
+}
 ok(!/nudge/.test(stewardPresenceSrc),
   'E9 nudge 一个字都没进 steward-presence.js —— 那是零 DOM 的纯投影，不该长出「播过没有」这种记忆');
 

@@ -23,8 +23,10 @@ function run(file, args, options = {}) {
 }
 
 // Every picture of desktop/ruyi.ico stands in the program byte for byte (Windows keeps them as they are in the .ico).
+// The two C# programs also carry the whole file for their windows; that copy does not count, Explorer never looks at it.
 function carriesIcon(program) {
-  const icon = fs.readFileSync(path.join(ROOT, 'desktop', 'ruyi.ico')), bytes = fs.readFileSync(program);
+  const icon = fs.readFileSync(path.join(ROOT, 'desktop', 'ruyi.ico')), bytes = fs.readFileSync(program), whole = bytes.indexOf(icon);
+  if (whole >= 0) bytes.fill(0, whole, whole + icon.length);
   return Array.from({ length: icon.readUInt16LE(4) }, (_, i) => icon.subarray(icon.readUInt32LE(18 + 16 * i), icon.readUInt32LE(18 + 16 * i) + icon.readUInt32LE(14 + 16 * i)))
     .every(picture => bytes.includes(picture));
 }

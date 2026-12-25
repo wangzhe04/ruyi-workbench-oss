@@ -25,12 +25,39 @@ function buildFigure(state, size) {
   return node('svg', { class: 'sa-svg', 'data-size': size, viewBox: STEWARD_FIGURE[size].viewBox, 'aria-hidden': 'true' }, parts);
 }
 
+// 一次性的动作：放一个类，它自己的动画播完就摘掉。只认自己那段动画的结束 —— 眼睛与记号的动画也会冒泡到 host 上，
+// 不认名字的话，点头会被别的动作截断。摘掉之后，头像搬到最新一条话旁边时不会再播一遍。
+const ONCE = Object.freeze({ 'sa-arrive': 'is-arriving', 'sa-pulse': 'pulse', 'sa-shake': 'shake', 'sa-nod': 'is-nudged', 'sa-still': 'is-nudged' });
+const watched = new WeakSet();
+function playOnce(host, name) {
+  if (!watched.has(host)) {
+    watched.add(host);
+    host.addEventListener('animationend', event => { if (ONCE[event.animationName]) host.classList.remove(ONCE[event.animationName]); });
+  }
+  host.classList.remove(name);
+  void host.offsetWidth;   // 同一帧里摘了又加，不重排的话动画不会重放
+  host.classList.add(name);
+}
+// 线程回报时点一下头。它不是又一个状态，data-state 一个字不变。
+export function nodStewardFigure(host) {
+  if (!host) return false;
+  playOnce(host, 'is-nudged');
+  return true;
+}
+// 刚进入「等你」或「出错」时的那一下。
+export function greetStewardState(host, state) {
+  host.classList.remove('pulse', 'shake');
+  if (state === 'waiting_you') playOnce(host, 'pulse');
+  else if (state === 'error') playOnce(host, 'shake');
+}
+
 // 把 host 里的人换成 state 的样子，并把 data-state 写上（颜色与动作照它选）。sizes：L 用在 40px 以上、M 用在 24～39px、S 用在更小处；给两份时由样式层按所在位置显示一份。
 // 同一状态再画一次什么都不做：轮询每一拍都会走到这里，重画会打断正在播的动作。
 export function showStewardFigure(host, state, sizes = ['L', 'M']) {
   const known = Object.hasOwn(STEWARD_FIGURE.L, state) && state !== 'viewBox' ? state : 'idle';
   host.dataset.state = known;
   if (host.dataset.figure === known) return;
+  if (host.dataset.figure) playOnce(host, 'is-arriving');
   host.replaceChildren(...sizes.map(size => buildFigure(known, size)));
   host.dataset.figure = known;
 }

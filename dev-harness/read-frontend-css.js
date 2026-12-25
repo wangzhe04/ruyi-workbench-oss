@@ -132,7 +132,7 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 3.4 新标与新管家（前值 9a2c0079…）：views/steward-avatar.css 整层重写（一个人形，没有环与底），tokens.css 的 --ruyi-cloud 换成新标的轮廓，
 // themes/color-schemes.css 的 --brand-qh、--brand-au 换成标的颜色，components/chat-primitives.css 去掉标下面那块浅底、同一处不叠两枚标，layout.css 只改注释。
 // 将这五层替回 int/3.4（d211f493e）复现前值 9a2c0079…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = '05318687a54d7214172be5acbeabe8e462d33dbe33546aef24e743ec1f782866';
+const LEGACY_STYLES_SHA256 = '3f24d8651365f756bd33de4edff48f929761a2edfb2ca00eb896cf8a80536d73';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

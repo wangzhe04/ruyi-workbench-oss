@@ -33,15 +33,16 @@
 .sa-svg { --sa-step: 1px; }
 .sa-svg[data-size="M"], .sa-svg[data-size="S"] { --sa-step: 1.7px; }
 
-/* 换到新状态时，旁边的记号落下来。 */
-.sa-sign { animation: sa-arrive .32s var(--ease-out) 1; }
+/* 换到新状态时，旁边的记号落下来（.is-arriving、.pulse、.shake、.is-nudged 播完由 steward-avatar.js 摘掉）。 */
+.steward-avatar.is-arriving .sa-sign { animation: sa-arrive .32s var(--ease-out) 1; }
 
 /* 就绪、在听：只是偶尔眨一下眼。 */
 .steward-avatar[data-state="idle"] .sa-eye { animation: sa-blink 9.6s ease-in-out infinite; }
 .steward-avatar[data-state="listening"] .sa-eye { animation: sa-blink 7.2s ease-in-out infinite; }
 
 /* 在想：身旁的小卷轻轻抬一下。 */
-.steward-avatar[data-state="thinking"] .sa-sign { animation: sa-arrive .32s var(--ease-out) 1, sa-lift 4.8s ease-in-out .32s infinite; }
+.steward-avatar[data-state="thinking"] .sa-sign { animation: sa-lift 4.8s ease-in-out .32s infinite; }
+.steward-avatar[data-state="thinking"].is-arriving .sa-sign { animation: sa-arrive .32s var(--ease-out) 1, sa-lift 4.8s ease-in-out .32s infinite; }
 .steward-avatar[data-state="thinking"] .sa-eye { animation: sa-blink 9.6s ease-in-out 2.4s infinite; }
 
 /* 在做：眼睛沿着手里那一行看过去。 */
