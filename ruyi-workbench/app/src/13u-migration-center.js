@@ -529,7 +529,9 @@ async function migrationDropSkillAside(aside) {
   if (doomed !== aside) { try { await fsp.rename(aside, doomed); } catch { return; } }
   await fsp.rm(doomed, { recursive: true, force: true }).catch(() => {});
 }
+// 回答:哪些技能本该放回去、这一次却还放不回去(id,小写)。
 async function migrationRestoreSkillFolders() {
+  const held = new Set();
   for (const name of await fsp.readdir(paths.skills).catch(() => [])) {
     if (!name.startsWith(MIGRATION_SKILL_STAGE_PREFIX)) continue;
     const aside = path.join(paths.skills, name), [, undo, id, at] = /^\.ruyi-copy-(~?)([A-Za-z0-9_-]{1,64})-(\d{4}-\d\d-\d\dT[\dTZ-]+)$/.exec(name) || [];
@@ -543,8 +545,9 @@ async function migrationRestoreSkillFolders() {
         try { logEvent({ kind: 'migration_skill_put_back', id, undo: Boolean(undo) }); } catch { /* diagnostics */ }
       }
       await migrationDropSkillAside(aside);
-    } catch { /* 被占着:留着 */ }
+    } catch { if (id) held.add(id.toLowerCase()); /* 被占着:留着 */ }
   }
+  return held;
 }
 
 // POST /api/migration/skills/copy {keys:[…], overwrite?:true}。请求合法就回 200 + 逐项结果(前端就地显示),
@@ -606,8 +609,8 @@ async function migrationPresentPath(file) {
 }
 // 3.1 开着加密时,旧版本存成密文的「胶囊」。本版不会解开它,所以撤销之前先看清楚:要换回来的必须正好是 <时间>/<这个技能> 这一层,
 // 而且是一个普通的技能文件夹。只看文件名不行:用户自己的技能里可以有叫 archive、intent 的文件,也可以有别的技能的密文。
-async function migrationRefusesVersion(backup, id) {
-  const parts = path.relative(path.resolve(migrationBackupRoot()), path.resolve(backup)).split(path.sep);
+async function migrationRefusesVersion(backup, id, store = migrationBackupRoot()) {
+  const parts = path.relative(path.resolve(store), path.resolve(backup)).split(path.sep);
   if (parts.length !== 2 || !/^[0-9TZ-]+$/.test(parts[0]) || parts[1].toLowerCase() !== String(id).toLowerCase()) return 'invalid-log';
   for (const name of ['.ruyi-capsule-v1', '.ruyi-backup-history-v1']) if (await migrationLstat(path.join(backup, name))) return 'sealed-backup';
   for (const name of ['archive', 'intent']) {
@@ -637,7 +640,11 @@ async function migrationUndoSkillCopy(f, logId) {
   // ones of the same time (the second under <time>~2) nobody knows which it was: then nothing is replaced.
   if (!backup && item.action === 'updated') { const kept = path.join(migrationBackupRoot(), String(logId || ''), item.id); if (/^[0-9TZ-]+$/.test(String(logId || '')) && (await migrationLstat(kept))?.isDirectory() && !await migrationLstat(path.join(migrationBackupRoot(), logId + '~2', item.id))) backup = kept; }
   // backupRef: 3.1 和 3.2 在加密过的数据里写的,旧版本在 .work-data/skill-backups。转换过以后它就在上面那个普通位置,照常撤销;没转换过的那里什么都没有。同一时间有两份的(~2)不算没有:照旧报错,撤销留着。
-  const refused = backup ? await migrationRefusesVersion(backup, item.id) : f.backupRef && !await migrationLstat(path.join(migrationBackupRoot(), String(logId || ''), item.id)) ? 'sealed-backup' : '';
+  // 关掉加密以后再更新的,旧版本在那里是一个普通的技能文件夹:照常换回来。
+  let store = migrationBackupRoot();
+  const usual = path.join(store, String(logId || ''), item.id), old = path.join(dataRoot(), '.work-data', 'skill-backups', 'objects-v1'), kept = path.join(old, String(logId || ''), item.id);
+  if (!backup && f.backupRef && !await migrationLstat(usual) && (await migrationLstat(path.join(kept, 'SKILL.md')))?.isFile() && await readSkillImportRecord(kept).catch(() => null)) { backup = kept; store = old; }
+  const refused = backup ? await migrationRefusesVersion(backup, item.id, store) : f.backupRef && !await migrationLstat(usual) ? 'sealed-backup' : '';
   if (refused) return { id: item.id, outcome: 'kept', reason: refused };
   const st = await migrationLstat(dest);
   if (!st || st.isSymbolicLink() || !st.isDirectory()) return { id: item.id, outcome: 'kept', reason: 'gone' };
@@ -665,15 +672,15 @@ async function migrationUndoSkillCopy(f, logId) {
 async function migrationLogs() {
   let files = [];
   try { files = (await fsp.readdir(migrationDir())).filter(f => /^[0-9TZ-]+\.json$/.test(f)).sort().reverse(); } catch { return []; }
-  const out = [];
+  const out = [], sealed = sealedFilesIn('migrations');   // 一条密文的记录只少它自己:这一页和别的改动的撤销照常
   for (const f of files.slice(0, 20)) {
     let text = '';
     try { text = await migrationLogStore(f.slice(0, -5)).read(); }
-    catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; }
+    catch (error) { if (!await sealed.skip(error, f) && String(error?.code || '').startsWith('work_data')) throw error; }
     const log = safeJsonParse(text, null);
     if (log && log.schema === MIGRATION_LOG_SCHEMA) out.push(log);
   }
-  return out;
+  return sealed.tell(out);
 }
 
 // 首启提示的候选键:出现任何一个不在 config.migrationSeenKeys 里的键就提示一次。
@@ -959,6 +966,7 @@ async function migrationUndo(body) {
     if (!log) return { ok: false, error: 'no-migration-to-undo', status: 404 };
     if (log.undoneAt) return { ok: false, error: 'already-undone', status: 409 };
     await migrationStoragePreflight(path.join(migrationDir(), log.id + '.json'));
+    const held = await migrationRestoreSkillFolders();   // 上一次撤回或更新断在半路:先把那份放回原处,否则下面会当成「技能已经没了」,把这条记录收掉。还放不回去的算没做成
     let restored = 0, skipped = 0;
     const failed = [];   // 读写抛错、这一轮没能改回的文件(与「值已被用户改过、按设计留着」的 skipped 不是一回事)
     const skills = [];
@@ -968,6 +976,7 @@ async function migrationUndo(body) {
       const mark = { restored, skipped };   // 这个文件中途抛错时把计数退回来(没落盘的不算「已还原」;重试时会重新数)
       try {
         if (f.kind === 'skill-copy') {
+          if (held.has(String(f.items?.[0]?.id || '').toLowerCase())) throw new Error('The skill is not back in its place yet');
           const r = await migrationUndoSkillCopy(f, log.id);
           skills.push(r);
           if (r.outcome === 'kept') skipped++; else restored++;

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 166 | 5718 | 5417 | 1125 | 74 | 0 | 1 |
+| 166 | 5718 | 5418 | 1125 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -158,7 +158,7 @@
 | 140 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
 | 141 | `13s-scheduler.js` | transport | 81 | 56 | 11 |
 | 142 | `13t-steward-schedule.js` | transport | 31 | 61 | 14 |
-| 143 | `13u-migration-center.js` | transport | 75 | 49 | 10 |
+| 143 | `13u-migration-center.js` | transport | 75 | 50 | 10 |
 | 144 | `13ab-privacy-api.js` | unclassified | 4 | 39 | 16 |
 | 145 | `13ac-mcp-consumer.js` | unclassified | 2 | 41 | 13 |
 | 146 | `13ae-cli-business-services.js` | unclassified | 6 | 72 | 14 |
@@ -1247,7 +1247,7 @@
 | `13u-migration-center.js` | `00-boot.js` | backward | `DataBackupHooks`, `MigrationHooks`, `SKILL_ID_RE`, `VERSION`, `WorkDataMaintenanceHooks`, `agentCliHomes`, `crypto`, `dataRoot`, `externalRoot`, `findRuyiPackageRootFor`, `fs`, `fsp`, `installRegistryPath`, `nowIso`, `os`, `path`, `paths`, `readInstallRegistry`, `ruyiPackageInfo`, `safeJsonParse`, `samePathKey`, `tildePath` |
 | `13u-migration-center.js` | `01-config.js` | backward | `agentMcpImportSources`, `atomicWriteJson`, `classifyAgentMcpCandidate`, `generateMcpConfig`, `isStorageFailure`, `kimiMcpManagedIds`, `mutateConfig`, `readConfig` |
 | `13u-migration-center.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
-| `13u-migration-center.js` | `02-session-store.js` | backward | `listSessions` |
+| `13u-migration-center.js` | `02-session-store.js` | backward | `listSessions`, `sealedFilesIn` |
 | `13u-migration-center.js` | `03-bridge-guard.js` | backward | `PROGRAM_FOLDERS`, `PrivacyRecipientHooks` |
 | `13u-migration-center.js` | `04-desktop-shell.js` | backward | `DesktopShell` |
 | `13u-migration-center.js` | `04-permission-runtime.js` | backward | `_parseTomlMcpServers`, `_tomlKeyPath`, `componentWorkRoot`, `logEvent`, `parseMcpConfigFile`, `safeUrlForDisplay`, `toolboxComponentsDir` |

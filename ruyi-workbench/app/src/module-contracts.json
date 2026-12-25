@@ -36832,6 +36832,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFilesIn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "PrivacyRecipientHooks",
           "kinds": [
