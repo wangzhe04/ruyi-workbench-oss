@@ -33,6 +33,19 @@ const RuyiMotionCard=(()=>{
     motion_plan:{nothing:true}, motion_guide:{nothing:true},
   };
   const everywhere=['idempotencyKey','expectedSources','priority'];
+  // Inside a setting: the names, and where the sentence depends on it the values. A new value is as unknown as a new name.
+  const inside={quality:words('mode attempts targetAccepted maxTotalSamples maxSeconds groundMetres maxRootStepMetres peakRotationDegrees maxContactStepMetres maxContactDriftMetres maxContactPathMetres maxPenetrationMetres maxRootAcceleration peakAngularSpeedDegrees'),
+    replaceRange:words('source startFrame endFrame blendFrames bodyPart strength'),segments:words('text seconds'),promptBatch:words('quality maxSeconds'),
+    clips:words('source startFrame endFrame sourceFps speed repeat blendFrames name')};
+  const values={device:words('auto cuda cpu'),to:words('kimodo soma-bvh g1-csv amass glb'),effort:words('draft final')};
+  const parts=words('fullbody upper-body lower-body head left-arm right-arm left-leg right-leg left-hand right-hand');
+  function unfamiliar(tool,a) {
+    if (!tool.known) return false;
+    return Object.entries(a).some(([name,value])=>!tool.known.includes(name) && !everywhere.includes(name) ||
+      Object.hasOwn(values,name) && !values[name].includes(value) ||
+      Object.hasOwn(inside,name) && [value].flat().some(row=>row && typeof row==='object' && Object.keys(row).some(key=>!inside[name].includes(key)))) ||
+      a.replaceRange?.bodyPart!==undefined && !parts.includes(a.replaceRange.bodyPart) || a.quality?.mode!==undefined && !['strict','per_candidate'].includes(a.quality.mode);
+  }
   // The kind of a thing by its preset.
   const things={car:words('compact motorbike pickup sedan sports supercar suv van'),door:['house-door'],chair:['chair','stool'],
     ladder:['ladder'],cupboard:['cupboard','drawer']};
@@ -41,6 +54,7 @@ const RuyiMotionCard=(()=>{
   const count=v=>Number.isSafeInteger(v) && v>0?v:undefined, amount=v=>Number.isFinite(v) && v>0?v:undefined;
   const seconds=frames=>count(frames) && Math.round(frames/3)/10;
   const nameOf=file=>typeof file==='string'?path.win32.basename(file).slice(0,120):'';
+  const scenic=file=>typeof file==='string' && /(?:^|[\\/])scene\.json$/i.test(file);
   const given=v=>v!==undefined && v!==null && v!==false && v!=='' && !(Array.isArray(v) && !v.length);
   const filled=facts=>Object.fromEntries(Object.entries(facts).filter(([,v])=>given(v)));
 
@@ -64,17 +78,17 @@ const RuyiMotionCard=(()=>{
     const tries=quality?count(quality.attempts)||(each?4:1):1, samples=count(a.samples), wanted=each && count(quality.targetAccepted)||samples;
     const most=quality && samples && (each && count(quality.maxTotalSamples) || tries*samples);
     return {versions:batch?1:wanted,different:batch && segments.length,seconds:Math.round(total*10)/10,parts:!batch && segments.length>1 && segments.length,
-      passing:!!quality || hard, most:tries>1 && most, preview:a.review===true,
+      passing:each?'each':(!!quality || hard) && 'all', most:tries>1 && most, preview:a.review===true,
       text:segments.map(s=>typeof s?.text==='string'?s.text:'').filter(Boolean),
-      // How much there is to compute. Only for the note that a job is far larger than usual: about 400 for a common one.
-      big:(most||wanted||1)*total*(count(a.steps)||100)>=4000};
+      // Versions × frames × steps: far more than a usual job (one version of four seconds with 100 steps is 12,000).
+      big:(most||wanted||1)*Math.max(total,a.replaceRange?1:0)*30*(count(a.steps)||100)>=150000};
   }
   async function facts(name,args,{source=async()=>null,stage='',about='',project=async()=>null}={}) {
     const tool=Object.hasOwn(tools,name)?tools[name]:null, a=object(args);
     if (!tool) return {kind:'unknown',tool:String(name||'').slice(0,80)};
-    const strange=tool.known?Object.keys(a).filter(k=>!tool.known.includes(k) && !everywhere.includes(k)):[];
+    const strange=unfamiliar(tool,a);
     const from=file=>origin(file,source), exported=['blender','unreal'].filter(k=>a[k]===true || tool.exports && a[k]===undefined).concat(a.glb===true?['glb']:[]);
-    const base=filled({adds:!strange.length && (tool.adds || tool.nothing),nothing:tool.nothing && !strange.length,strange:strange.length>0,
+    const base=filled({adds:!strange && (tool.adds || tool.nothing),nothing:tool.nothing && !strange,strange,
       exports:exported,gpu:tool.gpu && (a.device==='cpu'?'':a.device==='cuda'?'yes':'maybe'),
       steps:count(a.steps),device:typeof a.device==='string' && a.device});
     const told=async()=>{
@@ -97,12 +111,12 @@ const RuyiMotionCard=(()=>{
       if (name==='motion_compose') {
         const clips=list(a.clips).map(object), only=clips.length===1 && clips[0], origins=await Promise.all([...new Set(clips.map(c=>c.source))].slice(0,1).map(from));
         const whole=only && ['startFrame','endFrame','speed','repeat'].every(k=>only[k]===undefined);
-        const changes=['repair','lockFeet','repairScene','repairSeams','repairBiomechanics','loopMode','timeMap'].some(k=>given(a[k])) || list(a.targets).length>0;
+        const changes=Object.keys(a).some(k=>!['clips','expectedFrames','rootMotion','blender','unreal','glb',...everywhere].includes(k) && given(a[k])), each=scenic(only?.source);
         const length=seconds(a.expectedFrames) || whole && !a.loopMode && origins[0]?.seconds;
         return {kind:clips.length>1?'join':a.timeMap || only && only.speed!==undefined && !changes?'speed':stage==='repair'?'repair':whole && !changes?'export':'edit',
-          motions:clips.length>1 && clips.length,seconds:length,open:!length,from:origins[0]};
+          motions:clips.length>1 && clips.length,seconds:length,open:!length,each,from:origins[0]};
       }
-      if (name==='motion_loop') return {kind:'loop',from:await from(a.source)};
+      if (name==='motion_loop') return {kind:'loop',each:scenic(a.source),from:await from(a.source)};
       if (name==='motion_keyframe') {
         const on=a.base?object(a.base).source:a.continues?object(a.continues).source:undefined, length=seconds(a.frames);
         return {kind:a.base?'change':a.continues?'continue':'poses',poses:list(a.poses).length,seconds:length,open:!length && !a.base,draft:a.draft===true,from:on && await from(on)};

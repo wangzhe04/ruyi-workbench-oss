@@ -18,6 +18,7 @@ export function motionCard(job, { t, tCount, now = new Date(), time = value => S
   const say = (key, params) => t('permission.motion.' + key, params), many = (key, count, params) => tCount('permission.motion.' + key, count, params), quote = name => say('quote', { name });
   const listed = (prefix, names) => names.map(name => say(prefix + '.' + name)).join(say('and'));
   const when = at => { const day = new Date(at); return day.toDateString() === new Date(now).toDateString() ? say('today', { time: time(at, true) }) : time(at); };
+  const each = () => job.each ? say('eachPerson') : '';
   const from = () => {
     const f = job.from || {};
     if (f.at) return say('from.take', { when: when(f.at), take: f.who ? say('from.who', { who: f.who }) : f.take ? say('from.number', { n: f.take }) : '' });
@@ -33,8 +34,8 @@ export function motionCard(job, { t, tCount, now = new Date(), time = value => S
     make: () => made({ about, seconds: job.seconds || 0 }) + (job.parts ? say('parts', { n: job.parts }) : ''),
     several: () => say('several', { count: job.different, seconds: job.seconds || 0 }),
     redo: () => many('redo', job.versions || 1, { start: job.start || 0, end: job.end || 0, part: job.part ? say('part', { name: t((PARTS[job.part] || '') + job.part) }) : '', from: from() }),
-    edit: () => say('edit', { from: from() }) + length(), repair: () => say('repair', { from: from() }), speed: () => say('speed', { from: from() }),
-    join: () => say('join', { count: job.motions }) + length('total'), loop: () => say('loop', { from: from() }), export: () => say('export', { from: from() }),
+    edit: () => say('edit', { from: from() }) + length() + each(), repair: () => say('repair', { from: from() }) + each(), speed: () => say('speed', { from: from() }) + each(),
+    join: () => say('join', { count: job.motions }) + length('total'), loop: () => say('loop', { from: from() }) + each(), export: () => say('export', { from: from() }),
     poses: () => many('poses', job.poses || 0) + length(), change: () => many('change', job.poses || 0, { from: from() }) + length(), continue: () => say('continue', { from: from() }) + length(),
     scene: () => many('scene', job.people || 0) + length(), fit: () => many('fit', job.things || 0, { from: from(), which: listed('thing', job.which || []) }),
     perform: () => job.changes?.length ? say('perform', { from: from(), changes: listed('change', job.changes) }) : say('edit', { from: from() }),
@@ -47,8 +48,8 @@ export function motionCard(job, { t, tCount, now = new Date(), time = value => S
     set: () => say('set', { program: project(), name: job.project || '', count: job.items || 0 }), verify: () => say('verify', { name: job.project || '' }),
     state: () => say('state'), advice: () => say('advice'), stop: () => say('stop'), unknown: () => say('unknown', { name: job.tool || '' }),
   };
-  const more = [job.most ? say('again', { most: job.most }) : job.passing ? say('passing') : '', job.draft ? say('draft') : '', job.open ? say('open') : ''].join('');
-  const facts = [job.gpu === 'yes' ? say('gpu') : job.gpu ? say('gpuMaybe') : '', job.big || job.kind === 'follow' && !job.draft ? say('big') : '', job.adds && !QUIET.has(job.kind) ? say('unchanged') : ''].filter(Boolean);
+  const more = [job.most ? say(job.passing === 'all' ? 'againAll' : 'again', { most: job.most }) : job.passing ? say(job.passing === 'all' ? 'passingAll' : 'passing') : '', ['add', 'set', 'verify'].includes(job.kind) && job.program ? say('starts', { program: PROGRAMS[job.program] }) : '', job.draft ? say('draft') : '', job.open ? say('open') : ''].join('');
+  const facts = [job.big || job.kind === 'follow' && !job.draft ? say('big') : '', job.gpu === 'yes' ? say('gpu') : job.gpu ? say('gpuMaybe') : '', job.adds && !QUIET.has(job.kind) ? say('unchanged') : ''].filter(Boolean);
   return {
     title: say('title.' + KINDS[job.kind]),
     text: SENTENCES[job.kind]() + end() + more,
