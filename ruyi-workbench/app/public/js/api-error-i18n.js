@@ -66,7 +66,7 @@ const CODE_COPY = new Set([
   'permission.confirm_required', 'project.cwd_not_directory', 'projection.invalid_cursor', 'projection.snapshot_changed', 'question.no_active_turn',
   'scheduler.busy', 'scheduler.capacity_exceeded', 'scheduler.disabled', 'scheduler.not_found', 'scheduler.unavailable', 'session_search.disabled', 'session_search.source_changed',
   'session.import_cwd_not_allowed', 'session.invalid_permission_mode', 'session.metadata_internal', 'session.scratchpad_unreadable',
-  'session.turn_busy_elsewhere', 'steward.forbidden', 'tool.failed', 'upload.id_invalid', 'upload.name_invalid', 'upload.not_found',
+  'session.turn_busy_elsewhere', 'steward.forbidden', 'steward.talk_not_found', 'steward.talk_unreadable', 'tool.failed', 'upload.id_invalid', 'upload.name_invalid', 'upload.not_found',
   'voice.lexicon_bad_request', 'voice.lexicon_unreadable', 'voice.observe_bad_request', 'voice.observe_too_large',
   'work_data_journal.archive_mismatch', 'work_data_journal.downgrade_refused', 'work_data_journal.shape',
   'work_data_journal.source_changed', 'work_data_key.changed', 'work_data_key.unavailable',

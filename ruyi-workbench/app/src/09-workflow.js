@@ -238,7 +238,7 @@ async function retryFailedAgentNode(args) {
 async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, retryPlan, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent')) return WorkDataMaintenanceHooks.run('agent', () => runAgentWorkflow(...arguments));
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0 };
-  let run, nodes, runId; const permissionModeNow = helperPermissionMode(parentSession.id, config, permModeOverride);   // 后面才轮到的节点按那时的档跑
+  let run, nodes, runId; const permissionModeNow = helperPermissionMode(parentSession, config, permModeOverride);   // 后面才轮到的节点按那时的档跑
   // A persisted retry/resume must use the same shared instructions as its first attempt.
   contextText = String((existingRun ? existingRun.contextText : contextText) || '').trim();
   if (contextText.length > AGENT_INSTRUCTION_MAX) return { ok: false, error: '工作流背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', startedCount: 0 };
@@ -1671,10 +1671,10 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   if (background && interventionKind && !retryPlan && !byModel) await unmarkAgentEnvelopeDelivered(sessionId, runId);
   if (!retryRequest && pendingAgentNodeRetries.has(runId)) return retryNodeProblem('run_busy', '运行正在等待重试确认。');
   let admitted = false;
-  const liveMode = agentRoleParentMode(resolvePermissionMode({ session: parentSession, config }));
+  const liveMode = agentRoleParentMode(threadPermissionModeNow(parentSession, config));
   const retryMode = retryPlan?.scope.permissionMode || run.retryScope?.permissionMode;
   const finished = runAgentWorkflow({
-    parentSession, provider, config, onEvent, existingRun: run, retryNodeId, retryCascade, retryPlan,
+    parentSession, provider, onEvent, existingRun: run, retryNodeId, retryCascade, retryPlan,
     ...(background ? { onComplete: async r => {
       // Do not re-expose the previous failure while the replacement attempt is still running.
       // 模型自己续跑时也一样:先撤登记,旧的「被打断」通知会在下一步再送一遍,它以为没续成又续一次。
@@ -1684,7 +1684,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
     // maxNodes is unused on the existingRun path (only the fresh-run branch checks it against rawNodes.length)
     // but pass the same config-driven ceiling for consistency rather than a stray hardcoded 32.
     // 2026-10:续跑也按线程的生效档(会话级 > 全局),与首跑、恢复分级(agentRunPermissionMode)同一个解析。
-    permModeOverride: retryMode && AGENT_ROLE_MODE_RANK[retryMode] < AGENT_ROLE_MODE_RANK[liveMode] ? retryMode : liveMode,
+    ...helperLaunch(parentSession, config, retryMode && AGENT_ROLE_MODE_RANK[retryMode] < AGENT_ROLE_MODE_RANK[liveMode] ? retryMode : liveMode),
     maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0),
     onRegistered: () => { admitted = true; markRegistered(); },
   }).catch(async e => {
@@ -1940,6 +1940,11 @@ function leaseAside(hold, checkpoint, again, work) {
     return result;
   };
   return checkpoint ? checkpoint.aside(free) : free();
+}
+// 一次调用等过人、等过共用的程序之后:now 是此刻的判定,before 是等之前的。这期间收紧了就不发出去;方案已经批准的那一回合,plan 的 block 不算。
+function refuseIfTightened(now, before, planLifted, mode) {
+  if (now === 'block' && !planLifted || now === 'ask' && before === 'allow')
+    throw new Error(`等待期间权限模式变成了 '${mode}',这次调用没有发出;仍然需要就再调用一次`);
 }
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]));
@@ -3427,8 +3432,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const refundAdmission = () => { if (!registered && !refunded) { subagentTotal -= nodeCount; subagentBudgetRevision++; refunded = true; } };
     subagentTotal += nodeCount; subagentBudgetRevision++; // Admit each initial node once; retries do not create agents.
     const common = {
-      parentSession: session, provider, config, nodes: resolved.nodes, parentEngine: 'openai', parentModel: model,
-      permModeOverride: subPermMode(),   // 上面可能停下来问过人,这里再读一次
+      parentSession: session, provider, nodes: resolved.nodes, parentEngine: 'openai', parentModel: model,
+      ...helperLaunch(session, config, subPermMode()),   // 上面可能停下来问过人,这里再读一次
       // 第23波(修 bug): 回合内 orchestrate 的【节点数上限】用 agentWorkflowMaxNodes(DAG 节点上限);每回合累计预算见上面 subagentTurnCap。
       maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText: String(args.context || '').trim(),
       // 模型调用默认关闭任务池；显式 manual 复用审批/宽限窗，物化仍扣原回合预算。
@@ -4228,9 +4233,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           let shared; const hold = {}, stopped = () => Boolean(ctrl?.signal?.aborted);
           const recheckAfterWait = () => {
             if (isStewardTurn) return;   // 管家的工具不按线程的档判(上面的 gate)
-            const now = gateWithLiveMode(tier, tc.name, args);
-            if (now === 'block' && !(isProviderPlanMode && planApproved) || now === 'ask' && gateBefore === 'allow')
-              throw new Error(`等待期间权限模式变成了 '${effectivePermissionModeNow()}',这次调用没有发出;仍然需要就再调用一次`);
+            refuseIfTightened(gateWithLiveMode(tier, tc.name, args), gateBefore, isProviderPlanMode && planApproved, effectivePermissionModeNow());
           };
           const asksFor = (resources, signal = ctrl?.signal) => (client, checkpoint) => connectorQuestions(client, { session, config, owner: executionOwner, attended: !driverAuto, signal, onEvent, context: assistantText, id: tc.id, open: openWebAddress,
             meanwhile: work => leaseAside(hold, checkpoint, async () => { const token = await acquireToolResourceLease(turnGroup, resources, signal, onEvent); try { recheckAfterWait(); return token; } catch (error) { releaseResourceLease(token); throw error; } }, work) });

@@ -1507,16 +1507,20 @@ function kimiAcpPermissionInput(toolCall, context) {
 // 桌面工具它不来问,拦不到,只能说清楚。
 function followKimiTurn(reg, { config, session, onEvent, setMode }) {
   const rights = (mode, now) => ({ mode, off: [...(now.allowCommandTools === false ? ['Bash'] : []), ...accPolicyHiddenToolNames(now, sessionDesktopToolsOf(session))] });
+  const began = rights(String(config.permissionMode || 'default'), config);
+  let engine = kimiAcpMode(began.mode), seen = began.mode;   // engine:Kimi 确认过的模式,'' = 说不准
   return followCliRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
-    began: rights(String(config.permissionMode || 'default'), config),
+    began,
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
     apply: async (next, before) => {
-      if (permissionModeStricter(next.mode, before.mode)) reg.kimiAcpApprovals = [];   // 「这条线程里不再问我」放行过的,改严之后照问
-      if (kimiAcpMode(next.mode) !== kimiAcpMode(before.mode)) await setMode(next.mode);
-      reg.permissionModeTaken = next.mode;
-      const added = next.off.filter(name => !before.off.includes(name));
-      return !added.length || !['auto', 'bypass'].includes(next.mode) || added.every(name => name === 'Bash');
+      if (permissionModeStricter(next.mode, seen)) reg.kimiAcpApprovals = [];   // 「这条线程里不再问我」放行过的,改严之后照问
+      seen = next.mode;
+      const want = kimiAcpMode(next.mode);
+      if (want !== engine) { engine = ''; engine = await Promise.resolve(setMode(next.mode)).then(() => want, () => ''); }
+      const mode = engine === want, added = next.off.filter(name => !began.off.includes(name));   // 关掉的工具递不进去:会来问的模式由如意拒,Bash 也经如意跑
+      return { mode, off: !added.length || !['auto', 'bypass'].includes(mode ? next.mode : before.mode) || added.every(name => name === 'Bash') };
     },
+    onTaken: next => { reg.permissionModeTaken = next.mode; },
     onMissed: () => onEvent({ type: 'cli_rights', agentCliType: 'kimi', agentCliLabel: AGENT_CLI_TYPES.kimi.label, state: 'kept' }),
   });
 }
@@ -1540,6 +1544,7 @@ async function ensureKimiAcpOperationPermission(context, kind, input) {
     context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), kind === 'terminal' ? 'exec' : 'edit', undefined, { alwaysAsk, owner: context.reg?.executionOwner }   // 128f-⑪
   );
   if (!decision || decision.behavior !== 'allow') throw kimiAcpRequestError(-32000, 'Operation denied by user');
+  if (blockedSinceAsked(mode, String(context.config.permissionMode || 'default'), kind === 'terminal' ? 'exec' : 'edit', kind === 'terminal' ? 'Bash' : 'Write', visibleInput)) throw kimiAcpRequestError(-32000, 'The user set this thread to plan mode while the question was open; nothing was run');
   if (decision.scope === 'session') {
     if (!Array.isArray(context.reg.kimiAcpApprovals)) context.reg.kimiAcpApprovals = [];
     context.reg.kimiAcpApprovals.push({
@@ -1689,6 +1694,20 @@ async function refuseKimiPermission(params, context) {
   kimiRefusal(title, reason, context, String(toolCall.toolCallId || ''));
   const reject = (params.options || []).find(option => String(option?.kind || '').startsWith('reject') || option?.optionId === 'reject');
   return { outcome: reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' } };
+}
+// 问之前看一眼,人点了「允许」之后再看一眼:停着的时候开关可能关了,线程可能改成了只看不动。
+async function answerKimiPermission(params, context) {
+  const modeNow = () => String(context.config && context.config.permissionMode || 'default'), asked = modeNow();
+  const refused = await refuseKimiPermission(params, context);
+  if (refused) return refused;
+  const answer = await handleKimiAcpPermissionRequest(params, context), options = params.options || [];
+  const chosen = options.find(option => option && option.optionId === answer.outcome.optionId);
+  if (kimiAcpQuestionKind(params) !== 'permission' || !String(chosen?.kind || '').startsWith('allow')) return answer;
+  const toolCall = kimiAcpPermissionToolCall(params, context), off = await refuseKimiPermission(params, context);
+  if (!off && !blockedSinceAsked(asked, modeNow(), kimiAcpToolTier(toolCall), String(toolCall.title || ''), kimiAcpPermissionInput(toolCall, context))) return answer;
+  context.reg.kimiAcpApprovals = (context.reg.kimiAcpApprovals || []).filter(row => row.toolCallId !== String(toolCall.toolCallId || ''));   // 没放行,就不留着以后用
+  const reject = options.find(option => String(option?.kind || '').startsWith('reject'));
+  return off || { outcome: reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' } };
 }
 async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   kimiAcpAssertSession(params, context);
@@ -2686,7 +2705,7 @@ async function runKimiAcpTurnPrepared(context) {
         }
         const scoped = reverseRequestContext(requestMeta);
         try {
-          if (method === 'session/request_permission') return await refuseKimiPermission(params, scoped.context) || await handleKimiAcpPermissionRequest(params, scoped.context);
+          if (method === 'session/request_permission') return await answerKimiPermission(params, scoped.context);
           if (method === 'fs/read_text_file' || method === 'fs/write_text_file') return await handleKimiAcpFsRequest(method, params, scoped.context);
           if (method.startsWith('terminal/')) return await handleKimiAcpTerminalRequest(method, params, scoped.context, requestMeta);
           if (method === 'elicitation/create') return await handleKimiAcpElicitation(params, scoped.context, requestMeta);

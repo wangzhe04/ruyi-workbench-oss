@@ -713,7 +713,7 @@ async function handleApi(req, res, pathname) {
     if (!speech && (modelsMissing || (probe.ok && model))) {
       const listed = modelsMissing ? { models: [], modelsUnavailable: true } : { models: probe.models };
       const reach = await probeProviderCompletion(sp, model, 15000);
-      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle }));
+      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', answered: reach.answered === true, model, apiStyle }));
       // 清单拿到了、只是模型 15 秒内没答完:多半是本机模型还在装载。地址与密钥没有问题,不报失败,界面补一句。
       if (!modelsMissing && reach.error === 'timeout') return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle, modelSlow: true }));
       // 404 / 405:这个地址多半说的是另一种协议。另外两种各试一次,有应答的就点名。

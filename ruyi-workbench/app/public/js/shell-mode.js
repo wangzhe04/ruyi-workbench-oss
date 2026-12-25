@@ -232,10 +232,10 @@ export function createShellModeController({
         // 那个控件），而落焦现在收在 applyShellMode 的写回调里 —— 次序反了的话，不走动画的那一路
         // （reduced-motion／不支持 VT）会被关弹窗把刚落好的焦点抢走。
         // 锚点表在这里整张换掉：设置里切过来，工作台那一侧该落在输入框（人刚说完「我要用经典」）。
-        closeSettings();
-        return applyShellMode(event.target.value, {
-          focusAnchors: { steward: 'stewardShell', classic: 'promptInput' },
-        });
+        const wanted = event.target.value, go = () => applyShellMode(wanted, { focusAnchors: { steward: 'stewardShell', classic: 'promptInput' } });
+        // 设置里还有没保存的字：先问，窗口真的关上了才切（js/settings-unsaved.js）。
+        if (closeSettings(go) === false) { syncModeControl(currentShellMode()); return false; }
+        return go();
       };
     }
     // 首屏：预绘脚本已经写下属性，这里按本机偏好再过一次准入。config 还没到时 canEnterSteward()

@@ -190,6 +190,8 @@ const PAYLOAD_FILES = [
   'app/public/js/shell-mode.js',
   'app/public/js/early.js', // 3.3: index.html loads it in <head>; without it clicks before the page listens are lost
   'app/public/js/page-start.js', // 3.3: app.js imports it
+  'app/public/js/esc-stop.js', // 3.3: app.js imports it
+  'app/public/js/settings-unsaved.js', // 3.3: navigation-controls.js imports it
   // 121-K4:应用外框的框架件(顶栏视角分段钮/齿轮菜单、左栏密度与 Ctrl+K、右栏抽屉开合)。
   // 缺文件同 shell-mode.js:app.js 的 import 整条挂掉,两个视角都起不来。
   'app/public/js/app-frame.js',
@@ -218,6 +220,7 @@ const PAYLOAD_FILES = [
   'app/public/js/steward-conversation.js',
   'app/public/js/steward-delivery.js',
   'app/public/js/steward-decisions.js',
+  'app/public/js/steward-old-talks.js',   // the earlier talks with the steward, to read
   'app/public/js/steward-composer.js',
   // 117d:线程抽屉与三处复用的快切 chip(steward-shell.js 静态 import 它们,缺任一都会整条挂掉)。
   'app/public/js/steward-drawer.js',

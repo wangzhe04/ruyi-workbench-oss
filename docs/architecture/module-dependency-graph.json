@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 170,
-    "providedSymbols": 5776,
-    "requiredSymbols": 5478,
-    "edges": 1142,
+    "providedSymbols": 5791,
+    "requiredSymbols": 5488,
+    "edges": 1143,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -1782,6 +1782,7 @@
         "consentEndForAll",
         "consentSettingsMode",
         "endThreadConsent",
+        "helperLaunch",
         "helperPermissionMode",
         "liveSessionPermissionMode",
         "normalizeSessionDesktopTools",
@@ -1800,7 +1801,8 @@
         "settingsPermissionMode",
         "stewardWatchOf",
         "threadConsentEnds",
-        "threadConsentMark"
+        "threadConsentMark",
+        "threadPermissionModeNow"
       ],
       "requires": [
         {
@@ -8107,6 +8109,7 @@
         "agentAutoCompactBackingOff",
         "agentAutoCompactFailures",
         "agentAutoCompactTrigger",
+        "answerKimiPermission",
         "appendKimiAcpTerminalOutput",
         "applyKimiStatusToSession",
         "awaitKimiAcpWithSignal",
@@ -8863,6 +8866,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "accPolicyHiddenToolNames",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "blockedSinceAsked",
           "kinds": [
             "call"
           ]
@@ -12291,6 +12301,7 @@
         "agentRunWriteChains",
         "agentWorktreePathOwned",
         "applyAgentWorktree",
+        "blockedSinceAsked",
         "bridgedCallTierFloor",
         "bridgedShadowNative",
         "bridgedToolAliases",
@@ -15250,6 +15261,7 @@
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
         "providerTurnIncompleteReason",
+        "refuseIfTightened",
         "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
         "resumeAgentRunByModel",
@@ -15784,6 +15796,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "helperLaunch",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "helperPermissionMode",
           "kinds": [
             "call"
@@ -15806,6 +15825,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadPermissionModeNow",
           "kinds": [
             "call"
           ]
@@ -34515,6 +34541,8 @@
         "STEWARD_COMMITMENT_I18N",
         "STEWARD_COMMITMENT_TEXT",
         "STEWARD_RELAY_SETTLE_WAIT_MS",
+        "STEWARD_TALK_ID",
+        "STEWARD_TALK_LIMITS",
         "STEWARD_VISIT_DIGEST_PAGES",
         "kimiChoiceByWords",
         "runStewardTurn",
@@ -34551,6 +34579,11 @@
         "stewardRunActOnce",
         "stewardRunClaimedTurn",
         "stewardScheduleInboxDrain",
+        "stewardTalkOpen",
+        "stewardTalkRead",
+        "stewardTalkRow",
+        "stewardTalkShown",
+        "stewardTalksList",
         "stewardTrimVisits",
         "stewardUnusedVisitFile",
         "stewardUserWaiters",
@@ -34728,6 +34761,13 @@
           "symbol": "normalizeSessionEngineRoute",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -35302,6 +35342,13 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
@@ -35621,6 +35668,20 @@
         {
           "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardRunAct",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardTalkOpen",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardTalksList",
           "kinds": [
             "call"
           ]
@@ -38280,9 +38341,12 @@
       "provides": [
         "cliAgentLaunchService",
         "cliAgentResultService",
+        "cliAllowTooLate",
         "cliMissionService",
         "cliPermissionService",
         "cliQuestionService",
+        "cliSwitchedOff",
+        "cliThreadMode",
         "cliTodoService"
       ],
       "requires": [
@@ -38498,6 +38562,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "helperLaunch",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "liveSessionPermissionMode",
           "kinds": [
             "call"
@@ -38520,6 +38591,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "threadConsentMark",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadPermissionModeNow",
           "kinds": [
             "call"
           ]
@@ -38662,6 +38740,13 @@
           "symbol": "AGENT_RUN_TERMINAL",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "blockedSinceAsked",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -48553,6 +48638,7 @@
       "symbols": [
         "DESKTOP_MCP_SERVER_ID",
         "accPolicyHiddenToolNames",
+        "blockedSinceAsked",
         "requestNativePermission",
         "toolDisabledByPolicy",
         "toolDisabledResult"
@@ -50341,10 +50427,12 @@
       "symbols": [
         "configAtCall",
         "configWithModeNow",
+        "helperLaunch",
         "helperPermissionMode",
         "permissionModeBasisOf",
         "permissionModeNow",
-        "sessionDesktopToolsOf"
+        "sessionDesktopToolsOf",
+        "threadPermissionModeNow"
       ],
       "direction": "backward"
     },
@@ -53400,10 +53488,12 @@
       "to": "02d-session-overrides.js",
       "symbols": [
         "applySessionDesktopToolsOverride",
+        "helperLaunch",
         "liveSessionPermissionMode",
         "permissionModeStricter",
         "sessionDesktopToolsOf",
-        "threadConsentMark"
+        "threadConsentMark",
+        "threadPermissionModeNow"
       ],
       "direction": "backward"
     },
@@ -53468,6 +53558,7 @@
         "CLAUDE_COMMAND_TOOLS",
         "DESKTOP_MCP_SERVER_ID",
         "activeAgentRuns",
+        "blockedSinceAsked",
         "getAgentRoleLibrary",
         "nativeToolGate",
         "nativeToolTier",
@@ -55697,6 +55788,7 @@
       "to": "00-boot.js",
       "symbols": [
         "SessionExecutionHooks",
+        "URL",
         "apiFailure",
         "json",
         "nowIso"
@@ -55844,6 +55936,8 @@
         "stewardRelayDeliver",
         "stewardResetConversation",
         "stewardRunAct",
+        "stewardTalkOpen",
+        "stewardTalksList",
         "stewardVisit"
       ],
       "direction": "backward"
@@ -57617,6 +57711,14 @@
       "to": "02e-session-engine-route.js",
       "symbols": [
         "normalizeSessionEngineRoute"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13q-steward-runner-turn.js",
+      "to": "03a-privacy-gateway.js",
+      "symbols": [
+        "PrivacyGateway"
       ],
       "direction": "backward"
     },

@@ -55,11 +55,19 @@ function permissionModeNow(sessionId, config, basis = config && config.permissio
   if (!now || !was || now === was || (config.permissionModeFromRequest === true && !permissionModeStricter(now, given))) return given;
   return now;
 }
+// 派助手的那一刻:这一批按 mode 干活,并记下此刻线程的档。之后「线程的档变没变」从这里算起,不从回合开头算 ——
+// 回合开头每步都问、中途放宽、派了助手、再改回每步都问,和开头比是「没变」,和派它时比是改严了。mode 要和这一句在同一步里算出来。
+// 线程自己的档从会话上读:上一次打开程序时设下的只在文件里,覆盖表里没有。
+function helperLaunch(session, config, mode) {
+  return { config: { ...config, permissionModeBasis: permissionModeBasisOf(applySessionPermissionModeOverride(session).permissionMode) }, permModeOverride: mode };
+}
+// 不在回合里起的(面板、续跑、重试):线程此刻的档。session 与 config 可能是几步之前读的。
+const threadPermissionModeNow = (session, config) => resolvePermissionMode({ session: applySessionPermissionModeOverride(session), config: settingsPermissionMode() || config });
 // 助手按派它时定下的档 given 干活;线程的档在那之后改严了,助手跟着严,改宽了不跟(given 是上限)。返回读「此刻」的函数。
-// 方案批准过的那一回合,线程还停在 plan,given 本来就比它宽:线程的档没有变过,照 given。
+// given 可以比那一刻的线程宽(方案批准过、这一单自己带了档):线程的档没有变过,照 given。
 // follows:能当场问人的交办节点、没有另外给过档的助手,线程改宽了也跟(请求级的上限仍然算数)。
-function helperPermissionMode(sessionId, config, given, follows = false) {
-  const basis = config.permissionModeBasis || permissionModeBasisOf(liveSessionPermissionMode(sessionId)), at = String(given || config.permissionMode || 'default');
+function helperPermissionMode(session, config, given, follows = false) {
+  const sessionId = session && session.id, basis = config.permissionModeBasis || permissionModeBasisOf(session && applySessionPermissionModeOverride(session).permissionMode), at = String(given || config.permissionMode || 'default');
   const limit = { permissionMode: at, permissionModeFromRequest: !follows || config.permissionModeFromRequest === true };
   const now = () => { const mode = permissionModeNow(sessionId, limit, basis); return mode === at ? given : mode; };
   return Object.assign(now, { tightened: () => permissionModeStricter(permissionModeNow(sessionId, limit, basis), at) });
@@ -105,9 +113,10 @@ function endThreadConsent(sessionId = '') {
 }
 let consentSettingsMode = '';
 LiveRightsHooks.settingsWritten = payload => {
-  const mode = permissionModeFrom(payload), before = consentSettingsMode || mode;
+  // 和两处比:上一次写下的,和写之前手上那一份(打开程序后的第一次改动只有它;手改过 config.json 的两份会不一样)。
+  const mode = permissionModeFrom(payload), before = [consentSettingsMode, permissionModeFrom(payload.permissionModeBefore)];
   consentSettingsMode = mode;
-  if (mode && permissionModeStricter(mode, before)) endThreadConsent();
+  if (mode && before.some(was => was && permissionModeStricter(mode, was))) endThreadConsent();
 };
 
 // 「帮我盯着 / 别盯了」(stewardWatch)的此刻值。线程停下来等人时回合还活着,会话头要等收尾才落盘 —— 而用户多半正是在

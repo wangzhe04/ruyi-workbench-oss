@@ -2,7 +2,7 @@
   "_comment": "超过 300 行的函数，只减不增。说明见 function-size.js。",
   "functions": {
     "public/js/provider-settings.js#createProviderSettingsDomain": 2341,
-    "src/09-workflow.js#runOpenAiTurn": 2132,
+    "src/09-workflow.js#runOpenAiTurn": 2131,
     "public/js/steward-conversation.js#createStewardConversation": 1763,
     "public/js/session-experience.js#createSessionExperienceDomain": 1739,
     "public/js/chat-stream-runtime.js#createChatStreamRuntime": 1515,
@@ -22,7 +22,7 @@
     "src/04kb-motion-module.js#RuyiMotionModule": 737,
     "src/08-agent-runs.js#runSubAgentCoreBody": 725,
     "src/01-config.js#normalizeConfig": 714,
-    "public/js/onboarding-wizard.js#openOnboardingWizard": 713,
+    "public/js/onboarding-wizard.js#openOnboardingWizard": 712,
     "src/05-claude-engine.js#runClaudeTurn": 712,
     "public/js/chat-static-renderer.js#createChatStaticRenderer": 673,
     "public/js/motion-stage.js#mountStage": 643,

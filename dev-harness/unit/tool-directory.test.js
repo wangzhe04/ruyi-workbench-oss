@@ -254,6 +254,13 @@ test('a changed state note stays where it was sent and the new one follows, so t
   assert.ok(!send('rules', mode('b')).join().includes('skill-index'), 'what must not be sent any more leaves the old messages');
 });
 
+// The settings are put on the disk behind the back of the program. A turn remembers its engine there without waiting for it: when the
+// turn was quicker than that, the late write brought back the settings of the turn before, with the address of a provider that is gone.
+async function settings(config) {
+  const file = path.join(process.env.RUYI_HOME, 'config.json');
+  if (fs.existsSync(file)) await srv.mutateConfig(() => ({ abort: 'only waits for its turn' }));
+  fs.mkdirSync(process.env.RUYI_HOME, { recursive: true }); fs.writeFileSync(file, JSON.stringify(config));
+}
 const historyCalls = req => req.messages.flatMap(m => m.tool_calls || []).map(c => c.function);
 async function turn(script, options = {}) {
   const fake = await startFakeProvider({ rawToolCalls: true, handler(req) {
@@ -264,8 +271,7 @@ async function turn(script, options = {}) {
   const config = { defaultWorkspace: ws, workspaces: [{ path: ws, read: true, write: true, execute: true }], permissionMode: 'bypass',
     toolLoadingMode: 'auto', includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, enableMcpDropIn: false,
     desktopMcp: { enabled: false, autodetect: false }, toolbox: { autoDiscover: false }, providers: [provider], activeProvider: 'fake', ...options.config };
-  fs.mkdirSync(process.env.RUYI_HOME, { recursive: true });
-  fs.writeFileSync(path.join(process.env.RUYI_HOME, 'config.json'), JSON.stringify(config));
+  await settings(config);
   try {
     const session = await srv.createSession({ title: 't', cwd: ws });
     const events = [];
@@ -319,14 +325,14 @@ test('no tool schema offers or asks for absolute paths where relative ones work'
 test('storing the interface language between two messages leaves everything that was sent as it was', async () => {
   const fake = await startFakeProvider({ handler: () => textFrames('done') });
   const provider = { id: 'fake', baseUrl: fake.url, model: 'fake-model', contextWindow: 1000000 };
-  const store = locale => { fs.mkdirSync(process.env.RUYI_HOME, { recursive: true }); fs.writeFileSync(path.join(process.env.RUYI_HOME, 'config.json'), JSON.stringify({ defaultWorkspace: ws,
+  const store = locale => settings({ defaultWorkspace: ws,
     workspaces: [{ path: ws, read: true, write: true, execute: true }], permissionMode: 'bypass', includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, enableMcpDropIn: false,
-    desktopMcp: { enabled: false, autodetect: false }, toolbox: { autoDiscover: false }, providers: [provider], activeProvider: 'fake', locale })); };
+    desktopMcp: { enabled: false, autodetect: false }, toolbox: { autoDiscover: false }, providers: [provider], activeProvider: 'fake', locale });
   try {
-    store('auto');
+    await store('auto');
     const session = await srv.createSession({ title: 't', cwd: ws });
     const say = message => srv.runSessionTurn({ sessionId: session.id, message, cwd: ws, source: 'http', onEvent() {} });
-    await say('hello'); store('zh-CN'); await say('again');
+    await say('hello'); await store('zh-CN'); await say('again');
     const [first, second] = fake.requests.filter(r => r.stream).map(r => r.messages);
     assert.match(first[1].content, /the interface language when it is known/);
     assert.deepEqual(second.slice(0, first.length), first);
