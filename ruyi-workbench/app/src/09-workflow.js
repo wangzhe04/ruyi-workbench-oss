@@ -1937,6 +1937,9 @@ async function endUnprepared({ session, reg, executionOwner, onEvent, provider, 
   await drainSteerQueue(reg, session, onEvent, false).catch(() => {});
   if (stopped && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
   const why = redact(stripUrlUserinfo(providerThrownErrorText(error)));
+  // The card sends the person to the log, and nothing else says which step it was.
+  if (!stopped) logEvent({ kind: 'turn_unprepared', sessionId: session.id, turnSeq: session.turnSeq, traceId: turn.traceId, provider: provider.id, code: String(error?.code || error?.name || '').slice(0, 120), error: why.slice(0, 1000),
+    at: redact(String(error?.stack || '').split('\n').filter(line => /^\s+at /.test(line)).slice(0, 6).map(line => line.trim()).join(' | ')).slice(0, 1500) });
   await SessionExecutionHooks.endTurn({
     ...turn, session, executionOwner, onEvent, writer: 'openai-turn-unprepared', who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
     text: '', toolCalls: [], ownHistory: true, nothingSent: true, ok: false, stopped, ...(stopped ? {} : { errorClass: 'launch_error', failure: refusalOf(error),

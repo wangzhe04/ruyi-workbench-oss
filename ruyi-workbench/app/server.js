@@ -70544,6 +70544,20 @@ function buildMissionPromptSection(mission, engine, config) {
 // HTTP 响应流】上自动续跑,直到:①全部里程碑 done(mission_complete);②预算耗尽(archive-pause,非报错);
 // ③停滞(digest K 轮不变 → 降 supervised + mission_stuck 卡片)。红线:驱动器不放宽任何权限(exec 弹窗照旧等人/
 // 超时,权限门在各引擎内部,驱动器够不着也不试图绕);自动回合全额记账(runOpenAiTurn 内 appendUsageLedger 照常)。
+// The run broke off with an error or a stop that passed by the driver, or before it had begun: nobody drives this task any more, and
+// with `until-done` left in its ledger the thread would show as running for good. Only the head is written. The conversation in the
+// hands of the broken turn may hold half of a turn, which 13br keepWords puts in order from the disk.
+async function pauseMissionAfterBreak({ session, config, emit, stopped }) {
+  const m = session.mission;
+  if (m?.autoMode !== 'until-done' || sessionObjectIsStale(session)) return;
+  m.autoMode = 'supervised'; m.updatedAt = nowIso();
+  await disarmMissionInHead(session.id);
+  logEvent({ kind: 'mission_driver_stopped', sessionId: session.id, reason: stopped ? 'not_alive' : 'broke_off' });
+  emit({ type: 'mission', mission: m, ...(stopped ? {} : { state: 'stuck', reason: missionPausedByPreparation(config) }) });
+}
+const missionPausedByPreparation = config => getPromptPack(config?.locale) === PROMPT_EN
+  ? 'Automatic progress paused: the last turn did not start. The reason stands in the thread. Resume when it is dealt with.'
+  : '自动推进已暂停：上一轮没有开始，原因写在对话里。处理好之后再继续。';
 async function runMissionDriver({ session, config, provider, emit, runTurn, getLastTokens, getLastResult, isAlive, ownsSession }) {
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   const allDone = () => (session.mission.milestones.length > 0 && session.mission.milestones.every(m => m.status === 'done'));
@@ -70554,9 +70568,11 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
     const alive = isAlive();
     const result = getLastResult?.();
     // 配置/鉴权失败无法通过原样重发推进。与主动停止共用归属和撤回检查，保留已有进度和预算。
+    // 准备时就出错的一轮(09 endUnprepared)也一样:再发几遍只会用用户的名义多出几轮同样的错。
     // 回答没存进对话的那一回合(10b)也停:页面刚说了它没存上,不能自己又往下做。
     const unsaved = result?.errorClass === 'may_have_executed:answer_not_saved';
-    const blocked = alive && result?.ok === false && (unsaved || result.errorClass === 'provider_misconfigured' && !allDone());
+    const unprepared = /^launch_error\b/.test(result?.errorClass || '');
+    const blocked = alive && result?.ok === false && (unsaved || (unprepared || result.errorClass === 'provider_misconfigured') && !allDone());
     if (!alive || blocked) {
       // hunt2-steward ⑤:收手时把 autoMode 从 until-done 降成 supervised(与预算耗尽/停滞两条出口同一个落点)。
       // 修前原样返回,账本上还写着 until-done,而再也没有驱动器在跑 —— 线程五态按 autoMode 判「在跑」,
@@ -70571,7 +70587,7 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
         await saveSession(session).catch(() => disarmMissionInHead(session.id));
         logEvent({ kind: 'mission_driver_stopped', sessionId: session.id, reason: blocked ? result.errorClass : 'not_alive' });
         if (blocked) {
-          const reason = unsaved ? (getPromptPack(config?.locale) === PROMPT_EN
+          const reason = unprepared ? missionPausedByPreparation(config) : unsaved ? (getPromptPack(config?.locale) === PROMPT_EN
             ? 'Automatic progress paused: the last answer could not be saved. Check what was done, then resume.'
             : '自动推进已暂停：上一个回答没能存进对话。请先核对做到了哪里，再继续。') : getPromptPack(config?.locale) === PROMPT_EN
             ? 'Automatic progress paused. Check the provider URL, model and API key in Settings, then resume.'
@@ -83593,6 +83609,9 @@ async function endUnprepared({ session, reg, executionOwner, onEvent, provider, 
   await drainSteerQueue(reg, session, onEvent, false).catch(() => {});
   if (stopped && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
   const why = redact(stripUrlUserinfo(providerThrownErrorText(error)));
+  // The card sends the person to the log, and nothing else says which step it was.
+  if (!stopped) logEvent({ kind: 'turn_unprepared', sessionId: session.id, turnSeq: session.turnSeq, traceId: turn.traceId, provider: provider.id, code: String(error?.code || error?.name || '').slice(0, 120), error: why.slice(0, 1000),
+    at: redact(String(error?.stack || '').split('\n').filter(line => /^\s+at /.test(line)).slice(0, 6).map(line => line.trim()).join(' | ')).slice(0, 1500) });
   await SessionExecutionHooks.endTurn({
     ...turn, session, executionOwner, onEvent, writer: 'openai-turn-unprepared', who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
     text: '', toolCalls: [], ownHistory: true, nothingSent: true, ok: false, stopped, ...(stopped ? {} : { errorClass: 'launch_error', failure: refusalOf(error),
@@ -92203,9 +92222,9 @@ async function runSessionTurn(input) {
       emit({ type: 'process', state: 'stopped' });
       if (!lastResult) emit({ type: 'result', ok: false, aborted: true, sessionId: session.id });
     } else {
-      turnError = err.message || String(err);
-      emit({ type: 'error', error: turnError });
+      emit({ type: 'error', error: turnError = err.message || String(err) });
     }
+    if (turnSettlers.get(session.id) === settleEntry) await pauseMissionAfterBreak({ session, config, emit, stopped: turnStopped || settleEntry.cancelRequested });
   } finally {
     onFlush();  // D1:回合收尾 flush 残留 delta,防最后一批丢(HTTP 壳的合批缓冲;进程内调用方通常是空实现)
     // Admission/provider failures can leave this owner at the previous turnSeq.
@@ -92655,7 +92674,8 @@ const TurnEnd = (() => {
   // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
   // (failureSaysAll: the failure instead). unheard: the text is what the program printed and not an answer it streamed. reasonInText: error stands in text already. ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
   // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
-  // nothingSent: the model was never asked (09 endUnprepared), so a repetition does nothing twice.
+  // nothingSent: the model was never asked (09 endUnprepared), so a repetition does nothing twice. If it could not be saved, the class says that
+  // too: the words added meanwhile are gone from the queue and stand only on the screen.
   // ownTodos, ownHistory (provider history kept here), heard (words of an earlier turn that the model has read now, 05b unheardWords), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   async function finish(turn) {
@@ -92699,7 +92719,8 @@ const TurnEnd = (() => {
     const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner, takeFromHead: head => takeChoices(session, head, turn.ownTodos) }).catch(failure => { unsaved = failure; return true; })), overtaken = superseded ? { superseded } : {};
     // The answer could not be written down. What the turn did has happened all the same: the class says so, and so neither the
     // scheduler nor the steward does it again by itself (06j schedulerMayHaveExecuted).
-    if (unsaved && !turn.nothingSent) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着,也可能是磁盘满了` };
+    if (unsaved && turn.nothingSent) end = { ok: false, errorClass: 'launch_error:not_saved', error };
+    else if (unsaved) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着,也可能是磁盘满了` };
     const kept = !superseded && !unsaved;
     if (kept) works.told(summary.works);
     if (kept) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });

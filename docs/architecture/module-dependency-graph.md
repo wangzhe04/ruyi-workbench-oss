@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 196 | 5841 | 5612 | 1257 | 74 | 0 | 1 |
+| 196 | 5843 | 5613 | 1257 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -121,7 +121,7 @@
 | 103 | `06i-steward-core.js` | engine | 241 | 2 | 2 |
 | 104 | `06d-memory-domain.js` | engine | 236 | 63 | 14 |
 | 105 | `06hc-memory-semantic.js` | unclassified | 6 | 29 | 7 |
-| 106 | `06e-mission-domain.js` | engine | 3 | 15 | 5 |
+| 106 | `06e-mission-domain.js` | engine | 5 | 15 | 5 |
 | 107 | `06f-autonomy-grants.js` | engine | 25 | 12 | 5 |
 | 108 | `06g-resource-leases.js` | engine | 64 | 15 | 5 |
 | 109 | `06ga-shared-resources.js` | unclassified | 0 | 16 | 3 |
@@ -136,7 +136,7 @@
 | 118 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
 | 119 | `09-workflow.js` | orchestration | 49 | 371 | 34 |
 | 120 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
-| 121 | `10-context-governance.js` | orchestration | 290 | 155 | 29 |
+| 121 | `10-context-governance.js` | orchestration | 290 | 156 | 29 |
 | 122 | `10b-turn-end.js` | orchestration | 1 | 41 | 7 |
 | 123 | `11-native-tools.js` | tools | 327 | 70 | 13 |
 | 124 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
@@ -718,7 +718,7 @@
 | `10-context-governance.js` | `04jh-hyperlink-threads.js` | backward | `HyperLinkThreads` |
 | `10-context-governance.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `agentCliAdapter`, `runClaudeTurn` |
 | `10-context-governance.js` | `06-provider-engine.js` | backward | `ProviderCallPolicyHooks`, `buildProviderSystemPrompt`, `buildStableSystemPrompt`, `settleThreadBrief` |
-| `10-context-governance.js` | `06e-mission-domain.js` | backward | `runMissionDriver` |
+| `10-context-governance.js` | `06e-mission-domain.js` | backward | `pauseMissionAfterBreak`, `runMissionDriver` |
 | `10-context-governance.js` | `06f-autonomy-grants.js` | backward | `activeDriverRuns`, `bindDriverRun`, `revokeGrantsForRun` |
 | `10-context-governance.js` | `06h-retrieval-index.js` | backward | `retrievalTerms` |
 | `10-context-governance.js` | `06h9-semantic-policy.js` | backward | `SemanticOriginalWindows` |

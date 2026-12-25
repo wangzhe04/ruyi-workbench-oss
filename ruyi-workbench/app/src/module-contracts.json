@@ -11272,6 +11272,8 @@
       "provides": [
         "MISSION_DIGEST_CAP",
         "buildMissionPromptSection",
+        "missionPausedByPreparation",
+        "pauseMissionAfterBreak",
         "runMissionDriver"
       ],
       "requires": [
@@ -19267,6 +19269,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "settleThreadBrief",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06e-mission-domain.js",
+          "symbol": "pauseMissionAfterBreak",
           "kinds": [
             "call"
           ]

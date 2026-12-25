@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5841,
-    "requiredSymbols": 5612,
+    "providedSymbols": 5843,
+    "requiredSymbols": 5613,
     "edges": 1257,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -11496,6 +11496,8 @@
       "provides": [
         "MISSION_DIGEST_CAP",
         "buildMissionPromptSection",
+        "missionPausedByPreparation",
+        "pauseMissionAfterBreak",
         "runMissionDriver"
       ],
       "requires": [
@@ -19521,6 +19523,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "settleThreadBrief",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06e-mission-domain.js",
+          "symbol": "pauseMissionAfterBreak",
           "kinds": [
             "call"
           ]
@@ -52714,6 +52723,7 @@
       "from": "10-context-governance.js",
       "to": "06e-mission-domain.js",
       "symbols": [
+        "pauseMissionAfterBreak",
         "runMissionDriver"
       ],
       "direction": "backward"
