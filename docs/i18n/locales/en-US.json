@@ -7958,7 +7958,7 @@
   ,"error.api.memoryFolderNotOpen": "No conversation works in this folder."
   ,"provider.connection.asks": "Will actually request: "
   ,"provider.connection.exact": "Use this address as it is"
-  ,"provider.connection.exactHint": "When ticked, conversations go to exactly this address and no path such as /v1/chat/completions is added. The list of models, speech and pictures do not use it."
+  ,"provider.connection.exactHint": "When ticked, conversations go to exactly this address, and Ruyi adds no path of its own (/v1/…) to it. The list of models, speech and pictures do not use it."
   ,"provider.connection.change": "Change"
   ,"provider.connection.close": "Close"
   ,"provider.connection.none": "None"
