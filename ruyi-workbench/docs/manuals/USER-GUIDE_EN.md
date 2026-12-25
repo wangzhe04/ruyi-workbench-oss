@@ -211,7 +211,7 @@ top bar and the left rail are shared by both views, while the middle and the rig
 - **The power button, "Stop the steward"**: halts the steward's own polling and in-flight turns (threads already
   running carry on); once stopped, the same button reads "Wake the steward".
 - **The gear**: Settings, Help (user manual, administrator manual, reopen the setup guide, view logs, open data folder), keyboard
-  shortcuts, dark / light theme, interface (simple / pro), the capability matrix, and, below a line, "Thread actions" and the
+  shortcuts, dark / light theme, interface (simple / expert), the capability matrix, and, below a line, "Thread actions" and the
   destructive "Clean up history".
 
 ### Left rail: the thread list (shared)

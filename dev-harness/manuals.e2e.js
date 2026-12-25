@@ -125,6 +125,15 @@ const RESIDUE = ['TODO', '待补'];                             // editorial res
     ok(!/都保持\s*7\s*个页签|seven tabs in both/i.test(doc(name)), '(e) ' + name + ' does not promise seven tabs in both modes');
   }
 
+  // ============ (f) the two interface modes carry the names of the page ============
+  const modeName = key => en[key].split(':').pop().trim().toLowerCase();
+  const modes = modeName('navigation.uiMode.simple') + ' / ' + modeName('navigation.uiMode.expert');
+  ok(doc('USER-GUIDE_EN.md').includes('interface (' + modes + ')'), '(f) USER-GUIDE_EN names the two modes of the gear menu: ' + modes);
+  for (const name of ['USER-GUIDE_EN.md', 'ADMIN-GUIDE_EN.md', 'README_EN.md']) {
+    // lower case only: "SWE-bench Pro" is a product name
+    ok(!/(?<![\w-])pro(?![\w-])|[Ss]imple (?:or|\/) Pro\b|\bPro mode\b/.test(doc(name)), '(f) ' + name + ' does not call Expert mode "pro"');
+  }
+
   // Verdict line (harness convention): exact "MANUALS E2E: ALL PASS".
   console.log('\nMANUALS E2E: ' + (fail ? 'FAIL (' + fail + ')' : 'ALL PASS'));
   process.exit(fail ? 1 : 0);
