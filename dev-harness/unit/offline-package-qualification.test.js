@@ -26,7 +26,7 @@ test('manual arguments require explicit absolute artifacts and pin, refuse dupli
 test('the picture test of the full package runs on plain data, and only when it is asked for', () => {
   const plain = argv => packageScenarios(parseArgs(argv)).find(row => row.mode === 'plain');
   assert.equal(plain([...args(), '--full-media']).pictureTest, true, 'a full package must send a protected picture from plain data');
-  assert.equal(plain(args()).pictureTest, false);
+  assert.equal(plain(args()).pictureTest, false); assert.deepEqual(packageScenarios(parseArgs(args())).map(row => row.mode), ['plain', 'stopped'], 'and the package must show the page for encrypted data');
 });
 test('Windows archive paths refuse traversal, ADS, drive/UNC, empty components, device names and normalization ambiguity', () => {
   for (const name of ['app/server.js', 'runtime/node/node.exe', '字体/regular.ttf']) assert.equal(safeRelative(name), name);

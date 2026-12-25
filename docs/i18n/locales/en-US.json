@@ -61,11 +61,14 @@
   "ask.direct.noSecrets": "Do not enter passwords, keys or card numbers here.",
   "ask.direct.decline": "Do not answer",
   "ask.direct.protected": "Your answer contains something that privacy protection usually hides for you: {{kinds}}. If you send it, this service sees it as you typed it.",
-  "ask.direct.page": "It wants to open this page (full address)",
+  "ask.direct.page": "Full address",
+  "ask.direct.site": "The site that it wants to open",
   "ask.direct.oddAddress": "Careful: the address contains special characters and may imitate another site.",
+  "ask.direct.thisComputer": "This is a page of a program on this computer, not on the internet.",
   "ask.direct.sendAnyway": "Send as typed",
   "ask.direct.comma": ", ",
   "ask.direct.given": "Asked by “{{name}}”. Ruyi does not keep your answer.",
+  "ask.direct.named": "Connected service “{{name}}” asks: {{words}}",
   "error.api.valueProtected": "The answer contains something protected and was not sent yet. Please confirm it in the window.",
   "ask.other": "Other — write my own answer",
   "ask.otherDescription": "Choose this to enter an answer that is not listed",
@@ -96,6 +99,7 @@
   "audit.kind.autonomy_grant_consume": "Grant used",
   "audit.kind.autonomy_grant_revoked": "Grant revoked",
   "audit.kind.autonomy_grant_expired": "Grant expired",
+  "audit.kind.sealed_files_skipped": "Skipped old encrypted files that cannot be opened",
   "audit.bit.provider": "provider",
   "audit.bit.ok": "succeeded",
   "audit.bit.notOk": "not successful",
@@ -106,6 +110,8 @@
   "audit.bit.grants.one": "{{count}} grant",
   "audit.bit.grants.other": "{{count}} grants",
   "audit.title": "Record",
+  "audit.bit.files.one": "{{count}} file",
+  "audit.bit.files.other": "{{count}} files",
   "brand.name": "Ruyi Workbench",
   "capability.available": "Available",
   "capability.badge.offline": "Capability matrix: offline (click to view)",
@@ -1125,6 +1131,7 @@
   "session.searchWordsLooking": "Looking for threads with these words…",
   "session.searchWordsNone": "No thread contains these words.",
   "session.searchWordsNoneYet": "Nothing yet. {{count}} threads are still unread.",
+  "session.searchWordsStopped": "Nothing had been found when the search stopped.",
   "session.searchWordsRows": "{{count}} found. Their contents have not arrived yet.",
   "session.searchWordsShort": "No name contains this. Type one more letter to search the texts.",
   "session.searchWordsNames": "No name contains these words. The texts were not searched this time.",
@@ -1460,6 +1467,7 @@
   "migration.skill.undone": "This copy was undone",
   "migration.skill.undoneKept": "Undone; these copies were edited after copying and were kept: {{names}}",
   "migration.skill.undoElsewhere": "Not undone: {{names}}. The data has moved since, and the record of that time does not match. Earlier versions are still in migrations/skill-backups in the data folder.",
+  "migration.skill.undoSealed": "Not undone: {{names}}. The earlier version lies in the store of the withdrawn encryption. The present copy was not changed. Convert-Encrypted-Data.cmd in the program folder turns it into an ordinary folder below migrations/skill-backups.",
   "migration.skill.reason.alreadyCopied": "Already copied and the source has not changed",
   "migration.skill.reason.tooLarge": "Over the per-skill limit of 20 MB / 500 files",
   "migration.skill.reason.copyEdited": "The copy in Ruyi was edited, so it was not replaced",
@@ -3355,7 +3363,6 @@
   "error.code.rlinkUnavailable": "The project or preview is unavailable. Refresh and try again.",
   "error.code.rlinkStale": "Files changed or went missing. Verify them before reuse.",
   "error.code.rlinkDisabled": "HyperLink is unavailable. Check privacy mode and Toolbox discovery.",
-  "error.code.rlinkProtected": "Plaintext history is unavailable while work data is protected.",
   "error.code.rlinkConflict": "The track changed. Check its latest revision before choosing again.",
   "error.code.rlinkAnchor": "Check the primary clip, cue and source frame. Keep the anchor within the selected layers.",
   "error.code.rlinkDependency": "Linked layers need review. Check the full timeline and the affected range first.",
@@ -3563,7 +3570,6 @@
   "hl.draftBusy": "The composer is busy. Try again shortly.",
   "hl.unavailable": "The project is unavailable. Refresh to try again.",
   "hl.denied": "This thread cannot access these records.",
-  "hl.protected": "Plaintext history is unavailable while work data is protected.",
   "hl.conflict": "The timeline has just changed. Open it again before choosing.",
   "hl.missing": "This record is unavailable in the current project.",
   "hl.stale": "Files changed or went missing. Verify them before reuse.",
@@ -4352,6 +4358,7 @@
   "bootFailure.stepStatus": "A startup step failed (the local service is fine)",
   "bootFailure.stepToast": "A startup step failed; the local service is up — click “Reload”",
   "bootFailure.stepDismiss": "Keep using it",
+  "bootFailure.restartTitle": "Please open Ruyi again",
   "bootFailure.diag.step": "Failed step",
   "bootFailure.diag.kind": "Kind",
   "bootFailure.diag.kindUnreachable": "The request never reached the local service (transport failure)",
@@ -4791,7 +4798,6 @@
   "settings.toolbox.state.disabled": "Turned off",
   "settings.toolbox.state.withheld": "Not offered now",
   "settings.toolbox.state.registered": "Added to the connector list",
-  "settings.toolbox.withheld.encryption": "Not offered while work-data encryption is on, because it keeps the text of your lines unencrypted on this computer. It comes back when you turn encryption off. Voice files made earlier are still there, also unencrypted.",
   "settings.toolbox.withheld.privacy": "Not offered while privacy protection is on, because it keeps the text of your lines unencrypted on this computer. It comes back when you turn protection off. Voice files made earlier are still there, also unencrypted.",
   "settings.toolbox.folder": "Its files are in: {{path}}",
   "settings.toolbox.openFolder": "Open folder",
@@ -6538,70 +6544,7 @@
   "privacy.failure.consumerSubscription": "A subscription to this URI is still being established. Wait for the current subscription request to finish or check the connection; do not repeat the business operation.",
   "privacy.failure.consumerFailed": "Independent MCP returned no usable result. Check local changes and operation status before continuing; do not automatically repeat the operation.",
   "privacy.failure.scanLimit": "This content exceeds the privacy check processing limit. The affected content was not sent. Reduce the content, or continue in a new conversation with the necessary summary. Check completed operations before retrying.",
-  "privacy.failure.mappingLimit": "This conversation has reached the privacy reference capacity limit. The affected content was not sent. Continue in a new conversation with the necessary summary. Check completed operations and do not automatically repeat them.",
-  "workData.title": "Work data encryption and migration",
-  "workData.currentMode": "Current data root",
-  "workData.mode.plain": "Plaintext storage",
-  "workData.mode.encrypted": "Encrypted storage",
-  "workData.mode.unknown": "Status not confirmed",
-  "workData.encryptedHelp": "The selected data root uses work data encryption.",
-  "workData.plainHelp": "The selected data root uses plaintext storage.",
-  "workData.unknownHelp": "Connect to the service to read its current state.",
-  "workData.scopeTitle": "Protection scope and retained copies",
-  "workData.scopeIncluded": "Encryption covers managed records in the migration inventory: threads and runs, memory, usage and logs, indexes, managed attachments, and skill import records and retained backups. The completion receipt records the actual migration result.",
-  "workData.scopeExcluded": "Workspace source files and external CLI configuration and transcripts are outside this scope. Files kept by components that come with the workbench, such as the lines and sounds of local voice, are not encrypted either, so these components are not offered while encryption is on. Encryption does not isolate running processes.",
-  "workData.retainedPlaintext": "Initial setup retains the original data root, which may still contain plaintext. Encryption does not erase old copies. Verify recovery before handling them under your retention policy.",
-  "workData.operationLabel": "Operation",
-  "workData.operation.enable": "Enable encryption",
-  "workData.operation.disable": "Switch to plaintext storage",
-  "workData.operation.export": "Export a full recovery package",
-  "workData.operation.restore": "Restore to a new directory",
-  "workData.backupDirectory": "Backup directory",
-  "workData.backupDirectoryHelp": "Choose an existing directory outside the current data root. The service checks the directory and available space again. This field is filled only through Choose folder.",
-  "workData.chooseFolder": "Choose folder…",
-  "workData.restoreParent": "Parent folder for the new directory",
-  "workData.restoreName": "New directory name",
-  "workData.restoreNameHelp": "The target must not exist and must be outside the current data root. Existing directories are not overwritten.",
-  "workData.restoreFile": "Full recovery package",
-  "workData.password": "Recovery password",
-  "workData.passwordConfirm": "Confirm password",
-  "workData.passwordHelp": "Use at least 12 characters and no more than 1024 UTF-8 bytes. The password is used only for this operation, cleared after submission, and never saved in browser storage. Keep it safe; a lost password cannot be recovered.",
-  "workData.confirmPlaintext": "I understand that the new data root will contain plaintext work data.",
-  "workData.unavailable": "This operation is unavailable ({{code}}). No job is submitted or recovery package created.",
-  "workData.failed": "The operation could not be confirmed: {{code}}. Refresh the service state before submitting again.",
-  "workData.disconnected": "The service connection was interrupted. The operation state is being checked without resubmitting. Reconnection may take a moment during a process handoff.",
-  "workData.submitting": "Submitting this operation…",
-  "workData.refresh": "Refresh status",
-  "workData.cancel": "Cancel preparation",
-  "workData.drainHelp": "Maintenance preparation pauses new work while existing tasks finish. Preparation can be cancelled only while the service allows it.",
-  "workData.handoffHelp": "The operation is handing off to another process or awaiting confirmation and cannot be cancelled. Wait for the new process state and completion receipt. A handoff alone does not mean migration is complete.",
-  "workData.lastReceipt": "The latest saved maintenance receipt was read from the service. Check the current data root state above.",
-  "workData.downloadPackage": "Save recovery package",
-  "workData.downloadPreviousPackage": "Save the previous verified recovery package",
-  "workData.packageSaved": "The recovery package was handed to the browser. Check its size and location; a failed download leaves no partial file.",
-  "workData.job.queued": "Queued for preparation",
-  "workData.job.draining": "Waiting for existing tasks and writes",
-  "workData.job.preparing": "Preparing the maintenance process",
-  "workData.job.ready": "Maintenance process ready",
-  "workData.job.handoff": "Handing off; waiting for a completion receipt",
-  "workData.job.uncertain": "Operation result not yet confirmed",
-  "workData.job.cancel_requested": "Preparation cancellation requested",
-  "workData.job.cancelled": "Preparation cancelled",
-  "workData.job.failed": "Maintenance operation did not complete",
-  "workData.lastKnownMode": "Last confirmed data root (reconnecting)",
-  "workData.cancelledHelp": "Preparation was cancelled. The original data root remains in use and existing tasks were not aborted.",
-  "workData.failureHelp": "Maintenance preparation did not finish. Check the error and current data root; a failed preparation does not confirm a switch."
-  ,"workData.restorePasswordHelp": "Enter the password used to export this recovery package, which may differ from the current data root password. Use at least 12 characters and at most 1024 UTF-8 bytes. Both fields are cleared on submission or when the draft is discarded."
-  ,"workData.restoreFileHelp": "Choose one non-empty full recovery package, no larger than {{size}}. It is uploaded once when you submit."
-  ,"workData.restoreFileInvalid": "Choose exactly one non-empty recovery package of at most {{size}}. No upload has started."
-  ,"workData.restoreTarget": "Restore target: {{target}}"
-  ,"workData.restoreTargetMissing": "choose a parent folder and a new directory name"
-  ,"workData.confirmRestore": "I confirm this new target. After restoration and verification, the service will switch to it and remember it for future starts. Existing directories will not be overwritten."
-  ,"workData.clearDraft": "Discard password and file draft"
-  ,"workData.uploading": "Uploading the selected recovery package once… Wait for the receipt; do not submit again."
-  ,"workData.restoreVerified": "The saved restore receipt verifies the restored directory: {{target}}. This receipt alone does not prove which root is currently serving."
-  ,"workData.restoreServing": "The restored target is now serving"
-  ,"workData.restoreServingHelp": "The service reports this operation’s new target as its selected data root: {{target}}. The original root retains the restore completion receipt."
+  "privacy.failure.mappingLimit": "This conversation has reached the privacy reference capacity limit. The affected content was not sent. Continue in a new conversation with the necessary summary. Check completed operations and do not automatically repeat them."
 
   ,"relay.title": "Existing thread relay"
   ,"relay.description": "Choose existing threads and an exact delivery. Review and accept each completed delivery before continuing to the next thread."
@@ -6754,39 +6697,28 @@
   ,"error.code.threadBatchSourceUnavailable": "Use Thread actions in a workspace thread, then select the threads to organize."
   ,"error.code.workspaceGroupInvalid": "Open an available workspace and enter a group name of 1 to 40 letters, numbers, spaces, dots, dashes, or underscores."
   ,"error.code.toolFailed": "This tool did not finish. Adjust based on the reason given and try again."
-  ,"error.code.uploadEmpty": "The attachment is empty and was not uploaded. Choose a file with content."
   ,"error.code.uploadIdInvalid": "The attachment ID is invalid. Add the attachment again."
   ,"error.code.uploadNameInvalid": "The attachment name was rejected (invalid characters or too long) and nothing was uploaded. Rename the file and try again."
   ,"error.code.uploadNotFound": "This attachment was not found; it may have been cleaned up. Add it again."
-  ,"error.code.uploadSealedUnavailable": "The attachment could not be stored encrypted, so it was not uploaded. Try again later; if it persists, check work data encryption in settings."
   ,"error.code.voiceLexiconBadRequest": "The voice word-list update was malformed and the list was not changed. Reload and try again."
   ,"error.code.voiceLexiconUnreadable": "The voice word list could not be read, and nothing was changed. Try again later; restart Ruyi if it persists."
   ,"error.code.voiceObserveBadRequest": "The voice learning request was malformed and nothing was recorded. This does not affect the current transcription."
   ,"error.code.voiceObserveTooLarge": "The text to learn from was too long and was not recorded. This does not affect the current transcription."
-  ,"error.code.workDataBackupMetadataChanged": "Ruyi could not verify that file or folder metadata stayed consistent during the backup check."
-  ,"error.code.workDataBackupNativeHelperUncertain": "A backup helper process may still be running, so no new backup operation was started to avoid conflicts. Wait a moment or restart Ruyi, then try again."
-  ,"error.code.workDataBackupNativeTimeout": "A native helper made no progress for a while, so the operation was stopped and did not complete. Files in the original data root are unchanged. Check that the disk and security software are not stalled, then try again."
-  ,"error.code.workDataBackupPortableCreateUncertain": "Creating the portable backup was interrupted and it may be only partly written. Refresh the status to check and do not resubmit; restart Ruyi before exporting again if needed."
-  ,"error.code.workDataBackupPortableInstallUncertain": "Installing the backup was interrupted and the result is not confirmed. Refresh the status to check and do not resubmit; restart Ruyi before retrying if needed."
-  ,"error.code.workDataBackupPortableStageFailed": "The backup staging step failed and some files may have changed. Refresh the status to check your data and do not resubmit."
-  ,"error.code.workDataJournalArchiveMismatch": "The run journal archive did not match its source, so writing stopped to protect your data. Restart Ruyi and try again; if it persists, export a full recovery package first."
-  ,"error.code.workDataJournalDowngradeRefused": "The run journal was written by a newer Ruyi version and cannot be read by this one, so it was refused to avoid damage. Update Ruyi to the latest version."
-  ,"error.code.workDataJournalShape": "The run journal format was not recognized, so nothing continued to protect your data. Restart Ruyi; if it persists, export a full recovery package first."
+  ,"error.code.workDataJournalArchiveMismatch": "The run journal archive did not match its source, so writing stopped to protect your data. Restart Ruyi and try again; if it persists, first make a backup under Settings → General → Permissions & safety → Backup and restore."
+  ,"error.code.workDataJournalDowngradeRefused": "This record is encrypted and Ruyi cannot read it directly, so it was refused to avoid damage. Quit Ruyi first, then run Convert-Encrypted-Data.cmd in the program folder to turn it into normal data."
+  ,"error.code.workDataJournalShape": "The run journal format was not recognized, so nothing continued to protect your data. Restart Ruyi; if it persists, first make a backup under Settings → General → Permissions & safety → Backup and restore."
   ,"error.code.workDataJournalSourceChanged": "The run journal changed while being read, so this did not complete. Try again shortly."
   ,"error.code.workDataKeyChanged": "The work data encryption key changed during this operation (for example, encryption was just turned on or off), so it did not complete. Restart Ruyi and try again."
   ,"error.code.workDataKeyUnavailable": "The work-data key could not be read right now (Windows data protection did not answer in time, or the key file is in use by another program). This is not key loss; please try again shortly."
-  ,"error.code.workDataSetupPathInvalid": "The selected folder path is invalid (it must be an existing absolute path on this computer). Choose the folder again."
-  ,"error.code.workDataSetupRehearsalChanged": "The rehearsal folder changed during checks, so the operation stopped. Leave the backup folder untouched during maintenance and start again."
   ,"error.code.workDataStoreBinding": "The work data store binding check failed and nothing was saved. Restart Ruyi and try again."
-  ,"error.code.workDataStoreDowngradeRefused": "This data was written by a newer Ruyi version and cannot be read by this one, so it was refused to avoid damage. Update Ruyi to the latest version."
+  ,"error.code.workDataStoreDowngradeRefused": "This data is encrypted and Ruyi cannot read it directly, so it was refused to avoid damage. Quit Ruyi first, then run Convert-Encrypted-Data.cmd in the program folder to turn it into normal data."
   ,"error.code.workDataStorePhysicalCheckUnproven": "Ruyi could not confirm the data reached the disk safely, so the operation stopped. Check the data drive (free space, network or removable drive) and try again."
   ,"error.code.workDataStoreSnapshotRelease": "Releasing a data snapshot failed and some temporary files may remain. Restart Ruyi and try again."
   ,"error.code.workDataStoreStorageUnavailable": "Work data storage is temporarily unavailable and nothing was saved. Try again later; restart Ruyi if it persists."
   ,"error.code.workDataStoreSwitchUnavailable": "Work data storage is switching modes, so this did not complete. Try again after maintenance finishes."
-  ,"error.code.workDataStoreValidate": "Work data failed validation, so nothing was written to protect your data. Restart Ruyi; if it persists, export a full recovery package first."
-  ,"error.code.workDataTreeCapturedFileOwnerUncertain": "Ruyi could not confirm that files in the data root are free from other programs, so maintenance stopped. Close programs that may be using them (sync clients, antivirus, editors) and try again."
-  ,"error.code.workDataEncryptionRequiresSetup": "Work data encryption cannot be turned on or off by editing settings directly, so nothing was changed. As of 3.1.0 it can no longer be turned on; data that is already encrypted can be switched to plaintext in the Work data encryption and migration panel in settings."
-  ,"error.code.workDataMaintenanceBusy": "Ruyi is running work data maintenance (switching to plaintext, export or restore) and is not accepting new tasks. Wait for it to finish; if the page asks you to restart, restart Ruyi."
+  ,"error.code.workDataStoreValidate": "Work data failed validation, so nothing was written to protect your data. Restart Ruyi; if it persists, first make a backup under Settings → General → Permissions & safety → Backup and restore."
+  ,"error.code.workDataEncryptionRequiresSetup": "Work data encryption cannot be turned on or off by editing settings directly, so nothing was changed. Ruyi no longer offers this encryption; data that is already encrypted is turned into normal data by Convert-Encrypted-Data.cmd in the program folder."
+  ,"error.code.workDataMaintenanceBusy": "Ruyi is backing up or moving its data and takes no new tasks for the moment. A backup pauses it for a few seconds only, a move until it is done; then try again. If the page asks you to open Ruyi again, do that."
   ,"error.code.desktopLifetimeClosing": "Ruyi is closing, so this was not run and nothing was changed. Wait until it has fully exited, then open Ruyi again and retry."
   ,"error.code.credentialRecoveryBusy": "Another credential recovery operation is in progress, so this one did not run. Wait for it to finish and retry."
   ,"error.code.credentialRecoveryCapacity": "Credential storage is full, so nothing was restored. Remove credentials for providers or connectors you no longer use first."
@@ -6796,67 +6728,12 @@
   ,"error.code.credentialRecoveryJournalUnreadable": "The record of an unfinished credential restore could not be read. Try again later; restart Ruyi if it persists."
   ,"error.code.credentialRecoveryRecoveryRequired": "A previous credential restore did not finish and must be completed first. Restart Ruyi and try again; if it still fails, import the recovery package again."
   ,"error.code.credentialRecoveryTicketExpired": "The recovery preview expired (it lasts two minutes) or was already used. Unlock and preview again, then confirm."
-  ,"error.code.workDataSetupBusy": "Ruyi is running work data maintenance, so this request did not run. Try again after maintenance finishes."
+  ,"error.code.workDataSetupBusy": "Ruyi is backing up or moving its data, so this request did not run. A backup pauses it for a few seconds only, a move until it is done; then try again. If the page asks you to open Ruyi again, do that."
   ,"error.code.workDataSetupReceiptOwnerUnavailable": "Ruyi is getting ready to back up or move the data and cannot take this now. Nothing was done. Try again in a moment; if the page asks you to open Ruyi again, do that first."
-  ,"error.code.workDataSetupWorkerUnavailable": "This way of starting Ruyi has no maintenance worker, so switching to plaintext, export and restore are unavailable. Use the installed desktop app for these operations."
-  ,"error.code.workDataSetupRestoreUnavailable": "This service cannot receive recovery packages, so restore is unavailable. Use the installed desktop app to restore."
-  ,"error.code.workDataSetupPasswordInvalid": "The recovery passphrase does not meet the requirements (at least 12 characters, at most 1024 UTF-8 bytes). Enter it again."
-  ,"error.code.workDataSetupPlaintextConfirmationRequired": "Tick the plain-text storage confirmation before submitting."
-  ,"error.code.workDataSetupModeConflict": "The data root already uses the selected storage mode, so nothing ran."
-  ,"error.code.workDataSetupModeUnchanged": "The data root already uses the selected storage mode, so nothing ran."
-  ,"error.code.workDataSetupAuthorityChanged": "The data root changed before your submission, so nothing ran. Refresh the status and submit again."
-  ,"error.code.workDataSetupCancelTooLate": "The operation has entered handoff and can no longer be cancelled. Wait for the result."
-  ,"error.code.workDataSetupCancelled": "Maintenance preparation was cancelled; the original data root stays in use."
-  ,"error.code.workDataSetupJobNotFound": "This maintenance operation was not found; it may have finished or Ruyi restarted. Refresh the status."
-  ,"error.code.workDataSetupTakeoverCommitted": "Ruyi is handing off to a new process. This maintenance process can only show progress and cannot do anything else. Wait for the handoff; if nothing changes for a long time, restart Ruyi."
-  ,"error.code.workDataSetupStatusUnavailable": "Maintenance status could not be read. Refresh again shortly; restart Ruyi if this lasts."
-  ,"error.code.workDataSetupStatusInvalid": "The maintenance status from the service could not be understood, so nothing was done with it. Refresh the status and do not resubmit."
-  ,"error.code.workDataSetupJobFailed": "The maintenance operation failed without a specific reason. Refresh the status to check the current data root and do not resubmit."
-  ,"error.code.workDataSetupCapacity": "The maintenance record list is full, so no operation was created. Restart Ruyi and try again."
-  ,"error.code.workDataSetupBodyTooLarge": "The uploaded recovery package exceeds the size limit and was not accepted. Make sure you chose the right package."
-  ,"error.code.workDataSetupRequestInvalid": "The maintenance request was incomplete or malformed, so nothing ran. Reload the page and fill it in again."
-  ,"error.code.workDataSetupUploadUnavailable": "Recovery package uploads are not available right now. Try again later or use the installed desktop app."
-  ,"error.code.workDataSetupUploadIncomplete": "The recovery package was not fully uploaded, so restore did not start. Choose the file again and retry."
-  ,"error.code.workDataSetupPackageUnavailable": "The recovery package cannot be saved or read right now. Refresh the status; if an export just finished, check the file in the backup folder."
-  ,"error.code.workDataSetupDownloadUnavailable": "There is no recovery package to save yet. Finish an export first."
-  ,"error.code.workDataSetupResultUnavailable": "The latest maintenance receipt could not be read. Refresh the status later."
-  ,"error.code.workDataSetupTargetExists": "The restore target folder already exists, so nothing was restored to avoid overwriting it. Choose a new folder name."
-  ,"error.code.workDataSetupTargetInvalid": "The restore target is invalid (it must be outside the current data root, in an existing parent folder). Choose again."
-  ,"error.code.workDataSetupSpaceInsufficient": "There is not enough free space on the target drive, so nothing started. Free up space or choose another drive."
-  ,"error.code.workDataSetupSpaceUnavailable": "Free space on the target drive could not be checked, so nothing started. Make sure the target is on a local drive and try again."
-  ,"error.code.workDataSetupBackupDirectoryInvalid": "The backup folder is invalid (it must exist and be outside the current data root). Choose the backup folder again."
-  ,"error.code.workDataSetupBackupChanged": "The backup file was moved or changed during the operation, so it stopped. Keep the backup folder unchanged, refresh the status and then decide what to do next."
-  ,"error.code.workDataSetupBackupVerificationFailed": "The backup failed verification after being written, so nothing continued to protect your data. Choose a backup folder on a local NTFS drive and try again."
-  ,"error.code.workDataSetupFileTooLarge": "A file in the data root is too large, so maintenance did not start. Check the data root for very large files."
-  ,"error.code.workDataSetupFileInvalid": "A file in the data root could not be read, so maintenance did not start. Check the data root for damaged or locked files."
-  ,"error.code.workDataSetupFreshVerificationFailed": "The final verification of the new data root failed, so Ruyi did not switch. Restart Ruyi, check the current data root and keep the backup folder."
-  ,"error.code.workDataSetupHandoffPending": "The handoff from the last maintenance has not finished, so Ruyi cannot continue yet. Restart Ruyi and check the current data root after it starts."
-  ,"error.code.workDataSetupWorkerFailed": "The maintenance process exited unexpectedly and the operation did not finish. Refresh the status to check the current data root and do not resubmit."
-  ,"error.code.workDataSetupWorkerFailedAfterHandoff": "The maintenance process exited after handoff and the result is not confirmed. Restart Ruyi, check the current data root after it starts and do not resubmit."
-  ,"error.code.workDataSetupRootUnavailable": "The data root is not accessible, so maintenance did not start. Make sure the drive holding your data is available and try again."
-  ,"error.code.workDataSetupConfigUnavailable": "The settings file could not be read, so maintenance did not start. Try again later; restart Ruyi if it persists."
-  ,"error.code.workDataSetupIntentPending": "A previous maintenance request is still pending, so this one did not start. Restart Ruyi and try again."
-  ,"error.code.workDataSetupNativeHelperUncertain": "A system helper may still be running, so nothing continued to avoid conflicts. Wait a moment or restart Ruyi, then try again."
-  ,"error.code.workDataSetupPreparationFailed": "Maintenance preparation did not finish (backup verification, disk write or space check failed). Refresh the status to check the current data root, and check the backup drive (a local NTFS drive with enough space is recommended) before deciding whether to retry."
-  ,"error.code.workDataSetupDiskFull": "The disk is full, so a write did not finish. Free up space on the drive that holds the backup folder or the data root, then try again."
-  ,"error.code.workDataSetupAccessDenied": "Ruyi does not have permission to read or write a required file or folder (security software may be blocking it, or permissions are missing). Check access to the data root and the backup folder, then try again."
-  ,"error.code.workDataSetupFileBusy": "A file is in use by another program. Close programs that may have the data root or backup folder open (sync clients, antivirus, editors), then try again."
-  ,"error.code.workDataSetupFileMissing": "A required file or folder no longer exists (it may have been moved or deleted). Make sure the data root and the backup folder are still in place, then try again."
-  ,"error.code.workDataSetupReadOnlyVolume": "The target drive is read-only. Choose a writable local drive for the backup folder."
-  ,"error.code.workDataSetupTooManyOpenFiles": "Too many files are open at once and the system refused the operation. Close some programs and try again."
-  ,"error.code.workDataSetupIoError": "A disk read or write error occurred (the hardware, a USB drive or a network drive may be unstable). Try again with a local drive."
-  ,"error.code.workDataSetupPathTooLong": "A path is too long for Windows. Choose a backup folder closer to the drive root."
-  ,"error.code.workDataSetupBackupFilesystemUnsupported": "The drive that holds the selected backup folder (for example exFAT, FAT32, ReFS or a network location) does not support the reliable writes encryption maintenance needs. Nothing was written. Choose a folder on a local NTFS drive (for example a new folder in Documents) and try again."
-  ,"error.code.workDataSetupBackupDurabilityUnavailable": "Reliable writes to the selected backup folder could not be confirmed. Nothing was written. Choose a folder on a local NTFS drive, or try again later."
-  ,"error.code.workDataSetupRehearsalLocationUnsupported": "Encryption maintenance needs a temporary folder next to your data folder, but that location cannot be written reliably (this happens when the data folder sits directly at a drive root such as C:\\Ruyi). Nothing was written. Move the data folder into a sub-folder (for example C:\\Ruyi\\data) or choose another data location, then try again."
-  ,"error.code.workDataSetupRehearsalLocationUnavailable": "Reliable writes next to your data folder could not be confirmed, so encryption maintenance did not start. Nothing was written. Try again later; if this keeps happening, move the data folder into a sub-folder or choose another data location."
-  ,"error.code.workDataSetupTransitionRequiresRecovery": "The migration could not be verified at the end and needs recovery. Do not delete the backup folder; restart Ruyi and check the current data root."
-  ,"error.code.workDataSetupRestoreRequiresInspection": "The restore started but did not finish, so the target folder needs inspection. Do not use that target folder for now; restart Ruyi and check."
-  ,"error.code.workDataSetupResultRequiresRecovery": "Writing the result did not finish and needs recovery. Keep the backup folder, restart Ruyi and check the current data root."
   ,"error.code.workDataMaintenanceNotIdle": "Ruyi still has tasks running, so maintenance cannot start yet. Wait for them to finish and try again."
   ,"error.code.workDataMaintenanceInfrastructureUnavailable": "The state of background components needed for maintenance could not be confirmed, so nothing continued for safety. Restart Ruyi and try again."
   ,"error.code.workDataMaintenanceInfrastructureUncertain": "The state of background components needed for maintenance could not be confirmed, so nothing continued for safety. Restart Ruyi and try again."
-  ,"error.code.workDataAuthenticateFailed": "Encrypted work data failed authentication (it may be altered or the key does not match), so it was not read. Restart Ruyi; if it persists, restore from a recovery package."
+  ,"error.code.workDataAuthenticateFailed": "Encrypted data failed authentication (it may be altered or the key does not match), so it was not read. Quit Ruyi first, then run Convert-Encrypted-Data.cmd in the program folder to turn the data into normal data; it also takes a full recovery package you exported earlier."
   ,"privacy.failure.argumentsInvalid": "The tool arguments could not pass the privacy check, so the call did not run. Simplify the arguments and try again."
   ,"privacy.failure.bodyLimit": "The content sent for privacy checking exceeded the size limit and was not processed. Make it smaller and try again."
   ,"privacy.failure.connectionBusy": "The privacy gateway is still handling the previous request on this connection, so this one did not run. Try again shortly."
@@ -6869,6 +6746,8 @@
   ,"privacy.failure.exportSourceLimit": "The content to export is too large or too deeply nested for the privacy check, so nothing was exported. Export a smaller part."
   ,"privacy.failure.historyInvalid": "This thread history could not be safely projected for privacy, so the request was not sent. Continue in a new thread with a short summary."
   ,"privacy.failure.imageCleanup": "Temporary image files were not fully cleaned up, so the image was not sent. Restart Ruyi and try again."
+  ,"privacy.failure.other": "Privacy protection stopped this turn at this point. Try again. If it stops again, leave out pictures and files, or review the privacy settings."
+  ,"privacy.failure.imageExpired": "This protected image has expired, so nothing was sent. Add the image again and send it."
   ,"privacy.failure.imageProcessor": "The image processor may still be running, so the image was not sent for safety. Restart Ruyi and try again."
   ,"privacy.failure.imageRecognition": "Image text recognition returned invalid results, so the image was not sent. Process the image again before sending."
   ,"privacy.failure.imageRender": "The protected image preview was invalid (at most 4 images at a time), so nothing was sent. Process the images again."
@@ -6933,141 +6812,10 @@
   ,"error.api.unreadableResponse": "The service returned an error that could not be understood. Try again later; restart Ruyi if it persists."
   ,"error.api.codeOnly": "The operation did not complete (error code {{code}}). Try again later; restart Ruyi if it persists."
   ,"error.code.withDetail": "{{text}} ({{detail}})"
-  ,"workData.errorReason": "{{reason}} ({{code}})"
-  ,"workData.causeLine": "Underlying cause: {{reason}}"
-  ,"workData.exportNoVerifiedPackage": "This export has no verified backup package to download."
-  ,"workData.causeSpace": "(Needs {{required}}; {{available}} available.)"
-  ,"error.code.workDataTreePreservedNativeEngineeringLimit": "The data root is larger than one encryption, export or disable run can handle, so the operation did not complete. Files in the original data root are unchanged, and any prepared intermediate result does not take effect."
-  ,"error.code.workDataTreeEngineeringLimit": "The data root is larger than one backup run can handle, so the operation did not complete. Files in the original data root are unchanged."
-  ,"workData.limitEntries": "There are more files and folders than the limit ({{maximum}} entries)."
-  ,"workData.limitFiles": "There are more files than the limit ({{maximum}} files)."
-  ,"workData.limitDirectories": "There are more folders than the limit ({{maximum}} folders)."
-  ,"workData.limitBytes": "The file contents to process exceed the limit ({{maximum}})."
-  ,"workData.limitFileBytes": "A single file exceeds the limit ({{maximum}})."
-  ,"workData.limitTransport": "The data handed to the local native helper exceeds the limit ({{maximum}})."
-  ,"workData.limitDepth": "Folders are nested deeper than the limit ({{maximum}} levels)."
-  ,"workData.limitAreas": "Largest areas counted so far: {{areas}} (other areas may add more)."
-  ,"workData.limitArea": "{{area}} {{entries}} entries, {{bytes}}"
-  ,"workData.limitAreaSeparator": "; "
-  ,"workData.limitAreaOther": "other locations"
-  ,"workData.limitAdvice": "Files in the original data root were not changed. Move large or numerous items out of the data root (for example agent-worktrees, large files under uploads, webcache) or delete old data you no longer need, then try again. Encrypted data is larger (about 1.4x), so leave extra room when you are close to the limit."
-  ,"workData.hygiene.quarantinedPlaintextPresent": "Old plaintext leftovers moved into the quarantine area are still stored as plaintext inside the data root (they may contain keys). When you no longer need them, you can delete that quarantine folder yourself; Ruyi never deletes it automatically."
-  ,"workData.hygiene.supersededLeftoversPresent": "The old plaintext folder left from before encryption still holds crash leftovers (they may contain sensitive content such as provider keys). You can move them into the quarantine area inside the data root."
-  ,"workData.limitAdviceUnconfirmed": "The result of this operation is not confirmed yet: restart Ruyi as described above, then check the current data root. After that, move large or numerous items out of the data root (for example agent-worktrees, large files under uploads, webcache) or delete old data you no longer need, then try again. Encrypted data is larger (about 1.4x), so leave extra room when you are close to the limit."
-  ,"workData.pathPlaceholder": "Not chosen yet. Use Choose folder"
-  ,"workData.reason.stale": "The connection needs to recover: use Reload status first, then submit."
-  ,"workData.reason.busy": "The previous operation is still running or its result is not confirmed, so you cannot submit yet."
-  ,"workData.reason.alreadyPlain": "The current data root is already stored as plain text."
-  ,"workData.reason.backup": "One step left: choose the backup directory with Choose folder."
-  ,"workData.reason.restoreFile": "One step left: choose the full recovery package to restore."
-  ,"workData.reason.restoreTarget": "One step left: choose the parent folder of the new directory and enter its name."
-  ,"workData.reason.passwordShort": "One step left: the password needs at least 12 characters."
-  ,"workData.reason.passwordLong": "The password is too long (over 1024 UTF-8 bytes) or contains a character that cannot be used."
-  ,"workData.reason.passwordMismatch": "The two passwords do not match."
-  ,"workData.reason.confirmPlaintext": "One step left: tick the box confirming that the new data root will contain plain text."
-  ,"workData.reason.confirmRestore": "One step left: tick the box confirming the restore target."
-  ,"workData.hygiene.title": "Data root check and leftover files"
-  ,"workData.hygiene.help": "Checks how large the current data root is, which areas take the most space, whether exporting or switching to plaintext is expected to work, and whether broken files or crash leftovers are present. The check only reads file information; it does not change, move or delete any file."
-  ,"workData.hygiene.inspect": "Check data root"
-  ,"workData.hygiene.quarantine": "Move to quarantine…"
-  ,"workData.hygiene.confirmTitle": "Move these {{count}} files ({{bytes}} in total) to quarantine?"
-  ,"workData.hygiene.confirmBody": "These files are renamed into the quarantine-v1 area inside the same data root: nothing is deleted and nothing leaves the data root's drive, and you can undo this at any time to move them back. Old plaintext copies stay plaintext after the move."
-  ,"workData.hygiene.confirmGo": "Move them"
-  ,"workData.hygiene.confirmBack": "Go back"
-  ,"workData.hygiene.confirmMore": "{{count}} more files are not listed here and will be moved too."
-  ,"workData.hygiene.fileRow": "{{path}} ({{bytes}}, {{reason}})"
-  ,"workData.hygiene.reason.quarantinedCorrupt": "copy of a broken file"
-  ,"workData.hygiene.reason.crashStage": "unfinished temporary file"
-  ,"workData.hygiene.reason.archiveStage": "unfinished archive"
-  ,"workData.hygiene.reason.other": "leftover file"
-  ,"workData.hygiene.skipped": "{{count}} leftovers will not be moved this time: {{reasons}}."
-  ,"workData.hygiene.skip.directory": "folders (only files are moved)"
-  ,"workData.hygiene.skip.hardlink": "hard links"
-  ,"workData.hygiene.skip.writerAlive": "the process writing it is still running"
-  ,"workData.hygiene.skip.tooRecent": "changed within the last two minutes, try again later"
-  ,"workData.hygiene.skip.name": "a file name that cannot be handled safely"
-  ,"workData.hygiene.blockedStale": "The connection needs to recover: reload the status before checking the data root."
-  ,"workData.hygiene.blockedMaintenance": "A maintenance operation is running or its result is not confirmed, so files cannot be checked or moved right now."
-  ,"workData.hygiene.failed": "Did not finish ({{code}})."
-  ,"workData.hygiene.inspecting": "Checking the data root (read-only)…"
-  ,"workData.hygiene.planning": "Listing the files that can be moved (read-only)…"
-  ,"workData.hygiene.moving": "Moving files to quarantine…"
-  ,"workData.hygiene.undoing": "Moving files back…"
-  ,"workData.hygiene.nothingToMove": "There are no files that can be moved to quarantine right now; nothing was moved."
-  ,"workData.hygiene.moved": "Moved {{count}} files into the quarantine area inside the data root ({{area}}). Nothing was deleted; you can undo this below."
-  ,"workData.hygiene.movedNone": "There was nothing to move; nothing was moved."
-  ,"workData.hygiene.restored": "Moved {{count}} files back to where they were."
-  ,"workData.hygiene.kept": "{{count}} files were not moved back (a file with the same name is already there, or the content does not match the record) and stay in quarantine."
-  ,"workData.hygiene.outcomeNothingMoved": "No file was moved this time."
-  ,"workData.hygiene.outcomeStuck": "Some files could not be moved back and are still in quarantine: check the data root again and use Undo to move them back."
-  ,"workData.hygiene.outcomeUnknown": "It is not confirmed whether files were moved: check the data root again, then undo or retry based on what it shows."
-  ,"workData.hygiene.outcomeReadOnly": "The check is read-only; no file was changed."
-  ,"workData.hygiene.readOnlyDone": "This comes from a read-only check: only the size and number of files and folders were read; no file was changed, moved or deleted."
-  ,"workData.hygiene.summary": "The data root holds {{files}} files and {{directories}} folders, {{bytes}} in total."
-  ,"workData.hygiene.package": "Of these, {{files}} files ({{bytes}}) go into a recovery package and a new data root (caches, worktrees, the quarantine area and other regenerable or non-record content are left out)."
-  ,"workData.hygiene.nativeRoots": "{{count}} skill backup folders were not counted file by file, so the real numbers are higher than shown."
-  ,"workData.hygiene.largest": "Largest areas:"
-  ,"workData.hygiene.findings": "Findings:"
-  ,"workData.hygiene.area": "{{path}}: {{files}} files, {{bytes}}"
-  ,"workData.hygiene.clean": "Nothing was found that would make an operation fail, and there are no leftover files."
-  ,"workData.hygiene.areasTitle": "Quarantine areas:"
-  ,"workData.hygiene.areaRow": "{{path}} ({{state}})"
-  ,"workData.hygiene.areaPlaintext": "{{count}} of them are old plaintext copies, still stored as plain text inside the data root."
-  ,"workData.hygiene.undo": "Undo: move back"
-  ,"workData.hygiene.state.moving": "move not finished"
-  ,"workData.hygiene.state.moved": "moved"
-  ,"workData.hygiene.state.rolledBack": "all moved back"
-  ,"workData.hygiene.state.partial": "some could not be moved back"
-  ,"workData.hygiene.state.restored": "undone"
-  ,"workData.hygiene.state.partiallyRestored": "partly undone"
-  ,"workData.hygiene.state.incomplete": "unfinished empty record"
-  ,"workData.hygiene.state.invalid": "invalid record"
-  ,"workData.hygiene.state.unknown": "unreadable record"
-  ,"workData.hygiene.state.alias": "a link, not read"
-  ,"workData.hygiene.predictOkEncrypted": "Based on the size found by this check, switching to plain-text storage or exporting a full recovery package is expected to work. The check made during the operation decides."
-  ,"workData.hygiene.predictOkUnknown": "Based on the size found by this check, the limits for exporting or switching to plaintext are not expected to be exceeded. The check made during the operation decides."
-  ,"workData.hygiene.predictBlockedEncrypted": "Based on this check, switching to plain text and exporting are expected to be refused for the reasons below; resolve them first, then try again."
-  ,"workData.hygiene.predictBlockedUnknown": "Based on this check, exporting and switching to plaintext are expected to be refused for the reasons below; resolve them first, then try again."
-  ,"workData.hygiene.paths": "Where: {{paths}}"
-  ,"workData.hygiene.pathsMore": " (and {{count}} more)"
-  ,"workData.hygiene.leftoverSize": "{{count}} files, {{bytes}}."
-  ,"workData.hygiene.inventoryTruncated": "Too many files and folders: the check stopped after {{actual}} entries (its limit is {{limit}}), so exporting or switching to plaintext would exceed the size limits."
-  ,"workData.hygiene.censusEntriesExceeded": "{{actual}} files and folders, more than one run can handle ({{limit}} entries)."
-  ,"workData.hygiene.censusFilesExceeded": "{{actual}} files, more than the limit ({{limit}})."
-  ,"workData.hygiene.censusDirectoriesExceeded": "{{actual}} folders, more than the limit ({{limit}})."
-  ,"workData.hygiene.censusBytesExceeded": "File contents total {{actual}}, more than the limit ({{limit}})."
-  ,"workData.hygiene.censusFileBytesExceeded": "Some files exceed the single-file limit ({{limit}}); the largest is {{actual}}."
-  ,"workData.hygiene.censusDepthExceeded": "Folders are nested {{actual}} levels deep, more than the limit ({{limit}})."
-  ,"workData.hygiene.packageFilesExceeded": "The recovery package would hold {{actual}} files, more than the limit ({{limit}})."
-  ,"workData.hygiene.packageBytesExceeded": "The recovery package would hold {{actual}} of file contents, more than the limit ({{limit}})."
-  ,"workData.hygiene.packageSerializedExceeded": "The recovery package would be about {{actual}}, more than the limit ({{limit}})."
-  ,"workData.hygiene.aliasesPresent": "The data root contains {{count}} symbolic links or junctions, which exporting and switching to plaintext refuse to handle. Replace them with real folders or move them out of the data root."
-  ,"workData.hygiene.hardlinksPresent": "The data root contains {{count}} hard-linked files, which exporting and switching to plaintext refuse to handle. Copy them into separate files or move them out of the data root."
-  ,"workData.hygiene.unreadableEntries": "{{count}} entries cannot be read (no permission, or in use). Check the permissions and close the programs using them, then try again."
-  ,"workData.hygiene.activePointerInvalid": "The encryption state record of the current data root cannot be read. Do not export or switch to plaintext for now; quit Ruyi completely and start it again so the startup check can handle it."
-  ,"workData.hygiene.leftoversPresent": "There are leftover files from crashes or repairs (for example .corrupt copies of broken files or unfinished .tmp files). They do not make exporting or switching to plaintext fail; you can move them into the quarantine area inside the data root."
-  ,"workData.hygiene.quarantineIncomplete": "{{count}} moves into quarantine did not finish. You can undo them below to move the files back; records that are empty are cleared on the next move."
-  ,"workData.hygiene.quarantineRecordInvalid": "{{count}} quarantine records cannot be read or have an unexpected shape, so Ruyi will not handle them automatically. Look at the folders first, then decide."
-  ,"error.code.workDataHygieneUnavailable": "This workbench process cannot check or tidy the data root. The request did not run."
-  ,"error.code.workDataHygieneOperationFailed": "An unexpected error happened while checking or moving files."
-  ,"error.code.workDataHygienePlanChanged": "Files in the data root changed after you confirmed, so the old list was not used. Check again, then retry."
-  ,"error.code.workDataHygieneQuarantineConflict": "The quarantine area already has a file with the same name, so nothing was moved. Check again, then retry."
-  ,"error.code.workDataHygieneQuarantineAlias": "There is a symbolic link or junction on the path, and Ruyi does not move files through it."
-  ,"error.code.workDataHygieneQuarantineRecoveryRequired": "Moving failed partway and some files could not be moved back automatically."
-  ,"error.code.workDataHygieneInventoryTruncated": "The data root has more files and folders than the check can list."
-  ,"error.code.workDataHygieneBaseInvalid": "The data root location is not a canonical path (it may go through a link), so Ruyi does not tidy files there."
-  ,"error.code.workDataHygieneBaseUnavailable": "The data root cannot be opened right now."
-  ,"error.code.workDataHygieneRequestInvalid": "The requested quarantine record is not valid."
-  ,"error.code.workDataHygieneQuarantineUnknown": "The record for this quarantine area cannot be found; it may have been moved or deleted."
-  ,"error.code.workDataHygieneRecordInvalid": "The quarantine record cannot be read or has an unexpected shape, so Ruyi does not move files based on it."
-  ,"workData.uncertainHelp": "The result is not confirmed yet. It cannot be cancelled; do not resubmit. Quit and restart Ruyi completely, then rely on the current data root shown after the restart."
-  ,"workData.failedAfterHandoffHelp": "The maintenance operation failed after handoff and this maintenance process will not continue. Quit and restart Ruyi completely, check the current data root after it starts, and do not resubmit the same operation."
-  ,"workData.restartRequired": "Restart required: quit Ruyi completely, start it again, then come back here to check the current data root."
-  ,"workData.restartNotice": "Switching to plaintext, export and restore all run in a maintenance process: after you submit, Ruyi stops accepting new tasks and switches to a new process when done."
   ,"maintenance.composer.draining": "Work data maintenance ({{operation}}) is in progress, so new messages are paused. The input comes back when maintenance ends."
-  ,"maintenance.composer.handoff": "Ruyi is handing off to a new process ({{operation}}), so messages cannot be sent right now. This clears when the handoff finishes; restart Ruyi if nothing changes for a long time."
-  ,"maintenance.composer.uncertain": "The maintenance result is not confirmed ({{operation}}), so messages cannot be sent. Quit and restart Ruyi completely."
-  ,"maintenance.composer.failed": "Maintenance did not finish ({{operation}}) and this maintenance process will not continue, so messages cannot be sent. Quit and restart Ruyi completely."
+  ,"maintenance.composer.backup": "{{operation}}: the last step is running, so messages cannot be sent for a few seconds. The message box comes back by itself."
+  ,"maintenance.composer.moving": "{{operation}}: the last step is running, so messages cannot be sent now. When it is done, this line says what to do next."
+  ,"maintenance.composer.copying": "{{operation}} ({{step}}): messages cannot be sent until it is done. With a lot of data that takes a while; the progress is under Settings → General → Permissions & safety → Backup and restore. When it is done, this line says what to do next."
   ,"maintenance.composer.unknownOperation": "work data maintenance"
   ,"memory.badge.summary": "{{count}} memories used"
   ,"memory.badge.keywordFallback": "found by keywords"
@@ -7088,9 +6836,6 @@
   ,"privacy.credentialWithheldUnknown": "Encrypted credentials on hold: {{count}}. The provider or MCP settings they belong to were edited by hand (the address or identity no longer matches, or the entry moved), so they were not given to the edited address. Enter them again in those settings; if the edit was a mistake, undo it and reopen this page to restore them."
   ,"privacy.failure.vaultUnlockTimeout": "Unlocking the credential store timed out: the Windows PowerShell helper did not finish in time, which is common while the system is busy after start-up. The key is not damaged; try again later and keep the same data folder."
   ,"privacy.failure.vaultHelper": "The PowerShell helper that unlocks the credential store could not run; Group Policy, AppLocker or constrained language mode may block it. The key is not damaged; ask an administrator to allow the built-in Windows PowerShell, then try again and keep the same data folder."
-  ,"workData.drainWaited": "Waited {{waited}} s (at most {{limit}} s). Still running:"
-  ,"workData.drainTimedOut": "Still not finished after {{waited}} s (limit {{limit}} s). Running at that moment:"
-  ,"workData.blockerNone": "Nothing is running; the last data is being written."
   ,"workData.blocker.questions": "{{count}} questions waiting for your answer"
   ,"workData.blocker.turns": "Conversation turns: {{count}}"
   ,"workData.blocker.agentRuns": "Sub-agent or crew runs: {{count}}"
@@ -7106,19 +6851,6 @@
   ,"workData.blocker.writes": "Data writes: {{count}}"
   ,"workData.blocker.pendingWrites": "Data still waiting to be written to disk"
   ,"workData.blocker.other": "Other background work: {{count}}"
-  ,"workData.backupMissing": "The recovery package from the last operation is no longer where it was saved (it may have been moved, renamed or deleted). Put it back to save it again, or export a new one. Other operations are not affected."
-  ,"workData.backupChanged": "The recovery package from the last operation was replaced or modified, so it can no longer be saved from this receipt. Export a new recovery package. Other operations are not affected."
-  ,"workData.backupUnavailable": "Cannot confirm right now whether the recovery package from the last operation is still in place. It is checked again when you save it; you can also export a new one."
-  ,"workData.lastResultUnreadable": "The latest maintenance receipt cannot be read right now ({{code}}). Switching to plaintext, export and restore are not affected; read the status again later."
-  ,"error.code.workDataSetupPackageMissing": "The recovery package is no longer where it was exported (it may have been moved, renamed or deleted), so nothing was saved. Put it back to save it again, or export a new one."
-  ,"error.code.workDataSetupDrainTimeout": "Waiting for running work to finish took longer than the limit, so maintenance did not start and the workbench is accepting work again. Wait for that work to finish (or stop it first), then submit again."
-  ,"error.code.workDataResultBackupMissing": "The recovery package disappeared during the operation (it may have been moved, renamed or deleted), so the operation stopped. Leave the backup folder unchanged and start again."
-  ,"error.code.workDataResultBackupChanged": "The recovery package was replaced or modified during the operation, so the operation stopped. Leave the backup folder unchanged and start again."
-  ,"error.code.workDataSetupResultDeferred": "The latest maintenance receipt was not read this time (maintenance is running or just finished, or the app is closing). Read the status again shortly."
-  ,"error.code.workDataResultStagePending": "The last maintenance was interrupted while writing its receipt and left an unfinished staging file, so the receipt cannot be trusted yet. Restarting or exporting again will not fix this; the receipt needs repair. Contact support and include this error code."
-  ,"error.code.workDataResultRecordInvalid": "The maintenance receipt file is damaged or malformed, so no recovery package can be saved from it. Restarting or exporting again will not fix this; the receipt needs repair. Contact support and include this error code."
-  ,"error.code.workDataResultRecordChanged": "The maintenance receipt changed while it was being read, so it was not used. Read the status again shortly."
-  ,"error.code.workDataResultPathAlias": "The folder holding the receipt or the recovery package was replaced by a link or alias, so it was not used for safety. Restore it as a normal folder, or export a new package."
   ,"memory.toolbox.searchScope": "Literal match on what each card shows: name, summary, type and scope (not by meaning) · {{count}} found"
   ,"memory.toolbox.searchEmptyHint": "Search here matches words literally; try words that appear in a memory's name or description."
   ,"file.tree.privacyLocked": "While privacy protection is on, the file tree does not list folders: it reads them through a tool call outside any conversation, which privacy protection blocks. This is not an engine problem and the thread still works; to see a file, ask the assistant to read it in the conversation."
@@ -7135,9 +6867,6 @@
   ,"settings.catalog.semanticRetrievalV1.status.disabledByHost": "Model: disabled by a startup setting (RUYI_DISABLE_SEMANTIC)."
   ,"settings.catalog.semanticRetrievalV1.status.unknown": "Model: checking…"
   ,"settings.catalog.semanticRetrievalV1.status.memoryKeywordOnly": "Memory recall still uses keywords only, as you set before; turn this switch off and on again to apply it to both."
-  ,"workData.titleBackup": "Work data backup and restore"
-  ,"workData.hygiene.predictOkPlainExport": "Based on the size found by this check, exporting a full recovery package is expected to work. The check made during the operation decides."
-  ,"workData.hygiene.predictBlockedPlainExport": "Based on this check, exporting is expected to be refused for the reasons below; resolve them first, then try again."
   ,"workflow.isolation.applyAgain": "Merge again"
   ,"workflow.isolation.open": "Open folder"
   ,"workflow.isolation.discard": "Discard changes"
@@ -7178,7 +6907,7 @@
   ,"workflow.isolation.why.editor": "this is an Unreal or Unity project, and the editor has the original open."
   ,"workflow.isolation.why.disk": "there is not enough disk space, or there are too many folders already."
   ,"workflow.isolation.why.task": "this task belongs in the project folder."
-  ,"workflow.isolation.why.privacy": "privacy protection or work-data encryption is on."
+  ,"workflow.isolation.why.privacy": "privacy protection is on."
   ,"workflow.isolation.why.other": "its own folder could not be prepared."
   ,"workflow.isolation.file.protected": "protected place"
   ,"workflow.isolation.file.link": "link"
@@ -7362,6 +7091,7 @@
   ,"dataBackup.copyWhy.unfinished": "An unfinished copy. Ruyi does not remove it; you can delete it yourself."
   ,"dataBackup.copyWhy.between": "Another version saved something here while a move was not finished. Please look into it before you decide."
   ,"dataBackup.copyWhy.gaps": "It holds what could not be taken along, and the only key of the encrypted data. Please keep it."
+  ,"dataBackup.copyWhy.rehearsal": "A complete copy that version 3.1 left when its encryption was tried. The data and keys in it are not encrypted. It is of no use any more; better remove it."
   ,"dataBackup.copyChanged": "{{path}} (no longer the same folder; it cannot be removed here)"
   ,"dataBackup.remove": "Remove selected…"
   ,"dataBackup.removeGo": "Remove for good"
@@ -7525,9 +7255,6 @@
   ,"error.code.converterSourceChanged": "Another program changed the data meanwhile ({{path}}); not finished. Close other programs that use tools of Ruyi and try again."
   ,"error.code.converterNotStarted": "The converter could not be started; security software may have blocked it."
   ,"error.code.converterFailed": "Not finished. The original data was not changed. The log has the details."
-  ,"error.code.workDataUploadRootUnavailable": "A recovery package is first stored in the system temp folder, and that did not work. The package was not uploaded and no data was changed. Check the free space and write access of the disk that holds the temp folder, then upload it again."
-  ,"workData.withdrawalNotice": "Work data encryption will be withdrawn in a later version, and as of 3.1.0 it can no longer be turned on. Your encrypted data is read and written as before. Switch it to plaintext here before you update to a version without encryption; you can also export or restore it. Switching to plaintext and exporting count the whole data root (including earlier generations and the retained plaintext root) against the 120 MiB limit and are refused above it without changing any data. They are slow with many files. “Turn into normal data” under “Backup and restore” above has no such limit; please use that."
-  ,"error.code.workDataSetupEnableWithdrawn": "As of 3.1.0, work data encryption can no longer be turned on. It was not turned on and no data was changed. The feature will be withdrawn in a later version. Data that is already encrypted stays usable, and switching to plaintext, exporting and restoring are not affected."
   ,"privacy.failure.voice": "While privacy protection is on, a recording only goes to a speech component on this computer that states that nothing leaves it. The recognizer you chose does not state this, so no recording was sent. If it is a local recognizer from the toolbox, update or reinstall it with the component manager. Continue by typing, or look at what each component says under Settings → Add-on components."
   ,"privacy.failure.recognizer": "The speech component on this computer is not usable now: it is not running, or what answers is not the program and version that is registered. The recording was not sent. If you started it yourself, close it: Ruyi starts it itself. Try again; if that does not help, restart Ruyi and see its state under Settings → Add-on components."
   ,"settings.toolbox.update.workbench": "This component needs Ruyi {{needs}} or later, this is {{have}}. Update Ruyi first, then it is connected automatically."

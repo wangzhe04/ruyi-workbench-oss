@@ -454,10 +454,10 @@ function startServerSandbox({ base, legacy, next, source, acquire, migrate }) {
     resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ legacy, next }),
     lstatOrNull: value => { try { return fs.lstatSync(value); } catch { return null; } },
     isDirectServeInvocation: () => true,
-    ServerOwnership: { acquire: async () => { throw new Error('fallback acquire must not run'); }, canonicalRoot: async value => value },
-    WorkDataMaintenanceRuntimeHooks: { acquireServe: acquire },
+    ServerOwnership: { acquire, canonicalRoot: async value => value },
+    WorkDataMaintenanceHooks: { anyHelperMayStillRun: () => false }, 
     WorkDataRootHooks: { bind: async () => ({ present: false }), ready: () => true },
-    journalResumeRetirements: async () => {}, // This sandbox isolates root selection and legacy-migration admission.
+    DataStopHooks: { look: async () => null, damaged: () => null }, DataBackupHooks: {}, // ordinary data
     migrateLegacyDataRoot: migrate,
     startServerInner: async () => 'served', confirmDataRoot() {}, finishBootCliPathProbes: () => {},
     START_ERROR_KINDS: [], PrivacyCore: { configHooks: {} }, writeStartError: async () => {},
@@ -467,7 +467,7 @@ function startServerSandbox({ base, legacy, next, source, acquire, migrate }) {
   return sandbox;
 }
 
-test('B3 migration gate: a live preference keeps acquireServe on the base and never calls migration', async t => {
+test('B3 migration gate: with a start record only its folder is locked, and the old default folder is never moved', async t => {
   const f = await fixture(t), id = await identity(f.target);
   await writePreference(f.home, preference(f.target, id));
   const legacy = legacyRoot(f.home), next = defaultNext(f.home);
@@ -476,11 +476,11 @@ test('B3 migration gate: a live preference keeps acquireServe on the base and ne
   let acquired = null, migrations = 0;
   const sandbox = startServerSandbox({
     base: f.target, legacy, next, source: 'preference',
-    acquire: async ({ base, roots }) => { acquired = { base, roots: [...roots] }; return { portable: false }; },
+    acquire: async roots => { acquired = [...roots]; return { release: async () => {} }; },
     migrate: () => { migrations += 1; return { moved: false, reason: 'no-legacy' }; },
   });
   assert.equal(await sandbox.start({}), 'served');
-  assert.deepEqual(acquired, { base: f.target, roots: [f.target] }, 'only the preference base may join ownership');
+  assert.deepEqual(acquired, [f.target], 'only the folder of the record is locked');
   assert.equal(migrations, 0, 'migrateLegacyDataRoot must not be called');
   assert.equal(sandbox.DATA_ROOT_MIGRATION.moved, false);
   assert.equal(sandbox.DATA_ROOT_MIGRATION.reason, 'boot-root-preference');
@@ -498,12 +498,12 @@ test('B3 migration gate: without a preference startServer still owns the default
   let acquired = null, migrations = 0;
   const sandbox = startServerSandbox({
     base: next, legacy, next, source: 'default',
-    acquire: async ({ base, roots }) => { acquired = { base, roots: [...roots] }; return { portable: false }; },
+    acquire: async roots => { acquired = [...roots]; return { release: async () => {} }; },
     migrate: () => { migrations += 1; return { moved: false, reason: 'no-legacy' }; },
   });
   assert.equal(await sandbox.start({}), 'served');
   assert.equal(migrations, 1, 'the original migration gate still runs without a preference');
-  assert.equal(acquired.base, next);
-  assert.ok(acquired.roots.includes(legacy) && acquired.roots.includes(next), 'legacy and next still join the default ownership roots');
+  assert.equal(acquired[0], next);
+  assert.ok(acquired.includes(legacy) && acquired.includes(next), 'legacy and next still join the default ownership roots');
   assert.equal(sandbox.DATA_ROOT_MIGRATION.reason, 'no-legacy');
 });

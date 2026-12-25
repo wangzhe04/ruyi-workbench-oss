@@ -183,7 +183,7 @@ disk or for a new computer, also make a backup with a password.
   comes with Windows leaves out files with Chinese names; use 7-Zip or the like when you unpack by hand.
 - The page lists only the first gaps; the complete list is in `ruyi-backup/end.json` in the archive.
 - Not included: `webcache` and `agent-worktrees` (both can be ticked), `desktop/EBWebView`, `.work-data` (except the generation
-  in use, which is `data/`), `gemma2-resident-owners`, `runtime.json`, `mcp-host-v1.json`, `last-start-error.json`, `generated/workbench.mcp*.json`, temporary files, and a
+  in use, which is `data/`), `quarantine-v1` (what a crash had left behind and a check of 3.1 or 3.2 put aside), `gemma2-resident-owners`, `runtime.json`, `mcp-host-v1.json`, `last-start-error.json`, `generated/workbench.mcp*.json`, temporary files, and a
   `work-data-key-v1.json` that is no longer used.
 - Limit: 500,000 files in one backup. Measured with 2 GB in 50,000 files: about 3 minutes to back up and 5.5 minutes to restore,
   on a development computer that was busy with other work.
@@ -241,6 +241,9 @@ If `RUYI_HOME` is not set, no move is unfinished and only the registered disk is
 default place and says so at the top. Close Ruyi, connect the disk and open it again.
 
 **Data that 3.1 encrypted**
+
+From 3.3 on Ruyi does not open encrypted data. The service shows only a page that explains it and changes no file; `doctor`,
+`install` and `mcp-config` print the same words and end with exit code 1.
 
 `Convert-Encrypted-Data.cmd` is in the program folder. It does not need Ruyi to run, uses no network and only reads the original.
 Unattended use:
@@ -726,7 +729,7 @@ M2-7 covers managed MCP text results, resources and bounded notifications in nat
 
 **Pictures, videos and recordings with redaction on.** The originals do not go to a model. Pictures are drawn again on this computer, and recognized sensitive text is covered in black; of a video the model gets at most four such stills at a time. This needs the Full package and a model that accepts pictures. A recording goes only to a ruyi-toolbox speech component on this computer whose registration file says `"sendsOut": false`. Before every piece of sound Ruyi asks the component's `/health` and compares the name and the version with the registration. Without this statement a component counts as one that may send, and gets no recording. A cloud recognizer never gets one. Components from the time of 3.1 do not have the statement; they have to be updated first, to a version that has it. It is a promise of the component's author, and Ruyi cannot check it. While redaction is on, dictated sentences are not sent to a language model for correction. The exact conditions are in the [component guide](../../../docs/architecture/ruyi-hyperlink-components_EN.md#while-privacy-protection-is-on).
 
-Encryption of all work data, including chats, attachments and indexes, is being withdrawn: as of 3.1.0 it can no longer be turned on, and a later version removes it. How to turn encrypted data into normal data is in "Data that 3.1 encrypted" in section 1.
+Encryption of all work data, including chats, attachments and indexes, has been withdrawn: since 3.1.0 it can no longer be turned on, and from 3.3 on Ruyi does not open data that was encrypted this way. How to turn encrypted data into normal data is in "Data that 3.1 encrypted" in section 1.
 
 - App copy buttons use a protected copy bound to its source. For content without a verifiable source, literal copying requires the host to confirm protection is currently off; aliases are never restored by this fallback. The startup-failure diagnostic-copy button always produces a safe summary. Manual text selection and Ctrl+C remain under your control.
 - "Review privacy settings" and "Choose this thread’s engine" in a privacy error only open the relevant page; they do not disable protection or resend. Explicitly save recovered settings or select a native engine, then start a fresh request. If a result was withheld, check local changes or delivery status before repeating any operation.

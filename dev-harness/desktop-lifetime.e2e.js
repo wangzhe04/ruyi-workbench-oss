@@ -8,7 +8,6 @@
 // --idle --semantic verifies an explicitly selected local EmbeddingGemma 2.
 // --gemma2-package DIR runs that scenario with the extracted package's Node, server and default portable model.
 // --owner-exit tests abrupt termination of this fixture's console owner.
-// --handoff requests a real export; add --require-export to require a verified, downloadable package.
 // --dual starts a second console owner with its own data root and the same model profile.
 // --idle --nested-job / --outer-quota places only the fixture host in an extra Windows Job.
 // --restart adds two same-data-root starts to --idle --semantic --dual --owner-exit (no window).
@@ -36,8 +35,7 @@ if(packageAt>=0){
 }
 const flags=new Set(args);
 const windowMode=flags.has('--window'),idle=flags.has('--idle'),holdUI=flags.has('--hold-ui'),semantic=flags.has('--semantic');
-const ownerExit=flags.has('--owner-exit'),handoff=flags.has('--handoff'),dual=flags.has('--dual'),restart=flags.has('--restart');
-const requireExport=flags.has('--require-export');
+const ownerExit=flags.has('--owner-exit'),dual=flags.has('--dual'),restart=flags.has('--restart');
 const nestedJob=flags.has('--nested-job'),outerQuota=flags.has('--outer-quota'),innerQuota=flags.has('--inner-quota');
 if(flags.has('--desktop-app')){
  const resources=flags.has('--resources');
@@ -47,13 +45,12 @@ if(flags.has('--desktop-app')){
   .then(()=>runner.ok(true,'production desktop window, service, model and WebView lifetime verified'))
   .catch(error=>runner.fail(error.stack)).finally(()=>runner.done());
 }else{
- if(flags.size!==args.length||args.some(value=>!['--window','--idle','--hold-ui','--semantic','--owner-exit','--handoff','--require-export','--dual','--nested-job','--outer-quota','--inner-quota','--restart'].includes(value))
-  ||requireExport&&(!handoff||process.platform!=='win32')
+ if(flags.size!==args.length||args.some(value=>!['--window','--idle','--hold-ui','--semantic','--owner-exit','--dual','--nested-job','--outer-quota','--inner-quota','--restart'].includes(value))
   ||restart&&(!idle||!semantic||!dual||!ownerExit||flags.size!==5)
   ||innerQuota&&(!idle||flags.size!==2)
-  ||(nestedJob||outerQuota)&&(!idle||windowMode||dual||ownerExit||handoff||nestedJob&&outerQuota)
-  ||holdUI&&!windowMode||semantic&&(!idle||windowMode)||(ownerExit||handoff||dual)&&!semantic||handoff&&(ownerExit||dual))
-  throw Error('Use --idle [--semantic] [--nested-job or --outer-quota], --idle --inner-quota, --idle --semantic [--dual] [--owner-exit], --idle --semantic --dual --owner-exit --restart, --idle --semantic --handoff [--require-export], --window, or --window --hold-ui');
+  ||(nestedJob||outerQuota)&&(!idle||windowMode||dual||ownerExit||nestedJob&&outerQuota)
+  ||holdUI&&!windowMode||semantic&&(!idle||windowMode)||(ownerExit||dual)&&!semantic)
+  throw Error('Use --idle [--semantic] [--nested-job or --outer-quota], --idle --inner-quota, --idle --semantic [--dual] [--owner-exit], --idle --semantic --dual --owner-exit --restart, --window, or --window --hold-ui');
  if(process.platform!=='win32'){console.log('SKIP DESKTOP LIFETIME: Windows Job/Framework required');process.exitCode=0;}
  else void main();
 }
@@ -62,7 +59,7 @@ function prepareScene(dir){
  const data=p.join(dir,'data'),temp=p.join(dir,'temp');
  fs.mkdirSync(data);fs.mkdirSync(temp);
  const {env}=fixtureChildEnv({perTest:true});Object.assign(env,{RUYI_HOME:data,TEMP:temp,TMP:temp,WCW_TEST_NO_NET_ANCHORS:'1'});delete env.WIN_CLAUDE_WORKBENCH_HOME;delete env.RUYI_TEST_SERVER_JS;delete env.RUYI_DESKTOP_CONTROL_V1;
- for(const key of Object.keys(env))if(/^(?:ANTHROPIC_|OPENAI_|DEEPSEEK_|KIMI_|CLAUDE_|CODEX_|RUYI_(?:INTERNAL_|MAINTENANCE_|DESKTOP_))/.test(key.toUpperCase()))delete env[key];
+ for(const key of Object.keys(env))if(/^(?:ANTHROPIC_|OPENAI_|DEEPSEEK_|KIMI_|CLAUDE_|CODEX_|RUYI_(?:INTERNAL_|DESKTOP_))/.test(key.toUpperCase()))delete env[key];
  if(packageRoot)for(const key of Object.keys(env))if(/^RUYI_SEMANTIC_GEMMA2_(ROOT|LOCK_SHA256)$/i.test(key))delete env[key];
  const actorFile=p.join(dir,'synthetic-cli.json'),fakeCLI=p.join(dir,'synthetic-cli.cjs');
  if(!idle){fs.writeFileSync(fakeCLI,["const fs=require('node:fs');",'const capEnvPresent=Object.keys(process.env).some(key=>key.toUpperCase()==="RUYI_DESKTOP_CONTROL_V1");',
@@ -251,7 +248,7 @@ async function main(){
   }
   const {registered,url}=await readyProbe(primary,windowMode);
   runner.ok(true,'actual serve is assigned to its Job before resume and registered with the same kernel identity');
-  let originals,initial,second,restartBaseline,closingRole=registered,exportOutcome;
+  let originals,initial,second,restartBaseline;
   const residentHomes=()=>fs.readdirSync(p.join(profile,'resident-homes'));
   async function observeModel(probe,url,role,parentPid,{otherHomes=[],waitForWarmup=true}={}){
    assert.ok(Number.isSafeInteger(role?.pid)&&role.pid>0&&/^\d+$/.test(role.created),'registered model host identity missing');
@@ -332,75 +329,6 @@ async function main(){
     });
     runner.ok(true,'two ServerHost owners have registered separate Jobs, listeners and ready Gemma 2 workers on the same profile');
    }
-   if(handoff){
-    const backups=p.join(dir,'backups');
-    fs.mkdirSync(backups);
-    const status=await requestJson(url,initial.runtime.token,'/api/work-data/status');
-    assert.equal(status.status,200,'initial maintenance status');
-    assert.equal(status.value.capabilities?.worker,true,'real maintenance worker available');
-    assert.equal(status.value.job,null,'no existing maintenance job');
-    const submit=await requestJson(url,initial.runtime.token,'/api/work-data/jobs',{
-     operation:'export',password:'synthetic SR6 export password',backupDirectory:backups,expectedAuthority:status.value.authority
-    });
-    assert.equal(submit.status,202,'export request: '+(submit.value.error?.code||'accepted'));
-    const id=submit.value.job?.id;
-    assert.match(id||'',/^[a-f0-9]{48}$/,'accepted export job identity');
-    checkpoint('handoff-accepted',{id,operation:'export',port:initial.runtime.port,authority:status.value.authority});
-
-    let successorUrl;
-    await waitFor(primary,()=>{
-     if(events.some(uncertain))throw Error('desktop host reported uncertainty during maintenance handoff');
-     successorUrl=events.filter(row=>row.phase==='ready')[1]?.url;
-     return Boolean(successorUrl);
-    },140000,'maintenance successor ready');
-    assert.equal(successorUrl,url,'successor publishes the exact original listener');
-    const transfers=events.filter(row=>row.phase==='transferred');
-    assert.deepEqual(transfers.map(row=>row.role),['cold','successor'],'serve transfers through cold to successor');
-    const [cold,successor]=transfers;
-    for(const role of transfers)assert.ok(events.some(row=>row.phase==='registered'&&row.role===role.role&&sameProcess(row,role)),
-     role.role+' is registered in the same Job');
-    await waitFor(primary,()=>[registered,cold].every(role=>['exited','channel-closed'].every(phase=>
-     events.some(row=>row.phase===phase&&row.role===role.role&&sameProcess(row,role)))),15000,'original serve and cold role exit');
-    const previousRows=await processRows(originals.map(row=>row.pid));
-    const remaining=originals.filter(original=>previousRows.some(row=>sameProcess(row,original)));
-    const oldHomeRemoved=!residentHomes().includes(initial.home);
-    checkpoint('handoff-retired',{oldProcesses:originals,remaining,oldHomeRemoved,cold,successor});
-    assert.equal(remaining.length,0,'old serve and model are gone before closing the successor');
-    assert.ok(oldHomeRemoved,'old resident home is gone before closing the successor');
-    const next=await observeModel(primary,successorUrl,successor,cold.pid);
-    assert.ok(next.runtime.token!==initial.runtime.token,'successor uses a fresh runtime token');
-    assert.ok(next.identities.every(identity=>!originals.some(original=>sameProcess(identity,original))),'successor serve and worker have new identities');
-    const completed=await requestJson(successorUrl,next.runtime.token,'/api/work-data/status');
-    assert.equal(completed.status,200,'successor maintenance status');
-    assert.deepEqual(completed.value.authority,status.value.authority,'export retains the original authority');
-    assert.equal(completed.value.job,null,'successor does not retain the warm job');
-    let result;
-    if(completed.value.lastResult){
-     const {id:resultId,operation,state,backupState}=completed.value.lastResult;
-     assert.deepEqual([resultId,operation,state,backupState],[id,'export','verified','present'],'successor reports this verified export');
-     result={operation,state,backupState};
-     if(requireExport){
-      const {verifyExportPackage}=require('./lib/desktop-handoff-export.cjs');
-      result.package=await verifyExportPackage({url:successorUrl,token:next.runtime.token,id,backups,data,
-       sourceAuthority:status.value.authority,record:completed.value.lastResult});
-     }
-    }else{
-     // The production recovery successor also proves the original root and
-     // advertises the failed job by ID. Preserve the export failure separately.
-     const recovered=await requestJson(successorUrl,next.runtime.token,'/api/work-data/jobs/'+id);
-     assert.equal(recovered.status,200,'successor reports the export outcome');
-     const {id:resultId,operation,state,recovered:isRecovered,operationMayHaveExecuted,error,reason}=recovered.value.job;
-     assert.deepEqual([resultId,operation,state,isRecovered,operationMayHaveExecuted],[id,'export','failed',true,false],'successor reports this recovered export failure');
-     result={operation,state,error,reason,recovered:isRecovered,operationMayHaveExecuted};
-     console.log('Export recovered after '+error+' ('+reason+')');
-    }
-    exportOutcome=result;
-    checkpoint('handoff-complete',{id,port:next.runtime.port,cold,successor,newProcesses:next.identities,result});
-    runner.ok(true,'production maintenance transfers serve to cold and successor in the original Job and reports the submitted job outcome');
-    runner.ok(true,'old model and resident home are gone while the same-port successor has a new ready model');
-    originals=next.identities;
-    closingRole=successor;
-   }
   }
   if(!idle){
    const runtime=JSON.parse(fs.readFileSync(p.join(data,'runtime.json'),'utf8')),address=new URL(url),body=Buffer.from(JSON.stringify({message:'Synthetic lifetime stop; no external provider.',cwd:dir}));
@@ -415,7 +343,7 @@ async function main(){
   if(peer)assertRunning(peer);
   await closeProbe(primary,ownerExit);
   checkpoint('events',events);checkpoint('terminal',{...receipt(primary),chatClosed,mode:windowMode?'window':'host'});
-  assertClosed(primary,closingRole,ownerExit);
+  assertClosed(primary,registered,ownerExit);
   if(nestedJob){
    assertOuterJob(primary,false);
    runner.ok(true,'the real serve belongs to both Jobs, closes normally and leaves only the fixture owner in the outer Job');
@@ -425,7 +353,7 @@ async function main(){
   if(originals){
    const remaining=await exitedProcesses(primary,originals);
    const homeCount=residentHomes().length;
-   checkpoint('semantic-after',{mode:ownerExit?'owner-exit':handoff?'handoff':'normal',originals,remaining,homeCount});
+   checkpoint('semantic-after',{mode:ownerExit?'owner-exit':'normal',originals,remaining,homeCount});
    runner.ok(true,'Windows no longer observes either closing serve or semantic worker identity');
    if(!ownerExit&&!dual)runner.ok(homeCount===0,'normal close removes this worker’s private resident home');
   }
@@ -499,10 +427,6 @@ async function main(){
    }
    checkpoint('dual-complete',{remaining,homeCount:residentHomes().length});
    runner.ok(true,'the second owner independently drains its Job and removes its own model home');
-  }
-  if(requireExport){
-   assert.equal(exportOutcome?.state,'verified','a verified export is required; successor reported '+JSON.stringify(exportOutcome));
-   runner.ok(true,'verified export, durable record and downloaded package agree for this job after the host has closed');
   }
  }catch(error){
   runner.fail(error.stack||String(error));

@@ -1837,13 +1837,13 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     ok(await wait("!document.querySelector('.hl-dialog') && document.activeElement.id==='hyperlinkProjectBtn'"),
       'Escape returns to the keyboard launcher');
     await evaluate('hlTest.blank=false');
-    await evaluate("hlTest.reject='rlink.protected'");
+    await evaluate("hlTest.reject='rlink.disabled'");
     await click('#hyperlinkProjectBtn');
-    ok(await wait("document.querySelector('.hl-content [role=alert]')?.textContent.includes('protected')"), 'protected data gets a reason instead of an empty list');
+    ok(await wait("document.querySelector('.hl-content [role=alert]')?.textContent.includes('Check privacy mode')"), 'a refused history gets a reason instead of an empty list');
     await fx.escape();
     await evaluate('hlTest.reject=null');
     await click('#hyperlinkProjectBtn');
-    ok(await wait("!!document.querySelector('.hl-player button')"), 'workspace can reopen after a protected result');
+    ok(await wait("!!document.querySelector('.hl-player button')"), 'workspace can reopen after a refusal');
     await click('[data-draft=delivery]');
     ok(await wait("!document.querySelector('.hl-dialog') && document.querySelector('#promptInput').value.includes('"+takes[0].ref+"') && document.querySelector('#promptInput').value.includes('"+takes[0].sha256+"')"),
       'delivery draft includes only the exact identity and never submits');

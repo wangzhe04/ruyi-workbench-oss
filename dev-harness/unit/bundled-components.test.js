@@ -32,7 +32,7 @@ test('a folder with component.json is a component: paths belong to its folder, i
   const [alpha] = list;
   assert.equal(alpha.bundled, true);
   assert.deepEqual([alpha.run.command, alpha.run.cwd], [process.execPath, path.join(shipped, 'alpha')], 'node is the one the workbench runs with');
-  // Not inside: encryption, export and restore read the whole data folder and have a size limit.
+  // Not inside: works can be large and are kept beside chats and settings.
   assert.equal(alpha.run.env.RUYI_COMPONENT_DATA, path.join(data + '-components', 'alpha'));
   assert.equal(alpha.hyperlink.studio, path.join(data + '-components', 'alpha', 'studio'));
   assert.deepEqual(fs.readdirSync(path.join(home, 'components')), [], 'nothing is registered in the home folder');
@@ -180,18 +180,18 @@ test('what a component wrote is private data of the workbench for every file too
   fs.rmSync(data + '-components', { recursive: true });
 });
 
-test('a component that keeps spoken text in the open is not offered while encryption or privacy protection is on', windowsOnly, () => {
+test('a component that keeps spoken text in the open is not offered while privacy protection is on', windowsOnly, () => {
   const link = { schema: 1, studio: 'studio', tools: { say: { role: 'submit', key: 'key' }, state: { role: 'status', id: 'id' } } };
   ship('alpha', { storesText: true, hyperlink: link }); ship('beta', { storesText: false });
   const ids = extra => (app.invalidateToolboxCache(), app.enabledToolboxComponents(config(extra)).map(c => c.id));
   const row = extra => app.ToolboxHooks.statusView(config(extra)).components.find(c => c.id === 'alpha');
   assert.deepEqual(ids(), ['alpha', 'beta']);
-  for (const [extra, reason] of [[{ workDataEncryptionV1: true }, 'encryption'], [{ privacyModeV1: 'basic' }, 'privacy'], [{ privacyModeV1: 'strict' }, 'privacy']]) {
+  for (const [extra, reason] of [[{ privacyModeV1: 'basic' }, 'privacy'], [{ privacyModeV1: 'strict' }, 'privacy']]) {
     assert.deepEqual(ids(extra), ['beta'], reason);
     assert.deepEqual([row(extra).enabled, row(extra).state, row(extra).withheld], [true, 'withheld', reason], 'the page can say why');
     assert.ok(!app.resolveExternalMcpServers(config(extra)).some(e => e.id === 'toolbox-alpha'));
   }
-  assert.equal(row({ toolbox: { autoDiscover: true, disabled: ['alpha'] }, workDataEncryptionV1: true }).state, 'disabled', 'switched off by the user comes first');
+  assert.equal(row({ toolbox: { autoDiscover: true, disabled: ['alpha'] }, privacyModeV1: 'basic' }).state, 'disabled', 'switched off by the user comes first');
   // Without a valid declaration there is no record of whom a take belongs to.
   for (const wrong of [undefined, { ...link, studio: '..\\\\x' }, { ...link, tools: {} }]) {
     ship('alpha', { storesText: true, hyperlink: wrong });

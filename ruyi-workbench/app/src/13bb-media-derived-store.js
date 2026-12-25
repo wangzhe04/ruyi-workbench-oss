@@ -209,7 +209,3 @@ const MediaDerivedStore = ((io, nodePath, cryptoApi, zlibApi) => {
   }
   return Object.freeze({ create, validateSealedText, SCHEMA, PURPOSE, LIMITS:Object.freeze({MAX_PNG,MAX_TEXT,MAX_FILE,MAX_PIXELS}) });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'), require('node:zlib'));
-// Fixed late binding: no later-module reference from the early migration codec. Structural validation grants no use/send authority.
-if (typeof WorkDataMigrationCodecs !== 'undefined' && WorkDataMigrationCodecs.Hooks) Object.defineProperty(WorkDataMigrationCodecs.Hooks, 'mediaDerived', {
-  value: Object.freeze({ validateSealedText: MediaDerivedStore.validateSealedText, maxPlaintextBytes: MediaDerivedStore.LIMITS.MAX_TEXT }),
-  enumerable: true, writable: false, configurable: false });

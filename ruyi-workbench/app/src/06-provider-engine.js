@@ -488,6 +488,7 @@ const AUDIT_SUMMARY_MAP = {
   autonomy_grant_consume: '消耗授权',
   autonomy_grant_revoked: '撤销授权',
   autonomy_grant_expired: '授权过期',
+  sealed_files_skipped: '跳过了打不开的加密旧文件',
 };
 // Fields worth surfacing per kind in the timeline row's one-line summary suffix (kept short; full record
 // goes to `detail`). Purely cosmetic — absent fields are skipped.
@@ -511,6 +512,8 @@ function auditSummaryFor(rec) {
     if (rec.tool) bits.push(String(rec.tool)); if (rec.remaining != null) bits.push('剩 ' + rec.remaining + ' 次');
   } else if (kind === 'autonomy_grant_revoked') {
     if (rec.count != null) bits.push(rec.count + ' 张'); else if (rec.tool) bits.push(String(rec.tool));
+  } else if (kind === 'sealed_files_skipped') {
+    if (rec.place) bits.push(String(rec.place)); if (rec.count != null) bits.push(rec.count + ' 个');
   }
   return bits.length ? `${base}（${bits.join(' · ')}）` : base;
 }
@@ -1234,10 +1237,11 @@ async function readUserPlaybookText(fileName) {
 const ownFileOf = row => row.file.toLowerCase() === (row.value.id + '.json').toLowerCase();
 const ownFileLast = rows => rows.sort((a, b) => Number(ownFileOf(a)) - Number(ownFileOf(b)));
 // 删一份:只删列表里显示的那个文件;一份都没显示时(<id>.json 写坏了)才删 <id>.json。写着同一个 id 的别的文件(自己复制出来留底的,或者是另一份、只是没改 id)从没在列表里出现过:
-// 改个名字留着(不再以 .json 结尾,列表不读它),不删。先改名、后删,中途停下什么都没少。rows 是这个文件夹里读得懂的每一份,按 ownFileLast 排好。
-async function deleteOwnFile(dir, id, rows) {
+// 改个名字留着(不再以 .json 结尾,列表不读它),不删。先改名、后删,中途停下什么都没少。rows 是这个文件夹里读得懂的每一份,按 ownFileLast 排好;
+// rows.sealed 是读不出的密文文件,不改名也不删。要删的正是它、别的一份也没有时,用 read 再读它一次,把「打不开」的错误抛出去(与保存时同一句),不说成「没有这一份」。
+async function deleteOwnFile(dir, id, rows, read) {
   const plain = name => process.platform === 'win32' ? name.toLowerCase() : name, mine = rows.filter(row => row.value.id === id).map(row => row.file), shown = mine[mine.length - 1];
-  const own = (await fsp.readdir(dir).catch(() => [])).filter(name => plain(name) === plain(id + '.json') && !rows.some(row => row.file === name && row.value.id !== id));
+  const own = (await fsp.readdir(dir).catch(() => [])).filter(name => plain(name) === plain(id + '.json') && !(rows.sealed || []).includes(name) && !rows.some(row => row.file === name && row.value.id !== id));
   const gone = shown ? [shown] : own;
   const step = (file, work) => work().then(() => 1, error => { if (error.code === 'ENOENT') return 0; throw storageFailure('storage.delete_failed', file, error); });
   let done = 0;
@@ -1246,11 +1250,13 @@ async function deleteOwnFile(dir, id, rows) {
     done += await step(file, () => fsp.rename(path.join(dir, file), path.join(dir, aside)));
   }
   for (const file of gone) done += await step(file, () => fsp.unlink(path.join(dir, file)));
+  const locked = !done && (rows.sealed || []).find(name => plain(name) === plain(id + '.json'));
+  if (locked) await read(locked).catch(error => { if (error.code !== 'ENOENT') throw error; });
   return done;
 }
 // Read every *.json in a dir, normalize each; skip unreadable/invalid.
 async function readPlaybookFiles(dir) {
-  const rows = [];
+  const rows = [], sealed = sealedFilesIn('playbooks');
   const userFiles = path.resolve(dir) === path.resolve(paths.playbooks);
   let files = [];
   try { files = await fsp.readdir(dir); } catch { return rows; } // dir absent → empty
@@ -1268,14 +1274,17 @@ async function readPlaybookFiles(dir) {
       const value = normalizePlaybook(safeJsonParse(text.replace(/^\uFEFF/, ''), null));
       if (value) rows.push({ file: f, value });
     } catch (error) {
-      if (String(error && error.code || '').startsWith('work_data')) throw error;
+      if (!await sealed.skip(error, f) && String(error && error.code || '').startsWith('work_data')) throw error;
       /* skip unreadable/corrupt legacy records */
     }
   }
-  return ownFileLast(rows);
+  return ownFileLast(sealed.tell(rows));
 }
 // Returns a Map<id, playbook>.
-async function readPlaybooksFromDir(dir) { return new Map((await readPlaybookFiles(dir)).map(row => [row.value.id, row.value])); }
+async function readPlaybooksFromDir(dir) {
+  const rows = await readPlaybookFiles(dir);
+  return Object.defineProperty(new Map(rows.map(row => [row.value.id, row.value])), 'sealed', { value: rows.sealed });   // 跳过了哪些密文文件,调用方要知道
+}
 
 // Built-ins ∪ user (user id collisions OVERRIDE built-in). Returns an array; each entry carries `builtin`
 // (true when it came from resources/, and no同名 user override) so the DELETE route can refuse built-in删除.
@@ -1284,6 +1293,8 @@ async function loadAllPlaybooks() {
   const users = await readPlaybooksFromDir(paths.playbooks);
   const merged = new Map();
   for (const [id, pb] of builtins) merged.set(id, { ...pb, builtin: true });
+  // 用户改过的那份是密文、读不出:同名的内置模板也不出现。拿它顶替,人和模型就会照着另一套步骤做而不知道。
+  for (const file of users.sealed || []) merged.delete(file.slice(0, -5));
   for (const [id, pb] of users) merged.set(id, { ...pb, builtin: false }); // user后读 → 覆盖内置(id 冲突)
   return [...merged.values()];
 }
@@ -1419,7 +1430,7 @@ async function deleteUserPlaybook(id) {
   const safe = String(id || '');
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(safe)) return { ok: false, error: 'invalid playbook id' };
   // 名字不一样、里面写着同一个 id 的文件也要让开(见 deleteOwnFile):修前那样的模板删不掉,或者删了自己那份、旧的又冒出来。
-  if (!await deleteOwnFile(paths.playbooks, safe, await readPlaybookFiles(paths.playbooks))) {
+  if (!await deleteOwnFile(paths.playbooks, safe, await readPlaybookFiles(paths.playbooks), readUserPlaybookText)) {
     // No user file — is it a built-in? Then refusing (built-ins不可删). Else genuinely not found.
     const builtins = await readPlaybooksFromDir(builtinPlaybooksDir());
     if (builtins.has(safe)) return { ok: false, builtin: true, error: '内置 playbook 不可删除' };
@@ -2461,7 +2472,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   const addState = text => { state.push(text); add('turn', text); };
   add('turn', state[0]);
   const offeredNames = new Set((tools || []).map(t => t && t.function && t.function.name).filter(Boolean));
-  if (offeredNames.has('hyperlink') && process.env.RUYI_HYPERLINK!=='0' && !config?.workDataEncryptionV1 &&
+  if (offeredNames.has('hyperlink') && process.env.RUYI_HYPERLINK!=='0' &&
       (!config?.privacyModeV1 || config.privacyModeV1==='off') &&
       enabledToolboxComponents(config||{}).some(c=>c.kind==='mcp' && c.id==='kimodo' && Number.parseInt(c.version,10)>=2)) {
     add('rules',getPromptPack(config && config.locale).capability.motionBrief);

@@ -44,10 +44,8 @@ const DataBackupHost = (() => {
   // The home folder can be given in any spelling (C:/x, a trailing slash). Nothing here may stop the server from loading.
   const userHome = path.resolve(os.homedir());
   let owner = null;
-  const startRecord = () => owner ||= WorkDataMaintenanceRuntimeHooks.rootPreference || WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush });
+  const startRecord = () => owner ||= WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush });
   const preference = { inspect: () => startRecord().inspect(), write: (value, previous, options) => startRecord().write(value, previous, options), remove: receipt => startRecord().remove(receipt) };
-  // Our own flush instead of the native helper of the old machinery (13au keeps an owner that is already there).
-  try { if (!WorkDataMaintenanceRuntimeHooks.rootPreference) WorkDataMaintenanceRuntimeHooks.rootPreference = WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush }); } catch { /* asked again when it is needed */ }
   const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, names: () => [path.resolve(dataRoot()), ...dataRootAliases()], preference, adopt: adoptDataRoot, confirm: confirmDataRoot, flushLogs: () => flushWorkbenchLogs({ allowFailure: true }), desktop: () => desktopLifetimeBootstrap !== null,
     settle: (ctx, work, options) => backup.settle(ctx, work, options), converter, place: (target, place) => restore.place(target, place),
     async own(dirs) { try { const lease = await ServerOwnership.acquire(dirs); return () => lease.release(); } catch { return null; } } });
@@ -81,13 +79,18 @@ const DataBackupHost = (() => {
 
   // ── what the page shows ─────────────────────────────────────────────────────────────────────────────────────────
   let placeSeen = null;
+  // After a switch or a move nothing is taken in until the program is opened again: the message box says so.
+  const restart = () => { const row = home.restart(); return row && { ...row, variable: explicitName(), desktop: desktopLifetimeBootstrap !== null }; };
+  // Whether new work is taken in, what is going on, and whether the program has to be opened again. Nothing is read from the
+  // disk for it: while the message box is locked it asks every few seconds, also when the data folder is just being moved.
+  const intake = () => ({ ok: true, maintenance: { phase: WorkDataMaintenanceHooks.status().phase, accepting: WorkDataMaintenanceHooks.accepting() }, job: view(job), restart: restart() });
   async function status({ measure = false } = {}) {
     if (!placeSeen || Date.now() - placeSeen.at > 15000) placeSeen = { at: Date.now(), value: await home.where() };
     const place = placeSeen.value, day = new Date().toISOString().slice(0, 10).replace(/-/g, ''), documents = path.join(userHome, 'Documents');
     // A name that is taken, by an earlier try of the same day for example, would only be refused.
     const free = base => { for (let n = 1; ; n++) { const dir = n > 1 ? base + '-' + n : base; if (n > 99 || ![dir, dir + '-components'].some(name => fs.existsSync(name))) return dir; } };
-    return { ok: true, place: { start: place.start, active: place.active, usual: place.usual, atHome: place.atHome, variable: place.explicit, mode: place.mode, leftovers: place.leftovers, unfinished: place.unfinished, obstacle: place.obstacle, desktop: desktopLifetimeBootstrap !== null },
-      suggested: { directory: path.join(fs.existsSync(documents) ? documents : userHome, '如意备份'), target: free(place.usual + '-restored-' + day), plain: free(place.usual + '-plain-' + day) }, job: view(job), restart: home.restart(), notice: home.notice(), converter: fs.existsSync(converterFile()), oldCopies: await home.oldCopies({ measure }) };
+    return { ...intake(), place: { start: place.start, active: place.active, usual: place.usual, atHome: place.atHome, variable: place.explicit, mode: place.mode, leftovers: place.leftovers, unfinished: place.unfinished, obstacle: place.obstacle, desktop: desktopLifetimeBootstrap !== null },
+      suggested: { directory: path.join(fs.existsSync(documents) ? documents : userHome, '如意备份'), target: free(place.usual + '-restored-' + day), plain: free(place.usual + '-plain-' + day) }, notice: home.notice(), converter: fs.existsSync(converterFile()), oldCopies: await home.oldCopies({ measure }) };
   }
   const text = (value, limit = 1024) => { if (value === undefined || value === null || value === '') return undefined; if (typeof value !== 'string' || value.length > limit) fail('request_invalid'); return value; };
   const argsFor = body => ({ backup: { directory: text(body.directory), password: text(body.password), include: Array.isArray(body.include) ? body.include.filter(name => Object.hasOwn(DataFolders.OPTIONAL, name)) : [], skipUnreadable: body.skipUnreadable === true },
@@ -95,7 +98,7 @@ const DataBackupHost = (() => {
     home: { keyPackage: text(body.keyPackage), password: text(body.password), acceptUnreadable: body.acceptUnreadable === true }, convert: { target: text(body.target), keyPackage: text(body.keyPackage), password: text(body.password), acceptUnreadable: body.acceptUnreadable === true } })[body.kind];
   async function handle(req, res, pathname) {
     try {
-      if (req.method === 'GET' && pathname === '/api/data-backup/status') { send(res, json(await status({ measure: /[?&]measure=1\b/.test(req.url) }))); return true; }
+      if (req.method === 'GET' && pathname === '/api/data-backup/status') { send(res, json(/[?&]brief=1\b/.test(req.url) ? intake() : await status({ measure: /[?&]measure=1\b/.test(req.url) }))); return true; }
       if (req.method === 'POST' && pathname === '/api/data-backup/scan') { const body = await readJsonBody(req) || {}; send(res, json({ ok: true, ...await backup.scan({ include: argsFor({ kind: 'backup', include: body.include }).include }) })); return true; }
       if (req.method === 'POST' && pathname === '/api/data-backup/inspect') { const body = await readJsonBody(req) || {}; send(res, json({ ok: true, ...await restore.inspect({ file: text(body.file), password: text(body.password) }) })); return true; }
       if (req.method === 'POST' && pathname === '/api/data-backup/jobs') { const body = await readJsonBody(req) || {}, args = argsFor(body); if (!args) fail('request_invalid'); send(res, json({ ok: true, job: start(body.kind, args) }, 202)); return true; }
@@ -118,6 +121,32 @@ const DataBackupHost = (() => {
     }[error?.code]; return words ? Object.assign(new Error(words.join('\n')), { code: error.code, params: error.params, ruyiStartErrorKind: 'data-dir-owned' }) : error;
   }
 
+  // Versions before 3.3 kept the package of a restore in a folder ruyi-work-data-upload-… in TEMP. Up to 3.1.0-rc.14 every start made one, with six
+  // characters of any kind at the end (mkdtemp); later ones have 24 hex digits and were made for a package only. Only what they wrote themselves
+  // goes: the marker names this very folder, all else are their packages, and nobody holds its lock. To be deleted in 3.5.
+  async function sweepUploadFolders({ temp = os.tmpdir(), limit = 200 } = {}) {
+    if (process.platform !== 'win32') return 0;
+    const OWNER = 'restore-upload-owner.json', plain = stat => stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1n;
+    const parent = path.resolve(temp), look = file => fsp.lstat(file, { bigint: true }); let removed = 0;
+    for (const name of await fsp.readdir(parent)) {
+      if (removed >= limit) break;
+      if (!/^ruyi-work-data-upload-(?:[a-z0-9]{6}|[a-f0-9]{24})$/i.test(name)) continue;
+      const root = path.join(parent, name), file = path.join(root, OWNER); let lease = null;
+      try {
+        const folder = await look(root), stat = await look(file); if (!folder.isDirectory() || folder.isSymbolicLink() || !folder.ino || !plain(stat) || stat.size > 16384n) continue;
+        const mark = safeJsonParse(await fsp.readFile(file, 'utf8'), null);
+        if (mark?.schema !== 1 || typeof mark.root !== 'string' || !path.isAbsolute(mark.root) || !/^[a-f0-9]{64}$/.test(mark.nonce)) continue;
+        // Compared as folders, not as words: Windows may give TEMP with short names (RUNNER~1), the marker has the long ones, and so has the lock.
+        const named = await look(mark.root); if (named.dev !== folder.dev || named.ino !== folder.ino) continue;
+        lease = await ServerOwnership.acquire([mark.root]);
+        const names = await fsp.readdir(root); if (!names.includes(OWNER) || names.some(entry => entry !== OWNER && !/^restore-upload-[a-f0-9]{48}\.sealed$/.test(entry))) continue;
+        if (!(await Promise.all(names.map(entry => look(path.join(root, entry))))).every(plain)) continue;
+        for (const entry of names) if (entry !== OWNER) await fsp.unlink(path.join(root, entry));
+        await fsp.unlink(file); await fsp.rmdir(root); removed++;   // the marker last: an interrupted sweep is finished by the next start
+      } catch { /* in use, changed or unreadable: it stays */ } finally { await lease?.release().catch(() => {}); }
+    }
+    return removed;
+  }
   ServerOwnership.Hooks.dataMoves = () => job?.state === 'running' || Boolean(home.restart());   // 01g: a start must not wait for this Ruyi then
   // Where this data was before, for everything that cannot wait for `current`. Read again when the file is another one.
   let formerly = null;
@@ -126,7 +155,7 @@ const DataBackupHost = (() => {
     try { const stat = fs.statSync(file, { throwIfNoEntry: false }); if (stat) stamp += '|' + stat.mtimeMs + '|' + stat.size; if (formerly?.stamp === stamp) return formerly;
       return formerly = { stamp, ...DataFolders.former(stat && safeJsonParse(fs.readFileSync(file, 'utf8'), null)) }; } catch { return formerly || DataFolders.former(null); }
   }
-  Object.assign(DataBackupHooks, { handle, former,
+  Object.assign(DataBackupHooks, { handle, former, sweepUploadFolders, startRecord,   // startRecord: 14 clearBootRootPreference
     // A folder that cannot be looked at (a network share that is away) must not keep every file from being read.
     current: file => home.current(file).catch(() => null),
     // The present place of a file or folder below `area` of a former place, '' for anything else. Whether it is there is not looked at.
@@ -138,15 +167,7 @@ const DataBackupHost = (() => {
     // Closing the window: a running job is given up; a switch or move that is done keeps its pause, which 13ax takes over.
     async closeForDesktop() { if (job?.state === 'running') { if (job.phase !== 'exchanging') job.abort.abort(new DOMException('cancelled', 'AbortError')); await job.done; } },
     takeLease: () => home.takeLease(),
-    // After a switch or a move nothing is taken in until the program is opened again: the message box says so (13ah status).
-    restart() { const row = home.restart(); return row && { ...row, variable: explicitName(), desktop: desktopLifetimeBootstrap !== null }; },
-    // The start was refused. For data of the withdrawn encryption the converter is the way that always remains.
-    async failedStartHelp(error) {
-      if (process.argv[2] !== 'serve' || !/^work_data/.test(String(error?.code || error?.message || ''))) return '';
-      const root = dataRoot(), found = await DataFolders.encryptionSigns(root); if (!found.written && !found.leftovers && !found.unfinished && !found.pointerDamaged) return '';
-      return `\n如意没有改动数据。${root} 里的数据用已经停止的实验功能「工作数据加密」保存过，现在打不开。请完全退出如意，然后双击 ${path.join(externalRoot(), 'Convert-Encrypted-Data.cmd')}，按提示把它转成普通数据；原来的数据只读取，不改动。\n`
-        + `Ruyi did not change your data. The data in ${root} was saved with the withdrawn experimental encryption and cannot be opened now. Quit Ruyi completely and run Convert-Encrypted-Data.cmd in the program folder: it turns the data into normal data and only reads the original.`;
-    },
+    tidyAtStart: () => home.tidyAtStart(),
     async finishAtStart() {
       const missed = missedDataRoot(), result = await home.finishAtStart().catch(error => { throw stopped(error); });
       if (explicitName() && !fs.existsSync(dataRoot()) && !fs.existsSync(path.parse(path.resolve(dataRoot())).root)) throw stopped({ code: 'data_backup.drive_away', params: { path: dataRoot() } });

@@ -429,17 +429,21 @@ async function saveAgentRun(run) {
     }
   });
 }
+// 明文数据里的密文快照跳过(02 sealedFilesIn):返回的数组带着 sealed / sealedNewest,最近一次是谁由 missionLatestRun 判。
 async function listAgentRuns(sessionId) {
   const dir = agentRunDir(sessionId);
   let files = []; try { files = await fsp.readdir(dir); } catch { return []; }
-  const out = [];
+  const out = [], sealed = sealedFilesIn('agent-runs/' + sessionId);
   for (const file of files.filter(f => /^run_[a-f0-9]+\.json$/i.test(f))) {
     try {
       const run = await readAgentRunSnapshot(sessionId, file.slice(0, -5));
       if (run && !run.historyDeletedAt) out.push(run);
-    } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */ }
+    } catch (error) {
+      const at = await fsp.stat(path.join(dir, file)).then(stat => stat.mtimeMs, () => Infinity);
+      if (!await sealed.skip(error, file.slice(0, -5), at) && String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */
+    }
   }
-  return out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  return sealed.tell(out).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
 // ── digest 轮询的磁盘摘要缓存(性能) ─────────────────────────────────────────────────────────────
 // GET /api/agent-runs?view=digest 每 ~2s 被前端轮询,而 listAgentRuns 会把该会话【每个 run 快照】整份读盘 +
@@ -452,7 +456,7 @@ async function listAgentRuns(sessionId) {
 //   · 完整视图/其它 listAgentRuns 调用方不走这里,仍读全量,行为不变。
 // agentRunDigestStats 是给测试数「读了几个 run 文件」的确定性计数(不靠墙钟)。
 const AGENT_RUN_DIGEST_CACHE_MAX = 4096;
-const agentRunDigestCache = new Map(); // 绝对文件路径 -> { mtimeMs, ctimeMs, size, ino, shadow|null }
+const agentRunDigestCache = new Map(); // 绝对文件路径 -> { mtimeMs, ctimeMs, size, ino, shadow|null, sealed? }
 // 进程内每写 / 删一个 run 文件 +1。列举时 stat 之前记下,填缓存之前比一眼:期间有写就不填(审查轮:ino 恒 0、mtime 粒度粗的
 // 文件系统上,「stat → 写者 rename + delete 条目 → 列举把旧内容 set 进去」会把旧摘要钉在新戳下,直到下一次写)。
 let agentRunDigestWriteSeq = 0;
@@ -476,18 +480,23 @@ function agentRunDigestShadow(run) {
 async function listAgentRunDigests(sessionId) {
   const dir = agentRunDir(sessionId);
   let files = []; try { files = await fsp.readdir(dir); } catch { return []; }
-  const out = [];
+  const out = [], sealed = sealedFilesIn('agent-runs/' + sessionId);
   for (const file of files.filter(f => /^run_[a-f0-9]+\.json$/i.test(f))) {
-    const full = path.join(dir, file);
+    const full = path.join(dir, file), writeSeq = agentRunDigestWriteSeq;
+    let st = null;
+    const remember = row => {
+      if (agentRunDigestCache.size >= AGENT_RUN_DIGEST_CACHE_MAX && !agentRunDigestCache.has(full)) agentRunDigestCache.clear();
+      if (writeSeq === agentRunDigestWriteSeq) agentRunDigestCache.set(full, { mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, size: st.size, ino: st.ino, ...row });
+    };
     try {
-      const writeSeq = agentRunDigestWriteSeq;
-      const st = await fsp.stat(full);
+      st = await fsp.stat(full);
       const hit = agentRunDigestCache.get(full);
       if (hit && hit.mtimeMs === st.mtimeMs && hit.ctimeMs === st.ctimeMs && hit.size === st.size && hit.ino === st.ino) {
         // Plaintext keeps its zero-key cache path. Sealed cache entries require the current key identity.
         if (!hit.authStamp || hit.authStamp === await agentRunSnapshotStamp()) {
           agentRunDigestStats.hits += 1;
           if (hit.shadow) out.push(hit.shadow);
+          else if (hit.sealed) sealed.add(file.slice(0, -5), st.mtimeMs);
           continue;
         }
       }
@@ -495,12 +504,19 @@ async function listAgentRunDigests(sessionId) {
       const metadata = {};
       const run = await readAgentRunSnapshot(sessionId, file.slice(0, -5), metadata);
       const shadow = run ? agentRunDigestShadow(run) : null;   // 坏/空快照也记一笔(同戳不再重读),与 listAgentRuns 一样跳过
-      if (agentRunDigestCache.size >= AGENT_RUN_DIGEST_CACHE_MAX && !agentRunDigestCache.has(full)) agentRunDigestCache.clear();
-      if (writeSeq === agentRunDigestWriteSeq) agentRunDigestCache.set(full, { mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, size: st.size, ino: st.ino, shadow, authStamp: metadata.authStamp || '' });
+      remember({ shadow, authStamp: metadata.authStamp || '' });
       if (shadow) out.push(shadow);
-    } catch (error) { agentRunDigestCache.delete(full); if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */ }
+    } catch (error) {
+      agentRunDigestCache.delete(full);
+      // 密文也按文件戳记一笔:前端每 2 秒问一次,不必每次都再去开它。记多久见 02 sealedNoteLasts。
+      if (await sealed.skip(error, file.slice(0, -5), st ? st.mtimeMs : Infinity)) {
+        const lasts = st ? sealedNoteLasts(error) : 0;
+        if (lasts) remember({ shadow: null, sealed: true });
+        if (lasts && lasts !== Infinity) setTimeout(() => agentRunDigestCache.delete(full), lasts).unref();
+      } else if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */
+    }
   }
-  return out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  return sealed.tell(out).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
 // digest 一行:live 且有内存对象的 run 以【内存】为准(快照节流 1.5s,磁盘恒旧),否则用磁盘摘要。
 // r 是 listAgentRunDigests 的摘要,或路由把 live.run 浅展开叠上 live/paused 之后的对象;键序即下发序。
@@ -526,6 +542,8 @@ function agentRunDigestRow(r, live) {
 }
 // 列表与会话头都用最新一次运行作为交付证据。接力主控记录保存在源线程名下，
 // 它跟踪下游，不得覆盖本线程自己的失败或中断。
+// 3.3:读不出的密文运行(runs.sealedNewest)也可能就是最近一次。文件的修改时间不会早于那次运行的开始,所以读得出的最近一次
+// 若开始得比它还晚,它就不是;否则如实回一条 status 'unreadable'(06i / mission-state.js 都算「没跑成」),不拿更早那次的成败顶替。
 function missionLatestRun(runs, executionOnly = false) {
   let latest = null;
   for (const run of Array.isArray(runs) ? runs : []) {
@@ -533,6 +551,8 @@ function missionLatestRun(runs, executionOnly = false) {
     const cmp = latest && String(run.createdAt || '').localeCompare(String(latest.createdAt || ''));
     if (!latest || cmp > 0 || (cmp === 0 && String(run.id).localeCompare(String(latest.id)) > 0)) latest = run;
   }
+  const unread = runs && runs.sealedNewest;
+  if (unread && !(latest && Date.parse(latest.createdAt || '') > unread.at)) return { id: unread.id, status: 'unreadable' };
   return latest;
 }
 
@@ -2461,20 +2481,21 @@ function personalAgentWorkflowStore(fileName) {
 // 每一行 { file, value };同一个 id 有两份时,如意自己写的 <id>.json 排在最后(06 ownFileLast)。
 async function readPersonalAgentWorkflowFiles() {
   let files = []; try { files = await fsp.readdir(paths.agentWorkflows); } catch { return []; }
-  const rows = [];
+  const rows = [], sealed = sealedFilesIn('agent-workflows');
   for (const file of files.filter(x => x.endsWith('.json'))) {
     try {
       const value = normalizeAgentWorkflow(safeJsonParse(await personalAgentWorkflowStore(file).read()), { source: 'personal' });
       if (value) rows.push({ file, value });
     } catch (error) {
-      // Legacy bad plaintext is still skipped. Sealed failures cannot hide a missing personal layer.
-      if (String(error && error.code || '').startsWith('work_data')) throw error;
+      // Legacy bad plaintext is still skipped. Without the key of encrypted data nothing can be read: then the layer is refused, not hidden.
+      if (!await sealed.skip(error, file) && String(error && error.code || '').startsWith('work_data')) throw error;
     }
   }
-  return ownFileLast(rows);
+  return ownFileLast(sealed.tell(rows));
 }
 async function readPersonalAgentWorkflows() {
-  return [...new Map((await readPersonalAgentWorkflowFiles()).map(row => [row.value.id, row.value])).values()];
+  const rows = await readPersonalAgentWorkflowFiles();
+  return Object.defineProperty([...new Map(rows.map(row => [row.value.id, row.value])).values()], 'sealed', { value: rows.sealed });   // 跳过了哪些密文文件,合并库要知道
 }
 async function readProjectAgentWorkflows(cwd) {
   try { const raw = safeJsonParse(await fsp.readFile(projectAgentWorkflowsFile(cwd), 'utf8'), {}); return (Array.isArray(raw.workflows) ? raw.workflows : []).map(x => normalizeAgentWorkflow(x, { source: 'project' })).filter(Boolean); } catch { return []; }
@@ -2485,6 +2506,7 @@ async function getAgentWorkflowLayers(cwd) {
   const personal = await readPersonalAgentWorkflows();
   const project = await readProjectAgentWorkflows(cwd);
   const merged = new Map(); for (const raw of BUILTIN_AGENT_WORKFLOWS) { const wf = normalizeAgentWorkflow(raw, { source: 'builtin', builtin: true }); if (wf) merged.set(wf.id, wf); }
+  for (const file of personal.sealed || []) merged.delete(file.slice(0, -5));   // 用户那份是密文:不拿同名的内置模板顶替(同 06 loadAllPlaybooks)
   for (const wf of personal) merged.set(wf.id, wf);
   for (const wf of project) merged.set(wf.id, wf);
   return { workflows: [...merged.values()], saved: { personal: personal.map(wf => wf.id), project: project.map(wf => wf.id) } };
@@ -2841,7 +2863,7 @@ async function saveAgentWorkflow(scope, cwd, raw) {
 async function deleteAgentWorkflow(scope, cwd, id) {
   if (!/^[a-z0-9_-]{1,64}$/.test(id)) return false;
   if (scope === 'project') { await updateProjectAgentWorkflows(cwd, (rows, idOf) => rows.filter(x => idOf(x) !== id)); return true; }
-  return await deleteOwnFile(paths.agentWorkflows, id, await readPersonalAgentWorkflowFiles()) > 0;   // 名字不一样、同一个 id 的文件也让开(06)
+  return await deleteOwnFile(paths.agentWorkflows, id, await readPersonalAgentWorkflowFiles(), file => personalAgentWorkflowStore(file).read()) > 0;   // 名字不一样、同一个 id 的文件也让开(06)
 }
 function workflowValueAt(value, pathText) {
   if (!pathText) return value;

@@ -13,7 +13,7 @@ const app = path.resolve(__dirname, '../ruyi-workbench/app');
 const manifest = JSON.parse(fs.readFileSync(path.join(app, 'src/manifest.json'), 'utf8'));
 const source = manifest.modules.map(m => fs.readFileSync(path.join(app, 'src', typeof m === 'string' ? m : m.file), 'utf8')).join('\n');
 const mod = new Module(path.join(app, 'server.js'), module); mod.filename = path.join(app, 'server.js'); mod.paths = Module._nodeModulePaths(app);
-mod._compile(source + '\nmodule.exports.__test={resolveMemoryPreflight,buildMemoryPromptSection,memorySemanticBudgetSafe,proposeMemoryRelation,confirmMemoryRelation,setMemoryReader:fn=>{const old=MemoryCliHooks.readerTool;MemoryCliHooks.readerTool=fn;return old;},setRuntime:hooks=>Object.assign(SemanticRuntimeHooks,hooks),clearSemantic:()=>MemorySemanticHooks.clear()};', mod.filename);
+mod._compile(source + '\nmodule.exports.__test={resolveMemoryPreflight,buildMemoryPromptSection,memorySemanticBudgetSafe,proposeMemoryRelation,confirmMemoryRelation,setRuntime:hooks=>Object.assign(SemanticRuntimeHooks,hooks),clearSemantic:()=>MemorySemanticHooks.clear()};', mod.filename);
 const srv = mod.exports;
 const ids = entries => entries.map(entry => entry.id).sort().join(',');
 (async () => {
@@ -47,16 +47,7 @@ const ids = entries => entries.map(entry => entry.id).sort().join(',');
     const budget = await srv.__test.resolveMemoryPreflight(session, cwd, 'alpha', null, budgetConfig);
     const render = entries => srv.__test.buildMemoryPromptSection(entries, 'openai', budgetConfig, null, { part: 'related' });
     ok(budget.status.semantic?.status === 'budget' && encodeCalls === beforeBudget && render(budget.entries) === render(baseline.entries), 'character budget boundaries preserve the exact baseline prompt and avoid encoding');
-    const reader = srv.__test.setMemoryReader(() => 'mcp__local__workbench_memory_read');
-    try {
-      const encrypted = { ...config, workDataEncryptionV1: true };
-      ok(srv.__test.memorySemanticBudgetSafe(baseline.entries, encrypted), 'an ordinary encrypted CLI reader with room for every row is admissible');
-      for (const length of [20000, 100000]) {
-        srv.__test.setMemoryReader(() => 'mcp__' + 'x'.repeat(length) + '__workbench_memory_read');
-        ok(!srv.__test.memorySemanticBudgetSafe(baseline.entries, encrypted), 'encrypted CLI reader must fit even when the renderer omits the entire section, length ' + length);
-      }
-    }
-    finally { srv.__test.setMemoryReader(reader); }
+    ok(srv.__test.memorySemanticBudgetSafe(baseline.entries, config) && !srv.__test.memorySemanticBudgetSafe(baseline.entries, { ...config, memoryIndexCharCapV1: 500 }), 'every row fits the ordinary limit, and not the smallest one');
     const beforeFixed = encodeCalls;
     const fixed = await srv.__test.resolveMemoryPreflight({ ...session, memoriesExplicit: true, memories: [{ id: 'alpha-one', scope: 'project' }] }, cwd, 'alpha', null, config);
     ok(ids(fixed.entries) === 'alpha-one' && encodeCalls === beforeFixed && fixed.status.mode === 'fixed', 'fixed selections bypass semantic preparation and encoding');

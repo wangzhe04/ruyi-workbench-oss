@@ -55,7 +55,6 @@ const ROUTER_FILES = [
   '13s-scheduler.js',
   '13ab-privacy-api.js',
   '13ac-mcp-consumer.js',
-  '13ah-work-data-setup.js',
   '13be-media-image-host.js',
   '13bp-data-backup-host.js',
 ];
@@ -107,7 +106,6 @@ const DOMAIN_BY_FILE = {
   '13r-event-stream.js': 'event-stream',
   '13s-scheduler.js': 'scheduler',
   '13ac-mcp-consumer.js': 'mcp-consumer',
-  '13ah-work-data-setup.js': 'work-data',
   '13bp-data-backup-host.js': 'data-backup',
 };
 
@@ -220,7 +218,7 @@ function scanRouterFile(fileName, srcDir = SRC) {
   const text = fs.readFileSync(path.join(srcDir, fileName), 'utf8');
   // This factory also contains admission/receipt predicates. Only its returned
   // handle(req,res,pathname) is a router; those predicates do not serve routes.
-  const source = fileName === '13ah-work-data-setup.js' || fileName === '13bp-data-backup-host.js' ? functionBlock(text, 'handle') : text;
+  const source = fileName === '13bp-data-backup-host.js' ? functionBlock(text, 'handle') : text;
   return scanRouterSource(source, fileName);
 }
 

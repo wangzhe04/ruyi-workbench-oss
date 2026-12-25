@@ -62,9 +62,7 @@ const RuyiHyperLink = {};
 const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};
 const DataBackupHooks = {}; // 3.2: 13bp (backup, restore, moving) → 13 routes, 13ax closing, 14 start
-const WorkDataAttachmentUploadHooks = {};
-const WorkDataMaintenanceWorkerHooks = {};
-const WorkDataMaintenanceRuntimeHooks = {};
+const DataStopHooks = {}; // 3.3: 13bs (data that is not opened) → 13 startServer. Without it the start fails; it never goes on unlooked.
 // Desktop capabilities are consumed before any provider/CLI/helper can inherit env.
 const desktopLifetimeBootstrap = (() => {
   let value = null;
@@ -120,7 +118,7 @@ function lstatOrNull(p) {
 // 一次恢复成功后,后继流程把「下次正常 serve 从哪个根启动」写进 <home>/.ruyi/boot-root-v1.json
 // (13aw)。它是【偏好】而不是权威:正常 serve 在 RUYI_HOME / WIN_CLAUDE_WORKBENCH_HOME 都为空时
 // 同步读一次;记录坏了、目标目录被替换(dev/ino 不符)或只是链接,就回退缺省根,绝不改写或删除它。
-// 目标里的 active manifest、所有权和 keeper 仍由 01z/13au 的 bind 逐项复核,任何一项不成立都 fail closed。
+// 目标里的 active manifest、所有权和 keeper 仍由 01z 的 bind 逐项复核,任何一项不成立都 fail closed。
 // TEMP 里的 activation-v1 收据只在当次交接有效,永远不是长期权威 —— 这里只认这个文件。
 // 00-boot 必须保持零前向依赖:编解码/校验放在这里,13aw 复用;13aw 反过来绝不参与启动根解析。
 const BOOT_ROOT_PREFERENCE_DIR = '.ruyi';
@@ -850,7 +848,11 @@ function confirmDataRoot() {
   if (now && now.base === mine.base && bootRootPreferenceTargetMatches(mine.base, mine.baseIdentity)) return;
   throw Object.assign(new Error(`数据文件夹刚刚换了位置，这次没有启动，也没有新建任何文件夹：${mine.base}。请重新打开如意。 / The data folder has just been moved. Nothing was created; please open Ruyi again.`), { code: 'data_backup.place_changed', ruyiStartErrorKind: 'data-dir-owned' });
 }
+// 3.3:这次启动不打开数据文件夹(13bs DataStop)。从这一刻起,这个进程里谁要建目录就报错,日志一行也不写。
+let dataRootLeftAlone = false;
+function leaveDataRootAlone() { dataRootLeftAlone = true; }
 async function ensureDirs() {
+  if (dataRootLeftAlone) throw Object.assign(new Error('data_signs.left_alone'), { code: 'data_signs.left_alone' });
   if (dataRootSource() === 'preference' && !lstatOrNull(dataRoot())) confirmDataRoot();
   await Promise.all([
     fsp.mkdir(paths.data, { recursive: true }),
@@ -1666,8 +1668,6 @@ const SubAgentMemoryHooks = {};
 // 子工作区(12b-agent-sub-workspaces.js)的延迟绑定口：08 / 09 / 13d 只经它调进去，12b 零入边，不进依赖环。
 const SubWorkspaceHooks = {};
 
-// Per-execution read-only CLI memory relay. Filled late, without a forward module dependency.
-const MemoryCliHooks = {};
 // Late internal MCP adapters keep capability/CLI business owners outside the runtime module cycle.
 const InternalMcpHooks = {};
 const CliBusinessHooks = {};

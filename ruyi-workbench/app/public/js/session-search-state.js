@@ -178,8 +178,9 @@ export function sessionSearchFollowUp({ response, previous, refreshAttempt = 0, 
   const backgroundBusy = Boolean(background && ['building', 'waiting'].includes(background.state) && !skippedOnly && sourcePending);
   const halfway = Boolean(!lexicalPreview && response && response.next), cut = Boolean(!lexicalPreview && coverage && coverage.unsearchedSessions > 0);
   if (halfway && refreshAttempt < SESSION_SEARCH_MAX_REFRESH) return { next: true, delayMs: 0, from: response.next };
-  const canContinue = !['paused', 'disabled'].includes(coverage && coverage.phase)
-    && (lexicalPreview || superseded || sourceAdvanced || backgroundBusy);
+  // 暂停的只是建索引：预览后面那一发照样要问，它把已索引的读完，第二组也等它。
+  const phase = coverage && coverage.phase;
+  const canContinue = phase !== 'disabled' && (lexicalPreview || phase !== 'paused' && (superseded || sourceAdvanced || backgroundBusy));
   const timedOut = sessionSearchTimedOut(response);
   const backoffSpent = timedOut && timeouts > SESSION_SEARCH_TIMEOUT_BACKOFF_MS.length;
   if (canContinue && refreshAttempt < SESSION_SEARCH_MAX_REFRESH && !backoffSpent) {
@@ -217,6 +218,9 @@ export function sessionSearchNotices(state) {
     return [counts ? { key: 'session.searchFailedCoverage', params: counts } : { key: 'session.searchFailed' }];
   }
   if (s.next) return [{ key: 'session.searchHalfway', params: { count: (coverage && coverage.unsearchedSessions) || 1 } }];
+  // 暂停着就没有「正在准备」这回事，还在问的时候也一样。全都索引过的话，暂停不影响这次搜索。
+  const paused = coverage && coverage.phase === 'paused' && !s.timedOut && (coverage.complete !== true || s.loading || s.continuing);
+  if (paused) return [counts ? { key: coverage.complete === true ? 'session.searchCoverage' : 'session.searchIndexPaused', params: counts } : { key: 'session.searchPaused' }];
   const waitingForIndex = (s.loading || s.continuing) && (coverage?.complete !== true || s.timedOut);
   if (waitingForIndex || (s.lexicalPreview && !s.canResume)) {
     if (s.lexicalPreview && !(Array.isArray(s.results) && s.results.length)) return [{ key: 'session.searchPreviewEmpty' }];
@@ -228,7 +232,6 @@ export function sessionSearchNotices(state) {
     const known = coverage && coverage.phase !== 'timeout' ? counts : null;
     return [known ? { key: 'session.searchTimeoutPaused', params: known } : { key: 'session.searchProgressUnavailable' }];
   }
-  if (coverage && coverage.phase === 'paused') return [counts ? { key: 'session.searchIndexPaused', params: counts } : { key: 'session.searchPaused' }];
   const skipped = coverage && coverage.background && coverage.background.skippedSessions > 0 ? coverage.background.skippedSessions : 0;
   if (skipped && counts && coverage.complete === false) return [{ key: 'session.searchSkippedSessions', params: { ...counts, count: skipped } }];
   if (s.skippedActive > 0 && counts) return [{ key: 'session.searchActiveSkipped', params: { ...counts, count: s.skippedActive } }];
@@ -248,6 +251,7 @@ export function wordsNotice(state, hidden = 0) {
   if (!s.loading && !Array.isArray(s.results) && String(s.query || '').length < 2) return { key: 'session.searchWordsShort' };
   if (!Array.isArray(s.results) || s.loading && !s.results.length && !s.coverage) return { key: 'session.searchWordsLooking' };
   const unread = (coverage.unsearchedSessions || 0) + (coverage.pendingSessions || 0) + (s.skippedActive || 0) + (s.cutShort || 0);
+  if (s.canResume && !unread && !s.loading && !s.continuing) return { key: 'session.searchWordsStopped' };   // 停下了，等人按「继续搜索」：没有谁在找
   if (s.lexicalPreview || s.timedOut || unread) return unread ? { key: 'session.searchWordsNoneYet', params: { count: unread } } : { key: 'session.searchWordsLooking' };
   return { key: 'session.searchWordsNone' };
 }

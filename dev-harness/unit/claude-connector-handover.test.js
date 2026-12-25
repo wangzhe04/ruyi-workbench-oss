@@ -10,7 +10,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-handover-')), home = path.join(root, 'home'), data = path.join(root, 'data');
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data));
 fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true });
-const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'syncMcpServersToClaude', 'claudeMcpSyncChains', 'DesktopLifetimeHooks', 'mutateMcpConnector', 'claudeHandoverStore', 'claudeKeepsConnector', 'claudeHandingOver'], { withEval: true });
+const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'syncMcpServersToClaude', 'claudeMcpSyncChains', 'DesktopLifetimeHooks', 'mutateMcpConnector', 'claudeHandoverStore', 'claudeKeepsConnector', 'claudeHandingOver', 'handleApi', 'RUNTIME', 'syncMcpServersToKimi', 'connectorsToClis', 'MigrationHooks'], { withEval: true });
 
 // The stand-in writes "+name" when it starts and "-name" when it ends. A hand-over does not end while the file `hold` is there.
 // "?" is the question for the version, which comes before a hand-over.
@@ -218,4 +218,66 @@ test('an entry from an earlier version keeps its key, and Ruyi says so, also whi
   await adding; assert.equal(seen.includes(true), false);
   await handedOver(server('crm')); const settled = { ...(await app.readConfig()), externalMcpServers: [] };
   assert.deepEqual([await app.claudeKeepsConnector(settled, 'crm'), await app.claudeKeepsConnector({ ...settled, privacyPolicyRecoveryRequiredV1: true }, 'crm')], ['', 'entry']);
+});
+
+// Kimi Code reads its connectors from one file and nowhere else. It used to follow a save of the settings page only; a connector that
+// was switched off or removed with its own button stayed there, with its keys, until the next turn or the next start.
+test('Kimi Code\'s settings follow at once, too: switched off, on, changed, removed, imported', { timeout: 480000 }, async t => {
+  const file = path.join(process.env.KIMI_CODE_HOME, 'mcp.json'), inKimi = () => { try { const { mcpServers } = JSON.parse(fs.readFileSync(file, 'utf8')); delete mcpServers.ruyi; return mcpServers; } catch { return {}; } };
+  const soon = async (what, why) => { for (const end = Date.now() + 15000; !what(); await new Promise(resolve => setTimeout(resolve, 20))) if (Date.now() > end) assert.fail(why + ': ' + Object.keys(inKimi())); };
+  t.after(() => app.applyConfigPatch({ agentCliType: 'claude', externalMcpServers: [] }));
+  fs.mkdirSync(process.env.KIMI_CODE_HOME, { recursive: true }); fs.writeFileSync(file, JSON.stringify({ mcpServers: { mine: { command: 'my-own' } } }));
+  await app.applyConfigPatch({ claudePath: keeping, agentCliType: 'kimi', includeWorkbenchMcp: true, externalMcpServers: [] }); begin();
+  await save([server('crm', { env: { CRM_KEY: KEY } }), server('other')]);
+  await soon(() => inKimi().crm, 'the settings page');
+  await change('set-enabled', 'crm', { enabled: false }); await soon(() => !inKimi().crm, 'switched off'); assert.equal(fs.readFileSync(file, 'utf8').includes(KEY), false, 'and its key is gone');
+  await change('set-enabled', 'crm', { enabled: true }); await soon(() => inKimi().crm, 'switched on');
+  await change('upsert', 'crm', { server: { env: { CRM_KEY: 'a-new-key' } } }); await soon(() => inKimi().crm.env.CRM_KEY === 'a-new-key', 'changed');
+  await change('remove', 'other'); await soon(() => !inKimi().other, 'removed');
+  assert.deepEqual(Object.keys(inKimi()), ['mine', 'crm'], 'what the user has there stays');
+
+  const web = require('node:http').createServer((req, res) => app.handleApi(req, res, req.url)); app.RUNTIME.token = 't';
+  await new Promise(done => web.listen(0, '127.0.0.1', done)); t.after(() => { web.closeAllConnections(); web.close(); });
+  const post = async (url, body) => (await fetch(`http://127.0.0.1:${web.address().port}${url}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-wcw-token': 't' }, body: JSON.stringify(body) })).json();
+  assert.equal((await post('/api/mcp/import-config/apply', { servers: [server('fromlist')] })).ok, true); await soon(() => inKimi().fromlist, 'imported from a list');
+  const folder = path.join(root, 'folder'); fs.mkdirSync(folder); fs.writeFileSync(path.join(folder, 'ruyi-mcp.json'), JSON.stringify(server('fromfolder')));
+  const imported = await post('/api/mcp/import-folder', { path: folder }); assert.equal(imported.ok, true, JSON.stringify(imported)); await soon(() => Object.keys(inKimi()).length === 4, 'imported from a folder');
+
+  // Claude Code is chosen in the settings, but a thread that works with Kimi has put the connectors there: they follow all the same.
+  await app.applyConfigPatch({ agentCliType: 'claude' }); await soon(() => !inKimi().crm, 'changing over takes them out');
+  await change('set-enabled', 'fromlist', { enabled: false }); await quiet(); await new Promise(resolve => setTimeout(resolve, 200)); assert.deepEqual(Object.keys(inKimi()), ['mine'], 'nothing goes there while Kimi is not used');
+  await app.syncMcpServersToKimi(await app.readConfig()); assert.ok(inKimi().crm);
+  await change('remove', 'crm'); await soon(() => !inKimi().crm, 'removed while a thread uses Kimi');
+  // A damaged config.json is no reason to take anything out.
+  assert.ok(inKimi().fromfolder);
+  const before = fs.readFileSync(file, 'utf8'); globalThis.__empty = { ...(await app.readConfig()), externalMcpServers: [], privacyPolicyRecoveryRequiredV1: true };
+  app.__eval('globalThis.__realRead = readConfig; readConfig = async () => globalThis.__empty;');
+  try { await app.connectorsToClis(globalThis.__empty); } finally { app.__eval('readConfig = globalThis.__realRead;'); }
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+});
+
+// The migration centre is the third way: it imports from other programs, repairs or removes connectors that lead into an old folder of
+// Ruyi, and takes all of that back.
+test('Kimi Code\'s settings follow the migration centre, too: imported, repaired or removed there, and undone', { timeout: 480000 }, async t => {
+  const file = path.join(process.env.KIMI_CODE_HOME, 'mcp.json'), inKimi = () => { try { const { mcpServers } = JSON.parse(fs.readFileSync(file, 'utf8')); delete mcpServers.ruyi; return mcpServers; } catch { return {}; } };
+  const { apply, undo, scan } = app.MigrationHooks, codex = path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'config.toml');
+  const removable = async () => (await scan()).refs.filter(ref => ref.serverId === 'crm' && ['kimi', 'ruyi'].includes(ref.owner));
+  t.after(() => app.applyConfigPatch({ agentCliType: 'claude', externalMcpServers: [] }));
+  fs.mkdirSync(process.env.KIMI_CODE_HOME, { recursive: true }); fs.writeFileSync(file, JSON.stringify({ mcpServers: { mine: { command: 'my-own' } } }));
+  await app.applyConfigPatch({ claudePath: keeping, agentCliType: 'kimi', includeWorkbenchMcp: true, externalMcpServers: [] }); begin();
+  fs.mkdirSync(path.dirname(codex), { recursive: true }); fs.writeFileSync(codex, '[mcp_servers.fromcodex]\ncommand = "node"\nargs = ["-e", "0"]\n');
+  assert.deepEqual((await apply({ importMcp: [{ origin: 'codex', id: 'fromcodex' }] })).mcp.added, ['fromcodex']); assert.deepEqual(Object.keys(inKimi()), ['mine', 'fromcodex'], 'imported');
+
+  // A connector whose program is only in an old folder of Ruyi can only be removed; Kimi has a copy of it, with its key.
+  const old = path.join(root, 'old', 'Ruyi-v1'), put = (name, body) => { fs.mkdirSync(path.dirname(path.join(old, name)), { recursive: true }); fs.writeFileSync(path.join(old, name), body); };
+  put('app/server.js', '//'); put('package.json', JSON.stringify({ name: 'ruyi-workbench', version: '1.0.0' })); put('Start-Workbench.cmd', ''); put('tools/only-there.js', '//');
+  const crm = server('crm', { args: [path.join(old, 'tools', 'only-there.js')], env: { CRM_KEY: KEY } });
+  await save([crm]); assert.deepEqual(Object.keys(inKimi()), ['mine', 'crm']);
+  await apply({ rewriteRefs: (await removable()).filter(ref => ref.owner === 'ruyi').map(ref => ref.id) }); assert.deepEqual(Object.keys(inKimi()), ['mine'], 'removed'); assert.equal(fs.readFileSync(file, 'utf8').includes(KEY), false);
+  await undo({}); assert.equal(inKimi().crm.env.CRM_KEY, KEY, 'undone');
+  // Both at once, and undone: the copy is still Ruyi's and goes with the connector. It does not turn into an entry of the user.
+  const both = await removable(); assert.deepEqual(both.map(ref => ref.owner).sort(), ['kimi', 'ruyi']);
+  await apply({ rewriteRefs: both.map(ref => ref.id) }); assert.deepEqual(Object.keys(inKimi()), ['mine']);
+  const back = await undo({}); assert.deepEqual([back.ok, back.skipped, inKimi().crm.env.CRM_KEY], [true, 0, KEY]);
+  await change('remove', 'crm'); await app.connectorsToClis(await app.readConfig()); assert.deepEqual(Object.keys(inKimi()), ['mine']);
 });

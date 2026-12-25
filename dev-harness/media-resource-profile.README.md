@@ -105,13 +105,13 @@ must contain the selected source lock, verifier tools and application resources.
 This is source qualification, not an accepted new installation package.
 
 The real-browser journeys are selected by `--browser-full`,
-`--browser-full-responses` and `--browser-full-anthropic`. They run on ordinary
-data and use actual file selection, region editing, preview responses, Send and
-attachment-only Steer. Each loopback protocol receiver must obtain exactly the
-reviewed PNG, with no original bytes, original name, upload id or private
-reference. The uploaded original must stay in `uploads` byte for byte. With
-`RUYI_MEDIA_BROWSER_PACKAGE` instead of a source root, the original packaged
-entry retains its package validation and default resource paths.
+`--browser-full-responses` and `--browser-full-anthropic`. They use actual file
+selection, region editing, preview responses, Send and attachment-only Steer.
+Each loopback protocol receiver must obtain exactly the reviewed PNG, with no
+original bytes, original name, upload id or private reference. The uploaded
+original must stay in `uploads` byte for byte. With `RUYI_MEDIA_BROWSER_PACKAGE`
+instead of a source root, the original packaged entry retains its package
+validation and default resource paths.
 
 A source root needs `runtime/node/node.exe` from a Full package besides the
 workbench files, for example:
@@ -126,9 +126,6 @@ node dev-harness/media-resource-profile.e2e.js --browser-full
 `--browser-missing` needs a browser but no components and no variables. It
 checks the refusal in the page: no raw preview, no send, the draft and the
 original stay.
-
-`--sealed` after any of these four modes repeats it on an encrypted folder with
-actual Windows DPAPI. That variant goes together with the work-data encryption.
 
 No automation runs the browser modes: `run-all.js` and CI start this file
 without arguments. They belong to the acceptance of the Full package and have to

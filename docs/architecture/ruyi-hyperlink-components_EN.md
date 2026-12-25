@@ -100,7 +100,7 @@ If one of these is missing, the component gets no recording, and the user reads 
 
 What was recognized is still something the user said. It is replaced by codes as usual before a model gets it.
 
-A component that ships with the workbench and keeps words (`storesText` is true) is not offered while work-data encryption or privacy protection is on.
+A component that ships with the workbench and keeps words (`storesText` is true) is not offered while privacy protection is on.
 
 ### When the versions do not fit
 
