@@ -194,7 +194,9 @@ test('a list without choices is what was typed, and a choice may have the value 
 });
 test('a field with parts of its own cannot be typed: the whole form is declined with a note, not sent as text', async () => {
   const thing = { type: 'object', properties: { street: { type: 'string' } } };
-  for (const schema of [thing, { type: ['object', 'null'] }, { properties: thing.properties }, { type: 'array', items: thing }, { type: 'array', items: { properties: thing.properties } }, { type: 'array', items: { type: 'array' } }, { type: 'array', items: { type: 'boolean' } }, { type: 'array', items: { anyOf: [thing] } }, { anyOf: [thing, { type: 'null' }] }, { $ref: '#/$defs/address' }]) {
+  for (const schema of [thing, { type: ['object', 'null'] }, { properties: thing.properties }, { type: 'array', items: thing }, { type: 'array', items: { properties: thing.properties } }, { type: 'array', items: { type: 'array' } }, { type: 'array', items: { type: 'boolean' } }, { type: 'array', items: { anyOf: [thing] } }, { anyOf: [thing, { type: 'null' }] }, { $ref: '#/$defs/address' },
+    // The long ways of writing an optional or a described part: a pointer that leads nowhere, or an object, stays a part.
+    { anyOf: [{ $ref: '#/$defs/A' }, { type: 'null' }] }, { allOf: [{ $ref: '#/$defs/A' }] }, { allOf: [thing] }, { type: 'array', items: { allOf: [{ $ref: '#/x' }] } }, { anyOf: [{ $ref: 'https://example.com/a.json' }, { type: 'null' }] }]) {
     const { out, shown, notes } = await given({ properties: { name: { type: 'string' }, f: schema }, required: ['name'] }, { name: 'a', f: 'a' });
     assert.deepEqual([out.action, shown.length, notes.length], ['decline', 0, 1], JSON.stringify(schema));
   }
@@ -202,6 +204,30 @@ test('a field with parts of its own cannot be typed: the whole form is declined 
   for (const schema of [{ oneOf: [{ const: 'a', title: 'A' }] }, { type: 'array', items: { anyOf: [{ const: 'a', title: 'A' }] } }, { type: 'array', items: { type: 'string' } }, { type: 'array' }, { anyOf: [{ type: 'string' }, { type: 'null' }] }, {}]) {
     assert.ok(s.QuestionForm.read({ properties: { f: schema } }, '', W).every(row => !row.unknown), JSON.stringify(schema));
   }
+});
+test('a piece that the form keeps elsewhere in itself ($ref into $defs) is read in its place', async () => {
+  const $defs = { Colour: { type: 'string', enum: ['red', 'green'] }, Size: { type: 'integer', maximum: 9 }, Address: { type: 'object', properties: { street: { type: 'string' } } }, Loop: { $ref: '#/$defs/Loop' } };
+  const read = schema => s.QuestionForm.read({ $defs, properties: { f: schema } }, '', W)[0];
+  const colour = { $ref: '#/$defs/Colour' };
+  for (const schema of [colour, { allOf: [colour], default: 'red' }, { anyOf: [colour, { type: 'null' }] }, { type: 'array', items: colour }]) assert.deepEqual([read(schema).unknown, read(schema).choices.map(one => one.value)], [undefined, ['red', 'green']], JSON.stringify(schema));
+  const size = read({ $ref: '#/$defs/Size', title: 'How large' }); assert.deepEqual([size.unknown, size.type, size.title, size.schema.maximum], [undefined, 'integer', 'How large', 9]);
+  for (const schema of [{ $ref: '#/$defs/Address' }, { $ref: '#/$defs/Loop' }, { $ref: '#/$defs/constructor' }, { anyOf: [colour, { $ref: '#/$defs/Size' }] }]) assert.equal(read(schema).unknown, true, JSON.stringify(schema));
+  // What stands in the piece is read like the rest of the form: a secret is not asked for by way of a pointer.
+  const { out, shown } = await given({ $defs: { P: { type: 'string', title: 'Your password' } }, properties: { f: { $ref: '#/$defs/P' } } }, { 'Your password': 'x' });
+  assert.deepEqual([out.action, shown.length], ['decline', 0]);
+});
+test('a name that was picked is taken as it stands, however many commas it has', async () => {
+  const long = Array.from({ length: 20 }, (_, i) => `Contact ${i}, dept, street, building, floor, city, region, country`);
+  const names = [...long, 'a, b, c, d, e, f, g, h', 'Acme,', 'Beta'];
+  const list = words => sent({ type: 'array', items: { enum: names } }, words);
+  assert.deepEqual(await list(long[4]), [long[4]]);
+  assert.deepEqual(await list('a, b, c, d, e, f, g, h'), ['a, b, c, d, e, f, g, h']);
+  assert.deepEqual(await list(`Acme,\nBeta\n${long[1]}`), ['Acme,', 'Beta', long[1]]);
+  assert.deepEqual(await list('Beta, Acme,'), ['Beta', 'Acme,'], 'typed in one line as before');
+  assert.equal(await list('Beta\nnowhere'), 'choice');
+});
+test('a list may offer an empty text as one of its choices', async () => {
+  assert.deepEqual(await sent({ type: 'array', items: { type: 'string', enum: ['', 'a'] } }, '—'), ['']);
 });
 test('a number is what a person means by it: no 0x10, full-width digits count, and the limits that were asked for hold', async () => {
   const number = (words, more, type = 'number') => sent({ type, ...more }, words);
@@ -212,6 +238,11 @@ test('a number is what a person means by it: no 0x10, full-width digits count, a
   assert.deepEqual([await number('0', { minimum: 0, exclusiveMinimum: true }), await number('5', { maximum: 5, exclusiveMaximum: true }), await number('0', { minimum: 0, exclusiveMinimum: false })], ['above', 'below', 0], 'as draft 4 writes it');
   assert.deepEqual([await number('0.3', { multipleOf: 0.1 }), await number('0.35', { multipleOf: 0.1 }), await number('15', { multipleOf: 5 }, 'integer'), await number('12', { multipleOf: 5 }, 'integer'), await number('12', { multipleOf: 0 })], [0.3, 'multipleOf', 15, 'multipleOf', 12]);
   assert.equal(await sent({ type: 'array', items: { type: 'number', maximum: 3 } }, '1, 4'), 'max');
+  // The step holds for large numbers, too.
+  for (const [words, step, want] of [['5000000.007', 0.01, 'multipleOf'], ['10000000001', 7, 'multipleOf'], ['5000000.01', 0.01, 5000000.01], ['12345678.9', 0.1, 12345678.9], ['600.004', 0.01, 'multipleOf'], ['1.13', 0.01, 1.13], ['10000000003', 7, 10000000003]]) assert.equal(await number(words, { multipleOf: step }), want, words);
+  // As draft 4 writes it, the window says "greater than", not "at least".
+  const [row] = s.QuestionForm.read({ properties: { n: { type: 'number', minimum: 0, exclusiveMinimum: true, maximum: 5, exclusiveMaximum: true } } }, '', W);
+  assert.deepEqual(json(row.ui.input.limits), [['above', 0], ['below', 5]]);
 });
 test('what the window gives back: values, no, closed, only a yes, odd names, too much', async () => {
   assert.deepEqual((await given({ properties: { n: { type: 'integer' }, b: { type: 'boolean' }, later: { type: 'string' } }, required: ['n', 'b'] }, { n: '7', b: '是 / Yes', later: '跳过 / Skip' })).out, { action: 'accept', content: { n: 7, b: true } });

@@ -31380,15 +31380,34 @@ const QuestionForm = (() => {
   }
 
   // A field with parts of its own (an object, a list of objects) cannot be drawn: whatever is typed for it would be sent as a text.
-  const parts = one => plain(one) && one.const === undefined && (['object', 'array'].includes([].concat(one.type ?? []).find(type => type !== 'null')) || plain(one.properties));
+  // A pointer that is still there (inPlace) says nothing about what it stands for: it counts as a part.
+  const parts = one => plain(one) && (one.$ref != null || one.const === undefined && (['object', 'array'].includes([].concat(one.type ?? []).find(type => type !== 'null')) || plain(one.properties)));
+  const withParts = one => [one.anyOf, one.oneOf, one.allOf].some(list => [].concat(list || []).some(parts));
   function drawable(schema) {
     const type = [].concat(schema.type ?? []).find(one => one !== 'null');
-    if (schema.$ref != null || plain(schema.properties) || [].concat(schema.anyOf || [], schema.oneOf || []).some(parts)) return false;
+    if (schema.$ref != null || plain(schema.properties) || withParts(schema)) return false;
     if (type !== undefined && !['string', 'number', 'integer', 'boolean', 'array'].includes(type)) return false;
     if (type !== 'array' || schema.items === undefined) return true;
     const items = schema.items, kind = [].concat(items?.type ?? []).find(one => one !== 'null'), choices = choicesOf(schema);
-    if (!plain(items) || plain(items.properties) || items.$ref != null) return false;
-    return choices.length ? choices.every(choice => choice.value !== '') : !items.anyOf && !items.oneOf && [undefined, 'string', 'number', 'integer'].includes(kind);
+    if (!plain(items) || plain(items.properties) || items.$ref != null || [].concat(items.allOf || []).some(parts)) return false;
+    const titled = items.anyOf || items.oneOf;   // each of these has to name its value; a plain list may offer an empty text
+    if (choices.length) return !titled || [].concat(titled).every(one => one?.const != null && !parts(one));
+    return !titled && [undefined, 'string', 'number', 'integer'].includes(kind);
+  }
+  // Generated forms keep a list of words once and point to it: {"$ref": "#/$defs/Colour"}, alone or as the only part beside
+  // "null". Such a piece of the same form is read in its place, and what stands beside the pointer wins over what is in it.
+  function pointed(schema, form) {
+    const listed = [].concat(schema.anyOf || schema.allOf || []).filter(part => part?.type !== 'null');
+    const path = /^#\/(\$defs|definitions)\/([^/]+)$/.exec(String(schema.$ref ?? (listed.length === 1 ? listed[0]?.$ref ?? '' : '')));
+    const shelf = path && Object.hasOwn(form, path[1]) && plain(form[path[1]]) ? form[path[1]] : null;
+    const piece = shelf && Object.hasOwn(shelf, path[2]) ? shelf[path[2]] : null;
+    if (!plain(piece) || piece.$ref != null) return schema;
+    const { $ref, anyOf, allOf, ...own } = schema;
+    return { ...piece, ...own };
+  }
+  function inPlace(schema, form) {
+    const own = pointed(plain(schema) ? schema : {}, form);
+    return plain(own.items) ? { ...own, items: pointed(own.items, form) } : own;
   }
   // A number as people type it, also with the full-width digits of a Chinese keyboard. Number() alone takes 0x10 for 16.
   const numberOf = text => { const said = String(text).normalize('NFKC').trim(); return /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(said) ? Number(said) : NaN; };
@@ -31396,7 +31415,9 @@ const QuestionForm = (() => {
   // What the window may draw in place of a text box or two buttons (public form-fields.js): a number, a date, a switch, a list
   // that is searched. It only draws: what comes back is judged by value() like any typed answer. The limits are there to be read.
   const LIST_MAX = 500, LIMITS = [['minimum', 'min'], ['maximum', 'max'], ['exclusiveMinimum', 'above'], ['exclusiveMaximum', 'below'], ['multipleOf', 'multipleOf'], ['minItems', 'minItems'], ['maxItems', 'maxItems']];
-  const limitsOf = schema => LIMITS.flatMap(([key, need]) => typeof schema[key] === 'number' ? [[need, schema[key]]] : []);
+  // Draft 4 writes an exclusive limit as a yes beside minimum or maximum: the words under the box follow it, as value() does.
+  const DRAFT4 = { minimum: ['exclusiveMinimum', 'above'], maximum: ['exclusiveMaximum', 'below'] };
+  const limitsOf = schema => LIMITS.flatMap(([key, need]) => typeof schema[key] === 'number' ? [[DRAFT4[key] && schema[DRAFT4[key][0]] === true ? DRAFT4[key][1] : need, schema[key]]] : []);
   function control({ type, schema, choices, typed, values }, options, lead) {
     // A switch shows a yes or no as it stands. Where the service has set none, nobody else does either: the two choices stay.
     if (type === 'boolean') return typeof schema.default === 'boolean' ? { kind: 'switch', on: options[0].id, off: options[1].id, value: schema.default } : null;
@@ -31457,7 +31478,7 @@ const QuestionForm = (() => {
   function read(form, message, words) {
     const properties = Object.entries(plain(form?.properties) ? form.properties : {}), required = new Set(Array.isArray(form?.required) ? form.required.map(String) : []);
     return properties.map(([key, schema], index) => {
-      const own = plain(schema) ? schema : {}, row = field(key, own, required.has(key), message, index, words);
+      const own = inPlace(schema, form), row = field(key, own, required.has(key), message, index, words);
       if (!drawable(own)) row.unknown = true;
       return row;
     });
@@ -31475,7 +31496,10 @@ const QuestionForm = (() => {
     return name.get(text) || small.get(text.toLowerCase()) || bare.get(text);
   }
   // Several, with a comma or a line between them. A name may have a comma itself ("Paris, France"): the longest that fits counts.
+  // The window sends the names one per line: where every line is a name, nothing in it is taken apart.
   function listed(row, said) {
+    const lines = said.split('\n').filter(line => line.trim()).map(line => oneOf(row, line));
+    if (lines.length && !lines.includes(undefined)) return lines;
     const parts = said.split(/([,，、;；|\n]+)/), found = [];
     for (let at = 0; at < parts.length;) {
       let to = Math.min(parts.length, at + 13), hit;
@@ -31515,7 +31539,8 @@ const QuestionForm = (() => {
       if (min != null && number < Number(min)) throw wrong('is below its minimum', 'min', min);
       if (max != null && number > Number(max)) throw wrong('exceeds its maximum', 'max', max);
       const times = step > 0 ? number / step : 0;   // 0.3 / 0.1 is not quite 3
-      if (Math.abs(times - Math.round(times)) > 1e-9 * Math.max(1, Math.abs(times))) throw wrong('is not a multiple of its step', 'multipleOf', step);
+      // Only the rounding of the two numbers and of the division is let pass: it grows with the quotient, a wrong value does not.
+      if (Math.abs(times - Math.round(times)) > 4 * Number.EPSILON * Math.max(1, Math.abs(times))) throw wrong('is not a multiple of its step', 'multipleOf', step);
       return number;
     };
     const selected = Array.isArray(answer.selectedOptionIds) ? answer.selectedOptionIds : [], said = String(answer.otherText || answer.answer?.[0] || '');
