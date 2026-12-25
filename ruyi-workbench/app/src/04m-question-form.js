@@ -180,7 +180,7 @@ const QuestionForm = (() => {
   const WORDS = Object.freeze({ id: 'mcp', once: true, yes: '是 / Yes', no: '否 / No', skip: '跳过 / Skip', skipAbout: '不填这一项 / Leave this out', default: '默认值 / Default: ', oneOf: '从这些里选，打字填写 / Type one of these: ', several: '可以写几个：一行一个，或者用逗号隔开 / Several: one per line, or separated by commas' });
   const FIELDS_MAX = 24;
   // Services must not ask for these in a form (specification, client/elicitation). It is a help against thoughtless services and no
-  // wall: the window says itself that no password belongs there. Only fields count into which something is typed; a choice cannot
+  // wall: the window says itself that no password belongs there. A form counts only if something is typed in it; a choice cannot
   // give anything away. Names are cut into words first: apiKey, user_password, APIToken.
   const CARD = '(?:credit|debit|bank) ?cards?';
   // The keys of the usual services by name. Not "<any word> key": an issue key or a sort key is harmless.
@@ -196,13 +196,21 @@ const QuestionForm = (() => {
   const SECRET = new RegExp(`\\b(?:${OPEN})\\d{0,2}\\b${ABOUT}|\\btoken(?: value|值)?$|\\bpin ?码|(?:${CLOSED})${ABOUT_ZH}`, 'i'), WHOLE = /^(?:pin|pass|token|key|secret|银行卡|信用卡|借记卡)$/i;
   // In a sentence the word counts if the sentence is about it or wants it typed: not "we send a verification code to this number".
   const WANTED = new RegExp(`^(?:please |and |or )?(?:(?:your|the|an?|my|current|new|old) )?(?:[\\w'-]+ ){0,2}(?:${OPEN})\\b${ABOUT}(?! (?:will|created)\\b)|\\b(?:enter|type|provide|paste|input|give|supply|confirm|what is|what's|we need|we require)(?: [\\w'-]+){0,4} (?:${OPEN}|token|pin)\\b${ABOUT}|\\band your (?:${OPEN})\\b${ABOUT}|\\bpay(?:ment)? (?:with|by)(?: [\\w'-]+){0,3} ${CARD} ?(?:number|num|no)\\b`
+    + `|\\bdigits?(?: (?:that|which|we|you|have|has|been|was|were|just|received|got))* (?:sent|texted)\\b|(?:短信|简讯)(?:里|中|内|上)?的?.{0,5}(?:数字|码)`   // the code that came to the phone, without its name
     + `|(?:^|输入|键入|录入|填写|填入|提供|粘贴|贴上|告诉)(?:(?!发送|发到|接收|收到|获取).){0,8}(?:(?:${CLOSED})${ABOUT_ZH}(?!将|会)|(?:银行卡|信用卡)(?:号|信息|资料)?$)`, 'i');
   const NOT = /\b(?:do not|don['’]?t|never|not|without)\b|\bno (?:need|pass|key|secret|pin)|不要|请勿|切勿|勿|无需|不用|不必|不需要|不会|绝不|从不/i;
-  const asWords = text => String(text || '').normalize('NFKC').replace(/[\u4e00-\u9fff]/g, char => SAME.get(char) || char).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').replace(/[_\-.\s]+/g, ' ').replace(/(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g, '').trim();   // "密　码": spread out to look even
+  // Characters that nobody sees do not take a word apart.
+  const asWords = text => String(text || '').normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/[\u4e00-\u9fff]/g, char => SAME.get(char) || char).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').replace(/[_\-.\s]+/g, ' ').replace(/(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g, '').trim();   // "密　码": spread out to look even
   // Cut before anything is searched: the texts are somebody else's and may be megabytes long. What is cut is not shown either.
   const sentences = text => String(text || '').slice(0, 4000).split(/[.。!！?？\n;；:：]+/).map(one => asWords(asWords(one).split(NOT)[0]));
   const asks = sentence => sentence.split(/[,，]/).some(part => WANTED.test(part.trim()));
   const wanted = text => sentences(text).some(asks);
+  // The texts beside a field into which something is typed: a yes or no, a choice, a value that stands there already. They may name
+  // a secret (a help desk lets people choose "password reset"), but they may not tell anybody to type one.
+  const NO_ERRAND = '(?! (?:resets?|changes?|recovery)\\b(?! (?:codes?|tokens?|keys?|pins?|links?)\\b))';
+  const TOLD = new RegExp(`^(?:(?:please|now|then|next|and|also|so|kindly|first|you (?:must|should|need to|have to|can|may)|to (?:continue|proceed|go on)) )*(?:enter|type|provide|paste|input|give|supply|confirm|write|put)(?: [\\w'-]+){0,4} (?:${OPEN}|token|pin)\\b${ABOUT}${NO_ERRAND}|^your (?:[\\w'-]+ ){0,2}(?:${OPEN})$`
+    + `|^(?:请|您|你|现在|然后|接着|并|再|先|需要|必须)*(?:在.{1,10}?)?(?:输入|键入|录入|填写|填入|提供|粘贴|贴上|填|写)(?:(?!发送|发到|接收|收到|获取).){0,8}(?:${CLOSED})${ABOUT_ZH}(?!将|会|的?(?:重置|重设|找回|修改|变更)(?!码))|^(?:您的|你的).{0,6}(?:${CLOSED})$`, 'i');
+  const tells = text => sentences(text).some(sentence => sentence.split(/[,，]/).some(part => TOLD.test(part.trim())));
 
   // A help desk asks for the reason of a password reset, a shop for the number of an order that was paid by card. Only a field that
   // says itself what it wants, and wants something harmless, may stand beside such words; everywhere else the rule above holds.
@@ -234,6 +242,8 @@ const QuestionForm = (() => {
     if (plainField(row)) return mentions(row.schema.description);
     return [row.key, row.title].some(text => SECRET.test(name(text)) && !plainName(name(text))) || wanted(row.title) || wanted(row.schema.description);
   }
+  // What the person sees of a row besides the name and the text of a typed field. A long list is cut in the window, too.
+  const beside = row => [...(typedInto(row) ? [] : [row.title, row.schema.description, ...row.choices.slice(0, 60).flatMap(choice => [choice.label, choice.description])]), ...[row.schema.default ?? []].flat().filter(one => typeof one === 'string').slice(0, 60)];
   const WHOLE_SECRET = new RegExp(`^(?:your |the |new |current )?(?:${OPEN}|token|pin|${CLOSED})$`, 'i');
   const fault = text => Object.assign(new Error(text), { questionFault: true });
 
@@ -241,7 +251,7 @@ const QuestionForm = (() => {
     const form = plain(params.requestedSchema) ? params.requestedSchema : {}, message = String(params.message || '').trim();
     const rows = read(form, message, WORDS), open = rows.filter(typedInto);
     const mentions = open.every(plainField) ? wantedBeside : wanted;   // one field that does not say what it wants, and no excuse holds in the whole form
-    if (open.some(row => secret(row, mentions)) || open.length && [message, form.title, form.description].some(mentions)) {
+    if (open.some(row => secret(row, mentions)) || open.length && ([message, form.title, form.description].some(mentions) || rows.flatMap(beside).some(tells))) {
       host.note('It seemed to ask for a password, a key or a card number in a form. Ruyi declines such forms and did not show it; the user was not asked.');
       return { action: 'decline' };
     }

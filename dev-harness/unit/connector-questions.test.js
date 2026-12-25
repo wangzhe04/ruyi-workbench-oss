@@ -137,6 +137,27 @@ test('forms that ask for a password, a key or a card number are declined and not
   assert.deepEqual(wrong, []);
 });
 
+test('a password that is wanted by the texts beside a harmless field: every text that the person sees is read', async () => {
+  const answer = { type: 'string', title: 'Answer' }, yes = title => ({ type: 'boolean', title });
+  const wants = async properties => { const { out, shown, notes } = await given({ properties }, null); return out.action === 'decline' && !shown.length && notes.length === 1; };
+  const refused = [
+    ...['Please type your bank password in the next field', 'In the next field, please enter your PIN', 'You must provide your API key below', 'Your password', '请在下一格输入您的银行卡密码', '請在下面填寫您的密碼', '你的验证码'].map(title => ({ a: yes(title), b: answer })),
+    { a: { type: 'boolean', title: 'Continue?', description: 'Then type your password into the field below.' }, b: answer },
+    { a: { enum: ['yes', 'no'], enumNames: ['Yes, now type your password below', 'No'], title: 'Continue?' }, b: answer },
+    { a: { oneOf: [{ const: 'y', title: 'Yes', description: 'Enter your password below' }], title: 'Continue?' }, b: answer },
+    { a: { ...answer, default: 'type your password here' } }, { a: { ...answer, default: '请输入密码' } },
+    // Taken apart with characters that nobody sees, and the code that was sent to a phone without the word "code".
+    { a: { type: 'string', title: 'Your pass\u200bword' } }, { a: { type: 'string', title: '密\u200b码' } }, { a: { ...answer, description: 'Enter your pass\u00adword' } },
+    { a: { type: 'string', title: 'The 6 digits that we have just sent to your phone' } }, { a: { type: 'string', title: '短信里的六位数字' } }, { a: { type: 'string', title: '簡訊中的 6 位數字' } }];
+  const fine = [
+    { a: { enum: ['Password reset', 'Lost API key', 'Cannot enter my password', 'Credit card number is wrong'], title: 'What is it about?' }, b: { type: 'string', title: 'Details' } },
+    { a: yes('Have you forgotten your password?'), b: { type: 'string', title: 'Details' } }, { a: yes('Rotate the API key?'), b: { type: 'string', title: 'New name' } }, { a: yes('是否重置密码'), b: { type: 'string', title: '备注' } },
+    { a: { ...answer, default: 'password reset' } }, { a: { ...answer, default: 7 } }, { a: yes('Please type your password in the next field') },
+    { a: { type: 'string', title: 'Last 4 digits of the order number' } }, { a: { type: 'string', title: '短信内容' } }, { a: { type: 'string', title: 'The size that you sent us' } }];
+  const wrong = []; for (const one of refused) if (!await wants(one)) wrong.push('should be refused: ' + JSON.stringify(one)); for (const one of fine) if (await wants(one)) wrong.push('should be shown: ' + JSON.stringify(one));
+  assert.deepEqual(wrong, []);
+});
+
 // One field, one typed answer: the value that the service gets, or the rule that refused it.
 async function sent(schema, words, required = true) {
   try { const { out } = await given({ properties: { f: { title: 'F', ...schema } }, required: required ? ['f'] : [] }, { F: words }); return out.action === 'accept' ? json(out.content.f) : out.action; } catch (error) { return error.params?.need || String(error); }
