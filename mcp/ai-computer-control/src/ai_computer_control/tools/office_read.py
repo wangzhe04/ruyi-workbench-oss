@@ -13,9 +13,14 @@ read_document (document.py) 的 xlsx/pdf 分支保留不动 —— 那是「把�
 """
 
 import os
+import re
 import threading
+import time
+import zipfile
+import zlib
 
 from ai_computer_control.server import mcp
+from ai_computer_control.tools import office_text
 
 
 # load_workbook on a huge/corrupt xlsx can take minutes (it parses the whole zip + shared-strings).
@@ -65,6 +70,20 @@ def ole_password_hint(path: str) -> str | None:
     return None
 
 
+def busy_hint(path: str) -> str | None:
+    """文件被别的程序占着时,各个库报的是「不是有效的文件」或一串英文。先自己开一下,说清楚。"""
+    if os.path.isdir(path):
+        return None
+    try:
+        with open(path, "rb") as f:
+            f.read(1)
+    except PermissionError:
+        return "文件现在打不开: 正被别的程序占用,或没有权限读。请关掉正在用它的程序(Word / Excel / PowerPoint)再试,或另存一份副本。"
+    except Exception:
+        return None
+    return None
+
+
 def _exc_chain_names(e: BaseException) -> list[str]:
     names, seen, cur = [], set(), e
     while cur is not None and id(cur) not in seen:
@@ -80,6 +99,9 @@ def _exc_chain_names(e: BaseException) -> list[str]:
 def describe_read_error(e: BaseException, path: str = "") -> str:
     """把读文档时的异常翻成人话(非空!)。加密 PDF / 加密 Office / 损坏或改名的文件都给明确原因;
     空消息异常回落到类型名 —— 空 error 会被 server 归一化成 ok:true(F9)。"""
+    busy = busy_hint(path) if path else None
+    if busy:
+        return busy
     names = _exc_chain_names(e)
     msg = str(e).strip()
     low = msg.lower()
@@ -125,6 +147,253 @@ def _parse_a1_range(rng: str):
     return min_row, min_col, max_row, max_col
 
 
+def chart_sheets(wb) -> list[str]:
+    """图表页: 只有一张图,没有单元格。"""
+    return [n for n in wb.sheetnames if not hasattr(wb[n], "iter_rows")]
+
+
+_MARKED = (b"vertAlign", b"strike")   # 一格里有几种写法时才需要另读: 上标、下标、划掉
+
+
+def mark_raised_digits(wb, path: str) -> None:
+    """格子里一部分字是上标时(10 的 6 次方),openpyxl 把两段连成 106。共享文字表里这样的几条按 10^6 重写。
+    直接写在格子里的文字(inlineStr)不经过这张表,由 sheet_facts 找出来。"""
+    strings = next((s for s in (getattr(w, "_shared_strings", None) for w in wb.worksheets) if s), None)
+    if not strings:
+        return
+    import xml.etree.ElementTree as ET
+    try:
+        with zipfile.ZipFile(path) as z:
+            name = next((n for n in z.namelist() if n.lower() == "xl/sharedstrings.xml"), None)
+            raw = z.read(name) if name and z.getinfo(name).file_size <= 64 * 1024 * 1024 else b""
+        if not any(word in raw for word in _MARKED) or b"<!DOCTYPE" in raw:
+            return
+        items = [n for n in ET.fromstring(raw) if office_text.local_name(n.tag) == "si"]
+        for i, item in enumerate(items[:len(strings)]):
+            if any(office_text.local_name(n.tag) in ("vertAlign", "strike") for n in item.iter()):
+                strings[i] = office_text.plain_paragraph(item)
+    except Exception:  # noqa: BLE001 — 读不出来就照 openpyxl 给的
+        return
+
+
+LAST_ROW = 1048576   # Excel 一张表最多这么多行
+# 下面直接在 XML 的字节里找。同一件事有几种合法的写法: 前缀、单双引号、等号两边的空格、CDATA。
+# 还有更少见的(注释、标签写在 CDATA 里、UTF-16 …)认不准,_is_odd 认出来就不数了,交给 openpyxl 从头读到尾 —— 宁可慢,不能少。
+_P = rb"(?:[^\s<>/:]+:)?"
+
+
+def _attr(name: bytes, value: bytes):
+    return re.compile(rb"\s" + name + rb"\s*=\s*[\"']\s*" + value + rb"\s*[\"']")
+
+
+_ROW_RX = re.compile(rb"<" + _P + rb"row\b([^>]*)>")
+_ROW_END_RX = re.compile(rb"</" + _P + rb"$")
+_COL_RX = re.compile(rb"<" + _P + rb"col\b([^>]*)>")
+_CELL_RX = re.compile(rb"<" + _P + rb"c\b([^>]*)>")
+_END_RX = re.compile(rb"</" + _P + rb"sheetData\s*>|<" + _P + rb"sheetData\s*/>")
+_HIDDEN_RX, _REF_RX, _TEXT_RX = _attr(b"hidden", rb"(?:1|true)"), _attr(b"r", rb"([A-Za-z]+)(\d+)"), _attr(b"t", rb"str")
+_NUMBER_RX, _MIN_RX, _MAX_RX = (_attr(name, rb"(\d+)") for name in (b"r", b"min", b"max"))
+# 格子里有东西: 有值、有字,或者有公式(结果没存也算)。只有样式的格子不算。
+_FILLED_RX = re.compile(rb"<" + _P + rb"(?:(?:v|t)(?:\s[^>]*)?(?<!/)>(?:[^<]|<!\[CDATA\[)|f\b)")
+# 公式格里没有结果: <c><f>…</f></c>,或者只有一个空的 <v/>。
+_UNSAVED_RX = re.compile(rb"<%bc\b([^>]*)>\s*<%bf\b(?:[^>]*/>|[^>]*>[^<]*(?:<!\[CDATA\[[^<]*)*</%bf\s*>)\s*"
+                         rb"(<%bv\s*/>\s*|<%bv\s*>\s*</%bv\s*>\s*)?</%bc\s*>" % ((_P,) * 7))
+_INLINE_RX = re.compile(rb"<(?:([^\s<>/:]+):)?c\b([^>]*)>\s*(<" + _P + rb"is\b[^>]*>.*?</" + _P + rb"is\s*>)", re.S)
+_ODD_RX = re.compile(rb"<!(?!\[CDATA\[[^<]*\]\]>)|<\?(?!xml\s)")
+_FACTS_TIME_S = 8.0
+_FACTS_CHUNK = 1 << 20
+
+
+def _xml_int(attrs: bytes, rx) -> int:
+    m = rx.search(attrs)
+    return int(m[1]) if m else 0
+
+
+class _Odd(Exception):
+    """合法、但在字节里认不准的写法。"""
+
+
+def _check(block: bytes) -> None:
+    if b"\0" in block or (b"<!" in block or b"<?" in block) and _ODD_RX.search(block):
+        raise _Odd
+
+
+def _check_tag(attrs: bytes, ref) -> None:
+    """坐标写得认不出来,或者属性值里有 > (这时标签还没有完)。"""
+    if attrs.count(b'"') % 2 or attrs.count(b"'") % 2 or b"&" in attrs or re.search(rb"\sr\s*=", attrs) and not ref.search(attrs):
+        raise _Odd
+
+
+def _rows_end(block: bytes) -> int:
+    """最后一个写完了的行到哪里为止;一个都没有是 0。"""
+    at = len(block)
+    while (at := block.rfind(b"row>", 0, at)) >= 0:
+        if _ROW_END_RX.search(block, max(0, at - 200), at):
+            return at + 4
+    return 0
+
+
+def _inline_text(prefix: bytes | None, xml: bytes) -> str:
+    import xml.etree.ElementTree as ET
+    names = b' xmlns:%b="x"' % prefix if prefix else b""
+    try:
+        return office_text.plain_paragraph(ET.fromstring(b"<x" + names + b">" + xml + b"</x>")[0])
+    except SyntaxError as e:   # 不是 UTF-8,或用了在外面声明的前缀
+        raise _Odd from e
+
+
+def sheet_facts(ws, last: int, first: int = 1, cols: tuple = (1, 1 << 14)) -> dict:
+    """openpyxl 的只读方式不说的几件事,直接从这张表的 XML 里数:
+    · last_row / last_col: 有东西的最后一行(声明的大小会骗人,只有行高或样式的行不算)和最靠右的一列;
+    · hidden_rows / hidden_columns;  · first..last 行里没有存结果的公式格、写着上标或划掉的字的格子(raised)。
+    边解压边看,不把整张表放进内存。stopped: 没数完的原因 —— "time" 到了时限,"broken" 文件在半路断了,
+    "odd" 写法认不准;这时 last_row 只是数到的地方。"""
+    from openpyxl.utils import column_index_from_string
+
+    out = {"last_row": 0, "last_col": 0, "hidden_rows": None, "hidden_columns": [], "unsaved_formulas": None, "raised": {}, "stopped": "broken"}
+    hidden, hidden_cols, widest, unsaved, count, number = [], [], set(), [], 0, 0
+    col_of = lambda ref: column_index_from_string(ref.decode())
+
+    def width_of(block, at, end):   # 慢办法: 一格一格数,没写坐标的排在前一格后面
+        col = most = 0
+        for attrs in _CELL_RX.findall(block, at, end):
+            _check_tag(attrs, _REF_RX)
+            ref = _REF_RX.search(attrs)
+            col = col_of(ref[1]) if ref else col + 1
+            most = max(most, col)
+        return most
+    inside = lambda ref: first <= int(ref[2]) <= last and cols[0] <= col_of(ref[1]) <= cols[1]
+    t0 = time.monotonic()
+    try:
+        with ws._get_source() as src:
+            rest = b""
+            while True:
+                chunk = src.read(_FACTS_CHUNK)
+                block = rest + chunk
+                ended = _END_RX.search(block)
+                cut = ended.end() if ended else _rows_end(block)   # 只看完整的行,剩下的留给下一块
+                if b"\0" in chunk:
+                    raise _Odd
+                late = time.monotonic() - t0 > _FACTS_TIME_S
+                if chunk and not cut and not late:
+                    rest = block
+                    continue
+                block, rest = block[:cut], block[cut:]
+                _check(block)
+                wanted = number < last
+                for attrs in _COL_RX.findall(block) if not number else ():   # 列的说明写在所有行前面
+                    if _HIDDEN_RX.search(attrs):
+                        hidden_cols.append((_xml_int(attrs, _MIN_RX), _xml_int(attrs, _MAX_RX)))
+                rows = []                  # (第几行, 开头, 格子从哪里起)
+                for m in _ROW_RX.finditer(block):
+                    _check_tag(m[1], _NUMBER_RX)
+                    before, number = number, _xml_int(m[1], _NUMBER_RX) or number + 1
+                    if number <= before:   # 行号倒着走
+                        raise _Odd
+                    rows.append((number, m.start(), m.end()))
+                    if b"hidden" in m[1] and _HIDDEN_RX.search(m[1]):
+                        hidden.append(number)
+                end, found = len(block), False
+                for n, start, at in reversed(rows):
+                    if not found and _FILLED_RX.search(block, at, end):
+                        out["last_row"], found = n, True
+                    if found:
+                        ref = _REF_RX.match(block, max(block.rfind(b' r="', at, end), block.rfind(b" r='", at, end), 0))
+                        if ref and ref.start() >= at and _CELL_RX.match(block, block.rfind(b"<", at, ref.start())) and not _CELL_RX.search(block, ref.end(), end):
+                            widest.add(ref[1])
+                        else:
+                            out["last_col"] = max(out["last_col"], width_of(block, at, end))
+                    end = start
+                for m in _UNSAVED_RX.finditer(block) if wanted else ():
+                    ref = _REF_RX.search(m[1])
+                    if not ref:            # 没写坐标: 说不出是哪一格
+                        raise _Odd
+                    if not (m[2] and _TEXT_RX.search(m[1])) and inside(ref):   # t="str": 结果就是一段空文字,存了
+                        count += 1
+                        if len(unsaved) < 10:
+                            unsaved.append((ref[1] + ref[2]).decode())
+                for m in _INLINE_RX.finditer(block) if wanted and any(word in block for word in _MARKED) else ():
+                    ref = _REF_RX.search(m[2])
+                    if not ref and any(word in m[3] for word in _MARKED):
+                        raise _Odd
+                    if ref and inside(ref) and any(word in m[3] for word in _MARKED):
+                        out["raised"][int(ref[2]), col_of(ref[1])] = _inline_text(m[1], m[3])
+                if ended:
+                    out["stopped"] = None
+                if ended or not chunk:
+                    break
+                if late:
+                    out["stopped"] = "time"
+                    break
+    except _Odd:
+        out["stopped"] = "odd"
+        ws.reset_dimensions()
+        try:                       # 有多少列要从头读到尾才知道;有多少行由读的那一遍自己走到头
+            for n, row in enumerate(ws.iter_rows(values_only=True), 1):
+                out["last_col"] = max(out["last_col"], len(row))
+                out["last_row"] = n if any(v is not None for v in row) else out["last_row"]
+                if time.monotonic() - t0 > _FACTS_TIME_S:
+                    break
+        except Exception:  # noqa: BLE001 — 写法少见,又在半路断了
+            out["stopped"] = "broken"
+    except Exception:  # noqa: BLE001 — 数不出来不影响读表: 当作半路断了
+        out["stopped"] = "broken"
+    out["last_col"] = max([out["last_col"], *map(col_of, widest)])
+    if not out["stopped"]:   # 数据之外的隐藏行列(常见: 用不到的全藏起来)不必说
+        hidden = [n for n in hidden if n <= out["last_row"]]
+        hidden_cols = [(a, b) for a, b in hidden_cols if a <= out["last_col"]]
+    out["hidden_columns"] = [_col_letter(a) if a == b else f"{_col_letter(a)}:{_col_letter(b)}" for a, b in hidden_cols]
+    if hidden:
+        spans = _compress_pages(hidden).split(",")
+        out["hidden_rows"] = {"count": len(hidden), "rows": ",".join(spans[:20] + ["…"] * (len(spans) > 20))}
+    if count:
+        out["unsaved_formulas"] = {"count": count, "cells": unsaved}
+    return out
+
+
+def _until_torn(rows, facts: dict):
+    """文件在半路断了的表: 断之前的行照给(note 里说断在哪),不整张报错。别的表出错照常报。"""
+    try:
+        yield from rows
+    except Exception:  # noqa: BLE001 — 各种 XML / 解压错误
+        if facts["stopped"] != "broken":
+            raise
+
+
+def first_rows(ws, facts: dict, cap: int) -> tuple[list[list], bool]:
+    """从第一行起最多 cap 行的值,到有东西的最后一行为止;第二个值: 后面还有没有。"""
+    ws.reset_dimensions()   # 声明的大小不可信
+    end = LAST_ROW if facts["stopped"] else facts["last_row"]
+    rows = [list(row) for row in _until_torn(ws.iter_rows(max_row=min(end, cap + 1), values_only=True), facts)] if end else []
+    for (row, col), text in facts["raised"].items():
+        if row <= len(rows) and col <= len(rows[row - 1]):
+            rows[row - 1][col - 1] = text
+    more = len(rows) > cap
+    rows = rows[:cap]
+    while not more and rows and not any(v is not None for v in rows[-1]):
+        rows.pop()
+    return rows, more
+
+
+def sheet_note(facts: dict, charts: list[str]) -> str:
+    """{表名: sheet_facts} + 图表页 -> 一两句话。"""
+    said = []
+    if charts:
+        said.append("、".join(f"「{n}」" for n in charts[:10]) + "是图表页,没有单元格,没有读。")
+    if any(f["hidden_rows"] or f["hidden_columns"] for f in facts.values()):
+        said.append("隐藏的行列也在内容里,见 hidden_rows / hidden_columns。")
+    bare = {n: f["unsaved_formulas"] for n, f in facts.items() if f["unsaved_formulas"]}
+    if bare:
+        cells = ", ".join(c if len(facts) == 1 else f"{n}!{c}" for n, u in bare.items() for c in u["cells"][:3])
+        said.append(f"有 {sum(u['count'] for u in bare.values())} 个公式格在文件里没有存结果({cells} …),这里给的是空,不是 0:"
+                    "用 excel_read 的 include_formulas=true 看公式,或请用户在 Excel 里打开存一次。")
+    big = [n for n, f in facts.items() if f["stopped"] in ("time", "odd")]
+    if big:
+        said.append("、".join(f"「{n}」" for n in big[:10]) + "没有数完(太大,或写法少见): 总行数不知道,后面的行可能更宽,隐藏的行、没存结果的公式和格子里的上标可能还有。")
+    said += [f"「{n}」在文件里第 {f['last_row']} 行之后就断了(文件坏了),后面原来还有没有行不知道。" for n, f in list(facts.items())[:20] if f["stopped"] == "broken"]
+    return " ".join(said)
+
+
 @mcp.tool()
 def excel_read(
     path: str,
@@ -150,6 +419,8 @@ def excel_read(
         data [[...]] (字符串/数字/None), truncated {rows_returned, rows_total, note} | None,
         formulas {'A1':'=...'} | None (仅真有公式的格), number_formats {'B':'¥#,##0.00'} | None (非通用格式的列),
         range (实际读取的 A1 区域)。缺 openpyxl / 文件不存在 / 坏 range / 坏 sheet 名 -> {'error': 人话说明}。
+        有才给: hidden_rows {count, rows:'4-6'} / hidden_columns (隐藏的也在 data 里), unsaved_formulas {count, cells}
+        (文件里没存结果的公式格, data 里是 None, 不是 0), not_read (图表 / 批注等没读的), note; sheets 里 hidden / chart 标记。
     """
     if not str(path).lower().endswith((".xlsx", ".xlsm", ".xltx", ".xltm")):
         return {"error": f"excel_read 只读 .xlsx 系列，收到 {path!r}。CSV/老 .xls 不支持。"}
@@ -166,7 +437,7 @@ def excel_read(
     except Exception:
         mr = 200
 
-    ole = ole_password_hint(path)
+    ole = busy_hint(path) or ole_password_hint(path)
     if ole:
         return {"error": ole}
 
@@ -184,13 +455,18 @@ def excel_read(
         # 全表概要 (维度) —— 多 sheet 时让 AI 一眼看清有哪些表、各多大。
         # 没写 <dimension> 的工作表(部分生成器)read_only 下 max_row/max_column 是 None: 报 None(未知),
         # 不要报 0 —— 0 会让模型以为是空表。
+        mark_raised_digits(wb, path)
+        charts = chart_sheets(wb)
         sheets_summary = []
         for nm in wb.sheetnames:
             w = wb[nm]
+            size = (w.max_row, w.max_column) if nm not in charts else (0, 0)
             sheets_summary.append({
                 "name": nm,
-                "rows": int(w.max_row) if w.max_row else None,
-                "cols": int(w.max_column) if w.max_column else None,
+                "rows": int(size[0]) if size[0] else (0 if nm in charts else None),
+                "cols": int(size[1]) if size[1] else (0 if nm in charts else None),
+                **({"chart": True} if nm in charts else {}),
+                **({"hidden": True} if w.sheet_state != "visible" else {}),
             })
 
         # 选表: 显式 sheet= 优先，否则活动表。
@@ -198,53 +474,55 @@ def excel_read(
             if sheet not in wb.sheetnames:
                 wb.close()
                 return {"error": f"没有名为 {sheet!r} 的工作表。可选: {wb.sheetnames}"}
+            if sheet in charts:
+                wb.close()
+                return {"error": f"{sheet!r} 是图表页,只有一张图,没有单元格。可读的: {[n for n in wb.sheetnames if n not in charts]}"}
             ws = wb[sheet]
             active_name = sheet
         else:
             ws = wb.active
+            if ws is None or ws.title in charts:   # 活动页是图表: 读第一张看得见的表
+                ws = next((w for w in wb.worksheets if w.sheet_state == "visible"), None) or next(iter(wb.worksheets), None)
+            if ws is None:
+                wb.close()
+                return {"error": "这个工作簿里只有图表页,没有带单元格的工作表。"}
             active_name = ws.title
 
+        declared_cols = min(int(ws.max_column or 0), 1 << 14)
         # 区域: 显式 range= 优先，否则整表 (A1 起)。
-        explicit = range is not None
-        if explicit:
+        if range is not None:
             try:
                 min_row, min_col, max_row, max_col = _parse_a1_range(range)
             except ValueError as ve:
                 wb.close()
                 return {"error": str(ve)}
+            max_row = min(max_row, LAST_ROW)
+            facts = sheet_facts(ws, min(max_row, min_row + mr - 1), min_row, (min_col, max_col))
         else:
-            min_row, min_col = 1, 1
-            max_row = int(ws.max_row) if ws.max_row else None
-            max_col = int(ws.max_column) if ws.max_column else None
-            # 声明的维度不可信(缺失,或只有 A1 却有数据): 不按维度截,改成逐行迭代到 max_rows。
-            if not max_row or not max_col or (max_row <= 1 and max_col <= 1):
-                max_row = max_col = None
+            # 声明的维度不可信(缺失、比真正的数据小、比真正的数据大得多): 不按它读,到有东西的最后一行为止。
+            min_row, min_col, max_row, max_col = 1, 1, LAST_ROW, None
+            facts = sheet_facts(ws, mr)
+        ws.reset_dimensions()
+        if not facts["stopped"]:
+            max_row = min(max_row, facts["last_row"])
 
         # 读值: 一遍 read_only 迭代同时取 值 + 数字格式(read_only 的 ReadOnlyCell 自带 number_format,
-        # 不必再整本非只读重开 —— 那一遍在 5 万行表上就是 3 秒)。
-        bounded = max_row is not None and max_col is not None
-        if bounded:
-            rows_total = max_row - min_row + 1
-            row_cap = min(rows_total, mr)
-            it = ws.iter_rows(min_row=min_row, max_row=min_row + row_cap - 1,
-                              min_col=min_col, max_col=max_col, values_only=False)
-        else:
-            rows_total = None
-            row_cap = mr
-            it = ws.iter_rows(min_row=min_row, min_col=min_col,
-                              max_col=max_col, values_only=False)
+        # 不必再整本非只读重开 —— 那一遍在 5 万行表上就是 3 秒)。多看一行,才知道后面还有没有。
+        row_cap = mr
+        it = ws.iter_rows(min_row=min_row, max_row=min(max_row, min_row + mr), min_col=min_col,
+                          max_col=max_col, values_only=False) if max_row >= min_row else ()
 
         data = []
         col_formats: dict[int, str] = {}   # 绝对列号 -> 首个非 General 格式(跳过表头行)
         more = False
         width = 0
-        for ridx, row in enumerate(it):
+        for ridx, row in enumerate(_until_torn(it, facts)):
             if ridx >= row_cap:
                 more = True    # 多看到第 row_cap+1 行 = 确有更多(未声明维度时用它判截断)
                 break
             vals = []
             for cidx, cell in enumerate(row):
-                vals.append(getattr(cell, "value", None))
+                vals.append(facts["raised"].get((min_row + ridx, min_col + cidx), getattr(cell, "value", None)))
                 if ridx >= 1 or row_cap == 1:
                     nf = getattr(cell, "number_format", None)
                     col = (getattr(cell, "column", None) or (min_col + cidx))
@@ -252,35 +530,37 @@ def excel_read(
                         col_formats[col] = nf
             width = max(width, len(vals))
             data.append(vals)
-        if not bounded:
+        while facts["stopped"] and not more and data and not any(v is not None for v in data[-1]):
+            data.pop()             # 没数完时不知道哪一行是头: 末尾的空行不算
+        if max_col is None:
+            if more:               # 后面的行可能更宽: next_range 要盖得住
+                width = max(width, facts["last_col"], declared_cols if facts["stopped"] else 0)
             max_col = min_col + max(width, 1) - 1
-        for r_ in data:            # 未声明维度时各行长短不一: 补齐成矩形
+        for r_ in data:            # 各行长短不一: 补齐成矩形
             if len(r_) < width:
                 r_.extend([None] * (width - len(r_)))
         n_read = len(data)
         hard_max_row = min_row + max(n_read, 1) - 1
-        if not bounded and not more:
-            rows_total = n_read
+        rows_total = n_read if not more else max_row - min_row + 1 if not facts["stopped"] else None
+        mine = next(s for s in sheets_summary if s["name"] == active_name)
+        if mine["rows"] and (not facts["stopped"] or facts["last_row"] > mine["rows"]):   # 声明得不对: 概要也改成真的
+            mine["rows"], mine["cols"] = facts["last_row"], facts["last_col"]
 
         headers = [("" if v is None else v) for v in data[0]] if data else []
         body = data[1:] if len(data) > 1 else []
         number_formats = {_col_letter(c): f for c, f in sorted(col_formats.items())}
 
         truncated = None
-        if more or (rows_total is not None and rows_total > n_read):
+        if more:                   # 读到上限、而且后面真的还有,才算没读完
             truncated = {
                 "rows_returned": n_read,
-                "rows_total": rows_total,      # None = 工作表未声明维度,总行数未知
+                "rows_total": rows_total,      # None = 没数完(见 note)
                 "next_start_row": min_row + n_read,
                 "note": (f"数据超 max_rows={mr}，只返回前 {n_read} 行"
-                         + (f" (共 {rows_total} 行)" if rows_total is not None else " (工作表未声明维度,总行数未知)")
+                         + (f" (共 {rows_total} 行)" if rows_total is not None else " (总行数未知)")
                          + "。缩小 range= (如续读用 next_range) 或调大 max_rows= 读更多。"),
             }
-            if rows_total is not None:
-                truncated["next_range"] = (f"{_col_letter(min_col)}{min_row + n_read}:"
-                                           f"{_col_letter(max_col)}{max_row}")
-            else:
-                truncated["next_range"] = f"{_col_letter(min_col)}{min_row + n_read}:{_col_letter(max_col)}{min_row + n_read + mr - 1}"
+            truncated["next_range"] = f"{_col_letter(min_col)}{min_row + n_read}:{_col_letter(max_col)}{max_row}"
 
         wb.close()
 
@@ -290,18 +570,27 @@ def excel_read(
             "sheet": active_name,
             "sheets": sheets_summary,
             "headers": headers,
-            "data": body,
             "range": f"{_col_letter(min_col)}{min_row}:{_col_letter(max_col)}{hard_max_row}",
             "truncated": truncated,
             "number_formats": number_formats or None,
             "formulas": None,
         }
 
+        for key in ("hidden_rows", "hidden_columns", "unsaved_formulas"):
+            if facts[key]:
+                out[key] = facts[key]
+        unread, broken = office_text.unread_parts(path)
+        if unread:
+            out["not_read"] = unread
+        note = " ".join(filter(None, [sheet_note({active_name: facts}, charts),
+                                      office_text.unread_note([w for w in unread if w != "charts" or not charts], broken)]))
+        if note:
+            out["note"] = note
+
         # include_formulas: 单独开一次 data_only=False (values 变成公式串)，只挑真有公式的格。
         if include_formulas:
-            out["formulas"] = _read_formulas(path, active_name, min_row, min_col,
-                                             max_row if max_row is not None else hard_max_row, max_col, mr)
-
+            out["formulas"] = _read_formulas(path, active_name, min_row, min_col, hard_max_row, max_col, mr)
+        out["data"] = body   # 数据放最后: 宿主切长结果时切不掉前面的提醒
         return out
     except Exception as e:
         try:
@@ -426,6 +715,28 @@ def _compress_pages(pages: list[int]) -> str:
 _PDF_TIME_BUDGET_S = 15.0
 
 
+def no_text_note(pages: list[int]) -> str:
+    return (f"第 {_compress_pages(pages)} 页没有文字层(多半是扫描件/图片 PDF)。"
+            "可把该页导出/截图为图片后用 ocr_image 做 OCR 识别(或对屏幕上打开的 PDF 用 ocr_screen)。")
+
+
+def pdf_page_layers(page) -> set[str]:
+    """这一页上 extract_text 不给的字: 表单里填的、贴在页面上的文字和便签。词与工作台 native-file-read.py 相同。"""
+    try:
+        kinds = [(getattr(a["data"].get("Subtype"), "name", ""), a["data"].get("Contents") or a["data"].get("RC")) for a in page.annots]
+    except Exception:  # noqa: BLE001 — 一条坏了整页都读不出来: 不影响正文,但要说
+        return {"annotations-unreadable"}
+    named = {"Widget": "form", "FileAttachment": "embedded-files"}
+    return {named.get(kind, "comments") for kind, text in kinds if kind in named or text and kind not in ("Link", "Popup")}
+
+
+def pdf_layers_note(layers: dict) -> str:
+    """{机器词: [页]} -> 一句话。"""
+    names = {"form": "表单,填在里面和勾选的内容没有读", "comments": "批注、便签或贴在页面上的文字,没有读",
+             "embedded-files": "附带的文件,没有读", "annotations-unreadable": "批注或表单坏了,读不出来"}
+    return " ".join(f"第 {_compress_pages(pages)} 页有{names[word]}。" for word, pages in sorted(layers.items()))
+
+
 @mcp.tool()
 def pdf_read_pages(path: str, pages: str = "1-5", max_chars_per_page: int = 4000,
                    max_chars: int = 30000) -> dict:
@@ -441,9 +752,10 @@ def pdf_read_pages(path: str, pages: str = "1-5", max_chars_per_page: int = 4000
 
     Returns:
         dict with ok, path, total_pages, outline [{title, page}] (书签大纲,需 pypdf 且有书签), outline_note,
-        pages [{page, text, chars, truncated}], truncated: True (预算用尽、仍有请求页没读;连同 next_pages /
-        nextPage / stopped_by), next_pages (如 '17-100',直接作为下次的 pages 参数), note / no_text_pages (无文字层的
-        扫描件/图片页,建议 OCR)。加密 PDF -> error 说明需要密码。越界页码 / 坏 pages 格式 / 缺 pdfplumber /
+        pages [{page, text, chars, total_chars (这一页真有多长), truncated}], truncated: True (有页被切,见 cut_pages:
+        调大 max_chars_per_page 再读那几页;或预算用尽、仍有请求页没读,连同 next_pages / nextPage / stopped_by),
+        next_pages (如 '17-100',直接作为下次的 pages 参数), note / no_text_pages (无文字层的扫描件/图片页,建议 OCR),
+        not_read (form 填好的表单 / comments 批注 / embedded-files 附件: 有但没读)。加密 PDF -> error 说明需要密码。越界页码 / 坏 pages 格式 / 缺 pdfplumber /
         文件不存在 -> {'error': 人话说明}。
     """
     if not str(path).lower().endswith(".pdf"):
@@ -476,6 +788,7 @@ def pdf_read_pages(path: str, pages: str = "1-5", max_chars_per_page: int = 4000
                 return {"error": str(ve)}
 
             out_pages = []
+            layers: dict = {}
             used = 0
             stopped_by = None
             remaining: list[int] = []
@@ -488,7 +801,7 @@ def pdf_read_pages(path: str, pages: str = "1-5", max_chars_per_page: int = 4000
                     break
                 page = pdf.pages[pno - 1]  # 1-based → 0-based
                 text = page.extract_text() or ""
-                truncated = False
+                truncated, total_chars = False, len(text)
                 room = budget - used
                 if out_pages and min(len(text), cap) > room:
                     # 这一页装不下剩余预算: 整页留给下一次调用(不切半页)。
@@ -499,10 +812,13 @@ def pdf_read_pages(path: str, pages: str = "1-5", max_chars_per_page: int = 4000
                     text = text[:lim]
                     truncated = True
                 used += len(text)
+                for word in pdf_page_layers(page):
+                    layers.setdefault(word, []).append(pno)
                 out_pages.append({
                     "page": pno,
                     "text": text,
                     "chars": len(text),
+                    "total_chars": total_chars,
                     "truncated": truncated,
                 })
 
@@ -517,18 +833,30 @@ def pdf_read_pages(path: str, pages: str = "1-5", max_chars_per_page: int = 4000
             "total_pages": total,
             "outline": outline,
             "outline_note": outline_note,
-            "pages": out_pages,
         }
-        no_text = [p["page"] for p in out_pages if p["chars"] == 0]
+        no_text = [p["page"] for p in out_pages if not p["text"].strip()]
+        cut = [p for p in out_pages if p["truncated"]]
+        said = []
+        if cut:
+            longest = max(p["total_chars"] for p in cut)
+            out["truncated"] = True
+            out["cut_pages"] = [p["page"] for p in cut]
+            said.append(f"第 {_compress_pages(out['cut_pages'])} 页没有给全(最长的一页有 {longest} 字符):用 pages=\"{_compress_pages(out['cut_pages'])}\"、"
+                        f"max_chars_per_page={longest}" + (f"、max_chars={longest}" if longest > budget else "") + " 再读。")
         if no_text:
             out["no_text_pages"] = no_text
-            out["note"] = (f"第 {_compress_pages(no_text)} 页没有文字层(多半是扫描件/图片 PDF)。"
-                           "可把该页导出/截图为图片后用 ocr_image 做 OCR 识别(或对屏幕上打开的 PDF 用 ocr_screen)。")
+            said.append(no_text_note(no_text))
+        if layers:
+            out["not_read"] = sorted(layers)
+            said.append(pdf_layers_note(layers))
+        if said:
+            out["note"] = " ".join(said)
         if stopped_by:
             out["truncated"] = True
             out["stopped_by"] = stopped_by
             out["next_pages"] = _compress_pages(remaining)
             out["nextPage"] = remaining[0]
+        out["pages"] = out_pages   # 正文放最后: 宿主切长结果时切不掉前面的提醒
         return out
     except Exception as e:
         msg = describe_read_error(e, path)
