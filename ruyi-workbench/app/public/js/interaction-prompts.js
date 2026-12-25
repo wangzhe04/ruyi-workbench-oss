@@ -14,7 +14,8 @@ import { createPromptQueue } from './prompt-queue.js';
 import { questions } from './thread-say.js';
 import { createPressGuard } from './prompt-press.js';
 import { createViewingTracker } from './presence-viewing.js';
-import { askedBy, askIntro, declineButton, oneAnswer, pageAddress, protectedNotice, questionText } from './direct-question.js';
+import { askedBy, askIntro, declineButton, oneAnswer, protectedNotice } from './direct-question.js';
+import { drawQuestion } from './form-fields.js';
 
 // 打的字能不能当回答，看动笔之前这一页有没有摆出那道题（thread-say.js）。题摆出来不到一秒就动笔的也不算：那句话是写给上一刻的。
 function shownQuestions(queue) {
@@ -205,81 +206,9 @@ function renderAskModal(item, ctx) {
   const states = [];
   list.forEach((q, qi) => {
     if (!q) return;
-    const options = Array.isArray(q.options) ? q.options : [];
-    const requestedMode = String(q.answerMode || '').toLowerCase();
-    let mode = ['single', 'multiple', 'text'].includes(requestedMode)
-      ? requestedMode
-      : (options.length ? (q.multiSelect ? 'multiple' : 'single') : 'text');
-    if (!options.length && mode !== 'text') mode = 'text';
-    const block = document.createElement('fieldset');
-    block.className = 'ask-question-card';
-    const legend = document.createElement('legend');
-    legend.className = 'ask-question-legend';
-    const header = el('span', 'ask-question-kicker', q.header || t('ask.questionLabel', { number: qi + 1 }));
-    const modeHint = el('span', 'ask-mode-hint', mode === 'multiple' ? t('ask.chooseMany') : (mode === 'text' ? t('ask.writeAnswer') : t('ask.chooseOne')));
-    legend.append(header, modeHint);
-    block.appendChild(legend);
-    block.appendChild(el('div', 'ask-question-text', questionText(q) || t('ask.questionLabel', { number: qi + 1 })));
-    if (q.from?.page) block.appendChild(pageAddress(q.from));
-    const state = {
-      questionId: String(q.id || `question_${qi + 1}`),
-      question: questionText(q) || `q${qi}`,
-      mode,
-      options: [],
-      otherInput: null,
-      otherText: null,
-      textInput: null,
-      block,
-    };
-    if (options.length && mode !== 'text') {
-      const optionList = el('div', 'ask-option-list');
-      options.forEach((opt, oi) => {
-        const label = typeof opt === 'string' ? opt : (opt.label || opt.value || JSON.stringify(opt));
-        const optionId = String((opt && typeof opt === 'object' && opt.id) || `option_${oi + 1}`);
-        const description = typeof opt === 'object' ? String(opt.description || '') : '';
-        const wrap = el('label', 'ask-option-card');
-        const inp = document.createElement('input');
-        inp.type = mode === 'multiple' ? 'checkbox' : 'radio';
-        inp.name = `ask-${qid}-q${qi}`; inp.value = optionId;
-        const indicator = el('span', 'ask-option-indicator'); indicator.setAttribute('aria-hidden', 'true');
-        const copy = el('span', 'ask-option-copy');
-        copy.appendChild(el('span', 'ask-option-label', label));
-        if (description) copy.appendChild(el('span', 'ask-option-description', description));
-        wrap.append(inp, indicator, copy);
-        optionList.appendChild(wrap);
-        state.options.push({ id: optionId, label, input: inp, wrap });
-      });
-      if (q.allowOther !== false) {
-        const other = el('div', 'ask-other-card');
-        const choice = el('label', 'ask-option-card ask-other-choice');
-        const inp = document.createElement('input');
-        inp.type = mode === 'multiple' ? 'checkbox' : 'radio';
-        inp.name = `ask-${qid}-q${qi}`; inp.value = '__other__';
-        const indicator = el('span', 'ask-option-indicator'); indicator.setAttribute('aria-hidden', 'true');
-        const copy = el('span', 'ask-option-copy');
-        copy.appendChild(el('span', 'ask-option-label', q.otherLabel || t('ask.other')));
-        copy.appendChild(el('span', 'ask-option-description', t('ask.otherDescription')));
-        choice.append(inp, indicator, copy);
-        const text = document.createElement('textarea');
-        text.className = 'ask-text-input ask-other-input';
-        text.rows = 2; text.maxLength = 4000;
-        text.placeholder = q.otherPlaceholder || t('ask.otherPlaceholder');
-        text.setAttribute('aria-label', q.otherLabel || t('ask.other'));
-        text.disabled = true;
-        other.append(choice, text);
-        optionList.appendChild(other);
-        state.otherInput = inp; state.otherText = text; state.otherWrap = choice;
-      }
-      block.appendChild(optionList);
-    } else {
-      const inp = document.createElement('textarea');
-      inp.className = 'ask-text-input'; inp.rows = 3; inp.maxLength = 4000;
-      inp.placeholder = q.otherPlaceholder || t('ask.textPlaceholder');
-      inp.setAttribute('aria-label', questionText(q) || t('ask.questionLabel', { number: qi + 1 }));
-      block.appendChild(inp); state.textInput = inp;
-    }
-    body.appendChild(block);
-    states.push(state);
+    const drawn = drawQuestion(q, qi, qid);   // form-fields.js
+    body.appendChild(drawn.block);
+    states.push(drawn);
   });
   const submit = el('button', 'primary ask-submit', t('ask.submit'));
   submit.disabled = true;
@@ -329,73 +258,21 @@ function renderAskModal(item, ctx) {
         .catch(e => { const status = Number(e && e.status) || 0; if (status >= 400 && status < 500) clearInterval(heartbeatTimer); });
     }, 30000);
   }
-  const collectAnswers = () => states.map(state => {
-    const selected = state.options.filter(option => option.input.checked);
-    const otherText = state.otherInput?.checked ? String(state.otherText?.value || '').trim() : '';
-    const text = state.mode === 'text' ? String(state.textInput?.value || '').trim() : otherText;
-    return {
-      questionId: state.questionId,
-      question: state.question,
-      selectedOptionIds: selected.map(option => option.id),
-      otherText: text,
-      // Legacy field keeps older Workbench servers/clients interoperable during overlay upgrades.
-      answer: [...selected.map(option => option.label), ...(text ? [text] : [])],
-    };
-  });
+  const collectAnswers = () => states.map(state => state.answer());
   const syncState = () => {
     let allAnswered = states.length > 0;
-    for (const state of states) {
-      for (const option of state.options) option.wrap.classList.toggle('selected', option.input.checked);
-      if (state.otherWrap) state.otherWrap.classList.toggle('selected', !!state.otherInput?.checked);
-      if (state.otherText) state.otherText.disabled = !state.otherInput?.checked;
-      const selectedCount = state.options.filter(option => option.input.checked).length;
-      const otherReady = !!state.otherInput?.checked && !!String(state.otherText?.value || '').trim();
-      const textReady = !!String(state.textInput?.value || '').trim();
-      const otherComplete = !state.otherInput?.checked || otherReady;
-      const answered = state.mode === 'text' ? textReady : (selectedCount > 0 || otherReady) && otherComplete;
-      state.block.classList.toggle('needs-answer', !answered);
-      allAnswered = allAnswered && answered;
-    }
+    for (const state of states) allAnswered = state.sync() && allAnswered;
     submit.disabled = one.sending || !allAnswered;
     footHint.textContent = allAnswered ? t('ask.ready') : t('ask.answerAll');
     footHint.classList.toggle('ready', allAnswered);
   };
   // F4:草稿回填 / 存档。存档挂在每一个会改答案的控件事件上(change / input),不靠关闭时的回调 ——
   // 「稍后处理」、自动收起走的是 close() 而不是 cancel,没有收尾钩子可挂。
-  const saveDraft = () => {
-    const draft = {};
-    for (const state of states) {
-      draft[state.questionId] = {
-        selected: state.options.filter(option => option.input.checked).map(option => option.id),
-        otherChecked: Boolean(state.otherInput?.checked),
-        otherText: String(state.otherText?.value || ''),
-        text: String(state.textInput?.value || ''),
-      };
-    }
-    askDrafts.set(qid, draft);
-  };
-  const restoreDraft = () => {
-    const saved = askDrafts.get(qid);
-    if (!saved) return;
-    for (const state of states) {
-      const d = saved[state.questionId];
-      if (!d) continue;
-      for (const option of state.options) option.input.checked = d.selected.includes(option.id);
-      if (state.otherInput) state.otherInput.checked = d.otherChecked;
-      if (state.otherText) state.otherText.value = d.otherText;
-      if (state.textInput) state.textInput.value = d.text;
-    }
-  };
-  restoreDraft();
+  const saveDraft = () => askDrafts.set(qid, Object.fromEntries(states.map(state => [state.questionId, state.draft()])));
+  const saved = askDrafts.get(qid);
   for (const state of states) {
-    state.options.forEach(option => option.input.addEventListener('change', () => { syncState(); saveDraft(); }));
-    state.otherInput?.addEventListener('change', () => { syncState(); saveDraft(); });
-    state.otherText?.addEventListener('input', () => {
-      if (String(state.otherText.value || '').trim()) state.otherInput.checked = true;
-      syncState();
-      saveDraft();
-    });
-    state.textInput?.addEventListener('input', () => { syncState(); saveDraft(); });
+    if (saved?.[state.questionId]) state.restore(saved[state.questionId]);
+    state.listen(() => { syncState(); saveDraft(); });
   }
   body.addEventListener('keydown', event => {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !submit.disabled) {
