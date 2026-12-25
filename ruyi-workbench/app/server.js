@@ -114110,7 +114110,7 @@ async function bridgedToolClient(config, toolName) {
 }
 
 let IMAGE_WORDS_WAIT_MS = 60000, IMAGE_WORDS_QUEUE_MS = 5000, IMAGE_WORDS_AGAIN_MS = 400, imageWordsBusyUntil = 0, imageWordsTurn = Promise.resolve();
-// 组件「扫描件识字」:画出来的测试页上数字全对,Windows 只对六成。只用会「取完就删」的版本 —— 旧版会把每张贴进来的图里的字
+// 组件「扫描件识字」:画出来的测试页上数字对 99%,Windows 对六成。只用会「取完就删」的版本 —— 旧版会把每张贴进来的图里的字
 // 留在组件自己的文件夹里,线程删了它还在。回文字;'' = 图里没有字;null = 它读不了,换 Windows。
 // 它一次只做一件:正读着别的扫描件时不排队等,这一分钟里的图都直接换 Windows。一起贴进来的几张不算别的,在这里一张一张来。
 function readImageWithComponent(file, config) {

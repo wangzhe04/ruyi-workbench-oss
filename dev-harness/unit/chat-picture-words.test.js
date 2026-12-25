@@ -1,7 +1,7 @@
 'use strict';
 // A picture in the chat, and a model that cannot see: somebody reads the words in it. Until now that was always the text
 // recognition of Windows, and neither the model nor the person was told. On drawn pages it got 60 % of the figures right,
-// the component scan-text all of them. Now the component reads when it is there and can delete what it read.
+// the component scan-text 99 %. Now the component reads when it is there and can delete what it read.
 const { test, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const root = fs.mkdtempSync(path.join(path.resolve(os.tmpdir()), 'ruyi-picture-words-')), data = path.join(root, 'data');
