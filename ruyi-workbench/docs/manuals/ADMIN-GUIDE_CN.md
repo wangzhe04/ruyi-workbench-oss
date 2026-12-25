@@ -361,7 +361,7 @@ foreach ($v in $vars) {
 
 ### 2.2 引擎 B · OpenAI 兼容 Provider
 
-`activeProvider` = 某个 `providers[].id`。直连 HTTP + SSE 流式，自带**原生工具循环**（把本机 MCP 工具翻成 OpenAI function-calling，迭代上限 `openaiMaxToolIterations` 默认 100：基础预算 1..200，长回合从 200 起、有进展时可延伸到 300 的硬上限）。Provider 对象字段（经 `sanitizeProvider` 归一）：
+`activeProvider` = 某个 `providers[].id`。直连 HTTP + SSE 流式，自带**原生工具循环**（把本机 MCP 工具翻成 OpenAI function-calling，起始轮数 `openaiMaxToolIterations` 默认 100，可设 1..200；长回合和团队模式从 200 起；持续有新进展时每次加 50 轮，没有固定总上限，节点或自定义角色指定的轮数上限仍生效）。Provider 对象字段（经 `sanitizeProvider` 归一）：
 
 | 字段 | 说明 |
 |---|---|

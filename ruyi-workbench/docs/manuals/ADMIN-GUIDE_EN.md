@@ -380,9 +380,9 @@ If you use the pure `setx` path, check these when something looks wrong:
 ### OpenAI-compatible providers
 
 `activeProvider` is some `providers[].id`. The engine speaks HTTP + SSE directly and has its own **native tool loop**
-(local MCP tools are translated to function calling; the iteration limit `openaiMaxToolIterations` defaults to 100:
-a base budget of 1..200, with long turns starting at 200 and allowed to extend to a hard cap of 300 while they make
-progress). Add a provider with an ID, display label, base URL, API key, and model. Ruyi ships **no vendor presets**:
+(local MCP tools are translated to function calling; the starting number of rounds `openaiMaxToolIterations` defaults
+to 100 and can be 1..200; long turns and team mode start at 200, and while a turn keeps making progress it gets 50 more
+at a time, without a fixed total cap; a round limit set on a node or a custom role still applies). Add a provider with an ID, display label, base URL, API key, and model. Ruyi ships **no vendor presets**:
 the starting templates under Settings → Models & Services → Model providers are local Ollama
 (`http://127.0.0.1:11434/v1`), local LM Studio (`http://127.0.0.1:1234/v1`; neither needs a key) and one "custom (OpenAI-compatible / self-hosted)"
 entry (a standing rule since 2026-09-27, locked by `start-experience.static`; there is no second one); anything else (a
