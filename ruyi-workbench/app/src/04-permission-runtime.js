@@ -312,6 +312,14 @@ function logFileIdentity(file) {
     return [value.dev, value.ino, value.size, value.mtimeNs, value.ctimeNs].join(':');
   } catch { return ''; }
 }
+// Shown, and copied for whoever helps: the home folder, and with it the name of the user, becomes ~ in both. The title of a task and
+// the label of a button are not logged any more; a file that an older Ruyi began on the same day still has them.
+const LOG_FIELDS_NOT_HANDED_ON = new Map([['mission_container_created', 'title'], ['steward_act_dismissed', 'label']]);
+function logLineToHandOn(line) {
+  const row = /"(?:mission_container_created|steward_act_dismissed)"/.test(line) ? safeJsonParse(line, null) : null, field = LOG_FIELDS_NOT_HANDED_ON.get(row?.kind);
+  if (field) delete row[field];
+  return withoutHomePath(field ? JSON.stringify(row) : line);
+}
 async function readLogTailSnapshot(requested, { stable = false } = {}) {
   await flushWorkbenchLogs();
   const wanted = Number.isSafeInteger(requested) ? Math.min(Math.max(requested, 1), LOG_TAIL_MAX_LINES) : LOG_TAIL_DEFAULT_LINES;
@@ -326,8 +334,7 @@ async function readLogTailSnapshot(requested, { stable = false } = {}) {
   const { lines, more } = tailLinesFromBuffer(Buffer.from(snapshot.text, 'utf8'), snapshot.droppedHead, wanted);
   const check = async () => { if (snapshot.check) await snapshot.check(); assert(); };
   if (stable) assert();
-  // Shown, and copied for whoever helps: the home folder, and with it the name of the user, becomes ~ in both.
-  return { file: path.basename(file), lines: lines.map(line => withoutHomePath(line)), count: lines.length, requested: wanted, maxLines: LOG_TAIL_MAX_LINES, more, assert, check };
+  return { file: path.basename(file), lines: lines.map(logLineToHandOn), count: lines.length, requested: wanted, maxLines: LOG_TAIL_MAX_LINES, more, assert, check };
 }
 
 // --- Active claude child registry keyed by session id, for stop/restart/interrupt + disconnect kill. ---

@@ -518,7 +518,7 @@ test('[P1] other systems: the name stays, unless PATH itself names the start fol
 const SYSTEM_POWERSHELL = 'PowerShell under %SystemRoot%', LOOKED_UP = 'looked up by programToStart';
 const STARTS = {
   '00c-program-start.js': { 'programToStart(command': 'explorer, browser, editor, cmd /c start: ' + LOOKED_UP },
-  '00d-this-computer.js': { "programToStart('reg.exe'": LOOKED_UP },
+  '00d-this-computer.js': { "programToStart('reg.exe'": LOOKED_UP, "programToStart('powershell.exe'": LOOKED_UP },
   '01-config.js': { exe: 'claude.exe beside the launcher of npm, absolute', 'programToStart(command': 'version probes', 's.command': 'batchSafeSpawn, or Node itself',
     'programToStart(candidate.command': 'the Python of the desktop tools' },
   '01g-server-ownership.js': { executable: SYSTEM_POWERSHELL },

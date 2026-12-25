@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 174 | 5816 | 5569 | 1174 | 74 | 0 | 1 |
+| 174 | 5819 | 5570 | 1174 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -56,7 +56,7 @@
 | 38 | `03c-model-dispatch-context.js` | foundation | 1 | 0 | 0 |
 | 39 | `04l-mcp-protocol.js` | foundation | 1 | 0 | 0 |
 | 40 | `04m-question-form.js` | foundation | 1 | 0 | 0 |
-| 41 | `04-permission-runtime.js` | foundation | 259 | 81 | 20 |
+| 41 | `04-permission-runtime.js` | foundation | 261 | 81 | 20 |
 | 42 | `04-desktop-shell.js` | foundation | 1 | 13 | 4 |
 | 43 | `04f-toolbox-services.js` | foundation | 40 | 25 | 5 |
 | 44 | `04h-provider-http.js` | foundation | 22 | 2 | 2 |
@@ -139,7 +139,7 @@
 | 121 | `12-tool-dispatch.js` | tools | 203 | 288 | 33 |
 | 122 | `12b-agent-sub-workspaces.js` | tools | 169 | 55 | 14 |
 | 123 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
-| 124 | `13-http-router.js` | transport | 77 | 297 | 39 |
+| 124 | `13-http-router.js` | transport | 78 | 298 | 39 |
 | 125 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
 | 126 | `13b-api-domain-routes.js` | transport | 54 | 86 | 16 |
 | 127 | `13c-overlay-routes.js` | transport | 12 | 16 | 4 |
@@ -780,7 +780,7 @@
 | `13-http-router.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `APP_NAME`, `ActivityHooks`, `CONFIG_SCHEMA`, `CheckpointDiffReviews`, `CliBusinessHooks`, `DATA_ROOT_MIGRATION`, `DEFAULT_PORT`, `DataBackupHooks`, `DataStopHooks`, `DesktopLifetimeHooks`, `DocumentReadingHooks`, `EventStreamHooks`, `InternalMcpHooks`, `LEGACY_API_ERROR_CODES`, `MediaImageHooks`, `MemorySemanticHooks`, `MigrationHooks`, `OVERLAY_ID`, `ProxyModelHooks`, `RuyiHyperLink`, `SKILL_ID_RE`, `SemanticRuntimeHooks`, `SubWorkspaceHooks`, `ThreadRelayHooks`, `URL`, `VERSION`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `WorkDataSetupHooks`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `buildUsageSummary`, `confirmDataRoot`, `cp`, `crypto`, `dataRoot`, `dataRootAliases`, `dataRootSource`, `defaultDataRoots`, `ensureDirs`, `exePath`, `externalRoot`, `flushUsageLedgerSync`, `fs`, `fsp`, `http`, `isDirectServeInvocation`, `isPkg`, `json`, `lstatOrNull`, `migrateLegacyDataRoot`, `nowIso`, `os`, `path`, `paths`, `recordInstallLaunch`, `runKeyedChain`, `safeJsonParse` |
 | `13-http-router.js` | `00b-ruyi-names.js` | backward | `LEGACY_RUYI_MCP_SERVER_IDS`, `RUYI_MCP_SERVER_ID` |
 | `13-http-router.js` | `00c-program-start.js` | backward | `spawnDetachedChecked` |
-| `13-http-router.js` | `00d-this-computer.js` | backward | `UserFolders`, `VcRuntime` |
+| `13-http-router.js` | `00d-this-computer.js` | backward | `UserFolders`, `VcRuntime`, `withoutHomePath` |
 | `13-http-router.js` | `01-config.js` | backward | `ConfigPatchHooks`, `RUNTIME`, `atomicWriteJson`, `authorizeRoute`, `autoImportClaudeCodeMcp`, `beginBootCliPathProbes`, `contentTypeFor`, `decodeClaudeCliText`, `desktopMcpDetectionPending`, `detectClaudePath`, `detectDesktopMcp`, `detectKimiPath`, `effectiveAnthropicEnv`, `ensureDesktopMcpWarm`, `externalServerJs`, `finishBootCliPathProbes`, `generateMcpConfig`, `hostAllowed`, `isLoopbackBindHost`, `mcpConfigFilePath`, `mutateConfig`, `prepareAgentCliSpawn`, `readConfig`, `readJsonBody`, `requestIsLoopback`, `safeSessionId`, `selectedAgentCli`, `send`, `sendError`, `serveStatic`, `sweepStaleScriptFiles`, `syncAgentCliMcpManifests`, `syncAgentRolesToClaude`, `syncClaudeCliSettings`, `syncMcpServersToClaude`, `tokenMatches`, `tokenOk`, `waitForBootCliPathProbes` |
 | `13-http-router.js` | `01c-runtime-flags.js` | backward | `coreMemoryCharBudget`, `coreMemoryMaxItems`, `memoryFixedSelectionMax`, `memoryRelevanceMax`, `observationRecallEnabled` |
 | `13-http-router.js` | `01d-win-cmdline.js` | backward | `launchOptions` |
