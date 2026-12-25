@@ -153,7 +153,7 @@ test('a password that is wanted by the texts beside a harmless field: every text
     { a: { enum: ['Password reset', 'Lost API key', 'Cannot enter my password', 'Credit card number is wrong'], title: 'What is it about?' }, b: { type: 'string', title: 'Details' } },
     { a: yes('Have you forgotten your password?'), b: { type: 'string', title: 'Details' } }, { a: yes('Rotate the API key?'), b: { type: 'string', title: 'New name' } }, { a: yes('是否重置密码'), b: { type: 'string', title: '备注' } },
     { a: { ...answer, default: 'password reset' } }, { a: { ...answer, default: 7 } }, { a: yes('Please type your password in the next field') },
-    { a: { type: 'string', title: 'Last 4 digits of the order number' } }, { a: { type: 'string', title: '短信内容' } }, { a: { type: 'string', title: 'The size that you sent us' } }];
+    { a: { type: 'string', title: 'Last 4 digits of the order number' } }, { a: { type: 'string', title: '短信内容' } }, { a: { type: 'string', title: '手机号', description: '短信验证码将发送到这个手机号' } }, { a: { ...answer, description: '短信验证码会发到您的手机' } }, { a: { type: 'string', title: '短信里的优惠码' } }, { a: { type: 'string', title: 'The size that you sent us' } }];
   const wrong = []; for (const one of refused) if (!await wants(one)) wrong.push('should be refused: ' + JSON.stringify(one)); for (const one of fine) if (await wants(one)) wrong.push('should be shown: ' + JSON.stringify(one));
   assert.deepEqual(wrong, []);
 });

@@ -196,7 +196,7 @@ const QuestionForm = (() => {
   const SECRET = new RegExp(`\\b(?:${OPEN})\\d{0,2}\\b${ABOUT}|\\btoken(?: value|值)?$|\\bpin ?码|(?:${CLOSED})${ABOUT_ZH}`, 'i'), WHOLE = /^(?:pin|pass|token|key|secret|银行卡|信用卡|借记卡)$/i;
   // In a sentence the word counts if the sentence is about it or wants it typed: not "we send a verification code to this number".
   const WANTED = new RegExp(`^(?:please |and |or )?(?:(?:your|the|an?|my|current|new|old) )?(?:[\\w'-]+ ){0,2}(?:${OPEN})\\b${ABOUT}(?! (?:will|created)\\b)|\\b(?:enter|type|provide|paste|input|give|supply|confirm|what is|what's|we need|we require)(?: [\\w'-]+){0,4} (?:${OPEN}|token|pin)\\b${ABOUT}|\\band your (?:${OPEN})\\b${ABOUT}|\\bpay(?:ment)? (?:with|by)(?: [\\w'-]+){0,3} ${CARD} ?(?:number|num|no)\\b`
-    + `|\\bdigits?(?: (?:that|which|we|you|have|has|been|was|were|just|received|got))* (?:sent|texted)\\b|(?:短信|简讯)(?:里|中|内|上)?的?.{0,5}(?:数字|码)`   // the code that came to the phone, without its name
+    + `|\\bdigits?(?: (?:that|which|we|you|have|has|been|was|were|just|received|got))* (?:sent|texted)\\b|(?:短信|简讯)(?:里|中|内|上)?的?.{0,5}数字`   // the code that came to the phone, without its name
     + `|(?:^|输入|键入|录入|填写|填入|提供|粘贴|贴上|告诉)(?:(?!发送|发到|接收|收到|获取).){0,8}(?:(?:${CLOSED})${ABOUT_ZH}(?!将|会)|(?:银行卡|信用卡)(?:号|信息|资料)?$)`, 'i');
   const NOT = /\b(?:do not|don['’]?t|never|not|without)\b|\bno (?:need|pass|key|secret|pin)|不要|请勿|切勿|勿|无需|不用|不必|不需要|不会|绝不|从不/i;
   // Characters that nobody sees do not take a word apart.
