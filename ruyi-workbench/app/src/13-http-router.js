@@ -233,6 +233,19 @@ function sessionSkillRecords(registry, skills) {
   return cleaned;
 }
 
+// Which folder a request about notes means. The one it names, if the person listed it or the named thread works there: until 3.4 only
+// the listed ones counted, so a thread under ~/Ruyi could not save a project note, and its page showed the notes of the default folder.
+async function memoryRequestFolder({ cwd, sessionId } = {}) {
+  const config = await readConfig(), folder = normalizeCwd(cwd || config.defaultWorkspace, config.defaultWorkspace), sid = sessionId ? safeSessionId(String(sessionId)) : '';
+  const head = sid ? await readSessionRouteHead(sid).catch(() => null) : null;
+  return { cwd: folder, allowed: pathWithinAnyRoot(path.resolve(folder), fileAllowedRoots(head && head.id === sid ? { id: sid, cwd: head.cwd } : null, config)) };
+}
+// For reading: a folder that is not allowed quietly becomes the default one, as before.
+async function memoryReadFolder(query, config) {
+  const { cwd, allowed } = await memoryRequestFolder({ cwd: query.get('cwd'), sessionId: query.get('sessionId') });
+  return allowed ? cwd : normalizeCwd(config.defaultWorkspace, config.defaultWorkspace);
+}
+
 // 第 116 波 116-2e:POST /api/session/skills 的核心,零行为抽出为 setSessionSkillsCore。
 // 为什么抽:`steward_skill_toggle`(§3.5「内容管理」行)必须与路由【共用同一段判据】—— 校验 id 在
 // 注册表里存在且 kind==='skill'、去重、截 8、来源锁定(P2-2 防调包)、活动回合同步(P2-3 防被回合
@@ -892,16 +905,16 @@ async function handleApi(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/memory') {
     if (!tokenOk(req)) return send(res, json({ ok: false, error: 'missing or invalid workbench token' }, 403));
     const config = await readConfig();
-    const cwdQ = new URL(req.url, 'http://x').searchParams.get('cwd') || '';
-    let cwd = normalizeCwd(config.defaultWorkspace, config.defaultWorkspace);
-    if (cwdQ) { const resolved = normalizeCwd(cwdQ, config.defaultWorkspace); if (pathWithinAnyRoot(path.resolve(resolved), fileAllowedRoots(null, config))) cwd = resolved; }
+    const cwd = await memoryReadFolder(new URL(req.url, 'http://x').searchParams, config);
     const registry = await loadMemoryRegistry(cwd).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     const coreState = await resolveCoreMemoryState(cwd, registry, config).catch(() => ({ all: registry, active: [], standby: [], expired: [], stats: { total: registry.length, coreRequested: 0, active: 0, standby: 0, expired: 0, reviewDue: 0, charsUsed: 0, charLimit: coreMemoryCharBudget(config), itemLimit: coreMemoryMaxItems(config) } }));
-    const projectKey = projectKeyForCwd(cwd);
+    const projectKey = memoryProjectKey(cwd);
     const otherProjects = await listMemoryProjectGroups(projectKey).catch(() => []);
+    // A thread keeps the key of its folder; with joined folders several keys mean this project.
+    const projectKeys = [...new Set([projectKeyForCwd(cwd), ...memoryProjectFolders(projectKey), projectKey])];
     // limits:前端文案/上限读这里,不再各写一份死数(设置页可调:每回合相关记忆条数、会话固定选择上限)。
     const limits = { relevanceMax: memoryRelevanceMax(config), fixedSelectionMax: memoryFixedSelectionMax(config), coreItemMax: coreMemoryMaxItems(config), coreCharBudget: coreMemoryCharBudget(config) };
-    return send(res, json({ ok: true, memories: coreState.all, core: coreState.stats, limits, projectKey, cwd, otherProjects }));
+    return send(res, json({ ok: true, memories: coreState.all, core: coreState.stats, limits, projectKey, ...(projectKeys.length > 1 ? { projectKeys } : {}), cwd, otherProjects }));
   }
   // GET /api/memory/item?id=&scope=&cwd= —— 读单条记忆全文(编辑回填)。返回文件正文 → 只读内容型 GET,须 tokenOk
   // 自校验(同 /api/memory 与 /api/file/preview 的 DNS-rebinding 加固模式)。
@@ -910,9 +923,7 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const sp = new URL(req.url, 'http://x').searchParams;
     const scope = sp.get('scope') === 'global' ? 'global' : 'project';
-    const cwdQ = sp.get('cwd') || '';
-    let cwd = normalizeCwd(config.defaultWorkspace, config.defaultWorkspace);
-    if (cwdQ) { const resolved = normalizeCwd(cwdQ, config.defaultWorkspace); if (pathWithinAnyRoot(path.resolve(resolved), fileAllowedRoots(null, config))) cwd = resolved; }
+    const cwd = await memoryReadFolder(sp, config);
     const item = await readMemoryItem(String(sp.get('id') || ''), scope, cwd);
     return send(res, json(item, item.ok ? 200 : 404));
   }
@@ -939,9 +950,8 @@ async function handleApi(req, res, pathname) {
     const body = await readJsonBody(req);
     const sessionId = safeSessionId(body && body.sessionId);
     if (!sessionId) return send(res, apiSessionIdInvalid());
-    const config = await readConfig();
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
-    if (!pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    const { cwd, allowed } = await memoryRequestFolder(body);
+    if (!allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
     const r = await applyMemoryRelationProposal(sessionId, String(body && body.proposalId || ''), cwd, { accept: body && body.accept, overrides: body && body.overrides });
     // 批量卡里有条目写盘失败(r.failed)是服务端故障,不是「候选不存在」:回 500,卡片留着让用户重试。
     // 带 errorCode 的失败(修订建议已过期等)走 apiFailure 稳定码,前端按码本地化。
@@ -957,9 +967,8 @@ async function handleApi(req, res, pathname) {
   // POST /api/memory/migrate {id, fromKey, cwd} —— 迁移一条项目记忆到当前 cwd 的项目组。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/migrate') {   // 对抗轮 P3: 放行删除约定穿透
     const body = await readJsonBody(req);
-    const config = await readConfig();
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
-    if (!pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    const { cwd, allowed } = await memoryRequestFolder(body);
+    if (!allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
     const r = await migrateMemory(String(body && body.id || ''), String(body && body.fromKey || ''), cwd);
     // P2-4: 同名冲突返回 409(Conflict),与一般失败 400 区分,供前端汇总「N 条冲突跳过」。
     return send(res, json(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
@@ -968,10 +977,9 @@ async function handleApi(req, res, pathname) {
   // LRU 只据这些元数据调整核心席位，不会在此路由删除或替换任何记忆。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/metadata') {
     const body = await readJsonBody(req);
-    const config = await readConfig();
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
+    const { cwd, allowed } = await memoryRequestFolder(body);
     const scope = body && body.scope === 'global' ? 'global' : 'project';
-    if (scope === 'project' && !pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    if (scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
     const patch = body && body.patch && typeof body.patch === 'object' ? body.patch : {};
     const { notFound, ...r } = await patchMemoryMetadata(String(body && body.id || ''), scope, cwd, patch);
     return send(res, json(r, r.ok ? 200 : notFound ? 404 : 400));
@@ -979,13 +987,12 @@ async function handleApi(req, res, pathname) {
   // POST /api/memory {memory:{id?,scope,name,description,type,body}, cwd} —— 保存(id 缺省合成,原子写)。
   if (req.method === 'POST' && pathname === '/api/memory') {
     const body = await readJsonBody(req);
-    const config = await readConfig();
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
+    const { cwd, allowed } = await memoryRequestFolder(body);
     const memIn = (body && body.memory) || {};
     // 围栏:saveMemory 把【任何】非 global 的 scope(含缺省、拼错)都当 project 落进 cwd 的项目组,所以这里也一律按「非 global」校验
     // (修前只拦 === 'project',缺省 scope 能绕过去,在围栏外的 cwd 下建出项目目录)。换作用域时旧作用域是 project 也要校验。
     const moveFrom = body && (body.moveFromScope === 'global' || body.moveFromScope === 'project') ? body.moveFromScope : '';
-    if ((memIn.scope !== 'global' || moveFrom === 'project') && !pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    if ((memIn.scope !== 'global' || moveFrom === 'project') && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
     const proposalSourceSessionId = body && body.proposalId ? String(body.sourceSessionId || '') : '';
     const proposalId = body && body.proposalId ? String(body.proposalId || '') : '';
     if (proposalId) {
@@ -996,6 +1003,8 @@ async function handleApi(req, res, pathname) {
     const r = moveFrom && moveFrom !== toScope && memIn.id ? await moveMemoryScope({ ...memIn, scope: toScope }, moveFrom, cwd) : await saveMemory(memIn, cwd);
     return send(res, memoryFailureResponse(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
   }
+  // 3.4: which project a folder belongs to (13bu). Before the wildcards /api/memory/<id>.
+  if (typeof MemoryFolderHooks.handleApiRoutes === 'function') { await MemoryFolderHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
   // R4 Local Memory Graph(设计稿 15-r4-memory-graph.md)。relations 路由须在通配 /api/memory/<id>(下文 DELETE)之前,
   // 否则 path.basename('/api/memory/relations/rel-x')='rel-x' 会误删记忆。模型只 propose;confirm/delete 仅用户。
   // GET /api/memory/relations?cwd=&scope=&includePending= -- 列边(默认仅 confirmed;includePending=true 含 pending)。
@@ -1004,9 +1013,7 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const sp = new URL(req.url, 'http://x').searchParams;
     const scope = sp.get('scope') === 'global' ? 'global' : 'project';
-    const cwdQ = sp.get('cwd') || '';
-    let cwd = normalizeCwd(config.defaultWorkspace, config.defaultWorkspace);
-    if (cwdQ) { const resolved = normalizeCwd(cwdQ, config.defaultWorkspace); if (pathWithinAnyRoot(path.resolve(resolved), fileAllowedRoots(null, config))) cwd = resolved; }
+    const cwd = await memoryReadFolder(sp, config);
     const r = await listMemoryRelations(cwd, scope, { includePending: sp.get('includePending') === 'true' });
     return send(res, json(r));
   }
@@ -1017,9 +1024,7 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const sp = new URL(req.url, 'http://x').searchParams;
     const scope = sp.get('scope') === 'global' ? 'global' : 'project';
-    const cwdQ = sp.get('cwd') || '';
-    let cwd = normalizeCwd(config.defaultWorkspace, config.defaultWorkspace);
-    if (cwdQ) { const resolved = normalizeCwd(cwdQ, config.defaultWorkspace); if (pathWithinAnyRoot(path.resolve(resolved), fileAllowedRoots(null, config))) cwd = resolved; }
+    const cwd = await memoryReadFolder(sp, config);
     const r = await analyzeMemoryMaintenance(cwd, scope, { staleDays: sp.get('staleDays') });
     try { logEvent({ kind: 'memory_maintenance_scan', scope, clusters: r.stats.clusters, suggestions: r.stats.expirySuggestions }); } catch { /* 审计失败不阻断只读分析 */ }
     return send(res, json(r));
@@ -1027,17 +1032,15 @@ async function handleApi(req, res, pathname) {
   // POST /api/memory/relations/propose {type,from,to,scope?,evidenceRef?,sourceRunId?,note?,cwd} -- 提议(confirmed:false)。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/relations/propose') {
     const body = await readJsonBody(req);
-    const config = await readConfig();
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
-    if (body && body.scope === 'project' && !pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    const { cwd, allowed } = await memoryRequestFolder(body);
+    if (body && body.scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
     const r = await proposeMemoryRelation(body || {}, cwd);
     return send(res, json(r, r.ok ? 200 : 400));
   }
   // POST /api/memory/relations/confirm {id,cwd} -- 确认(confirmed:true,仅用户)。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/relations/confirm') {
     const body = await readJsonBody(req);
-    const config = await readConfig();
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
+    const { cwd } = await memoryRequestFolder(body);
     const r = await confirmMemoryRelation(String(body && body.id || ''), cwd);
     return send(res, json(r, r.ok ? 200 : 404));
   }
@@ -1045,8 +1048,7 @@ async function handleApi(req, res, pathname) {
   if (pathname.startsWith('/api/memory/relations/') && (req.method === 'DELETE' || (req.method === 'POST' && req.headers['x-http-method'] === 'DELETE'))) {
     const id = path.basename(pathname); // guards traversal(relations/ 前缀已匹配,id 须过 SKILL_ID_RE)
     const body = await readJsonBody(req);
-    const config = await readConfig();
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
+    const { cwd } = await memoryRequestFolder(body);
     const r = await deleteMemoryRelation(id, cwd);
     return send(res, json(r, r.ok ? 200 : 404));
   }
@@ -1054,10 +1056,9 @@ async function handleApi(req, res, pathname) {
   if (pathname.startsWith('/api/memory/') && (req.method === 'DELETE' || (req.method === 'POST' && req.headers['x-http-method'] === 'DELETE'))) {
     const id = path.basename(pathname); // guards traversal
     const body = await readJsonBody(req);
-    const config = await readConfig();
     const scope = body && body.scope === 'global' ? 'global' : 'project';
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
-    if (scope === 'project' && !pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));   // 对抗轮 P3: 与保存分支同款 root 校验
+    const { cwd, allowed } = await memoryRequestFolder(body);
+    if (scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));   // 对抗轮 P3: 与保存分支同款 root 校验
     const r = await deleteMemory(id, scope, cwd);
     return send(res, json(r, r.ok ? 200 : (r.unlinkFailed ? 500 : 404)));   // 文件还在、删不掉(占用/权限)是 500,不是「找不到」
   }

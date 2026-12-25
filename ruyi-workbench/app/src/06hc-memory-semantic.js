@@ -591,7 +591,7 @@ const memoryHeaderPrewarm = (() => {
     const cwd = session?.cwd;
     if (!cwd || typeof cwd !== 'string' || session.memoriesExplicit === true || session.kind === 'steward'
         || SemanticRuntimeTransportProof.method() === null) return;
-    const key = projectKeyForCwd(cwd), now = Date.now();
+    const key = memoryProjectKey(cwd), now = Date.now();
     if (running.has(key) || now - (opened.get(key) || 0) < 60000) return;
     opened.delete(key);
     if (opened.size >= 64) opened.delete(opened.keys().next().value);
@@ -650,7 +650,7 @@ const memoryHeaderPrewarm = (() => {
   }
   function schedule(cwd, entries, debounce = false) {
     if (typeof cwd !== 'string') return;
-    const key = cwd ? projectKeyForCwd(cwd) : '', current = running.get(key), list = Array.isArray(entries) && entries.length ? entries.slice(0, 128) : null;
+    const key = cwd ? memoryProjectKey(cwd) : '', current = running.get(key), list = Array.isArray(entries) && entries.length ? entries.slice(0, 128) : null;
     if (current) {
       current.pending = mergeEntries(current.pending, list);
       if (current.timer && current.debouncing) {

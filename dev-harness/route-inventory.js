@@ -58,6 +58,7 @@ const ROUTER_FILES = [
   '13ah-work-data-setup.js',
   '13be-media-image-host.js',
   '13bp-data-backup-host.js',
+  '13bu-memory-folders.js',
 ];
 const ROUTE_AUTH_FILE = '01b-route-auth.js';
 
@@ -109,6 +110,7 @@ const DOMAIN_BY_FILE = {
   '13ac-mcp-consumer.js': 'mcp-consumer',
   '13ah-work-data-setup.js': 'work-data',
   '13bp-data-backup-host.js': 'data-backup',
+  '13bu-memory-folders.js': 'memory-folders',
 };
 
 // ─────────────────────────────────────────────────────────────────────────────

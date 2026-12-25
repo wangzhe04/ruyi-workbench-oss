@@ -419,6 +419,10 @@
       "note": "第116波116a:管家(Steward)引擎侧纯函数与延迟绑定命名空间 StewardHooks(不实现,契约声明)"
     },
     {
+      "file": "06da-memory-folders.js",
+      "note": "3.4 忆2: which project the notes of a folder belong to (folder.json beside the notes, recognised or joined), the one function from folder key to project key; no edge into the dependency ring, the moving itself is bound late (MemoryFolderHooks, 13bu)"
+    },
+    {
       "file": "06d-memory-domain.js",
       "note": "第104波：跨会话记忆、提议、关系图与检索"
     },
@@ -612,6 +616,10 @@
     {
       "file": "13br-thread-say.js",
       "note": "The one entry for the words of a person to a thread, from both views: decides between answer, running turn and new turn (155, 3.2; called only through ThreadHooks)"
+    },
+    {
+      "file": "13bu-memory-folders.js",
+      "note": "3.4 忆3: use another project's notes, merge, separate, rename, delete; the moving of notes between projects and its continuation after a crash; GET/POST /api/memory/folder (called only through MemoryFolderHooks)"
     },
     {
       "file": "13bs-thread-follow.js",

@@ -53,6 +53,7 @@ const families = [
   // Memory and queues.
   ['memory-body', REQUIRED, 'memory', 'memory-queue', [['id', 'frontmatter/file name; opaque memory id'], ['scope', 'global vs project bucket; project key is already opaque']], 'memory bodies and frontmatter titles/descriptions are user content'],
   ['memory-meta', REQUIRED, 'memory', 'memory-queue', [], 'project bucket path, label and creation time stay sealed; the opaque project directory key supplies routing'],
+  ['memory-folder', EXCLUDED, null, 'not-migrated', [], '3.4: which project a folder belongs to is asked synchronously before any key is available; holds folder addresses, file numbers and the project name, no text of a note (encryption of work data is being removed)'],
   ['memory-usage', REQUIRED, 'memory', 'memory-queue', [], 'usage reveals which memories were used; cheap to seal together with memory-meta'],
   ['memory-relations', REQUIRED, 'memory', 'memory-queue', [], 'relation edges name memory ids and their meaning'],
   ['memory-proposals', REQUIRED, 'memory', 'memory-queue', [], 'pending proposals quote the user content they propose to remember'],

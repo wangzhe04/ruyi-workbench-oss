@@ -3,13 +3,13 @@
   "generatedBy": "dev-harness/encrypted-storage-freeze.js",
   "scope": "M3-1 freeze: every durable-state-inventory surface classified for the work-data envelope; no product change and no user-data migration",
   "encryptionImplemented": false,
-  "count": 87,
+  "count": 88,
   "classCounts": {
     "required": 49,
-    "excluded": 38
+    "excluded": 39
   },
   "batchCounts": {
-    "not-migrated": 38,
+    "not-migrated": 39,
     "sessions": 14,
     "index-cache": 11,
     "memory-queue": 13,
@@ -325,6 +325,15 @@
       "plaintextMetadata": [],
       "reason": "project bucket path, label and creation time stay sealed; the opaque project directory key supplies routing",
       "adapter": "wired"
+    },
+    {
+      "id": "memory-folder",
+      "encryption": "excluded",
+      "keyPurpose": null,
+      "migrationBatch": "not-migrated",
+      "plaintextMetadata": [],
+      "reason": "3.4: which project a folder belongs to is asked synchronously before any key is available; holds folder addresses, file numbers and the project name, no text of a note (encryption of work data is being removed)",
+      "adapter": "pending"
     },
     {
       "id": "memory-usage",

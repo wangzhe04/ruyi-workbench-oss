@@ -3,6 +3,7 @@
 // 与 <project-memory>(CLAUDE.md,作者=仓库)分工(C0):本库作者=用户+AI 经确认,随工作台走。注入标签
 // <workbench-memory>、UI 一律称「工作台记忆」。存储:dataRoot()/memory/{global,project/<projectKey>}/<id>.md。
 // ============================================================================
+Object.assign(MemoryFolderHooks.host, { paths, SKILL_ID_RE, DurableJsonStore, keepDamagedCopy, safeJsonParse, runKeyedChain, logEvent });   // what 06da needs, given from here so that it stays outside the dependency ring
 const MEMORY_TYPES = new Set(['preference', 'convention', 'lesson', 'reference']);
 // 2026-09-04(用户拍板「上限才 24…拓展到尽可能大」):下面的 MEMORY_RELEVANCE_MAX（另三个常量已随 3.1 精简删除）不再是硬上限,而是
 // 【调用方没传 config 时的兜底】。真正生效的是 01c 里的五个判定函数(读配置 + 钳位)。
@@ -31,14 +32,8 @@ const memoryProposalStateChains = new Map(); // 模型工具写槽与批量卡�
 function fmVal(s) { return String(s == null ? '' : s).replace(/[\r\n]+/g, ' ').trim(); }
 
 function memoryGlobalDir() { return path.join(paths.memory, 'global'); }
-// projectKey(C1 评审修订)= sha256(path.resolve 后、win32 再 toLowerCase 的 cwd)截 16 hex。沿用资源键大小写
-// 规范化先例(fileAllowedRoots 的 win 去重),防 C:\\Foo 与 c:\\foo 分裂成两个项目组。
-function projectKeyForCwd(cwd) {
-  let p = path.resolve(String(cwd || ''));
-  if (process.platform === 'win32') p = p.toLowerCase();
-  return crypto.createHash('sha256').update(p, 'utf8').digest('hex').slice(0, 16);
-}
-function memoryProjectDir(cwd) { return path.join(paths.memory, 'project', projectKeyForCwd(cwd)); }
+// 3.4: the group of the PROJECT this folder belongs to (06da). Without a joined folder that is the folder's own group, as before.
+function memoryProjectDir(cwd) { return memoryGroupDir(memoryProjectKey(cwd)); }
 function memoryUsageFile() { return path.join(paths.memory, '_usage-v1.json'); }
 // M3-2d: 记忆使用记账接整文件适配器（purpose=memory / scope=global / record=memory-usage）。开关关时
 // 与旧的 atomicWriteJson 逐字节一致；开时封印。缺钥/解不开必须冒泡——把失败当"空账"会让下一次
@@ -60,7 +55,7 @@ const memoryUsageStore = WorkDataStore.createJson({
   enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
 });
 function memoryUsageKey(entry, cwd) {
-  return entry.scope === 'global' ? 'global:' + entry.id : 'project:' + projectKeyForCwd(cwd) + ':' + entry.id;
+  return entry.scope === 'global' ? 'global:' + entry.id : 'project:' + memoryProjectKey(cwd) + ':' + entry.id;
 }
 function fmBool(value, fallback = false) {
   if (value === true || String(value).toLowerCase() === 'true' || String(value) === '1') return true;
@@ -157,10 +152,14 @@ async function readMemoryProjectMeta(dir) {
 // 面板反查不依赖 recentWorkspaces(LRU 会逐出)。关闭时保留原 pretty JSON 字节。
 async function writeMemoryMeta(dir, cwd) {
   try {
-    const abs = path.resolve(String(cwd || ''));
-    let createdAt = nowIso();
     const prev = safeJsonParse(await readForUpdate(path.join(dir, 'meta.json'), () => memoryProjectMetaStore(dir).read()), null);
+    // Address and name are those of the project. A note from a joined folder does not rename it.
+    const ownFolder = typeof cwd === 'string' && path.basename(dir) === projectKeyForCwd(cwd);
+    if (!ownFolder && (prev?.path || typeof cwd !== 'string' && !memoryFolderRows().get(path.basename(dir))?.path)) return;
+    const abs = path.resolve(ownFolder ? cwd : memoryFolderRows().get(path.basename(dir))?.path || cwd);
+    let createdAt = nowIso();
     if (prev && prev.createdAt) createdAt = prev.createdAt;
+    else if (!prev) memoryFolderSettled.clear();   // the first note of a project: another checkout of it may be recognised now
     const meta = { path: abs, label: path.basename(abs) || abs, createdAt };
     await memoryProjectMetaStore(dir).write(JSON.stringify(meta, null, 2));
   } catch (error) {
@@ -366,6 +365,7 @@ function memorySemanticHeaderText(id, fm, type) {
   return [id, (fm.name || id).slice(0, 120), description, summary && summary !== description ? summary : '', type].filter(Boolean).join(' ');
 }
 async function loadMemoryRegistry(cwd) {
+  await settleMemoryFolder(cwd);
   const out = [];
   const shared = memoryRegistryShared();
   for (const [, e] of await readMemoryDir(memoryGlobalDir(), 'global', shared)) out.push(e);
@@ -398,6 +398,7 @@ async function listMemoryProjectGroups(excludeKey) {
 async function readMemoryItem(id, scope, cwd, opts = {}) {
   const safe = String(id || '');
   if (!SKILL_ID_RE.test(safe)) return { ok: false, error: 'invalid memory id' };
+  if (scope !== 'global') await settleMemoryFolder(cwd);
   const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
   const file = path.join(dir, safe + '.md');
   // 读不了 ≠ 没有:别的程序正开着这条记忆时抛 storage.read_failed(01 readForUpdate),不回「记忆不存在」。
@@ -437,6 +438,7 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
   if (!name || !bodyText) return { ok: false, error: '记忆的名称与正文不能为空' };
   // P3-1: 正文上限 256KB(与 readMemoryDir 的读上限对齐)—— 超限直接拒绝,杜绝「保存成功却因超读上限从列表消失」的幽灵。
   if (bodyText.length > 256 * 1024) return { ok: false, error: '记忆正文超过 256KB 上限' };
+  if (scope === 'project') { await settleMemoryFolder(cwd); const damaged = memoryFolderDamaged(cwd); if (damaged) return damaged; }
   const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
   try { await fsp.mkdir(dir, { recursive: true }); } catch { /* 已存在 */ }
   if (scope === 'project') await writeMemoryMeta(dir, cwd);
@@ -478,6 +480,9 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
   if (expiresAt) fmLines.push('expiresAt: ' + expiresAt);
   if (m.sourceSessionId) fmLines.push('sourceSessionId: ' + fmVal(String(m.sourceSessionId)).slice(0, 120));
   if (m.sourceRunId) fmLines.push('sourceRunId: ' + fmVal(String(m.sourceRunId)).slice(0, 120));
+  // In which folder of the project it was noted, so that it can leave with that folder. Missing = the project's own folder.
+  const folder = scope !== 'project' ? '' : hadPrev ? String(prevFm.folder || '') : typeof cwd === 'string' ? projectKeyForCwd(cwd) : '';
+  if (MEMORY_KEY_RE.test(folder) && folder !== path.basename(dir)) fmLines.push('folder: ' + folder);
   fmLines.push('---', '', bodyText, '');
   const content = fmLines.join('\n');
   // 对抗轮 P2: 上限须与 readMemoryDir 的读上限(st.size,UTF-8 字节)同量纲——上面的 bodyText.length 是 UTF-16 字符数,
@@ -512,6 +517,7 @@ function deleteMemory(id, scope, cwd) {
 async function deleteMemoryUnlocked(id, scope, cwd) {
   const safe = String(id || '');
   if (!SKILL_ID_RE.test(safe)) return { ok: false, error: 'invalid memory id' };
+  if (scope !== 'global') await settleMemoryFolder(cwd);
   const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
   const file = path.join(dir, safe + '.md');
   try { await fsp.access(file); } catch { return { ok: false, error: 'memory not found' }; }
@@ -525,7 +531,7 @@ async function deleteMemoryUnlocked(id, scope, cwd) {
     if (!(error && error.code === 'ENOENT')) return { ok: false, unlinkFailed: true, error: memoryUnlinkFailedText(error) };
   }
   if (typeof MemorySemanticHooks !== 'undefined') MemorySemanticHooks.changed?.(cwd, memoryRetrievalKey({scope,id:safe}));
-  await mutateMemoryUsageState(entries => { const key = scope === 'global' ? 'global:' + safe : 'project:' + projectKeyForCwd(cwd) + ':' + safe; if (!entries[key]) return false; delete entries[key]; });
+  await mutateMemoryUsageState(entries => { const key = scope === 'global' ? 'global:' + safe : 'project:' + memoryProjectKey(cwd) + ':' + safe; if (!entries[key]) return false; delete entries[key]; });
   return { ok: true, deleted: safe, scope };
 }
 
@@ -1066,7 +1072,7 @@ async function listWorkbenchMemories(args, ctx) {
       if(!await context.current())stale();sync();
     };
     try{
-      const scopeId='memory-explicit:'+String(session?.id||'')+':'+projectKeyForCwd(cwd);
+      const scopeId='memory-explicit:'+String(session?.id||'')+':'+memoryProjectKey(cwd);
       const progressKey=crypto.createHash('sha256').update(JSON.stringify([scopeId,scope,query,libraryVersion,configVersion,registry.map(memoryRetrievalKey)])).digest('hex');
       const recalled=typeof MemorySemanticHooks.search==='function'
         ?await MemorySemanticHooks.search(registry,query,limit,{...config,semanticRetrievalV1:config.semanticRetrievalV1!==false&&currentConfig.semanticRetrievalV1!==false,
@@ -1135,6 +1141,7 @@ async function memoryPathStamp(file) {
   } catch (error) { return error && error.code === 'ENOENT' ? { key: 'missing', ok: true } : { key: 'error:' + String(error && error.code || 'stat'), ok: false }; }
 }
 async function memorySnapshotToken(cwd, { usage = true } = {}) {
+  await settleMemoryFolder(cwd);   // the paths below are those of the project
   // 世代先于任何 await 取:取令牌期间落盘的写会在下一次取令牌时显形。
   const libraryGeneration = memoryLibraryWriteGeneration, usageGeneration = memoryUsageWriteGeneration, configGeneration = configReadGeneration;
   const capturedAt = Date.now();
@@ -1549,7 +1556,7 @@ async function commitToolMemoryProposalUnlocked(sid, turnSeq, cwd, proposal, sem
     if (!await memoryProposalTargetsAllowed(previous, sid, cwd)) return { error: 'The pending card contains a memory no longer selected by this thread' };
     const unchanged = { proposalId: state.current.id, proposal: previous, source: state.current.source, alreadyPending: true };
     if (state.current.source !== 'tool' || !mergeable(previous) || !mergeable(proposal)) return unchanged;
-    if (state.current.projectKey !== projectKeyForCwd(cwd)) return { error: 'Pending card belongs to another project' };
+    if (!sameMemoryProject(state.current.projectKey, projectKeyForCwd(cwd))) return { error: 'Pending card belongs to another project' };
     const current = unpack(previous).map(item => ({ status: 'pending', ...item }));
     if (current.some(item => item.status !== 'pending')) return { error: 'The current card is already being applied' };
     const keys = new Set(current.map(memoryBatchItemKey));
@@ -1573,7 +1580,7 @@ async function commitToolMemoryProposalUnlocked(sid, turnSeq, cwd, proposal, sem
     const fresh = unpack(proposal), named = item => String(item.name || '').trim().toLowerCase();
     const same = (a, b) => memoryBatchItemKey(a) === memoryBatchItemKey(b) || (!a.targetId && !b.targetId && named(a) && named(a) === named(b));
     const replaced = open.filter(item => fresh.some(row => same(item, row)));
-    let carried = old.source === 'tool' && mergeable(old.proposal) && mergeable(proposal) && old.projectKey === projectKeyForCwd(cwd)
+    let carried = old.source === 'tool' && mergeable(old.proposal) && mergeable(proposal) && sameMemoryProject(old.projectKey, projectKeyForCwd(cwd))
       && await memoryProposalTargetsAllowed(old.proposal, sid, cwd) ? open.filter(item => !replaced.includes(item)) : [];
     carried = carried.slice(0, Math.max(0, MEMORY_PROPOSAL_BATCH_MAX - fresh.length));
     const batch = rows => ({ kind: 'memory_batch', items: rows.map(({ sourceSessionId: _s, sourceTurnSeq: _t, ...item }) => ({ ...item, status: 'pending' })) });
@@ -1764,16 +1771,42 @@ async function proposeMemoryRelationRevoke(args, ctx) {
   return { ok: true, proposalId: committed.proposalId, pendingUserConfirmation: true, proposal: committed.proposal, note: '撤销建议已提交；用户确认后才会删除该关系边。' };
 }
 
+// The links of one note that has just been written to another project: those whose other end is there already (and no longer here).
+async function carryMemoryRelations(id, source, target) {
+  const touching = (await readMemoryRelations('project', source, { update: true })).filter(row => row.from === id || row.to === id);
+  if (!touching.length) return { moved: [], added: [] };
+  const here = await readMemoryDir(memoryProjectDir(source), 'project'), there = await readMemoryDir(memoryProjectDir(target), 'project');
+  const moved = touching.filter(row => {
+    const other = row.from === id ? row.to : row.from;
+    return there.has(other) && !here.has(other);
+  });
+  return { moved, added: await addMemoryRelations(target, moved) };
+}
+async function addMemoryRelations(target, rows) {
+  if (!rows.length) return [];
+  return updateMemoryRelations('project', target, async all => {
+    const added = rows.filter(row => !all.some(own => own.id === row.id || own.from === row.from && own.to === row.to && own.type === row.type));
+    if (added.length) await writeMemoryRelations('project', target, all.concat(added));
+    return added;
+  });
+}
+async function dropMemoryRelations(source, rows) {
+  const ids = new Set((rows || []).map(row => row.id));
+  if (ids.size) await updateMemoryRelations('project', source, all => writeMemoryRelations('project', source, all.filter(row => !ids.has(row.id))));
+}
+
 // 迁移一条项目记忆到当前 cwd 的项目组(C1:项目移动/改名后 projectKey 变,旧组记忆搬到新组)。移动文件。
-function migrateMemory(id, fromKey, targetCwd) {
+async function migrateMemory(id, fromKey, targetCwd) {
+  await settleMemoryFolder(targetCwd);
   return runKeyedChain(memoryItemWriteChains, String(id || ''), () => migrateMemoryUnlocked(id, fromKey, targetCwd));
 }
 async function migrateMemoryUnlocked(id, fromKey, targetCwd) {
   const safe = String(id || '');
   if (!SKILL_ID_RE.test(safe)) return { ok: false, error: 'invalid memory id' };
   if (!/^[a-f0-9]{16}$/.test(String(fromKey || ''))) return { ok: false, error: 'invalid source project key' };
-  const targetKey = projectKeyForCwd(targetCwd);
+  const targetKey = memoryProjectKey(targetCwd), damaged = memoryFolderDamaged(targetCwd);
   if (targetKey === fromKey) return { ok: false, error: '该记忆已在当前项目组' };
+  if (damaged) return damaged;
   const srcFile = path.join(paths.memory, 'project', fromKey, safe + '.md');
   const content = await readForUpdate(srcFile, () => memoryBodyStore(path.dirname(srcFile), safe).read());
   if (content === undefined) return { ok: false, error: 'source memory not found' };
@@ -1785,13 +1818,23 @@ async function migrateMemoryUnlocked(id, fromKey, targetCwd) {
   try { await fsp.mkdir(destDir, { recursive: true }); } catch { /* 已存在 */ }
   await writeMemoryMeta(destDir, targetCwd);
   memoryLibraryWriteGeneration++; try { await memoryBodyStore(destDir, safe).write(content); } finally { memoryLibraryWriteGeneration++; }   // authenticate source, then rebind to the destination project
+  // 3.4 忆1: the links go along, or an old note that was replaced comes back as if it were valid. A link moves with its second end.
+  let links;
+  try { links = await carryMemoryRelations(safe, memoryGroup(fromKey), memoryGroup(targetKey)); }
+  catch (error) {
+    memoryLibraryWriteGeneration++;
+    await fsp.unlink(dest).catch(() => {}).finally(() => { memoryLibraryWriteGeneration++; });
+    throw error;
+  }
   // 原件删不掉就把刚写的那份撤回(同 moveMemoryScope),如实回失败:修前照样回 ok:true,同一条记忆从此两处各一份。
   const held = await fsp.unlink(srcFile).then(() => null, error => (error.code === 'ENOENT' ? null : error)).finally(() => { memoryLibraryWriteGeneration++; });
   if (held) {
     memoryLibraryWriteGeneration++;
     await fsp.unlink(dest).catch(() => {}).finally(() => { memoryLibraryWriteGeneration++; });
+    await dropMemoryRelations(memoryGroup(targetKey), links.added).catch(() => {});
     return { ok: false, error: memoryUnlinkFailedText(held) };
   }
+  await dropMemoryRelations(memoryGroup(fromKey), links.moved).catch(() => {});   // left behind they point to nothing; maintenance lists them
   await mutateMemoryUsageState(entries => {
     const from = 'project:' + fromKey + ':' + safe, to = 'project:' + targetKey + ':' + safe;
     if (!entries[from]) return false;
@@ -2225,7 +2268,7 @@ async function replayPendingMemoryProposal(sessionId) {
   if (!session || session.id !== sid) return { ok: true, proposal: null, reason: 'session_unavailable' };
   const config = await readConfig();
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
-  if (cur.projectKey && cur.projectKey !== projectKeyForCwd(cwd)) return cur.confirming ? unavailableMemoryReview(cur.id) : { ok: true, proposal: null, reason: 'project_changed' };
+  if (cur.projectKey && !sameMemoryProject(cur.projectKey, projectKeyForCwd(cwd))) return cur.confirming ? unavailableMemoryReview(cur.id) : { ok: true, proposal: null, reason: 'project_changed' };
   if (!await memoryProposalTargetsAllowed(cur.proposal, sid, cwd)) return unavailableMemoryReview(cur.id);
   return { ok: true, proposal: cur.proposal, proposalId: cur.id, replayed: true, reason: 'pending_replay' };
 }
@@ -2267,7 +2310,7 @@ async function decideMemoryProposalUnlocked(sid, proposalId, decided) {
 async function applyMemoryBatchProposal(sid, proposalId, cwd, accept, overrides) {
   const state = await readMemoryProposalState(sid);
   if (!state.current || state.current.id !== proposalId || state.current.status !== 'pending') return { ok: false, errorCode: 'memory.proposal_gone', error: 'proposal not found' };
-  if (state.current.projectKey && state.current.projectKey !== projectKeyForCwd(cwd)) return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再操作' };
+  if (state.current.projectKey && !sameMemoryProject(state.current.projectKey, projectKeyForCwd(cwd))) return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再操作' };
   if (!Array.isArray(accept)) return { ok: false, error: 'accept (indexes of the items the user confirmed) is required for a batch proposal' };
   const p = state.current.proposal;
   const items = Array.isArray(p.items) ? p.items : [];
@@ -2345,7 +2388,7 @@ async function applyMemoryRelationProposal(sessionId, proposalId, cwd, opts = {}
 async function applyMemoryRelationProposalUnlocked(sid, proposalId, cwd, opts) {
   const state = await readMemoryProposalState(sid);
   if (!state.current || state.current.id !== String(proposalId) || state.current.status !== 'pending') return { ok: false, errorCode: 'memory.proposal_gone', error: 'proposal not found' };
-  if (state.current.projectKey && state.current.projectKey !== projectKeyForCwd(cwd)) return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再操作' };
+  if (state.current.projectKey && !sameMemoryProject(state.current.projectKey, projectKeyForCwd(cwd))) return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再操作' };
   const p = state.current.proposal || {};
   const kind = p.kind || 'memory';
   if (kind === 'memory_batch') {
@@ -2373,7 +2416,7 @@ async function memoryMaintenanceAllowed(targets, sid, cwd) {
   const live = activeChildren.get(sid)?.session;
   const head = live || await readSessionRouteHead(sid);
   const session = live || (head?.id === sid && normalizeSession(head).session);
-  if (!session || projectKeyForCwd(session.cwd) !== projectKeyForCwd(cwd) ||
+  if (!session || !sameMemoryProject(projectKeyForCwd(session.cwd), projectKeyForCwd(cwd)) ||
       targets.some(p => p.sourceCreatedAt && p.sourceCreatedAt !== session.createdAt)) return false;
   const config = await readConfig();
   const registry = await loadMemoryRegistry(cwd);
@@ -2457,10 +2500,10 @@ async function saveConfirmedNewMemory(sessionId, proposalId, input, cwd) {
     if (!current || current.id !== proposalId || current.status !== 'pending' ||
         (current.proposal?.kind && current.proposal.kind !== 'memory'))
       return { ok: false, missingProposal: true, errorCode: 'memory.proposal_gone', error: 'single memory proposal not found' };
-    if (current.projectKey && current.projectKey !== projectKeyForCwd(cwd))
+    if (current.projectKey && !sameMemoryProject(current.projectKey, projectKeyForCwd(cwd)))
       return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再保存' };
     const session = await loadSession(sid);
-    if (!session || projectKeyForCwd(session.cwd) !== projectKeyForCwd(cwd))
+    if (!session || !sameMemoryProject(projectKeyForCwd(session.cwd), projectKeyForCwd(cwd)))
       return { ok: false, conflict: true, error: 'The originating thread or workspace has changed' };
     const scope = input.scope === 'global' ? 'global' : 'project';
     if (current.confirming && scope !== current.confirmedScope)
@@ -2696,7 +2739,7 @@ function memoryRelationsFile(scope, cwd) {
 function memoryRelationsStore(scope, cwd) {
   return WorkDataStore.createText({
     file: () => memoryRelationsFile(scope, cwd),
-    purpose: 'memory', schema: 1, scopeId: scope === 'global' ? 'global' : 'project:' + projectKeyForCwd(cwd),
+    purpose: 'memory', schema: 1, scopeId: scope === 'global' ? 'global' : 'project:' + memoryProjectKey(cwd),
     recordId: 'memory-relations',
     keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
     writeJson: atomicWriteJson,
@@ -2720,8 +2763,11 @@ async function readMemoryRelations(scope, cwd, { update = false } = {}) {
 }
 // 改关系边的唯一入口:同一份文件的「读 → 改 → 写回」一个接一个做。修前同时来三条,最后只剩一条。
 const memoryRelationChains = new Map();
-function updateMemoryRelations(scope, cwd, work) {
-  return runKeyedChain(memoryRelationChains, memoryRelationsFile(scope, cwd), async () => work(await readMemoryRelations(scope, cwd, { update: true })));
+async function updateMemoryRelations(scope, cwd, work) {
+  if (scope !== 'global') await settleMemoryFolder(cwd);   // never inside the chain: a project that is being moved waits for it
+  const file = memoryRelationsFile(scope, cwd);
+  // While this waited the folder may have come to another project: then it is that project's file.
+  return runKeyedChain(memoryRelationChains, file, async () => (memoryRelationsFile(scope, cwd) === file ? work(await readMemoryRelations(scope, cwd, { update: true })) : updateMemoryRelations(scope, cwd, work)));
 }
 
 async function writeMemoryRelations(scope, cwd, arr) {
@@ -3301,8 +3347,8 @@ function memoryExclusionSet(session, cwd) {
     const id = String((raw && raw.id) || '').trim();
     if (!id) continue;
     const scope = raw && raw.scope === 'global' ? 'global' : 'project';
-    if (scope === 'project' && raw.projectKey && String(raw.projectKey) !== curKey) continue;
-    out.add(scope + ':' + id);
+    if (scope === 'project' && raw.projectKey && !sameMemoryProject(String(raw.projectKey), curKey)) continue;
+    for (const now of scope === 'project' ? memoryIdsSince(id, raw.projectKey || curKey) : [id]) out.add(scope + ':' + now);
   }
   return out;
 }
@@ -3312,6 +3358,7 @@ function memoryExclusionSet(session, cwd) {
 function effectiveMemorySelection(session, registry, cwd) {
   if (session && session.memoriesExplicit === true) {
     return (Array.isArray(session.memories) ? session.memories : [])
+      .flatMap(m => (m && m.scope !== 'global' && m.projectKey ? memoryIdsSince(String(m.id || '').trim(), m.projectKey).map(id => ({ ...m, id })) : [m]))
       .map(m => {
         const id = String((m && m.id) || '').trim();
         const scope = (m && m.scope === 'global') ? 'global' : 'project';
@@ -3342,7 +3389,7 @@ function eligibleMemoryEntries(session, registry, cwd, config, onSourceMismatch,
     if (seen.has(key)) continue;
     // P3-3: project 条目锁定「启用当时的 projectKey」。换了项目目录(当前 cwd 的 projectKey 与之不符)→ 跳过注入并
     // 通知一次(即便当前项目恰有同 id 记忆也不顶替,防调包)。空 projectKey = 旧数据宽松匹配(下次保存固化)。
-    if (s.scope === 'project' && s.projectKey && s.projectKey !== curKey) {
+    if (s.scope === 'project' && s.projectKey && !sameMemoryProject(s.projectKey, curKey)) {
       seen.add(key);
       if (typeof onSourceMismatch === 'function') { try { onSourceMismatch(s.id, s.projectKey, curKey); } catch { /* 通知失败不阻断 */ } }
       continue;
@@ -3571,7 +3618,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
     try {
       recalled = typeof MemorySemanticHooks.rank === 'function'
         ? await MemorySemanticHooks.rank(nonCore, query, memoryRelevanceMax(effectiveConfig), effectiveConfig,
-          { scopeId: 'memory:' + String(session?.id || '') + ':' + projectKeyForCwd(cwd), signal: options.signal, check,
+          { scopeId: 'memory:' + String(session?.id || '') + ':' + memoryProjectKey(cwd), signal: options.signal, check,
             // 152 L1:修前不带期限,向量没缓存时要等全部记忆头编完(128 条实测 16.5 s)才发消息。
             // 152 文末(2026-12-01):长消息按长度另给预算(查询编码估计 + 固定开销,下限 400 ms、上限 1.2 s)。期限由 06hc 在
             // 确定要跑语义层之后按 sendStartedAt + 按长度的预算算出(MemorySemanticHooks.sendBudgetMs 同一公式)。
