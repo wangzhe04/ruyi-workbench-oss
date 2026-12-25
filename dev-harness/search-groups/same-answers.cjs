@@ -5,8 +5,8 @@
 //   git show <commit>:ruyi-workbench/app/server.js > <old server.js>
 //   node dev-harness/search-groups/same-answers.cjs <old server.js> [first seed] [how many seeds]
 //
-// Every seed is one library and forty questions of the kinds that the program gets: the steward, a conversation, and the page (with the
-// place where a search goes on). The old program gets them one after another, the new one up to eight at a time, so that searches share
+// Every seed is one library and forty questions of the kinds that the program gets: the steward, a conversation, and the page
+// (without the place where a search goes on: without time limits none arises). The old program gets them one after another, the new one up to eight at a time, so that searches share
 // what they read. Between two rounds conversations are written, deleted and added, the same ones for both; in the third round three
 // are being written all the time, so that the search goes round them in groups. Each second seed has data protection on. "cold"
 // questions are the first ones of a program that has just started. No model takes part, nothing leaves the computer.

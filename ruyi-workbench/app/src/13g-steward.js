@@ -452,11 +452,13 @@ async function threadSearchByWords(args, ctx, search) {
   if (!whole || whole.ok !== true || !Array.isArray(whole.results) || whole.results.length >= 5 || whole.reason === 'deadline' || words.length < 2) return whole;
   const found = new Map(whole.results.map(row => [row.sessionId, { ...row, matchedWords: [...words] }])), missing = [], unfinished = []; let why = '';
   const all = new Set(found.keys());
-  for (const word of words) {
+  for (const [at, word] of words.entries()) {
     if (ctx && ctx.signal && ctx.signal.aborted) return whole;
     const part = await search({ ...args, q: word });
+    // 别的聊天一直在写:后面的词也搜不完,不必一个个再等一遍。
+    if (part && part.code === 'threads_search.busy') { unfinished.push(...words.slice(at)); why ||= 'busy'; break; }
     if (!part || part.ok !== true || !Array.isArray(part.results)) { unfinished.push(word); why ||= part && part.reason || ''; continue; }
-    if (!part.results.length) missing.push(word);
+    if (!part.results.length) (part.reason || part.coverage?.unsearchedSessions ? unfinished : missing).push(word);   // partial 单独出现只是说有聊天正在写
     for (const row of part.results) {
       if (all.has(row.sessionId)) continue;
       const seen = found.get(row.sessionId);

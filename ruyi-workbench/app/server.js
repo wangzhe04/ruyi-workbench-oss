@@ -121024,11 +121024,13 @@ async function threadSearchByWords(args, ctx, search) {
   if (!whole || whole.ok !== true || !Array.isArray(whole.results) || whole.results.length >= 5 || whole.reason === 'deadline' || words.length < 2) return whole;
   const found = new Map(whole.results.map(row => [row.sessionId, { ...row, matchedWords: [...words] }])), missing = [], unfinished = []; let why = '';
   const all = new Set(found.keys());
-  for (const word of words) {
+  for (const [at, word] of words.entries()) {
     if (ctx && ctx.signal && ctx.signal.aborted) return whole;
     const part = await search({ ...args, q: word });
+    // 别的聊天一直在写:后面的词也搜不完,不必一个个再等一遍。
+    if (part && part.code === 'threads_search.busy') { unfinished.push(...words.slice(at)); why ||= 'busy'; break; }
     if (!part || part.ok !== true || !Array.isArray(part.results)) { unfinished.push(word); why ||= part && part.reason || ''; continue; }
-    if (!part.results.length) missing.push(word);
+    if (!part.results.length) (part.reason || part.coverage?.unsearchedSessions ? unfinished : missing).push(word);   // partial 单独出现只是说有聊天正在写
     for (const row of part.results) {
       if (all.has(row.sessionId)) continue;
       const seen = found.get(row.sessionId);
@@ -133928,11 +133930,11 @@ const SessionFullTextIndex = ((io,p,c) => {
       const catalog=await host.catalog();if(!Array.isArray(catalog)||catalog.some(sid=>!valid(sid))||new Set(catalog).size!==catalog.length)throw fail('catalog_invalid');
       let complete=0,pending=0,attachmentSources=0,unverifiedMessages=0,unproven=0;const noTime=Object.freeze({});const pendingIds=options.pendingIds instanceof Set?options.pendingIds:null,markPending=(sid,again=false)=>{pending++;pendingIds?.add(sid);if(again)options.rereading?.add(sid);};const visit=async sid=>{check();if(visibility){const already=typeof host.authorizedEpoch==='function'&&host.assertAuthorized(sid,visibility.context,visibility.access)===true;if(!already&&await host.authorize(sid,visibility.context,visibility.access)!==true)return;visibility.seen.add(sid);}check();const sequence=host.sourceSequence(sid);/* time ran out before it was read: not asked for its state either */if(options.unread?.has(sid)){visibility?.sequences.set(sid,sequence);return;}const value=options.manifests?.has(sid)&&indexUnchanged(options.mutation)?options.manifests.get(sid):await currentManifest(sid);check();options.observed?.set(sid,value?.generation||null);const authorized=visibility&&typeof host.authorizedEpoch==='function'?host.authorizedEpoch(sid,visibility.context,visibility.access):null;
       const proven=()=>{const known=options.reuse?.get(sid)||coverageProofs.get(sid);return known&&value&&compatible(value)&&value.attachments===0&&known.generation===value.generation&&known.epoch===value.epoch&&known.revision===value.sourceRevision&&known.sequence===sequence&&authorized===value.epoch?known:null;};
-      let reused=proven();while(!reused&&authorized&&authorized===value?.epoch&&proving.has(sid)){await proving.get(sid);check();reused=proven();}
+      let reused=proven();while(!reused&&authorized&&authorized===value?.epoch&&proving.has(sid)&&Date.now()<(options.proveUntil??Infinity)){await (typeof setTimeout==='function'?Promise.race([proving.get(sid),pauseBriefly(50)]):proving.get(sid));check();reused=proven();}
       if(value&&compatible(value)&&value.messages===0&&value.attachments===0&&value.chunks===0&&Array.isArray(value.shards)&&value.shards.length===0&&visibility&&typeof host.authorizedEmpty==='function'&&host.authorizedEmpty(sid,visibility.context,visibility.access)===true&&authorized===value.epoch){complete++;}
       else if(reused){complete++;unverifiedMessages+=reused.unverified;}
       else if(value&&compatible(value)){
-        let made;if(value.attachments===0)proving.set(sid,new Promise(resolve=>{made=resolve;}));try{
+        let made;if(value.attachments===0&&!proving.has(sid))proving.set(sid,new Promise(resolve=>{made=resolve;}));try{
         // Unknown/non-text array members are still unverified. Read the actual
         // committed stream and bind the count to this selected source revision.
         let unsupported=0;

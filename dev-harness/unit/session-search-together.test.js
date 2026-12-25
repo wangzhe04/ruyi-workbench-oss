@@ -107,6 +107,32 @@ test('after a start, searches at the same time prove every conversation once bet
   });
 });
 
+test('who waits for the proof of another search keeps his own time limit and his own stop', async t => {
+  const f = await library(t, 6); f.hookContext.setTimeout = setTimeout;   // the fixture has no clock of its own
+  const index = f.restart(), messages = /T000\.messages\.ndjson$/;   // the one without 'plain': only its proof can be waited for
+  await watched(async watch => {
+    const gate = watch.hold(messages), first = index.search('missing', {}, 20); await gate.reached;
+    let released = false; const soon = work => Promise.race([work, new Promise((_, no) => setTimeout(() => no(Error('still waiting')), 8000))]);
+    const late = await soon(index.search('plain', {}, 20, { proveUntil: Date.now() + 200 })); assert.equal(released, false); assert.equal(late.results.length, 4, 'what was found is told'); assert.ok(late.coverage.unprovenSessions > 0 || !late.coverage.complete);
+    let stopped = false; setTimeout(() => { stopped = true; }, 150);
+    await soon(assert.rejects(index.search('plain', {}, 20, { check: () => { if (stopped) throw Object.assign(Error('stopped'), { code: 'fixture.stopped' }); } }), { code: 'fixture.stopped' }));
+    released = true; gate.release(); assert.equal((await first).coverage.complete, true);
+  });
+});
+
+test('when the others go on writing, the words that are left are named at once and not waited for one by one', async t => {
+  const { f } = await tools(t), byWords = vm.runInContext('threadSearchByWords', f.context), asked = [];
+  const busy = async one => { asked.push(one.q); return one.q === 'kettle' ? { ok: false, code: 'threads_search.busy', retryable: true } : { ok: true, results: one.q === 'copper' ? [{ sessionId: 'x', score: 1, snippet: 'x' }] : [] }; };
+  const out = await byWords({ q: 'copper kettle cellar harbour' }, {}, busy);
+  assert.deepEqual(asked, ['copper kettle cellar harbour', 'copper', 'kettle']); assert.deepEqual(plain(out.wordsNotFinished), ['kettle', 'cellar', 'harbour']); assert.deepEqual([out.partial, out.reason], [true, 'busy']); assert.equal(out.results.length, 1);
+  // Part of the library was not read: a word without a row there is not finished, and not found nowhere.
+  const half = await byWords({ q: 'copper kettle' }, {}, async one => ({ ok: true, results: one.q === 'copper' ? [{ sessionId: 'x', score: 1, snippet: 'x' }] : [], ...(one.q === 'kettle' ? { partial: true, reason: 'time' } : {}) }));
+  assert.deepEqual(plain(half.wordsNotFinished), ['kettle']); assert.equal(half.wordsFoundNowhere, undefined);
+  // Only one that is being written was left out, as always while others work: no reason to search again.
+  const others = await byWords({ q: 'copper kettle' }, {}, async one => ({ ok: true, partial: true, results: one.q === 'copper' ? [{ sessionId: 'x', score: 1, snippet: 'x' }] : [] }));
+  assert.equal(others.wordsNotFinished, undefined); assert.deepEqual(plain(others.wordsFoundNowhere), ['kettle']);
+});
+
 // The scopes alone (13as), with a source that a test can hold back.
 function scopes(count) {
   const source = require('node:fs').readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/13as-session-fulltext-consumers.js'), 'utf8').replace(/\n\/\/ Lazy composition:[\s\S]*$/, '\n');
@@ -208,4 +234,14 @@ test('one of several tools at the same time is stopped: it is refused, the other
     const refused = assert.rejects(two, { code: 'session_search.destination_changed' }); await gate.reached; other.abort(); gate.release(); await refused;
     const found = await one; assert.equal(found.someWordsOnly, true); assert.equal(found.results.length, 10); assert.equal(watch.count(PIECE), 30);
   });
+});
+
+test('in groups: when the time is over after the last group, what was found is still told; one that is being written is no unfinished word', async t => {
+  const { f, entry, put, hooks, search } = await tools(t); for (let n = 0; n < 6; n++) await put('S' + n, [n % 2 ? 'copper things' : 'kettle things']); await put('Writing', ['copper']);
+  await indexed(f); entry.withRestarts(); f.context.turnSettlers.set('Writing', {}); const later = f.stopClock(), { metadata, newestThreads } = hooks;
+  hooks.metadata = async (...given) => { if (!hooks.searchTotals()) throw Object.assign(Error('changed'), { code: 'session_search.source_changed' }); return metadata(...given); };
+  const nowhere = await search('copper zebra'); assert.deepEqual([ids(nowhere.results).sort(), plain(nowhere.wordsFoundNowhere), nowhere.wordsNotFinished], [['S1', 'S3', 'S5'], ['zebra'], undefined]);
+  let over = false; hooks.newestThreads = async (...given) => { const value = await newestThreads(...given); if (!over) { over = true; later(46000); } return value; };
+  const one = await search('copper'); assert.equal(one.ok, true); assert.deepEqual(ids(one.results).sort(), ['S1', 'S3', 'S5']);
+  over = false; const two = await search('copper kettle'); assert.equal(two.ok, true); assert.equal(two.results.length, 6);
 });
