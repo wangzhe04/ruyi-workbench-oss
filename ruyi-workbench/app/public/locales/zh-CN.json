@@ -7670,4 +7670,13 @@
   ,"stewardShell.chat.errTurnFailed": "管家这一回合没有做完。"
   ,"stewardShell.drawer.answerNotDelivered": "给「{{title}}」的决定没有送到。{{reason}}"
   ,"stewardShell.drawer.typedNotDelivered": "给「{{title}}」的回答没有送到，写的话还在它的框里。{{reason}}"
+  ,"error.code.interventionRunStopping": "班组正在停下，这条提案现在定不了。要做的话，可以放到新的一次运行里。"
+  ,"error.code.interventionRunStateChanged": "班组的状态刚刚变了，这次没有生效。请看一下现在的进度再决定。"
+  ,"error.code.interventionPoolItemUnavailable": "这条提案已经不在待批的状态了，请刷新后再看。"
+  ,"error.code.interventionAlreadyTerminal": "这条请求已经处理过了，不用再按。"
+  ,"error.code.interventionNotPending": "这条请求正在处理中，请稍等，不用再按。"
+  ,"error.code.interventionPoolOff": "这个班组没有开启任务提案，这条提案加不进去。"
+  ,"error.code.interventionTurnBudgetExhausted": "这一回合能派出的子代理已经用完，这条提案这次加不进去。可以放到下一次运行里做。"
+  ,"error.code.interventionTurnBudgetUnavailable": "现在查不到这一回合还能派几个子代理，所以没有把这条提案加进去。"
+  ,"error.code.interventionExecutionFailed": "执行这个决定时出错了，它没有生效。"
 }

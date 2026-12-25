@@ -114,6 +114,9 @@ const CODE_COPY = new Set([
   'work_data_upload.root_unavailable',
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。
   'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed', 'agent_folder.incomplete', 'agent_folder.redirected', 'agent_folder.unreachable',
+  // 3.5:班组的「批准／驳回」没有被接受时的原因(13d /api/agent-runs/:id;管家那边仍先说它自己表里的那句)。
+  'intervention.run_stopping', 'intervention.run_state_changed', 'intervention.pool_item_unavailable', 'intervention.already_terminal', 'intervention.not_pending',
+  'intervention.pool_off', 'intervention.turn_budget_exhausted', 'intervention.turn_budget_unavailable', 'intervention.execution_failed',
   // 3.3:「读 → 改 → 写回」时读不了,或读得到但写错了(01 storageFailure)。这次没有保存。
   'storage.read_failed', 'storage.file_damaged', 'storage.delete_failed', 'skills.list_unreadable',
   // 3.2:对线程说的话没有递进去(13br)。话留在输入框里,每一句都说清它在等什么、接下来能做什么。
@@ -129,7 +132,7 @@ const CODE_COPY = new Set([
   'playbook.incomplete', 'skill.not_found', 'skill.not_yours', 'kimi.cli_missing', 'kimi.models_unreadable', 'kimi.no_session', 'claude.compact_native',
 ]);
 // 服务端 message 里带着「这一次具体为什么」的码（不是固定英文句）：文案后面附上原话。
-export const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed', 'thread.not_started', 'overlay.tool_failed', 'overlay.unpack_failed', 'compact.failed']);
+export const WITH_DETAIL = new Set(['intervention.execution_failed', 'tool.failed', 'editor.open_failed', 'thread.not_started', 'overlay.tool_failed', 'overlay.unpack_failed', 'compact.failed']);
 const STABLE_CODE = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/;
 export function apiErrorCopyKey(code) {
   const value = typeof code === 'string' ? code : '';
