@@ -149,7 +149,12 @@ ok(/id="cfgUsageBudgetMonthly"/.test(stabLimits) && /id="cfgUsageBudgetCurrency"
 const stabClaude = panelOf('stab-claude');
 ok(/id="cfgClaudePriceIn"/.test(stabClaude) && /id="cfgClaudePriceOut"/.test(stabClaude), '⑩ Claude 第三方端点单价在「Claude CLI」tab');
 ok(/usageBudget:/.test(src) && /claudePricing:/.test(src), '⑩ 设置页（W6 起逐项即存）提交 usageBudget / claudePricing');
-ok(/c\.usageBudget/.test(src) && /c\.claudePricing/.test(src), '⑩ fillSettings 回填 usageBudget / claudePricing');
+{ // 读运行中的值，不找源码文字：整页 fillSettings 一侧由 unit/settings-forms.test.js 钉。
+  const { fillSettingsForms } = require(path.join(PUB, 'js', 'settings-catalog.js'));
+  const nodes = {};
+  fillSettingsForms({ doc: { getElementById: id => (nodes[id] ||= {}) }, config: { usageBudget: { monthly: 200, currency: 'USD' }, claudePricing: { inputPerM: 3, outputPerM: 15 } } });
+  ok(['cfgUsageBudgetMonthly', 'cfgUsageBudgetCurrency', 'cfgClaudePriceIn', 'cfgClaudePriceOut'].map(id => nodes[id].value).join() === '200,USD,3,15', '⑩ 设置页回填 usageBudget / claudePricing');
+}
 
 // ───────────── ⑪ 空状态引导 + a11y + SVG round ─────────────
 ok(/usage\.empty/.test(src), '⑪ 空状态引导文案');

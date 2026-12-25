@@ -14,7 +14,7 @@ import { $, el, autoGrow, setStatus, setStatusDetail, toast, chatProviders, pres
 import { visibleText } from './permission-summary.js';
 import { tellMcpRest } from './settings-operations.js';
 import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
-import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
+import { getLocale, hasTranslation, ownName, setLocale, t, tCount } from './i18n.js';
 import { componentFailure, componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
 import { describeHealthItem, healthSummaryText, HEALTH_ACTIONS, HEALTH_ALIAS_IDS } from './health-i18n.js';
@@ -183,7 +183,8 @@ export function createProviderSettingsDomain({
   // 117e: the steward settings tab re-seeds from the same config refresh (its own panels lazy-load).
   fillStewardSettings = () => {},
 } = {}) {
-  if (typeof document !== 'undefined' && typeof document.querySelector === 'function') mountSettingsForms({ t });
+  // app.js 装载时就到这里，语言文件要到 boot() 才读：还没有的文字先空着（i18n 的 setLocale 按 data-i18n 补上），不向 t() 要。
+  if (typeof document !== 'undefined' && typeof document.querySelector === 'function') mountSettingsForms({ t: key => (hasTranslation(key) ? t(key) : '') });
 // 设置 →「集成 / MCP」里桌面组件那一行状态。128f-③ 从 fillSettings 里单拎出来:探测跟进拿到结果后只重画这一行,
 // 不整页回填(fillSettings 会把用户正在改的输入框冲回服务端的值)。
 function renderDesktopMcpStatus() {
@@ -869,7 +870,8 @@ function fillSettings() {
   updateAgentTeamButton();
   $('workspaceInput').value = c.defaultWorkspace || '';
   renderWorkspacePerms(); // v2.7 workspace permissions
-  // 目录里自己有位置的那些字段（settings-catalog.js SETTINGS_FORMS）。
+  // 目录里自己有位置的那些字段（settings-catalog.js SETTINGS_FORMS）。先按当前 CLI 收窄思考强度再回填：反过来，落盘的档位会被清成「默认」。
+  updateAgentCliSettingsVisibility();
   fillSettingsForms({ config: c, status: state.status || null });
   for (const field of formFields()) if (field.type === 'wait') fillWaitSelect(field.id, field.choices, c[field.key]);
   try { fillCompactAssignRow(); } catch (err) { console.warn('compact assign row', err); }   // W6：模型分配 · 上下文压缩
@@ -877,7 +879,6 @@ function fillSettings() {
   { const el0 = $('cfgNewThreadEngine'); if (el0) el0.value = c.newThreadEngine === 'global' ? 'global' : 'last'; }
   { const el0 = $('newThreadEngineHint'); if (el0) el0.textContent = lastUsedEngineText(); }
   try { fillMainEngineSelects(); } catch (err) { console.warn('main engine selects', err); }   // 133d：「对话主模型」（W6 起在模型分配页）
-  updateAgentCliSettingsVisibility();
   populateClaudeEndpointPresets();
   populateSubagentPreferenceSelects(c.subagentPreferredProvider, c.subagentPreferredModel);
   updateSearchBackendVisibility();

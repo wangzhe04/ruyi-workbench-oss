@@ -216,7 +216,7 @@ export const SETTINGS_CATALOG = Object.freeze([
 //   int    = 整数框：清空或填的不是数 → 写常用值；fallback 按落盘单位，min/max 按界面单位，scale 同上面那张表。
 //   wait   = 等待时限下拉，候选与回填在 provider-settings.js（落盘值不在档位里时补一条）。
 // group：与同组的字段一起写盘（补丁构造器在 provider-settings.js 的 INSTANT_SETTINGS）；path：回填读哪里。
-// level：'basic' = 以后短设置页上常驻的那几项（C:/ry/out/ui35/structure.md 的 KEEP）；缺省 'all'。现在还不显示。
+// level：'basic' = 以后短设置页上常驻的那几项（不必进专家区就该看得到的）；缺省 'all'。现在还不显示。
 // 选项的值 = 文案键的最后一段。键整个写出来：unit/locale-keys-used 按字面找每条文案的用处。
 const choose = (...keys) => keys.map(key => [key.slice(key.lastIndexOf('.') + 1), key]);
 const CURRENCIES = choose('settings.currency.CNY', 'settings.currency.USD', 'settings.currency.EUR', 'settings.currency.GBP', 'settings.currency.JPY');

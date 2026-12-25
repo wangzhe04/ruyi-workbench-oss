@@ -12,12 +12,18 @@ const { openPage, PUBLIC } = require('../lib/page-dom');
 const [zh, en] = ['zh-CN', 'en-US'].map(name => JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', name + '.json'), 'utf8')));
 const page = openPage(), { document } = page, node = id => document.getElementById(id);
 let state, domain, catalog;
+const early = [];   // warnings while the domain is created
 before(async () => {
   page.fromIndex();
   ({ state } = await page.load('state.js'));
   state.config = { providers: [], workspaces: [] };
-  const i18n = await page.load('i18n.js'); await i18n.setLocale('zh-CN');
-  domain = (await page.load('provider-settings.js')).createProviderSettingsDomain({ buildEmptyState: () => document.createElement('div'), applyUiMode: () => {} });
+  const i18n = await page.load('i18n.js'), { createProviderSettingsDomain } = await page.load('provider-settings.js');
+  // In the order of the app: app.js creates the domain while it loads, the language files come later, in boot().
+  const warn = console.warn;
+  console.warn = (...words) => early.push(words.join(' '));
+  try { domain = createProviderSettingsDomain({ buildEmptyState: () => document.createElement('div'), applyUiMode: () => {} }); }
+  finally { console.warn = warn; }
+  await i18n.setLocale('zh-CN');
   catalog = await page.load('settings-catalog.js');
   page.api = (url, { body, method }) => {
     if (url.startsWith('/api/status')) return { ok: true, config: state.config, health: [] };
@@ -106,6 +112,13 @@ test('a stored value is shown again', () => {
   assert.deepEqual(ROWS.map(([id]) => [id, shown(id)]), ROWS.map(([id, , , , expected]) => [id, expected]));
 });
 
+test('with Kimi a stored thinking effort stays in sight, also one that this list does not offer for it', () => {
+  for (const effort of ['', 'medium', 'high', 'xhigh']) {
+    open({ agentCliType: 'kimi', claudeThinkingEffort: effort });
+    assert.equal(shown('cfgThinkingEffort'), effort);
+  }
+});
+
 test('what is entered is written, and going back to the usual value writes that', async () => {
   open(merged());
   for (const [id, key, , stored, , entered, written, back, writtenBack, group] of ROWS) {
@@ -136,6 +149,10 @@ test('a number of turns that is no number is not written and the stored one come
   }
 });
 
+test('the fields are drawn before any language is loaded, without asking for a text', () => {
+  assert.deepEqual(early, []);
+});
+
 // What a search of the settings reads, and what a person reads: label, help, choices and placeholder in both languages.
 test('every field of the catalogue stands on the page with its words', () => {
   open({});
@@ -147,7 +164,10 @@ test('every field of the catalogue stands on the page with its words', () => {
     // The words of the search address are chosen by the search type (updateSearchBackendVisibility).
     assert.deepEqual([label.getAttribute('data-i18n'), label.textContent], [field.label, field.id === 'cfgSearchBaseUrl' ? 'Base URL' : zh[field.label]], field.id);
     for (const key of [field.label, field.help, field.ph, ...(field.options || []).map(option => option[1])].filter(Boolean)) assert.ok(zh[key] && en[key], `${field.id}: ${key}`);
-    if (field.help) assert.ok(control.closest('.field-block, .field-row').querySelector(`[data-i18n="${field.help}"]`), field.id);
+    if (field.help) assert.equal(control.closest('.field-block, .field-row').querySelector(`[data-i18n="${field.help}"]`).textContent, zh[field.help], field.id);
+    // The choices of a waiting time are filled by the page, the placeholder of the search address by the search type.
+    if (field.ph && field.id !== 'cfgSearchBaseUrl') assert.equal(control.getAttribute('placeholder'), zh[field.ph], field.id);
+    for (const [value, key] of field.options || []) assert.equal([...control.options].find(option => option.value === value).textContent, key ? zh[key] : value, field.id);
   }
 });
 
@@ -156,4 +176,11 @@ test('the level says what stays in sight when the settings are designed anew', (
   assert.deepEqual(all.filter(f => !['basic', 'all'].includes(f.level || 'all')), []);
   assert.deepEqual(all.filter(f => f.level === 'basic').map(f => f.key).sort(),
     ['appendSystemPrompt', 'locale', 'permissionTimeoutMs', 'searchBackend.apiKey', 'searchBackend.baseUrl', 'searchBackend.type', 'theme', 'usageBudget.monthly']);
+});
+
+// The repository is public and app/ is what a person gets.
+test('nothing that is delivered names a folder of the maintainer', () => {
+  const root = path.join(__dirname, '../../ruyi-workbench/app');
+  const texts = ['public', 'src'].flatMap(dir => fs.readdirSync(path.join(root, dir), { recursive: true }).filter(name => /\.(js|html|css|json)$/.test(name)).map(name => path.join(dir, name)));
+  assert.deepEqual(texts.filter(name => /\b[A-Z]:[\\/]+ry[\\/]/i.test(fs.readFileSync(path.join(root, name), 'utf8'))), []);
 });
