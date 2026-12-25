@@ -7067,7 +7067,7 @@ async function readConfig(options) {
   } catch (error) { if (current() && typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.markPrivacyUnavailable?.(); throw error; }
 }
 
-// 配置落盘之后在进程内总线(00-boot 的 RUYI_EVENTS)上派一声 'config.written'。载荷只带调度开关与权限档,
+// 配置落盘之后在进程内总线(00-boot 的 RUYI_EVENTS)上派一声 'config.written'。载荷只带调度开关与权限档(改之前的也带),
 // 【不带整份配置】(里面有服务商密钥;总线纪律③:它只是一条线,不承载正文;13r 只转发它认得的名字,这一声不出进程)。
 // 订阅者:13s 的调度器 —— 启动那一刻 schedulerEnabledV1 关着就没起(红线⑤:关着零开销、零写入),修前用户之后在设置里
 // 打开要重启才生效;现在听到这一声当场补起。零订阅者时 emit 是 no-op。
@@ -7079,8 +7079,9 @@ function configEmitWritten(config) {
   if (config?.semanticRetrievalV1 === false && lastGoodConfig?.semanticRetrievalV1 !== false && typeof SessionFullTextHooks !== 'undefined') {
     SessionFullTextHooks.semanticDisabled?.();
   }
+  const permissionModeBefore = String(lastGoodConfig?.permissionMode || '');   // '' = 这个进程还没读过设置
   lastGoodConfig = cloneConfigSnapshot(config);
-  RUYI_EVENTS.emit('config.written', { schedulerEnabledV1: !!(config && config.schedulerEnabledV1 === true), permissionMode: String(config && config.permissionMode || 'default') });
+  RUYI_EVENTS.emit('config.written', { schedulerEnabledV1: !!(config && config.schedulerEnabledV1 === true), permissionMode: String(config && config.permissionMode || 'default'), permissionModeBefore });
 }
 
 // 128a:before ＝ 这次写入之前的内存视图(mutateConfig 在 mutator 动手前拍的快照)。next 里归一化后值与它
@@ -13217,9 +13218,10 @@ function endThreadConsent(sessionId = '') {
 }
 let consentSettingsMode = '';
 LiveRightsHooks.settingsWritten = payload => {
-  const mode = permissionModeFrom(payload), before = consentSettingsMode || mode;
+  // 和两处比:上一次写下的,和写之前手上那一份(打开程序后的第一次改动只有它;手改过 config.json 的两份会不一样)。
+  const mode = permissionModeFrom(payload), before = [consentSettingsMode, permissionModeFrom(payload.permissionModeBefore)];
   consentSettingsMode = mode;
-  if (mode && permissionModeStricter(mode, before)) endThreadConsent();
+  if (mode && before.some(was => was && permissionModeStricter(mode, was))) endThreadConsent();
 };
 
 // 「帮我盯着 / 别盯了」(stewardWatch)的此刻值。线程停下来等人时回合还活着,会话头要等收尾才落盘 —— 而用户多半正是在
