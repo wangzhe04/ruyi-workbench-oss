@@ -149,6 +149,26 @@ function failureParts(failure) {
   detail.append(el('summary', '', t('health.tech.toggle')), el('div', 'error-card-raw', failure.detail));
   return [el('p', 'field-help toolbox-error', failure.text), detail];
 }
+// 失败卡上的「改密钥」：直接到不认密钥的那一家，光标在它的密钥框里。那一格里是掩码（服务端不把密钥发到页面上来），整个选中，
+// 贴进去就是换掉。这条路从不把那一格亮出来：上次点开过小眼睛，也先合上。没有这一家（删了、或是命令行引擎）就停在这一页。
+function focusProviderKey(providerId) {
+  const card = [...($('providersList')?.querySelectorAll('.prov-card') || [])].find(node => providerId && node.dataset.providerId === String(providerId));
+  const field = card?.querySelector('.prov-key-wrap input');
+  if (!field) return false;
+  field.type = 'password'; card.querySelector('.prov-key-eye')?.classList.remove('on');
+  card.scrollIntoView({ block: 'nearest' }); field.focus(); field.select();
+  return true;
+}
+// 一张服务商卡的密钥框。卡上记下它是哪一家（focusProviderKey 照着找），框自己带上说得出是哪一家的名字。
+function providerKeyInput(card, p, keyOptional) {
+  card.dataset.providerId = p.id;
+  const ki = el('input'); ki.type = 'password'; ki.autocomplete = 'off'; ki.value = p.apiKey || '';
+  ki.placeholder = keyOptional ? t('provider.apiKeyOptionalPlaceholder') : 'sk-...';
+  ki.setAttribute('aria-label', (p.label || p.id) + ' · ' + t('provider.apiKey'));
+  ki.oninput = () => { p.apiKey = ki.value; };
+  return ki;
+}
+
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
@@ -2184,19 +2204,8 @@ function renderProviders() {
   if (!list.length) { box.appendChild(el('div', 'muted', t('provider.empty'))); return; }
   list.forEach((p, idx) => box.appendChild(providerCard(p, idx)));
 }
-// 失败卡上的「改密钥」：直接到不认密钥的那一家，光标在它的密钥框里。那一格里是掩码（服务端不把密钥发到页面上来），整个选中，
-// 贴进去就是换掉。这条路从不把那一格亮出来：上次点开过小眼睛，也先合上。没有这一家（删了、或是命令行引擎）就停在这一页。
-function focusProviderKey(providerId) {
-  const card = [...($('providersList')?.querySelectorAll('.prov-card') || [])].find(node => providerId && node.dataset.providerId === String(providerId));
-  const field = card?.querySelector('.prov-key-wrap input');
-  if (!field) return false;
-  field.type = 'password'; card.querySelector('.prov-key-eye')?.classList.remove('on');
-  card.scrollIntoView({ block: 'nearest' }); field.focus(); field.select();
-  return true;
-}
 function providerCard(p, idx) {
   const card = el('div', 'prov-card');
-  card.dataset.providerId = p.id;
   const head = el('div', 'prov-head');
   const labelIn = el('input', 'prov-label'); labelIn.value = p.label || ''; labelIn.placeholder = t('provider.displayNamePlaceholder'); labelIn.oninput = () => { p.label = labelIn.value; };
   const idTag = el('span', 'prov-id', p.id);
@@ -2409,10 +2418,7 @@ function providerCard(p, idx) {
   // 服务端 sanitizeProvider 本来就接受空 apiKey,保存路径一行未动,所以 sk-... 的占位符是唯一会
   // 让新手以为「必须填」的东西。
   const keyOptional = providerKeyOptional(p);
-  const ki = el('input'); ki.type = 'password'; ki.autocomplete = 'off'; ki.value = p.apiKey || '';
-  ki.placeholder = keyOptional ? t('provider.apiKeyOptionalPlaceholder') : 'sk-...';
-  ki.setAttribute('aria-label', (p.label || p.id) + ' · ' + t('provider.apiKey'));
-  ki.oninput = () => { p.apiKey = ki.value; };
+  const ki = providerKeyInput(card, p, keyOptional);
   const eye = el('button', 'prov-key-eye', '👁'); eye.type = 'button'; eye.title = t('provider.toggleApiKeyVisibility');
   eye.onclick = () => { const show = ki.type === 'password'; ki.type = show ? 'text' : 'password'; eye.classList.toggle('on', show); };
   keyWrap.append(ki, eye); kb.append(keyWrap);

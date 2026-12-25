@@ -495,6 +495,58 @@ function stayRule(open, pendingType, busy) {
   return { staysPut, yields: detail => Boolean(detail?.auto && (detail.stays ??= staysPut())) };
 }
 
+// 128b(Brief §4.2 第 18 条):撤回相关的稳定码给人话 —— 修前两次撤回交错时,管家壳把原串 'rewind_superseded' 摆给用户。
+const STEWARD_DRAWER_SESSION_ERROR_KEYS = Object.freeze({
+  'session.rewind_superseded': 'error.api.rewindSuperseded',
+  'session.rewound_during_write': 'error.api.rewoundDuringWrite',
+  'session.history_changed_during_compact': 'error.api.historyChangedDuringCompact',
+});
+
+// 右栏底下那一行小字（stewardDrawerNote）：说什么、说的是哪一道题、什么时候收走。
+// threadId：右栏此刻是哪条线程；asking：它摆着的那道题。两样都会变，所以传取值函数。
+function createDrawerNotes({ t, threadId, asking }) {
+  let noteAsk = { id: '', stays: false };
+  // ask：这一句说的是哪一道题（「你的回答已送到」、「没成：……」）。下一道题一来它就收走，不留在新问题底下。
+  // stays：那道题走了、后面也没有别的题时还留着 —— 它说的正是那道题怎么走的。没送成的那几句跟着题走。
+  function note(text, ask = '', stays = false) {
+    writeNote('stewardDrawerNote', text); noteAsk = { id: String(ask), stays };
+  }
+  function dropStaleNote() {
+    const now = String(asking() || '');
+    if (noteAsk.id && now !== noteAsk.id && (now || !noteAsk.stays)) note('');
+  }
+  // 33 号文 §4「抽屉 failNote 对齐看板」：判据与看板那一条（steward-board.js 的 117n-M1② 版本）
+  // 逐条同 —— 稳定码先经 stewardErrorCode 查 steward.queued，取 wait.label 说「在等什么」（与看板
+  // 行、服务端一处算出的 label 逐字同源）；其余情形一律经 stewardReason 取值（先按码），绝不 String(error)
+  // 直落（结构化信封会被拍扁成 "[object Object]"）—— 对齐之前这里正是那个弱化版。
+  // apiErrorInfo 仍在：api() 抛的 Error 把整个 JSON 信封放在 message 里，先解成信封形状，
+  // 随后三处判据读到的字段与看板逐个等价。
+  // ask：没成的是对哪一道题的回答。
+  function failNote(error, ask = '') {
+    const info = (error instanceof Error) ? apiErrorInfo(error) : error;
+    const code = stewardErrorCode(info);
+    if (STEWARD_DRAWER_SESSION_ERROR_KEYS[code]) { note(t(STEWARD_DRAWER_SESSION_ERROR_KEYS[code]), ask); return; }
+    if (code === 'steward.queued' || code === 'thread.queued') {
+      const label = stewardQueuedWaitLabel(info, t);   // W2-F5：递 t，等待原因按本地化键说
+      note(label ? t('stewardShell.chat.errQueued', { wait: label }) : t('stewardShell.chat.errQueuedPlain'), ask);
+      return;
+    }
+    // 对线程说的话没有递进去（13br）：每个码有自己的一句，说清它在等什么；开不了跑的那个再带上原因。
+    if (/^(?:thread|steer)\.|^question\.value_invalid$/.test(code) && apiErrorSentence({ code }, t)) { note(stewardReason(info, t), ask); return; }
+    // 别处已经答过、或者它不再等了：这一句说的就是那张卡为什么不见了。
+    const settled = code === 'permission.not_pending' || ['stewardShell.chat.errHandled', 'stewardShell.chat.errNotWaiting'].includes(stewardActErrorKey(code.replace(/^intervention\./, '')));
+    note(t('stewardShell.drawer.failed', { error: stewardReason(info, t) }), ask, settled);
+  }
+  // 没成的那一句只写在它那道题底下。等回音的时候换了线程、或者这里已经是下一道题了，就单独说清是给哪一条的。
+  // typed：是在回答框里写的（写的话还在那条线程的框里）。
+  function answerFailed(error, ask, id, title, typed = false) {
+    const now = String(asking() || '');
+    if (id === threadId() && (!ask || !now || now === String(ask))) { failNote(error, ask); return; }
+    toast(t(typed ? 'stewardShell.drawer.typedNotDelivered' : 'stewardShell.drawer.answerNotDelivered', { title, reason: stewardReason(error, t) }), 'err');
+  }
+  return { note, dropStaleNote, failNote, answerFailed };
+}
+
 export function createStewardDrawer({
   api = async () => null,
   state = null,
@@ -525,7 +577,7 @@ export function createStewardDrawer({
   let snapshot = null;            // GET /api/missions/:id 的 snapshot（验收项与控制面）
   const press = createPressGuard();   // 按得准：换了一条的那一小会儿按了不算
   let askSignature = '', askPainted = '';
-  let noteAsk = { id: '', stays: false }, pendingForThread = null;    // GET /api/interventions 里本线程最早的一条未决
+  let pendingForThread = null;    // GET /api/interventions 里本线程最早的一条未决
   // 117g/117h 的三条迟绑定接线（与 117c 的 setPickTargetHandler 同一纪律：不让抽屉 import 那两个
   // 模块，也不动 steward-shell.js 里被静态锁逐字钉住的那一行构造调用）。
   let mountMode = 'overlay';      // 'overlay' | 'docked'（见 STEWARD_DRAWER_MOUNTS）
@@ -583,43 +635,7 @@ export function createStewardDrawer({
   }
 
   // 117n-M1：el/clear 从 steward-chips.js import（六个消费方零本地重复定义）。
-  // ask：这一句说的是哪一道题（「你的回答已送到」、「没成：……」）。下一道题一来它就收走，不留在新问题底下。
-  // stays：那道题走了、后面也没有别的题时还留着 —— 它说的正是那道题怎么走的。没送成的那几句跟着题走。
-  function note(text, ask = '', stays = false) {
-    writeNote('stewardDrawerNote', text); noteAsk = { id: String(ask), stays };
-  }
-  function dropStaleNote() {
-    const now = String(pendingForThread?.id || '');
-    if (noteAsk.id && now !== noteAsk.id && (now || !noteAsk.stays)) note('');
-  }
-  // 33 号文 §4「抽屉 failNote 对齐看板」：判据与看板那一条（steward-board.js 的 117n-M1② 版本）
-  // 逐条同 —— 稳定码先经 stewardErrorCode 查 steward.queued，取 wait.label 说「在等什么」（与看板
-  // 行、服务端一处算出的 label 逐字同源）；其余情形一律经 stewardReason 取值（先按码），绝不 String(error)
-  // 直落（结构化信封会被拍扁成 "[object Object]"）—— 对齐之前这里正是那个弱化版。
-  // apiErrorInfo 仍在：api() 抛的 Error 把整个 JSON 信封放在 message 里，先解成信封形状，
-  // 随后三处判据读到的字段与看板逐个等价。
-  // 128b(Brief §4.2 第 18 条):撤回相关的稳定码给人话 —— 修前两次撤回交错时,管家壳把原串 'rewind_superseded' 摆给用户。
-  const STEWARD_DRAWER_SESSION_ERROR_KEYS = Object.freeze({
-    'session.rewind_superseded': 'error.api.rewindSuperseded',
-    'session.rewound_during_write': 'error.api.rewoundDuringWrite',
-    'session.history_changed_during_compact': 'error.api.historyChangedDuringCompact',
-  });
-  // ask：没成的是对哪一道题的回答。
-  function failNote(error, ask = '') {
-    const info = (error instanceof Error) ? apiErrorInfo(error) : error;
-    const code = stewardErrorCode(info);
-    if (STEWARD_DRAWER_SESSION_ERROR_KEYS[code]) { note(t(STEWARD_DRAWER_SESSION_ERROR_KEYS[code]), ask); return; }
-    if (code === 'steward.queued' || code === 'thread.queued') {
-      const label = stewardQueuedWaitLabel(info, t);   // W2-F5：递 t，等待原因按本地化键说
-      note(label ? t('stewardShell.chat.errQueued', { wait: label }) : t('stewardShell.chat.errQueuedPlain'), ask);
-      return;
-    }
-    // 对线程说的话没有递进去（13br）：每个码有自己的一句，说清它在等什么；开不了跑的那个再带上原因。
-    if (/^(?:thread|steer)\.|^question\.value_invalid$/.test(code) && apiErrorSentence({ code }, t)) { note(stewardReason(info, t), ask); return; }
-    // 别处已经答过、或者它不再等了：这一句说的就是那张卡为什么不见了。
-    const settled = code === 'permission.not_pending' || ['stewardShell.chat.errHandled', 'stewardShell.chat.errNotWaiting'].includes(stewardActErrorKey(code.replace(/^intervention\./, '')));
-    note(t('stewardShell.drawer.failed', { error: stewardReason(info, t) }), ask, settled);
-  }
+  const { note, dropStaleNote, failNote, answerFailed } = createDrawerNotes({ t, threadId: () => sessionId, asking: () => pendingForThread?.id });
 
   // ── 五态：只经 mission-state.js（全仓唯一判据），人话走 i18n（LABELS 是中文单语） ──────
   // 33 号文 §4：判据本体已收进本模块导出的 stewardThreadStateOf（看板 import 同一份），这里只剩短名。
@@ -1694,13 +1710,6 @@ export function createStewardDrawer({
   // ── 直连发话（§8.13「不经管家」）：steward-thread-composer.js。话往哪儿走由服务端一处定（13br），本栏与工作台同一个入口。
   const composer = createThreadComposer({ byId, id: () => sessionId, title: () => displayTitle, note, fail: failNote, after: refreshOnce });
 
-  // 没成的那一句只写在它那道题底下。等回音的时候换了线程、或者这里已经是下一道题了，就单独说清是给哪一条的。
-  // typed：是在回答框里写的（写的话还在那条线程的框里）。
-  function answerFailed(error, ask, id, title, typed = false) {
-    const now = String(pendingForThread?.id || '');
-    if (id === sessionId && (!ask || !now || now === String(ask))) { failNote(error, ask); return; }
-    toast(t(typed ? 'stewardShell.drawer.typedNotDelivered' : 'stewardShell.drawer.answerNotDelivered', { title, reason: stewardReason(error, t) }), 'err');
-  }
   async function runQuickReply(reply) {
     const id = sessionId, name = displayTitle, failed = error => answerFailed(error, reply.interventionId, id, name), answered = () => { if (id === sessionId) note(t('stewardShell.drawer.answered'), reply.interventionId, true); };   // 等回音的时候换了线程：那一句不落到别的线程底下
     if (!reply || reply.kind === 'window') { if (reply) doc().dispatchEvent(new CustomEvent('ruyi:open-prompt', { detail: { id: reply.interventionId } })); return; }
