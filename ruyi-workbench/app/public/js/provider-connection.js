@@ -153,12 +153,18 @@ function placeEditor(p, changed) {
   return { box, problems: list => { const problem = list.find(one => one.field === 'authHeader'); name.setAttribute('aria-invalid', String(Boolean(problem))); bad.textContent = problem ? problemText(problem) : ''; bad.hidden = !problem; } };
 }
 
+// The cards are drawn whenever the settings are filled, also while nobody looks: ask for the address once a card is on the screen.
+function whenSeen(node, run) {
+  if (typeof IntersectionObserver !== 'function') { run(); return; }
+  const watch = new IntersectionObserver(seen => { if (seen.some(one => one.isIntersecting)) { watch.disconnect(); run(); } });
+  watch.observe(node);
+}
 const openRows = new Map();   // service id -> open rows; kept while the cards are drawn again
 export function forgetConnectionRows(id) { openRows.delete(id); }
 
 // The parts of one card. addressInput is the Base URL field of the card, keyInput its key field; changed() lights the save bar.
 export function connectionParts({ p, addressInput, keyInput, changed = () => {} }) {
-  const real = el('p', 'field-help prov-real'), said = el('code'), exact = el('label', 'check prov-exact'), check = el('input'), rows = el('div', 'prov-conn');
+  const real = el('p', 'field-help prov-real'), said = el('code'), general = el('p', 'field-help prov-conn-bad'), exact = el('label', 'check prov-exact'), check = el('input'), rows = el('div', 'prov-conn');
   const open = openRows.get(p.id) || new Set(); openRows.set(p.id, open);
   let asked = 0, timer = null, wrong = [];
   real.append(t('provider.connection.asks'), said); real.hidden = true; real.setAttribute('aria-live', 'polite');
@@ -199,6 +205,7 @@ export function connectionParts({ p, addressInput, keyInput, changed = () => {} 
     if (mine !== asked || !answer?.address) return null;
     said.textContent = answer.address; real.hidden = false; check.checked = answer.exact === true;
     wrong = Array.isArray(answer.problems) ? answer.problems : [];
+    general.textContent = problemsText(wrong.filter(problem => !problem.line && problem.field !== 'authHeader')); general.hidden = !general.textContent;   // the key, the address, too many rows
     for (const { id, one } of drawn) { if (wrong.some(problem => problem.field === id || id === 'place' && problem.field === 'authHeader') && !open.has(id)) { open.add(id); one.show(); } one.editor?.problems(wrong); }
     return answer;
   }
@@ -212,8 +219,9 @@ export function connectionParts({ p, addressInput, keyInput, changed = () => {} 
     p.baseUrl = answer.baseUrl; addressInput.value = answer.baseUrl; setConnection(p, answer.connection);
     open.add('query'); draw(); changed(); toast(t('provider.connection.taken'));
   }
-  draw(); ask();
-  return { real, exact, rows, ask, addressLeft, redraw: () => { check.checked = isExact(p); draw(); ask(); } };
+  draw(); general.hidden = true; keyInput.addEventListener('input', () => { if (String(p.apiKey || '').length > 400) ask(); });
+  whenSeen(rows, () => void askNow());
+  return { real, exact, rows, general, ask, addressLeft, redraw: () => { check.checked = isExact(p); draw(); ask(); } };
 }
 
 // ── A failed test ──
@@ -224,7 +232,7 @@ export function reportText(payload, sentence) {
   return [line('title', sentence), line('address', address), line('way', method + ', ' + t(providerApiStyleMeta(apiStyle).labelKey)), line('headers', headers.join(t('common.listSeparator')) || t('provider.connection.none')),
     line('reply', [status || '', reply || cause || t('provider.report.nothing')].filter(Boolean).join(' '))].join('\n');
 }
-// The next steps beside the sentence. again() tests once more, remember(place, kept) puts the found place into the card.
+// The next steps beside the sentence. again() tests once more, tryPlaces() asks with other places for the key.
 export function failureActions({ payload, sentence, p, again, tryPlaces, useExact }) {
   const out = [], button = (key, run, params) => { const node = el('button', 'btn-sm', t(key, params)); node.type = 'button'; node.onclick = () => run(node); out.push(node); return node; };
   if (payload.code === 'provider.test_not_found' && payload.canBeExact && !isExact(p)) button('provider.fix.exact', () => { useExact(); again(); }).dataset.fix = 'exact';

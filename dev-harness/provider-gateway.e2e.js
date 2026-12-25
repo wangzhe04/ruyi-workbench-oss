@@ -11,7 +11,8 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //  W7 every failure has its own code; the report for the IT names address, headers and reply and holds no secret;
 //  W8 GET /api/status, the refusals and the logs show no value; what cannot be sent is refused with its line and nothing is written;
 //  W9 3.4 -> older version -> 3.4: the service still answers. RUYI_OLD_APPS=<app folder;app folder> runs real older versions in
-//     between (with and without encrypted keys); without it the file is changed the way those versions change it.
+//     between (with and without encrypted keys); without it the file is changed the way those versions change it;
+//  W10 encrypted keys, deleting a service, and the package of credentials carry the parameters like the key.
 const cp = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), net = require('net');
 const { killOwnTree } = require('./lib/kill-own-tree');
 const { getFreePort } = require('./free-port.js');
@@ -183,6 +184,15 @@ const base = (id, extra) => ({ id, label: id, type: 'openai-compat', apiStyle: '
         }
         await start(); await answersAll('after ' + (app ? path.basename(path.resolve(app, '../..')) : 'an older version') + (sealed ? ', encrypted' : ''));
       }
+    }
+
+    // ── W10 The package of credentials (Windows): what it brings back is the whole connection ──
+    if (process.platform === 'win32') {
+      ok((await call('POST', '/api/privacy/encryption', { enabled: true })).json?.encryption === true && !SECRETS.some(value => fs.readFileSync(path.join(HOME, 'config.json'), 'utf8').includes(value)), 'W10 with encrypted keys no value stands in config.json, parameters included');
+      const password = 'a long password for the package', packed = (await call('POST', '/api/privacy/backup/export', { password })).json;
+      await save([]); ok(Object.keys(file().providerConnections || {}).length === 0, 'W10 deleted services take their rows along');
+      const preview = (await call('POST', '/api/privacy/backup/preview', { backup: packed.backup, password })).json;
+      ok((await call('POST', '/api/privacy/backup/import', { ticket: preview.ticket })).json?.ok === true, 'W10 the package is read in'); await answersAll('after export and import');
     }
   } catch (error) { t.fail('fatal: ' + (error?.stack || error)); }
   finally { await stop(); for (const one of open) one.close(); try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch { /* best effort */ } }

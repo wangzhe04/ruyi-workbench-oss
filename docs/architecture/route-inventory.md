@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 195(精确 170 / 前缀 13 / 正则 12),ROUTE_AUTH 181 条,生成于 2026-12-25T13:17:44.495Z。
+> 判定点 195(精确 170 / 前缀 13 / 正则 12),ROUTE_AUTH 181 条,生成于 2026-12-25T13:23:21.854Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -16,9 +16,9 @@
 | POST | `/api/privacy/encryption` | exact | token | 13ab-privacy-api.js · `PrivacyTextExports` | agent-workspace-changes.e2e.js, offline-upgrade-drill.e2e.js, onboard.e2e.js 等 7 件 |
 | POST | `/api/privacy/rules/test` | exact | token | 13ab-privacy-api.js · `PrivacyTextExports` | privacy-gateway.e2e.js |
 | POST | `/api/privacy/use-native` | exact | token | 13ab-privacy-api.js · `PrivacyTextExports` | privacy-gateway.e2e.js |
-| POST | `/api/privacy/backup/export` | exact | token | 13ab-privacy-api.js · `PrivacyTextExports` | privacy-gateway.e2e.js, privacy-missing-config-vault.test.js |
-| POST | `/api/privacy/backup/preview` | exact | token | 13ab-privacy-api.js · `PrivacyTextExports` | privacy-gateway.e2e.js, privacy-missing-config-vault.test.js |
-| POST | `/api/privacy/backup/import` | exact | token | 13ab-privacy-api.js · `PrivacyTextExports` | privacy-gateway.e2e.js, privacy-missing-config-vault.test.js |
+| POST | `/api/privacy/backup/export` | exact | token | 13ab-privacy-api.js · `PrivacyTextExports` | privacy-gateway.e2e.js, provider-gateway.e2e.js, privacy-missing-config-vault.test.js |
+| POST | `/api/privacy/backup/preview` | exact | token | 13ab-privacy-api.js · `PrivacyTextExports` | privacy-gateway.e2e.js, provider-gateway.e2e.js, privacy-missing-config-vault.test.js |
+| POST | `/api/privacy/backup/import` | exact | token | 13ab-privacy-api.js · `PrivacyTextExports` | privacy-gateway.e2e.js, provider-gateway.e2e.js, privacy-missing-config-vault.test.js |
 
 ## 13be-media-image-host.js(3)
 

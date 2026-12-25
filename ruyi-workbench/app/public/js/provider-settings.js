@@ -2342,7 +2342,7 @@ function providerCard(p, idx) {
   eye.onclick = () => { const show = ki.type === 'password'; ki.type = show ? 'text' : 'password'; eye.classList.toggle('on', show); };
   keyWrap.append(ki, eye); kb.append(keyWrap);
   conn = connectionParts({ p, addressInput: bi, keyInput: ki, changed: markProvidersDirty }); connections.set(p, conn);
-  b2.append(bi, conn.exact, conn.real, styleLbl, urlNote);
+  b2.append(bi, conn.exact, conn.real, conn.general, styleLbl, urlNote);
   if (keyOptional) kb.append(el('p', 'field-help muted prov-key-optional', t('provider.apiKeyOptionalHint')));
   const mb = el('div', 'field-block'); mb.append(el('label', '', t('provider.model')));
   const mi = el('select');

@@ -10,8 +10,10 @@ const { providerConnectionTestHooks: { ProviderCheck } } = require('../../ruyi-w
 const { openPage } = require('../lib/page-dom');
 const page = openPage(), { document } = page, node = id => document.getElementById(id);
 const provider = (more = {}) => ({ id: 'corp', label: 'Corp', type: 'openai-compat', apiStyle: 'chat', baseUrl: 'https://ai.corp.example/llm', apiKey: '••••4411', model: 'm1', models: [{ id: 'm1', label: 'm1' }], extraHeaders: {}, extraBaseUrls: [], ...more });
-let state, domain, t, tests, saves;
+let state, domain, t, tests, saves, underWay = 0;
 before(async () => {
+  // Every card counts as on the screen at once (the elements of lib/page-dom have no places).
+  globalThis.IntersectionObserver = class { constructor(seen) { this.seen = seen; } observe(target) { queueMicrotask(() => this.seen([{ target, isIntersecting: true }])); } disconnect() {} };
   page.fromIndex();
   ({ state } = await page.load('state.js')); state.config = { providers: [], workspaces: [] };
   const i18n = await page.load('i18n.js'); await i18n.setLocale('zh-CN'); t = i18n.t;
@@ -20,15 +22,17 @@ before(async () => {
 });
 beforeEach(() => {
   tests = []; saves = []; page.calls.length = 0;
-  page.api = async (url, { body, method }) => {
+  const answer = async (url, { body, method }) => {
     if (url === '/api/provider/address') return ProviderCheck.address(structuredClone(body.provider));
     if (url === '/api/provider/test') return tests.length ? tests.shift()(body) : { ok: true, models: [] };
     if (url.startsWith('/api/status')) return { ok: true, config: state.config, health: [] };
     if (url === '/api/config' && method === 'POST') { saves.push(body); state.config = { ...state.config, ...structuredClone(body) }; return { ok: true, config: state.config }; }
     return { ok: true };
   };
+  page.api = async (url, request) => { underWay += 1; try { return await answer(url, request); } finally { underWay -= 1; } };
 });
-const settle = () => new Promise(resolve => setTimeout(resolve, 330));
+// The page asks 250 ms after the last key. Then wait for the answers that are still under way, however long this computer takes.
+const settle = async () => { await new Promise(resolve => setTimeout(resolve, 300)); do await new Promise(resolve => setTimeout(resolve, 20)); while (underWay > 0); };
 async function open(one) {
   document.activeElement = document.body; state.config = { workspaces: [], providers: [one] }; state.status = { config: state.config, health: [] };
   Object.assign(state, { providersDraft: undefined, providersDraftSeeded: false, providersDraftDirty: false });

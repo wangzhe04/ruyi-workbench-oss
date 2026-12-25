@@ -32,6 +32,8 @@
   Anthropic Messages 的编解码纯函数住 `04i-provider-anthropic.js`(假端点 `dev-harness/lib/fake-anthropic-provider.js`)。调用点一律
   `providerWireProtocol(provider).xxx`,归一用 `normalizeProviderApiStyle`,不要再写 `apiStyle === 'responses' ? …`
   (`unit/provider-wire-protocols.test.js` 会红);流式事件语法有整套特征语料锁(`unit/provider-wire-stream.test.js`)。
+- 一家服务怎么连(照写地址、网址参数、密钥放哪、请求头合并、哪些值算密码、config.json 里怎么存)只问 `01w` `ProviderConnection`。
+  拼地址的函数收整个服务商对象,别只递 `provider.baseUrl`(`unit/provider-request-differential.test.js` 会红);带密钥的请求走 04h `providerFetch`。
 - 新增 exec 档内建工具:决定进不进不可逆账(02f `IRREVERSIBLE_NATIVE_KIND`),否则 `unit/tool-metadata-consistency.test.js` 会红。
 - 新模块默认挂在依赖环外:需要调用后加载的模块时走 `*Hooks` 延迟绑定(先例 06j / 13t)。
   强连通分量的规模有上限(`module-dependency-graph.static.e2e.js`)。
