@@ -32,8 +32,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
       prepare: async f => { workDir = f.work; },
     });
     const target = path.join(fx.work, 'notes.md');
-    await fx.evaluate(`(document.querySelector('#lensSeg [data-lens="classic"]') || { click() {} }).click(), true`);
-    await fx.waitForEval(`document.documentElement.getAttribute('data-shell-mode') === 'classic' ? 1 : null`);
+    await fx.setLens('classic');
     await fx.evaluate(`(document.getElementById('newSessionBtn') || { click() {} }).click(), true`);
     await sleep(800);
     await fx.evaluate(`(() => {

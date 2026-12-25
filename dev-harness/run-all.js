@@ -205,6 +205,8 @@ const PARALLEL_EXCLUSIVE = new Set([
 // 第46波46b: 按件超时表(默认 120s 之外的特例)。只收"实测稳定超过默认 60%"的件,
 // 每条附实测依据 —— 表不是兜底借口,能优化掉的慢件应优化而非加薪。
 const TIMEOUT_OVERRIDES = {
+  // 十几种先后各走一遍真回合,中间还重启两次服务;机器空着约 80 s,CPU 占满时实测 130–230 s。
+  'turn-drawn-once.browser.e2e.js': 420000,
   // 十段各起真 git、真命令,命令自己要睡够时间才证得了「同时跑」;单跑 60–100 s,两路并行时贴近 120 s。
   'agent-sub-workspaces.e2e.js': 300000,
   // Complete native representation is a whole-file hang guard: multiple

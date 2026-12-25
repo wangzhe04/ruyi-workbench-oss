@@ -108,6 +108,62 @@ const RESIDUE = ['TODO', '待补'];                             // editorial res
   ok(fs.existsSync(USER_PATH), '(d) linked USER-GUIDE target file exists');
   ok(fs.existsSync(ADMIN_PATH), '(d) linked ADMIN-GUIDE target file exists');
 
+  // ============ (e) 3.3: what a new installation shows in the right pane ============
+  // Simple mode is the factory setting. It hides the tabs for usage and activity (ui-modes.css), renames the workflows tab
+  // and offers two links at its top. A document that lists the seven tabs has to say so, with the names of the page.
+  const APP = path.join(WB, 'app');
+  const [zh, en] = ['zh-CN', 'en-US'].map(name => JSON.parse(fs.readFileSync(path.join(APP, 'public', 'locales', name + '.json'), 'utf8')));
+  const doc = name => readIf(path.join(name.startsWith('README') ? ROOT : MANUALS_DIR, name)) || '';
+  const paragraphs = text => text.split(/\r?\n\s*\r?\n/);
+  const css = readIf(path.join(APP, 'public', 'css', 'themes', 'ui-modes.css')) || '';
+  const hidden = tab => css.includes(':root[data-ui-mode="simple"] .tool-tabs button[data-tab="' + tab + '"]');
+  ok(hidden('usage') && hidden('audit'), '(e) Simple mode hides the usage and activity tabs');
+  for (const [name, words, mode] of [['USER-GUIDE_CN.md', zh, /精简/], ['ADMIN-GUIDE_CN.md', zh, /精简/], ['README.md', zh, /精简/],
+    ['USER-GUIDE_EN.md', en, /Simple/], ['ADMIN-GUIDE_EN.md', en, /Simple/i], ['README_EN.md', en, /Simple/i]]) {
+    const names = [words['workflow.simpleTitle'], words['usage.title'], words['audit.miniLinkLabel']];
+    ok(paragraphs(doc(name)).some(p => mode.test(p) && names.every(n => p.includes(n))), '(e) ' + name + ' says where Simple mode has usage and activity: ' + names.join(' / '));
+    ok(!/都保持\s*7\s*个页签|seven tabs in both/i.test(doc(name)), '(e) ' + name + ' does not promise seven tabs in both modes');
+  }
+
+  // ============ (f) the two interface modes carry the names of the page ============
+  const modeName = key => en[key].split(':').pop().trim().toLowerCase();
+  const modes = modeName('navigation.uiMode.simple') + ' / ' + modeName('navigation.uiMode.expert');
+  ok(doc('USER-GUIDE_EN.md').includes('interface (' + modes + ')'), '(f) USER-GUIDE_EN names the two modes of the gear menu: ' + modes);
+  for (const name of ['USER-GUIDE_EN.md', 'ADMIN-GUIDE_EN.md', 'README_EN.md']) {
+    // lower case only: "SWE-bench Pro" is a product name
+    ok(!/(?<![\w-])pro(?![\w-])|[Ss]imple (?:or|\/) Pro\b|\bPro mode\b/.test(doc(name)), '(f) ' + name + ' does not call Expert mode "pro"');
+  }
+
+  // ============ (g) the READMEs say the same thing everywhere ============
+  const row = (name, head) => doc(name).split(/\r?\n/).find(line => line.startsWith('| **' + head + '** |')) || '';
+  ok(row('README.md', '定时任务').includes('按保存的做法执行'), '(g) README.md overview names all three kinds of scheduled task');
+  ok(/run a saved Playbook/.test(row('README_EN.md', 'Scheduled tasks')), '(g) README_EN.md overview names all three kinds of scheduled task');
+  // Nothing in the settings window is hidden by mode (ui-modes.css); what Simple mode tucks away are the two tabs of (e).
+  const simpleRules = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]*data-ui-mode="simple"[^{}]*\{/g) || [];
+  ok(simpleRules.length > 0 && !simpleRules.some(rule => /settings|stab-/.test(rule)), '(g) no rule of Simple mode reaches into the settings window');
+  for (const [name, head, told] of [['README.md', '- **主题**', ['「用量」「记录」页签', '设置项两种模式一样']],
+    ['README_EN.md', '- **Theme**', ['Usage and Activity tabs', 'the settings are the same in both']]]) {
+    const line = doc(name).split(/\r?\n/).find(l => l.startsWith(head)) || '';
+    ok(told.every(words => line.includes(words)), '(g) ' + name + ' says what Simple mode tucks away: ' + told.join(' / '));
+  }
+
+  // ============ (h) the round budget of the technical documents is the one of the program ============
+  const budgets = require(path.join(APP, 'server.js')).TOOL_ITERATION_BUDGETS;
+  ok(budgets.standardHard === Number.MAX_SAFE_INTEGER && budgets.hard === Number.MAX_SAFE_INTEGER, '(h) the program has no fixed cap on tool rounds');
+  for (const name of ['ARCHITECTURE_CN.md', 'ARCHITECTURE_EN.md', 'MODEL-WORKFLOW-SPEC_CN.md', 'MODEL-WORKFLOW-SPEC_EN.md', 'manuals/ADMIN-GUIDE_CN.md', 'manuals/ADMIN-GUIDE_EN.md']) {
+    const stale = (readIf(path.join(WB, 'docs', name)) || '').split(/\r?\n/).filter(line => /硬上限|hard[- ]?(?:limit|cap)/i.test(line) && /\b(?:300|1000)\b/.test(line));
+    ok(stale.length === 0, '(h) docs/' + name + ' names no cap of 300 or 1000 rounds' + (stale.length ? ' — ' + stale.length + ' line(s)' : ''));
+  }
+
+  // ============ (i) who is asked by a connector: not in the rounds a task takes by itself ============
+  // 09 hands a connector's question to the window only with `attended: !driverAuto`, so of a task that advances
+  // automatically only the round that the user sent can ask. Each place that says when a connector may ask says this too.
+  for (const [name, start, told] of [['USER-GUIDE_CN.md', '- **什么时候会问**', /任务自动推进/], ['USER-GUIDE_EN.md', '- **When it can ask**', /advanc\w+ automatically/],
+    ['ADMIN-GUIDE_CN.md', '**MCP 协议版本', /任务自动推进/], ['ADMIN-GUIDE_EN.md', '**MCP protocol versions', /advanc\w+ automatically/]]) {
+    const said = paragraphs(doc(name)).flatMap(p => p.split(/\r?\n(?=- )/)).find(p => p.startsWith(start)) || '';
+    ok(told.test(said.replace(/\s+/g, ' ')), '(i) ' + name + ' says that a task advancing automatically cannot ask');
+  }
+
   // Verdict line (harness convention): exact "MANUALS E2E: ALL PASS".
   console.log('\nMANUALS E2E: ' + (fail ? 'FAIL (' + fail + ')' : 'ALL PASS'));
   process.exit(fail ? 1 : 0);

@@ -302,7 +302,7 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
   // toolDisabledByPolicy;配置优先用回合 ctx 里那份(主循环),MCP 子进程里没有就用盘上的。原生目标照旧由下面的 toolCall 判。
   const policyBridge = resolveBridge(bridged.route, targetName);
   if (policyBridge) {
-    const off = toolDisabledByPolicy(targetName, (ctx && ctx.config) || config, desktopOverride, policyBridge);
+    const off = toolDisabledByPolicy(targetName, await configAtCall((ctx && ctx.config) || config, options.session), sessionDesktopToolsOf(options.session), policyBridge);
     if (off) return toolDisabledResult(targetName, off);
   }
   const item = catalog.find(x => x.name === targetName);
@@ -1500,6 +1500,7 @@ async function fileDeleteUnaskedMode(ctx) {
     if (cfg && !relay && typeof cfg.permissionMode === 'string' && cfg.permissionMode) votes.push(cfg.permissionMode);
     const turnMode = fileDeleteLiveTurnMode(sessionId);
     if (turnMode) votes.push(turnMode);
+    if (cliBehindThread(activeChildren.get(sessionId))) votes.push(cliEngineMode(activeChildren.get(sessionId)));   // 没接住改严的 CLI 还按宽档走,没问过人
     if (!votes.length) votes.push(resolvePermissionMode({ session: c.session, config: (relay && cfg) || await readConfig() }));
     const live = liveSessionPermissionMode(sessionId);
     if (live) votes.push(live);
@@ -4453,11 +4454,10 @@ async function toolCall(name, args = {}, ctx = null) {
   // ctx 带 config 的调用(主循环 / 子代理 / tool_invoke_* 转发)才判;MCP 子进程与 HTTP 回环不带 config,由 offer 面把关。
   // 不带 config 的调用面(MCP 子进程 / HTTP 回环)修前直接放行 —— allowCommandTools:false 时 script_run、shell_start
   // 经这条路照样跑得起来,与设置页「关掉后模型只能读写文件、不能跑命令」不符。现在没带就读一次盘上配置,同一判据。
+  // 3.3:带了的也按此刻的设置再看一眼(configAtCall)—— 回合开头的那一份管不到用户在回合中途关掉的开关。
   {
     let policyConfig = ctx && ctx.config ? ctx.config : null;
-    if (!policyConfig && (NATIVE_COMMAND_TOOL_NAMES.has(name) || NATIVE_DESKTOP_TOOL_NAMES.has(name))) {
-      try { policyConfig = await readConfig(); } catch { policyConfig = null; }
-    }
+    if (NATIVE_COMMAND_TOOL_NAMES.has(name) || NATIVE_DESKTOP_TOOL_NAMES.has(name)) policyConfig = policyConfig ? await configAtCall(policyConfig, ctx.session) : await readConfig().catch(() => null);
     if (policyConfig) {
       // 会话级桌面覆盖:ctx 带 session 就用它;MCP 子进程(ctx 为空)里只为两个原生桌面工具按 WCW_SESSION_ID 装会话头
       // (与 invokeAdaptiveMcpTool 同一个 policySessionFor),其余工具不多一次 IO。修前这里一律 null:Claude / Kimi CLI 经如意

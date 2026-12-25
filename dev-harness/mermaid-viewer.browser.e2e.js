@@ -46,6 +46,7 @@ const path = require('path');
 const { getFreePort } = require('./free-port.js');
 const { stopRuyiTestBrowsers } = require('./lib/browser-cleanup');
 const { findBrowserExecutable } = require('./lib/browser-path');
+const { switchLens } = require('./lib/switch-lens');
 
 const ROOT = path.resolve(__dirname, '..');
 const WB = path.join(ROOT, 'ruyi-workbench');
@@ -207,14 +208,11 @@ async function waitForEval(cdp, expression, attempts = 800) {
 // openThread),不切 state.currentSession;只有工作台视角才 openSession。修前测试默认首屏是工作台视角,实测(本机 / CI)首屏是
 // 管家视角时 A9 切不过去,一直停在开机自动打开的「八张图」那条线程上 —— B2 数到 8 组工具条、B13a「打开」的是本就打开着的
 // 线程(不算换会话,不会贴底),B13b 跟着红。所以先像 one-workbench-frame 的 setLens 那样切到工作台视角,再点。
-async function ensureClassicLens(cdp) {
-  const isClassic = `(() => document.documentElement.getAttribute('data-shell-mode') === 'classic' && !document.documentElement.dataset.vt ? 1 : null)()`;
-  if (await cdp.evaluate(isClassic).catch(() => null)) return 1;
-  await cdp.evaluate(`(document.querySelector('#lensSeg [data-lens="classic"]') || { click() {} }).click(), true`).catch(() => {});
-  return waitForEval(cdp, isClassic);
+function ensureClassicLens(cdp) {
+  return switchLens({ evaluate: expression => cdp.evaluate(expression), waitForEval: expression => waitForEval(cdp, expression) }, 'classic');
 }
 async function openThread(cdp, sessionId) {
-  if (!(await ensureClassicLens(cdp))) return null;
+  await ensureClassicLens(cdp);
   const ROW = `#railList .steward-board-thread[data-session-id="${sessionId}"]`;
   const rowExpr = `(() => document.querySelector('${ROW}') ? 1 : null)()`;
   if (!(await waitForEval(cdp, rowExpr))) return null;
@@ -347,8 +345,7 @@ try {
     `B2 工具条 = 源码 / 复制 / 放大 / 导出 SVG / 导出 PNG（实得 ${rendered && rendered.buttons.join('|')}）`);
 
   /* ═════════ B3 灯箱：开出、同一份 SVG、适应窗口落位 ═════════ */
-  await cdp.evaluate(`document.querySelector('#lensSeg [data-lens="classic"]').click(), true`);
-  ok(Boolean(await waitForEval(cdp, `(() => document.documentElement.dataset.shellMode === 'classic' && !document.documentElement.dataset.vt ? 1 : null)()`)), 'B3a 工作台视角可见后检查键盘焦点');
+  ok(Boolean(await ensureClassicLens(cdp)), 'B3a 工作台视角可见后检查键盘焦点');
   await cdp.evaluate(`(() => {
     const btn = Array.from(document.querySelectorAll('#messages .mermaid-tools .mermaid-btn')).find(b => b.textContent === '放大');
     if (btn) btn.click();

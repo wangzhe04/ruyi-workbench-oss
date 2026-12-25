@@ -287,6 +287,10 @@ _BLOCK = {"p", "div", "section", "article", "main", "header", "aside", "table", 
           "address", "dd", "dt"}
 
 
+# 贴着写、看上去却是分开的字: 上标、下标、划掉的旧价。标记写在两个数字之间;划掉的只隔一个空格。
+_SHIFTS = {"sup": "^", "sub": "_", "del": " ", "s": " ", "strike": " "}
+
+
 class _TextExtractor(HTMLParser):
     """Visible-text extraction with light structure: headings as '#', list items as '- ', links as
     '[text](url)', table cells separated by ' | '. Script/style/nav/footer chrome dropped."""
@@ -304,6 +308,8 @@ class _TextExtractor(HTMLParser):
         self._pre = 0
         self.out: list[str] = []
         self._link: tuple[str, int] | None = None
+        self._shifts: list[str] = []      # 还没关的 <sup> <del> …
+        self._last_shift = ""             # 上一段字写在哪一种里
 
     def _nl(self, n: int = 1):
         """Ensure the output ends with at least n newlines (no stacking of adjacent block breaks)."""
@@ -339,6 +345,8 @@ class _TextExtractor(HTMLParser):
             self.out.append("- ")
         elif tag == "br":
             self._nl()
+        elif tag in _SHIFTS:
+            self._shifts.append(tag)
         elif tag in ("td", "th"):
             self.out.append(" | ")
         elif tag in _BLOCK:
@@ -384,6 +392,9 @@ class _TextExtractor(HTMLParser):
             text = re.sub(r"\s+", " ", "".join(self.out[start:])).strip()
             del self.out[start:]
             self.out.append("[%s](%s)" % (text, href) if text else "")
+        elif tag in _SHIFTS:
+            if tag in self._shifts:
+                del self._shifts[len(self._shifts) - 1 - self._shifts[::-1].index(tag):]
         elif tag in _BLOCK:
             self._nl(2 if tag in ("p", "blockquote", "table", "ul", "ol", "pre") else 1)
             if tag == "pre" and self._pre:
@@ -399,10 +410,15 @@ class _TextExtractor(HTMLParser):
             return
         if self.skip_depth:
             return
-        if self._pre:
-            self.out.append(data)
-        else:
-            self.out.append(re.sub(r"\s+", " ", data))
+        if not self._pre:
+            data = re.sub(r"\s+", " ", data)
+        shift = _SHIFTS[self._shifts[-1]] if self._shifts else ""
+        before = "" if self._link and self._link[1] == len(self.out) else "".join(self.out[-3:])[-1:]
+        # 数字后面紧跟着换了写法的数字: 10<sup>6</sup> 是 10^6 不是 106。规则同 office_text.plain_paragraph。
+        if before.isdigit() and shift != self._last_shift and re.match(r"[-+\u2212]?\d|[-+\u2212]$" if shift.strip() else r"[-+\u2212]?\d", data):
+            data = (shift or " ") + data
+        self._last_shift = shift
+        self.out.append(data)
 
     def text(self) -> str:
         t = "".join(self.out)

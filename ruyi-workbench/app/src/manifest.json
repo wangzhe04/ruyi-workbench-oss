@@ -179,6 +179,10 @@
       "note": "会话存储 v2(head+NDJSON 正文)/索引/load-save/checkpoint journal/日志"
     },
     {
+      "file": "03a-attachment-text.js",
+      "note": "Words of an attached file in its record: the beginning, cut at a line, and how long the whole is"
+    },
+    {
       "file": "03-bridge-guard.js",
       "note": "桥接写族覆盖审计/工作区护栏"
     },
@@ -365,6 +369,10 @@
     {
       "file": "04kc-media-modules.js",
       "note": "Media: transcripts, registered project files and generated media as HyperLink modules, sound activity and subtitles"
+    },
+    {
+      "file": "05a-cli-live-rights.js",
+      "note": "3.3:回合中途改了权限档或关了命令/桌面开关时告诉正在跑的 Claude Code / Kimi Code 进程(followCliRights/followClaudeRights);该用什么、事件总线、日志都由调用方传进来;零出边,不进任何环"
     },
     {
       "file": "05-claude-engine.js",

@@ -1449,7 +1449,7 @@ export function createStewardSettingsDomain({
     if (shellBtn) shellBtn.onclick = () => switchToStewardShell();
     for (const id of ['cfgStewardStopBtn', 'stewardStopBtn']) {
       const node = byId(id);
-      if (node) node.onclick = () => toggleStopped();
+      if (node) { node.onclick = () => toggleStopped(); node.disabled = false; }   // index.html has it disabled until it can be pressed
     }
     const shield = byId('stewardShieldBtn');
     if (shield) shield.onclick = () => toggleShield();

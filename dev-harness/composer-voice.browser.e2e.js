@@ -33,6 +33,7 @@ const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的�
 const cp = require('child_process'), http = require('http'), path = require('path'), fs = require('fs'), os = require('os');
 const { getFreePort } = require('./free-port.js');
 const { findBrowserExecutable } = require('./lib/browser-path');
+const { switchLens } = require('./lib/switch-lens');
 const { stopRuyiTestBrowsers } = require('./lib/browser-cleanup');
 
 const WB = path.resolve(__dirname, '..', 'ruyi-workbench');
@@ -366,11 +367,10 @@ try {
     `A4 显示判据的三件环境事实都成立（实得 ${JSON.stringify(env)}；audio/wav 录不了是 §1.5 的先验，这里只打印）`);
   ok(Boolean(await waitForEval(cdp, MICS_READY, 400)), 'A5 ASR 已配置 → 两个输入框里的麦克风节点都建了');
 
-  const setLens = async lens => {
-    await cdp.evaluate(`(document.querySelector('#lensSeg [data-lens="${lens}"]') || { click() {} }).click(), true`);
-    return waitForEval(cdp, `(() => document.documentElement.getAttribute('data-shell-mode') === '${lens}'
-      && !document.documentElement.dataset.vt ? 1 : null)()`);
-  };
+  const setLens = lens => switchLens({
+    evaluate: expression => cdp.evaluate(expression),
+    waitForEval: expression => waitForEval(cdp, expression),
+  }, lens);
   // 真鼠标点元素中心。先等「中心点命中的就是它」再按 —— 切视角的 View Transition 动画期间整页的命中测试
   // 落在过渡层上（实测：切完视角立刻点，mousedown 只把焦点摘到 body、click 不发生）。
   const clickCenter = async selector => {

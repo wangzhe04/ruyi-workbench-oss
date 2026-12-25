@@ -12,6 +12,7 @@ import { withReadAloud } from './read-aloud.js';
 import { toolCardName } from './chat-render-primitives.js';
 import { splitTurnFailure, turnErrorView } from './turn-error.js';
 import { givenTo, questionText } from './direct-question.js';
+import { planEndedWithTurn } from './turn-narrative.js';
 
 export function createChatStaticRenderer(deps = {}) {
   const {
@@ -123,9 +124,10 @@ export function createChatStaticRenderer(deps = {}) {
       card.classList.toggle('kimi-plan-snapshot-removed', segment.status === 'removed');
     }
     const head = el('div', 'plan-card-head');
+    const ended = !kimiSnapshot && segment.status === 'rejected' && planEndedWithTurn(segment.note);   // 没有人驳回过它
     const status = kimiSnapshot
       ? (segment.status === 'removed' ? 'removed' : 'snapshot')
-      : segment.status;
+      : ended ? 'cancelled' : segment.status;
     head.append(
       el('span', '', kimiSnapshot ? t('plan.kimiSnapshot.heading') : t('chat.planSegment')),
       narrativeStatePill(status),
@@ -141,7 +143,7 @@ export function createChatStaticRenderer(deps = {}) {
     card.append(body);
     if (kimiSnapshot && segment.path) {
       card.append(el('div', 'narrative-state-note kimi-plan-snapshot-path', t('plan.kimiSnapshot.path', { path: String(segment.path).slice(0, 2000) })));
-    } else if (segment.note) card.append(el('div', 'narrative-state-note', segment.note));
+    } else if (segment.note) card.append(el('div', 'narrative-state-note', ended ? t('plan.result.expired') : segment.note));
     return card;
   }
   function narrativeQuestionCard(segment) {

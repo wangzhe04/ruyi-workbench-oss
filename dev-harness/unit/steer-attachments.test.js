@@ -26,7 +26,7 @@ function backend(t, kind = 'openai') {
   });
   const bridge = read('03-bridge-guard.js');
   vm.runInContext(read('04-visual-pipeline.js') + '\n' + functionBlock(bridge, 'pathWithinRoot') + '\n' +
-    ['attachmentHead', 'attachmentWords', 'buildAttachmentPrompt'].map(name => functionBlock(bridge, name)).join('\n') + '\n' + functionBlock(read('04-permission-runtime.js'), 'sanitizeFsSegmentName') + '\n' +
+    ['attachmentHead', 'attachmentWords'].map(name => functionBlock(read('03a-attachment-text.js'), name)).join('\n') + '\n' + functionBlock(bridge, 'buildAttachmentPrompt') + '\n' + functionBlock(read('04-permission-runtime.js'), 'sanitizeFsSegmentName') + '\n' +
     functionBlock(read('07-autonomy.js'), 'steerQueueFull') + '\n' + functionBlock(read('01-config.js'), 'buildUserEnvelope') + '\n' + steering + '\n' +
     functionBlock(read('07-autonomy.js'), 'drainSteerQueue') + '\n' + functionBlock(read('02c-turn-segments.js'), 'createTurnSegmentBuilder'), c);
   reg.onEvent = event => events.push(event);

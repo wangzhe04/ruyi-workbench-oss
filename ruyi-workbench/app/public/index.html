@@ -90,6 +90,8 @@
         } catch (e) { document.documentElement.setAttribute('data-shell-mode', 'steward'); }
       })();
     </script>
+    <!-- Notes clicks and words until the page listens. No module on purpose: it has to be there before all of them. -->
+    <script src="/js/early.js"></script>
   </head>
   <body>
     <!-- 第121波 K4（34 号文 §2.2／§2.3／§7.1）：一台两视的【应用外框】。两个视角是同一台工作台上的
@@ -142,7 +144,7 @@
             <button type="button" id="stewardShieldBtn" class="steward-shield" aria-haspopup="true" aria-expanded="false"></button>
             <div id="stewardShieldMenu" class="steward-shield-menu" role="menu" hidden></div>
           </div>
-          <button type="button" id="stewardStopBtn" class="steward-stop-btn"></button>
+          <button type="button" id="stewardStopBtn" class="steward-stop-btn" disabled></button>
           <!-- ≤1240 右栏收成抽屉时的开合钮（§7.3）。宽屏由容器查询隐藏。 -->
           <button type="button" id="appSideToggleBtn" class="icon-btn app-side-toggle" data-icon="panelRight" data-icon-size="17"
                   title="右栏" aria-label="右栏" aria-expanded="false"
@@ -445,11 +447,12 @@
                塞在一行 50px 的胶囊里，要么把输入框挤没、要么把胶囊撑成一个圆角很大的方盒。
                id 一个字没动，chat-stream-runtime.js／interaction-prompts.js 仍按 id 找它。 -->
           <span id="composerHint" class="composer-hint"></span>
+          <p id="threadConsent" class="composer-hint" hidden></p>
           <div class="composer-box">
             <textarea id="promptInput" rows="1" placeholder="说你想做什么" data-i18n-attr="placeholder:chat.placeholder" data-testid="promptInput"></textarea>
             <div class="composer-actions">
               <button id="composerMoreBtn" class="file-label btn-ic" title="更多" aria-label="更多操作" aria-haspopup="menu" data-i18n-attr="title:common.more;aria-label:common.more" data-icon="plus" data-testid="composerMoreBtn"></button>
-              <button id="agentTeamBtn" class="file-label agent-team-btn" type="button" aria-pressed="false" title="Agent 团队" aria-label="Agent 团队" data-i18n-attr="aria-label:composer.agentTeam.label;title:composer.agentTeam.label" data-testid="agentTeamBtn"></button>
+              <button id="agentTeamBtn" class="file-label agent-team-btn" type="button" disabled aria-pressed="false" title="Agent 团队" aria-label="Agent 团队" data-i18n-attr="aria-label:composer.agentTeam.label;title:composer.agentTeam.label" data-testid="agentTeamBtn"></button>
               <button id="skillBtn" class="file-label btn-ic" title="技能库：启用技能 / 命令 / 一键任务 (/)" aria-label="技能库" data-i18n-attr="title:skills.button.title;aria-label:skills.title"></button>
               <label class="file-label composer-file btn-ic" title="添加文件" data-i18n-attr="title:composer.attachFile" data-icon="paperclip">
                 <input id="fileInput" type="file" multiple />
@@ -827,6 +830,8 @@
             <div id="stewardDrawerAskAnswer" class="steward-drawer-ask-answer">
               <label class="steward-drawer-foot-label" for="stewardDrawerAskInput"
                      data-i18n="stewardShell.drawer.askAnswerLabel">你的回答</label>
+              <!-- 框里的字是写给上一道题的：写明是哪一道，由人决定还用不用（js/steward-ask-words.js）。 -->
+              <p id="stewardDrawerAskOld" class="steward-drawer-note" role="status" hidden></p>
               <textarea id="stewardDrawerAskInput" class="steward-drawer-input" rows="2"
                         placeholder="直接把答案写在这里…"
                         data-i18n-attr="placeholder:stewardShell.drawer.askPlaceholder"></textarea>
@@ -969,6 +974,7 @@
             <button type="button" id="stewardDrawerHandBackBtn" class="steward-drawer-btn"
                     data-icon="handBack" data-icon-size="13"><span data-i18n="stewardShell.drawer.handBack">交回管家</span></button>
           </div>
+          <p id="stewardDrawerConsent" class="steward-drawer-note" hidden></p>
           <p id="stewardDrawerNote" class="steward-drawer-note" role="status" aria-live="polite"></p>
         </div>
       </aside>
