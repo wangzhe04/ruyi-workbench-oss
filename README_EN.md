@@ -133,6 +133,8 @@ One workbench, two views, switched with a segmented button in the top bar; the t
 | Composer | Agent-team toggle, skills, attachments, voice; while a turn runs you can steer it or stop it |
 | Right pane, seven tabs | Files (workspace tree, safe preview on click) · Artifacts · Changes (reversible file changes) · Memory · Workflows · Usage · Activity (the audit timeline) |
 
+Turns of the steward, of a schedule or of another window are shown word by word when you open the thread, like your own; you can stop them or add to them (3.3).
+
 ---
 
 ## Let the AI act — and still take it back
