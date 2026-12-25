@@ -77,3 +77,11 @@ test('the matrix says "not checked" when nobody was asked whether there is a net
   await nav.fetchCapabilities(true); nav.openCapPopover(); await page.wait(10);
   assert.match(page.document.querySelector('.cap-pop').textContent, /NetworkNot checked/);
 });
+
+const guide = name => fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/docs/manuals', name), 'utf8').replace(/\*\*/g, '').replace(/\s+/g, ' ');
+test('the guides name the two groups of the thread search as the page does, and what the dots of a narrow window mean', () => {
+  for (const [words, name, dots] of [[zh, 'USER-GUIDE_CN.md', /实心点.*空心点/], [en, 'USER-GUIDE_EN.md', /full dots.*hollow dots/]]) {
+    for (const key of ['session.searchWords', 'session.searchRelated']) assert.ok(guide(name).includes(words[key]), name + ': ' + words[key]);
+    assert.match(guide(name), dots); assert.match(words['palette.searchShown'], dots);
+  }
+});

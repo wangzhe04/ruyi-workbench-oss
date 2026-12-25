@@ -190,7 +190,10 @@ top bar and the left rail are shared by both views, while the middle and the rig
 
 ### Left rail: the thread list (shared)
 
-- The number beside the title "Tasks" is the thread count; "Search threads" searches titles and bodies.
+- The number beside the title "Tasks" is the thread count; "Search threads" searches titles and bodies. The results
+  come in two groups: "Contains these words" lists only threads that really contain them; "May be related" is found by
+  meaning, is only a guess, may not contain the answer, and can be empty. In a very narrow window the rail shows dots
+  only and you search from `Ctrl+K`: full dots belong to the first group, hollow dots to the second.
 - **New thread** opens a thread (in the steward view the button reads **Start a task** and asks the steward to
   start it).
 - Threads are grouped by state: **Waiting on you** (a pending permission, question, plan or proposal),
