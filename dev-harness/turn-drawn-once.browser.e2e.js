@@ -111,7 +111,8 @@ const HOLDS = `(() => {
     await mode(a, 'plan'); await bench(a); await type(at.bench, '列个计划'); await send(at.bench); ok(Boolean(await until(planWaits)), 'D1a 计划在等批准');
     fs.writeFileSync(slowEnd, ''); await hold('read'); await ev('(window.__asked = 0, true)'); await send(at.bench); await idle(); await watch();
     const askedAgain = await until('window.__asked || null'); await sleep(300);   // 停下以后去问过了:服务端还在收尾
-    let now = await shown(); ok(askedAgain && once(now) && now.expired[0] && !now.has, `D1b 还没收完尾:一张,写着失效(got ${q([askedAgain, now])})`);
+    const saved = (await read(a.id)).session.messages.at(-1).role;   // 看盘上的:机器忙时,页面手上的线程可能还没有这一句,最后一条是上一回合的回答
+    let now = await shown(); ok(askedAgain && once(now) && now.expired[0] && saved === 'user', `D1b 还没收完尾:一张,写着失效(got ${q([askedAgain, now, saved])})`);
     ok(await ev(`document.getElementById('sendBtn').textContent`).then(text => text.includes(zh['chat.send'].replace(/[^\u4e00-\u9fff]/g, ''))), 'D1c 按钮停在「发送」,没有又变回「停止」');
     await repaint(); now = await shown(); ok(once(now) && now.expired[0], `D1d 这时候整份重画(换语言、改名)也还在(got ${q(now)})`);
     fs.rmSync(slowEnd); await channel(a.id, 'turn'); await go('read'); await until(storedLast); await sleep(300); now = await shown();
@@ -151,7 +152,7 @@ const HOLDS = `(() => {
         const drawnStored = `window.state.currentSession.turnSeq === ${(await read(b.id)).session.turnSeq} && ${storedLast} || null`;   // 就是这一回合的那份
         if (told) await until(drawnStored, 1500);
         const answers = await answersOf(b);
-        await watch(); await go('read'); await sleep(700); await idle(); now = await shown();
+        await watch(); await go('read'); await until(`window.__most >= ${answers} || null`); await sleep(700); await idle(); now = await shown();
         ok(caught && once(now) && (await seen()).most === answers, `${step} ${name}${told ? '(页面已经知道它完了)' : ''}:一份(got ${q([now, await seen(), answers])})`);
         if (!told) await go('live');
         await until(drawnStored, 1500); await sleep(300); now = await shown();
