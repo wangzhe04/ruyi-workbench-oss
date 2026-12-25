@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 170,
-    "providedSymbols": 5786,
-    "requiredSymbols": 5486,
+    "providedSymbols": 5791,
+    "requiredSymbols": 5488,
     "edges": 1143,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -8109,6 +8109,7 @@
         "agentAutoCompactBackingOff",
         "agentAutoCompactFailures",
         "agentAutoCompactTrigger",
+        "answerKimiPermission",
         "appendKimiAcpTerminalOutput",
         "applyKimiStatusToSession",
         "awaitKimiAcpWithSignal",
@@ -8865,6 +8866,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "accPolicyHiddenToolNames",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "blockedSinceAsked",
           "kinds": [
             "call"
           ]
@@ -12293,6 +12301,7 @@
         "agentRunWriteChains",
         "agentWorktreePathOwned",
         "applyAgentWorktree",
+        "blockedSinceAsked",
         "bridgedCallTierFloor",
         "bridgedShadowNative",
         "bridgedToolAliases",
@@ -38332,9 +38341,12 @@
       "provides": [
         "cliAgentLaunchService",
         "cliAgentResultService",
+        "cliAllowTooLate",
         "cliMissionService",
         "cliPermissionService",
         "cliQuestionService",
+        "cliSwitchedOff",
+        "cliThreadMode",
         "cliTodoService"
       ],
       "requires": [
@@ -38728,6 +38740,13 @@
           "symbol": "AGENT_RUN_TERMINAL",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "blockedSinceAsked",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -48619,6 +48638,7 @@
       "symbols": [
         "DESKTOP_MCP_SERVER_ID",
         "accPolicyHiddenToolNames",
+        "blockedSinceAsked",
         "requestNativePermission",
         "toolDisabledByPolicy",
         "toolDisabledResult"
@@ -53538,6 +53558,7 @@
         "CLAUDE_COMMAND_TOOLS",
         "DESKTOP_MCP_SERVER_ID",
         "activeAgentRuns",
+        "blockedSinceAsked",
         "getAgentRoleLibrary",
         "nativeToolGate",
         "nativeToolTier",

@@ -113,9 +113,10 @@ function endThreadConsent(sessionId = '') {
 }
 let consentSettingsMode = '';
 LiveRightsHooks.settingsWritten = payload => {
-  const mode = permissionModeFrom(payload), before = consentSettingsMode || mode;
+  // 和两处比:上一次写下的,和写之前手上那一份(打开程序后的第一次改动只有它;手改过 config.json 的两份会不一样)。
+  const mode = permissionModeFrom(payload), before = [consentSettingsMode, permissionModeFrom(payload.permissionModeBefore)];
   consentSettingsMode = mode;
-  if (mode && permissionModeStricter(mode, before)) endThreadConsent();
+  if (mode && before.some(was => was && permissionModeStricter(mode, was))) endThreadConsent();
 };
 
 // 「帮我盯着 / 别盯了」(stewardWatch)的此刻值。线程停下来等人时回合还活着,会话头要等收尾才落盘 —— 而用户多半正是在

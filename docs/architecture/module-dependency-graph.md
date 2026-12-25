@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 170 | 5786 | 5486 | 1143 | 74 | 0 | 1 |
+| 170 | 5791 | 5488 | 1143 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -95,7 +95,7 @@
 | 77 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
 | 78 | `05a-cli-live-rights.js` | engine | 4 | 0 | 0 |
 | 79 | `05-claude-engine.js` | engine | 90 | 161 | 28 |
-| 80 | `05b-kimi-bridge.js` | engine | 139 | 98 | 21 |
+| 80 | `05b-kimi-bridge.js` | engine | 140 | 99 | 21 |
 | 81 | `05c-kimi-search-policy.js` | engine | 43 | 14 | 2 |
 | 82 | `05d-kimi-prompt-parts.js` | engine | 15 | 4 | 2 |
 | 83 | `06-provider-engine.js` | engine | 183 | 89 | 20 |
@@ -118,7 +118,7 @@
 | 100 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
 | 101 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 102 | `06z-turn-notes.js` | engine | 15 | 0 | 0 |
-| 103 | `07-autonomy.js` | orchestration | 181 | 165 | 28 |
+| 103 | `07-autonomy.js` | orchestration | 182 | 165 | 28 |
 | 104 | `08-agent-runs.js` | orchestration | 173 | 195 | 31 |
 | 105 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 106 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
@@ -164,7 +164,7 @@
 | 146 | `13u-migration-center.js` | transport | 77 | 51 | 10 |
 | 147 | `13ab-privacy-api.js` | unclassified | 4 | 39 | 16 |
 | 148 | `13ac-mcp-consumer.js` | unclassified | 2 | 41 | 13 |
-| 149 | `13ae-cli-business-services.js` | unclassified | 6 | 77 | 14 |
+| 149 | `13ae-cli-business-services.js` | unclassified | 9 | 78 | 14 |
 | 150 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
 | 151 | `13ag-work-data-maintenance.js` | unclassified | 22 | 92 | 26 |
 | 152 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
@@ -452,7 +452,7 @@
 | `05b-kimi-bridge.js` | `05d-kimi-prompt-parts.js` | forward | `buildKimiAcpPromptParts` |
 | `05b-kimi-bridge.js` | `06-provider-engine.js` | forward | `kimiCommandRefusedText`, `softwareEngineeringTaskProfile` |
 | `05b-kimi-bridge.js` | `06c-agent-loop-hooks.js` | forward | `AgentLoopHooks` |
-| `05b-kimi-bridge.js` | `07-autonomy.js` | forward | `DESKTOP_MCP_SERVER_ID`, `accPolicyHiddenToolNames`, `requestNativePermission`, `toolDisabledByPolicy`, `toolDisabledResult` |
+| `05b-kimi-bridge.js` | `07-autonomy.js` | forward | `DESKTOP_MCP_SERVER_ID`, `accPolicyHiddenToolNames`, `blockedSinceAsked`, `requestNativePermission`, `toolDisabledByPolicy`, `toolDisabledResult` |
 | `05b-kimi-bridge.js` | `10-context-governance.js` | forward | `agentConversationContextMeta`, `lastSessionContextTokens`, `runAgentExternalCompact`, `upsertCompactMarker` |
 | `05b-kimi-bridge.js` | `12-tool-dispatch.js` | forward | `toolCall` |
 | `05b-kimi-bridge.js` | `13-http-router.js` | forward | `discoverKimiModels` |
@@ -842,7 +842,7 @@
 | `13ae-cli-business-services.js` | `04-permission-runtime.js` | backward | `activeChildren`, `driverAutoSessions`, `logEvent`, `pendingPermissions`, `permissionWaitMs`, `requestUserQuestion`, `runAutomaticInterventionDecision` |
 | `13ae-cli-business-services.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `resolveProvider` |
 | `13ae-cli-business-services.js` | `06f-autonomy-grants.js` | backward | `CLI_TOOL_TIER`, `consumeGrant` |
-| `13ae-cli-business-services.js` | `07-autonomy.js` | backward | `AGENT_RUN_TERMINAL`, `CLAUDE_COMMAND_TOOLS`, `DESKTOP_MCP_SERVER_ID`, `activeAgentRuns`, `getAgentRoleLibrary`, `nativeToolGate`, `nativeToolTier`, `permissionCardFacts`, `toolDisabledByPolicy`, `toolDisabledResult` |
+| `13ae-cli-business-services.js` | `07-autonomy.js` | backward | `AGENT_RUN_TERMINAL`, `CLAUDE_COMMAND_TOOLS`, `DESKTOP_MCP_SERVER_ID`, `activeAgentRuns`, `blockedSinceAsked`, `getAgentRoleLibrary`, `nativeToolGate`, `nativeToolTier`, `permissionCardFacts`, `toolDisabledByPolicy`, `toolDisabledResult` |
 | `13ae-cli-business-services.js` | `08-agent-runs.js` | backward | `agentRunResultSlice`, `buildAgentRunEnvelope`, `confirmNodeProviders`, `findChatProvider`, `orchestrateModeProblem`, `planNodeProviders`, `resolveOrchestrateNodes`, `saveAgentRun` |
 | `13ae-cli-business-services.js` | `09-workflow.js` | backward | `deliverAgentRunEnvelope`, `resolveWaitAgentsMs`, `runAgentWorkflow`, `settleWaitEnvelopes`, `waitForAgentRunResults` |
 | `13af-internal-mcp-relay.js` | `00-boot.js` | backward | `InternalMcpHooks`, `MAX_BODY_BYTES`, `ThreadWorkspace`, `VERSION`, `crypto`, `dataRoot`, `json`, `path`, `paths` |
