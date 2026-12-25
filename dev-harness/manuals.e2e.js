@@ -147,6 +147,14 @@ const RESIDUE = ['TODO', '待补'];                             // editorial res
     ok(told.every(words => line.includes(words)), '(g) ' + name + ' says what Simple mode tucks away: ' + told.join(' / '));
   }
 
+  // ============ (h) the round budget of the technical documents is the one of the program ============
+  const budgets = require(path.join(APP, 'server.js')).TOOL_ITERATION_BUDGETS;
+  ok(budgets.standardHard === Number.MAX_SAFE_INTEGER && budgets.hard === Number.MAX_SAFE_INTEGER, '(h) the program has no fixed cap on tool rounds');
+  for (const name of ['ARCHITECTURE_CN.md', 'ARCHITECTURE_EN.md', 'MODEL-WORKFLOW-SPEC_CN.md', 'MODEL-WORKFLOW-SPEC_EN.md', 'manuals/ADMIN-GUIDE_CN.md', 'manuals/ADMIN-GUIDE_EN.md']) {
+    const stale = (readIf(path.join(WB, 'docs', name)) || '').split(/\r?\n/).filter(line => /硬上限|hard[- ]?(?:limit|cap)/i.test(line) && /\b(?:300|1000)\b/.test(line));
+    ok(stale.length === 0, '(h) docs/' + name + ' names no cap of 300 or 1000 rounds' + (stale.length ? ' — ' + stale.length + ' line(s)' : ''));
+  }
+
   // Verdict line (harness convention): exact "MANUALS E2E: ALL PASS".
   console.log('\nMANUALS E2E: ' + (fail ? 'FAIL (' + fail + ')' : 'ALL PASS'));
   process.exit(fail ? 1 : 0);
