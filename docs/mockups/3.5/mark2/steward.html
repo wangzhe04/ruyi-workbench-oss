@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>三位管家 · 动起来看</title>
+<style>
+:root{--bg:#f3f5fb;--card:#fff;--ink:#1a2233;--dim:#5b667d;--line:#dfe3ee;--acc:#2050c8;--soft:#e8edfa}
+[data-theme=dark]{--bg:#1b1e26;--card:#14171f;--ink:#e8ecf5;--dim:#9aa5bc;--line:#2c3242;--acc:#6b8ff2;--soft:#262d42}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 "Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+main{max-width:1240px;margin:0 auto;padding:28px 24px 48px}h1{font-size:22px;margin:0}header p{margin:4px 0 0;color:var(--dim)}
+.ctl{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:16px 0}
+button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 14px;cursor:pointer}button:hover{border-color:var(--acc)}button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}[data-theme=dark] button[aria-pressed=true]{color:#10131b}
+.sp{flex:1}label{display:flex;gap:6px;align-items:center;color:var(--dim)}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}@media(max-width:860px){.three{grid-template-columns:1fr}.ctl{position:static}}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.top{display:flex;gap:12px;align-items:center}.top b{font-size:16px;display:block;line-height:1.4}.top span{color:var(--dim);font-size:12px}
+.big{display:grid;place-items:center;padding:18px 0 6px}.st{text-align:center;color:var(--dim)}
+.sz{display:flex;gap:22px;align-items:flex-end;justify-content:center;padding:14px 0;border-bottom:1px solid var(--line)}
+.say{display:flex;gap:12px;align-items:center;min-height:84px;border-bottom:1px solid var(--line)}.say p{margin:0}
+.li{display:flex;gap:12px;align-items:center;height:40px}.li span:nth-child(2){flex:1}.li span:last-child{color:var(--dim);font-size:12px}
+svg{display:block;flex:none;overflow:visible}.note{color:var(--dim);margin:18px 0 0}
+</style></head><body><main>
+<header><h1>三位管家，动起来看</h1><p>点一个状态，三位一起变。每个状态都有自己的姿势，不只靠颜色。</p></header>
+<div class="ctl" id="ctl"></div>
+<div class="three" id="three"></div>
+<p class="note">金色只在「等你」出现，红色只在「出错了」出现，休息时变灰、几乎不动。「做好了」停一会儿就回到「就绪」。</p>
+</main><script>
+/* Own geometry kit (no libraries). Lines are defined by heading and turning along their length, so rolls open and close naturally.
+   Outlines: cubic pieces that share tangents at every node; handle length is exact for circular arcs. */
+(function(G){
+const R=Math.PI/180;
+const lerp=(a,b,t)=>a+(b-a)*t;
+function mix(a,b,t){ if(typeof a==='number')return lerp(a,b,t); if(Array.isArray(a))return a.map((v,i)=>mix(v,b[i],t)); const o={}; for(const k in a)o[k]=k in b?mix(a[k],b[k],t):a[k]; return o; }
+// centre line. segs: [length, turn in degrees] ; sig: smoothing length of the curvature
+function line(x,y,h,segs,sig=5,n=150){
+  const T=segs.reduce((s,a)=>s+a[0],0),ds=T/n,k=[];let i=0,e=segs[0][0];
+  for(let j=0;j<=n;j++){const s=(j+.0)*ds;while(s>e+1e-9&&i<segs.length-1){i++;e+=segs[i][0];}k.push(segs[i][0]>1e-6?segs[i][1]*R/segs[i][0]:0);}
+  const r=Math.max(1,Math.round(sig/ds));let q=k;
+  for(let p=0;p<3;p++){const o=new Array(n+1);let s=0;const at=j=>q[j<0?0:j>n?n:j];for(let j=-r;j<=r;j++)s+=at(j);for(let j=0;j<=n;j++){o[j]=s/(2*r+1);s+=at(j+r+1)-at(j-r);}q=o;}
+  const P=[[x,y]],H=[h*R];
+  for(let j=0;j<n;j++){const a=H[j]+(q[j]+q[j+1])/4*ds;P.push([P[j][0]+Math.cos(a)*ds,P[j][1]+Math.sin(a)*ds]);H.push(H[j]+(q[j]+q[j+1])/2*ds);}
+  return {P,H,T,n};
+}
+// smooth profile through equally spaced knots (monotone)
+function prof(w,u){ if(typeof w==='number')return w; const m=w.length-1,x=Math.min(m-1e-9,Math.max(0,u*m)),i=Math.floor(x),t=x-i;
+  const d=j=>{ if(j<=0||j>=m)return 0; const a=w[j]-w[j-1],b=w[j+1]-w[j]; return a*b<=0?0:2*a*b/(a+b);};
+  return w[i]*(2*t**3-3*t*t+1)+d(i)*(t**3-2*t*t+t)+w[i+1]*(3*t*t-2*t**3)+d(i+1)*(t**3-t*t); }
+const f=v=>{const s=(Math.round(v*100)/100);return Object.is(s,-0)?0:s;};
+// nodes: [x,y,heading in radians] -> closed path; opt node[3], node[4]: handle factors in / out
+function closed(N){ let d='M'+f(N[0][0])+' '+f(N[0][1]);
+  for(let i=0;i<N.length;i++){const a=N[i],b=N[(i+1)%N.length],c=Math.hypot(b[0]-a[0],b[1]-a[1]);let t=b[2]-a[2];t=Math.atan2(Math.sin(t),Math.cos(t));
+    const k=c/(3*Math.cos(t/4)**2),ka=k*(a[4]??1),kb=k*(b[3]??1);
+    d+='C'+[a[0]+Math.cos(a[2])*ka,a[1]+Math.sin(a[2])*ka,b[0]-Math.cos(b[2])*kb,b[1]-Math.sin(b[2])*kb,b[0],b[1]].map(f).join(' ');}
+  return d+'Z'; }
+// a line with thickness. wl, wr: half widths to the left and right of travel. round ends
+function ribbon(L,wl,wr,m=26){ wr=wr??wl; const {P,H,n}=L,A=[],B=[];
+  for(let j=0;j<=n;j++){const u=j/n,a=prof(wl,u),b=prof(wr,u),s=Math.sin(H[j]),c=Math.cos(H[j]);A.push([P[j][0]+s*a,P[j][1]-c*a]);B.push([P[j][0]-s*b,P[j][1]+c*b]);}
+  const ang=(Q,j,sg)=>{const a=Q[Math.max(0,j-1)],b=Q[Math.min(n,j+1)];return Math.atan2((b[1]-a[1])*sg,(b[0]-a[0])*sg);};
+  const N=[],idx=[];for(let i=0;i<=m;i++)idx.push(Math.round(i*n/m));
+  for(const j of idx)N.push([A[j][0],A[j][1],ang(A,j,1)]);
+  let e=(prof(wl,1)+prof(wr,1))/2,c=[(A[n][0]+B[n][0])/2,(A[n][1]+B[n][1])/2];
+  N[N.length-1][2]=H[n];N.push([c[0]+Math.cos(H[n])*e,c[1]+Math.sin(H[n])*e,H[n]+Math.PI/2]);
+  for(const j of idx.slice().reverse())N.push([B[j][0],B[j][1],ang(B,j,-1)]);
+  N[m+2][2]=H[n]+Math.PI;N[N.length-1][2]=H[0]+Math.PI;N[0][2]=H[0];
+  e=(prof(wl,0)+prof(wr,0))/2;c=[(A[0][0]+B[0][0])/2,(A[0][1]+B[0][1])/2];N.push([c[0]-Math.cos(H[0])*e,c[1]-Math.sin(H[0])*e,H[0]-Math.PI/2]);
+  return closed(N); }
+// smooth closed body. nodes [x,y,heading in degrees, in, out]
+const body=N=>closed(N.map(a=>[a[0],a[1],a[2]*R,a[3]??1,a[4]??1]));
+// soft oval, can close to a curved line. rot in degrees, bend >0 : ends up (lowered lids)
+function oval(x,y,rx,ry,bend=0,rot=0){ const c=Math.cos(rot*R),s=Math.sin(rot*R),k=.5523,q=Math.min(1,Math.max(0,(rx/ry-1)/2)),kx=lerp(k,.86,q),ky=lerp(k,.95,q);
+  const p=(a,b)=>{const X=a*rx,Y=b*ry+(Math.abs(a)<.9?bend:0);return f(x+X*c-Y*s)+' '+f(y+X*s+Y*c);};
+  return 'M'+p(-1,0)+'C'+p(-1,-ky)+' '+p(-kx,-1)+' '+p(0,-1)+'C'+p(kx,-1)+' '+p(1,-ky)+' '+p(1,0)+'C'+p(1,ky)+' '+p(kx,1)+' '+p(0,1)+'C'+p(-kx,1)+' '+p(-1,ky)+' '+p(-1,0)+'Z'; }
+const disc=(x,y,r)=>oval(x,y,r,r);
+G.K={line,ribbon,body,oval,disc,mix,lerp,prof,closed,R,f};
+})(typeof globalThis!=='undefined'?globalThis:window);
+
+/* steward 1: a person. hair with a soft peak (the inside of mark C1), robe with one sleeve that rolls in. */
+(function(G){const {line,ribbon,body,oval,disc,mix,R}=G.K;
+const T=(N,x,y,a,s=1)=>{const c=Math.cos(a*R)*s,q=Math.sin(a*R)*s;return N.map(n=>[x+n[0]*c-n[1]*q,y+n[0]*q+n[1]*c,n[2]+a,n[3],n[4]]);};
+const HAIR=[[-18.5,-2,-90,1,1],[0,-21,0,1,1],[18.5,-3,90,1,1],[16,5.5,180,1.1,1.1],[13.6,-1,-100,1,.9],[-3.5,-11,180,.5,.35],[-13.6,0,100,.8,1],[-16,6.5,180,1.1,1.1]];
+const base={hx:50,hy:35,hr:0,hs:1.06, ex:0,ey:4,eg:6.4,rx:2.5,ry:4.1,eb:0,er:0,
+ robe:[[50,59.5,0],[70,69,46],[86,93,68],[88,110,180],[18,110,180],[17,91,-68],[29,70,-58]],
+ l:[62,57,101],ls:[21,19,13,13,4],lt:[22,34,58,170,60],lw:1.8,
+ a:[64,93,2],as:[3,3,3,2],at:[-10,-10,0,0],aw:5,ah:0};
+const p=(o)=>({...base,...o});
+const UP={ah:2.2};
+const POSE={
+ idle:p({}),
+ listening:p({hx:55,hy:36,hr:10,ex:1.5,rx:2.7,ry:4.6,robe:[[52,60,2],[72,69.5,46],[87,93,68],[88,110,180],[18,110,180],[17,91,-68],[30,71,-56]],l:[65,58,103],a:[66,95,0],as:[14,16,16,8],at:[-40,-70,-10,-30],aw:5.6,...UP}),
+ thinking:p({hx:49,hy:35.5,hr:-8,ex:2.6,ey:1,rx:2.5,ry:3.9}),
+ working:p({hx:60,hy:44,hr:9,ex:2.5,ey:7,rx:2.4,ry:3.3,robe:[[56,68,2],[75,77,46],[86,97,72],[86,110,180],[18,110,180],[16,93,-70],[32,77,-46]],l:[66,66,108],ls:[19,16,11,12,4],a:[62,90,8],as:[14,14,12,6],at:[8,-14,2,22],aw:5.6,...UP}),
+ waiting:p({hx:46,hy:35,hr:-4,ex:1.8,rx:2.7,ry:4.5,robe:[[47,59.5,-2],[67,69,46],[83,93,68],[86,110,180],[18,110,180],[16,91,-70],[26,70,-58]],l:[59,57,99],a:[66,92,4],as:[14,16,14,8],at:[-26,-50,-20,24],aw:5.6,...UP}),
+ done:p({hx:53,hy:43,hr:9,ey:6,rx:3.8,ry:1.15,eb:1.7,robe:[[51,66,2],[72,75.5,46],[87,96,68],[89,110,180],[18,110,180],[17,93,-70],[29,76,-54]],l:[63,64,103],ls:[19,17,12.5,13,4]}),
+ error:p({hx:59,hy:52,hr:20,ey:6,ex:.5,rx:2.3,ry:3.2,robe:[[48,72,0],[70,79,40],[88,98,66],[90,110,180],[17,110,180],[15,95,-72],[26,80,-50]],l:[60,72,112],ls:[18,20,14,10,2],lt:[10,20,4,0,0]}),
+ sleeping:p({hx:57,hy:62,hr:24,ey:7,ex:.5,rx:3.8,ry:1.15,eb:1.5,robe:[[44,81,-2],[70,86,30],[91,100,60],[94,110,180],[13,110,180],[11,98,-76],[22,87,-42]],l:[58,82,126],ls:[14,16,11,11,4],lt:[10,30,50,150,60]}),
+};
+function drawHead(q){const h=T(HAIR,q.hx,q.hy,q.hr,q.hs),c=Math.cos(q.hr*R),s=Math.sin(q.hr*R),l=[['f',body(h),'b']];
+ for(const g of[-1,1]){const x=(q.ex+g*q.eg)*q.hs,y=q.ey*q.hs;l.push(['f',oval(q.hx+x*c-y*s,q.hy+x*s+y*c,q.rx,q.ry,q.eb,q.hr),'b']);}return l;}
+function draw(q){const l=[['f',body(q.robe),'b'],['c',ribbon(line(...q.l,q.ls.map((v,i)=>[v,q.lt[i]]),4),q.lw),'b']];
+ if(q.ah>.04){const A=line(...q.a,q.as.map((v,i)=>[v,q.at[i]]),6);l.push(['c',ribbon(A,q.aw+q.ah),'b'],['f',ribbon(A,q.aw),'b']);}
+ return l.concat(drawHead(q));}
+G.RIG=G.RIG||{};G.RIG.P={POSE,draw,drawHead,HAIR};
+})(globalThis);
+
+/* steward 2: the head. one line with thickness, held at an anchor, and two eyes */
+(function(G){const {line,ribbon,oval,R}=G.K;
+function held(q,sig){const S=q.ls.map((v,i)=>[v,q.lt[i]]),L=line(0,0,0,S,sig,170);let a=0,T=0;q.ls.forEach((v,i)=>{T+=v;if(i<q.ai)a+=v;});
+ const u=a/T*L.n,j=Math.min(L.n-1,Math.floor(u)),t=u-j,h0=L.H[j]+(L.H[j+1]-L.H[j])*t,x0=L.P[j][0]+(L.P[j+1][0]-L.P[j][0])*t,y0=L.P[j][1]+(L.P[j+1][1]-L.P[j][1])*t,d=q.h*R-h0,c=Math.cos(d),s=Math.sin(d);
+ for(let i=0;i<=L.n;i++){const X=L.P[i][0]-x0,Y=L.P[i][1]-y0;L.P[i]=[q.x+X*c-Y*s,q.y+X*s+Y*c];L.H[i]+=d;}return L;}
+function draw(q){const l=[['f',ribbon(held(q,q.sig),q.wl,q.wr,34),'b']],c=Math.cos(q.er*R),s=Math.sin(q.er*R);
+ for(const g of[-1,1])l.push(['f',oval(q.ex+g*q.eg*c,q.ey+g*q.eg*s,q.rx,q.ry,q.eb,q.er),'b']);return l;}
+// ---- 2: the head. the full crown with one roll
+const H0={sig:9,ai:2,x:50,y:29,h:4,ls:[46,50,37,28,9],lt:[56,66,82,176,50],wl:[3,4.8,6.8,7.6,6.6,5,4.2],wr:[3,6.8,11.4,11.4,7,5,4.2],ex:46,ey:84,eg:8.6,rx:3.6,ry:6,eb:0,er:0};
+const lids={rx:5.4,ry:1.65,eb:2.3};
+const h=o=>({...H0,...o});
+const HEAD={idle:h({}),
+ listening:h({h:10,x:58,lt:[54,64,78,112,14],ls:[46,50,40,28,10],ex:53,ey:87,ry:6.7,rx:3.8,er:6}),
+ thinking:h({h:-3,x:48,lt:[56,66,86,186,60],ex:46,ey:77.5,ry:5.7,er:-5}),
+ working:h({h:13,x:58,y:33,ex:60,ey:90,ry:4.6,er:9}),
+ waiting:h({h:-1,x:51,y:33,lt:[54,60,52,-62,-26],ls:[44,48,29,20,9],wl:[3,4.8,6.8,7.4,6.4,5,4.4],ex:46,ey:85,ry:6.6,rx:3.8}),
+ done:h({h:11,x:56,y:35,ex:57,ey:92,er:8,...lids}),
+ error:h({h:14,x:60,y:40,ls:[44,48,40,24,8],lt:[50,64,72,24,4],ex:61,ey:93,ry:4.6,er:10}),
+ sleeping:h({h:4,x:58,y:55,ls:[40,46,34,27,9],lt:[34,50,86,176,50],ex:54,ey:100,er:3,...lids,eb:1.9})};
+G.RIG=G.RIG||{};G.RIG.H={POSE:HEAD,draw};G.RIG.S={draw};
+})(globalThis);
+
+/* steward 3: the person as line: hair, eyes, and one line that is shoulder, back, knee and hand */
+(function(G){
+const B={hx:50,hy:34,hr:0,hs:1.06,ex:0,ey:4,eg:6.4,rx:2.5,ry:4.1,eb:0,er:0,
+ sig:7,ai:3,x:47,y:63,h:4,ls:[35,24,12,12,24,24,25,7],lt:[14,58,16,14,58,40,176,30],wl:[3.4,5,6.4,6.9,6.9,6.6,6,5,4.1]};
+B.wr=B.wl;
+const p=o=>{const q={...B,...o};if(q.ls.length!==B.ls.length){}if(o.wl&&!o.wr)q.wr=q.wl;return q;};
+const lids={rx:3.8,ry:1.15,eb:1.7};
+const POSE={idle:p({}),
+ listening:p({hx:55,hy:36,hr:11,ex:1.5,rx:2.7,ry:4.6,x:50,y:64,h:7,lt:[12,58,16,14,58,40,110,6]}),
+ thinking:p({hx:47,hy:34.5,hr:-8,ex:2.6,ey:1,ry:3.9}),
+ working:p({hx:58,hy:43,hr:10,ex:2.5,ey:7,rx:2.4,ry:3.3,x:52,y:70,h:9,ls:[21,25,13,12,18,17,16,7],lt:[14,58,16,14,34,-36,-30,-4]}),
+ waiting:p({hx:44,hy:34.5,hr:-4,ex:1.8,rx:2.7,ry:4.5,x:43,y:63,h:1,ls:[35,24,12,12,22,18,24,20],lt:[12,58,16,14,64,-14,-128,-12]}),
+ done:p({hx:53,hy:43,hr:10,ey:6,...lids,x:50,y:71,h:8,ls:[28,24,12,12,24,20,24,7]}),
+ error:p({hx:58,hy:51,hr:19,ey:6,ex:.5,rx:2.3,ry:3.2,x:50,y:79,h:9,ls:[18,24,13,13,24,6,3,1],lt:[12,56,18,16,60,8,1,0]}),
+ sleeping:p({hx:57,hy:63,hr:22,ey:7,ex:.5,...lids,eb:1.5,x:46,y:88,h:6,ls:[3,16,16,18,16,14,12,5],lt:[8,44,22,16,24,-20,-26,0]})};
+function draw(q){const l=G.RIG.S.draw({...q,ex:0,ey:0}).slice(0,1);return [...l,...G.RIG.P.drawHead(q)];}
+G.RIG.L={POSE,draw};})(globalThis);
+
+/* the three stewards: state + size -> layers. sizes: L from 40 px, M 24 to 39, S below 24 */
+(function(G){const K=G.K,RIG=G.RIG,{line,ribbon,disc}=K;
+const at=(n,x,y,s)=>{const X=v=>x+v*s,Y=v=>y+v*s;
+ if(n=='thinking')return[['f',ribbon(line(X(-8),Y(10),-86,[[12*s,30],[11*s,120],[9*s,130],[3*s,30]],4*s),[2.3*s,2.7*s,2.5*s,2.1*s]),'b']];
+ if(n=='waiting')return[['f',disc(x,y,7.4*s),'g']];
+ if(n=='done')return[['f',ribbon(line(X(-11),Y(-1),47,[[8*s,0],[1.5*s,-94],[17*s,0]],.6*s),2.7*s),'b']];
+ if(n=='error')return[['f',ribbon(line(x,Y(-13),90,[[14*s,0]],1),2.9*s),'r'],['f',disc(x,Y(10),3.3*s),'r']];
+ if(n=='listening')return[['f',ribbon(line(X(-5),Y(-9),42,[[10*s,48],[10*s,48]],1),2.4*s),'b']];
+ return[];};
+const desk=(x,y,l,w)=>[['f',ribbon(line(x,y,0,[[l,0]],1),w),'b']];
+const FIG={
+ P:{L:{vb:[0,0,120,120],sg:[104,30,1]},M:{vb:[2,2,114,114],sg:[102,27,1.25]},S:{vb:[4,4,96,96],sg:[90,24,1.35]}},
+ H:{L:{vb:[0,8,120,120],sg:[106,30,1]},M:{vb:[0,8,116,116],sg:[104,28,1.25]},S:{vb:[0,6,114,114],sg:[100,28,1.5]}},
+ L:{L:{vb:[0,0,120,120],sg:[104,30,1]},M:{vb:[2,2,114,114],sg:[102,27,1.25]},S:{vb:[2,4,100,100],sg:[91,25,1.4]}}};
+const eye=(q,k)=>{q.rx*=k;q.ry*=q.eb?k*1.1:k;q.eb*=k;};
+function tune(k,z,st,q){q=JSON.parse(JSON.stringify(q));if(z=='L')return q;const S=z=='S';
+ if(k=='P'){q.hs=S?1.24:1.16;q.hy-=S?2:2;eye(q,S?1.5:1.3);q.lw=S?3.4:2.6;q.ls=[q.ls[0],q.ls[1],q.ls[2]*.9,3,1];q.lt[3]*=.3;q.lt[4]=0;q.aw=S?7:6.4;q.ah=q.ah?3.2:0;}
+ if(k=='L'){q.hs=S?1.2:1.14;q.hy-=2;q.y-=2.5;q.ls[0]*=.86;eye(q,S?1.5:1.3);const g=S?1.35:1.16;q.wl=q.wl.map(v=>v*g);q.wr=q.wr.map(v=>v*g);if(st!='waiting'&&st!='working'){q.ls[7]*=.3;q.lt[6]*=S?.66:.8;}}
+ if(k=='H'){eye(q,S?1.5:1.25);q.eg*=S?1.12:1.05;const g=S?1.3:1.14;q.wl=q.wl.map((v,i)=>v*g);q.wr=q.wr.map((v,i)=>v*(i>1&&i<4?1:g));if(st!='waiting'&&st!='error'){q.ls[4]*=.3;q.lt[3]*=S?.74:.86;}}
+ return q;}
+/* the sign beside the figure. e: 0 hidden, 1 full */
+function sign(k,st,z,e=1,dy=0){ if(e<.05)return[]; const [x,y,s]=FIG[k][z].sg,w=(z=='S'?4:z=='M'?3.2:2.6)*Math.min(1,e*1.5);
+ if(st=='working')return k=='H'?desk(z=='S'?74:78,113,34*e,w):k=='P'?(z=='S'?[]:desk(94,108.4,18*e,w)):desk(z=='S'?72:80,z=='S'?99:110,(z=='S'?26:32)*e,w);
+ if(st=='listening')return k=='L'?at(st,x-6,y+8+dy,s*e):[];
+ if(st=='waiting'&&k=='H')return at(st,x,y-6+dy,s*e);
+ return at(st,x,y+dy,s*e);}
+function layers(k,st,z){const l=[...RIG[k].draw(tune(k,z,st,RIG[k].POSE[st])),...sign(k,st,z)];return{vb:FIG[k][z].vb,l:st=='sleeping'?l.map(v=>[v[0],v[1],'z']):l};}
+const tier=px=>px>=40?'L':px>=24?'M':'S';
+let uid=0;
+/* inner part of the picture: shapes, and cuts as masks, so that it stands on any ground */
+function inner(vb,l,col,id){let g='',defs='',n=0;
+ for(const [kind,d,c] of l){if(kind=='f')g+=`<path d="${d}" fill="${col[c]}"/>`;else{const m=id+'-'+(++n);defs+=`<mask id="${m}" maskUnits="userSpaceOnUse" x="${vb[0]}" y="${vb[1]}" width="${vb[2]}" height="${vb[3]}"><path fill="#fff" d="M${vb[0]} ${vb[1]}h${vb[2]}v${vb[3]}h-${vb[2]}z"/><path d="${d}"/></mask>`;g=`<g mask="url(#${m})">${g}</g>`;}}
+ return (defs?`<defs>${defs}</defs>`:'')+g;}
+function svg(k,st,px,col,o={}){const z=o.tier||tier(px),{vb,l}=layers(k,st,z);
+ return `<svg xmlns="http://www.w3.org/2000/svg" ${o.nosize?'':`width="${px}" height="${px}" `}viewBox="${vb.join(' ')}"${o.label?` role="img" aria-label="${o.label}"`:''}>${inner(vb,l,col,(o.id||'s'+(++uid)))}</svg>`;}
+G.STEW={layers,svg,inner,sign,tier,FIG,tune,at,desk,STATES:['idle','listening','thinking','working','waiting','done','error','sleeping'],
+ NAME:{idle:'就绪',listening:'在听',thinking:'在想',working:'在做',waiting:'等你',done:'做好了',error:'出错了',sleeping:'休息'}};
+})(globalThis);
+
+</script><script>
+const S=STEW,A=[['C1','P','C1 端坐的人','衣襟收成一卷，袖子会抬、会托、会伏案'],['C2','H','C2 只见一顶','一顶发、两只眼，发梢就是它的手'],['C3','L','C3 两笔成人','一笔是发，一笔是肩和手']],MARK={C1:`<svg viewBox="0 0 256 256" width="44" height="44"><defs><linearGradient id="pgC1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c5fdc"/><stop offset="1" stop-color="#1b48b8"/></linearGradient></defs><rect width="256" height="256" rx="56" fill="url(#pgC1)"/><path fill="#fff" d="M98.23 152.12C107.45 149.23 117.1 152.49 121.63 161.27C126.87 171.42 122.69 183.35 113.9 189.98C107.82 194.58 100.16 196.53 92.61 196.12C82.01 195.54 72.09 190.47 64.41 183.31C53.68 173.29 47.23 159.32 45.49 144.82C43.46 127.88 47.8 110.81 57.08 96.56C67 81.31 82.04 70 99.24 64.21C119.3 57.46 141.02 58.6 160.42 66.96C178.7 74.84 194.53 89.06 203.49 106.92C210.36 120.6 212.98 136.16 209.41 151.16C206.64 162.84 200.17 173.5 190.48 180.7C182.66 186.51 173.08 189.74 163.3 189.15C155.48 188.68 147.96 185.71 142.26 180.28C137.46 175.72 134.26 169.66 133.53 163.05C132.3 151.97 138.51 141.05 149.47 137.89C155.4 136.18 162.25 137.17 167.79 139.74C169.75 140.7 170.96 142.78 170.36 144.96C169.61 147.69 166.61 148.68 164.13 147.59C160.78 146.04 157.22 145.42 153.63 146.52C151.13 147.29 148.98 148.89 147.49 151.03C143.38 156.93 145.19 164.72 150.08 169.55C154.22 173.63 160.1 175.27 165.8 174.99C170.23 174.78 174.66 173.54 178.28 170.95C183.48 167.22 186.52 161.35 187.23 155.05C187.95 148.6 186.17 142.74 183.4 136.99C176.46 122.57 164.76 109.8 151.33 101.17C147.91 98.97 144.37 97.03 140.69 95.28C137.03 93.53 133.28 91.99 129.58 90.33C125.87 88.66 122.25 86.87 118.7 84.87C116.94 83.88 115.2 82.84 113.48 81.76C112.63 81.22 111.79 80.68 110.95 80.12C110.52 79.84 110.1 79.55 109.68 79.26C109.34 79.04 109.07 78.94 108.67 79.04C108.2 80.25 107.84 81.42 107.51 82.09C107.1 82.91 106.68 83.74 106.25 84.55C105.39 86.2 104.49 87.83 103.55 89.44C101.68 92.65 99.67 95.75 97.53 98.78C95.39 101.81 93.14 104.76 91 107.78C88.85 110.82 86.87 113.91 85.1 117.2C81.59 123.74 79.02 130.75 77.48 138.01C76 145 75.33 153.01 76.09 160.12C76.64 165.33 78.08 170.25 81.4 174.4C84.66 178.47 89.35 181.2 94.6 181.55C101.06 181.99 109.24 178.34 110.9 171.56C111.83 167.72 110.4 163.34 106.6 161.69C104.77 160.89 102.61 160.84 100.66 161.22C98.36 161.78 95.9 160.89 94.88 158.66C93.59 155.87 95.4 152.94 98.23 152.12Z"/></svg>`,C2:`<svg viewBox="0 0 256 256" width="44" height="44"><defs><linearGradient id="pgC2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c5fdc"/><stop offset="1" stop-color="#1b48b8"/></linearGradient></defs><rect width="256" height="256" rx="56" fill="url(#pgC2)"/><path fill="#fff" d="M98.08 148.5C108.01 145.54 118.22 149.32 122.95 158.74C125.4 163.63 125.9 169.25 124.62 174.55C123.09 180.89 119.18 186.3 113.97 190.15C107.35 195.04 99.12 197.08 90.96 196.54C80.33 195.84 70.41 190.91 62.77 183.6C52.67 173.95 46.85 160.65 45.38 146.85C43.53 129.46 48.52 112.08 58.21 97.64C68.71 81.98 84.38 70.19 102.19 64.1C122.93 57 145.65 57.89 165.68 66.83C182.32 74.25 196.94 87.26 204.91 103.79C210.69 115.79 212.72 129.38 209.43 142.39C206.83 152.66 200.98 161.96 192.35 168.2C185.33 173.28 176.7 176.09 168.01 175.42C160.91 174.87 154.12 172.01 149.04 166.99C144.74 162.75 141.91 157.17 141.34 151.14C140.42 141.42 145.81 131.39 155.57 128.74C160.68 127.36 166.16 128.43 170.61 131.23C172.36 132.29 173.32 134.32 172.58 136.3C171.66 138.79 168.78 139.47 166.56 138.25C162.42 136.07 157.79 136.67 154.85 140.43C151.17 145.16 152.39 151.81 156.22 156.04C162.21 162.64 172.3 162.69 179.52 158.12C189.85 151.58 192.71 138.04 188.18 127.08C183.7 116.26 172.48 108.66 162.04 104.32C149.72 99.21 135.54 97.41 122.46 100.36C107.35 103.77 94.9 113.05 87.05 126.32C81.99 134.9 77.52 147.18 78.02 157.25C78.32 163.18 80.29 168.8 84.42 173.15C87.54 176.43 91.75 178.76 96.27 179.32C102.78 180.13 109.59 176.83 111.58 170.32C112.87 166.12 111.5 161.07 107.4 158.98C105.36 157.94 102.93 157.87 100.72 158.37C98.22 158.99 95.56 158.02 94.44 155.6C93.05 152.57 95.01 149.39 98.08 148.5Z"/></svg>`,C3:`<svg viewBox="0 0 256 256" width="44" height="44"><defs><linearGradient id="pgC3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c5fdc"/><stop offset="1" stop-color="#1b48b8"/></linearGradient></defs><rect width="256" height="256" rx="56" fill="url(#pgC3)"/><path fill="#fff" d="M98.14 149.34C107.14 145.53 116.95 148.05 122.33 156.38C125.19 160.81 126.24 166.14 125.58 171.35C124.78 177.62 121.59 183.32 116.97 187.59C111.12 193.02 103.38 195.86 95.46 196.2C85.16 196.63 75.09 192.88 66.96 186.67C56.51 178.69 49.59 166.97 46.65 154.22C42.94 138.15 45.64 121.85 53.19 107.28C61.17 91.88 74.07 79.39 89.22 71.07C110.15 59.58 134.93 56.39 157.82 63.63C175.55 69.23 191.58 81.26 201.4 97.11C208.74 108.97 212.41 122.83 210.5 136.74C209.02 147.6 204.09 157.76 195.89 165.12C189.26 171.07 180.8 174.81 171.84 175.11C164.37 175.36 156.96 173.16 151.07 168.5C146.21 164.67 142.65 159.36 141.38 153.27C139.4 143.77 143.59 133.32 152.96 129.63C159.71 126.96 167.4 128.85 171.28 135.2C172.53 137.23 173.29 139.52 173.59 141.87C173.86 143.61 173.05 145.35 171.34 145.96C169.2 146.73 167.17 145.21 166.74 143.08C165.86 139.73 163.65 137.34 160.02 137.64C155.87 137.99 153.07 141.75 152.72 145.71C152.16 152.03 156.98 157.25 162.87 158.81C167.31 159.98 172.04 159.24 176.13 157.25C181.65 154.56 185.87 149.76 188.41 144.22C191.85 136.71 192.18 128.29 190.05 120.36C186.78 108.2 178.07 97.76 167.81 90.72C154.47 81.57 137.82 77.21 121.71 78.89C106.77 80.44 92.98 86.97 82.5 97.73C72.4 108.1 66.12 121.66 65.26 136.14C64.64 146.66 66.96 157.37 73.2 166C77.43 171.85 83.4 176.5 90.5 178.21C95.07 179.31 100.01 179.11 104.28 177.02C109.34 174.55 113.37 169.01 111.69 163.22C110.52 159.15 107.12 157.05 102.95 157.51C102.37 157.58 101.8 157.69 101.23 157.84C99.08 158.57 96.66 157.93 95.49 155.88C94.03 153.32 95.51 150.37 98.14 149.34Z"/></svg>`};
+const SAY={idle:'我在。要做什么，直接说。',listening:'嗯，你说。',thinking:'我先想一下从哪儿开始。',working:'正在整理合同目录，第 8 份，共 21 份。',waiting:'会议纪要写好了。要发给谁？',done:'报销单整理好了，一共 12 张。',error:'附件没下载下来，网络断了一下。要再试一次吗？',sleeping:'已停下。需要时叫我。'};
+const TH=[['working','整理合同目录'],['thinking','核对两份报价'],['waiting','会议纪要发给谁？'],['done','报销单，一共 12 张'],['error','下载附件没成功'],['sleeping','每周汇总，周五再开始']];
+const COL={light:{b:'#2050c8',g:'#d99a1c',r:'#c23a3a',z:'#8d98b0'},dark:{b:'#6b8ff2',g:'#f2c14e',r:'#ee7070',z:'#6f7a92'}};
+let theme=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light',calm=matchMedia('(prefers-reduced-motion:reduce)').matches,cur='idle',tour=0,back=0;
+const D=520,out=t=>1-Math.pow(1-t,3),clamp=t=>t<0?0:t>1?1:t,hex=c=>[1,3,5].map(i=>parseInt(c.substr(i,2),16)),mixc=(a,b,t)=>{a=hex(a);b=hex(b);return'rgb('+a.map((v,i)=>Math.round(v+(b[i]-v)*t))+')'};
+let id=0;const all=[];
+class Steward{ // one figure: moves from the pose it has now to the pose of the new state
+ constructor(box,k,px,st,follow){this.k=k;this.px=px;this.z=S.tier(px);this.st=st;this.prev=st;this.follow=follow;this.id='a'+(++id);this.t0=-1e9;this.ph=id*1.7;this.el=document.createElementNS('http://www.w3.org/2000/svg','svg');const vb=S.FIG[k][this.z].vb;this.vb=vb;for(const [a,b]of[['viewBox',vb.join(' ')],['width',px],['height',px],['role','img']])this.el.setAttribute(a,b);box.appendChild(this.el);this.from=this.to=this.target(st);this.g0=this.g1=st=='sleeping'?1:0;all.push(this);this.draw(performance.now(),true);}
+ target(st){return S.tune(this.k,this.z,st,RIG[this.k].POSE[st]);}
+ set(st,now){if(st==this.st)return;this.from=this.pose(now);this.g0=this.grey;this.prev=this.st;this.st=st;this.to=this.target(st);this.g1=st=='sleeping'?1:0;this.t0=calm?-1e9:now;this.draw(now,true);}
+ pose(now){const p=out(clamp((now-this.t0)/D));this.grey=this.g0+(this.g1-this.g0)*p;if(p>=1)return JSON.parse(JSON.stringify(this.to));const q=K.mix(this.from,this.to,p);
+  if(this.k!='P'){const n=q.lt.length,j=n-2,far=Math.min(1,Math.abs(this.from.lt[j]-this.to.lt[j])/200),f=1-.5*far*4*p*(1-p);for(let i=n-(this.k=='L'?3:2);i<n;i++)q.ls[i]*=f;} // the hand is drawn in while it turns over
+  return q;}
+ draw(now,force){const age=now-this.t0;let q=this.pose(now),dy=0;const s=this.st,k=this.k,m=calm?0:clamp(age/900),T=now/1000+this.ph,sin=(per,o=0)=>Math.sin(T*2*Math.PI/per+o)*m;
+  if(m>0){const b=sin(s=='sleeping'?7:5.2)*(s=='sleeping'?.7:.55);if('hy'in q)q.hy+=b*1.1;if(q.robe){q.robe[0][1]+=b;q.robe[1][1]+=b*.6;q.robe[6][1]+=b*.6;q.l[1]+=b;}else{q.y+=b*.8;if(k=='H')q.ey+=b*.6;}
+   if(s=='thinking'){q.ex+=sin(4.2)*1.3;if('hr'in q)q.hr+=sin(8.4)*2;else q.h+=sin(8.4)*2;dy=sin(3)*2.2;}
+   if(s=='waiting'){dy=sin(2.6)*1.8;if(k=='P')q.at[3]+=sin(2.6)*5;if(k=='L')q.lt[6]+=sin(2.6)*3;if(k=='H')q.lt[3]+=sin(2.6)*3;}
+   if(s=='working'){q.ex+=(((T%2.6)/2.6)*3-1.5)*m*(k=='H'?1.4:1);if(k=='P'){q.at[1]+=sin(1.3)*3;q.at[3]+=sin(1.3)*5;}if(k=='L'){q.lt[5]+=sin(1.3)*3;q.lt[6]+=sin(1.3,.8)*3;}if(k=='H')q.h+=sin(2.6)*1.2;}
+   if(s=='listening'){if(k=='P')q.at[2]+=sin(2.4)*4;if(k=='L')q.lt[6]+=sin(2.4)*8;if(k=='H')q.lt[3]+=sin(2.4)*10;if('hr'in q)q.hr+=sin(4.8)*1.6;}
+   if(s=='error'&&age<700){const w=Math.sin(age/700*Math.PI*4)*(1-age/700)*2.4;if('hx'in q)q.hx+=w;else{q.x+=w;q.ex+=w;}}
+   if(q.eb<.3){const c=(T*1000)%5400;if(c<170){const e=Math.abs(c-85)/85;q.ry=Math.max(q.ry*e,.9);}}}
+  const e=clamp((age-120)/380),pe=1-clamp(age/200),e2=e<=0?0:1+1.7*Math.pow(e-1,3)+.7*Math.pow(e-1,2);
+  let l=RIG[k].draw(q).concat(S.sign(k,s,this.z,calm?1:e2,dy));if(pe>0&&this.prev!=s&&!calm)l=l.concat(S.sign(k,this.prev,this.z,pe));
+  const c=COL[theme];this.el.innerHTML=S.inner(this.vb,l,{...c,b:mixc(c.b,c.z,this.grey)},this.id);}
+}
+const three=document.getElementById('three'),ctl=document.getElementById('ctl'),says=[],names=[];
+const mk=(t,c,p,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.innerHTML=h;if(p)p.appendChild(e);return e;};
+for(const [v,k,t,d]of A){const c=mk('section','',three);mk('div','top',c,`${MARK[v]}<div><b>${t}</b><span>${d}</span></div>`);new Steward(mk('div','big',c),k,240,'idle',true);names.push(mk('div','st',c,S.NAME.idle));const z=mk('div','sz',c);for(const p of[56,28,20,16])new Steward(z,k,p,'idle',true);const s=mk('div','say',c);new Steward(mk('span','',s),k,56,'idle',true);says.push(mk('p','',s,SAY.idle));for(const [st,n]of TH){const r=mk('div','li',c);new Steward(mk('span','',r),k,28,st,false);mk('span','',r,n);mk('span','',r,S.NAME[st]);}}
+const btn={};for(const st of S.STATES){const b=btn[st]=mk('button','',ctl,S.NAME[st]);b.type='button';b.onclick=()=>{stop();go(st);};}
+mk('span','sp',ctl);const tb=mk('button','',ctl,'走一遍');tb.type='button';const th=mk('button','',ctl,'');th.type='button';const lb=mk('label','',ctl,'<input type="checkbox"> 少一点动'),cb=lb.querySelector('input');cb.checked=calm;
+function go(st){clearTimeout(back);cur=st;const now=performance.now();for(const a of all)if(a.follow)a.set(st,now);for(const s in btn)btn[s].setAttribute('aria-pressed',s==st);says.forEach(e=>e.textContent=SAY[st]);names.forEach(e=>e.textContent=S.NAME[st]);if(st=='done'&&!tour)back=setTimeout(()=>go('idle'),3200);}
+function stop(){clearTimeout(tour);tour=0;tb.setAttribute('aria-pressed',false);tb.textContent='走一遍';}
+tb.onclick=()=>{if(tour){stop();return;}const o=['listening','thinking','working','waiting','working','error','working','done','sleeping','idle'];let i=0;tb.setAttribute('aria-pressed',true);tb.textContent='停下';const f=()=>{if(i>=o.length){stop();return;}go(o[i++]);tour=setTimeout(f,2400);};tour=1;f();};
+function paint(){document.documentElement.dataset.theme=theme;th.textContent=theme=='dark'?'浅色':'深色';const n=performance.now();all.forEach(a=>a.draw(n,true));}
+th.onclick=()=>{theme=theme=='dark'?'light':'dark';paint();};cb.onchange=()=>{calm=cb.checked;paint();};
+const q=new URLSearchParams(location.hash.slice(1));if(q.get('theme'))theme=q.get('theme');if(q.get('calm')){calm=true;cb.checked=true;}
+paint();go(S.STATES.includes(q.get('state'))?q.get('state'):'idle');
+let fr=0;function loop(now){fr++;if(!calm)for(const a of all)if(a.px>=56||now-a.t0<900||fr%3==a.ph*10%3>>0)a.draw(now);requestAnimationFrame(loop);}requestAnimationFrame(loop);
+window.__ready=true;
+</script></body></html>

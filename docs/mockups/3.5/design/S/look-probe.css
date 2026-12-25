@@ -1,0 +1,4 @@
+/* Not a proposal. A probe: does the structure hold when somebody lays another look over it? Open any page with ?look=look-probe.css */
+:root { --font: "DengXian", "Microsoft YaHei UI", sans-serif; --font-title: "SimSun", serif; --fs-text: 16px; --fs-ui: 14px; --fs-title: 30px; --lh-text: 1.9;
+  --c-page: #fbf8f2; --c-side: #f3eee4; --c-tint: #f1ebdf; --c-hover: #e9e2d3; --c-on: #e2dac8; --c-lift: #fffdf8; --c-line: #e2dac8; --c-edge: #c9bfaa; --c-ink: #2a251d; --c-ink-2: #6a604f; --c-ink-3: #756a58; --c-accent: #9a3b1f; --c-accent-soft: #f6e4dc;
+  --r-s: 0px; --r-m: 0px; --r-l: 2px; --r-send: 2px; --row: 34px; --head: 56px; --box: 60px; --sign: 7px; --icon-line: 1.1px; }

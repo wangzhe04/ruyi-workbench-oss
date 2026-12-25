@@ -1,0 +1,142 @@
+/* L2 · 晨光. The look laid over docs/mockups/3.5/design/S. Open a page of S with ?look=../L2/look.css (and &theme=dark).
+   The idea: 哪儿亮着，哪儿等你. There is one lamp in this program, a small gold sun. It stands beside whatever waits for you,
+   and its light falls on that thing and on nothing else. Blue is Ruyi (mark, steward, what it does, what you press).
+   Gold is only ever light and never a button. So nothing needs an outline: a thing is told from its ground by the light on it.
+   1 variables   2 night   3 small things of form   4 figures   5 movement   6 for eyes that need edges */
+
+/* ---- 1 variables ------------------------------------------------------------------------------------------- */
+:root {
+  /* type: YaHei for everything one reads, DengXian Bold, rounder and airier, only for the few large sentences */
+  --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-title: "DengXian", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-paper: var(--font);
+  --font-mono: "Cascadia Mono", Consolas, "Microsoft YaHei UI", "Microsoft YaHei", monospace;
+  --fs-small: 13px;  --fs-ui: 14px;  --fs-text: 16px;  --fs-head: 16px;  --fs-ask: 20px;  --fs-title: 30px;
+  --lh-text: 1.75;  --lh-ui: 1.55;  --lh-title: 1.4;
+  --track-title: .01em;
+
+  /* ground: warm, but closer to skin than to butter; light falls on the middle, the margins stand in a warm shade */
+  --c-page: #fdfaf7;  --c-side: #f3eee9;
+  --c-tint: #f4ede6;  --c-hover: #ece4dc;  --c-on: #e8dfd6;  --c-lift: #ffffff;  --c-key: #ffffff;
+  --c-line: #ebe2da;  --c-edge: #cbbcb0;
+  --c-ink: #2c2521;   --c-ink-2: #665a52;  --c-ink-3: #6f6259;
+  /* blue: exactly the blue of the mark */
+  --c-accent: #2050c8;  --c-on-accent: #ffffff;  --c-accent-soft: #e6eafa;  --c-bad: #b3302a;
+  /* the light. Gold of the steward's dot; its word needs a darker one to be read */
+  --c-sun: #e0a021;  --c-sun-ink: #875604;
+  --sun-1: rgba(244, 176, 56, .32);  --sun-2: rgba(246, 184, 78, .19);  --sun-3: rgba(248, 190, 96, .10);  --sun-0: rgba(250, 200, 120, 0);
+  --c-lit: #fffaf2;
+  --c-sign-wait: var(--c-sun);  --c-sign-run: var(--c-accent);  --c-sign-run-track: #cfd6ee;  --c-sign-done: var(--c-accent);
+  --sign: 9px;  --sign-ring: 12px;
+
+  /* room and corners: a little more of both */
+  --slot: 48px;  --box: 60px;  --words: 40px;  --row: 34px;  --group: 16px;  --hit: 36px;  --icon-line: 1.5px;  --mark: 104px;  --menu: 352px;  --pic: 48px;
+  --r-s: 10px;  --r-m: 12px;  --r-l: 20px;  --r-paper: 12px;
+
+  /* depth instead of outlines: brown shade, never grey */
+  --sh-box: 0 1px 2px rgba(94, 58, 28, .07), 0 6px 20px rgba(94, 58, 28, .09);
+  --sh-card: 0 2px 4px rgba(94, 58, 28, .06), 0 16px 44px rgba(94, 58, 28, .18);
+  --sh-paper: 0 1px 2px rgba(94, 58, 28, .06), 0 4px 14px rgba(94, 58, 28, .06);
+
+  --t-fast: 120ms;  --t-move: 220ms;  --t-light: 520ms;  --t-ring: 2800ms;
+  --ease: cubic-bezier(.22, .8, .24, 1);
+  --focus-gap: 2px;
+  --fig-ready: url(fig/ready.svg);  --fig-waits: url(fig/waits.svg);  --fig-works: url(fig/working.svg);  --fig-hears: url(fig/listening.svg);  --fig-rests: url(fig/off.svg);
+}
+
+/* ---- 2 night: the same lamp, now it is the only one that burns --------------------------------------------- */
+:root[data-theme="dark"] {
+  --c-page: #211d1b;  --c-side: #1a1715;
+  --c-tint: #2d2825;  --c-hover: #322c29;  --c-on: #3a3430;  --c-lift: #2f2a27;  --c-key: rgba(255, 240, 220, .11);
+  --c-line: #3a332f;  --c-edge: #5b514a;
+  --c-ink: #ece4dc;   --c-ink-2: #b9aca1;  --c-ink-3: #a79a8f;
+  --c-accent: #8ea9f7;  --c-on-accent: #161c30;  --c-accent-soft: #2b3148;  --c-bad: #f79a90;
+  --c-sun: #f2c14e;  --c-sun-ink: #f0c666;
+  --sun-1: rgba(246, 184, 76, .26);  --sun-2: rgba(246, 180, 80, .14);  --sun-3: rgba(246, 178, 84, .07);  --sun-0: rgba(246, 178, 84, 0);
+  --c-lit: #2a2521;
+  --c-sign-run-track: #454b63;
+  --sh-box: 0 1px 2px rgba(0, 0, 0, .2), 0 6px 20px rgba(0, 0, 0, .16);
+  --sh-card: 0 2px 6px rgba(0, 0, 0, .3), 0 18px 48px rgba(0, 0, 0, .5);
+  --sh-paper: 0 1px 2px rgba(0, 0, 0, .2);
+  --fig-ready: url(fig/ready-dark.svg);  --fig-waits: url(fig/waits-dark.svg);  --fig-works: url(fig/working-dark.svg);  --fig-hears: url(fig/listening-dark.svg);  --fig-rests: url(fig/off-dark.svg);
+}
+
+:root[data-theme="dark"] :is(.ask, .card) { --c-ink-2: #d8cdc2; --c-ink-3: #cabeb2; }          /* in the light everything is lighter, the quiet words too */
+
+/* ---- 3 small things of form --------------------------------------------------------------------------------- */
+body { text-autospace: normal; line-break: strict; }        /* an eighth of a square between Chinese and Latin or figures where nobody typed a space */
+.say p, .start p, #first p, .ask p, .paper p { text-wrap: pretty; }
+::selection { background: color-mix(in srgb, var(--c-accent) 22%, transparent); }
+input, textarea { caret-color: var(--c-accent); }
+
+/* no wall between the columns: the ground runs from shade into light and out again */
+#left { background: linear-gradient(90deg, var(--c-side) 45%, var(--c-page)); }
+#side { background: linear-gradient(270deg, var(--c-side) 45%, var(--c-page)); }
+
+/* the sun, and the three signs of what Ruyi does */
+.sign.wait::before { box-shadow: 0 0 0 4px var(--sun-1); } .row .sign.wait::before { box-shadow: 0 0 0 4px var(--sun-1), 0 0 0 9px var(--sun-2); }
+.sign.run::before { border: 0; background: conic-gradient(var(--c-sign-run) 0 30%, var(--c-sign-run-track) 30%); mask: radial-gradient(closest-side, transparent calc(100% - var(--sign-line) - .5px), #000 calc(100% - var(--sign-line))); }
+.row .when.wait { color: var(--c-sun-ink); font-weight: var(--w-strong); }
+
+/* the light on what waits: three rings round the sun, each paler than the one before. In a line there is room for the sun and its rim only; on the question itself, and on the first page, the rings spread */
+#talk .ask:has(h2 > .sign.wait)::before, .card:has(h2 > .sign.wait), #side .ask:has(h2 > .sign.wait)::before, #first .in::before {
+  background-image: radial-gradient(circle at var(--sx) var(--sy), var(--sun-1) 0 var(--r1), var(--sun-2) calc(var(--r1) + 1px) var(--r2), var(--sun-3) calc(var(--r2) + 1px) var(--r3), var(--sun-0) calc(var(--r3) + 1px)); }
+#talk .ask { --sx: 16px; --sy: 30px; --r1: 110px; --r2: 270px; --r3: 480px; position: relative; isolation: isolate; margin: var(--s-6) 0 var(--s-4); }
+#talk .ask::before { content: ""; position: absolute; z-index: -1; inset: calc(var(--s-4) * -1) -28px calc(var(--s-5) * -1); border-radius: var(--r-l); background-color: var(--c-lift); box-shadow: var(--sh-paper); }
+#talk .ask:has(h2 > .sign.wait)::before, .card { background-color: var(--c-lit); }
+.card { --sx: 24px; --sy: 66px; --r1: 110px; --r2: 270px; --r3: 480px; }
+#side .ask { --sx: 12px; --sy: 26px; --r1: 90px; --r2: 200px; --r3: 330px; position: relative; isolation: isolate; margin: var(--s-3) 0 var(--s-5); }
+#side .ask::before { content: ""; position: absolute; z-index: -1; inset: calc(var(--s-3) * -1) calc(var(--s-3) * -1) calc(var(--s-4) * -1) calc(var(--s-5) * -1); border-radius: var(--r-l); background-color: var(--c-lit); box-shadow: var(--sh-paper); }
+#side .scroll { margin: 0 calc(var(--s-5) * -1); padding: 0 var(--s-5); }
+.ask h2 { font-size: var(--fs-ask); line-height: var(--lh-title); }
+.ask h2 + p { margin-top: var(--s-1); }
+
+/* soft surfaces: white lies on the ground, nothing is drawn round */
+.box, #first .paste { border-color: transparent; background: var(--c-lift); }
+.box:focus-within, #first .paste:focus-within { border-color: transparent; box-shadow: var(--sh-box), 0 0 0 2px color-mix(in srgb, var(--c-accent) 34%, transparent); }
+.field { border-color: transparent; background: var(--c-lift); box-shadow: var(--sh-paper); }
+.set .field { background: var(--c-lift); }
+.seek { background: var(--c-lift); box-shadow: var(--sh-paper); }
+.ask:has(h2 > .sign.fail) .field { background: var(--c-tint); box-shadow: none; }
+.files { background: var(--c-lift); box-shadow: var(--sh-paper); padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); }
+.paper, .choice, #side .choice { background: var(--c-lift); box-shadow: var(--sh-paper); }
+.choice:hover, #side .choice:hover { background: var(--c-lift); box-shadow: var(--sh-box); }
+.choice { border-radius: calc(var(--r-s) + var(--s-2)); padding: var(--s-2) var(--s-4) var(--s-2) var(--s-2); min-height: calc(var(--pic) + var(--s-4)); }
+.choices { gap: var(--s-2); margin-top: var(--s-3); }
+.me { border-radius: var(--r-l) var(--r-l) 6px var(--r-l); padding: 10px 18px; }
+.btn.even, #side .even, .ask .choice, #side .ask .choice { background: var(--c-key); box-shadow: var(--sh-paper); }
+.btn.even:hover, #side .even:hover, .ask .choice:hover, #side .ask .choice:hover { background: var(--c-key); box-shadow: var(--sh-box); }
+.ov .btn, #side .tools .btn { background: var(--c-lift); box-shadow: var(--sh-paper); }
+pre { background: color-mix(in srgb, var(--c-ink) 5%, transparent); }
+.send { background: color-mix(in srgb, var(--c-ink) 8%, transparent); color: var(--c-ink-2); }
+/* chosen is a thing taken into the light: white on the shade */
+.row.on > .go, .row.found.on, #side .pick.on, .under .doors2 .on, .make button.on { background-color: var(--c-lift); box-shadow: var(--sh-paper); }
+.row.found > .go, .row.found.on > .go { box-shadow: none; }
+/* names of files are written as they are, without added space */
+.fn, .names, .pick, pre, .paper h1 { text-autospace: no-autospace; }
+table { font-size: var(--fs-text); } td { border-bottom-color: color-mix(in srgb, var(--c-line) 75%, transparent); } tr:last-child td { border-bottom-color: transparent; }
+
+/* ---- 4 figures: the steward is there where he speaks and where there is nothing yet. One on a page. ---------- */
+#first .mark { background: var(--fig-waits) center / contain no-repeat; margin: 0 0 var(--s-4) -4px; } #first .mark path { display: none; }
+#first .in { position: relative; --sx: 385px; --sy: 356px; --r1: 74px; --r2: 170px; --r3: 300px; }
+#first .in::before { content: ""; position: absolute; z-index: -1; inset: -300px -300px 0; } #first { isolation: isolate; background: var(--c-page); }
+#first .in:has(.check)::before { display: none; } #first .in:has(.check) .mark { background-image: var(--fig-ready); }        /* connected: nothing waits any more, so the light is out */
+#main:has([data-arg="steward"]) .say:not(:has(~ .say)) { position: relative; }
+#main:has([data-arg="steward"]) .say:not(:has(~ .say))::before { content: ""; position: absolute; width: 56px; height: 56px; left: -80px; top: -18px; background: var(--fig-ready) center / contain no-repeat; }
+.start::before { content: ""; display: block; width: 88px; height: 88px; margin: 0 0 var(--s-3) -4px; background: var(--fig-hears) center / contain no-repeat; }
+.empty::before { content: ""; display: block; width: 48px; height: 48px; margin-bottom: var(--s-2); background: var(--fig-rests) center / contain no-repeat; }
+.big, .paper h1 { font-family: var(--font-title); }
+.break + .say b { font: var(--w-strong) var(--fs-ask)/var(--lh-title) var(--font-title); }
+.paper h1 { font-size: var(--fs-ask); }
+#head .title { font-family: var(--font); }
+
+/* ---- 5 movement: the light comes on once; what opens comes from its side; a pressed thing gives way ---------- */
+button:active { transform: scale(.98); } .row > .go:active, .words .word:active { transform: none; }
+@keyframes light { from { opacity: 0; } }
+#talk .ask::before, #first .in::before { animation: light var(--t-light) var(--ease); }        /* #side .ask and .card come with their own way */
+
+/* ---- 6 for eyes that need edges, and places where there is no margin ----------------------------------------- */
+@media (max-width: 1359px) { #side { background: var(--c-side); } }
+@media (max-width: 1000px) { #left { font-size: var(--fs-small); } :root { --fig-ready: url(fig/ready-28.svg); } :root[data-theme="dark"] { --fig-ready: url(fig/ready-28-dark.svg); } #main:has([data-arg="steward"]) .say:not(:has(~ .say))::before { width: 28px; height: 28px; left: -31px; top: -2px; } }
+@media (prefers-reduced-motion: reduce) { :root { --t-fast: 0ms; --t-move: 0ms; --t-light: 0ms; --t-ring: 6000ms; } button:active { transform: none; } }
+@media (prefers-contrast: more), (forced-colors: active) { .box, .field, .files, .choice, .card, .paper, .btn, #layer, #first .paste, #talk .ask::before { outline: 1px solid currentColor; outline-offset: -1px; } .sign::before { forced-color-adjust: none; } }

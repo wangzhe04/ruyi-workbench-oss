@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>管家 C2 · 八个样子</title>
+<style>
+:root{--bg:#f3f5fb;--card:#fff;--ink:#1a2233;--dim:#5b667d;--line:#dfe3ee;--acc:#2050c8}
+[data-theme=dark]{--bg:#1b1e26;--card:#14171f;--ink:#e8ecf5;--dim:#9aa5bc;--line:#2c3242;--acc:#6b8ff2}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 "Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+main{max-width:1120px;margin:0 auto;padding:28px 24px 48px}.head{display:flex;gap:14px;align-items:center}h1{font-size:22px;line-height:1.35;margin:0}.head p{margin:2px 0 0;color:var(--dim)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:20px 0 16px}.seg{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.seg>span{color:var(--dim);margin-right:4px}
+button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 13px;cursor:pointer}button:hover{border-color:var(--acc)}button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}[data-theme=dark] button[aria-pressed=true]{color:#10131b}
+label{display:flex;gap:6px;align-items:center;color:var(--dim)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}#list{display:flex;flex-direction:column;justify-content:space-between}@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.big{display:grid;place-items:center;padding:10px 0 4px}.st{text-align:center;color:var(--dim)}
+.sz{display:flex;gap:26px;align-items:flex-end;justify-content:center;padding:16px 0 18px}
+.say{display:flex;gap:14px;align-items:center;min-height:88px;border-top:1px solid var(--line);padding-top:12px}.say p{margin:0}
+.li{display:flex;gap:12px;align-items:center;height:42px}.li span:nth-child(2){flex:1}.li span:last-child{color:var(--dim);font-size:12px}
+.eight{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:12px;margin-top:18px}@media(max-width:820px){.eight{grid-template-columns:repeat(4,minmax(0,1fr))}}.eight div{display:grid;place-items:center;gap:4px;color:var(--dim);font-size:12px}
+svg{display:block;flex:none;overflow:visible}.note{color:var(--dim);margin:18px 0 0;max-width:none}
+</style></head><body><main>
+<div class="head"><svg viewBox="0 0 256 256" width="48" height="48" role="img" aria-label="如意"><defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c5fdc"/><stop offset="1" stop-color="#1b48b8"/></linearGradient></defs><rect width="256" height="256" rx="56" fill="url(#tile)"/><path fill="#fff" d="M98.08 148.5C108.01 145.54 118.22 149.32 122.95 158.74C125.4 163.63 125.9 169.25 124.62 174.55C123.09 180.89 119.18 186.3 113.97 190.15C107.35 195.04 99.12 197.08 90.96 196.54C80.33 195.84 70.41 190.91 62.77 183.6C52.67 173.95 46.85 160.65 45.38 146.85C43.53 129.46 48.52 112.08 58.21 97.64C68.71 81.98 84.38 70.19 102.19 64.1C122.93 57 145.65 57.89 165.68 66.83C182.32 74.25 196.94 87.26 204.91 103.79C210.69 115.79 212.72 129.38 209.43 142.39C206.83 152.66 200.98 161.96 192.35 168.2C185.33 173.28 176.7 176.09 168.01 175.42C160.91 174.87 154.12 172.01 149.04 166.99C144.74 162.75 141.91 157.17 141.34 151.14C140.42 141.42 145.81 131.39 155.57 128.74C160.68 127.36 166.16 128.43 170.61 131.23C172.36 132.29 173.32 134.32 172.58 136.3C171.66 138.79 168.78 139.47 166.56 138.25C162.42 136.07 157.79 136.67 154.85 140.43C151.17 145.16 152.39 151.81 156.22 156.04C162.21 162.64 172.3 162.69 179.52 158.12C189.85 151.58 192.71 138.04 188.18 127.08C183.7 116.26 172.48 108.66 162.04 104.32C149.72 99.21 135.54 97.41 122.46 100.36C107.35 103.77 94.9 113.05 87.05 126.32C81.99 134.9 77.52 147.18 78.02 157.25C78.32 163.18 80.29 168.8 84.42 173.15C87.54 176.43 91.75 178.76 96.27 179.32C102.78 180.13 109.59 176.83 111.58 170.32C112.87 166.12 111.5 161.07 107.4 158.98C105.36 157.94 102.93 157.87 100.72 158.37C98.22 158.99 95.56 158.02 94.44 155.6C93.05 152.57 95.01 149.39 98.08 148.5Z"/></svg><div><h1>管家 C2，八个样子</h1><p id="why"></p></div></div>
+<div class="ctl"><div class="seg" id="wv"><span>「等你」用</span></div><div class="seg" id="sts"><span>现在是</span></div><div class="seg" id="ops"></div></div>
+<div class="two"><section id="one"></section><section id="list"></section></div>
+<section class="eight" id="eight"></section>
+<p class="note">「等你」平时不动，隔 5 秒左右轻轻动一下，每次不超过 0.6 秒。金色只在这里出现。勾上「少一点动」，或者系统里关了动画，就完全不动。</p>
+</main><script>
+/* Own geometry kit (no libraries). Lines are defined by heading and turning along their length, so rolls open and close naturally.
+   Outlines: cubic pieces that share tangents at every node; handle length is exact for circular arcs. */
+(function(G){
+const R=Math.PI/180;
+const lerp=(a,b,t)=>a+(b-a)*t;
+function mix(a,b,t){ if(typeof a==='number')return lerp(a,b,t); if(Array.isArray(a))return a.map((v,i)=>mix(v,b[i],t)); const o={}; for(const k in a)o[k]=k in b?mix(a[k],b[k],t):a[k]; return o; }
+// centre line. segs: [length, turn in degrees] ; sig: smoothing length of the curvature
+function line(x,y,h,segs,sig=5,n=150){
+  const T=segs.reduce((s,a)=>s+a[0],0),ds=T/n,k=[];let i=0,e=segs[0][0];
+  for(let j=0;j<=n;j++){const s=(j+.0)*ds;while(s>e+1e-9&&i<segs.length-1){i++;e+=segs[i][0];}k.push(segs[i][0]>1e-6?segs[i][1]*R/segs[i][0]:0);}
+  const r=Math.max(1,Math.round(sig/ds));let q=k;
+  for(let p=0;p<3;p++){const o=new Array(n+1);let s=0;const at=j=>q[j<0?0:j>n?n:j];for(let j=-r;j<=r;j++)s+=at(j);for(let j=0;j<=n;j++){o[j]=s/(2*r+1);s+=at(j+r+1)-at(j-r);}q=o;}
+  const P=[[x,y]],H=[h*R];
+  for(let j=0;j<n;j++){const a=H[j]+(q[j]+q[j+1])/4*ds;P.push([P[j][0]+Math.cos(a)*ds,P[j][1]+Math.sin(a)*ds]);H.push(H[j]+(q[j]+q[j+1])/2*ds);}
+  return {P,H,T,n};
+}
+// smooth profile through equally spaced knots (monotone)
+function prof(w,u){ if(typeof w==='number')return w; const m=w.length-1,x=Math.min(m-1e-9,Math.max(0,u*m)),i=Math.floor(x),t=x-i;
+  const d=j=>{ if(j<=0||j>=m)return 0; const a=w[j]-w[j-1],b=w[j+1]-w[j]; return a*b<=0?0:2*a*b/(a+b);};
+  return w[i]*(2*t**3-3*t*t+1)+d(i)*(t**3-2*t*t+t)+w[i+1]*(3*t*t-2*t**3)+d(i+1)*(t**3-t*t); }
+const f=v=>{const s=(Math.round(v*100)/100);return Object.is(s,-0)?0:s;};
+// nodes: [x,y,heading in radians] -> closed path; opt node[3], node[4]: handle factors in / out
+function closed(N){ let d='M'+f(N[0][0])+' '+f(N[0][1]);
+  for(let i=0;i<N.length;i++){const a=N[i],b=N[(i+1)%N.length],c=Math.hypot(b[0]-a[0],b[1]-a[1]);let t=b[2]-a[2];t=Math.atan2(Math.sin(t),Math.cos(t));
+    const k=c/(3*Math.cos(t/4)**2),ka=k*(a[4]??1),kb=k*(b[3]??1);
+    d+='C'+[a[0]+Math.cos(a[2])*ka,a[1]+Math.sin(a[2])*ka,b[0]-Math.cos(b[2])*kb,b[1]-Math.sin(b[2])*kb,b[0],b[1]].map(f).join(' ');}
+  return d+'Z'; }
+// a line with thickness. wl, wr: half widths to the left and right of travel. round ends
+function ribbon(L,wl,wr,m=26){ wr=wr??wl; const {P,H,n}=L,A=[],B=[];
+  for(let j=0;j<=n;j++){const u=j/n,a=prof(wl,u),b=prof(wr,u),s=Math.sin(H[j]),c=Math.cos(H[j]);A.push([P[j][0]+s*a,P[j][1]-c*a]);B.push([P[j][0]-s*b,P[j][1]+c*b]);}
+  const ang=(Q,j,sg)=>{const a=Q[Math.max(0,j-1)],b=Q[Math.min(n,j+1)];return Math.atan2((b[1]-a[1])*sg,(b[0]-a[0])*sg);};
+  const N=[],idx=[];for(let i=0;i<=m;i++)idx.push(Math.round(i*n/m));
+  for(const j of idx)N.push([A[j][0],A[j][1],ang(A,j,1)]);
+  let e=(prof(wl,1)+prof(wr,1))/2,c=[(A[n][0]+B[n][0])/2,(A[n][1]+B[n][1])/2];
+  N[N.length-1][2]=H[n];N.push([c[0]+Math.cos(H[n])*e,c[1]+Math.sin(H[n])*e,H[n]+Math.PI/2]);
+  for(const j of idx.slice().reverse())N.push([B[j][0],B[j][1],ang(B,j,-1)]);
+  N[m+2][2]=H[n]+Math.PI;N[N.length-1][2]=H[0]+Math.PI;N[0][2]=H[0];
+  e=(prof(wl,0)+prof(wr,0))/2;c=[(A[0][0]+B[0][0])/2,(A[0][1]+B[0][1])/2];N.push([c[0]-Math.cos(H[0])*e,c[1]-Math.sin(H[0])*e,H[0]-Math.PI/2]);
+  return closed(N); }
+// smooth closed body. nodes [x,y,heading in degrees, in, out]
+const body=N=>closed(N.map(a=>[a[0],a[1],a[2]*R,a[3]??1,a[4]??1]));
+// soft oval, can close to a curved line. rot in degrees, bend >0 : ends up (lowered lids)
+function oval(x,y,rx,ry,bend=0,rot=0){ const c=Math.cos(rot*R),s=Math.sin(rot*R),k=.5523,q=Math.min(1,Math.max(0,(rx/ry-1)/2)),kx=lerp(k,.86,q),ky=lerp(k,.95,q);
+  const p=(a,b)=>{const X=a*rx,Y=b*ry+(Math.abs(a)<.9?bend:0);return f(x+X*c-Y*s)+' '+f(y+X*s+Y*c);};
+  return 'M'+p(-1,0)+'C'+p(-1,-ky)+' '+p(-kx,-1)+' '+p(0,-1)+'C'+p(kx,-1)+' '+p(1,-ky)+' '+p(1,0)+'C'+p(1,ky)+' '+p(kx,1)+' '+p(0,1)+'C'+p(-kx,1)+' '+p(-1,ky)+' '+p(-1,0)+'Z'; }
+const disc=(x,y,r)=>oval(x,y,r,r);
+G.K={line,ribbon,body,oval,disc,mix,lerp,prof,closed,R,f};
+})(typeof globalThis!=='undefined'?globalThis:window);
+
+/* the C2 steward: one crown of hair with a roll, and two eyes. poses of the seven old states are those of round 2 (rigLine.js, stew.js).
+   new: three ways of "waits for you" (A = 甲, B = 乙, C = 丙), a light in the eyes, tilt of the whole head, a pearl. needs kit.js */
+(function(G){const {line,ribbon,oval,disc,body,prof,closed,R}=G.K;
+function held(q){const S=q.ls.map((v,i)=>[v,q.lt[i]]),L=line(0,0,0,S,q.sig,170);let a=0,T=0;q.ls.forEach((v,i)=>{T+=v;if(i<q.ai)a+=v;});
+ const u=a/T*L.n,j=Math.min(L.n-1,Math.floor(u)),t=u-j,h0=L.H[j]+(L.H[j+1]-L.H[j])*t,x0=L.P[j][0]+(L.P[j+1][0]-L.P[j][0])*t,y0=L.P[j][1]+(L.P[j+1][1]-L.P[j][1])*t,d=q.h*R-h0,c=Math.cos(d),s=Math.sin(d);
+ for(let i=0;i<=L.n;i++){const X=L.P[i][0]-x0,Y=L.P[i][1]-y0;L.P[i]=[q.x+X*c-Y*s,q.y+X*s+Y*c];L.H[i]+=d;}return L;}
+/* thickness: the knots of round 2, rounded off, so that the inner edge has no flat pieces */
+function soft(w){const n=170,W=8;let a=[];for(let i=-3*W;i<=n+3*W;i++)a.push(prof(w,Math.min(1,Math.max(0,i/n))));for(let p=0;p<3;p++){const b=a.slice();for(let i=0;i<a.length;i++){let t=0,m=0;for(let j=Math.max(0,i-W);j<=Math.min(a.length-1,i+W);j++){t+=a[j];m++;}b[i]=t/m;}a=b;}
+ const e=a.slice(3*W,3*W+n+1),d0=prof(w,0)-e[0],d1=prof(w,1)-e[n];return e.map((v,i)=>v+d0*Math.max(0,1-i/20)+d1*Math.max(0,1-(n-i)/20));}
+const SOFT=new Map(),softly=w=>{const k=w.join();let v=SOFT.get(k);if(!v){if(SOFT.size>400)SOFT.clear();SOFT.set(k,v=soft(w));}return v;};
+/* the outline of the hair. a node every 24 degrees of turning or 14 units, so that few and long curves make the edge */
+function strand(L,wl,wr){const {P,H,n}=L,ds=L.T/n,idx=[0];let a=0,d=0;for(let j=1;j<=n;j++){a+=Math.abs(H[j]-H[j-1]);d+=ds;if(a>.42||d>14){idx.push(j);a=d=0;}}if(n-idx[idx.length-1]<4)idx.pop();idx.push(n);
+ const side=(w,g)=>j=>[P[j][0]+g*Math.sin(H[j])*w[j],P[j][1]-g*Math.cos(H[j])*w[j]],A=side(wl,1),B=side(wr,-1),ang=(S,j,g)=>{const a=S(Math.max(0,j-2)),b=S(Math.min(n,j+2));return Math.atan2((b[1]-a[1])*g,(b[0]-a[0])*g);},N=idx.map(j=>[...A(j),j==0||j==n?H[j]:ang(A,j,1)]);
+ const cap=(j,g)=>{const e=(wl[j]+wr[j])/2,a=A(j),b=B(j);N.push([(a[0]+b[0])/2+g*Math.cos(H[j])*e,(a[1]+b[1])/2+g*Math.sin(H[j])*e,H[j]+g*Math.PI/2]);};
+ cap(n,1);for(const j of idx.slice().reverse())N.push([...B(j),j==0||j==n?H[j]+Math.PI:ang(B,j,-1)]);cap(0,-1);return closed(N);}
+function draw(q){const l=[['f',G.C2&&G.C2.raw?ribbon(held(q),q.wl,q.wr,34):strand(held(q),softly(q.wl),softly(q.wr)),'b']],c=Math.cos(q.er*R),s=Math.sin(q.er*R);
+ for(const g of[-1,1]){const x=q.ex+g*q.eg*c,y=q.ey+g*q.eg*s,a=q.lx*q.rx,b=q.ly*q.ry;
+  l.push(['f',oval(x,y,q.rx,q.ry,q.eb,q.er)+(q.gl>.06?disc(x+a*c-b*s,y+a*s+b*c,q.rx*q.gl):''),'b']);} // the light in the eye is a hole in the same path
+ if(q.p>.3)l.push(['f',disc(q.px,q.py,q.p),'g']);return l;}
+const H0={sig:9,ai:2,x:50,y:29,h:4,ls:[46,50,37,28,9],lt:[56,66,82,176,50],wl:[3,4.8,6.8,7.6,6.6,5,4.2],wr:[3,6.8,11.4,11.4,7,5,4.2],ex:46,ey:84,eg:8.6,rx:3.6,ry:6,eb:0,er:0,gl:0,lx:.3,ly:-.34,p:0,px:64,py:50};
+const h=o=>({...JSON.parse(JSON.stringify(H0)),...o}),lids={rx:5.4,ry:1.65,eb:2.3};
+function tilt(q,a,px=46,py=70){const c=Math.cos(a*R),s=Math.sin(a*R),r=(x,y)=>[px+(x-px)*c-(y-py)*s,py+(x-px)*s+(y-py)*c];[q.x,q.y]=r(q.x,q.y);[q.ex,q.ey]=r(q.ex,q.ey);[q.px,q.py]=r(q.px,q.py);q.h+=a;q.er+=a;return q;}
+const POSE={idle:h({}),
+ listening:h({h:10,x:58,lt:[54,64,78,112,14],ls:[46,50,40,28,10],ex:53,ey:87,ry:6.7,rx:3.8,er:6}),
+ thinking:h({h:-3,x:48,lt:[56,66,86,186,60],ex:46,ey:77.5,ry:5.7,er:-5}),
+ working:h({h:13,x:58,y:33,ex:60,ey:90,ry:4.6,er:9}),
+ done:h({h:11,x:56,y:35,ex:57,ey:92,er:8,...lids}),
+ error:h({h:14,x:60,y:40,ls:[44,48,40,24,8],lt:[50,64,72,24,4],ex:61,ey:93,ry:4.6,er:10}),
+ sleeping:h({h:4,x:58,y:55,ls:[40,46,34,27,9],lt:[34,50,86,176,50],ex:54,ey:100,er:3,...lids,eb:1.9})};
+/* sizes: L from 40 px, M 24 to 39, S 18 to 23, T below 18 (only "waits for you" has its own T) */
+const VB={L:[0,8,120,120],M:[0,8,116,116],S:[0,6,114,114],T:[0,6,114,114]},SG={L:[106,30,1],M:[104,28,1.25],S:[100,28,1.5],T:[100,28,1.5]};
+const tier=px=>px>=40?'L':px>=24?'M':px>=18?'S':'T';
+function tune(z,st,q){q=JSON.parse(JSON.stringify(q));if(z=='L')return q;const S=z!='M',k=S?1.5:1.25;q.rx*=k;q.ry*=q.eb?k*1.1:k;q.eb*=k;
+ q.eg*=S?1.12:1.05;const g=S?1.3:1.14;q.wl=q.wl.map(v=>v*g);q.wr=q.wr.map((v,i)=>v*(i>1&&i<4?1:g));if(st!='error'){q.ls[4]*=.3;q.lt[3]*=S?.74:.86;}return q;}
+/* ---- waits for you */
+const W={rx:4.6,ry:7.4,eg:9.4,gl:.38},g=(q,k)=>{q.wl=q.wl.map(v=>v*k);q.wr=q.wr.map((v,i)=>v*(i>1&&i<4?1:k));return q;};
+const WAIT={
+ A:{L:tilt(h({x:51,ex:49,ey:80,...W}),-12),
+    M:g(tilt(h({x:52,ls:[46,50,37,28,2.7],lt:[56,66,82,151,50],ex:49,ey:81.5,rx:5.3,ry:8.6,eg:9.8}),-12),1.14),
+    S:g(tilt(h({x:53,ls:[46,50,37,28,2.7],lt:[56,66,82,130,50],ex:50,ey:81.5,rx:6,ry:9.4,eg:10.4}),-12),1.3),
+    T:g(tilt(h({x:53,ls:[46,50,37,26,2.7],lt:[56,66,82,124,50],ex:50,ey:82,rx:6.4,ry:9.8,eg:11}),-10),1.34)},
+ B:{L:tilt(h({x:51.5,y:29.5,ls:[46,50,36,58,10],lt:[56,66,60,184,40],ex:37.5,ey:89,...W,rx:4.4,ry:7,eg:9,p:8.6,px:63.7,py:56.3}),-3),
+    M:g(tilt(h({x:52,y:29.5,ls:[46,50,36,60,5],lt:[56,66,58,166,12],ex:37.5,ey:91,rx:4.9,ry:7.8,eg:9.2,p:9.6,px:64.5,py:57}),-3),1.1),
+    S:g(tilt(h({x:53,y:30,ls:[46,50,35,65,2],lt:[56,66,54,156,5],ex:37,ey:95,rx:5.4,ry:7.8,eg:9.8,p:10.4,px:64,py:59}),-3),1.15),
+    T:g(tilt(h({x:53,y:30,ls:[46,50,35,64,2],lt:[56,66,54,150,4],ex:37,ey:96,rx:5.8,ry:7.8,eg:10,p:11.4,px:64,py:59}),-3),1.12)},
+ C:{L:tilt(h({x:51,ex:48,ey:81,...W}),-6),
+    M:g(tilt(h({x:51,ls:[46,50,37,28,2.7],lt:[56,66,82,151,50],ex:48,ey:82.5,rx:5.2,ry:8.4,eg:9.8}),-6),1.14),
+    S:g(tilt(h({x:52,ls:[46,50,37,28,2.7],lt:[56,66,82,130,50],ex:49,ey:83,rx:5.8,ry:9,eg:10.4}),-6),1.3),
+    T:g(tilt(h({x:52,ls:[46,50,37,26,2.7],lt:[56,66,82,124,50],ex:49,ey:83,rx:6.2,ry:9.4,eg:11}),-5),1.34)}};
+for(const [z,x,y,p] of [['L',62.1,57.1,8.7],['M',61,57.6,10.4],['S',61,60.2,11.2],['T',60,59.4,11.4]])Object.assign(WAIT.B[z],{px:x,py:y,p}); // the pearl stands where the gap to the hair is even
+const pose=(st,z,v)=>st=='waiting'?JSON.parse(JSON.stringify(WAIT[v||G.C2.pick][z])):tune(z,st,POSE[st]);
+/* the gold beside the figure */
+const DOT={L:[100,51,8.4],M:[101.6,51.5,10.4],S:[99.8,48.8,12],T:[99.8,48.8,13.6]};
+const COMMA=[[3.6,-9,197,.5,.5],[-5.4,3.2,92,1,1],[.2,9.2,0,1,1],[5.6,3.8,-90,1,1],[.8,-1.4,188,1,.45]],Q={L:[96,111.4,35,1.14],M:[93,107.4,33.5,1.3],S:[90.6,105.8,27,1.36],T:[99,0,30,2.1]};
+const comma=(x,y,s)=>['f',body(COMMA.map(n=>[x+n[0]*s,y+n[1]*s,n[2],n[3],n[4]])),'g'];
+/* m: movement of the sign {k: size, a: lift of the first, b: lift of the second} */
+const SGX={doneM:[101,28,1.25],doneS:[96.4,28,1.42],doneT:[96.4,28,1.42],errorS:[100,30.4,1.5],errorT:[100,30.4,1.5]}; // corrected in round 3: these signs were cut off at the edge
+function sign(st,z,e=1,v,m={}){if(e<.05)return[];const [x,y,s0]=SGX[st+z]||SG[z],s=s0*e,X=a=>x+a*s,Y=a=>y+a*s+(m.dy||0),w=(z=='S'||z=='T'?4:z=='M'?3.2:2.6)*Math.min(1,e*1.5);v=v||G.C2.pick;
+ if(st=='thinking')return[['f',ribbon(line(X(-8),Y(10),-86,[[12*s,30],[11*s,120],[9*s,130],[3*s,30]],4*s),[2.3*s,2.7*s,2.5*s,2.1*s]),'b']];
+ if(st=='done')return[['f',ribbon(line(X(-11),Y(-1),47,[[8*s,0],[1.5*s,-94],[17*s,0]],.6*s),2.7*s),'b']];
+ if(st=='error')return[['f',ribbon(line(x,Y(-13),90,[[14*s,0]],1),2.9*s),'r'],['f',disc(x,Y(10),3.3*s),'r']];
+ if(st=='working')return[['f',ribbon(line(z=='S'||z=='T'?74:78,113,0,[[34*e,0]],1),w),'b']];
+ if(st=='waiting'&&v=='A'){const d=DOT[z];return[['f',disc(d[0],d[1]-(m.a||0),d[2]*e*(m.k||1)),'g']];}
+ if(st=='waiting'&&v=='C'){const c=Q[z];return c[1]?[comma(c[0],c[2]-(m.a||0),c[3]*e),comma(c[1],c[2]-(m.b||0),c[3]*e)]:[comma(c[0],c[2]-(m.a||0),c[3]*e)];}
+ return[];}
+/* the small beat of "waits for you". u: 0 to 1 within 0.6 s; look: a look at the gold, otherwise a slow blink. changes the pose, returns the movement of the sign */
+const bell=t=>t<=0||t>=1?0:Math.sin(Math.PI*t)**2;
+function beat(q,v,z,u,look){const k=z=='L'?1:1.7,e=bell(u);
+ if(!look){const y=q.ry*(1-1.08*e),m=z=='L'?1.5:2;if(y<m){q.ry=m;q.eb=.9*(1-Math.max(0,y)/m);}else q.ry=y;if(q.ry<q.rx*1.1)q.gl=0;return{};}
+ if(v=='A'){q.ex+=2.6*k*e;q.ey-=1.7*k*e;q.lx+=.16*e;return{k:1+.12*e,a:2.2*k*e};}
+ if(v=='B'){q.p*=1+.1*k*e;q.lt[3]-=9*e;q.ex+=1.6*k*e;q.ey-=k*e;return{};}
+ return{a:3*k*bell(u/.64),b:3*k*bell((u-.36)/.64)};}
+function layers(st,z,v){const l=[...draw(pose(st,z,v)),...sign(st,z,1,v)];return st=='sleeping'?l.map(a=>[a[0],a[1],'z']):l;}
+/* plain paths, no masks and no ids: many can stand in one page, on any ground */
+const inner=(l,col)=>l.map(([k,d,c])=>`<path d="${d}"${d.indexOf('M',1)>0?' fill-rule="evenodd"':''} fill="${col[c]}"/>`).join('');
+function svg(st,px,col,o={}){const z=o.tier||tier(px),vb=VB[z];return `<svg xmlns="http://www.w3.org/2000/svg" ${o.nosize?'':`width="${px}" height="${px}" `}viewBox="${vb.join(' ')}"${o.label?` role="img" aria-label="${o.label}"`:''}>${inner(layers(st,z,o.v),col)}</svg>`;}
+G.C2={pick:'A',DOT,held,draw,tilt,h,POSE,WAIT,VB,tier,tune,pose,sign,beat,layers,inner,svg,STATES:['idle','listening','thinking','working','waiting','done','error','sleeping'],NAME:{idle:'就绪',listening:'在听',thinking:'在想',working:'在做',waiting:'等你',done:'做好了',error:'出错了',sleeping:'休息'}};
+})(typeof globalThis!=='undefined'?globalThis:window);
+
+</script><script>
+const S=C2,WHY={A:'甲：抬头望你，身旁一点金。它看一眼那点金，再看回你。',B:'乙：卷松开一点，里面有一颗珠。',C:'丙：身旁一个金色的前引号，后面的话留给你说。'};
+const SAY={idle:'我在。要做什么，直接说。',listening:'嗯，你说。',thinking:'我先想一下从哪儿开始。',working:'正在整理合同目录，第 8 份，共 21 份。',waiting:'会议纪要写好了。要发给谁？你说一声，我就继续。',done:'报销单整理好了，一共 12 张。',error:'附件没下载下来，网络断了一下。要再试一次吗？',sleeping:'已停下。需要时叫我。'};
+const TH=[['waiting','会议纪要发给谁？'],['working','整理合同目录'],['thinking','核对两份报价'],['listening','口述周报'],['done','报销单，一共 12 张'],['error','下载附件没成功'],['idle','新的一件事'],['sleeping','每周汇总，周五再开始']];
+const COL={light:{b:'#2050c8',g:'#d99a1c',r:'#c23a3a',z:'#8d98b0'},dark:{b:'#6b8ff2',g:'#f2c14e',r:'#ee7070',z:'#6f7a92'}};
+const rm=matchMedia('(prefers-reduced-motion:reduce)');
+let theme=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light',calm=rm.matches,cur='waiting',way='A',tour=0,back=0;
+const D=520,BEAT=4.8,LEN=.6,out=t=>1-Math.pow(1-t,3),clamp=t=>t<0?0:t>1?1:t,hex=c=>[1,3,5].map(i=>parseInt(c.substr(i,2),16)),mixc=(a,b,t)=>{a=hex(a);b=hex(b);return'rgb('+a.map((v,i)=>Math.round(v+(b[i]-v)*t))+')'};
+let id=0;const all=[];
+class Steward{ // one figure: moves from the pose it has now to the pose of the new state
+ constructor(box,px,st,follow){this.px=px;this.z=S.tier(px);this.st=st;this.way=way;this.prev=st;this.pway=way;this.follow=follow;++id;this.t0=-1e9;this.ph=id*1.7;this.off=(id%5)*.35;this.el=document.createElementNS('http://www.w3.org/2000/svg','svg');const vb=this.vb=S.VB[this.z];for(const [a,b]of[['viewBox',vb.join(' ')],['width',px],['height',px],['role','img']])this.el.setAttribute(a,b);box.appendChild(this.el);this.from=this.to=S.pose(st,this.z,way);this.g0=this.g1=st=='sleeping'?1:0;all.push(this);this.draw(performance.now(),true);}
+ set(st,now){if(st==this.st&&(st!='waiting'||way==this.way))return;this.from=this.pose(now);this.g0=this.grey;this.prev=this.st;this.pway=this.way;this.st=st;this.way=way;this.to=S.pose(st,this.z,way);this.g1=st=='sleeping'?1:0;this.t0=calm?-1e9:now;this.draw(now,true);}
+ pose(now){const p=out(clamp((now-this.t0)/D));this.grey=this.g0+(this.g1-this.g0)*p;if(p>=1)return JSON.parse(JSON.stringify(this.to));const q=K.mix(this.from,this.to,p),n=q.lt.length;
+  const far=Math.min(1,Math.abs(this.from.lt[n-2]-this.to.lt[n-2])/200),f=1-.5*far*4*p*(1-p);for(let i=n-2;i<n;i++)q.ls[i]*=f;if(this.from.p>1&&!this.to.p)q.p=this.from.p*Math.max(0,1-1.8*p);return q;} // the end is drawn in while it turns over; the pearl is gone before the roll closes
+ // "waits for you": still, and one small beat (0.6 s) every 4.8 s: in turn a look and a slow blink
+ beat(now){const t=(now-Math.max(this.t0,0))/1000-1.3-this.off;if(t<0)return null;const u=t%BEAT;return u>LEN?null:{u:u/LEN,look:Math.floor(t/BEAT)%2==0};}
+ draw(now,force){const s=this.st,age=now-this.t0,wait=s=='waiting',bt=wait&&!calm?this.beat(now):null;
+  if(!force&&wait&&age>900&&!bt&&this.rest)return;this.rest=wait&&age>900&&!bt; // nothing is drawn while it rests
+  let q=this.pose(now),dy=0,mv={};const m=calm||wait?0:clamp(age/900),T=now/1000+this.ph,sin=(per,o=0)=>Math.sin(T*2*Math.PI/per+o)*m;
+  if(m>0){const b=sin(s=='sleeping'?7:5.2)*(s=='sleeping'?.7:.55);q.y+=b*.8;q.ey+=b*.6;
+   if(s=='thinking'){q.ex+=sin(4.2)*1.3;q.h+=sin(8.4)*2;dy=sin(3)*2.2;}
+   if(s=='working'){q.ex+=(((T%2.6)/2.6)*3-1.5)*m*1.4;q.h+=sin(2.6)*1.2;}
+   if(s=='listening')q.lt[3]+=sin(2.4)*10;
+   if(s=='error'&&age<700){const w=Math.sin(age/700*Math.PI*4)*(1-age/700)*2.4;q.x+=w;q.ex+=w;}
+   if(q.eb<.3){const c=(T*1000)%5400;if(c<170)q.ry=Math.max(q.ry*Math.abs(c-85)/85,.9);}}
+  if(bt)mv=S.beat(q,this.way,this.z,bt.u,bt.look);
+  const g=clamp((age-120)/380),pe=1-clamp(age/200),e2=g<=0?0:1+1.7*Math.pow(g-1,3)+.7*Math.pow(g-1,2);
+  let l=S.draw(q).concat(S.sign(s,this.z,calm?1:e2,this.way,{dy,...mv}));if(pe>0&&!calm&&(this.prev!=s||this.pway!=this.way))l=l.concat(S.sign(this.prev,this.z,pe,this.pway));
+  const c=COL[theme];this.el.innerHTML=S.inner(l,{...c,b:mixc(c.b,c.z,this.grey)});this.el.setAttribute('aria-label','管家：'+S.NAME[s]);}
+}
+const $=i=>document.getElementById(i),mk=(t,c,p,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.innerHTML=h;if(p)p.appendChild(e);return e;},but=(p,t,f)=>{const b=mk('button','',p,t);b.type='button';b.onclick=f;return b;};
+const one=$('one');new Steward(mk('div','big',one),240,'waiting',true);const nm=mk('div','st',one),z=mk('div','sz',one);for(const p of[120,56,28,20,16])new Steward(z,p,'waiting',true);const sy=mk('div','say',one);new Steward(mk('span','',sy),56,'waiting',true);const tx=mk('p','',sy);
+for(const [st,n]of TH){const r=mk('div','li',$('list'));new Steward(mk('span','',r),28,st,false);mk('span','',r,n);mk('span','',r,S.NAME[st]);}
+for(const st of S.STATES){const d=mk('div','',$('eight'));new Steward(d,96,st,false);mk('span','',d,S.NAME[st]);}
+const wb={},sb={};for(const [w,n]of[['A','甲'],['B','乙'],['C','丙']])wb[w]=but($('wv'),n,()=>{way=w;S.pick=w;stop();go('waiting');});for(const st of S.STATES)sb[st]=but($('sts'),S.NAME[st],()=>{stop();go(st);});
+const tb=but($('ops'),'走一遍',()=>{if(tour){stop();return;}const o=['listening','thinking','working','waiting','working','error','working','done','sleeping','idle'];let i=0;tb.setAttribute('aria-pressed',true);tb.textContent='停下';const f=()=>{if(i>=o.length){stop();return;}const s=o[i++];go(s);tour=setTimeout(f,s=='waiting'?4200:2400);};tour=1;f();}),th=but($('ops'),'',()=>{theme=theme=='dark'?'light':'dark';paint();}),lb=mk('label','',$('ops'),'<input type="checkbox"> 少一点动'),cb=lb.querySelector('input');cb.checked=calm;cb.onchange=()=>{calm=cb.checked;paint();};rm.addEventListener('change',()=>{calm=cb.checked=rm.matches;paint();});
+function go(st){clearTimeout(back);cur=st;const now=performance.now();for(const a of all)a.set(a.follow?st:a.st,now);for(const s in sb)sb[s].setAttribute('aria-pressed',s==st);for(const w in wb)wb[w].setAttribute('aria-pressed',w==way);tx.textContent=SAY[st];nm.textContent=S.NAME[st];$('why').textContent=WHY[way];if(st=='done'&&!tour)back=setTimeout(()=>go('idle'),3200);}
+function stop(){clearTimeout(tour);tour=0;tb.setAttribute('aria-pressed',false);tb.textContent='走一遍';}
+function paint(){document.documentElement.dataset.theme=theme;th.textContent=theme=='dark'?'浅色':'深色';const n=performance.now();all.forEach(a=>a.draw(n,true));}
+const q=new URLSearchParams(location.hash.slice(1));if(q.get('theme'))theme=q.get('theme');if('ABC'.includes(q.get('way')||'x')){way=q.get('way');S.pick=way;}if(q.get('calm')){calm=true;cb.checked=true;}
+paint();go(S.STATES.includes(q.get('state'))?q.get('state'):'waiting');
+let fr=0;function loop(now){fr++;if(!calm)for(const a of all)if(a.px>=56||now-a.t0<900||a.st=='waiting'||fr%3==a.ph*10%3>>0)a.draw(now);requestAnimationFrame(loop);}requestAnimationFrame(loop);
+</script></body></html>

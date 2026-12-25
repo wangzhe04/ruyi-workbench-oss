@@ -1,0 +1,119 @@
+/* THE LOOK, neutral. Every colour, size, space, radius, shadow, font and time of the drawings is a variable in this file.
+   structure.css and app.js contain no such value of their own. To try another look: copy this file, change the values,
+   open any page with ?look=<path of your file relative to the page>. It is laid over this one, so only the changed lines are needed. */
+:root {
+  color-scheme: light;
+
+  /* --- type. Chinese first: every family must have a Chinese face that Windows 10/11 brings along --- */
+  --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-title: var(--font);              /* headings, names of threads in the head line */
+  --font-paper: var(--font);              /* the document shown on the right */
+  --font-mono: "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
+  --fs-small: 12px;                       /* times, words at the edge */
+  --fs-ui: 13px;                          /* list, menus, words under the box */
+  --fs-text: 15px;                        /* the talk, the box, buttons in the talk */
+  --fs-head: 15px;                        /* title in the head line */
+  --fs-title: 24px;                       /* one large sentence on a page: first start, new task, settings */
+  --lh-text: 1.75;
+  --lh-ui: 1.5;
+  --lh-title: 1.35;
+  --w-normal: 400;
+  --w-strong: 700;                        /* YaHei has only 400 and 700; at 600 the Latin letters stand thinner beside it */
+  --track-title: 0;
+
+  /* --- colour: surfaces --- */
+  --c-page: #ffffff;                      /* the talk */
+  --c-side: #f5f6f7;                      /* list, right side */
+  --c-tint: #f3f4f6;                      /* your own sentence, results, fields */
+  --c-hover: #ebedf0;                     /* pointer over something */
+  --c-on: #e6e8ec;                        /* chosen, open */
+  --c-lift: #ffffff;                      /* menus, the answer card, the document */
+  --c-line: #e3e5e9;                      /* hairlines */
+  --c-edge: #cdd1d8;                      /* edge of the box and of fields */
+  /* --- colour: ink --- */
+  --c-ink: #191c22;
+  --c-ink-2: #505764;                     /* secondary text, at least 4.5:1 on side and tint */
+  --c-ink-3: #5f6673;                     /* times, hints */
+  --c-accent: #1f4fd0;                    /* one accent: waits for you, chosen, the one main button */
+  --c-on-accent: #ffffff;
+  --c-accent-soft: #e9eefb;
+  --c-bad: #b3261e;                       /* failed, cannot be undone */
+  /* --- the signs in front of a name --- */
+  --sign: 8px;                            /* dot */
+  --sign-ring: 11px;
+  --sign-line: 2px;
+  --c-sign-wait: var(--c-accent);
+  --c-sign-run: var(--c-ink-2);
+  --c-sign-run-track: var(--c-edge);
+  --c-sign-done: var(--c-accent);
+  --c-sign-fail: var(--c-bad);
+
+  /* --- space: seven steps, nothing between them --- */
+  --s-1: 4px;  --s-2: 8px;  --s-3: 12px;  --s-4: 16px;  --s-5: 24px;  --s-6: 32px;  --s-7: 48px;
+
+  /* --- places. The talk is the axis of the window; list and right side are its two margins --- */
+  --left: 264px;                          /* width of the list */
+  --lane: 672px;                          /* width of the talk, about 45 characters */
+  --lane-x: calc((100vw - var(--lane)) / 2 - var(--left));   /* from the list to the talk */
+  --side: min(calc((100vw - var(--lane)) / 2 - var(--s-5)), 560px);   /* width of the right side: what is left */
+  --head: 48px;                           /* the one line on top */
+  --slot: 44px;                           /* place above the box, kept free for the line that knocks */
+  --box: 52px;
+  --words: 40px;                          /* line of words under the box */
+  --row: 30px;                            /* a thread in the list */
+  --group: 20px;                          /* space above a task */
+  --hit: 32px;                            /* height of buttons and menu lines */
+  --icon: 16px;
+  --icon-line: 1.4px;
+  --icon-cap: round;
+  --mark: 32px;
+  --menu: 336px;
+  --menu-small: 248px;
+  --pic: 40px;
+  --hair: 1px;
+
+  /* --- corners --- */
+  --r-s: 6px;                             /* rows, small buttons */
+  --r-m: 8px;                             /* buttons, menus' lines */
+  --r-l: 14px;                            /* box, card, menus, your sentence */
+  --r-full: 999px;
+  --r-paper: 4px;
+  --r-send: var(--r-full);
+
+  /* --- depth: two heights only --- */
+  --sh-box: 0 1px 2px rgba(20, 24, 32, .04);
+  --sh-card: 0 1px 2px rgba(20, 24, 32, .06), 0 12px 32px rgba(20, 24, 32, .14);   /* card, menus, a side lying over the talk */
+  --sh-paper: 0 1px 2px rgba(20, 24, 32, .06);
+
+  /* --- time --- */
+  --t-fast: 90ms;                         /* colour under the pointer */
+  --t-move: 180ms;                        /* a guest comes or goes */
+  --t-ring: 1100ms;                       /* one turn of the ring */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+
+  /* --- focus by keyboard --- */
+  --focus: 2px solid var(--c-accent);
+  --focus-gap: 1px;
+}
+
+/* Narrower than the axis needs: the talk stands in the middle of the rest, the right side lies over it. */
+@media (max-width: 1359px) {
+  :root { --lane-x: calc((100vw - var(--left) - var(--lane)) / 2); --side: 400px; }
+}
+@media (max-width: 1000px) {
+  :root { --left: 224px; --lane: calc(100vw - var(--left) - var(--s-6) * 2); --lane-x: var(--s-6); --side: 380px; }
+}
+@media (min-width: 1800px) { :root { --lane: 720px; } }
+
+@media (prefers-reduced-motion: reduce) { :root { --t-fast: 0ms; --t-move: 0ms; --t-ring: 4000ms; } }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --c-page: #17191d;  --c-side: #111316;  --c-tint: #22252a;  --c-hover: #24272d;  --c-on: #2c3037;  --c-lift: #202329;
+  --c-line: #2c3037;  --c-edge: #434853; 
+  --c-ink: #e6e8ec;   --c-ink-2: #a9afba; --c-ink-3: #9299a6;
+  --c-accent: #8fb0ff; --c-on-accent: #0f1626; --c-accent-soft: #1d2742; --c-bad: #ff9a90;
+  --sh-box: none;
+  --sh-card: 0 0 0 1px #343942, 0 12px 32px rgba(0, 0, 0, .5);
+  --sh-paper: none;
+}

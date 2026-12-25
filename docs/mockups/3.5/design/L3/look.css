@@ -1,0 +1,119 @@
+/* L3 · 墨 ink. Laid over ../S/look-neutral.css and ../S/structure.css: open any page of S with ?look=../L3/look.css (&theme=dark).
+   One idea, taken from the stroke of the mark C2: it begins full and runs out thin.
+   So does everything here: a page has one large sentence, an answer begins large, the first word of a row is dark and the last is pale,
+   the line under what is open tapers, the ring that runs fades out behind itself. There is ink and nothing else, and one drop of gold: it is your turn.
+   Nothing here moves a thing of the structure or changes a word. */
+
+:root {
+  /* --- type: five sizes, two weights, every line height a multiple of 4 --- */
+  --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-title: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --fs-small: 12px; --fs-ui: 14px; --fs-text: 16px; --fs-head: 16px;
+  --fs-lead: 20px;                        /* new: the first sentence of an answer; what is asked, in the narrow places */
+  --fs-title: 30px;                       /* the one large sentence of a page */
+  --lh-text: 1.75;                        /* 16 / 28 */
+  --lh-lead: 32px; --lh-title: 40px; --lh-ui: 20px; --lh-note: 24px;
+  --track-title: .005em;
+
+  /* --- ink in five strengths, with a breath of the mark's blue in it. 焦 浓 重 淡 清 --- */
+  --c-full: #07090f;                      /* new: 焦, only for what begins: large sentence, bold, first button */
+  --c-ink: #20242d; --c-ink-2: #4b5261; --c-ink-3: #5a6170;
+  --c-edge: #b3b9c5; --c-line: #dfe2e8;
+  --c-page: #ffffff; --c-side: #f1f2f5; --c-tint: #f3f4f7; --c-hover: #e7e9ee; --c-on: #dcdfe6; --c-lift: #ffffff;
+  --c-accent: #07090f; --c-on-accent: #ffffff; --c-accent-soft: #e4e7ed;   /* the accent of S is ink here */
+  --c-you: #d99a1c;                       /* new: gold, one meaning: your turn. A dot and the caret, never a surface */
+  --c-you-word: var(--c-full);      /* on paper gold is no colour for a word, so the dot has the gold and the word the ink */
+  --c-bad: #b42a1c;                       /* cinnabar: failed, cannot be got back */
+  --sign: 9px; --sign-ring: 13px; --sign-line: 2px;
+  --c-sign-wait: var(--c-you); --c-sign-run: var(--c-ink); --c-sign-run-track: transparent; --c-sign-done: var(--c-full);
+
+  /* --- exact: rows and lines on 4 px, small corners --- */
+  --row: 32px; --group: 16px; --icon-line: 1.5px; --icon-cap: butt; --mark: 72px;
+  --r-s: 4px; --r-m: 4px; --r-l: 8px; --r-paper: 2px; --r-send: 4px;
+  --sh-box: none;
+  --sh-card: 0 0 0 1px #d3d7df, 0 16px 40px rgba(7, 9, 15, .16);
+  --sh-paper: 0 0 0 1px #dfe2e8;
+
+  /* --- time: at once under the finger, then one short way --- */
+  --t-fast: 80ms; --t-move: 160ms; --t-ring: 1600ms; --ease: cubic-bezier(.16, 1, .3, 1);
+  --focus: 2px solid var(--c-full); --focus-gap: 2px;
+}
+:root[data-theme="dark"] {
+  --c-full: #f6f7fa; --c-ink: #d6d9e1; --c-ink-2: #a3a9b6; --c-ink-3: #9198a7;
+  --c-edge: #4a5160; --c-line: #2a2f39;
+  --c-page: #13151a; --c-side: #0b0c10; --c-tint: #1c1f26; --c-hover: #1f232b; --c-on: #2a2f39; --c-lift: #1e222a;
+  --c-accent: #f4f5f7; --c-on-accent: #0b0c10; --c-accent-soft: #333946;
+  --c-you: #f5b833; --c-you-word: #f5b833; --c-bad: #ff8d7e;
+  --sh-card: 0 0 0 1px #3a404d, 0 20px 48px rgba(0, 0, 0, .6); --sh-paper: 0 0 0 1px #22262f;
+}
+html { text-autospace: normal;  caret-color: var(--c-you); }
+/* a file name, a command and what one types stay as they are, to the pixel */
+.fn, .names, .pick, .hit, pre, input, textarea { text-autospace: no-autospace; }
+::selection { background: var(--c-accent-soft); color: var(--c-full); }
+b, strong { color: var(--c-full); }
+
+/* ---- 起笔: what matters is large and full, once on a page ---- */
+#talk .say > p:first-child { font-size: var(--fs-lead); line-height: var(--lh-lead); color: var(--c-full); }
+#side .say > p:first-child { font-size: var(--fs-text); line-height: var(--lh-note); color: var(--c-full); }
+#talk .ask h2, #talk .break + .say > p:first-child { font-size: var(--fs-title); line-height: var(--lh-title); letter-spacing: var(--track-title); color: var(--c-full); font-family: var(--font-title); }
+.card .ask h2, #side .ask h2 { font-size: var(--fs-lead); line-height: var(--lh-lead); color: var(--c-full); }
+.big, #head .title, .paper h1, .views [aria-selected="true"] { color: var(--c-full); }
+#talk .ask h2 { margin-bottom: var(--s-1); } #talk .choices { margin-top: var(--s-3); } #talk .ask h2 > .sign { height: var(--lh-title); } #talk .ask h2 > .sign.wait::before { width: 12px; height: 12px; transform: translateX(-4px); } #talk .ask h2 > .sign.fail::before { width: 15px; height: 15px; transform: translateX(-4px) rotate(45deg); }
+.paper h1 { font-size: var(--fs-lead); } .paper p { text-wrap: pretty; }
+#side, #side .names, .names, .set .line { line-height: var(--lh-note); } .small, #layer .it.two small, #layer .say2 { line-height: 18px; }
+
+.knock .kw.bad { color: var(--c-bad); }
+:root[data-theme="dark"] .card .choice { background: var(--c-on); } :root[data-theme="dark"] .card .choice:hover { background: #353b47; }
+
+/* 收笔: a row begins dark and ends pale; what needs you is the darkest */
+.row .name { color: var(--c-ink-2); } .row:has(.run) .name { color: var(--c-ink); } .row.need .name, .row.on .name, .ov .ovn, .knock .kn { color: var(--c-full); }
+.row .when.wait { color: var(--c-you-word); font-weight: var(--w-strong); } .row .when.done { color: var(--c-ink); }
+.file:not(.gone) .fn { color: var(--c-full); }
+.row > .go:hover .name { color: var(--c-full); }
+
+/* ---- the stroke: this is open ---- */
+.views button[aria-selected="true"], #doors .word.on:not(.guest), .seg button[aria-pressed="true"] { position: relative; background: none !important; color: var(--c-full); }
+.views button[aria-selected="true"]::after, #doors .word.on:not(.guest)::after, .seg button[aria-pressed="true"]::after { content: ""; position: absolute; left: var(--s-3); right: var(--s-3); bottom: 0; height: 4px; background: var(--c-full); mask: var(--stroke) 0 0 / 100% 100% no-repeat; }
+#doors .word.on:not(.guest)::after { left: var(--s-2); right: var(--s-2); animation: write calc(var(--t-move) * 1.5) var(--ease); }
+@keyframes write { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+
+/* ---- signs: drawn with the same brush ---- */
+.sign.wait::before { box-shadow: none; }
+.sign.run::before { border: 0; background: conic-gradient(transparent 60deg, var(--c-sign-run)); mask: radial-gradient(closest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); }
+.sign.done::before { width: 13px; height: 11px; border: 0; background: var(--c-sign-done); transform: none; clip-path: polygon(0 56%, 12% 42%, 38% 64%, 97% 2%, 100% 6%, 42% 100%); }
+
+/* ---- one first button is ink; the words that act are underlined, because without colour they must say it by form ---- */
+.btn { font-weight: var(--w-normal); } .word.act { color: var(--c-full); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; text-decoration-color: var(--c-ink-3); }
+.word.act:hover { text-decoration-color: var(--c-full); background: none; color: var(--c-full); }
+.btn.main:hover { filter: none; background: var(--c-ink); }
+.btn:active, .word:active, .icon:active, .go:active, .it:active, .choice:active { transition: none; background: var(--c-edge); } .btn.main:active { background: var(--c-ink-2); }
+
+/* ---- table: three lines, as in a Chinese printed book: strong, thin, strong ---- */
+td, th { border-bottom: 0; } tr:nth-child(2) td { border-top: 1px solid var(--c-edge); }
+table { border-top: 2px solid var(--c-ink); border-bottom: 2px solid var(--c-ink); } .say > * + table, .say > table + * { margin-top: var(--s-4); }
+th { color: var(--c-ink-3); }
+
+/* ---- the box ---- */
+.box:focus-within { border-color: var(--c-full); }
+:root[data-theme="dark"] .box, :root[data-theme="dark"] #first .paste { background: var(--c-tint); }
+.words .word { color: var(--c-ink-2); }
+
+/* ---- mark and steward: C2, in ink. The figure stands once, in the margin beside what he says ---- */
+#first .mark { background: var(--c-full); mask: var(--fig-mark) center / contain no-repeat; } #first .mark path { display: none; }
+#talk .break + .say { position: relative; }
+#talk .break + .say::before { content: ""; position: absolute; left: -74px; top: -9px; width: 66px; height: 66px; background: var(--c-full); mask: var(--fig-steward) center / contain no-repeat; }
+#talk .break + .say:has(+ .ovs .wait)::after { content: ""; position: absolute; left: -26px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--c-you); }
+/* where the margin is too narrow for him, he stands small beside his name */
+@media (max-width: 1120px) {
+  #talk .break + .say::before, #talk .break + .say::after { display: none; }
+  #head:has([data-arg="steward"]) .lane::before { content: ""; position: absolute; left: -21px; top: 11px; width: 26px; height: 26px; background: var(--c-full); mask: var(--fig-steward-small) center / contain no-repeat; }
+  body:has(.ovs .wait) #head .lane::after { content: ""; position: absolute; left: 0; top: 11px; width: 5px; height: 5px; border-radius: 50%; background: var(--c-you); }
+}
+
+/* ==== figures of C2, written by tools/figures.js ==== */
+:root {
+  --stroke: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 4' preserveAspectRatio='none'%3E%3Cpath d='M0 1.9C0 .7 1.500 0 4 0 34 .2 68 1.700 99.500 2.200 100 2.300 100 2.700 99.500 2.700 66 2.900 34 3.900 5 4 1.500 4 0 3.200 0 1.900Z'/%3E%3C/svg%3E");
+  --fig-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='currentColor' d='M84.7 157.6C99.1 153.3 113.8 158.8 120.6 172.4C124.2 179.5 124.9 187.6 123.1 195.3C120.9 204.4 115.2 212.2 107.7 217.8C98.1 224.9 86.2 227.8 74.4 227.1C59.0 226.0 44.7 218.9 33.6 208.3C19.0 194.4 10.6 175.2 8.5 155.2C5.8 130.1 13.0 104.9 27.1 84.1C42.2 61.4 64.9 44.4 90.6 35.6C120.6 25.3 153.5 26.6 182.4 39.5C206.5 50.2 227.6 69.1 239.1 93C247.5 110.3 250.4 129.9 245.7 148.8C241.9 163.6 233.5 177.1 221.0 186.1C210.8 193.4 198.4 197.5 185.8 196.5C175.5 195.7 165.7 191.6 158.4 184.3C152.2 178.2 148.1 170.1 147.2 161.4C146.5 153.9 148.3 146.2 152.6 140.0C156.3 134.7 161.6 130.7 167.8 129.0C175.2 127.0 183.1 128.6 189.6 132.6C192.1 134.2 193.5 137.1 192.4 140C191.1 143.6 186.9 144.5 183.7 142.8C177.7 139.6 171.0 140.5 166.8 145.9C161.5 152.8 163.2 162.4 168.8 168.5C172.4 172.5 177.4 175.0 182.8 175.8C189.6 176.9 196.6 175.2 202.4 171.5C209.0 167.4 213.7 161.0 216.1 153.6C219.0 144.8 218.5 135.2 215 126.6C208.5 111.0 192.3 100.0 177.2 93.7C159.4 86.3 138.9 83.7 119.9 88.0C98.1 92.9 80.1 106.3 68.8 125.5C61.4 137.9 55.0 155.7 55.7 170.2C56.1 178.8 59.0 186.9 65 193.2C69.5 198.0 75.5 201.3 82.1 202.2C87.4 202.8 92.7 201.7 97.1 198.7C100.4 196.3 103.0 193.0 104.2 189.1C106.1 183.1 104.1 175.8 98.2 172.8C95.2 171.2 91.7 171.1 88.5 171.9C84.9 172.8 81.0 171.4 79.4 167.9C78.5 165.9 78.6 163.6 79.6 161.6C80.7 159.6 82.5 158.2 84.7 157.6Z'/%3E%3C/svg%3E");
+  --fig-steward: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 8 120 120'%3E%3Cpath d='M9.8 99.5C8.8 98.0 8.0 96.4 7.2 94.9C6.3 93.3 5.6 91.6 4.9 90.0C4.2 88.3 3.6 86.6 3.1 84.9C2.5 83.2 2.1 81.4 1.7 79.7C1.4 77.9 1.1 76.1 1.0 74.2C0.8 72.4 0.8 70.6 0.8 68.7C0.9 66.9 1.0 65.0 1.3 63.2C1.5 61.3 1.8 59.5 2.3 57.7C2.7 55.9 3.3 54.0 3.9 52.3C4.6 50.5 5.3 48.7 6.2 47.0C7.1 45.3 8.0 43.7 9.1 42.1C10.2 40.5 11.4 39.0 12.7 37.5C14 36.1 15.3 34.7 16.8 33.4C18.2 32.1 19.7 30.9 21.3 29.8C22.9 28.6 24.6 27.6 26.3 26.7C28.0 25.8 29.8 24.9 31.6 24.2C33.5 23.5 35.4 23 37.3 22.5C39.2 22.0 41.2 21.7 43.2 21.6C45.2 21.4 47.2 21.4 49.2 21.5C51.3 21.6 53.3 21.9 55.3 22.4C57.4 22.9 59.3 23.5 61.2 24.4C63.2 25.2 65.0 26.2 66.7 27.3C68.5 28.5 70.1 29.8 71.6 31.3C73.1 32.8 74.4 34.5 75.6 36.2C76.7 38.1 77.7 40.0 78.4 42.1C79.1 44.2 79.5 46.4 79.6 48.6C79.7 50.9 79.4 53.3 78.7 55.5C77.9 57.8 76.8 59.9 75.1 61.7C73.5 63.5 71.4 65.0 69.1 65.9C66.8 66.8 64.3 67.0 61.8 66.7C59.3 66.3 57.0 65.3 55.1 63.7C53.2 62.2 51.7 60.1 50.8 57.9C49.9 55.6 49.6 53.2 50 50.8C50.3 48.4 51.2 46.2 52.6 44.2C54.0 42.4 56.6 41.9 58.5 43.3C60.3 44.7 60.8 47.3 59.4 49.2C58.8 50 58.5 50.9 58.4 51.8C58.3 52.8 58.4 53.7 58.8 54.6C59.2 55.4 59.8 56.1 60.5 56.6C61.3 57.1 62.1 57.4 63.0 57.4C63.8 57.4 64.7 57.3 65.4 56.9C66.2 56.5 66.9 55.9 67.4 55.2C67.9 54.4 68.3 53.5 68.4 52.6C68.6 51.6 68.6 50.6 68.4 49.5C68.2 48.5 67.8 47.4 67.3 46.4C66.7 45.4 66.0 44.4 65.3 43.5C64.4 42.6 63.5 41.8 62.5 41.1C61.5 40.4 60.5 39.8 59.3 39.4C58.1 39.0 56.9 38.7 55.7 38.6C54.5 38.5 53.3 38.6 52.1 38.7C50.9 38.8 49.7 39.0 48.5 39.3C47.4 39.5 46.2 39.8 45.1 40.1C44 40.4 42.8 40.7 41.7 41.0C40.5 41.3 39.3 41.6 38.2 42.0C37.1 42.5 35.9 43 34.8 43.5C33.7 44.1 32.7 44.7 31.7 45.4C30.6 46.0 29.6 46.8 28.7 47.6C27.8 48.4 26.9 49.2 26.0 50.1C25.2 51.0 24.4 52.0 23.6 52.9C22.8 53.9 22.0 54.8 21.2 55.8C20.4 56.8 19.5 57.8 18.7 58.8C17.9 59.9 17.1 61.0 16.4 62.2C15.6 63.4 14.9 64.6 14.3 65.8C13.7 67.1 13.2 68.5 12.8 69.9C12.3 71.2 12.1 72.7 11.8 74.1C11.5 75.6 11.3 77.0 11.2 78.5C11.1 80.0 11.1 81.6 11.1 83.1C11.2 84.6 11.3 86.2 11.6 87.7C11.9 89.2 12.3 90.7 12.9 92.2C13.4 93.6 14.1 95.1 14.9 96.4C15.7 97.8 15.3 99.7 13.9 100.5C12.5 101.4 10.6 100.9 9.8 99.5Z' fill='%232050c8'/%3E%3Cpath d='M33.8 84C33.8 80.6 35.4 78 37.4 78C39.3 78 41 80.6 41 84C41 87.3 39.3 90 37.4 90C35.4 90 33.8 87.3 33.8 84Z' fill='%232050c8'/%3E%3Cpath d='M51 84C51 80.6 52.6 78 54.6 78C56.5 78 58.2 80.6 58.2 84C58.2 87.3 56.5 90 54.6 90C52.6 90 51 87.3 51 84Z' fill='%232050c8'/%3E%3C/svg%3E");
+  --fig-steward-small: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 6 114 114'%3E%3Cpath d='M9.3 100.1C8.4 98.6 7.5 97.1 6.7 95.6C5.8 94.0 5.1 92.4 4.3 90.8C3.6 89.2 2.9 87.6 2.4 85.9C1.8 84.2 1.2 82.5 0.8 80.8C0.4 79.0 0.0 77.3 -0.1 75.5C-0.3 73.7 -0.5 71.8 -0.5 70.0C-0.5 68.2 -0.5 66.3 -0.3 64.5C-0.2 62.6 -0.0 60.8 0.3 59.0C0.6 57.1 1.0 55.3 1.6 53.5C2.1 51.7 2.8 49.9 3.5 48.1C4.3 46.4 5.2 44.7 6.1 43.0C7.1 41.4 8.2 39.8 9.4 38.2C10.6 36.7 11.9 35.2 13.2 33.8C14.6 32.4 16.0 31.1 17.5 29.8C19.0 28.6 20.6 27.5 22.3 26.4C24 25.3 25.7 24.4 27.5 23.6C29.2 22.7 31.1 22.0 33.0 21.4C34.9 20.8 36.8 20.3 38.8 19.9C40.8 19.6 42.8 19.4 44.8 19.3C46.9 19.3 48.9 19.4 51.0 19.6C53.1 19.9 55.1 20.3 57.1 20.9C59.2 21.5 61.1 22.2 63.0 23.2C64.9 24.1 66.8 25.2 68.5 26.5C70.2 27.7 71.8 29.1 73.2 30.7C74.6 32.3 75.9 34.0 77.0 35.8C78.1 37.7 79.0 39.6 79.7 41.7C80.4 43.7 80.9 45.9 81.1 48.1C81.3 50.3 81.2 52.5 80.8 54.7C80.4 57.0 79.7 59.2 78.6 61.2C77.4 63.3 76.0 65.2 74.2 66.8C72.2 68.4 70.0 69.6 67.6 70.3C65.0 71.0 62.3 71.0 59.7 70.3C56.9 69.5 54.4 67.7 52.7 65.3C51.0 62.6 50.3 59.4 51.1 56.3C51.8 53.3 54.7 51.5 57.7 52.3C60.6 53.0 62.4 55.9 61.7 58.8C61.7 58.9 61.8 59.0 61.8 59.0C62.0 59.3 62.3 59.4 62.6 59.4C63.2 59.5 63.7 59.3 64.2 59.1C64.9 58.8 65.5 58.4 65.9 57.8C66.5 57.2 66.9 56.5 67.2 55.7C67.5 54.8 67.7 53.9 67.7 53.0C67.8 52.0 67.6 51.0 67.3 50.1C67.0 49.1 66.6 48.1 66.1 47.3C65.5 46.3 64.8 45.5 64.1 44.7C63.3 43.9 62.5 43.2 61.6 42.6C60.8 42.0 59.8 41.4 58.8 41.0C57.9 40.5 56.9 40.1 55.8 39.9C54.8 39.6 53.7 39.5 52.7 39.4C51.6 39.3 50.5 39.3 49.4 39.4C48.3 39.5 47.2 39.7 46.1 39.9C45.0 40.1 43.9 40.3 42.8 40.6C41.7 40.9 40.6 41.3 39.5 41.6C38.4 42.0 37.3 42.4 36.2 42.9C35.2 43.4 34.1 43.9 33.1 44.5C32.1 45.1 31.1 45.8 30.2 46.5C29.2 47.2 28.3 48.0 27.4 48.8C26.6 49.6 25.8 50.5 25.0 51.4C24.2 52.3 23.5 53.3 22.8 54.2C22.2 55.2 21.5 56.2 20.8 57.2C20.2 58.2 19.6 59.3 19.0 60.4C18.4 61.5 17.8 62.6 17.3 63.7C16.8 64.9 16.3 66.1 15.9 67.3C15.5 68.5 15.1 69.8 14.8 71.0C14.5 72.3 14.3 73.6 14.1 74.9C13.8 76.3 13.6 77.7 13.4 79.0C13.2 80.4 13.1 81.9 13.0 83.3C13.0 84.8 13.0 86.2 13.2 87.7C13.4 89.1 13.7 90.6 14.1 92.0C14.6 93.4 15.2 94.8 15.9 96.0C17.1 97.8 16.5 100.2 14.6 101.4C12.8 102.5 10.4 101.9 9.3 100.1Z' fill='%232050c8'/%3E%3Cpath d='M30.9 84C30.9 79.0 33.3 75 36.3 75C39.3 75 41.7 79.0 41.7 84C41.7 88.9 39.3 93 36.3 93C33.3 93 30.9 88.9 30.9 84Z' fill='%232050c8'/%3E%3Cpath d='M50.2 84C50.2 79.0 52.6 75 55.6 75C58.6 75 61.0 79.0 61.0 84C61.0 88.9 58.6 93 55.6 93C52.6 93 50.2 88.9 50.2 84Z' fill='%232050c8'/%3E%3C/svg%3E");
+}
