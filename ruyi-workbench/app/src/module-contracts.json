@@ -25919,6 +25919,7 @@
         "handleMigrationApiRoutes",
         "handleSteerApiRoute",
         "imageWordsBusyUntil",
+        "imageWordsTurn",
         "markTurnSummaryReverted",
         "maybeCompressImageAttachment",
         "maybeOcrImageAttachment",
@@ -25927,6 +25928,7 @@
         "normalizeSteerText",
         "pictureConfig",
         "readAudioBody",
+        "readImageNow",
         "readImageWithComponent",
         "recordingMayGoTo",
         "runAudioWarmup",
@@ -26178,6 +26180,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "mutateSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "newSessionEngineRoute",
           "kinds": [
             "call"
           ]

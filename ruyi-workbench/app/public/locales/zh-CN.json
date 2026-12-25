@@ -235,7 +235,7 @@
   "chat.pictureWords.component": "图里的文字已读出",
   "chat.pictureWords.componentHelp": "上传时用的模型看不了图。图里的文字由组件「扫描件识字」读出来交给它。数字和人名请核对。",
   "chat.pictureWords.windows": "文字由 Windows 读出，数字常会错",
-  "chat.pictureWords.windowsHelp": "上传时用的模型看不了图。图里的文字由 Windows 自带的识别读出来交给它。装上可选组件「扫描件识字」会准得多：设置 → 工具与集成 → 扩展组件。",
+  "chat.pictureWords.windowsHelp": "上传时用的模型看不了图。图里的文字由 Windows 自带的识别读出来交给它。可选组件「扫描件识字」读得准得多：设置 → 工具与集成 → 扩展组件。装了它，它正读着别的扫描件时也会由 Windows 来读。",
   "chat.pictureWords.empty": "图里没有找到文字",
   "chat.pictureWords.emptyHelp": "上传时用的模型看不了图，图里也没有找到文字，所以它不知道图上是什么。要它看图，请换一个能看图的模型，并在设置里给这个模型服务勾上「支持视觉（能看图/截图）」。",
   "chat.pictureWords.nobody": "没能读出图里的文字",

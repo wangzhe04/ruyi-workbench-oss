@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5847,
-    "requiredSymbols": 5615,
+    "providedSymbols": 5849,
+    "requiredSymbols": 5616,
     "edges": 1258,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -26201,6 +26201,7 @@
         "handleMigrationApiRoutes",
         "handleSteerApiRoute",
         "imageWordsBusyUntil",
+        "imageWordsTurn",
         "markTurnSummaryReverted",
         "maybeCompressImageAttachment",
         "maybeOcrImageAttachment",
@@ -26209,6 +26210,7 @@
         "normalizeSteerText",
         "pictureConfig",
         "readAudioBody",
+        "readImageNow",
         "readImageWithComponent",
         "recordingMayGoTo",
         "runAudioWarmup",
@@ -26460,6 +26462,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "mutateSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "newSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -56548,6 +56557,7 @@
         "journalRevertLogRecord",
         "journalRollback",
         "mutateSession",
+        "newSessionEngineRoute",
         "readSessionRouteHead",
         "rewindSession",
         "saveSession"

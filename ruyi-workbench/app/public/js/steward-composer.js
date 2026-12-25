@@ -368,7 +368,7 @@ export function createStewardComposer({
       try {
         const data = await fileToDataUrl(file);
         if (generation !== uploadGeneration || maintenanceBlocked(input)) return;
-        const res = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: file.name, data, sessionId: picked?.sessionId || '' }) });
+        const res = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: file.name, data, sessionId: picked?.sessionId || (creatingNew() ? '' : 'steward') }) });
         if (generation !== uploadGeneration) return;
         if (res && res.file) attachments.push(res.file);
       } catch (e) {
