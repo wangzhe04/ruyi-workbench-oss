@@ -125,12 +125,22 @@ test('a page that a service wants to open: the site stands apart, by its end, an
   const { page } = await inEnglish(), { pageAddress } = await page.load('direct-question.js');
   const seen = address => { const box = pageAddress({ page: address }); return { site: box.querySelector('.ask-direct-site').textContent, strong: box.querySelector('.ask-direct-site strong').textContent, all: box.textContent }; };
   for (const [address, site, strong] of [
-    ['https://accounts.google.com.login.evil.example/very/long?x=1', 'accounts.google.com.login.evil.example', 'evil.example'], ['https://www.shop.co.uk/', 'www.shop.co.uk', 'shop.co.uk'], ['https://hotel.example:8443/a', 'hotel.example:8443', 'hotel.example:8443'],
+    ['https://accounts.google.com.login.evil.example/very/long?x=1', 'accounts.google.com.login.evil.example', 'evil.example'], ['https://www.shop.co.uk/', 'www.shop.co.uk', 'shop.co.uk'], ['https://a.shop.com.cn./', 'a.shop.com.cn', 'shop.com.cn'],
+    // A short domain is somebody's own, and a final dot is no part of the name.
+    ['https://accounts.google.com.ab.io/', 'accounts.google.com.ab.io', 'ab.io'], ['https://accounts.google.com.bmw.de/', 'accounts.google.com.bmw.de', 'bmw.de'], ['https://paypal.xyz.co/', 'paypal.xyz.co', 'xyz.co'], ['https://accounts.google.com.evil.example./', 'accounts.google.com.evil.example', 'evil.example'],
+    ['https://hotel.example:8443/a', 'hotel.example:8443', 'hotel.example:8443'],
     ['https://203.0.113.9/a', '203.0.113.9', '203.0.113.9'], ['http://localhost:3000/a', 'localhost:3000', 'localhost:3000'], ['http://[::1]:3000/a', '[::1]:3000', '[::1]:3000'],
   ]) { const box = seen(address); assert.deepEqual([box.site, box.strong, box.all.includes(address)], [site, strong, true]); }
   const { t } = await page.load('i18n.js'), here = t('ask.direct.thisComputer');
   assert.match(here, /program on this computer/);
   assert.deepEqual(['http://127.0.0.1:9/', 'http://localhost:9/', 'http://[::1]:9/', 'https://hotel.example/'].map(address => seen(address).all.includes(here)), [true, true, true, false]);
+  // The page and the server mean the same addresses by "this computer".
+  const server = new Function('require', require('node:fs').readFileSync(require('node:path').join(__dirname, '../../ruyi-workbench/app/src/04m-question-form.js'), 'utf8') + '\nreturn QuestionForm;')(require), told = [];
+  for (const host of ['localhost', 'localhost.', 'a.localhost', '127.0.0.1', '127.9.8.7', '0x7f.1', '0.0.0.0', '[::1]', '[::]', '[::ffff:127.0.0.1]', '[::ffff:0.0.0.0]', '10.0.0.1', '[::ffff:10.0.0.1]', '127.example', '127.0.0.1.example', 'localhost.example']) {
+    const address = `https://${host}/`; let on; try { on = server.onThisComputer(address); new URL(address); } catch { continue; }
+    assert.equal(seen(address).all.includes(here), on, address); told.push(on);
+  }
+  assert.deepEqual([told.filter(Boolean).length, told.filter(on => !on).length >= 4], [11, true]);
   assert.ok(seen('https://xn--pple-43d.com/').all.includes(t('ask.direct.oddAddress')));
 });
 

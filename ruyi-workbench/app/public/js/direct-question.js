@@ -19,21 +19,26 @@ export const questionText = question => String(question?.from?.says || question?
 export const namedQuestion = question => question?.from?.says ? t('ask.direct.named', { name: question.from.name, words: question.from.says }) : questionText(question);
 
 // The site by itself. Its end says whose it is: accounts.google.com.login.evil.example belongs to evil.example, so the end stands out.
+// In shop.co.uk it is the last three parts. Only names that countries keep for this count: a short one like ab.io or bmw.de is
+// somebody's own, and that somebody may have put accounts.google.com before it. A final dot changes nothing about the site.
+const SHARED_ENDS = /^(?:ac|co|com|ed|edu|gen|go|gob|gouv|gov|gv|id|ltd|me|mil|ne|net|nhs|nom|or|org|plc|sch)$/;
 function siteLine(url) {
-  const parts = url.hostname.split('.'), whole = parts.length < 3 || /^[\d.]+$|^\[/.test(url.hostname);
-  const end = whole ? 0 : parts.length - (parts.at(-1).length === 2 && parts.at(-2).length <= 3 ? 3 : 2);   // shop.co.uk
+  const host = url.hostname.replace(/\.$/, ''), parts = host.split('.'), whole = parts.length < 3 || /^[\d.]+$|^\[/.test(host);
+  const end = whole ? 0 : parts.length - (parts.at(-1).length === 2 && SHARED_ENDS.test(parts.at(-2)) ? 3 : 2);
   const line = el('div', 'ask-direct-site', end > 0 ? parts.slice(0, end).join('.') + '.' : '');
   line.append(el('strong', '', parts.slice(Math.max(0, end)).join('.') + (url.port && ':' + url.port)));
   return line;
 }
 
+// The same addresses as in the server (04m thisComputer).
+const THIS_COMPUTER = /^(?:(?:.*\.)?localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|\[::ffff:(?:7f[\da-f]{2}:[\da-f]+|0:0)\])\.?$/i;
 // The page that a service wants to open: whose it is, then the address in full. Nothing is opened before the click (server 04m visit).
 export function pageAddress(from) {
   const box = el('div', 'ask-direct-page'), label = key => el('div', 'ask-context-label', t(key)), warning = key => el('div', 'ask-direct-secrets', t(key));
   let url = null; try { url = new URL(from.page); } catch { /* shown as it came */ }
   if (url) box.append(label('ask.direct.site'), siteLine(url));
   if (url && /(?:^|\.)xn--/.test(url.hostname)) box.append(warning('ask.direct.oddAddress'));
-  if (url && /^(?:(?:.*\.)?localhost|127[\d.]+|\[::1\])$/.test(url.hostname)) box.append(el('div', 'ask-direct-here', t('ask.direct.thisComputer')));
+  if (url && THIS_COMPUTER.test(url.hostname)) box.append(el('div', 'ask-direct-here', t('ask.direct.thisComputer')));
   box.append(label('ask.direct.page'), el('div', 'ask-direct-address', from.page));
   return box;
 }
