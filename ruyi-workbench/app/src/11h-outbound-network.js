@@ -52,7 +52,7 @@ const OutboundNetwork = (() => {
       settle();
     };
     try {
-      require('child_process').execFile(programToStart('reg'), ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'],
+      require('child_process').execFile(programToStart('reg.exe'), ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'],
         { windowsHide: true, timeout: 5000 }, (error, stdout) => done(error ? fromWindows : windowsProxy(stdout)));   // no answer: as before
     } catch { done(fromWindows); }
     return answer;
