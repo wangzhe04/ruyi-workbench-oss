@@ -26,7 +26,7 @@ const BROKEN = [
   { id: 'refusal-of-a-plan-ignored', what: 'the user is asked about a plan that is not saved', themes: ['refused around a plan'],
     edits: [[/(await saveSession\(session, turnSaveOpts\));(\s+touch\(\); \/\/ feed the idle watchdog at the pause boundary)/, '$1.catch(() => {});$2']] },
   { id: 'refusal-in-a-pause', what: 'nobody catches the refused save of a paused thread', themes: ['refused in a pause'],
-    edits: [[/( saveSession\(session, turnSaveOpts\))\.catch\(\(\) => \{\}\);( \},\s+\} : null;)/, '$1;$2']] },
+    edits: [[/( saveSession\(session, saveOpts\))\.catch\(\(\) => \{\}\);( \},\s+\} : null;)/, '$1;$2']] },
 ];
 function broken(source, one) {
   for (const [find, put] of one.edits) {

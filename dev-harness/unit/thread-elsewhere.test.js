@@ -84,8 +84,10 @@ test('nothing is made when it was its turn already, when it was stopped, and whe
   await s.mutateConfig(config => { config.workspaces = [{ path: engines.work, read: true, write: true, execute: false }]; return {}; });
   assert.equal((await elsewhere(thread.id)).error.code, 'thread.folder_limited');
   await s.mutateConfig(config => { config.workspaces = []; return {}; });
-  const asked = elsewhere(thread.id); await until(() => s.stewardArbiterWait(thread.id) === null || s.__eval('stewardArbiter.queue.some(row => row.hold)'), 'it is held');
-  s.requestSessionExecutionStop(thread.id, s.sessionExecutionSnapshot(thread.id), 'stopped');
+  // The folder is made at once here: the request waits at this gate, or it can be over before the stop comes.
+  let go; const made = new Promise(reached => onceAfter('threadFolderMake', () => new Promise(open => { go = open; reached(); })));
+  const asked = elsewhere(thread.id); await made;
+  stop(thread.id); go();
   assert.deepEqual(await asked, { status: 200, ok: true, moved: false, reason: 'stopped' }); await turn.done;
   assert.deepEqual(await folders(), known); assert.deepEqual(disk(), there); assert.equal((await s.listSessions()).length, threads);
   assert.deepEqual(said(await read(thread.id)), ['Stop me.'], 'the words stay in the thread, as after any stop');
@@ -162,8 +164,11 @@ test('a repository is copied only if that is honest: limits inside it, all new f
 
 test('git is not there, and neither is a repository: an empty folder, as without one', async () => {
   const thread = await engines.thread('claude'), slot = await hold(engines.work), turn = await waiting(thread, engines.work, 'Write it.');
-  s.__eval('{ const real = runGit; global.__gitBack = () => { runGit = real; }; runGit = async () => ({ ok: false, code: -1, stdout: "", stderr: "", error: new Error("spawn git ENOENT") }); }');
-  const asked = elsewhere(thread.id); await until(() => s.__eval('stewardArbiter.queue.some(row => row.hold)'), 'it is held');
+  // Without git the folder is made in a few milliseconds: the first request stays at git until the second one has its answer.
+  let go; global.__gitAnswer = new Promise(open => { go = open; });
+  s.__eval('{ const real = runGit; global.__gitBack = () => { runGit = real; }; runGit = async () => { global.__gitAsked = true; await __gitAnswer; return { ok: false, code: -1, stdout: "", stderr: "", error: new Error("spawn git ENOENT") }; }; }');
+  const asked = elsewhere(thread.id); await until(() => global.__gitAsked, 'the folder is being made');
   assert.deepEqual(await elsewhere(thread.id), { status: 200, ok: true, moved: false, reason: 'being_made' });
+  go();
   assert.equal((await asked).kind, 'empty'); global.__gitBack(); await turn.done; slot.release();
 });

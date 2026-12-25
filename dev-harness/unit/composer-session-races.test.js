@@ -494,7 +494,7 @@ function copier(state) {
 }
 test('with protection on, a fresh answer and its question can be copied at once: the copy names the stored message', async () => {
   const shared = { get currentSession() { return fx.state.currentSession; }, get config() { return fx.state.config; } }, copy = copier(shared), buttons = {};
-  const wired = appWiring('createChatStreamRuntime', { drafts: {}, lines: {}, bindDisclosureSource: copy.bindDisclosureSource, createMemoryBadgeAttacher: () => null }).bindDisclosureSource;
+  const wired = appWiring('createChatStreamRuntime', { drafts: {}, lines: {}, bindDisclosureSource: copy.bindDisclosureSource, createMemoryBadgeAttacher: () => null, createFolderWait: () => () => {} }).bindDisclosureSource;
   const el = (tag, cls, text) => new Row(tag, cls, text);
   const fx = page({ bindDisclosureSource: wired, msgActions: message => { const bar = el('div', 'msg-actions'), button = buttons[message.role] = el('button', '', 'copy'); bar.append(button); button.press = () => copy.copyDisclosureSource(button, { kind: 'message', localText: () => message.content }); return bar; } });
   fx.state.config = { privacyModeV1: 'enhanced' };
