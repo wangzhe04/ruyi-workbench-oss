@@ -10,7 +10,13 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-handover-')), home = path.join(root, 'home'), data = path.join(root, 'data');
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data));
 fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true });
-const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'syncMcpServersToClaude', 'claudeMcpSyncChains', 'DesktopLifetimeHooks', 'mutateMcpConnector', 'claudeHandoverStore', 'claudeKeepsConnector', 'claudeHandingOver', 'handleApi', 'RUNTIME', 'syncMcpServersToKimi', 'connectorsToClis', 'MigrationHooks'], { withEval: true });
+// One start of the stand-in takes a tenth of a second, and up to ten on a computer that is busy with other tests. The limits for a real
+// program (6 s for the version, 10 s for an entry, 15 s for all) then ended a hand-over that these tests wait for.
+function transform(source) {
+  for (const [limit, wide] of [['launchOptions(s), 6000);', 'launchOptions(s), 60000);'], ['const SYNC_BUDGET_MS = 15000;', 'const SYNC_BUDGET_MS = 300000;'], ['Math.min(remain, 10000)', 'Math.min(remain, 60000)']]) { assert.equal(source.split(limit).length, 2, limit); source = source.replace(limit, wide); }
+  return source;
+}
+const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'syncMcpServersToClaude', 'claudeMcpSyncChains', 'DesktopLifetimeHooks', 'mutateMcpConnector', 'claudeHandoverStore', 'claudeKeepsConnector', 'claudeHandingOver', 'handleApi', 'RUNTIME', 'syncMcpServersToKimi', 'connectorsToClis', 'MigrationHooks'], { withEval: true, transform });
 
 // The stand-in writes "+name" when it starts and "-name" when it ends. A hand-over does not end while the file `hold` is there.
 // "?" is the question for the version, which comes before a hand-over.
@@ -224,7 +230,7 @@ test('an entry from an earlier version keeps its key, and Ruyi says so, also whi
 // was switched off or removed with its own button stayed there, with its keys, until the next turn or the next start.
 test('Kimi Code\'s settings follow at once, too: switched off, on, changed, removed, imported', { timeout: 480000 }, async t => {
   const file = path.join(process.env.KIMI_CODE_HOME, 'mcp.json'), inKimi = () => { try { const { mcpServers } = JSON.parse(fs.readFileSync(file, 'utf8')); delete mcpServers.ruyi; return mcpServers; } catch { return {}; } };
-  const soon = async (what, why) => { for (const end = Date.now() + 15000; !what(); await new Promise(resolve => setTimeout(resolve, 20))) if (Date.now() > end) assert.fail(why + ': ' + Object.keys(inKimi())); };
+  const soon = async (what, why) => { for (const end = Date.now() + 60000; !what(); await new Promise(resolve => setTimeout(resolve, 20))) if (Date.now() > end) assert.fail(why + ': ' + Object.keys(inKimi())); };
   t.after(() => app.applyConfigPatch({ agentCliType: 'claude', externalMcpServers: [] }));
   fs.mkdirSync(process.env.KIMI_CODE_HOME, { recursive: true }); fs.writeFileSync(file, JSON.stringify({ mcpServers: { mine: { command: 'my-own' } } }));
   await app.applyConfigPatch({ claudePath: keeping, agentCliType: 'kimi', includeWorkbenchMcp: true, externalMcpServers: [] }); begin();
