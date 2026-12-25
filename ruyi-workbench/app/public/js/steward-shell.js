@@ -218,7 +218,6 @@ export function createStewardShellDomain({
     presenceState = next;
     const avatar = byId('stewardAvatar');
     if (avatar) {
-      avatar.dataset.state = next;
       showStewardFigure(avatar, next);
       if (entering) {
         avatar.classList.remove('pulse', 'shake');

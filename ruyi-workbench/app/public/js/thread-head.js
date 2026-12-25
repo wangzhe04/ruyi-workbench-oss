@@ -195,8 +195,7 @@ export function createThreadHead({
     if (avatarHost) {
       avatarHost.classList.add('steward-avatar');
       // 与管家视角里是同一个人、同一个 data-state（图形的唯一来源是 js/steward-figure.js）；18px 用最小那一份图。
-      avatarHost.dataset.state = String(presenceState() || 'idle');
-      showStewardFigure(avatarHost, avatarHost.dataset.state, ['S']);
+      showStewardFigure(avatarHost, String(presenceState() || 'idle'), ['S']);
     }
     const text = byId('threadStewardText');
     if (text) text.textContent = t(key);

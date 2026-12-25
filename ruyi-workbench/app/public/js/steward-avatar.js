@@ -25,13 +25,12 @@ function buildFigure(state, size) {
   return node('svg', { class: 'sa-svg', 'data-size': size, viewBox: STEWARD_FIGURE[size].viewBox, 'aria-hidden': 'true' }, parts);
 }
 
-// 把 host 里的人换成 state 的样子。sizes：L 用在 40px 以上、M 用在 24～39px、S 用在更小处；给两份时由样式层按所在位置显示一份。
+// 把 host 里的人换成 state 的样子，并把 data-state 写上（颜色与动作照它选）。sizes：L 用在 40px 以上、M 用在 24～39px、S 用在更小处；给两份时由样式层按所在位置显示一份。
 // 同一状态再画一次什么都不做：轮询每一拍都会走到这里，重画会打断正在播的动作。
 export function showStewardFigure(host, state, sizes = ['L', 'M']) {
-  if (!host || typeof host.replaceChildren !== 'function') return '';
   const known = Object.hasOwn(STEWARD_FIGURE.L, state) && state !== 'viewBox' ? state : 'idle';
-  if (host.dataset.figure === known) return known;
+  host.dataset.state = known;
+  if (host.dataset.figure === known) return;
   host.replaceChildren(...sizes.map(size => buildFigure(known, size)));
   host.dataset.figure = known;
-  return known;
 }
