@@ -1574,6 +1574,9 @@ function maskedSecretConflicts(incoming, current) {
       }
     }
   }
+  if (typeof incoming.networkProxyUrl === 'string' && urlStillMasked(restoredProxyUrl(incoming.networkProxyUrl, cfg))) {
+    out.push({ scope: 'network', id: 'networkProxyUrl', label: '代理地址', fields: ['networkProxyUrl'], reason: 'masked_url' });
+  }
   if (incoming.searchBackend && typeof incoming.searchBackend === 'object') {
     const sb = incoming.searchBackend;
     const baseUrl = restoreDisplayUrl(typeof sb.baseUrl === 'string' ? sb.baseUrl : '', restores);
@@ -1609,6 +1612,7 @@ function maskedSecretConflicts(incoming, current) {
 }
 // 拒绝时给用户看的那一句(中文,与 /api/provider/test 那几句人话同口径)。只报条目名与字段名,绝不带值。
 function maskedSecretConflictMessage(conflicts) {
+  if ((conflicts || []).every(c => c && c.scope === 'network')) return '这次保存没有写入:代理地址改过了,里面的密码还是遮起来的那一串。请把整个地址连同密码重新填一次。';
   const names = (Array.isArray(conflicts) ? conflicts : []).map(c => (c && (c.label || c.id)) || '?');
   return `这次保存没有写入:${names.join('、')} 的地址变了(或是新条目),而密钥框里回传的还是遮起来的那一串 ——`
     + '为防止把真密钥贴到新端点上,如意不会把旧密钥跟过去。请重新填一次密钥(或把密钥框清空后再保存),然后重试。';
@@ -1807,6 +1811,18 @@ function configSecretValueOrCleared(value) {
 function configUrlOrCleared(value) {
   return (typeof value === 'string' && value.includes(KEY_MASK_PREFIX)) ? '' : value;
 }
+// The address of a typed-in proxy as it is shown: the user name stays, what stands behind it is replaced whole (no last characters).
+function maskProxyUrl(value) {
+  return String(value || '').replace(/^((?:[a-z][a-z0-9+.-]*:\/\/)?)(.*)@/i, (all, scheme, userinfo) => {
+    const colon = userinfo.indexOf(':');
+    return scheme + (colon < 0 ? '' : userinfo.slice(0, colon + 1)) + KEY_MASK_PREFIX + '@';
+  });
+}
+// The shown form that comes back unchanged means the stored one.
+function restoredProxyUrl(incoming, current) {
+  const stored = String((current && current.networkProxyUrl) || '');
+  return incoming === maskProxyUrl(stored) ? stored : incoming;
+}
 // v0.9-S9: single mask helper covering ALL config secrets that leave the process in an API response:
 // every providers[].apiKey AND searchBackend.apiKey. Returns a shallow-enough copy so mutating the mask
 // never touches the on-disk config. providers[] additionally gets a `hasKey` boolean (UI "key present"
@@ -1842,6 +1858,7 @@ function maskSecrets(config) {
   // POST /api/config 的回包把它明文下发。同一条 maskKey 规则;不加 has… 布尔 —— 设置页那个输入框与
   // providers[].apiKey 同一模具(掩码原样播种、原样回传,保存路径的 unmaskSecrets 还原),用不上它。
   if (typeof config.modelsApiKey === 'string') out.modelsApiKey = maskKey(config.modelsApiKey);
+  if (typeof config.networkProxyUrl === 'string') out.networkProxyUrl = maskProxyUrl(config.networkProxyUrl);
   if (typeof config.modelsApiBase === 'string' && config.modelsApiBase) out.modelsApiBase = safeUrlForDisplay(config.modelsApiBase);   // 107-S2(L3):Claude CLI 第三方端点地址同族
   // 107-S0b:外部 MCP 连接器 —— env／headers 的值全遮、args 显示脱敏(口径见上面 maskExternalMcpServerForDisplay)。
   // 107-S2:再加远程条目的 url。
@@ -1895,6 +1912,7 @@ function unmaskSecrets(incoming, current) {
       return r;
     });
   }
+  if (typeof incoming.networkProxyUrl === 'string') out.networkProxyUrl = restoredProxyUrl(incoming.networkProxyUrl, current);
   if (incoming.searchBackend && typeof incoming.searchBackend === 'object') {
     const sb = { ...incoming.searchBackend };
     if (typeof sb.baseUrl === 'string') sb.baseUrl = restoreDisplayUrl(sb.baseUrl, urlRestores);

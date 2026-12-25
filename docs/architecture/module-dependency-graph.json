@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 178,
-    "providedSymbols": 5876,
-    "requiredSymbols": 5655,
-    "edges": 1201,
+    "modules": 179,
+    "providedSymbols": 5883,
+    "requiredSymbols": 5664,
+    "edges": 1205,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -748,6 +748,7 @@
         "mutateConfig",
         "normalizeConfig",
         "normalizeDesktopPythonCandidate",
+        "normalizeNetworkSettings",
         "normalizeStewardManagedWorkspaces",
         "normalizeVisionHistoryBudgetMiB",
         "normalizeWorkspacePathString",
@@ -3926,6 +3927,7 @@
         "NATIVE_CLAUDE_AGENT_RESULT_MAX_CHARS",
         "OLDEST_COMPONENT_CONTRACT",
         "OWN_TREE_KILL_PS",
+        "OutboundNetworkHooks",
         "PROMPT_DEADLINE_HORIZON_MS",
         "PROMPT_WAIT_UNLIMITED_MS",
         "PermissionWaitHooks",
@@ -7082,6 +7084,7 @@
         "maskKey",
         "maskMcpSecretValues",
         "maskProviders",
+        "maskProxyUrl",
         "maskSecrets",
         "maskedSecretConflictMessage",
         "maskedSecretConflicts",
@@ -7114,6 +7117,7 @@
         "restoreMcpArgs",
         "restoreMcpSecretValues",
         "restoreProviderDisplayUrls",
+        "restoredProxyUrl",
         "runClaudeTurn",
         "sanitizeExternalMcpCommon",
         "sanitizeExternalMcpServer",
@@ -12512,6 +12516,7 @@
         "componentFirstTools",
         "componentReadRequest",
         "componentsCalled",
+        "connectionErrorText",
         "createToolLoadingState",
         "defaultAgentIsolation",
         "desktopToolsDisabledReason",
@@ -20465,6 +20470,7 @@
         "HTML_VOID_TAGS",
         "NOT_READ_REASONS",
         "NativeSourceHooks",
+        "NetworkEnv",
         "OTHER_DOCUMENT_EXT",
         "OTHER_DOCUMENT_TYPES",
         "PATH_MATCH_WORKER_SRC",
@@ -21564,8 +21570,75 @@
       ]
     },
     {
-      "file": "12-tool-dispatch.js",
+      "file": "11h-outbound-network.js",
       "order": 124,
+      "layer": "tools",
+      "note": "3.4: settings 「网络」 (certificates Windows trusts; proxy off / of this computer / typed in) for Ruyi's own requests; where a request goes is decided by 11 proxyForUrl; fills OutboundNetworkHooks (04)",
+      "provides": [
+        "OutboundNetwork"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "http",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "OutboundNetworkHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "NetworkEnv",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "parseProxyUrl",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "proxyForUrl",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "12-tool-dispatch.js",
+      "order": 125,
       "layer": "tools",
       "note": "invokeAdaptiveMcpTool/TOOL_DISPATCH 注册表/toolCall",
       "provides": [
@@ -23802,7 +23875,7 @@
     },
     {
       "file": "12b-agent-sub-workspaces.js",
-      "order": 125,
+      "order": 126,
       "layer": "tools",
       "note": "Sub-workspaces of agent helpers: own project copy for commands, merge back, cleanup (called only through SubWorkspaceHooks)",
       "provides": [
@@ -24366,7 +24439,7 @@
     },
     {
       "file": "13f-native-tool-schemas.js",
-      "order": 126,
+      "order": 127,
       "layer": "transport",
       "note": "110-1: 从 13-http-router.js 搬出 MCP_TOOLS 原生工具 schema 数组(纯搬家,零行为变更)",
       "provides": [
@@ -24388,7 +24461,7 @@
     },
     {
       "file": "13-http-router.js",
-      "order": 127,
+      "order": 128,
       "layer": "transport",
       "note": "handleApi 全路由(49f 起 MCP/checkpoint/steer 三组域路由抽出至 13b)",
       "provides": [
@@ -25644,6 +25717,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "OutboundNetworkHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "readLogTailSnapshot",
           "kinds": [
             "call"
@@ -26563,7 +26643,7 @@
     },
     {
       "file": "13bq-hyperlink-page.js",
-      "order": 128,
+      "order": 129,
       "layer": "unclassified",
       "note": "The HyperLink window of a person: looks at the works of a thread, also those of components it may not call and of folders it worked in before; no model path (155, 3.2)",
       "provides": [
@@ -26687,7 +26767,7 @@
     },
     {
       "file": "13b-api-domain-routes.js",
-      "order": 129,
+      "order": 130,
       "layer": "transport",
       "note": "第49波49f(A1): handleApi 域分组拆分第一批 — MCP/checkpoint·storage/steer 三组域路由",
       "provides": [
@@ -27353,7 +27433,7 @@
     },
     {
       "file": "13c-overlay-routes.js",
-      "order": 130,
+      "order": 131,
       "layer": "transport",
       "note": "第53波 EC-B(53b):overlay 离线更新 API 编排层(precheck/apply/rollback/status,编排 Manage-Overlay.ps1 受测核心)",
       "provides": [
@@ -27487,7 +27567,7 @@
     },
     {
       "file": "13d-core-domain-routes.js",
-      "order": 131,
+      "order": 132,
       "layer": "transport",
       "note": "第65波 EC-D 收口:session CRUD、question/permission/plan 干预、Agent Run 查询/事件/控制三组后端域路由",
       "provides": [
@@ -28635,7 +28715,7 @@
     },
     {
       "file": "13e-pretender-index.js",
-      "order": 132,
+      "order": 133,
       "layer": "transport",
       "note": "第75c波 Pretender Mission/Intervention 可重建物化索引、revision cursor、ETag 与规模门",
       "provides": [
@@ -29021,7 +29101,7 @@
     },
     {
       "file": "13i-steward-inbox.js",
-      "order": 133,
+      "order": 134,
       "layer": "transport",
       "note": "第116波116b(116-2e 拆分):管家收件箱轮询器/三源增量归一化/游标(零行为搬家自 13g 前半)",
       "provides": [
@@ -29422,7 +29502,7 @@
     },
     {
       "file": "13j-steward-tool-base.js",
-      "order": 134,
+      "order": 135,
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家工具面共享底座 —— 共享常量/稳定信封/会话头读取/决策日志/记忆存储/读预算/派活原语(零行为搬家自 13g)",
       "provides": [
@@ -29997,7 +30077,7 @@
     },
     {
       "file": "13aa-steward-delivery.js",
-      "order": 135,
+      "order": 136,
       "layer": "unclassified",
       "note": "Bounded per-turn delivery evidence, file freshness and revision source projection via StewardHooks",
       "provides": [
@@ -30277,7 +30357,7 @@
     },
     {
       "file": "13k-steward-threads.js",
-      "order": 136,
+      "order": 137,
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家线程族工具 thread_*/quick_ask/threads_search 与收件箱行增强(零行为搬家自 13g)",
       "provides": [
@@ -31594,7 +31674,7 @@
     },
     {
       "file": "13l-steward-ops.js",
-      "order": 137,
+      "order": 138,
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家观察/决策/记忆/设置/内容管理族工具(零行为搬家自 13g)",
       "provides": [
@@ -32925,7 +33005,7 @@
     },
     {
       "file": "13g-steward.js",
-      "order": 138,
+      "order": 139,
       "layer": "transport",
       "note": "第116波116c(117波 T1 拆分):/api/steward/* 域路由、记忆面板、工具门控壳与 StewardHooks 注册表(工具实现已前移至 13j/13k/13l)",
       "provides": [
@@ -33560,7 +33640,7 @@
     },
     {
       "file": "13m-steward-runner-base.js",
-      "order": 139,
+      "order": 140,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):管家回合运行器共享底座 —— 落盘面与回合层常量/写工具白名单/运行时内存态/停机唤醒/管家会话单例(零行为搬家自 13h)",
       "provides": [
@@ -33759,7 +33839,7 @@
     },
     {
       "file": "13n-steward-arbiter.js",
-      "order": 140,
+      "order": 141,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):116h 线程间仲裁 —— 并发位/同 cwd 写锁/预算/可解释排队/饥饿提升(零行为搬家自 13h)",
       "provides": [
@@ -33972,7 +34052,7 @@
     },
     {
       "file": "13o-steward-runner-prompt.js",
-      "order": 141,
+      "order": 142,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):管家提示词装配(记忆块/线程摘要/总览/两个分叉入口)与输出契约解析(零行为搬家自 13h)",
       "provides": [
@@ -34513,7 +34593,7 @@
     },
     {
       "file": "13p-steward-runner-actions.js",
-      "order": 142,
+      "order": 143,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):actions 执行与降级/116-2b 自理动作/id 人话化/熔断/收件箱消息装配(零行为搬家自 13h)",
       "provides": [
@@ -35081,7 +35161,7 @@
     },
     {
       "file": "13p1-steward-checks.js",
-      "order": 143,
+      "order": 144,
       "layer": "unclassified",
       "note": "管家两件要读懂人话的事交给一次独立的小请求来核:这件事是不是用户这条消息里亲口要的、线程问的题管家能不能自己定;经 StewardHooks 供 13k / 13l 调用",
       "provides": [
@@ -35298,7 +35378,7 @@
     },
     {
       "file": "13q-steward-runner-turn.js",
-      "order": 144,
+      "order": 145,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):回合入口 runStewardTurn/收件箱去抖驱动/到访与归档/117l D2 递话通道/acts 落定(零行为搬家自 13h)",
       "provides": [
@@ -36065,7 +36145,7 @@
     },
     {
       "file": "13h-steward-runner.js",
-      "order": 145,
+      "order": 146,
       "layer": "transport",
       "note": "第116波116f(117波 T2 拆分):管家回合运行器族的 StewardHooks 注册表、/api/steward/{visit,message,act,arbiter} 路由、运行器状态与 thread_prioritize/thread_stop 两个工具实现(其余实现已前移至 13m/13n/13o/13p/13q)",
       "provides": [
@@ -36490,7 +36570,7 @@
     },
     {
       "file": "13br-thread-say.js",
-      "order": 146,
+      "order": 147,
       "layer": "unclassified",
       "note": "The one entry for the words of a person to a thread, from both views: decides between answer, running turn and new turn (155, 3.2; called only through ThreadHooks)",
       "provides": [
@@ -36701,7 +36781,7 @@
     },
     {
       "file": "13bs-thread-follow.js",
-      "order": 147,
+      "order": 148,
       "layer": "unclassified",
       "note": "A running turn event by event for every page that looks at the thread: log in memory, GET /api/chat/follow (155, 3.3; called only through ThreadHooks)",
       "provides": [
@@ -36820,7 +36900,7 @@
     },
     {
       "file": "13bt-thread-folder.js",
-      "order": 148,
+      "order": 149,
       "layer": "unclassified",
       "note": "A turn that waits for its folder goes to work in another one: an empty folder or a git worktree (155, 3.4; called only through ThreadHooks)",
       "provides": [
@@ -37160,7 +37240,7 @@
     },
     {
       "file": "13l1-steward-resource-scope.js",
-      "order": 149,
+      "order": 150,
       "layer": "unclassified",
       "note": "管家交办资源的文字推断(stewardResourceMatch + StewardHooks.planResources;只收窄、必用只认明确义务),零行为搬家自 13l;排在 13h 之后不打断管家族连续段,经 StewardHooks 延迟绑定由 13k 调用",
       "provides": [
@@ -37290,7 +37370,7 @@
     },
     {
       "file": "13r-event-stream.js",
-      "order": 150,
+      "order": 151,
       "layer": "transport",
       "note": "第121波 K2a(34 号文 §6.1):GET /api/events/stream 事件流 —— 进程内总线订阅、SSE 扇出、内存环断线补发、在场快照(零落盘;经 00-boot 的 EventStreamHooks 延迟绑定挂路由)",
       "provides": [
@@ -37486,7 +37566,7 @@
     },
     {
       "file": "13s-scheduler.js",
-      "order": 151,
+      "order": 152,
       "layer": "transport",
       "note": "第123波 M1(37 号文 §3.2/§3.3/§3.4;设计权威 29 号文 §4):定时任务调度器 —— tick 与四段触发、启动恢复(错过补一次/崩溃记 unknown)、上限与熔断、六条 /api/scheduler/tasks 路由、假时钟与崩溃钩子四个测试旗",
       "provides": [
@@ -37976,7 +38056,7 @@
     },
     {
       "file": "13t-steward-schedule.js",
-      "order": 152,
+      "order": 153,
       "layer": "transport",
       "note": "第123波 M2(37 号文 §3.5;设计权威 29 号文 §5/§8/§10):定时任务的管家面 —— 六个 steward_schedule_* 工具(沿 13g 门控壳)、reminder 出箱的 SchedulerHooks 两个回调、回来摘要的承诺三项读口。零入边(消费者只看 StewardHooks/SchedulerHooks),故不进任何环",
       "provides": [
@@ -38444,7 +38524,7 @@
     },
     {
       "file": "13u-migration-center.js",
-      "order": 153,
+      "order": 154,
       "layer": "transport",
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环",
       "provides": [
@@ -38896,7 +38976,7 @@
     },
     {
       "file": "13ab-privacy-api.js",
-      "order": 154,
+      "order": 155,
       "layer": "unclassified",
       "note": "81-P2: token-authenticated security settings and recovery API",
       "provides": [
@@ -39197,7 +39277,7 @@
     },
     {
       "file": "13ac-mcp-consumer.js",
-      "order": 155,
+      "order": 156,
       "layer": "unclassified",
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants",
       "provides": [
@@ -39503,7 +39583,7 @@
     },
     {
       "file": "13ae-cli-business-services.js",
-      "order": 156,
+      "order": 157,
       "layer": "unclassified",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks",
       "provides": [
@@ -40068,7 +40148,7 @@
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "order": 157,
+      "order": 158,
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
@@ -40394,7 +40474,7 @@
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "order": 158,
+      "order": 159,
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
@@ -41070,7 +41150,7 @@
     },
     {
       "file": "13ao-session-related.js",
-      "order": 159,
+      "order": 160,
       "layer": "unclassified",
       "note": "3.3:会话搜索「可能相关」一组的段落形状、排名与向量文件",
       "provides": [
@@ -41095,7 +41175,7 @@
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "order": 160,
+      "order": 161,
       "layer": "unclassified",
       "note": "M3-4 committed-message text index owner",
       "provides": [
@@ -41341,7 +41421,7 @@
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "order": 161,
+      "order": 162,
       "layer": "unclassified",
       "note": "M3-4 authorized UI/model/MCP fulltext consumers",
       "provides": [
@@ -41580,7 +41660,7 @@
     },
     {
       "file": "13ba-media-image-contract.js",
-      "order": 162,
+      "order": 163,
       "layer": "unclassified",
       "note": "M4 bounded in-memory image contract; production media owners unbound",
       "provides": [
@@ -41598,7 +41678,7 @@
     },
     {
       "file": "13bb-media-derived-store.js",
-      "order": 163,
+      "order": 164,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -41616,7 +41696,7 @@
     },
     {
       "file": "13bc-media-image-processor.js",
-      "order": 164,
+      "order": 165,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -41634,7 +41714,7 @@
     },
     {
       "file": "13bd-media-image-service.js",
-      "order": 165,
+      "order": 166,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -41652,7 +41732,7 @@
     },
     {
       "file": "13be-media-image-host.js",
-      "order": 166,
+      "order": 167,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -41887,7 +41967,7 @@
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "order": 167,
+      "order": 168,
       "layer": "unclassified",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted",
       "provides": [
@@ -41905,7 +41985,7 @@
     },
     {
       "file": "13bk-data-backup-format.js",
-      "order": 168,
+      "order": 169,
       "layer": "unclassified",
       "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes",
       "provides": [
@@ -41915,7 +41995,7 @@
     },
     {
       "file": "13bl-data-folders.js",
-      "order": 169,
+      "order": 170,
       "layer": "unclassified",
       "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data",
       "provides": [
@@ -41940,7 +42020,7 @@
     },
     {
       "file": "13bm-data-backup.js",
-      "order": 170,
+      "order": 171,
       "layer": "unclassified",
       "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name",
       "provides": [
@@ -41965,7 +42045,7 @@
     },
     {
       "file": "13bn-data-restore.js",
-      "order": 171,
+      "order": 172,
       "layer": "unclassified",
       "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here",
       "provides": [
@@ -41990,7 +42070,7 @@
     },
     {
       "file": "13bo-data-home.js",
-      "order": 172,
+      "order": 173,
       "layer": "unclassified",
       "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill",
       "provides": [
@@ -42022,7 +42102,7 @@
     },
     {
       "file": "13bp-data-backup-host.js",
-      "order": 173,
+      "order": 174,
       "layer": "unclassified",
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting",
       "provides": [
@@ -42328,7 +42408,7 @@
     },
     {
       "file": "13bs-data-stop-page.js",
-      "order": 174,
+      "order": 175,
       "layer": "unclassified",
       "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing",
       "provides": [
@@ -42493,7 +42573,7 @@
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "order": 175,
+      "order": 176,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -42612,7 +42692,7 @@
     },
     {
       "file": "13bs-document-reading.js",
-      "order": 176,
+      "order": 177,
       "layer": "unclassified",
       "note": "After a search in a folder with many documents the rest is read in the background, into the same memory; bound late to DocumentReadingHooks, no inbound edges",
       "provides": [
@@ -42756,7 +42836,7 @@
     },
     {
       "file": "14-main.js",
-      "order": 177,
+      "order": 178,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -53418,6 +53498,42 @@
       "direction": "backward"
     },
     {
+      "from": "11h-outbound-network.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "URL",
+        "http"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "11h-outbound-network.js",
+      "to": "00c-program-start.js",
+      "symbols": [
+        "programToStart"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "11h-outbound-network.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "OutboundNetworkHooks",
+        "logEvent"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "11h-outbound-network.js",
+      "to": "11-native-tools.js",
+      "symbols": [
+        "NetworkEnv",
+        "parseProxyUrl",
+        "proxyForUrl"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "12-tool-dispatch.js",
       "to": "00-boot.js",
       "symbols": [
@@ -54372,6 +54488,7 @@
       "symbols": [
         "LOG_TAIL_DEFAULT_LINES",
         "LOG_TAIL_MAX_LINES",
+        "OutboundNetworkHooks",
         "ToolboxHooks",
         "activeChildren",
         "componentWorkDir",

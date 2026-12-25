@@ -1583,7 +1583,7 @@
   "settings.monthlyBudget.amountPlaceholder": "如 200（留空 = 不设）",
   "settings.monthlyBudget.hint": "设置每月成本上限后，「用量」页签会显示进度；超出时给一条不阻断的软提示。只计所选币种的费用，别的币种不换算、不计入。留空 = 不设预算。金额只作估算参照，非实际扣费。",
   "settings.monthlyBudget.title": "月度成本预算（可选）",
-  "settings.network": "联网搜索",
+  "settings.network": "网络",
   "settings.network.hint": "配置后 AI 可以联网搜索；断网时自动读本地缓存。",
   "settings.outputStyle": "输出风格",
   "settings.outputStyle.concise": "简洁（直接给结果）",
@@ -6107,6 +6107,27 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin": "搜索服务失败时改用内置搜索"
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "你配的搜索服务出错时，退回公网的内置免费搜索。注意：查询词会发到公网。"
   ,"settings.catalog.capabilityProbeUrl": "联网探测地址"
+  ,"settings.catalog.outbound.title": "网络:代理与公司证书"
+  ,"settings.catalog.outbound.hint": "管整个如意发出的请求,不只是某一家服务。本机、内网地址、不带点的主机名和 *.local 永远直连。"
+  ,"settings.catalog.outbound.needsNode": "当前运行的 Node 没有这项功能,需要 24.14 或更高版本。"
+  ,"settings.catalog.trustSystemCertificates": "信任 Windows 里已装的证书"
+  ,"settings.catalog.trustSystemCertificates.hint": "公司内网常用自己的证书。打开后立即生效;关掉要重启如意才生效。开着时,能往 Windows 里装证书的一方(公司、安全软件)可以看到往来内容,浏览器也是这样。"
+  ,"settings.catalog.networkProxyMode": "代理"
+  ,"settings.catalog.networkProxyMode.hint": "「这台电脑的设置」读环境变量 HTTPS_PROXY、HTTP_PROXY、NO_PROXY,没有时读 Windows 里填的「地址:端口」(不支持自动配置脚本)。「不设代理」时联网工具仍照旧读这几个环境变量。"
+  ,"settings.catalog.proxyMode.off": "不设代理"
+  ,"settings.catalog.proxyMode.system": "用这台电脑的设置"
+  ,"settings.catalog.proxyMode.manual": "自己填"
+  ,"settings.catalog.networkProxyUrl": "代理地址"
+  ,"settings.catalog.networkProxyUrl.hint": "写成 主机:端口,或 http://用户名:密码@主机:端口。密码里的 @ 写成 %40。存好后密码只显示 ••••。"
+  ,"settings.catalog.networkProxyUrl.placeholder": "http://proxy.corp.example:8080"
+  ,"settings.catalog.networkProxyBypass": "另外直连的地址"
+  ,"settings.catalog.networkProxyBypass.hint": "用逗号隔开,例如 *.corp.example, git.example.com。"
+  ,"settings.catalog.networkProxyBypass.placeholder": "*.corp.example"
+  ,"provider.testError.certificate": "这个证书不在如意信任的名单里。公司内网常见:打开「信任 Windows 里已装的证书」再试。"
+  ,"provider.testError.certificateUnknown": "这个证书不在如意信任的名单里:请公司的 IT 把根证书装进 Windows,装好后重启如意。({{detail}})"
+  ,"provider.testError.proxyAvailable": "连不上,而这台电脑设了代理。要走它试试吗?({{detail}})"
+  ,"provider.testError.openNetwork.trustSystemCertificates": "去打开证书设置"
+  ,"provider.testError.openNetwork.networkProxyMode": "去设置代理"
   ,"settings.catalog.capabilityProbeUrl.hint": "检测「能不能上网」时访问的地址。留空时访问当前服务商地址（本机和局域网地址除外）、www.baidu.com 和 cn.bing.com；如果只配了本机或局域网的模型、默认也用它们、又关了联网搜索，就一个都不访问。填了就只访问这一个，内网环境可填内网地址。"
   ,"settings.catalog.includeWorkbenchMcp": "把如意的工具提供给命令行引擎"
   ,"settings.catalog.includeWorkbenchMcp.hint": "Claude Code、Kimi Code 通过 MCP 用上如意的文件、搜索、桌面等工具。关掉后它们只用自己的工具。"

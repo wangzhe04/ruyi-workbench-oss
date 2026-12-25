@@ -1583,7 +1583,7 @@
   "settings.monthlyBudget.amountPlaceholder": "e.g. 200 (leave blank for no budget)",
   "settings.monthlyBudget.hint": "Set a monthly cost cap to show progress in Usage. Going over it shows a non-blocking reminder. Only costs in the chosen currency count; others are neither converted nor added. Leave it blank for no budget; amounts are estimates, not actual charges.",
   "settings.monthlyBudget.title": "Monthly cost budget (optional)",
-  "settings.network": "Web search",
+  "settings.network": "Network",
   "settings.network.hint": "Once configured, AI can search the web and automatically use the local cache while offline.",
   "settings.outputStyle": "Response style",
   "settings.outputStyle.concise": "Concise (answer first)",
@@ -6107,6 +6107,27 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin": "Fall back to built-in search"
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "If your configured search service fails, fall back to the free public built-in search. Note: queries go to the public internet."
   ,"settings.catalog.capabilityProbeUrl": "Connectivity probe URL"
+  ,"settings.catalog.outbound.title": "Network: proxy and company certificates"
+  ,"settings.catalog.outbound.hint": "Applies to every request Ruyi itself sends, not to one service. This computer, private addresses, names without a dot and *.local always go direct."
+  ,"settings.catalog.outbound.needsNode": "The Node that runs Ruyi does not have this; it needs 24.14 or later."
+  ,"settings.catalog.trustSystemCertificates": "Trust the certificates installed in Windows"
+  ,"settings.catalog.trustSystemCertificates.hint": "Company networks often use their own certificate. On takes effect at once; off takes effect after Ruyi restarts. While it is on, whoever can install certificates in Windows (your company, security software) can see the traffic, as with a browser."
+  ,"settings.catalog.networkProxyMode": "Proxy"
+  ,"settings.catalog.networkProxyMode.hint": "\"This computer's settings\" reads HTTPS_PROXY, HTTP_PROXY and NO_PROXY, else the plain host:port set in Windows (no automatic configuration script). With \"No proxy\" the web tools still read these variables as before."
+  ,"settings.catalog.proxyMode.off": "No proxy"
+  ,"settings.catalog.proxyMode.system": "This computer's settings"
+  ,"settings.catalog.proxyMode.manual": "Typed in"
+  ,"settings.catalog.networkProxyUrl": "Proxy address"
+  ,"settings.catalog.networkProxyUrl.hint": "Write host:port, or http://user:password@host:port. Write @ inside a password as %40. A saved password is shown as ••••."
+  ,"settings.catalog.networkProxyUrl.placeholder": "http://proxy.corp.example:8080"
+  ,"settings.catalog.networkProxyBypass": "More addresses that go direct"
+  ,"settings.catalog.networkProxyBypass.hint": "Separated by commas, for example *.corp.example, git.example.com."
+  ,"settings.catalog.networkProxyBypass.placeholder": "*.corp.example"
+  ,"provider.testError.certificate": "This certificate is not on the list Ruyi trusts. Common in company networks: turn on \"Trust the certificates installed in Windows\" and try again."
+  ,"provider.testError.certificateUnknown": "This certificate is not on the list Ruyi trusts: ask your IT to install the root certificate in Windows, then restart Ruyi. ({{detail}})"
+  ,"provider.testError.proxyAvailable": "Cannot connect, and this computer has a proxy set. Try going through it? ({{detail}})"
+  ,"provider.testError.openNetwork.trustSystemCertificates": "Open the certificate setting"
+  ,"provider.testError.openNetwork.networkProxyMode": "Open the proxy setting"
   ,"settings.catalog.capabilityProbeUrl.hint": "The address used to check network access. When empty: the current provider address (unless it is on this computer or the local network), www.baidu.com and cn.bing.com. With only local models, one of them as the default, and web search off, none of them is contacted. When set: only this one; in closed networks use an intranet host."
   ,"settings.catalog.includeWorkbenchMcp": "Offer Ruyi's tools to CLI engines"
   ,"settings.catalog.includeWorkbenchMcp.hint": "Lets Claude Code and Kimi Code use Ruyi's file, search and desktop tools via MCP. When off, they use only their own tools."

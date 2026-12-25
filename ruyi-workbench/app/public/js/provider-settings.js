@@ -81,7 +81,17 @@ const PROVIDER_TEST_ERROR_KEYS = Object.freeze({
   'provider.test_unauthorized': 'unauthorized', 'provider.test_not_found': 'notFound', 'provider.test_model_rejected': 'modelRejected',
   'provider.test_unreachable': 'unreachable', 'provider.test_needs_model': 'needsModel', 'provider.test_failed': 'failed',
   'provider.test_wrong_protocol': 'wrongProtocol', 'provider.test_no_credit': 'noCredit',
+  'provider.test_certificate': 'certificate', 'provider.test_certificate_unknown': 'certificateUnknown', 'provider.test_proxy_available': 'proxyAvailable',
 });
+// 这次没通、而设置「网络」里有一项帮得上(服务端 11h 在回包里点名):一枚带过去的按钮。
+export function networkSettingButtons(payload, openTab) {
+  const key = payload && payload.setting;
+  if (key !== 'trustSystemCertificates' && key !== 'networkProxyMode') return [];
+  const button = el('button', 'btn-sm prov-network-setting', t('provider.testError.openNetwork.' + key));
+  button.type = 'button';
+  button.onclick = () => { openTab('network', true); $('setcat_' + key)?.scrollIntoView({ block: 'center' }); $('setcat_' + key)?.focus(); };
+  return [button];
+}
 // 住在模块顶层并导出:设置页(下面工厂里的 paintProviderTestFailure)与向导(session-experience.js 注入)「测试连接」的失败文案同一张表、同一个函数,不各写一份。
 export function providerTestErrorText(payload) {
   const coded = payload && PROVIDER_TEST_ERROR_KEYS[payload.code];
@@ -2624,7 +2634,7 @@ function paintProviderTestFailure(status, provider, payload) {
   const downKey = localEndpointDownKey(String((provider && provider.id) || '').replace(/-\d+$/, ''), provider && provider.baseUrl);
   const local = downKey && payload && payload.errorClass === 'network_down';
   const line = el('span', '', '✗ ' + (local ? t(downKey) : providerTestErrorText(payload)));
-  if (!downKey) { status.replaceChildren(line); return; }
+  if (!downKey) { status.replaceChildren(line, ...networkSettingButtons(payload, switchSettingsTab)); return; }
   const readBtn = el('button', 'btn-sm prov-local-manual', t('onboarding.wizard.provider.localDown.readManual'));
   readBtn.type = 'button';
   readBtn.onclick = () => { openSharedHelpDoc({ docId: ONBOARDING_MANUAL_DOC_ID, anchor: t(LOCAL_MODELS_ANCHOR_KEY) }); };

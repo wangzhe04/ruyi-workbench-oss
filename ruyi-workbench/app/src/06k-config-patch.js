@@ -95,13 +95,14 @@ async function applyConfigPatch(rawBody, options = {}) {
     // 遮过,原样回传要对回真值;不写回的话一次保存就把它写成脱敏形(且 normalizeConfig 那道闸会清空它)。
     if ((body && Array.isArray(body.providers)) || (body && body.searchBackend && typeof body.searchBackend === 'object')
       || (body && typeof body.modelsApiKey === 'string') || (body && typeof body.modelsApiBase === 'string')
-      || (body && Array.isArray(body.externalMcpServers))) {
+      || (body && Array.isArray(body.externalMcpServers)) || (body && typeof body.networkProxyUrl === 'string')) {
       const restored = unmaskSecrets(body, current);
       if (Array.isArray(body.providers)) merged.providers = restored.providers;
       if (body.searchBackend && typeof body.searchBackend === 'object') merged.searchBackend = restored.searchBackend;
       if (typeof body.modelsApiKey === 'string') merged.modelsApiKey = restored.modelsApiKey;
       if (typeof body.modelsApiBase === 'string') merged.modelsApiBase = restored.modelsApiBase;
       if (Array.isArray(body.externalMcpServers)) merged.externalMcpServers = restored.externalMcpServers;
+      if (typeof body.networkProxyUrl === 'string') merged.networkProxyUrl = restored.networkProxyUrl;
     }
     // 2026-09-21(用户真机,日志 config_providers_shrunk lost:['toolbox-asr-shim']):`toolbox-` 前缀的服务商归自动发现所有 ——
     // 04f syncToolboxProviders 增删它们,走 mutateConfig 不经这里。设置页整份保存上传的是一份【草稿快照】:页面加载时播种,

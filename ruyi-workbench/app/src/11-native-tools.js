@@ -5010,16 +5010,18 @@ function proxyNoProxyMatches(host, port, noProxy) {
   return false;
 }
 // 目标 URL 该走哪个代理:返回 parseProxyUrl 的结果,或 null(直连)。env 可传入以便测试。
+// What settings 「网络」 decided (11h): the variables to go by, or null = the environment of Ruyi, as before these settings.
+const NetworkEnv = { proxy: null };
 function proxyForUrl(target, env) {
-  const e = env || process.env;
+  const e = env || NetworkEnv.proxy || process.env;
   let u;
   try { u = target instanceof URL ? target : new URL(String(target)); } catch { return null; }
   const https = u.protocol === 'https:';
   if (!https && u.protocol !== 'http:') return null;
-  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (host === 'localhost' || host === '::1' || isPrivateIpv4(host) || /\.local$/.test(host)) return null;
+  const host = u.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
+  if (/(?:^|\.)localhost$/.test(host) || isPrivateIpv4(host) || /\.local$/.test(host)) return null;
   if (!host.includes('.') && !host.includes(':')) return null;              // 单标签内网主机名
-  if (/^f[cd][0-9a-f]{0,2}:|^fe80:/.test(host)) return null;                // IPv6 ULA / link-local
+  if (host.includes(':') && isPrivateAddress({ family: 6, address: host })) return null;   // IPv6: itself, ULA, link-local, an IPv4 of these inside
   const pick = (...names) => { for (const n of names) { const v = e[n]; if (v && String(v).trim()) return String(v).trim(); } return ''; };
   const raw = https ? pick('HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy') : pick('HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy');
   if (!raw) return null;
@@ -5513,10 +5515,10 @@ function webFetchFailMessage(got) {
   const fc = (got && got.failClass) || 'other';
   const code = got && got.statusCode;
   switch (fc) {
-    case 'dns': return { error: '域名解析失败(网址可能不存在)', hint: '检查网址拼写是否正确;若本机需要经代理上网,请设置 HTTPS_PROXY / HTTP_PROXY 环境变量后重启工作台' };
-    case 'connect': return { error: '无法连接到该网站', hint: '确认网址可访问,或稍后重试;若本机需要经代理上网,请设置 HTTPS_PROXY / HTTP_PROXY 环境变量后重启工作台' };
+    case 'dns': return { error: '域名解析失败(网址可能不存在)', hint: '检查网址拼写是否正确;若本机需要经代理上网,请在设置的「网络」里打开代理(或设置 HTTPS_PROXY / HTTP_PROXY 环境变量后重启工作台)' };
+    case 'connect': return { error: '无法连接到该网站', hint: '确认网址可访问,或稍后重试;若本机需要经代理上网,请在设置的「网络」里打开代理(或设置 HTTPS_PROXY / HTTP_PROXY 环境变量后重启工作台)' };
     // NE-10:代理这一段出的错(连不上代理 / 代理拒绝 CONNECT / 需要认证);got.error 已带上代理地址与状态码。
-    case 'proxy': return { error: (got && got.error) || '通过代理访问失败', hint: '检查 HTTPS_PROXY / HTTP_PROXY / NO_PROXY 环境变量与代理本身是否可用(工作台读取这几个环境变量,改后需重启)' };
+    case 'proxy': return { error: (got && got.error) || '通过代理访问失败', hint: '检查设置「网络」里的代理(或 HTTPS_PROXY / HTTP_PROXY / NO_PROXY 环境变量,改变量后需重启)与代理本身是否可用' };
     case 'reset': return { error: '连接被中断(对方服务器断开、可能有反爬限制,或代理连不到这个域名)', hint: '先检查网址拼写;公网内容可用 web_search 找替代来源' };
     case 'tls': return { error: 'HTTPS 证书/握手失败', hint: '该站点的安全证书异常,谨慎访问' };
     case 'timeout': return { error: '抓取超时', hint: '网站响应过慢,稍后重试或换个来源' };

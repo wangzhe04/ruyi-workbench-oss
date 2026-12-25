@@ -6,7 +6,7 @@ const CredentialVault = ((cryptoApi) => {
   const fail = (suffix, details) => { throw Object.assign(new Error('credential_vault.' + suffix), { code: 'credential_vault.' + suffix, apiCode: 'credential_vault.' + suffix, statusCode: 503, ...details }); };
   function collision(pointer, reason) {
     // Pointers from disk are untrusted. Include only recognized field names and bounded indices in diagnostics.
-    const safeField = /^\/(?:providers\/\d{1,2}\/(?:extraHeaders|extraBaseUrls|apiKey|baseUrl|audioBaseUrl)|modelsApiKey|modelsApiBase|privacyRulesV1|searchBackend\/(?:apiKey|baseUrl)|externalMcpServers\/\d{1,2}\/(?:url|args|headers|env))$/.test(pointer) ? pointer : '';
+    const safeField = /^\/(?:providers\/\d{1,2}\/(?:extraHeaders|extraBaseUrls|apiKey|baseUrl|audioBaseUrl)|modelsApiKey|modelsApiBase|networkProxyUrl|privacyRulesV1|searchBackend\/(?:apiKey|baseUrl)|externalMcpServers\/\d{1,2}\/(?:url|args|headers|env))$/.test(pointer) ? pointer : '';
     fail('reference_collision', { credentialField: safeField, collisionReason: reason });
   }
   const empty = () => ({ schema: 1, instanceId: '', protectedKey: '', records: [] });
@@ -65,6 +65,7 @@ const CredentialVault = ((cryptoApi) => {
     visit(['privacyRulesV1'], config.privacyRulesV1, ['privacy-rules-v1'], 'value');
     visit(['modelsApiKey'], config.modelsApiKey, ['claude', config.modelsApiBase || ''], 'value');
     visit(['modelsApiBase'], config.modelsApiBase, ['claude', config.modelsApiBase], 'url');
+    visit(['networkProxyUrl'], config.networkProxyUrl, ['network-proxy', config.networkProxyUrl], 'url');
     if (object(config.searchBackend)) {
       const binding = ['search', config.searchBackend.baseUrl || '', config.searchBackend.type || ''];
       visit(['searchBackend', 'apiKey'], config.searchBackend.apiKey, binding, 'value');

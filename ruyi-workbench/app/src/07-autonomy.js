@@ -5,6 +5,11 @@ function providerLooksLikeOllama(provider) {
   if (/ollama/i.test(String(provider.id || '') + ' ' + String(provider.label || ''))) return true;
   try { return new URL(String(provider.baseUrl || '')).port === '11434'; } catch { return false; }
 }
+// fetch says only "fetch failed"; of a certificate the reason is kept, so that the connection test can say what helps (11h).
+function connectionErrorText(error) {
+  const code = String(error?.cause?.code || '');
+  return ((error && error.message) || 'fetch failed') + (/CERT|SIGNATURE/.test(code) ? ' (' + code + ')' : '');
+}
 // Best-effort model list from a provider's GET …/models. Never throws. 端点与请求头按协议问 04i 的登记表(与补全请求同一份)。
 // opts.contextModel:只为这一个模型补探窗口(10 refreshLocalContextProbe 的回合起点重探),即使它不在清单里(用户写的是
 // `qwen3`、清单里是 `qwen3:latest`);不传 = 清单里前 32 个缺窗口的模型(/api/models、测试连接)。
@@ -91,7 +96,7 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
     for (const m of models) if (m.contextLength) m.contextLength = cachedContextLength(provider, m.id) || m.contextLength;
     return { ok: true, models };
   } catch (e) {
-    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), models: [] };
+    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : connectionErrorText(e), models: [] };
   } finally { if (timer) clearTimeout(timer); }
 }
 // 「测试连接」的第二条路:端点不提供模型清单(多数 Anthropic 兼容网关的 /anthropic/v1/models 是 404,一些 OpenAI 兼容
@@ -116,7 +121,7 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
     const said = decoded && (String(decoded.text || '').trim() || String(decoded.reasoning || '').trim() || (decoded.toolCalls || []).length || Number((wire.normalizeUsage(decoded.usage) || {}).completion_tokens) > 0);
     return { ok: true, answered: Boolean(said) };
   } catch (e) {
-    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed') };
+    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : connectionErrorText(e) };
   } finally { if (timer) clearTimeout(timer); }
 }
 // v0.6: expose the workbench's own tools to a native provider as OpenAI function-calling schema.

@@ -1994,6 +1994,8 @@ function mcpSseMessageAddress(raw, own) {
   throw new Error(`mcp sse: 服务让消息发到 ${said},连接器的地址却是 ${own.origin},所以没有发送。两边的协议、主机和端口要一致:把连接器的地址改成服务报出的那个,或者让服务(或它前面的代理)报出你填的那个 / the service wants the messages at ${said}, on another origin than the connector (${own.origin}), so nothing was sent. Scheme, host and port must be the same: enter the connector with the address that the service names, or let the service, or the proxy in front of it, name the address you entered`);
 }
 
+// Settings 「网络」: filled by 11h, which is loaded later and stays outside the dependency ring (apply, support, explainTest, agentFor).
+const OutboundNetworkHooks = {};
 // ===================================================================================================
 // 49c — zero-dependency remote MCP client (03 §4.2). Two transports:
 //   * 'http'  — streamable HTTP (2025-03-26): POST JSON-RPC to one endpoint; the response is either
@@ -2072,7 +2074,7 @@ class McpHttpClient {
       };
       try { if (options.managedAssert) options.managedAssert(); } catch (error) { finish({ error: error.code || 'privacy.mcp_dispatch_changed' }); return; }
       const req = lib.request(u, {
-        method,
+        method, agent: OutboundNetworkHooks.agentFor?.(u),
         headers: { ...this._baseHeaders(extraHeaders, own?.stateless), ...(bodyBuf ? { 'Content-Length': bodyBuf.length } : {}) },
         timeout: Math.max(1000, timeoutMs || 10000),
       }, res => {
@@ -2269,7 +2271,7 @@ class McpHttpClient {
         reject(new Error('mcp sse: 等 endpoint 事件超时'));
         try { if (req) req.destroy(); } catch { /* ignore */ }
       }, mcpStartupRpcMs(this, 8000));
-      req = lib.request(u, { method: 'GET', headers: { ...this.headers, 'Accept': 'text/event-stream' } }, res => {
+      req = lib.request(u, { method: 'GET', agent: OutboundNetworkHooks.agentFor?.(u), headers: { ...this.headers, 'Accept': 'text/event-stream' } }, res => {
         if (res.statusCode >= 400) { clearTimeout(openTimer); reject(new Error('mcp sse: HTTP ' + res.statusCode)); res.resume(); return; }
         this._sseReq = req;
         res.setEncoding('utf8');

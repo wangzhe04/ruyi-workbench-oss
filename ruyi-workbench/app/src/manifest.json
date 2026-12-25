@@ -498,6 +498,10 @@
       "note": "HyperLink core: a component job that outlives its turn wakes its thread once, over the ledger of background work"
     },
     {
+      "file": "11h-outbound-network.js",
+      "note": "3.4: settings 「网络」 (certificates Windows trusts; proxy off / of this computer / typed in) for Ruyi's own requests; where a request goes is decided by 11 proxyForUrl; fills OutboundNetworkHooks (04)"
+    },
+    {
       "file": "12-tool-dispatch.js",
       "note": "invokeAdaptiveMcpTool/TOOL_DISPATCH 注册表/toolCall"
     },

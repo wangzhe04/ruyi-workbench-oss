@@ -708,6 +708,7 @@
         "mutateConfig",
         "normalizeConfig",
         "normalizeDesktopPythonCandidate",
+        "normalizeNetworkSettings",
         "normalizeStewardManagedWorkspaces",
         "normalizeVisionHistoryBudgetMiB",
         "normalizeWorkspacePathString",
@@ -3830,6 +3831,7 @@
         "NATIVE_CLAUDE_AGENT_RESULT_MAX_CHARS",
         "OLDEST_COMPONENT_CONTRACT",
         "OWN_TREE_KILL_PS",
+        "OutboundNetworkHooks",
         "PROMPT_DEADLINE_HORIZON_MS",
         "PROMPT_WAIT_UNLIMITED_MS",
         "PermissionWaitHooks",
@@ -6904,6 +6906,7 @@
         "maskKey",
         "maskMcpSecretValues",
         "maskProviders",
+        "maskProxyUrl",
         "maskSecrets",
         "maskedSecretConflictMessage",
         "maskedSecretConflicts",
@@ -6936,6 +6939,7 @@
         "restoreMcpArgs",
         "restoreMcpSecretValues",
         "restoreProviderDisplayUrls",
+        "restoredProxyUrl",
         "runClaudeTurn",
         "sanitizeExternalMcpCommon",
         "sanitizeExternalMcpServer",
@@ -12286,6 +12290,7 @@
         "componentFirstTools",
         "componentReadRequest",
         "componentsCalled",
+        "connectionErrorText",
         "createToolLoadingState",
         "defaultAgentIsolation",
         "desktopToolsDisabledReason",
@@ -20219,6 +20224,7 @@
         "HTML_VOID_TAGS",
         "NOT_READ_REASONS",
         "NativeSourceHooks",
+        "NetworkEnv",
         "OTHER_DOCUMENT_EXT",
         "OTHER_DOCUMENT_TYPES",
         "PATH_MATCH_WORKER_SRC",
@@ -21299,6 +21305,71 @@
         {
           "provider": "11-native-tools.js",
           "symbol": "readBackgroundJobs",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "11h-outbound-network.js",
+      "layer": "tools",
+      "provides": [
+        "OutboundNetwork"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "http",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "OutboundNetworkHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "NetworkEnv",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "parseProxyUrl",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "proxyForUrl",
           "kinds": [
             "call"
           ]
@@ -25374,6 +25445,13 @@
           "symbol": "makeAttachmentRecord",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "OutboundNetworkHooks",
+          "kinds": [
+            "read"
           ]
         },
         {

@@ -5169,6 +5169,11 @@ function defaultConfig() {
     // baseUrl (HEAD, 3s, cached 60s). A non-empty value overrides it (useful when no provider is set, or
     // for an air-gapped intranet health endpoint). normalizeConfig trims + length-caps it.
     capabilityProbeUrl: '',
+    // Settings 「网络」 (11h): for all of Ruyi's own requests. Off / off = as before these settings.
+    trustSystemCertificates: false,
+    networkProxyMode: 'off',       // off | system (of this computer) | manual
+    networkProxyUrl: '',           // manual only; may carry a password: masked on the way out, encrypted by the vault
+    networkProxyBypass: '',        // manual only; more addresses that go direct
     // v0.9-S1 (C1): UI density mode. 'pro' = full three-pane developer surface; 'simple' = the 人人可用
     // surface (debug/mcp tabs + composer advanced buttons hidden via CSS, humanized tool cards, +1px font).
     // Front-end drives it via document.documentElement[data-ui-mode]; normalizeConfig cleanses to the enum.
@@ -5631,6 +5636,20 @@ function componentReadAgreements(raw) {
   const rows = Object.entries(raw).filter(([id, names]) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(id) && Array.isArray(names)).slice(0, 50)
     .map(([id, names]) => [id, [...new Set(names.filter(name => typeof name === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(name)))].slice(0, 16)]).filter(([, names]) => names.length);
   return rows.length ? { readOnly: Object.fromEntries(rows) } : {};
+}
+
+// The settings of the network: the probe address of the capability matrix (§7.2), certificates and proxy (11h). Returns "changed".
+function normalizeNetworkSettings(config) {
+  let changed = false;
+  const set = (key, value) => { if (config[key] !== value) { config[key] = value; changed = true; } };
+  const text = (key, max) => (typeof config[key] === 'string' ? config[key].trim().slice(0, max) : '');
+  // '' = probe the active provider's baseUrl. No scheme check here: getCapabilities guards the HEAD itself.
+  set('capabilityProbeUrl', text('capabilityProbeUrl', 400));
+  set('trustSystemCertificates', config.trustSystemCertificates === true);
+  set('networkProxyMode', ['system', 'manual'].includes(config.networkProxyMode) ? config.networkProxyMode : 'off');
+  set('networkProxyUrl', configUrlOrCleared(text('networkProxyUrl', 500)));   // a mask is never written
+  set('networkProxyBypass', text('networkProxyBypass', 1000));
+  return changed;
 }
 
 // Fold older config files onto the current schema. Returns { config, changed, persisted }.
@@ -6107,12 +6126,7 @@ function normalizeConfig(raw, opts = {}) {
     config.compactModel = '';
     changed = true;
   }
-  // v0.8-S6: capabilityProbeUrl — string; trim + cap length. A non-string coerces to '' (probe the active
-  // provider's baseUrl instead). No scheme validation here: getCapabilities guards the HEAD fetch itself.
-  {
-    const raw0 = typeof config.capabilityProbeUrl === 'string' ? config.capabilityProbeUrl.trim().slice(0, 400) : '';
-    if (raw0 !== config.capabilityProbeUrl) { config.capabilityProbeUrl = raw0; changed = true; }
-  }
+  if (normalizeNetworkSettings(config)) changed = true;
   // v0.9-S1 (C1): uiMode / outputStyle — cleanse to their enums. An unknown value falls back to the
   // default ('simple' / 'detailed') so a corrupt config can never leave the UI in an undefined density/style.
   // 第36波(v1.7): uiMode 回退值与 defaultConfig 对齐('simple' = 人人可用面是产品默认;此前回退 'pro' 与
@@ -9408,7 +9422,7 @@ const CredentialVault = ((cryptoApi) => {
   const fail = (suffix, details) => { throw Object.assign(new Error('credential_vault.' + suffix), { code: 'credential_vault.' + suffix, apiCode: 'credential_vault.' + suffix, statusCode: 503, ...details }); };
   function collision(pointer, reason) {
     // Pointers from disk are untrusted. Include only recognized field names and bounded indices in diagnostics.
-    const safeField = /^\/(?:providers\/\d{1,2}\/(?:extraHeaders|extraBaseUrls|apiKey|baseUrl|audioBaseUrl)|modelsApiKey|modelsApiBase|privacyRulesV1|searchBackend\/(?:apiKey|baseUrl)|externalMcpServers\/\d{1,2}\/(?:url|args|headers|env))$/.test(pointer) ? pointer : '';
+    const safeField = /^\/(?:providers\/\d{1,2}\/(?:extraHeaders|extraBaseUrls|apiKey|baseUrl|audioBaseUrl)|modelsApiKey|modelsApiBase|networkProxyUrl|privacyRulesV1|searchBackend\/(?:apiKey|baseUrl)|externalMcpServers\/\d{1,2}\/(?:url|args|headers|env))$/.test(pointer) ? pointer : '';
     fail('reference_collision', { credentialField: safeField, collisionReason: reason });
   }
   const empty = () => ({ schema: 1, instanceId: '', protectedKey: '', records: [] });
@@ -9467,6 +9481,7 @@ const CredentialVault = ((cryptoApi) => {
     visit(['privacyRulesV1'], config.privacyRulesV1, ['privacy-rules-v1'], 'value');
     visit(['modelsApiKey'], config.modelsApiKey, ['claude', config.modelsApiBase || ''], 'value');
     visit(['modelsApiBase'], config.modelsApiBase, ['claude', config.modelsApiBase], 'url');
+    visit(['networkProxyUrl'], config.networkProxyUrl, ['network-proxy', config.networkProxyUrl], 'url');
     if (object(config.searchBackend)) {
       const binding = ['search', config.searchBackend.baseUrl || '', config.searchBackend.type || ''];
       visit(['searchBackend', 'apiKey'], config.searchBackend.apiKey, binding, 'value');
@@ -29941,6 +29956,8 @@ function mcpSseMessageAddress(raw, own) {
   throw new Error(`mcp sse: 服务让消息发到 ${said},连接器的地址却是 ${own.origin},所以没有发送。两边的协议、主机和端口要一致:把连接器的地址改成服务报出的那个,或者让服务(或它前面的代理)报出你填的那个 / the service wants the messages at ${said}, on another origin than the connector (${own.origin}), so nothing was sent. Scheme, host and port must be the same: enter the connector with the address that the service names, or let the service, or the proxy in front of it, name the address you entered`);
 }
 
+// Settings 「网络」: filled by 11h, which is loaded later and stays outside the dependency ring (apply, support, explainTest, agentFor).
+const OutboundNetworkHooks = {};
 // ===================================================================================================
 // 49c — zero-dependency remote MCP client (03 §4.2). Two transports:
 //   * 'http'  — streamable HTTP (2025-03-26): POST JSON-RPC to one endpoint; the response is either
@@ -30019,7 +30036,7 @@ class McpHttpClient {
       };
       try { if (options.managedAssert) options.managedAssert(); } catch (error) { finish({ error: error.code || 'privacy.mcp_dispatch_changed' }); return; }
       const req = lib.request(u, {
-        method,
+        method, agent: OutboundNetworkHooks.agentFor?.(u),
         headers: { ...this._baseHeaders(extraHeaders, own?.stateless), ...(bodyBuf ? { 'Content-Length': bodyBuf.length } : {}) },
         timeout: Math.max(1000, timeoutMs || 10000),
       }, res => {
@@ -30216,7 +30233,7 @@ class McpHttpClient {
         reject(new Error('mcp sse: 等 endpoint 事件超时'));
         try { if (req) req.destroy(); } catch { /* ignore */ }
       }, mcpStartupRpcMs(this, 8000));
-      req = lib.request(u, { method: 'GET', headers: { ...this.headers, 'Accept': 'text/event-stream' } }, res => {
+      req = lib.request(u, { method: 'GET', agent: OutboundNetworkHooks.agentFor?.(u), headers: { ...this.headers, 'Accept': 'text/event-stream' } }, res => {
         if (res.statusCode >= 400) { clearTimeout(openTimer); reject(new Error('mcp sse: HTTP ' + res.statusCode)); res.resume(); return; }
         this._sseReq = req;
         res.setEncoding('utf8');
@@ -49326,6 +49343,9 @@ function maskedSecretConflicts(incoming, current) {
       }
     }
   }
+  if (typeof incoming.networkProxyUrl === 'string' && urlStillMasked(restoredProxyUrl(incoming.networkProxyUrl, cfg))) {
+    out.push({ scope: 'network', id: 'networkProxyUrl', label: '代理地址', fields: ['networkProxyUrl'], reason: 'masked_url' });
+  }
   if (incoming.searchBackend && typeof incoming.searchBackend === 'object') {
     const sb = incoming.searchBackend;
     const baseUrl = restoreDisplayUrl(typeof sb.baseUrl === 'string' ? sb.baseUrl : '', restores);
@@ -49361,6 +49381,7 @@ function maskedSecretConflicts(incoming, current) {
 }
 // 拒绝时给用户看的那一句(中文,与 /api/provider/test 那几句人话同口径)。只报条目名与字段名,绝不带值。
 function maskedSecretConflictMessage(conflicts) {
+  if ((conflicts || []).every(c => c && c.scope === 'network')) return '这次保存没有写入:代理地址改过了,里面的密码还是遮起来的那一串。请把整个地址连同密码重新填一次。';
   const names = (Array.isArray(conflicts) ? conflicts : []).map(c => (c && (c.label || c.id)) || '?');
   return `这次保存没有写入:${names.join('、')} 的地址变了(或是新条目),而密钥框里回传的还是遮起来的那一串 ——`
     + '为防止把真密钥贴到新端点上,如意不会把旧密钥跟过去。请重新填一次密钥(或把密钥框清空后再保存),然后重试。';
@@ -49559,6 +49580,18 @@ function configSecretValueOrCleared(value) {
 function configUrlOrCleared(value) {
   return (typeof value === 'string' && value.includes(KEY_MASK_PREFIX)) ? '' : value;
 }
+// The address of a typed-in proxy as it is shown: the user name stays, what stands behind it is replaced whole (no last characters).
+function maskProxyUrl(value) {
+  return String(value || '').replace(/^((?:[a-z][a-z0-9+.-]*:\/\/)?)(.*)@/i, (all, scheme, userinfo) => {
+    const colon = userinfo.indexOf(':');
+    return scheme + (colon < 0 ? '' : userinfo.slice(0, colon + 1)) + KEY_MASK_PREFIX + '@';
+  });
+}
+// The shown form that comes back unchanged means the stored one.
+function restoredProxyUrl(incoming, current) {
+  const stored = String((current && current.networkProxyUrl) || '');
+  return incoming === maskProxyUrl(stored) ? stored : incoming;
+}
 // v0.9-S9: single mask helper covering ALL config secrets that leave the process in an API response:
 // every providers[].apiKey AND searchBackend.apiKey. Returns a shallow-enough copy so mutating the mask
 // never touches the on-disk config. providers[] additionally gets a `hasKey` boolean (UI "key present"
@@ -49594,6 +49627,7 @@ function maskSecrets(config) {
   // POST /api/config 的回包把它明文下发。同一条 maskKey 规则;不加 has… 布尔 —— 设置页那个输入框与
   // providers[].apiKey 同一模具(掩码原样播种、原样回传,保存路径的 unmaskSecrets 还原),用不上它。
   if (typeof config.modelsApiKey === 'string') out.modelsApiKey = maskKey(config.modelsApiKey);
+  if (typeof config.networkProxyUrl === 'string') out.networkProxyUrl = maskProxyUrl(config.networkProxyUrl);
   if (typeof config.modelsApiBase === 'string' && config.modelsApiBase) out.modelsApiBase = safeUrlForDisplay(config.modelsApiBase);   // 107-S2(L3):Claude CLI 第三方端点地址同族
   // 107-S0b:外部 MCP 连接器 —— env／headers 的值全遮、args 显示脱敏(口径见上面 maskExternalMcpServerForDisplay)。
   // 107-S2:再加远程条目的 url。
@@ -49647,6 +49681,7 @@ function unmaskSecrets(incoming, current) {
       return r;
     });
   }
+  if (typeof incoming.networkProxyUrl === 'string') out.networkProxyUrl = restoredProxyUrl(incoming.networkProxyUrl, current);
   if (incoming.searchBackend && typeof incoming.searchBackend === 'object') {
     const sb = { ...incoming.searchBackend };
     if (typeof sb.baseUrl === 'string') sb.baseUrl = restoreDisplayUrl(sb.baseUrl, urlRestores);
@@ -62570,6 +62605,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   'mcpCommandMode', 'permissionBridge', 'autonomyAutoResume', 'bridgeExternalToolsToProvider', 'toolbox', 'autoImportClaudeCodeMcp',
   'mediaProtocolProfiles', 'stewardWorkspaceParallelV1',                // 媒体请求协议与同工作区并发策略由用户配置
   'capabilityProbeUrl',                                                  // 出网探针地址(SSRF 面)
+  'trustSystemCertificates', 'networkProxyMode', 'networkProxyUrl', 'networkProxyBypass',   // 设置「网络」:信任哪些证书、流量经谁转发(安全面)
   // 127 波 2-quater B2(拍板 2「默认开,设置可关,管家自己改不了」):代批开关。**不是 confirm** —— confirm 档
   // 管家提一枚按钮、用户随手一按就翻了,等于管家能劝用户替它扩权。
   'stewardExemptDelegationV1',
@@ -70084,13 +70120,14 @@ async function applyConfigPatch(rawBody, options = {}) {
     // 遮过,原样回传要对回真值;不写回的话一次保存就把它写成脱敏形(且 normalizeConfig 那道闸会清空它)。
     if ((body && Array.isArray(body.providers)) || (body && body.searchBackend && typeof body.searchBackend === 'object')
       || (body && typeof body.modelsApiKey === 'string') || (body && typeof body.modelsApiBase === 'string')
-      || (body && Array.isArray(body.externalMcpServers))) {
+      || (body && Array.isArray(body.externalMcpServers)) || (body && typeof body.networkProxyUrl === 'string')) {
       const restored = unmaskSecrets(body, current);
       if (Array.isArray(body.providers)) merged.providers = restored.providers;
       if (body.searchBackend && typeof body.searchBackend === 'object') merged.searchBackend = restored.searchBackend;
       if (typeof body.modelsApiKey === 'string') merged.modelsApiKey = restored.modelsApiKey;
       if (typeof body.modelsApiBase === 'string') merged.modelsApiBase = restored.modelsApiBase;
       if (Array.isArray(body.externalMcpServers)) merged.externalMcpServers = restored.externalMcpServers;
+      if (typeof body.networkProxyUrl === 'string') merged.networkProxyUrl = restored.networkProxyUrl;
     }
     // 2026-09-21(用户真机,日志 config_providers_shrunk lost:['toolbox-asr-shim']):`toolbox-` 前缀的服务商归自动发现所有 ——
     // 04f syncToolboxProviders 增删它们,走 mutateConfig 不经这里。设置页整份保存上传的是一份【草稿快照】:页面加载时播种,
@@ -70842,6 +70879,11 @@ function providerLooksLikeOllama(provider) {
   if (/ollama/i.test(String(provider.id || '') + ' ' + String(provider.label || ''))) return true;
   try { return new URL(String(provider.baseUrl || '')).port === '11434'; } catch { return false; }
 }
+// fetch says only "fetch failed"; of a certificate the reason is kept, so that the connection test can say what helps (11h).
+function connectionErrorText(error) {
+  const code = String(error?.cause?.code || '');
+  return ((error && error.message) || 'fetch failed') + (/CERT|SIGNATURE/.test(code) ? ' (' + code + ')' : '');
+}
 // Best-effort model list from a provider's GET …/models. Never throws. 端点与请求头按协议问 04i 的登记表(与补全请求同一份)。
 // opts.contextModel:只为这一个模型补探窗口(10 refreshLocalContextProbe 的回合起点重探),即使它不在清单里(用户写的是
 // `qwen3`、清单里是 `qwen3:latest`);不传 = 清单里前 32 个缺窗口的模型(/api/models、测试连接)。
@@ -70928,7 +70970,7 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
     for (const m of models) if (m.contextLength) m.contextLength = cachedContextLength(provider, m.id) || m.contextLength;
     return { ok: true, models };
   } catch (e) {
-    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), models: [] };
+    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : connectionErrorText(e), models: [] };
   } finally { if (timer) clearTimeout(timer); }
 }
 // 「测试连接」的第二条路:端点不提供模型清单(多数 Anthropic 兼容网关的 /anthropic/v1/models 是 404,一些 OpenAI 兼容
@@ -70953,7 +70995,7 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
     const said = decoded && (String(decoded.text || '').trim() || String(decoded.reasoning || '').trim() || (decoded.toolCalls || []).length || Number((wire.normalizeUsage(decoded.usage) || {}).completion_tokens) > 0);
     return { ok: true, answered: Boolean(said) };
   } catch (e) {
-    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed') };
+    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : connectionErrorText(e) };
   } finally { if (timer) clearTimeout(timer); }
 }
 // v0.6: expose the workbench's own tools to a native provider as OpenAI function-calling schema.
@@ -95175,16 +95217,18 @@ function proxyNoProxyMatches(host, port, noProxy) {
   return false;
 }
 // 目标 URL 该走哪个代理:返回 parseProxyUrl 的结果,或 null(直连)。env 可传入以便测试。
+// What settings 「网络」 decided (11h): the variables to go by, or null = the environment of Ruyi, as before these settings.
+const NetworkEnv = { proxy: null };
 function proxyForUrl(target, env) {
-  const e = env || process.env;
+  const e = env || NetworkEnv.proxy || process.env;
   let u;
   try { u = target instanceof URL ? target : new URL(String(target)); } catch { return null; }
   const https = u.protocol === 'https:';
   if (!https && u.protocol !== 'http:') return null;
-  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (host === 'localhost' || host === '::1' || isPrivateIpv4(host) || /\.local$/.test(host)) return null;
+  const host = u.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
+  if (/(?:^|\.)localhost$/.test(host) || isPrivateIpv4(host) || /\.local$/.test(host)) return null;
   if (!host.includes('.') && !host.includes(':')) return null;              // 单标签内网主机名
-  if (/^f[cd][0-9a-f]{0,2}:|^fe80:/.test(host)) return null;                // IPv6 ULA / link-local
+  if (host.includes(':') && isPrivateAddress({ family: 6, address: host })) return null;   // IPv6: itself, ULA, link-local, an IPv4 of these inside
   const pick = (...names) => { for (const n of names) { const v = e[n]; if (v && String(v).trim()) return String(v).trim(); } return ''; };
   const raw = https ? pick('HTTPS_PROXY', 'https_proxy', 'ALL_PROXY', 'all_proxy') : pick('HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy');
   if (!raw) return null;
@@ -95678,10 +95722,10 @@ function webFetchFailMessage(got) {
   const fc = (got && got.failClass) || 'other';
   const code = got && got.statusCode;
   switch (fc) {
-    case 'dns': return { error: '域名解析失败(网址可能不存在)', hint: '检查网址拼写是否正确;若本机需要经代理上网,请设置 HTTPS_PROXY / HTTP_PROXY 环境变量后重启工作台' };
-    case 'connect': return { error: '无法连接到该网站', hint: '确认网址可访问,或稍后重试;若本机需要经代理上网,请设置 HTTPS_PROXY / HTTP_PROXY 环境变量后重启工作台' };
+    case 'dns': return { error: '域名解析失败(网址可能不存在)', hint: '检查网址拼写是否正确;若本机需要经代理上网,请在设置的「网络」里打开代理(或设置 HTTPS_PROXY / HTTP_PROXY 环境变量后重启工作台)' };
+    case 'connect': return { error: '无法连接到该网站', hint: '确认网址可访问,或稍后重试;若本机需要经代理上网,请在设置的「网络」里打开代理(或设置 HTTPS_PROXY / HTTP_PROXY 环境变量后重启工作台)' };
     // NE-10:代理这一段出的错(连不上代理 / 代理拒绝 CONNECT / 需要认证);got.error 已带上代理地址与状态码。
-    case 'proxy': return { error: (got && got.error) || '通过代理访问失败', hint: '检查 HTTPS_PROXY / HTTP_PROXY / NO_PROXY 环境变量与代理本身是否可用(工作台读取这几个环境变量,改后需重启)' };
+    case 'proxy': return { error: (got && got.error) || '通过代理访问失败', hint: '检查设置「网络」里的代理(或 HTTPS_PROXY / HTTP_PROXY / NO_PROXY 环境变量,改变量后需重启)与代理本身是否可用' };
     case 'reset': return { error: '连接被中断(对方服务器断开、可能有反爬限制,或代理连不到这个域名)', hint: '先检查网址拼写;公网内容可用 web_search 找替代来源' };
     case 'tls': return { error: 'HTTPS 证书/握手失败', hint: '该站点的安全证书异常,谨慎访问' };
     case 'timeout': return { error: '抓取超时', hint: '网站响应过慢,稍后重试或换个来源' };
@@ -99070,6 +99114,159 @@ const HyperLinkWake=(()=>{
   HyperLinkThreads.onWait(arm);
   return Object.freeze({look});
 })();
+
+// Settings 「网络」: what holds for all of Ruyi's own requests, not for one service.
+//   · company certificates: the certificates Windows already trusts are added to Node's list. Never an option to skip the check;
+//   · proxy: off / the one of this computer / typed in. WHETHER a request goes through it is decided in one place, proxyForUrl
+//     (11): this computer, private addresses, names without a dot and *.local always go direct. Node's NO_PROXY cannot say
+//     "private ranges", so Node's proxying agent is only used for the requests that proxyForUrl sends there.
+// Each switch needs a function of Node (24.14 has both); without it the page does not show the switch.
+// Children that Ruyi starts are not touched: process.env stays as it was, so a typed password is in no child's environment.
+const OutboundNetwork = (() => {
+  const tls = require('tls'), https = require('https');
+  const support = () => ({
+    certificates: typeof tls.setDefaultCACertificates === 'function' && typeof tls.getCACertificates === 'function',
+    proxy: typeof http.setGlobalProxyFromEnv === 'function',
+  });
+
+  // An address of a proxy as Node takes it; '' for anything else (socks, a PAC file, nonsense).
+  function proxyHref(raw) {
+    const text = String(raw || '').trim();
+    if (!text || !parseProxyUrl(text)) return '';
+    const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : 'http://' + text);
+    const user = u.username ? u.username + (u.password ? ':' + u.password : '') + '@' : '';
+    return u.protocol + '//' + user + u.host;
+  }
+  function environmentProxy(env) {
+    const pick = (...names) => String(names.map(name => env[name]).find(value => value && String(value).trim()) || '').trim();
+    const all = pick('ALL_PROXY', 'all_proxy');
+    return { HTTPS_PROXY: proxyHref(pick('HTTPS_PROXY', 'https_proxy') || all), HTTP_PROXY: proxyHref(pick('HTTP_PROXY', 'http_proxy') || all), NO_PROXY: pick('NO_PROXY', 'no_proxy') };
+  }
+  // The answer of `reg query` for the Internet settings of the user: only a plain host:port is taken (no "http=…;https=…", no PAC).
+  function windowsProxy(text) {
+    const value = name => (new RegExp('^\\s*' + name + '\\s+REG_\\w+\\s+(.*?)\\s*$', 'm').exec(String(text || '')) || [])[1] || '';
+    const server = value('ProxyServer');
+    if (!/^0x0*1$/i.test(value('ProxyEnable')) || !/^(?:https?:\/\/)?(?:\[[0-9a-f:.]+\]|[a-z0-9._-]+):\d{1,5}\/?$/i.test(server)) return null;
+    const href = proxyHref(server);
+    const bypass = value('ProxyOverride').split(';').map(item => item.trim()).filter(item => /^(?:\*\.)?[a-z0-9.-]+(?::\d+)?$/i.test(item));
+    return href ? { HTTPS_PROXY: href, HTTP_PROXY: href, NO_PROXY: bypass.join(',') } : null;
+  }
+  let fromWindows = null, asked = false, settings = null;
+  // Read once, when the settings are first applied, without anyone waiting for it.
+  function readWindowsProxy() {
+    if (asked || process.platform !== 'win32') return;
+    asked = true;
+    try {
+      require('child_process').execFile(programToStart('reg'), ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'],
+        { windowsHide: true, timeout: 5000 }, (error, stdout) => {
+          fromWindows = error ? null : windowsProxy(stdout);
+          if (fromWindows && settings) apply(settings);
+        });
+    } catch { /* no answer = no proxy of Windows */ }
+  }
+  // The proxy of this computer: the environment first, else the Windows setting.
+  function computerProxy() {
+    const own = environmentProxy(process.env);
+    if (own.HTTPS_PROXY || own.HTTP_PROXY || !fromWindows) return own;
+    return { ...fromWindows, NO_PROXY: [own.NO_PROXY, fromWindows.NO_PROXY].filter(Boolean).join(',') };
+  }
+  function proxyOfSettings(config) {
+    if (!support().proxy) return null;
+    if (config.networkProxyMode === 'system') return computerProxy();
+    if (config.networkProxyMode === 'manual') {
+      const href = proxyHref(config.networkProxyUrl);
+      return { HTTPS_PROXY: href, HTTP_PROXY: href, NO_PROXY: String(config.networkProxyBypass || '').replace(/;/g, ',') };
+    }
+    // A Node that was told by its own variable to use the proxy of the environment keeps doing so, under the same rule for what stays here.
+    return process.env.NODE_USE_ENV_PROXY ? environmentProxy(process.env) : null;
+  }
+
+  // fetch takes its dispatcher from these global slots. Node builds the proxying one (and, with NO_PROXY=*, one that never proxies);
+  // ours stands in the slot and asks proxyForUrl for every request, a redirect included.
+  const SLOT = /^Symbol\(undici\.globalDispatcher\.\d+\)$/;
+  const slots = () => Object.getOwnPropertySymbols(globalThis).filter(symbol => SLOT.test(String(symbol)));
+  function nodeDispatchers(env) {
+    const restore = http.setGlobalProxyFromEnv(env);
+    const found = new Map(slots().map(symbol => [symbol, globalThis[symbol]]));
+    restore();
+    return found;
+  }
+  let installed = null, installedKey = '';
+  function uninstall() {
+    if (!installed) return;
+    for (const [symbol, dispatcher] of installed.dispatchers) globalThis[symbol] = dispatcher;
+    if (installed.agents) [http.globalAgent, https.globalAgent] = installed.agents;
+    installed = null;
+  }
+  function install(env) {
+    const key = env && (env.HTTP_PROXY || env.HTTPS_PROXY) ? JSON.stringify(env) : '';
+    if (key === installedKey) return;
+    uninstall();
+    installedKey = key;
+    if (!key) return;
+    const any = env.HTTPS_PROXY || env.HTTP_PROXY;
+    const through = nodeDispatchers({ HTTP_PROXY: env.HTTP_PROXY, HTTPS_PROXY: env.HTTPS_PROXY, NO_PROXY: '' });
+    const direct = nodeDispatchers({ HTTP_PROXY: any, HTTPS_PROXY: any, NO_PROXY: '*' });
+    installed = { dispatchers: new Map(slots().map(symbol => [symbol, globalThis[symbol]])), agents: null };
+    for (const [symbol, proxied] of through) {
+      const plain = direct.get(symbol);
+      globalThis[symbol] = { dispatch: (options, handler) => (proxyForUrl(String(options.origin)) ? proxied : plain).dispatch(options, handler) };
+    }
+    // With NODE_USE_ENV_PROXY the global agents of http and https proxy by Node's own rule; those who proxy here say so themselves.
+    if (process.env.NODE_USE_ENV_PROXY) {
+      installed.agents = [http.globalAgent, https.globalAgent];
+      const options = { keepAlive: true, scheduling: 'lifo', timeout: 5000 };
+      [http.globalAgent, https.globalAgent] = [new http.Agent(options), new https.Agent(options)];
+    }
+  }
+  // For a request made with http/https directly (remote connectors): the agent that takes it to the proxy, or nothing.
+  function agentFor(u) {
+    if (!NetworkEnv.proxy || !proxyForUrl(u)) return undefined;
+    const { HTTP_PROXY, HTTPS_PROXY } = NetworkEnv.proxy;
+    return new (u.protocol === 'https:' ? https : http).Agent({ proxyEnv: { HTTP_PROXY, HTTPS_PROXY, NO_PROXY: '' } });
+  }
+
+  let certificatesAdded = false;
+  function addSystemCertificates() {
+    if (certificatesAdded || !support().certificates) return;
+    try {
+      tls.setDefaultCACertificates([...new Set([...tls.getCACertificates('default'), ...tls.getCACertificates('system')])]);
+      certificatesAdded = true;   // switching off takes effect at the next start
+    } catch (error) { logEvent({ kind: 'network_certificates_failed', code: String(error && error.code || '') }); }
+  }
+
+  // At start and after every save of the settings.
+  function apply(config) {
+    settings = config;
+    readWindowsProxy();
+    if (config.trustSystemCertificates === true) addSystemCertificates();
+    try {
+      NetworkEnv.proxy = proxyOfSettings(config);
+      install(NetworkEnv.proxy);
+    } catch (error) { logEvent({ kind: 'network_proxy_failed', code: String(error && error.code || '') }); }   // never the message: it can quote the address
+  }
+
+  // A failed connection test (13 /api/provider/test) that this page of the settings can help with.
+  const UNKNOWN_ISSUER = /SELF_SIGNED|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT|CERT_UNTRUSTED/;
+  function explainTest(probe, provider, config) {
+    if (!probe || probe.ok) return probe;
+    if (UNKNOWN_ISSUER.test(String(probe.detail || probe.error || ''))) {
+      const trusted = config.trustSystemCertificates === true, can = support().certificates;
+      return { ...probe, errorClass: 'network_down', code: can && !trusted ? 'provider.test_certificate' : 'provider.test_certificate_unknown',
+        error: can && !trusted ? '这个证书不在如意信任的名单里。公司内网常见:打开「信任 Windows 里已装的证书」再试。'
+          : '这个证书不在如意信任的名单里:请公司的 IT 把根证书装进 Windows' + (can ? ',装好后重启如意。' : '(当前运行的 Node 需要 24.14 以上才能使用 Windows 里的证书)。'),
+        ...(can && !trusted ? { setting: 'trustSystemCertificates' } : {}) };
+    }
+    const mode = config.networkProxyMode;
+    if (probe.code === 'provider.test_unreachable' && support().proxy && mode !== 'system' && mode !== 'manual' && proxyForUrl(provider.baseUrl, computerProxy())) {
+      return { ...probe, code: 'provider.test_proxy_available', setting: 'networkProxyMode', error: '连不上,而这台电脑设了代理。要走它试试吗?' };
+    }
+    return probe;
+  }
+
+  return { support, apply, explainTest, agentFor, environmentProxy, windowsProxy, proxyHref };
+})();
+Object.assign(OutboundNetworkHooks, OutboundNetwork);
 
 // 文件族只读工具默认根(修复:旧实现统一回退 process.cwd()=服务器启动目录,与系统 workspace
 // 概念脱节 —— MCP/API 调用不带 root 时永远列到 dist/Ruyi-full 这类产物目录)。
@@ -108282,7 +108479,7 @@ async function handleApi(req, res, pathname) {
       exePresent: fs.existsSync(path.join(externalRoot(), 'Ruyi.exe')) || fs.existsSync(path.join(externalRoot(), 'WinClaudeWorkbench.exe')),
       isPkg: isPkg(),
       config: maskProviders(config), // F2: never emit plaintext provider api keys in the response
-      semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
+      network: OutboundNetworkHooks.support(), semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
 
       permissionModes: PERMISSION_MODES,
       ...conversationStatus,
@@ -108490,7 +108687,7 @@ async function handleApi(req, res, pathname) {
     // 设置页停用／启用了某个 toolbox 组件(或动了总开关)→ 对账一次:该停的停、该起的起、自动生成的服务商条目跟上。
     // 只在这次补丁确实带了 toolbox 键时才做 —— 平常的保存不该顺手去探一圈端口。不 await:保存的回包不等进程起来。
     if (body && typeof body === 'object' && Object.prototype.hasOwnProperty.call(body, 'toolbox') && typeof ToolboxHooks.reconcile === 'function') void ToolboxHooks.reconcile().catch(() => {});
-    return send(res, json({ ok: true, config: maskProviders(next) })); // F2: masked response
+    OutboundNetworkHooks.apply(next); return send(res, json({ ok: true, config: maskProviders(next) })); // F2: masked response
   }
   if (req.method === 'GET' && pathname === '/api/agent-roles') {
     const config = await readConfig();
@@ -108629,7 +108826,7 @@ async function handleApi(req, res, pathname) {
       probe.detail = detail;
       probe.apiStyle = apiStyle;
     }
-    return send(res, json(probe));
+    return send(res, json(OutboundNetworkHooks.explainTest(probe, sp, await readConfig())));
   }
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;
@@ -109827,6 +110024,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
     try { logEvent({ kind: 'data_root_migration', ...DATA_ROOT_MIGRATION }); } catch { /* 日志绝不阻断启动 */ }
   }
   let config = await readConfig(); // Surface credential failures before scanning session history.
+  OutboundNetworkHooks.apply(config);   // settings 「网络」, before anything goes out
   await markInterruptedAgentRuns();
   await markInterruptedInterventions(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
   await resetOrphanedMissionDrivers().catch(() => 0); // hunt2-steward ⑤:重启后没有驱动器了,until-done 账本降成 supervised(见 resetOrphanedMissionDrivers 头注)
