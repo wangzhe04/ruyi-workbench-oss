@@ -2487,6 +2487,7 @@ function mutateConfig(mutator, options = {}) {
     const repairStamp = configRepairStamps.get(current);
     const next = await writeConfig(Object.prototype.hasOwnProperty.call(d, 'next') ? d.next : current, before,
       repairStamp ? { ...options, credentialRepairStamp: repairStamp } : options);
+    ActivityHooks.settingsChanged(before, next, options.by || 'ruyi');   // by: who wants it, when it is not Ruyi by itself
     return { ok: true, config: next, value: d.value };
   });
   configMutateChain = run.then(() => {}, () => {});

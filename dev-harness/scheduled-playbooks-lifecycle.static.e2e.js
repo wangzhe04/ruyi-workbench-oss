@@ -76,7 +76,7 @@ function publication({ failed = false, meaningfulChange = false, source = 'sched
   const writes = [], timers = [], wake = defer(), owner = { source, driverRunId: 'owned', cancelRequested: stopped, requestMeta: { taskId: 'sch_owned', runId: 'run_owned', occurrenceKey: 'sch_owned@2026-10-30T09:00:00.000Z' } };
   const context = vm.createContext({ session: { ...plain(head), kind: 'thread' }, source, body: {}, settleEntry: owner, lastResult: { ok: !failed, aborted: stopped, errorClass: failed ? 'source_missing' : '' }, turnError: '', turnStopped: stopped,
     todosStartSig: '', STEWARD_SESSION_ID: 'steward', turnSettlers: new Map([[head.id, owner]]), activeChildren: new Map(), turnOutcomePending: new Map(), activeAgentRuns: new Map(), agentWakeSuppressed: new Set(), turnResultStopped: result => result?.aborted === true && result.errorClass !== 'idle_timeout',
-    stewardRuntime: runtime, EventStreamHooks: { backgroundShells: { rows: () => [] }, pendingAgentWakeJobs: holdWake ? () => wake.promise : async () => [] }, StewardHooks: { onThreadSettled() {} },
+    stewardRuntime: runtime, ActivityHooks: require('./lib/activity-silent'), EventStreamHooks: { backgroundShells: { rows: () => [] }, pendingAgentWakeJobs: holdWake ? () => wake.promise : async () => [] }, StewardHooks: { onThreadSettled() {} },
     stewardReadTurnHead: async () => plain(head), stewardSanitizeText: String, nowIso: () => head.updatedAt, sessionMissionId: s => s.id,
     loadSession: async () => { if (loadError) throw Object.assign(new Error(loadError), { code: loadError }); return missing ? null : plain(head); },
     sessionSaveIsTombstoned: () => context.deleted === true,

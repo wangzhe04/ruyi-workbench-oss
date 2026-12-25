@@ -107,7 +107,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将该层替回 int/3.3（40aa951b0）复现前值 f0f2ef67…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 会话搜索分两组（前值 5d683b24…）：views/steward-board.css 加 .rail-search-note（组标题下那一句）和 .rail-search-more（「再看几条」），删去 .rail-search-match-semantic / -both。其余层未动。
 // 将该层替回 0060e7506 复现前值 5d683b24…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = '82a002b7ba94249c27bd992a4345c68a5d7366587715cffdc0ecbca62ea8d7c2';
+// 3.4 做过什么的记录：views/workspace.css 加了上面那段说明与一行一件事的样子（.audit-intro、.audit-older、.act-row）。其余层未动。
+// 将该层替回 int/3.3（3e3219fe1）复现前值 82a002b7…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+const LEGACY_STYLES_SHA256 = '574a3cdb7fad58dce27ff5075b7771eea2761b9346b9df4dc0e2007366c08480';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

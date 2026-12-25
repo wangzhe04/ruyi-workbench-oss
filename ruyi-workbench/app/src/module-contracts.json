@@ -9,6 +9,7 @@
         "AGENT_LIMITS",
         "APP_NAME",
         "ASR_MAX_BODY_BYTES",
+        "ActivityHooks",
         "BOOT_ROOT_PREFERENCE_DIR",
         "BOOT_ROOT_PREFERENCE_ID",
         "BOOT_ROOT_PREFERENCE_KEYS",
@@ -758,6 +759,13 @@
         "writeToChild"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "AGENT_LIMITS",
@@ -2693,6 +2701,13 @@
         "writeSessionNotes"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
@@ -11415,6 +11430,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -15159,6 +15181,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "AGENT_LIMITS",
           "kinds": [
             "read"
@@ -18423,6 +18452,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "apiSessionIdInvalid",
           "kinds": [
             "call"
@@ -19521,6 +19557,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "appendUsageLedger",
           "kinds": [
             "call"
@@ -19790,6 +19833,218 @@
           "symbol": "SCHEDULER_MAY_HAVE_EXECUTED",
           "kinds": [
             "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "10c-activity-record.js",
+      "layer": "orchestration",
+      "provides": [
+        "ActivityRecord"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "makeId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00b-ruyi-names.js",
+          "symbol": "RUYI_MCP_CLI_TOOL_PREFIX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "PERMISSION_MODES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "listSessions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "LOOKING_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionDisplayTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionPermissionModeOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "stewardWatchOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "flushWorkbenchLogs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "readWorkbenchLogFile",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "redact",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "sanitizeServerId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "normalizeStoragePolicy",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "ACC_DESKTOP_READ_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "activeAgentRuns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "DESKTOP_MCP_SERVER_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "NATIVE_TOOL_TIER",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "nativeToolTier",
+          "kinds": [
+            "call"
           ]
         }
       ]
@@ -23184,6 +23439,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "cp",
           "kinds": [
             "read"
@@ -23668,6 +23930,13 @@
         "writeStartError"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "AGENT_LIMITS",
@@ -25932,6 +26201,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "apiFailure",
           "kinds": [
             "call"
@@ -26505,6 +26781,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "apiFailure",
           "kinds": [
             "call"
@@ -26663,6 +26946,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "AGENT_LIMITS",
           "kinds": [
             "read"
@@ -26713,6 +27003,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "EventStreamHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
           "kinds": [
             "read"
           ]
@@ -26860,6 +27157,13 @@
         {
           "provider": "01-config.js",
           "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "sessionPath",
           "kinds": [
             "call"
           ]
@@ -28619,6 +28923,13 @@
         "stewardWorkspaceSlug"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "apiFailure",
@@ -36130,6 +36441,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "apiFailure",
           "kinds": [
             "call"
@@ -37136,6 +37454,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "agentCliHomes",
           "kinds": [
             "call"
@@ -37880,6 +38205,13 @@
         "priorConsumerApi"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
@@ -41409,6 +41741,13 @@
         "DataBackupHost"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "adoptDataRoot",

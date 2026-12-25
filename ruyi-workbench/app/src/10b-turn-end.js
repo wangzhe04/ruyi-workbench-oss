@@ -105,6 +105,7 @@ const TurnEnd = (() => {
     await tellHooks(turn, { ...end, stopped, exitCode, replyLength: text.length, toolCalls: toolCalls.length, usage: turn.usageOf });
     logEvent({ kind: 'turn_end', ...idsOf(turn), provider: who.providerId, ...turn.log, ok: end.ok, exitCode, replyLen: text.length, tools: toolCalls.length, aborted: stopped, errorClass: end.errorClass, durationMs: Date.now() - turn.startedAt, ...overtaken });
     for (const row of turn.logRows || []) logEvent({ ...row, durationMs: Date.now() - turn.startedAt });
+    ActivityHooks.turnDid(turn, summary, { ...end, unsaved: !!unsaved });
     // No complete answer, but the turn ran through: the scheduler has to know whether something was already done (13s).
     const { reason = '', tierOf } = ok && kept && turn.incomplete || {};
     onEvent({ type: 'result', ok: end.ok, exitCode, aborted: stopped, error: end.error, errorClass: end.errorClass,
@@ -115,6 +116,7 @@ const TurnEnd = (() => {
   // so there is nothing to sum up, and what the thread was still to be told waits for the next turn.
   async function refuse(turn) {
     const { session, onEvent, text, errorClass, error } = turn;
+    if (turn.executionOwner) turn.executionOwner.did = { how: 'none' };
     session.messages.push({ role: 'assistant', content: text, segments: [{ id: 'segment-1', type: 'text', text }], traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     await saveSession(session, { executionOwner: turn.executionOwner });

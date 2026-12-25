@@ -2116,7 +2116,7 @@ function settlePromptsAfterModeChange(sessionId) {
     let asks = true;
     try { asks = entry.stillAsks() !== false; } catch { /* 判不出就继续等人 */ }
     if (asks) continue;
-    runAutomaticInterventionDecision({ missionId: sessionId, interventionId: requestId, source: 'permission_mode_change', decidedBy: 'user',
+    runAutomaticInterventionDecision({ missionId: sessionId, interventionId: requestId, source: 'permission_mode_change', decidedBy: 'user', who: 'earlier',
       idempotencyKey: `mode:${requestId}`, payload: { action: 'allow' } }, () => {
       if (pendingPermissions.get(requestId) !== entry || entry.commandApplying) return;
       pendingPermissions.delete(requestId); clearTimeout(entry.timer);

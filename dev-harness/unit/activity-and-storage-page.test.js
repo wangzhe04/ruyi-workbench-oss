@@ -34,13 +34,14 @@ test('a time with a zone, a line that has none and an unreadable one are kept as
 
 const page = openPage(), node = id => page.document.getElementById(id);
 const boxes = { logsKeepDays: 'storagePolicyLogsDays', agentRunEventsCompressDays: 'storagePolicyCompressDays', webcacheMaxEntries: 'storagePolicyWebcacheMax', engineTranscriptDays: 'storagePolicyTranscriptDays' };
-let domain, t, entries, held, policy, cleaned, failSave;
+let domain, t, entries, held, policy, cleaned, failSave, recordOf = () => ({ ok: true, entries: [], threads: {}, older: '', keepDays: 30 });
+const opened = [];
 before(async () => {
   page.fromIndex();
   const i18n = await page.load('i18n.js');
   await i18n.setLocale('zh-CN');
   t = i18n.t;
-  domain = (await page.load('operations-observability.js')).createOperationsObservabilityDomain();
+  domain = (await page.load('operations-observability.js')).createOperationsObservabilityDomain({ openSession: id => opened.push(id) });
   domain.bindOperationsObservability();
 });
 beforeEach(() => {
@@ -51,8 +52,9 @@ beforeEach(() => {
   policy = server.normalizeStoragePolicy({});
   page.api = async (url, { body }) => {
     if (url.startsWith('/api/audit')) {
-      const source = new URL(url, 'http://x').searchParams.get('source');
+      const asked = new URL(url, 'http://x').searchParams, source = asked.get('source');
       if (held) await held;
+      if (asked.get('view') === 'record') return recordOf(asked.get('before') || '');
       return { ok: true, sources: { workbench: true, desktop: true }, entries: entries.filter(row => !source || row.source === source).slice(0, 200) };
     }
     if (url === '/api/storage/policy') { if (failSave) return Response.json({ ok: false, error: 'disk full' }, { status: 500 }); policy = server.normalizeStoragePolicy({ ...policy, ...body }); return { ok: true, policy }; }
@@ -66,11 +68,13 @@ const shown = () => node('auditList').querySelectorAll('.audit-type').map(row =>
 test('choosing a source asks for that source, so its records are found behind 200 others', async () => {
   entries = [...Array(200).fill({ source: 'workbench', type: 'turn_end', ts: '2026-12-24T05:00:00.000Z' }), { source: 'desktop', type: 'click', ts: '2026-12-23T05:00:00.000Z' }];
   domain.openAuditTab(true);
+  page.choose(node('auditSourceFilter'), 'workbench');
   await page.wait(20);
   assert.equal(shown().length, 200);
   page.choose(node('auditSourceFilter'), 'desktop');
   await page.wait(20);
   assert.deepEqual(shown(), ['click']);
+  assert.equal(node('auditTypeFilter').hidden, false);
   // Chosen while an answer is still on the way: the answer for the other source is not taken for this one.
   let arrive;
   held = new Promise(resolve => { arrive = resolve; });
@@ -79,8 +83,36 @@ test('choosing a source asks for that source, so its records are found behind 20
   arrive();
   await page.wait(30);
   assert.equal(shown().length, 200);
-  page.choose(node('auditSourceFilter'), '');
+  page.choose(node('auditSourceFilter'), 'record');
   await page.wait(20);
+});
+
+test('what was done: who, what and in which thread, with a way into the thread and a way back in time', async () => {
+  const act = (ts, more) => ({ ts, what: 'turn', by: 'you', how: 'done', ...more });
+  const days = { '': { older: '2026-12-23', entries: [act('2026-12-24T05:00:00Z', { sessionId: 's1', command: 2 }), act('2026-12-23T05:00:00Z', { what: 'thread_mode', mode: 'plan', by: 'steward', sessionId: 'gone' })] },
+    '2026-12-23': { older: '', entries: [act('2026-12-20T05:00:00Z', { what: 'connector', did: 'added', name: '<b>notes</b>', by: 'ruyi' })] } };
+  recordOf = before => ({ ok: true, threads: { s1: 'Invoices' }, keepDays: 30, ...days[before] });
+  node('auditRefreshBtn').click(); await page.wait(20);
+  const list = node('auditList'), rows = () => list.querySelectorAll('.act-row').map(row => row.querySelectorAll('.act-who, .act-thread, .act-what').map(part => part.textContent).join(' | '));
+  assert.deepEqual(rows(), ['你 | Invoices | 开始了一轮，已经做完。用到：命令 2 次。', '管家 | 已删除的线程 | 把这条线程的权限改成“只做计划”。']);
+  assert.deepEqual([node('auditIntro').hidden, node('auditTypeFilter').hidden, node('auditOlderBtn').hidden], [false, true, false]);
+  assert.match(node('auditIntroText').textContent, /从 3\.4 版开始，每条至少保留 30 天/);
+  list.querySelectorAll('button')[0].click();
+  assert.deepEqual([opened, list.querySelectorAll('button').length], [['s1'], 1], 'a deleted thread is no way in');
+  // Further back; and when the newest are read again after a turn, what was fetched before stays, and so do the rows.
+  node('auditOlderBtn').click(); await page.wait(20);
+  assert.deepEqual([rows().length, rows()[2], node('auditOlderBtn').hidden], [3, '如意自己 | 加了连接器“<b>notes</b>”。', true]);
+  const kept = list.querySelectorAll('.act-row')[2];
+  days[''].entries.unshift(act('2026-12-24T06:00:00Z', { sessionId: 's1' }));
+  domain.openAuditTab(true); await page.wait(20);
+  assert.deepEqual([rows().length, rows()[0], list.querySelectorAll('.act-row')[3] === kept, node('auditOlderBtn').hidden], [4, '你 | Invoices | 开始了一轮，已经做完。只是查看和回答。', true, true]);
+  // Nothing there says so, and says that there may be more behind it.
+  days[''] = { older: '2026-12-10', entries: [] };
+  node('auditRefreshBtn').click(); await page.wait(20);
+  assert.deepEqual([list.textContent, node('auditOlderBtn').hidden], ['这几天没有记录。', false]);
+  days[''] = { older: '', entries: [] };
+  node('auditRefreshBtn').click(); await page.wait(20);
+  assert.match(list.textContent, /从 3\.4 版开始/);
 });
 
 const form = () => Object.values(boxes).map(id => String(node(id).value));

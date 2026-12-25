@@ -66,7 +66,7 @@ function fixture(options = {}) {
       return result;
     } };
   } };
-  const context = vm.createContext({ require, Buffer, console, crypto, fs, fsp: testFs, path,
+  const context = vm.createContext({ ActivityHooks: require('../lib/activity-silent'), require, Buffer, console, crypto, fs, fsp: testFs, path,
     setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, process: { env: {} },
     safeJsonParse: (text, fallback = null) => { try { return JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch { return fallback; } },
     WorkDataStore: fx.store, WorkDataJournals: observedJournals, paths: { data: dir }, atomicWriteJson: async (file, data, options) => { if (state.failSaves && String(file).endsWith('tasks-v1.json')) throw Object.assign(Error('synthetic disk full'), { code: 'ENOSPC' }); return fx.atomicWriteJson(file, data, options); },

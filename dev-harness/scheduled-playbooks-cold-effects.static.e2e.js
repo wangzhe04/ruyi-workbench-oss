@@ -60,7 +60,7 @@ async function fixture({ newTarget = false, legacy = false, legacyPrompt = false
       bumpSessionDiskWriteSeq() {}, scheduleSessionIndexUpdate() {}, markPretenderIndexDirty() {}, logEvent() {},
       SessionExecutionHooks: { owns: (sid, owner) => context.turnSettlers.get(sid) === owner },
       activeChildren: new Map(), turnSettlers: new Map(), turnOutcomePending: new Map(), activeAgentRuns: new Map(),
-      EventStreamHooks: { backgroundShells: { rows: () => [] } }, StewardHooks: {}, stewardSanitizeText: String,
+      ActivityHooks: require('./lib/activity-silent'), EventStreamHooks: { backgroundShells: { rows: () => [] } }, StewardHooks: {}, stewardSanitizeText: String,
       stewardRuntime: { cold: false, cursor: { sessionTurns: { sess_cold: { turnSeq: 1, stamp: 'old-cursor' } } }, sourcesSeen: { sessionTurns: 0 } },
       safeJsonParse: (text, fallback) => { try { return JSON.parse(text); } catch { return fallback; } },
       loadSession: async id => { try { const head = JSON.parse(await api.readSessionHeadText(id)); return { ...head, messages: [], providerHistory: [] }; } catch (error) { if (error.code === 'ENOENT') return null; throw error; } },

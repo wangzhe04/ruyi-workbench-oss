@@ -523,7 +523,7 @@ function registerSessionExecutionChild(sessionId, reg, owner) {
   if (owner) owner.phase = 'running';
   assertSessionExecutionOwner(sessionId, owner);
 }
-function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'stopped') {
+function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'stopped', by = '') {
   const checked = sessionExecutionCheck(sessionId, expectedExecution);
   if (!checked.ok) return checked;
   const owner = checked.owner;
@@ -532,7 +532,7 @@ function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'sto
   const alreadyRequested = explicitStop ? owner.explicitStopRequested === true : owner.cancelRequested === true;
   if (explicitStop) owner.explicitStopRequested = true;
   // Mark first to close launch gates, then capture queue cancellation before AbortSignal listeners remove it.
-  owner.cancelRequested = true; owner.phase = 'stopping';
+  owner.cancelRequested = true; owner.phase = 'stopping'; owner.stoppedBy ||= by;
   const queuedStopped = typeof SessionExecutionHooks.cancelQueuedTurn === 'function'
     && SessionExecutionHooks.cancelQueuedTurn(sessionId, owner.driverRunId) === true;
   owner.cancel(reason);
@@ -3099,7 +3099,7 @@ const MCP_DROPIN_SHADOW_WARNING = {
 // 不收 config 入参:护栏与改 list 必须发生在 mutateConfig 的锁内、基于锁内刚读到的那一份,
 // 拿调用方的快照判定等于把丢失更新换个地方留着。
 // 返回 { ok:false, status, error } 或 { ok:true, op, id, config, server, removed, warning? }。
-async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
+async function mutateMcpConnector({ op, id, enabled, server, oneAtATime, by }) {
   const wantId = String(id || '').trim();
   if (!wantId) return { ok: false, status: 400, error: 'id is required' };
   const on = enabled !== false;
@@ -3144,7 +3144,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
     config.externalMcpServers = list;
     config.dismissedMcpIds = dismissed;
     return {};
-  });
+  }, { by });
   if (!r.ok) return r.value;
   const next = r.config;
   if (op === 'set-one-at-a-time') {   // 只影响如意怎么排队,正开着的连接不必断
@@ -3220,7 +3220,7 @@ async function configureMcpFromTool(args, currentConfig) {
       if (checked.error) return { abort: { ok: false, operation, error: checked.error } };
       config.browserAutomation = checked.browser;
       return {};
-    });
+    }, { by: 'assistant' });
     if (!r.ok) return r.value;
     invalidateMcpRuntime('ai-computer-control');
     return { ok: true, operation, browserAutomation: r.config.browserAutomation,
@@ -3242,7 +3242,7 @@ async function configureMcpFromTool(args, currentConfig) {
       else if (!Array.isArray(server.args) || server.args.some(a => typeof a !== 'string')) return { ok: false, operation, id, error: 'server.args 必须是字符串数组(或一个按空格切分的字符串)。' };
     }
   }
-  const r = await mutateMcpConnector({ op: operation, id, enabled: args && args.enabled, server });
+  const r = await mutateMcpConnector({ op: operation, id, enabled: args && args.enabled, server, by: 'assistant' });
   if (!r.ok) return { ok: false, operation, id, error: r.error };
   const saved = r.server;
   return { ok: true, operation, id, removed: r.removed, ...(r.warning ? { warning: r.warning } : {}),
@@ -4039,6 +4039,7 @@ function stopSession(sessionId, reason = 'stopped') {
   clearPendingPlans(sessionId, `turn ${reason}`); // v0.9-S5: unblock a paused plan-mode turn on abort/stop (reject semantics)
   if (!entry) return false;
   entry.state = reason;
+  if (entry.executionOwner) entry.executionOwner.stopReason ||= reason;
   // Prefer the live ChildProcess handle; only fall back to taskkill by pid while the child is alive,
   // so we never force-kill a recycled PID.
   if (typeof entry.abort === 'function') {

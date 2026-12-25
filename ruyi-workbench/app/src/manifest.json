@@ -495,6 +495,10 @@
       "note": "The end of a turn, once for all three engines: summary, works, delivery evidence, message, last save, notices; bound late to SessionExecutionHooks, no inbound edges"
     },
     {
+      "file": "10c-activity-record.js",
+      "note": "The record of what was done, as a person reads it: the one writer (with the table of facts an entry may hold), the classes of tools, and the reader; bound late to ActivityHooks, no inbound edges"
+    },
+    {
       "file": "11-native-tools.js",
       "note": "shell 会话/git 族/web_search/归档族/桌面桥"
     },

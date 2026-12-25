@@ -87,7 +87,7 @@ Most AI tools fall into one of three camps: cloud chat apps (they can only talk)
 |---|---|
 | **One file, zero dependencies** | The backend runtime is a single `app/server.js` (concatenated from the ordered modules in `app/src/`, byte-reproducible) with **zero npm runtime dependencies** — Node built-ins only. The frontend uses framework-free ES modules with no build step. |
 | **127 native tools · 108 ACC tools** | Files, terminal, search, Git, web, Office hand-off, cross-thread history, sub-agent orchestration and steward tools; the optional ACC desktop-control component adds 108 more (screenshot, OCR, UIA, keyboard and mouse, windows, browser, Office, PDF). |
-| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **725 e2e cases** (718 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 736 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
+| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **726 e2e cases** (719 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 737 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
 
 > Formerly **Win Claude Workbench**, renamed **Ruyi** at v0.8 — partly for trademark caution, partly because an old system prompt made provider models introduce themselves as "Claude". *Ruyi* (如意) means "as you wish"; the mark is a blue-and-white *ruyi* cloud motif.
 
@@ -131,7 +131,7 @@ One workbench, two views, switched with a segmented button in the top bar; the t
 | Thread header | Thread name, workspace folder, state, "Let the steward watch", and this thread's own **permission / model / engine** (affecting only this thread), plus the context meter |
 | Middle | Conversation and Crew (the live multi-agent canvas); under each answer: the turn record (tool calls), the turn's file changes (undoable) and the turn's usage |
 | Composer | Agent-team toggle, skills, attachments, voice; while a turn runs you can steer it or stop it |
-| Right pane, seven tabs | Files (workspace tree, safe preview on click) · Artifacts · Changes (reversible file changes) · Memory · Workflows · Usage · Activity (the audit timeline) |
+| Right pane, seven tabs | Files (workspace tree, safe preview on click) · Artifacts · Changes (reversible file changes) · Memory · Workflows · Usage · Activity (what was done, and the technical entries) |
 
 ---
 
@@ -155,7 +155,7 @@ Letting the AI act only works if you can undo what it did:
 - **Permission of a single thread**: threads the steward opens get their own default level. The steward may tighten a thread by itself. It loosens one when you clearly ask for it in the chat; switching to Fully automatic takes your own click.
 - **File checkpoints**: before any write, edit, delete, move, copy, unzip or download, the "before" state goes into a checkpoint journal. Undo one change or roll back a whole turn; code tasks also take a workspace baseline at the start of a turn, so changes that bypass the file tools (a script writing files, say) are caught too. Anything that cannot be undone automatically (commands, very large files) says so on the approval dialog.
 - **Conversation rewind**: rewind a thread to any earlier turn and optionally roll back the file changes made after it — conversation and files go back together, not just the chat history. Files can be restored for the newest 20 turns with file changes; Ruyi tells you beforehand if older ones cannot.
-- **Audit timeline**: every turn, tool call and permission decision goes into an NDJSON audit log, filterable by source and type in the "Activity" tab; secrets are redacted before anything reaches the UI.
+- **A record of what was done**: the "Activity" tab says line by line who started which turn and how often it used commands, the desktop, connectors and file tools, who allowed or refused what, and what was put in, taken out or taken back; words of a conversation, commands, file names and keys are not written down. The technical entries on every turn and permission decision go into an NDJSON log; the same tab shows them, filterable by type, with secrets redacted before anything reaches the UI.
 - **Receipts only**: completion claims such as "scheduled / sent / created" are driven solely by handler receipts; without a receipt it says plainly "I started it but got no receipt".
 - **Autonomy grants**: when you want a stretch of uninterrupted work, issue a temporary grant from the local UI that is narrower than the current permission — file paths, command prefixes, network access, count and expiry can all be limited — and revoke it any time. There is no "all tools, whole workspace, unlimited" preset.
 - **Steward approvals have hard limits**: only in Smart auto, only for threads you did not tell it to leave alone, only after every safety check passes, and at most 20 times an hour. Payments, disk formatting, registry and firewall changes, shutdowns and reboots, paid generation and reading secret files are outside its delegated approval scope. Uncertain cases come back to you.

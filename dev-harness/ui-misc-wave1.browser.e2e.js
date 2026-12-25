@@ -230,6 +230,7 @@ const KEY_SPACE = { code: 'Space', keyCode: 32, text: ' ' };
     await waitFor(`!document.querySelector('.popover .ctx-pop') ? 1 : null`, 200);
 
     await q(`(document.querySelector('.tool-pane .tool-tabs button[data-tab="audit"]') || { click() {} }).click(), true`);
+    await q(`(() => { const box = document.getElementById('auditSourceFilter'); box.value = 'workbench'; box.dispatchEvent(new Event('change')); return true; })()`);   // the technical entries
     const audit = await waitFor(`(() => {
       const head = document.querySelector('#auditList .audit-row .audit-head');
       return head ? { role: head.getAttribute('role'), tab: head.getAttribute('tabindex'), expanded: head.getAttribute('aria-expanded'), rows: document.querySelectorAll('#auditList .audit-row').length } : null;
@@ -243,7 +244,7 @@ const KEY_SPACE = { code: 'Space', keyCode: 32, text: ' ' };
     const closed = await waitFor(`(() => { const row = document.querySelector('#auditList .audit-row'); return !row.classList.contains('open') && !row.querySelector('.audit-detail') && row.querySelector('.audit-head').getAttribute('aria-expanded') === 'false' ? 1 : null; })()`, 200);
     ok(Boolean(closed), 'A2c 再按 Enter 收起');
     const filterName = await q(`document.getElementById('auditSourceFilter').getAttribute('aria-label') || ''`);
-    ok(filterName === zh['audit.sourceFilterLabel'], `A3 #auditSourceFilter 有可访问名称(「${filterName}」)`);
+    ok(filterName === zh['audit.viewLabel'], `A3 #auditSourceFilter 有可访问名称(「${filterName}」)`);
 
     await q(`import('/js/util.js').then(m => { m.toast(${JSON.stringify('长'.repeat(120))}, 'err'); m.toast('短提示', 'ok'); return true; })`);
     await sleep(4300);
@@ -383,11 +384,12 @@ const KEY_SPACE = { code: 'Space', keyCode: 32, text: ' ' };
 
     // E4 审计行摘要
     await q(`(document.querySelector('.tool-pane .tool-tabs button[data-tab="audit"]') || { click() {} }).click(), true`);
+    await q(`(() => { const box = document.getElementById('auditSourceFilter'); box.value = 'workbench'; box.dispatchEvent(new Event('change')); return true; })()`);   // the technical entries
     const summaries = await waitFor(`(() => { const list = [...document.querySelectorAll('#auditList .audit-summary')].map(n => n.textContent); return list.length ? list : null; })()`, 300);
     ok(Boolean(summaries) && summaries.every(x => !/[㐀-鿿]/.test(x)), `E4a 审计行摘要在英文界面没有中文(${JSON.stringify((summaries || []).slice(0, 6))})`);
     ok(Boolean(summaries) && summaries.some(x => x.startsWith(en['audit.kind.server_start'])), `E4b 服务启动那一行是「${en['audit.kind.server_start']}」`);
     const enFilter = await q(`document.getElementById('auditSourceFilter').getAttribute('aria-label')`);
-    ok(enFilter === en['audit.sourceFilterLabel'], `E4c 来源过滤的可访问名称跟随语言(${enFilter})`);
+    ok(enFilter === en['audit.viewLabel'], `E4c 来源过滤的可访问名称跟随语言(${enFilter})`);
 
     // E5 手册:硬折行不画成 <br>
     ok(Boolean(await openHelpMenuByKeyboard()), 'E5a 英文界面打开帮助菜单');

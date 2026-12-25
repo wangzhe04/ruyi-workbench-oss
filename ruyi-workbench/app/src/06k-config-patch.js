@@ -58,7 +58,7 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 117n-M2:整段「读 current -> merge -> 落盘」搬进 mutateConfig 的临界区。外部契约与顺序不变
   // (确认门仍在读之前、三路同步仍在写之后),变的只是这段临界区不再能被并发的另一次配置改动
   //  穿插 —— 此前 /api/config 与 storage/policy、agent-roles、连接器启停彼此吞字段。
-  const patched = await mutateConfig(async (current) => {
+  const by = options.by, patched = await mutateConfig(async (current) => {
     // 设置回执的撤销与提议使用同一写锁比对现值，不能以锁外快照覆盖用户后来改的值。
     const expected = options.expected ? unmaskSecrets(options.expected, current) : null;
     if (expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
@@ -165,7 +165,7 @@ async function applyConfigPatch(rawBody, options = {}) {
       rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig(normalizeConfig(merged).config));
     }
     return { next: merged, value: current };
-  });
+  }, { by });
   const next = patched.config;
   const current = patched.value; // 落盘前那一份(锁内读到的),下面的三路同步判「改没改」要用它
   // 133(用户 2026-09-21「切走了大模型就立刻从显存里卸掉」):整段识别的选择换了(换模型／换服务商／关掉)→ 04f 去打

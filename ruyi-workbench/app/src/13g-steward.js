@@ -115,7 +115,7 @@ async function handleStewardApiRoutes(req, res, pathname) {
     const gate = await stewardPanelGate(req); if (gate) return send(res, gate);
     const body = await readJsonBody(req).catch(() => ({}));
     await stewardPreflightDecision();
-    const result = await stewardImplMemoryVeto({ id: (body && body.id) || '' });
+    const result = await stewardImplMemoryVeto({ id: (body && body.id) || '' }, { userPressed: 'page' });
     return send(res, result.ok === false ? stewardPanelFailure(result) : json(result));
   }
 

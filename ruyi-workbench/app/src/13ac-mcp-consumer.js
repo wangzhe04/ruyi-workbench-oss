@@ -35,7 +35,7 @@ const McpConsumers = (() => {
         // Revocation is effective in this process before waiting on persistence.
         revoking.add(row.id); row.enabled = false; row.revision++;
         for (const connection of connections.values()) if (connection.consumerId === row.id) retire(connection);
-        await store.write(data); revoking.delete(row.id); return { ok: true };
+        await store.write(data); revoking.delete(row.id); ActivityHooks.record('you', 'program', { did: 'removed' }); return { ok: true };
       }
       if (body.op !== 'create') deny('grant_invalid');
       data.consumers = data.consumers.filter(row => row.enabled);
@@ -52,7 +52,7 @@ const McpConsumers = (() => {
         const audit = await openThread({ by: 'user', title: 'MCP file audit / MCP 文件审计: ' + row.label, cwd: row.workspace });
         row.auditSessionId = audit.id;
       }
-      data.consumers.push(row); await store.write(data);
+      data.consumers.push(row); await store.write(data); ActivityHooks.record('you', 'program', { did: 'added' });
       const command = commandForSelfMcp();
       // Only this explicit setup response contains the reusable token. Never list,
       // recover, log or put it on argv; the receiving application's config owns it.

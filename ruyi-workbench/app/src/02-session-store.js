@@ -726,6 +726,7 @@ function settleIntervention(sessionId, ivId, status, extra) {
   // 结算都是终态:缓存条目用完即摘(修前从不删,每条介入留一份完整记录在内存里);重复结算的竞态照旧是多追一行、读时后写胜。
   if (INTERVENTION_TERMINAL.has(status)) interventionRecordCache.delete(ivCacheKey(sid, id));
   else interventionRecordCache.set(ivCacheKey(sid, id), rec);
+  ActivityHooks.decided(rec);
   appendIntervention(sessionId, rec).then(() => bumpMissionChangeSeq(sid, {
     type: 'intervention_resolved',
     cursor: { interventionId: id, interventionVersion: rec.interventionVersion },
@@ -868,11 +869,13 @@ async function markInterruptedInterventions() {
         const run = poolRuns.find(r => r && r.id === iv.runId);
         if (run && run.status === 'paused') continue; // 恢复后可决策,保留 pending
       }
+      ActivityHooks.decided({ ...iv, sessionId, status: 'cancelled_restart', decidedBy: 'restart' });
       appendIntervention(sessionId, { ...iv, id: iv.id, sessionId, type: iv.type || '', status: 'cancelled_restart', decidedAt: stamp, decidedBy: 'restart', interventionVersion: (Number(iv.interventionVersion) || 0) + 1 }); // 75a: complete row (preserve type/requestedAt/toolName) + version bump
     }
     // 75a-2 (SCHEMA §7 崩溃语义): applying = crash during a transition (写 applying 后/resolve 前|后/terminal 前).
     // 重启遇到 applying 不自动重放高风险动作 -- 对照执行审计后进入诚实终态 indeterminate(动作副作用是否发生未知)。
     for (const iv of applying) {
+      ActivityHooks.decided({ ...iv, sessionId, status: 'indeterminate', decidedBy: 'restart' });
       appendIntervention(sessionId, { ...iv, id: iv.id, sessionId, type: iv.type || '', status: 'indeterminate', decidedAt: stamp, decidedBy: 'restart', interventionVersion: (Number(iv.interventionVersion) || 0) + 1 });
     }
   }
@@ -1018,6 +1021,7 @@ async function transitionInterventionState(sessionId, ivId, expectedVersion, toS
     // 动作已经执行,终态没落盘也收不回:记一笔;盘上停在 applying,重启时如实标 indeterminate(见头注)。
     if (await appendIntervention(sid, termRow) !== true) logEvent({ kind: 'intervention_persist_failed', sessionId: sid, interventionId: id, phase: 'terminal' });
     interventionRecordCache.delete(ivCacheKey(sid, id));   // 终态:缓存条目不再有用(见 interventionRecordCache 头注)
+    ActivityHooks.decided({ ...cur, ...termRow, tooLate: result && result.authorizationRevoked === true, kept: opts.kept }, opts.who);
     bumpMissionChangeSeq(sid, {
       type: 'intervention_resolved',
       cursor: { interventionId: id, interventionVersion: termRec.interventionVersion },
@@ -2321,14 +2325,15 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
     // Current-owner finalizers retain their normal waitForCommit path.
     if (options.preserveSchedulerPendingIfBusy && options.waitForCommit && options.expectedSchedulerOutcome
         && (activeChildren.has(id) || turnSettlers.has(id))) return { session: loaded, preservedSchedulerPending: true };
+    const was = ActivityHooks.threadRights(loaded);
     applySessionMetaPatch(loaded, p, options);
     // 活回合(activeChildren)或 dying turn 收尾窗口(turnSettlers,第69波 rewind 同款判据)之外:原路不变。
-    if (activeChildren.has(id) || turnSettlers.has(id)) return { session: loaded, deferred: true };
+    if (activeChildren.has(id) || turnSettlers.has(id)) return { session: loaded, was, deferred: true };
     if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
     try { await saveSession(loaded, { throwIfStale: true, writer: 'session_meta' }); }
     catch (error) { return { session: loaded, error }; }
     if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
-    return { session: loaded };
+    return { session: loaded, was };
   });
   const session = step.session;
   if (!session) return null; // missing/corrupt — caller maps to 404
@@ -2342,6 +2347,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
       logEvent({ kind: 'session_meta_replayed', sessionId: id, keys: Object.keys(p).slice(0, 8), attempt: replayDepth + 1 });
       return updateSessionMetaAttempt(id, patch, replayDepth + 1, options);
     }
+    ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi'));
     RUYI_EVENTS.emit('thread.state', { sessionId: id });   // 121-K2a:会话头刚变过,五态由订阅者现算
     // 121-K3(§4.4「工作台 → 管家」):用户刚按下「交给管家盯」。复用 missionAttachThread 已经在派的
     // 同名事件,只多一个 by:'user' 把两条来路分开(那一条是归并到事项,这一条是用户交接)。
@@ -2350,6 +2356,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
     return session;
   }
   logEvent({ kind: 'session_meta_deferred', sessionId: id, keys: Object.keys(p).slice(0, 8) });
+  ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi'));   // it holds from now on
   // 交接事件现在就派,不等落盘:回合正停在一道提问上时,落盘要等那道题被答掉 —— 等它,管家就永远赶不上这道题。
   if (p.stewardWatch === true) RUYI_EVENTS.emit('thread.adopted', { sessionId: id, missionId: String(session.missionId || ''), title: String(session.title || ''), by: 'user', ...(watchNote ? { note: watchNote } : {}) });
   const previous = sessionMetaDeferChains.get(id) || Promise.resolve();
@@ -2699,6 +2706,8 @@ const ThreadBatchProposals = (() => {
       const results = [];
       for (const row of rows) results.push(await apply(plan, row));
       plan.result = { ok: true, id: plan.id, results };
+      const count = results.filter(row => row.action === 'delete' && row.status === 'applied').length;
+      if (count) ActivityHooks.record('you', 'threads_deleted', { count });
       return plan.result;
     })();
     try { return await plan.applying; } finally { delete plan.applying; }
@@ -3491,7 +3500,7 @@ async function stopMissionAgentRuns(sessionId) {
     try { if (live.ctrl) live.ctrl.abort(); } catch { /* best-effort */ }
     const waiters = Array.isArray(live.resumeWaiters) ? live.resumeWaiters.splice(0) : [];
     for (const wake of waiters) { try { wake(); } catch { /* best-effort */ } }
-    bumpRunIntervention(live.run, 'mission_stop');
+    live.stopBy ||= 'you'; bumpRunIntervention(live.run, 'mission_stop');
     appendAgentRunEvent(live.run, { type: 'run_stop_requested', data: { reason: 'mission_stop' } });
     saves.push(saveAgentRun(live.run).catch(() => {}));
   }
@@ -3510,7 +3519,7 @@ function cancelModelRunsOfDiscardedTurns(sessionId, discardedTurnSeqs) {
     if (!live || !live.run || live.run.sessionId !== sessionId || live.closing || live.stopRequested) continue;
     if (live.run.launchedByModel !== true || !discarded.has(Number(live.run.turnSeq))) continue;
     try {
-      live.run.cancelledByRewind = true;
+      live.run.cancelledByRewind = true; live.stopBy ||= 'you';
       live.stopRequested = true;
       live.paused = false;
       try { if (live.ctrl) live.ctrl.abort(); } catch { /* best-effort */ }
@@ -7551,6 +7560,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
       turnsWithoutCheckpoint: turnsWithoutCheckpoint.length,   // 116-3 P1-4
     },
   });
+  ActivityHooks.record('you', 'rewound', { sessionId, turns: discarded.size, files: filesReverted.length, failed: filesFailed.length });   // only the person can do this
   // 128f-⑫:回退改的是对话本身(「它刚说」换成更早那一句),五态与等你数往往不变,13r 的「只在看得见的变了才推」
   // 那一路判不出来 —— 这里显式派一发,焦点栏与中栏据此重读。
   RUYI_EVENTS.emit('thread.state', { sessionId });

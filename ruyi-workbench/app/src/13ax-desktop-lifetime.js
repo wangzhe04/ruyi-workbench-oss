@@ -171,7 +171,7 @@ async function desktopLifetimeStop() {
   const settlers = [...turnSettlers.values()];
   DesktopLifetimeDiagnostic.stage('cancel');
   for (const row of settlers) if (typeof row.cancel === 'function') row.cancel('shutdown');
-  for (const [runId, row] of activeAgentRuns) await agentRunActionCommand({ sessionId: row.run.sessionId, runId, action: 'stop' });
+  for (const [runId, row] of activeAgentRuns) await agentRunActionCommand({ sessionId: row.run.sessionId, runId, action: 'stop', by: 'ruyi' });
   stopAllActiveTurnsSync('shutdown');
   DesktopLifetimeDiagnostic.stage('infrastructure');
   await desktopLifetimeStopInfrastructure();

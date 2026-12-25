@@ -7,6 +7,7 @@
 import { $, bindKeyboardClick, el, fmtBytes, toast } from './util.js';
 import { api, apiErrText as fallbackApiErrText, openPlace } from './net.js';
 import { getLocale, hasTranslation, t, tCount } from './i18n.js';
+import { actRow, addDays, recordKey, recordRows } from './activity-record.js';
 
 const STORAGE_STORE_KEYS = [
   'components',   // work of the components that come with the workbench, beside the data folder
@@ -146,41 +147,38 @@ function fillInPlace(list, items, keyOf, make) {
 }
 
 export function createOperationsObservabilityDomain({
-  apiErrText = fallbackApiErrText,
+  apiErrText = fallbackApiErrText, openSession = () => {}, humanizeToolName = name => name,
 } = {}) {
-  const auditState = { entries: [], sources: null, loaded: false, loading: false };
+  const auditState = { entries: [], threads: {}, older: '', keepDays: 0, sources: null, loaded: false, loading: false };
   const storageState = { loaded: false, loading: false, data: null };
   const metricsState = { loaded: false, loading: false, data: null };
 
-  const chosenSource = () => $('auditSourceFilter')?.value || '';
+  // What to show: 'record' (what was done, for a person), 'workbench' (every technical entry of the log) or 'desktop'.
+  const chosenSource = () => $('auditSourceFilter')?.value || 'record';
 
-  async function loadAudit() {
+  async function loadAudit(before = '') {
     if (auditState.loading) return;
     auditState.loading = true;
-    // The server gives the newest 200 of what it is asked for, so the chosen source goes along: behind 200 rows of the other
-    // one its records would seem not to exist.
-    const source = chosenSource();
-    const list = $('auditList');
+    const source = chosenSource(), list = $('auditList');
     if (list && !auditState.loaded) {
       list.textContent = '';
       list.appendChild(el('div', 'audit-empty', t('audit.loading')));
     }
     try {
-      const result = await api('/api/audit?limit=200' + (source ? '&source=' + source : ''));
-      auditState.entries = Array.isArray(result.entries) ? result.entries : [];
-      auditState.sources = result.sources || null;
-      auditState.loaded = true; auditState.old = false;
+      const result = await api(source === 'record' ? '/api/audit?view=record' + (before ? '&before=' + before : '') : '/api/audit?limit=200&source=' + source);
+      if (before && !result.entries?.length) toast(t('acts.emptyDays'));
+      Object.assign(auditState, source === 'record' ? addDays(auditState, result, before) : { entries: Array.isArray(result.entries) ? result.entries : [] });
+      Object.assign(auditState, { sources: result.sources || null, loaded: true, old: false });
     } catch (error) {
-      if (auditState.loaded && chosenSource() === source) { auditState.loading = false; auditState.old = true; return; }   // read again behind a list that stands: it stays, until the page is opened again
-      auditState.entries = [];
-      auditState.sources = null;
+      if (before) toast(t('audit.loadFailed', { reason: apiErrText(error) }), 'err');
+      if (auditState.loaded && chosenSource() === source) { auditState.loading = false; auditState.old = !before; return; }   // read again behind a list that stands: it stays, until the page is opened again
+      Object.assign(auditState, { entries: [], sources: null });
       if (list) {
         list.textContent = '';
         list.appendChild(el('div', 'audit-empty', t('audit.loadFailed', { reason: apiErrText(error) })));
       }
       auditState.loading = false;
-      if (chosenSource() !== source) loadAudit();
-      return;
+      return void (chosenSource() !== source && loadAudit());
     }
     auditState.loading = false;
     if (chosenSource() !== source) { auditState.loaded = false; loadAudit(); return; }   // chosen while this one was on the way
@@ -188,16 +186,17 @@ export function createOperationsObservabilityDomain({
   }
 
   function renderAuditList() {
-    const list = $('auditList');
+    const list = $('auditList'), plain = chosenSource() === 'record';
     if (!list) return;
+    for (const [id, shown] of [['auditIntro', plain], ['auditTypeFilter', !plain], ['auditOlderBtn', plain && auditState.older]]) if ($(id)) $(id).hidden = !shown;
+    if (plain) {
+      if ($('auditIntroText')) $('auditIntroText').textContent = t('acts.intro', { days: auditState.keepDays });
+      const { threads } = auditState, known = { threads, openThread: openSession, toolName: humanizeToolName, when: formatObservabilityTime };
+      return fillInPlace(list, recordRows(auditState), recordKey(threads), entry => (entry.note ? auditRow(entry) : actRow(entry, known)));
+    }
     const notes = auditState.sources && auditState.sources.desktop === 'unavailable' ? [{ note: 'audit-note', text: t('audit.desktopUnavailable') }] : [];
-    const sourceFilter = $('auditSourceFilter')?.value || '';
     const typeFilter = ($('auditTypeFilter')?.value || '').trim().toLowerCase();
-    const rows = auditState.entries.filter(entry => {
-      if (sourceFilter && entry.source !== sourceFilter) return false;
-      if (typeFilter && !String(entry.type || '').toLowerCase().includes(typeFilter)) return false;
-      return true;
-    });
+    const rows = auditState.entries.filter(entry => !typeFilter || String(entry.type || '').toLowerCase().includes(typeFilter));
     if (!rows.length) notes.push({ note: 'audit-empty', text: t('audit.empty') });
     fillInPlace(list, [...notes, ...rows], auditKey, auditRow);
   }
@@ -471,8 +470,9 @@ export function createOperationsObservabilityDomain({
       auditState.loaded = false;
       loadAudit();
     };
-    const typeFilter = $('auditTypeFilter');
+    const typeFilter = $('auditTypeFilter'), older = $('auditOlderBtn');
     if (typeFilter) typeFilter.oninput = renderAuditList;
+    if (older) older.onclick = () => (auditState.loading ? setTimeout(older.onclick, 200) : loadAudit(auditState.older));   // a refresh may be on its way
   }
 
   function refreshLocalizedObservability() {

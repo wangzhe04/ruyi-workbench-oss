@@ -540,7 +540,7 @@ async function readWorkbenchAudit(limit, opts) {
     let raw;
     try { raw = (await readWorkbenchLogFile(path.join(paths.logs, logs[fi]))).text; }
     catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; continue; }
-    const lines = raw.split('\n').filter(l => l.trim());
+    const lines = raw.split('\n').filter(l => l.trim() && !l.includes('"kind":"act"'));   // those are for the record a person reads (10c)
     const recs = [];
     // 没有 kind 过滤时先取尾再解析(与修前同一个代价:大日志不必整份 JSON.parse)。
     for (const line of (kinds || excludeKinds) ? lines : lines.slice(-(limit - picked.length))) {

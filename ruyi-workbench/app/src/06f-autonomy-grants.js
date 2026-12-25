@@ -222,9 +222,11 @@ function revokeAllGrants(sessionId, reason) {
   const list = autonomyGrants.get(sessionId);
   if (!list) return 0;
   let n = 0;
+  const valid = list.filter(g => !g.revoked && g.expiresAt > Date.now() && g.usedCount < g.maxUses).length;   // the others were over already
   for (const g of list) if (!g.revoked) { g.revoked = true; g.revokedAt = Date.now(); n++; }
   autonomyGrants.delete(sessionId);
   if (n) logEvent({ kind: 'autonomy_grant_revoked', sessionId, count: n, reason: reason || 'revoke-all' });
+  if (valid && reason !== 'session-deleted') ActivityHooks.record(reason === 'ui-revoke-all' ? 'you' : 'ruyi', 'pass', { sessionId, did: 'taken', count: valid });   // Ruyi: the work was stopped or taken over
   return n;
 }
 // scope:'run' 授权在驱动器 run 结束/中止时蒸发(遍历删 runId 匹配项)。
