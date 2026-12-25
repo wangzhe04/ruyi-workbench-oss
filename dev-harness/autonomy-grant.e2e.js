@@ -81,8 +81,11 @@ ok(/const bridgeTier = Object\.prototype\.hasOwnProperty\.call\(CLI_TOOL_TIER, /
 ok(src.includes("if (bridgeGate === 'ask') {")
   && src.indexOf("consumeGrant({ id: sessionId }") > src.indexOf("if (bridgeGate === 'ask') {"),
   'S4 CLI 桥消耗前复检闸门天花板(P3 对称；只降 ask，plan 的 block 永不放行)');
-ok(src.includes("if (bridgeMode === 'auto' && bridgeGate === 'allow' && !writeTarget.runs) {"),
-  'S4 auto 档判 allow 时 CLI 桥直接放行(不再弹窗；只对 auto 档短路；项目里的 CI / 钩子文件除外)');
+// 3.3：回合中途改宽的也不再弹（它按改之前的档来问）；改到「改文件不问」的，写到工作文件夹外面仍要人来答（行为见 cli-rights-while-running C5）。
+ok(src.includes("const unasked = bridgeMode === 'auto' || widened && !(bridgeMode === 'acceptEdits' && writeTarget.alwaysAsk);")
+  && src.includes("const widened = reg && reg.permissionModeAtSpawn && permissionModeStricter(reg.permissionModeAtSpawn, bridgeMode);")
+  && src.includes("if (unasked && bridgeGate === 'allow' && !writeTarget.runs) {"),
+  'S4 判 allow 时 CLI 桥直接放行(不再弹窗；只对 auto 档与中途改宽的短路；项目里的 CI / 钩子文件除外)');
 // 主 gate 消耗点必须落在 gate==='block' 判定【之前】(子集律:只作用于 ask 分支)。
 const nativeConsumeIdx = src.indexOf("consumeGrant(session, tc.name, args, 'native'");
 const blockCheckIdx = src.indexOf("if (gate === 'block') {", nativeConsumeIdx - 2000);

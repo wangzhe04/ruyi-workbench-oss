@@ -9,7 +9,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
  *   C 追加消息(再跑一回合)→ 标签变、200,体里是新消息;之后新标签又是 304;
  *   D 直播态:回合在跑 → 标签变(活回合标志/liveTail 进标签);provider 吐出新文本 → 标签再变、体里 liveTail.full 是新文本;
  *     回合收尾 → 标签变、liveTail 键消失、消息追加;之后又稳定成 304;
- *   E 活回合中途 PATCH 权限档(只进内存覆盖表、延后落盘,头文件在回合期间不变):标签也必须变、体里是新档 ——
+ *   E 活回合中途 PATCH 权限档:当场写进头文件;头文件还是旧的那一刻(没写成、还没写)标签也必须变、体里是新档 ——
  *     这是「头哈希不变但响应变了」的那一类输入,不进标签就会拿 304 + 旧档;
  *   H 后台任务账本(loadSession 合并进 messages 的旁车文件)变了 → 标签变;
  *   F 304 不装载会话:盘上放一份假的残留快照(.prevbody,loadSession 装载时会顺手清掉),304 之后它还在,全量 200 之后它没了;
@@ -197,7 +197,7 @@ function kill(proc) { if (proc && proc.pid) try { killOwnTree(proc); } catch { /
       `L5 标量与全量那份对得上(messageCount ${lite.json && lite.json.session.messageCount} / ${full.json.session.messages.length})`);
     ok(lite.text.length * 2 < full.text.length, `L6 字节数远小于全量(${lite.text.length} / ${full.text.length})`);
 
-    // ── E 活回合中途改权限档:只进内存覆盖表,头文件不变,标签也必须变 ───────────────
+    // ── E 活回合中途改权限档:当场落盘;盘上还是旧头时(只有内存覆盖表里是新档)标签也必须变 ───────────────
     const headFile = path.join(HOME, 'sessions', sid + '.json');
     const headBefore = fs.readFileSync(headFile, 'utf8');
     const stableLive = live2 ? live2.headers.etag : '';
@@ -205,9 +205,12 @@ function kill(proc) { if (proc && proc.pid) try { killOwnTree(proc); } catch { /
     ok(stableCheck.status === 304, 'E0 前提:改档前这个活态标签是 304');
     const patched = await patch(sid, { permissionMode: 'plan' });
     ok(patched.status === 200, 'E1 活回合中途 PATCH permissionMode → 200');
-    ok(fs.readFileSync(headFile, 'utf8') === headBefore, 'E2 前提成立:回合期间头文件没变(改档延后落盘,只在内存覆盖表里)');
+    // 3.3:改档当场写进头文件(回合还在跑也写),中途重启不丢;整份会话仍等收尾。
+    const headNow = JSON.parse(fs.readFileSync(headFile, 'utf8')), headThen = JSON.parse(headBefore);
+    ok(headThen.permissionMode !== 'plan' && headNow.permissionMode === 'plan' && headNow.messageCount === headThen.messageCount, 'E2 回合还在跑,新档已经在盘上了,别的没有提前落盘');
+    fs.writeFileSync(headFile, headBefore);   // 那一次写没写成(头被占着):盘上是旧头,新档只在内存覆盖表里
     const afterPatch = await get(sid, { 'if-none-match': stableLive });
-    ok(afterPatch.status === 200 && afterPatch.headers.etag !== stableLive, 'E3 头文件没变,但覆盖表变了 → 标签变(否则会拿 304 + 旧档)');
+    ok(afterPatch.status === 200 && afterPatch.headers.etag !== stableLive, 'E3 头文件是旧的,但覆盖表变了 → 标签变(否则会拿 304 + 旧档)');
     ok(afterPatch.json.session.permissionMode === 'plan', 'E4 体里的会话权限档是新档(loadSession 把内存覆盖盖上去了)');
 
     // 收尾:回合结束 → 标签变、liveTail 键消失、消息追加
