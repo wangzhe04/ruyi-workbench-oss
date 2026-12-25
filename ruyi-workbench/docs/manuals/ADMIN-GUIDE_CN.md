@@ -683,6 +683,8 @@ python -X utf8 tests\smoke_v13.py       # 语义 / 审计 / 降级
 
 **其余默认关的**（都按「没过门」或「只有合成读数」留在实验档，本版不动）：`runtimeToolRetrievalV1`、`runtimeVolatileTailLayoutV1`（#1 G1，前缀缓存探针未过门）、`runtimeSummaryRefineV1`（≤4 块顺序 refine，105 总门无净收益）、`runtimeBudgetGuardV1`＋`budgetGuardTurnTokensV1`、`runtimeToolTimeBudgetShadowV1`／`runtimeToolTimeBudgetV1`＋两个毫秒阈值（只有合成读数）、`runtimeFailureTelemetryV1`、`boundedReadSchedulerV1`、`metaToolHintsV1`、`actionArgumentModelViewV1`。
 
+（这是 2.8.0 时的名单。`runtimeVolatileTailLayoutV1` 与 `boundedReadSchedulerV1` 后来已经默认开。）
+
 ### 7.4 从 2.7.0 升级
 
 - **怎么升**：下载 2.8.0 的 Slim 或 Full **完整包**，**解压到一个新目录**，关掉 2.7.0 之后从新目录启动。数据目录（默认 `~/.ruyi-workbench`，3.0 之前叫 `~/.win-claude-workbench`；或 `RUYI_HOME` 指的地方）不在安装目录里，新版首次启动时自动迁移。**2.8.0 的覆盖包套不到 2.7.0 上**（precheck 按版本拒绝，见 §1.3）。旧目录先别删：确认新版正常之前，它就是现成的回退路径（回退前的备份见 §7.5）。第 107 波 P1 在真包上演练过这一条：2.7.0 新建的数据 → 2.8.0 启动后 `configSchema` 12、下面第 4 条那三个开关打开，其余键原样。
@@ -720,7 +722,7 @@ python -X utf8 tests\smoke_v13.py       # 语义 / 审计 / 降级
 
 ### 7.6 3.0 迁移补充：`CONFIG_SCHEMA` 12 → 14
 
-上面各节按 2.8.0 写成，对 2.7.0 ↔ 2.8.0 仍然准确。当前树是 **3.0.0**，`CONFIG_SCHEMA` 已到 **14**（`app/src/00-boot.js`；迁移表是 `app/src/01-config.js` 的 `CONFIG_MIGRATIONS`）。从 2.8.0 升上来，怎么升同 §7.4：下载完整包、解压到新目录、旧目录留着当回退路径；数据目录与 MCP server id 的改名见 §1.4 与文末「品牌与兼容」。多出来的两道一次性迁移：
+上面各节按 2.8.0 写成，对 2.7.0 ↔ 2.8.0 仍然准确。自 3.0 起 `CONFIG_SCHEMA` 是 **14**，3.3 仍是 14（`app/src/00-boot.js`；迁移表是 `app/src/01-config.js` 的 `CONFIG_MIGRATIONS`）。从 2.8.0 升上来，怎么升同 §7.4：下载完整包、解压到新目录、旧目录留着当回退路径；数据目录与 MCP server id 的改名见 §1.4 与文末「品牌与兼容」。多出来的两道一次性迁移：
 
 - **13（稀疏落盘）**：配置只落「改过的键」，显式键集合记在 `configExplicitKeysV1`，没碰过的设置跟随产品当前默认。同时 `killOnDisconnect` 缺省翻成 `false`（刷新／关窗不再结束回合）；老文件里写着的 `true` 若不在显式键里，按「当年的默认」处理。
 - **14（出厂权限档）**：出厂权限档由「每步都问」翻成**智能自动**，**只给全新安装**。盘上已有配置、却没存过 `permissionMode` 的，迁移钉回 `default`，不会被悄悄放开；盘上本来就写着档的原样保留。「切到」智能自动与全自动仍要二次确认。
