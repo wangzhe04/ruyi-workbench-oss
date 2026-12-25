@@ -47,7 +47,7 @@ function auditFixture(t) {
     paths: { logs, data: dir, config: configFile }, configMutateChain: Promise.resolve(), configWriteChain: Promise.resolve(), configReadGeneration: 0, configDegraded: false, process: { stderr: { write: value => state.diagnostics.push(value) } },
     readConfig: async () => { throw Error('audit must not enter config recovery'); },
     normalizeConfig: raw => ({ config: { workDataEncryptionV1: false, privacyPolicyRecoveryRequiredV1: false, ...raw } }),
-    nowIso: () => state.now, safeJsonParse: (raw, fallback) => { try { return JSON.parse(String(raw).replace(/^\uFEFF/, '')); } catch { return fallback; } }, redact: value => value });
+    nowIso: () => state.now, safeJsonParse: (raw, fallback) => { try { return JSON.parse(String(raw).replace(/^\uFEFF/, '')); } catch { return fallback; } }, redact: value => value, withoutHomePath: value => value });
   const runtime = source('04-permission-runtime.js');
   const logCode = sliceBlock(runtime, 'const auditLogContext =', '// --- Active claude child'); assert.ok(logCode.length > 3000);
   const provider = source('06-provider-engine.js');
