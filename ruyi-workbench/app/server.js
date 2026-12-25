@@ -114109,7 +114109,7 @@ async function bridgedToolClient(config, toolName) {
   return client ? { client, toolName: bridge.toolName } : null;
 }
 
-let IMAGE_WORDS_WAIT_MS = 60000, IMAGE_WORDS_QUEUE_MS = 5000, imageWordsBusyUntil = 0, imageWordsTurn = Promise.resolve();
+let IMAGE_WORDS_WAIT_MS = 60000, IMAGE_WORDS_QUEUE_MS = 5000, IMAGE_WORDS_AGAIN_MS = 400, imageWordsBusyUntil = 0, imageWordsTurn = Promise.resolve();
 // 组件「扫描件识字」:画出来的测试页上数字全对,Windows 只对六成。只用会「取完就删」的版本 —— 旧版会把每张贴进来的图里的字
 // 留在组件自己的文件夹里,线程删了它还在。回文字;'' = 图里没有字;null = 它读不了,换 Windows。
 // 它一次只做一件:正读着别的扫描件时不排队等,这一分钟里的图都直接换 Windows。一起贴进来的几张不算别的,在这里一张一张来。
@@ -114121,13 +114121,24 @@ function readImageWithComponent(file, config) {
 }
 async function readImageNow(file, config) {
   if (Date.now() < imageWordsBusyUntil) return null;
-  const target = await bridgedToolClient(config, 'toolbox_scan_text__scan_read');
+  let target = await bridgedToolClient(config, 'toolbox_scan_text__scan_read');
   if (!target?.client.tools?.find(tool => tool.name === target.toolName)?.inputSchema?.properties?.temporary) return null;
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
-  const ask = (tool, args) => target.client.callTool(tool, args, 60000), begun = Date.now();
+  // 一时读不出来(杀毒、备份正占着文件)、连接刚好断了:等一下再问,作业在组件那边照样往下做。它说了「不行」的不再问。
+  const ask = async (tool, args) => {
+    for (let left = 5; ; left--) {
+      const answer = await target.client.callTool(tool, args, 60000).catch(() => null);
+      if (answer?.ok || /^scan\.(?!busy$)/.test(answer?.code || '') || left <= 1) return answer;
+      await new Promise(resolve => setTimeout(resolve, IMAGE_WORDS_AGAIN_MS));
+      const now = await readConfig();
+      if (tool !== 'scan_cancel' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(now);
+      target = await bridgedToolClient(now, 'toolbox_scan_text__scan_read') || target;
+    }
+  };
+  const begun = Date.now();
   let id = '';
   try {
-    let job = await ask('scan_read', { paths: [file.path], temporary: true });
+    let job = await ask('scan_read', { paths: [file.path], temporary: true, idempotencyKey: crypto.randomBytes(16).toString('hex') });   // 有键,问两遍也只有一个作业
     id = String(job?.ok && job.id || '');
     while (job?.ok && ['queued', 'running'].includes(job.state)) {
       const behind = job.state === 'queued' && job.queue?.ahead > 0;

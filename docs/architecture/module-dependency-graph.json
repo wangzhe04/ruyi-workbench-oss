@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5849,
+    "providedSymbols": 5850,
     "requiredSymbols": 5616,
     "edges": 1258,
     "forwardEdges": 74,
@@ -26176,6 +26176,7 @@
         "AUDIO_WARMUP_SILENCE_MS",
         "IMAGE_OCR_MAX_CHARS",
         "IMAGE_SEND_MAX_BYTES",
+        "IMAGE_WORDS_AGAIN_MS",
         "IMAGE_WORDS_QUEUE_MS",
         "IMAGE_WORDS_WAIT_MS",
         "STEER_REFUSAL",

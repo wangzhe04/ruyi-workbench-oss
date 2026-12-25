@@ -22,7 +22,7 @@ app.__eval('readConfig = async () => __picture.config(); activeOpenAiProvider = 
 const able = [{ name: 'scan_read', inputSchema: { properties: { paths: {}, temporary: {} } } }], page = text => '== 第 1 页 ==\n\n' + text;
 const reads = (...pieces) => ({ tools: able, answer: (tool, args) => tool === 'scan_read' ? { ok: true, id: 'j1', state: 'queued' } : tool === 'scan_status' ? { ok: true, id: 'j1', state: 'done' }
   : tool === 'scan_text' ? { ok: true, text: (args.next ? '' : '== 第 1 页 ==\n\n') + pieces[args.next || 0], ...((args.next || 0) + 1 < pieces.length ? { next: (args.next || 0) + 1 } : {}) } : { ok: true } });
-beforeEach(() => { calls.length = 0; vision = false; component = null; windows = { answer: () => ({ ok: true, text: 'WINDOWS 42' }) }; app.__eval('imageWordsBusyUntil = 0; imageWordsTurn = Promise.resolve(); IMAGE_WORDS_WAIT_MS = 60000; IMAGE_WORDS_QUEUE_MS = 5000'); });
+beforeEach(() => { calls.length = 0; vision = false; component = null; windows = { answer: () => ({ ok: true, text: 'WINDOWS 42' }) }; app.__eval('imageWordsBusyUntil = 0; imageWordsTurn = Promise.resolve(); IMAGE_WORDS_WAIT_MS = 60000; IMAGE_WORDS_QUEUE_MS = 5000; IMAGE_WORDS_AGAIN_MS = 1'); });
 const read = async (name = 'photo.png', sessionId) => { const file = { kind: 'image', name, path: path.join(root, name) }; await app.maybeOcrImageAttachment(file, sessionId); return file; };
 const asked = () => calls.map(([tool]) => tool);
 
@@ -30,7 +30,7 @@ test('the component reads the picture, deletes its copy of the words, and Window
   component = reads('合计 66,560.59 元[?]');
   const file = await read();
   assert.equal(file.ocrText, '合计 66,560.59 元[?]', 'without the line that counts the pages'); assert.equal(file.ocrBy, 'scan-text');
-  assert.deepEqual(asked(), ['scan_read', 'scan_status', 'scan_text']); assert.deepEqual(calls[0][1], { paths: [file.path], temporary: true });
+  assert.deepEqual(asked(), ['scan_read', 'scan_status', 'scan_text']); assert.deepEqual({ ...calls[0][1], idempotencyKey: '' }, { paths: [file.path], temporary: true, idempotencyKey: '' }); assert.match(calls[0][1].idempotencyKey, /^[0-9a-f]{32}$/);
 });
 test('everything is fetched, also what no longer fits, because the last piece deletes it', async () => {
   component = reads('a'.repeat(9000), 'b'.repeat(9000), 'c');
@@ -44,7 +44,7 @@ test('a component that would keep the words of every picture is not used', async
 });
 test('Windows reads when the component cannot', async () => {
   const good = reads('x').answer;
-  for (const [why, answer] of [['refuses', () => ({ ok: false, error: 'no' })], ['fails', (tool, args) => tool === 'scan_status' ? { ok: true, id: 'j1', state: 'failed' } : good(tool, args)], ['falls down', () => { throw new Error('gone'); }]]) {
+  for (const [why, answer] of [['refuses', () => ({ ok: false, code: 'scan.format', error: 'no' })], ['fails', (tool, args) => tool === 'scan_status' ? { ok: true, id: 'j1', state: 'failed' } : good(tool, args)], ['falls down', () => { throw new Error('gone'); }]]) {
     calls.length = 0; component = { tools: able, answer };
     assert.deepEqual((({ ocrText, ocrBy }) => [ocrText, ocrBy])(await read()), ['WINDOWS 42', 'windows'], why);
   }
@@ -60,6 +60,16 @@ test('nobody waits for ever, and whatever is given up is stopped and deleted', a
     calls.length = 0; component = { tools: able, answer };
     assert.equal((await read()).ocrBy, 'windows', why); assert.deepEqual(calls.filter(([tool]) => tool === 'scan_cancel').map(([, args]) => args), [{ id: 'j1' }], why);
   }
+});
+test('an answer that only says \"not now\", and a connection that broke, are asked again: the job goes on meanwhile', async () => {
+  for (const [why, trouble] of [['busy', () => ({ ok: false, code: 'scan.busy' })], ['gone', () => ({ ok: false, error: 'mcp client killed' })], ['thrown', () => { throw new Error('gone'); }]]) {
+    const seen = {}, good = reads('one', 'two').answer; calls.length = 0;
+    component = { tools: able, answer: (tool, args) => { const key = tool + (args.next || ''); seen[key] = (seen[key] || 0) + 1; return seen[key] < 3 ? trouble() : good(tool, args); } };
+    const file = await read(); assert.deepEqual([file.ocrBy, file.ocrText], ['scan-text', 'one\ntwo'], why);
+    assert.equal(new Set(calls.filter(([tool]) => tool === 'scan_read').map(([, args]) => args.idempotencyKey)).size, 1, 'the same job'); assert.ok(!asked().includes('scan_cancel') && !asked().includes('ocr_image'), why);
+  }
+  component = { tools: able, answer: () => ({ ok: false, code: 'scan.busy' }) }; calls.length = 0; assert.equal((await read()).ocrBy, 'windows'); assert.equal(asked().filter(tool => tool === 'scan_read').length, 5, 'not for ever');
+  component = { tools: able, answer: () => ({ ok: false, code: 'scan.format' }) }; calls.length = 0; assert.equal((await read()).ocrBy, 'windows'); assert.deepEqual(asked(), ['scan_read', 'ocr_image'], 'a refusal is one');
 });
 test('a component that is reading somebody else\'s scan is not waited for, and the next pictures do not ask it again', async () => {
   app.__eval('IMAGE_WORDS_QUEUE_MS = 30');

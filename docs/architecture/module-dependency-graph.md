@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 196 | 5849 | 5616 | 1258 | 74 | 0 | 1 |
+| 196 | 5850 | 5616 | 1258 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -150,7 +150,7 @@
 | 132 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 133 | `13-http-router.js` | transport | 81 | 298 | 40 |
 | 134 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
-| 135 | `13b-api-domain-routes.js` | transport | 52 | 83 | 14 |
+| 135 | `13b-api-domain-routes.js` | transport | 53 | 83 | 14 |
 | 136 | `13c-overlay-routes.js` | transport | 12 | 15 | 4 |
 | 137 | `13d-core-domain-routes.js` | transport | 45 | 151 | 15 |
 | 138 | `13e-pretender-index.js` | transport | 61 | 44 | 9 |
