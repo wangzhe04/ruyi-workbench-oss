@@ -51,6 +51,7 @@ const WORD = [
   [para(run('合计 360'), '<w:r><w:pict><w:txbxContent>' + para(run('30')) + '</w:txbxContent></w:pict></w:r>'), '合计 360\n30'],
   // The same box written twice, the second time for old versions of Office.
   [para(run('框'), '<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:txbxContent>' + para(run('订金 50')) + '</w:txbxContent></mc:Choice><mc:Fallback><w:pict><w:txbxContent>' + para(run('订金 50')) + '</w:txbxContent></w:pict></mc:Fallback></mc:AlternateContent></w:r>'), '框\n订金 50'],
+  [para(run('盒'), '<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:txbxContent>' + para(run('甲')) + '</w:txbxContent></mc:Choice><mc:Fallback><w:txbxContent>' + para(run('甲')) + para(run('乙 88')) + '</w:txbxContent></mc:Fallback></mc:AlternateContent></w:r>'), '盒\n甲\n乙 88'],
   [para('<w:hyperlink>'.repeat(900) + run('很深') + '</w:hyperlink>'.repeat(900)), '很深'],
   [para(run('第 '), '<w:r><w:instrText> PAGE </w:instrText></w:r>', run('7'), run(' 页')), '第 7 页'],
   [para(run('好'), '<w:r><mc:AlternateContent><mc:Choice Requires="w16se"><w16se:symEx w16se:font="Segoe UI Emoji" w16se:char="1F60A"/></mc:Choice><mc:Fallback><w:t>😊</w:t></mc:Fallback></mc:AlternateContent></w:r>'), '好😊'],
@@ -164,6 +165,7 @@ test('a pattern that is also plain text finds it in documents, too', needsPython
   assert.deepEqual(names(r.matches), ['a.docx']); assert.match(r.patternNote, /literal/);
   fs.writeFileSync(path.join(f.ws, 'c.txt'), '金额元'); const both = await f.search('金额(元)'); assert.deepEqual(names(both.matches).sort(), ['a.docx', 'c.txt'], 'the text file fits the pattern, the document the words'); assert.match(both.patternNote, /PDF files the regex matched nothing.*literal/);
   assert.equal((await f.search('没有(这个)')).patternNote, undefined);
+  const plus = folder({ 'a.docx': word(para(run('AAB'))), 'b.docx': word(para(run('A+B'))) }); assert.deepEqual(names((await plus.search('A+B')).matches).sort(), ['a.docx', 'b.docx']);
   const g = folder({ 'a.docx': word(para(run('金额元'))), 'b.docx': word(para(run('金额(元)'))), 'c.txt': '金额(元)' }), all = await g.search('金额(元)'); assert.deepEqual(names(all.matches).sort(), ['a.docx', 'b.docx', 'c.txt'], JSON.stringify(all).slice(0, 500)); assert.match(all.patternNote, /literal text are included/);
 });
 

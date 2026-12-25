@@ -485,11 +485,12 @@ async function searchDocuments(documents, pattern, opts, signal) {
   let scan = await match(norm.pattern), asLiteral = false;
   // 「金额(元)」当正则没有命中,就按字面再搜一遍,与普通文件同一个规矩(11 searchFileContent)。
   // 有命中时,带括号的词也再按字面搜一遍:一份写着「金额元」,另一份写着「金额(元)」,两份都要。
-  const brackets = !/\\/.test(norm.pattern) && /[()[\]{}]/.test(norm.pattern);
+  const brackets = !/\\/.test(norm.pattern) && /[()[\]{}+*?]/.test(norm.pattern);
   if (!scan.error && !scan.timedOut && !norm.note && literal !== norm.pattern && read.length && (!scan.results.length || brackets && scan.results.length <= opts.maxResults)) {
     const again = await match(literal), had = new Set(scan.results.map(hit => hit.path + '\0' + hit.line)), order = new Map(read.map((d, i) => [d.path, i])), more = again.results.filter(hit => !had.has(hit.path + '\0' + hit.line));
     if (again.error && !scan.results.length) scan = again;
-    if (more.length) { asLiteral = scan.results.length ? 'too' : 'only'; scan = { ...again, results: [...scan.results, ...more].sort((a, b) => order.get(a.path) - order.get(b.path) || a.line - b.line).slice(0, opts.maxResults + 1) }; }
+    else if (again.error || again.timedOut) scan.timedOut = true;   // 第二遍没做完:说可能不全
+    if (more.length) { asLiteral = scan.results.length ? 'too' : 'only'; scan = { ...again, results: [...scan.results, ...more].sort((a, b) => order.get(a.path) - order.get(b.path) || a.line - b.line).slice(0, opts.maxResults + 1), timedOut: scan.timedOut || again.timedOut }; }
   }
   // 线程坏了:这些文档没有搜成,不能当成「没有匹配」。
   if (scan.error) return { results: [], unread: [...unread, ...read.map(d => ({ relativePath: d.relativePath, reason: 'search_failed' })), ...late], partly: [], searched: 0, timedOut: false };

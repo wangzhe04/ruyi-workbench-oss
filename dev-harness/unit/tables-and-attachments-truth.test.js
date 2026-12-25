@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { test, after } = require('node:test');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-tables-truth-')), home = path.join(root, 'home'), data = path.join(home, '.ruyi-workbench');
 fs.mkdirSync(data, { recursive: true }); process.env.WIN_CLAUDE_WORKBENCH_HOME = data; process.env.RUYI_HOME = data;
-const app = require('../lib/server-internals').loadServerInternals(['toolCall', 'buildAttachmentPrompt', 'extractMainText', 'stewardSanitizeAttachments', 'stewardContinueAttachments', 'paths', 'stewardFileVisualResult', 'attachmentHead', 'killAllMcpClients', 'PrivacyGateway', 'PrivacyCore', 'CODE_TOOL_HANDLERS']);
+const app = require('../lib/server-internals').loadServerInternals(['toolCall', 'buildAttachmentPrompt', 'extractMainText', 'htmlFragmentToText', 'stewardSanitizeAttachments', 'stewardContinueAttachments', 'paths', 'stewardFileVisualResult', 'attachmentHead', 'killAllMcpClients', 'PrivacyGateway', 'PrivacyCore', 'CODE_TOOL_HANDLERS']);
 after(() => { try { app.killAllMcpClients(); } catch {} fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
 const ws = path.join(home, 'work'); fs.mkdirSync(ws, { recursive: true });
 const call = (tool, args) => app.toolCall(tool, args, { sessionId: 'sess_tables', turnSeq: 1, workingDir: ws, session: { cwd: ws }, config: {} });
@@ -65,7 +65,7 @@ test('what the steward hands on to a thread is cut at a line, too, and keeps the
 test('web pages: raised digits, struck prices and labels stand apart', () => {
   const text = html => { return app.extractMainText(html, { baseUrl: 'https://example.com/' }).text.replace(/\s+/g, ' ').trim(); };
   assert.equal(text('<p>约 10<sup>6</sup> 个，面积 12 m<sup>2</sup>，x1<sub>2</sub></p>'), '约 10^6 个，面积 12 m2，x1_2');
-  assert.equal(text('<p>现价 <del>199</del><ins>99</ins> 元</p>'), '现价 ~~199~~ 99 元'); assert.equal(text('<p>原价<s>1200</s>800<s></s></p>'), '原价~~1200~~ 800');
+  assert.equal(text('<p>现价 <del>199</del><ins>99</ins> 元</p>'), '现价 ~~199~~ 99 元'); assert.equal(text('<p>原价<s>1200</s>800<s></s></p>'), '原价~~1200~~ 800'); assert.equal(text('<p><del>199</del><del>299</del> 99</p>'), '~~199~~~~299~~ 99'); assert.equal(app.htmlFragmentToText('合计 360<sup><b>1</b></sup>5'), '合计 360^1 5');
   assert.equal(text('<form><label>数量 3</label><label>4 件</label></form>'), '数量 3 4 件');
 });
 test('the search in documentation and in code says what lies too deep or could not be opened', async () => {

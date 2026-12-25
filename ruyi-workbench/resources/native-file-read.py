@@ -282,11 +282,18 @@ def plain_paragraph(node, odf=False, raised=None, budget=None):
 
 
 def written_twice(root):
-    """文本框在文件里写了两遍,第二遍(Fallback)给旧版 Office 看。只交一遍,不然里面的金额会加两次。"""
-    found = set()
-    for node in root.iter():
-        if local_name(node.tag) == 'AlternateContent' and any(local_name(p.tag) == 'p' for child in node if local_name(child.tag) == 'Choice' for p in child.iter()):
-            found.update(p for child in node if local_name(child.tag) == 'Fallback' for p in child.iter() if local_name(p.tag) == 'p')
+    """文本框在文件里写了两遍,第二遍(Fallback)给旧版 Office 看。同一段字只交一遍,不然里面的金额会加两次;只写在第二遍里的照交。"""
+    found, todo = set(), [(root, 0)]
+    words = lambda p: ''.join(t.text or '' for t in p.iter() if local_name(t.tag) == 't')
+    while todo:
+        node, depth = todo.pop()
+        if local_name(node.tag) == 'AlternateContent':
+            depth += 1
+            if depth > 4:   # 正常的文件不会一层套一层
+                continue
+            first = {words(p) for child in node if local_name(child.tag) == 'Choice' for p in child.iter() if local_name(p.tag) == 'p'}
+            found.update(p for child in node if first and local_name(child.tag) == 'Fallback' for p in child.iter() if local_name(p.tag) == 'p' and words(p) in first)
+        todo.extend((child, depth) for child in node)
     return found
 
 

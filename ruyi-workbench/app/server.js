@@ -97499,7 +97499,7 @@ function htmlRenderTokens(tokens, mode, baseUrl, maxLinks) {
     if (preDepth > 0) { if (tag === 'br') preBuf += '\n'; continue; }
     if (tag === 'br') { parts.push('\n'); continue; }
     if (tag === 'sup' || tag === 'sub') { shift = close ? '' : tag === 'sup' ? '^' : '_'; continue; }
-    if (tag === 'del' || tag === 's' || tag === 'strike') { parts.push('~~'); struck = close; continue; }
+    if (tag === 'del' || tag === 's' || tag === 'strike') { if (close && parts.at(-1) === '~~') parts.pop(); else { parts.push('~~'); struck = close; } continue; }
     if (tag === 'label' || tag === 'legend') { parts.push(' '); continue; }
     if (/^h[1-6]$/.test(tag)) { parts.push(close ? '\n\n' : '\n\n' + '#'.repeat(Number(tag[1])) + ' '); continue; }
     if (tag === 'li') { if (!close) parts.push('\n- '); continue; }
@@ -97529,7 +97529,7 @@ function htmlRenderTokens(tokens, mode, baseUrl, maxLinks) {
     .replace(/^[ \u3000]+/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  s = s.replace(/~~\s*~~/g, '').replace(/\uE000(\d+)\uE001/g, (m, i) => '```\n' + pres[Number(i)] + '\n```');
+  s = s.replace(/\uE000(\d+)\uE001/g, (m, i) => '```\n' + pres[Number(i)] + '\n```');
   return { text: s, links };
 }
 function extractMainText(html, opts) {
@@ -98258,7 +98258,7 @@ function webFetchFailMessage(got) {
 // Truncated to ≤300 chars. Defensive: any input coerces to a string first.
 // 行内标签(高亮词 em / strong、span、a …)直接去掉不补空格 —— 修前一律换成空格,中文摘要里每个高亮词两边都多出空格。
 function htmlFragmentToText(frag) {
-  return decodeEntities(String(frag == null ? '' : frag).replace(/(\d)<(sup|sub)\b[^>]*>\s*(?=[-+]?\d)/gi, (all, digit, kind) => digit + (/sup/i.test(kind) ? '^' : '_')).replace(/(\d)<\/(?:sup|sub)\s*>(?=\d)/gi, '$1 ').replace(/<\/?(?:em|strong|b|i|u|span|a|font|mark|small|sup|sub)\b[^>]*>/gi, '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 300);
+  return decodeEntities(String(frag == null ? '' : frag).replace(/<\/?(?:em|strong|b|i|u|span|a|font|mark|small)\b[^>]*>/gi, '').replace(/(\d)<(sup|sub)\b[^>]*>\s*(?=[-+]?\d)/gi, (all, digit, kind) => digit + (/sup/i.test(kind) ? '^' : '_')).replace(/(\d)<\/(?:sup|sub)\s*>(?=\d)/gi, '$1 ').replace(/<\/?(?:sup|sub)\b[^>]*>/gi, '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 300);
 }
 // ── 内置免费搜索(builtin:Bing CN 为主、百度补充)的解析与合并 ────────────────────────────────────────────
 // 2026-09 排查「搜不准、不全、搜到垃圾」的根因,都在这一段:
@@ -102066,11 +102066,12 @@ async function searchDocuments(documents, pattern, opts, signal) {
   let scan = await match(norm.pattern), asLiteral = false;
   // 「金额(元)」当正则没有命中,就按字面再搜一遍,与普通文件同一个规矩(11 searchFileContent)。
   // 有命中时,带括号的词也再按字面搜一遍:一份写着「金额元」,另一份写着「金额(元)」,两份都要。
-  const brackets = !/\\/.test(norm.pattern) && /[()[\]{}]/.test(norm.pattern);
+  const brackets = !/\\/.test(norm.pattern) && /[()[\]{}+*?]/.test(norm.pattern);
   if (!scan.error && !scan.timedOut && !norm.note && literal !== norm.pattern && read.length && (!scan.results.length || brackets && scan.results.length <= opts.maxResults)) {
     const again = await match(literal), had = new Set(scan.results.map(hit => hit.path + '\0' + hit.line)), order = new Map(read.map((d, i) => [d.path, i])), more = again.results.filter(hit => !had.has(hit.path + '\0' + hit.line));
     if (again.error && !scan.results.length) scan = again;
-    if (more.length) { asLiteral = scan.results.length ? 'too' : 'only'; scan = { ...again, results: [...scan.results, ...more].sort((a, b) => order.get(a.path) - order.get(b.path) || a.line - b.line).slice(0, opts.maxResults + 1) }; }
+    else if (again.error || again.timedOut) scan.timedOut = true;   // 第二遍没做完:说可能不全
+    if (more.length) { asLiteral = scan.results.length ? 'too' : 'only'; scan = { ...again, results: [...scan.results, ...more].sort((a, b) => order.get(a.path) - order.get(b.path) || a.line - b.line).slice(0, opts.maxResults + 1), timedOut: scan.timedOut || again.timedOut }; }
   }
   // 线程坏了:这些文档没有搜成,不能当成「没有匹配」。
   if (scan.error) return { results: [], unread: [...unread, ...read.map(d => ({ relativePath: d.relativePath, reason: 'search_failed' })), ...late], partly: [], searched: 0, timedOut: false };
@@ -150688,7 +150689,7 @@ const MediaImageHost = (() => {
   }
   const LOCAL_SOURCE_LIMIT = 50 * 1024 * 1024;
   const localHelperHashes = Object.freeze({
-    'native-file-read.py': '08e56cb8d2b98d25879c122b1b6b69f41dc9c8646e1c59e524b6bf262c7c548f',
+    'native-file-read.py': '389b551c611fee931c81d2c9ce1919a46d329b4a40394db8562dec69e3ed00a8',
     'native-video-read.py': '6507276ec499d10ef249d20e6955d1877cd3cebd3f04e39720d5107600aaf32d',
   });
   const localPythonStartupHashes = Object.freeze({
