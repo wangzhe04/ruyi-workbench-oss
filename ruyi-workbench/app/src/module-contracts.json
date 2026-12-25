@@ -4246,6 +4246,7 @@
         "pendingQuestions",
         "pendingThreadResources",
         "permissionWaitMs",
+        "pictureWords",
         "probeMcpConnector",
         "promptDeadlineIsReal",
         "promptWaitMs",
@@ -25893,6 +25894,9 @@
         "AUDIO_WARMUP_SILENCE_MS",
         "IMAGE_OCR_MAX_CHARS",
         "IMAGE_SEND_MAX_BYTES",
+        "IMAGE_WORDS_AGAIN_MS",
+        "IMAGE_WORDS_QUEUE_MS",
+        "IMAGE_WORDS_WAIT_MS",
         "STEER_REFUSAL",
         "appendAsrFixUsage",
         "audioStreamFailure",
@@ -25915,15 +25919,21 @@
         "handleMcpApiRoutes",
         "handleMigrationApiRoutes",
         "handleSteerApiRoute",
+        "imageWordsBusyUntil",
+        "imageWordsTurn",
         "markTurnSummaryReverted",
         "maybeCompressImageAttachment",
         "maybeOcrImageAttachment",
         "maybeTranscribeAudioAttachment",
         "mcpIdExists",
         "normalizeSteerText",
+        "pictureConfig",
         "readAudioBody",
+        "readImageNow",
+        "readImageWithComponent",
         "recordingMayGoTo",
         "runAudioWarmup",
+        "scanTextClient",
         "silentWav16k",
         "spokenStays",
         "steerAttachments",
@@ -26178,6 +26188,20 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "newSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionRouteHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "rewindSession",
           "kinds": [
             "call"
@@ -26186,6 +26210,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "saveSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -26256,6 +26287,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "mutateMcpConnector",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pictureWords",
           "kinds": [
             "call"
           ]
@@ -26454,6 +26492,13 @@
           "symbol": "storageSweep",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -28868,6 +28913,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pictureWords",
           "kinds": [
             "call"
           ]
@@ -35129,6 +35181,13 @@
           "symbol": "PrivacyGateway",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pictureWords",
+          "kinds": [
+            "call"
           ]
         },
         {

@@ -18,6 +18,7 @@ import { privacyFailure, privacyVoiceFailure } from './privacy-failure.js';
 import { questions } from './thread-say.js';   // 这一页摆出过哪几道题：没看过的题，打的字不当它的回答
 // 151 阶段 1E：管家壳输入框接工作数据维护闸门（与工作台 #promptInput 同一个闸门）。
 import { setComposerDisabled, maintenanceBlocked } from './work-data-maintenance-gate.js';
+import { pictureWordsNote } from './picture-words.js';
 
 export const STEWARD_PICKER_MAX = 8;               // 候选列表最多 8 条
 const STEWARD_TARGET_KEYS = Object.freeze({
@@ -335,6 +336,8 @@ export function createStewardComposer({
     attachments.forEach((f, i) => {
       const pill = el('span', 'attachment-pill');
       pill.append(el('span', '', `${f.name} · ${fmtBytes(f.size)}`));
+      const words = pictureWordsNote(f);
+      if (words) pill.append(words);
       const x = el('button', 'attach-x'); x.type = 'button'; x.appendChild(icon('close', 12));
       x.setAttribute('aria-label', t('chat.attachRemoveAria')); x.title = t('common.remove');
       x.onclick = () => {
@@ -365,7 +368,7 @@ export function createStewardComposer({
       try {
         const data = await fileToDataUrl(file);
         if (generation !== uploadGeneration || maintenanceBlocked(input)) return;
-        const res = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: file.name, data }) });
+        const res = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: file.name, data, sessionId: picked?.sessionId || (creatingNew() ? '' : 'steward') }) });
         if (generation !== uploadGeneration) return;
         if (res && res.file) attachments.push(res.file);
       } catch (e) {

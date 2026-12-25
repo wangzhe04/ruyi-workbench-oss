@@ -28066,7 +28066,11 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
     }
     // v1.9 图片 OCR 文本兜底:图片没随消息发像素时(端点不收图/图超限),OCR 文本走同款围栏＋中和,
     // 纯文本模型也能拿到图里的文字。只有 OCR 真跑过的才落 record.ocrText(13b maybeOcrImageAttachment)。
+    // 换过模型、或这句话以后重发给能看图的模型,都还是这份记录:所以只说读字的结果,看没看见图由它自己对照。
+    if (['nobody', 'empty'].includes(file.ocrBy)) lines.push(`  (${file.ocrBy === 'empty' ? 'no words were found in this picture' : 'the words in this picture could not be read'}. If the picture itself is not attached for you and you cannot open it, you have not seen it: say so instead of guessing)`);
     if (file.ocrText) {
+      if (file.ocrBy === 'windows') lines.push('  (the words in this picture as the text recognition of Windows read them; figures are often wrong: say so when you use one)');
+      if (file.ocrBy === 'scan-text') lines.push('  (the words in this picture as the component Scan text read them; [?] marks what it is not sure of, other places can be wrong too)');
       lines.push('  <attachment kind="image-ocr" untrusted>');
       lines.push(fence(file.ocrText));
       lines.push('  </attachment>');
@@ -31688,6 +31692,14 @@ async function makeAttachmentRecord(input) {
     ...(audioLike ? { kind: 'audio' } : {}),
     ...(imageLike ? { kind: 'image' } : {}),
   };
+}
+
+// 图里的字和它们是谁读的(13b maybeOcrImageAttachment 写下:组件「扫描件识字」、Windows、图里没有字、没有谁能读)。
+// 附件记录从页面或别的线程回来时只认这几种写法,别的一律不要。
+function pictureWords(item, most = 12000) {
+  const mark = '\n[...]', all = typeof item?.ocrText === 'string' ? item.ocrText : '';   // 放不下的截掉,末尾看得出来
+  const text = all.length > most ? all.slice(0, most - mark.length) + mark : all;
+  return { ...(text ? { ocrText: text } : {}), ...(['scan-text', 'windows', 'empty', 'nobody'].includes(item?.ocrBy) ? { ocrBy: item.ocrBy } : {}) };
 }
 
 // --- Secret redaction (unconditional, CLI-independent). Redacts DISPLAY copy only, never the
@@ -111773,8 +111785,8 @@ async function handleApi(req, res, pathname) {
     // 文件已落盘可下载,转写是增量)。13→13b 既有边,委派行形状同下楼几条域路由。
     await maybeTranscribeAudioAttachment(file);
     // v1.9:图片附件预处理(OCR 文本兜底 / 超限压缩派生件;两函数内部各自零 throw,绝不挡上传)。
-    await maybeOcrImageAttachment(file);
-    await maybeCompressImageAttachment(file);
+    await maybeOcrImageAttachment(file, body.sessionId);
+    await maybeCompressImageAttachment(file, body.sessionId);
     return send(res, json({ ok: true, file }));
   }
   if (typeof MediaImageHooks.handleApiRoutes === 'function' && await MediaImageHooks.handleApiRoutes(req, res, pathname)) return;
@@ -113501,7 +113513,7 @@ async function steerAttachments(raw, sessionId, live) {
       ...(typeof item.protectedImage?.reference === 'string' ? { protectedImage: { reference: item.protectedImage.reference } } : {}),
       ...(sendPath && insideUploads(sendPath) ? { sendPath } : {}),
       ...(typeof item.textPreview === 'string' ? { textPreview: item.textPreview.slice(0, 12000) } : {}),
-      ...(typeof item.ocrText === 'string' ? { ocrText: item.ocrText.slice(0, 12000) } : {}),
+      ...(image ? pictureWords(item) : {}),
       ...(typeof item.transcript === 'string' ? { transcript: item.transcript.slice(0, 12000) } : {}) });
   }
   return out;
@@ -114079,8 +114091,8 @@ async function maybeTranscribeAudioAttachment(file) {
   } catch { file.transcribeError = 'asr.internal'; }
 }
 // v1.9 图片输入增强(与上面音频转写同模具:尽力而为、绝不 throw、未配置/缺席零行为):
-//   ① maybeOcrImageAttachment —— OCR 文本兜底。当前主端点【不收图】(provider.vision !== true)时,上传即经
-//      桥接的 ai_computer_control__ocr_image 把图里的文字落 record.ocrText;进提示词由 03 buildAttachmentPrompt
+//   ① maybeOcrImageAttachment —— OCR 文本兜底。当前主端点【不收图】(provider.vision !== true)时,上传即由组件「扫描件识字」
+//      (没有它就经桥接的 ai_computer_control__ocr_image)把图里的文字落 record.ocrText,谁读的落 record.ocrBy;进提示词由 03 buildAttachmentPrompt
 //      打 <attachment kind="image-ocr" untrusted> 围栏,纯文本模型也能拿到图内文字。端点收图(vision=true)时
 //      不 OCR —— 像素随消息直达模型,OCR 是纯开销。
 //   ② maybeCompressImageAttachment —— 超限压缩。图片 >5MB 且端点收图时,用桥接的 ai_computer_control__image_resize
@@ -114097,29 +114109,104 @@ async function bridgedToolClient(config, toolName) {
   return client ? { client, toolName: bridge.toolName } : null;
 }
 
-async function maybeOcrImageAttachment(file) {
+let IMAGE_WORDS_WAIT_MS = 60000, IMAGE_WORDS_QUEUE_MS = 5000, IMAGE_WORDS_AGAIN_MS = 400, imageWordsBusyUntil = 0, imageWordsTurn = Promise.resolve();
+// 组件「扫描件识字」:画出来的测试页上数字对 99%,Windows 对六成。只用会「取完就删」的版本 —— 旧版会把每张贴进来的图里的字
+// 留在组件自己的文件夹里,线程删了它还在。回文字;'' = 图里没有字;null = 它读不了,换 Windows。
+// 它一次只做一件:正读着别的扫描件时不排队等,这一分钟里的图都直接换 Windows。一起贴进来的几张不算别的,在这里一张一张来。
+function readImageWithComponent(file, config) {
+  if (!/\.(?:png|jpe?g|webp|bmp)$/i.test(String(file.name || file.path))) return null;
+  const mine = imageWordsTurn.then(() => readImageNow(file, config));
+  imageWordsTurn = mine.catch(() => {});
+  return mine;
+}
+// 直接向这个组件要连接,不看工具目录:如意刚启动时目录里常常还没有它(只等它 3.5 秒),第一张图就会白白换成 Windows。
+async function scanTextClient(config) {
+  const own = { ...config, desktopMcp: null };   // 不带桌面组件:它的探测冷着时一问就卡住整个服务几秒
+  if (config.bridgeExternalToolsToProvider === false || !resolveExternalMcpServers(own).some(entry => entry.id === 'toolbox-scan-text')) return null;
+  return getBridgedClient('toolbox-scan-text', own).catch(() => null);
+}
+async function readImageNow(file, config) {
+  if (Date.now() < imageWordsBusyUntil) return null;
+  let client = await scanTextClient(config);
+  if (!client?.tools?.find(tool => tool.name === 'scan_read')?.inputSchema?.properties?.temporary) return null;
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  // 一时读不出来(杀毒、备份正占着文件)、连接刚好断了:等一下再问,作业在组件那边照样往下做。它说了「不行」的不再问。
+  // 所有的问合起来不超过一个期限:后面的图在等。
+  const begun = Date.now(), rest = () => begun + IMAGE_WORDS_WAIT_MS - Date.now();
+  const ask = async (tool, args) => {
+    const stop = tool === 'scan_cancel';
+    for (let left = stop ? 2 : 5; ; left--) {
+      const answer = await client.callTool(tool, args, stop ? 8000 : Math.max(1000, rest())).catch(() => null);
+      if (answer?.ok || /^scan\.(?!busy$)/.test(answer?.code || '') || left <= 1 || !stop && rest() <= 0) return answer;
+      await new Promise(resolve => setTimeout(resolve, IMAGE_WORDS_AGAIN_MS));
+      const now = await readConfig();
+      if (!stop && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(now);
+      const next = await scanTextClient(now);
+      if (!next && !stop) return null;   // 刚刚停用了,或者起不来
+      client = next || client;
+    }
+  };
+  let id = '';
+  try {
+    let job = await ask('scan_read', { paths: [file.path], temporary: true, idempotencyKey: crypto.randomBytes(16).toString('hex') });   // 有键,问两遍也只有一个作业
+    id = String(job?.ok && job.id || '');
+    while (job?.ok && ['queued', 'running'].includes(job.state)) {
+      const behind = job.state === 'queued' && job.queue?.ahead > 0;
+      if (behind && Date.now() - begun > IMAGE_WORDS_QUEUE_MS) { imageWordsBusyUntil = Date.now() + 60000; return null; }
+      if (rest() <= 0) return null;
+      job = await ask('scan_status', { id, waitSeconds: 3 });
+    }
+    if (!job?.ok || job.state !== 'done') return null;
+    let text = '', piece = {};
+    for (let i = 0; i < 100 && (!i || piece.next !== undefined); i++) {   // 超出上限的也取完:取到最后一段,组件才删
+      piece = await ask('scan_text', { id, ...(i ? { next: piece.next } : {}) });
+      if (!piece?.ok) return null;
+      if (text.length < IMAGE_OCR_MAX_CHARS) text += (i ? '\n' : '') + String(piece.text || '');
+    }
+    if (piece.next === undefined) id = '';
+    text = text.replace(/^== 第 1 页 ==\s*/, '').trim();
+    return text === '（没有找到文字）' ? '' : text;
+  } catch { return null; } finally {
+    if (rest() <= 0) imageWordsBusyUntil = Date.now() + 60000;   // 慢成这样,后面几张也先不找它
+    if (id) await ask('scan_cancel', { id }).catch(() => {});   // 没取完就不要了:叫它停下,读出来的也删掉
+  }
+}
+
+// 这张图是给哪条线程的,就按那条线程用的模型来;还没有线程时,按新线程会用的那个。
+async function pictureConfig(sessionId) {
+  const config = await readConfig(), id = sessionId ? safeSessionId(sessionId) : '';
+  if (id === STEWARD_SESSION_ID) return configForSessionEngineRoute(config, { engineRoute: {   // 管家:照设置里现在写的,它的会话头要到下一次醒来才跟上
+    engine: 'openai', providerId: config.stewardProviderId || config.activeProvider, model: config.stewardModel || '' } });
+  const head = id ? await readSessionRouteHead(id).catch(() => null) : null;
+  return configForSessionEngineRoute(config, head || { engineRoute: newSessionEngineRoute(config) });
+}
+
+async function maybeOcrImageAttachment(file, sessionId = '') {
   try {
     if (!file || file.kind !== 'image' || !file.path) return;
-    const config = await readConfig();
+    const config = await pictureConfig(sessionId);
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
     const provider = activeOpenAiProvider(config);
     if (provider && provider.vision === true) return; // 收图端点:像素直达,不需要 OCR 文本
+    const keep = (text, by) => { if (text.trim()) Object.assign(file, pictureWords({ ocrText: text, ocrBy: by }, IMAGE_OCR_MAX_CHARS)); else if (provider) file.ocrBy = 'empty'; };
+    if (provider) file.ocrBy = 'nobody';   // 命令行引擎(没有 provider)自己会看图,不说它看不见
+    const words = provider ? await readImageWithComponent(file, config) : null;
+    if (words !== null) return keep(words, 'scan-text');
     const target = await bridgedToolClient(config, 'ai_computer_control__ocr_image');
     if (!target) return;
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
     const result = await target.client.callTool(target.toolName, { path: file.path, lang: 'zh' });
     if (!result || result.ok === false) return;
-    const text = typeof result.text === 'string' ? result.text
-      : (typeof result.content === 'string' ? result.content : '');
-    if (text.trim()) file.ocrText = text.slice(0, IMAGE_OCR_MAX_CHARS);
+    keep(typeof result.text === 'string' ? result.text
+      : (typeof result.content === 'string' ? result.content : ''), 'windows');
   } catch (error) { file.ocrError = error.code === 'privacy.media_not_supported' ? error.code : 'ocr.internal'; }
 }
 
-async function maybeCompressImageAttachment(file) {
+async function maybeCompressImageAttachment(file, sessionId = '') {
   try {
     if (!file || file.kind !== 'image' || !file.path) return;
     if (!(file.size > IMAGE_SEND_MAX_BYTES)) return;
-    const config = await readConfig();
+    const config = await pictureConfig(sessionId);
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
     const provider = activeOpenAiProvider(config);
     if (!provider || provider.vision !== true) return; // 不发像素的路径压缩了也没人看
@@ -120176,7 +120263,7 @@ async function stewardContinueAttachments(raw) {
     const textPreview = textLike && stat.size <= 256 * 1024 ? decodeTextFileBytes(await fsp.readFile(real), true).slice(0, 12000)
       : media && typeof item.textPreview === 'string' ? item.textPreview.slice(0, 4000) : '';
     attachments.push({ id, name, path: real, size: stat.size, textPreview,
-      ...(/\.(png|jpe?g|gif|webp|bmp)$/i.test(name) ? { kind: 'image' } : {}),
+      ...(/\.(png|jpe?g|gif|webp|bmp)$/i.test(name) ? { kind: 'image', ...pictureWords(item) } : {}),
       ...(/\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(name) ? { kind: 'audio' } : {}) });
   }
   return { ok: true, attachments };
@@ -129975,6 +130062,7 @@ function stewardSanitizeAttachments(raw) {
     if (typeof a.protectedImage?.reference === 'string') rec.protectedImage = { reference: a.protectedImage.reference };
     if (a.kind === 'audio') rec.kind = 'audio';
     if (typeof a.textPreview === 'string') rec.textPreview = a.textPreview.slice(0, 4000);
+    Object.assign(rec, pictureWords(a, 4000));
     out.push(rec);
   }
   return out;

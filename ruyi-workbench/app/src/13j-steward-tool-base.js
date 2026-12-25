@@ -781,7 +781,7 @@ async function stewardContinueAttachments(raw) {
     const textPreview = textLike && stat.size <= 256 * 1024 ? decodeTextFileBytes(await fsp.readFile(real), true).slice(0, 12000)
       : media && typeof item.textPreview === 'string' ? item.textPreview.slice(0, 4000) : '';
     attachments.push({ id, name, path: real, size: stat.size, textPreview,
-      ...(/\.(png|jpe?g|gif|webp|bmp)$/i.test(name) ? { kind: 'image' } : {}),
+      ...(/\.(png|jpe?g|gif|webp|bmp)$/i.test(name) ? { kind: 'image', ...pictureWords(item) } : {}),
       ...(/\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(name) ? { kind: 'audio' } : {}) });
   }
   return { ok: true, attachments };

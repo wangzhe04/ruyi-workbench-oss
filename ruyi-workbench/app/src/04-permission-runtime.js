@@ -50,6 +50,14 @@ async function makeAttachmentRecord(input) {
   };
 }
 
+// 图里的字和它们是谁读的(13b maybeOcrImageAttachment 写下:组件「扫描件识字」、Windows、图里没有字、没有谁能读)。
+// 附件记录从页面或别的线程回来时只认这几种写法,别的一律不要。
+function pictureWords(item, most = 12000) {
+  const mark = '\n[...]', all = typeof item?.ocrText === 'string' ? item.ocrText : '';   // 放不下的截掉,末尾看得出来
+  const text = all.length > most ? all.slice(0, most - mark.length) + mark : all;
+  return { ...(text ? { ocrText: text } : {}), ...(['scan-text', 'windows', 'empty', 'nobody'].includes(item?.ocrBy) ? { ocrBy: item.ocrBy } : {}) };
+}
+
 // --- Secret redaction (unconditional, CLI-independent). Redacts DISPLAY copy only, never the
 // executed string. Purpose-built patterns, not the quoted-only code_review_scan regex. ---
 const REDACT_PATTERNS = [

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 196 | 5841 | 5610 | 1257 | 74 | 0 | 1 |
+| 196 | 5851 | 5617 | 1259 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -68,7 +68,7 @@
 | 50 | `03c-model-dispatch-context.js` | foundation | 1 | 0 | 0 |
 | 51 | `04l-mcp-protocol.js` | foundation | 1 | 0 | 0 |
 | 52 | `04m-question-form.js` | foundation | 1 | 0 | 0 |
-| 53 | `04-permission-runtime.js` | foundation | 258 | 74 | 17 |
+| 53 | `04-permission-runtime.js` | foundation | 259 | 74 | 17 |
 | 54 | `04-desktop-shell.js` | foundation | 1 | 13 | 4 |
 | 55 | `04f-toolbox-services.js` | foundation | 40 | 25 | 5 |
 | 56 | `04h-provider-http.js` | foundation | 22 | 2 | 2 |
@@ -150,12 +150,12 @@
 | 132 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 133 | `13-http-router.js` | transport | 81 | 298 | 40 |
 | 134 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
-| 135 | `13b-api-domain-routes.js` | transport | 45 | 79 | 13 |
+| 135 | `13b-api-domain-routes.js` | transport | 54 | 84 | 15 |
 | 136 | `13c-overlay-routes.js` | transport | 12 | 15 | 4 |
 | 137 | `13d-core-domain-routes.js` | transport | 45 | 151 | 15 |
 | 138 | `13e-pretender-index.js` | transport | 61 | 44 | 9 |
 | 139 | `13i-steward-inbox.js` | transport | 96 | 41 | 13 |
-| 140 | `13j-steward-tool-base.js` | transport | 138 | 58 | 16 |
+| 140 | `13j-steward-tool-base.js` | transport | 138 | 59 | 16 |
 | 141 | `13aa-steward-delivery.js` | unclassified | 11 | 37 | 7 |
 | 142 | `13k-steward-threads.js` | transport | 61 | 177 | 24 |
 | 143 | `13l-steward-ops.js` | transport | 68 | 179 | 26 |
@@ -166,7 +166,7 @@
 | 148 | `13p-steward-runner-actions.js` | transport | 47 | 73 | 15 |
 | 149 | `13p1-steward-checks.js` | unclassified | 25 | 28 | 13 |
 | 150 | `13q-steward-runner-turn.js` | transport | 49 | 99 | 20 |
-| 151 | `13h-steward-runner.js` | transport | 7 | 49 | 13 |
+| 151 | `13h-steward-runner.js` | transport | 7 | 50 | 13 |
 | 152 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
 | 153 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
 | 154 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
@@ -1066,15 +1066,17 @@
 | `13b-api-domain-routes.js` | `00-boot.js` | backward | `ASR_MAX_BODY_BYTES`, `CheckpointDiffReviews`, `MediaImageHooks`, `MigrationHooks`, `RuyiHyperLink`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `appendUsageLedger`, `computeProviderCost`, `crypto`, `fsp`, `json`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse` |
 | `13b-api-domain-routes.js` | `00b-ruyi-names.js` | backward | `isToolboxServerId` |
 | `13b-api-domain-routes.js` | `01-config.js` | backward | `buildUserEnvelope`, `claudeDesktopEntryGap`, `claudeKeepsConnector`, `generateMcpConfig`, `mutateConfig`, `readConfig`, `readJsonBody`, `rewriteClaudeDesktopEntry`, `safeSessionId`, `send`, `syncMcpServersToClaude`, `writeToChild` |
-| `13b-api-domain-routes.js` | `02-session-store.js` | backward | `bumpMissionChangeSeq`, `journalRevertLogRecord`, `journalRollback`, `mutateSession`, `rewindSession`, `saveSession` |
+| `13b-api-domain-routes.js` | `02-session-store.js` | backward | `bumpMissionChangeSeq`, `journalRevertLogRecord`, `journalRollback`, `mutateSession`, `newSessionEngineRoute`, `readSessionRouteHead`, `rewindSession`, `saveSession` |
+| `13b-api-domain-routes.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute` |
 | `13b-api-domain-routes.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
-| `13b-api-domain-routes.js` | `04-permission-runtime.js` | backward | `MCP_COMPAT_MATRIX`, `ToolboxHooks`, `activeChildren`, `buildMcpConnectorInventory`, `collectBridgedTools`, `getBridgedClient`, `hasPendingQuestionForSession`, `invalidateMcpRuntime`, `logEvent`, `mutateMcpConnector`, `probeMcpConnector`, `redact`, `resolveBridge`, `resolveExternalMcpServers`, `sanitizeFsSegmentName`, `scanMcpSources` |
+| `13b-api-domain-routes.js` | `04-permission-runtime.js` | backward | `MCP_COMPAT_MATRIX`, `ToolboxHooks`, `activeChildren`, `buildMcpConnectorInventory`, `collectBridgedTools`, `getBridgedClient`, `hasPendingQuestionForSession`, `invalidateMcpRuntime`, `logEvent`, `mutateMcpConnector`, `pictureWords`, `probeMcpConnector`, `redact`, `resolveBridge`, `resolveExternalMcpServers`, `sanitizeFsSegmentName`, `scanMcpSources` |
 | `13b-api-domain-routes.js` | `04-visual-pipeline.js` | backward | `VisualPipeline` |
 | `13b-api-domain-routes.js` | `04h-provider-http.js` | backward | `sendRecording` |
 | `13b-api-domain-routes.js` | `04j-voice-learn.js` | backward | `VoiceLearn` |
 | `13b-api-domain-routes.js` | `04j-voice-lexicon.js` | backward | `VoiceLexicon` |
 | `13b-api-domain-routes.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `asrFixMessages`, `asrFixModeOf`, `asrFixSanity`, `maskExternalMcpServerForDisplay`, `mcpFolderReplacement`, `providerFixCompletion`, `resolveAsrFixProvider`, `resolveAsrProvider`, `resolveAsrStreamProvider`, `sanitizeExternalMcpServer`, `transcribeAudioViaProvider`, `voiceLexiconAsrPromptFor`, `voiceLexiconRead`, `voiceLexiconUpdate` |
 | `13b-api-domain-routes.js` | `06-provider-engine.js` | backward | `normalizeStoragePolicy`, `storageSweep` |
+| `13b-api-domain-routes.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13b-api-domain-routes.js` | `07-autonomy.js` | backward | `STEER_QUEUE_MAX`, `STEER_TEXT_MAX`, `activeAgentRuns`, `steerQueueFull` |
 | `13ba-media-image-contract.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |
 | `13bb-media-derived-store.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
@@ -1181,7 +1183,7 @@
 | `13h-steward-runner.js` | `00-boot.js` | backward | `SessionExecutionHooks`, `apiFailure`, `json`, `nowIso` |
 | `13h-steward-runner.js` | `01-config.js` | backward | `readConfig`, `readJsonBody`, `safeSessionId`, `send`, `tokenOk` |
 | `13h-steward-runner.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
-| `13h-steward-runner.js` | `04-permission-runtime.js` | backward | `requestSessionExecutionStop` |
+| `13h-steward-runner.js` | `04-permission-runtime.js` | backward | `pictureWords`, `requestSessionExecutionStop` |
 | `13h-steward-runner.js` | `06f-autonomy-grants.js` | backward | `revokeAllGrants` |
 | `13h-steward-runner.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `StewardHooks`, `stewardSanitizeText`, `waitReasonFor` |
 | `13h-steward-runner.js` | `13g-steward.js` | backward | `stewardToolHandler` |
@@ -1212,7 +1214,7 @@
 | `13j-steward-tool-base.js` | `02-session-store.js` | backward | `SESSION_LOAD_OMIT_PROVIDER`, `detectDanglingTurn`, `listSessions`, `loadSession`, `mutateSession`, `readSessionHeadResilient`, `repairMissionChangeTornTail`, `sessionDisplayTitle`, `sessionMetaIsSteward` |
 | `13j-steward-tool-base.js` | `02d-session-overrides.js` | backward | `applySessionPermissionModeOverride` |
 | `13j-steward-tool-base.js` | `03-bridge-guard.js` | backward | `pathWithinRoot` |
-| `13j-steward-tool-base.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent`, `redact`, `sanitizeFsSegmentName` |
+| `13j-steward-tool-base.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent`, `pictureWords`, `redact`, `sanitizeFsSegmentName` |
 | `13j-steward-tool-base.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `13j-steward-tool-base.js` | `06d-memory-domain.js` | backward | `cleanMemoryDate`, `projectKeyForCwd` |
 | `13j-steward-tool-base.js` | `06i-steward-core.js` | backward | `STEWARD_CONFIG_SECRET_PATTERN`, `STEWARD_EXEMPT_DELEGATION_WINDOW_MS`, `STEWARD_MEMORY_KINDS`, `STEWARD_MEMORY_LIMITS`, `STEWARD_NOTIFY_WINDOW_MS`, `StewardHooks`, `stewardClipSay`, `stewardForeignProjection`, `stewardMemoryTerms`, `stewardSamePath`, `stewardSanitizeBlock`, `stewardSanitizeText`, `stewardTurnTaint` |

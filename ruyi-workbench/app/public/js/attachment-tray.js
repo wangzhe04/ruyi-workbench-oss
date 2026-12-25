@@ -14,10 +14,12 @@ import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { prepareProtectedImages, releaseImagePreviews, discardProtectedImage, isProtectedImage } from './protected-image-state.js';
 import { openImageRegionEditor } from './image-region-editor.js';
+import { pictureWordsNote } from './picture-words.js';
 export { prepareProtectedImages } from './protected-image-state.js';
 
 const IMAGE_NAME_RE = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i;
 const UPLOAD_MAX_BYTES = 90 * 1048576;
+const SLOW_PICTURE_MS = 1500;   // 文件就在本机,传得很快:还没完就是在读图里的字
 const needsProtectedPreview = record => isProtectedImage(record) && (state.config?.privacyModeV1 || 'off') !== 'off';
 
 export function createAttachmentTray({ apiErrText = error => String((error && error.message) || error || ''), onChange = () => {} } = {}) {
@@ -54,6 +56,8 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
         pill.appendChild(thumb);
       }
       pill.append(el('span', '', `${f.name} · ${fmtBytes(f.size)}`));
+      const words = pictureWordsNote(f);
+      if (words) pill.append(words);
       if (protectedPreview) {
         const preview = el('button', 'attach-protected-preview', t(f.imageBasePreview ? 'mediaImage.editRegions' : 'mediaImage.reviewCurrent'));
         preview.type = 'button';
@@ -77,7 +81,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     for (const slot of uploads) {
       const pill = el('span', 'attachment-pill uploading');
       pill.setAttribute('aria-busy', 'true');
-      pill.append(el('span', '', `${slot.name} · ${t('chat.attachmentUploading')}`));
+      pill.append(el('span', '', `${slot.name} · ${t(slot.slow ? 'chat.attachmentPicture' : 'chat.attachmentUploading')}`));
       // W2-F10：占位也有 ×（与已传好的附件同一枚按钮、同一个样式）。上传卡住时发送一直被「附件还在上传」拦着，
       // 修前只能刷新页面；现在点 × 就中止这一发（AbortController）并撤掉占位。
       const x = el('button', 'attach-x'); x.type = 'button'; x.appendChild(icon('close', 12));
@@ -177,12 +181,13 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     renderAttachments();
     for (let i = 0; i < list.length; i++) {
       const file = list[i], slot = slots[i];
+      const slow = IMAGE_NAME_RE.test(String(file.name || '')) ? setTimeout(() => { slot.slow = true; if (trayOf(slot)) renderAttachments(); }, SLOW_PICTURE_MS) : null;
       try {
         if (slot.cancelled) continue;
         if (file.size > UPLOAD_MAX_BYTES) { toast(t('toast.fileTooLarge', { p1: file.name }), 'err'); continue; }
         const data = await fileToBase64(file);
         if (slot.cancelled) continue;
-        const res = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: file.name, data }), signal: slot.controller.signal });
+        const res = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: file.name, data, sessionId: slot.owner }), signal: slot.controller.signal });
         // 取消／清场之后才回来的结果不进托盘（服务端已落盘的那份文件不会被引用，无害）。
         if (slot.cancelled) continue;
         const record = res.file;
@@ -195,7 +200,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
       } catch (e) {
         if (slot.cancelled || (e && e.name === 'AbortError')) continue;   // 用户点了 ×：不是失败，不弹错
         toast(t('toast.uploadFail', { p1: apiErrText(e) }), 'err');
-      } finally { settleSlot(slot); }
+      } finally { clearTimeout(slow); settleSlot(slot); }
     }
   }
 
