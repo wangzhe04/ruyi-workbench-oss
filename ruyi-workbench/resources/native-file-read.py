@@ -147,8 +147,154 @@ def hidden_refusal(found):
                     + 'or open it in an editor to inspect those layers yourself.'}
 
 
+# 符号字体里的字在文件里只有编码,没有字。列出的是办公文档里会改变意思的那些:正负号、乘号、度、勾选框。
+SYMBOL_FONT = dict(zip(b'\xb1\xb4\xb8\xa3\xb3\xb9\xbb\xba\xb0\xa5\xb7\xd7\x2d\x44\x57\x53\x50\x61\x62\x67\x64\x65\x6c\x6d\x70\x73\x77\xa2\xb2\xd6\xe5\xae\xac',
+                       '±×÷≤≥≠≈≡°∞•⋅−ΔΩΣΠαβγδελμπσω′″√∑→←'))
+BOX_FONTS = {'wingdings': dict(zip(b'\xfe\xfd\xa8\x6f\xfc\xfb\xe0\xdf\xe8', '☑☒☐☐✓✗→←➔')), 'wingdings 2': dict(zip(b'\x52\x53\x54\xa3\x50\x4f', '☑☒☒☐✓✗'))}
+SCRIPT = {'superscript': '^', 'super': '^', 'subscript': '_', 'sub': '_'}
+
+
+def symbol(node):
+    """<w:sym w:font="Symbol" w:char="F0B1"/> 是 ±。不认得的给 U+FFFD:看得出这里缺一个字,两边的数字也不会连在一起。"""
+    code, font = named(node, 'char') or '', (named(node, 'font') or '').lower()
+    if not re.fullmatch('[0-9a-fA-F]{2,6}', code):
+        return '\ufffd'
+    code = int(code, 16)
+    if 0xF000 <= code <= 0xF0FF:
+        code -= 0xF000
+        return (SYMBOL_FONT if font == 'symbol' else BOX_FONTS.get(font, {})).get(code, '\ufffd')
+    if font == 'symbol' or font in BOX_FONTS:
+        return (SYMBOL_FONT if font == 'symbol' else BOX_FONTS[font]).get(code, '\ufffd')
+    return chr(code) if 32 <= code < 0xD800 or 0xE000 <= code <= 0x10FFFF else '\ufffd'
+
+
+def raised_styles(root):
+    """ODF 的上标、下标写在样式里:样式名 → '^' 或 '_'。"""
+    found = {}
+    for style in root.iter():
+        if local_name(style.tag) == 'style':
+            place = next((named(n, 'text-position') for n in style if local_name(n.tag) == 'text-properties' and named(n, 'text-position')), '')
+            word = place.split()[0] if place.split() else ''
+            mark = SCRIPT.get(word) or ('^' if re.fullmatch(r'[1-9]\d*%', word) else '_' if re.fullmatch(r'-\d+%', word) else '')
+            if mark:
+                found[named(style, 'name')] = mark
+    return found
+
+
+def plain_paragraph(node, odf=False, raised=None, budget=None):
+    """一段字,照人看到的样子。制表位、换行、不间断连字符在文件里是空元素,不是字:只取字会把 12、30、360 连成一个数。
+    · 文本框和脚注里的段落各自成行,不混进外面这一段;图形的位置、域代码不是字;
+    · 数字后面紧跟着上标的数字写成 10^6,下标写成 x1_3;字母后面的照旧(m2、H2O);
+    · 分数写成 1/2。budget:受保护的那条路给的字数上限,超了就拒绝。
+    桌面控制的 read_document 有同一份规则(mcp/ai-computer-control 的 tools/office_text.py):改一处,另一处一起改。"""
+    last, spent = ['', ''], [0]
+
+    def take(piece, shift=''):
+        if not piece:
+            return ''
+        if last[0].isdigit() and last[1] != shift and re.match(r'[-+\u2212]?\d|[-+\u2212]$' if shift else r'[-+\u2212]?\d', piece):
+            piece = (shift or ' ') + piece
+        last[0], last[1] = piece[-1], shift
+        spent[0] += len(piece)
+        if budget is not None and spent[0] > budget:
+            raise ProjectionRefusal('document_projection_limit')
+        return piece
+
+    def inside(part, shift):
+        return ''.join(one(child, shift) for child in part)
+
+    def wrapped(part):
+        last[0] = ''
+        value = inside(part, '')
+        last[0] = ''
+        return value if re.fullmatch(r'[\w.,]*', value) else f'({value})'
+
+    def formula(part, name):
+        """公式里上下、左右分开的几块,压成一行时要写出它们的关系。"""
+        parts = {local_name(child.tag): child for child in part}
+        blocks = [child for child in part if not local_name(child.tag).endswith('Pr')]
+        if name == 'f' and 'num' in parts and 'den' in parts:
+            return wrapped(parts['num']) + '/' + wrapped(parts['den'])
+        if name in ('sSup', 'sSub', 'sSubSup') and 'e' in parts:
+            return wrapped(parts['e']) + ''.join(mark + wrapped(parts[key]) for key, mark in (('sub', '_'), ('sup', '^')) if key in parts)
+        if name == 'rad':
+            return (wrapped(parts['deg']) if len(parts.get('deg', ())) else '') + '√' + wrapped(parts.get('e', ()))
+        if name == 'd':
+            marks = {local_name(child.tag): named(child, 'val') for child in parts.get('dPr', ())}
+            return (marks.get('begChr', '(') or '') + (marks.get('sepChr') or '|').join(inside(child, '') for child in blocks) + (marks.get('endChr', ')') or '')
+        between = {'eqArr': '\n', 'm': '\n', 'mr': '\t'}.get(name, ' ')
+        return between.join(filter(None, (formula(child, 'mr') if local_name(child.tag) == 'mr' else inside(child, '') for child in blocks)))
+
+    def one(part, shift):
+        name = local_name(part.tag) if isinstance(part.tag, str) else ''
+        if name in ('p', 'h') or not name:
+            return ''
+        if odf:
+            if name == 's':
+                count = named(part, 'c')
+                count = int(count) if re.fullmatch(r'\d{1,9}', count or '') else 1 if count is None or budget is None else 0
+                if budget is not None and not 0 < count <= budget:
+                    raise ProjectionRefusal('document_projection_limit')
+                return take(' ' * min(max(count, 0), 1000))
+            if name in ('tab', 'line-break'):
+                return take('\t' if name == 'tab' else '\n')
+            if name == 'note':
+                mark = next((''.join(n.itertext()) for n in part if local_name(n.tag) == 'note-citation'), '')
+                return take(f' [{mark}] ')
+            if name in ('binary-data', 'ruby-text'):
+                return ''
+            if name in ('desc', 'title') and 'svg' in part.tag or name == 'number':
+                return take(' ' + ''.join(part.itertext()).strip() + ' ')
+            return mixed(part, (raised or {}).get(named(part, 'style-name'), shift))
+        if name == 't':
+            return take(part.text, shift)
+        if name in ('tab', 'ptab', 'br', 'cr', 'noBreakHyphen', 'sym'):
+            return take({'tab': '\t', 'ptab': '\t', 'noBreakHyphen': '-', 'sym': ''}.get(name, '\n') or symbol(part))
+        if name == 'symEx':
+            return take(symbol(part))
+        if name.endswith('Pr') or name in ('instrText', 'delText', 'delInstrText', 'rPh', 'rt'):
+            return ''
+        if name == 'AlternateContent':   # 同一段字写了两遍,第二遍给旧版 Office 看
+            return next(filter(None, (inside(child, shift) for child in part)), '')
+        if name == 'r':
+            for mark in (child for child in part if local_name(child.tag) == 'rPr'):
+                height = mark.get('baseline') or ''
+                shift = next((SCRIPT.get(named(n, 'val')) or '' for n in mark if local_name(n.tag) == 'vertAlign'), '') or ('^' if re.fullmatch(r'[1-9]\d*%?', height) else '_' if re.fullmatch(r'-\d+%?', height) else '')
+        if '/math}' in part.tag and name in FORMULA:
+            before = last[0]
+            value = formula(part, name)
+            last[0], last[1] = value[-1:], 'formula'   # 后面紧跟着数字时也要隔开:½ 后面的 5 不是 25
+            return (' ' if before.isdigit() and value[:1].isdigit() else '') + value
+        return inside(part, shift)
+
+    def mixed(part, shift):
+        """ODF 的字直接写在元素之间。"""
+        pieces = [take(part.text, shift)]
+        for child in part:
+            pieces.append(one(child, shift))
+            pieces.append(take(child.tail, shift))
+        return ''.join(pieces)
+
+    if odf:
+        return mixed(node, '')
+    own = node.text if node.text and node.text.strip() else ''
+    return take(own) + inside(node, '')
+
+
+def written_twice(root):
+    """文本框在文件里写了两遍,第二遍(Fallback)给旧版 Office 看。只交一遍,不然里面的金额会加两次。"""
+    found = set()
+    for node in root.iter():
+        if local_name(node.tag) == 'AlternateContent' and any(local_name(p.tag) == 'p' for child in node if local_name(child.tag) == 'Choice' for p in child.iter()):
+            found.update(p for child in node if local_name(child.tag) == 'Fallback' for p in child.iter() if local_name(p.tag) == 'p')
+    return found
+
+
+FORMULA = {'f', 'sSup', 'sSub', 'sSubSup', 'sPre', 'rad', 'd', 'm', 'eqArr', 'nary', 'func', 'limLow', 'limUpp', 'groupChr'}
+
+
 # 画出来的字不在正文部件里:SmartArt、Excel 的文本框和图形、图表的标题和分类。只有搜索读它们。
-DRAWN = re.compile(r'(?:word|ppt|xl)/(?:diagrams/data\d*|charts/chart(?:Ex)?\d+)\.xml|xl/drawings/drawing\d+\.xml')
+DRAWN = re.compile(r'(?:word|ppt|xl)/(?:diagrams/data\d*|charts/chart(?:Ex)?\d*)\.xml|xl/drawings/drawing\d*\.xml', re.I)
 
 
 def drawn_text(root, sheet):
@@ -157,7 +303,7 @@ def drawn_text(root, sheet):
     for parent in list(root.iter()):   # 给旧版 Office 看的替身:同一段字再写一遍,或者一句「此图表不可用」
         for child in [c for c in parent if local(c) == 'Fallback']:
             parent.remove(child)
-    lines = [''.join(t.text or '' for t in node.iter() if local(t) == 't') for node in root.iter() if local(node) == 'p']
+    lines = [plain_paragraph(node) for node in root.iter() if local(node) == 'p']
     if not sheet:
         stores = (n for n in root.iter() if local(n) in ('strCache', 'strLit', 'multiLvlStrCache', 'strDim'))
         lines += dict.fromkeys(''.join(n.itertext()) for store in stores for n in store.iter() if local(n) == 'pt')   # 每个系列都存着一遍分类
@@ -247,26 +393,39 @@ def excel_date(value, base1904):
         return value
 
 
+WORKSHEET = re.compile(r'xl/worksheets/[^/]+\.xml', re.I)
+
+
+def numbered(name):
+    return re.sub(r'\d+', lambda m: m[0].zfill(9), name)
+
+
 def read_workbook(names, tree, local, size):
     """表名与部件的对应(工作簿里的顺序)、共享文字、哪些样式是日期。哪一样读不出来就当没有,正文照读。"""
-    parts = sorted((n for n in names if re.fullmatch(r'xl/worksheets/sheet\d+\.xml', n)),
-                   key=lambda n: re.sub(r'\d+', lambda m: m[0].zfill(9), n))
+    parts = sorted((n for n in names if WORKSHEET.fullmatch(n)), key=numbered)
     book = tree('xl/workbook.xml')
     base1904 = any(local(n) == 'workbookPr' and n.get('date1904') in ('1', 'true') for n in book.iter())
-    targets = {}
+    targets, there = {}, {n.lower(): n for n in names}   # 部件名不分大小写
     if 'xl/_rels/workbook.xml.rels' in names:
         for node in tree('xl/_rels/workbook.xml.rels').iter():
             if local(node) == 'Relationship':
                 target = node.get('Target', '')
-                targets[node.get('Id')] = target.lstrip('/') if target.startswith('/') else posixpath.normpath('xl/' + target)
-    sheets = []
+                path = target.lstrip('/') if target.startswith('/') else posixpath.normpath('xl/' + target)
+                targets[node.get('Id')] = (there.get(path.lower()), node.get('Type', '').rsplit('/', 1)[-1].lower())
+    sheets, lost = [], []
     for node in book.iter():
         if local(node) == 'sheet':
-            part = targets.get(next((v for k, v in node.attrib.items() if k.endswith('}id')), None))
-            if part in parts and part not in [s['part'] for s in sheets]:
+            part, kind = targets.get(next((v for k, v in node.attrib.items() if k.endswith('}id')), None), (None, ''))
+            # 只有图表或对话框的表没有单元格。部件叫什么名字由写文件的程序定:有的第一张就叫 sheet.xml。
+            if kind in ('chartsheet', 'dialogsheet'):
+                continue
+            if not part or 'macrosheet' in kind or kind != 'worksheet' and part not in parts:
+                if targets:
+                    lost.append(node.get('name', ''))
+            elif part not in [s['part'] for s in sheets]:
                 sheets.append({'name': node.get('name', ''), 'part': part, 'hidden': node.get('state', 'visible') != 'visible'})
     sheets += [{'name': '', 'part': part, 'hidden': False} for part in parts if part not in [s['part'] for s in sheets]]
-    shared = [''.join(n.itertext()) for n in tree('xl/sharedStrings.xml')] if 'xl/sharedStrings.xml' in names else []
+    shared = [n[0].text or '' if len(n) == 1 and local(n[0]) == 't' else plain_paragraph(n) for n in tree('xl/sharedStrings.xml')] if 'xl/sharedStrings.xml' in names else []
     dates = set()
     # 样式表大得离谱时不为了认日期把整份文件拒掉。
     if 'xl/styles.xml' in names and size('xl/styles.xml') <= MAX_XML // 8:
@@ -279,7 +438,7 @@ def read_workbook(names, tree, local, size):
                     kind = xf.get('numFmtId')
                     if is_date_format(custom[kind]) if kind in custom else kind in builtin:
                         dates.add(str(index))
-    return {'sheets': sheets, 'shared': shared, 'dates': dates, 'base1904': base1904}
+    return {'sheets': sheets, 'lost': lost, 'shared': shared, 'dates': dates, 'base1904': base1904}
 
 
 def sheet_cells(row, book, local):
@@ -288,7 +447,7 @@ def sheet_cells(row, book, local):
         if local(cell) != 'c':
             continue
         kind = cell.get('t')
-        value = ''.join(n.text or '' for n in cell.iter() if local(n) in ('v', 't'))
+        value = ''.join(plain_paragraph(n) if local(n) == 'is' else n.text or '' for n in cell if local(n) in ('v', 'is', 't'))
         # 空的 <v/> 只有在结果是文字时才是「存了一个空字符串」;脚本库写的公式格留着空 <v/>,其实没算过。
         saved = any(local(n) == 'is' or local(n) == 'v' and (n.text or kind == 'str') for n in cell)
         if kind == 's' and value.isdigit():
@@ -372,15 +531,15 @@ def read_zip(filename, opts):
                         'hint': 'Save an unencrypted copy from the editor, then read it again. This reader never decrypts.'}
 
         if ext in ('.docx', '.docm', '.dotx'):
-            xmls = [n for n in names if re.fullmatch(r'word/(document|header\d+|footer\d+|footnotes|endnotes)\.xml', n)]
+            xmls = [n for n in names if re.fullmatch(r'word/(?:document|(?:header|footer)[^/]*|footnotes|endnotes)\.xml', n)]
             required = 'word/document.xml'
             media_prefix = 'word/media/'
         elif ext in ('.pptx', '.pptm'):
-            xmls = [n for n in names if re.fullmatch(r'ppt/(slides/slide|notesSlides/notesSlide)\d+\.xml', n)]
+            xmls = [n for n in names if re.fullmatch(r'ppt/(?:slides|notesSlides)/[^/]+\.xml', n)]   # 第一张也可能就叫 slide.xml
             required = 'ppt/presentation.xml'
             media_prefix = 'ppt/media/'
         elif ext in ('.xlsx', '.xlsm'):
-            xmls = [n for n in names if re.fullmatch(r'xl/worksheets/sheet\d+\.xml', n)]
+            xmls = [n for n in names if WORKSHEET.fullmatch(n)]
             required = 'xl/workbook.xml'
             media_prefix = 'xl/media/'
         else:
@@ -426,11 +585,14 @@ def read_zip(filename, opts):
             listed = [s['name'] or s['part'] for s in book['sheets']]
             picked = next((s for s in book['sheets'] if wanted in (s['name'], s['part'])), None) if wanted else next((s for s in book['sheets'] if not s['hidden']), None)
             if not picked:
-                return {'ok': False, 'code': 'sheet_not_found', 'error': f'No sheet named {wanted!r}.' if wanted else 'The workbook has no readable sheet.', 'sheets': listed}
-            return {'ok': True, 'sheets': listed, 'sheet': picked['name'] or picked['part'], **sheet_table(tree(picked['part']), book, local, opts['table'])}
+                return {'ok': False, 'code': 'sheet_not_found', 'error': f'The sheet {wanted!r} is listed in the workbook, but its content is not in the file.' if wanted in book['lost'] else f'No sheet named {wanted!r}.' if wanted else 'The workbook has no readable sheet.', 'sheets': listed, **({'sheetsNotRead': book['lost']} if book['lost'] else {})}
+            return {'ok': True, 'sheets': listed, **({'sheetsNotRead': book['lost']} if book['lost'] else {}), 'sheet': picked['name'] or picked['part'], **sheet_table(tree(picked['part']), book, local, opts['table'])}
         pieces, headings, at = [], [], 1   # at:下一个部件的小标题在第几行(headings 用)
         titles = {s['part']: f'Sheet "{s["name"]}"' + (' (hidden)' if s['hidden'] else '') + f' ({s["part"]})' for s in book['sheets'] if s['name']} if book else {}
-        order = [s['part'] for s in book['sheets']] if book else sorted(xmls, key=lambda n: re.sub(r'\d+', lambda m: m[0].zfill(9), n))
+        order = [s['part'] for s in book['sheets']] if book else sorted(xmls, key=numbered)
+        if book:
+            xmls = order
+            not_read |= {'sheets'} if book['lost'] else set()
         for name in order:
             root = tree(name)
             # 修订/批注只在这一遍解析里认(不再为了判据把同一部件读第二遍,也不绕过 MAX_XML 预算)。
@@ -442,6 +604,8 @@ def read_zip(filename, opts):
                 drop_annotations(root)
             elif layered:
                 return hidden_refusal(layered)
+            odf = ext in ('.odt', '.ods', '.odp')
+            raised = raised_styles(root) if odf else None
             lines, used = [], 0   # used:这个部件已经写了几行
             if ext in ('.xlsx', '.xlsm'):
                 for row in (n for n in root.iter() if local(n) == 'row'):
@@ -450,10 +614,11 @@ def read_zip(filename, opts):
                     lines.append('\t'.join(cells))
                     used += 1 + lines[-1].count('\n')
             else:
+                twice = written_twice(root)
                 for node in root.iter():
-                    if local(node) in ('p', 'h'):
-                        value = ''.join(node.itertext())
-                        if value:
+                    if local(node) in ('p', 'h') and node not in twice:
+                        value = plain_paragraph(node, odf, raised).strip('\n')
+                        if value.strip('\t'):
                             if search and value.strip():
                                 style = next((n for n in node if local(n) == 'pPr'), ())
                                 marks = {local(n): named(n, 'val') for n in style}
@@ -467,7 +632,7 @@ def read_zip(filename, opts):
         if not xmls:
             raise ValueError('document contains no readable parts')
         if search:   # 放在正文后面:读取额度先给正文。一个读不出来,就说图形里的字没有搜全
-            for name in sorted((n for n in names if DRAWN.fullmatch(n)), key=lambda n: re.sub(r'\d+', lambda m: m[0].zfill(9), n)):
+            for name in sorted((n for n in names if DRAWN.fullmatch(n)), key=numbered):
                 try:
                     lines = drawn_text(tree(name), bool(book))
                 except Exception:
@@ -487,6 +652,8 @@ def read_zip(filename, opts):
             found = ((line, levels.get(style, 0) if level is None else level) for line, style, level in headings)
             result['headings'] = [[line, level] for line, level in found if level]
             return {**result, 'notRead': sorted(not_read)}
+        if book and book['lost']:
+            result.update(sheetsNotRead=book['lost'], hint='These worksheets are listed in the workbook but their content is not in the file or could not be found: ' + ', '.join(book['lost'])[:300] + '. Sums over the sheets above do not include them.')
         media = [n for n in names if n.startswith(media_prefix) and not n.endswith('/')]
         result.update(totalImages=len(media), images=[], imageWarnings=[])
         if opts['includeImages']:
@@ -593,9 +760,24 @@ def pdf_hidden_layers(doc):
     return sorted(found)
 
 
+def needs_password(error):
+    """pdfplumber 把 pdfminer 的错包了一层,原来的那一个在 args 或 __context__ 里。"""
+    seen = [error, error.__cause__, error.__context__, *error.args]
+    return any(type(e).__name__ in ('PDFPasswordIncorrect', 'PDFEncryptionError') for e in seen)
+
+
 def read_pdf(filename, opts):
     import pdfplumber
-    with pdfplumber.open(filename) as doc:
+    try:
+        opened = pdfplumber.open(filename)
+    except OSError:
+        raise
+    except Exception as exc:
+        if not needs_password(exc):
+            raise
+        return {'ok': False, 'code': 'document_encrypted', 'error': 'This PDF needs a password.',
+                'hint': 'Open it with its password in a viewer, save or print a copy without the password, then read that copy. This reader never decrypts.'}
+    with opened as doc:
         search = opts.get('search')
         hidden = pdf_catalog_layers(doc) if search else pdf_hidden_layers(doc)
         if search and hidden is not NO_CATALOG:
@@ -735,7 +917,7 @@ SHEET_NAMESPACES = {'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
 
 def check_projection_namespace(root, ext, shared=False):
     if ext in ('.docx', '.dotx'):
-        names, allowed = ('p', 'h', 't', 'tab', 'br', 'cr'), WORD_NAMESPACES
+        names, allowed = ('p', 'h', 't', 'tab', 'ptab', 'br', 'cr', 'noBreakHyphen', 'sym'), WORD_NAMESPACES
     elif ext == '.pptx':
         names, allowed = ('p', 'h', 't', 'br'), DRAW_NAMESPACES
     elif ext == '.xlsx':
@@ -894,40 +1076,12 @@ def office_sections(roots, ext):
     return ['content.xml']
 
 
-def paragraph_text(node, odf):
-    if not odf:
-        whitespace = {'tab': '\t', 'br': '\n', 'cr': '\n'}
-        return ''.join((child.text or '') if local_name(child.tag) == 't' else whitespace.get(local_name(child.tag), '')
-                       for child in node.iter())
-
-    remaining = MAX_PROJECTION_CHARS
-    pieces = []
-
-    def append(piece):
-        nonlocal remaining
-        if piece:
-            remaining -= len(piece)
-            if remaining < 0:
-                raise ProjectionRefusal('document_projection_limit')
-            pieces.append(piece)
-
-    def odf_text(part):
-        tag = local_name(part.tag)
-        if tag == 's':
-            count = int(attributes(part).get('c', '1'))
-            if not 0 < count <= remaining:
-                raise ProjectionRefusal('document_projection_limit')
-            append(' ' * count)
-        elif tag in ('tab', 'line-break'):
-            append('\t' if tag == 'tab' else '\n')
-        else:
-            append(part.text)
-            for child in part:
-                odf_text(child)
-                append(child.tail)
-
-    odf_text(node)
-    return ''.join(pieces)
+def paragraph_text(node, odf, raised=None):
+    """与普通读取同一段字;有认不出的符号就不交,免得少了一个字还像是全的。"""
+    value = plain_paragraph(node, odf, raised, MAX_PROJECTION_CHARS)
+    if '\ufffd' in value:
+        raise ProjectionRefusal('document_hidden_content', ['unhandled-text-display'])
+    return value
 
 
 def visible_slide_text_bodies(root, presentation):
@@ -1007,8 +1161,7 @@ def office_text(roots, ext):
     shared_root = roots.get('xl/sharedStrings.xml')
     if shared_root is not None:
         check_projection_namespace(shared_root, ext, shared=True)
-    shared = [''.join(node.text or '' for node in entry.iter() if local_name(node.tag) == 't')
-              for entry in shared_root] if shared_root is not None else []
+    shared = [plain_paragraph(entry, budget=MAX_PROJECTION_CHARS) for entry in shared_root] if shared_root is not None else []
     for part in office_sections(roots, ext):
         root = roots[part]
         check_projection_namespace(root, ext)
@@ -1019,7 +1172,7 @@ def office_text(roots, ext):
                 for cell in row:
                     if local_name(cell.tag) != 'c':
                         continue
-                    value = ''.join(node.text or '' for node in cell.iter() if local_name(node.tag) in ('v', 't'))
+                    value = ''.join(plain_paragraph(node, budget=MAX_PROJECTION_CHARS) if local_name(node.tag) == 'is' else node.text or '' for node in cell if local_name(node.tag) in ('v', 'is', 't'))
                     kind = cell.get('t')
                     if kind == 's':
                         if not value.isdecimal() or len(value) > 8 or int(value) >= len(shared):
@@ -1036,12 +1189,14 @@ def office_text(roots, ext):
                 if cells:
                     lines.append('\t'.join(cells))
         else:
+            odf = ext in ('.odt', '.ods', '.odp')
+            raised = raised_styles(root) if odf else None
             paragraph_roots = visible_slide_text_bodies(root, roots['ppt/presentation.xml']) if ext == '.pptx' else [root]
             for text_root in paragraph_roots:
                 for node in text_root.iter():
                     if local_name(node.tag) not in ('p', 'h'):
                         continue
-                    value = paragraph_text(node, ext in ('.odt', '.ods', '.odp'))
+                    value = paragraph_text(node, odf, raised)
                     if value:
                         lines.append(charge(value))
         if lines:
@@ -1429,6 +1584,10 @@ def search_main():
                     **({'nextPage': part['nextPageOffset']} if part.get('nextPageOffset') and not part['truncated'] else {})}
         except ImportError:
             out = {'code': 'reader_unavailable'}
+        except OSError as exc:   # 别的程序占着、网络断了、文件刚被删:不是文件坏了,下次再问(11c 不记这两个码)
+            out = {'code': 'file_unavailable' if exc.errno else 'document_invalid'}
+        except MemoryError:
+            out = {'code': 'read_failed'}
         except Exception:
             out = {'code': 'document_invalid'}
         print(json.dumps({'path': filename, **out}, ensure_ascii=True), flush=True)
@@ -1450,6 +1609,7 @@ def main():
     return read_zip(filename, opts)
 
 
+sys.setrecursionlimit(4000)   # 段落里套得很深的元素:一层要三次调用
 if sys.argv[1:2] == ['--search']:
     search_main()
     sys.exit(0)
@@ -1461,7 +1621,11 @@ else:
     except ImportError as exc:
         output = {'ok': False, 'code': 'reader_unavailable', 'error': f'Missing native reader dependency: {exc.name}',
                   'hint': 'Install pdfplumber for PDF or Pillow for image conversion in the Python runtime. No computer use/MCP connection is needed.'}
-    except Exception as exc:
+    except OSError as exc:   # Pillow 对坏掉的图片也抛 OSError,只是没有系统的错误号
         output = {'ok': False, 'code': 'document_invalid', 'error': str(exc)[:300],
+                  'hint': 'Check the file format; for containers archive_unzip can inspect the entries.'} if not exc.errno else {'ok': False, 'code': 'file_unavailable', 'error': exc.strerror or type(exc).__name__,
+                  'hint': 'The file is in use by another program, was just removed, or its drive cannot be reached. Close the program that holds it and read it again.'}
+    except Exception as exc:
+        output = {'ok': False, 'code': 'document_invalid', 'error': str(exc)[:300] or type(exc).__name__,
                   'hint': 'Check the file format; for containers archive_unzip can inspect the entries.'}
 print(json.dumps(output, ensure_ascii=True))

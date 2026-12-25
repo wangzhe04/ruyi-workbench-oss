@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5841,
-    "requiredSymbols": 5610,
-    "edges": 1257,
+    "providedSymbols": 5856,
+    "requiredSymbols": 5616,
+    "edges": 1260,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -3583,6 +3583,8 @@
         "_gitCliProbe",
         "_homeRealCache",
         "assertFileAccessCeiling",
+        "attachmentHead",
+        "attachmentWords",
         "auditBridgedWriteCoverage",
         "bridgedCallWriteTargets",
         "bridgedOfficeScriptGate",
@@ -4824,6 +4826,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "attachmentHead",
           "kinds": [
             "call"
           ]
@@ -20100,7 +20109,10 @@
         "HTML_DROP_TAGS",
         "HTML_MAX_LINKS",
         "HTML_VOID_TAGS",
+        "NOT_READ_REASONS",
         "NativeSourceHooks",
+        "OTHER_DOCUMENT_EXT",
+        "OTHER_DOCUMENT_TYPES",
         "PATH_MATCH_WORKER_SRC",
         "PROFILE_CELL_MAX_CHARS",
         "PROFILE_DELIMITER_NAMES",
@@ -20111,6 +20123,7 @@
         "SEARCH_CJK_RE",
         "SEARCH_DEFAULT_MAX_FILE_BYTES",
         "SEARCH_DOCUMENT_EXT",
+        "SEARCH_DOCUMENT_TYPES",
         "SEARCH_JS_DEFAULT_MAX_FILES",
         "SEARCH_MAX_FILE_BYTES_CEILING",
         "SECRET_PLACEHOLDER_RE",
@@ -20255,8 +20268,10 @@
         "normalizeGlobPatternForRoot",
         "normalizeProfileDelimiter",
         "normalizeSearchPattern",
+        "notReadReason",
         "numericStats",
         "openHttpRequest",
+        "otherDocumentsUnread",
         "parseBaiduHtml",
         "parseBingHtml",
         "parseCsv",
@@ -20280,11 +20295,14 @@
         "probeRgAsync",
         "probeRgInfoSync",
         "profileBinaryKind",
+        "profileBlank",
         "profileCellValue",
         "profileColumnCapMeta",
         "profileGb18030Decoder",
         "profileJsonArrayHead",
         "profileJsonColumns",
+        "profileJsonLines",
+        "profileNumber",
         "profileRows",
         "proxyConnectTunnel",
         "proxyForUrl",
@@ -20306,6 +20324,7 @@
         "rgProbeResolve",
         "rgRepairNonUtf8",
         "rgSkippedLargeFiles",
+        "rgUnreadable",
         "runGit",
         "safeFromCodePoint",
         "searchBackendNeverFallsBack",
@@ -20359,6 +20378,7 @@
         "walkDepthHint",
         "walkEnvelopeEntries",
         "walkFiles",
+        "walkGaps",
         "walkTruncationHint",
         "webCachePath",
         "webCacheStore",
@@ -21192,6 +21212,7 @@
         "SCREENSHOT_EMBED_MAX_BYTES",
         "SEARCH_DOCUMENTS_MAX",
         "SEARCH_DOCUMENTS_SECONDS",
+        "SHEET_NAME_RE",
         "SHELL_TOOL_HANDLERS",
         "SINGLE_FILE_CHECKPOINTS",
         "SKILL_IMPORT_RECORD",
@@ -21266,6 +21287,7 @@
         "firstParaDesc",
         "foldFrontmatterBlock",
         "foldLookalikes",
+        "foldersNotOpened",
         "getsNoPictures",
         "guardedWalkRoot",
         "hasTextLineBreak",
@@ -23000,6 +23022,13 @@
         {
           "provider": "11-native-tools.js",
           "symbol": "normalizeSearchPattern",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "otherDocumentsUnread",
           "kinds": [
             "call"
           ]
@@ -26473,6 +26502,20 @@
           ]
         },
         {
+          "provider": "03-bridge-guard.js",
+          "symbol": "attachmentHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "attachmentWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -29139,6 +29182,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "applySessionPermissionModeOverride",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "attachmentWords",
           "kinds": [
             "call"
           ]
@@ -35434,6 +35484,13 @@
         {
           "provider": "01-config.js",
           "symbol": "tokenOk",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "attachmentWords",
           "kinds": [
             "call"
           ]
@@ -48410,6 +48467,14 @@
     },
     {
       "from": "04-permission-runtime.js",
+      "to": "03-bridge-guard.js",
+      "symbols": [
+        "attachmentHead"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04-permission-runtime.js",
       "to": "03a-privacy-gateway.js",
       "symbols": [
         "PrivacyGateway"
@@ -53629,6 +53694,7 @@
         "maybeGroup",
         "normalizeGlobPatternForRoot",
         "normalizeSearchPattern",
+        "otherDocumentsUnread",
         "powershellMissingOr",
         "privacyReadTextWindow",
         "privacySourceActive",
@@ -56514,6 +56580,15 @@
     },
     {
       "from": "13b-api-domain-routes.js",
+      "to": "03-bridge-guard.js",
+      "symbols": [
+        "attachmentHead",
+        "attachmentWords"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13b-api-domain-routes.js",
       "to": "03a-privacy-gateway.js",
       "symbols": [
         "PrivacyGateway"
@@ -57795,6 +57870,14 @@
     },
     {
       "from": "13h-steward-runner.js",
+      "to": "03-bridge-guard.js",
+      "symbols": [
+        "attachmentWords"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13h-steward-runner.js",
       "to": "03a-privacy-gateway.js",
       "symbols": [
         "PrivacyGateway"
@@ -58126,6 +58209,7 @@
       "from": "13j-steward-tool-base.js",
       "to": "03-bridge-guard.js",
       "symbols": [
+        "attachmentWords",
         "pathWithinRoot"
       ],
       "direction": "backward"
@@ -61591,6 +61675,7 @@
     "04-permission-runtime.js->00-boot.js",
     "04-permission-runtime.js->01-config.js",
     "04-permission-runtime.js->02-session-store.js",
+    "04-permission-runtime.js->03-bridge-guard.js",
     "04-permission-runtime.js->05-claude-engine.js",
     "04-permission-runtime.js->06d-memory-domain.js",
     "04-permission-runtime.js->13d-core-domain-routes.js",
@@ -61777,6 +61862,7 @@
     "13b-api-domain-routes.js->00-boot.js",
     "13b-api-domain-routes.js->01-config.js",
     "13b-api-domain-routes.js->02-session-store.js",
+    "13b-api-domain-routes.js->03-bridge-guard.js",
     "13b-api-domain-routes.js->04-permission-runtime.js",
     "13b-api-domain-routes.js->05-claude-engine.js",
     "13b-api-domain-routes.js->06-provider-engine.js",

@@ -442,13 +442,20 @@ function officeToolsAvailable(config) {
   catch { return false; }
 }
 
+// 打不开的文件夹:列表里没有它们里面的东西,要说出来,不能像是空的。
+function foldersNotOpened(resp, walked) {
+  if (!walked.unreadable) return;
+  resp.foldersNotRead = walked.unreadable.slice(0, 20).map(row => ({ relativePath: row.relativePath, reason: row.reason })); resp.foldersNotReadCount = walked.unreadable.length;
+  resp.foldersNotReadHint = 'these folders could not be opened (no permission, or the drive gave an error); what is in them is missing here';
+}
 // file_search 的文档部分:Word / Excel / PPT / PDF 的正文读出来(读取器与 file_read 同一个)再逐行匹配。
 // 一次最多 60 份、12 秒;没搜到的、读不了的都列出来,不让「没命中」冒充「没有」。
 const SEARCH_DOCUMENTS_MAX = 60, SEARCH_DOCUMENTS_SECONDS = 12;
 // 读取器自己加的小标题(## Page 3、## Sheet "订单" (xl/…)、## word/document.xml)不是文档里的字:定位用它,匹配时不看它。
-const DOCUMENT_HEADING_RE = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\(xl\/[^)]*\)$|[\w./-]+\.xml$)/;
+const DOCUMENT_HEADING_RE = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\([^()]*\.xml\)$|[\w./-]+\.xml$)/i;
+const SHEET_NAME_RE = /^## Sheet "(.*)" (?:\(hidden\) )?\([^()]*\.xml\)$/i;   // 表名是人写的字,可以搜;这一行的其余部分不是
 async function searchDocuments(documents, pattern, opts, signal) {
-  const norm = normalizeSearchPattern(pattern);
+  const norm = normalizeSearchPattern(pattern), literal = norm.pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const picked = documents.slice(0, SEARCH_DOCUMENTS_MAX);
   const helper = path.join(externalRoot(), 'resources', 'native-file-read.py');
   const texts = await FileVisualIo.documentTexts(picked.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS);
@@ -457,21 +464,35 @@ async function searchDocuments(documents, pattern, opts, signal) {
   for (const d of picked) {
     const got = texts.get(d.path);
     if (got && typeof got.text === 'string') {
-      const body = got.text.split(/\r?\n/).map(line => (DOCUMENT_HEADING_RE.test(line) ? '' : line)).join('\n');
+      const body = got.text.split(/\r?\n/).map(line => (DOCUMENT_HEADING_RE.test(line) ? '' : line)).join('\n'), sheets = got.text.split(/\r?\n/).map(line => SHEET_NAME_RE.exec(line)?.[1] ?? null);
       // 扫描件、纯图片的文稿:读得开,但没有字可搜。算「搜过了没有」就是在骗人。
       // 字可能只写在表单、批注里:那不是「只有图片」,要说出哪些没读。
       if (!/\S/.test(body)) { unread.push({ relativePath: d.relativePath, reason: got.partial ? 'time_limit' : /\.pdf$/i.test(d.relativePath) && !got.notRead?.some(tells) ? 'no_text_only_images' : 'no_text', ...(got.notRead?.length ? { notRead: got.notRead } : {}) }); continue; }
-      read.push({ ...d, text: got.text, body, headings: got.headings || [] });
+      const { empty, seen, coded } = /\.pdf$/i.test(d.relativePath) ? pdfPagesWithoutText({ content: got.text }) : { empty: [], coded: [] };
+      // 有些 PDF 里没有「字形对哪个字」的表:抽出来全是代号,哪个词都搜不到。
+      if (coded.length && coded.length + empty.length === seen) { unread.push({ relativePath: d.relativePath, reason: 'text_not_decodable' }); continue; }
+      read.push({ ...d, text: got.text, body: sheets.some(Boolean) ? body.split('\n').map((line, i) => sheets[i] || line).join('\n') : body, headings: got.headings || [] });
       if (got.notRead?.length) partly.push({ relativePath: d.relativePath, notRead: got.notRead });
-      if (got.partial) { unread.push({ relativePath: d.relativePath, reason: 'only_the_first_part_was_read' }); continue; }
+      if (coded.length) unread.push({ relativePath: d.relativePath, reason: 'some_pages_not_decodable', pages: pageSpans(coded) });
+      if (got.partial) { unread.push({ relativePath: d.relativePath, reason: 'only_the_first_part_was_read', ...(got.nextPage ? { goesOn: true } : {}) }); continue; }
       // 封面有字、后面全是扫描页:有字的搜过了,大半份没有。只有几张空白页的普通文件不列。
-      const { empty, seen } = /\.pdf$/i.test(d.relativePath) ? pdfPagesWithoutText({ content: got.text }) : { empty: [] };
       if (empty.length * 2 > seen) unread.push({ relativePath: d.relativePath, reason: 'most_pages_have_no_text', pages: pageSpans(empty) });
     } else unread.push({ relativePath: d.relativePath, reason: got ? got.code : 'time_limit' });
   }
   const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || '');
-  const scan = await regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(d.body, 'utf8') })),
-    norm.pattern, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
+  const match = wanted => regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(d.body, 'utf8') })),
+    wanted, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
+  let scan = await match(norm.pattern), asLiteral = false;
+  // 「金额(元)」当正则没有命中,就按字面再搜一遍,与普通文件同一个规矩(11 searchFileContent)。
+  // 有命中时,带括号的词也再按字面搜一遍:一份写着「金额元」,另一份写着「金额(元)」,两份都要。
+  const brackets = !/\\/.test(norm.pattern) && /[()[\]{}]/.test(norm.pattern);
+  if (!scan.error && !scan.timedOut && !norm.note && literal !== norm.pattern && read.length && (!scan.results.length || brackets && scan.results.length <= opts.maxResults)) {
+    const again = await match(literal), had = new Set(scan.results.map(hit => hit.path + '\0' + hit.line)), order = new Map(read.map((d, i) => [d.path, i])), more = again.results.filter(hit => !had.has(hit.path + '\0' + hit.line));
+    if (again.error && !scan.results.length) scan = again;
+    if (more.length) { asLiteral = scan.results.length ? 'too' : 'only'; scan = { ...again, results: [...scan.results, ...more].sort((a, b) => order.get(a.path) - order.get(b.path) || a.line - b.line).slice(0, opts.maxResults + 1) }; }
+  }
+  // 线程坏了:这些文档没有搜成,不能当成「没有匹配」。
+  if (scan.error) return { results: [], unread: [...unread, ...read.map(d => ({ relativePath: d.relativePath, reason: 'search_failed' })), ...late], partly: [], searched: 0, timedOut: false };
   const byPath = new Map(read.map(d => [d.path, d.text.split(/\r?\n/)])), headings = new Map(read.map(d => [d.path, d.headings]));
   for (const hit of scan.results) {
     // 行号数的是抽出来的正文;人要的是第几页、哪张表。
@@ -483,7 +504,7 @@ async function searchDocuments(documents, pattern, opts, signal) {
     hit.document = /^## (?:word|ppt|xl)\/(?:diagrams|charts|drawings)\//.test(lines[at] || '') ? 'drawing' : at >= 0 && !/\.xml$/.test(lines[at]) ? lines[at].slice(3).replace(/ \(xl\/[^)]*\)$/, '') : heading ? String(lines[heading[0] - 1] || '').trim().slice(0, 120) : true;
   }
   // 只有链接、打开动作没读的排在后面:它们最多,也最不要紧。
-  return { results: scan.results, unread: [...unread, ...late], partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)), searched: read.length, timedOut: scan.timedOut === true };
+  return { results: scan.results, unread: [...unread, ...late], partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)), searched: read.length, timedOut: scan.timedOut === true, asLiteral };
 }
 
 // 扫描件读得开,页上却没有字。装着组件「扫描件识字」就交给它(管家自己没有这个工具,线程有);没装、模型又看不了图,就让它告诉用户有这么个组件。
@@ -495,15 +516,21 @@ async function scanReader(ctx) {
   return ctx?.steward ? 'a thread can read them with its tool scan_read.' : 'scan_read (component scan-text) reads the words off the page on this computer: give it full paths; tool_search finds it.';
 }
 // 读取器给每页一行「## Page 3」。下面一个字没有的就是这种页;窗口从中间截断时,最后一页没看全,不算。
+// coded:字抽得出来、但大半是代号的页((cid:258)、替换符、私用区):一两个徽标不算。
 function pdfPagesWithoutText(read) {
-  const empty = [];
-  let page = 0, words = true, seen = 0;
+  const empty = [], coded = [];
+  let page = 0, words = true, seen = 0, codes = 0, letters = 0;
+  const end = whole => { if (!words) { if (whole) empty.push(page); } else if (page && codes >= 5 && codes * 2 > letters) coded.push(page); };
   for (const line of String(read.content || '').split('\n')) {
     const next = Number(/^## Page (\d+)$/.exec(line)?.[1]);
-    if (next && (!page || next === page + 1)) { if (!words) empty.push(page); page = next; words = false; seen += 1; } else if (/\S/.test(line)) words = true;
+    if (next && (!page || next === page + 1)) { end(true); page = next; words = false; seen += 1; codes = letters = 0; continue; }
+    if (!/\S/.test(line)) continue;
+    words = true;
+    const known = line.replace(/\(cid:\d+\)|[\ufffd\ue000-\uf8ff]/g, () => { codes += 1; return ''; });
+    letters += known.replace(/\s+/g, '').length;
   }
-  if (!words && !read.truncated) empty.push(page);
-  return { empty, seen };
+  end(!read.truncated);
+  return { empty, seen, coded };
 }
 const pageSpans = pages => pages.filter(n => !pages.includes(n - 1)).map(first => { let last = first; while (pages.includes(last + 1)) last += 1; return first === last ? String(first) : first + '-' + last; }).join(', ');
 async function sayPagesWithoutText(read, file, args, ctx) {
@@ -519,12 +546,13 @@ async function sayPagesWithoutText(read, file, args, ctx) {
     const reader = await scanReader(ctx);
     return reader ? { ...read, hint: read.hint + (drawn ? ' If they are scans, ' : ' If its pages are scans, ') + reader } : read;
   }
-  const { empty, seen } = read.ok ? pdfPagesWithoutText(read) : { empty: [] };
+  const { empty, seen, coded } = read.ok ? pdfPagesWithoutText(read) : { empty: [], coded: [] };
+  if (coded.length) read = { ...read, hint: [read.hint, `${coded.length > 1 ? 'Pages' : 'Page'} ${pageSpans(coded)}: the letters cannot be decoded (this PDF has no table of its characters), so the text above is not what the page says.` + (blind ? '' : ctx?.steward ? '' : ' Look at the page with as:"image".')].filter(Boolean).join(' ') };
   if (!empty.length) return read;
   const many = empty.length > 1, reader = await scanReader(ctx);
   const telling = !(read.pageOffset > 1 && empty.length < 3 && empty.at(-1) === read.totalPages);   // 长文件末尾剩下的一两张空白页,不值得叫人去装组件
   const pictures = blind ? '' : empty.every(n => read.images?.some(image => image.name === `page-${n}.png`)) ? (many ? ' Their pictures are attached.' : ' Its picture is attached.') : ctx?.steward ? '' : ` as:"image" shows ${many ? 'them' : 'it'}.`;
-  return { ...read, hint: `${many ? 'Pages' : 'Page'} ${pageSpans(empty)} ${many ? 'have' : 'has'} no text: scanned, drawn or blank` + (telling && empty.length === seen ? ', which is not the same as an empty document.' : '.') + pictures
+  return { ...read, hint: (read.hint && coded.length ? read.hint + ' ' : '') + `${many ? 'Pages' : 'Page'} ${pageSpans(empty)} ${many ? 'have' : 'has'} no text: scanned, drawn or blank` + (telling && empty.length === seen ? ', which is not the same as an empty document.' : '.') + pictures
     + (reader ? (many ? ' If they are scans, ' : ' If it is a scan, ') + reader : blind && telling && empty.length * 2 > seen ? SCAN_COMPONENT_MISSING : '') };
 }
 
@@ -2764,6 +2792,7 @@ const FILE_TOOL_HANDLERS = {
       if (cls.kind === 'glob') resp.patternNote = cls.note;
       // 审计 F 后续:pattern 撞了时间预算(可能是灾难性回溯)—— 已匹配到的照给,如实说「可能不全」(口径同 file_search)。
       if (walked.patternTimedOut) resp.patternNote = 'pattern matching hit its time budget (pattern too slow, possible catastrophic backtracking); listing may be incomplete';
+      foldersNotOpened(resp, walked);
       return resp;
   } },
   file_search: { paths: "read", guardNote: '', handler: async (args, ctx) => {
@@ -2795,20 +2824,26 @@ const FILE_TOOL_HANDLERS = {
         respellWalkPaths(matches, walkRoot, root);   // 第三波(复核 #6):敏感名单与硬链接判据已按 realpath 判完,回给模型的 path 换回调用方的写法
       }
       const resp = { ok: true, root, matches };
-      if (Array.isArray(meta.documents) && meta.documents.length) {
-        const ids = await sensitiveFileIdentities();
-        const documents = [];
-        for (const d of meta.documents) if ((g.own || !isSensitiveDataPath(d.path)) && !(ids.size && await isSensitiveHardlinkAlias(d.path, ids))) documents.push(d);
+      // 内部文件的名字也不说。
+      const ids = ['documents', 'otherDocuments', 'unreadable'].some(key => meta[key]?.length) ? await sensitiveFileIdentities() : new Set(), allowed = [];
+      for (const key of ['documents', 'otherDocuments', 'unreadable']) {
+        const list = [];
+        for (const d of meta[key] || []) if ((g.own || !isSensitiveDataPath(d.path)) && !(ids.size && await isSensitiveHardlinkAlias(d.path, ids))) list.push(d);
+        allowed.push(list);
+      }
+      const [documents, otherDocuments, unreadable] = allowed, others = otherDocuments.length ? await otherDocumentsUnread(otherDocuments) : [];
+      if (documents.length || others.length || meta.documentsListIncomplete) {
         const room = maxResults - (args.group ? matches.reduce((n, m) => n + m.matches.length, 0) : matches.length);
         const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
         let unread = documents.map(d => ({ relativePath: d.relativePath, reason: sealed ? 'privacy_protection' : 'result_limit' }));
-        if (!sealed && room > 0 && !meta.moreMatches) {
+        if (documents.length && !sealed && room > 0 && !meta.moreMatches) {
           const found = await searchDocuments(documents, String(args.pattern || ''), { ignoreCase: args.ignoreCase, context: args.context, maxResults: room, seconds: matches.length ? 5 : 12 }, ctx && ctx.signal);   // 普通文件里已经有命中,文档就少等一会
           if (found.results.length > room || found.timedOut) { found.results.length = Math.min(room, found.results.length); resp.truncated = true; }
           unread = found.unread;
           respellWalkPaths(found.results, walkRoot, root);
           matches.push(...maybeGroup(found.results, args.group));
           resp.documentsSearched = found.searched;
+          if (found.asLiteral) resp.patternNote = (meta.patternNote ? meta.patternNote + '; ' : '') + (found.asLiteral === 'too' ? 'in Word/Excel/PowerPoint/PDF files the matches for the pattern as literal text are included' : 'in Word/Excel/PowerPoint/PDF files the regex matched nothing; those matches are for the pattern as literal text');
           if (found.partly.length) {
             resp.documentsPartlySearched = found.partly.slice(0, 20); resp.documentsPartlySearchedCount = found.partly.length;
             resp.documentsPartlyHint = 'In these documents, what notRead names was not searched (comments, form fields, attachments, link addresses, drawings, …): a word that stands only there is not found. file_read refuses most of these files as they are.';
@@ -2816,13 +2851,25 @@ const FILE_TOOL_HANDLERS = {
           if (found.results.length) resp.documentNote = 'Hits marked document are in the text of Word/Excel/PowerPoint/PDF files; line counts lines of that extracted text. file_read shows the text around it' + (found.partly.length ? '; for files in documentsPartlySearched search again with context (up to 5) instead.' : '.')
             + (found.results.some(hit => hit.document === 'drawing') ? ' Hits with document "drawing" stand in SmartArt, a chart or a text box, which file_read does not show: search again with context (up to 5).' : '');
         }
-        if (unread.length) {
+        unread.push(...others);
+        if (unread.length || meta.documentsListIncomplete) {
+          const has = (...wanted) => unread.some(row => wanted.includes(row.reason)), again = unread.some(row => row.reason === 'time_limit' || row.goesOn);
           const scans = unread.filter(row => ['no_text_only_images', 'most_pages_have_no_text'].includes(row.reason) || row.reason === 'no_text' && /\.pdf$/i.test(row.relativePath));
-          resp.documentsNotSearched = [...scans, ...unread.filter(row => !scans.includes(row))].slice(0, 20); resp.documentsNotSearchedCount = unread.length;   // 扫描件在前:它们有办法读
-          resp.documentsHint = 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF; it refuses most rows that have notRead). Searching again goes on where the time ran out.';
+          if (unread.length) { resp.documentsNotSearched = [...scans, ...unread.filter(row => !scans.includes(row))].slice(0, 20).map(({ goesOn, ...row }) => row); resp.documentsNotSearchedCount = unread.length; }   // 扫描件在前:它们有办法读
+          resp.documentsHint = (unread.length ? 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF; it refuses most rows that have notRead).' : '')
+            + (again ? ' Searching again goes on where the time ran out.' : '') + (has('file_unavailable', 'read_failed') ? ' file_unavailable: in use by another program, just removed, or its drive cannot be reached; close that program and search again.' : '')
+            + (has('old_format', 'format_not_read', 'not_checked') ? ' Old and other formats (.doc, .xls, .ppt, .wps, .xlsb, .rtf …) cannot be read here: save them as .docx, .xlsx, .pptx or .pdf.' : '')
+            + (has('text_not_decodable', 'some_pages_not_decodable') ? ' text_not_decodable: the PDF has no table of its characters, no word in it can be found; look at it with file_read as:"image".' : '');
+          if (meta.documentsListIncomplete) { resp.documentsListIncomplete = true; resp.truncated = true; resp.documentsHint = 'The folder is too large to list its documents in the time of one search: NOT all Word/Excel/PowerPoint/PDF files were looked at, and the missing ones are not named here. Search a smaller root or pass a glob. ' + resp.documentsHint; }
+          resp.documentsHint = resp.documentsHint.trim();
           const reader = scans.length ? await scanReader(ctx) : '';
           if (reader || scans.length && getsNoPictures(ctx)) resp.documentsHint += ` Most likely scans: ${scans.length} (${[...new Set(scans.map(row => row.reason))].join(', ')}).` + (reader ? ' ' + reader : SCAN_COMPONENT_MISSING);
         }
+      }
+      // 打不开的文件和文件夹:别的程序占着、没有权限。里面有没有要找的,没人知道。
+      if (unreadable.length) {
+        resp.filesNotRead = unreadable.slice(0, 20).map(row => ({ relativePath: row.relativePath, reason: row.reason })); resp.filesNotReadCount = unreadable.length;
+        resp.filesNotReadHint = 'these files and folders could not be opened and were NOT searched: in_use = another program holds it, no_access = no permission, not_reachable = the drive or the file gave an error';
       }
       if (Array.isArray(matches) && !matches.length && /\n|(?:^|[^\\])(?:\\\\)*\\n/.test(String(args.pattern || ''))) resp.patternNote = '逐行匹配:含换行的模式不会命中。先搜其中一行,再用 file_read 看上下文。';
       if (meta.engine) resp.engine = meta.engine;
@@ -2841,12 +2888,14 @@ const FILE_TOOL_HANDLERS = {
         if (!matches.length) resp.hint = (resp.hint ? resp.hint + '. ' : '') + 'Nothing found, but ' + meta.skippedLargeFiles.length + ' larger file(s) were NOT searched (see skippedLargeFiles): raise maxFileBytes and search again.';
         resp.skippedLargeHint = 'files larger than maxFileBytes (' + meta.maxFileBytes + ' bytes) were not searched; raise maxFileBytes (max 200MB) to include them';
       } else if (meta.engine === 'rg') resp.maxFileBytes = meta.maxFileBytes;
+      if (meta.otherTextIncomplete) { resp.truncated = true; resp.otherEncodingsHint = 'files that are not UTF-8 (GBK, common for Chinese .txt and .csv) could not all be searched in time; a miss may be in one of them - narrow root or pass a glob'; }
+      if (meta.largeFilesUnknown) resp.skippedLargeHint = 'files larger than maxFileBytes (' + meta.maxFileBytes + ' bytes) are not searched; whether there are any could not be checked in time';
       // 2026-10 走查(R2):非 UTF-8 文件如实上报。nonUtf8Files = 已按 GBK / UTF-16 解码后搜过的文件(命中文本是解码后的,
       // 中文可搜);skippedNonUtf8 = 既不是合法 UTF-8 也不是合法 GBK 的文件(只能按 U+FFFD 宽松解码,命中可能不全)。
       if (meta.nonUtf8Files) { resp.nonUtf8Files = meta.nonUtf8Files; resp.nonUtf8Count = meta.nonUtf8Count; resp.nonUtf8Hint = 'these files are not UTF-8 (GBK / UTF-16); they were decoded accordingly before matching - file_read decodes them the same way'; }
       if (meta.skippedNonUtf8) { resp.skippedNonUtf8 = meta.skippedNonUtf8; resp.skippedNonUtf8Count = meta.skippedNonUtf8Count; resp.skippedNonUtf8Hint = 'these files are neither valid UTF-8 nor GBK; they were matched as lossy UTF-8 so hits may be missing or garbled - try file_read with an explicit encoding'; }
       // F2: literal-fallback marker (invalid regex was searched as escaped literal text) — additive field.
-      if (meta.patternNote) resp.patternNote = meta.patternNote;
+      if (meta.patternNote && !resp.patternNote) resp.patternNote = meta.patternNote;
       // 被默认清单剪掉的目录(build/dist/out/target/coverage …):两个引擎都报,并说怎么放开(修前 handler 把它丢了)。
       if (Array.isArray(meta.prunedDirs) && meta.prunedDirs.length) { resp.prunedDirs = meta.prunedDirs; resp.prunedHint = prunedDirsHint('file_search'); }
       // rg 引擎在 git 仓库里遵守 .gitignore(既有设计),被忽略的文件不搜、返回里却没有任何信号:零命中时如实说一句,
@@ -2899,6 +2948,7 @@ const FILE_TOOL_HANDLERS = {
       if (all.prunedDirs) { resp.prunedDirs = all.prunedDirs; resp.prunedHint = prunedDirsHint('glob'); }
       if (all.depthLimited) { resp.depthLimited = true; resp.depthCutDirs = all.depthCutDirs; resp.depthHint = walkDepthHint(all, 'glob'); }
       if (gp.note) resp.patternNote = gp.note;
+      foldersNotOpened(resp, all);
       return resp;
   } },
   project_snapshot: { paths: "read", guardNote: '', handler: async (args, ctx) => {
@@ -2918,6 +2968,7 @@ const FILE_TOOL_HANDLERS = {
       if (walked.truncated) { resp.truncated = true; resp.hint = walkTruncationHint(walked, 'project_snapshot') + ' (entries are listed breadth-first: every top-level entry comes before deeper ones)'; }
       if (walked.prunedDirs) { resp.prunedDirs = walked.prunedDirs; resp.prunedHint = prunedDirsHint('project_snapshot'); }
       if (walked.depthLimited) { resp.depthLimited = true; resp.depthCutDirs = walked.depthCutDirs; resp.depthHint = walkDepthHint(walked, 'project_snapshot'); }
+      foldersNotOpened(resp, walked);
       return resp;
   } },
 };
@@ -3823,7 +3874,7 @@ const CODE_TOOL_HANDLERS = {
         const { delimiter, fileBytes, ...rest } = out;
         // 行号换成表格里的行号(空行被跳过,序号会错位)。
         for (const pair of rest.duplicateRows ? rest.duplicateRows.rows : []) { pair.line = table.numbers[pair.line - 1]; pair.sameAsLine = table.numbers[pair.sameAsLine - 1]; }
-        return { ...rest, ...(table.unsaved ? { unsavedFormulas: table.unsaved, unsavedFormulasNote: 'These formula cells have no saved value in the file and count as empty here. Open and save the workbook in Excel first.' } : {}), format: 'xlsx', sheet: table.sheet, sheets: table.sheets, fileBytes: table.size,
+        return { ...rest, ...(table.sheetsNotRead ? { sheetsNotRead: table.sheetsNotRead } : {}), ...(table.unsaved ? { unsavedFormulas: table.unsaved, unsavedFormulasNote: 'These formula cells have no saved value in the file and count as empty here. Open and save the workbook in Excel first.' } : {}), format: 'xlsx', sheet: table.sheet, sheets: table.sheets, fileBytes: table.size,
           ...(table.more ? { sampled: true, rowsNote: 'Only the first 50000 rows were read.' } : {}) };
       }
       return dataProfile(p, args);

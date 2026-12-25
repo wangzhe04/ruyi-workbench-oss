@@ -108,7 +108,7 @@ const FileVisualIo = (() => {
   }
   // 一批文档的正文(file_search 用):一个 Python 进程依次读,读完一份交一份,到时限就停。
   // 正文按「路径 + 大小 + 修改时间」缓存(总量 32 MB 字符),同一批文件换个词再搜不必重读。
-  const textCache = new Map();
+  const textCache = new Map(), slowFiles = new Set();   // slowFiles:上次把时间用光的那一份,下次排到最后,别的才轮得到
   let textCacheChars = 0;
   function rememberText(key, value) {
     const before = textCache.get(key);
@@ -126,7 +126,7 @@ const FileVisualIo = (() => {
     const found = new Map(), keys = new Map(), ask = [], begun = new Map();
     for (const file of files) {
       const st = await io.stat(file).catch(() => null);
-      if (!st || !st.isFile()) continue;
+      if (!st || !st.isFile()) { found.set(file, { code: 'file_unavailable' }); continue; }   // 列出来之后没了,或者盘够不着
       const key = file + '\0' + st.size + '\0' + st.mtimeMs;
       const hit = textCache.get(key);
       if (hit) { textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
@@ -134,7 +134,7 @@ const FileVisualIo = (() => {
       if (hit && !hit.nextPage) continue;
       keys.set(file, key); ask.push({ file, size: st.size });
     }
-    ask.sort((a, b) => a.size - b.size);   // 小的先读:时限内能搜到的份数最多
+    ask.sort((a, b) => slowFiles.has(keys.get(a.file)) - slowFiles.has(keys.get(b.file)) || a.size - b.size);   // 小的先读:时限内能搜到的份数最多
     if (!ask.length) return found;
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
@@ -143,20 +143,25 @@ const FileVisualIo = (() => {
       const out = await new Promise(resolve => {
         const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, '--search', JSON.stringify({ seconds })],
           { windowsHide: true, timeout: (seconds + 5) * 1000, maxBuffer: 64 * 1024 * 1024, ...(signal ? { signal } : {}) },
-          (err, stdout) => resolve({ missing: !!err && (err.code === 'ENOENT' || err.code === 9009), stdout: String(stdout || '') }));
+          (err, stdout) => resolve({ missing: !!err && (err.code === 'ENOENT' || err.code === 9009), killed: !!err && err.killed === true, stdout: String(stdout || '') }));
         child.stdin.on('error', () => {});
         child.stdin.end(JSON.stringify(ask.map(item => [item.file, begun.has(item.file) ? begun.get(item.file).nextPage : 1])));
       });
       if (out.missing) continue;
+      const answered = new Set();
       for (const line of out.stdout.split('\n')) {
         let row; try { row = JSON.parse(line); } catch { continue; }   // 到时被停下时最后一行可能是半截
         if (!row || !keys.has(row.path)) continue;
+        answered.add(row.path);
         const before = begun.get(row.path);
         if (before && typeof row.text === 'string') { row.text = before.text + '\n\n' + row.text; row.notRead = [...new Set([...(before.notRead || []), ...(row.notRead || [])])].sort(); }
         if (before && typeof row.text !== 'string') continue;
         found.set(row.path, row);
-        if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable') rememberText(keys.get(row.path), row);
+        // 只对眼下成立的原因不记:文件被占着、内存不够。记下来的话,之后每次搜索都说它坏了。
+        if ((!row.partial || row.nextPage) && !['reader_unavailable', 'file_unavailable', 'read_failed'].includes(row.code)) rememberText(keys.get(row.path), row);
       }
+      const stuck = out.killed && !signal?.aborted && ask.find(item => !answered.has(item.file));
+      if (stuck) slowFiles.add(keys.get(stuck.file));
       return found;
     }
     for (const item of ask) found.set(item.file, { code: 'reader_unavailable' });
