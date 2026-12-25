@@ -5,6 +5,8 @@ const { test } = require('node:test'), assert = require('node:assert/strict'), f
 const { check, SR2_FAILED } = require('../lib/semantic-release-gates.cjs'), measure = require('../lib/search-groups-measure.cjs');
 const REPO = path.resolve(__dirname, '../..'), EVIDENCE = 'docs/optimization-plan/evidence/semantic-retrieval-20261116/', SERVER = 'ruyi-workbench/app/server.js';
 const PAGE = "'use strict';\nexport function searchSections() {}\n", PAGE_FILE = 'ruyi-workbench/app/' + measure.PAGE_RULES, LOCK = 'a'.repeat(64), PUBLISHED = '40f0063f07cd4a2e98e7f5ff3182def84421be7c896f6a685fbbd37d6b357b93';   // server.js of 3.2.1
+// The row as the repository holds it, not one made up here: binding a release adds only the name of its successor.
+const REAL_SR2 = JSON.parse(fs.readFileSync(path.join(REPO, EVIDENCE + 'release-gates.json'), 'utf8')).gates.find(gate => gate.id === 'SR2');
 const sha = value => crypto.createHash('sha256').update(value).digest('hex'), serverText = version => "'use strict';\nconst VERSION = '" + version + "';\nrun();\n";
 
 function sample(version) {
@@ -38,7 +40,7 @@ function tree(t, version = '3.3.0') {
     const receipt = put(folder + 'acceptance.json', { schema: 1, kind: 'semantic-sr2-groups-acceptance', passed: true, counted: { answers: measure.countAnswers(parts.questions, parts.countFrom || parts['run.json']) }, rawEvidence: raw, ...parts.receipt });
     const packages = put('packages.json', parts.packages), tests = put('tests.json', parts.tests), privacyReceipt = put('privacy.json', privacy), notes = put('docs/release-notes/v' + version + '.md', parts.notes);
     const gates = ['SR1', 'SR3', 'SR4', 'SR5', 'SR6', 'SR7', 'SR8'].map(id => ({ id, status: 'pass', evidence: ['SR1', 'SR7'].includes(id) ? [packages] : id === 'SR8' ? [packages, tests] : [other], ...(id === 'SR6' ? { acceptance: privacyReceipt } : {}) }));
-    gates.push({ id: 'SR2', status: 'failed', replacedBy: 'SR2-groups', evidence: SR2_FAILED.map(one => ({ ...one })) }, { id: 'SR2-groups', status: 'pass', evidence: raw, acceptance: receipt }); parts.gates?.(gates);
+    gates.push({ ...structuredClone(REAL_SR2), replacedBy: 'SR2-groups' }, { id: 'SR2-groups', status: 'pass', evidence: raw, acceptance: receipt }); parts.gates?.(gates);
     const bindings = [server, ...['semantic-runtime/gemma2-profile-validation.cjs', 'semantic-runtime/gemma2-provider.cjs'].map(name => put('ruyi-workbench/' + name, name))];
     put(EVIDENCE + 'release-gates.json', { schema: 1, release: '3.1', status: 'pass', gates, bindings, releaseNotes: notes, currentWork: { finalWindowsCandidate: { products: commit, packageQualification: packages, regression: tests } }, ...parts.data }); return root;
   };
@@ -55,9 +57,11 @@ test('a complete 3.3.0 passes and says that SR2 was missed; a candidate and the 
 test('the old failure cannot be made to look like a success', t => {
   const save = tree(t), row = (gates, id) => gates.find(gate => gate.id === id), kept = /SR2 was missed/;
   for (const change of [gates => { row(gates, 'SR2').status = 'pass'; }, gates => { delete row(gates, 'SR2').replacedBy; }, gates => { gates.splice(gates.indexOf(row(gates, 'SR2')), 1); }, gates => { gates.push({ ...row(gates, 'SR2') }); },
-    ...SR2_FAILED.map((_, n) => gates => { row(gates, 'SR2').evidence.splice(n, 1); }), gates => { row(gates, 'SR2').evidence[0].sha256 = '0'.repeat(64); }]) assert.throws(() => check(save(p => { p.gates = change; })), kept, String(change));
+    ...SR2_FAILED.map(one => gates => { const sr2 = row(gates, 'SR2'); sr2.evidence = sr2.evidence.filter(item => item.path !== one.path); }), gates => { row(gates, 'SR2').evidence.find(item => item.path === SR2_FAILED[0].path).sha256 = '0'.repeat(64); }]) assert.throws(() => check(save(p => { p.gates = change; })), kept, String(change));
   const root = save(); fs.writeFileSync(path.join(root, SR2_FAILED[1].path), '{"passed":true}'); assert.throws(() => check(root), kept);
   assert.throws(() => check(save(p => { p.notes = 'The search is better now.\n'; })), /release notes that name SR2/); assert.throws(() => check(save(p => { p.notes = 'SR2 is fine.\n'; })), /release notes that name SR2/);
+  // "SR2-groups" holds the three characters too: the old measure has to be named for itself.
+  assert.throws(() => check(save(p => { p.notes = 'The search has a new measure, SR2-groups.\n'; })), /release notes that name SR2/);
 });
 
 test('no exception, and packages, regression and notes are asked for although there is none', t => {
@@ -131,4 +135,26 @@ test('the receipt is made for the program that is shipped, also after a later ch
   assert.equal(path.basename(beside(folder, 'time', old)), 'time.json'); fs.writeFileSync(path.join(folder, 'time.json'), JSON.stringify(value['time.json'])); assert.throws(() => beside(folder, 'time', old), /already there for this program/); assert.equal(path.basename(beside(folder, 'time', now)), measure.laterName('time', now.productSha256));
   const read = item => [...files.values()].find(file => file.path === item.path && file.sha256 === item.sha256) || null, used = new Set();
   assert.deepEqual(measure.accepted(later, { read, productSha256: now.productSha256, used }), []); assert.notDeepEqual(measure.accepted(later, { read, productSha256: old.productSha256, used }), []); assert.notDeepEqual(measure.accepted(first, { read, productSha256: now.productSha256, used }), []);
+});
+
+test('the questions of a measurement are not taken into git', () => {
+  const ignored = name => require('node:child_process').spawnSync('git', ['-C', REPO, 'check-ignore', '-q', '--no-index', name], { windowsHide: true }).status === 0;
+  assert.ok(ignored(EVIDENCE + 'v330-search-groups-20990101/material.json'), 'material.json holds the questions');
+  assert.ok(!ignored(EVIDENCE + 'v330-search-groups-20990101/freeze.json'), 'the other files are evidence');
+});
+
+test('receipt ends with exit code 1 when the measure is not passed', t => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-groups-receipt-')); t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const put = (name, text) => { const file = path.join(folder, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+  const lock = '{"model":"stand-in"}', run = (name, change) => {
+    const value = sample('3.3.0'); value.program.modelLockSha256 = sha(lock); change(value);
+    put(name + '/package/app/server.js', serverText('3.3.0')); put(name + '/package/app/' + measure.PAGE_RULES, PAGE); put(name + '/package/resources/gemma2/portable-lock.json', lock);
+    const freeze = JSON.stringify({ kind: 'search-groups-freeze', measureSha256: measure.measureDigest(), program: value.program, questions: value.questions });
+    put(name + '/out/freeze.json', freeze);
+    for (const file of ['run.json', 'packed.json', 'words.json', 'time.json', 'pairs.json', 'memory.json']) put(name + '/out/' + file, JSON.stringify({ ...(/^(run|packed|words)/.test(file) ? { freezeSha256: sha(freeze) } : {}), ...value[file] }));
+    const done = require('node:child_process').spawnSync(process.execPath, [path.join(REPO, 'dev-harness/search-groups/search-groups.cjs'), 'receipt', path.join(folder, name, 'package'), path.join(folder, name, 'out')], { encoding: 'utf8', windowsHide: true });
+    return { status: done.status, passed: JSON.parse(fs.readFileSync(path.join(folder, name, 'out/acceptance.json'), 'utf8')).passed, said: done.stdout + done.stderr };
+  };
+  const good = run('good', () => {}); assert.deepEqual([good.passed, good.status], [true, 0], good.said);
+  const slow = run('slow', value => { value['time.json'].small.warm = Array(20).fill(1101); }); assert.deepEqual([slow.passed, slow.status], [false, 1], slow.said);
 });
