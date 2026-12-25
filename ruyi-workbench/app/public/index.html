@@ -447,6 +447,7 @@
                塞在一行 50px 的胶囊里，要么把输入框挤没、要么把胶囊撑成一个圆角很大的方盒。
                id 一个字没动，chat-stream-runtime.js／interaction-prompts.js 仍按 id 找它。 -->
           <span id="composerHint" class="composer-hint"></span>
+          <p id="threadConsent" class="composer-hint" hidden></p>
           <div class="composer-box">
             <textarea id="promptInput" rows="1" placeholder="说你想做什么" data-i18n-attr="placeholder:chat.placeholder" data-testid="promptInput"></textarea>
             <div class="composer-actions">
@@ -829,6 +830,8 @@
             <div id="stewardDrawerAskAnswer" class="steward-drawer-ask-answer">
               <label class="steward-drawer-foot-label" for="stewardDrawerAskInput"
                      data-i18n="stewardShell.drawer.askAnswerLabel">你的回答</label>
+              <!-- 框里的字是写给上一道题的：写明是哪一道，由人决定还用不用（js/steward-ask-words.js）。 -->
+              <p id="stewardDrawerAskOld" class="steward-drawer-note" role="status" hidden></p>
               <textarea id="stewardDrawerAskInput" class="steward-drawer-input" rows="2"
                         placeholder="直接把答案写在这里…"
                         data-i18n-attr="placeholder:stewardShell.drawer.askPlaceholder"></textarea>
@@ -971,6 +974,7 @@
             <button type="button" id="stewardDrawerHandBackBtn" class="steward-drawer-btn"
                     data-icon="handBack" data-icon-size="13"><span data-i18n="stewardShell.drawer.handBack">交回管家</span></button>
           </div>
+          <p id="stewardDrawerConsent" class="steward-drawer-note" hidden></p>
           <p id="stewardDrawerNote" class="steward-drawer-note" role="status" aria-live="polite"></p>
         </div>
       </aside>

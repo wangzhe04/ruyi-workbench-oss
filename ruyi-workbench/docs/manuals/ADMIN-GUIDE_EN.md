@@ -451,13 +451,19 @@ window control, OCR, UIA, keyboard and mouse, browser, Word / Excel / PowerPoint
   "Write again" brings them back. Ruyi writes only when you click, and only these tools; the rest of the entry stays. If the entry has
   fields that Ruyi never writes (somebody changed it by hand), the line does not appear and you have to change it yourself. The component
   has to be named `ai-computer-control`; one that
-  you registered under another name is not affected.
+  you registered under another name is not affected. A switch that is turned off in the middle of a turn is passed to the running
+  Claude Code through its standard input (control message `apply_flag_settings`; a changed permission mode uses `set_permission_mode`)
+  and counts from its next tool call; a command that has already started is not taken back. If Claude Code is too old for these
+  messages, or the engine runs in legacy mode (standard input already closed), it counts from the next turn; the thread says so, and
+  Stop ends the turn at once.
 - **Switched off in Kimi threads**: with "Allow running commands" off, Ruyi runs no Bash for Kimi in any permission mode, the automatic
   ones included, nor for helper agents that Kimi starts by itself, and it does not ask you either. The thread says so once and the tool
   card gives the reason; reading, writing and searching go on. From Kimi 2.11.0 Ruyi also takes the tools away at the start, through the
   environment variable `KIMI_CODE_TOOLS_DISABLED`, and then the desktop switch of a thread counts, too. That variable replaces the list
   `[tools] disabled` in Kimi's `config.toml`, so Ruyi carries your list along; if the list cannot be read for certain, the variable is not
   set and only the refusal above remains. Before 2.11.0 the desktop tools cannot be switched off for a single Kimi thread, only for all.
+  Switched off in the middle of a turn: commands are refused at once; desktop tools are refused at once in the modes that ask first,
+  while in the two automatic modes Kimi does not ask and keeps them until the next turn. The thread says so, and Stop ends the turn.
   Two cases are out of Ruyi's reach. If you registered `ai-computer-control` in Kimi's `mcp.json` yourself and switched the component or
   Ruyi's MCP off in Ruyi, Kimi before 2.11.0 can still use its `run_command` in the two automatic modes. And agents that Kimi's
   experimental tower mode starts run commands without passing through Ruyi.

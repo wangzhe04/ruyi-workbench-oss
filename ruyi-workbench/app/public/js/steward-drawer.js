@@ -47,6 +47,7 @@ import { toast, toastKeptCopies, fmtTokens } from './util.js';
 import { agentCliMeta } from './agent-cli-registry.js';
 import { describePermission } from './permission-summary.js';
 import { createPressGuard } from './prompt-press.js';
+import { askOfBox, createAskWords } from './steward-ask-words.js';
 // 作品（动作、配音……）的那几行与它们的窗口：工作台的回合卡、交付卡、这里三处同一份。
 import { openWorks, warmWorks, worksList, worksOf } from './turn-works.js';
 import { createThreadPages, mountResultPages } from './steward-thread-pages.js';
@@ -552,7 +553,9 @@ export function createStewardDrawer({
   // 键是 sessionId（非整数串，对象键保持插入序，当 LRU 用；无原型的纯字典，不是任何「登记表」）。
   const DRAFT_LIMIT = 30;
   // 3.2：底部那个框的字与附件归 steward-thread-composer.js（与工作台同一份草稿）；这里只剩问答卡那个框。
-  const draftsBySession = Object.create(null);   // sessionId -> 问答框里的字
+  const draftsBySession = Object.create(null);   // sessionId -> 问答框里的字 { text, words:写给哪一道题 }
+  // 答题框此刻对着的那一道题；放行、批计划这些按一下的事没有框，算没有。
+  const askWords = createAskWords({ byId, now: () => askOfBox(asksYouNow(), pendingForThread) });
 
   const chips = createQuickSwitchChips({
     api, t, state,
@@ -562,25 +565,21 @@ export function createStewardDrawer({
 
   function stashDrafts(forId) {
     if (!forId) return;
-    const ask = byId('stewardDrawerAskInput'), draft = ask ? String(ask.value || '') : '';
+    const draft = askWords.take();
     delete draftsBySession[forId];
     if (draft) {
       draftsBySession[forId] = draft;
       const keys = Object.keys(draftsBySession);
       for (let i = 0; i < keys.length - DRAFT_LIMIT; i++) delete draftsBySession[keys[i]];
     }
-    if (ask) ask.value = '';
     composer.leave(forId);
   }
-  function restoreDrafts(forId) {
-    const ask = byId('stewardDrawerAskInput');
-    if (ask && !ask.value) ask.value = draftsBySession[forId] || '';
-  }
+  const restoreDrafts = forId => askWords.put(draftsBySession[forId]);
   // 发送成功之后才清（走查 S-13：修前是先清后发，relay 被拒／网络断了那句话就丢了）。只在输入框里还是【发出去的那句】时
   // 才清 —— 发送在飞期间用户接着改了字，不能把新写的也抹掉；人若已经切去别的线程，那句话在暂存里，同样按此判。
   function clearSentDraft(forId, text) {
     const input = byId('stewardDrawerAskInput');
-    if (forId !== sessionId) { if (String(draftsBySession[forId] || '').trim() === text) delete draftsBySession[forId]; }
+    if (forId !== sessionId) { if (String(draftsBySession[forId]?.text || '').trim() === text) delete draftsBySession[forId]; }
     else if (input && String(input.value || '').trim() === text) input.value = '';
   }
 
@@ -1216,6 +1215,7 @@ export function createStewardDrawer({
     if (!section || !list || !options) return;
     const ask = asksYouNow();
     section.hidden = !ask;
+    askWords.paint();
     if (!ask) { askSignature = askPainted = ''; clear(options); }
     const meta = clear(byId('stewardDrawerAskMeta'));
     const answer = byId('stewardDrawerAskAnswer');
@@ -1252,7 +1252,7 @@ export function createStewardDrawer({
     if (answer) answer.hidden = kind === 'permission' || kind === 'plan' || kind === 'pool' || kind === 'question' && !questionTakesWords(pendingForThread);
     // 换了一条要你决定的事，或同一条的说法变了：那一小会儿按了不算（prompt-press.js）。
     const signature = [kind, String(pendingForThread && pendingForThread.id || ''), lines.join('\n'), Boolean(view && view.complete)].join('|');
-    if (kind === 'permission' && signature !== askSignature) press.changed();
+    if (signature !== askSignature && (kind === 'permission' || askSignature)) press.changed();
     askSignature = signature;
     // 按钮没变就不重摆：重摆一次，正按着的那一下和键盘焦点就落空了。
     const replies = askOptionReplies(), key = JSON.stringify([sessionId, signature, replies, t('promptQueue.row.details')]);
@@ -1269,8 +1269,8 @@ export function createStewardDrawer({
       }
       const button = Object.assign(el('button', 'steward-drawer-reply', reply.label), { type: 'button' });
       button.dataset.replyKind = reply.kind;
-      if (reply.kind === 'permission') press.watch(button, reply.interventionId);
-      button.onclick = event => { if (reply.kind !== 'permission' || press.accepts(reply.interventionId, event)) runQuickReply(reply); };
+      press.watch(button, reply.interventionId);
+      button.onclick = event => { if (press.accepts(reply.interventionId, event)) runQuickReply(reply); };
       options.appendChild(button);
     }
   }
@@ -1284,6 +1284,7 @@ export function createStewardDrawer({
     if (!text || !sessionId) return;
     const ask = asksYouNow();
     if (!ask) return;
+    if (askWords.strange()) { askWords.paint(); note(t('stewardShell.drawer.askWordsHeld'), pendingForThread?.id || ''); return; }   // 写给上一道题的，不交给这一道
     // 走查 S-13：成功之后才清输入框（修前先清后发，被拒／断网那句话就丢了）；在飞期间挡掉重复回车，免得同一句发两遍。
     if (askSending) return;
     askSending = true;
@@ -1722,7 +1723,7 @@ export function createStewardDrawer({
           }),
         });
         if (!taken || taken.ok !== true) { failed((taken && taken.error) || 'answer_failed'); return; }
-        answered(); if (pendingForThread?.id === reply.interventionId) byId('stewardDrawerAskInput').value = '';   // 那半句是写给这道题的
+        answered(); if (pendingForThread?.id === reply.interventionId && !askWords.strange()) byId('stewardDrawerAskInput').value = '';   // 那半句是写给这道题的
       } else if (reply.kind === 'plan' || reply.kind === 'pool') {
         // 117m-A2：这两类走【既有】的统一决策契约端点（75b 立的那一条，交办台的收件箱抽屉走的
         // 就是它）。不新起路径，也不各自去找 /api/plan/decision 与 /api/agent-runs/:id 那两个
@@ -2316,6 +2317,7 @@ export function createStewardDrawer({
     bindEnterToSubmit(byId('stewardDrawerInput'), () => composer.submit());
     // 117l D4：问答框的 Enter 与底部输入框同一套规矩（Shift+Enter 换行、输入法组合中不发）。
     bindEnterToSubmit(byId('stewardDrawerAskInput'), () => submitAsk());
+    byId('stewardDrawerAskInput')?.addEventListener('input', askWords.typed);
 
     const document_ = doc();
     if (document_) {

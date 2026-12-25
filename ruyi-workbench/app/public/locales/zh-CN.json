@@ -872,6 +872,9 @@
   "permission.activeCount": "{{count}} 份授权",
   "permission.allow": "允许",
   "permission.allowPersistent": "以后所有线程都不再问我",
+  "permission.consent.active": "这条线程里不再问你：{{tools}}。改严权限或按「停止」后自动恢复询问。",
+  "permission.consent.join": "、",
+  "permission.consent.end": "现在就恢复询问",
   "permission.allowSession": "这条线程里，这个操作不再问我",
   "permission.request.gone": "这条申请已经不在等待了（超时自动拒绝，或已在别处处理）",
   "permission.alwaysTakenBack": "「以后所有线程都不再问我」没有存下：刚才在另一个窗口里，对「{{tool}}」撤回了它。别的线程里还会问你。",
@@ -4943,6 +4946,8 @@
   ,"turnActivity.notice.failover": "主线路失败，已切到 {{p1}}"
   ,"turnActivity.notice.subagentRoute": "子代理用不了「{{p1}}」，这次改用「{{p2}}」"
   ,"turnActivity.notice.resumeRecovery": "引擎会话已失效，正在自动重开"
+  ,"turnActivity.notice.cliRightsKept": "{{p1}} 这一回合接不住刚才改的权限或开关：到这一回合结束前还按开始时的来，下一回合起按新的。要马上停，点「停止」。"
+  ,"turnActivity.notice.cliRightsRefuses": "{{p1}} 已经按改严的权限走。这一回合它问不了你，要你同意的步骤会直接拒绝；下一回合起会问你。"
   ,"turnActivity.notice.commandsOff": "Kimi Code 想执行命令；「允许执行命令」关着，如意没有执行"
   ,"turnActivity.notice.subagentStalled": "有成员连续 {{p1}} 轮没有新动作"
   ,"turnActivity.notice.adaptiveToolBudget": "成员工具步数从 {{p1}} 调到 {{p2}}"
@@ -5158,6 +5163,10 @@
   ,"stewardShell.drawer.askIrreversible": "这一步无法自动撤销"
   ,"stewardShell.drawer.askAnswerLabel": "你的回答"
   ,"stewardShell.drawer.askPlaceholder": "直接把答案写在这里"
+  ,"stewardShell.drawer.askWordsOther": "问题换了。下面的字是你写给上一个问题的：「{{question}}」"
+  ,"stewardShell.drawer.askWordsEarlier": "问题换了。下面的字是你写给上一个问题的。"
+  ,"stewardShell.drawer.askWordsUse": "就用它回答这一题"
+  ,"stewardShell.drawer.askWordsHeld": "没有发出去：这些字是写给上一个问题的。看过现在的问题，点「就用它回答这一题」再发，或者改写。"
   ,"stewardShell.drawer.askSend": "回答"
   ,"stewardShell.drawer.more": "更多"
   ,"stewardShell.drawer.relay": "接力关系"
@@ -5889,7 +5898,7 @@
   ,"settings.catalog.stewardWorkspaceRoot": "根目录"
   ,"settings.catalog.stewardWorkspaceRoot.hint": "管家为新任务开工作文件夹时放在这个目录下面。必须是绝对路径，留空 = 用户目录下的 Ruyi。"
   ,"settings.catalog.allowCommandTools": "允许执行命令"
-  ,"settings.catalog.allowCommandTools.hint": "PowerShell、命令行等执行类工具。关掉后模型只能读写文件，不能跑命令。"
+  ,"settings.catalog.allowCommandTools.hint": "PowerShell、命令行等执行类工具。关掉后模型只能读写文件，不能跑命令；正在跑的活儿从下一步起也一样，接不住时线程里会说明。"
   ,"settings.componentEntry.missing.one": "Claude Code 里的桌面组件登记少了 {{count}} 个工具（{{names}}）：如意写它的时候，这里有开关关着。"
   ,"settings.componentEntry.missing.other": "Claude Code 里的桌面组件登记少了 {{count}} 个工具（{{names}}）：如意写它的时候，这里有开关关着。"
   ,"settings.componentEntry.write": "重新写入"
@@ -5897,7 +5906,7 @@
   ,"error.code.componentEntryUnchanged": "没能重新写入，原来的登记还在。请确认 Claude Code 能正常启动，再试一次。"
   ,"error.code.componentEntryLost": "没能重新写入，旧的登记也已经取下。如意下次启动时会再写一次。"
   ,"settings.catalog.allowDesktopTools": "允许操作桌面"
-  ,"settings.catalog.allowDesktopTools.hint": "截图、点击、键入等桌面控制工具。单条线程还可以在线程头上另外关掉。"
+  ,"settings.catalog.allowDesktopTools.hint": "截图、点击、键入等桌面控制工具。单条线程还可以在线程头上另外关掉。正在跑的活儿从下一步起也算，接不住时线程里会说明。"
   ,"settings.catalog.autonomyPauseOnTimeout": "等不到答复时先暂停"
   ,"settings.catalog.autonomyPauseOnTimeout.hint": "设了「权限请求等多久」之后：到点不直接拒绝，而是把这一步存档暂停，等你回来再决定。"
   ,"settings.catalog.autonomyPauseTtlMs": "暂停最多保留"
@@ -6286,6 +6295,7 @@
   ,"settingsReceipt.scope.defaults": "范围：全局缺省，未单独设置的已有任务也跟随"
   ,"settingsReceipt.scope.new_threads": "范围：后续新任务的引擎默认，已有任务绑定不变"
   ,"settingsReceipt.effective.next_read": "相关功能下次读取配置时使用，当前执行不切换"
+  ,"settingsReceipt.effective.next_step": "没有单独设过权限的任务，从下一步起使用，正在跑的也一样"
   ,"settingsReceipt.effective.next_turn": "从下一回合使用，当前执行不切换"
   ,"settingsReceipt.effective.next_wait": "读取新配置后创建的等待使用；已有等待不重新计时，在途回合可能沿用原配置"
   ,"settingsReceipt.effective.new_threads": "新建任务时使用"
