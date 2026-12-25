@@ -536,7 +536,7 @@
   "help.open.ok": "Opened it in File Explorer",
   "help.open.unknownTarget": "That location cannot be opened.",
   "help.sendMessage": "Send message",
-  "help.stopOrClose": "Stop the current turn / close dialog",
+  "help.stopOrClose": "Close the top window; with nothing open, press twice to stop the current turn",
   "help.switchLens": "Switch view (Steward / Workbench)",
   "help.tabHelp": "How does this page work?",
   "help.thisHelp": "This help",
@@ -7408,4 +7408,6 @@
   ,"stewardShell.drawer.answerNotDelivered": "Your decision for “{{title}}” was not delivered. {{reason}}"
   ,"stewardShell.drawer.typedNotDelivered": "Your answer for “{{title}}” was not delivered; the words are still in its box. {{reason}}"
   ,"composer.notSentYet": "The page was still starting, so this was not sent. It is still in the box: have a look and press send again."
+  ,"chat.escAgain": "Press Esc once more to stop this run."
+  ,"chat.escWaiting": "It is waiting for your answer, so Esc does not stop it. To stop it, press “Stop”."
 }

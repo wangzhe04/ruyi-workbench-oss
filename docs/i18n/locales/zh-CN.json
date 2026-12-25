@@ -536,7 +536,7 @@
   "help.open.ok": "已经在资源管理器里打开了",
   "help.open.unknownTarget": "这个位置打不开。",
   "help.sendMessage": "发送消息",
-  "help.stopOrClose": "停止当前回合 / 关闭弹窗",
+  "help.stopOrClose": "关闭最上面的窗口；什么都没开时，按两次停止当前回合",
   "help.switchLens": "切换视角（管家 / 工作台）",
   "help.tabHelp": "这一页怎么用？",
   "help.thisHelp": "本帮助",
@@ -7408,4 +7408,6 @@
   ,"stewardShell.drawer.answerNotDelivered": "给「{{title}}」的决定没有送到。{{reason}}"
   ,"stewardShell.drawer.typedNotDelivered": "给「{{title}}」的回答没有送到，写的话还在它的框里。{{reason}}"
   ,"composer.notSentYet": "页面刚才还在启动，这句话没有发出去，还在输入框里。看一眼，再按一次发送。"
+  ,"chat.escAgain": "再按一次 Esc，就停止这一轮。"
+  ,"chat.escWaiting": "它在等你回答，所以 Esc 不会停下它。要停，请点「停止」。"
 }
