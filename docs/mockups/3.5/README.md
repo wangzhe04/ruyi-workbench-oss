@@ -9,6 +9,7 @@
 | `others.md` / `counts.md` / `cost.md` / `map.md` | 同类产品、界面上的计数、改造成本、界面地图 |
 | `design/PLAN.md` | 设计方案;`design/S` 结构稿,`design/L1`–`L3` 三套看法(各带 `notes.md`),`board-*.png` 对照板,`sample.html` 样页 |
 | `design/L4`、`design/board-look4.png`、`design/sample2.html` | **最后选定的看法**:青花与墨的混合,文字更疏 |
+| `design/setup/` | 首次配置、公司服务、模型菜单、旧 Kimi 对话的可点样张 `sample-setup.html`(说明见 167 号文) |
 | `mark/`、`mark2/`、`mark3/` | 图标与管家形象的三轮:落点清单、定稿对照、撞脸检查、「等你」状态与全部 SVG |
 | `look/` | 现状外观的标注图与改前改后 |
 | `shots/` | 正文里提到的部分现状截图(挑了 25 张,其余没有入库) |

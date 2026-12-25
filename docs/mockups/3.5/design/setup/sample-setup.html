@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>首次配置与引擎去留 · 可以点的样稿</title>
+<style>
+/* 颜色与字号照抄 L4 青墨 */
+:root{--font:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;--mono:Consolas,"Cascadia Mono",monospace;
+ --c-full:#0a0f1b;--c-ink:#1f2634;--c-ink-2:#515b6f;--c-ink-3:#667086;--c-line:#e4e9f1;--c-edge:#bcc6d8;
+ --c-page:#fff;--c-side:#f8fafc;--c-lift:#fff;--c-tint:#f3f6fb;--c-hover:#eaf0f9;--c-on:#dfe8f6;
+ --c-accent:#1d48b4;--c-on-accent:#fff;--c-accent-soft:#e6edfa;--c-line-2:#8ea6da;--c-ring:#dbe4f3;
+ --c-gold:#dfa32b;--c-gold-edge:#ae740c;--c-bad:#b3302a;
+ --sh-card:0 0 0 1px rgba(29,72,180,.10),0 2px 6px rgba(16,24,44,.05),0 18px 44px rgba(16,28,66,.14);
+ --bar:44px;--lane:608px;--left:264px}
+:root[data-theme=dark]{--c-full:#f5f7fb;--c-ink:#d5dae4;--c-ink-2:#a2abbc;--c-ink-3:#8b94a7;--c-line:#262c38;--c-edge:#465063;
+ --c-page:#12151c;--c-side:#0c0e13;--c-lift:#1c212b;--c-tint:#1a1f29;--c-hover:#1e2532;--c-on:#263249;
+ --c-accent:#8fb0f7;--c-on-accent:#0d1526;--c-accent-soft:#1d2a48;--c-line-2:#4d679f;--c-ring:#232e45;
+ --c-gold:#efbb45;--c-gold-edge:#efbb45;--c-bad:#ff958a;--sh-card:0 0 0 1px #333c4d,0 18px 48px rgba(0,0,0,.6)}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scrollbar-gutter:stable;background:var(--c-page);color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+body{font:16px/29px var(--font);color:var(--c-ink);background:var(--c-page);padding-top:var(--bar)}
+button,input,textarea,select{font:inherit;color:inherit;background:none;border:0}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}
+[hidden]{display:none!important}
+/* 样稿自己的开关条，不是设计 */
+#bar{position:fixed;left:0;right:0;top:0;z-index:20;height:var(--bar);display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--c-side);border-bottom:1px dashed var(--c-edge);font-size:12px;line-height:20px;white-space:nowrap;overflow-x:auto}
+#bar .why{color:var(--c-ink-3);margin-right:4px}
+#bar button,#bar select{height:28px;padding:0 8px;border-radius:6px;border:1px solid var(--c-line);color:var(--c-ink-2);background:var(--c-page);font-size:12px}
+#bar button[aria-pressed=true]{border-color:var(--c-ink-2);color:var(--c-full);font-weight:700}
+#bar .sep{width:1px;height:20px;background:var(--c-edge);margin:0 4px;flex:none}
+#bar .end{margin-left:auto}
+/* 公用 */
+.btn{min-height:36px;padding:0 14px;border-radius:6px;background:var(--c-tint);font-size:14px;line-height:22px;flex:none}
+.btn:hover{background:var(--c-on)}
+.btn.main{background:var(--c-accent);color:var(--c-on-accent)}
+.btn.main:hover{filter:brightness(1.08)}
+.word{min-height:32px;padding:0 8px;border-radius:6px;font-size:14px;line-height:22px;color:var(--c-ink-2);flex:none}
+.word:hover{background:var(--c-hover);color:var(--c-full)}
+.word.act{color:var(--c-accent)}
+.note{font-size:14px;line-height:22px;color:var(--c-ink-3)}
+.bad{color:var(--c-bad)}
+.in-t{height:36px;min-width:0;border:1px solid var(--c-edge);border-radius:6px;padding:0 10px;font-size:14px;background:var(--c-page)}
+select.in-t{padding:0 6px}
+.in-t:focus{border-color:var(--c-accent)}
+.in-t[aria-invalid=true]{border-color:var(--c-bad)}
+textarea.in-t{height:auto;padding:6px 10px;line-height:22px;resize:vertical}
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:14px;min-height:32px;flex:none;cursor:pointer}
+.chk input{width:16px;height:16px;accent-color:var(--c-accent)}
+.mono{font-family:var(--mono);font-size:13px;overflow-wrap:anywhere}
+/* 首次打开 */
+#first{width:min(560px,92vw);margin:0 auto;padding:max(24px,calc(50vh - 268px)) 0 80px;position:relative;z-index:1}
+.ring{position:fixed;left:50%;top:calc(50% + 14px);border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;width:min(88vh,90vw);height:min(88vh,90vw);border:2px solid var(--c-ring)}
+.ring.r2{width:calc(min(88vh,90vw) - 14px);height:calc(min(88vh,90vw) - 14px);border-width:1px}
+.mark{width:56px;height:56px;color:var(--c-accent);display:block;margin:0 0 16px -2px}
+h1{font-size:28px;line-height:40px;color:var(--c-full)}
+#first>p.sub{color:var(--c-ink-2);margin-top:8px}
+.paste{margin-top:24px;border:1px solid var(--c-edge);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;background:var(--c-page)}
+.paste:focus-within{border-color:var(--c-accent);box-shadow:0 0 0 2px var(--c-page),0 0 0 3px var(--c-line-2)}
+:root[data-theme=dark] .paste{background:var(--c-tint)}
+.paste textarea{width:100%;height:87px;resize:none;outline:0;line-height:29px}
+.paste textarea::placeholder,.box textarea::placeholder{color:var(--c-ink-3)}
+.paste .btn{align-self:flex-end}
+.links{display:flex;flex-wrap:wrap;gap:4px 16px;margin:10px -8px 0}
+.said{margin-top:10px;font-size:14px;line-height:22px;color:var(--c-ink-2)}
+.found{margin-top:16px}
+.unused{margin-top:12px;font-size:14px;line-height:22px;color:var(--c-ink-2)}
+.unused li{list-style:none;padding-left:12px;border-left:2px solid var(--c-edge);margin-top:4px}
+/* 一行一项的表单 */
+.rows{margin-top:16px;border-top:1px solid var(--c-line)}
+.row{border-bottom:1px solid var(--c-line)}
+.rh{display:flex;align-items:baseline;gap:12px;width:100%;text-align:left;min-height:38px;padding:8px 8px;line-height:22px;font-size:14px;border-radius:6px}
+.rh:hover{background:var(--c-hover)}
+.rh .k{width:104px;flex:none;color:var(--c-ink-2)}
+.rh .v{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--c-ink-2)}
+.rh .v.set{color:var(--c-full)}
+.rh .c{flex:none;color:var(--c-ink-2);font-size:12px}
+.rb{padding:0 8px 10px 124px;display:flex;flex-direction:column;gap:6px}
+.line{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.line .grow{flex:1}
+.real{padding:2px 8px 8px 124px;font-size:13px;line-height:20px;color:var(--c-ink-2);overflow-wrap:anywhere}
+.real b{font-weight:400;font-family:var(--mono);color:var(--c-full)}
+.row.wrong{box-shadow:inset 2px 0 0 var(--c-bad)}
+.row.wrong .k,.row.wrong .v{color:var(--c-bad)}
+.acts{display:flex;align-items:center;gap:12px;margin-top:16px;flex-wrap:wrap}
+.fail{margin-top:20px}
+.fail h2{font-size:20px;line-height:32px;font-weight:400;color:var(--c-bad)}
+.fail p{font-size:14px;line-height:22px;color:var(--c-ink-2);margin-top:4px}
+.fail .acts{margin-top:10px}
+.it-text{margin-top:10px;background:var(--c-tint);border-radius:10px;padding:12px 16px;font:13px/20px var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+/* 工作台 */
+#work{display:grid;grid-template-columns:var(--left) 1fr;height:calc(100vh - var(--bar))}
+#left{background:var(--c-side);border-right:1px solid var(--c-line);padding:12px 8px;font-size:14px;line-height:22px;overflow:hidden}
+:root[data-theme=dark] #left{border-right:0}
+#left p{padding:7px 12px;color:var(--c-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#left p.g{font-size:12px;color:var(--c-ink-3);padding-top:18px}
+#left p.on{background:var(--c-on);border-radius:6px;color:var(--c-full)}
+#talk{display:flex;flex-direction:column;min-width:0;min-height:0;padding:0 24px}
+#talk>*{width:min(var(--lane),100%);margin:0 auto}
+.head{height:48px;flex:none;display:flex;align-items:center;font-size:15px;font-weight:700;color:var(--c-full)}
+.msgs{flex:1;overflow:auto;padding:8px 0 16px}
+.me{margin:0 0 20px auto;width:fit-content;max-width:85%;background:var(--c-tint);border-radius:10px;padding:8px 16px}
+.lead{font-size:20px;line-height:32px;color:var(--c-full)}
+.msgs p+p{margin-top:8px}
+.who{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--c-ink-2);margin-bottom:6px}
+.k-badge{width:22px;height:22px;border-radius:50%;border:1px solid var(--c-edge);display:grid;place-items:center;font-size:12px;line-height:1;font-weight:700;color:var(--c-full)}
+.plan{margin:12px 0;font-size:14px;line-height:26px;color:var(--c-ink-2);list-style:none}
+.above{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:14px;line-height:22px}
+.above .dot{width:9px;height:9px;border-radius:50%;background:var(--c-gold);box-shadow:inset 0 0 0 1px var(--c-gold-edge);flex:none}
+.above span.t{flex:1}
+.box{display:flex;align-items:center;gap:6px;border:1px solid var(--c-edge);border-radius:10px;padding:9px 10px 9px 16px}
+.box:focus-within{border-color:var(--c-accent);box-shadow:0 0 0 2px var(--c-page),0 0 0 3px var(--c-line-2)}
+.box textarea{flex:1;height:36px;resize:none;outline:0;line-height:28px;padding-top:4px}
+.send{width:36px;height:36px;border-radius:50%;background:var(--c-on);color:var(--c-full);flex:none}
+.words{flex:none;display:flex;gap:8px;height:44px;align-items:center}
+.words .word{font-size:12px;margin-left:-8px;margin-right:8px}
+.words .word[aria-expanded=true]{background:var(--c-on);color:var(--c-full)}
+.anchor{position:relative;flex:none}
+#menu{position:absolute;left:-8px;bottom:44px;width:368px;max-width:calc(100vw - 32px);max-height:calc(100vh - 150px);overflow:auto;background:var(--c-lift);border-radius:10px;box-shadow:var(--sh-card);padding:8px;z-index:9;font-size:14px;line-height:22px}
+#menu h4{display:flex;font-weight:400;font-size:12px;color:var(--c-ink-3);padding:8px 12px 4px}
+#menu h4 span{margin-left:auto}
+.seg{display:flex}
+.seg button{flex:1;height:32px;border-radius:6px;color:var(--c-ink-2)}
+.seg button[aria-pressed=true]{color:var(--c-full);position:relative}
+.seg button[aria-pressed=true]::after{content:"";position:absolute;left:36px;right:36px;bottom:0;height:5px;border:solid var(--c-accent);border-width:2px 0 1px}
+.mi{display:flex;gap:8px;width:100%;min-height:32px;align-items:center;padding:0 12px;border-radius:6px;text-align:left}
+.mi:hover{background:var(--c-hover)}
+.mi .tick{width:14px;color:var(--c-accent);flex:none}
+.mi .r{margin-left:auto;font-size:12px;color:var(--c-ink-2)}
+#menu hr{border:0;border-top:1px solid var(--c-line);margin:6px 12px}
+#menu .say{padding:2px 12px 4px;font-size:12px;line-height:20px;color:var(--c-ink-2)}
+/* 设置 */
+#settings{width:min(640px,92vw);margin:0 auto;padding:40px 0 60px}
+#settings .search{width:100%;margin:16px 0 8px}
+.opt{border-bottom:1px solid var(--c-line);padding:12px 8px;display:flex;align-items:center;gap:16px}
+.opt .t{flex:1}
+.opt small{display:block;font-size:14px;line-height:22px;color:var(--c-ink-2)}
+.switch{width:44px;height:24px;border-radius:12px;border:1px solid var(--c-ink-3);position:relative;flex:none}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--c-ink-3)}
+.switch[aria-checked=true]{background:var(--c-accent);border-color:var(--c-accent)}
+.switch[aria-checked=true]::after{left:23px;background:var(--c-on-accent)}
+.after{padding:4px 8px 0 24px;font-size:14px;line-height:22px}
+.after .f{display:flex;align-items:center;gap:12px;margin-top:8px}
+.after .f span{width:88px;flex:none;color:var(--c-ink-2)}
+.after .f input{flex:1}
+@media (max-width:1000px){:root{--left:200px}#left{font-size:13px}.rb,.real{padding-left:8px}.rh .k{width:96px}#bar .why{display:none}}
+</style>
+</head>
+<body>
+<div id="bar" role="toolbar" aria-label="样稿开关，不是设计的一部分"></div>
+<main id="root"></main>
+<script>
+/*PARSE-BEGIN*/
+// 只读文字：不联网，不执行贴进来的任何命令。
+function parsePaste(text) {
+  var r = { address: '', exact: false, protocol: '', key: '', keyPlace: '', keyName: '', headers: [], params: [], model: '', unused: [] };
+  var src = String(text == null ? '' : text).replace(/\r\n?/g, '\n').replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'").replace(/\u00a0/g, ' ').replace(/^[ \t]*```.*$/gm, '');
+  if (!src.trim()) return r;
+  var rawUrl = '';
+  var SECRET = /auth|key|token|secret|passw|cookie|credential|sig/i;
+  function mask(s) { return String(s).replace(/(sk-|Bearer\s+)[A-Za-z0-9._\-]{6,}/g, '$1••••').replace(/[A-Za-z0-9_\-]{24,}/g, '••••'); }
+  function skip(line, why) { var t = mask(String(line).trim()); if (t.length > 90) t = t.slice(0, 90) + '…'; if (why) t += '（' + why + '）'; if (t && r.unused.indexOf(t) < 0) r.unused.push(t); }
+  function unq(v) { v = String(v).trim().replace(/[;,]$/, '').trim(); var m = /^(["'])([\s\S]*)\1$/.exec(v); return m ? m[2] : v; }
+  function placeholder(v) { return /^\$\{?[A-Za-z_:]|^%\w+%$|^<.*>$|^\{\{?.*\}?\}$|your[_\- ]?(api)?[_\- ]?(key|token)|^(sk-)?[.x*…]{3,}$|\.\.\.$|…$|你的/i.test(v); }
+  function setKey(v, place, name, line) {
+    v = unq(v);
+    if (place) { r.keyPlace = r.keyPlace || place; r.keyName = r.keyName || name || ''; }
+    if (!v) return;
+    if (placeholder(v)) return skip(line, '这里是占位的字，不是真密钥');
+    if (r.key && r.key !== v) return skip(line, '已经有一个密钥了');
+    r.key = v;
+  }
+  function setUrl(v, line) { v = unq(v); if (!/^https?:\/\//i.test(v)) return skip(line || v, '不像网址'); if (rawUrl && rawUrl !== v) return skip(line || v, '已经有一个地址了'); rawUrl = v; }
+  function setModel(v, line) { v = unq(v); if (!v || placeholder(v)) return skip(line || v, '模型名没写出来'); if (r.model && r.model !== v) return skip(line || v, '已经有一个模型名了'); r.model = v; }
+  function addParam(n, v) { r.params = r.params.filter(function (p) { return p.name !== n; }); r.params.push({ name: n, value: v, secret: SECRET.test(n) || n === 'code' }); }
+  function addHeader(name, value, line) {
+    var low = name.toLowerCase(); value = String(value).trim();
+    if (low === 'authorization') { var b = /^Bearer\s+(.*)$/i.exec(value); if (b) return setKey(b[1], 'bearer', '', line); }
+    if (low === 'x-api-key' || low === 'api-key') return setKey(value, low, '', line);
+    if (low === 'content-type' && /json/i.test(value)) return;
+    if (low === 'accept') return;
+    if (low === 'content-length' || low === 'host') return skip(line, '这一项由程序自己填');
+    if (low === 'anthropic-version') { r.protocol = r.protocol || 'anthropic'; if (value === '2023-06-01') return; }
+    if (placeholder(value)) return skip(line, '这里是占位的字，要换成真的值');
+    r.headers = r.headers.filter(function (h) { return h.name.toLowerCase() !== low; });
+    r.headers.push({ name: name, value: value, secret: SECRET.test(low) });
+  }
+  function kind(name) {
+    var n = name.toLowerCase().replace(/[\s_\-.]/g, '');
+    if (/^(baseurl|apibase|apiurl|url|endpoint|apiendpoint|地址|网址|接口地址|服务地址|请求地址|接口)$/.test(n) || /(baseurl|apibase|endpoint|apiurl)$/.test(n)) return 'url';
+    if (/(apikey|authtoken|accesskey|secretkey|apitoken)$/.test(n) || /^(key|token|密钥|秘钥|令牌)$/.test(n)) return 'key';
+    if (/(model|modelname|modelid)$/.test(n) || /^(模型|模型名|模型名称)$/.test(n)) return 'model';
+    if (/apiversion$/.test(n)) return 'version';
+    return '';
+  }
+  function named(name, value, line) {
+    var k = kind(name);
+    if (/^anthropic/i.test(name)) r.protocol = r.protocol || 'anthropic';
+    if (k === 'url') setUrl(value, line);
+    else if (k === 'key') setKey(value, '', '', line);
+    else if (k === 'model') setModel(value, line);
+    else if (k === 'version') addParam('api-version', unq(value));
+    else return false;
+    return true;
+  }
+  /* ---- curl ---- */
+  // 把一条命令切成词；返回词和用到了哪里
+  function words(s, sh) {
+    var out = [], w = '', has = false, q = '', i = 0, n = s.length;
+    var esc = sh === 'cmd' ? '^' : sh === 'ps' ? '`' : '\\';
+    function push() { if (has) out.push(w); w = ''; has = false; }
+    for (; i < n; i++) {
+      var c = s[i], d = s[i + 1];
+      if (c === esc && q !== "'") {
+        var j = i + 1; while (s[j] === ' ' || s[j] === '\t') j++;
+        if (s[j] === '\n') { i = j; if (!q) push(); continue; }
+      }
+      if (q === "'") { if (c === "'") { if (sh === 'ps' && d === "'") { w += "'"; i++; } else q = ''; } else w += c; continue; }
+      if (q === '"') {
+        if (c === '"') { if (sh !== 'bash' && d === '"') { w += '"'; i++; } else q = ''; }
+        else if (c === '\\' && (d === '"' || (sh === 'bash' && /[\\$`]/.test(d || '')))) { w += d; i++; }
+        else if (c === esc && sh !== 'bash' && d !== undefined) { w += d; i++; }
+        else w += c;
+        continue;
+      }
+      if (c === '"') { q = '"'; has = true; continue; }
+      if (c === "'" && sh !== 'cmd') { q = "'"; has = true; continue; }
+      if (c === esc && d !== undefined) { if (sh === 'cmd' && d === '"') { q = '"'; has = true; } else { w += d; has = true; } i++; continue; }
+      if (c === '\n') break;
+      if (c === ' ' || c === '\t') { push(); continue; }
+      w += c; has = true;
+    }
+    push();
+    return { words: out, end: i, open: !!q };
+  }
+  function body(data) {
+    if (data.charAt(0) === '@') return skip('-d ' + data, '这是一个文件，我不去读');
+    var o = null;
+    try { o = JSON.parse(data); } catch (e) { try { o = JSON.parse(data.replace(/\\"/g, '"')); } catch (e2) { o = null; } }
+    if (!o || typeof o !== 'object') { var m = /"model"\s*:\s*"([^"]+)"/.exec(data); if (m) setModel(m[1]); else skip('请求正文', '读不懂'); return; }
+    if (typeof o.model === 'string') setModel(o.model);
+    if (o.input !== undefined && !r.protocol) r.protocol = 'responses';
+    var extra = Object.keys(o).filter(function (k) { return ['model', 'messages', 'input', 'stream'].indexOf(k) < 0; });
+    if (extra.length) skip('请求正文里的 ' + extra.join('、'), '固定带上这些字段，这一版还做不到');
+  }
+  function curl(list) {
+    for (var i = 1; i < list.length; i++) {
+      var a = list[i], v = null, m;
+      if ((m = /^(--[\w\-]+)=([\s\S]*)$/.exec(a))) { a = m[1]; v = m[2]; }
+      else if ((m = /^(-[HXdxuAmo])([\s\S]+)$/.exec(a))) { a = m[1]; v = m[2]; }
+      var take = function () { return v !== null ? v : (list[++i] || ''); };
+      if (a === '-H' || a === '--header') { var h = take(), c = h.indexOf(':'); if (c > 0) addHeader(h.slice(0, c).trim(), h.slice(c + 1), h); else skip(h, '请求头里没有冒号'); }
+      else if (a === '-X' || a === '--request') { var x = take().toUpperCase(); if (x !== 'POST' && x !== 'GET') skip('-X ' + x, '只会发普通的请求'); }
+      else if (/^(-d|--data|--data-raw|--data-binary|--data-ascii|--json)$/.test(a)) body(take());
+      else if (a === '--url') setUrl(take());
+      else if (a === '-x' || a === '--proxy') skip(a + ' ' + take(), '代理要在「连网」里自己打开');
+      else if (a === '-k' || a === '--insecure') skip(a, '如意不忽略证书错误');
+      else if (a === '-u' || a === '--user') { take(); skip(a + ' ••••', '用户名加密码的登录不支持'); }
+      else if (a === '-A' || a === '--user-agent') addHeader('User-Agent', take(), a);
+      else if (/^(-o|--output|-m|--max-time|--connect-timeout|--retry|--cacert|--cert|-E|--key)$/.test(a)) skip(a + ' ' + take());
+      else if (/^(-[sSivLNgfk#]+|--silent|--show-error|--include|--verbose|--location|--no-buffer|--compressed|--fail|--globoff)$/.test(a)) continue;
+      else if (/^https?:\/\//i.test(a)) setUrl(a);
+      else skip(a);
+    }
+  }
+  /* ---- 一行一行 ---- */
+  function oneLine(line) {
+    var t = line.trim(), m;
+    if (!t || /^(#|\/\/|REM\s)/i.test(t)) return;
+    if (/^Bearer\s+\S+$/i.test(t)) return setKey(t.replace(/^Bearer\s+/i, ''), 'bearer', '', t);
+    if (/^https?:\/\/\S+$/i.test(t)) return setUrl(t);
+    if (/^sk-[\w\-.]{6,}$/.test(t)) return setKey(t, '', '', t);
+    if (/^[A-Za-z0-9._\-+\/]{20,}={0,2}$/.test(t) && /\d/.test(t) && /[A-Za-z]/.test(t) && !/^(gpt|claude|deepseek|qwen|glm)-/i.test(t)) return setKey(t, '', '', t);
+    var v = t.replace(/^(export|set|setx)\s+/i, '').replace(/^\$env:/i, '').replace(/^"([^"=]+=.*)"$/, '$1');
+    if ((m = /^([A-Za-z_][\w.\-]*)\s*=\s*(.*)$/.exec(v))) { if (!named(m[1], m[2], t)) skip(t); return; }
+    if ((m = /^["']?([^:：="']{1,40}?)["']?\s*[:：]\s*(.*)$/.exec(v)) && !/^https?$/i.test(m[1])) {
+      var name = m[1].trim(), val = m[2];
+      if (/^(authorization|x-api-key|api-key)$/i.test(name)) return addHeader(name, unq(val), t);
+      if (named(name, val, t)) return;
+      if (/^[A-Za-z][\w]*(-[\w]+)+$|^(cookie|referer|accept|host|user-agent)$/i.test(name)) return addHeader(name, unq(val), t);
+    }
+    // 说明文字里夹着的网址和密钥
+    var hit = false, u = /https?:\/\/[^\s"'，。；）)】]+/.exec(t), k = /sk-[A-Za-z0-9_\-]{8,}/.exec(t);
+    if (u) { setUrl(u[0], t); hit = true; }
+    if (k) { setKey(k[0], '', '', t); hit = true; }
+    if (hit) return;
+    if (/^(gpt|claude|deepseek|qwen|glm|moonshot|kimi|llama|doubao|gemini|mistral|ernie)[\w.:\/\-]*$/i.test(t)) return setModel(t);
+    skip(t);
+  }
+  function json(o) {
+    Object.keys(o).forEach(function (n) {
+      var v = o[n];
+      if (/^(headers|defaultheaders|extraheaders|请求头)$/i.test(n.replace(/[_\-]/g, '')) && v && typeof v === 'object') return Object.keys(v).forEach(function (h) { addHeader(h, String(v[h]), h + ': ' + (SECRET.test(h) ? '••••' : v[h])); });
+      if (/^(params|query|defaultquery)$/i.test(n.replace(/[_\-]/g, '')) && v && typeof v === 'object') return Object.keys(v).forEach(function (p) { addParam(p, String(v[p])); });
+      if (v && typeof v === 'object' && !Array.isArray(v)) return json(v);
+      if (Array.isArray(v) && /models?$/i.test(n) && typeof v[0] === 'string') return setModel(v[0]);
+      if ((typeof v === 'string' || typeof v === 'number') && (named(n, String(v), n + ': ' + (kind(n) === 'key' ? '••••' : v)))) return;
+      if (/^(authorization|x-api-key|api-key)$/i.test(n)) return addHeader(n, String(v), n);
+      skip(n + ': ' + (SECRET.test(n) ? '••••' : JSON.stringify(v)));
+    });
+  }
+  var whole = null, a0 = src.indexOf('{'), z0 = src.lastIndexOf('}');
+  if (a0 >= 0 && z0 > a0 && !/(^|\s)curl(\.exe)?\s/i.test(src)) {
+    try { whole = JSON.parse(src.slice(a0, z0 + 1).replace(/,(\s*[}\]])/g, '$1')); } catch (e) { whole = null; }
+    if (whole) { json(whole); src = src.slice(0, a0) + '\n' + src.slice(z0 + 1); }
+  }
+  var shell = /\^[ \t]*\n/.test(src) || /\^"/.test(src) ? 'cmd' : /`[ \t]*\n/.test(src) ? 'ps' : /\\[ \t]*\n/.test(src) ? 'bash' : /curl\.exe/i.test(src) && /""|`"/.test(src) ? 'ps' : 'bash';
+  if (shell === 'cmd' && /(^|\s)\^"/.test(src)) src = src.replace(/\^([^\n])/g, '$1'); // 浏览器「复制为 cmd」的写法
+  var pos = 0;
+  while (pos < src.length) {
+    var nl = src.indexOf('\n', pos); if (nl < 0) nl = src.length;
+    var line = src.slice(pos, nl), c = /^(\s*(?:[$>]\s+|PS[^>\n]*>\s*|[A-Za-z]:\\[^>\n]*>\s*)?)curl(\.exe)?(?=\s|$)/i.exec(line);
+    if (c) {
+      var from = pos + c[1].length, got = words(src.slice(from), shell);
+      if (got.open) skip(line, '引号没有配对');
+      curl(got.words); pos = from + got.end + 1;
+    } else { oneLine(line); pos = nl + 1; }
+  }
+  /* ---- 地址收尾 ---- */
+  if (rawUrl) {
+    var url = rawUrl.split('#')[0], qi = url.indexOf('?');
+    if (qi >= 0) {
+      url.slice(qi + 1).split('&').forEach(function (p) {
+        if (!p) return; var e = p.indexOf('='), dec = function (s) { try { return decodeURIComponent(s); } catch (x) { return s; } };
+        addParam(dec(e < 0 ? p : p.slice(0, e)), e < 0 ? '' : dec(p.slice(e + 1)));
+      });
+      url = url.slice(0, qi);
+    }
+    if (/^https?:\/\/[^\/]*@/i.test(url)) { url = url.replace(/^(https?:\/\/)[^\/]*@/i, '$1'); skip('网址里 @ 前面的用户名和密码', '不支持，已去掉'); }
+    url = url.replace(/\/+$/, '');
+    var end = /\/(chat\/completions|responses|messages)$/i.exec(url);
+    if (end) {
+      r.protocol = /chat/i.test(end[1]) ? 'chat' : /resp/i.test(end[1]) ? 'responses' : 'anthropic';
+      var base = url.slice(0, -end[0].length);
+      if (/\/v1$/i.test(base)) url = base; else r.exact = true;
+    }
+    r.address = url;
+  }
+  if (r.key && !r.keyPlace && r.protocol === 'anthropic') r.keyPlace = 'x-api-key';
+  return r;
+}
+// 贴进来的东西，普通办法装得下吗
+function needsBlock(r) {
+  if (r.headers.length || r.params.length || r.exact) return true;
+  if (r.keyPlace === 'api-key' || (r.keyPlace === 'x-api-key' && r.protocol !== 'anthropic')) return true;
+  if (!r.address) return false;
+  if (/^http:/i.test(r.address) && !/^http:\/\/(localhost|127\.)/i.test(r.address)) return true;
+  var path = r.address.replace(/^https?:\/\/[^\/]*/i, '');
+  return path !== '' && !/\/v1$/i.test(path);
+}
+/*PARSE-END*/
+
+var $ = function (s) { return document.querySelector(s); };
+function h(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function blank() { return { address: '', exact: false, protocol: '', key: '', keyPlace: '', keyName: '', headers: [], params: [], models: '', net: 'direct', proxy: '', cert: true, spare: [] }; }
+var S = { screen: 'first', F: blank(), open: {}, block: false, found: false, unused: [], text: '', said: '', fail: 'key', tried: 0, itText: false, used: false, think: '一般', model: 'DeepSeek V3', menu: false, picked: '', claude: false, installed: true, saved: false };
+var PROTO = { '': '自动', chat: 'Chat Completions', responses: 'Responses', anthropic: 'Anthropic Messages' };
+var PLACE = { '': '自动', bearer: 'Authorization: Bearer', 'x-api-key': 'x-api-key', 'api-key': 'api-key', custom: '自己写名字', none: '不用密钥（只靠请求头）' };
+var NET = { direct: '直连', system: '走代理：用这台电脑的设置', own: '走代理：自己填' };
+var EX = {
+  simple: 'DEEPSEEK_BASE_URL=https://api.llm.example/v1\nDEEPSEEK_API_KEY=sk-demo0000000000000000a7f3\nMODEL=deepseek-chat',
+  company: 'curl "https://ai.corp.example/llm/gateway/chat/completions?api-version=2024-10-21" \\\n  -H "api-key: 8f3c2a9d41b74e0c9a5d6e7f1b20c4aa" \\\n  -H "X-Department: sales-east" \\\n  -H "X-Gateway-Token: gw-demo-7Qm2pLx9" \\\n  -H "Content-Type: application/json" \\\n  --max-time 60 \\\n  -d \'{"model":"corp-chat-large","messages":[{"role":"user","content":"hi"}]}\'',
+  json: '{\n  "base_url": "https://llm.intra.example/anthropic/v1",\n  "api_key": "sk-demo-intra-000000009c21",\n  "model": "claude-intra",\n  "headers": { "X-Team": "finance" },\n  "timeout": 60\n}'
+};
+
+/* ---- 实际会请求 ---- */
+function realUrl(F, hide) {
+  var a = F.address.trim(); if (!a) return '';
+  var q = '', i = a.indexOf('?'); if (i >= 0) { q = a.slice(i + 1); a = a.slice(0, i); }
+  if (!/^https?:\/\//i.test(a)) a = 'https://' + a;
+  a = a.replace(/^(https?:\/\/)[^\/]*@/i, '$1');
+  if (!F.exact) {
+    a = a.replace(/\/+$/, '');
+    var tail = { '': 'chat/completions', chat: 'chat/completions', responses: 'responses', anthropic: 'messages' }[F.protocol];
+    if (!/\/(chat\/completions|responses|messages)$/i.test(a)) a += (/\/v1$/i.test(a) ? '/' : '/v1/') + tail;
+  }
+  var qs = q ? q.split('&').map(function (p) { return hide && /key|token|secret|sig/i.test(p.split('=')[0]) ? p.split('=')[0] + '=••••' : p; }) : [];
+  F.params.forEach(function (p) { if (p.name.trim()) qs.push(encodeURIComponent(p.name.trim()) + '=' + (hide && p.secret ? '••••' : encodeURIComponent(p.value))); });
+  return a + (qs.length ? '?' + qs.join('&') : '');
+}
+function realLine() {
+  var u = realUrl(S.F, true);
+  return u ? '实际会请求：<b>' + h(u) + '</b>' + (S.F.protocol ? '' : '（方式自动时先这样试）') : '实际会请求：（还没有地址）';
+}
+function tail4(k) { return k ? '••••' + k.slice(-4) : ''; }
+function headerProblem(x) {
+  if (!x.name && !x.value) return '';
+  if (!x.name) return '缺名称';
+  if (/[:：]/.test(x.name)) return '名称里不要写冒号';
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~\-]+$/.test(x.name)) return '名称只能是英文、数字和连字符';
+  if (!x.value) return '缺值';
+  if (x.value.length > 8192) return '超过 8192 个字，存不下';
+  return '';
+}
+
+/* ---- 表单 ---- */
+function summary(id) {
+  var F = S.F, n;
+  switch (id) {
+    case 'address': return [F.address || '还没有', !!F.address];
+    case 'protocol': return [F.protocol ? PROTO[F.protocol] : '自动，三种各试一次', !!F.protocol];
+    case 'key':
+      if (F.keyPlace === 'none') return [PLACE.none, true];
+      return [(F.key ? tail4(F.key) : '还没有') + '，' + (F.keyPlace ? '放在 ' + (F.keyPlace === 'custom' ? (F.keyName || '自己写的名字') : PLACE[F.keyPlace]) : '放哪儿自动认'), !!F.key];
+    case 'headers': n = F.headers.filter(function (x) { return x.name; }); return [n.length ? n.length + ' 个：' + n.map(function (x) { return x.name; }).join('、') : '没有', !!n.length];
+    case 'params': n = F.params.filter(function (x) { return x.name; }); return [n.length ? n.map(function (x) { return x.name + '=' + (x.secret ? '••••' : x.value); }).join('，') : '没有', !!n.length];
+    case 'models': n = F.models.split('\n').filter(Boolean); return [n.length ? n.join('、') : '从服务取清单', !!n.length];
+    case 'net': return [NET[F.net] + (F.net === 'own' && F.proxy ? ' ' + F.proxy : ''), F.net !== 'direct'];
+    case 'cert': return [F.cert ? '信任 Windows 里已装的证书' : '不用 Windows 里装的证书', !F.cert];
+    case 'spare': n = F.spare.filter(Boolean); return [n.length ? n.length + ' 个' : '没有', !!n.length];
+  }
+}
+var LABEL = { address: '地址', protocol: '说话方式', key: '密钥放在哪', headers: '请求头', params: '网址参数', models: '模型', net: '连网', cert: '公司证书', spare: '备用地址' };
+function sel(f, map, cur) { return '<select class="in-t" data-f="' + f + '" aria-label="' + f + '">' + Object.keys(map).map(function (k) { return '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + map[k] + '</option>'; }).join('') + '</select>'; }
+function input(f, val, ph, label, extra) { return '<input class="in-t" data-f="' + f + '" value="' + h(val) + '" placeholder="' + h(ph || '') + '" aria-label="' + h(label) + '" spellcheck="false" autocomplete="off" ' + (extra || 'style="width:100%"') + '>'; }
+function pairs(list, arr, addText, nameEx, valEx) {
+  return arr.map(function (x, i) {
+    var bad = list === 'headers' ? headerProblem(x) : '';
+    var f = list + '.' + i + '.';
+    return '<div class="line">' + input(f + 'name', x.name, nameEx, '名称', 'style="width:140px"' + (bad ? ' aria-invalid="true"' : '')) + input(f + 'value', x.value, valEx, '值', 'type="' + (x.secret ? 'password' : 'text') + '" style="flex:1;width:80px"' + (bad ? ' aria-invalid="true"' : '')) +
+      '<label class="chk"><input type="checkbox" data-f="' + f + 'secret"' + (x.secret ? ' checked' : '') + '>这是密码</label><button class="word" data-do="del" data-arg="' + list + '.' + i + '" aria-label="去掉这一行">去掉</button></div>' +
+      (list === 'headers' ? '<div class="note bad" data-bad="' + i + '"' + (bad ? '' : ' hidden') + '>' + h(bad) + '</div>' : '');
+  }).join('') + '<div class="line"><button class="word act" data-do="add" data-arg="' + list + '">' + addText + '</button></div>';
+}
+function rowBody(id) {
+  var F = S.F;
+  switch (id) {
+    case 'address': return input('address', F.address, 'https://', '地址') + '<label class="chk"><input type="checkbox" data-f="exact"' + (F.exact ? ' checked' : '') + '>就用这个地址，别补</label>';
+    case 'protocol': return sel('protocol', PROTO, F.protocol);
+    case 'key': return '<div class="line">' + sel('keyPlace', PLACE, F.keyPlace) + (F.keyPlace === 'custom' ? input('keyName', F.keyName, '例如 X-Company-Key', '请求头名字', 'style="flex:1"') : '') + '</div>' +
+      (F.keyPlace === 'none' ? '<div class="note">不发密钥，只靠上面写的请求头。</div>' : input('key', F.key, '把密钥贴在这里', '密钥', 'type="password" style="width:100%"') + (F.key ? '<div class="note">现在这个是 ' + h(tail4(F.key)) + '</div>' : ''));
+    case 'headers': return pairs('headers', F.headers, '＋ 加一行请求头', '名称', '值');
+    case 'params': return pairs('params', F.params, '＋ 加一个网址参数', '例如 api-version', '值');
+    case 'models': return '<textarea class="in-t" rows="2" data-f="models" aria-label="模型名，一行一个" placeholder="取不到清单时自己写，一行一个">' + h(F.models) + '</textarea>';
+    case 'net': return sel('net', NET, F.net) + (F.net === 'own' ? input('proxy', F.proxy, 'http://proxy.corp.example:8080', '代理地址') : '') + '<div class="note">代理是整个如意的设置，搜索和连接器也会跟着走。</div>';
+    case 'cert': return '<label class="chk"><input type="checkbox" data-f="cert"' + (F.cert ? ' checked' : '') + '>信任 Windows 里已装的证书</label><div class="note">整个如意一起变。证书不对时不能跳过。</div>';
+    case 'spare': return F.spare.map(function (v, i) { return '<div class="line">' + input('spare.' + i, v, 'https://', '备用地址', 'style="flex:1"') + '<button class="word" data-do="del" data-arg="spare.' + i + '">去掉</button></div>'; }).join('') + (F.spare.length < 3 ? '<div class="line"><button class="word act" data-do="add" data-arg="spare">＋ 加一个备用地址</button></div>' : '<div class="note">最多三个。</div>');
+  }
+}
+function row(id, wrong) {
+  var s = summary(id), o = !!S.open[id];
+  return '<div class="row' + (wrong === id ? ' wrong' : '') + '" data-row="' + id + '"><button class="rh" data-do="row" data-arg="' + id + '" aria-expanded="' + o + '"><span class="k">' + LABEL[id] + '</span><span class="v' + (s[1] ? ' set' : '') + '">' + h(s[0]) + '</span><span class="c" aria-hidden="true">' + (o ? '收起' : '改') + '</span></button>' +
+    (o ? '<div class="rb">' + rowBody(id) + '</div>' : '') + (id === 'address' ? '<div class="real" id="real" aria-live="polite">' + realLine() + '</div>' : '') + '</div>';
+}
+var ALL = ['address', 'protocol', 'key', 'headers', 'params', 'models', 'net', 'cert', 'spare'];
+function rows(ids, wrong) { return '<div class="rows">' + ids.map(function (i) { return row(i, wrong); }).join('') + '</div>'; }
+
+/* ---- 首次打开 ---- */
+var MARK = '<svg class="mark" viewBox="0 0 256 256" aria-hidden="true"><path fill="currentColor" d="M84.74 157.64C99.1 153.35 113.86 158.83 120.69 172.44C124.25 179.52 124.97 187.63 123.12 195.3C120.91 204.47 115.25 212.29 107.71 217.85C98.14 224.92 86.25 227.87 74.45 227.1C59.08 226.08 44.74 218.95 33.69 208.38C19.09 194.43 10.68 175.2 8.55 155.25C5.87 130.12 13.09 104.98 27.1 84.11C42.28 61.47 64.93 44.42 90.69 35.61C120.67 25.35 153.52 26.64 182.47 39.56C206.54 50.29 227.67 69.1 239.19 93C247.56 110.35 250.48 129.99 245.73 148.8C241.97 163.65 233.51 177.1 221.04 186.12C210.89 193.47 198.41 197.52 185.85 196.55C175.58 195.76 165.77 191.63 158.41 184.37C152.2 178.23 148.11 170.18 147.29 161.45C146.57 153.92 148.36 146.29 152.68 140.04C156.34 134.75 161.62 130.77 167.86 129.07C175.25 127.07 183.17 128.63 189.61 132.66C192.14 134.2 193.52 137.14 192.46 140C191.12 143.6 186.96 144.59 183.74 142.82C177.76 139.66 171.07 140.53 166.82 145.98C161.5 152.8 163.27 162.42 168.81 168.54C172.46 172.57 177.48 175.05 182.83 175.87C189.67 176.92 196.67 175.24 202.49 171.55C209.03 167.41 213.74 161.01 216.16 153.69C219.08 144.86 218.55 135.24 215 126.67C208.53 111.03 192.31 100.04 177.21 93.77C159.4 86.37 138.9 83.77 119.98 88.04C98.14 92.97 80.15 106.38 68.8 125.58C61.48 137.97 55.01 155.74 55.74 170.29C56.17 178.86 59.02 186.98 65 193.27C69.51 198.02 75.58 201.39 82.12 202.2C87.41 202.86 92.77 201.77 97.17 198.7C100.49 196.39 103.07 193.07 104.26 189.19C106.13 183.11 104.15 175.81 98.21 172.8C95.26 171.29 91.75 171.18 88.57 171.91C84.95 172.8 81.09 171.41 79.49 167.91C78.57 165.91 78.66 163.64 79.65 161.69C80.72 159.61 82.53 158.28 84.74 157.64Z"/></svg>';
+var NOTSENT = '样稿不连网。真的如意这时会问它一句，答上来才写「接上了」。';
+function under() {
+  var out = '';
+  if (S.screen === 'fail') return failPart();
+  if (S.unused.length) out += '<div class="unused">这几行我没用上<ul>' + S.unused.map(function (u) { return '<li class="mono">' + h(u) + '</li>'; }).join('') + '</ul></div>';
+  if (S.block) out += '<section aria-label="公司或自定义服务">' + rows(ALL) + '<div class="acts"><button class="btn main" data-do="connect">接上</button><button class="btn" data-do="save">先存着</button><span class="note">' + (S.saved ? '存好了，还没答过话' : '还没答过话') + '</span></div>' +
+    '<p class="note" style="margin-top:14px"><button class="word" data-do="goSettings" style="margin-left:-8px">没有密钥，只有 Claude 订阅？</button></p></section>';
+  else if (S.found) out += '<section class="found" aria-label="认出来的">' + rows(['address', 'key', 'models', 'protocol']) + '</section>';
+  return out;
+}
+function firstScreen() {
+  var quiet = S.screen !== 'fail' && !S.block && !S.found && !S.unused.length;
+  return (quiet ? '<div class="ring"></div><div class="ring r2"></div>' : '') + '<div id="first">' + MARK + '<h1>先接一个 AI 服务，我才能干活</h1><p class="sub">把服务网站或公司给你的那几行整段贴进来，密钥、网址和模型我自己认。</p>' +
+    '<div class="paste"><textarea id="paste" data-f="paste" spellcheck="false" aria-label="把那几行贴在这里" placeholder="贴在这里，大概长这样：&#10;https://…&#10;sk-…">' + h(S.text) + '</textarea><button class="btn main" data-do="connect">接上</button></div>' +
+    '<div class="links"><button class="word act" data-do="block" aria-expanded="' + S.block + '">公司或自定义服务 ' + (S.block ? '▴' : '▾') + '</button><button class="word" data-do="local">用这台电脑上的模型</button></div>' +
+    '<p class="said" id="said" role="status">' + h(S.said) + '</p><div id="under">' + under() + '</div></div>';
+}
+
+/* ---- 试不通 ---- */
+var FAILS = {
+  key: { n: '密钥不对', s: '它不认这个密钥。', wrong: 'key', reply: '401 {"error":"Incorrect API key"}' },
+  head: { n: '头的给法不同', s: '它要的可能不是这种给法。', b: '换一种试试', wrong: 'key', reply: '401 {"error":"missing credential header"}' },
+  addr: { n: '地址不对', s: '这个地址上没有它要的东西。', b: '就用这个地址，别补', wrong: 'address', reply: '404 Not Found' },
+  cert: { n: '证书不认识', s: '这个证书不在 Windows 信任的名单里。请公司的 IT 把根证书装上。', wrong: 'cert', reply: '（没有连上）unable to get local issuer certificate' },
+  proxy: { n: '要走代理', s: '这台电脑设了代理。要走它试试吗？', b: '走代理试试', wrong: 'net', reply: '（没有连上）connect ETIMEDOUT' },
+  model: { n: '模型名不对', s: '它那里没有叫这个名字的模型。', wrong: 'models', reply: '404 {"error":"model not found"}' }
+};
+function companyForm() {
+  var F = blank(), r = parsePaste(EX.company);
+  ['address', 'exact', 'protocol', 'key', 'keyPlace', 'headers', 'params'].forEach(function (k) { F[k] = r[k]; });
+  F.models = r.model; S.text = EX.company; return F;
+}
+function failStart(id) {
+  S.fail = id; S.F = companyForm(); S.open = {}; S.tried = 0; S.itText = false; S.said = ''; S.saved = false;
+  S.F.address = 'https://ai.corp.example/llm/gateway'; S.F.exact = false; S.F.keyPlace = 'bearer';
+  if (id === 'model') S.F.models = 'corp-chat-lagre';
+}
+function itText() {
+  var F = S.F, names = F.headers.map(function (x) { return x.name; }).filter(Boolean);
+  if (F.keyPlace !== 'none') names.unshift(F.keyPlace === 'x-api-key' || F.keyPlace === 'api-key' ? F.keyPlace : F.keyPlace === 'custom' ? F.keyName : 'Authorization');
+  return '如意接公司的 AI 服务没接上：' + FAILS[S.fail].s + '\n地址：' + realUrl(F, true) + '\n方式：' + (F.protocol ? PROTO[F.protocol] : 'Chat Completions（自动试的）') +
+    '\n请求头（只写名字）：' + (names.join('、') || '没有') + '\n连网：' + NET[F.net].replace(/：.*/, '') + '\n对方回的：' + FAILS[S.fail].reply;
+}
+function failPart() {
+  var f = FAILS[S.fail], more = '', btn = f.b ? '<button class="btn main" data-do="fix">' + f.b + '</button>' : '';
+  if (S.fail === 'head') { more = '<p>' + (S.tried === 0 ? '只向同一个地址试。' : S.tried === 1 ? '换成 x-api-key 试过了，还是不认。' : '换成 api-key，它答上来了。记住了这种给法。') + '</p>'; if (S.tried > 1) btn = ''; }
+  if (S.fail === 'addr') { more = '<p>实际请求的是<br><span class="mono">' + h(realUrl(S.F, true)) + '</span></p>'; if (S.F.exact) { btn = ''; more += '<p>改成照原样用了。' + NOTSENT + '</p>'; } }
+  if (S.fail === 'proxy' && S.F.net === 'system') { btn = ''; more = '<p>改成走这台电脑的代理了。' + NOTSENT + '</p>'; }
+  if (S.fail === 'model') more = '<p>它有这几个，按一个就用：</p><div class="line" style="margin-top:6px">' + ['corp-chat-large', 'corp-chat-small', 'corp-vision'].map(function (m) { return '<button class="btn" data-do="pickName" data-arg="' + m + '" aria-pressed="' + (S.F.models === m) + '">' + (S.F.models === m ? '✓ ' : '') + m + '</button>'; }).join('') + '</div>';
+  var solved = S.fail === 'head' && S.tried > 1;
+  return '<div class="fail" role="alert"><h2' + (solved ? ' style="color:var(--c-full)"' : '') + '>' + (solved ? '接上了。' : f.s) + '</h2>' + more + (btn ? '<div class="acts">' + btn + '</div>' : '') + '</div>' +
+    rows(ALL, solved ? '' : f.wrong) + '<div class="acts"><button class="btn" data-do="save">先存着</button><span class="note">' + (S.saved ? '存好了，还没答过话' : '还没答过话') + '</span><span style="flex:1"></span><button class="btn" data-do="copy" aria-expanded="' + S.itText + '">复制给 IT 看</button></div>' +
+    (S.itText ? '<div class="it-text" id="ittext">' + h(itText()) + '</div><p class="note">密钥和标成密码的值没有带上。</p>' : '');
+}
+
+/* ---- 工作台 ---- */
+var MODELS = [['DeepSeek V3', '平常用它'], ['DeepSeek R1', ''], ['通义千问 Plus', ''], ['通义千问 看图', '能看图'], ['Qwen 8B', '在这台电脑上，不花钱']];
+function mi(name, right) { var on = S.model === name && (S.screen !== 'kimi' || S.picked); return '<button class="mi" role="menuitemradio" aria-checked="' + !!on + '" data-do="model" data-arg="' + h(name) + '"><span class="tick">' + (on ? '✓' : '') + '</span>' + h(name) + '<span class="r">' + (right || '') + '</span></button>'; }
+function menu() {
+  var inUse = S.used || S.claude;
+  return '<div id="menu" role="menu" aria-label="用哪个模型">' +
+    (S.model === 'Claude Code' ? '' : '<h4>想多久</h4><div class="seg">' + ['快', '一般', '仔细'].map(function (x) { return '<button data-do="think" data-arg="' + x + '" aria-pressed="' + (S.think === x) + '">' + x + '</button>'; }).join('') + '</div><p class="say">越仔细越慢，用量也越多。所有用 ' + (/通义|Qwen/.test(S.model) ? S.model.split(' ')[0] : 'DeepSeek') + ' 的对话会一起改。</p>') +
+    '<h4>用哪个模型<span>只改这个对话</span></h4>' + MODELS.map(function (m) { return mi(m[0], m[1]); }).join('') +
+    '<button class="mi" role="menuitem" data-do="more"><span class="tick"></span>更多模型和服务</button>' +
+    (inUse ? '<h4>这台电脑上的程序</h4>' + mi('Claude Code', '用它自己的登录') : '') +
+    (S.screen === 'kimi' ? '' : '<hr><div class="mi" style="font-size:12px;color:var(--c-ink-2)">这个对话还很宽裕<button class="word" style="margin-left:auto;font-size:12px" data-do="tidy">整理一下</button></div>') + '</div>';
+}
+function workScreen() {
+  var kimi = S.screen === 'kimi', title = kimi ? '客户回访记录整理' : '三张销售表合成周报';
+  var left = '<nav id="left" aria-label="对话列表（示意）"><p style="color:var(--c-full)"><b>工作台</b></p><p>＋ 新任务</p><p class="g">三季度销售周报</p><p' + (kimi ? '' : ' class="on"') + '>三张销售表合成周报</p><p>客户名单去重</p><p>给王总的邮件</p><p class="g">客户回访</p><p' + (kimi ? ' class="on"' : '') + '>客户回访记录整理</p></nav>';
+  var msgs = kimi ?
+    '<div class="me">把这个月的回访记录整理一下，挑出要跟进的客户</div><div class="who"><span class="k-badge" aria-hidden="true">K</span>Kimi Code</div><p class="note">做了 4 步：看了 3 个文件，跑了 1 条命令</p><p class="lead">整理好了，要跟进的有 5 家。</p><ul class="plan" aria-label="当时的计划"><li>✓ 读回访记录</li><li>✓ 按客户归在一起</li><li>✓ 写出跟进名单</li></ul><p>名单在「跟进名单.xlsx」里。有两家上个月就说要报价，建议本周先打。</p>' +
+      (S.picked ? '<p class="note" style="margin-top:20px">从这里起用 ' + h(S.picked) + '。</p>' : '') :
+    '<div class="me">把三个月的销售表合成一张，看看哪个区掉得最多</div><p class="lead">三张表合好了，一共 120 行。</p><p>掉得最多的是合肥和南京。南京主要少在两家老客户没有续单，合肥是新客户从 14 家降到 5 家。</p>';
+  var above = !kimi ? '' : S.picked ?
+    '<div class="above" role="status"><span class="t">以前说过的话会带过去。它看过的文件和跑过的命令，新模型不知道，需要时会再看一遍。</span></div>' :
+    '<div class="above" role="status"><span class="dot" aria-hidden="true"></span><span class="t">这条对话以前用 Kimi Code，如意不再支持它了。选一个模型就能接着聊。</span><button class="word act" data-do="menu">选模型</button></div>';
+  var label = kimi && !S.picked ? '还没选模型' : (S.model === 'Claude Code' ? 'Claude Code' : S.model + ' · ' + S.think);
+  return '<div id="work">' + left + '<div id="talk"><div class="head">' + title + '</div><div class="msgs">' + msgs + '</div>' + above +
+    '<div class="box"><textarea aria-label="接着说" placeholder="接着说" data-f="say">' + h(S.say || '') + '</textarea><button class="send" data-do="send" aria-label="发出">↑</button></div>' +
+    '<div class="anchor">' + (S.menu ? menu() : '') + '<div class="words"><button class="word" id="modelword" data-do="menu" aria-haspopup="menu" aria-expanded="' + S.menu + '">' + h(label) + ' ▾</button>' +
+    (S.model === 'Claude Code' ? '' : '<span class="note" style="font-size:12px">危险的才问</span>') + '<span class="note" id="wsaid" role="status" style="font-size:12px">' + h(S.said) + '</span></div></div></div></div>';
+}
+
+/* ---- 设置 ---- */
+function settingsScreen() {
+  var after = '';
+  if (S.claude) after = '<div class="after">' + (S.installed ?
+    '<p role="status">找到了，版本 2.1.0（样稿里的数）。模型菜单最下面多了一组「这台电脑上的程序」。</p><div class="f"><span>程序路径</span><input class="in-t" aria-label="程序路径" data-f="cpath" value="C:\\Tools\\claude\\claude.exe"></div><div class="f"><span>服务地址</span><input class="in-t" aria-label="服务地址" data-f="caddr" placeholder="空着就用订阅登录"></div><div class="f"><span>启动参数</span><input class="in-t" aria-label="启动参数" data-f="cargs" placeholder="一般不用填"></div>' :
+    '<p role="status">这台电脑上没找到 Claude Code。</p><p>要先装它：装好 Node.js 后，在「终端」里运行</p><p class="mono">npm install -g @anthropic-ai/claude-code</p><p>装完回到这里，再找一次。</p><p><button class="btn" data-do="refind" style="margin-top:8px">再找一次</button></p>') +
+    '<p class="note" style="margin-top:14px">开着隐私保护时它不能用。它干活时独占文件夹，没有动作确认卡，改过的文件不一定能撤销。</p></div>';
+  return '<div id="settings"><h1>设置 · 全部选项</h1><input class="in-t search" type="search" data-f="search" aria-label="搜索设置" placeholder="搜索设置" value="' + h(S.search || '') + '">' +
+    '<div class="opt" data-opt="隐私保护 脱敏"><span class="t">隐私保护<small>发出去之前遮住敏感内容</small></span><button class="word">改</button></div>' +
+    '<div class="opt" data-opt="claude code 使用这台电脑上的 订阅"><span class="t" id="swl">使用这台电脑上的 Claude Code<small>有 Claude 订阅、没有密钥时用它</small></span><span class="note">' + (S.claude ? '开' : '关') + '</span><button class="switch" role="switch" aria-checked="' + S.claude + '" aria-labelledby="swl" data-do="claude"></button></div>' +
+    '<div data-opt="claude code 使用这台电脑上的 订阅">' + after + '</div>' +
+    '<div class="opt" data-opt="数据 备份"><span class="t">数据和备份<small>对话存在哪儿，怎么带走</small></span><button class="word">改</button></div></div>';
+}
+
+/* ---- 画面与开关条 ---- */
+var SCREENS = [['first', '1 第一次打开'], ['company', '2 公司服务'], ['fail', '3 试不通'], ['menu', '4 模型菜单'], ['kimi', '5 旧 Kimi 对话'], ['settings', '6 开关']];
+function bar() {
+  var b = function (doit, arg, text, on) { return '<button data-do="' + doit + '" data-arg="' + arg + '"' + (on === undefined ? '' : ' aria-pressed="' + on + '"') + '>' + text + '</button>'; };
+  var out = '<span class="why" title="这一条只为看样稿">样稿开关（不是设计）</span>' + SCREENS.map(function (s) { return b('screen', s[0], s[1], S.screen === s[0]); }).join('') + '<span class="sep"></span>';
+  if (S.screen === 'first' || S.screen === 'company') out += '<span>填例子</span>' + b('ex', 'simple', '几行') + b('ex', 'company', '公司 curl') + b('ex', 'json', 'JSON');
+  if (S.screen === 'fail') out += '<select data-f="failcase" aria-label="哪种试不通">' + Object.keys(FAILS).map(function (k) { return '<option value="' + k + '"' + (k === S.fail ? ' selected' : '') + '>' + FAILS[k].n + '</option>'; }).join('') + '</select>';
+  if (S.screen === 'menu') out += b('used', '0', '没用过 Claude Code', !(S.used || S.claude)) + b('used', '1', '在用', S.used || S.claude);
+  if (S.screen === 'settings') out += b('inst', '1', '电脑上装了', S.installed) + b('inst', '0', '没装', !S.installed);
+  return out + '<button class="end" data-do="theme">深浅</button>';
+}
+function render() {
+  var a = document.activeElement, key = null;
+  if (a && a !== document.body) key = a.id ? '#' + a.id : a.dataset.f ? '[data-f="' + a.dataset.f + '"]' : a.dataset.do ? (a.closest('#bar') ? '#bar ' : '#root ') + '[data-do="' + a.dataset.do + '"]' + (a.dataset.arg !== undefined ? '[data-arg="' + a.dataset.arg + '"]' : '') : null;
+  var y = window.scrollY;
+  $('#bar').innerHTML = bar();
+  $('#root').innerHTML = S.screen === 'menu' || S.screen === 'kimi' ? workScreen() : S.screen === 'settings' ? settingsScreen() : firstScreen();
+  window.scrollTo(0, y);
+  if (key) { var el = $(key); if (el) el.focus({ preventScroll: true }); }
+  if (S.screen === 'settings') filter();
+}
+function go(screen) {
+  S.screen = screen; S.said = ''; S.saved = false; S.menu = false; S.open = {}; S.unused = []; S.text = ''; S.found = false; S.block = false; S.F = blank(); S.picked = ''; S.say = ''; S.itText = false;
+  S.model = 'DeepSeek V3';
+  if (screen === 'first') S.open = {};
+  if (screen === 'company') { fill(EX.company); S.open = { headers: true }; }
+  if (screen === 'fail') failStart(S.fail);
+  if (screen === 'menu') S.menu = true;
+  render(); window.scrollTo(0, 0);
+}
+function fill(text) {
+  S.text = text; S.said = ''; S.saved = false;
+  var r = parsePaste(text), F = blank(), was = S.block;
+  ['address', 'exact', 'protocol', 'key', 'keyPlace', 'keyName', 'headers', 'params'].forEach(function (k) { F[k] = r[k]; });
+  F.models = r.model; S.F = F; S.unused = r.unused;
+  S.found = !!(r.address || r.key || r.model || r.headers.length);
+  S.block = needsBlock(r) || (was && !S.found);
+  S.open = {};
+  if (needsBlock(r)) S.said = '有几样普通办法装不下，下面填好了。';
+}
+function refresh() { // 只换贴框下面的部分，光标不动
+  var u = $('#under'); if (!u) return;
+  u.innerHTML = under(); $('#said').textContent = S.said;
+  var b = $('[data-do="block"]'); b.setAttribute('aria-expanded', S.block); b.textContent = '公司或自定义服务 ' + (S.block ? '▴' : '▾');
+  if (S.block || S.found || S.unused.length) Array.prototype.forEach.call(document.querySelectorAll('.ring'), function (x) { x.remove(); });
+}
+function filter() { var q = (S.search || '').trim().toLowerCase(); Array.prototype.forEach.call(document.querySelectorAll('[data-opt]'), function (x) { x.hidden = !!q && x.dataset.opt.indexOf(q) < 0; }); }
+
+document.addEventListener('click', function (e) {
+  var t = e.target.closest('[data-do]');
+  if (!t) { if (S.menu && !e.target.closest('#menu')) { S.menu = false; render(); } return; }
+  var d = t.dataset.do, arg = t.dataset.arg, p;
+  if (d === 'screen') return go(arg);
+  if (d === 'theme') { var r = document.documentElement; r.dataset.theme = r.dataset.theme === 'dark' ? 'light' : 'dark'; return; }
+  if (d === 'ex') { if (S.screen !== 'first') S.screen = 'first'; fill(EX[arg]); }
+  else if (d === 'row') S.open[arg] = !S.open[arg];
+  else if (d === 'block') { S.block = !S.block; if (S.block && !S.F.address) S.open = { address: true, key: true }; }
+  else if (d === 'add') { if (arg === 'spare') { if (S.F.spare.length < 3) S.F.spare.push(''); } else S.F[arg].push({ name: '', value: '', secret: false }); }
+  else if (d === 'del') { p = arg.split('.'); S.F[p[0]].splice(+p[1], 1); }
+  else if (d === 'connect') {
+    var bad = S.F.headers.some(headerProblem);
+    if (bad) { S.said = '有一行请求头写错了，先改好。'; S.open.headers = true; }
+    else S.said = S.found || S.block && S.F.address ? NOTSENT : '框里还没认出能用的东西。把服务给的那几行贴进来，或者点「公司或自定义服务」。';
+  }
+  else if (d === 'save') { if (S.F.headers.some(headerProblem)) { S.said = '有一行请求头写错了，改好才能存。'; S.open.headers = true; } else S.saved = true; }
+  else if (d === 'local') S.said = '样稿里这台电脑上有 Qwen 8B：不花钱，慢一些。' + NOTSENT;
+  else if (d === 'goSettings') { S.screen = 'settings'; S.search = 'Claude Code'; render(); window.scrollTo(0, 0); return; }
+  else if (d === 'fix') {
+    if (S.fail === 'head') { S.tried++; S.F.keyPlace = S.tried === 1 ? 'x-api-key' : 'api-key'; }
+    if (S.fail === 'addr') S.F.exact = true;
+    if (S.fail === 'proxy') S.F.net = 'system';
+  }
+  else if (d === 'pickName') S.F.models = arg;
+  else if (d === 'copy') { S.itText = !S.itText; if (S.itText && navigator.clipboard) navigator.clipboard.writeText(itText()).catch(function () {}); }
+  else if (d === 'menu') { S.menu = !S.menu; S.said = ''; render(); if (S.menu) { var f = $('#menu button'); if (f) f.focus(); } return; }
+  else if (d === 'think') S.think = arg;
+  else if (d === 'model') { S.model = arg; if (S.screen === 'kimi') S.picked = arg; S.menu = false; render(); $('#modelword').focus(); return; }
+  else if (d === 'more') S.said = '样稿里没有画这一页';
+  else if (d === 'tidy') S.said = '整理好了';
+  else if (d === 'send') S.said = S.screen === 'kimi' && !S.picked ? '先选一个模型，话留在框里' : '样稿不发消息';
+  else if (d === 'used') { S.used = arg === '1'; if (!S.used) { S.claude = false; if (S.model === 'Claude Code') S.model = 'DeepSeek V3'; } S.menu = true; }
+  else if (d === 'claude') { S.claude = !S.claude; if (!S.claude) S.used = false; }
+  else if (d === 'inst') S.installed = arg === '1';
+  else if (d === 'refind') return;
+  render();
+});
+function setField(f, value) {
+  var p = f.split('.');
+  if (p.length === 1) S.F[f] = value; else if (p.length === 2) S.F[p[0]][+p[1]] = value; else S.F[p[0]][+p[1]][p[2]] = value;
+}
+document.addEventListener('input', function (e) {
+  var t = e.target, f = t.dataset.f; if (!f) return;
+  if (f === 'paste') { fill(t.value); return refresh(); }
+  if (f === 'search') { S.search = t.value; return filter(); }
+  if (f === 'say') { S.say = t.value; return; }
+  if (f === 'failcase' || /^c(path|addr|args)$/.test(f) || t.type === 'checkbox' || t.tagName === 'SELECT') return;
+  setField(f, t.value); S.saved = false;
+  // 打字时不重画，只更新「实际会请求」、这一行的摘要和请求头的红字
+  var real = $('#real'); if (real) real.innerHTML = realLine();
+  var rw = t.closest('[data-row]');
+  if (rw) { var s = summary(rw.dataset.row), v = rw.querySelector('.rh .v'); v.textContent = s[0]; v.classList.toggle('set', s[1]); }
+  var m = /^headers\.(\d+)\./.exec(f);
+  if (m) { var x = S.F.headers[+m[1]], bad = headerProblem(x), el = $('[data-bad="' + m[1] + '"]'); el.textContent = bad; el.hidden = !bad; ['name', 'value'].forEach(function (k) { $('[data-f="headers.' + m[1] + '.' + k + '"]').setAttribute('aria-invalid', !!bad); }); }
+});
+document.addEventListener('change', function (e) {
+  var t = e.target, f = t.dataset.f; if (!f) return;
+  if (f === 'failcase') { failStart(t.value); render(); window.scrollTo(0, 0); return; }
+  if (t.type !== 'checkbox' && t.tagName !== 'SELECT') return;
+  setField(f, t.type === 'checkbox' ? t.checked : t.value); S.saved = false; render();
+});
+document.addEventListener('keydown', function (e) {
+  if (!S.menu) return;
+  if (e.key === 'Escape') { S.menu = false; render(); $('#modelword').focus(); }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    var list = Array.prototype.slice.call(document.querySelectorAll('#menu button')), i = list.indexOf(document.activeElement);
+    if (i < 0) return; e.preventDefault(); list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length].focus();
+  }
+});
+render();
+</script>
+</body>
+</html>
