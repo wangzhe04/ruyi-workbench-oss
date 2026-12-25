@@ -5,7 +5,7 @@ import { getLocale } from './i18n.js';
 import { appendRunFaults, appendResourceReadHealth, validProjectedRunHealth, validExecutionSnapshot, validExecutionObservation } from './run-health.js';
 // 失败常常是 409 的结构化信封，直接 String() 会把整个 JSON 打进抽屉那行小字，所以要 apiErrorInfo。
 import { apiErrorInfo } from './net.js';
-import { questionText } from './direct-question.js';
+import { namedQuestion } from './direct-question.js';
 import { acceptanceItems, acceptanceRecorded, activeAcceptanceIndex, taskProgress, elapsedLabel, stewardAskText, stewardWaitText, threadAwaitingReview, threadIsBlank, threadShownTitle } from './thread-facts.js';
 import { describeTurnActivity } from './turn-activity.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
@@ -200,7 +200,7 @@ export const STEWARD_ASK_PENDING_KINDS = Object.freeze(['question', 'permission'
 export function asksYouFrom({ pending = null, rowAsksYou = null, lastAssistantText = '', live = false, translate = null } = {}) {
   if (pending && String(pending.type) === 'question') {
     const questions = (Array.isArray(pending.questions) ? pending.questions : [])
-      .map(q => questionText(q).trim()).filter(Boolean);
+      .map(q => namedQuestion(q).trim()).filter(Boolean);
     return {
       kind: 'question',
       questionId: String(pending.id || ''),

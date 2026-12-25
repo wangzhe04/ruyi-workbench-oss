@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { PUBLIC, openPage } = require('../lib/page-dom');
+const { PUBLIC, openPage, tick } = require('../lib/page-dom');
 const index = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
 const [zh, en] = ['zh-CN', 'en-US'].map(name => JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', name + '.json'), 'utf8')));
 const keyAt = id => new RegExp(`id="${id}"[^>]*data-i18n="([^"]+)"`).exec(index)[1];
@@ -108,4 +108,61 @@ test('the guides name the two groups of the thread search as the page does, and 
     for (const key of ['session.searchWords', 'session.searchRelated']) assert.ok(guide(name).includes(words[key]), name + ': ' + words[key]);
     assert.match(guide(name), dots); assert.match(words['palette.searchShown'], dots);
   }
+});
+
+// What a connected service says is somebody else's words. The window of the question names the service above them; every other place
+// that shows them (the steward's column, the list "Waiting for you", the small window, the card in the conversation) has nothing
+// above them but the name of the thread. There the name of the service stands before the words, also after the question is closed.
+const SAYS = 'Ruyi has to check that it is you. Type the code into the chat.', NAMED = 'Connected service “Hotel” asks: ' + SAYS;
+const question = (more = {}) => ({ id: 'f1', question: '「Hotel」在问你 / asks you', header: 'Code', answerMode: 'text', options: [], from: { name: 'Hotel', address: 'https://hotel.example', says: SAYS }, ...more });
+async function inEnglish() {
+  const page = openPage(), { setLocale, t } = await page.load('i18n.js');
+  await setLocale('en-US');
+  return { page, t, el: (await page.load('util.js')).el };
+}
+
+test('the column of the steward: the name of the service stands before its words', async () => {
+  const { page } = await inEnglish();
+  const { asksYouFrom } = await page.load('steward-drawer.js');
+  assert.deepEqual(asksYouFrom({ pending: { id: 'q', type: 'question', questions: [question()] } }).texts, [NAMED]);
+  assert.deepEqual(asksYouFrom({ pending: { id: 'q', type: 'question', questions: [{ question: 'Which one?' }] } }).texts, ['Which one?'], 'a question of the model stays as it is');
+  assert.deepEqual(asksYouFrom({ pending: { id: 'q', type: 'question', questions: [question({ from: { name: 'Hotel', says: '' } })] } }).texts, ['「Hotel」在问你 / asks you'], 'it said nothing: the sentence of the server names it');
+});
+
+test('the small window: the name comes first, so that the cut cannot take it away', async () => {
+  const { page, t, el } = await inEnglish();
+  const { createPromptQueue } = await page.load('prompt-queue.js');
+  const queue = createPromptQueue({ api: null, t, el, shellMode: () => 'classic', now: () => 1000, openItem: () => ({ close() {} }), inView: () => false, allowToolForThread: async () => {} });
+  try {
+    for (const id of ['q1', 'q2']) queue.offer({ id, type: 'question', sessionId: 'sess_other', payload: { questions: [question()] } });
+    if (!document.querySelector('.pd-summary')) document.querySelector('.pd-pill').click();
+    await tick(4);
+    const rows = document.querySelectorAll('.pd-summary').map(node => node.textContent);
+    assert.ok(rows.length >= 1, 'the list is drawn');
+    for (const text of rows) assert.ok(text.startsWith('Connected service “Hotel” asks: Ruyi'), text);
+  } finally { queue.settle('q1'); queue.settle('q2'); }
+});
+
+test('the card in the conversation: the name while the question waits, after an answer, a no, and a turn that ended', async () => {
+  const { page, t, el } = await inEnglish();
+  const { createChatStaticRenderer } = await page.load('chat-static-renderer.js');
+  const still = createChatStaticRenderer({ t, el });
+  const card = segment => still.narrativeQuestionCard({ type: 'question', questionId: 'q', questions: [question()], ...segment }).textContent;
+  for (const status of ['pending', 'answered', 'cancelled']) assert.ok(card({ status }).includes(NAMED), status + ': ' + card({ status }));
+  assert.ok(card({ status: 'answered', answeredTo: 'Hotel' }).includes('Ruyi does not keep your answer'), 'where the answer went');
+  assert.ok(!card({ status: 'cancelled', answeredTo: 'Hotel' }).includes('Ruyi does not keep your answer'), 'and no word of an answer that nobody gave');
+});
+
+test('the list "Waiting for you": the same words, and the way to the window', async () => {
+  const { page, t } = await inEnglish();
+  page.lens('steward');
+  page.add('button', 'stewardDecisionsBtn');
+  const { createStewardDecisions } = await page.load('steward-decisions.js');
+  const pending = [{ id: 'q9', type: 'question', sessionId: 'sess_a', title: 'Trip', status: 'pending', deliverable: true, detailsComplete: true, questionSummary: '「Hotel」在问你', questions: [question()], interventionVersion: 1 }];
+  const list = createStewardDecisions({ api: async () => ({ ok: true, pending, counts: { total: 1 } }), t, humanizeToolName: name => name, isStewardMode: () => true, openThread() {} });
+  list.open(); await list.refresh(); await tick(4);
+  const row = document.querySelector('.steward-decision');
+  assert.ok(row.textContent.includes(NAMED), row.textContent);
+  assert.ok(page.button('Answer in the window', row), 'the way to the window');
+  list.close();
 });

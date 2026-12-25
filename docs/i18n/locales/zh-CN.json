@@ -66,6 +66,7 @@
   "ask.direct.sendAnyway": "照原样发送",
   "ask.direct.comma": "、",
   "ask.direct.given": "这一问来自「{{name}}」，如意不保存你的回答",
+  "ask.direct.named": "连接的服务「{{name}}」问：{{words}}",
   "error.api.valueProtected": "回答里有受保护的内容，还没有发出去。请在窗口里确认。",
   "ask.other": "其他，我想自己填写",
   "ask.otherDescription": "选中后输入未列出的答案",

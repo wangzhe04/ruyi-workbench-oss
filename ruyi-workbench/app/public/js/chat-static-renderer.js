@@ -11,7 +11,7 @@ import { withReadAloud } from './read-aloud.js';
 // A failed tool_call card names the tool that was meant (pure leaf function, no deps).
 import { toolCardName } from './chat-render-primitives.js';
 import { splitTurnFailure, turnErrorView } from './turn-error.js';
-import { givenTo, questionText } from './direct-question.js';
+import { givenTo, namedQuestion } from './direct-question.js';
 
 export function createChatStaticRenderer(deps = {}) {
   const {
@@ -148,11 +148,11 @@ export function createChatStaticRenderer(deps = {}) {
     const card = el('div', 'msg-note narrative-question narrative-state-card');
     card.dataset.segmentKey = String(segment.questionId || segment.id || '');
     const questions = Array.isArray(segment.questions) ? segment.questions : [];
-    const labels = questions.map(q => q && (questionText(q) || q.prompt || q.label)).filter(Boolean);
+    const labels = questions.map(q => q && (namedQuestion(q) || q.prompt || q.label)).filter(Boolean);
     const title = el('div', 'narrative-state-head');
     title.append(el('span', '', labels.length ? t('chat.questionSegmentLabeled', { label: t('chat.questionSegment'), questions: labels.join(' / ') }) : t('chat.questionSegment')), narrativeStatePill(segment.status));
     card.append(title);
-    if (segment.answerSummary || segment.answeredTo) card.append(el('div', 'narrative-state-note', segment.answerSummary || givenTo(segment.answeredTo)));
+    const note = segment.answerSummary || givenTo(segment); if (note) card.append(el('div', 'narrative-state-note', note));
     return card;
   }
   function narrativeStateLabel(status) {

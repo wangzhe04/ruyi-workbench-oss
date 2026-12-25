@@ -2,7 +2,7 @@
 import { permissionPlainSummary, permissionPreviewText, permissionHeadline, permissionFolder, isCommandTool, permissionTierMeta, permissionReasons, clipText } from './permission-summary.js';
 import { el } from './util.js';
 import { buildModal } from './modal.js';
-import { askedBy, questionText } from './direct-question.js';
+import { askedBy, namedQuestion } from './direct-question.js';
 import { apiErrorInfo } from './net.js';
 import { apiErrorSentence } from './api-error-i18n.js';
 import { EVENT_STREAM_ROW_EVENTS } from './event-stream.js';
@@ -125,7 +125,7 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
   function questionForm(r, body) {
     const readers = [];
     // 连接器自己要问的:只有写明交给谁的那扇窗口能答。
-    if (askedBy(r.iv.questions)) { body.append(el('p', '', r.iv.questions.map(questionText).join('\n')), button('stewardShell.drawer.reply.inWindow', () => document.dispatchEvent(new CustomEvent('ruyi:open-prompt', { detail: { id: r.iv.id } })))); return; }
+    if (askedBy(r.iv.questions)) { body.append(el('p', '', r.iv.questions.map(namedQuestion).join('\n')), button('stewardShell.drawer.reply.inWindow', () => document.dispatchEvent(new CustomEvent('ruyi:open-prompt', { detail: { id: r.iv.id } })))); return; }
     for (const q of r.iv.questions || []) {
       const field = el('fieldset', 'steward-decision-question'); field.append(el('legend', '', q.question || q.header));
       const selections = [], mode = q.answerMode || (q.multiSelect ? 'multiple' : 'single');

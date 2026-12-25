@@ -14,6 +14,9 @@ export const askedBy = questions => (Array.isArray(questions) ? questions : []).
 // What a card or the window shows as the question. For a service the server keeps its words apart (from.says): the text of the
 // question itself is what the steward and the bots read, and says only who asks.
 export const questionText = question => String(question?.from?.says || question?.question || question?.header || question?.title || '');
+// The same outside the window. Nothing there says who is speaking, so the name of the service stands before its words. It comes
+// first, because a place that cuts a long text cuts its end.
+export const namedQuestion = question => question?.from?.says ? t('ask.direct.named', { name: question.from.name, words: question.from.says }) : questionText(question);
 
 // The page that a service wants to open, in full: nothing is opened before the click (server 04m visit).
 export function pageAddress(from) {
@@ -59,5 +62,5 @@ export function protectedNotice(body, error, send) {
   return true;
 }
 
-// The note under an answered question of a service.
-export const givenTo = name => name ? t('ask.direct.given', { name }) : '';
+// The note under an answered question of a service. A question that nobody answered has none: it would speak of "your answer".
+export const givenTo = ({ status, answeredTo } = {}) => answeredTo && status === 'answered' ? t('ask.direct.given', { name: answeredTo }) : '';

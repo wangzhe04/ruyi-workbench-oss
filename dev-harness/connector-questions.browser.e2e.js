@@ -73,7 +73,7 @@ const { ok } = runner;
     await column(b); await type(at.column, '订房四'); await send(at.column); await eventually(async () => (await read(b.id))?.relay?.channel === 'answer');
     const button = `[...document.querySelectorAll('#stewardDrawer button')].find(x => x.offsetParent && x.innerText.trim() === ${q(zh['stewardShell.drawer.reply.inWindow'])})`;
     ok(await until(`${button} ? 1 : null`), 'C1 卡上是「在窗口里回答」');
-    ok(await ev(`!document.getElementById('stewardDrawerAskInput').offsetParent && document.getElementById('stewardDrawerAsk').innerText.includes('Who is coming?')`), 'C2 卡上写着问什么,没有答题框');
+    ok(await ev(`!document.getElementById('stewardDrawerAskInput').offsetParent && document.getElementById('stewardDrawerAsk').innerText.includes(${q(named('ask.direct.named', { name: '订房服务', words: 'Who is coming?' }))})`), 'C2 卡上写着是哪个服务、问什么,没有答题框');
     if (!(await modal())) await ev(`${button}.click(), true`);
     m = await open(); ok(m && m.text.includes(server.url), 'C3 开的是同一扇写明交给谁的窗口');
     await fill('右栏的人'); await press('.ask-submit'); await until(`document.querySelector('.ask-direct-protected button') ? 1 : null`); await press('.ask-direct-protected button');
