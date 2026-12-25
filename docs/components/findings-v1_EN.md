@@ -19,9 +19,11 @@ With it any component can hand "what was measured, where, and what to do" to one
 | `code` | yes | Name of the conclusion: starts with a lower-case letter, `a-z 0-9 _ . -`, at most 48. The page looks up the component's [phrase](page-v1_EN.md) by it |
 | `status` | yes | `passed`, `failed`, `inconclusive` (could not be decided), `measured` (only a number) |
 | `text` | yes | One sentence, one line of plain text, at most 300 letters. Shown where there is no phrase |
+| `level` | no | Only with `measured`: `warning` (it shows, but breaks no limit) or `note` (said in passing). Without it, an ordinary number |
 | `group` | no | Name of a group, written like `code` |
 | `of` | no | Number of the file in `artifacts` of this answer, from 0. Without it the whole job is meant |
-| `frames` | no | `[first, last]`, integers, first ≤ last, in the component's own clock (milliseconds if `clock` says so). Needs `of` |
+| `source` | no | Instead of `of` when a file that was handed in is meant: its number in `sources` of this answer, from 0. Never both |
+| `frames` | no | `[first, last]`, integers, first ≤ last, in the component's own clock (milliseconds if `clock` says so). Needs `of` or `source` |
 | `at` | no | The moment inside `frames` that is most worth seeing |
 | `value`, `limit` | no | Finite numbers |
 | `before` | no | The same number before a change |
@@ -37,6 +39,13 @@ A score has no field of its own: write a conclusion with `code: "score"` and `st
 - Beyond that the workbench keeps `failed`, then `inconclusive`, `measured`, `passed`, and the page says that some are left out.
 - A receipt is still 128 KB. When it does not fit, **conclusions are shortened before files**.
 - A faulty entry (a required field missing, a wrong type) drops only that entry; unknown fields are ignored. A `findings` that is not a list is ignored as a whole.
+
+- When the component has not written everything, **the last entry is `code: "not_everything"`, `status: "inconclusive"`**. It takes no part in the choice above and stays whenever a list is shortened.
+- Numbers for programs stand beside it in `rlink.findingsInfo`: `{ "schema": name of the component's own format, "rules": version of the rules, "more": entries not written, "missing": names of the parts that are not complete or could not be read (a list), "complete": true or false }`. Optional; the workbench does not show it.
+
+## Only when asked
+
+The workbench writes `_meta["ruyi.hyperlink/host"] = { "findings": [1] }` (the versions it can read) into the call that asks for the status; only then does the component add the list. Without it the answer must stay the same **byte for byte**, so that command line programs that start the component themselves and older workbenches notice nothing.
 
 ## What it is not
 

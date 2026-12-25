@@ -33,7 +33,7 @@ They are in the registration and not in the tool list because the first turn nee
 
 Matching:
 
-- A word has 2 to 32 letters. It is literal text, **no regular expressions or wildcards**. Case does not count.
+- A word has 2 to 32 letters; only in `pairs` one letter is enough, because it counts only together with another word. It is literal text, **no regular expressions or wildcards**. Case does not count.
 - Where a word starts or ends with a Latin letter or a digit, no other Latin letter or digit may touch that end (`tts` does not match `patts`). Chinese matches as a substring. Spaces and hyphens count as written, so list each spelling.
 - Only tools of this component can be named (by their own names). A name that is not in the tool list is skipped. Words of a component that is off or withheld do nothing.
 
