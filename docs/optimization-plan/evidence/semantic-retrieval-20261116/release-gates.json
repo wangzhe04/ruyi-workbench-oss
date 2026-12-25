@@ -132,6 +132,10 @@
           "sha256": "9f4e784a709557eff631e3971551ecb98a5252b37f0e4bc7bffa9504e08ad613"
         },
         {
+          "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-ten-field-20261202/acceptance.json",
+          "sha256": "ca15d848cbd584a2fce829f455b30bb625c4f6db30e1a737c0b81e90e3c7fe66"
+        },
+        {
           "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc12-windows-20261220/known-limitations.json",
           "sha256": "1d170b3850dfe3a51955bfdbe54470aa3fc3f58ec29768b8af649671f797d16f"
         },
