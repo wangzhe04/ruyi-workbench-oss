@@ -235,9 +235,10 @@ the table below.
 | The record of the last move cannot be opened | The same |
 | The data folder has just been moved; nothing was started | Open Ruyi again |
 | The record of the last move is damaged and the data folder is not in its place | Give the latest `…-old-…` folder without `components` its former name, then open Ruyi |
+| The drive with the data folder is not connected (the place is set in `RUYI_HOME`, or the last move is not finished) | Connect that drive, then open Ruyi |
 
-If the registered disk is not connected, Ruyi starts with the default place and says so at the top. Close Ruyi, connect the disk
-and open it again.
+If `RUYI_HOME` is not set, no move is unfinished and only the registered disk is not connected, Ruyi starts with the
+default place and says so at the top. Close Ruyi, connect the disk and open it again.
 
 **Data that 3.1 encrypted**
 
