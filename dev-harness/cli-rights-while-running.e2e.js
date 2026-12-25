@@ -3,7 +3,8 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 // E2E(全离线,进程内 + 假 Claude Code / 假 Kimi Code 进程):回合跑着时改权限档、关开关,正在跑的 CLI 进程也要跟上(05a)。
 //  它们的档位与关掉的工具是启动参数,修前一直管到回合结束,自动续跑的后面几回合也还是旧的。
 //  C1 Claude:改严 → set_permission_mode;关命令 → apply_flag_settings 拒 Bash;C2 它不认时说清楚;C3 自动续跑的下一个进程按新的参数起;
-//  C4 起时不带问话工具的,改严后说清「这一回合会拒」;C5 它来问的那一步按此刻的档与开关答;C6 工作流里的 Claude 助手;K1 Kimi:换模式,写文件当场按新档。
+//  C4 起时不带问话工具的,改严后说清「这一回合会拒」;C5 它来问的那一步按此刻的档与开关答;C6 工作流里的 Claude 助手;
+//  C8 中途改成「改文件不问」,写到工作文件夹外面照样问;K1 Kimi:换模式,写文件当场按新档。
 const fs = require('fs'), path = require('path');
 const { createRunner } = require('./lib/harness');
 const { startEngines } = require('./lib/turn-end-fixture');
@@ -74,6 +75,15 @@ require('readline').createInterface({ input: process.stdin }).on('line', async l
       await mode(id)('default'); ok((await ask(id, 'Write', file)).asked === 1, 'C5c 改回来又问');
       await settings({ allowCommandTools: false });
       const off = await ask(id, 'Bash', { command: 'dir' }, 'allow'); ok(off.behavior === 'deny' && !off.asked, 'C5d 关掉命令之后它来问:拒,不拿去问人 ' + JSON.stringify(off));
+    } });
+    // ── C8 ──
+    const outside = { file_path: path.join(engines.root, 'sister', 'x.txt'), content: 'x' }; fs.mkdirSync(path.dirname(outside.file_path), { recursive: true });
+    await engines.run('claude', { session: await thread('claude', 'default'), script: { file: false }, atGate: async id => {
+      await mode(id)('acceptEdits');
+      const inside = await ask(id, 'Write', file), out = await ask(id, 'Write', outside);
+      ok(inside.behavior === 'allow' && !inside.asked, 'C8 前提:中途改成「改文件不问」,工作文件夹里面的不再问 ' + JSON.stringify(inside));
+      ok(out.behavior === 'deny' && out.asked === 1, 'C8b 写到工作文件夹外面的照样问 ' + JSON.stringify(out));
+      await mode(id)('bypass'); const free = await ask(id, 'Write', outside); ok(free.behavior === 'allow' && !free.asked, 'C8c 改成全自动就都不问 ' + JSON.stringify(free));
     } });
     // ── C7 ──:它没接住,而调用经如意走:如意自己问,不当作「它问过了」。
     await engines.run('claude', { session: await thread('claude', 'auto'), script: { file: false }, atGate: async id => {
