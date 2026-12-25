@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 170 | 5783 | 5482 | 1143 | 74 | 0 | 1 |
+| 170 | 5785 | 5486 | 1143 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -41,7 +41,7 @@
 | 23 | `01v-work-data-manifest.js` | foundation | 1 | 0 | 0 |
 | 24 | `01z-work-data-root-authority.js` | foundation | 1 | 8 | 3 |
 | 25 | `02c-turn-segments.js` | foundation | 3 | 0 | 0 |
-| 26 | `02d-session-overrides.js` | foundation | 31 | 5 | 1 |
+| 26 | `02d-session-overrides.js` | foundation | 33 | 5 | 1 |
 | 27 | `02e-session-engine-route.js` | foundation | 4 | 1 | 1 |
 | 28 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |
 | 29 | `02-session-store.js` | foundation | 521 | 107 | 23 |
@@ -122,7 +122,7 @@
 | 104 | `08-agent-runs.js` | orchestration | 173 | 195 | 31 |
 | 105 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 106 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
-| 107 | `09-workflow.js` | orchestration | 49 | 372 | 34 |
+| 107 | `09-workflow.js` | orchestration | 49 | 374 | 34 |
 | 108 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
 | 109 | `10-context-governance.js` | orchestration | 289 | 152 | 29 |
 | 110 | `10b-turn-end.js` | orchestration | 1 | 39 | 7 |
@@ -164,7 +164,7 @@
 | 146 | `13u-migration-center.js` | transport | 77 | 51 | 10 |
 | 147 | `13ab-privacy-api.js` | unclassified | 4 | 39 | 16 |
 | 148 | `13ac-mcp-consumer.js` | unclassified | 2 | 41 | 13 |
-| 149 | `13ae-cli-business-services.js` | unclassified | 6 | 75 | 14 |
+| 149 | `13ae-cli-business-services.js` | unclassified | 6 | 77 | 14 |
 | 150 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
 | 151 | `13ag-work-data-maintenance.js` | unclassified | 22 | 92 | 26 |
 | 152 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
@@ -602,7 +602,7 @@
 | `09-workflow.js` | `01e-permission-modes.js` | backward | `AGENT_ROLE_MODE_RANK`, `AGENT_ROLE_TIER_ORDER`, `PERMISSION_MODES_REQUIRING_CONFIRM`, `agentRoleIsUntrusted`, `agentRoleParentMode`, `clampAgentRoleToParent`, `resolvePermissionMode` |
 | `09-workflow.js` | `02-session-store.js` | backward | `applyMissionUpdate`, `bridgedWriteRelativePathArg`, `captureWorkspaceTurnBaseline`, `journalRevertNoticesAck`, `journalRevertNoticesPeek`, `loadSession`, `mutateSession`, `normalizeMetaToolArgs`, `normalizeTodoItems`, `providerHistoryToolCalls`, `readSessionNotes`, `readSessionScratchpad`, `recordMissionBudgetTrippedChange`, `recordMissionStalledChange`, `registerIntervention`, `repairProviderHistoryPairing`, `repairProviderHistoryToolArgs`, `saveSession`, `sessionHeadIsWorkDataError`, `sessionSaveIsTombstoned`, `setSessionPrefixCache`, `settleIntervention` |
 | `09-workflow.js` | `02c-turn-segments.js` | backward | `createTurnSegmentBuilder`, `iterationTextGap` |
-| `09-workflow.js` | `02d-session-overrides.js` | backward | `configAtCall`, `configWithModeNow`, `helperPermissionMode`, `permissionModeBasisOf`, `permissionModeNow`, `sessionDesktopToolsOf` |
+| `09-workflow.js` | `02d-session-overrides.js` | backward | `configAtCall`, `configWithModeNow`, `helperLaunch`, `helperPermissionMode`, `permissionModeBasisOf`, `permissionModeNow`, `sessionDesktopToolsOf`, `threadPermissionModeNow` |
 | `09-workflow.js` | `02f-turn-effect-kinds.js` | backward | `normalizeToolInvokeArgs`, `toolInvokeEnvelopeRepair`, `unwrapToolInvokeCall` |
 | `09-workflow.js` | `03-bridge-guard.js` | backward | `bridgedOfficeScriptGate`, `bridgedReadPathGate`, `buildAttachmentPrompt`, `buildDeliveryRevisionPrompt`, `cwdWarning`, `journalBridgedWrite`, `nativeWriteAlwaysAsks`, `normalizeCwd`, `openWebAddress`, `preflightWriteBoundary`, `privacyMapBounded`, `realpathForContainment`, `stewardAssignmentReceipt` |
 | `09-workflow.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
@@ -836,7 +836,7 @@
 | `13ae-cli-business-services.js` | `01-config.js` | backward | `detectClaudePath`, `readConfig`, `safeSessionId` |
 | `13ae-cli-business-services.js` | `01e-permission-modes.js` | backward | `PERMISSION_MODES`, `resolvePermissionMode` |
 | `13ae-cli-business-services.js` | `02-session-store.js` | backward | `MISSION_MAX_TEXT`, `applyMissionUpdate`, `bumpMissionChangeSeq`, `evaluateMissionCheck`, `loadSession`, `maybeFinalizeMission`, `missionControlCommand`, `mutateSession`, `normalizeMission`, `normalizeTodoItems`, `recordMissionCheckResult`, `registerIntervention`, `saveSession`, `settleIntervention` |
-| `13ae-cli-business-services.js` | `02d-session-overrides.js` | backward | `applySessionDesktopToolsOverride`, `liveSessionPermissionMode`, `permissionModeStricter`, `sessionDesktopToolsOf`, `threadConsentMark` |
+| `13ae-cli-business-services.js` | `02d-session-overrides.js` | backward | `applySessionDesktopToolsOverride`, `helperLaunch`, `liveSessionPermissionMode`, `permissionModeStricter`, `sessionDesktopToolsOf`, `threadConsentMark`, `threadPermissionModeNow` |
 | `13ae-cli-business-services.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute`, `inferSessionEngineRoute` |
 | `13ae-cli-business-services.js` | `03-bridge-guard.js` | backward | `CLI_WRITE_TOOLS`, `bridgedReadPathGate`, `cliWriteTarget`, `existsExecutableAsync`, `normalizeCwd` |
 | `13ae-cli-business-services.js` | `04-permission-runtime.js` | backward | `activeChildren`, `driverAutoSessions`, `logEvent`, `pendingPermissions`, `permissionWaitMs`, `requestUserQuestion`, `runAutomaticInterventionDecision` |

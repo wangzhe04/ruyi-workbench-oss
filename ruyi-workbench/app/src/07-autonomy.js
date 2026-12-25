@@ -2956,7 +2956,7 @@ function claudeSubagentPermission(requestedMode, tier, roleTools) {
 }
 // 节点干着活时线程的档改严了、开关关了:它的 Claude 进程跟着改(05a)。改严后的上限落在拒绝名单上 —— 起进程时给的 --allowed-tools 撤不回来,拒绝压过放行。
 function claudeHelperRights({ config, parentSession, role, tier, roleMode, given }) {
-  const modeNow = helperPermissionMode(parentSession?.id, config, given);
+  const modeNow = helperPermissionMode(parentSession, config, given);
   const rights = (mode, now) => {
     const own = roleMode && mode !== 'plan' && !(modeNow.tightened() && permissionModeStricter(mode, roleMode)) ? roleMode : mode;
     const grant = claudeSubagentPermission(own, tier, role && role.claudeTools), cap = !grant.capped ? tier : own === 'acceptEdits' && tier !== 'read' ? 'edit' : 'read';

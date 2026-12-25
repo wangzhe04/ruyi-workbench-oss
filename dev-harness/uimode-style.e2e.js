@@ -127,7 +127,11 @@ const SHORT_INSTR = '回答尽量简短，直接给结果，不解释过程除�
       '(S2) 「重试连接」按钮重跑 bootData（不重复 bindEvents）');
     ok(/t\('bootFailure\.diagButton'\)/.test(appjs) && /诊断/.test(zh['bootFailure.diagButton']),
       '(S2) 诊断入口存在并走 i18n');
-    ok(/boot\(\)\.catch\(err\s*=>\s*renderBootFailure\(err\)\)/.test(appjs), '(S2) boot 失败 wire 到 renderBootFailure（不再只塞英文进状态行）');
+    // 3.3：启动那一段经 page-start.js 的 run 走（它要知道启动成没成）；失败照旧往外抛，放开占着的按键之后画卡。
+    ok(/boot\(\)\.catch\(err\s*=>\s*\{[^}]*\brenderBootFailure\(err\);\s*\}\)/.test(appjs), '(S2) boot 失败 wire 到 renderBootFailure（不再只塞英文进状态行）');
+    const { createPageStart } = await import(require('url').pathToFileURL(path.join(PUB, 'js', 'page-start.js')).href), broken = new Error('no server');
+    const start = createPageStart({ box: () => ({ value: '' }), sendButton: () => null, hasFiles: () => false, threadOnItsWay: () => false, threadBeingCreated: () => false, storage: null });
+    ok(await start.run(async () => { throw broken; }).then(() => false, err => err === broken), '(S2) 启动那一段的失败原样抛出来，不被 page-start 吃掉');
     ok(/role',\s*'alert'\)/.test(appjs) && /setAttribute\('aria-expanded'/.test(appjs), '(S2) 故障卡可访问（role=alert + aria-expanded 诊断按钮）');
     ok(/\.boot-failure\b/.test(css) && /\.boot-failure-reasons\b/.test(css), '(S2) styles.css 有故障卡样式（令牌驱动）');
 

@@ -50,7 +50,7 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent }) {
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
     write: message => interactive && writeToChild(session.id, message),
     onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (!canAsk && asks(next.mode) && next.mode !== before.mode) tell('refuses'); },
-    onMissed: (next, before) => { if (!(canAsk && next.mode === 'bypassPermissions' && next.off.length === before.off.length)) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
+    onMissed: (next, missed) => { if (missed.off || !(canAsk && next.mode === 'bypassPermissions')) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
   });
 }
 const AGENT_CLI_ADAPTERS = Object.freeze({
