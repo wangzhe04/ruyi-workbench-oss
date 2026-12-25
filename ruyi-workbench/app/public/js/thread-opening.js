@@ -6,21 +6,28 @@
 //   · 线程头、对话、输入框旁边的按钮不收点击：写着乙的名字、改到甲身上，是真出过的错（session-experience.js openSession）；
 //   · 接着打的字归刚点的那一条（composer-drafts.js 听 ruyi:thread-opening）；按了回车的，等它打开再说（chat-stream-runtime.js sendPrompt）。
 // 没打开：名字、选中、字都回到上一条。
+// 等了 patience 毫秒还没读出来：名字、选中、按钮先还给手上这条（它可能正在跑，要停得下来），打给那条的字留在那条名下；读出来了照样换过去。
 const HELD = ['#threadHead', '#messages', '#autonomyBar', '#missionBar', '#stepBar', '#resumeBanner', '#composerHint', '.composer-actions'];
 
-export function createThreadOpening({ state, repaint, documentRef = globalThis.document }) {
+export function createThreadOpening({ state, repaint, documentRef = globalThis.document, patience = 4000 }) {
   const rowOf = id => { const row = (state.sessions || []).find(item => item && item.id === id); return { id, title: row?.displayTitle || row?.title || '' }; };
   const say = (name, detail) => documentRef.dispatchEvent(new CustomEvent(name, { detail }));
   function hold(on) { for (const which of HELD) { const node = documentRef.querySelector(which); if (node) node.inert = on; } }
   function begin(id, seq) {
-    if (state.currentSession?.id === id) { if (state.openingThread) fail(); return; }   // 又点回手上这条：没有要等的
+    if (state.currentSession?.id === id) { if (state.openingThread) back(); return; }   // 又点回手上这条：没有要等的
     const before = state.openingThread, opening = { id, seq, row: rowOf(id) };
     opening.done = new Promise(resolve => { opening.settle = resolve; });
     state.openingThread = opening;
-    before?.settle(false);
+    clearTimeout(before?.limit); before?.settle(false);
     hold(Boolean(state.currentSession));   // 手上还没有线程：没有会点错的
     say('ruyi:thread-opening', { id });
+    if (state.currentSession) opening.limit = setTimeout(back, patience);
     repaint();
+  }
+  // 不等了，回到手上这条：刚才接着打的字、贴的文件仍是给点过的那条的，和又去点了第三条时一样。
+  function back() {
+    say('ruyi:thread-opening', { id: state.currentSession?.id || '' });
+    fail();
   }
   // 打开了、没打开、或者被「新建」取代。只认自己那一次：后点的那条开始时，前一次已经不作数。
   function end(seq) {
@@ -37,7 +44,7 @@ export function createThreadOpening({ state, repaint, documentRef = globalThis.d
   function cancel(landed = false) {
     const opening = state.openingThread;
     if (!opening) return;
-    state.openingThread = null;
+    state.openingThread = null; clearTimeout(opening.limit);
     hold(false);
     setTimeout(() => opening.settle(landed), 0);   // 输入框换手排在上一拍（announceThreadShown），等它换完
   }

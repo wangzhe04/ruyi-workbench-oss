@@ -1312,7 +1312,7 @@ export function createChatStreamRuntime(deps = {}) {
     const sid = state.currentSession?.id || '';
     const turn = sid ? activeTurns.get(sid) || null : null;
     const expectedExecution = turn ? turn.execution : state.sessionExecution?.sessionId === sid ? state.sessionExecution.execution : undefined;
-    if (!sid || (turn && turn.stopRequested)) return;
+    if (!sid || state.openingThread || (turn && turn.stopRequested)) return;   // 线程头写着刚点的那条：不停手上这条，与停止钮同一条规矩（thread-opening.js）
     if (turn?.waiting) { turn.abort.abort(); return; }   // 话还没被收下：撤回它，服务端不再递（13br gone）；赶不上就如实说
     const identityKey = value => value === undefined ? 'unknown' : value === null ? 'idle' : JSON.stringify([value.serverInstanceId, value.driverRunId]);
     const actionKey = identityKey(expectedExecution);

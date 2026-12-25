@@ -87,9 +87,42 @@ test('the height is measured when a line came or went, not at every key; one fun
   await tick(200); assert.deepEqual([measured > 0, height], [true, '20px']);
   key('1\n2\n3'); assert.equal(height, '60px'); key('1'); assert.equal(height, '20px', 'cut away: at once'); key('1\n2\n3'); key(''); assert.equal(height, '20px');
   key('x\n'.repeat(30)); assert.equal(height, '260px'); assert.equal(key('x\n'.repeat(30) + 'more\nand more'), 0, 'at the top there is nothing to measure');
+  key('1\n2\n3\n4\n5'); assert.equal(height, '100px'); ta.value = ''; height = ''; key('1\n2\n3\n4\n5'); assert.equal(height, '100px', 'sent, the box emptied by the page, the same words pasted again');
   height = '180px'; key('short'); assert.equal(height, '180px', 'pulled by hand: left alone');
   const fs = require('node:fs'), path = require('node:path'), js = path.join(__dirname, '../../ruyi-workbench/app/public');
   for (const file of ['app.js', 'js/steward-composer.js', 'js/steward-thread-composer.js']) assert.match(fs.readFileSync(path.join(js, file), 'utf8'), /growTyped\((ta|input)\)/, file);
+});
+
+test('changed one\'s mind while a thread opens: words and files stay with the thread they were meant for', async () => {
+  const { createThreadOpening } = await page.load('thread-opening.js'), { createAttachmentTray } = await page.load('attachment-tray.js'), { state } = await page.load('state.js');
+  const wasApi = page.api, wasReader = globalThis.FileReader;
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:'; setTimeout(() => this.onload(), 0); } };
+  page.api = async (url, options) => ({ ok: true, file: { id: JSON.parse(options.body).name, name: JSON.parse(options.body).name, size: 3 } });
+  try {
+    page.fromIndex(); const f = await draftBox(), tray = createAttachmentTray();
+    // The page has one document; the drafts of this file listen on their own.
+    const say = (name, detail) => { document.dispatchEvent(Object.assign(new Event(name), { detail })); f.say(name, detail); };
+    const events = { dispatchEvent: event => say(event.type, event.detail), querySelector: which => document.querySelector(which) };
+    Object.assign(state, { config: {}, sessions: [], attachments: [], uploading: 0, openingThread: null, currentSession: null });
+    const opener = patience => createThreadOpening({ state, repaint: () => {}, documentRef: events, patience });
+    let opening = opener(60000);
+    const show = id => { state.currentSession = { id }; document.dispatchEvent(Object.assign(new Event('ruyi:thread-shown'), { detail: {} })); f.go(id); };
+    const land = (id, seq) => { show(id); opening.end(seq); };
+    const add = (name, id) => tray.uploadFiles([{ name, size: 3 }], id), files = () => state.attachments.map(file => file.name);
+    show('A'); type(f.input, 'draft A'); await add('a.pdf');
+    // To B, typed and pasted, then back to A: they are with B.
+    opening.begin('B', 1); type(f.input, 'draft A for B'); await add('b.pdf'); await add('a2.pdf', 'A'); assert.deepEqual(files(), ['a.pdf', 'b.pdf', 'a2.pdf'], 'seen at once');
+    opening.begin('A', 2); assert.deepEqual([f.input.value, f.drafts.draftOf('A'), f.drafts.draftOf('B'), files()], ['draft A', 'draft A', 'for B', ['a.pdf', 'a2.pdf']]);
+    // B opens: both are there. One still on its way comes along, too.
+    opening.begin('B', 3); const late = add('late.pdf'); land('B', 3); assert.equal(state.uploading, 1); await late; assert.deepEqual([f.input.value, files()], ['for B', ['b.pdf', 'late.pdf']]);
+    // To C, pasted, then to D; D cannot be opened: what was pasted for it stays on the screen like the words.
+    opening.begin('C', 4); await add('c.pdf'); opening.begin('D', 5); await add('d.pdf'); assert.deepEqual(files(), ['b.pdf', 'late.pdf', 'd.pdf']); opening.end(5);
+    assert.deepEqual(files(), ['b.pdf', 'late.pdf', 'd.pdf']); land('C', 6); assert.deepEqual(files(), ['c.pdf']);
+    // The server is silent: after a while the page is that of the old thread again, and the other one still comes when it comes.
+    opening = opener(60); opening.begin('A', 7); type(f.input, 'later'); const waited = opening.waiting(), stop = document.querySelector('.composer-actions'); assert.equal(stop ? stop.inert : true, true);
+    assert.equal(await waited, false); assert.deepEqual([state.openingThread, stop ? stop.inert : false, f.input.value, f.drafts.draftOf('A')], [null, false, '', 'draft A\nlater']);
+    land('A', 7); assert.deepEqual([f.input.value, files()], ['draft A\nlater', ['a.pdf', 'a2.pdf']]);
+  } finally { page.api = wasApi; globalThis.FileReader = wasReader; Object.assign(state, { currentSession: null, attachments: [], uploading: 0, openingThread: null }); }
 });
 
 // A server with threads: it answers the mark as 02 sessionMessagesDelta does, with a stand-in for the hash.

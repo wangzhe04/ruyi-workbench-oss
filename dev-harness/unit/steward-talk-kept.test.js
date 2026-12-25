@@ -741,3 +741,9 @@ test('the time in the head of a thread moves on', async () => {
     listed('sess_T', { state: 'done', updatedAt: new Date(at + 3 * 3600000).toISOString() }); assert.equal(meta.textContent, '刚刚', 'the time of the list');
   } finally { Date.now = real; document.documentElement.lang = ''; }
 });
+
+test('words that come back from a handover stand in a box as tall as they are, not in one line', () => {
+  page.input.value = ''; page.input.style.height = '';
+  assert.equal(page.composer.restoreHandOffDraft({ sessionId: 'sess_T', title: 'Weekly', text: 'one\ntwo\nthree', attachments: [] }).ok, true);
+  assert.deepEqual([page.input.value, page.input.style.height !== ''], ['one\ntwo\nthree', true]);
+});

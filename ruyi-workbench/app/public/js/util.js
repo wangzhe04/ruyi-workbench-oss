@@ -370,11 +370,11 @@ export function autoGrow(ta) {
 // 三个输入框（工作台、管家、右栏）打字时都走这里。上面那样量一次，浏览器要把整页重排两遍；大多数按键并不多出一行，所以先问要不要量：
 //   · 只是多了字：框里的字没有高出上次量的，就不动；已经到顶的也不动；
 //   · 删掉一两个字：可能少一行，等手停一下再量（按住退格不会每个字都重排整页）；
-//   · 别的（清空、粘贴覆盖、整段换掉、少了换行）：当场量。
+//   · 别的（清空、粘贴覆盖、整段换掉、少了换行）：当场量；高被别处收掉了（发出去之后清空的框）也当场量。
 // 读 scrollHeight 只重排输入框自己：别的都没有动过。
 export function growTyped(ta) {
   const fit = ta.__ruyiFit, text = String(ta.value || '');
-  if (!fit || ta.clientWidth !== fit.width) { autoGrow(ta); return; }
+  if (!fit || ta.clientWidth !== fit.width || !ta.style.height) { autoGrow(ta); return; }
   const was = fit.text;
   fit.text = text;
   if (onlyAdded(was, text)) {

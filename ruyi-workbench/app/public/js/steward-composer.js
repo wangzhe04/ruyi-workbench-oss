@@ -404,7 +404,7 @@ export function createStewardComposer({
     // asked：写这句话时看过的题，和退回来时说给他听的那一道。取回来的还是那句话，照样算数 —— 不然每发一次都被退一次。
     picked = { sessionId: attempt.sessionId, title: attempt.title, asked: attempt.asked || [], ...(attempt.deliverySource ? { deliverySource: { ...attempt.deliverySource } } : {}) };
     routeKind = 'steward';
-    input.value = attempt.text; attachments.push(...attempt.attachments.map(file => ({ ...file })));
+    input.value = attempt.text; autoGrow(input); attachments.push(...attempt.attachments.map(file => ({ ...file })));
     input.placeholder = t(attempt.deliverySource ? 'delivery.revisionPlaceholder' : 'stewardShell.compose.placeholder');
     renderTray(); renderChip(); input.focus({ preventScroll: true }); return { ok: true };
   }
