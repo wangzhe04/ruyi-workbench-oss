@@ -121,6 +121,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 3.3 上面两条合到一起（两边的前值 a235a783… 与 b0f7edff…），改的不是同一层，统一重钉一次。
 // 把 tool-pane.css 换成 d18541db5 的复现 a235a783…，把 layout.css 换成 d18541db5 的复现 b0f7edff…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 上面两边并到一起（两边的前值 06a56206… 与 31c101aa…）：只有 components/tool-pane.css 来自连接器那一刀，重钉。按 HEAD 和 MERGE_HEAD 重算，两个前值都复现（算法自证已做）。
+// 上面两刀并到一起（两边的前值 a5b5b3fb… 与 a235a783…）：layout.css 来自 int/3.3，views/settings.css 来自去掉加密，合到一起后重钉。
+// 把 layout.css 换成 6b56a1ff2 的，复现 a5b5b3fb…；把 views/settings.css 换成 81f100638 的，复现 a235a783…（算法自证已做）。
 const LEGACY_STYLES_SHA256 = '94cf4fda025380237eb2411ab4f360d602e912291faadd8d1be1c901ff5616af';
 
 function cssSourceFiles() {
