@@ -192,6 +192,27 @@ test('a list without choices is what was typed, and a choice may have the value 
   // Typed into like any other field: the rules about secrets hold here, too.
   assert.equal(await typed({ title: 'API keys', items: { type: 'string' } }, 'x'), 'decline');
 });
+test('a field with parts of its own cannot be typed: the whole form is declined with a note, not sent as text', async () => {
+  const thing = { type: 'object', properties: { street: { type: 'string' } } };
+  for (const schema of [thing, { type: ['object', 'null'] }, { properties: thing.properties }, { type: 'array', items: thing }, { type: 'array', items: { properties: thing.properties } }, { type: 'array', items: { type: 'array' } }, { type: 'array', items: { type: 'boolean' } }, { type: 'array', items: { anyOf: [thing] } }, { anyOf: [thing, { type: 'null' }] }, { $ref: '#/$defs/address' }]) {
+    const { out, shown, notes } = await given({ properties: { name: { type: 'string' }, f: schema }, required: ['name'] }, { name: 'a', f: 'a' });
+    assert.deepEqual([out.action, shown.length, notes.length], ['decline', 0, 1], JSON.stringify(schema));
+  }
+  // What can be typed or chosen stays: titled choices without a type, lists of words or numbers, an optional text written the long way.
+  for (const schema of [{ oneOf: [{ const: 'a', title: 'A' }] }, { type: 'array', items: { anyOf: [{ const: 'a', title: 'A' }] } }, { type: 'array', items: { type: 'string' } }, { type: 'array' }, { anyOf: [{ type: 'string' }, { type: 'null' }] }, {}]) {
+    assert.ok(s.QuestionForm.read({ properties: { f: schema } }, '', W).every(row => !row.unknown), JSON.stringify(schema));
+  }
+});
+test('a number is what a person means by it: no 0x10, full-width digits count, and the limits that were asked for hold', async () => {
+  const number = (words, more, type = 'number') => sent({ type, ...more }, words);
+  for (const [words, want] of [['0x10', 'number'], ['0b1', 'number'], ['Infinity', 'number'], ['1_000', 'number'], ['１２', 12], ['－０．５', -0.5], [' 7 ', 7], ['+3', 3], ['.5', 0.5], ['1e3', 1000]]) assert.equal(await number(words), want, words);
+  assert.equal(await number('0x10', {}, 'integer'), 'integer');
+  assert.deepEqual(await sent({ type: 'array', items: { type: 'integer' } }, '１，２'), [1, 2]); assert.equal(await sent({ type: 'array', items: { type: 'integer' } }, '0x10'), 'integer');
+  assert.deepEqual([await number('0', { exclusiveMinimum: 0 }), await number('0.1', { exclusiveMinimum: 0 }), await number('10', { exclusiveMaximum: 10 }), await number('9', { exclusiveMaximum: 10 })], ['above', 0.1, 'below', 9]);
+  assert.deepEqual([await number('0', { minimum: 0, exclusiveMinimum: true }), await number('5', { maximum: 5, exclusiveMaximum: true }), await number('0', { minimum: 0, exclusiveMinimum: false })], ['above', 'below', 0], 'as draft 4 writes it');
+  assert.deepEqual([await number('0.3', { multipleOf: 0.1 }), await number('0.35', { multipleOf: 0.1 }), await number('15', { multipleOf: 5 }, 'integer'), await number('12', { multipleOf: 5 }, 'integer'), await number('12', { multipleOf: 0 })], [0.3, 'multipleOf', 15, 'multipleOf', 12]);
+  assert.equal(await sent({ type: 'array', items: { type: 'number', maximum: 3 } }, '1, 4'), 'max');
+});
 test('what the window gives back: values, no, closed, only a yes, odd names, too much', async () => {
   assert.deepEqual((await given({ properties: { n: { type: 'integer' }, b: { type: 'boolean' }, later: { type: 'string' } }, required: ['n', 'b'] }, { n: '7', b: '是 / Yes', later: '跳过 / Skip' })).out, { action: 'accept', content: { n: 7, b: true } });
   assert.deepEqual((await given({ properties: { n: {} } }, null, { closed: { declined: true } })).out, { action: 'decline' });

@@ -26,6 +26,20 @@ const QuestionForm = (() => {
     return Array.isArray(items.enum) ? bare(items.enum, items.enumNames) : [];
   }
 
+  // A field with parts of its own (an object, a list of objects) cannot be drawn: whatever is typed for it would be sent as a text.
+  const parts = one => plain(one) && one.const === undefined && (['object', 'array'].includes([].concat(one.type ?? []).find(type => type !== 'null')) || plain(one.properties));
+  function drawable(schema) {
+    const type = [].concat(schema.type ?? []).find(one => one !== 'null');
+    if (schema.$ref != null || plain(schema.properties) || [].concat(schema.anyOf || [], schema.oneOf || []).some(parts)) return false;
+    if (type !== undefined && !['string', 'number', 'integer', 'boolean', 'array'].includes(type)) return false;
+    if (type !== 'array' || schema.items === undefined) return true;
+    const items = schema.items, kind = [].concat(items?.type ?? []).find(one => one !== 'null'), choices = choicesOf(schema);
+    if (!plain(items) || plain(items.properties) || items.$ref != null) return false;
+    return choices.length ? choices.every(choice => choice.value !== '') : !items.anyOf && !items.oneOf && [undefined, 'string', 'number', 'integer'].includes(kind);
+  }
+  // A number as people type it, also with the full-width digits of a Chinese keyboard. Number() alone takes 0x10 for 16.
+  const numberOf = text => { const said = String(text).normalize('NFKC').trim(); return /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(said) ? Number(said) : NaN; };
+
   // One field as one question. words: how the fixed answers read, `id`, the beginning of all numbers of this asker, and `once`:
   // what the asker says stands above the first question of a window and not above each, and the title only in the headline.
   // More choices than the window can show: they are typed, and compared with the list. The numbers count and do not repeat the
@@ -67,7 +81,11 @@ const QuestionForm = (() => {
   }
   function read(form, message, words) {
     const properties = Object.entries(plain(form?.properties) ? form.properties : {}), required = new Set(Array.isArray(form?.required) ? form.required.map(String) : []);
-    return properties.map(([key, schema], index) => field(key, plain(schema) ? schema : {}, required.has(key), message, index, words));
+    return properties.map(([key, schema], index) => {
+      const own = plain(schema) ? schema : {}, row = field(key, own, required.has(key), message, index, words);
+      if (!drawable(own)) row.unknown = true;
+      return row;
+    });
   }
 
   // The pattern is somebody else's and may be made to run for ever: it gets 250 ms. One that is no pattern, or takes longer, is
@@ -113,6 +131,18 @@ const QuestionForm = (() => {
       if (!row.required) return { present: false };
       throw wrong('is required', 'required');
     }
+    // The limits of a number. The two exclusive ones are a number of their own, or (draft 4) a yes beside minimum and maximum.
+    const ranged = (number, rules) => {
+      const { minimum: min, maximum: max, multipleOf: step } = rules;
+      const above = rules.exclusiveMinimum === true ? Number(min) : rules.exclusiveMinimum, below = rules.exclusiveMaximum === true ? Number(max) : rules.exclusiveMaximum;
+      if (typeof above === 'number' && number <= above) throw wrong('is not above its exclusive minimum', 'above', above);
+      if (typeof below === 'number' && number >= below) throw wrong('is not below its exclusive maximum', 'below', below);
+      if (min != null && number < Number(min)) throw wrong('is below its minimum', 'min', min);
+      if (max != null && number > Number(max)) throw wrong('exceeds its maximum', 'max', max);
+      const times = step > 0 ? number / step : 0;   // 0.3 / 0.1 is not quite 3
+      if (Math.abs(times - Math.round(times)) > 1e-9 * Math.max(1, Math.abs(times))) throw wrong('is not a multiple of its step', 'multipleOf', step);
+      return number;
+    };
     const selected = Array.isArray(answer.selectedOptionIds) ? answer.selectedOptionIds : [], said = String(answer.otherText || answer.answer?.[0] || '');
     if (selected.includes(row.skipId)) return { present: false };
     let given;
@@ -125,17 +155,15 @@ const QuestionForm = (() => {
       given = said.split(/\n/.test(said.trim()) ? /\n+/ : /[;；]/.test(said) ? /[;；]+/ : /[,，、]+/).map(part => part.trim()).filter(Boolean);
       if (!given.length && row.required) throw wrong('is required', 'required');
       const kind = String(schema.items?.type || '');
-      if (kind === 'number' || kind === 'integer') { given = given.map(Number); if (given.some(one => !Number.isFinite(one) || kind === 'integer' && !Number.isInteger(one))) throw wrong(`must be a list of ${kind}s`, kind); }
+      if (kind === 'number' || kind === 'integer') { given = given.map(numberOf); if (given.some(one => !Number.isFinite(one) || kind === 'integer' && !Number.isInteger(one))) throw wrong(`must be a list of ${kind}s`, kind); given.forEach(one => ranged(one, schema.items)); }
     } else if (row.type === 'array') given = selected.filter(id => row.values.has(id)).map(id => row.values.get(id));
     else if (selected.length && row.values.has(selected[0])) given = row.values.get(selected[0]);
     else given = said;
     if (row.type !== 'array' && row.values.size && !selected.some(id => row.values.has(id))) throw wrong('must use one of the offered values', 'choice');
     if (row.type === 'number' || row.type === 'integer') {
-      const number = String(given).trim() === '' ? NaN : Number(given);
+      const number = numberOf(given);
       if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw wrong(`must be a valid ${row.type}`, row.type);
-      if (schema.minimum != null && number < Number(schema.minimum)) throw wrong('is below its minimum', 'min', schema.minimum);
-      if (schema.maximum != null && number > Number(schema.maximum)) throw wrong('exceeds its maximum', 'max', schema.maximum);
-      given = number;
+      given = ranged(number, schema);
     } else if (row.type === 'string') {
       given = String(given);
       const fits = (text, sure) => {   // sure: a rule that could not be asked counts as broken
@@ -253,6 +281,10 @@ const QuestionForm = (() => {
     const mentions = open.every(plainField) ? wantedBeside : wanted;   // one field that does not say what it wants, and no excuse holds in the whole form
     if (open.some(row => secret(row, mentions)) || open.length && ([message, form.title, form.description].some(mentions) || rows.flatMap(beside).some(tells))) {
       host.note('It seemed to ask for a password, a key or a card number in a form. Ruyi declines such forms and did not show it; the user was not asked.');
+      return { action: 'decline' };
+    }
+    if (rows.some(row => row.unknown)) {
+      host.note('It asked for a field that Ruyi cannot draw (an object, or a list of objects). Ruyi declines such forms and did not show it; the user was not asked.');
       return { action: 'decline' };
     }
     const empty = !rows.length, content = Object.create(null);

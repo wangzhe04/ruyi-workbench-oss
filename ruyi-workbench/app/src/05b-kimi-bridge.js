@@ -1895,6 +1895,7 @@ async function handleKimiAcpElicitation(params, context, requestMeta) {
     if (mode !== 'form') throw kimiAcpRequestError(-32602, `Unsupported elicitation mode: ${mode}`);
     const rows = QuestionForm.read(params && params.requestedSchema, message, KIMI_FORM_WORDS);
     if (rows.length > 60) throw kimiAcpRequestError(-32602, 'Elicitation form exceeds the 60-field Ruyi limit');
+    if (rows.some(row => row.unknown)) throw kimiAcpRequestError(-32602, 'Elicitation form has a field that Ruyi cannot draw (an object or a list of objects)');
     const content = Object.create(null);
     for (let start = 0; start < rows.length; start += 3) {
       const batch = rows.slice(start, start + 3);
