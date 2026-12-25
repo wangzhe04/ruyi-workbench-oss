@@ -30,6 +30,7 @@ async function combined() {
     nowIso: () => '2026-10-30T12:00:00Z', EventStreamHooks: {}, sessionMissionId: s => s.missionId,
     maybeWriteThreadBrief() { throw Error('unexpected first-turn auxiliary execution'); }, settleThreadBrief() {}, proposeMemoryFromSession: async () => ({}), logEvent() {},
     runClaudeTurn() { throw Error('no CLI capability'); }, runMissionDriver() { throw Error('no mission driver capability'); },
+    pauseMissionAfterBreak: async () => {},   // 06e: a task that drives itself is paused when its turn breaks off; none here has one
     updateSessionMeta: async (sid, patch, options) => {
       order.push('publish:' + (patch.stewardLastTurn?.scheduler?.state || 'ordinary'));
       const head = f.value(sid); box.applySessionMetaPatch(head, patch, options); publications.push({ sid, patch: clone(patch), options: clone(options || {}) }); return clone(head);
@@ -192,7 +193,7 @@ async function actualRelayBoundaryControls() {
     writeHead() {}, flushHeaders() {}, on() {}, write(text) { events.push(JSON.parse(text)); }, end() { this.writableEnded = true; } };
   h.box.readJsonBody = async () => ({ sessionId: 'a', message: 'second source', cwd: h.f.value('a').cwd });
   h.box.PrivacyGateway.createDisplayStream = (sid, write) => ({ write: async event => write(event), flush: async () => {}, close() {} });
-  const shell = vm.runInNewContext(functionBlock(read('10-context-governance.js'), 'streamChat') + '\nstreamChat', h.box);
+  const shell = vm.runInNewContext(functionBlock(read('10-context-governance.js'), 'createTurnEventWriter') + '\n' + functionBlock(read('10-context-governance.js'), 'streamChat') + '\nstreamChat', h.box);
   const running = shell(req, res);
   await Promise.race([atWrite, running.then(() => { throw Error('HTTP shell ended before completion write: ' + JSON.stringify({ events, order: h.order })); })]);
   assert.ok(events.some(row => row.type === 'result')); assert.equal(res.writableEnded, false);

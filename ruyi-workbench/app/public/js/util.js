@@ -360,15 +360,48 @@ export function setStatusDetail(detail) {
 
 // composer 文本域自适应高度(≤260px)。
 // 量高要先收成一行。那一刻整条输入栏的高先撑住：不撑，上面的对话会跟着长高一下、被浏览器往回拨，打到第四行时在末尾的人就不在末尾了。
+const MAX_GROW = 260;
 function fitHeight(ta) {
-  const bar = ta.closest?.('.composer'), held = bar && bar.offsetHeight;
+  clearTimeout(ta.__ruyiShrink);
+  if (ta.__ruyiFit?.set && ta.style.height && ta.style.height !== ta.__ruyiFit.set) return;   // 右栏那个框的高可以自己拖：拖过就听人的
+  const bar = ta.closest?.('.composer, .steward-composer, .steward-drawer-foot'), held = bar && bar.offsetHeight;
   if (held) bar.style.minHeight = held + 'px';
-  ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 260) + 'px';
+  ta.style.height = 'auto';
+  const tall = ta.scrollHeight, border = ta.offsetHeight - ta.clientHeight || 0;
+  ta.style.height = Math.min(tall + border, MAX_GROW) + 'px';
   if (held) bar.style.minHeight = '';
+  ta.__ruyiFit = { tall, set: ta.style.height, text: String(ta.value || ''), width: ta.clientWidth };
 }
 export function autoGrow(ta) {
   fitHeight(ta);
   watchGrowWidth(ta);
+}
+// 三个输入框（工作台、管家、右栏）打字时都走这里。上面那样量一次，浏览器要把整页重排两遍；大多数按键并不多出一行，所以先问要不要量：
+//   · 只是多了字：框里的字没有高出上次量的，就不动；已经到顶的也不动；
+//   · 删掉一两个字：可能少一行，等手停一下再量（按住退格不会每个字都重排整页）；
+//   · 别的（清空、粘贴覆盖、整段换掉、少了换行）：当场量；高被别处收掉了（发出去之后清空的框）也当场量。
+// 读 scrollHeight 只重排输入框自己：别的都没有动过。
+export function growTyped(ta) {
+  const fit = ta.__ruyiFit, text = String(ta.value || '');
+  if (!fit || ta.clientWidth !== fit.width || !ta.style.height) { autoGrow(ta); return; }
+  const was = fit.text;
+  fit.text = text;
+  if (onlyAdded(was, text)) {
+    if (ta.scrollHeight <= fit.tall) return;
+    if (fit.tall >= MAX_GROW) { fit.tall = ta.scrollHeight; return; }
+  } else if (text && was.length - text.length <= 2 && was.length > text.length && was.split('\n').length === text.split('\n').length) {
+    clearTimeout(ta.__ruyiShrink);
+    ta.__ruyiShrink = setTimeout(autoGrow, 120, ta);
+    return;
+  }
+  autoGrow(ta);
+}
+function onlyAdded(was, text) {
+  if (text.startsWith(was)) return true;
+  if (text.length < was.length) return false;
+  let same = 0;
+  while (was[same] === text[same]) same += 1;
+  return text.endsWith(was.slice(same));
 }
 // 对话的框变了大小（窗口拉小、输入框长高、右栏打开）：变之前人就在末尾，toEnd 把他留在末尾；这时没有滚动事件，修前最后几行和它们的按钮留在输入框背后。
 // 「变之前在不在末尾」要现量，不能信「上次滚动时在末尾」：点开一段长文字，底下长出一大截而人没有滚动，他正在看的就不是末尾了。
@@ -516,6 +549,27 @@ export function rebaseProvidersDraft(base, draft, next, { serverOwned = () => fa
     out.push(clone(fresh));
   }
   return { providers: out, changed: !same(out, draft) };
+}
+
+// The page is drawn before its settings are there. Whoever saves something that is built from them (a list, a map, a folder) waits
+// for settingsRead() first: built from nothing, it would replace what is stored. It gives null when they are there.
+// `saved`: a change was saved, and its answer brought all settings. `read`: asks for the status and puts it into the state.
+export function createSettingsGate({ state, saved, read }) {
+  let reading = null;
+  const settingsUnread = () => !state.status?.config && !saved();
+  function refreshStatus() {
+    const run = read(), done = () => { if (reading === run) reading = null; };
+    reading = run; run.then(done, done);
+    return run;
+  }
+  const settingsRead = () => (settingsUnread() ? reading || refreshStatus() : null);
+  // A change to one service says which field it is (providerChange), so it takes nothing else along.
+  function builtOnNothing(patch) {
+    if (!settingsUnread() || !Object.entries(patch).some(([key, value]) => value && typeof value === 'object' && key !== 'providerChange')) return false;
+    settingsRead().catch(() => {});   // so that the next attempt goes through
+    return true;
+  }
+  return { settingsUnread, refreshStatus, settingsRead, builtOnNothing };
 }
 
 // 体验走查 #12:线程头下面那一行。专业模式照旧印整条工作目录;普通模式只说「在「文件夹名」里干活」——

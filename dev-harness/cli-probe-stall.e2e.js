@@ -77,7 +77,9 @@ const sameFile = (a, b) => String(a || '').toLowerCase() === String(b || '').toL
     let health = null;
     for (let i = 0; i < 300 && !(health && health.status === 200); i++) { await sleep(100); health = await get(port, '/health'); }
     ok(Boolean(health) && health.status === 200, 'C0 服务起来了');
-    const s1 = await get(port, '/api/status');
+    // 3.5: the status answers while the programs are still looked for, and says so; it is asked again, as the page does.
+    let s1 = await get(port, '/api/status');
+    for (let i = 0; i < 100 && s1.json?.agentCliSearching; i++) { await sleep(300); s1 = await get(port, '/api/status'); }
     ok(s1.status === 200 && sameFile(s1.json && s1.json.detectedClaudePath, CLAUDE_CLI) && sameFile(s1.json && s1.json.detectedKimiPath, KIMI_CLI),
       `C1 首探照旧:/api/status 报出两支合成 CLI(claude ${s1.json && s1.json.detectedClaudePath} / kimi ${s1.json && s1.json.detectedKimiPath})`);
 

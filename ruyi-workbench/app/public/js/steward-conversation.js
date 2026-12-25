@@ -1788,7 +1788,7 @@ export function createStewardConversation({
     // F1：卡头（线程名/五态/最后动静/模型）与交付原文来自【同一个信封】，所以这一处解出来的是
     // { envelope, deliverable } 两样 —— 两个消费方 await 的是同一个 promise，请求仍然只发一发。
     const task = (async () => {
-      const payload = await api('/api/sessions/' + encodeURIComponent(sessionId));
+      const payload = await api('/api/sessions/' + encodeURIComponent(sessionId) + '?view=transcript');
       const original = payload && payload.session;
       const messages = ((original && original.messages) || []).filter(row => Number(row.turnSeq) === Number(turnSeq));
       const hasArtifacts = messages.some(row => row.turnSummary && ((row.turnSummary.artifacts || []).length || (row.turnSummary.filesChanged || []).length || (row.turnSummary.works || []).length));
@@ -2882,7 +2882,7 @@ export function createStewardConversation({
     const since = String(lastRenderedAt || visitStartedAt || '');
     if (!since) return;
     let payload = null;
-    try { payload = await api('/api/sessions/steward?since=' + encodeURIComponent(since)); } catch { return; }
+    try { payload = await api('/api/sessions/steward?since=' + encodeURIComponent(since) + '&view=transcript'); } catch { return; }
     if (generation !== conversationGeneration || resetBusy) return 0;
     const messages = (payload && payload.session && Array.isArray(payload.session.messages)) ? payload.session.messages : [];
     for (const message of messages) {
@@ -2915,7 +2915,7 @@ export function createStewardConversation({
     const since = String(sinceIso || lastRenderedAt || visitStartedAt || '');
     if (!since) return 0;
     let payload = null;
-    try { payload = await api('/api/sessions/steward?since=' + encodeURIComponent(since)); } catch { return 0; }
+    try { payload = await api('/api/sessions/steward?since=' + encodeURIComponent(since) + '&view=transcript'); } catch { return 0; }
     if (generation !== conversationGeneration || resetBusy) return 0;
     const messages = (payload && payload.session && Array.isArray(payload.session.messages)) ? payload.session.messages : [];
     if (!messages.length) return 0;
@@ -2958,7 +2958,7 @@ export function createStewardConversation({
       // 压根不用 messages（它画的是问候语与摘要）。既省一次往返，也不再制造假故障。
       let history = null;
       if (visit.newVisit !== true) {
-        try { history = await api('/api/sessions/steward'); } catch { history = null; }
+        try { history = await api('/api/sessions/steward' + '?view=transcript'); } catch { history = null; }
       }
       if (generation !== conversationGeneration || resetBusy) return null;
       if (preserveFeed()) { restoreHandOffs(); return visit; }

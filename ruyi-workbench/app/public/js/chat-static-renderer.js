@@ -14,7 +14,7 @@ import { describePermission } from './permission-summary.js';
 import { motionTitle } from './motion-card.js';
 import { splitTurnFailure, turnErrorView } from './turn-error.js';
 import { givenTo, namedQuestion } from './direct-question.js';
-import { planEndedWithTurn } from './turn-narrative.js';
+import { planEndedWithTurn, turnTouched } from './turn-narrative.js';
 import { unnamedPrivacyFailure } from './privacy-failure.js';
 
 // 回合先没了的计划：没有人驳回过它，卡上写「已取消」和同一句「已失效」（实时那张也是，tool-runtime.js）。
@@ -32,6 +32,54 @@ function narrativeDetail(type, segment, asked, { t, humanizeToolName }) {
     return total ? t('narrative.missionProgress', { done: Number(segment.completed) || 0, total }) : (segment.goal || '');
   }
   return '';
+}
+
+function createStoredHelpers({ el, t, wrapPreWithCopy, renderStaticNativeAgent }) {
+  // A helper that has no record of its own (everything but the agents of Claude Code): what its segment says, in the words of the
+  // running card (chat-stream-runtime.js handleSubagentEvent). Its single tools are not kept.
+  function renderStoredHelper(segment, segments) {
+    const status = String(segment.status || ''), ok = status === 'done', failed = status === 'error', behind = status === 'running' && segment.background === true, away = status === 'background';
+    const card = el('details', ['subagent-card', ok && 'sa-ok', (failed || status === 'cancelled') && 'sa-err', behind && 'sa-background'].filter(Boolean).join(' '));
+    card.open = failed;
+    if (segment.agentKey) { card.dataset.agentKey = String(segment.agentKey); card.title = String(segment.agentKey); }
+    const said = ok || failed ? `${t(ok ? 'chat.subagent.done' : 'status.failed')} · ${t('chat.subagent.resultChars', { chars: Number(segment.resultChars) || 0 })}`
+      : t(behind ? 'chat.agentBackground' : away ? 'chat.helperWentOn' : status === 'running' ? 'chat.subagent.running' : 'chat.nativeAgentInterrupted');
+    const who = [segment.role, segment.model].filter(Boolean).map(name => ` · ${name}`), limited = segment.roleClamped ? t('chat.subagent.roleClamped') : '';
+    const nameOf = key => { const other = segments.find(one => one.type === 'subagent' && one.agentKey === key && one.workflowId === segment.workflowId); return other && (other.role || helperTask(other.task).slice(0, 20)) || key; };
+    const waits = Array.isArray(segment.dependsOn) && segment.dependsOn.length ? t('chat.subagent.dependsOn', { deps: segment.dependsOn.map(nameOf).join(', ') }) : '';
+    const head = el('summary', 'subagent-head');
+    head.append(el('span', 'sa-icon', '🤖'), el('span', 'sa-title', t('chat.subtask', { desc: helperTask(segment.task) || t('chat.noDescription') })),
+      el('span', `sa-status ${ok ? 'ok' : behind ? 'running' : away || status === 'running' ? '' : 'err'}`.trim(), `${said}${segment.role ? who.shift() : ''}${limited}${who.join('')}${segment.driver === 'claude' ? t('chat.claudeNative') : ''}${waits}`));
+    const body = el('div', 'subagent-body');
+    if (segment.result) {
+      const wrap = el('div', 'sa-result');
+      wrap.append(el('div', 'sa-result-label', t(ok ? 'chat.subtaskConclusion' : 'chat.subtaskError')), wrapPreWithCopy(el('pre', 'sa-result-text', String(segment.result))));
+      if (segment.resultTruncated) wrap.append(el('div', 'sa-result-note', t('chat.resultTooLong')));
+      body.append(wrap);
+    }
+    card.append(head, body);
+    return card;
+  }
+  const helperTask = task => { const words = String(task || '').replace(/\s+/g, ' ').trim(); return words.length > 40 ? words.slice(0, 40) + '…' : words; };
+  // What came back from a team of helpers: the result of the tool that started run `runId`, and that call.
+  function crewEnvelope(runId, tools) {
+    for (const call of (tools ? tools.values() : [])) {
+      const r = call && call.result;
+      if (r && typeof r === 'object' && r.kind === 'agent_envelope' && String(r.runId || '') === String(runId || '')) return { envelope: r, call };
+    }
+    return null;
+  }
+  // Which card a helper gets: its record, its segment, or none. None if the card of its team lists it with its result already, if it
+  // went on in the background after its turn (nobody tells this message how that ended, and the card of the team stands for it), and in
+  // chats of before, where nothing about it was kept.
+  function helperCard(segment, nativeAgents, tools, segments = []) {
+    const record = nativeAgents.get(String(segment.toolCallId || ''));
+    if (record) return () => renderStaticNativeAgent(record);
+    if (typeof segment.task !== 'string' || segment.status === 'background' && segment.workflowId) return null;
+    const nodes = segment.workflowId ? crewEnvelope(segment.workflowId, tools)?.envelope.nodes : null;
+    return Array.isArray(nodes) && nodes.some(node => segment.agentKey && [node.nodeId, node.agentKey].includes(segment.agentKey)) ? null : () => renderStoredHelper(segment, segments);
+  }
+  return { crewEnvelope, helperCard };
 }
 
 export function createChatStaticRenderer(deps = {}) {
@@ -59,7 +107,7 @@ export function createChatStaticRenderer(deps = {}) {
     decidePermission = null, permissionView = () => null, openPrompt = null,
     bindMermaidDocument = () => {},
     privacyFailure = () => null,
-    errorCard = () => null,
+    errorCard = () => null, cliMissingCard = () => null,
     resumeTurn = () => {},
     bindDisclosureSource = () => {},
   } = deps;
@@ -96,6 +144,8 @@ export function createChatStaticRenderer(deps = {}) {
     return d;
   }
 
+  const { crewEnvelope, helperCard } = createStoredHelpers({ el, t, wrapPreWithCopy, renderStaticNativeAgent });
+
   // 第54波 EC-D: render one persisted ordered narrative for both engines. `segments` is additive; old
   // sessions keep the legacy content -> toolCalls -> turnSummary path below without guessed chronology.
   function validTurnSegments(msg) {
@@ -104,8 +154,8 @@ export function createChatStaticRenderer(deps = {}) {
   // 老会话里,后台 run 的子代理段(provider 引擎没有原生记录,静态不画)夹在同一段思考中间落盘成
   // thinking | subagent | thinking —— 画出来是两块紧挨着的思考。隔着「不画的子代理段」的思考并成一块
   // (新落盘的会话由 02c 的账本本身保证不再切开)。只并文本、不动其它段,画得出来的卡片仍是切分点。
-  function mergeThinkingAcrossHiddenSubagents(segments, nativeAgents) {
-    const hidden = segment => segment.type === 'subagent' && !nativeAgents.has(String(segment.toolCallId || ''));
+  function mergeThinkingAcrossHiddenSubagents(segments, nativeAgents, tools) {
+    const hidden = segment => segment.type === 'subagent' && !helperCard(segment, nativeAgents, tools);
     const out = [];
     for (const segment of segments) {
       if (segment.type === 'thinking') {
@@ -265,18 +315,10 @@ export function createChatStaticRenderer(deps = {}) {
   // orchestrate_agents 的结果,信封是持久化进消息的唯一形状),每个节点一张折叠小卡:摘要 + 产物路径 + 错误。
   function narrativeWorkflowCard(segment, tools) {
     const card = narrativeSemanticCard(segment);
-    const runId = String(segment.workflowId || '');
-    let envelope = null, asked = new Map();
-    for (const tc of (tools ? tools.values() : [])) {
-      const r = tc && tc.result;
-      if (r && typeof r === 'object' && r.kind === 'agent_envelope' && String(r.runId || '') === runId) {
-        envelope = r;
-        const input = Array.isArray(tc.input?.nodes) ? tc.input : tc.input?.arguments;   // 派活时写的任务：信封里只有编号
-        asked = new Map((Array.isArray(input?.nodes) ? input.nodes : []).map(n => [String(n?.id || ''), n]));
-        break;
-      }
-    }
+    const { envelope, call } = crewEnvelope(segment.workflowId, tools) || {};
     if (!envelope || !Array.isArray(envelope.nodes) || !envelope.nodes.length) return card;
+    const input = Array.isArray(call.input?.nodes) ? call.input : call.input?.arguments;   // 派活时写的任务：信封里只有编号
+    const asked = new Map((Array.isArray(input?.nodes) ? input.nodes : []).map(n => [String(n?.id || ''), n]));
     const list = el('div', 'subagent-body');
     for (const node of envelope.nodes) {
       const ok = node.status === 'succeeded';
@@ -406,7 +448,7 @@ export function createChatStaticRenderer(deps = {}) {
     if (!rawSegments.length) return null;
     const tools = new Map((Array.isArray(msg.toolCalls) ? msg.toolCalls : []).filter(Boolean).map(tc => [String(tc.id || ''), tc]));
     const nativeAgents = new Map((Array.isArray(msg.nativeAgents) ? msg.nativeAgents : []).filter(Boolean).map(record => [String(record.toolUseId || ''), record]));
-    const segments = mergeThinkingAcrossHiddenSubagents(rawSegments, nativeAgents);
+    const segments = mergeThinkingAcrossHiddenSubagents(rawSegments, nativeAgents, tools);
     const narrative = el('div', 'turn-narrative');
     const toolIndex = [];
     const renderedNative = new Set();
@@ -419,7 +461,8 @@ export function createChatStaticRenderer(deps = {}) {
           const toolSegment = segments[i++];
           const tc = tools.get(String(toolSegment.toolCallId || '')) || { id: toolSegment.toolCallId, name: toolSegment.name || 'tool' };
           // 按了停止（或进程没了）时还在跑的那一步没有结果，也不会再有：给卡片一个 'cancelled'，不让它一直画成「运行中…」。
-          const staticTc = { ...tc, isError: toolSegment.status === 'error' || tc.isError === true, ...(toolSegment.status === 'cancelled' && tc.result === undefined ? { status: 'cancelled' } : {}) };
+          const staticTc = { ...tc, isError: toolSegment.status === 'error' || tc.isError === true, ...(toolSegment.status === 'cancelled' && tc.result === undefined ? { status: 'cancelled' } : {}),
+            ...(Number.isFinite(toolSegment.durationMs) ? { durationMs: toolSegment.durationMs } : {}) };
           const card = toolCard(staticTc, sourceLocator && { ...sourceLocator, toolIndex: msg.toolCalls.indexOf(tc), toolId: tc.id, toolName: tc.name }).d;
           const anchorScope = `${idScope ? idScope + '-' : ''}${msg.turnSeq || msg.createdAt || ''}`;
           const anchorId = narrativeToolAnchor(toolSegment.toolCallId || tc.id, anchorScope);
@@ -480,8 +523,8 @@ export function createChatStaticRenderer(deps = {}) {
       else if (segment.type === 'note') narrative.append(el('div', 'msg-note', segment.text || ''));
       else if (segment.type === 'error') { const card = turnFailureCard(segment, msg); narrative.append(card || el('div', 'msg-error', segment.text || '')); }
       else if (segment.type === 'subagent') {
-        const record = nativeAgents.get(String(segment.toolCallId || ''));
-        if (record) { narrative.append(renderStaticNativeAgent(record)); renderedNative.add(String(segment.toolCallId || '')); }
+        const draw = helperCard(segment, nativeAgents, tools, segments);
+        if (draw) { narrative.append(draw()); renderedNative.add(String(segment.toolCallId || '')); }
       }
     }
     compactNarrativeProcessRuns(narrative, { finished });
@@ -491,9 +534,13 @@ export function createChatStaticRenderer(deps = {}) {
   // 落盘的失败与实时那一次画同一张卡：说清出了什么事、给下一步。认不出类别的仍按原文画。
   function turnFailureCard(segment, msg, offer = null) {
     if (privacyFailure(segment) || unnamedPrivacyFailure(segment)) return errorCard(segment.errorClass, segment, false, { offer });
+    const untouched = msg.source === 'fallback' || Boolean(msg.turnSummary) && !turnTouched(msg.turnSummary);
+    // The turn could not begin. The sentence above says why in plain words, so the card only shows the way to the settings.
+    if (segment.code === 'cli-missing') return cliMissingCard(String(segment.text || '').replace(/ CLI not found$/, ''));
+    if (msg.source === 'fallback' && segment.errorClass === 'provider_misconfigured') return errorCard(segment.errorClass, '', untouched, { providerId: segment.providerId, offer });
     // 命令行程序没有正常结束:摆出它自己的那句。
     const own = /^(?:claude_cli|kimi_acp)_error$/.test(segment.errorClass) ? splitTurnFailure(segment.text).text : '';
-    return own || turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) ? errorCard(segment.errorClass, own || segment.text, false, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0, offer }) : null;
+    return own || turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) ? errorCard(segment.errorClass, own || segment.text, untouched, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0, offer }) : null;
   }
   function revealNarrativeTarget(target) {
     if (!target) return;
@@ -706,12 +753,14 @@ export function createChatStaticRenderer(deps = {}) {
       if (record) main.appendChild(record);
       else if (content || !attachmentStrip) {
         const bubble = el('div', 'bubble');
-        if (msg.role === 'assistant' && content.length <= MARKDOWN_SYNC_MAX_CHARS) {
+        const silent = msg.role === 'assistant' && !content && !options.running && !msg.thinking && !visibleToolCalls.length && !nativeAgents.length;
+        if (silent) bubble.textContent = t('chat.noTextOutput');
+        else if (msg.role === 'assistant' && content.length <= MARKDOWN_SYNC_MAX_CHARS) {
           bubble.classList.add('md'); bubble.innerHTML = renderMarkdown(content);
           if (sourceLocator) bindMermaidDocument(bubble, { ...sourceLocator, slot: 'content' }, content);
           highlightIn(bubble);
         } else { bubble.classList.add('plain'); bubble.textContent = content; }
-        main.appendChild(bubble);
+        if (!silent || msg.source !== 'aborted') main.appendChild(bubble);   // stopped before it said a word: the note below says that
       }
     }
     if (!narrativeResult && visibleToolCalls.length) {

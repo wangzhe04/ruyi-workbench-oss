@@ -357,6 +357,13 @@ async function openTurn(res, open) {
   }
 }
 
+// What a person sees first does not need the paths of the command line programs: the list, a thread, the state of the program.
+// These readings do not wait for `claude --version` and `kimi --version` (0.8 to 4.7 s after a start); everything else does.
+const SEEN_FIRST = new Set(['/api/status', '/api/sessions', '/api/missions']);   // the column on the left is drawn from /api/missions
+function serveApi(req, res, pathname) {
+  const first = req.method === 'GET' && SEEN_FIRST.has(pathname.replace(/^(\/api\/sessions)\/[^/]+$/, '$1'));   // the list, and one thread of it
+  return first && bootCliPathProbesPending() ? runWithProvisionalCliPaths(() => handleApi(req, res, pathname)) : handleApi(req, res, pathname);
+}
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -423,7 +430,7 @@ async function handleApi(req, res, pathname) {
     // 健康项报 preparing、desktopMcp 报 probing、mcpConfigPath 只回路径;前端见 probing 自己有界跟进。
     // 修前这里三处 await 预热:Full 包首个 /api/status 实测 8.7–8.9 s,整个界面跟着等内嵌 Python 导入 FastMCP。
     const desktopPending = desktopMcpDetectionPending(config);
-    const { health, manifest } = await computeHealth(config, { desktopPending });
+    const { health, manifest, agentCliSearching } = await computeHealth(config, { desktopPending, waitForCli: false });
     return send(res, json({
       ok: true,
       app: APP_NAME,
@@ -435,10 +442,9 @@ async function handleApi(req, res, pathname) {
       exePath: exePath(),
       // v1.0-S9 exe 改名 Ruyi.exe;双名兼容探测——先探新名,再探旧名(兼容窗口:存量安装/旧 launcher,建议 v2.0 收口)。
       exePresent: fs.existsSync(path.join(externalRoot(), 'Ruyi.exe')) || fs.existsSync(path.join(externalRoot(), 'WinClaudeWorkbench.exe')),
-      isPkg: isPkg(),
+      isPkg: isPkg(), ...(agentCliSearching ? { agentCliSearching } : {}),   // neither found nor missing yet: the page says so and asks again
       config: maskProviders(config), // F2: never emit plaintext provider api keys in the response
       semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
-
       permissionModes: PERMISSION_MODES,
       ...conversationStatus,
       providerPresets: PROVIDER_PRESETS, // v0.5: built-in OpenAI-compatible provider templates (local Ollama/LM Studio + custom; no vendor presets)
@@ -1942,9 +1948,21 @@ async function warmWorkbenchServices(config){
   ]);
 }
 
+// When this process began, as Windows says it: only a PowerShell tells, and only a later start or the motion program asks for it.
+// So it is added to runtime.json once the server answers, and as nobody waits it may take a minute on a busy computer. Dying in
+// between is no loss: a record of this version without it is let through by its version (01g checkLegacyRuntime). A record that is
+// no longer ours is left alone.
+async function noteProcessStart(file, record) {
+  try {
+    const processStartFileTime = await ServerOwnership.windowsProcessStart(process.pid, 60000);
+    if (!processStartFileTime) return;
+    const now = safeJsonParse(await fsp.readFile(file, 'utf8'));
+    if (now?.pid === record.pid && now.token === record.token) await atomicWriteJson(file, { ...record, processStartFileTime }, { mode: 0o600 });
+  } catch { /* the record stays as it is */ }
+}
+
 async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   beginBootCliPathProbes();
-  const windowsProcessStart = ServerOwnership.windowsProcessStart();
   try {
     await ensureDirs();
   } catch (error) {
@@ -1976,7 +1994,8 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // Wave 80: start warming after crash/intervention reconciliation and overlap it with configuration sync
   // plus the default classic-shell hydration. It never delays listen; the empty-directory guard keeps later
   // external-import discovery authoritative.
-  void warmPretenderProjectionIndex().catch(() => {});
+  // Nor does it wait for the command line programs: the first reading of the column on the left joins this one.
+  void runWithProvisionalCliPaths(() => warmPretenderProjectionIndex()).catch(() => {});
   // 第29波(§29b): boot 自动恢复分级(opt-in,默认 false=零行为变化)。放在诚实标死【之后】、fire-and-forget:
   // 恢复失败/慢盘绝不阻塞 boot;真正的续跑在 runAgentWorkflow 内自走调度环。
   void waitForBootCliPathProbes().then(() => autoResumeInterruptedRuns()).catch(() => {}).then(() => SubWorkspaceHooks.sweep()).catch(() => {});
@@ -2048,7 +2067,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
         return send(res, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'x-workbench-version': VERSION, 'x-overlay-id': OVERLAY_ID },
           body: JSON.stringify({ ok: true, app: APP_NAME, version: VERSION, overlayId: OVERLAY_ID, launchMode: LAUNCH_MODE, uptimeSec: Math.round(process.uptime()) }) });
       }
-      if (u.pathname.startsWith('/api/')) return await handleApi(req, res, u.pathname);
+      if (u.pathname.startsWith('/api/')) return await serveApi(req, res, u.pathname);
       return send(res, await serveStatic(u.pathname, req));
     } catch (err) {
       // 128f-①(用户首启走查第二句「查看日志诊断似乎显示不出具体原因」):漏到这里的异常修前只回一个 500,日志里
@@ -2068,17 +2087,15 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   });
   // 118c: 实际监听端口可能不是请求的那个(原端口被别的程序占着时自动往后找)。下面的 runtime.json、
   // 控制台 URL 与 --open 全部用【实际】端口,前端顶部条另有 START_NOTICE.portFallback 说明改用了谁。
-  const processStartFileTime = await windowsProcessStart;
   const port = await listenWithFallback(server, requestedPort, host, config);
   finishBootCliPathProbes(); // No await before the runtime token handshake below.
   const url = `http://${host}:${port}/`;
   // Port+token handshake file for the permission-bridge MCP child; also useful for tooling.
   const runtimeToken = crypto.randomBytes(16).toString('hex');
   RUNTIME.port = port; RUNTIME.host = host; RUNTIME.token = runtimeToken;
-  await atomicWriteJson(path.join(dataRoot(), 'runtime.json'),
-    { port, host, pid: process.pid, token: runtimeToken, overlayId: OVERLAY_ID, version: VERSION, launchMode: LAUNCH_MODE, startedAt: nowIso(),
-      ...(processStartFileTime ? { processStartFileTime } : {}) },
-    { mode: 0o600 }).catch(() => {});   // 安全走查 S11:里面是接口令牌,只给属主读写(POSIX;Windows 靠用户目录 ACL)
+  const runtimeFile = path.join(dataRoot(), 'runtime.json');
+  const runtimeRecord = { port, host, pid: process.pid, token: runtimeToken, overlayId: OVERLAY_ID, version: VERSION, launchMode: LAUNCH_MODE, startedAt: nowIso() };
+  await atomicWriteJson(runtimeFile, runtimeRecord, { mode: 0o600 }).catch(() => {});   // 安全走查 S11:里面是接口令牌,只给属主读写(POSIX;Windows 靠用户目录 ACL)
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.capture)DesktopLifetimeHooks.capture({server,listener:{host,port}});
   if (typeof PrivacyCore.configHooks.consumerListen === 'function') await PrivacyCore.configHooks.consumerListen();
   console.log(`${APP_NAME} ${VERSION}  (launch: ${LAUNCH_MODE}, overlay ${OVERLAY_ID})`);
@@ -2087,6 +2104,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   console.log(`Server source: ${externalServerJs() || '(baked exe)'}`);
   // /health and the token handshake are live already. Boot consumers must now use
   // the real discovered CLI paths, including verified shim-to-exe upgrades.
+  void noteProcessStart(runtimeFile, runtimeRecord);
   config = await readConfig();
   // Fixed public warm input is encoded by the resident transport itself. No
   // user query/cache is involved, and HTTP/UI readiness does not await loading.

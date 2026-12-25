@@ -8,7 +8,7 @@ import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
 import { $, el, fileBasename, toast, toastKeptCopies, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
-import { agentCliMeta } from './agent-cli-registry.js';
+import { agentCliMeta, agentCliState } from './agent-cli-registry.js';
 import { icon } from './icons.js';
 import { buildRuyiMark } from './brand-mark.js';
 import { getLocale, setLocale, t, tCount } from './i18n.js';
@@ -38,6 +38,8 @@ import { unnamedPrivacyFailure } from './privacy-failure.js';
 import { decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
+import { createThreadCopies } from './thread-copies.js';
+import { createThreadOpening } from './thread-opening.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
@@ -138,6 +140,12 @@ function restoreOpenDetails(host, open) {
   for (const node of host.querySelectorAll('details')) {
     if (open.has(openDetailsKey(node, seen))) node.open = true;
   }
+}
+
+function grantTierOf(tool) {
+  if (tool === 'powershell_run' || tool === 'script_run' || tool === 'Bash') return 'exec';
+  if (tool === 'file_read' || tool === 'file_list') return 'read';
+  return 'edit';
 }
 
 export function createSessionExperienceDomain({
@@ -363,6 +371,7 @@ let sessionOpenSeq = 0;
 let sessionChoices = 0;
 let sessionOpenPending = null;
 let sessionOpenRefreshPending = false;
+const threadCopies = createThreadCopies({ api }), threadOpening = createThreadOpening({ state, repaint: () => { paintSessionTitle(); renderSessions({ refresh: false }); } });
 // 右栏那几页（文件／产物／改动）讲的是当前线程：换线程时说一声，由右栏自己重读正开着的那一页（navigation-controls.js）。
 function announceThreadShown(created = false) { setTimeout(() => document.dispatchEvent(new CustomEvent('ruyi:thread-shown', { detail: { created } })), 0); }
 async function openSession(id, opts = {}) {
@@ -371,13 +380,13 @@ async function openSession(id, opts = {}) {
   if (!restore) sessionChoices += 1;
   const seq = ++sessionOpenSeq;
   invalidateImageOperations();
-  sessionOpenPending = seq;
+  sessionOpenPending = seq; if (!restore) threadOpening.begin(id, seq);
   try {
     const executionRead = ++sessionExecutionReadSeq;
-    const res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`);
+    const res = await threadCopies.read(id);
     if (seq !== sessionOpenSeq || executionRead !== sessionExecutionReadSeq || res?.session?.id !== id) return;   // 已经有更新的一次「换会话」了，这一发晚到的回包不许再写回去
     const prevId = state.currentSession?.id;
-    const switchedSession = prevId !== id;
+    const switchedSession = prevId !== id; if (switchedSession) threadCopies.keep(state.currentSession);
     state.currentSession = res.session;
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     rememberMessagesStamp(res.session.messages, res.messagesStamp);
@@ -427,6 +436,7 @@ async function openSession(id, opts = {}) {
       renderContextMeter(latestUsage(state.currentSession));
     }).catch(() => {});
   } finally {
+    threadOpening.end(seq);
     if (sessionOpenPending === seq) {
       sessionOpenPending = null;
       if (sessionOpenRefreshPending) { sessionOpenRefreshPending = false; void refreshLiveTurn(); }
@@ -524,11 +534,6 @@ async function stopMission() {
 // 档位色(复用权限徽章语义):read=安全 / edit=可撤 / exec=高危。exec 视觉上必须更重。
 function grantTierLabel(tier) {
   return { read: t('permission.read'), edit: t('permission.edit'), exec: t('permission.execute') }[tier] || tier;
-}
-function grantTierOf(tool) {
-  if (tool === 'powershell_run' || tool === 'script_run' || tool === 'Bash') return 'exec';
-  if (tool === 'file_read' || tool === 'file_list') return 'read';
-  return 'edit';
 }
 function fmtRemain(ms) {
   const m = Math.max(0, Math.round(ms / 60000));
@@ -974,8 +979,9 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
 // v1.0.2 (F6c): CLI 缺失的友好引导卡。后端契约:聊天错误事件带 code:'cli-missing'(另一 agent 正在实现)。
 // 向后兼容:没有 code 字段时走原始错误渲染,不依赖后端已上线 —— 只有 code==='cli-missing' 才走这张卡。
 // 主张「推荐直接配置 API 引擎」+ 按钮直达设置 Providers 页签;次链接给「配置 Claude CLI 路径」。
-function cliMissingCard() {
-  const cliName = engineLabel() || 'Agent CLI';
+// name：存下来的那一轮当时用的程序（人后来可能换了引擎）；实时那一次就是现在选的。
+function cliMissingCard(name = '') {
+  const cliName = name || engineLabel() || 'Agent CLI';
   const card = el('div', 'error-card cli-missing-card');
   const head = el('div', 'error-card-head');
   head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', t('error.cliMissing.title', { engine: cliName })));
@@ -1103,13 +1109,13 @@ function newSession(options = {}) {
 async function createThread(options, making) {
   const cwd = options.cwd != null ? String(options.cwd) : (state.config.defaultWorkspace || '');
   const seq = making.seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
-  document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
+  threadOpening.drop(); document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
   // 50-fix(标题不生成):不再把本地化占位名(新会话/New chat)当标题传给后端 —— 后端回合结束的
   // 自动命名以 'New session' 占位判定,中文占位名永不匹配导致所有会话标题卡死。传空串,
   // 后端默认 'New session' → 首轮结束自动命名生效;展示侧经 isUntitledTitle 本地化占位。
   const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });
   if (seq !== sessionOpenSeq) return null;
-  invalidateImageOperations(); cutTurns.forget();
+  invalidateImageOperations(); cutTurns.forget(); threadCopies.keep(state.currentSession);
   state.currentSession = res.session;
   options.onSelected?.();
   state.resumable = null; // fresh session never dangles
@@ -1442,7 +1448,7 @@ function bindLiveEventStream() {
     // Fetch only on completion push, never a polling timer. Do not replace a streaming message tree.
     void (async () => {
       const id = data.sessionId; if (state.currentSession?.id !== id) return;
-      const response = await api(`/api/sessions/${encodeURIComponent(id)}`);
+      const response = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`);
       if (!response?.ok || state.currentSession?.id !== id) return;
       const fresh = (response.session.messages || []).filter(m => m.backgroundJobId);
       // D2 (live-full-text): the client message array is the on-disk plane; a session view without it
@@ -1535,10 +1541,10 @@ async function refreshLiveTurn() {
     // 要把整份会话换上来的这一支必须拿【刚读的】那份:304 回的 res.session 是上一拍的旧引用(期间可能被本地改过/换过),
     // 与信封无关,信封才是 304 保证「没变」的那部分。所以撞上 304 就无条件重读一发;轻量信封(view:'live')里没有会话本身,同理。
     if (res.notModified || res.view === 'live') {
-      try { res = await api(`/api/sessions/${encodeURIComponent(id)}`); } catch { res = null; }
+      try { res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`); } catch { res = null; }
       if (executionRead !== sessionExecutionReadSeq || !res || !res.ok || res.session?.id !== id || state.currentSession?.id !== id || state.streaming || activeTurns.has(id)) { syncLivePolling(); return; }
     }
-    state.currentSession = res.session;
+    state.currentSession = res.session; rememberMessagesStamp(res.session.messages, res.messagesStamp);
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     state.resumable = res.resumable || null;
     liveTurnCardEls = null; cutTurns.read(state.currentSession);
@@ -1664,9 +1670,10 @@ function reconcileMessageChildren(box, wanted) {
 function paintSessionTitle(session = state.currentSession) {
   const node = $('sessionTitle');
   if (!node) return;
+  const opening = state.openingThread; if (opening && opening.id !== state.currentSession?.id) session = opening.row;
   const shown = sessionHeadTitle(state.displayTitles, session, t('session.untitled'));   // 没有线程（刚删掉）时也回到「未命名线程」，不留着上一条的名字
   if (node.textContent !== shown) node.textContent = shown;
-  node.title = session ? shown : '';
+  node.title = session ? shown : ''; const id = String(state.currentSession?.id || ''); if (node.dataset && node.dataset.threadId !== id) node.dataset.threadId = id;
 }
 function renderCurrentSession() {
   const session = state.currentSession;
@@ -1883,6 +1890,7 @@ function buildOnboardEngine() {
   }
   // v1.0.2 (F6a):无可用引擎时 —— API 引擎优先。主卡片推荐配 API Key(DeepSeek 注册即得免费额度),
   // 「去配置」直达设置 Providers 页签;Claude CLI 收进折叠的次要入口(details),不再与 API 并列抢注意力。
+  if (agentCliState(state.config, state.status, state.config?.agentCliType) === 'searching') return el('div', 'onboard-engine', t('status.agentCliSearching', { engine: agentCliMeta(state.config?.agentCliType).label }));
   const card = el('div', 'onboard-engine warn');
   card.appendChild(el('div', 'onboard-eng-warn-title', t('onboarding.engine.configureKey.title')));
   card.appendChild(el('div', 'onboard-eng-sub', t('onboarding.engine.configureKey.description')));
@@ -2161,10 +2169,7 @@ function assemblePlaybookPrompt(pb, values) {
 // The single conditional call-to-action for the empty state (§4.7), or null when everything's healthy.
 function buildEmptyCTA() {
   if (!isProviderMode()) {
-    const cli = agentCliMeta(state.config?.agentCliType);
-    const detected = state.status?.[cli.detectedKey];
-    const configured = state.config?.[cli.pathKey];
-    if (!detected && !configured) {
+    if (agentCliState(state.config, state.status, state.config?.agentCliType) === 'missing') {
       const b = el('button', 'primary empty-cta', t('emptyState.configureClaude'));
       b.onclick = () => { openModal('settingsModal'); switchSettingsTab('claude', true); };
       return b;
@@ -2196,7 +2201,7 @@ function buildEmptyCTA() {
     paintSessionTitle,
     loadAutonomyGrants,
     newSession,
-    threadBeingCreated,
+    threadBeingCreated, threadBeingOpened: threadOpening.waiting,
     sessionSelectionSeq: () => sessionOpenSeq, threadOnItsWay: () => sessionOpenPending === sessionOpenSeq,   // chosen, not here yet
     onboardingStepsFor: onboardingWizard.onboardingStepsFor,
     openBulkCleanupModal,

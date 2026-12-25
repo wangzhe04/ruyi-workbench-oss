@@ -1795,7 +1795,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     });
     onEvent({ type: 'subagent_usage', id: subagentId, agentKey, inTok: subIn, outTok: subOut, cost, currency, estimated }); // 29c: 同 Claude 路径(两引擎对称)
   } catch { /* accounting must never break the sub-agent */ }
-  onEvent({ type: 'subagent', id: subagentId, state: 'end', ok, resultChars: finalText.length, task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel, engine: 'openai' });
+  onEvent({ type: 'subagent', id: subagentId, state: 'end', ok, resultChars: finalText.length, ...helperSays(ok ? finalText : blocker?.error || subErr || finalText), task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel, engine: 'openai' });
   if (!ok) {
     const fail = { ok: false, error: blocker?.error || subErr || '子代理未产出结论', result: finalText, iters, toolCalls: toolCallCount };
     if (blocker) fail.errorClass = blocker.errorClass;

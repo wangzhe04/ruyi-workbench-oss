@@ -8,11 +8,11 @@ import { downloadPrivacyExport, copyDisclosureSource } from './js/privacy-export
 // util.js = 无状态 DOM/格式化小工具;net.js = token 读取 + 带鉴权头的 api() 封装。
 // index.html 的 <script src="/app.js"> 已加 type="module" 以启用 import(head 内预绘脚本不受影响)。
 import { state, MSG_WINDOW_THRESHOLD } from './js/state.js';
-import { $, el, keepEndInView, escapeHtml, fmtTime, fmtTokens, toast, toastKeptCopies, autoGrow, paintSessionMeta, bindKeyboardClick } from './js/util.js';
+import { $, el, keepEndInView, escapeHtml, fmtTime, fmtTokens, toast, toastKeptCopies, autoGrow, growTyped, paintSessionMeta, bindKeyboardClick } from './js/util.js';
 import { sayToThread } from './js/thread-say.js'; import { authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, readNdjsonStream, initToken, setNetworkErrorMessage } from './js/net.js';
 import { icon, hydrateIcons } from './js/icons.js';
 import { initI18n, setLocale, t, tCount } from './js/i18n.js';
-import { activeTurnUserIsPersisted, normalizeTurnSegments, turnToolAnchorId } from './js/turn-narrative.js';
+import { activeTurnUserIsPersisted, normalizeTurnSegments, turnToolAnchorId, turnTouched } from './js/turn-narrative.js';
 import { createChatScrollController, enableSmoothWheelScroll } from './js/chat-scroll.js';
 import { createSettingsOperationsDomain } from './js/settings-operations.js';
 import { mountReference } from './js/reference-player.js';
@@ -46,11 +46,11 @@ import { createChatStaticRenderer } from './js/chat-static-renderer.js'; import 
 import { createChatStreamRuntime, rememberMessagesStamp } from './js/chat-stream-runtime.js';
 import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js'; import { createFolderWait } from './js/folder-wait.js'; import { motionTitle } from './js/motion-card.js';
 async function moved({ sessionId, cwd }, from) {   // a thread that waited for its folder (`from`) works in another one now: this very thread, or a new one that goes on for it
-  if (state.currentSession?.id !== from) return; if (sessionId !== from) return openSession(sessionId);   // the person may look at another thread by now
+  if (state.currentSession?.id !== from) return; if (sessionId !== from) return state.openingThread || threadOnItsWay() || threadBeingCreated() ? undefined : openSession(sessionId);   // the person may look at another thread by now, or have chosen one
   state.currentSession.cwd = cwd; paintSessionMeta($('sessionMeta'), state.currentSession); renderWorkspacePicker(); }
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
 import { createAppFrame } from './js/app-frame.js'; // 121-K4
-import { createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js'; import { createEscStop } from './js/esc-stop.js';
+import { createBootData, createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js'; import { createEscStop } from './js/esc-stop.js';
 import { createEventStream } from './js/event-stream.js'; // 121-K2b
 import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; import { createLongConnections } from './js/long-connections.js'; import { createThreadFollow, createTailFollow } from './js/thread-follow.js'; // 135c:线程内后台任务条；每条线程自己的草稿
 import { confirmDanger } from './js/confirm-panel.js'; import { createMemoryFolderLine } from './js/memory-folder-line.js';
@@ -204,7 +204,7 @@ const {
   renderProviders,
   focusProviderKey,
   renderStatusLine, renderStartNotice,
-  saveConfigPartial,
+  saveConfigPartial, settingsRead,
   saveSettings, saveTemplates,
   updateEngineDependentUI,
   updateSearchBackendVisibility,
@@ -239,7 +239,7 @@ function attachReferenceFrame(file, sessionId) {
   if (sessionId && sessionId !== state.currentSession?.id) return;
   return uploadFiles([file]);
 }
-const lines = createLongConnections(); lines.hold(); /* 这一扇窗的事件流 */ const drafts = createComposerDrafts({ input: $('promptInput'), currentId: () => state.currentSession?.id || '', cameBack: (id, files) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); filesBack(id, files); if (here && !state.streaming) renderCurrentSession(); toast(here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
+const lines = createLongConnections(); lines.hold(); /* 这一扇窗的事件流 */ const drafts = createComposerDrafts({ input: $('promptInput'), currentId: () => state.currentSession?.id || '', boxHeld: true, cameBack: (id, files) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); filesBack(id, files); if (here && !state.streaming) renderCurrentSession(); toast(here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
 const {
   buildStaticToolGroup,
   ctxTokensOf,
@@ -270,7 +270,7 @@ const {
   updateContextMeter,
   usageLine,
   wrapPreWithCopy,
-} = createChatRenderPrimitives({
+} = createChatRenderPrimitives({ settingsRead: () => settingsRead(),
   openHyperLinkProject, warmHyperLink, worksThread: id => stewardShellGuard?.worksThread(id),
   bindDisclosureSource, copyDisclosure: (node, options) => copyDisclosureSource(node, { ...options, renderMarkdownInto }),
   $,
@@ -335,9 +335,9 @@ const {
   api,
   apiErrText,
   agentCliMeta,
-  activeTurnUserIsPersisted,
+  activeTurnUserIsPersisted, turnTouched,
   appendToolOutput: (...args) => appendToolOutput(...args),
-  sayToThread, readNdjsonStream, holdLine: lines.hold, words: { begun: drafts.begun, sending: (...args) => { memoryFolderLine.sent(); return drafts.sending(...args); }, fly: (...args) => { memoryFolderLine.sent(); return drafts.fly(...args); }, landed: drafts.landed, loose: drafts.loose, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
+  sayToThread, readNdjsonStream, holdLine: lines.hold, words: { begun: drafts.begun, wordsAhead: drafts.wordsAhead, sending: (...args) => { memoryFolderLine.sent(); return drafts.sending(...args); }, fly: (...args) => { memoryFolderLine.sent(); return drafts.fly(...args); }, landed: drafts.landed, loose: drafts.loose, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
   autoGrow,
   cliMissingCard: (...args) => cliMissingCard(...args),
   compactNarrativeProcessRuns: (...args) => compactNarrativeProcessRuns(...args),
@@ -372,7 +372,7 @@ const {
   narrativeSemanticCard: (...args) => narrativeSemanticCard(...args),
   narrativeToolAnchor: (...args) => narrativeToolAnchor(...args),
   newSession: (...args) => newSession(...args),
-  sessionSelectionSeq: () => sessionSelectionSeq(), threadBeingCreated: () => threadBeingCreated(),
+  sessionSelectionSeq: () => sessionSelectionSeq(), threadBeingCreated: () => threadBeingCreated(), threadBeingOpened: () => threadBeingOpened(),
   openModal: (...args) => openModal(...args),
   pushRawEvent: (...args) => pushRawEvent(...args),
   refreshSessions: (...args) => refreshSessions(...args),
@@ -582,7 +582,7 @@ const {
   toggleUiMode,
 } = createWorkspacePreferencesDomain({
   apiErrText,
-  saveConfigPartial: patch => saveConfigPartial(patch),
+  saveConfigPartial: patch => saveConfigPartial(patch), settingsRead: () => settingsRead(),
   iconTextBtn: (...args) => iconTextBtn(...args),
   syncMoreMenuLabels: () => syncMoreMenuLabels(),
   normalizeTabsForUiMode: mode => normalizeTabsForUiMode(mode),
@@ -601,7 +601,7 @@ const {
   turnToolIndexCard,
   messageAttachmentStrip, stoppedNote,
 } = createChatStaticRenderer({
-  privacyFailure, errorCard: (...args) => errorCard(...args), resumeTurn: () => sendPrompt(t('chat.resume.prompt'), { attachments: [] }),
+  privacyFailure, errorCard: (...args) => errorCard(...args), cliMissingCard: name => cliMissingCard(name), resumeTurn: () => sendPrompt(t('chat.resume.prompt'), { attachments: [] }),
   bindDisclosureSource,
   bindMermaidDocument,
   attachmentImageUrl,
@@ -836,7 +836,7 @@ const {
   paintSessionTitle,
   loadAutonomyGrants,
   newSession,
-  sessionSelectionSeq, threadOnItsWay, threadBeingCreated,
+  sessionSelectionSeq, threadOnItsWay, threadBeingCreated, threadBeingOpened,
   openBulkCleanupModal,
   openThreadBatchModal,
   openOnboardingWizard,
@@ -1084,7 +1084,7 @@ function bindEvents() {
 
   // composer
   const ta = $('promptInput');
-  ta.addEventListener('input', () => { composerEditSequence++; autoGrow(ta); try { localStorage.setItem('wcw.draft', ta.value); } catch { /* ignore */ } updateSendBtn(); }); stewardShellDomain.drawer.connectThread({ drawMemory: renderMemoryProposalResult, drafts, trayAt, filesGone, errText: apiErrText, prepareImages: prepareProtectedImages }); // 50-fix:输入变化即时切「插话/停止」；草稿跟着线程走
+  ta.addEventListener('input', () => { composerEditSequence++; growTyped(ta); updateSendBtn(true); }); stewardShellDomain.drawer.connectThread({ drawMemory: renderMemoryProposalResult, drafts, trayAt, filesGone, errText: apiErrText, prepareImages: prepareProtectedImages }); // 50-fix:输入变化即时切「插话/停止」；草稿跟着线程走
   ta.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); pageStart.sendTyped(); }
   });
@@ -1216,7 +1216,7 @@ const { bootFailureKind, tagBootStep, bootStep, bootStepSync, renderBootFailure 
 
 // What was clicked, typed and sent before the page was ready.
 const pageStart = createPageStart({ box: () => $('promptInput'), sendButton: () => $('sendBtn'), hasFiles: () => state.attachments.length > 0, sendPrompt: () => sendPrompt(), openThread: () => state.currentSession?.id || '',
-  selection: () => sessionSelectionSeq(), threadOnItsWay: () => threadOnItsWay(), threadBeingCreated: () => threadBeingCreated(), keepers: text => drafts.keepers(text), resize: autoGrow, notSent: () => { toast(t('composer.notSentYet'), 'err'); $('promptInput').focus(); } });
+  selection: () => sessionSelectionSeq(), threadOnItsWay: () => threadOnItsWay(), threadBeingCreated: () => threadBeingCreated(), keepers: text => drafts.keepers(text), takeBox: () => drafts.takeBox(), resize: autoGrow, notSent: () => { toast(t('composer.notSentYet'), 'err'); $('promptInput').focus(); } });
 
 async function boot() {
   await initToken(); // 47c(S1):bootstrap 握手取 token 进 sessionStorage(HTML 不再明文下发);须在任何 api() 前
@@ -1259,21 +1259,20 @@ async function boot() {
 }
 // v1.5 (§1.3): boot 的「连本地服务 + 拉数据」段拆出成独立函数,供故障卡「重试连接」在不重跑 bindEvents
 // (会重复绑 addEventListener)的前提下重试。任何一步抛错都冒泡给调用方(boot().catch / 重试处理)渲染故障卡。
-async function bootData() {
-  // 每一步贴上步骤名（诊断里的「出错的那一步」）；不改次序、不改哪几步 await —— 没 await 的两发照旧不 await。
-  await bootStep('refreshStatus · GET /api/status', () => refreshStatus()); if (state.config?.locale && state.config.locale !== 'auto') await setLocale(state.config.locale); // 先换语言再画别的：修前左栏、右栏先按浏览器语言画一遍，有几处之后不再换
-  await bootStep('refreshSessions · GET /api/sessions', () => refreshSessions());
-  loadAgentWorkflows();
-  refreshPlaybooks(); // v0.9-S2: load playbook cards for the empty state (best-effort, non-blocking)
-  let last = null; try { last = localStorage.getItem('wcw.lastSession'); } catch { /* ignore */ }
-  const target = state.sessions.find(s => s.id === last) || state.sessions[0];
+const bootData = createBootData({ bootStep, bootStepSync,
+  // 先换语言再画别的：修前左栏、右栏先按浏览器语言画一遍，有几处之后不再换
+  readSettings: async () => { await refreshStatus(); if (state.config?.locale && state.config.locale !== 'auto') await setLocale(state.config.locale); },
+  readThreads: () => refreshSessions(),
+  alongside: () => { loadAgentWorkflows(); refreshPlaybooks(); }, // v0.9-S2: load playbook cards for the empty state (best-effort, non-blocking)
+  threadToOpen: () => { let last = null; try { last = localStorage.getItem('wcw.lastSession'); } catch { /* ignore */ } return state.sessions.find(s => s.id === last) || state.sessions[0]; },
   // 128f：restore —— 这是缺省不是选择；用户在它发出之前已经点过一条，它就让路（见 session-experience.js openSession 头注）。
-  if (target) await bootStep('openSession · GET /api/sessions/:id', () => openSession(target.id, { restore: true }));
+  openThread: thread => openSession(thread.id, { restore: true }),
   // v1.0-S3 (A): no session to open (fresh install) → render the empty state now so the first-run 引导
   // variant appears deterministically (isFirstRun() reads the now-loaded sessions + config, not just the
   // best-effort playbook re-render).
-  else bootStepSync('renderCurrentSession', () => renderCurrentSession());
-}
+  drawEmpty: () => renderCurrentSession(),
+  drawAgain: () => { renderSessions(); if (!state.streaming) renderCurrentSession(); },
+});
 // v1.5 (§1.3): 首次连接本地服务失败 —— 不再只把英文错误塞进状态行 + toast,而是在对话区渲染显式故障卡
 // (大标题 +「无法连接本地服务」+ 三条可能原因 +「重试连接」+「查看日志/诊断」)。主画像第一次翻车最狠的点。
 boot().catch(err => { globalThis.ruyiEarly?.release(false); renderBootFailure(err); });

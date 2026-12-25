@@ -47,10 +47,12 @@ const TurnEnd = (() => {
   // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
   // (failureSaysAll: the failure instead). unheard: the text is what the program printed and not an answer it streamed. reasonInText: error stands in text already. ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
   // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
+  // nothingSent: the model was never asked (09 endUnprepared), so a repetition does nothing twice. If it could not be saved, the class says that
+  // too: the words added meanwhile are gone from the queue and stand only on the screen.
   // ownTodos, ownHistory (provider history kept here), heard (words of an earlier turn that the model has read now, 05b unheardWords), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   async function finish(turn) {
-    const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
+    const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped, endedAt = Date.now();
     const note = failureNote(turn), gap = turn.text && note ? '\n\n' : '', text = turn.text + gap + note, errorClass = turn.errorClass || (turn.idleMs ? 'idle_timeout' : undefined);
     if (turn.unheard && turn.text) turn.segments.consume({ type: 'assistant_delta', text: turn.text });   // a reload draws the segments
     if (note) {
@@ -67,7 +69,7 @@ const TurnEnd = (() => {
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
     wordsWereRead(turn.heard || [], session.turnSeq);
     // Nothing of an ended turn may be stored as still running.
-    turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
+    turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成', endedAt);
     session.messages.push({
       role: 'assistant', content: text, turnSeq: session.turnSeq, thinking: turn.thinking || undefined,
       toolCalls: toolCalls.length ? toolCalls : undefined, segments: turn.segments.snapshot(), nativeAgents: turn.nativeAgents?.length ? turn.nativeAgents : undefined,
@@ -90,7 +92,8 @@ const TurnEnd = (() => {
     const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner, takeFromHead: head => takeChoices(session, head, turn.ownTodos) }).catch(failure => { unsaved = failure; return true; })), overtaken = superseded ? { superseded } : {};
     // The answer could not be written down. What the turn did has happened all the same: the class says so, and so neither the
     // scheduler nor the steward does it again by itself (06j schedulerMayHaveExecuted).
-    if (unsaved) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着,也可能是磁盘满了` };
+    if (unsaved && turn.nothingSent) end = { ok: false, errorClass: 'launch_error:not_saved', error };
+    else if (unsaved) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着,也可能是磁盘满了` };
     const kept = !superseded && !unsaved;
     if (kept) works.told(summary.works);
     if (kept) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
@@ -115,9 +118,13 @@ const TurnEnd = (() => {
   // A turn that could not even start: no program, no address or no model. It says so in the conversation. It has done nothing,
   // so there is nothing to sum up, and what the thread was still to be told waits for the next turn.
   async function refuse(turn) {
-    const { session, onEvent, text, errorClass, error } = turn;
+    const { session, onEvent, text, errorClass, error } = turn, segments = createTurnSegmentBuilder();
     if (turn.executionOwner) turn.executionOwner.did = { how: 'none' };
-    session.messages.push({ role: 'assistant', content: text, segments: [{ id: 'segment-1', type: 'text', text }], traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
+    // The reason stands beside the sentence, so that a reload draws the card with the way to the settings as well.
+    segments.consume({ type: 'assistant_delta', text });
+    // Which provider it was stands there too: the person may use another one by the time the card is clicked.
+    segments.consume({ type: 'result', ok: false, error, errorClass, providerId: turn.who.providerId, ...turn.result });
+    session.messages.push({ role: 'assistant', content: text, segments: segments.snapshot(), traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     await saveSession(session, { executionOwner: turn.executionOwner });
     onEvent({ type: 'assistant_delta', text });
@@ -162,6 +169,9 @@ const TurnEnd = (() => {
   // 04 and 13i), so that nobody reads "no record" in between. Second step, `write()`, when the thread is free again.
   function outcome(run) {
     const { session, owner, body, source, result, error, stopped, stillOwned } = run, id = session.id, seq = Number(session.turnSeq) || 0;
+    // The engine is through. What it left on the list of running turns (it broke off with an error) goes now, before 10 tells the list
+    // that the turn is over: it would go on to show the thread as running, take words for it, and nothing could wake it.
+    if (activeChildren.get(id)?.executionOwner === owner) stopSession(id, 'broke_off');
     const over = () => { if (turnOutcomePending.get(id) === owner) turnOutcomePending.delete(id); };
     // One that a newer turn has overtaken leaves the record to that one. The steward's own conversation has none.
     const mine = stillOwned && !result?.superseded && seq > (Number(owner.turnSeqAtStart) || 0) && (source === 'scheduler' || id !== STEWARD_SESSION_ID);

@@ -722,7 +722,7 @@ export function createArtifactChangesDomain({
     session: () => state.currentSession,
     async reload() {
       const sessionId = state.currentSession?.id;
-      const result = await api(`/api/sessions/${sessionId}`);
+      const result = await api(`/api/sessions/${sessionId}?view=transcript`);
       if (result && result.session && state.currentSession?.id === sessionId) state.currentSession = result.session;
     },
   };

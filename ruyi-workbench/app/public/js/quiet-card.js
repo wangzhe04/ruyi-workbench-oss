@@ -470,7 +470,7 @@ export function createQuietCard({
     const title = byId('sessionTitle');
     if (globalThis.MutationObserver && title) {
       new globalThis.MutationObserver(() => { dismissCurrent(); })
-        .observe(title, { childList: true, characterData: true, subtree: true });
+        .observe(title, { childList: true, characterData: true, subtree: true, attributeFilter: ['data-thread-id'] });
     }
     return true;
   }

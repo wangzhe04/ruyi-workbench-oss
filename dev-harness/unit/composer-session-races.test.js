@@ -530,3 +530,9 @@ test('with protection on, a code block of a fresh answer can be copied at once t
   await plain.begin('question'); await plain.say({ type: 'assistant_delta', text: first }); await plain.end();
   same(copy.disclosureSourceFor(plain.box.children.at(-1).querySelector('.md'))?.locator.slot, 'content');
 });
+
+test('while another thread opens nothing stops the turn of the old one: the head says the other name', async () => {
+  const fx = fixture(); fx.choose('A'); const pending = fx.send('给 A 的'); await tick(); abortable(fx);
+  fx.state.openingThread = { id: 'B' }; await fx.runtime.stopTurn(); assert.equal(fx.streams[0].signal.aborted, false);
+  fx.state.openingThread = null; await fx.runtime.stopTurn(); await pending; assert.equal(fx.streams[0].signal.aborted, true);
+});

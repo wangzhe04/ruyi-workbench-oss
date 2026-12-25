@@ -5,7 +5,7 @@
 //
 // 从本机工作台配置读取当前 active provider（key 只存在于临时配置和进程内，不写报告），
 // 通过真实 Workbench HTTP 回合比较：
-//   G1: runtimeVolatileTailLayoutV1 off/on —— layout_shadow 与 provider cachedInputTokens
+//   G1: runtimeVolatileTailLayoutV1 off/on —— provider cachedInputTokens
 //   G2: runtimeAppendOnlyToolSchemasV1 off/on —— schema freeze、跨轮缓存与任务正确性
 //   #2a: runtimeExecResultCacheV1 off/on —— 重复 file_read 的命中/本地工具耗时/结果等价
 //   #2a-large: 4 个约 2MB 文件、每个首行读取重复 3 次 —— 放大本地读盘/解析差异
@@ -174,7 +174,6 @@ async function runTurns(scenario, turns) {
     const logs = readLogs(stack.home);
     const completions = logs.filter(e => e.kind === 'model_call_completed');
     const starts = logs.filter(e => e.kind === 'model_call_started');
-    const shadows = logs.filter(e => e.kind === 'layout_shadow');
     const freezes = logs.filter(e => e.kind === 'tool_schema_freeze');
     const cache = logs.filter(e => e.kind === 'exec_result_cache');
     const totals = logs.filter(e => e.kind === 'econ_call_totals');
@@ -186,7 +185,6 @@ async function runTurns(scenario, turns) {
       aggregate: { ...usage, cachedRatio: usage.input ? usage.cached / usage.input : 0, cost: costOf(usage), wallMs: rows.reduce((n, r) => n + r.wallMs, 0) },
       modelCalls: completions.map(e => ({ input: Number(e.inputTokens) || 0, output: Number(e.outputTokens) || 0, cached: Number(e.cachedInputTokens) || 0, llmMs: Number(e.llmMs) || 0, state: e.state || '' })),
       schemaFingerprints: starts.map(e => String(e.toolSchemaFingerprint || '')),
-      layoutShadow: shadows.map(e => ({ sentLayout: e.sentLayout || '', stablePrefixCharsSent: Number(e.stablePrefixCharsSent) || 0, stablePrefixCharsAlt: Number(e.stablePrefixCharsAlt) || 0, totalCharsSent: Number(e.totalCharsSent) || 0, totalCharsAlt: Number(e.totalCharsAlt) || 0 })),
       schemaFreeze: freezes.map(e => ({ state: e.state || '', added: Array.isArray(e.added) ? e.added.length : 0, missing: Array.isArray(e.missing) ? e.missing.length : 0 })),
       execCache: cache.map(e => ({ outcome: e.outcome || '', reason: e.reason || '', bytes: Number(e.bytes) || 0, lookupMs: Number(e.lookupMs) || 0 })),
       toolMetrics: {
@@ -215,15 +213,6 @@ function comparePair(a, b, kind) {
     inputDelta: delta(a.aggregate.input, b.aggregate.input), outputDelta: delta(a.aggregate.output, b.aggregate.output),
     costDelta: delta(a.aggregate.cost, b.aggregate.cost), wallDelta: delta(a.aggregate.wallMs, b.aggregate.wallMs),
   };
-  if (kind.startsWith('G1')) {
-    const avg = xs => xs.length ? xs.reduce((n, x) => n + (x.totalCharsSent ? x.stablePrefixCharsSent / x.totalCharsSent : 0), 0) / xs.length : null;
-    const altAvg = xs => xs.length ? xs.reduce((n, x) => n + (x.totalCharsAlt ? x.stablePrefixCharsAlt / x.totalCharsAlt : 0), 0) / xs.length : null;
-    // `layoutShadow` is already filtered to the sent layout in each scenario; keep the
-    // first request in the denominator so the comparison reflects the same four calls.
-    result.baselineStableShare = avg(a.layoutShadow); result.candidateStableShare = avg(b.layoutShadow);
-    result.baselineAltTailShare = altAvg(a.layoutShadow); result.candidateAltFirstShare = altAvg(b.layoutShadow);
-    result.stableShareDeltaPp = ((result.candidateStableShare || 0) - (result.baselineStableShare || 0)) * 100;
-  }
   if (kind === 'G2') {
     result.baselineFreezeEvents = a.schemaFreeze.length; result.candidateFreezeEvents = b.schemaFreeze.length;
     result.candidateFreezeStates = b.schemaFreeze.map(x => x.state);

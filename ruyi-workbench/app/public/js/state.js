@@ -13,6 +13,7 @@ export const state = {
   config: {},
   sessions: [],
   currentSession: null,
+  openingThread: null,   // 点了、还没读出来的那一条（thread-opening.js）；线程头的名字和左栏的选中先跟着它
   displayTitles: new Map(), // 线程名的【展示名】：sessionId → 服务端 displayTitle（会话信封与 thread.state 推送写入；见 thread-facts.js rememberDisplayTitle）。线程头只读它，不再自己拿 session.title 原话当名字
   attachments: [],
   uploading: 0,           // F13: 在飞的附件上传数(app.js uploadFiles 维护;sendPrompt 据此拦发送,免得附件漏掉挂到下一条)

@@ -134,7 +134,15 @@ class Text {
   constructor(text) { this.nodeType = 3; this.data = String(text); this.parentNode = null; }
   get textContent() { return this.data; }
   set textContent(value) { this.data = String(value); }
+  get length() { return this.data.length; }
+  appendData(more) { this.data += more; }
+  deleteData(from, count) { this.data = this.data.slice(0, from) + this.data.slice(from + count); }
   remove() { this.parentNode?.removeChild(this); }
+  replaceWith(...nodes) { this.parentNode.insertBefore(nodes[0], this); this.remove(); }
+}
+class Comment extends Text {
+  constructor(text) { super(text); this.nodeType = 8; }
+  get textContent() { return ''; }
 }
 const asNode = node => (node !== null && typeof node === 'object' ? node : new Text(node));
 class ClassList {
@@ -297,6 +305,7 @@ class Document extends Target {
   createElement(tag) { return new Element(tag); }
   createElementNS(_, tag) { return new Element(tag); }
   createTextNode(text) { return new Text(text); }
+  createComment(text) { return new Comment(text); }
   createDocumentFragment() { return new Element('#fragment'); }
   getElementById(id) {
     const find = at => { for (const node of at.children) { const found = node.attributes.id === id ? node : find(node); if (found) return found; } return null; };

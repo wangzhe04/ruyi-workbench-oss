@@ -15,7 +15,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-tool-loading-cache-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), root));
 process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR = '1';
 const srv = require('../lib/server-internals').loadServerInternals(['defaultConfig', 'buildOpenAiTools', 'createToolLoadingState', 'classifyToolPacks', 'flushWorkbenchLogs',
-  'createSession', 'loadSession', 'saveSession', 'runSessionTurn', 'toolSchemaFreezeBySessionMap', 'layoutShadowPrevBySessionMap']);
+  'createSession', 'loadSession', 'saveSession', 'runSessionTurn', 'toolSchemaFreezeBySessionMap']);
 after(async () => { await srv.flushWorkbenchLogs({ allowFailure: true }); fs.rmSync(root, { recursive: true, force: true }); });
 
 const cfg = srv.defaultConfig();
@@ -107,7 +107,6 @@ test('one thread switches chat → responses → anthropic → chat and restores
     }
     assert.equal(saved.toolSchemaRoutes.length, 3);
     assert.ok(!JSON.stringify(saved.toolSchemaRoutes).includes(fake.url));
-    assert.ok(!JSON.stringify([...srv.layoutShadowPrevBySessionMap.values()]).includes('CHAT_ORIGINAL_'));
   } finally { await fake.close(); }
 });
 let keySeq = 0;

@@ -1805,7 +1805,7 @@ async function writeSessionIndex(entries, map = null) {
   await fsp.mkdir(paths.sessions, { recursive: true });
   const text = JSON.stringify(entries, null, 2);
   let plainAllowed = false;
-  try { plainAllowed = (await readConfig()).workDataEncryptionV1 !== true; } catch { /* unknown takes the strict store path */ }
+  try { plainAllowed = (await readConfig({ cliPaths: 'provisional' })).workDataEncryptionV1 !== true; } catch { /* unknown takes the strict store path */ }
   // OFF's existing memo contract avoids rereading an already-proven ordinary array on every 200ms
   // flush. Its complete file stamp must still match now; encrypted/decrypted records never get this
   // proof. Any replacement, mode change or unknown state goes through the store's full old guard.

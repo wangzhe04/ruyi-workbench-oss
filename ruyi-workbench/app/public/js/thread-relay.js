@@ -47,7 +47,7 @@ export async function openThreadRelay({ buildModal, openExistingThread = async (
   }
   async function inspect(sessionId, turnSeq) {
     review.textContent = ''; selected = null; delivery = null;
-    const session = (await api('/api/sessions/' + encodeURIComponent(sessionId))).session;
+    const session = (await api('/api/sessions/' + encodeURIComponent(sessionId) + '?view=transcript')).session;
     const seq = turnSeq || session.turnSeq;
     const value = await api('/api/steward/delivery?sessionId=' + encodeURIComponent(sessionId) + '&turnSeq=' + seq);
     delivery = value;

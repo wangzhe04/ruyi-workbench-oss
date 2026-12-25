@@ -50,12 +50,12 @@ async function runCase(state, advance, ok) {
     Object.assign(c.context, { session: await c.head(), pinnedRoute: { engine: 'openai', providerId: 'missing_test_provider' }, provider: null,
       turnError: '', emit: event => events.push(clone(event)), lastResult: null, todosStartSig: '', STEWARD_SESSION_ID: 'steward',
       sessionMissionId: s => s.id, agentWakeSuppressed: new Set(), turnResultStopped: result => result?.aborted === true && result.errorClass !== 'idle_timeout', usageTotals: {}, lastTurnTokens: 0, disconnectHandled: false, privacySettingsResult: null,
-      proposeMemoryFromSession: async () => ({}), scheduleAgentWake() { throw Error('no wake capability'); } });
+      proposeMemoryFromSession: async () => ({}), scheduleAgentWake() { throw Error('no wake capability'); }, pauseMissionAfterBreak: async () => {} });
     if (advance) {
       const head = await c.head(); head.turnSeq = 3; await c.api.saveSession(head, { executionOwner: owner }); c.context.session = await c.head();
       c.context.lastResult = { ok, errorClass: ok ? '' : 'ordinary_failed' };
     } else {
-      vm.runInContext('try {\n' + guard + '\n' + caught, c.context, { timeout: 1000 });
+      await vm.runInContext('(async()=>{\ntry {\n' + guard + '\n' + caught + '\n})()', c.context, { timeout: 1000 });
       assert.equal(events.length, 1); assert.equal(events[0].type, 'error'); assert.match(events[0].error, /Provider.*missing_test_provider/);
       assert.match(c.context.turnError, /Provider/);
     }

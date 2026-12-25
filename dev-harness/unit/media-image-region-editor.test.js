@@ -36,7 +36,7 @@ test('the column answers for its own thread wherever a picture is prepared',asyn
     const tray=createAttachmentTray({apiErrText:e=>String(e.message||e),onChange(){}});tray.trayAt({host:()=>trays.column,id:()=>'column'});
     await tray.uploadFiles([{name:'photo.png',size:3}],'column');
     a.deepEqual(asked.filter(([url])=>url.includes('/images/prepare')).map(([,body])=>body.sessionId),['column'],'the server is asked, for the right thread');
-    const given=[];const composer=createThreadComposer({byId:()=>({value:'look'}),id:()=>'column',note(){},fail(){},after:async()=>{}});a.equal(typeof composer.connect,'function');composer.connect({trayAt:()=>({render(){},add(){},list:()=>[{id:'p1'}],uploading:()=>0,sent(){}}),prepareImages:async(...args)=>{given.push(args);throw Error('stop here');}});if(composer.submit)await composer.submit();if(given.length)a.equal(given[0][2].isCurrent(),true);
+    const given=[];const composer=createThreadComposer({byId:()=>({value:'look',style:{}}),id:()=>'column',note(){},fail(){},after:async()=>{}});a.equal(typeof composer.connect,'function');composer.connect({trayAt:()=>({render(){},add(){},list:()=>[{id:'p1'}],uploading:()=>0,sent(){}}),prepareImages:async(...args)=>{given.push(args);throw Error('stop here');}});if(composer.submit)await composer.submit();if(given.length)a.equal(given[0][2].isCurrent(),true);
   }finally{Object.assign(globalThis,had);}
   a.match(require('node:fs').readFileSync(path.join(__dirname,'../../ruyi-workbench/app/public/js/steward-thread-composer.js'),'utf8'),/prepare\(files, sid, \{ isCurrent: \(\) => sid === id\(\) \}\)/);
 });

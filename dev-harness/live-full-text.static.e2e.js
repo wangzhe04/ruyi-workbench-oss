@@ -150,10 +150,10 @@ ok(/!session\.messages\?\.length && !liveForSession && !liveTurnRuns\(\)/.test(e
 
 /* ─── E 零新请求 ───────────────────────────────────────────────────────────── */
 const openSessionBody = functionBlock(experience, 'openSession');
-ok(openSessionBody.includes('const res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`);')
+ok(openSessionBody.includes('const res = await threadCopies.read(id);')
   && openSessionBody.includes('captureLiveTurn(id, res, executionRead);')
   && openSessionBody.includes('executionRead !== sessionExecutionReadSeq'),
-  'E1 活文本跟着 openSession 同一发既有 GET 回来，读取代数阻止旧进程信封盖新事实');
+  'E1 活文本跟着 openSession 同一发 GET（thread-copies.js，带戳只要后来的几条） 回来，读取代数阻止旧进程信封盖新事实');
 ok(/liveTurnTail = res && res\.liveTail && typeof res\.liveTail === 'object' \? res\.liveTail : null;/.test(experience),
   'E2 只读信封上那个键,没有第二个数据源');
 const stopTurnBody = functionBlock(read(path.join(PUBLIC, 'js', 'chat-stream-runtime.js')), 'stopTurn');
@@ -171,9 +171,10 @@ ok(stopTurnBody.includes('if (!ownsReceipt()) return;')
 // 整份重读一次，把台账合并进来的那条 system 消息画上。同样只在推送到达时走一次，不是轮询；未绑定当前线程的直接返回。
 const transcriptReads = count(experienceCode, /api\(`\/api\/sessions\/\$\{encodeURIComponent\(id\)\}\?view=transcript`\)/g);
 const fullReads = count(experienceCode, /api\(`\/api\/sessions\/\$\{encodeURIComponent\(id\)\}`\)/g);
-ok(transcriptReads === 2 && fullReads === 2
+// 3.5: all of them without the history kept for the model; the page never reads it (unit/page-thread-reads.test.js).
+ok(transcriptReads === 3 && fullReads === 0 && count(experienceCode, /threadCopies\.read\(/g) === 1
   && /async function reloadCurrentSessionAfterAway\(\)/.test(experienceCode),
-  `E4 打开线程和切回工作台读取 transcript，轮询和后台完成各读取一次完整线程（实测 ${transcriptReads} + ${fullReads}）`);
+  `E4 打开线程和切回工作台读取 transcript，轮询和后台完成各读取一次线程，都不带给模型的历史（实测 ${transcriptReads} + ${fullReads}）`);
 
 /* ─── F 样式层 ─────────────────────────────────────────────────────────────── */
 for (const sel of ['.live-turn-body', '.live-turn-tool']) {

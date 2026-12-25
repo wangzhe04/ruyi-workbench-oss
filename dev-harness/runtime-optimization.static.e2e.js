@@ -66,9 +66,9 @@ ok(/runtimeVolatileTailLayoutV1: true/.test(src) && /runtimeAppendOnlyToolSchema
 ok(/function volatileTailLayoutEnabled\(config\)/.test(src) && /function appendOnlyToolSchemasEnabled\(config\)/.test(src), 'S #1 两开关唯一判定点存在');
 ok(/if \(turnVolatile && volatileTail\) appendPromptToLastUserMessage\(msgs, turnVolatile\)/.test(src), 'S G1 尾部布局复用 appendPromptToLastUserMessage(与 recall/notes 同位)');
 ok(/const buildBodyWithLayout = async \(withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors, summary\) =>/.test(src)
-  && /const altJson = JSON\.stringify\(await buildBodyWithLayout\(useTools, altLayout, false, '', undefined, turnPromptAnchors\)\)/.test(src),
-  'S G1 shadow 双布局构建只用于计量，默认不带受保护媒体和工作区通知');
-ok(/econLog\('layout_shadow',/.test(src) && /stablePrefixCharsSent/.test(src) && /stablePrefixCharsAlt/.test(src), 'S G1 layout_shadow 事件含双布局 stablePrefixChars(E4 §7.3)');
+  && [...src.matchAll(/buildBodyWithLayout\(([^)]*)\)/g)].every(call => call[1].split(',')[1]?.trim() === 'undefined'),
+  'S G1 请求只按要发的布局造一次');
+ok(!/econLog\('layout_shadow'/.test(src), 'S G1 不再为一行日志另造一份请求');
 ok(/function toolSchemaFreezeFor\(freezeKey\)/.test(src) && /kind: 'tool_schema_freeze'/.test(src), 'S G2 会话级冻结表与冻结事件存在(init/append/cache_break)');
 // 2026-10:调用点多了第 7 个参数 { restoredNames: session.toolSchemaNames }(会话工具表跨重启恢复);判据仍是 freezeKey=session.id。
 ok(/createToolLoadingState\(config, fullPrompt, attachments, allTools, bridgedRoute, session\.id[,)]/.test(src), 'S G2 freezeKey=session.id 接入主循环唯一调用点');

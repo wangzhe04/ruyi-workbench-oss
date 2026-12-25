@@ -34,13 +34,15 @@ export function providerSentence(text) {
 const VIEWS = {
   key: ['fixKey', 'retry'], notFound: ['providers', 'retry'], webpage: ['providers', 'retry'], local: ['retry', 'providers'],
   cut: ['retry'], timeout: ['retry'], network: ['retry'], rate: ['retry'], credit: ['providers'], server: ['retry'],
-  rejected: ['retry', 'providers'], idle: ['retry'],
+  rejected: ['retry', 'providers'], idle: ['retry'], launch: ['retry'], launchNotSaved: ['retry'],
 };
 export function turnErrorKind(errorClass, text, { local = false } = {}) {
   const cls = String(errorClass || ''), said = String(text || '');
   if (cls === 'provider_no_credit') return 'credit';
   if (cls === 'rate_limited') return 'rate';
   if (cls === 'idle_timeout') return 'idle';
+  if (cls === 'launch_error') return 'launch';   // 准备时就出错，还没有发给模型
+  if (cls === 'launch_error:not_saved') return 'launchNotSaved';
   if (cls === 'provider_misconfigured') {
     if (/returned a web page/i.test(said)) return 'webpage';
     if (/\bHTTP 404\b|model_not_found/i.test(said)) return 'notFound';

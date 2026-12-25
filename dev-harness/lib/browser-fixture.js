@@ -223,6 +223,7 @@ function killTree(child) {
 //   opts.ok         断言函数(夹具自己的前置步骤也记成 PASS/FAIL 行)
 //   opts.serverEnv  叠在工作台子进程环境上的键(128f-③:测试口 WCW_TEST_* 与 TMP 之类;家目录那几个键不许覆盖)
 //   opts.workbenchRoot optional packaged Windows workbench root; requires its bundled Node and server.
+//   opts.nodeExe    another Node for that root (speed-moments.js: the workbench folder of a checkout has none of its own).
 //   opts.beforeServe optional isolated data seeding before the provider/server start.
 //   opts.evidenceObserver optional test-only observations; post-ownership callbacks must not throw.
 async function startBrowserFixture(opts = {}) {
@@ -236,7 +237,7 @@ async function startBrowserFixture(opts = {}) {
   if (opts.workbenchRoot !== undefined) {
     if (!path.isAbsolute(opts.workbenchRoot)) throw new Error('packaged workbench root must be absolute');
     workbench = fs.realpathSync(opts.workbenchRoot);
-    node = path.join(workbench, 'runtime', 'node', 'node.exe');
+    node = opts.nodeExe || path.join(workbench, 'runtime', 'node', 'node.exe');
     for (const file of [node, path.join(workbench, 'app', 'server.js')]) {
       if (!fs.statSync(file).isFile()) throw new Error('missing packaged fixture input: ' + file);
     }

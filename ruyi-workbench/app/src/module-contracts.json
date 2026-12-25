@@ -533,6 +533,7 @@
       "layer": "foundation",
       "provides": [
         "AGENT_CLI_HOST",
+        "AGENT_CLI_STATUS_WAIT_MS",
         "BRIDGED_CLI_ENV_BLANK_KEYS",
         "BRIDGED_ENV_DROP",
         "BRIDGED_ENV_KEEP",
@@ -568,6 +569,7 @@
         "THREAD_INDEX_RECENT_MIN",
         "WORKSPACE_NOTE_MAX",
         "WORKSPACE_TABLE_CAP",
+        "_agentCliLauncherLooks",
         "_agentCliLauncherOk",
         "_agentCliLauncherPresent",
         "_agentCliPathProbe",
@@ -578,6 +580,7 @@
         "addExternalMcpServersToMap",
         "agentCliInstallCandidates",
         "agentCliLauncherOk",
+        "agentCliLauncherOkSoon",
         "agentCliLauncherUsable",
         "agentCliProbeSpawn",
         "agentCliProbeVerdict",
@@ -1725,9 +1728,15 @@
       "file": "02c-turn-segments.js",
       "layer": "foundation",
       "provides": [
+        "HELPER_LABEL_CHARS",
+        "HELPER_RESULT_CHARS",
+        "HELPER_TASK_CHARS",
         "createToolGap",
         "createTurnSegmentBuilder",
-        "iterationTextGap"
+        "errorSegmentFacts",
+        "helperSegmentFacts",
+        "iterationTextGap",
+        "settleHelperSegment"
       ],
       "requires": []
     },
@@ -11459,6 +11468,8 @@
       "provides": [
         "MISSION_DIGEST_CAP",
         "buildMissionPromptSection",
+        "missionPausedByPreparation",
+        "pauseMissionAfterBreak",
         "runMissionDriver"
       ],
       "requires": [
@@ -12480,6 +12491,7 @@
         "getAgentRoleLibrary",
         "gitExec",
         "hasInterruptingSteer",
+        "helperSays",
         "httpRequestInternalTargetReason",
         "hyperlinkComponentEnabled",
         "legacyToolCatalogSearch",
@@ -15005,6 +15017,13 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "helperSays",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "MAIL_QUEUE_MAX",
           "kinds": [
             "read"
@@ -15423,9 +15442,9 @@
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
+        "endUnprepared",
         "isParallelNativeRead",
         "launchPersistedAgentRun",
-        "layoutShadowPrevBySessionMap",
         "leaseAside",
         "legacySpawnToOrchestrateArgs",
         "modelMayRunNodes",
@@ -15436,6 +15455,7 @@
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
         "providerTurnIncompleteReason",
+        "refusalOf",
         "refuseIfTightened",
         "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
@@ -15445,7 +15465,6 @@
         "retryNodeProblem",
         "runAgentWorkflow",
         "runOpenAiTurn",
-        "sampleLayoutPrefix",
         "sentPromptPrefixByRoute",
         "settleWaitEnvelopes",
         "syncProviderHistoryFromDisplay",
@@ -18611,6 +18630,7 @@
         "cowToolResultParent",
         "createCompactionRefetchGuard",
         "createRecordingTurn",
+        "createTurnEventWriter",
         "dedupeRepeatedReads",
         "dropAgentWakeRetry",
         "economicsShadowEnabledCached",
@@ -19596,6 +19616,13 @@
         },
         {
           "provider": "06e-mission-domain.js",
+          "symbol": "pauseMissionAfterBreak",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06e-mission-domain.js",
           "symbol": "runMissionDriver",
           "kinds": [
             "call"
@@ -20053,6 +20080,20 @@
           ]
         },
         {
+          "provider": "02c-turn-segments.js",
+          "symbol": "createTurnSegmentBuilder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
@@ -20062,6 +20103,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "redact",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "stopSession",
           "kinds": [
             "call"
           ]
@@ -21916,6 +21964,13 @@
         {
           "provider": "01-config.js",
           "symbol": "agentCliLauncherOk",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "agentCliLauncherOkSoon",
           "kinds": [
             "call"
           ]
@@ -24322,6 +24377,7 @@
         "PORT_FALLBACK_FAR",
         "PORT_FALLBACK_SPAN",
         "PROXY_MODELS_CACHE_PATH",
+        "SEEN_FIRST",
         "SEMANTIC_STATUS_ASSETS_MISMATCH",
         "SEMANTIC_STATUS_ASSETS_MISSING",
         "SEMANTIC_STATUS_COOLDOWN_CODES",
@@ -24359,6 +24415,7 @@
         "memorySelectionEntry",
         "missingVcRuntime",
         "modelCapabilityTier",
+        "noteProcessStart",
         "offlineModelList",
         "openPathTargetDir",
         "openTurn",
@@ -24378,6 +24435,7 @@
         "semanticRuntimeLibraryFolder",
         "semanticRuntimeStatusNow",
         "semanticRuntimeStatusView",
+        "serveApi",
         "sessionSkillRecords",
         "setProxyModelsCache",
         "setSessionSkillsCore",
@@ -24885,6 +24943,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "bootCliPathProbesPending",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "ConfigPatchHooks",
           "kinds": [
             "read"
@@ -25028,6 +25093,13 @@
           "symbol": "RUNTIME",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "runWithProvisionalCliPaths",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -27964,6 +28036,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "readSessionRouteHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "SESSION_HEAD_READ_RETRIES",
           "kinds": [
             "read"
@@ -27972,6 +28051,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "SESSION_HEAD_TRANSIENT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_LOAD_OMIT_PROVIDER",
           "kinds": [
             "read"
           ]
@@ -28097,6 +28183,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "applySessionPermissionModeOverride",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
           "kinds": [
             "call"
@@ -28119,6 +28212,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "threadConsentMark",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -36048,13 +36148,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "nowIso",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "SessionExecutionHooks",
           "kinds": [
             "read"
@@ -36175,6 +36268,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "waitReasonFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "createTurnEventWriter",
           "kinds": [
             "call"
           ]

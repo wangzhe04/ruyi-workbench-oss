@@ -10,7 +10,7 @@ import { icon } from './icons.js';
 
 export function createWorkspacePreferencesDomain({
   apiErrText = error => String(error && error.message || error || ''),
-  saveConfigPartial = async () => false,
+  saveConfigPartial = async () => false, settingsRead = () => null,
   iconTextBtn = () => {},
   syncMoreMenuLabels = () => {},
   normalizeTabsForUiMode = () => {},
@@ -151,10 +151,11 @@ function pushRecentWorkspace(p) {
 // 向导走完／跳过之后或选过文件夹之后还在清单里的（例如在设置里加回来的）、老用户一直在里面开线程的，一律不动。已经开在它里面的线程
 // 不受影响 —— 线程自己的工作文件夹（session.cwd）服务端始终放行（03-bridge-guard 的 workspace*Roots）。
 async function setWorkspace(dir, { alsoDefault = false, replaceHomeDefault = false } = {}) {
-  dir = trimFolderPath(dir);
-  if (!dir) return { ok: false, error: t('workspace.pathRequired') };
+  dir = trimFolderPath(dir); if (!dir) return { ok: false, error: t('workspace.pathRequired') };
   if (!looksAbsolutePath(dir)) return { ok: false, error: t('workspace.pathAbsoluteRequired') };
   const target = state.currentSession?.id;
+  // The folders so far are in the settings: added to an unread list, this one would replace them all, and become the default one.
+  try { await settingsRead(); } catch (e) { const error = t('workspace.switch.failed', { reason: apiErrText(e) }); toast(error, 'err'); return { ok: false, error }; }
   // 走查 U1：还没有线程时（首跑引导「用一个专用文件夹」就是这样）选文件夹 = 以后新线程的默认文件夹。
   // 修前这里先建一条空线程再改它的文件夹 —— 新用户一进来就有一条「排队」的空线程，管家还说「你回来了」。
   let worksStayedIn = '';

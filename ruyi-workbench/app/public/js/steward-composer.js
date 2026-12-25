@@ -10,7 +10,7 @@ import { icon } from './icons.js';
 import { privacyComposerMenuItem } from './privacy-settings.js';
 import { stewardShortTitle } from './util.js';
 import { fmtTime } from './util.js';
-import { autoGrow, fmtBytes } from './util.js';   // 133e：输入框随内容长高（与工作台 #promptInput 同一个 autoGrow）；附件 pill 的体积
+import { autoGrow, fmtBytes, growTyped } from './util.js';   // 133e：输入框随内容长高（与工作台 #promptInput 同一个 autoGrow）；附件 pill 的体积
 // 127-⑦（45 号文 §2-quinquies）：输入行里发送键前那枚麦克风。录音计时器、转写与回填全住 composer-voice.js ——
 // 本文件「恰好一处 setTimeout、零 setInterval」的纪律（I3/I4）因此一个字不用动。
 import { createComposerVoice, composerSent } from './composer-voice.js';
@@ -405,7 +405,7 @@ export function createStewardComposer({
     // asked：写这句话时看过的题，和退回来时说给他听的那一道。取回来的还是那句话，照样算数 —— 不然每发一次都被退一次。
     picked = { sessionId: attempt.sessionId, title: attempt.title, asked: attempt.asked || [], ...(attempt.deliverySource ? { deliverySource: { ...attempt.deliverySource } } : {}) };
     routeKind = 'steward';
-    input.value = attempt.text; attachments.push(...attempt.attachments.map(file => ({ ...file })));
+    input.value = attempt.text; autoGrow(input); attachments.push(...attempt.attachments.map(file => ({ ...file })));
     input.placeholder = t(attempt.deliverySource ? 'delivery.revisionPlaceholder' : 'stewardShell.compose.placeholder');
     renderTray(); renderChip(); input.focus({ preventScroll: true }); return { ok: true };
   }
@@ -541,7 +541,7 @@ export function createStewardComposer({
     input.placeholder = t('stewardShell.compose.placeholder');
     input.addEventListener('input', () => {
       begunAt = String(input.value || '').trim() ? begunAt || Date.now() : 0;
-      autoGrow(input);                                        // 133e：多打几行就长高（上限在 CSS max-height），不再只见一行
+      growTyped(input);                                       // 133e：多打几行就长高（上限在 CSS max-height），不再只见一行
       if (picked || creatingNew()) return;
       const value = String(input.value || '');
       if (value.endsWith('@')) openPicker();

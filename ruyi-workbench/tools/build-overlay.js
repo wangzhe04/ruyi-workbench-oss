@@ -197,6 +197,8 @@ const PAYLOAD_FILES = [
   'app/public/js/shell-mode.js',
   'app/public/js/early.js', // 3.3: index.html loads it in <head>; without it clicks before the page listens are lost
   'app/public/js/page-start.js', // 3.3: app.js imports it
+  'app/public/js/thread-copies.js', // 3.5: session-experience.js imports it
+  'app/public/js/thread-opening.js', // 3.5: session-experience.js imports it
   'app/public/js/esc-stop.js', // 3.3: app.js imports it
   'app/public/js/settings-unsaved.js', // 3.3: navigation-controls.js imports it
   // 121-K4:应用外框的框架件(顶栏视角分段钮/齿轮菜单、左栏密度与 Ctrl+K、右栏抽屉开合)。

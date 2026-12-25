@@ -44,13 +44,24 @@ export function isThinkingNarrativeBoundary(evt) { // 批 3·D:导出只为 thin
   return THINKING_NARRATIVE_BOUNDARY_TYPES.has(type);
 }
 
+// 插话怎么递（排队 / 打断）的那枚下拉：只建一次，摆在发送键前面。
+function steerDeliverySelect(delivery, btn) {
+  delivery.id = 'steerDeliveryMode';
+  for (const mode of ['queue', 'interrupt']) {
+    const option = document.createElement('option');
+    option.value = mode;
+    delivery.appendChild(option);
+  }
+  btn.before(delivery);
+  return delivery;
+}
 // 引擎开口说话、动手做事，都在用户那句写进线程之后：见到其中一样，这句就算到了（words-in-flight.js）。
 // 也算到了：它等文件夹时被人换到另一条线程里去做了（movedTo，13bt）。
 const AFTER_STORED_RE = /"type":"(?:assistant_delta|thinking_delta|tool_use)"|"movedTo":"sess_/;
 // 一句话没有变成回合（155 §3.2 第 4 条）：没被收下、人撤回了、或者没等到回话。为它先画的那一行与那只壳撤掉（undo），话与附件还给【那条线程】的草稿，
 // 不看屏幕上此刻是谁。typed = 他打的字，一定还；按钮替他说的话（重试、模板）只还进空着的框，不混进他正写的那份。
 function unsentWords({ t, toast, words, threadId, title, message, files, key, here, undo, turnSeq, api, halted, renew, unknown, replaced }) {
-  const read = () => api('/api/sessions/' + threadId);
+  const read = () => api('/api/sessions/' + threadId + '?view=transcript');
   const end = async execution => {
     const receipt = await api('/api/stop', { method: 'POST', body: JSON.stringify({ sessionId: threadId, expectedExecution: execution }) });
     const ended = receipt?.ok === true && (receipt.stopped === true || receipt.queuedStopped === true);
@@ -122,6 +133,20 @@ function waitingAgain({ text, files = [] }, own, t) {
   return { text, typed: written ? '' : text, files: [], lost: files };
 }
 
+// A helper that was at work when its turn ended does not go on. One in the background does: that of a team reports later (the card of
+// the team, background-tray.js), of one that Kimi Code sent there nothing more is heard, and its card says so, as after a reload.
+function stopHelpers(live, t) {
+  for (const helper of (live?.subCards || new Map()).values()) {
+    const away = helper.d.classList.contains('sa-background');
+    if (helper.settled || !helper.status || away && !helper.unheard) continue;
+    if (away) { helper.settled = true; helper.d.classList.remove('sa-background'); helper.status.classList.remove('running'); }
+    const words = t(away ? 'chat.helperWentOn' : 'chat.nativeAgentInterrupted');
+    helper.status.textContent = `${words}${helper.roleTag || ''}${helper.tierTag || ''}${helper.modelTag || ''}${helper.driverTag || ''}${helper.dependencyTag || ''}`;
+    if (away) continue;
+    helper.status.classList.remove('ok', 'running', 'warn'); helper.status.classList.add('err'); helper.d.classList.add('sa-err');
+  }
+}
+
 export function createChatStreamRuntime(deps = {}) {
   const {
     $,
@@ -143,7 +168,7 @@ export function createChatStreamRuntime(deps = {}) {
     engineLabel,
     errorCard,
     stoppedNote = () => el('div', 'msg-note', t('chat.stoppedByYou')),
-    activeTurnUserIsPersisted = () => false,
+    activeTurnUserIsPersisted = () => false, turnTouched = () => false,
     emitSessionStream = () => {},
     fmtTokens,
     handleAgentWorkflowEvent,
@@ -171,7 +196,7 @@ export function createChatStreamRuntime(deps = {}) {
     narrativeToolAnchor,
     newSession,
     sessionSelectionSeq = () => 0,
-    threadBeingCreated = () => null, sendTyped = () => sendPrompt(),
+    threadBeingCreated = () => null, threadBeingOpened = () => null, sendTyped = () => sendPrompt(),
     openModal,
     pushRawEvent,
     refreshSessions,
@@ -559,7 +584,8 @@ export function createChatStreamRuntime(deps = {}) {
   // 双击「发送」「插话」：第一下话就交出去了，同一枚按钮当场变成「停止」，第二下不能把那一回合停掉。键盘按下的（detail 0）不受影响。
   let stopSince = 0;
   function stopFromButton(event) { if (!(event?.detail && Date.now() - stopSince < 600)) return stopTurn(); }
-  function updateSendBtn() {
+  let sendBtnDrawn = '';   // 上次按什么画的、画出来是什么字
+  function updateSendBtn(typed = false) {   // typed：只是打了字，状态没变就不碰按钮
     const btn = $('sendBtn');
     if (!btn) return;
     const streaming = Boolean(state.streaming);
@@ -571,17 +597,10 @@ export function createChatStreamRuntime(deps = {}) {
     const live = streaming || sessionAcceptsSteer(sid) || (state.sessionRelay?.sessionId === sid && state.sessionRelay.live === true);
     const steer = live && hasText && steerCapability.ok;
     const blockedSteer = live && hasText && !steerCapability.ok;
-    let delivery = $('steerDeliveryMode');
-    if (!delivery) {
-      delivery = el('select', 'steer-delivery-mode');
-      delivery.id = 'steerDeliveryMode';
-      for (const mode of ['queue', 'interrupt']) {
-        const option = document.createElement('option');
-        option.value = mode;
-        delivery.appendChild(option);
-      }
-      btn.before(delivery);
-    }
+    const engine = activeTurns.get(state.currentSession?.id)?.engine || (isProviderMode() ? 'openai' : 'claude');
+    const facts = [live, steer, blockedSteer, engine, t('chat.send')].join('|');
+    if (typed && sendBtnDrawn === facts + btn.textContent) return;
+    const delivery = $('steerDeliveryMode') || steerDeliverySelect(el('select', 'steer-delivery-mode'), btn);
     // U14 走查：这枚 select 只建一次(上面那段),它的 aria-label 与两个 option 文案如果也焊在
     // 「只建一次」那个分支里，赶上还没等到 setLocale(en-US) 落定就先建好的那一拍(冷启动/开局
     // 就是 en-US 的场景最容易撞上)，就会一直停在建它那一刻的语言 —— updateSendBtn() 本来每次
@@ -590,7 +609,6 @@ export function createChatStreamRuntime(deps = {}) {
     // 别的事，不关心这枚 select），生产环境里 el() 建出来的永远是真元素。
     if (typeof delivery.setAttribute === 'function') delivery.setAttribute('aria-label', t('chat.steerDelivery'));
     if (delivery.options) for (const option of delivery.options) option.textContent = t('chat.steerDelivery.' + option.value);
-    const engine = activeTurns.get(state.currentSession?.id)?.engine || (isProviderMode() ? 'openai' : 'claude');
     delivery.hidden = !steer || engine !== 'openai';
     if (!steer) delivery.value = 'queue';
     btn.classList.toggle('danger', live && !steer && !blockedSteer);
@@ -600,6 +618,7 @@ export function createChatStreamRuntime(deps = {}) {
     // Every live turn uses the same stop action, regardless of its initiator.
     else if (live) { if (btn.onclick !== stopFromButton) stopSince = Date.now(); iconTextBtn(btn, 'stop', t('common.stop')); btn.onclick = stopFromButton; btn.title = ''; }
     else { iconTextBtn(btn, 'send', t('chat.send')); btn.onclick = () => sendTyped(); btn.title = ''; }
+    sendBtnDrawn = facts + btn.textContent;
   }
   function activeTurnSteerCapability() {
     const sid = state.currentSession?.id || '';
@@ -700,7 +719,7 @@ export function createChatStreamRuntime(deps = {}) {
     if (bar) return bar;
     const composer = document.querySelector('.composer');
     if (!composer) return null;
-    bar = el('div', 'turn-activity hidden'); bar.id = 'turnActivityBar';
+    bar = el('div', 'turn-activity hidden'); bar.id = 'turnActivityBar'; bar.inert = Boolean(state.openingThread && state.currentSession);   // made while another thread is read (thread-opening.js)
     bar.setAttribute('role', 'status');
     bar.setAttribute('aria-live', 'polite');
     const dot = el('span', 'ta-dot'); dot.setAttribute('aria-hidden', 'true');
@@ -790,7 +809,7 @@ export function createChatStreamRuntime(deps = {}) {
       const r = await api(endpoint, { method: 'POST', body: JSON.stringify({ sessionId: sid }) });
       if (!r || !r.ok) { toast(t("toast.compactFail", { p1: apiErrText(r && r.error) || t('common.unknownError') }), 'err'); return; }
       if (state.currentSession?.id === sid) {
-        const s = await api(`/api/sessions/${sid}`);
+        const s = await api(`/api/sessions/${sid}?view=transcript`);
         // await 期间可能已切走:再判一次,别用被压缩那条覆盖当前打开的会话。
         if (state.currentSession?.id === sid) { state.currentSession = s.session; noteDisplayTitle(sid, s.displayTitle); renderCurrentSession(); }
       }
@@ -830,6 +849,9 @@ export function createChatStreamRuntime(deps = {}) {
     // 修前此刻的当前线程还是旧的那条，话就发进了旧线程。没建成或又去了别处：不发，字留在框里或它自己的草稿里。
     const creating = overrideText == null && !sendPreflight ? threadBeingCreated() : null;
     if (creating) return await creating ? sendPrompt(overrideText, options) : undefined;
+    // 点了另一条线程、它还没打开就回车：不发给手上这条。打开以后框里正好就是这几个字才发（它自己还有草稿的，人没看见过合起来的样子）。
+    const opening = overrideText == null && !sendPreflight ? threadBeingOpened() : null;
+    if (opening) { const said = words.wordsAhead?.(); return await opening && said && $('promptInput').value === said ? sendPrompt(overrideText, options) : undefined; }
     const selectedId = state.currentSession?.id || '';
     const selectedSeq = sessionSelectionSeq();
     // 3.2:走哪条路由服务端定(13br)。快照只决定先画什么:像是空闲就先画一个回合,否则先问一声再画。
@@ -1313,7 +1335,7 @@ export function createChatStreamRuntime(deps = {}) {
     const sid = state.currentSession?.id || '';
     const turn = sid ? activeTurns.get(sid) || null : null;
     const expectedExecution = turn ? turn.execution : state.sessionExecution?.sessionId === sid ? state.sessionExecution.execution : undefined;
-    if (!sid || (turn && turn.stopRequested)) return;
+    if (!sid || state.openingThread || (turn && turn.stopRequested)) return;   // 线程头写着刚点的那条：不停手上这条，与停止钮同一条规矩（thread-opening.js）
     if (turn?.waiting) { turn.abort.abort(); return; }   // 话还没被收下：撤回它，服务端不再递（13br gone）；赶不上就如实说
     const identityKey = value => value === undefined ? 'unknown' : value === null ? 'idle' : JSON.stringify([value.serverInstanceId, value.driverRunId]);
     const actionKey = identityKey(expectedExecution);
@@ -1364,9 +1386,10 @@ export function createChatStreamRuntime(deps = {}) {
       card.status.classList.remove('ok', 'err'); card.status.classList.add('err');
       card.statusbar.classList.remove('running', 'ok', 'err'); card.statusbar.classList.add('err');
       if (card.dur && card.t0 != null) card.dur.textContent = `· ${((performance.now() - card.t0) / 1000).toFixed(1)}s`;
-      if (card.resPre && !card.resPre.textContent) card.resPre.textContent = t('chat.toolResultMissing');
+      if (card.resPre) card.resPre.textContent = live.stoppedShown ? t('chat.stoppedByYou') : t('chat.toolResultMissing');   // it said that it waits for a result
       settleNarrativeTool(live, id, true);
     }
+    stopHelpers(live, t);
     compactNarrativeProcessRuns(live && live.narrative, { finished: true }); attachMemoryBadge(live, null);
     if (live.bubble && !live.bufferText && (live.errorShown || live.noteShown || live.narrative.childElementCount > 1)) sealLiveTextSegment(live);
     else if (live.bubble) {
@@ -1477,7 +1500,7 @@ export function createChatStreamRuntime(deps = {}) {
           const turn = activeTurns.get(streamSessionId);
           const merged = Number.isInteger(evt.messagesFrom) ? spliceSessionDelta(turn?.knownPrefix, evt) : evt;
           if (merged) { state.currentSession = merged.session; rememberMessagesStamp(merged.session.messages, merged.messagesStamp); renderSessions(); }
-          else api(`/api/sessions/${streamSessionId}`).then(p => {
+          else api(`/api/sessions/${streamSessionId}?view=transcript`).then(p => {
             if (p?.session && state.currentSession?.id === streamSessionId && activeTurns.get(streamSessionId) === turn) { state.currentSession = p.session; renderSessions(); }
           }).catch(() => {});
         }
@@ -1738,9 +1761,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (live && live.pendingUsage) { const line = usageLine(live.pendingUsage); attachMemoryBadge(live, line); main.appendChild(line); live.pendingUsage = null; }
         // v0.9-S1 (C6): remember whether anything actually changed, so a following error `result` can decide
         // whether to append the 「本次未改动任何文件」 reassurance line.
-        if (live) live.filesTouched = (Array.isArray(evt.filesChanged) && evt.filesChanged.length > 0)
-          || (Array.isArray(evt.artifacts) && evt.artifacts.some(artifact => artifact && artifact.path && !artifact.reverted))
-          || (Number(evt.commands) || 0) > 0;
+        if (live) live.filesTouched = turnTouched(evt);
         maybeScrollToBottom();
         break;
       case 'result':
@@ -1843,7 +1864,7 @@ export function createChatStreamRuntime(deps = {}) {
         break;
       case 'permission_decision':
         updateLiveSemanticCard(live, evt.requestId, {
-          ...evt, type: 'permission', status: evt.behavior === 'allow' ? 'allowed' : 'denied',
+          ...evt, type: 'permission', status: evt.behavior === 'allow' ? 'allowed' : 'denied', ...(evt.message ? { note: String(evt.message).slice(0, 500) } : {}),
         });
         settlePrompt(evt.requestId);
         break;
@@ -1948,7 +1969,7 @@ export function createChatStreamRuntime(deps = {}) {
       const body = el('div', 'subagent-body');
       d.appendChild(body);
       live.toolsWrap.appendChild(d);
-      live.subCards.set(id, { d, body, status: sum.querySelector('.sa-status'), tierTag, roleTag, modelTag, driverTag, dependencyTag, name: String(evt.roleLabel || '') || taskShort.slice(0, 20) });
+      live.subCards.set(id, { d, body, status: sum.querySelector('.sa-status'), tierTag, roleTag, modelTag, driverTag, dependencyTag, unheard: evt.native === true && evt.engine !== 'claude', name: String(evt.roleLabel || '') || taskShort.slice(0, 20) });
       if (evt.background === true) {
         // 代理模式 v2:后台 run 的节点 —— 卡片标成后台样式;回合结束它照跑,结果经后台任务条/信封送达。
         d.classList.add('sa-background');
@@ -1981,6 +2002,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (!host) return;
       const ok = evt.ok === true;
       const backgroundAck = ok && isNativeClaudeBackgroundAck(evt);
+      host.settled = true;
       host.d.classList.remove('sa-background', 'sa-ok', 'sa-err');
       host.d.classList.add(backgroundAck ? 'sa-background' : (ok ? 'sa-ok' : 'sa-err'));
       // Native Claude Agent/Task calls do not stream the child's internal tool events through the
@@ -2080,12 +2102,12 @@ export function knownMessagesFor(base) {
   if (!stamp || !stamp.startsWith(`m1.${messages.length}.`)) return null;
   return { count: messages.length, stamp };
 }
-// 回合收尾该发哪一发:能增量就带参数,否则就是修前那条无参路径(逐字不变)。
+// 回合收尾该发哪一发:能增量就带参数,否则整份。两发都不要给模型的那份历史(页面从不读它)。
 export function sessionRefetchPath(sessionId, base) {
-  const path = `/api/sessions/${sessionId}`;
+  const path = `/api/sessions/${sessionId}?view=transcript`;
   const known = knownMessagesFor(base);
   if (!known) return path;
-  return `${path}?fromIndex=${known.count}&prefixStamp=${encodeURIComponent(known.stamp)}`;
+  return `/api/sessions/${sessionId}?fromIndex=${known.count}&prefixStamp=${encodeURIComponent(known.stamp)}&view=transcript`;
 }
 // 把增量回包拼回与全量同形的信封:session.messages = 手上前 N 条 + 尾巴(新数组,不动任何人手里的旧数组),
 // 去掉 messagesFrom / messageCount / messagesStamp 三个增量专用键(新戳记到新数组上,下次还能接着增量)。
@@ -2100,11 +2122,13 @@ export function spliceSessionDelta(prefix, payload) {
   rememberMessagesStamp(messages, messagesStamp);
   return { ...envelope, session: { ...payload.session, messages } };
 }
-// 回合收尾(与失败/中止路径)取会话:返回与无参 GET 同形的信封(增量时 session 上没有 providerHistory —— 前端从不读它)。
+// 回合收尾(与失败/中止路径)取会话:返回与无参 GET 同形的信封(session 上没有 providerHistory —— 前端从不读它)。
+// 整份回来时也带着前缀戳:记下它,下一句话就只要新的几条。
 export function fetchSessionAfterTurn(api, sessionId, base) {
-  const fullPath = `/api/sessions/${sessionId}`;
+  const fullPath = `/api/sessions/${sessionId}?view=transcript`;
   const path = sessionRefetchPath(sessionId, base);
-  if (path === fullPath) return api(fullPath);
+  const whole = payload => { if (payload && !Number.isInteger(payload.messagesFrom)) rememberMessagesStamp(payload.session?.messages, payload.messagesStamp); return payload; };
+  if (path === fullPath) return api(fullPath).then(whole);
   const prefix = base.messages;   // 请求发出这一刻的那一个数组;回包时它的长度必须还是 N(见 spliceSessionDelta)
-  return api(path).then(payload => spliceSessionDelta(prefix, payload) || api(fullPath));
+  return api(path).then(payload => (spliceSessionDelta(prefix, whole(payload)) || api(fullPath).then(whole)));
 }

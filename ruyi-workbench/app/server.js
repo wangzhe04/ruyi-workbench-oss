@@ -575,7 +575,7 @@ function json(data, status = 200, headers = {}) {
   return {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
-    body: JSON.stringify(normalizeApiErrorPayload(data), null, 2),
+    body: JSON.stringify(normalizeApiErrorPayload(data)),   // no indentation: a long thread is a third smaller, and nobody reads these bytes by eye
   };
 }
 
@@ -3157,13 +3157,16 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
   }
   const Hooks = {};
   const windowsFileTime = /^[1-9][0-9]{16,18}$/;
-  function windowsProcessStart(pid = process.pid) {
+  function windowsProcessStart(pid = process.pid, timeout = 5000) {
     if (process.platform !== 'win32' || !Number.isSafeInteger(pid) || pid <= 0) return Promise.resolve('');
     const executable = pathModule.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const command = `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToFileTimeUtc()`;
+    // No cmdlet: the first one makes PowerShell look through every module of the computer, which is most of its time.
+    // Where a company locks PowerShell down (constrained language), only the cmdlet may ask; its module is named for the same reason.
+    const command = `try { [Diagnostics.Process]::GetProcessById(${pid}).StartTime.ToFileTimeUtc() } catch { $PSModuleAutoLoadingPreference = 'None'; `
+      + `Import-Module Microsoft.PowerShell.Management; (Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToFileTimeUtc() }`;
     return new Promise(resolve => {
       require('node:child_process').execFile(executable, ['-NoProfile', '-NonInteractive', '-Command', command],
-        { encoding: 'utf8', timeout: 5000, windowsHide: true }, (error, stdout) => {
+        { encoding: 'utf8', timeout, windowsHide: true }, (error, stdout) => {
           const stamp = stdout.trim();
           resolve(!error && windowsFileTime.test(stamp) ? stamp : '');
         });
@@ -8263,6 +8266,21 @@ async function agentCliLauncherOk(command) {
   }
   return probeAgentCliLauncherRemembered(command);
 }
+// The same question for the page (/api/status), which must not wait for a program that takes its time: null = still looking.
+// One look at a time per launcher; a program that answers within AGENT_CLI_STATUS_WAIT_MS is reported at the first asking.
+const AGENT_CLI_STATUS_WAIT_MS = 1000;
+const _agentCliLauncherLooks = new Map();   // command -> promise of the look that runs now
+async function agentCliLauncherOkSoon(command) {
+  if (!command || _agentCliLauncherOk.has(command)) return agentCliLauncherOk(command);
+  let look = _agentCliLauncherLooks.get(command);
+  if (!look) {
+    look = probeAgentCliLauncherRemembered(command).catch(() => false).finally(() => _agentCliLauncherLooks.delete(command));
+    _agentCliLauncherLooks.set(command, look);
+  }
+  let timer;
+  try { return await Promise.race([look, new Promise(resolve => { timer = setTimeout(() => resolve(null), AGENT_CLI_STATUS_WAIT_MS); })]); }
+  finally { clearTimeout(timer); }
+}
 // 回合入口(05 runClaudeTurn / 05b ensureKimiServer)问「选中的 CLI 启动器能不能用」。修前直接 spawnSync「<cli> --version」
 // (最长 4 s):每个回合都把整个事件循环钉住一次,超时还被当成「未检测到 CLI」把用户的输入挡在门外。现在:
 //   · 异步探(不钉事件循环);
@@ -12918,6 +12936,9 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
 //   · **工具结果一个字节都不出现在这里**。结果可能是整份文件、可能含密钥,而这条信封是
 //     「看一眼它在干嘛」用的,不是审计面。回合一结束真消息落盘,经典壳照常拿到全部。
 // snapshot()(落盘那一份)与本函数各走各的:落盘形状一个字节不变。
+// What only the page knew until the turn was over is kept here too, so that a thread that is opened again shows the same: how long
+// a tool took, and of a helper its task, role, model, state and a short result. `at` is when the event came. It is handed in, this
+// file never looks at the clock: a page that goes back to a running turn replays its events in one go, and would measure nothing.
 function createTurnSegmentBuilder() {
   // 这几个常量与这个小函数【故意留在函数体内】:dev-harness/turn-narrative.static.e2e.js 是把
   // createTurnSegmentBuilder 整段抠出来在 vm 沙箱里跑的,挂在模块顶层的东西那边一个也看不见。
@@ -12928,6 +12949,8 @@ function createTurnSegmentBuilder() {
   // A5 的 full 只攒 assistant_delta,不含思考,所以这里的总量本来就该比它宽一档。
   const LIVE_TURN_TEXT_BUDGET = 24000;
   const LIVE_TURN_PREVIEW_CHARS = 200;
+  // Stays out of the snapshot of a running turn: it is there to see what goes on, and results do not leave with it.
+  const STORED_ONLY_KEYS = ['durationMs', 'result', 'resultTruncated'];
   // 只有这两个键装得下长文本;其余字段(status/name/planId…)都是短标量,不进预算。
   const LIVE_TURN_LONG_KEYS = ['text', 'markdown'];
   // 工具卡头一行的「参数摘要」挑哪个字段:与前端 chat-render-primitives.js 的 TC_ARG_KEYS 逐字对齐
@@ -12946,6 +12969,7 @@ function createTurnSegmentBuilder() {
   };
   const segments = [];
   const toolSegments = new Map();
+  const toolStarts = new Map();   // when each running tool began
   // 117o-A7:工具参数摘要【与段分开存】—— 落盘的 snapshot() 一个字节都拿不到它(段上不加字段),
   // 只有在途的 liveSnapshot() 会去查。有界:条数与段数同顶,超顶丢最早的。
   const toolPreviews = new Map();
@@ -12979,7 +13003,13 @@ function createTurnSegmentBuilder() {
     fallbackBatchId = '';
     lastEventType = type;
   };
-  const consume = evt => {
+  const settleTool = (segment, status, at) => {
+    segment.status = status;
+    const took = Math.round(at - toolStarts.get(segment.toolCallId));   // not a number without both times
+    if (Number.isFinite(took)) segment.durationMs = Math.max(0, took);
+    toolStarts.delete(segment.toolCallId);
+  };
+  const consume = (evt, at) => {
     if (!evt || typeof evt !== 'object') return;
     if (evt.type === 'assistant_delta') { appendText('text', evt.text); return; }
     if (evt.type === 'thinking_delta') { appendText('thinking', evt.text); return; }
@@ -12992,6 +13022,7 @@ function createTurnSegmentBuilder() {
       const segment = { id: nextId(), type: 'tool', toolCallId, name: String(evt.name || 'tool'), batchId, status: 'running' };
       segments.push(segment);
       toolSegments.set(toolCallId, segment);
+      toolStarts.set(toolCallId, at);
       // 117o-A7:参数摘要只进这张【旁挂】表,不进段 —— 落盘形状因此逐字节不变。
       toolPreviews.set(toolCallId, liveTurnInputPreview(evt.input));
       while (toolPreviews.size > LIVE_TURN_SEGMENTS_MAX) toolPreviews.delete(toolPreviews.keys().next().value);
@@ -13000,7 +13031,7 @@ function createTurnSegmentBuilder() {
     }
     if (evt.type === 'tool_result' && !evt.subagentId) {
       const segment = toolSegments.get(String(evt.id || ''));
-      if (segment) segment.status = evt.isError ? 'error' : 'done';
+      if (segment) settleTool(segment, evt.isError ? 'error' : 'done', at);
       fallbackBatchId = '';
       lastEventType = 'tool_result';
       return;
@@ -13009,11 +13040,13 @@ function createTurnSegmentBuilder() {
       const key = String(evt.id || '');
       if (!key) return;
       if (evt.state === 'start' && !subagentSegments.has(key)) {
-        const segment = { id: nextId(), type: 'subagent', toolCallId: key, status: 'running' };
+        const segment = { id: nextId(), type: 'subagent', toolCallId: key, status: 'running', ...helperSegmentFacts(evt) };
         if (evt.background === true) segment.background = true; // 代理模式 v2:后台 run 的节点,回合收尾不标 cancelled
         segments.push(segment); subagentSegments.set(key, segment);
       } else if (subagentSegments.has(key) && (evt.state === 'end' || evt.state === 'background')) {
-        subagentSegments.get(key).status = evt.state === 'background' ? 'running' : (evt.ok === false ? 'error' : 'done');
+        // Sent into the background by the engine itself (Kimi Code, Claude Code): unlike `background`, which is a run of our own that
+        // reports later, nothing more need come. It was not interrupted, so finalizeAll leaves this state as it is.
+        if (evt.state === 'background') subagentSegments.get(key).status = 'background'; else settleHelperSegment(subagentSegments.get(key), evt);
       }
       fallbackBatchId = '';
       lastEventType = 'subagent';
@@ -13160,18 +13193,7 @@ function createTurnSegmentBuilder() {
       return;
     }
     if (evt.type === 'result' && evt.ok === false && (evt.error || evt.reason)) {
-      const detail = evt.errorInfo && typeof evt.errorInfo === 'object' ? evt.errorInfo : evt.error && typeof evt.error === 'object' ? evt.error : {};
-      const code = evt.code || detail.code;
-      segments.push({
-        id: nextId(), type: 'error',
-        text: String(evt.error || evt.reason || '').slice(0, 4000),
-        errorClass: String(evt.errorClass || ''),
-        // Keep bounded machine identity and execution uncertainty, never the raw
-        // structured error/params/stack, for the same live and history guidance.
-        ...(typeof code === 'string' && /^(?:privacy|mcp_consumer)\.[a-z_]{1,80}$/.test(code) ? { code } : {}),
-        ...(evt.operationMayHaveExecuted === true || detail.operationMayHaveExecuted === true ? { operationMayHaveExecuted: true } : {}),
-        ...(evt.resultUnavailable === true || detail.resultUnavailable === true ? { resultUnavailable: true } : {}),
-      });
+      segments.push({ id: nextId(), type: 'error', ...errorSegmentFacts(evt) });
       fallbackBatchId = ''; lastEventType = 'error';
     }
   };
@@ -13191,6 +13213,7 @@ function createTurnSegmentBuilder() {
       if (!keepable(segment)) continue;
       if (kept.length >= LIVE_TURN_SEGMENTS_MAX || budget <= 0) { truncated = true; break; }
       const copy = { ...segment };
+      for (const key of STORED_ONLY_KEYS) delete copy[key];
       for (const key of LIVE_TURN_LONG_KEYS) {
         const value = typeof copy[key] === 'string' ? copy[key] : '';
         if (!value) continue;
@@ -13220,7 +13243,7 @@ function createTurnSegmentBuilder() {
   // 与 loadSession 的 healStalePendingSegments 同语义 -- 区别是这里在落盘前修,免去重进会话才修复的窗口。
   // 代理模式 v2:后台代理 run(segment.background)与父回合解耦 —— 回合结束它仍在跑,不能标 cancelled;改标 'background'
   // (静态重绘读作「后台运行」,真实终态看代理面板/后台任务条)。
-  const finalizeAll = (reason) => {
+  const finalizeAll = (reason, at) => {
     const note = String(reason || 'turn ended; in-flight tool was interrupted').slice(0, 200);
     let healed = 0;
     for (const seg of segments) {
@@ -13230,6 +13253,7 @@ function createTurnSegmentBuilder() {
         continue;
       }
       if ((seg.type === 'tool' || seg.type === 'subagent') && seg.status === 'running') {
+        if (seg.type === 'tool') settleTool(seg, 'cancelled', at);
         seg.status = 'cancelled'; seg.note = note; healed += 1;
       } else if (seg.type === 'workflow' && (seg.status === 'running' || seg.status === 'paused')) {
         seg.status = 'cancelled'; seg.note = note; healed += 1;
@@ -13238,6 +13262,42 @@ function createTurnSegmentBuilder() {
     return healed;
   };
   return { consume, snapshot, liveSnapshot, createBatchId, finalizeAll };
+}
+
+// What the card of a failed turn needs, from the result event.
+function errorSegmentFacts(evt) {
+  const detail = evt.errorInfo && typeof evt.errorInfo === 'object' ? evt.errorInfo : evt.error && typeof evt.error === 'object' ? evt.error : {};
+  const code = evt.code || detail.code;
+  return {
+    text: String(evt.error || evt.reason || '').slice(0, 4000),
+    errorClass: String(evt.errorClass || ''), ...(typeof evt.providerId === 'string' && evt.providerId ? { providerId: evt.providerId.slice(0, 120) } : {}),
+    // Keep bounded machine identity and execution uncertainty, never the raw
+    // structured error/params/stack, for the same live and history guidance.
+    ...(typeof code === 'string' && /^(?:(?:privacy|mcp_consumer)\.[a-z_]{1,80}|cli-missing)$/.test(code) ? { code } : {}),
+    ...(evt.operationMayHaveExecuted === true || detail.operationMayHaveExecuted === true ? { operationMayHaveExecuted: true } : {}),
+    ...(evt.resultUnavailable === true || detail.resultUnavailable === true ? { resultUnavailable: true } : {}),
+  };
+}
+
+const HELPER_TASK_CHARS = 200, HELPER_LABEL_CHARS = 120, HELPER_RESULT_CHARS = 4000;
+// Who a helper is, from the event that starts it. The agents of Claude Code bring a record of their own (nativeAgents) with the
+// result in it, so theirs is not kept twice.
+function helperSegmentFacts(evt) {
+  const facts = { task: String(evt.task || '').slice(0, HELPER_TASK_CHARS) };
+  for (const [key, value] of [['role', evt.roleLabel || evt.roleId], ['model', evt.model], ['agentKey', evt.agentKey], ['workflowId', evt.runId]]) {
+    if (value) facts[key] = String(value).slice(0, HELPER_LABEL_CHARS);
+  }
+  if (evt.roleClamped) facts.roleClamped = true;
+  if (Array.isArray(evt.dependsOn) && evt.dependsOn.length) facts.dependsOn = evt.dependsOn.slice(0, 20).map(key => String(key).slice(0, HELPER_LABEL_CHARS));
+  if (evt.native === true && evt.engine === 'claude') facts.driver = 'claude';
+  return facts;
+}
+function settleHelperSegment(segment, evt) {
+  segment.status = evt.ok === false ? 'error' : 'done';
+  if (Number.isFinite(evt.resultChars)) segment.resultChars = evt.resultChars;
+  const result = segment.driver === 'claude' || typeof evt.result !== 'string' ? '' : evt.result;
+  if (result) segment.result = result.slice(0, HELPER_RESULT_CHARS);
+  if (result && (evt.resultTruncated === true || result.length > HELPER_RESULT_CHARS)) segment.resultTruncated = true;
 }
 
 // 两段文字拼成一份时之间补一个空行:修前直接首尾相接,「我先看一下文件。」+「结论:…」粘成一句。前后任一侧为空不补;
@@ -15466,7 +15526,7 @@ async function writeSessionIndex(entries, map = null) {
   await fsp.mkdir(paths.sessions, { recursive: true });
   const text = JSON.stringify(entries, null, 2);
   let plainAllowed = false;
-  try { plainAllowed = (await readConfig()).workDataEncryptionV1 !== true; } catch { /* unknown takes the strict store path */ }
+  try { plainAllowed = (await readConfig({ cliPaths: 'provisional' })).workDataEncryptionV1 !== true; } catch { /* unknown takes the strict store path */ }
   // OFF's existing memo contract avoids rereading an already-proven ordinary array on every 200ms
   // flush. Its complete file stamp must still match now; encrypted/decrypted records never get this
   // proof. Any replacement, mode change or unknown state goes through the store's full old guard.
@@ -25899,9 +25959,20 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       if (segment && ['text', 'thinking'].includes(segment.type) && typeof segment.text === 'string') {
         const restoredText = await context.text(segment.text); if (restoredText !== segment.text) { result.push({ ...segment, text: restoredText }); changed = true; continue; }
       }
+      const helper = await displayHelper(context, segment);
+      if (helper !== segment) { result.push(helper); changed = true; continue; }
       result.push(segment);
     }
     return changed ? result : segments;
+  }
+  // What a helper was asked and what it found are words of the model, in the stored segment as in the event of the running turn.
+  async function displayHelper(context, row) {
+    if (row?.type !== 'subagent') return row;
+    let next = row;
+    for (const key of ['task', 'result']) if (typeof row[key] === 'string') {
+      const value = await context.text(row[key]); if (value !== row[key]) next = { ...next, [key]: value };
+    }
+    return next;
   }
   // 150 P6: session/list metadata (names, summaries, recent request) is a display copy too.
   // Legacy rows may carry references or a reference cut in half; never show either raw.
@@ -25969,6 +26040,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   async function displayLabels(rows, idOf) { return (await displayLabelsStamped(rows, idOf)).rows; }
   async function displayEnvelopeCopy(context, envelope) {
     if (!envelope || typeof envelope !== 'object') return envelope;
+    if (envelope.type === 'subagent') return displayHelper(context, envelope);
     let next = envelope;
     const set = (key, value) => { if (value !== envelope[key]) { if (next === envelope) next = { ...envelope }; next[key] = value; } };
     if (typeof envelope.displayTitle === 'string') set('displayTitle', await context.text(envelope.displayTitle));
@@ -48013,7 +48085,7 @@ async function runClaudeTurn({
   onEvent = evt => {
     const normalized = evt && typeof evt === 'object' && !evt.traceId ? { ...evt, traceId: activeTraceId } : evt;
     if (liveTailReg) appendLiveTail(liveTailReg, normalized);
-    turnSegments.consume(normalized);
+    turnSegments.consume(normalized, Date.now());
     downstreamEvent(normalized);
   };
   const config = turnConfig || await readConfig();
@@ -67739,6 +67811,20 @@ function buildMissionPromptSection(mission, engine, config) {
 // HTTP 响应流】上自动续跑,直到:①全部里程碑 done(mission_complete);②预算耗尽(archive-pause,非报错);
 // ③停滞(digest K 轮不变 → 降 supervised + mission_stuck 卡片)。红线:驱动器不放宽任何权限(exec 弹窗照旧等人/
 // 超时,权限门在各引擎内部,驱动器够不着也不试图绕);自动回合全额记账(runOpenAiTurn 内 appendUsageLedger 照常)。
+// The run broke off with an error or a stop that passed by the driver, or before it had begun: nobody drives this task any more, and
+// with `until-done` left in its ledger the thread would show as running for good. Only the head is written. The conversation in the
+// hands of the broken turn may hold half of a turn, which 13br keepWords puts in order from the disk.
+async function pauseMissionAfterBreak({ session, config, emit, stopped }) {
+  const m = session.mission;
+  if (m?.autoMode !== 'until-done' || sessionObjectIsStale(session)) return;
+  m.autoMode = 'supervised'; m.updatedAt = nowIso();
+  await disarmMissionInHead(session.id);
+  logEvent({ kind: 'mission_driver_stopped', sessionId: session.id, reason: stopped ? 'not_alive' : 'broke_off' });
+  emit({ type: 'mission', mission: m, ...(stopped ? {} : { state: 'stuck', reason: missionPausedByPreparation(config) }) });
+}
+const missionPausedByPreparation = config => getPromptPack(config?.locale) === PROMPT_EN
+  ? 'Automatic progress paused: the last turn did not start. The reason stands in the thread. Resume when it is dealt with.'
+  : '自动推进已暂停：上一轮没有开始，原因写在对话里。处理好之后再继续。';
 async function runMissionDriver({ session, config, provider, emit, runTurn, getLastTokens, getLastResult, isAlive, ownsSession }) {
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   const allDone = () => (session.mission.milestones.length > 0 && session.mission.milestones.every(m => m.status === 'done'));
@@ -67749,9 +67835,11 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
     const alive = isAlive();
     const result = getLastResult?.();
     // 配置/鉴权失败无法通过原样重发推进。与主动停止共用归属和撤回检查，保留已有进度和预算。
+    // 准备时就出错的一轮(09 endUnprepared)也一样:再发几遍只会用用户的名义多出几轮同样的错。
     // 回答没存进对话的那一回合(10b)也停:页面刚说了它没存上,不能自己又往下做。
     const unsaved = result?.errorClass === 'may_have_executed:answer_not_saved';
-    const blocked = alive && result?.ok === false && (unsaved || result.errorClass === 'provider_misconfigured' && !allDone());
+    const unprepared = /^launch_error\b/.test(result?.errorClass || '');
+    const blocked = alive && result?.ok === false && (unsaved || (unprepared || result.errorClass === 'provider_misconfigured') && !allDone());
     if (!alive || blocked) {
       // hunt2-steward ⑤:收手时把 autoMode 从 until-done 降成 supervised(与预算耗尽/停滞两条出口同一个落点)。
       // 修前原样返回,账本上还写着 until-done,而再也没有驱动器在跑 —— 线程五态按 autoMode 判「在跑」,
@@ -67766,7 +67854,7 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
         await saveSession(session).catch(() => disarmMissionInHead(session.id));
         logEvent({ kind: 'mission_driver_stopped', sessionId: session.id, reason: blocked ? result.errorClass : 'not_alive' });
         if (blocked) {
-          const reason = unsaved ? (getPromptPack(config?.locale) === PROMPT_EN
+          const reason = unprepared ? missionPausedByPreparation(config) : unsaved ? (getPromptPack(config?.locale) === PROMPT_EN
             ? 'Automatic progress paused: the last answer could not be saved. Check what was done, then resume.'
             : '自动推进已暂停：上一个回答没能存进对话。请先核对做到了哪里，再继续。') : getPromptPack(config?.locale) === PROMPT_EN
             ? 'Automatic progress paused. Check the provider URL, model and API key in Settings, then resume.'
@@ -74347,6 +74435,12 @@ function claudeSubAgentTurnBudget(maxIters, role) {
   if (maxIters != null && maxIters !== '' && Number.isFinite(Number(maxIters))) return Math.max(0, Math.round(Number(maxIters)));
   return Math.max(0, Math.round(Number(explicitAgentRoleBudget(role, 'claude')) || 0));
 }
+// What a helper came to, or why it did not, as its card shows it while the turn runs and after a reload (02c). Bounded: the whole
+// text goes to the model that asked for it.
+function helperSays(text) {
+  const said = String(text || ''), kept = said.slice(0, 4000);
+  return kept ? { result: kept, ...(kept.length < said.length ? { resultTruncated: true } : {}) } : {};
+}
 async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, cliNodeContext, enterCliAttempt }) {
   if (typeof PrivacyGateway !== 'undefined') { PrivacyGateway.assertSupported(config, 'cli'); PrivacyGateway.assertSupported(await readConfig(), 'cli'); }
   const started = Date.now();
@@ -74676,14 +74770,14 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       },
     });
     if (okText !== null) {
-      onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: true, resultChars: okText.length, task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
+      onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: true, resultChars: okText.length, ...helperSays(okText), task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
       return { ok: true, result: okText, iters: 1, toolCalls: okToolCalls };
     }
     if (!killed && lastFinalText.trim().length >= 80 && lastToolCalls > 0) {
-      onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: true, degraded: true, resultChars: lastFinalText.length, task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
+      onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: true, degraded: true, resultChars: lastFinalText.length, ...helperSays(lastFinalText), task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
       return { ok: true, degraded: true, warning: lastErr || 'Claude CLI exited after producing usable output', result: lastFinalText, iters: 1, toolCalls: lastToolCalls };
     }
-    onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: false, resultChars: lastFinalText.length, task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
+    onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: false, resultChars: lastFinalText.length, ...helperSays(lastErr || lastFinalText), task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
     return { ok: false, error: lastErr || '子代理未产出结论', result: lastFinalText, iters: 1, toolCalls: lastToolCalls };
   } finally {
     // v1.4-OSS 用量看板(补): ONE ledger row for the whole node (accumulated across attempts). Billing fields via
@@ -76506,7 +76600,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     });
     onEvent({ type: 'subagent_usage', id: subagentId, agentKey, inTok: subIn, outTok: subOut, cost, currency, estimated }); // 29c: 同 Claude 路径(两引擎对称)
   } catch { /* accounting must never break the sub-agent */ }
-  onEvent({ type: 'subagent', id: subagentId, state: 'end', ok, resultChars: finalText.length, task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel, engine: 'openai' });
+  onEvent({ type: 'subagent', id: subagentId, state: 'end', ok, resultChars: finalText.length, ...helperSays(ok ? finalText : blocker?.error || subErr || finalText), task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel, engine: 'openai' });
   if (!ok) {
     const fail = { ok: false, error: blocker?.error || subErr || '子代理未产出结论', result: finalText, iters, toolCalls: toolCallCount };
     if (blocker) fail.errorClass = blocker.errorClass;
@@ -80148,7 +80242,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               });
             }
             if (evt && evt.type === 'subagent' && evt.state === 'start' && !node.modelStartedAt) node.modelStartedAt = nowIso();
-            try { onEvent(evt); } finally { if (evt && evt.type === 'subagent_usage') accumulateRunUsage(run, evt); recordAgentNodeProgress(run, node, evt); recordNodeContinuation(node, evt, evt?.type === 'tool_use' && nodeToolOnlyLooks(evt.name)); throttledSaveRun(); }
+            try { onEvent(evt?.type === 'subagent' ? { ...evt, runId } : evt); } finally { if (evt && evt.type === 'subagent_usage') accumulateRunUsage(run, evt); recordAgentNodeProgress(run, node, evt); recordNodeContinuation(node, evt, evt?.type === 'tool_use' && nodeToolOnlyLooks(evt.name)); throttledSaveRun(); }
           };
           // 同一个助手跑一趟;合并撞车时 place.finish 还会再叫它一次。
           runHelper = async helperTask => {
@@ -80854,11 +80948,6 @@ function isParallelNativeRead(tc, bridgedRoute) {
 
 // One native turn against an OpenAI-compatible provider. v0.6: agent loop — the model may call the
 // workbench's tools (executed in-process via toolCall(), permission-gated) and we loop until it stops.
-// 106 #1 (21-E4 §7.3): 布局 shadow —— 采样调用上同时构建 current/candidate 两种易变层布局的
-// 请求体(candidate 不发送),各自与「同会话上一次同布局」求公共前缀长度,落 layout_shadow 事件。
-// 证据用途:跨回合 stablePrefixChars 对比是 G1 flip 判据之一(配合 provider 实报 cachedInputTokens)。
-// Store only bounded block digests, never copies of prompts, attachments or credentials.
-const layoutShadowPrevBySessionMap = new Map();
 // 2026-10:每个会话上一次【实际发出】的工具名序列(跨回合)。工具表一变,下一发的前缀缓存基本整段失效 —— 变了就在那一发
 // 结束后落一条 tool_schema_changed(不抽样),带上那一发的输入 / 命中缓存 token,配合冻结表追加日志的 addedBy 就能按原因
 // 算出每次变化的代价。进程内、上限 200 会话;重启后第一发不记(没有可比的上一发)。
@@ -80866,20 +80955,6 @@ const toolSchemaNamesSentBySession = new Map();
 // 每条「线程 + 路由」最近一发的请求前缀指纹(只给分层提示的 Claude 用,见 buildBodyWithLayout):{ messageCount, fingerprint }。
 const sentPromptPrefixByRoute = new Map();
 ToolDirectoryHooks.getPromptPack = getPromptPack;
-function sampleLayoutPrefix(previous, layout, json) {
-  const hashes = [], prior = previous[layout] || [];
-  let matched = 0;
-  // Lower bound in characters for diagnostics only. Limit work even for multi-MB recordings.
-  for (let i = 0; i < Math.min(json.length, 1048576);) {
-    const end = Math.min(json.length, i + (i < 4096 ? 256 : 4096));
-    const digest = crypto.createHash('sha256').update(json.slice(i, end), 'utf16le').digest('hex');
-    if (matched === i && prior[hashes.length] === digest) matched = end;
-    hashes.push(digest);
-    i = end;
-  }
-  previous[layout] = hashes;
-  return matched;
-}
 
 // 空回复提示(runOpenAiTurn 的「正常结束、没有文字也没有工具调用」)。按 config.locale 选语言 —— 直接问 06b 的
 // getPromptPack(恰是 en-us 才英文,其余含未设中文),不另抄一份判据。afterText = 本回合前面的迭代已经说过话
@@ -80939,8 +81014,32 @@ function unattendedPause({ config, driverAuto, reg, session, saveOpts, tool, tie
     onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, saveOpts).catch(() => {}); },
   } : null;
 }
+// Which refusal of the protection or of a connector ended the turn. Match the bounded machine-identity gate used by turn segments:
+// never persist exception params, stack or cause.
+function refusalOf(error) {
+  if (typeof error?.code !== 'string' || !/^(?:privacy|mcp_consumer)\.[a-z_]{1,80}$/.test(error.code)) return undefined;
+  return { code: error.code, ...(error.operationMayHaveExecuted === true ? { operationMayHaveExecuted: true } : {}), ...(error.resultUnavailable === true ? { resultUnavailable: true } : {}) };
+}
+// A turn that breaks off after its words were saved and before the model was asked: a step of the preparation failed, or it was
+// stopped there. For everybody else it is running by then, and words can be added to it. So it ends like a turn that failed or was
+// stopped a moment later (10b finish), and what was added goes into the thread, where the model finds it with the next message.
+async function endUnprepared({ session, reg, executionOwner, onEvent, provider, model, config, turn }, error) {
+  const stopped = Boolean(executionOwner?.cancelRequested || reg && reg.state !== 'running');
+  if (reg && activeChildren.get(session.id) === reg) activeChildren.delete(session.id);   // first, so that nothing is accepted any more
+  await drainSteerQueue(reg, session, onEvent, false).catch(() => {});
+  if (stopped && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
+  const why = redact(stripUrlUserinfo(providerThrownErrorText(error)));
+  // The card sends the person to the log, and nothing else says which step it was.
+  if (!stopped) logEvent({ kind: 'turn_unprepared', sessionId: session.id, turnSeq: session.turnSeq, traceId: turn.traceId, provider: provider.id, code: String(error?.code || error?.name || '').slice(0, 120), error: why.slice(0, 1000),
+    at: redact(String(error?.stack || '').split('\n').filter(line => /^\s+at /.test(line)).slice(0, 6).map(line => line.trim()).join(' | ')).slice(0, 1500) });
+  await SessionExecutionHooks.endTurn({
+    ...turn, session, executionOwner, onEvent, writer: 'openai-turn-unprepared', who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
+    text: '', toolCalls: [], ownHistory: true, nothingSent: true, ok: false, stopped, ...(stopped ? {} : { errorClass: 'launch_error', failure: refusalOf(error),
+      error: (getPromptPack(config?.locale) === PROMPT_EN ? 'Something went wrong while this turn was being prepared. Nothing has been sent to the model yet: ' : '这一轮在准备时出了错，还没有发给模型：') + why }),
+  });
+}
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
-  if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]));
+  if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]).catch(error => { if (!arguments[0].brokeOff) throw error; return arguments[0].brokeOff(error); }));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
   assertSessionExecutionOwner(session.id, executionOwner);
   const turnStartedAt = Date.now();
@@ -80984,7 +81083,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 117l D4:尾巴接在【这个】包装里而不是 reg.onEvent 上 —— reg.onEvent 只看得见桥接/MCP
     // 那一路的事件(见它自己的头注),工具循环里的 assistant_delta / tool_use 走的是本地 onEvent。
     if (liveTailReg) appendLiveTail(liveTailReg, normalized);
-    turnSegments.consume(normalized);
+    turnSegments.consume(normalized, Date.now());
     downstreamEvent(normalized);
   };
   config = config || await readConfig();
@@ -81115,6 +81214,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 合并也无从恢复(磁盘上已经没有那本账)。合并在写链内做,与路由那一存的先后两个方向都不丢。
   assertSessionExecutionOwner(session.id, executionOwner);
   await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
+  // From here to the loop an error ends the turn in endUnprepared. The loop has its own end.
+  arguments[0].brokeOff = error => endUnprepared({ session, reg: liveTailReg, executionOwner, onEvent, provider, model, config,
+    turn: { message, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: null, startedAt: turnStartedAt, traceId: activeTraceId } }, error);
   if (revertNoticeSeqs.length) await journalRevertNoticesAck(session.id, revertNoticeSeqs).catch(() => {});
 
   await AgentLoopHooks.dispatchAgentLoopHooks('onTurnStart', {
@@ -81586,8 +81688,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   };
   const useVolatileTail = volatileTailLayoutEnabled(config) || wire.preferVolatileTail(model);
   const observationReferenceCache = new Map();
-  // 106 #1 G1: layoutOverride 仅供 shadow 计量('first'|'tail')强制某一布局构建候选请求体,
-  // 正常调用恒传 undefined(走开关或协议缓存布局)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
+  // 106 #1 G1: layoutOverride('first'|'tail')强制某一布局。原来只有 layout_shadow 计量用它,那次计量每回合多造一整份请求,已删;
+  // 现在的调用都传 undefined(走开关或协议缓存布局)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
   // 改为追加在本轮发起请求的 user 末尾。中途插话和工具截图不移动已发送的提示。
   // summary({ instruction, upto }):压缩摘要接着这条会话往下问的那一发(见下面 summaryRequestBuilders)。
   const buildBodyWithLayout = async (withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors, summary) => {
@@ -82576,6 +82678,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
 
+  arguments[0].brokeOff = null;
   try {
     agentWorkspace = joinAgentWorkspace(session, await realpathForContainment(workingDir));
     parentFiles = agentWorkspace.files('parent');
@@ -82714,18 +82817,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const econThisIter = econSampledIter(iter);
       activeModelCallId = econThisIter ? makeId('mc') : '';
       econTotals.modelCallAttempts += 1;
-      // Compare layouts only on turn entry. Never render a second candidate for each
-      // tool step, or let diagnostics advance the actual signed-thinking baseline.
-      const sentLayout = useVolatileTail ? 'tail' : 'first';
-      const altLayout = useVolatileTail ? 'first' : 'tail';
-      let alternative, sampled = false;
-      if (econThisIter && iter === 0 && estBeforeCall <= 256000 && !preparedToolMedia.endpoint()) {
-        try {
-          const altJson = JSON.stringify(await buildBodyWithLayout(useTools, altLayout, false, '', undefined, turnPromptAnchors));
-          const prev = layoutShadowPrevBySessionMap.get(routeScope) || {};
-          alternative = { prev, length: altJson.length, matched: sampleLayoutPrefix(prev, altLayout, altJson) };
-        } catch { /* diagnostics must not block the actual request */ }
-      }
+      let sampled = false;
       const requestBody = async (workspaceNotice, endpoint) => {
         const body = await buildBodyWithLayout(useTools, undefined, !!mediaEndpoint, workspaceNotice, endpoint, turnPromptAnchors);
         if (econThisIter && !sampled) {
@@ -82737,17 +82829,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
               modelCallId: activeModelCallId, iter, apiStyle, toolSchemaFingerprint: econSchemaFingerprint(),
               historyBytes: Buffer.byteLength(json, 'utf8'), estimatedInputTokens: estBeforeCall,
             })) econTotals.modelCallsLogged += 1;
-            if (alternative && !workspaceNotice) {
-              const matched = sampleLayoutPrefix(alternative.prev, sentLayout, json);
-              layoutShadowPrevBySessionMap.delete(routeScope);
-              layoutShadowPrevBySessionMap.set(routeScope, alternative.prev);
-              if (layoutShadowPrevBySessionMap.size > 20) layoutShadowPrevBySessionMap.delete(layoutShadowPrevBySessionMap.keys().next().value);
-              econLog('layout_shadow', {
-                modelCallId: activeModelCallId, iter, apiStyle, sentLayout, lowerBound: true,
-                totalCharsSent: json.length, stablePrefixCharsSent: matched,
-                totalCharsAlt: alternative.length, stablePrefixCharsAlt: alternative.matched,
-              });
-            }
           } catch { /* diagnostics never affect dispatch */ }
         }
         return body;
@@ -83589,13 +83670,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 不并进来用户看到的只是 "terminated",下面的 errorClass 也认不出这是掉线。
     else {
       ok = false; errorMsg = providerThrownErrorText(e);
-      // Match the bounded machine-identity gate used by turn segments. Preserve
-      // ordinary display text; never persist exception params, stack or cause.
-      if (typeof e?.code === 'string' && /^(?:privacy|mcp_consumer)\.[a-z_]{1,80}$/.test(e.code)) privacyFailureInfo = {
-        code: e.code,
-        ...(e.operationMayHaveExecuted === true ? { operationMayHaveExecuted: true } : {}),
-        ...(e.resultUnavailable === true ? { resultUnavailable: true } : {}),
-      };
+      privacyFailureInfo = refusalOf(e) || privacyFailureInfo;
     }
   } finally {
     // Keep the shared write tracker alive until the last late receipt has been recorded. Releasing its
@@ -89522,9 +89597,9 @@ async function runSessionTurn(input) {
       emit({ type: 'process', state: 'stopped' });
       if (!lastResult) emit({ type: 'result', ok: false, aborted: true, sessionId: session.id });
     } else {
-      turnError = err.message || String(err);
-      emit({ type: 'error', error: turnError });
+      emit({ type: 'error', error: turnError = err.message || String(err) });
     }
+    if (turnSettlers.get(session.id) === settleEntry) await pauseMissionAfterBreak({ session, config, emit, stopped: turnStopped || settleEntry.cancelRequested });
   } finally {
     onFlush();  // D1:回合收尾 flush 残留 delta,防最后一批丢(HTTP 壳的合批缓冲;进程内调用方通常是空实现)
     // Admission/provider failures can leave this owner at the previous turnSeq.
@@ -89811,17 +89886,20 @@ async function scheduleAgentWakesAtBoot() {
   } catch { return 0; }
 }
 
-// HTTP 壳:只做「解析 body / 起流 / 构造 sink / 调核心 / 收尾 res.end」。回合语义全在 runSessionTurn 里。
-async function streamChat(req, res) {
-  const body = await readJsonBody(req);
-  // 带了 sessionId 却不是合法 id(`foo.bar`、数字、对象…)= 客户端以为在续一条会话:回 400,不再静默新建一条
-  // (前端只发服务端给过的 sess_* / steward)。没带(或空串)才是「开新会话」;合法但不存在的 id 仍按原语义
-  // 新建(会话文件损坏被隔离后的兜底,见 runSessionTurn)。
-  if (body.sessionId != null && body.sessionId !== '' && !(typeof body.sessionId === 'string' && safeSessionId(body.sessionId))) {
-    return send(res, apiSessionIdInvalid());
-  }
-  // D1:assistant_delta/thinking_delta 高频小事件合批(50ms 窗口),减前端重渲染 60-80%;边界事件立即 flush 保顺序
-  let deltaBuffer = []; let flushTimer = null;
+// The stream of a turn to the page, one for a thread and for the steward (13h). The first piece of a stretch of text, or of
+// thought, goes out at once: that is the moment a person waits for. What follows is collected for 50 ms (D1: 60 to 80 percent
+// fewer drawings). Every other event sends what is collected first, so the order stays.
+function createTurnEventWriter(res, threadId = () => '') {
+  const askedAt = Date.now();
+  let deltaBuffer = []; let flushTimer = null; let stretch = ''; let saidFirstWord = false;
+  const write = evt => {
+    // 流已收尾(res.end 之后)的迟到事件直接丢:write-after-end 的 ERR_STREAM_WRITE_AFTER_END 是【异步】
+    // 'error' 事件,try/catch 接不住,没有监听者就是 uncaughtException → 整个服务退出。
+    if (res.writableEnded || res.destroyed) return;
+    try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
+    // The one number a person feels: from the request to the first word of the answer (dev-harness/speed-moments.js reads it).
+    if (evt && evt.type === 'assistant_delta' && !saidFirstWord) { saidFirstWord = true; logEvent({ kind: 'turn_first_word', sessionId: threadId(), ms: Date.now() - askedAt }); }
+  };
   const flushDeltas = () => {
     if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
     if (!deltaBuffer.length) return;
@@ -89832,23 +89910,34 @@ async function streamChat(req, res) {
       else merged.push({ ...d });
     }
     deltaBuffer = [];
-    // 流已收尾(res.end 之后)的迟到事件直接丢:write-after-end 的 ERR_STREAM_WRITE_AFTER_END 是【异步】
-    // 'error' 事件,try/catch 接不住,没有监听者就是 uncaughtException → 整个服务退出。
-    if (res.writableEnded || res.destroyed) return;
-    for (const evt of merged) {
-      try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
-    }
+    for (const evt of merged) write(evt);
   };
   const writeEvent = evt => {
     if (evt && (evt.type === 'assistant_delta' || evt.type === 'thinking_delta')) {
-      deltaBuffer.push(evt);
-      if (!flushTimer) flushTimer = setTimeout(flushDeltas, 50);
+      if (stretch === evt.type) {
+        deltaBuffer.push(evt);
+        if (!flushTimer) flushTimer = setTimeout(flushDeltas, 50);
+        return;
+      }
+      flushDeltas(); stretch = evt.type; write(evt);
       return;
     }
-    flushDeltas();  // D1:边界事件先 flush 积压 delta,保顺序
-    if (res.writableEnded || res.destroyed) return;   // 迟到事件(见 flushDeltas)
-    try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
+    flushDeltas(); stretch = '';
+    write(evt);
   };
+  return { writeEvent, flushDeltas };
+}
+
+// HTTP 壳:只做「解析 body / 起流 / 构造 sink / 调核心 / 收尾 res.end」。回合语义全在 runSessionTurn 里。
+async function streamChat(req, res) {
+  const body = await readJsonBody(req);
+  // 带了 sessionId 却不是合法 id(`foo.bar`、数字、对象…)= 客户端以为在续一条会话:回 400,不再静默新建一条
+  // (前端只发服务端给过的 sess_* / steward)。没带(或空串)才是「开新会话」;合法但不存在的 id 仍按原语义
+  // 新建(会话文件损坏被隔离后的兜底,见 runSessionTurn)。
+  if (body.sessionId != null && body.sessionId !== '' && !(typeof body.sessionId === 'string' && safeSessionId(body.sessionId))) {
+    return send(res, apiSessionIdInvalid());
+  }
+  const { writeEvent, flushDeltas } = createTurnEventWriter(res, () => displayScope || safeSessionId(body.sessionId) || '');
   // This is a user-facing HTTP copy only. The engine's events, stored messages and
   // provider history keep their opaque references. Bind new sessions from the host's
   // session frame, never from a model/subagent-supplied scope identifier.
@@ -89974,10 +90063,12 @@ const TurnEnd = (() => {
   // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
   // (failureSaysAll: the failure instead). unheard: the text is what the program printed and not an answer it streamed. reasonInText: error stands in text already. ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
   // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
+  // nothingSent: the model was never asked (09 endUnprepared), so a repetition does nothing twice. If it could not be saved, the class says that
+  // too: the words added meanwhile are gone from the queue and stand only on the screen.
   // ownTodos, ownHistory (provider history kept here), heard (words of an earlier turn that the model has read now, 05b unheardWords), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   async function finish(turn) {
-    const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
+    const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped, endedAt = Date.now();
     const note = failureNote(turn), gap = turn.text && note ? '\n\n' : '', text = turn.text + gap + note, errorClass = turn.errorClass || (turn.idleMs ? 'idle_timeout' : undefined);
     if (turn.unheard && turn.text) turn.segments.consume({ type: 'assistant_delta', text: turn.text });   // a reload draws the segments
     if (note) {
@@ -89994,7 +90085,7 @@ const TurnEnd = (() => {
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
     wordsWereRead(turn.heard || [], session.turnSeq);
     // Nothing of an ended turn may be stored as still running.
-    turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
+    turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成', endedAt);
     session.messages.push({
       role: 'assistant', content: text, turnSeq: session.turnSeq, thinking: turn.thinking || undefined,
       toolCalls: toolCalls.length ? toolCalls : undefined, segments: turn.segments.snapshot(), nativeAgents: turn.nativeAgents?.length ? turn.nativeAgents : undefined,
@@ -90017,7 +90108,8 @@ const TurnEnd = (() => {
     const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner, takeFromHead: head => takeChoices(session, head, turn.ownTodos) }).catch(failure => { unsaved = failure; return true; })), overtaken = superseded ? { superseded } : {};
     // The answer could not be written down. What the turn did has happened all the same: the class says so, and so neither the
     // scheduler nor the steward does it again by itself (06j schedulerMayHaveExecuted).
-    if (unsaved) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着,也可能是磁盘满了` };
+    if (unsaved && turn.nothingSent) end = { ok: false, errorClass: 'launch_error:not_saved', error };
+    else if (unsaved) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着,也可能是磁盘满了` };
     const kept = !superseded && !unsaved;
     if (kept) works.told(summary.works);
     if (kept) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
@@ -90042,9 +90134,13 @@ const TurnEnd = (() => {
   // A turn that could not even start: no program, no address or no model. It says so in the conversation. It has done nothing,
   // so there is nothing to sum up, and what the thread was still to be told waits for the next turn.
   async function refuse(turn) {
-    const { session, onEvent, text, errorClass, error } = turn;
+    const { session, onEvent, text, errorClass, error } = turn, segments = createTurnSegmentBuilder();
     if (turn.executionOwner) turn.executionOwner.did = { how: 'none' };
-    session.messages.push({ role: 'assistant', content: text, segments: [{ id: 'segment-1', type: 'text', text }], traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
+    // The reason stands beside the sentence, so that a reload draws the card with the way to the settings as well.
+    segments.consume({ type: 'assistant_delta', text });
+    // Which provider it was stands there too: the person may use another one by the time the card is clicked.
+    segments.consume({ type: 'result', ok: false, error, errorClass, providerId: turn.who.providerId, ...turn.result });
+    session.messages.push({ role: 'assistant', content: text, segments: segments.snapshot(), traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     await saveSession(session, { executionOwner: turn.executionOwner });
     onEvent({ type: 'assistant_delta', text });
@@ -90089,6 +90185,9 @@ const TurnEnd = (() => {
   // 04 and 13i), so that nobody reads "no record" in between. Second step, `write()`, when the thread is free again.
   function outcome(run) {
     const { session, owner, body, source, result, error, stopped, stillOwned } = run, id = session.id, seq = Number(session.turnSeq) || 0;
+    // The engine is through. What it left on the list of running turns (it broke off with an error) goes now, before 10 tells the list
+    // that the turn is over: it would go on to show the thread as running, take words for it, and nothing could wake it.
+    if (activeChildren.get(id)?.executionOwner === owner) stopSession(id, 'broke_off');
     const over = () => { if (turnOutcomePending.get(id) === owner) turnOutcomePending.delete(id); };
     // One that a newer turn has overtaken leaves the record to that one. The steward's own conversation has none.
     const mine = stillOwned && !result?.superseded && seq > (Number(owner.turnSeqAtStart) || 0) && (source === 'scheduler' || id !== STEWARD_SESSION_ID);
@@ -104056,7 +104155,7 @@ const DESKTOP_CONTROL_DETAILS = Object.freeze({
   unreachable: 'unreachable: bridge configured but no tool was bridged',
 });
 
-async function computeHealth(config, { desktopPending = false } = {}) {
+async function computeHealth(config, { desktopPending = false, waitForCli = true } = {}) {
   // 39 号文:下面 desktopControlState → resolveExternalMcpServers → detectDesktopMcp 是【同步】的,
   // 冷缓存时一轮探针把整个进程钉住 ~2.4 s(实测就是这一处最先撞上:/api/status 的 health 字段排在
   // desktopMcp 与 mcpConfigPath 【前面】)。本函数是 async,先等那趟异步预热,缓存热时零开销。
@@ -104067,9 +104166,12 @@ async function computeHealth(config, { desktopPending = false } = {}) {
 
   const selectedCli = selectedAgentCli(config);
   // 128f-⑬:修前每一次 /api/status 都同步探一遍选中的 CLI(不记忆),换线程就钉一次事件循环;见 01 agentCliLauncherOk。
-  const selectedCliOk = Boolean(selectedCli.path && await agentCliLauncherOk(selectedCli.path));
+  // The page does not wait (waitForCli false): while the program is looked for, or has not answered yet, that is what it is told.
+  const cliAnswer = waitForCli ? await agentCliLauncherOk(selectedCli.path) : bootCliPathProbesPending() ? null : await agentCliLauncherOkSoon(selectedCli.path);
+  const selectedCliOk = Boolean(selectedCli.path && cliAnswer), agentCliSearching = cliAnswer === null;
   // 150 S17(审查 建议 2):开机首批 CLI 路径探测还在飞时,配置里自动探测那一格暂为空 —— 这时报「还在检测」,不报「没找到」。
-  const selectedCliDetail = `${selectedCli.label}: ${selectedCli.path || (bootCliPathProbesPending() ? '(detecting…)' : '(not found — open Settings)')}`;
+  const selectedCliDetail = agentCliSearching ? `${selectedCli.label}: ${selectedCli.path ? selectedCli.path + ' ' : ''}(detecting…)`
+    : `${selectedCli.label}: ${selectedCli.path || (bootCliPathProbesPending() ? '(detecting…)' : '(not found — open Settings)')}`;
   push('agent-cli', selectedCliOk, selectedCliDetail);
   // Backward-compatible health id consumed by older overlays/diagnostics.
   push('claude-cli', selectedCliOk, selectedCliDetail);
@@ -104109,7 +104211,7 @@ async function computeHealth(config, { desktopPending = false } = {}) {
   const mani = await verifyManifest();
   if (mani.present) push('overlay-integrity', Boolean(mani.ok), mani.ok ? `v${mani.version || '?'} verified` : `mismatches: ${(mani.mismatches || []).map(m => m.path).join(', ') || mani.error}`);
 
-  return { health, manifest: mani };
+  return { health, manifest: mani, agentCliSearching };
 }
 
 // hunt2-mcp:Windows 记事本存的 SKILL.md 带 UTF-8 BOM,修前 `^---` 对不上,整段 frontmatter 被当正文(name/description
@@ -108609,6 +108711,13 @@ async function openTurn(res, open) {
   }
 }
 
+// What a person sees first does not need the paths of the command line programs: the list, a thread, the state of the program.
+// These readings do not wait for `claude --version` and `kimi --version` (0.8 to 4.7 s after a start); everything else does.
+const SEEN_FIRST = new Set(['/api/status', '/api/sessions', '/api/missions']);   // the column on the left is drawn from /api/missions
+function serveApi(req, res, pathname) {
+  const first = req.method === 'GET' && SEEN_FIRST.has(pathname.replace(/^(\/api\/sessions)\/[^/]+$/, '$1'));   // the list, and one thread of it
+  return first && bootCliPathProbesPending() ? runWithProvisionalCliPaths(() => handleApi(req, res, pathname)) : handleApi(req, res, pathname);
+}
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -108675,7 +108784,7 @@ async function handleApi(req, res, pathname) {
     // 健康项报 preparing、desktopMcp 报 probing、mcpConfigPath 只回路径;前端见 probing 自己有界跟进。
     // 修前这里三处 await 预热:Full 包首个 /api/status 实测 8.7–8.9 s,整个界面跟着等内嵌 Python 导入 FastMCP。
     const desktopPending = desktopMcpDetectionPending(config);
-    const { health, manifest } = await computeHealth(config, { desktopPending });
+    const { health, manifest, agentCliSearching } = await computeHealth(config, { desktopPending, waitForCli: false });
     return send(res, json({
       ok: true,
       app: APP_NAME,
@@ -108687,10 +108796,9 @@ async function handleApi(req, res, pathname) {
       exePath: exePath(),
       // v1.0-S9 exe 改名 Ruyi.exe;双名兼容探测——先探新名,再探旧名(兼容窗口:存量安装/旧 launcher,建议 v2.0 收口)。
       exePresent: fs.existsSync(path.join(externalRoot(), 'Ruyi.exe')) || fs.existsSync(path.join(externalRoot(), 'WinClaudeWorkbench.exe')),
-      isPkg: isPkg(),
+      isPkg: isPkg(), ...(agentCliSearching ? { agentCliSearching } : {}),   // neither found nor missing yet: the page says so and asks again
       config: maskProviders(config), // F2: never emit plaintext provider api keys in the response
       semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
-
       permissionModes: PERMISSION_MODES,
       ...conversationStatus,
       providerPresets: PROVIDER_PRESETS, // v0.5: built-in OpenAI-compatible provider templates (local Ollama/LM Studio + custom; no vendor presets)
@@ -110194,9 +110302,21 @@ async function warmWorkbenchServices(config){
   ]);
 }
 
+// When this process began, as Windows says it: only a PowerShell tells, and only a later start or the motion program asks for it.
+// So it is added to runtime.json once the server answers, and as nobody waits it may take a minute on a busy computer. Dying in
+// between is no loss: a record of this version without it is let through by its version (01g checkLegacyRuntime). A record that is
+// no longer ours is left alone.
+async function noteProcessStart(file, record) {
+  try {
+    const processStartFileTime = await ServerOwnership.windowsProcessStart(process.pid, 60000);
+    if (!processStartFileTime) return;
+    const now = safeJsonParse(await fsp.readFile(file, 'utf8'));
+    if (now?.pid === record.pid && now.token === record.token) await atomicWriteJson(file, { ...record, processStartFileTime }, { mode: 0o600 });
+  } catch { /* the record stays as it is */ }
+}
+
 async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   beginBootCliPathProbes();
-  const windowsProcessStart = ServerOwnership.windowsProcessStart();
   try {
     await ensureDirs();
   } catch (error) {
@@ -110228,7 +110348,8 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // Wave 80: start warming after crash/intervention reconciliation and overlap it with configuration sync
   // plus the default classic-shell hydration. It never delays listen; the empty-directory guard keeps later
   // external-import discovery authoritative.
-  void warmPretenderProjectionIndex().catch(() => {});
+  // Nor does it wait for the command line programs: the first reading of the column on the left joins this one.
+  void runWithProvisionalCliPaths(() => warmPretenderProjectionIndex()).catch(() => {});
   // 第29波(§29b): boot 自动恢复分级(opt-in,默认 false=零行为变化)。放在诚实标死【之后】、fire-and-forget:
   // 恢复失败/慢盘绝不阻塞 boot;真正的续跑在 runAgentWorkflow 内自走调度环。
   void waitForBootCliPathProbes().then(() => autoResumeInterruptedRuns()).catch(() => {}).then(() => SubWorkspaceHooks.sweep()).catch(() => {});
@@ -110300,7 +110421,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
         return send(res, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'x-workbench-version': VERSION, 'x-overlay-id': OVERLAY_ID },
           body: JSON.stringify({ ok: true, app: APP_NAME, version: VERSION, overlayId: OVERLAY_ID, launchMode: LAUNCH_MODE, uptimeSec: Math.round(process.uptime()) }) });
       }
-      if (u.pathname.startsWith('/api/')) return await handleApi(req, res, u.pathname);
+      if (u.pathname.startsWith('/api/')) return await serveApi(req, res, u.pathname);
       return send(res, await serveStatic(u.pathname, req));
     } catch (err) {
       // 128f-①(用户首启走查第二句「查看日志诊断似乎显示不出具体原因」):漏到这里的异常修前只回一个 500,日志里
@@ -110320,17 +110441,15 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   });
   // 118c: 实际监听端口可能不是请求的那个(原端口被别的程序占着时自动往后找)。下面的 runtime.json、
   // 控制台 URL 与 --open 全部用【实际】端口,前端顶部条另有 START_NOTICE.portFallback 说明改用了谁。
-  const processStartFileTime = await windowsProcessStart;
   const port = await listenWithFallback(server, requestedPort, host, config);
   finishBootCliPathProbes(); // No await before the runtime token handshake below.
   const url = `http://${host}:${port}/`;
   // Port+token handshake file for the permission-bridge MCP child; also useful for tooling.
   const runtimeToken = crypto.randomBytes(16).toString('hex');
   RUNTIME.port = port; RUNTIME.host = host; RUNTIME.token = runtimeToken;
-  await atomicWriteJson(path.join(dataRoot(), 'runtime.json'),
-    { port, host, pid: process.pid, token: runtimeToken, overlayId: OVERLAY_ID, version: VERSION, launchMode: LAUNCH_MODE, startedAt: nowIso(),
-      ...(processStartFileTime ? { processStartFileTime } : {}) },
-    { mode: 0o600 }).catch(() => {});   // 安全走查 S11:里面是接口令牌,只给属主读写(POSIX;Windows 靠用户目录 ACL)
+  const runtimeFile = path.join(dataRoot(), 'runtime.json');
+  const runtimeRecord = { port, host, pid: process.pid, token: runtimeToken, overlayId: OVERLAY_ID, version: VERSION, launchMode: LAUNCH_MODE, startedAt: nowIso() };
+  await atomicWriteJson(runtimeFile, runtimeRecord, { mode: 0o600 }).catch(() => {});   // 安全走查 S11:里面是接口令牌,只给属主读写(POSIX;Windows 靠用户目录 ACL)
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.capture)DesktopLifetimeHooks.capture({server,listener:{host,port}});
   if (typeof PrivacyCore.configHooks.consumerListen === 'function') await PrivacyCore.configHooks.consumerListen();
   console.log(`${APP_NAME} ${VERSION}  (launch: ${LAUNCH_MODE}, overlay ${OVERLAY_ID})`);
@@ -110339,6 +110458,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   console.log(`Server source: ${externalServerJs() || '(baked exe)'}`);
   // /health and the token handshake are live already. Boot consumers must now use
   // the real discovered CLI paths, including verified shim-to-exe upgrades.
+  void noteProcessStart(runtimeFile, runtimeRecord);
   config = await readConfig();
   // Fixed public warm input is encoded by the resident transport itself. No
   // user query/cache is involved, and HTTP/UI readiness does not await loading.
@@ -112777,7 +112897,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 给出的前缀戳(回合起点那条 session 事件上带着);服务端对【此刻要下发的】前 N 条重算一遍,相等才回尾巴,否则(历史被改写过、
       // N 超长、参数是垃圾)回与不带参数时逐字节相同的全量体。与 since 互斥(since 优先,管家会话的尾巴切片语义不动)。
       const deltaQuery = sinceRaw == null ? new URL(req.url, 'http://x').searchParams : null;
-      const transcriptView = deltaQuery?.get('view') === 'transcript';
+      // The page never reads the history kept for the model. view=live answers with the whole thread once no turn runs: without it too.
+      const askedView = new URL(req.url, 'http://x').searchParams.get('view'), transcriptView = askedView === 'transcript' || askedView === 'live';
       const deltaFromRaw = deltaQuery ? deltaQuery.get('fromIndex') : null;
       const deltaStampRaw = deltaQuery ? deltaQuery.get('prefixStamp') : null;
       const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null;
@@ -112785,7 +112906,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // (liveTail / liveTurn / relay / resumable.live)。修前每发都整份装载并下发全部历史(2000 条消息约 7.7 MB)。
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
-      if (sinceRaw == null && new URL(req.url, 'http://x').searchParams.get('view') === 'live') {
+      if (sinceRaw == null && askedView === 'live') {
         const liveParts = sessionEnvelopeLiveParts(id);
         const head = liveParts.live ? await readSessionHeadResilient(id) : null;
         if (head && typeof head === 'object') {
@@ -112801,6 +112922,16 @@ async function handleSessionApiRoutes(req, res, pathname) {
             ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq),
           }, { 'cache-control': 'no-store' });
         }
+      }
+      // ?view=head: what a line of the list needs before its menu opens (name, permission, model), without one message.
+      // Only a thread older than the field for its model is read whole to find it out; the answer is as small.
+      if (askedView === 'head') {
+        let session = await readSessionRouteHead(id);
+        if (session && !inferSessionEngineRoute(session)) session = await loadSession(id, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
+        if (!session) return send(res, apiSessionNotFound());
+        applySessionPermissionModeOverride(session);
+        const engineRoute = inferSessionEngineRoute(session);
+        return displayReply({ ok: true, view: 'head', session: { ...sessionMeta(session), ...(engineRoute ? { engineRoute } : {}) }, displayTitle: sessionDisplayTitle(session) }, { 'cache-control': 'no-store' });
       }
       // 审查轮:活态在盘上戳【之前】取。反过来(先戳后活态)时,两次取样之间「落盘 + 活态翻转」可能拼出一个等于客户端手上旧标签的
       // 组合(旧盘 + 新活态),回一次不该回的 304;先取活态,竞态最多多回一次 200。
@@ -112843,6 +112974,11 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const resumable = live
         ? { dangling: false, kind: null, turnSeq: Math.max(0, Number(session.turnSeq) || 0), historyLength: sessionProviderHistoryLength(session), live: true }
         : detectDanglingTurn(session);
+      let displaySession = session;
+      if (transcriptView) {
+        const { providerHistory, ...transcript } = session;
+        displaySession = transcript;
+      }
       // 116-4（27 号文 §11.7 第 3 项「唤醒链诚实」）：GET /api/sessions/steward?since=<ISO> 只回
       // 该时刻【之后】的消息。117b 的轮询发现 state.lastReply.at 变了（trigger:'inbox'）之后要把新
       // 回合追加进对话流，整份拉一遍管家会话在长会话上是几百 KB 的重复载荷。
@@ -112856,7 +112992,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           const at = Date.parse(String((m && m.createdAt) || ''));
           return Number.isFinite(at) && at > sinceMs;
         });
-        return displayReply({ ok: true, execution, executionObservation, session: { ...session, messages: tail }, resumable, since: String(sinceRaw), messageCount: all.length, ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}) }, envelopeHeaders);
+        return displayReply({ ok: true, execution, executionObservation, session: { ...displaySession, messages: tail }, resumable, since: String(sinceRaw), messageCount: all.length, ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}) }, envelopeHeaders);
       }
       // 增量取:前缀戳对得上才回尾巴。信封与全量同形(同一组键、同一份 resumable/displayTitle/活态),只有三处不同 ——
       // session.messages 只是 messages[N..];session 上不带 providerHistory(前端从不读它,全量里照旧有);信封上多
@@ -112876,11 +113012,6 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 116-5b(§11.8.5):这条线程该显示什么名字,由 02 的 sessionDisplayTitle 一处判定。
       // 放在【信封】上而不是往 session 里塞:session 就是会话头本身,路由不许改写它的形状
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
-      let displaySession = session;
-      if (transcriptView) {
-        const { providerHistory, ...transcript } = session;
-        displaySession = transcript;
-      }
       return displayReply({ ok: true, execution, executionObservation, session: displaySession,
         ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
         resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
@@ -128029,36 +128160,8 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     const attachments = stewardSanitizeAttachments(body && body.attachments);
     // 用户先按了「＋ 线程」(missionId = 按在哪个任务上)或「另起一件」(空)才说的这句。
     const startNew = body && body.startNew && typeof body.startNew === 'object' ? { missionId: safeSessionId(body.startNew.missionId) || '' } : null;
-    // SSE 壳:与 /api/chat/stream 同款 NDJSON + 50ms delta 合批(那边的壳是 streamChat,这里是它的
-    // 同形副本 —— 管家回合不经 /api/chat/stream,但前端拿到的事件流形状必须一样)。
-    let deltaBuffer = []; let flushTimer = null;
-    const flushDeltas = () => {
-      if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
-      if (!deltaBuffer.length) return;
-      const merged = [];
-      for (const d of deltaBuffer) {
-        const last = merged[merged.length - 1];
-        if (last && last.type === d.type) last.text = (last.text || '') + (d.text || '');
-        else merged.push({ ...d });
-      }
-      deltaBuffer = [];
-      // 流已收尾(res.end 之后)的迟到事件直接丢:write-after-end 的 ERR_STREAM_WRITE_AFTER_END 是【异步】
-      // 'error' 事件,try/catch 接不住,没有监听者就是 uncaughtException → 整个服务退出。
-      if (res.writableEnded || res.destroyed) return;
-      for (const evt of merged) {
-        try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
-      }
-    };
-    const writeEvent = evt => {
-      if (evt && (evt.type === 'assistant_delta' || evt.type === 'thinking_delta')) {
-        deltaBuffer.push(evt);
-        if (!flushTimer) flushTimer = setTimeout(flushDeltas, 50);
-        return;
-      }
-      flushDeltas();
-      if (res.writableEnded || res.destroyed) return;   // 迟到事件(见 flushDeltas)
-      try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
-    };
+    // The same writer as /api/chat/stream (10): the page gets the same stream from both talks.
+    const { writeEvent, flushDeltas } = createTurnEventWriter(res, () => STEWARD_SESSION_ID);
     const display = PrivacyGateway.createDisplayStream(STEWARD_SESSION_ID, writeEvent);
     let displayPending = Promise.resolve();
     const writeDisplayEvent = evt => {
@@ -128300,9 +128403,11 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
 // Whether they are there already is asked of the disk: an engine counts the turn and adds the sentence in memory some steps
 // before it saves them (09, 05), and a stop in between leaves nothing behind. For the same reason the copy in the hands of the
 // turn is not saved. While it waited the thread went on, too, and under protection that copy holds clear text.
-// Stored by the engine, and then stopped before the model was asked (it was looking for memories): only the end is missing.
+// Stored by the engine, and then stopped or failed before the model was asked (its program could not be reached): only the end is
+// missing. That goes for a turn that nobody typed as well, of the steward or of the scheduler.
 ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }) {
-  if (!owner.userWords.length || !SessionExecutionHooks.owns(session.id, owner) || body.callerHolds?.()) return;
+  if (!owner.userWords.length && (session.kind === 'steward' || (Number(session.turnSeq) || 0) === owner.turnSeqAtStart)) return;
+  if (!SessionExecutionHooks.owns(session.id, owner) || body.callerHolds?.()) return;
   const turnSeq = owner.turnSeqAtStart + 1, open = rows => { const row = rows.at(-1); return row?.role === 'user' && row.turnSeq === turnSeq && !row.steered; };
   const head = await readSessionHeadResilient(session.id), stored = Boolean(head) && Number(head.turnSeq || 0) !== owner.turnSeqAtStart;
   if (stored && !open(session.messages)) return;
@@ -128321,7 +128426,7 @@ ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }
   messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
     { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }, ...(code ? [{ id: 'segment-2', type: 'error', text: code, errorClass: '', code }] : [])] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
   thread.turnSeq = turnSeq;
-  if (isUntitledSessionTitle(thread.title)) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;
+  if (isUntitledSessionTitle(thread.title) && owner.userWords.length) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;
   if (await saveTurnFinalSession(thread, 'accepted_words', { executionOwner: owner })) Object.assign(session, { messages, turnSeq, title: thread.title });
 };
 

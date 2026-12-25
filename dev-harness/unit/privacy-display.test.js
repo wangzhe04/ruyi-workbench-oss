@@ -57,6 +57,13 @@ async function setup(t) {
   }
   return { root, api, f, io, issue };
 }
+test('what a helper was asked and what it found is shown in words, while it runs and in the stored segment', async t => {
+  const { api, issue } = await setup(t), x = await issue(), row = { type: 'subagent', task: 'Ask ' + x.token, result: x.token, role: 'r' };
+  const [message] = await api.displayMessages(x.id, [{ role: 'assistant', content: '', segments: [row] }]), out = [], stream = api.createDisplayStream(x.id, event => out.push(event));
+  await stream.write({ ...row, id: 's', state: 'end' }); await stream.flush(); stream.close();
+  for (const shown of [message.segments[0], out[0]]) assert.deepEqual([shown.task, shown.result, shown.role], ['Ask ' + x.value, x.value, 'r']);
+  assert.equal(row.result, x.token);
+});
 test('display restores registered references for the local user without altering canonical messages or model history', async t => {
   const { api, issue } = await setup(t), x = await issue();
   const canonical = { session: { id: x.id, messages: [{ role: 'user', content: 'original local input' }, { role: 'assistant', content: 'Echo ' + x.token, thinking: x.token, segments: [{ type: 'text', text: x.token }, { type: 'tool', rawArgs: x.token }] }], providerHistory: [{ role: 'assistant', content: x.token }] }, liveTail: { full: x.token }, liveTurn: { segments: [{ type: 'thinking', text: x.token }] } };

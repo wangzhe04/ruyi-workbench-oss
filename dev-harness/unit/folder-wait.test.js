@@ -129,10 +129,17 @@ test('the page: the buttons, the name to click, and the question before a copy',
 test('the page: the new thread opens only if the old one is still on the screen', async () => {
   const { functionBlock } = require('../lib/source-slice.js'), source = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/app.js'), 'utf8');
   const state = { currentSession: { id: 'sess_me' } }, opened = [];
-  const moved = Function('state', 'openSession', 'paintSessionMeta', 'renderWorkspacePicker', '$', functionBlock(source, 'moved') + '; return moved;')(state, id => opened.push(id), () => {}, () => {}, () => {});
+  let coming = false, making = null;
+  const moved = Function('state', 'openSession', 'paintSessionMeta', 'renderWorkspacePicker', '$', 'threadOnItsWay', 'threadBeingCreated', functionBlock(source, 'moved') + '; return moved;')(state, id => opened.push(id), () => {}, () => {}, () => {}, () => coming, () => making);
   await moved({ sessionId: 'sess_me', cwd: 'C:/copy' }, 'sess_me'); assert.equal(state.currentSession.cwd, 'C:/copy');
   await moved({ sessionId: 'sess_new', cwd: 'C:/copy' }, 'sess_me'); assert.deepEqual(opened, ['sess_new']);
   state.currentSession = { id: 'sess_other', cwd: 'C:/other' };
   await moved({ sessionId: 'sess_new', cwd: 'C:/copy' }, 'sess_me'); await moved({ sessionId: 'sess_me', cwd: 'C:/copy' }, 'sess_me');
   assert.deepEqual(opened, ['sess_new']); assert.equal(state.currentSession.cwd, 'C:/other');
+  // Another thread has been chosen and is not here yet, or a new one is being made: following would take that choice away.
+  state.currentSession = { id: 'sess_me' };
+  for (const [name, choose] of [['clicked', () => { state.openingThread = { id: 'sess_b' }; }], ['still coming after the wait for it was given up', () => { coming = true; }], ['being made', () => { making = Promise.resolve(); }]]) {
+    state.openingThread = null; coming = false; making = null; choose();
+    await moved({ sessionId: 'sess_new', cwd: 'C:/copy' }, 'sess_me'); assert.deepEqual(opened, ['sess_new'], name);
+  }
 });
