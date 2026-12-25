@@ -319,8 +319,8 @@ const ok = (condition, label) => {
       && !/renderPermChip/.test(providerSettings),
       'F2 B2：任何一处写全局配置都会刷新线程头那组 chip（放在 saveConfigPartial 里 = 谁写都刷）');
 
-    // UX-F2：引擎问题分两种人话，后端给了 message 就原文照登。
-    ok(/const message = String\(\(info && info\.message\) \|\| ''\)\.trim\(\);\s*if \(message\) return message;/.test(conversation),
+    // UX-F2：引擎问题分两种人话，后端给了 message 就原文照登（3.3：不是页面的语言就不登，按下面几种情形说）。
+    ok(/const message = sayable\(String\(\(info && info\.message\) \|\| ''\)\.trim\(\), t\);\s*if \(message\) return message;/.test(conversation),
       'F3 UX-F2：后端的 message 原文照登（它比前端更知道是哪一种）');
     ok(/t\('stewardShell\.chat\.engineNotListed', \{ provider: configured \}\)/.test(conversation)
       && /: t\('stewardShell\.chat\.engineUnsupported'\)/.test(conversation),
@@ -364,8 +364,8 @@ const ok = (condition, label) => {
       ok(definers.length === 1 && definers[0] === 'steward-chips.js',
         `F4a 这张表在整个 public/js 里只有一处定义，且就在 steward-chips.js（实测定义方：${definers.join(', ') || '无'}）`);
     }
-    ok(/function toolLabelOf\(row\) \{[\s\S]{0,320}return key \? String\(t\(key\)\) : String\(\(row && row\.tool\) \|\| ''\);/.test(conversation),
-      'F4b 三级回落：后端标签 > 前端 i18n 表 > 工具 id（前两道都落空才用 id，那是诚实兜底）');
+    ok(/function toolLabelOf\(row\) \{[\s\S]{0,360}return backend && \(permissionActText\(row\)\?\.label \|\| serverReceiptText\(row, t\)\) \|\| \(key \? String\(t\(key\)\) : backend \|\| String\(\(row && row\.tool\) \|\| ''\)\);/.test(conversation),
+      'F4b 三级回落：后端标签（是页面的语言才用）> 前端 i18n 表 > 工具 id（前两道都落空才用 id，那是诚实兜底）');
     ok(/tool: toolLabelOf\(row\),/.test(conversation),
       'F4c ※ 浮层那一行读的就是它');
 
@@ -531,7 +531,7 @@ const ok = (condition, label) => {
     // 3.1 走查重钉：「它最后说」的原话改经注入的 markdown 渲染器画（paintQuote），占位句仍走纯文本 ——
     // 闸一个字没松：有原话就画原话，没有时读取中说「读取中」、读完了才说「还没说过话」。
     ok(/titleNode\.textContent = name \|\| \(loading \? t\('stewardShell\.drawer\.loading'\) : sessionId\);/.test(drawer)
-      && /if \(said\) \{ paintQuote\(quote, said\); return; \}\s*\n\s*paintQuote\(quote, loading \? t\('stewardShell\.drawer\.loading'\) : t\('stewardShell\.drawer\.lastSayEmpty'\), \{ plain: true \}\);/.test(drawer),
+      && /if \(said\) \{ paintQuote\(quote, withCutMark\(said, whole\)\); return; \}\s*\n\s*paintQuote\(quote, loading \? t\('stewardShell\.drawer\.loading'\) : t\('stewardShell\.drawer\.lastSayEmpty'\), \{ plain: true \}\);/.test(drawer),
       'H5b 三处占位都过闸：标题不落回 sess_xxxx、事项行不说「未归事项」、它刚说不说「它还没说过话」');
     for (const loc of ['zh-CN', 'en-US']) {
       const cat = JSON.parse(read('locales/' + loc + '.json'));
@@ -588,7 +588,7 @@ const ok = (condition, label) => {
     ok(/createThreadComposer\(\{/.test(drawer) && !/'\/api\/chat\/(?:say|stream)'/.test(drawer)
       && !/api\('\/api\/steer'/.test(drawer),
       'I4 ①⑥ 「直接对这条线程说」走 steward-thread-composer → /api/chat/say 单口（修前猜错就 supersede 掉待决提问）');
-    ok(/t\('stewardShell\.drawer\.settledSince', \{ elapsed: ago \}\)/.test(drawer),
+    ok(/t\([^?]*\? 'stewardShell\.drawer\.stoppedSince' : 'stewardShell\.drawer\.settledSince', \{ elapsed: ago \}\)/.test(drawer),
       'I4b ③ 「已收工 · 最近动过 X 前」（修前从建会话算起，真机上是「用时 770h 35m」）');
   }
 

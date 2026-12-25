@@ -389,7 +389,7 @@ const wants = (server, requests) => { server.rule = msg => msg.method !== 'tools
 const field = (message, title) => ({ method: 'elicitation/create', params: { message, requestedSchema: { properties: { it: { type: 'string', title } }, required: ['it'] } } });
 const answered = server => server.calls.filter(row => row.method === 'tools/call' && row.params.inputResponses).map(row => json(row.params.inputResponses));
 
-test('protection is on: a word that it has learned in this thread is known here, too', minutes, async t => {
+test('protection is on: a word that it has learned in this thread is known here, too', { ...minutes, skip: process.platform !== 'win32' && 'the key store belongs to Windows' }, async t => {
   const server = await fromSpec.start(), p = await stage(t, { server, tool: 'book_room', config: { privacyModeV1: 'enhanced', credentialEncryptionV1: true } }), turn = p.run('http', 'Book a room. password: Zwetschge-77-Kuchen');
   const q = await p.question(), post = name => p.post(q.number, p.rows(q.entry, { Name: name, Guests: '1', Breakfast: '否 / No' }), { window: true });
   const [status, code, params] = await post('Zwetschge-77-Kuchen');

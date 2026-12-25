@@ -35,6 +35,16 @@ function moduleList(section,offered) {
   if (list.childElementCount) section.append(heading(text('module.title')),list);
 }
 
+// A job can hold more files than one page: the page that `ref` is on, otherwise the first one.
+async function pageWith(ref,data,limit,more) {
+  const held=page=>rows(page.items,limit).some(r=>r?.ref===ref);
+  for (let from=limit; !held(data) && positive(data.total) && from<data.total; from+=limit) {
+    const page=await more(from);
+    if (held(page)) return {data:page,offset:from};
+  }
+  return {data,offset:0};
+}
+
 export function mountProject(frame,{run,history=false}={}) {
   const {sessionId,thread,body,foot}=frame, root=frame.backdrop;
   const cwd=thread.cwd || '', toolbar=el('div','hl-tools hl-nav'), stage=el('div','hl-stage');
@@ -98,7 +108,7 @@ export function mountProject(frame,{run,history=false}={}) {
   const tabs=new Map(), totals=new Map(), offered=new Map();
   let view=history?'history':'library', shelf='motion', recorded='', learned=null, offset=0, filterRun=runId(run)?run:'', focusRun=history?filterRun:'';
   if (history) filterRun='';
-  let activeRef='', activeTrack='', linked='', linkedSha='', linkedRange=null, focusPlan='', filters={}, entries=new Map();
+  let activeRef='', seek='', activeTrack='', linked='', linkedSha='', linkedRange=null, focusPlan='', filters={}, entries=new Map();
   const shell={
     sessionId, query, current, draft, openClip, openTrack, openPlans, openFile, openRun, record, showTab, refresh, newDetail, root, pinned:null, take:null, pickedFrame:null, memory:{},
     say:value=>{ message.textContent=value; }, entryOf:ref=>entries.get(ref), moduleOf:id=>offered.get(id) || {id,name:id},
@@ -113,7 +123,7 @@ export function mountProject(frame,{run,history=false}={}) {
     return refresh();
   }
   // Only the files of its job: the shelf opens on the newest 20 of all, and the wanted one may be older.
-  function openFile(id,ref,job) { shelf=id; view='library'; offset=0; filterRun=job || ''; activeRef=ref; linked=''; filters={}; return refresh(); }
+  function openFile(id,ref,job) { shelf=id; view='library'; offset=0; filterRun=job || ''; activeRef=seek=ref; linked=''; filters={}; return refresh(); }
   function openRun(id) { shelf='motion'; view='library'; offset=0; filterRun=id; activeRef=''; return refresh(); }
   function record(id) { view='history'; offset=0; filterRun=''; focusRun=id; return refresh(); }
   function openPlans(id) { return showTab('plans',id); }
@@ -315,14 +325,14 @@ export function mountProject(frame,{run,history=false}={}) {
       showTab('library');
     };
     const bar=el('div','ms-group hl-shelves');
-    bar.setAttribute('role','group');
-    bar.setAttribute('aria-label',text('module.shelf'));
+    bar.setAttribute('role','group'); bar.setAttribute('aria-label',text('module.shelf'));
     bar.hidden=true;
     const above=el('div','hl-above');
     if (library) { above.append(bar); section.append(above); }
     const resultCount=library?panel.search(above,filters,search,filterRun):null;
     if (restoreSearch) section.querySelector('input[type="search"]')?.focus({preventScroll:true});
     let data=library?await query('library',{...(motion?{}:{profile:id}),offset,limit,...(filterRun?{run:filterRun}:filters)},signal):await query('list',{offset},signal);
+    if (library && !motion && seek && filterRun) { const at=await pageWith(seek,data,limit,from=>query('library',{profile:id,offset:from,limit,run:filterRun},signal)); if (signal.aborted) return; ({data,offset}=at); seek=''; }
     if (motion && linked && !rows(data.items,limit).some(r=>r?.ref===linked && panel.valid(r))) {
       // A reference on a later page or one no longer available must never
       // silently open a different take from the same batch.

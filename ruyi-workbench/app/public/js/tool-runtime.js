@@ -335,9 +335,14 @@ function appendToolOutput(value, append = false) {
 }
 
 /* ---------------- tools ---------------- */
+// 人按的只有「打开」（office_open）。工具自己说没成（文件被删、被移走）也是一句回话，修前只进看不见的输出框，按了像没按。
+const OPEN_REFUSED = { not_found: 'delivery.file.missing', 'not-allowed': 'file.tree.notAllowed' };
 async function runTool(name, body) {
   appendToolOutput(t('status.running'));
-  try { const res = await api(`/api/tools/${name}`, { method: 'POST', body: JSON.stringify(body || {}) }); appendToolOutput(res.result); }
+  try {
+    const { result } = await api(`/api/tools/${name}`, { method: 'POST', body: JSON.stringify(body || {}) }); appendToolOutput(result);
+    if (result && result.ok === false) toast(t('file.open.failed', { reason: OPEN_REFUSED[result.code] ? t(OPEN_REFUSED[result.code]) : apiErrText(String(result.error || t('common.unknown'))) }), 'err');
+  }
   catch (err) { appendToolOutput(err.message || String(err)); toast(t("toast.toolError", { p1: apiErrText(err) }), 'err'); }
 }
 

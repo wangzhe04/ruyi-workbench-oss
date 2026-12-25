@@ -60,3 +60,10 @@ test('a time zone that does not exist is refused, and no task is made', async ()
   for (const url of [LIST, LIST + '/preview']) { const answer = await call('POST', url, body); assert.deepEqual([answer.status, answer.error?.code], [400, 'scheduler.invalid_timezone'], url); }
   assert.deepEqual((await call('GET', LIST)).tasks, []);
 });
+
+test('a wrong cron line, one whose time never comes and a time that has passed are refused by a name of their own', async () => {
+  setClock('2026-10-23T01:00:00Z');
+  for (const [schedule, code] of [[{ kind: 'cron', expr: '99 9 * * *' }, 'invalid_cron'], [{ kind: 'cron', expr: '' }, 'invalid_cron'], [{ kind: 'cron', expr: '0 0 31 2 *' }, 'invalid_cron'],
+    [{ kind: 'once', date: '2026-10-22', at: '09:00', tz: 'Asia/Shanghai' }, 'already_past'], [{ kind: 'daily', at: '' }, 'invalid_request']])
+    for (const url of [LIST, LIST + '/preview']) { const answer = await call('POST', url, task(schedule)); assert.deepEqual([answer.status, answer.error?.code], [400, 'scheduler.' + code], JSON.stringify(schedule) + ' ' + url); }
+});

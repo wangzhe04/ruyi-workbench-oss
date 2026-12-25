@@ -6,7 +6,7 @@
 // 只在文件夹里真有 Office/PDF 时这样做(连同 .md/.txt/.csv);代码等其它文本仍逐行全给 —— 改名字的人要的是每一处。
 // allLines:true 时文档也逐行全给。
 const DocumentSearch = (() => {
-  const PROSE_EXT = /\.(?:md|markdown|txt|csv|tsv)$/i, PROSE_GLOB = '*.{md,markdown,txt,csv,tsv}';
+  const PROSE_EXT = /\.(?:md|markdown|txt|csv|tsv)$/i, PROSE_TYPES = 'md,markdown,txt,csv,tsv', PROSE_GLOB = '*.{' + PROSE_TYPES + '}';
   const PASSAGE_CHARS = 4000, PASSAGES_MAX = 40, FILES_LISTED = 20, PARTS_MAX = 30;
 
   // The alternatives of a regex at its top level: 'a|b(c|d)' -> ['a', 'b(c|d)']. One group around everything is looked through.
@@ -39,7 +39,8 @@ const DocumentSearch = (() => {
 
   // Which lines of which files have what part of the pattern. files: [{ shared, headings }] = the kept text of a document, in memory that the
   // thread sees without a copy, or [{ rows: [[line, text, where]], hits }] = lines that were found already.
-  // thread: { source, heading, limitMs } = the text of the search thread, what a heading of the reader looks like, the longest time.
+  // thread: { source, heading, name, limitMs } = the text of the search thread, what a heading of the reader looks like, the name of a sheet in
+  // it (that is searched, the rest of a heading is not), the longest time.
   // Never rejects: { files: [{ at, hits, all, found: [{ from, to, bits, hits, size }], cuts }], done, error }; done = so many files were looked at.
   function find(files, pattern, list, thread, { flags = 'i', regexTimeoutMs = 0, signal } = {}) {
     return new Promise(resolve => {
@@ -55,7 +56,7 @@ const DocumentSearch = (() => {
       signal?.addEventListener('abort', stop, { once: true });
       try {
         const { Worker } = require('worker_threads');
-        worker = new Worker(thread.source, { eval: true, workerData: { files, pattern, flags, best: { parts: list, heading: thread.heading } } });
+        worker = new Worker(thread.source, { eval: true, workerData: { files, pattern, flags, best: { parts: list, heading: thread.heading, name: thread.name } } });
       } catch (e) { finish(String((e && e.message) || e)); return; }
       worker.on('message', m => {
         if (settled || !m) return;
@@ -106,5 +107,5 @@ const DocumentSearch = (() => {
     }
     return { passages, rest: files.filter(file => !file.shown), hits: files.reduce((n, file) => n + file.hits, 0), shown: passages.reduce((n, p) => n + p.hits, 0) };
   }
-  return Object.freeze({ PROSE_EXT, PROSE_GLOB, FILES_LISTED, parts, words, inName, find, order });
+  return Object.freeze({ PROSE_EXT, PROSE_TYPES, PROSE_GLOB, FILES_LISTED, parts, words, inName, find, order });
 })();

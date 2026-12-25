@@ -148,8 +148,12 @@ renamed.
 
 ### Summarize PDFs or run OCR
 
-Ruyi can extract text from PDFs and write a Markdown summary. For scans or image-based PDFs, enable desktop control
-through Settings; if it is unavailable, Ruyi reports that fact instead of claiming success.
+Ruyi can extract text from PDFs and write a Markdown summary. The optional component **Scan text** reads the
+printed text in scanned PDFs, scans and photos, on your own PC. On our drawn test pages it read figures far more
+accurately than the recognition built into Windows; it has not been measured on real scans. Without it, pictures go through desktop control, which you enable in
+Settings, and scanned PDFs through a model that can see. If neither is available, Ruyi says so instead of claiming
+success. Scanned PDFs met while reading or searching files in any thread can go to the component, too. Handwriting cannot be read, and tables come as lines of text, without cells. Places marked `[?]` are uncertain, and others can be wrong too:
+**compare figures and names with the original**.
 
 ### Draft a report or export a PDF
 
@@ -186,7 +190,10 @@ top bar and the left rail are shared by both views, while the middle and the rig
 
 ### Left rail: the thread list (shared)
 
-- The number beside the title "Tasks" is the thread count; "Search threads" searches titles and bodies.
+- The number beside the title "Tasks" is the thread count; "Search threads" searches titles and bodies. The results
+  come in two groups: "Contains these words" lists only threads that really contain them; "May be related" is found by
+  meaning, is only a guess, may not contain the answer, and can be empty. In a very narrow window the rail shows dots
+  only and you search from `Ctrl+K`: full dots belong to the first group, hollow dots to the second.
 - **New thread** opens a thread (in the steward view the button reads **Start a task** and asks the steward to
   start it).
 - Threads are grouped by state: **Waiting on you** (a pending permission, question, plan or proposal),
@@ -205,7 +212,7 @@ Describe the result, inputs and acceptance criteria in one message. The steward 
 
 If a direct delivery loses its response or the page reloads while sending, this tab recovers the text, attachments, target and receipt check. Check whether it arrived first; recovered records never resend automatically. A missing receipt, service restart or expired window does not prove non-execution. Restore the draft and inspect the target task before deciding to send separately; a newer draft is kept. If recovery storage is unavailable or full, sending stops before clearing the draft. Remove a recovery record only when you no longer need it.
 
-After accepting a task result, click **Save as playbook** below that answer in the Workbench. Select the result, key corrections (including later feedback), inputs for next time and acceptance criteria, then draft. Review and edit before saving; **Restore opening values** or Cancel discards unsaved edits. From the Skill Library, **Copy and edit rules** preserves the original. Fill in new materials and output paths, choose **Verify on new materials**, and check the actual artifacts against the listed criteria. Saving or a model claiming completion does not imply machine verification. Drafting requires a configured model provider; CLI engines do not yet offer equivalent drafting.
+After accepting a task result, click **Save as one-click task** below that answer in the Workbench. Select the result, key corrections (including later feedback), inputs for next time and acceptance criteria, then draft. Review and edit before saving; **Restore opening values** or Cancel discards unsaved edits. From the Skill Library, **Copy and edit rules** preserves the original. Fill in new materials and output paths, choose **Verify on new materials**, and check the actual artifacts against the listed criteria. Saving or a model claiming completion does not imply machine verification. Drafting requires a configured model provider; CLI engines do not yet offer equivalent drafting.
 
 A new task group can have 2–8 ordered steps, such as “check the materials, then write a comparison.” One coordinator thread runs them; a successor starts only after its predecessor succeeds, and results are delivered together. Open the task’s Crew tab to see each step. Permissions still require individual decisions; denial blocks successors, and stopping the coordinator stops its steps. Unknown results after a service restart are never replayed automatically: check existing artifacts before explicitly resuming or retrying. This first version does not connect existing threads into an automatic chain.
 
@@ -250,7 +257,7 @@ governed by permissions rather than manual runners. Connector management lives i
 integrations → Integrations and MCP; diagnostics, storage, metrics, and raw logs live in Settings → System →
 Diagnostics.
 
-The right tool panel can be closed and reopened; its category tabs remain at the top while long content scrolls. Optional ruyi-toolbox components are managed separately under **Settings → Tools & integrations → Add-on components**.
+The right tool panel can be closed and reopened; its category tabs remain at the top while long content scrolls. Optional components such as local speech recognition, long recordings to text and text from scans are installed with the Ruyi component manager: download it from the [ruyi-toolbox releases](https://github.com/wangzhe04/ruyi-toolbox/releases), extract the whole archive, double-click `组件管理器.cmd`, then reopen Ruyi. **Settings → Tools & integrations → Add-on components** shows what is installed and turns components off.
 
 ### Composer
 
@@ -645,9 +652,9 @@ as long as its last run succeeded.
   steward master switch or scheduled tasks have been turned off.
 
 **"Later" on a quiet card is a real scheduled task.** It does not merely dismiss the card: it schedules a one-off
-reminder N minutes out (N is set under Settings → Steward → Scheduled tasks, "Snooze a quiet card for how long
-(minutes)", between 1 and 1440) and puts the card away. The neighbouring "Dismiss this card" is the one that
-simply dismisses it.
+reminder N minutes out and puts the card away. N is set under Settings → General → General, below "Notify me when I
+am needed": "Snooze a quiet card for how long (minutes)", between 1 and 1440. The neighbouring "Dismiss this card" is
+the one that simply dismisses it.
 
 ### Service entry in the skill library: type a sentence, see what already exists
 

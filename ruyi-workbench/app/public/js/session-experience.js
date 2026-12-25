@@ -32,14 +32,15 @@ import {
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
 import { closePopover } from './popover.js';
-import { turnErrorView } from './turn-error.js';
+import { namedProviderId, turnErrorView } from './turn-error.js';
 import { decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
-import { nextSessionSearchState, failedSessionSearchState, searchMessageIndex, sessionSearchFollowUp, sessionSearchNotices, sessionSearchRestartable } from './session-search-state.js';
+import { searchMessageIndex, sessionSearchNotices } from './session-search-state.js';
+import { createSessionSearch } from './session-search.js';
 
 // 走查 S-11：run 的终态有 succeeded／failed／timed_out／cancelled／partial／stopped／interrupted 七种，而文案键修前只有前四种 ——
 // 其余三种显示成「[chat.background.partial]」，还一律红色。颜色按「这对用户意味着什么」分：成功＝绿、部分完成＝黄（warn）、
@@ -72,6 +73,8 @@ export function createSessionExperienceDomain({
   highlightIn = () => {},
   openModal = () => {},
   switchSettingsTab = () => {},
+  // 「改密钥」：设置开在哪一家上（组合根注入；缺席时只打开服务商那一页）。
+  openProviderKey = () => { openModal('settingsModal'); switchSettingsTab('providers'); },
   activeTurns = new Map(),
   openCapPopover = () => {},
   openPermPopover = () => {},
@@ -148,95 +151,11 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
 }));
 // 「开始引导」/「重新打开引导」共用的入口。设置页按钮由组合根注入本函数。
 function openOnboardingWizard(options) { return onboardingWizard.openOnboardingWizard(options || {}); }   // options.startStep：管家「先接一个模型」卡直达引擎那一步
-// 113b: 内容搜索的客户端状态。旧的子串过滤一字未改，作为回退路径一直在：
-// 端点关闭、请求失败、还没返回时，侧栏看上去就是今天的样子，不会变成空白或报错。
-let sessionSearchState = { query: '', results: null, loading: false, failed: false };
-let sessionSearchTimer = 0;
-let sessionSearchSeq = 0;
-let sessionSearchAbort = null;
-const SESSION_SEARCH_MIN_QUERY = 2;
-const SESSION_SEARCH_DEBOUNCE_MS = 200;
-
-function sessionSearchQuery() {
-  return String($('sessionSearch')?.value || '').trim();
-}
-
-function cancelSessionSearch() {
-  clearTimeout(sessionSearchTimer);
-  sessionSearchTimer = 0;
-  sessionSearchSeq += 1;
-  sessionSearchAbort?.abort();
-  sessionSearchAbort = null;
-}
-
-// resume:用户按下「继续搜索」—— 同一查询词手上已有的结果与覆盖率留着(修前按钮一按就先清成 null,等于又清空一次),
-// 连续超时的计数归零(用户亲手再要一次,退避从头算)。
-// restart:3.1 左栏续搜 —— 上一发被服务端以「前提变了」拒绝(409 …_changed,判据 sessionSearchRestartable),这是那一次静默重开:
-// 同一种请求(预览仍是预览、续搜仍是续搜)再发一遍,已画出的结果留着、不出错误说明;重开的这一发再被拒绝才报错。
-function scheduleSessionSearch(refreshAttempt = 0, continueIndex = false, resume = false, restart = false) {
-  if (!Number.isSafeInteger(refreshAttempt)) refreshAttempt = 0;
-  const q = sessionSearchQuery();
-  const kept = (refreshAttempt > 0 || resume === true || restart === true) && sessionSearchState.query === q ? sessionSearchState : null;
-  const previous = kept && resume === true ? { ...kept, timeouts: 0, canResume: false } : kept;
-  cancelSessionSearch();
-  if (q.length < SESSION_SEARCH_MIN_QUERY) {
-    // 序号同样要推进:清空搜索框时可能还有一次请求在飞,不推序号的话它回来后会把
-    // 已经清掉的搜索态又写回去(渲染时虽有 query 比对兑底,但状态本身不该脏)。
-    sessionSearchState = { query: q, results: null, loading: false, failed: false };
-    renderSessions({ refresh: false });
-    return;
-  }
-  sessionSearchState = previous
-    ? { ...previous, loading: true, error: '' }
-    : { query: q, results: null, loading: true, failed: false };
-  renderSessions({ refresh: false });
-  sessionSearchTimer = setTimeout(async () => {
-    sessionSearchTimer = 0;
-    const seq = ++sessionSearchSeq;
-    const abort = new AbortController();
-    sessionSearchAbort = abort;
-    let response = null;
-    let restartQuietly = false;
-    try {
-      const res = await api(`/api/sessions/search?q=${encodeURIComponent(q)}&limit=30${continueIndex ? '' : '&preview=1'}`, { signal: abort.signal });
-      if (seq !== sessionSearchSeq) return;
-      if (res && res.ok && Array.isArray(res.results)) {
-        // U2:超时的空回包不覆盖已出的结果(判据在 session-search-state.js)。
-        response = res;
-        sessionSearchState = nextSessionSearchState(previous, res, q);
-      } else {
-        // ok:false(如 session_search.disabled):回退子串过滤,与修前一致;不是错误,不出说明。
-        sessionSearchState = { query: q, results: null, loading: false, failed: true };
-      }
-    } catch (error) {
-      if (seq !== sessionSearchSeq) return;
-      // 3.1:「前提变了」的 409 先静默重开一次(状态仍是发请求前那份:结果留着、还在加载,不出错误说明)。
-      if (restart !== true && sessionSearchRestartable(error)) restartQuietly = true;
-      // 5xx／断网(以及重开后仍被拒绝):保留上一次的结果,说一句人话,允许「继续搜索」重试(修前一律清成 null)。
-      else sessionSearchState = failedSessionSearchState(previous, q, error);
-    } finally {
-      if (sessionSearchAbort === abort) sessionSearchAbort = null;
-    }
-    if (restartQuietly) {
-      if (q === sessionSearchQuery()) scheduleSessionSearch(refreshAttempt, continueIndex, resume, true);
-      return;
-    }
-    // A bounded encoding pass can finish its budget after caching useful fragments.
-    // Continue warming that same query; a zero-progress timeout must not poll forever, and consecutive
-    // timeouts back off (0.5 → 1 → 2 → 4 s) before stopping on 「继续搜索」.
-    const step = response ? sessionSearchFollowUp({ response, previous, refreshAttempt, timeouts: sessionSearchState.timeouts || 0 }) : null;
-    // 两发之间的空档(等下一发的那 0.5–4 s)也是「准备中」:说明不在「准备中」与别的状态之间来回跳。
-    if (step && step.next && q === sessionSearchQuery()) sessionSearchState.continuing = true;
-    renderSessions({ refresh: false });
-    if (!step) return;
-    if (q === sessionSearchQuery() && step.next) {
-      sessionSearchTimer = setTimeout(() => { if (q === sessionSearchQuery()) scheduleSessionSearch(refreshAttempt + 1, true); }, step.delayMs);
-    } else if (step.resume) {
-      sessionSearchState.canResume = true;
-      renderSessions({ refresh: false });
-    }
-  }, SESSION_SEARCH_DEBOUNCE_MS);
-}
+// 113b: 内容搜索。请求流程与状态住 session-search.js；旧的子串过滤一直是回退路径：端点关闭、请求失败、还没返回时，侧栏看上去就是
+// 平时的样子，不会变成空白或报错。
+const sessionSearchQuery = () => String($('sessionSearch')?.value || '').trim();
+const sessionSearch = createSessionSearch({ api: (...args) => api(...args), queryText: sessionSearchQuery, changed: () => renderSessions({ refresh: false }) });
+const scheduleSessionSearch = () => sessionSearch.schedule();
 
 // 121-K4（34 号文 §2.3 末条）：2.0 的会话列表 `#sessionList` 由左栏的【任务索引】取代 ——
 // 同一份 DOM 两视角共用，行由 js/steward-board.js 的 renderRail 画（按任务归组、按聚合五态分五组）。
@@ -275,15 +194,16 @@ function renderSessions(opts) {
   if (coverageNode) {
     // U11:一条按状态互斥的说明(准备中／超时已暂停可继续／部分覆盖可继续／完成),判据在 session-search-state.js。
     // 修前这里几条判据各自 push,于是「先显示关键词结果」与「本次搜索超时」同屏、英文叠成五行压住列表。
-    const searchCurrent = sessionSearchState.query === sessionSearchQuery();
-    const lines = searchCurrent ? sessionSearchNotices(sessionSearchState).map(item => t(item.key, item.params)) : [];
+    const searchCurrent = sessionSearch.current().query === sessionSearchQuery();
+    const lines = searchCurrent ? sessionSearchNotices(sessionSearch.current()).map(item => t(item.key, item.params)) : [];
     coverageNode.textContent = lines.join(' ');
     coverageNode.hidden = !lines.length;
   }
   const continueButton = $('sessionSearchContinue');
   if (continueButton) {
-    continueButton.hidden = sessionSearchState.query !== sessionSearchQuery() || sessionSearchState.loading || !sessionSearchState.canResume;
-    continueButton.onclick = () => scheduleSessionSearch(0, true, true);
+    const search = sessionSearch.current();
+    continueButton.hidden = search.query !== sessionSearchQuery() || search.loading || !search.canResume;
+    continueButton.onclick = () => sessionSearch.resume();
   }
   if (!railRenderer) return false;
   try { railRenderer(opts); } catch { /* 左栏画不出来不该把调用方（开会话／改名／删除）打回去 */ }
@@ -293,7 +213,7 @@ function renderSessions(opts) {
 // 113b 的内容搜索结果快照：左栏的过滤要用它（命中的是【正文】，不是标题，所以子串过滤替代不了）。
 // 请求、去抖、序号丢弃仍然只在本文件一处 —— 左栏只读这个快照，不发第二发请求。
 function sessionSearchSnapshot() {
-  return { query: sessionSearchState.query, results: sessionSearchState.results };
+  return sessionSearch.current();
 }
 
 // 121-K4：左栏行上那三枚会话级动作（置顶／重命名／删除）的接线。
@@ -853,7 +773,7 @@ async function revealArtifact(fullPath, mode, sessionId, relativeToSession = fal
   try {
     const r = await api('/api/file/reveal', { method: 'POST', body: JSON.stringify({ sessionId: sid, path: fullPath, mode, relativeToSession }) });
     if (!r || !r.ok) { toast(apiErrText(r && r.error) || t('file.open.unavailable'), 'err'); return; }
-    if (r.degradedTo && r.note) toast(r.note, '');
+    if (r.degradedTo) toast(t('file.open.onlyShown'), '');   // 用页面自己的语言说，不用服务端那句中文
   } catch (e) {
     toast(t('file.open.failed', { reason: apiErrText(e) }), 'err');
   }
@@ -889,10 +809,10 @@ function errorClassInfo(cls) {
 }
 // Map an errorClass → a concrete 「下一步」 action (button). Not every class gets a button (tool_loop is
 // text-only per spec — there's nothing single-click actionable). Returns {label, run} or null.
-function errorClassAction(cls) {
+function errorClassAction(cls, providerId = '') {
   switch (cls) {
     case 'provider_misconfigured':
-      return { label: t('provider.configureApiKey'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } };
+      return { label: t('provider.configureApiKey'), run: () => openProviderKey(providerId) };
     case 'network_down':
       return { label: t('capability.view'), run: () => { if (typeof openCapPopover === 'function') openCapPopover(); } };
     case 'permission_denied':
@@ -907,9 +827,9 @@ function retryLastTurn() {
   const last = [...document.querySelectorAll('#messages .message.user [data-act="retry"]')].at(-1);
   if (last) last.click();
 }
-function turnErrorButtons(view, progressed) {
+function turnErrorButtons(view, progressed, offer, providerId = '') {
   const buttons = {
-    fixKey: { label: t('error.turn.fixKey'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
+    fixKey: { label: t('error.turn.fixKey'), run: () => openProviderKey(providerId) },
     providers: { label: t('error.turn.openProviders'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
     // 这一轮已经做过事（跑过工具）就接着做，别把同一句话从头再发一遍。
     retry: progressed
@@ -917,7 +837,7 @@ function turnErrorButtons(view, progressed) {
       : { label: t('chat.retry'), act: 'retry', run: retryLastTurn },
   };
   const row = el('div', 'error-card-actions');
-  view.actions.forEach((name, index) => {
+  view.actions.filter(name => !offer || offer.includes(name)).forEach((name, index) => {
     const spec = buttons[name];
     const button = el('button', index ? 'error-card-btn is-secondary' : 'error-card-btn', spec.label);
     button.type = 'button';
@@ -933,9 +853,10 @@ function errorDetail(text) {
 }
 // Render the human error card. `noFilesChanged` appends the reassurance line 「本次未改动任何文件」 (C6) when
 // this turn's turn_summary was empty (a failed turn that touched nothing shouldn't leave the user unsure).
-function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false } = {}) {
+function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false, offer = null } = {}) {   // offer：别处借这张卡时只摆这几枚钮（管家的右栏：不摆「重试」，那按的是工作台中间那条对话）
   const privacy = privacyFailure(rawError);
-  const provider = (state.config?.providers || []).find(p => p && p.id === (providerId || currentEngineMeta().providerId));
+  const providers = state.config?.providers || [], failed = providerId || (privacy ? '' : namedProviderId(rawError, providers)) || currentEngineMeta().providerId || '';
+  const provider = providers.find(p => p && p.id === failed);
   const view = privacy ? null : turnErrorView({ errorClass: cls, raw: rawError, local: isLocalEndpointUrl(provider?.baseUrl) });
   if (view) {
     const card = el('div', 'error-card turn-error-card');
@@ -944,7 +865,7 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
     const head = el('div', 'error-card-head');
     head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', t(view.titleKey, params)));
     const body = el('div', 'error-card-body');
-    body.append(el('div', 'error-card-next', t(view.nextKey, params)), turnErrorButtons(view, progressed));
+    body.append(el('div', 'error-card-next', t(view.nextKey, params)), turnErrorButtons(view, progressed, offer, failed));
     if (view.detail) body.append(errorDetail(view.detail));
     card.append(head, body);
     return card;
@@ -958,7 +879,7 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
   if (info && info.next) body.append(el('div', 'error-card-next', info.next), ...(rawError && !privacy ? [errorDetail(String(rawError))] : []));
   else body.append(el('div', 'error-card-next', rawError ? String(rawError) : t('error.generic.description')));
   if (privacy?.mayHaveExecuted && privacy.code !== 'privacy.tool_result_withheld') body.append(el('div', 'error-card-next', t('privacy.failure.withheld')));
-  const act = privacy ? (privacy.action === 'privacy' ? { label: t('privacy.failure.openSettings'), run: openPrivacySettings } : privacy.action === 'engine' ? { label: t('privacy.failure.chooseEngine'), run: openSessionEngine } : null) : errorClassAction(cls);
+  const act = privacy ? (privacy.action === 'privacy' ? { label: t('privacy.failure.openSettings'), run: openPrivacySettings } : privacy.action === 'engine' && !offer ? { label: t('privacy.failure.chooseEngine'), run: openSessionEngine } : null) : errorClassAction(cls, failed);
   if (act) {
     const btn = el('button', 'error-card-btn', act.label);
     btn.type = 'button';
@@ -2217,7 +2138,7 @@ function buildEmptyCTA() {
   // 117m-A5：页面藏起来／回到前台就重判一次表。挂在本域内，组合根零改动（app.js 不在本切片白名单）。
   try { globalThis.document.addEventListener('visibilitychange', () => syncLivePolling()); }
   catch { /* 非浏览器宿主（静态件 import 本模块时）：没有表可开 */ }
-  globalThis.addEventListener?.('pagehide', cancelSessionSearch);
+  globalThis.addEventListener?.('pagehide', () => sessionSearch.cancel());
   return Object.freeze({
     autonomyFormSync,
     buildEmptyState,

@@ -15,7 +15,7 @@ import { visibleText } from './permission-summary.js';
 import { tellMcpRest } from './settings-operations.js';
 import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
-import { componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
+import { componentFailure, componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
 import { describeHealthItem, healthSummaryText, HEALTH_ACTIONS, HEALTH_ALIAS_IDS } from './health-i18n.js';
 // 118b: 「怎么办」跳手册时复用经典壳登记的那一个阅读器实例(见 help-viewer.js 的登记处说明)。
@@ -123,19 +123,31 @@ export function formerBotsEntry(bots) {
   return { text: parts.join(' '), next: t('startNotice.formerBotsNext') };
 }
 function rememberFormerBots(bots) { if (bots) try { localStorage.setItem(FORMER_BOTS_READ, '1'); } catch { /* said again next time */ } }
-// 从文件夹导入。同一个 id 已经有了：先把新旧两条命令摆出来问，点了头才换；回 null = 不换。问的这会儿哪一份变了，服务端会再问一次。
-async function importMcpFolder(folder, confirmed) {
-  try { return await api('/api/mcp/import-folder', { method: 'POST', body: JSON.stringify({ path: folder, ...(confirmed ? { confirm: confirmed } : {}) }) }); }
+// 上一次没启动起来时的第二句:怎么办。文件里那句(13 startErrorNextText)只有中文,而且说的是「再启动一次」,看到这条时已经启动好了。
+const START_NOTICE_NEXT = Object.freeze({ 'port-unavailable': 'startNotice.next.portUnavailable', 'data-dir-unwritable': 'startNotice.next.dataDirUnwritable', 'startup-failed': 'startNotice.next.startupFailed' });
+// 导入一个连接器（从文件夹、从缺清单那张卡）。同一个 id 已经有了：先把新旧两条命令摆出来问，点了头才换；回 null = 不换。问的这会儿哪一份变了，服务端会再问一次。
+// send(点头的那一份, 它的 id)：第一次两个都是空。
+async function importMcpAsked(send, confirmed = '', id = '') {
+  try { return await send(confirmed, id); }
   catch (error) {
     const { code, params: was } = apiErrorInfo(error);
     if (code !== 'mcp.id_exists') throw error;
     const plain = text => visibleText(String(text).replace(/[\r\n\u0085\u2028\u2029]+/g, ' ⏎ '));   // 清单里的换行不能装成下一行字
     const line = one => plain(one.command) + (one.folder ? '\n' + t('mcp.replace.folder', { p1: plain(one.folder) }) : '');
     const names = (key, list) => (list.length ? t(key, { p1: list.slice(0, 20).map(plain).join(t('common.listSeparator')) + (list.length > 20 ? ' …[+' + (list.length - 20) + ']' : '') }) : '');
-    const ask = [t('mcp.replace.question', { p1: plain(was.label), p2: plain(was.id) }), ...(was.sameStart ? [t('mcp.replace.sameStart') + '\n' + line(was.next)] : [t('mcp.replace.now') + '\n' + line(was.now), t('mcp.replace.next') + '\n' + line(was.next)]),
-      names('mcp.replace.goes', was.goes), names('mcp.replace.sets', was.sets), names('mcp.replace.lost', was.lost), t('mcp.replace.keeps')].filter(Boolean).join('\n\n');
-    return confirm(ask) ? importMcpFolder(folder, was.confirm) : null;
+    const ask = [t('mcp.replace.question', { p1: plain(was.label), p2: plain(was.id) }), ...(was.sameStart ? [t('mcp.replace.sameStart') + '\n' + line(was.now)] : [t('mcp.replace.now') + '\n' + line(was.now), t('mcp.replace.next') + '\n' + line(was.next)]),
+      ...(was.steers?.length ? [t('mcp.replace.steers') + '\n' + was.steers.slice(0, 8).map(plain).join('\n') + (was.steers.length > 8 ? '\n…[+' + (was.steers.length - 8) + ']' : '')] : []), names('mcp.replace.goes', was.goes), names('mcp.replace.sets', was.sets), names('mcp.replace.lost', was.lost), t('mcp.replace.keeps')].filter(Boolean).join('\n\n');
+    return confirm(ask) ? importMcpAsked(send, was.confirm, was.id) : null;
   }
+}
+const importMcpFolder = folder => importMcpAsked(confirmed => api('/api/mcp/import-folder', { method: 'POST', body: JSON.stringify({ path: folder, ...(confirmed ? { confirm: confirmed } : {}) }) }));
+const importMcpServer = server => importMcpAsked((confirmed, id) => api('/api/mcp/import-config/apply', { method: 'POST', body: JSON.stringify({ servers: [server], ...(confirmed ? { confirm: { [id]: confirmed } } : {}) }) }));
+// 没起来的那一句人话；机器自己的话（代号、它最后打印的几行）收在「技术详情」里。
+function failureParts(failure) {
+  if (!failure) return [];
+  const detail = el('details', 'error-card-detail');
+  detail.append(el('summary', '', t('health.tech.toggle')), el('div', 'error-card-raw', failure.detail));
+  return [el('p', 'field-help toolbox-error', failure.text), detail];
 }
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
@@ -608,7 +620,7 @@ function startNoticeEntries() {
   if (failure && typeof failure === 'object' && failure.kind) {
     const key = failure.kind === 'data-place' ? START_NOTICE_DATA[failure.notice] : START_NOTICE_ERROR_KEYS[failure.kind];
     // 未知 kind(旧版本写的文件/手工改过)时退回服务端写在文件里的那句话 -- 它本来就是给用户看的人话。
-    out.push({ text: key ? t(key, { path: String(failure.path || '') }) : String(failure.message || ''), next: String(failure.next || '') });
+    out.push({ text: key ? t(key, { path: String(failure.path || '') }) : String(failure.message || ''), next: START_NOTICE_NEXT[failure.kind] ? t(START_NOTICE_NEXT[failure.kind]) : String(failure.next || '') });
   }
   return out.concat(formerBotsEntry(notice.formerBots) || []).filter(entry => entry.text);
 }
@@ -1729,7 +1741,7 @@ function renderToolboxSettings() {
       open.onclick = () => openPlace('components/' + c.id).catch(error => toast(t('file.open.failed', { reason: apiErrText(error) }), 'err'));
       line.appendChild(open); row.appendChild(line);
     }
-    if (c.error) row.appendChild(el('p', 'field-help toolbox-error', t('settings.toolbox.failedDetail', { reason: c.error }) + (c.stderrTail ? '\n' + c.stderrTail : '')));
+    row.append(...failureParts(componentFailure(c, t)));
     list.appendChild(row);
   }
   block.appendChild(list);
@@ -2172,8 +2184,19 @@ function renderProviders() {
   if (!list.length) { box.appendChild(el('div', 'muted', t('provider.empty'))); return; }
   list.forEach((p, idx) => box.appendChild(providerCard(p, idx)));
 }
+// 失败卡上的「改密钥」：直接到不认密钥的那一家，光标在它的密钥框里。那一格里是掩码（服务端不把密钥发到页面上来），整个选中，
+// 贴进去就是换掉。这条路从不把那一格亮出来：上次点开过小眼睛，也先合上。没有这一家（删了、或是命令行引擎）就停在这一页。
+function focusProviderKey(providerId) {
+  const card = [...($('providersList')?.querySelectorAll('.prov-card') || [])].find(node => providerId && node.dataset.providerId === String(providerId));
+  const field = card?.querySelector('.prov-key-wrap input');
+  if (!field) return false;
+  field.type = 'password'; card.querySelector('.prov-key-eye')?.classList.remove('on');
+  card.scrollIntoView({ block: 'nearest' }); field.focus(); field.select();
+  return true;
+}
 function providerCard(p, idx) {
   const card = el('div', 'prov-card');
+  card.dataset.providerId = p.id;
   const head = el('div', 'prov-head');
   const labelIn = el('input', 'prov-label'); labelIn.value = p.label || ''; labelIn.placeholder = t('provider.displayNamePlaceholder'); labelIn.oninput = () => { p.label = labelIn.value; };
   const idTag = el('span', 'prov-id', p.id);
@@ -2388,6 +2411,7 @@ function providerCard(p, idx) {
   const keyOptional = providerKeyOptional(p);
   const ki = el('input'); ki.type = 'password'; ki.autocomplete = 'off'; ki.value = p.apiKey || '';
   ki.placeholder = keyOptional ? t('provider.apiKeyOptionalPlaceholder') : 'sk-...';
+  ki.setAttribute('aria-label', (p.label || p.id) + ' · ' + t('provider.apiKey'));
   ki.oninput = () => { p.apiKey = ki.value; };
   const eye = el('button', 'prov-key-eye', '👁'); eye.type = 'button'; eye.title = t('provider.toggleApiKeyVisibility');
   eye.onclick = () => { const show = ki.type === 'password'; ki.type = show ? 'text' : 'password'; eye.classList.toggle('on', show); };
@@ -2723,8 +2747,7 @@ async function testProvider(idx, btn) {
 // 直接插值印 [object Object],交给注入的 apiErrText 又会把这个兜底 code 翻成泛泛的「请求失败。」,
 // 把原句丢掉。所以:兜底 code 优先用 message(那才是写给用户的那句),真 code 才交给 apiErrText 本地化。
 function mcpErrText(error) {
-  if (error && typeof error === 'object' && error.code === 'api.request_failed' && error.message) return String(error.message);
-  if (typeof error === 'string' && error) return error;
+  if (error && typeof error === 'object' && error.code === 'api.request_failed' && error.message) return apiErrText(error);   // 那句话本身；页面不是中文时由那边说明
   return apiErrText(error);
 }
 // v1.0.2 (G5c): 从文件夹导入外部 MCP。POST /api/pick-folder(原生选择器)→ 取 path → POST /api/mcp/import-folder。
@@ -2835,16 +2858,16 @@ function showMcpTemplateModal(reason, template, folder) {
     };
     applyBtn.disabled = true;
     try {
-      const r = await api('/api/mcp/import-config/apply', { method: 'POST', body: JSON.stringify({ servers: [server] }) });
-      if (r && r.ok) {
-        toast(t('mcp.apply.done', { id }), 'ok');
+      const r = await importMcpServer(server); if (!r) return;   // 不换：卡片留着，可以改个标识再来
+      if (r.ok) {
+        toast(t('mcp.apply.done', { id }), 'ok'); tellMcpRest({ claudeKeeps: r.claudeKeeps?.[id] }, id);
         m.close();
         await refreshStatus(); // 重拉 config -> fillSettings 重新渲染集成 / MCP 列表
         try { await refreshMcpOps(false); } catch { /* 128f-⑫（审计 D）：「MCP 运维」那张表读的是自己那份缓存，不跟 config 走 */ }
       } else {
         // skipped[0].reason 才是「为什么没写进去」的那句(例如「外部 MCP 数量已达上限(10)」);
         // r.error 在这条路径上只是笼统的「没有可导入的条目」,优先级更低。
-        const skipReason = r && Array.isArray(r.skipped) && r.skipped[0] && r.skipped[0].reason;
+        const skipped = r && Array.isArray(r.skipped) && r.skipped[0], skipReason = skipped && apiErrText({ code: skipped.code, message: skipped.reason });
         const why = skipReason || (r && r.error ? mcpErrText(r.error) : t('common.unknownError'));
         toast(t('mcp.apply.failed', { reason: why }), 'err');
       }
@@ -3006,7 +3029,8 @@ function insertTemplate(text) { const ta = $('promptInput'); ta.value = text; au
     refreshModels,
     refreshStatus,
     renderProviders,
-    renderStatusLine,
+    focusProviderKey,
+    renderStatusLine, renderStartNotice,
     saveConfigPartial,
     saveSettings,
     saveTemplates,   // 设置页「技能与模板」改名/删除模板写回 wcw.templates 走这一个口

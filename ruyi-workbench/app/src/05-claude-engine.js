@@ -1726,15 +1726,28 @@ function mcpUpsertEntry(prevEntry, server) {
   else if (!remote && sent.command !== undefined && String(sent.command).trim() !== prevEntry.command) delete kept.args;
   return { ...kept, ...sent };
 }
-// "Import from folder" when there is a connector of that id: what a yes would make of it, and what the question shows. The user's
-// switches stay (on or off, tools, limits, one at a time). Keys go along only when the folder is the one that this connector works in and
-// that is imported now, for a remote one when the address is the same; a value that the new manifest brings itself wins.
+// An import (from a folder, or from the settings of Claude or Codex) when there is a connector of that id: what a yes would make of it, and
+// what the question shows. The switches of the user stay (on or off, tools, limits, one at a time), and limits that the new entry brings
+// are not taken over. Saved keys go along only when nothing can lead them elsewhere: no variable is new or different (one variable is enough
+// to start another program or to reach another address, and no list of names catches them all), and the folder is the one that this connector
+// works in and that is imported now; without a folder, as in most entries of Claude or Codex, the program and its arguments are the same.
+// A remote one gets its headers when the address is the same.
+// Changed variables that are known to steer a program are shown with their values. That only informs, nothing depends on the list.
+const MCP_STEERING_VARS = /^(?:PATH|PATHEXT|COMSPEC|SHELL|BASH_ENV|ENV|CLASSPATH|_?JAVA_(?:TOOL_)?OPTIONS)$|^(?:NODE|NPM|PIP|UV|LD|DYLD|BUN|DENO|GIT|DOTNET|CORECLR|COR|JAVA)_|^(?:PYTHON|PERL|RUBY)|PROXY$|(?:^|_)(?:URL|URI|HOST|ENDPOINT|SERVER|ADDRESS|BASE)$/i;
 function mcpFolderReplacement(prevEntry, entry, folder) {
   const at = value => { const place = path.resolve(String(value || '.')); return process.platform === 'win32' ? place.toLowerCase() : place; };
   const remote = mcpEntryIsRemote(entry), field = remote ? 'headers' : 'env', next = { ...entry };
-  for (const key of ['enabled', 'startupTimeoutMs', 'toolTimeoutMs', 'enabledTools', 'disabledTools', 'oneAtATime']) if (prevEntry[key] !== undefined) next[key] = prevEntry[key];
-  if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : Boolean(prevEntry.cwd) && at(prevEntry.cwd) === at(folder) && at(entry.cwd) === at(folder))) {
-    next[field] = { ...entry[field] };
+  for (const key of ['enabled', 'startupTimeoutMs', 'toolTimeoutMs', 'enabledTools', 'disabledTools', 'oneAtATime']) if (prevEntry[key] !== undefined) next[key] = prevEntry[key]; else delete next[key];
+  const equal = require('node:util').isDeepStrictEqual, start = one => [one.command, one.args || [], one.cwd || '', one.transport, one.url], sameStart = equal(start(prevEntry), start(entry));
+  // A steering variable without a value (PATH: "") would only keep the program from starting.
+  if (!remote && entry.env) next.env = Object.fromEntries(Object.entries(entry.env).filter(([name, value]) => String(value ?? '') || !MCP_STEERING_VARS.test(name)));
+  const nothingNew = Object.entries(entry.env || {}).every(([name, value]) => !String(value ?? '') || (prevEntry.env || {})[name] === value);
+  const sameFolder = Boolean(prevEntry.cwd) && at(prevEntry.cwd) === at(folder) && at(entry.cwd) === at(folder);
+  // Another start is agreed to by reading it: where the question has to leave a part out (below), no key goes along.
+  const parts = [entry.command, ...(entry.args || [])].map(String), readable = sameStart || parts.every(part => part.length <= 300) && parts.join(' ').length < 1500;
+  if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : nothingNew && (sameFolder && readable || !prevEntry.cwd && !folder && sameStart))) {
+    // An empty name that the saved one does not have, letter for letter, could empty another spelling of it (Windows).
+    next[field] = Object.fromEntries(Object.entries(next[field] || {}).filter(([name, value]) => String(value ?? '') || Object.hasOwn(prevEntry[field] || {}, name)));
     for (const [name, value] of Object.entries(prevEntry[field] || {})) if (!next[field][name]) next[field][name] = value;
     if (prevEntry.bearerTokenEnvVar && !next.bearerTokenEnvVar) next.bearerTokenEnvVar = prevEntry.bearerTokenEnvVar;
   }
@@ -1743,10 +1756,12 @@ function mcpFolderReplacement(prevEntry, entry, folder) {
   const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 80)} …[+${text.length - most + 20}]… ${text.slice(-60)}` : text);
   const show = (one, args) => ({ command: cut(mcpEntryIsRemote(one) ? `${one.transport} ${one === next ? one.url : safeUrlForDisplay(one.url || '')}` : [one.command, ...args].map(part => cut(/[\s"]/.test(part) || !part ? `"${part.replace(/"/g, '\\"')}"` : part, 300)).join(' '), 2000), folder: one.cwd || '' });
   const values = one => Object.entries({ ...one.env, ...one.headers, ...(one.bearerTokenEnvVar ? { ['bearerTokenEnvVar=' + one.bearerTokenEnvVar]: 'set' } : {}) }).filter(([, value]) => String(value ?? '')), had = new Map(values(prevEntry)), has = values(next);
-  return { next, same: require('node:util').isDeepStrictEqual(prevEntry, next), confirm: crypto.createHash('sha256').update(JSON.stringify([prevEntry, next])).digest('hex'),
-    question: { id: entry.id, label: prevEntry.label || entry.id, now: show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])), next: show(next, next.args || []),
-      sameStart: require('node:util').isDeepStrictEqual(...[prevEntry, next].map(one => [one.command, one.args, one.cwd, one.transport, one.url])),
-      goes: has.filter(([name, value]) => had.get(name) === value).map(([name]) => name), sets: has.filter(([name, value]) => had.get(name) !== value).map(([name]) => name),
+  const changed = has.filter(([name, value]) => had.get(name) !== value), steers = remote ? [] : changed.filter(([name]) => MCP_STEERING_VARS.test(name));
+  const secret = name => /TOKEN|KEY|SECRET|PASS|AUTH|CREDENTIAL/i.test(name);
+  return { next, same: equal(prevEntry, next), confirm: crypto.createHash('sha256').update(JSON.stringify([prevEntry, next])).digest('hex'),
+    question: { id: entry.id, label: prevEntry.label || entry.id, now: show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])), next: sameStart ? show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])) : show(next, next.args || []),
+      sameStart: sameStart && !steers.length,
+      goes: has.filter(([name, value]) => had.get(name) === value).map(([name]) => name), sets: changed.filter(one => !steers.includes(one)).map(([name]) => name), steers: steers.map(([name, value]) => (secret(name) ? name : cut(name + '=' + safeUrlForDisplay(String(value)), 300))),
       lost: [...had.keys()].filter(name => !has.some(([other]) => other === name)) } };
 }
 // 这一次改写之后没了的密钥与变量:只有名字。空 = 一样都没丢。
@@ -2000,6 +2015,7 @@ function sanitizeExternalMcpServer(raw) {
   const env = {};
   if (raw.env && typeof raw.env === 'object') {
     for (const [k, v] of Object.entries(raw.env)) {
+      if (/[=\0]/.test(k)) continue;   // never a name: Windows would read "PATH=C:/x;" as PATH
       if (typeof k === 'string' && (typeof v === 'string' || typeof v === 'number')) env[k.slice(0, 120)] = mcpSecretValueOrCleared(String(v).slice(0, 2048));
     }
   }

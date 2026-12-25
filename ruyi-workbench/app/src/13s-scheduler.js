@@ -1566,7 +1566,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     catch (error) { if (schedulerIsWorkDataError(error)) throw error; return send(res, apiFailure('api.body_invalid', {}, 'invalid JSON body', 400)); }
     const now = schedulerClockNow();
     const normalized = normalizeSchedulerTask({ ...body, id: '', revision: 0, workdir: '' }, now);
-    if (!normalized.ok) return send(res, apiFailure('scheduler.' + normalized.code, {}, normalized.message, 400));
+    if (!normalized.ok) return send(res, apiFailure('scheduler.' + (normalized.about || normalized.code), {}, normalized.message, 400));
     const times = [];
     let cursor = now;
     for (let index = 0; index < 5; index++) {
@@ -1596,7 +1596,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     }
     // workdir 是服务端自有字段(127 波 2-ter S-b,见 06j ⑦ 段):新建时一律剥掉,调用方写不进来。
     const normalized = normalizeSchedulerTask({ ...body, id: '', revision: 0, workdir: '', state: { enabled: !body.state || body.state.enabled !== false } }, schedulerClockNow());
-    if (!normalized.ok) return send(res, apiFailure('scheduler.' + normalized.code, {}, normalized.message, 400));
+    if (!normalized.ok) return send(res, apiFailure('scheduler.' + (normalized.about || normalized.code), {}, normalized.message, 400));
     normalized.task.id = makeId('sch');
     await schedulerTaskAdmission(async operation => {
       if (schedulerRuntime.tasks.length >= SCHEDULER_LIMITS.maxTasks) throw Object.assign(new Error('scheduler.capacity_exceeded'), { code: 'scheduler.capacity_exceeded', apiCode: 'scheduler.capacity_exceeded', statusCode: 409 });
@@ -1669,7 +1669,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
       Object.assign(current, normalized.task);
       await schedulerSaveTasks(operation);
     });
-    if (invalid) return send(res, apiFailure('scheduler.' + invalid.code, {}, invalid.message, 400));
+    if (invalid) return send(res, apiFailure('scheduler.' + (invalid.about || invalid.code), {}, invalid.message, 400));
     schedulerEnsureTimer();
     schedulerEmitChanged(id, 'updated', '');
     return send(res, json({ ok: true, task: schedulerPublicTask(current, locale) }));

@@ -3484,6 +3484,8 @@
         "_gitCliProbe",
         "_homeRealCache",
         "assertFileAccessCeiling",
+        "attachmentHead",
+        "attachmentWords",
         "auditBridgedWriteCoverage",
         "bridgedCallWriteTargets",
         "bridgedOfficeScriptGate",
@@ -4709,6 +4711,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "attachmentHead",
           "kinds": [
             "call"
           ]
@@ -6988,6 +6997,7 @@
         "KEY_MASK_PREFIX",
         "MCP_ARG_REDACTED_MARK",
         "MCP_START_FIELDS",
+        "MCP_STEERING_VARS",
         "PROVIDER_MODEL_CAPS",
         "PROVIDER_PRESETS",
         "SENSITIVE_HEADER_RE",
@@ -9286,6 +9296,7 @@
         "mergeAuxCallUsage",
         "metricsBucketIndex",
         "networkAnchors",
+        "networkNotAsked",
         "neutralizeAuthoredText",
         "normalizeMetricsPath",
         "normalizePlaybook",
@@ -9348,6 +9359,7 @@
         "threadBriefRateLimited",
         "threadBriefYieldToTurn",
         "toolRequirementsMet",
+        "unaskedIsOver",
         "updateAutomaticThreadTitle",
         "userPlaybookStore"
       ],
@@ -10042,6 +10054,14 @@
         "retrievalTermCounts",
         "retrievalTerms",
         "retrievalVector"
+      ],
+      "requires": []
+    },
+    {
+      "file": "06h1-search-words.js",
+      "layer": "unclassified",
+      "provides": [
+        "SearchWords"
       ],
       "requires": []
     },
@@ -19842,7 +19862,10 @@
         "HTML_DROP_TAGS",
         "HTML_MAX_LINKS",
         "HTML_VOID_TAGS",
+        "NOT_READ_REASONS",
         "NativeSourceHooks",
+        "OTHER_DOCUMENT_EXT",
+        "OTHER_DOCUMENT_TYPES",
         "PATH_MATCH_WORKER_SRC",
         "PROFILE_CELL_MAX_CHARS",
         "PROFILE_DELIMITER_NAMES",
@@ -19857,6 +19880,7 @@
         "SEARCH_DEFAULT_MAX_FILE_BYTES",
         "SEARCH_DOCUMENT_EXT",
         "SEARCH_DOCUMENT_GLOB",
+        "SEARCH_DOCUMENT_TYPES",
         "SEARCH_JS_DEFAULT_MAX_FILES",
         "SEARCH_MAX_FILE_BYTES_CEILING",
         "SECRET_PLACEHOLDER_RE",
@@ -20002,8 +20026,10 @@
         "normalizeGlobPatternForRoot",
         "normalizeProfileDelimiter",
         "normalizeSearchPattern",
+        "notReadReason",
         "numericStats",
         "openHttpRequest",
+        "otherDocumentsUnread",
         "parseBaiduHtml",
         "parseBingHtml",
         "parseCsv",
@@ -20027,11 +20053,14 @@
         "probeRgAsync",
         "probeRgInfoSync",
         "profileBinaryKind",
+        "profileBlank",
         "profileCellValue",
         "profileColumnCapMeta",
         "profileGb18030Decoder",
         "profileJsonArrayHead",
         "profileJsonColumns",
+        "profileJsonLines",
+        "profileNumber",
         "profileRows",
         "proseContext",
         "proseFiles",
@@ -20057,7 +20086,9 @@
         "rgProbeResolve",
         "rgProseHits",
         "rgRepairNonUtf8",
+        "rgSearchedNames",
         "rgSkippedLargeFiles",
+        "rgUnreadable",
         "runGit",
         "safeFromCodePoint",
         "searchBackendNeverFallsBack",
@@ -20113,6 +20144,7 @@
         "walkDepthHint",
         "walkEnvelopeEntries",
         "walkFiles",
+        "walkGaps",
         "walkTruncationHint",
         "webCachePath",
         "webCacheStore",
@@ -20947,6 +20979,7 @@
         "PLAYBOOK_TOOL_ROWS_MAX",
         "PRIVACY_LOCAL_TOOL_ADAPTERS",
         "PROXIED_LOOKUP_WAIT_MS",
+        "SCAN_COMPONENT_MISSING",
         "SCRATCHPAD_WRITE_NOTE",
         "SCREENSHOT_EMBED_MAX_BYTES",
         "SEARCH_DOCUMENTS_SECONDS",
@@ -21026,7 +21059,10 @@
         "firstParaDesc",
         "foldFrontmatterBlock",
         "foldLookalikes",
+        "foldersNotOpened",
+        "getsNoPictures",
         "guardedWalkRoot",
+        "hasBrackets",
         "hasTextLineBreak",
         "httpRequestAddresses",
         "httpRequestOwnServer",
@@ -21041,6 +21077,7 @@
         "jsonSchemaObjectProblems",
         "jsonSchemaTypeName",
         "jsonSchemaValueProblems",
+        "literalPattern",
         "loadSkillRegistry",
         "mcpCatalogForContext",
         "mediaSaveCandidate",
@@ -21054,9 +21091,11 @@
         "observationRecallQuotaTake",
         "officeToolsAvailable",
         "openToolUncDenied",
+        "pageSpans",
         "parseFrontmatter",
         "parseSkillRequires",
         "passageText",
+        "pdfPagesWithoutText",
         "placeDocumentHits",
         "planPrivacyToolDisclosure",
         "policySessionFor",
@@ -21075,6 +21114,8 @@
         "resolveReadPath",
         "respellWalkPaths",
         "runPythonScript",
+        "sayPagesWithoutText",
+        "scanReader",
         "scratchpadWriteTool",
         "searchDocuments",
         "sendKeysEscapeLiteral",
@@ -22799,6 +22840,13 @@
         },
         {
           "provider": "11-native-tools.js",
+          "symbol": "otherDocumentsUnread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
           "symbol": "powershellMissingOr",
           "kinds": [
             "call"
@@ -23688,6 +23736,7 @@
         "agentWorkflowLoopbackRoute",
         "assertWorkDataKeyUsableAtBoot",
         "buildModelHint",
+        "compactAnswer",
         "consumeStartError",
         "discoverKimiModels",
         "discoverModels",
@@ -23976,6 +24025,13 @@
           "symbol": "json",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "LEGACY_API_ERROR_CODES",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -25997,6 +26053,7 @@
         "maybeCompressImageAttachment",
         "maybeOcrImageAttachment",
         "maybeTranscribeAudioAttachment",
+        "mcpIdExists",
         "normalizeSteerText",
         "readAudioBody",
         "recordingMayGoTo",
@@ -26263,6 +26320,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "saveSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "attachmentHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "attachmentWords",
           "kinds": [
             "call"
           ]
@@ -27178,6 +27249,20 @@
           "symbol": "readSessionHeadText",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_HEAD_READ_RETRIES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_HEAD_TRANSIENT",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -28923,6 +29008,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "attachmentWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "pathWithinRoot",
           "kinds": [
             "call"
@@ -29398,6 +29490,7 @@
         "STEWARD_LAUNCH_META",
         "STEWARD_MEDIATED_PERMISSION_WAIT_MS",
         "STEWARD_PRODUCED_FILES_MAX",
+        "STEWARD_SEARCH_RELATED_MAX",
         "prepareModelThreadBatch",
         "stewardAnswerBasisOf",
         "stewardAnswerGate",
@@ -29420,6 +29513,7 @@
         "stewardImplThreadRename",
         "stewardImplThreadStatus",
         "stewardImplThreadWorkspace",
+        "stewardImplThreadsRelated",
         "stewardImplThreadsSearch",
         "stewardInheritableCwd",
         "stewardKnownWorkspaces",
@@ -29437,6 +29531,7 @@
         "stewardRecentUserRequest",
         "stewardRecordFailedLaunch",
         "stewardRecordMissionWorkspace",
+        "stewardRelatedRowForModel",
         "stewardRelayAutoAllowed",
         "stewardResolveAnswerBasis",
         "stewardResolveThreadCwd",
@@ -32049,7 +32144,8 @@
         "stewardTaintGateApplies",
         "stewardToolHandler",
         "stewardWithTurnTrigger",
-        "threadSearchByWords"
+        "threadSearchByWords",
+        "threadSearchTool"
       ],
       "requires": [
         {
@@ -32430,6 +32526,13 @@
         },
         {
           "provider": "13k-steward-threads.js",
+          "symbol": "stewardImplThreadsRelated",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
           "symbol": "stewardImplThreadsSearch",
           "kinds": [
             "call",
@@ -32664,6 +32767,7 @@
         "STEWARD_DEBOUNCE_MS",
         "STEWARD_DECIDE_LABELS",
         "STEWARD_DIGEST_KIND_TEXT",
+        "STEWARD_FAILED_EN",
         "STEWARD_INBOX_DELIVERABLE_CHARS",
         "STEWARD_INBOX_EVENTS_PER_TURN",
         "STEWARD_INBOX_EVENT_CHARS",
@@ -32683,6 +32787,7 @@
         "STEWARD_SELF_SERVE_ATTEMPT_MAX",
         "STEWARD_SELF_SERVE_RETRY_WINDOW_MS",
         "STEWARD_TOOL_LABELS",
+        "STEWARD_TOOL_LABELS_EN",
         "STEWARD_TURN_DAY_MS",
         "STEWARD_TURN_WINDOW_MS",
         "STEWARD_USER_QUEUE_WAIT_MS",
@@ -33024,14 +33129,18 @@
       "file": "13o-steward-runner-prompt.js",
       "layer": "transport",
       "provides": [
+        "STEWARD_ACT_CONFIRM_ABSENT",
+        "STEWARD_ACT_CONFIRM_EMPTY",
         "STEWARD_ACT_CONFIRM_MASK",
         "STEWARD_SWITCH_NAMES",
         "STEWARD_TOOL_MARKUP_RE",
         "_stewardDigestHeadCache",
         "buildStewardSystemPrompt",
+        "stewardActAsk",
         "stewardActConfirmLines",
         "stewardActConfirmValueText",
         "stewardActLabel",
+        "stewardActSettingRows",
         "stewardContextBudget",
         "stewardDigestHead",
         "stewardKnownWorkspaceRows",
@@ -33585,6 +33694,7 @@
         "stewardLastAssistantContent",
         "stewardLastAssistantFinalSegment",
         "stewardMoney",
+        "stewardNameAnswers",
         "stewardPlainStates",
         "stewardPlainToolNames",
         "stewardRecoveryEvents",
@@ -33987,6 +34097,13 @@
         },
         {
           "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_FAILED_EN",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_INBOX_DELIVERABLE_CHARS",
           "kinds": [
             "read"
@@ -34050,6 +34167,13 @@
         },
         {
           "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_TOOL_LABELS_EN",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_TURN_DAY_MS",
           "kinds": [
             "read"
@@ -34078,7 +34202,7 @@
         },
         {
           "provider": "13o-steward-runner-prompt.js",
-          "symbol": "stewardActConfirmLines",
+          "symbol": "stewardActAsk",
           "kinds": [
             "call"
           ]
@@ -35158,6 +35282,13 @@
         {
           "provider": "01-config.js",
           "symbol": "tokenOk",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "attachmentWords",
           "kinds": [
             "call"
           ]
@@ -40362,6 +40493,29 @@
       ]
     },
     {
+      "file": "13ao-session-related.js",
+      "layer": "unclassified",
+      "provides": [
+        "SessionPassages"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "text",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06hb-semantic-runtime.js",
+          "symbol": "SemanticRuntimeTransportProof",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "13ap-session-fulltext-index.js",
       "layer": "unclassified",
       "provides": [
@@ -40478,6 +40632,13 @@
           ]
         },
         {
+          "provider": "01-config.js",
+          "symbol": "sessionPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01ak-work-data-attachment-runtime.js",
           "symbol": "WorkDataAttachmentRuntime",
           "kinds": [
@@ -40503,6 +40664,13 @@
           "symbol": "sessionFullTextSourceSerial",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionMeta",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -40534,6 +40702,13 @@
           ]
         },
         {
+          "provider": "06h1-search-words.js",
+          "symbol": "SearchWords",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06h9-semantic-policy.js",
           "symbol": "SemanticOriginalWindows",
           "kinds": [
@@ -40550,13 +40725,6 @@
         {
           "provider": "06ha-semantic-retrieval.js",
           "symbol": "SemanticRetrieval",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06ha-semantic-retrieval.js",
-          "symbol": "SemanticWindowPolicy",
           "kinds": [
             "read"
           ]
@@ -40583,6 +40751,13 @@
           ]
         },
         {
+          "provider": "13ao-session-related.js",
+          "symbol": "SessionPassages",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13d-core-domain-routes.js",
           "symbol": "sessionSearchRowIsNoise",
           "kinds": [
@@ -40602,6 +40777,7 @@
         "SEARCH_TOTAL_MS",
         "SessionFullTextConsumers",
         "getSessionFullTextConsumers",
+        "relatedAgain",
         "searchSettledThreads",
         "sessionFullTextConsumers",
         "withSearchTotals"
@@ -40638,13 +40814,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "SessionFullTextHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "text",
           "kinds": [
             "read"
           ]
@@ -40783,8 +40952,8 @@
           ]
         },
         {
-          "provider": "06h-retrieval-index.js",
-          "symbol": "retrievalTerms",
+          "provider": "06h1-search-words.js",
+          "symbol": "SearchWords",
           "kinds": [
             "read"
           ]
@@ -40792,20 +40961,6 @@
         {
           "provider": "06ha-semantic-retrieval.js",
           "symbol": "SemanticRetrieval",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06ha-semantic-retrieval.js",
-          "symbol": "SemanticWindowPolicy",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06hb-semantic-runtime.js",
-          "symbol": "SemanticRuntimeTransportProof",
           "kinds": [
             "read"
           ]
@@ -40836,6 +40991,13 @@
           "symbol": "observationMainReadAllowed",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "13ao-session-related.js",
+          "symbol": "SessionPassages",
+          "kinds": [
+            "read"
           ]
         }
       ]
@@ -41441,6 +41603,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "adoptDataRoot",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "confirmDataRoot",
           "kinds": [
             "read"
           ]

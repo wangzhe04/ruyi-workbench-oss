@@ -142,6 +142,10 @@ test('notes say what is true', needsPython, async () => {
   const broken = await folder({ 'c.docx': word('call foo( now'), 'a.md': 'foo(\n' }).search('foo('); assert.deepEqual(names(broken).sort(), ['a.md', 'c.docx']); assert.equal(broken.patternNote, 'invalid regex; searched as literal text');
   const both = await folder({ 'c.docx': word('fx here'), 'a.md': 'f(x)\n' }).search('f(x)'); assert.deepEqual(names(both).sort(), ['a.md', 'c.docx']); assert.match(both.patternNote, /^in text files the regex matched nothing/);
   const only = await folder({ 'c.docx': word('call f(x) now') }).search('f(x)'); assert.deepEqual(names(only), ['c.docx']); assert.match(only.patternNote, /literal text/);
+  // Two such words with | between them: each is also looked for as it stands, in one pass, and a text file that fits the pattern does not hide it.
+  const parts = folder({ 'a.docx': word('金额(元) 360'), 'b.docx': word('总价(元) 99'), 'c.docx': word('金额元 7'), 'd.txt': '总价元 8\n' }), each = await parts.search('金额(元)|总价(元)');
+  assert.deepEqual(names(each).sort(), ['a.docx', 'b.docx', 'c.docx', 'd.txt']); assert.match(each.patternNote, /for the pattern as literal text are included/); assert.equal(await parts.search('金额元').then(r => r.patternNote), undefined);
+  const lines = await parts.search('金额(元)|总价(元)', { allLines: true }); assert.ok(names(lines).includes('c.docx'));
   const gbk = Buffer.from([0xce, 0xa5, 0xd4, 0xbc, 0xbd, 0xf0, 0x0a]), two = await folder({ 'c.docx': word('无关'), 'a.txt': gbk, 'b.js': gbk }).search('违约金');
   assert.equal(two.nonUtf8Count, 2); assert.deepEqual(names(two).sort(), ['a.txt', 'b.js']);
 });

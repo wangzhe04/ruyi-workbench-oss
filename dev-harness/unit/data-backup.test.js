@@ -43,6 +43,11 @@ test('the backup holds every file, also receipts and works, and names what is le
   }
 });
 
+test('the entry that is on its way into the settings of the Claude program is left out: it can hold keys, and it is written anew', async t => {
+  const w = world(t), rel = 'generated/claude-component-entry.json'; fs.mkdirSync(path.join(w.base, 'generated'), { recursive: true }); fs.writeFileSync(path.join(w.base, rel), '{"env":{"KEY":"synthetic only"}}');
+  const result = await w.run({}), got = await contents(result.file); assert.ok(!got.files.has('data/' + rel)); assert.ok(result.omitted.some(row => row.path === 'data/' + rel && row.reason === 'runtime' && row.files === 1));
+});
+
 test('emptied attachment lists that 3.1 left in plain data are no sealed data, and do not stop the backup', async t => {
   // Switching encryption off copied these two lists as they were when no attachment was sealed any more.
   const lists = ['uploads/_catalog-attachments-v1.json', 'uploads/_catalog-tool-images-v1.json'], id = 'a'.repeat(48), sealed = '{"workData":3,"rows":0}\n'; const w = world(t, { where: { generation: id } }); for (const rel of lists) fs.writeFileSync(path.join(w.base, rel), sealed);

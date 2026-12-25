@@ -111,9 +111,10 @@ const FileVisualIo = (() => {
   // 留的是 UTF-8 字节,放在搜索线程不用复制就看得见的内存里(shared);要文字时用 textOf。
   const KEPT_BYTES = 96 * 1024 * 1024, FRESH_MS = 30 * 60000;
   // 读取器自己加的小标题(## Page 3、## Sheet "订单" (xl/…)、## word/document.xml)不是文档里的字:定位用它,匹配时不看它。
-  const HEADING = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\(xl\/[^)]*\)$|[\w./-]+\.xml$)/;
+  const HEADING = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\([^()]*\.xml\)$|[\w./-]+\.xml$)/i;
+  const SHEET_NAME = /^## Sheet "(.*)" (?:\(hidden\) )?\([^()]*\.xml\)$/i;   // 表名是人写的字,可以搜;这一行的其余部分不是
   // dropped:哪些因为满了被丢过、第几个丢的。再有时间时先读从没读过的,再按丢的先后来 —— 否则总是同样几份小的读了又丢,别的永远轮不到。
-  const textCache = new Map(), dropped = new Map();
+  const textCache = new Map(), dropped = new Map(), slowFiles = new Set();   // slowFiles:上次把时间用光的那一份,下次排到最后,别的才轮得到
   let keptBytes = 0, turn = 0, generation = 0;
   const sizeOf = row => 200 + (row.shared ? row.shared.byteLength : 0), textOf = row => (row.shared ? Buffer.from(row.shared.buffer).toString('utf8') : '');
   function keep({ text, ...row }) {
@@ -154,7 +155,7 @@ const FileVisualIo = (() => {
     for (let i = 0; i < files.length; i += 64) stats.push(...await Promise.all(files.slice(i, i + 64).map(file => io.stat(file, { bigint: true }).catch(() => null))));
     for (const [i, file] of files.entries()) {
       const st = stats[i];
-      if (!st || !st.isFile()) { if (ahead) found.set(file, { gone: true }); continue; }
+      if (!st || !st.isFile()) { found.set(file, ahead ? { gone: true } : { code: 'file_unavailable' }); continue; }   // 列出来之后没了,或者盘够不着
       if (refuse && await refuse(st)) { found.set(file, { refused: true }); continue; }
       const key = [file, st.size, st.mtimeNs, st.ctimeNs].join('\0');
       const hit = textCache.get(key);
@@ -164,7 +165,7 @@ const FileVisualIo = (() => {
       if (hit && !hit.nextPage) continue;
       keys.set(file, key); ask.push({ file, size: Number(st.size), wanted: wanted(file), dropped: dropped.get(key) || 0 });
     }
-    if (!ahead) ask.sort((a, b) => b.wanted - a.wanted || a.dropped - b.dropped || a.size - b.size);   // 名字对得上的先读;一样的,小的先读:时限内能搜到的份数最多
+    if (!ahead) ask.sort((a, b) => slowFiles.has(keys.get(a.file)) - slowFiles.has(keys.get(b.file)) || b.wanted - a.wanted || a.dropped - b.dropped || a.size - b.size);   // 名字对得上的先读;一样的,小的先读:时限内能搜到的份数最多
     if (!ask.length || typeof seconds === 'function' && !(seconds = seconds(known))) return found;
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
@@ -173,25 +174,30 @@ const FileVisualIo = (() => {
       const out = await new Promise(resolve => {
         const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, '--search', JSON.stringify({ seconds, ...(ahead ? { background: true } : {}) })],
           { windowsHide: true, timeout: (seconds + 5) * 1000, maxBuffer: 64 * 1024 * 1024, ...(signal ? { signal } : {}) },
-          (err, stdout) => resolve({ missing: !!err && (err.code === 'ENOENT' || err.code === 9009), stdout: String(stdout || '') }));
+          (err, stdout) => resolve({ missing: !!err && (err.code === 'ENOENT' || err.code === 9009), killed: !!err && err.killed === true, stdout: String(stdout || '') }));
         if (ahead) try { require('os').setPriority(child.pid, 19); } catch { /* it ends in a few seconds anyway */ }
         child.stdin.on('error', () => {});
         child.stdin.end(JSON.stringify(ask.map(item => [item.file, begun.has(item.file) ? begun.get(item.file).nextPage : 1])));
       });
       if (out.missing) continue;
       let parsed = 0;
+      const answered = new Set();
       for (const line of out.stdout.split('\n')) {
         if ((parsed += line.length) > 1000000) { parsed = 0; await new Promise(setImmediate); }   // much text: others get their turn in between
         let row; try { row = JSON.parse(line); } catch { continue; }   // 到时被停下时最后一行可能是半截
         if (!row || !keys.has(row.path)) continue;
+        answered.add(row.path);
         const before = begun.get(row.path);
         if (before && typeof row.text === 'string') { row.text = textOf(before) + '\n\n' + row.text; row.notRead = [...new Set([...(before.notRead || []), ...(row.notRead || [])])].sort(); }
         if (before && typeof row.text !== 'string') { if (ahead) found.set(row.path, row); continue; }
         row = keep(row);
         if (ahead && !roomAhead(sizeOf(row))) { found.full = true; break; }
         found.set(row.path, row);
-        if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable' && since === generation) rememberText(keys.get(row.path), row, ahead);
+        // 只对眼下成立的原因不记(partial 而没有 nextPage):文件被占着、内存不够。记下来的话,之后每次搜索都说它坏了。
+        if ((!row.partial || row.nextPage) && !['reader_unavailable', 'file_unavailable', 'read_failed'].includes(row.code) && since === generation) rememberText(keys.get(row.path), row, ahead);
       }
+      const stuck = out.killed && !signal?.aborted && ask.find(item => !answered.has(item.file));
+      if (stuck) slowFiles.add(keys.get(stuck.file));
       return found;
     }
     found.noReader = true;
@@ -292,5 +298,5 @@ const FileVisualIo = (() => {
       ...(index < unique.length ? { nextImageOffset: index } : {}),
       ...(index < end ? { imageBudgetReached: true } : {}) };
   }
-  return Object.freeze({ kind, image, document, documentTexts, textOf, roomAhead, forgetTexts, HEADING, sheetRows, isDocumentPath, protectedDocument, linkedImages });
+  return Object.freeze({ kind, image, document, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
 })();

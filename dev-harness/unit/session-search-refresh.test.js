@@ -1,80 +1,72 @@
 'use strict';
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/session-experience.js'), 'utf8');
-const start = source.indexOf('let sessionSearchState =');
-const end = source.indexOf('// 121-K4', start);
-assert.ok(start > 0 && end > start);
-// 150 号文 U2:回包并状态与续搜判据搬进了纯函数模块 session-search-state.js(session-experience.js 从那里 import),
-// 切片里没有 import 语句,vm 上下文把那几个导出一并递进去。断言一条未改。
-let searchState = null;
-test.before(async () => { searchState = await import(require('node:url').pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/session-search-state.js')).href); });
-function fixture(responses) {
-  const input = { value: 'resume interrupted downloads' }, timers = new Map();
-  let timerId = 0, requests = 0;
-  const ctx = vm.createContext({
-    ...searchState,
-    $: () => input, renderSessions() {}, AbortController,
-    setTimeout(fn) { timers.set(++timerId, fn); return timerId; },
-    clearTimeout(id) { timers.delete(id); },
-    async api() { const result = responses[Math.min(requests++, responses.length - 1)]; return typeof result === 'function' ? result() : result; },
-  });
-  vm.runInContext(source.slice(start, end) + '\n;globalThis.schedule = scheduleSessionSearch; globalThis.current = () => sessionSearchState;', ctx);
-  return { ctx, input, timers, requests: () => requests, async tick() {
-    assert.ok(timers.size); const [id, fn] = timers.entries().next().value; timers.delete(id); await fn();
-  } };
+// The request flow of the search field (public/js/session-search.js): when it goes on by itself, and when it stops.
+const { test } = require('node:test'), assert = require('node:assert/strict'), path = require('node:path');
+const load = () => import(require('node:url').pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/session-search.js')).href);
+async function fixture(responses) {
+  const { createSessionSearch } = await load(), input = { value: 'resume interrupted downloads' }, timers = new Map(); let timerId = 0, requests = 0; const urls = [];
+  const search = createSessionSearch({ queryText: () => input.value, changed() {}, later(run) { timers.set(++timerId, run); return timerId; }, dropLater(id) { timers.delete(id); },
+    async api(url) { if (url.includes('part=related')) return { ok: true, state: 'ready', results: [] }; urls.push(url); const result = responses[Math.min(requests++, responses.length - 1)]; return typeof result === 'function' ? result() : result; } });
+  return { search, input, timers, urls, requests: () => requests, async tick() { assert.ok(timers.size); const [id, run] = timers.entries().next().value; timers.delete(id); await run(); } };
 }
-const response = semantic => ({ ok: true, results: [{ id: 'hit' }], semantic });
-test('search UI continues a productive bounded timeout until complete', async () => {
-  const f = fixture([response({ status: 'timeout', coverage: 'partial', cachedFragments: 20 }), response({ status: 'ready', coverage: 'complete', cachedFragments: 40 })]);
-  f.ctx.schedule(); await f.tick(); assert.equal(f.timers.size, 1);
-  await f.tick(); await f.tick();
-  assert.equal(f.requests(), 2); assert.equal(f.timers.size, 0);
-  assert.equal(f.ctx.current().semantic.coverage, 'complete');
-});
-test('search UI does not retry unavailable, zero-progress or truncated timeouts', async () => {
-  for (const semantic of [
-    { status: 'unavailable' }, { status: 'timeout', coverage: 'partial', cachedFragments: 0 },
-    { status: 'timeout', coverage: 'partial', cachedFragments: 5, truncated: true },
-    { status: 'partial', truncated: true },
-  ]) {
-    const f = fixture([response(semantic)]); f.ctx.schedule(); await f.tick(); assert.equal(f.timers.size, 0);
-  }
-});
-test('search UI stops without progress and abandons changed queries', async () => {
-  const value = response({ status: 'timeout', coverage: 'partial', cachedFragments: 20 });
-  const capped = fixture([value]); capped.ctx.schedule();
+const pending = (indexed, phase = 'idle') => ({ phase, complete: false, sessions: 400, indexedSessions: indexed, pendingSessions: 400 - indexed });
+test('goes on while the index grows, and stops without progress or when the text changed', async () => {
+  const same = { ok: true, results: [{ id: 'hit' }], coverage: pending(20) }, capped = await fixture([same]); capped.search.schedule();
   while (capped.timers.size) await capped.tick();
   assert.equal(capped.requests(), 2);
-  const changed = fixture([value]); changed.ctx.schedule(); await changed.tick();
+  const changed = await fixture([same]); changed.search.schedule(); await changed.tick();
   changed.input.value = 'different topic'; await changed.tick(); assert.equal(changed.timers.size, 0); assert.equal(changed.requests(), 1);
 });
-test('clearing the query invalidates an in-flight semantic response', async () => {
-  let resolve;
-  const f = fixture([() => new Promise(done => { resolve = done; })]); f.ctx.schedule();
-  const pending = f.tick(); f.input.value = ''; f.ctx.schedule();
-  resolve(response({ status: 'timeout', coverage: 'partial', cachedFragments: 20 })); await pending;
-  assert.equal(f.ctx.current().query, ''); assert.equal(f.ctx.current().results, null); assert.equal(f.timers.size, 0);
+test('clearing the text invalidates an answer that is still on its way', async () => {
+  let resolve; const f = await fixture([() => new Promise(done => { resolve = done; })]); f.search.schedule();
+  const running = f.tick(); f.input.value = ''; f.search.schedule();
+  resolve({ ok: true, results: [{ id: 'hit' }], coverage: pending(20) }); await running;
+  assert.equal(f.search.current().query, ''); assert.equal(f.search.current().results, null); assert.equal(f.timers.size, 0);
 });
-test('cold source indexing continues without vectors but paused and disabled sources do not', async () => {
+test('a growing index is asked again, a paused or disabled one is not', async () => {
   for (const phase of ['timeout', 'pending', 'building', 'idle', 'paused', 'disabled']) {
-    const f = fixture([{ ...response({ status: 'timeout', coverage: 'partial' }), coverage: { phase, complete: false, indexedSessions: phase==='timeout'?null:4, pendingSessions: 207 } }]);
-    f.ctx.schedule(); await f.tick();
+    const f = await fixture([{ ok: true, results: [], coverage: { phase, complete: false, indexedSessions: phase === 'timeout' ? null : 4, pendingSessions: 207 } }]);
+    f.search.schedule(); await f.tick();
     assert.equal(f.timers.size, ['pending', 'building', 'idle'].includes(phase) ? 1 : 0, phase);
-    if(phase==='timeout')assert.equal(f.ctx.current().canResume,true);
-  }
-  for (const phase of ['paused', 'disabled']) {
-    const f = fixture([{ ...response({ status: 'partial', coverage: 'partial', cachedFragments: 20 }), coverage: { phase, complete: false, pendingSessions: 207 } }]);
-    f.ctx.schedule(); await f.tick(); assert.equal(f.timers.size, 0, phase);
+    if (phase === 'timeout') assert.equal(f.search.current().canResume, true);
   }
 });
-test('one search reaches a match in the last slice of a 400-thread catalog',async()=>{
- const replies=Array.from({length:100},(_,i)=>({ok:true,results:i===99?[{id:'last'}]:[],
-   coverage:{phase:'idle',sessions:400,indexedSessions:4*(i+1),pendingSessions:396-4*i,complete:i===99}}));
- const f=fixture(replies);f.ctx.schedule();
- while(f.timers.size)await f.tick();
- assert.equal(f.requests(),100);assert.equal(f.ctx.current().results[0].id,'last');
+test('one search reaches a match in the last slice of a 400-thread catalog', async () => {
+  const replies = Array.from({ length: 100 }, (_, i) => ({ ok: true, results: i === 99 ? [{ id: 'last' }] : [], coverage: { ...pending(4 * (i + 1)), complete: i === 99 } }));
+  const f = await fixture(replies); f.search.schedule();
+  while (f.timers.size) await f.tick();
+  assert.equal(f.requests(), 100); assert.equal(f.search.current().results[0].id, 'last');
+});
+test('time ran out in the middle: the next request asks for the rest at once', async () => {
+  const f = await fixture([{ ok: true, results: [{ id: 'a' }], total: 1, next: '2026-01-02T00:00:00.000Z~b~', coverage: { phase: 'idle', complete: false, unsearchedSessions: 9 } }, { ok: true, results: [{ id: 'b' }], total: 1, coverage: { phase: 'idle', complete: true } }]);
+  f.search.schedule({ continueIndex: true }); while (f.timers.size) await f.tick();
+  assert.match(f.urls[1], /&from=2026-01-02T00%3A00%3A00\.000Z~b~$/); assert.deepEqual(f.search.current().results.map(row => row.id), ['a', 'b']); assert.equal(f.search.current().total, 2); assert.equal(f.timers.size, 0);
+});
+test('"go on searching" asks the second group again: the request that it stopped never comes back', async () => {
+  const { createSessionSearch } = await load(), timers = new Map(), related = []; let id = 0, state = 'loading';
+  const search = createSessionSearch({ queryText: () => 'green lamp', changed() {}, later(run) { timers.set(++id, run); return id; }, dropLater(one) { timers.delete(one); },
+    async api(url, { signal } = {}) { if (!url.includes('part=related')) return { ok: true, results: [], total: 0, coverage: { phase: 'timeout', complete: false }, reason: 'deadline' };
+      if (related.push(url) === 1) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(Error('stopped')))); return { ok: true, state, results: [] }; } });
+  const run = async () => { const [one, work] = timers.entries().next().value; timers.delete(one); await work(); await new Promise(resolve => setImmediate(resolve)); };
+  search.schedule({ continueIndex: true }); await run(); assert.equal(related.length, 1); assert.equal(search.current().related.state, 'asking'); assert.equal(search.current().canResume, true);
+  search.resume(); await run(); assert.equal(related.length, 2, 'asked anew'); assert.equal(search.current().related.state, 'loading');
+  // The same with a retry that is waiting for the model.
+  assert.equal(timers.size, 1); state = 'ready'; search.resume(); assert.equal(timers.size, 1); await run(); assert.equal(related.length, 3); assert.equal(search.current().related.state, 'ready'); assert.equal(timers.size, 0);
+});
+test('the second group is asked again although "go on searching" failed for the first one', async () => {
+  const { createSessionSearch } = await load(), timers = new Map(); let id = 0, related = 0, down = false;
+  const search = createSessionSearch({ queryText: () => 'green lamp', changed() {}, later(run) { timers.set(++id, run); return id; }, dropLater(one) { timers.delete(one); },
+    async api(url, { signal } = {}) { if (url.includes('part=related')) { if (++related === 1) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(Error('stopped')))); return { ok: true, state: 'ready', results: [] }; }
+      if (down) throw Object.assign(Error('no network'), { status: 0 }); return { ok: true, results: [{ id: 'a' }], total: 1, coverage: { phase: 'timeout', complete: false }, reason: 'deadline' }; } });
+  const run = async () => { const [one, work] = timers.entries().next().value; timers.delete(one); await work(); await new Promise(resolve => setImmediate(resolve)); };
+  search.schedule({ continueIndex: true }); await run(); assert.equal(search.current().related.state, 'asking');
+  down = true; search.resume(); await run(); assert.equal(search.current().failed, true); assert.equal(related, 2); assert.equal(search.current().related.state, 'ready', 'and not "searching" for ever');
+});
+test('what the second group brought stays when a request of the first one fails that was already on its way', async () => {
+  const { createSessionSearch } = await load(), timers = new Map(); let id = 0, answer = null, fail = null, asked = 0;
+  const search = createSessionSearch({ queryText: () => 'green lamp', changed() {}, later(run) { timers.set(++id, run); return id; }, dropLater(one) { timers.delete(one); },
+    async api(url) { if (url.includes('part=related')) return new Promise(resolve => { answer = resolve; }); return ++asked === 1 ? { ok: true, results: [{ id: 'a' }], total: 1, coverage: pending(4) } : new Promise((_, reject) => { fail = reject; }); } });
+  const next = () => { const [one, work] = timers.entries().next().value; timers.delete(one); return work(); }, turn = () => new Promise(resolve => setImmediate(resolve));
+  search.schedule({ continueIndex: true }); await next(); assert.equal(search.current().related.state, 'asking');
+  await next(); const running = next(); answer({ ok: true, state: 'ready', results: [{ id: 'n' }] }); await turn(); assert.equal(search.current().related.results.length, 1);
+  fail(Object.assign(Error('down'), { status: 500 })); await running; assert.equal(search.current().failed, true); assert.deepEqual([search.current().related.state, search.current().related.results.length], ['ready', 1]);
 });

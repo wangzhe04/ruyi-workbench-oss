@@ -8,7 +8,7 @@ import { downloadPrivacyExport, copyDisclosureSource } from './js/privacy-export
 // util.js = 无状态 DOM/格式化小工具;net.js = token 读取 + 带鉴权头的 api() 封装。
 // index.html 的 <script src="/app.js"> 已加 type="module" 以启用 import(head 内预绘脚本不受影响)。
 import { state, MSG_WINDOW_THRESHOLD } from './js/state.js';
-import { $, el, escapeHtml, fmtTime, fmtTokens, toast, toastKeptCopies, autoGrow, paintSessionMeta, bindKeyboardClick } from './js/util.js';
+import { $, el, keepEndInView, escapeHtml, fmtTime, fmtTokens, toast, toastKeptCopies, autoGrow, paintSessionMeta, bindKeyboardClick } from './js/util.js';
 import { sayToThread } from './js/thread-say.js'; import { authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, readNdjsonStream, initToken, setNetworkErrorMessage } from './js/net.js';
 import { icon, hydrateIcons } from './js/icons.js';
 import { initI18n, setLocale, t, tCount } from './js/i18n.js';
@@ -99,7 +99,7 @@ const {
 const {
   bindFileBrowser,
   loadFileTree,
-  renderFilePreviewInto,
+  renderFilePreviewInto, renewFilePreview,
 } = createFileBrowserDomain({
   apiErrText,
   attachReference: attachReferenceFrame,
@@ -119,7 +119,7 @@ const {
   artifactsView, changesView,
 } = createArtifactChangesDomain({
   apiErrText,
-  renderFilePreviewInto: (...args) => renderFilePreviewInto(...args),
+  renderFilePreviewInto: (...args) => renderFilePreviewInto(...args), renewFilePreview: box => renewFilePreview(box),
   runTool: (name, body) => runTool(name, body),
   rollbackTurn: (...args) => rollbackTurn(...args),
   buildModal: (title, body, foot, onCancel) => buildModal(title, body, foot, onCancel),
@@ -199,7 +199,8 @@ const {
   refreshModels,
   refreshStatus,
   renderProviders,
-  renderStatusLine,
+  focusProviderKey,
+  renderStatusLine, renderStartNotice,
   saveConfigPartial,
   saveSettings, saveTemplates,
   updateEngineDependentUI,
@@ -381,7 +382,7 @@ const {
   renderGitDiffInto,
   renderMarkdown: text => renderMarkdown(text, { conversation: true }),
   renderMissionBar: (...args) => renderMissionBar(...args),
-  refreshToolPane: () => refreshToolPane(),
+  refreshToolPane: quiet => refreshToolPane(quiet),
   renderResumeBanner: (...args) => renderResumeBanner(...args),
   renderToolImageInto, // 109b: 工具产出图内联缩略图,tool_result 到达后补渲染。
   renderToolResultInto, // N11: 结果框富渲染(多行文本块/截图缩略图)
@@ -512,9 +513,9 @@ const {
   loadAgentRoles: () => loadAgentRoles(),
   refreshOverlayStatus: () => refreshOverlayStatus(),
   refreshMcpOps: probe => refreshMcpOps(probe),
-  loadFileTree: () => loadFileTree(),
-  renderArtifactsGallery: () => renderArtifactsGallery(),
-  loadChanges: () => loadChanges(),
+  loadFileTree: quiet => loadFileTree(quiet),
+  renderArtifactsGallery: quiet => renderArtifactsGallery(quiet),
+  loadChanges: quiet => loadChanges(quiet),
   openAuditTab: force => openAuditTab(force),
   openUsageDashboard: () => openUsageDashboard(),
   openStorageTab: () => openStorageTab(),
@@ -594,7 +595,7 @@ const {
   narrativeQuestionCard,
   narrativeSemanticCard,
   narrativeToolAnchor,
-  renderStaticMessage,
+  renderStaticMessage, turnFailureCard,
   turnToolIndexCard,
   messageAttachmentStrip, stoppedNote,
 } = createChatStaticRenderer({
@@ -639,7 +640,7 @@ window.addEventListener('i18n:change', event => {   // detail.changed:语言真�
   renderProviders();
   renderThreadHead();   // 121-K5：线程头那一组 chip（权限／模型／引擎）与管家条
   renderCapBadge();
-  if (state.status) renderStatusLine();
+  if (state.status) { renderStatusLine(); renderStartNotice(); }
   updateSkillBadge();
   updateAgentTeamButton();
   void loadAutonomyGrants();
@@ -864,6 +865,7 @@ const {
   resetThreadChanges: () => renderChanges([]),
   privacyFailure,
   openPrivacySettings: () => { openModal('settingsModal'); switchSettingsTab('security', true); window.dispatchEvent(new Event('privacy:open')); },
+  openProviderKey: id => openProviderKey(id),
   openSessionEngine: () => { const chip = document.querySelector('#threadChips [data-chip="engine"]'); if (chip && !chip.disabled) { chip.focus(); chip.click(); } else { openModal('settingsModal'); switchSettingsTab('providers'); } },
   applyShellMode: mode => applyShellMode(mode), // 121-K7（§8.4）：向导完成页落在管家视角（迟绑定：控制器在下面才建）
   eventStream, // 121-K2b：2.0「它正在跑」卡吃 thread.live；换会话时由 openSession 报新的在场信号
@@ -924,6 +926,8 @@ const shellModeController = createShellModeController({
 const { applyShellMode, openInWorkbench, bindShellModeControl } = shellModeController;
 
 // 117a：管家壳（第三种壳模式，默认关）。只组合模式与容器骨架；avatar/对话/递话/抽屉/看板归 117b–h。
+// 失败卡上的「改密钥」（工作台、管家的右栏与对话同一条）：设置开在不认密钥的那一家，光标在它的密钥框里。
+function openProviderKey(id) { openModal('settingsModal'); switchSettingsTab('providers', true); focusProviderKey(id); }
 const stewardShellDomain = createStewardShellDomain({
   humanizeToolName,
   isProtectedImage,
@@ -948,11 +952,11 @@ const stewardShellDomain = createStewardShellDomain({
     if (state.status) renderStatusLine();
   },
   searchState: () => sessionSearchSnapshot(), // 121-K4：左栏搜索（Ctrl+K）读 113b 的结果快照
-  saveConfigPartial, openSettingsTab: tab => { openModal('settingsModal'); switchSettingsTab(tab || 'steward', true); }, // 117e
+  saveConfigPartial, openSettingsTab: (tab, providerId = '') => (tab === 'providers' ? openProviderKey(providerId) : (openModal('settingsModal'), switchSettingsTab(tab || 'steward', true))), // 117e
   // 117s-C（走查⑦「输出要支持 markdown、制图」）：全仓唯一的 markdown＋XSS 净化路径（trusted innerHTML
   // 只住在 chat-render-primitives 的 renderMarkdownInto 里）每个消费者都在【这里】注入拿到；管家壳接上
   renderMarkdownInto, highlightIn,   // 同一根线（shell 转注入 conversation），不另起第二个 markdown 通道
-  renderFilePreviewInto, tailFollow: options => createTailFollow({ ...options, open: openFollow, lines }), resultViews: { artifactsView, changesView }, transcript: createThreadTranscript({ renderStaticMessage, highlightIn }),
+  renderFilePreviewInto, tailFollow: options => createTailFollow({ ...options, open: openFollow, lines }), resultViews: { artifactsView, changesView, failureCard: (segment, msg) => turnFailureCard(segment, msg, ['fixKey', 'providers']) }, transcript: createThreadTranscript({ renderStaticMessage, highlightIn }),
   openOnboardingWizard,              // 122-L1b（36 号文 §2.13）：管家问候行下那枚「开始引导」＝工作台空态那一个入口
 });
 bindConversationFileLinks({ revealArtifact, currentSessionId: () => state.currentSession?.id, t });
@@ -1072,7 +1076,7 @@ function bindEvents() {
   // ↓ 回到最新: click snaps to bottom 并恢复跟随;the messages scroll listener toggles its visibility + 粘性状态。
   // 先打断在途的平滑滚轮动画，避免旧目标把跳转拉回半途。
   { const jl = $('jumpLatest'); if (jl) jl.onclick = () => { messagesSmoothWheel.stop(); scrollMessagesToBottom(); }; }
-  { const mb = $('messages'); if (mb) mb.addEventListener('scroll', syncStickToBottom, { passive: true }); }
+  { const mb = $('messages'); if (mb) mb.addEventListener('scroll', syncStickToBottom, { passive: true }); keepEndInView(mb, () => { if (!mb.querySelector('.empty-state')) scrollMessagesToBottom(); }); }   // 起始页从头看起，没有「末尾」
   // A5: clicking the dimmed backdrop closes the narrow-screen drawer.
   { const bd = $('drawerBackdrop'); if (bd) bd.onclick = closeToolDrawer; }
 
@@ -1174,8 +1178,8 @@ function bindEvents() {
     return /^(INPUT|TEXTAREA|SELECT)$/.test(String(target.tagName || '')) || Boolean(target.isContentEditable);
   };
   window.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('#paletteModal ~ .modal-backdrop:not(.hidden)')) openPalette(); }   // 上面盖着别的弹窗:面板会开在它底下,还把键盘拿走
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); void startFromRail(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('#paletteModal ~ .modal-backdrop:not(.hidden), .attachment-viewer-backdrop, .mermaid-lightbox')) openPalette(); }   // 上面盖着别的弹窗:面板会开在它底下,还把键盘拿走
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); if (!document.querySelector('.modal-backdrop:not(.hidden), .attachment-viewer-backdrop, .mermaid-lightbox')) void startFromRail(); }   // 开着的窗口底下不换线程
     // 输入法组合中的 Esc 是「取消选字」,不是关模态/停回合;别处已经用掉的那一下(defaultPrevented)也不再算一次。
     else if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) {
       const open = [...document.querySelectorAll('.modal-backdrop:not(.hidden)')];

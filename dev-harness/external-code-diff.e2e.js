@@ -210,6 +210,9 @@ try {
     const capturedOpen = JSON.parse(fs.readFileSync(capturePath, 'utf8'));
     ok(openCurrent.status === 200 && capturedOpen.mode === 'open' && capturedOpen.args.length === 1 && samePath(capturedOpen.args[0], source),
       'open action uses the current code file in the preferred editor');
+    fs.rmSync(source);
+    const gone = await request(port, 'POST', '/api/checkpoints/open-external', { sessionId: sid, turnSeq: 2, entrySeq: 0, action: 'open' }, auth);
+    ok(gone.status === 409 && gone.json.error.code === 'file.missing', 'a file that is gone is named as such, not as a missing editor');
   } finally {
     if (wb && wb.pid) { try { killOwnTree(wb); } catch {} }
     await sleep(250);

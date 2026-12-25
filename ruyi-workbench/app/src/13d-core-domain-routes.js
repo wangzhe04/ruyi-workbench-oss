@@ -163,7 +163,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
     // 150 P6:列表与 GET 单会话走同一套 display 还原(各行在自己那条会话的 scope 里还原;无代号的行原样)。
     return send(res, json({ ok: true, sessions: await PrivacyGateway.displayLabels(await listSessions()) }));
   }
-  // 113b: 会话内容搜索。GET /api/sessions/search?q=&limit=
+  // 113b: 会话内容搜索。GET /api/sessions/search?q=&limit=&preview=1&from=
+  // 只给字面命中(含「有其中一部分词」的提示行 some),模型不参与;from 是上一发的 next:时间到了没搜完时从那里接着搜。
   // 必须排在下面那条 pathname.startsWith('/api/sessions/') 的通配分支【之前】，
   // 否则 'search' 会被当成会话 id 拿去查。
   if (req.method === 'GET' && pathname === '/api/sessions/search') {
@@ -176,8 +177,11 @@ async function handleSessionApiRoutes(req, res, pathname) {
       return send(res, apiFailure('session_search.disabled', {}, 'session search index is disabled', 200));
     }
     const params = new URL(req.url, 'http://x').searchParams;
+    // 「可能相关」一组自己一发(part=related):按意思最近的几段,逐条复核后才给;它慢、失败或没有,都碰不到字面命中那一组。
+    if (params.get('part') === 'related') return SessionFullTextHooks.settledRelated(() => SessionFullTextHooks.withUI(req, res, params.get('project'), async () =>
+      SessionFullTextHooks.emitUI(await SessionFullTextHooks.related(params.get('q') || '', params.get('limit')), value => send(res, json(value)))));
     const outcome = await SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withUI(req, res, params.get('project'), work, limits), async () => {
-      const result = await SessionFullTextHooks.withSearchTotals(() => searchSessionsByContent(params.get('q') || '', params.get('limit'), { preview: params.get('preview') === '1' }));
+      const result = await SessionFullTextHooks.withSearchTotals(() => searchSessionsByContent(params.get('q') || '', params.get('limit'), { preview: params.get('preview') === '1', from: params.get('from') }));
       return SessionFullTextHooks.emitUI(result, value => send(res, json(value)));
     }, params.get('q') || '', { filter: params.get('project') });
     return outcome?.code === 'threads_search.busy' ? send(res, apiFailure('session_search.source_changed', {}, outcome.error, 409)) : outcome;
@@ -1012,8 +1016,16 @@ async function missionCardForSearchHit(slice, overlayAt) {
   const cacheKey = slice.sourceStamp ? JSON.stringify([sid, String(slice.sourceStamp), slice.interventionRevision ?? null]) : '';
   let card = cacheKey ? missionSearchHitCardCache.get(cacheKey) : undefined;
   if (!card) {
-    let head = null;
-    try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; return null; }
+    // 文件正被替换的那一瞬读不到(见 02 readSessionHeadResilient)：多读几次。当成没有这条，左栏就会说一条还在的线程删了。
+    let text = null;
+    for (let attempt = 0; text === null; attempt++) {
+      try { text = await readSessionHeadText(sid); } catch (error) {
+        if (sessionHeadIsWorkDataError(error)) throw error;
+        if (!SESSION_HEAD_TRANSIENT.has(String((error && error.code) || '')) || attempt >= SESSION_HEAD_READ_RETRIES) return null;
+        await new Promise(resolve => setTimeout(resolve, 5 + attempt * 10));
+      }
+    }
+    const head = safeJsonParse(text, null);
     // 管家会话不是任务（与 06i threadVisible 同口径，纵深防御：不只认固定 id）。
     if (!head || String(head.id || '') !== sid || head.kind === 'steward') return null;
     const runs = await listAgentRuns(sid).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; return []; });
@@ -2063,7 +2075,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     const body = await readJsonBody(req);
     const requestId = String(body.requestId || '');
     const entry = pendingPermissions.get(requestId);
-    if (!entry) return send(res, json({ ok: false, error: 'unknown or expired request' }, 404));
+    if (!entry) return send(res, apiFailure('permission.not_pending', {}, 'unknown or expired request', 404));
     const behavior = body.behavior === 'allow' ? 'allow' : 'deny';
     const result = await decideIntervention({
       missionId: entry.sessionId,
@@ -2074,8 +2086,8 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       source: 'legacy_permission',
       contractRequest: false,
     });
-    if (result.status === 503) return send(res, json({ ok: false, error: 'could not record the decision on disk; nothing was applied, try again' }, 503));
-    if (result.status !== 200) return send(res, json({ ok: false, error: 'unknown or expired request' }, 404));
+    if (result.status === 503) return send(res, apiFailure('intervention.persist_failed', {}, 'could not record the decision on disk; nothing was applied, try again', 503));
+    if (result.status !== 200) return send(res, apiFailure('permission.not_pending', {}, 'unknown or expired request', 404));
     return send(res, json({ ok: true }));
   }
   if (req.method === 'POST' && pathname === '/api/plan/decision') {
@@ -2369,7 +2381,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
         if (!live || live.closing) return send(res, json({ ok: false, error: '运行已结束;可在新运行中执行该任务' }, 409));
         if (reason === 'not_found') return send(res, json({ ok: false, error: '提案不存在' }, 404));
         const item = (Array.isArray(live.run.taskPool) ? live.run.taskPool : []).find(p => p && String(p.id) === poolId);
-        if (item && item.status !== 'proposed') return send(res, json({ ok: false, error: `该提案已处理(${item.status})` }, 409));
+        if (item && item.status !== 'proposed') return send(res, apiFailure('agent_run.proposal_handled', { status: item.status }, `该提案已处理(${item.status})`, 409));
         const message = result.body && result.body.error && result.body.error.message;
         return send(res, json({ ok: false, error: message || '运行已结束或提案已处理' }, result.status === 404 ? 404 : 409));
       }

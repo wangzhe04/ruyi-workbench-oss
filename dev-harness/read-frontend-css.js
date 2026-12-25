@@ -80,12 +80,6 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 //      并把最老的一条挪进 read-frontend-css.PIN-HISTORY.md 末尾(这里只留最近三条)。
 //   同一波里只让一处改 CSS 的改动自己重钉;几刀都动 CSS 时由主会话在都落地之后统一重钉一次。
 // 更早的全部记录(第66波起,七百多行)见同目录 read-frontend-css.PIN-HISTORY.md。最近三条:
-// 3.2：views/settings.css 加「备份与恢复」的卡片、列表与忙时进度条，并让隐藏的旧加密面板真的不占位。
-// 将该层替回 release/3.1.0（a75f503a2）的样子，复现前值 e0a139fe…（算法自证已做）。
-// 3.2 一条线程：css/views/steward-drawer.css 加右栏的几页（.steward-drawer-pages / .steward-drawer-page），css/views/hyperlink.css 加 .hl-home（以前的文件夹、只能看）。其余规则未动。
-// 将这些层替回 4d3d4892e 复现前值 e0a139fe…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-// 3.2 过程页：css/views/steward-drawer.css 加 .thread-transcript（工作台的消息行搬进窄栏），css/views/chat-shell.css 的 brief-fence 四条同时认它。其余规则未动。
-// 将这些层替回 65a3fb1a3 复现前值 b5d0e3b3…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.2 合并：上面三条（设置页的备份卡片、右栏的几页、过程页）来自两条分支，合到一起后统一重钉一次。
 // 3.2.1 提醒：views/quiet-card.css 在管家视角里不再藏整个挂点，只藏提醒以外的卡（到点的提醒两个视角都看得见）。其余层未动。
 // 将该层替回 HEAD 复现前值 15c9b00f…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
@@ -103,7 +97,17 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将这些层替回 claude/w33-live 的样子，复现前值 15c9b00f…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 界面清扫并入（两边的前值 6350b436… 与 e620ef96…）：清扫的 13 层与上面的 7 层里有两层都改过（components/tool-pane.css、views/steward-settings.css），改的不是同一处，合到一起后统一重钉一次。
 // 把清扫的 13 层换成 929f1b858 的，复现 6350b436…；把上面的 7 层换成 b5dc1b8f6 的，复现 e620ef96…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = '84554bef4fb3a2b51db3481e6bc7d8677b1544415b80f76c8f6ae7bb19c73278';
+// 3.3 窄左栏：layout.css 在 ≤980 时把展开着的任务的线程点摆出来（小一号、居中）。其余层未动。
+// 将该层替回 530acd21a 复现前值 058afc02…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 3.3 窄左栏并入（两边的前值 84554bef… 与 b4197e43…）：layout.css 两边都改过，改的不是同一处，合到一起后重钉。
+// 把 layout.css 换成 d436f6763 的，复现 84554bef…；把此前改过的 16 层换成 024deaa85 的，复现 b4197e43…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 3.3 线程头：views/chat-shell.css 让连接那一句、对话已用、引擎与权限先让位，模型名最后才省略；连得好好的只留一颗点。其余层未动。
+// 将该层替回 int/3.3（40aa951b0）复现前值 f0f2ef67…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 3.3 会话搜索分两组（前值 5d683b24…）：views/steward-board.css 加 .rail-search-note（组标题下那一句）和 .rail-search-more（「再看几条」），删去 .rail-search-match-semantic / -both。其余层未动。
+// 将该层替回 0060e7506 复现前值 5d683b24…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 3.3 窄左栏里的搜索（前值 82a002b7…）：layout.css 在 ≤980 时收起两组的说明与「再看几条」，「可能相关」那一组的点画成空心、上面一条细线。其余层未动。
+// 将该层替回 3e3219fe1 复现前值 82a002b7…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+const LEGACY_STYLES_SHA256 = 'a9e141452fec5fcfe6ef6c11bfc31be2e0399bb66f165db374458253c2c4909b';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

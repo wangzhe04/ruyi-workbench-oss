@@ -50,14 +50,17 @@ const timeless = value => JSON.stringify(value ?? null).replace(/,\\*"cacheHit\\
         return await real();
       } finally { now--; }
     });
-    async function run(calls, { old, mode = 'bypass', answer, role, tier = 'read', atOnce = 1, stop = false }) {
+    // Every run is a thread of its own: the folder is made anew each time, and a thread does not write over a file that somebody else has
+    // changed since it wrote it.
+    let threads = 0;
+    async function run(calls, { old, mode = 'bypass', answer, role, tier = 'read', atOnce = 1, stop = false, thread = 's_read_ahead_' + ++threads }) {
       const ctrl = new AbortController();
       fs.rmSync(work, { recursive: true, force: true }); fs.mkdirSync(work);
       for (let i = 0; i < 6; i++) fs.writeFileSync(file(`f${i}.txt`), 'content ' + i);
       together = old ? 1 : atOnce; whenTogether = stop ? () => ctrl.abort() : null;
       batch = calls; fake.requests.length = visits.length = 0; now = most = 0; ran = [];
       const events = [], asked = [];
-      const result = await app.runSubAgentCore({ parentSession: { id: 's_read_ahead', cwd: work, turnSeq: 1, providerHistory: [], messages: [] }, provider, task: 'Look at the files.', toolTier: tier, maxIters: 4,
+      const result = await app.runSubAgentCore({ parentSession: { id: thread, cwd: work, turnSeq: 1, providerHistory: [], messages: [] }, provider, task: 'Look at the files.', toolTier: tier, maxIters: 4,
         config: { ...config, permissionMode: mode, ...(old ? { boundedReadSchedulerV1: true, boundedReadConcurrencyV1: 1 } : {}) }, subagentId: 'sa', depth: 1, ctrl, runId: 'run', roleDefinition: role, interactivePermissions: Boolean(answer),
         onEvent: event => {
           if (/^tool_(?:use|result)$/.test(event.type)) events.push([event.type, event.id, event.name || '', event.isError || false, timeless(event.content ?? event.input)]);
@@ -90,6 +93,12 @@ const timeless = value => JSON.stringify(value ?? null).replace(/,\\*"cacheHit\\
       { name: 'file_write', args: { path: file('f2.txt'), content: 'new words' }, id: 'f' }, read('f2.txt', 'g'), read('f3.txt', 'h')], { tier: 'exec', atOnce: 4 });
     ok(A.after.most === 4, `A: the four reads in front of the edit run at the same time (${A.after.most})`);
     ok(/new words/.test(A.after.events.find(e => e[0] === 'tool_result' && e[1] === 'g')[4]), 'A: the read behind the edit sees the edit');
+    // The same thread again, in the folder made anew: the file it wrote is not the one it left there.
+    for (const old of [true, false]) {
+      const calls = [read('f0.txt', 'a'), read('f1.txt', 'b'), { name: 'file_write', args: { path: file('f2.txt'), content: 'over it' }, id: 'c' }], thread = 's_twice_' + old;
+      await run(calls, { old, tier: 'exec', atOnce: 2, thread }); const twice = await run(calls, { old, tier: 'exec', atOnce: 2, thread });
+      ok(/workspace_file_changed/.test(twice.events.find(e => e[0] === 'tool_result' && e[1] === 'c')[4]) && fs.readFileSync(file('f2.txt'), 'utf8') === 'content 2', `A: a file that was changed in between is not written over, ${old ? 'in the old order' : 'with reads running ahead'}`);
+    }
 
     const calls = [web('/plain1', 'a'), web('/plain2', 'b'), web(secret, 'c'), web('/plain3', 'd'), read('f0.txt', 'e')];
     const B = await both('B yes', calls, { mode: 'default', answer: 'allow', atOnce: 2 });

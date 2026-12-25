@@ -7,12 +7,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { install, make, tick } = require('../lib/page-dom');
+require('../lib/self-isolate-home.js');
+const { install, make, tick, PUBLIC } = require('../lib/page-dom');
 const { functionBlock } = require('../lib/source-slice');
-const PUBLIC = path.resolve(__dirname, '../../ruyi-workbench/app/public');
 const load = name => import(pathToFileURL(path.join(PUBLIC, 'js', name)).href);
-const zh = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales/zh-CN.json'), 'utf8'));
-const t = (key, params = {}) => String(zh[key] ?? `[${key}]`).replace(/\{\{(\w+)\}\}/g, (_, name) => params[name] ?? '');
+const [zh, en] = ['zh-CN', 'en-US'].map(name => JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', name + '.json'), 'utf8')));
+let words = zh;
+const t = (key, params = {}) => String(words[key] ?? `[${key}]`).replace(/\{\{(\w+)\}\}/g, (_, name) => params[name] ?? '');
 const VISIT = '2026-12-24T00:00:00.000Z';
 
 let page;   // the world of one test
@@ -34,7 +35,7 @@ beforeEach(async () => {
     buttons: (row = feed.lastElementChild) => row.querySelectorAll('.steward-act').map(button => button.textContent),
     press: (label, within = feed) => within.querySelectorAll('.steward-act').findLast(button => button.textContent === label).click() };
   const answers = {
-    '/api/steward/visit': () => ({ ok: true, newVisit: false, visit: { startedAt: VISIT }, pending: [], threads: [], digest: { items: [] } }),
+    '/api/steward/visit': () => page.visit || ({ ok: true, newVisit: false, visit: { startedAt: VISIT }, pending: [], threads: [], digest: { items: [] } }),
     '/api/sessions': () => ({ ok: true, sessions: [{ id: 'sess_T', title: 'Weekly' }, { id: 'sess_B', title: 'Budget' }] }),
     '/api/upload': body => ({ ok: true, file: { id: 'f1', name: body.name, size: 3, path: 'x' } }),
     '/api/steward/act': body => (body.checkAttempt ? { ok: true, window: { serverInstanceId: 's', issuedAt: 1, expiresAt: 2 } }
@@ -532,6 +533,23 @@ test('the end of an answer, its buttons too, is in sight; a person who reads fur
   assert.equal(feed.scrollTop, 40);
 });
 
+test('a window that gets smaller keeps the end in view for a person who was there, and leaves everybody else alone', async () => {
+  const sized = []; globalThis.ResizeObserver = class { constructor(run) { this.run = run; } observe(node) { if (node === page.feed) sized.push(this.run); } disconnect() {} };
+  await open();
+  const { feed } = page, end = () => feed.scrollHeight - feed.clientHeight, smaller = async height => { feed.clientHeight = height; sized.at(-1)(); await tick(5); };
+  for (let i = 0; i < 12; i++) page.conversation.appendSteward('line ' + i, '');
+  await tick(1); await smaller(90);
+  assert.equal(feed.scrollTop, end(), 'without a new line in the talk');
+  // Something long opens below what he reads. Nothing has scrolled, and he is not at the end any more.
+  const place = feed.scrollTop; for (let i = 0; i < 9; i++) make('p', { into: feed.lastElementChild });
+  await smaller(80);
+  assert.equal(feed.scrollTop, place, 'he stays where he reads');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' })); feed.clientWidth = 300; await smaller(80);
+  assert.equal(feed.scrollTop, place, 'also when the lines break anew');
+  feed.scrollTop = 40; await tick(1); await smaller(60);
+  assert.equal(feed.scrollTop, 40, 'who reads further up stays there');
+});
+
 test('who has not scrolled is at the end, also when the box he types in grows and the conversation gets lower', async () => {
   const { feed } = page, end = () => feed.scrollHeight - feed.clientHeight;
   for (let i = 0; i < 12; i++) page.conversation.appendSteward('line ' + i, '');
@@ -592,4 +610,134 @@ test('an answer to a sentence of another window, or from before a reload, is dra
   assert.equal(await poll([null, fresh]), 1, 'also the first answer since Ruyi was started');
   assert.equal(await poll([null, { ...fresh, trigger: 'inbox' }]), 1);
   assert.equal(await poll([old, fresh], true), 0, 'this page is drawing it itself');
+});
+
+test('on the English page the receipts and the buttons that the server names are English, on the Chinese page as before', async () => {
+  const server = require('../../ruyi-workbench/app/server.js');
+  const HELD = { ok: false, error: 'propose_required', reason: 'confirm_required' }, SAFE = /\p{Script=Han}/u;
+  const settings = { patch: { schedulerEnabledV1: true, permissionMode: 'plan' } }, secret = { patch: { schedulerEnabledV1: false, openaiApiKey: 'sk-abcdefghijklmnop' } };
+  const tools = [['steward_thread_new', { title: 'Letter' }], ['steward_quick_ask', { question: 'When?' }], ['steward_decide', { action: 'allow', sessionId: 'sess_T' }]];
+  const label = (tool, args) => server.stewardActLabel(tool, args);
+  assert.equal(label('steward_quick_ask', {}), '开线程去查', 'no tool is only called "do it"');
+  const actions = tools.map(([tool, args]) => ({ tool, args, label: label(tool, args), result: { ok: true } }));
+  const acts = server.stewardDowngradeActions([settings, secret].map(args => ({ tool: 'steward_config_set', args, label: label('steward_config_set', args), result: HELD })), []);
+  acts.push(...server.stewardDowngradeActions([{ tool: 'steward_thread_continue', args: { sessionId: 'sess_T', message: 'go on' }, label: label('steward_thread_continue', {}), result: HELD }], []));
+  acts.push({ kind: 'tool', tool: 'steward_thread_new', args: {}, label: '按我说的开一条' });   // words of the model, which speaks the language of the person
+  assert.doesNotMatch(JSON.stringify(acts), /sk-abcdefghijklmnop.*sk-abcdefghijklmnop/, 'the key stands in the arguments, nowhere in the words');
+  const drawn = async () => { page.streams.length = 0; await say('go'); page.streams[0].reply({ actions, acts }); await tick(); const row = page.feed.lastElementChild; return { row, receipts: row.querySelectorAll('[data-receipt="action"]').map(line => line.textContent), buttons: page.buttons(row) }; };
+  try {
+    words = en;
+    const { row, receipts, buttons } = await drawn();
+    assert.equal(receipts.length, 3);
+    for (const line of receipts) assert.doesNotMatch(line, SAFE);
+    assert.match(receipts[0], /Open a thread/); assert.match(receipts[2], /Done: Allow /);
+    assert.deepEqual(buttons, ['Turn on scheduled tasks (2 settings in all)', 'Turn off scheduled tasks (2 settings in all)', 'Carry on', '按我说的开一条']);
+    page.press(buttons[1], row); await tick();
+    const asked = document.body.querySelectorAll('.modal-backdrop li').map(line => line.textContent);
+    assert.deepEqual(asked, ['Turn off scheduled tasks (schedulerEnabledV1 = false)', 'openaiApiKey = ••••'], 'it asks first, and shows no key');
+    words = zh;
+    const chinese = await drawn();
+    assert.match(chinese.receipts[0], /新开线程/);
+    assert.deepEqual(chinese.buttons.slice(0, 3), ['打开定时任务 等 2 项', '关闭定时任务 等 2 项', '接着办']);
+  } finally { words = zh; }
+});
+
+test('on the English page a button says what it really does, and the words of the steward stay', async () => {
+  const server = require('../../ruyi-workbench/app/server.js'), HELD = { ok: false, error: 'propose_required', reason: 'confirm_required' };
+  const held = (tool, args) => server.stewardDowngradeActions([{ tool, args, label: server.stewardActLabel(tool, args), result: HELD }], []);
+  const reply = acts => server.stewardParseReply(JSON.stringify({ say: 'x', why: '', actions: [], acts })).acts;
+  const drawn = async frame => { page.streams.length = 0; await say('go'); page.streams[0].reply(frame); await tick(); const row = page.feed.lastElementChild; return { buttons: page.buttons(row), receipts: row.querySelectorAll('[data-receipt="action"]').map(line => line.textContent) }; };
+  const wake = { sessionId: 'sess_T', message: 'go on' };
+  try {
+    words = en;
+    // An argument the tool does not know must not name the button.
+    for (const action of ['pause', 'deny', 'constructor', 'toString']) {
+      const [act] = held('steward_schedule_delete', { id: 'sch_1', action });
+      assert.ok(act, 'the button is there');
+      assert.deepEqual((await drawn({ acts: [act] })).buttons, ['Delete this scheduled task'], action);
+    }
+    // What the model wrote stays, whatever is in it, and it cannot claim to be the server.
+    const own = reply([{ kind: 'tool', tool: 'steward_thread_continue', args: wake, label: 'Open 周报', named: true, answer: 'x' }, { kind: 'dismiss' }]);
+    assert.deepEqual([own[0].named, own[0].answer, own[1].named], [undefined, undefined, true]);
+    assert.deepEqual((await drawn({ acts: own })).buttons, ['Open 周报', 'Got it']);
+    // Two answers to one question can be told apart.
+    const answers = ['保留旧报表', '全部删除'].map(answer => ({ kind: 'tool', tool: 'steward_decide', args: { action: 'answer', answer }, named: true, answer, label: '回答：' + answer, confirm: 'decide', confirmFields: [], confirmItems: [answer] }));
+    assert.deepEqual((await drawn({ acts: answers })).buttons, ['Answer: 保留旧报表', 'Answer: 全部删除']);
+    // Receipts: what was decided, which kind of command was let through and where, and nothing in the past tense that did not happen.
+    const row = (tool, args, result, more = {}) => ({ tool, args, label: server.stewardActLabel(tool, args), result, ...more });
+    const { receipts } = await drawn({ actions: [row('steward_decide', { action: 'deny' }, { ok: true }), row('steward_run_action', { action: 'stop' }, { ok: true }), row('steward_schedule_delete', {}, { ok: false, error: 'not_found' }),
+      row('steward_decide', { action: 'allow' }, { ok: true, exemptDelegation: { categories: ['delete_data', 'outbound_send'], labels: ['删除数据', '对外发送'] } }, { label: '代批「删除数据」「对外发送」 · 线程「Backup」', about: 'Backup' })] });
+    assert.match(receipts[0], /Done: Deny /); assert.match(receipts[1], /Done: Stop /); assert.match(receipts[2], /Delete this scheduled task/); assert.doesNotMatch(receipts[2], /Deleted/);
+    assert.match(receipts[3], /Approved for you: .+, .+ · thread “Backup”/); assert.doesNotMatch(receipts[3], /\p{Script=Han}/u);
+    // A receipt about the permission says what was changed; one from before the thread's name was sent along still names it.
+    const { receipts: more } = await drawn({ actions: [row('steward_thread_permission', { sessionId: 'sess_T', capabilities: { watch: false } }, { ok: true }), row('steward_thread_permission', { sessionId: 'sess_T', permissionMode: 'plan' }, { ok: true }),
+      { tool: 'steward_decide', args: { action: 'allow' }, label: '代批「删除数据」 · 线程「Backup」', result: { ok: true, exemptDelegation: { categories: ['delete_data'], labels: ['删除数据'] } } }] });
+    assert.match(more[0], /Done: Stop watching it /); assert.match(more[1], /Done: Switch it to /); assert.match(more[2], /thread “Backup”/);
+    // Long answers: cut with a sign, and never cut to the same words.
+    const long = require('../lib/server-internals').loadServerInternals(['stewardNameAnswers']).stewardNameAnswers([['Delete the old reports and keep the new ones', ''], ['Delete the old reports and the new ones', ''], ['Yes', '']].map(([answer, label]) => ({ kind: 'tool', tool: 'steward_decide', args: { action: 'answer' }, answer, label })));
+    assert.equal(new Set(long.map(act => act.label)).size, 3); assert.deepEqual(long.map(act => act.label.includes('…')), [true, true, false]); assert.match(long[0].label, /keep/);
+    assert.deepEqual((await drawn({ acts: long })).buttons, long.map(act => act.label));
+    assert.equal(page.feed.lastElementChild.querySelectorAll('.steward-act')[0].title, 'Delete the old reports and keep the new ones');
+    // An empty value is said in the language of the page.
+    const [empty] = held('steward_config_set', { patch: { schedulerEnabledV1: true, permissionMode: '' } });
+    assert.doesNotMatch((await drawn({ acts: [empty] })).buttons[0], /\p{Script=Han}/u);
+    assert.deepEqual(empty.confirmRows.map(one => one.value), ['true', '']);
+  } finally { words = zh; }
+});
+
+test('on the English page a refusal of a button is said in English, also when the server says it in Chinese', async () => {
+  const { loadServerInternals } = require('../lib/server-internals');
+  const note = loadServerInternals(['stewardFailedActionNote']).stewardFailedActionNote, failed = (error, message, tool = 'steward_schedule_create') => [{ tool, label: '排上', args: {}, result: { ok: false, error, message } }];
+  assert.match(note(failed('steward.busy', '这条定时任务正在跑,等它跑完再说'), true), /“schedule it”: it is busy at the moment/);
+  assert.match(note(failed('invalid_request', 'title is required'), true), /“schedule it”: title is required/);
+  assert.doesNotMatch(note(failed('something.new', '还没有登记的原因'), true), /\p{Script=Han}/u, 'an unknown one is not made up');
+  assert.match(note(failed('steward.busy', '这条定时任务正在跑'), false), /「排上」：这条定时任务正在跑/);
+  const press = async message => {
+    page.act = () => ({ ok: true, kind: 'tool', result: { ok: false, error: 'invalid_request', message } });
+    page.streams.length = 0; await say('go'); page.streams[0].reply({ acts: [{ kind: 'tool', tool: 'steward_schedule_create', args: { title: 'x' }, label: 'Do it' }] }); await tick();
+    page.press('Do it'); await tick();
+    return page.feed.lastElementChild.querySelector('.steward-act-problem').textContent;
+  };
+  try {
+    words = en;
+    assert.equal(await press('这个 playbook 还缺 2 个参数没填'), en['stewardShell.chat.errInvalidAct']);
+    assert.match(await press('title is required'), /title is required/);
+    words = zh;
+    assert.match(await press('这个 playbook 还缺 2 个参数没填'), /还缺 2 个参数/);
+  } finally { words = zh; page.act = null; }
+});
+
+test('the greeting names a thread that stopped while the person was away, and only that one', async () => {
+  const greeted = async (state, updatedAt, items = [], more = []) => {
+    page.visit = { ok: true, newVisit: true, since: '2026-12-25T08:00:00.000Z', visit: { startedAt: VISIT }, pending: [], threads: [...more, { sessionId: 'sess_B', title: 'Budget', state, updatedAt }], digest: { items } };
+    await open(); return page.feed.textContent;
+  };
+  try {
+    assert.match(await greeted('stopped', '2026-12-25T09:00:00.000Z'), /「Budget」停下来了，还没做完/);
+    assert.match(await greeted('stopped', '2026-12-25T07:00:00.000Z'), /没有新事/, 'that was before the last visit');
+    assert.match(await greeted('stopped', '2026-12-25T09:00:00.000Z', [], [{ sessionId: 'sess_T', title: 'Weekly', state: 'done', updatedAt: '2026-12-25T10:00:00.000Z' }]), /「Budget」停下来了/, 'also when another one was done after it');
+    assert.deepEqual(page.buttons().slice(0, 1), ['打开「Budget」']);
+    await greeted('stopped', '2026-12-25T09:00:00.000Z', [], [{ sessionId: 'sess_T', title: 'Weekly', state: 'needs_you', updatedAt: '2026-12-25T10:00:00.000Z' }]);
+    assert.deepEqual(page.buttons().slice(0, 1), ['打开「Weekly」'], 'one that waits for him comes first');
+    assert.match(await greeted('done', '2026-12-25T09:00:00.000Z'), /没有新事/);
+    assert.doesNotMatch(await greeted('stopped', '2026-12-25T09:00:00.000Z', [{ kind: 'x', text: '1 条出了错' }]), /停下来了/, 'the list says it already');
+  } finally { page.visit = null; }
+});
+
+test('the time in the head of a thread moves on', async () => {
+  const real = Date.now, at = real(), api = page.api;
+  page.api = (url, options) => (url.startsWith('/api/sessions/sess_T') ? Promise.resolve({ ok: true, session: { id: 'sess_T', title: 'Weekly', turnSeq: 1, updatedAt: new Date(at).toISOString(), messages: [] } }) : api(url, options));
+  await open();
+  try {
+    document.documentElement.lang = 'zh-CN';
+    page.history.push(stored(new Date(at).toISOString(), { trigger: { kind: 'inbox', sessionId: 'sess_T', title: 'Weekly', turnSeq: 1 } }));
+    leave(); await back(); await tick(20);
+    const meta = page.feed.querySelector('.steward-thread-meta');
+    assert.ok(meta, page.feed.textContent); assert.equal(meta.textContent, '刚刚');
+    Date.now = () => at + 5 * 60000; page.conversation.renewAges(); assert.match(meta.textContent, /5\s*分钟前/);
+    Date.now = () => at + 3 * 3600000; page.conversation.renewAges(); assert.match(meta.textContent, /3\s*小时前/);
+    const { stewardRegisterThreadMission: listed } = await load('steward-conversation.js');
+    listed('sess_T', { state: 'running', updatedAt: new Date(at + 3 * 3600000).toISOString() }); assert.equal(meta.hidden, true, 'at work: no time, as in the list');
+    listed('sess_T', { state: 'done', updatedAt: new Date(at + 3 * 3600000).toISOString() }); assert.equal(meta.textContent, '刚刚', 'the time of the list');
+  } finally { Date.now = real; document.documentElement.lang = ''; }
 });

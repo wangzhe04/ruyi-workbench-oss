@@ -79,6 +79,14 @@ function semanticRuntimeStatusNow(config) {
   catch { return { state: 'unavailable' }; }
 }
 
+// Why a compaction did not work is said by the model or its provider, in words that differ every time: one code for it, those words stay as the detail.
+// A fixed sentence has a code already (00-boot), and so has a refusal that is only a code.
+function compactAnswer(result) {
+  const why = result && result.ok === false && typeof result.error === 'string' ? result.error : '';
+  if (!why || LEGACY_API_ERROR_CODES.has(why) || /^[a-z_]+(?:\.[a-z0-9_]+)+$/.test(why)) return result;
+  return { ...result, error: { code: 'compact.failed', params: {}, message: why } };
+}
+
 // 118a-fix: 应用内手册阅读器的服务端事实源。
 // 反模式治理:118a 的完成页只给了一行相对路径 + 「复制路径」,等于把用户推到文件管理器里自己找手册。
 // 产品口径是「每件事都能在如意里做完」,所以手册改为应用内直接读:本端点只吐 markdown 原文,
@@ -201,6 +209,7 @@ async function consumeStartError() {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const kind = String(raw.kind || '');
   if (!START_ERROR_KINDS.includes(kind)) return null;
+  logEvent({ kind: 'last_start_failed', startError: kind, failedAt: String(raw.at || ''), message: String(raw.message || '').slice(0, 800) });   // 提示条让人把日志最后几行发给支持人员:得真在日志里
   return {
     at: String(raw.at || ''),
     kind,
@@ -668,9 +677,9 @@ async function handleApi(req, res, pathname) {
     const draft = normalizeAgentWorkflow(body && body.workflow, { source: scope });
     if (!draft && Array.isArray(body?.workflow?.nodes)) {
       const submitted = body.workflow.nodes;
-      if (submitted.length > AGENT_LIMITS.nodes) return send(res, apiFailure('api.request_failed', {}, '工作流最多支持 ' + AGENT_LIMITS.nodes + ' 个节点，请拆分后再保存。', 400));
+      if (submitted.length > AGENT_LIMITS.nodes) return send(res, apiFailure('agent_workflow.too_many_nodes', { max: AGENT_LIMITS.nodes }, '工作流最多支持 ' + AGENT_LIMITS.nodes + ' 个节点，请拆分后再保存。', 400));
       const index = submitted.findIndex(n => [n?.task, n?.context].some(value => String(value || '').trim().length > AGENT_INSTRUCTION_MAX));
-      if (index >= 0) return send(res, apiFailure('api.request_failed', {}, '第 ' + (index + 1) + ' 个节点的任务或背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', 400));
+      if (index >= 0) return send(res, apiFailure('agent_workflow.text_too_long', { node: index + 1, max: AGENT_INSTRUCTION_MAX }, '第 ' + (index + 1) + ' 个节点的任务或背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', 400));
     }
     const problem = draft ? agentWorkflowSaveProblem(draft, new Set((await getAgentRoleLibrary(cwd, config)).map(r => r.id))) : null;
     if (problem) return send(res, apiFailure(problem.code, problem.params, `无效工作流：${problem.message}`, 400));
@@ -813,8 +822,8 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const registry = await loadSkillRegistry('', config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     const entry = registry.find(e => e && e.id === id && e.kind === 'skill');
-    if (!entry) return send(res, json({ ok: false, error: '未找到该技能: ' + id }, 404));
-    if (entry.source !== 'user') return send(res, json({ ok: false, error: `仅可删除用户技能(当前来源: ${entry.source || '未知'})。内置/项目/Claude Code 技能请到对应位置管理。` }, 403));
+    if (!entry) return send(res, apiFailure('skill.not_found', { id }, '未找到该技能: ' + id, 404));
+    if (entry.source !== 'user') return send(res, apiFailure('skill.not_yours', { id, source: entry.source || '' }, `仅可删除用户技能(当前来源: ${entry.source || '未知'})。内置/项目/Claude Code 技能请到对应位置管理。`, 403));
     const expected = path.resolve(paths.skills, id);
     const actual = path.resolve(entry.dir || '');
     if (actual !== expected) return send(res, json({ ok: false, error: '路径校验失败:技能目录不在用户技能目录下' }, 400));
@@ -1078,7 +1087,7 @@ async function handleApi(req, res, pathname) {
     if (!sessionId) return send(res, apiSessionIdInvalid());
     if (activeChildren.has(sessionId)) return send(res, json({ ok: false, error: '回合进行中，请先停止或等待完成' }, 409));
     // mode:'summary' = 跳过「L1 够了就停」直接做摘要(缺省 'auto':先 L1,不够再摘要,见 runProviderCompact)。
-    return send(res, json(await runProviderCompactTracked(sessionId, { mode: body.mode })));
+    return send(res, json(compactAnswer(await runProviderCompactTracked(sessionId, { mode: body.mode }))));
   }
   if (req.method === 'POST' && pathname === '/api/agent/compact') {
     const body = await readJsonBody(req);
@@ -1097,7 +1106,7 @@ async function handleApi(req, res, pathname) {
       : (nativeCompact
         ? await nativeCompact.run(sessionId, config, 'manual')
         : { ok: false, error: 'Claude 默认压缩请使用原生 /compact；或先选择通用压缩模型' });
-    return send(res, json(result, result.ok ? 200 : 400));
+    return send(res, json(compactAnswer(result), result.ok ? 200 : 400));
   }
   if (req.method === 'GET' && pathname === '/api/kimi/status') {
     const config = await readConfig();
@@ -1309,7 +1318,7 @@ async function handleApi(req, res, pathname) {
     }
     if (!opened.length) {
       const reason = failed[0] && failed[0].reason || '没有可打开的代码改动';
-      return send(res, apiFailure('editor.open_failed', { failed: failed.length }, reason, 409));
+      return send(res, apiFailure(LEGACY_API_ERROR_CODES.get(reason) || 'editor.open_failed', { failed: failed.length }, reason, 409));
     }
     logEvent({ kind: 'checkpoint_external_open', sessionId, turnSeq, action, opened: opened.length,
       failed: failed.length, editor: opened[0].editor, mode: opened[0].mode });
@@ -1498,16 +1507,15 @@ async function handleApi(req, res, pathname) {
       if (q.get('playback') === '1') {
         const types = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
           '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
-        const mime = types[path.extname(real).toLowerCase()];
-        if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
+        const mime = types[path.extname(real).toLowerCase()]; if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
         const handle = await fsp.open(real, 'r');
         try {
-          const st = await handle.stat();
+          const st = await handle.stat(), version = Math.round(st.mtimeMs) + '-' + st.size;   // 播放器记着它放的是哪一版;version=1 只问现在是哪一版
+          if (q.get('version') === '1' && st.isFile()) return send(res, json({ ok: true, version }));
           if (!st.isFile() || !st.size || st.size > 128 * 1024 * 1024) {
             return send(res, apiFailure('file.playback_size', {}, 'Expected 1 byte to 128 MiB', 413));
           }
-          const headers = { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
-          res.writeHead(200, { ...headers, 'content-length': String(st.size) });
+          res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-version': version, 'content-length': String(st.size) });
           await require('node:stream/promises').pipeline(handle.createReadStream({ end: st.size - 1, autoClose: false }), res);
           return;
         } catch (error) {

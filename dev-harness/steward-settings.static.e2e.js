@@ -289,12 +289,13 @@ ok(!/String\([^)]*\berror\b/.test(afterHelper), 'D7 errorText 之外零 String(<
 // Error 会退化成「[object Object]」那一类）——它旁边的注释自己也承认「与 steward-conversation
 // 同一条纪律」，那就该是【同一份】而不是【抄一份】。现在直接 import steward-conversation.js 的
 // stewardErrorText，本文件零第二份错误解包实现。
-ok(/import \{ stewardErrorText \} from '\.\/steward-conversation\.js';/.test(settings),
+// 3.3：换成 stewardReason（先按码、两种语言都有；它自己就是 stewardErrorText 加那两张表）。
+ok(/import \{ stewardReason \} from '\.\/steward-conversation\.js';/.test(settings),
   'D7b settings.js 的错误信封解包从 steward-conversation.js import，不是自己再写一份');
 ok(!/function errorText\(error\) \{/.test(settingsCode),
   'D7c 旧的本地 errorText（漏了 error instanceof Error 分支的弱化版）已经不在了');
-ok((settingsCode.match(/stewardErrorText\(/g) || []).length >= 2,
-  'D7d call() 里两处（response.error 分支与 catch 分支）都改用了 stewardErrorText');
+ok((settingsCode.match(/stewardReason\(/g) || []).length >= 2,
+  'D7d call() 里两处（response.error 分支与 catch 分支）都改用了 stewardReason');
 
 // ─── E 两个常驻控件（121-K4 起住在外框顶栏）+ 头像菜单三项 ──────────────────────
 // 121-K4（34 号文 §2.2）：盾牌（新任务默认权限）与一键停机从管家壳头部搬到【两视角共用的顶栏】
@@ -336,7 +337,7 @@ ok(pocketItems.every(item => typeof pocketMod.RAIL_POCKET_ITEMS === 'object' && 
   'E5c 口袋四项的短词四份 locale 齐');
 ok(/openStewardPanel\(section\)/.test(conversation) && /openStewardPanel = null,/.test(conversation),
   'E6 对话模块只负责调用注入的 openStewardPanel（不认识设置页的任何 id）');
-ok(/openStewardPanel: section => settings\.openPanel\(section\),/.test(stewardShell),
+ok(/openStewardPanel: \(section, providerId\) => settings\.openPanel\(section, providerId\),/.test(stewardShell),
   'E7 注入在 steward-shell.js 内完成（组合根不参与）');
 
 // ─── F 组合根口径 ───────────────────────────────────────────────────────────────
@@ -591,7 +592,7 @@ ok((settingsCode.match(/\/run-now`/g) || []).length === 1
 // L3 安静卡「稍后」推迟多久：设置里有入口，钳位仍然只由服务端做（客户端不抄第二份）。
 ok(/id="cfgStewardQuietSnoozeMinutes" type="number" min="1" max="1440" step="1"/.test(html)
   && /data-i18n="settings\.steward\.quietSnoozeMinutes"/.test(html),
-  'L3 定时任务组里有「稍后推迟多久」的入口（min/max 只是浏览器输入提示）');
+  'L3 「提醒」那一组里有「稍后推迟多久」的入口（min/max 只是浏览器输入提示）');
 ok(/snoozeMinutes\.value = Number\.isFinite\(Number\(c\.quietCardSnoozeMinutes\)\)/.test(settingsCode)
   && /onChange\('cfgStewardQuietSnoozeMinutes', async event => \{\s*if \(!await saveConfig\(\{ quietCardSnoozeMinutes: num\(event\.target, 30\) \}\)\) return;/.test(settingsCode)
   && /const clamped = Number\(config\(\)\.quietCardSnoozeMinutes\);/.test(settingsCode),

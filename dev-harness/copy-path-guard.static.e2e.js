@@ -268,7 +268,7 @@ ok(menuSrc.includes("openHelpDoc({ docId: 'user-guide', anchor: t(helpAnchorKeyF
 
 const tplStart = providerSrc.indexOf('function showMcpTemplateModal(');
 const tplBlock = tplStart >= 0 ? providerSrc.slice(tplStart, providerSrc.indexOf('\n}\n', tplStart)) : '';
-ok(!!tplBlock && tplBlock.includes("t('mcp.apply.apply')") && tplBlock.includes("api('/api/mcp/import-config/apply'"),
+ok(!!tplBlock && tplBlock.includes("t('mcp.apply.apply')") && tplBlock.includes('importMcpServer(server)') && /const importMcpServer = [^\n]*api\('\/api\/mcp\/import-config\/apply'/.test(providerSrc),
   '④ MCP 模板卡的主动作是「一键应用到配置」,走 import-config/apply 写入路径');
 ok(tplBlock.includes("t('mcp.apply.willAdd'") && tplBlock.includes("t('mcp.apply.willOverwrite'") && tplBlock.includes('syncSummary()'),
   '④ 写入前原位展示变更摘要(新增 / 覆盖了哪个连接器),跟着 id 实时更新');
@@ -283,7 +283,7 @@ ok(!/setTimeout\(\(\) => \{ copyBtn\.textContent = '复制'; \}/.test(providerSr
 ok(providerSrc.includes('function mcpErrText(error)') && providerSrc.includes("error.code === 'api.request_failed' && error.message")
   && !/showMcpTemplateModal\(r\.error \|\| /.test(providerSrc),
   '④ MCP 导入错误走 mcpErrText 取人话(不再 [object Object],也不被兜底 code 翻成泛泛的「请求失败」)');
-ok(tplBlock.includes('const skipReason = r && Array.isArray(r.skipped)') && tplBlock.includes('skipReason ||'),
+ok(/const skipped = r && Array\.isArray\(r\.skipped\) && r\.skipped\[0\], skipReason = skipped && apiErrText\(\{ code: skipped\.code, message: skipped\.reason \}\)/.test(tplBlock) && tplBlock.includes('skipReason ||'),
   '④ 应用失败优先显示 skipped[0].reason(那句才说明为什么没写进去)');
 ok(menuSrc.includes("classList.add('help-logs-modal')") && onboardingCss.includes('.modal.help-logs-modal'),
   '④ 日志面板是实底面板(浮层玻璃档会把背后的文字透上来,密排等宽日志读不下去)');

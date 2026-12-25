@@ -6,7 +6,7 @@ import { isProviderApiStyle, providerDisplayLabel } from './provider-api-styles.
 // EC-D：命令面板、模型/能力弹层、模态、页签与工具栏布局领域。
 import { state } from './state.js';
 import { api } from './net.js';
-import { $, el, fmtTokens, parseContextWindow, toast, chatProviders } from './util.js';
+import { $, el, fmtTokens, parseContextWindow, toast, chatProviders, dropHiddenSearch, hiddenRailSearch } from './util.js';
 import { icon } from './icons.js';
 import { privacyComposerMenuItem } from './privacy-settings.js';
 import { followSemanticRuntimeStatus, paintSemanticStatus, showComponentEntryGap } from './settings-catalog.js';   // 150 U10：设置页语义模型状态的按访问跟随
@@ -17,6 +17,7 @@ import { popover, popoverAnchor } from './popover.js';
 // 118d: 常驻帮助菜单。菜单本体是壳无关工厂,住在这里只因为 popover 原语在本域;手册阅读器与新手向导
 // 都走各自模块的「共用实例登记处」(help-viewer / onboarding-wizard),所以组合根不必再多注入两条依赖。
 import { copyPrivacyExport } from './privacy-export.js';
+import { checkOpenReferences } from './reference-player.js';
 import { createHelpMenuDomain } from './help-menu.js';
 import { openSharedHelpDoc } from './help-viewer.js';
 import { openSharedOnboarding } from './onboarding-wizard.js';
@@ -178,9 +179,7 @@ function paletteActions() {
   return acts;
 }
 function openPalette() {
-  // 窄窗口（≤980）里左栏的搜索框不在屏上：上回「在所有线程里找」留下的词看不见也清不掉，左栏就一直少着线程。再开面板时放掉它。
-  const box = $('sessionSearch');
-  if (box?.value && !box.getClientRects().length) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); }
+  dropHiddenSearch();
   openModal('paletteModal');
   const input = $('paletteInput'); input.value = ''; state.paletteIndex = 0;
   renderPalette(); input.focus();
@@ -194,6 +193,7 @@ function renderPalette() {
   all.push({ group: 'search', label: t('palette.searchAll', { query }), hint: '', run: () => {
     const box = $('sessionSearch'); if (!box) return;
     box.value = query; box.dispatchEvent(new Event('input', { bubbles: true })); box.focus();
+    if (hiddenRailSearch()) toast(t('palette.searchShown', { query }), '', { label: t('palette.searchShowAll'), onClick: dropHiddenSearch });   // 框不在屏上：说一声，给个退路
   } });
   const acts = rankPalette(all, query);
   state._paletteActs = acts;
@@ -720,7 +720,7 @@ function openCapPopover(anchorOverride) {
     wrap.setAttribute('aria-label', t('capability.networkAndEngine'));
     const caps = _caps || {};
     const netLabel = (caps.network && caps.network.online === true) ? t('capability.network.online')
-      : (caps.network && caps.network.online === false) ? t('capability.network.offline') : t('capability.network.unknown');
+      : (caps.network && caps.network.online === false) ? t('capability.network.offline') : t(caps.network?.unasked ? 'capability.network.unasked' : 'capability.network.unknown');
     const netCls = (caps.network && caps.network.online === true) ? 'ok'
       : (caps.network && caps.network.online === false) ? 'bad' : 'muted';
     const item = (k, v, cls) => {
@@ -1064,13 +1064,13 @@ const TOOLOUT_TABS = new Set([]);
 // v2.7.2: 每轮对话结束自动刷新工具面板——只刷新「打开过」的页签,未打开过的保持懒加载;memory 为跨会话
 // 内容不随单轮结果刷新;files 为默认激活页签恒在集合。主动点击页签由 noteToolTabOpened 纳入集合。
 const toolTabsOpened = new Set(['files']);
-function refreshToolPane() {
+function refreshToolPane(quiet = false) {   // quiet：一轮结束时顺手重读，用户正看着的预览、展开和位置都留着
   const active = document.querySelector('.tool-pane .tool-tabs button.active')?.dataset.tab;
-  if (active) toolTabsOpened.add(active);
+  if (active) toolTabsOpened.add(active); if (quiet) checkOpenReferences();   // 对话里、预览里开着的影片和声音
   for (const tab of toolTabsOpened) {
-    if (tab === 'files') loadFileTree();
-    else if (tab === 'artifacts') renderArtifactsGallery();
-    else if (tab === 'changes') loadChanges();
+    if (tab === 'files') loadFileTree(quiet);
+    else if (tab === 'artifacts') renderArtifactsGallery(quiet);
+    else if (tab === 'changes') loadChanges(quiet);
     else if (tab === 'audit') openAuditTab(true);
     else if (tab === 'usage') loadUsage(true);
     else if (tab === 'agent-runs') loadAgentRuns(true);

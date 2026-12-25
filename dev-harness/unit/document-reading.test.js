@@ -25,7 +25,7 @@ function reader(files, more = {}) {
   const at = file => { const f = files[file]; return f === undefined ? null : typeof f === 'object' ? f : { size: f }; };
   const pages = new Map();
   const reading = app.DocumentReading.create({
-    quiet: () => state.quiet, sealed: () => state.sealed, full: () => state.full, allowed: async () => state.folder, processors: () => { ticks += 1; idle += state.calm ? 1 : 0; return { idle, all: ticks }; }, waits: { watch: 2, turn: 2, look: 1, busy: 2, held: 60 }, log: row => log.push(row),
+    quiet: () => state.quiet, sealed: () => state.sealed, full: () => state.full, allowed: async () => state.folder, processors: () => { ticks += 1; idle += state.calm ? 1 : 0; return { idle, all: ticks }; }, waits: { watch: 2, turn: 2, look: 1, busy: 2, held: 800 }, log: row => log.push(row),
     lastSearch: app.DocumentReading.host.lastSearch, list: async () => Object.keys(files),
     stat: async file => { const f = at(file); if (!f) throw Error('gone'); return { isFile: () => true, size: BigInt(f.size), blocks: BigInt(f.blocks ?? 8), mtimeNs: 1n }; },
     async read(list, seconds, signal) {
@@ -92,7 +92,7 @@ test('files that went away cost nothing, one that was held for a moment and a lo
   let free = false;
   const h = reader({ b: 2 }, { read: async list => { h.calls.push(list); return new Map(list.map(file => [file, free ? { shared: 1 } : { code: 'document_invalid', partial: true }])); } });
   // It is asked for once and then left alone for some minutes: a longer time would not help.
-  h.want(); await h.reading.settled(); h.want(); await h.reading.settled(); assert.equal(h.calls.length, 1); assert.equal(h.log.length, 0); free = true; await soon(70); h.want(); await h.reading.settled(); assert.equal(h.log.at(-1).files, 1);
+  h.want(); await h.reading.settled(); h.want(); await h.reading.settled(); assert.equal(h.calls.length, 1); assert.equal(h.log.length, 0); free = true; await soon(850); h.want(); await h.reading.settled(); assert.equal(h.log.at(-1).files, 1);
   // A turn begins each time before the next pages of a long PDF are there.
   const long = reader({ pdf: { size: 9, pages: 100, ms: 15 } }); long.want();
   for (let i = 0; i < 6; i += 1) { const n = long.calls.length; assert.ok(await until(() => long.calls.length > n)); long.state.quiet = false; await soon(30); long.state.quiet = true; }

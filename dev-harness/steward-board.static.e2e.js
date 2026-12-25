@@ -314,7 +314,8 @@ ok(/saveConfigPartial\(\{ stewardMaxParallelThreads: value \}\)/.test(board)
 // 121-K6b **再重钉 D9a**（34 号文 §5「色号按任务」）：多第五个名字 stewardRegisterThreadMission ——
 // 色号的键换成 missionId 之后，「这条线程属于哪个任务」必须有人登记，而登记者只能是本模块
 // （全仓唯一那个 /api/missions 取数者）。仍然是「不自己再写一份」：号还是那张表发的。
-ok(/import \{ stewardErrorCode, stewardErrorText, stewardQueuedWaitLabel, stewardThreadHueFor,\s*\n\s*stewardRegisterThreadMission \} from '\.\/steward-conversation\.js';/.test(board),
+// 3.3：原因那半句改由 stewardReason 说（先按码、两种语言都有），它与停机回执同一行 import。
+ok(/import \{ stewardReason, stewardStopReceiptText \} from '\.\/steward-conversation\.js';/.test(board) && /import \{ stewardErrorCode, stewardQueuedWaitLabel, stewardThreadHueFor,\s*\n\s*stewardRegisterThreadMission \} from '\.\/steward-conversation\.js';/.test(board),
   'D9a board.js 的错误信封解包、线程色号与任务归属登记都从 steward-conversation.js import，不是自己再写一份');
 ok(!/String\(\(error && error\.message\) \|\| error \|\| 'failed'\)/.test(boardCode),
   'D9b 旧的弱化版 failNote（裸 String(error) 拍扁结构化信封）已经不在了');
@@ -322,8 +323,8 @@ const failNoteBody = boardCode.slice(boardCode.indexOf('function failNote'), boa
 ok(/const code = stewardErrorCode\(error\);/.test(failNoteBody)
   && /if \(code === 'steward\.queued'\) \{/.test(failNoteBody)
   && /stewardQueuedWaitLabel\(error(?:, t)?\)/.test(failNoteBody)   // W2-F5：可带第二个参数 t（本地化等待原因）
-  && /stewardErrorText\(error\)/.test(failNoteBody),
-  'D9c failNote 先查 steward.queued 并取 wait.label（照 steward-drawer.js:287 的形状），其余情形一律经 stewardErrorText，不直落 String(error)');
+  && /stewardReason\(error, t\)/.test(failNoteBody),
+  'D9c failNote 先查 steward.queued 并取 wait.label（照 steward-drawer.js:287 的形状），其余情形一律经 stewardReason（先按码说），不直落 String(error)');
 for (const key of ['stewardShell.chat.errQueued', 'stewardShell.chat.errQueuedPlain']) {
   ok(typeof zh[key] === 'string' && typeof en[key] === 'string',
     `D9d 复用的 i18n 键 ${key} 中英本来就齐备（看板不需要新开一套）`);

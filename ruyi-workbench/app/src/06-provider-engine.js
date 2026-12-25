@@ -2,7 +2,7 @@
 // v0.8-S6 — Capability matrix (§7.2) + TOOL_REQUIRES + ERROR_CLASSES.
 // ============================================================================
 // TOOL_REQUIRES: which runtime capabilities a native tool needs before it may be offered to the model.
-// { toolName: { requires:[capKey…], reason } }. capKey ∈ 'network' (caps.network.online===true).
+// { toolName: { requires:[capKey…], reason } }. capKey ∈ 'network' (caps.network.online===true, or nobody asked: networkNotAsked).
 // buildOpenAiTools filters out any tool whose requirements are unmet AND buildProviderSystemPrompt lists it
 // under 「当前不可用」 with the reason, so a text model knows why it can't call it.
 const TOOL_REQUIRES = {
@@ -32,7 +32,7 @@ function toolRequirementsMet(toolName, caps, config) {
   if (!spec) return { met: true };
   const reqs = Array.isArray(spec.requires) ? spec.requires : [];
   for (const cap of reqs) {
-    if (cap === 'network') { if (caps && caps.network && caps.network.online === true) continue; return { met: false, reason: spec.reason || '当前不可用' }; }
+    if (cap === 'network') { if (caps && caps.network && (caps.network.online === true || caps.network.unasked === true)) continue; return { met: false, reason: spec.reason || '当前不可用' }; }
     // v0.9-S9: searchBackend is 'met' when config.searchBackend.type is a real backend (not 'none'). It is a
     // CONFIG fact, not a probe fact — pass config through so this check is deterministic offline too.
     // v1.1-W1a (T3): 'builtin' counts as configured (t !== 'none'); it needs no key, only the network cap
@@ -169,10 +169,18 @@ const NETWORK_ANCHORS = ['https://www.baidu.com', 'https://cn.bing.com'];
 // offline-simulation e2e is not rescued by a real baidu/cn.bing on the test box. Zero production effect.
 // TEST HOOK: env WCW_TEST_LOCAL_PROVIDER_ANCHOR=1 让本机/局域网 provider 照旧当锚点 —— 离线跑的 e2e 靠本机假 provider 充当
 // 「网络在线」(假 provider 就在 127.0.0.1)。默认关,生产零影响;验证新判据的件把它清掉。
+//   (3) 只用本机 / 局域网模型(每一个配了地址的服务商都是)、又关了联网搜索:一个地址都不访问。这样的用户没有让如意上网的事,
+//       不该每分钟去碰一次百度和必应。联网状态记「没有检查」(network.unasked),联网类工具照旧给模型 —— 用不用由权限档和用户决定。
+function networkNotAsked(config) {
+  if (!config || String(config.capabilityProbeUrl || '').trim() || !config.searchBackend || config.searchBackend.type !== 'none' || process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR === '1') return false;
+  const provider = activeOpenAiProvider(config);
+  return !!(provider && provider.baseUrl) && config.providers.every(one => !one || !one.baseUrl || providerBaseIsLocalOrLan(one.baseUrl));
+}
 function networkAnchors(config) {
   config = config || {};
   const cp = String(config.capabilityProbeUrl || '').trim();
   if (cp) return [cp]; // explicit override → sole target
+  if (networkNotAsked(config)) return [];
   const list = [];
   const provider = activeOpenAiProvider(config);
   if (provider && provider.baseUrl && !(providerBaseIsLocalOrLan(provider.baseUrl) && process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR !== '1')) list.push(providerBaseWithV1(provider.baseUrl));
@@ -267,6 +275,9 @@ async function probeDesktopMcp(config) {
 }
 
 // The full capability matrix (§7.2). 60s cache. `force` (or a probe-URL change) busts it. Never throws.
+// 「没有检查」只在设置还是那样时算数:打开了联网搜索、加了云端服务商,这份就当过期 —— 这一回合先用着它(联网类工具照给),后台重探,
+// 下一回合就是真值。只在回合入口这么判:只要技能清单的调用方(getCapabilities)拿着「没检查」一样能用,不为它反复重探。
+const unaskedIsOver = (value, config) => !!(value && value.network && value.network.unasked === true) && !networkNotAsked(config);
 async function getCapabilities(config, force) {
   config = config || await readConfig();
   const now = Date.now();
@@ -302,7 +313,7 @@ async function getCapabilities(config, force) {
   const [online, desktop, local] = await Promise.all([onlineP, desktopP, partial.local]);
 
   const value = {
-    network: { online, checkedAt: nowIso() },
+    network: { online, checkedAt: nowIso(), ...(networkNotAsked(config) ? { unasked: true } : {}) },
     provider: capabilityProviderFacts(provider),
     binaries: local.binaries,
     gitCli: local.gitCli,
@@ -365,7 +376,7 @@ async function capabilitiesForSessionTurn(sessionId, config) {
     rememberSessionCapabilities(key, { at: Math.min(Date.now(), _capCache.at), value: full, upgraded: true });
     return full;
   }
-  if (hit && (Date.now() - hit.at) < CAP_CACHE_MS) {
+  if (hit && (Date.now() - hit.at) < CAP_CACHE_MS && !unaskedIsOver(hit.value, config)) {
     // 全局缓存过期了照样顺手起后台重探,这条会话满 60 s 时拿到的就是新的。
     if (!_capCache || (Date.now() - _capCache.at) >= (_capCache.ttl || CAP_CACHE_MS)) void getCapabilities(config).catch(() => null);
     return capabilitiesWithConfigFacts(hit.value, config);
@@ -397,6 +408,7 @@ function capabilitiesWithConfigFacts(value, config) {
 }
 async function capabilitiesForTurn(config) {
   if (_capCache) {
+    if (unaskedIsOver(_capCache.value, config)) _capCache.at = 0;
     if ((Date.now() - _capCache.at) >= (_capCache.ttl || CAP_CACHE_MS)) void getCapabilities(config).catch(() => null);
     return capabilitiesWithConfigFacts(_capCache.value, config);
   }
@@ -420,7 +432,7 @@ async function capabilitiesForTurn(config) {
 function provisionalCapabilities(config, partial, local) {
   const provider = activeOpenAiProvider(config);
   return {
-    network: { online: partial && partial.network !== undefined ? partial.network : null, checkedAt: nowIso() },
+    network: { online: partial && partial.network !== undefined ? partial.network : null, checkedAt: nowIso(), ...(networkNotAsked(config) ? { unasked: true } : {}) },
     provider: capabilityProviderFacts(provider),
     binaries: local ? local.binaries : { git: false, rg: false, rgSource: null, rgShell: '' },
     // gitCli 没落定:有进程级记忆(60 s)就用它,没有按「不在」—— git 工具族这一回合不给(只少不多;fail-open 只留给旧缓存缺键)。
@@ -1309,6 +1321,7 @@ function evalPlaybookAvailability(pb, caps) {
   for (const r of req) {
     if (r === 'network') {
       // online===false 才算明确不可用;null(未知/无 provider 探测目标)不拦(fail-open,避免误灰)。
+      if (caps && caps.network && caps.network.unasked === true) continue;   // 用户选了不检查(networkNotAsked):与联网类工具同一口径,算有
       if (caps && caps.network && caps.network.online === false) { missingCaps.push('network'); if (!reason) reason = '需要联网(当前离线)'; }
       fact(caps && caps.network ? caps.network.online : undefined, 'unavailable');
     } else if (r === 'desktopMcp') {

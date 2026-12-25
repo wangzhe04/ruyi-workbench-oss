@@ -348,9 +348,9 @@ ok(count(chipsCode, /\bfetch\(/g) === 0, 'F3 chip 模块一律经注入的 api()
 const failNoteBody = drawerCode.slice(drawerCode.indexOf('function failNote'), drawerCode.indexOf('function failNote') + 800);
 ok(/const code = stewardErrorCode\(info\);/.test(failNoteBody)
   && /stewardQueuedWaitLabel\(info(?:, t)?\)/.test(failNoteBody)   // W2-F5：可带第二个参数 t（本地化等待原因）
-  && /stewardErrorText\(info\)/.test(failNoteBody)
+  && /stewardReason\(info, t\)/.test(functionBlock(drawerCode, 'failNote'))
   && !/String\(\(info && info\.message\)/.test(failNoteBody)
-  && ['stewardErrorCode', 'stewardErrorText', 'stewardQueuedWaitLabel'].every(name => drawerConversationNames.includes(name)),
+  && ['stewardErrorCode', 'stewardReason', 'stewardQueuedWaitLabel'].every(name => drawerConversationNames.includes(name)),
   'F4d 抽屉 failNote 与看板同判据：稳定码 / wait.label / 人话文本三处都只经 steward-conversation.js（零本地弱化解包）');
 const composerCode = stripComments(read('js/steward-thread-composer.js')), sayCode = stripComments(read('js/thread-say.js'));
 const sayers = fs.readdirSync(path.join(PUBLIC, 'js')).filter(name => name.endsWith('.js') && /['"`]\/api\/chat\/(?:say|stream)['"`]/.test(stripComments(read('js/' + name))));
@@ -554,7 +554,7 @@ ok(openForFocus.includes("pendingAskFocus = wantFocus || emptiesAskBox ? id : ''
   && /deliverAskFocus\(\);\s*\}$/.test(functionBlock(drawerCode, 'columnShown').trim())
   && openForFocus.includes("const emptiesAskBox = !keep && sessionId === id && doc().activeElement === byId('stewardDrawerAskInput');")
   && /renderAsk\(\);\s*deliverAskFocus\(\);/.test(paintForFocus)
-  && /if \(!sessionId \|\| pendingAskFocus !== sessionId \|\| drawerReadQuality\.session\.state !== 'ok' \|\| drawerReadQuality\.pending\.state !== 'ok'\) return;\s*const active = doc\(\)\.activeElement;[\s\S]{0,240}?const idle = \[byId\('stewardDrawerTitle'\), byId\('stewardShell'\), doc\(\)\.body\]\.includes\(active\);\s*if \(!idle \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(deliverForFocus)
+  && /if \(!sessionId \|\| pendingAskFocus !== sessionId \|\| drawerReadQuality\.session\.state !== 'ok' \|\| drawerReadQuality\.pending\.state !== 'ok'\) return;\s*const active = doc\(\)\.activeElement;[\s\S]{0,240}?const idle = \[byId\('stewardDrawerTitle'\), byId\('stewardShell'\), doc\(\)\.body\]\.includes\(active\) \|\| composer\.resting\(\);\s*if \(!idle \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(deliverForFocus)
   && /function userIsTyping\(\)/.test(drawer)
   && /return active\.isContentEditable === true;/.test(drawer)
   && /const wantFocus = opts && opts\.focus === true \? true : \(opts && opts\.focus === false \? false : !userIsTyping\(\) && !focusInOtherDialog\(\)\);/.test(drawer),
@@ -580,7 +580,7 @@ ok(/const target = \(input && !\(answer && answer\.hidden\)\) \? input : section
 // 原来借 elapsedLabel 出一个时长「3m 20s」当「多久以前」用，抽屉里因此有两种时间写法。
 // 现在与卡头那一句是同一处实现、同一句「3 分钟前」。反向：把 lastTouchLabel() 换回
 // elapsedLabel(touched, new Date()) → 本条红。
-ok(/t\('stewardShell\.drawer\.settledSince', \{ elapsed: ago \}\)/.test(drawer)
+ok(/t\([^?]*\? 'stewardShell\.drawer\.stoppedSince' : 'stewardShell\.drawer\.settledSince', \{ elapsed: ago \}\)/.test(drawer)
   && /const ago = lastTouchLabel\(\);/.test(drawer)
   && /const touched = String\(\(missionRow && missionRow\.updatedAt\) \|\| \(session && session\.updatedAt\) \|\| ''\);/.test(drawer)
   && count(drawerCode, /stewardAgoLabel\(/g) === 1
@@ -599,7 +599,7 @@ const board = read('js/steward-board.js');
 // 这【一个】入口，本模块没有第二条打开路径。文案由 kind 决定这件事一个字没变。
 ok(/if \(row\.asksYou && typeof row\.asksYou === 'object' && String\(row\.asksYou\.kind \|\| ''\)\) \{/.test(board)
   && /pill\.onclick = \(\) => openRow\(sessionId\);/.test(board)
-  && /if \(isStewardMode\(\)\) return openThread\(id\);/.test(board)
+  && /if \(isStewardMode\(\)\) \{ dropHiddenSearch\(\); return openThread\(id\); \}/.test(board)
   && /t\(STEWARD_BOARD_ASKS_YOU_KEYS\[kind\] \|\| STEWARD_BOARD_ASKS_YOU_KEYS\.soft\)/.test(board)
   && !/t\('stewardShell\.board\.asksYou'\)/.test(board),
   'J9 左栏行 pill 的文案【由 asksYou.kind 决定】（不是写死一句），点它仍然是打开那一条（管家＝抽屉开到它，工作台＝openSession；同一个 openRow 入口）');
@@ -794,7 +794,7 @@ ok(/import \{[^}]*\bstewardDeliverableText\b[^}]*\} from '\.\/steward-conversati
   && count(drawerCode, /stewardDeliverableText\(/g) === 1
   && !/segments/.test(drawerCode),
   `N1 ⑤ 的取段判据【只问不写】：从 steward-conversation.js import，全文件调用一次（实测 ${count(drawerCode, /stewardDeliverableText\(/g)}），且剥掉注释后一个 segments 都不出现 —— 抽屉里没有第二份分段遍历`);
-ok(/const said = lastSaySentences\(stewardLastDeliverable\(session && session\.messages\)\);/.test(drawerCode),
+ok(/const whole = stewardLastDeliverable\(session && session\.messages\), said = lastSaySentences\(whole\);/.test(drawerCode),
   'N1b 收工态的「它刚说」＝先按分段取交付段、再取那一段的【开头】≤3 句（不是整条 content 的开头）');
 // 取头不取尾是有意的：过滤之后第一句就是收口结论，末尾往往是注意事项/风险提示/下一步建议；
 // 对话区那一份交付卡走的也是「从头显示、超 8 行折叠」，两处同一个方向。活回合那一路仍取末尾。

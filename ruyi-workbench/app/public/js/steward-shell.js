@@ -300,7 +300,7 @@ export function createStewardShellDomain({
   function pollStewardTick() {
     const due = streamConnected ? STEWARD_POLL_MS_CONNECTED : (stewardPollFast() ? STEWARD_POLL_MS_MIN : pollIntervalMs());
     if (Date.now() - lastStateAt < due - POLL_DUE_SLACK_MS) return;
-    pollStewardState();
+    conversation.renewAges(); pollStewardState();   // 卡头上的「多久以前」跟着同一拍往前走
   }
 
   function pollStewardState() {
@@ -456,7 +456,7 @@ export function createStewardShellDomain({
     api, state, t, presence: presenceApi, isStewardMode,
     // 117e：头像菜单的「设置／记忆／行动流水」三项（117c 那里只有「细节」）。菜单只负责调用，
     // 页签切换、滚动与取数全在 steward-settings.js 里。
-    openStewardPanel: section => settings.openPanel(section),
+    openStewardPanel: (section, providerId) => settings.openPanel(section, providerId),
     // 117 走查（用户 2026-09-06）：主端点是命令行引擎时，对话区的「改用『某端点』」按钮经这里写
     // stewardProviderId（走设置域同一个 saveConfigPartial，对话区不碰 /api/config）。
     setStewardProvider: id => saveConfigPartial({ stewardProviderId: id }),
@@ -714,7 +714,7 @@ export function createStewardShellDomain({
     // 原样通过 —— 既有断言只加不改。
     settings,
     fillStewardSettings: () => settings.fillStewardSettings(),
-    openStewardPanel: section => settings.openPanel(section),
+    openStewardPanel: (section, providerId) => settings.openPanel(section, providerId),
     // 117g/117h：看板与 2.0 视窗子域（组合根一行不加；它们的依赖全在本文件内注入）。
     board,
     threadHead,

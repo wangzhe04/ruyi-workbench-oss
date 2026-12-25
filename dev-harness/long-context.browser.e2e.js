@@ -124,7 +124,7 @@ function seed({home, work}) {
     assert.match(await ev(reveal + '.textContent'), /资源管理器/);
     await ev(reveal + '.click()');
     await check("performance.getEntriesByType('resource').some(e=>e.name.endsWith('/api/file/reveal'))");
-    await check("document.body.innerText.includes('文件不存在')");
+    await check("document.body.innerText.includes('这个文件或文件夹已经不在了')");
     assert.equal(await ev('location.href'), originalUrl);
     await ev("document.querySelector('#messages details.thinking').open = true");
     await fx.cdp.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:6,y:12,deltaX:0,deltaY:850});

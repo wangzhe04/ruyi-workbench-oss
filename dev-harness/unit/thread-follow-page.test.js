@@ -101,6 +101,11 @@ test('the column hears the words of the last stretch and the tool', async () => 
   tail.look('A', true); await tick(); net.all[0].send(HEAD, text('old '), text('words'), LIVE); await tick(); say(); assert.deepEqual(told, [['old words', '']], 'what was said so far is told once');
   net.all[0].send({ type: 'tool_use', name: 'file_read' }, { ...text('of a helper'), subagentId: 'k' }); await tick(); say(); net.all[0].send({ type: 'tool_result' }, text('new'), text(' ones')); await tick(); say();
   assert.deepEqual(told.slice(1), [['old words', 'file_read'], ['new ones', '']]); tail.look('B', true); assert.equal(net.all[0].signal.aborted, true); assert.equal(tail.following('B'), true);
+  // Most tools take a few milliseconds, less than the page collects before it tells. They are named as well, for a moment.
+  const quick = { type: 'tool_use', name: 'quick' }, done = { type: 'tool_result' }, short = () => timers.splice(0, timers.length).filter(timer => timer.ms < 100 ? (timer.run(), false) : timer.ms < 1000).forEach(timer => timers.push(timer));
+  told.length = 0; net.all[1].send(HEAD, quick, done, LIVE); await tick(); short(); assert.deepEqual(told, [['', '']], 'one that was over before this page came is over');
+  net.all[1].send(quick, done); await tick(); short(); assert.deepEqual(told.at(-1), ['', 'quick']); say(); say(); assert.deepEqual(told.at(-1), ['', '']);
+  net.all[1].send(quick, done, { type: 'tool_use', name: 'long' }); await tick(); short(); say(); say(); assert.deepEqual(told.at(-1), ['', 'long'], 'the end of one takes no name away from the next');
 });
 
 test('four lines for all windows: a turn of one\'s own goes through in any case, a followed one only if a line is free', async () => {

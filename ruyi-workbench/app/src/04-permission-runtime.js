@@ -25,11 +25,13 @@ async function makeAttachmentRecord(input) {
   try { await fsp.writeFile(target, buffer); }
   catch (error) { await fsp.rm(targetDir, { recursive: true, force: true }).catch(() => {}); throw error; }   // 不留空的 uploads/<id>/
 
-  let textPreview = '';
+  let textPreview = '', textChars = 0;   // textChars:只带了开头时,全文有多少字
   // v1.9:svg 是文本(矢量图源码)进 textPreview;像素图(png/jpg/…)不进,打 kind:'image' 走图片预处理。
   const textLike = /\.(txt|md|json|js|ts|tsx|jsx|py|ps1|bat|cmd|csv|xml|svg|html|css|yaml|yml|ini|log)$/i.test(safeName);
   if (textLike && buffer.length <= 256 * 1024) {
-    textPreview = decodeTextFileBytes(buffer, true).slice(0, 12000);   // 走查 W1·F4:GBK / UTF-16(带 BOM)按内容判编码,不再一律当 UTF-8
+    const whole = decodeTextFileBytes(buffer, true);
+    textPreview = attachmentHead(whole, 12000);
+    if (whole.length > textPreview.length) textChars = whole.length;   // 走查 W1·F4:GBK / UTF-16(带 BOM)按内容判编码,不再一律当 UTF-8
   }
   // 127-114c②(26 号文 §3):音频附件打 kind:'audio'(扩展名白名单)——上传路由凭它触发尽力转写;
   // 非音频不落此字段(与 hiddenModels/caps「空不落字段」同模具,存量记录形状零漂移)。
@@ -45,6 +47,7 @@ async function makeAttachmentRecord(input) {
     size: buffer.length,
     createdAt: nowIso(),
     textPreview,
+    ...(textChars ? { textChars } : {}),
     ...(audioLike ? { kind: 'audio' } : {}),
     ...(imageLike ? { kind: 'image' } : {}),
   };
@@ -888,15 +891,16 @@ function normalizeQuestionAnswer(body, questions) {
     selectedInput.slice(0, 12).forEach(addSelected);
     const legacyValues = (Array.isArray(input.answer) ? input.answer : [input.answer])
       .filter(v => v != null && String(v).trim()).slice(0, 12).map(v => String(v).trim().slice(0, 2000));
-    let otherText = String(input.otherText || '').trim().slice(0, 4000);
+    let otherText = String(input.otherText || '').trim().slice(0, 4000); const structured = selected.length > 0 || Boolean(otherText);
     for (const value of legacyValues) {
-      if (selected.some(opt => opt.label === value)) continue;   // chosen by its number already; another option may have the same name
-      if (addSelected(value)) continue;
+      // 按编号选了、或自己写了字的,这一格(给旧版本看的名字)不再拿去认选项:认一遍会把选中的又当成他写的(「Blue, Blue」),
+      // 名字恰好等于另一项编号时还会多选一项。只留一条后路:写的字只放在这一格里的,照样算他写的。
+      if (selected.some(opt => value === String(opt.label || '').trim().slice(0, 2000)) || !structured && addSelected(optionByLabel.has(value) ? optionByLabel.get(value).id : value)) continue;
       if (!otherText && (!question || question.answerMode === 'text' || question.allowOther === true)) otherText = value;
     }
     const acceptedOther = !!otherText && (!question || question.answerMode === 'text' || question.allowOther === true);
     const answer = selected.map(opt => opt.label);
-    if (acceptedOther) answer.push(otherText);
+    if (acceptedOther && !answer.includes(otherText)) answer.push(otherText);
     return {
       questionId: String((question && question.id) || questionId || `question_${index + 1}`).slice(0, 80),
       question: String((question && question.question) || input.question || '').slice(0, 1000),
