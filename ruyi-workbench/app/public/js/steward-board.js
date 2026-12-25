@@ -205,6 +205,11 @@ function limitNeedsSteward(input, state, t) {
   input.setAttribute('data-i18n-attr', 'title:' + hint); input.title = t(hint);
   return input;
 }
+// What the list keeps of a thread it asked for or changed: never the messages, which can be tens of megabytes.
+function withoutThread(session) {
+  const { messages: _messages, providerHistory: _history, ...head } = session;
+  return head;
+}
 export function createStewardBoard({
   api = async () => null,
   state = null,
@@ -903,14 +908,14 @@ export function createStewardBoard({
         hydrate: async id => {
           railChipHydrating += 1;   // 128f-⑫ 续：补读在飞 = 菜单在开的路上，左栏先别重画
           try {
-            const response = await api(`/api/sessions/${encodeURIComponent(id)}`);
+            const response = await api(`/api/sessions/${encodeURIComponent(id)}?view=head`);   // name, permission, model: not the thread itself
             const session = (response && response.session) || null;
             if (session) sessionCache.set(id, session);
             return session;
           } catch { return null; }
           finally { railChipHydrating = Math.max(0, railChipHydrating - 1); }
         },
-        onChanged: session => { if (session && session.id) sessionCache.set(String(session.id), session); },
+        onChanged: session => { if (session && session.id) sessionCache.set(String(session.id), withoutThread(session)); },
         onMenuIdle: () => { flushDeferredRailRender(); },
       });
       chipsBySession.set(sessionId, control);

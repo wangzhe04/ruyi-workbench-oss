@@ -50,7 +50,7 @@ async function moved({ sessionId, cwd }, from) {   // a thread that waited for i
   state.currentSession.cwd = cwd; paintSessionMeta($('sessionMeta'), state.currentSession); renderWorkspacePicker(); }
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
 import { createAppFrame } from './js/app-frame.js'; // 121-K4
-import { createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js'; import { createEscStop } from './js/esc-stop.js';
+import { createBootData, createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js'; import { createEscStop } from './js/esc-stop.js';
 import { createEventStream } from './js/event-stream.js'; // 121-K2b
 import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; import { createLongConnections } from './js/long-connections.js'; import { createThreadFollow, createTailFollow } from './js/thread-follow.js'; // 135c:线程内后台任务条；每条线程自己的草稿
 import { confirmDanger } from './js/confirm-panel.js';
@@ -204,7 +204,7 @@ const {
   renderProviders,
   focusProviderKey,
   renderStatusLine, renderStartNotice,
-  saveConfigPartial,
+  saveConfigPartial, settingsRead,
   saveSettings, saveTemplates,
   updateEngineDependentUI,
   updateSearchBackendVisibility,
@@ -270,7 +270,7 @@ const {
   updateContextMeter,
   usageLine,
   wrapPreWithCopy,
-} = createChatRenderPrimitives({
+} = createChatRenderPrimitives({ settingsRead: () => settingsRead(),
   openHyperLinkProject, warmHyperLink, worksThread: id => stewardShellGuard?.worksThread(id),
   bindDisclosureSource, copyDisclosure: (node, options) => copyDisclosureSource(node, { ...options, renderMarkdownInto }),
   $,
@@ -582,7 +582,7 @@ const {
   toggleUiMode,
 } = createWorkspacePreferencesDomain({
   apiErrText,
-  saveConfigPartial: patch => saveConfigPartial(patch),
+  saveConfigPartial: patch => saveConfigPartial(patch), settingsRead: () => settingsRead(),
   iconTextBtn: (...args) => iconTextBtn(...args),
   syncMoreMenuLabels: () => syncMoreMenuLabels(),
   normalizeTabsForUiMode: mode => normalizeTabsForUiMode(mode),
@@ -1259,21 +1259,20 @@ async function boot() {
 }
 // v1.5 (§1.3): boot 的「连本地服务 + 拉数据」段拆出成独立函数,供故障卡「重试连接」在不重跑 bindEvents
 // (会重复绑 addEventListener)的前提下重试。任何一步抛错都冒泡给调用方(boot().catch / 重试处理)渲染故障卡。
-async function bootData() {
-  // 每一步贴上步骤名（诊断里的「出错的那一步」）；不改次序、不改哪几步 await —— 没 await 的两发照旧不 await。
-  await bootStep('refreshStatus · GET /api/status', () => refreshStatus()); if (state.config?.locale && state.config.locale !== 'auto') await setLocale(state.config.locale); // 先换语言再画别的：修前左栏、右栏先按浏览器语言画一遍，有几处之后不再换
-  await bootStep('refreshSessions · GET /api/sessions', () => refreshSessions());
-  loadAgentWorkflows();
-  refreshPlaybooks(); // v0.9-S2: load playbook cards for the empty state (best-effort, non-blocking)
-  let last = null; try { last = localStorage.getItem('wcw.lastSession'); } catch { /* ignore */ }
-  const target = state.sessions.find(s => s.id === last) || state.sessions[0];
+const bootData = createBootData({ bootStep, bootStepSync,
+  // 先换语言再画别的：修前左栏、右栏先按浏览器语言画一遍，有几处之后不再换
+  readSettings: async () => { await refreshStatus(); if (state.config?.locale && state.config.locale !== 'auto') await setLocale(state.config.locale); },
+  readThreads: () => refreshSessions(),
+  alongside: () => { loadAgentWorkflows(); refreshPlaybooks(); }, // v0.9-S2: load playbook cards for the empty state (best-effort, non-blocking)
+  threadToOpen: () => { let last = null; try { last = localStorage.getItem('wcw.lastSession'); } catch { /* ignore */ } return state.sessions.find(s => s.id === last) || state.sessions[0]; },
   // 128f：restore —— 这是缺省不是选择；用户在它发出之前已经点过一条，它就让路（见 session-experience.js openSession 头注）。
-  if (target) await bootStep('openSession · GET /api/sessions/:id', () => openSession(target.id, { restore: true }));
+  openThread: thread => openSession(thread.id, { restore: true }),
   // v1.0-S3 (A): no session to open (fresh install) → render the empty state now so the first-run 引导
   // variant appears deterministically (isFirstRun() reads the now-loaded sessions + config, not just the
   // best-effort playbook re-render).
-  else bootStepSync('renderCurrentSession', () => renderCurrentSession());
-}
+  drawEmpty: () => renderCurrentSession(),
+  drawAgain: () => { renderSessions(); if (!state.streaming) renderCurrentSession(); },
+});
 // v1.5 (§1.3): 首次连接本地服务失败 —— 不再只把英文错误塞进状态行 + toast,而是在对话区渲染显式故障卡
 // (大标题 +「无法连接本地服务」+ 三条可能原因 +「重试连接」+「查看日志/诊断」)。主画像第一次翻车最狠的点。
 boot().catch(err => { globalThis.ruyiEarly?.release(false); renderBootFailure(err); });

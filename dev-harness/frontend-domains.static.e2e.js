@@ -76,7 +76,7 @@ for (const name of [
   ok(artifactChanges.includes(`function ${name}(`) || artifactChanges.includes(`async function ${name}(`),
     `D3 artifact-changes 持有 ${name}()`);
 }
-ok(artifactChanges.includes("api(`/api/sessions/${sessionId}`)")
+ok(artifactChanges.includes("api(`/api/sessions/${sessionId}?view=transcript`)")
   && artifactChanges.includes("api('/api/checkpoints?sessionId='")
   && artifactChanges.includes("api(`/api/checkpoints/diff?sessionId=")
   && artifactChanges.includes("api('/api/checkpoints/rollback'"), 'D4 产物/变更四条 API 契约齐');

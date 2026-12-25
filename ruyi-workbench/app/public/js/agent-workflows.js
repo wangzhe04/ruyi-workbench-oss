@@ -919,7 +919,7 @@ async function deliverAgentRuns(sid, runs, quality = agentRunsQuality) {
     // detached nodes, which looks frozen until a later full-session reload dumps the completed answer.
     if (activeTurns.has(sid)) return;
     agentRunSummarySeen.add(`${sid}:${finishedWithSummary.id}`);
-    const fresh = await api(`/api/sessions/${encodeURIComponent(sid)}`).catch(() => null);
+    const fresh = await api(`/api/sessions/${encodeURIComponent(sid)}?view=transcript`).catch(() => null);
     if (fresh && fresh.session && state.currentSession?.id === sid) {
       state.currentSession = fresh.session;
       // 用户粘在底部时全量重渲染会 restoreScrollAnchor 回底部、无感知；若已上滑阅读（sticky=false），

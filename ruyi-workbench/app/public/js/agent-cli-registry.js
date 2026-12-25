@@ -81,6 +81,12 @@ export function normalizeAgentCliType(value) {
 export function agentCliMeta(value) {
   return AGENT_CLI_REGISTRY[normalizeAgentCliType(value)];
 }
+// Is the program there? 'searching' = the server is still looking after a start: that is neither found nor missing.
+export function agentCliState(config, status, value) {
+  const { pathKey, detectedKey } = agentCliMeta(value);
+  if (status?.agentCliSearching) return 'searching';
+  return config?.[pathKey] || status?.[detectedKey] ? 'ready' : 'missing';
+}
 // 认识就给那一行，不认识给 null（需要区分「没登记」的调用点用，例如头像徽标的 'Agent CLI' 兜底名）。
 export function knownAgentCliMeta(value) {
   return isAgentCliId(value) ? AGENT_CLI_REGISTRY[value] : null;

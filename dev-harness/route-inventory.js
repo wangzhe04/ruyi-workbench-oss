@@ -230,7 +230,7 @@ function scanRouterSource(text, fileName = 'fixture.js') {
     const line = lines[i];
     const trimmed = line.trim();
     if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
-    if (line.includes('return await handleApi(')) continue; // 顶层 /api/ 分派行,不是路由判定点
+    if (line.includes('return await serveApi(')) continue; // 顶层 /api/ 分派行,不是路由判定点
 
     // 域路由委派行(handleApi -> 域 handler),记录为域入口。
     const dm = line.match(/await\s+(handle[A-Za-z]+ApiRoutes?|handleSteerApiRoute)\s*\(/);

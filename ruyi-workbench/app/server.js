@@ -575,7 +575,7 @@ function json(data, status = 200, headers = {}) {
   return {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
-    body: JSON.stringify(normalizeApiErrorPayload(data), null, 2),
+    body: JSON.stringify(normalizeApiErrorPayload(data)),   // no indentation: a long thread is a third smaller, and nobody reads these bytes by eye
   };
 }
 
@@ -3155,13 +3155,16 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
   }
   const Hooks = {};
   const windowsFileTime = /^[1-9][0-9]{16,18}$/;
-  function windowsProcessStart(pid = process.pid) {
+  function windowsProcessStart(pid = process.pid, timeout = 5000) {
     if (process.platform !== 'win32' || !Number.isSafeInteger(pid) || pid <= 0) return Promise.resolve('');
     const executable = pathModule.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const command = `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToFileTimeUtc()`;
+    // No cmdlet: the first one makes PowerShell look through every module of the computer, which is most of its time.
+    // Where a company locks PowerShell down (constrained language), only the cmdlet may ask; its module is named for the same reason.
+    const command = `try { [Diagnostics.Process]::GetProcessById(${pid}).StartTime.ToFileTimeUtc() } catch { $PSModuleAutoLoadingPreference = 'None'; `
+      + `Import-Module Microsoft.PowerShell.Management; (Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToFileTimeUtc() }`;
     return new Promise(resolve => {
       require('node:child_process').execFile(executable, ['-NoProfile', '-NonInteractive', '-Command', command],
-        { encoding: 'utf8', timeout: 5000, windowsHide: true }, (error, stdout) => {
+        { encoding: 'utf8', timeout, windowsHide: true }, (error, stdout) => {
           const stamp = stdout.trim();
           resolve(!error && windowsFileTime.test(stamp) ? stamp : '');
         });
@@ -8260,6 +8263,21 @@ async function agentCliLauncherOk(command) {
     return hit.value;
   }
   return probeAgentCliLauncherRemembered(command);
+}
+// The same question for the page (/api/status), which must not wait for a program that takes its time: null = still looking.
+// One look at a time per launcher; a program that answers within AGENT_CLI_STATUS_WAIT_MS is reported at the first asking.
+const AGENT_CLI_STATUS_WAIT_MS = 1000;
+const _agentCliLauncherLooks = new Map();   // command -> promise of the look that runs now
+async function agentCliLauncherOkSoon(command) {
+  if (!command || _agentCliLauncherOk.has(command)) return agentCliLauncherOk(command);
+  let look = _agentCliLauncherLooks.get(command);
+  if (!look) {
+    look = probeAgentCliLauncherRemembered(command).catch(() => false).finally(() => _agentCliLauncherLooks.delete(command));
+    _agentCliLauncherLooks.set(command, look);
+  }
+  let timer;
+  try { return await Promise.race([look, new Promise(resolve => { timer = setTimeout(() => resolve(null), AGENT_CLI_STATUS_WAIT_MS); })]); }
+  finally { clearTimeout(timer); }
 }
 // 回合入口(05 runClaudeTurn / 05b ensureKimiServer)问「选中的 CLI 启动器能不能用」。修前直接 spawnSync「<cli> --version」
 // (最长 4 s):每个回合都把整个事件循环钉住一次,超时还被当成「未检测到 CLI」把用户的输入挡在门外。现在:
@@ -15506,7 +15524,7 @@ async function writeSessionIndex(entries, map = null) {
   await fsp.mkdir(paths.sessions, { recursive: true });
   const text = JSON.stringify(entries, null, 2);
   let plainAllowed = false;
-  try { plainAllowed = (await readConfig()).workDataEncryptionV1 !== true; } catch { /* unknown takes the strict store path */ }
+  try { plainAllowed = (await readConfig({ cliPaths: 'provisional' })).workDataEncryptionV1 !== true; } catch { /* unknown takes the strict store path */ }
   // OFF's existing memo contract avoids rereading an already-proven ordinary array on every 200ms
   // flush. Its complete file stamp must still match now; encrypted/decrypted records never get this
   // proof. Any replacement, mode change or unknown state goes through the store's full old guard.
@@ -89485,17 +89503,20 @@ async function scheduleAgentWakesAtBoot() {
   } catch { return 0; }
 }
 
-// HTTP 壳:只做「解析 body / 起流 / 构造 sink / 调核心 / 收尾 res.end」。回合语义全在 runSessionTurn 里。
-async function streamChat(req, res) {
-  const body = await readJsonBody(req);
-  // 带了 sessionId 却不是合法 id(`foo.bar`、数字、对象…)= 客户端以为在续一条会话:回 400,不再静默新建一条
-  // (前端只发服务端给过的 sess_* / steward)。没带(或空串)才是「开新会话」;合法但不存在的 id 仍按原语义
-  // 新建(会话文件损坏被隔离后的兜底,见 runSessionTurn)。
-  if (body.sessionId != null && body.sessionId !== '' && !(typeof body.sessionId === 'string' && safeSessionId(body.sessionId))) {
-    return send(res, apiSessionIdInvalid());
-  }
-  // D1:assistant_delta/thinking_delta 高频小事件合批(50ms 窗口),减前端重渲染 60-80%;边界事件立即 flush 保顺序
-  let deltaBuffer = []; let flushTimer = null;
+// The stream of a turn to the page, one for a thread and for the steward (13h). The first piece of a stretch of text, or of
+// thought, goes out at once: that is the moment a person waits for. What follows is collected for 50 ms (D1: 60 to 80 percent
+// fewer drawings). Every other event sends what is collected first, so the order stays.
+function createTurnEventWriter(res, threadId = () => '') {
+  const askedAt = Date.now();
+  let deltaBuffer = []; let flushTimer = null; let stretch = ''; let saidFirstWord = false;
+  const write = evt => {
+    // 流已收尾(res.end 之后)的迟到事件直接丢:write-after-end 的 ERR_STREAM_WRITE_AFTER_END 是【异步】
+    // 'error' 事件,try/catch 接不住,没有监听者就是 uncaughtException → 整个服务退出。
+    if (res.writableEnded || res.destroyed) return;
+    try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
+    // The one number a person feels: from the request to the first word of the answer (dev-harness/speed-moments.js reads it).
+    if (evt && evt.type === 'assistant_delta' && !saidFirstWord) { saidFirstWord = true; logEvent({ kind: 'turn_first_word', sessionId: threadId(), ms: Date.now() - askedAt }); }
+  };
   const flushDeltas = () => {
     if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
     if (!deltaBuffer.length) return;
@@ -89506,23 +89527,34 @@ async function streamChat(req, res) {
       else merged.push({ ...d });
     }
     deltaBuffer = [];
-    // 流已收尾(res.end 之后)的迟到事件直接丢:write-after-end 的 ERR_STREAM_WRITE_AFTER_END 是【异步】
-    // 'error' 事件,try/catch 接不住,没有监听者就是 uncaughtException → 整个服务退出。
-    if (res.writableEnded || res.destroyed) return;
-    for (const evt of merged) {
-      try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
-    }
+    for (const evt of merged) write(evt);
   };
   const writeEvent = evt => {
     if (evt && (evt.type === 'assistant_delta' || evt.type === 'thinking_delta')) {
-      deltaBuffer.push(evt);
-      if (!flushTimer) flushTimer = setTimeout(flushDeltas, 50);
+      if (stretch === evt.type) {
+        deltaBuffer.push(evt);
+        if (!flushTimer) flushTimer = setTimeout(flushDeltas, 50);
+        return;
+      }
+      flushDeltas(); stretch = evt.type; write(evt);
       return;
     }
-    flushDeltas();  // D1:边界事件先 flush 积压 delta,保顺序
-    if (res.writableEnded || res.destroyed) return;   // 迟到事件(见 flushDeltas)
-    try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
+    flushDeltas(); stretch = '';
+    write(evt);
   };
+  return { writeEvent, flushDeltas };
+}
+
+// HTTP 壳:只做「解析 body / 起流 / 构造 sink / 调核心 / 收尾 res.end」。回合语义全在 runSessionTurn 里。
+async function streamChat(req, res) {
+  const body = await readJsonBody(req);
+  // 带了 sessionId 却不是合法 id(`foo.bar`、数字、对象…)= 客户端以为在续一条会话:回 400,不再静默新建一条
+  // (前端只发服务端给过的 sess_* / steward)。没带(或空串)才是「开新会话」;合法但不存在的 id 仍按原语义
+  // 新建(会话文件损坏被隔离后的兜底,见 runSessionTurn)。
+  if (body.sessionId != null && body.sessionId !== '' && !(typeof body.sessionId === 'string' && safeSessionId(body.sessionId))) {
+    return send(res, apiSessionIdInvalid());
+  }
+  const { writeEvent, flushDeltas } = createTurnEventWriter(res, () => displayScope || safeSessionId(body.sessionId) || '');
   // This is a user-facing HTTP copy only. The engine's events, stored messages and
   // provider history keep their opaque references. Bind new sessions from the host's
   // session frame, never from a model/subagent-supplied scope identifier.
@@ -103740,7 +103772,7 @@ const DESKTOP_CONTROL_DETAILS = Object.freeze({
   unreachable: 'unreachable: bridge configured but no tool was bridged',
 });
 
-async function computeHealth(config, { desktopPending = false } = {}) {
+async function computeHealth(config, { desktopPending = false, waitForCli = true } = {}) {
   // 39 号文:下面 desktopControlState → resolveExternalMcpServers → detectDesktopMcp 是【同步】的,
   // 冷缓存时一轮探针把整个进程钉住 ~2.4 s(实测就是这一处最先撞上:/api/status 的 health 字段排在
   // desktopMcp 与 mcpConfigPath 【前面】)。本函数是 async,先等那趟异步预热,缓存热时零开销。
@@ -103751,9 +103783,12 @@ async function computeHealth(config, { desktopPending = false } = {}) {
 
   const selectedCli = selectedAgentCli(config);
   // 128f-⑬:修前每一次 /api/status 都同步探一遍选中的 CLI(不记忆),换线程就钉一次事件循环;见 01 agentCliLauncherOk。
-  const selectedCliOk = Boolean(selectedCli.path && await agentCliLauncherOk(selectedCli.path));
+  // The page does not wait (waitForCli false): while the program is looked for, or has not answered yet, that is what it is told.
+  const cliAnswer = waitForCli ? await agentCliLauncherOk(selectedCli.path) : bootCliPathProbesPending() ? null : await agentCliLauncherOkSoon(selectedCli.path);
+  const selectedCliOk = Boolean(selectedCli.path && cliAnswer), agentCliSearching = cliAnswer === null;
   // 150 S17(审查 建议 2):开机首批 CLI 路径探测还在飞时,配置里自动探测那一格暂为空 —— 这时报「还在检测」,不报「没找到」。
-  const selectedCliDetail = `${selectedCli.label}: ${selectedCli.path || (bootCliPathProbesPending() ? '(detecting…)' : '(not found — open Settings)')}`;
+  const selectedCliDetail = agentCliSearching ? `${selectedCli.label}: ${selectedCli.path ? selectedCli.path + ' ' : ''}(detecting…)`
+    : `${selectedCli.label}: ${selectedCli.path || (bootCliPathProbesPending() ? '(detecting…)' : '(not found — open Settings)')}`;
   push('agent-cli', selectedCliOk, selectedCliDetail);
   // Backward-compatible health id consumed by older overlays/diagnostics.
   push('claude-cli', selectedCliOk, selectedCliDetail);
@@ -103793,7 +103828,7 @@ async function computeHealth(config, { desktopPending = false } = {}) {
   const mani = await verifyManifest();
   if (mani.present) push('overlay-integrity', Boolean(mani.ok), mani.ok ? `v${mani.version || '?'} verified` : `mismatches: ${(mani.mismatches || []).map(m => m.path).join(', ') || mani.error}`);
 
-  return { health, manifest: mani };
+  return { health, manifest: mani, agentCliSearching };
 }
 
 // hunt2-mcp:Windows 记事本存的 SKILL.md 带 UTF-8 BOM,修前 `^---` 对不上,整段 frontmatter 被当正文(name/description
@@ -108269,6 +108304,13 @@ async function openTurn(res, open) {
   }
 }
 
+// What a person sees first does not need the paths of the command line programs: the list, a thread, the state of the program.
+// These readings do not wait for `claude --version` and `kimi --version` (0.8 to 4.7 s after a start); everything else does.
+const SEEN_FIRST = new Set(['/api/status', '/api/sessions', '/api/missions']);   // the column on the left is drawn from /api/missions
+function serveApi(req, res, pathname) {
+  const first = req.method === 'GET' && SEEN_FIRST.has(pathname.replace(/^(\/api\/sessions)\/[^/]+$/, '$1'));   // the list, and one thread of it
+  return first && bootCliPathProbesPending() ? runWithProvisionalCliPaths(() => handleApi(req, res, pathname)) : handleApi(req, res, pathname);
+}
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -108335,7 +108377,7 @@ async function handleApi(req, res, pathname) {
     // 健康项报 preparing、desktopMcp 报 probing、mcpConfigPath 只回路径;前端见 probing 自己有界跟进。
     // 修前这里三处 await 预热:Full 包首个 /api/status 实测 8.7–8.9 s,整个界面跟着等内嵌 Python 导入 FastMCP。
     const desktopPending = desktopMcpDetectionPending(config);
-    const { health, manifest } = await computeHealth(config, { desktopPending });
+    const { health, manifest, agentCliSearching } = await computeHealth(config, { desktopPending, waitForCli: false });
     return send(res, json({
       ok: true,
       app: APP_NAME,
@@ -108347,10 +108389,9 @@ async function handleApi(req, res, pathname) {
       exePath: exePath(),
       // v1.0-S9 exe 改名 Ruyi.exe;双名兼容探测——先探新名,再探旧名(兼容窗口:存量安装/旧 launcher,建议 v2.0 收口)。
       exePresent: fs.existsSync(path.join(externalRoot(), 'Ruyi.exe')) || fs.existsSync(path.join(externalRoot(), 'WinClaudeWorkbench.exe')),
-      isPkg: isPkg(),
+      isPkg: isPkg(), ...(agentCliSearching ? { agentCliSearching } : {}),   // neither found nor missing yet: the page says so and asks again
       config: maskProviders(config), // F2: never emit plaintext provider api keys in the response
       semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
-
       permissionModes: PERMISSION_MODES,
       ...conversationStatus,
       providerPresets: PROVIDER_PRESETS, // v0.5: built-in OpenAI-compatible provider templates (local Ollama/LM Studio + custom; no vendor presets)
@@ -109867,9 +109908,21 @@ async function warmWorkbenchServices(config){
   ]);
 }
 
+// When this process began, as Windows says it: only a PowerShell tells, and only a later start or the motion program asks for it.
+// So it is added to runtime.json once the server answers, and as nobody waits it may take a minute on a busy computer. Dying in
+// between is no loss: a record of this version without it is let through by its version (01g checkLegacyRuntime). A record that is
+// no longer ours is left alone.
+async function noteProcessStart(file, record) {
+  try {
+    const processStartFileTime = await ServerOwnership.windowsProcessStart(process.pid, 60000);
+    if (!processStartFileTime) return;
+    const now = safeJsonParse(await fsp.readFile(file, 'utf8'));
+    if (now?.pid === record.pid && now.token === record.token) await atomicWriteJson(file, { ...record, processStartFileTime }, { mode: 0o600 });
+  } catch { /* the record stays as it is */ }
+}
+
 async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   beginBootCliPathProbes();
-  const windowsProcessStart = ServerOwnership.windowsProcessStart();
   try {
     await ensureDirs();
   } catch (error) {
@@ -109901,7 +109954,8 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // Wave 80: start warming after crash/intervention reconciliation and overlap it with configuration sync
   // plus the default classic-shell hydration. It never delays listen; the empty-directory guard keeps later
   // external-import discovery authoritative.
-  void warmPretenderProjectionIndex().catch(() => {});
+  // Nor does it wait for the command line programs: the first reading of the column on the left joins this one.
+  void runWithProvisionalCliPaths(() => warmPretenderProjectionIndex()).catch(() => {});
   // 第29波(§29b): boot 自动恢复分级(opt-in,默认 false=零行为变化)。放在诚实标死【之后】、fire-and-forget:
   // 恢复失败/慢盘绝不阻塞 boot;真正的续跑在 runAgentWorkflow 内自走调度环。
   void waitForBootCliPathProbes().then(() => autoResumeInterruptedRuns()).catch(() => {}).then(() => SubWorkspaceHooks.sweep()).catch(() => {});
@@ -109973,7 +110027,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
         return send(res, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'x-workbench-version': VERSION, 'x-overlay-id': OVERLAY_ID },
           body: JSON.stringify({ ok: true, app: APP_NAME, version: VERSION, overlayId: OVERLAY_ID, launchMode: LAUNCH_MODE, uptimeSec: Math.round(process.uptime()) }) });
       }
-      if (u.pathname.startsWith('/api/')) return await handleApi(req, res, u.pathname);
+      if (u.pathname.startsWith('/api/')) return await serveApi(req, res, u.pathname);
       return send(res, await serveStatic(u.pathname, req));
     } catch (err) {
       // 128f-①(用户首启走查第二句「查看日志诊断似乎显示不出具体原因」):漏到这里的异常修前只回一个 500,日志里
@@ -109993,17 +110047,15 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   });
   // 118c: 实际监听端口可能不是请求的那个(原端口被别的程序占着时自动往后找)。下面的 runtime.json、
   // 控制台 URL 与 --open 全部用【实际】端口,前端顶部条另有 START_NOTICE.portFallback 说明改用了谁。
-  const processStartFileTime = await windowsProcessStart;
   const port = await listenWithFallback(server, requestedPort, host, config);
   finishBootCliPathProbes(); // No await before the runtime token handshake below.
   const url = `http://${host}:${port}/`;
   // Port+token handshake file for the permission-bridge MCP child; also useful for tooling.
   const runtimeToken = crypto.randomBytes(16).toString('hex');
   RUNTIME.port = port; RUNTIME.host = host; RUNTIME.token = runtimeToken;
-  await atomicWriteJson(path.join(dataRoot(), 'runtime.json'),
-    { port, host, pid: process.pid, token: runtimeToken, overlayId: OVERLAY_ID, version: VERSION, launchMode: LAUNCH_MODE, startedAt: nowIso(),
-      ...(processStartFileTime ? { processStartFileTime } : {}) },
-    { mode: 0o600 }).catch(() => {});   // 安全走查 S11:里面是接口令牌,只给属主读写(POSIX;Windows 靠用户目录 ACL)
+  const runtimeFile = path.join(dataRoot(), 'runtime.json');
+  const runtimeRecord = { port, host, pid: process.pid, token: runtimeToken, overlayId: OVERLAY_ID, version: VERSION, launchMode: LAUNCH_MODE, startedAt: nowIso() };
+  await atomicWriteJson(runtimeFile, runtimeRecord, { mode: 0o600 }).catch(() => {});   // 安全走查 S11:里面是接口令牌,只给属主读写(POSIX;Windows 靠用户目录 ACL)
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.capture)DesktopLifetimeHooks.capture({server,listener:{host,port}});
   if (typeof PrivacyCore.configHooks.consumerListen === 'function') await PrivacyCore.configHooks.consumerListen();
   console.log(`${APP_NAME} ${VERSION}  (launch: ${LAUNCH_MODE}, overlay ${OVERLAY_ID})`);
@@ -110012,6 +110064,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   console.log(`Server source: ${externalServerJs() || '(baked exe)'}`);
   // /health and the token handshake are live already. Boot consumers must now use
   // the real discovered CLI paths, including verified shim-to-exe upgrades.
+  void noteProcessStart(runtimeFile, runtimeRecord);
   config = await readConfig();
   // Fixed public warm input is encoded by the resident transport itself. No
   // user query/cache is involved, and HTTP/UI readiness does not await loading.
@@ -112450,7 +112503,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 给出的前缀戳(回合起点那条 session 事件上带着);服务端对【此刻要下发的】前 N 条重算一遍,相等才回尾巴,否则(历史被改写过、
       // N 超长、参数是垃圾)回与不带参数时逐字节相同的全量体。与 since 互斥(since 优先,管家会话的尾巴切片语义不动)。
       const deltaQuery = sinceRaw == null ? new URL(req.url, 'http://x').searchParams : null;
-      const transcriptView = deltaQuery?.get('view') === 'transcript';
+      // The page never reads the history kept for the model. view=live answers with the whole thread once no turn runs: without it too.
+      const askedView = new URL(req.url, 'http://x').searchParams.get('view'), transcriptView = askedView === 'transcript' || askedView === 'live';
       const deltaFromRaw = deltaQuery ? deltaQuery.get('fromIndex') : null;
       const deltaStampRaw = deltaQuery ? deltaQuery.get('prefixStamp') : null;
       const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null;
@@ -112458,7 +112512,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // (liveTail / liveTurn / relay / resumable.live)。修前每发都整份装载并下发全部历史(2000 条消息约 7.7 MB)。
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
-      if (sinceRaw == null && new URL(req.url, 'http://x').searchParams.get('view') === 'live') {
+      if (sinceRaw == null && askedView === 'live') {
         const liveParts = sessionEnvelopeLiveParts(id);
         const head = liveParts.live ? await readSessionHeadResilient(id) : null;
         if (head && typeof head === 'object') {
@@ -112474,6 +112528,16 @@ async function handleSessionApiRoutes(req, res, pathname) {
             ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq),
           }, { 'cache-control': 'no-store' });
         }
+      }
+      // ?view=head: what a line of the list needs before its menu opens (name, permission, model), without one message.
+      // Only a thread older than the field for its model is read whole to find it out; the answer is as small.
+      if (askedView === 'head') {
+        let session = await readSessionRouteHead(id);
+        if (session && !inferSessionEngineRoute(session)) session = await loadSession(id, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
+        if (!session) return send(res, apiSessionNotFound());
+        applySessionPermissionModeOverride(session);
+        const engineRoute = inferSessionEngineRoute(session);
+        return displayReply({ ok: true, view: 'head', session: { ...sessionMeta(session), ...(engineRoute ? { engineRoute } : {}) }, displayTitle: sessionDisplayTitle(session) }, { 'cache-control': 'no-store' });
       }
       // 审查轮:活态在盘上戳【之前】取。反过来(先戳后活态)时,两次取样之间「落盘 + 活态翻转」可能拼出一个等于客户端手上旧标签的
       // 组合(旧盘 + 新活态),回一次不该回的 304;先取活态,竞态最多多回一次 200。
@@ -112516,6 +112580,11 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const resumable = live
         ? { dangling: false, kind: null, turnSeq: Math.max(0, Number(session.turnSeq) || 0), historyLength: sessionProviderHistoryLength(session), live: true }
         : detectDanglingTurn(session);
+      let displaySession = session;
+      if (transcriptView) {
+        const { providerHistory, ...transcript } = session;
+        displaySession = transcript;
+      }
       // 116-4（27 号文 §11.7 第 3 项「唤醒链诚实」）：GET /api/sessions/steward?since=<ISO> 只回
       // 该时刻【之后】的消息。117b 的轮询发现 state.lastReply.at 变了（trigger:'inbox'）之后要把新
       // 回合追加进对话流，整份拉一遍管家会话在长会话上是几百 KB 的重复载荷。
@@ -112529,7 +112598,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           const at = Date.parse(String((m && m.createdAt) || ''));
           return Number.isFinite(at) && at > sinceMs;
         });
-        return displayReply({ ok: true, execution, executionObservation, session: { ...session, messages: tail }, resumable, since: String(sinceRaw), messageCount: all.length, ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}) }, envelopeHeaders);
+        return displayReply({ ok: true, execution, executionObservation, session: { ...displaySession, messages: tail }, resumable, since: String(sinceRaw), messageCount: all.length, ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}) }, envelopeHeaders);
       }
       // 增量取:前缀戳对得上才回尾巴。信封与全量同形(同一组键、同一份 resumable/displayTitle/活态),只有三处不同 ——
       // session.messages 只是 messages[N..];session 上不带 providerHistory(前端从不读它,全量里照旧有);信封上多
@@ -112549,11 +112618,6 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 116-5b(§11.8.5):这条线程该显示什么名字,由 02 的 sessionDisplayTitle 一处判定。
       // 放在【信封】上而不是往 session 里塞:session 就是会话头本身,路由不许改写它的形状
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
-      let displaySession = session;
-      if (transcriptView) {
-        const { providerHistory, ...transcript } = session;
-        displaySession = transcript;
-      }
       return displayReply({ ok: true, execution, executionObservation, session: displaySession,
         ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
         resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
@@ -127696,36 +127760,8 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     const attachments = stewardSanitizeAttachments(body && body.attachments);
     // 用户先按了「＋ 线程」(missionId = 按在哪个任务上)或「另起一件」(空)才说的这句。
     const startNew = body && body.startNew && typeof body.startNew === 'object' ? { missionId: safeSessionId(body.startNew.missionId) || '' } : null;
-    // SSE 壳:与 /api/chat/stream 同款 NDJSON + 50ms delta 合批(那边的壳是 streamChat,这里是它的
-    // 同形副本 —— 管家回合不经 /api/chat/stream,但前端拿到的事件流形状必须一样)。
-    let deltaBuffer = []; let flushTimer = null;
-    const flushDeltas = () => {
-      if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
-      if (!deltaBuffer.length) return;
-      const merged = [];
-      for (const d of deltaBuffer) {
-        const last = merged[merged.length - 1];
-        if (last && last.type === d.type) last.text = (last.text || '') + (d.text || '');
-        else merged.push({ ...d });
-      }
-      deltaBuffer = [];
-      // 流已收尾(res.end 之后)的迟到事件直接丢:write-after-end 的 ERR_STREAM_WRITE_AFTER_END 是【异步】
-      // 'error' 事件,try/catch 接不住,没有监听者就是 uncaughtException → 整个服务退出。
-      if (res.writableEnded || res.destroyed) return;
-      for (const evt of merged) {
-        try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
-      }
-    };
-    const writeEvent = evt => {
-      if (evt && (evt.type === 'assistant_delta' || evt.type === 'thinking_delta')) {
-        deltaBuffer.push(evt);
-        if (!flushTimer) flushTimer = setTimeout(flushDeltas, 50);
-        return;
-      }
-      flushDeltas();
-      if (res.writableEnded || res.destroyed) return;   // 迟到事件(见 flushDeltas)
-      try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
-    };
+    // The same writer as /api/chat/stream (10): the page gets the same stream from both talks.
+    const { writeEvent, flushDeltas } = createTurnEventWriter(res, () => STEWARD_SESSION_ID);
     const display = PrivacyGateway.createDisplayStream(STEWARD_SESSION_ID, writeEvent);
     let displayPending = Promise.resolve();
     const writeDisplayEvent = evt => {

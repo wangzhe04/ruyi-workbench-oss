@@ -32,7 +32,7 @@ const key = 'ruyi.steward.handoffs.v1';
         const original = window.fetch; let hold = true;
         window.__arrival = {}; window.__restoreArrivalFetch = () => { window.fetch = original; };
         window.fetch = async (...args) => {
-          const history = window.__arrival.consumed && String(args[0]) === '/api/sessions/steward';
+          const history = window.__arrival.consumed && String(args[0]) === '/api/sessions/steward?view=transcript';
           if (history) window.__arrival.historyRequested = true;
           const response = await original(...args);
           if (hold && String(args[0]) === '/api/steward/visit') {

@@ -3457,6 +3457,21 @@ async function agentCliLauncherOk(command) {
   }
   return probeAgentCliLauncherRemembered(command);
 }
+// The same question for the page (/api/status), which must not wait for a program that takes its time: null = still looking.
+// One look at a time per launcher; a program that answers within AGENT_CLI_STATUS_WAIT_MS is reported at the first asking.
+const AGENT_CLI_STATUS_WAIT_MS = 1000;
+const _agentCliLauncherLooks = new Map();   // command -> promise of the look that runs now
+async function agentCliLauncherOkSoon(command) {
+  if (!command || _agentCliLauncherOk.has(command)) return agentCliLauncherOk(command);
+  let look = _agentCliLauncherLooks.get(command);
+  if (!look) {
+    look = probeAgentCliLauncherRemembered(command).catch(() => false).finally(() => _agentCliLauncherLooks.delete(command));
+    _agentCliLauncherLooks.set(command, look);
+  }
+  let timer;
+  try { return await Promise.race([look, new Promise(resolve => { timer = setTimeout(() => resolve(null), AGENT_CLI_STATUS_WAIT_MS); })]); }
+  finally { clearTimeout(timer); }
+}
 // 回合入口(05 runClaudeTurn / 05b ensureKimiServer)问「选中的 CLI 启动器能不能用」。修前直接 spawnSync「<cli> --version」
 // (最长 4 s):每个回合都把整个事件循环钉住一次,超时还被当成「未检测到 CLI」把用户的输入挡在门外。现在:
 //   · 异步探(不钉事件循环);

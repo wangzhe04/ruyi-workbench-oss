@@ -24,6 +24,60 @@ import { el, setStatus, toast } from './util.js';
 import { apiErrorInfo } from './net.js';
 import { t } from './i18n.js';
 
+// What a start of the page asks for, and in which order it is drawn. The list and the last thread do not need the settings, so
+// they do not wait for them longer than a moment: drawn after them when they are quick (language, engine: no second drawing),
+// drawn without them when they are slow, and once more when they are there.
+export const SETTINGS_HEAD_START_MS = 400;
+export function createBootData({
+  bootStep, bootStepSync,
+  readSettings,               // GET /api/status, and the language that is set there
+  readThreads,                // GET /api/sessions
+  threadToOpen = () => null,  // the thread of last time
+  openThread, drawEmpty,
+  drawAgain = () => {},       // the settings came late: what is on the screen was drawn without them
+  alongside = () => {},       // may take its time, nobody waits
+  headStart = SETTINGS_HEAD_START_MS,
+}) {
+  return async function bootData() {
+    let settled = false, early = false;
+    const settings = bootStep('refreshStatus · GET /api/status', readSettings).finally(() => { settled = true; });
+    settings.catch(() => {});   // reported below, at the end at the latest
+    await Promise.race([settings, new Promise(go => { setTimeout(go, headStart); })]);
+    await bootStep('refreshSessions · GET /api/sessions', readThreads);
+    alongside();
+    const thread = threadToOpen();
+    if (!settled) early = true;
+    if (thread) await bootStep('openSession · GET /api/sessions/:id', () => openThread(thread));
+    await settings;
+    // Nothing to open: a first start. Whether to offer the guide is written in the settings, so this waits for them.
+    if (!thread) bootStepSync('renderCurrentSession', drawEmpty);
+    else if (early) drawAgain();
+  };
+}
+
+// After a start the server may still be looking for the command line programs (status.agentCliSearching). Ask again until it
+// knows, then read the settings once as a whole. One at a time, bounded: a program that never answers is given up by the server.
+export function createAgentCliFollow({ api, state, refreshStatus, pause = 1500, tries = 40 }) {
+  let running = null;
+  return function follow() {
+    if (running || !state.status?.agentCliSearching) return running;
+    running = (async () => {
+      try {
+        for (let i = 0; i < tries; i++) {
+          await new Promise(go => { setTimeout(go, pause); });
+          if (!state.status?.agentCliSearching) return;   // somebody else has read it
+          const fresh = await api('/api/status').catch(() => null);
+          if (!fresh || fresh.agentCliSearching) continue;
+          running = null;
+          await refreshStatus();
+          return;
+        }
+      } catch { /* the next reading of the status tells it */ } finally { running = null; }
+    })();
+    return running;
+  };
+}
+
 export function createBootFailure({
   apiErrText,                 // 组合根那一份（按码本地化、兜底码保留原话）
   bootData,                   // 重试时重跑的那一段

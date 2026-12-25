@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 178,
-    "providedSymbols": 5885,
-    "requiredSymbols": 5660,
-    "edges": 1202,
+    "providedSymbols": 5892,
+    "requiredSymbols": 5667,
+    "edges": 1204,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -573,6 +573,7 @@
       "note": "defaultConfig/normalizeConfig/readConfig/launcher 解析/ROUTE_AUTH",
       "provides": [
         "AGENT_CLI_HOST",
+        "AGENT_CLI_STATUS_WAIT_MS",
         "BRIDGED_CLI_ENV_BLANK_KEYS",
         "BRIDGED_ENV_DROP",
         "BRIDGED_ENV_KEEP",
@@ -608,6 +609,7 @@
         "THREAD_INDEX_RECENT_MIN",
         "WORKSPACE_NOTE_MAX",
         "WORKSPACE_TABLE_CAP",
+        "_agentCliLauncherLooks",
         "_agentCliLauncherOk",
         "_agentCliLauncherPresent",
         "_agentCliPathProbe",
@@ -618,6 +620,7 @@
         "addExternalMcpServersToMap",
         "agentCliInstallCandidates",
         "agentCliLauncherOk",
+        "agentCliLauncherOkSoon",
         "agentCliLauncherUsable",
         "agentCliProbeSpawn",
         "agentCliProbeVerdict",
@@ -18683,6 +18686,7 @@
         "cowToolResultParent",
         "createCompactionRefetchGuard",
         "createRecordingTurn",
+        "createTurnEventWriter",
         "dedupeRepeatedReads",
         "dropAgentWakeRetry",
         "economicsShadowEnabledCached",
@@ -22044,6 +22048,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "agentCliLauncherOkSoon",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "atomicWriteJson",
           "kinds": [
             "read"
@@ -24450,6 +24461,7 @@
         "PORT_FALLBACK_FAR",
         "PORT_FALLBACK_SPAN",
         "PROXY_MODELS_CACHE_PATH",
+        "SEEN_FIRST",
         "SEMANTIC_STATUS_ASSETS_MISMATCH",
         "SEMANTIC_STATUS_ASSETS_MISSING",
         "SEMANTIC_STATUS_COOLDOWN_CODES",
@@ -24483,6 +24495,7 @@
         "listenWithFallback",
         "missingVcRuntime",
         "modelCapabilityTier",
+        "noteProcessStart",
         "offlineModelList",
         "openPathTargetDir",
         "openTurn",
@@ -24502,6 +24515,7 @@
         "semanticRuntimeLibraryFolder",
         "semanticRuntimeStatusNow",
         "semanticRuntimeStatusView",
+        "serveApi",
         "sessionSkillRecords",
         "setProxyModelsCache",
         "setSessionSkillsCore",
@@ -25009,6 +25023,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "bootCliPathProbesPending",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "ConfigPatchHooks",
           "kinds": [
             "read"
@@ -25152,6 +25173,13 @@
           "symbol": "RUNTIME",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "runWithProvisionalCliPaths",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -28047,6 +28075,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "readSessionRouteHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "SESSION_HEAD_READ_RETRIES",
           "kinds": [
             "read"
@@ -28055,6 +28090,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "SESSION_HEAD_TRANSIENT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_LOAD_OMIT_PROVIDER",
           "kinds": [
             "read"
           ]
@@ -28180,6 +28222,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "applySessionPermissionModeOverride",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
           "kinds": [
             "call"
@@ -28202,6 +28251,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "threadConsentMark",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -36145,13 +36201,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "nowIso",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "SessionExecutionHooks",
           "kinds": [
             "read"
@@ -36272,6 +36321,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "waitReasonFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "createTurnEventWriter",
           "kinds": [
             "call"
           ]
@@ -53524,6 +53580,7 @@
       "symbols": [
         "RUNTIME",
         "agentCliLauncherOk",
+        "agentCliLauncherOkSoon",
         "atomicWriteJson",
         "bootCliPathProbesPending",
         "bundledNodeExe",
@@ -54249,6 +54306,7 @@
         "authorizeRoute",
         "autoImportClaudeCodeMcp",
         "beginBootCliPathProbes",
+        "bootCliPathProbesPending",
         "contentTypeFor",
         "decodeClaudeCliText",
         "desktopMcpDetectionPending",
@@ -54268,6 +54326,7 @@
         "readConfig",
         "readJsonBody",
         "requestIsLoopback",
+        "runWithProvisionalCliPaths",
         "safeSessionId",
         "selectedAgentCli",
         "send",
@@ -57240,6 +57299,7 @@
       "symbols": [
         "SESSION_HEAD_READ_RETRIES",
         "SESSION_HEAD_TRANSIENT",
+        "SESSION_LOAD_OMIT_PROVIDER",
         "ThreadBatchProposals",
         "buildMissionAcceptanceProjection",
         "bulkDeleteUnpinnedSessions",
@@ -57268,6 +57328,7 @@
         "readMissionSessionHead",
         "readSessionHeadResilient",
         "readSessionHeadText",
+        "readSessionRouteHead",
         "sessionBodyPaths",
         "sessionBriefOf",
         "sessionDisplayTitle",
@@ -57291,10 +57352,19 @@
       "from": "13d-core-domain-routes.js",
       "to": "02d-session-overrides.js",
       "symbols": [
+        "applySessionPermissionModeOverride",
         "sessionDesktopToolsOf",
         "sessionDesktopToolsOverrides",
         "sessionPermissionModeOverrides",
         "threadConsentMark"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13d-core-domain-routes.js",
+      "to": "02e-session-engine-route.js",
+      "symbols": [
+        "inferSessionEngineRoute"
       ],
       "direction": "backward"
     },
@@ -57735,8 +57805,7 @@
         "URL",
         "apiFailure",
         "apiSessionIdInvalid",
-        "json",
-        "nowIso"
+        "json"
       ],
       "direction": "backward"
     },
@@ -57809,6 +57878,14 @@
         "StewardHooks",
         "stewardSanitizeText",
         "waitReasonFor"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13h-steward-runner.js",
+      "to": "10-context-governance.js",
+      "symbols": [
+        "createTurnEventWriter"
       ],
       "direction": "backward"
     },
