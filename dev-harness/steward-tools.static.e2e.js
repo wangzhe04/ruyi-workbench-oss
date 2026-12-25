@@ -397,9 +397,13 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   // 13h 是 act 路由里「不置 userPressed」的那句注释。被钉的事实(唯一置 true 点在 act 路径、读点
   // 恰好两处且都在 13l、权限门与授权书零 userPressed)一个字没变。
   const ALLOWED = new Set(['06i-steward-core.js', ...STEWARD_TOOL_FAMILY, ...STEWARD_RUNNER_FAMILY]);
+  // 3.4：「做过什么」的记录(10c)要写对是谁按的。管家每个动作的账行上带一句 `pressed: ctx?.userPressed`(13j 只转手给 10c，不落账)，
+  // 停止、班组动作与改设置各带一个 `by`。这两种写法只说「算谁的」、不参与任何判定，先拿掉再数；拿掉之后剩下的读点照旧逐处钉死。
+  const judged = text => text.replace(/ pressed: ctx\?\.userPressed,/g, '')
+    .replace(/(?:by: |'steward-stop', )(?:confirmKeys\.length \|\| )?ctx\?\.userPressed === true \? 'you(?::steward)?' : 'steward'/g, '');
   const hits = [];
   for (const file of srcFiles) {
-    const text = read(file);
+    const text = judged(read(file));
     const count = (text.match(/userPressed/g) || []).length;
     if (count) hits.push([file, count, text]);
   }
@@ -428,6 +432,9 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   // 只读在拒绝方向上,不会因此多放行任何东西。
   // 2026-12-22:选技能不再要确认,少一处;13k 那一处从「只管开桌面」改成「一切放宽」(换宽档位、开桌面)。
   // 同日第五处:用户亲手按下管家给的「放行」是他自己的决定(按钮先摆出命令原文);只在付费、豁免、外发这几道闸都过了之后读。
+  // `?.` 的写法也算读(3.4 起一并数,此前这条锁看不见它们):13j 转交附件的出处与「同一句话不递两遍」、13k 递话答题的出处与「交给管家盯」。
+  const optional = STEWARD_TOOL_FAMILY.flatMap(f => judged(read(f)).split(NEWLINE_RE).filter(line => line.includes('ctx?.userPressed') && !COMMENT_RE.test(line)).map(() => f.slice(0, 3)));
+  ok(JSON.stringify(optional) === JSON.stringify(['13j', '13j', '13k', '13k']), `⑦ 用 ?. 读它的恰好四处(got ${optional.join(',')})`);
   ok(readerLines.length === 5, `⑦ 13g 族里恰好五处读 ctx.userPressed(设置、线程放宽、手动重跑、亲手拒绝和亲手放行;got ${readerLines.length})`);
   const readerTally = readerLines.reduce((acc, f) => { acc[f] = (acc[f] || 0) + 1; return acc; }, {});
   ok(readerTally['13l-steward-ops.js'] === 4 && readerTally['13k-steward-threads.js'] === 1

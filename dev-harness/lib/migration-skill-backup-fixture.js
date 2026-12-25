@@ -36,7 +36,7 @@ function createMigrationSkillBackupFixture(parent, overrides = {}) {
       return fx.atomicWriteJson(...args);
     },
     samePathKey: file => path.resolve(file).toLowerCase(), nowIso: () => new Date().toISOString(),
-    tildePath: file => file, externalRoot: () => dir, logEvent: () => {}, __state: state,
+    tildePath: file => file, externalRoot: () => dir, logEvent: () => {}, ActivityHooks: require('./activity-silent'), __state: state,
     getCapabilities: async () => { if (state.capabilityGate) await state.capabilityGate(); return null; },
     claudePluginSkillDirs: async () => [], agentCliHomes: () => ({ kimi: path.join(dir, 'kimi'), codex: path.join(dir, 'codex') }),
     readSkillDir: async (base, source) => {

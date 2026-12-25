@@ -504,7 +504,7 @@ function autoAnswer(raw) {
   if (raw.type !== 'permission' || !sessionAllowCovers(raw.sessionId, raw.payload)) return false;
   if (autoAllowing.has(raw.id)) return true;
   autoAllowing.add(raw.id);
-  void decide(raw.id, 'allow', undefined, true).then(ok => {
+  void decide(raw.id, 'allow', { standing: true }, true).then(ok => {
     autoAllowing.delete(raw.id);
     if (ok) promptQueue.settle(raw.id);
     else promptQueue.offer(raw);
@@ -630,7 +630,7 @@ function renderPermissionModal(item, ctx) {
       for (const queued of promptQueue.list()) {
         if (queued.id === item.id || queued.type !== 'permission' || queued.sessionId !== sid) continue;
         if (String(queued.payload.toolName || '') !== tool || !sessionAllowCovers(sid, queued.payload)) continue;
-        void decide(queued.id, 'allow', { scope: 'session' }).then(ok => { if (ok) promptQueue.settle(queued.id); });   // 失败的留在队里,不替它出队
+        void decide(queued.id, 'allow', { scope: 'session', standing: true }).then(ok => { if (ok) promptQueue.settle(queued.id); });   // 失败的留在队里,不替它出队
       }
     }
     if (permBox && permBox.checked) {

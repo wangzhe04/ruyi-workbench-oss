@@ -31,7 +31,7 @@ async function fixture(t, transform = value => value) {
   const originalChain = f.context.runKeyedChain;
   let journalAdmissions = 0;
   Object.assign(f.context, {
-    clearTimeout, journalWriteChains: journalChains, isWorkbenchOwnFile: () => false,
+    clearTimeout, journalWriteChains: journalChains, isWorkbenchOwnFile: () => false, ActivityHooks: require('../lib/activity-silent'),
     runKeyedChain: (chains, key, work) => {
       if (chains === journalChains && ++journalAdmissions === 2) rewindQueued.resolve();
       return originalChain(chains, key, work);

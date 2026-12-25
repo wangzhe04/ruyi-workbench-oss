@@ -607,7 +607,7 @@ async function handleApi(req, res, pathname) {
     if (hasFirstProviderIntent) delete body.selectFirstChatProvider;
     let next = null;
     try {
-      next = await ConfigPatchHooks.applyConfigPatch(body, { selectFirstChatProvider }); // 06k 填入(见 01 的 ConfigPatchHooks 头注)
+      next = await ConfigPatchHooks.applyConfigPatch(body, { selectFirstChatProvider, by: 'you' }); // 06k 填入(见 01 的 ConfigPatchHooks 头注)
     } catch (error) {
       // 116-3 B1:切全局默认权限到「全自动」缺 confirm:true -> 409,错误码与 13d 的线程级 PATCH 同一个。
       if (error && error.code === 'permission.confirm_required') {
@@ -661,7 +661,7 @@ async function handleApi(req, res, pathname) {
     }
     // 117n-M2:走 mutateConfig 的临界区(此前裸 readConfig -> 改字段 -> writeConfig:与并发的
     // /api/config 保存互吞 —— 存角色的那一下能把刚存的 Provider 整份回滚成读时的旧值)。
-    const saved = await mutateConfig(async (config) => { config.agentRoleOverrides = roles; });
+    const saved = await mutateConfig(async (config) => { config.agentRoleOverrides = roles; }, { by: 'you' });
     return send(res, json({ ok: true, scope, roles: saved.config.agentRoleOverrides }));
   }
   if (req.method === 'GET' && pathname === '/api/agent-workflows') {
@@ -806,7 +806,7 @@ async function handleApi(req, res, pathname) {
     const body = await readJsonBody(req);
     const result = await setSessionSkillsCore(String(body && body.sessionId || ''), body && body.skills);
     if (!result.ok && result.status === 409) return send(res, apiFailure(result.error, {}, '这条会话在写入期间被撤回过,这次改动没有落盘,请重试', 409));
-    if (!result.ok) return send(res, json({ ok: false, error: result.error }, 404));
+    if (!result.ok) return send(res, json({ ok: false, error: result.error }, 404)); ActivityHooks.record('you', 'thread_skills', { sessionId: body.sessionId });
     return send(res, json({ ok: true, skills: result.skills }));
   }
   // v2.5: 删除用户技能。DELETE /api/skills {id, confirm}。「不要太简单」的摩擦:confirm 必须等于 id
@@ -829,7 +829,7 @@ async function handleApi(req, res, pathname) {
     if (actual !== expected) return send(res, json({ ok: false, error: '路径校验失败:技能目录不在用户技能目录下' }, 400));
     try { await fsp.rm(actual, { recursive: true, force: true }); }
     catch (e) { return send(res, json({ ok: false, error: '删除失败: ' + ((e && e.message) || String(e)) })); }
-    logEvent({ kind: 'skill_delete', id });
+    logEvent({ kind: 'skill_delete', id }); ActivityHooks.record('you', 'skill', { did: 'removed', name: id });
     return send(res, json({ ok: true, id, removed: true }));
   }
   // ── v2 跨会话记忆(团队模式 v2 Phase 3, 设计稿 C) ─────────────────────────────────────────────
@@ -1065,7 +1065,7 @@ async function handleApi(req, res, pathname) {
     const body = await readJsonBody(req);
     const sid = safeSessionId(body.sessionId);
     if (!sid) return send(res, apiSessionIdInvalid());
-    const receipt = requestSessionExecutionStop(sid, body.expectedExecution, 'stopped');
+    const receipt = requestSessionExecutionStop(sid, body.expectedExecution, 'stopped', 'you');
     if (!receipt.ok) return send(res, apiFailure(receipt.error, {}, receipt.error, 409));
     const { stopped, queuedStopped, alreadyRequested } = receipt;
     // 121-K5(34 号文 §4.4 末条;33 号文 §0 记的那条不对称):管家按的停止进决策日志,用户手按的不进 ——
@@ -1180,7 +1180,7 @@ async function handleApi(req, res, pathname) {
     }
     const list = autonomyGrants.get(sessionId) || [];
     list.push(g);
-    autonomyGrants.set(sessionId, list);
+    autonomyGrants.set(sessionId, list); ActivityHooks.record('you', 'pass', { sessionId, did: 'given', until: g.expiresAt, use: ActivityHooks.useOf({ name: g.tool }), turnOnly: g.scope === 'run', count: g.maxUses });
     logEvent({ kind: 'autonomy_grant_issued', grantId: g.grantId, sessionId, tool: g.tool, tier: g.tier, scope: g.scope, pathGlob: g.pathGlob, cmdAllow: g.cmdAllow, netAllowed: g.netAllowed, maxUses: g.maxUses, ttlMs: g.ttlMs });
     const reg = activeChildren.get(sessionId);
     if (reg && reg.onEvent) { try { reg.onEvent({ type: 'autonomy_grant', grants: listGrantsView(sessionId) }); } catch { /* stream gone */ } }
@@ -1194,7 +1194,7 @@ async function handleApi(req, res, pathname) {
     let n = 0;
     if (body.all === true) n = revokeAllGrants(sessionId, 'ui-revoke-all');
     else if (body.grantId) n = revokeGrant(sessionId, String(body.grantId)) ? 1 : 0;
-    else return send(res, json({ ok: false, error: '需提供 grantId 或 all:true' }, 400));
+    else return send(res, json({ ok: false, error: '需提供 grantId 或 all:true' }, 400)); if (n && body.all !== true) ActivityHooks.record('you', 'pass', { sessionId, did: 'taken', count: n });
     const reg = activeChildren.get(sessionId);
     if (reg && reg.onEvent) { try { reg.onEvent({ type: 'autonomy_grant', grants: listGrantsView(sessionId) }); } catch { /* stream gone */ } }
     return send(res, json({ ok: true, revoked: n, grants: listGrantsView(sessionId) }));
@@ -1586,7 +1586,7 @@ async function handleApi(req, res, pathname) {
     const typeFilter = (q.get('type') || '').trim() || null;
     const config = await readConfig();
     try {
-      return send(res, json(await collectAudit(config, { limit, sourceFilter, typeFilter })));
+      return send(res, json(q.get('view') === 'record' ? await ActivityHooks.read(config, q.get('before')) : await collectAudit(config, { limit, sourceFilter, typeFilter })));
     } catch (e) {
       if (String(e && e.code || '').startsWith('work_data')) return sendError(res, e);
       return send(res, json({ ok: false, error: String(e && e.message || e) }, 500));

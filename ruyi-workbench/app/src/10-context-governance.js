@@ -5150,7 +5150,7 @@ async function runSessionTurn(input) {
     authority: source === 'scheduler' && typeof body.executionAuthority?.assertCurrent === 'function' && typeof body.executionAuthority?.revalidate === 'function' ? body.executionAuthority : null,
     cancel(reason = 'stopped') {
       if (executionAbort.signal.aborted) return;
-      this.cancelRequested = true; this.phase = 'stopping'; turnStopped = true;
+      this.cancelRequested = true; this.phase = 'stopping'; this.stopReason ||= reason; turnStopped = true;
       executionAbort.abort();
       const child = activeChildren.get(session.id);
       if (child && child.executionOwner === this) stopSession(session.id, reason);
@@ -5251,7 +5251,7 @@ async function runSessionTurn(input) {
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
     const runTurn = async (msg, driverAuto) => {
       assertSessionExecutionOwner(session.id, settleEntry);
-      lastTurnTokens = 0;
+      lastTurnTokens = 0; const told = ActivityHooks.turnBegins({ session, source, body, driverAuto, owner: settleEntry });
       const atts = driverAuto ? [] : attachments;
       // 第27f波:标记本会话处于无人值守回合(供 CLI 桥的权限超时→存档暂停判定;provider 路径用闭包 driverAuto)。serial 回合,进出平衡。
       if (driverAuto) driverAutoSessions.add(session.id);
@@ -5270,7 +5270,7 @@ async function runSessionTurn(input) {
           if (provider) await runOpenAiTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, provider, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
           else await runClaudeTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry });
         });
-      } finally { if (driverAuto) driverAutoSessions.delete(session.id); }
+      } finally { told.over(); if (driverAuto) driverAutoSessions.delete(session.id); }
     };
     // 116-5a(27 号文 §11.8「线程自动摘要」)：首回合的线程要起名字。位置纪律:判据只在这里(三引擎共用本函数),
     // 不在三个引擎里各钉一遍(自动命名 isUntitledSessionTitle 就是在 05/05b/09 各写了一遍,那是要避开的前例)。

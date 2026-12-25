@@ -97,7 +97,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
       // 显式再导入覆盖撤销:把该 id 从 dismissedMcpIds 移除(与 import-config/apply 同语义)。
       config.dismissedMcpIds = (Array.isArray(config.dismissedMcpIds) ? config.dismissedMcpIds : []).filter(x => x !== cleaned.id);
       return { value: updated };
-    });
+    }, { by: 'you' });
     if (!imp.ok && imp.value && imp.value.confirm) return send(res, mcpIdExists(imp.value));
     if (!imp.ok) return send(res, json({ ok: false, error: imp.value === 'reserved' ? 'toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id' : '外部 MCP 数量已达上限(最多 10 个),请先移除一个再导入' }));
     const next = imp.config; const updated = imp.value;
@@ -160,7 +160,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
       const reImported = new Set([...added, ...updated]);
       config.dismissedMcpIds = (Array.isArray(config.dismissedMcpIds) ? config.dismissedMcpIds : []).filter(x => !reImported.has(x));
       return { value: { added, updated, skipped } };
-    });
+    }, { by: 'you' });
     if (!imp.ok && imp.value && imp.value.confirm) return send(res, mcpIdExists(imp.value));
     if (!imp.ok) return send(res, json({ ok: false, error: '没有可导入的条目', skipped: imp.value.skipped }));
     const next = imp.config; const { added, updated, skipped } = imp.value;
@@ -212,14 +212,14 @@ async function handleMcpApiRoutes(req, res, pathname) {
     const id = String((body && body.id) || '').trim();
     if (!id) return send(res, json({ ok: false, error: 'id is required' }, 400));
     if (body.oneAtATime !== undefined && body.enabled === undefined && [true, false, null].includes(body.oneAtATime)) {   // 一次只给一个代理用:是 / 否 / 自动
-      const r = await mutateMcpConnector({ op: 'set-one-at-a-time', id, oneAtATime: body.oneAtATime });
+      const r = await mutateMcpConnector({ op: 'set-one-at-a-time', id, oneAtATime: body.oneAtATime, by: 'you' });
       return send(res, r.ok ? json({ ok: true, id, oneAtATime: body.oneAtATime }) : json({ ok: false, error: r.error }, r.status));
     }
     if (typeof (body && body.enabled) !== 'boolean') return send(res, json({ ok: false, error: 'enabled 必须是布尔值(true=启用 / false=停用)' }, 400));
     const enabled = body.enabled;
     // 117n-M2:源守卫 / 改 list / 落盘 / invalidateMcpRuntime / 重生成 .mcp.json / drop-in 遮蔽警告 /
     // 审计,全部下沉进 mutateMcpConnector(04),与工具面 mcp_configure 共用同一条路径。这里只剩 HTTP 形状。
-    const r = await mutateMcpConnector({ op: 'set-enabled', id, enabled });
+    const r = await mutateMcpConnector({ op: 'set-enabled', id, enabled, by: 'you' });
     if (!r.ok) return send(res, json({ ok: false, error: r.error }, r.status));
     return send(res, json({ ok: true, id, enabled, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: r.claudeKeeps } : {}) }));
   }
@@ -230,7 +230,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     if (!id) return send(res, json({ ok: false, error: 'id is required' }, 400));
     // 117n-M2:同 toggle,整段下沉进 mutateMcpConnector(04)—— 含 dismissedMcpIds 记账与 drop-in
     // 遮蔽告知(55b 对抗审查那条:删除遮蔽同 id drop-in 的 config 条目后 drop-in 版本会静默接管)。
-    const r = await mutateMcpConnector({ op: 'remove', id });
+    const r = await mutateMcpConnector({ op: 'remove', id, by: 'you' });
     if (!r.ok) return send(res, json({ ok: false, error: r.error }, r.status));
     return send(res, json({ ok: true, id, removed: true, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: r.claudeKeeps } : {}) }));
   }
@@ -282,7 +282,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
     // /api/config 保存互相吞:一次并发就能让刚存的存储策略或刚存的 Provider 其中一份凭空消失)。
     const saved = (await mutateConfig(async (config) => {
       config.storagePolicy = { ...(config.storagePolicy || {}), ...src };
-    })).config;
+    }, { by: 'you' })).config;
     return send(res, json({ ok: true, policy: normalizeStoragePolicy(saved.storagePolicy) }));
   }
   if (req.method === 'POST' && pathname === '/api/storage/clean') {
@@ -337,6 +337,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
       // C4:记下「用户撤销了哪回合的什么」—— checkpoint_list 据此标 reverted,下一个 provider 回合起跑时 09 把它写成一行告知
       // 追加到那条 user 消息(见 02 journalRevertLogRecord 头注)。旁路写,失败只是模型少收到一句告知。
       await journalRevertLogRecord(sessionId, rollback.reverted).catch(() => {});
+      ActivityHooks.record('you', 'files_back', { sessionId, files: rollback.reverted?.length, failed: rollback.failed?.length });
     }
     return send(res, json(rollback));
   }

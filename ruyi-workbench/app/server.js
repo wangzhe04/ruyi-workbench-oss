@@ -34,6 +34,7 @@ const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
 // Runtime execution admission/cancellation hooks; early declaration also serves session rewind.
 const SessionExecutionHooks = {};
 const ThreadRelayHooks = {};
+const ActivityHooks = {}; // 10c: the record of what was done. Every place that does something worth knowing tells it there
 const SharedResources = {}; // 06ga: one running program used by several agents in turn
 const ThreadWorkspace = {}; // Bound in the composition root, after file receipts and privacy are available.
 // A review ticket names one exact checkpoint and the bytes displayed for it.
@@ -7214,6 +7215,7 @@ function mutateConfig(mutator, options = {}) {
     const repairStamp = configRepairStamps.get(current);
     const next = await writeConfig(Object.prototype.hasOwnProperty.call(d, 'next') ? d.next : current, before,
       repairStamp ? { ...options, credentialRepairStamp: repairStamp } : options);
+    ActivityHooks.settingsChanged(before, next, options.by || 'ruyi');   // by: who wants it, when it is not Ruyi by itself
     return { ok: true, config: next, value: d.value };
   });
   configMutateChain = run.then(() => {}, () => {});
@@ -18514,6 +18516,7 @@ function settleIntervention(sessionId, ivId, status, extra) {
   // 结算都是终态:缓存条目用完即摘(修前从不删,每条介入留一份完整记录在内存里);重复结算的竞态照旧是多追一行、读时后写胜。
   if (INTERVENTION_TERMINAL.has(status)) interventionRecordCache.delete(ivCacheKey(sid, id));
   else interventionRecordCache.set(ivCacheKey(sid, id), rec);
+  ActivityHooks.decided(rec);
   appendIntervention(sessionId, rec).then(() => bumpMissionChangeSeq(sid, {
     type: 'intervention_resolved',
     cursor: { interventionId: id, interventionVersion: rec.interventionVersion },
@@ -18656,11 +18659,13 @@ async function markInterruptedInterventions() {
         const run = poolRuns.find(r => r && r.id === iv.runId);
         if (run && run.status === 'paused') continue; // 恢复后可决策,保留 pending
       }
+      ActivityHooks.decided({ ...iv, sessionId, status: 'cancelled_restart', decidedBy: 'restart' });
       appendIntervention(sessionId, { ...iv, id: iv.id, sessionId, type: iv.type || '', status: 'cancelled_restart', decidedAt: stamp, decidedBy: 'restart', interventionVersion: (Number(iv.interventionVersion) || 0) + 1 }); // 75a: complete row (preserve type/requestedAt/toolName) + version bump
     }
     // 75a-2 (SCHEMA §7 崩溃语义): applying = crash during a transition (写 applying 后/resolve 前|后/terminal 前).
     // 重启遇到 applying 不自动重放高风险动作 -- 对照执行审计后进入诚实终态 indeterminate(动作副作用是否发生未知)。
     for (const iv of applying) {
+      ActivityHooks.decided({ ...iv, sessionId, status: 'indeterminate', decidedBy: 'restart' });
       appendIntervention(sessionId, { ...iv, id: iv.id, sessionId, type: iv.type || '', status: 'indeterminate', decidedAt: stamp, decidedBy: 'restart', interventionVersion: (Number(iv.interventionVersion) || 0) + 1 });
     }
   }
@@ -18806,6 +18811,7 @@ async function transitionInterventionState(sessionId, ivId, expectedVersion, toS
     // 动作已经执行,终态没落盘也收不回:记一笔;盘上停在 applying,重启时如实标 indeterminate(见头注)。
     if (await appendIntervention(sid, termRow) !== true) logEvent({ kind: 'intervention_persist_failed', sessionId: sid, interventionId: id, phase: 'terminal' });
     interventionRecordCache.delete(ivCacheKey(sid, id));   // 终态:缓存条目不再有用(见 interventionRecordCache 头注)
+    ActivityHooks.decided({ ...cur, ...termRow, tooLate: result && result.authorizationRevoked === true, kept: opts.kept }, opts.who);
     bumpMissionChangeSeq(sid, {
       type: 'intervention_resolved',
       cursor: { interventionId: id, interventionVersion: termRec.interventionVersion },
@@ -20109,14 +20115,15 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
     // Current-owner finalizers retain their normal waitForCommit path.
     if (options.preserveSchedulerPendingIfBusy && options.waitForCommit && options.expectedSchedulerOutcome
         && (activeChildren.has(id) || turnSettlers.has(id))) return { session: loaded, preservedSchedulerPending: true };
+    const was = ActivityHooks.threadRights(loaded);
     applySessionMetaPatch(loaded, p, options);
     // 活回合(activeChildren)或 dying turn 收尾窗口(turnSettlers,第69波 rewind 同款判据)之外:原路不变。
-    if (activeChildren.has(id) || turnSettlers.has(id)) return { session: loaded, deferred: true };
+    if (activeChildren.has(id) || turnSettlers.has(id)) return { session: loaded, was, deferred: true };
     if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
     try { await saveSession(loaded, { throwIfStale: true, writer: 'session_meta' }); }
     catch (error) { return { session: loaded, error }; }
     if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
-    return { session: loaded };
+    return { session: loaded, was };
   });
   const session = step.session;
   if (!session) return null; // missing/corrupt — caller maps to 404
@@ -20130,6 +20137,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
       logEvent({ kind: 'session_meta_replayed', sessionId: id, keys: Object.keys(p).slice(0, 8), attempt: replayDepth + 1 });
       return updateSessionMetaAttempt(id, patch, replayDepth + 1, options);
     }
+    ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi'));
     RUYI_EVENTS.emit('thread.state', { sessionId: id });   // 121-K2a:会话头刚变过,五态由订阅者现算
     // 121-K3(§4.4「工作台 → 管家」):用户刚按下「交给管家盯」。复用 missionAttachThread 已经在派的
     // 同名事件,只多一个 by:'user' 把两条来路分开(那一条是归并到事项,这一条是用户交接)。
@@ -20138,6 +20146,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
     return session;
   }
   logEvent({ kind: 'session_meta_deferred', sessionId: id, keys: Object.keys(p).slice(0, 8) });
+  ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi'));   // it holds from now on
   // 交接事件现在就派,不等落盘:回合正停在一道提问上时,落盘要等那道题被答掉 —— 等它,管家就永远赶不上这道题。
   if (p.stewardWatch === true) RUYI_EVENTS.emit('thread.adopted', { sessionId: id, missionId: String(session.missionId || ''), title: String(session.title || ''), by: 'user', ...(watchNote ? { note: watchNote } : {}) });
   const previous = sessionMetaDeferChains.get(id) || Promise.resolve();
@@ -20487,6 +20496,8 @@ const ThreadBatchProposals = (() => {
       const results = [];
       for (const row of rows) results.push(await apply(plan, row));
       plan.result = { ok: true, id: plan.id, results };
+      const count = results.filter(row => row.action === 'delete' && row.status === 'applied').length;
+      if (count) ActivityHooks.record('you', 'threads_deleted', { count });
       return plan.result;
     })();
     try { return await plan.applying; } finally { delete plan.applying; }
@@ -21279,7 +21290,7 @@ async function stopMissionAgentRuns(sessionId) {
     try { if (live.ctrl) live.ctrl.abort(); } catch { /* best-effort */ }
     const waiters = Array.isArray(live.resumeWaiters) ? live.resumeWaiters.splice(0) : [];
     for (const wake of waiters) { try { wake(); } catch { /* best-effort */ } }
-    bumpRunIntervention(live.run, 'mission_stop');
+    live.stopBy ||= 'you'; bumpRunIntervention(live.run, 'mission_stop');
     appendAgentRunEvent(live.run, { type: 'run_stop_requested', data: { reason: 'mission_stop' } });
     saves.push(saveAgentRun(live.run).catch(() => {}));
   }
@@ -21298,7 +21309,7 @@ function cancelModelRunsOfDiscardedTurns(sessionId, discardedTurnSeqs) {
     if (!live || !live.run || live.run.sessionId !== sessionId || live.closing || live.stopRequested) continue;
     if (live.run.launchedByModel !== true || !discarded.has(Number(live.run.turnSeq))) continue;
     try {
-      live.run.cancelledByRewind = true;
+      live.run.cancelledByRewind = true; live.stopBy ||= 'you';
       live.stopRequested = true;
       live.paused = false;
       try { if (live.ctrl) live.ctrl.abort(); } catch { /* best-effort */ }
@@ -25339,6 +25350,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
       turnsWithoutCheckpoint: turnsWithoutCheckpoint.length,   // 116-3 P1-4
     },
   });
+  ActivityHooks.record('you', 'rewound', { sessionId, turns: discarded.size, files: filesReverted.length, failed: filesFailed.length });   // only the person can do this
   // 128f-⑫:回退改的是对话本身(「它刚说」换成更早那一句),五态与等你数往往不变,13r 的「只在看得见的变了才推」
   // 那一路判不出来 —— 这里显式派一发,焦点栏与中栏据此重读。
   RUYI_EVENTS.emit('thread.state', { sessionId });
@@ -32175,7 +32187,7 @@ function registerSessionExecutionChild(sessionId, reg, owner) {
   if (owner) owner.phase = 'running';
   assertSessionExecutionOwner(sessionId, owner);
 }
-function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'stopped') {
+function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'stopped', by = '') {
   const checked = sessionExecutionCheck(sessionId, expectedExecution);
   if (!checked.ok) return checked;
   const owner = checked.owner;
@@ -32184,7 +32196,7 @@ function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'sto
   const alreadyRequested = explicitStop ? owner.explicitStopRequested === true : owner.cancelRequested === true;
   if (explicitStop) owner.explicitStopRequested = true;
   // Mark first to close launch gates, then capture queue cancellation before AbortSignal listeners remove it.
-  owner.cancelRequested = true; owner.phase = 'stopping';
+  owner.cancelRequested = true; owner.phase = 'stopping'; owner.stoppedBy ||= by;
   const queuedStopped = typeof SessionExecutionHooks.cancelQueuedTurn === 'function'
     && SessionExecutionHooks.cancelQueuedTurn(sessionId, owner.driverRunId) === true;
   owner.cancel(reason);
@@ -34751,7 +34763,7 @@ const MCP_DROPIN_SHADOW_WARNING = {
 // 不收 config 入参:护栏与改 list 必须发生在 mutateConfig 的锁内、基于锁内刚读到的那一份,
 // 拿调用方的快照判定等于把丢失更新换个地方留着。
 // 返回 { ok:false, status, error } 或 { ok:true, op, id, config, server, removed, warning? }。
-async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
+async function mutateMcpConnector({ op, id, enabled, server, oneAtATime, by }) {
   const wantId = String(id || '').trim();
   if (!wantId) return { ok: false, status: 400, error: 'id is required' };
   const on = enabled !== false;
@@ -34796,7 +34808,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
     config.externalMcpServers = list;
     config.dismissedMcpIds = dismissed;
     return {};
-  });
+  }, { by });
   if (!r.ok) return r.value;
   const next = r.config;
   if (op === 'set-one-at-a-time') {   // 只影响如意怎么排队,正开着的连接不必断
@@ -34872,7 +34884,7 @@ async function configureMcpFromTool(args, currentConfig) {
       if (checked.error) return { abort: { ok: false, operation, error: checked.error } };
       config.browserAutomation = checked.browser;
       return {};
-    });
+    }, { by: 'assistant' });
     if (!r.ok) return r.value;
     invalidateMcpRuntime('ai-computer-control');
     return { ok: true, operation, browserAutomation: r.config.browserAutomation,
@@ -34894,7 +34906,7 @@ async function configureMcpFromTool(args, currentConfig) {
       else if (!Array.isArray(server.args) || server.args.some(a => typeof a !== 'string')) return { ok: false, operation, id, error: 'server.args 必须是字符串数组(或一个按空格切分的字符串)。' };
     }
   }
-  const r = await mutateMcpConnector({ op: operation, id, enabled: args && args.enabled, server });
+  const r = await mutateMcpConnector({ op: operation, id, enabled: args && args.enabled, server, by: 'assistant' });
   if (!r.ok) return { ok: false, operation, id, error: r.error };
   const saved = r.server;
   return { ok: true, operation, id, removed: r.removed, ...(r.warning ? { warning: r.warning } : {}),
@@ -35691,6 +35703,7 @@ function stopSession(sessionId, reason = 'stopped') {
   clearPendingPlans(sessionId, `turn ${reason}`); // v0.9-S5: unblock a paused plan-mode turn on abort/stop (reject semantics)
   if (!entry) return false;
   entry.state = reason;
+  if (entry.executionOwner) entry.executionOwner.stopReason ||= reason;
   // Prefer the live ChildProcess handle; only fall back to taskkill by pid while the child is alive,
   // so we never force-kill a recycled PID.
   if (typeof entry.abort === 'function') {
@@ -57956,7 +57969,7 @@ async function readWorkbenchAudit(limit, opts) {
     let raw;
     try { raw = (await readWorkbenchLogFile(path.join(paths.logs, logs[fi]))).text; }
     catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; continue; }
-    const lines = raw.split('\n').filter(l => l.trim());
+    const lines = raw.split('\n').filter(l => l.trim() && !l.includes('"kind":"act"'));   // those are for the record a person reads (10c)
     const recs = [];
     // 没有 kind 过滤时先取尾再解析(与修前同一个代价:大日志不必整份 JSON.parse)。
     for (const line of (kinds || excludeKinds) ? lines : lines.slice(-(limit - picked.length))) {
@@ -70881,9 +70894,11 @@ function revokeAllGrants(sessionId, reason) {
   const list = autonomyGrants.get(sessionId);
   if (!list) return 0;
   let n = 0;
+  const valid = list.filter(g => !g.revoked && g.expiresAt > Date.now() && g.usedCount < g.maxUses).length;   // the others were over already
   for (const g of list) if (!g.revoked) { g.revoked = true; g.revokedAt = Date.now(); n++; }
   autonomyGrants.delete(sessionId);
   if (n) logEvent({ kind: 'autonomy_grant_revoked', sessionId, count: n, reason: reason || 'revoke-all' });
+  if (valid && reason !== 'session-deleted') ActivityHooks.record(reason === 'ui-revoke-all' ? 'you' : 'ruyi', 'pass', { sessionId, did: 'taken', count: valid });   // Ruyi: the work was stopped or taken over
   return n;
 }
 // scope:'run' 授权在驱动器 run 结束/中止时蒸发(遍历删 runId 匹配项)。
@@ -73245,7 +73260,7 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 117n-M2:整段「读 current -> merge -> 落盘」搬进 mutateConfig 的临界区。外部契约与顺序不变
   // (确认门仍在读之前、三路同步仍在写之后),变的只是这段临界区不再能被并发的另一次配置改动
   //  穿插 —— 此前 /api/config 与 storage/policy、agent-roles、连接器启停彼此吞字段。
-  const patched = await mutateConfig(async (current) => {
+  const by = options.by, patched = await mutateConfig(async (current) => {
     // 设置回执的撤销与提议使用同一写锁比对现值，不能以锁外快照覆盖用户后来改的值。
     const expected = options.expected ? unmaskSecrets(options.expected, current) : null;
     if (expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
@@ -73352,7 +73367,7 @@ async function applyConfigPatch(rawBody, options = {}) {
       rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig(normalizeConfig(merged).config));
     }
     return { next: merged, value: current };
-  });
+  }, { by });
   const next = patched.config;
   const current = patched.value; // 落盘前那一份(锁内读到的),下面的三路同步判「改没改」要用它
   // 133(用户 2026-09-21「切走了大模型就立刻从显存里卸掉」):整段识别的选择换了(换模型／换服务商／关掉)→ 04f 去打
@@ -76154,7 +76169,7 @@ function settlePromptsAfterModeChange(sessionId) {
     let asks = true;
     try { asks = entry.stillAsks() !== false; } catch { /* 判不出就继续等人 */ }
     if (asks) continue;
-    runAutomaticInterventionDecision({ missionId: sessionId, interventionId: requestId, source: 'permission_mode_change', decidedBy: 'user',
+    runAutomaticInterventionDecision({ missionId: sessionId, interventionId: requestId, source: 'permission_mode_change', decidedBy: 'user', who: 'earlier',
       idempotencyKey: `mode:${requestId}`, payload: { action: 'allow' } }, () => {
       if (pendingPermissions.get(requestId) !== entry || entry.commandApplying) return;
       pendingPermissions.delete(requestId); clearTimeout(entry.timer);
@@ -81898,12 +81913,12 @@ async function retryFailedAgentNode(args) {
     if (refused) return refused;
     // Re-read the run, current permission mode and the exact route after the user responds.
     if (origin?.owner?.authority) await revalidateSessionExecutionPermission(sessionId, origin.owner);
-    const result = await launchPersistedAgentRun({ sessionId, runId, retryNodeId: nodeId, interventionKind: 'retry_node',
+    const result = await launchPersistedAgentRun({ sessionId, runId, retryNodeId: nodeId, interventionKind: 'retry_node', by: args.by || 'assistant',
       retryRequest: { args, fingerprint: plan.fingerprint } });
     return result.ok ? { ...result, nodeId, background: true, remaining: plan.failure.remaining - 1, ...(moved.notes ? { notes: moved.notes } : {}) } : result;
   } finally { pendingAgentNodeRetries.delete(runId); }
 }
-async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, retryPlan, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup }) {
+async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, retryPlan, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup, startedBy = 'assistant' }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent')) return WorkDataMaintenanceHooks.run('agent', () => runAgentWorkflow(...arguments));
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0 };
   let run, nodes, runId; const permissionModeNow = helperPermissionMode(parentSession.id, config, permModeOverride);   // 后面才轮到的节点按那时的档跑
@@ -82185,7 +82200,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   try { await saveAgentRun(run); } catch (e) { activeAgentRuns.delete(runId); throw e; }
   if (retryPlan && typeof onRegistered === 'function') onRegistered(); // the budget and selected route are durable before acknowledgement
   // 25.3: 新建/恢复都过这里 —— 只有新建发 run_created(恢复分支已发 run_resumed)。
-  if (!existingRun) appendAgentRunEvent(run, { type: 'run_created', data: { nodeCount: nodes.length, concurrency: run.concurrency, sessionId: run.sessionId } });
+  if (!existingRun) appendAgentRunEvent(run, { type: 'run_created', data: { nodeCount: nodes.length, concurrency: run.concurrency, sessionId: run.sessionId } }); ActivityHooks.crewBegan(runtime, startedBy);
   onEvent({ type: 'agent_workflow', state: 'start', id: runId, nodeCount: nodes.length, concurrency: run.concurrency });
   let startedCount = 0;
   const terminal = workflowNodeIsTerminal;
@@ -83144,7 +83159,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   run.status = (runtime.stopRequested || parentStopped) ? 'stopped' : (failed.length ? (nodes.some(n => n.status === 'succeeded') ? 'partial' : 'failed') : 'succeeded');
   delete run.retryScope;
   run.completedAt = nowIso();
-  run.summary = summarizeAgentWorkflowRun(run);
+  run.summary = summarizeAgentWorkflowRun(run); ActivityHooks.crewEnded(runtime, startedBy);
   // 29c: 收尾聚合失败分类 —— 幂等重算(非增量),resume 重跑后自动反映最新状态。errorClass 由各 error
   // 设置点显式标注(字符串匹配分类是脆的);rejected 是质量门"否"裁决,归 gate_rejected 不混入执行失败。
   if (!run.metrics || typeof run.metrics !== 'object') run.metrics = { interventions: {} };
@@ -83290,7 +83305,7 @@ async function unmarkAgentEnvelopeDelivered(sessionId, runId) {
   const reg = activeChildren.get(sessionId);
   if (reg && reg.session) drop(reg.session);
 }
-async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCascade, retryRequest, interventionKind, configOverride, relayAdmission, byModel }) {
+async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCascade, retryRequest, interventionKind, configOverride, relayAdmission, byModel, by }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent-resume')) return WorkDataMaintenanceHooks.run('agent-resume', () => launchPersistedAgentRun(...arguments));
   if (activeAgentRuns.has(runId)) return { ok: false, error: '该工作流已在运行' };
   if (!retryRequest && pendingAgentNodeRetries.has(runId)) return retryNodeProblem('run_busy', '运行正在等待重试确认。');
@@ -83342,7 +83357,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   const liveMode = agentRoleParentMode(resolvePermissionMode({ session: parentSession, config }));
   const retryMode = retryPlan?.scope.permissionMode || run.retryScope?.permissionMode;
   const finished = runAgentWorkflow({
-    parentSession, provider, config, onEvent, existingRun: run, retryNodeId, retryCascade, retryPlan,
+    parentSession, provider, config, onEvent, existingRun: run, retryNodeId, retryCascade, retryPlan, startedBy: byModel ? 'assistant' : by || 'ruyi',
     ...(background ? { onComplete: async r => {
       // Do not re-expose the previous failure while the replacement attempt is still running.
       // 模型自己续跑时也一样:先撤登记,旧的「被打断」通知会在下一步再送一遍,它以为没续成又续一次。
@@ -85058,7 +85073,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   }
   // 停一个后台运行:与面板的停止同一条路。随后等它真正收尾、把信封当场交回 —— 不等的话,本回合结束后还会为自己停掉的运行再被叫醒一次。
   async function stopFromTurn(args) {
-    const stopped = await EventStreamHooks.agentRunAction({ sessionId: session.id, runId: args.runId, action: 'stop' });
+    const stopped = await EventStreamHooks.agentRunAction({ sessionId: session.id, runId: args.runId, action: 'stop', by: 'assistant' });
     if (stopped.status === 400) return retryNodeProblem('invalid_stop', '停止运行需要 runId(启动回执里的那个)。');
     const out = settleWaitEnvelopes(session, await waitForAgentRunResults(session.id, [args.runId], AGENT_STOP_WAIT_MS, ctrl.signal, touch));
     if (!out.ok) return out;
@@ -85114,7 +85129,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 模型调用默认关闭任务池；显式 manual 复用审批/宽限窗，物化仍扣原回合预算。
       poolPolicy: args.poolPolicy === 'manual' ? 'manual' : 'off', runIdOverride: runId, background,
       originTurnAgentCap: subagentTurnCap, followup: resolved.followup,
-      ...(fromDelegation ? { runKind: 'steward_delegation', runTitle: session.title } : { runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}) }),
+      ...(fromDelegation ? { runKind: 'steward_delegation', runTitle: session.title, startedBy: 'steward' } : { runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}) }),
       admitPoolNode: consume => {
         if (subagentTurnCap > 0 && subagentTotal >= subagentTurnCap) return { ok: false, reason: 'turn_budget_exhausted' };
         if (consume) { subagentTotal++; subagentBudgetRevision++; }
@@ -86761,7 +86776,7 @@ const ThreadRelay = (() => {
           degradedPolicy: 'fail', adaptiveIters: true, maxIters: 100 }] };
       await saveAgentRun(execution);
       const admission = Object.freeze({}); admissions.add(admission);
-      const launched = await launchPersistedAgentRun({ sessionId: target.id, runId: edge.runId, relayAdmission: admission });
+      const launched = await launchPersistedAgentRun({ sessionId: target.id, runId: edge.runId, relayAdmission: admission, by: 'thread' });
       edge.state = launched.ok ? 'running' : 'unknown';
       await saveAgentRun(run); return reconcile(run);
     });
@@ -92089,7 +92104,7 @@ async function runSessionTurn(input) {
     authority: source === 'scheduler' && typeof body.executionAuthority?.assertCurrent === 'function' && typeof body.executionAuthority?.revalidate === 'function' ? body.executionAuthority : null,
     cancel(reason = 'stopped') {
       if (executionAbort.signal.aborted) return;
-      this.cancelRequested = true; this.phase = 'stopping'; turnStopped = true;
+      this.cancelRequested = true; this.phase = 'stopping'; this.stopReason ||= reason; turnStopped = true;
       executionAbort.abort();
       const child = activeChildren.get(session.id);
       if (child && child.executionOwner === this) stopSession(session.id, reason);
@@ -92190,7 +92205,7 @@ async function runSessionTurn(input) {
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
     const runTurn = async (msg, driverAuto) => {
       assertSessionExecutionOwner(session.id, settleEntry);
-      lastTurnTokens = 0;
+      lastTurnTokens = 0; const told = ActivityHooks.turnBegins({ session, source, body, driverAuto, owner: settleEntry });
       const atts = driverAuto ? [] : attachments;
       // 第27f波:标记本会话处于无人值守回合(供 CLI 桥的权限超时→存档暂停判定;provider 路径用闭包 driverAuto)。serial 回合,进出平衡。
       if (driverAuto) driverAutoSessions.add(session.id);
@@ -92209,7 +92224,7 @@ async function runSessionTurn(input) {
           if (provider) await runOpenAiTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, provider, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
           else await runClaudeTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry });
         });
-      } finally { if (driverAuto) driverAutoSessions.delete(session.id); }
+      } finally { told.over(); if (driverAuto) driverAutoSessions.delete(session.id); }
     };
     // 116-5a(27 号文 §11.8「线程自动摘要」)：首回合的线程要起名字。位置纪律:判据只在这里(三引擎共用本函数),
     // 不在三个引擎里各钉一遍(自动命名 isUntitledSessionTitle 就是在 05/05b/09 各写了一遍,那是要避开的前例)。
@@ -92747,6 +92762,7 @@ const TurnEnd = (() => {
     await tellHooks(turn, { ...end, stopped, exitCode, replyLength: text.length, toolCalls: toolCalls.length, usage: turn.usageOf });
     logEvent({ kind: 'turn_end', ...idsOf(turn), provider: who.providerId, ...turn.log, ok: end.ok, exitCode, replyLen: text.length, tools: toolCalls.length, aborted: stopped, errorClass: end.errorClass, durationMs: Date.now() - turn.startedAt, ...overtaken });
     for (const row of turn.logRows || []) logEvent({ ...row, durationMs: Date.now() - turn.startedAt });
+    ActivityHooks.turnDid(turn, summary, { ...end, unsaved: !!unsaved });
     // No complete answer, but the turn ran through: the scheduler has to know whether something was already done (13s).
     const { reason = '', tierOf } = ok && kept && turn.incomplete || {};
     onEvent({ type: 'result', ok: end.ok, exitCode, aborted: stopped, error: end.error, errorClass: end.errorClass,
@@ -92757,6 +92773,7 @@ const TurnEnd = (() => {
   // so there is nothing to sum up, and what the thread was still to be told waits for the next turn.
   async function refuse(turn) {
     const { session, onEvent, text, errorClass, error } = turn;
+    if (turn.executionOwner) turn.executionOwner.did = { how: 'none' };
     session.messages.push({ role: 'assistant', content: text, segments: [{ id: 'segment-1', type: 'text', text }], traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     await saveSession(session, { executionOwner: turn.executionOwner });
@@ -92868,6 +92885,277 @@ SessionExecutionHooks.refuseTurn = TurnEnd.refuse;
 SessionExecutionHooks.planAtStart = TurnEnd.planAtStart;
 SessionExecutionHooks.turnOutcome = TurnEnd.outcome;
 SessionExecutionHooks.proposeMemory = TurnEnd.proposeMemory;
+
+// The record of what was done, as a person reads it (GET /api/audit?view=record): who started what, what was allowed and by whom, what
+// was put in, taken out or taken back. An entry is one line of kind 'act' in the daily log (04 logEvent) and is written only here. Only
+// the facts named in FACTS go in, each through its own check: a caller cannot put a path, a command, a title or a key into it, not even
+// by mistake. The rest of the log stays what it was ("Technical entries").
+// Nobody calls this file by name: it binds what it offers to ActivityHooks, and so stays outside the ring of modules.
+const ActivityRecord = (() => {
+  // ── What an entry may say ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+  // you: the person. earlier: the person, by a choice made before. thread: another thread. assistant: the model working in the thread.
+  // nobody: the time ran out, or the turn ended first.
+  const WHO = new Set(['you', 'earlier', 'steward', 'schedule', 'ruyi', 'thread', 'assistant', 'nobody']);
+  const USES = ['command', 'desktop', 'connector', 'file', 'helper', 'other'];
+  const id = v => typeof v === 'string' && /^[\w.:-]{1,100}$/.test(v) ? v : undefined;
+  const count = v => Number.isSafeInteger(v) && v > 0 ? v : undefined;
+  const flag = v => typeof v === 'boolean' ? v : undefined;
+  const time = v => v && Number.isFinite(new Date(v).getTime()) ? new Date(v).toISOString() : undefined;
+  const word = (...words) => Object.assign(v => words.includes(v) ? v : undefined, { words });
+  // The name of a connector, a skill or one of Ruyi's tools. What could be a path, an address or a sentence is no name.
+  const name = v => typeof v === 'string' && /^[\p{L}\p{N}_][\p{L}\p{N}_.@+-]{0,63}$/u.test(v) ? v : undefined;
+  const mode = word(...PERMISSION_MODES, 'global');
+  const uses = Object.fromEntries(USES.map(key => [key, count]));
+  const SWITCHES = { allowOutsideWorkspace: 'outside', allowCommandTools: 'commands', allowDesktopTools: 'desktop', permissionBridge: 'ask', stewardEnabledV1: 'steward',
+    stewardExemptDelegationV1: 'steward_allows', stewardAutoActions: 'steward_alone', schedulerEnabledV1: 'schedule', agentTaskPoolPolicy: 'crew_steps', agentRoleOverrides: 'roles',
+    autoImportClaudeCodeMcp: 'take_over', enableMcpDropIn: 'drop_in', bridgeExternalToolsToProvider: 'connectors', desktopMcp: 'component', extraClaudeArgs: 'claude_args',
+    modelsApiBase: 'claude_service', modelsApiKey: 'claude_service', browserAutomation: 'browser',
+    privacyModeV1: 'privacy', privacyTechnicalV1: 'privacy_rules', privacyRulesV1: 'privacy_rules', privacyRuleOverridesV1: 'privacy_rules', credentialEncryptionV1: 'keys' };
+  const FACTS = {
+    turn_began: { run: id, mode },
+    turn: { run: id, mode, began: time, how: word('done', 'incomplete', 'stopped', 'failed', 'silent', 'unsaved', 'broken', 'none'), files: count, ...uses,
+      stop: word('you', 'steward', 'time', 'closed', 'away', 'next', 'right') },
+    settled: { about: word('permission', 'question', 'plan', 'pool', 'replan'), use: word('look', ...USES),
+      how: word('allowed', 'refused', 'answered', 'declined', 'approved', 'rejected', 'late', 'withdrawn', 'closed', 'unknown', 'too_late'), kept: flag },
+    thread_mode: { mode },
+    thread_desktop: { to: word('on', 'off', 'global') },
+    thread_watch: { on: flag },
+    thread_folder: {},
+    thread_skills: {},
+    default_mode: { mode },
+    tool_always: { name, on: flag },
+    tool_level: { name, to: word('read', 'edit', 'exec', 'global') },
+    switch: { name: word(...new Set(Object.values(SWITCHES))), on: flag },
+    folders: { added: count, removed: count, changed: count },
+    keep: { days: count },
+    pass: { did: word('given', 'taken'), until: time, use: word('look', ...USES), turnOnly: flag, count },
+    schedule: { did: word('added', 'changed', 'on', 'off', 'removed') },
+    program: { did: word('added', 'removed') },
+    service: { did: word('added', 'changed', 'removed') },
+    connector: { did: word('added', 'changed', 'on', 'off', 'removed'), name },
+    component: { did: word('added', 'on', 'off'), name },
+    skill: { did: word('added', 'taken_out', 'always', 'on_demand', 'removed'), name, count },
+    update: { did: word('added', 'removed') },
+    other_programs: { did: word('changed', 'put_back'), files: count },
+    old_version: {},
+    data: { did: word('backup', 'restore', 'switch', 'home', 'convert', 'remove'), how: word('done', 'failed', 'cancelled') },
+    files_back: { files: count, failed: count },
+    rewound: { turns: count, files: count, failed: count },
+    threads_deleted: { count },
+    helper_work: { did: word('merged', 'discarded') },
+    crew_began: { run: id, steps: count },
+    crew: { run: id, steps: count, how: word('succeeded', 'partial', 'failed', 'stopped'), stop: word('you', 'steward', 'assistant', 'ruyi') },
+    steward_did: { tool: name, mode, desktop: flag, watch: flag, action: word('pause', 'resume', 'stop', 'retry_node', 'steer_node') },
+  };
+  // by: one of WHO, or 'you:steward' for what the person did through the steward (the button it offered, or in so many words).
+  function record(by, what, facts = {}) {
+    if (!Object.hasOwn(FACTS, what)) return;
+    const [who, via] = String(by).split(':'), row = { kind: 'act', what, by: WHO.has(who) ? who : 'unknown', via: via === 'steward' ? via : undefined,
+      sessionId: facts.sessionId === STEWARD_SESSION_ID ? undefined : id(facts.sessionId) };   // its conversation is no thread a person can open
+    for (const [key, check] of Object.entries(FACTS[what])) row[key] = check(facts[key]);
+    logEvent(row);   // what has no value is not written
+  }
+
+  // ── What a tool can do ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  // By the names all three engines give their tools. 'look' only reads, asks or keeps the model's own notes. Whatever is not named here and
+  // is not known to only read counts as 'other': a list that is behind never makes a turn look more harmless than it was.
+  const NAMED = new Map(Object.entries({
+    command: 'powershell_run script_run shell_start shell_send shell_kill git_commit run_command kill_process Bash PowerShell Shell KillShell KillBash Monitor',
+    desktop: 'keyboard_send_keys browser_open office_open desktop_screenshot record_start record_stop',
+    file: 'file_write file_edit file_delete file_move file_copy archive_zip archive_unzip http_download Edit Write MultiEdit NotebookEdit WriteFile StrReplaceFile '
+      + 'write_file edit_file copy_file move_file delete_file write_document write_excel write_pdf write_pptx excel_beautify excel_chart chart_image image_resize',
+    helper: 'orchestrate_agents spawn_agent Task Agent Workflow SendMessage',
+    look: 'shell_poll permission_prompt BashOutput TaskOutput TaskList TaskGet TaskCreate TaskUpdate TodoRead NotebookRead EnterPlanMode ExitPlanMode ToolSearch Think ReadMediaFile GetGoal '
+      + 'read_file list_directory file_info read_document excel_read pdf_read_pages image_info ocr_image macro_list '
+      + 'audit_tail diagnostics safety_info version_info list_processes get_system_info wait get_environment_variable memory_read memory_list sequential_thinking ocr_available_languages',
+  }).flatMap(([use, names]) => names.split(' ').map(tool => [tool, use])));
+  const KIMI_KINDS = { read: 'look', search: 'look', fetch: 'look', think: 'look', edit: 'file', delete: 'file', move: 'file', execute: 'command' };
+  const isDesktopTool = tool => ACC_DESKTOP_WRITE_TOOLS.has(tool) || ACC_DESKTOP_READ_TOOLS.has(tool) || tool.startsWith('browser_');
+  function useOf(call) {
+    const own = String(call.nativeName || call.name || ''), given = own.startsWith(RUYI_MCP_CLI_TOOL_PREFIX) ? own.slice(RUYI_MCP_CLI_TOOL_PREFIX.length) : own;
+    const tool = String(unwrapToolInvokeCall({ name: given, input: call.input }).name);
+    if (Object.hasOwn(NATIVE_TOOL_TIER, tool)) return nativeToolTier(tool) === 'read' ? 'look' : NAMED.get(tool) || 'other';
+    const [, server, bare] = /^(?:mcp__)?([\w-]+?)__([\w.-]+)$/.exec(tool) || [];
+    if (server) return sanitizeServerId(server) !== sanitizeServerId(DESKTOP_MCP_SERVER_ID) ? 'connector' : isDesktopTool(bare) ? 'desktop' : NAMED.get(bare) || 'other';
+    return LOOKING_TOOLS.has(tool) ? 'look' : NAMED.get(tool) || KIMI_KINDS[call.kind] || 'other';
+  }
+  function usedBy(calls) {
+    const used = {};
+    for (const call of calls || []) { const use = useOf(call || {}); if (use !== 'look') used[use] = (used[use] || 0) + 1; }
+    return used;
+  }
+
+  // ── Turns ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  // 10 runSessionTurn opens one before it hands over to an engine and closes it after, whatever became of the engine. In between, the end
+  // of the turn (10b) leaves what it knows on the owner of the run. A beginning without an end is a turn that Ruyi itself did not survive.
+  const running = new Set(), STARTERS = { http: 'you', steward: 'steward', scheduler: 'schedule', agent_wake: 'ruyi', thread_relay: 'thread' };
+  const STOPPED = { scheduler_timeout: 'time', shutdown: 'closed', disconnected: 'away', superseded: 'next', deleted: 'you', rewind: 'you', scheduler_authority_revoked: 'right' };
+  function turnBegins({ session, source, body, driverAuto, owner }) {
+    if (session.kind === 'steward') return { over() { /* told by what the steward does */ } };
+    const by = driverAuto ? 'ruyi' : STARTERS[source];
+    const facts = { sessionId: session.id, run: makeId('turn'), mode: body.permissionMode || undefined }, began = nowIso(), seq = Number(session.turnSeq) || 0;
+    owner.did = null; running.add(facts.run);
+    record(by, 'turn_began', facts);
+    return { over() {
+      const did = owner.did || { how: Number(session.turnSeq) > seq ? 'broken' : 'none' }, reason = String(owner.stopReason || '');
+      const stop = /^(?:stopped|broken)$/.test(did.how) ? owner.stoppedBy || (reason.startsWith('mission_') ? 'you' : STOPPED[reason]) : undefined;
+      record(by, 'turn', { ...facts, began, stop, ...did });
+      running.delete(facts.run);
+    } };
+  }
+  function turnDid(turn, summary, end) {
+    if (!turn.executionOwner) return;
+    const how = end.unsaved ? 'unsaved' : turn.idleMs ? 'silent' : turn.stopped ? 'stopped' : !end.ok ? 'failed' : turn.incomplete?.reason ? 'incomplete' : 'done';
+    turn.executionOwner.did = { how, files: summary.filesChanged.length, ...usedBy(turn.toolCalls) };
+  }
+
+  // A crew keeps its id when it goes on or does a step again; here each of these is one of its own. What another thread passed on is run
+  // the same way, but it is a turn of this thread and no crew.
+  const isCrew = run => run.kind !== 'existing_thread_relay';
+  function crewBegan(live, by) {
+    if (!isCrew(live.run)) return;
+    live.recordRun = makeId('crew');
+    record(by, 'crew_began', { sessionId: live.run.sessionId, run: live.recordRun, steps: live.run.nodes.length });
+  }
+  function crewEnded(live, by) {
+    if (isCrew(live.run)) record(by, 'crew', { sessionId: live.run.sessionId, run: live.recordRun, steps: live.run.nodes.length, how: live.run.status, stop: String(live.stopBy || '').split(':')[0] });
+  }
+
+  // ── Requests and questions ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+  const ENDS = { allowed: 'allowed', denied: 'refused', answered: 'answered', cancelled: 'declined', approved: 'approved', rejected: 'rejected',
+    expired: 'withdrawn', cancelled_restart: 'closed', indeterminate: 'unknown' };
+  const decidedIds = new Set();
+  // row: the whole entry in the book of decisions (02); tooLate: allowed, but the right behind it was gone by then; kept: allowed for the
+  // whole thread. who: named by the caller where decidedBy says less than is known.
+  function decided(row, who) {
+    if (!row || !ENDS[row.status] || decidedIds.has(row.id)) return;
+    if (decidedIds.size > 500) decidedIds.clear();
+    decidedIds.add(row.id);   // a request that is cleared while it is being answered can be settled twice; the first is what happened
+    const person = { user: who || 'you', steward: who || 'steward' }[row.decidedBy] || 'nobody', plan = row.type === 'question' && (row.questions || []).some(one => one?.id === 'kimi_plan');
+    const how = row.tooLate ? 'too_late' : person !== 'nobody' || ['cancelled_restart', 'indeterminate'].includes(row.status) ? ENDS[row.status] : row.decidedBy === 'timeout' ? 'late' : 'withdrawn';
+    const use = useOf({ name: row.toolName, input: row.input });   // Kimi asks under a free title; then the kind of right it asks for says more
+    record(person, 'settled', { sessionId: row.sessionId, about: plan ? 'plan' : row.type, how, kept: row.kept === true || undefined, use: row.type !== 'permission' ? undefined : use === 'other' && { read: 'look', edit: 'file' }[row.tier] || use });
+  }
+
+  // ── What is allowed, what is put in ─────────────────────────────────────────────────────────────────────────────────────────────────
+  const SWITCHED_ON = { desktopMcp: v => v?.enabled !== false, agentTaskPoolPolicy: v => v === 'auto-capped', privacyModeV1: v => v !== 'off' };
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const byKey = (list, key) => new Map((Array.isArray(list) ? list : []).filter(Boolean).map(item => [String(typeof item === 'string' ? item : item[key] || ''), item]));
+  // Every change of the settings passes 01 mutateConfig, whoever made it: the page, the steward, a tool, Ruyi at its start.
+  function settingsChanged(before, after, by) {
+    const switched = new Map();   // neither on nor off: something about it was changed
+    for (const [key, name] of Object.entries(SWITCHES)) {
+      const state = config => (SWITCHED_ON[key] ? SWITCHED_ON[key](config[key]) : name === 'privacy_rules' ? null : config[key]);
+      if (!same(before[key], after[key])) switched.set(name, state(before) === state(after) ? undefined : state(after));
+    }
+    for (const [name, on] of switched) record(by, 'switch', { name, on });
+    if (!same(before.permissionMode, after.permissionMode)) record(by, 'default_mode', { mode: after.permissionMode });
+    if (!same(before.storagePolicy?.logsKeepDays, after.storagePolicy?.logsKeepDays)) record(by, 'keep', { days: normalizeStoragePolicy(after.storagePolicy).logsKeepDays });
+    for (const name of new Set([...Object.keys(before.toolAllowRules || {}), ...Object.keys(after.toolAllowRules || {})])) {
+      const on = after.toolAllowRules?.[name] === 'allow';
+      if (on !== (before.toolAllowRules?.[name] === 'allow')) record(by, 'tool_always', { name, on });
+    }
+    for (const name of new Set([...Object.keys(before.bridgedToolTiers || {}), ...Object.keys(after.bridgedToolTiers || {})])) {
+      if (!same(before.bridgedToolTiers?.[name], after.bridgedToolTiers?.[name])) record(by, 'tool_level', { name, to: after.bridgedToolTiers?.[name] || 'global' });
+    }
+    // Folders: how many, never which.
+    const folders = { added: 0, removed: 0, changed: 0 };
+    for (const [list, key] of [['workspaces', 'path'], ['additionalDirectories', 'path']]) {
+      const was = byKey(before[list], key), is = byKey(after[list], key), rights = row => [row?.read, row?.write, row?.execute];
+      for (const [folder, row] of is) if (!was.has(folder)) folders.added++; else if (!same(rights(was.get(folder)), rights(row))) folders.changed++;
+      for (const folder of was.keys()) if (!is.has(folder)) folders.removed++;
+    }
+    if (folders.added || folders.removed || folders.changed) record(by, 'folders', folders);
+    const was = byKey(before.externalMcpServers, 'id'), is = byKey(after.externalMcpServers, 'id'), on = row => row.enabled !== false;
+    for (const [name, row] of is) {
+      const old = was.get(name);
+      if (!old) record(by, 'connector', { did: 'added', name });
+      else if (on(old) !== on(row)) record(by, 'connector', { did: on(row) ? 'on' : 'off', name });
+      else if (!same({ ...old, label: '' }, { ...row, label: '' })) record(by, 'connector', { did: 'changed', name });
+    }
+    for (const name of was.keys()) if (!is.has(name)) record(by, 'connector', { did: 'removed', name });
+    const lists = config => [new Set(config.toolbox?.seen || []), new Set(config.toolbox?.disabled || [])], [[seenBefore, offBefore], [seenNow, offNow]] = [lists(before), lists(after)];
+    for (const name of seenNow) if (!seenBefore.has(name)) record(by, 'component', { did: 'added', name });
+    for (const name of new Set([...offBefore, ...offNow])) if (offBefore.has(name) !== offNow.has(name)) record(by, 'component', { did: offNow.has(name) ? 'off' : 'on', name });
+    const services = config => new Map((config.providers || []).filter(row => row?.id && !String(row.id).startsWith('toolbox-')).map(row => [row.id, [row.baseUrl, row.apiKey, row.extraHeaders]]));
+    const [served, serves] = [services(before), services(after)];
+    for (const [key, way] of serves) if (!served.has(key)) record(by, 'service', { did: 'added' }); else if (!same(served.get(key), way)) record(by, 'service', { did: 'changed' });
+    for (const key of served.keys()) if (!serves.has(key)) record(by, 'service', { did: 'removed' });
+    const always = config => new Set((config.residentSkills || []).map(row => String(row?.id || row || '')));
+    const [had, has] = [always(before), always(after)];
+    for (const name of has) if (!had.has(name)) record(by, 'skill', { did: 'always', name });
+    for (const name of had) if (!has.has(name)) record(by, 'skill', { did: 'on_demand', name });
+  }
+  // The same for one thread: 02 updateSessionMeta takes this before and after it applies a change.
+  const threadRights = head => ({ mode: sessionPermissionModeOf(head) || 'global', desktop: { true: 'on', false: 'off' }[sessionDesktopToolsOf(head)] || 'global', watch: stewardWatchOf(head), folder: head.cwd });
+  function threadChanged(sessionId, was, head, by) {
+    if (!was || String(by).startsWith('steward')) return;   // told by what the steward did
+    const is = threadRights(head);
+    if (was.mode !== is.mode) record(by, 'thread_mode', { sessionId, mode: is.mode });
+    if (was.desktop !== is.desktop) record(by, 'thread_desktop', { sessionId, to: is.desktop });
+    if (was.watch !== is.watch) record(by, 'thread_watch', { sessionId, on: is.watch === true });
+    if (was.folder !== is.folder) record(by, 'thread_folder', { sessionId });
+  }
+
+  // ── The steward ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  // Every action it takes passes 13j stewardAppendDecision. What it decided on a request stands among the requests, a
+  // turn says itself that the person stopped it, and a proposal is no action.
+  const TOLD = new Set([...Object.keys(SWITCHES), 'permissionMode', 'toolAllowRules', 'bridgedToolTiers', 'residentSkills']);   // any change of these is a line
+  function stewardDid(row) {
+    if (row.mayAct === 'propose' || ['steward_decide', 'user_stop'].includes(row.tool) || row.args.channel === 'answer' || row.args.privacy) return;
+    const { permissionMode, capabilities = {}, action, keys } = row.args, tool = String(row.tool);
+    if (keys?.length && keys.every(key => TOLD.has(key))) return;   // settings that have a line of their own, by the same person
+    // 'user' in the row: asked for in so many words. For the tasks it only says that they are the person's own. pressed: the button that
+    // the steward offered, or ('page') one that does the same without it.
+    const asked = row.mayAct === 'user' && !tool.startsWith('steward_schedule_');
+    const by = row.pressed === 'page' || asked && tool.includes('_panel_') ? 'you' : asked || row.pressed === true ? 'you:steward' : 'steward';
+    record(by, 'steward_did', { sessionId: row.targetSessionId, tool, action,
+      ...(tool === 'steward_thread_permission' ? { mode: permissionMode, desktop: capabilities.desktop, watch: capabilities.watch } : {}) });
+  }
+
+  // ── Reading ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  const DAY_FILE = /^workbench-(\d{4}-\d{2}-\d{2})\.ndjson$/, ENOUGH = 60, MOST_DAYS = 14, known = new Map();
+  async function dayOf(day) {
+    const file = path.join(paths.logs, `workbench-${day}.ndjson`), { mtimeMs, size } = await fsp.stat(file), stamp = mtimeMs + '|' + size;
+    if (known.get(day)?.stamp === stamp) return known.get(day).rows;   // the technical entries of a day are many times as much
+    const text = (await readWorkbenchLogFile(file)).text, rows = [];
+    for (const line of text.split('\n')) {
+      if (!line.includes('"kind":"act"')) continue;
+      const row = safeJsonParse(redact(line), null);
+      if (row && row.kind === 'act' && FACTS[row.what]) rows.push(row);
+    }
+    if (known.size > 400) known.clear();
+    known.set(day, { stamp, rows: rows.reverse() });
+    return rows;
+  }
+  // Whole days, newest first, until there is enough to look at. before: go on with the days before this one. older: where to go on, or ''.
+  async function read(config, before) {
+    await flushWorkbenchLogs({ allowFailure: true });
+    const days = (await fsp.readdir(paths.logs).catch(() => [])).map(file => DAY_FILE.exec(file)?.[1]).filter(Boolean).sort().reverse();
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(before || '') ? days.findIndex(day => day < before) : 0, rows = [], ended = new Set();
+    const take = found => { for (const row of found) if (row.what === 'turn' || row.what === 'crew') ended.add(row.run); return found; };
+    let next = from < 0 ? days.length : from;
+    for (const last = next + MOST_DAYS; next < days.length && next < last && rows.length < ENOUGH; next++) {
+      try { rows.push(...take(await dayOf(days[next]))); }
+      catch { rows.push({ what: 'unreadable', day: days[next] }); }   // one line; the days around it can still be read
+    }
+    // A turn or a crew can have ended on a later day than it began: the days before this list are looked through as long as one is open.
+    const open = () => rows.some(row => /_began$/.test(row.what) && !ended.has(row.run));
+    for (let day = from - 1; day >= 0 && open(); day--) take(await dayOf(days[day]).catch(() => []));
+    const live = new Set([...activeAgentRuns.values()].map(one => one.recordRun).filter(Boolean));
+    const shown = rows.filter(row => row.how !== 'none' && !(/_began$/.test(row.what) && ended.has(row.run)))
+      .map(({ kind, run, ...row }) => ({ ...row, ...(/_began$/.test(row.what) ? { running: running.has(run) || live.has(run) } : {}) }));
+    const heads = await listSessions().catch(() => null), titles = new Map((heads || []).map(head => [head.id, sessionDisplayTitle(head)])), threads = {};
+    for (const { sessionId } of shown) if (sessionId && (titles.has(sessionId) || !heads)) threads[sessionId] = titles.get(sessionId) || '';   // not known is not deleted
+    return { ok: true, entries: shown, threads, older: next < days.length ? days[next - 1] : '', keepDays: normalizeStoragePolicy(config.storagePolicy).logsKeepDays };
+  }
+
+  // Those who tell something here go on with their own work whatever happens to the record of it.
+  const quietly = (what, fallback) => (...args) => { try { return what(...args); } catch (error) { logEvent({ kind: 'act_not_recorded', what: what.name, error: String(error?.message || error).slice(0, 200) }); return fallback; } };
+  return Object.freeze({ record: quietly(record), turnBegins: quietly(turnBegins, { over() {} }), turnDid: quietly(turnDid), decided: quietly(decided), settingsChanged: quietly(settingsChanged),
+    threadRights: quietly(threadRights), threadChanged: quietly(threadChanged), stewardDid: quietly(stewardDid), crewBegan: quietly(crewBegan), crewEnded: quietly(crewEnded), useOf: quietly(useOf, 'other'), read, FACTS, WHO });
+})();
+Object.assign(ActivityHooks, ActivityRecord);
 
 // ===================================================================================================
 // v0.8-S2 — persistent PowerShell shell sessions (provider engine only).
@@ -108346,6 +108634,7 @@ async function subwsAct({ sessionId, runId, nodeId, action, session, config, sig
     await subwsUsed(iso);
     settled(node);
     await save();
+    if (['merged', 'discarded'].includes(iso.status)) ActivityHooks.record(byUser ? 'you' : 'assistant', 'helper_work', { sessionId, did: iso.status });
     return { ok: !['conflict', 'blocked'].includes(iso.status), status: iso.status, merged: iso.mergedCount || 0, ...(iso.conflicts ? { conflicts: iso.conflicts } : {}),
       ...(iso.notMerged?.length ? { notMerged: iso.notMerged } : {}), ...(iso.blocked ? { blocked: iso.blocked } : {}), message: subwsDescribe(node) };
   } finally { subwsInUse.delete(key); }
@@ -110733,7 +111022,7 @@ async function handleApi(req, res, pathname) {
     if (hasFirstProviderIntent) delete body.selectFirstChatProvider;
     let next = null;
     try {
-      next = await ConfigPatchHooks.applyConfigPatch(body, { selectFirstChatProvider }); // 06k 填入(见 01 的 ConfigPatchHooks 头注)
+      next = await ConfigPatchHooks.applyConfigPatch(body, { selectFirstChatProvider, by: 'you' }); // 06k 填入(见 01 的 ConfigPatchHooks 头注)
     } catch (error) {
       // 116-3 B1:切全局默认权限到「全自动」缺 confirm:true -> 409,错误码与 13d 的线程级 PATCH 同一个。
       if (error && error.code === 'permission.confirm_required') {
@@ -110787,7 +111076,7 @@ async function handleApi(req, res, pathname) {
     }
     // 117n-M2:走 mutateConfig 的临界区(此前裸 readConfig -> 改字段 -> writeConfig:与并发的
     // /api/config 保存互吞 —— 存角色的那一下能把刚存的 Provider 整份回滚成读时的旧值)。
-    const saved = await mutateConfig(async (config) => { config.agentRoleOverrides = roles; });
+    const saved = await mutateConfig(async (config) => { config.agentRoleOverrides = roles; }, { by: 'you' });
     return send(res, json({ ok: true, scope, roles: saved.config.agentRoleOverrides }));
   }
   if (req.method === 'GET' && pathname === '/api/agent-workflows') {
@@ -110932,7 +111221,7 @@ async function handleApi(req, res, pathname) {
     const body = await readJsonBody(req);
     const result = await setSessionSkillsCore(String(body && body.sessionId || ''), body && body.skills);
     if (!result.ok && result.status === 409) return send(res, apiFailure(result.error, {}, '这条会话在写入期间被撤回过,这次改动没有落盘,请重试', 409));
-    if (!result.ok) return send(res, json({ ok: false, error: result.error }, 404));
+    if (!result.ok) return send(res, json({ ok: false, error: result.error }, 404)); ActivityHooks.record('you', 'thread_skills', { sessionId: body.sessionId });
     return send(res, json({ ok: true, skills: result.skills }));
   }
   // v2.5: 删除用户技能。DELETE /api/skills {id, confirm}。「不要太简单」的摩擦:confirm 必须等于 id
@@ -110955,7 +111244,7 @@ async function handleApi(req, res, pathname) {
     if (actual !== expected) return send(res, json({ ok: false, error: '路径校验失败:技能目录不在用户技能目录下' }, 400));
     try { await fsp.rm(actual, { recursive: true, force: true }); }
     catch (e) { return send(res, json({ ok: false, error: '删除失败: ' + ((e && e.message) || String(e)) })); }
-    logEvent({ kind: 'skill_delete', id });
+    logEvent({ kind: 'skill_delete', id }); ActivityHooks.record('you', 'skill', { did: 'removed', name: id });
     return send(res, json({ ok: true, id, removed: true }));
   }
   // ── v2 跨会话记忆(团队模式 v2 Phase 3, 设计稿 C) ─────────────────────────────────────────────
@@ -111191,7 +111480,7 @@ async function handleApi(req, res, pathname) {
     const body = await readJsonBody(req);
     const sid = safeSessionId(body.sessionId);
     if (!sid) return send(res, apiSessionIdInvalid());
-    const receipt = requestSessionExecutionStop(sid, body.expectedExecution, 'stopped');
+    const receipt = requestSessionExecutionStop(sid, body.expectedExecution, 'stopped', 'you');
     if (!receipt.ok) return send(res, apiFailure(receipt.error, {}, receipt.error, 409));
     const { stopped, queuedStopped, alreadyRequested } = receipt;
     // 121-K5(34 号文 §4.4 末条;33 号文 §0 记的那条不对称):管家按的停止进决策日志,用户手按的不进 ——
@@ -111306,7 +111595,7 @@ async function handleApi(req, res, pathname) {
     }
     const list = autonomyGrants.get(sessionId) || [];
     list.push(g);
-    autonomyGrants.set(sessionId, list);
+    autonomyGrants.set(sessionId, list); ActivityHooks.record('you', 'pass', { sessionId, did: 'given', until: g.expiresAt, use: ActivityHooks.useOf({ name: g.tool }), turnOnly: g.scope === 'run', count: g.maxUses });
     logEvent({ kind: 'autonomy_grant_issued', grantId: g.grantId, sessionId, tool: g.tool, tier: g.tier, scope: g.scope, pathGlob: g.pathGlob, cmdAllow: g.cmdAllow, netAllowed: g.netAllowed, maxUses: g.maxUses, ttlMs: g.ttlMs });
     const reg = activeChildren.get(sessionId);
     if (reg && reg.onEvent) { try { reg.onEvent({ type: 'autonomy_grant', grants: listGrantsView(sessionId) }); } catch { /* stream gone */ } }
@@ -111320,7 +111609,7 @@ async function handleApi(req, res, pathname) {
     let n = 0;
     if (body.all === true) n = revokeAllGrants(sessionId, 'ui-revoke-all');
     else if (body.grantId) n = revokeGrant(sessionId, String(body.grantId)) ? 1 : 0;
-    else return send(res, json({ ok: false, error: '需提供 grantId 或 all:true' }, 400));
+    else return send(res, json({ ok: false, error: '需提供 grantId 或 all:true' }, 400)); if (n && body.all !== true) ActivityHooks.record('you', 'pass', { sessionId, did: 'taken', count: n });
     const reg = activeChildren.get(sessionId);
     if (reg && reg.onEvent) { try { reg.onEvent({ type: 'autonomy_grant', grants: listGrantsView(sessionId) }); } catch { /* stream gone */ } }
     return send(res, json({ ok: true, revoked: n, grants: listGrantsView(sessionId) }));
@@ -111712,7 +112001,7 @@ async function handleApi(req, res, pathname) {
     const typeFilter = (q.get('type') || '').trim() || null;
     const config = await readConfig();
     try {
-      return send(res, json(await collectAudit(config, { limit, sourceFilter, typeFilter })));
+      return send(res, json(q.get('view') === 'record' ? await ActivityHooks.read(config, q.get('before')) : await collectAudit(config, { limit, sourceFilter, typeFilter })));
     } catch (e) {
       if (String(e && e.code || '').startsWith('work_data')) return sendError(res, e);
       return send(res, json({ ok: false, error: String(e && e.message || e) }, 500));
@@ -113184,7 +113473,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
       // 显式再导入覆盖撤销:把该 id 从 dismissedMcpIds 移除(与 import-config/apply 同语义)。
       config.dismissedMcpIds = (Array.isArray(config.dismissedMcpIds) ? config.dismissedMcpIds : []).filter(x => x !== cleaned.id);
       return { value: updated };
-    });
+    }, { by: 'you' });
     if (!imp.ok && imp.value && imp.value.confirm) return send(res, mcpIdExists(imp.value));
     if (!imp.ok) return send(res, json({ ok: false, error: imp.value === 'reserved' ? 'toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id' : '外部 MCP 数量已达上限(最多 10 个),请先移除一个再导入' }));
     const next = imp.config; const updated = imp.value;
@@ -113247,7 +113536,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
       const reImported = new Set([...added, ...updated]);
       config.dismissedMcpIds = (Array.isArray(config.dismissedMcpIds) ? config.dismissedMcpIds : []).filter(x => !reImported.has(x));
       return { value: { added, updated, skipped } };
-    });
+    }, { by: 'you' });
     if (!imp.ok && imp.value && imp.value.confirm) return send(res, mcpIdExists(imp.value));
     if (!imp.ok) return send(res, json({ ok: false, error: '没有可导入的条目', skipped: imp.value.skipped }));
     const next = imp.config; const { added, updated, skipped } = imp.value;
@@ -113299,14 +113588,14 @@ async function handleMcpApiRoutes(req, res, pathname) {
     const id = String((body && body.id) || '').trim();
     if (!id) return send(res, json({ ok: false, error: 'id is required' }, 400));
     if (body.oneAtATime !== undefined && body.enabled === undefined && [true, false, null].includes(body.oneAtATime)) {   // 一次只给一个代理用:是 / 否 / 自动
-      const r = await mutateMcpConnector({ op: 'set-one-at-a-time', id, oneAtATime: body.oneAtATime });
+      const r = await mutateMcpConnector({ op: 'set-one-at-a-time', id, oneAtATime: body.oneAtATime, by: 'you' });
       return send(res, r.ok ? json({ ok: true, id, oneAtATime: body.oneAtATime }) : json({ ok: false, error: r.error }, r.status));
     }
     if (typeof (body && body.enabled) !== 'boolean') return send(res, json({ ok: false, error: 'enabled 必须是布尔值(true=启用 / false=停用)' }, 400));
     const enabled = body.enabled;
     // 117n-M2:源守卫 / 改 list / 落盘 / invalidateMcpRuntime / 重生成 .mcp.json / drop-in 遮蔽警告 /
     // 审计,全部下沉进 mutateMcpConnector(04),与工具面 mcp_configure 共用同一条路径。这里只剩 HTTP 形状。
-    const r = await mutateMcpConnector({ op: 'set-enabled', id, enabled });
+    const r = await mutateMcpConnector({ op: 'set-enabled', id, enabled, by: 'you' });
     if (!r.ok) return send(res, json({ ok: false, error: r.error }, r.status));
     return send(res, json({ ok: true, id, enabled, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: r.claudeKeeps } : {}) }));
   }
@@ -113317,7 +113606,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     if (!id) return send(res, json({ ok: false, error: 'id is required' }, 400));
     // 117n-M2:同 toggle,整段下沉进 mutateMcpConnector(04)—— 含 dismissedMcpIds 记账与 drop-in
     // 遮蔽告知(55b 对抗审查那条:删除遮蔽同 id drop-in 的 config 条目后 drop-in 版本会静默接管)。
-    const r = await mutateMcpConnector({ op: 'remove', id });
+    const r = await mutateMcpConnector({ op: 'remove', id, by: 'you' });
     if (!r.ok) return send(res, json({ ok: false, error: r.error }, r.status));
     return send(res, json({ ok: true, id, removed: true, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: r.claudeKeeps } : {}) }));
   }
@@ -113369,7 +113658,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
     // /api/config 保存互相吞:一次并发就能让刚存的存储策略或刚存的 Provider 其中一份凭空消失)。
     const saved = (await mutateConfig(async (config) => {
       config.storagePolicy = { ...(config.storagePolicy || {}), ...src };
-    })).config;
+    }, { by: 'you' })).config;
     return send(res, json({ ok: true, policy: normalizeStoragePolicy(saved.storagePolicy) }));
   }
   if (req.method === 'POST' && pathname === '/api/storage/clean') {
@@ -113424,6 +113713,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
       // C4:记下「用户撤销了哪回合的什么」—— checkpoint_list 据此标 reverted,下一个 provider 回合起跑时 09 把它写成一行告知
       // 追加到那条 user 消息(见 02 journalRevertLogRecord 头注)。旁路写,失败只是模型少收到一句告知。
       await journalRevertLogRecord(sessionId, rollback.reverted).catch(() => {});
+      ActivityHooks.record('you', 'files_back', { sessionId, files: rollback.reverted?.length, failed: rollback.failed?.length });
     }
     return send(res, json(rollback));
   }
@@ -114447,6 +114737,7 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     const r = await runOverlayPs1(OVERLAY_PS1(), 'apply', overlayRoot, target, force ? ['-Force'] : []);
     await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {});
     logEvent({ kind: 'overlay_apply', ok: !!(r.ok && r.json && r.json.ok), version: r.json && r.json.version, force });
+    if (r.ok && r.json && r.json.ok) ActivityHooks.record('you', 'update', { did: 'added' });
     if (!r.ok || !r.json) return send(res, json({ ok: false, error: (r && r.error) || 'PS1 调用失败', raw: r && r.raw }, 500));
     return send(res, json(r.json));
   }
@@ -114469,6 +114760,7 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     // -Force:API 跑在服务内,PS1 rollback 默认拒(服务在跑);-Force 跳过端口拒,文件覆写后 restart 加载恢复的旧文件(同 apply 语义)。
     const r = await runOverlayPs1(OVERLAY_PS1(), 'rollback', null, target, ['-Force']);
     logEvent({ kind: 'overlay_rollback', ok: !!(r.ok && r.json && r.json.ok) });
+    if (r.ok && r.json && r.json.ok) ActivityHooks.record('you', 'update', { did: 'removed' });
     if (!r.ok || !r.json) return send(res, json({ ok: false, error: (r && r.error) || 'PS1 调用失败', raw: r && r.raw }, 500));
     return send(res, json(r.json));
   }
@@ -114707,10 +114999,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
   // clears unpinned sessions and can preserve the currently open session supplied by the UI.
   if (req.method === 'POST' && pathname === '/api/sessions/bulk-delete') {
     const body = await readJsonBody(req);
-    return send(res, json(await bulkDeleteUnpinnedSessions({
-      preserveSessionId: body && body.preserveSessionId,
-      purgeAssociated: Boolean(body && body.purgeAssociated),
-    })));
+    const done = await bulkDeleteUnpinnedSessions({ preserveSessionId: body && body.preserveSessionId, purgeAssociated: Boolean(body && body.purgeAssociated) });
+    if (done.deletedCount) ActivityHooks.record('you', 'threads_deleted', { count: done.deletedCount });
+    return send(res, json(done));
   }
   // 135c(用户 2026-09-23「会话内的后台任务进度」;拍板:只在对应线程里显示、跑完即消失、能停但先确认、
   // 别的线程只在左栏打一个小标记)。四条路由,都排在下面 '/api/sessions/' 通配分支之前(否则
@@ -114755,7 +115046,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           return send(res, json(result.ok ? { ok: true, state: 'stopped' } : { ok: false, error: 'background command not found' }, result.ok ? 200 : 404));
         }
         if (taskId.startsWith('run:')) {
-          const result = await agentRunActionCommand({ sessionId: sid, runId: taskId.slice(4), action: 'stop' });
+          const result = await agentRunActionCommand({ sessionId: sid, runId: taskId.slice(4), action: 'stop', by: 'you' });
           logEvent({ kind: 'background_task_stop', sessionId: sid, taskId, ok: result.status === 200, by: 'user' });
           return send(res, json(result.body, result.status));
         }
@@ -114963,7 +115254,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 列表只发布 safeSessionId 合法的 id(02 重建索引的判据),不合法的 id 不可能是一条会话:先回 400,
       // 不再对它跑 stopSession / revokeAllGrants / 一串 unlink,再回一个假的 ok:true。
       if (!safeSessionId(id)) return send(res, apiSessionIdInvalid());
-      return send(res, json(await deleteSession(id)));
+      const there = fs.existsSync(sessionPath(id)), gone = await deleteSession(id);
+      if (there) ActivityHooks.record('you', 'threads_deleted', { count: 1 });
+      return send(res, json(gone));
     }
   }
   return false;
@@ -116239,7 +116532,7 @@ async function decideIntervention(command = {}) {
       toStatus,
       {
         source,
-        decidedBy: String(command.decidedBy || 'user'),
+        decidedBy: String(command.decidedBy || 'user'), who: command.who, kept: command.who === 'you' && payload.scope === 'session',
         idempotencyKey,
         decisionFingerprint,
         preflight,
@@ -116556,6 +116849,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     const result = await decideIntervention({
       missionId: entry.sessionId,
       interventionId: requestId,
+      who: body.standing === true ? 'earlier' : 'you',   // standing: the page answers by "do not ask again in this thread"
       payload: behavior === 'allow'
         ? { action: 'allow', updatedInput: body.updatedInput, ...(body.scope === 'session' ? { scope: 'session' } : {}) }
         : { action: 'deny', message: body.message || 'denied by user' },
@@ -116697,12 +116991,12 @@ async function agentRunActionCommand(input) {
       saveAgentRun(live.run).catch(() => {}); // 对抗轮修: 追写快照,让 eventSeq 尽快落盘(缩小崩溃重号窗口)
       return { status: 200, body: { ok: true, state: 'running' } };
     }
-    return { status: 200, body: await launchPersistedAgentRun({ sessionId, runId, interventionKind: 'resume' }) };
+    return { status: 200, body: await launchPersistedAgentRun({ sessionId, runId, interventionKind: 'resume', by: o.by }) };
   }
   if (action === 'stop') {
     if (!live) return { status: 409, body: { ok: false, error: '工作流当前未运行' } };
     const wasStopping = live.stopRequested === true; // 对抗轮 P3(#8): 重复 stop 不重复计
-    live.stopRequested = true; live.paused = false; try { if (live.ctrl) live.ctrl.abort(); } catch {}
+    live.stopRequested = true; live.stopBy ||= o.by; live.paused = false; try { if (live.ctrl) live.ctrl.abort(); } catch {}
     const waiters = live.resumeWaiters.splice(0); for (const wake of waiters) wake();
     if (!wasStopping) bumpRunIntervention(live.run, 'stop'); // 29c
     appendAgentRunEvent(live.run, { type: 'run_stop_requested' }); // 25.3
@@ -116716,10 +117010,10 @@ async function agentRunActionCommand(input) {
     if (o.retry) {
       if (o.cascade) return { status: 400, body: { ok: false, error: '换模型重试仅恢复受阻的后继节点。' } };
       const { engine, provider, model, taskAmend, expectedAttempt } = o.retry;
-      const body = await retryFailedAgentNode({ sessionId, runId, nodeId, engine, provider, model, taskAmend, expectedAttempt, signal: o.signal, allowPrompt: o.allowPrompt });
+      const body = await retryFailedAgentNode({ sessionId, runId, nodeId, engine, provider, model, taskAmend, expectedAttempt, signal: o.signal, allowPrompt: o.allowPrompt, by: o.by });
       return { status: body.ok ? 200 : body.reason === 'permission_denied' ? 403 : 409, body };
     }
-    return { status: 200, body: await launchPersistedAgentRun({ sessionId, runId, retryNodeId: nodeId, retryCascade: o.cascade === true, interventionKind: 'retry_node' }) };
+    return { status: 200, body: await launchPersistedAgentRun({ sessionId, runId, retryNodeId: nodeId, retryCascade: o.cascade === true, interventionKind: 'retry_node', by: o.by }) };
   }
   // Directional node steering. Provider nodes consume at their next iteration boundary; Claude nodes consume
   // through the live stream-json stdin channel. Queued nodes keep the message until their model starts.
@@ -116817,7 +117111,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
       const scoped = action === 'retry_node' && ['engine', 'provider', 'model', 'taskAmend', 'expectedAttempt'].some(field => Object.hasOwn(body, field));
       const controller = scoped ? new AbortController() : null;
       if (controller) res.once('close', () => controller.abort());
-      const cmd = await agentRunActionCommand({ sessionId, runId, action, nodeId: body.nodeId, text: body.text, cascade: body.cascade === true,
+      const cmd = await agentRunActionCommand({ sessionId, runId, action, by: 'you', nodeId: body.nodeId, text: body.text, cascade: body.cascade === true,
         ...(scoped ? { retry: body, signal: controller.signal } : {}) });
       if (cmd) return send(res, json(cmd.body, cmd.status));
     }
@@ -116838,6 +117132,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
       });
       if (!run || run.sessionId !== sessionId) return send(res, json({ ok: false, error: 'agent run not found' }, 404));
       const applied = await applyAgentWorktree(run, nodeId).catch(e => ({ ok: false, error: String(e && (e.gitStderr || e.message) || e) }));
+      if (applied.ok) ActivityHooks.record('you', 'helper_work', { sessionId, did: 'merged' });
       return send(res, json(applied, applied.ok ? 200 : 409));
     }
     // 75b compatibility adapter: pool approval/rejection shares decideIntervention with the Mission contract.
@@ -116882,6 +117177,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
       // The folders of the helpers go with the record. Changes in them that are not in the project are lost for good: say whose, and ask first.
       if (query.get('discard') !== '1') for (const { id, isolation } of own) if (isolation.v === 2 ? await SubWorkspaceHooks.holdsWork(isolation, true) : isolation.status === 'ready' && isolation.path) unmerged.push(String(id));
       if (unmerged.length) return send(res, apiFailure('agent_run.unmerged_changes', { helpers: unmerged.join(', ') }, 'These helpers have changes that are not in the project yet: ' + unmerged.join(', ') + '. Deleting the record deletes them, too.', 409));
+      if (query.get('discard') === '1') ActivityHooks.record('you', 'helper_work', { sessionId, did: 'discarded' });
       for (const node of own) await cleanupAgentWorktree(node.isolation);
       // Relay identities retain their original M3 receipt after history removal.
       // Removing both ordinary history rows must never make a used ID fresh.
@@ -119661,6 +119957,7 @@ function stewardAppendDecision(row) {
     undoRef: (row && row.undoRef) || null,
     basis: (row && row.basis && typeof row.basis === 'object') ? row.basis : {},
   };
+  ActivityHooks.stewardDid({ ...record, pressed: row && row.pressed });
   stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().withOperation(async operation => {
     const journal = stewardDecisionJournal(), file = stewardDecisionsPath();
     await journal.preflight(operation);
@@ -121842,7 +122139,7 @@ async function stewardImplThreadNew(args, ctx, config) {
   const registration = await launched.registration;
   const undoRef = registration ? { kind: 'thread_new', sessionId: session.id, ...registration } : { kind: 'none', sessionId: session.id };
   stewardAppendDecision({
-    tool: 'steward_thread_new',
+    tool: 'steward_thread_new', pressed: ctx?.userPressed,
     args: {
       title: session.title, missionId: session.missionId, briefChars: composed.text.length,
       supplementChars: composed.supplement.length, truncated: composed.truncated, tier: tiered.tier,
@@ -122136,7 +122433,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   const delivered = await StewardHooks.relayDeliver({
     sessionId, message, attachments, revision: !!revision, title: sessionDisplayTitle(head), source: 'steward_thread_continue', typedAsked: ctx?.typedAsked,
     answerGuard: decided => { gate.decided = decided; return stewardAnswerGate(gate); },
-    answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)),
+    answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)), answeredBy: () => gate.used ? 'steward' : 'you:steward',
     beforeSteer: async () => await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId),
     launch: async () => {
       const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
@@ -122159,7 +122456,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   const finalUndoRef = deliveredChannel === 'turn' ? undoRef : { kind: 'none', sessionId, channel: deliveredChannel };
 
   stewardAppendDecision({
-    tool: 'steward_thread_continue',
+    tool: 'steward_thread_continue', pressed: ctx?.userPressed,
     // 117l D2:走的哪条通道进决策日志 —— 行动流水里「答了一道提问」与「开了一个新回合」是两件事。
     args: { messageChars: message.length, channel: String(delivered && delivered.channel || 'turn') },
     targetSessionId: sessionId,
@@ -122243,7 +122540,7 @@ async function stewardImplThreadRename(args, ctx, config) {
   if (!session) return stewardFail('not_found', `thread ${sessionId} not found`);
   const undoRef = { kind: 'title', sessionId, previousTitle };
   stewardAppendDecision({
-    tool: 'steward_thread_rename',
+    tool: 'steward_thread_rename', pressed: ctx?.userPressed,
     args: { title, previousTitle },
     targetSessionId: sessionId,
     permissionMode: stewardThreadPermissionMode(session, config),
@@ -122309,12 +122606,12 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
     return stewardFail('not_changed', '这条线程已经在这个目录里了,不用改', { sessionId, cwd: stewardSanitizeText(previousCwd).slice(0, 200) });
   }
   // 复用顶栏那条既有写路径(updateSessionMeta 的 patch.cwd),不另开第二条。
-  const session = await updateSessionMeta(sessionId, { cwd: want });
+  const session = await updateSessionMeta(sessionId, { cwd: want }, { by: 'steward' });
   if (!session) return stewardFail('not_found', `thread ${sessionId} not found`);
   const undoRef = { kind: 'cwd', sessionId, previousCwd };
   const worksStayedIn = await hyperlinkWorksStayedIn(previousCwd, want);
   stewardAppendDecision({
-    tool: 'steward_thread_workspace',
+    tool: 'steward_thread_workspace', pressed: ctx?.userPressed,
     args: { cwd: want, previousCwd },
     targetSessionId: sessionId,
     permissionMode: currentMode,
@@ -122375,9 +122672,9 @@ async function stewardImplThreadPermission(args, ctx, config) {
     const asked = ctx?.trigger === 'user' && (ctx?.userPressed === true || await stewardUserAskedWatch(ctx, watch, title + ' ' + sessionMeta(head).title, await stewardOtherThreadTitles(sessionId)));
     if (stewardWatchOf(head) === watch || previous === watch && (watch || !asked)) return { ...done, changed: false };
     if (!asked) return stewardFail('propose_required', '把看管切换作为单独按钮交给用户确认', { reason: 'confirm_required', sessionId, capabilities: { watch } });
-    const saved = await updateSessionMeta(sessionId, { stewardWatch: watch, ...(watch ? { stewardWatchNote: '' } : {}) });
+    const saved = await updateSessionMeta(sessionId, { stewardWatch: watch, ...(watch ? { stewardWatchNote: '' } : {}) }, { by: 'steward' });
     if (!saved || saved.stewardWatch !== watch) return stewardFail('not_found', '该线程已不可用，请核对状态');
-    stewardAppendDecision({ tool: 'steward_thread_permission', args: { capabilities: { watch }, previous },
+    stewardAppendDecision({ tool: 'steward_thread_permission', pressed: ctx?.userPressed, args: { capabilities: { watch }, previous },
       targetSessionId: sessionId, permissionMode: stewardThreadPermissionMode(head, config), mayAct: 'user',
       undoRef: { kind: 'none', sessionId } });
     return { ...done, changed: previous !== watch };
@@ -122402,7 +122699,7 @@ async function stewardImplThreadPermission(args, ctx, config) {
   const session = await updateSessionMeta(sessionId, {
     ...(hasMode ? { permissionMode: target } : {}),
     ...(hasDesktop ? { desktopTools: wantDesktop } : {}),
-  });
+  }, { by: 'steward' });
   if (!session) return stewardFail('not_found', `thread ${sessionId} not found`);
   const effectiveMode = hasMode ? target : current;
   // undoRef 与既有形状同款(一键改回):动了能力轴就标 kind:'desktop',否则仍是 'permission'。
@@ -122410,7 +122707,7 @@ async function stewardImplThreadPermission(args, ctx, config) {
     ? { kind: 'desktop', sessionId, previous: previousDesktop, ...(hasMode ? { previousPermissionMode: previous } : {}) }
     : { kind: 'permission', sessionId, previous };
   stewardAppendDecision({
-    tool: 'steward_thread_permission',
+    tool: 'steward_thread_permission', pressed: ctx?.userPressed,
     args: {
       ...(hasMode ? { permissionMode: target, previous } : {}),
       ...(hasDesktop ? { capabilities: { desktop: wantDesktop }, previousDesktop } : {}),
@@ -122418,7 +122715,7 @@ async function stewardImplThreadPermission(args, ctx, config) {
     targetSessionId: sessionId,
     permissionMode: effectiveMode,
     // 放宽那一次是【用户按的】,如实记 'user'(与 config_set 的 confirm 档同口径);其余仍是 'auto'。
-    mayAct: wantDesktop === true ? 'user' : 'auto',
+    mayAct: widening ? 'user' : 'auto',
     undoRef,
     basis: { previousEffective: current },
   });
@@ -122484,7 +122781,7 @@ async function stewardImplThreadNote(args, ctx, config) {
   // 而不是某个 id(既有插话通道就没有 id 这个东西,编一个出来只会骗人)。
   const undoRef = { kind: 'note', sessionId, text: STEWARD_NOTE_PREFIX + text, queued: Number(body.queued) || 0, injected: body.injected === true };
   stewardAppendDecision({
-    tool: 'steward_thread_note',
+    tool: 'steward_thread_note', pressed: ctx?.userPressed,
     args: { textChars: text.length },
     targetSessionId: sessionId,
     permissionMode,
@@ -122557,7 +122854,7 @@ async function stewardImplQuickAsk(args, ctx, config) {
   const registration = await launched.registration;
   const undoRef = registration ? { kind: 'thread_new', sessionId: session.id, ...registration } : { kind: 'none', sessionId: session.id };
   stewardAppendDecision({
-    tool: 'steward_quick_ask',
+    tool: 'steward_quick_ask', pressed: ctx?.userPressed,
     args: { chars: question.length, tier: quickTier.tier, cwdSource: quickCwdSource, ...selection },
     targetSessionId: session.id,
     permissionMode: stewardThreadPermissionMode(session, config),
@@ -123273,7 +123570,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
     expectedVersion,
     idempotencyKey: makeId('stew'),
     source: 'steward',
-    decidedBy: 'steward',
+    decidedBy: 'steward', who: byHand ? 'you:steward' : 'steward',
     contractRequest: !ownAnswer,   // 管家自己的主意要在答案里写明是谁的主意,那份正文是这里拼的,不走外部请求的字段契约
   });
   const body = (result && result.body) || {};
@@ -123285,7 +123582,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
     : null;
   if (body.ok === true) {
     stewardAppendDecision({
-      tool: 'steward_decide',
+      tool: 'steward_decide', pressed: ctx?.userPressed,
       args: { type, action, toolName, tier, interventionId, expectedVersion, ...(rawPayload.feedback ? { feedback: sessionTextPrefix(String(rawPayload.feedback), 400) } : {}) },
       targetSessionId: missionId,
       permissionMode,
@@ -123482,7 +123779,7 @@ async function stewardImplRunAction(args, ctx, config) {
   // 给节点的那句话也是递进线程的文字:读过外部内容的回合,标记先落到这条线程上。
   if (action === 'steer_node' && activeAgentRuns.has(runId) && !await stewardTaintThread(sessionId, stewardCarryTaint(ctx))) return stewardTaintUndeliverable(ctx, sessionId);
   const cmd = await agentRunActionCommand({
-    sessionId, runId, action,
+    sessionId, runId, action, by: ctx?.userPressed === true ? 'you:steward' : 'steward',
     nodeId: args.nodeId,
     ...(automaticRetry ? { retry, allowPrompt: false } : {}),
     text: args.message == null ? '' : String(args.message),
@@ -123498,7 +123795,7 @@ async function stewardImplRunAction(args, ctx, config) {
     ? { kind: 'run_action', sessionId, runId, action: 'resume' }
     : { kind: 'none', note: '不可撤销' };
   stewardAppendDecision({
-    tool: 'steward_run_action',
+    tool: 'steward_run_action', pressed: ctx?.userPressed,
     args: { action, runId, nodeId: String(args.nodeId || '') },
     targetSessionId: sessionId,
     permissionMode,
@@ -123706,7 +124003,7 @@ async function stewardImplMemoryWrite(args, ctx, config) {
       if (revived) { existing.state = 'active'; existing.kind = kind; existing.revivedFrom = 'vetoed'; }
       // undo 的落点与面板「恢复」同源:撤销这一次复活 = 把它放回 vetoed。普通合并没有状态变化,仍是 null。
       const undoRef = { kind: 'memory', id: existing.id, prev: revived ? 'vetoed' : null };
-      stewardAppendDecision({ tool: 'steward_memory_write', args: { kind, chars: text.length, merged: true, ...(revived ? { supersedesVetoed: existing.id } : {}) }, targetSessionId: String(sourceRef.sessionId || ''), permissionMode: '', mayAct: 'auto', undoRef, basis: { memoryIds: [existing.id] } });
+      stewardAppendDecision({ tool: 'steward_memory_write', pressed: ctx?.userPressed, args: { kind, chars: text.length, merged: true, ...(revived ? { supersedesVetoed: existing.id } : {}) }, targetSessionId: String(sourceRef.sessionId || ''), permissionMode: '', mayAct: 'auto', undoRef, basis: { memoryIds: [existing.id] } });
       return { persist: true, result: { ok: true, id: existing.id, merged: true, ...(revived ? { revived: true } : {}), undoRef } };
     }
     const activeCount = store.entries.filter(e => e.state === 'active').length;
@@ -123733,13 +124030,13 @@ async function stewardImplMemoryWrite(args, ctx, config) {
     };
     store.entries.push(entry);
     const undoRef = { kind: 'memory', id: entry.id, prev: null };
-    stewardAppendDecision({ tool: 'steward_memory_write', args: { kind, chars: text.length, merged: false }, targetSessionId: entry.sourceSessionId, permissionMode: '', mayAct: 'auto', undoRef, basis: { memoryIds: [entry.id] } });
+    stewardAppendDecision({ tool: 'steward_memory_write', pressed: ctx?.userPressed, args: { kind, chars: text.length, merged: false }, targetSessionId: entry.sourceSessionId, permissionMode: '', mayAct: 'auto', undoRef, basis: { memoryIds: [entry.id] } });
     return { persist: true, result: { ok: true, id: entry.id, merged: false, undoRef } };
   });
 }
 
 // 16) steward_memory_veto
-async function stewardImplMemoryVeto(args) {
+async function stewardImplMemoryVeto(args, ctx) {
   const id = String(args.id || '');
   if (!id) return stewardFail('invalid_request', 'id is required');
   return stewardMutateMemory(async store => {
@@ -123752,7 +124049,7 @@ async function stewardImplMemoryVeto(args) {
     entry.state = 'vetoed';
     entry.updatedAt = nowIso();
     const undoRef = { kind: 'memory', id, prev };
-    stewardAppendDecision({ tool: 'steward_memory_veto', args: { id }, targetSessionId: entry.sourceSessionId, permissionMode: '', mayAct: 'auto', undoRef, basis: { memoryIds: [id] } });
+    stewardAppendDecision({ tool: 'steward_memory_veto', pressed: ctx?.userPressed, args: { id }, targetSessionId: entry.sourceSessionId, permissionMode: '', mayAct: 'auto', undoRef, basis: { memoryIds: [id] } });
     return { persist: true, result: { ok: true, id, state: 'vetoed', undoRef } };
   });
 }
@@ -124366,7 +124663,7 @@ async function stewardImplNotify(args, ctx, config) {
   stewardNotifyRecord(now);
   RUYI_EVENTS.emit('steward.notify', { sessionId: sid, kind, text });
   stewardAppendDecision({
-    tool: 'steward_notify', args: { kind, chars: text.length }, targetSessionId: sid,
+    tool: 'steward_notify', pressed: ctx?.userPressed, args: { kind, chars: text.length }, targetSessionId: sid,
     permissionMode: '', mayAct: 'auto', undoRef: { kind: 'none' }, basis: {},
   });
   // 如实说「送出去了」而不是「他看到了」:静默时段与前台判定在前端,这里不知道结果。
@@ -124567,7 +124864,7 @@ async function stewardImplConfigSet(args, ctx, config) {
   // keys/probe/before 三处算完【之后】才塞,免得它被当成一个待写的配置键。
   patch.confirm = true;
   let saved;
-  try { saved = await ConfigPatchHooks.applyConfigPatch(patch, { capture: true, expected }); }
+  try { saved = await ConfigPatchHooks.applyConfigPatch(patch, { capture: true, expected, by: confirmKeys.length || ctx?.userPressed === true ? 'you:steward' : 'steward' }); }
   catch (error) { if (error && error.code === 'config.conflict') return stewardFail('config.conflict', error.message); throw error; }
   const next = saved.config;
   const before = Object.fromEntries(keys.map(key => [key, maskProviders(saved.previous)[key]]));
@@ -124580,7 +124877,7 @@ async function stewardImplConfigSet(args, ctx, config) {
   const receipt = stewardSettingsReceipt(keys, saved.previous, next);
   const undoRef = { kind: 'config', before, after: applied, receipt, ...(canUndo ? { action: { tool: 'steward_config_set', args: { patch: before, expected: applied, scope: 'application', undo: true } } } : {}) };
   stewardAppendDecision({
-    tool: 'steward_config_set',
+    tool: 'steward_config_set', pressed: ctx?.userPressed,
     args: { keys, confirmed: confirmKeys.length > 0 },
     targetSessionId: '',
     permissionMode: '',
@@ -124643,7 +124940,7 @@ async function stewardImplSkillToggle(args, ctx, config) {
   if (!result.ok && result.status === 409) return stewardFail('version_conflict', '这条线程在写入期间被撤回过,技能没有改成,请重试');   // 128b
   if (!result.ok) return stewardFail('not_found', String(result.error || 'session not found'));
   stewardAppendDecision({
-    tool: 'steward_skill_toggle',
+    tool: 'steward_skill_toggle', pressed: ctx?.userPressed,
     args: { skills: result.skills.map(s => s.id) },
     targetSessionId: sessionId,
     permissionMode: stewardThreadPermissionMode(head, config),
@@ -124771,7 +125068,7 @@ async function handleStewardApiRoutes(req, res, pathname) {
     const gate = await stewardPanelGate(req); if (gate) return send(res, gate);
     const body = await readJsonBody(req).catch(() => ({}));
     await stewardPreflightDecision();
-    const result = await stewardImplMemoryVeto({ id: (body && body.id) || '' });
+    const result = await stewardImplMemoryVeto({ id: (body && body.id) || '' }, { userPressed: 'page' });
     return send(res, result.ok === false ? stewardPanelFailure(result) : json(result));
   }
 
@@ -129438,7 +129735,7 @@ async function stewardRelayDeliver(input) {
       missionId: sid,
       interventionId: decided.questionId,
       payload: { action: 'answer', normalizedAnswer },
-      source: o.person ? 'legacy_question' : 'steward_relay',   // 审计里与问答卡上的回答同一类:都是用户自己答的
+      source: o.person ? 'legacy_question' : 'steward_relay', who: o.person ? 'you' : typeof o.answeredBy === 'function' ? o.answeredBy() : 'steward',   // 审计里与问答卡上的回答同一类:都是用户自己答的
       contractRequest: false,
     });
     if (!result || result.status !== 200) {
@@ -129690,7 +129987,7 @@ async function stewardImplThreadPrioritize(args, ctx, config) {
     return { ok: true, sessionId, prioritized: false, reason: String(result.reason || 'not_queued'), wait: null };
   }
   stewardAppendDecision({
-    tool: 'steward_thread_prioritize',
+    tool: 'steward_thread_prioritize', pressed: ctx?.userPressed,
     args: { sessionId },
     targetSessionId: sessionId,
     permissionMode: stewardThreadPermissionMode(head, config),
@@ -129732,7 +130029,7 @@ async function stewardImplThreadStop(args, ctx, config) {
   if (stewardRawKind(head) === 'steward') return stewardFail('invalid_target', 'the steward session cannot stop its own turn');
   const reason = stewardSanitizeText(args.reason).trim().slice(0, STEWARD_STOP_REASON_MAX);
 
-  const receipt = requestSessionExecutionStop(sessionId, args.expectedExecution, 'steward-stop');
+  const receipt = requestSessionExecutionStop(sessionId, args.expectedExecution, 'steward-stop', ctx?.userPressed === true ? 'you' : 'steward');
   if (!receipt.ok) return stewardFail(receipt.error, receipt.error + ': read thread_status before stopping', { sessionId });
   const { stopped, queuedStopped, alreadyRequested } = receipt;
   if (!stopped && !queuedStopped) return stewardFail('not_running', '这条线程现在没有在跑,不用停', { sessionId });
@@ -129741,7 +130038,7 @@ async function stewardImplThreadStop(args, ctx, config) {
   // undoRef 诚实标 none,并把用户真正该走的那条路写进 note。
   const undoRef = { kind: 'none', note: '停下的回合不能原样续上;要继续用「接着办」' };
   if (!alreadyRequested) stewardAppendDecision({
-    tool: 'steward_thread_stop',
+    tool: 'steward_thread_stop', pressed: ctx?.userPressed,
     args: { stopped, queuedStopped, ...(reason ? { reason } : {}) },
     targetSessionId: sessionId,
     permissionMode: stewardThreadPermissionMode(head, config),
@@ -129826,7 +130123,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
       return send(res, apiFailure('invalid_session', {}, 'invalid sessionId', 400));
     }
     await stewardPreflightDecision();
-    const result = await stewardImplThreadPrioritize({ sessionId: body.sessionId }, { config }, config);
+    const result = await stewardImplThreadPrioritize({ sessionId: body.sessionId }, { config, userPressed: 'page' }, config);
     // 116g 硬教训:域层的 {ok:false,error} 直接送进 json() 会被 normalizeApiErrorPayload 归一成
     // api.request_failed,稳定信封必须在【路由层】转成 apiFailure。
     if (result && result.ok === false) return send(res, apiFailure(result.error, {}, result.message || result.error, 400));
@@ -132469,7 +132766,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     let tripped = false;
     if (task.state.consecutiveFailures >= SCHEDULER_LIMITS.consecutiveFailuresTrip) {
       task.state.enabled = false;      // 熔断优先于重试(29 号文 §10)
-      tripped = true;
+      tripped = true; ActivityHooks.record('ruyi', 'schedule', { did: 'off' });
     }
     // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
     if (schedMode !== 'manual') {
@@ -132846,7 +133143,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
       await schedulerSaveTasks(operation);
     });
     schedulerEnsureTimer();
-    schedulerEmitChanged(normalized.task.id, 'created', '');
+    schedulerEmitChanged(normalized.task.id, 'created', ''); ActivityHooks.record('you', 'schedule', { did: 'added' });
     return send(res, json({ ok: true, task: schedulerPublicTask(normalized.task, locale) }));
   }
 
@@ -132866,7 +133163,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     // 部分更新:只认这五个顶层键,其余一律不动(id/createdAt/createdBy/revision 由服务端管)。
     // 127 波 2-ter:改档位就走这里 —— target 是整份替换(target.tier 随之生效或消失),不另开工具。
     // workdir 同属服务端自有(S-b):body 里带了也不认,永远取 current 那一份(显式写出来,不靠 ...current 的顺序)。
-    const expectedRevision = current.revision;
+    const expectedRevision = current.revision, wasOn = current.state.enabled;
     const invalid = await schedulerTaskAdmission(async operation => {
       if (!schedulerRuntime.tasks.includes(current) || current.revision !== expectedRevision) throw schedulerStorageFailure('task_changed');
       // Fire registration/reconciliation changes runtime state without changing the
@@ -132912,7 +133209,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     });
     if (invalid) return send(res, apiFailure('scheduler.' + (invalid.about || invalid.code), {}, invalid.message, 400));
     schedulerEnsureTimer();
-    schedulerEmitChanged(id, 'updated', '');
+    schedulerEmitChanged(id, 'updated', ''); ActivityHooks.record('you', 'schedule', { did: current.state.enabled === wasOn ? 'changed' : wasOn ? 'off' : 'on' });
     return send(res, json({ ok: true, task: schedulerPublicTask(current, locale) }));
   }
 
@@ -132932,7 +133229,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     // **删定义不删历史回执**(37 号文 §1):fires-v1.ndjson 一个字节都不动 —— 它是 append-only 的账,
     // 「这条任务当初真的跑过」是既成事实,不因为定义没了就该消失。
     schedulerEnsureTimer();
-    schedulerEmitChanged(id, 'deleted', '');
+    schedulerEmitChanged(id, 'deleted', ''); ActivityHooks.record('you', 'schedule', { did: 'removed' });
     return send(res, json({ ok: true, id }));
   }
 
@@ -133111,7 +133408,7 @@ async function stewardImplScheduleCreate(args, ctx, config) {
   const row = schedulerToolRow(normalized.task);
   const tier = String(normalized.task.target.tier || '');
   stewardAppendDecision({
-    tool: 'steward_schedule_create',
+    tool: 'steward_schedule_create', pressed: ctx?.userPressed,
     args: { id: row.id, title: row.title, scheduleKind: normalized.task.schedule.kind, payloadKind: row.payloadKind, ...(tier ? { tier } : {}) },
     targetSessionId: '', permissionMode: String(normalized.task.autonomy.permissionMode || ''), mayAct: 'user',
     undoRef: { kind: 'schedule', id: row.id, prev: null },
@@ -133197,7 +133494,7 @@ async function schedulerToolSetEnabled(args, ctx, config, wantEnabled, toolName)
   schedulerEnsureTimer();
   schedulerEmitChanged(task.id, 'updated', '');
   stewardAppendDecision({
-    tool: toolName, args: { id: task.id, enabled: wantEnabled },
+    tool: toolName, pressed: ctx?.userPressed, args: { id: task.id, enabled: wantEnabled },
     targetSessionId: '', permissionMode: '', mayAct: 'user',
     undoRef: { kind: 'schedule', id: task.id, prev: { enabled: changed.was } },
     basis: (args.basis && typeof args.basis === 'object') ? args.basis : {},
@@ -133257,7 +133554,7 @@ async function stewardImplScheduleRunNow(args, ctx, config) {
   }
   const outcome = ran.outcome;
   stewardAppendDecision({
-    tool: 'steward_schedule_run_now', args: { id: task.id, outcome },
+    tool: 'steward_schedule_run_now', pressed: ctx?.userPressed, args: { id: task.id, outcome },
     targetSessionId: '', permissionMode: '', mayAct: 'user',
     undoRef: null,
     basis: (args.basis && typeof args.basis === 'object') ? args.basis : {},
@@ -133375,7 +133672,7 @@ async function stewardImplScheduleDelete(args, ctx, config) {
   schedulerEnsureTimer();
   schedulerEmitChanged(removed.id, 'deleted', '');
   stewardAppendDecision({
-    tool: 'steward_schedule_delete', args: { id: removed.id, title: removed.title },
+    tool: 'steward_schedule_delete', pressed: ctx?.userPressed, args: { id: removed.id, title: removed.title },
     targetSessionId: '', permissionMode: '', mayAct: 'user',
     undoRef: { kind: 'schedule', id: removed.id, prev: { title: removed.title } },
     basis: (args.basis && typeof args.basis === 'object') ? args.basis : {},
@@ -137885,6 +138182,7 @@ async function migrationCopySkills(body) {
     if (interrupted) result = migrationUncertainResult(result, interrupted);
     if (copied) {
       result = await migrationCommitLog(log, result);
+      ActivityHooks.record('you', 'skill', { did: 'added', count: copied });
       if (!result.resultUnavailable) logEvent({ kind: 'migration_skill_copy', id: ts, copied, rejected: results.filter(r => r.outcome === 'rejected').length });
     }
     return result;
@@ -138045,7 +138343,7 @@ async function migrationImportMcp(list) {
     current.externalMcpServers = list2;
     current.dismissedMcpIds = (Array.isArray(current.dismissedMcpIds) ? current.dismissedMcpIds : []).filter(x => !added.includes(x));
     return { value: { added, skipped } };
-  });
+  }, { by: 'you' });
   const value = r.ok ? r.value : (r.value || { added: [], skipped: [] });
   if (value.added.length) {
     void generateMcpConfig().catch(() => {});
@@ -138157,7 +138455,7 @@ async function migrationRewriteRefs(ids) {
           if (!done.length) return { abort: done };
           cfg.externalMcpServers = list;
           return { value: done };
-        });
+        }, { by: 'you' });
         if (r.ok) { entry.items = r.value; void generateMcpConfig().catch(() => {}); }
       } else if (kind === 'json') {
         const text = await fsp.readFile(file, 'utf8');
@@ -138198,6 +138496,8 @@ async function migrationRewriteRefs(ids) {
   }
   if (!applied) return { ok: false, error: 'nothing-applied', failures, status: 409 };
   const result = await migrationCommitLog(log, { ok: true, id: ts, items: applied, files: log.files.map(f => ({ file: tildePath(f.file), backup: f.backup, items: f.items.length })), failures, stale });
+  const others = log.files.filter(f => f.kind !== 'ruyi-config').length;   // its own settings are told by mutateConfig
+  if (others) ActivityHooks.record('you', 'other_programs', { did: 'changed', files: others });
   if (!result.resultUnavailable) logEvent({ kind: 'migration_apply', id: ts, files: log.files.length, items: applied, failures: failures.length });
   return result;
 }
@@ -138212,7 +138512,7 @@ async function migrationApply(body) {
       const patch = {};
       for (const k of ['importAgentInstructions', 'autoImportClaudeCodeMcp']) if (typeof b.settings[k] === 'boolean') patch[k] = b.settings[k];
       if (Object.keys(patch).length) {
-        await mutateConfig(async cfg => { Object.assign(cfg, patch); return { value: true }; });
+        await mutateConfig(async cfg => { Object.assign(cfg, patch); return { value: true }; }, { by: 'you' });
         out.settings = patch;
       }
     }
@@ -138253,7 +138553,7 @@ async function migrationUndo(body) {
     await migrationStoragePreflight(path.join(migrationDir(), log.id + '.json'), log);
     let restored = 0, skipped = 0;
     const failed = [];   // 读写抛错、这一轮没能改回的文件(与「值已被用户改过、按设计留着」的 skipped 不是一回事)
-    const skills = [];
+    const skills = [], putBack = new Set();
     let interrupted = null;
     for (const f of log.files || []) {
       if (f.undoneAt) continue;   // 上一轮(部分失败的撤销)已经改回的文件:重试时不再动,免得重复处理
@@ -138283,7 +138583,7 @@ async function migrationUndo(body) {
             }
             cfg.externalMcpServers = list;
             return { value: true };
-          });
+          }, { by: 'you' });
           void generateMcpConfig().catch(() => {});
         } else if (f.kind === 'json') {
           let text = '';
@@ -138323,7 +138623,7 @@ async function migrationUndo(body) {
             await atomicWriteJson(f.file, text);
           }
         }
-        f.undoneAt = nowIso();
+        f.undoneAt = nowIso(); if (restored > mark.restored) putBack.add(f.kind);
       } catch (e) {
         if (String(e?.code || '').startsWith('work_data') || e.operationMayHaveExecuted) {
           if (!mark.restored && !mark.skipped && !e.operationMayHaveExecuted) throw e;
@@ -138339,6 +138639,8 @@ async function migrationUndo(body) {
     const total = { restored: restored + (Number(prior.restored) || 0), skipped: skipped + (Number(prior.skipped) || 0) };
     const allSkills = [...(Array.isArray(prior.skills) ? prior.skills : []), ...skills];   // 技能副本的逐项结局也跨轮累计(前端据 kept 提示哪些被留下)
     if (allSkills.length) total.skills = allSkills;
+    if (putBack.has('json') || putBack.has('toml')) ActivityHooks.record('you', 'other_programs', { did: 'put_back' });
+    if (putBack.has('skill-copy')) ActivityHooks.record('you', 'skill', { did: 'taken_out', count: skills.filter(row => row.outcome !== 'kept').length });
     if (failed.length) {
       // 修前:单个文件失败只 skipped++,照样写 undoneAt —— 剩下没改回的部分从此再也撤不了(重试得 409 already-undone)。
       // 现在:有失败就【不】置 undoneAt,已改回的文件各自带 undoneAt 落盘,这条迁移仍是「可撤销的最近一次」,
@@ -138461,6 +138763,7 @@ async function migrationRecycle(body) {
     if (done.error) return { ok: false, error: done.error, detail: done.detail || '', status: 500 };
     migrationSizeCache.delete(key);
     await migrationForgetPackage(pkg.root).catch(() => {});
+    ActivityHooks.record('you', 'old_version', {});
     logEvent({ kind: 'migration_recycle', root: pkg.root, version: pkg.version || '', via: done.via });
     return { ok: true, root: pkg.root, version: pkg.version || '', via: done.via };
   });
@@ -141408,7 +141711,7 @@ const PrivacySettings = (() => {
     return { privacyModeV1: body.mode, privacyTechnicalV1: body.technical, privacyRulesV1: structuredClone(body.rules),
       ...(Object.hasOwn(body, 'ruleOverrides') ? { privacyRuleOverridesV1: { ...body.ruleOverrides } } : {}) };
   };
-  async function apply(body) {
+  async function apply(body, by = 'you') {
     if (PrivacyCore.configHooks.isBusy()) fail('privacy.busy');
     const policy = draft(body);
     const conditional = Object.hasOwn(body, 'expectedRuleVersion') || Object.hasOwn(body, 'expectedEncryption');
@@ -141431,7 +141734,7 @@ const PrivacySettings = (() => {
       // The saved version includes switches this body kept (150 P17), exactly as GET reports it.
       savedVersion = PrivacyGateway.ruleVersion(current);
       return {};
-    }, { credentialEncryptionDisable: body.encryption === false && body.confirmPlaintext === true });
+    }, { by, credentialEncryptionDisable: body.encryption === false && body.confirmPlaintext === true });
     // A component that keeps plain text is not offered while protection is on. Its process ends with this change, too.
     void ToolboxHooks.reconcile?.().catch(() => {});
     return { ok: true, ruleVersion: savedVersion };
@@ -141492,7 +141795,7 @@ const PrivacySettings = (() => {
       else {
         if (typeof StewardHooks.preflightDecision !== 'function') throw Object.assign(new Error('work_data_store.not_initialised'), { code: 'work_data_store.not_initialised' });
         await StewardHooks.preflightDecision();
-        result = { ...await apply(item.body), saved: true, status: 'applied', mode: item.body.mode, technical: item.body.technical, ruleCount: item.body.rules.length };
+        result = { ...await apply(item.body, 'you:steward'), saved: true, status: 'applied', mode: item.body.mode, technical: item.body.technical, ruleCount: item.body.rules.length };
       }
     } catch (error) { result = { ok: false, saved: false, error: /^(?:privacy|credential_vault|work_data[a-z_]*)\.[a-z_]+$/.test(error.code || '') ? error.code : 'privacy.request_failed' }; }
     // Only metadata enters the decision log; no patterns, literal secrets or samples.
@@ -141837,7 +142140,7 @@ PrivacyCore.configHooks.handleApiRoutes = async (req, res, pathname) => {
         if (PrivacyCore.configHooks.isBusy()) throw Object.assign(new Error(), { code: 'privacy.busy' });
         encryption(current, body.enabled, body.confirmPlaintext);
         return {};
-      }, { credentialEncryptionDisable: body.enabled === false && body.confirmPlaintext === true }), { waitMs: PRIVACY_IDLE_WAIT_MS, signal: requestGone });
+      }, { by: 'you', credentialEncryptionDisable: body.enabled === false && body.confirmPlaintext === true }), { waitMs: PRIVACY_IDLE_WAIT_MS, signal: requestGone });
       reply({ ok: true, encryption: body.enabled });
     } else if (req.method === 'POST' && pathname === '/api/privacy/rules/test') {
       const policy = draft(body);
@@ -141905,7 +142208,7 @@ const McpConsumers = (() => {
         // Revocation is effective in this process before waiting on persistence.
         revoking.add(row.id); row.enabled = false; row.revision++;
         for (const connection of connections.values()) if (connection.consumerId === row.id) retire(connection);
-        await store.write(data); revoking.delete(row.id); return { ok: true };
+        await store.write(data); revoking.delete(row.id); ActivityHooks.record('you', 'program', { did: 'removed' }); return { ok: true };
       }
       if (body.op !== 'create') deny('grant_invalid');
       data.consumers = data.consumers.filter(row => row.enabled);
@@ -141922,7 +142225,7 @@ const McpConsumers = (() => {
         const audit = await openThread({ by: 'user', title: 'MCP file audit / MCP 文件审计: ' + row.label, cwd: row.workspace });
         row.auditSessionId = audit.id;
       }
-      data.consumers.push(row); await store.write(data);
+      data.consumers.push(row); await store.write(data); ActivityHooks.record('you', 'program', { did: 'added' });
       const command = commandForSelfMcp();
       // Only this explicit setup response contains the reusable token. Never list,
       // recover, log or put it on argv; the receiving application's config owns it.
@@ -142977,7 +143280,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
       // 受理后立刻 pause / stop / 插话也会被 409「工作流当前未运行」拒掉。
       let markRegistered = null;
       const registered = new Promise(resolve => { markRegistered = resolve; });
-      const finished = runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runIdOverride: runId, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: completion, poolPolicy: body.poolPolicy, parentEngine, parentModel, background: true, launchedByModel, onRegistered: () => markRegistered() }).catch(async e => {
+      const finished = runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, startedBy: wantEnvelope ? 'assistant' : 'you', permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runIdOverride: runId, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: completion, poolPolicy: body.poolPolicy, parentEngine, parentModel, background: true, launchedByModel, onRegistered: () => markRegistered() }).catch(async e => {
         activeAgentRuns.delete(runId); // 对抗轮 P2: 启动期抛出时兜底清注册(与 launchPersistedAgentRun 的 catch 对齐)
         const run = { schemaVersion: 4, id: runId, sessionId: session.id, turnSeq: session.turnSeq, providerId: provider && provider.id || '', status: 'failed', background: true, launchedByModel, createdAt: nowIso(), updatedAt: nowIso(), completedAt: nowIso(), error: String(e && e.message || e), nodes: [] };
         await saveAgentRun(run).catch(() => {});
@@ -142991,7 +143294,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     // 同步:MCP 回环(envelope:true)拿信封,并登记已读(它就是投递本身);UI/管理面(不带 envelope)照旧拿整份结果,
     // 且当没有活回合时把信封投进账本,让模型下一回合知道这件事。
     let completedRun = null;
-    const result = await runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: async run => { completedRun = run; }, poolPolicy: body.poolPolicy, parentEngine, parentModel });
+    const result = await runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, startedBy: wantEnvelope ? 'assistant' : 'you', permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: async run => { completedRun = run; }, poolPolicy: body.poolPolicy, parentEngine, parentModel });
     ownerCheck();
     if (wantEnvelope) {
       if (!completedRun) return (json({ ok: false, error: (result && result.error) || '代理启动失败', runId: result && result.runId || '', startedCount: 0 }));
@@ -153684,7 +153987,7 @@ const DataBackupHost = (() => {
     const ctx = { signal: row.abort.signal, phase(name, detail = {}) { row.phase = name; row.blockers = detail.blockers || []; }, total(totalFiles, totalBytes) { row.progress = { files: 0, bytes: 0, totalFiles, totalBytes }; }, progress(files, bytes) { row.progress.files += files; row.progress.bytes += bytes; }, set(progress) { row.progress = progress; } };
     const work = { backup: () => backup.run(args, ctx), restore: async () => { const made = await restore.run(args, ctx); await home.noteRestored([made.target, made.works]).catch(() => {}); return made; }, switch: () => home.switchTo(args, ctx), home: async () => brief(await home.bringHome(args, ctx)), convert: async () => brief(await home.convertTo(args, ctx)), remove: () => home.removeOld(args, ctx) }[kind];
     job = row; placeSeen = null;
-    row.done = (async () => { try { row.result = await work(); row.state = 'done'; } catch (error) { row.error = failure(error); row.state = row.error.code === 'data_backup.cancelled' ? 'cancelled' : 'failed'; } finally { row.endedAt = Date.now(); delete args.password; placeSeen = null; } logEvent({ kind: 'data_backup_job', job: kind, state: row.state, code: row.error?.code || '', seconds: Math.round((row.endedAt - Date.parse(row.startedAt)) / 1000) }); })();
+    row.done = (async () => { try { row.result = await work(); row.state = 'done'; } catch (error) { row.error = failure(error); row.state = row.error.code === 'data_backup.cancelled' ? 'cancelled' : 'failed'; } finally { row.endedAt = Date.now(); delete args.password; placeSeen = null; } ActivityHooks.record('you', 'data', { did: kind, how: row.state }); logEvent({ kind: 'data_backup_job', job: kind, state: row.state, code: row.error?.code || '', seconds: Math.round((row.endedAt - Date.parse(row.startedAt)) / 1000) }); })();
     return view(row);
   }
   // In its last step (13bo pointOfNoReturn) a job is not cancelled: that would open the program in the middle of the exchange.
@@ -153943,7 +154246,7 @@ async function desktopLifetimeStop() {
   const settlers = [...turnSettlers.values()];
   DesktopLifetimeDiagnostic.stage('cancel');
   for (const row of settlers) if (typeof row.cancel === 'function') row.cancel('shutdown');
-  for (const [runId, row] of activeAgentRuns) await agentRunActionCommand({ sessionId: row.run.sessionId, runId, action: 'stop' });
+  for (const [runId, row] of activeAgentRuns) await agentRunActionCommand({ sessionId: row.run.sessionId, runId, action: 'stop', by: 'ruyi' });
   stopAllActiveTurnsSync('shutdown');
   DesktopLifetimeDiagnostic.stage('infrastructure');
   await desktopLifetimeStopInfrastructure();

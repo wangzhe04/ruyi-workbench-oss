@@ -179,6 +179,7 @@ function stewardAppendDecision(row) {
     undoRef: (row && row.undoRef) || null,
     basis: (row && row.basis && typeof row.basis === 'object') ? row.basis : {},
   };
+  ActivityHooks.stewardDid({ ...record, pressed: row && row.pressed });
   stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().withOperation(async operation => {
     const journal = stewardDecisionJournal(), file = stewardDecisionsPath();
     await journal.preflight(operation);

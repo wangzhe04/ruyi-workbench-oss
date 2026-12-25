@@ -652,6 +652,15 @@ intranet SearXNG or an enterprise search proxy). The code comments distinguish t
 descending time order with `limit` clamped to 1..500; every `detail` passes through `redact()`, so **secrets never
 enter an audit response**.
 
+The "Activity" tab opens with *what was done* (`GET /api/audit?view=record[&before=<day>]`, from 3.4 on): who began which
+turn, how often it used tools that can change something and how it ended; who answered requests and questions; changes of
+permissions, connectors, skills, work folders and scheduled tasks; what was taken back or deleted; what the steward did.
+These are the lines of `kind:"act"` in the same NDJSON files. Only `10c-activity-record.js` writes them, and only with the
+fields of its table `FACTS`: words of a conversation, commands, paths, titles and keys cannot get in. The name of a thread is
+looked up when the list is shown. The list goes back by whole days, and a day that cannot be read is one line that says so.
+It is kept as long as the logs (`storagePolicy.logsKeepDays`, 30 at first). Nothing is added for the time before 3.4. Every
+other query of this route is as before and does not contain these lines.
+
 Before every `file_write` / `file_edit` / `file_delete`, the original content is gzipped into
 `checkpoints/<sessionId>/` (built-in zlib; files over 5 MB get an entry but no content). It is a safety net, not a
 gate: any journal failure is swallowed and **never blocks the tool**. `GET /api/checkpoints` reads the index,
@@ -710,7 +719,7 @@ Independent MCP setup: start Ruyi and open a thread in the required workspace, o
 ## 4. Pro mode and diagnostics
 
 The right-hand workspace keeps seven tabs in both simple and pro mode: Files, Artifacts, Changes, Memory, Workflows,
-Usage, and Activity (the audit timeline). Workflows presents run summaries, approvals and member details; the middle Crew tab presents the collaboration canvas. Terminal, desktop, MCP, search, and file-read capabilities remain available
+Usage, and Activity (what was done, and the technical entries). Workflows presents run summaries, approvals and member details; the middle Crew tab presents the collaboration canvas. Terminal, desktop, MCP, search, and file-read capabilities remain available
 to the model through the normal read/edit/exec permission, checkpoint, and audit paths; they are no longer exposed
 as context-free manual runners. ruyi-toolbox discovery and component switches are under **Settings → Tools & integrations → Add-on components**.
 

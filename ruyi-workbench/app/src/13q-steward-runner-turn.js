@@ -1194,7 +1194,7 @@ async function stewardRelayDeliver(input) {
       missionId: sid,
       interventionId: decided.questionId,
       payload: { action: 'answer', normalizedAnswer },
-      source: o.person ? 'legacy_question' : 'steward_relay',   // 审计里与问答卡上的回答同一类:都是用户自己答的
+      source: o.person ? 'legacy_question' : 'steward_relay', who: o.person ? 'you' : typeof o.answeredBy === 'function' ? o.answeredBy() : 'steward',   // 审计里与问答卡上的回答同一类:都是用户自己答的
       contractRequest: false,
     });
     if (!result || result.status !== 200) {

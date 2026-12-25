@@ -1913,6 +1913,7 @@ async function subwsAct({ sessionId, runId, nodeId, action, session, config, sig
     await subwsUsed(iso);
     settled(node);
     await save();
+    if (['merged', 'discarded'].includes(iso.status)) ActivityHooks.record(byUser ? 'you' : 'assistant', 'helper_work', { sessionId, did: iso.status });
     return { ok: !['conflict', 'blocked'].includes(iso.status), status: iso.status, merged: iso.mergedCount || 0, ...(iso.conflicts ? { conflicts: iso.conflicts } : {}),
       ...(iso.notMerged?.length ? { notMerged: iso.notMerged } : {}), ...(iso.blocked ? { blocked: iso.blocked } : {}), message: subwsDescribe(node) };
   } finally { subwsInUse.delete(key); }

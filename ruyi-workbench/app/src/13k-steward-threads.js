@@ -1099,7 +1099,7 @@ async function stewardImplThreadNew(args, ctx, config) {
   const registration = await launched.registration;
   const undoRef = registration ? { kind: 'thread_new', sessionId: session.id, ...registration } : { kind: 'none', sessionId: session.id };
   stewardAppendDecision({
-    tool: 'steward_thread_new',
+    tool: 'steward_thread_new', pressed: ctx?.userPressed,
     args: {
       title: session.title, missionId: session.missionId, briefChars: composed.text.length,
       supplementChars: composed.supplement.length, truncated: composed.truncated, tier: tiered.tier,
@@ -1393,7 +1393,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   const delivered = await StewardHooks.relayDeliver({
     sessionId, message, attachments, revision: !!revision, title: sessionDisplayTitle(head), source: 'steward_thread_continue', typedAsked: ctx?.typedAsked,
     answerGuard: decided => { gate.decided = decided; return stewardAnswerGate(gate); },
-    answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)),
+    answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)), answeredBy: () => gate.used ? 'steward' : 'you:steward',
     beforeSteer: async () => await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId),
     launch: async () => {
       const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
@@ -1416,7 +1416,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   const finalUndoRef = deliveredChannel === 'turn' ? undoRef : { kind: 'none', sessionId, channel: deliveredChannel };
 
   stewardAppendDecision({
-    tool: 'steward_thread_continue',
+    tool: 'steward_thread_continue', pressed: ctx?.userPressed,
     // 117l D2:走的哪条通道进决策日志 —— 行动流水里「答了一道提问」与「开了一个新回合」是两件事。
     args: { messageChars: message.length, channel: String(delivered && delivered.channel || 'turn') },
     targetSessionId: sessionId,
@@ -1500,7 +1500,7 @@ async function stewardImplThreadRename(args, ctx, config) {
   if (!session) return stewardFail('not_found', `thread ${sessionId} not found`);
   const undoRef = { kind: 'title', sessionId, previousTitle };
   stewardAppendDecision({
-    tool: 'steward_thread_rename',
+    tool: 'steward_thread_rename', pressed: ctx?.userPressed,
     args: { title, previousTitle },
     targetSessionId: sessionId,
     permissionMode: stewardThreadPermissionMode(session, config),
@@ -1566,12 +1566,12 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
     return stewardFail('not_changed', '这条线程已经在这个目录里了,不用改', { sessionId, cwd: stewardSanitizeText(previousCwd).slice(0, 200) });
   }
   // 复用顶栏那条既有写路径(updateSessionMeta 的 patch.cwd),不另开第二条。
-  const session = await updateSessionMeta(sessionId, { cwd: want });
+  const session = await updateSessionMeta(sessionId, { cwd: want }, { by: 'steward' });
   if (!session) return stewardFail('not_found', `thread ${sessionId} not found`);
   const undoRef = { kind: 'cwd', sessionId, previousCwd };
   const worksStayedIn = await hyperlinkWorksStayedIn(previousCwd, want);
   stewardAppendDecision({
-    tool: 'steward_thread_workspace',
+    tool: 'steward_thread_workspace', pressed: ctx?.userPressed,
     args: { cwd: want, previousCwd },
     targetSessionId: sessionId,
     permissionMode: currentMode,
@@ -1632,9 +1632,9 @@ async function stewardImplThreadPermission(args, ctx, config) {
     const asked = ctx?.trigger === 'user' && (ctx?.userPressed === true || await stewardUserAskedWatch(ctx, watch, title + ' ' + sessionMeta(head).title, await stewardOtherThreadTitles(sessionId)));
     if (stewardWatchOf(head) === watch || previous === watch && (watch || !asked)) return { ...done, changed: false };
     if (!asked) return stewardFail('propose_required', '把看管切换作为单独按钮交给用户确认', { reason: 'confirm_required', sessionId, capabilities: { watch } });
-    const saved = await updateSessionMeta(sessionId, { stewardWatch: watch, ...(watch ? { stewardWatchNote: '' } : {}) });
+    const saved = await updateSessionMeta(sessionId, { stewardWatch: watch, ...(watch ? { stewardWatchNote: '' } : {}) }, { by: 'steward' });
     if (!saved || saved.stewardWatch !== watch) return stewardFail('not_found', '该线程已不可用，请核对状态');
-    stewardAppendDecision({ tool: 'steward_thread_permission', args: { capabilities: { watch }, previous },
+    stewardAppendDecision({ tool: 'steward_thread_permission', pressed: ctx?.userPressed, args: { capabilities: { watch }, previous },
       targetSessionId: sessionId, permissionMode: stewardThreadPermissionMode(head, config), mayAct: 'user',
       undoRef: { kind: 'none', sessionId } });
     return { ...done, changed: previous !== watch };
@@ -1659,7 +1659,7 @@ async function stewardImplThreadPermission(args, ctx, config) {
   const session = await updateSessionMeta(sessionId, {
     ...(hasMode ? { permissionMode: target } : {}),
     ...(hasDesktop ? { desktopTools: wantDesktop } : {}),
-  });
+  }, { by: 'steward' });
   if (!session) return stewardFail('not_found', `thread ${sessionId} not found`);
   const effectiveMode = hasMode ? target : current;
   // undoRef 与既有形状同款(一键改回):动了能力轴就标 kind:'desktop',否则仍是 'permission'。
@@ -1667,7 +1667,7 @@ async function stewardImplThreadPermission(args, ctx, config) {
     ? { kind: 'desktop', sessionId, previous: previousDesktop, ...(hasMode ? { previousPermissionMode: previous } : {}) }
     : { kind: 'permission', sessionId, previous };
   stewardAppendDecision({
-    tool: 'steward_thread_permission',
+    tool: 'steward_thread_permission', pressed: ctx?.userPressed,
     args: {
       ...(hasMode ? { permissionMode: target, previous } : {}),
       ...(hasDesktop ? { capabilities: { desktop: wantDesktop }, previousDesktop } : {}),
@@ -1675,7 +1675,7 @@ async function stewardImplThreadPermission(args, ctx, config) {
     targetSessionId: sessionId,
     permissionMode: effectiveMode,
     // 放宽那一次是【用户按的】,如实记 'user'(与 config_set 的 confirm 档同口径);其余仍是 'auto'。
-    mayAct: wantDesktop === true ? 'user' : 'auto',
+    mayAct: widening ? 'user' : 'auto',
     undoRef,
     basis: { previousEffective: current },
   });
@@ -1741,7 +1741,7 @@ async function stewardImplThreadNote(args, ctx, config) {
   // 而不是某个 id(既有插话通道就没有 id 这个东西,编一个出来只会骗人)。
   const undoRef = { kind: 'note', sessionId, text: STEWARD_NOTE_PREFIX + text, queued: Number(body.queued) || 0, injected: body.injected === true };
   stewardAppendDecision({
-    tool: 'steward_thread_note',
+    tool: 'steward_thread_note', pressed: ctx?.userPressed,
     args: { textChars: text.length },
     targetSessionId: sessionId,
     permissionMode,
@@ -1814,7 +1814,7 @@ async function stewardImplQuickAsk(args, ctx, config) {
   const registration = await launched.registration;
   const undoRef = registration ? { kind: 'thread_new', sessionId: session.id, ...registration } : { kind: 'none', sessionId: session.id };
   stewardAppendDecision({
-    tool: 'steward_quick_ask',
+    tool: 'steward_quick_ask', pressed: ctx?.userPressed,
     args: { chars: question.length, tier: quickTier.tier, cwdSource: quickCwdSource, ...selection },
     targetSessionId: session.id,
     permissionMode: stewardThreadPermissionMode(session, config),

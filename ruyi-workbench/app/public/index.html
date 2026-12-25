@@ -588,7 +588,7 @@
                (专家模式它们是常驻页签;本行由 CSS 仅在简易模式显示)。switchTab 不拦这两个 tab,点击即切。 -->
           <div class="agent-runs-subnav">
             <button type="button" id="usageMiniLink" class="link-mini" data-i18n="usage.title">用量</button>
-            <button type="button" id="auditMiniLink" class="link-mini" data-i18n="audit.miniLinkLabel">审计</button>
+            <button type="button" id="auditMiniLink" class="link-mini" data-i18n="audit.miniLinkLabel">记录</button>
           </div>
           <details class="workflow-launch">
             <summary data-i18n="workflow.monitor.template">从模板启动工作流</summary>
@@ -599,24 +599,35 @@
         </section>
 
         <section class="tool-section" id="tab-audit">
-          <!-- v0.9-S8 (§4 B4): 审计中心 — merged read-only timeline of workbench logs + desktop MCP audit_tail
-               (new→old). Each row: local time + source badge (工作台 blue / 桌面 orange) + type + summary;
-               click a row to expand its full record (JSON, textContent — never innerHTML, XSS-safe). Filters:
-               source dropdown + type text box (both filter the already-fetched list client-side). Loads once
-               when the tab opens (no polling — the audit view must be quiet). -->
+          <!-- Three lists, newest first: what was done (js/activity-record.js: who, what, in which thread), every technical entry
+               of the log, and the list the desktop component keeps. A technical row opens to its full entry (textContent, never
+               innerHTML). Loads when the tab opens and after a turn, never by a timer. -->
           <div class="debug-head">
-            <label data-i18n="audit.title">审计时间线</label>
+            <label data-i18n="audit.title">记录</label>
             <button id="auditRefreshBtn" class="mini" data-i18n="common.refresh">刷新</button>
           </div>
           <div class="audit-filters">
-            <select id="auditSourceFilter" class="mini-select" aria-label="按来源过滤" data-i18n-attr="aria-label:audit.sourceFilterLabel">
-              <option value="" data-i18n="audit.allSources">全部来源</option>
-              <option value="workbench" data-i18n="audit.source.workbench">工作台</option>
-              <option value="desktop" data-i18n="audit.source.desktop">桌面</option>
+            <select id="auditSourceFilter" class="mini-select" aria-label="看哪一种记录" data-i18n-attr="aria-label:audit.viewLabel">
+              <option value="record" data-i18n="audit.view.record">做过什么</option>
+              <option value="workbench" data-i18n="audit.view.technical">技术记录</option>
+              <option value="desktop" data-i18n="audit.view.desktop">桌面组件的操作</option>
             </select>
-            <input id="auditTypeFilter" type="text" class="mini-input" placeholder="按类型过滤（如 turn_start）" data-i18n-attr="placeholder:audit.typeFilterPlaceholder" />
+            <input id="auditTypeFilter" type="text" class="mini-input" hidden placeholder="按类型过滤（如 turn_start）" data-i18n-attr="placeholder:audit.typeFilterPlaceholder" />
+          </div>
+          <div id="auditIntro" class="audit-intro" hidden>
+            <p id="auditIntroText"></p>
+            <details>
+              <summary data-i18n="acts.scope">这里有什么、没有什么</summary>
+              <p data-i18n="acts.scope.uses">每一轮写的是它用了几次会改动东西的工具。</p>
+              <p data-i18n="acts.scope.files">变了几个文件，是如意在这条线程的文件夹里看到的，所以写“至少”。</p>
+              <p data-i18n="acts.scope.asked">不是每个动作都会来问你。</p>
+              <p data-i18n="acts.scope.missing">不在这里的：命令做了什么。</p>
+              <p data-i18n="acts.scope.data">这份记录是数据的一部分：恢复备份或改用另一份数据之后，这里是那一份数据的记录。</p>
+              <p data-i18n="acts.scope.never">绝不写进来的：对话里的话、命令、网址、文件的名字和内容、密钥、你的回答。</p>
+            </details>
           </div>
           <div id="auditList" class="audit-list"></div>
+          <button type="button" id="auditOlderBtn" class="mini audit-older" data-i18n="acts.older" hidden>更早的</button>
         </section>
 
         <section class="tool-section" id="tab-usage">

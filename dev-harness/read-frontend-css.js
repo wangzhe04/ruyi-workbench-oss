@@ -107,7 +107,11 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将该层替回 0060e7506 复现前值 5d683b24…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 窄左栏里的搜索（前值 82a002b7…）：layout.css 在 ≤980 时收起两组的说明与「再看几条」，「可能相关」那一组的点画成空心、上面一条细线。其余层未动。
 // 将该层替回 3e3219fe1 复现前值 82a002b7…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = 'a9e141452fec5fcfe6ef6c11bfc31be2e0399bb66f165db374458253c2c4909b';
+// 3.4 做过什么的记录：views/workspace.css 加了上面那段说明与一行一件事的样子（.audit-intro、.audit-older、.act-row）。其余层未动。
+// 将该层替回 int/3.3（3e3219fe1）复现前值 82a002b7…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 3.4 并入做过什么的记录（两边的前值 a9e14145… 与 574a3cdb…）：layout.css 的窄左栏搜索与 views/workspace.css 的记录样式没有同一层，合到一起后统一重钉一次。
+// 把 views/workspace.css 换成合并前的 int/3.4，复现 a9e14145…；把 layout.css 换成 3e3219fe1 的，复现 574a3cdb…（算法自证已做）。
+const LEGACY_STYLES_SHA256 = '29b32af75e70167eda7158e5cb67053ba400af421a6845bf6af73ae00f321460';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

@@ -34,6 +34,7 @@ const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
 // Runtime execution admission/cancellation hooks; early declaration also serves session rewind.
 const SessionExecutionHooks = {};
 const ThreadRelayHooks = {};
+const ActivityHooks = {}; // 10c: the record of what was done. Every place that does something worth knowing tells it there
 const SharedResources = {}; // 06ga: one running program used by several agents in turn
 const ThreadWorkspace = {}; // Bound in the composition root, after file receipts and privacy are available.
 // A review ticket names one exact checkpoint and the bytes displayed for it.

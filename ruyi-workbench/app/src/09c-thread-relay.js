@@ -316,7 +316,7 @@ const ThreadRelay = (() => {
           degradedPolicy: 'fail', adaptiveIters: true, maxIters: 100 }] };
       await saveAgentRun(execution);
       const admission = Object.freeze({}); admissions.add(admission);
-      const launched = await launchPersistedAgentRun({ sessionId: target.id, runId: edge.runId, relayAdmission: admission });
+      const launched = await launchPersistedAgentRun({ sessionId: target.id, runId: edge.runId, relayAdmission: admission, by: 'thread' });
       edge.state = launched.ok ? 'running' : 'unknown';
       await saveAgentRun(run); return reconcile(run);
     });

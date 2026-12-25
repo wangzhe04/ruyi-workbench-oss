@@ -230,12 +230,12 @@ async function retryFailedAgentNode(args) {
     if (refused) return refused;
     // Re-read the run, current permission mode and the exact route after the user responds.
     if (origin?.owner?.authority) await revalidateSessionExecutionPermission(sessionId, origin.owner);
-    const result = await launchPersistedAgentRun({ sessionId, runId, retryNodeId: nodeId, interventionKind: 'retry_node',
+    const result = await launchPersistedAgentRun({ sessionId, runId, retryNodeId: nodeId, interventionKind: 'retry_node', by: args.by || 'assistant',
       retryRequest: { args, fingerprint: plan.fingerprint } });
     return result.ok ? { ...result, nodeId, background: true, remaining: plan.failure.remaining - 1, ...(moved.notes ? { notes: moved.notes } : {}) } : result;
   } finally { pendingAgentNodeRetries.delete(runId); }
 }
-async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, retryPlan, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup }) {
+async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, retryPlan, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup, startedBy = 'assistant' }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent')) return WorkDataMaintenanceHooks.run('agent', () => runAgentWorkflow(...arguments));
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0 };
   let run, nodes, runId; const permissionModeNow = helperPermissionMode(parentSession.id, config, permModeOverride);   // 后面才轮到的节点按那时的档跑
@@ -517,7 +517,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   try { await saveAgentRun(run); } catch (e) { activeAgentRuns.delete(runId); throw e; }
   if (retryPlan && typeof onRegistered === 'function') onRegistered(); // the budget and selected route are durable before acknowledgement
   // 25.3: 新建/恢复都过这里 —— 只有新建发 run_created(恢复分支已发 run_resumed)。
-  if (!existingRun) appendAgentRunEvent(run, { type: 'run_created', data: { nodeCount: nodes.length, concurrency: run.concurrency, sessionId: run.sessionId } });
+  if (!existingRun) appendAgentRunEvent(run, { type: 'run_created', data: { nodeCount: nodes.length, concurrency: run.concurrency, sessionId: run.sessionId } }); ActivityHooks.crewBegan(runtime, startedBy);
   onEvent({ type: 'agent_workflow', state: 'start', id: runId, nodeCount: nodes.length, concurrency: run.concurrency });
   let startedCount = 0;
   const terminal = workflowNodeIsTerminal;
@@ -1476,7 +1476,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   run.status = (runtime.stopRequested || parentStopped) ? 'stopped' : (failed.length ? (nodes.some(n => n.status === 'succeeded') ? 'partial' : 'failed') : 'succeeded');
   delete run.retryScope;
   run.completedAt = nowIso();
-  run.summary = summarizeAgentWorkflowRun(run);
+  run.summary = summarizeAgentWorkflowRun(run); ActivityHooks.crewEnded(runtime, startedBy);
   // 29c: 收尾聚合失败分类 —— 幂等重算(非增量),resume 重跑后自动反映最新状态。errorClass 由各 error
   // 设置点显式标注(字符串匹配分类是脆的);rejected 是质量门"否"裁决,归 gate_rejected 不混入执行失败。
   if (!run.metrics || typeof run.metrics !== 'object') run.metrics = { interventions: {} };
@@ -1622,7 +1622,7 @@ async function unmarkAgentEnvelopeDelivered(sessionId, runId) {
   const reg = activeChildren.get(sessionId);
   if (reg && reg.session) drop(reg.session);
 }
-async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCascade, retryRequest, interventionKind, configOverride, relayAdmission, byModel }) {
+async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCascade, retryRequest, interventionKind, configOverride, relayAdmission, byModel, by }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent-resume')) return WorkDataMaintenanceHooks.run('agent-resume', () => launchPersistedAgentRun(...arguments));
   if (activeAgentRuns.has(runId)) return { ok: false, error: '该工作流已在运行' };
   if (!retryRequest && pendingAgentNodeRetries.has(runId)) return retryNodeProblem('run_busy', '运行正在等待重试确认。');
@@ -1674,7 +1674,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   const liveMode = agentRoleParentMode(resolvePermissionMode({ session: parentSession, config }));
   const retryMode = retryPlan?.scope.permissionMode || run.retryScope?.permissionMode;
   const finished = runAgentWorkflow({
-    parentSession, provider, config, onEvent, existingRun: run, retryNodeId, retryCascade, retryPlan,
+    parentSession, provider, config, onEvent, existingRun: run, retryNodeId, retryCascade, retryPlan, startedBy: byModel ? 'assistant' : by || 'ruyi',
     ...(background ? { onComplete: async r => {
       // Do not re-expose the previous failure while the replacement attempt is still running.
       // 模型自己续跑时也一样:先撤登记,旧的「被打断」通知会在下一步再送一遍,它以为没续成又续一次。
@@ -3390,7 +3390,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   }
   // 停一个后台运行:与面板的停止同一条路。随后等它真正收尾、把信封当场交回 —— 不等的话,本回合结束后还会为自己停掉的运行再被叫醒一次。
   async function stopFromTurn(args) {
-    const stopped = await EventStreamHooks.agentRunAction({ sessionId: session.id, runId: args.runId, action: 'stop' });
+    const stopped = await EventStreamHooks.agentRunAction({ sessionId: session.id, runId: args.runId, action: 'stop', by: 'assistant' });
     if (stopped.status === 400) return retryNodeProblem('invalid_stop', '停止运行需要 runId(启动回执里的那个)。');
     const out = settleWaitEnvelopes(session, await waitForAgentRunResults(session.id, [args.runId], AGENT_STOP_WAIT_MS, ctrl.signal, touch));
     if (!out.ok) return out;
@@ -3446,7 +3446,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 模型调用默认关闭任务池；显式 manual 复用审批/宽限窗，物化仍扣原回合预算。
       poolPolicy: args.poolPolicy === 'manual' ? 'manual' : 'off', runIdOverride: runId, background,
       originTurnAgentCap: subagentTurnCap, followup: resolved.followup,
-      ...(fromDelegation ? { runKind: 'steward_delegation', runTitle: session.title } : { runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}) }),
+      ...(fromDelegation ? { runKind: 'steward_delegation', runTitle: session.title, startedBy: 'steward' } : { runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}) }),
       admitPoolNode: consume => {
         if (subagentTurnCap > 0 && subagentTotal >= subagentTurnCap) return { ok: false, reason: 'turn_budget_exhausted' };
         if (consume) { subagentTotal++; subagentBudgetRevision++; }

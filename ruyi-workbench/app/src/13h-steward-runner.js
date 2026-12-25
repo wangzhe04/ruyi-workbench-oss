@@ -82,7 +82,7 @@ async function stewardImplThreadPrioritize(args, ctx, config) {
     return { ok: true, sessionId, prioritized: false, reason: String(result.reason || 'not_queued'), wait: null };
   }
   stewardAppendDecision({
-    tool: 'steward_thread_prioritize',
+    tool: 'steward_thread_prioritize', pressed: ctx?.userPressed,
     args: { sessionId },
     targetSessionId: sessionId,
     permissionMode: stewardThreadPermissionMode(head, config),
@@ -124,7 +124,7 @@ async function stewardImplThreadStop(args, ctx, config) {
   if (stewardRawKind(head) === 'steward') return stewardFail('invalid_target', 'the steward session cannot stop its own turn');
   const reason = stewardSanitizeText(args.reason).trim().slice(0, STEWARD_STOP_REASON_MAX);
 
-  const receipt = requestSessionExecutionStop(sessionId, args.expectedExecution, 'steward-stop');
+  const receipt = requestSessionExecutionStop(sessionId, args.expectedExecution, 'steward-stop', ctx?.userPressed === true ? 'you' : 'steward');
   if (!receipt.ok) return stewardFail(receipt.error, receipt.error + ': read thread_status before stopping', { sessionId });
   const { stopped, queuedStopped, alreadyRequested } = receipt;
   if (!stopped && !queuedStopped) return stewardFail('not_running', '这条线程现在没有在跑,不用停', { sessionId });
@@ -133,7 +133,7 @@ async function stewardImplThreadStop(args, ctx, config) {
   // undoRef 诚实标 none,并把用户真正该走的那条路写进 note。
   const undoRef = { kind: 'none', note: '停下的回合不能原样续上;要继续用「接着办」' };
   if (!alreadyRequested) stewardAppendDecision({
-    tool: 'steward_thread_stop',
+    tool: 'steward_thread_stop', pressed: ctx?.userPressed,
     args: { stopped, queuedStopped, ...(reason ? { reason } : {}) },
     targetSessionId: sessionId,
     permissionMode: stewardThreadPermissionMode(head, config),
@@ -218,7 +218,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
       return send(res, apiFailure('invalid_session', {}, 'invalid sessionId', 400));
     }
     await stewardPreflightDecision();
-    const result = await stewardImplThreadPrioritize({ sessionId: body.sessionId }, { config }, config);
+    const result = await stewardImplThreadPrioritize({ sessionId: body.sessionId }, { config, userPressed: 'page' }, config);
     // 116g 硬教训:域层的 {ok:false,error} 直接送进 json() 会被 normalizeApiErrorPayload 归一成
     // api.request_failed,稳定信封必须在【路由层】转成 apiFailure。
     if (result && result.ok === false) return send(res, apiFailure(result.error, {}, result.message || result.error, 400));

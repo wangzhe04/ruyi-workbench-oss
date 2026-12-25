@@ -38,7 +38,7 @@ function fixture(t) {
     const key = Buffer.from(master);
     return { key, instanceId: state.instanceId || 'a'.repeat(32), release: () => { state.releases++; key.fill(0); } };
   } };
-  const context = vm.createContext({ ...shared, require, Buffer, crypto, fs, fsp: io, path, zlib,
+  const context = vm.createContext({ ...shared, ActivityHooks: require('../lib/activity-silent'), require, Buffer, crypto, fs, fsp: io, path, zlib,
     structuredClone, setTimeout, clearTimeout, Date, process, console,
     paths: { data: dir, agentRuns: dir }, EventStreamHooks: {}, StewardHooks: {},
     STEWARD_EVENT_KINDS: ['needs_you','failed','done','stalled','budget','adopted','reminder'],

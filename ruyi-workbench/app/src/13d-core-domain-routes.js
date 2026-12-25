@@ -231,10 +231,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
   // clears unpinned sessions and can preserve the currently open session supplied by the UI.
   if (req.method === 'POST' && pathname === '/api/sessions/bulk-delete') {
     const body = await readJsonBody(req);
-    return send(res, json(await bulkDeleteUnpinnedSessions({
-      preserveSessionId: body && body.preserveSessionId,
-      purgeAssociated: Boolean(body && body.purgeAssociated),
-    })));
+    const done = await bulkDeleteUnpinnedSessions({ preserveSessionId: body && body.preserveSessionId, purgeAssociated: Boolean(body && body.purgeAssociated) });
+    if (done.deletedCount) ActivityHooks.record('you', 'threads_deleted', { count: done.deletedCount });
+    return send(res, json(done));
   }
   // 135c(用户 2026-09-23「会话内的后台任务进度」;拍板:只在对应线程里显示、跑完即消失、能停但先确认、
   // 别的线程只在左栏打一个小标记)。四条路由,都排在下面 '/api/sessions/' 通配分支之前(否则
@@ -279,7 +278,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           return send(res, json(result.ok ? { ok: true, state: 'stopped' } : { ok: false, error: 'background command not found' }, result.ok ? 200 : 404));
         }
         if (taskId.startsWith('run:')) {
-          const result = await agentRunActionCommand({ sessionId: sid, runId: taskId.slice(4), action: 'stop' });
+          const result = await agentRunActionCommand({ sessionId: sid, runId: taskId.slice(4), action: 'stop', by: 'you' });
           logEvent({ kind: 'background_task_stop', sessionId: sid, taskId, ok: result.status === 200, by: 'user' });
           return send(res, json(result.body, result.status));
         }
@@ -487,7 +486,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 列表只发布 safeSessionId 合法的 id(02 重建索引的判据),不合法的 id 不可能是一条会话:先回 400,
       // 不再对它跑 stopSession / revokeAllGrants / 一串 unlink,再回一个假的 ok:true。
       if (!safeSessionId(id)) return send(res, apiSessionIdInvalid());
-      return send(res, json(await deleteSession(id)));
+      const there = fs.existsSync(sessionPath(id)), gone = await deleteSession(id);
+      if (there) ActivityHooks.record('you', 'threads_deleted', { count: 1 });
+      return send(res, json(gone));
     }
   }
   return false;
@@ -1763,7 +1764,7 @@ async function decideIntervention(command = {}) {
       toStatus,
       {
         source,
-        decidedBy: String(command.decidedBy || 'user'),
+        decidedBy: String(command.decidedBy || 'user'), who: command.who, kept: command.who === 'you' && payload.scope === 'session',
         idempotencyKey,
         decisionFingerprint,
         preflight,
@@ -2080,6 +2081,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     const result = await decideIntervention({
       missionId: entry.sessionId,
       interventionId: requestId,
+      who: body.standing === true ? 'earlier' : 'you',   // standing: the page answers by "do not ask again in this thread"
       payload: behavior === 'allow'
         ? { action: 'allow', updatedInput: body.updatedInput, ...(body.scope === 'session' ? { scope: 'session' } : {}) }
         : { action: 'deny', message: body.message || 'denied by user' },
@@ -2221,12 +2223,12 @@ async function agentRunActionCommand(input) {
       saveAgentRun(live.run).catch(() => {}); // 对抗轮修: 追写快照,让 eventSeq 尽快落盘(缩小崩溃重号窗口)
       return { status: 200, body: { ok: true, state: 'running' } };
     }
-    return { status: 200, body: await launchPersistedAgentRun({ sessionId, runId, interventionKind: 'resume' }) };
+    return { status: 200, body: await launchPersistedAgentRun({ sessionId, runId, interventionKind: 'resume', by: o.by }) };
   }
   if (action === 'stop') {
     if (!live) return { status: 409, body: { ok: false, error: '工作流当前未运行' } };
     const wasStopping = live.stopRequested === true; // 对抗轮 P3(#8): 重复 stop 不重复计
-    live.stopRequested = true; live.paused = false; try { if (live.ctrl) live.ctrl.abort(); } catch {}
+    live.stopRequested = true; live.stopBy ||= o.by; live.paused = false; try { if (live.ctrl) live.ctrl.abort(); } catch {}
     const waiters = live.resumeWaiters.splice(0); for (const wake of waiters) wake();
     if (!wasStopping) bumpRunIntervention(live.run, 'stop'); // 29c
     appendAgentRunEvent(live.run, { type: 'run_stop_requested' }); // 25.3
@@ -2240,10 +2242,10 @@ async function agentRunActionCommand(input) {
     if (o.retry) {
       if (o.cascade) return { status: 400, body: { ok: false, error: '换模型重试仅恢复受阻的后继节点。' } };
       const { engine, provider, model, taskAmend, expectedAttempt } = o.retry;
-      const body = await retryFailedAgentNode({ sessionId, runId, nodeId, engine, provider, model, taskAmend, expectedAttempt, signal: o.signal, allowPrompt: o.allowPrompt });
+      const body = await retryFailedAgentNode({ sessionId, runId, nodeId, engine, provider, model, taskAmend, expectedAttempt, signal: o.signal, allowPrompt: o.allowPrompt, by: o.by });
       return { status: body.ok ? 200 : body.reason === 'permission_denied' ? 403 : 409, body };
     }
-    return { status: 200, body: await launchPersistedAgentRun({ sessionId, runId, retryNodeId: nodeId, retryCascade: o.cascade === true, interventionKind: 'retry_node' }) };
+    return { status: 200, body: await launchPersistedAgentRun({ sessionId, runId, retryNodeId: nodeId, retryCascade: o.cascade === true, interventionKind: 'retry_node', by: o.by }) };
   }
   // Directional node steering. Provider nodes consume at their next iteration boundary; Claude nodes consume
   // through the live stream-json stdin channel. Queued nodes keep the message until their model starts.
@@ -2341,7 +2343,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
       const scoped = action === 'retry_node' && ['engine', 'provider', 'model', 'taskAmend', 'expectedAttempt'].some(field => Object.hasOwn(body, field));
       const controller = scoped ? new AbortController() : null;
       if (controller) res.once('close', () => controller.abort());
-      const cmd = await agentRunActionCommand({ sessionId, runId, action, nodeId: body.nodeId, text: body.text, cascade: body.cascade === true,
+      const cmd = await agentRunActionCommand({ sessionId, runId, action, by: 'you', nodeId: body.nodeId, text: body.text, cascade: body.cascade === true,
         ...(scoped ? { retry: body, signal: controller.signal } : {}) });
       if (cmd) return send(res, json(cmd.body, cmd.status));
     }
@@ -2362,6 +2364,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
       });
       if (!run || run.sessionId !== sessionId) return send(res, json({ ok: false, error: 'agent run not found' }, 404));
       const applied = await applyAgentWorktree(run, nodeId).catch(e => ({ ok: false, error: String(e && (e.gitStderr || e.message) || e) }));
+      if (applied.ok) ActivityHooks.record('you', 'helper_work', { sessionId, did: 'merged' });
       return send(res, json(applied, applied.ok ? 200 : 409));
     }
     // 75b compatibility adapter: pool approval/rejection shares decideIntervention with the Mission contract.
@@ -2406,6 +2409,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
       // The folders of the helpers go with the record. Changes in them that are not in the project are lost for good: say whose, and ask first.
       if (query.get('discard') !== '1') for (const { id, isolation } of own) if (isolation.v === 2 ? await SubWorkspaceHooks.holdsWork(isolation, true) : isolation.status === 'ready' && isolation.path) unmerged.push(String(id));
       if (unmerged.length) return send(res, apiFailure('agent_run.unmerged_changes', { helpers: unmerged.join(', ') }, 'These helpers have changes that are not in the project yet: ' + unmerged.join(', ') + '. Deleting the record deletes them, too.', 409));
+      if (query.get('discard') === '1') ActivityHooks.record('you', 'helper_work', { sessionId, did: 'discarded' });
       for (const node of own) await cleanupAgentWorktree(node.isolation);
       // Relay identities retain their original M3 receipt after history removal.
       // Removing both ordinary history rows must never make a used ID fresh.

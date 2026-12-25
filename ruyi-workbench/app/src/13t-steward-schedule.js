@@ -142,7 +142,7 @@ async function stewardImplScheduleCreate(args, ctx, config) {
   const row = schedulerToolRow(normalized.task);
   const tier = String(normalized.task.target.tier || '');
   stewardAppendDecision({
-    tool: 'steward_schedule_create',
+    tool: 'steward_schedule_create', pressed: ctx?.userPressed,
     args: { id: row.id, title: row.title, scheduleKind: normalized.task.schedule.kind, payloadKind: row.payloadKind, ...(tier ? { tier } : {}) },
     targetSessionId: '', permissionMode: String(normalized.task.autonomy.permissionMode || ''), mayAct: 'user',
     undoRef: { kind: 'schedule', id: row.id, prev: null },
@@ -228,7 +228,7 @@ async function schedulerToolSetEnabled(args, ctx, config, wantEnabled, toolName)
   schedulerEnsureTimer();
   schedulerEmitChanged(task.id, 'updated', '');
   stewardAppendDecision({
-    tool: toolName, args: { id: task.id, enabled: wantEnabled },
+    tool: toolName, pressed: ctx?.userPressed, args: { id: task.id, enabled: wantEnabled },
     targetSessionId: '', permissionMode: '', mayAct: 'user',
     undoRef: { kind: 'schedule', id: task.id, prev: { enabled: changed.was } },
     basis: (args.basis && typeof args.basis === 'object') ? args.basis : {},
@@ -288,7 +288,7 @@ async function stewardImplScheduleRunNow(args, ctx, config) {
   }
   const outcome = ran.outcome;
   stewardAppendDecision({
-    tool: 'steward_schedule_run_now', args: { id: task.id, outcome },
+    tool: 'steward_schedule_run_now', pressed: ctx?.userPressed, args: { id: task.id, outcome },
     targetSessionId: '', permissionMode: '', mayAct: 'user',
     undoRef: null,
     basis: (args.basis && typeof args.basis === 'object') ? args.basis : {},
@@ -406,7 +406,7 @@ async function stewardImplScheduleDelete(args, ctx, config) {
   schedulerEnsureTimer();
   schedulerEmitChanged(removed.id, 'deleted', '');
   stewardAppendDecision({
-    tool: 'steward_schedule_delete', args: { id: removed.id, title: removed.title },
+    tool: 'steward_schedule_delete', pressed: ctx?.userPressed, args: { id: removed.id, title: removed.title },
     targetSessionId: '', permissionMode: '', mayAct: 'user',
     undoRef: { kind: 'schedule', id: removed.id, prev: { title: removed.title } },
     basis: (args.basis && typeof args.basis === 'object') ? args.basis : {},

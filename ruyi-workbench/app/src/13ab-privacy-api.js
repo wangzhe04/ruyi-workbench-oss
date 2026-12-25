@@ -43,7 +43,7 @@ const PrivacySettings = (() => {
     return { privacyModeV1: body.mode, privacyTechnicalV1: body.technical, privacyRulesV1: structuredClone(body.rules),
       ...(Object.hasOwn(body, 'ruleOverrides') ? { privacyRuleOverridesV1: { ...body.ruleOverrides } } : {}) };
   };
-  async function apply(body) {
+  async function apply(body, by = 'you') {
     if (PrivacyCore.configHooks.isBusy()) fail('privacy.busy');
     const policy = draft(body);
     const conditional = Object.hasOwn(body, 'expectedRuleVersion') || Object.hasOwn(body, 'expectedEncryption');
@@ -66,7 +66,7 @@ const PrivacySettings = (() => {
       // The saved version includes switches this body kept (150 P17), exactly as GET reports it.
       savedVersion = PrivacyGateway.ruleVersion(current);
       return {};
-    }, { credentialEncryptionDisable: body.encryption === false && body.confirmPlaintext === true });
+    }, { by, credentialEncryptionDisable: body.encryption === false && body.confirmPlaintext === true });
     // A component that keeps plain text is not offered while protection is on. Its process ends with this change, too.
     void ToolboxHooks.reconcile?.().catch(() => {});
     return { ok: true, ruleVersion: savedVersion };
@@ -127,7 +127,7 @@ const PrivacySettings = (() => {
       else {
         if (typeof StewardHooks.preflightDecision !== 'function') throw Object.assign(new Error('work_data_store.not_initialised'), { code: 'work_data_store.not_initialised' });
         await StewardHooks.preflightDecision();
-        result = { ...await apply(item.body), saved: true, status: 'applied', mode: item.body.mode, technical: item.body.technical, ruleCount: item.body.rules.length };
+        result = { ...await apply(item.body, 'you:steward'), saved: true, status: 'applied', mode: item.body.mode, technical: item.body.technical, ruleCount: item.body.rules.length };
       }
     } catch (error) { result = { ok: false, saved: false, error: /^(?:privacy|credential_vault|work_data[a-z_]*)\.[a-z_]+$/.test(error.code || '') ? error.code : 'privacy.request_failed' }; }
     // Only metadata enters the decision log; no patterns, literal secrets or samples.
@@ -472,7 +472,7 @@ PrivacyCore.configHooks.handleApiRoutes = async (req, res, pathname) => {
         if (PrivacyCore.configHooks.isBusy()) throw Object.assign(new Error(), { code: 'privacy.busy' });
         encryption(current, body.enabled, body.confirmPlaintext);
         return {};
-      }, { credentialEncryptionDisable: body.enabled === false && body.confirmPlaintext === true }), { waitMs: PRIVACY_IDLE_WAIT_MS, signal: requestGone });
+      }, { by: 'you', credentialEncryptionDisable: body.enabled === false && body.confirmPlaintext === true }), { waitMs: PRIVACY_IDLE_WAIT_MS, signal: requestGone });
       reply({ ok: true, encryption: body.enabled });
     } else if (req.method === 'POST' && pathname === '/api/privacy/rules/test') {
       const policy = draft(body);

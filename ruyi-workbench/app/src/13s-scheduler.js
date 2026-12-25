@@ -1228,7 +1228,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     let tripped = false;
     if (task.state.consecutiveFailures >= SCHEDULER_LIMITS.consecutiveFailuresTrip) {
       task.state.enabled = false;      // 熔断优先于重试(29 号文 §10)
-      tripped = true;
+      tripped = true; ActivityHooks.record('ruyi', 'schedule', { did: 'off' });
     }
     // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
     if (schedMode !== 'manual') {
@@ -1605,7 +1605,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
       await schedulerSaveTasks(operation);
     });
     schedulerEnsureTimer();
-    schedulerEmitChanged(normalized.task.id, 'created', '');
+    schedulerEmitChanged(normalized.task.id, 'created', ''); ActivityHooks.record('you', 'schedule', { did: 'added' });
     return send(res, json({ ok: true, task: schedulerPublicTask(normalized.task, locale) }));
   }
 
@@ -1625,7 +1625,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     // 部分更新:只认这五个顶层键,其余一律不动(id/createdAt/createdBy/revision 由服务端管)。
     // 127 波 2-ter:改档位就走这里 —— target 是整份替换(target.tier 随之生效或消失),不另开工具。
     // workdir 同属服务端自有(S-b):body 里带了也不认,永远取 current 那一份(显式写出来,不靠 ...current 的顺序)。
-    const expectedRevision = current.revision;
+    const expectedRevision = current.revision, wasOn = current.state.enabled;
     const invalid = await schedulerTaskAdmission(async operation => {
       if (!schedulerRuntime.tasks.includes(current) || current.revision !== expectedRevision) throw schedulerStorageFailure('task_changed');
       // Fire registration/reconciliation changes runtime state without changing the
@@ -1671,7 +1671,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     });
     if (invalid) return send(res, apiFailure('scheduler.' + (invalid.about || invalid.code), {}, invalid.message, 400));
     schedulerEnsureTimer();
-    schedulerEmitChanged(id, 'updated', '');
+    schedulerEmitChanged(id, 'updated', ''); ActivityHooks.record('you', 'schedule', { did: current.state.enabled === wasOn ? 'changed' : wasOn ? 'off' : 'on' });
     return send(res, json({ ok: true, task: schedulerPublicTask(current, locale) }));
   }
 
@@ -1691,7 +1691,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     // **删定义不删历史回执**(37 号文 §1):fires-v1.ndjson 一个字节都不动 —— 它是 append-only 的账,
     // 「这条任务当初真的跑过」是既成事实,不因为定义没了就该消失。
     schedulerEnsureTimer();
-    schedulerEmitChanged(id, 'deleted', '');
+    schedulerEmitChanged(id, 'deleted', ''); ActivityHooks.record('you', 'schedule', { did: 'removed' });
     return send(res, json({ ok: true, id }));
   }
 

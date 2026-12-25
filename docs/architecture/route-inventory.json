@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-25T04:54:42.797Z",
+  "generatedAt": "2026-12-25T06:31:33.217Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1626,6 +1626,7 @@
       "domain": "core-inline",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-coordination.e2e.js",
         "dev-harness\\agent-sub-workspaces.e2e.js",
         "dev-harness\\agent-team-mode.e2e.js",
@@ -2290,6 +2291,7 @@
       "domain": "core-inline",
       "auth": "token-browser",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-resource-wait-stop.e2e.js",
         "dev-harness\\agent-run-lifecycle.e2e.js",
         "dev-harness\\agent-wake.e2e.js",
@@ -2518,6 +2520,7 @@
       "domain": "core-inline",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\autonomy-grant.e2e.js"
       ]
     },
@@ -2534,6 +2537,7 @@
       "domain": "core-inline",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\autonomy-grant.e2e.js"
       ]
     },
@@ -2550,6 +2554,7 @@
       "domain": "core-inline",
       "auth": "body-token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-deadlock-watchdog.e2e.js",
         "dev-harness\\agent-failed-node-retry.e2e.js",
         "dev-harness\\agent-node-limits.e2e.js",
@@ -2721,6 +2726,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\action-feedback.static.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-sub-workspaces.e2e.js",
         "dev-harness\\agent-workspace-changes.e2e.js",
         "dev-harness\\artifacts.e2e.js",
@@ -2898,6 +2904,7 @@
       "domain": "core-inline",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\audit-desktop-records.e2e.js",
         "dev-harness\\audit-log-work-data.e2e.js",
         "dev-harness\\audit.e2e.js",
@@ -3026,6 +3033,7 @@
         "dev-harness\\acc-capability-gates.e2e.js",
         "dev-harness\\action-feedback.browser.e2e.js",
         "dev-harness\\action-model-view.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\adaptive-budget.e2e.js",
         "dev-harness\\agent-coordination.e2e.js",
         "dev-harness\\agent-failed-node-retry.e2e.js",
@@ -3582,6 +3590,7 @@
       "domain": "mcp-consumer",
       "auth": "mcp-consumer",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\mcp-consumer-relay.e2e.js",
         "dev-harness\\mcp-consumer-resources.e2e.js",
         "dev-harness\\mcp-consumer-restart.e2e.js",
@@ -3601,6 +3610,7 @@
       "domain": "mcp-consumer",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\mcp-consumer-relay.e2e.js",
         "dev-harness\\mcp-consumer-resources.e2e.js",
         "dev-harness\\mcp-consumer-restart.e2e.js",
@@ -3977,6 +3987,7 @@
       "domain": "mcp",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\mcp-config.e2e.js",
         "dev-harness\\unit\\provider-settings-page.test.js"
       ]
@@ -4029,6 +4040,7 @@
       "domain": "mcp",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
         "dev-harness\\mcp-import-config.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
@@ -4068,6 +4080,7 @@
       "domain": "mcp",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
         "dev-harness\\mcp-ops-gui.static.e2e.js",
@@ -4087,6 +4100,7 @@
       "domain": "mcp",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
         "dev-harness\\mcp-import-config.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
@@ -4140,6 +4154,7 @@
       "domain": "checkpoint-storage",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\session-storage-v2.e2e.js",
@@ -4180,6 +4195,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\action-feedback.static.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-sub-workspaces.e2e.js",
         "dev-harness\\agent-workspace-changes.e2e.js",
         "dev-harness\\artifacts.e2e.js",
@@ -4208,6 +4224,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\action-feedback.static.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-wake.e2e.js",
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\provider-turnloop-hardening.e2e.js",
@@ -4746,6 +4763,7 @@
         "dev-harness\\acc-capability-gates.e2e.js",
         "dev-harness\\acceptance-provenance.e2e.js",
         "dev-harness\\action-feedback.browser.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-coordination.e2e.js",
         "dev-harness\\agent-deadlock-watchdog.e2e.js",
         "dev-harness\\agent-failed-node-retry.e2e.js",
@@ -5123,6 +5141,7 @@
         "dev-harness\\acc-capability-gates.e2e.js",
         "dev-harness\\acceptance-provenance.e2e.js",
         "dev-harness\\action-feedback.browser.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-coordination.e2e.js",
         "dev-harness\\agent-deadlock-watchdog.e2e.js",
         "dev-harness\\agent-failed-node-retry.e2e.js",
@@ -5503,6 +5522,7 @@
       "domain": "session",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\session-bulk-cleanup.e2e.js",
         "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js"
@@ -5541,6 +5561,7 @@
       "coveredBy": [
         "dev-harness\\acc-capability-gates.e2e.js",
         "dev-harness\\action-feedback.browser.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-failed-node-retry.e2e.js",
         "dev-harness\\agent-mode-v2.e2e.js",
         "dev-harness\\agent-parent-mailbox.e2e.js",
@@ -6379,6 +6400,7 @@
       "auth": "token-browser",
       "coveredBy": [
         "dev-harness\\acc-capability-gates.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-failed-node-retry.e2e.js",
         "dev-harness\\autonomy-pause.e2e.js",
         "dev-harness\\claude-binary-live.e2e.js",
@@ -7244,6 +7266,7 @@
       "domain": "scheduler",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\quiet-card-snooze.browser.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
@@ -7282,6 +7305,7 @@
       "domain": "scheduler",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\quiet-card-snooze.browser.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
@@ -7321,6 +7345,7 @@
       "domain": "scheduler",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
@@ -7352,6 +7377,7 @@
       "domain": "scheduler",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
@@ -7383,6 +7409,7 @@
       "domain": "scheduler",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
@@ -7414,6 +7441,7 @@
       "domain": "scheduler",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
