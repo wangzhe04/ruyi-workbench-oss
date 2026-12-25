@@ -393,14 +393,10 @@ const STEER_REFUSAL = Object.freeze({
 });
 const steerRefusal = which => ({ kind: 'json', body: { ok: false, error: { ...STEER_REFUSAL[which], params: {} } } });
 // 附件只按上传 id/name 重定位,绝不把请求里的 path 当可读文件。与普通消息使用同一上传目录。
-async function steerAttachments(raw, sessionId, live) {
+async function steerAttachments(raw) {
   if (raw == null) return [];
   if (!Array.isArray(raw) || raw.length > 12) throw new Error('最多递送 12 个上传附件');
   if (!raw.length) return [];
-  const checkSealed = (!live || (live.kind === 'openai' && live.vision === true)) &&
-    typeof MediaImageHooks !== 'undefined' && typeof MediaImageHooks.assertSealedSteerReference === 'function' &&
-    raw.some(item => typeof item?.protectedImage?.reference === 'string');
-  const config = checkSealed ? await readConfig() : null;
   const root = await fsp.realpath(paths.uploads);
   // 81-P0 baseline repair: realpath upload containment stays local, avoiding a new bridge-guard cycle.
   const insideUploads = file => {
@@ -412,12 +408,6 @@ async function steerAttachments(raw, sessionId, live) {
     const { id, name } = item || {};
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || typeof name !== 'string' || !name || name.length > 200 || sanitizeFsSegmentName(name) !== name || /[. ]$/.test(name)) throw new Error('附件记录无效,请重新上传');
     const image = /\.(png|jpe?g|gif|webp|bmp)$/i.test(name);
-    if (image && config?.workDataEncryptionV1 === true && config.privacyModeV1 !== 'off') {
-      const file = { id, name, kind: 'image', sealed: true, protectedImage: { reference: item.protectedImage?.reference } };
-      await MediaImageHooks.assertSealedSteerReference(file, sessionId, config);
-      out.push(file);
-      continue;
-    }
     const file = await fsp.realpath(path.join(root, id, name));
     const stat = await fsp.stat(file);
     if (!insideUploads(file) || !stat.isFile()) throw new Error('附件已不可用,请重新上传');
@@ -425,9 +415,7 @@ async function steerAttachments(raw, sessionId, live) {
     out.push({ id, name, path: file, size: stat.size, ...(image ? { kind: 'image' } : {}),
       ...(typeof item.protectedImage?.reference === 'string' ? { protectedImage: { reference: item.protectedImage.reference } } : {}),
       ...(sendPath && insideUploads(sendPath) ? { sendPath } : {}),
-      ...(typeof item.textPreview === 'string' ? { textPreview: item.textPreview.slice(0, 12000) } : {}),
-      ...(typeof item.ocrText === 'string' ? { ocrText: item.ocrText.slice(0, 12000) } : {}),
-      ...(typeof item.transcript === 'string' ? { transcript: item.transcript.slice(0, 12000) } : {}) });
+      ...attachmentWords(item, 12000) });
   }
   return out;
 }
@@ -440,16 +428,15 @@ async function steerSessionCore(input) {
   let text = normalizeSteerText(o.text);
   if (text.length > STEER_TEXT_MAX) return { kind: 'failure', code: 'request.invalid', detail: { field: 'text', maxChars: STEER_TEXT_MAX }, message: '插话超过 ' + STEER_TEXT_MAX + ' 字符，未发送。请改用文件或分开发送。', status: 400 };
   if (!sessionId) return { kind: 'failure', code: 'session.id_invalid', detail: {}, message: 'invalid sessionId', status: 400 };
-  const live = activeChildren.get(sessionId);
   let attachments;
-  try { attachments = await steerAttachments(o.attachments, sessionId, live); }
+  try { attachments = await steerAttachments(o.attachments); }
   catch { return { kind: 'failure', code: 'request.invalid', detail: {}, message: '附件无效或已不可用,请重新上传', status: 400 }; }
   if (!text && !attachments.length) return { kind: 'failure', code: 'request.field_required', detail: { field: 'text' }, message: 'text or attachments is required', status: 400 };
   if (!text) text = ('[附件] ' + attachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '));
   const mode = o.mode == null ? 'queue' : o.mode;
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
   const reg = activeChildren.get(sessionId);
-  if (!reg || (reg !== live && attachments.some(file => file.sealed === true))) return steerRefusal('noLiveTurn');
+  if (!reg) return steerRefusal('noLiveTurn');
   if (reg.kind === 'kimi-acp') {
     // Kimi ACP 0.37.x has no native mid-prompt steering method. Keep the ACP process/session alive and
     // enqueue a follow-up session/prompt immediately after the active prompt settles. This preserves native
@@ -1000,7 +987,9 @@ async function maybeTranscribeAudioAttachment(file) {
     const prompt = await voiceLexiconAsrPromptFor(resolved.provider, '');   // 59 号文:个人词当提示(会议录音里的人名、项目名)
     const result = await transcribeAudioViaProvider(resolved.provider, resolved.asrModel, { audio, contentType: mime, filename: file.name, language: '', prompt });
     if (result.failure) { file.transcribeError = result.failure.code; return; }
-    file.transcript = String(result.text || '').slice(0, 12000);
+    const said = String(result.text || '');
+    file.transcript = attachmentHead(said, 12000);
+    if (said.length > file.transcript.length) file.transcriptChars = said.length;
   } catch { file.transcribeError = 'asr.internal'; }
 }
 // v1.9 图片输入增强(与上面音频转写同模具:尽力而为、绝不 throw、未配置/缺席零行为):
@@ -1036,7 +1025,10 @@ async function maybeOcrImageAttachment(file) {
     if (!result || result.ok === false) return;
     const text = typeof result.text === 'string' ? result.text
       : (typeof result.content === 'string' ? result.content : '');
-    if (text.trim()) file.ocrText = text.slice(0, IMAGE_OCR_MAX_CHARS);
+    if (text.trim()) {
+      file.ocrText = attachmentHead(text, IMAGE_OCR_MAX_CHARS);
+      if (text.length > file.ocrText.length) file.ocrChars = text.length;
+    }
   } catch (error) { file.ocrError = error.code === 'privacy.media_not_supported' ? error.code : 'ocr.internal'; }
 }
 

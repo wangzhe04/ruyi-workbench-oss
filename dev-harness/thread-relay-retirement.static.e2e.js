@@ -145,6 +145,7 @@ async function additional() {
   assert.equal(shadow({ historyDeletedAt: 'now' }), null); assert.equal(shadow({ id: 'ordinary', nodes: [] }).id, 'ordinary');
   const list = vm.runInNewContext(functionBlock(file('08-agent-runs.js'), 'listAgentRuns') + '\nlistAgentRuns', {
     agentRunDir: sid => sid, fsp: { readdir: async () => ['run_aa.json', 'run_bb.json'] },
+    sealedFilesIn: () => ({ skip: async () => false, tell: list => list }),
     readAgentRunSnapshot: async (sid, rid) => ({ id: rid, sessionId: sid, nodes: [], ...(rid === 'run_aa' ? { historyDeletedAt: 'now' } : {}) }),
   });
   assert.deepEqual(JSON.parse(JSON.stringify(await list('a'))).map(row => row.id), ['run_bb']);

@@ -312,3 +312,9 @@ test('the .cmd says that there are gaps, keeps the old start folder and takes pa
   // Password files as Windows programs write them.
   for (const bytes of [Buffer.from('\ufeff' + secret + '\r\n'), Buffer.from('\ufeff' + secret + '\r\n', 'utf16le')]) { const pw = path.join(w.dir, 'pw.txt'); fs.writeFileSync(pw, bytes); fs.rmSync(w.to, { recursive: true, force: true }); const quiet = await launch(w, ['--yes', '--from', w.base, '--to', w.to, '--key-package', file, '--password-file', pw]); assert.equal(quiet.exit, 2, quiet.out); }
 });
+
+test('the start files of the helpers are not converted: they hold the access data of connected tools', () => {
+  const { leaveOut } = require('../../ruyi-workbench/converter/lib/places.cjs');
+  for (const name of ['workbench.mcp.json', 'workbench.mcp.sess_1.json', 'workbench.memory-mcp.sub_1.json']) assert.equal(leaveOut('generated/' + name), 'runtime', name);
+  assert.equal(leaveOut('generated/screenshot-1.png'), null);
+});

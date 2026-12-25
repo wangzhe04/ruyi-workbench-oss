@@ -5,7 +5,7 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const fsp = require('node:fs/promises');   // the same object as in server.js
 const { cleanup, base } = require('../lib/sub-workspace-fixture');
-const api = require('../lib/server-internals').loadServerInternals(['captureWorkspaceTurnBaseline', 'reconcileWorkspaceTurnBaseline', 'journalRollback', 'journalReadIndex', 'journalDir', 'toolCall', 'WorkDataMigrationCodecs']);
+const api = require('../lib/server-internals').loadServerInternals(['captureWorkspaceTurnBaseline', 'reconcileWorkspaceTurnBaseline', 'journalRollback', 'journalReadIndex', 'journalDir', 'toolCall', 'DataFolders']);
 test.after(cleanup);
 process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS = '15000';   // a slow computer is not what is tested here
 
@@ -42,12 +42,12 @@ test('one file alone, and an older copy is never written over', async () => {
   assert.equal(text(t.at('b.md')), 'mine b\n');
 });
 
-test('a copy never looks like an unfinished file of the program: a full backup refuses those', async () => {
+test('a copy never looks like an unfinished file of the program: a backup leaves those out', async () => {
   const names = ['data.tmp.json', 'x.Corrupt.csv', 'y.tmp-1.md', 'temp.tmpl.md'], t = thread({});
   await t.turn(1, () => names.forEach(name => t.write(name, name)));
   const out = await t.undo(1);
   assert.deepEqual(out.reverted.map(row => text(row.keptCopy)).sort(), [...names].sort());
-  for (const name of t.kept()) assert.throws(() => api.WorkDataMigrationCodecs.describe(`checkpoints/${t.id}/undone/${name}`), { code: 'work_data_migration.path_unmapped' }, name + ' is taken along as it is');
+  assert.equal(api.DataFolders.omitReason('config.json.123.0123abcd.tmp')?.reason, 'unfinished'); for (const name of t.kept()) assert.equal(api.DataFolders.omitReason(`checkpoints/${t.id}/undone/${name}`), null, name + ' is taken along as it is');
   assert.deepEqual(t.kept().map(name => name.replace(/^1-\d+-/, '')).sort(), ['data_tmp.json', 'temp.tmpl.md', 'x_Corrupt.csv', 'y_tmp-1.md']);
 });
 

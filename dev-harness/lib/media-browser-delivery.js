@@ -1,12 +1,10 @@
 'use strict';
 // Positive acceptance uses the supplied Windows Full package and its bundled
-// Node. The missing-resource branch exercises the same browser flow. Both run on
-// ordinary data; `sealed` repeats them on an encrypted folder until that goes.
+// Node. The missing-resource branch exercises the same browser flow.
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
 const { createRunner } = require('./harness');
 const { startBrowserFixture, WB, sleep } = require('./browser-fixture');
 const { releaseEnvironment } = require('./release-checks');
@@ -55,37 +53,6 @@ function packagePath(value) {
     assert.ok(file.isFile() && file.size === bytes, 'missing or incomplete package source: ' + name);
   }
   return root;
-}
-
-async function seedEncrypted(base) {
-  assert.equal(process.platform, 'win32', 'CurrentUser DPAPI is required');
-  assert.equal(base, fs.realpathSync(base));
-  assert.equal(path.basename(base), 'home');
-  assert.match(path.basename(path.dirname(base)), /^ruyi-media-browser-[A-Za-z0-9]{6}$/);
-  assert.equal(process.env.RUYI_HOME, base);
-  assert.deepEqual(fs.readdirSync(base), ['config.json']);
-  const { loadServerInternals } = require('./server-internals');
-  const { WorkDataManifest, WorkDataKeys, LocalSecretCrypto, ServerOwnership, atomicWriteJson } =
-    loadServerInternals(['WorkDataManifest', 'WorkDataKeys', 'LocalSecretCrypto', 'ServerOwnership', 'atomicWriteJson']);
-  const config = JSON.parse(fs.readFileSync(path.join(base, 'config.json'), 'utf8'));
-  const manifest = WorkDataManifest.create({ base });
-  const owner = await ServerOwnership.acquire([base]);
-  let keys, staged;
-  try {
-    const initial = await manifest.readActive();
-    const encrypted = await manifest.prepare({ expected: initial, mode: 'encrypted' });
-    keys = WorkDataKeys.create({ store: { read: async () => { throw Error('unexpected seed key read'); } },
-      enabled: () => false, protector: LocalSecretCrypto });
-    staged = await keys.stageNew();
-    await atomicWriteJson(path.join(encrypted.root, 'work-data-key-v1.json'), staged.header);
-    await atomicWriteJson(path.join(encrypted.root, 'config.json'), config);
-    await manifest.commit({ expected: initial, candidate: encrypted });
-    return encrypted.root;
-  } finally {
-    staged?.lease.release();
-    keys?.clear();
-    await owner.release();
-  }
 }
 
 function observe(fx) {
@@ -180,12 +147,12 @@ async function click(fx, selector) {
   await fx.cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...box });
 }
 
-async function selectSession(fx, id, ready) {
+async function selectSession(fx, id) {
   await fx.evaluate(`localStorage.setItem('wcw.lastSession',${JSON.stringify(id)}),true`);
   const time = await fx.evaluate('performance.timeOrigin');
   await fx.cdp.send('Page.reload');
   assert.ok(await fx.waitForEval(`performance.timeOrigin!==${time} && window.state?.currentSession?.id===${JSON.stringify(id)} &&
-    state.currentSession.engineRoute?.providerId==='fake' && ${ready}`), 'native session selected with the expected settings');
+    state.currentSession.engineRoute?.providerId==='fake' && state.config?.privacyModeV1==='enhanced'`), 'native session selected with picture protection on');
   assert.ok(await fx.setLens('classic'), 'classic composer entered');
 }
 
@@ -221,7 +188,7 @@ async function preview(fx, observed, id, name) {
     canvas.width=image.naturalWidth; canvas.height=image.naturalHeight;
     const ctx=canvas.getContext('2d'); ctx.drawImage(image,0,0);
     const pixel=(x,y)=>[...ctx.getImageData(x,y,1,1).data];
-    return {id:item.id, sealed:item.sealed===true, originalPath:item.path || null, issued:item.protectedImage,
+    return {id:item.id, originalPath:item.path || null, issued:item.protectedImage,
       imageWidth:canvas.width, imageHeight:canvas.height, masked:pixel(15,15), publicPixel:pixel(300,180)};
   })()`), 'actual protected attachment preview', 300000);
   observed.mark('ui.preview.ready');
@@ -275,9 +242,8 @@ function assertWire(wire, shown, original, name, expectedText) {
   assert.ok(user.content.some(row => ['text', 'input_text'].includes(row.type) && row.text.includes(expectedText)));
 }
 
-async function run({ full, apiStyle = 'chat', sealed = false }) {
-  const t = createRunner((full ? 'MEDIA BROWSER FULL SEND STEER ' + apiStyle.toUpperCase() : 'MEDIA BROWSER MISSING') + (sealed ? ' SEALED' : ''));
-  const kind = sealed ? 'encrypted' : 'ordinary';
+async function run({ full, apiStyle = 'chat' }) {
+  const t = createRunner(full ? 'MEDIA BROWSER FULL SEND STEER ' + apiStyle.toUpperCase() : 'MEDIA BROWSER MISSING');
   let fx, releaseHold, observed, receiver;
   try {
     assert.equal(process.platform, 'win32', 'browser media fixture requires Windows DPAPI');
@@ -295,18 +261,15 @@ async function run({ full, apiStyle = 'chat', sealed = false }) {
     const held = new Promise(resolve => { releaseHold = resolve; });
     const wires = [];
     let holdSeen = false, dataRoot, sendSession, steerSession;
-    const ready = sealed ? 'state.config?.workDataEncryptionV1===true' : "state.config?.privacyModeV1==='enhanced'";
-    // The original stays where the upload put it, byte for byte. Encrypted data holds no readable copy.
+    // The original stays where the upload put it, byte for byte.
     const assertOriginal = (id, name, bytes) => {
       const stored = path.join(dataRoot, 'uploads', id, name);
-      if (sealed) assert.equal(fs.existsSync(stored), false);
-      else assert.deepEqual(fs.readFileSync(stored), bytes, 'the uploaded original is unchanged');
+      assert.deepEqual(fs.readFileSync(stored), bytes, 'the uploaded original is unchanged');
       return stored;
     };
     const reviewed = async (sessionId, name, bytes) => {
       const shown = await preview(fx, observed, sessionId, name), stored = assertOriginal(shown.id, name, bytes);
-      assert.equal(shown.sealed, sealed);
-      assert.equal(shown.originalPath, sealed ? null : stored);
+      assert.equal(shown.originalPath, stored);
       return shown;
     };
     const receive = async body => {
@@ -333,11 +296,6 @@ async function run({ full, apiStyle = 'chat', sealed = false }) {
         serverEnv.RUYI_TEST_MEDIA_TIMING_FILE = path.join(fixture.root, 'media-phase-timing.jsonl');
         serverEnv.NODE_OPTIONS = '--require=' + JSON.stringify(path.join(__dirname, 'media-image-timing-preload.cjs').replace(/\\/g, '/'));
         dataRoot = fixture.home;
-        if (!sealed) return;
-        const seedEnv = releaseEnvironment(path.join(fixture.root, 'seed-profile'), fixture.home);
-        seedEnv.RUYI_TEST_SERVER_JS = path.join(workbench, 'app', 'server.js');
-        dataRoot = execFileSync(process.execPath, [__filename, '--seed-encrypted', fixture.home],
-          { env: seedEnv, encoding: 'utf8', windowsHide: true, timeout: 120000 }).trim();
       },
       async provider(ctx) {
         assert.equal(apiStyle, 'chat', 'browser must use the selected protocol receiver');
@@ -355,7 +313,6 @@ async function run({ full, apiStyle = 'chat', sealed = false }) {
           return id;
         };
         const status = await fixture.request('GET', '/api/status');
-        if (sealed) assert.equal(status.json?.config?.workDataEncryptionV1, true);
         assert.equal(fs.realpathSync(status.json?.dataRoot).toLowerCase(), fs.realpathSync(dataRoot).toLowerCase());
         sendSession = await create('Public Send fixture');
         steerSession = await create('Public Steer fixture');
@@ -364,7 +321,7 @@ async function run({ full, apiStyle = 'chat', sealed = false }) {
     observed = observe(fx);
     await fx.cdp.send('Network.enable');
     if (full) await capturePreviewBytes(fx);
-    await selectSession(fx, sendSession, ready);
+    await selectSession(fx, sendSession);
     const sendName = 'SyntheticSensitiveSendName.bmp', sendColor = [112,160,208], sendBytes = bmp(sendColor);
     await upload(fx, sendName, sendBytes);
     if (!full) {
@@ -374,11 +331,11 @@ async function run({ full, apiStyle = 'chat', sealed = false }) {
       const body = await fx.cdp.send('Network.getResponseBody', { requestId: refusal.requestId });
       const raw = body.base64Encoded ? Buffer.from(body.body, 'base64').toString('utf8') : body.body;
       assert.equal(JSON.parse(raw).error?.code, 'privacy.image_processor_dependency_failed');
-      const retained = `!state.uploading && Boolean(state.attachments[0]?.sealed)===${sealed} && state.attachments[0]?.imageReviewRequired===true &&
+      const retained = `!state.uploading && state.attachments[0]?.imageReviewRequired===true &&
         !state.attachments[0]?.protectedImage && !document.querySelector('#attachmentTray .attach-pill-thumb')`;
       await until(() => fx.evaluate(retained), 'draft retained without raw preview');
       assertOriginal(await fx.evaluate('state.attachments[0].id'), sendName, sendBytes);
-      t.ok(true, 'real browser upload on ' + kind + ' data reaches typed component refusal and retains a reviewable draft and its original');
+      t.ok(true, 'real browser upload reaches typed component refusal and retains a reviewable draft and its original');
       await send(fx, sendText);
       const strings = JSON.parse(fs.readFileSync(path.join(workbench, 'app', 'public', 'locales', 'en-US.json'), 'utf8'));
       await until(() => fx.evaluate(`(${retained}) && document.getElementById('promptInput').value===${JSON.stringify(sendText)} &&
@@ -398,7 +355,7 @@ async function run({ full, apiStyle = 'chat', sealed = false }) {
     const forbidden = await fx.request('GET', '/api/media/images/' + exact.issued.id + '/preview?sessionId=' + steerSession);
     assert.equal(forbidden.status, 409);
     assert.equal(forbidden.json?.error?.code, 'privacy.image_scope_changed');
-    t.ok(true, 'real tray and editor on ' + kind + ' data apply a mask, preserve public pixels and reject preview in another session');
+    t.ok(true, 'real tray and editor apply a mask, preserve public pixels and reject preview in another session');
     await send(fx, sendText);
     const sendWire = await until(() => wires.find(body => JSON.stringify(wireMessages(body)).includes(sendText)), 'Send wire receipt');
     assertWire(sendWire, exact, sendBytes, sendName, sendText);
@@ -406,7 +363,7 @@ async function run({ full, apiStyle = 'chat', sealed = false }) {
       'Send rendered provider result');
     assert.equal(observed.writes.filter(route => route === '/api/chat/say').length, 1);
     t.ok(true, 'actual Browser Send delivers the exact reviewed PNG with no original bytes, filename or private reference');
-    await selectSession(fx, steerSession, ready);
+    await selectSession(fx, steerSession);
     await send(fx, holdText);
     await until(() => holdSeen, 'live native turn held at the local provider');
     assert.ok(await fx.evaluate('state.streaming'), 'native turn is still active');
@@ -434,13 +391,13 @@ async function run({ full, apiStyle = 'chat', sealed = false }) {
     }
     t.ok(true, 'attachment-only Browser Steer stays on the live native turn and delivers its exact PNG without the original name or bytes');
     console.log('MEDIA-BROWSER-PROOF ' + JSON.stringify({ packagedServerSha256: sha(fs.readFileSync(path.join(workbench, 'app', 'server.js'))),
-      bundledNode: Boolean(workbenchRoot), sourceQualification: Boolean(sourceRoot), apiStyle, workDataEncryption: sealed, sendPngSha256: exact.issued.payloadHash,
+      bundledNode: Boolean(workbenchRoot), sourceQualification: Boolean(sourceRoot), apiStyle, sendPngSha256: exact.issued.payloadHash,
       steerPngSha256: steer.issued.payloadHash, providerRequests: wires.length }));
   } catch (error) {
     t.fail(error.stack || String(error));
     try {
       const state = await fx?.evaluate(`(() => ({ uploading: window.state?.uploading,
-        attachments: (window.state?.attachments || []).map(item => ({ sealed: item.sealed,
+        attachments: (window.state?.attachments || []).map(item => ({
           protected: Boolean(item.protectedImage), editing: item.imageEditing, reviewRequired: item.imageReviewRequired,
           preview: Boolean(item.previewUrl), error: item.imageError || null })),
         thumbnails: [...document.querySelectorAll('#attachmentTray .attach-pill-thumb')].map(image =>
@@ -474,11 +431,4 @@ async function run({ full, apiStyle = 'chat', sealed = false }) {
   }
 }
 
-if (require.main === module) {
-  assert.equal(process.argv[2], '--seed-encrypted');
-  seedEncrypted(process.argv[3]).then(root => console.log(root)).catch(error => {
-    console.error(error.stack || String(error));
-    process.exitCode = 1;
-  });
-}
 module.exports = { run };

@@ -26,7 +26,7 @@ function backend(t, kind = 'openai') {
   });
   const bridge = read('03-bridge-guard.js');
   vm.runInContext(read('04-visual-pipeline.js') + '\n' + functionBlock(bridge, 'pathWithinRoot') + '\n' +
-    functionBlock(bridge, 'buildAttachmentPrompt') + '\n' + functionBlock(read('04-permission-runtime.js'), 'sanitizeFsSegmentName') + '\n' +
+    ['attachmentHead', 'attachmentWords'].map(name => functionBlock(read('03a-attachment-text.js'), name)).join('\n') + '\n' + functionBlock(bridge, 'buildAttachmentPrompt') + '\n' + functionBlock(read('04-permission-runtime.js'), 'sanitizeFsSegmentName') + '\n' +
     functionBlock(read('07-autonomy.js'), 'steerQueueFull') + '\n' + functionBlock(read('01-config.js'), 'buildUserEnvelope') + '\n' + steering + '\n' +
     functionBlock(read('07-autonomy.js'), 'drainSteerQueue') + '\n' + functionBlock(read('02c-turn-segments.js'), 'createTurnSegmentBuilder'), c);
   reg.onEvent = event => events.push(event);
@@ -77,33 +77,22 @@ test('插话附件拒绝路径伪造/缺失记录,失败不排队;文字模型�
   assert.equal(typeof h.session.providerHistory[0].content, 'string');
   assert.match(h.session.providerHistory[0].content, /picture.png/);
 });
-test('native protected steer validates a pathless receipt and hides the source name in attachment-only text', async t => {
-  const h = backend(t);
-  const reference = 'https://ruyi.invalid/protected-image/' + 'e'.repeat(32);
-  const file = { id: 'sealed_img', name: 'private.png', protectedImage: { reference } };
-  let checks = 0;
-  h.c.readConfig = async () => ({ workDataEncryptionV1: true, privacyModeV1: 'enhanced' });
-  h.c.MediaImageHooks = { async assertSealedSteerReference(record, sessionId) {
-    checks++;
-    assert.equal(sessionId, h.session.id);
-    assert.equal(record.id, file.id);
-    assert.equal(record.name, file.name);
-    assert.equal(record.protectedImage.reference, reference);
-  } };
-  const body = { sessionId: h.session.id, attachments: [file] };
-  assert.equal((await h.c.steerSessionCore(body)).body.ok, true);
-  const queued = h.reg.steerQueue[0];
-  assert.equal(queued.text, '[附件] protected.png');
-  assert.equal(queued.attachments[0].path, undefined);
-  assert.equal(queued.attachments[0].protectedImage.reference, reference);
-  h.regs.delete(h.session.id);
-  assert.equal((await h.c.steerSessionCore(body)).body.error.code, 'steer.no_live_turn');
-  assert.equal(checks, 2);
-  h.reg.kind = 'claude';
-  h.regs.set(h.session.id, h.reg);
-  assert.equal((await h.c.steerSessionCore(body)).kind, 'failure');
-  assert.equal(checks, 2);
+test('a protected picture that is steered in is found by its upload, a reference alone brings nothing in', async t => {
+  const h = backend(t), protectedImage = { reference: 'https://ruyi.invalid/protected-image/' + 'e'.repeat(32) };
+  const send = file => h.c.steerSessionCore({ sessionId: h.session.id, attachments: [file] });
+  assert.equal((await send({ ...h.attachment, protectedImage })).body.ok, true);
+  const [queued] = h.reg.steerQueue;
+  assert.equal(queued.text, '[附件] protected.png', 'the real name of the file stays here');
+  assert.equal(queued.attachments[0].path, fs.realpathSync(path.join(h.c.paths.uploads, 'image1', 'picture.png')), 'the path comes from the upload folder');
+  assert.deepEqual({ ...queued.attachments[0].protectedImage }, protectedImage, 'and the delivery checks the reference');
+  for (const kind of ['openai', 'claude', 'kimi-acp']) {
+    h.reg.kind = kind;
+    assert.equal((await send({ id: 'gone', name: 'private.png', path: h.attachment.path, protectedImage })).kind, 'failure', kind);
+  }
+  assert.equal(h.reg.steerQueue.length, 1);
   assert.equal(h.writes.length, 0);
+  h.regs.delete(h.session.id);
+  assert.equal((await send({ ...h.attachment, protectedImage })).body.error.code, 'steer.no_live_turn');
 });
 
 test('composer 图片插话发送附件,只清理发出的快照;失败或仍在上传时保留草稿', async () => {

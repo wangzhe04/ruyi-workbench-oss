@@ -1,5 +1,5 @@
 'use strict';
-// Vault component portability only. This does not replace13ak/01ab restore E2E.
+// The key of the vault travels with a backup (13bp); an address of an earlier message made before it still opens afterwards.
 const{test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),{spawnSync}=require('node:child_process');
 const{fixture,seed,sha,purpose,recordId,scopeId,payload,content,atomic,repo,outsideTokens}=require('../lib/observation-ref-vault-fixture.cjs');
 async function directory(){const output=path.join(repo,'output');await fs.mkdir(output,{recursive:true});return fs.mkdtemp(path.join(output,'observation-ref-vault-'));}

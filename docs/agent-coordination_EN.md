@@ -50,7 +50,7 @@ Its changes are not merged. The folder is kept for 7 days after its last use, an
 | A Python environment, a CMake or Rust build folder, or references to files outside the repository | They only work in their original place |
 | An Unreal or Unity project | The editor has the original open |
 | The task asks for a commit, a push, a branch, restoring files, a long-running service, or work on a database in the project | It belongs in the project |
-| Privacy protection or work-data encryption is on | No second copy of the content is kept |
+| Privacy protection is on | No second copy of the content is kept |
 
 In these cases helpers take turns running commands in the project folder, as before. The card gives the reason.
 

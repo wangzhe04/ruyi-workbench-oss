@@ -170,12 +170,12 @@ test('the numbers do not stay in memory after ten quiet minutes, whoever loaded 
   let go; hold = new Promise(resolve => { go = resolve; }); const loading = store.load('A', 'space'); store.evict('A'); go(); assert.ok(await loading); assert.equal(store.size(), 0);
 });
 
-test('the largest file stays within what the change-over of encrypted data, the full copy and 3.2.1 accept', () => {
+test('the largest file stays within what 3.2.1 accepts after a step back', () => {
   const passages = vm.runInNewContext(actual('13ao-session-related.js') + '\nSessionPassages;', { require, Buffer }), codes = passages.compress(Array.from({ length: 768 }, (_, n) => Math.cos(n)));
   const rows = Array.from({ length: passages.PASSAGES_PER_SESSION }, (_, n) => ({ key: crypto.createHash('sha256').update('k' + n).digest('hex'), sha: crypto.createHash('sha256').update('t' + n).digest('hex'), mark: 1, place: 1e6 + n, codes }));
   const value = passages.pack(rows, { sessionId: 'S', space: 'space', basis: '0'.repeat(64), complete: true });
   const size = Buffer.byteLength(JSON.stringify(value)); assert.ok(size <= passages.FILE_BYTES, String(size));
-  const codec = /'session-fulltext-vectors'[\s\S]{0,400}?maxPlaintextBytes: ([\d *]+)/.exec(actual('01x-work-data-migration-codecs.js')); assert.ok(codec); assert.equal(codec[1].split('*').reduce((product, one) => product * Number(one), 1), passages.FILE_BYTES);
+  assert.equal(passages.FILE_BYTES, 8 * 1024 * 1024);
 });
 
 test('a new message without numbers makes its conversation count as not prepared', async t => {

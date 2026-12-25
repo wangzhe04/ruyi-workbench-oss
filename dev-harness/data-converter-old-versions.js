@@ -9,8 +9,8 @@
 // exports and restores into restored/ (package.ruyi-backup is kept). leave: leaves encryption again, into left/.
 // All steps work in live/: a 3.1 version does not start on a COPY of encrypted data (it remembers NTFS object ids).
 // Then: node dev-harness/data-converter-old-versions.js check - <out>/<tag> converts and compares all of them (a minute).
-// Last: node dev-harness/data-converter-old-versions.js home . <out>/<tag> starts THIS version on restored/ (sealed by the
-// old program) and uses the button of the settings page; after the restart the data is normal (it changes restored/).
+// Last: node dev-harness/data-converter-old-versions.js page . <out>/<tag> starts THIS version on restored/ (sealed by the
+// old program): it shows its page and changes nothing. Then Convert-Encrypted-Data.cmd makes normal/, and this version works with it.
 // Both end with exit code 1 when a file that was sealed is missing or different and no rule below explains it.
 // Only processes that this script started are stopped.
 const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process'), http = require('node:http');
@@ -112,13 +112,16 @@ async function old(step, versionDir, out) {
   }
 
   const save = name => { fs.rmSync(path.join(out, name), { recursive: true, force: true }); fs.cpSync(base, path.join(out, name), { recursive: true }); log(name, 'saved'); };
-  if (step === 'home') {
-    const root = path.join(out, 'restored'); let now = await start(root); const before = (await call(now, 'GET', '/api/data-backup/status')).value; log('serving', now.pid, JSON.stringify(before.place)); if (before.place.mode !== 'encrypted') throw Error('restored/ is not encrypted any more');
-    const sent = await call(now, 'POST', '/api/data-backup/jobs', { kind: 'home' }); if (sent.status !== 202) throw Error('refused: ' + sent.raw); let seen;
-    do { await sleep(500); seen = (await call(now, 'GET', '/api/data-backup/status')).value; } while (seen.job.state === 'running'); log('job', JSON.stringify({ ...seen.job, result: undefined }), 'restart', JSON.stringify(seen.restart)); if (seen.job.state !== 'done') throw Error('not done');
-    await call(now, 'POST', '/api/data-backup/exit', {}); for (let i = 0; i < 100; i++) { try { process.kill(now.pid, 0); } catch { break; } await sleep(200); }
-    now = await start(root); const after = (await call(now, 'GET', '/api/data-backup/status')).value, sessions = (await call(now, 'GET', '/api/sessions')).value; log('after the restart', JSON.stringify(after.place), 'old copies', JSON.stringify(after.oldCopies), 'chats', (sessions.sessions || []).map(row => row.title)); process.kill(now.pid);
-    if (after.place.mode !== 'plain' || !after.place.atHome || after.place.leftovers) throw Error('the data is not normal at the usual place'); const bad = compare(root, census(path.join(out, 'plain')), 'restored'); console.log(JSON.stringify(bad)); if (bad.problems.length) throw Error('differences'); return;
+  if (step === 'page') {
+    const root = path.join(out, 'restored'), before = census(root), env = releaseEnvironment(home, root); env.RUYI_BUNDLED_COMPONENTS = '0'; port = await getFreePort();
+    const child = cp.spawn(process.execPath, [server, 'serve', '--host', '127.0.0.1', '--port', String(port)], { cwd: path.dirname(server), env, windowsHide: true, stdio: 'ignore' }), closed = new Promise(resolve => child.once('close', resolve)); let shown = '';
+    try { for (let i = 0; i < 240 && !shown && child.exitCode === null; i++) { await sleep(500); const seen = await call({ port }, 'GET', '/').catch(() => null); if (seen?.status === 200) shown = String(seen.raw); } } finally { if (child.exitCode === null) process.kill(child.pid); await closed; }
+    if (!/要先转成普通数据/.test(shown) || !shown.includes('Convert-Encrypted-Data.cmd')) throw Error('this version does not show its page on restored/: ' + shown.slice(0, 300)); if (JSON.stringify([...before].sort()) !== JSON.stringify([...census(root)].sort())) throw Error('restored/ was changed'); log('page shown, nothing changed');
+    const normal = path.join(out, 'normal'); for (const dir of [normal, normal + '-components']) fs.rmSync(dir, { recursive: true, force: true });
+    const made = cp.spawnSync('cmd.exe', ['/d', '/c', path.join(path.dirname(server), '..', 'Convert-Encrypted-Data.cmd'), '--yes', '--from', root, '--to', normal], { env, encoding: 'utf8', windowsHide: true, timeout: 600000 }); if (made.status !== 0) throw Error('converter: ' + made.status + ' ' + (made.stdout + made.stderr).slice(-1500));
+    const bad = compare(normal, census(path.join(out, 'plain')), 'restored'); console.log(JSON.stringify(bad)); if (bad.problems.length) throw Error('differences');
+    const now = await start(normal), after = (await call(now, 'GET', '/api/data-backup/status')).value, sessions = (await call(now, 'GET', '/api/sessions')).value; process.kill(now.pid); log('this version on normal/', JSON.stringify(after.place), 'chats', (sessions.sessions || []).map(row => row.title));
+    if (after.place.mode !== 'plain' || !sessions.sessions?.length) throw Error('the converted data is not normal data with its chats'); return;
   }
   let rt = await start(base); log('serving', rt.pid); const first = rt;
   try {
@@ -170,8 +173,8 @@ async function check(out) {
 }
 
 const [, , step, versionDir, out] = process.argv;
-if (['seal', 'use', 'restore', 'leave', 'home'].includes(step)) old(step, versionDir, out).then(() => console.log('DONE ' + step), error => { console.error('FAILED', error); process.exitCode = 1; });
+if (['seal', 'use', 'restore', 'leave', 'page'].includes(step)) old(step, versionDir, out).then(() => console.log('DONE ' + step), error => { console.error('FAILED', error); process.exitCode = 1; });
 else if (step === 'check') check(path.resolve(out)).then(bad => { console.log(bad ? 'CHECK: ' + bad + ' PROBLEMS' : 'CHECK: ALL SAME'); process.exitCode = bad ? 1 : 0; }, error => { console.error('FAILED', error); process.exitCode = 1; });
-else { console.error('usage: check - <output folder>, or seal|use|restore|leave <version folder> <output folder>'); process.exitCode = 1; }
+else { console.error('usage: check - <output folder>, or seal|use|restore|leave|page <version folder> <output folder>'); process.exitCode = 1; }
 
 module.exports = { PASSWORD };

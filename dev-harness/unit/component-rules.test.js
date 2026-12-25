@@ -54,7 +54,7 @@ test('the settings page says all of it in both languages, and the wait for an up
     assert.ok(componentLines({ provides: ['asr'], rules: { ...Rules.read({}), sendsOut: false, known: true } }, t).some(line => line.includes(table['settings.toolbox.rules.sendsKnown'])), 'Ruyi says how it knows');
     // That it gets no recordings matters for a recognizer only.
     for (const [provides, sendsOut, count] of [[['asr'], undefined, 1], [['asr-stream'], true, 1], [['asr'], false, 0], [['mcp'], undefined, 0]]) assert.equal(componentLines({ provides, rules: Rules.read({ sendsOut }) }, t).filter(line => line === table['settings.toolbox.rules.noRecordings']).length, count, JSON.stringify(provides));
-    for (const reason of ['encryption', 'privacy', 'place', 'declaration']) assert.ok(componentLines({ withheld: reason }, t)[0]);
+    for (const reason of ['privacy', 'place', 'declaration']) assert.ok(componentLines({ withheld: reason }, t)[0]);
     if (locale === 'zh-CN') assert.doesNotMatch(lines[1], /。 /);
   }
 });

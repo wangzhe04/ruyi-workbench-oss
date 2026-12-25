@@ -1,6 +1,6 @@
 'use strict';
 // Where sealed records can be, and which identity belongs to each place. Only these places are ever opened; a file of
-// the user that merely looks sealed is copied as it is. Same table as app/src/01x-work-data-migration-codecs.js.
+// the user that merely looks sealed is copied as it is. This was the table of 01x-work-data-migration-codecs.js in 3.1 and 3.2.
 const { sha } = require('./formats.cjs');
 const low = value => value.toLowerCase();       // Windows names; the owners sealed the lower case form where it matters
 const ID = '([A-Za-z0-9_-]{1,64})', project = '([a-f0-9]{16})';
@@ -59,7 +59,7 @@ function leaveOut(rel) {
   if (/^(?:webcache|sessions\/_fulltext-index-v1|sessions\/\.pretender)(?:\/|$)|^(?:proxy-models-cache|sessions\/_search-index-v1)\.json$/.test(name)) return 'rebuilt';
   if (/^\.work-data(?:\/|$)|^migrations\/skill-backups(?:\/|$)|^migrations\/skill-backup-bindings-v2\.sealed/.test(name)) return 'control';     // skill versions are collected on their own
   if (/^work-data-key-v1\.json|^\.work-data-key-rewrap-|^key-rewrap-backups(?:\/|$)|^checkpoints\/[^/]+\/observation-owners-v1\.json$/.test(name)) return 'old-key';
-  if (/^(?:runtime|mcp-host-v1|last-start-error)\.json$|^gemma2-resident-owners(?:\/|$)|^desktop\/ebwebview(?:\/|$)|^\.write-probe-|^generated\/workbench\.mcp[^/]*\.json$|^ruyi-incomplete\.json$/.test(name)) return 'runtime';
+  if (/^(?:runtime|mcp-host-v1|last-start-error)\.json$|^gemma2-resident-owners(?:\/|$)|^desktop\/ebwebview(?:\/|$)|^\.write-probe-|^generated\/workbench\.(?:memory-)?mcp[^/]*\.json$|^ruyi-incomplete\.json$/.test(name)) return 'runtime';
   return null;
 }
 // Normal remains of a crash or of a repair, in folders that the program writes.

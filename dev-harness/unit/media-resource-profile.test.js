@@ -78,7 +78,7 @@ test('a changed/unknown source recipe cannot mint a private capture',()=>{
   const f=adapterFixture();f.buffers.set(ID+'-sources.json',Buffer.from('{}'));a.throws(()=>f.capture(),code('changed'));
 });
 test('production processor explicit candidate and unknown ID never fall back to legacy or spawn',async()=>{
-  const f=adapterFixture(),source=fs.readFileSync(p.join(ROOT,'ruyi-workbench/app/src/13bc-media-image-processor.js'),'utf8');let legacy=0,spawns=0,stats=0;
+  const f=adapterFixture(),source=['13ba-media-image-contract.js','13bc-media-image-processor.js'].map(name=>fs.readFileSync(p.join(ROOT,'ruyi-workbench/app/src',name),'utf8')).join('\n');let legacy=0,spawns=0,stats=0;
   const load=name=>name==='node:fs/promises'?{lstat:async()=>{stats++;throw Error('unexpected IO');}}:name==='node:child_process'?{spawn:()=>{spawns++;throw Error('unexpected spawn');}}:name==='../tools/verify-media-artifacts.cjs'?{verifyMediaArtifacts:async()=>{legacy++;throw Error('unexpected fallback');}}:name==='../tools/verify-media-profile.cjs'?f.api:require(name);
   const api=vm.runInNewContext(source+';MediaImageProcessor;',{require:load,process:{platform:'win32',env:{PATH:'C:/hostile',PYTHONPATH:'C:/hostile',PYTHONHOME:'C:/hostile'}},Buffer,setTimeout,clearTimeout,setInterval,clearInterval});
   const args={runtimeRoot:p.resolve('C:/synthetic-runtime'),sourceRoot:p.resolve('C:/synthetic-source'),language:'en-US'};

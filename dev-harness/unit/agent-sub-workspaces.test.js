@@ -60,7 +60,7 @@ test('decision: when a helper may open its own folder', () => {
   assert.equal(reason({ loop: {} }), 'loop');
   assert.equal(reason({ resources: ['workspace:C:\\p'] }), 'declared');
   assert.equal(reason({ resources: ['desktop'] }), '');
-  assert.equal(reason({}, { workDataEncryptionV1: true }), 'privacy');
+  assert.equal(reason({}, { privacyModeV1: 'basic' }), 'privacy');
   for (const task of ['fix it, then commit', 'commit and push to origin', '修好并提交', '改完提交代码', '新建一个分支再改', 'start the dev server', '后台运行这个服务']) assert.equal(reason({ task }), 'needs_project', task);
   for (const task of ['fix it. Do not commit.', '修好它，不要提交', 'the form has a submit button', '点提交按钮后表单要清空', 'push the item onto the array', '补上 if 分支的测试']) assert.equal(reason({ task }), '', task);
 });
@@ -585,6 +585,17 @@ test('explicit worktree: works in a dirty project, waits for the user, applying 
   assert.equal(read(dir, 'a.txt'), 'ONE\ntwo\nthree\nfour\ndirty\n'); assert.deepEqual(userState(dir), before);
   const plain = helper(path.join(base, 'plain'), { isolationMode: 'worktree' });
   await assert.rejects(plain.place.start(), /not a Git repository/);
+});
+
+// Such a folder has no record beside it and holds no ignored file of the project; only the run says so.
+test('a copy that 3.1 opened while work data was encrypted is still brought back after the conversion', async () => {
+  const dir = repo({ '.gitignore': 'notes/\n' }, { dirty: d => write(d, 'notes/mine.txt', 'mine') }), h = helper(dir, { isolationMode: 'worktree' });
+  await h.place.start(); const own = h.place.dir, iso = h.node.isolation;
+  fs.rmSync(path.join(own, 'notes'), { recursive: true }); fs.rmSync(srv.subwsMetaFile(own)); iso.bare = true;
+  write(own, 'a.txt', 'ONE\ntwo\nthree\nfour\nfive\n'); write(own, 'notes/found.txt', 'by the helper'); await h.done();
+  srv.activeAgentRuns.set(h.run.id, { run: h.run });
+  try { assert.equal((await hooks.action({ sessionId: h.session.id, runId: h.run.id, nodeId: 'n1', action: 'merge', session: h.session, config, byUser: true })).status, 'merged'); } finally { srv.activeAgentRuns.delete(h.run.id); }
+  assert.deepEqual([read(dir, 'a.txt').slice(0, 3), read(dir, 'notes/found.txt'), read(dir, 'notes/mine.txt')], ['ONE', 'by the helper', 'mine']);
 });
 
 test('left-over folders: 7 days, only recorded ones, never one in use or waiting for the user', async () => {

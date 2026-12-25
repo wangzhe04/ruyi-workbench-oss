@@ -125,12 +125,12 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (m === 'initialize') return send({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentInfo: { name: 'Kimi Code CLI', version: '0.37.2-test' },
     agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} }, promptCapabilities: { image: true, embeddedContext: true } } } });
   if (m === 'session/new') {
-    log({ m });
+    log({ m, mcpServers: msg.params.mcpServers });
     if (flag('fail-new')) return send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'fake: cannot create session' } });
     return send({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 'kimi-sess-' + (++n), configOptions: modelOptions(), modes } });
   }
   if (m === 'session/resume') {
-    log({ m, sessionId: msg.params.sessionId });
+    log({ m, sessionId: msg.params.sessionId, mcpServers: msg.params.mcpServers });
     if (flag('fail-resume')) return send({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'fake: resume exploded' } });
     return send({ jsonrpc: '2.0', id: msg.id, result: { configOptions: modelOptions(), modes } });
   }
@@ -194,6 +194,8 @@ test('[G1] Kimi 默认模型(config.model 为空):实际模型改写 claudeSessi
   const methods = kimiLog().map(r => r.m);
   assert.deepEqual(methods.filter(m => m === 'session/new'), ['session/new'], '全程只 new 过一次');
   assert.ok(methods.includes('session/resume'), '第二回合走的是 session/resume');
+  // ACP 要求这一项在,空的也要给;Kimi 自己的服务器写在它的 mcp.json 里。
+  for (const row of kimiLog().filter(r => ['session/new', 'session/resume'].includes(r.m))) assert.deepEqual(row.mcpServers, [], row.m);
 });
 
 test('[G2] 显式换模型照旧触发重置(闸没被废掉);同模型不重置', async () => {

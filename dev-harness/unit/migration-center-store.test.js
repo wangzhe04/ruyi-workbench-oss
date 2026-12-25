@@ -53,6 +53,18 @@ test('undo while the earlier version of a skill is missing: the present skill st
   says(second, { ok: true, restored: 1, skipped: 0 }); assert.deepEqual([text('eins'), text('zwei')], ['von mir', 'alt']);
 });
 
+test('an undo that another program broke off between its two renames can be repeated at once: the next click brings the earlier version back, and none closes the undo as done while the skill is away', async () => {
+  const { id } = await updated(['halten']); let held = 0;
+  // The earlier version cannot come in, and the present one cannot go back: another program holds the place.
+  const first = await during((call, to) => { if (call === 'rename' && to === skill('halten')) { held++; refuse('EPERM'); } }, () => undo(id));
+  says(first, { ok: false, error: 'undo-incomplete', restored: 0 }); assert.ok(held >= 2); assert.equal(text('halten'), null, 'this is the state in question: the skill is away');
+  // Still held at the second click: again not done, and the undo stays open.
+  const still = await during((call, to) => call === 'rename' && to === skill('halten') && refuse('EPERM'), () => undo(id)); says(still, { ok: false, error: 'undo-incomplete', restored: 0 }); assert.equal(still.failed.length, 1); assert.equal(text('halten'), null);
+  assert.equal((await api.MigrationHooks.scan()).lastMigration.id, id, 'still offered');
+  const second = await undo(id); says(second, { ok: true, restored: 1, skipped: 0 }); assert.equal(second.skills.at(-1).outcome, 'restored-previous'); assert.equal(text('halten'), 'alt');
+  assert.deepEqual(fs.readdirSync(api.paths.skills).filter(name => name.startsWith('.ruyi-copy-')), []);
+});
+
 test('an update of a skill that fails at any step leaves the skill as it was, and the other skills are still copied', async () => {
   other('davor', 'x'); other('danach', 'x'); await updated(['wichtig'], { 'SKILL.md': 'neu', 'b.md': 'neu' }).then(answer => undo(answer.id)); put(skill('wichtig', 'mein.md'), 'meins'); const before = tree(skill('wichtig'));
   const steps = { 'no room for the files': (call, to) => call === 'copyFile' && to.endsWith('b.md') && refuse('ENOSPC'), 'no room for the note': (call, to) => call === 'writeFile' && to.includes('.ruyi-import.json') && refuse('ENOSPC'),
@@ -65,7 +77,7 @@ test('an update of a skill that fails at any step leaves the skill as it was, an
   }
 });
 
-test('an update that can be neither finished nor taken back is called unsure, not failed: the earlier version lies whole in the backup folder and is back after the next start, and what was copied before can be undone', async () => {
+test('an update that can be neither finished nor taken back is called unsure, not failed: the earlier version lies whole in the backup folder and is back after the next start or undo, and what was copied before can be undone', async () => {
   const reasons = { 'put back refused': (call, to) => to === skill('mitte') && refuse('EBUSY'), 'somebody else made a folder there': (call, to, from) => { if (to !== skill('mitte') || from.startsWith(LOGS)) return; put(skill('mitte', 'fremd.txt'), 'fremd'); refuse('EEXIST'); } };
   for (const [name, reason] of Object.entries(reasons)) {
     await updated(['mitte']); other('mitte', 'noch neuer'); other('vorher', 'x'); other('nachher', 'x'); const before = tree(skill('mitte'));
@@ -73,9 +85,9 @@ test('an update that can be neither finished nor taken back is called unsure, no
     assert.deepEqual(outcomes(answer), { vorher: 'created', mitte: 'uncertain' }, name); says(answer, { ...UNSURE, copied: 1 }, name);
     assert.deepEqual(tree(version(answer.id, 'mitte')), before, name); assert.equal(leftovers().length, 1, name + ': what the next start goes by'); assert.equal(text('mitte'), null); assert.equal(text('nachher'), null, 'not tried any more');
     if (name !== 'put back refused') assert.deepEqual(fs.readdirSync(skill('mitte')), ['fremd.txt']);
-    says(await undo(answer.id), { ok: true, restored: 1 }, name + ': undo of what was copied before'); assert.equal(text('vorher'), null); assert.deepEqual(tree(version(answer.id, 'mitte')), before, name);
-    // The next start puts the earlier version back into its place, unless somebody else is there.
-    await api.MigrationHooks.recover(); assert.deepEqual(tree(name === 'put back refused' ? skill('mitte') : version(answer.id, 'mitte')), before, name + ': after the next start'); assert.deepEqual(leftovers(), [], name); if (name !== 'put back refused') assert.deepEqual(fs.readdirSync(skill('mitte')), ['fremd.txt']); fs.rmSync(skill('mitte'), { recursive: true, force: true });
+    says(await undo(answer.id), { ok: true, restored: 1 }, name + ': undo of what was copied before'); assert.equal(text('vorher'), null);
+    // An undo and the next start put the earlier version back into its place, unless somebody else is there.
+    assert.deepEqual(tree(name === 'put back refused' ? skill('mitte') : version(answer.id, 'mitte')), before, name + ': after the undo'); await api.MigrationHooks.recover(); assert.deepEqual(tree(name === 'put back refused' ? skill('mitte') : version(answer.id, 'mitte')), before, name + ': after the next start'); assert.deepEqual(leftovers(), [], name); if (name !== 'put back refused') assert.deepEqual(fs.readdirSync(skill('mitte')), ['fremd.txt']); fs.rmSync(skill('mitte'), { recursive: true, force: true });
   }
 });
 
@@ -188,4 +200,82 @@ test('the program is killed while a skill is copied or replaced: after the next 
     const answer = await copy(['erst', 'alt']); assert.equal(answer.copied, 2, name); assert.deepEqual(leftovers(), [], name); assert.ok(places().includes(JSON.stringify(before)), name + ': the earlier version is gone after the next copy');
     for (const id of ['erst', 'alt']) assert.deepEqual(tree(skill(id)).map(row => row[0]), ['.ruyi-import.json', 'SKILL.md', 'b.md', 'unter/', 'unter/c.md'], name);
   }
+});
+
+// ---- 3.1 and 3.2 could keep the earlier version of a skill sealed. 3.3 does not open it; the converter in the package does.
+const maker = require('../lib/sealed-data-maker'), STAMP = '2026-12-01T10-00-00-000Z', sealedVersion = (id, stamp = STAMP) => maker.skillBox(stamp, id, { 'SKILL.md': 'alt' }, 'c'.repeat(64));
+const STORE = path.join(api.paths.data, '.work-data', 'skill-backups', 'objects-v1');
+const reference = id => ({ backupRef: { schema: 1, storeId: 'a'.repeat(48), stamp: STAMP, skillId: id, backupId: 'b'.repeat(64) }, backup: path.join(root, 'weg', '.work-data', 'skill-backups', 'objects-v1', STAMP, id) });
+async function rowOf(id, files, more = {}) {      // a row of the log as 3.x wrote it: the skill was replaced, `files` lie where its earlier version belongs
+  put(skill(id, 'SKILL.md'), 'neu'); const hash = await api.__eval('migrationTreeHash')(await api.__eval('migrationSkillTree')(skill(id)));
+  await api.__eval('writeSkillImportRecord')(skill(id), { schema: 1, source: 'codex', sourcePath: 'x', plugin: '', importedAt: '2026-12-01T10:00:00.000Z', sourceTreeHash: hash, copyTreeHash: hash }, id);
+  for (const [name, body] of Object.entries(files || {})) put(path.join(version(STAMP, id), name), body);
+  return { file: skill(id), kind: 'skill-copy', backup: version(STAMP, id), items: [{ id, action: 'updated', copyTreeHash: hash }], ...more };
+}
+const VERSIONS = {
+  'a plain folder': ['restored-previous', () => rowOf('v1', { 'SKILL.md': 'alt' })],
+  'the sealed box with its marker': ['sealed-backup', () => rowOf('v2', { archive: sealedVersion('v2'), '.ruyi-capsule-v1': '{"version":1}' })],
+  'the sealed box without its marker': ['sealed-backup', () => rowOf('v3', { archive: sealedVersion('v3'), intent: 'x' })],
+  'a record of its history': ['sealed-backup', () => rowOf('v4', { history: 'x', '.ruyi-backup-history-v1': '{"schema":1,"mode":"plain"}' })],
+  "the user's own files with the names archive and intent": ['restored-previous', () => rowOf('v5', { 'SKILL.md': 'alt', archive: '{"mein":"Archiv"}\n', intent: 'meine Absicht' })],
+  'a sealed box of another skill, kept as a file': ['restored-previous', () => rowOf('v6', { 'SKILL.md': 'alt', archive: sealedVersion('zzz') })],
+  'a sealed box of another time, kept as a file': ['restored-previous', () => rowOf('v7', { 'SKILL.md': 'alt', archive: sealedVersion('v7', '2020-01-01T00-00-00-000Z') })],
+  'the store of 3.1, converted since': ['restored-previous', () => rowOf('v8', { 'SKILL.md': 'alt' }, reference('v8'))],
+  'the store of 3.1, not converted': ['sealed-backup', () => rowOf('v9', null, reference('v9'))],
+  'the store of 3.1, not converted, with a sealed box in it': ['sealed-backup', () => { put(path.join(STORE, STAMP, 'x1', 'archive'), sealedVersion('x1')); return rowOf('x1', null, reference('x1')); }],
+  'the store of 3.1 in data that is plain again: an update made since then lies there as an ordinary folder': ['restored-previous', () => { put(path.join(STORE, STAMP, 'x2', 'SKILL.md'), 'alt'); put(path.join(STORE, STAMP, 'x2', '.ruyi-import.json'), '{"schema":1,"source":"codex","sourcePath":"x"}'); return rowOf('x2', null, reference('x2')); }],
+  'the store of 3.1, a folder in it that is no skill copy': ['sealed-backup', () => { put(path.join(STORE, STAMP, 'x3', 'restored', 'SKILL.md'), 'alt'); return rowOf('x3', null, reference('x3')); }],
+  'the store of 3.1, converted, two versions of that time': ['Previous skill backup is unavailable', () => { put(path.join(version(STAMP + '~2', 'w1'), 'SKILL.md'), 'anders'); return rowOf('w1', { 'SKILL.md': 'alt' }, reference('w1')); }],
+  'a damaged log that names all versions': ['invalid-log', () => rowOf('w2', { 'SKILL.md': 'alt' }, { backup: path.join(LOGS, 'skill-backups') })],
+  'a damaged log that names one day': ['invalid-log', () => rowOf('w3', { 'SKILL.md': 'alt' }, { backup: path.join(LOGS, 'skill-backups', STAMP) })],
+  'a damaged log that names a folder inside a version': ['invalid-log', () => rowOf('w4', { 'SKILL.md': 'alt', 'in/x': '1' }, { backup: path.join(version(STAMP, 'w4'), 'in') })],
+  'a damaged log that names another skill': ['invalid-log', () => rowOf('w5', { 'SKILL.md': 'alt' }, { backup: version(STAMP, 'w4') })],
+  'the version is missing': ['ENOENT', () => rowOf('w6', null)],
+};
+const forgetVersions = () => { fs.rmSync(path.join(api.paths.data, '.work-data'), { recursive: true, force: true }); for (const stamp of [STAMP, STAMP + '~2']) fs.rmSync(path.join(LOGS, 'skill-backups', stamp), { recursive: true, force: true }); };
+test('what lies in place of an earlier version is looked at first: a plain folder comes back, a sealed one and a wrong place are refused by name and nothing at all is moved', async () => {
+  try {
+    for (const [name, [expected, make]] of Object.entries(VERSIONS)) {
+      const row = await make(), { id } = row.items[0], all = path.join(LOGS, 'skill-backups'), places = () => JSON.stringify([all, STORE, skill(id)].map(dir => fs.existsSync(dir) ? tree(dir) : null)), before = places();
+      const got = await api.__eval('migrationUndoSkillCopy')(row, STAMP).then(answer => answer.reason || answer.outcome, error => error.code || error.message);
+      assert.equal(got, expected, name); assert.equal(text(id), expected === 'restored-previous' ? 'alt' : 'neu', name);
+      if (expected !== 'restored-previous') assert.equal(places(), before, name + ': something was changed');
+    }
+  } finally { forgetVersions(); for (const id of fs.readdirSync(api.paths.skills).filter(name => /^[vwx]\d$/.test(name))) fs.rmSync(skill(id), { recursive: true, force: true }); }
+});
+test('the page names a skill whose earlier version is sealed and says what opens it, in both languages', () => {
+  for (const [language, word] of [['zh-CN', '没有撤销'], ['en-US', 'Not undone']]) {
+    const said = JSON.parse(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/locales', language + '.json'), 'utf8'))['migration.skill.undoSealed'];
+    assert.ok(said?.includes(word) && said.includes('{{names}}') && said.includes('Convert-Encrypted-Data.cmd'), language);
+  }
+  assert.match(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/js/migration-center.js'), 'utf8'), /'sealed-backup'[^\n]*\n(?:[^\n]*\n){0,3}[^\n]*undoSealed/);
+});
+
+test('a skill whose earlier version was sealed is named by the undo, the others come back, and the sealed one stays where the converter finds it', async () => {
+  try {
+    const { id } = await updated(['offen', 'versiegelt']), box = version(id, 'versiegelt'); fs.rmSync(box, { recursive: true }); put(path.join(box, 'archive'), sealedVersion('versiegelt', id)); put(path.join(box, 'intent'), 'x'); const before = tree(box); api = start();
+    const { ok, skipped, restored, skills } = await undo(id); assert.deepEqual([ok, restored, skipped, Object.fromEntries(skills.map(row => [row.id, row.reason || row.outcome]))], [true, 1, 1, { offen: 'restored-previous', versiegelt: 'sealed-backup' }]);
+    assert.deepEqual([text('offen'), text('versiegelt')], ['alt', 'neu']); assert.deepEqual(tree(box), before);
+    const own = (await api.loadSkillRegistry('', {}, null)).filter(row => row.id === 'versiegelt'); assert.ok(own.length, 'a sealed version does not keep the skills from being listed');
+  } finally { for (const name of ['offen', 'versiegelt']) fs.rmSync(skill(name), { recursive: true, force: true }); }
+});
+test('what 3.1 left half done with sealed versions is left alone by a start: neither the only two copies of a skill are deleted nor a sealed box becomes a skill', async () => {
+  const wrapper = skill('.ruyi-copy-restore-' + 'c'.repeat(48)), stage = skill('.ruyi-copy-halb-' + STAMP), plain = skill('.ruyi-copy-ganz-' + STAMP);
+  try {
+    put(path.join(wrapper, 'rebuilt', 'zwei', 'SKILL.md'), 'früher'); put(path.join(wrapper, 'previous', 'SKILL.md'), 'später');
+    put(path.join(version(STAMP, 'halb'), 'archive'), sealedVersion('halb')); put(path.join(stage, 'SKILL.md'), 'neu');
+    put(path.join(version(STAMP, 'ganz'), 'SKILL.md'), 'alt'); put(path.join(plain, 'SKILL.md'), 'neu');
+    const before = [tree(wrapper), tree(stage), tree(version(STAMP, 'halb'))]; api = start(); await api.MigrationHooks.recover();
+    assert.deepEqual([tree(wrapper), tree(stage), tree(version(STAMP, 'halb'))], before); assert.equal(fs.existsSync(skill('halb')), false);
+    assert.equal(text('ganz'), 'alt', 'a plain one is put back as ever');
+  } finally { forgetVersions(); for (const dir of [wrapper, stage, plain, skill('ganz')]) fs.rmSync(dir, { recursive: true, force: true }); }
+});
+test('one sealed log hides only itself: the page opens, the other changes are offered and undone, and it keeps every byte', async () => {
+  const { id } = await updated(['neben']), file = path.join(LOGS, '2099-01-01T00-00-00-000Z.json');
+  put(file, maker.chunked(JSON.stringify({ schema: 1, id: '2099-01-01T00-00-00-000Z', type: 'skill-copy', files: [] }), { purpose: 'migration', scopeId: 'global', recordId: 'migration-log:2099-01-01T00-00-00-000Z' })); const before = fs.readFileSync(file);
+  try {
+    const page = await api.MigrationHooks.scan(); assert.equal(page.ok, true); assert.equal(page.lastMigration.id, id);
+    says(await undo(), { ok: true, id, restored: 1 }); assert.equal(text('neben'), 'alt');
+    says(await undo('2099-01-01T00-00-00-000Z'), { ok: false, status: 404 }); assert.ok(fs.readFileSync(file).equals(before));
+  } finally { fs.rmSync(file, { force: true }); fs.rmSync(skill('neben'), { recursive: true, force: true }); }
 });

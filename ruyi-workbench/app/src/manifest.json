@@ -91,72 +91,16 @@
       "note": "M3-2: shared NDJSON file owner for authenticated ordinal scanning, logical windows, short operation leases and failed-append recovery; domain policy and writer chains stay with their owners"
     },
     {
-      "file": "01t-work-data-recovery.js",
-      "note": "M3-3: bounded portable full snapshot password codec; filesystem consistency, reference discovery and destination publication are owned by the lifecycle"
+      "file": "01v-data-signs.js",
+      "note": "3.3: a look at the data folder before anything opens it; signs of the withdrawn encryption; reads only"
     },
     {
       "file": "01v-work-data-manifest.js",
       "note": "M3-3: exact previous-byte authority manifest and isolated shadow directory IO; platform publication and complete migration remain lifecycle responsibilities"
     },
     {
-      "file": "01w-work-data-native-publish.js",
-      "note": "M3-3: fixed Windows NTFS manifest publisher with native handle checks, file/directory flushes and same-volume write-through replacement; no product probe entrypoints"
-    },
-    {
-      "file": "01x-work-data-migration-codecs.js",
-      "note": "M3-3: fixed managed-family raw codec bridge with authenticated shadow verification; complete collection, retained/special artifacts and domain activation remain host responsibilities"
-    },
-    {
       "file": "01z-work-data-root-authority.js",
       "note": "M3-3: owned once-per-process active generation and manifest mode authority; reserved namespace guards through boot hooks"
-    },
-    {
-      "file": "01af-work-data-attachment-chunks.js",
-      "note": "M3 internal authenticated binary chunk format; upload consumers pending"
-    },
-    {
-      "file": "01ag-work-data-attachment-reader.js",
-      "note": "M3 internal sealed attachment range/whole reader; catalog and consumers pending"
-    },
-    {
-      "file": "01ah-work-data-attachment-catalog.js",
-      "note": "M3 internal attachment catalog authority draft (pending/sealed/uncertain rows, tickets, describe/assert); writer and consumers pending"
-    },
-    {
-      "file": "01ai-work-data-attachment-store.js",
-      "note": "M3 internal sealed-attachment writer draft (parts + manifest + catalog row; uncertain on failure); HTTP route and deletion authority pending"
-    },
-    {
-      "file": "01aj-work-data-attachment-catalogs.js",
-      "note": "M3 internal catalog persistence glue (per-face sealed catalog files, serialize chain, refuses while encryption is off); route wiring pending"
-    },
-    {
-      "file": "01ak-work-data-attachment-runtime.js",
-      "note": "M3 internal attachment runtime facade (id/location derivation, seal/read/verify/has over one root); HTTP routes still pending"
-    },
-    {
-      "file": "01al-work-data-uploads-owner.js",
-      "note": "M3 internal uploads migration owner draft (enroll/seal/verify/remove for uploads/<id>); migration host registration pending"
-    },
-    {
-      "file": "01aa-work-data-tree.js",
-      "note": "M3-3: work-data-tree"
-    },
-    {
-      "file": "01ae-work-data-maintenance-result.js",
-      "note": "M3-3: bounded durable maintenance-result record (maintenance-result-v1.json) with authenticated read, schema validation and verified receipt; only the cold owner holding an issued durable backup may write it, and it stays metadata rather than manifest authority — a normal readback separately proves the real backup and current manifest, so a written result is not restore-complete authority"
-    },
-    {
-      "file": "01ab-work-data-full-snapshot.js",
-      "note": "M3-3: work-data-full-snapshot"
-    },
-    {
-      "file": "01ad-work-data-migration-host.js",
-      "note": "M3-3: complete migration/restore host composition for the fresh maintenance worker — authenticated source snapshot and target preflight, then prepare/publish/cancel/verifyPublished over an issued plan with its disposable rehearsal tree and special owner, never rebinding warm globals; the caller still owns drain, OS ownership, durable full backup and intent, and this module claims nothing beyond that plus production configure/upload (kernel, crash claim and activation completeness are not asserted)"
-    },
-    {
-      "file": "01ac-work-data-root-hygiene.js",
-      "note": "150 W3/W4: warm-side data-root hygiene (read-only lstat inspect with stable verdict schema; quarantine of inert product crash leftovers into the same root with manifest and undo); no deletion, no HTTP wiring yet"
     },
     {
       "file": "02c-turn-segments.js",
@@ -177,6 +121,10 @@
     {
       "file": "02-session-store.js",
       "note": "会话存储 v2(head+NDJSON 正文)/索引/load-save/checkpoint journal/日志"
+    },
+    {
+      "file": "03a-attachment-text.js",
+      "note": "Words of an attached file in its record: the beginning, cut at a line, and how long the whole is"
     },
     {
       "file": "03-bridge-guard.js",
@@ -642,20 +590,12 @@
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环"
     },
     {
-      "file": "13y-external-bot-credentials.js",
-      "note": "Bounded Windows DPAPI bot credential vault with explicit env precedence and credential revision CAS"
-    },
-    {
       "file": "13ab-privacy-api.js",
       "note": "81-P2: token-authenticated security settings and recovery API"
     },
     {
       "file": "13ac-mcp-consumer.js",
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants"
-    },
-    {
-      "file": "13ad-memory-cli-relay.js",
-      "note": "Per-execution read-only memory relay for native CLI consumers"
     },
     {
       "file": "13ae-cli-business-services.js",
@@ -668,42 +608,6 @@
     {
       "file": "13ag-work-data-maintenance.js",
       "note": "M3-3: work-data-maintenance"
-    },
-    {
-      "file": "13at-work-data-restore-uploads.js",
-      "note": "K3 production restore-upload custody: host-owned sealed upload store with exclusive ownership re-checks and one job-bound private job/nonce handoff consumed by the cold restore worker; HTTP upload custody and the warm runtime keeper are wired, and a restore recovers into an independent fresh target whose private successor is started on that target root under the TEMP activation receipt (B2). The receipt remains a single-handoff TEMP record — never a migration, ownership or long-lived serving-root authority; the persistent boot-root preference is a separate record (B3)."
-    },
-    {
-      "file": "13av-work-data-handoff-claim.js",
-      "note": "M3-3: durable warm/cold handoff claim with exact identity CAS and fail-closed cleanup, plus the separate activation-v1 TEMP namespace that binds one committed restore to its canonical fresh target, target identity/authority, successor nonce, cold parent and source result proof with create-only writes and sha/dev/ino CAS removal; never a migration or ownership authority"
-    },
-    {
-      "file": "13ah-work-data-setup.js",
-      "note": "K3 authenticated setup jobs plus HTTP maintenance admission for enable, export, disable, restore, status, jobs and upload; restore admission requires the real worker and upload broker, resolves exactly one job-bound grant after directory and authority checks, and recovers into a separate fresh target whose private successor is then started on that target root under the TEMP activation receipt; the persistent source result still expresses no serving-root preference (restored target metadata only, no restartRoot or activation preference)"
-    },
-    {
-      "file": "13ai-work-data-worker.js",
-      "note": "K3 cold maintenance worker: authenticated private IPC plus proof of parent death before it touches the base, restore-upload handoff validation and execute()-only mutation; the parent reads no config or store, releases no ownership and switches no warm root"
-    },
-    {
-      "file": "13aj-work-data-control.js",
-      "note": "K3 durable single pending maintenance intent with its per-write receipts: a private issued receipt gates every update/removal, an interrupted write never authorizes the next mutation, and boot refuses unfinished intent/result state before normal recovery"
-    },
-    {
-      "file": "13al-work-data-maintenance-http.js",
-      "note": "K3 bounded cold-worker progress HTTP: loopback-only status transport whose caller has already proved parent death and current exclusive OS ownership; it opens no data root and starts no maintenance"
-    },
-    {
-      "file": "13an-work-data-disposable-tree.js",
-      "note": "K3 disposal of the owned disposable native rehearsal tree: requires the real native namespace census plus WorkDataTree's private identity proof and refuses any capture above the existing 96 MB bound instead of omitting tail, stream or unknown objects"
-    },
-    {
-      "file": "13ak-work-data-cold-operations.js",
-      "note": "K3 cold operation bodies for the fresh maintenance worker: backup, restore and rehearsal run on host-supplied real owner lifetimes and the reviewed snapshot/codec/native owners; never starts a normal server or changes process-global paths"
-    },
-    {
-      "file": "13am-work-data-maintenance-runtime.js",
-      "note": "K3 warm/cold process composition: warm capture/activation, cold runCold and successor maintenance; in production the successor is WorkDataRuntimeHost startSuccessorMaintenance driving the prepare/complete two-phase handoff into a fresh serve that must re-prove the same listener and authority, while runSuccessor remains only the legacy harness path; only a reviewed production host may configure it"
     },
     {
       "file": "13ao-session-related.js",
@@ -738,14 +642,6 @@
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending"
     },
     {
-      "file": "13aq-work-data-native-adapters.js",
-      "note": "K1 reviewed production native/fullSnapshot adapter building blocks; operation caps false"
-    },
-    {
-      "file": "13ar-work-data-verifier-entry.js",
-      "note": "K2 private IPC verifier entry; no runtime configure or public worker capability"
-    },
-    {
       "file": "13aw-work-data-root-preference.js",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted"
     },
@@ -774,16 +670,12 @@
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting"
     },
     {
+      "file": "13bs-data-stop-page.js",
+      "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing"
+    },
+    {
       "file": "13ax-desktop-lifetime.js",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority"
-    },
-    {
-      "file": "13ax-work-data-attachment-upload.js",
-      "note": "M3 attachments: registers the sealed-upload hook through WorkDataAttachmentUploadHooks so 13-http-router keeps no static edge to the attachment runtime; derived media work is not wired"
-    },
-    {
-      "file": "13au-work-data-runtime-host.js",
-      "note": "K3 checked SourceKeeper production host: loading the module only installs the maintenance-runtime hooks and performs no acquisition, configure, IO, ready probe or process startup; startServer calls acquireServe/configureServe explicitly. installWarm installs the snapshot descriptor as upload-only (worker:false) and sets no worker capability; once activated, the warm runtime exposes the cold worker according to live readiness. One fresh-root activation owner is installed on those hooks from the claim owner's activation-v1 TEMP namespace (same TEMP root and native flush, never a parallel instance) and is role-scoped: the cold worker writes and inspects the receipt, the successor/warm inspects and removes it by CAS, so a private successor can serve the committed target root. download and crashClaim remain unavailable, and restore is not completed in this process. It also installs one idempotent boot-root preference owner from the already-loaded 13aw (created with the user home and the same native flush, never replaced; a missing module only turns the post-ready preference write into diagnosis)."
     },
     {
       "file": "14-main.js",

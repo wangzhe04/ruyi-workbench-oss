@@ -15,6 +15,9 @@ import { givenTo, namedQuestion } from './direct-question.js';
 import { planEndedWithTurn } from './turn-narrative.js';
 import { unnamedPrivacyFailure } from './privacy-failure.js';
 
+// 回合先没了的计划：没有人驳回过它，卡上写「已取消」和同一句「已失效」（实时那张也是，tool-runtime.js）。
+const planAsItStands = (plan, t) => (plan.status === 'rejected' && planEndedWithTurn(plan.note) ? { ...plan, status: 'cancelled', note: t('plan.result.expired') } : plan);
+
 export function createChatStaticRenderer(deps = {}) {
   const {
     attachmentImageUrl,
@@ -125,10 +128,9 @@ export function createChatStaticRenderer(deps = {}) {
       card.classList.toggle('kimi-plan-snapshot-removed', segment.status === 'removed');
     }
     const head = el('div', 'plan-card-head');
-    const ended = !kimiSnapshot && segment.status === 'rejected' && planEndedWithTurn(segment.note);   // 没有人驳回过它
     const status = kimiSnapshot
       ? (segment.status === 'removed' ? 'removed' : 'snapshot')
-      : ended ? 'cancelled' : segment.status;
+      : segment.status;
     head.append(
       el('span', '', kimiSnapshot ? t('plan.kimiSnapshot.heading') : t('chat.planSegment')),
       narrativeStatePill(status),
@@ -144,7 +146,7 @@ export function createChatStaticRenderer(deps = {}) {
     card.append(body);
     if (kimiSnapshot && segment.path) {
       card.append(el('div', 'narrative-state-note kimi-plan-snapshot-path', t('plan.kimiSnapshot.path', { path: String(segment.path).slice(0, 2000) })));
-    } else if (segment.note) card.append(el('div', 'narrative-state-note', ended ? t('plan.result.expired') : segment.note));
+    } else if (segment.note) card.append(el('div', 'narrative-state-note', segment.note));
     return card;
   }
   function narrativeQuestionCard(segment) {
@@ -458,7 +460,7 @@ export function createChatStaticRenderer(deps = {}) {
         // preserves the same markdown/path that live rendering retained when those fields were omitted.
         const normalizedSegment = previous ? { ...previous.segment, ...segment } : segment;
         const sourceIndex = typeof segment.markdown === 'string' ? msg.segments.indexOf(segment) : previous?.sourceIndex;
-        const card = narrativePlanCard(normalizedSegment, sourceLocator && Number.isSafeInteger(sourceIndex) && sourceIndex >= 0 ? { ...sourceLocator, slot: 'segment-markdown', segmentIndex: sourceIndex } : null);
+        const card = narrativePlanCard(planAsItStands(normalizedSegment, t), sourceLocator && Number.isSafeInteger(sourceIndex) && sourceIndex >= 0 ? { ...sourceLocator, slot: 'segment-markdown', segmentIndex: sourceIndex } : null);
         if (previous) previous.card.replaceWith(card);
         else narrative.append(card);
         if (isKimiSnapshot && planId) kimiPlanCards.set(planId, { card, segment: normalizedSegment, sourceIndex });
