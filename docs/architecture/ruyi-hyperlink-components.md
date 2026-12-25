@@ -208,6 +208,10 @@ hashlib.sha256(f"ruyi.hyperlink.v1/my-voice/{key}".encode()).hexdigest()[:32]
 
 这样以后加工具不用改登记文件。登记文件里要先有 `hyperlink` 字段。
 
+## 以后的字段
+
+3.4 要加的三样，格式已定、程序还没有读：[登记的三个新字段](../components/registration-v2.md)、[结论列表](../components/findings-v1.md)、[页面自述](../components/page-v1.md)。
+
 ## 试一试
 
 工作台仓库里有一个完整的假配音组件，照着改最快：
