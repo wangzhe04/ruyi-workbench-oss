@@ -330,7 +330,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
         // 同样覆盖不到 CLI 不来问的档(bypass / auto、exec 档 DAG 节点)—— 那几档只靠源头裁剪。
         const accPrefix = `mcp__${DESKTOP_MCP_SERVER_ID}__`;
         if (cliToolName.startsWith(accPrefix)) {
-          const policyOff = toolDisabledByPolicy(cliToolName, config, sessionDesktopToolsOf(reg.session),
+          const policyOff = toolDisabledByPolicy(cliToolName, config, sessionDesktopToolsOf(applySessionDesktopToolsOverride(reg.session)),
             { serverId: DESKTOP_MCP_SERVER_ID, toolName: cliToolName.slice(accPrefix.length) });
           if (policyOff) {
             logEvent({ kind: 'permission_bridge_policy_deny', sessionId, tool: cliToolName, reason: policyOff });
@@ -344,6 +344,10 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
           return (json({ behavior: 'deny', message: readRefusal.error || 'path not allowed', requestId }));
         }
       }
+    }
+    // 「允许执行命令」在回合中途关掉的:起进程时没带这条拒绝,它来问的这一步拒,不拿关着的东西去问人。
+    if (config.allowCommandTools === false && CLAUDE_COMMAND_TOOLS.includes(String(body.toolName || ''))) {
+      return (json({ behavior: 'deny', message: toolDisabledResult(String(body.toolName), 'allowCommandTools=false').error, requestId }));
     }
     // Claude Code 自己的写文件工具:不许写的位置当场拒,工作文件夹外面的每一次都由人来答(03 cliWriteTarget)。
     const writeTarget = CLI_WRITE_TOOLS.includes(String(body.toolName || '')) ? await cliWriteTarget(body.input, { session: reg.session, config }, 'cli_write') : {};
@@ -368,7 +372,9 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     const bridgeGate = nativeToolGate(bridgeMode, bridgeTier, String(body.toolName || ''), body.input || {});
     // auto 档的低风险动作在原生引擎里已经不弹窗了,CLI 桥必须同口径 —— 否则同一个「全自动」在两个引擎
     // 下行为不一致。只对 auto 档短路(其余档位一行不变:read/bypass 的既有落点仍走下面那条路)。
-    if (bridgeMode === 'auto' && bridgeGate === 'allow' && !writeTarget.runs) {
+    // 回合中途改宽的同理:它是按改之前的档来问的(05a 已经告诉它,它不认的那几种由这里放行)。
+    const widened = reg && reg.permissionModeAtSpawn && permissionModeStricter(reg.permissionModeAtSpawn, bridgeMode);
+    if ((bridgeMode === 'auto' || widened) && bridgeGate === 'allow' && !writeTarget.runs) {
       return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
     // 对抗轮 P3(天花板对称):与 native 主 gate 对齐 —— 仅当工作台自身权限模式对该档判定为 'ask' 时才允许授权书降级。

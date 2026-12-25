@@ -89,7 +89,14 @@ safety); set a single thread from the **permission chip** in its header.
 | Fully automatic | Never asks and nothing is vetted - even floor actions such as payments, shutdown, or sending mail run straight away; only system folders stay write-protected (red warning style). | Only in an isolated environment or when you fully trust the task. Scheduled tasks never use it. |
 
 Switching to Smart auto or Fully automatic asks you to confirm first, each with its own explanation. When unsure, use
-Ask me every step. A change applies from the next turn and does not interrupt a turn in progress.
+Ask me every step. You can change the mode at any time, also while work is going on:
+
+- It holds from the next step, for the later rounds of a task that continues by itself and for its helpers, too. In a thread
+  without a mode of its own, changing the default counts as well.
+- A step that has already begun is finished. To end the work at once, press Stop.
+- A scheduled task with a mode of its own follows when you make the thread stricter, but not when you make it looser.
+- In threads with Claude Code or Kimi Code, Ruyi tells the running program right away. Now and then it cannot take the change;
+  the thread says so, and the next turn follows the new mode.
 
 ### Questions from the AI
 

@@ -544,6 +544,7 @@ function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'sto
   }
   return { ok: true, stopped: true, queuedStopped, execution: sessionExecutionSnapshot(sessionId), alreadyRequested };
 }
+Object.assign(LiveRightsHooks, { readConfig: () => readConfig(), settingsNow: () => lastGoodConfig });   // 02d
 SessionExecutionHooks.owns = (sessionId, owner) => Boolean(owner && turnSettlers.get(sessionId) === owner);
 SessionExecutionHooks.observation = sessionExecutionObservation;
 SessionExecutionHooks.snapshot = sessionExecutionSnapshot;
