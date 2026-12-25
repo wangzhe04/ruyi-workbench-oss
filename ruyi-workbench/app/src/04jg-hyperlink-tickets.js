@@ -36,9 +36,10 @@ const HyperLinkTickets=(()=>{
     return draft && (held.has(id) || draft.expires>Date.now())?draft.value:undefined;
   }
   // A step that waits for the user keeps its plan, however long that takes. Returns what ends the wait: from then on the
-  // quarter of an hour runs anew.
+  // quarter of an hour runs anew. A plan that is forgotten already does not come back.
   function hold(id) {
     let waits=true;
+    if (recall(id)===undefined) drafts.delete(id);
     held.set(id,(held.get(id)||0)+1);
     return ()=>{
       if (!waits) return;
@@ -149,10 +150,10 @@ const HyperLinkTickets=(()=>{
       const reserve=async()=>runKeyedChain(locks,path.join(dir,id),async()=>{
         const fresh=await records(id);
         if (!fresh || fresh.prev!==state.prev || hash(fresh.plan)!==hash(state.plan))
-          return invalid('Budget changed before submission. Recheck the brief.');
+          return invalid('Budget changed before submission. Recheck the brief.',{step:'expired'});
         const final=await plan(fresh);
         if (!final.expanded || hash(final.expanded)!==hash(expanded))
-          return invalid('Inputs changed before submission. Nothing sent.');
+          return invalid('Inputs changed before submission. Nothing sent.',{step:'changed'});
         const file=path.join(dir,name(id,step));
         let handle;
         try {
@@ -162,7 +163,7 @@ const HyperLinkTickets=(()=>{
           await handle.sync();
           drafts.delete(id);
         } catch {
-          return invalid('Could not reserve a unique durable budget slot. No engine work was submitted.');
+          return invalid('Could not reserve a unique durable budget slot. No engine work was submitted.',{step:'expired'});
         } finally { await handle?.close(); }
       });
       return {ok:true,expanded:{...expanded,idempotencyKey},reserve,compact:true};

@@ -95,7 +95,7 @@ function fixture(snapshotMode = 'auto', liveMode = snapshotMode, globalMode = 'a
 async function pendingDecision(f) {
   const answer = f.api.requestNativePermission(f.context.sessionId, 'file_write', { path: 'C:/synthetic-unused/old.md' }, f.context.onEvent, 1000, 'edit', null);
   const entry = f.context.pendingPermissions.get('permission_control'); assert.ok(entry);
-  Object.assign(f.context, { type: 'permission', action: 'allow', payload: {}, missionId: f.context.sessionId, interventionId: 'permission_control', runtimeEntry: entry });
+  Object.assign(f.context, { type: 'permission', action: 'allow', payload: {}, command: {}, source: 'contract', missionId: f.context.sessionId, interventionId: 'permission_control', runtimeEntry: entry });
   const text = functionBlock(decision, 'decideIntervention');
   const preflight = bracedBlock(text, 'const preflight = async authoritative =>') + ';', execute = bracedBlock(text, 'const execute = () =>') + ';';
   const resolverStart = text.indexOf('resolveStatus: ') + 'resolveStatus: '.length;

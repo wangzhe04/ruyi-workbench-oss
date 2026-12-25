@@ -6,6 +6,8 @@
 // 两处若各写一份人话，迟早一处说「删除文件」一处说「file_delete」—— 所以搬进这片纯叶子：零 DOM、零状态，
 // 翻译函数 t 与工具动词 humanizeToolName 都由调用方递进来（弹窗用自己域里那一个，管家页经组合根注入同一个）。
 import { fileBasename } from './util.js';
+import { tCount as countedText, getLocale } from './i18n.js';
+import { motionCard } from './motion-card.js';
 
 export const PERMISSION_PREVIEW_MAX_LINES = 12;
 // 预览再加一道字数顶：一行几万字的命令不该把清单撑成一整屏（按码点截，不劈开代理对）。
@@ -160,11 +162,27 @@ export function permissionReasons(payload, t) {
   return [...new Set([...(payload?.exemptCategories || []), ...(payload?.carriesData === true ? ['outbound_send'] : [])])].map(key => stewardExemptCategoryLabel(key, t)).join(' · ');
 }
 
+// 动作任务里的时刻：当天只说几点，别的日子带上月日。
+function clockTime(value, short) {
+  const day = new Date(value);
+  if (Number.isNaN(day.getTime())) return String(value);
+  const clock = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+  return short ? day.toLocaleTimeString(getLocale(), clock) : day.toLocaleString(getLocale(), { month: 'numeric', day: 'numeric', ...clock });
+}
+
 // 小窗、右栏、对话里的卡共用的一条判据：屏上这几句是不是已经是全部内容（complete）。是，才可以就地「允许」；不是，就给「看详情」。
 //   · 只读的不改东西，可撤销的改动按一下就能退回；
 //   · 联网请求带着大段数据（carriesData）的那一问：永远先点开，看清是什么、发到哪儿；
 //   · 其余的要整句都在：没截断、没有第二行、每个会改变结果的字段都写出来了。往开着的终端里打字不算 —— 那个终端此刻在哪个文件夹没人知道。
-export function describePermission(payload, { t, humanizeToolName = name => String(name || ''), threadFolder = '' } = {}) {
+export function describePermission(payload, { t, tCount = countedText, humanizeToolName = name => String(name || ''), threadFolder = '', now, time = clockTime } = {}) {
+  // 带着 job（动作任务的事实）的请求：说什么只看 motion-card.js，工具名和参数收进技术详情。屏上的一句从来不是全部内容。
+  const card = payload?.job ? motionCard(payload.job, { t, tCount, now, time }) : null;
+  if (card) {
+    return {
+      title: visibleText(card.title), text: visibleText(card.text), words: card.words.map(visibleText), facts: card.facts.map(visibleText),
+      harmless: card.harmless, warning: card.warning, sent: card.sent, folder: '', note: permissionReasons(payload, t), complete: false,
+    };
+  }
   const target = payload?.displayTarget || { name: payload?.toolName || '', input: payload?.input };
   const input = target.input && typeof target.input === 'object' ? target.input : {}, name = String(target.name || ''), ownFolder = payload?.ownFolder === true;
   const full = headlineOf(name, input, { t, humanizeToolName, ownFolder }), whole = [...full].length < PERMISSION_HEADLINE_MAX_CHARS && !full.includes('⏎');

@@ -4261,6 +4261,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             const grantHit = consumeGrant(session, tc.name, args, 'native', workingDir);
             if (grantHit) { gate = 'allow'; onEvent({ type: 'autonomy_grant_consumed', grantId: grantHit.grantId, tool: grantHit.tool, tier: grantHit.tier, remaining: grantHit.remaining }); }
           }
+          let agreed = { how: gateBefore === 'ask' && gate === 'allow' ? 'thread' : 'mode' };   // nobody is asked: an earlier yes (rule, grant), or the mode. A question below says more
           // resultObj declared above (shared with the agent-tools branch, which `continue`s before reaching here).
           // 审计 N4:设置里关掉的命令/桌面工具在分发点拒绝(不弹权限窗、不执行;offer 面只是藏 schema,bypass/auto 下 gate 恒放行)。
           // 2026-10:桥接目标同样判(内置桌面 MCP 的命令族 / 桌面族 / 转调器,见 07 toolDisabledByPolicy;外部 MCP 恒放行)。
@@ -4280,12 +4281,16 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 // 存档暂停开始:置 reg.pausePending 令 idle 看门狗豁免(否则 TTL 内先杀回合)。onPause 闭包持 reg(runOpenAiTurn 作用域)。
                 onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool: tc.name, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, turnSaveOpts).catch(() => {}); },
               } : null;
-              const decision = await requestNativePermission(session.id, tc.name, args, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, args, { session, config: callConfig(), workingDir }), owner: executionOwner, canUndo: await toolCallCanUndo(tc.name, args, { session, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name),
-                stillAsks: () => gateWithLiveMode(tier, tc.name, args) !== 'allow' });   // 128f-⑪
+              const asked = await askAboutCall(args, { ctx: { session, config, workingDir }, stopped,
+                target: given => { const inner = unwrapToolInvokeCall({ name: tc.name, input: given }); return { bridge: resolveBridge(bridgedRoute, inner.name), input: inner.input }; },
+                change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, tc.name) : edited,
+                ask: async (given, facts) => requestNativePermission(session.id, tc.name, given, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { ...facts, alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, given, { session, config: callConfig(), workingDir }), owner: executionOwner, canUndo: await toolCallCanUndo(tc.name, given, { session, config, workingDir }),
+                  stillAsks: () => gateWithLiveMode(tier, tc.name, given) !== 'allow' }) });   // 128f-⑪
               reg.pausePending = false; // 决定/TTL-deny/clearPending 任一使 await 返回 → 解除暂停豁免;并把看门狗时钟重置(暂停不算空闲)
               reg.lastEventAt = Date.now();
-              if (!decision || decision.behavior !== 'allow') resultObj = { ok: false, error: (decision && decision.message) || 'denied by user' };
-              else if (decision.updatedInput && typeof decision.updatedInput === 'object') args = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(args, decision.updatedInput, tc.name) : decision.updatedInput;
+              if (asked.refusal) resultObj = asked.refusal;   // this step of a plan is over: nobody was asked
+              else if (!asked.agreed) resultObj = { ok: false, error: (asked.decision && asked.decision.message) || 'denied by user' };
+              else ({ args, agreed } = asked);
             }
             if (!resultObj) {
               if (bridge) {
@@ -4316,7 +4321,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                             if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
                             if (ctrl?.signal?.aborted) return stoppedBeforeDispatch();
                             const result = await RuyiHyperLink.call(client, bridge, args, {
-                              session, config, workingDir, signal, stopped, ask: asksFor(toolResources, signal)(client, checkpoint),
+                              session, config, workingDir, signal, stopped, agreed, ask: asksFor(toolResources, signal)(client, checkpoint),
                               canPoll: (cfg = config) => TOOL_TIER_RANK[tier] >= TOOL_TIER_RANK[bridgedToolTier({ ...bridge, toolName: RuyiHyperLink.statusToolOf(bridge.serverId) || bridge.toolName }, cfg, {})],
                               recheck: async () => {
                                 if (executionOwner?.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
@@ -4407,7 +4412,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     tc, hold,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
-                    async signal => recheckAfterWait() || toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: hold.token, stopped, asks: asksFor(resources, signal || undefined), sessionId: session.id, turnSeq: session.turnSeq, session, config: callConfig(), provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
+                    async signal => recheckAfterWait() || toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: hold.token, stopped, agreed, asks: asksFor(resources, signal || undefined), sessionId: session.id, turnSeq: session.turnSeq, session, config: callConfig(), provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
                     INTERRUPTIBLE_NATIVE_TOOLS.has(target.name) || RuyiHyperLink.speaks(target.bridge?.serverId),
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)

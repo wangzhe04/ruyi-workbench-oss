@@ -724,7 +724,8 @@ const RuyiMotionBrief=(()=>{
       const planned=await decide(id,state,text);
       const action=planned.output.next;
       if (!planned.expanded || !action || action.tool!==tool || !RuyiMotionEvidence.sameSettings(action.arguments.rlinkBrief,ticket))
-        return invalid('This step has expired or has already been reserved. Resume by brief ID.',{stage:planned.output.stage});
+        return invalid('This step has expired or has already been reserved. Resume by brief ID.',{stage:planned.output.stage,
+          ...(state.history.length<ticket.step?{step:'changed'}:{})});   // nobody used it: what it works on is not the same any more
       const {rlinkBrief,...required}=action.arguments;
       const wrong=book.mismatch(required,input||{},planned.expanded,intent.optionKeys);
       if (wrong) return wrong;

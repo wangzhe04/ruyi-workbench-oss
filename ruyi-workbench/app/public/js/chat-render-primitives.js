@@ -22,6 +22,17 @@ function stripBridgedToolPrefix(toolName) {
   const idx = name.lastIndexOf('__');
   return idx >= 0 ? name.slice(idx + 2) : name;
 }
+// 这一步没有开始：内容在点头之后变了，或者计划里的这一步已经失效。回话可能是对象、JSON 文本，或 MCP 的内容块。
+export function toolStepNoticeKey(result) {
+  let value = result?.step ? result : result?.content ?? result;
+  if (Array.isArray(value)) value = value.find(block => block?.type === 'text')?.text;
+  if (typeof value === 'string') {
+    if (!value.includes('"step"')) return '';
+    try { value = JSON.parse(value); } catch { return ''; }
+  }
+  return value?.ok === false && (value.step === 'changed' || value.step === 'expired') ? 'hyperlink.step.' + value.step : '';
+}
+
 export function detectToolImagePath(toolName, result) {
   if (!result || typeof result !== 'object') return null;
   if (result.success === false || result.ok === false) return null;
@@ -1037,6 +1048,8 @@ export function createChatRenderPrimitives(deps = {}) {
     if (!host) return;
     host.textContent = '';
     delete host.dataset.stale;
+    const step = toolStepNoticeKey(result);   // 没有开始的那一步：不展开卡片也要读得到
+    if (step) { host.dataset.stale = 'step'; host.textContent = t(step); host.title = ''; return; }
     const days = staleCacheDays(name, result);
     if (days == null) return;
     host.dataset.stale = 'cache';

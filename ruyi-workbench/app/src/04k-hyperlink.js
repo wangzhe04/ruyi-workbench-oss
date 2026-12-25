@@ -470,30 +470,36 @@ Object.assign(RuyiHyperLink, (() => {
   // sent or spent here, and the component need not run. {job}: facts without a sentence, the page has the words. {refused}:
   // a step of a plan that is no longer valid, so nobody has to be asked. {digest}: goes along with the yes, and the call
   // sends only what stood on the card. release() has to be called once the user has answered: until then the plan is kept.
+  // job.sent: the arguments a step of a plan really goes out with, the call itself only names the step.
   async function describe(bridge, input, ctx) {
     const found = moduleFor(bridge?.serverId, ctx?.config), module = found?.module, entry = module?.card && entryFor(module, ctx.config, ctx), name = bridge?.toolName;
-    if (!entry || !toolOf(module, name, {component:found.component})) return null;
+    if (!entry) return null;   // a tool that nobody here knows has a card too, and it says so
     const {rlinkWait, rlinkBrief, ...requested} = input && typeof input === 'object' ? input : {};
     const studio = studioOf(module, entry), tools = connected({module,entry}) || undefined, planned = rlinkBrief !== undefined;
     let args = requested, stage = '', about = '', dir = '';
+    if (planned && uncontrolled(module, name, ctx)) return {refused:unstarted(uncontrolled(module, name, ctx))};
     if (enabled(ctx.config) && ctx.session) dir = await (planned ? project(ctx) : existingProject(ctx)).catch(() => '');
     // Whatever else is wrong with a step is told by the call.
     const release = planned ? HyperLinkTickets.hold(rlinkBrief?.id) : () => {};
     try {
       if (planned) {
-        if (!dir || ctx.restricted || !module.brief?.tools.has(name)) { release(); return null; }
+        if (!dir) { release(); return null; }
         const step = await module.brief.open({dir,ctx,studio,read:studio.read,tools,offline:!tools}).submission(name,args,rlinkBrief);
-        if (!step.ok) { release(); return {refused:step}; }
+        if (!step.ok) { release(); return {refused:{...step,step:'expired'}}; }
         ({expanded:args,stage='',about=''} = step);
       }
       const source = async file => {
         const id = dir && typeof file === 'string' && /^jobs[\\/]([a-f0-9]{32})[\\/]/.exec(file)?.[1];
         return id ? {id, rows:(await Promise.all(['',...(module.suffixes||[])].map(async suffix => studio.read(dir, await studio.runOf(dir,id,suffix)+'.json').catch(() => null)))).filter(delivered)} : null;
       };
-      return {job:{...await module.card(name, args, {source,stage,about,entry}),...(planned?{planned}:{})}, digest:agreedOn(args), release};
+      return {job:{...await module.card(name, args, {source,stage,about,entry}),...(planned?{planned,sent:args}:{})}, digest:agreedOn(bridge,args), release};
     } catch { release(); return null; }
   }
-  const agreedOn = args => short(HyperLinkTickets.stable(args));
+  const agreedOn = ({serverId,toolName}, args) => short(HyperLinkTickets.stable([serverId,toolName,args]));
+  // Says in a result that nothing was started, and why: what it would make has 'changed', or the step of the plan has 'expired'.
+  const unstarted = (failure, step = 'expired') => ({step, ...failure});
+  const uncontrolled = (module, name, ctx) => (!enabled(ctx.config) || !ctx.session || ctx.restricted || !module.brief?.tools.has(name)) &&
+    problem('brief', 'Controlled work needs the original visible project, session and tool.');
   // The records of a project that has some. Asking what a call would make must not begin a history.
   async function existingProject(ctx) {
     const dir = path.join(paths.data, 'hyperlink', sha(await fsp.realpath(ctx.projectDir || ctx.workingDir || ctx.session.cwd)));
@@ -517,7 +523,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (!entry || !mcpToolAllowed(entry, name)) return problem('disabled', 'Toolbox component or tool disabled.');
     const { rlinkWait, rlinkBrief, ...requested } = input || {};
     let args=requested,managed;
-    const differs = value => !!ctx?.agreed?.digest && ctx.agreed.digest !== agreedOn(value) && problem('changed', 'What this call would make now is not what the user agreed to. Nothing was sent. Look at the plan again, then ask again.');
+    const differs = value => !!ctx?.agreed?.digest && ctx.agreed.digest !== agreedOn(bridge, value) && unstarted(problem('changed', 'What this call would make now is not what the user agreed to. Nothing was sent. Look at the plan again, then ask again.'), 'changed');
     if (rlinkBrief === undefined && differs(args)) return differs(args);
     const toolRow = tool => toolOf(module, tool, {component:found.component,tools:client.tools});
     const {statusTool,cancelTool} = module, role = toolRow(name)?.role, submits = role === 'submit';
@@ -633,8 +639,7 @@ Object.assign(RuyiHyperLink, (() => {
       + 'complete in the ' + what + '. ' + (id ? 'Check job ' + id + (statusTool ? ' with ' + statusTool : '') + ' before repeating anything.' : 'Check its jobs before repeating the call.'),
       { ...(id ? { id } : {}), ...extra });
     const direct = async value => { const result = await rpc(name, value); return result === INTERRUPTED ? stopped(module.jobId(value?.id) ? value.id : '') : result; };
-    if (rlinkBrief!==undefined && (!enabled(ctx.config) || !ctx.session || ctx.restricted || !module.brief?.tools.has(name)))
-      return problem('brief','Controlled work needs the original visible project, session and tool.');
+    if (rlinkBrief!==undefined && uncontrolled(module, name, ctx)) return uncontrolled(module, name, ctx);
     if (module.direct && Object.hasOwn(module.direct,name)) return module.direct[name]({direct,input,requested,client,entry,config:ctx.config});
     if (!['submit','status','cancel'].includes(role)) return direct(input);
     // A component that keeps the user's own words answers only the project it worked for. An id from elsewhere leaves no
@@ -673,8 +678,8 @@ Object.assign(RuyiHyperLink, (() => {
         return problem('brief',module.brief.needs);
       try {
         managed=await module.brief.open({dir,ctx,studio,read:studio.read,tools:connected({module,entry})}).submission(name,args,rlinkBrief);
-      } catch { return problem('brief','Brief evidence unavailable. No work submitted.'); }
-      if (!managed.ok) return managed;
+      } catch { managed=problem('brief','Brief evidence unavailable. No work submitted.'); }
+      if (!managed.ok) return submits ? unstarted(managed) : managed;
       args=managed.expanded;
       if (differs(args)) return differs(args);
     }
@@ -747,11 +752,11 @@ Object.assign(RuyiHyperLink, (() => {
         let allowed=false;
         try { allowed=await authorize(false); }
         finally { if (!allowed) await save({ ...base(anticipated), state: 'not_submitted' }); }
-        if (!allowed) return problem('changed','Access changed. Nothing was sent. This step of the brief is used up. Start a new brief.');
+        if (!allowed) return unstarted(problem('changed','Access changed. Nothing was sent. This step of the brief is used up. Start a new brief.'));
       }
       const opening=await save({ ...base(anticipated), state: 'submitting' });
       if (managed && (opening.recorded===false || opening.state!=='submitting'))
-        return problem('brief',module.brief.stale);
+        return unstarted(problem('brief',module.brief.stale));
       // An interrupt while the receipt was written means nothing is sent:
       // record that this submission never reached the component.
       if (signal?.aborted) {

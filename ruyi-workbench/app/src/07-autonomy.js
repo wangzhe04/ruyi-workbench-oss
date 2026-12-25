@@ -2102,7 +2102,7 @@ function permissionExemptCategories(name, tier, input) {
 function permissionOwnFolder(bridge) {
   return !!bridge && bridge.bundled === true && TOOLBOX_TOOL_TIERS['bundled/' + bridge.toolbox]?.get(bridge.toolName) === 'edit';
 }
-// 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder、carriesData 与 alwaysAsk。
+// 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder、carriesData、alwaysAsk 与 job。
 // carriesData:这一次的网址 / 查询带着大段数据。这一问不能用「这条线程里都允许」短路 —— 点过一次,之后每一条带数据的请求就都不问了
 // (落盘的规则同理,见 09 主 gate 的 webPayloadReason)。
 function permissionCardFacts(name, tier, input, bridge) {
@@ -2120,7 +2120,7 @@ function settlePromptsAfterModeChange(sessionId) {
       idempotencyKey: `mode:${requestId}`, payload: { action: 'allow' } }, () => {
       if (pendingPermissions.get(requestId) !== entry || entry.commandApplying) return;
       pendingPermissions.delete(requestId); clearTimeout(entry.timer);
-      entry.resolve({ behavior: 'allow' });
+      entry.resolve({ behavior: 'allow' }, { how: 'mode' });
     });
   }
 }
@@ -2131,10 +2131,11 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
   const canUndo = !!origin && origin.canUndo === true;
   const stillAsks = origin && origin.stillAsks, bridge = origin && origin.bridge;   // bridge:这次调用真要走的那条桥接路由(没有 = 不是桥接工具)
   const alwaysAsk = !!origin && origin.alwaysAsk === true;   // 写到工作文件夹外面(03 cliWriteTarget):每一次都由人来答
+  const job = origin && origin.job;   // what a component would really make (04k describe). In memory only, like the question itself: no prompt outlives a restart
   const owner = { owner: turnSettlers.get(sessionId) || null, ...origin }.owner;   // whoever asks may name another one, or none
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
-    const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), consentMark: threadConsentMark(sessionId), ...(alwaysAsk ? { alwaysAsk: true } : {}) };
+    const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), consentMark: threadConsentMark(sessionId), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...(job ? { job } : {}) };
     onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(toolName || ''), tier: tier || 'exec', revertible: canUndo,
@@ -2152,12 +2153,12 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
         settleIntervention(sessionId, requestId, decision && decision.behavior === 'allow' ? 'allowed' : 'denied', { decidedBy: decision && decision.behavior === 'allow' ? 'user' : 'auto', note: decision && decision.message ? String(decision.message).slice(0, 500) : '' });
       }
       try { onEvent({ type: 'permission_decision', requestId, behavior: decision && decision.behavior === 'allow' ? 'allow' : 'deny', message: decision && decision.message }); } catch { /* stream gone */ }
-      resolve(decision);
+      resolve(opts.how && decision && decision.behavior === 'allow' ? { ...decision, how: opts.how } : decision);   // how: who or what allowed it (13d)
     };
     // 128f-⑪:调用方传进来的 timeoutMs 已经是 permissionWaitMs 的结果(09／05b);定时那一格在这里再认一次是双保险。
     const baseMs = schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs);   // 0 = 不限时(04 promptWaitMs)
     // deadlineAt:13q 的 steward.deferred 要告诉用户「还等你多久」(存档暂停那一支延长后另算,见下)。
-    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk,
+    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk, job,
       revalidateAuthority: owner && owner.authority ? () => revalidateSessionExecutionPermission(sessionId, owner) : null,
       assertAuthority: owner && owner.authority ? () => assertSessionExecutionOwner(sessionId, owner) : null };
     if (pause && pause.enabled) {
@@ -2201,6 +2202,43 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
       }
     }
   });
+}
+
+// What a call to a component would really make is worked out before anybody is asked (04k describe), without starting the component. It takes
+// a few seconds at most. Without an answer by then, or after an error, the question is asked as it always was.
+const CALL_FACTS_MS = 4000;
+async function callFacts(bridge, input, ctx) {
+  const late = Symbol('late'); let timer;
+  const work = (async () => RuyiHyperLink.describe(bridge, input, ctx))().catch(() => null);
+  const facts = await Promise.race([work, new Promise(resolve => { timer = setTimeout(resolve, CALL_FACTS_MS, late); })]);
+  clearTimeout(timer);
+  if (facts !== late) return facts;
+  void work.then(row => row?.release?.());
+  return null;
+}
+// Asks for one call, and the yes holds for what stood on the card: `agreed` goes along with the call, which sends exactly that or nothing (04k
+// answerCall). Used by the main turn (09) and by helpers that may ask (08). Returns { refusal } for a step of a plan that is no longer valid,
+// and then nobody was asked, { decision } for a no, or { args, agreed }.
+//   target(args): { bridge, input } of the tool that really runs, also behind tool_invoke_*. ask(args, { bridge, job }): one question.
+//   change(args, edited): the arguments that somebody edited while saying yes. Nobody has seen on a card what those make, so they are
+//   worked out and asked about again, unless they make the same.
+async function askAboutCall(args, { target, ctx, ask, change, stopped = () => false }) {
+  let before = null;
+  for (;;) {
+    const { bridge, input } = target(args), facts = bridge ? await callFacts(bridge, input, ctx) : null;
+    try {
+      if (facts?.refused) return { refusal: facts.refused };
+      if (before && facts?.digest === before.digest) return { args, agreed: before };
+      if (stopped()) return { decision: { behavior: 'deny', message: 'stopped' } };   // the turn ended meanwhile: nobody would answer any more
+      const decision = await ask(args, { bridge, job: facts?.job });
+      if (!decision || decision.behavior !== 'allow') return { decision };
+      const agreed = { how: decision.how || 'card', ...(facts ? { digest: facts.digest } : {}) }, edited = decision.updatedInput;
+      if (!edited || typeof edited !== 'object') return { args, agreed };
+      args = change(args, edited);
+      if (!facts) return { args, agreed };   // without a card the arguments themselves were what was shown and edited
+      before = agreed;
+    } finally { facts?.release?.(); }
+  }
 }
 
 // v0.9-S5: does a first assistant message look like a PLAN? Tolerant: strip leading whitespace, then accept

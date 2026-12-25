@@ -1227,24 +1227,29 @@ export function createStewardDrawer({
     const request = kind === 'permission' && pendingForThread && pendingForThread.type === 'permission' && pendingForThread.input ? pendingForThread : null;
     const target = request && (request.displayTarget || { name: request.toolName, input: request.input });
     const view = target ? describePermission({ ...request, displayTarget: target }, { t, humanizeToolName: threadToolLabel, threadFolder: String((session && session.cwd) || (missionRow && missionRow.cwd) || '') }) : null;
-    const lines = view ? [view.text, view.folder].filter(Boolean) : ask.texts;
+    const lines = view ? [view.text, ...(view.words || []), view.folder].filter(Boolean) : ask.texts;
     for (const text of lines) list.appendChild(el('li', 'steward-drawer-ask-line', text));
     // permission 多两行：「这一步要动：⟨工具人话⟩（⟨档⟩）」＋ 一枚能不能撤回的徽章。
     // 徽章只说【真的知道】的事：revertible 为真才说「可以撤回」，否则如实说「无法自动撤销」——
     // 两句都由服务端那一位落盘的事实决定（07 的 toolIsRevertible），不许编第三种说法。
     if (meta && kind === 'permission') {
-      meta.appendChild(el('li', 'steward-drawer-ask-meta-line', t('stewardShell.drawer.askScope', {
-        tool: threadToolLabel(ask.toolName),
+      const reasons = view ? view.note : '';
+      // 只在自己新开的文件夹里添东西的动作任务（harmless）：不说「会动什么」，也不说撤不撤得回。
+      if (!view?.harmless) meta.appendChild(el('li', 'steward-drawer-ask-meta-line', t('stewardShell.drawer.askScope', {
+        tool: view?.title || threadToolLabel(ask.toolName),
         tier: t(ASK_TIER_KEYS[String(ask.tier || '')] || ASK_TIER_KEYS.exec),
       })));
-      const reasons = view ? view.note : '';
-      if (reasons) meta.firstElementChild.textContent = reasons;   // 为什么停下来问（删数据 · 对外发送）比「会动系统」「只看不动」具体
-      if (request?.ownFolder !== true) {   // 只写组件自己的文件夹时没有要撤销的改动
+      if (reasons) {   // 为什么停下来问（删数据 · 对外发送）比「会动系统」「只看不动」具体
+        if (view.harmless) meta.appendChild(el('li', 'steward-drawer-ask-meta-line', reasons));
+        else meta.firstElementChild.textContent = reasons;
+      }
+      if (request?.ownFolder !== true && !view?.harmless) {   // 只写组件自己的文件夹时没有要撤销的改动
         const badge = el('li', 'steward-drawer-ask-meta-line',
           t(ask.revertible === true ? 'stewardShell.drawer.askRevertible' : 'stewardShell.drawer.askIrreversible'));
         badge.dataset.revertible = ask.revertible === true ? '1' : '0';
+        if (view?.warning) badge.textContent += ' ' + view.warning;
         meta.appendChild(badge);
-      }
+      } else if (view?.warning) meta.appendChild(el('li', 'steward-drawer-ask-meta-line', view.warning));
     }
     if (meta) meta.hidden = !meta.firstChild;
     // 自由输入只对「答一句话」有意义。permission／plan／pool 是按一下的事，留着输入框只会让人

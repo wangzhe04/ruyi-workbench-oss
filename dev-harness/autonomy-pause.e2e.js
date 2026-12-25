@@ -75,10 +75,10 @@ const dependencySource = dependencyNames.map(name => {
 }).join('\n');
 const { requestNativePermission } = new Function(
   'makeId', 'toolIsRevertible', 'pendingPermissions', 'setTimeout', 'clearTimeout', 'registerIntervention', 'settleIntervention',
-  'runAutomaticInterventionDecision', 'schedulerAskWaitOverrideMs', 'promptWaitMs', 'turnSettlers', 'permissionCardFacts', 'permissionOwnFolder',
+  'runAutomaticInterventionDecision', 'schedulerAskWaitOverrideMs', 'promptWaitMs', 'turnSettlers', 'permissionCardFacts', 'permissionOwnFolder', 'threadConsentMark',
   targetNameSource + '\n' + dependencySource + '\n' + permissionSource + '\nreturn { requestNativePermission };'
 )(makeId, toolIsRevertible, pending, setTimeoutF, clearTimeoutF, () => {}, () => {}, (_command, fallback) => fallback(),
-  sid => Number(schedulerAskWait.get(String(sid))) || 0, promptWaitMs, turnOwners, () => ({}), () => false);
+  sid => Number(schedulerAskWait.get(String(sid))) || 0, promptWaitMs, turnOwners, () => ({}), () => false, () => '');
 const origin = () => ({ owner: null });
 
 (async () => {

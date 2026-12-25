@@ -64,6 +64,7 @@
   padding: 0 6px; border-radius: 999px; white-space: nowrap;
   color: var(--warn-fg, var(--danger-fg)); background: color-mix(in srgb, var(--warn-fg, var(--danger-fg)) 12%, transparent);
 }
+.tool-card .tc-stale[data-stale="step"] { flex: 0 1 auto; min-width: 0; white-space: normal; border-radius: 6px; }
 .tool-card .tc-status { margin-left: auto; font-size: var(--fs-xs); color: var(--muted); flex: none; }
 .tool-card .tc-status.err { color: var(--danger-fg); }
 .tool-card .tc-status.ok { color: var(--ok-fg); }
@@ -316,6 +317,7 @@ span.ts-undo, span.ts-undo-all { cursor: default; }   /* 刷新后画的「已�
 .perm-tier.edit .perm-tier-dot { background: var(--warn); }
 .perm-tier.exec { color: var(--danger-fg); background: var(--danger-bg); }
 .perm-tier.exec .perm-tier-dot { background: var(--danger); }
+.perm-facts, .perm-lasting, .perm-words-label { font-size: var(--fs-sm); color: var(--muted); margin: 4px 0; overflow-wrap: anywhere; }
 .perm-revert { font-size: var(--fs-md); margin: 6px 0; padding: 6px 10px; border-radius: 6px; }
 .perm-revert.yes { color: var(--ok-fg); background: var(--ok-bg); }
 .perm-revert.no { color: var(--warn-fg); background: var(--warn-bg); }

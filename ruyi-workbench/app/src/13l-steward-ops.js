@@ -632,7 +632,8 @@ function stewardPendingShown(iv) {
   if (!iv || String(iv.type || '') !== 'permission') return [];
   const input = iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : {}, target = unwrapToolInvokeCall({ name: String(iv.toolName || ''), input });
   if (input.valuesUnknown === true) return null;   // Kimi named no values: a sentence is not everything (05b kimiAcpCardInput)
-  const body = target.input && typeof target.input === 'object' && !Array.isArray(target.input) ? target.input : input, rows = [];
+  const sent = pendingPermissions.get(String(iv.id))?.job?.sent;   // a step of a plan names only its number: what goes out is what counts (04k describe)
+  const body = sent || (target.input && typeof target.input === 'object' && !Array.isArray(target.input) ? target.input : input), rows = [];
   for (const [name, raw] of Object.entries(body)) {
     if (raw == null || raw === '') continue;
     let value = '';
