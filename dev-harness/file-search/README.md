@@ -3,6 +3,7 @@
 | 文件 | 做什么 |
 |---|---|
 | `make-corpus.py` | 编 10,004 份文档和 120 道题。公司、人名、数字全部是编的，同一个种子内容相同 |
+| `make-texts.cjs` | 用真正的读取器把这些文档的正文读一遍，写成 `texts.ndjson`（下面几件都要它） |
 | `asked.json` | 60 道有答案的题：模型（deepseek-flash）当时真正搜了什么；能按字词问时它用了哪些词 |
 | `load.cjs` | 装上真正的 `file_search`，文档正文从文件里取（现读 6,000 份要几分钟，那不是要量的） |
 | `measure.cjs` | 不用模型：照 `asked.json` 重放，看含答案的那段回来没有、多长 |
@@ -61,6 +62,9 @@
 发出去的路径换成 `D:\Documents`，请求里出现本机用户目录就停。
 
 ```bash
+# 准备（换一台电脑要重做一次，几分钟）
+python make-corpus.py <文档夹>
+node make-texts.cjs <文档夹> <texts.ndjson> --python <带 pdfplumber 的 python.exe>
 # 先演练：替身回答，什么都不发
 node ask-model.cjs run <文档夹> <texts.ndjson> <新工作夹> --dry words     # 总用问题里的词去搜
 node ask-model.cjs run <文档夹> <texts.ndjson> <新工作夹> --dry names     # 照模型上次真正的搜法
