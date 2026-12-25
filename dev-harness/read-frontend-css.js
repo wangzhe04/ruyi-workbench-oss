@@ -115,7 +115,11 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将该层替回 3e3219fe1 复现前值 82a002b7…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 去掉加密第三次并入 int/3.3（两边的前值 985001f1… 与 a9e14145…）：layout.css、views/chat-shell.css、views/steward-board.css 来自 int/3.3，views/settings.css 来自去掉加密，合到一起后重钉。
 // 把前三层换成 2c81ace8e 的，复现 985001f1…；把 views/settings.css 换成 d4424c3fc 的，复现 a9e14145…（算法自证已做）。
-const LEGACY_STYLES_SHA256 = 'a5b5b3fb179eacd0325af3ef22a2fa6df3bd271a7c21b1ae6fe61a8f75c428d0';
+// 3.3 页面还没接上线时的点击（前值 a9e14145…）：layout.css 加一条 .early-held（按下去先变淡、光标在等）。其余层未动。
+// 将该层替回 int/3.3（d18541db5）复现前值 a9e14145…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 上面两刀并到一起（两边的前值 a5b5b3fb… 与 a235a783…）：layout.css 来自 int/3.3，views/settings.css 来自去掉加密，合到一起后重钉。
+// 把 layout.css 换成 6b56a1ff2 的，复现 a5b5b3fb…；把 views/settings.css 换成 81f100638 的，复现 a235a783…（算法自证已做）。
+const LEGACY_STYLES_SHA256 = '06a5620661570c8122a7a3e7cb5a5c6e141a26420bb45dd97a395b4d698d9e7a';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

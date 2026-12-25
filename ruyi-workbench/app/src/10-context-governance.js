@@ -4949,22 +4949,19 @@ async function runSessionTurn(input) {
   }
   // 116-2a(§3.3):档位解析挪到会话装载【之后】,因为多了中间一层「会话级」。优先级固定
   // 请求级 > 会话级 > 全局,解析器是 01-config 的纯函数 resolvePermissionMode(三层各自只认
-  // PERMISSION_MODES 白名单,非法/缺失静默回落下一层)。没有设过会话级档的会话(含全部存量会话)
-  // 解析结果 === storedConfig.permissionMode,下面那行的恒等判定让 permissionConfig 仍是 storedConfig
-  // 【同一个对象】—— 行为与搬家前逐字节一致。
-  const resolvedPermissionMode = resolvePermissionMode({ request: body.permissionMode, session, config: storedConfig });
+  // PERMISSION_MODES 白名单,非法/缺失静默回落下一层)。这里只是收下这一单时的样子:每一回合开工前(runTurn,
+  // 排队等完之后、自动续跑的每一轮)都由 02d roundRights 按那一刻重新解析。
   // 117m-A6（审查报回 P0-1）：这一单到底带没带【请求级】档位。117m-A1 让闸门读会话级的【此刻】值，
   // 于是一个与本回合无关的会话级 PATCH 能静默顶掉本回合专门要的收紧（请求级 plan 被中途改成
   // auto 后变成 allow）—— 而优先级契约写得很清楚：请求级 > 会话级 > 全局。带了请求级档的回合
   // 就是【这一单自己的意思表示】，中途任何会话级改动都不得接管它。
-  // 只在真带了请求级档时才停用「同一个对象」那个恒等优化（否则行为与修前逐字节一致）。
-  const requestPermissionMode = permissionModeFrom(body.permissionMode);
-  const permissionConfig = (resolvedPermissionMode === storedConfig.permissionMode && !requestPermissionMode)
-    ? storedConfig
-    : { ...storedConfig, permissionMode: resolvedPermissionMode, ...(requestPermissionMode ? { permissionModeFromRequest: true } : {}) };
+  // 中途改严是例外:线程上显示着严的那一档,这一单就不能还按宽的走(permissionModeNow)。
+  const requestPermissionMode = permissionModeFrom(body.permissionMode), runBasis = permissionModeBasisOf(session.permissionMode);
+  const permissionConfig = { ...storedConfig, permissionMode: resolvePermissionMode({ request: requestPermissionMode, session, config: storedConfig }),
+    permissionModeBasis: runBasis, ...(requestPermissionMode ? { permissionModeFromRequest: true } : {}) };
   const routeOverride = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
   const routeSource = routeOverride ? { ...session, engineRoute: routeOverride } : session;
-  const config = configForSessionEngineRoute(permissionConfig, routeSource);
+  let config = configForSessionEngineRoute(permissionConfig, routeSource);
   // 123-N2 写入点②(实现在 02 的 rememberLastUsedEngineRoute,那里有完整头注):用户【自己】发起
   // 的这一回合实际跑在哪个引擎上,就是他「上一次用的」。记的是【解析后的实际路由】而不是请求体里
   // 的那一份 —— routeOverride 可能为空、会话头上可能钉着别的,只有 inferSessionEngineRoute 这一次
@@ -5220,6 +5217,7 @@ async function runSessionTurn(input) {
     }
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
     const runTurn = async (msg, driverAuto) => {
+      config = await roundRights({ config, session, request: requestPermissionMode, runBasis });
       assertSessionExecutionOwner(session.id, settleEntry);
       lastTurnTokens = 0;
       const atts = driverAuto ? [] : attachments;

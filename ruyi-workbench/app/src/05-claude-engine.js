@@ -39,6 +39,20 @@
 //   nativeCompact                   null | CLI 原生压缩:mode(压缩事件的 mode 名)、run(sessionId, config, trigger, onEvent) async
 //                                   (05b 回合前自动压缩、13 /api/agent/compact 手动压缩;null = 只能走外部摘要重播)
 // ============================================================================
+// 主回合的 Claude 进程跟着此刻的权限走(05a)。它没带权限问话工具起的(智能自动 / 全自动),改严之后问不了人,只会拒 —— 也要说清楚。
+function followClaudeTurn(reg, { config, session, interactive, onEvent }) {
+  const own = Object.fromEntries(PERMISSION_MODES.map(mode => [CLAUDE_PERMISSION_MODE_MAP[mode], mode]));
+  const rights = (mode, now) => ({ mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }) });
+  const began = String(config.permissionMode || 'default'), canAsk = config.permissionBridge && !['auto', 'bypass'].includes(began), asks = mode => ['default', 'acceptEdits'].includes(mode);
+  const tell = state => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state });
+  return followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
+    began: rights(began, config),
+    wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
+    write: message => interactive && writeToChild(session.id, message),
+    onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (!canAsk && asks(next.mode) && next.mode !== before.mode) tell('refuses'); },
+    onMissed: (next, before) => { if (!(canAsk && next.mode === 'bypassPermissions' && next.off.length === before.off.length)) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
+  });
+}
 const AGENT_CLI_ADAPTERS = Object.freeze({
   claude: Object.freeze({
     id: 'claude',
@@ -740,7 +754,7 @@ async function runClaudeTurn({
   } catch (error) { await tellWords(session, heard, false).catch(() => {}); throw error; }   // 没有起来,那几句还是没读到
   // P2-3: hold a reference to the in-memory session so a mid-turn POST /api/session/skills can update
   // session.skills on the LIVE turn object (otherwise the turn's end-of-turn saveSession clobbers it).
-  const reg = { buildSteerAttachmentPrompt: buildAttachmentPrompt, child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, permissionMode: String(config.permissionMode || ''), permissionModeFromRequest: config.permissionModeFromRequest === true, liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合 spawn CLI 时用的解析档(请求级 > 会话级 > 全局),13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
+  const reg = { buildSteerAttachmentPrompt: buildAttachmentPrompt, child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, get permissionMode() { return permissionModeNow(session.id, config); }, permissionModeAtSpawn: String(config.permissionMode || ''), permissionModeFromRequest: config.permissionModeFromRequest === true, liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合的解析档(请求级 > 会话级 > 全局),中途改过就是此刻的;13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
   // MCP-triggered workflows report progress through the active turn registry rather than through Claude's
   // stdout.  Count those events as activity too; otherwise Claude can be quietly waiting on an active DAG while
   // the parent CLI watchdog mistakes it for an idle process.
@@ -754,7 +768,7 @@ async function runClaudeTurn({
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
   onEvent({ type: 'process', state: 'running', pid: child.pid, interactive });
-  const stopSideChannelWatch = adapter.watchSideChannel(session, reg.onEvent);
+  const stopSideChannelWatch = adapter.watchSideChannel(session, reg.onEvent), liveRights = followClaudeTurn(reg, { config, session, interactive, onEvent });
 
   // Watchdog: if the child goes idle for too long (e.g. never emits `result`, or blocks on an
   // unanswered prompt), end the turn so the HTTP stream and process can't hang forever.
@@ -1080,7 +1094,7 @@ async function runClaudeTurn({
       onEvent({ type: 'raw_stdout', text: line });
       return;
     }
-    reg.lastEventAt = Date.now();
+    reg.lastEventAt = Date.now(); if (liveRights.hear(evt)) return;
     if (evt.type === 'result' && evt.is_error === true) frameError = String(evt.result || '').trim();   // the CLI may give its reason here and nowhere else
     for (const ev of adapter.parseEvent(evt)) handleNormalized(ev);
     // Reset per-message delta dedup after each whole assistant message so a later whole-only
@@ -1099,7 +1113,7 @@ async function runClaudeTurn({
   });
   clearInterval(watchdog);
   clearInterval(nativeAgentProgressTimer);
-  stopSideChannelWatch();
+  stopSideChannelWatch(); liveRights.close();
   stdoutFeeder.flush();
   stderrCapture.append(decodeClaudeCliText(null, stderrDecodeStream));   // hunt2-engines#8:冲出流尾的残字节
   stderrText = stderrCapture.toString();

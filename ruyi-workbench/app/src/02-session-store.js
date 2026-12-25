@@ -602,13 +602,12 @@ function bumpMissionChangeSeq(sessionId, payload = {}) {
   w.then(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); }, () => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
   return w;
 }
-// 正文正被别的程序占着时整份存不上,头却写得了:只把「不再自动推进」写进头(06e 驱动器收手)。和上面同一条写链;写不了就算了。
-function disarmMissionInHead(sessionId) {
+// 只改会话头里的几格,正文不碰。change(head) 返回 false = 不用写。和上面同一条写链;写不了就算了(返回 false)。
+function changeSessionHead(sessionId, change) {
   const sid = String(sessionId || ''), prev = sessionWriteChains.get(sid) || Promise.resolve();
   const w = prev.catch(() => {}).then(async () => {
     const head = JSON.parse(await readSessionHeadText(sid));
-    if (head?.mission?.autoMode !== 'until-done') return false;
-    head.mission.autoMode = 'supervised'; head.mission.updatedAt = nowIso();
+    if (change(head) === false) return false;
     bumpSessionDiskWriteSeq(sid);
     await writeSessionHead(sid, JSON.stringify(head, null, 2));
     return true;
@@ -616,6 +615,13 @@ function disarmMissionInHead(sessionId) {
   sessionWriteChains.set(sid, w);
   return w.finally(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
 }
+// 正文正被别的程序占着时整份存不上,头却写得了:只把「不再自动推进」写进头(06e 驱动器收手)。
+const disarmMissionInHead = sessionId => changeSessionHead(sessionId, head => {
+  if (head?.mission?.autoMode !== 'until-done') return false;
+  head.mission.autoMode = 'supervised'; head.mission.updatedAt = nowIso();
+});
+// 回合跑着的时候改的权限:整份要等回合收尾才存,一个回合可以跑几小时 —— 这期间程序关了、断电了,改严的那一档不能跟着没了。
+const saveRightsInHead = sessionId => changeSessionHead(sessionId, head => { applySessionPermissionModeOverride(head); applySessionDesktopToolsOverride(head); });
 
 // ── 116-2b:停滞/预算信号的【写入端频控】────────────────────────────────────────────────────
 // 为什么频控放在写入端而不是读取端(收件箱):loop_recovery 每纠偏一次就是一条信号,一个卡住的
@@ -2211,7 +2217,8 @@ function applySessionMetaPatch(session, patch, options = {}) {
   // 纪律)。null/''/非法值 = 清除会话级设置回落全局(白名单校验在 API 层已经把非法值挡成 400,这里
   // 是第二道:任何内部调用方写进来的垃圾都只会退化成「跟随全局」,绝不会写出一个野档)。
   if (Object.prototype.hasOwnProperty.call(patch, 'permissionMode')) {
-    const mode = normalizeSessionPermissionMode(patch.permissionMode);
+    const mode = normalizeSessionPermissionMode(patch.permissionMode), fallback = settingsPermissionMode();
+    if (permissionModeStricter(mode || fallback, sessionPermissionModeOf(applySessionPermissionModeOverride(session)) || fallback)) endThreadConsent(id);
     sessionPermissionModeOverrides.set(id, mode);
     RUYI_EVENTS.emit('session.permission_mode', { sessionId: id });   // 07 settlePromptsAfterModeChange:已经停着等人的请求按新档位重判
     if (mode) session.permissionMode = mode; else delete session.permissionMode;
@@ -2228,6 +2235,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
     const desk = normalizeSessionDesktopTools(patch.desktopTools);
     sessionDesktopToolsOverrides.set(id, desk);
     if (desk === null) delete session.desktopTools; else session.desktopTools = desk;
+    RUYI_EVENTS.emit('session.desktop_tools', { sessionId: id });   // 05a:正在跑的 CLI 进程也要知道
   }
   // 117z-E2 提交①(§11.21.3):`createdBy` 【故意不在这张白名单里】,一个分支都不给它。
   // 它记的是【出身】(这条线程是不是管家开的),不是状态 —— 只在 13k 的两处 createSession 调用点
@@ -2444,6 +2452,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
     return session;
   }
   logEvent({ kind: 'session_meta_deferred', sessionId: id, keys: Object.keys(p).slice(0, 8) });
+  if ('permissionMode' in p || 'desktopTools' in p) await saveRightsInHead(id);
   // 交接事件现在就派,不等落盘:回合正停在一道提问上时,落盘要等那道题被答掉 —— 等它,管家就永远赶不上这道题。
   if (p.stewardWatch === true) RUYI_EVENTS.emit('thread.adopted', { sessionId: id, missionId: String(session.missionId || ''), title: String(session.title || ''), by: 'user', ...(watchNote ? { note: watchNote } : {}) });
   const previous = sessionMetaDeferChains.get(id) || Promise.resolve();

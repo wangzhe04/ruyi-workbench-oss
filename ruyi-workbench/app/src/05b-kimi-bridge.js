@@ -1503,6 +1503,24 @@ function kimiAcpPermissionInput(toolCall, context) {
   return input;
 }
 
+// 回合中途改了档位或开关(05a)。写文件和跑命令都经如意,当场按新的判;它自己的 MCP 工具要它换了模式才会来问,全自动 / 智能自动下关掉的
+// 桌面工具它不来问,拦不到,只能说清楚。
+function followKimiTurn(reg, { config, session, onEvent, setMode }) {
+  const rights = (mode, now) => ({ mode, off: [...(now.allowCommandTools === false ? ['Bash'] : []), ...accPolicyHiddenToolNames(now, sessionDesktopToolsOf(session))] });
+  return followCliRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
+    began: rights(String(config.permissionMode || 'default'), config),
+    wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
+    apply: async (next, before) => {
+      if (permissionModeStricter(next.mode, before.mode)) reg.kimiAcpApprovals = [];   // 「这条线程里不再问我」放行过的,改严之后照问
+      if (kimiAcpMode(next.mode) !== kimiAcpMode(before.mode)) await setMode(next.mode);
+      reg.permissionModeTaken = next.mode;
+      const added = next.off.filter(name => !before.off.includes(name));
+      return !added.length || !['auto', 'bypass'].includes(next.mode) || added.every(name => name === 'Bash');
+    },
+    onMissed: () => onEvent({ type: 'cli_rights', agentCliType: 'kimi', agentCliLabel: AGENT_CLI_TYPES.kimi.label, state: 'kept' }),
+  });
+}
+
 async function ensureKimiAcpOperationPermission(context, kind, input) {
   const mode = String(context.config && context.config.permissionMode || 'default');
   if (mode === 'bypass' || mode === 'auto' || (mode === 'acceptEdits' && kind === 'write')) return;
@@ -1651,7 +1669,7 @@ async function kimiToolsOffEnv(config, session, env = process.env) {
 }
 // The settings of this moment count, not those of the start of the turn.
 async function kimiSwitchedOff(title, context) {
-  const config = await readConfig().catch(() => context.config), tool = kimiAccTool(title);
+  const config = await readConfig().catch(() => context.config), tool = kimiAccTool(title); applySessionDesktopToolsOverride(context.session);
   if (tool) return toolDisabledByPolicy(title, config, sessionDesktopToolsOf(context.session), { serverId: DESKTOP_MCP_SERVER_ID, toolName: tool });
   return title === 'Bash' && config.allowCommandTools === false ? 'allowCommandTools=false' : '';
 }
@@ -2390,7 +2408,7 @@ async function runKimiAcpTurnPrepared(context) {
   const stderrCapture = createCappedDiagnosticText();   // hunt2-engines#17:同 05,stderr 头尾截断后才落盘
   const stderrDecodeStream = {};   // hunt2-engines#8:同 05,一条 stderr 一个解码状态
   let nativeSessionId = '';
-  let stopKimiWireWatch = () => {};
+  let stopKimiWireWatch = () => {}, stopKimiRights = () => {};
   const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs);
   let watchdog = null;
   let child = null;
@@ -2578,15 +2596,14 @@ async function runKimiAcpTurnPrepared(context) {
     reg = {
       child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(),
       lastEventAt: Date.now(), interactive: true, onEvent: null, session, kind: 'kimi-acp', traceId: activeTraceId,
-      permissionModeFromRequest: config.permissionModeFromRequest === true, permissionMode: String(config.permissionMode || ''),   // Kimi 整回合按起跑时的档位走;用户中途收紧,付费的调用由内部转发按这一份判断该不该问
+      permissionModeFromRequest: config.permissionModeFromRequest === true, get permissionMode() { return permissionModeNow(session.id, config); }, permissionModeAtSpawn: String(config.permissionMode || ''),   // 此刻的档;付费的调用由内部转发按它判断该不该问
       questionContext: '', steerQueue: [], acceptingSteer: true, abort: null,
       nativeSessionId: '', kimiAcpApprovals: [], kimiAcpTerminals: new Map(), kimiAcpTerminalResults: new Map(), kimiAcpElicitations: new Map(),
       kimiAcpPlanFile: '', kimiAcpPlanPaths: new Map(), kimiAcpPlanApproved: false, kimiAcpPlanApprovalTurn: 0,
       kimiAcpNativeMode: '', kimiAcpLatestModeId: '', kimiAcpModeUpdateSeq: 0, kimiAcpLatestThinkingId: '', kimiAcpThinkingUpdateSeq: 0,
       kimiAcpConfigActualSeq: Object.create(null), kimiAcpLatestConfigActual: Object.create(null),
       kimiAcpLoadReplay: false,
-      kimiAcpWire: { subagents: new Map(), childTools: new Map() },
-    };
+      kimiAcpWire: { subagents: new Map(), childTools: new Map() } };
     reg.onEvent = event => { reg.lastEventAt = Date.now(); onEvent(event); };
     registerSessionExecutionChild(session.id, reg, executionOwner);
     try { InternalMcpHooks.bind(internalMcpGrant, reg, executionOwner); }
@@ -2604,7 +2621,7 @@ async function runKimiAcpTurnPrepared(context) {
       if (text.trim()) onEvent({ type: 'stderr', text: redact(text) });
     });
     const reverseContext = {
-      session, config, workingDir, additionalDirectories,
+      session, get config() { return configWithModeNow(session.id, config); }, workingDir, additionalDirectories,
       dataRoot: typeof dataRoot === 'function' ? dataRoot() : (typeof paths !== 'undefined' ? paths.data : ''),
       onEvent: reg.onEvent, reg, state,
     };
@@ -2844,6 +2861,7 @@ async function runKimiAcpTurnPrepared(context) {
     await applyOption('mode', kimiAcpMode(config.permissionMode));
     await applyOption('model', config.model);
     await applyOption('thinking', ['low', 'medium', 'high', 'max'].includes(config.claudeThinkingEffort) ? config.claudeThinkingEffort : '');
+    stopKimiRights = followKimiTurn(reg, { config, session, onEvent, setMode: mode => applyOption('mode', kimiAcpMode(mode)) });
     if (!state.model) state.model = kimiAcpActualConfigValue(session.kimiAcpConfigOptions, 'model') || String(session.claudeSessionModel || '');
     if (state.model) session.claudeSessionModel = state.model;
     stopKimiWireWatch = watchKimiWire(nativeSessionId, reg.onEvent, session.kimiContextStatus && session.kimiContextStatus.contextWindow, reg.kimiAcpWire);
@@ -2915,7 +2933,7 @@ async function runKimiAcpTurnPrepared(context) {
       if (undelivered) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${undelivered} 条插话已记入会话,下一条消息时模型会看到` });
     }
     await updateQueue.catch(() => {});
-    if (watchdog) clearInterval(watchdog); stopKimiWireWatch();
+    if (watchdog) clearInterval(watchdog); stopKimiWireWatch(); stopKimiRights();
     if (reg && activeChildren.get(session.id) === reg) {
       clearPendingPermissions(session.id, 'turn ended');
       clearPendingQuestions(session.id, 'turn ended');

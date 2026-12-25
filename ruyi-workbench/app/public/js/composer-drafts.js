@@ -103,7 +103,7 @@ export function createComposerDrafts({
   function joined(id, box) {
     const own = String(drafts[id] || '');
     if (boot && own.endsWith(boot)) return own.slice(0, -boot.length) + box;
-    if (boot && box.startsWith(boot) && Object.entries(drafts).some(([other, text]) => other !== id && text.endsWith(boot))) { const typed = box.slice(boot.length); return own + (own && typed ? '\n' : '') + typed; }
+    if (boot && box.startsWith(boot) && keepers(boot).some(other => other !== id)) { const typed = box.slice(boot.length).replace(/^\n/, ''); return own + (own && typed ? '\n' : '') + typed; }
     return !own || box.includes(own) ? box : own + '\n' + box;
   }
   function show(event) {
@@ -219,7 +219,9 @@ export function createComposerDrafts({
 
   // 此刻起说的话归谁（'' = 归接下来打开的那一条）；框里此刻是不是这条线程自己的草稿。
   const speaksFor = () => (creating ? '' : owner), holds = id => id === owner && !forNew(id);
-  const own = Object.freeze({ show, write, sending, fly, landed, loose, seen, gone, back, handBack, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
+  // 哪几条线程存着的草稿以这段字收尾。
+  const keepers = text => Object.entries(drafts).filter(([, kept]) => kept.endsWith(text)).map(([id]) => id);
+  const own = Object.freeze({ keepers, show, write, sending, fly, landed, loose, seen, gone, back, handBack, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
   byBox.set(input, own);
   return own;
 }

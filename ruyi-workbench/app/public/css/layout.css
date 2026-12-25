@@ -211,6 +211,8 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
 .lens-btn[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
 .lens-btn .ic { width: 15px; height: 15px; }
 .lens-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+/* Pressed before the page listens (js/early.js): it waits. */
+.early-held { opacity: .6; cursor: progress; }
 
 /* 全局状态胶囊「N 在跑 · M 等你」（§2.2）。点开 = 左栏滚到那一组。 */
 .app-status-chip {

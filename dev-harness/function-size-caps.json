@@ -2,7 +2,7 @@
   "_comment": "超过 300 行的函数，只减不增。说明见 function-size.js。",
   "functions": {
     "public/js/provider-settings.js#createProviderSettingsDomain": 2409,
-    "src/09-workflow.js#runOpenAiTurn": 2134,
+    "src/09-workflow.js#runOpenAiTurn": 2132,
     "public/js/steward-conversation.js#createStewardConversation": 1765,
     "public/js/session-experience.js#createSessionExperienceDomain": 1760,
     "public/js/chat-stream-runtime.js#createChatStreamRuntime": 1515,
@@ -20,7 +20,7 @@
     "public/js/composer-voice.js#createComposerVoice": 756,
     "src/13ap-session-fulltext-index.js#create": 755,
     "src/04kb-motion-module.js#RuyiMotionModule": 737,
-    "src/08-agent-runs.js#runSubAgentCoreBody": 730,
+    "src/08-agent-runs.js#runSubAgentCoreBody": 725,
     "src/01-config.js#normalizeConfig": 714,
     "public/js/onboarding-wizard.js#openOnboardingWizard": 713,
     "src/05-claude-engine.js#runClaudeTurn": 712,
@@ -49,8 +49,8 @@
     "public/js/background-tray.js#createBackgroundTray": 332,
     "src/04k-hyperlink.js#answerCall": 325,
     "src/13d-core-domain-routes.js#decideIntervention": 323,
-    "src/10-context-governance.js#runSessionTurn": 319,
     "public/js/operations-observability.js#createOperationsObservabilityDomain": 318,
+    "src/10-context-governance.js#runSessionTurn": 318,
     "public/js/hyperlink-brief.js#renderSingle": 305,
     "public/js/steward-decisions.js#createStewardDecisions": 303,
     "src/13s-scheduler.js#schedulerFireOnce": 302

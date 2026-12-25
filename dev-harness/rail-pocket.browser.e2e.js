@@ -41,6 +41,7 @@ const path = require('path');
 const { getFreePort } = require('./free-port.js');
 const { stopRuyiTestBrowsers } = require('./lib/browser-cleanup');
 const { findBrowserExecutable } = require('./lib/browser-path');
+const { switchLens } = require('./lib/switch-lens');
 
 const ROOT = path.resolve(__dirname, '..');
 const WB = path.join(ROOT, 'ruyi-workbench');
@@ -202,6 +203,11 @@ const INSTRUMENT = `(() => {
     return nativeFetch.apply(window, arguments);
   };
 })();`;
+
+const setLens = (cdp, lens) => switchLens({
+  evaluate: expression => cdp.evaluate(expression),
+  waitForEval: expression => waitForEval(cdp, expression),
+}, lens);
 
 const READY = `(() => {
   if (!window.state || !window.state.config) return null;
@@ -483,8 +489,7 @@ try {
     `B9 管家视角「体检 · 用量」→ 设置的体检页（§7.2 两视角两条路的管家那一条；实测 doctorTab=${onDoctorSteward && onDoctorSteward.doctorTabActive}）`);
   await closeSettings();
   // 工作台视角那一条路：右栏「用量」页签。
-  await cdp.evaluate(`(() => { document.querySelector('#lensSeg [data-lens="classic"]').click(); return true; })()`);
-  await waitForEval(cdp, `document.documentElement.getAttribute('data-shell-mode') === 'classic' ? 1 : null`);
+  await setLens(cdp, 'classic');
   const onDoctorClassic = await clickPocket('doctor');
   ok(Boolean(onDoctorClassic) && onDoctorClassic.lens === 'classic'
     && onDoctorClassic.usageTabSelected && onDoctorClassic.usageSectionActive && !onDoctorClassic.settingsOpen,
@@ -537,8 +542,7 @@ try {
   })()`, 80);
   ok(Boolean(refilled), `G4 UI 随后回填服务端钳过的那个数（实测 ${refilled && refilled.value}）`);
   await closeSettings();
-  await cdp.evaluate(`(() => { document.querySelector('#lensSeg [data-lens="steward"]').click(); return true; })()`);
-  await waitForEval(cdp, `document.documentElement.getAttribute('data-shell-mode') === 'steward' ? 1 : null`);
+  await setLens(cdp, 'steward');
 
   /* ═════════ D1 「接下来」：零定时任务时整段不画 ═════════ */
   // 123 合并复核（主会话）：`data-shell-mode` 变成 steward 只说明属性写下了，右栏（#stewardSide）
@@ -635,8 +639,7 @@ try {
       };
     })()`);
   };
-  await cdp.evaluate(`(() => { document.querySelector('#lensSeg [data-lens="classic"]').click(); return true; })()`);
-  await waitForEval(cdp, `document.documentElement.getAttribute('data-shell-mode') === 'classic' ? 1 : null`);
+  await setLens(cdp, 'classic');
   const at1181 = await paneAt(1181);
   ok(Boolean(at1181) && at1181.left < at1181.vw - 100 && at1181.toggle === 'none',
     `J1 1181：右栏仍在栅格里（left=${at1181 && at1181.left} < 视口 ${at1181 && at1181.vw}），顶栏没有「右栏」钮`);
@@ -660,8 +663,7 @@ try {
     `J2 1180：右栏离开栅格、滑到屏幕外等着（left=${at1180 && at1180.left} ≥ 视口 ${at1180 && at1180.vw}），顶栏出「右栏」钮（display=${at1180 && at1180.toggle}）`);
   await cdp.send('Emulation.clearDeviceMetricsOverride');
   await sleep(220);
-  await cdp.evaluate(`(() => { document.querySelector('#lensSeg [data-lens="steward"]').click(); return true; })()`);
-  await waitForEval(cdp, `document.documentElement.getAttribute('data-shell-mode') === 'steward' ? 1 : null`);
+  await setLens(cdp, 'steward');
 
   /* ═════════ E ≤980：口袋只剩图标 ═════════ */
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -726,8 +728,7 @@ try {
   // 向导今天【不自动弹】：它的入口是工作台首跑卡上那枚「开始引导」（另一条是齿轮菜单里的
   // 「重新打开引导」）。所以先切到工作台把它点开 —— 这样最后那条「落在管家视角」才是**向导干的**，
   // 不是首开默认值蒙对的。
-  await wizardCdp.evaluate(`(() => { document.querySelector('#lensSeg [data-lens="classic"]').click(); return true; })()`);
-  await waitForEval(wizardCdp, `document.documentElement.getAttribute('data-shell-mode') === 'classic' ? 1 : null`);
+  await setLens(wizardCdp, 'classic');
   const wizardOpen = await waitForEval(wizardCdp, `(() => {
     const start = document.querySelector('.onboard-start-guide');
     if (!start) return null;
