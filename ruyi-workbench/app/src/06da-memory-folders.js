@@ -6,7 +6,7 @@
 //   path, real, id   the folder of this group: its address, its real address, and (NTFS) its number and birth, to know it again
 //   into             the notes of this group belong to that project now (joined, or both put together)
 //   use              only the FOLDER of this group goes elsewhere; the group itself still serves other folders
-//   from             a move back out of that project is not finished yet
+//   from             a move back out of that project is not finished yet;  rest: only these notes are still to come (06d: held, or unreadable)
 //   renamed          ids that were taken there when the notes moved: { old: new }
 //   name             what the user calls the project;  virtual: a project without a folder address of its own
 //   late             notes that came in later (written by 3.3 after a step back, or left behind by a crash) and were not shown yet
@@ -40,6 +40,7 @@ function cleanMemoryFolderRow(raw) {
   if (id && [id.volume, id.file, id.born].every(part => /^\d+$/.test(String(part)))) out.id = { volume: String(id.volume), file: String(id.file), born: String(id.born) }; else delete out.id;
   const renamed = Object.entries(raw.renamed && typeof raw.renamed === 'object' ? raw.renamed : {}).filter(pair => pair.every(id => host.SKILL_ID_RE.test(String(id))));
   if (renamed.length) out.renamed = Object.fromEntries(renamed); else delete out.renamed;
+  if (out.from && Array.isArray(raw.rest)) out.rest = raw.rest.filter(note => host.SKILL_ID_RE.test(String(note))); else delete out.rest;
   return out;
 }
 // strictRead: a slip that cannot be read or understood is never taken for "no slip"; the notes of this one folder wait (damaged).
@@ -85,14 +86,15 @@ function memoryProjectFolders(key) {
   return out;
 }
 // A thread keeps "this note is off" under the id and the folder of that day. If the note got another id when it moved, both count.
-function memoryIdsSince(id, folderKey) {
+function memoryIdsAlong(id, stations) {
   const out = [id];
-  if (folderKey && memoryFolderRows().size) for (const station of memoryProjectStations(folderKey)) {
+  for (const station of stations) {
     const next = memoryFolderRows().get(station)?.renamed?.[out.at(-1)];
     if (next && !out.includes(next)) out.push(next);
   }
   return out;
 }
+const memoryIdsSince = (id, folderKey) => memoryIdsAlong(id, folderKey && memoryFolderRows().size ? memoryProjectStations(folderKey) : []);
 // What a thread stores for a note it has just chosen: the folder, as in 3.3. Only where the id means another note when it comes from
 // this folder's old notes (renamed) the project itself is stored.
 const memorySelectionKey = (id, folderKey) => (memoryIdsSince(id, folderKey).length > 1 ? memoryProjectOfKey(folderKey) : folderKey);
@@ -184,8 +186,19 @@ async function registeredCheckouts(folder) {
   } catch { return []; }
 }
 const memoryGroups = async () => (await fsp.readdir(path.join(host.paths.memory, 'project')).catch(() => [])).filter(name => MEMORY_KEY_RE.test(name));
-async function memoryGroupHasNotes(key) {
-  return (await fsp.readdir(memoryGroupDir(key)).catch(() => [])).some(name => /\.md$/i.test(name) && host.SKILL_ID_RE.test(name.slice(0, -3)));
+// By the names of the files, so a note that cannot be read counts as well.
+const memoryNoteIds = async key => (await fsp.readdir(memoryGroupDir(key)).catch(() => [])).filter(name => /\.md$/i.test(name)).map(name => name.slice(0, -3)).filter(id => host.SKILL_ID_RE.test(id));
+const memoryGroupHasNotes = async key => (await memoryNoteIds(key)).length > 0;
+// Notes of this project that still lie in the group of a folder that came to it: another program holds them, or they are in the form of
+// the withdrawn encryption (3.3) and nobody can read them. They are not in the list, but they are there, under the ids they will have.
+async function memoryNotesOnTheWay(project, only = '') {   // only: those in this one group
+  const groups = [...memoryFolderRows().keys()].filter(key => key !== project && (!only || key === only) && memoryProjectOfGroup(key) === project);
+  return (await Promise.all(groups.map(async key => (await memoryNoteIds(key)).map(id => memoryIdsAlong(id, memoryGroupStations(key)).at(-1))))).flat();
+}
+// All that will still come to this project: those, and what a folder that left another project could not take along yet (rest).
+async function memoryNotesExpected(project) {
+  const rest = [...memoryFolderRows()].filter(([key, row]) => row.rest && memoryProjectOfKey(key) === project).flatMap(([, row]) => row.rest);
+  return (await memoryNotesOnTheWay(project)).concat(rest);
 }
 // Where a group's folder was: its slip, else the meta.json that every version writes.
 async function memoryGroupPath(key) {
@@ -272,6 +285,6 @@ async function settleKnownFolder(key, folder, now, hasNotes) {
 
   // Read the slips anew, as a start does.
   function forgetMemoryFolders() { memoryFolderTable = null; memoryFolderSettled.clear(); memoryFolderUnknown.clear(); }
-  return { forgetMemoryFolders, MEMORY_KEY_RE, projectKeyForCwd, memoryGroupDir, memoryGroup, memoryFolderRows, memoryProjectStations, memoryProjectOfKey, memoryProjectOfGroup, memoryProjectKey, sameMemoryProject, memoryProjectFolders, memoryGroups, memoryIdsSince, memorySelectionKey, memoryFolderDamaged, memoryFolderSettled, withMemoryFolders, updateMemoryFolder, isMissing, lookAtFolder, sameFolderId, memoryGroupHasNotes, memoryGroupPath, settleMemoryFolder };
+  return { forgetMemoryFolders, MEMORY_KEY_RE, projectKeyForCwd, memoryGroupDir, memoryGroup, memoryFolderRows, memoryProjectStations, memoryProjectOfKey, memoryProjectOfGroup, memoryProjectKey, sameMemoryProject, memoryProjectFolders, memoryGroups, memoryIdsSince, memorySelectionKey, memoryFolderDamaged, memoryFolderSettled, withMemoryFolders, updateMemoryFolder, isMissing, lookAtFolder, sameFolderId, memoryNoteIds, memoryNotesOnTheWay, memoryNotesExpected, memoryGroupHasNotes, memoryGroupPath, settleMemoryFolder };
 })(require('node:fs'), require('node:fs/promises'), require('node:path'), require('node:crypto'), MemoryFolderHooks.host);
-const { MEMORY_KEY_RE, projectKeyForCwd, memoryGroupDir, memoryGroup, memoryFolderRows, memoryProjectStations, memoryProjectOfKey, memoryProjectOfGroup, memoryProjectKey, sameMemoryProject, memoryProjectFolders, memoryGroups, memoryIdsSince, memorySelectionKey, memoryFolderDamaged, memoryFolderSettled, withMemoryFolders, updateMemoryFolder, isMissing, lookAtFolder, sameFolderId, memoryGroupHasNotes, memoryGroupPath, settleMemoryFolder } = MemoryFolders;
+const { MEMORY_KEY_RE, projectKeyForCwd, memoryGroupDir, memoryGroup, memoryFolderRows, memoryProjectStations, memoryProjectOfKey, memoryProjectOfGroup, memoryProjectKey, sameMemoryProject, memoryProjectFolders, memoryGroups, memoryIdsSince, memorySelectionKey, memoryFolderDamaged, memoryFolderSettled, withMemoryFolders, updateMemoryFolder, isMissing, lookAtFolder, sameFolderId, memoryNoteIds, memoryNotesOnTheWay, memoryNotesExpected, memoryGroupHasNotes, memoryGroupPath, settleMemoryFolder } = MemoryFolders;

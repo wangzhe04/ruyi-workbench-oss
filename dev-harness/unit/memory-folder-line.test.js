@@ -5,11 +5,11 @@ const { test } = require('node:test'), assert = require('node:assert/strict'), {
 
 const X = { key: 'x'.repeat(16), label: 'repo', name: 'repo', count: 3, folders: [{ path: 'C:\\repo' }] }, HERE = { key: 'h'.repeat(16), label: 'neu', name: 'neu', count: 0, folders: [{ path: 'C:\\neu' }] };
 test('one line, once per folder; a message means "leave it"; joining, putting together and separating send what was chosen', async () => {
-  let answer = { ok: true, hint: 'new', project: HERE, projects: [X], candidate: null, late: 0, noted: 0, tied: 0 }; const posts = [], note = id => ({ id, name: id, description: 'd ' + id }); let similar = [{ here: note('a'), there: note('b') }], left = 0;
+  let answer = { ok: true, hint: 'new', project: HERE, projects: [X], candidate: null, late: 0, noted: 0, tied: 0 }; const posts = [], note = id => ({ id, name: id, description: 'd ' + id }); let similar = [{ here: note('a'), there: note('b') }], left = 0, sealed = 0;
   const page = openPage({ api: (url, options) => {
     if (!options?.body) return answer;
     posts.push(options.body);
-    if (options.body.action === 'preview') return { ok: true, count: 2, similar };
+    if (options.body.action === 'preview') return { ok: true, count: 2, similar, ...(sealed ? { sealed } : {}) };
     if (options.body.action === 'join') answer = { ...answer, hint: '', project: X, projects: [] };
     return { ok: true, moved: 2, left };
   } });
@@ -35,6 +35,12 @@ test('one line, once per folder; a message means "leave it"; joining, putting to
   answer = { ...answer, project: HERE, projects: [] }; await line.panel(); assert.equal(lasting.classList.contains('hidden'), true, 'one project alone needs no choice');
 
   answer = { ...answer, hint: 'auto', project: { ...X, folders: [{}, {}] }, noted: 2, tied: 1 }; cwd = 'C:\\c'; await line.refresh(); await press(buttons()[0]); await press(document.querySelector('.modal-foot .primary')); assert.deepEqual([posts.at(-1).action, posts.at(-1).take], ['separate', true]);
+
+  // Notes that cannot be read (3.3): the folder is not called empty, and both windows say what stays behind.
+  answer = { ...answer, hint: 'new', project: { ...HERE, unread: 1 }, projects: [X] }; sealed = 1; similar = []; cwd = 'C:\\c2'; await line.refresh(); await press(buttons()[0]); await press([...document.querySelectorAll('.wp-pop-browse')].at(-1)); assert.equal(posts.at(-1).action, 'preview', 'not simply joined'); assert.match([...document.querySelectorAll('.modal')].at(-1).textContent, /还有 1 条是加密的/);
+  await press([...document.querySelectorAll('.modal-foot .primary')].at(-1)); assert.equal(posts.at(-1).action, 'merge');
+  answer = { ...answer, hint: 'auto', project: { ...X, folders: [{}, {}] }, noted: 0, tied: 0, sealed: 2 }; cwd = 'C:\\c3'; await line.refresh(); await press(buttons()[0]); assert.match([...document.querySelectorAll('.modal')].at(-1).textContent, /还有 2 条是加密的/); await press([...document.querySelectorAll('.modal-foot .primary')].at(-1)); assert.deepEqual([posts.at(-1).action, posts.at(-1).take], ['separate', true]);
+  answer = { ...answer, sealed: 0 };
 
   answer = { ...answer, hint: 'replaced' }; cwd = 'C:\\d'; await line.refresh(); const before = posts.length; line.sent(); await settle(); assert.deepEqual([posts.length, host.classList.contains('hidden')], [before, false], 'this question stays until it is answered'); await press(buttons()[1]); assert.equal(posts.at(-1).action, 'fresh');
 

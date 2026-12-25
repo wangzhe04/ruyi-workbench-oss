@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 180 | 5936 | 5732 | 1213 | 74 | 0 | 1 |
+| 180 | 5945 | 5737 | 1214 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -105,14 +105,14 @@
 | 87 | `06-provider-engine.js` | engine | 184 | 92 | 21 |
 | 88 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 89 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
-| 90 | `06da-memory-folders.js` | unclassified | 26 | 0 | 0 |
+| 90 | `06da-memory-folders.js` | unclassified | 29 | 0 | 0 |
 | 91 | `06h-retrieval-index.js` | engine | 12 | 0 | 0 |
 | 92 | `06h1-search-words.js` | unclassified | 1 | 0 | 0 |
 | 93 | `06h9-semantic-policy.js` | unclassified | 2 | 0 | 0 |
 | 94 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 95 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
 | 96 | `06i-steward-core.js` | engine | 241 | 2 | 2 |
-| 97 | `06d-memory-domain.js` | engine | 241 | 74 | 15 |
+| 97 | `06d-memory-domain.js` | engine | 244 | 77 | 15 |
 | 98 | `06hc-memory-semantic.js` | unclassified | 6 | 29 | 8 |
 | 99 | `06e-mission-domain.js` | engine | 3 | 15 | 5 |
 | 100 | `06f-autonomy-grants.js` | engine | 25 | 13 | 5 |
@@ -163,7 +163,7 @@
 | 145 | `13q-steward-runner-turn.js` | transport | 56 | 100 | 21 |
 | 146 | `13h-steward-runner.js` | transport | 7 | 58 | 16 |
 | 147 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
-| 148 | `13bu-memory-folders.js` | unclassified | 28 | 56 | 8 |
+| 148 | `13bu-memory-folders.js` | unclassified | 31 | 58 | 9 |
 | 149 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
 | 150 | `13bt-thread-folder.js` | unclassified | 8 | 46 | 13 |
 | 151 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
@@ -518,7 +518,7 @@
 | `06d-memory-domain.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider` |
 | `06d-memory-domain.js` | `06-provider-engine.js` | backward | `draftProviderOf`, `providerRawCompletion` |
 | `06d-memory-domain.js` | `06b-prompt-registry.js` | backward | `getPromptPack` |
-| `06d-memory-domain.js` | `06da-memory-folders.js` | backward | `MEMORY_KEY_RE`, `MemoryFolderHooks`, `memoryFolderDamaged`, `memoryFolderRows`, `memoryFolderSettled`, `memoryGroup`, `memoryGroupDir`, `memoryIdsSince`, `memoryProjectKey`, `projectKeyForCwd`, `sameMemoryProject`, `settleMemoryFolder` |
+| `06d-memory-domain.js` | `06da-memory-folders.js` | backward | `MEMORY_KEY_RE`, `MemoryFolderHooks`, `memoryFolderDamaged`, `memoryFolderRows`, `memoryFolderSettled`, `memoryGroup`, `memoryGroupDir`, `memoryIdsSince`, `memoryNoteIds`, `memoryNotesExpected`, `memoryProjectKey`, `memoryProjectOfKey`, `projectKeyForCwd`, `sameMemoryProject`, `settleMemoryFolder` |
 | `06d-memory-domain.js` | `06h-retrieval-index.js` | backward | `createRetrievalCorpusCache`, `rankRetrievalCorpus`, `reciprocalRankFusion` |
 | `06d-memory-domain.js` | `12-tool-dispatch.js` | forward | `firstParaDesc`, `parseFrontmatter` |
 | `06e-mission-domain.js` | `00-boot.js` | backward | `neutralizeFenceTag`, `nowIso` |
@@ -1078,10 +1078,11 @@
 | `13bt-thread-folder.js` | `13n-steward-arbiter.js` | backward | `stewardArbiterCanLeave`, `stewardArbiterCancel`, `stewardArbiterHold`, `stewardArbiterLetGo`, `stewardArbiterMove`, `stewardArbiterWaits` |
 | `13bu-memory-folders.js` | `00-boot.js` | backward | `MemorySemanticHooks`, `SKILL_ID_RE`, `URL`, `apiFailure`, `crypto`, `fsp`, `json`, `path`, `runKeyedChain` |
 | `13bu-memory-folders.js` | `01-config.js` | backward | `readConfig`, `readForUpdate`, `readJsonBody`, `send` |
+| `13bu-memory-folders.js` | `02-session-store.js` | backward | `sealedFileOnly`, `sealedFilesIn` |
 | `13bu-memory-folders.js` | `03-bridge-guard.js` | backward | `normalizeCwd` |
 | `13bu-memory-folders.js` | `04-permission-runtime.js` | backward | `logEvent` |
-| `13bu-memory-folders.js` | `06d-memory-domain.js` | backward | `addMemoryRelations`, `dropMemoryRelations`, `findMemoryProposalDuplicate`, `fmVal`, `memoryBodyIsWorkDataError`, `memoryBodyStore`, `memoryFailureResponse`, `memoryLibraryWriteGeneration`, `memoryPathStamp`, `memoryRelationChains`, `memoryRelationsFile`, `memoryRetrievalKey`, `mutateMemoryUsageState`, `readMemoryDir`, `readMemoryRelations`, `readMemoryUsageState`, `updateMemoryRelations`, `writeMemoryRelations` |
-| `13bu-memory-folders.js` | `06da-memory-folders.js` | backward | `MEMORY_KEY_RE`, `MemoryFolderHooks`, `isMissing`, `lookAtFolder`, `memoryFolderRows`, `memoryFolderSettled`, `memoryGroup`, `memoryGroupDir`, `memoryGroupHasNotes`, `memoryGroupPath`, `memoryGroups`, `memoryProjectFolders`, `memoryProjectKey`, `memoryProjectOfGroup`, `memoryProjectOfKey`, `memoryProjectStations`, `projectKeyForCwd`, `sameFolderId`, `settleMemoryFolder`, `updateMemoryFolder`, `withMemoryFolders` |
+| `13bu-memory-folders.js` | `06d-memory-domain.js` | backward | `addMemoryRelations`, `dropMemoryRelations`, `findMemoryProposalDuplicate`, `fmVal`, `memoryBodyIsWorkDataError`, `memoryBodyStore`, `memoryFailureResponse`, `memoryLibraryWriteGeneration`, `memoryPathStamp`, `memoryRelationChains`, `memoryRelationsFile`, `memoryRetrievalKey`, `mutateMemoryUsageState`, `readMemoryDir`, `readMemoryRelations`, `readMemoryUsageState` |
+| `13bu-memory-folders.js` | `06da-memory-folders.js` | backward | `MEMORY_KEY_RE`, `MemoryFolderHooks`, `isMissing`, `lookAtFolder`, `memoryFolderRows`, `memoryFolderSettled`, `memoryGroup`, `memoryGroupDir`, `memoryGroupHasNotes`, `memoryGroupPath`, `memoryGroups`, `memoryNoteIds`, `memoryNotesOnTheWay`, `memoryProjectFolders`, `memoryProjectKey`, `memoryProjectOfGroup`, `memoryProjectOfKey`, `memoryProjectStations`, `projectKeyForCwd`, `sameFolderId`, `settleMemoryFolder`, `updateMemoryFolder`, `withMemoryFolders` |
 | `13bu-memory-folders.js` | `12-tool-dispatch.js` | backward | `parseFrontmatter` |
 | `13bu-memory-folders.js` | `13-http-router.js` | backward | `memoryRequestFolder` |
 | `13c-overlay-routes.js` | `00-boot.js` | backward | `ActivityHooks`, `apiFailure`, `cp`, `crypto`, `dataRoot`, `decodeConsoleText`, `externalRoot`, `fs`, `fsp`, `json`, `path` |

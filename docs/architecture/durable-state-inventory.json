@@ -729,7 +729,7 @@
       "pattern": "<data>/memory/project/<projectKey>/folder.json",
       "owner": "06da-memory-folders.js",
       "anchor": "'folder.json'",
-      "schema": "object / schema 1 (path, real, id{volume,file,born}, into, use, from, renamed, name, virtual, auto, apart, quiet, late)",
+      "schema": "object / schema 1 (path, real, id{volume,file,born}, into, use, from, rest, renamed, name, virtual, auto, apart, quiet, late)",
       "writePrimitive": "DurableJsonStore (strictRead, cache:false, quarantine:false) -> atomicWriteJson, one after another (withMemoryFolders)",
       "corruption": "missing = the folder is its own project, as before 3.4; unreadable or another schema: no new project notes from this folder until the person chooses again (the bad file is then copied to .corrupt)",
       "capacity": "one per project bucket",

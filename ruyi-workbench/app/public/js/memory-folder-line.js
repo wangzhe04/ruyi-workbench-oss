@@ -106,7 +106,7 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
     }, { placement: 'bottom-start' });
   }
   async function join(project, from) {
-    if (from.project.count && from.project.folders.length < 2) return merge(project);   // notes on both sides: show first what would move
+    if ((from.project.count || from.project.unread) && from.project.folders.length < 2) return merge(project);   // notes on both sides: show first what would move
     if (!await act('join', { project: project.key })) return;
     await refresh({ again: true });
     draw({ ...(view || {}), hint: 'joined', project });
@@ -118,6 +118,7 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
     try { preview = await api('/api/memory/folder', { method: 'POST', body: JSON.stringify({ ...place(), action: 'preview', project: project.key }) }); } catch (error) { toast(apiErrText(error), 'err'); return; }
     const body = el('div'), name = project.label, choices = [];
     body.append(el('p', '', t('memory.folder.mergeText', { name, count: preview.count })));
+    if (preview.sealed) body.append(el('p', '', t('memory.folder.sealed', { count: preview.sealed })));
     if (preview.similar.length) body.append(el('p', '', t('memory.folder.similar', { count: preview.similar.length })));
     for (const pair of preview.similar) {
       const row = el('label', 'field'), select = el('select');
@@ -147,6 +148,7 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
     const name = fresh.project.label, body = el('div'), foot = el('div');
     if (fresh.noted) body.append(el('p', '', t('memory.folder.notedHere', { count: fresh.noted })));
     if (fresh.tied) body.append(el('p', '', t('memory.folder.tied', { name, count: fresh.tied })));
+    if (fresh.sealed) body.append(el('p', '', t('memory.folder.sealed', { count: fresh.sealed })));
     body.append(el('p', '', t('memory.folder.alreadyRead', { name })));
     const modal = buildModal({ title: t('memory.folder.separateTitle', { name }), body, foot });
     const choice = (key, take, className) => {
@@ -160,7 +162,7 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
       };
       return node;
     };
-    if (fresh.noted) foot.append(choice('memory.folder.leave', false, ''), choice('memory.folder.take', true, 'primary'));
+    if (fresh.noted || fresh.sealed) foot.append(choice('memory.folder.leave', false, ''), choice('memory.folder.take', true, 'primary'));
     else foot.append(choice('memory.folder.separate', false, 'primary'));
   }
   // A message goes out: whoever did not answer wants it as it is.

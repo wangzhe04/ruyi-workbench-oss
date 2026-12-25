@@ -71,7 +71,7 @@ const CODE_COPY = new Set([
   'session.turn_busy_elsewhere', 'steward.forbidden', 'steward.talk_not_found', 'steward.talk_unreadable', 'tool.failed', 'upload.id_invalid', 'upload.name_invalid', 'upload.not_found',
   'voice.lexicon_bad_request', 'voice.lexicon_unreadable', 'voice.observe_bad_request', 'voice.observe_too_large',
   'work_data_journal.archive_mismatch', 'work_data_journal.downgrade_refused', 'work_data_journal.shape',
-  'work_data_journal.source_changed', 'work_data_key.changed', 'work_data_key.unavailable',
+  'work_data_journal.source_changed', 'work_data_key.absent', 'work_data_key.changed', 'work_data_key.unavailable',
   'work_data_store.binding', 'work_data_store.downgrade_refused', 'work_data_store.physical_check_unproven', 'work_data_store.snapshot_release',
   'work_data_store.storage_unavailable', 'work_data_store.switch_unavailable', 'work_data_store.validate',
   'work_data.encryption_requires_setup', 'work_data.maintenance_busy', 'credential_recovery.busy',

@@ -168,7 +168,8 @@ async function writeMemoryMeta(dir, cwd) {
     await memoryProjectMetaStore(dir).write(JSON.stringify(meta, null, 2));
   } catch (error) {
     // 普通旧元信息依然是可选 sidecar；认证/缺钥错误不能伪装成缺失后覆盖或继续写正文。
-    if (String(error && error.code || '').startsWith('work_data')) throw error;
+    // Links that move between projects (a group instead of a folder) change nothing here: a sealed meta.json does not stop them.
+    if (String(error && error.code || '').startsWith('work_data') && !(typeof cwd !== 'string' && await sealedFileOnly(error))) throw error;
   }
 }
 
@@ -378,11 +379,12 @@ async function loadMemoryRegistry(cwd) {
     for (const entry of read.values()) out.push(entry);
     for (const id of read.sealed || []) sealed.push(scope + ':' + id);
   }
+  if (cwd) for (const id of await memoryNotesExpected(memoryProjectKey(cwd))) sealed.push('project:' + id);
   out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.name).localeCompare(String(b.name)));
   // 不可枚举:不进 JSON/展开,只给快照回验比对「这次注册表是用哪把钥匙解出来的」。
   // 一个目录都没读到(空库)时是 null:快照回验对它不走廉价放行。
   // 开关关着但读到过封印文件时,记的是解封用的那把钥匙(快照回验据此逐次确认钥匙没换)。
-  Object.defineProperty(out, 'sealed', { value: sealed });   // 'scope:id':是密文、没列出来的条目,它们还在
+  Object.defineProperty(out, 'sealed', { value: sealed });   // 'scope:id':没列出来、但还在的条目(是密文,或还没搬进这个项目)
   Object.defineProperty(out, 'authority', { value: shared.value ? (shared.value.authority || shared.sealed || '') : null, enumerable: false });
   return out;
 }
@@ -1609,7 +1611,7 @@ async function commitToolMemoryProposalUnlocked(sid, turnSeq, cwd, proposal, sem
   const safeProposal = { ...proposal, sourceSessionId: sid, sourceTurnSeq: turnSeq };
   state.lastEvaluatedTurn = turnSeq;
   state.lastShownTurn = turnSeq;
-  state.current = { id, status: 'pending', source: 'tool', semanticKey, summary, proposal: safeProposal, createdAt: nowIso(), projectKey: projectKeyForCwd(cwd) };
+  state.current = { id, status: 'pending', source: 'tool', semanticKey, summary, proposal: safeProposal, createdAt: nowIso(), projectKey: memoryCardKey(safeProposal, projectKeyForCwd(cwd)) };
   state.history = state.history.slice(-MEMORY_PROPOSAL_HISTORY_MAX);
   if (bytes(state) > MEMORY_PROPOSAL_STATE_MAX_BYTES - 4096)
     return { error: 'This review would exceed the memory card byte limit. Submit fewer changes.' };
@@ -1777,9 +1779,11 @@ async function proposeMemoryRelationRevoke(args, ctx) {
 
 // The links of one note that has just been written to another project: those whose other end is there already (and no longer here).
 async function carryMemoryRelations(id, source, target) {
-  const touching = (await readMemoryRelations('project', source, { update: true })).filter(row => row.from === id || row.to === id);
+  // Links that cannot be read (3.3) stay where they are and do not hold the note: nobody knows whether it has one.
+  const links = await readMemoryRelations('project', source, { update: true }).catch(async error => { if (await sealedFileOnly(error)) return []; throw error; });
+  const touching = links.filter(row => row.from === id || row.to === id);
   if (!touching.length) return { moved: [], added: [] };
-  const here = await readMemoryDir(memoryProjectDir(source), 'project'), there = await readMemoryDir(memoryProjectDir(target), 'project');
+  const here = new Set(await memoryNoteIds(memoryProjectKey(source))), there = new Set(await memoryNoteIds(memoryProjectKey(target)));   // by name: one that cannot be read is there, too
   const moved = touching.filter(row => {
     const other = row.from === id ? row.to : row.from;
     return there.has(other) && !here.has(other);
@@ -2380,10 +2384,20 @@ async function applyMemoryRelationProposalUnlocked(sid, proposalId, cwd, opts) {
     return applyMemoryBatchProposal(sid, proposalId, cwd, opts?.accept, opts?.overrides);
   }
   if (kind !== 'memory_revise' && kind !== 'relation_propose' && kind !== 'relation_revoke') return { ok: false, error: '该候选不是记忆维护提议，请用编辑弹窗保存' };
-  const applied = await applyMemoryMaintenanceItem(p, cwd, sid, () => { state.current.confirming = true; return writeMemoryProposalState(sid, state); });
+  const applied = await applyMemoryMaintenanceItem(memoryLinkCardNow(p, state.current.projectKey), cwd, sid, () => { state.current.confirming = true; return writeMemoryProposalState(sid, state); });
   if (!applied || !applied.ok) return { ok: false, ...(applied && applied.conflict ? { conflict: true } : {}), ...(applied && applied.errorCode ? { errorCode: applied.errorCode, errorParams: applied.errorParams } : {}), error: (applied && applied.error) || 'apply failed' };
   await decideMemoryProposalUnlocked(sid, proposalId, 'saved');
   return { ok: true, proposalId, kind, applied };
+}
+
+// A card about a link names two notes. If this folder's notes went to another project meanwhile, one of them can have another id there, and
+// its old id be another note: the card means the note it named. A card written after that keeps the project instead of the folder
+// (as memorySelectionKey does), for then the id is already the one of today.
+const memoryLinkIds = p => (p.kind === 'relation_propose' && p.scope !== 'global' ? [String(p.from || ''), String(p.to || '')] : []);
+const memoryCardKey = (p, folderKey) => (memoryLinkIds(p).some(id => memoryIdsSince(id, folderKey).length > 1) ? memoryProjectOfKey(folderKey) : folderKey);
+function memoryLinkCardNow(p, key) {
+  const [from, to] = memoryLinkIds(p).map(id => memoryIdsSince(id, key).at(-1));
+  return from && to ? { ...p, from, to } : p;
 }
 
 function applyMemoryMaintenanceItem(p, cwd, sid, persistIntent) {
@@ -2989,7 +3003,8 @@ async function analyzeMemoryMaintenance(cwd, scope, opts = {}) {
   const allRelations = await readableMemoryRelations(sc, cwd);
   const confirmed = allRelations.filter(r => r.confirmed === true);
   const valid = confirmed.filter(r => memories.has(r.from) && memories.has(r.to));
-  const gone = id => !memories.has(id) && !memories.sealed?.includes(id);   // 密文条目读不出,但没有被删
+  const unlisted = new Set([...(memories.sealed || []), ...(sc === 'project' ? await memoryNotesExpected(memoryProjectKey(cwd)) : [])]);
+  const gone = id => !memories.has(id) && !unlisted.has(id);   // 密文条目读不出、还没搬进来的没列出,但都没有被删
   const orphanedRelations = allRelations
     .filter(r => gone(r.from) || gone(r.to))
     .map(r => ({ id: r.id, type: r.type, from: r.from, to: r.to, confirmed: r.confirmed === true,
@@ -3352,7 +3367,7 @@ function memoryExclusionSet(session, cwd) {
     const id = String((raw && raw.id) || '').trim();
     if (!id) continue;
     const scope = raw && raw.scope === 'global' ? 'global' : 'project';
-    if (scope === 'project' && raw.projectKey && !sameMemoryProject(String(raw.projectKey), curKey)) continue;
+    if (scope === 'project' && raw.projectKey && !sameMemoryProject(String(raw.projectKey), curKey) && raw.projectKey !== memoryProjectOfKey(curKey)) continue;   // the last: memorySelectionKey keeps the project where a folder would be ambiguous
     for (const now of scope === 'project' ? memoryIdsSince(id, raw.projectKey || curKey) : [id]) out.add(scope + ':' + now);
   }
   return out;

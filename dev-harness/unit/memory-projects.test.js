@@ -184,8 +184,8 @@ test('a downloaded folder whose .git leads to another computer does not make us 
 });
 
 test('changing the thread does not ask every folder again, and the default folder is never called new', async () => {
-  const a = folder('a'), b = folder('b'), home = path.join(root, 'default'); fs.mkdirSync(home, { recursive: true }); await save(a, 'eins'); assert.equal((await api.describeMemoryFolder(b)).hint, 'new'); const stat = fsp.stat, seen = [];
-  fsp.stat = (file, ...rest) => { seen.push(String(file)); return stat(file, ...rest); }; try { assert.equal((await api.describeMemoryFolder(b)).hint, 'new'); } finally { fsp.stat = stat; } assert.deepEqual([seen.includes(b), seen.includes(a)], [true, false]);
+  const a = folder('a'), b = folder('b'), home = path.join(root, 'default'); fs.mkdirSync(home, { recursive: true }); await save(a, 'eins'); assert.equal((await api.describeMemoryFolder(b)).hint, 'new'); const stat = fsp.stat, seen = [], asking = new (require('node:async_hooks').AsyncLocalStorage)();   // only what this question asks for: two seconds after a note was saved the vectors of its project are prepared, and that looks at folders, too
+  fsp.stat = (file, ...rest) => { if (asking.getStore()) seen.push(String(file)); return stat(file, ...rest); }; try { assert.equal((await asking.run(true, () => api.describeMemoryFolder(b))).hint, 'new'); } finally { fsp.stat = stat; } assert.deepEqual([seen.includes(b), seen.includes(a)], [true, false]);
   const shown = await api.describeMemoryFolder(home); assert.deepEqual([shown.hint, shown.projects.length], ['', 1]);
 });
 

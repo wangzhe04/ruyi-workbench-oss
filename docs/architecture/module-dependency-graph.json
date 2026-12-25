@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 180,
-    "providedSymbols": 5936,
-    "requiredSymbols": 5732,
-    "edges": 1213,
+    "providedSymbols": 5945,
+    "requiredSymbols": 5737,
+    "edges": 1214,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -10245,6 +10245,9 @@
         "memoryGroupPath",
         "memoryGroups",
         "memoryIdsSince",
+        "memoryNoteIds",
+        "memoryNotesExpected",
+        "memoryNotesOnTheWay",
         "memoryProjectFolders",
         "memoryProjectKey",
         "memoryProjectOfGroup",
@@ -10717,6 +10720,7 @@
         "memoryBodyIsWorkDataError",
         "memoryBodyScope",
         "memoryBodyStore",
+        "memoryCardKey",
         "memoryCardMergedNote",
         "memoryCardOccupied",
         "memoryCardSame",
@@ -10739,6 +10743,8 @@
         "memoryIsExpired",
         "memoryItemWriteChains",
         "memoryLibraryWriteGeneration",
+        "memoryLinkCardNow",
+        "memoryLinkIds",
         "memoryMaintenanceAllowed",
         "memoryMaintenanceRevision",
         "memoryMapLimit",
@@ -11317,7 +11323,28 @@
         },
         {
           "provider": "06da-memory-folders.js",
+          "symbol": "memoryNoteIds",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryNotesExpected",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
           "symbol": "memoryProjectKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryProjectOfKey",
           "kinds": [
             "call"
           ]
@@ -36908,16 +36935,19 @@
         "memoryFolderRefusal",
         "memoryGroupServesOthers",
         "memoryIdsTaken",
+        "memoryLinksForMove",
         "memoryNoteBody",
-        "memoryNoteIds",
+        "memoryNoteOrSealed",
         "memoryNoteText",
         "memoryNotedIn",
         "memoryNotesOf",
         "memoryNotesToTake",
+        "memorySealedAs",
         "memoryTextNotedIn",
         "moveMemoryNotes",
         "moveMemoryUsage",
         "moveWholeMemoryGroup",
+        "removeMemoryRelationFile",
         "sameMemoryNote",
         "similarMemoryNotes",
         "takeMemoryNotesBack",
@@ -37013,6 +37043,20 @@
         {
           "provider": "01-config.js",
           "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFileOnly",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFilesIn",
           "kinds": [
             "call"
           ]
@@ -37144,20 +37188,6 @@
           ]
         },
         {
-          "provider": "06d-memory-domain.js",
-          "symbol": "updateMemoryRelations",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "writeMemoryRelations",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "06da-memory-folders.js",
           "symbol": "isMissing",
           "kinds": [
@@ -37230,6 +37260,21 @@
         {
           "provider": "06da-memory-folders.js",
           "symbol": "memoryGroups",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryNoteIds",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryNotesOnTheWay",
           "kinds": [
             "call"
           ]
@@ -51188,7 +51233,10 @@
         "memoryGroup",
         "memoryGroupDir",
         "memoryIdsSince",
+        "memoryNoteIds",
+        "memoryNotesExpected",
         "memoryProjectKey",
+        "memoryProjectOfKey",
         "projectKeyForCwd",
         "sameMemoryProject",
         "settleMemoryFolder"
@@ -57757,6 +57805,15 @@
     },
     {
       "from": "13bu-memory-folders.js",
+      "to": "02-session-store.js",
+      "symbols": [
+        "sealedFileOnly",
+        "sealedFilesIn"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bu-memory-folders.js",
       "to": "03-bridge-guard.js",
       "symbols": [
         "normalizeCwd"
@@ -57790,9 +57847,7 @@
         "mutateMemoryUsageState",
         "readMemoryDir",
         "readMemoryRelations",
-        "readMemoryUsageState",
-        "updateMemoryRelations",
-        "writeMemoryRelations"
+        "readMemoryUsageState"
       ],
       "direction": "backward"
     },
@@ -57811,6 +57866,8 @@
         "memoryGroupHasNotes",
         "memoryGroupPath",
         "memoryGroups",
+        "memoryNoteIds",
+        "memoryNotesOnTheWay",
         "memoryProjectFolders",
         "memoryProjectKey",
         "memoryProjectOfGroup",
