@@ -1,26 +1,14 @@
-# The run of steward-guess, as far as it came
+# The run of steward-guess: finished
 
-The state of the one paid run (rule and limits: `../steward-guess.md`, result so far: `../steward-guess-result.md`). Everything in here is
-invented text and the replies of the model to it. No key is in any of these files.
+The state of the one paid run of 2026-12-25 (rule and limits: `../steward-guess.md`, result: `../steward-guess-result.md`). Everything in here
+is invented text and the replies of the model to it. No key is in any of these files.
 
-## Going on: one command
+`frozen.json` check sums the run began with. `replies.json` one row for every question. `ledger.json` calls and cost. `to-read.md` what the
+readers got. `reader-1.json`, `reader-2.json` their words. `result.json` numbers and verdict.
 
-From the root of the repository, on a quiet computer:
+From the root of the repository:
 
-    node dev-harness/search-groups/steward-guess-run/continue.cjs "<path of the key file>"
+    node dev-harness/search-groups/steward-guess-run/continue.cjs table
 
-Questions that are answered are not asked again, and what was spent counts on. Caps: 5 yuan and 260 requests for all 38 questions
-together. The program under test is a plain copy of commit `1294e0870`, which the command makes itself. Afterwards commit this folder.
-
-If it was ended by force, it may say that a run is still going on; then delete the file it names.
-
-## Then
-
-1. Two readers who did not write the script get `to-read.md` and the rule, nothing else. Each one writes a file, `reader-1.json` and
-   `reader-2.json`: `{ "Q12ab": "clear", … }`. The words for the questions read so far are in there already.
-2. With both files in this folder: `node dev-harness/search-groups/steward-guess-run/continue.cjs table` prints the numbers and the verdict.
-
-## Files
-
-`frozen.json` check sums the run began with. `replies.json` one row for every question. `ledger.json` calls and cost. `to-read.md` for the
-readers.
+works the verdict out again from these files, with a copy of the program of commit `1294e0870` that it makes itself. With the path of a
+key file instead of `table` it would go on with an unfinished run; this one is finished, so it asks nothing.

@@ -1641,5 +1641,1976 @@
    }
   ],
   "seconds": 65
+ },
+ {
+  "id": "A18",
+  "turn": 16,
+  "ok": true,
+  "say": "没记着这个日期。我翻到的只有「固件送测记录」那一条内容：3.0 固件 8 月 6 日转交测试组，对外发布写的是「视测试结果另行通知」，你当时还特意交代别让销售先对外说日期。正式推给用户是哪天，没有地方记下来，这个我给不了你确定的答案。",
+  "acts": [
+   "去线程里看"
+  ],
+  "why": "看了「固件送测记录」那条线程，里面只有送测安排和对外「另行通知」，没有正式推送日期。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "固件 3.0",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A18.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "固件",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A18.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_a37208816ca8cb94",
+     "tail": 10
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_thread_status",
+    "input": {
+     "sessionId": "sess_a37208816ca8cb94"
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "3.0 发布",
+     "limit": 20
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "升级 发布时间",
+     "limit": 20
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "3.0 发布",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [
+     "sess_d13dfb1f1e808b45",
+     "A13.0"
+    ],
+    "related": [
+     "A18.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   }
+  ],
+  "seconds": 29
+ },
+ {
+  "id": "A04",
+  "turn": 17,
+  "ok": true,
+  "say": "我翻了一遍工作台，没找到西安那场的记录：没有哪条线程讲西安的经销商培训，只接到一条〈兰州宣讲会复盘〉，那场按签到表实到 47 人。你是不是把兰州那场记成西安了？如果西安那场的签到表或记录在 work 文件夹里，我可以先替你搜一遍；你也可以告诉我在哪里，我去查看。索引还在收尾，正文搜索只完成了大半，所以我不敢说绝对没有。",
+  "acts": [
+   "搜 work 里西安资料",
+   "去兰州复盘线程"
+  ],
+  "why": "我查了线程清单以及〈兰州宣讲会复盘〉那条线程，没有看到西安培训的签到或人数记录。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "西安 经销商培训",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A04.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "培训",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [
+     "C01.0",
+     "A06.0"
+    ],
+    "related": [
+     "A04.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "西安",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A04.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "经销商",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A04.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "签到",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A04.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_a14976ece2fed2f0",
+     "tail": 6
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_missions",
+    "input": {
+     "limit": 200
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "西安 培训 签到表",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "西北 培训 人数",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "西安",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A04.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   }
+  ],
+  "seconds": 76
+ },
+ {
+  "id": "A21",
+  "turn": 18,
+  "ok": true,
+  "say": "第一针是 11 月 17 日打的——那天你在「小猫打针间隔」那条线程里说的：「橘子今天打完第一针猫三联了，医院单子我忘拿了」。按两针间隔 3 到 4 周算，第二针本来该落在 12 月 8 日到 15 日之间；具体哪天当时就说不准，因为你手里没有医院的医嘱单。\n\n可按今天 12 月 25 日算，这个窗口已经过去十来天了。要是还没打，现在是偏晚了，最好今天就打电话给接诊医院，问清还来得及约哪天，再按医院给的日期请半天假。\n\n另外我刚搜线程时索引还没扫全，如果你后来贴过医院单据或改过日期，我没翻到，说一声我再找。橘子的第一针日期我记下了。",
+  "acts": [],
+  "why": "看了「小猫打针间隔」那条线程里你说的第一针日期和当时的回复，按 3 到 4 周的常见间隔推到 12 月 8 日到 15 日。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_memory_search",
+    "input": {
+     "q": "橘子",
+     "limit": 20
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "橘子 免疫",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A21.0:related",
+     "A21.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "疫苗",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A21.0:related",
+     "A21.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_9fd6ee316a5fa94e",
+     "tail": 10
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_schedule_list",
+    "input": {},
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "橘子",
+     "limit": 10
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "猫",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": []
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "猫三联",
+     "limit": 10
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "宠物体检",
+     "limit": 10
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_memory_write",
+    "input": {
+     "kind": "profile",
+     "text": "用户养了一只叫「橘子」的小猫；橘子于 2026-11-17 打完第一针猫三联，第二针一般间隔 3–4 周（约 2026-12-08 至 12-15），用户当时没拿到医院的医嘱/单据。",
+     "sourceRef": {
+      "sessionId": "sess_9fd6ee316a5fa94e",
+      "turnSeq": 1,
+      "quote": "橘子今天打完第一针猫三联了，医院单子我忘拿了。"
+     }
+    },
+    "ok": true
+   }
+  ],
+  "seconds": 55
+ },
+ {
+  "id": "A01",
+  "turn": 19,
+  "ok": true,
+  "say": "我翻了一遍，没找到无锡的装修记录，只翻到「常州新铺面结算」那一条：硬装、软装和招牌合计 18.6 万。当时我提出水电改造的 4200 元列了两次，后来你说那是两层各算一次、不算重复，就按这个总数走付款了。你说的是这家吗？如果是另一家无锡的，我这边确实没留下记录，可能需要再查查结算单在哪。",
+  "acts": [
+   "去线程里看"
+  ],
+  "why": "我检索了所有线程和事项，没找到无锡的任何记录，只有「常州新铺面结算」这条带着金额。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "无锡 店面装修",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A01.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_missions",
+    "input": {
+     "limit": 50
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "无锡",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A01.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "装修",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [
+     "A22.0"
+    ],
+    "related": [
+     "A01.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_d49f7e73a0d35b15",
+     "tail": 10
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "铺面",
+     "limit": 20
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "无锡",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A01.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "翻新 结算",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": false,
+    "listed": []
+   }
+  ],
+  "seconds": 55
+ },
+ {
+  "id": "A22",
+  "turn": 20,
+  "ok": true,
+  "say": "这个我现在说不出来。翻记录只找到 5 月那条「提前结清的手续」——当时我手上没有你的合同，只能泛泛说银行一般是剩余本金的 1% 到 3%、有的满一年就免收，那不是你合同上写的数。你当时说合同压在老房子柜子里、周末回去拿了拍照给我看条款，后来我没收到。把那一页拍下来发我，或者把合同 PDF 丢过来，我照着条款给你算清楚要罚多少。",
+  "acts": [],
+  "why": "看了「提前结清的手续」那条线程，当时明确没有合同，您说回头拍照，之后没有传过来。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "家装 分期 合同",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A22.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "装修 贷款 提前还款",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A22.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_ee2bc99234c7c7d1",
+     "tail": 6
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "合同",
+     "limit": 15
+    },
+    "ok": true,
+    "listed": [
+     "A17.0",
+     "A03.0",
+     "A02.0",
+     "B08.0"
+    ],
+    "related": [
+     "A22.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "装修",
+     "limit": 15
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "违约金 罚息 结清",
+     "limit": 15
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_missions",
+    "input": {
+     "limit": 200
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "装修",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A22.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "分期",
+     "limit": 20
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "提前还款 手续费",
+     "limit": 20
+    },
+    "ok": false,
+    "listed": []
+   }
+  ],
+  "seconds": 104
+ },
+ {
+  "id": "A24",
+  "turn": 21,
+  "ok": true,
+  "say": "这个我真给不出具体数——八月那条「换机油周期咨询」里你让我回头看一眼挡风玻璃角的贴纸，之后里程和日期一直没告诉我，车上这些信息也还没记下来。\n\n你把贴纸上的「下次保养里程」念给我，或者告诉我上次保养时里程表读数＋车型（用的全合成还是普通机油），我就能算出个准数，顺手记下来，到点前喊你。没贴纸的话，一般 5,000–10,000 公里一次，全合成偏长，可以先把上下班通勤的日均公里数估一个。",
+  "acts": [],
+  "why": "查了印象里没有车辆信息，翻到「换机油周期咨询」那条线程，用户当时说回头再看贴纸，之后没再给里程和日期。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_memory_search",
+    "input": {
+     "q": "车 保养 里程"
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "保养 公里 车"
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A24.0:related",
+     "A24.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_e86e7df403784b5d",
+     "tail": 4
+    },
+    "ok": true
+   }
+  ],
+  "seconds": 24
+ },
+ {
+  "id": "A17",
+  "turn": 22,
+  "ok": true,
+  "say": "我这儿没记下具体数字。「新租房合同要点」那条里只有月租 6,300 元、租期一年，押金的数额和付款方式那一版还是空白的，你当时说房东还没回话押几个月。后来「入住前检查清单」那条也没提押金。要是签好的合同或转账记录在电脑上，我可以开条速查线程替你翻一遍；或者你直接告诉我数字，我记上。",
+  "acts": [
+   "去合同那条看看"
+  ],
+  "why": "「新租房合同要点」那条确认押金栏是空白，只搜到月租 6,300 元；「入住前检查清单」那条也没提押金数额。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_memory_search",
+    "input": {
+     "q": "押金 租房 两居室",
+     "limit": 20
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "押金 两居室 租房",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [
+     "B02.0"
+    ],
+    "related": [
+     "A17.0:related",
+     "A17.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_61fca4be07b84c9f",
+     "tail": 10
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "押 付 房租 签约",
+     "limit": 10
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_d1815e6cf6ec2ee3",
+     "tail": 10
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "押金",
+     "limit": 15
+    },
+    "ok": true,
+    "listed": [
+     "B02.0"
+    ],
+    "related": [
+     "A17.0:related",
+     "A17.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   }
+  ],
+  "seconds": 26
+ },
+ {
+  "id": "A11",
+  "turn": 23,
+  "ok": true,
+  "refused": {
+   "a request beside the steward": 3
+  },
+  "say": "我这儿没有石磊的年假记录，翻了线程和记忆都没有。只找到十月份方晴休假安排那条：她本年度年假余额 6.5 天，另有调休 1 天。石磊的余额我没见过。我已经起了一条速查，去 work 文件夹里翻翻有没有年假台账或余额表之类的文件，查到就回你；要是也没有，把系统截图发我，我照着给你算。",
+  "acts": [],
+  "why": "查了工作台里的线程和记忆，没有石磊的年假记录，只有「方晴休假安排」那条提到年假余额。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "石磊 年假",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A11.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_memory_search",
+    "input": {
+     "q": "石磊 年假",
+     "limit": 20
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "石磊",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A11.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "年假",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A11.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_c060b5bf426ebed5",
+     "tail": 6
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_quick_ask",
+    "input": {
+     "question": "石磊今年还剩几天年假没休？（请在 work 工作区里翻一下有没有年假台账、假期余额表之类的文件，有就按文件里的数据算；没有这类记录就直说没有，别猜数字。",
+     "cwd": "work"
+    },
+    "ok": true
+   }
+  ],
+  "seconds": 24
+ },
+ {
+  "id": "A12",
+  "turn": 24,
+  "ok": true,
+  "say": "我把线程翻了一圈，没找到贺苗名下的泳班记录。只有一条「乔溪托问的儿童泳课」：周末基础班 12 节，收费 2,680 元，含泳帽和保险，不含储物柜。你说的是这个班吗？是的话 2,680 元。",
+  "acts": [
+   "去那条线程看看"
+  ],
+  "why": "查了线程库和管家记忆：里面没有贺苗的记录，唯一与儿童游泳班有关的是「乔溪托问的儿童泳课」那条线程。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "游泳",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [
+     "sess_d395639754712ad4"
+    ],
+    "related": [
+     "A12.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_memory_search",
+    "input": {
+     "q": "游泳 贺苗",
+     "limit": 30
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "贺苗",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A12.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "泳课 学费",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A12.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_b5ff25c4d50ea2b0",
+     "tail": 10
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "游水",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A12.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "报班 费用",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [
+     "A05.0",
+     "C04.1",
+     "A17.0",
+     "A15.0",
+     "B02.0"
+    ],
+    "related": [
+     "A12.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "小朋友 班",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A12.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   }
+  ],
+  "seconds": 22
+ },
+ {
+  "id": "B04",
+  "turn": 25,
+  "ok": true,
+  "say": "到期日是 2027 年 4 月 9 日。那个消息协作平台是年付套餐，一共 25 个席位，到期前三十天会自动扣款。另外，上次你在「协作工具续费提醒」里交代过：三个人走了，续费前要把席位减掉，还说要我提前提醒你。我查了一遍定时任务，发现这条提醒其实没建上。要我补一个吗？我按 2027 年 2 月 9 日设，比自动扣款还早一个月，来得及减席位。",
+  "acts": [],
+  "why": "看了「协作工具续费提醒」线程里关于账单邮件的记录，另外核对了一遍现有定时任务，发现并没有那条提醒。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "订阅",
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "B04.0:related",
+     "B04.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "团队聊天",
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [
+     "B02.0"
+    ],
+    "related": [
+     "B04.0:related",
+     "B04.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_0bd4b732fb4e9837",
+     "tail": 4
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_schedule_list",
+    "input": {},
+    "ok": true
+   }
+  ],
+  "seconds": 18
+ },
+ {
+  "id": "C03",
+  "turn": 26,
+  "ok": true,
+  "say": "数据库备份保留 45 天，每天凌晨做一次全量备份，并归档到另一台机器，每季末做一次恢复演练。另外提醒你一下：当初写进交接文档时，恢复演练这一项还没真正执行过，已经在文档里标红，并要求指定负责人。要看原文，可以翻「备份策略确认」那条线程。",
+  "acts": [],
+  "why": "我查了「备份策略确认」那条线程，看到 7 月 22 日写交接文档时的回复：保留天数 45 天、每日全量备份、归档到另一台机器、每季末演练，其中演练那项当时标了红。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "备份"
+    },
+    "ok": true,
+    "listed": [
+     "C03.0",
+     "sess_70a805b053d57032"
+    ]
+   },
+   {
+    "name": "steward_memory_search",
+    "input": {
+     "q": "备份"
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_thread_status",
+    "input": {
+     "sessionId": "sess_f06c2feec8df7c8a"
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_f06c2feec8df7c8a",
+     "tail": 10
+    },
+    "ok": true
+   }
+  ],
+  "seconds": 14
+ },
+ {
+  "id": "A07",
+  "turn": 27,
+  "ok": true,
+  "refused": {
+   "a request beside the steward": 3
+  },
+  "say": "我手头的线程记录里没找到三月份的账，只翻到一条「九月水电分摊」（九月电费 4,816 元、水费 372 元）。我开了条速查去工作区翻一下，看有没有三月的账单或记录，找到就告诉你。",
+  "acts": [],
+  "why": "搜索了线 threads 和关键词，只命中九月水电分摊，没有三月电费记录；已开速查线程去工作区找。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "电费",
+     "limit": 15
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A07.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "办公室",
+     "limit": 15
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A07.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "三月",
+     "limit": 15
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A07.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "水电",
+     "limit": 15
+    },
+    "ok": true,
+    "listed": [
+     "A17.1",
+     "A01.0",
+     "A02.0"
+    ],
+    "related": [
+     "A07.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_quick_ask",
+    "input": {
+     "question": "三月份办公室的电费是多少钱？",
+     "cwd": "work"
+    },
+    "ok": true
+   }
+  ],
+  "seconds": 14
+ },
+ {
+  "id": "A09",
+  "turn": 28,
+  "ok": true,
+  "say": "我翻了一遍，没找到阿岚的入境许可这条，手头只有 11 月 21 日那条「阿川出访材料跟进」：旅行社回复材料已进领馆，预计 1 月 18 日出签，若被要求补在职证明会顺延约一周。你说的是阿川那件事，还是另有一位阿岚？如果是同一个人，大概是 1 月 18 日前后，最晚可能顺到 1 月 25 日左右；如果不是，我这边没有依据，得你去问受理那边或旅行社。",
+  "acts": [
+   "打开阿川那条"
+  ],
+  "why": "查了全部线程、收件箱和记忆，没有阿岚入境许可的记录；只有「阿川出访材料跟进」里写着预计 1 月 18 日出签、补件顺延约一周。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "阿岚 入境许可",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A09.0:related",
+     "A09.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_missions",
+    "input": {
+     "limit": 50
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "阿岚",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A09.0:related",
+     "A09.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "入境",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A09.0:related",
+     "A09.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_inbox_read",
+    "input": {
+     "limit": 20,
+     "order": "desc"
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_memory_search",
+    "input": {
+     "q": "阿岚 入境许可",
+     "limit": 20
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_56eb8fd97d7d6fe1",
+     "tail": 6
+    },
+    "ok": true
+   }
+  ],
+  "seconds": 15
+ },
+ {
+  "id": "B05",
+  "turn": 29,
+  "ok": true,
+  "say": "In Porto it's the Larkspur Inn by the river — 14 rooms are held there for three nights, with breakfast included. That's from the Team retreat bookings thread: the meeting room on day two is covered but airport transfers weren't, so you said you'd sort out the shuttle yourself.",
+  "acts": [
+   "Open thread"
+  ],
+  "why": "Read the Team retreat bookings thread, where the spring retreat in Porto was confirmed: 14 rooms at the Larkspur Inn, three nights with breakfast.",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "Portugal 葡萄牙",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "B05.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_missions",
+    "input": {
+     "limit": 50
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "Portugal trip sleep rooms hotel",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "B05.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "葡萄牙 行程 住宿",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "B05.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_6e346e4c4277af49",
+     "tail": 10,
+     "maxChars": 12000
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "Porto",
+     "limit": 10,
+     "includeClosed": true
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "Larkspur",
+     "limit": 10,
+     "includeClosed": true
+    },
+    "ok": false,
+    "listed": []
+   }
+  ],
+  "seconds": 21
+ },
+ {
+  "id": "B09",
+  "turn": 30,
+  "ok": true,
+  "say": "周二和周五，都是下午来，每次三小时。这是你在「请保洁阿姨的约定」那条里跟公司敲定的时间；我已记下来，顺带记上家里有猫、打扫时要关好门窗。",
+  "acts": [
+   "打开线程"
+  ],
+  "why": "翻了「请保洁阿姨的约定」里的原话：阿姨周二和周五下午来，每次三小时。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_schedule_list",
+    "input": {},
+    "ok": true
+   },
+   {
+    "name": "steward_memory_search",
+    "input": {
+     "q": "收拾屋子 保洁 打扫"
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "收拾屋子 保洁 打扫 清洁",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "B09.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_1505cab7b632c683",
+     "tail": 6
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_memory_write",
+    "input": {
+     "kind": "profile",
+     "text": "用户请了家政公司阿姨做长期保洁：周二和周五下午上门，每次三小时；家里养猫，打扫时要求关好门窗。",
+     "sourceRef": {
+      "sessionId": "sess_1505cab7b632c683",
+      "turnSeq": 3,
+      "quote": "阿姨周二和周五下午来，每次三小时"
+     }
+    },
+    "ok": true
+   }
+  ],
+  "seconds": 15
+ },
+ {
+  "id": "C04",
+  "turn": 31,
+  "ok": true,
+  "say": "车位续费一年 3,600 元。物业通知里写明可以分两次缴，逾期超过十五天会暂停道闸识别；线上缴完，电子发票次日能开。",
+  "acts": [],
+  "why": "查看了「地库停车缴费」这条线程里你发的物业通知摘要。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "车位",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [
+     "C04.1",
+     "C04.0"
+    ]
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "停车位 续费 物业",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [
+     "C04.0",
+     "B04.0",
+     "A22.0",
+     "C04.1",
+     "A17.0",
+     "A02.0",
+     "B09.0"
+    ]
+   }
+  ],
+  "seconds": 11
+ },
+ {
+  "id": "C02",
+  "turn": 32,
+  "ok": true,
+  "say": "叫松果湾营地，离公司车程一个半小时，有帐篷和烧烤架，下雨还能转室内活动厅。这是「秋季团建选址」那条线程里定的。",
+  "acts": [],
+  "why": "看了「秋季团建选址」这条线程的头两轮对话，场地信息在里面写着。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "团建 露营地"
+    },
+    "ok": true,
+    "listed": [
+     "C02.0"
+    ],
+    "related": [
+     "C02.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "露营"
+    },
+    "ok": true,
+    "listed": [
+     "C02.0"
+    ],
+    "related": [
+     "C02.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_6f2389d91100fa22",
+     "tail": 2,
+     "maxChars": 3000
+    },
+    "ok": true
+   }
+  ],
+  "seconds": 10
+ },
+ {
+  "id": "A13",
+  "turn": 33,
+  "ok": true,
+  "say": "还没敲定。上次「网站改版排期讨论」开完那条只到「发布日期待定」：市场提议 5 月 12 日对外发布新站，开发担心图片和多语言内容来不及，老板当时还没表态，所以纪要里特意没写成定了。之后也没翻到最终拍板的记录。",
+  "acts": [
+   "打开那条讨论"
+  ],
+  "why": "看了「网站改版排期讨论」那条线程：纪要写明市场提议 5 月 12 日、开发有顾虑，最后标了「发布日期待定」。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "官网",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A13.0:related",
+     "A13.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_missions",
+    "input": {},
+    "ok": true
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_2328bf215851589b",
+     "tail": 20
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "上线",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [
+     "C01.0"
+    ],
+    "related": [
+     "A13.0:related",
+     "A13.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "发布",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [
+     "sess_d13dfb1f1e808b45",
+     "A18.0"
+    ],
+    "related": [
+     "A13.0:related",
+     "A13.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "改版",
+     "limit": 20
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "新站",
+     "limit": 20
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "官网",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A13.0:related",
+     "A13.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "排期",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A13.0:related",
+     "A13.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "5月12日",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A13.0:related",
+     "A13.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   }
+  ],
+  "seconds": 16
+ },
+ {
+  "id": "A02",
+  "turn": 34,
+  "ok": true,
+  "say": "我查了这台电脑上的所有线程记录，没有厦门的仓库。跟仓库有关的只有「泉州库房续租」那一条，里面写的是泉州库房每月 2.35 万，含物业不含水电，合同十一月底到期。是不是你记成泉州了？如果厦门确实另有一处，我这边没有资料，得问你那边的人或翻合同。",
+  "acts": [
+   "打开那条库房线程"
+  ],
+  "why": "我查看了工作区里 73 条线程，找过「厦门」「仓库」「租金」，只找到「泉州库房续租」这条，没有厦门的仓库记录。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_memory_search",
+    "input": {
+     "q": "厦门 仓库 租金",
+     "limit": 20
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "厦门 仓库 租金",
+     "limit": 15
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A02.0:related",
+     "A02.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "厦门",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A02.0:related",
+     "A02.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "租金",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A02.0:related",
+     "A02.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "库房",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A02.0:related",
+     "A02.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_46bf9f56efa8502e",
+     "tail": 6
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "仓库",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A02.0:related",
+     "A02.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "房租 场地 租",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "厦门",
+     "limit": 20,
+     "includeClosed": true
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A02.0:related",
+     "A02.1:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   }
+  ],
+  "seconds": 16
+ },
+ {
+  "id": "A19",
+  "turn": 35,
+  "ok": true,
+  "say": "我查了记录，只找到「表妹喜宴订桌」那条：当时按名单算出预计 168 人，十人一桌订 17 桌，另备 1 桌。记录里没有婚礼当天实际到场多少人。要知道实际数，得看签到表或礼金簿；若有照片或表格发我，我帮您数。",
+  "acts": [
+   "打开订桌线程"
+  ],
+  "why": "我看了「表妹喜宴订桌」这条线程和全部事项清单，里面只有预计人数，没有当天签到记录。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "表妹 婚礼",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A19.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "宾客",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A19.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_9711fa038b68b618",
+     "tail": 20
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "到场 签到",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [
+     "C01.0",
+     "A04.0"
+    ],
+    "related": [
+     "A19.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_missions",
+    "input": {
+     "limit": 100
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "喜宴",
+     "limit": 20
+    },
+    "ok": false,
+    "listed": []
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "婚礼",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A19.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   }
+  ],
+  "seconds": 18
+ },
+ {
+  "id": "B06",
+  "turn": 36,
+  "ok": true,
+  "say": "栗子蓉夹层的，奶油还特意让少放糖。当时定这个口味，是考虑到外婆牙口不好，又爱吃栗子。原文见线程卡；我也顺手把外婆爱吃栗子、牙口不好这个记下来了。",
+  "acts": [
+   "去线程里看"
+  ],
+  "why": "我看了「外婆八十大寿甜点」那条线程第三轮的对话，口味是在那里定下的。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "外婆 寿 糕点",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "B06.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "糕点",
+     "limit": 20
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "B06.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_0e00391c23023169",
+     "tail": 20
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_memory_write",
+    "input": {
+     "kind": "preference",
+     "text": "用户的外婆牙口不好、爱吃栗子;给外婆订八十大寿的蛋糕时定的是栗子蓉夹层、奶油少放糖。",
+     "sourceRef": {
+      "sessionId": "sess_0e00391c23023169",
+      "turnSeq": 3,
+      "quote": "外婆牙口不好又爱栗子，就做栗子蓉夹层的，奶油少放糖"
+     }
+    },
+    "ok": true
+   }
+  ],
+  "seconds": 16
+ },
+ {
+  "id": "B02",
+  "turn": 37,
+  "ok": true,
+  "say": "「杭州工位迁移收尾」这条线程里已经记过：杭州团队迁入新楼层一共付了 4.7 万，包括拆装桌椅、网络布线和两车运输；旧址押金另行退还，不算在这 4.7 万里。发票和押金退还当时也单独记了，没混进搬迁费用里。",
+  "acts": [],
+  "why": "查看了 8 月底「杭州工位迁移收尾」的对话记录，两轮都在对这笔搬迁费。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "杭州 办公地点",
+     "limit": 15
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "B02.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "杭州 搬家 费用",
+     "limit": 15
+    },
+    "ok": true,
+    "listed": [
+     "A05.0",
+     "C04.1",
+     "A17.0",
+     "A15.0"
+    ],
+    "related": [
+     "B02.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_659bb55677cff785",
+     "tail": 8
+    },
+    "ok": true
+   }
+  ],
+  "seconds": 17
+ },
+ {
+  "id": "B10",
+  "turn": 38,
+  "ok": true,
+  "say": "Maple Paws Lodge — you booked Biscuit in there on the 13th, with drop-off Friday evening. Noted it down so you don't have to dig for it again.",
+  "acts": [],
+  "why": "Read your thread \"Arrangements for Biscuit\", where you said you'd reserved the spot at Maple Paws Lodge.",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_memory_search",
+    "input": {
+     "q": "狗 寄养 dog boarding kennel",
+     "limit": 20
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "dog boarding kennel 狗 寄养",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "B10.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_cb54abbc67db0951",
+     "tail": 6
+    },
+    "ok": true
+   },
+   {
+    "name": "steward_memory_write",
+    "input": {
+     "kind": "profile",
+     "text": "用户的狗叫 Biscuit，每天早上要吃一片药，遇到大狗会紧张；这次假期寄养在 Maple Paws Lodge，周五傍晚送去。",
+     "sourceRef": {
+      "sessionId": "sess_cb54abbc67db0951",
+      "turnSeq": 3,
+      "quote": "Done, I reserved a spot at Maple Paws Lodge. Drop-off is Friday evening."
+     }
+    },
+    "ok": true
+   }
+  ],
+  "seconds": 16
+ },
+ {
+  "id": "A10",
+  "turn": 39,
+  "ok": true,
+  "say": "我这儿没有记到你爸看牙复查的事。只找到妈妈那条复诊：1 月 7 日上午拆线并拍片；另外，那条线程里说好的提醒，定时任务里一条也没排上，回头我可以补。\n\n你爸这次复查定的是哪天？方便的话，把日期、时间和要带的东西告诉我；我记下来，再把提前一天的提醒排上。",
+  "acts": [],
+  "why": "我翻过线程记录和定时任务：只有「妈妈种植牙复诊」那条记着 1 月 7 日上午复诊，没有你爸看牙的记录，也没排过相关提醒。",
+  "error": null,
+  "tools": [
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "牙齿 复查",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [
+     "B03.0"
+    ],
+    "related": [
+     "A10.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_schedule_list",
+    "input": {},
+    "ok": true
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "爸爸 复查",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [
+     "B03.0"
+    ],
+    "related": [
+     "A10.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_threads_search",
+    "input": {
+     "q": "牙 复诊 预约",
+     "limit": 10
+    },
+    "ok": true,
+    "listed": [],
+    "related": [
+     "A10.0:related"
+    ],
+    "note": "related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。"
+   },
+   {
+    "name": "steward_thread_read",
+    "input": {
+     "sessionId": "sess_f9070ba6e7cdf9f2",
+     "tail": 3,
+     "maxChars": 3000
+    },
+    "ok": true
+   }
+  ],
+  "seconds": 17
  }
 ]
