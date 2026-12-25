@@ -73,11 +73,16 @@ require('readline').createInterface({ input: process.stdin }).on('line', async l
       await mode(id)('bypass');
       const wide = await ask(id, 'Write', file); ok(wide.behavior === 'allow' && !wide.asked, 'C5b 改宽了:它再来问,当场放行 ' + JSON.stringify(wide));
       await mode(id)('default'); ok((await ask(id, 'Write', file)).asked === 1, 'C5c 改回来又问');
-      await mode(id)('acceptEdits'); const inside = await ask(id, 'Write', file), beyond = await ask(id, 'Write', { ...file, file_path: path.join(engines.root, 'elsewhere', 'x.txt') });
-      ok(inside.behavior === 'allow' && !inside.asked && beyond.behavior === 'deny' && beyond.asked === 1, 'C5e 改成「改文件不问」:工作文件夹里的当场放行,写到外面仍由人来答 ' + JSON.stringify([inside.asked, beyond.asked]));
+      const far = { file_path: path.join(engines.root, 'elsewhere', 'x.txt'), content: 'x' };
+      await mode(id)('acceptEdits'); const inside = await ask(id, 'Write', file), beyond = await ask(id, 'Write', far), look = await ask(id, 'Read', { file_path: far.file_path });
+      ok(inside.behavior === 'allow' && !inside.asked && beyond.behavior === 'deny' && beyond.asked === 1 && look.asked === 1, 'C5e 改成「改文件不问」:工作文件夹里的当场放行,写到外面、读到外面仍由人来答 ' + JSON.stringify([inside.asked, beyond.asked, look.asked]));
+      await mode(id)('bypass'); const all = [await ask(id, 'Write', far), await ask(id, 'Read', { file_path: far.file_path })]; ok(all.every(x => x.behavior === 'allow' && !x.asked), 'C5f 改成全部放行:外面的也不问 ' + JSON.stringify(all.map(x => x.asked)));
       await mode(id)('default');
       await settings({ allowCommandTools: false });
       const off = await ask(id, 'Bash', { command: 'dir' }, 'allow'); ok(off.behavior === 'deny' && !off.asked, 'C5d 关掉命令之后它来问:拒,不拿去问人 ' + JSON.stringify(off));
+    } });
+    await engines.run('claude', { session: await thread('claude', 'plan'), script: { file: false }, atGate: async id => {
+      await mode(id)('default'); ok((await ask(id, 'Read', { file_path: path.join(engines.root, 'elsewhere', 'x.txt') })).asked === 1, 'C5g 从只看不动改成每步都问:它来问的读取照样问人');
     } });
     // ── C8 ──
     const outside = { file_path: path.join(engines.root, 'sister', 'x.txt'), content: 'x' }; fs.mkdirSync(path.dirname(outside.file_path), { recursive: true });
