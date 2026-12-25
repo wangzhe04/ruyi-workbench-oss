@@ -45,7 +45,7 @@ async function startTwoViews({ ok, prefix, config = {}, beforeServe = () => {}, 
   const ev = expr => fx.evaluate(expr), until = (expr, n = 250) => fx.waitForEval(expr, n);
   const eventually = async (look, n = 200) => { for (let i = 0; i < n; i++) { const value = await look(); if (value) return value; await sleep(50); } return null; };
   // 没读到(5xx、一时读不了)不是「空着」:再读,并留一行。
-  const read = id => eventually(async () => { const r = await fx.request('GET', `/api/sessions/${id}?view=transcript`); if (r.json?.session) return r.json; console.log(`INFO 读线程没读到:${r.status} ${q(r.json || '').slice(0, 200)}`); return null; });
+  const read = id => eventually(async () => { const r = await fx.request('GET', `/api/sessions/${id}?view=transcript`); if (r?.json?.session) return r.json; console.log(`INFO 读线程没读到:${r?.status} ${q(r?.json || '').slice(0, 200)}`); return null; });
   const row = thread => `document.querySelector('#railList [data-session-id="${thread.id}"] .steward-board-thread-title')`;
   const p = { fx, a, b, held, at: AT, ev, until, eventually, read, sleep,
     // 线程此刻的通道(turn = 空着,回合也收完了尾)

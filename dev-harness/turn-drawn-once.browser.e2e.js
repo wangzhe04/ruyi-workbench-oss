@@ -74,11 +74,11 @@ const HOLDS = `(() => {
     await fx.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: HOLDS }); await p.reload();
     const zh = await ev(`fetch('/locales/zh-CN.json').then(r => r.json())`);
     const hold = name => ev(`window.__hold(${q(name)})`), go = name => ev(`window.__go(${q(name)})`), held = name => until(`window.__waiting(${q(name)}) || null`, 1500);   // 机器忙时推送会晚到好几秒
-    const mode = (thread, permissionMode) => fx.request('PATCH', '/api/sessions/' + thread.id, { permissionMode, confirm: true });
+    const mode = (thread, permissionMode) => eventually(async () => (await fx.request('PATCH', '/api/sessions/' + thread.id, { permissionMode, confirm: true }))?.json?.ok);   // 机器忙时偶尔有一发没有回音:这几样都可以再来一遍
     const says = async (words, seen) => { await type(at.bench, words); await send(at.bench); return until(`document.querySelector('#messages .message:last-child')?.textContent.includes(${q(seen)}) ? 1 : null`); };
     const repaint = async () => { await ev(`(window.dispatchEvent(new CustomEvent('i18n:change', { detail: { changed: true } })), true)`); await sleep(200); };   // 整份重画:换语言、改名都走到这里
-    const asks = thread => eventually(async () => ((await fx.request('GET', '/api/interventions?sessionId=' + thread.id)).json?.pending || []).length);
-    const stopElsewhere = async thread => { const { execution } = await read(thread.id); return fx.request('POST', '/api/stop', { sessionId: thread.id, expectedExecution: execution }); };
+    const asks = thread => eventually(async () => ((await fx.request('GET', '/api/interventions?sessionId=' + thread.id))?.json?.pending || []).length);
+    const stopElsewhere = thread => eventually(async () => { const { execution } = await read(thread.id); return (await fx.request('POST', '/api/stop', { sessionId: thread.id, expectedExecution: execution }))?.json?.ok; });
     const idle = () => until(`window.state.streaming ? null : 1`);
     // 最后一句用户的话下面画了什么。cards:计划卡 / 提问卡 / 权限卡;answers:回答的份数;stored:画的是存下来的那份。
     const shown = () => ev(`(() => {
