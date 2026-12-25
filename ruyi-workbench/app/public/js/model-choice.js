@@ -16,11 +16,17 @@ const routeOf = raw => {
   if (raw.engine === 'openai') return String(raw.providerId || '').trim() ? { engine: 'openai', providerId: String(raw.providerId).trim() } : null;
   return ['agent', 'claude'].includes(raw.engine) ? { engine: 'agent', agentCliType: normalizeAgentCliType(raw.agentCliType) } : null;
 };
+// An answer that names nobody says nothing about who answered; a program may be named by the source only (02e inferSessionEngineRoute).
+export function answererOf(message) {
+  const program = /^kimi-(cli|acp)$/.test(message.source) ? 'kimi' : message.source === 'claude-cli' ? 'claude' : '';
+  if (message.engine === 'openai' || message.providerId) return { engine: 'openai', providerId: message.providerId, model: message.model };
+  return message.engine || message.agentCliType || program ? { engine: 'agent', agentCliType: message.agentCliType || program, model: message.model } : null;
+}
 export function threadRouteOf(session) {
   const own = routeOf(session?.engineRoute); if (own) return own;
   const said = Array.isArray(session?.messages) ? session.messages.filter(message => message?.role === 'assistant') : [];
   for (const message of said.reverse()) {
-    const route = routeOf(message.engine === 'openai' || message.providerId ? { engine: 'openai', providerId: message.providerId } : { engine: 'agent', agentCliType: message.agentCliType });
+    const route = routeOf(answererOf(message));
     if (route) return route;
   }
   return null;
@@ -30,8 +36,8 @@ const settingsChoose = config => { const id = String(config?.activeProvider || '
 export function unroutedRoute(config) {
   const last = config?.newThreadEngine === 'last' ? routeOf(config.lastUsedEngineRoute) : null;
   if (last && agentCliRetired(last.agentCliType)) return null;
-  if (settingsChoose(config)) return undefined;
-  return last && (last.engine !== 'openai' || (config?.providers || []).some(item => item?.id === last.providerId)) ? { ...last, model: String(config.lastUsedEngineRoute.model || '') } : null;
+  if (last && (last.engine !== 'openai' || (config?.providers || []).some(item => item?.id === last.providerId))) return { ...last, model: String(config.lastUsedEngineRoute.model || '') };
+  return settingsChoose(config) ? undefined : null;
 }
 export function modelStateOf(session, config) {
   const route = threadRouteOf(session);
@@ -61,12 +67,15 @@ export function createModelLine({ host, t, session, config, choose, connect, has
     if (id !== seen.id) told = '';
     else if (seen.state === 'retired' && state === 'ready') told = id;
     seen = { id, state };
-    const say = state !== 'ready' ? state : told ? 'chosen' : '', key = say && JSON.stringify([say, id, t('modelChoice.choose'), hasModels()]);
+    const say = state !== 'ready' ? state : told ? 'chosen' : '';
+    // A command line program gets the latest part of a conversation only (04 buildClaudeRecoveryHistory).
+    const chosen = say !== 'chosen' ? '' : threadRouteOf(thread)?.engine === 'agent' ? 'modelChoice.chosenProgram' : 'modelChoice.chosen';
+    const key = say && JSON.stringify([say, id, t('modelChoice.choose'), hasModels(), chosen]);
     line.classList.toggle('hidden', !say); line.hidden = !say;
     if (line.dataset.says === key) return say;
     line.dataset.says = key; line.dataset.state = say;
     if (!say) { line.replaceChildren(); return ''; }
-    if (say === 'chosen') { line.replaceChildren(el('span', 'resume-banner-text', t('modelChoice.chosen')), button('common.gotIt', () => { told = ''; paint(); })); return say; }
+    if (say === 'chosen') { line.replaceChildren(el('span', 'resume-banner-text', t(chosen)), button('common.gotIt', () => { told = ''; paint(); })); return say; }
     const connecting = button('modelChoice.connect', connect, !hasModels()), choosing = button('modelChoice.choose', choose, hasModels());
     line.replaceChildren(el('span', 'resume-banner-text', t(say === 'retired' ? 'modelChoice.retired' : 'modelChoice.none', { engine: retiredNameOf(thread) })), ...(hasModels() ? [choosing] : [connecting, choosing]));
     return say;

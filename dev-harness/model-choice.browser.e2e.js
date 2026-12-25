@@ -11,6 +11,8 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   M4 the thread that had none follows the first choice
 //   M5 a schedule that wanted to go on in such a thread is paused and leaves a card in the list of what waits; the card leads to the thread
 //   M6 the column of the steward: the same line, its menu, the same refusal
+//   M7 after a choice in the settings the entry "no model chosen" is gone
+//   M8 untouched settings (they give Claude Code), Kimi Code picked in threads only: a thread made then goes to the service chosen later, also for a schedule
 // What the server does: unit/model-choice.test.js. 判定行:`MODEL CHOICE BROWSER E2E: ALL PASS`。MODEL_CHOICE_OUT=<folder> keeps a picture of every step.
 const fs = require('fs'), path = require('path');
 const { createRunner } = require('./lib/harness'), { startBrowserFixture, sleep } = require('./lib/browser-fixture');
@@ -102,7 +104,44 @@ const runner = createRunner('MODEL CHOICE BROWSER'), { ok } = runner, q = JSON.s
     await press('右栏的选模型', button('#stewardDrawerModelLine', '选模型')); await until(`${model('#stewardDrawer')} ? 1 : null`); await shot('column-menu'); await press('右栏里的服务模型', model('#stewardDrawer'));
     ok(Boolean(await line('stewardDrawerModelLine', '新模型不知道，需要时会再看一遍')) && (await route('Kimi 丙'))?.engine === 'openai', 'M6.4 选好：同样说一次'); await shot('column-chosen');
     ok(fx.exceptions.length === 0, `M6.5 页面没有未捕获的异常（${fx.exceptions.join(' | ')}）`);
+
+    /* ── M7：设置里选过一次以后，「还没选模型」那一项就没有了 ── */
+    await fx.setLens('classic'); await ev(`(document.getElementById('openSettingsBtn').click(), true)`); await until(`document.querySelector('#settingsModal:not(.hidden)') ? 1 : null`); await ev(`(document.querySelector('#settingsTabs button[data-stab="models"]').click(), true)`);
+    const options = () => ev(`[...document.getElementById('cfgMainProvider').options].map(o => [o.value, o.textContent])`);
+    await until(`(s => s.checkVisibility() && s.options.length ? 1 : null)(document.getElementById('cfgMainProvider'))`);
+    ok((await options()).some(o => o[0] === ''), 'M7.1 设置的默认还是「还没选模型」');
+    await ev(`(() => { const s = document.getElementById('cfgMainProvider'); s.value = 'fake'; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    const stored = async () => (await fx.request('GET', '/api/status')).json?.config;
+    for (let n = 0; n < 100 && (await stored())?.activeProvider !== 'fake'; n++) await sleep(100);
+    ok(Boolean(await until(`[...document.getElementById('cfgMainProvider').options].some(o => o.value === '') || document.getElementById('cfgMainModel').disabled ? null : 1`, 50)), `M7.2 存下以后列表重画：不再有「还没选模型」（${JSON.stringify(await options())}）`); await shot('settings-chosen');
   } catch (error) { ok(false, '未捕获异常：' + (error && error.stack || error)); }
   finally { if (fx) await fx.close(); }
+
+  /* ── M8：设置从没动过（给出的是 Claude Code），Kimi Code 只在线程里选过；那时建的线程，跟着后来选的走 ── */
+  let second = null; const capture = () => path.join(second.root, 'claude-was-started.json'), words = [], ids = {}; let env = {};
+  try {
+    second = await startBrowserFixture({
+      ok, prefix: 'ruyi-model-unrouted-',
+      config: { activeProvider: '', agentCliType: 'claude', model: '', newThreadEngine: 'last', lastUsedEngineRoute: { engine: 'agent', agentCliType: 'kimi', model: '' }, schedulerEnabledV1: true, semanticRetrievalV1: false },
+      provider: ({ messages, text }) => { words.push(q(messages)); text('服务答的。'); },
+      serverEnv: env, async beforeServe(f) { env.WCW_FAKE_CLAUDE = path.join(__dirname, '..', 'ruyi-workbench', 'tools', 'fake-claude.js'); env.WCW_FAKE_ARGV_CAPTURE = path.join(f.root, 'claude-was-started.json'); },
+    });
+    const fx2 = second, post = (url, body) => fx2.request('POST', url, body);
+    const created = async body => (await post('/api/sessions', { cwd: fx2.work, ...body })).json?.session;
+    ids.u = (await created({ title: 'U', engineRoute: { engine: 'agent', agentCliType: 'kimi', model: '' }, messages: [{ role: 'assistant', content: '以前的回答', engine: 'claude', agentCliType: 'kimi' }] }))?.id;
+    const t = await created({ title: 'T' }); ids.t = t?.id;
+    ok(Boolean(ids.u && ids.t && !t.engineRoute), 'M8.1 没选模型时建的线程没有路由');
+    const task = (await post('/api/scheduler/tasks', { title: '每天整理', schedule: { kind: 'daily', at: '09:00' }, payload: { kind: 'prompt', text: '定时递的话' }, target: { mode: 'existing-session', sessionId: ids.t } })).json?.task;
+    await fx2.request('PATCH', '/api/sessions/' + ids.u, { engineRoute: { engine: 'openai', providerId: 'fake', model: 'fake-model' }, engineRouteScope: 'thread' });
+    const chosen = async () => (await fx2.request('GET', '/api/status')).json?.config?.lastUsedEngineRoute?.providerId;   // noted beside the request, not inside it
+    for (let n = 0; n < 100 && (await chosen()) !== 'fake'; n++) await sleep(100);
+    const n = await created({ title: 'N' });
+    ok(n?.engineRoute?.providerId === 'fake', `M8.2 别的线程里选了服务：新线程跟着用（${q(n?.engineRoute)}）`);
+    await post(`/api/scheduler/tasks/${task.id}/run-now`, {});
+    const last = async () => (await fx2.request('GET', '/api/scheduler/tasks')).json?.tasks?.find(item => item.id === task.id)?.state?.lastResult;
+    for (let n = 0; n < 200 && !(await last()); n++) await sleep(100);
+    ok(words.some(w => w.includes('定时递的话')) && !fs.existsSync(capture()), `M8.3 指着那条线程的定时任务：话交给服务，Claude Code 没有被启动（结果 ${await last()}）`);
+  } catch (error) { ok(false, '未捕获异常：' + (error && error.stack || error)); }
+  finally { if (second) await second.close(); }
   runner.done({ exit: true });
 })();

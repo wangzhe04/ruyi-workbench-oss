@@ -5,7 +5,7 @@ This is the English companion to [离线部署说明](OFFLINE_DEPLOYMENT_CN.md).
 ## Target-machine requirements
 
 - Windows 10, Windows 11, or Windows Server.
-- A usable model: a provider supporting Chat Completions, Responses API or Anthropic Messages (such as on-prem vLLM or local Ollama / LM Studio; select the protocol supported by the endpoint) or a Claude Code / Kimi Code CLI already installed on the machine (the CLI path can also be set later in Settings).
+- A usable model: a provider supporting Chat Completions, Responses API or Anthropic Messages (such as on-prem vLLM or local Ollama / LM Studio; select the protocol supported by the endpoint) or a Claude Code CLI already installed on the machine (the CLI path can also be set later in Settings).
 - No public internet access is required.
 - Release archives always include a bundled Node runtime; Ruyi.exe is an optional build artifact. Runtime npm
   installation is not required.

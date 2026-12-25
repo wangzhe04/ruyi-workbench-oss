@@ -1456,7 +1456,7 @@ function playbookReuseMessages(session) {
 // nobody answers any more sends its words to no one until a model is chosen for it (plan 167).
 function draftProviderOf(config, session) {
   if (sessionModelState(config, session) !== 'ready') return { provider: null, gone: { reason: 'thread_service_gone', error: '这条线程用的模型服务已经不在设置里。先给这条线程选一个模型,再起草' } };
-  const own = inferSessionEngineRoute(session)?.engine === 'openai';
+  const own = (inferSessionEngineRoute(session) || unroutedThreadRoute(config))?.engine === 'openai';
   const provider = activeOpenAiProvider(own ? configForSessionEngineRoute(config, session) : config);
   // reason: the page has these words in both languages (draft.threadServiceGone).
   return { provider, gone: provider || !own ? null : { reason: 'thread_service_gone', error: '这条线程用的模型服务已经不在设置里。先给这条线程选一个模型,再起草' } };

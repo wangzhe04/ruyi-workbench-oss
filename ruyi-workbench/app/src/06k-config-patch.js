@@ -32,6 +32,11 @@ function chosenModelIn(body, current) {
   if (changes('agentCliType') || byProgram && changes('activeProvider')) throw agentCliRetiredError(program);
   return {};
 }
+// Nobody has chosen an engine for new threads yet: nothing in the settings, and no thread so far.
+function firstProviderUntouched(current) {
+  return !current.activeProvider && current.lastUsedEngineRoute == null
+    && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key));
+}
 async function applyConfigPatch(rawBody, options = {}) {
   // 116-3 B1(会话/权限口径子审查):把全局默认权限切到「全自动」此前【没有服务端门】——
   // §8.6 那条二次确认只由界面出,任何别的调用方(脚本、117 壳、管家自己)一个 POST 就能把全局
@@ -138,18 +143,18 @@ async function applyConfigPatch(rawBody, options = {}) {
     // actual current state here, not the browser's potentially stale snapshot.
     if (options.selectFirstChatProvider === true && Array.isArray(body.providers)
       && !['activeProvider', 'agentCliType', 'model'].some(key => Object.hasOwn(body, key))
-      && (sessionModelState(current, null) === 'none' || !current.activeProvider && current.lastUsedEngineRoute == null
-        && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key)))) {
+      && (sessionModelState(current, null) === 'none' || firstProviderUntouched(current))) {
       const usableChatProviders = providers => (Array.isArray(providers) ? providers : []).map(sanitizeProvider).filter(provider => {
         if (!stewardChatCapableProvider(provider)) return false;
         try { const target = new URL(provider.baseUrl); return target.protocol === 'http:' || target.protocol === 'https:'; } catch { return false; }
       });
       const previous = usableChatProviders(current.providers), candidates = usableChatProviders(merged.providers);
       if (previous.length === 0 && candidates.length === 1) {
-        merged.activeProvider = candidates[0].id;
+        // A default that was chosen by name stays (the last thread may have been one of the retired program): then only the threads follow.
+        if (modelChoiceOf(current) === '' || firstProviderUntouched(current)) merged.activeProvider = candidates[0].id;
         // One committed selection: avoid an after-write history update racing
         // a later explicit choice. Existing thread routes remain untouched.
-        rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig({ ...merged, providers: candidates }));
+        rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig({ ...merged, activeProvider: candidates[0].id, providers: candidates }));
       }
     }
     // Remember an explicitly-chosen model so it persists in the list even if the proxy later drops it.

@@ -45,23 +45,27 @@ function inferSessionEngineRoute(session) {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
     if (!message || message.role !== 'assistant') continue;
+    // An answer that names nobody ('fallback', the summary of a team) says nothing: the one before it does.
+    const program = /^kimi-(cli|acp)$/.test(message.source) ? 'kimi' : message.source === 'claude-cli' ? 'claude' : '';
+    if (!message.engine && !message.providerId && !message.agentCliType && !program) continue;
     const inferred = message.engine === 'openai' || message.providerId
       ? normalizeSessionEngineRoute({ engine: 'openai', providerId: message.providerId, model: message.model })
-      : normalizeSessionEngineRoute({ engine: 'agent', agentCliType: message.agentCliType, model: message.model });
+      : normalizeSessionEngineRoute({ engine: 'agent', agentCliType: message.agentCliType || program, model: message.model });
     if (inferred) return inferred;
   }
   return null;
 }
 
 // What a thread without a route of its own goes by. Such a thread was made while no model was chosen, or is older than routes.
+// The order is that of new threads (02 newSessionEngineRoute): where they follow the last choice, so does this one.
+//   a route     the model that was chosen last in some thread
 //   undefined   the settings, as they are
 //   null        no model is chosen: new threads began with a retired program until now, and nobody has chosen another one since
-//   a route     the settings name none, but a model was chosen in some thread since: that one
 function unroutedThreadRoute(config) {
   const last = config && config.newThreadEngine === 'last' ? normalizeSessionEngineRoute(config.lastUsedEngineRoute) : null;
   if (last && agentCliRetired(last.agentCliType)) return null;
-  if (modelChoiceOf(config)) return undefined;
-  return last && (last.engine !== 'openai' || (config.providers || []).some(item => item && item.id === last.providerId)) ? last : null;
+  if (last && (last.engine !== 'openai' || (config.providers || []).some(item => item && item.id === last.providerId))) return last;
+  return modelChoiceOf(config) ? undefined : null;
 }
 
 // Can this thread be answered? 'ready', 'retired' (its program is not started any more) or 'none' (no model chosen).

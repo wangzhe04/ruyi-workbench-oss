@@ -181,7 +181,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const nobody = !ownerReg && !activeChildren.has(sessionId) && sessionModelRefusal(config, session);
     if (nobody) return apiFailure(nobody.code, nobody.apiParams || {}, nobody.message, nobody.statusCode);
     // 面板里启动的也跟着这条对话自己的服务商和模型走(回合里起的本来如此);修前用的是全局默认那家。
-    const ownRoute = inferSessionEngineRoute(session);
+    const ownRoute = inferSessionEngineRoute(session) || unroutedThreadRoute(config);
     if (ownRoute && ownRoute.engine === 'openai' && resolveProvider(config, ownRoute.providerId)) config = configForSessionEngineRoute(config, session);
     const reg = ownerReg || activeChildren.get(sessionId);
     const provider = findChatProvider(config, body.providerId).provider

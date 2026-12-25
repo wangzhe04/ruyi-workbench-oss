@@ -13882,23 +13882,27 @@ function inferSessionEngineRoute(session) {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
     if (!message || message.role !== 'assistant') continue;
+    // An answer that names nobody ('fallback', the summary of a team) says nothing: the one before it does.
+    const program = /^kimi-(cli|acp)$/.test(message.source) ? 'kimi' : message.source === 'claude-cli' ? 'claude' : '';
+    if (!message.engine && !message.providerId && !message.agentCliType && !program) continue;
     const inferred = message.engine === 'openai' || message.providerId
       ? normalizeSessionEngineRoute({ engine: 'openai', providerId: message.providerId, model: message.model })
-      : normalizeSessionEngineRoute({ engine: 'agent', agentCliType: message.agentCliType, model: message.model });
+      : normalizeSessionEngineRoute({ engine: 'agent', agentCliType: message.agentCliType || program, model: message.model });
     if (inferred) return inferred;
   }
   return null;
 }
 
 // What a thread without a route of its own goes by. Such a thread was made while no model was chosen, or is older than routes.
+// The order is that of new threads (02 newSessionEngineRoute): where they follow the last choice, so does this one.
+//   a route     the model that was chosen last in some thread
 //   undefined   the settings, as they are
 //   null        no model is chosen: new threads began with a retired program until now, and nobody has chosen another one since
-//   a route     the settings name none, but a model was chosen in some thread since: that one
 function unroutedThreadRoute(config) {
   const last = config && config.newThreadEngine === 'last' ? normalizeSessionEngineRoute(config.lastUsedEngineRoute) : null;
   if (last && agentCliRetired(last.agentCliType)) return null;
-  if (modelChoiceOf(config)) return undefined;
-  return last && (last.engine !== 'openai' || (config.providers || []).some(item => item && item.id === last.providerId)) ? last : null;
+  if (last && (last.engine !== 'openai' || (config.providers || []).some(item => item && item.id === last.providerId))) return last;
+  return modelChoiceOf(config) ? undefined : null;
 }
 
 // Can this thread be answered? 'ready', 'retired' (its program is not started any more) or 'none' (no model chosen).
@@ -56211,7 +56215,7 @@ function playbookReuseMessages(session) {
 // nobody answers any more sends its words to no one until a model is chosen for it (plan 167).
 function draftProviderOf(config, session) {
   if (sessionModelState(config, session) !== 'ready') return { provider: null, gone: { reason: 'thread_service_gone', error: '这条线程用的模型服务已经不在设置里。先给这条线程选一个模型,再起草' } };
-  const own = inferSessionEngineRoute(session)?.engine === 'openai';
+  const own = (inferSessionEngineRoute(session) || unroutedThreadRoute(config))?.engine === 'openai';
   const provider = activeOpenAiProvider(own ? configForSessionEngineRoute(config, session) : config);
   // reason: the page has these words in both languages (draft.threadServiceGone).
   return { provider, gone: provider || !own ? null : { reason: 'thread_service_gone', error: '这条线程用的模型服务已经不在设置里。先给这条线程选一个模型,再起草' } };
@@ -70943,6 +70947,11 @@ function chosenModelIn(body, current) {
   if (changes('agentCliType') || byProgram && changes('activeProvider')) throw agentCliRetiredError(program);
   return {};
 }
+// Nobody has chosen an engine for new threads yet: nothing in the settings, and no thread so far.
+function firstProviderUntouched(current) {
+  return !current.activeProvider && current.lastUsedEngineRoute == null
+    && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key));
+}
 async function applyConfigPatch(rawBody, options = {}) {
   // 116-3 B1(会话/权限口径子审查):把全局默认权限切到「全自动」此前【没有服务端门】——
   // §8.6 那条二次确认只由界面出,任何别的调用方(脚本、117 壳、管家自己)一个 POST 就能把全局
@@ -71049,18 +71058,18 @@ async function applyConfigPatch(rawBody, options = {}) {
     // actual current state here, not the browser's potentially stale snapshot.
     if (options.selectFirstChatProvider === true && Array.isArray(body.providers)
       && !['activeProvider', 'agentCliType', 'model'].some(key => Object.hasOwn(body, key))
-      && (sessionModelState(current, null) === 'none' || !current.activeProvider && current.lastUsedEngineRoute == null
-        && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key)))) {
+      && (sessionModelState(current, null) === 'none' || firstProviderUntouched(current))) {
       const usableChatProviders = providers => (Array.isArray(providers) ? providers : []).map(sanitizeProvider).filter(provider => {
         if (!stewardChatCapableProvider(provider)) return false;
         try { const target = new URL(provider.baseUrl); return target.protocol === 'http:' || target.protocol === 'https:'; } catch { return false; }
       });
       const previous = usableChatProviders(current.providers), candidates = usableChatProviders(merged.providers);
       if (previous.length === 0 && candidates.length === 1) {
-        merged.activeProvider = candidates[0].id;
+        // A default that was chosen by name stays (the last thread may have been one of the retired program): then only the threads follow.
+        if (modelChoiceOf(current) === '' || firstProviderUntouched(current)) merged.activeProvider = candidates[0].id;
         // One committed selection: avoid an after-write history update racing
         // a later explicit choice. Existing thread routes remain untouched.
-        rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig({ ...merged, providers: candidates }));
+        rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig({ ...merged, activeProvider: candidates[0].id, providers: candidates }));
       }
     }
     // Remember an explicitly-chosen model so it persists in the list even if the proxy later drops it.
@@ -132988,7 +132997,7 @@ const SCHEDULER_NOTICE_TEXT = Object.freeze({
     ? `定时任务《${title}》已经执行了操作但没有正常收尾,操作可能已经生效;请先打开线程核对,再决定要不要重跑`
     : `定时任务《${title}》要你批准之后才跑得下去`,
   failed: title => `定时任务《${title}》这次未完成，请打开运行记录核对原因`,
-  no_model: title => `定时任务《${title}》已经暂停：它要用的那条对话没有模型能答。在那条对话里选一个模型，再把任务打开`,
+  no_model: title => `定时任务《${title}》已经暂停：它要用的那条对话没有模型能答。在那条对话里选一个模型，再把任务打开；只跑一次、时间已经过了的任务，要点「立即运行」或改一个新时间`,
   unknown: title => `定时任务《${title}》上一次的结果不明(如意当时被关掉了),先核对一下`,
 });
 async function schedulerOnSchedulerNotice(schedRow) {
@@ -135950,7 +135959,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const nobody = !ownerReg && !activeChildren.has(sessionId) && sessionModelRefusal(config, session);
     if (nobody) return apiFailure(nobody.code, nobody.apiParams || {}, nobody.message, nobody.statusCode);
     // 面板里启动的也跟着这条对话自己的服务商和模型走(回合里起的本来如此);修前用的是全局默认那家。
-    const ownRoute = inferSessionEngineRoute(session);
+    const ownRoute = inferSessionEngineRoute(session) || unroutedThreadRoute(config);
     if (ownRoute && ownRoute.engine === 'openai' && resolveProvider(config, ownRoute.providerId)) config = configForSessionEngineRoute(config, session);
     const reg = ownerReg || activeChildren.get(sessionId);
     const provider = findChatProvider(config, body.providerId).provider

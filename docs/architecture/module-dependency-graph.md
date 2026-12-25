@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 185 | 6006 | 5850 | 1261 | 74 | 0 | 1 |
+| 185 | 6007 | 5853 | 1261 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -103,7 +103,7 @@
 | 85 | `05b-kimi-bridge.js` | engine | 140 | 99 | 21 |
 | 86 | `05c-kimi-search-policy.js` | engine | 43 | 14 | 2 |
 | 87 | `05d-kimi-prompt-parts.js` | engine | 15 | 4 | 2 |
-| 88 | `06-provider-engine.js` | engine | 184 | 93 | 21 |
+| 88 | `06-provider-engine.js` | engine | 184 | 94 | 21 |
 | 89 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 90 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
 | 91 | `06da-memory-folders.js` | unclassified | 32 | 0 | 0 |
@@ -120,7 +120,7 @@
 | 102 | `06g-resource-leases.js` | engine | 64 | 15 | 5 |
 | 103 | `06ga-shared-resources.js` | unclassified | 0 | 16 | 3 |
 | 104 | `06j-scheduler-core.js` | engine | 51 | 0 | 0 |
-| 105 | `06k-config-patch.js` | engine | 2 | 32 | 9 |
+| 105 | `06k-config-patch.js` | engine | 3 | 33 | 9 |
 | 106 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
 | 107 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 108 | `06z-turn-notes.js` | engine | 15 | 0 | 0 |
@@ -178,7 +178,7 @@
 | 160 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
 | 161 | `13ab-privacy-api.js` | unclassified | 4 | 41 | 16 |
 | 162 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
-| 163 | `13ae-cli-business-services.js` | unclassified | 9 | 79 | 14 |
+| 163 | `13ae-cli-business-services.js` | unclassified | 9 | 80 | 14 |
 | 164 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
 | 165 | `13ag-work-data-maintenance.js` | unclassified | 22 | 92 | 26 |
 | 166 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
@@ -501,7 +501,7 @@
 | `06-provider-engine.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_DEFAULT_TYPE`, `isAgentCliType` |
 | `06-provider-engine.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `06-provider-engine.js` | `02-session-store.js` | backward | `SESSION_BRIEF_GIST_CHARS`, `SESSION_BRIEF_TITLE_CHARS`, `loadSession`, `readSessionHeadText`, `sealedFilesIn`, `sessionSaveIsTombstoned`, `sessionTextPrefix`, `sessionTitleOverrides`, `updateSessionMeta` |
-| `06-provider-engine.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute`, `inferSessionEngineRoute`, `sessionModelState` |
+| `06-provider-engine.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute`, `inferSessionEngineRoute`, `sessionModelState`, `unroutedThreadRoute` |
 | `06-provider-engine.js` | `03-bridge-guard.js` | backward | `_gitCliProbe`, `existsExecutableAsync`, `probeGitCliAsync` |
 | `06-provider-engine.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `06-provider-engine.js` | `03d-component-words.js` | backward | `ComponentWords` |
@@ -567,7 +567,7 @@
 | `06k-config-patch.js` | `01e-permission-modes.js` | backward | `PERMISSION_MODES_REQUIRING_CONFIRM` |
 | `06k-config-patch.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_DEFAULT_TYPE`, `agentCliRetired`, `agentCliRetiredError` |
 | `06k-config-patch.js` | `02-session-store.js` | backward | `rememberLastUsedEngineRouteInConfig` |
-| `06k-config-patch.js` | `02e-session-engine-route.js` | backward | `sessionEngineRouteFromConfig`, `sessionModelState` |
+| `06k-config-patch.js` | `02e-session-engine-route.js` | backward | `modelChoiceOf`, `sessionEngineRouteFromConfig`, `sessionModelState` |
 | `06k-config-patch.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `invalidateMcpRuntime`, `logEvent` |
 | `06k-config-patch.js` | `05-claude-engine.js` | backward | `maskedSecretConflictMessage`, `maskedSecretConflicts`, `providerConnectionRefusal`, `providersAsGiven`, `sanitizeProvider`, `unmaskSecrets` |
 | `06k-config-patch.js` | `06i-steward-core.js` | backward | `StewardHooks`, `stewardChatCapableProvider` |
@@ -904,7 +904,7 @@
 | `13ae-cli-business-services.js` | `01e-permission-modes.js` | backward | `PERMISSION_MODES`, `resolvePermissionMode` |
 | `13ae-cli-business-services.js` | `02-session-store.js` | backward | `MISSION_MAX_TEXT`, `applyMissionUpdate`, `bumpMissionChangeSeq`, `evaluateMissionCheck`, `loadSession`, `maybeFinalizeMission`, `missionControlCommand`, `mutateSession`, `normalizeMission`, `normalizeTodoItems`, `recordMissionCheckResult`, `registerIntervention`, `saveSession`, `settleIntervention` |
 | `13ae-cli-business-services.js` | `02d-session-overrides.js` | backward | `applySessionDesktopToolsOverride`, `helperLaunch`, `liveSessionPermissionMode`, `permissionModeStricter`, `sessionDesktopToolsOf`, `threadConsentMark`, `threadPermissionModeNow` |
-| `13ae-cli-business-services.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute`, `inferSessionEngineRoute`, `sessionModelRefusal` |
+| `13ae-cli-business-services.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute`, `inferSessionEngineRoute`, `sessionModelRefusal`, `unroutedThreadRoute` |
 | `13ae-cli-business-services.js` | `03-bridge-guard.js` | backward | `CLI_WRITE_TOOLS`, `bridgedReadPathGate`, `cliWriteTarget`, `existsExecutableAsync`, `normalizeCwd` |
 | `13ae-cli-business-services.js` | `04-permission-runtime.js` | backward | `activeChildren`, `driverAutoSessions`, `logEvent`, `pendingPermissions`, `permissionWaitMs`, `requestUserQuestion`, `runAutomaticInterventionDecision` |
 | `13ae-cli-business-services.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `resolveProvider` |

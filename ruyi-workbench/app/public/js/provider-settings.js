@@ -25,7 +25,7 @@ import { openSharedHelpDoc } from './help-viewer.js';
 import { providerKeyOptional, localEndpointDownKey, LOCAL_MODELS_ANCHOR_KEY, ONBOARDING_MANUAL_DOC_ID, validateBaseUrlShape } from './onboarding-wizard.js';
 // 每个 Agent CLI 的知识（品牌名、路径键、思考强度档位、头像字母……）只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { AGENT_CLI_DEFAULT_ID, OFFERED_AGENT_CLI_IDS, agentCliMeta, agentCliRetired, knownAgentCliMeta, normalizeAgentCliType, offeredAgentCli } from './agent-cli-registry.js';
-import { modelStateOf, unroutedRoute } from './model-choice.js';
+import { answererOf, modelStateOf, unroutedRoute } from './model-choice.js';
 import { createAgentCliFollow } from './boot-failure.js';
 // 服务商线协议(provider.apiStyle)只问这一张表(58 号方案批 1;键集合与服务端 04i PROVIDER_WIRE_PROTOCOLS 相同)。
 import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
@@ -351,9 +351,7 @@ function currentConversationRoute() {
   for (let i = messages.length - 1; i >= 0; i--) {
     const msg = messages[i];
     if (!msg || msg.role !== 'assistant') continue;
-    const inferred = normalizeConversationRoute(msg.engine === 'openai' || msg.providerId
-      ? { engine: 'openai', providerId: msg.providerId, model: msg.model }
-      : { engine: 'agent', agentCliType: msg.agentCliType, model: msg.model });
+    const inferred = normalizeConversationRoute(answererOf(msg));
     if (inferred) return inferred;
   }
   const providerId = String(state.config?.activeProvider || '').trim(), follow = unroutedRoute(state.config);
@@ -449,7 +447,7 @@ function parseMainEngineValue(value) {
     const type = raw.slice(CLI_ENGINE_PREFIX.length);
     return { cli: normalizeAgentCliType(type), providerId: '' };
   }
-  return raw ? { cli: '', providerId: raw } : { cli: settingsAgentCliType(), providerId: '' };
+  return { cli: '', providerId: raw };   // both empty: the entry "no model chosen"
 }
 function fillMainEngineSelects() {
   const provSel = $('cfgMainProvider'), modelSel = $('cfgMainModel'), hint = $('mainEngineHint');
@@ -470,7 +468,7 @@ function fillMainEngineSelects() {
     const sameCli = Boolean(pick.cli) && pick.cli === settingsAgentCliType();
     bindModelSelect(modelSel, {
       provider,
-      ...(pick.providerId ? {} : { models: () => agentModels(pick.cli, sameCli ? (state.status?.models || []) : []) }),
+      ...(pick.providerId ? {} : { models: () => (pick.cli ? agentModels(pick.cli, sameCli ? (state.status?.models || []) : []) : []) }),
       value: pick.providerId ? provider()?.model || '' : (sameCli ? state.config.model || '' : ''),
       emptyLabel: () => (pick.providerId ? t('settings.models.firstInList') : nobody ? t('modelChoice.noneShort') : t('settings.mainEngine.defaultModel', { name: agentCliMeta(pick.cli).label })),   // 服务商留空＝清单第一个；命令行引擎留空＝它自带的默认
     });
@@ -482,6 +480,7 @@ function fillMainEngineSelects() {
 }
 async function setGlobalEngineDefault(engineValue, modelId) {
   const pick = parseMainEngineValue(engineValue);
+  if (!pick.cli && !pick.providerId) return false;   // "no model chosen" is not something that can be saved
   const pid = pick.providerId, model = String(modelId || '');
   // 只送这一家的这一个字段：手里的整张清单可能是旧的（06k）
   const patch = pid ? { activeProvider: pid, providerChange: { id: pid, fields: { model } } } : { activeProvider: 'claude-cli', model, agentCliType: pick.cli };
@@ -499,6 +498,7 @@ async function setGlobalEngineDefault(engineValue, modelId) {
     if (followOpened) await followOpenedAgentRoute(pick.cli);
     void refreshModels();
   }
+  fillMainEngineSelects();   // after a first choice the entry "no model chosen" goes away
   updateEngineDependentUI();
   toast(t('settings.mainEngine.toast'), 'ok');
   return true;

@@ -9773,6 +9773,13 @@
           ]
         },
         {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "unroutedThreadRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "_gitCliProbe",
           "kinds": [
@@ -12121,7 +12128,8 @@
       "layer": "engine",
       "provides": [
         "applyConfigPatch",
-        "chosenModelIn"
+        "chosenModelIn",
+        "firstProviderUntouched"
       ],
       "requires": [
         {
@@ -12253,6 +12261,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "rememberLastUsedEngineRouteInConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "modelChoiceOf",
           "kinds": [
             "call"
           ]
@@ -41047,6 +41062,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "unroutedThreadRoute",
           "kinds": [
             "call"
           ]

@@ -8,7 +8,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-model-choice-')), home 
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data)); for (const dir of [home, data, work]) fs.mkdirSync(dir, { recursive: true });
 const s = require('../lib/server-internals').loadServerInternals(['sessionModelState', 'configForSessionEngineRoute', 'modelChoiceOf', 'sessionEngineRouteFromConfig', 'newSessionEngineRoute',
   'normalizeConfig', 'readConfig', 'writeConfig', 'applyConfigPatch', 'createSession', 'saveSession', 'loadSession', 'applySessionMetaPatch', 'runSessionTurn', 'SessionExecutionHooks', 'readInterventions', 'markInterruptedInterventions',
-  'decideIntervention', 'stewardImplConfigSet', 'stewardImplDecide', 'runAgentExternalCompact', 'activeChildren']);
+  'decideIntervention', 'inferSessionEngineRoute', 'draftProviderOf', 'SCHEDULER_NOTICE_TEXT', 'stewardImplConfigSet', 'stewardImplDecide', 'runAgentExternalCompact', 'activeChildren']);
 after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 
 const provider = { id: 'svc', label: 'Service', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'one', models: ['one', 'two'] };
@@ -37,6 +37,54 @@ test('the page and the server say the same about every thread and every setting'
     else assert.deepEqual([shown.engine, shown.agentCliType], ['agent', 'kimi'], 'it keeps the name of its program: ' + where);
   }
   assert.deepEqual([[...seen.retired].sort(), [...seen.none].sort()], [['kimi', 'older, of Kimi'], ['new', 'without a route']]);
+});
+
+test('a thread without a route goes where new threads go: the last choice before what the settings give by default', async () => {
+  const page = openPage(), { unroutedRoute } = await page.load('model-choice.js');
+  // Settings never touched (they give Claude Code), Kimi Code only picked in threads; a thread was made then. Later a service is chosen elsewhere.
+  const before = { activeProvider: '', agentCliType: 'claude', newThreadEngine: 'last', lastUsedEngineRoute: KIMI, model: '', providers: [provider] };
+  assert.equal(s.sessionModelState(before, said()), 'none');
+  for (const [last, engine, who] of [[SERVICE, 'openai', 'svc'], [CLAUDE, 'agent', 'claude']]) for (const activeProvider of ['', 'claude-cli', 'svc']) {
+    const now = { ...before, activeProvider, lastUsedEngineRoute: last }, where = `${activeProvider || 'empty'}, last ${who}`;
+    const given = s.sessionEngineRouteFromConfig(s.configForSessionEngineRoute(now, said()));
+    assert.deepEqual([given.engine, given.providerId || given.agentCliType], [engine, who], where);
+    assert.deepEqual([unroutedRoute(now).engine, unroutedRoute(now).providerId || unroutedRoute(now).agentCliType], [engine, who], where);
+  }
+  // What a draft of such a thread sends goes to the same service, not to the default.
+  const other = { ...provider, id: 'other' }, drafted = s.draftProviderOf({ ...before, activeProvider: 'other', providers: [provider, other], lastUsedEngineRoute: SERVICE }, said());
+  assert.equal(drafted.provider.id, 'svc');
+});
+
+test('an answer that names no engine says nothing about who answered: the one before it does', async () => {
+  const page = openPage(), { threadRouteOf } = await page.load('model-choice.js');
+  const kimi = { role: 'assistant', engine: 'claude', agentCliType: 'kimi', content: 'y' };
+  const nameless = [{ role: 'assistant', source: 'fallback', content: 'program not found' }, { role: 'assistant', source: 'agent_workflow', content: 'summary of a team' }];
+  for (const row of nameless) {
+    for (const [thread, type] of [[said(kimi, row), 'kimi'], [said(row), null], [said({ role: 'assistant', source: 'claude-cli', content: 'y' }, row), 'claude'], [said({ role: 'assistant', source: 'kimi-cli', content: 'y' }, row), 'kimi']]) {
+      assert.equal(s.inferSessionEngineRoute(thread)?.agentCliType ?? null, type, row.source);
+      assert.equal(threadRouteOf(thread)?.agentCliType ?? null, type, row.source);
+    }
+  }
+  await settings({ agentCliType: 'kimi' });
+  const imported = await s.createSession({ title: 'imported', cwd: work, messages: [{ role: 'user', content: 'x' }, kimi, nameless[0]] });
+  assert.equal((await s.loadSession(imported.id)).engineRoute.agentCliType, 'kimi');
+});
+
+test('the first service does not take the place of a default that was chosen by name', async () => {
+  const from = async settings_ => { await s.writeConfig({ ...(await s.readConfig()), activeProvider: '', agentCliType: 'claude', model: '', lastUsedEngineRoute: KIMI, newThreadEngine: 'last', providers: [], configExplicitKeysV1: [], ...settings_ });
+    const next = await s.applyConfigPatch({ providers: [provider] }, { selectFirstChatProvider: true }); return [next.activeProvider, next.lastUsedEngineRoute.providerId]; };
+  const explicit = ['activeProvider', 'agentCliType', 'model'];
+  assert.deepEqual(await from({ activeProvider: 'claude-cli', model: 'opus', configExplicitKeysV1: explicit }), ['claude-cli', 'svc'], 'Claude Code stays the default');
+  assert.deepEqual(await from({}), ['', 'svc'], 'a program that only threads used: the threads follow the service, the settings stay');
+  assert.deepEqual(await from({ agentCliType: 'kimi', configExplicitKeysV1: explicit }), ['svc', 'svc'], 'the settings name only the retired program');
+});
+
+test('a task that ran once and whose time has passed cannot be switched on again: the sentences say what works', () => {
+  const locale = lang => JSON.parse(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/locales', lang + '.json'), 'utf8'));
+  for (const lang of ['zh-CN', 'en-US']) for (const key of ['modelChoice.waited.scheduler', 'settings.steward.schedule.recovery.noModel']) {
+    const words = locale(lang); assert.ok(words[key].includes(words['settings.steward.schedule.runNow']), `${lang} ${key}`);
+  }
+  assert.match(s.SCHEDULER_NOTICE_TEXT.no_model('t'), /立即运行/);
 });
 
 test('who has never chosen stays with Claude Code; only a default of the retired program becomes "none"', () => {
@@ -132,5 +180,7 @@ test('the line above the input box: why, what to do, and once what the new model
   thread = { id: 'a', engineRoute: SERVICE }; line.paint(); assert.match(host.textContent, /它看过的文件和跑过的命令，新模型不知道，需要时会再看一遍/); page.button('知道了').click(); assert.equal(hidden(), true); line.paint(); assert.equal(hidden(), true, 'once');
   thread = { id: 'b', engineRoute: SERVICE }; line.paint(); assert.equal(hidden(), true, 'another thread has nothing to say');
   thread = { id: 'c', engineRoute: KIMI }; line.paint(); thread = { id: 'c', engineRoute: SERVICE }; line.paint(); assert.equal(hidden(), false); line.sent(); assert.equal(hidden(), true, 'the next message has read it');
+  thread = { id: 'e', engineRoute: KIMI }; line.paint(); thread = { id: 'e', engineRoute: CLAUDE }; line.paint();
+  assert.match(host.textContent, /24,000/); assert.doesNotMatch(host.textContent, /以前说过的话都带过去/, 'Claude Code gets the latest part only'); line.sent();
   thread = { id: 'd' }; line.paint(); assert.match(host.textContent, /还没选模型/); config = { ...config, activeProvider: 'svc' }; line.paint(); assert.equal(hidden(), true, 'nothing was left behind there: no sentence about it');
 });

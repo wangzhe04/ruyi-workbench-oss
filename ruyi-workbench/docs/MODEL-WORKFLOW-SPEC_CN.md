@@ -4,7 +4,7 @@
 
 ## 1. 总则
 
-工作台对模型回合施加结构化约束，记录过程与结果；检查点只覆盖已登记的文件操作，不保证任意副作用可撤销。六个环节：**规划 → 执行 → 检查 → 循环保护 → 预算 → 压缩**。本规范主要描述 provider 引擎（Chat Completions、Responses API、Anthropic Messages）的机制；Claude Code / Kimi Code 的 Agent CLI 路径还受各 CLI 自身能力与适配器约束，差异以运行时能力矩阵为准。
+工作台对模型回合施加结构化约束，记录过程与结果；检查点只覆盖已登记的文件操作，不保证任意副作用可撤销。六个环节：**规划 → 执行 → 检查 → 循环保护 → 预算 → 压缩**。本规范主要描述 provider 引擎（Chat Completions、Responses API、Anthropic Messages）的机制；Claude Code 的 Agent CLI 路径还受各 CLI 自身能力与适配器约束，差异以运行时能力矩阵为准。
 
 ## 2. 规划（plan mode）
 

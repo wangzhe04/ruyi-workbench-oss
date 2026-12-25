@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 185,
-    "providedSymbols": 6006,
-    "requiredSymbols": 5850,
+    "providedSymbols": 6007,
+    "requiredSymbols": 5853,
     "edges": 1261,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -9961,6 +9961,13 @@
           ]
         },
         {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "unroutedThreadRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "_gitCliProbe",
           "kinds": [
@@ -12343,7 +12350,8 @@
       "note": "架构还债批 2 B2: 从 13-http-router.js 搬出 applyConfigPatch(配置补丁落盘与副作用;纯搬家,零行为变更),经 01 的 ConfigPatchHooks 调用、零入边",
       "provides": [
         "applyConfigPatch",
-        "chosenModelIn"
+        "chosenModelIn",
+        "firstProviderUntouched"
       ],
       "requires": [
         {
@@ -12475,6 +12483,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "rememberLastUsedEngineRouteInConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "modelChoiceOf",
           "kinds": [
             "call"
           ]
@@ -41390,6 +41405,13 @@
           ]
         },
         {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "unroutedThreadRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "bridgedReadPathGate",
           "kinds": [
@@ -51877,7 +51899,8 @@
       "symbols": [
         "configForSessionEngineRoute",
         "inferSessionEngineRoute",
-        "sessionModelState"
+        "sessionModelState",
+        "unroutedThreadRoute"
       ],
       "direction": "backward"
     },
@@ -52575,6 +52598,7 @@
       "from": "06k-config-patch.js",
       "to": "02e-session-engine-route.js",
       "symbols": [
+        "modelChoiceOf",
         "sessionEngineRouteFromConfig",
         "sessionModelState"
       ],
@@ -56911,7 +56935,8 @@
       "symbols": [
         "configForSessionEngineRoute",
         "inferSessionEngineRoute",
-        "sessionModelRefusal"
+        "sessionModelRefusal",
+        "unroutedThreadRoute"
       ],
       "direction": "backward"
     },
