@@ -254,6 +254,8 @@ const TIMEOUT_OVERRIDES = {
   'encrypted-data-stop.e2e.js': 300000,
   // 三件都要一个接一个地起真服务或真组件:单跑 60–100 s,处理器满载时实测 91、99、117 s,断言全过却贴着 120 s。留三倍。
   'data-home-starts.e2e.js': 300000,
+  // 要等后台索引读完 223 条线程,而后台索引在电脑忙时让路:四次实测 82–115 s,另有一次撞 120 s,断言没有一条红。
+  'rail-session-search.browser.e2e.js': 300000,
   'privacy-local-recognition.e2e.js': 300000,
   'toolbox-discovery.e2e.js': 300000,
 };

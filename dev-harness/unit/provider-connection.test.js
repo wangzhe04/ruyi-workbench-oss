@@ -189,7 +189,7 @@ test('a hidden value whose row was renamed: the refusal names the row, the card 
   assert.deepEqual(await marks(copy => { copy.connection.query = [{ name: 'v', value: '1' }, { name: 'token', value: copy.connection.query[0].value }]; }), [{ field: 'query', code: 'value_again', line: 2 }]);
 });
 
-test('the privacy protection knows the values of headers and parameters', async () => {
+test('the privacy protection knows the values of headers and parameters', { skip: process.platform !== 'win32' && 'the vault of the protection needs Windows' }, async () => {
   const config = { ...saved(), privacyModeV1: 'basic', credentialEncryptionV1: true };
   PrivacyGateway.configure(config);
   try {
