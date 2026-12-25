@@ -572,7 +572,8 @@ export function createSettingsGate({ state, saved, read, fill }) {
   // The fields of the page show the stored settings only once `fill` has drawn them from settings that had been read. A save ends
   // "unread" but draws nothing: fillPageOnce draws then, or a group of fields would still be saved with empty neighbours.
   const pageDrawn = () => { if (!settingsUnread()) drawn = true; };
-  const pageFilled = () => drawn;
+  // For a group that is about to be saved. Read but never drawn (drawing failed once): draw now; this change is refused, the next goes.
+  const pageFilled = () => { if (drawn) return true; if (!settingsUnread()) fillPageOnce(); return false; };
   function fillPageOnce() {
     if (drawn) return;
     try { fill(); } catch (error) { console.warn('[settings] filling the page failed', error); }

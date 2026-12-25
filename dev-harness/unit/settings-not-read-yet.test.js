@@ -83,3 +83,10 @@ test('once the page has been filled from the settings a group is saved again', a
   const node = page.document.getElementById('cfgClaudeAuthMode'); node.value = 'bearer'; node.dispatchEvent(new Event('change'));
   await page.wait(20); assert.deepEqual([stored.claudeAuthMode, stored.modelsApiBase, stored.modelsApiKey], ['bearer', 'https://gateway.example.test/v1', 'sk-test']);
 });
+test('if drawing the page failed once, a group is refused only until the page has been drawn', async () => {
+  const field = page.document.getElementById('workspaceInput'), parent = field.parentNode, warn = console.warn; field.remove(); console.warn = () => {};
+  try { assert.equal(await load.settings.saveConfigPartial({ theme: 'light' }), true); } finally { console.warn = warn; parent.appendChild(field); }
+  const node = page.document.getElementById('cfgClaudeAuthMode'), choose = async () => { node.value = 'bearer'; node.dispatchEvent(new Event('change')); await page.wait(20); };
+  await choose(); await choose();
+  assert.deepEqual([stored.claudeAuthMode, stored.modelsApiBase], ['bearer', 'https://gateway.example.test/v1']);
+});
