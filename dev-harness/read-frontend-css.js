@@ -129,6 +129,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 把 layout.css 换成合并前的 int/3.4，复现 29b32af7…；把 views/workspace.css 换成 int/3.3 的，复现 a235a783…（算法自证已做）。
 // 3.4 并入去掉加密后的 int/3.3（两边的前值 77b338b4… 与 94cf4fda…）：components/tool-pane.css 与 views/settings.css 来自 int/3.3，views/workspace.css 的记录样式来自 3.4，合到一起后统一重钉一次。
 // 把前两层换成合并前的 int/3.4，复现 77b338b4…；把 views/workspace.css 换成 int/3.3 的，复现 94cf4fda…（算法自证已做）。
+// 上面两刀并到一起（两边的前值 a5b5b3fb… 与 a235a783…）：layout.css 来自 int/3.3，views/settings.css 来自去掉加密，合到一起后重钉。
+// 把 layout.css 换成 6b56a1ff2 的，复现 a5b5b3fb…；把 views/settings.css 换成 81f100638 的，复现 a235a783…（算法自证已做）。
 const LEGACY_STYLES_SHA256 = '9a2c0079842c37e8a13c54e0e6f8984a2a9a5efb00c5620b67ca7384ea97e83a';
 
 function cssSourceFiles() {
