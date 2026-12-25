@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 192(精确 167 / 前缀 13 / 正则 12),ROUTE_AUTH 178 条,生成于 2026-12-25T10:08:58.785Z。
+> 判定点 194(精确 169 / 前缀 13 / 正则 12),ROUTE_AUTH 180 条,生成于 2026-12-25T10:17:41.041Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -258,7 +258,7 @@
 | POST | `/api/steer` | exact | token | 13b-api-domain-routes.js · `handleSteerApiRoute` | agent-steer-node.e2e.js, classic-window-live-steer.e2e.js, composer-session-races.browser.e2e.js 等 15 件 |
 | DELETE | `/api/steer` | exact | token | 13b-api-domain-routes.js · `handleSteerApiRoute` | agent-steer-node.e2e.js, classic-window-live-steer.e2e.js, composer-session-races.browser.e2e.js 等 15 件 |
 
-## steward(19)
+## steward(21)
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
@@ -274,7 +274,9 @@
 | POST | `/api/steward/memory/clear` | exact | token | 13g-steward.js · `handleStewardApiRoutes` | action-feedback.static.e2e.js, steward-memory.e2e.js, steward-settings.static.e2e.js |
 | GET | `/api/steward/decisions` | exact | token | 13g-steward.js · `handleStewardApiRoutes` | steward-decisions.e2e.js, steward-settings.e2e.js, steward-settings.static.e2e.js 等 7 件 |
 | GET | `/api/steward/delivery` | exact | token | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | hyperlink-late-jobs.e2e.js, steward-delivery-history.browser.e2e.js, steward-delivery.browser.e2e.js 等 5 件 |
-| GET | `/api/steward/arbiter` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | focus-rail.browser.e2e.js, net-token-replay.static.e2e.js, session-stop-execution.e2e.js 等 15 件 |
+| GET | `/api/steward/arbiter` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | focus-rail.browser.e2e.js, net-token-replay.static.e2e.js, session-stop-execution.e2e.js 等 16 件 |
+| POST | `/api/steward/arbiter/together` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | — |
+| POST | `/api/steward/arbiter/elsewhere` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | thread-elsewhere.test.js |
 | POST | `/api/steward/arbiter/prioritize` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | steward-board.static.e2e.js, steward-drawer.static.e2e.js, thread-arbiter.e2e.js 等 5 件 |
 | POST | `/api/steward/reset` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | steward-conversation.static.e2e.js, steward-new-conversation.browser.e2e.js, steward-talk-kept.test.js |
 | GET | `/api/steward/talks` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | steward-new-conversation.browser.e2e.js |

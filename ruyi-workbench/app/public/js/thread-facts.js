@@ -263,7 +263,7 @@ export function stewardWaitText(wait, translate) {
     const blocker = wait.blockedBy && typeof wait.blockedBy === 'object' ? wait.blockedBy : null;
     if (!blocker) return label || translate('stewardShell.wait.lockUnknown');   // 没有结构化的 blockedBy → 老形状／手造行
     const who = String(blocker.title || '').trim();
-    return who ? translate('stewardShell.wait.lock', { who }) : translate('stewardShell.wait.lockUnknown');
+    return who ? translate(blocker.asks ? 'stewardShell.wait.lockAsks' : 'stewardShell.wait.lock', { who }) : translate('stewardShell.wait.lockUnknown');
   }
   if (reason === 'budget') {
     const axis = String(wait.axis || '');

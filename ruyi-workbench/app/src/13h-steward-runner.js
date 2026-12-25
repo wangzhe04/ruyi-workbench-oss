@@ -202,6 +202,17 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     return send(res, json({ ok: true, ...await stewardArbiterState(config) }));
   }
 
+  if (req.method === 'POST' && pathname === '/api/steward/arbiter/together') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    const sid = safeSessionId((await readJsonBody(req)).sessionId);
+    return send(res, sid ? json(stewardArbiterWorkTogether(sid)) : apiSessionIdInvalid());
+  }
+
+  if (req.method === 'POST' && pathname === '/api/steward/arbiter/elsewhere') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    return ThreadHooks.elsewhere(req, res);
+  }
+
   if (req.method === 'POST' && pathname === '/api/steward/arbiter/prioritize') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const config = await readConfig();

@@ -44,8 +44,13 @@ import { providerBaseIsLocalOrLan } from './js/provider-api-styles.js';   // 电
 import { renderMermaidBlocks, bindMermaidDocument } from './js/mermaid-runtime.js';
 import { createChatStaticRenderer } from './js/chat-static-renderer.js'; import { offerReadAloud } from './js/read-aloud.js';
 import { createChatStreamRuntime, rememberMessagesStamp } from './js/chat-stream-runtime.js';
-import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js';
-import { motionTitle } from './js/motion-card.js';
+import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js'; import { createFolderWait } from './js/folder-wait.js'; import { motionTitle } from './js/motion-card.js';
+// A thread that waited for its folder (`from`) works in another one now: this very thread, or a new one that goes on for it.
+async function moved({ sessionId, cwd }, from) {
+  if (state.currentSession?.id !== from) return;   // the person looks at another thread by now
+  if (sessionId !== from) return openSession(sessionId);
+  state.currentSession.cwd = cwd; paintSessionMeta($('sessionMeta'), state.currentSession); renderWorkspacePicker();
+}
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
 import { createAppFrame } from './js/app-frame.js'; // 121-K4
 import { createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js'; import { createEscStop } from './js/esc-stop.js';
@@ -342,6 +347,7 @@ const {
   paintSessionMeta,
   createTurnActivity, // 112c: 回合活动状态机(chat-stream-runtime 全篇零 import,按既有纪律由这里注入)
   describeTurnActivity: (snapshot, words, options) => describeTurnActivity(snapshot, words, { ...options, jobLabel: kind => motionTitle(kind, words) }),   // 动作任务说它的名字，不说工具名
+  folderWait: createFolderWait({ api, apiErrText, apiErrorInfo, el, t, toast, openSession: id => openSession(id), waitingId: () => state.currentSession?.id || '', moved }),
   currentEngineMeta: () => currentEngineMeta(),
   currentWorkspace: () => currentWorkspace(),
   el,

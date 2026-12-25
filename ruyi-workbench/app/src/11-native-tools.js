@@ -2590,9 +2590,10 @@ async function gitReadOnlyGuard(cwd, timeoutMs) {
   const bad = [...names, ...hooks].find(n => /[=\r\n]/.test(n));
   if (bad) return { ok: false, refused: true, name: bad };
   const flags = [...GIT_READ_ONLY_FLAGS];
-  for (const n of hooks) flags.push('-c', `hook.${n}.enabled=false`, '-c', `hook.${n}.event=`);
+  const hookFlags = hooks.flatMap(n => ['-c', `hook.${n}.enabled=false`, '-c', `hook.${n}.event=`]);   // alone for 13bt, which needs the filters
+  flags.push(...hookFlags);
   for (const n of names) flags.push('-c', `filter.${n}.clean=`, '-c', `filter.${n}.smudge=`, '-c', `filter.${n}.process=`, '-c', `filter.${n}.required=false`);
-  return { ok: true, flags, names, top: copy.top, partial };
+  return { ok: true, flags, hookFlags, names, top: copy.top, partial };
 }
 function gitReadOnlyGuardError(guard, cwd) {
   if (guard && guard.redirected) {

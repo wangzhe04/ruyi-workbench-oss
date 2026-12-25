@@ -5449,6 +5449,7 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
 // ThreadHooks.turnEvent(session, runId, event)   回合的每个事件(10 的 emit);ThreadHooks.follow(req, res) 从中途看一个正在跑的回合。都由 13bs 填。
 // ThreadHooks.keepWords(session, owner, { body, error })  收下的话在回合开始之前就没有了回合:记进线程(13br;10 的收尾调)。
 // ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
+// ThreadHooks.elsewhere(req, res)  a turn that waits for its folder goes to another one (13bt).
 const ThreadHooks = {};
 
 // 3.2(155 号文 §3.2 第 3 条):开线程的唯一入口。线程是谁开的只决定下面这张表里的几格(谁替你做决定、收件箱管不管它),
@@ -6065,15 +6066,41 @@ async function journalCurrentFileImage(file) {
     throw error;
   } finally { if (handle) await handle.close(); }
 }
+// A worktree that its repository knows: `.git` in the folder names the entry in the repository, and the entry names the folder.
+// One side alone proves nothing, anybody can write such a file. Returns the folder of the repository, '' otherwise. Git is not run.
+function registeredWorktreeHome(dir) {
+  const line = file => { const stat = fs.lstatSync(file); return stat.isFile() && stat.size <= 8192 ? fs.readFileSync(file, 'utf8').trim() : ''; };
+  const real = file => workspaceBaselinePathKey(fs.realpathSync.native(file));
+  try {
+    const link = path.join(dir, '.git'), named = (/^gitdir: ([^\r\n]+)$/.exec(line(link)) || [])[1];
+    if (!named || /^[\\/]{2}/.test(named)) return '';   // no other computer is asked because a file says so
+    const entry = fs.realpathSync.native(path.resolve(dir, named)), back = line(path.join(entry, 'gitdir'));
+    if (!back || /^[\\/]{2}/.test(back) || real(path.resolve(entry, back)) !== real(link)) return '';
+    const repository = path.dirname(path.dirname(entry));
+    return path.basename(path.dirname(entry)) === 'worktrees' && path.basename(repository) === '.git' ? workspaceBaselinePathKey(path.dirname(repository)) : '';
+  } catch { return ''; }
+}
+function worktreeApartFrom(dir, root) {
+  const home = registeredWorktreeHome(dir);
+  try { return !!home && pathWithinRoot(workspaceBaselinePathKey(fs.realpathSync.native(root)), home); } catch { return false; }
+}
+// Two conversations work on the same files: in one folder, or one of them below the other. A registered worktree inside its
+// repository has files of its own, and the listings of the repository leave it out.
+function workspaceRootsShared(a, b) {
+  if (a === b) return true;
+  const [outer, inner] = pathWithinRoot(b, a) ? [a, b] : [b, a];
+  if (!pathWithinRoot(inner, outer)) return false;
+  for (let dir = inner; dir !== outer; dir = path.dirname(dir)) if (worktreeApartFrom(dir, outer)) return false;
+  return true;
+}
 function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace) {
   const cwd = normalizeCwd(requestedCwd, defaultWorkspace);
   let root;
   try { root = workspaceBaselinePathKey(fs.realpathSync.native(cwd)); }
   catch { root = workspaceBaselinePathKey(cwd); }
   const owner = { sessionId, root, shared: false };
-  const contains = (a,b) => a === b || b.startsWith(a.endsWith(path.sep) ? a : a + path.sep);
   for (const other of workspaceAttributionOwners) {
-    if (other.sessionId !== sessionId && (contains(root, other.root) || contains(other.root, root))) {
+    if (other.sessionId !== sessionId && workspaceRootsShared(root, other.root)) {
       owner.shared = other.shared = true;
     }
   }
@@ -6188,6 +6215,7 @@ async function captureTreeWorkspaceBaseline(scopeRoot, deadline = Number.POSITIV
       if (!['ENOENT', 'ENOTDIR'].includes(error.code)) unread.push(dir);
       return [];
     });
+    if (dir !== scopeRoot && rows.some(row => row.name === '.git' && row.isFile()) && worktreeApartFrom(dir, scopeRoot)) continue;
     for (const row of rows) {
       if (Date.now() >= deadline) { truncated = true; truncatedReason = 'time_budget'; break; }
       if (visited >= WORKSPACE_BASELINE_MAX_FILES) { truncated = true; truncatedReason = 'file_limit'; break; }
@@ -6442,7 +6470,7 @@ async function listTurnFiles(root, budgetMs) {
     await Promise.all(folderChunk.map(async ({ dir, depth, documentsOnly }) => {
       const rows = await fsp.readdir(dir, { withFileTypes: true }).catch(error => { if (error.code !== 'ENOENT') failed = failed || dir === root || error.code; return []; });
       entries += rows.length;
-      if (entries > TURN_FILE_MAX_ENTRIES) return;
+      if (entries > TURN_FILE_MAX_ENTRIES || depth && rows.some(row => row.name === '.git' && row.isFile()) && worktreeApartFrom(dir, root)) return;
       const wanted = [];
       for (const row of rows) {
         const file = path.join(dir, row.name), name = row.name.toLowerCase();
@@ -6476,7 +6504,7 @@ function turnFileLedger(sessionId, turnSeq) {
 function otherWorkInFolder(sessionId, root, unseen) {
   const own = workspaceBaselinePathKey(root);
   return [...workspaceAttributionOwners].some(other => other.sessionId !== sessionId
-    && (pathWithinRoot(own, other.root) || pathWithinRoot(other.root, own)) && (!unseen || [...turnFileLedgers.values()].some(ledger => ledger.sessionId === other.sessionId && ledger.open)));
+    && workspaceRootsShared(own, other.root) && (!unseen || [...turnFileLedgers.values()].some(ledger => ledger.sessionId === other.sessionId && ledger.open)));
 }
 async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder) {
   if (otherWorkInFolder(sessionId, root, holdsFolder)) return [];

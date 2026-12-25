@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 176,
-    "providedSymbols": 5850,
-    "requiredSymbols": 5592,
-    "edges": 1183,
+    "modules": 177,
+    "providedSymbols": 5868,
+    "requiredSymbols": 5643,
+    "edges": 1195,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -2267,6 +2267,7 @@
         "refuseSealedSessionHead",
         "registerIntervention",
         "registerWorkspaceAttribution",
+        "registeredWorktreeHome",
         "releaseSessionBodyLineCache",
         "rememberFormerFolder",
         "rememberLastUsedEngineRoute",
@@ -2451,6 +2452,8 @@
         "workspaceBaselineSnapshotsEqual",
         "workspaceBaselineUnseen",
         "workspaceJournalBusy",
+        "workspaceRootsShared",
+        "worktreeApartFrom",
         "writeMissionContainer",
         "writeSessionHead",
         "writeSessionIndex",
@@ -33688,6 +33691,7 @@
         "stewardArbiterArmRetry",
         "stewardArbiterBlocked",
         "stewardArbiterBudget",
+        "stewardArbiterCanLeave",
         "stewardArbiterCancel",
         "stewardArbiterClearRetry",
         "stewardArbiterCwdKey",
@@ -33699,7 +33703,11 @@
         "stewardArbiterGrant",
         "stewardArbiterGrantPending",
         "stewardArbiterHasPending",
+        "stewardArbiterHold",
+        "stewardArbiterHolderAsks",
+        "stewardArbiterLetGo",
         "stewardArbiterMaxParallel",
+        "stewardArbiterMove",
         "stewardArbiterPrioritize",
         "stewardArbiterRecordBudget",
         "stewardArbiterRefresh",
@@ -33713,6 +33721,8 @@
         "stewardArbiterState",
         "stewardArbiterWait",
         "stewardArbiterWaitSignature",
+        "stewardArbiterWaits",
+        "stewardArbiterWorkTogether",
         "stewardCancelQueuedTurn"
       ],
       "requires": [
@@ -33787,6 +33797,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "workspaceBaselinePathKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "assertSessionExecutionOwner",
           "kinds": [
@@ -33798,6 +33815,27 @@
           "symbol": "logEvent",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPermissions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPlans",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingQuestions",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -35961,6 +35999,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "apiSessionIdInvalid",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "json",
           "kinds": [
             "call"
@@ -36020,6 +36065,13 @@
           "symbol": "tokenOk",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "ThreadHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -36217,6 +36269,13 @@
           "kinds": [
             "call",
             "read"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterWorkTogether",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -36672,8 +36731,334 @@
       ]
     },
     {
-      "file": "13l1-steward-resource-scope.js",
+      "file": "13bt-thread-folder.js",
       "order": 147,
+      "layer": "unclassified",
+      "note": "A turn that waits for its folder goes to work in another one: an empty folder or a git worktree (155, 3.4; called only through ThreadHooks)",
+      "provides": [
+        "elsewhere",
+        "threadFolderContinue",
+        "threadFolderCopy",
+        "threadFolderFail",
+        "threadFolderHasGit",
+        "threadFolderLimited",
+        "threadFolderMake",
+        "threadFolderWhy"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiSessionIdInvalid",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "mutateConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "deleteSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "isUntitledSessionTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "openThread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionAutoTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionDisplayTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionGoneError",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "ThreadHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "updateSessionMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "workspaceBaselinePathKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "normalizeCwd",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "pathWithinRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "realpathForContainment",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "redact",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "requestSessionExecutionStop",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "sessionExecutionSnapshot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSanitizeText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "gitReadOnlyGuard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "runGit",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardCanonWorkspacePath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardDiscardDerivedWorkspaceDir",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardFoldWorkspacePath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardSpeaksEnglish",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardDeriveThreadCwd",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardLaunchTurn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterCancel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterCanLeave",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterHold",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterLetGo",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterMove",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterWaits",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13l1-steward-resource-scope.js",
+      "order": 148,
       "layer": "unclassified",
       "note": "管家交办资源的文字推断(stewardResourceMatch + StewardHooks.planResources;只收窄、必用只认明确义务),零行为搬家自 13l;排在 13h 之后不打断管家族连续段,经 StewardHooks 延迟绑定由 13k 调用",
       "provides": [
@@ -36803,7 +37188,7 @@
     },
     {
       "file": "13r-event-stream.js",
-      "order": 148,
+      "order": 149,
       "layer": "transport",
       "note": "第121波 K2a(34 号文 §6.1):GET /api/events/stream 事件流 —— 进程内总线订阅、SSE 扇出、内存环断线补发、在场快照(零落盘;经 00-boot 的 EventStreamHooks 延迟绑定挂路由)",
       "provides": [
@@ -36999,7 +37384,7 @@
     },
     {
       "file": "13s-scheduler.js",
-      "order": 149,
+      "order": 150,
       "layer": "transport",
       "note": "第123波 M1(37 号文 §3.2/§3.3/§3.4;设计权威 29 号文 §4):定时任务调度器 —— tick 与四段触发、启动恢复(错过补一次/崩溃记 unknown)、上限与熔断、六条 /api/scheduler/tasks 路由、假时钟与崩溃钩子四个测试旗",
       "provides": [
@@ -37489,7 +37874,7 @@
     },
     {
       "file": "13t-steward-schedule.js",
-      "order": 150,
+      "order": 151,
       "layer": "transport",
       "note": "第123波 M2(37 号文 §3.5;设计权威 29 号文 §5/§8/§10):定时任务的管家面 —— 六个 steward_schedule_* 工具(沿 13g 门控壳)、reminder 出箱的 SchedulerHooks 两个回调、回来摘要的承诺三项读口。零入边(消费者只看 StewardHooks/SchedulerHooks),故不进任何环",
       "provides": [
@@ -37957,7 +38342,7 @@
     },
     {
       "file": "13u-migration-center.js",
-      "order": 151,
+      "order": 152,
       "layer": "transport",
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环",
       "provides": [
@@ -38409,7 +38794,7 @@
     },
     {
       "file": "13ab-privacy-api.js",
-      "order": 152,
+      "order": 153,
       "layer": "unclassified",
       "note": "81-P2: token-authenticated security settings and recovery API",
       "provides": [
@@ -38710,7 +39095,7 @@
     },
     {
       "file": "13ac-mcp-consumer.js",
-      "order": 153,
+      "order": 154,
       "layer": "unclassified",
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants",
       "provides": [
@@ -39016,7 +39401,7 @@
     },
     {
       "file": "13ae-cli-business-services.js",
-      "order": 154,
+      "order": 155,
       "layer": "unclassified",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks",
       "provides": [
@@ -39581,7 +39966,7 @@
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "order": 155,
+      "order": 156,
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
@@ -39907,7 +40292,7 @@
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "order": 156,
+      "order": 157,
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
@@ -40583,7 +40968,7 @@
     },
     {
       "file": "13ao-session-related.js",
-      "order": 157,
+      "order": 158,
       "layer": "unclassified",
       "note": "3.3:会话搜索「可能相关」一组的段落形状、排名与向量文件",
       "provides": [
@@ -40608,7 +40993,7 @@
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "order": 158,
+      "order": 159,
       "layer": "unclassified",
       "note": "M3-4 committed-message text index owner",
       "provides": [
@@ -40854,7 +41239,7 @@
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "order": 159,
+      "order": 160,
       "layer": "unclassified",
       "note": "M3-4 authorized UI/model/MCP fulltext consumers",
       "provides": [
@@ -41093,7 +41478,7 @@
     },
     {
       "file": "13ba-media-image-contract.js",
-      "order": 160,
+      "order": 161,
       "layer": "unclassified",
       "note": "M4 bounded in-memory image contract; production media owners unbound",
       "provides": [
@@ -41111,7 +41496,7 @@
     },
     {
       "file": "13bb-media-derived-store.js",
-      "order": 161,
+      "order": 162,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -41129,7 +41514,7 @@
     },
     {
       "file": "13bc-media-image-processor.js",
-      "order": 162,
+      "order": 163,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -41147,7 +41532,7 @@
     },
     {
       "file": "13bd-media-image-service.js",
-      "order": 163,
+      "order": 164,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -41165,7 +41550,7 @@
     },
     {
       "file": "13be-media-image-host.js",
-      "order": 164,
+      "order": 165,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -41400,7 +41785,7 @@
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "order": 165,
+      "order": 166,
       "layer": "unclassified",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted",
       "provides": [
@@ -41418,7 +41803,7 @@
     },
     {
       "file": "13bk-data-backup-format.js",
-      "order": 166,
+      "order": 167,
       "layer": "unclassified",
       "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes",
       "provides": [
@@ -41428,7 +41813,7 @@
     },
     {
       "file": "13bl-data-folders.js",
-      "order": 167,
+      "order": 168,
       "layer": "unclassified",
       "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data",
       "provides": [
@@ -41453,7 +41838,7 @@
     },
     {
       "file": "13bm-data-backup.js",
-      "order": 168,
+      "order": 169,
       "layer": "unclassified",
       "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name",
       "provides": [
@@ -41478,7 +41863,7 @@
     },
     {
       "file": "13bn-data-restore.js",
-      "order": 169,
+      "order": 170,
       "layer": "unclassified",
       "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here",
       "provides": [
@@ -41503,7 +41888,7 @@
     },
     {
       "file": "13bo-data-home.js",
-      "order": 170,
+      "order": 171,
       "layer": "unclassified",
       "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill",
       "provides": [
@@ -41535,7 +41920,7 @@
     },
     {
       "file": "13bp-data-backup-host.js",
-      "order": 171,
+      "order": 172,
       "layer": "unclassified",
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting",
       "provides": [
@@ -41841,7 +42226,7 @@
     },
     {
       "file": "13bs-data-stop-page.js",
-      "order": 172,
+      "order": 173,
       "layer": "unclassified",
       "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing",
       "provides": [
@@ -42006,7 +42391,7 @@
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "order": 173,
+      "order": 174,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -42125,7 +42510,7 @@
     },
     {
       "file": "13bs-document-reading.js",
-      "order": 174,
+      "order": 175,
       "layer": "unclassified",
       "note": "After a search in a folder with many documents the rest is read in the background, into the same memory; bound late to DocumentReadingHooks, no inbound edges",
       "provides": [
@@ -42269,7 +42654,7 @@
     },
     {
       "file": "14-main.js",
-      "order": 175,
+      "order": 176,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -56406,6 +56791,127 @@
       "direction": "backward"
     },
     {
+      "from": "13bt-thread-folder.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "apiFailure",
+        "apiSessionIdInvalid",
+        "fs",
+        "fsp",
+        "json",
+        "path"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bt-thread-folder.js",
+      "to": "01-config.js",
+      "symbols": [
+        "mutateConfig",
+        "readConfig",
+        "readJsonBody",
+        "safeSessionId",
+        "send"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bt-thread-folder.js",
+      "to": "02-session-store.js",
+      "symbols": [
+        "ThreadHooks",
+        "deleteSession",
+        "isUntitledSessionTitle",
+        "loadSession",
+        "openThread",
+        "sessionAutoTitle",
+        "sessionDisplayTitle",
+        "sessionGoneError",
+        "updateSessionMeta",
+        "workspaceBaselinePathKey"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bt-thread-folder.js",
+      "to": "03-bridge-guard.js",
+      "symbols": [
+        "normalizeCwd",
+        "pathWithinRoot",
+        "realpathForContainment"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bt-thread-folder.js",
+      "to": "03a-privacy-gateway.js",
+      "symbols": [
+        "PrivacyGateway"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bt-thread-folder.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "logEvent",
+        "redact",
+        "requestSessionExecutionStop",
+        "sessionExecutionSnapshot"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bt-thread-folder.js",
+      "to": "06i-steward-core.js",
+      "symbols": [
+        "stewardSanitizeText"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bt-thread-folder.js",
+      "to": "11-native-tools.js",
+      "symbols": [
+        "gitReadOnlyGuard",
+        "runGit"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bt-thread-folder.js",
+      "to": "13j-steward-tool-base.js",
+      "symbols": [
+        "stewardCanonWorkspacePath",
+        "stewardDiscardDerivedWorkspaceDir",
+        "stewardFoldWorkspacePath",
+        "stewardSpeaksEnglish"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bt-thread-folder.js",
+      "to": "13k-steward-threads.js",
+      "symbols": [
+        "stewardDeriveThreadCwd",
+        "stewardLaunchTurn"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bt-thread-folder.js",
+      "to": "13n-steward-arbiter.js",
+      "symbols": [
+        "stewardArbiterCanLeave",
+        "stewardArbiterCancel",
+        "stewardArbiterHold",
+        "stewardArbiterLetGo",
+        "stewardArbiterMove",
+        "stewardArbiterWaits"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "13c-overlay-routes.js",
       "to": "00-boot.js",
       "symbols": [
@@ -57016,6 +57522,7 @@
         "SessionExecutionHooks",
         "URL",
         "apiFailure",
+        "apiSessionIdInvalid",
         "json",
         "nowIso"
       ],
@@ -57030,6 +57537,14 @@
         "safeSessionId",
         "send",
         "tokenOk"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13h-steward-runner.js",
+      "to": "02-session-store.js",
+      "symbols": [
+        "ThreadHooks"
       ],
       "direction": "backward"
     },
@@ -57128,6 +57643,7 @@
         "stewardArbiterRefresh",
         "stewardArbiterState",
         "stewardArbiterWait",
+        "stewardArbiterWorkTogether",
         "stewardCancelQueuedTurn"
       ],
       "direction": "backward"
@@ -58350,7 +58866,8 @@
       "to": "02-session-store.js",
       "symbols": [
         "readInterventions",
-        "recordMissionBudgetTrippedChange"
+        "recordMissionBudgetTrippedChange",
+        "workspaceBaselinePathKey"
       ],
       "direction": "backward"
     },
@@ -58360,6 +58877,9 @@
       "symbols": [
         "assertSessionExecutionOwner",
         "logEvent",
+        "pendingPermissions",
+        "pendingPlans",
+        "pendingQuestions",
         "turnSettlers"
       ],
       "direction": "backward"

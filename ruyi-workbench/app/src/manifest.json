@@ -590,6 +590,10 @@
       "note": "A running turn event by event for every page that looks at the thread: log in memory, GET /api/chat/follow (155, 3.3; called only through ThreadHooks)"
     },
     {
+      "file": "13bt-thread-folder.js",
+      "note": "A turn that waits for its folder goes to work in another one: an empty folder or a git worktree (155, 3.4; called only through ThreadHooks)"
+    },
+    {
       "file": "13l1-steward-resource-scope.js",
       "note": "管家交办资源的文字推断(stewardResourceMatch + StewardHooks.planResources;只收窄、必用只认明确义务),零行为搬家自 13l;排在 13h 之后不打断管家族连续段,经 StewardHooks 延迟绑定由 13k 调用"
     },

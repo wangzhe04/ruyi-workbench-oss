@@ -129,7 +129,7 @@ function stewardArbiterResourceOf(wait) {
 }
 // 等待原因的「有没有变」签名:变了才重发一条 waiting 事件(ahead 递减也算变 —— 用户要看见队伍在动)。
 function stewardArbiterWaitSignature(wait) {
-  if (wait && wait.lock) return `lock:${wait.lock.sessionId}`;
+  if (wait && wait.lock) return `lock:${wait.lock.sessionId}:${wait.lock.asks || ''}:${wait.lock.queued ? 'queued' : ''}`;
   if (wait && wait.budget) return `budget:${wait.budget.axis}`;
   if (wait && wait.slot) return `slot:${Math.max(0, Number(wait.slot.ahead) || 0)}`;
   return '';
@@ -139,7 +139,7 @@ function stewardArbiterEmit(entry, state, resource, blockers, wait) {
   if (!entry || typeof entry.onEvent !== 'function') return;
   const payload = { type: 'agent_resource', state, resources: [String(resource || '')] };
   if (Array.isArray(blockers) && blockers.length) payload.blockers = blockers.map(String);
-  if (wait && !wait.lock) payload.wait = waitReasonFor({ pending: 0 }, wait);   // the page says it in words: which limit, how much
+  if (wait) payload.wait = { ...waitReasonFor({ pending: 0 }, wait), ...(wait.lock && !stewardArbiterCanLeave(entry) ? { stays: true } : {}) };   // the page says it in words: who holds the folder, which limit, how much
   try { entry.onEvent(payload); } catch { /* sink 已断,等待照常 */ }
 }
 
@@ -185,18 +185,35 @@ async function stewardArbiterBudget(config) {
 // 判定顺序即优先级(§3.1 116h「原因单一性」):锁 > 预算 > 并发位。needs_you 在更上游就短路了。
 // 同目录仅在双方都由内置工具租约保护时并行。CLI、团队、不同路径别名与关闭并行的回合
 // 依旧独占目录。已排队的独占回合会挡住后到的共享回合，防止连续读任务饿死写者。
+// The holder stands still until a person answers it. Only the memory of this process counts: a row in the journal may be
+// left over from a turn that is gone.
+function stewardArbiterHolderAsks(sessionId) {
+  for (const [kind, table] of [['question', pendingQuestions], ['permission', pendingPermissions], ['plan', pendingPlans]]) {
+    for (const row of table.values()) if (row && row.sessionId === sessionId && !row.commandApplying) return kind;
+  }
+  return '';
+}
+// May this turn go to work in another folder (13bt)? A thread that has not begun moves itself. One that has been talking goes on in
+// a new thread, and that takes only the person's own words with it.
+function stewardArbiterCanLeave({ turn, executionOwner: owner }) {
+  if (!turn || !owner) return false;
+  const fresh = !Number(turn.session.turnSeq) && !turn.session.messages.length;
+  return owner.source === 'http' ? fresh || owner.userWords.length > 0 : fresh && owner.source === 'steward';
+}
 function stewardArbiterCwdLock(entry) {
+  if (entry.together) return null;   // a person said that both may work in the folder at once
   const shares = other => entry.sharedRoot && entry.sharedRoot === other.sharedRoot;
   for (const run of stewardArbiter.running.values()) {
     if (run.sessionId === entry.sessionId) continue;   // 同一条线程的两个回合由既有 supersede 语义管
     if (run.cwdKey !== entry.cwdKey || shares(run)) continue;
-    return { sessionId: run.sessionId, title: run.title, cwdKey: run.cwdKey };
+    const asks = stewardArbiterHolderAsks(run.sessionId);
+    return { sessionId: run.sessionId, title: run.title, cwdKey: run.cwdKey, ...(asks ? { asks } : {}) };
   }
   // 队列里排在它【前面】的同 cwd 条目也算锁:否则后来者会在先到者之前抢到那把锁(FIFO 公平性)。
   for (const row of stewardArbiter.queue) {
     if (row === entry) break;
     if (row.cancelled || row.sessionId === entry.sessionId) continue;
-    if (row.cwdKey === entry.cwdKey && !shares(row)) return { sessionId: row.sessionId, title: row.title, cwdKey: row.cwdKey };
+    if (row.cwdKey === entry.cwdKey && !shares(row)) return { sessionId: row.sessionId, title: row.title, cwdKey: row.cwdKey, queued: true };
   }
   return null;
 }
@@ -439,6 +456,7 @@ async function stewardArbiterDrain() {
   // 开关在排队期间被关掉:全部放行(仲裁不生效时不该有人还被它挡着)。
   if (!config || config.stewardEnabledV1 !== true) {
     for (const entry of [...stewardArbiter.queue]) {
+      if (entry.hold) continue;   // its folder is being made: let in here now, it would run twice. The end of that wakes the queue again.
       const i = stewardArbiter.queue.indexOf(entry);
       if (i >= 0) stewardArbiter.queue.splice(i, 1);
       stewardArbiterDetach(entry);
@@ -448,10 +466,10 @@ async function stewardArbiterDrain() {
   }
   stewardArbiterStarvationBump(Date.now());
   for (const entry of [...stewardArbiter.queue]) {
-    if (entry.cancelled || stewardArbiter.queue.indexOf(entry) < 0) continue;
+    if (entry.cancelled || entry.hold || stewardArbiter.queue.indexOf(entry) < 0) continue;
     const blocked = await stewardArbiterBlocked(entry, config);
     const at = stewardArbiter.queue.indexOf(entry);   // await 期间队列可能被别的路径改过,重新定位
-    if (entry.cancelled || at < 0) continue;
+    if (entry.cancelled || entry.hold || at < 0) continue;
     // 116-3 P0-5:waited 在这里置(而不是入队时)—— 全新条目现在也先入队,只有【真的被挡住】的那些
     // 才该在事件流里出现 waiting/acquired/released 三帧。
     if (blocked) {
@@ -508,7 +526,7 @@ async function stewardAcquireTurnSlot(input) {
   const entry = {
     sessionId, execution, executionOwner: opts.executionOwner || null,
     sharedRoot: opts.toolScoped === true && config.stewardWorkspaceParallelV1 === true && typeof opts.cwd === 'string' && opts.cwd.trim()
-      ? path.resolve(opts.cwd) : '',
+      ? workspaceBaselinePathKey(opts.cwd) : '',   // Windows: C:\Work and c:\work are one folder, for the tool leases too
     title: stewardSanitizeText(opts.title || ''),
     cwdKey: stewardArbiterCwdKey(opts.cwd),
     enqueuedAt: Date.now(),
@@ -519,6 +537,8 @@ async function stewardAcquireTurnSlot(input) {
     wait: null,
     waitSignature: '',
     lastResource: '',
+    turn: opts.turn || null,
+    hold: false,
     resolve: null,
     onAbort: null,
     onEvent: typeof opts.onEvent === 'function' ? opts.onEvent : null,
@@ -592,6 +612,37 @@ function stewardArbiterPrioritize(sessionId) {
   stewardArbiterScheduleDrain();
   return { ok: true, sessionId: sid, prioritized: true };
 }
+
+// "Work together" (a button of the person, never a tool of the steward): this one waiting turn no longer waits for the folder.
+// The other limits still hold. From the moment it starts both turns count as sharing the folder (02 registerWorkspaceAttribution).
+function stewardArbiterWorkTogether(sessionId) {
+  const entry = stewardArbiter.queue.find(row => !row.cancelled && row.sessionId === sessionId);
+  if (!entry) return { ok: true, sessionId, together: false, reason: 'not_waiting' };
+  entry.together = true;
+  logEvent({ kind: 'steward_arbiter_together', sessionId, cwdKey: entry.cwdKey, holder: entry.wait?.lock?.sessionId || '' });
+  stewardArbiterScheduleDrain();
+  return { ok: true, sessionId, together: true };
+}
+// Another folder is made for a turn that waits (13bt). Until that is done it keeps its place and does not start. null: it does
+// not wait for a folder (any more). { making: true }: its folder is being made already.
+function stewardArbiterHold(sessionId) {
+  const entry = stewardArbiter.queue.find(row => !row.cancelled && row.sessionId === sessionId);
+  if (entry?.hold) return { making: true };
+  if (!entry?.turn || !entry.wait?.lock) return null;
+  entry.hold = true;
+  return entry;
+}
+function stewardArbiterLetGo(entry) { entry.hold = false; stewardArbiterScheduleDrain(); }
+const stewardArbiterWaits = entry => !entry.cancelled && stewardArbiter.queue.includes(entry);
+function stewardArbiterMove(entry, cwd) {
+  entry.cwdKey = stewardArbiterCwdKey(cwd);
+  if (entry.sharedRoot) entry.sharedRoot = workspaceBaselinePathKey(cwd);
+}
+// The holder begins or stops to wait for a person: whoever waits for it says so at once.
+RUYI_EVENTS.subscribe((name, payload) => {
+  if ((name === 'thread.needs_you' || name === 'thread.state') && payload
+    && stewardArbiter.queue.some(entry => entry.wait?.lock?.sessionId === payload.sessionId)) stewardArbiterScheduleDrain();
+});
 
 // 配置写完之后立刻按新上限唤醒一次队列(§8.10「点开即改,改完立即生效,不需重启」)。不这么接的话,
 // 「同时最多 N 条」调大之后要等下一次回合释放才生效 —— 用户看到的就是「改了没反应」。

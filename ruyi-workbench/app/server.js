@@ -2454,6 +2454,8 @@ const ROUTE_AUTH = [
   // 116h(27 号文 §3.1 116h 行 / §8.10):线程间仲裁的只读状态与插队。
   { m: 'GET', p: '/api/steward/arbiter', auth: 'token' },
   { m: 'POST', p: '/api/steward/arbiter/prioritize', auth: 'token' },
+  { m: 'POST', p: '/api/steward/arbiter/together', auth: 'token' },
+  { m: 'POST', p: '/api/steward/arbiter/elsewhere', auth: 'token' },
   // 第116波116-2e(27号文§4「面板」): 管家记忆面板。读面透出的是「管家记得的关于你」的全部原文
   // (身份/偏好/习惯),写面能改能清 —— 敏感度同上,六条一律 token 级(不给 token-browser)。
   { m: 'GET', p: '/api/steward/memory', auth: 'token' },
@@ -19098,6 +19100,7 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
 // ThreadHooks.turnEvent(session, runId, event)   回合的每个事件(10 的 emit);ThreadHooks.follow(req, res) 从中途看一个正在跑的回合。都由 13bs 填。
 // ThreadHooks.keepWords(session, owner, { body, error })  收下的话在回合开始之前就没有了回合:记进线程(13br;10 的收尾调)。
 // ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
+// ThreadHooks.elsewhere(req, res)  a turn that waits for its folder goes to another one (13bt).
 const ThreadHooks = {};
 
 // 3.2(155 号文 §3.2 第 3 条):开线程的唯一入口。线程是谁开的只决定下面这张表里的几格(谁替你做决定、收件箱管不管它),
@@ -19714,15 +19717,41 @@ async function journalCurrentFileImage(file) {
     throw error;
   } finally { if (handle) await handle.close(); }
 }
+// A worktree that its repository knows: `.git` in the folder names the entry in the repository, and the entry names the folder.
+// One side alone proves nothing, anybody can write such a file. Returns the folder of the repository, '' otherwise. Git is not run.
+function registeredWorktreeHome(dir) {
+  const line = file => { const stat = fs.lstatSync(file); return stat.isFile() && stat.size <= 8192 ? fs.readFileSync(file, 'utf8').trim() : ''; };
+  const real = file => workspaceBaselinePathKey(fs.realpathSync.native(file));
+  try {
+    const link = path.join(dir, '.git'), named = (/^gitdir: ([^\r\n]+)$/.exec(line(link)) || [])[1];
+    if (!named || /^[\\/]{2}/.test(named)) return '';   // no other computer is asked because a file says so
+    const entry = fs.realpathSync.native(path.resolve(dir, named)), back = line(path.join(entry, 'gitdir'));
+    if (!back || /^[\\/]{2}/.test(back) || real(path.resolve(entry, back)) !== real(link)) return '';
+    const repository = path.dirname(path.dirname(entry));
+    return path.basename(path.dirname(entry)) === 'worktrees' && path.basename(repository) === '.git' ? workspaceBaselinePathKey(path.dirname(repository)) : '';
+  } catch { return ''; }
+}
+function worktreeApartFrom(dir, root) {
+  const home = registeredWorktreeHome(dir);
+  try { return !!home && pathWithinRoot(workspaceBaselinePathKey(fs.realpathSync.native(root)), home); } catch { return false; }
+}
+// Two conversations work on the same files: in one folder, or one of them below the other. A registered worktree inside its
+// repository has files of its own, and the listings of the repository leave it out.
+function workspaceRootsShared(a, b) {
+  if (a === b) return true;
+  const [outer, inner] = pathWithinRoot(b, a) ? [a, b] : [b, a];
+  if (!pathWithinRoot(inner, outer)) return false;
+  for (let dir = inner; dir !== outer; dir = path.dirname(dir)) if (worktreeApartFrom(dir, outer)) return false;
+  return true;
+}
 function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace) {
   const cwd = normalizeCwd(requestedCwd, defaultWorkspace);
   let root;
   try { root = workspaceBaselinePathKey(fs.realpathSync.native(cwd)); }
   catch { root = workspaceBaselinePathKey(cwd); }
   const owner = { sessionId, root, shared: false };
-  const contains = (a,b) => a === b || b.startsWith(a.endsWith(path.sep) ? a : a + path.sep);
   for (const other of workspaceAttributionOwners) {
-    if (other.sessionId !== sessionId && (contains(root, other.root) || contains(other.root, root))) {
+    if (other.sessionId !== sessionId && workspaceRootsShared(root, other.root)) {
       owner.shared = other.shared = true;
     }
   }
@@ -19837,6 +19866,7 @@ async function captureTreeWorkspaceBaseline(scopeRoot, deadline = Number.POSITIV
       if (!['ENOENT', 'ENOTDIR'].includes(error.code)) unread.push(dir);
       return [];
     });
+    if (dir !== scopeRoot && rows.some(row => row.name === '.git' && row.isFile()) && worktreeApartFrom(dir, scopeRoot)) continue;
     for (const row of rows) {
       if (Date.now() >= deadline) { truncated = true; truncatedReason = 'time_budget'; break; }
       if (visited >= WORKSPACE_BASELINE_MAX_FILES) { truncated = true; truncatedReason = 'file_limit'; break; }
@@ -20091,7 +20121,7 @@ async function listTurnFiles(root, budgetMs) {
     await Promise.all(folderChunk.map(async ({ dir, depth, documentsOnly }) => {
       const rows = await fsp.readdir(dir, { withFileTypes: true }).catch(error => { if (error.code !== 'ENOENT') failed = failed || dir === root || error.code; return []; });
       entries += rows.length;
-      if (entries > TURN_FILE_MAX_ENTRIES) return;
+      if (entries > TURN_FILE_MAX_ENTRIES || depth && rows.some(row => row.name === '.git' && row.isFile()) && worktreeApartFrom(dir, root)) return;
       const wanted = [];
       for (const row of rows) {
         const file = path.join(dir, row.name), name = row.name.toLowerCase();
@@ -20125,7 +20155,7 @@ function turnFileLedger(sessionId, turnSeq) {
 function otherWorkInFolder(sessionId, root, unseen) {
   const own = workspaceBaselinePathKey(root);
   return [...workspaceAttributionOwners].some(other => other.sessionId !== sessionId
-    && (pathWithinRoot(own, other.root) || pathWithinRoot(other.root, own)) && (!unseen || [...turnFileLedgers.values()].some(ledger => ledger.sessionId === other.sessionId && ledger.open)));
+    && workspaceRootsShared(own, other.root) && (!unseen || [...turnFileLedgers.values()].some(ledger => ledger.sessionId === other.sessionId && ledger.open)));
 }
 async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder) {
   if (otherWorkInFolder(sessionId, root, holdsFolder)) return [];
@@ -61864,7 +61894,7 @@ function stewardThreadStateRank(state) {
 // label 是服务端中文整句(给 agent 工具与日志读);W2-F5:前端按 reason ＋ 结构化字段(pending / blockedBy / axis·spent·limit / ahead)
 // 自己取本地化文案,英文界面不再印中文 label —— 所以每个原因都把它句子里用到的数带出来(只加字段,label 一个字没动)。
 const STEWARD_WAIT_REASONS = Object.freeze(['needs_you', 'lock', 'budget', 'slot']);
-const STEWARD_WAIT_LABELS = Object.freeze({ needs_you: '等你', lock: '等锁', budget: '等预算', slot: '等并发位' });
+const STEWARD_WAIT_LABELS = Object.freeze({ needs_you: '等你', lock: '等文件夹', budget: '等预算', slot: '等并发位' });
 function waitReasonFor(thread, ctx) {
   const t = (thread && typeof thread === 'object') ? thread : {};
   const c = (ctx && typeof ctx === 'object') ? ctx : {};
@@ -61878,8 +61908,8 @@ function waitReasonFor(thread, ctx) {
     const who = title || sessionId;
     return {
       reason: 'lock',
-      label: who ? `等锁：同一个文件夹被「${who}」占着` : '等锁：同一个文件夹被别的线程占着',
-      blockedBy: { sessionId, title },
+      label: !who ? '等文件夹：另一条线程正在这里干活' : lock.asks ? `等文件夹：「${who}」占着它，在等你答复` : `等文件夹：「${who}」正在这里干活`,
+      blockedBy: { sessionId, title, ...(lock.asks ? { asks: String(lock.asks) } : {}), ...(lock.queued ? { queued: true } : {}) },
     };
   }
   const budget = (c.budget && typeof c.budget === 'object') ? c.budget : null;
@@ -88787,7 +88817,6 @@ async function runSessionTurn(input) {
     },
   };
   recordSessionExecutionOwner(session.id, settleEntry);
-  settleEntry.promise.then(registerWorkspaceAttribution(session.id, body.cwd || session.cwd, config.defaultWorkspace));
   ownSettleEntry = settleEntry;
   let turnError = '';
   let privacySettingsResult = null;
@@ -88864,7 +88893,7 @@ async function runSessionTurn(input) {
         // Child CLI nodes take a workspace lease in runSubAgent. Direct CLI
         // turns and thread relay admission retain the exclusive arbiter path.
         toolScoped: !!provider && config.stewardWorkspaceParallelV1 === true && source !== 'thread_relay',
-        sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit,
+        sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit, turn: { body, session },   // turn: the person can send it to another folder while it waits (13bt)
       });
       // 排队中被 /api/stop 或断线取消:这不是错误,是「没跑成」。抛一个带 code 的哨兵,由下面的 catch
       // 翻成一条 process/stopped(而不是 error 事件)—— 返回值里 stopped:true、ok:true,与被停的回合同形。
@@ -88873,6 +88902,7 @@ async function runSessionTurn(input) {
       }
     }
     assertSessionExecutionOwner(session.id, settleEntry);
+    settleEntry.promise.then(registerWorkspaceAttribution(session.id, body.cwd || session.cwd, config.defaultWorkspace));   // only now: who merely waits shares nothing
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
     if (pinnedRoute?.engine === 'openai' && !provider) {
@@ -92545,9 +92575,10 @@ async function gitReadOnlyGuard(cwd, timeoutMs) {
   const bad = [...names, ...hooks].find(n => /[=\r\n]/.test(n));
   if (bad) return { ok: false, refused: true, name: bad };
   const flags = [...GIT_READ_ONLY_FLAGS];
-  for (const n of hooks) flags.push('-c', `hook.${n}.enabled=false`, '-c', `hook.${n}.event=`);
+  const hookFlags = hooks.flatMap(n => ['-c', `hook.${n}.enabled=false`, '-c', `hook.${n}.event=`]);   // alone for 13bt, which needs the filters
+  flags.push(...hookFlags);
   for (const n of names) flags.push('-c', `filter.${n}.clean=`, '-c', `filter.${n}.smudge=`, '-c', `filter.${n}.process=`, '-c', `filter.${n}.required=false`);
-  return { ok: true, flags, names, top: copy.top, partial };
+  return { ok: true, flags, hookFlags, names, top: copy.top, partial };
 }
 function gitReadOnlyGuardError(guard, cwd) {
   if (guard && guard.redirected) {
@@ -123151,7 +123182,7 @@ function stewardArbiterResourceOf(wait) {
 }
 // 等待原因的「有没有变」签名:变了才重发一条 waiting 事件(ahead 递减也算变 —— 用户要看见队伍在动)。
 function stewardArbiterWaitSignature(wait) {
-  if (wait && wait.lock) return `lock:${wait.lock.sessionId}`;
+  if (wait && wait.lock) return `lock:${wait.lock.sessionId}:${wait.lock.asks || ''}:${wait.lock.queued ? 'queued' : ''}`;
   if (wait && wait.budget) return `budget:${wait.budget.axis}`;
   if (wait && wait.slot) return `slot:${Math.max(0, Number(wait.slot.ahead) || 0)}`;
   return '';
@@ -123161,7 +123192,7 @@ function stewardArbiterEmit(entry, state, resource, blockers, wait) {
   if (!entry || typeof entry.onEvent !== 'function') return;
   const payload = { type: 'agent_resource', state, resources: [String(resource || '')] };
   if (Array.isArray(blockers) && blockers.length) payload.blockers = blockers.map(String);
-  if (wait && !wait.lock) payload.wait = waitReasonFor({ pending: 0 }, wait);   // the page says it in words: which limit, how much
+  if (wait) payload.wait = { ...waitReasonFor({ pending: 0 }, wait), ...(wait.lock && !stewardArbiterCanLeave(entry) ? { stays: true } : {}) };   // the page says it in words: who holds the folder, which limit, how much
   try { entry.onEvent(payload); } catch { /* sink 已断,等待照常 */ }
 }
 
@@ -123207,18 +123238,35 @@ async function stewardArbiterBudget(config) {
 // 判定顺序即优先级(§3.1 116h「原因单一性」):锁 > 预算 > 并发位。needs_you 在更上游就短路了。
 // 同目录仅在双方都由内置工具租约保护时并行。CLI、团队、不同路径别名与关闭并行的回合
 // 依旧独占目录。已排队的独占回合会挡住后到的共享回合，防止连续读任务饿死写者。
+// The holder stands still until a person answers it. Only the memory of this process counts: a row in the journal may be
+// left over from a turn that is gone.
+function stewardArbiterHolderAsks(sessionId) {
+  for (const [kind, table] of [['question', pendingQuestions], ['permission', pendingPermissions], ['plan', pendingPlans]]) {
+    for (const row of table.values()) if (row && row.sessionId === sessionId && !row.commandApplying) return kind;
+  }
+  return '';
+}
+// May this turn go to work in another folder (13bt)? A thread that has not begun moves itself. One that has been talking goes on in
+// a new thread, and that takes only the person's own words with it.
+function stewardArbiterCanLeave({ turn, executionOwner: owner }) {
+  if (!turn || !owner) return false;
+  const fresh = !Number(turn.session.turnSeq) && !turn.session.messages.length;
+  return owner.source === 'http' ? fresh || owner.userWords.length > 0 : fresh && owner.source === 'steward';
+}
 function stewardArbiterCwdLock(entry) {
+  if (entry.together) return null;   // a person said that both may work in the folder at once
   const shares = other => entry.sharedRoot && entry.sharedRoot === other.sharedRoot;
   for (const run of stewardArbiter.running.values()) {
     if (run.sessionId === entry.sessionId) continue;   // 同一条线程的两个回合由既有 supersede 语义管
     if (run.cwdKey !== entry.cwdKey || shares(run)) continue;
-    return { sessionId: run.sessionId, title: run.title, cwdKey: run.cwdKey };
+    const asks = stewardArbiterHolderAsks(run.sessionId);
+    return { sessionId: run.sessionId, title: run.title, cwdKey: run.cwdKey, ...(asks ? { asks } : {}) };
   }
   // 队列里排在它【前面】的同 cwd 条目也算锁:否则后来者会在先到者之前抢到那把锁(FIFO 公平性)。
   for (const row of stewardArbiter.queue) {
     if (row === entry) break;
     if (row.cancelled || row.sessionId === entry.sessionId) continue;
-    if (row.cwdKey === entry.cwdKey && !shares(row)) return { sessionId: row.sessionId, title: row.title, cwdKey: row.cwdKey };
+    if (row.cwdKey === entry.cwdKey && !shares(row)) return { sessionId: row.sessionId, title: row.title, cwdKey: row.cwdKey, queued: true };
   }
   return null;
 }
@@ -123461,6 +123509,7 @@ async function stewardArbiterDrain() {
   // 开关在排队期间被关掉:全部放行(仲裁不生效时不该有人还被它挡着)。
   if (!config || config.stewardEnabledV1 !== true) {
     for (const entry of [...stewardArbiter.queue]) {
+      if (entry.hold) continue;   // its folder is being made: let in here now, it would run twice. The end of that wakes the queue again.
       const i = stewardArbiter.queue.indexOf(entry);
       if (i >= 0) stewardArbiter.queue.splice(i, 1);
       stewardArbiterDetach(entry);
@@ -123470,10 +123519,10 @@ async function stewardArbiterDrain() {
   }
   stewardArbiterStarvationBump(Date.now());
   for (const entry of [...stewardArbiter.queue]) {
-    if (entry.cancelled || stewardArbiter.queue.indexOf(entry) < 0) continue;
+    if (entry.cancelled || entry.hold || stewardArbiter.queue.indexOf(entry) < 0) continue;
     const blocked = await stewardArbiterBlocked(entry, config);
     const at = stewardArbiter.queue.indexOf(entry);   // await 期间队列可能被别的路径改过,重新定位
-    if (entry.cancelled || at < 0) continue;
+    if (entry.cancelled || entry.hold || at < 0) continue;
     // 116-3 P0-5:waited 在这里置(而不是入队时)—— 全新条目现在也先入队,只有【真的被挡住】的那些
     // 才该在事件流里出现 waiting/acquired/released 三帧。
     if (blocked) {
@@ -123530,7 +123579,7 @@ async function stewardAcquireTurnSlot(input) {
   const entry = {
     sessionId, execution, executionOwner: opts.executionOwner || null,
     sharedRoot: opts.toolScoped === true && config.stewardWorkspaceParallelV1 === true && typeof opts.cwd === 'string' && opts.cwd.trim()
-      ? path.resolve(opts.cwd) : '',
+      ? workspaceBaselinePathKey(opts.cwd) : '',   // Windows: C:\Work and c:\work are one folder, for the tool leases too
     title: stewardSanitizeText(opts.title || ''),
     cwdKey: stewardArbiterCwdKey(opts.cwd),
     enqueuedAt: Date.now(),
@@ -123541,6 +123590,8 @@ async function stewardAcquireTurnSlot(input) {
     wait: null,
     waitSignature: '',
     lastResource: '',
+    turn: opts.turn || null,
+    hold: false,
     resolve: null,
     onAbort: null,
     onEvent: typeof opts.onEvent === 'function' ? opts.onEvent : null,
@@ -123614,6 +123665,37 @@ function stewardArbiterPrioritize(sessionId) {
   stewardArbiterScheduleDrain();
   return { ok: true, sessionId: sid, prioritized: true };
 }
+
+// "Work together" (a button of the person, never a tool of the steward): this one waiting turn no longer waits for the folder.
+// The other limits still hold. From the moment it starts both turns count as sharing the folder (02 registerWorkspaceAttribution).
+function stewardArbiterWorkTogether(sessionId) {
+  const entry = stewardArbiter.queue.find(row => !row.cancelled && row.sessionId === sessionId);
+  if (!entry) return { ok: true, sessionId, together: false, reason: 'not_waiting' };
+  entry.together = true;
+  logEvent({ kind: 'steward_arbiter_together', sessionId, cwdKey: entry.cwdKey, holder: entry.wait?.lock?.sessionId || '' });
+  stewardArbiterScheduleDrain();
+  return { ok: true, sessionId, together: true };
+}
+// Another folder is made for a turn that waits (13bt). Until that is done it keeps its place and does not start. null: it does
+// not wait for a folder (any more). { making: true }: its folder is being made already.
+function stewardArbiterHold(sessionId) {
+  const entry = stewardArbiter.queue.find(row => !row.cancelled && row.sessionId === sessionId);
+  if (entry?.hold) return { making: true };
+  if (!entry?.turn || !entry.wait?.lock) return null;
+  entry.hold = true;
+  return entry;
+}
+function stewardArbiterLetGo(entry) { entry.hold = false; stewardArbiterScheduleDrain(); }
+const stewardArbiterWaits = entry => !entry.cancelled && stewardArbiter.queue.includes(entry);
+function stewardArbiterMove(entry, cwd) {
+  entry.cwdKey = stewardArbiterCwdKey(cwd);
+  if (entry.sharedRoot) entry.sharedRoot = workspaceBaselinePathKey(cwd);
+}
+// The holder begins or stops to wait for a person: whoever waits for it says so at once.
+RUYI_EVENTS.subscribe((name, payload) => {
+  if ((name === 'thread.needs_you' || name === 'thread.state') && payload
+    && stewardArbiter.queue.some(entry => entry.wait?.lock?.sessionId === payload.sessionId)) stewardArbiterScheduleDrain();
+});
 
 // 配置写完之后立刻按新上限唤醒一次队列(§8.10「点开即改,改完立即生效,不需重启」)。不这么接的话,
 // 「同时最多 N 条」调大之后要等下一次回合释放才生效 —— 用户看到的就是「改了没反应」。
@@ -127278,6 +127360,17 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     return send(res, json({ ok: true, ...await stewardArbiterState(config) }));
   }
 
+  if (req.method === 'POST' && pathname === '/api/steward/arbiter/together') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    const sid = safeSessionId((await readJsonBody(req)).sessionId);
+    return send(res, sid ? json(stewardArbiterWorkTogether(sid)) : apiSessionIdInvalid());
+  }
+
+  if (req.method === 'POST' && pathname === '/api/steward/arbiter/elsewhere') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    return ThreadHooks.elsewhere(req, res);
+  }
+
   if (req.method === 'POST' && pathname === '/api/steward/arbiter/prioritize') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const config = await readConfig();
@@ -127779,6 +127872,152 @@ ThreadHooks.follow = async function followThread(req, res) {
   display.write({ type: 'follow_live' }).catch(lost);   // from here on it is live: a page draws what it has got so far in one go
   log.readers.add(reader);
   return undefined;
+};
+
+// A thread waits for its folder and the person does not want to wait (3.4): the same sentence, with its attachments, goes to
+// work in another folder at once.
+//
+//   POST /api/steward/arbiter/elsewhere  { sessionId, uncommitted?, empty? }
+//
+//   The folder is a repository    a worktree on a branch of its own, from the last commit. Files that are not committed yet are
+//                                 not in it: refused once with their number (thread.copy_uncommitted), `uncommitted` goes on.
+//                                 Nothing is merged back and nothing deletes it. If git cannot do it, the answer says why
+//                                 (thread.copy_failed), and `empty` takes an empty folder instead.
+//                                 The copy has all folders of the repository. If something is switched off for one of them, it is
+//                                 refused with its name (thread.folder_limited_inside); `empty` is still possible.
+//   It is not                     a new empty folder where the steward puts its own (13k stewardDeriveThreadCwd)
+//
+//   The thread has not begun      it moves itself: the turn that waits goes on in the new folder.
+//   It has been talking           a new thread with the conversation so far, named after the old one. Claude Code loses its own
+//                                 memory of a conversation when the folder changes, so the old thread is not moved.
+//
+// Engine and permission are those of the thread. A folder with something switched off (reading, writing, commands) is not
+// left this way: in the new one it would be allowed. While the folder is made the turn keeps its place and does not start, so
+// it runs once, here or there. Nothing happens, { moved: false }, if it was its turn already, if the person stopped it or said
+// something else meanwhile (reason 'stopped'), and if the folder is being made already (reason 'being_made').
+const threadFolderFail = (code, params = {}, message = '') => Object.assign(new Error(message), { apiCode: code, params, statusCode: 409 });
+const threadFolderWhy = said => redact(said?.timedOut ? 'git: timeout' : String(said?.stderr || said?.error?.message || '')).trim().slice(0, 300);
+
+// git may be missing, too slow, or refuse the folder of another user. Surely no repository is only a folder without .git, there and above.
+async function threadFolderHasGit(from) {
+  for (let dir = await realpathForContainment(from), up; ; dir = up) {
+    if (await fsp.lstat(path.join(dir, '.git')).then(() => true, error => !['ENOENT', 'ENOTDIR'].includes(error.code))) return true;
+    if ((up = path.dirname(dir)) === dir) return false;
+  }
+}
+async function threadFolderCopy({ top, hookFlags }, dir, slug) {
+  // `add` runs the filters of the person's git (files in git-lfs need them), but no hooks: nobody expects them from this button.
+  const git = (args, options) => runGit(['-c', 'core.hooksPath=' + process.execPath, ...hookFlags, '-C', top, ...args], top, 10 * 60 * 1000, options);
+  const name = 'ruyi/' + (slug.replace(/[\s~^:?*[\]\\{}@'"`$&|;<>()!#%]+/g, '-').replace(/\.{2,}/g, '.').replace(/(\.lock)+$/i, '').replace(/^[-.]+|[-.]+$/g, '') || 'thread');
+  let branch = name;
+  for (let i = 2; (await git(['rev-parse', '--verify', '--quiet', 'refs/heads/' + branch])).ok; i++) branch = name + '-' + i;
+  const added = await git(['worktree', 'add', '-q', '-b', branch, dir, 'HEAD'], { commits: true });
+  if (added.ok) return branch;
+  await git(['worktree', 'remove', '--force', dir]); await git(['worktree', 'prune']); await git(['branch', '-D', branch]);
+  throw threadFolderFail('thread.copy_failed', {}, threadFolderWhy(added));
+}
+// -> { cwd, kind: 'copy' | 'empty', branch, undo }
+async function threadFolderMake({ title, from, sessionId, config, empty, uncommitted }) {
+  let top = '', guard;
+  if (!empty) {
+    guard = await gitReadOnlyGuard(from, 15000);
+    if (guard.ok) {
+      top = guard.top;
+      const limited = await threadFolderLimited(top, config, true);
+      if (limited) throw threadFolderFail('thread.folder_limited_inside', { folder: limited });
+      const git = args => runGit([...guard.flags, '-C', top, ...args], top, 30000);
+      if (!(await git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])).ok) throw threadFolderFail('thread.copy_no_commit', {});
+      const open = await git(['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=dirty']);
+      const count = String(open.stdout || '').split('\0').filter(Boolean).length;
+      if (!open.ok) throw threadFolderFail('thread.copy_failed', {}, threadFolderWhy(open));
+      if (count && !uncommitted) throw threadFolderFail('thread.copy_uncommitted', { count });
+    } else if (guard.redirected || guard.top || await threadFolderHasGit(from)) throw threadFolderFail('thread.copy_failed', {}, threadFolderWhy(guard.res));
+  }
+  const dir = await stewardDeriveThreadCwd(title, sessionId, config);
+  if (!dir) throw threadFolderFail('thread.folder_failed', { folder: String(config.stewardWorkspaceRoot || '') });
+  const key = stewardFoldWorkspacePath(stewardCanonWorkspacePath(dir));
+  const drop = async () => {
+    await stewardDiscardDerivedWorkspaceDir(dir);
+    if (!fs.existsSync(dir)) await mutateConfig(async current => {
+      current.stewardManagedWorkspaces = (current.stewardManagedWorkspaces || []).filter(row => stewardFoldWorkspacePath(stewardCanonWorkspacePath(row?.path)) !== key); return {};
+    }).catch(() => {});
+  };
+  if (!top) return { cwd: dir, kind: 'empty', branch: '', undo: drop };
+  let branch;
+  try { branch = await threadFolderCopy(guard, dir, path.basename(dir)); } catch (error) { await drop(); throw error; }
+  const below = path.join(dir, path.relative(top, await realpathForContainment(from)));   // the thread worked in a folder of the repository
+  return { cwd: fs.existsSync(below) ? below : dir, kind: 'copy', branch, async undo() {
+    await runGit(['-C', top, 'worktree', 'remove', '--force', dir], top, 60000); await runGit(['-C', top, 'branch', '-D', branch], top, 15000); await drop();
+  } };
+}
+// The folder with something switched off that `dir` lies in, with `inside` also one that lies in `dir`; '' if there is none.
+async function threadFolderLimited(dir, config, inside = false) {
+  const real = async folder => workspaceBaselinePathKey(await realpathForContainment(folder)), here = await real(dir);
+  for (const row of config.workspaces || []) {
+    if (!row?.path || ![row.read, row.write, row.execute].includes(false)) continue;
+    const at = await real(row.path);
+    if (pathWithinRoot(here, at) || inside && pathWithinRoot(at, here)) return row.path;
+  }
+  return '';
+}
+// The thread that goes on in the new folder: the same conversation, engine and rights, and the words that waited. '' if they do not
+// wait any more.
+async function threadFolderContinue(entry, folder, config) {
+  const { body, session } = entry.turn, owner = entry.executionOwner, words = owner.userWords;
+  let old = await loadSession(session.id);
+  if (!old) throw sessionGoneError();
+  if (old.privacyHistoryV1) old = { ...old, messages: (await PrivacyGateway.restoreHistory(old.id, { messages: old.messages, providerHistory: [] })).messages };
+  const title = (stewardSpeaksEnglish(config) ? 'Continues: ' : '接着：') + sessionDisplayTitle(old);
+  const next = await openThread({ by: old.createdBy === 'steward' ? 'steward' : 'user', title, cwd: folder.cwd, messages: old.messages, engineRoute: old.engineRoute, shape(made) {
+    for (const key of ['engineRouteScope', 'permissionMode', 'desktopTools', 'skills', 'memories', 'memoriesExplicit', 'memoryExclusions', 'stewardTaint']) if (old[key] !== undefined) made[key] = structuredClone(old[key]);
+    // An import forgets who said a sentence (02 sanitizeImportedSessionMessages). Here it stays known: what the steward or a notice said is not the person's word.
+    made.messages = old.messages.map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { ...m.meta, imported: true } }));
+    made.relatedSessionId = old.id;
+  } });
+  // No await from here to the launch: a stop or a newer sentence came before this line, or it finds the words in the new thread.
+  if (!stewardArbiterWaits(entry)) { await deleteSession(next.id); return ''; }
+  owner.userWords = [];   // from here on they belong to the new thread: the old turn, when it ends, keeps nothing (13br keepWords)
+  const launched = stewardLaunchTurn({ sessionId: next.id, message: words.map(said => said.content).filter(Boolean).join('\n\n'), attachments: words.flatMap(said => said.attachments || []), expectedCwd: folder.cwd,
+    source: 'http', byUser: true, permissionMode: body.permissionMode, engineRoute: body.engineRoute, agentTeam: body.agentTeam }, 'thread_elsewhere');
+  if (!await launched.registration) {
+    owner.userWords = words;
+    const failed = await launched.catch(error => ({ error: error?.message || error }));
+    await deleteSession(next.id).catch(() => {});
+    throw threadFolderFail('thread.not_started', {}, stewardSanitizeText(redact(String(failed?.error || ''))).slice(0, 200));
+  }
+  if (entry.cancelled) requestSessionExecutionStop(next.id, sessionExecutionSnapshot(next.id), 'stopped');   // stopped while it was handed over
+  try { entry.onEvent?.({ type: 'agent_resource', state: 'released', resources: [entry.lastResource], movedTo: next.id }); } catch { /* the page is gone */ }
+  stewardArbiterCancel(entry, 'moved');
+  return next.id;
+}
+
+ThreadHooks.elsewhere = async function elsewhere(req, res) {
+  const body = await readJsonBody(req), sessionId = safeSessionId(body.sessionId);
+  if (!sessionId) return send(res, apiSessionIdInvalid());
+  const entry = stewardArbiterHold(sessionId), stays = reason => send(res, json({ ok: true, moved: false, reason }));
+  if (!entry || entry.making) return stays(entry ? 'being_made' : undefined);
+  let folder;
+  try {
+    const config = await readConfig(), { session } = entry.turn, from = normalizeCwd(entry.turn.body.cwd || session.cwd, config.defaultWorkspace);
+    if (!stewardArbiterCanLeave(entry)) throw threadFolderFail('thread.cannot_move', {});
+    if (await threadFolderLimited(from, config)) throw threadFolderFail('thread.folder_limited', {});
+    const fresh = !Number(session.turnSeq) && !session.messages.length, said = String(entry.turn.body.message || '');
+    const title = isUntitledSessionTitle(session.title) ? sessionAutoTitle(said) || said.slice(0, 40) : session.title;
+    folder = await threadFolderMake({ title, from, sessionId, config, empty: body.empty === true, uncommitted: body.uncommitted === true });
+    const { cwd, kind, branch } = folder, goesOn = !stewardArbiterWaits(entry) ? '' : fresh ? sessionId : await threadFolderContinue(entry, folder, config);
+    if (!goesOn) { await folder.undo(); return stays('stopped'); }
+    if (fresh) {
+      session.cwd = entry.turn.body.cwd = cwd;
+      void updateSessionMeta(sessionId, { cwd }).catch(() => {});   // written when the turn has ended, also if it never begins
+      stewardArbiterMove(entry, cwd);
+    }
+    logEvent({ kind: 'thread_elsewhere', sessionId, to: goesOn, folder: kind });
+    return send(res, json({ ok: true, moved: true, sessionId: goesOn, cwd, kind, branch }));
+  } catch (error) {
+    if (folder) await folder.undo().catch(() => {});
+    if (error.apiCode === undefined || !error.params) throw error;
+    return send(res, apiFailure(error.apiCode, error.params, error.message, error.statusCode));
+  } finally { stewardArbiterLetGo(entry); }
 };
 
 // ============================================================================
