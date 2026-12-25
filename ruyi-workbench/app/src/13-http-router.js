@@ -933,7 +933,7 @@ async function handleApi(req, res, pathname) {
     // (修前只拦 === 'project',缺省 scope 能绕过去,在围栏外的 cwd 下建出项目目录)。换作用域时旧作用域是 project 也要校验。
     const moveFrom = body && (body.moveFromScope === 'global' || body.moveFromScope === 'project') ? body.moveFromScope : '';
     if ((memIn.scope !== 'global' || moveFrom === 'project') && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
-    if (moved && memIn.id && (moveFrom || memIn.scope) !== 'global') return send(res, memoryFolderMoved());
+    if (moved && (moveFrom || memIn.scope) !== 'global') return send(res, memoryFolderMoved());   // a new note too: its window names the project it was opened for
     const proposalSourceSessionId = body && body.proposalId ? String(body.sourceSessionId || '') : '';
     const proposalId = body && body.proposalId ? String(body.proposalId || '') : '';
     if (proposalId) {

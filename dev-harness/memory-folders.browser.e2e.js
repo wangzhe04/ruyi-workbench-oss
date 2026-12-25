@@ -70,6 +70,7 @@ const runner = createRunner('MEMORY FOLDERS BROWSER'), { ok } = runner, q = JSON
     await press('新建', `document.getElementById('memoryToolboxAddBtn')`); await until(`document.querySelector('.modal-backdrop:not(.hidden) textarea') ? 1 : null`);
     await ev(`(() => { const modal = [...document.querySelectorAll('.modal-backdrop:not(.hidden) .modal')].at(-1), put = (node, value) => { node.value = value; node.dispatchEvent(new Event('input', { bubbles: true })); }; put(modal.querySelector('input[type="text"], input:not([type])'), 'Aus neu'); put([...modal.querySelectorAll('textarea')].at(-1), '在新文件夹里记的'); return true; })()`); await shot('write');
     await press('保存', `[...document.querySelectorAll('.modal-backdrop:not(.hidden) .modal-foot button')].find(node => node.textContent.trim() === '保存')`); ok(Boolean(await library(['preise', 'ton', 'Aus neu'])) && (await kept('Kunde A')).length === 3, 'F2.4 在这里新建的一条进了那个项目');
+    const stale = await fx.request('POST', '/api/memory', { memory: { scope: 'project', name: 'Alt', body: 'Text' }, cwd: at.neu, projectKey: 'f'.repeat(16) }); ok(stale.status === 409 && (await kept('neu')).length === 3, `F2.4b 新建时说的项目已经不是这个文件夹的：不存（got ${stale.status}）`);
     await send(); ok(Boolean(await noLine()), 'F2.5 发出一句话，那一行就收起'); await fx.reload(); await open('neu'); ok(await quiet(), 'F2.6 重新打开也不再问');
 
     /* ── F3 ── */

@@ -78,3 +78,52 @@ test('with the same thread still open the answer goes to the folder of the quest
   const at = await open(); await press(at.buttons()[0]); await press(at.primary());
   assert.deepEqual(sent().map(({ action, cwd, sessionId }) => [action, cwd, sessionId]), [['merge', 'C:\\Afold', 'sA']]);
 });
+
+// The windows of the library. One domain and one page for all of them; what the page asks the server is written down.
+async function library() {
+  const sent = [], { document } = page;
+  document.body.replaceChildren();
+  for (const id of ['memoryList', 'memoryToolboxList', 'memorySummary', 'memoryCount', 'toastTray']) page.add('div', id);
+  let cwd = 'C:\\Afold'; state.currentSession = { id: 'sA', messages: [] };
+  const lists = { 'C:\\Afold': { projectKey: 'a'.repeat(16) }, 'C:\\Bfold': { projectKey: 'b'.repeat(16) } };
+  const real = page.api;
+  page.api = async (url, options) => {
+    if (options?.body) { sent.push({ url, ...options.body }); if (url === '/api/memory/draft') { await gate; return { ok: true, draft: { name: 'N', description: 'D', body: 'Text', sourceSessionId: 'sA' } }; } return { ok: true }; }
+    if (url.startsWith('/api/memory?')) return { ok: true, memories: [], projectKey: lists[cwd].projectKey, otherProjects: [{ projectKey: 'o'.repeat(16), label: 'alt', count: 2, items: [{ id: 'eins', name: 'eins' }, { id: 'zwei', name: 'zwei' }] }] };
+    return { ok: true };
+  };
+  let gate = Promise.resolve(), release = () => {};
+  const { createSkillsMemoryDomain } = await page.load('skills-memory.js'), { buildModal } = await page.load('modal.js');
+  const domain = createSkillsMemoryDomain({ currentWorkspace: () => cwd, buildModal: (title, body, foot, onCancel, more) => buildModal({ title, body, foot, onCancel, ...more }) });
+  await domain.refreshMemoryViews(); await settle();
+  const away = () => { cwd = 'C:\\Bfold'; state.currentSession = { id: 'sB', messages: [] }; };
+  const byText = async (selector, key) => { const { t } = await page.load('i18n.js'); return [...document.querySelectorAll(selector)].find(node => node.textContent === t(key)); };
+  const fill = () => { const fields = [...document.querySelectorAll('.modal .pb-field-input')]; fields[0].value = 'Name'; fields.at(-1).value = 'In Afold'; };
+  return { domain, sent, away, byText, fill, restore: () => { page.api = real; }, hold: () => { gate = new Promise(go => { release = go; }); return async () => { release(); await settle(); }; }, saved: () => sent.filter(row => row.url === '/api/memory') };
+}
+
+test('a new note is saved into the project of the folder the window was opened for', async () => {
+  const at = await library();
+  try {
+    await press(await at.byText('#memoryList button', 'memory.createNew')); at.away(); at.fill();
+    await press(await at.byText('.modal button', 'common.save'));
+    assert.deepEqual(at.saved().map(row => [row.cwd, row.sessionId, row.projectKey]), [['C:\\Afold', 'sA', 'a'.repeat(16)]]);
+  } finally { at.restore(); }
+});
+test('a note drafted from a thread is saved with that thread and its folder', async () => {
+  const at = await library();
+  try {
+    const release = at.hold(), drafting = at.domain.saveAsMemory(null); at.away(); await release(); await drafting; await settle();
+    await press(await at.byText('.modal button', 'common.save'));
+    assert.deepEqual(at.saved().map(row => [row.cwd, row.sessionId]), [['C:\\Afold', 'sA']]);
+  } finally { at.restore(); }
+});
+test('notes taken over from an earlier project all come to the folder they were asked for', async () => {
+  const at = await library(), real = page.api;
+  globalThis.confirm = () => true;
+  page.api = async (url, options) => { const answer = await real(url, options); if (url === '/api/memory/migrate') at.away(); return answer; };
+  try {
+    await press(await at.byText('#memoryList button', 'memory.migrateToCurrent'));
+    assert.deepEqual(at.sent.filter(row => row.url === '/api/memory/migrate').map(row => [row.id, row.cwd, row.sessionId]), [['eins', 'C:\\Afold', 'sA'], ['zwei', 'C:\\Afold', 'sA']]);
+  } finally { page.api = real; at.restore(); }
+});
