@@ -1476,6 +1476,12 @@ function mapInterventionTransitionFailure(result) {
   }, String(result && result.message || 'intervention cannot be delivered'));
 }
 
+// Who or what allowed a call, for the journal of a plan (04jg agreements).
+function permissionAgreedBy(command, source) {
+  if (command.decidedBy === 'steward') return 'steward';
+  if (source === 'permission_mode_change') return 'mode';
+  return command.consent === 'thread' ? 'thread' : 'card';
+}
 async function decideIntervention(command = {}) {
   const rawMissionId = String(command.missionId || '');
   const missionId = safeSessionId(rawMissionId);
@@ -1686,9 +1692,8 @@ async function decideIntervention(command = {}) {
       const decision = action === 'allow'
         ? { behavior: 'allow', updatedInput: payload.updatedInput, ...(payload.scope === 'session' ? { scope: 'session' } : {}) }
         : { behavior: 'deny', message: String(payload.message || 'denied by user') };
-      // Who or what allowed it, for the journal of a plan (04jg agreements). Beside the decision, not in it: the bridge of a CLI engine sends that on as it is (13ae).
-      const how = command.decidedBy === 'steward' ? 'steward' : source === 'permission_mode_change' ? 'mode' : command.consent === 'thread' ? 'thread' : 'card';
-      runtimeEntry.resolve(decision, { skipInterventionSettle: true, how });
+      // `how` stands beside the decision, not in it: the bridge of a CLI engine sends that on as it is (13ae).
+      runtimeEntry.resolve(decision, { skipInterventionSettle: true, how: permissionAgreedBy(command, source) });
       return { ok: true, delivered: true };
     }
     if (type === 'question') {

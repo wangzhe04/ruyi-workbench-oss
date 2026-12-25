@@ -500,6 +500,18 @@ Object.assign(RuyiHyperLink, (() => {
   const unstarted = (failure, step = 'expired') => ({step, ...failure});
   const uncontrolled = (module, name, ctx) => (!enabled(ctx.config) || !ctx.session || ctx.restricted || !module.brief?.tools.has(name)) &&
     problem('brief', 'Controlled work needs the original visible project, session and tool.');
+  // Says no when the user agreed to something else than these arguments (describe). Without a card there is nothing to compare.
+  const notAgreed = (bridge, args, ctx) => !!ctx?.agreed?.digest && ctx.agreed.digest !== agreedOn(bridge, args) &&
+    unstarted(problem('changed', 'What this call would make now is not what the user agreed to. Nothing was sent. Look at the plan again, then ask again.'), 'changed');
+  // The step of a plan as it goes out now. Without ok it says why nothing is sent.
+  async function controlledStep({module, entry, bridge, ctx, dir, studio, args, ticket, submits}) {
+    let step;
+    try {
+      step = await module.brief.open({dir,ctx,studio,read:studio.read,tools:connected({module,entry})}).submission(bridge.toolName,args,ticket);
+    } catch { step = problem('brief','Brief evidence unavailable. No work submitted.'); }
+    if (!step.ok) return submits ? unstarted(step) : step;
+    return notAgreed(bridge, step.expanded, ctx) || step;
+  }
   // The records of a project that has some. Asking what a call would make must not begin a history.
   async function existingProject(ctx) {
     const dir = path.join(paths.data, 'hyperlink', sha(await fsp.realpath(ctx.projectDir || ctx.workingDir || ctx.session.cwd)));
@@ -523,8 +535,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (!entry || !mcpToolAllowed(entry, name)) return problem('disabled', 'Toolbox component or tool disabled.');
     const { rlinkWait, rlinkBrief, ...requested } = input || {};
     let args=requested,managed;
-    const differs = value => !!ctx?.agreed?.digest && ctx.agreed.digest !== agreedOn(bridge, value) && unstarted(problem('changed', 'What this call would make now is not what the user agreed to. Nothing was sent. Look at the plan again, then ask again.'), 'changed');
-    if (rlinkBrief === undefined && differs(args)) return differs(args);
+    if (rlinkBrief === undefined && notAgreed(bridge, args, ctx)) return notAgreed(bridge, args, ctx);
     const toolRow = tool => toolOf(module, tool, {component:found.component,tools:client.tools});
     const {statusTool,cancelTool} = module, role = toolRow(name)?.role, submits = role === 'submit';
     const studio = studioOf(module, entry), launch = launchIdentity(entry), {identity} = studio;
@@ -676,12 +687,9 @@ Object.assign(RuyiHyperLink, (() => {
       if (!dir || !ctx.canPoll?.(ctx.config) || !mcpToolAllowed(entry,statusTool) || !mcpToolAllowed(client,statusTool) ||
           !module.brief.ready(client) || name!==statusTool && !keyName)
         return problem('brief',module.brief.needs);
-      try {
-        managed=await module.brief.open({dir,ctx,studio,read:studio.read,tools:connected({module,entry})}).submission(name,args,rlinkBrief);
-      } catch { managed=problem('brief','Brief evidence unavailable. No work submitted.'); }
-      if (!managed.ok) return submits ? unstarted(managed) : managed;
+      managed=await controlledStep({module,entry,bridge,ctx,dir,studio,args,ticket:rlinkBrief,submits});
+      if (!managed.ok) return managed;
       args=managed.expanded;
-      if (differs(args)) return differs(args);
     }
     const minted = !!keyName && args[keyName] === undefined;
     if (minted) args[keyName] = crypto.randomBytes(16).toString('hex');

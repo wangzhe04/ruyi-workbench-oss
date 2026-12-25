@@ -1946,6 +1946,14 @@ function refuseIfTightened(now, before, planLifted, mode) {
   if (now === 'block' && !planLifted || now === 'ask' && before === 'allow')
     throw new Error(`等待期间权限模式变成了 '${mode}',这次调用没有发出;仍然需要就再调用一次`);
 }
+// 第27f波:仅【无人值守(driverAuto)+ 用户 opt-in】时启用超时→存档暂停;否则维持"超时即拒杀"安全默认。
+function unattendedPause({ config, driverAuto, reg, session, saveOpts, tool, tier }) {
+  return (config.autonomyPauseOnTimeout && driverAuto) ? {
+    enabled: true, ttlMs: config.autonomyPauseTtlMs,
+    // 存档暂停开始:置 reg.pausePending 令 idle 看门狗豁免(否则 TTL 内先杀回合)。reg 是这一回合的登记(runOpenAiTurn)。
+    onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, saveOpts).catch(() => {}); },
+  } : null;
+}
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
@@ -4278,22 +4286,15 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           } else {
             if (gate === 'ask' && !bridge) resultObj = (await preflightWriteBoundary(tc.name, args, { session, config: callConfig(), workingDir })) || undefined;   // 走查 U5:越界的写不弹窗
             if (gate === 'ask' && !resultObj) {
-              // 第27f波:仅【无人值守(driverAuto)+ 用户 opt-in】时启用超时→存档暂停;否则维持"超时即拒杀"安全默认。
-              const pauseOpts = (config.autonomyPauseOnTimeout && driverAuto) ? {
-                enabled: true, ttlMs: config.autonomyPauseTtlMs,
-                // 存档暂停开始:置 reg.pausePending 令 idle 看门狗豁免(否则 TTL 内先杀回合)。onPause 闭包持 reg(runOpenAiTurn 作用域)。
-                onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool: tc.name, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, turnSaveOpts).catch(() => {}); },
-              } : null;
-              const asked = await askAboutCall(args, { ctx: { session, config, workingDir }, stopped, allowed: given => gateWithLiveMode(tier, tc.name, given) === 'allow',
-                target: given => { const inner = unwrapToolInvokeCall({ name: tc.name, input: given }); return { bridge: resolveBridge(bridgedRoute, inner.name), input: inner.input }; },
-                change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, tc.name) : edited,
-                ask: async (given, facts) => requestNativePermission(session.id, tc.name, given, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { ...facts, alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, given, { session, config: callConfig(), workingDir }), owner: executionOwner, canUndo: await toolCallCanUndo(tc.name, given, { session, config, workingDir }),
-                  stillAsks: () => gateWithLiveMode(tier, tc.name, given) !== 'allow' }) });   // 128f-⑪
+              const pauseOpts = unattendedPause({ config, driverAuto, reg, session, saveOpts: turnSaveOpts, tool: tc.name, tier });
+              const asked = await askAboutCall(args, callQuestion({ name: tc.name, bridge, ctx: { session, config, workingDir }, configNow: callConfig, stopped,
+                routeOf: name => resolveBridge(bridgedRoute, name), gateNow: given => gateWithLiveMode(tier, tc.name, given),
+                put: async (given, origin) => requestNativePermission(session.id, tc.name, given, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts,
+                  { ...await origin(), owner: executionOwner }) }));
               reg.pausePending = false; // 决定/TTL-deny/clearPending 任一使 await 返回 → 解除暂停豁免;并把看门狗时钟重置(暂停不算空闲)
               reg.lastEventAt = Date.now();
-              if (asked.refusal) resultObj = asked.refusal;   // this step of a plan is over: nobody was asked
-              else if (!asked.agreed) resultObj = { ok: false, error: (asked.decision && asked.decision.message) || 'denied by user' };
-              else ({ args, agreed } = asked);
+              resultObj = callNotAllowed(asked);
+              if (!resultObj) ({ args, agreed } = asked);
             }
             if (!resultObj) {
               if (bridge) {

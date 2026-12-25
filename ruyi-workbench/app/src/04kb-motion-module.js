@@ -2,6 +2,13 @@
 // This file knows the tools of the engine, what its reports contain and which of its checks prove a file. It reaches the
 // core through the helpers in `core` only. The engine can describe a new tool by itself (_meta in its tool list), so a
 // tool that is missing in the table below is still waited for and recorded.
+
+// Which editor an authorized project alias opens, and its project file when the grant names one (06ga).
+async function motionEditorProject(files,entry,alias) {
+  if (!entry?.cwd || !/^[a-z][a-z0-9_-]{0,31}$/.test(alias)) return null;
+  const grant=await files.readJson(entry.cwd,['editor-projects','project-'+alias+'.json']);
+  return grant ? {engine:grant.engine,file:Object.values(grant).find(v=>typeof v==='string' && /\.uproject$/i.test(v))} : null;
+}
 const RuyiMotionModule=core=>{
   const {schema,token,digestPattern,idPattern,bounded,problem,fileFields,sizes,delivered,resolveRef,files}=core;
   const {safePath,bodyParts,metricKeys,metricsView,qualityView,qualityLimits}=RuyiMotionLibrary, library=RuyiMotionLibrary, {proof,broken,unclear,stands,doubt,doubted}=RuyiMotionEvidence;
@@ -470,12 +477,6 @@ const RuyiMotionModule=core=>{
       } finally {await handle.close();}
     } catch { return undefined; }
   }
-  // Which editor an authorized project alias opens, and its project file when the grant names one (06ga).
-  async function editorProject(entry,alias) {
-    if (!entry?.cwd || !/^[a-z][a-z0-9_-]{0,31}$/.test(alias)) return null;
-    const grant=await files.readJson(entry.cwd,['editor-projects','project-'+alias+'.json']);
-    return grant ? {engine:grant.engine,file:Object.values(grant).find(v=>typeof v==='string' && /\.uproject$/i.test(v))} : null;
-  }
   async function studioReport({args,ctx,config,row}) {
     const {entry}=row;
     if (!entry?.cwd || !mcpToolAllowed(entry,'kimodo_status') || !mcpToolAllowed(entry,'kimodo_info'))
@@ -769,7 +770,7 @@ const RuyiMotionModule=core=>{
     enrich(rlink,row,link,result) { if (row.seams?.length && Array.isArray(link?.seams)) rlink.seams=joins(row.seams,link,result.result); },
     refused:result=>result?.ok===false && result.code==='motion.refused' && result.executed===false,
     recovery:part=>part?' and scope:"masters".':', or add scope:"masters" to deliver only the motion again, under a new ref.',
-    card:(name,args,{entry,...about})=>RuyiMotionCard.facts(name,args,{...about,project:alias=>editorProject(entry,alias)}),
+    card:(name,args,{entry,...about})=>RuyiMotionCard.facts(name,args,{...about,project:alias=>motionEditorProject(files,entry,alias)}),
     direct,offer,guides,actions,detail,summary,observe,concise:library.concise,drafts:{dialogue:library.dialogue},
     brief:{tools:new Set(Object.keys(tools).filter(name=>tools[name].brief)),ready:client=>client.tools.some(t=>t.name==='motion_audition'),open:openBrief,
       needs:'Use an accessible Motion 2 session with protected submissions and status access.',stale:'Cannot establish a fresh durable motion job. No work submitted.'},
@@ -788,7 +789,7 @@ const RuyiMotionModule=core=>{
     async programs(tool,input,entry) {
       if (tool.keeps) return {touch:true};
       if (!tool.grant || typeof input.project!=='string') return {};
-      const editor=await editorProject(entry,input.project);
+      const editor=await motionEditorProject(files,entry,input.project);
       return {connector:true,needs:editor?.engine==='ue'?[{program:'unreal',file:editor.file}]:[]};
     },
     // An import goes into one granted project. Without a valid alias the ordinary rules decide.

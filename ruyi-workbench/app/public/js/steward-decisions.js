@@ -23,6 +23,27 @@ export function groupStewardDecisions(items) {
   return [...groups.values()];
 }
 
+// 动作任务：这一句和发给引擎的原话，与弹窗、小窗、右栏同一份。不是动作任务就回 false，什么都不画。
+function paintJobDecision(headline, risk, current, { t, humanizeToolName }) {
+  const job = current.job ? describePermission(current, { t, humanizeToolName }) : null;
+  if (!job?.title) return false;
+  headline.textContent = job.text;
+  const revert = el('div', 'perm-revert ' + (current.revertible ? 'yes' : 'no'), t(current.revertible ? 'permission.revertible' : 'permission.notRevertible'));
+  if (job.warning) revert.textContent += ' ' + job.warning;
+  const badge = permissionTierMeta(current.tier, t);
+  risk.replaceChildren(...(job.harmless ? [] : [el('span', 'perm-tier ' + badge.cls, badge.label)]),
+    el('span', 'steward-decision-category', job.note),
+    ...(job.harmless ? (job.warning ? [el('div', 'perm-revert no', job.warning)] : []) : [revert]),
+    el('p', 'perm-plain', job.text),
+    ...(job.words.length ? [el('pre', 'steward-decision-context', job.words.join('\n'))] : []));
+  return true;
+}
+function appendDetails(tech, iv) {
+  const sent = iv.type === 'permission' ? iv.job?.sent : null;   // 动作任务给最终发出去的参数
+  const details = sent ? (typeof sent === 'string' ? sent : JSON.stringify(sent, null, 2)) : iv.detailsText;
+  if (details) tech.append(el('pre', 'steward-decision-context', details));
+}
+
 export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode, eventStream, openThread } = {}) {
   const records = new Map();
   let modal = null, list = null, notice = null, counter = null, refreshButton = null;
@@ -160,19 +181,7 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
       source.textContent = current.title || t('session.untitled');
       headline.textContent = clipText(current.questionSummary || current.planSummary || current.replanSummary || current.task || '', 160);
       if (current.type !== 'permission' || !current.toolName) return;
-      const job = current.job ? describePermission(current, { t, humanizeToolName }) : null;
-      if (job?.title) {   // 动作任务：这一句和发给引擎的原话，与弹窗、小窗、右栏同一份
-        headline.textContent = job.text;
-        const revert = el('div', 'perm-revert ' + (current.revertible ? 'yes' : 'no'), t(current.revertible ? 'permission.revertible' : 'permission.notRevertible'));
-        if (job.warning) revert.textContent += ' ' + job.warning;
-        const badge = permissionTierMeta(current.tier, t);
-        risk.replaceChildren(...(job.harmless ? [] : [el('span', 'perm-tier ' + badge.cls, badge.label)]),
-          el('span', 'steward-decision-category', job.note),
-          ...(job.harmless ? (job.warning ? [el('div', 'perm-revert no', job.warning)] : []) : [revert]),
-          el('p', 'perm-plain', job.text),
-          ...(job.words.length ? [el('pre', 'steward-decision-context', job.words.join('\n'))] : []));
-        return;
-      }
+      if (paintJobDecision(headline, risk, current, { t, humanizeToolName })) return;
       const opts = { t, humanizeToolName, ownFolder: current.ownFolder === true };
       const display = current.displayTarget || { name: current.toolName, input: current.input };
       headline.textContent = permissionHeadline(display.name, display.input, opts);
@@ -193,11 +202,7 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
     const tech = el('details', 'perm-tech');
     tech.append(copy('summary', '', 'permission.plain.techDetails'), el('p', 'muted', [iv.sessionId, iv.id, iv.toolName].filter(Boolean).join(' · ')));
     if (iv.type === 'permission') body.append(risk);
-    if (iv.type !== 'plan') {
-      const sent = iv.type === 'permission' ? iv.job?.sent : null;   // 动作任务给最终发出去的参数
-      const details = sent ? (typeof sent === 'string' ? sent : JSON.stringify(sent, null, 2)) : iv.detailsText;
-      if (details) tech.append(el('pre', 'steward-decision-context', details));
-    }
+    if (iv.type !== 'plan') appendDetails(tech, iv);
     // 权限与提问自己就说清了后果；计划、任务池、重规划才需要多一句「批准之后会怎样」。
     if (!['permission', 'question'].includes(iv.type)) body.append(copy('p', 'steward-decision-effect', 'decisions.effect.' + iv.type));
     const open = button('decisions.openSource', () => { close(); openThread(iv.sessionId); }, 'mini steward-decision-source-link');

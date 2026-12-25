@@ -128,6 +128,13 @@ function focusTypingBox(doc, last) {
     .find(box => box?.getClientRects?.().length)?.focus({ preventScroll: true });
 }
 
+// 小窗一行里的正文：一句话、发给引擎的原话的开头（动作任务）、在哪个文件夹。
+function appendRowText(main, summary, view, el) {
+  main.append(el('span', 'pd-summary', summary));
+  if (view.brief) main.append(el('span', 'pd-words', view.brief));
+  if (view.folder) main.append(el('span', 'pd-folder', view.folder));
+}
+
 export function createPromptQueue({
   api,
   t,
@@ -541,9 +548,7 @@ export function createPromptQueue({
         const main = el('span', 'pd-row-main');
         const time = el('span', 'pd-time', '');
         const note = [view.note, view.warning ? '⚠ ' + view.warning : ''].filter(Boolean).join(' · ');
-        main.append(el('span', 'pd-summary', itemSummary(item)));
-        if (view.brief) main.append(el('span', 'pd-words', view.brief));
-        if (view.folder) main.append(el('span', 'pd-folder', view.folder));
+        appendRowText(main, itemSummary(item), view, el);
         if (note) main.append(el('span', 'pd-note', note));
         main.append(time);
         row.append(kind, main);

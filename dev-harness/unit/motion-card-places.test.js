@@ -141,7 +141,8 @@ test('the right column of the steward', async () => {
   const { t, el } = await tools('zh-CN');
   const { describePermission } = await page.load('permission-summary.js');
   // The whole column needs a whole page: the one function that draws this card is run as it is.
-  const source = functionBlock(fs.readFileSync(path.join(PUBLIC, 'js', 'steward-drawer.js'), 'utf8'), 'renderAsk');
+  const drawer = fs.readFileSync(path.join(PUBLIC, 'js', 'steward-drawer.js'), 'utf8');
+  const source = functionBlock(drawer, 'appendAskMeta') + '\n' + functionBlock(drawer, 'renderAsk');
   const draw = job => {
     const nodes = Object.fromEntries(['Ask', 'AskText', 'AskOptions', 'AskMeta', 'AskAnswer', 'AskHead'].map(name => ['stewardDrawer' + name, document.createElement('div')]));
     const names = { byId: id => nodes[id], clear: node => { node.textContent = ''; return node; }, asksYouNow: () => ({ kind: 'permission', toolName: TOOL, tier: 'exec', revertible: false, texts: [] }), askOptionReplies: () => [],

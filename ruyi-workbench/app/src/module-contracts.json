@@ -6547,7 +6547,8 @@
       "file": "04kb-motion-module.js",
       "layer": "unclassified",
       "provides": [
-        "RuyiMotionModule"
+        "RuyiMotionModule",
+        "motionEditorProject"
       ],
       "requires": [
         {
@@ -12128,6 +12129,8 @@
         "buildOpenAiTools",
         "buildToolCatalog",
         "callFacts",
+        "callNotAllowed",
+        "callQuestion",
         "classifyClaudeSubagentFailure",
         "classifyRuntimeToolFailure",
         "classifyToolPacks",
@@ -12732,6 +12735,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "guardWorkspacePath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "nativeWriteAlwaysAsks",
           "kinds": [
             "call"
           ]
@@ -13486,6 +13496,7 @@
         "getAgentWorkflowLayers",
         "getAgentWorkflows",
         "getEvidenceSet",
+        "helperQuestion",
         "indexNodeEvidence",
         "listAgentRunDigests",
         "listAgentRuns",
@@ -14015,13 +14026,6 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "journalBridgedWrite",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "nativeWriteAlwaysAsks",
           "kinds": [
             "call"
           ]
@@ -14623,6 +14627,13 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "callQuestion",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "dropPolicyDisabledBridgedTools",
           "kinds": [
             "call"
@@ -14701,13 +14712,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "runClaudeSubAgentOnce",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "toolCallCanUndo",
           "kinds": [
             "call"
           ]
@@ -15090,6 +15094,7 @@
         "syncProviderHistoryFromDisplay",
         "toolSchemaNamesSentBySession",
         "toolsUnavailableNotice",
+        "unattendedPause",
         "unmarkAgentEnvelopeDelivered",
         "unwrapProxiedControlCall",
         "waitAgentsMaxMs",
@@ -15709,13 +15714,6 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "journalBridgedWrite",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "nativeWriteAlwaysAsks",
           "kinds": [
             "call"
           ]
@@ -16696,6 +16694,20 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "callNotAllowed",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "callQuestion",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "classifyRuntimeToolFailure",
           "kinds": [
             "call"
@@ -16893,13 +16905,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "sanitizeToolSchemaNames",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "toolCallCanUndo",
           "kinds": [
             "call"
           ]
@@ -26620,6 +26625,7 @@
         "pendingInterventionItem",
         "pendingInterventionRefs",
         "pendingInterventionRefsMemo",
+        "permissionAgreedBy",
         "searchSessionsByContent",
         "sessionBackgroundRunRows",
         "sessionEnvelopeEtag",

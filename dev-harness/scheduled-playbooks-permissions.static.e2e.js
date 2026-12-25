@@ -101,7 +101,7 @@ async function pendingDecision(f) {
   const resolverStart = text.indexOf('resolveStatus: ') + 'resolveStatus: '.length;
   const resolverEnd = text.indexOf(',\n        extra:', resolverStart);
   assert.ok(resolverEnd > resolverStart);
-  const parts = vm.runInContext('(function(){\n' + preflight + '\n' + execute + '\nreturn {preflight, execute, status:' + text.slice(resolverStart, resolverEnd) + '};})()', f.context, { timeout: 1000 });
+  const parts = vm.runInContext('(function(){\n' + functionBlock(decision, 'permissionAgreedBy') + '\n' + preflight + '\n' + execute + '\nreturn {preflight, execute, status:' + text.slice(resolverStart, resolverEnd) + '};})()', f.context, { timeout: 1000 });
   return { answer, entry, parts };
 }
 const revoked = error => error && ['SCHEDULER_AUTHORITY_REVOKED', 'STEWARD_TURN_CANCELLED'].includes(error.code);

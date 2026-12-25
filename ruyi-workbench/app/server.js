@@ -42968,6 +42968,10 @@ const RuyiMotionBrief=(()=>{
     if (has('motion_listen')) out.sound='motion_listen reads beats, accents and pauses of a WAV and how strongly given words are said. Put its beats into tempo and its words into speech of motion_keyframe.';
     return Object.keys(out).length?{more:out}:{};
   }
+  // The card names the kind of motion with the word of the plan.
+  const aboutOf=spec=>[spec.purpose,spec.activity].find(word=>word && word!=='general')||'';
+  // Beside a ticket that does not hold any more. Nobody used its step: what it works on is not the same any more.
+  const lapsed=(stage,state,ticket)=>({stage,...(state.history.length<ticket.step?{step:'changed'}:{})});
   function create({dir,ctx,module,studio,read,qualityLimits,search,auditionFields,tools,offline}) {
     const {schema,sha,delivered}=HyperLinkReceipts, {resolveRef}=HyperLinkTimeline;
     const book=HyperLinkTickets.book({dir,ctx,studio,module,read,counters:Object.keys(intent.maxima),maxSteps,
@@ -43639,14 +43643,11 @@ const RuyiMotionBrief=(()=>{
       const planned=await decide(id,state,text);
       const action=planned.output.next;
       if (!planned.expanded || !action || action.tool!==tool || !RuyiMotionEvidence.sameSettings(action.arguments.rlinkBrief,ticket))
-        return invalid('This step has expired or has already been reserved. Resume by brief ID.',{stage:planned.output.stage,
-          ...(state.history.length<ticket.step?{step:'changed'}:{})});   // nobody used it: what it works on is not the same any more
+        return invalid('This step has expired or has already been reserved. Resume by brief ID.',lapsed(planned.output.stage,state,ticket));
       const {rlinkBrief,...required}=action.arguments;
       const wrong=book.mismatch(required,input||{},planned.expanded,intent.optionKeys);
       if (wrong) return wrong;
-      // The card names the kind of motion with the word of the plan.
-      const about=[spec.purpose,spec.activity].find(word=>word && word!=='general')||'';
-      return {...book.claim({state,ticket,tool,expanded:planned.expanded,cost:planned.cost,plan:fresh=>decide(id,fresh,text)}),stage:planned.output.stage,about};
+      return {...book.claim({state,ticket,tool,expanded:planned.expanded,cost:planned.cost,plan:fresh=>decide(id,fresh,text)}),stage:planned.output.stage,about:aboutOf(spec)};
     }
     async function prepare(tool,input,ticket) {
       const {returnNext,...authorization}=ticket?.returnNext===true?ticket:{};
@@ -44457,6 +44458,18 @@ Object.assign(RuyiHyperLink, (() => {
   const unstarted = (failure, step = 'expired') => ({step, ...failure});
   const uncontrolled = (module, name, ctx) => (!enabled(ctx.config) || !ctx.session || ctx.restricted || !module.brief?.tools.has(name)) &&
     problem('brief', 'Controlled work needs the original visible project, session and tool.');
+  // Says no when the user agreed to something else than these arguments (describe). Without a card there is nothing to compare.
+  const notAgreed = (bridge, args, ctx) => !!ctx?.agreed?.digest && ctx.agreed.digest !== agreedOn(bridge, args) &&
+    unstarted(problem('changed', 'What this call would make now is not what the user agreed to. Nothing was sent. Look at the plan again, then ask again.'), 'changed');
+  // The step of a plan as it goes out now. Without ok it says why nothing is sent.
+  async function controlledStep({module, entry, bridge, ctx, dir, studio, args, ticket, submits}) {
+    let step;
+    try {
+      step = await module.brief.open({dir,ctx,studio,read:studio.read,tools:connected({module,entry})}).submission(bridge.toolName,args,ticket);
+    } catch { step = problem('brief','Brief evidence unavailable. No work submitted.'); }
+    if (!step.ok) return submits ? unstarted(step) : step;
+    return notAgreed(bridge, step.expanded, ctx) || step;
+  }
   // The records of a project that has some. Asking what a call would make must not begin a history.
   async function existingProject(ctx) {
     const dir = path.join(paths.data, 'hyperlink', sha(await fsp.realpath(ctx.projectDir || ctx.workingDir || ctx.session.cwd)));
@@ -44480,8 +44493,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (!entry || !mcpToolAllowed(entry, name)) return problem('disabled', 'Toolbox component or tool disabled.');
     const { rlinkWait, rlinkBrief, ...requested } = input || {};
     let args=requested,managed;
-    const differs = value => !!ctx?.agreed?.digest && ctx.agreed.digest !== agreedOn(bridge, value) && unstarted(problem('changed', 'What this call would make now is not what the user agreed to. Nothing was sent. Look at the plan again, then ask again.'), 'changed');
-    if (rlinkBrief === undefined && differs(args)) return differs(args);
+    if (rlinkBrief === undefined && notAgreed(bridge, args, ctx)) return notAgreed(bridge, args, ctx);
     const toolRow = tool => toolOf(module, tool, {component:found.component,tools:client.tools});
     const {statusTool,cancelTool} = module, role = toolRow(name)?.role, submits = role === 'submit';
     const studio = studioOf(module, entry), launch = launchIdentity(entry), {identity} = studio;
@@ -44633,12 +44645,9 @@ Object.assign(RuyiHyperLink, (() => {
       if (!dir || !ctx.canPoll?.(ctx.config) || !mcpToolAllowed(entry,statusTool) || !mcpToolAllowed(client,statusTool) ||
           !module.brief.ready(client) || name!==statusTool && !keyName)
         return problem('brief',module.brief.needs);
-      try {
-        managed=await module.brief.open({dir,ctx,studio,read:studio.read,tools:connected({module,entry})}).submission(name,args,rlinkBrief);
-      } catch { managed=problem('brief','Brief evidence unavailable. No work submitted.'); }
-      if (!managed.ok) return submits ? unstarted(managed) : managed;
+      managed=await controlledStep({module,entry,bridge,ctx,dir,studio,args,ticket:rlinkBrief,submits});
+      if (!managed.ok) return managed;
       args=managed.expanded;
-      if (differs(args)) return differs(args);
     }
     const minted = !!keyName && args[keyName] === undefined;
     if (minted) args[keyName] = crypto.randomBytes(16).toString('hex');
@@ -46005,6 +46014,13 @@ const RuyiMotionLibrary=(()=>{
 // This file knows the tools of the engine, what its reports contain and which of its checks prove a file. It reaches the
 // core through the helpers in `core` only. The engine can describe a new tool by itself (_meta in its tool list), so a
 // tool that is missing in the table below is still waited for and recorded.
+
+// Which editor an authorized project alias opens, and its project file when the grant names one (06ga).
+async function motionEditorProject(files,entry,alias) {
+  if (!entry?.cwd || !/^[a-z][a-z0-9_-]{0,31}$/.test(alias)) return null;
+  const grant=await files.readJson(entry.cwd,['editor-projects','project-'+alias+'.json']);
+  return grant ? {engine:grant.engine,file:Object.values(grant).find(v=>typeof v==='string' && /\.uproject$/i.test(v))} : null;
+}
 const RuyiMotionModule=core=>{
   const {schema,token,digestPattern,idPattern,bounded,problem,fileFields,sizes,delivered,resolveRef,files}=core;
   const {safePath,bodyParts,metricKeys,metricsView,qualityView,qualityLimits}=RuyiMotionLibrary, library=RuyiMotionLibrary, {proof,broken,unclear,stands,doubt,doubted}=RuyiMotionEvidence;
@@ -46473,12 +46489,6 @@ const RuyiMotionModule=core=>{
       } finally {await handle.close();}
     } catch { return undefined; }
   }
-  // Which editor an authorized project alias opens, and its project file when the grant names one (06ga).
-  async function editorProject(entry,alias) {
-    if (!entry?.cwd || !/^[a-z][a-z0-9_-]{0,31}$/.test(alias)) return null;
-    const grant=await files.readJson(entry.cwd,['editor-projects','project-'+alias+'.json']);
-    return grant ? {engine:grant.engine,file:Object.values(grant).find(v=>typeof v==='string' && /\.uproject$/i.test(v))} : null;
-  }
   async function studioReport({args,ctx,config,row}) {
     const {entry}=row;
     if (!entry?.cwd || !mcpToolAllowed(entry,'kimodo_status') || !mcpToolAllowed(entry,'kimodo_info'))
@@ -46772,7 +46782,7 @@ const RuyiMotionModule=core=>{
     enrich(rlink,row,link,result) { if (row.seams?.length && Array.isArray(link?.seams)) rlink.seams=joins(row.seams,link,result.result); },
     refused:result=>result?.ok===false && result.code==='motion.refused' && result.executed===false,
     recovery:part=>part?' and scope:"masters".':', or add scope:"masters" to deliver only the motion again, under a new ref.',
-    card:(name,args,{entry,...about})=>RuyiMotionCard.facts(name,args,{...about,project:alias=>editorProject(entry,alias)}),
+    card:(name,args,{entry,...about})=>RuyiMotionCard.facts(name,args,{...about,project:alias=>motionEditorProject(files,entry,alias)}),
     direct,offer,guides,actions,detail,summary,observe,concise:library.concise,drafts:{dialogue:library.dialogue},
     brief:{tools:new Set(Object.keys(tools).filter(name=>tools[name].brief)),ready:client=>client.tools.some(t=>t.name==='motion_audition'),open:openBrief,
       needs:'Use an accessible Motion 2 session with protected submissions and status access.',stale:'Cannot establish a fresh durable motion job. No work submitted.'},
@@ -46791,7 +46801,7 @@ const RuyiMotionModule=core=>{
     async programs(tool,input,entry) {
       if (tool.keeps) return {touch:true};
       if (!tool.grant || typeof input.project!=='string') return {};
-      const editor=await editorProject(entry,input.project);
+      const editor=await motionEditorProject(files,entry,input.project);
       return {connector:true,needs:editor?.engine==='ue'?[{program:'unreal',file:editor.file}]:[]};
     },
     // An import goes into one granted project. Without a valid alias the ordinary rules decide.
@@ -72493,6 +72503,32 @@ async function askAboutCall(args, { target, ctx, ask, change, stopped = () => fa
     } finally { facts?.release?.(); }
   }
 }
+// What 09 and 08 hand to askAboutCall. name: the call as the model made it. bridge: its own route, none behind tool_invoke_*. ctx: what the call
+// itself gets when it goes out. gateNow(args): what the permission mode says at this moment. put(args, origin) asks the question, and calls
+// origin() for what belongs to it: a helper says first that somebody is waiting.
+function callQuestion({ name, bridge, ctx, configNow = () => ctx.config, routeOf, gateNow, stopped, put }) {
+  const { session, config, workingDir } = ctx;
+  return {
+    ctx, stopped,
+    allowed: given => gateNow(given) === 'allow',
+    target: given => {
+      const inner = unwrapToolInvokeCall({ name, input: given });
+      return { bridge: routeOf(inner.name), input: inner.input };
+    },
+    change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, name) : edited,
+    ask: (given, facts) => put(given, async () => ({
+      ...facts,
+      alwaysAsk: !bridge && await nativeWriteAlwaysAsks(name, given, { session, config: configNow(), workingDir }),
+      canUndo: await toolCallCanUndo(name, given, { session, config, workingDir }),
+      stillAsks: () => gateNow(given) !== 'allow',   // 128f-⑪
+    })),
+  };
+}
+// What the model hears when the call does not go out. Nothing when it does.
+function callNotAllowed(asked) {
+  if (asked.refusal) return asked.refusal;   // this step of a plan is over: nobody was asked
+  return asked.agreed ? undefined : { ok: false, error: (asked.decision && asked.decision.message) || 'denied by user' };
+}
 
 // v0.9-S5: does a first assistant message look like a PLAN? Tolerant: strip leading whitespace, then accept
 // `PLAN:` (any case) or the Chinese 「计划:」/「计划：」. Returns true so the caller enters the plan pause; a
@@ -74553,6 +74589,14 @@ async function requestDelegationPermission(session, config, name, args, tier, on
   if (signal) { signal.addEventListener('abort', cancel, { once: true }); if (signal.aborted) cancel(); }
   try { return await decision; } finally { if (signal) signal.removeEventListener('abort', cancel); }
 }
+// How a helper asks (07 callQuestion put). A node that waits for an answer is not idle: waits(true) while somebody decides (09 onPermissionWait).
+function helperQuestion({ waits, session, config, name, tier, onEvent, signal }) {
+  return async (given, origin) => {
+    if (typeof waits === 'function') waits(true);
+    try { return await requestDelegationPermission(session, config, name, given, tier, onEvent, signal, await origin()); }
+    finally { if (typeof waits === 'function') waits(false); }
+  };
+}
 // 同一次派出去的几个助手:谁在做什么、有没有都要写同一个文件。修前只给一串节点编号 —— 助手不知道哪些文件归别人,也不知道别人在等什么,
 // 常见的结果是两个助手各写一份同名报告、后写的盖掉先写的。只列【可能同时在跑】的:上游的结果本来就会注入,下游还没开始。
 const PEER_FILE_RE = /[\w\u4e00-\u9fff][\w\u4e00-\u9fff./\\-]{0,80}\.[a-z][a-z0-9]{0,5}(?![\w])/gi;
@@ -75292,15 +75336,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               const boundary = !bridge ? await preflightWriteBoundary(tc.name, args, { session: parentSession, config, workingDir }) : null;
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
               // The same card as in the main turn (07 askAboutCall), worked out with what the call itself gets below.
-              const asked = await askAboutCall(args, { ctx: { session: parentSession, config, workingDir, ...(bridge ? {} : { rlinkDenied }) }, stopped: () => Boolean(ctrl && ctrl.signal.aborted), allowed: given => nativeToolGate(modeNow(), ntier, tc.name, given, routeOf) === 'allow',
-                target: given => { const inner = unwrapToolInvokeCall({ name: tc.name, input: given }); return { bridge: routeOf(inner.name), input: inner.input }; },
-                change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, tc.name) : edited,
-                ask: async (given, facts) => {
-                  if (typeof onPermissionWait === 'function') onPermissionWait(true);
-                  try { return await requestDelegationPermission(parentSession, config, tc.name, given, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { ...facts, alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, given, { session: parentSession, config, workingDir }), canUndo: await toolCallCanUndo(tc.name, given, { session: parentSession, config, workingDir }),
-                    stillAsks: () => nativeToolGate(modeNow(), ntier, tc.name, given, routeOf) !== 'allow' }); }
-                  finally { if (typeof onPermissionWait === 'function') onPermissionWait(false); }
-                } });
+              const asked = await askAboutCall(args, callQuestion({ name: tc.name, bridge, ctx: { session: parentSession, config, workingDir, ...(bridge ? {} : { rlinkDenied }) },
+                routeOf, gateNow: given => nativeToolGate(modeNow(), ntier, tc.name, given, routeOf), stopped: () => Boolean(ctrl && ctrl.signal.aborted),
+                put: helperQuestion({ waits: onPermissionWait, session: parentSession, config, name: tc.name, tier: ntier, onEvent: evt => onEvent({ ...evt, subagentId }), signal: ctrl && ctrl.signal }) }));
               if (ctrl && ctrl.signal.aborted) throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' });
               expired = asked.refusal;
               if (asked.agreed) {
@@ -75314,11 +75352,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             if (bridgedPolicyOff) {
               resultObj = toolDisabledResult(tc.name, bridgedPolicyOff);
               state.blocked = true;
-            } else if (expired) {
-              resultObj = expired;
             } else if (gate !== 'allow') {
-              state.blocked = true;
-              resultObj = subAgentGateRefusal(tc.name, args, ntier, state.mode);
+              state.blocked = !expired;
+              resultObj = expired || subAgentGateRefusal(tc.name, args, ntier, state.mode);
             } else if ((place = early.results.get(tc)?.place || stewardHelperPlace(await enterSubWorkspace(tc.name, args, bridge, ntier), state.approved ? '' : state.mode, ntier, tc.name)).refusal) {
               resultObj = place.refusal;
             } else if (bridge) {
@@ -79894,6 +79930,14 @@ function refuseIfTightened(now, before, planLifted, mode) {
   if (now === 'block' && !planLifted || now === 'ask' && before === 'allow')
     throw new Error(`等待期间权限模式变成了 '${mode}',这次调用没有发出;仍然需要就再调用一次`);
 }
+// 第27f波:仅【无人值守(driverAuto)+ 用户 opt-in】时启用超时→存档暂停;否则维持"超时即拒杀"安全默认。
+function unattendedPause({ config, driverAuto, reg, session, saveOpts, tool, tier }) {
+  return (config.autonomyPauseOnTimeout && driverAuto) ? {
+    enabled: true, ttlMs: config.autonomyPauseTtlMs,
+    // 存档暂停开始:置 reg.pausePending 令 idle 看门狗豁免(否则 TTL 内先杀回合)。reg 是这一回合的登记(runOpenAiTurn)。
+    onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, saveOpts).catch(() => {}); },
+  } : null;
+}
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
@@ -82226,22 +82270,15 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           } else {
             if (gate === 'ask' && !bridge) resultObj = (await preflightWriteBoundary(tc.name, args, { session, config: callConfig(), workingDir })) || undefined;   // 走查 U5:越界的写不弹窗
             if (gate === 'ask' && !resultObj) {
-              // 第27f波:仅【无人值守(driverAuto)+ 用户 opt-in】时启用超时→存档暂停;否则维持"超时即拒杀"安全默认。
-              const pauseOpts = (config.autonomyPauseOnTimeout && driverAuto) ? {
-                enabled: true, ttlMs: config.autonomyPauseTtlMs,
-                // 存档暂停开始:置 reg.pausePending 令 idle 看门狗豁免(否则 TTL 内先杀回合)。onPause 闭包持 reg(runOpenAiTurn 作用域)。
-                onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool: tc.name, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, turnSaveOpts).catch(() => {}); },
-              } : null;
-              const asked = await askAboutCall(args, { ctx: { session, config, workingDir }, stopped, allowed: given => gateWithLiveMode(tier, tc.name, given) === 'allow',
-                target: given => { const inner = unwrapToolInvokeCall({ name: tc.name, input: given }); return { bridge: resolveBridge(bridgedRoute, inner.name), input: inner.input }; },
-                change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, tc.name) : edited,
-                ask: async (given, facts) => requestNativePermission(session.id, tc.name, given, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { ...facts, alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, given, { session, config: callConfig(), workingDir }), owner: executionOwner, canUndo: await toolCallCanUndo(tc.name, given, { session, config, workingDir }),
-                  stillAsks: () => gateWithLiveMode(tier, tc.name, given) !== 'allow' }) });   // 128f-⑪
+              const pauseOpts = unattendedPause({ config, driverAuto, reg, session, saveOpts: turnSaveOpts, tool: tc.name, tier });
+              const asked = await askAboutCall(args, callQuestion({ name: tc.name, bridge, ctx: { session, config, workingDir }, configNow: callConfig, stopped,
+                routeOf: name => resolveBridge(bridgedRoute, name), gateNow: given => gateWithLiveMode(tier, tc.name, given),
+                put: async (given, origin) => requestNativePermission(session.id, tc.name, given, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts,
+                  { ...await origin(), owner: executionOwner }) }));
               reg.pausePending = false; // 决定/TTL-deny/clearPending 任一使 await 返回 → 解除暂停豁免;并把看门狗时钟重置(暂停不算空闲)
               reg.lastEventAt = Date.now();
-              if (asked.refusal) resultObj = asked.refusal;   // this step of a plan is over: nobody was asked
-              else if (!asked.agreed) resultObj = { ok: false, error: (asked.decision && asked.decision.message) || 'denied by user' };
-              else ({ args, agreed } = asked);
+              resultObj = callNotAllowed(asked);
+              if (!resultObj) ({ args, agreed } = asked);
             }
             if (!resultObj) {
               if (bridge) {
@@ -112132,6 +112169,12 @@ function mapInterventionTransitionFailure(result) {
   }, String(result && result.message || 'intervention cannot be delivered'));
 }
 
+// Who or what allowed a call, for the journal of a plan (04jg agreements).
+function permissionAgreedBy(command, source) {
+  if (command.decidedBy === 'steward') return 'steward';
+  if (source === 'permission_mode_change') return 'mode';
+  return command.consent === 'thread' ? 'thread' : 'card';
+}
 async function decideIntervention(command = {}) {
   const rawMissionId = String(command.missionId || '');
   const missionId = safeSessionId(rawMissionId);
@@ -112342,9 +112385,8 @@ async function decideIntervention(command = {}) {
       const decision = action === 'allow'
         ? { behavior: 'allow', updatedInput: payload.updatedInput, ...(payload.scope === 'session' ? { scope: 'session' } : {}) }
         : { behavior: 'deny', message: String(payload.message || 'denied by user') };
-      // Who or what allowed it, for the journal of a plan (04jg agreements). Beside the decision, not in it: the bridge of a CLI engine sends that on as it is (13ae).
-      const how = command.decidedBy === 'steward' ? 'steward' : source === 'permission_mode_change' ? 'mode' : command.consent === 'thread' ? 'thread' : 'card';
-      runtimeEntry.resolve(decision, { skipInterventionSettle: true, how });
+      // `how` stands beside the decision, not in it: the bridge of a CLI engine sends that on as it is (13ae).
+      runtimeEntry.resolve(decision, { skipInterventionSettle: true, how: permissionAgreedBy(command, source) });
       return { ok: true, delivered: true };
     }
     if (type === 'question') {

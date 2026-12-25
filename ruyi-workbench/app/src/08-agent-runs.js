@@ -875,6 +875,14 @@ async function requestDelegationPermission(session, config, name, args, tier, on
   if (signal) { signal.addEventListener('abort', cancel, { once: true }); if (signal.aborted) cancel(); }
   try { return await decision; } finally { if (signal) signal.removeEventListener('abort', cancel); }
 }
+// How a helper asks (07 callQuestion put). A node that waits for an answer is not idle: waits(true) while somebody decides (09 onPermissionWait).
+function helperQuestion({ waits, session, config, name, tier, onEvent, signal }) {
+  return async (given, origin) => {
+    if (typeof waits === 'function') waits(true);
+    try { return await requestDelegationPermission(session, config, name, given, tier, onEvent, signal, await origin()); }
+    finally { if (typeof waits === 'function') waits(false); }
+  };
+}
 // 同一次派出去的几个助手:谁在做什么、有没有都要写同一个文件。修前只给一串节点编号 —— 助手不知道哪些文件归别人,也不知道别人在等什么,
 // 常见的结果是两个助手各写一份同名报告、后写的盖掉先写的。只列【可能同时在跑】的:上游的结果本来就会注入,下游还没开始。
 const PEER_FILE_RE = /[\w\u4e00-\u9fff][\w\u4e00-\u9fff./\\-]{0,80}\.[a-z][a-z0-9]{0,5}(?![\w])/gi;
@@ -1614,15 +1622,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               const boundary = !bridge ? await preflightWriteBoundary(tc.name, args, { session: parentSession, config, workingDir }) : null;
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
               // The same card as in the main turn (07 askAboutCall), worked out with what the call itself gets below.
-              const asked = await askAboutCall(args, { ctx: { session: parentSession, config, workingDir, ...(bridge ? {} : { rlinkDenied }) }, stopped: () => Boolean(ctrl && ctrl.signal.aborted), allowed: given => nativeToolGate(modeNow(), ntier, tc.name, given, routeOf) === 'allow',
-                target: given => { const inner = unwrapToolInvokeCall({ name: tc.name, input: given }); return { bridge: routeOf(inner.name), input: inner.input }; },
-                change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, tc.name) : edited,
-                ask: async (given, facts) => {
-                  if (typeof onPermissionWait === 'function') onPermissionWait(true);
-                  try { return await requestDelegationPermission(parentSession, config, tc.name, given, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { ...facts, alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, given, { session: parentSession, config, workingDir }), canUndo: await toolCallCanUndo(tc.name, given, { session: parentSession, config, workingDir }),
-                    stillAsks: () => nativeToolGate(modeNow(), ntier, tc.name, given, routeOf) !== 'allow' }); }
-                  finally { if (typeof onPermissionWait === 'function') onPermissionWait(false); }
-                } });
+              const asked = await askAboutCall(args, callQuestion({ name: tc.name, bridge, ctx: { session: parentSession, config, workingDir, ...(bridge ? {} : { rlinkDenied }) },
+                routeOf, gateNow: given => nativeToolGate(modeNow(), ntier, tc.name, given, routeOf), stopped: () => Boolean(ctrl && ctrl.signal.aborted),
+                put: helperQuestion({ waits: onPermissionWait, session: parentSession, config, name: tc.name, tier: ntier, onEvent: evt => onEvent({ ...evt, subagentId }), signal: ctrl && ctrl.signal }) }));
               if (ctrl && ctrl.signal.aborted) throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' });
               expired = asked.refusal;
               if (asked.agreed) {
@@ -1636,11 +1638,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             if (bridgedPolicyOff) {
               resultObj = toolDisabledResult(tc.name, bridgedPolicyOff);
               state.blocked = true;
-            } else if (expired) {
-              resultObj = expired;
             } else if (gate !== 'allow') {
-              state.blocked = true;
-              resultObj = subAgentGateRefusal(tc.name, args, ntier, state.mode);
+              state.blocked = !expired;
+              resultObj = expired || subAgentGateRefusal(tc.name, args, ntier, state.mode);
             } else if ((place = early.results.get(tc)?.place || stewardHelperPlace(await enterSubWorkspace(tc.name, args, bridge, ntier), state.approved ? '' : state.mode, ntier, tc.name)).refusal) {
               resultObj = place.refusal;
             } else if (bridge) {

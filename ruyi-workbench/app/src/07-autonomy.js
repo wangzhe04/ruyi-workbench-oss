@@ -2247,6 +2247,32 @@ async function askAboutCall(args, { target, ctx, ask, change, stopped = () => fa
     } finally { facts?.release?.(); }
   }
 }
+// What 09 and 08 hand to askAboutCall. name: the call as the model made it. bridge: its own route, none behind tool_invoke_*. ctx: what the call
+// itself gets when it goes out. gateNow(args): what the permission mode says at this moment. put(args, origin) asks the question, and calls
+// origin() for what belongs to it: a helper says first that somebody is waiting.
+function callQuestion({ name, bridge, ctx, configNow = () => ctx.config, routeOf, gateNow, stopped, put }) {
+  const { session, config, workingDir } = ctx;
+  return {
+    ctx, stopped,
+    allowed: given => gateNow(given) === 'allow',
+    target: given => {
+      const inner = unwrapToolInvokeCall({ name, input: given });
+      return { bridge: routeOf(inner.name), input: inner.input };
+    },
+    change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, name) : edited,
+    ask: (given, facts) => put(given, async () => ({
+      ...facts,
+      alwaysAsk: !bridge && await nativeWriteAlwaysAsks(name, given, { session, config: configNow(), workingDir }),
+      canUndo: await toolCallCanUndo(name, given, { session, config, workingDir }),
+      stillAsks: () => gateNow(given) !== 'allow',   // 128f-⑪
+    })),
+  };
+}
+// What the model hears when the call does not go out. Nothing when it does.
+function callNotAllowed(asked) {
+  if (asked.refusal) return asked.refusal;   // this step of a plan is over: nobody was asked
+  return asked.agreed ? undefined : { ok: false, error: (asked.decision && asked.decision.message) || 'denied by user' };
+}
 
 // v0.9-S5: does a first assistant message look like a PLAN? Tolerant: strip leading whitespace, then accept
 // `PLAN:` (any case) or the Chinese 「计划:」/「计划：」. Returns true so the caller enters the plan pause; a

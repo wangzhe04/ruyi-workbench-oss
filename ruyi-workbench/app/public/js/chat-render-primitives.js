@@ -34,6 +34,17 @@ export function toolStepNoticeKey(result) {
   return value?.ok === false && String(value.code || '').startsWith('rlink.') && (value.step === 'changed' || value.step === 'expired') ? 'hyperlink.step.' + value.step : '';
 }
 
+// 清空徽标位。回 true = 不用再往下画：没有这个位置，或已经写上了「这一步没有开始」（不展开卡片也要读得到）。
+function startStaleBadge(host, result, t) {
+  if (!host) return true;
+  host.textContent = '';
+  delete host.dataset.stale;
+  const step = toolStepNoticeKey(result);
+  if (!step) return false;
+  host.dataset.stale = 'step'; host.textContent = t(step); host.title = '';
+  return true;
+}
+
 export function detectToolImagePath(toolName, result) {
   if (!result || typeof result !== 'object') return null;
   if (result.success === false || result.ok === false) return null;
@@ -1046,11 +1057,7 @@ export function createChatRenderPrimitives(deps = {}) {
   }
   // 幂等(先清空 + 去掉标记):流式路径拿到结果后再调一次也不会画两枚。
   function renderStaleBadgeInto(host, name, result) {
-    if (!host) return;
-    host.textContent = '';
-    delete host.dataset.stale;
-    const step = toolStepNoticeKey(result);   // 没有开始的那一步：不展开卡片也要读得到
-    if (step) { host.dataset.stale = 'step'; host.textContent = t(step); host.title = ''; return; }
+    if (startStaleBadge(host, result, t)) return;
     const days = staleCacheDays(name, result);
     if (days == null) return;
     host.dataset.stale = 'cache';
