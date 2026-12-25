@@ -81,8 +81,8 @@ ok(/const bridgeTier = Object\.prototype\.hasOwnProperty\.call\(CLI_TOOL_TIER, /
 ok(src.includes("if (bridgeGate === 'ask') {")
   && src.indexOf("consumeGrant({ id: sessionId }") > src.indexOf("if (bridgeGate === 'ask') {"),
   'S4 CLI 桥消耗前复检闸门天花板(P3 对称；只降 ask，plan 的 block 永不放行)');
-// 3.3：回合中途改宽的也不再弹（它按改之前的档来问）；改到「改文件不问」的，写到工作文件夹外面仍要人来答（行为见 cli-rights-while-running C5）。
-ok(src.includes("const unasked = bridgeMode === 'auto' || widened && !(bridgeMode === 'acceptEdits' && writeTarget.alwaysAsk);")
+// 3.3：回合中途改宽的也不再弹（它按改之前的档来问）；只放行新的那一档管得到的，写到、读到工作文件夹外面仍要人来答（行为见 cli-rights-while-running C5）。
+ok(src.includes("const unasked = bridgeMode === 'auto' || widened && (bridgeMode === 'bypass' || bridgeMode === 'acceptEdits' && bridgeTier === 'edit' && !writeTarget.alwaysAsk);")
   && src.includes("const widened = reg && reg.permissionModeAtSpawn && permissionModeStricter(reg.permissionModeAtSpawn, bridgeMode);")
   && src.includes("if (unasked && bridgeGate === 'allow' && !writeTarget.runs) {"),
   'S4 判 allow 时 CLI 桥直接放行(不再弹窗；只对 auto 档与中途改宽的短路；项目里的 CI / 钩子文件除外)');
