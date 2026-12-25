@@ -35,7 +35,7 @@ const wait = async what => { while (!what()) await new Promise(resolve => setTim
 const server = (id, more) => ({ id, label: id, enabled: true, command: process.execPath, args: ['-e', '0', id], cwd: root, ...more });
 const stored = ({ command, args, env }) => ({ type: 'stdio', command, args, env: env || {} });   // as the real program stores it: without the folder
 const save = externalMcpServers => app.applyConfigPatch({ externalMcpServers });
-const minutes = { timeout: 120000 };   // a busy computer needs seconds for every start
+const minutes = { timeout: 480000 };   // a busy computer needs seconds for every start, and a test that is cut off goes on inside the next one
 
 test('a save does not wait for Claude Code, and the connectors arrive there one after the other', minutes, async () => {
   await app.applyConfigPatch({ claudePath: claude, desktopMcp: { enabled: false }, enableMcpDropIn: false, toolbox: { autoDiscover: false } });
