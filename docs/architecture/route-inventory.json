@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-25T10:17:41.041Z",
+  "generatedAt": "2026-12-25T13:03:04.157Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -17,14 +17,15 @@
       "ruyi-workbench/app/src/13ab-privacy-api.js",
       "ruyi-workbench/app/src/13ac-mcp-consumer.js",
       "ruyi-workbench/app/src/13be-media-image-host.js",
+      "ruyi-workbench/app/src/13bv-provider-check.js",
       "ruyi-workbench/app/src/13bp-data-backup-host.js"
     ]
   },
   "summary": {
-    "routeAuthEntries": 180,
-    "decisionPoints": 194,
+    "routeAuthEntries": 181,
+    "decisionPoints": 195,
     "byKind": {
-      "exact": 169,
+      "exact": 170,
       "prefix": 13,
       "regex": 12
     },
@@ -37,7 +38,7 @@
       "token",
       "token-browser"
     ],
-    "uncoveredPoints": 5,
+    "uncoveredPoints": 6,
     "problems": 0,
     "warnings": 0
   },
@@ -537,6 +538,12 @@
     {
       "m": "POST",
       "p": "/api/provider/test",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/provider/address",
       "auth": "token",
       "prefix": false
     },
@@ -1767,31 +1774,6 @@
         "dev-harness\\agent-workflow-audit-fixes.e2e.js",
         "dev-harness\\auth-deny-default.e2e.js",
         "dev-harness\\store-walkthrough-w1.e2e.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/provider/test",
-      "file": "13-http-router.js",
-      "handler": "handleApi",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "core-inline",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\anthropic-gateway-setup.e2e.js",
-        "dev-harness\\anthropic-provider-setup.browser.e2e.js",
-        "dev-harness\\audit-w23.e2e.js",
-        "dev-harness\\config-providers-guard.e2e.js",
-        "dev-harness\\meta-guard.e2e.js",
-        "dev-harness\\onboarding.e2e.js",
-        "dev-harness\\onboarding.static.e2e.js",
-        "dev-harness\\provider-custom-headers.e2e.js",
-        "dev-harness\\unit\\onboarding-wizard-page.test.js",
-        "dev-harness\\unit\\provider-settings-page.test.js"
       ]
     },
     {
@@ -4388,6 +4370,45 @@
         "dev-harness\\data-backup.e2e.js",
         "dev-harness\\data-generation-start.e2e.js"
       ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/provider/test",
+      "file": "13bv-provider-check.js",
+      "handler": "ProviderCheck",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "provider-check",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\anthropic-gateway-setup.e2e.js",
+        "dev-harness\\anthropic-provider-setup.browser.e2e.js",
+        "dev-harness\\audit-w23.e2e.js",
+        "dev-harness\\config-providers-guard.e2e.js",
+        "dev-harness\\meta-guard.e2e.js",
+        "dev-harness\\onboarding.e2e.js",
+        "dev-harness\\onboarding.static.e2e.js",
+        "dev-harness\\provider-custom-headers.e2e.js",
+        "dev-harness\\unit\\onboarding-wizard-page.test.js",
+        "dev-harness\\unit\\provider-settings-page.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/provider/address",
+      "file": "13bv-provider-check.js",
+      "handler": "ProviderCheck",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "provider-check",
+      "auth": "token",
+      "coveredBy": []
     },
     {
       "kind": "exact",

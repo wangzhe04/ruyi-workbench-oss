@@ -136,7 +136,7 @@ const ProviderCheck = (() => {
       baseUrl: safeUrlForDisplay(given.baseUrl || ''), connection: shown.connection, problems: ProviderConnectionCheck.problems(real, saved) };
   }
 
-  async function handleApiRoutes(req, res, pathname) {
+  async function handleProviderCheckApiRoutes(req, res, pathname) {
     if (req.method === 'POST' && pathname === '/api/provider/test') {
       // Test a provider's base URL + key. Body: { provider } (saved or draft) or a bare provider; otherPlaces: true tries other places for the key.
       const body = await readJsonBody(req), { service, usesSavedKey, refused } = await serviceOf((body && body.provider) || body);
@@ -150,6 +150,6 @@ const ProviderCheck = (() => {
     }
     return false;
   }
-  return Object.freeze({ handleApiRoutes });
+  return Object.freeze({ handleApiRoutes: handleProviderCheckApiRoutes, test });
 })();
 Object.assign(ProviderCheckHooks, { handleApiRoutes: ProviderCheck.handleApiRoutes });
