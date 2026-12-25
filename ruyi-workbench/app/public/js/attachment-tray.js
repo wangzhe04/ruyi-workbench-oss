@@ -26,6 +26,14 @@ const PICTURE_WORDS = Object.freeze({
 });
 const needsProtectedPreview = record => isProtectedImage(record) && (state.config?.privacyModeV1 || 'off') !== 'off';
 
+// 附件上的一小句话:图里的字是谁读的。两处托盘(工作台、管家)共用;没有这回事时是 null。
+export function pictureWordsNote(file) {
+  if (!Object.hasOwn(PICTURE_WORDS, file.ocrBy || '')) return null;
+  const words = el('span', 'muted', t(PICTURE_WORDS[file.ocrBy][0]));
+  words.title = t(PICTURE_WORDS[file.ocrBy][1]);
+  return words;
+}
+
 export function createAttachmentTray({ apiErrText = error => String((error && error.message) || error || ''), onChange = () => {} } = {}) {
   // 每条线程自己的托盘（只在这一页里记着）：没发出去的附件、还在传的那几个，都跟着线程走，不跟着人走。
   const kept = new Map();      // 线程 id -> { attachments, uploads }
@@ -60,11 +68,8 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
         pill.appendChild(thumb);
       }
       pill.append(el('span', '', `${f.name} · ${fmtBytes(f.size)}`));
-      if (Object.hasOwn(PICTURE_WORDS, f.ocrBy || '')) {
-        const words = el('span', 'muted', t(PICTURE_WORDS[f.ocrBy][0]));
-        words.title = t(PICTURE_WORDS[f.ocrBy][1]);
-        pill.append(words);
-      }
+      const words = pictureWordsNote(f);
+      if (words) pill.append(words);
       if (protectedPreview) {
         const preview = el('button', 'attach-protected-preview', t(f.imageBasePreview ? 'mediaImage.editRegions' : 'mediaImage.reviewCurrent'));
         preview.type = 'button';
@@ -194,7 +199,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
         if (file.size > UPLOAD_MAX_BYTES) { toast(t('toast.fileTooLarge', { p1: file.name }), 'err'); continue; }
         const data = await fileToBase64(file);
         if (slot.cancelled) continue;
-        const res = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: file.name, data }), signal: slot.controller.signal });
+        const res = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: file.name, data, sessionId: slot.owner }), signal: slot.controller.signal });
         // 取消／清场之后才回来的结果不进托盘（服务端已落盘的那份文件不会被引用，无害）。
         if (slot.cancelled) continue;
         const record = res.file;

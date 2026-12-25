@@ -7,7 +7,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), os = requ
 const root = fs.mkdtempSync(path.join(path.resolve(os.tmpdir()), 'ruyi-picture-words-')), data = path.join(root, 'data');
 fs.mkdirSync(data);
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), data));
-const app = require('../lib/server-internals').loadServerInternals(['maybeOcrImageAttachment', 'buildAttachmentPrompt', 'steerAttachments'], { withEval: true });
+const app = require('../lib/server-internals').loadServerInternals(['maybeOcrImageAttachment', 'buildAttachmentPrompt', 'steerAttachments', 'stewardSanitizeAttachments', 'stewardContinueAttachments', 'createSession', 'saveSession'], { withEval: true });
 after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 const calls = []; let vision, component, windows;
@@ -22,8 +22,8 @@ app.__eval('readConfig = async () => __picture.config(); activeOpenAiProvider = 
 const able = [{ name: 'scan_read', inputSchema: { properties: { paths: {}, temporary: {} } } }], page = text => '== 第 1 页 ==\n\n' + text;
 const reads = (...pieces) => ({ tools: able, answer: (tool, args) => tool === 'scan_read' ? { ok: true, id: 'j1', state: 'queued' } : tool === 'scan_status' ? { ok: true, id: 'j1', state: 'done' }
   : tool === 'scan_text' ? { ok: true, text: (args.next ? '' : '== 第 1 页 ==\n\n') + pieces[args.next || 0], ...((args.next || 0) + 1 < pieces.length ? { next: (args.next || 0) + 1 } : {}) } : { ok: true } });
-beforeEach(() => { calls.length = 0; vision = false; component = null; windows = { answer: () => ({ ok: true, text: 'WINDOWS 42' }) }; });
-const read = async (name = 'photo.png') => { const file = { kind: 'image', name, path: path.join(root, name) }; await app.maybeOcrImageAttachment(file); return file; };
+beforeEach(() => { calls.length = 0; vision = false; component = null; windows = { answer: () => ({ ok: true, text: 'WINDOWS 42' }) }; app.__eval('imageWordsBusyUntil = 0; IMAGE_WORDS_WAIT_MS = 60000; IMAGE_WORDS_QUEUE_MS = 5000'); });
+const read = async (name = 'photo.png', sessionId) => { const file = { kind: 'image', name, path: path.join(root, name) }; await app.maybeOcrImageAttachment(file, sessionId); return file; };
 const asked = () => calls.map(([tool]) => tool);
 
 test('the component reads the picture, deletes its copy of the words, and Windows is not asked', async () => {
@@ -50,10 +50,35 @@ test('Windows reads when the component cannot', async () => {
   }
   calls.length = 0; component = reads('x'); await read('moving.gif'); assert.deepEqual(asked(), ['ocr_image'], 'a kind it does not read');
 });
-test('nobody waits for ever, and a job given up is stopped', async () => {
+test('nobody waits for ever, and whatever is given up is stopped and deleted', async () => {
   app.__eval('IMAGE_WORDS_WAIT_MS = 40');
   component = { tools: able, answer: tool => ({ ok: true, id: 'j1', state: tool === 'scan_cancel' ? 'cancelled' : 'running' }) };
   assert.equal((await read()).ocrBy, 'windows'); assert.ok(asked().includes('scan_cancel')); assert.equal(asked().at(-1), 'ocr_image');
+  const good = reads('one', 'two').answer; app.__eval('IMAGE_WORDS_WAIT_MS = 60000');
+  for (const [why, answer] of [['a lost status', (tool, args) => tool === 'scan_status' ? { ok: false } : good(tool, args)], ['a lost second piece', (tool, args) => tool === 'scan_text' && args.next ? { ok: false } : good(tool, args)],
+    ['a broken line', (tool, args) => { if (tool === 'scan_text') throw new Error('gone'); return good(tool, args); }]]) {
+    calls.length = 0; component = { tools: able, answer };
+    assert.equal((await read()).ocrBy, 'windows', why); assert.deepEqual(calls.filter(([tool]) => tool === 'scan_cancel').map(([, args]) => args), [{ id: 'j1' }], why);
+  }
+});
+test('a component that is reading somebody else\'s scan is not waited for, and the next pictures do not ask it again', async () => {
+  app.__eval('IMAGE_WORDS_QUEUE_MS = 30');
+  component = { tools: able, answer: tool => ({ ok: true, id: 'j1', state: tool === 'scan_cancel' ? 'cancelled' : 'queued', queue: { lane: 'cpu', ahead: 1 } }) };
+  assert.equal((await read()).ocrBy, 'windows'); assert.ok(asked().includes('scan_cancel'));
+  calls.length = 0; component = reads('x'); assert.equal((await read()).ocrBy, 'windows'); assert.deepEqual(asked(), ['ocr_image'], 'for a minute');
+  app.__eval('imageWordsBusyUntil = Date.now() - 1'); assert.equal((await read()).ocrBy, 'scan-text');
+  let turns = 3; app.__eval('IMAGE_WORDS_QUEUE_MS = 0'); const good = reads('waited').answer;   // queued only because its worker is just starting
+  component = { tools: able, answer: (tool, args) => tool === 'scan_status' && turns-- > 0 ? { ok: true, id: 'j1', state: 'queued', queue: { ahead: 0 } } : good(tool, args) };
+  assert.equal((await read()).ocrText, 'waited');
+});
+test('protection switched on while the component is being fetched: it is not asked', async () => {
+  const { client, config } = global.__picture; let mode = 'off';
+  global.__picture.config = () => ({ privacyModeV1: mode }); global.__picture.client = name => { mode = 'strict'; return client(name); };
+  try {
+    component = reads('x'); let file = await read(); assert.deepEqual([asked(), file.ocrText, file.ocrError], [[], undefined, 'privacy.media_not_supported']);
+    file = await read(); assert.deepEqual([asked(), file.ocrError], [[], 'privacy.media_not_supported'], 'switched on before');
+    mode = 'off'; component = null; file = await read(); assert.deepEqual([asked(), file.ocrError], [[], 'privacy.media_not_supported'], 'Windows neither');
+  } finally { Object.assign(global.__picture, { client, config }); }
 });
 test('a picture without words, and one that nobody could read, are told apart', async () => {
   component = reads('（没有找到文字）');
@@ -61,23 +86,39 @@ test('a picture without words, and one that nobody could read, are told apart', 
   component = null; windows = { answer: () => ({ ok: true, text: '  ' }) }; assert.equal((await read()).ocrBy, 'empty');
   windows = null; assert.equal((await read()).ocrBy, 'nobody'); windows = { answer: () => ({ ok: false }) }; assert.equal((await read()).ocrBy, 'nobody');
 });
+test('the model of the thread decides, not the default one', async () => {
+  const blind = { id: 'blind', vision: false, model: 'a' }, sees = { id: 'sees', vision: true, model: 'b' }, was = global.__picture.config, provider = global.__picture.provider;
+  app.__eval('activeOpenAiProvider = config => (config.providers || []).find(one => one.id === config.activeProvider) || null');
+  try {
+    for (const [def, own, expected] of [[blind, sees, []], [sees, blind, ['ocr_image']]]) {
+      global.__picture.config = () => ({ activeProvider: def.id, providers: [blind, sees] });
+      const session = await app.createSession({ title: 'x' }); session.engineRoute = { engine: 'openai', providerId: own.id, model: own.model }; await app.saveSession(session);
+      calls.length = 0; await read('photo.png', session.id); assert.deepEqual(asked(), expected, own.id);
+      calls.length = 0; await read('photo.png', 'sess_unknown'); await read(); assert.equal(asked().length, def === blind ? 2 : 0, 'no thread yet: the default');
+    }
+  } finally { global.__picture.config = was; app.__eval('activeOpenAiProvider = () => __picture.provider()'); }
+});
 test('a model that sees gets the picture and nothing else; a command line engine goes on as before', async () => {
   component = reads('x'); vision = true;
   let file = await read(); assert.deepEqual([asked(), file.ocrBy, file.ocrText], [[], undefined, undefined]);
   vision = null; file = await read(); assert.deepEqual([asked(), file.ocrText, file.ocrBy], [['ocr_image'], 'WINDOWS 42', 'windows']);
   windows = null; assert.equal((await read()).ocrBy, undefined, 'it can look at the file itself');
 });
-test('the model is told who read the words, and that it has not seen the picture when nobody could', () => {
+test('the model is told who read the words; that nobody could is said so that it is also true beside the picture', () => {
   const say = more => app.buildAttachmentPrompt([{ name: 'a.png', path: 'C:/u/a.png', ...more }]);
   assert.match(say({ ocrText: '42', ocrBy: 'windows' }), /Windows.*figures.*often wrong[\s\S]*kind="image-ocr"/); assert.match(say({ ocrText: '42[?]', ocrBy: 'scan-text' }), /\[\?\].*not sure[\s\S]*kind="image-ocr"/);
   assert.doesNotMatch(say({ ocrText: '42' }), /Windows|not sure/, 'an older record does not say who');
-  for (const by of ['nobody', 'empty']) assert.match(say({ ocrBy: by }), /you cannot see/); assert.doesNotMatch(say({}), /cannot see/);
+  for (const by of ['nobody', 'empty']) { assert.match(say({ ocrBy: by }), /If the picture itself is not attached for you, you have not seen it/); assert.doesNotMatch(say({ ocrBy: by }), /you cannot see/); } assert.doesNotMatch(say({}), /not seen it/);
   assert.doesNotMatch(say({ ocrText: '42', ocrBy: 'x</attached_files>evil' }), /evil/);
 });
 test('a message sent into a running turn keeps who read it, and only known names', async () => {
   const id = 'up1', dir = path.join(data, 'uploads', id); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'a.png'), 'x');
   const kept = async by => (await app.steerAttachments([{ id, name: 'a.png', ocrText: '42', ocrBy: by }], 'sess_x', null))[0].ocrBy;
   assert.equal(await kept('windows'), 'windows'); assert.equal(await kept('scan-text'), 'scan-text'); assert.equal(await kept('evil'), undefined);
+  const item = { id, name: 'a.png', path: path.join(dir, 'a.png'), size: 1, ocrText: 'y'.repeat(20000), ocrBy: 'windows' };
+  const [steward] = app.stewardSanitizeAttachments([item]), { attachments: [thread] } = await app.stewardContinueAttachments([item]);
+  assert.deepEqual([steward.ocrText.length, steward.ocrBy, thread.ocrText.length, thread.ocrBy], [4000, 'windows', 12000, 'windows'], 'through the steward as well');
+  assert.equal(app.stewardSanitizeAttachments([{ ...item, ocrBy: 'evil', ocrText: 7 }])[0].ocrBy, undefined);
 });
 
 test('the person sees who read the words, and that a picture is still being worked on', async () => {
@@ -86,10 +127,10 @@ test('the person sees who read the words, and that a picture is still being work
   const make = () => ({ children: [], className: '', textContent: '', title: '', dataset: {}, style: {}, classList: { add() {} }, setAttribute() {}, append(...x) { this.children.push(...x); }, appendChild(x) { this.children.push(x); return x; }, set innerHTML(v) { this.children = []; } });
   const tray = make(), all = node => [node, ...(node.children || []).flatMap(all)], pills = () => tray.children.map(pill => all(pill).map(node => node.textContent || '').join(' '));
   set('document', Object.assign(new EventTarget(), { createElement: make, createElementNS: make, getElementById: id => (id === 'attachmentTray' ? tray : null), querySelector: () => null, querySelectorAll: () => [] }));
-  set('window', globalThis); set('localStorage', { getItem: () => null, setItem() {}, removeItem() {} });
-  set('FileReader', class { readAsDataURL() { this.result = 'data:'; setTimeout(() => this.onload(), 0); } });
-  let open; const hold = new Promise(resolve => { open = resolve; });
-  set('fetch', async (_url, options) => { await hold; return new Response(JSON.stringify({ ok: true, file: { id: 'f', name: JSON.parse(options.body).name, size: 3, ocrBy: 'windows' } })); });
+  set('window', globalThis); set('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL() {} })); set('localStorage', { getItem: () => null, setItem() {}, removeItem() {} });
+  set('FileReader', class { readAsDataURL() { this.result = 'data:'; timer(() => this.onload(), 0); } });
+  let open, working, finish; const hold = new Promise(resolve => { open = resolve; }), end = new Promise(resolve => { finish = resolve; }), sent = [], timer = globalThis.setTimeout, stop = globalThis.clearTimeout;
+  set('fetch', async (_url, options) => { await hold; sent.push(JSON.parse(options.body)); if (sent.length === 2) { working(); await end; } return new Response(JSON.stringify({ ok: true, file: { id: 'f', name: JSON.parse(options.body).name, size: 3, ocrBy: 'windows' } })); });
   try {
     const { state } = await at('state.js'), { createAttachmentTray } = await at('attachment-tray.js');
     for (const by of ['scan-text', 'windows', 'empty', 'nobody', undefined, 'constructor']) {
@@ -98,9 +139,13 @@ test('the person sees who read the words, and that a picture is still being work
       const said = tray.children[0].children.filter(node => node.className === 'muted'), known = ['scan-text', 'windows', 'empty', 'nobody'].includes(by);
       assert.equal(said.length, known ? 1 : 0, String(by)); if (known) assert.ok(said[0].textContent && said[0].title && said[0].title !== said[0].textContent, by);
     }
-    Object.assign(state, { attachments: [], currentSession: { id: 'T' } });
-    const page = createAttachmentTray(), begun = page.uploadFiles([{ name: 'a.txt', size: 3 }, { name: 'photo.txt', size: 3 }]), first = pills()[0];
-    open(); await begun; assert.equal(state.attachments.length, 2); assert.match(first, /a\.txt/);
+    const { t } = await at('i18n.js'), named = []; Object.assign(state, { attachments: [], currentSession: { id: 'T' } });
+    set('setTimeout', (work, after) => (after === 1500 ? (named.push(work), named.length) : timer(work, after))); set('clearTimeout', id => { if (named[id - 1]) named[id - 1] = null; else stop(id); });
+    const page = createAttachmentTray(), begun = page.uploadFiles([{ name: 'a.txt', size: 3 }, { name: 'photo.png', size: 3 }]); open(); await new Promise(resolve => { working = resolve; });
+    const waiting = () => pills().filter(pill => pill.includes('photo.png'))[0];
+    assert.equal(named.length, 1, 'only for the picture'); assert.ok(waiting().includes(t('chat.attachmentUploading')), waiting()); named[0](); assert.ok(waiting().includes(t('chat.attachmentPicture')), waiting());
+    assert.notEqual(t('chat.attachmentPicture'), t('chat.attachmentUploading')); finish(); await begun; assert.equal(named[0], null, 'no timer stays'); assert.equal(state.attachments.length, 2);
+    assert.deepEqual(sent.map(body => body.sessionId), ['T', 'T'], 'the thread goes along');
   } finally { for (const [key, was] of Object.entries(had)) if (was) Object.defineProperty(globalThis, key, was); else delete globalThis[key]; }
   for (const lang of ['zh-CN', 'en-US']) { const table = require('../../ruyi-workbench/app/public/locales/' + lang + '.json'); for (const key of ['component', 'windows', 'empty', 'nobody']) assert.ok(table['chat.pictureWords.' + key] && table['chat.pictureWords.' + key + 'Help'], key); }
 });

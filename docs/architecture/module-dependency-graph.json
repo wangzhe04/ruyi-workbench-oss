@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5844,
-    "requiredSymbols": 5610,
-    "edges": 1257,
+    "providedSymbols": 5847,
+    "requiredSymbols": 5615,
+    "edges": 1258,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -4364,6 +4364,7 @@
         "pendingQuestions",
         "pendingThreadResources",
         "permissionWaitMs",
+        "pictureWords",
         "probeMcpConnector",
         "promptDeadlineIsReal",
         "promptWaitMs",
@@ -26175,7 +26176,7 @@
         "AUDIO_WARMUP_SILENCE_MS",
         "IMAGE_OCR_MAX_CHARS",
         "IMAGE_SEND_MAX_BYTES",
-        "IMAGE_WORDS_BY",
+        "IMAGE_WORDS_QUEUE_MS",
         "IMAGE_WORDS_WAIT_MS",
         "STEER_REFUSAL",
         "appendAsrFixUsage",
@@ -26199,12 +26200,14 @@
         "handleMcpApiRoutes",
         "handleMigrationApiRoutes",
         "handleSteerApiRoute",
+        "imageWordsBusyUntil",
         "markTurnSummaryReverted",
         "maybeCompressImageAttachment",
         "maybeOcrImageAttachment",
         "maybeTranscribeAudioAttachment",
         "mcpIdExists",
         "normalizeSteerText",
+        "pictureConfig",
         "readAudioBody",
         "readImageWithComponent",
         "recordingMayGoTo",
@@ -26463,6 +26466,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "readSessionRouteHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "rewindSession",
           "kinds": [
             "call"
@@ -26471,6 +26481,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "saveSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -26541,6 +26558,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "mutateMcpConnector",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pictureWords",
           "kinds": [
             "call"
           ]
@@ -29163,6 +29187,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pictureWords",
           "kinds": [
             "call"
           ]
@@ -35446,6 +35477,13 @@
           "symbol": "PrivacyGateway",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pictureWords",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -56510,8 +56548,17 @@
         "journalRevertLogRecord",
         "journalRollback",
         "mutateSession",
+        "readSessionRouteHead",
         "rewindSession",
         "saveSession"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13b-api-domain-routes.js",
+      "to": "02e-session-engine-route.js",
+      "symbols": [
+        "configForSessionEngineRoute"
       ],
       "direction": "backward"
     },
@@ -56537,6 +56584,7 @@
         "invalidateMcpRuntime",
         "logEvent",
         "mutateMcpConnector",
+        "pictureWords",
         "probeMcpConnector",
         "redact",
         "resolveBridge",
@@ -57808,6 +57856,7 @@
       "from": "13h-steward-runner.js",
       "to": "04-permission-runtime.js",
       "symbols": [
+        "pictureWords",
         "requestSessionExecutionStop"
       ],
       "direction": "backward"
@@ -58139,6 +58188,7 @@
       "symbols": [
         "activeChildren",
         "logEvent",
+        "pictureWords",
         "redact",
         "sanitizeFsSegmentName"
       ],

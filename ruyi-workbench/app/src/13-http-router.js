@@ -1659,8 +1659,8 @@ async function handleApi(req, res, pathname) {
     // 文件已落盘可下载,转写是增量)。13→13b 既有边,委派行形状同下楼几条域路由。
     await maybeTranscribeAudioAttachment(file);
     // v1.9:图片附件预处理(OCR 文本兜底 / 超限压缩派生件;两函数内部各自零 throw,绝不挡上传)。
-    await maybeOcrImageAttachment(file);
-    await maybeCompressImageAttachment(file);
+    await maybeOcrImageAttachment(file, body.sessionId);
+    await maybeCompressImageAttachment(file, body.sessionId);
     return send(res, json({ ok: true, file }));
   }
   if (typeof MediaImageHooks.handleApiRoutes === 'function' && await MediaImageHooks.handleApiRoutes(req, res, pathname)) return;

@@ -454,6 +454,7 @@ function stewardSanitizeAttachments(raw) {
     if (typeof a.protectedImage?.reference === 'string') rec.protectedImage = { reference: a.protectedImage.reference };
     if (a.kind === 'audio') rec.kind = 'audio';
     if (typeof a.textPreview === 'string') rec.textPreview = a.textPreview.slice(0, 4000);
+    Object.assign(rec, pictureWords(a, 4000));
     out.push(rec);
   }
   return out;
