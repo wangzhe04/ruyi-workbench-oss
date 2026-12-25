@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 196 | 5851 | 5616 | 1258 | 74 | 0 | 1 |
+| 196 | 5851 | 5617 | 1259 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -150,7 +150,7 @@
 | 132 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 133 | `13-http-router.js` | transport | 81 | 298 | 40 |
 | 134 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
-| 135 | `13b-api-domain-routes.js` | transport | 54 | 83 | 14 |
+| 135 | `13b-api-domain-routes.js` | transport | 54 | 84 | 15 |
 | 136 | `13c-overlay-routes.js` | transport | 12 | 15 | 4 |
 | 137 | `13d-core-domain-routes.js` | transport | 45 | 151 | 15 |
 | 138 | `13e-pretender-index.js` | transport | 61 | 44 | 9 |
@@ -1076,6 +1076,7 @@
 | `13b-api-domain-routes.js` | `04j-voice-lexicon.js` | backward | `VoiceLexicon` |
 | `13b-api-domain-routes.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `asrFixMessages`, `asrFixModeOf`, `asrFixSanity`, `maskExternalMcpServerForDisplay`, `mcpFolderReplacement`, `providerFixCompletion`, `resolveAsrFixProvider`, `resolveAsrProvider`, `resolveAsrStreamProvider`, `sanitizeExternalMcpServer`, `transcribeAudioViaProvider`, `voiceLexiconAsrPromptFor`, `voiceLexiconRead`, `voiceLexiconUpdate` |
 | `13b-api-domain-routes.js` | `06-provider-engine.js` | backward | `normalizeStoragePolicy`, `storageSweep` |
+| `13b-api-domain-routes.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13b-api-domain-routes.js` | `07-autonomy.js` | backward | `STEER_QUEUE_MAX`, `STEER_TEXT_MAX`, `activeAgentRuns`, `steerQueueFull` |
 | `13ba-media-image-contract.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |
 | `13bb-media-derived-store.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |

@@ -61,7 +61,7 @@ test('nobody waits for ever, and whatever is given up is stopped and deleted', a
   app.__eval('IMAGE_WORDS_WAIT_MS = 40');
   component = { tools: able, answer: tool => ({ ok: true, id: 'j1', state: tool === 'scan_cancel' ? 'cancelled' : 'running' }) };
   assert.equal((await read()).ocrBy, 'windows'); assert.ok(asked().includes('scan_cancel')); assert.equal(asked().at(-1), 'ocr_image');
-  const good = reads('one', 'two').answer; app.__eval('IMAGE_WORDS_WAIT_MS = 60000');
+  const good = reads('one', 'two').answer; app.__eval('IMAGE_WORDS_WAIT_MS = 60000; imageWordsBusyUntil = 0');
   for (const [why, answer] of [['a lost status', (tool, args) => tool === 'scan_status' ? { ok: false } : good(tool, args)], ['a lost second piece', (tool, args) => tool === 'scan_text' && args.next ? { ok: false } : good(tool, args)],
     ['a broken line', (tool, args) => { if (tool === 'scan_text') throw new Error('gone'); return good(tool, args); }]]) {
     calls.length = 0; component = { tools: able, answer };
@@ -98,6 +98,19 @@ test('several pictures pasted at once take turns instead of standing in each oth
   const files = await Promise.all(['1.png', '2.png', '3.png', '4.png', '5.png'].map(name => read(name)));
   assert.deepEqual(files.map(file => [file.ocrBy, file.ocrText]), files.map(file => ['scan-text', file.name])); assert.equal(most, 1);
 });
+test('the time limit is one for all questions together, and after it the component is left alone for a minute', async () => {
+  app.__eval('IMAGE_WORDS_WAIT_MS = 60'); const begun = Date.now(); let given = [];
+  component = { tools: able, answer: tool => new Promise(resolve => setTimeout(() => resolve({ ok: false, error: 'tool timed out' }), 40)) };
+  const call = global.__picture.client; global.__picture.client = name => { const got = call(name); if (got && name.includes('scan_text')) { const real = got.client.callTool; got.client.callTool = (tool, args, ms) => { given.push([tool, ms]); return real(tool, args); }; } return got; };
+  try {
+    assert.equal((await read()).ocrBy, 'windows'); assert.ok(given.length <= 3, JSON.stringify(given)); assert.ok(given.every(([, ms]) => ms <= 1000)); calls.length = 0;
+    assert.equal((await read()).ocrBy, 'windows'); assert.deepEqual(asked(), ['ocr_image']); assert.ok(Date.now() - begun < 3000);
+  } finally { global.__picture.client = call; }
+});
+test('a component that was switched off in the middle is not asked any more', async () => {
+  const good = reads('x').answer; const on = { tools: able, answer: (tool, args) => { if (tool === 'scan_status') { component = null; return { ok: false }; } return good(tool, args); } }; component = on;
+  assert.equal((await read()).ocrBy, 'windows'); assert.deepEqual(asked(), ['scan_read', 'scan_status', 'scan_cancel', 'ocr_image'], 'only stopped');
+});
 test('protection switched on while the component is being fetched: it is not asked', async () => {
   const { client, config } = global.__picture; let mode = 'off';
   global.__picture.config = () => ({ privacyModeV1: mode }); global.__picture.client = name => { mode = 'strict'; return client(name); };
@@ -122,6 +135,9 @@ test('the model of the thread decides, not the default one', async () => {
       const session = await app.createSession({ title: 'x' }); session.engineRoute = { engine: 'openai', providerId: own.id, model: own.model }; await app.saveSession(session);
       calls.length = 0; await read('photo.png', session.id); assert.deepEqual(asked(), expected, own.id);
       calls.length = 0; await read('photo.png', 'sess_unknown'); await read(); assert.equal(asked().length, def === blind ? 2 : 0, 'no thread yet: the default');
+      global.__picture.config = () => ({ activeProvider: def.id, providers: [blind, sees], newThreadEngine: 'last', lastUsedEngineRoute: { engine: 'openai', providerId: own.id, model: own.model } });
+      global.__picture.config = () => ({ activeProvider: def.id, stewardProviderId: own.id, providers: [blind, sees] }); calls.length = 0; await read('photo.png', 'steward'); assert.deepEqual(asked(), expected, 'the steward has its own');
+      global.__picture.config = () => ({ activeProvider: own.id, providers: [blind, sees] }); calls.length = 0; await read('photo.png', 'steward'); assert.deepEqual(asked(), expected, 'or follows the default');
       global.__picture.config = () => ({ activeProvider: def.id, providers: [blind, sees], newThreadEngine: 'last', lastUsedEngineRoute: { engine: 'openai', providerId: own.id, model: own.model } });
       calls.length = 0; await read(); assert.deepEqual(asked(), expected, 'no thread yet, and new ones take the model that was used last');
     }

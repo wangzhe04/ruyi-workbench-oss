@@ -114121,8 +114121,9 @@ function readImageWithComponent(file, config) {
 }
 // 直接向这个组件要连接,不看工具目录:如意刚启动时目录里常常还没有它(只等它 3.5 秒),第一张图就会白白换成 Windows。
 async function scanTextClient(config) {
-  if (config.bridgeExternalToolsToProvider === false || !resolveExternalMcpServers(config).some(entry => entry.id === 'toolbox-scan-text')) return null;
-  return getBridgedClient('toolbox-scan-text', config).catch(() => null);
+  const own = { ...config, desktopMcp: null };   // 不带桌面组件:它的探测冷着时一问就卡住整个服务几秒
+  if (config.bridgeExternalToolsToProvider === false || !resolveExternalMcpServers(own).some(entry => entry.id === 'toolbox-scan-text')) return null;
+  return getBridgedClient('toolbox-scan-text', own).catch(() => null);
 }
 async function readImageNow(file, config) {
   if (Date.now() < imageWordsBusyUntil) return null;
@@ -114130,27 +114131,29 @@ async function readImageNow(file, config) {
   if (!client?.tools?.find(tool => tool.name === 'scan_read')?.inputSchema?.properties?.temporary) return null;
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
   // 一时读不出来(杀毒、备份正占着文件)、连接刚好断了:等一下再问,作业在组件那边照样往下做。它说了「不行」的不再问。
+  // 所有的问合起来不超过一个期限:后面的图在等。
+  const begun = Date.now(), rest = () => begun + IMAGE_WORDS_WAIT_MS - Date.now();
   const ask = async (tool, args) => {
-    for (let left = 5; ; left--) {
-      const answer = await client.callTool(tool, args, 60000).catch(() => null);
-      if (answer?.ok || /^scan\.(?!busy$)/.test(answer?.code || '') || left <= 1) return answer;
+    const stop = tool === 'scan_cancel';
+    for (let left = stop ? 2 : 5; ; left--) {
+      const answer = await client.callTool(tool, args, stop ? 8000 : Math.max(1000, rest())).catch(() => null);
+      if (answer?.ok || /^scan\.(?!busy$)/.test(answer?.code || '') || left <= 1 || !stop && rest() <= 0) return answer;
       await new Promise(resolve => setTimeout(resolve, IMAGE_WORDS_AGAIN_MS));
       const now = await readConfig();
-      if (tool !== 'scan_cancel' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(now);
-      client = await scanTextClient(now) || client;
+      if (!stop && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(now);
+      const next = await scanTextClient(now);
+      if (!next && !stop) return null;   // 刚刚停用了,或者起不来
+      client = next || client;
     }
   };
-  const begun = Date.now();
   let id = '';
   try {
     let job = await ask('scan_read', { paths: [file.path], temporary: true, idempotencyKey: crypto.randomBytes(16).toString('hex') });   // 有键,问两遍也只有一个作业
     id = String(job?.ok && job.id || '');
     while (job?.ok && ['queued', 'running'].includes(job.state)) {
       const behind = job.state === 'queued' && job.queue?.ahead > 0;
-      if (Date.now() - begun > (behind ? IMAGE_WORDS_QUEUE_MS : IMAGE_WORDS_WAIT_MS)) {
-        if (behind) imageWordsBusyUntil = Date.now() + 60000;
-        return null;
-      }
+      if (behind && Date.now() - begun > IMAGE_WORDS_QUEUE_MS) { imageWordsBusyUntil = Date.now() + 60000; return null; }
+      if (rest() <= 0) return null;
       job = await ask('scan_status', { id, waitSeconds: 3 });
     }
     if (!job?.ok || job.state !== 'done') return null;
@@ -114164,6 +114167,7 @@ async function readImageNow(file, config) {
     text = text.replace(/^== 第 1 页 ==\s*/, '').trim();
     return text === '（没有找到文字）' ? '' : text;
   } catch { return null; } finally {
+    if (rest() <= 0) imageWordsBusyUntil = Date.now() + 60000;   // 慢成这样,后面几张也先不找它
     if (id) await ask('scan_cancel', { id }).catch(() => {});   // 没取完就不要了:叫它停下,读出来的也删掉
   }
 }
@@ -114171,6 +114175,8 @@ async function readImageNow(file, config) {
 // 这张图是给哪条线程的,就按那条线程用的模型来;还没有线程时,按新线程会用的那个。
 async function pictureConfig(sessionId) {
   const config = await readConfig(), id = sessionId ? safeSessionId(sessionId) : '';
+  if (id === STEWARD_SESSION_ID) return configForSessionEngineRoute(config, { engineRoute: {   // 管家:照设置里现在写的,它的会话头要到下一次醒来才跟上
+    engine: 'openai', providerId: config.stewardProviderId || config.activeProvider, model: config.stewardModel || '' } });
   const head = id ? await readSessionRouteHead(id).catch(() => null) : null;
   return configForSessionEngineRoute(config, head || { engineRoute: newSessionEngineRoute(config) });
 }
