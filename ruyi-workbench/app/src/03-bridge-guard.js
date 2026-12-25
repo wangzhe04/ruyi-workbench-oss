@@ -840,9 +840,6 @@ const PROJECT_RUN_FILES = Object.freeze([
   /(^|[\\/])\.github[\\/]workflows[\\/]/i, /(^|[\\/])\.gitlab-ci\.yml$/i, /(^|[\\/])Jenkinsfile$/i,
 ]);
 const AUTOEXEC_DENYLIST = [
-  // Reserved, short-lived public compiler output. Ordinary file tools must
-  // never modify code which a native capsule broker is about to load.
-  /(^|[\\/])ruyi-native-code-[a-z0-9]{6}([\\/]|$)/i,
   // git hooks（.git/hooks/ 内的任何文件，.githooks/，.husky/）、IDE 任务、CI/CD 配置（非高频开发编辑）
   ...PROJECT_RUN_FILES,
   // .git/config 可通过 core.hooksPath 把 hook 重定向到任意目录。

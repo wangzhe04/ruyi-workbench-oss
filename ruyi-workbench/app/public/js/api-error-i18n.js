@@ -67,21 +67,18 @@ const CODE_COPY = new Set([
   'session.import_cwd_not_allowed', 'session.invalid_permission_mode', 'session.metadata_internal', 'session.scratchpad_unreadable',
   'session.turn_busy_elsewhere', 'steward.forbidden', 'tool.failed', 'upload.id_invalid', 'upload.name_invalid', 'upload.not_found',
   'voice.lexicon_bad_request', 'voice.lexicon_unreadable', 'voice.observe_bad_request', 'voice.observe_too_large',
-  'work_data_backup.metadata_changed', 'work_data_backup.native_helper_uncertain', 'work_data_backup.native_timeout', 'work_data_backup.portable_create_uncertain', 'work_data_backup.portable_install_uncertain',
-  'work_data_backup.portable_stage_failed', 'work_data_journal.archive_mismatch', 'work_data_journal.downgrade_refused', 'work_data_journal.shape',
+  'work_data_journal.archive_mismatch', 'work_data_journal.downgrade_refused', 'work_data_journal.shape',
   'work_data_journal.source_changed', 'work_data_key.changed', 'work_data_key.unavailable',
   'work_data_store.binding', 'work_data_store.downgrade_refused', 'work_data_store.physical_check_unproven', 'work_data_store.snapshot_release',
   'work_data_store.storage_unavailable', 'work_data_store.switch_unavailable', 'work_data_store.validate',
   'work_data.encryption_requires_setup', 'work_data.maintenance_busy', 'credential_recovery.busy',
   'credential_recovery.capacity', 'credential_recovery.configuration_changed', 'credential_recovery.empty', 'credential_recovery.journal_invalid',
   'credential_recovery.journal_unreadable', 'credential_recovery.recovery_required', 'credential_recovery.ticket_expired', 'work_data_setup.busy',
-  'work_data_setup.receipt_owner_unavailable', 'work_data_setup.body_too_large',
+  'work_data_setup.receipt_owner_unavailable',
   'work_data.maintenance_not_idle', 'work_data.maintenance_infrastructure_unavailable', 'work_data.maintenance_infrastructure_uncertain',
   'work_data.authenticate_failed',
   // 151 阶段 1E：桌面关闭期间的拒收（13ag/13ax 的 apiCode）。
   'desktop_lifetime.closing',
-  // 3.3: no page asks the routes behind these any more. They go with the modules that raise them (13ah, 13an, 01aa).
-  'work_data_setup.path_invalid', 'work_data_setup.rehearsal_changed', 'work_data_tree.captured_file_owner_uncertain', 'work_data_hygiene.unavailable', 'work_data_hygiene.operation_failed',
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。
   'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed', 'agent_folder.incomplete', 'agent_folder.redirected', 'agent_folder.unreachable',
   // 3.3:「读 → 改 → 写回」时读不了,或读得到但写错了(01 storageFailure)。这次没有保存。

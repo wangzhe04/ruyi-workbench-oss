@@ -44,10 +44,8 @@ const DataBackupHost = (() => {
   // The home folder can be given in any spelling (C:/x, a trailing slash). Nothing here may stop the server from loading.
   const userHome = path.resolve(os.homedir());
   let owner = null;
-  const startRecord = () => owner ||= WorkDataMaintenanceRuntimeHooks.rootPreference || WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush });
+  const startRecord = () => owner ||= WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush });
   const preference = { inspect: () => startRecord().inspect(), write: (value, previous, options) => startRecord().write(value, previous, options), remove: receipt => startRecord().remove(receipt) };
-  // Our own flush instead of the native helper of the old machinery (13au keeps an owner that is already there).
-  try { if (!WorkDataMaintenanceRuntimeHooks.rootPreference) WorkDataMaintenanceRuntimeHooks.rootPreference = WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush }); } catch { /* asked again when it is needed */ }
   const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, names: () => [path.resolve(dataRoot()), ...dataRootAliases()], preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs({ allowFailure: true }), desktop: () => desktopLifetimeBootstrap !== null,
     settle: (ctx, work, options) => backup.settle(ctx, work, options), converter, place: (target, place) => restore.place(target, place),
     async own(dirs) { try { const lease = await ServerOwnership.acquire(dirs); return () => lease.release(); } catch { return null; } } });
@@ -156,7 +154,7 @@ const DataBackupHost = (() => {
     try { const stat = fs.statSync(file, { throwIfNoEntry: false }); if (stat) stamp += '|' + stat.mtimeMs + '|' + stat.size; if (formerly?.stamp === stamp) return formerly;
       return formerly = { stamp, ...DataFolders.former(stat && safeJsonParse(fs.readFileSync(file, 'utf8'), null)) }; } catch { return formerly || DataFolders.former(null); }
   }
-  Object.assign(DataBackupHooks, { handle, former, sweepUploadFolders,
+  Object.assign(DataBackupHooks, { handle, former, sweepUploadFolders, startRecord,   // startRecord: 14 clearBootRootPreference
     // A folder that cannot be looked at (a network share that is away) must not keep every file from being read.
     current: file => home.current(file).catch(() => null),
     // The present place of a file or folder below `area` of a former place, '' for anything else. Whether it is there is not looked at.
@@ -168,7 +166,6 @@ const DataBackupHost = (() => {
     // Closing the window: a running job is given up; a switch or move that is done keeps its pause, which 13ax takes over.
     async closeForDesktop() { if (job?.state === 'running') { if (job.phase !== 'exchanging') job.abort.abort(new DOMException('cancelled', 'AbortError')); await job.done; } },
     takeLease: () => home.takeLease(),
-    restart,
     tidyAtStart: () => home.tidyAtStart(),
     async finishAtStart() { const missed = missedDataRoot(), result = await home.finishAtStart().catch(error => { throw stopped(error); }); if (!home.notice() && missed && !result?.finished) home.setNotice({ kind: 'place-missing', path: missed.path }); return result; },
     // Shown once in the bar at the top; the settings page keeps showing it. The page has its own words for `notice` in both

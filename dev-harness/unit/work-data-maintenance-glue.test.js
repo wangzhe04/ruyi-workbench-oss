@@ -2,26 +2,14 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),p=require('node:path'),vm=require('node:vm'),http=require('node:http');
 const {constBlock,functionBlock,bracedBlock,sliceBlock}=require('../lib/source-slice'),router=fs.readFileSync(process.env.GLUE_ROUTER_CANDIDATE||p.join(__dirname,'../../ruyi-workbench/app/src/13-http-router.js'),'utf8'),main=fs.readFileSync(process.env.GLUE_MAIN_CANDIDATE||p.join(__dirname,'../../ruyi-workbench/app/src/14-main.js'),'utf8');
 const parse=functionBlock(router,'parseArgs');
-const VerifierEntry=vm.runInNewContext(constBlock(fs.readFileSync(p.join(__dirname,'../../ruyi-workbench/app/src/13ar-work-data-verifier-entry.js'),'utf8'),'WorkDataVerifierEntry')+'\nWorkDataVerifierEntry',{require,Buffer,process});
-test('private commands enter only the cold role without normal stores bootstrap or user supplied flags',async()=>{
- for(const mode of ['work-data-maintenance','work-data-successor']){
-  const calls=[],hooks={runCold:async()=>calls.push('cold'),runSuccessor:async()=>calls.push('successor')},context={process:{argv:['node','server.js',mode]},Object,WorkDataVerifierEntry:VerifierEntry,WorkDataMaintenanceRuntimeHooks:hooks,startWorkbenchServe:()=>{throw Error('normal serve forbidden');}};
-  const fn=vm.runInNewContext(parse+'\n'+functionBlock(main,'main')+'\nmain;',context);await fn();assert.deepEqual(calls,[mode==='work-data-maintenance'?'cold':'successor']);
-  context.process.argv.push('--password','SHOULD_NOT_BE_LOGGED');await assert.rejects(()=>fn(),{code:'work_data_setup.private_command_invalid'});assert.equal(calls.length,1);
- }
- // The private verifier entry is wired: 13ar advertises the command and 14-main routes it
- // to that entry, so the adapter's capability list must not call it unsupported.
- const entryPath=p.join(__dirname,'synthetic-server.js');
- assert.deepEqual(JSON.parse(JSON.stringify(VerifierEntry.command({proc:{execPath:process.execPath},packaged:false,entry:entryPath}))),{command:process.execPath,args:[entryPath,VerifierEntry.COMMAND]});
- const routed=[],stub={COMMAND:VerifierEntry.COMMAND,create:()=>({run:async()=>{routed.push('verifier');return 'verified';}})};
- const verifierMain=vm.runInNewContext(parse+'\n'+functionBlock(main,'main')+'\nmain;',{process:{argv:['node','server.js',VerifierEntry.COMMAND]},Object,WorkDataVerifierEntry:stub,WorkDataMaintenanceRuntimeHooks:{},startWorkbenchServe:()=>{throw Error('normal serve forbidden');}});
- assert.equal(await verifierMain(),'verified');assert.deepEqual(routed,['verifier']);
+test('the private commands of the old jobs are unknown and start nothing',async()=>{
+ for(const name of ['work-data-maintenance','work-data-successor','work-data-verify']){const f=sourceDoctorContext([name]),said=[];f.context.console.error=line=>said.push(line);await f.fn();assert.deepEqual([f.calls,f.lines,f.context.process.exitCode],[[],[],1]);assert.match(said.join(),/Unknown command/);}
 });
-test('ordinary serve retains bootstrap order and publishes maintenance capability only after inbox startup settles',async()=>{
+test('an ordinary start listens, reads the settings, then starts the inbox of the steward; the window hears of it last',async()=>{
  const events=[];let release,entered;const enteredPromise=new Promise(resolve=>entered=resolve),barrier=new Promise(resolve=>release=resolve);
  const fn=vm.runInNewContext(functionBlock(main,'startWorkbenchServe')+'\nstartWorkbenchServe;',{
-  startServer:async()=>{events.push('listen');return 'served';},readConfig:async()=>{events.push('read');return {};},startStewardInbox:async()=>{events.push('inbox');entered();await barrier;},WorkDataMaintenanceRuntimeHooks:{activateServe:()=>events.push('activate')}
- });const pending=fn({});await enteredPromise;assert.deepEqual(events,['listen','read','inbox']);release();assert.equal(await pending,'served');assert.deepEqual(events,['listen','read','inbox','activate']);
+  startServer:async()=>{events.push('listen');return 'served';},readConfig:async()=>{events.push('read');return {};},startStewardInbox:async()=>{events.push('inbox');entered();await barrier;},DesktopLifetimeHooks:{serving:async()=>events.push('window')}
+ });const pending=fn({});await enteredPromise;assert.deepEqual(events,['listen','read','inbox']);release();assert.equal(await pending,'served');assert.deepEqual(events,['listen','read','inbox','window']);
 });
 test('data that is not opened: a command takes the folder, looks, lets go and ends with the words of the page; nothing is bound or flushed',async()=>{
  const calls=[],owner={release:async()=>calls.push('release')},stop={stop:'encrypted'},refused=Object.assign(Error('words of the page'),{code:'data_signs.encrypted'}),error=code=>Object.assign(Error(code),{code});
@@ -37,7 +25,7 @@ test('data that is not opened: a command takes the folder, looks, lets go and en
 test('data that is not opened: the server lets go of the folder before it shows the page, and never writes a start error',async()=>{
  const run=async(stopHooks,bind=async()=>calls.push('bind'))=>{calls=[];return vm.runInNewContext(functionBlock(router,'startServer')+'\nstartServer;',{
   resolveBindHost:()=>'127.0.0.1',dataRoot:()=>'/root',dataRootSource:()=>'default',defaultDataRoots:()=>({legacy:'/legacy',next:'/next'}),lstatOrNull:()=>null,isDirectServeInvocation:()=>false,process:{env:{}},DATA_ROOT_MIGRATION:null,
-  ServerOwnership:{acquire:async()=>({release:async()=>calls.push('release')}),canonicalRoot:async value=>value},WorkDataMaintenanceHooks:{anyHelperMayStillRun:()=>false},WorkDataMaintenanceRuntimeHooks:{},WorkDataRootHooks:{ready:()=>false,bind},DataBackupHooks:{tidyAtStart:async()=>calls.push('tidy')},
+  ServerOwnership:{acquire:async()=>({release:async()=>calls.push('release')}),canonicalRoot:async value=>value},WorkDataMaintenanceHooks:{anyHelperMayStillRun:()=>false},WorkDataRootHooks:{ready:()=>false,bind},DataBackupHooks:{tidyAtStart:async()=>calls.push('tidy')},
   START_ERROR_KINDS:[],PrivacyCore:{configHooks:{}},writeStartError:async()=>calls.push('startup-write'),confirmDataRoot:()=>calls.push('confirm'),finishBootCliPathProbes:()=>{},DataStopHooks:{serve:async found=>{calls.push('page '+found.stop);return {stopped:true};},...stopHooks}
  })({});};let calls;
  assert.equal((await run({look:async()=>({stop:'encrypted'})})).stopped,true);assert.deepEqual(calls,['confirm','release','page encrypted']);
@@ -47,13 +35,6 @@ test('data that is not opened: the server lets go of the folder before it shows 
  await assert.rejects(run({look:async()=>null,damaged:()=>null},async()=>{throw Error('other');}),/other/);assert.deepEqual(calls,['confirm'],'the folder stays held until the process ends, and nothing is written into a folder that was not opened');
  // Data that is opened: only then the lists of old copies are put in order.
  await assert.rejects(run({look:async()=>null},async()=>{calls.push('bind');return {present:false};}));assert.deepEqual(calls.slice(0,3),['confirm','bind','tidy']);
-});
-test('internal strictSamePort uses actual single bind failure while user-like flag keeps normal fallback contract',async t=>{
- const occupied=http.createServer();await new Promise(resolve=>occupied.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>occupied.close(resolve)));const port=occupied.address().port,internal={};
- const code=['listenOnce','listenOnNextFreePort','listenWithFallback','listenForWorkbenchServe'].map(name=>functionBlock(router,name)).join('\n');
- const fn=vm.runInNewContext(code+'\nlistenForWorkbenchServe;',{WorkDataMaintenanceRuntimeHooks:{strictSamePort:options=>options===internal},PORT_FALLBACK_SPAN:9,PORT_FALLBACK_FAR:constant('PORT_FALLBACK_FAR'),START_NOTICE:{},console:{log:()=>{}}});
- const strict=http.createServer();t.after(()=>strict.listening?new Promise(resolve=>strict.close(resolve)):undefined);await assert.rejects(()=>fn(strict,port,'127.0.0.1',{},internal),{code:'EADDRINUSE'});assert.equal(strict.listening,false);
- const ordinary=http.createServer();t.after(()=>ordinary.listening?new Promise(resolve=>ordinary.close(resolve)):undefined);const actual=await fn(ordinary,port,'127.0.0.1',{}, {strictSamePort:true});assert.ok(actual>port&&actual<=port+9);assert.equal(ordinary.address().port,actual);
 });
 // The value of a constant of the router, so that these cases run the list that ships.
 const constant=name=>vm.runInNewContext((router.match(new RegExp('^const '+name+' = .*$','m'))||[''])[0]+'\n'+name+';',{});
@@ -75,48 +56,30 @@ test('a refused port moves on to the neighbours, then to fixed ports far away, a
  assert.match(next,/关掉.*端口/);assert.doesNotMatch(next,/--port|serve|命令/);
  const other=fake(()=>'EADDRNOTAVAIL');await assert.rejects(listen(other,8765,'10.0.0.1'),{code:'EADDRNOTAVAIL'});assert.deepEqual(other.asked,[8765]);
 });
-test('private commands prefer the 13au process composition and hand the successor the normal serve entry',async()=>{
- for(const mode of ['work-data-maintenance','work-data-successor']){
-  const calls=[],started=[],hooks={runCold:async()=>calls.push('cold-hook'),runSuccessor:async()=>calls.push('successor-hook')};
-  const runtimeHost={startColdMaintenance:async(...args)=>{calls.push(['cold',args.length]);return 'cold';},
-   startSuccessorMaintenance:async options=>{calls.push(['successor',Object.keys(options)]);await options.startServe({host:'127.0.0.1',port:'4321'});return 'successor';}};
-  const context={process:{argv:['node','server.js',mode]},Object,WorkDataVerifierEntry:VerifierEntry,WorkDataMaintenanceRuntimeHooks:hooks,WorkDataRuntimeHost:runtimeHost,
-   startWorkbenchServe:async options=>{started.push(options);return 'served';}};
-  const fn=vm.runInNewContext(parse+'\n'+functionBlock(main,'main')+'\nmain;',context);
-  assert.equal(await fn(),mode==='work-data-maintenance'?'cold':'successor');
-  if(mode==='work-data-maintenance'){assert.deepEqual(JSON.parse(JSON.stringify(calls)),[['cold',0]]);assert.equal(started.length,0);}
-  else{assert.deepEqual(JSON.parse(JSON.stringify(calls)),[['successor',['startServe']]]);assert.deepEqual(JSON.parse(JSON.stringify(started)),[{host:'127.0.0.1',port:'4321'}]);}
-  context.process.argv=['node','server.js',mode,'--port','1'];
-  await assert.rejects(()=>fn(),{code:'work_data_setup.private_command_invalid'});
-  assert.equal(calls.length,1,'a rider flag must never re-enter the private composition');
- }
-});
 test('runtime glue does not add or modify the production module.exports surface',()=>{
  // Exact reviewed export declaration (3.1.0-rc.13: 27b1788d plus the tool-loading and turn-note test hooks); no TEMP baseline file dependency.
  const declaration=bracedBlock(main,'module.exports = {');assert.ok(declaration.length>100);assert.equal(require('node:crypto').createHash('sha256').update(declaration).digest('hex'),'da34004fc1f4bbd3d06843e3fc28e65f93ab3f3ceef7d8ba28393d92d7240f4b');
 });
 
-const sourceDoctorContext=(args=['work-data-maintenance'],recover)=>{
+const sourceDoctorContext=(args=['doctor'],work=()=>{throw Error('ordinary CLI boot forbidden');})=>{
  const calls=[],lines=[],processStub={argv:['node','server.js',...args],exit:()=>{throw Error('unexpected process exit');}};
  const context={process:processStub,Object,console:{log:line=>lines.push(line)},
-  WorkDataVerifierEntry:{COMMAND:'work-data-verify'},WorkDataMaintenanceRuntimeHooks:{},
-  WorkDataRuntimeHost:{create:()=>{throw Error('no recovery any more');},startColdMaintenance:async()=>{calls.push('cold');return recover();}},
   dataRoot:()=>{calls.push('selected-root');return 'C:\\selected-source';},
-  withSelectedWorkDataRoot:()=>{throw Error('ordinary CLI boot forbidden');},
+  withSelectedWorkDataRoot:work,
   doctor:()=>{throw Error('ordinary doctor forbidden');},ensureDirs:()=>{throw Error('directory creation forbidden');},
   WorkDataRootHooks:{bind:()=>{throw Error('root binding forbidden');}},
   startWorkbenchServe:()=>{throw Error('serve forbidden');},clearBootRootPreference:()=>{throw Error('preference change forbidden');}};
  const fn=vm.runInNewContext(parse+'\n'+functionBlock(main,'main')+'\nmain;',context);
  return {calls,lines,context,fn};
 };
-test('the recovery commands that texts of 3.1 and 3.2 name are gone: they say so, name the converter, touch nothing and end with 1',async()=>{
- for(const args of [['doctor','--recover-work-data-source'],['doctor','--recover-work-data-intent'],['doctor','--recover-work-data-intent=true'],['--recover-work-data-source','doctor','--human'],['doctor','--settle-work-data-transition'],['doctor','--retire-work-data-transition'],['doctor','--retire-work-data-transition=true']]){
+test('the commands that texts of 3.1 and 3.2 name are gone: they say so, name the converter, touch nothing and end with 1',async()=>{
+ for(const args of [['doctor','--recover-work-data-source'],['doctor','--recover-work-data-intent'],['doctor','--recover-work-data-intent=true'],['--recover-work-data-source','doctor','--human'],['doctor','--settle-work-data-transition'],['doctor','--retire-work-data-transition'],['doctor','--retire-work-data-transition=true'],['work-data-rewrap-key','--package','x.ruyi-backup']]){
   const f=sourceDoctorContext(args),said=[];f.context.console.error=line=>said.push(line);f.context.GONE_COMMAND=vm.runInNewContext(constBlock(main,'GONE_COMMAND')+'\nGONE_COMMAND;');
   await f.fn();assert.deepEqual(f.calls,[],args.join(' '));assert.deepEqual(f.lines,[]);assert.equal(f.context.process.exitCode,1);assert.equal(said.length,1);for(const part of [/没有改动任何文件/,/no file was changed/,/Convert-Encrypted-Data\.cmd/])assert.match(said[0],part);
  }
 });
-test('retained failures of a private command enter the actual main catch and keep a referenced CLI lifetime',async()=>{
- const error=Object.assign(Error('work_data_host.source_uncertain'),{code:'work_data_host.source_uncertain',helperMayStillRun:true,ownershipRetained:true});
+test('a failure that may leave a helper process running keeps the command alive with one line, not with exit code 0',async()=>{
+ const error=Object.assign(Error('synthetic'),{code:'credential_vault.helper_unknown',helperMayStillRun:true,ownershipRetained:true});
  const f=sourceDoctorContext(undefined,async()=>{throw error;}),holds=[],errors=[],module={};
  f.context.module=module;f.context.require={main:module};f.context.console.error=line=>errors.push(line);
  f.context.setInterval=(fn,ms)=>{const row={fn,ms};holds.push(row);return row;};
@@ -132,7 +95,7 @@ test('retained failures of a private command enter the actual main catch and kee
 const clearContext=(owner,extra={})=>{
  const calls=[],lines=[];
  const context={process:{argv:['node','server.js','doctor','--clear-boot-root']},Object,console:{log:line=>lines.push(line)},
-  WorkDataVerifierEntry:{COMMAND:'work-data-verify'},WorkDataMaintenanceRuntimeHooks:{rootPreference:owner},
+  DataBackupHooks:{startRecord:()=>owner},
   withSelectedWorkDataRoot:()=>{throw Error('root acquisition forbidden');},
   doctor:()=>{throw Error('ordinary doctor forbidden');},
   startWorkbenchServe:()=>{throw Error('serve forbidden');},
@@ -182,18 +145,6 @@ test('doctor --clear-boot-root refuses typed and never swallows a failure',async
  await assert.rejects(()=>riderContext.fn(),{code:'work_data_setup.private_command_invalid'});
  assert.deepEqual(rider.calls,[],'a rider flag never falls through to an acquisition or the ordinary doctor');
 });
-test('doctor --clear-boot-root asks the 13au seam before refusing a missing owner',async()=>{
- const hooks={},calls=[],lines=[],owner={inspect:async()=>{calls.push('inspect');return{present:false};},remove:async()=>{calls.push('remove');return true;}};
- const context={process:{argv:['node','server.js','doctor','--clear-boot-root']},Object,console:{log:line=>lines.push(line)},
-  WorkDataVerifierEntry:{COMMAND:'work-data-verify'},WorkDataMaintenanceRuntimeHooks:hooks,
-  WorkDataRuntimeHost:{installRootPreference:()=>{calls.push('install');hooks.rootPreference=owner;return owner;}},
-  withSelectedWorkDataRoot:()=>{throw Error('root acquisition forbidden');},doctor:()=>{throw Error('ordinary doctor forbidden');},
-  startWorkbenchServe:()=>{throw Error('serve forbidden');}};
- const fn=vm.runInNewContext(parse+'\n'+functionBlock(main,'clearBootRootPreference')+'\n'+functionBlock(main,'bootRootFolderLease')+'\n'+functionBlock(main,'main')+'\nmain;',context);
- await fn();
- assert.deepEqual(calls,['install','inspect'],'the idempotent seam runs before the refusal path');
- assert.deepEqual(lines,['boot-root preference: absent']);
-});
 test('doctor --clear-boot-root drives the real 13aw owner against the real home record',async t=>{
  const sourceRoot=p.join(__dirname,'../../ruyi-workbench/app/src');
  const boot=fs.readFileSync(p.join(sourceRoot,'00-boot.js'),'utf8');
@@ -215,7 +166,7 @@ test('doctor --clear-boot-root drives the real 13aw owner against the real home 
  assert.equal(fs.existsSync(file),true);
 
  const lines=[],fn=vm.runInNewContext(functionBlock(main,'clearBootRootPreference')+'\n'+functionBlock(main,'bootRootFolderLease')+'\nclearBootRootPreference;',
-   {console:{log:line=>lines.push(line)},WorkDataMaintenanceRuntimeHooks:{rootPreference:owner}});
+   {console:{log:line=>lines.push(line)},DataBackupHooks:{startRecord:()=>owner}});
  await fn();
  assert.equal(fs.existsSync(file),false,'the real record is deleted once');
  assert.deepEqual(lines,['boot-root preference: cleared']);

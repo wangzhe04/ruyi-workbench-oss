@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {constBlock,functionBlock}=require('../lib/source-slice');
-const source=name=>fs.readFileSync(path.join(process.env.RUYI_MAINTENANCE_DRAFT||path.resolve(__dirname,'../../ruyi-workbench/app/src'),name),'utf8');
+const source=name=>fs.readFileSync(path.join(path.resolve(__dirname,'../../ruyi-workbench/app/src'),name),'utf8');
 const api=vm.runInNewContext(constBlock(source('13ag-work-data-maintenance.js'),'WorkDataMaintenance')+'\nWorkDataMaintenance',{require,Promise,Set,Object,Error,TypeError});
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{resolve,reject,promise};};
 const tick=()=>new Promise(setImmediate), turns=async()=>{for(let i=0;i<6;i++)await tick();};

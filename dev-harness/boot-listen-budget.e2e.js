@@ -117,29 +117,20 @@ function getJson(pathname, token, timeoutMs) {
     // 锚点必须落在 boot 段【自己】那一句上:`await invalidateSessionIndex();` 在全文里第一处出现于 02，
     // 拿它切片会把半个仓库都算进 "listen 之前"。这一句带注释的 readConfig 是 boot 段独有的。
     const boot = functionBlock(src, 'startServerInner');
-    const listenWrapper = functionBlock(src, 'listenForWorkbenchServe');
     const warm = functionBlock(src, 'warmWorkbenchServices');
-    assert.ok(boot && listenWrapper && warm, 'real boot/listener/warmup functions must be present');
+    assert.ok(boot && warm, 'real boot/listener/warmup functions must be present');
     const bootStart = boot.indexOf('let config = await readConfig();');
-    const keyCheck = boot.indexOf('await assertWorkDataKeyUsableAtBoot()');
     const recoveryScan = boot.indexOf('await markInterruptedAgentRuns()');
     const start = functionBlock(src, 'startServer'), looked = start.indexOf('await DataStopHooks.look()');
     ok(looked > start.indexOf('confirmDataRoot()') && ['migrateLegacyDataRoot()', 'WorkDataRootHooks.bind(', 'tidyAtStart', 'startServerInner(', 'writeStartError('].every(step => start.indexOf(step) > looked), '打不开的数据先认出来:锁住文件夹之后、改名、整理、读配置和写启动错误之前');
-    ok(keyCheck >= 0 && keyCheck < bootStart && bootStart < recoveryScan,
-      '配置和凭据检查在密钥检查之后、会话历史扫描之前完成');
-    const listenAt = boot.indexOf('const port = await listenForWorkbenchServe(server, requestedPort, host, config, opts);');
+    ok(bootStart >= 0 && bootStart < recoveryScan,
+      '配置和凭据检查在会话历史扫描之前完成');
+    const listenAt = boot.indexOf('const port = await listenWithFallback(server, requestedPort, host, config);');
     ok(bootStart > 0 && listenAt > bootStart, 's 定位到真实 boot 段与 serve 监听组合口');
     assert.ok(bootStart > 0 && listenAt > bootStart, 'cannot establish real listen boundary');
     const beforeListen = boot.slice(bootStart, listenAt);
     const afterListen = boot.slice(listenAt);
-    // The wrapper deliberately separates ordinary fallback from the identity-
-    // issued strict-port successor ticket. Moving the anchor must not hide that.
-    const strictBranch = bracedBlock(listenWrapper, 'if (strict)');
-    ok(listenWrapper.includes('WorkDataMaintenanceRuntimeHooks.strictSamePort(opts) === true')
-      && strictBranch.includes('await listenOnce(server, port, host); return port;')
-      && !strictBranch.includes('listenWithFallback')
-      && listenWrapper.indexOf('return listenWithFallback(server, port, host, config);') > listenWrapper.indexOf(strictBranch) + strictBranch.length,
-    's 真 wrapper 仅严格 successor 使用原端口,普通 serve 仍走 listenWithFallback');
+    ok(boot.includes('await listenWithFallback(server, requestedPort, host, config)'), 's 端口被占时顺延,实际端口由监听返回');
     // 架构还债批 4:启动时的 Kimi MCP 同步收进 01 syncAgentCliMcpManifests(按 CLI 登记表推给从用户配置读 MCP 的那一家)。
     for (const name of ['syncMcpServersToClaude(config)', 'syncAgentCliMcpManifests(config)', 'getCapabilities(config)']) {
       ok(!beforeListen.includes(name) && !afterListen.includes(name) && warm.includes(name), `s boot 段 listen 之前不再调 ${name}，统一在延后 warmup helper`);

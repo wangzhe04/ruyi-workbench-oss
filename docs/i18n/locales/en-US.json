@@ -6505,11 +6505,7 @@
   "privacy.failure.consumerSubscription": "A subscription to this URI is still being established. Wait for the current subscription request to finish or check the connection; do not repeat the business operation.",
   "privacy.failure.consumerFailed": "Independent MCP returned no usable result. Check local changes and operation status before continuing; do not automatically repeat the operation.",
   "privacy.failure.scanLimit": "This content exceeds the privacy check processing limit. The affected content was not sent. Reduce the content, or continue in a new conversation with the necessary summary. Check completed operations before retrying.",
-  "privacy.failure.mappingLimit": "This conversation has reached the privacy reference capacity limit. The affected content was not sent. Continue in a new conversation with the necessary summary. Check completed operations and do not automatically repeat them.",
-  "workData.operation.enable": "Enable encryption",
-  "workData.operation.disable": "Switch to plaintext storage",
-  "workData.operation.export": "Export a full recovery package",
-  "workData.operation.restore": "Restore to a new directory"
+  "privacy.failure.mappingLimit": "This conversation has reached the privacy reference capacity limit. The affected content was not sent. Continue in a new conversation with the necessary summary. Check completed operations and do not automatically repeat them."
 
   ,"relay.title": "Existing thread relay"
   ,"relay.description": "Choose existing threads and an exact delivery. Review and accept each completed delivery before continuing to the next thread."
@@ -6669,20 +6665,12 @@
   ,"error.code.voiceLexiconUnreadable": "The voice word list could not be read, and nothing was changed. Try again later; restart Ruyi if it persists."
   ,"error.code.voiceObserveBadRequest": "The voice learning request was malformed and nothing was recorded. This does not affect the current transcription."
   ,"error.code.voiceObserveTooLarge": "The text to learn from was too long and was not recorded. This does not affect the current transcription."
-  ,"error.code.workDataBackupMetadataChanged": "Ruyi could not verify that file or folder metadata stayed consistent during the backup check."
-  ,"error.code.workDataBackupNativeHelperUncertain": "A backup helper process may still be running, so no new backup operation was started to avoid conflicts. Wait a moment or restart Ruyi, then try again."
-  ,"error.code.workDataBackupNativeTimeout": "A native helper made no progress for a while, so the operation was stopped and did not complete. Files in the original data root are unchanged. Check that the disk and security software are not stalled, then try again."
-  ,"error.code.workDataBackupPortableCreateUncertain": "Creating the portable backup was interrupted and it may be only partly written. Refresh the status to check and do not resubmit; restart Ruyi before exporting again if needed."
-  ,"error.code.workDataBackupPortableInstallUncertain": "Installing the backup was interrupted and the result is not confirmed. Refresh the status to check and do not resubmit; restart Ruyi before retrying if needed."
-  ,"error.code.workDataBackupPortableStageFailed": "The backup staging step failed and some files may have changed. Refresh the status to check your data and do not resubmit."
   ,"error.code.workDataJournalArchiveMismatch": "The run journal archive did not match its source, so writing stopped to protect your data. Restart Ruyi and try again; if it persists, first make a backup under Settings → General → Permissions & safety → Backup and restore."
   ,"error.code.workDataJournalDowngradeRefused": "This record is encrypted and Ruyi cannot read it directly, so it was refused to avoid damage. Quit Ruyi first, then run Convert-Encrypted-Data.cmd in the program folder to turn it into normal data."
   ,"error.code.workDataJournalShape": "The run journal format was not recognized, so nothing continued to protect your data. Restart Ruyi; if it persists, first make a backup under Settings → General → Permissions & safety → Backup and restore."
   ,"error.code.workDataJournalSourceChanged": "The run journal changed while being read, so this did not complete. Try again shortly."
   ,"error.code.workDataKeyChanged": "The work data encryption key changed during this operation (for example, encryption was just turned on or off), so it did not complete. Restart Ruyi and try again."
   ,"error.code.workDataKeyUnavailable": "The work-data key could not be read right now (Windows data protection did not answer in time, or the key file is in use by another program). This is not key loss; please try again shortly."
-  ,"error.code.workDataSetupPathInvalid": "The selected folder path is invalid (it must be an existing absolute path on this computer). Choose the folder again."
-  ,"error.code.workDataSetupRehearsalChanged": "The rehearsal folder changed during checks, so the operation stopped. Leave the backup folder untouched during maintenance and start again."
   ,"error.code.workDataStoreBinding": "The work data store binding check failed and nothing was saved. Restart Ruyi and try again."
   ,"error.code.workDataStoreDowngradeRefused": "This data is encrypted and Ruyi cannot read it directly, so it was refused to avoid damage. Quit Ruyi first, then run Convert-Encrypted-Data.cmd in the program folder to turn it into normal data."
   ,"error.code.workDataStorePhysicalCheckUnproven": "Ruyi could not confirm the data reached the disk safely, so the operation stopped. Check the data drive (free space, network or removable drive) and try again."
@@ -6690,7 +6678,6 @@
   ,"error.code.workDataStoreStorageUnavailable": "Work data storage is temporarily unavailable and nothing was saved. Try again later; restart Ruyi if it persists."
   ,"error.code.workDataStoreSwitchUnavailable": "Work data storage is switching modes, so this did not complete. Try again after maintenance finishes."
   ,"error.code.workDataStoreValidate": "Work data failed validation, so nothing was written to protect your data. Restart Ruyi; if it persists, first make a backup under Settings → General → Permissions & safety → Backup and restore."
-  ,"error.code.workDataTreeCapturedFileOwnerUncertain": "Ruyi could not confirm that files in the data root are free from other programs, so maintenance stopped. Close programs that may be using them (sync clients, antivirus, editors) and try again."
   ,"error.code.workDataEncryptionRequiresSetup": "Work data encryption cannot be turned on or off by editing settings directly, so nothing was changed. Ruyi no longer offers this encryption; data that is already encrypted is turned into normal data by Convert-Encrypted-Data.cmd in the program folder."
   ,"error.code.workDataMaintenanceBusy": "Ruyi is backing up or moving its data and takes no new tasks for the moment. A backup pauses it for a few seconds only, a move until it is done; then try again. If the page asks you to open Ruyi again, do that."
   ,"error.code.desktopLifetimeClosing": "Ruyi is closing, so this was not run and nothing was changed. Wait until it has fully exited, then open Ruyi again and retry."
@@ -6704,7 +6691,6 @@
   ,"error.code.credentialRecoveryTicketExpired": "The recovery preview expired (it lasts two minutes) or was already used. Unlock and preview again, then confirm."
   ,"error.code.workDataSetupBusy": "Ruyi is backing up or moving its data, so this request did not run. A backup pauses it for a few seconds only, a move until it is done; then try again. If the page asks you to open Ruyi again, do that."
   ,"error.code.workDataSetupReceiptOwnerUnavailable": "Ruyi is getting ready to back up or move the data and cannot take this now. Nothing was done. Try again in a moment; if the page asks you to open Ruyi again, do that first."
-  ,"error.code.workDataSetupBodyTooLarge": "The uploaded recovery package exceeds the size limit and was not accepted. Make sure you chose the right package."
   ,"error.code.workDataMaintenanceNotIdle": "Ruyi still has tasks running, so maintenance cannot start yet. Wait for them to finish and try again."
   ,"error.code.workDataMaintenanceInfrastructureUnavailable": "The state of background components needed for maintenance could not be confirmed, so nothing continued for safety. Restart Ruyi and try again."
   ,"error.code.workDataMaintenanceInfrastructureUncertain": "The state of background components needed for maintenance could not be confirmed, so nothing continued for safety. Restart Ruyi and try again."
@@ -6785,12 +6771,7 @@
   ,"error.api.unreadableResponse": "The service returned an error that could not be understood. Try again later; restart Ruyi if it persists."
   ,"error.api.codeOnly": "The operation did not complete (error code {{code}}). Try again later; restart Ruyi if it persists."
   ,"error.code.withDetail": "{{text}} ({{detail}})"
-  ,"error.code.workDataHygieneUnavailable": "This workbench process cannot check or tidy the data root. The request did not run."
-  ,"error.code.workDataHygieneOperationFailed": "An unexpected error happened while checking or moving files."
   ,"maintenance.composer.draining": "Work data maintenance ({{operation}}) is in progress, so new messages are paused. The input comes back when maintenance ends."
-  ,"maintenance.composer.handoff": "Ruyi is handing off to a new process ({{operation}}), so messages cannot be sent right now. This clears when the handoff finishes; restart Ruyi if nothing changes for a long time."
-  ,"maintenance.composer.uncertain": "The maintenance result is not confirmed ({{operation}}), so messages cannot be sent. Quit and restart Ruyi completely."
-  ,"maintenance.composer.failed": "Maintenance did not finish ({{operation}}) and this maintenance process will not continue, so messages cannot be sent. Quit and restart Ruyi completely."
   ,"maintenance.composer.backup": "{{operation}}: the last step is running, so messages cannot be sent for a few seconds. The message box comes back by itself."
   ,"maintenance.composer.moving": "{{operation}}: the last step is running, so messages cannot be sent now. When it is done, this line says what to do next."
   ,"maintenance.composer.copying": "{{operation}} ({{step}}): messages cannot be sent until it is done. With a lot of data that takes a while; the progress is under Settings → General → Permissions & safety → Backup and restore. When it is done, this line says what to do next."

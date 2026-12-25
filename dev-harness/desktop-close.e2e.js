@@ -144,12 +144,7 @@ async function main() {
     // 3.1 加密过的数据:3.3 不打开它,窗口里是一页说明。
     const files = data => fs.readdirSync(data, { recursive: true }).sort().map(name => { const stat = fs.statSync(path.join(data, name), { bigint: true }); return [name, stat.size, stat.mtimeNs, stat.ctimeNs, stat.isFile() ? fs.readFileSync(path.join(data, name)).toString('base64') : ''].join('|'); }); let sealed = [];
     scenes.stopped = openScene(root, 'stopped', exe, undefined, WB, null, data => { fs.rmSync(path.join(data, 'config.json')); require('./lib/sealed-data-maker').sealedFolder(data); sealed = files(data); });
-    // 替身服务:只打标记、什么也不接,停在「正在恢复」。
-    const healer = path.join(root, 'healer');
-    fs.mkdirSync(path.join(healer, 'app'), { recursive: true });
-    fs.writeFileSync(path.join(healer, 'app/server.js'), `process.stderr.write('RUYI-BOOT-HEALING v1\\n');setTimeout(()=>{},120000);`);
-    scenes.healing = openScene(root, 'healing', exe, 'healing', healer);
-    await Promise.all(Object.values(scenes).map(scene => until(() => scene.phase(scene === scenes.healing ? 'healing' : 'ready'), 50000, 'ready')));
+    await Promise.all(Object.values(scenes).map(scene => until(() => scene.phase('ready'), 50000, 'ready')));
 
     {
       const rows = cp.execFileSync(exe.probe, ['ask-layout'], { windowsHide: true, timeout: 60000, encoding: 'utf8' }).trim().split(/\r?\n/).map(JSON.parse);
@@ -204,12 +199,6 @@ async function main() {
         const ms = await finish(scene, 'close', 40000);
         ok(scene.exit?.code === 0 && Boolean(scene.phase('normal-closed')) && !scene.phase('uncertain') && !scene.phase('retained'), `S2 说明页开着时窗口正常关得掉(${ms} ms)`);
         const left = files(scene.data).filter(row => !sealed.includes(row)); ok(!left.length && files(scene.data).length === sealed.length, 'S3 从打开到关掉,数据文件夹里一个字节、一个时间都没有变:' + left.map(row => row.split('|')[0]));
-      })(),
-      (async () => {
-        const scene = scenes.healing;
-        ok(scene.phase('healing').maintenance === true, 'H1 启动时正在恢复数据 = 正在维护(窗口不提供强制关闭)');
-        await finish(scene, 'force', 20000);
-        ok(scene.exit?.code === 0 && scene.phase('healing-after')?.maintenance === false, 'H2 对照:服务不在了就不再算维护');
       })(),
       (async () => {
         const scene = scenes.force, started = await startTurn(scene, ['cli', 'idle', 'window', 'tray', 'icon', 'service', 'console']), [serve] = await processRows([scene.phase('registered').pid]);

@@ -234,3 +234,23 @@ test('the page names a skill whose earlier version is sealed and says what opens
   }
   assert.match(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/js/migration-center.js'), 'utf8'), /'sealed-backup'[^\n]*\n(?:[^\n]*\n){0,3}[^\n]*undoSealed/);
 });
+
+test('a skill whose earlier version was sealed is named by the undo, the others come back, and the sealed one stays where the converter finds it', async () => {
+  try {
+    const { id } = await updated(['offen', 'versiegelt']), box = version(id, 'versiegelt'); fs.rmSync(box, { recursive: true }); put(path.join(box, 'archive'), sealedVersion('versiegelt', id)); put(path.join(box, 'intent'), 'x'); const before = tree(box); api = start();
+    const { ok, skipped, restored, skills } = await undo(id); assert.deepEqual([ok, restored, skipped, Object.fromEntries(skills.map(row => [row.id, row.reason || row.outcome]))], [true, 1, 1, { offen: 'restored-previous', versiegelt: 'sealed-backup' }]);
+    assert.deepEqual([text('offen'), text('versiegelt')], ['alt', 'neu']); assert.deepEqual(tree(box), before);
+    const own = (await api.loadSkillRegistry('', {}, null)).filter(row => row.id === 'versiegelt'); assert.ok(own.length, 'a sealed version does not keep the skills from being listed');
+  } finally { for (const name of ['offen', 'versiegelt']) fs.rmSync(skill(name), { recursive: true, force: true }); }
+});
+test('what 3.1 left half done with sealed versions is left alone by a start: neither the only two copies of a skill are deleted nor a sealed box becomes a skill', async () => {
+  const wrapper = skill('.ruyi-copy-restore-' + 'c'.repeat(48)), stage = skill('.ruyi-copy-halb-' + STAMP), plain = skill('.ruyi-copy-ganz-' + STAMP);
+  try {
+    put(path.join(wrapper, 'rebuilt', 'zwei', 'SKILL.md'), 'früher'); put(path.join(wrapper, 'previous', 'SKILL.md'), 'später');
+    put(path.join(version(STAMP, 'halb'), 'archive'), sealedVersion('halb')); put(path.join(stage, 'SKILL.md'), 'neu');
+    put(path.join(version(STAMP, 'ganz'), 'SKILL.md'), 'alt'); put(path.join(plain, 'SKILL.md'), 'neu');
+    const before = [tree(wrapper), tree(stage), tree(version(STAMP, 'halb'))]; api = start(); await api.MigrationHooks.recover();
+    assert.deepEqual([tree(wrapper), tree(stage), tree(version(STAMP, 'halb'))], before); assert.equal(fs.existsSync(skill('halb')), false);
+    assert.equal(text('ganz'), 'alt', 'a plain one is put back as ever');
+  } finally { forgetVersions(); for (const dir of [wrapper, stage, plain, skill('ganz')]) fs.rmSync(dir, { recursive: true, force: true }); }
+});

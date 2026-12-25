@@ -11,8 +11,7 @@ const STATUS = '/api/data-backup/status?brief=1';
 const BACKUP_JOBS = Object.freeze({ backup: 'backup', restore: 'backup', remove: 'backup', switch: 'moving', home: 'moving', convert: 'moving' });
 // 搬动与转换在停收期间才复制文件（13bo），数据多时要很久：换过去之前写明做到哪一步，不能说「正在做最后一步」。
 const COPIES = new Set(['home', 'convert']), COPY_STEPS = new Set(['copying', 'checking']);
-const OPERATIONS = new Set(['enable', 'disable', 'export', 'restore']);
-const MAINTENANCE_CODE = /^(?:work_data\.maintenance_[a-z_]+|work_data_setup\.(?:busy|takeover_committed|job_not_found|status_unavailable)|work_data_store\.switch_unavailable)$/;
+const MAINTENANCE_CODE = /^(?:work_data\.maintenance_[a-z_]+|work_data_setup\.busy|work_data_store\.switch_unavailable)$/;
 
 export function maintenanceGateState(status) {
   const phase = status && status.maintenance && typeof status.maintenance.phase === 'string' ? status.maintenance.phase : '';
@@ -24,10 +23,8 @@ export function maintenanceGateState(status) {
     if (COPIES.has(job.kind) && job.phase !== 'exchanging') return { reason: 'copying', operation: job.kind, step: COPY_STEPS.has(job.phase) ? job.phase : 'starting' };
     return { reason: BACKUP_JOBS[job.kind], operation: job.kind };
   }
-  const operation = job && OPERATIONS.has(job.operation) ? job.operation : '';
-  const state = job ? job.state : '';
-  if (phase === 'retired') return { reason: state === 'uncertain' ? 'uncertain' : state === 'failed' ? 'failed' : 'handoff', operation };
-  if (phase === 'waiting' || phase === 'idle') return { reason: state === 'handoff' ? 'handoff' : state === 'uncertain' ? 'uncertain' : 'draining', operation };
+  // A pause without a job of the backup: Ruyi is closing. (It is 'retired' only after its server has closed, so no page sees that.)
+  if (['waiting', 'idle', 'retired'].includes(phase)) return { reason: 'draining', operation: '' };
   return null;
 }
 
@@ -36,8 +33,7 @@ export function maintenanceGateText(gate, t) {
   if (gate.restart) return t('dataBackup.restart.' + gate.restart.reason, { target: gate.restart.target, variable: gate.restart.variable }) + ' ' + t(gate.restart.desktop ? 'dataBackup.restartWindow' : 'maintenance.composer.restartBrowser');
   if (gate.reason === 'backup' || gate.reason === 'moving') return t('maintenance.composer.' + gate.reason, { operation: t('dataBackup.job.' + gate.operation) });
   if (gate.reason === 'copying') return t('maintenance.composer.copying', { operation: t('dataBackup.job.' + gate.operation), step: t('dataBackup.phase.' + gate.step) });
-  const operation = gate.operation ? t('workData.operation.' + gate.operation) : t('maintenance.composer.unknownOperation');
-  return t('maintenance.composer.' + gate.reason, { operation });
+  return t('maintenance.composer.' + gate.reason, { operation: t('maintenance.composer.unknownOperation') });
 }
 
 export function isMaintenanceFailureCode(code) {
@@ -103,8 +99,8 @@ export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.d
   }
   function schedule() {
     if (timer) clearTimeout(timer);
-    // failed / uncertain 只有重启才能解除：退避到 20 s，不必持续轮询 status。
-    const delay = gate && (gate.reason === 'restart' || gate.reason === 'failed' || gate.reason === 'uncertain') ? Math.max(pollMs, 20000) : pollMs;
+    // restart 只有重新打开如意才能解除：退避到 20 s，不必持续轮询 status。
+    const delay = gate && gate.reason === 'restart' ? Math.max(pollMs, 20000) : pollMs;
     timer = gate ? setTimeout(() => { timer = null; void check(true); }, delay) : null;
   }
   function apply(status) {
@@ -122,7 +118,7 @@ export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.d
         let status; do { outdated = false; status = await api(STATUS); } while (outdated);
         return apply(status);
       }
-      catch { schedule(); return gate; } // 交接期间连接会断一下：保持当前判断，闸门关着就继续复查
+      catch { schedule(); return gate; } // 连接断一下：保持当前判断，闸门关着就继续复查
       finally { checking = null; }
     })();
     return checking;

@@ -62,8 +62,6 @@ const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};
 const DataBackupHooks = {}; // 3.2: 13bp (backup, restore, moving) → 13 routes, 13ax closing, 14 start
 const DataStopHooks = {}; // 3.3: 13bs (data that is not opened) → 13 startServer. Without it the start fails; it never goes on unlooked.
-const WorkDataMaintenanceWorkerHooks = {};
-const WorkDataMaintenanceRuntimeHooks = {};
 // Desktop capabilities are consumed before any provider/CLI/helper can inherit env.
 const desktopLifetimeBootstrap = (() => {
   let value = null;
@@ -119,7 +117,7 @@ function lstatOrNull(p) {
 // 一次恢复成功后,后继流程把「下次正常 serve 从哪个根启动」写进 <home>/.ruyi/boot-root-v1.json
 // (13aw)。它是【偏好】而不是权威:正常 serve 在 RUYI_HOME / WIN_CLAUDE_WORKBENCH_HOME 都为空时
 // 同步读一次;记录坏了、目标目录被替换(dev/ino 不符)或只是链接,就回退缺省根,绝不改写或删除它。
-// 目标里的 active manifest、所有权和 keeper 仍由 01z/13au 的 bind 逐项复核,任何一项不成立都 fail closed。
+// 目标里的 active manifest、所有权和 keeper 仍由 01z 的 bind 逐项复核,任何一项不成立都 fail closed。
 // TEMP 里的 activation-v1 收据只在当次交接有效,永远不是长期权威 —— 这里只认这个文件。
 // 00-boot 必须保持零前向依赖:编解码/校验放在这里,13aw 复用;13aw 反过来绝不参与启动根解析。
 const BOOT_ROOT_PREFERENCE_DIR = '.ruyi';

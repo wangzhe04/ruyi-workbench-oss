@@ -1,6 +1,6 @@
 'use strict';
 // Where sealed records can be, and which identity belongs to each place. Only these places are ever opened; a file of
-// the user that merely looks sealed is copied as it is. Same table as app/src/01x-work-data-migration-codecs.js.
+// the user that merely looks sealed is copied as it is. This was the table of 01x-work-data-migration-codecs.js in 3.1 and 3.2.
 const { sha } = require('./formats.cjs');
 const low = value => value.toLowerCase();       // Windows names; the owners sealed the lower case form where it matters
 const ID = '([A-Za-z0-9_-]{1,64})', project = '([a-f0-9]{16})';

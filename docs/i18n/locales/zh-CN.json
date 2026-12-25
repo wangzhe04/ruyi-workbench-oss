@@ -6505,11 +6505,7 @@
   "privacy.failure.consumerSubscription": "同一 URI 的订阅尚未完成。请等待当前订阅请求结束或检查连接；不要因此重新执行业务操作。",
   "privacy.failure.consumerFailed": "独立 MCP 未返回可用结果。请检查本地变更和操作状态，再决定下一步；不要自动重复操作。",
   "privacy.failure.scanLimit": "本次内容超出隐私检查的处理上限，受影响的内容未发送。请缩小本次内容，或在新线程中提供必要摘要后继续；重试前先检查已完成的操作。",
-  "privacy.failure.mappingLimit": "当前线程的隐私代号映射已达到容量上限，受影响的内容未发送。请在新线程中提供必要摘要后继续；先检查已完成的操作，不要自动重复执行。",
-  "workData.operation.enable": "启用加密",
-  "workData.operation.disable": "转为明文存储",
-  "workData.operation.export": "导出完整恢复包",
-  "workData.operation.restore": "恢复到新目录"
+  "privacy.failure.mappingLimit": "当前线程的隐私代号映射已达到容量上限，受影响的内容未发送。请在新线程中提供必要摘要后继续；先检查已完成的操作，不要自动重复执行。"
 
   ,"relay.title": "已有线程接力"
   ,"relay.description": "选择已有线程与具体交付，按顺序继续。每一步完成后核对并认可交付版本，再启动下一步。"
@@ -6669,20 +6665,12 @@
   ,"error.code.voiceLexiconUnreadable": "语音词表暂时读不出来，没有做任何改动。请稍后重试；一直这样请重启如意。"
   ,"error.code.voiceObserveBadRequest": "语音学习请求格式不对，没有记录。不影响本次识别结果。"
   ,"error.code.voiceObserveTooLarge": "要学习的文字太长，没有记录。不影响本次识别结果。"
-  ,"error.code.workDataBackupMetadataChanged": "备份校验时，无法确认文件或目录的元数据保持一致。"
-  ,"error.code.workDataBackupNativeHelperUncertain": "备份辅助进程可能仍在运行，为避免冲突，没有开始新的备份操作。请等待一会儿或重启如意后再试。"
-  ,"error.code.workDataBackupNativeTimeout": "原生辅助进程在一段时间内没有任何进展，操作已停止，没有完成。原数据根里的文件保持原样；请确认磁盘与安全软件没有卡住，再重试。"
-  ,"error.code.workDataBackupPortableCreateUncertain": "创建可携带备份的过程中断了，备份可能只写出了一部分。请重新读取状态核对，不要重复提交；需要时重启如意后再导出。"
-  ,"error.code.workDataBackupPortableInstallUncertain": "安装备份的过程中断了，结果尚未确认。请重新读取状态核对，不要重复提交；需要时重启如意后再试。"
-  ,"error.code.workDataBackupPortableStageFailed": "备份暂存步骤失败，部分文件可能已改动。请重新读取状态核对当前数据，不要重复提交。"
   ,"error.code.workDataJournalArchiveMismatch": "运行日志归档与原文不一致，为保护数据已停止写入。请重启如意后再试；问题持续时，请先到“设置 → 通用 → 权限与安全 → 备份与恢复”做一份备份。"
   ,"error.code.workDataJournalDowngradeRefused": "这份记录是加密的，如意不能直接读取，已拒绝以免损坏。请先退出如意，再双击程序文件夹里的 Convert-Encrypted-Data.cmd，把数据转成普通数据。"
   ,"error.code.workDataJournalShape": "运行日志格式无法识别，为保护数据没有继续。请重启如意；问题持续时，请先到“设置 → 通用 → 权限与安全 → 备份与恢复”做一份备份。"
   ,"error.code.workDataJournalSourceChanged": "读取运行日志期间它被改动了，这次没有完成。请稍后重试。"
   ,"error.code.workDataKeyChanged": "工作数据的加密密钥在操作期间变了（例如刚启用或停用了加密），这次没有完成。请重启如意后再试。"
   ,"error.code.workDataKeyUnavailable": "暂时读不到工作数据的密钥（Windows 数据保护没有及时响应，或密钥文件正被其他程序占用），这不代表密钥丢失。请稍后再试。"
-  ,"error.code.workDataSetupPathInvalid": "选择的文件夹路径无效（需要本机上已存在的绝对路径）。请重新选择文件夹。"
-  ,"error.code.workDataSetupRehearsalChanged": "演练目录在检查期间被改动，操作已停止。维护期间请不要改动备份目录，然后重新开始。"
   ,"error.code.workDataStoreBinding": "工作数据存储的绑定校验没有通过，没有保存。请重启如意后再试。"
   ,"error.code.workDataStoreDowngradeRefused": "这份数据是加密的，如意不能直接读取，已拒绝以免损坏。请先退出如意，再双击程序文件夹里的 Convert-Encrypted-Data.cmd，把数据转成普通数据。"
   ,"error.code.workDataStorePhysicalCheckUnproven": "无法确认数据已安全写入磁盘，操作没有继续。请检查数据所在磁盘（剩余空间、是否为网络或移动磁盘）后重试。"
@@ -6690,7 +6678,6 @@
   ,"error.code.workDataStoreStorageUnavailable": "工作数据存储暂时不可用，没有保存。请稍后重试；一直这样请重启如意。"
   ,"error.code.workDataStoreSwitchUnavailable": "工作数据正在切换存储方式，这次没有完成。请等维护结束后再试。"
   ,"error.code.workDataStoreValidate": "工作数据校验没有通过，为保护数据没有写入。请重启如意；问题持续时，请先到“设置 → 通用 → 权限与安全 → 备份与恢复”做一份备份。"
-  ,"error.code.workDataTreeCapturedFileOwnerUncertain": "无法确认数据根里的文件没有被其他程序占用，维护没有继续。请关闭可能在使用这些文件的程序（同步盘、杀毒软件、编辑器等）后重试。"
   ,"error.code.workDataEncryptionRequiresSetup": "工作数据加密不能通过改配置开启或关闭，这次没有改动。如意不再提供这项加密；已加密的数据用程序文件夹里的 Convert-Encrypted-Data.cmd 转成普通数据。"
   ,"error.code.workDataMaintenanceBusy": "如意正在备份或搬动数据，暂时不接新任务。备份只暂停几秒，搬动数据要等它做完；之后再试一次。页面提示要重新打开时，请重新打开如意。"
   ,"error.code.desktopLifetimeClosing": "如意正在关闭，这次没有执行，也没有改动任何内容。请等它完全退出后重新打开如意再试。"
@@ -6704,7 +6691,6 @@
   ,"error.code.credentialRecoveryTicketExpired": "恢复预览已过期（有效期两分钟）或已被使用。请重新解锁并预览后再确认。"
   ,"error.code.workDataSetupBusy": "如意正在备份或搬动数据，这次请求没有执行。备份只暂停几秒，搬动数据要等它做完；之后再试一次。页面提示要重新打开时，请重新打开如意。"
   ,"error.code.workDataSetupReceiptOwnerUnavailable": "如意正在为备份或搬动数据做准备，这个操作现在收不了，没有执行。请过一会儿再试；如果页面请你重新打开如意，就先重新打开。"
-  ,"error.code.workDataSetupBodyTooLarge": "上传的恢复包超过大小上限，没有接收。请确认选择的是正确的恢复包。"
   ,"error.code.workDataMaintenanceNotIdle": "工作台还有任务在运行，维护暂时无法开始。请等任务结束后重试。"
   ,"error.code.workDataMaintenanceInfrastructureUnavailable": "维护所需的后台组件状态无法确认，为安全起见没有继续。请重启如意后再试。"
   ,"error.code.workDataMaintenanceInfrastructureUncertain": "维护所需的后台组件状态无法确认，为安全起见没有继续。请重启如意后再试。"
@@ -6785,12 +6771,7 @@
   ,"error.api.unreadableResponse": "后台返回了一个无法识别的错误。请稍后重试；一直这样请重启如意。"
   ,"error.api.codeOnly": "操作没有完成（错误码 {{code}}）。请稍后重试；一直这样请重启如意。"
   ,"error.code.withDetail": "{{text}}（{{detail}}）"
-  ,"error.code.workDataHygieneUnavailable": "这个工作台进程不能检查或整理数据根。这次请求没有执行。"
-  ,"error.code.workDataHygieneOperationFailed": "检查或移动文件时遇到了意外错误。"
   ,"maintenance.composer.draining": "正在进行工作数据维护（{{operation}}），暂停接收新消息。维护结束后输入框会自动恢复。"
-  ,"maintenance.composer.handoff": "工作台正在交接给新进程（{{operation}}），暂时不能发送消息。交接完成后会自动恢复；长时间没有变化请重启如意。"
-  ,"maintenance.composer.uncertain": "维护结果尚未确认（{{operation}}），暂时不能发送消息。请完全退出并重新启动如意。"
-  ,"maintenance.composer.failed": "维护操作没有完成（{{operation}}），这个维护进程不会继续，暂时不能发送消息。请完全退出并重新启动如意。"
   ,"maintenance.composer.backup": "{{operation}}：正在收尾，这几秒不能发消息。做完后输入框会自动恢复。"
   ,"maintenance.composer.moving": "{{operation}}：正在做最后一步，现在不能发消息。做完后这里会写明接下来怎么做。"
   ,"maintenance.composer.copying": "{{operation}}（{{step}}），做完之前不能发消息。数据多时要等一会儿；进度在“设置 → 通用 → 权限与安全 → 备份与恢复”里。做完后这里会写明接下来怎么做。"

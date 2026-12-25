@@ -71,9 +71,9 @@ test('[E] 403 token 失效的 POST 换 token 重放一次', async () => {
     { response: bootstrapOk('fresh') },
     { response: new Response(JSON.stringify({ ok: true, replayed: true }), { status: 202, headers: { 'content-type': 'application/json' } }) },
   ];
-  const payload = await net.api('/api/work-data/jobs', { method: 'POST', body: '{}' });
+  const payload = await net.api('/api/data-backup/jobs', { method: 'POST', body: '{}' });
   assert.equal(payload.replayed, true);
-  const posts = calls.filter(c => String(c.url) === '/api/work-data/jobs');
+  const posts = calls.filter(c => String(c.url) === '/api/data-backup/jobs');
   assert.equal(posts.length, 2, '恰好重放一次');
   assert.equal(calls.filter(c => String(c.url).includes('/api/bootstrap')).length, 1);
   assert.equal(posts[1].headers['x-wcw-token'], 'fresh');

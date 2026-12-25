@@ -159,5 +159,5 @@ test('while the talk with the steward cannot be read the steward does not begin 
 
 test('the real start does all this before the first list: the router brings the lost chats back after it has put the old list aside', async () => {
   const { functionBlock } = require('../lib/source-slice'), boot = functionBlock(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src/13-http-router.js'), 'utf8'), 'startServerInner'), aside = boot.indexOf('await invalidateSessionIndex();'), back = boot.indexOf('await restoreLostSessions();');
-  assert.ok(aside > 0 && back > aside && back < boot.indexOf('listenForWorkbenchServe('), 'the order in startServerInner');
+  assert.ok(aside > 0 && back > aside && back < boot.indexOf('listenWithFallback('), 'the order in startServerInner');
 });

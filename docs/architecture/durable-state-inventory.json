@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 88,
+  "count": 84,
   "lifecycleCounts": {
-    "dedicated-exemption": 30,
+    "dedicated-exemption": 28,
     "external-exemption": 10,
-    "regenerable-exemption": 15,
-    "shared-lifecycle": 33
+    "regenerable-exemption": 14,
+    "shared-lifecycle": 32
   },
   "entries": [
     {
@@ -25,46 +25,18 @@
       "exemptionReason": "regenerable protected-image cache; media detector/source/send authorization stays with its host, not a manifest"
     },
     {
-      "id": "work-data-source-recovery-observation",
-      "pattern": "<TEMP>/ruyi-work-data-handoff-<base-sha256>/unknown-source-v1-<random>.json",
-      "owner": "13av-work-data-handoff-claim.js",
-      "anchor": "'unknown-source-v1-'",
-      "schema": "schema 1: unknown maintenance outcome, original claim bytes and exact receipt, observed authority/source hash and counts, timestamp; no password, master key or recovered content",
-      "writePrimitive": "explicit cold source owner; create-only wx 0600 file, sync and native directory flush, strict readback before exact claim retirement",
-      "corruption": "partial or changed observations are retained as inert evidence; never consulted as execution, completion, activation or boot authority",
-      "capacity": "64KiB per observation; manual retention, no automatic deletion or bounded aggregate count",
+      "id": "work-data-old-files",
+      "pattern": "<data>/.work-data/active-v1.json, maintenance-v1.json, maintenance-result-v1.json, skill-backups/; <data>/work-data-key-v1.json, quarantine-v1/",
+      "owner": "01v-data-signs.js",
+      "anchor": "'.work-data/active-v1.json'",
+      "schema": "list: exactly id, mode, activeRoot, generation, schema; the others are not opened",
+      "writePrimitive": "none since 3.3; removed only together with the folder they lie in (13bo)",
+      "corruption": "a list that cannot be followed stops the start with a page (13bs); an unfinished job or a key file alone does not",
+      "capacity": "4KiB for the list",
       "cache": "none",
-      "recovery": "none in this version: the doctor command of 3.1 that read it is gone (3.3) and only says so; an existing observation is left alone",
+      "recovery": "Convert-Encrypted-Data.cmd reads them; a backup of plain data leaves .work-data out",
       "lifecycle": "dedicated-exemption",
-      "exemptionReason": "source-external diagnostic of an unknown operation requires cross-file claim/owner proof; not a defaulting JSON business store"
-    },
-    {
-      "id": "work-data-maintenance-intent",
-      "pattern": "<data>/.work-data/maintenance-v1.json and .maintenance-v1.stage-*",
-      "owner": "13aj-work-data-control.js",
-      "anchor": "'maintenance-v1.json'",
-      "schema": "schema 1: exact job, operation, source authority, durable backup and candidate phase; inverse retirement additionally binds the original claim, retained native digest and exact removable objects",
-      "writePrimitive": "private issued receipt and serialized transition; wx stage, file sync, native directory flush, rename and identity/hash readback",
-      "corruption": "no start reads it (3.3); no repair, quarantine or overwrite of an unexplained intent",
-      "capacity": "one pending intent; 32KiB ordinary records, 4MiB for a retiring plan; stages are retained on uncertainty",
-      "cache": "normal writers retain private issued receipts; explicit read-selected proof binds exact original bytes/hash/size/dev/ino and source owner without becoming an issued write receipt",
-      "recovery": "none in this version: the doctor commands of 3.1 are gone (3.3) and only say so; a start on plain data goes on and leaves the record alone, because the active list was written in one step; Convert-Encrypted-Data.cmd reads the data",
-      "lifecycle": "dedicated-exemption",
-      "exemptionReason": "multi-file generation/backup/native ownership protocol cannot use a single-file defaulting JSON lifecycle"
-    },
-    {
-      "id": "work-data-maintenance-result",
-      "pattern": "<data>/.work-data/maintenance-result-v1.json and .maintenance-result-v1.stage-*",
-      "owner": "01ae-work-data-maintenance-result.js",
-      "anchor": "'maintenance-result-v1.json'",
-      "schema": "schema 1: job, operation, observed source/current authorities, native backup identity/hash and optional separate-target restore metadata",
-      "writePrimitive": "exact exclusive cold owner; wx stage, file sync, native directory flush, rename and private receipt verification",
-      "corruption": "unknown stage or invalid record refuses; historical different-authority record is not current completion authority",
-      "capacity": "one latest result; 16KiB bounded read; no password or recovered content",
-      "cache": "none for reads; private issued receipts for the writing process only",
-      "recovery": "current reads separately authenticate authority and actual backup bytes/identity; snapshot decoding preserves raw historical metadata without reading its old external backup path",
-      "lifecycle": "dedicated-exemption",
-      "exemptionReason": "cross-file durable backup and active-generation proof require a dedicated transaction; completion metadata never selects a root"
+      "exemptionReason": "recognised so that older data beside the present one is never opened by mistake"
     },
     {
       "id": "boot-root-preference",
@@ -79,20 +51,6 @@
       "recovery": "doctor --clear-boot-root removes only the exact inspected sha/dev/ino receipt through the maintenance/test path; the next boot then uses the default root; a hard crash stage (.boot-root-v1.stage-*) requires owner-verified manual cleanup",
       "lifecycle": "dedicated-exemption",
       "exemptionReason": "long-lived serving-root preference, never authority: manifest and ownership bind still fail closed, and TEMP activation is never promoted"
-    },
-    {
-      "id": "work-data-leftover-quarantine",
-      "pattern": "<root>/quarantine-v1/<stamp>/manifest-v1.json and data/<original relative path>",
-      "owner": "01ac-work-data-root-hygiene.js",
-      "anchor": "'manifest-v1.json'",
-      "schema": "schema 1: stamp, root prefix ('' or .work-data/generations/<id>), state (moving/moved/rolled-back/partial/restored/partially-restored), items with base-relative original path, logical quarantined path, size, sha256, leftover reason and source area (active/superseded: superseded copies stay plaintext and keep an inspect advice until undone or deleted by the user); no keys or decrypted content",
-      "writePrimitive": "one area and manifest per root per run (one stamp); create-only wx 0600 manifest with file sync before the first rename; state changes through atomicWriteJson; files move by same-volume rename only",
-      "corruption": "an unreadable or schema-invalid manifest refuses undo; every path read back is validated (relative, inside its root, no ./.., drive, stream or backslash, from = root + to) and no alias may sit on either path; every restore target must be a leftover under the data-root policy; quarantine refuses while an alias sits at or below quarantine-v1; undo restores only files whose bytes still match the recorded sha256 and whose original path is free; an empty area or one holding only a torn manifest and no data (crash before the first move) is reported incomplete and removed by the next run after alias checks (single-link regular manifest unlink, then rmdir)",
-      "capacity": "one manifest per quarantine run; 64MiB bounded read; no automatic deletion",
-      "cache": "none",
-      "recovery": "undoQuarantine moves files back; a partially failed run records state partial and its stamp for explicit undo",
-      "lifecycle": "dedicated-exemption",
-      "exemptionReason": "inert crash leftovers of other owners; the census policy omits quarantine-v1 from packages and new generations"
     },
     {
       "id": "mcp-consumers-v1",
@@ -195,16 +153,16 @@
     {
       "id": "external-bot-credentials",
       "pattern": "<data>/external-bot-credentials.json",
-      "owner": "13y-external-bot-credentials.js",
-      "anchor": "'external-bot-credentials.json'",
-      "schema": "object / schema 1 (bounded records bind full connection identity to DPAPI CurrentUser cipher, present slot names and random revision)",
-      "writePrimitive": "DurableJsonStore strictRead, cache:false, quarantine:false with atomic write and private vault CAS chain inside the outer connection state chain",
-      "corruption": "unknown schema, bad envelope or failed reads reject entirely; strict snapshot/send rejects decryption failure; inspect may report present but not ready; explicitly confirmed full replacement can repair a valid envelope only",
-      "capacity": "64 records, 4MiB ledger, bounded cipher/secret/process IO; no plaintext fallback or eviction",
-      "cache": "none: each admission reads authoritative encrypted state; env references have explicit precedence and never fall back",
-      "recovery": "existing env-only connections need no vault; missing file stays unwritten; a restart changes the public credential revision and invalidates old setup confirmations",
-      "lifecycle": "shared-lifecycle",
-      "exemptionReason": "dedicated secrets use the shared durable lifecycle and Windows system DPAPI rather than plaintext config"
+      "owner": "13bl-data-folders.js",
+      "anchor": "external-bot-credentials",
+      "schema": "as 3.2 left it: the secrets of the bots, locked by Windows",
+      "writePrimitive": "none since 3.3",
+      "corruption": "never opened",
+      "capacity": "as 3.2 left it",
+      "cache": "none",
+      "recovery": "stays until the user deletes it; the file tools stay out of it (03, 11)",
+      "lifecycle": "dedicated-exemption",
+      "exemptionReason": "the former owner was removed with the bots"
     },
     {
       "id": "config",
@@ -499,20 +457,6 @@
       "recovery": "the damaged head is rebuilt from it, from the readable part of the head and from the messages",
       "lifecycle": "regenerable-exemption",
       "exemptionReason": "never written from sealed data; a chat that is deleted leaves it at once"
-    },
-    {
-      "id": "session-search-index",
-      "pattern": "<data>/sessions/_search-index-v1.json (legacy, pre-3.1)",
-      "owner": "01x-work-data-migration-codecs.js",
-      "anchor": "text('session-search-index'",
-      "schema": "object / version2 (legacy; no 3.1 reader or writer)",
-      "writePrimitive": "none since 3.1; work-data migration re-encodes an existing file through the fixed session-search-index codec",
-      "corruption": "not read by the product; a corrupt legacy file only fails its own migration codec",
-      "capacity": "bounded by the last pre-3.1 writer (one 8K-character unit per session)",
-      "cache": "none",
-      "recovery": "none needed: nothing reads it; deleting the file loses nothing",
-      "lifecycle": "regenerable-exemption",
-      "exemptionReason": "orphan derived cache from pre-3.1 versions: every byte was recomputable from session NDJSON bodies"
     },
     {
       "id": "session-fulltext-state",
@@ -829,7 +773,7 @@
       "anchor": "'migrations'",
       "schema": "object / schema 1 (files[{file,kind,backup,items[{serverId,action,changes,removed}]}], undoneAt; W8 adds type:skill-copy logs whose files[] are {kind:skill-copy,file:<data>/skills/<id>,backup,items[{key,id,source,plugin,action:created|updated,copyTreeHash}]} and undoResult.skills)",
       "writePrimitive": "WorkDataStore.createText + atomicWriteJson once per apply / skill copy; rewritten on undo; completed effects retain a partial receipt if logging fails",
-      "corruption": "ordinary bad plaintext logs are skipped; encrypted key/authentication/shape failures propagate; ON legacy undo validates its filename binding before external effects",
+      "corruption": "a log that is no JSON is skipped; one that 3.1 sealed stops the list and is never written over",
       "capacity": "newest 20 listed; one per apply",
       "cache": "none",
       "recovery": "backups next to each edited file",
@@ -869,14 +813,14 @@
       "pattern": "<data>/migrations/skill-backups/<ts>/<id>/",
       "owner": "13u-migration-center.js",
       "anchor": "'skill-backups'",
-      "schema": "OFF original directory; ON authenticated archive + durable intent + retained original NTFS objects",
-      "writePrimitive": "OFF whole-directory rename; ON shared chunked binary/text codec and owner-serialized native capsule",
-      "corruption": "sealed-only archive and every fresh intent read authenticate revision/skill/original object bindings; unsupported native features refuse before original clear",
-      "capacity": "one backup per updated skill per copy batch; bounded authenticated archive/native capability admission; original OFF policy unchanged",
-      "cache": "short migration owner borrowed by registry and skill_read; no key through model turns",
-      "recovery": "durable preparing/ready/restoring recovery before boot consumers; whole-root publication preserves original IDs/security/streams/short names/attrs/four times; unknown objects/streams preserved and refused",
+      "schema": "the whole earlier folder of a skill that was updated",
+      "writePrimitive": "one rename of the whole folder; undo renames it back",
+      "corruption": "nothing in it is parsed before an undo; a version that 3.1 sealed is recognised by its marker or by the first line of archive / intent and stays where it is",
+      "capacity": "one folder per updated skill per copy",
+      "cache": "none; whoever reads skills waits for a running change (withSkillRead)",
+      "recovery": "an exchange that broke off is put back at the next start or copy (migrationRestoreSkillFolders)",
       "lifecycle": "dedicated-exemption",
-      "exemptionReason": "dedicated original-object recovery protocol reuses shared codecs; no cross-process CAS or SACL reconstruction"
+      "exemptionReason": "undo brings the folder back exactly, with dates, links and alternate streams"
     },
     {
       "id": "memory-proposals",

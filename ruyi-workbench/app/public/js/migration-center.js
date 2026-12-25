@@ -99,7 +99,7 @@ export function migrationErrorText(e) {
   const info = apiErrorInfo(src);
   const code = String(info.code || '').replace(/^migration\./, '');
   if (ERROR_CODES.has(code)) return t('migration.error.' + code, info.params);
-  // 151 阶段 1 · W10：迁移中心也会收到 work_data_backup.* 等工作数据码（13u）—— 有专属文案就用；绝不把响应体 JSON 原样端上屏。
+  // 151 阶段 1 · W10：迁移中心也会收到 work_data_store.*、storage.* 等存储码（13u）—— 有专属文案就用；绝不把响应体 JSON 原样端上屏。
   const copy = apiErrorCopyKey(info.code);
   if (copy) return t(copy, info.params);
   const text = info.message || String(e || '');

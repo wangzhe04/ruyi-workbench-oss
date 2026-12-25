@@ -211,14 +211,13 @@ test('serve selects under the existing OS owner before inner startup; an invalid
     const { damaged } = vm.runInNewContext(constBlock(source('13bs-data-stop-page.js'), 'DataStop') + '\nDataStop;', { dataRoot: () => f.base, leaveDataRootAlone: () => events.push('left alone'), DataSigns: { missing: error => error.code === 'ENOENT' }, DataStopHooks: {} });
     const context = { DataBackupHooks: {}, DataStopHooks: { look: async () => null, damaged, serve: async found => { events.push('page ' + found.stop); return 'page'; } },
       path, fs, process, paths: f.paths, dataRoot: () => f.base, dataRootSource: () => 'default', resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ next: f.base, legacy: f.base }), lstatOrNull: () => null,
-      isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => { events.push('owner'); return owner; } }, WorkDataRootHooks: f.factory, WorkDataMaintenanceHooks: { anyHelperMayStillRun: () => false }, WorkDataMaintenanceRuntimeHooks: {},
-      journalResumeRetirements: async () => { assert.equal(f.factory.ready(), true); events.push('retirements'); },
+      isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => { events.push('owner'); return owner; } }, WorkDataRootHooks: f.factory, WorkDataMaintenanceHooks: { anyHelperMayStillRun: () => false },
       MigrationHooks: {}, // Backup activation has separate production-owner coverage.
       startServerInner: async () => { assert.equal(f.factory.ready(), true); assert.equal(f.paths.data, f.factory.selected().root); events.push('inner'); return 'served'; },
       confirmDataRoot() {}, finishBootCliPathProbes: () => events.push('finish'), writeStartError: async () => events.push('error-write'), START_ERROR_KINDS: [], PrivacyCore: { configHooks: {} } };
     const start = vm.runInNewContext(functionBlock(source('13-http-router.js'), 'startServer') + '\nstartServer;', context);
     if (bad) { assert.equal(await start({}), 'page'); assert.deepEqual(events, ['owner', 'left alone', 'release', 'page damaged', 'finish']); }
-    else { assert.equal(await start({}), 'served'); assert.deepEqual(events, ['owner', 'retirements', 'inner', 'finish']); }
+    else { assert.equal(await start({}), 'served'); assert.deepEqual(events, ['owner', 'inner', 'finish']); }
   }
 });
 test('a failed start hears of the vault and of the pictures itself: while one may still run no start error is written', async () => {
@@ -227,9 +226,9 @@ test('a failed start hears of the vault and of the pictures itself: while one ma
     const f = await fixture('plain'), events = [], failure = Object.assign(Error('synthetic start failure'), { code: 'EIO' });
     const context = { DataStopHooks: { look: async () => null, damaged: () => null }, DataBackupHooks: {}, // ordinary data
       path, fs, process, paths: f.paths, dataRoot: () => f.base, dataRootSource: () => 'default', resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ next: f.base, legacy: f.base }), lstatOrNull: () => null,
-      isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => f.owner }, WorkDataRootHooks: f.factory, WorkDataMaintenanceHooks: {}, WorkDataMaintenanceRuntimeHooks: {}, MigrationHooks: {}, // as it will be without the old encryption
+      isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => f.owner }, WorkDataRootHooks: f.factory, WorkDataMaintenanceHooks: {}, MigrationHooks: {},
       workDataInfrastructureFailureSet: false, LocalSecretCrypto: { helperMayStillRun: vault }, MediaImageHooks: picture ? { helperMayStillRun: picture } : {},
-      journalResumeRetirements: async () => {}, startServerInner: async () => { events.push('inner'); throw failure; },
+      startServerInner: async () => { events.push('inner'); throw failure; },
       confirmDataRoot() {}, finishBootCliPathProbes: () => events.push('finish'), writeStartError: async kind => events.push(kind), START_ERROR_KINDS: [], PrivacyCore: { configHooks: {} } };
     const start = vm.runInNewContext(['workDataHelpersMayStillRun', 'workDataAnyHelperMayStillRun'].map(name => functionBlock(owners, name)).join('\n') + '\nWorkDataMaintenanceHooks.anyHelperMayStillRun = workDataAnyHelperMayStillRun;\n' + functionBlock(router, 'startServer') + '\nstartServer;', context);
     await assert.rejects(start({}), error => error === failure, what); assert.deepEqual(events, written ? ['inner', 'startup-failed', 'finish'] : ['inner', 'finish'], what);
@@ -241,11 +240,8 @@ test('one-shot config-reading CLI commands acquire/select first and keep ownersh
     const context = { parseArgs: () => ({ _: [command] }), process: { argv: ['node', 'server.js', command] }, dataRoot: () => '/synthetic-base',
       confirmDataRoot: () => events.push('confirm'), DataStop: { look: async () => { events.push('look'); return null; }, damaged: () => null },
       ServerOwnership: { acquire: async () => { events.push('owner'); return { release: async () => events.push('release') }; } },
-      WorkDataRootHooks: { bind: async () => events.push('bind'), ready: () => true }, WorkDataMaintenanceRuntimeHooks: {}, configMutateChain: Promise.resolve(), configWriteChain: Promise.resolve(), flushWorkbenchLogs: async () => events.push('flush'),
+      WorkDataRootHooks: { bind: async () => events.push('bind'), ready: () => true }, configMutateChain: Promise.resolve(), configWriteChain: Promise.resolve(), flushWorkbenchLogs: async () => events.push('flush'),
       installIntegration: async () => events.push('install'), doctor: async () => events.push('doctor'), generateMcpConfig: async () => { events.push('mcp-config'); return ''; }, startMcp: async () => events.push('relay'), console: { log() {} } };
-    // main() dispatches the private verifier command before any command branch;
-    // the production module (13ar) defines the entry used by that guard.
-    context.WorkDataVerifierEntry = vm.runInNewContext(source('13ar-work-data-verifier-entry.js') + '\nWorkDataVerifierEntry;', context);
     const main = vm.runInNewContext(sliceBlock(text, 'let workDataCliHelperHeld', '// These commands read config through') + '\n' + functionBlock(text, 'withSelectedWorkDataRoot') + '\n' + functionBlock(text, 'main') + '\nmain;', context);
     await main(); assert.deepEqual(events, command === 'mcp' ? ['relay'] : ['owner', 'confirm', 'look', 'bind', command, 'flush', 'release']);
   }

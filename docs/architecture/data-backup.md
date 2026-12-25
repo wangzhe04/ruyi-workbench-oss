@@ -1,6 +1,6 @@
 # Backup, restore, moving home, and converting encrypted data (3.2)
 
-Replaces the cold-process backup (`01aa`, `13ah`–`13av`) for everybody whose data is not encrypted. The
+Replaced the cold-process backup of 3.1, which 3.3 deleted. The
 converter is the only way out of the experimental encryption of the 3.1 previews and stays in every package.
 
 **Rule for all four jobs: the source is only read. A result gets its final name after every file in it was read
@@ -241,7 +241,7 @@ not read these copies, nor a restored one: they hold the same chats and keys as 
    The job is named in the report. Only the skill store is shared by generations and can be half way; its versions are
    collected from all its places, equal ones once, different ones side by side.
 2. Key: from the key file, or from an old recovery package plus password; it must open samples of the data.
-3. **Where** sealed data may be is decided by the path (the same families as `01x`), **what** it is by its content, opened
+3. **Where** sealed data may be is decided by the path (`converter/lib/places.cjs`), **what** it is by its content, opened
    with the identity written in it (authenticated) and compared with the place. Everything else is copied byte for byte:
    a user's file that looks sealed stays as it is. Whole records, chunked records, rows, archives of agent runs,
    attachments (back to `uploads/<id>/<name>`), skill capsules (back to folders).

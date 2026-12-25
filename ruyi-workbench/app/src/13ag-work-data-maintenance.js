@@ -2,7 +2,7 @@
 // still observe this process exit and acquire the stable base OS owner before census.
 const WorkDataMaintenance = ((AsyncLocalStorage) => {
   const failure = suffix => Object.assign(Error('work_data.maintenance_' + suffix), { code: 'work_data.maintenance_' + suffix, statusCode: 409 });
-  // 151 阶段 1E:桌面正在关闭时拒收新活,内部语义仍是「不收」(code/message 不变:04f、13ah 与桌面诊断按它分支),
+  // 151 阶段 1E:桌面正在关闭时拒收新活,内部语义仍是「不收」(code/message 不变:04f 与桌面诊断按它分支),
   // 但对用户那不是「正在维护」—— HTTP 面改报自己的稳定码 desktop_lifetime.closing(01-config sendError 只认 apiCode)。
   const refusal = host => { const error = failure('busy'); if (host.closing?.() === true) error.apiCode = 'desktop_lifetime.closing'; return error; };
   function create(host) {
@@ -211,8 +211,7 @@ function workDataTrackChildClose(child){
     else{workDataInfrastructureFailure(error);reject(error);}
   });return child;
 }
-// 151 阶段 1E:桌面关闭(或关闭未完成)期间的拒收对用户说「正在关闭」,不说「正在维护」。读 13ax 的 closingCopy():
-// 它在关闭让位给已提交的维护交接(deferred)时为假 —— 那时正在跑的是维护,仍按维护说。只决定文案,不参与准入。
+// 151 阶段 1E:桌面关闭(或关闭未完成)期间的拒收对用户说「正在关闭」,不说「正在维护」。读 13ax 的 closingCopy()。只决定文案,不参与准入。
 function workDataDesktopClosing(){
   try{return typeof DesktopLifetimeHooks!=='undefined'&&typeof DesktopLifetimeHooks.closingCopy==='function'&&DesktopLifetimeHooks.closingCopy()===true;}catch{return false;}
 }
@@ -227,21 +226,10 @@ function workDataPrepareInfrastructure({normalClose=false}={}){
   if(phase!=='idle'&&!(normalClose&&typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.normalCloseRequested?.()===true))throw Error('work_data.maintenance_not_idle');
   workDataInfrastructurePhase='paused';workDataInfrastructureTicket=Object.freeze({normalClose});return workDataInfrastructureTicket;
 }
-function workDataResumeInfrastructure(ticket){
-  if(ticket!==workDataInfrastructureTicket||workDataInfrastructurePhase!=='paused'||workDataInfrastructureFailureSet)throw Error('work_data.maintenance_infrastructure_uncertain');
-  workDataInfrastructureTicket=null;workDataInfrastructurePhase='open';
-}
 async function workDataCloseInfrastructure(ticket){
   if(ticket!==workDataInfrastructureTicket||workDataInfrastructurePhase!=='paused'||workDataInfrastructureFailureSet)throw Error('work_data.maintenance_infrastructure_uncertain');
   workDataInfrastructurePhase='closing';
   try{
-    // Desktop normal close already stops the model before preparing this ticket.
-    // For a maintenance handoff, wait for the model while the old owner is alive.
-    if(!ticket.normalClose&&typeof SemanticRuntimeHooks!=='undefined'&&typeof SemanticRuntimeHooks.shutdown==='function'){
-      const semantic=await SemanticRuntimeHooks.shutdown();
-      if(semantic?.cleanupStatus!=='observed'||semantic?.workerExited!==true||semantic.cleanupFailed===true)
-        throw Object.assign(Error('work_data.maintenance_infrastructure_uncertain'),{code:'work_data.maintenance_infrastructure_uncertain'});
-    }
     PrivacyLocalDriveProbe.stopSync();
     await ToolboxHooks.stopAll();stopKimiModelProbes();await stopKimiServer({shutdown:true});
     killAllMcpClients();killAllShellSessions();
@@ -260,19 +248,15 @@ function workDataHelpersMayStillRun(){
     return inspect!==undefined&&(typeof inspect!=='function'||inspect.call(MediaImageHooks)!==false);
   }catch{return true;}
 }
-// Every owner of helper processes, asked when the program closes (13ax) and when its start fails (13). Each one is asked, also
-// when another has said yes already: the host of the old encryption jobs remembers what it has heard. The last two go with
-// the old encryption: without the question they have no helpers. An owner that cannot answer counts as running.
+// Every owner of helper processes, asked when the program closes (13ax) and when its start fails (13). An owner that cannot
+// answer counts as running.
 function workDataAnyHelperMayStillRun(){
   let running=workDataHelpersMayStillRun();
   try{if(LocalSecretCrypto.helperMayStillRun()!==false)running=true;}catch{running=true;}
-  for(const owner of [MigrationHooks,WorkDataMaintenanceRuntimeHooks])try{
-    const ask=owner.helperMayStillRun;if(ask!==undefined&&(typeof ask!=='function'||ask.call(owner)!==false))running=true;
-  }catch{running=true;}
   return running;
 }
 Object.assign(WorkDataMaintenanceHooks,{anyHelperMayStillRun:workDataAnyHelperMayStillRun,trackChild:workDataTrackChildClose,awaitChild:child=>workDataChildClosures.get(child)?.done||Promise.resolve(),
-  admitHelper:workDataAdmitHelper,prepareInfrastructure:workDataPrepareInfrastructure,resumeInfrastructure:workDataResumeInfrastructure,
+  admitHelper:workDataAdmitHelper,prepareInfrastructure:workDataPrepareInfrastructure,
   closeInfrastructure:workDataCloseInfrastructure,helperMayStillRun:workDataHelpersMayStillRun});
 WorkDataMaintenanceHooks.deferStewardWake = () => { workDataDeferredStewardWake = true; };
 WorkDataMaintenanceHooks.deferBootWarmup = work => { if(typeof work!=='function')throw TypeError('boot warmup');workDataDeferredBootWarmup=work; };
@@ -315,7 +299,7 @@ const WorkDataIntake = (() => {
     }
     return Object.freeze({runHttp,bypasses,cachedBody:req=>cachedBodies.get(req)});
   }
-  return Object.freeze({create,readJson});
+  return Object.freeze({create});
 })();
 function workDataReceiptPath(pathname) {
   return ['/api/stop','/api/chat/answer','/api/question/heartbeat','/api/permission/decision','/api/plan/decision'].includes(pathname)

@@ -68,15 +68,6 @@ const PARALLEL_EXCLUSIVE = new Set([
   'privacy-gateway.e2e.js',
   // 152 L1:冷记忆头的发送预检必须在 500 ms 内返回关键词结果。
   'memory-preflight-snapshot.e2e.js',
-  // Real NTFS/owner qualification: serialize both complete representation and
-  // focused short-name ABI fixtures. Default/focused stay120s; the complete
-  // representation fixture has its user-approved240s whole-file override below.
-  'migration-skill-backup-representation.e2e.js',
-  'migration-native-short-rename.e2e.js',
-  'work-data-preserved-snapshot.e2e.js',
-  'work-data-cold-preserved-snapshot.e2e.js',
-  'work-data-migration-preserved-source.e2e.js',
-  'work-data-cold-operations.e2e.js',
   // The hand-off undo button has a real 10-second expiry. CDP inspection and the
   // subsequent click share that window; competing browser fixtures can exhaust it.
   // Keep all existing rewind/identity/grouping assertions, run this clock-bound UI alone.
@@ -197,14 +188,6 @@ const PARALLEL_EXCLUSIVE = new Set([
 const TIMEOUT_OVERRIDES = {
   // 十段各起真 git、真命令,命令自己要睡够时间才证得了「同时跑」;单跑 60–100 s,两路并行时贴近 120 s。
   'agent-sub-workspaces.e2e.js': 300000,
-  // Complete native representation is a whole-file hang guard: multiple
-  // transitions/cancellations/undo and a cold verifier, including two real24s
-  // alias windows. User-approved240s contract on2026-11-02; keep every native
-  // command120s/close2s and all assertions unchanged. Prior120s failures remain.
-  'migration-skill-backup-representation.e2e.js': 240000,
-  // Six archive undo cases provision real NTFS capsules and cold DPAPI runtimes.
-  // The existing per-command and helper-close deadlines still apply.
-  'migration-skill-backups-work-data.e2e.js': 420000,
   // M2-8b fixed resources: real 15s heartbeats and complete 17s negative windows
   // across cancel/ABA/revoke/parser/backpressure/idle. Complete run was 231s (partial 207s);
   // keep the actual heartbeat and per-wait bounds, with a 360s owned-case watchdog.
@@ -263,11 +246,6 @@ const TIMEOUT_OVERRIDES = {
   // 设置页签 3 档 × 2 语言、抽屉 Tab 序、定时任务表单……)再加 M 组的真回合,单跑实测 128 s,已越过默认 120 s
   // (本机 4 路全量里撞墙 TIMEOUT,断言全 PASS)。豁免到 300 s,与同族走查件同一档。
   'frontend-wave3.browser.e2e.js': 300000,
-  // User-approved 2026-11-04: this four-operation native cold regression may
-  // need more than 240s after preserved source scopes; only the whole-file
-  // guard becomes 490s. command120/close2/metadata30 and every safety
-  // assertion stay fixed; earlier 120/240s RED remain failures.
-  'work-data-cold-operations.e2e.js': 490000,
   'desktop-lifetime.e2e.js': 210000,
   'desktop-close.e2e.js': 210000,          // 六个场景并行起真服务,忙机上单就绪就要几十秒
   // 3.3 片 3:约二十次真启动、十五次 killOwnTree 一个接一个,再加一次转换和一次完整 serve。单跑实测 60 s(处理器满载时);留五倍。

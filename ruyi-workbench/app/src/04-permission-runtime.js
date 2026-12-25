@@ -729,7 +729,7 @@ function killChildTree(pid) {
       || typeof DesktopLifetimeHooks === 'undefined' || typeof DesktopLifetimeHooks.environment !== 'function')
       throw Error('desktop_lifetime.helper_unavailable');
     const child = cp.spawn(programToStart('powershell.exe'), ownTreeKillCommand(pid), {
-      windowsHide: true, stdio: 'ignore', env: DesktopLifetimeHooks.environment(process.env, null),
+      windowsHide: true, stdio: 'ignore', env: DesktopLifetimeHooks.environment(process.env),
     });
     WorkDataMaintenanceHooks.trackChild(child);
     child.on('error', () => { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } });

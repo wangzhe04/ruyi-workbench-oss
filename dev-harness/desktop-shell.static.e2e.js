@@ -131,9 +131,8 @@ ok(/\/platform:x64/.test(fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbe
   const exited = bracedBlock(source, 'public void OnServerExited(int code)');
   ok(timeout.length > 200 && exited.length > 200, '#24 切到了 OnBootTimeout / OnServerExited');
   ok(/private bool bootFailureShown;/.test(source), '#24 共享标志 bootFailureShown 声明在');
-  const slow = bracedBlock(timeout, 'if (!bootHealing)');
-  ok(/SetStatus[\s\S]*return;/.test(slow) && !/Close\(|MessageBox/.test(slow) && timeout.indexOf(slow) < timeout.indexOf('bootFailureShown = true;'),
-    '#24 普通启动超过 30 秒显示等待状态，保留服务和窗口');
+  ok(/if \(!string\.IsNullOrEmpty\(serverUrl\) \|\| IsDisposed \|\| bootFailureShown\) return;\s*titlePanel\.SetStatus\(/.test(timeout) && !/Close\(|MessageBox|bootTimer/.test(timeout),
+    '#24 启动超过 30 秒只显示等待状态，保留服务和窗口');
   ok(/if \(string\.IsNullOrEmpty\(serverUrl\) && !bootFailureShown\)/.test(exited) && !/browserFallback|webViewReady/.test(exited) && /bootFailureShown = true;[\s\S]*MessageBox\.Show/.test(exited)
     && (exited.match(/MessageBox\.Show/g) || []).length === 1,
     '#24 OnServerExited:同一个标志,置位在弹窗之前,仍只有一处 MessageBox');
@@ -141,15 +140,13 @@ ok(/\/platform:x64/.test(fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbe
     '#24 服务在地址就绪前就退了:提示关掉后收窗(与启动超时同一出口;没有页面可显示)');
 }
 
-// 151 阶段 3A(review 应改 2):3.1、3.2 的服务在启动时自动收尾会打一行固定标记,桌面壳认到它就把启动窗口延长到自己的上限。
-// 3.3 的服务不再自动收尾,也不再打这行;桌面壳这一半随片 8 一起删。
+// 3.3：旧加密的维护进程没有了。桌面壳只认一个服务进程，没有「正在维护」这一档：关窗 15 秒没收完就问用户，60 秒是上限。
 {
-  const healing = bracedBlock(source, 'public void OnServerHealing()');
-  ok(/bootTimer\.Change\(HealingBootWindowMs, System\.Threading\.Timeout\.Infinite\)/.test(healing) && /if \(IsDisposed \|\| bootHealing \|\| bootFailureShown/.test(healing)
-    && !/MessageBox\.Show/.test(healing), '3A OnServerHealing:只延长一次、已弹过失败或已就绪就不动、不弹窗');
-  ok(/IndexOf\(BootHealingMarker, StringComparison\.Ordinal\) >= 0[\s\S]{0,160}Interlocked\.Exchange\(ref healingSeen, 1\) == 0/.test(source)
-    && /server\.Healing \+= delegate[\s\S]{0,160}form\.BeginInvoke\(\(Action\)delegate \{ form\.OnServerHealing\(\); \}\)/.test(source),
-    '3A stderr 行里认到标记只通知一次,经 BeginInvoke 回到 UI 线程');
+  const host = fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbench', 'desktop', 'DesktopLifetimeHost.cs'), 'utf8'), lifetime = fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbench', 'app', 'src', '13ax-desktop-lifetime.js'), 'utf8');
+  ok(!/MaintenanceRunning|Healing|closeDeferred|"(?:cold|successor|issue|transfer|deferred)"/.test(source + host) && /ElapsedMilliseconds>=60000\)\{Failed\("stop-timeout"\)/.test(host), '3.3 没有第二个进程，关窗的上限只有一个');
+  // 诊断行两边各有一张词表：服务写，桌面壳按自己那张收。少一个词，那种失败在用户机器上就没有原因可看。
+  const words = [...host.matchAll(/DiagnosticAllowed\((stage|reason),"([^"]+)"\)/g)].map(row => row[2].split('|').sort().join()), list = name => JSON.parse(new RegExp('const ' + name + ' = new Set\\((\\[[^\\]]+\\])\\)').exec(lifetime)[1]).sort().join();
+  ok(words.includes(list('stages')) && words.includes(list('reasons')), '3.3 诊断词表：13ax 与 DesktopLifetimeHost 逐字相同（work_data.maintenance_* 还在用）');
 }
 
 // 本机没有 C# 编译器,编译只在 release-dryrun(Windows,系统 csc.exe = C# 5)里发生 —— 这里钉住 C# 6+ 语法没有混进来。
