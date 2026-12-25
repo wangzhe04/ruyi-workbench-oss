@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 174,
-    "providedSymbols": 5820,
+    "providedSymbols": 5821,
     "requiredSymbols": 5570,
     "edges": 1174,
     "forwardEdges": 74,
@@ -15312,6 +15312,7 @@
         "settleWaitEnvelopes",
         "syncProviderHistoryFromDisplay",
         "toolSchemaNamesSentBySession",
+        "toolSwitchedOffNow",
         "toolsUnavailableNotice",
         "unmarkAgentEnvelopeDelivered",
         "unwrapProxiedControlCall",

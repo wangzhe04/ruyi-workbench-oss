@@ -335,9 +335,7 @@ export function createStewardComposer({
     tray.textContent = '';
     attachments.forEach((f, i) => {
       const pill = el('span', 'attachment-pill');
-      pill.append(el('span', '', `${f.name} · ${fmtBytes(f.size)}`));
-      const words = pictureWordsNote(f);
-      if (words) pill.append(words);
+      pill.append(el('span', '', `${f.name} · ${fmtBytes(f.size)}`), pictureWordsNote(f) || '');
       const x = el('button', 'attach-x'); x.type = 'button'; x.appendChild(icon('close', 12));
       x.setAttribute('aria-label', t('chat.attachRemoveAria')); x.title = t('common.remove');
       x.onclick = () => {

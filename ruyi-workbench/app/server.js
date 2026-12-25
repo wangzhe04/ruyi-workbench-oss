@@ -79744,6 +79744,10 @@ function leaseAside(hold, checkpoint, again, work) {
   };
   return checkpoint ? checkpoint.aside(free) : free();
 }
+// 此刻的开关对这个工具说什么('' = 没关);管家的回合不判。
+async function toolSwitchedOffNow(isStewardTurn, name, config, session, bridge) {
+  return isStewardTurn ? '' : toolDisabledByPolicy(name, await configAtCall(config, session), sessionDesktopToolsOf(session), bridge);
+}
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
@@ -82068,8 +82072,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // 审计 N4:设置里关掉的命令/桌面工具在分发点拒绝(不弹权限窗、不执行;offer 面只是藏 schema,bypass/auto 下 gate 恒放行)。
           // 2026-10:桥接目标同样判(内置桌面 MCP 的命令族 / 桌面族 / 转调器,见 07 toolDisabledByPolicy;外部 MCP 恒放行)。
           // 管家回合不判:它的工具面只有 steward_*,非管家工具在上面的 gate 里已经一律 block。
-          const switchedOff = async () => isStewardTurn ? '' : toolDisabledByPolicy(tc.name, await configAtCall(config, session), sessionDesktopToolsOf(session), bridge);   // 此刻的开关,不是回合开头的
-          const policyOff = await switchedOff();
+          const policyOff = await toolSwitchedOffNow(isStewardTurn, tc.name, config, session, bridge);   // 此刻的开关,不是回合开头的
           if (policyOff) {
             resultObj = toolDisabledResult(tc.name, policyOff);
           } else if (gate === 'block') {
@@ -82112,7 +82115,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                       resultObj = await awaitProviderTool(
                         tc, hold,
                         async signal => {
-                          recheckAfterWait(); const off = await switchedOff(); if (off) return toolDisabledResult(tc.name, off);   // 问人、排队都可能等上很久
+                          recheckAfterWait(); const off = await toolSwitchedOffNow(isStewardTurn, tc.name, config, session, bridge); if (off) return toolDisabledResult(tc.name, off);   // 问人、排队都可能等上很久
                           const checkpoint = await journalBridgedWrite(tc.name, args, session, config, { sessionId: session.id, turnSeq: session.turnSeq });
                           try {
                             if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session, config, workingDir, signal });
