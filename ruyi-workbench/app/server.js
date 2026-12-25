@@ -83529,11 +83529,6 @@ function isParallelNativeRead(tc, bridgedRoute) {
 
 // One native turn against an OpenAI-compatible provider. v0.6: agent loop — the model may call the
 // workbench's tools (executed in-process via toolCall(), permission-gated) and we loop until it stops.
-// 106 #1 (21-E4 §7.3): 布局 shadow —— 采样调用上同时构建 current/candidate 两种易变层布局的
-// 请求体(candidate 不发送),各自与「同会话上一次同布局」求公共前缀长度,落 layout_shadow 事件。
-// 证据用途:跨回合 stablePrefixChars 对比是 G1 flip 判据之一(配合 provider 实报 cachedInputTokens)。
-// Store only bounded block digests, never copies of prompts, attachments or credentials.
-const layoutShadowPrevBySessionMap = new Map();
 // 2026-10:每个会话上一次【实际发出】的工具名序列(跨回合)。工具表一变,下一发的前缀缓存基本整段失效 —— 变了就在那一发
 // 结束后落一条 tool_schema_changed(不抽样),带上那一发的输入 / 命中缓存 token,配合冻结表追加日志的 addedBy 就能按原因
 // 算出每次变化的代价。进程内、上限 200 会话;重启后第一发不记(没有可比的上一发)。
@@ -83541,20 +83536,6 @@ const toolSchemaNamesSentBySession = new Map();
 // 每条「线程 + 路由」最近一发的请求前缀指纹(只给分层提示的 Claude 用,见 buildBodyWithLayout):{ messageCount, fingerprint }。
 const sentPromptPrefixByRoute = new Map();
 ToolDirectoryHooks.getPromptPack = getPromptPack;
-function sampleLayoutPrefix(previous, layout, json) {
-  const hashes = [], prior = previous[layout] || [];
-  let matched = 0;
-  // Lower bound in characters for diagnostics only. Limit work even for multi-MB recordings.
-  for (let i = 0; i < Math.min(json.length, 1048576);) {
-    const end = Math.min(json.length, i + (i < 4096 ? 256 : 4096));
-    const digest = crypto.createHash('sha256').update(json.slice(i, end), 'utf16le').digest('hex');
-    if (matched === i && prior[hashes.length] === digest) matched = end;
-    hashes.push(digest);
-    i = end;
-  }
-  previous[layout] = hashes;
-  return matched;
-}
 
 // 空回复提示(runOpenAiTurn 的「正常结束、没有文字也没有工具调用」)。按 config.locale 选语言 —— 直接问 06b 的
 // getPromptPack(恰是 en-us 才英文,其余含未设中文),不另抄一份判据。afterText = 本回合前面的迭代已经说过话
@@ -84244,8 +84225,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   };
   const useVolatileTail = volatileTailLayoutEnabled(config) || wire.preferVolatileTail(model);
   const observationReferenceCache = new Map();
-  // 106 #1 G1: layoutOverride 仅供 shadow 计量('first'|'tail')强制某一布局构建候选请求体,
-  // 正常调用恒传 undefined(走开关或协议缓存布局)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
+  // 106 #1 G1: layoutOverride('first'|'tail')强制某一布局。原来只有 layout_shadow 计量用它,那次计量每回合多造一整份请求,已删;
+  // 现在的调用都传 undefined(走开关或协议缓存布局)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
   // 改为追加在本轮发起请求的 user 末尾。中途插话和工具截图不移动已发送的提示。
   // summary({ instruction, upto }):压缩摘要接着这条会话往下问的那一发(见下面 summaryRequestBuilders)。
   const buildBodyWithLayout = async (withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors, summary) => {
@@ -85384,18 +85365,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const econThisIter = econSampledIter(iter);
       activeModelCallId = econThisIter ? makeId('mc') : '';
       econTotals.modelCallAttempts += 1;
-      // Compare layouts only on turn entry. Never render a second candidate for each
-      // tool step, or let diagnostics advance the actual signed-thinking baseline.
-      const sentLayout = useVolatileTail ? 'tail' : 'first';
-      const altLayout = useVolatileTail ? 'first' : 'tail';
-      let alternative, sampled = false;
-      if (econThisIter && iter === 0 && estBeforeCall <= 256000 && !preparedToolMedia.endpoint()) {
-        try {
-          const altJson = JSON.stringify(await buildBodyWithLayout(useTools, altLayout, false, '', undefined, turnPromptAnchors));
-          const prev = layoutShadowPrevBySessionMap.get(routeScope) || {};
-          alternative = { prev, length: altJson.length, matched: sampleLayoutPrefix(prev, altLayout, altJson) };
-        } catch { /* diagnostics must not block the actual request */ }
-      }
+      let sampled = false;
       const requestBody = async (workspaceNotice, endpoint) => {
         const body = await buildBodyWithLayout(useTools, undefined, !!mediaEndpoint, workspaceNotice, endpoint, turnPromptAnchors);
         if (econThisIter && !sampled) {
@@ -85407,17 +85377,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
               modelCallId: activeModelCallId, iter, apiStyle, toolSchemaFingerprint: econSchemaFingerprint(),
               historyBytes: Buffer.byteLength(json, 'utf8'), estimatedInputTokens: estBeforeCall,
             })) econTotals.modelCallsLogged += 1;
-            if (alternative && !workspaceNotice) {
-              const matched = sampleLayoutPrefix(alternative.prev, sentLayout, json);
-              layoutShadowPrevBySessionMap.delete(routeScope);
-              layoutShadowPrevBySessionMap.set(routeScope, alternative.prev);
-              if (layoutShadowPrevBySessionMap.size > 20) layoutShadowPrevBySessionMap.delete(layoutShadowPrevBySessionMap.keys().next().value);
-              econLog('layout_shadow', {
-                modelCallId: activeModelCallId, iter, apiStyle, sentLayout, lowerBound: true,
-                totalCharsSent: json.length, stablePrefixCharsSent: matched,
-                totalCharsAlt: alternative.length, stablePrefixCharsAlt: alternative.matched,
-              });
-            }
           } catch { /* diagnostics never affect dispatch */ }
         }
         return body;

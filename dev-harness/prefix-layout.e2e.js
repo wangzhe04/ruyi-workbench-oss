@@ -10,7 +10,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //       catalog 缺失条目保名义位置不发送。
 //   [E-G1] 集成(fake-openai 两回合):
 //       开关关 = volatile 前插历史首条 user(现状);开关开 = 首条 user 逐字节不动、
-//       volatile 追加当前最新 user 尾部;layout_shadow 采样事件双布局字段齐全(E4 §7.3)。
+//       volatile 追加当前最新 user 尾部;不再另造一份从不发送的请求(layout_shadow 已删)。
 //   [E-G2] 集成(fake-openai 两回合换分类):
 //       开关开 = 第二回合 tools 以第一回合为前缀、新包工具追加尾部 + tool_schema_freeze
 //       init/append 事件;开关关 = 零冻结事件(现状由 tool-loading.e2e 等基线锁定)。
@@ -161,8 +161,8 @@ const toolNames = body => (((body && body.tools) || []).map(t => t && t.function
       const sent = userMsgs(B.readCap(1));
       ok(users.length === 2 && users[0].startsWith(M1) && users[0] === sent[0], 'E2b 开关开:历史首条 user 与上一回合实际发出的逐字节相同(前缀缓存不断)');
       ok(users[1] && users[1].startsWith(M2) && users[1].length < users[0].length / 2, 'E3b 开关开:当前 user 只带前面没有发过的说明,长度 ' + (users[1] || '').length + ' / ' + users[0].length);
-      const shadow = await B.waitLog(x => x.kind === 'layout_shadow', 4000);
-      ok(shadow.length >= 1 && shadow.every(x => x.sentLayout === 'tail' && Number.isFinite(x.stablePrefixCharsSent) && Number.isFinite(x.stablePrefixCharsAlt) && x.totalCharsAlt > 0), 'E4b layout_shadow 采样事件齐全(sentLayout=tail + 双布局 stablePrefixChars,E4 §7.3)');
+      const calls = await B.waitLog(x => x.kind === 'model_call_started', 4000), shadow = await B.waitLog(x => x.kind === 'layout_shadow', 1);
+      ok(calls.length >= 2 && shadow.length === 0, 'E4b 每次调用照常记账,不再为一行日志另造一份从不发送的请求(layout_shadow ' + shadow.length + ')');
     } finally { await B.cleanup(); }
   }
 
