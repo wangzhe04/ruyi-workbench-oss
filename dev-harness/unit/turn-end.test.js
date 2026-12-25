@@ -693,7 +693,7 @@ test('a turn that cannot start says why, and ends once', async () => {
       assert.deepEqual([of(turn, 'onError')[0].errorClass, of(turn, 'onTurnEnd')[0].errorClass, of(turn, 'onTurnEnd')[0].toolCalls], [why, why, 0], engine);
       assert.deepEqual(without(message, 'content', 'traceId'), { role: 'assistant', source: 'fallback', createdAt: '*', segments: [{ id: 'segment-1', type: 'text', text: message.content },
         // The card with the way to the settings is drawn from this after a reload.
-        { id: 'segment-2', type: 'error', ...(engine === 'provider' ? { text: 'no model is selected for this provider', errorClass: why } : { text: SELF[engine].agentCliLabel + ' CLI not found', errorClass: why, code: 'cli-missing' }) }] }, engine);
+        { id: 'segment-2', type: 'error', ...(engine === 'provider' ? { text: 'no model is selected for this provider', errorClass: why, providerId: SELF.provider.providerId } : { text: SELF[engine].agentCliLabel + ' CLI not found', errorClass: why, code: 'cli-missing' }) }] }, engine);
       assert.deepEqual(of(turn, 'event result'), [engine === 'provider' ? { type: 'result', ok: false, reason: why, errorClass: why, traceId: '*' } : { type: 'result', ok: false, reason: 'claude_not_found', code: 'cli-missing', traceId: '*' }], engine);
       assert.deepEqual(turn.events.filter(e => e.type === 'assistant_delta').map(e => e.text), [reply(turn).content], engine);
     } finally { engines.state.config = {}; }
@@ -702,8 +702,8 @@ test('a turn that cannot start says why, and ends once', async () => {
 
 test('what is kept of tools and helpers for the page does not reach the model', async () => {
   const kept = [{ id: 'segment-1', type: 'text', text: 'Before.' }, { id: 'segment-2', type: 'tool', toolCallId: 'c', name: 'file_read', batchId: 'b', status: 'done', durationMs: 4321 },
-    { id: 'segment-3', type: 'subagent', toolCallId: 's', status: 'done', task: 'HELPER TASK', role: 'HELPER ROLE', model: 'm', agentKey: 'n1', workflowId: 'run', resultChars: 4, result: 'HELPER RESULT' }];
-  const bare = kept.map(row => without(row, 'durationMs', 'task', 'role', 'model', 'agentKey', 'workflowId', 'resultChars', 'result')), sent = [];
+    { id: 'segment-3', type: 'subagent', toolCallId: 's', status: 'done', task: 'HELPER TASK', role: 'HELPER ROLE', model: 'm', agentKey: 'n1', workflowId: 'run', dependsOn: ['HELPER BEFORE'], resultChars: 4, result: 'HELPER RESULT' }];
+  const bare = kept.map(row => without(row, 'durationMs', 'task', 'role', 'model', 'agentKey', 'workflowId', 'dependsOn', 'resultChars', 'result')), sent = [];
   for (const segments of [kept, bare]) {
     const session = await engines.thread('provider', session => {
       session.turnSeq = 1;
@@ -715,6 +715,9 @@ test('what is kept of tools and helpers for the page does not reach the model', 
     sent.push(engines.state.requests.map(request => request.raw.split(session.id).join('ID')));
   }
   assert.match(sent[0][0], /Before\./);
-  assert.deepEqual(sent[0], sent[1]);
+  // The rows of the thread. The last one, like the system message, also says what time it is and which programs were found, and these can change between the two turns.
+  const said = raws => raws.map(raw => JSON.parse(raw).messages.filter(row => row.role !== 'system').slice(0, -1));
+  assert.equal(said(sent[0])[0].length, 2);
+  assert.deepEqual(said(sent[0]), said(sent[1]));
   assert.doesNotMatch(sent[0].join(), /HELPER|durationMs/);
 });
