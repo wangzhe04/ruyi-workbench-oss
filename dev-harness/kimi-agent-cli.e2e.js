@@ -167,7 +167,9 @@ ok(/from '\.\/agent-cli-registry\.js'/.test(ui)
   && /lead: AGENT_CLI_IDS\.map\(type => \(\{ value: cliEngineValue\(type\)/.test(ui)
   && /id="cfgMainProvider"/.test(html) && /settings\.agentCli\.tab/.test(html),
   'settings exposes Agent CLI selector with Kimi');
-ok(/detectedKimiPath/.test(ui) && /currentAgentCliLabel/.test(ui), 'frontend readiness and labels follow selected driver');
+// The two path fields come from the settings catalogue (the found path is checked by value in the async part below).
+ok(/fillSettingsForms\(\{ config: c, status: state\.status/.test(ui) && /currentAgentCliLabel\(\)\}: \$\{ok\}/.test(ui)
+  && /t\('settings\.agentCli\.current', \{ name: agentCliMeta\(type\)\.label \}\)/.test(ui), 'frontend readiness and labels follow selected driver');
 const kimiBridge = fs.readFileSync(path.join(WB, 'app', 'src', '05b-kimi-bridge.js'), 'utf8');
 ok(/runKimiAcpTurnPrepared/.test(engine) && /prepareKimiAcpSpawn\(claude, \{ cwd: workingDir, env \}\)/.test(kimiBridge) && /kimi-acp-compat-register\.mjs/.test(kimiBridge), 'engine launches Kimi through ACP with the guarded non-Bash tool compatibility layer');
 
@@ -402,6 +404,10 @@ async function verifyKimiPlanFilePathGuard() {
       'frontend registry: the Kimi compaction default name is the ctx.compact.defaultKimi i18n key');
     ok(kimiRow?.statusEndpoint === '/api/kimi/status' && registry.AGENT_CLI_REGISTRY.claude?.statusEndpoint === '',
       'frontend registry: only Kimi refreshes native usage from /api/kimi/status');
+    const forms = await import(pathToFileURL(path.join(WB, 'app', 'public', 'js', 'settings-catalog.js')).href);
+    const pathField = forms.formFields().find(field => field.key === kimiRow?.pathKey), found = { [kimiRow?.detectedKey]: 'C:\\found\\kimi.cmd' };
+    ok(pathField?.cliPath === 'kimi' && forms.formShown(pathField, {}, found) === 'C:\\found\\kimi.cmd' && forms.formShown(pathField, { kimiPath: 'D:\\set\\kimi.cmd' }, found) === 'D:\\set\\kimi.cmd',
+      'settings show the Kimi Code that was found, and the path that was set before it');
   }
   await verifyKimiPlanFilePathGuard();
   const resumeCaps = server.kimiAcpSessionRestoreMethods({ sessionCapabilities: { resume: {} }, loadSession: true });
