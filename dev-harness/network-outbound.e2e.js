@@ -72,7 +72,10 @@ function answer(req, res) {
     servers.push(secure, plain, proxy, locked, lone);
     const proxyUrl = `http://127.0.0.1:${proxyPort}`;
     const sawFar = () => seen.filter(row => row.target.includes(FAR));
-    const sawNear = () => seen.filter(row => !row.target.includes(FAR));
+    // Ruyi itself looks now and then whether there is a network at all (06 NETWORK_ANCHORS). Public addresses, so the proxy is right for
+    // them; when that happens has nothing to do with the step that is being checked.
+    const ownLook = row => /^(?:www\.baidu\.com|cn\.bing\.com):443$/.test(row.target), asked = () => seen.filter(row => !ownLook(row)).length;
+    const sawNear = () => seen.filter(row => !row.target.includes(FAR) && !ownLook(row));
 
     const preload = path.join(BASE, 'windows-certificates.js');
     fs.writeFileSync(preload, `const tls = require('tls'), real = tls.getCACertificates;\nconst pem = require('fs').readFileSync(${JSON.stringify(path.join(BASE, 'ca.pem'))}, 'utf8');\ntls.getCACertificates = type => (type === 'system' ? [pem] : real(type));\n`);
@@ -134,21 +137,21 @@ function answer(req, res) {
     r = await test(far);
     ok(r.ok === true && sawFar().some(row => row.method === 'CONNECT'), 'P3 the proxy of this computer: the service answers through it → ' + JSON.stringify(r));
 
-    const before = seen.length;
+    const before = asked();
     for (const base of [local, `http://127.0.0.1:${plainPort}/v1`, `http://localhost:${plainPort}/v1`, `http://[::1]:9/v1`, `http://tool.localhost:9/v1`,
       'http://ruyi-nas:9/v1', 'http://printer.local:9/v1', 'http://10.255.255.1:9/v1', `http://0.0.0.0:${plainPort}/v1`]) await test(base);
-    ok(seen.length === before && sawNear().length === 0, 'P4 this computer, private addresses, short names and *.local never reach the proxy → ' + JSON.stringify(sawNear()));
+    ok(asked() === before && sawNear().length === 0, 'P4 this computer, private addresses, short names and *.local never reach the proxy → ' + JSON.stringify(sawNear()));
 
     const tool = async (name, args) => (await call('POST', '/api/tools/' + name, args)).json.result || {};
-    let mark = seen.length;
+    let mark = asked();
     let got = await tool('http_request', { url: far + '/models' });
-    ok(got.ok === true && got.viaProxy === true && seen.length > mark, 'P5 http_request follows the setting → ' + JSON.stringify(got).slice(0, 300));
-    mark = seen.length;
+    ok(got.ok === true && got.viaProxy === true && asked() > mark, 'P5 http_request follows the setting → ' + JSON.stringify(got).slice(0, 300));
+    mark = asked();
     got = await tool('http_request', { url: `http://127.0.0.1:${plainPort}/v1/models` });
-    ok(got.ok === true && !got.viaProxy && seen.length === mark, 'P6 http_request to this computer goes direct');
-    mark = seen.length;
+    ok(got.ok === true && !got.viaProxy && asked() === mark, 'P6 http_request to this computer goes direct');
+    mark = asked();
     got = await tool('web_fetch', { url: `http://127.0.0.1:${plainPort}/` });
-    ok(got.ok === false && seen.length === mark, 'P7 web_fetch keeps refusing this computer, with a proxy set as without');
+    ok(got.ok === false && asked() === mark, 'P7 web_fetch keeps refusing this computer, with a proxy set as without');
 
     mark = seen.length;
     await save({ externalMcpServers: [{ id: 'far', label: 'far', transport: 'http', url: `http://${FAR}:9/mcp` }, { id: 'near', label: 'near', transport: 'http', url: `http://127.0.0.1:${plainPort}/mcp` }] });
@@ -170,11 +173,12 @@ function answer(req, res) {
     ok(stored() === typed, 'M4 the shown form saved back keeps the password');
     const moved = await save({ networkProxyUrl: `http://ann:••••@other.example:8080` });
     ok(moved.status === 409 && stored() === typed, 'M5 another address with the masked password is refused and nothing is written');
-    mark = seen.length;
+    mark = asked();
     await save({ networkProxyBypass: FAR });
     r = await test(far);
-    ok(r.ok === false && seen.length === mark, 'M6 an address of the exception list goes direct');
+    ok(r.ok === false && asked() === mark, 'M6 an address of the exception list goes direct');
     await save({ networkProxyBypass: '', networkProxyMode: 'off' });
+    mark = seen.length;
     r = await test(far);
     ok(r.ok === false && seen.length === mark, 'M7 off again: nothing goes through the proxy');
 
