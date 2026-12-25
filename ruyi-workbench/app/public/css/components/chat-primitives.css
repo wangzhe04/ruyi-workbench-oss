@@ -130,9 +130,9 @@ button.pb-card:hover { border-color: var(--accent); transform: translateY(-2px);
 .boot-dismiss, .boot-diag-copy { min-height: var(--tap-min); padding: var(--sp-2) var(--sp-4); }
 .boot-diag-copy { margin-top: var(--sp-2); }
 
-/* v1.5 (§3.3): 如意云纹极淡水印 —— 空状态(空会话/首跑引导)与故障卡顶部。mask 取云头 alpha 形状,
+/* v1.5 (§3.3): 如意云纹极淡水印 —— 空状态(空会话/首跑引导)与故障卡顶部。mask 取如意标的 alpha 形状,
    --brand-qh 上色(随主题走,不硬编码),opacity 0.04(≤0.05 红线)。不进正文、不干扰阅读:内容层 z-index
-   抬到水印之上。离线内联(--ruyi-cloud data-URI),不引外部资源。克制:仅顶部一枚云头。 */
+   抬到水印之上。离线内联(--ruyi-cloud data-URI),不引外部资源。克制:仅顶部一枚标。 */
 .empty-state, .boot-failure { position: relative; }
 .empty-state > *, .boot-failure > * { position: relative; z-index: 1; }
 .empty-state::before, .boot-failure::before {
@@ -142,6 +142,8 @@ button.pb-card:hover { border-color: var(--accent); transform: translateY(-2px);
   -webkit-mask: var(--ruyi-cloud) no-repeat center top / contain;
   mask: var(--ruyi-cloud) no-repeat center top / contain;
 }
+/* 上方已经有标的地方（空会话、首跑、开页）不再垫一枚同样的：同一个标叠两遍，看起来像重影。 */
+.empty-state:has(> .empty-logo)::before { content: none; }
 
 /* v1.5 (§3.4): 密度联动点击区 —— 主画像入口面(空状态 CTA)在 comfortable(简易)下更大更好点,
    compact(专家)下等于/略小于原自然高度,不改布局。--tap-min 随 data-density 变(见 :root[data-density]). */

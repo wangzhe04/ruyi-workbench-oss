@@ -238,6 +238,7 @@ const EDITED = Object.freeze({
   [`${PUBLIC}/index.html`]: text => {
     text = swap(text, /<link rel="icon" href="[^"]*" \/>/g, `<link rel="icon" href="data:image/svg+xml,${encode(tileSvg(16, "xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'"))}" />`);
     text = between(text, 'mark', `              <svg viewBox="0 0 256 256" width="48" height="48" role="img" aria-label="如意 Ruyi" data-i18n-attr="aria-label:brand.name"><path fill="var(--brand-qh)" d="${MARK.free[256]}"/></svg>`);
+    text = between(text, 'assist', `              <svg viewBox="0 0 20 20" width="18" height="18"><path fill="currentColor" d="${MARK.free[20]}"/></svg>`);
     return between(text, 'steward', pageFigure('          '));
   },
   [`${PUBLIC}/js/icons.js`]: text => between(text, 'lensSteward', `  lensSteward: [\n    ['path', { d: '${glyph()}', ...F }],\n  ],`, '// ', ''),
