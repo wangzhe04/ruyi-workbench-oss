@@ -1,0 +1,5 @@
+#!/bin/bash
+# gates34.sh <repo> [unit test names…]: the quick gates of the 3.4 line, side by side; prints what is not green
+RY="${RY_ROOT:-C:/ry}"; cd "$1" || exit 1; shift; O="$RY/out"; mkdir -p "$O"
+(for t in "$@" ui-misc-wave1 locale-keys-used function-size tool-schema-budget api-error-helpers export-surface generated-artifacts-line-stable module-contracts prompt-registry; do [ -f dev-harness/unit/$t.test.js ] || continue; (timeout 150 node --test dev-harness/unit/$t.test.js > $O/u-$t.txt 2>&1; r=$?; [ $r = 0 ] && echo "ok $t" || echo "RED $t ($r) $(grep -aE '^✖|AssertionError|SyntaxError|ReferenceError' $O/u-$t.txt | head -4 | cut -c1-240 | tr '\n' ' ')") & done
+for t in facts architecture-contract-snapshots module-dependency-graph route-inventory frontend-domains live-full-text i18n durable-state-inventory; do [ -f dev-harness/$t.static.e2e.js ] || continue; (timeout 150 node dev-harness/$t.static.e2e.js > $O/e-$t.txt 2>&1; r=$?; [ $r = 0 ] && echo "ok $t" || echo "RED $t ($r) $(grep -aE '^FAIL|Error' $O/e-$t.txt | head -3 | cut -c1-240 | tr '\n' ' ')") & done; wait) | sort
