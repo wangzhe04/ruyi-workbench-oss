@@ -1,5 +1,5 @@
 'use strict';
-// Eight ways to break the turn (runOpenAiTurn) that a move of code makes easily and that nobody sees. ../turn-differential.js --prove has to
+// Eleven ways to break the turn (runOpenAiTurn) that a move of code makes easily and that nobody sees. ../turn-differential.js --prove has to
 // find each of them. `edits` change the text of the baseline; each has to match, or the program says so: then the place has moved, and
 // the edit has to follow it. `themes`: the scripts (turn-scripts.js) where it shows, so that few cases are enough.
 const BROKEN = [
@@ -20,6 +20,13 @@ const BROKEN = [
       [/(\|\| enabledMemoryEntries\.some\(e => memoryIsExpired\(e\)\)\)\) invalidateMemoryPromptScope\(\);)/, '$1 ({ turnVolatile, stateNotes, cachePrompt } = early);']] },
   { id: 'await-after-last-look', what: 'an await between the last look at the skills and the finished request', themes: ['batch'],
     edits: [[/(\|\| enabledMemoryEntries\.some\(e => memoryIsExpired\(e\)\)\)\) invalidateMemoryPromptScope\(\);)/, '$1 await null;']] },
+  // Where a refused save is not to be handled like all the others.
+  { id: 'refusal-after-compaction', what: 'a refused save after a forced compaction ends the turn', themes: ['refused after a summary', 'refused after a small compaction'],
+    edits: [[/(await saveSession\(session, turnSaveOpts\))\.catch\(\(\) => \{\}\);/g, '$1;']] },
+  { id: 'refusal-of-a-plan-ignored', what: 'the user is asked about a plan that is not saved', themes: ['refused around a plan'],
+    edits: [[/(await saveSession\(session, turnSaveOpts\));(\s+touch\(\); \/\/ feed the idle watchdog at the pause boundary)/, '$1.catch(() => {});$2']] },
+  { id: 'refusal-in-a-pause', what: 'nobody catches the refused save of a paused thread', themes: ['refused in a pause'],
+    edits: [[/( saveSession\(session, turnSaveOpts\))\.catch\(\(\) => \{\}\);( \},\s+\} : null;)/, '$1;$2']] },
 ];
 function broken(source, one) {
   for (const [find, put] of one.edits) {

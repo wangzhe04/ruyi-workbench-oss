@@ -116,7 +116,7 @@ LANG=zh_CN.UTF-8 RUYI_E2E_BROWSER=/tmp/chromium-ruyi node dev-harness/run-all.js
 - `diagnose-stdio.js` —— 对照 stdio 工具供给(抓过 0-工具双导入 bug)。
 - `deepseek-probe.js` —— 对真 DeepSeek 端点的探针(需密钥)。
 - `model-tier-probe.js` —— **实弹分级模型评测件**(v1.0-S6b,**非回归**:无 `.e2e.js` 后缀、不进离线回归 grep、判定行 DONE)。`node model-tier-probe.js <API_KEY> <MODEL> [BASE_URL]`,同一套 agentic 场景(A 多步工具链 / B todo 纪律 / C 抗幻觉 / D 并行格式)打不同档位模型量化对比,为「是否做小模型针对性优化」提供数据;每场景独立临时 HOME + 独立 server,key 只经命令行入进程、finally 连同 HOME 删除、输出不回显 key。留作新模型接入时的验收探针。
-- `turn-differential.js` —— **新旧两版 `server.js` 逐回合对照**(拆 `runOpenAiTurn` 的人和复核的人用;不是门,没有哪一轮回归跑它)。同一批剧本(`lib/turn-scripts.js`,编号就是种子)各跑一遍,比每个请求的原始字节、地址、请求头,事件、钩子、日志、用量行,**每一次存盘的内容和它落在哪两个请求之间**,以及盘上的线程和改过的文件。`node dev-harness/turn-differential.js --old <提交> [--cases 500] [--seed 17]`;`--prove` 证明它自己可信(旧对旧 0 处不同,换掉随机编号也一样;`lib/turn-broken.js` 里八份改坏的都抓到);`--coverage` 列出一个剧本都没跑到的行。看不出快慢:按停止后有没有白等,靠带时钟的测试。
+- `turn-differential.js` —— **新旧两版 `server.js` 逐回合对照**(拆 `runOpenAiTurn` 的人和复核的人用;不是门,没有哪一轮回归跑它)。同一批剧本(`lib/turn-scripts.js`,编号就是种子)各跑一遍,比每个请求的原始字节、地址、请求头,事件、钩子、日志、用量行,**每一次存盘的内容和它落在哪两个请求之间**,以及盘上的线程和改过的文件。`node dev-harness/turn-differential.js --old <提交> [--cases 500] [--seed 17]`;`--prove` 证明它自己可信(旧对旧 0 处不同,换掉随机编号也一样;`lib/turn-broken.js` 里十一份改坏的都抓到);`--coverage` 列出一个剧本都没跑到的行。看不出快慢:按停止后有没有白等,靠带时钟的测试。两版都在这份检出里跑,压缩规则文件(`src/context-governance-rules.json`)两边不同时会直说 NOT PLAYED、不算相同。动回合函数之前先 `--prove --cases 102`(每个主题三种协议都演到),再跑 500 个。
 - `free-port.js` —— `getFreePort()`/`getFreePorts(n)`(v0.8-S8;见下「端口段」)。
 
 ## e2e 模板范式

@@ -5,7 +5,7 @@ require('../lib/self-isolate-home');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
-const { difference, linesNotRun, record, compare } = require('../turn-differential');
+const { rulesNotPlayed, difference, linesNotRun, record, compare } = require('../turn-differential');
 const { THEME_NAMES, drawTurn, themeOf } = require('../lib/turn-scripts');
 const { BROKEN, broken } = require('../lib/turn-broken');
 const { getFreePort } = require('../free-port');
@@ -43,8 +43,20 @@ test('a row too few or in another place is a difference, and the report shows th
 test('a script is the same each time, and cases in a row have every theme', () => {
   assert.deepEqual(drawTurn(5, 'w'), drawTurn(5, 'w'));
   assert.deepEqual(new Set(THEME_NAMES.map((_, i) => themeOf(i + 41))), new Set(THEME_NAMES));
-  for (let seed = 1; seed <= 3 * THEME_NAMES.length; seed++) drawTurn(seed, 'w');
+  const wires = {}; for (let seed = 1; seed <= 3 * THEME_NAMES.length; seed++) (wires[themeOf(seed)] ||= new Set()).add(drawTurn(seed, 'w').wire);
+  for (const [theme, used] of Object.entries(wires)) assert.equal(used.size, 3, `"${theme}" meets every protocol in three rounds`);
   for (const { id, themes } of BROKEN) for (const theme of themes) assert.ok(THEME_NAMES.includes(theme), id);
+});
+
+test('a version with other rules of compaction is not called equal: both ran with the rules of this checkout', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-turn-rules-')), app = path.join(ROOT, 'ruyi-workbench', 'app'), now = path.join(app, 'server.js'), rules = fs.readFileSync(path.join(app, 'src', 'context-governance-rules.json'), 'utf8');
+  const version = (name, text) => { fs.mkdirSync(path.join(root, name, 'src'), { recursive: true }); fs.writeFileSync(path.join(root, name, 'server.js'), ''); if (text) fs.writeFileSync(path.join(root, name, 'src', 'context-governance-rules.json'), text); return path.join(root, name, 'server.js'); };
+  try {
+    assert.equal(rulesNotPlayed(version('same', rules.replace(/\r?\n/g, '\r\n')), now), '');
+    assert.equal(rulesNotPlayed(version('alone'), now), '');
+    assert.equal(rulesNotPlayed('HEAD', now), '');
+    assert.match(rulesNotPlayed(version('other', JSON.stringify({ ...JSON.parse(rules), one: 'more' })), now), /^NOT PLAYED: .*other/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('lines that no case has run are told', () => {
@@ -67,5 +79,23 @@ test('on real turns: a version that leaves out one save is found by that save, a
     const { requests, found, broke } = compare(old, bad, { loosely: true });
     assert.deepEqual(broke, []); assert.ok(requests > 1);
     assert.equal(found.length, 1); assert.match(found[0].first.kind, /^save -> /, JSON.stringify(found[0]));
+  } finally { await fs.promises.rm(world.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(() => {}); }
+});
+
+// A refused save is handled in four ways: it ends the turn, ends it before the user is asked, is ignored, or is not even waited for.
+test('on real turns: a refused save that is handled in another way is found after a compaction, around a plan and in a pause', async () => {
+  const world = { root: fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-turn-diff-'))), port: await getFreePort(), runs: 0 };
+  const wrong = BROKEN.filter(b => b.id.startsWith('refusal-')), seeds = wrong.flatMap(b => b.themes).map(theme => THEME_NAMES.indexOf(theme) + 1).sort((a, b) => a - b);
+  try {
+    assert.equal(seeds.length, 4);
+    const old = await record(world, server, seeds), bad = await record(world, wrong.reduce(broken, server), seeds);
+    const { found, broke } = compare(old, bad);
+    assert.deepEqual(broke, []); assert.deepEqual(found.map(row => row.seed), seeds);
+    const alone = compare(old, await record(world, server, [seeds[1]]), { only: new Set([seeds[1]]) });
+    assert.deepEqual(alone.found, [], 'a case alone is the same as after others: --seed and the broken versions of --prove rest on that');
+    for (const line of fs.readFileSync(old, 'utf8').trim().split('\n')) {
+      const { seed, rows } = JSON.parse(line), refused = rows.filter(r => r.kind === 'save' && JSON.parse(r.text).refused).length;
+      assert.equal(refused, themeOf(seed) === 'refused around a plan' ? 3 : 1, themeOf(seed)); assert.ok(!rows.some(r => r.kind === 'nobody caught'), themeOf(seed));
+    }
   } finally { await fs.promises.rm(world.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(() => {}); }
 });

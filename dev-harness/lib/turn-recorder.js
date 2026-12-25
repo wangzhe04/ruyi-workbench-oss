@@ -104,11 +104,14 @@ async function main(job) {
     const n = the.seen[on] = (the.seen[on] || 0) + 1;
     for (const act of the.drawn.acts) if (act.on === on && act.n === n && the.turn === 0) { note('act', act.do); doing[act.do](act, event); }
   };
+  // What nobody caught. In the workbench it ends in its error log.
+  process.on('unhandledRejection', error => note('nobody caught', { message: error?.message || String(error) }, 'nobody'));
   const live = () => app.activeChildren.get(the.id);
   const doing = {
     stop: () => app.requestSessionExecutionStop(the.id, app.sessionExecutionSnapshot(the.id), 'stopped'),
     steer: act => live()?.steerQueue.push({ text: 'One more thing: ' + act.mode + '.', mode: act.mode }),
     mode: act => { app.sessionPermissionModeOverrides.set(the.id, act.mode); app.settlePromptsAfterModeChange(the.id); },
+    'refuse a save': () => { the.refuseNext = true; },
     'skills off': () => { const reg = live(); if (reg) reg.session.skills = []; },
     'memories off': () => { const reg = live(); if (reg) Object.assign(reg.session, { memoriesExplicit: true, memories: [] }); },
     'memory changes': () => fs.appendFileSync(the.memory.file, '\nIt changed.\n'),
@@ -160,7 +163,8 @@ async function main(job) {
   global.__turnNonce = (aad, said) => crypto.createHash('sha256').update(job.salt + ' ').update(aad).update(said).digest().subarray(0, 12);
   const app = require('./server-internals').loadServerInternals(NAMES, { withEval: true, transform: () => fixed.reduce((now, [find, put]) => now.replaceAll(find, put), source) });
   global.__turnRecorder = {
-    log: record => note('log', record, 'log'),
+    log(record) { note('log', record, 'log'); if (the && record?.sessionId === the.id) fire('log ' + record.kind); },
+    patience: () => the?.drawn.patience,
     usage: entry => note('usage', entry),
     wait: ms => note('wait', { ms }), lastRoute: route => note('engine used last', route),
     // The whole conversation at the moment of the save. A row that this place already had is not written again.
@@ -171,7 +175,8 @@ async function main(job) {
         const old = the.saved[session.id + name] || [], rows = (Array.isArray(list) ? list : []).map(text);
         the.saved[session.id + name] = rows; changed[name] = { length: rows.length, rows: Object.fromEntries(rows.map((row, i) => [i, row]).filter(([i, row]) => old[i] !== row).map(([i, row]) => [i, JSON.parse(row)])) };
       }
-      const refuse = session.id === the.id && the.turn === 0 && ++the.saves === the.drawn.refuseSave;
+      const refuse = session.id === the.id && (++the.saves === the.drawn.turns[the.turn]?.refuseSave || the.refuseNext === true);
+      if (refuse) the.refuseNext = false;
       note('save', { how, refused: refuse || undefined, head, ...changed });
       if (refuse) throw Object.assign(new Error('EBUSY: the script refuses this save'), { code: 'EBUSY' });
     },
@@ -188,6 +193,7 @@ async function main(job) {
   wrap('applyProviderReasoningEffort', '__turnRecorder.built(a[0])');
   wrap('toolCall', 'await __turnRecorder.hang(a[1])', true);
   app.__eval('{ const real = abortableDelay; abortableDelay = (ms, signal) => { __turnRecorder.wait(ms); return real(1, signal); }; }');   // how long it would wait, without the waiting
+  app.__eval('{ const real = promptWaitMs; promptWaitMs = (...a) => __turnRecorder.patience() || real(...a); }');
   app.__eval(`{ const desktop = { present: false, toolCount: 0, optional: { ocr: false, uia: false, cv2: false, playwright: false } }, here = { binaries: { git: true, rg: false, rgSource: null, rgShell: '' }, gitCli: true };
     const fixed = config => { const { provisional, ...caps } = provisionalCapabilities(config, { network: true, desktop }, here); return caps; };
     getCapabilities = async config => fixed(config || await readConfig()); capabilitiesForTurn = async config => fixed(config); capabilitiesForSessionTurn = async (id, config) => fixed(config);
@@ -210,10 +216,13 @@ async function main(job) {
     const done = await app.decideIntervention({ missionId: the.id, interventionId: id, payload, source: 'legacy_' + kind, contractRequest: false });
     note('answered', { kind, said, status: done?.status }, 'answers');
   }
-  const asks = { permission_request: 'permission', plan: 'plan', ask_user: 'question' };
+  const asks = { permission_request: 'permission', permission_paused: 'permission', plan: 'plan', ask_user: 'question' };
   const beside = event => /^(?:agent|subagent|workflow)/.test(event.type) || event.subagentId || event.runId;
 
   const tree = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? tree(path.join(dir, e.name)) : [path.join(dir, e.name)]);
+  // The first sealed reference makes a number for this data folder, and all later ones show it. So it is made before the first case, or a case
+  // would depend on whether another one before it had sealed something.
+  random = dice(job.salt); await app.__eval('observationSealRawRef')('sess_0000000000000000', 'history:1:0000000000000000:0:0000000000000000');
   const out = fs.openSync(job.out, 'w');
   for (const seed of job.seeds) {
     const at = path.join(work, 's' + String(seed).padStart(5, '0')); fs.mkdirSync(at);
@@ -242,19 +251,19 @@ async function main(job) {
         const fresh = await app.loadSession(session.id);
         if (drawn.skills) fresh.skills = drawn.skills.map(id => ({ id, source: 'user' }));
         if (drawn.openedBy === 'steward' && drawn.kind !== 'steward') fresh.createdBy = 'steward';
-        if (drawn.mission) { fresh.kind = 'mission'; fresh.mission = app.normalizeMission({ goal: 'Read the files', milestones: [{ id: 'm1', title: 'First' }, { id: 'm2', title: 'Second' }] }, null); }
+        if (drawn.mission) { fresh.kind = 'mission'; fresh.mission = app.normalizeMission({ goal: 'Read the files', milestones: [{ id: 'm1', title: 'First' }, { id: 'm2', title: 'Second' }], ...drawn.mission }, null); }
         await app.__eval('saveSession')(fresh);
       }
       if (drawn.grant) { const made = app.normalizeGrant({ tool: drawn.grant.tool, maxUses: drawn.grant.uses, scope: 'session' }, await app.loadSession(session.id), config, Date.now()); if (!made.ok) throw new Error('no grant: ' + made.error); app.autonomyGrants.set(session.id, [made.grant]); }
-      the.saves = 0;
       for (const [n, turn] of drawn.turns.entries()) {
-        the.turn = n; the.steps = turn.steps.slice(); the.seen = {};
+        the.turn = n; the.saves = 0; the.steps = turn.steps.slice(); the.seen = {};
         note('turn', { n });
         const chosen = turn.model === 'first' ? model : turn.model;
         if (chosen) fs.writeFileSync(configFile, JSON.stringify({ ...config, providers: [{ ...provider, model: chosen }] }));
         const onEvent = event => {
           note('event', event, beside(event) ? 'agents' : 'main'); fire(event.type, event);
-          if (asks[event.type]) setImmediate(() => answer(asks[event.type], event).catch(error => note('answered', { failed: error.message }, 'answers')));
+          if (event.type === 'compact') fire(`compact ${event.mode} ${event.phase}`, event);
+          if (asks[event.type] && (event.type === 'permission_paused' || !(drawn.patience && event.type === 'permission_request'))) setImmediate(() => answer(asks[event.type], event).catch(error => note('answered', { failed: error.message }, 'answers')));
         };
         const input = { sessionId: session.id, cwd: drawn.kind === 'steward' ? undefined : at, source: drawn.kind === 'steward' ? 'steward' : drawn.openedBy === 'steward' ? 'steward' : 'http', ...(chosen ? { engineRoute: { engine: 'openai', providerId: provider.id, model: chosen } } : {}), message: MAIN + ' ' + (turn.message || (n ? 'And now?' : 'Look at the files and create a short report.')), onEvent };
         let timer; const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('the turn did not end within five minutes')), 300000); });

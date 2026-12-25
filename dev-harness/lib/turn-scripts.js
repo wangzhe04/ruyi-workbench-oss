@@ -48,14 +48,16 @@ function batches(work) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// One case is { seed, theme, wire, kind, loose, config, provider, session, skills, memory, mission, grant, turns, side, acts, answers, refuseSave }.
-//   turns: [{ message, steps, input }]. A step is what one request gets: { text, thinking, calls: [{ id, name, args }], usage, finish, whole },
+// One case is { seed, theme, wire, kind, loose, config, provider, session, skills, memory, mission, grant, turns, side, acts, answers, patience }.
+//   turns: [{ message, steps, refuseSave }]. refuseSave: the n-th save of the conversation in this turn is refused. A step is what one request gets: { text, thinking, calls: [{ id, name, args }], usage, finish, whole },
 //     { status, json, headers }, { html: true }, or { cut: 'before' | 'after' } for a connection that breaks before or after the first word.
 //     After the last step comes a closing answer.
 //   side: answers for the small requests of the workbench itself (summaries); the last one is repeated.
 //   acts: [{ on, n, do, … }]: at the n-th event of that type (or hook, 'hook:beforeModelCall') do something to the thread.
-//     'hang' is a write to hang.txt, which returns only after the turn.
+//     'hang' is a write to hang.txt, which returns only after the turn. 'compact <mode> <phase>' and 'log <kind>' are events as well, and
+//     'refuse a save' refuses the next save after them: the way to a save whose number nobody knows.
 //   answers: what the user says to permissions, questions and plans, in turn; the last one is repeated.
+//   patience: so many ms a permission waits before the thread is paused; the user answers only then.
 //   loose: helpers in the background run beside the turn. Log rows then have no place between two requests.
 const MAIN = '[main script]', HELPER = name => `[helper ${name}]`;
 const call = (id, name, args) => ({ id, name, args: typeof args === 'string' ? args : JSON.stringify(args) });
@@ -65,6 +67,10 @@ const overflow = { status: 400, json: { error: { message: "This model's maximum 
 const busy = (status, headers) => ({ status, headers, json: { error: { message: 'overloaded, try again', type: 'server_error' } } });
 
 const SUMMARY = `## Goal\n${MAIN} Read the big files and report.\n## Decisions\nNone\n## Open\nThe report\n## Current Status\nDone: the files are read. In progress: the report. Blocked: None. Next step: write it.\n## Files\nbig0.txt, big1.txt, big2.txt`;
+
+// Large results, one more round, and then the provider finds it too long.
+const tooLong = (w, side) => ({ provider: { contextWindow: 60000 }, turns: [{ steps: [{ calls: [0, 1, 2].map(i => call('b' + i, 'file_read', { path: path.join(w, `big${i}.txt`) })), usage: { input: 2000, output: 30 } }, { calls: [call('b3', 'file_read', { path: path.join(w, 'f3.txt') })] }, { calls: [call('b4', 'file_list', { path: w })] }, overflow, say('It fits now.')] }, { steps: [] }], side: [side] });
+const NO_SUMMARY = { status: 400, json: { error: { message: 'no' } } }, AFTER_COMPACTION = [{ on: 'compact forced_400 completed', n: 1, do: 'refuse a save' }];
 
 const THEMES = {
   // The random batches, and an interruption somewhere: another kind with each round of the themes.
@@ -102,8 +108,17 @@ const THEMES = {
   'a skill is switched off': (d, w) => ({ skills: ['diff-skill'], turns: [{ steps: [{ calls: [call('s1', 'file_read', { path: path.join(w, 'f1.txt') })] }, { calls: [call('s2', 'skill_read', { id: 'diff-skill' })] }] }, { steps: [] }], acts: [{ on: 'hook:beforeModelCall', n: 1 + d.upTo(2), do: 'skills off' }] }),
   'a memory changes': (d, w) => ({ memory: true, turns: [{ steps: [{ calls: [call('m1', 'file_read', { path: path.join(w, 'f1.txt') })] }, { calls: [call('m2', 'file_list', { path: w })] }] }, { steps: [] }], acts: [{ on: 'tool_result', n: 1, do: d.one(['memory changes', 'memories off']) }] }),
   // The message of the user is saved first; without that there is no turn. What a later refusal does differs from save to save.
-  'the first save is refused': () => ({ refuseSave: 1, turns: [{ steps: [] }, { steps: [] }] }),
-  'a later save is refused': (d, w, seed) => ({ refuseSave: 2 + Math.floor(seed / THEME_COUNT) % 5, turns: [{ steps: [{ calls: [call('r1', 'file_read', { path: path.join(w, 'f1.txt') })] }, { calls: [call('r2', 'file_list', { path: w })] }] }, { steps: [] }] }),
+  'the first save is refused': () => ({ turns: [{ refuseSave: 1, steps: [] }, { steps: [] }] }),
+  'a later save is refused': (d, w, seed) => ({ turns: [{ refuseSave: 2 + Math.floor(seed / THEME_COUNT) % 5, steps: [{ calls: [call('r1', 'file_read', { path: path.join(w, 'f1.txt') })] }, { calls: [call('r2', 'file_list', { path: w })] }] }, { steps: [] }] }),
+  // After a forced compaction (with a summary and without) the refusal is ignored: the answer matters more.
+  'refused after a summary': (d, w) => ({ ...tooLong(w, say(SUMMARY)), acts: AFTER_COMPACTION }),
+  'refused after a small compaction': (d, w) => ({ ...tooLong(w, NO_SUMMARY), acts: AFTER_COMPACTION }),
+  // In plan mode each save ends the turn: the one before the question, the one after the approval, the one after refused calls.
+  'refused around a plan': (d, w) => ({ config: { permissionMode: 'plan' }, answers: ['approve'], turns: [{ refuseSave: 2, steps: [say('PLAN:\n1. Write new1.txt.')] }, { refuseSave: 3, steps: [say('PLAN:\n1. Write new2.txt.')] },
+    { refuseSave: 2, steps: [{ calls: [call('z1', 'file_write', { path: path.join(w, 'new3.txt'), content: 'early' })] }] }, { steps: [] }] }),
+  // The thread goes on by itself, nobody answers, and it pauses: that save is not waited for, and its refusal must not reach anybody.
+  'refused in a pause': (d, w) => ({ patience: 1, config: { permissionMode: 'default', autonomyPauseOnTimeout: true }, mission: { autoMode: 'until-done', budget: { maxAutoTurns: 1 } }, acts: [{ on: 'log permission_paused', n: 1, do: 'refuse a save' }],
+    turns: [{ steps: [say('The first part is done.'), { calls: [call('j1', 'file_write', { path: path.join(w, 'new1.txt'), content: 'text' })] }] }] }),
   privacy: (d, w) => ({ windowsOnly: true, config: { privacyModeV1: 'basic', credentialEncryptionV1: true }, turns: [{ message: 'Ask kim.lee@example.com about it.', steps: [{ calls: [call('v1', 'file_read', { path: path.join(w, 'secret.txt') })] }, say('I read it.')] }] }),
   steward: () => ({ kind: 'steward', turns: [{ steps: [{ calls: [call('w1', 'steward_self_status', {}), call('w2', 'steward_missions', {}), call('w3', 'file_list', { path: '.' })], usage: USAGE }, { calls: [call('w4', 'no_such_tool', {})] }, say('All is quiet.', { usage: USAGE })] }, { steps: [] }] }),
   'a limit is reached': (d, w, seed) => ({ config: Math.floor(seed / THEME_COUNT) % 2 ? { runtimeBudgetGuardV1: true, budgetGuardTurnTokensV1: 1000 } : { openaiMaxToolIterations: 2 }, turns: [{ steps: [1, 2, 3].map(i => ({ calls: [call('n' + i, 'file_read', { path: path.join(w, `f${i}.txt`) })], usage: USAGE })) }] }),

@@ -10,16 +10,19 @@
 //     --cases 500   --first 41   --seed 17 (this one only)      a case is its number; cases in a row go round all themes
 //     --coverage                                               which lines of runOpenAiTurn no case has run, in the old version
 //     --prove                                                  is the tool to be believed? old against old: equal, also when all
-//                                                              random ids differ; and each of eight broken versions (lib/turn-broken.js) is found
+//                                                              random ids differ; and each of eleven broken versions (lib/turn-broken.js) is found
 // Exit 0: equal (or proved). 1: a difference, with the case and the place. 2: it could not run.
 // It cannot see time: how long something takes, or that a Stop waits for a tool that nobody needs any more. Tests with a clock do that.
-// Both versions run in the folder of the new one, so pictures, texts and pages come from there.
+// Both versions run in the folder of THIS checkout, whatever --old and --new say: pictures, texts, pages and the rules of compaction
+// (RULES below) come from there. Rules that differ between the two versions are therefore told as a difference, but not played.
+// 40 cases have each theme once, in one of the three protocols. Before a part of runOpenAiTurn is moved: --prove --cases 102 (each theme in
+// all three), and then 500 cases.
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), cp = require('node:child_process');
 const { getFreePort } = require('./free-port');
 const { drawTurn, aboutTurn, themeOf } = require('./lib/turn-scripts');
 const { BROKEN, broken } = require('./lib/turn-broken');
 
-const ROOT = path.resolve(__dirname, '..'), SERVER = 'ruyi-workbench/app/server.js';
+const ROOT = path.resolve(__dirname, '..'), SERVER = 'ruyi-workbench/app/server.js', RULES = 'src/context-governance-rules.json';
 
 // ----- comparing ------------------------------------------------------------------------------------------------------------------
 // Random ids (sess_…, run_…, sealed references to a tool result) get a number in the order in which they first appear: a changed version may draw
@@ -69,6 +72,19 @@ function difference(a, b, loosely = false) {
 function sourceOf(version) {
   if (fs.existsSync(version)) return fs.readFileSync(version, 'utf8');
   return cp.execFileSync('git', ['show', `${version}:${SERVER}`], { cwd: ROOT, encoding: 'utf8', maxBuffer: 2 ** 27, windowsHide: true });
+}
+// The rules that belong to a version; null when it is a file with none beside it.
+function rulesOf(version) {
+  if (!fs.existsSync(version)) {
+    const shown = cp.spawnSync('git', ['show', `${version}:${path.posix.dirname(SERVER)}/${RULES}`], { cwd: ROOT, encoding: 'utf8', windowsHide: true });
+    return shown.status === 0 ? JSON.stringify(JSON.parse(shown.stdout)) : 'a commit without this file';
+  }
+  const file = path.join(path.dirname(version), RULES);
+  return fs.existsSync(file) ? JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8'))) : null;
+}
+function rulesNotPlayed(old, next) {
+  const here = rulesOf(path.join(ROOT, SERVER)), other = [old, next].filter(version => ![null, here].includes(rulesOf(version)));
+  return other.length ? `NOT PLAYED: ${RULES} of ${other.join(' and ')} is not the one of this checkout, and both versions ran with the one here` : '';
 }
 // The versions run one after the other in a folder and on a port that are the same for both: a path counts in the estimates, and an address is
 // part of several fingerprints.
@@ -150,6 +166,10 @@ async function main(argv) {
     if (has('prove')) {
       const same = compare(base, await record(world, oldSource, seeds));
       report(`${old} against itself`, same); failed += same.found.length;
+      // The broken versions play only a few cases, and --seed plays one: a case may not depend on those before it. Only the steward may, who
+      // sees the threads of the others.
+      const part = seeds.filter((seed, i) => i % 2 && themeOf(seed) !== 'steward');
+      if (part.length) { const apart = compare(base, await record(world, oldSource, part), { only: new Set(part) }); report(`${old} against itself, without every other case`, apart); failed += apart.found.length; }
       const few = seeds.slice(0, 5), salted = compare(base, await record(world, oldSource, few, { salt: 2 }), { only: new Set(few), loosely: true });
       report(`${old} against itself, with other random ids`, salted); failed += salted.found.length;
       for (const bad of BROKEN) {
@@ -163,6 +183,7 @@ async function main(argv) {
     } else {
       const next = value('new', path.join(ROOT, SERVER)), result = compare(base, await record(world, sourceOf(next), seeds));
       report(`${old} against ${path.relative(ROOT, next) || next}`, result); failed += result.found.length;
+      const rules = rulesNotPlayed(old, next); if (rules) { say(rules); failed++; }
       say(failed ? 'DIFFERENT' : 'EQUAL');
     }
     if (coverage) {
@@ -174,5 +195,5 @@ async function main(argv) {
   return failed ? 1 : 0;
 }
 
-module.exports = { difference, settled, linesNotRun, record, compare, sourceOf };
+module.exports = { rulesNotPlayed, difference, settled, linesNotRun, record, compare, sourceOf };
 if (require.main === module) main(process.argv.slice(2)).then(code => { process.exitCode = code; }, error => { console.error(error.message || error); process.exitCode = 2; });
