@@ -2304,6 +2304,7 @@ const ROUTE_AUTH = [
   // act 替用户执行一条按钮 —— 三条都是写面,内容敏感度同上,一律 token 级(不给 token-browser)。
   { m: 'POST', p: '/api/steward/visit', auth: 'token' },
   { m: 'POST', p: '/api/steward/reset', auth: 'token' },
+  { m: 'GET', p: '/api/steward/talks', auth: 'token' },   // 「新对话」收起来的旧对话:只读
   { m: 'POST', p: '/api/steward/message', auth: 'token' },
   { m: 'POST', p: '/api/steward/act', auth: 'token' },
   { m: 'GET', p: '/api/steward/delivery', auth: 'token' },
@@ -70124,7 +70125,9 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
     let payload = null; try { payload = JSON.parse(raw); } catch { payload = null; }
     const decoded = payload ? wire.decodeCompletion(payload, { requestModel: model }) : null;
     if (decoded && decoded.failed) return { ok: false, error: String(decoded.failureText || 'provider error').slice(0, 300) };
-    return { ok: true };
+    // answered:真有模型答了(有字、有思考、有工具调用,或报了输出用量)。200 的网页、空壳 JSON 只说明有人应门 —— 引导的最后一页据它才说「都配好了」。
+    const said = decoded && (String(decoded.text || '').trim() || String(decoded.reasoning || '').trim() || (decoded.toolCalls || []).length || Number((wire.normalizeUsage(decoded.usage) || {}).completion_tokens) > 0);
+    return { ok: true, answered: Boolean(said) };
   } catch (e) {
     return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed') };
   } finally { if (timer) clearTimeout(timer); }
@@ -106967,7 +106970,7 @@ async function handleApi(req, res, pathname) {
     if (!speech && (modelsMissing || (probe.ok && model))) {
       const listed = modelsMissing ? { models: [], modelsUnavailable: true } : { models: probe.models };
       const reach = await probeProviderCompletion(sp, model, 15000);
-      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle }));
+      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', answered: reach.answered === true, model, apiStyle }));
       // 清单拿到了、只是模型 15 秒内没答完:多半是本机模型还在装载。地址与密钥没有问题,不报失败,界面补一句。
       if (!modelsMissing && reach.error === 'timeout') return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle, modelSlow: true }));
       // 404 / 405:这个地址多半说的是另一种协议。另外两种各试一次,有应答的就点名。
@@ -124807,6 +124810,73 @@ async function stewardTrimVisits() {
   }
 }
 
+// ── 以前的对话(只读;页面上「新对话」旁边那一枚)──────────────────────────────────────────
+// 管家的旧对话都在 stewardVisitsDir():「新对话」、按次归档、按 24 小时归档。压缩上下文不往这里写,它只动 providerHistory,话还在当前对话里。
+// 只经 stewardVisitStore 读(加密时由它解);发给页面的只有说过的话和时间,工具参数、备注、附件都不出去。
+const STEWARD_TALK_ID = /^\d{4}-\d\d-\d\dT[0-9A-Za-z_-]{8,100}$/;   // 归档文件名去掉 .json;没有点和斜杠,拼不出别的目录
+const STEWARD_TALK_LIMITS = Object.freeze({
+  page: 30,                      // 一页几段
+  listBytes: 4 * 1024 * 1024,    // 再大的那一段,列表里只给日期:不为一行字读几十 MB
+  messages: 300, chars: 1000000, // 打开一段最多发多少,从最后往前数
+  text: 20000,                   // 一句话最多发多少
+});
+
+async function stewardTalkRead(id) {
+  const raw = JSON.parse(await stewardVisitStore(path.join(stewardVisitsDir(), id + '.json')).read());
+  if (!raw || raw.sessionId !== STEWARD_SESSION_ID || !Array.isArray(raw.messages)) throw new Error('not a steward archive');
+  // 收件箱触发的那条 user 消息是系统事件,不是用户说的话(与页面画历史同一判据)。
+  return raw.messages.filter(m => m && (m.role === 'assistant' || (m.role === 'user' && !(m.meta && m.meta.origin === 'inbox'))))
+    .map(m => ({ role: m.role, at: String(m.createdAt || ''), text: String((m.role === 'assistant' && m.steward && m.steward.say) || m.content || '') }));
+}
+async function stewardTalkShown(row) {   // 与页面读当前对话同一套本机显示还原:只有管家的话里会有替换过的值
+  return row.role === 'assistant' ? PrivacyGateway.displayText(STEWARD_SESSION_ID, row.text, { json: true }) : row.text;
+}
+async function stewardTalkRow(id) {
+  const at = id.replace(/^(.{13})-(\d\d)-(\d\d)-(\d{3}Z).*$/, '$1:$2:$3.$4');   // 文件名里的时间:内容读不出来时只剩它
+  try {
+    if ((await fsp.stat(path.join(stewardVisitsDir(), id + '.json'))).size > STEWARD_TALK_LIMITS.listBytes) return { id, from: at, to: at, words: '', large: true };
+    const said = await stewardTalkRead(id);
+    if (!said.length) return null;   // 空着的时候按了「新对话」
+    const first = said.find(row => row.role === 'user' && row.text.trim()) || said[0];
+    return { id, from: said[0].at || at, to: said.at(-1).at || at, words: (await stewardTalkShown(first)).trim().slice(0, 120) };
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return null;   // 归档没成、刚被收回
+    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;   // 整库锁着:不是这一段坏了
+    return { id, from: at, to: at, words: '', unreadable: true };
+  }
+}
+async function stewardTalksList(before) {
+  const names = await fsp.readdir(stewardVisitsDir()).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+  const ids = names.filter(name => name.endsWith('.json')).map(name => name.slice(0, -5)).filter(id => STEWARD_TALK_ID.test(id) && (!before || id < before)).sort().reverse();
+  const talks = [];
+  let next = '';
+  for (const id of ids) {
+    if (talks.length === STEWARD_TALK_LIMITS.page) { next = talks.at(-1).id; break; }
+    const row = await stewardTalkRow(id);
+    if (row) talks.push(row);
+  }
+  return { ok: true, talks, next, keep: STEWARD_VISITS_KEEP };
+}
+async function stewardTalkOpen(id) {
+  let said;
+  try {
+    if (!STEWARD_TALK_ID.test(id)) throw Object.assign(new Error('bad id'), { code: 'ENOENT' });
+    said = await stewardTalkRead(id);
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return stewardFail('steward.talk_not_found', 'this earlier conversation is not there any more');
+    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;
+    return stewardFail('steward.talk_unreadable', 'this earlier conversation cannot be read');
+  }
+  let start = said.length, chars = 0;
+  while (start > 0 && said.length - start < STEWARD_TALK_LIMITS.messages && chars < STEWARD_TALK_LIMITS.chars) chars += Math.min(said[--start].text.length, STEWARD_TALK_LIMITS.text);
+  const messages = [];
+  for (const row of said.slice(start)) {
+    const text = await stewardTalkShown(row);
+    messages.push({ role: row.role, at: row.at, text: text.slice(0, STEWARD_TALK_LIMITS.text), ...(text.length > STEWARD_TALK_LIMITS.text ? { cut: true } : {}) });
+  }
+  return { ok: true, id, messages, omitted: start };
+}
+
 // A reset occupies the existing runner slot. Older waiters observe the generation
 // change and cancel; inbox events remain queued for the next conversation.
 async function stewardResetConversation() {
@@ -125733,6 +125803,15 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     const result = await stewardResetConversation();
     if (!result.ok) return send(res, apiFailure(result.error, result.params || {}, result.message || result.error, 409));
     return send(res, json(result));
+  }
+
+  // 以前的对话:不带 id 是列表(before 接着往前翻),带 id 是那一段说过的话。只读,管家关着也能看。
+  if (req.method === 'GET' && pathname === '/api/steward/talks') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    const query = new URL(req.url, 'http://x').searchParams;
+    const result = query.get('id') ? await stewardTalkOpen(query.get('id')) : await stewardTalksList(query.get('before') || '');
+    if (!result.ok) return send(res, apiFailure(result.error, {}, result.message, 404));
+    return send(res, json(result, 200, { 'cache-control': 'no-store' }));
   }
 
   if (req.method === 'POST' && pathname === '/api/steward/visit') {

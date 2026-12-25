@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-25T07:52:09.949Z",
+  "generatedAt": "2026-12-25T08:30:01.464Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -21,10 +21,10 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 177,
-    "decisionPoints": 191,
+    "routeAuthEntries": 178,
+    "decisionPoints": 192,
     "byKind": {
-      "exact": 166,
+      "exact": 167,
       "prefix": 13,
       "regex": 12
     },
@@ -979,6 +979,12 @@
       "prefix": false
     },
     {
+      "m": "GET",
+      "p": "/api/steward/talks",
+      "auth": "token",
+      "prefix": false
+    },
+    {
       "m": "POST",
       "p": "/api/steward/message",
       "auth": "token",
@@ -1222,6 +1228,7 @@
         "dev-harness\\perf-config-cache.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
         "dev-harness\\provider-turnloop-hardening.e2e.js",
+        "dev-harness\\quiet-losses.browser.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\session-atomic.e2e.js",
@@ -5893,6 +5900,7 @@
         "dev-harness\\quiet-card-snooze.browser.e2e.js",
         "dev-harness\\quiet-card-typing.browser.e2e.js",
         "dev-harness\\quiet-card.browser.e2e.js",
+        "dev-harness\\quiet-losses.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
         "dev-harness\\session-id-path-guard.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
@@ -6717,6 +6725,22 @@
         "dev-harness\\steward-conversation.static.e2e.js",
         "dev-harness\\steward-new-conversation.browser.e2e.js",
         "dev-harness\\unit\\steward-talk-kept.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/steward/talks",
+      "file": "13h-steward-runner.js",
+      "handler": "handleStewardRunnerApiRoutes",
+      "methods": [
+        "GET"
+      ],
+      "selfChecksToken": true,
+      "methodOverride": false,
+      "domain": "steward",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\steward-new-conversation.browser.e2e.js"
       ]
     },
     {

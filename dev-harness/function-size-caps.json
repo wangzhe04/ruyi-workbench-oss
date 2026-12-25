@@ -22,7 +22,7 @@
     "src/04kb-motion-module.js#RuyiMotionModule": 737,
     "src/08-agent-runs.js#runSubAgentCoreBody": 725,
     "src/01-config.js#normalizeConfig": 714,
-    "public/js/onboarding-wizard.js#openOnboardingWizard": 713,
+    "public/js/onboarding-wizard.js#openOnboardingWizard": 712,
     "src/05-claude-engine.js#runClaudeTurn": 712,
     "public/js/chat-static-renderer.js#createChatStaticRenderer": 673,
     "public/js/motion-stage.js#mountStage": 643,

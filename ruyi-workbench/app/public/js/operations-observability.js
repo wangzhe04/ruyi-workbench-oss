@@ -216,7 +216,7 @@ export function createOperationsObservabilityDomain({
   function applyStoragePolicyToForm(policy, { keepTyped = false } = {}) {
     if (!policy) return;
     for (const { key, box, typed } of policyBoxes()) if (!keepTyped || !typed) box.value = policy[key];
-    shownPolicy = policy;
+    shownPolicy = policy; if (!keepTyped) $('storagePolicySaveBtn')?.parentElement.dispatchEvent(new Event('settings:clean', { bubbles: true }));   // settings-unsaved.js
   }
 
   async function loadStorage() {

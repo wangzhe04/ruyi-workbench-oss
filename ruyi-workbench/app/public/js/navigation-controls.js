@@ -8,7 +8,7 @@ import { state } from './state.js';
 import { api } from './net.js';
 import { $, el, fmtTokens, parseContextWindow, toast, chatProviders, dropHiddenSearch, hiddenRailSearch } from './util.js';
 import { icon } from './icons.js';
-import { privacyComposerMenuItem } from './privacy-settings.js';
+import { privacyComposerMenuItem } from './privacy-settings.js'; import { createSettingsUnsaved } from './settings-unsaved.js';
 import { followSemanticRuntimeStatus, paintSemanticStatus, showComponentEntryGap } from './settings-catalog.js';   // 150 U10：设置页语义模型状态的按访问跟随
 import { t, tCount } from './i18n.js';
 // 32 号文 §4（M1-b）：浮层原语（popover/closePopover）搬成叶子模块 js/popover.js —— 两壳共用同一份
@@ -125,7 +125,7 @@ function paletteActions() {
     { label: t('palette.openProviders'), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
     { label: t('palette.openDataDirectory'), hint: '', run: () => helpMenu.openWorkbenchFolder('data') }, // 118g: 走 /api/open-path 枚举,前端不再经手路径串
     { label: t('palette.refreshDiagnostics'), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('doctor', true); } },
-    { label: t('palette.stopCurrentTurn'), hint: 'Esc', run: stopTurn },
+    { label: t('palette.stopCurrentTurn'), hint: 'Esc ×2', run: stopTurn },
     { label: t('palette.exportMarkdown'), hint: '', run: () => exportSession('md') },
     { label: t('palette.exportJson'), hint: '', run: () => exportSession('json') },
     { label: t('palette.exportHtml'), hint: '', run: () => exportSession('html') },
@@ -853,7 +853,7 @@ function syncMoreMenuLabels() {
 /* ---------------- modals ---------------- */
 // §4.9: opening records the trigger on the backdrop so closeModal (Esc/✕/backdrop/programmatic) can
 // return focus to it; on open we focus the first interactive element inside the modal/palette panel.
-const _modalTriggers = new WeakMap();
+const _modalTriggers = new WeakMap(); let settingsHold = null;   // js/settings-unsaved.js: asks before something typed is lost
 let settingsStatusRefresh = null;
 function refreshSettingsStatus() {
   if (!settingsStatusRefresh) {
@@ -866,7 +866,7 @@ function openModal(id) {
   const bd = $(id);
   _modalTriggers.set(bd, document.activeElement);
   bd.classList.remove('hidden');
-  if (id === 'settingsModal') {
+  if (id === 'settingsModal') { settingsHold ||= createSettingsUnsaved({ showTab: name => switchSettingsTab(name) });
     fillSettings(); switchSettingsTab(state._settingsTab || 'basic');
     void refreshSettingsStatus();
   }
@@ -884,8 +884,8 @@ function modalReturnTarget(trigger) {
   const owner = menu && menu.id ? document.querySelector(`[aria-controls="${menu.id}"]`) : null;
   return owner && owner.offsetParent !== null ? owner : null;
 }
-function closeModal(id) {
-  const bd = $(id);
+function closeModal(id, later) {   // false：先问一句，窗口还开着；later 等它真的关上才跑
+  if (id === 'settingsModal' && settingsHold?.(() => { if (closeModal(id, later) !== false) later?.(); })) return false; const bd = $(id);
   bd.classList.add('hidden');
   bd.dispatchEvent(new Event('ruyi:modalclosed'));
   const t = modalReturnTarget(_modalTriggers.get(bd)); _modalTriggers.delete(bd);

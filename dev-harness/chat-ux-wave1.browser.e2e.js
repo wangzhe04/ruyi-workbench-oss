@@ -157,10 +157,11 @@ async function main() {
       await sleep(600);
       ok(await streaming(), 'F3-1 焦点在左栏搜索框时按 Esc:不停回合');
       await fx.evaluate(`(() => { const s = document.getElementById('sessionSearch'); s.value = ''; s.dispatchEvent(new Event('input', { bubbles: true })); s.blur(); return true; })()`);
-      // 对照:焦点不在任何输入框(页面上)按 Esc,仍然停回合
+      // 对照:焦点不在任何输入框(页面上)按 Esc:先说一句,再按一次才停(js/esc-stop.js)
       await fx.evaluate(`(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); return true; })()`);
-      await esc();
-      ok(Boolean(await waitIdle(100)), 'F3-2 对照:焦点不在输入框时 Esc 仍然是「停止」');
+      await esc(); await sleep(700);
+      const still = await streaming(); await esc();
+      ok(still && Boolean(await waitIdle(100)), 'F3-2 对照:焦点不在输入框时,第二次 Esc 是「停止」');
       releaseAll();
       await sleep(300);
     }

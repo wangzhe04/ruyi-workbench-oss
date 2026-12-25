@@ -263,7 +263,7 @@ describe('新增文案键：两语言齐全、占位符一致、英文零中文�
 describe('F7b 欢迎向导第七步：卡面只认本地化键', () => {
   it('卡片标题与说明直接取 onboarding.wizard.done.playbook(Hint).<id>，不再优先取 state.playbooks（切语言前取回的旧文案）', () => {
     const src = read(path.join(JS, 'onboarding-wizard.js'));
-    const body = src.slice(src.indexOf('function buildDoneStep()'), src.indexOf('/* 118a-fix: manual entry'));
+    const body = src.slice(src.indexOf('function buildDonePage('), src.indexOf('/* 118a-fix: manual entry'));
     assert.match(body, /el\('div', 'onboard-wiz-card-title', t\('onboarding\.wizard\.done\.playbook\.' \+ id\)\)/);
     assert.match(body, /el\('div', 'onboard-wiz-card-desc', t\('onboarding\.wizard\.done\.playbookHint\.' \+ id\)\)/);
     assert.ok(!/playbook\.title|playbook\.desc|playbook\.name/.test(body), '卡面不应再读 playbook 对象的文案字段');
