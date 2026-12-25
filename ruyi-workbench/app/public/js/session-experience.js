@@ -10,6 +10,7 @@ import { $, el, fileBasename, toast, toastKeptCopies, chatProviders, paintSessio
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { agentCliMeta } from './agent-cli-registry.js';
 import { icon } from './icons.js';
+import { buildRuyiMark } from './brand-mark.js';
 import { getLocale, setLocale, t, tCount } from './i18n.js';
 // 118a: 壳无关欢迎向导。经典壳与预览壳引用同一个模块;provider 序列化复用设置页的同一实现。
 // 118d: registerOnboardingWizard 把本壳持有的唯一实例登记给帮助菜单复用(同 registerHelpViewer 口径)。
@@ -1912,25 +1913,10 @@ function buildHealthSummaryChip() {
   chip.onclick = () => { openModal('settingsModal'); switchSettingsTab('doctor', true); };
   return chip;
 }
-// v1.0-S1 收官补:如意标(SVG)——JS 重建空状态时与 index.html 静态版完全同参(路径/填色/viewBox),
-// 不再回退到旧 Claude 字母 "C"。theme.e2e.js 守着此模式不得回潮。
+// 空状态、首跑与开页时的如意标。图形与 index.html 静态版同源（js/brand-mark.js 与那一份都由 dev-harness/brand-generate.js 写入）。
 function buildRuyiLogo() {
-  const NS = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 120 120'); svg.setAttribute('width', '48'); svg.setAttribute('height', '48');
+  const svg = buildRuyiMark(48, 'var(--brand-qh)');
   svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', t('brand.name'));
-  const g = document.createElementNS(NS, 'g');
-  g.setAttribute('transform', 'rotate(42 60 60)');
-  const head = document.createElementNS(NS, 'path');
-  head.setAttribute('fill', 'var(--brand-qh)');
-  head.setAttribute('d', 'M60 62 C46 55 30 44 30 32 A13 13 0 0 1 53 24 A7.5 7.5 0 1 1 67 24 A13 13 0 0 1 90 32 C90 44 74 55 60 62 Z');
-  const stem = document.createElementNS(NS, 'path');
-  stem.setAttribute('fill', 'none'); stem.setAttribute('stroke', 'var(--brand-qh)');
-  stem.setAttribute('stroke-width', '11'); stem.setAttribute('stroke-linecap', 'round');
-  stem.setAttribute('d', 'M60 57 C53.5 73.7 66.5 90.3 57.7 107');
-  const star = document.createElementNS(NS, 'circle');
-  star.setAttribute('fill', 'var(--brand-au)'); star.setAttribute('cx', '27'); star.setAttribute('cy', '21'); star.setAttribute('r', '7.5');
-  g.append(head, stem); svg.append(g, star);
   const box = el('div', 'empty-logo'); box.setAttribute('aria-hidden', 'true'); box.appendChild(svg);
   return box;
 }

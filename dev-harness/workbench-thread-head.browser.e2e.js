@@ -247,7 +247,7 @@ const HEAD = `(() => {
     bandText: (byId('threadStewardText') || {}).textContent || '',
     bandWatched: band ? (band.dataset.watched || '') : '',
     toggleChecked: toggle ? toggle.checked : null,
-    avatarStates: [...document.querySelectorAll('#threadStewardAvatar .sa-ring')].length,
+    avatarStates: [...document.querySelectorAll('#threadStewardAvatar .sa-hair')].length,
     conn: (byId('statusLine') || {}).textContent || '',
     connTone: byId('statusLine') ? (byId('statusLine').dataset.tone || '') : '',
     connTitle: byId('statusLine') ? (byId('statusLine').title || '') : '',

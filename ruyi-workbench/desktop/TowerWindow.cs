@@ -57,6 +57,7 @@ namespace RuyiDesktop {
       Text = "如意 · Tower AI · " + (plain ? "内网 HTTP 明文连接" : intranet ? "内网 HTTPS" : "公网 HTTPS") + " · " + host;
       Size = new Size(1060,760); MinimumSize = new Size(670,440); StartPosition = FormStartPosition.CenterScreen;
       var top = new Panel { Dock = DockStyle.Top, Height = mode=="--job" ? 112 : 62, Padding = new Padding(6) };
+      Icon = BrandIcon.At(BrandIcon.WindowSize(0));
       top.Controls.Add(status); top.Controls.Add(begin); Controls.Add(surface); Controls.Add(top);
       status.Text = "请登录 Tower AI。此窗口使用如意独立的浏览器资料。";
       begin.Text = mode == "--login" ? "登录后关闭" : "等待绘画页面";

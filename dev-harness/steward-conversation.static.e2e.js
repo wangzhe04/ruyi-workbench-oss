@@ -130,7 +130,8 @@ for (const pattern of FORBIDDEN) {
     `C2 stewardShell.* 文案零出现 ${pattern.source}`);
 }
 for (const pattern of FORBIDDEN) {
-  ok(!pattern.test(html), `C3 index.html 零出现 ${pattern.source}`);
+  // 看的是写给人看的字：图形的坐标（d="…"、data: 图标）里碰巧的 3.0 不算。
+  ok(!pattern.test(html.replace(/ d="[^"]*"| href="data:[^"]*"/g, '')), `C3 index.html 零出现 ${pattern.source}`);
 }
 
 ok(!/preroute|routeHint|hintedThread/i.test(composerCode + conversationCode), '输入不触发匹配，普通消息不带猜测的目标');

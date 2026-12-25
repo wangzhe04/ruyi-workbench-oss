@@ -192,7 +192,8 @@ const ok = (condition, label) => {
     // companion ②：这记动效【零计时器】—— 类由 animationend 摘，本文件的 setTimeout 仍然是 0
     // （setInterval 恰好一处那条由 steward-avatar.static F1 / steward-shell.static C2a 各钉一遍）。
     ok((shell.match(/setTimeout\(/g) || []).length === 0
-      && /addEventListener\('animationend', \(\) => avatar\.classList\.remove\('is-nudged'\), \{ once: true \}\)/.test(shell),
+      && /return nodStewardFigure\(byId\('stewardAvatar'\)\);/.test(shell) && !/setTimeout|setInterval/.test(read('js/steward-avatar.js'))
+      && /addEventListener\('animationend', event => \{ if \(ONCE\[event\.animationName\]\)/.test(read('js/steward-avatar.js')),
       'D3d companion：nudge 靠 animationend 摘类，steward-shell.js 仍然零 setTimeout');
     ok(/const firstLook = !lastStateAt;\s*lastStateAt = Date\.now\(\);/.test(shell) && /const firstSeen = firstLook;/.test(shell),
       'D3b 首次轮询跳过（那一条属于进壳之前，enterVisit 已经画过）；第一眼还没有回话的，后来到的第一条不算首次');

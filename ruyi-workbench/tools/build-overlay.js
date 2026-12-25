@@ -47,6 +47,7 @@ const PAYLOAD_FILES = [
   'app/public/js/api-error-i18n.js',
   'app/public/js/i18n.js',
   'app/public/js/icons.js',
+  'app/public/js/brand-mark.js',
   'app/public/js/turn-narrative.js',
   'app/public/js/chat-scroll.js',
   'app/public/js/turn-error.js',
@@ -217,6 +218,8 @@ const PAYLOAD_FILES = [
   // 117b:管家 avatar 的纯投影 derivePresence()/presenceLabelKey();缺文件会让离线包的管家壳头像永远
   // 停在初始 data-state,状态文字也读不到 i18n 键。
   'app/public/js/steward-presence.js',
+  'app/public/js/steward-avatar.js',
+  'app/public/js/steward-figure.js',
   // 117c:管家对话区与递话。缺任一文件都会让 steward-shell.js 的 import 整条挂掉(ESM 静态依赖),
   // 管家壳连骨架都绑不上 —— 离线包必须收全这两件。
   'app/public/js/steward-conversation.js',

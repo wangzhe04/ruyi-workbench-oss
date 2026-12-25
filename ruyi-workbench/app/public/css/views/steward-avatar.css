@@ -1,139 +1,86 @@
-/* 第117波 117b：管家 avatar（圆＋环＋一对眼睛，27 号文 §8.3）。独立所有权层——七态各一小段规则，
-   超过顺手加进 steward-shell.css 的量，故新开一层，随其后一并 @import / 直链 / 进离线包。
-   状态即语义：data-state 由纯投影 steward-presence.js#derivePresence() 决定，本层只画每个状态的样子。
-   全部用主题 token（无硬编码色值），动效只用 --dur-x 与 --ease-out，reduced-motion 下全部关掉动画。
-   （注意：注释里绝不能出现星号紧跟斜杠——117 走查时正是这样一段把注释提前关掉，吞掉了下面的
-   .steward-avatar 基础尺寸规则，头像被撑到 300 多像素。） */
+/* 管家的样子（一头卷发、两只眼睛）。独立所有权层，随 steward-shell.css 之后 @import / 直链 / 进离线包。
+   状态由纯投影 steward-presence.js#derivePresence() 决定（data-state）；每一态的图形由 js/steward-avatar.js 换上，
+   图形的唯一来源是 docs/branding/source。本层只管大小、颜色与动作。
+   它是一个人形，不是圆框里的头像：没有环、没有底、没有边。
+   颜色只用主题 token：身体 --brand-qh；金色 --brand-au 只有一个意思 —— 它在等你；出错 --danger；休息 --muted。
+   动作少而短：每次不超过 600ms，隔 5 秒左右一次；减少动态效果时一个都不播。
+   （注意：注释里绝不能出现星号紧跟斜杠 —— 117 走查时正是这样一段把注释提前关掉，吞掉了下面的基础尺寸规则。） */
 
 .steward-avatar {
   flex: 0 0 auto;
-  /* 117l-B2 ①：nudge 的扩散光环是本元素的 ::after，要有个定位上下文才贴得住头像。
-     relative 不改变头像在头部 flex 行／在 36px 槽里的任何布局。 */
   position: relative;
   width: 56px;
   height: 56px;
   padding: 0;
   border: 0;
   background: transparent;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-md);
   cursor: default;
-  transition: opacity var(--dur-fast) var(--ease-out);
 }
 .steward-avatar:focus-visible { outline: none; box-shadow: var(--ring); }
-.steward-avatar svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.steward-avatar .sa-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+/* 同一个人画了两份：话旁边（36px）用 M 那份，别处用 L 那份。小尺寸各有各的图，不把大图缩小。 */
+.steward-avatar .sa-svg + .sa-svg { display: none; }
+.steward-avslot .steward-avatar .sa-svg { display: none; }
+.steward-avslot .steward-avatar .sa-svg + .sa-svg { display: block; }
 
-.sa-ring, .sa-body, .sa-eye, .sa-eyes {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-.sa-ring {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 3;
-  opacity: .85;
-  transition: stroke var(--dur-fast) var(--ease-out), opacity var(--dur-base) var(--ease-out),
-    transform var(--dur-base) var(--ease-out);
-}
-.sa-stop-a { stop-color: var(--accent); }
-.sa-stop-b { stop-color: var(--accent-2); }
-.sa-body {
-  fill: url("#stewardAvatarGrad") var(--accent);
-  transition: fill var(--dur-base) var(--ease-out);
-}
-/* 117i：原型里眼睛恒为白（不随主题走），--accent-ink 两主题都是纯白，且不是硬编码色值。 */
-.sa-eye { fill: var(--accent-ink); }
+.sa-figure, .sa-look, .sa-eye, .sa-sign { transform-box: fill-box; transform-origin: center; }
+.sa-hair, .sa-eye { fill: var(--brand-qh); fill-rule: evenodd; }
+.sa-blue { fill: var(--brand-qh); }
+.sa-gold { fill: var(--brand-au); }
+.sa-red { fill: var(--danger); }
+/* 小图里同样一步要大一点才看得见。 */
+.sa-svg { --sa-step: 1px; }
+.sa-svg[data-size="M"], .sa-svg[data-size="S"] { --sa-step: 1.7px; }
 
-/* idle（§8.3）：常态色，环静止；呼吸 4s 循环，幅度极小。 */
-.steward-avatar[data-state="idle"] .sa-body { animation: sa-breathe 4s ease-in-out infinite; }
+/* 换到新状态时，旁边的记号落下来（.is-arriving、.pulse、.shake、.is-nudged 播完由 steward-avatar.js 摘掉）。 */
+.steward-avatar.is-arriving .sa-sign { animation: sa-arrive .32s var(--ease-out) 1; }
 
-/* listening：环随输入轻微扩张，200ms 缓入。 */
-.steward-avatar[data-state="listening"] .sa-ring {
-  transform: scale(1.08);
-  opacity: 1;
-  transition-duration: var(--dur-base);
-}
+/* 就绪、在听：只是偶尔眨一下眼。 */
+.steward-avatar[data-state="idle"] .sa-eye { animation: sa-blink 9.6s ease-in-out infinite; }
+.steward-avatar[data-state="listening"] .sa-eye { animation: sa-blink 7.2s ease-in-out infinite; }
 
-/* thinking：环点状流动，1.2s 循环。 */
-.steward-avatar[data-state="thinking"] .sa-ring {
-  stroke-dasharray: 4 7;
-  animation: sa-flow 1.2s linear infinite;
-}
+/* 在想：身旁的小卷轻轻抬一下。 */
+.steward-avatar[data-state="thinking"] .sa-sign { animation: sa-lift 4.8s ease-in-out .32s infinite; }
+.steward-avatar[data-state="thinking"].is-arriving .sa-sign { animation: sa-arrive .32s var(--ease-out) 1, sa-lift 4.8s ease-in-out .32s infinite; }
+.steward-avatar[data-state="thinking"] .sa-eye { animation: sa-blink 9.6s ease-in-out 2.4s infinite; }
 
-/* working：环转动 900ms + 主体轻微起伏。 */
-.steward-avatar[data-state="working"] .sa-ring {
-  stroke-dasharray: 70 206;
-  animation: sa-spin .9s linear infinite;
-}
-.steward-avatar[data-state="working"] .sa-body { animation: sa-bob .9s ease-in-out infinite; }
+/* 在做：眼睛沿着手里那一行看过去。 */
+.steward-avatar[data-state="working"] .sa-look { animation: sa-read 4.8s ease-in-out infinite; }
 
-/* waiting_you：主体偏暖色，环停在缺口位，停止循环；一次性 300ms 提示脉冲（进入态才播一次，见 .pulse）。 */
-.steward-avatar[data-state="waiting_you"] .sa-ring {
-  stroke: var(--gold);
-  stroke-dasharray: 232 44;
-  stroke-dashoffset: -22;
-  transform: rotate(-90deg);
-  opacity: 1;
-}
-.steward-avatar[data-state="waiting_you"] .sa-body { fill: var(--gold); }
-.steward-avatar[data-state="waiting_you"].pulse .sa-ring { animation: sa-pulse .3s var(--ease-out) 1; }
+/* 等你：看一眼身旁那点金，隔一会儿再慢慢眨一下眼。进入这一态时，金点一次性跳一下（.pulse）。 */
+.steward-avatar[data-state="waiting_you"] .sa-look { animation: sa-look 9.6s ease-in-out 1.3s infinite; }
+.steward-avatar[data-state="waiting_you"] .sa-sign { animation: sa-gold 9.6s ease-in-out 1.3s infinite; }
+.steward-avatar[data-state="waiting_you"] .sa-eye { animation: sa-slow-blink 9.6s ease-in-out 1.3s infinite; }
+.steward-avatar[data-state="waiting_you"].pulse .sa-sign { animation: sa-pulse .3s var(--ease-out) 1, sa-gold 9.6s ease-in-out 1.3s infinite; }
 
-/* error：主体偏警示色；一次性摆动 400ms（进入态才播一次，见 .shake）。 */
-.steward-avatar[data-state="error"] .sa-body { fill: var(--danger); }
-.steward-avatar[data-state="error"] .sa-ring { stroke: var(--danger); }
-.steward-avatar[data-state="error"].shake .sa-body { animation: sa-shake .4s var(--ease-out) 1; }
+/* 出错：进入这一态时摇一下头（.shake），之后不动。 */
+.steward-avatar[data-state="error"].shake .sa-figure { animation: sa-shake .4s var(--ease-out) 1; }
 
-/* sleeping：去饱和，环消失，无动效。 */
-.steward-avatar[data-state="sleeping"] { filter: saturate(.2); opacity: .55; }
-.steward-avatar[data-state="sleeping"] .sa-ring { opacity: 0; }
+/* 休息：褪成灰色，不动。 */
+.steward-avatar[data-state="sleeping"] .sa-hair,
+.steward-avatar[data-state="sleeping"] .sa-eye { fill: var(--muted); opacity: .75; }
 
-/* 117l-B2 ①（用户第五轮走查 1「线程返回信息给管家时，最好给 avatar 一个小动效」）：
-   一次性的「点一下」。它【不是】第八个状态 —— 线程回报时管家多半仍是 idle，data-state 一个字不变；
-   触发点全仓只有一个：steward-shell.js 的轮询发现 lastReply 变了且 trigger==='inbox'（线程跑完／
-   等你／失败 → 收件箱 → 管家自己开口）那一处调 nudgeAvatar()。用户自己发的那句话不走这条路。
-   表现：外圈一道 600ms 的扩散光环（::after，零 DOM）＋ 本体 1 次轻微起伏（1 → 1.06 → 1）。
-   类由 animationend 自己摘（见 steward-shell.js），本层因此【必须】保证 .is-nudged 一定有动画在播 ——
-   reduced-motion 下也留着光环，就是为了那个事件一定回来（否则类会永远挂着）。
-   位置：本段排在七态规则【之后】—— `.steward-avatar.is-nudged .sa-body` 与
-   `.steward-avatar[data-state="idle"] .sa-body` 特指度相同，靠源码顺序压过 idle 的呼吸循环。 */
-.steward-avatar.is-nudged::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 2px solid var(--accent);
-  pointer-events: none;
-  animation: sa-nudge-halo .6s var(--ease-out) 1;
-}
-.steward-avatar.is-nudged .sa-body { animation: sa-nudge-bob .6s var(--ease-out) 1; }
+/* 117l-B2 ①（用户第五轮走查 1「线程返回信息给管家时，最好给 avatar 一个小动效」）：一次性的「点一下头」。
+   它不是又一个状态：线程回报时管家多半仍是 idle，data-state 一个字不变；触发点全仓只有一个（steward-shell.js 的 nudgeAvatar()）。
+   类由 animationend 自己摘，所以 .is-nudged 一定要有动画在播 —— 减少动态效果时换成一段什么都不改变的动画，只为那个事件回得来。 */
+.steward-avatar.is-nudged { animation: sa-nod .6s var(--ease-out) 1; }
 
-@keyframes sa-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.025); } }
-@keyframes sa-flow { to { stroke-dashoffset: -22; } }
-@keyframes sa-spin { to { transform: rotate(360deg); } }
-@keyframes sa-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
-@keyframes sa-pulse {
-  0%, 100% { transform: rotate(-90deg) scale(1); }
-  50% { transform: rotate(-90deg) scale(1.12); }
-}
-@keyframes sa-shake {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-3px); }
-  75% { transform: translateX(3px); }
-}
-@keyframes sa-nudge-halo {
-  0% { transform: scale(1); opacity: .55; }
-  100% { transform: scale(1.45); opacity: 0; }
-}
-@keyframes sa-nudge-bob {
-  0%, 100% { transform: scale(1); }
-  40% { transform: scale(1.06); }
-}
+@keyframes sa-arrive { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes sa-blink { 0%, 48%, 52%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.15); } }
+@keyframes sa-slow-blink { 0%, 50%, 56.25%, 100% { transform: scaleY(1); } 53.13% { transform: scaleY(.2); } }
+@keyframes sa-lift { 0%, 12.5%, 100% { transform: translateY(0); } 6.25% { transform: translateY(calc(var(--sa-step) * -2.2)); } }
+@keyframes sa-read { 0%, 12.5%, 100% { transform: translateX(0); } 6.25% { transform: translateX(calc(var(--sa-step) * 2.4)); } }
+@keyframes sa-look { 0%, 6.25%, 100% { transform: none; } 3.13% { transform: translate(calc(var(--sa-step) * 2.6), calc(var(--sa-step) * -1.7)); } }
+@keyframes sa-gold { 0%, 6.25%, 100% { transform: none; } 3.13% { transform: translateY(calc(var(--sa-step) * -2.2)) scale(1.12); } }
+@keyframes sa-pulse { from { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.15); opacity: 1; } to { transform: scale(1); opacity: 1; } }
+@keyframes sa-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-2.4px); } 75% { transform: translateX(2.4px); } }
+@keyframes sa-nod { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(2px); } }
+@keyframes sa-still { from, to { opacity: 1; } }
 
-/* 顶栏名字旁的一行状态文字（aria-live="polite" 与 avatar 的视觉状态同源，退化时唯一还在的信号，§8.1 原则 5）。
-   117i 曾在这里用 ::before 画一枚 6px 状态点、靠 `.steward-avatar[data-state] ~ .steward-header-text` 取色。
-   W4b（用户 2026-09-25 走查⑤「两颗点意义不明」）：那一族整段退役 —— 117j W2-3 之后头像跟着最新一条话走
-   （被搬进对话流），这条兄弟选择器从此永远选不中，那枚点就恒是灰的；而同一件事早有了真正的投影
-   #stewardPresenceDot（steward-shell.css，data-state 由 renderPresence 一处写）。两枚点并排就是用户看到的
-   「• • 空闲」。一处 presence、一处投影，这里只剩文字本身。 */
+/* 顶栏名字旁的一行状态文字（aria-live="polite"，与图形同源；图形看不见时唯一还在的信号）。
+   W4b（用户 2026-09-25 走查⑤「两颗点意义不明」）：这里曾用 ::before 再画一枚状态点，已整段退役；
+   点只有 #stewardPresenceDot 一颗（steward-shell.css）。 */
 .steward-presence-text {
   display: inline-flex;
   align-items: center;
@@ -146,17 +93,14 @@
   .steward-avatar { width: 44px; height: 44px; }
 }
 
-/* 全局 reduced-motion 熔断（base.css）之外，本层自己也把动效关掉：动效可以没有，信息不能少
-   （状态仍靠 data-state 的静态配色与 #stewardPresenceText 的文字表达）。 */
+/* 减少动态效果：一个动作都不播；状态仍由图形本身与 #stewardPresenceText 的文字说清楚。 */
 @media (prefers-reduced-motion: reduce) {
-  .steward-avatar,
-  .sa-ring,
-  .sa-body {
+  .steward-avatar .sa-figure,
+  .steward-avatar .sa-look,
+  .steward-avatar .sa-eye,
+  .steward-avatar .sa-sign {
     animation: none !important;
     transition: none !important;
   }
-  /* 117l-B2 ①：nudge 在这一档【只做光环、不做位移】。上面那条 !important 打的是元素与两个
-     SVG 形状，伪元素不在里面 —— 光环（.is-nudged::after）因此照播，animationend 照样回来把
-     .is-nudged 摘掉。这里再把本体那次起伏显式关掉，写清楚「关的是位移不是信号」。 */
-  .steward-avatar.is-nudged .sa-body { animation: none !important; }
+  .steward-avatar.is-nudged { animation: sa-still .01s linear 1 !important; }
 }

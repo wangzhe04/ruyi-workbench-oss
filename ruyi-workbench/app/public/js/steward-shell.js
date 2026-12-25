@@ -1,6 +1,7 @@
 'use strict';
 
 import { derivePresence, presenceLabelKey } from './steward-presence.js';
+import { greetStewardState, nodStewardFigure, showStewardFigure } from './steward-avatar.js';
 import { createStewardConversation } from './steward-conversation.js';
 import { createStewardComposer } from './steward-composer.js';
 import { createStewardDrawer, STEWARD_NEW_THREAD_EVENT } from './steward-drawer.js';
@@ -218,12 +219,8 @@ export function createStewardShellDomain({
     presenceState = next;
     const avatar = byId('stewardAvatar');
     if (avatar) {
-      avatar.dataset.state = next;
-      if (entering) {
-        avatar.classList.remove('pulse', 'shake');
-        if (next === 'waiting_you') { void avatar.offsetWidth; avatar.classList.add('pulse'); }
-        else if (next === 'error') { void avatar.offsetWidth; avatar.classList.add('shake'); }
-      }
+      showStewardFigure(avatar, next);
+      if (entering) greetStewardState(avatar, next);
     }
     // 117j W2-3：头部那枚 6px 状态点。头像跟着话走之后它是头部唯一的状态投影，读的仍是这一处
     // 算出来的 next —— 绝不另起一份判据（117b 的「三处一次写完」现在是四处，仍然只有一个真值）。
@@ -247,17 +244,10 @@ export function createStewardShellDomain({
   // 「点一下」是一次性视觉信号，不是第八个状态 —— 线程回报时管家多半仍是 idle，presenceInputs
   // 一个字都不该被它写脏（derivePresence 是纯投影，掺一个 nudge 字段进去就等于给它加了记忆）。
   // 所以另开这一个显式口子，与 renderPresence 里 .pulse/.shake 那套一次性类同一条纪律。
-  // 【零计时器】：类由 animationend 自己摘 —— steward-avatar.css 保证 .is-nudged 一定有动画在播
-  // （reduced-motion 下也留着光环，正是为了这个事件一定回来），本文件的 setInterval／setTimeout
-  // 计数因此一个没变（steward-avatar.static F1 与 steward-shell.static C2a 都盯着）。
+  // 【零计时器】：类由它自己那段动画的 animationend 摘（steward-avatar.js 的 playOnce；减少动态效果时换成一段什么都不改变的
+  // 动画，事件照样回来），本文件的 setInterval／setTimeout 计数因此一个没变。
   function nudgeAvatar() {
-    const avatar = byId('stewardAvatar');
-    if (!avatar) return false;
-    avatar.classList.remove('is-nudged');
-    void avatar.offsetWidth;   // 强制重排：同一帧内摘了又加，不重排的话动画不会重放
-    avatar.addEventListener('animationend', () => avatar.classList.remove('is-nudged'), { once: true });
-    avatar.classList.add('is-nudged');
-    return true;
+    return nodStewardFigure(byId('stewardAvatar'));
   }
 
   // GET /api/steward/state 没有独立的 pending 字段(13h-steward-runner.js stewardRunnerState 只有
