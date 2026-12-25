@@ -1,0 +1,178 @@
+'use strict';
+// Typing and going back to a thread (plan 3.5, slices 快5 and 快6). What a person would notice when it breaks:
+//   the last words are gone after closing the window; words land in the wrong thread; a thread shown again is an old copy;
+//   two quick clicks end on the first one; a click on the head of the new thread changes the old one.
+require('../lib/self-isolate-home');
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { installPage } = require('../lib/page-dom');
+
+const page = installPage();
+const tick = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
+const box = () => document.createElement('textarea');
+const type = (input, text) => { input.value = text; input.dispatchEvent(new Event('input')); };
+const memory = () => { const map = new Map(); return { map, writes: 0, getItem: key => map.get(key) ?? null, setItem(key, value) { this.writes += 1; map.set(key, value); }, removeItem(key) { this.writes += 1; map.delete(key); } }; };
+after(() => { setImmediate(() => process.exit()); });
+
+async function draftBox() {
+  const { createComposerDrafts } = await page.load('composer-drafts.js');
+  const listeners = new Map(), was = globalThis.addEventListener;
+  globalThis.addEventListener = (name, run) => { listeners.set(name, run); };
+  const doc = document.createElement('div'), input = box(), storage = memory(), now = { id: '' };
+  let drafts; try { drafts = createComposerDrafts({ input, currentId: () => now.id, storage, tabStorage: null, documentRef: doc }); } finally { globalThis.addEventListener = was; }
+  const say = (name, detail) => doc.dispatchEvent(Object.assign(new Event(name), { detail }));
+  return { drafts, input, storage, say, window: name => listeners.get(name)?.(),  elsewhere: value => listeners.get('storage')({ key: 'wcw.drafts', newValue: JSON.stringify(value) }),
+    go: id => { now.id = id; say('ruyi:thread-shown', {}); }, disk: () => JSON.parse(storage.map.get('wcw.drafts') || '{}'), boot: () => storage.map.get('wcw.draft') ?? null };
+}
+
+test('a key writes nothing to the disk; closing the window a tenth of a second later loses nothing', async () => {
+  const f = await draftBox();
+  f.go('A'); const before = f.storage.writes;
+  type(f.input, 'h'); type(f.input, 'ha'); type(f.input, 'half');
+  assert.equal(f.storage.writes, before, 'nothing written while the keys come');
+  assert.equal(f.drafts.draftOf('A'), 'half', 'in memory it is there at once');
+  await tick(100); f.window('pagehide');
+  assert.deepEqual([f.disk(), f.boot()], [{ A: 'half' }, 'half']);
+  type(f.input, 'half a'); await tick(450);
+  assert.deepEqual([f.disk(), f.boot()], [{ A: 'half a' }, 'half a'], 'after a pause it is written by itself');
+  type(f.input, 'left'); f.input.dispatchEvent(new Event('blur'));
+  assert.deepEqual(f.disk(), { A: 'left' });
+  type(f.input, ''); f.window('beforeunload');
+  assert.deepEqual([f.disk(), f.boot()], [{}, null], 'an emptied box does not come back');
+});
+
+test('whoever types on and on is written, too; another window does not take the words that are not on the disk yet', async () => {
+  const f = await draftBox();
+  f.go('A');
+  for (let i = 1, end = Date.now() + 1500; Date.now() < end; i += 1) { type(f.input, 'x'.repeat(i)); await tick(60); }
+  assert.ok((f.disk().A || '').length > 3, 'written within the longest wait');
+  type(f.input, 'mine'); f.elsewhere({ A: 'old', B: 'theirs' }); f.window('pagehide');
+  assert.deepEqual(f.disk(), { B: 'theirs', A: 'mine' });
+});
+
+test('changing the thread: every draft to its own, written at once', async () => {
+  const f = await draftBox();
+  f.go('A'); type(f.input, 'for A'); f.go('B');
+  assert.deepEqual([f.input.value, f.disk()], ['', { A: 'for A' }]);
+  type(f.input, 'for B'); f.go('A');
+  assert.deepEqual([f.input.value, f.disk()], ['for A', { A: 'for A', B: 'for B' }]);
+  f.drafts.write('C', 'typed in the column', true); assert.equal(f.disk().C, undefined); f.drafts.save(); assert.equal(f.disk().C, 'typed in the column');
+});
+
+test('words typed after the click belong to the thread that was clicked', async () => {
+  const f = await draftBox();
+  f.go('A'); type(f.input, 'for A'); f.go('B'); type(f.input, 'old words of B'); f.go('A');
+  f.say('ruyi:thread-opening', { id: 'B' }); type(f.input, 'for A and more'); f.go('B');
+  assert.deepEqual([f.input.value, f.disk()], ['old words of B\nand more', { A: 'for A', B: 'old words of B\nand more' }]);
+  // Clicked on C, typed, then on D: the words stay with C. D could not be opened: what was typed since goes back to where the page is.
+  f.say('ruyi:thread-opening', { id: 'C' }); type(f.input, f.input.value + ' to C'); f.say('ruyi:thread-opening', { id: 'D' });
+  assert.deepEqual([f.input.value, f.drafts.draftOf('C')], ['old words of B\nand more', 'to C']);
+  type(f.input, 'old words of B\nand more!'); f.say('ruyi:thread-not-created');
+  assert.deepEqual([f.input.value, f.drafts.draftOf('B'), f.drafts.draftOf('D')], ['old words of B\nand more!', 'old words of B\nand more!', '']);
+  // Nobody typed: only the draft of the other thread is shown.
+  f.say('ruyi:thread-opening', { id: 'A' }); f.go('A'); assert.equal(f.input.value, 'for A');
+});
+
+test('the height is measured when a line came or went, not at every key; one function for the three boxes', async () => {
+  const { growTyped } = await page.load('util.js');
+  let measured = 0, height = '';
+  const lines = text => text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 10)), 0);
+  const ta = { value: '', clientWidth: 100, style: { get height() { return height; }, set height(value) { if (value === 'auto') measured += 1; height = value; } },
+    get scrollHeight() { return Math.max(lines(this.value) * 20, parseInt(height, 10) || 0); } };
+  const key = text => { const was = measured; ta.value = text; growTyped(ta); return measured - was; };
+  key('a');
+  assert.deepEqual(['ab', 'abc', 'abXc', 'abXcdefghi'].map(key), [0, 0, 0, 0], 'a key within the line');
+  assert.deepEqual([key('abXcdefghij'), height], [1, '40px'], 'a new line');
+  assert.deepEqual([key('abXcdefghi'), height], [0, '40px'], 'one letter less: only after a pause');
+  await tick(200); assert.deepEqual([measured > 0, height], [true, '20px']);
+  key('1\n2\n3'); assert.equal(height, '60px'); key('1'); assert.equal(height, '20px', 'cut away: at once'); key('1\n2\n3'); key(''); assert.equal(height, '20px');
+  key('x\n'.repeat(30)); assert.equal(height, '260px'); assert.equal(key('x\n'.repeat(30) + 'more\nand more'), 0, 'at the top there is nothing to measure');
+  key('1\n2\n3\n4\n5'); assert.equal(height, '100px'); ta.value = ''; height = ''; key('1\n2\n3\n4\n5'); assert.equal(height, '100px', 'sent, the box emptied by the page, the same words pasted again');
+  height = '180px'; key('short'); assert.equal(height, '180px', 'pulled by hand: left alone');
+  const fs = require('node:fs'), path = require('node:path'), js = path.join(__dirname, '../../ruyi-workbench/app/public');
+  for (const file of ['app.js', 'js/steward-composer.js', 'js/steward-thread-composer.js']) assert.match(fs.readFileSync(path.join(js, file), 'utf8'), /growTyped\((ta|input)\)/, file);
+});
+
+test('changed one\'s mind while a thread opens: words and files stay with the thread they were meant for', async () => {
+  const { createThreadOpening } = await page.load('thread-opening.js'), { createAttachmentTray } = await page.load('attachment-tray.js'), { state } = await page.load('state.js');
+  const wasApi = page.api, wasReader = globalThis.FileReader;
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:'; setTimeout(() => this.onload(), 0); } };
+  page.api = async (url, options) => ({ ok: true, file: { id: JSON.parse(options.body).name, name: JSON.parse(options.body).name, size: 3 } });
+  try {
+    page.fromIndex(); const f = await draftBox(), tray = createAttachmentTray();
+    // The page has one document; the drafts of this file listen on their own.
+    const say = (name, detail) => { document.dispatchEvent(Object.assign(new Event(name), { detail })); f.say(name, detail); };
+    const events = { dispatchEvent: event => say(event.type, event.detail), querySelector: which => document.querySelector(which) };
+    Object.assign(state, { config: {}, sessions: [], attachments: [], uploading: 0, openingThread: null, currentSession: null });
+    const opener = patience => createThreadOpening({ state, repaint: () => {}, documentRef: events, patience });
+    let opening = opener(60000);
+    const show = id => { state.currentSession = { id }; document.dispatchEvent(Object.assign(new Event('ruyi:thread-shown'), { detail: {} })); f.go(id); };
+    const land = (id, seq) => { show(id); opening.end(seq); };
+    const add = (name, id) => tray.uploadFiles([{ name, size: 3 }], id), files = () => state.attachments.map(file => file.name);
+    show('A'); type(f.input, 'draft A'); await add('a.pdf');
+    // To B, typed and pasted, then back to A: they are with B.
+    opening.begin('B', 1); type(f.input, 'draft A for B'); await add('b.pdf'); await add('a2.pdf', 'A'); assert.deepEqual(files(), ['a.pdf', 'b.pdf', 'a2.pdf'], 'seen at once');
+    opening.begin('A', 2); assert.deepEqual([f.input.value, f.drafts.draftOf('A'), f.drafts.draftOf('B'), files()], ['draft A', 'draft A', 'for B', ['a.pdf', 'a2.pdf']]);
+    // B opens: both are there. One still on its way comes along, too.
+    opening.begin('B', 3); const late = add('late.pdf'); land('B', 3); assert.equal(state.uploading, 1); await late; assert.deepEqual([f.input.value, files()], ['for B', ['b.pdf', 'late.pdf']]);
+    // To C, pasted, then to D; D cannot be opened: what was pasted for it stays on the screen like the words.
+    opening.begin('C', 4); await add('c.pdf'); opening.begin('D', 5); await add('d.pdf'); assert.deepEqual(files(), ['b.pdf', 'late.pdf', 'd.pdf']); opening.end(5);
+    assert.deepEqual(files(), ['b.pdf', 'late.pdf', 'd.pdf']); land('C', 6); assert.deepEqual(files(), ['c.pdf']);
+    // The server is silent: after a while the page is that of the old thread again, and the other one still comes when it comes.
+    opening = opener(60); opening.begin('A', 7); type(f.input, 'later'); const waited = opening.waiting(), stop = document.querySelector('.composer-actions'); assert.equal(stop ? stop.inert : true, true);
+    assert.equal(await waited, false); assert.deepEqual([state.openingThread, stop ? stop.inert : false, f.input.value, f.drafts.draftOf('A')], [null, false, '', 'draft A\nlater']);
+    land('A', 7); assert.deepEqual([f.input.value, files()], ['draft A\nlater', ['a.pdf', 'a2.pdf']]);
+  } finally { page.api = wasApi; globalThis.FileReader = wasReader; Object.assign(state, { currentSession: null, attachments: [], uploading: 0, openingThread: null }); }
+});
+
+// A server with threads: it answers the mark as 02 sessionMessagesDelta does, with a stand-in for the hash.
+function server() {
+  const threads = new Map(), asked = [], stamp = (list, n = list.length) => `m1.${n}.${list.slice(0, n).map(m => m.content).join('/')}`;
+  const api = async path => {
+    asked.push(path);
+    const url = new URL(path, 'http://x'), id = decodeURIComponent(url.pathname.split('/').pop()), one = threads.get(id), from = url.searchParams.get('fromIndex');
+    if (!one) throw new Error('gone');
+    const head = { id, title: one.title, turnSeq: one.messages.length }, messages = structuredClone(one.messages);
+    if (from !== null && url.searchParams.get('prefixStamp') === stamp(one.messages, Number(from))) return { ok: true, session: { ...head, messages: messages.slice(Number(from)) }, messagesFrom: Number(from), messageCount: messages.length, messagesStamp: stamp(one.messages) };
+    return { ok: true, session: { ...head, messages }, messagesStamp: stamp(one.messages) };
+  };
+  const put = (id, ...texts) => threads.set(id, { title: 'thread ' + id, messages: texts.map(content => ({ role: 'user', content })) });
+  return { api, asked, threads, put };
+}
+
+test('going back asks with the mark: unchanged brings no messages, changed elsewhere brings the new ones, rewritten the whole', async () => {
+  const { createThreadCopies } = await page.load('thread-copies.js'), { rememberMessagesStamp } = await page.load('chat-stream-runtime.js');
+  const f = server(), copies = createThreadCopies({ api: f.api, documentRef: null, later: run => run(), most: 2, chars: 60 });
+  const open = async id => { const res = await copies.read(id); rememberMessagesStamp(res.session.messages, res.messagesStamp); return res.session; };
+  const said = session => session.messages.map(m => m.content);
+  f.put('A', 'one', 'two'); const first = await open('A'); assert.equal(f.asked[0], '/api/sessions/A?view=transcript');
+  copies.keep(first); const again = await open('A');
+  assert.match(f.asked.at(-1), /fromIndex=2&prefixStamp=/); assert.deepEqual(said(again), ['one', 'two']); assert.equal(again.messages[0], first.messages[0], 'the same rows');
+  f.put('A', 'one', 'two', 'said elsewhere'); f.threads.get('A').title = 'renamed'; const fresh = await open('A');
+  assert.deepEqual([said(fresh), fresh.title], [['one', 'two', 'said elsewhere'], 'renamed']);
+  f.put('A', 'one', 'changed'); assert.deepEqual(said(await open('A')), ['one', 'changed']);
+  first.messages.push({ role: 'system', content: 'put in by the page' }); await open('A'); assert.doesNotMatch(f.asked.at(-1), /fromIndex/, 'a copy the page added to is not asked with');
+  // Two are kept, the oldest goes first; one over the size alone stays, with it nothing else.
+  for (const id of ['B', 'C', 'D']) { f.put(id, 'x'); copies.keep(await open(id)); } assert.deepEqual(copies.held(), ['C', 'D']);
+  f.put('L', 'l'.repeat(200)); copies.keep(await open('L')); assert.deepEqual(copies.held(), ['L']);
+});
+
+test('a click shows the name and the selection at once; the last of two clicks wins; nothing of the old thread takes a click meanwhile', async () => {
+  const { createSessionExperienceDomain } = await page.load('session-experience.js'), { state } = await page.load('state.js');
+  const f = server(), waiting = new Map();
+  for (const id of ['A', 'B', 'C']) f.put(id, 'words of ' + id);
+  page.api = async path => { if (/^\/api\/sessions\/[ABC]\?view=transcript/.test(path)) { const id = path[14]; if (waiting.has(id)) await waiting.get(id).promise; return f.api(path); } return { ok: true, sessions: [], grants: [] }; };
+  const hold = id => { let release; const promise = new Promise((yes, no) => { release = bad => (bad ? no(new Error('down')) : yes()); }); waiting.set(id, { promise, release }); };
+  page.fromIndex();
+  const domain = createSessionExperienceDomain({ renderStaticMessage: (message, key, signature) => { const row = document.createElement('div'); Object.assign(row.dataset, { messageKey: key, renderSignature: signature }); row.textContent = message.content; return row; } }), $ = id => document.getElementById(id), title = () => $('sessionTitle').textContent, held = () => [$('threadHead').inert === true, $('messages').inert === true];
+  state.sessions = ['A', 'B', 'C'].map(id => ({ id, title: 'thread ' + id })); const events = []; for (const name of ['ruyi:thread-opening', 'ruyi:thread-shown', 'ruyi:thread-not-created']) document.addEventListener(name, event => events.push(name.slice(12) + (event.detail?.id || '')));
+  const a = domain.openSession('A'); assert.deepEqual([title(), held()], ['thread A', [false, false]], 'the first one, too'); await a; await tick(); assert.deepEqual([title(), held(), $('sessionTitle').dataset.threadId], ['thread A', [false, false], 'A']);
+  hold('B'); hold('C');
+  const b = domain.openSession('B'); assert.deepEqual([title(), state.currentSession.id, state.openingThread.id, held(), $('sessionTitle').dataset.threadId], ['thread B', 'A', 'B', [true, true], 'A']);
+  const c = domain.openSession('C'), waited = domain.threadBeingOpened(); assert.equal(title(), 'thread C');
+  waiting.get('C').release(); await c; waiting.get('B').release(); await b; assert.equal(await waited, true);
+  assert.deepEqual([title(), state.currentSession.id, state.openingThread, held(), $('sessionTitle').dataset.threadId], ['thread C', 'C', null, [false, false], 'C']);
+  hold('B'); const broken = domain.openSession('B'), lost = domain.threadBeingOpened(); waiting.get('B').release(true); await assert.rejects(broken); assert.equal(await lost, false);
+  assert.deepEqual([title(), state.currentSession.id, held()], ['thread C', 'C', [false, false]], 'not opened: everything is as it was');
+  assert.deepEqual(events, ['openingA', 'shown', 'openingB', 'openingC', 'shown', 'openingB', 'not-created']);
+});

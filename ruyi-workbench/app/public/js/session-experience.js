@@ -38,6 +38,8 @@ import { unnamedPrivacyFailure } from './privacy-failure.js';
 import { decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
+import { createThreadCopies } from './thread-copies.js';
+import { createThreadOpening } from './thread-opening.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
@@ -138,6 +140,12 @@ function restoreOpenDetails(host, open) {
   for (const node of host.querySelectorAll('details')) {
     if (open.has(openDetailsKey(node, seen))) node.open = true;
   }
+}
+
+function grantTierOf(tool) {
+  if (tool === 'powershell_run' || tool === 'script_run' || tool === 'Bash') return 'exec';
+  if (tool === 'file_read' || tool === 'file_list') return 'read';
+  return 'edit';
 }
 
 export function createSessionExperienceDomain({
@@ -363,6 +371,7 @@ let sessionOpenSeq = 0;
 let sessionChoices = 0;
 let sessionOpenPending = null;
 let sessionOpenRefreshPending = false;
+const threadCopies = createThreadCopies({ api }), threadOpening = createThreadOpening({ state, repaint: () => { paintSessionTitle(); renderSessions({ refresh: false }); } });
 // 右栏那几页（文件／产物／改动）讲的是当前线程：换线程时说一声，由右栏自己重读正开着的那一页（navigation-controls.js）。
 function announceThreadShown(created = false) { setTimeout(() => document.dispatchEvent(new CustomEvent('ruyi:thread-shown', { detail: { created } })), 0); }
 async function openSession(id, opts = {}) {
@@ -371,13 +380,13 @@ async function openSession(id, opts = {}) {
   if (!restore) sessionChoices += 1;
   const seq = ++sessionOpenSeq;
   invalidateImageOperations();
-  sessionOpenPending = seq;
+  sessionOpenPending = seq; if (!restore) threadOpening.begin(id, seq);
   try {
     const executionRead = ++sessionExecutionReadSeq;
-    const res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`);
+    const res = await threadCopies.read(id);
     if (seq !== sessionOpenSeq || executionRead !== sessionExecutionReadSeq || res?.session?.id !== id) return;   // 已经有更新的一次「换会话」了，这一发晚到的回包不许再写回去
     const prevId = state.currentSession?.id;
-    const switchedSession = prevId !== id;
+    const switchedSession = prevId !== id; if (switchedSession) threadCopies.keep(state.currentSession);
     state.currentSession = res.session;
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     rememberMessagesStamp(res.session.messages, res.messagesStamp);
@@ -427,6 +436,7 @@ async function openSession(id, opts = {}) {
       renderContextMeter(latestUsage(state.currentSession));
     }).catch(() => {});
   } finally {
+    threadOpening.end(seq);
     if (sessionOpenPending === seq) {
       sessionOpenPending = null;
       if (sessionOpenRefreshPending) { sessionOpenRefreshPending = false; void refreshLiveTurn(); }
@@ -524,11 +534,6 @@ async function stopMission() {
 // 档位色(复用权限徽章语义):read=安全 / edit=可撤 / exec=高危。exec 视觉上必须更重。
 function grantTierLabel(tier) {
   return { read: t('permission.read'), edit: t('permission.edit'), exec: t('permission.execute') }[tier] || tier;
-}
-function grantTierOf(tool) {
-  if (tool === 'powershell_run' || tool === 'script_run' || tool === 'Bash') return 'exec';
-  if (tool === 'file_read' || tool === 'file_list') return 'read';
-  return 'edit';
 }
 function fmtRemain(ms) {
   const m = Math.max(0, Math.round(ms / 60000));
@@ -1104,13 +1109,13 @@ function newSession(options = {}) {
 async function createThread(options, making) {
   const cwd = options.cwd != null ? String(options.cwd) : (state.config.defaultWorkspace || '');
   const seq = making.seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
-  document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
+  threadOpening.drop(); document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
   // 50-fix(标题不生成):不再把本地化占位名(新会话/New chat)当标题传给后端 —— 后端回合结束的
   // 自动命名以 'New session' 占位判定,中文占位名永不匹配导致所有会话标题卡死。传空串,
   // 后端默认 'New session' → 首轮结束自动命名生效;展示侧经 isUntitledTitle 本地化占位。
   const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });
   if (seq !== sessionOpenSeq) return null;
-  invalidateImageOperations(); cutTurns.forget();
+  invalidateImageOperations(); cutTurns.forget(); threadCopies.keep(state.currentSession);
   state.currentSession = res.session;
   options.onSelected?.();
   state.resumable = null; // fresh session never dangles
@@ -1665,9 +1670,10 @@ function reconcileMessageChildren(box, wanted) {
 function paintSessionTitle(session = state.currentSession) {
   const node = $('sessionTitle');
   if (!node) return;
+  const opening = state.openingThread; if (opening && opening.id !== state.currentSession?.id) session = opening.row;
   const shown = sessionHeadTitle(state.displayTitles, session, t('session.untitled'));   // 没有线程（刚删掉）时也回到「未命名线程」，不留着上一条的名字
   if (node.textContent !== shown) node.textContent = shown;
-  node.title = session ? shown : '';
+  node.title = session ? shown : ''; const id = String(state.currentSession?.id || ''); if (node.dataset && node.dataset.threadId !== id) node.dataset.threadId = id;
 }
 function renderCurrentSession() {
   const session = state.currentSession;
@@ -2197,7 +2203,7 @@ function buildEmptyCTA() {
     paintSessionTitle,
     loadAutonomyGrants,
     newSession,
-    threadBeingCreated,
+    threadBeingCreated, threadBeingOpened: threadOpening.waiting,
     sessionSelectionSeq: () => sessionOpenSeq, threadOnItsWay: () => sessionOpenPending === sessionOpenSeq,   // chosen, not here yet
     onboardingStepsFor: onboardingWizard.onboardingStepsFor,
     openBulkCleanupModal,

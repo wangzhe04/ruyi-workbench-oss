@@ -10,7 +10,7 @@
 //
 // The workbench hands in its own drafts and its own attachment tray (app.js, `connect`). Until then the words are kept here.
 import { t } from './i18n.js';
-import { el, toast } from './util.js';
+import { autoGrow, el, growTyped, toast } from './util.js';
 import { icon } from './icons.js';
 import { apiErrText } from './net.js';
 import { sayToThread } from './thread-say.js';
@@ -30,8 +30,8 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
   const box = () => byId('stewardDrawerInput');
   // What this box itself writes is not read back into it: that would move the caret and eat a space at the start.
   let writing = false;
-  function keep(sid, text) { writing = true; try { drafts.write(sid, text); } finally { writing = false; } }
-  function fill(text) { const input = box(); if (input && input.value !== text) input.value = text; shown = input ? input.value : ''; }
+  function keep(sid, text, typing) { writing = true; try { drafts.write(sid, text, typing); } finally { writing = false; } }
+  function fill(text) { const input = box(); if (input && input.value !== text) { input.value = text; autoGrow(input); } shown = input ? input.value : ''; }
 
   // The box shows the draft of the thread the column shows, none without one.
   function show(sid) {
@@ -92,7 +92,8 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     for (const field of [input, byId('stewardDrawerAskInput')]) for (const name of ['focus', 'input']) field?.addEventListener(name, () => { lastKey = Date.now(); });
     for (const name of ['input', 'keydown', 'pointerdown', 'blur']) input.addEventListener(name, () => { rested = false; });
     byId('stewardDrawerAskInput')?.addEventListener('input', event => { askBegun = event.target.value.trim() ? askBegun || Date.now() : 0; });
-    input.addEventListener('input', () => { touched = true; shown = input.value; keep(id(), input.value); });
+    input.addEventListener('input', () => { growTyped(input); touched = true; shown = input.value; keep(id(), input.value, true); });
+    input.addEventListener('blur', () => { drafts.save?.(); });
     const pick = el('input'), button = el('button', 'steward-drawer-btn'), files = el('div', 'attachment-tray steward-attach-tray');
     pick.type = 'file'; pick.multiple = true; pick.hidden = true; pick.id = 'stewardDrawerFile';
     pick.onchange = () => { const chosen = [...(pick.files || [])], sid = picking || id(); pick.value = ''; picking = ''; void addFiles(chosen, sid); };

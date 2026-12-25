@@ -8,7 +8,7 @@ import { downloadPrivacyExport, copyDisclosureSource } from './js/privacy-export
 // util.js = 无状态 DOM/格式化小工具;net.js = token 读取 + 带鉴权头的 api() 封装。
 // index.html 的 <script src="/app.js"> 已加 type="module" 以启用 import(head 内预绘脚本不受影响)。
 import { state, MSG_WINDOW_THRESHOLD } from './js/state.js';
-import { $, el, keepEndInView, escapeHtml, fmtTime, fmtTokens, toast, toastKeptCopies, autoGrow, paintSessionMeta, bindKeyboardClick } from './js/util.js';
+import { $, el, keepEndInView, escapeHtml, fmtTime, fmtTokens, toast, toastKeptCopies, autoGrow, growTyped, paintSessionMeta, bindKeyboardClick } from './js/util.js';
 import { sayToThread } from './js/thread-say.js'; import { authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, readNdjsonStream, initToken, setNetworkErrorMessage } from './js/net.js';
 import { icon, hydrateIcons } from './js/icons.js';
 import { initI18n, setLocale, t, tCount } from './js/i18n.js';
@@ -337,7 +337,7 @@ const {
   agentCliMeta,
   activeTurnUserIsPersisted, turnTouched,
   appendToolOutput: (...args) => appendToolOutput(...args),
-  sayToThread, readNdjsonStream, holdLine: lines.hold, words: { begun: drafts.begun, sending: drafts.sending, fly: drafts.fly, landed: drafts.landed, loose: drafts.loose, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
+  sayToThread, readNdjsonStream, holdLine: lines.hold, words: { begun: drafts.begun, wordsAhead: drafts.wordsAhead, sending: drafts.sending, fly: drafts.fly, landed: drafts.landed, loose: drafts.loose, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
   autoGrow,
   cliMissingCard: (...args) => cliMissingCard(...args),
   compactNarrativeProcessRuns: (...args) => compactNarrativeProcessRuns(...args),
@@ -372,7 +372,7 @@ const {
   narrativeSemanticCard: (...args) => narrativeSemanticCard(...args),
   narrativeToolAnchor: (...args) => narrativeToolAnchor(...args),
   newSession: (...args) => newSession(...args),
-  sessionSelectionSeq: () => sessionSelectionSeq(), threadBeingCreated: () => threadBeingCreated(),
+  sessionSelectionSeq: () => sessionSelectionSeq(), threadBeingCreated: () => threadBeingCreated(), threadBeingOpened: () => threadBeingOpened(),
   openModal: (...args) => openModal(...args),
   pushRawEvent: (...args) => pushRawEvent(...args),
   refreshSessions: (...args) => refreshSessions(...args),
@@ -836,7 +836,7 @@ const {
   paintSessionTitle,
   loadAutonomyGrants,
   newSession,
-  sessionSelectionSeq, threadOnItsWay, threadBeingCreated,
+  sessionSelectionSeq, threadOnItsWay, threadBeingCreated, threadBeingOpened,
   openBulkCleanupModal,
   openThreadBatchModal,
   openOnboardingWizard,
@@ -1084,7 +1084,7 @@ function bindEvents() {
 
   // composer
   const ta = $('promptInput');
-  ta.addEventListener('input', () => { composerEditSequence++; autoGrow(ta); try { localStorage.setItem('wcw.draft', ta.value); } catch { /* ignore */ } updateSendBtn(); }); stewardShellDomain.drawer.connectThread({ drawMemory: renderMemoryProposalResult, drafts, trayAt, filesGone, errText: apiErrText, prepareImages: prepareProtectedImages }); // 50-fix:输入变化即时切「插话/停止」；草稿跟着线程走
+  ta.addEventListener('input', () => { composerEditSequence++; growTyped(ta); updateSendBtn(true); }); stewardShellDomain.drawer.connectThread({ drawMemory: renderMemoryProposalResult, drafts, trayAt, filesGone, errText: apiErrText, prepareImages: prepareProtectedImages }); // 50-fix:输入变化即时切「插话/停止」；草稿跟着线程走
   ta.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); pageStart.sendTyped(); }
   });
