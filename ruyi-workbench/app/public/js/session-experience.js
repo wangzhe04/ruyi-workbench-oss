@@ -32,7 +32,7 @@ import {
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
 import { closePopover } from './popover.js';
-import { turnErrorView } from './turn-error.js';
+import { namedProviderId, turnErrorView } from './turn-error.js';
 import { decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
@@ -73,6 +73,8 @@ export function createSessionExperienceDomain({
   highlightIn = () => {},
   openModal = () => {},
   switchSettingsTab = () => {},
+  // 「改密钥」：设置开在哪一家上（组合根注入；缺席时只打开服务商那一页）。
+  openProviderKey = () => { openModal('settingsModal'); switchSettingsTab('providers'); },
   activeTurns = new Map(),
   openCapPopover = () => {},
   openPermPopover = () => {},
@@ -807,10 +809,10 @@ function errorClassInfo(cls) {
 }
 // Map an errorClass → a concrete 「下一步」 action (button). Not every class gets a button (tool_loop is
 // text-only per spec — there's nothing single-click actionable). Returns {label, run} or null.
-function errorClassAction(cls) {
+function errorClassAction(cls, providerId = '') {
   switch (cls) {
     case 'provider_misconfigured':
-      return { label: t('provider.configureApiKey'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } };
+      return { label: t('provider.configureApiKey'), run: () => openProviderKey(providerId) };
     case 'network_down':
       return { label: t('capability.view'), run: () => { if (typeof openCapPopover === 'function') openCapPopover(); } };
     case 'permission_denied':
@@ -825,9 +827,9 @@ function retryLastTurn() {
   const last = [...document.querySelectorAll('#messages .message.user [data-act="retry"]')].at(-1);
   if (last) last.click();
 }
-function turnErrorButtons(view, progressed, offer) {
+function turnErrorButtons(view, progressed, offer, providerId = '') {
   const buttons = {
-    fixKey: { label: t('error.turn.fixKey'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
+    fixKey: { label: t('error.turn.fixKey'), run: () => openProviderKey(providerId) },
     providers: { label: t('error.turn.openProviders'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
     // 这一轮已经做过事（跑过工具）就接着做，别把同一句话从头再发一遍。
     retry: progressed
@@ -853,7 +855,8 @@ function errorDetail(text) {
 // this turn's turn_summary was empty (a failed turn that touched nothing shouldn't leave the user unsure).
 function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false, offer = null } = {}) {   // offer：别处借这张卡时只摆这几枚钮（管家的右栏：不摆「重试」，那按的是工作台中间那条对话）
   const privacy = privacyFailure(rawError);
-  const provider = (state.config?.providers || []).find(p => p && p.id === (providerId || currentEngineMeta().providerId));
+  const providers = state.config?.providers || [], failed = providerId || (privacy ? '' : namedProviderId(rawError, providers)) || currentEngineMeta().providerId || '';
+  const provider = providers.find(p => p && p.id === failed);
   const view = privacy ? null : turnErrorView({ errorClass: cls, raw: rawError, local: isLocalEndpointUrl(provider?.baseUrl) });
   if (view) {
     const card = el('div', 'error-card turn-error-card');
@@ -862,7 +865,7 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
     const head = el('div', 'error-card-head');
     head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', t(view.titleKey, params)));
     const body = el('div', 'error-card-body');
-    body.append(el('div', 'error-card-next', t(view.nextKey, params)), turnErrorButtons(view, progressed, offer));
+    body.append(el('div', 'error-card-next', t(view.nextKey, params)), turnErrorButtons(view, progressed, offer, failed));
     if (view.detail) body.append(errorDetail(view.detail));
     card.append(head, body);
     return card;
@@ -876,7 +879,7 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
   if (info && info.next) body.append(el('div', 'error-card-next', info.next), ...(rawError && !privacy ? [errorDetail(String(rawError))] : []));
   else body.append(el('div', 'error-card-next', rawError ? String(rawError) : t('error.generic.description')));
   if (privacy?.mayHaveExecuted && privacy.code !== 'privacy.tool_result_withheld') body.append(el('div', 'error-card-next', t('privacy.failure.withheld')));
-  const act = privacy ? (privacy.action === 'privacy' ? { label: t('privacy.failure.openSettings'), run: openPrivacySettings } : privacy.action === 'engine' && !offer ? { label: t('privacy.failure.chooseEngine'), run: openSessionEngine } : null) : errorClassAction(cls);
+  const act = privacy ? (privacy.action === 'privacy' ? { label: t('privacy.failure.openSettings'), run: openPrivacySettings } : privacy.action === 'engine' && !offer ? { label: t('privacy.failure.chooseEngine'), run: openSessionEngine } : null) : errorClassAction(cls, failed);
   if (act) {
     const btn = el('button', 'error-card-btn', act.label);
     btn.type = 'button';

@@ -1641,8 +1641,8 @@ export function createStewardSettingsDomain({
     onlyBarRef = { tab, target, bar };
     paintOnlyBar(tab, target, bar);
   }
-  function openPanel(section) {
-    if (section === 'providers') { openSettingsTab('providers'); return ''; }   // 管家对话里的「改密钥」：直接去服务商那一页
+  function openPanel(section, providerId = '') {
+    if (section === 'providers') { openSettingsTab('providers', providerId); return ''; }   // 管家对话里的「改密钥」：直接到不认密钥的那一家
     openSettingsTab(STEWARD_SETTINGS_TAB);
     fillStewardSettings();
     const loads = [refreshRunState()];

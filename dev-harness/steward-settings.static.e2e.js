@@ -337,7 +337,7 @@ ok(pocketItems.every(item => typeof pocketMod.RAIL_POCKET_ITEMS === 'object' && 
   'E5c 口袋四项的短词四份 locale 齐');
 ok(/openStewardPanel\(section\)/.test(conversation) && /openStewardPanel = null,/.test(conversation),
   'E6 对话模块只负责调用注入的 openStewardPanel（不认识设置页的任何 id）');
-ok(/openStewardPanel: section => settings\.openPanel\(section\),/.test(stewardShell),
+ok(/openStewardPanel: \(section, providerId\) => settings\.openPanel\(section, providerId\),/.test(stewardShell),
   'E7 注入在 steward-shell.js 内完成（组合根不参与）');
 
 // ─── F 组合根口径 ───────────────────────────────────────────────────────────────

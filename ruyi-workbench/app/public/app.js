@@ -199,6 +199,7 @@ const {
   refreshModels,
   refreshStatus,
   renderProviders,
+  focusProviderKey,
   renderStatusLine, renderStartNotice,
   saveConfigPartial,
   saveSettings, saveTemplates,
@@ -864,6 +865,7 @@ const {
   resetThreadChanges: () => renderChanges([]),
   privacyFailure,
   openPrivacySettings: () => { openModal('settingsModal'); switchSettingsTab('security', true); window.dispatchEvent(new Event('privacy:open')); },
+  openProviderKey: id => openProviderKey(id),
   openSessionEngine: () => { const chip = document.querySelector('#threadChips [data-chip="engine"]'); if (chip && !chip.disabled) { chip.focus(); chip.click(); } else { openModal('settingsModal'); switchSettingsTab('providers'); } },
   applyShellMode: mode => applyShellMode(mode), // 121-K7（§8.4）：向导完成页落在管家视角（迟绑定：控制器在下面才建）
   eventStream, // 121-K2b：2.0「它正在跑」卡吃 thread.live；换会话时由 openSession 报新的在场信号
@@ -924,6 +926,8 @@ const shellModeController = createShellModeController({
 const { applyShellMode, openInWorkbench, bindShellModeControl } = shellModeController;
 
 // 117a：管家壳（第三种壳模式，默认关）。只组合模式与容器骨架；avatar/对话/递话/抽屉/看板归 117b–h。
+// 失败卡上的「改密钥」（工作台、管家的右栏与对话同一条）：设置开在不认密钥的那一家，光标在它的密钥框里。
+function openProviderKey(id) { openModal('settingsModal'); switchSettingsTab('providers', true); focusProviderKey(id); }
 const stewardShellDomain = createStewardShellDomain({
   humanizeToolName,
   isProtectedImage,
@@ -948,7 +952,7 @@ const stewardShellDomain = createStewardShellDomain({
     if (state.status) renderStatusLine();
   },
   searchState: () => sessionSearchSnapshot(), // 121-K4：左栏搜索（Ctrl+K）读 113b 的结果快照
-  saveConfigPartial, openSettingsTab: tab => { openModal('settingsModal'); switchSettingsTab(tab || 'steward', true); }, // 117e
+  saveConfigPartial, openSettingsTab: (tab, providerId = '') => (tab === 'providers' ? openProviderKey(providerId) : (openModal('settingsModal'), switchSettingsTab(tab || 'steward', true))), // 117e
   // 117s-C（走查⑦「输出要支持 markdown、制图」）：全仓唯一的 markdown＋XSS 净化路径（trusted innerHTML
   // 只住在 chat-render-primitives 的 renderMarkdownInto 里）每个消费者都在【这里】注入拿到；管家壳接上
   renderMarkdownInto, highlightIn,   // 同一根线（shell 转注入 conversation），不另起第二个 markdown 通道

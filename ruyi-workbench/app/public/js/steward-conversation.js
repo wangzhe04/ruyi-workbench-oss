@@ -31,7 +31,7 @@ import { stewardWaitText } from './thread-facts.js';   // W2-F5：等待原因�
 import { confirmDanger } from './confirm-panel.js';
 import { privacyFailure } from './privacy-failure.js';
 import { apiErrorCopyKey, apiErrorSentence, isForeignChinese, isForeignEnglish, looksLikeRawPayload } from './api-error-i18n.js';   // 填的值不合规矩时的那句人话，与答题窗口同一份
-import { splitTurnFailure, turnErrorView } from './turn-error.js';   // 服务商报错的人话，与工作台同一份
+import { namedProviderId, splitTurnFailure, turnErrorView } from './turn-error.js';   // 服务商报错的人话，与工作台同一份
 import { appendSettingsReceipt, settingsReceiptOf, settingsReceiptText, refreshSettingsAfterReceipt } from './steward-settings-receipt.js';
 import { createHandoffRecoveryStore } from './steward-handoff-recovery.js';
 import { stewardExemptCategoryLabel } from './permission-summary.js';
@@ -1459,7 +1459,12 @@ export function createStewardConversation({
   }
   function storedFailureView(message) {
     const segment = (Array.isArray(message.segments) ? message.segments : []).findLast(item => item && item.type === 'error');
-    return segment ? turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) : null;
+    return segment ? failureView(segment.errorClass, segment.text) : null;
+  }
+  // 是哪一家不认密钥：原话里点了名的那一家，没点名就是管家此刻用的那一家。
+  function failureView(errorClass, raw) {
+    const view = turnErrorView({ errorClass, raw }), cfg = (state && state.config) || {};
+    return view && { ...view, providerId: namedProviderId(raw, cfg.providers) || String(cfg.stewardProviderId || cfg.activeProvider || '') };
   }
   function paintFailure(row, node, view, retry) {
     const say = node || row.querySelector('.steward-say') || row.appendChild(el('p', 'steward-say', ''));
@@ -1470,7 +1475,7 @@ export function createStewardConversation({
       const settings = action !== 'retry';
       if (settings && typeof openStewardPanel !== 'function') continue;
       const act = button('steward-act', t(action === 'retry' ? 'stewardShell.chat.retry' : action === 'fixKey' ? 'error.turn.fixKey' : 'error.turn.openProviders'), () => {
-        if (settings) { openStewardPanel('providers'); return; }
+        if (settings) { openStewardPanel('providers', action === 'fixKey' ? view.providerId : ''); return; }
         if (resetBusy) return;
         actsRow.remove();
         retry();
@@ -2153,7 +2158,7 @@ export function createStewardConversation({
           { code: 'steward.unsupported_engine', params: {}, message: String(reply.message || '') });
         return;
       }
-      const failure = turnErrorView({ errorClass: reply.errorClass, raw: reply.message });
+      const failure = failureView(reply.errorClass, reply.message);
       if (failure) { paintFailure(row, node, failure, () => sendToSteward(sourceMessage, opts)); return; }
       if (!say && node) { const said = stewardErrorText(reply.message || reply.error); node.textContent = said ? stewardReason(reply, t) : t('stewardShell.chat.streamFailed'); }
       keepRefused(row, reply, sourceMessage, opts, said);
