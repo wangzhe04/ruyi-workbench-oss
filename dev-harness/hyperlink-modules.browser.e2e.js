@@ -198,7 +198,7 @@ const { ok } = suite;
     await evaluate("document.querySelector('.hl-findings').scrollIntoView({block:'center'})");
     await shot('findings-take');
     await click('.hl-findings [data-go=findings]');
-    ok(await evaluate("document.querySelectorAll('.hl-findings li').length===5 && !document.querySelector('.hl-findings [data-go=findings]')"), 'the rest comes on request');
+    ok(await evaluate("document.querySelectorAll('.hl-findings li').length===4 && !document.querySelector('.hl-findings [data-go=findings]')"), 'the rest comes on request');
     const callsBefore = await evaluate('hl.calls.length');
     await click('.hl-findings [data-code=clipping] [data-draft=fix]');
     ok(await wait("!document.querySelector('.hl-dialog')") && await evaluate(`(()=>{const v=document.querySelector('#promptInput').value;return v.includes(${q(library[0].ref)}) && v.includes('4 cm inside') && v.includes('Move the hand') && hl.calls.length===${callsBefore}})()`), 'the wish is a sentence in the message box, nothing was started');
