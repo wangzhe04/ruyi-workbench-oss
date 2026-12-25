@@ -95,7 +95,7 @@ Ask me every step. A change applies from the next turn and does not interrupt a 
 
 When information is missing, Ruyi opens a question card instead of guessing. A question may accept one choice,
 multiple choices, or typed text. Option descriptions explain their effects, and an Other choice can accept a
-custom response when available. Submit answer becomes available only after every question is answered; use
+custom response when available. Submit answers becomes available only after every question is answered; use
 Ctrl+Enter (or Command+Enter on macOS) as a shortcut.
 
 Ruyi does not preselect an answer. Closing the card cancels the question. After submission, the card stays open
@@ -204,7 +204,7 @@ top bar and the left rail are shared by both views, while the middle and the rig
 
 - **The view control, Steward | Workbench**: click to switch views, shortcut ``Ctrl+` ``. A new install starts in
   the steward view.
-- **"N running · M waiting on you"**: a global status pill counting running threads and items waiting for you;
+- **"N running · M waiting"**: a global status pill counting running threads and items waiting for you;
   click it and the rail scrolls to the matching group. It is hidden while there are no threads.
 - **The shield**: the default permission level for new threads; open it to pick one of the five levels (section 2).
   A single thread can be changed from its own permission chip without affecting others.
@@ -305,7 +305,7 @@ Each thread keeps the text and files you have not sent; they do not follow you t
 that wait for you come first, then recent ones, and typing a few letters searches the names (and folders) of all
 threads, the actions and the settings pages. To find what was said in a thread, choose the last row, "Search “…” inside
 all threads", or use the search box on the left (it reads the texts from two characters on).
-Switch between simple and pro mode from the gear menu, under "Interface" (also under Settings → General →
+Switch between simple and expert mode from the gear menu, under "Interface" (also under Settings → General →
 General).
 
 ## 5. Settings
@@ -353,7 +353,7 @@ In the Steward composer, select an existing task and attach materials to continu
 
 The Web search page (Settings → Tools & integrations) defaults to built-in search without a key. You can choose SearXNG, Bing, Brave, Tavily, Bocha, DeepSeek, or a custom endpoint and enter the address or key it requires. For DeepSeek, enter a DeepSeek API key and leave Base URL empty for the official service. Tasks and the Steward share its Search / Fetch APIs; fetched Markdown supports paging. Disabling search leaves local file tools available; it does not disable a configured remote model or other network tools.
 
-On the General page (Settings → General → General), choose Simple or Pro UI, detailed or concise response style,
+On the General page (Settings → General → General), choose the Simple or Expert interface, detailed or concise response style,
 language (Follow system, Simplified Chinese, or English), and the **Default view on launch**: whether the next start
 lands in the **Steward (default)** or the **Workbench**. That is only a local interface preference: it migrates and
 rewrites no thread data, you can switch back at any time, and the top-bar control always works too. While the
@@ -487,7 +487,7 @@ To turn copies off, switch off "Separate folders for helpers" under Settings →
 
 ### Workflows: steering a member and approving tasks
 
-In a multi-agent workflow, the middle **Crew** tab shows members and dependencies, while **Workflows** in the right panel shows run summaries. Select a member for details or use the run selector to inspect earlier runs. Open a running member to send a directed instruction; the interface states when it can be delivered. A proposed task card identifies the proposed work and its budget; choose Add task or No thanks.
+In a multi-agent workflow, the middle **Crew** tab shows members and dependencies, while **Workflows** in the right panel shows run summaries. Select a member for details or use the run selector to inspect earlier runs. Open a running member to send a directed instruction; the interface states when it can be delivered. A proposed task card identifies the proposed work and its budget; choose Approve or Decline.
 
 Crew and Workflows distinguish run faults from failed reads. Persistence failures, idle aborts and resource waits can appear together. If a refresh fails, the last result stays visible with a warning; unavailable details are not presented as an empty crew. A successful refresh clears the read warning. An older snapshot does not establish that the task is now complete.
 
@@ -716,7 +716,7 @@ the one that simply dismisses it.
 
 ### Service entry in the skill library: type a sentence, see what already exists
 
-**How.** Press `/` in the composer (or press the "Skills" button in the composer, in simple and pro mode alike) and **type a plain sentence into the
+**How.** Press `/` in the composer (or press the "Skills" button in the composer, in simple and expert mode alike) and **type a plain sentence into the
 search box**: "tidy up downloads", "compare these PDFs", "summarize this every day". When it matches one of six
 services, a **service row** appears at the **top** of the list. Unrelated words produce nothing, and clearing the
 search box removes the row — it does not sit there taking up space.
