@@ -317,3 +317,28 @@ test('[G] 第一组空着时不说假话:关着、出错、太短、行还没取
   const ids = Array.from({ length: 80 }, (_, n) => 'T' + n); assert.equal(S.searchSections({ results: hits(ids.slice(0, 50)), total: 80 }, ids).total, 80);
   assert.equal(S.searchSections({ results: hits(['A']), total: 1 }, ['A', 'B']).total, 2);
 });
+
+test('[P] 等着重读的那条命中先留在原处,别的照新的一发:删掉的、不再含这些词的当场就不在了', async () => {
+  const S = await loadState(), ids = state => state.results.map(row => row.id), coverage = { phase: 'idle', complete: false, sessions: 208, indexedSessions: 160, pendingSessions: 48 };
+  const answer = (names, more = {}) => ({ ok: true, results: hits(names), total: names.length, coverage, ...more });
+  const first = S.nextSessionSearchState(null, answer(['A', 'B', 'C'], { lexicalPreview: true, some: hits(['H', 'G']) }), 'ab');
+  const less = S.nextSessionSearchState(first, answer(['N', 'A'], { rereading: ['B', 'H', 'never seen'] }), 'ab');
+  assert.deepEqual([ids(less), less.total], [['N', 'A', 'B'], 3], 'B 刚被写过,跟在 A 后面;C 没有点名,不留'); assert.equal(less.results[2], first.results[1], '还是同一条,左栏那一行不重画'); assert.deepEqual(less.some.map(row => row.id), ['H']);
+  assert.deepEqual(ids(S.nextSessionSearchState(first, answer(['N1', 'N2', 'B'], { rereading: ['A'] }), 'ab')), ['N1', 'N2', 'A', 'B'], '前面没有还在的,就排在原来后面那一行的前面');
+  assert.deepEqual([ids(S.nextSessionSearchState(first, answer([], { rereading: ['A', 'B', 'C'] }), 'ab')), ids(S.nextSessionSearchState(first, answer([]), 'ab'))], [['A', 'B', 'C'], []]);
+  const again = S.nextSessionSearchState(less, answer(['B', 'A']), 'ab'); assert.deepEqual([ids(again), again.total, again.some], [['B', 'A'], 2, []], '重读过了:以新的为准');
+  assert.deepEqual(ids(S.nextSessionSearchState(first, answer(['Z'], { rereading: ['A'] }), 'other words')), ['Z'], '换了词就是新的一份');
+  assert.equal(S.nextSessionSearchState(first, answer(['A', 'C'], { total: 80, rereading: ['B'] }), 'ab').total, 81);
+});
+
+test('[P] 分几段搜完的库再问一轮:还没搜到的那一段里的命中先不动,总数不重复算', async () => {
+  const S = await loadState(), part = (names, more = {}) => ({ ok: true, results: hits(names), total: names.length, coverage: { complete: !more.next, pendingSessions: 0, ...(more.next ? { unsearchedSessions: 5 } : {}) }, ...more }), seen = state => [state.results.map(row => row.id), state.total];
+  let state = S.nextSessionSearchState(null, part(['A'], { next: PLACE }), 'ab'); state = S.nextSessionSearchState(state, part(['B', 'C']), 'ab', { from: PLACE }); assert.deepEqual(seen(state), [['A', 'B', 'C'], 3]);
+  state = S.nextSessionSearchState(state, part(['A'], { next: PLACE }), 'ab'); assert.deepEqual(seen(state), [['A', 'B', 'C'], 3], '第二轮的第一段');
+  assert.equal(S.nextSessionSearchState(state, part(['Z'], { next: PLACE, total: 80 }), 'ab').total, 80, '服务端数的比给的行多:留着的可能已经在里面,不再加');
+  state = S.nextSessionSearchState(state, part(['B']), 'ab', { from: PLACE }); assert.deepEqual(seen(state), [['A', 'B'], 2], 'C 这一轮真的没有了');
+  // 途中超时、出错,再来一发好的:不丢也不多。
+  const slow = S.nextSessionSearchState(state, { ok: true, results: [], reason: 'deadline', coverage: { phase: 'timeout' } }, 'ab'); assert.deepEqual(seen(slow), [['A', 'B'], 2]);
+  assert.deepEqual(seen(S.nextSessionSearchState(S.failedSessionSearchState(slow, 'ab', { status: 500 }), part(['A', 'B']), 'ab')), [['A', 'B'], 2]);
+  assert.deepEqual(seen(S.nextSessionSearchState(S.nextSessionSearchState(state, part(['A'], { next: PLACE }), 'ab'), part(['B', 'A', 'D'], { whole: true }), 'ab', { from: PLACE })), [['A', 'B', 'D'], 3], '中途改搜整库');
+});

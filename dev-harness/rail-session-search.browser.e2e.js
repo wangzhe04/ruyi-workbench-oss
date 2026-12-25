@@ -81,8 +81,7 @@ function seedEarlySessions(fx) {
     const oldPos = listedIds.indexOf(oldId);
     ok(oldPos >= 200, `S0 前提:GET /api/sessions 里老会话排在前 200 之外(第 ${oldPos} 位,共 ${listedIds.length} 条)`);
 
-    await fx.evaluate('location.reload(), true');
-    await sleep(800);
+    await fx.reload();
     await fx.setLens('classic');
     await fx.waitForEval(`(() => document.querySelectorAll('#railList [data-session-id]').length >= 150 ? 1 : null)()`, 1500);
     const before = await fx.evaluate(`(() => ({
@@ -140,6 +139,9 @@ function seedEarlySessions(fx) {
     fs.writeFileSync(headFile, JSON.stringify({ ...head, messageCount: 10000 }));
     await fx.evaluate(`document.querySelector('#railList [data-session-id="${oldId}"] .steward-board-thread-title').focus()`);
     await fx.enter();
+    // 等的是「这条线程打开了」,不是一段时间:万条记录在忙的机器上要读好几秒。打开之后原文应当已经在视口里。
+    ok(Boolean(await fx.waitForEval(`window.state.currentSession?.id === '${oldId}' && window.state.currentSession.messages.length === 10000 ? 1 : null`)),
+      `S6a 回车打开了那条线程(视角 ${await fx.evaluate("document.documentElement.getAttribute('data-shell-mode')")})`);
     const located = await fx.waitForEval(`(() => {
       const box = document.getElementById('messages');
       const row = [...box.querySelectorAll('[data-message-key]')].find(node =>
@@ -197,6 +199,12 @@ function seedEarlySessions(fx) {
           return reply({ ok: true, query: q, results: ids.slice(0, 2).map(id => ({ id, title: '较早的线程', snippet: '命中的正文 ' + id, match: 'words', score: 1 })), total: 2,
             coverage: { phase: 'idle', complete: true, sessions: 300, indexedSessions: 300, pendingSessions: 0 } });
         }
+        if (window.__u2Mode === 'unread') {
+          const row = id => ({ id, title: '较早的线程', snippet: '命中的正文 ' + id, match: 'words', score: 1 }), call = ++window.__unreadCalls, coverage = { phase: 'idle', complete: false, sessions: 300, indexedSessions: 100 + call, pendingSessions: 200 - call };
+          if (call === 1) return reply({ ok: true, query: q, lexicalPreview: true, results: ids.slice(3, 6).map(row), total: 3, coverage });
+          if (call === 2) await new Promise(resolve => { window.__giveUnread = resolve; });
+          return reply(call < 4 ? { ok: true, query: q, results: ids.slice(4, 6).map(row), total: 2, coverage, rereading: [ids[3]] } : { ok: true, query: q, results: ids.slice(3, 6).map(row), total: 3, coverage: { ...coverage, complete: true, indexedSessions: 300, pendingSessions: 0 } });
+        }
         if (window.__u2Mode === 'hit') {
           window.__u2Mode = 'timeout';
           return reply({ ok: true, query: q, results: ids.map(id => ({ id, title: '较早的线程', snippet: '命中的正文 ' + id, score: 1 })), indexed: 10,
@@ -232,7 +240,8 @@ function seedEarlySessions(fx) {
     ok(fx.exceptions.length === 0, `S14 页面无未捕获异常(${JSON.stringify(fx.exceptions.slice(0, 2))})`);
 
     await fx.evaluate("(() => {window.__u2Mode='changed';window.__changedCalls=0;const s=document.getElementById('sessionSearch');s.value='续搜测试';s.dispatchEvent(new Event('input',{bubbles:true}));return true;})()");
-    const retained = await fx.waitForEval(`window.__changedCalls===3 && !document.getElementById('sessionSearchContinue').hidden ? ${railIds} : null`, 200);
+    // 窗口外那几条的行要另取一趟(/api/missions?sessionIds=):等它们也画上了再数,不在第三发一回来就数。
+    const retained = await fx.waitForEval(`window.__changedCalls===3 && !document.getElementById('sessionSearchContinue').hidden && ${railIds}.length>=${EARLY_COUNT} ? ${railIds} : null`, 400);
     ok(retained?.length === EARLY_COUNT, 'S14b 续搜 409 静默重试一次，第二次冲突后仍保留所有正文命中并可继续');
     // 两组:「包含这些词」不等模型;「可能相关」说清自己的状态,补上来时不动前一组的行。
     const groups = `(() => { const ids = key => [...document.querySelectorAll('#railList [data-group="' + key + '"] li.steward-board-thread[data-session-id]')].map(n => n.dataset.sessionId);
@@ -250,6 +259,16 @@ function seedEarlySessions(fx) {
     const filled = await fx.waitForEval(`(() => { const got = ${groups}; return got.related.length ? { ...got, same: window.__kept === document.querySelector('#railList [data-group="searchWords"] li[data-session-id="${earlyIds[0]}"]') } : null; })()`, 200);
     ok(filled && filled.same && filled.words.join() === earlyIds.slice(0, 2).join() && filled.related.join() === earlyIds.slice(4, 6).join() && filled.note === partial,
       `S16 第二组自己补上,不重复字面命中,也不动前一组的行(实 ${JSON.stringify(filled)})`);
+    // 索引还没建完时,刚被写过的那条要等重读,服务端这一发里没有它,只点了它的名。人正停在那一行上:行和焦点都得在,回车要打得开。
+    await fx.evaluate(`(() => { window.__u2Mode = 'unread'; window.__unreadCalls = 0; const s = document.getElementById('sessionSearch'); s.value = '停在这一行'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    const lostId = earlyIds[3], lostRow = `document.querySelector('#railList [data-group="searchWords"] li[data-session-id="${lostId}"]')`;
+    ok(Boolean(await fx.waitForEval(`window.__giveUnread && ${lostRow} ? 1 : null`)), 'S18 第一发命中三条,下一发在路上');
+    await fx.evaluate(`(() => { window.__stay = ${lostRow}; window.__stay.querySelector('.steward-board-thread-title').focus(); window.__giveUnread(); return true; })()`);
+    ok(Boolean(await fx.waitForEval(`window.__unreadCalls >= 3 ? 1 : null`)), 'S18b 没有它的那一发已经画上了(页面在问再下一发)');
+    const stayed = await fx.evaluate(`({ same: ${lostRow} === window.__stay, focus: Boolean(document.activeElement?.closest('li[data-session-id="${lostId}"]')), listed: ${groups}.words })`);
+    ok(stayed.same && stayed.focus && stayed.listed.join() === earlyIds.slice(3, 6).join(), `S18c 那一行还在原处,焦点没丢(实 ${JSON.stringify(stayed)})`);
+    await fx.enter();
+    ok(Boolean(await fx.waitForEval(`window.state.currentSession?.id === '${lostId}' ? 1 : null`, 200)), 'S18d 这时按回车打得开它');
     ok(fx.exceptions.length === 0, `S17 页面无未捕获异常(${JSON.stringify(fx.exceptions.slice(0, 2))})`);
   } catch (error) {
     t.fail('fatal: ' + (error && error.stack || error));
