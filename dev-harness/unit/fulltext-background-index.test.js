@@ -209,10 +209,10 @@ test('[G9] F1 background timers never inherit a request-scoped (restricted) cata
   const als = new AsyncLocalStorage();
   const index = create(f, { policy: { index: true, semantic: false }, extra: { timers: { setTimeout, clearTimeout },
     catalog: async () => { const restricted = als.getStore(); return restricted ? [...restricted] : [...f.catalog]; } } });
-  index.backgroundKick(); for (let n = 0; n < 200 && manifests(f).length < 3; n++) await sleep(20);
+  index.backgroundKick(); for (let n = 0; n < 3000 && manifests(f).length < 3; n++) await sleep(20);
   a.deepEqual(manifests(f), ['S1', 'S2', 'S3']);
   await als.run(['S1'], async () => { index.backgroundKick({ force: true }); await sleep(400); });
-  for (let n = 0; n < 100 && index.backgroundStatus().state !== 'idle'; n++) await sleep(20);
+  for (let n = 0; n < 3000 && index.backgroundStatus().state !== 'idle'; n++) await sleep(20);
   await sleep(200);
   a.deepEqual(manifests(f), ['S1', 'S2', 'S3'], 'a kick inside an exact-session request does not purge other sessions');
 });

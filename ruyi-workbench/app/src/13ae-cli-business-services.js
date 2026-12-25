@@ -380,6 +380,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     // 回合中途改宽的同理:它是按改之前的档来问的(05a 已经告诉它,它不认的那几种由这里放行)。改成「改文件不问」的,
     // 写到工作文件夹外面照样由人来答 —— 和一开始就是这一档时一样。
     const widened = reg && reg.permissionModeAtSpawn && permissionModeStricter(reg.permissionModeAtSpawn, bridgeMode);
+    // 「改文件不问」只管工作文件夹里面:从一开始就是这一档的线程,写到外面它照样来问、由人来答;中途改到这一档的也一样。只有「全自动」例外。
     if ((bridgeMode === 'auto' || widened && (bridgeMode === 'bypass' || !writeTarget.alwaysAsk)) && bridgeGate === 'allow' && !writeTarget.runs) {
       return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }

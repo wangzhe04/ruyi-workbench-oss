@@ -2304,6 +2304,7 @@ const ROUTE_AUTH = [
   // act 替用户执行一条按钮 —— 三条都是写面,内容敏感度同上,一律 token 级(不给 token-browser)。
   { m: 'POST', p: '/api/steward/visit', auth: 'token' },
   { m: 'POST', p: '/api/steward/reset', auth: 'token' },
+  { m: 'GET', p: '/api/steward/talks', auth: 'token' },   // 「新对话」收起来的旧对话:只读
   { m: 'POST', p: '/api/steward/message', auth: 'token' },
   { m: 'POST', p: '/api/steward/act', auth: 'token' },
   { m: 'GET', p: '/api/steward/delivery', auth: 'token' },
@@ -24310,10 +24311,12 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   }
   async function run(scopeId, config, work) {
     assertPolicyAvailable(config);
-    if (!enabled(config)) return work();
-    if (active()?.scopeId === scopeId) return work();
-    const { entry, value } = await scopeFor(scopeId, config); entry.busy++;
-    const context = { ...value, scopeId, config, policy: currentPolicy.signature };
+    // Rules and signature are taken together, and before the wait. The caller may hold a config from before a change (a long thread was
+    // being read, a workflow was started an hour ago): what protects is the policy in force. A change from here on is refused at each step.
+    const policy = currentPolicy.mode === 'off' ? { config, signature: currentPolicy.signature } : currentPolicy;
+    if (!enabled(policy.config) || active()?.scopeId === scopeId) return work();
+    const { entry, value } = await scopeFor(scopeId, policy.config); entry.busy++;
+    const context = { ...value, scopeId, config: policy.config, policy: policy.signature };
     try { return await local.run(context, work); } finally { entry.busy--; }
   }
   // Auxiliary work may outlive its originating turn/configuration. Bind the current policy
@@ -25102,6 +25105,9 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   function projectHostHistory(owner, history) {
     const context = active();
     if (!context) {
+      // Every loop comes by here before each request. One that began with the protection off has cut and joined its texts as they are, so a
+      // protection that was switched on meanwhile would no longer recognise every value in them.
+      if (currentPolicy.mode !== 'off') fail('policy_changed');
       const copies = historyBindings.get(owner)?.offCopies;
       return copies ? history.map(message => copies.get(message) || message) : history;
     }
@@ -26147,7 +26153,9 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   function assertSupported(config, kind) { assertPolicyAvailable(config); if (enabled(config) && kind !== 'native') fail('engine_not_supported'); }
   const assertCliAllowed = () => assertSupported({ privacyModeV1: currentPolicy.mode }, 'cli');
   function assertToolChannel() { assertPolicyAvailable(); if (!active() && currentPolicy.mode !== 'off') fail('tool_channel_not_supported'); }
-  const protectedNow = config => { assertPolicyAvailable(config); return enabled(config) || currentPolicy.mode !== 'off'; };
+  // Whether work that starts now needs a scope: also when its config was read before the protection was switched on.
+  const covers = config => enabled(config) || currentPolicy.mode !== 'off';
+  const protectedNow = config => { assertPolicyAvailable(config); return covers(config); };
   function assertMediaAllowed(config) { if (protectedNow(config)) fail('media_not_supported'); }
   // 155 §4.3: a recording cannot be rewritten the way text is. With protection on it goes only where it cannot leave this
   // computer from. Two questions, both answered by the host (04f) and never by an address alone: a program on this computer
@@ -26203,7 +26211,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       } });
     return snapshot;
   }
-  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, recognize, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, assertAnswering, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
+  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, covers, recognize, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, assertAnswering, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
 })(require('node:crypto'), require('node:fs').promises, require('node:path'), require('node:async_hooks').AsyncLocalStorage, PrivacyCore, require('node:url').URL);
 PrivacyCore.configHooks.configurePrivacy = PrivacyGateway.configure;
 PrivacyCore.configHooks.assertCliAllowed = PrivacyGateway.assertCliAllowed;
@@ -70134,7 +70142,9 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
     let payload = null; try { payload = JSON.parse(raw); } catch { payload = null; }
     const decoded = payload ? wire.decodeCompletion(payload, { requestModel: model }) : null;
     if (decoded && decoded.failed) return { ok: false, error: String(decoded.failureText || 'provider error').slice(0, 300) };
-    return { ok: true };
+    // answered:真有模型答了(有字、有思考、有工具调用,或报了输出用量)。200 的网页、空壳 JSON 只说明有人应门 —— 引导的最后一页据它才说「都配好了」。
+    const said = decoded && (String(decoded.text || '').trim() || String(decoded.reasoning || '').trim() || (decoded.toolCalls || []).length || Number((wire.normalizeUsage(decoded.usage) || {}).completion_tokens) > 0);
+    return { ok: true, answered: Boolean(said) };
   } catch (e) {
     return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed') };
   } finally { if (timer) clearTimeout(timer); }
@@ -79613,6 +79623,11 @@ function leaseAside(hold, checkpoint, again, work) {
   };
   return checkpoint ? checkpoint.aside(free) : free();
 }
+// 一次调用等过人、等过共用的程序之后:now 是此刻的判定,before 是等之前的。这期间收紧了就不发出去;方案已经批准的那一回合,plan 的 block 不算。
+function refuseIfTightened(now, before, planLifted, mode) {
+  if (now === 'block' && !planLifted || now === 'ask' && before === 'allow')
+    throw new Error(`等待期间权限模式变成了 '${mode}',这次调用没有发出;仍然需要就再调用一次`);
+}
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
@@ -81900,9 +81915,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           let shared; const hold = {}, stopped = () => Boolean(ctrl?.signal?.aborted);
           const recheckAfterWait = () => {
             if (isStewardTurn) return;   // 管家的工具不按线程的档判(上面的 gate)
-            const now = gateWithLiveMode(tier, tc.name, args);
-            if (now === 'block' && !(isProviderPlanMode && planApproved) || now === 'ask' && gateBefore === 'allow')
-              throw new Error(`等待期间权限模式变成了 '${effectivePermissionModeNow()}',这次调用没有发出;仍然需要就再调用一次`);
+            refuseIfTightened(gateWithLiveMode(tier, tc.name, args), gateBefore, isProviderPlanMode && planApproved, effectivePermissionModeNow());
           };
           const asksFor = (resources, signal = ctrl?.signal) => (client, checkpoint) => connectorQuestions(client, { session, config, owner: executionOwner, attended: !driverAuto, signal, onEvent, context: assistantText, id: tc.id, open: openWebAddress,
             meanwhile: work => leaseAside(hold, checkpoint, async () => { const token = await acquireToolResourceLease(turnGroup, resources, signal, onEvent); try { recheckAfterWait(); return token; } catch (error) { releaseResourceLease(token); throw error; } }, work) });
@@ -87521,9 +87534,10 @@ async function runProviderCompactTracked(sessionId, opts = {}) {
     scheduleAgentWake(sid, 'after_compact');
   }
 }
-async function runProviderCompact(sessionId, opts = {}) {
+async function runProviderCompact(sessionId, opts = {}, privacyBound = false) {
   const storedConfig = await readConfig();
-  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && !PrivacyGateway.active()) return PrivacyGateway.run(String(sessionId), storedConfig, () => runProviderCompact(sessionId, opts));
+  // Bound also while the protection is off, as in runAgentExternalCompact: the pieces are cut from the texts as they are.
+  if (!privacyBound && typeof PrivacyGateway !== 'undefined' && !PrivacyGateway.active()) return PrivacyGateway.withPolicy(String(sessionId), () => runProviderCompact(sessionId, opts, true));
   let session;
   try { session = await loadSession(String(sessionId || '')); }
   catch { return { ok: false, error: 'session not found' }; }
@@ -87830,7 +87844,7 @@ async function runSessionTurn(input) {
       return runSessionTurn({ ...body, sessionId: session.id });
     }
   }
-  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && PrivacyGateway.active()?.scopeId !== session.id) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
+  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.covers(storedConfig) && PrivacyGateway.active()?.scopeId !== session.id) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
   // 回合开头的计划条指纹:收尾时随成败账一起落(stewardLastTurn.todosStartSig),管家据此分辨「这一回合推进过的计划」
   // 与「早就搁下的旧计划」(见 02 sessionTodosSignature)。
   const todosStartSig = SessionExecutionHooks.planAtStart(session, source === AGENT_WAKE_SOURCE);
@@ -106975,7 +106989,7 @@ async function handleApi(req, res, pathname) {
     if (!speech && (modelsMissing || (probe.ok && model))) {
       const listed = modelsMissing ? { models: [], modelsUnavailable: true } : { models: probe.models };
       const reach = await probeProviderCompletion(sp, model, 15000);
-      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle }));
+      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', answered: reach.answered === true, model, apiStyle }));
       // 清单拿到了、只是模型 15 秒内没答完:多半是本机模型还在装载。地址与密钥没有问题,不报失败,界面补一句。
       if (!modelsMissing && reach.error === 'timeout') return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle, modelSlow: true }));
       // 404 / 405:这个地址多半说的是另一种协议。另外两种各试一次,有应答的就点名。
@@ -124815,6 +124829,73 @@ async function stewardTrimVisits() {
   }
 }
 
+// ── 以前的对话(只读;页面上「新对话」旁边那一枚)──────────────────────────────────────────
+// 管家的旧对话都在 stewardVisitsDir():「新对话」、按次归档、按 24 小时归档。压缩上下文不往这里写,它只动 providerHistory,话还在当前对话里。
+// 只经 stewardVisitStore 读(加密时由它解);发给页面的只有说过的话和时间,工具参数、备注、附件都不出去。
+const STEWARD_TALK_ID = /^\d{4}-\d\d-\d\dT[0-9A-Za-z_-]{8,100}$/;   // 归档文件名去掉 .json;没有点和斜杠,拼不出别的目录
+const STEWARD_TALK_LIMITS = Object.freeze({
+  page: 30,                      // 一页几段
+  listBytes: 4 * 1024 * 1024,    // 再大的那一段,列表里只给日期:不为一行字读几十 MB
+  messages: 300, chars: 1000000, // 打开一段最多发多少,从最后往前数
+  text: 20000,                   // 一句话最多发多少
+});
+
+async function stewardTalkRead(id) {
+  const raw = JSON.parse(await stewardVisitStore(path.join(stewardVisitsDir(), id + '.json')).read());
+  if (!raw || raw.sessionId !== STEWARD_SESSION_ID || !Array.isArray(raw.messages)) throw new Error('not a steward archive');
+  // 收件箱触发的那条 user 消息是系统事件,不是用户说的话(与页面画历史同一判据)。
+  return raw.messages.filter(m => m && (m.role === 'assistant' || (m.role === 'user' && !(m.meta && m.meta.origin === 'inbox'))))
+    .map(m => ({ role: m.role, at: String(m.createdAt || ''), text: String((m.role === 'assistant' && m.steward && m.steward.say) || m.content || '') }));
+}
+async function stewardTalkShown(row) {   // 与页面读当前对话同一套本机显示还原:只有管家的话里会有替换过的值
+  return row.role === 'assistant' ? PrivacyGateway.displayText(STEWARD_SESSION_ID, row.text, { json: true }) : row.text;
+}
+async function stewardTalkRow(id) {
+  const at = id.replace(/^(.{13})-(\d\d)-(\d\d)-(\d{3}Z).*$/, '$1:$2:$3.$4');   // 文件名里的时间:内容读不出来时只剩它
+  try {
+    if ((await fsp.stat(path.join(stewardVisitsDir(), id + '.json'))).size > STEWARD_TALK_LIMITS.listBytes) return { id, from: at, to: at, words: '', large: true };
+    const said = await stewardTalkRead(id);
+    if (!said.length) return null;   // 空着的时候按了「新对话」
+    const first = said.find(row => row.role === 'user' && row.text.trim()) || said[0];
+    return { id, from: said[0].at || at, to: said.at(-1).at || at, words: (await stewardTalkShown(first)).trim().slice(0, 120) };
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return null;   // 归档没成、刚被收回
+    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;   // 整库锁着:不是这一段坏了
+    return { id, from: at, to: at, words: '', unreadable: true };
+  }
+}
+async function stewardTalksList(before) {
+  const names = await fsp.readdir(stewardVisitsDir()).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+  const ids = names.filter(name => name.endsWith('.json')).map(name => name.slice(0, -5)).filter(id => STEWARD_TALK_ID.test(id) && (!before || id < before)).sort().reverse();
+  const talks = [];
+  let next = '';
+  for (const id of ids) {
+    if (talks.length === STEWARD_TALK_LIMITS.page) { next = talks.at(-1).id; break; }
+    const row = await stewardTalkRow(id);
+    if (row) talks.push(row);
+  }
+  return { ok: true, talks, next, keep: STEWARD_VISITS_KEEP };
+}
+async function stewardTalkOpen(id) {
+  let said;
+  try {
+    if (!STEWARD_TALK_ID.test(id)) throw Object.assign(new Error('bad id'), { code: 'ENOENT' });
+    said = await stewardTalkRead(id);
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return stewardFail('steward.talk_not_found', 'this earlier conversation is not there any more');
+    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;
+    return stewardFail('steward.talk_unreadable', 'this earlier conversation cannot be read');
+  }
+  let start = said.length, chars = 0;
+  while (start > 0 && said.length - start < STEWARD_TALK_LIMITS.messages && chars < STEWARD_TALK_LIMITS.chars) chars += Math.min(said[--start].text.length, STEWARD_TALK_LIMITS.text);
+  const messages = [];
+  for (const row of said.slice(start)) {
+    const text = await stewardTalkShown(row);
+    messages.push({ role: row.role, at: row.at, text: text.slice(0, STEWARD_TALK_LIMITS.text), ...(text.length > STEWARD_TALK_LIMITS.text ? { cut: true } : {}) });
+  }
+  return { ok: true, id, messages, omitted: start };
+}
+
 // A reset occupies the existing runner slot. Older waiters observe the generation
 // change and cancel; inbox events remain queued for the next conversation.
 async function stewardResetConversation() {
@@ -125741,6 +125822,15 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     const result = await stewardResetConversation();
     if (!result.ok) return send(res, apiFailure(result.error, result.params || {}, result.message || result.error, 409));
     return send(res, json(result));
+  }
+
+  // 以前的对话:不带 id 是列表(before 接着往前翻),带 id 是那一段说过的话。只读,管家关着也能看。
+  if (req.method === 'GET' && pathname === '/api/steward/talks') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    const query = new URL(req.url, 'http://x').searchParams;
+    const result = query.get('id') ? await stewardTalkOpen(query.get('id')) : await stewardTalksList(query.get('before') || '');
+    if (!result.ok) return send(res, apiFailure(result.error, {}, result.message, 404));
+    return send(res, json(result, 200, { 'cache-control': 'no-store' }));
   }
 
   if (req.method === 'POST' && pathname === '/api/steward/visit') {
@@ -132227,6 +132317,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     // 回合中途改宽的同理:它是按改之前的档来问的(05a 已经告诉它,它不认的那几种由这里放行)。改成「改文件不问」的,
     // 写到工作文件夹外面照样由人来答 —— 和一开始就是这一档时一样。
     const widened = reg && reg.permissionModeAtSpawn && permissionModeStricter(reg.permissionModeAtSpawn, bridgeMode);
+    // 「改文件不问」只管工作文件夹里面:从一开始就是这一档的线程,写到外面它照样来问、由人来答;中途改到这一档的也一样。只有「全自动」例外。
     if ((bridgeMode === 'auto' || widened && (bridgeMode === 'bypass' || !writeTarget.alwaysAsk)) && bridgeGate === 'allow' && !writeTarget.runs) {
       return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
@@ -133263,7 +133354,7 @@ const SessionFullTextIndex = ((io,p,c) => {
   // Fresh numbers are written after this many passages or this much time, not after every slice: the file of a long
   // conversation is large and is written as a whole.
   const VECTOR_WRITE_PASSAGES=256,VECTOR_WRITE_MS=60000;
-  const BACKGROUND_SLICE_MS=200,BACKGROUND_GAP_MS=40,BACKGROUND_BUSY_RETRY_MS=300,BACKGROUND_SESSION_BUDGET_MS=30000,BACKGROUND_MAX_BUDGET_MS=240000,BACKGROUND_SKIP_RETRY_MS=60000,BACKGROUND_ENCODE_BATCH=8,BACKGROUND_SCOPE='session-index-background',BACKGROUND_QUIET_MS=1500,BACKGROUND_MAX_YIELDS=2,BACKGROUND_BUSY_SLICE_EVERY_MS=3000,BACKGROUND_ENCODE_BATCH_MS=150,BACKGROUND_ENCODE_GAP_MS=50,BACKGROUND_BUSY_YIELD_MS=25;
+  const BACKGROUND_SLICE_MS=200,BACKGROUND_GAP_MS=40,BACKGROUND_BUSY_RETRY_MS=300,BACKGROUND_SESSION_BUDGET_MS=30000,BACKGROUND_MAX_BUDGET_MS=240000,BACKGROUND_SKIP_RETRY_MS=60000,BACKGROUND_ENCODE_BATCH=8,BACKGROUND_SCOPE='session-index-background',BACKGROUND_QUIET_MS=1500,BACKGROUND_MAX_YIELDS=2,BACKGROUND_BUSY_SLICE_EVERY_MS=3000,BACKGROUND_ENCODE_BATCH_MS=150,BACKGROUND_ENCODE_RETRY_MS=5000,BACKGROUND_ENCODE_GAP_MS=50,BACKGROUND_BUSY_YIELD_MS=25;
   // 4A 复审 F1:后台计时器在模块加载时(不在任何请求里)取的异步上下文里排,不继承排它那一刻的请求 AsyncLocalStorage
   // (观察回忆请求开着时 restrictedCatalog 只给 [exactSid],带进后台会把别的会话当「已删」清掉)。
   const BACKGROUND_ROOT=new (require('node:async_hooks').AsyncResource)('session-fulltext-background');
@@ -133467,6 +133558,13 @@ const SessionFullTextIndex = ((io,p,c) => {
   // 不留在堆里;关闭索引后没人再调切片,条目由 unref 定时清扫在闲置期满后清掉。
   const clearCanonicalCaches=()=>{clearSliceCache();if(typeof SemanticOriginalWindows!=='undefined'&&typeof SemanticOriginalWindows.clearSliceCache==='function')SemanticOriginalWindows.clearSliceCache();};
   let canonicalCachePolicy;
+  // The preparation has been through the library. What failed for a moment (a file that another program holds) does not wait for the
+  // library to change; and whoever asked meanwhile does not wait for that.
+  function preparationPassed(st,catalog){
+    const left=catalog.some(sid=>{const mark=st.encoded.get(sid);return !!mark&&mark.tries<3&&!st.excluded.has(sid);});st.encode.done=!left;
+    if(!left)return {again:false};
+    return st.again?{again:true,delay:BACKGROUND_GAP_MS}:{again:true,delay:BACKGROUND_ENCODE_RETRY_MS,retryLater:true};
+  }
   function create(host){
     if(!host||['validSessionId','root','enabled','writeJson','catalog','epoch','scan','scope','authorize','assertAuthorized','project','assertScope','sourceSequence','noise','terms'].some(name=>typeof host[name]!=='function'))throw fail('host_invalid');
     const searchProofs=new WeakMap();
@@ -133751,7 +133849,7 @@ const SessionFullTextIndex = ((io,p,c) => {
           const finish=beginMutation();try{await write(sid,'manifest.json',value,MANIFEST_BYTES,policy,commitCheck);committed=true;}finally{finish();}
           if(prior===malformedManifest)await removeOwned(sid,stale.filter(name=>name!=='manifest.json'&&name!==VECTOR_FILE));
           else if(prior)await removeOwned(sid,prior.shards.map(row=>prior.generation+'.'+row.ordinal+'.json'));
-          if(vectorKeys)await pruneVectors(sid,vectorKeys,policy);};
+          /* the text is there now: what failed without it does not count */if(vectorKeys)await pruneVectors(sid,vectorKeys,policy);else backgroundState.encoded.delete(sid);};
         if(typeof options.deferCommit==='function'){deferred=true;options.deferCommit({commit,abort:async()=>{if(!committed)await removeOwned(sid,owned);}});return 'deferred';}
         if(options.background)await exclusive(commit);else await commit();
         return true;
@@ -134004,7 +134102,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       if(unsearched.size)Object.assign(coverageState,{complete:false,...(cut<ordered.length?{unsearchedSessions:ordered.length-cut}:{}),...(unsearched.has(ordered[0])?{cutShort:1}:{})});
       const result={query,results,coverage:coverageState,ranking:'words-v1',scope:{mode:'message-shards',sampling:false,coordinate:'utf16',maxQueryChars:OVERLAP}};
       searchProofs.set(result,{context,access,mutation,observedManifests,coverageSequences,selectedEpochs:new Map([...sequences.keys()].map(sid=>[sid,manifests.get(sid)?.epoch])),pendingIds,rereading,
-        literal:literal.map(part=>part.sid).filter(sid=>!dropped.has(sid)),stoppedAt:ordered[cut]??null});return result;
+        cutThread:unsearched.has(ordered[0])?ordered[0]:null,literal:literal.map(part=>part.sid).filter(sid=>!dropped.has(sid)),stoppedAt:ordered[cut]??null});return result;
     }
     // The second group: conversations with a passage near the question. All are ranked inside the program by stored numbers, and
     // nothing of that leaves. Then, in this order, a candidate has to pass: rights and project, what the caller leaves out, no
@@ -134193,7 +134291,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       try{
         await beginBuilding();const catalog=await bgCatalog();if(!Array.isArray(catalog)||catalog.some(sid=>!valid(sid))||new Set(catalog).size!==catalog.length)throw fail('catalog_invalid');
         const present=new Set(catalog);for(const map of [st.checked,st.encoded,st.skipped])for(const sid of [...map.keys()])if(!present.has(sid))map.delete(sid);
-        if(lexical.cursor===0&&!st.priority.size){lexical.passSerial=serial;lexical.passFull=lexical.full;lexical.full=false;lexical.built=0;lexical.failed=0;await exclusive(()=>purgeMissing(catalog,checkPaused));}
+        if(lexical.cursor===0&&!st.priority.size){lexical.passSerial=serial;lexical.passFull=lexical.full;lexical.full=false;if(lexical.built||lexical.failed)st.encode.done=false;lexical.built=0;lexical.failed=0;await exclusive(()=>purgeMissing(catalog,checkPaused));}
         const failed=(sid,sequence,skip,budget,error)=>{lexical.failed++;st.checked.delete(sid);
           const attempts=(skip&&skip.sequence===sequence?skip.attempts:0)+1,over=error===budgetExceeded;st.skipped.set(sid,{code:over?'budget':String(error?.code||'error').slice(0,80),failed:!over,error:over?null:error,at:Date.now(),sequence,budget,attempts,until:Date.now()+BACKGROUND_SKIP_RETRY_MS*Math.min(16,2**(attempts-1))});};
         const visit=async sid=>{
@@ -134329,11 +134427,11 @@ const SessionFullTextIndex = ((io,p,c) => {
         const catalog=await bgCatalog();if(!Array.isArray(catalog)||catalog.some(sid=>!valid(sid)))throw fail('catalog_invalid');
         const present=new Set(catalog);
         // 一条会话编一段:done/skip 记账(sequence + 模型),partial 下一片接着编,stop(运行时忙/不可用)整片收工稍后再来。
-        const one=async sid=>{const sequence=host.sourceSequence(sid),mark=st.encoded.get(sid);if(mark&&mark.sequence===sequence&&mark.model===model&&!(mark.tries<3))return 'done';
+        const one=async sid=>{const sequence=host.sourceSequence(sid),mark=st.encoded.get(sid);if(mark&&mark.sequence===sequence&&mark.model===model&&(!(mark.tries<3)||mark.until>Date.now()))return 'done';
           let outcome;try{outcome=await encodeSession(sid,model,sliceEnd,sequence);}catch(error){if(error?.code==='session_fulltext.paused'||error===encodeRevoked)throw error;outcome='skip';}
-          // Not prepared is remembered as such. It is tried again with the next change of the library, three times at most, and
+          // Not prepared is remembered as such. It is tried again a little later (not with every question), three times at most, and
           // anew when its text index is written.
-          if(outcome==='done')st.encoded.set(sid,{sequence,model});else if(outcome==='skip')st.encoded.set(sid,{sequence,model,tries:(mark?.sequence===sequence&&mark.model===model&&mark.tries||0)+1});return outcome;};
+          if(outcome==='done')st.encoded.set(sid,{sequence,model});else if(outcome==='skip'){st.encoded.set(sid,{sequence,model,tries:(mark?.sequence===sequence&&mark.model===model&&mark.tries||0)+1,until:Date.now()+BACKGROUND_ENCODE_RETRY_MS});encode.done=false;}return outcome;};
         // 请求点名的几条(刚建完索引的)先编。
         // 152 L4:点名编码同样让给在飞的读租约(与下面目录循环一致)。修前请求建完索引就把会话点名,后台与这次请求同时编同一批窗口、争同一个 worker。
         for(const sid of [...st.encodePriority]){checkPaused();if(!present.has(sid)){st.encodePriority.delete(sid);continue;}if(readers>0&&!st.urgent)return {again:false,idleWait:(st.again=true)};const outcome=await one(sid);
@@ -134346,13 +134444,13 @@ const SessionFullTextIndex = ((io,p,c) => {
           if(outcome!=='partial')encode.cursor++;
           if(Date.now()>=sliceEnd)break;
         }
-        if(encode.cursor>=order.length){encode.cursor=0;encode.done=true;encode.serial=encode.passSerial;encode.stall=null;st.state='idle';return {again:false};}
+        if(encode.cursor>=order.length){encode.cursor=0;encode.serial=encode.passSerial;encode.stall=null;st.state='idle';return preparationPassed(st,catalog);}
         return {again:true,delay:BACKGROUND_GAP_MS};
       }catch(error){if(error===encodeRevoked){st.encodePriority.clear();st.state='idle';return {again:false};}if(error?.code==='session_fulltext.paused'){st.state='paused';return {again:false};}throw error;}
       finally{if(st.state==='encoding')st.state='idle';}
     }
     async function restorePause(context){const phase=savedPhase(await read(null,'state.json',1024));persistedPhase=phase;paused=phase==='paused';return coverage(context);}
-    return Object.freeze({step,prepare,resetPreparation,preparationComplete,search,revalidate,mutationState,coverage,restorePause,literalOf:result=>{const proof=searchProofs.get(result);if(!proof)throw fail('disclosure_changed');return {literal:proof.literal,stoppedAt:proof.stoppedAt,/* read before, and written to since then */rereading:[...proof.rereading]};},invalidate:(sid,deleted=false)=>{const finish=beginMutation();clearCanonicalCaches();/* 4A 复审 F3:排着队的删除让后台在下一个检查点让出 run 链 */invalidatesQueued++;let queued=true;const dequeue=()=>{if(queued){queued=false;invalidatesQueued--;}};return run(async()=>{dequeue();/* 150 S14:只忘这一条会话的向量(修前整表清空) */passages.evict(sid);backgroundState.fresh.delete(sid);for(const map of [backgroundState.checked,backgroundState.encoded,backgroundState.skipped])map.delete(sid);clearCanonicalCaches();preparationProgress.clear();coverageProofs.delete(sid);await purge(sid);}).finally(()=>{dequeue();finish();if(backgroundState.started&&!deleted)backgroundKick();});},pause:()=>{paused=true;clearCanonicalCaches();clearPassages();return run(()=>state('paused'));},resume:()=>{paused=false;return run(()=>state('idle')).then(value=>{if(backgroundState.started)backgroundKick({force:true});return value;});},isPaused,
+    return Object.freeze({step,prepare,resetPreparation,preparationComplete,search,revalidate,mutationState,coverage,restorePause,literalOf:result=>{const proof=searchProofs.get(result);if(!proof)throw fail('disclosure_changed');return {literal:proof.literal,stoppedAt:proof.stoppedAt,/* read before, and written to since then */rereading:[...proof.rereading],/* everything that counts as unread in this answer */waiting:[...proof.pendingIds],cut:proof.cutThread};},invalidate:(sid,deleted=false)=>{const finish=beginMutation();clearCanonicalCaches();/* 4A 复审 F3:排着队的删除让后台在下一个检查点让出 run 链 */invalidatesQueued++;let queued=true;const dequeue=()=>{if(queued){queued=false;invalidatesQueued--;}};return run(async()=>{dequeue();/* 150 S14:只忘这一条会话的向量(修前整表清空) */passages.evict(sid);backgroundState.fresh.delete(sid);for(const map of [backgroundState.checked,backgroundState.encoded,backgroundState.skipped])map.delete(sid);clearCanonicalCaches();preparationProgress.clear();coverageProofs.delete(sid);await purge(sid);}).finally(()=>{dequeue();finish();if(backgroundState.started&&!deleted)backgroundKick();});},pause:()=>{paused=true;clearCanonicalCaches();clearPassages();return run(()=>state('paused'));},resume:()=>{paused=false;return run(()=>state('idle')).then(value=>{if(backgroundState.started)backgroundKick({force:true});return value;});},isPaused,
       beginRead,pendingOf:result=>[...(searchProofs.get(result)?.pendingIds||[])],backgroundKick,backgroundDrain,backgroundTick,backgroundStatus,backgroundComplete,clearVectors:clearPassages,vectorsCached:()=>passages.size(),related,
       setMaintenancePaused:value=>{const next=value===true;/* 2C 复审建议 4:暂停期间不保证盘上的 _fulltext-index-v1 没有变过;进出维护各推一次 mutationSerial,沿用 manifest 的捷径与 13as 的 index_changed 判据都因此失效重读。 */if(next!==maintenancePaused){mutationSerial++;/* 3F:维护可能重写或删掉 state.json,确知的盘上 phase 一并作废,下一次写前重读。 */persistedPhase=undefined;}const leaving=maintenancePaused&&!next;maintenancePaused=next;clearCanonicalCaches();/* 4A:维护可能重封或改写向量文件,解码缓存作废;后台核账全部重来。 */clearPassages();if(next||leaving){backgroundState.checked.clear();backgroundState.encoded.clear();backgroundState.encode.done=false;backgroundState.lexical.full=true;}if(leaving&&backgroundState.started)backgroundKick();},busy:()=>building,pending:()=>maintenanceChain});
   }
@@ -134702,7 +134800,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         if(indexState){const now=index.mutationState();if(indexState.active||now.active||now.serial!==indexState.serial)changed=Math.max(1,changed);}
         if(changed)return handoff({ok:true,query:q,results:[],indexed:Math.max(0,(coverage.indexedSessions||0)-changed),coverage:{...coverage,phase:'pending',pendingSessions:Math.max(coverage.pendingSessions||0,changed),complete:false},partial:true,reason:'index_changed',scope:{...scope(enabled),fullText:false}});
         if(indexState&&!cap.indexState)cap.indexState=indexState;
-        return handoff({ok:true,query:q,results,total:[...literal].filter(id=>!scopePart.moved.has(id)).length,...(some.length?{some}:{}),/* the page keeps the rows of these: they were written to and wait to be read again */...(cap.kind==='ui'&&reached.rereading?.length?{rereading:reached.rereading.slice(0,64)}:{}),indexed:coverage.indexedSessions,coverage,...(end<order.length?{...(listedOnly?{}:{next:scopePart.after(scopePart.order[end])}),partial:true}:{}),...(quick?{lexicalPreview:true,partial:!coverage.complete}:{}),scope:{...scope(enabled),fullText:enabled&&coverage.complete}});
+        return handoff({ok:true,query:q,results,total:[...literal].filter(id=>!scopePart.moved.has(id)).length,...(some.length?{some}:{}),/* the page keeps the rows of these: they were written to and wait to be read again */...(cap.kind==='ui'&&reached.rereading?.length?{rereading:reached.rereading.slice(0,64)}:{}),...(cap.kind==='ui'?unreadNames(reached.waiting,reached.cut):{}),indexed:coverage.indexedSessions,coverage,...(end<order.length?{...(listedOnly?{}:{next:scopePart.after(scopePart.order[end])}),partial:true}:{}),...(quick?{lexicalPreview:true,partial:!coverage.complete}:{}),scope:{...scope(enabled),fullText:enabled&&coverage.complete}});
       }finally{drop();}
     }
     async function search(query,limit,options={}){const cap=current(),timeout=Object.freeze(Object.assign(Error('session_search.deadline'),{code:'session_search.deadline'})),budget=Math.max(1,Math.min(30000,Number(host.searchBudgetMs)||(cap.threadSearch?15000:2500))),deadline=cap.startedAt+budget;
@@ -134822,8 +134920,13 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
   if (!library) found = await again(() => null, work);   // an index that is built inside the request needs the whole library
   else {
     const left = new Set(library.active), untimely = new Set(), hits = new Map(), waiting = new Set(), judged = new Map();
-    const totals = { sessions: 0, indexed: 0, pending: 0, literal: 0, taken: 0, skipped: 0, cut: 0 };
+    const totals = { sessions: 0, indexed: 0, pending: 0, literal: 0, taken: 0, skipped: 0, cut: 0, cutThread: '' };
     const resting = async ids => { const now = new Set((await SessionFullTextHooks.restingThreads()).resting); return ids.filter(id => now.has(id)); };
+    // A conversation that was unread in its group and has been deleted since then is neither unread nor part of the library.
+    const counted = async finalists => {
+      const now = await SessionFullTextHooks.restingThreads(), here = new Set([...now.resting, ...now.active]), late = [...waiting].filter(id => here.has(id)), still = late.filter(id => !finalists.includes(id));
+      return { still, numbers: { ...totals, sessions: totals.sessions - (waiting.size - late.length), indexed: totals.indexed + late.length - still.length, pending: still.length } };
+    };
     for (let n = 0; n < library.resting.length; n += SEARCH_GROUP) {
       const group = library.resting.slice(n, n + SEARCH_GROUP);
       const part = late() ? null : await again(async () => ({ ids: await resting(group), lexicalOnly: true }), async () => {
@@ -134835,7 +134938,7 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
       for (const id of group) if (!searched.has(id)) { left.add(id); if (!part ? late() : part.given.ids.includes(id)) untimely.add(id); }
       if (!searched.size) continue;
       const { results, coverage, waiting: unread, total } = part.value;
-      totals.sessions += coverage?.sessions || 0; totals.indexed += coverage?.indexedSessions || 0; totals.literal += total || 0; totals.cut += coverage?.cutShort || 0;
+      totals.sessions += coverage?.sessions || 0; totals.indexed += coverage?.indexedSessions || 0; totals.literal += total || 0; totals.cut += coverage?.cutShort || 0; totals.cutThread ||= part.value.cut || '';
       for (const row of results) hits.set(row.id, row);
       for (const id of unread) waiting.add(id);
     }
@@ -134844,8 +134947,6 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
     totals.taken = top.length;
     // Text written a moment ago is not in the index yet: the newest of those go along, and the real search has them indexed.
     const finalists = [...top, ...await SessionFullTextHooks.newestThreads([...waiting].filter(id => !hits.has(id)), SEARCH_FRESH)];
-    const named = finalists.filter(id => waiting.has(id)).length;
-    totals.pending = waiting.size - named; totals.indexed += named;
     found = await again(async () => {
       const ids = await resting(finalists), now = new Set(ids), out = [...new Set([...left, ...finalists.filter(id => !now.has(id))])].filter(id => id !== own);
       const unjudged = out.filter(id => !judged.has(id));
@@ -134854,8 +134955,8 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
       }
       if (stopped()) throw failure('session_search.destination_changed');
       // Out of time: those that nobody looked at may belong elsewhere, so the number is only a rough one.
-      const counting = out.filter(id => judged.get(id) !== false);
-      return { ids, totals: { ...totals, unread: own ? [] : [...out.filter(id => judged.get(id) === true), ...[...waiting].filter(id => !finalists.includes(id))].slice(0, 64), skipped: counting.filter(id => !untimely.has(id)).length, unsearched: counting.filter(id => untimely.has(id)).length, rough: out.some(id => !judged.has(id)) } };
+      const counting = out.filter(id => judged.get(id) !== false), { still, numbers } = await counted(finalists);
+      return { ids, totals: { ...numbers, unread: own ? [] : [...out.filter(id => judged.get(id) === true), ...still], skipped: counting.filter(id => !untimely.has(id)).length, unsearched: counting.filter(id => untimely.has(id)).length, rough: out.some(id => !judged.has(id)) } };
     }, work);
   }
   return found ? found.value : { ok: false, code: 'threads_search.busy', retryable: true,
@@ -134871,6 +134972,12 @@ async function relatedAgain(open, { signal } = {}) {
     }
   }
 }
+// Whom the numbers of unread conversations are made of, for the page: when one of them is deleted there, it is no longer counted.
+// Among more than 64 it makes no difference.
+function unreadNames(waiting = [], cut = '') {
+  const ids = [...new Set(waiting)];
+  return { ...(ids.length && ids.length <= 64 ? { waiting: ids } : {}), ...(cut ? { cut } : {}) };
+}
 // Said inside the scope: the numbers of the whole library, not those of the few that the last step looked at.
 async function withSearchTotals(work) {
   const found = await work(), totals = SessionFullTextHooks.searchTotals?.();
@@ -134879,8 +134986,10 @@ async function withSearchTotals(work) {
   const total = Number.isSafeInteger(found.total) ? { total: Math.max(found.total, totals.literal - totals.taken + found.total) } : {};
   // The groups went through the whole library, wherever the caller wanted to go on from.
   const unsearched = (totals.unsearched || 0) + (found.coverage?.unsearchedSessions || 0), cut = Math.max(totals.cut || 0, found.coverage?.cutShort || 0);
-  const rereading = [...new Set([...(found.rereading || []), ...(totals.unread || [])])];
-  const notes = { whole: true, ...(rereading.length ? { rereading } : {}), ...(unsearched && !totals.skipped ? { skippedNote: unsearched + ' 条聊天这次没来得及搜。稍后再搜一次。' } : {}), ...(totals.skipped ? { skippedActive: totals.skipped, skippedNote: (totals.rough ? '大约 ' : '') + totals.skipped + ' 条聊天正在运行或刚改过，没有搜。' + (unsearched ? '另有 ' + unsearched + ' 条没来得及搜。' : '') + '要找的内容若在其中，稍后再搜。' } : {}) };
+  const rereading = [...new Set([...(found.rereading || []), ...(totals.unread || [])])].slice(0, 64);
+  // Without numbers there is nothing to name. Cut in a group and another one in the last step: only one of them is in the number.
+  const names = found.reason ? {} : unreadNames([...(totals.unread || []), ...(found.waiting || [])], found.cut && totals.cutThread && found.cut !== totals.cutThread ? '' : found.cut || totals.cutThread);
+  const notes = { whole: true, ...(rereading.length ? { rereading } : {}), /* instead of what the last step alone named */ ...(found.cut ? { cut: undefined } : {}), ...names, ...(unsearched && !totals.skipped ? { skippedNote: unsearched + ' 条聊天这次没来得及搜。稍后再搜一次。' } : {}), ...(totals.skipped ? { skippedActive: totals.skipped, skippedNote: (totals.rough ? '大约 ' : '') + totals.skipped + ' 条聊天正在运行或刚改过，没有搜。' + (unsearched ? '另有 ' + unsearched + ' 条没来得及搜。' : '') + '要找的内容若在其中，稍后再搜。' } : {}) };
   // With the index off only titles and summaries were compared: there is nothing indexed to count.
   if (found.degraded === 'index_disabled' || found.scope?.messageText === false) return { ...found, ...total,
     ...(found.coverage ? { coverage: { ...found.coverage, sessions: totals.sessions, complete: false, ...(unsearched ? { unsearchedSessions: unsearched } : {}) } } : {}), ...(totals.skipped || unsearched ? { partial: true } : {}), ...notes };
@@ -138226,11 +138335,12 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     async function finishAtStart() {
       later = async () => {}; const result = await finishMove();
       // Another start can have finished the move meanwhile. Then the folder of this one is a former copy: it must stay in the list.
-      host.confirm?.(); if (result !== PASSED) return result; later = null; return null;
+      // It is only read, because the file tools stay out of what it names (13bp guardRoots).
+      host.confirm?.(); if (result !== PASSED) return result; later = null; await oldState().catch(() => {}); return null;
     }
     async function tidyAtStart() {
       const orphans = later; if (!orphans) return; later = null;
-      await orphans().catch(() => {}); await noticeRehearsals().catch(() => {}); await forget([await real(host.dataRoot()), await real(p.resolve(host.works()))]).catch(() => {}); await catchUp().catch(() => {});
+      await orphans().catch(() => {}); await noticeRehearsals().catch(() => {}); await Promise.all([host.dataRoot(), p.resolve(host.works())].map(real)).then(forget).catch(() => {}); await catchUp().catch(() => {});
     }
     async function finishMove(until = host.now() + 3000, looks = 20) {
       // While a move is open the usual place can be missing for a moment. A folder of the former product name counts as the

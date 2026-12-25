@@ -101,6 +101,8 @@ ok(JSON.stringify(importLines) === JSON.stringify([
   // 零第三方库、零裸包名。
   "import { createQuietCard } from './quiet-card.js';",
   "import { createStewardDecisions } from './steward-decisions.js';",
+  // 3.3: "Earlier conversations" next to "New conversation" (a list to read; the module holds no state of the shell).
+  "import { bindOldTalks } from './steward-old-talks.js';",
   // 123-M2（37 号文 §3.5）：安静卡的「稍后」改成真 snooze 之后，建不成那条 reminder 要 toast
   // 一句（成功才收卡）。toast 住 util.js（零 import 的叶子）。形态仍然不变：本域内相对路径、
   // 零第三方库、零裸包名。

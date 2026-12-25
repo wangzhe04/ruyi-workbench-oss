@@ -816,6 +816,12 @@ export function stewardActErrorMessage(error, translate) {
 // 流事件里算「在动手」的那几类（presence 的 phase 由它切到 calling_tool，§8.3 working 态）。
 const STEWARD_TOOL_EVENT_TYPES = Object.freeze(['tool_use', 'tool_use_update', 'tool_progress', 'tool_result']);
 
+// 是哪一家不认密钥：原话里点了名的那一家，没点名就是管家此刻用的那一家。
+function stewardFailureView(errorClass, raw, config) {
+  const view = turnErrorView({ errorClass, raw }), cfg = config || {};
+  return view && { ...view, providerId: namedProviderId(raw, cfg.providers) || String(cfg.stewardProviderId || cfg.activeProvider || '') };
+}
+
 export function createStewardConversation({
   api = async () => null,
   state = null,
@@ -1463,12 +1469,7 @@ export function createStewardConversation({
   }
   function storedFailureView(message) {
     const segment = (Array.isArray(message.segments) ? message.segments : []).findLast(item => item && item.type === 'error');
-    return segment ? failureView(segment.errorClass, segment.text) : null;
-  }
-  // 是哪一家不认密钥：原话里点了名的那一家，没点名就是管家此刻用的那一家。
-  function failureView(errorClass, raw) {
-    const view = turnErrorView({ errorClass, raw }), cfg = (state && state.config) || {};
-    return view && { ...view, providerId: namedProviderId(raw, cfg.providers) || String(cfg.stewardProviderId || cfg.activeProvider || '') };
+    return segment ? stewardFailureView(segment.errorClass, segment.text, state && state.config) : null;
   }
   function paintFailure(row, node, view, retry) {
     const say = node || row.querySelector('.steward-say') || row.appendChild(el('p', 'steward-say', ''));
@@ -2162,7 +2163,7 @@ export function createStewardConversation({
           { code: 'steward.unsupported_engine', params: {}, message: String(reply.message || '') });
         return;
       }
-      const failure = failureView(reply.errorClass, reply.message);
+      const failure = stewardFailureView(reply.errorClass, reply.message, state && state.config);
       if (failure) { paintFailure(row, node, failure, () => sendToSteward(sourceMessage, opts)); return; }
       if (!say && node) { const said = stewardErrorText(reply.message || reply.error); node.textContent = said ? stewardReason(reply, t) : t('stewardShell.chat.streamFailed'); }
       keepRefused(row, reply, sourceMessage, opts, said);

@@ -42,6 +42,21 @@ let fx, oldStarted = false;
     run.ok(old.json?.session?.messages?.length === 0, 'HTTP session is truly empty after UI reset');
     await send('browser fresh');
     run.ok(Boolean(await fx.waitForEval(`document.getElementById('stewardFeed').textContent.includes('FRESH_REPLY')`)), 'new conversation receives a fresh reply');
+    // The old talk is not lost: it opens again, to read.
+    const openList = `document.getElementById('stewardOldTalks')?.click(), true`, dialog = `document.querySelector('.steward-old-talks')`;
+    const noToken = await request(fx.appPort, 'GET', '/api/steward/talks', null, 'invalid');
+    run.ok(noToken?.status === 403, 'the earlier conversations need the token as well');
+    await fx.evaluate(openList);
+    const row = await fx.waitForEval(`${dialog}?.querySelector('.onboard-wiz-card')?.textContent || null`, 60);
+    run.ok(/browser old/.test(row || '') && /\d/.test(row || ''), 'the list of earlier conversations shows when, and the first words');
+    await fx.evaluate(`${dialog}?.querySelector('.onboard-wiz-card')?.click(), true`);
+    const read = await fx.waitForEval(`${dialog}?.querySelector('.steward-msg-user .steward-say')?.textContent || null`, 60);
+    run.ok(read === 'browser old' && await fx.evaluate(`!${dialog}.querySelector('input, textarea') && document.getElementById('stewardFeed').textContent.includes('FRESH_REPLY')`), 'it opens to read, and the conversation of now stays as it is');
+    if (process.env.RUYI_SHOT) require('fs').writeFileSync(process.env.RUYI_SHOT, Buffer.from((await fx.cdp.send('Page.captureScreenshot', {})).data, 'base64'));
+    await fx.evaluate(`document.querySelector('.modal-foot .steward-act')?.click(), true`);
+    run.ok(await fx.evaluate(`Boolean(${dialog}) && Boolean(${dialog}.querySelector('.onboard-wiz-card').offsetParent) && !${dialog}.querySelector('.steward-msg').offsetParent`), 'back to the list');
+    await fx.evaluate(`document.querySelector('.steward-old-talks').closest('.modal-backdrop').__cancel(), true`);
+    run.ok(zh['stewardShell.chat.newConversationDone'].includes(zh['stewardShell.oldTalks.title'] || '?') && !/还不能|目前/.test(zh['stewardShell.chat.newConversationDone']), 'the sentence after "New conversation" names the button that opens the old one');
     run.ok(fx.exceptions.length === 0, 'browser has no uncaught exceptions');
   } catch (error) { run.fail(error.stack || error); }
   finally { if (fx) await fx.close(); run.done(); }
