@@ -3,7 +3,9 @@
 // contains them is missing from rows and total, the model has no say in it, and what was found is shown when time runs out.
 // The checker below has code of its own on purpose. It must not use 06h1, or it would repeat its mistakes.
 const { test } = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs'), path = require('node:path');
-const { fixture, actual } = require('../lib/fulltext-consumer-fixture');
+const { fixture: timed, actual } = require('../lib/fulltext-consumer-fixture');
+// Nothing here may depend on how fast the computer is. Where time matters, the test moves the clock itself.
+const fixture = async options => { const f = await timed(options); f.stopClock(); return f; };
 const { installModel } = require('../lib/session-search-model');
 
 const words = vm.runInNewContext(actual('06h1-search-words.js') + '\nSearchWords;', { Intl });
@@ -212,5 +214,24 @@ test('a conversation that waits to be read again is named to the page, and to no
   const value = await f.ui('copper'); assert.deepEqual(ids(value), ['B']); assert.deepEqual([...value.rereading], ['A'], 'not the new one, not the deleted one');
   assert.equal((await f.model('copper')).rereading, undefined);
   assert.equal((await f.ui('copper', f.projectKey('C:/elsewhere'))).rereading, undefined, 'another project is not even named');
-  f.changeConfig({ sessionSearchIndexPausedV1: false }); const after = await f.ui('copper'); assert.ok(ids(after).includes('A')); assert.equal(after.rereading, undefined);
+  f.changeConfig({ sessionSearchIndexPausedV1: false }); const after = await f.ui('copper'); assert.ok(ids(after).includes('A')); assert.equal(after.rereading, undefined); assert.equal(after.waiting, undefined);
+});
+
+test('the page learns whom the number of unread conversations is made of, and a deleted one is not among them', async t => {
+  const f = await fixture(); t.after(() => f.close()); const put = (id, title) => f.put(id, [{ id: 'm', role: 'user', content: 'rain' }], { head: { title, kind: 'mission', cwd: 'C:/work' } });
+  const remove = async id => { for (const name of [id + '.json', id + '.messages.ndjson']) fs.rmSync(path.join(f.sessions, name)); await f.hooks.retireSession(id); };
+  await put('Old', 'weather'); await f.ui('copper'); f.changeConfig({ sessionSearchIndexPausedV1: true });      // nobody reads anything from here on
+  await put('New', 'copper'); const seen = await f.ui('copper');
+  assert.deepEqual([seen.results.map(row => row.id).join(), seen.coverage.pendingSessions, [...seen.waiting].join()], ['New', 1, 'New'], 'found by its name, its text is not read yet');
+  assert.equal((await f.model('copper')).waiting, undefined, 'a tool gets the number only');
+  await remove('New'); const after = await f.ui('copper'); assert.deepEqual([after.results.length, after.coverage.pendingSessions, after.waiting], [0, 0, undefined]);
+});
+
+test('a conversation too long for one request is named, so that nobody counts it after it was deleted', async t => {
+  const { f, slow, search, ids } = await slowLibrary(t, 3, n => 'copper wire ' + n); assert.equal((await search()).total, 3);
+  // S0 is the newest, so its list is read first: thirteen seconds, more than the request has for reading.
+  let reads = 0; slow.on = true; Object.defineProperty(slow, 'list', { get: () => reads++ ? 0 : 13000 });
+  const first = await search(); assert.deepEqual([first.coverage.cutShort, first.cut, first.waiting], [1, 'S0', undefined]);
+  const rest = await search(first.next); assert.deepEqual([ids(rest).join(), rest.next, rest.cut, rest.coverage.cutShort], ['S1,S2', undefined, undefined, undefined]);
+  reads = 0; const tool = await f.model('copper'); assert.equal(tool.coverage.cutShort, 1); assert.equal(tool.cut, undefined, 'a tool gets the number only');
 });

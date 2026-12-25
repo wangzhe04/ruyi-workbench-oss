@@ -95,7 +95,7 @@ let agentRoleDraft = [];
 // 输入/下拉变化、加角色、删/恢复默认置脏；保存成功、从服务端重载草稿清除。
 let agentRoleDirty = false;
 let agentRoleScopeApplied = 'global';   // 当前草稿对应的范围：切范围被取消时据此把下拉退回去
-const markRoleDirty = () => { agentRoleDirty = true; };
+const markRoleDirty = (on = true) => { agentRoleDirty = on !== false; const host = $('agentRoleEditorList'); if (host) host.dataset.dirty = String(agentRoleDirty); };   // settings-unsaved.js reads it
 const confirmDiscardRoles = () => confirmDanger({ titleKey: 'role.discardTitle', bodyKey: 'role.discardBody', okKey: 'role.discardOk' });
 function captureAgentRoleDraft() {
   const cards = [...document.querySelectorAll('#agentRoleEditorList .agent-role-edit-card')];
@@ -190,7 +190,7 @@ function resetAgentRoleDraft() {
     for (const r of (agentRoleLibraryData.globalRoles || [])) map.set(r.id, map.has(r.id) ? mergeRoleDraft(map.get(r.id), r) : JSON.parse(JSON.stringify(r)));
     agentRoleDraft = [...map.values()];
   }
-  agentRoleDirty = false;
+  markRoleDirty(false);
   agentRoleScopeApplied = scope;
   renderAgentRoleEditors();
 }
@@ -209,7 +209,7 @@ async function loadAgentRoles(opts) {
     resetAgentRoleDraft();
     if (data.projectRolesError) toast(t("toast.rolesLoadFail", { p1: apiErrText({ error: data.projectRolesError }) }), 'err');
   } catch (e) {
-    agentRoleLibraryData = null; agentRoleLoadedFor = null; agentRoleDraft = []; agentRoleDirty = false; renderAgentRoleEditors();
+    agentRoleLibraryData = null; agentRoleLoadedFor = null; agentRoleDraft = []; markRoleDirty(false); renderAgentRoleEditors();
     toast(t("toast.rolesLoadFail", { p1: apiErrText(e) }), 'err');
   }
 }
@@ -218,7 +218,7 @@ async function saveAgentRoles() {
   if (!agentRoleLibraryData || ($('agentRoleScope')?.value === 'project' && !sameFolder(agentRoleLoadedFor, currentWorkspace()))) { toast(t('toast.rolesNotLoaded'), 'err'); return; }
   captureAgentRoleDraft(); const scope = $('agentRoleScope')?.value || 'global';
   const roles = rolesToSave(agentRoleDraft, agentRoleLibraryData && agentRoleLibraryData.builtinRoles, scope);
-  try { await api('/api/agent-roles', { method: 'POST', body: JSON.stringify({ scope, cwd: currentWorkspace(), roles }) }); toast(t("toast.roleSaved"), 'ok'); agentRoleDirty = false; await loadAgentRoles(); }
+  try { await api('/api/agent-roles', { method: 'POST', body: JSON.stringify({ scope, cwd: currentWorkspace(), roles }) }); toast(t("toast.roleSaved"), 'ok'); markRoleDirty(false); await loadAgentRoles(); }
   catch (e) {
     // 项目里的角色文件写坏了:页面手里没有里面那些手写的角色。等人改好了,也要先刷新、读到它们,才能再存,不然一存就全没了。
     if (scope === 'project' && apiErrorInfo(e).code === 'storage.file_damaged') agentRoleLoadedFor = null;
@@ -271,7 +271,7 @@ function populateSubagentPreferenceSelects(providerValue, modelValue) {
     }
     // 编辑区里任何输入/下拉变化都置脏（事件委托：卡片每次重画，监听挂在不重画的列表容器上）。
     const editors = $('agentRoleEditorList');
-    if (editors) { editors.addEventListener('input', markRoleDirty); editors.addEventListener('change', markRoleDirty); }
+    if (editors) { editors.addEventListener('input', markRoleDirty); editors.addEventListener('change', markRoleDirty); editors.addEventListener('settings:discard', () => resetAgentRoleDraft()); }
     const provider = $('cfgSubagentPreferredProvider');
     if (provider) provider.onchange = () => populateSubagentPreferenceSelects(provider.value, '');
   }

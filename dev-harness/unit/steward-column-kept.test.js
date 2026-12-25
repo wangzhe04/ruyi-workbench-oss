@@ -144,7 +144,7 @@ test('the buttons under "it asks you" stay the same ones while the question does
   assert.equal(buttons().length, 0);
 });
 
-test('words begun for one question are never sent to the next one', async () => {
+test('words begun for one question are never sent to the next one', async t => {
   const { shell, $, rows } = world, sent = () => world.answers || [];
   const question = (id, text, more) => ({ id, type: 'question', status: 'pending', sessionId: 'sess_B', requestedAt: new Date().toISOString(), questions: [{ id: 'q', question: text, answerMode: 'text', allowOther: true, options: [], ...more }] });
   const card = async list => { world.asking = list; Object.assign(rows[1], list.length ? { aggregateState: 'needs_you', asksYou: { kind: 'question', text: list[0].questions[0].question } } : { asksYou: null, pending: {}, aggregateState: 'done' }); await shell.drawer.refreshOnce(); await tick(20); };
@@ -169,9 +169,11 @@ test('words begun for one question are never sent to the next one', async () => 
   assert.equal(sent().at(-1).questionId, 'q_E');
   // An option that was pressed for the question before does not answer the one that took its place under the hand.
   const pick = { answerMode: 'single', options: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }] }, count = sent().length;
+  // The clock of the page stands still here: on a busy machine more than the guard's 600 ms pass between drawing and pressing.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   await card([question('q_F', 'Keep it?', pick)]); await card([question('q_G', 'Remove it?', pick)]);
   const button = $('stewardDrawerAskOptions').querySelectorAll('button')[0]; button.onpointerdown?.(); button.click(); await tick(20); assert.equal(sent().length, count);
-  await new Promise(done => setTimeout(done, 650)); button.onpointerdown?.(); button.click(); await tick(20); assert.equal(sent().at(-1).questionId, 'q_G');
+  t.mock.timers.tick(650); button.onpointerdown?.(); button.click(); await tick(20); assert.equal(sent().at(-1).questionId, 'q_G'); t.mock.timers.reset();
   await card([]); world.asking = [];
 });
 
@@ -191,7 +193,7 @@ test('"It last said" keeps the numbers of a list with their words, and shows whe
 test('a refused key is told in the column as in the workbench, with "Change key", and the thread is not called wrapped up', async () => {
   const { shell, $, rows, state } = world, opened = [];
   const { createSessionExperienceDomain } = await load('session-experience.js'), { createChatStaticRenderer } = await load('chat-static-renderer.js'), { privacyFailure } = await load('privacy-failure.js');
-  const { errorCard } = createSessionExperienceDomain({ openModal: id => opened.push(id), switchSettingsTab: tab => opened.push(tab) });
+  const { errorCard } = createSessionExperienceDomain({ privacyFailure, openModal: id => opened.push(id), switchSettingsTab: tab => opened.push(tab) });
   const { turnFailureCard } = createChatStaticRenderer({ privacyFailure, errorCard });
   const page = () => new Proxy({}, { get: () => () => {} });
   shell.drawer.setResultViews({ artifactsView: page, changesView: page, failureCard: (segment, msg) => turnFailureCard(segment, msg, ['fixKey', 'providers']) }, null);
@@ -202,6 +204,11 @@ test('a refused key is told in the column as in the workbench, with "Change key"
   const buttons = box.querySelectorAll('.error-card-actions button');
   assert.equal(buttons.length, 1, 'only "Change key": trying again is among the things one can say below');
   buttons[0].click(); assert.deepEqual(opened, ['settingsModal', 'providers']);
+  // A thread of Claude Code that protection does not let begin: the reason stands in both places. The button for another engine opens the
+  // menu of the thread in the workbench, so only the workbench has it.
+  const refusal = { type: 'error', text: 'privacy.engine_not_supported', errorClass: '', code: 'privacy.engine_not_supported' }, card = offer => turnFailureCard(refusal, { role: 'assistant' }, offer);
+  assert.deepEqual([card(null), card(['fixKey', 'providers'])].map(one => [one.textContent.includes('privacy.failure.engine'), one.querySelectorAll('.error-card-btn').length]), [[true, 1], [true, 0]]);
+  assert.ok(turnFailureCard({ ...refusal, text: 'privacy.image_expired', code: 'privacy.image_expired' }, { role: 'assistant' }), 'a picture whose time is over has a sentence, too');
   assert.match($('stewardDrawerActivityDoing').textContent, /stoppedSince/);
   assert.equal(box.parentNode.id, 'stewardDrawerLastSay', 'a part of the overview: the other pages of the column hide it');
   await shell.drawer.openThread('sess_A'); await tick(20);

@@ -309,7 +309,9 @@ async function startBrowserFixture(opts = {}) {
     const gone = new Promise(resolve => fx.server.once('exit', resolve)); killTree(fx.server); await gone;
     await between(); fx.server = serve();
     const back = await waitForHttp(appPort, 'GET', '/health', result => result.status === 200);
-    fx.token = readToken() || fx.token; return Boolean(back);
+    // 新的 token 可能比 /health 晚写出来一点:拿着旧的去发,每一发都是 403。
+    const old = fx.token; for (let i = 0; i < 50 && (fx.token = readToken() || old) === old; i++) await sleep(100);
+    return Boolean(back);
   };
   const up = await waitForHttp(appPort, 'GET', '/health', result => result.status === 200);
   ok(Boolean(up), 'F0 工作台起来了');

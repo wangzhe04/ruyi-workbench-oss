@@ -156,9 +156,20 @@ function streamChat(body) {
       }
       const good = await test({ ...provider, id: 'draft10-ok', baseUrl: listedGw.url + '/anthropic' });
       ok(good && good.ok === true && good.models.length > 0 && good.probe === 'completion', `G10 协议对:清单与补全都通(got ${JSON.stringify(good && { ok: good.ok, probe: good.probe })})`);
+      ok(good && good.answered === true, 'G10b the model has really answered, and the reply says so');
       const g11 = await test({ ...provider, id: 'draft11', baseUrl: listedGw.url + '/anthropic', model: 'broke-model' });
       ok(g11 && g11.ok === false && g11.code === 'provider.test_no_credit' && g11.errorClass === 'provider_no_credit', `G11 402 → 余额用尽(got ${JSON.stringify(g11 && { ok: g11.ok, code: g11.code })})`);
     } finally { await listedGw.close(); }
+
+    // ── G13 somebody answers the door, but no model does: a web page or an empty shell with 200 is connected, not answered ──
+    for (const [label, type, page] of [['web page', 'text/html', '<html>login</html>'], ['shell', 'application/json', '{"ok":true}']]) {
+      const door = http.createServer((req, res) => { req.resume(); const list = /\/models$/.test(req.url || ''); res.writeHead(200, { 'content-type': list ? 'application/json' : type }); res.end(list ? '{"data":[{"id":"m"}]}' : page); });
+      await new Promise(resolve => door.listen(0, '127.0.0.1', resolve));
+      try {
+        const g13 = await test({ id: 'door-' + type.length, label: 'door', type: 'openai-compat', baseUrl: `http://127.0.0.1:${door.address().port}/v1`, model: 'm', models: [] });
+        ok(g13 && g13.ok === true && g13.answered === false, `G13 ${label}: no answer is claimed (got ${JSON.stringify(g13 && { ok: g13.ok, answered: g13.answered, code: g13.code })})`);
+      } finally { await new Promise(resolve => door.close(resolve)); }
+    }
 
     // ── G12 只做语音识别的服务:没有对话接口,清单拿到就是通了 ──
     let speechList = '{"object":"list","data":[{"id":"qwen3-asr-auto"},{"id":"chatty"}]}', speechChats = 0;

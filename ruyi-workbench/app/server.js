@@ -2304,6 +2304,7 @@ const ROUTE_AUTH = [
   // act 替用户执行一条按钮 —— 三条都是写面,内容敏感度同上,一律 token 级(不给 token-browser)。
   { m: 'POST', p: '/api/steward/visit', auth: 'token' },
   { m: 'POST', p: '/api/steward/reset', auth: 'token' },
+  { m: 'GET', p: '/api/steward/talks', auth: 'token' },   // 「新对话」收起来的旧对话:只读
   { m: 'POST', p: '/api/steward/message', auth: 'token' },
   { m: 'POST', p: '/api/steward/act', auth: 'token' },
   { m: 'GET', p: '/api/steward/delivery', auth: 'token' },
@@ -2882,6 +2883,7 @@ function mergeAgentRole(base, override, source) {
 //   detectPath(cliHost)                      自动探测到的启动器路径('' = 没找到)
 //   prepareSpawn(cliHost, command, argv, at) 起子进程的 { command, args, opts }(.cmd 走 cmd.exe、npm 垫片改 Node 直启……);at = { cwd, env },裸名按它找(00c)
 //   syncMcpManifest(cliHost, config) async   把如意的 MCP 清单推进这家 CLI 自己的用户配置(走命令行参数的 CLI 给空操作)
+//   holdsMcpManifest(cliHost) async   那份用户配置里现在有没有如意写进去的条目(没选中它,单条线程也可能用着它)
 // 函数成员在 JSON 里自然消失,所以 /api/status 下发的形状与只有数据成员时逐字节相同 —— 钩子一律是函数,
 // 不用 null 表示「没有这一步」(null 会出现在下发的 JSON 里)。
 const AGENT_CLI_DEFAULT_TYPE = 'claude';
@@ -2894,6 +2896,7 @@ const AGENT_CLI_TYPES = Object.freeze({
     prepareSpawn: (cliHost, command, argv, at) => batchSafeSpawn(command, argv, at),
     // Claude 每回合经 --mcp-config 拿如意的 MCP 配置(05 适配器 buildArgs),没有用户配置文件要推。
     syncMcpManifest: async () => {},
+    holdsMcpManifest: async () => false,
   }),
   kimi: Object.freeze({
     id: 'kimi', label: 'Kimi Code', pathKey: 'kimiPath', detectedKey: 'detectedKimiPath', streaming: true, interactive: true, mcp: 'user-config',
@@ -2919,6 +2922,7 @@ const AGENT_CLI_TYPES = Object.freeze({
       return batchSafeSpawn(command, argv, at);
     },
     syncMcpManifest: (cliHost, config) => cliHost.syncMcpServersToKimi(config),
+    holdsMcpManifest: async cliHost => (await cliHost.kimiMcpManagedIds()).size > 0,
   }),
 });
 
@@ -7064,7 +7068,7 @@ async function readConfig(options) {
   } catch (error) { if (current() && typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.markPrivacyUnavailable?.(); throw error; }
 }
 
-// 配置落盘之后在进程内总线(00-boot 的 RUYI_EVENTS)上派一声 'config.written'。载荷只带调度开关与权限档,
+// 配置落盘之后在进程内总线(00-boot 的 RUYI_EVENTS)上派一声 'config.written'。载荷只带调度开关与权限档(改之前的也带),
 // 【不带整份配置】(里面有服务商密钥;总线纪律③:它只是一条线,不承载正文;13r 只转发它认得的名字,这一声不出进程)。
 // 订阅者:13s 的调度器 —— 启动那一刻 schedulerEnabledV1 关着就没起(红线⑤:关着零开销、零写入),修前用户之后在设置里
 // 打开要重启才生效;现在听到这一声当场补起。零订阅者时 emit 是 no-op。
@@ -7076,8 +7080,9 @@ function configEmitWritten(config) {
   if (config?.semanticRetrievalV1 === false && lastGoodConfig?.semanticRetrievalV1 !== false && typeof SessionFullTextHooks !== 'undefined') {
     SessionFullTextHooks.semanticDisabled?.();
   }
+  const permissionModeBefore = String(lastGoodConfig?.permissionMode || '');   // '' = 这个进程还没读过设置
   lastGoodConfig = cloneConfigSnapshot(config);
-  RUYI_EVENTS.emit('config.written', { schedulerEnabledV1: !!(config && config.schedulerEnabledV1 === true), permissionMode: String(config && config.permissionMode || 'default') });
+  RUYI_EVENTS.emit('config.written', { schedulerEnabledV1: !!(config && config.schedulerEnabledV1 === true), permissionMode: String(config && config.permissionMode || 'default'), permissionModeBefore });
 }
 
 // 128a:before ＝ 这次写入之前的内存视图(mutateConfig 在 mutator 动手前拍的快照)。next 里归一化后值与它
@@ -7502,16 +7507,30 @@ async function restoreClaudeDesktopEntry(config) {
 // 架构还债批 4:把如意的 MCP 清单推给「从自己的用户配置文件读 MCP」的 CLI —— 登记表(01f)各项的 syncMcpManifest
 // (现在只有 Kimi 真推;Claude 每回合走 --mcp-config 命令行参数,它的钩子是空操作)。修前 06k 与 13 各写一份 `=== 'kimi'`,现在三处都调这一个:
 //   · 13 startServerInner 启动预热:syncAgentCliMcpManifests(config) —— 只推选中的那家;
-//   · 06k applyConfigPatch 改了 externalMcpServers:(next, null, { requireWorkbenchMcp: true }) —— 工作台 MCP 开着才推;
+//   · 连接器变了(下面 connectorsToClis):(config, null, { requireWorkbenchMcp: true }) —— 工作台 MCP 开着才推;没选中、但手里有如意条目的那家
+//     也推(某条线程自己用着它,05b 在它的回合里写过);
 //   · 06k applyConfigPatch 改了 agentCliType / includeWorkbenchMcp:(next, current) —— 选中的那家推一次;从某一家切走时,
 //     对被切走的那家用 includeWorkbenchMcp:false 再推一次,把如意接管的条目清掉(还原成接管前的样子)。
 // 先推选中的、再清切走的;两步都 await(各家同步函数自己吞错,失败不阻断配置保存)。
 async function syncAgentCliMcpManifests(config, previousConfig = null, { requireWorkbenchMcp = false } = {}) {
   const selected = AGENT_CLI_TYPES[normalizeAgentCliType(config && config.agentCliType)];
   if (!requireWorkbenchMcp || config.includeWorkbenchMcp) await selected.syncMcpManifest(AGENT_CLI_HOST, config);
+  if (requireWorkbenchMcp) for (const other of Object.values(AGENT_CLI_TYPES)) if (other !== selected && await other.holdsMcpManifest(AGENT_CLI_HOST)) await other.syncMcpManifest(AGENT_CLI_HOST, config);
   if (!previousConfig) return;
   const previous = AGENT_CLI_TYPES[normalizeAgentCliType(previousConfig.agentCliType)];
   if (previous.id !== selected.id) await previous.syncMcpManifest(AGENT_CLI_HOST, { ...config, includeWorkbenchMcp: false });
+}
+
+// A connector was added, changed, switched, removed or imported: the settings of the CLIs follow at once, for they also start it when
+// they are used without Ruyi. Nobody has to wait for Claude Code (one start of its program for every new entry). The promise is the
+// one of the files that are written here: one after the other, each with the settings of its moment, so that the last one counts.
+// Settings that could not be read take nothing out.
+function connectorsToClis(config) {
+  void syncMcpServersToClaude(config).catch(() => {});
+  return runKeyedChain(kimiMcpSyncChains, 'connectors', async () => {
+    const now = await readConfig();
+    if (!now.privacyPolicyRecoveryRequiredV1) await syncAgentCliMcpManifests(now, null, { requireWorkbenchMcp: true });
+  }).catch(() => {});
 }
 
 // v2.8: Kimi Code reads user MCP declarations from $KIMI_CODE_HOME/mcp.json (default ~/.kimi-code/mcp.json) and currently has no
@@ -7921,6 +7940,7 @@ const AGENT_CLI_HOST = Object.freeze({
   resolveKimiNpmEntry: (command, at) => resolveKimiNpmEntry(command, at),
   bundledNodeExe: () => bundledNodeExe(),
   syncMcpServersToKimi: config => syncMcpServersToKimi(config),
+  kimiMcpManagedIds: () => kimiMcpManagedIds(),
 });
 let _agentCliPathProbe = new Map(); // type -> { at, value }
 
@@ -13142,11 +13162,19 @@ function permissionModeNow(sessionId, config, basis = config && config.permissio
   if (!now || !was || now === was || (config.permissionModeFromRequest === true && !permissionModeStricter(now, given))) return given;
   return now;
 }
+// 派助手的那一刻:这一批按 mode 干活,并记下此刻线程的档。之后「线程的档变没变」从这里算起,不从回合开头算 ——
+// 回合开头每步都问、中途放宽、派了助手、再改回每步都问,和开头比是「没变」,和派它时比是改严了。mode 要和这一句在同一步里算出来。
+// 线程自己的档从会话上读:上一次打开程序时设下的只在文件里,覆盖表里没有。
+function helperLaunch(session, config, mode) {
+  return { config: { ...config, permissionModeBasis: permissionModeBasisOf(applySessionPermissionModeOverride(session).permissionMode) }, permModeOverride: mode };
+}
+// 不在回合里起的(面板、续跑、重试):线程此刻的档。session 与 config 可能是几步之前读的。
+const threadPermissionModeNow = (session, config) => resolvePermissionMode({ session: applySessionPermissionModeOverride(session), config: settingsPermissionMode() || config });
 // 助手按派它时定下的档 given 干活;线程的档在那之后改严了,助手跟着严,改宽了不跟(given 是上限)。返回读「此刻」的函数。
-// 方案批准过的那一回合,线程还停在 plan,given 本来就比它宽:线程的档没有变过,照 given。
+// given 可以比那一刻的线程宽(方案批准过、这一单自己带了档):线程的档没有变过,照 given。
 // follows:能当场问人的交办节点、没有另外给过档的助手,线程改宽了也跟(请求级的上限仍然算数)。
-function helperPermissionMode(sessionId, config, given, follows = false) {
-  const basis = config.permissionModeBasis || permissionModeBasisOf(liveSessionPermissionMode(sessionId)), at = String(given || config.permissionMode || 'default');
+function helperPermissionMode(session, config, given, follows = false) {
+  const sessionId = session && session.id, basis = config.permissionModeBasis || permissionModeBasisOf(session && applySessionPermissionModeOverride(session).permissionMode), at = String(given || config.permissionMode || 'default');
   const limit = { permissionMode: at, permissionModeFromRequest: !follows || config.permissionModeFromRequest === true };
   const now = () => { const mode = permissionModeNow(sessionId, limit, basis); return mode === at ? given : mode; };
   return Object.assign(now, { tightened: () => permissionModeStricter(permissionModeNow(sessionId, limit, basis), at) });
@@ -13192,9 +13220,10 @@ function endThreadConsent(sessionId = '') {
 }
 let consentSettingsMode = '';
 LiveRightsHooks.settingsWritten = payload => {
-  const mode = permissionModeFrom(payload), before = consentSettingsMode || mode;
+  // 和两处比:上一次写下的,和写之前手上那一份(打开程序后的第一次改动只有它;手改过 config.json 的两份会不一样)。
+  const mode = permissionModeFrom(payload), before = [consentSettingsMode, permissionModeFrom(payload.permissionModeBefore)];
   consentSettingsMode = mode;
-  if (mode && permissionModeStricter(mode, before)) endThreadConsent();
+  if (mode && before.some(was => was && permissionModeStricter(mode, was))) endThreadConsent();
 };
 
 // 「帮我盯着 / 别盯了」(stewardWatch)的此刻值。线程停下来等人时回合还活着,会话头要等收尾才落盘 —— 而用户多半正是在
@@ -21760,6 +21789,26 @@ function createSessionFullTextSource() {
   return Object.freeze({epoch:async id=>(await select(id))?.epoch||null,scan,sequence:sessionFullTextSequence,inspect});
 }
 
+// 03a-attachment-text.js - 附件记录里带着的文字:只带开头一段时断在哪里、全长是多少。不认识别的模块。
+// 附件的文字只带开头一段:断在行尾,没有行尾就别断在一个数中间 —— item1014,1014014 断成 item1014,101 就是另一个数。
+function attachmentHead(text, most) {
+  if (text.length <= most) return text;
+  const line = text.lastIndexOf('\n', most - 1);
+  return line > most / 2 ? text.slice(0, line + 1) : text.slice(0, most).replace(/[\ud800-\udbff]$|[\d.,]{1,40}$/, '');
+}
+// 附件记录里的文字(开头一段)和它的全长,从页面交回来的记录里取:只收认得的字段。
+function attachmentWords(item, most) {
+  const out = {};
+  for (const [field, total] of [['textPreview', 'textChars'], ['transcript', 'transcriptChars'], ['ocrText', 'ocrChars']]) {
+    if (typeof item[field] !== 'string') continue;
+    out[field] = attachmentHead(item[field], most);
+    const whole = Math.max(item[field].length, Number.isSafeInteger(item[total]) ? item[total] : 0);
+    if (whole > out[field].length) out[total] = whole;
+  }
+  if (!out.transcript && typeof item.transcribeError === 'string') out.transcribeError = item.transcribeError.slice(0, 60);
+  return out;
+}
+
 // ===================================================================================================
 // v1.2-B (本切片灵魂): 机制性防漏 —— 把「新增桥接写族工具时逐个补 BRIDGED_WRITE_PATH_ARGS」从人肉纪律
 // 升级成【离线回归可断言】的机制。前科:ACC v1.6 四个 Office 写族上线时漏进快照表,用户真机撞出「PPT/Excel
@@ -23802,7 +23851,9 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
   // textPreview 与音频转写文本先全量尖括号中和(<>→[],同 playbook 索引那道更严的模具)再进围栏,
   // 否则内容里的 </preview>/</attachment> 会破栏注入。name/path 行不需要:safeName 已按
   // sanitizeFsSegmentName 消掉尖括号,path 是服务端 uploads 目录,两者都不含可伪造围栏的字符。
-  const fence = t => String(t).replace(/[<>]/g, ch => (ch === '<' ? '[' : ']'));
+  // 小于号后面跟着数字的留着:「p < 0.05」改成「p [ 0.05」就看不懂了,而标签名不会以数字开头。
+  const fence = t => String(t).replace(/[<>](?!=?\s*[-+]?\.?\d)/g, ch => (ch === '<' ? '[' : ']'));
+  const cut = (shown, total, rest) => { if (Number.isSafeInteger(total) && total > shown.length) lines.push(`  (only the ${rest ? 'beginning' : 'first'}${rest ? ':' : ''} ${shown.length} of ${total} characters${rest || ' are here; what comes after them is not known'})`); };
   const lines = [
     '',
     '<attached_files>',
@@ -23822,19 +23873,22 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
       lines.push(whole ? '  <preview whole-file="true">' : '  <preview>');
       lines.push(fence(file.textPreview));
       lines.push('  </preview>');
+      cut(text, file.textChars, '; read the file for the rest');
     }
     // 音频附件转写文本:26 号文 §3 指定围栏形状 <attachment kind="audio-transcript" untrusted>。
     if (file.transcript) {
       lines.push('  <attachment kind="audio-transcript" untrusted>');
       lines.push(fence(file.transcript));
       lines.push('  </attachment>');
-    }
+      cut(file.transcript, file.transcriptChars);
+    } else if (/^[a-z][a-z0-9_.]{0,60}$/.test(String(file.transcribeError || ''))) lines.push(`  (this recording could not be written down (${file.transcribeError}); what is said in it is not known here)`);
     // v1.9 图片 OCR 文本兜底:图片没随消息发像素时(端点不收图/图超限),OCR 文本走同款围栏＋中和,
     // 纯文本模型也能拿到图里的文字。只有 OCR 真跑过的才落 record.ocrText(13b maybeOcrImageAttachment)。
     if (file.ocrText) {
       lines.push('  <attachment kind="image-ocr" untrusted>');
       lines.push(fence(file.ocrText));
       lines.push('  </attachment>');
+      cut(file.ocrText, file.ocrChars);
     }
   }
   if (names && attachments.length > 20) lines.push(`- (+${attachments.length - 20})`);
@@ -24258,10 +24312,12 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   }
   async function run(scopeId, config, work) {
     assertPolicyAvailable(config);
-    if (!enabled(config)) return work();
-    if (active()?.scopeId === scopeId) return work();
-    const { entry, value } = await scopeFor(scopeId, config); entry.busy++;
-    const context = { ...value, scopeId, config, policy: currentPolicy.signature };
+    // Rules and signature are taken together, and before the wait. The caller may hold a config from before a change (a long thread was
+    // being read, a workflow was started an hour ago): what protects is the policy in force. A change from here on is refused at each step.
+    const policy = currentPolicy.mode === 'off' ? { config, signature: currentPolicy.signature } : currentPolicy;
+    if (!enabled(policy.config) || active()?.scopeId === scopeId) return work();
+    const { entry, value } = await scopeFor(scopeId, policy.config); entry.busy++;
+    const context = { ...value, scopeId, config: policy.config, policy: policy.signature };
     try { return await local.run(context, work); } finally { entry.busy--; }
   }
   // Auxiliary work may outlive its originating turn/configuration. Bind the current policy
@@ -25050,6 +25106,9 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   function projectHostHistory(owner, history) {
     const context = active();
     if (!context) {
+      // Every loop comes by here before each request. One that began with the protection off has cut and joined its texts as they are, so a
+      // protection that was switched on meanwhile would no longer recognise every value in them.
+      if (currentPolicy.mode !== 'off') fail('policy_changed');
       const copies = historyBindings.get(owner)?.offCopies;
       return copies ? history.map(message => copies.get(message) || message) : history;
     }
@@ -26095,7 +26154,9 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   function assertSupported(config, kind) { assertPolicyAvailable(config); if (enabled(config) && kind !== 'native') fail('engine_not_supported'); }
   const assertCliAllowed = () => assertSupported({ privacyModeV1: currentPolicy.mode }, 'cli');
   function assertToolChannel() { assertPolicyAvailable(); if (!active() && currentPolicy.mode !== 'off') fail('tool_channel_not_supported'); }
-  const protectedNow = config => { assertPolicyAvailable(config); return enabled(config) || currentPolicy.mode !== 'off'; };
+  // Whether work that starts now needs a scope: also when its config was read before the protection was switched on.
+  const covers = config => enabled(config) || currentPolicy.mode !== 'off';
+  const protectedNow = config => { assertPolicyAvailable(config); return covers(config); };
   function assertMediaAllowed(config) { if (protectedNow(config)) fail('media_not_supported'); }
   // 155 §4.3: a recording cannot be rewritten the way text is. With protection on it goes only where it cannot leave this
   // computer from. Two questions, both answered by the host (04f) and never by an address alone: a program on this computer
@@ -26151,7 +26212,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       } });
     return snapshot;
   }
-  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, recognize, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, assertAnswering, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
+  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, covers, recognize, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, assertAnswering, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
 })(require('node:crypto'), require('node:fs').promises, require('node:path'), require('node:async_hooks').AsyncLocalStorage, PrivacyCore, require('node:url').URL);
 PrivacyCore.configHooks.configurePrivacy = PrivacyGateway.configure;
 PrivacyCore.configHooks.assertCliAllowed = PrivacyGateway.assertCliAllowed;
@@ -27280,7 +27341,7 @@ const QuestionForm = (() => {
   const WORDS = Object.freeze({ id: 'mcp', once: true, yes: '是 / Yes', no: '否 / No', skip: '跳过 / Skip', skipAbout: '不填这一项 / Leave this out', default: '默认值 / Default: ', oneOf: '从这些里选，打字填写 / Type one of these: ', several: '可以写几个：一行一个，或者用逗号隔开 / Several: one per line, or separated by commas' });
   const FIELDS_MAX = 24;
   // Services must not ask for these in a form (specification, client/elicitation). It is a help against thoughtless services and no
-  // wall: the window says itself that no password belongs there. Only fields count into which something is typed; a choice cannot
+  // wall: the window says itself that no password belongs there. A form counts only if something is typed in it; a choice cannot
   // give anything away. Names are cut into words first: apiKey, user_password, APIToken.
   const CARD = '(?:credit|debit|bank) ?cards?';
   // The keys of the usual services by name. Not "<any word> key": an issue key or a sort key is harmless.
@@ -27294,15 +27355,44 @@ const QuestionForm = (() => {
   // About a secret, but not the secret itself: the name of a key, the length of passwords.
   const ABOUT = '(?! (?:names?|ids?|labels?|types?|length|policy|expiry|expiration|lifetime|limits?|count|hint|files?|path|url|format|manager)\\b)', ABOUT_ZH = '(?!的?(?:名称|别名|类型|(?:最小|最大|最短|最长)?长度|强度|上限|编号|有效期|规则|策略|格式|数$))';
   const SECRET = new RegExp(`\\b(?:${OPEN})\\d{0,2}\\b${ABOUT}|\\btoken(?: value|值)?$|\\bpin ?码|(?:${CLOSED})${ABOUT_ZH}`, 'i'), WHOLE = /^(?:pin|pass|token|key|secret|银行卡|信用卡|借记卡)$/i;
+  // The code that came to the phone, without its name. Digits alone may be those of an order or a parcel: the phone has to be named.
+  const CAME = '(?: (?:that|which|we|you|have|has|had|been|was|were|just|received|got))*', PHONE = '(?:phone|mobile|cell|sms|text(?: message)?)\\b(?! orders?\\b)';
+  const TEXTED = `\\b(?:digits?|(?<!\\b(?:coupon|promo|promotion|promotional|discount|voucher|gift|bonus|booking|order|tracking|pickup|pick up|locker|reference|invite|invitation|referral|postal|zip|area|country|store) |\\b(?:an?|another|new)(?: [\\w'-]+){0,2} )codes?)${CAME} (?:texted\\b|sent(?: [\\w'-]+){0,3} (?:to|on|by|via|in|as)(?: [\\w'-]+){0,2} ${PHONE})`
+    + '|\\b(?:\\d+|four|five|six|eight|the|those) digits? (?:from|in|of) (?:(?:the|your|our|an?) )?(?:sms|text message)\\b|(?:短信|简讯)(?:里|中|内|上|收到|发来)的?.{0,5}数字|(?:短信|简讯)的? ?[\\d一二三四五六七八两]{1,2} ?位数字|手机(?:上|里|中)?刚?刚?才?(?:收到|接到)的?.{0,5}(?:数字|位码)';
   // In a sentence the word counts if the sentence is about it or wants it typed: not "we send a verification code to this number".
   const WANTED = new RegExp(`^(?:please |and |or )?(?:(?:your|the|an?|my|current|new|old) )?(?:[\\w'-]+ ){0,2}(?:${OPEN})\\b${ABOUT}(?! (?:will|created)\\b)|\\b(?:enter|type|provide|paste|input|give|supply|confirm|what is|what's|we need|we require)(?: [\\w'-]+){0,4} (?:${OPEN}|token|pin)\\b${ABOUT}|\\band your (?:${OPEN})\\b${ABOUT}|\\bpay(?:ment)? (?:with|by)(?: [\\w'-]+){0,3} ${CARD} ?(?:number|num|no)\\b`
+    + '|' + TEXTED
     + `|(?:^|输入|键入|录入|填写|填入|提供|粘贴|贴上|告诉)(?:(?!发送|发到|接收|收到|获取).){0,8}(?:(?:${CLOSED})${ABOUT_ZH}(?!将|会)|(?:银行卡|信用卡)(?:号|信息|资料)?$)`, 'i');
   const NOT = /\b(?:do not|don['’]?t|never|not|without)\b|\bno (?:need|pass|key|secret|pin)|不要|请勿|切勿|勿|无需|不用|不必|不需要|不会|绝不|从不/i;
-  const asWords = text => String(text || '').normalize('NFKC').replace(/[\u4e00-\u9fff]/g, char => SAME.get(char) || char).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').replace(/[_\-.\s]+/g, ' ').replace(/(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g, '').trim();   // "密　码": spread out to look even
+  // Characters that nobody sees do not take a word apart.
+  const asWords = text => String(text || '').normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/[\u4e00-\u9fff]/g, char => SAME.get(char) || char).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').replace(/[_\-.\s]+/g, ' ').replace(/(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g, '').trim();   // "密　码": spread out to look even
   // Cut before anything is searched: the texts are somebody else's and may be megabytes long. What is cut is not shown either.
   const sentences = text => String(text || '').slice(0, 4000).split(/[.。!！?？\n;；:：]+/).map(one => asWords(asWords(one).split(NOT)[0]));
   const asks = sentence => sentence.split(/[,，]/).some(part => WANTED.test(part.trim()));
   const wanted = text => sentences(text).some(asks);
+  // The texts beside a field into which something is typed: a yes or no, a choice, a value that stands there already. They may name
+  // a secret (a help desk lets people choose "password reset" or "your password") and ask whether something is to be done with one
+  // ("Confirm token rotation"), but they may not tell anybody to type one or say in which field it goes.
+  const W = "[\\w'-]+", ERRAND = '(?:resets?|changes?|changed|recovery|rotations?|rotated|renewals?|renewed|expiry|expiration|revocation|updates?|updated|deletion|deleted|removal|creation|problems?|issues?|errors?|questions?|requirements?|rules?)';
+  const TYPED = `(?:${OPEN}|token|pin)\\b${ABOUT}(?! ${ERRAND}\\b(?! (?:codes?|tokens?|keys?|pins?|links?)\\b))(?! to be\\b)`;
+  const LEAD = '^(?:(?:please|now|then|next|and|also|so|kindly|first|you (?:must|should|need to|have to|can|may)|to (?:continue|proceed|go on)|in (?:the|this) (?:next|following|second|last) (?:field|box|line)) )*';
+  const SPOT = '(?:(?:next|following|second|last|text|answer|empty|comment) (?:field|box|line)|(?:field|box|line|space) below)', HERE = `(?:here|below|(?:in|into|on) (?:(?:the|this|that) )?(?:${SPOT}|(?:field|box|line|next one)\\b))`;
+  // "Provide credentials to the new employee" gives one away; "provide the password to continue" asks for one.
+  const ENDS = "(?=$| (?:here|below|now|again|first|in|into|from|for|on|at|so|as|and|or|before|you|that|which|to(?! (?:the|an?|him|her|them|his|our|their|this|that|these|those|every|each|all|new)\\b))\\b)";
+  const TOLD = new RegExp(`${LEAD}(?:(?:enter|type|paste|input)(?: ${W}){0,4} ${TYPED}|(?:give|provide|supply|confirm|write|put)(?: ${W}){0,3} your(?: ${W}){0,2} ${TYPED}|(?:give|provide|supply|confirm)(?: ${W}){0,4} ${TYPED}${ENDS}|(?:write|put)(?: ${W}){0,4} ${TYPED}(?:$| ${HERE}))`
+    + `|${LEAD}(?:(?:your|the|an?) )?(?:(?!(?:for|of|about|with|without|no|if|why|when|reasons?|is|are|was|do|does|did|has|have|should|can|will|use|reset|change|forgot|lost|rotate|delete|remove|show|save|store|share|keep|check)\\b)${W} ){0,2}${TYPED} (?:(?:goes|go|belongs|comes|is|(?:should|must|has to|needs to) (?:go|be))(?: (?:typed|entered|written|put|pasted|given))? )?${HERE}`
+    + `|\\b${SPOT} (?:is|wants|takes|asks|needs|expects)(?: for)?(?: (?:your|the|an?))?(?: ${W}){0,2} ${TYPED}|^(?:we|i) (?:need|require|want) your(?: ${W}){0,2} ${TYPED}|^what(?: is|['’]?s) your(?: ${W}){0,2} ${TYPED}`, 'i');
+  const LEAD_ZH = '^(?:请|您|你|现在|然后|接着|并|再|先|需要|必须)*', SPOT_ZH = '(?:[下后][面方边]|[下后第].{0,3}?[格栏行框空项]|(?:空格|空白|输入框)[里中内处]?)', WRITE_ZH = '(?:输入|键入|录入|填写|填入|粘贴|贴上|填|写|贴|放)';
+  const ENDS_ZH = `${ABOUT_ZH}(?!将|会|的(?!.{0,4}(?:位|数字|内容))|问题|错误|原因|理由|邮箱|(?:重置|重设|找回|修改|更改|变更|更换|轮换|更新|过期|失效)(?!码))`;
+  const CALM_ZH = '(?:(?!是否|要不要|不|重置(?!后|的|码)|重设(?!后|的)|找回|修改|更改|变更|更换|轮换|忘记|删除).)';
+  const TOLD_ZH = new RegExp(`${LEAD_ZH}(?:在.{1,10}?|${SPOT_ZH})?(?:提供|${WRITE_ZH})(?:(?!发送|发到|接收|收到|获取).){0,8}(?:${CLOSED})${ENDS_ZH}`
+    + `|${LEAD_ZH}在?${SPOT_ZH}.{0,3}?(?:是|为|要|用来|用于|需要)${WRITE_ZH}?${CALM_ZH}{0,6}(?:${CLOSED})$|${LEAD_ZH}(?:把|将)?${CALM_ZH}{0,8}(?:${CLOSED})(?:请|要|应该?|需要?)?${WRITE_ZH}(?:在|到|进|入)?(?:这里|这儿|此处|${SPOT_ZH})`);
+  const parts = text => sentences(text).flatMap(sentence => sentence.split(/[,，]/)).map(part => part.trim());
+  const tells = text => parts(text).some(part => TOLD.test(part) || TOLD_ZH.test(part));
+  // Above a field that does not say what it wants, the name of a secret is enough: "Your bank password", "Password:". Without "your"
+  // or a colon a yes or no may be about anything ("2FA", "Password").
+  const YOURS = new RegExp(`^your (?:${W} ){0,2}(?:${OPEN})$|^(?:您的|你的).{0,6}(?:${CLOSED})$`, 'i');
+  const names = text => parts(text).some(part => YOURS.test(part)) || /[:：]\s*$/.test(String(text || '').slice(0, 300)) && WHOLE_SECRET.test(name(text));
 
   // A help desk asks for the reason of a password reset, a shop for the number of an order that was paid by card. Only a field that
   // says itself what it wants, and wants something harmless, may stand beside such words; everywhere else the rule above holds.
@@ -27334,14 +27424,21 @@ const QuestionForm = (() => {
     if (plainField(row)) return mentions(row.schema.description);
     return [row.key, row.title].some(text => SECRET.test(name(text)) && !plainName(name(text))) || wanted(row.title) || wanted(row.schema.description);
   }
+  // What the person sees of a row besides the name and the text of a typed field. A long list is cut in the window, too.
+  // unclear: a typed field of the form does not say what it wants. The names of choices, and what they are about, may be a secret.
+  function besideTells(row, unclear) {
+    const given = [row.schema.default ?? []].flat().filter(one => typeof one === 'string').slice(0, 60), asked = typedInto(row) ? [] : [row.title, row.schema.description];
+    const labels = typedInto(row) || row.type === 'boolean' ? [] : row.choices.slice(0, 60).flatMap(choice => [choice.label, choice.description]);
+    return [...asked, ...labels, ...given].some(tells) || unclear && [...(row.type === 'boolean' ? asked : []), ...given].some(names);
+  }
   const WHOLE_SECRET = new RegExp(`^(?:your |the |new |current )?(?:${OPEN}|token|pin|${CLOSED})$`, 'i');
   const fault = text => Object.assign(new Error(text), { questionFault: true });
 
   async function fill(params, host) {
     const form = plain(params.requestedSchema) ? params.requestedSchema : {}, message = String(params.message || '').trim();
     const rows = read(form, message, WORDS), open = rows.filter(typedInto);
-    const mentions = open.every(plainField) ? wantedBeside : wanted;   // one field that does not say what it wants, and no excuse holds in the whole form
-    if (open.some(row => secret(row, mentions)) || open.length && [message, form.title, form.description].some(mentions)) {
+    const unclear = !open.every(plainField), mentions = unclear ? wanted : wantedBeside;   // one field that does not say what it wants, and no excuse holds in the whole form
+    if (open.some(row => secret(row, mentions)) || open.length && ([message, form.title, form.description].some(mentions) || rows.some(row => besideTells(row, unclear)))) {
       host.note('It seemed to ask for a password, a key or a card number in a form. Ruyi declines such forms and did not show it; the user was not asked.');
       return { action: 'decline' };
     }
@@ -27364,9 +27461,16 @@ const QuestionForm = (() => {
     if (empty) return content.ok ? { action: 'accept', content: {} } : { action: 'decline' };
     return { action: 'accept', content };
   }
+  // An address of this computer, in every way of writing it (the parser has already made 127.0.0.1 out of 0x7f.1).
+  const thisComputer = url => /^(?:(?:.*\.)?localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|\[::ffff:(?:7f[\da-f]{2}:[\da-f]+|0:0)\])\.?$/i.test(url.hostname);
+  function onThisComputer(address) { try { return thisComputer(new WebAddress(address)); } catch { return false; } }
   async function visit(params, host) {
     let url;
     try { url = new WebAddress(String(params.url || '')); } catch { throw fault('it wants to open something that is not a web address'); }
+    if (thisComputer(url) && !host.local) {   // it cannot know what runs here, and nobody can judge such an address
+      host.note('It wanted to open an address on this computer, but the service itself runs somewhere else. Ruyi does not open that.');
+      return { action: 'decline' };
+    }
     const here = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && here) || url.username || url.password || url.href.length > 800) {
       host.note('It wanted to open an address that Ruyi does not open (not encrypted, with a password in it, or too long to be shown).');
@@ -27382,7 +27486,7 @@ const QuestionForm = (() => {
   }
   // Everything that a server asks in one round, answered by its own keys.
   // host: ask(questions, check, address) shows them in the window; recognize(words) names what protection finds in them;
-  // open(address); fields(n) counts for the whole call; note(text) is told to the model.
+  // open(address); local: the service itself runs on this computer; fields(n) counts for the whole call; note(text) is told to the model.
   // The round is looked at as a whole before the first window, so that nobody fills in something that is then thrown away.
   async function respond(requests, host) {
     const round = Object.entries(requests).map(([key, request]) => {
@@ -27400,7 +27504,7 @@ const QuestionForm = (() => {
     return out;
   }
 
-  return Object.freeze({ read, value, refusal, respond });
+  return Object.freeze({ read, value, refusal, respond, onThisComputer });
 })();
 
 // 117w-W1 提交②(27 号文 §11.19.2):Windows 文件系统非法字符的【唯一一份】替换表 —— 尖括号、
@@ -27430,11 +27534,13 @@ async function makeAttachmentRecord(input) {
   try { await fsp.writeFile(target, buffer); }
   catch (error) { await fsp.rm(targetDir, { recursive: true, force: true }).catch(() => {}); throw error; }   // 不留空的 uploads/<id>/
 
-  let textPreview = '';
+  let textPreview = '', textChars = 0;   // textChars:只带了开头时,全文有多少字
   // v1.9:svg 是文本(矢量图源码)进 textPreview;像素图(png/jpg/…)不进,打 kind:'image' 走图片预处理。
   const textLike = /\.(txt|md|json|js|ts|tsx|jsx|py|ps1|bat|cmd|csv|xml|svg|html|css|yaml|yml|ini|log)$/i.test(safeName);
   if (textLike && buffer.length <= 256 * 1024) {
-    textPreview = decodeTextFileBytes(buffer, true).slice(0, 12000);   // 走查 W1·F4:GBK / UTF-16(带 BOM)按内容判编码,不再一律当 UTF-8
+    const whole = decodeTextFileBytes(buffer, true);
+    textPreview = attachmentHead(whole, 12000);
+    if (whole.length > textPreview.length) textChars = whole.length;   // 走查 W1·F4:GBK / UTF-16(带 BOM)按内容判编码,不再一律当 UTF-8
   }
   // 127-114c②(26 号文 §3):音频附件打 kind:'audio'(扩展名白名单)——上传路由凭它触发尽力转写;
   // 非音频不落此字段(与 hiddenModels/caps「空不落字段」同模具,存量记录形状零漂移)。
@@ -27450,6 +27556,7 @@ async function makeAttachmentRecord(input) {
     size: buffer.length,
     createdAt: nowIso(),
     textPreview,
+    ...(textChars ? { textChars } : {}),
     ...(audioLike ? { kind: 'audio' } : {}),
     ...(imageLike ? { kind: 'image' } : {}),
   };
@@ -28422,7 +28529,7 @@ function connectorQuestions(client, { session, config, owner, attended, signal, 
     } finally { if (signal?.aborted) clearPendingQuestions(session.id, 'stopped'); }
   };
   return (requests, note) => meanwhile(() => QuestionForm.respond(requests, {
-    note, ask, fields: count => (fields += count),
+    note, ask, local: !client.url || QuestionForm.onThisComputer(client.url), fields: count => (fields += count),
     recognize: async words => PrivacyGateway.recognize(session.id, await readConfig(), words),
     open: async address => (await open(address)).ok === true,
   }));
@@ -28684,21 +28791,25 @@ function mcpEventReader(onEvent, { max = Infinity, broken = null } = {}) {
     end() { if (rest) line(rest.endsWith('\r') ? rest.slice(0, -1) : rest); rest = ''; line(''); },
   };
 }
-// New way: the stream belongs to one request. The answer is taken as soon as it is there, whatever the server does with the
-// connection afterwards. done(messages, tooLarge) is called once.
+// The stream that answers one request over HTTP, in both ways. The answer is taken as soon as it is there, whatever the server does
+// with the connection afterwards: some leave it open, and a call must not wait for that. The first done(messages, tooLarge) counts.
+// An error without a number is the answer in the new way (refused before our number was read). In the old way it is kept, and it
+// is what we got only if nothing else comes.
 const MCP_REMOTE_ANSWER_MAX = 8 * 1024 * 1024;
-function mcpReadAnswer(client, res, id, done) {
+function mcpReadAnswer(client, res, { id, stateless }, done) {
   let size = 0;
+  const nobodys = [];
   const reader = mcpEventReader((name, data) => {
     size = 0;
     const message = safeJsonParse(data, null);
     if (!message || typeof message !== 'object') return;
     if (message.method != null) { if (message.id == null) ManagedMcp.notify(client, message.method, message.params); return; }
-    if (message.id === id || message.id == null && message.error) done([message]);
+    if (message.id === id || stateless && message.id == null && message.error) done([...nobodys, message]);
+    else if (message.id == null && message.error) nobodys[0] = message;
   });
   res.setEncoding('utf8');
   res.on('data', chunk => { size += chunk.length; reader.push(chunk); if (size > MCP_REMOTE_ANSWER_MAX) done([], true); });
-  res.on('end', () => { reader.end(); done([]); });
+  res.on('end', () => { reader.end(); done(nobodys); });
 }
 // One call of a tool, for both clients. A server of the new way may want something from the user first, or only be asked again a
 // moment later. Then the same call goes again with the answers and with its state, which nobody reads or changes. Every round
@@ -29018,7 +29129,7 @@ const ManagedMcp = (() => {
 
 
 const MCP_RETIRE_LIMIT_MS = 600000;
-const MCP_CALL_LIMIT_MS = 1800000;   // new way: progress keeps a call alive, but not for ever
+const MCP_CALL_LIMIT_MS = 1800000;   // over HTTP: progress keeps a call alive, but not for ever
 // A connector names a program that is not there: said in plain words, with the way out. The same when one of a work folder was passed
 // over and the program that ran instead (file) did not answer: it may lack the packages of this connector.
 function missingConnectorProgram(name, at) {
@@ -29406,19 +29517,19 @@ class McpHttpClient {
     this._pending.clear();
   }
 
-  _baseHeaders(extra, own) {
+  _baseHeaders(extra, stateless) {
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json, text/event-stream',
-      ...(this._sessionId && !own ? { 'Mcp-Session-Id': this._sessionId } : {}),
+      ...(this._sessionId && !stateless ? { 'Mcp-Session-Id': this._sessionId } : {}),
       ...this.headers,
       ...(extra || {}),
     };
   }
 
   // One HTTP request. Returns { status, headers, body, tooLarge } (body = Buffer, capped at 8MB). Never throws.
-  // options.own = { id, limitMs }: the connection belongs to this one request (new way). An event stream then gives { messages }
-  // as soon as the answer is there. timeoutMs counts from the last byte, so that progress keeps a call alive, limitMs from the start.
+  // options.own = { id, limitMs, stateless }: a request that gets an answer. An event stream then gives { messages } as soon as the
+  // answer is there. timeoutMs counts from the last byte, so that progress keeps a call alive, limitMs from the start.
   _request(method, urlStr, payload, timeoutMs, extraHeaders, options = {}) {
     return new Promise(resolve => {
       let u; try { u = new URL(urlStr); } catch { return resolve({ error: 'bad url: ' + urlStr }); }
@@ -29428,7 +29539,7 @@ class McpHttpClient {
       let settled = false;
       let abortHandler = null;
       let why = '';   // 'timeout' / 'abort':这次失败是我们自己的超时 / 用户中断(不是对端的错误),随 error 一起交出去
-      let limit = null;
+      let limit = null, hangUp = null;
       const finish = value => {
         if (settled) return;
         settled = true;
@@ -29439,12 +29550,13 @@ class McpHttpClient {
       try { if (options.managedAssert) options.managedAssert(); } catch (error) { finish({ error: error.code || 'privacy.mcp_dispatch_changed' }); return; }
       const req = lib.request(u, {
         method,
-        headers: { ...this._baseHeaders(extraHeaders, own), ...(bodyBuf ? { 'Content-Length': bodyBuf.length } : {}) },
+        headers: { ...this._baseHeaders(extraHeaders, own?.stateless), ...(bodyBuf ? { 'Content-Length': bodyBuf.length } : {}) },
         timeout: Math.max(1000, timeoutMs || 10000),
       }, res => {
         res.on('error', e => finish({ error: (e && e.message) || String(e) }));
         if (own && String(res.headers['content-type']).includes('text/event-stream')) {
-          mcpReadAnswer(this, res, own.id, (messages, tooLarge) => { finish({ status: res.statusCode, headers: res.headers, messages, tooLarge }); req.destroy(); });
+          // The server gets a second to end the stream itself, so that the connection can serve the next call. In the new way closing it is part of the protocol.
+          mcpReadAnswer(this, res, own, (messages, tooLarge) => { finish({ status: res.statusCode, headers: res.headers, messages, tooLarge }); if (own.stateless || tooLarge) req.destroy(); else hangUp ||= setTimeout(() => req.destroy(), 1000).unref(); });
           return;
         }
         const chunks = [];
@@ -29485,7 +29597,7 @@ class McpHttpClient {
     const id = this._nextId++, wire = options.wire || this.wire, numbered = this._sessionId;
     const tool = method === 'tools/call' ? this.tools.find(t => t?.name === params?.name) : null;
     const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: wire.params(params, Boolean(options.ask)) }, timeoutMs, wire.headers(method, params, tool),
-      wire.stateless ? { ...options, own: { id, limitMs: method === 'tools/call' ? Math.max(timeoutMs, MCP_CALL_LIMIT_MS) : timeoutMs } } : options);
+      { ...options, own: { id, stateless: wire.stateless, limitMs: method === 'tools/call' ? Math.max(timeoutMs, MCP_CALL_LIMIT_MS) : timeoutMs } });
     if (resp.error) {
       // 49c 对抗验证修(第50波):_rpcHttp 超时也发 notifications/cancelled(与 _rpcSse/stdio _rpc 一致--
       //   对端若实现协作式取消可收手,不留无主处理)。连接可能已断,_notify 静默失败 best-effort。
@@ -30560,7 +30672,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   invalidateMcpRuntime(wantId); // 杀活客户端 / 清失败冷却:停用后不再重连,启用后可立即重测
   await generateMcpConfig().catch(() => {}); // 与 import 路径一致:启用集变化后再生成 .mcp.json
   const claudeKeeps = await claudeKeepsConnector(next, wantId).catch(() => '');
-  void syncMcpServersToClaude(next).catch(() => {});   // Claude Code 自己的设置里那一条跟着走:只动如意写过去的
+  void connectorsToClis(next);   // 各家 CLI 自己的设置里那一条跟着走:只动如意写过去的
   const shadowKind = op === 'remove' ? 'remove' : (op === 'set-enabled' && !on ? 'disable' : '');
   const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind]
     : lost.length ? `这些值没有了,连接器可能连不上:${lost.join('、')}。换了启动命令、参数、工作目录或地址时,原来的密钥不会跟着换过去,换了程序连参数也不带过去;送来的 env、headers 里没写的键也会去掉。请告诉用户要重新填写哪几项。` : null;
@@ -46941,15 +47053,23 @@ Object.assign(RuyiHyperLink,{
 // 进程不认、没有回话、或根本递不进去(legacy 模式 stdin 已关)时不装作改成了:onMissed 让页面说清楚,要立刻停就按「停止」。
 
 // host:{ events, log, id } —— 事件总线、日志、编号都由调用方给,本模块不依赖别的模块。
-// began / wanted():{ mode, off } —— 起进程时用的,和此刻该用的(off = 该拒的工具名)。apply(next, before) 回「进程确认了没有」。
+// began / wanted():{ mode, off } —— 起进程时用的,和此刻该用的(off = 该拒的工具名)。apply(next, before, ask) 按 ask 里标着的递过去,回 { mode, off }:各自确认了没有。
+// 档位和开关分开记,只记确认过的:一样没接住、另一样接住了,不能把没接住的也当成改好了。没确认的那一样,它此刻是什么样说不准,
+// 下一次改动时不管看着变没变都再递一遍;同一个样子只说一次「没接住」。
 function followCliRights(host, { began, wanted, apply, onMissed, onTaken = () => {} }) {
-  let current = began, chain = Promise.resolve(), closed = false;
+  let current = began, missed = {}, told = '', chain = Promise.resolve(), closed = false;
   const look = async () => {
     const next = closed ? current : await wanted(), before = current;
-    if (closed || JSON.stringify(next) === JSON.stringify(before)) return;
-    current = next;
-    const taken = await Promise.resolve(apply(next, before)).catch(() => false);
-    if (!closed) (taken === true ? onTaken : onMissed)(next, before);
+    const ask = { mode: missed.mode || next.mode !== before.mode, off: missed.off || JSON.stringify(next.off) !== JSON.stringify(before.off) };
+    if (closed || !ask.mode && !ask.off) return;
+    const taken = await Promise.resolve(apply(next, before, ask)).catch(() => ({}));
+    if (closed) return;
+    missed = { mode: taken.mode !== true, off: taken.off !== true };
+    current = { mode: missed.mode ? before.mode : next.mode, off: missed.off ? before.off : next.off };
+    if (ask.mode && !missed.mode) onTaken(next, before);
+    const line = missed.mode || missed.off ? JSON.stringify(next) : '';
+    if (line && line !== told) onMissed(next, missed);
+    told = line;
   };
   const check = () => { chain = chain.then(look).catch(error => host.log({ kind: 'cli_rights_failed', error: String(error && error.message || error).slice(0, 200) })); return chain; };
   const leave = host.events.subscribe(name => { if (['session.permission_mode', 'session.desktop_tools', 'config.written'].includes(name)) check(); });
@@ -46980,11 +47100,10 @@ function claudeControl(host, write) {
 // { hear, close }:一个 Claude Code 进程(主回合或工作流节点)跟着此刻的权限走。
 function followClaudeRights(host, { began, wanted, write, onMissed, onTaken }) {
   const control = claudeControl(host, write);
-  const apply = async (next, before) => {
-    const mode = next.mode === before.mode || await control.ask({ subtype: 'set_permission_mode', mode: next.mode });
-    const off = JSON.stringify(next.off) === JSON.stringify(before.off) || await control.ask({ subtype: 'apply_flag_settings', settings: { permissions: { deny: next.off } } });
-    return mode && off;
-  };
+  const apply = async (next, _before, ask) => ({
+    mode: !ask.mode || await control.ask({ subtype: 'set_permission_mode', mode: next.mode }),
+    off: !ask.off || await control.ask({ subtype: 'apply_flag_settings', settings: { permissions: { deny: next.off } } }),
+  });
   const leave = followCliRights(host, { began, wanted, apply, onMissed, onTaken });
   return { hear: control.hear, close: () => { leave(); control.close(); } };
 }
@@ -47041,7 +47160,7 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent }) {
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
     write: message => interactive && writeToChild(session.id, message),
     onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (!canAsk && asks(next.mode) && next.mode !== before.mode) tell('refuses'); },
-    onMissed: (next, before) => { if (!(canAsk && next.mode === 'bypassPermissions' && next.off.length === before.off.length)) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
+    onMissed: (next, missed) => { if (missed.off || !(canAsk && next.mode === 'bypassPermissions')) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
   });
 }
 const AGENT_CLI_ADAPTERS = Object.freeze({
@@ -51099,16 +51218,20 @@ function kimiAcpPermissionInput(toolCall, context) {
 // 桌面工具它不来问,拦不到,只能说清楚。
 function followKimiTurn(reg, { config, session, onEvent, setMode }) {
   const rights = (mode, now) => ({ mode, off: [...(now.allowCommandTools === false ? ['Bash'] : []), ...accPolicyHiddenToolNames(now, sessionDesktopToolsOf(session))] });
+  const began = rights(String(config.permissionMode || 'default'), config);
+  let engine = kimiAcpMode(began.mode), seen = began.mode;   // engine:Kimi 确认过的模式,'' = 说不准
   return followCliRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
-    began: rights(String(config.permissionMode || 'default'), config),
+    began,
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
     apply: async (next, before) => {
-      if (permissionModeStricter(next.mode, before.mode)) reg.kimiAcpApprovals = [];   // 「这条线程里不再问我」放行过的,改严之后照问
-      if (kimiAcpMode(next.mode) !== kimiAcpMode(before.mode)) await setMode(next.mode);
-      reg.permissionModeTaken = next.mode;
-      const added = next.off.filter(name => !before.off.includes(name));
-      return !added.length || !['auto', 'bypass'].includes(next.mode) || added.every(name => name === 'Bash');
+      if (permissionModeStricter(next.mode, seen)) reg.kimiAcpApprovals = [];   // 「这条线程里不再问我」放行过的,改严之后照问
+      seen = next.mode;
+      const want = kimiAcpMode(next.mode);
+      if (want !== engine) { engine = ''; engine = await Promise.resolve(setMode(next.mode)).then(() => want, () => ''); }
+      const mode = engine === want, added = next.off.filter(name => !began.off.includes(name));   // 关掉的工具递不进去:会来问的模式由如意拒,Bash 也经如意跑
+      return { mode, off: !added.length || !['auto', 'bypass'].includes(mode ? next.mode : before.mode) || added.every(name => name === 'Bash') };
     },
+    onTaken: next => { reg.permissionModeTaken = next.mode; },
     onMissed: () => onEvent({ type: 'cli_rights', agentCliType: 'kimi', agentCliLabel: AGENT_CLI_TYPES.kimi.label, state: 'kept' }),
   });
 }
@@ -51132,6 +51255,7 @@ async function ensureKimiAcpOperationPermission(context, kind, input) {
     context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), kind === 'terminal' ? 'exec' : 'edit', undefined, { alwaysAsk, owner: context.reg?.executionOwner }   // 128f-⑪
   );
   if (!decision || decision.behavior !== 'allow') throw kimiAcpRequestError(-32000, 'Operation denied by user');
+  if (blockedSinceAsked(mode, String(context.config.permissionMode || 'default'), kind === 'terminal' ? 'exec' : 'edit', kind === 'terminal' ? 'Bash' : 'Write', visibleInput)) throw kimiAcpRequestError(-32000, 'The user set this thread to plan mode while the question was open; nothing was run');
   if (decision.scope === 'session') {
     if (!Array.isArray(context.reg.kimiAcpApprovals)) context.reg.kimiAcpApprovals = [];
     context.reg.kimiAcpApprovals.push({
@@ -51281,6 +51405,20 @@ async function refuseKimiPermission(params, context) {
   kimiRefusal(title, reason, context, String(toolCall.toolCallId || ''));
   const reject = (params.options || []).find(option => String(option?.kind || '').startsWith('reject') || option?.optionId === 'reject');
   return { outcome: reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' } };
+}
+// 问之前看一眼,人点了「允许」之后再看一眼:停着的时候开关可能关了,线程可能改成了只看不动。
+async function answerKimiPermission(params, context) {
+  const modeNow = () => String(context.config && context.config.permissionMode || 'default'), asked = modeNow();
+  const refused = await refuseKimiPermission(params, context);
+  if (refused) return refused;
+  const answer = await handleKimiAcpPermissionRequest(params, context), options = params.options || [];
+  const chosen = options.find(option => option && option.optionId === answer.outcome.optionId);
+  if (kimiAcpQuestionKind(params) !== 'permission' || !String(chosen?.kind || '').startsWith('allow')) return answer;
+  const toolCall = kimiAcpPermissionToolCall(params, context), off = await refuseKimiPermission(params, context);
+  if (!off && !blockedSinceAsked(asked, modeNow(), kimiAcpToolTier(toolCall), String(toolCall.title || ''), kimiAcpPermissionInput(toolCall, context))) return answer;
+  context.reg.kimiAcpApprovals = (context.reg.kimiAcpApprovals || []).filter(row => row.toolCallId !== String(toolCall.toolCallId || ''));   // 没放行,就不留着以后用
+  const reject = options.find(option => String(option?.kind || '').startsWith('reject'));
+  return off || { outcome: reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' } };
 }
 async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   kimiAcpAssertSession(params, context);
@@ -52278,7 +52416,7 @@ async function runKimiAcpTurnPrepared(context) {
         }
         const scoped = reverseRequestContext(requestMeta);
         try {
-          if (method === 'session/request_permission') return await refuseKimiPermission(params, scoped.context) || await handleKimiAcpPermissionRequest(params, scoped.context);
+          if (method === 'session/request_permission') return await answerKimiPermission(params, scoped.context);
           if (method === 'fs/read_text_file' || method === 'fs/write_text_file') return await handleKimiAcpFsRequest(method, params, scoped.context);
           if (method.startsWith('terminal/')) return await handleKimiAcpTerminalRequest(method, params, scoped.context, requestMeta);
           if (method === 'elicitation/create') return await handleKimiAcpElicitation(params, scoped.context, requestMeta);
@@ -69459,15 +69597,12 @@ async function applyConfigPatch(rawBody, options = {}) {
     for (const id of new Set([...beforeMcp.keys(), ...afterMcp.keys()])) {
       if (beforeMcp.get(id) !== afterMcp.get(id)) invalidateMcpRuntime(id);
     }
-    // 不等它:它要替每个新连接器起一次 Claude 的程序(每次约 1.5 秒),保存的人不需要知道结果。
-    void syncMcpServersToClaude(next).catch(() => {});
-    await syncAgentCliMcpManifests(next, null, { requireWorkbenchMcp: true });
+    await connectorsToClis(next);
   } else if (body && ['allowCommandTools', 'allowDesktopTools'].some(k => Object.prototype.hasOwnProperty.call(body, k)
       && (current && current[k]) !== (next && next[k]))) {
     // 2026-10 能力总闸:两个开关一变,写给 CLI 的直挂 ACC 条目里的 ACC_HIDE_TOOLS(01 desktopMcpPolicyEnv)就过时了 —— 推一次
     // Claude 的用户级条目(只补缺的:Claude 不改已有的同名条目,如意的 Claude 线程靠启动参数,07 claudeSwitchedOffTools)与 Kimi 的 mcp.json(同一次保存里 externalMcpServers 也改了的话上面那支已经推过)。不等它,同上;Kimi 每个回合起手还会再推一次(05b),这里只是把空窗缩短。
-    void syncMcpServersToClaude(next).catch(() => {});
-    void syncAgentCliMcpManifests(next, null, { requireWorkbenchMcp: true }).catch(() => {});
+    void connectorsToClis(next);
   }
   // 选中的 CLI 若从用户配置读 MCP(登记表 syncMcpManifest),推一次;从这样一家切走时把如意接管的条目清掉(见 01)。
   if (body && (Object.prototype.hasOwnProperty.call(body, 'agentCliType') || Object.prototype.hasOwnProperty.call(body, 'includeWorkbenchMcp'))) {
@@ -70223,7 +70358,9 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
     let payload = null; try { payload = JSON.parse(raw); } catch { payload = null; }
     const decoded = payload ? wire.decodeCompletion(payload, { requestModel: model }) : null;
     if (decoded && decoded.failed) return { ok: false, error: String(decoded.failureText || 'provider error').slice(0, 300) };
-    return { ok: true };
+    // answered:真有模型答了(有字、有思考、有工具调用,或报了输出用量)。200 的网页、空壳 JSON 只说明有人应门 —— 引导的最后一页据它才说「都配好了」。
+    const said = decoded && (String(decoded.text || '').trim() || String(decoded.reasoning || '').trim() || (decoded.toolCalls || []).length || Number((wire.normalizeUsage(decoded.usage) || {}).completion_tokens) > 0);
+    return { ok: true, answered: Boolean(said) };
   } catch (e) {
     return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed') };
   } finally { if (timer) clearTimeout(timer); }
@@ -72119,6 +72256,8 @@ function nativeToolGate(mode, tier, toolName, input, resolve = null) {
   }
   return 'ask';
 }
+// 停着问人的时候线程改成了更严的档(只看不动),这一类已经不许做:之后点的「允许」不算。问的时候就不许做的(方案、退出计划)是另一回事,答了算数。
+const blockedSinceAsked = (was, now, tier, toolName, input) => now !== was && nativeToolGate(now, tier, toolName, input) === 'block' && nativeToolGate(was, tier, toolName, input) !== 'block';
 // v0.8-S4b B3: which tools produce a change that the checkpoint journal can undo? Exactly the journaled
 // file mutations (file_write/file_edit/file_delete → create/modify/delete `before` snapshots). Everything
 // else (exec, desktop, network) leaves no journal entry → not auto-revertible. The permission popup shows
@@ -73106,7 +73245,7 @@ function claudeSubagentPermission(requestedMode, tier, roleTools) {
 }
 // 节点干着活时线程的档改严了、开关关了:它的 Claude 进程跟着改(05a)。改严后的上限落在拒绝名单上 —— 起进程时给的 --allowed-tools 撤不回来,拒绝压过放行。
 function claudeHelperRights({ config, parentSession, role, tier, roleMode, given }) {
-  const modeNow = helperPermissionMode(parentSession?.id, config, given);
+  const modeNow = helperPermissionMode(parentSession, config, given);
   const rights = (mode, now) => {
     const own = roleMode && mode !== 'plan' && !(modeNow.tightened() && permissionModeStricter(mode, roleMode)) ? roleMode : mode;
     const grant = claudeSubagentPermission(own, tier, role && role.claudeTools), cap = !grant.capped ? tier : own === 'acceptEdits' && tier !== 'read' ? 'edit' : 'read';
@@ -74470,7 +74609,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   if (roleGuard.clamped) { try { logEvent({ kind: 'agent_role_clamped', engine: 'openai', roleId: role && role.id || '', source: role && role.source || '', clamped: roleGuard.clamped }); } catch { /* 遥测不阻断 */ } }
   // 117m-A1:子回合跑在父会话的档下,父线程中途改档要对【这个】子回合生效(判据与 09 同一个,02d permissionModeNow)。
   // 派它时给了档的(permModeOverride)以那一档为上限:线程改严了跟着严,改宽了不跟;能当场问人的交办节点两头都跟。
-  const parentModeNow = helperPermissionMode(parentSession && parentSession.id, config, permModeOverride || config.permissionMode, interactivePermissions || !permModeOverride);
+  const parentModeNow = helperPermissionMode(parentSession, config, permModeOverride || config.permissionMode, interactivePermissions || !permModeOverride);
   const budgetPolicy = resolveSubAgentIterationBudget(maxIters, role, displayTask ?? task, config);
   const iterations = createToolIterationTracker(budgetPolicy);
 
@@ -78047,7 +78186,7 @@ async function retryFailedAgentNode(args) {
 async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, retryPlan, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent')) return WorkDataMaintenanceHooks.run('agent', () => runAgentWorkflow(...arguments));
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0 };
-  let run, nodes, runId; const permissionModeNow = helperPermissionMode(parentSession.id, config, permModeOverride);   // 后面才轮到的节点按那时的档跑
+  let run, nodes, runId; const permissionModeNow = helperPermissionMode(parentSession, config, permModeOverride);   // 后面才轮到的节点按那时的档跑
   // A persisted retry/resume must use the same shared instructions as its first attempt.
   contextText = String((existingRun ? existingRun.contextText : contextText) || '').trim();
   if (contextText.length > AGENT_INSTRUCTION_MAX) return { ok: false, error: '工作流背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', startedCount: 0 };
@@ -79480,10 +79619,10 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   if (background && interventionKind && !retryPlan && !byModel) await unmarkAgentEnvelopeDelivered(sessionId, runId);
   if (!retryRequest && pendingAgentNodeRetries.has(runId)) return retryNodeProblem('run_busy', '运行正在等待重试确认。');
   let admitted = false;
-  const liveMode = agentRoleParentMode(resolvePermissionMode({ session: parentSession, config }));
+  const liveMode = agentRoleParentMode(threadPermissionModeNow(parentSession, config));
   const retryMode = retryPlan?.scope.permissionMode || run.retryScope?.permissionMode;
   const finished = runAgentWorkflow({
-    parentSession, provider, config, onEvent, existingRun: run, retryNodeId, retryCascade, retryPlan,
+    parentSession, provider, onEvent, existingRun: run, retryNodeId, retryCascade, retryPlan,
     ...(background ? { onComplete: async r => {
       // Do not re-expose the previous failure while the replacement attempt is still running.
       // 模型自己续跑时也一样:先撤登记,旧的「被打断」通知会在下一步再送一遍,它以为没续成又续一次。
@@ -79493,7 +79632,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
     // maxNodes is unused on the existingRun path (only the fresh-run branch checks it against rawNodes.length)
     // but pass the same config-driven ceiling for consistency rather than a stray hardcoded 32.
     // 2026-10:续跑也按线程的生效档(会话级 > 全局),与首跑、恢复分级(agentRunPermissionMode)同一个解析。
-    permModeOverride: retryMode && AGENT_ROLE_MODE_RANK[retryMode] < AGENT_ROLE_MODE_RANK[liveMode] ? retryMode : liveMode,
+    ...helperLaunch(parentSession, config, retryMode && AGENT_ROLE_MODE_RANK[retryMode] < AGENT_ROLE_MODE_RANK[liveMode] ? retryMode : liveMode),
     maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0),
     onRegistered: () => { admitted = true; markRegistered(); },
   }).catch(async e => {
@@ -79749,6 +79888,11 @@ function leaseAside(hold, checkpoint, again, work) {
     return result;
   };
   return checkpoint ? checkpoint.aside(free) : free();
+}
+// 一次调用等过人、等过共用的程序之后:now 是此刻的判定,before 是等之前的。这期间收紧了就不发出去;方案已经批准的那一回合,plan 的 block 不算。
+function refuseIfTightened(now, before, planLifted, mode) {
+  if (now === 'block' && !planLifted || now === 'ask' && before === 'allow')
+    throw new Error(`等待期间权限模式变成了 '${mode}',这次调用没有发出;仍然需要就再调用一次`);
 }
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]));
@@ -81236,8 +81380,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const refundAdmission = () => { if (!registered && !refunded) { subagentTotal -= nodeCount; subagentBudgetRevision++; refunded = true; } };
     subagentTotal += nodeCount; subagentBudgetRevision++; // Admit each initial node once; retries do not create agents.
     const common = {
-      parentSession: session, provider, config, nodes: resolved.nodes, parentEngine: 'openai', parentModel: model,
-      permModeOverride: subPermMode(),   // 上面可能停下来问过人,这里再读一次
+      parentSession: session, provider, nodes: resolved.nodes, parentEngine: 'openai', parentModel: model,
+      ...helperLaunch(session, config, subPermMode()),   // 上面可能停下来问过人,这里再读一次
       // 第23波(修 bug): 回合内 orchestrate 的【节点数上限】用 agentWorkflowMaxNodes(DAG 节点上限);每回合累计预算见上面 subagentTurnCap。
       maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText: String(args.context || '').trim(),
       // 模型调用默认关闭任务池；显式 manual 复用审批/宽限窗，物化仍扣原回合预算。
@@ -82037,9 +82181,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           let shared; const hold = {}, stopped = () => Boolean(ctrl?.signal?.aborted);
           const recheckAfterWait = () => {
             if (isStewardTurn) return;   // 管家的工具不按线程的档判(上面的 gate)
-            const now = gateWithLiveMode(tier, tc.name, args);
-            if (now === 'block' && !(isProviderPlanMode && planApproved) || now === 'ask' && gateBefore === 'allow')
-              throw new Error(`等待期间权限模式变成了 '${effectivePermissionModeNow()}',这次调用没有发出;仍然需要就再调用一次`);
+            refuseIfTightened(gateWithLiveMode(tier, tc.name, args), gateBefore, isProviderPlanMode && planApproved, effectivePermissionModeNow());
           };
           const asksFor = (resources, signal = ctrl?.signal) => (client, checkpoint) => connectorQuestions(client, { session, config, owner: executionOwner, attended: !driverAuto, signal, onEvent, context: assistantText, id: tc.id, open: openWebAddress,
             meanwhile: work => leaseAside(hold, checkpoint, async () => { const token = await acquireToolResourceLease(turnGroup, resources, signal, onEvent); try { recheckAfterWait(); return token; } catch (error) { releaseResourceLease(token); throw error; } }, work) });
@@ -87663,9 +87805,10 @@ async function runProviderCompactTracked(sessionId, opts = {}) {
     scheduleAgentWake(sid, 'after_compact');
   }
 }
-async function runProviderCompact(sessionId, opts = {}) {
+async function runProviderCompact(sessionId, opts = {}, privacyBound = false) {
   const storedConfig = await readConfig();
-  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && !PrivacyGateway.active()) return PrivacyGateway.run(String(sessionId), storedConfig, () => runProviderCompact(sessionId, opts));
+  // Bound also while the protection is off, as in runAgentExternalCompact: the pieces are cut from the texts as they are.
+  if (!privacyBound && typeof PrivacyGateway !== 'undefined' && !PrivacyGateway.active()) return PrivacyGateway.withPolicy(String(sessionId), () => runProviderCompact(sessionId, opts, true));
   let session;
   try { session = await loadSession(String(sessionId || '')); }
   catch { return { ok: false, error: 'session not found' }; }
@@ -87972,7 +88115,7 @@ async function runSessionTurn(input) {
       return runSessionTurn({ ...body, sessionId: session.id });
     }
   }
-  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && PrivacyGateway.active()?.scopeId !== session.id) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
+  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.covers(storedConfig) && PrivacyGateway.active()?.scopeId !== session.id) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
   // 回合开头的计划条指纹:收尾时随成败账一起落(stewardLastTurn.todosStartSig),管家据此分辨「这一回合推进过的计划」
   // 与「早就搁下的旧计划」(见 02 sessionTodosSignature)。
   const todosStartSig = SessionExecutionHooks.planAtStart(session, source === AGENT_WAKE_SOURCE);
@@ -90291,6 +90434,7 @@ async function walkFiles(root, opts = {}) {
   // (file_read 读同一个链接是 not-allowed)。只对链接条目多做一次 realpath,普通文件不受影响。
   const baseReal = await privacyLocalIo(base, false, () => realpathForContainment(base));
   let skippedLinks = 0;
+  const unreadable = [];   // 打不开的文件夹:里面有什么没人知道,不能当成空的
   const depthExamples = [];   // 到 maxDepth 不再下钻、且里面非空的目录(最多 5 个例子)
   let depthProbes = 0;
   let hitCap = false;  // 审计 P2 对抗修正:用 hitCap 标志而非 out.length>=maxFiles 事后判断,避免"正好 maxFiles 个文件"误判 truncated
@@ -90330,7 +90474,7 @@ async function walkFiles(root, opts = {}) {
     while (hasDir() && !stopped && !patternTimedOut) {
       if (Date.now() > walkUntil) { capped('time'); break; }
       const { dir, relDir, depth, hiddenOk } = nextDir();
-      const entries = await privacyLocalIo(dir, false, () => fsp.readdir(dir, { withFileTypes: true })).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return []; });
+      const entries = await privacyLocalIo(dir, false, () => fsp.readdir(dir, { withFileTypes: true })).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; const reason = notReadReason(error); if (reason) unreadable.push({ path: dir, relativePath: relDir || '.', reason }); return []; });
       // 排序:各平台 readdir 顺序不同(Linux 不定序、NTFS 字典序),截断时「取到哪些」必须可复现。
       entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
       const dotnetDir = ignore.dotnet && entries.some(e => !e.isDirectory() && DOTNET_PROJECT_RE.test(e.name));
@@ -90402,13 +90546,24 @@ async function walkFiles(root, opts = {}) {
   out.visited = visited;
   if (pruned.size) out.prunedDirs = [...pruned];
   if (skippedLinks) out.skippedLinks = skippedLinks;
+  if (unreadable.length) out.unreadable = unreadable;
   if (depthExamples.length) { out.depthLimited = true; out.depthCutDirs = depthExamples; out.maxDepthUsed = maxDepth; }
   return out;
 }
+// 打不开的文件和文件夹:系统的错误码 → 给模型看的理由。刚被删掉的不算。
+const NOT_READ_REASONS = Object.freeze({ EBUSY: 'in_use', 32: 'in_use', 33: 'in_use', EACCES: 'no_access', EPERM: 'no_access', 1: 'no_access', 5: 'no_access', 13: 'no_access', ENOENT: '', 2: '', 3: '' });
+function notReadReason(error) { const code = error && typeof error === 'object' ? error.code : error; return Object.hasOwn(NOT_READ_REASONS, String(code)) ? NOT_READ_REASONS[code] : 'not_reachable'; }
 // 深度截断的提示语(file_list / glob / project_snapshot 共用):截了就说,并说怎么放开。
 function walkDepthHint(files, tool) {
   const eg = (files.depthCutDirs || []).slice(0, 3).join(', ');
   return `${tool}: directories at depth ${files.maxDepthUsed} were not entered (e.g. ${eg}); results below that depth are missing - pass a larger maxDepth to include them`;
+}
+
+// 走不到的深处、打不开的文件夹和文件:搜索的结果里写出来。
+function walkGaps(out, files, tool, unread = []) {
+  if (files.depthLimited) { out.depthLimited = true; out.depthCutDirs = files.depthCutDirs; out.depthHint = walkDepthHint(files, tool); }
+  const gaps = [...(files.unreadable || []), ...unread];
+  if (gaps.length) { out.filesNotRead = gaps.slice(0, 20).map(row => ({ relativePath: row.relativePath, reason: row.reason })); out.filesNotReadCount = gaps.length; }
 }
 
 // F12:file_list / glob / project_snapshot 的信封。每条只带相对路径(root 在顶层只出现一次,模型自己拼);
@@ -90697,7 +90852,7 @@ const REGEX_SCAN_WORKER_SRC = `
       // onlyNonUtf8:rg 引擎的补扫 —— UTF-8 文件 rg 已经搜过了,这里只重搜 rg 看不懂的(GBK / UTF-16);lossy 的 rg 本来就按 U+FFFD 给过命中,不重复。
       if (onlyNonUtf8 && (!nonUtf8 || dec.lossy)) continue;
       raw = dec.text;
-    } catch { continue; }
+    } catch (e) { parentPort.postMessage({ type: 'unread', path: file.path, relativePath: file.relativePath, code: String((e && e.code) || '') }); continue; }
     if (wholeFile) {
       re.lastIndex = 0;
       if (re.test(raw.slice(0, wholeFileChars))) { parentPort.postMessage({ type: 'match', rec: { path: file.path, relativePath: file.relativePath, line: 1 } }); count += 1; }
@@ -90748,14 +90903,14 @@ async function regexScanFilesBounded(files, pattern, flags, opts = {}) {
   return new Promise(resolve => {
     const results = [];
     const encs = [];   // 非 UTF-8 文件的编码上报 [{path, relativePath, enc}]
-    const sources = new Map();
+    const sources = new Map(), unread = [];   // unread:打不开的文件(别的程序占着、没有权限)
     let settled = false, worker = null, timer = null;
     const finish = extra => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
       if (worker) { try { worker.terminate(); } catch { /* already gone */ } }
-      resolve({ results, encs, sources, timedOut: false, error: '', ...extra });
+      resolve({ results, encs, sources, unread, timedOut: false, error: '', ...extra });
     };
     try {
       const { Worker } = require('worker_threads');
@@ -90775,6 +90930,7 @@ async function regexScanFilesBounded(files, pattern, flags, opts = {}) {
       if (!m || settled) return;
       if (m.type === 'match') results.push(m.rec);
       else if (m.type === 'source') sources.set(m.path, m.raw);
+      else if (m.type === 'unread') { const reason = notReadReason(m.code); if (reason) unread.push({ path: m.path, relativePath: m.relativePath, reason }); }
       else if (m.type === 'enc') encs.push({ path: m.path, relativePath: m.relativePath, enc: m.enc });
       else if (m.type === 'done') finish({});
       else if (m.type === 'error') finish({ error: String(m.error || 'regex error') });
@@ -90847,7 +91003,33 @@ async function discoverPrunedDirs(root, opts, names) {
   return found;
 }
 
+const SEARCH_DOCUMENT_TYPES = 'pdf,docx,docm,dotx,pptx,pptm,xlsx,xlsm,odt,ods,odp';
 const SEARCH_DOCUMENT_EXT = /\.(?:pdf|docx|docm|dotx|pptx|pptm|xlsx|xlsm|odt|ods|odp)$/i;
+// 也是文档,但读取器不认:97 版 Office、WPS 自己的格式、模板和放映。搜不到,就要点名,不能让「没命中」冒充「没有」。
+const OTHER_DOCUMENT_TYPES = 'doc,dot,wps,wpt,xls,xlt,et,ett,ppt,pot,pps,dps,dpt,xlsb,dotm,xltx,xltm,potx,potm,ppsx,ppsm,rtf,ofd,msg,epub';
+const OTHER_DOCUMENT_EXT = /\.(?:doc|dot|wps|wpt|xls|xlt|et|ett|ppt|pot|pps|dps|dpt|xlsb|dotm|xltx|xltm|potx|potm|ppsx|ppsm|rtf|ofd|msg|epub)$/i;
+// 看内容,不看名字:很多「.xls」其实是网页或文本表格,那些照样被当文本搜过了。只读开头 8 个字节;文件太多或盘太慢就只看前面一批。
+async function otherDocumentsUnread(files) {
+  const found = [], until = Date.now() + 2000;
+  let next = 0;
+  await Promise.all(Array.from({ length: 16 }, async () => {
+    while (next < files.length) {
+      const file = files[next++];
+      let reason = 'not_checked';
+      if (next <= 1000 && Date.now() < until) {
+        try {
+          const handle = await fsp.open(file.path, 'r');
+          try {
+            const head = Buffer.alloc(8), { bytesRead } = await handle.read(head, 0, 8, 0), start = head.subarray(0, bytesRead).toString('latin1');
+            reason = start === '\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1' ? (/\.msg$/i.test(file.relativePath) ? 'format_not_read' : 'old_format') : start.startsWith('PK') || start.startsWith('{\\rtf') ? 'format_not_read' : '';
+          } finally { await handle.close(); }
+        } catch (error) { reason = notReadReason(error) && 'file_unavailable'; }
+      }
+      if (reason) found.push({ relativePath: file.relativePath, reason });
+    }
+  }));
+  return found.sort((a, b) => (a.relativePath < b.relativePath ? -1 : 1));
+}
 async function searchFileContentJs(root, pattern, opts = {}) {
   // 不含 '/' 的 glob(`*.js`)按文件名在任意层级匹配(与 rg 的 -g 同一语义;修前 JS 引擎只配根下的文件)。
   const globRe = opts.glob ? globToRegExp(/[\\/]/.test(String(opts.glob)) ? String(opts.glob) : '**/' + String(opts.glob)) : null;
@@ -90873,9 +91055,10 @@ async function searchFileContentJs(root, pattern, opts = {}) {
   const maxFileBytes = searchMaxFileBytes(opts);
   const scanFiles = [];
   const skippedLarge = [];
-  const documents = [];   // Word / Excel / PPT / PDF 不是文本,另走文档读取(file_search 的处理器)
+  const documents = [], otherDocuments = [];   // Word / Excel / PPT / PDF 不是文本,另走文档读取(file_search 的处理器)
   for (const f of files) {
     if (f.type !== 'file') continue;
+    if (OTHER_DOCUMENT_EXT.test(f.relativePath)) otherDocuments.push({ path: f.path, relativePath: f.relativePath });
     if (SEARCH_DOCUMENT_EXT.test(f.relativePath)) documents.push({ path: f.path, relativePath: f.relativePath });
     else if (f.size > maxFileBytes) skippedLarge.push(f.relativePath); else scanFiles.push(f);
   }
@@ -90893,6 +91076,9 @@ async function searchFileContentJs(root, pattern, opts = {}) {
   if (scan.timedOut) grouped.regexTimedOut = true;
   grouped.engine = 'js';
   if (documents.length) grouped.documents = documents;
+  if (otherDocuments.length) grouped.otherDocuments = otherDocuments;
+  const unreadable = [...(files.unreadable || []), ...scan.unread.filter(row => !OTHER_DOCUMENT_EXT.test(row.relativePath))];
+  if (unreadable.length) grouped.unreadable = unreadable;
   grouped.scannedFiles = scanFiles.length;
   grouped.maxFileBytes = maxFileBytes;
   if (files.truncated) { grouped.walkTruncated = true; grouped.walkTruncatedReason = files.truncatedReason || 'maxFiles'; }
@@ -90976,46 +91162,63 @@ function rgListHighByteFiles(rg, base, filt, timeoutMs) {
     child.on('close', code => finish(code === 2 && !out ? null : out.split(/\r?\n/).filter(Boolean)));
   });
 }
-// rg 按 --max-filesize 跳过的文件它自己不说。带与不带这个上限各列一遍文件名,差集就是没搜到的那些;列不全(超时、太多)就不报。
-function rgListedFiles(rg, base, filt) {
+// 范围里的文件名(keep 挑要的那些)。时限到了、太多、rg 中途停了:交出已经列到的,并说 whole:false —— 「没列全」不是「没有」。
+function rgListedFiles(rg, base, filt, { ms = 3000, keep = null } = {}) {
   return new Promise(resolve => {
-    let out = '', whole = true;
+    const files = [];
+    let rest = '', size = 0, whole = true, timer = null;
     const child = cp.spawn(rg, ['--files', '--no-messages', ...filt, '--', base], { cwd: base, windowsHide: true });
-    const stop = () => { whole = false; try { child.kill('SIGTERM'); } catch {} };
-    const timer = setTimeout(stop, 3000);
+    const stop = () => { whole = false; try { child.kill('SIGTERM'); } catch {} finish(); };   // 不等它退出:杀不掉的 rg 不能把搜索挂住
+    const take = line => { if (line && (!keep || keep(line))) { files.push(line); size += line.length; } };
+    const finish = () => { clearTimeout(timer); resolve({ files, whole }); };
+    timer = setTimeout(stop, ms);
     child.stdout.setEncoding('utf8');
-    child.stdout.on('data', d => { out += d; if (out.length > 32_000_000) stop(); });
-    child.on('error', () => { clearTimeout(timer); resolve(null); });
-    child.on('close', () => { clearTimeout(timer); resolve(whole ? out.split(/\r?\n/).filter(Boolean) : null); });
+    child.stdout.on('data', d => { if (!whole) return; const lines = (rest + d).split(/\r?\n/); rest = lines.pop(); lines.forEach(take); if (size > 32_000_000) stop(); });
+    child.on('error', () => { whole = false; finish(); });
+    child.on('close', code => { if (code === null) whole = false; else if (whole) take(rest); finish(); });   // 停在半路时,最后那半个名字不要
   });
 }
+// rg 按 --max-filesize 跳过的文件它自己不说。带与不带这个上限各列一遍文件名,差集就是没搜到的那些。列不全就回 null:不知道。
 async function rgSkippedLargeFiles(rg, base, filt) {
   const at = filt.indexOf('--max-filesize');
   const [all, searched] = await Promise.all([rgListedFiles(rg, base, filt.filter((_, i) => i !== at && i !== at + 1)), rgListedFiles(rg, base, filt)]);
-  if (!all || !searched || all.length <= searched.length) return [];
-  const seen = new Set(searched);
-  return all.filter(file => !seen.has(file)).map(file => path.relative(base, path.resolve(base, file)) || '.').sort();
+  if (!all.whole || !searched.whole) return null;
+  const seen = new Set(searched.files);
+  return all.files.filter(file => !seen.has(file)).map(file => path.relative(base, path.resolve(base, file)) || '.').sort();
+}
+// rg 打不开的文件和文件夹写在错误输出里:rg: C:\…\a.csv: 另一个程序正在使用此文件… (os error 32)
+function rgUnreadable(stderr, base) {
+  const found = new Map();
+  for (const line of String(stderr || '').split(/\r?\n/)) {
+    const said = /^(?:rg: )?(.*?)(?:: IO error for operation on .*)?: [^:]*\(os error (\d+)\)\s*$/i.exec(line), full = said && path.resolve(base, said[1]), reason = said && notReadReason(said[2]);
+    if (reason && pathWithinRoot(full, base) && !SEARCH_DOCUMENT_EXT.test(full) && !OTHER_DOCUMENT_EXT.test(full)) found.set(full, { path: full, relativePath: path.relative(base, full) || '.', reason });
+  }
+  return [...found.values()];
 }
 const RG_REPAIR_MAX_FILES = 3000;
 async function rgRepairNonUtf8(c) {
   const { rg, base, filt, pattern, opts, results, suspectPaths, maxResults } = c;
-  const files = new Map();
+  const files = new Map(), given = more => (incomplete ? { results, moreMatches: false, encs: [], incomplete } : more);
+  let incomplete = false;   // 有没有哪些文件没补扫到:列不全、太多、时限到了
   for (const f of suspectPaths) files.set(f, path.relative(base, f) || '.');
   if (patternMayMatchNonAscii(pattern)) {
     const listed = await rgListHighByteFiles(rg, base, filt, 8000);
+    if (!listed) incomplete = true;
     for (const line of listed || []) { const full = path.resolve(base, line); if (!SEARCH_DOCUMENT_EXT.test(full) && !files.has(full)) files.set(full, path.relative(base, full) || '.'); }
   }
-  if (!files.size) return null;
+  if (!files.size) return given(null);
+  if (files.size > RG_REPAIR_MAX_FILES) incomplete = true;
   const list = [...files.entries()].slice(0, RG_REPAIR_MAX_FILES).map(([p, r]) => ({ path: p, relativePath: r }));
   const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (opts.extraFlags || '');
   const scan = await regexScanFilesBounded(list, pattern, flags, { ...opts, maxResults: maxResults + 1, onlyNonUtf8: true, regexTimeoutMs: 6000 });
-  if (scan.error) return null;
+  if (scan.error || scan.timedOut) incomplete = true;
+  if (scan.error) return given(null);
   const decoded = new Set(scan.encs.filter(e => e.enc !== 'lossy').map(e => e.path));
-  if (!decoded.size && !scan.encs.length) return null;
+  if (!decoded.size && !scan.encs.length) return given(null);
   const merged = results.filter(r => !decoded.has(r.path)).concat(scan.results);
   const more = merged.length > maxResults;
   if (more) merged.length = maxResults;
-  return { results: merged, moreMatches: more, encs: scan.encs };
+  return { results: merged, moreMatches: more, encs: scan.encs, incomplete };
 }
 
 // rg --json emits NDJSON: one JSON object per line. We care about type:'match' events. The matched
@@ -91036,7 +91239,7 @@ function searchFileContentRg(root, pattern, opts = {}) {
   // --crlf:CRLF 文件里 `$` 也锚在 \r 之前(修前 `hello$` / `^b$` 在 Windows 换行的文件里一条都配不上,
   // 而空结果被当成「确实没有」)。
   // filt = 决定「搜哪些文件」的那部分参数(隐藏/忽略/glob/体积/深度);非 UTF-8 文件的补扫(rgRepairNonUtf8)用同一份,保证范围一致。
-  const args = ['--json', '--no-messages', '--crlf'];
+  const args = ['--json', '--crlf'];
   const filt = [];
   if (opts.includeHidden === true || names.allowHidden.length) filt.push('--hidden');
   const defaultNames = new Set(DEFAULT_IGNORE_DIRS.filter(x => !x.includes('/')).map(x => (process.platform === 'win32' ? x.toLowerCase() : x)));
@@ -91055,19 +91258,21 @@ function searchFileContentRg(root, pattern, opts = {}) {
   const depthCap = searchMaxDepth(opts);
   if (depthCap) filt.push('--max-depth', String(depthCap + 1));
   args.push(...filt, '--', String(pattern), base);
-  // 范围里有哪些文档:与主搜索同一套筛选;没给 glob 时只列文档扩展名,省得把整棵树列一遍。
-  const documentList = rgListedFiles(rg, base, opts.glob ? filt : ['--iglob', '*.{pdf,docx,docm,dotx,pptx,pptm,xlsx,xlsm,odt,ods,odp}', ...filt]).catch(() => null);
+  // 范围里有哪些文档:与主搜索同一套筛选、同样长的时限;没给 glob 时只列文档扩展名,省得把整棵树列一遍。
+  const patience = Number(opts.rgTimeoutMs || 10000);
+  const documentList = rgListedFiles(rg, base, opts.glob ? filt : ['--iglob', '*.{' + SEARCH_DOCUMENT_TYPES + ',' + OTHER_DOCUMENT_TYPES + '}', ...filt], { ms: patience, keep: name => SEARCH_DOCUMENT_EXT.test(name) || OTHER_DOCUMENT_EXT.test(name) }).catch(() => ({ files: [], whole: false }));
   return new Promise(resolve => {
     let stdout = '', stderr = '', done = false;
     const finish = v => { if (!done) { done = true; try { clearTimeout(timer); } catch {} resolve(v); } };
     const child = cp.spawn(rg, args, { cwd: base, windowsHide: true });
-    const timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch {} finish(null); }, Number(opts.rgTimeoutMs || 10000));
+    const timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch {} finish(null); }, patience);
     child.stdout.setEncoding('utf8');   // 同上:按块 toString 会把跨块的中文路径 / 命中行劈成 U+FFFD
     child.stderr.setEncoding('utf8');
     child.stdout.on('data', d => { stdout += d; if (stdout.length > 32_000_000) { try { child.kill('SIGTERM'); } catch {} } });
-    child.stderr.on('data', d => { stderr += d; });
+    child.stderr.on('data', d => { if (stderr.length < 1_000_000) stderr += d; });
     child.on('error', () => finish(null));
     child.on('close', async code => {
+      if (!done) clearTimeout(timer);   // 搜完了:后面的补扫和两份文件清单各有自己的时限,不能让它们把结果拖到作废
       // rg exit 1 = no matches (valid: empty result). exit 2 = error → fall back.
       if (code === 2 && !stdout) return finish(null);
       const results = [];
@@ -91135,22 +91340,28 @@ function searchFileContentRg(root, pattern, opts = {}) {
       // 文档(PDF 等)按原始字节搜出来的命中没有意义,去掉;正文由 file_search 的处理器另读。
       const textResults = results.filter(r => !SEARCH_DOCUMENT_EXT.test(r.path));
       for (const p of suspectPaths) if (SEARCH_DOCUMENT_EXT.test(p)) suspectPaths.delete(p);
-      let finalResults = textResults;
+      let finalResults = textResults, otherTextIncomplete = false;
       try {
         const rep = await rgRepairNonUtf8({ rg, base, filt, pattern, opts, results: textResults, suspectPaths, maxResults });
-        if (rep) { finalResults = rep.results; if (rep.moreMatches) moreMatches = true; sweepEncs = rep.encs; }
-      } catch { /* 补扫是增强,失败就用 rg 原结果 */ }
+        if (rep) { finalResults = rep.results; if (rep.moreMatches) moreMatches = true; sweepEncs = rep.encs; otherTextIncomplete = rep.incomplete === true; }
+      } catch { otherTextIncomplete = true; }   // 补扫没做成:用 rg 原结果,并说出来
       const grouped = maybeGroup(finalResults, opts.group);
+      if (otherTextIncomplete) grouped.otherTextIncomplete = true;
       grouped.engine = 'rg';
       if (moreMatches) grouped.moreMatches = true;
       if (sweepEncs) applyNonUtf8Report(grouped, sweepEncs);
       grouped.maxFileBytes = searchMaxFileBytes(opts);
-      const listed = await documentList;
-      if (listed && listed.length) grouped.documents = listed.filter(p => SEARCH_DOCUMENT_EXT.test(p)).map(p => ({ path: path.resolve(base, p), relativePath: rel(path.resolve(base, p)) }));
+      const unreadable = rgUnreadable(stderr, base);
+      if (unreadable.length) grouped.unreadable = unreadable;
+      const listed = await documentList, place = p => ({ path: path.resolve(base, p), relativePath: rel(path.resolve(base, p)) });
+      const documents = listed.files.filter(p => SEARCH_DOCUMENT_EXT.test(p)).map(place), otherDocuments = listed.files.filter(p => !SEARCH_DOCUMENT_EXT.test(p)).map(place);
+      if (documents.length) grouped.documents = documents;
+      if (otherDocuments.length) grouped.otherDocuments = otherDocuments;
+      if (!listed.whole) grouped.documentsListIncomplete = true;
       if (!moreMatches) {
-        clearTimeout(timer);   // 搜索已经做完:列大文件另有自己的时限,不能让它把结果拖到作废
-        const large = await rgSkippedLargeFiles(rg, base, filt).catch(() => []);
-        if (large.length) grouped.skippedLargeFiles = large;
+        const large = await rgSkippedLargeFiles(rg, base, filt).catch(() => null);
+        if (!large) grouped.largeFilesUnknown = true;
+        else if (large.length) grouped.skippedLargeFiles = large;
       }
       finish(grouped);
     });
@@ -92206,6 +92417,7 @@ async function frontendAudit(root, opts = {}) {
     if (file.size > 1024 * 1024) { skippedLargeFiles.push(file.relativePath); continue; }
     scannedFiles += 1;
     const raw = await readIfExists(file.path, 1024 * 1024);
+    if (!raw && file.size) { const why = await fsp.access(file.path, fs.constants.R_OK).then(() => null, error => error); unread.push({ relativePath: file.relativePath, reason: notReadReason(why || 'EBUSY') || 'not_reachable' }); }
     let sourceView = null, sourceOffsets = null;
     const allLines = raw.split(/\r?\n/);
     const checks = [
@@ -92370,6 +92582,7 @@ async function docsSearch(root, query, opts = {}) {
     out.maxFileBytes = maxFileBytes;
   }
   if (files.prunedDirs) out.prunedDirs = files.prunedDirs;
+  walkGaps(out, files, 'docs_search', scan.unread);
   return out;
 }
 
@@ -92531,7 +92744,7 @@ async function codebaseSymbolSearch(root, opts = {}) {
   const fileMap = new Map();
   let truncated = false;
   let scannedFiles = 0;
-  const skippedLargeFiles = [];
+  const skippedLargeFiles = [], unread = [];
 
   outer: for (const file of files.filter(f => f.type === 'file' && CODE_SYMBOL_SUFFIXES.test(f.path))) {
     if (file.size > 1024 * 1024) { skippedLargeFiles.push(file.relativePath); continue; }
@@ -92598,6 +92811,7 @@ async function codebaseSymbolSearch(root, opts = {}) {
   if (hints.length) res.hint = hints.join(';');
   if (skippedLargeFiles.length) res.skippedLargeFiles = skippedLargeFiles.slice(0, 20);
   if (files.prunedDirs) res.prunedDirs = files.prunedDirs;
+  walkGaps(res, files, 'codebase_symbol_search', unread);
   return res;
 }
 
@@ -92787,6 +93001,7 @@ function debugHypothesis(args = {}) {
 // seen(可选):{ lines } 收每一行起始的物理行号,{ openQuoteLine } 是到结尾都没闭合的引号所在行。
 function parseCsv(text, delimiter, maxRows, seen = null) {
   let line = 1, rowLine = 1, quoteLine = 0;
+  if (!text.includes('\n') && text.includes('\r')) text = text.replace(/\r/g, '\n');   // 老 Mac 的表格只用 CR 换行
   const rows = [];
   let row = [];
   let field = '';
@@ -92800,8 +93015,8 @@ function parseCsv(text, delimiter, maxRows, seen = null) {
         if (text[i + 1] === '"') { field += '"'; i += 1; }
         else inQuotes = false;
       } else field += c;
-    } else if (c === '"') {
-      inQuotes = true; quoted = true; quoteLine = line;
+    } else if (c === '"' && !quoted && !field.trim()) {   // 引号只在一格的开头才是引号:12" 是英寸,当成引号会把后面几行吞进同一格
+      inQuotes = true; quoted = true; quoteLine = line; field = '';
     } else if (c === delimiter) {
       row.push(field); field = ''; quoted = false;
     } else if (c === '\n') {
@@ -92818,14 +93033,27 @@ function parseCsv(text, delimiter, maxRows, seen = null) {
   if (seen && inQuotes) seen.openQuoteLine = quoteLine;
   return rows;
 }
-function inferColumnType(values) {
-  const nonNull = values.filter(v => v !== '' && v !== null && v !== undefined);
+// 表里的金额常带千分位、货币符号,负数写在括号里。认不出的回 NaN(1.200,50 是一千二还是一点二,不猜)。
+// 用分号隔开各列的表,逗号多半是小数点(德文、法文的 Excel):1,250 是一点二五。
+function profileNumber(value, commaIsDecimal = false) {
+  const text = String(value).trim();
+  if (text === '') return NaN;
+  const plain = Number(text);
+  if (Number.isFinite(plain)) return plain;
+  const said = /^(\()?([-+]?)\s*[¥￥$€£]?\s*([1-9]\d{0,2}(?:[,，]\d{3})+|\d+)(\.\d+)?\s*(\))?$/.exec(text);
+  if (!said || commaIsDecimal && /[,，]/.test(text) || !!said[1] !== !!said[5] || said[1] && said[2]) return NaN;
+  const amount = Number(said[3].replace(/[,，]/g, '') + (said[4] || ''));
+  return said[1] || said[2] === '-' ? -amount : amount;
+}
+const profileBlank = v => v === null || v === undefined || typeof v === 'string' && !v.trim();
+function inferColumnType(values, commaIsDecimal) {
+  const nonNull = values.filter(v => !profileBlank(v));
   if (!nonNull.length) return 'text';
   let num = 0, bool = 0, dt = 0;
   for (const v of nonNull) {
     const s = String(v).trim();
     if (s === 'true' || s === 'false') bool += 1;
-    else if (s !== '' && Number.isFinite(Number(s))) num += 1;
+    else if (Number.isFinite(profileNumber(s, commaIsDecimal))) num += 1;
     else if (/^\d{4}-\d{2}-\d{2}([T ].*)?$/.test(s)) dt += 1;
   }
   if (bool === nonNull.length) return 'boolean';
@@ -92833,8 +93061,8 @@ function inferColumnType(values) {
   if (num / nonNull.length >= 0.9) return 'numeric';
   return 'text';
 }
-function numericStats(values) {
-  const nums = values.filter(v => v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v))).map(Number).sort((a, b) => a - b);
+function numericStats(values, commaIsDecimal) {
+  const read = values.map(v => (profileBlank(v) ? null : profileNumber(v, commaIsDecimal))), nums = read.filter(Number.isFinite).sort((a, b) => a - b);
   if (!nums.length) return null;
   const min = nums[0], max = nums[nums.length - 1];
   const sum = nums.reduce((a, b) => a + b, 0), mean = sum / nums.length;
@@ -92847,10 +93075,16 @@ function numericStats(values) {
   const q1 = q(0.25), q3 = q(0.75), iqr = q3 - q1;
   const lo = q1 - 1.5 * iqr, hi = q3 + 1.5 * iqr;
   const outlierCount = nums.filter(v => v < lo || v > hi).length;
-  const outlierRows = outlierCount ? profileRows(values, v => v !== '' && v !== null && v !== undefined && (Number(v) < lo || Number(v) > hi)) : null;
+  const outlierRows = outlierCount ? profileRows(read, v => Number.isFinite(v) && (v < lo || v > hi)) : null;
   // 对抗验证(LOW): 极值列(如 [1e308, -1e308])可使 mean/std 变 Infinity —— JSON 序列化时 Infinity -> null,
   // 显式置 null 避免失真(JSON.stringify(Infinity) 返回 null 会静默丢失语义)。
   const fin = x => Number.isFinite(x) ? Math.round(x * 1000) / 1000 : null;
+  // 有几格不是数:不给一个看着像全部的合计,把那几格说出来。
+  const odd = read.filter(Number.isNaN).length;
+  if (odd) {
+    const rows = profileRows(read, Number.isNaN);
+    return { min, max, median: fin(median), notNumeric: { count: odd, rows, ...(privacySourceActive() ? {} : { examples: rows.map(n => String(values[n - 1]).slice(0, 40)) }), sumOfTheOthers: fin(sum) }, outlierCount, ...(outlierRows ? { outlierRows } : {}) };
+  }
   return { min, max, sum: fin(sum), mean: fin(mean), median: fin(median), std: fin(std), outlierCount, ...(outlierRows ? { outlierRows } : {}) };
 }
 // The first rows a count is about: 1 = the first data row, without the header.
@@ -92872,10 +93106,10 @@ function profileCellValue(v) {
   }
   return v;
 }
-function columnProfile(name, rawValues, maxSampleValues) {
+function columnProfile(name, rawValues, maxSampleValues, commaIsDecimal = false) {
   const values = rawValues.map(profileCellValue);
-  const nonNull = values.filter(v => v !== '' && v !== null);
-  const type = inferColumnType(values);
+  const nonNull = values.filter(v => !profileBlank(v));
+  const type = inferColumnType(values, commaIsDecimal);
   // 样例值与唯一值只看【有值】的单元格:空串/缺失统计在 nullCount 里,不再冒充一个取值(修前 JSON 缺字段的样例里混着 "undefined")。
   const seen = [];
   const uniq = new Set();
@@ -92886,15 +93120,22 @@ function columnProfile(name, rawValues, maxSampleValues) {
   }
   const prof = {
     name, type, nonNullCount: nonNull.length, nullCount: values.length - nonNull.length,
-    ...(nonNull.length < values.length ? { nullRows: profileRows(values, v => v === '' || v === null) } : {}),
+    ...(nonNull.length < values.length ? { nullRows: profileRows(values, profileBlank) } : {}),
     uniqueCount: uniq.size, sampleValues: seen,
   };
   if (privacySourceActive()) privacyProfileSamples.set(prof, seen.map(value => {
     const index = values.findIndex(item => item !== null && String(item) === value), original = rawValues[index];
     return typeof original === 'object' && original !== null ? JSON.stringify(original) : value;
   }));
-  if (type === 'numeric') { const ns = numericStats(values); if (ns) Object.assign(prof, ns); }
+  if (type === 'numeric') { const ns = numericStats(values, commaIsDecimal), grouped = values.filter(v => typeof v === 'string' && /[,，]/.test(v) && Number.isFinite(profileNumber(v, commaIsDecimal))).length; if (ns) Object.assign(prof, ns, grouped ? { thousandsSeparators: grouped } : {}); }   // 1,250 按一千二百五十算了几格,说出来
   return prof;
+}
+// 一行一个 JSON:坏掉的行不进画像,要数出来。
+function profileJsonLines(lines, maxRows) {
+  const rows = [];
+  let bad = 0;
+  for (const line of lines) { if (rows.length >= maxRows) break; const item = safeJsonParse(line, null); if (item != null && typeof item === 'object') rows.push(item); else bad += 1; }
+  return { rows, badLines: bad ? { badLines: bad } : {}, said: bad ? ` 有 ${bad} 行不是 JSON 对象,没有算进来。` : '' };
 }
 // 列数上限:几千列的宽表逐列画像会产出几百 KB 的结果、把上下文冲掉。超出只画前 N 列并如实标 columnsTruncated。
 const DATA_PROFILE_MAX_COLUMNS = 200;
@@ -93203,11 +93444,10 @@ async function dataProfileRaw(filePath, args = {}, snapshot = null, table = fals
     if (parsed == null) {
       cutPartialLine();
       const lines = raw.split(/\r?\n/).filter(l => l.trim());
-      const rows = [];
-      for (const l of lines) { if (rows.length >= maxRows) break; const o = safeJsonParse(l, null); if (o != null && typeof o === 'object') rows.push(o); }
+      const { rows, badLines, said } = profileJsonLines(lines, maxRows);
       if (rows.length) {
         const jc = profileJsonColumns(rows, maxSampleValues);
-        return { ok: true, path: p, format: 'jsonl', rowCount: rows.length, colCount: jc.colCount, sampled: lines.length > maxRows || truncatedInput, ...inputMeta({ exact: lines.length, estimate: estimateLines() }), columns: jc.columns, ...profileColumnCapMeta(jc.colCount), note: jc.note || '采样画像(grep 级启发式)。' };
+        return { ok: true, path: p, format: 'jsonl', rowCount: rows.length, colCount: jc.colCount, sampled: lines.length > maxRows || truncatedInput, ...inputMeta({ exact: lines.length, estimate: estimateLines() }), columns: jc.columns, ...profileColumnCapMeta(jc.colCount), ...badLines, note: (jc.note || '采样画像(grep 级启发式)。') + said };
       }
       if (truncatedInput) return { ok: false, error: `JSON 文件超过 ${Math.round(DATA_PROFILE_JSON_FULL_BYTES / 1048576)}MB 且顶层不是数组(或不是 UTF-8),无法做画像`, code: 'json_too_large', path: p, fileBytes, hint: '用 file_read 看开头几行了解结构,或先拆成 JSONL/数组再画像' };
       return { ok: false, error: 'JSON 解析失败,不是合法 JSON', path: p, fileBytes };
@@ -93220,10 +93460,9 @@ async function dataProfileRaw(filePath, args = {}, snapshot = null, table = fals
   if (format === 'jsonl') {
     cutPartialLine();
     const lines = raw.split(/\r?\n/).filter(l => l.trim());
-    const rows = [];
-    for (const l of lines) { if (rows.length >= maxRows) break; const o = safeJsonParse(l, null); if (o != null && typeof o === 'object') rows.push(o); }
+    const { rows, badLines, said } = profileJsonLines(lines, maxRows);
     const jc = profileJsonColumns(rows, maxSampleValues);
-    return { ok: true, path: p, format: 'jsonl', rowCount: rows.length, colCount: jc.colCount, sampled: lines.length > maxRows || truncatedInput, ...inputMeta({ exact: lines.length, estimate: estimateLines() }), columns: jc.columns, ...profileColumnCapMeta(jc.colCount), note: jc.note || '采样画像(grep 级启发式)。' };
+    return { ok: true, path: p, format: 'jsonl', rowCount: rows.length, colCount: jc.colCount, sampled: lines.length > maxRows || truncatedInput, ...inputMeta({ exact: lines.length, estimate: estimateLines() }), columns: jc.columns, ...profileColumnCapMeta(jc.colCount), ...badLines, note: (jc.note || '采样画像(grep 级启发式)。') + said };
   }
   if (format === 'csv' || format === 'tsv') {
     cutPartialLine();
@@ -93241,7 +93480,7 @@ async function dataProfileRaw(filePath, args = {}, snapshot = null, table = fals
     for (let c = 0; c < Math.min(colCount, DATA_PROFILE_MAX_COLUMNS); c += 1) {
       const name = String(header[c] || '').trim() || ('col' + (c + 1));
       const values = dataRows.map(r => (r[c] !== undefined ? r[c] : ''));
-      columns.push(columnProfile(name, values, maxSampleValues));
+      columns.push(columnProfile(name, values, maxSampleValues, delim === ';'));
     }
     const est = estimateLines();
     // 坏行以前一声不吭:多出的字段被丢掉,没闭合的引号把后面所有行吞进一个单元格,rowCount 少了也看不出来。
@@ -93445,6 +93684,7 @@ function htmlRenderTokens(tokens, mode, baseUrl, maxLinks) {
   const droppable = tag => { const c = counts.get(tag); return !c || c.c >= c.o; };
   const parts = [], pres = [], links = [], linkIdx = new Map();
   let skipTag = null, skipDepth = 0, mainDepth = 0, articleDepth = 0, preDepth = 0, preBuf = '', anchor = null, cell = 0;
+  let shift = '', shown = '', struck = false;   // 上标下标、划掉的价钱:去掉标签后不能和旁边的数字连成一个数
   const inRegion = () => mode === 'all' || (mode === 'main' ? mainDepth > 0 : articleDepth > 0);
   const flushPre = () => {
     let body = preBuf.replace(/\r\n?/g, '\n').replace(/^\n/, '').replace(/\s+$/, '');
@@ -93458,7 +93698,10 @@ function htmlRenderTokens(tokens, mode, baseUrl, maxLinks) {
       if (skipTag || !inRegion()) continue;
       const d = decodeEntities(tk.t);
       if (preDepth > 0) { preBuf += d; continue; }
-      const s = d.replace(/[ \t\r\n\f\v\u00a0]+/g, ' ');
+      let s = d.replace(/[ \t\r\n\f\v\u00a0]+/g, ' ');
+      if (shift !== shown && /\d$/.test(parts.at(-1) || '') && /^[-+\u2212]?\d/.test(s)) s = (shift || ' ') + s;
+      else if (struck && /^[\p{L}\p{N}\p{Sc}]/u.test(s)) s = ' ' + s;
+      if (s) { shown = shift; struck = false; }
       parts.push(s);
       if (anchor) anchor.text += s;
       continue;
@@ -93489,6 +93732,9 @@ function htmlRenderTokens(tokens, mode, baseUrl, maxLinks) {
     }
     if (preDepth > 0) { if (tag === 'br') preBuf += '\n'; continue; }
     if (tag === 'br') { parts.push('\n'); continue; }
+    if (tag === 'sup' || tag === 'sub') { shift = close ? '' : tag === 'sup' ? '^' : '_'; continue; }
+    if (tag === 'del' || tag === 's' || tag === 'strike') { if (close && parts.at(-1) === '~~') parts.pop(); else { parts.push('~~'); struck = close; } continue; }
+    if (tag === 'label' || tag === 'legend') { parts.push(' '); continue; }
     if (/^h[1-6]$/.test(tag)) { parts.push(close ? '\n\n' : '\n\n' + '#'.repeat(Number(tag[1])) + ' '); continue; }
     if (tag === 'li') { if (!close) parts.push('\n- '); continue; }
     if (tag === 'p' || tag === 'hr') { parts.push('\n\n'); continue; }
@@ -94246,7 +94492,7 @@ function webFetchFailMessage(got) {
 // Truncated to ≤300 chars. Defensive: any input coerces to a string first.
 // 行内标签(高亮词 em / strong、span、a …)直接去掉不补空格 —— 修前一律换成空格,中文摘要里每个高亮词两边都多出空格。
 function htmlFragmentToText(frag) {
-  return decodeEntities(String(frag == null ? '' : frag).replace(/<\/?(?:em|strong|b|i|u|span|a|font|mark|small|sup|sub)\b[^>]*>/gi, '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 300);
+  return decodeEntities(String(frag == null ? '' : frag).replace(/<\/?(?:em|strong|b|i|u|span|a|font|mark|small)\b[^>]*>/gi, '').replace(/(\d)<(sup|sub)\b[^>]*>\s*(?=[-+]?\d)/gi, (all, digit, kind) => digit + (/sup/i.test(kind) ? '^' : '_')).replace(/(\d)<\/(?:sup|sub)\s*>(?=\d)/gi, '$1 ').replace(/<\/?(?:sup|sub)\b[^>]*>/gi, '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 300);
 }
 // ── 内置免费搜索(builtin:Bing CN 为主、百度补充)的解析与合并 ────────────────────────────────────────────
 // 2026-09 排查「搜不准、不全、搜到垃圾」的根因,都在这一段:
@@ -95951,7 +96197,7 @@ const FileVisualIo = (() => {
   }
   // 一批文档的正文(file_search 用):一个 Python 进程依次读,读完一份交一份,到时限就停。
   // 正文按「路径 + 大小 + 修改时间」缓存(总量 32 MB 字符),同一批文件换个词再搜不必重读。
-  const textCache = new Map();
+  const textCache = new Map(), slowFiles = new Set();   // slowFiles:上次把时间用光的那一份,下次排到最后,别的才轮得到
   let textCacheChars = 0;
   function rememberText(key, value) {
     const before = textCache.get(key);
@@ -95969,7 +96215,7 @@ const FileVisualIo = (() => {
     const found = new Map(), keys = new Map(), ask = [], begun = new Map();
     for (const file of files) {
       const st = await io.stat(file).catch(() => null);
-      if (!st || !st.isFile()) continue;
+      if (!st || !st.isFile()) { found.set(file, { code: 'file_unavailable' }); continue; }   // 列出来之后没了,或者盘够不着
       const key = file + '\0' + st.size + '\0' + st.mtimeMs;
       const hit = textCache.get(key);
       if (hit) { textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
@@ -95977,7 +96223,7 @@ const FileVisualIo = (() => {
       if (hit && !hit.nextPage) continue;
       keys.set(file, key); ask.push({ file, size: st.size });
     }
-    ask.sort((a, b) => a.size - b.size);   // 小的先读:时限内能搜到的份数最多
+    ask.sort((a, b) => slowFiles.has(keys.get(a.file)) - slowFiles.has(keys.get(b.file)) || a.size - b.size);   // 小的先读:时限内能搜到的份数最多
     if (!ask.length) return found;
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
@@ -95986,20 +96232,25 @@ const FileVisualIo = (() => {
       const out = await new Promise(resolve => {
         const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, '--search', JSON.stringify({ seconds })],
           { windowsHide: true, timeout: (seconds + 5) * 1000, maxBuffer: 64 * 1024 * 1024, ...(signal ? { signal } : {}) },
-          (err, stdout) => resolve({ missing: !!err && (err.code === 'ENOENT' || err.code === 9009), stdout: String(stdout || '') }));
+          (err, stdout) => resolve({ missing: !!err && (err.code === 'ENOENT' || err.code === 9009), killed: !!err && err.killed === true, stdout: String(stdout || '') }));
         child.stdin.on('error', () => {});
         child.stdin.end(JSON.stringify(ask.map(item => [item.file, begun.has(item.file) ? begun.get(item.file).nextPage : 1])));
       });
       if (out.missing) continue;
+      const answered = new Set();
       for (const line of out.stdout.split('\n')) {
         let row; try { row = JSON.parse(line); } catch { continue; }   // 到时被停下时最后一行可能是半截
         if (!row || !keys.has(row.path)) continue;
+        answered.add(row.path);
         const before = begun.get(row.path);
         if (before && typeof row.text === 'string') { row.text = before.text + '\n\n' + row.text; row.notRead = [...new Set([...(before.notRead || []), ...(row.notRead || [])])].sort(); }
         if (before && typeof row.text !== 'string') continue;
         found.set(row.path, row);
-        if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable') rememberText(keys.get(row.path), row);
+        // 只对眼下成立的原因不记:文件被占着、内存不够。记下来的话,之后每次搜索都说它坏了。
+        if ((!row.partial || row.nextPage) && !['reader_unavailable', 'file_unavailable', 'read_failed'].includes(row.code)) rememberText(keys.get(row.path), row);
       }
+      const stuck = out.killed && !signal?.aborted && ask.find(item => !answered.has(item.file));
+      if (stuck) slowFiles.add(keys.get(stuck.file));
       return found;
     }
     for (const item of ask) found.set(item.file, { code: 'reader_unavailable' });
@@ -96013,6 +96264,17 @@ const FileVisualIo = (() => {
   const isDocumentPath = p => DOCUMENT_EXT.test(String(p || ''));
   const documentRefusals = new Set(['document_encrypted', 'document_stub', 'document_hidden_content', 'document_projection_limit',
     'document_visual_required', 'document_render_unavailable', 'document_page_range', 'document_invalid', 'reader_unavailable']);
+  // The reader puts a sign between numbers that stand apart (10^6, a struck 199 beside 99), under protection with \x01 before it. Where both
+  // sides together are something private, such as a phone number whose end is struck, the sign goes: the protection has to see it whole.
+  // Asked are the rules of the user and the built-in ones for personal and technical data, also when they are off: the text may still be
+  // sent when they are on. Without a policy to ask (the index), or if that fails, all signs go, and numbers stand as they did before.
+  async function settleAdded(text, policy, signal) {
+    const [first, ...rest] = text.split('\x01'); if (!rest.length) return text;
+    let joined = first; const cuts = rest.map(part => { const at = joined.length; joined += part.slice(1); return at; });
+    if (!policy) return joined;
+    let whole; try { whole = [...PrivacyCore.createDetector({ personal: true, technical: true }).detect(joined), ...(await policy.prepareDetector([joined], { signal, deadline: Date.now() + 10000 })).detect(joined)]; } catch { return joined; }
+    return first + rest.map((part, i) => (whole.some(({ start, end }) => start < cuts[i] && cuts[i] < end) ? part.slice(1) : part)).join('');
+  }
   async function protectedDocument(p, args, _helperPath, signal, bytes, mediaPolicy) {
     const refuse = (code, hint) => ({ ok: false, code, hint });
     const cancelled = () => refuse('aborted', 'The protected document read was cancelled.');
@@ -96046,7 +96308,8 @@ const FileVisualIo = (() => {
       return { ...refuse(result.code, result.hint), ...found };
     }
     if (result?.ok !== true || result.mode !== 'document' || typeof result.content !== 'string' || !Array.isArray(result.images)) return invalid();
-    const { projection, content, images } = result;
+    const { projection, images } = result, content = visual || ext === '.pdf' ? result.content : await settleAdded(result.content, mediaPolicy, signal);
+    if (signal?.aborted) return cancelled();
     if (!visual) {
       return projection === 'document-text' && content.length <= 40000 && !images.length
         ? { ok: true, mode: 'document', projection, content, images: [] } : invalid();
@@ -98006,13 +98269,20 @@ function officeToolsAvailable(config) {
   catch { return false; }
 }
 
+// 打不开的文件夹:列表里没有它们里面的东西,要说出来,不能像是空的。
+function foldersNotOpened(resp, walked) {
+  if (!walked.unreadable) return;
+  resp.foldersNotRead = walked.unreadable.slice(0, 20).map(row => ({ relativePath: row.relativePath, reason: row.reason })); resp.foldersNotReadCount = walked.unreadable.length;
+  resp.foldersNotReadHint = 'these folders could not be opened (no permission, or the drive gave an error); what is in them is missing here';
+}
 // file_search 的文档部分:Word / Excel / PPT / PDF 的正文读出来(读取器与 file_read 同一个)再逐行匹配。
 // 一次最多 60 份、12 秒;没搜到的、读不了的都列出来,不让「没命中」冒充「没有」。
 const SEARCH_DOCUMENTS_MAX = 60, SEARCH_DOCUMENTS_SECONDS = 12;
 // 读取器自己加的小标题(## Page 3、## Sheet "订单" (xl/…)、## word/document.xml)不是文档里的字:定位用它,匹配时不看它。
-const DOCUMENT_HEADING_RE = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\(xl\/[^)]*\)$|[\w./-]+\.xml$)/;
+const DOCUMENT_HEADING_RE = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\([^()]*\.xml\)$|[\w./-]+\.xml$)/i;
+const SHEET_NAME_RE = /^## Sheet "(.*)" (?:\(hidden\) )?\([^()]*\.xml\)$/i;   // 表名是人写的字,可以搜;这一行的其余部分不是
 async function searchDocuments(documents, pattern, opts, signal) {
-  const norm = normalizeSearchPattern(pattern);
+  const norm = normalizeSearchPattern(pattern), literal = norm.pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const picked = documents.slice(0, SEARCH_DOCUMENTS_MAX);
   const helper = path.join(externalRoot(), 'resources', 'native-file-read.py');
   const texts = await FileVisualIo.documentTexts(picked.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS);
@@ -98021,21 +98291,36 @@ async function searchDocuments(documents, pattern, opts, signal) {
   for (const d of picked) {
     const got = texts.get(d.path);
     if (got && typeof got.text === 'string') {
-      const body = got.text.split(/\r?\n/).map(line => (DOCUMENT_HEADING_RE.test(line) ? '' : line)).join('\n');
+      const body = got.text.split(/\r?\n/).map(line => (DOCUMENT_HEADING_RE.test(line) ? '' : line)).join('\n'), sheets = got.text.split(/\r?\n/).map(line => SHEET_NAME_RE.exec(line)?.[1] ?? null);
       // 扫描件、纯图片的文稿:读得开,但没有字可搜。算「搜过了没有」就是在骗人。
       // 字可能只写在表单、批注里:那不是「只有图片」,要说出哪些没读。
       if (!/\S/.test(body)) { unread.push({ relativePath: d.relativePath, reason: got.partial ? 'time_limit' : /\.pdf$/i.test(d.relativePath) && !got.notRead?.some(tells) ? 'no_text_only_images' : 'no_text', ...(got.notRead?.length ? { notRead: got.notRead } : {}) }); continue; }
-      read.push({ ...d, text: got.text, body, headings: got.headings || [] });
+      const { empty, seen, coded } = /\.pdf$/i.test(d.relativePath) ? pdfPagesWithoutText({ content: got.text }) : { empty: [], coded: [] };
+      // 有些 PDF 里没有「字形对哪个字」的表:抽出来全是代号,哪个词都搜不到。
+      if (coded.length && coded.length + empty.length === seen) { unread.push({ relativePath: d.relativePath, reason: 'text_not_decodable' }); continue; }
+      read.push({ ...d, text: got.text, body: sheets.some(Boolean) ? body.split('\n').map((line, i) => sheets[i] || line).join('\n') : body, headings: got.headings || [] });
       if (got.notRead?.length) partly.push({ relativePath: d.relativePath, notRead: got.notRead });
-      if (got.partial) { unread.push({ relativePath: d.relativePath, reason: 'only_the_first_part_was_read' }); continue; }
+      if (coded.length) unread.push({ relativePath: d.relativePath, reason: 'some_pages_not_decodable', pages: pageSpans(coded) });
+      if (got.partial) { unread.push({ relativePath: d.relativePath, reason: 'only_the_first_part_was_read', ...(got.nextPage ? { goesOn: true } : {}) }); continue; }
       // 封面有字、后面全是扫描页:有字的搜过了,大半份没有。只有几张空白页的普通文件不列。
-      const { empty, seen } = /\.pdf$/i.test(d.relativePath) ? pdfPagesWithoutText({ content: got.text }) : { empty: [] };
       if (empty.length * 2 > seen) unread.push({ relativePath: d.relativePath, reason: 'most_pages_have_no_text', pages: pageSpans(empty) });
     } else unread.push({ relativePath: d.relativePath, reason: got ? got.code : 'time_limit' });
   }
   const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || '');
-  const scan = await regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(d.body, 'utf8') })),
-    norm.pattern, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
+  const match = wanted => regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(d.body, 'utf8') })),
+    wanted, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
+  let scan = await match(norm.pattern), asLiteral = false;
+  // 「金额(元)」当正则没有命中,就按字面再搜一遍,与普通文件同一个规矩(11 searchFileContent)。
+  // 有命中时,带括号的词也再按字面搜一遍:一份写着「金额元」,另一份写着「金额(元)」,两份都要。
+  const brackets = !/\\/.test(norm.pattern) && /[()[\]{}+*?]/.test(norm.pattern);
+  if (!scan.error && !scan.timedOut && !norm.note && literal !== norm.pattern && read.length && (!scan.results.length || brackets && scan.results.length <= opts.maxResults)) {
+    const again = await match(literal), had = new Set(scan.results.map(hit => hit.path + '\0' + hit.line)), order = new Map(read.map((d, i) => [d.path, i])), more = again.results.filter(hit => !had.has(hit.path + '\0' + hit.line));
+    if (again.error && !scan.results.length) scan = again;
+    else if (again.error || again.timedOut) scan.timedOut = true;   // 第二遍没做完:说可能不全
+    if (more.length) { asLiteral = scan.results.length ? 'too' : 'only'; scan = { ...again, results: [...scan.results, ...more].sort((a, b) => order.get(a.path) - order.get(b.path) || a.line - b.line).slice(0, opts.maxResults + 1), timedOut: scan.timedOut || again.timedOut }; }
+  }
+  // 线程坏了:这些文档没有搜成,不能当成「没有匹配」。
+  if (scan.error) return { results: [], unread: [...unread, ...read.map(d => ({ relativePath: d.relativePath, reason: 'search_failed' })), ...late], partly: [], searched: 0, timedOut: false };
   const byPath = new Map(read.map(d => [d.path, d.text.split(/\r?\n/)])), headings = new Map(read.map(d => [d.path, d.headings]));
   for (const hit of scan.results) {
     // 行号数的是抽出来的正文;人要的是第几页、哪张表。
@@ -98047,7 +98332,7 @@ async function searchDocuments(documents, pattern, opts, signal) {
     hit.document = /^## (?:word|ppt|xl)\/(?:diagrams|charts|drawings)\//.test(lines[at] || '') ? 'drawing' : at >= 0 && !/\.xml$/.test(lines[at]) ? lines[at].slice(3).replace(/ \(xl\/[^)]*\)$/, '') : heading ? String(lines[heading[0] - 1] || '').trim().slice(0, 120) : true;
   }
   // 只有链接、打开动作没读的排在后面:它们最多,也最不要紧。
-  return { results: scan.results, unread: [...unread, ...late], partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)), searched: read.length, timedOut: scan.timedOut === true };
+  return { results: scan.results, unread: [...unread, ...late], partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)), searched: read.length, timedOut: scan.timedOut === true, asLiteral };
 }
 
 // 扫描件读得开,页上却没有字。装着组件「扫描件识字」就交给它(管家自己没有这个工具,线程有);没装、模型又看不了图,就让它告诉用户有这么个组件。
@@ -98059,15 +98344,21 @@ async function scanReader(ctx) {
   return ctx?.steward ? 'a thread can read them with its tool scan_read.' : 'scan_read (component scan-text) reads the words off the page on this computer: give it full paths; tool_search finds it.';
 }
 // 读取器给每页一行「## Page 3」。下面一个字没有的就是这种页;窗口从中间截断时,最后一页没看全,不算。
+// coded:字抽得出来、但大半是代号的页((cid:258)、替换符、私用区):一两个徽标不算。
 function pdfPagesWithoutText(read) {
-  const empty = [];
-  let page = 0, words = true, seen = 0;
+  const empty = [], coded = [];
+  let page = 0, words = true, seen = 0, codes = 0, letters = 0;
+  const end = whole => { if (!words) { if (whole) empty.push(page); } else if (page && codes >= 5 && codes * 2 > letters) coded.push(page); };
   for (const line of String(read.content || '').split('\n')) {
     const next = Number(/^## Page (\d+)$/.exec(line)?.[1]);
-    if (next && (!page || next === page + 1)) { if (!words) empty.push(page); page = next; words = false; seen += 1; } else if (/\S/.test(line)) words = true;
+    if (next && (!page || next === page + 1)) { end(true); page = next; words = false; seen += 1; codes = letters = 0; continue; }
+    if (!/\S/.test(line)) continue;
+    words = true;
+    const known = line.replace(/\(cid:\d+\)|[\ufffd\ue000-\uf8ff]/g, () => { codes += 1; return ''; });
+    letters += known.replace(/\s+/g, '').length;
   }
-  if (!words && !read.truncated) empty.push(page);
-  return { empty, seen };
+  end(!read.truncated);
+  return { empty, seen, coded };
 }
 const pageSpans = pages => pages.filter(n => !pages.includes(n - 1)).map(first => { let last = first; while (pages.includes(last + 1)) last += 1; return first === last ? String(first) : first + '-' + last; }).join(', ');
 async function sayPagesWithoutText(read, file, args, ctx) {
@@ -98083,12 +98374,13 @@ async function sayPagesWithoutText(read, file, args, ctx) {
     const reader = await scanReader(ctx);
     return reader ? { ...read, hint: read.hint + (drawn ? ' If they are scans, ' : ' If its pages are scans, ') + reader } : read;
   }
-  const { empty, seen } = read.ok ? pdfPagesWithoutText(read) : { empty: [] };
+  const { empty, seen, coded } = read.ok ? pdfPagesWithoutText(read) : { empty: [], coded: [] };
+  if (coded.length) read = { ...read, hint: [read.hint, `${coded.length > 1 ? 'Pages' : 'Page'} ${pageSpans(coded)}: the letters cannot be decoded (this PDF has no table of its characters), so the text above is not what the page says.` + (blind ? '' : ctx?.steward ? '' : ' Look at the page with as:"image".')].filter(Boolean).join(' ') };
   if (!empty.length) return read;
   const many = empty.length > 1, reader = await scanReader(ctx);
   const telling = !(read.pageOffset > 1 && empty.length < 3 && empty.at(-1) === read.totalPages);   // 长文件末尾剩下的一两张空白页,不值得叫人去装组件
   const pictures = blind ? '' : empty.every(n => read.images?.some(image => image.name === `page-${n}.png`)) ? (many ? ' Their pictures are attached.' : ' Its picture is attached.') : ctx?.steward ? '' : ` as:"image" shows ${many ? 'them' : 'it'}.`;
-  return { ...read, hint: `${many ? 'Pages' : 'Page'} ${pageSpans(empty)} ${many ? 'have' : 'has'} no text: scanned, drawn or blank` + (telling && empty.length === seen ? ', which is not the same as an empty document.' : '.') + pictures
+  return { ...read, hint: (read.hint && coded.length ? read.hint + ' ' : '') + `${many ? 'Pages' : 'Page'} ${pageSpans(empty)} ${many ? 'have' : 'has'} no text: scanned, drawn or blank` + (telling && empty.length === seen ? ', which is not the same as an empty document.' : '.') + pictures
     + (reader ? (many ? ' If they are scans, ' : ' If it is a scan, ') + reader : blind && telling && empty.length * 2 > seen ? SCAN_COMPONENT_MISSING : '') };
 }
 
@@ -100329,6 +100621,7 @@ const FILE_TOOL_HANDLERS = {
       if (cls.kind === 'glob') resp.patternNote = cls.note;
       // 审计 F 后续:pattern 撞了时间预算(可能是灾难性回溯)—— 已匹配到的照给,如实说「可能不全」(口径同 file_search)。
       if (walked.patternTimedOut) resp.patternNote = 'pattern matching hit its time budget (pattern too slow, possible catastrophic backtracking); listing may be incomplete';
+      foldersNotOpened(resp, walked);
       return resp;
   } },
   file_search: { paths: "read", guardNote: '', handler: async (args, ctx) => {
@@ -100360,20 +100653,26 @@ const FILE_TOOL_HANDLERS = {
         respellWalkPaths(matches, walkRoot, root);   // 第三波(复核 #6):敏感名单与硬链接判据已按 realpath 判完,回给模型的 path 换回调用方的写法
       }
       const resp = { ok: true, root, matches };
-      if (Array.isArray(meta.documents) && meta.documents.length) {
-        const ids = await sensitiveFileIdentities();
-        const documents = [];
-        for (const d of meta.documents) if ((g.own || !isSensitiveDataPath(d.path)) && !(ids.size && await isSensitiveHardlinkAlias(d.path, ids))) documents.push(d);
+      // 内部文件的名字也不说。
+      const ids = ['documents', 'otherDocuments', 'unreadable'].some(key => meta[key]?.length) ? await sensitiveFileIdentities() : new Set(), allowed = [];
+      for (const key of ['documents', 'otherDocuments', 'unreadable']) {
+        const list = [];
+        for (const d of meta[key] || []) if ((g.own || !isSensitiveDataPath(d.path)) && !(ids.size && await isSensitiveHardlinkAlias(d.path, ids))) list.push(d);
+        allowed.push(list);
+      }
+      const [documents, otherDocuments, unreadable] = allowed, others = otherDocuments.length ? await otherDocumentsUnread(otherDocuments) : [];
+      if (documents.length || others.length || meta.documentsListIncomplete) {
         const room = maxResults - (args.group ? matches.reduce((n, m) => n + m.matches.length, 0) : matches.length);
         const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
         let unread = documents.map(d => ({ relativePath: d.relativePath, reason: sealed ? 'privacy_protection' : 'result_limit' }));
-        if (!sealed && room > 0 && !meta.moreMatches) {
+        if (documents.length && !sealed && room > 0 && !meta.moreMatches) {
           const found = await searchDocuments(documents, String(args.pattern || ''), { ignoreCase: args.ignoreCase, context: args.context, maxResults: room, seconds: matches.length ? 5 : 12 }, ctx && ctx.signal);   // 普通文件里已经有命中,文档就少等一会
           if (found.results.length > room || found.timedOut) { found.results.length = Math.min(room, found.results.length); resp.truncated = true; }
           unread = found.unread;
           respellWalkPaths(found.results, walkRoot, root);
           matches.push(...maybeGroup(found.results, args.group));
           resp.documentsSearched = found.searched;
+          if (found.asLiteral) resp.patternNote = (meta.patternNote ? meta.patternNote + '; ' : '') + (found.asLiteral === 'too' ? 'in Word/Excel/PowerPoint/PDF files the matches for the pattern as literal text are included' : 'in Word/Excel/PowerPoint/PDF files the regex matched nothing; those matches are for the pattern as literal text');
           if (found.partly.length) {
             resp.documentsPartlySearched = found.partly.slice(0, 20); resp.documentsPartlySearchedCount = found.partly.length;
             resp.documentsPartlyHint = 'In these documents, what notRead names was not searched (comments, form fields, attachments, link addresses, drawings, …): a word that stands only there is not found. file_read refuses most of these files as they are.';
@@ -100381,13 +100680,25 @@ const FILE_TOOL_HANDLERS = {
           if (found.results.length) resp.documentNote = 'Hits marked document are in the text of Word/Excel/PowerPoint/PDF files; line counts lines of that extracted text. file_read shows the text around it' + (found.partly.length ? '; for files in documentsPartlySearched search again with context (up to 5) instead.' : '.')
             + (found.results.some(hit => hit.document === 'drawing') ? ' Hits with document "drawing" stand in SmartArt, a chart or a text box, which file_read does not show: search again with context (up to 5).' : '');
         }
-        if (unread.length) {
+        unread.push(...others);
+        if (unread.length || meta.documentsListIncomplete) {
+          const has = (...wanted) => unread.some(row => wanted.includes(row.reason)), again = unread.some(row => row.reason === 'time_limit' || row.goesOn);
           const scans = unread.filter(row => ['no_text_only_images', 'most_pages_have_no_text'].includes(row.reason) || row.reason === 'no_text' && /\.pdf$/i.test(row.relativePath));
-          resp.documentsNotSearched = [...scans, ...unread.filter(row => !scans.includes(row))].slice(0, 20); resp.documentsNotSearchedCount = unread.length;   // 扫描件在前:它们有办法读
-          resp.documentsHint = 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF; it refuses most rows that have notRead). Searching again goes on where the time ran out.';
+          if (unread.length) { resp.documentsNotSearched = [...scans, ...unread.filter(row => !scans.includes(row))].slice(0, 20).map(({ goesOn, ...row }) => row); resp.documentsNotSearchedCount = unread.length; }   // 扫描件在前:它们有办法读
+          resp.documentsHint = (unread.length ? 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF; it refuses most rows that have notRead).' : '')
+            + (again ? ' Searching again goes on where the time ran out.' : '') + (has('file_unavailable', 'read_failed') ? ' file_unavailable: in use by another program, just removed, or its drive cannot be reached; close that program and search again.' : '')
+            + (has('old_format', 'format_not_read', 'not_checked') ? ' Old and other formats (.doc, .xls, .ppt, .wps, .xlsb, .rtf …) cannot be read here: save them as .docx, .xlsx, .pptx or .pdf.' : '')
+            + (has('text_not_decodable', 'some_pages_not_decodable') ? ' text_not_decodable: the PDF has no table of its characters, no word in it can be found; look at it with file_read as:"image".' : '');
+          if (meta.documentsListIncomplete) { resp.documentsListIncomplete = true; resp.truncated = true; resp.documentsHint = 'The folder is too large to list its documents in the time of one search: NOT all Word/Excel/PowerPoint/PDF files were looked at, and the missing ones are not named here. Search a smaller root or pass a glob. ' + resp.documentsHint; }
+          resp.documentsHint = resp.documentsHint.trim();
           const reader = scans.length ? await scanReader(ctx) : '';
           if (reader || scans.length && getsNoPictures(ctx)) resp.documentsHint += ` Most likely scans: ${scans.length} (${[...new Set(scans.map(row => row.reason))].join(', ')}).` + (reader ? ' ' + reader : SCAN_COMPONENT_MISSING);
         }
+      }
+      // 打不开的文件和文件夹:别的程序占着、没有权限。里面有没有要找的,没人知道。
+      if (unreadable.length) {
+        resp.filesNotRead = unreadable.slice(0, 20).map(row => ({ relativePath: row.relativePath, reason: row.reason })); resp.filesNotReadCount = unreadable.length;
+        resp.filesNotReadHint = 'these files and folders could not be opened and were NOT searched: in_use = another program holds it, no_access = no permission, not_reachable = the drive or the file gave an error';
       }
       if (Array.isArray(matches) && !matches.length && /\n|(?:^|[^\\])(?:\\\\)*\\n/.test(String(args.pattern || ''))) resp.patternNote = '逐行匹配:含换行的模式不会命中。先搜其中一行,再用 file_read 看上下文。';
       if (meta.engine) resp.engine = meta.engine;
@@ -100406,12 +100717,14 @@ const FILE_TOOL_HANDLERS = {
         if (!matches.length) resp.hint = (resp.hint ? resp.hint + '. ' : '') + 'Nothing found, but ' + meta.skippedLargeFiles.length + ' larger file(s) were NOT searched (see skippedLargeFiles): raise maxFileBytes and search again.';
         resp.skippedLargeHint = 'files larger than maxFileBytes (' + meta.maxFileBytes + ' bytes) were not searched; raise maxFileBytes (max 200MB) to include them';
       } else if (meta.engine === 'rg') resp.maxFileBytes = meta.maxFileBytes;
+      if (meta.otherTextIncomplete) { resp.truncated = true; resp.otherEncodingsHint = 'files that are not UTF-8 (GBK, common for Chinese .txt and .csv) could not all be searched in time; a miss may be in one of them - narrow root or pass a glob'; }
+      if (meta.largeFilesUnknown) resp.skippedLargeHint = 'files larger than maxFileBytes (' + meta.maxFileBytes + ' bytes) are not searched; whether there are any could not be checked in time';
       // 2026-10 走查(R2):非 UTF-8 文件如实上报。nonUtf8Files = 已按 GBK / UTF-16 解码后搜过的文件(命中文本是解码后的,
       // 中文可搜);skippedNonUtf8 = 既不是合法 UTF-8 也不是合法 GBK 的文件(只能按 U+FFFD 宽松解码,命中可能不全)。
       if (meta.nonUtf8Files) { resp.nonUtf8Files = meta.nonUtf8Files; resp.nonUtf8Count = meta.nonUtf8Count; resp.nonUtf8Hint = 'these files are not UTF-8 (GBK / UTF-16); they were decoded accordingly before matching - file_read decodes them the same way'; }
       if (meta.skippedNonUtf8) { resp.skippedNonUtf8 = meta.skippedNonUtf8; resp.skippedNonUtf8Count = meta.skippedNonUtf8Count; resp.skippedNonUtf8Hint = 'these files are neither valid UTF-8 nor GBK; they were matched as lossy UTF-8 so hits may be missing or garbled - try file_read with an explicit encoding'; }
       // F2: literal-fallback marker (invalid regex was searched as escaped literal text) — additive field.
-      if (meta.patternNote) resp.patternNote = meta.patternNote;
+      if (meta.patternNote && !resp.patternNote) resp.patternNote = meta.patternNote;
       // 被默认清单剪掉的目录(build/dist/out/target/coverage …):两个引擎都报,并说怎么放开(修前 handler 把它丢了)。
       if (Array.isArray(meta.prunedDirs) && meta.prunedDirs.length) { resp.prunedDirs = meta.prunedDirs; resp.prunedHint = prunedDirsHint('file_search'); }
       // rg 引擎在 git 仓库里遵守 .gitignore(既有设计),被忽略的文件不搜、返回里却没有任何信号:零命中时如实说一句,
@@ -100464,6 +100777,7 @@ const FILE_TOOL_HANDLERS = {
       if (all.prunedDirs) { resp.prunedDirs = all.prunedDirs; resp.prunedHint = prunedDirsHint('glob'); }
       if (all.depthLimited) { resp.depthLimited = true; resp.depthCutDirs = all.depthCutDirs; resp.depthHint = walkDepthHint(all, 'glob'); }
       if (gp.note) resp.patternNote = gp.note;
+      foldersNotOpened(resp, all);
       return resp;
   } },
   project_snapshot: { paths: "read", guardNote: '', handler: async (args, ctx) => {
@@ -100483,6 +100797,7 @@ const FILE_TOOL_HANDLERS = {
       if (walked.truncated) { resp.truncated = true; resp.hint = walkTruncationHint(walked, 'project_snapshot') + ' (entries are listed breadth-first: every top-level entry comes before deeper ones)'; }
       if (walked.prunedDirs) { resp.prunedDirs = walked.prunedDirs; resp.prunedHint = prunedDirsHint('project_snapshot'); }
       if (walked.depthLimited) { resp.depthLimited = true; resp.depthCutDirs = walked.depthCutDirs; resp.depthHint = walkDepthHint(walked, 'project_snapshot'); }
+      foldersNotOpened(resp, walked);
       return resp;
   } },
 };
@@ -101388,7 +101703,7 @@ const CODE_TOOL_HANDLERS = {
         const { delimiter, fileBytes, ...rest } = out;
         // 行号换成表格里的行号(空行被跳过,序号会错位)。
         for (const pair of rest.duplicateRows ? rest.duplicateRows.rows : []) { pair.line = table.numbers[pair.line - 1]; pair.sameAsLine = table.numbers[pair.sameAsLine - 1]; }
-        return { ...rest, ...(table.unsaved ? { unsavedFormulas: table.unsaved, unsavedFormulasNote: 'These formula cells have no saved value in the file and count as empty here. Open and save the workbook in Excel first.' } : {}), format: 'xlsx', sheet: table.sheet, sheets: table.sheets, fileBytes: table.size,
+        return { ...rest, ...(table.sheetsNotRead ? { sheetsNotRead: table.sheetsNotRead } : {}), ...(table.unsaved ? { unsavedFormulas: table.unsaved, unsavedFormulasNote: 'These formula cells have no saved value in the file and count as empty here. Open and save the workbook in Excel first.' } : {}), format: 'xlsx', sheet: table.sheet, sheets: table.sheets, fileBytes: table.size,
           ...(table.more ? { sampled: true, rowsNote: 'Only the first 50000 rows were read.' } : {}) };
       }
       return dataProfile(p, args);
@@ -106945,7 +107260,7 @@ async function handleApi(req, res, pathname) {
     if (!speech && (modelsMissing || (probe.ok && model))) {
       const listed = modelsMissing ? { models: [], modelsUnavailable: true } : { models: probe.models };
       const reach = await probeProviderCompletion(sp, model, 15000);
-      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle }));
+      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', answered: reach.answered === true, model, apiStyle }));
       // 清单拿到了、只是模型 15 秒内没答完:多半是本机模型还在装载。地址与密钥没有问题,不报失败,界面补一句。
       if (!modelsMissing && reach.error === 'timeout') return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle, modelSlow: true }));
       // 404 / 405:这个地址多半说的是另一种协议。另外两种各试一次,有应答的就点名。
@@ -109140,7 +109455,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     invalidateMcpRuntime(cleaned.id);
     await generateMcpConfig().catch(() => {}); // 再生成 .mcp.json(缺失时不阻断导入)
     const claudeKeeps = await claudeKeepsConnector(next, cleaned.id).catch(() => '');
-    void syncMcpServersToClaude(next).catch(() => {});
+    void connectorsToClis(next);
     logEvent({ kind: 'mcp_import', id: cleaned.id, updated, source: folder });
     // 响应附清洗后的条目, env 值掩码(参考 apiKey 掩码模式, 防泄漏 token 类环境变量)。
     // 107-S0b:改用与 GET /api/status 同一个 MCP 掩码 —— 修前只遮 env,远程清单的 headers 与 args 里的 `--token xyz` 原样回显。
@@ -109203,7 +109518,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     await generateMcpConfig().catch(() => {});
     const keeps = {};   // 哪几条在 Claude Code 里还是原来的样子(同 import-folder 的 claudeKeeps,按 id)
     for (const id of updated) { const kept = await claudeKeepsConnector(next, id).catch(() => ''); if (kept) keeps[id] = kept; }
-    void syncMcpServersToClaude(next).catch(() => {});
+    void connectorsToClis(next);
     logEvent({ kind: 'mcp_import', ids: [...added, ...updated], added: added.length, updated: updated.length, source: 'import-config' });
     return send(res, json({ ok: true, added, updated, skipped, ...(Object.keys(keeps).length ? { claudeKeeps: keeps } : {}) }));
   }
@@ -109450,9 +109765,7 @@ async function steerAttachments(raw) {
     out.push({ id, name, path: file, size: stat.size, ...(image ? { kind: 'image' } : {}),
       ...(typeof item.protectedImage?.reference === 'string' ? { protectedImage: { reference: item.protectedImage.reference } } : {}),
       ...(sendPath && insideUploads(sendPath) ? { sendPath } : {}),
-      ...(typeof item.textPreview === 'string' ? { textPreview: item.textPreview.slice(0, 12000) } : {}),
-      ...(typeof item.ocrText === 'string' ? { ocrText: item.ocrText.slice(0, 12000) } : {}),
-      ...(typeof item.transcript === 'string' ? { transcript: item.transcript.slice(0, 12000) } : {}) });
+      ...attachmentWords(item, 12000) });
   }
   return out;
 }
@@ -110024,7 +110337,9 @@ async function maybeTranscribeAudioAttachment(file) {
     const prompt = await voiceLexiconAsrPromptFor(resolved.provider, '');   // 59 号文:个人词当提示(会议录音里的人名、项目名)
     const result = await transcribeAudioViaProvider(resolved.provider, resolved.asrModel, { audio, contentType: mime, filename: file.name, language: '', prompt });
     if (result.failure) { file.transcribeError = result.failure.code; return; }
-    file.transcript = String(result.text || '').slice(0, 12000);
+    const said = String(result.text || '');
+    file.transcript = attachmentHead(said, 12000);
+    if (said.length > file.transcript.length) file.transcriptChars = said.length;
   } catch { file.transcribeError = 'asr.internal'; }
 }
 // v1.9 图片输入增强(与上面音频转写同模具:尽力而为、绝不 throw、未配置/缺席零行为):
@@ -110060,7 +110375,10 @@ async function maybeOcrImageAttachment(file) {
     if (!result || result.ok === false) return;
     const text = typeof result.text === 'string' ? result.text
       : (typeof result.content === 'string' ? result.content : '');
-    if (text.trim()) file.ocrText = text.slice(0, IMAGE_OCR_MAX_CHARS);
+    if (text.trim()) {
+      file.ocrText = attachmentHead(text, IMAGE_OCR_MAX_CHARS);
+      if (text.length > file.ocrText.length) file.ocrChars = text.length;
+    }
   } catch (error) { file.ocrError = error.code === 'privacy.media_not_supported' ? error.code : 'ocr.internal'; }
 }
 
@@ -116133,9 +116451,8 @@ async function stewardContinueAttachments(raw) {
     const textLike = /\.(txt|md|json|js|ts|tsx|jsx|py|ps1|bat|cmd|csv|xml|svg|html|css|yaml|yml|ini|log)$/i.test(name);
     const media = /\.(png|jpe?g|gif|webp|bmp|wav|mp3|m4a|webm|ogg|flac)$/i.test(name);
     // 图片 OCR / 音频转写由上传端生成,仍按用户资料传递;文本文件的预览则重新从真实文件读取。
-    const textPreview = textLike && stat.size <= 256 * 1024 ? decodeTextFileBytes(await fsp.readFile(real), true).slice(0, 12000)
-      : media && typeof item.textPreview === 'string' ? item.textPreview.slice(0, 4000) : '';
-    attachments.push({ id, name, path: real, size: stat.size, textPreview,
+    const words = textLike && stat.size <= 256 * 1024 ? attachmentWords({ textPreview: decodeTextFileBytes(await fsp.readFile(real), true) }, 12000) : media ? attachmentWords(item, 4000) : {};
+    attachments.push({ id, name, path: real, size: stat.size, textPreview: '', ...words,
       ...(/\.(png|jpe?g|gif|webp|bmp)$/i.test(name) ? { kind: 'image' } : {}),
       ...(/\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(name) ? { kind: 'audio' } : {}) });
   }
@@ -120191,7 +120508,7 @@ function stewardFileReadArgs(args, ctx) {
 }
 function stewardFileVisualResult(out) {
   const result = {};
-  for (const key of ['mode', 'images', 'imageWarnings', 'totalImages', 'nextImageOffset', 'totalPages', 'pageOffset', 'nextPageOffset', 'truncated', 'offset', 'nextOffset', 'totalChars', 'nextLine', 'lineTruncated', 'lineOffset', 'lineLimit', 'hint', 'note']) {
+  for (const key of ['mode', 'images', 'imageWarnings', 'totalImages', 'nextImageOffset', 'totalPages', 'pageOffset', 'nextPageOffset', 'truncated', 'offset', 'nextOffset', 'totalChars', 'nextLine', 'lineTruncated', 'lineOffset', 'lineLimit', 'hint', 'note', 'notRead', 'sheetsNotRead', 'encodingWarning']) {
     if (out[key] !== undefined) result[key] = out[key];
   }
   return result;
@@ -124788,6 +125105,73 @@ async function stewardTrimVisits() {
   }
 }
 
+// ── 以前的对话(只读;页面上「新对话」旁边那一枚)──────────────────────────────────────────
+// 管家的旧对话都在 stewardVisitsDir():「新对话」、按次归档、按 24 小时归档。压缩上下文不往这里写,它只动 providerHistory,话还在当前对话里。
+// 只经 stewardVisitStore 读(加密时由它解);发给页面的只有说过的话和时间,工具参数、备注、附件都不出去。
+const STEWARD_TALK_ID = /^\d{4}-\d\d-\d\dT[0-9A-Za-z_-]{8,100}$/;   // 归档文件名去掉 .json;没有点和斜杠,拼不出别的目录
+const STEWARD_TALK_LIMITS = Object.freeze({
+  page: 30,                      // 一页几段
+  listBytes: 4 * 1024 * 1024,    // 再大的那一段,列表里只给日期:不为一行字读几十 MB
+  messages: 300, chars: 1000000, // 打开一段最多发多少,从最后往前数
+  text: 20000,                   // 一句话最多发多少
+});
+
+async function stewardTalkRead(id) {
+  const raw = JSON.parse(await stewardVisitStore(path.join(stewardVisitsDir(), id + '.json')).read());
+  if (!raw || raw.sessionId !== STEWARD_SESSION_ID || !Array.isArray(raw.messages)) throw new Error('not a steward archive');
+  // 收件箱触发的那条 user 消息是系统事件,不是用户说的话(与页面画历史同一判据)。
+  return raw.messages.filter(m => m && (m.role === 'assistant' || (m.role === 'user' && !(m.meta && m.meta.origin === 'inbox'))))
+    .map(m => ({ role: m.role, at: String(m.createdAt || ''), text: String((m.role === 'assistant' && m.steward && m.steward.say) || m.content || '') }));
+}
+async function stewardTalkShown(row) {   // 与页面读当前对话同一套本机显示还原:只有管家的话里会有替换过的值
+  return row.role === 'assistant' ? PrivacyGateway.displayText(STEWARD_SESSION_ID, row.text, { json: true }) : row.text;
+}
+async function stewardTalkRow(id) {
+  const at = id.replace(/^(.{13})-(\d\d)-(\d\d)-(\d{3}Z).*$/, '$1:$2:$3.$4');   // 文件名里的时间:内容读不出来时只剩它
+  try {
+    if ((await fsp.stat(path.join(stewardVisitsDir(), id + '.json'))).size > STEWARD_TALK_LIMITS.listBytes) return { id, from: at, to: at, words: '', large: true };
+    const said = await stewardTalkRead(id);
+    if (!said.length) return null;   // 空着的时候按了「新对话」
+    const first = said.find(row => row.role === 'user' && row.text.trim()) || said[0];
+    return { id, from: said[0].at || at, to: said.at(-1).at || at, words: (await stewardTalkShown(first)).trim().slice(0, 120) };
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return null;   // 归档没成、刚被收回
+    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;   // 整库锁着:不是这一段坏了
+    return { id, from: at, to: at, words: '', unreadable: true };
+  }
+}
+async function stewardTalksList(before) {
+  const names = await fsp.readdir(stewardVisitsDir()).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+  const ids = names.filter(name => name.endsWith('.json')).map(name => name.slice(0, -5)).filter(id => STEWARD_TALK_ID.test(id) && (!before || id < before)).sort().reverse();
+  const talks = [];
+  let next = '';
+  for (const id of ids) {
+    if (talks.length === STEWARD_TALK_LIMITS.page) { next = talks.at(-1).id; break; }
+    const row = await stewardTalkRow(id);
+    if (row) talks.push(row);
+  }
+  return { ok: true, talks, next, keep: STEWARD_VISITS_KEEP };
+}
+async function stewardTalkOpen(id) {
+  let said;
+  try {
+    if (!STEWARD_TALK_ID.test(id)) throw Object.assign(new Error('bad id'), { code: 'ENOENT' });
+    said = await stewardTalkRead(id);
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return stewardFail('steward.talk_not_found', 'this earlier conversation is not there any more');
+    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;
+    return stewardFail('steward.talk_unreadable', 'this earlier conversation cannot be read');
+  }
+  let start = said.length, chars = 0;
+  while (start > 0 && said.length - start < STEWARD_TALK_LIMITS.messages && chars < STEWARD_TALK_LIMITS.chars) chars += Math.min(said[--start].text.length, STEWARD_TALK_LIMITS.text);
+  const messages = [];
+  for (const row of said.slice(start)) {
+    const text = await stewardTalkShown(row);
+    messages.push({ role: row.role, at: row.at, text: text.slice(0, STEWARD_TALK_LIMITS.text), ...(text.length > STEWARD_TALK_LIMITS.text ? { cut: true } : {}) });
+  }
+  return { ok: true, id, messages, omitted: start };
+}
+
 // A reset occupies the existing runner slot. Older waiters observe the generation
 // change and cancel; inbox events remain queued for the next conversation.
 async function stewardResetConversation() {
@@ -125716,6 +126100,15 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     return send(res, json(result));
   }
 
+  // 以前的对话:不带 id 是列表(before 接着往前翻),带 id 是那一段说过的话。只读,管家关着也能看。
+  if (req.method === 'GET' && pathname === '/api/steward/talks') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    const query = new URL(req.url, 'http://x').searchParams;
+    const result = query.get('id') ? await stewardTalkOpen(query.get('id')) : await stewardTalksList(query.get('before') || '');
+    if (!result.ok) return send(res, apiFailure(result.error, {}, result.message, 404));
+    return send(res, json(result, 200, { 'cache-control': 'no-store' }));
+  }
+
   if (req.method === 'POST' && pathname === '/api/steward/visit') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const config = await readConfig();
@@ -125937,8 +126330,7 @@ function stewardSanitizeAttachments(raw) {
     const rec = { id, name, path: String(a.path || '').slice(0, 1200), size: Math.max(0, Number(a.size) || 0) };
     if (typeof a.protectedImage?.reference === 'string') rec.protectedImage = { reference: a.protectedImage.reference };
     if (a.kind === 'audio') rec.kind = 'audio';
-    if (typeof a.textPreview === 'string') rec.textPreview = a.textPreview.slice(0, 4000);
-    out.push(rec);
+    out.push(Object.assign(rec, attachmentWords(a, 4000)));   // 录音和图片里的字也带上:修前管家只看见一个文件名
   }
   return out;
 }
@@ -126039,12 +126431,14 @@ ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }
   if (stored && !(Number(thread.turnSeq) === turnSeq && open(messages))) return;
   const words = owner.userWords.filter(said => !messages.some(m => m.role === 'user' && m.content === said.content && String(m.createdAt || '') >= said.createdAt));
   if (!words.length && !stored) return;
-  // The reason in words, if there is one in words: a bare code says nothing to a person (the page has its own sentence for it).
+  // The reason in words, if there is one in words. A bare code says nothing to a person; the page has its own sentence for the ones of
+  // the protection, so they are kept as the failure of the turn, as the engines keep theirs (02c).
+  const code = /^privacy\.[a-z_]{1,80}$/.test(String(error)) ? String(error) : '';
   const english = stewardSpeaksEnglish(await readConfig()), why = /^[a-z][\w.:-]*$/i.test(String(error)) ? '' : redact(String(error || '')).slice(0, 500);
   const last = words.length - 1, text = !error ? '' : (english ? 'This turn did not begin. ' : '这一回合没有开始。') + why;
   // Several sentences in a row are one turn, also when it is taken back (02, `overtaken`).
   messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
-    { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
+    { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }, ...(code ? [{ id: 'segment-2', type: 'error', text: code, errorClass: '', code }] : [])] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
   thread.turnSeq = turnSeq;
   if (isUntitledSessionTitle(thread.title)) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;
   if (await saveTurnFinalSession(thread, 'accepted_words', { executionOwner: owner })) Object.assign(session, { messages, turnSeq, title: thread.title });
@@ -130230,6 +130624,17 @@ async function migrationScan() {
   });
 }
 
+// The settings of the CLIs follow (01 connectorsToClis) when connectors have come, gone or changed, also if the work broke off half
+// way. After all files, not between them: these settings are among the files that are repaired here.
+async function migrationThenClis(work) {
+  const connectors = async () => { try { return JSON.stringify((await readConfig()).externalMcpServers || []); } catch { return ''; } }, before = await connectors();
+  try { return await work(); }
+  finally { if (await connectors() !== before) await readConfig().then(connectorsToClis).catch(() => {}); }
+}
+// An entry in Kimi's file that Ruyi wrote there follows Ruyi's own connector. Undo puts back the connector and leaves the copy to
+// connectorsToClis: put back by hand, it would count as the user's own entry, and come back whenever the connector is removed.
+const migrationFollowsRuyi = (item, log) => item.ruyiCopy === true && (log.files || []).some(f => f.kind === 'ruyi-config' && (f.items || []).some(own => own.removed && own.serverId === item.serverId));
+
 // ── 应用:导入 / 改写老包引用 / 记「看过了」/ 两个开关 ────────────────────────────────────────
 async function migrationImportMcp(list) {
   const want = (Array.isArray(list) ? list : []).map(x => ({ origin: String(x && x.origin || ''), id: String(x && x.id || '') })).filter(x => x.origin && x.id).slice(0, 20);
@@ -130333,6 +130738,7 @@ async function migrationRewriteRefs(ids) {
   const selected = refs.filter(r => wantIds.has(r.id) && (r.action === 'rewrite' || r.action === 'remove'));
   const stale = [...wantIds].filter(id => !refs.some(r => r.id === id));
   if (!selected.length) return { ok: false, error: 'nothing-to-apply', stale, status: 409 };
+  const managedKimi = await kimiMcpManagedIds();
   await migrationRememberPackages(selected.flatMap(item => item.packageRoots)).catch(() => 0);
   const ts = await migrationNextLogStamp();
   const log = { schema: MIGRATION_LOG_SCHEMA, id: ts, createdAt: nowIso(), currentRoot: migrationCurrentRoot(), version: VERSION, files: [] };
@@ -130376,7 +130782,7 @@ async function migrationRewriteRefs(ids) {
           const container = migrationGetAt(obj, item.container);
           if (!container || typeof container !== 'object' || !container[item.serverId]) continue;
           if (item.action === 'remove') {
-            entry.items.push({ ...item, removed: container[item.serverId] });
+            entry.items.push({ ...item, removed: container[item.serverId], ...(item.owner === 'kimi' && managedKimi.has(item.serverId) ? { ruyiCopy: true } : {}) });
             delete container[item.serverId];
           } else {
             const server = container[item.serverId];
@@ -130505,6 +130911,7 @@ async function migrationUndo(body) {
           for (const item of f.items || []) {
             let container = migrationGetAt(obj, item.container);
             if (item.removed) {
+              if (migrationFollowsRuyi(item, log)) continue;
               if (!container || typeof container !== 'object') {
                 container = obj;
                 for (const k of item.container) { if (!container[k] || typeof container[k] !== 'object') container[k] = {}; container = container[k]; }
@@ -130683,8 +131090,8 @@ Object.assign(MigrationHooks, {
   recover: () => migrationSerial(migrationRestoreSkillFolders),
   withSkillRead: work => migrationSerial(work),
   scan: migrationScan,
-  apply: migrationApply,
-  undo: migrationUndo,
+  apply: body => migrationThenClis(() => migrationApply(body)),
+  undo: body => migrationThenClis(() => migrationUndo(body)),
   recycle: migrationRecycle,
   copySkills: migrationCopySkills,
 });
@@ -132018,10 +132425,10 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const launchModeNow = () => {
       const own = reg && typeof reg.effectivePermissionMode === 'function', live = own || !reg || reg.permissionModeFromRequest === true ? null : liveSessionPermissionMode(session.id);
       const turn = own ? (() => { try { return reg.effectivePermissionMode(); } catch { return ''; } })() : (reg && reg.permissionMode);
-      const mode = PERMISSION_MODES.includes(turn) ? turn : resolvePermissionMode({ session, config });
+      const mode = PERMISSION_MODES.includes(turn) ? turn : threadPermissionModeNow(session, config);
       return live && permissionModeStricter(live, mode) ? live : mode;
     };
-    let launchPermissionMode = launchModeNow();
+    const launchPermissionMode = launchModeNow();
     // 代理模式 v2:事件只在【发起时的那个回合】仍是活回合时进它的流(回合结束后 run 继续跑,但不往关掉的 SSE
     // 写、也不串进后来的回合);run 自己的事件日志与 GET /api/agent-runs 始终是权威实时面。
     const onEvent = reg && reg.onEvent ? (evt => { try { ownerCheck(); } catch { return; } const live = activeChildren.get(sessionId); if (live === reg && live.onEvent) live.onEvent(evt); }) : () => {};
@@ -132039,7 +132446,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     }
     const refused = await confirmNodeProviders(plan, session, config, launchPermissionMode, onEvent, undefined, { reg }); ownerCheck();
     if (refused) return (json(refused));
-    launchPermissionMode = launchModeNow();   // 上面可能停下来问过人
+    const launch = helperLaunch(session, config, launchModeNow());   // 上面可能停下来问过人
     // v1.4.4: a persisted DAG's node-count ceiling is agentWorkflowMaxNodes, NOT subagentMaxPerTurn (that's
     // an ad hoc, single-CHAT-TURN spawn_agent/orchestrate_agents fan-out budget — a 4-node default there
     // used to reject any real pipeline with 5+ nodes outright here, even though resuming the same run used
@@ -132059,7 +132466,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
       // 受理后立刻 pause / stop / 插话也会被 409「工作流当前未运行」拒掉。
       let markRegistered = null;
       const registered = new Promise(resolve => { markRegistered = resolve; });
-      const finished = runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runIdOverride: runId, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: completion, poolPolicy: body.poolPolicy, parentEngine, parentModel, background: true, launchedByModel, onRegistered: () => markRegistered() }).catch(async e => {
+      const finished = runAgentWorkflow({ parentSession: session, provider, ...launch, nodes: resolved.nodes, onEvent, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runIdOverride: runId, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: completion, poolPolicy: body.poolPolicy, parentEngine, parentModel, background: true, launchedByModel, onRegistered: () => markRegistered() }).catch(async e => {
         activeAgentRuns.delete(runId); // 对抗轮 P2: 启动期抛出时兜底清注册(与 launchPersistedAgentRun 的 catch 对齐)
         const run = { schemaVersion: 4, id: runId, sessionId: session.id, turnSeq: session.turnSeq, providerId: provider && provider.id || '', status: 'failed', background: true, launchedByModel, createdAt: nowIso(), updatedAt: nowIso(), completedAt: nowIso(), error: String(e && e.message || e), nodes: [] };
         await saveAgentRun(run).catch(() => {});
@@ -132073,7 +132480,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     // 同步:MCP 回环(envelope:true)拿信封,并登记已读(它就是投递本身);UI/管理面(不带 envelope)照旧拿整份结果,
     // 且当没有活回合时把信封投进账本,让模型下一回合知道这件事。
     let completedRun = null;
-    const result = await runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: async run => { completedRun = run; }, poolPolicy: body.poolPolicy, parentEngine, parentModel });
+    const result = await runAgentWorkflow({ parentSession: session, provider, ...launch, nodes: resolved.nodes, onEvent, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: async run => { completedRun = run; }, poolPolicy: body.poolPolicy, parentEngine, parentModel });
     ownerCheck();
     if (wantEnvelope) {
       if (!completedRun) return (json({ ok: false, error: (result && result.error) || '代理启动失败', runId: result && result.runId || '', startedCount: 0 }));
@@ -132106,6 +132513,23 @@ async function cliQuestionService(body, { method = 'POST', trusted = false, owne
 
 }
 
+// 设置里关着的命令 / 桌面工具:CLI 来问时直接拒,不拿去问人;停着问人的时候才关掉的,点了「允许」也不放行。'' = 没关。
+// 内置桌面 MCP(mcp__ai-computer-control__<tool>)按与 09/08/12 同一个 toolDisabledByPolicy 判(2026-10 能力总闸的纵深:主防线在源头,
+// 01 把同一张表算成 ACC_HIDE_TOOLS 交给 ACC,它根本不注册这些工具;这里兜旧版 ACC)。CLI 不来问的档(bypass / auto、exec 档 DAG 节点)覆盖不到。
+function cliSwitchedOff(toolName, config, reg) {
+  const accPrefix = `mcp__${DESKTOP_MCP_SERVER_ID}__`;
+  if (toolName.startsWith(accPrefix)) return toolDisabledByPolicy(toolName, config, sessionDesktopToolsOf(applySessionDesktopToolsOverride(reg.session)),
+    { serverId: DESKTOP_MCP_SERVER_ID, toolName: toolName.slice(accPrefix.length) }) || '';
+  return config.allowCommandTools === false && CLAUDE_COMMAND_TOOLS.includes(toolName) ? 'allowCommandTools=false' : '';
+}
+const cliThreadMode = (reg, config) => String((reg && reg.permissionMode) || resolvePermissionMode({ session: reg && reg.session, config }) || '');
+// 人点了「允许」之后再看一眼此刻的开关和档位(可能停了一个小时)。回拒绝的理由,'' = 照旧放行。
+async function cliAllowTooLate(toolName, input, tier, askedMode, reg) {
+  const config = await readConfig(), off = cliSwitchedOff(toolName, config, reg), mode = cliThreadMode(reg, config);
+  if (off) return toolDisabledResult(toolName, off).error;
+  return blockedSinceAsked(askedMode, mode, tier, toolName, input) ? `blocked by permission mode '${mode}' (${tier} tool): the user changed the mode while this question was open` : '';
+}
+
 async function cliPermissionService(body, { method = 'POST', trusted = false, ownerReg = null, ownerCheck = () => {}, isClosed = () => false } = {}) {
   ownerCheck();
 
@@ -132122,6 +132546,11 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     if (!body.input || typeof body.input !== 'object' || Array.isArray(body.input)) {
       return (json({ behavior: 'deny', message: 'the input of this tool call did not arrive, so it was not allowed; make the call again', requestId }));
     }
+    const switchedOff = cliSwitchedOff(String(body.toolName || ''), config, reg);
+    if (switchedOff) {
+      logEvent({ kind: 'permission_bridge_policy_deny', sessionId, tool: String(body.toolName), reason: switchedOff });
+      return (json({ behavior: 'deny', message: toolDisabledResult(String(body.toolName), switchedOff).error, requestId }));
+    }
     // 审计 A② 后续(CLI 直挂面):toolLoadingMode:'full' 时桥接服务器(ACC 等)直接写进 --mcp-config,由 CLI 自己调,
     // 不经工作台的三个分发点 —— 唯一还能插手的地方就是这里:CLI 为 mcp__<server>__<tool> 来问权限时,按与分发点
     // 同一个 bridgedReadPathGate 判读路径,越界 / 内部数据 / 相对路径直接拒(不弹窗、不走授权书、不走 auto 短路)。
@@ -132130,19 +132559,6 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     {
       const cliToolName = String(body.toolName || '');
       if (cliToolName.startsWith('mcp__') && !cliToolName.startsWith(RUYI_MCP_CLI_TOOL_PREFIX)) {
-        // 2026-10 能力总闸(纵深):CLI 直挂的内置桌面 MCP(mcp__ai-computer-control__<tool>)来问权限时,按与 09/08/12 同一个
-        // toolDisabledByPolicy 判,被 allowCommandTools / allowDesktopTools(+ 这条线程的 desktopTools)关掉的直接拒,不弹窗。
-        // 主防线在源头:01 把同一张表算成 ACC_HIDE_TOOLS 交给 ACC,它根本不注册这些工具;这里兜的是旧版 ACC(不认该变量)。
-        // 同样覆盖不到 CLI 不来问的档(bypass / auto、exec 档 DAG 节点)—— 那几档只靠源头裁剪。
-        const accPrefix = `mcp__${DESKTOP_MCP_SERVER_ID}__`;
-        if (cliToolName.startsWith(accPrefix)) {
-          const policyOff = toolDisabledByPolicy(cliToolName, config, sessionDesktopToolsOf(applySessionDesktopToolsOverride(reg.session)),
-            { serverId: DESKTOP_MCP_SERVER_ID, toolName: cliToolName.slice(accPrefix.length) });
-          if (policyOff) {
-            logEvent({ kind: 'permission_bridge_policy_deny', sessionId, tool: cliToolName, reason: policyOff });
-            return (json({ behavior: 'deny', message: toolDisabledResult(cliToolName, policyOff).error, requestId }));
-          }
-        }
         const input = body.input && typeof body.input === 'object' && !Array.isArray(body.input) ? body.input : {};
         const readRefusal = await bridgedReadPathGate(cliToolName, input, { sessionId, session: reg.session, config }); ownerCheck();
         if (readRefusal) {
@@ -132150,10 +132566,6 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
           return (json({ behavior: 'deny', message: readRefusal.error || 'path not allowed', requestId }));
         }
       }
-    }
-    // 「允许执行命令」在回合中途关掉的:起进程时没带这条拒绝,它来问的这一步拒,不拿关着的东西去问人。
-    if (config.allowCommandTools === false && CLAUDE_COMMAND_TOOLS.includes(String(body.toolName || ''))) {
-      return (json({ behavior: 'deny', message: toolDisabledResult(String(body.toolName), 'allowCommandTools=false').error, requestId }));
     }
     // Claude Code 自己的写文件工具:不许写的位置当场拒,工作文件夹外面的每一次都由人来答(03 cliWriteTarget)。
     const writeTarget = CLI_WRITE_TOOLS.includes(String(body.toolName || '')) ? await cliWriteTarget(body.input, { session: reg.session, config }, 'cli_write') : {};
@@ -132174,13 +132586,15 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     // (请求级 > 会话级 > 全局,10 runSessionTurn 解析);修前读 config.permissionMode —— 全局 auto 时,一条被
     // 收紧到 default/plan 的线程(或交办卡/定时任务的请求级收紧)经 CLI 桥发来的 edit/exec 请求被静默放行。
     // 登记表上没有这个值(Kimi 等其它引擎)就按会话头 + 全局解析,仍比「只看全局」更紧或相等。
-    const bridgeMode = String((reg && reg.permissionMode) || resolvePermissionMode({ session: reg && reg.session, config }) || '');
+    const bridgeMode = cliThreadMode(reg, config);
     const bridgeGate = nativeToolGate(bridgeMode, bridgeTier, String(body.toolName || ''), body.input || {});
     // auto 档的低风险动作在原生引擎里已经不弹窗了,CLI 桥必须同口径 —— 否则同一个「全自动」在两个引擎
     // 下行为不一致。只对 auto 档短路(其余档位一行不变:read/bypass 的既有落点仍走下面那条路)。
     // 回合中途改宽的同理:它是按改之前的档来问的(05a 已经告诉它,它不认的那几种由这里放行)。
     const widened = reg && reg.permissionModeAtSpawn && permissionModeStricter(reg.permissionModeAtSpawn, bridgeMode);
-    if ((bridgeMode === 'auto' || widened) && bridgeGate === 'allow' && !writeTarget.runs) {
+    // 只放行新的这一档真管得到的:「改文件不问」管工作文件夹里的改动。写到外面、读到外面它照样来问,从一开始就是这一档的线程由人来答,中途改过来的也一样。
+    const unasked = bridgeMode === 'auto' || widened && (bridgeMode === 'bypass' || bridgeMode === 'acceptEdits' && bridgeTier === 'edit' && !writeTarget.alwaysAsk);
+    if (unasked && bridgeGate === 'allow' && !writeTarget.runs) {
       return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
     // 对抗轮 P3(天花板对称):与 native 主 gate 对齐 —— 仅当工作台自身权限模式对该档判定为 'ask' 时才允许授权书降级。
@@ -132203,7 +132617,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     // TTL 内无决定则回落 deny(fail-closed)。entry.timer 重赋为 TTL 定时器,/api/permission/decision 与 clearPendingPermissions 照常清对。
     const ownerAlive = () => { try { ownerCheck(); return true; } catch { return false; } };
     const cliPause = config.autonomyPauseOnTimeout && driverAutoSessions.has(sessionId);
-    const decision = await new Promise(resolve => {
+    let decision = await new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
       const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true };
@@ -132263,6 +132677,8 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       pendingPermissions.set(requestId, entry);
     });
     ownerCheck();
+    const tooLate = decision && decision.behavior === 'allow' ? await cliAllowTooLate(String(body.toolName || ''), body.input, bridgeTier, bridgeMode, reg) : ''; ownerCheck();
+    if (tooLate) decision = { behavior: 'deny', message: tooLate };
     try { reg.onEvent({ type: 'permission_decision', requestId, behavior: decision && decision.behavior === 'allow' ? 'allow' : 'deny', message: decision && decision.message }); } catch { /* stream gone */ }
     if (reg) { reg.pausePending = false; reg.lastEventAt = Date.now(); } // 解除暂停豁免 + 重置看门狗时钟(暂停不算子进程空闲)
     if (isClosed()) return; // request already gone (e.g. child died)
@@ -133214,7 +133630,7 @@ const SessionFullTextIndex = ((io,p,c) => {
   // Fresh numbers are written after this many passages or this much time, not after every slice: the file of a long
   // conversation is large and is written as a whole.
   const VECTOR_WRITE_PASSAGES=256,VECTOR_WRITE_MS=60000;
-  const BACKGROUND_SLICE_MS=200,BACKGROUND_GAP_MS=40,BACKGROUND_BUSY_RETRY_MS=300,BACKGROUND_SESSION_BUDGET_MS=30000,BACKGROUND_MAX_BUDGET_MS=240000,BACKGROUND_SKIP_RETRY_MS=60000,BACKGROUND_ENCODE_BATCH=8,BACKGROUND_SCOPE='session-index-background',BACKGROUND_QUIET_MS=1500,BACKGROUND_MAX_YIELDS=2,BACKGROUND_BUSY_SLICE_EVERY_MS=3000,BACKGROUND_ENCODE_BATCH_MS=150,BACKGROUND_ENCODE_GAP_MS=50,BACKGROUND_BUSY_YIELD_MS=25;
+  const BACKGROUND_SLICE_MS=200,BACKGROUND_GAP_MS=40,BACKGROUND_BUSY_RETRY_MS=300,BACKGROUND_SESSION_BUDGET_MS=30000,BACKGROUND_MAX_BUDGET_MS=240000,BACKGROUND_SKIP_RETRY_MS=60000,BACKGROUND_ENCODE_BATCH=8,BACKGROUND_SCOPE='session-index-background',BACKGROUND_QUIET_MS=1500,BACKGROUND_MAX_YIELDS=2,BACKGROUND_BUSY_SLICE_EVERY_MS=3000,BACKGROUND_ENCODE_BATCH_MS=150,BACKGROUND_ENCODE_RETRY_MS=5000,BACKGROUND_ENCODE_GAP_MS=50,BACKGROUND_BUSY_YIELD_MS=25;
   // 4A 复审 F1:后台计时器在模块加载时(不在任何请求里)取的异步上下文里排,不继承排它那一刻的请求 AsyncLocalStorage
   // (观察回忆请求开着时 restrictedCatalog 只给 [exactSid],带进后台会把别的会话当「已删」清掉)。
   const BACKGROUND_ROOT=new (require('node:async_hooks').AsyncResource)('session-fulltext-background');
@@ -133418,6 +133834,13 @@ const SessionFullTextIndex = ((io,p,c) => {
   // 不留在堆里;关闭索引后没人再调切片,条目由 unref 定时清扫在闲置期满后清掉。
   const clearCanonicalCaches=()=>{clearSliceCache();if(typeof SemanticOriginalWindows!=='undefined'&&typeof SemanticOriginalWindows.clearSliceCache==='function')SemanticOriginalWindows.clearSliceCache();};
   let canonicalCachePolicy;
+  // The preparation has been through the library. What failed for a moment (a file that another program holds) does not wait for the
+  // library to change; and whoever asked meanwhile does not wait for that.
+  function preparationPassed(st,catalog){
+    const left=catalog.some(sid=>{const mark=st.encoded.get(sid);return !!mark&&mark.tries<3&&!st.excluded.has(sid);});st.encode.done=!left;
+    if(!left)return {again:false};
+    return st.again?{again:true,delay:BACKGROUND_GAP_MS}:{again:true,delay:BACKGROUND_ENCODE_RETRY_MS,retryLater:true};
+  }
   function create(host){
     if(!host||['validSessionId','root','enabled','writeJson','catalog','epoch','scan','scope','authorize','assertAuthorized','project','assertScope','sourceSequence','noise','terms'].some(name=>typeof host[name]!=='function'))throw fail('host_invalid');
     const searchProofs=new WeakMap();
@@ -133702,7 +134125,7 @@ const SessionFullTextIndex = ((io,p,c) => {
           const finish=beginMutation();try{await write(sid,'manifest.json',value,MANIFEST_BYTES,policy,commitCheck);committed=true;}finally{finish();}
           if(prior===malformedManifest)await removeOwned(sid,stale.filter(name=>name!=='manifest.json'&&name!==VECTOR_FILE));
           else if(prior)await removeOwned(sid,prior.shards.map(row=>prior.generation+'.'+row.ordinal+'.json'));
-          if(vectorKeys)await pruneVectors(sid,vectorKeys,policy);};
+          /* the text is there now: what failed without it does not count */if(vectorKeys)await pruneVectors(sid,vectorKeys,policy);else backgroundState.encoded.delete(sid);};
         if(typeof options.deferCommit==='function'){deferred=true;options.deferCommit({commit,abort:async()=>{if(!committed)await removeOwned(sid,owned);}});return 'deferred';}
         if(options.background)await exclusive(commit);else await commit();
         return true;
@@ -133955,7 +134378,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       if(unsearched.size)Object.assign(coverageState,{complete:false,...(cut<ordered.length?{unsearchedSessions:ordered.length-cut}:{}),...(unsearched.has(ordered[0])?{cutShort:1}:{})});
       const result={query,results,coverage:coverageState,ranking:'words-v1',scope:{mode:'message-shards',sampling:false,coordinate:'utf16',maxQueryChars:OVERLAP}};
       searchProofs.set(result,{context,access,mutation,observedManifests,coverageSequences,selectedEpochs:new Map([...sequences.keys()].map(sid=>[sid,manifests.get(sid)?.epoch])),pendingIds,rereading,
-        literal:literal.map(part=>part.sid).filter(sid=>!dropped.has(sid)),stoppedAt:ordered[cut]??null});return result;
+        cutThread:unsearched.has(ordered[0])?ordered[0]:null,literal:literal.map(part=>part.sid).filter(sid=>!dropped.has(sid)),stoppedAt:ordered[cut]??null});return result;
     }
     // The second group: conversations with a passage near the question. All are ranked inside the program by stored numbers, and
     // nothing of that leaves. Then, in this order, a candidate has to pass: rights and project, what the caller leaves out, no
@@ -134144,7 +134567,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       try{
         await beginBuilding();const catalog=await bgCatalog();if(!Array.isArray(catalog)||catalog.some(sid=>!valid(sid))||new Set(catalog).size!==catalog.length)throw fail('catalog_invalid');
         const present=new Set(catalog);for(const map of [st.checked,st.encoded,st.skipped])for(const sid of [...map.keys()])if(!present.has(sid))map.delete(sid);
-        if(lexical.cursor===0&&!st.priority.size){lexical.passSerial=serial;lexical.passFull=lexical.full;lexical.full=false;lexical.built=0;lexical.failed=0;await exclusive(()=>purgeMissing(catalog,checkPaused));}
+        if(lexical.cursor===0&&!st.priority.size){lexical.passSerial=serial;lexical.passFull=lexical.full;lexical.full=false;if(lexical.built||lexical.failed)st.encode.done=false;lexical.built=0;lexical.failed=0;await exclusive(()=>purgeMissing(catalog,checkPaused));}
         const failed=(sid,sequence,skip,budget,error)=>{lexical.failed++;st.checked.delete(sid);
           const attempts=(skip&&skip.sequence===sequence?skip.attempts:0)+1,over=error===budgetExceeded;st.skipped.set(sid,{code:over?'budget':String(error?.code||'error').slice(0,80),failed:!over,error:over?null:error,at:Date.now(),sequence,budget,attempts,until:Date.now()+BACKGROUND_SKIP_RETRY_MS*Math.min(16,2**(attempts-1))});};
         const visit=async sid=>{
@@ -134280,11 +134703,11 @@ const SessionFullTextIndex = ((io,p,c) => {
         const catalog=await bgCatalog();if(!Array.isArray(catalog)||catalog.some(sid=>!valid(sid)))throw fail('catalog_invalid');
         const present=new Set(catalog);
         // 一条会话编一段:done/skip 记账(sequence + 模型),partial 下一片接着编,stop(运行时忙/不可用)整片收工稍后再来。
-        const one=async sid=>{const sequence=host.sourceSequence(sid),mark=st.encoded.get(sid);if(mark&&mark.sequence===sequence&&mark.model===model&&!(mark.tries<3))return 'done';
+        const one=async sid=>{const sequence=host.sourceSequence(sid),mark=st.encoded.get(sid);if(mark&&mark.sequence===sequence&&mark.model===model&&(!(mark.tries<3)||mark.until>Date.now()))return 'done';
           let outcome;try{outcome=await encodeSession(sid,model,sliceEnd,sequence);}catch(error){if(error?.code==='session_fulltext.paused'||error===encodeRevoked)throw error;outcome='skip';}
-          // Not prepared is remembered as such. It is tried again with the next change of the library, three times at most, and
+          // Not prepared is remembered as such. It is tried again a little later (not with every question), three times at most, and
           // anew when its text index is written.
-          if(outcome==='done')st.encoded.set(sid,{sequence,model});else if(outcome==='skip')st.encoded.set(sid,{sequence,model,tries:(mark?.sequence===sequence&&mark.model===model&&mark.tries||0)+1});return outcome;};
+          if(outcome==='done')st.encoded.set(sid,{sequence,model});else if(outcome==='skip'){st.encoded.set(sid,{sequence,model,tries:(mark?.sequence===sequence&&mark.model===model&&mark.tries||0)+1,until:Date.now()+BACKGROUND_ENCODE_RETRY_MS});encode.done=false;}return outcome;};
         // 请求点名的几条(刚建完索引的)先编。
         // 152 L4:点名编码同样让给在飞的读租约(与下面目录循环一致)。修前请求建完索引就把会话点名,后台与这次请求同时编同一批窗口、争同一个 worker。
         for(const sid of [...st.encodePriority]){checkPaused();if(!present.has(sid)){st.encodePriority.delete(sid);continue;}if(readers>0&&!st.urgent)return {again:false,idleWait:(st.again=true)};const outcome=await one(sid);
@@ -134297,13 +134720,13 @@ const SessionFullTextIndex = ((io,p,c) => {
           if(outcome!=='partial')encode.cursor++;
           if(Date.now()>=sliceEnd)break;
         }
-        if(encode.cursor>=order.length){encode.cursor=0;encode.done=true;encode.serial=encode.passSerial;encode.stall=null;st.state='idle';return {again:false};}
+        if(encode.cursor>=order.length){encode.cursor=0;encode.serial=encode.passSerial;encode.stall=null;st.state='idle';return preparationPassed(st,catalog);}
         return {again:true,delay:BACKGROUND_GAP_MS};
       }catch(error){if(error===encodeRevoked){st.encodePriority.clear();st.state='idle';return {again:false};}if(error?.code==='session_fulltext.paused'){st.state='paused';return {again:false};}throw error;}
       finally{if(st.state==='encoding')st.state='idle';}
     }
     async function restorePause(context){const phase=savedPhase(await read(null,'state.json',1024));persistedPhase=phase;paused=phase==='paused';return coverage(context);}
-    return Object.freeze({step,prepare,resetPreparation,preparationComplete,search,revalidate,mutationState,coverage,restorePause,literalOf:result=>{const proof=searchProofs.get(result);if(!proof)throw fail('disclosure_changed');return {literal:proof.literal,stoppedAt:proof.stoppedAt,/* read before, and written to since then */rereading:[...proof.rereading]};},invalidate:(sid,deleted=false)=>{const finish=beginMutation();clearCanonicalCaches();/* 4A 复审 F3:排着队的删除让后台在下一个检查点让出 run 链 */invalidatesQueued++;let queued=true;const dequeue=()=>{if(queued){queued=false;invalidatesQueued--;}};return run(async()=>{dequeue();/* 150 S14:只忘这一条会话的向量(修前整表清空) */passages.evict(sid);backgroundState.fresh.delete(sid);for(const map of [backgroundState.checked,backgroundState.encoded,backgroundState.skipped])map.delete(sid);clearCanonicalCaches();preparationProgress.clear();coverageProofs.delete(sid);await purge(sid);}).finally(()=>{dequeue();finish();if(backgroundState.started&&!deleted)backgroundKick();});},pause:()=>{paused=true;clearCanonicalCaches();clearPassages();return run(()=>state('paused'));},resume:()=>{paused=false;return run(()=>state('idle')).then(value=>{if(backgroundState.started)backgroundKick({force:true});return value;});},isPaused,
+    return Object.freeze({step,prepare,resetPreparation,preparationComplete,search,revalidate,mutationState,coverage,restorePause,literalOf:result=>{const proof=searchProofs.get(result);if(!proof)throw fail('disclosure_changed');return {literal:proof.literal,stoppedAt:proof.stoppedAt,/* read before, and written to since then */rereading:[...proof.rereading],/* everything that counts as unread in this answer */waiting:[...proof.pendingIds],cut:proof.cutThread};},invalidate:(sid,deleted=false)=>{const finish=beginMutation();clearCanonicalCaches();/* 4A 复审 F3:排着队的删除让后台在下一个检查点让出 run 链 */invalidatesQueued++;let queued=true;const dequeue=()=>{if(queued){queued=false;invalidatesQueued--;}};return run(async()=>{dequeue();/* 150 S14:只忘这一条会话的向量(修前整表清空) */passages.evict(sid);backgroundState.fresh.delete(sid);for(const map of [backgroundState.checked,backgroundState.encoded,backgroundState.skipped])map.delete(sid);clearCanonicalCaches();preparationProgress.clear();coverageProofs.delete(sid);await purge(sid);}).finally(()=>{dequeue();finish();if(backgroundState.started&&!deleted)backgroundKick();});},pause:()=>{paused=true;clearCanonicalCaches();clearPassages();return run(()=>state('paused'));},resume:()=>{paused=false;return run(()=>state('idle')).then(value=>{if(backgroundState.started)backgroundKick({force:true});return value;});},isPaused,
       beginRead,pendingOf:result=>[...(searchProofs.get(result)?.pendingIds||[])],backgroundKick,backgroundDrain,backgroundTick,backgroundStatus,backgroundComplete,clearVectors:clearPassages,vectorsCached:()=>passages.size(),related,
       setMaintenancePaused:value=>{const next=value===true;/* 2C 复审建议 4:暂停期间不保证盘上的 _fulltext-index-v1 没有变过;进出维护各推一次 mutationSerial,沿用 manifest 的捷径与 13as 的 index_changed 判据都因此失效重读。 */if(next!==maintenancePaused){mutationSerial++;/* 3F:维护可能重写或删掉 state.json,确知的盘上 phase 一并作废,下一次写前重读。 */persistedPhase=undefined;}const leaving=maintenancePaused&&!next;maintenancePaused=next;clearCanonicalCaches();/* 4A:维护可能重封或改写向量文件,解码缓存作废;后台核账全部重来。 */clearPassages();if(next||leaving){backgroundState.checked.clear();backgroundState.encoded.clear();backgroundState.encode.done=false;backgroundState.lexical.full=true;}if(leaving&&backgroundState.started)backgroundKick();},busy:()=>building,pending:()=>maintenanceChain});
   }
@@ -134653,7 +135076,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         if(indexState){const now=index.mutationState();if(indexState.active||now.active||now.serial!==indexState.serial)changed=Math.max(1,changed);}
         if(changed)return handoff({ok:true,query:q,results:[],indexed:Math.max(0,(coverage.indexedSessions||0)-changed),coverage:{...coverage,phase:'pending',pendingSessions:Math.max(coverage.pendingSessions||0,changed),complete:false},partial:true,reason:'index_changed',scope:{...scope(enabled),fullText:false}});
         if(indexState&&!cap.indexState)cap.indexState=indexState;
-        return handoff({ok:true,query:q,results,total:[...literal].filter(id=>!scopePart.moved.has(id)).length,...(some.length?{some}:{}),/* the page keeps the rows of these: they were written to and wait to be read again */...(cap.kind==='ui'&&reached.rereading?.length?{rereading:reached.rereading.slice(0,64)}:{}),indexed:coverage.indexedSessions,coverage,...(end<order.length?{...(listedOnly?{}:{next:scopePart.after(scopePart.order[end])}),partial:true}:{}),...(quick?{lexicalPreview:true,partial:!coverage.complete}:{}),scope:{...scope(enabled),fullText:enabled&&coverage.complete}});
+        return handoff({ok:true,query:q,results,total:[...literal].filter(id=>!scopePart.moved.has(id)).length,...(some.length?{some}:{}),/* the page keeps the rows of these: they were written to and wait to be read again */...(cap.kind==='ui'&&reached.rereading?.length?{rereading:reached.rereading.slice(0,64)}:{}),...(cap.kind==='ui'?unreadNames(reached.waiting,reached.cut):{}),indexed:coverage.indexedSessions,coverage,...(end<order.length?{...(listedOnly?{}:{next:scopePart.after(scopePart.order[end])}),partial:true}:{}),...(quick?{lexicalPreview:true,partial:!coverage.complete}:{}),scope:{...scope(enabled),fullText:enabled&&coverage.complete}});
       }finally{drop();}
     }
     async function search(query,limit,options={}){const cap=current(),timeout=Object.freeze(Object.assign(Error('session_search.deadline'),{code:'session_search.deadline'})),budget=Math.max(1,Math.min(30000,Number(host.searchBudgetMs)||(cap.threadSearch?15000:2500))),deadline=cap.startedAt+budget;
@@ -134773,8 +135196,13 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
   if (!library) found = await again(() => null, work);   // an index that is built inside the request needs the whole library
   else {
     const left = new Set(library.active), untimely = new Set(), hits = new Map(), waiting = new Set(), judged = new Map();
-    const totals = { sessions: 0, indexed: 0, pending: 0, literal: 0, taken: 0, skipped: 0, cut: 0 };
+    const totals = { sessions: 0, indexed: 0, pending: 0, literal: 0, taken: 0, skipped: 0, cut: 0, cutThread: '' };
     const resting = async ids => { const now = new Set((await SessionFullTextHooks.restingThreads()).resting); return ids.filter(id => now.has(id)); };
+    // A conversation that was unread in its group and has been deleted since then is neither unread nor part of the library.
+    const counted = async finalists => {
+      const now = await SessionFullTextHooks.restingThreads(), here = new Set([...now.resting, ...now.active]), late = [...waiting].filter(id => here.has(id)), still = late.filter(id => !finalists.includes(id));
+      return { still, numbers: { ...totals, sessions: totals.sessions - (waiting.size - late.length), indexed: totals.indexed + late.length - still.length, pending: still.length } };
+    };
     for (let n = 0; n < library.resting.length; n += SEARCH_GROUP) {
       const group = library.resting.slice(n, n + SEARCH_GROUP);
       const part = late() ? null : await again(async () => ({ ids: await resting(group), lexicalOnly: true }), async () => {
@@ -134786,7 +135214,7 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
       for (const id of group) if (!searched.has(id)) { left.add(id); if (!part ? late() : part.given.ids.includes(id)) untimely.add(id); }
       if (!searched.size) continue;
       const { results, coverage, waiting: unread, total } = part.value;
-      totals.sessions += coverage?.sessions || 0; totals.indexed += coverage?.indexedSessions || 0; totals.literal += total || 0; totals.cut += coverage?.cutShort || 0;
+      totals.sessions += coverage?.sessions || 0; totals.indexed += coverage?.indexedSessions || 0; totals.literal += total || 0; totals.cut += coverage?.cutShort || 0; totals.cutThread ||= part.value.cut || '';
       for (const row of results) hits.set(row.id, row);
       for (const id of unread) waiting.add(id);
     }
@@ -134795,8 +135223,6 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
     totals.taken = top.length;
     // Text written a moment ago is not in the index yet: the newest of those go along, and the real search has them indexed.
     const finalists = [...top, ...await SessionFullTextHooks.newestThreads([...waiting].filter(id => !hits.has(id)), SEARCH_FRESH)];
-    const named = finalists.filter(id => waiting.has(id)).length;
-    totals.pending = waiting.size - named; totals.indexed += named;
     found = await again(async () => {
       const ids = await resting(finalists), now = new Set(ids), out = [...new Set([...left, ...finalists.filter(id => !now.has(id))])].filter(id => id !== own);
       const unjudged = out.filter(id => !judged.has(id));
@@ -134805,8 +135231,8 @@ async function searchSettledThreads(open, work, query, { signal, own = '', filte
       }
       if (stopped()) throw failure('session_search.destination_changed');
       // Out of time: those that nobody looked at may belong elsewhere, so the number is only a rough one.
-      const counting = out.filter(id => judged.get(id) !== false);
-      return { ids, totals: { ...totals, unread: own ? [] : [...out.filter(id => judged.get(id) === true), ...[...waiting].filter(id => !finalists.includes(id))].slice(0, 64), skipped: counting.filter(id => !untimely.has(id)).length, unsearched: counting.filter(id => untimely.has(id)).length, rough: out.some(id => !judged.has(id)) } };
+      const counting = out.filter(id => judged.get(id) !== false), { still, numbers } = await counted(finalists);
+      return { ids, totals: { ...numbers, unread: own ? [] : [...out.filter(id => judged.get(id) === true), ...still], skipped: counting.filter(id => !untimely.has(id)).length, unsearched: counting.filter(id => untimely.has(id)).length, rough: out.some(id => !judged.has(id)) } };
     }, work);
   }
   return found ? found.value : { ok: false, code: 'threads_search.busy', retryable: true,
@@ -134822,6 +135248,12 @@ async function relatedAgain(open, { signal } = {}) {
     }
   }
 }
+// Whom the numbers of unread conversations are made of, for the page: when one of them is deleted there, it is no longer counted.
+// Among more than 64 it makes no difference.
+function unreadNames(waiting = [], cut = '') {
+  const ids = [...new Set(waiting)];
+  return { ...(ids.length && ids.length <= 64 ? { waiting: ids } : {}), ...(cut ? { cut } : {}) };
+}
 // Said inside the scope: the numbers of the whole library, not those of the few that the last step looked at.
 async function withSearchTotals(work) {
   const found = await work(), totals = SessionFullTextHooks.searchTotals?.();
@@ -134830,8 +135262,10 @@ async function withSearchTotals(work) {
   const total = Number.isSafeInteger(found.total) ? { total: Math.max(found.total, totals.literal - totals.taken + found.total) } : {};
   // The groups went through the whole library, wherever the caller wanted to go on from.
   const unsearched = (totals.unsearched || 0) + (found.coverage?.unsearchedSessions || 0), cut = Math.max(totals.cut || 0, found.coverage?.cutShort || 0);
-  const rereading = [...new Set([...(found.rereading || []), ...(totals.unread || [])])];
-  const notes = { whole: true, ...(rereading.length ? { rereading } : {}), ...(unsearched && !totals.skipped ? { skippedNote: unsearched + ' 条聊天这次没来得及搜。稍后再搜一次。' } : {}), ...(totals.skipped ? { skippedActive: totals.skipped, skippedNote: (totals.rough ? '大约 ' : '') + totals.skipped + ' 条聊天正在运行或刚改过，没有搜。' + (unsearched ? '另有 ' + unsearched + ' 条没来得及搜。' : '') + '要找的内容若在其中，稍后再搜。' } : {}) };
+  const rereading = [...new Set([...(found.rereading || []), ...(totals.unread || [])])].slice(0, 64);
+  // Without numbers there is nothing to name. Cut in a group and another one in the last step: only one of them is in the number.
+  const names = found.reason ? {} : unreadNames([...(totals.unread || []), ...(found.waiting || [])], found.cut && totals.cutThread && found.cut !== totals.cutThread ? '' : found.cut || totals.cutThread);
+  const notes = { whole: true, ...(rereading.length ? { rereading } : {}), /* instead of what the last step alone named */ ...(found.cut ? { cut: undefined } : {}), ...names, ...(unsearched && !totals.skipped ? { skippedNote: unsearched + ' 条聊天这次没来得及搜。稍后再搜一次。' } : {}), ...(totals.skipped ? { skippedActive: totals.skipped, skippedNote: (totals.rough ? '大约 ' : '') + totals.skipped + ' 条聊天正在运行或刚改过，没有搜。' + (unsearched ? '另有 ' + unsearched + ' 条没来得及搜。' : '') + '要找的内容若在其中，稍后再搜。' } : {}) };
   // With the index off only titles and summaries were compared: there is nothing indexed to count.
   if (found.degraded === 'index_disabled' || found.scope?.messageText === false) return { ...found, ...total,
     ...(found.coverage ? { coverage: { ...found.coverage, sessions: totals.sessions, complete: false, ...(unsearched ? { unsearchedSessions: unsearched } : {}) } } : {}), ...(totals.skipped || unsearched ? { partial: true } : {}), ...notes };
@@ -136089,7 +136523,7 @@ const MediaImageHost = (() => {
   }
   const LOCAL_SOURCE_LIMIT = 50 * 1024 * 1024;
   const localHelperHashes = Object.freeze({
-    'native-file-read.py': '821945902ad245226ec3845d5a41428e16cbed409c5a85fbaa8af454d8a53a73',
+    'native-file-read.py': '081821802cc1b0ed8dc775909e6a4a2e1c687c36f0fb96fb5e3a2f3b6e109d47',
     'native-video-read.py': '6507276ec499d10ef249d20e6955d1877cd3cebd3f04e39720d5107600aaf32d',
   });
   const localPythonStartupHashes = Object.freeze({
@@ -138176,12 +138610,16 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     let later = null;
     async function finishAtStart() {
       later = async () => {}; const result = await finishMove();
+      // Another start of the same moment can still have read the plan. It holds this folder for a moment, sees that the move is over and
+      // ends. If this one asked for its lock just then, nobody would run. Somebody who stays is told by the start itself.
+      if (result?.finished || result?.cancelled) for (let looks = 0; looks < 10; looks++) { const free = await host.own([host.dataRoot()]); if (free) { await free(); break; } await pause(150); }
       // Another start can have finished the move meanwhile. Then the folder of this one is a former copy: it must stay in the list.
-      host.confirm?.(); if (result !== PASSED) return result; later = null; return null;
+      // It is only read, because the file tools stay out of what it names (13bp guardRoots).
+      host.confirm?.(); if (result !== PASSED) return result; later = null; await oldState().catch(() => {}); return null;
     }
     async function tidyAtStart() {
       const orphans = later; if (!orphans) return; later = null;
-      await orphans().catch(() => {}); await noticeRehearsals().catch(() => {}); await forget([await real(host.dataRoot()), await real(p.resolve(host.works()))]).catch(() => {}); await catchUp().catch(() => {});
+      await orphans().catch(() => {}); await noticeRehearsals().catch(() => {}); await Promise.all([host.dataRoot(), p.resolve(host.works())].map(real)).then(forget).catch(() => {}); await catchUp().catch(() => {});
     }
     async function finishMove(until = host.now() + 3000, looks = 20) {
       // While a move is open the usual place can be missing for a moment. A folder of the former product name counts as the

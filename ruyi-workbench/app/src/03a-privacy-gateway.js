@@ -414,10 +414,12 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   }
   async function run(scopeId, config, work) {
     assertPolicyAvailable(config);
-    if (!enabled(config)) return work();
-    if (active()?.scopeId === scopeId) return work();
-    const { entry, value } = await scopeFor(scopeId, config); entry.busy++;
-    const context = { ...value, scopeId, config, policy: currentPolicy.signature };
+    // Rules and signature are taken together, and before the wait. The caller may hold a config from before a change (a long thread was
+    // being read, a workflow was started an hour ago): what protects is the policy in force. A change from here on is refused at each step.
+    const policy = currentPolicy.mode === 'off' ? { config, signature: currentPolicy.signature } : currentPolicy;
+    if (!enabled(policy.config) || active()?.scopeId === scopeId) return work();
+    const { entry, value } = await scopeFor(scopeId, policy.config); entry.busy++;
+    const context = { ...value, scopeId, config: policy.config, policy: policy.signature };
     try { return await local.run(context, work); } finally { entry.busy--; }
   }
   // Auxiliary work may outlive its originating turn/configuration. Bind the current policy
@@ -1206,6 +1208,9 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   function projectHostHistory(owner, history) {
     const context = active();
     if (!context) {
+      // Every loop comes by here before each request. One that began with the protection off has cut and joined its texts as they are, so a
+      // protection that was switched on meanwhile would no longer recognise every value in them.
+      if (currentPolicy.mode !== 'off') fail('policy_changed');
       const copies = historyBindings.get(owner)?.offCopies;
       return copies ? history.map(message => copies.get(message) || message) : history;
     }
@@ -2251,7 +2256,9 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   function assertSupported(config, kind) { assertPolicyAvailable(config); if (enabled(config) && kind !== 'native') fail('engine_not_supported'); }
   const assertCliAllowed = () => assertSupported({ privacyModeV1: currentPolicy.mode }, 'cli');
   function assertToolChannel() { assertPolicyAvailable(); if (!active() && currentPolicy.mode !== 'off') fail('tool_channel_not_supported'); }
-  const protectedNow = config => { assertPolicyAvailable(config); return enabled(config) || currentPolicy.mode !== 'off'; };
+  // Whether work that starts now needs a scope: also when its config was read before the protection was switched on.
+  const covers = config => enabled(config) || currentPolicy.mode !== 'off';
+  const protectedNow = config => { assertPolicyAvailable(config); return covers(config); };
   function assertMediaAllowed(config) { if (protectedNow(config)) fail('media_not_supported'); }
   // 155 §4.3: a recording cannot be rewritten the way text is. With protection on it goes only where it cannot leave this
   // computer from. Two questions, both answered by the host (04f) and never by an address alone: a program on this computer
@@ -2307,7 +2314,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       } });
     return snapshot;
   }
-  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, recognize, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, assertAnswering, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
+  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, covers, recognize, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, assertAnswering, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
 })(require('node:crypto'), require('node:fs').promises, require('node:path'), require('node:async_hooks').AsyncLocalStorage, PrivacyCore, require('node:url').URL);
 PrivacyCore.configHooks.configurePrivacy = PrivacyGateway.configure;
 PrivacyCore.configHooks.assertCliAllowed = PrivacyGateway.assertCliAllowed;

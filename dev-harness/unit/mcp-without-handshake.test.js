@@ -342,6 +342,34 @@ test('the answer is taken as soon as it is there; closing the connection is how 
   assert.ok(!methods(server).includes('notifications/cancelled'));
 });
 
+test('the old way: a server that answers and leaves its stream open holds nobody up, and one that never answers not for ever', { timeout: 60000 }, async t => {
+  const { server, client } = await remote(t, { speaks: 'old' });
+  // What the server says after the handshake comes in a stream. `after`: what it does with the stream then.
+  let after = { chatty: true }, answers = true;
+  server.rule = (msg, headers) => {
+    if (msg.id === undefined || headers['mcp-session-id'] !== 'session-1') return undefined;
+    const result = msg.method === 'tools/list' ? { tools: [{ name: 'echo' }] } : words('done');
+    // An error without a number belongs to nobody in the old way; the answer may still follow.
+    return { stream: answers ? [{ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'not for you' } }, say(msg.id, result)] : [], ...after };
+  };
+  const quick = async (work, what) => { const at = Date.now(), got = await work(); assert.ok(Date.now() - at < 1500, what); return got; };
+  await quick(() => client.start(), 'the list of tools does not wait for the end of its stream');
+  for (after of [{ chatty: true }, { open: true }, {}]) assert.deepEqual(await quick(() => client.callTool('echo', {}, 20000), JSON.stringify(after)), { ok: true, text: 'done' });
+  for (const row of server.calls.slice(1)) assert.equal(row.headers['mcp-session-id'], 'session-1', row.method + ' carries the number of the session');
+  await until(() => server.calls.filter(row => row.method === 'tools/call').slice(0, 2).every(row => row.closed), 5000);
+
+  answers = false; after = { chatty: true };
+  assert.match((await client.callTool('echo', {}, 1000)).error, /timed out/, 'signs of life keep a call alive, but not for ever');
+  await until(() => methods(server).includes('notifications/cancelled'));
+  answers = true;
+  const other = new app.McpHttpClient({ id: 'r2', transport: 'http', url: server.url });
+  t.after(() => other.kill());
+  await other.start(); answers = false;
+  const at = Date.now();
+  await assert.rejects(other.refreshTools(1000), /timed out/);
+  assert.ok(Date.now() - at < 2000, 'a list has the time that was given to it, whatever the server writes meanwhile');
+});
+
 test('an answer that is too large is named as such, as one piece and as a stream', async t => {
   const { client } = await remote(t, { speaks: 'new' });
   await client.start();

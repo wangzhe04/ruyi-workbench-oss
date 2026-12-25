@@ -2040,7 +2040,9 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
   // textPreview 与音频转写文本先全量尖括号中和(<>→[],同 playbook 索引那道更严的模具)再进围栏,
   // 否则内容里的 </preview>/</attachment> 会破栏注入。name/path 行不需要:safeName 已按
   // sanitizeFsSegmentName 消掉尖括号,path 是服务端 uploads 目录,两者都不含可伪造围栏的字符。
-  const fence = t => String(t).replace(/[<>]/g, ch => (ch === '<' ? '[' : ']'));
+  // 小于号后面跟着数字的留着:「p < 0.05」改成「p [ 0.05」就看不懂了,而标签名不会以数字开头。
+  const fence = t => String(t).replace(/[<>](?!=?\s*[-+]?\.?\d)/g, ch => (ch === '<' ? '[' : ']'));
+  const cut = (shown, total, rest) => { if (Number.isSafeInteger(total) && total > shown.length) lines.push(`  (only the ${rest ? 'beginning' : 'first'}${rest ? ':' : ''} ${shown.length} of ${total} characters${rest || ' are here; what comes after them is not known'})`); };
   const lines = [
     '',
     '<attached_files>',
@@ -2060,19 +2062,22 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
       lines.push(whole ? '  <preview whole-file="true">' : '  <preview>');
       lines.push(fence(file.textPreview));
       lines.push('  </preview>');
+      cut(text, file.textChars, '; read the file for the rest');
     }
     // 音频附件转写文本:26 号文 §3 指定围栏形状 <attachment kind="audio-transcript" untrusted>。
     if (file.transcript) {
       lines.push('  <attachment kind="audio-transcript" untrusted>');
       lines.push(fence(file.transcript));
       lines.push('  </attachment>');
-    }
+      cut(file.transcript, file.transcriptChars);
+    } else if (/^[a-z][a-z0-9_.]{0,60}$/.test(String(file.transcribeError || ''))) lines.push(`  (this recording could not be written down (${file.transcribeError}); what is said in it is not known here)`);
     // v1.9 图片 OCR 文本兜底:图片没随消息发像素时(端点不收图/图超限),OCR 文本走同款围栏＋中和,
     // 纯文本模型也能拿到图里的文字。只有 OCR 真跑过的才落 record.ocrText(13b maybeOcrImageAttachment)。
     if (file.ocrText) {
       lines.push('  <attachment kind="image-ocr" untrusted>');
       lines.push(fence(file.ocrText));
       lines.push('  </attachment>');
+      cut(file.ocrText, file.ocrChars);
     }
   }
   if (names && attachments.length > 20) lines.push(`- (+${attachments.length - 20})`);

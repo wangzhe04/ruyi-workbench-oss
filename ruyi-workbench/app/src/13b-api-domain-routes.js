@@ -105,7 +105,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     invalidateMcpRuntime(cleaned.id);
     await generateMcpConfig().catch(() => {}); // 再生成 .mcp.json(缺失时不阻断导入)
     const claudeKeeps = await claudeKeepsConnector(next, cleaned.id).catch(() => '');
-    void syncMcpServersToClaude(next).catch(() => {});
+    void connectorsToClis(next);
     logEvent({ kind: 'mcp_import', id: cleaned.id, updated, source: folder });
     // 响应附清洗后的条目, env 值掩码(参考 apiKey 掩码模式, 防泄漏 token 类环境变量)。
     // 107-S0b:改用与 GET /api/status 同一个 MCP 掩码 —— 修前只遮 env,远程清单的 headers 与 args 里的 `--token xyz` 原样回显。
@@ -168,7 +168,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     await generateMcpConfig().catch(() => {});
     const keeps = {};   // 哪几条在 Claude Code 里还是原来的样子(同 import-folder 的 claudeKeeps,按 id)
     for (const id of updated) { const kept = await claudeKeepsConnector(next, id).catch(() => ''); if (kept) keeps[id] = kept; }
-    void syncMcpServersToClaude(next).catch(() => {});
+    void connectorsToClis(next);
     logEvent({ kind: 'mcp_import', ids: [...added, ...updated], added: added.length, updated: updated.length, source: 'import-config' });
     return send(res, json({ ok: true, added, updated, skipped, ...(Object.keys(keeps).length ? { claudeKeeps: keeps } : {}) }));
   }
@@ -415,9 +415,7 @@ async function steerAttachments(raw) {
     out.push({ id, name, path: file, size: stat.size, ...(image ? { kind: 'image' } : {}),
       ...(typeof item.protectedImage?.reference === 'string' ? { protectedImage: { reference: item.protectedImage.reference } } : {}),
       ...(sendPath && insideUploads(sendPath) ? { sendPath } : {}),
-      ...(typeof item.textPreview === 'string' ? { textPreview: item.textPreview.slice(0, 12000) } : {}),
-      ...(typeof item.ocrText === 'string' ? { ocrText: item.ocrText.slice(0, 12000) } : {}),
-      ...(typeof item.transcript === 'string' ? { transcript: item.transcript.slice(0, 12000) } : {}) });
+      ...attachmentWords(item, 12000) });
   }
   return out;
 }
@@ -989,7 +987,9 @@ async function maybeTranscribeAudioAttachment(file) {
     const prompt = await voiceLexiconAsrPromptFor(resolved.provider, '');   // 59 号文:个人词当提示(会议录音里的人名、项目名)
     const result = await transcribeAudioViaProvider(resolved.provider, resolved.asrModel, { audio, contentType: mime, filename: file.name, language: '', prompt });
     if (result.failure) { file.transcribeError = result.failure.code; return; }
-    file.transcript = String(result.text || '').slice(0, 12000);
+    const said = String(result.text || '');
+    file.transcript = attachmentHead(said, 12000);
+    if (said.length > file.transcript.length) file.transcriptChars = said.length;
   } catch { file.transcribeError = 'asr.internal'; }
 }
 // v1.9 图片输入增强(与上面音频转写同模具:尽力而为、绝不 throw、未配置/缺席零行为):
@@ -1025,7 +1025,10 @@ async function maybeOcrImageAttachment(file) {
     if (!result || result.ok === false) return;
     const text = typeof result.text === 'string' ? result.text
       : (typeof result.content === 'string' ? result.content : '');
-    if (text.trim()) file.ocrText = text.slice(0, IMAGE_OCR_MAX_CHARS);
+    if (text.trim()) {
+      file.ocrText = attachmentHead(text, IMAGE_OCR_MAX_CHARS);
+      if (text.length > file.ocrText.length) file.ocrChars = text.length;
+    }
   } catch (error) { file.ocrError = error.code === 'privacy.media_not_supported' ? error.code : 'ocr.internal'; }
 }
 

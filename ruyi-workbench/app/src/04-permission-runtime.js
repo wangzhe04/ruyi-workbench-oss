@@ -25,11 +25,13 @@ async function makeAttachmentRecord(input) {
   try { await fsp.writeFile(target, buffer); }
   catch (error) { await fsp.rm(targetDir, { recursive: true, force: true }).catch(() => {}); throw error; }   // 不留空的 uploads/<id>/
 
-  let textPreview = '';
+  let textPreview = '', textChars = 0;   // textChars:只带了开头时,全文有多少字
   // v1.9:svg 是文本(矢量图源码)进 textPreview;像素图(png/jpg/…)不进,打 kind:'image' 走图片预处理。
   const textLike = /\.(txt|md|json|js|ts|tsx|jsx|py|ps1|bat|cmd|csv|xml|svg|html|css|yaml|yml|ini|log)$/i.test(safeName);
   if (textLike && buffer.length <= 256 * 1024) {
-    textPreview = decodeTextFileBytes(buffer, true).slice(0, 12000);   // 走查 W1·F4:GBK / UTF-16(带 BOM)按内容判编码,不再一律当 UTF-8
+    const whole = decodeTextFileBytes(buffer, true);
+    textPreview = attachmentHead(whole, 12000);
+    if (whole.length > textPreview.length) textChars = whole.length;   // 走查 W1·F4:GBK / UTF-16(带 BOM)按内容判编码,不再一律当 UTF-8
   }
   // 127-114c②(26 号文 §3):音频附件打 kind:'audio'(扩展名白名单)——上传路由凭它触发尽力转写;
   // 非音频不落此字段(与 hiddenModels/caps「空不落字段」同模具,存量记录形状零漂移)。
@@ -45,6 +47,7 @@ async function makeAttachmentRecord(input) {
     size: buffer.length,
     createdAt: nowIso(),
     textPreview,
+    ...(textChars ? { textChars } : {}),
     ...(audioLike ? { kind: 'audio' } : {}),
     ...(imageLike ? { kind: 'image' } : {}),
   };
@@ -1017,7 +1020,7 @@ function connectorQuestions(client, { session, config, owner, attended, signal, 
     } finally { if (signal?.aborted) clearPendingQuestions(session.id, 'stopped'); }
   };
   return (requests, note) => meanwhile(() => QuestionForm.respond(requests, {
-    note, ask, fields: count => (fields += count),
+    note, ask, local: !client.url || QuestionForm.onThisComputer(client.url), fields: count => (fields += count),
     recognize: async words => PrivacyGateway.recognize(session.id, await readConfig(), words),
     open: async address => (await open(address)).ok === true,
   }));
@@ -1279,21 +1282,25 @@ function mcpEventReader(onEvent, { max = Infinity, broken = null } = {}) {
     end() { if (rest) line(rest.endsWith('\r') ? rest.slice(0, -1) : rest); rest = ''; line(''); },
   };
 }
-// New way: the stream belongs to one request. The answer is taken as soon as it is there, whatever the server does with the
-// connection afterwards. done(messages, tooLarge) is called once.
+// The stream that answers one request over HTTP, in both ways. The answer is taken as soon as it is there, whatever the server does
+// with the connection afterwards: some leave it open, and a call must not wait for that. The first done(messages, tooLarge) counts.
+// An error without a number is the answer in the new way (refused before our number was read). In the old way it is kept, and it
+// is what we got only if nothing else comes.
 const MCP_REMOTE_ANSWER_MAX = 8 * 1024 * 1024;
-function mcpReadAnswer(client, res, id, done) {
+function mcpReadAnswer(client, res, { id, stateless }, done) {
   let size = 0;
+  const nobodys = [];
   const reader = mcpEventReader((name, data) => {
     size = 0;
     const message = safeJsonParse(data, null);
     if (!message || typeof message !== 'object') return;
     if (message.method != null) { if (message.id == null) ManagedMcp.notify(client, message.method, message.params); return; }
-    if (message.id === id || message.id == null && message.error) done([message]);
+    if (message.id === id || stateless && message.id == null && message.error) done([...nobodys, message]);
+    else if (message.id == null && message.error) nobodys[0] = message;
   });
   res.setEncoding('utf8');
   res.on('data', chunk => { size += chunk.length; reader.push(chunk); if (size > MCP_REMOTE_ANSWER_MAX) done([], true); });
-  res.on('end', () => { reader.end(); done([]); });
+  res.on('end', () => { reader.end(); done(nobodys); });
 }
 // One call of a tool, for both clients. A server of the new way may want something from the user first, or only be asked again a
 // moment later. Then the same call goes again with the answers and with its state, which nobody reads or changes. Every round
@@ -1613,7 +1620,7 @@ const ManagedMcp = (() => {
 
 
 const MCP_RETIRE_LIMIT_MS = 600000;
-const MCP_CALL_LIMIT_MS = 1800000;   // new way: progress keeps a call alive, but not for ever
+const MCP_CALL_LIMIT_MS = 1800000;   // over HTTP: progress keeps a call alive, but not for ever
 // A connector names a program that is not there: said in plain words, with the way out. The same when one of a work folder was passed
 // over and the program that ran instead (file) did not answer: it may lack the packages of this connector.
 function missingConnectorProgram(name, at) {
@@ -2001,19 +2008,19 @@ class McpHttpClient {
     this._pending.clear();
   }
 
-  _baseHeaders(extra, own) {
+  _baseHeaders(extra, stateless) {
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json, text/event-stream',
-      ...(this._sessionId && !own ? { 'Mcp-Session-Id': this._sessionId } : {}),
+      ...(this._sessionId && !stateless ? { 'Mcp-Session-Id': this._sessionId } : {}),
       ...this.headers,
       ...(extra || {}),
     };
   }
 
   // One HTTP request. Returns { status, headers, body, tooLarge } (body = Buffer, capped at 8MB). Never throws.
-  // options.own = { id, limitMs }: the connection belongs to this one request (new way). An event stream then gives { messages }
-  // as soon as the answer is there. timeoutMs counts from the last byte, so that progress keeps a call alive, limitMs from the start.
+  // options.own = { id, limitMs, stateless }: a request that gets an answer. An event stream then gives { messages } as soon as the
+  // answer is there. timeoutMs counts from the last byte, so that progress keeps a call alive, limitMs from the start.
   _request(method, urlStr, payload, timeoutMs, extraHeaders, options = {}) {
     return new Promise(resolve => {
       let u; try { u = new URL(urlStr); } catch { return resolve({ error: 'bad url: ' + urlStr }); }
@@ -2023,7 +2030,7 @@ class McpHttpClient {
       let settled = false;
       let abortHandler = null;
       let why = '';   // 'timeout' / 'abort':这次失败是我们自己的超时 / 用户中断(不是对端的错误),随 error 一起交出去
-      let limit = null;
+      let limit = null, hangUp = null;
       const finish = value => {
         if (settled) return;
         settled = true;
@@ -2034,12 +2041,13 @@ class McpHttpClient {
       try { if (options.managedAssert) options.managedAssert(); } catch (error) { finish({ error: error.code || 'privacy.mcp_dispatch_changed' }); return; }
       const req = lib.request(u, {
         method,
-        headers: { ...this._baseHeaders(extraHeaders, own), ...(bodyBuf ? { 'Content-Length': bodyBuf.length } : {}) },
+        headers: { ...this._baseHeaders(extraHeaders, own?.stateless), ...(bodyBuf ? { 'Content-Length': bodyBuf.length } : {}) },
         timeout: Math.max(1000, timeoutMs || 10000),
       }, res => {
         res.on('error', e => finish({ error: (e && e.message) || String(e) }));
         if (own && String(res.headers['content-type']).includes('text/event-stream')) {
-          mcpReadAnswer(this, res, own.id, (messages, tooLarge) => { finish({ status: res.statusCode, headers: res.headers, messages, tooLarge }); req.destroy(); });
+          // The server gets a second to end the stream itself, so that the connection can serve the next call. In the new way closing it is part of the protocol.
+          mcpReadAnswer(this, res, own, (messages, tooLarge) => { finish({ status: res.statusCode, headers: res.headers, messages, tooLarge }); if (own.stateless || tooLarge) req.destroy(); else hangUp ||= setTimeout(() => req.destroy(), 1000).unref(); });
           return;
         }
         const chunks = [];
@@ -2080,7 +2088,7 @@ class McpHttpClient {
     const id = this._nextId++, wire = options.wire || this.wire, numbered = this._sessionId;
     const tool = method === 'tools/call' ? this.tools.find(t => t?.name === params?.name) : null;
     const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: wire.params(params, Boolean(options.ask)) }, timeoutMs, wire.headers(method, params, tool),
-      wire.stateless ? { ...options, own: { id, limitMs: method === 'tools/call' ? Math.max(timeoutMs, MCP_CALL_LIMIT_MS) : timeoutMs } } : options);
+      { ...options, own: { id, stateless: wire.stateless, limitMs: method === 'tools/call' ? Math.max(timeoutMs, MCP_CALL_LIMIT_MS) : timeoutMs } });
     if (resp.error) {
       // 49c 对抗验证修(第50波):_rpcHttp 超时也发 notifications/cancelled(与 _rpcSse/stdio _rpc 一致--
       //   对端若实现协作式取消可收手,不留无主处理)。连接可能已断,_notify 静默失败 best-effort。
@@ -3155,7 +3163,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   invalidateMcpRuntime(wantId); // 杀活客户端 / 清失败冷却:停用后不再重连,启用后可立即重测
   await generateMcpConfig().catch(() => {}); // 与 import 路径一致:启用集变化后再生成 .mcp.json
   const claudeKeeps = await claudeKeepsConnector(next, wantId).catch(() => '');
-  void syncMcpServersToClaude(next).catch(() => {});   // Claude Code 自己的设置里那一条跟着走:只动如意写过去的
+  void connectorsToClis(next);   // 各家 CLI 自己的设置里那一条跟着走:只动如意写过去的
   const shadowKind = op === 'remove' ? 'remove' : (op === 'set-enabled' && !on ? 'disable' : '');
   const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind]
     : lost.length ? `这些值没有了,连接器可能连不上:${lost.join('、')}。换了启动命令、参数、工作目录或地址时,原来的密钥不会跟着换过去,换了程序连参数也不带过去;送来的 env、headers 里没写的键也会去掉。请告诉用户要重新填写哪几项。` : null;

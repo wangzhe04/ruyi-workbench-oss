@@ -80,9 +80,6 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 //      并把最老的一条挪进 read-frontend-css.PIN-HISTORY.md 末尾(这里只留最近三条)。
 //   同一波里只让一处改 CSS 的改动自己重钉;几刀都动 CSS 时由主会话在都落地之后统一重钉一次。
 // 更早的全部记录(第66波起,七百多行)见同目录 read-frontend-css.PIN-HISTORY.md。最近三条:
-// 3.2 合并：上面三条（设置页的备份卡片、右栏的几页、过程页）来自两条分支，合到一起后统一重钉一次。
-// 3.2.1 提醒：views/quiet-card.css 在管家视角里不再藏整个挂点，只藏提醒以外的卡（到点的提醒两个视角都看得见）。其余层未动。
-// 将该层替回 HEAD 复现前值 15c9b00f…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.2.1 提醒之二（合并后续钉，前值 8a37b6b7…）：views/quiet-card.css 让卡片避开输入框、四张起自己滚动；views/prompt-dock.css 改用同一个底边变量。其余层未动。
 // 将这两层替回 b73c0bf05 复现前值（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 连接器提问（前值 15c9b00f…）：css/components/tool-pane.css 加 .ask-direct-*（服务的网页地址、密码类拒填、隐私保护二次确认），.ask-question-text 保留换行。其余层未动。
@@ -113,13 +110,20 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将该层替回 0060e7506 复现前值 5d683b24…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 窄左栏里的搜索（前值 82a002b7…）：layout.css 在 ≤980 时收起两组的说明与「再看几条」，「可能相关」那一组的点画成空心、上面一条细线。其余层未动。
 // 将该层替回 3e3219fe1 复现前值 82a002b7…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-// 3.3 去掉加密第三次并入 int/3.3（两边的前值 985001f1… 与 a9e14145…）：layout.css、views/chat-shell.css、views/steward-board.css 来自 int/3.3，views/settings.css 来自去掉加密，合到一起后重钉。
-// 把前三层换成 2c81ace8e 的，复现 985001f1…；把 views/settings.css 换成 d4424c3fc 的，复现 a9e14145…（算法自证已做）。
 // 3.3 页面还没接上线时的点击（前值 a9e14145…）：layout.css 加一条 .early-held（按下去先变淡、光标在等）。其余层未动。
 // 将该层替回 int/3.3（d18541db5）复现前值 a9e14145…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 3.3 去掉加密第三次并入 int/3.3（两边的前值 985001f1… 与 a9e14145…）：layout.css、views/chat-shell.css、views/steward-board.css 来自 int/3.3，views/settings.css 来自去掉加密，合到一起后重钉。
+// 把前三层换成 2c81ace8e 的，复现 985001f1…；把 views/settings.css 换成 d4424c3fc 的，复现 a9e14145…（算法自证已做）。
+// 3.3 去掉加密并入（两边的前值 a235a783… 与 a5b5b3fb…）：layout.css 来自 int/3.3，views/settings.css 来自去掉加密，合到一起后重钉。
+// 按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做）。
+// 3.3 连接器要打开的网页（前值 a9e14145…）：components/tool-pane.css 加 .ask-direct-site（网站单独一行，末尾那一段加重）和 .ask-direct-here（本机程序的网页）。其余层未动。
+// 将该层替回 d18541db5 复现前值 a9e14145…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 3.3 上面两条合到一起（两边的前值 a235a783… 与 b0f7edff…），改的不是同一层，统一重钉一次。
+// 把 tool-pane.css 换成 d18541db5 的复现 a235a783…，把 layout.css 换成 d18541db5 的复现 b0f7edff…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 3.3 上面两边并到一起（两边的前值 06a56206… 与 31c101aa…）：只有 components/tool-pane.css 来自连接器那一刀，重钉。按 HEAD 和 MERGE_HEAD 重算，两个前值都复现（算法自证已做）。
 // 上面两刀并到一起（两边的前值 a5b5b3fb… 与 a235a783…）：layout.css 来自 int/3.3，views/settings.css 来自去掉加密，合到一起后重钉。
 // 把 layout.css 换成 6b56a1ff2 的，复现 a5b5b3fb…；把 views/settings.css 换成 81f100638 的，复现 a235a783…（算法自证已做）。
-const LEGACY_STYLES_SHA256 = 'ac95a3e91fec5b189930ca152b671c043a28cc4825477f34ad94e06ab697b63c';
+const LEGACY_STYLES_SHA256 = 'e0c7049be11b65980ec6bb444f2ff89e993ca676617c00a796cbd90b34ed9c4a';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

@@ -349,6 +349,14 @@ test('the start that comes second opens nothing, and every copy stays known', as
   }
 });
 
+test('the start that has finished the move runs, although another one holds its folder for a moment right after it', async t => {
+  for (const [setup, hit] of [['restored', atRecord], ['restored', between], ['generation', between]]) {
+    const w = await killedMove(t, setup, hit), me = w.boot(), drop = w.locked.delete.bind(w.locked), at = setup + ' ' + hit.name; let once = true;
+    w.locked.delete = key => { const gone = drop(key); if (once && key === path.resolve(w.usual).toLowerCase()) { once = false; held(w, w.usual, 1); } return gone; };
+    assert.equal((await me.start()).finished, true, at); assert.equal(once, false, at); assert.equal(me.root, w.usual, at); assert.equal(which(me.root), CURRENT, at); me.end();
+  }
+});
+
 test('a folder of the former product name is not opened instead of data that is being moved', async t => {
   const older = async () => { const w = await killedMove(t, 'generation', between), old = path.join(w.user, '.win-claude-workbench'); put(path.join(old, 'config.json'), OLD); return { w, me: w.boot({ old }), old }; };
   { const { w, me } = await older(); meanwhile(w, me); await assert.rejects(me.start(), { code: 'DATA_ROOT_IN_USE' }); assert.equal(me.root, w.usual, 'the other one has finished'); }
@@ -363,6 +371,8 @@ test('a start record that cannot be removed for a moment does not lead a second 
   const next = await w.serve(); assert.equal(next.result.finished, true); assert.equal(next.root, w.usual); assert.equal(read(path.join(next.root, 'sessions', 'neu.json')), 'written after the move'); assert.ok(!read(w.record) && tidy(w)); next.end();
   // The other way round: an older version works in the former data. Nobody opens the moved data beside it.
   const x = await killedMove(t, 'restored', atRecord); held(x, x.start, Infinity); const me = x.boot(); assert.equal(await me.api.finishAtStart(), null); assert.equal(me.root, x.start);
+  // It changes no list, but it knows the old copies: the file tools stay out of them.
+  { const list = path.join(x.user, '.ruyi', 'data-old-copies-v1.json'), older = path.join(x.dir, 'noch älter'), before = JSON.stringify({ schema: 1, items: [{ path: older, dev: '1', ino: '1', reason: 'converted' }], late: [] }); put(list, before); const start = x.boot(); await start.api.finishAtStart(); assert.deepEqual(start.api.known(), [older]); await start.api.tidyAtStart(); assert.equal(read(list), before); }
   // The same while a third start holds the usual place for a moment, just when this one asks for that lock alone.
   let once = true; const beside = x.boot(); beside.beforeOwn = dirs => { if (once && dirs.length === 1 && dirs[0] === x.usual) { once = false; held(x, x.usual, 1); } }; assert.equal(await beside.api.finishAtStart(), null); assert.deepEqual([once, beside.root], [false, x.start]);
   // Neither of the two is taken at this moment (the other start is between two locks): it is the moved data then, whatever the record says.

@@ -69,6 +69,16 @@ export function checkOpenReferences(root = document) {
   for (const box of root.querySelectorAll('ruyi-reference')) void box.askVersion?.();
 }
 
+// A hidden player still sounds, and nobody can stop what nobody can see: when another thread is shown, or the other view comes, the
+// films and sounds of the workbench that are not on the screen stop. One that can be seen goes on. The steward's column does its own.
+function stopUnseen() {
+  for (const media of document.querySelectorAll('.app-shell video, .app-shell audio')) if (!media.paused && !media.getClientRects().length) media.pause();
+}
+if (globalThis.document && globalThis.MutationObserver) {
+  document.addEventListener('ruyi:thread-shown', stopUnseen);
+  new MutationObserver(stopUnseen).observe(document.documentElement, { attributes: true, attributeFilter: ['data-shell-mode'] });
+}
+
 // An authenticated blob keeps the token out of URLs. Release it when the preview or thread changes.
 //   thread   { draft(text), attach?(file) }: the message box this preview belongs to. Without it the one of the workbench,
 //            where `attach` takes the still pictures. A place for reading (`data-reading`) offers none of these buttons.

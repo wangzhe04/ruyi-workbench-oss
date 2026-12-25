@@ -1,5 +1,6 @@
 'use strict';
 import { createPressGuard } from './prompt-press.js';
+import { namedQuestion } from './direct-question.js';
 import { consentSpreads, isToolProxy } from './permission-summary.js';
 
 // prompt-queue.js — 「等你处理」队列（135，用户 2026-09-23：多条提问／权限同时来时依次排队，
@@ -482,7 +483,7 @@ export function createPromptQueue({
     if (item.type === 'question') {
       const qs = Array.isArray(item.payload.questions) ? item.payload.questions : [];
       const first = qs[0] || {};
-      return String(first.from?.says || first.question || first.header || t('promptQueue.row.questionFallback')).replace(/\s+/g, ' ').slice(0, 60);
+      return String(namedQuestion(first) || t('promptQueue.row.questionFallback')).replace(/\s+/g, ' ').slice(0, 60);
     }
     return (describe(item) || {}).text || humanizeToolName(item.payload.toolName || '');
   }

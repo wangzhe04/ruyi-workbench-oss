@@ -119,11 +119,11 @@ test('scans stand first in the list, documents that nothing was tried with last'
 
 test('only a page seen to its end counts as one without words', () => {
   const without = (content, truncated = false) => app.pdfPagesWithoutText({ content, truncated });
-  assert.deepEqual(without('## Page 4\n\n\n## Page 5\nwords\n\n## Page 6\n  '), { empty: [4, 6], seen: 3 });
+  assert.deepEqual(without('## Page 4\n\n\n## Page 5\nwords\n\n## Page 6\n  '), { empty: [4, 6], seen: 3, coded: [] });
   assert.deepEqual(without('## Page 1\n\n\n## Page 2\n', true).empty, [1], 'the window ends inside page 2');
   assert.deepEqual(without('rest of a page\n\n## Page 3\n').empty, [3]);
   assert.deepEqual(without('## Page 1\n## Page 7\n## Page 9\n\n## Page 2\nwords').empty, [], 'words that look like the line of a page');
-  assert.deepEqual(without(''), { empty: [], seen: 0 });
+  assert.deepEqual(without(''), { empty: [], seen: 0, coded: [] });
 });
 
 // With privacy protection the text reader refuses every page with something drawn on it: a scan, but also a line or a colour.

@@ -101,6 +101,7 @@ const FAILURES = Object.freeze({
   'privacy.export_source_limit': ['exportSourceLimit'],
   'privacy.history_projection_invalid': ['historyInvalid'],
   'privacy.image_cleanup_failed': ['imageCleanup'],
+  'privacy.image_expired': ['imageExpired'],
   'privacy.image_processor_close_unknown': ['imageProcessor'],
   'privacy.image_recognition_invalid': ['imageRecognition'],
   'privacy.image_render_invalid': ['imageRender'],
@@ -173,6 +174,12 @@ const FAILURES = Object.freeze({
   'privacy.turns_running': ['turnsRunning', 'privacy'],
   'credential_vault.value_limit': ['vaultValueLimit', 'privacy'],
 });
+// The failure of a turn under a code of the protection that has no sentence of its own (the picture processor has dozens): one general
+// sentence, and the code among the details. privacyFailure stays exact, because others go on from its null in their own ways.
+export function unnamedPrivacyFailure(value) {
+  const code = [value?.code, value?.error, value?.text, value].find(one => typeof one === 'string' && /^privacy\.[a-z0-9_]{1,80}$/.test(one));
+  return code && !Object.hasOwn(FAILURES, code) ? { code, titleKey: 'privacy.failure.title', key: 'privacy.failure.other', action: 'privacy', mayHaveExecuted: false, resultUnavailable: false, detail: code } : null;
+}
 export function privacyFailure(value) {
   const seen = new Set(); let mayHaveExecuted = false, resultUnavailable = false, code = '';
   function inspect(item, depth, errorContext = false) {

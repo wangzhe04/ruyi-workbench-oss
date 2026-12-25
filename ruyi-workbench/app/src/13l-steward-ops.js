@@ -1596,7 +1596,7 @@ function stewardFileReadArgs(args, ctx) {
 }
 function stewardFileVisualResult(out) {
   const result = {};
-  for (const key of ['mode', 'images', 'imageWarnings', 'totalImages', 'nextImageOffset', 'totalPages', 'pageOffset', 'nextPageOffset', 'truncated', 'offset', 'nextOffset', 'totalChars', 'nextLine', 'lineTruncated', 'lineOffset', 'lineLimit', 'hint', 'note']) {
+  for (const key of ['mode', 'images', 'imageWarnings', 'totalImages', 'nextImageOffset', 'totalPages', 'pageOffset', 'nextPageOffset', 'truncated', 'offset', 'nextOffset', 'totalChars', 'nextLine', 'lineTruncated', 'lineOffset', 'lineLimit', 'hint', 'note', 'notRead', 'sheetsNotRead', 'encodingWarning']) {
     if (out[key] !== undefined) result[key] = out[key];
   }
   return result;
