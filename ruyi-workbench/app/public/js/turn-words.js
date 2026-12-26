@@ -15,10 +15,12 @@ export function createWordsWriter({ renderMarkdown, highlightIn }) {
   };
 }
 
-// When the person lets go of what he has marked in `node`.
+// When the person lets go of what he has marked in `node`: nothing in it is marked and the mouse is not down on it, he may be about to
+// mark something else.
 function whenLetGo(node, work) {
-  const look = () => { if (node.isConnected && markedIn(node)) return; document.removeEventListener('selectionchange', look); if (node.isConnected) work(); };
-  document.addEventListener('selectionchange', look);
+  const over = new AbortController();
+  const look = () => { if (over.signal.aborted || node.isConnected && (markedIn(node) || node.matches(':active'))) return; over.abort(); if (node.isConnected) work(); };
+  for (const name of ['selectionchange', 'pointerup', 'pointercancel']) document.addEventListener(name, () => setTimeout(look, 0), { signal: over.signal });
 }
 
 // What is being written now. `live`: the row of the running turn. compact(live): steps and thoughts that are over fold.

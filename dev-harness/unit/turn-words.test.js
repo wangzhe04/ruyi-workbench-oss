@@ -4,6 +4,7 @@
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { openTwoDrawings, outline } = require('../lib/two-drawings');
+const { tick } = require('../lib/page-dom');
 
 let two, parsed = [], lastWords = [];
 before(async () => { two = await openTwoDrawings({ renderMarkdown: text => { parsed.push(text); return String(text).replace(/\*\*/g, ''); }, wbNativeClaudeFinalize: id => { lastWords.push(two.runtime.activeTurns.get(id).live.bufferText); } }); });
@@ -55,11 +56,18 @@ test('one run with several rounds: the words of the second answer are not hung o
 test('words in which something is marked are not formatted before they are let go', async t => {
   t.after(() => { delete document.getSelection; document.dispatchEvent({ type: 'selectionchange' }); });
   const run = await two.begin(says('**eins** zwei')), bubble = run.row.querySelector('.bubble'), mark = node => { document.getSelection = () => ({ rangeCount: 1, isCollapsed: !node, anchorNode: node, focusNode: node, getRangeAt: () => ({ intersectsNode: other => Boolean(node) && (other.contains(node) || node.contains(other)) }) }); };
-  const tell = () => document.dispatchEvent({ type: 'selectionchange' }), kept = bubble.firstChild; mark(bubble); tell(); await run.hear(uses('a'), gets('a'), says('**drei**'));
+  const tell = async (type = 'selectionchange') => { document.dispatchEvent({ type }); await tick(2); }, kept = bubble.firstChild; mark(bubble); await tell(); await run.hear(uses('a'), gets('a'), says('**drei**'));
   assert.deepEqual([bubble.firstChild === kept, bubble.textContent, bubble.classList.contains('stream-cursor'), parsed], [true, '**eins** zwei', false, []]);
-  tell(); assert.equal(bubble.firstChild, kept, 'still marked');
-  mark(null); tell(); assert.deepEqual([bubble.textContent, bubble.classList.contains('md'), parsed], ['eins zwei', true, ['**eins** zwei']]);
-  tell(); assert.equal(parsed.length, 1, 'once'); await run.end(); assert.deepEqual(parsed, ['**eins** zwei', '**drei**']);
+  await tell(); assert.equal(bubble.firstChild, kept, 'still marked');
+  bubble.matches = state => state === ':active'; mark(null); await tell(); assert.equal(bubble.firstChild, kept, 'the mouse is down in it: he marks something else');
+  delete bubble.matches; await tell('pointerup'); assert.deepEqual([bubble.textContent, bubble.classList.contains('md'), parsed], ['eins zwei', true, ['**eins** zwei']]);
+  await tell(); assert.equal(parsed.length, 1, 'once'); await run.end(); assert.deepEqual(parsed, ['**eins** zwei', '**drei**']);
+});
+
+test('a sentence of the person that waits to be read does not end the thought above it. Once the model has read it, a new one begins below', async () => {
+  const run = await two.begin(thinks('一')); two.runtime.followed.showWaiting([{ text: '快点' }]); await run.hear(thinks('二'));
+  assert.deepEqual(run.lines().slice(0, 2).map(line => line.replace(/^thinking.*\| /, '')), ['一二', `turn-segment: ${two.t('chat.steer')}快点`]);
+  await run.hear(added('快点'), thinks('三'), says('四')); assert.deepEqual(stretches(run.row), ['thinking | 一二', '·', 'thinking | 三', 'bubble: 四']); await run.end();
 });
 
 test('formatted words are not read aloud again, unless they came too late to be read while they grew', async () => {
