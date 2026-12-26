@@ -56,7 +56,7 @@ async function play(root, out) {
 function rows(file) {
   const names = new Map();
   const RANDOM = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\b(?:sess|msg|turn|trace|run)[_-][A-Za-z0-9_-]{8,}|\b[0-9a-f]{16,}\b|\d{4}-\d\d-\d\dT[\d:.]+Z|(?<="(?:WCW_PORT|WCW_TOKEN|RUYI_INTERNAL_MCP_PORT|RUYI_INTERNAL_MCP_CAP)\\?":\\?")[^"\\]+/g;
-  return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => line.replace(RANDOM, id => { if (!names.has(id)) names.set(id, `#${names.size + 1}`); return names.get(id); }));
+  return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => line.replace(/server\.differential-old\.js/g, 'server.js').replace(RANDOM,id => { if (!names.has(id)) names.set(id, `#${names.size + 1}`); return names.get(id); }));
 }
 
 function main() {
