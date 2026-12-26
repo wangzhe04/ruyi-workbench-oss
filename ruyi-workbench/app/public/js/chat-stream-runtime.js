@@ -1,6 +1,7 @@
 'use strict';
 import { prepareProtectedImages } from './attachment-tray.js';
 import { createTurnSegmentBuilder } from './turn-segments.js';
+import { createLiveSteps } from './turn-folds.js';
 
 const THINKING_NARRATIVE_BOUNDARY_TYPES = new Set([
   'assistant_delta',
@@ -317,8 +318,6 @@ export function createChatStreamRuntime(deps = {}) {
   function startLiveTextSegment(live) {
     if (!live || !live.narrative) return null;
     compactNarrativeProcessRuns(live.narrative);
-    live.completedRun = [];
-    live.completedGroup = null;
     const bubble = el('div', 'bubble md stream-cursor');
     live.bufferText = '';
     attachLiveTextNode(live, bubble);
@@ -343,72 +342,16 @@ export function createChatStreamRuntime(deps = {}) {
     live.bubble = null; live.textNode = null; live.bufferText = ''; live.renderedChars = 0;
   }
   function registerNarrativeTool(live, evt, card) {
-    if (!live || !card) return;
     sealLiveTextSegment(live);
     const anchorId = narrativeToolAnchor(evt.id, state.currentSession && state.currentSession.turnSeq);
     if (anchorId !== 'turn-tool-') card.d.id = anchorId;
-    live.narrative.appendChild(card.d);
-    const batchId = String(evt.batchId || `single-${evt.id || live.toolIndex.length}`);
-    let batch = live.toolBatches.get(batchId);
-    if (!batch) { batch = { id: batchId, items: [], group: null }; live.toolBatches.set(batchId, batch); }
-    const item = { id: evt.id, card: card.d, done: false, error: false, status: 'running', anchorId, tc: { id: evt.id, name: evt.name, input: evt.input } };
-    batch.items.push(item); live.toolIndex.push(item);
-    if (batch.group) {
-      batch.group._tgBody.appendChild(card.d);
-      batch.group._tgLabel.textContent = toolGroupSummaryText(batch.items.length);
-    }
-  }
-  function settleNarrativeTool(live, id, isError) {
-    if (!live) return;
-    let owner = null, item = null;
-    for (const batch of live.toolBatches.values()) {
-      item = batch.items.find(candidate => String(candidate.id) === String(id));
-      if (item) { owner = batch; break; }
-    }
-    if (!owner || !item) return;
-    item.done = true; item.error = Boolean(isError); item.status = isError ? 'error' : 'done';
-    if (owner.items.length < 2) {
-      if (item.error) { live.completedRun = []; live.completedGroup = null; return; }
-      if (!Array.isArray(live.completedRun)) live.completedRun = [];
-      live.completedRun.push(item);
-      if (live.completedRun.length === 2) {
-        const group = el('details', 'tool-group narrative-tool-batch narrative-completed-run');
-        const sum = el('summary', 'tool-group-sum');
-        sum.append(el('span', 'tg-caret', '▸'), el('span', 'tg-label', toolGroupSummaryText(live.completedRun.length)));
-        const body = el('div', 'tool-group-body');
-        group.append(sum, body);
-        live.completedRun[0].card.before(group);
-        for (const entry of live.completedRun) body.appendChild(entry.card);
-        group._tgBody = body; group._tgLabel = sum.querySelector('.tg-label');
-        live.completedGroup = group;
-      } else if (live.completedRun.length > 2 && live.completedGroup) {
-        live.completedGroup._tgBody.appendChild(item.card);
-        live.completedGroup._tgLabel.textContent = toolGroupSummaryText(live.completedRun.length);
-      }
-      return;
-    }
-    live.completedRun = []; live.completedGroup = null;
-    // A parallel Claude/provider batch remains as individual rows while any member is still running. Folding
-    // only after the whole batch settles keeps the current action visible instead of hiding it mid-flight.
-    if (!owner.items.every(entry => entry.done)) return;
-    if (!owner.group) {
-      const first = owner.items[0].card;
-      const group = el('details', 'tool-group narrative-tool-batch');
-      const sum = el('summary', 'tool-group-sum');
-      sum.append(el('span', 'tg-caret', '▸'), el('span', 'tg-label', toolGroupSummaryText(owner.items.length)));
-      const body = el('div', 'tool-group-body');
-      group.append(sum, body); group._tgBody = body; group._tgLabel = sum.querySelector('.tg-label');
-      first.before(group);
-      for (const entry of owner.items) body.appendChild(entry.card);
-      owner.group = group;
-    }
-    owner.group._tgLabel.textContent = toolGroupSummaryText(owner.items.length);
+    live.steps.add(evt.id, card.d, { anchorId, tc: { id: evt.id, name: evt.name, input: evt.input } });
   }
   function createLiveAssistantShell() {
     const box = $('messages');
     const { row, main } = messageShell('assistant', new Date().toISOString(), currentEngineMeta());
-    const live = { folds: new Map(), sealed: [], thinkingText: '', thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), toolBatches: new Map(), toolIndex: [], subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), completedRun: [], completedGroup: null, rendered: false, rafPending: false, rafId: 0, thinkingFollowTimer: 0, followThinkingPanel: false };
-    live.narrative = el('div', 'turn-narrative'); live.main = main;
+    const live = { folds: new Map(), sealed: [], thinkingText: '', thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), rendered: false, rafPending: false, rafId: 0, thinkingFollowTimer: 0, followThinkingPanel: false };
+    live.narrative = el('div', 'turn-narrative'); live.main = main; live.steps = createLiveSteps(live.narrative, { el, label: toolGroupSummaryText });
     main.appendChild(live.narrative);
     live.toolsWrap = live.narrative; // compatibility host for sub-agent/workflow cards
     startLiveTextSegment(live);
@@ -1375,7 +1318,7 @@ export function createChatStreamRuntime(deps = {}) {
       card.statusbar.classList.remove('running', 'ok', 'err'); card.statusbar.classList.add('err');
       if (card.dur && card.t0 != null) card.dur.textContent = `· ${((performance.now() - card.t0) / 1000).toFixed(1)}s`;
       if (card.resPre) card.resPre.textContent = live.stoppedShown ? t('chat.stoppedByYou') : t('chat.toolResultMissing');   // it said that it waits for a result
-      settleNarrativeTool(live, id, true);
+      live.steps.settle(id, 'error');
     }
     for (const fold of live?.folds?.values() || []) fold.finalizeAll('', Date.now());   // the stream ended without a result
     stopHelpers(live, t);
@@ -1444,7 +1387,6 @@ export function createChatStreamRuntime(deps = {}) {
   function registerLiveSemanticCard(live, segment) {
     if (!live || !live.narrative) return null;
     sealLiveTextSegment(live);
-    live.completedRun = []; live.completedGroup = null;
     const key = String(segment.requestId || segment.questionId || segment.workflowId || segment.missionId || segment.id || '');
     if (key && live.semanticCards.has(key)) return live.semanticCards.get(key);
     const card = segment.type === 'question' ? narrativeQuestionCard(segment) : narrativeSemanticCard(segment);
@@ -1532,10 +1474,6 @@ export function createChatStreamRuntime(deps = {}) {
         {
         if (!live.thinkingActive) {
           sealLiveTextSegment(live);
-          // Reasoning is a real chronological boundary: tools on opposite sides must never be pulled into
-          // one tool group, or their expanded order would disagree with the actual event stream.
-          live.completedRun = [];
-          live.completedGroup = null;
           const tp = thinkingPanel('', true); // live shimmer summary "思考中…"
           live.thinkingEl = tp.body; live.thinkingPanelObj = tp;
           live.thinkingEl.textContent = '';
@@ -1654,7 +1592,7 @@ export function createChatStreamRuntime(deps = {}) {
             else if (replayEventAt && card.wallStart) card.dur.textContent = `· ${(Math.max(0, replayEventAt - card.wallStart) / 1000).toFixed(1)}s`;
             else card.dur.textContent = '';
           }
-          settleNarrativeTool(live, evt.id, evt.isError);
+          live.steps.settle(evt.id, evt.isError ? 'error' : 'done');
           compactNarrativeProcessRuns(live.narrative);
           // 工具完成收组/过程段压实会塌陷高度（用户报告的「新工具展开→成功后快速收起」抽动源）：
           // 与 DOM 变更同帧重新跟随，浏览器只画一次终态，不再先陷后拽。
@@ -1736,7 +1674,7 @@ export function createChatStreamRuntime(deps = {}) {
           const card = turnSummaryCard(evt,streamSessionId);
           if (live?.summaryCard?.parentNode === main) { if (card) live.summaryCard.replaceWith(card); else live.summaryCard.remove(); }
           else {
-            const record = turnToolIndexCard(live && live.toolIndex ? live.toolIndex : [], main);
+            const record = turnToolIndexCard(live ? live.steps.all : [], main);
             if (record) main.appendChild(record);
             if (card) main.appendChild(card);
           }
@@ -1762,7 +1700,7 @@ export function createChatStreamRuntime(deps = {}) {
           // v1.0.2 (F6c): CLI 缺失 → 友好引导卡(向后兼容:无 code 字段走原 errorCard)。
           const noFiles = !(live && live.filesTouched), said = live?.failure || '';
           (live && live.narrative ? live.narrative : main).appendChild(evt.code === 'cli-missing' ? cliMissingCard()
-            : errorCard(evt.errorClass, privacyFailure(evt) ? evt : (evt.exitCode === undefined && said || evt.error || said), noFiles, { progressed: Boolean(live && live.toolIndex && live.toolIndex.length) }));
+            : errorCard(evt.errorClass, privacyFailure(evt) ? evt : (evt.exitCode === undefined && said || evt.error || said), noFiles, { progressed: Boolean(live?.steps.all.length) }));
           if (live) live.errorShown = true;
           maybeScrollToBottom();
         } else if (evt.aborted) { appendStoppedNote(main, live); const turn = activeTurns.get(streamSessionId); if (turn) turn.redraw = true; }   // 停下的回合：流先读完、还是停止的回执先到，最后画的都是存下来的那份

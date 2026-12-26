@@ -30,3 +30,55 @@ test('a stored answer: what is done lies in folds, what failed stays outside', (
 test('a turn seen as a snapshot: a step that runs stays in sight', () => {
   for (const [signs, drawn] of Object.entries({ r: 'r', dr: 'dr', ddr: '(dd)r', ddrdd: '(dd)r(dd)', drd: 'drd', ddd: '(ddd)', tdtdtdt: '[tdtdtdt]', tdtdtdr: '[tdtdtd]r' })) assert.equal(stored(signs, { running: true }), drawn, signs);
 });
+
+// ── while the turn runs ──
+const uses = (id, batchId) => ({ type: 'tool_use', id, name: 'file_read', input: { path: id }, ...(batchId ? { batchId } : {}) }), gets = (id, isError = false) => ({ type: 'tool_result', id, content: 'ok', isError });
+const thinks = text => ({ type: 'thinking_delta', text }), says = text => ({ type: 'assistant_delta', text });
+const events = (signs, batch = i => 'b' + i) => [...signs].flatMap((sign, i) => (sign === 't' ? [thinks('t' + i)] : sign === 'w' ? [says('w' + i)] : [uses('c' + i, batch(i)), ...(sign === 'c' ? [] : [gets('c' + i, sign === 'e')])]));
+// The page hears the script to its end, and the segments of the same script are drawn from the thread. (Through the server and its end
+// as well: unit/turn-parity.test.js. This is quicker.)
+async function both(script) {
+  const run = await two.begin(...script); await run.end();
+  const builder = two.app.createTurnSegmentBuilder(), results = new Map(script.filter(row => row.type === 'tool_result').map(row => [row.id, row.content])); for (const event of script) builder.consume(event, 0); builder.finalizeAll('', 0);
+  const toolCalls = script.filter(row => row.type === 'tool_use').map(({ id, name, input }) => ({ id, name, input, ...(results.has(id) ? { result: results.get(id) } : {}) }));
+  return [run.row, two.rowOf({ role: 'assistant', segments: builder.snapshot(), toolCalls }).querySelector('.msg-main')];
+}
+
+test('at its end a turn is put together as its stored answer is, whichever steps came in one batch', async () => {
+  for (const [signs, drawn] of Object.entries(STORED)) for (const batch of [i => 'b' + i, () => 'same', i => 'b' + (i >> 1), () => '']) assert.deepEqual((await both(events(signs, batch))).map(shape), [drawn, drawn], signs);
+});
+
+test('any turn: thoughts, words, helpers, steps that work side by side and end in any order', async () => {
+  let seed = 5; const some = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  for (let turn = 0; turn < 120; turn++) {
+    const script = []; let n = 0;
+    for (let k = some(14) + 1; k > 0; k--) {
+      const what = some(9);
+      if (what === 0) script.push(says('w' + k)); else if (what < 3) script.push(thinks('t' + k));
+      else if (what === 3) script.push({ type: 'subagent', id: 'h' + k, state: 'start', task: 'x', agentKey: 'k' }, { type: 'subagent', id: 'h' + k, state: 'end', ok: true, result: 'y' });
+      else { const ids = Array.from({ length: some(3) ? 1 : 2 + some(3) }, () => 'c' + n++), batch = some(4) ? 'b' + n : ''; script.push(...ids.map(id => uses(id, batch))); for (const id of ids.slice().sort(() => some(3) - 1)) script.push(gets(id, some(6) === 0)); }
+    }
+    const [live, stored] = await both(script), names = row => row.querySelectorAll('.tc-arg').map(node => node.textContent);
+    assert.equal(shape(live), shape(stored), JSON.stringify(script)); assert.deepEqual(names(live), names(stored), 'and in the same order');
+  }
+});
+
+test('a step that works is seen, also the third one of the same answer of the model', async () => {
+  const run = await two.begin(), now = () => shape(run.row), seen = [];
+  for (const id of ['a', 'b', 'c']) { await run.hear(uses(id, 'one')); seen.push(now()); await run.hear(gets(id)); seen.push(now()); }
+  assert.deepEqual(seen, ['r', 'd', 'dr', '(dd)', '(dd)r', '(ddd)']);
+  await run.end();
+});
+
+test('steps that work side by side stay in their places until the last of them is done; the one that failed stays outside at once', async () => {
+  const run = await two.begin(uses('a', 'x'), uses('b', 'x'), uses('c', 'x'), uses('d', 'x')), now = () => shape(run.row), rows = run.row.querySelectorAll('.tool-card');
+  await run.hear(gets('c')); assert.equal(now(), 'rrdr'); await run.hear(gets('a')); assert.equal(now(), 'drdr'); await run.hear(gets('b', true)); assert.equal(now(), 'dedr');
+  await run.hear(gets('d')); assert.equal(now(), 'de(dd)'); assert.deepEqual(run.row.querySelectorAll('.tool-card'), rows, 'the same cards in the same order');
+  await run.end(); assert.equal(now(), '[de(dd)]');
+});
+
+test('the record of a long stretch keeps the order of the turn, however long one of its steps takes', async () => {
+  const run = await two.begin(...events('tdtdtd'), uses('slow', 'x'), uses('quick', 'x')), now = () => shape(run.row), names = () => run.row.querySelectorAll('.tool-card .tc-arg').map(node => node.textContent);
+  assert.equal(now(), '[tdtdtd]rr'); await run.hear(gets('quick')); assert.equal(now(), '[tdtdtd]rd'); const order = names();
+  await run.hear(gets('slow')); assert.equal(now(), '[tdtdt(ddd)]'); assert.deepEqual(names(), order); await run.end(); assert.deepEqual(names(), order);
+});

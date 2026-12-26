@@ -55,7 +55,7 @@ test('a tool that works stays in sight, what is done folds up, and nothing opens
   const run = await two.begin(uses('a', '1'), uses('b', '1')), group = '.tool-group';
   await run.hear(gets('a')); assert.equal(all(run, group).length, 0, 'b still works');
   await run.hear(gets('b')); assert.deepEqual([all(run, `${group} .tool-card`).length, one(run, `${group} .tg-label`).textContent, one(run, group).open], [2, tCount('tool.group.completed', 2), false]);
-  await run.hear(uses('c'), gets('c'), uses('d')); assert.equal(all(run, `${group} .tool-card`).length, 2, 'one alone is no group, and d works');
+  await run.hear(uses('c'), gets('c'), uses('d')); assert.equal(all(run, `${group} .tool-card`).length, 3, 'c lies with them, and d works');
   await run.hear(gets('d')); assert.equal(all(run, `${group} .tool-card`).length, 4);
   await run.hear(uses('e'), gets('e', 'no', true)); const failed = all(run, '.tool-card').at(-1);
   assert.deepEqual([failed.closest(group), failed.open, failed.querySelector('.tc-status').textContent], [null, false, t('status.error')]);

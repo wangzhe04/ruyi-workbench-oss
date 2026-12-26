@@ -406,33 +406,33 @@ export function createChatStaticRenderer(deps = {}) {
   // This rule is engine-neutral, so Claude CLI and OpenAI-compatible streams converge on the same density.
   // finished：这一轮已经说完。连着三步以上的过程（连同中间已答过的权限）收成一行「做了 N 步」，留下的是结论；
   // 还在跑的时候不这么收 —— 那时人要看的正是它在做什么。
+  // 只收连在一起的：一步还在跑，它后面做完的就留在它后面等，不越过它收进前面那一行（那样先后就乱了）。
   function compactNarrativeProcessRuns(narrative, { finished = false } = {}) {
     if (!narrative) return;
-    const flush = block => {
-      if (!block.length) return;
-      const existing = block.find(node => node.classList.contains('narrative-process-group'));
-      const settled = block.filter(node => !node.classList.contains('narrative-process-group')
-        && (isSettledNarrativeProcessNode(node) || (finished && isSettledPermission(node))));
-      if (existing) {
-        const body = existing._processBody || existing.querySelector('.narrative-process-body');
-        for (const node of settled) body.appendChild(node);
-        refreshNarrativeProcessGroup(existing, finished);
+    let group = null, settled = [];
+    const flush = () => {
+      const nodes = settled; settled = [];
+      if (!nodes.length) return;
+      if (group) {
+        const body = group._processBody || group.querySelector('.narrative-process-body');
+        for (const node of nodes) body.appendChild(node);
+        refreshNarrativeProcessGroup(group, finished);
         return;
       }
-      const stats = narrativeProcessStats(settled);
-      if (finished ? stats.tools < 3 : (settled.length < 5 || stats.tools + stats.thinking < 6 || stats.thinking < 2)) return;
+      const stats = narrativeProcessStats(nodes);
+      if (finished ? stats.tools < 3 : (nodes.length < 5 || stats.tools + stats.thinking < 6 || stats.thinking < 2)) return;
       const marker = document.createComment('narrative-process-stage');
-      settled[0].before(marker);
-      const group = buildNarrativeProcessGroup(settled);
-      marker.replaceWith(group);
-      if (finished) refreshNarrativeProcessGroup(group, true);
+      nodes[0].before(marker);
+      const made = buildNarrativeProcessGroup(nodes);
+      marker.replaceWith(made);
+      if (finished) refreshNarrativeProcessGroup(made, true);
     };
-    let block = [];
     for (const node of Array.from(narrative.children)) {
-      if (isNarrativeProcessNode(node) || (finished && isSettledPermission(node))) block.push(node);
-      else { flush(block); block = []; }
+      if (node.classList.contains('narrative-process-group')) { flush(); group = node; if (finished) refreshNarrativeProcessGroup(group, true); }
+      else if (isSettledNarrativeProcessNode(node) || (finished && isSettledPermission(node))) settled.push(node);
+      else { flush(); group = null; }
     }
-    flush(block);
+    flush();
   }
   function renderStaticTurnNarrative(msg, host, idScope = '', sourceLocator = null, finished = true, reading = false) {
     const rawSegments = validTurnSegments(msg);
@@ -468,7 +468,7 @@ export function createChatStaticRenderer(deps = {}) {
         // groups, preserving their chronological position instead of being swallowed by the fold.
         for (const { fold, steps } of foldSteps(consecutive)) {
           if (!fold) { narrative.append(steps[0].card); continue; }
-          const group = createStepFold({ el, tCount }); group.add(steps); narrative.append(group.node);
+          const group = createStepFold({ el, label: count => tCount('tool.group.completed', count) }); group.add(steps); narrative.append(group.node);
         }
         continue;
       }

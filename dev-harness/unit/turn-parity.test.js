@@ -63,8 +63,6 @@ const TURNS = {
 
 // '-' only while it runs and at its end, '+' only in the thread that is opened again.
 const KNOWN = {
-  'two batches of two tools': ['one grouping for both', ['-   tool-group: ▸已完成 2 个工具调用', '+   tool-group: ▸已完成 4 个工具调用', '-   tool-group: ▸已完成 2 个工具调用']],
-  'a pair of tools, one fails': ['one grouping for both: the failure must be seen', ['- tool-group: ▸已完成 2 个工具调用', '-   tool file_read [完成] · 2.5s -> ok', '-   tool file_read [出错] · 2.5s -> no', '+ tool file_read [完成] · 2.5s -> ok', '+ tool file_read [出错] · 2.5s -> no']],
   'stopped after a file was written': ['only until the server has finished: then the stored row takes its place (turnCut)', ['+ turn-summary: files changed']],
   'the connection breaks': ['only until the connection is back: then the stored row takes its place (turnCut)', ['- bubble: 说一半', '- msg-error: the connection broke', '+ bubble: 说一半说完']],
   'compaction in the middle of an answer': ['the note belongs into the status bar', ['- bubble: 前半句', '- msg-note: 🗜 自动压缩已完成：9K → 3K', '- bubble: 后半句', '+ bubble: 前半句后半句']],
@@ -77,7 +75,7 @@ const KNOWN = {
   'the task ledger between two thoughts': ['one way to split thoughts', ['- thinking: 思考 · 2 字 | 想一', '- thinking: 思考 · 2 字 | 想二', '+ thinking: 思考 · 4 字 | 想一想二']],
   'the person says something in between': ['the badge confirms that it was handed over', ['- turn-segment: ✓ 已注入快点', '+ turn-segment: 插话快点']],
 };
-const MOST = 12;
+const MOST = 10;
 
 test('every turn: at its end and drawn from the thread', async t => {
   assert.ok(Object.keys(KNOWN).length <= MOST, 'the list only gets shorter');
