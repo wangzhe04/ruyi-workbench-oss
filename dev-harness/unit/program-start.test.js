@@ -537,7 +537,6 @@ const STARTS = {
   '11d-media-inspection.js': { command: 'found by candidates() in programFolders()' },
   '11e-media-generation.js': { exe: 'RuyiTower.exe beside Ruyi, absolute' },
   '12b-agent-sub-workspaces.js': { "programToStart('git'": LOOKED_UP },
-  '13-http-router.js': { 'launch.command': 'prepareAgentCliSpawn' },
   '13bc-media-image-processor.js': { executable: 'the Python of the package' },
   '13be-media-image-host.js': { executable: 'the Python of the package' },
   '13bp-data-backup-host.js': { node: 'the Node of the package' },

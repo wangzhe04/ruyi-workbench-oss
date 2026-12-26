@@ -241,7 +241,7 @@ function rpc(res, payload) { if (res.sseResponse) return res.sseResponse.write('
     const child = cp.spawn(process.execPath, [wrapper], {
       env: { ...process.env, WCW_TOOL_LOADING_MODE: loading, WCW_FIXTURE_SERVER_JS: path.resolve(__dirname, '../ruyi-workbench/app/server.js'), WCW_SESSION_ID: cliSession.id, WCW_HOST: '127.0.0.1', WCW_PORT: String(cliPort), WCW_TOKEN: cliToken, ...app.InternalMcpRelay.launchEnv(grant) }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     });
-    const reg = { child, pid: child.pid, kind: 'kimi-acp', state: 'running', exited: false, session: cliSession };
+    const reg = { child, pid: child.pid, kind: 'claude', state: 'running', exited: false, session: cliSession };
     app.registerSessionExecutionChild(cliSession.id, reg, owner); app.InternalMcpRelay.bind(grant, reg, owner);
     child.stdin.on('error', () => {});
     let buffer = '', seq = 0; const pending = new Map();

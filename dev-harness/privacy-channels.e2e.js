@@ -68,7 +68,7 @@ async function main() {
     const starting=mcp.start();starting.catch(()=>{});
     mcpClosed=false;mcp.child?.once('close',()=>{mcpClosed=true;});
     if(!mcp.child?.pid)throw Error('Actual CLI wrapper did not start');
-    mcpReg={child:mcp.child,pid:mcp.child.pid,kind:'kimi-acp',state:'running',exited:false,session:mcpSession};
+    mcpReg={child:mcp.child,pid:mcp.child.pid,kind:'claude',state:'running',exited:false,session:mcpSession};
     app.registerSessionExecutionChild(mcpSession.id,mcpReg,mcpOwner);app.InternalMcpRelay.bind(grant,mcpReg,mcpOwner);
     await starting;
     const listed = await mcp._rpc('resources/list', {}); const uri = listed.resources?.[0]?.uri;

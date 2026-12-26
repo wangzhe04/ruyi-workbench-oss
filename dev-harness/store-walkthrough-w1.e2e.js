@@ -212,8 +212,9 @@ const fixture = {};
     const kNew = (await request(PORT, 'POST', '/api/sessions', { token, body: { title: 'newer session', messages: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'ok' }] } })).json.session;
     const headFile = path.join(HOME, 'sessions', kOld.id + '.json'), headBefore = fs.readFileSync(headFile, 'utf8');
     const s1 = await request(PORT, 'GET', '/api/kimi/status?sessionId=' + kOld.id, { token });
+    const never = await request(PORT, 'GET', '/api/never-was/status?sessionId=' + kOld.id, { token });
     await sleep(300);
-    ok(s1.status === 404, `K1 这条路由没有了(实得 ${s1.status} ${JSON.stringify(s1.json?.error)})`);
+    ok(s1.status === never.status && !s1.json?.ok && JSON.stringify(s1.json?.error) === JSON.stringify(never.json?.error), `K1 这条路由没有了:和从来没有过的路由一样答(实得 ${s1.status} ${JSON.stringify(s1.json?.error)})`);
     ok(fs.readFileSync(headFile, 'utf8') === headBefore, 'K2 那条会话一个字没动');
 
     // ── [S] #12 会话搜索 ─────────────────────────────────────────────────────────────────────

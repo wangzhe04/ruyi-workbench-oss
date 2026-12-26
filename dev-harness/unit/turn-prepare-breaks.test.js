@@ -106,7 +106,7 @@ test('the thread cannot be saved either: the class says so, and nothing says tha
 });
 
 // The program has been started and is on the list, then the way back to the workbench cannot be opened.
-for (const engine of ['claude', 'kimi']) for (const source of ['http', 'steward']) test(`${engine} fails right after its program was started: a turn from ${source}`, async t => {
+for (const engine of ['claude']) for (const source of ['http', 'steward']) test(`${engine} fails right after its program was started: a turn from ${source}`, async t => {
   t.after(() => { global.__bindBreaks = false; });
   global.__bindBreaks = true;
   const turn = await run(engine, () => {}, { source });
