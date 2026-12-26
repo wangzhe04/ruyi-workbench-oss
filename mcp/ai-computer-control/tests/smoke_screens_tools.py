@@ -536,9 +536,9 @@ class Pile:
 def test_windows_stay_where_they_are():
     print("no window comes to the front by itself")
     Computer(*LEFT)
-    minimized, maximized, rects = set(), set(), {7: (-1800, 400, -1000, 1000)}
+    minimized, maximized, hidden, rects = set(), set(), set(), {7: (-1800, 400, -1000, 1000)}
     noted = []
-    gui = types.SimpleNamespace(GetWindowPlacement=placed(maximized), IsIconic=lambda h: h in minimized, GetWindowRect=lambda h: rects[h],
+    gui = types.SimpleNamespace(GetWindowPlacement=placed(maximized), IsIconic=lambda h: h in minimized, IsWindowVisible=lambda h: h not in hidden, GetWindowRect=lambda h: rects[h],
                                 MoveWindow=lambda h, x, y, w, height, _paint: rects.update({h: (x, y, x + w, y + height)}),
                                 ShowWindow=lambda *a: noted.append(a), SetForegroundWindow=lambda *a: noted.append(a), BringWindowToTop=lambda *a: noted.append(a))
     everything = (0, 0, 2560, 1440)
@@ -559,6 +559,13 @@ def test_windows_stay_where_they_are():
     with Patch((window, "win32gui", gui), (wincap, "_pile", pile), (wincap, "_is_minimized", lambda h: h in minimized)):
         out = window.move_window(-1700, 500, handle=7)
     check(out["matched"] and not minimized and not maximized and noted == [] and pile.windows[0][0] == 5, "move_window: a window that was maximized before it was minimized gets its own size back")
+    maximized.add(7)
+    hidden.add(7)
+    pile = Pile((5, everything), (7, everything))
+    with Patch((window, "win32gui", gui), (wincap, "_pile", pile), (wincap, "_is_minimized", lambda h: False)):
+        window.move_window(-1700, 500, handle=7)
+    check(pile.done == [] and noted == [], "move_window: a window that its program hides stays hidden")
+    hidden.clear()
     maximized.add(7)      # and it stays so, whatever is asked of it without activating
     with Patch((window, "win32gui", gui), (wincap, "_pile", Pile((5, everything), (7, everything))), (wincap, "_is_minimized", lambda h: False)):
         window.move_window(-1700, 500, handle=7)

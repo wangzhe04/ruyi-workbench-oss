@@ -2,11 +2,12 @@
 
 import ctypes
 import time
+from ctypes import wintypes
 
 import pyautogui
 import pyperclip
 from ai_computer_control.server import mcp
-from ai_computer_control.utils.hands import HANDS, Stopped, adopt_pyautogui
+from ai_computer_control.utils.hands import HANDS, KEY_UNICODE, KEYUP, Stopped, adopt_pyautogui
 
 adopt_pyautogui(pyautogui)
 
@@ -20,6 +21,45 @@ def _clipboard_has_nontext() -> bool:
         return any(u.IsClipboardFormatAvailable(f) for f in (CF_BITMAP, CF_DIB, CF_HDROP))
     except Exception:
         return False
+
+
+def _input_method_writes() -> bool:
+    """True when letters go to an input method (Chinese, Japanese, Korean) that makes other text of them: with Microsoft Pinyin
+    "abc def" arrives as 按不出. False for other keyboards and while the input method is switched to plain letters."""
+    try:
+        user, imm = ctypes.WinDLL("user32"), ctypes.WinDLL("imm32")
+        user.GetForegroundWindow.restype = imm.ImmGetDefaultIMEWnd.restype = wintypes.HWND
+        user.GetWindowThreadProcessId.argtypes, user.GetWindowThreadProcessId.restype = [wintypes.HWND, ctypes.c_void_p], wintypes.DWORD
+        user.GetKeyboardLayout.argtypes, user.GetKeyboardLayout.restype = [wintypes.DWORD], ctypes.c_size_t
+        imm.ImmGetDefaultIMEWnd.argtypes = [wintypes.HWND]
+        user.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM, wintypes.UINT, wintypes.UINT,
+                                             ctypes.POINTER(ctypes.c_size_t)]
+        front = user.GetForegroundWindow()
+        if user.GetKeyboardLayout(user.GetWindowThreadProcessId(front, None)) & 0x3FF not in (0x04, 0x11, 0x12):   # zh, ja, ko
+            return False
+        said, method = ctypes.c_size_t(), imm.ImmGetDefaultIMEWnd(front)
+
+        def ask(what):   # WM_IME_CONTROL; None when nobody answers
+            return said.value if user.SendMessageTimeoutW(method, 0x0283, what, 0, 0x0002, 200, ctypes.byref(said)) else None
+
+        opened, mode = ask(0x0005), ask(0x0001)   # IMC_GETOPENSTATUS, IMC_GETCONVERSIONMODE
+        return opened != 0 and (mode is None or bool(mode & 0x0409))   # native, full width, its own punctuation; unknown: as if it writes
+    except Exception:
+        return False
+
+
+def _type_past_the_input_method(text: str, interval: float) -> None:
+    """Each character is sent as itself and not as a key, so no input method sees it. Enter and Tab stay keys."""
+    for char in text:
+        if char in "\r\n\t":
+            pyautogui.press(char)
+        else:
+            units = char.encode("utf-16-le")
+            for at in range(0, len(units), 2):
+                unit = int.from_bytes(units[at:at + 2], "little")
+                HANDS.key(0, unit, KEY_UNICODE)
+                HANDS.key(0, unit, KEY_UNICODE | KEYUP)
+        pyautogui.sleep(interval)
 
 
 # type_text routing: key-by-key typing is 20ms/char (200 chars = 4s of loop-blocking typing), and every
@@ -158,9 +198,10 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
                 out["note"] = ("the clipboard changed while pasting (another copy), so the previous "
                                "clipboard text was NOT restored over it.")
             return out
-        pyautogui.typewrite(text, interval=interval)
-        out = {"ok": True, "length": len(text), "method": "typewrite", "route": reason}
-        n = sum(1 for c in text if ord(c) > 127)
+        past = _input_method_writes()
+        (_type_past_the_input_method if past else pyautogui.typewrite)(text, interval=interval)
+        out = {"ok": True, "length": len(text), "method": "unicode" if past else "typewrite", "route": reason}
+        n = 0 if past else sum(1 for c in text if ord(c) > 127)
         if n:
             out["warning"] = (f"{n} non-ASCII character(s) cannot be typed key-by-key and were dropped; "
                               f"call again with use_clipboard=true to enter them.")

@@ -699,7 +699,7 @@ def test_type_text():
 
     calls = []
     saved = (keyboard.pyautogui.typewrite, keyboard.pyautogui.hotkey, keyboard.pyautogui.press,
-             keyboard.pyperclip.copy, keyboard.pyperclip.paste, keyboard._clipboard_has_nontext)
+             keyboard.pyperclip.copy, keyboard.pyperclip.paste, keyboard._clipboard_has_nontext, keyboard._input_method_writes)
     clip = {"v": "OLD"}
     keyboard.pyautogui.typewrite = lambda t, interval=0: calls.append(("type", t))
     keyboard.pyautogui.hotkey = lambda *k: calls.append(("hotkey", k))
@@ -707,6 +707,7 @@ def test_type_text():
     keyboard.pyperclip.copy = lambda t: (clip.update(v=t), calls.append(("copy", t)))
     keyboard.pyperclip.paste = lambda: clip["v"]
     keyboard._clipboard_has_nontext = lambda: False
+    keyboard._input_method_writes = lambda: False
     try:
         r = keyboard.type_text("a" * 300)
         check(r.get("method") == "clipboard" and r.get("route") == "long" and not [c for c in calls if c[0] == "type"],
@@ -737,7 +738,7 @@ def test_type_text():
               "a clipboard write by someone else during the paste is not clobbered by the restore")
     finally:
         (keyboard.pyautogui.typewrite, keyboard.pyautogui.hotkey, keyboard.pyautogui.press,
-         keyboard.pyperclip.copy, keyboard.pyperclip.paste, keyboard._clipboard_has_nontext) = saved
+         keyboard.pyperclip.copy, keyboard.pyperclip.paste, keyboard._clipboard_has_nontext, keyboard._input_method_writes) = saved
 
 
 # -------------------------------------------------------------------------------------------- F17

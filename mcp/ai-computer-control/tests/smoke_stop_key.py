@@ -94,7 +94,7 @@ def test_same_calls():
         WIN.ctypes, WIN._position = through, position
     check(len(seen) > 50 and ours == seen, f"typing, keys, clicks on a second screen, a drag and the wheel: {len(ours)} equal events")
     mouse.mouse_scroll(2, direction="horizontal")
-    check(fake.events()[-1] == ("mouse", 0x1000, 0, 0, 240), "the horizontal wheel goes through the hands too")
+    check(fake.events()[-2:] == [("mouse", 0x1000, 0, 0, 120)] * 2, "the horizontal wheel goes through the hands too")
 
     row = hands_win.mouse_input(0x0800, 1, 2, -120)
     check(hands_win.ctypes.sizeof(hands_win.Input) == (40 if sys.maxsize > 2**32 else 28)
@@ -106,6 +106,66 @@ def test_same_calls():
     pyautogui.typewrite("x" * 25, interval=0.02)
     took = time.perf_counter() - t
     check(0.6 <= took < 0.78, f"25 letters at 20 ms take as long as before ({took:.2f} s)")
+
+
+def test_input_method():
+    print("typing while an input method makes other text of the keys")
+    old, scan = keyboard._input_method_writes, lambda text: [("key", 0, ord(c), f) for c in text for f in (4, 6)]
+    keyboard._input_method_writes = lambda: True
+    try:
+        fake = fresh()
+        out = keyboard.type_text("dir c.txt\n", interval=0)
+        sent = fake.events()
+        check(out["ok"] and out["method"] == "unicode" and sent[:18] == scan("dir c.txt") and [row[1] for row in sent[18:]] == [0x0D, 0x0D],
+              "each character is sent as itself, the end of the line as Enter")
+        fake = fresh()
+        out = keyboard.type_text("按a", interval=0, use_clipboard=False)
+        check(fake.events() == scan("按a") and "warning" not in out, "so Chinese can be typed without the clipboard, too")
+        out, late, pressed = run_and_stop("typing past the input method", keyboard.type_text, "x" * 200)
+        keyboard._input_method_writes = lambda: False
+        fake = fresh()
+        check(keyboard.type_text("ab", interval=0)["method"] == "typewrite" and [row[1] for row in fake.events()] == [0x41, 0x41, 0x42, 0x42], "without one: keys, as before")
+    finally:
+        keyboard._input_method_writes = old
+    asked = []
+
+    class User:
+        layout, opened, mode, answers = 0x08040804, 1, 0x401, 1
+
+        def GetForegroundWindow(self): return 5  # noqa: N802,E704
+        def GetWindowThreadProcessId(self, *_): return 9  # noqa: N802,E704
+        def GetKeyboardLayout(self, _): return self.layout  # noqa: N802,E704
+        def ImmGetDefaultIMEWnd(self, _): return 6  # noqa: N802,E704
+
+        def SendMessageTimeoutW(self, window, message, what, *rest):  # noqa: N802
+            asked.append((window, message))
+            rest[-1]._obj.value = {5: self.opened, 1: self.mode}[what]
+            return self.answers
+
+    def says(**row):
+        user = type("Row", (User,), row)()
+        for name in ("GetForegroundWindow", "GetWindowThreadProcessId", "GetKeyboardLayout", "ImmGetDefaultIMEWnd", "SendMessageTimeoutW"):
+            setattr(user, name, _Callable(getattr(user, name)))
+        real = keyboard.ctypes
+        keyboard.ctypes = hands._Over(real, WinDLL=lambda _: user)
+        try:
+            return keyboard._input_method_writes()
+        finally:
+            keyboard.ctypes = real
+
+    check(says() is True and set(asked) == {(6, 0x283)}, "Pinyin that writes Chinese: past it")
+    check([says(mode=0), says(opened=0), says(layout=0x04090409)] == [False, False, False], "switched to English, closed, or another keyboard: keys")
+    check([says(answers=0), says(mode=8), says(layout=0x04110411, mode=9)] == [True, True, True], "no answer, full width, Japanese: past it")
+
+
+class _Callable:
+    """A function whose argtypes can be set."""
+
+    def __init__(self, run):
+        self.run = run
+
+    def __call__(self, *args):
+        return self.run(*args)
 
 
 def test_uiautomation():
@@ -495,5 +555,5 @@ def test_every_sender():
 
 
 if __name__ == "__main__":
-    run(test_same_calls, test_uiautomation, test_stop_in_the_middle, test_stop_while_it_looks, test_held, test_fingers, test_clipboard,
+    run(test_same_calls, test_input_method, test_uiautomation, test_stop_in_the_middle, test_stop_while_it_looks, test_held, test_fingers, test_clipboard,
         test_until_allowed, test_no_board, test_window_tools, test_the_key, test_takeover, test_every_sender)

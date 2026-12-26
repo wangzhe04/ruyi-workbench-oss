@@ -268,6 +268,8 @@ def _unmaximize_if_needed(hwnd: int) -> None:
     """Clear maximized/minimized state so MoveWindow can actually reposition/resize the window. Neither this nor MoveWindow gives it the
     keyboard or puts it in front of the window the person works in."""
     try:
+        if not win32gui.IsWindowVisible(hwnd):   # restoring would show a window that its program hides
+            return
         for _ in range(2):   # a window that was maximized before it was minimized comes back maximized first
             if _is_maximized(hwnd) or win32gui.IsIconic(hwnd):
                 wincap._restore(hwnd)
