@@ -2,6 +2,8 @@
 
 ## 未发布 · Unreleased
 
+- 真机验收包 `dev-harness/real-machine/`：在三台真实电脑上带着人走一遍清单，只按 1、2、3，记录里只有声明过的数字、是非和固定的词。不进如意的安装包。 (A check package for real computers; not part of Ruyi.)
+
 ### 管家连着跑几天
 
 **有变化**
