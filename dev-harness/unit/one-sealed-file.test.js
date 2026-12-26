@@ -138,6 +138,8 @@ test('设置坏了或丢了:不知道加密开没开,照旧整个拒绝,密文�
     assert.equal(await api.sealedFileOnly({ code: 'work_data_key.absent' }), false); await assert.rejects(api.listSessions(), refused); await assert.rejects(api.getPretenderProjectionIndex(), refused);
     index(); board(); fs.writeFileSync(file, good);
   }
+  // A look in the background that began while the settings were gone fails for everybody who joins it: let it end first.
+  while (api.pretenderIndexRuntime.building) await api.pretenderIndexRuntime.building.catch(() => {});
   assert.equal((await api.listSessions()).length, 99, '设置回来了:列表照常,只少密文那一条'); assert.ok((await api.getPretenderProjectionIndex()).sessions.length > 0);
 });
 
