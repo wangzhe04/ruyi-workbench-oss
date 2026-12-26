@@ -7,11 +7,13 @@
 //
 // It goes by the names of the programs. A script (.ps1, .psm1, .bat, .cmd, .sh) and a script of package.json are read; what cannot be read, or
 // is put together while it runs, takes turns: a name that is given while it runs (an alias, a backtick in it), a module or a program of the
-// folder without an ending. Some are missed on purpose of the rule: a program that starts a compiler by itself.
+// folder without an ending, a text that is too long, a program that is handed to `python -`. At the end the text is looked through once more for the
+// bare words (mentions). A harmless sentence with `git` in it then waits once too often, which only costs time.
+// Some are missed on purpose of the rule: a program that starts a compiler by itself.
 //
 // Pure: `split` (06ga statements), `splitCode` (06ga scriptStatements) and `read(path) -> text | null` are handed in. No outgoing edges.
 const CommandKinds = (winPath => {
-  const SCRIPT_MAX = 20000, DEPTH_MAX = 4;   // longer scripts are cut by `split`, so they count as not read
+  const SCRIPT_MAX = 20000, DEPTH_MAX = 4;   // longer texts are cut by `split`, so they count as not read
   const set = text => new Set(text.split(' '));
   const VERSIONED = set('git gh hub svn hg jj tortoisegitproc lint-staged pre-commit husky lefthook');   // the last four are hooks of git: they stage and commit. git-…: see ofWords
   // name -> true: always; otherwise the words behind it that count. '': also without a word behind it.
@@ -22,7 +24,7 @@ const CommandKinds = (winPath => {
   const BUILDS = { msbuild: true, devenv: true, cmake: true, ninja: true, make: true, gmake: true, nmake: true, jom: true, 'mingw32-make': true, meson: true, bazel: true, scons: true, xcodebuild: true, cl: true, gcc: true, 'g++': true, clang: true, 'clang++': true, 'clang-cl': true,
     configure: true, rustc: true, swiftc: true, csc: true, vbc: true, fsc: true, javac: true, kotlinc: true, tsc: true, typescript: true, 'vue-tsc': true, 'node-gyp': true, 'electron-rebuild': true, webpack: true, 'webpack-cli': true, rollup: true, esbuild: true, tsup: true, parcel: true, swc: true, babel: true, gulp: true, grunt: true, 'electron-builder': true, 'electron-forge': true,
     pyinstaller: true, nuitka: true, cython: true, cythonize: true, mvn: true, mvnw: true, gradle: true, gradlew: true, ant: true, sbt: true, runuat: true, unrealbuildtool: true,
-    cargo: set('build b run r test t check c clippy bench doc install add update remove rustc clean package publish fix nextest tauri miri hack watch ndk zigbuild xtask tarpaulin llvm-cov'), dotnet: set('build publish test run pack clean msbuild watch restore add remove tool workload format ef vstest'), swift: set('build test run package'),
+    cargo: set('build b run r test t check c clippy bench doc install add update remove rustc clean package publish fix nextest tauri miri hack watch ndk zigbuild xtask tarpaulin llvm-cov'), dotnet: set('build publish test run pack clean msbuild watch restore add remove tool workload format ef vstest'), 'dotnet-ef': true, swift: set('build test run package'),
     go: set('build generate run'), flutter: set('build run test'), vite: set('build'), next: set('build'), nuxt: set('build generate'), ng: set('build test serve'), 'react-scripts': set('build'), astro: set('build'), 'vue-cli-service': set('build') };
   // They run what a file of the project says, or several commands at once: not followed here.
   const RUNNERS = set('npm-run-all npm-run-all2 run-s run-p concurrently turbo nx lerna wireit just task rake invoke inv psake invoke-psake cake doit nox tox invoke-build ib');
@@ -54,14 +56,21 @@ const CommandKinds = (winPath => {
   // command: { text, language } as the tools get them; a script_run without a language is PowerShell.
   function classify(command, tools) {
     const text = String(command?.text ?? ''), language = String(command?.language || '');
-    if (!text.trim()) return answer('unread');
+    if (!text.trim() || text.length > SCRIPT_MAX) return answer('unread');
     if (/^(?:powershell|ps1|)$/i.test(language)) return ofText(text, { ...tools, seen: new Set(), depth: 0 });
-    return ofStatements(tools.splitCode(text), { ...tools, seen: new Set(), depth: 0 });   // Python, node: only what the code starts by name
+    const found = ofStatements(tools.splitCode(text), { ...tools, seen: new Set(), depth: 0 });   // Python, node: what the code starts by name
+    return found.kind === 'free' ? mentions(text.replace(/^\s*(?:#|\/\/).*$/gm, '')) : found;
   }
   function ofText(text, at) {
     const code = text.replace(/<#[\s\S]*?#>/g, ' ').split(/\r?\n/).filter(line => !/^\s*(?:#|::|@?rem\b)/i.test(line)).join('\n');
     if (UNREADABLE.test(code)) return answer('unread', (UNREADABLE.exec(code)[0] || '').trim());
-    return ofStatements(at.split(text), at);
+    const found = ofStatements(at.split(text), at);
+    return found.kind === 'free' ? mentions(code) : found;
+  }
+  // The bare words, wherever they stand: a name in a list, in a string that is run later or that holds a command, in a here-document.
+  function mentions(text) {
+    const word = /(?:^|[^\w.\\/-])(git|msbuild|devenv|cmake|ninja|tsc|pip3?|(?:npm|pnpm|yarn)[\s'",]+(?:ci|i|install|add)|dotnet[\s'",]+(?:build|restore|(?:publish|test|run|pack)(?![^\n;|&]*--no-build))|cargo[\s'",]+(?:build|test|run))(?![\w./\\-])/i.exec(text)?.[1];
+    return word ? answer(/^git/i.test(word) ? 'git' : /^(?:pip|npm|pnpm|yarn)/i.test(word) ? 'install' : 'build', word.toLowerCase().replace(/[\s'",]+/g, ' ')) : answer('free');
   }
   function ofStatements(statements, at) {
     let cwd = at.cwd;   // `cd sub; npm test` reads the package.json of sub. null: nobody knows where it is now
@@ -89,7 +98,9 @@ const CommandKinds = (winPath => {
     if (VERSIONED.has(name) || /^git-\w/.test(name)) return answer('git', [name, sub].join(' ').trim());
     if (/^(?:import-module|ipmo)$/.test(name)) { const file = rest.find(word => /[\\/]|\.ps[md]?1$/i.test(word)); return !file ? answer('free') : isScript(file) ? ofScript(file, at) : answer('unread', name); }
     if (/^start-(?:thread)?job$/.test(name)) { const file = rest[rest.findIndex(word => /^-file/i.test(word)) + 1]; if (isScript(file) && rest.some(word => /^-file/i.test(word))) return ofScript(file, at); }
-    if (/^(?:python|python3|py|pythonw)(?:\d[\d.]*)?$/.test(name)) return ofPython(rest, at);
+    const python = /^(?:python|python3|py|pythonw)(?:\d[\d.]*)?$/.test(name);
+    if ((python || name === 'node') && (!rest.length || rest.find(word => word === '-' || !/^-/.test(word)) === '-')) return answer('unread', name + ' -');   // the program comes through a pipe
+    if (python) return ofPython(rest, at);
     if (name === 'node') return ofNodeFile(rest, at);
     if (/^(?:conda|mamba|micromamba)$/.test(name) && sub === 'run') { let inside = rest.slice(rest.indexOf('run') + 1); while (/^-/.test(inside[0] || '')) inside = inside.slice(/^(?:-n|-p|--name|--prefix|--cwd)$/.test(inside[0]) ? 2 : 1); return ofWords(inside, at); }
     if (RUNNERS.has(name)) return answer('unread', name);
@@ -132,10 +143,7 @@ const CommandKinds = (winPath => {
     const text = at.read(full);
     if (typeof text !== 'string' || text.length > SCRIPT_MAX || text.includes('\0')) return answer('unread', name);
     const found = ofText(text, { ...at, seen: new Set([...at.seen, key]), depth: at.depth + 1 });
-    if (found.kind !== 'free') return answer(found.kind, name + ': ' + found.name);
-    // A second look at the bare words: a name in a list, in a string that is run later, in a here-document.
-    const words = /(?:^|[^\w.\\/-])(git|msbuild|devenv|cmake|ninja|tsc|pip3?|(?:npm|pnpm|yarn)\s+(?:ci|i|install|add)|dotnet\s+(?:build|publish|test|run|restore|pack)|cargo\s+(?:build|test|run))(?![\w./\\-])/i.exec(text.split(/\r?\n/).filter(line => !/^\s*(?:#|::|@?rem\b)/i.test(line)).join('\n'));
-    return words ? answer(/^git/i.test(words[1]) ? 'git' : /^(?:pip|npm|pnpm|yarn)/i.test(words[1]) ? 'install' : 'build', name + ': ' + words[1].toLowerCase()) : answer('free');
+    return found.kind === 'free' ? found : answer(found.kind, name + ': ' + found.name);
   }
   function ofNode(name, rest, at) {
     // Another folder, or the packages of a workspace: what would run there is not looked up.

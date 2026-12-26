@@ -880,7 +880,7 @@ function withBesideNote(result, files, folder, ranBeside) {
   if (!result || typeof result !== 'object' || Array.isArray(result) || result.folderNote || !files.length && !(ranBeside && result.ok === false)) return result;
   const { names, list } = filesInNote(files, folder), began = 'Another conversation or agent was at work in this folder while this command ran';
   const note = { ...names, beside: true, say: files.length ? `${began}. ${list}: changed by this command or by the other one, nobody can say which. Read a file again before you rely on it.`
-    : `${began} and may have changed files under it. If the failure has nothing to do with your work, run the command once more.` };
+    : `${began} and may have changed files under it. That can be the reason for the failure. Check what this command has already done before you run it again.` };
   return Object.isFrozen(result) ? { ...result, folderNote: note } : Object.assign(result, { folderNote: note });
 }
 // The result of the command carries the note. When nobody will read that result (it failed, or the turn was stopped), its thread gets it like the others.

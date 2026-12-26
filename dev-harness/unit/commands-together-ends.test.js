@@ -30,7 +30,7 @@ test('one is stopped in the middle, one fails: the other goes on, what changes a
   await turn('sess_stays', cwd, a => turn('sess_stopped', cwd, async b => {
     const one = await begins(a, 'stays'); await open('turn:sess_stays'); const two = await begins(b, 'stopped', '', { signal: stop.signal });
     stop.abort(); await two.ended.catch(() => {}); assert.equal(I.resourceLeases.size, 1, 'nothing of it is left'); await sleep(60); write(cwd, 'after.js', 'x');
-    const bad = await b.call('script_run', { language: 'node', code: 'process.exit(3)' }); assert.deepEqual([bad.ok, beside(bad)], [false, [true, []]]); assert.match(bad.folderNote.say, /run the command once more/);
+    const bad = await b.call('script_run', { language: 'node', code: 'process.exit(3)' }); assert.deepEqual([bad.ok, beside(bad)], [false, [true, []]]); assert.match(bad.folderNote.say, /Check what this command has already done before you run it again\./); assert.doesNotMatch(bad.folderNote.say, /once more/, 'it can have sent something already');
     await sleep(60); write(cwd, 'last.js', 'x'); assert.equal((await one.finish()).ok, true); summary = await a.sum();
   }));
   assert.deepEqual(rows(summary).at(-1), ['last.js', false, false]);
