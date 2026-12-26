@@ -3611,7 +3611,9 @@ function buildSendKeysScript(sendText, delayMs) {
   const wait = `Start-Sleep -Milliseconds ${Math.floor(delayMs)}`;
   if (!sendKeysTypesText(sendText)) return `${shell}; ${wait}; ${send}`;
   // 消息会插到还没读的按键前面,所以一次应声不算数:SendKeys 一口气发完,窗口连着八次马上应声,才是把字读完了。
-  const read = `$quick = 0; $end = [DateTime]::UtcNow.AddMilliseconds(${SEND_KEYS_BACK_MS}); while ($quick -lt 8 -and [DateTime]::UtcNow -lt $end) { $said = [IntPtr]::Zero; $asked = [Diagnostics.Stopwatch]::StartNew(); $answer = $ime::SendMessageTimeout($front, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$said); if ($answer -ne [IntPtr]::Zero -and $asked.Elapsed.TotalMilliseconds -lt 3) { $quick += 1 } else { $quick = 0 }; Start-Sleep -Milliseconds 12 };`;
+  // 一个字只要一两毫秒的程序每次都马上应声,所以先等够所有字要的时间。
+  const pause = Math.min(5000, 150 + 5 * sendText.length);
+  const read = `Start-Sleep -Milliseconds ${pause}; $quick = 0; $end = [DateTime]::UtcNow.AddMilliseconds(${SEND_KEYS_BACK_MS}); while ($quick -lt 8 -and [DateTime]::UtcNow -lt $end) { $said = [IntPtr]::Zero; $asked = [Diagnostics.Stopwatch]::StartNew(); $answer = $ime::SendMessageTimeout($front, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$said); if ($answer -ne [IntPtr]::Zero -and $asked.Elapsed.TotalMilliseconds -lt 3) { $quick += 1 } else { $quick = 0 }; Start-Sleep -Milliseconds 12 }; if ($quick -lt 8) { 'The window did not read the keys in time: look at what arrived, its input method may have changed it.' };`;
   return [
     shell,
     '$ime = $null; $aside = $false',
@@ -3740,7 +3742,7 @@ const DESKTOP_TOOL_HANDLERS = {
       const sendText = args.literal === true ? sendKeysEscapeLiteral(keys) : keys;
       const ps = buildSendKeysScript(sendText, delayMs);
       // 超时 = 调用方给的(缺省 10s)与「等待 + 5s」取大者,免得最长的等待把自己杀了;signal 接上用户 Stop。
-      const timeoutMs = Math.max(Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 10000, delayMs + 5000) + (sendKeysTypesText(sendText) ? 2 * SEND_KEYS_BACK_MS + 3000 : 0);
+      const timeoutMs = Math.max(Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 10000, delayMs + 5000) + (sendKeysTypesText(sendText) ? 2 * SEND_KEYS_BACK_MS + 8000 : 0);
       return powershellMissingOr(await DesktopShell.runPowerShell(ps, os.homedir(), timeoutMs, ctx && ctx.signal), '键盘注入只能在 Windows 上使用(依赖 Windows PowerShell 的 SendKeys)');
   } },
   office_open: { paths: null, guardNote: "第36波录在案:不加读闸(打开不回流模型;exec tier 权限门);v1.4.6-S2 无 shell spawn", handler: async (args, ctx) => {

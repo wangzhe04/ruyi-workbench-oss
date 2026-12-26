@@ -21,7 +21,7 @@ test('only keys that write something ask for the input method', () => {
 
 test('text: the input method is asked after the wait, and gets its state back whatever happens', () => {
   const script = buildSendKeysScript("it's", 300);
-  const order = ['Add-Type', 'Start-Sleep -Milliseconds 300', '$ask 5 0', '$ask 1 0', '$ask 2 0', "try { $wshell.SendKeys('it''s') } finally", 'while ($quick -lt 8', '$ask 6 $open 8000 0', '$ask 2 $mode 8000 0', 'The window stays busy'].map(part => script.indexOf(part));
+  const order = ['Add-Type', 'Start-Sleep -Milliseconds 300', '$ask 5 0', '$ask 1 0', '$ask 2 0', "try { $wshell.SendKeys('it''s') } finally", 'Start-Sleep -Milliseconds 170', 'while ($quick -lt 8', '$ask 6 $open 8000 0', '$ask 2 $mode 8000 0', 'The window stays busy'].map(part => script.indexOf(part));
   assert.ok(order.every((at, n) => at > (n ? order[n - 1] : -1)), JSON.stringify(order));
   assert.doesNotMatch(script, /UIntPtr/, 'Windows PowerShell 5.1 cannot make a UIntPtr of a number');
 });

@@ -110,17 +110,18 @@ def test_same_calls():
 
 class Ime:
     """What user32 and imm32 answer: the field 7 in the window 5 has the input method 6. Microsoft Pinyin."""
-    opened, mode, method, focus, stubborn, busy, slow = 1, 0x401, 6, 7, False, 0, 0
+    opened, mode, method, focus, stubborn, busy, slow, exists, mute = 1, 0x401, 6, 7, False, 0, 0, 1, False
 
     def __init__(self, **row):
         self.__dict__.update(row)
         self.told = []
-        for name in ("GetForegroundWindow", "GetGUIThreadInfo", "ImmGetDefaultIMEWnd", "SendMessageTimeoutW"):
+        for name in ("GetForegroundWindow", "GetGUIThreadInfo", "ImmGetDefaultIMEWnd", "SendMessageTimeoutW", "IsWindow"):
             setattr(self, name, _Callable(getattr(self, "_" + name)))
 
     def _GetForegroundWindow(self): return 5  # noqa: N802,E704
     def _ImmGetDefaultIMEWnd(self, window): return self.method if window == (self.focus or 5) else 99  # noqa: N802,E704
     def _GetGUIThreadInfo(self, _, info): info._obj.focus = self.focus  # noqa: N802,E704
+    def _IsWindow(self, _): return self.exists  # noqa: N802,E704
 
     def _SendMessageTimeoutW(self, window, message, what, value, flags, ms, said):  # noqa: N802
         if message == 0:
@@ -133,7 +134,7 @@ class Ime:
                 self.slow -= 1
                 time.sleep(0 if self.slow % 3 else 0.02)
             return 1
-        if (window, message) != (6, 0x283):
+        if (window, message) != (self.method, 0x283) or self.mute:
             return 0
         if what in (2, 6) and HANDS.sent and self.busy:      # it works for a while after the keys; Windows drops what waited too long
             self.told.append(("no answer", ms))
@@ -163,22 +164,34 @@ def test_input_method():
     check(out["ok"] and out["method"] == "typewrite" and [row[1] for row in sent] == keys, "the keys are the same as without one")
     check([row[:3] for row in ime.told if row[0] != "asked"] == [(2, 0, 0), (6, 1, 6), (2, 0x401, 6)] and (ime.opened, ime.mode) == (1, 0x401),
           f"plain letters before the first key, its own state after the last {ime.told}")
-    check(ime.told[1:9] == [("asked", 7)] * 8 and all(row[-1] == 1 for row in ime.told if row[0] != "asked"),
+    check(ime.told[0] == ("asked", 7) and ime.told[2:10] == [("asked", 7)] * 8 and all(row[-1] == 1 for row in ime.told if row[0] != "asked"),
           "the field has read the keys before, and a stop is reported only afterwards")
     for what, row in (("switched to English", {"mode": 0}), ("closed (Japanese)", {"opened": 0, "mode": 25}), ("no input method there", {"method": 0}),
-                      ("nobody answers", {"method": 8}), ("a window that names no field", {"focus": 0, "mode": 0})):
+                      ("nobody answers", {"method": 8, "mute": True}), ("a window that names no field", {"focus": 0, "mode": 0})):
         ime, out, sent = typing("ab\n", **row)
-        check(ime.told == [] and [r[1] for r in sent] == keys, f"{what}: keys, and nothing is switched")
+        check(not [r for r in ime.told if r[0] != "asked"] and [r[1] for r in sent] == keys, f"{what}: keys, and nothing is switched")
     ime, out, sent = typing("ab\n", focus=0)
-    check(ime.told[0][:2] == (2, 0) and ime.mode == 0x401, "a window that names no field: the window itself is asked")
+    check(ime.told[1][:2] == (2, 0) and ime.mode == 0x401, "a window that names no field: the window itself is asked")
     ime, out, sent = typing("a按\n", lambda text: keyboard.type_text(text, interval=0, use_clipboard=False), stubborn=True)
     check(out["method"] == "characters" and "warning" not in out and sent[:4] == [("key", 0, ord(c), f) for c in "a按" for f in (4, 6)] and [r[1] for r in sent[4:]] == [0x0D] * 2,
           "one that cannot be switched: characters instead of keys")
     ime, out, sent = typing("ab\n", busy=9)
     check(out["ok"] and "busy" in out["input_method"] and ("no answer", 500) in ime.told and ime.mode == 0, "Enter keeps the window busy: the answer comes, and says what is still open")
+    keyboard.threading.Thread.join, join = lambda self, wait=None: None, keyboard.threading.Thread.join      # as if five seconds were over
+    try:
+        _, out, sent = typing("ab", busy=9)
+        check(out["ok"] is False and "still busy" in out["error"] and sent == [], "typing into the same window before that is refused: the switch back would come before the new letters are read")
+        check(typing("ab\n", method=60)[1]["ok"], "another window is not held up")
+    finally:
+        keyboard.threading.Thread.join = join
     ime.busy = 0
-    keyboard._giving_back.join(3)
+    keyboard._giving_back[6].join(3)
     check((ime.opened, ime.mode) == (1, 0x401), "and the input method is back as soon as the window answers")
+    ime, out, _ = typing("ab\n", exists=0)
+    check(ime.mode == 0x401 and "input_method" not in out, "Enter closes the window: given back at once, and nobody is called busy")
+    t = time.perf_counter()
+    typing("x" * 200)
+    check(time.perf_counter() - t > 1.15, "a program that reads fast is never late: it gets the time that all letters need")
     ime, out, _ = typing("ab\n", slow=30)
     check(ime.slow == 0 and ime.mode == 0x401 and "input_method" not in out, "a slow program: it is switched back only when nothing is late any more")
     ime, _, _ = typing("x" * 200, lambda text: run_and_stop("typing past the input method", keyboard.type_text, text))

@@ -1,5 +1,6 @@
 """Keyboard control tools."""
 
+import atexit
 import ctypes
 import threading
 import time
@@ -44,7 +45,7 @@ class _InputMethod:
         typed = _GuiThread(ctypes.sizeof(_GuiThread))
         self._user.GetGUIThreadInfo(0, ctypes.byref(typed))   # the field can belong to another program than the frame around it
         self._field = typed.focus or self._user.GetForegroundWindow()
-        self._window = imm.ImmGetDefaultIMEWnd(self._field)
+        self.window = imm.ImmGetDefaultIMEWnd(self._field)
 
     def _send(self, window, message, what, value, wait_ms, flags=0x0002):
         """None when nobody answers in time; Windows then drops the message."""
@@ -52,7 +53,7 @@ class _InputMethod:
         return said.value if window and self._user.SendMessageTimeoutW(window, message, what, value, flags, wait_ms, ctypes.byref(said)) else None
 
     def ask(self, what, value=0):
-        return self._send(self._window, 0x0283, what, value, 200) or 0
+        return self._send(self.window, 0x0283, what, value, 200) or 0
 
     def writes(self) -> bool:
         """It makes other text of letters: its own script, full width or its own punctuation. False when nobody answers."""
@@ -60,7 +61,8 @@ class _InputMethod:
 
     def settled(self, limit: float, unanswered: int = 2) -> bool:
         """The field has read the keys. A message goes past keys that wait, so one answer says little: a program that still works through
-        them answers late now and then. Eight answers at once, one after the other, and it has nothing left to do."""
+        them answers late now and then. Eight answers at once, one after the other, and it has nothing left to do. A program that needs
+        only 1 or 2 ms for a letter is never late, so the caller first gives it the time that all letters need (`_reading_time`)."""
         time.sleep(0.03)
         quick, end = 0, time.monotonic() + limit
         while quick < 8 and unanswered and time.monotonic() < end:
@@ -73,28 +75,53 @@ class _InputMethod:
 
     def give_back(self, opened, mode, **patience) -> bool:
         patience = patience or {"wait_ms": 200}
-        return all(self._send(self._window, 0x0283, what, value, **patience) is not None for what, value in ((self.SET_OPEN, opened), (self.SET_MODE, mode)))
+        return all(self._send(self.window, 0x0283, what, value, **patience) is not None for what, value in ((self.SET_OPEN, opened), (self.SET_MODE, mode)))
+
+    def awake(self):
+        """A program that is still loading answers after a moment; before that nobody can say what its input method does."""
+        self._send(self._field, 0, 0, 0, 3000)
+
+    def closed(self) -> bool:
+        return not self._user.IsWindow(self._field)
 
     def give_back_later(self, opened, mode):
+        self._send(self._field, 0, 0, 0, 30000, flags=0)      # until it wakes: Windows answers for a window that hangs, and the keys still wait
         self.settled(30, unanswered=60)
         self.give_back(opened, mode, wait_ms=30000, flags=0)
 
 
-_giving_back = None      # the thread that still waits for a busy window
+_giving_back = {}      # the windows of input methods that still have to be switched back, and the thread that waits for each
+
+
+@atexit.register
+def _wait_for_them():
+    for thread in list(_giving_back.values()):
+        thread.join(3)
+
+
+def _reading_time(letters: int, since: float) -> float:
+    """0.15 s and 5 ms for each letter, less the time the typing took."""
+    return max(0.0, min(5.0, 0.15 + 0.005 * letters) - (time.monotonic() - since))
 
 
 @contextmanager
-def _plain_letters():
+def _plain_letters(letters: int):
     """While keys are sent: the input method of the field is switched to plain letters, and back afterwards. With Microsoft Pinyin
     "abc def" arrived as 按不出. Gives {"plain": False} when it cannot be switched, and adds "later" when the window is too busy to be
     switched back now (Enter started something long): a thread does it as soon as the window answers. Keys stay keys, because some
     programs (PowerShell's console, remote desktops, virtual machines) drop a character that comes without one."""
-    global _giving_back
     how = {"plain": True}
-    if _giving_back and _giving_back.is_alive():
-        _giving_back.join(5)
     try:
         method = _InputMethod()
+        before = _giving_back.get(method.window)
+    except Exception:
+        before = None
+    if before and before.is_alive():
+        before.join(5)
+        if before.is_alive():      # what is typed now would be read after the switch back
+            raise RuntimeError("the window is still busy with what was typed before, so nothing was typed; wait, look at it, then call again")
+    try:
+        method.awake()
         opened, mode = (method.ask(method.OPEN), method.ask(method.MODE)) if method.writes() else (0, 0)
     except Exception:
         opened = 0
@@ -103,16 +130,18 @@ def _plain_letters():
         return
     with HANDS.restoring():
         patience = 0.6      # the person has stopped Ruyi and waits to hear so
+        since = time.monotonic()
         try:
             method.ask(method.SET_MODE, 0)
             how["plain"] = not method.writes()
             yield how
+            HANDS.sleep(_reading_time(letters, since))
             patience = 4
         finally:
-            if not (method.settled(patience) and method.give_back(opened, mode)):
+            if not ((method.closed() or method.settled(patience)) and method.give_back(opened, mode)):
                 how["later"] = True
-                _giving_back = threading.Thread(target=method.give_back_later, args=(opened, mode), daemon=True)
-                _giving_back.start()
+                _giving_back[method.window] = threading.Thread(target=method.give_back_later, args=(opened, mode), daemon=True)
+                _giving_back[method.window].start()
 
 
 def _type_characters(text: str, interval: float) -> None:
@@ -265,7 +294,7 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
                 out["note"] = ("the clipboard changed while pasting (another copy), so the previous "
                                "clipboard text was NOT restored over it.")
             return out
-        with _plain_letters() as how:
+        with _plain_letters(len(text)) as how:
             each = max(1, int(3 / max(interval, 0.01)))   # about three seconds of typing
             for at in range(0, len(text), each):
                 (pyautogui.typewrite if how["plain"] else _type_characters)(text[at:at + each], interval=interval)

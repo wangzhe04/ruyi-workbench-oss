@@ -248,7 +248,7 @@ def test_type_text_trailing_enter():
     pyag = keyboard.pyautogui
     fake_clip = types.SimpleNamespace(paste=lambda: "OLD", copy=lambda t: events.append(("copy", t)))
     with Patch((keyboard, "pyperclip", fake_clip), (keyboard, "_clipboard_has_nontext", lambda: False),
-               (keyboard, "_clipboard_seq", lambda: 1), (keyboard, "_plain_letters", lambda: contextlib.nullcontext({"plain": True})),
+               (keyboard, "_clipboard_seq", lambda: 1), (keyboard, "_plain_letters", lambda letters: contextlib.nullcontext({"plain": True})),
                (pyag, "hotkey", lambda *k: events.append(("hotkey", k))),
                (pyag, "press", lambda k: events.append(("press", k))),
                (pyag, "typewrite", lambda t, interval=0: events.append(("typewrite", t))),
