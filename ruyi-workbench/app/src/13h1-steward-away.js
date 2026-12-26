@@ -20,7 +20,7 @@ async function stewardSpent(period = null) {
     if (!stewardOwnUsage(row)) return;
     if (row.tsMs >= today) add(spent.today, row);
     if (period && row.tsMs > period.from && row.tsMs <= period.to) add(spent.away, row);
-  });
+  }, { strict: true });                                      // a ledger that cannot be read is thrown, not told as 0
   for (const part of Object.values(spent)) for (const key of Object.keys(part.money)) part.money[key] = Math.round(part.money[key] * 1e6) / 1e6;
   return spent;
 }
@@ -59,18 +59,21 @@ function stewardAwayStill(noted, decisions, from, to) {
   return spans.filter(row => Date.parse(row.from) < to && (!row.to || Date.parse(row.to) > from)).sort((a, b) => (a.from < b.from ? -1 : 1)).slice(-STEWARD_AWAY_STILL);
 }
 
-// What the steward did, by kind of action, with the threads it did it to. What the person pressed or set is theirs, and a limit that was reached is told above.
+// What the steward did, by kind of action, with the threads it did it to. What the person pressed, typed to a thread or set is theirs, and a limit that
+// was reached is told above. 'user' on a scheduled task only says whose task it is. Lines of 3.3 do not say who it was: they are left out, and that is told.
 function stewardAwayDid(decisions, from, to) {
   const did = new Map();
+  let unsigned = '';
   for (const row of decisions) {
     const at = Date.parse(row.at);
-    if (!(at > from && at <= to) || /_cost_(?:stopped|over)$/.test(row.tool) || (row.mayAct === 'user' && !row.tool.startsWith('steward_schedule_'))) continue;
+    if (!(at > from && at <= to) || /_cost_(?:stopped|over)$/.test(row.tool) || row.pressed || (row.mayAct === 'user' && !row.tool.startsWith('steward_schedule_'))) continue;
+    if (row.pressed === undefined) { if (row.at > unsigned) unsigned = row.at; continue; }
     const entry = did.get(row.tool) || { tool: row.tool, count: 0, threads: new Map() };
     did.set(row.tool, entry);
     entry.count += 1;
     if (row.targetSessionId) entry.threads.set(row.targetSessionId, (entry.threads.get(row.targetSessionId) || 0) + 1);
   }
-  return [...did.values()].sort((a, b) => b.count - a.count);
+  return { did: [...did.values()].sort((a, b) => b.count - a.count), unsigned };
 }
 
 async function stewardAwayReport(away, config) {
@@ -87,7 +90,7 @@ async function stewardAwayReport(away, config) {
     part('spent', () => stewardSpent({ from, to }), null),
     part('tasks', async () => (typeof SchedulerHooks.notRun === 'function' ? SchedulerHooks.notRun(from, to) : { tasks: [], upcoming: 0 }), { tasks: [], upcoming: 0 }),
   ]);
-  const threads = stewardAwayThreads(rows), did = stewardAwayDid(decisions.rows, from, to);
+  const threads = stewardAwayThreads(rows), { did, unsigned } = stewardAwayDid(decisions.rows, from, to);
   const known = await part('threads', async () => new Map((await stewardThreadDigestRows(config, new Set(threads.keys()))).map(row => [row.sessionId, row])), new Map());
   const titles = new Map(), titleOf = async sessionId => {
     if (!titles.has(sessionId)) titles.set(sessionId, known.get(sessionId)?.displayTitle || await stewardDisplayTitleOf(sessionId));
@@ -108,6 +111,7 @@ async function stewardAwayReport(away, config) {
     threads: (await Promise.all([...entry.threads].sort((a, b) => b[1] - a[1]).slice(0, 5).map(async ([sessionId, count]) => ({ title: await titleOf(sessionId), count })))).filter(row => row.title) })));
   const oldest = decisions.rows.at(-1);
   if (decisions.cut && oldest && Date.parse(oldest.at) > from) report.didSince = oldest.at;   // the list is long: only its end was read
+  if (unsigned) report.didUnsigned = unsigned;
   report.still = stewardAwayStill(stewardSeen.still, decisions.rows, from, to);
   report.tasks = schedule.tasks.slice(0, STEWARD_AWAY_TASKS);
   report.upcoming = schedule.upcoming;

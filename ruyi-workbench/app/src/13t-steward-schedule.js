@@ -552,33 +552,61 @@ async function schedulerOnSchedulerNotice(schedRow) {
 
 // ────────────────────────────────────────────────────────────────────────────
 // 「你不在的时候」里定时任务的那一段(170-9;13h1 经 SchedulerHooks 调它)。只读账本与任务表:
-//   · tasks    —— 这段时间里哪几条任务没有照常跑,各几次:missed 错过了、full 到了一天的上限、busy 没轮到、noModel 没有模型能答、
+//   · tasks    —— 这段时间里哪几条任务没有照常跑,各几次:missed 错过了(到了点没有跑的每一次都算,atLeast = 太多了只数到 SCHEDULER_GAP_MAX)、full 到了一天的上限、busy 没轮到、noModel 没有模型能答、
 //                 failed 没做成、unknown 结果不明、needsYou 停在要你处理的地方;off = 它现在停着(连着失败被停用、没有模型而暂停)。
 //                 用户自己撤的、登记了没开始而后来补跑的不算(后者另有一行)。
+//                 账本给一整段空当只写一行(下一次直接跳到「现在」之后),补跑了一次的也一样 —— 所以按计划把中间的时点一个一个数出来。
+//                 启动后账本还没写、页面先来问的(恢复排在 listen 之后半秒),从任务表里的「下一次」认出同一段空当,第一眼就有,不用等它写。
 //   · upcoming —— 从现在起 24 小时里还要触发的条数。
 // ────────────────────────────────────────────────────────────────────────────
 const SCHEDULER_AHEAD_MS = 24 * 60 * 60 * 1000;
 const SCHEDULER_SKIPPED_FOR = Object.freeze({ global_daily_cap: 'full', task_daily_cap: 'full', queue_timeout: 'busy', target_busy: 'busy', no_model: 'noModel' });
+const SCHEDULER_GAP_MAX = 500;
 async function schedulerNotRun(schedFromMs, schedToMs) {
   if (!schedulerEnabled(await readConfig())) return { tasks: [], upcoming: 0 };
   await schedulerLoad();
-  const now = schedulerClockNow(), tasks = new Map();
-  for (const row of await schedulerReadFireRows()) {
-    const at = Date.parse(row.at), outcome = String(row.outcome || '');
-    if (row.phase !== 'reconciled' || !(at > schedFromMs && at <= schedToMs) || row.error === SCHEDULER_NOT_STARTED || row.error === SCHEDULER_WITHDRAWN) continue;
+  const now = schedulerClockNow(), found = new Map(), rows = await schedulerReadFireRows(), known = new Set(rows.map(row => row.occurrenceKey)), late = new Set();
+  const inside = at => at > schedFromMs && at <= schedToMs, liveOf = taskId => schedulerRuntime.tasks.find(task => task.id === taskId);
+  const entryOf = (taskId, title) => {
+    if (!found.has(taskId)) found.set(taskId, { taskId: String(taskId || ''), title: '', counts: {}, missed: new Set() });
+    const entry = found.get(taskId);
+    entry.title = String(title || entry.title);
+    return entry;
+  };
+  // 从 due 那一次到 until 之间到过点、账本里却一行都没有的每一次:它们没有跑。due 自己怎么样由调用的地方说。
+  const gap = (taskId, title, plan, due, until) => {
+    let steps = 0;
+    if (!(until > schedFromMs)) return;                      // 你走之前就过去了的空当
+    for (let at = nextFireAt(plan, Math.max(due, schedFromMs)); at != null && at <= Math.min(until, schedToMs) && steps < SCHEDULER_GAP_MAX; at = nextFireAt(plan, at), steps++)
+      if (!known.has(occurrenceKey(taskId, at))) entryOf(taskId, title).missed.add(at);
+    if (steps === SCHEDULER_GAP_MAX) entryOf(taskId, title).atLeast = true;
+  };
+  for (const row of rows) {
+    const at = Date.parse(row.at), due = Date.parse(row.dueAt), outcome = String(row.outcome || '');
+    if (row.mode === 'late' && !late.has(row.occurrenceKey)) { late.add(row.occurrenceKey); gap(row.taskId, row.title, row.schedule || liveOf(row.taskId)?.schedule, due, at); }
+    else if (row.error === 'interrupted') gap(row.taskId, row.title, row.schedule, due, at);
+    if (row.phase !== 'reconciled' || row.error === SCHEDULER_NOT_STARTED || row.error === SCHEDULER_WITHDRAWN) continue;
     const what = outcome === 'skipped' ? SCHEDULER_SKIPPED_FOR[row.error] || 'missed' : { failed: 'failed', unknown: 'unknown', needs_you: 'needsYou' }[outcome];
-    if (!what) continue;
-    const entry = tasks.get(row.taskId) || { taskId: String(row.taskId || ''), title: '', counts: {} };
-    entry.title = String(row.title || entry.title);
-    entry.counts[what] = (entry.counts[what] || 0) + 1;
-    tasks.set(row.taskId, entry);
+    // 错过的只看几点该跑:那一行往往是你回来之后才写的。有结果的,到点或者出结果的时候你不在都算。
+    if (!what || !(inside(due) || ((what !== 'missed' || !due) && inside(at)))) continue;
+    const entry = entryOf(row.taskId, row.title);
+    if (what === 'missed') entry.missed.add(due || row.occurrenceKey); else entry.counts[what] = (entry.counts[what] || 0) + 1;
   }
-  for (const entry of tasks.values()) {
-    const task = schedulerRuntime.tasks.find(row => row.id === entry.taskId);
+  // 账本还没来得及写的空当:上一次关着如意留下的「下一次」早就过了,或者补跑还排着队。会补跑的那一次不算错过。
+  for (const task of schedulerRuntime.tasks) {
+    const queued = schedulerRuntime.lateQueue.find(row => row.taskId === task.id), due = queued ? queued.dueMs : Date.parse(task.state.nextFireAt);
+    if (!task.state.enabled || schedulerRuntime.inFlightTaskIds.has(task.id) || !(now - due > SCHEDULER_ONTIME_SLACK_MS)) continue;
+    if (inside(due) && !queued && !known.has(occurrenceKey(task.id, due)) && !missedOccurrence(task, now)?.runLate) entryOf(task.id, task.title).missed.add(due);
+    gap(task.id, task.title, task.schedule, due, now);
+  }
+  const tasks = [...found.values()].map(({ missed, ...entry }) => {
+    const task = liveOf(entry.taskId);
+    if (missed.size) entry.counts.missed = missed.size;
     if (task) { entry.title = task.title; if (!task.state.enabled && task.schedule.kind !== 'once') entry.off = true; }
-  }
+    return entry;
+  });
   const ahead = task => { const due = Date.parse(task.state.nextFireAt); return task.state.enabled && due >= now && due <= now + SCHEDULER_AHEAD_MS; };
-  return { tasks: [...tasks.values()], upcoming: schedulerRuntime.tasks.filter(ahead).length };
+  return { tasks, upcoming: schedulerRuntime.tasks.filter(ahead).length };
 }
 
 // ────────────────────────────────────────────────────────────────────────────

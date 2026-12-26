@@ -29096,6 +29096,7 @@
         "stewardReadSeen",
         "stewardSaveSeen",
         "stewardSeen",
+        "stewardSeenReady",
         "stewardSeenStore",
         "stewardStandsStill",
         "stewardVisitWouldBegin",
@@ -35265,6 +35266,7 @@
         "stewardOnlyLooks",
         "stewardPauseAfterFailure",
         "stewardPendingList",
+        "stewardPersonActs",
         "stewardQueueHasBlockingAsk",
         "stewardQueueHasQuickAnswer",
         "stewardQueuedWork",
@@ -35756,6 +35758,13 @@
           "symbol": "stewardSeen",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "13i1-steward-visits.js",
+          "symbol": "stewardSeenReady",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -36521,6 +36530,13 @@
           "symbol": "stewardOnInboxBatch",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardPersonActs",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -38361,6 +38377,7 @@
         "schedulerTasksPath",
         "schedulerTick",
         "schedulerTickMs",
+        "schedulerTickNow",
         "schedulerTurnOutcome",
         "schedulerTurnTimeoutMs",
         "schedulerUnloggedRun",
@@ -38792,6 +38809,7 @@
         "SCHEDULER_AHEAD_MS",
         "SCHEDULER_DISPATCH_REUSE_MIN",
         "SCHEDULER_DISPATCH_WAIT_MS",
+        "SCHEDULER_GAP_MAX",
         "SCHEDULER_INBOX_KIND",
         "SCHEDULER_INBOX_TEXT_MAX",
         "SCHEDULER_NOTICE_TEXT",
@@ -38939,6 +38957,13 @@
         },
         {
           "provider": "06j-scheduler-core.js",
+          "symbol": "missedOccurrence",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
           "symbol": "nextFireAt",
           "kinds": [
             "call"
@@ -38947,6 +38972,13 @@
         {
           "provider": "06j-scheduler-core.js",
           "symbol": "normalizeSchedulerTask",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "occurrenceKey",
           "kinds": [
             "call"
           ]
@@ -39178,6 +39210,13 @@
         {
           "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardUserWaiters",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
+          "symbol": "SCHEDULER_ONTIME_SLACK_MS",
           "kinds": [
             "read"
           ]
@@ -48484,6 +48523,13 @@
         {
           "provider": "13i-steward-inbox.js",
           "symbol": "stopStewardInbox",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13i1-steward-visits.js",
+          "symbol": "stewardSeen",
           "kinds": [
             "read"
           ]

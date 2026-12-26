@@ -260,7 +260,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
       return send(res, apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409));
     }
     const body = await readJsonBody(req).catch(() => ({}));
-    const result = await stewardVisit({ force: body && body.force === true, seen: body && body.seen === true, here: !(body && body.here === false) });
+    const result = await stewardVisit({ force: body && body.force === true, seen: body && body.seen === true, startedAt: String((body && body.startedAt) || ''), here: !(body && body.here === false) });
     if (result && result.ok === false) return send(res, apiFailure(result.error, {}, result.message || result.error, 409));
     return send(res, json(result));
   }
@@ -272,6 +272,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
       return send(res, apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409));
     }
     const body = await readJsonBody(req).catch(() => ({}));
+    if (!(body && body.checkAttempt === true)) await stewardPersonActs(config);   // 170-7:按了按钮、给线程打了一句话,也是你在这里;核对回执是页面自己做的,不算
     // 62 号第三轮 P1：同一次递话重试带同一个 attemptId；checkAttempt 只读回执，不触发执行。
     const result = await stewardRunAct(body && body.act, config, { attemptId: body && body.attemptId, check: Boolean(body && body.checkAttempt === true), window: body && body.attemptWindow });
     if (result && result.ok === false) return send(res, apiFailure(result.error, {}, result.message || result.error, 400));

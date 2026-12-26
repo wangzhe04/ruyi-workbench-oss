@@ -1,6 +1,7 @@
 'use strict';
 // Plan 170-7 and 170-9 on the page: a person comes back to the steward after a night. What they are told, in both languages, wide and narrow; that a
-// reload does not lose it; the way to earlier talk; and a page that stayed open all night, which tells it as soon as somebody moves.
+// reload does not lose it; the way to earlier talk; a page that stayed open all night, which tells it as soon as somebody moves; and what the person
+// said and pressed themselves, through the real server and its real start.
 // RUYI_SHOTS=<folder> keeps the pictures.
 require('./lib/self-isolate-home.js');
 const fs = require('node:fs'), path = require('node:path');
@@ -36,7 +37,7 @@ async function seed({ home, work }) {
   write(path.join(steward, 'inbox-v1.ndjson'), rows);
   fs.writeFileSync(path.join(steward, 'cursor-v1.json'), JSON.stringify({ schema: 1, inboxSeq: seq, start: 'start_before', updatedAt: at(8), sources: {} }));
   fs.writeFileSync(path.join(steward, 'visit-v1.json'), JSON.stringify({ schema: 1, seenAt: iso(left), startedAt: at(-2), inboxSeq: 0, away: null, alive: iso(now - 50 * MIN), still: [{ why: 'model', from: at(3), to: at(4.5), more: 'network_down' }, { why: 'asleep', from: at(6), to: at(6.7), more: '' }] }));
-  const did = (tool, h, sessionId = '') => ({ seq: 1, at: at(h), tool, args: {}, targetSessionId: sessionId, permissionMode: '', mayAct: 'auto', undoRef: null, basis: {} });
+  const did = (tool, h, sessionId = '') => ({ seq: 1, at: at(h), tool, args: {}, targetSessionId: sessionId, permissionMode: '', mayAct: 'auto', undoRef: null, basis: {}, pressed: false });
   write(path.join(steward, 'decisions-v1.ndjson'), [1, 2, 3, 4, 5].map(h => did('steward_thread_continue', h, ids[NAMES[0]])).concat(did('steward_thread_continue', 4, ids[NAMES[1]]), did('steward_decide', 5, ids[NAMES[2]]), did('steward_quick_ask', 5)));
   write(path.join(home, 'scheduler', 'fires-v1.ndjson'), [['skipped', 'grace_expired'], ['skipped', 'grace_expired'], ['failed', 'x']].map(([outcome, error], i) => ({ seq: i + 1, at: at(i + 1), taskId: 'sch_1', title: '半小时巡检', occurrenceKey: 'k' + i, phase: 'reconciled', outcome, error })));
   const cost = (h, sum, currency = 'CNY') => ({ ts: at(h), sessionId: 'steward', engine: 'openai', provider: 'p', model: 'm', inTok: 60000, outTok: 900, cachedInTok: 0, cost: sum, currency, costTrusted: true, estimated: false, turnSeq: 1, kind: 'aux', note: 'steward' });
@@ -44,7 +45,7 @@ async function seed({ home, work }) {
 }
 
 const FEED = `(() => { const feed = document.getElementById('stewardFeed'); return feed && feed.querySelector('.steward-away') ? { text: feed.innerText, reports: feed.querySelectorAll('.steward-away').length,
-  earlier: feed.querySelector('.steward-earlier > button')?.textContent || '', rows: feed.querySelectorAll('.steward-earlier-rows > *').length, wide: feed.scrollWidth - feed.clientWidth,
+  own: [...feed.querySelectorAll('.steward-msg-user .steward-say')].map(node => node.textContent), earlier: feed.querySelector('.steward-earlier > button')?.textContent || '', rows: feed.querySelectorAll('.steward-earlier-rows > *').length, wide: feed.scrollWidth - feed.clientWidth,
   spent: document.getElementById('stewardSpent').innerText, threads: [...feed.querySelectorAll('.steward-away-thread')].map(node => node.title), top: Math.round(feed.querySelector('.steward-away').getBoundingClientRect().top - feed.getBoundingClientRect().top) } : null; })()`;
 const words = locale => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbench', 'app', 'public', 'locales', locale + '.json'), 'utf8'));
 const SHOTS = process.env.RUYI_SHOTS || '';
@@ -54,7 +55,8 @@ const move = () => fx.evaluate(`(() => { const real = window.__realNow ||= Date.
 
 (async () => {
   try {
-    fx = await startBrowserFixture({ prefix: 'ruyi-steward-away-', ok, config: { theme: 'light', stewardProviderId: 'fake', schedulerEnabledV1: true, desktopMcp: { enabled: false, autodetect: false } }, beforeServe: seed });
+    fx = await startBrowserFixture({ prefix: 'ruyi-steward-away-', ok, config: { theme: 'light', stewardProviderId: 'fake', schedulerEnabledV1: true, desktopMcp: { enabled: false, autodetect: false } }, beforeServe: seed,
+      provider: ({ text, stop }) => { text(JSON.stringify({ say: 'Understood, it is stopped.', why: 'x', acts: [], actions: [] })); stop(); } });
     const zh = words('zh-CN'), en = words('en-US');
     await fx.setLens('steward');
     const first = await fx.waitForEval(FEED);
@@ -101,6 +103,39 @@ const move = () => fx.evaluate(`(() => { const real = window.__realNow ||= Date.
     ok(later && later.rows === 40, 'D2 and what was on the page stays');
     await move(); await sleep(800);
     ok((await fx.evaluate(FEED)).reports === 1, 'D3 once');
+
+    // The page opens while its window has no focus. The person types a sentence to the steward, writes to a thread and presses a button, then loads the page again.
+    await fx.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__focus = sessionStorage.focus === '1'; document.hasFocus = () => window.__focus;` });
+    ok(await fx.restart(back), 'F0 the server is back'); await fx.waitForEval(`fetch('/health').then(r => r.ok)`);
+    await fx.reload(); await fx.waitForEval(FEED);
+    await fx.evaluate(`(() => { window.__focus = true; sessionStorage.focus = '1'; const box = document.getElementById('stewardComposerInput'); box.focus(); box.value = 'Stop the monthly report'; box.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await fx.enter();
+    const spoke = await fx.waitForEval(`(() => { const now = ${FEED}; return now && now.text.includes('Understood, it is stopped.') ? now : null; })()`, 200);
+    ok(spoke && spoke.reports === 1, 'F1 they are answered');
+    await move(); await sleep(1200);
+    const still = await fx.evaluate(FEED);
+    ok(still.reports === 1 && still.text.indexOf('While you were away') < still.text.indexOf('Stop the monthly report'), 'F2 a minute later the report still stands once, above what they said'); await shot('en-1280-spoken');
+    await fx.reload(); await fx.waitForEval(FEED); await sleep(800);
+    const loaded = await fx.evaluate(FEED);
+    ok(loaded.own.includes('Stop the monthly report') && loaded.text.includes('Understood, it is stopped.') && loaded.reports === 1, 'F3 after a reload the sentence and its answer are there, and the report once: ' + JSON.stringify(loaded.own));
+
+    const button = (tool, args) => fx.request('POST', '/api/steward/act', { act: { kind: 'tool', tool, args } }), here = async () => Date.parse((await fx.request('GET', '/api/steward/state')).json.visit.lastActivityAt);
+    const before = await here(); await sleep(30);
+    ok((await fx.request('POST', '/api/steward/act', { checkAttempt: true, attemptId: 'attempt_0001' })).json.ok && await here() === before, 'G0 a receipt that the page asks for by itself is nobody');
+    ok((await button('steward_thread_rename', { sessionId: ids[NAMES[1]], title: 'My own name' })).json.executed === true && await here() > before, 'G1 a button counts as being here');
+    const halfPast = (new Date().getMinutes() + 30) % 60;     // half an hour from now, whatever the time is
+    const task = (await fx.request('POST', '/api/scheduler/tasks', { title: 'Look every hour', schedule: { kind: 'cron', expr: halfPast + ' * * * *' }, payload: { kind: 'reminder', text: 'x' } })).json.task;
+    // Ruyi is closed for three hours, starts, and is asked at once.
+    ok(await fx.restart(async () => {
+      await back();
+      const file = path.join(fx.home, 'scheduler', 'tasks-v1.json'), table = JSON.parse(fs.readFileSync(file, 'utf8')), state = table.tasks.find(one => one.id === task.id).state;
+      state.nextFireAt = iso(Date.parse(state.nextFireAt) - 3 * HOUR); fs.writeFileSync(file, JSON.stringify(table));
+      const log = path.join(fx.home, 'steward', 'decisions-v1.ndjson'); fs.writeFileSync(log, fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse).map(row => JSON.stringify(Date.now() - Date.parse(row.at) < MIN ? { ...row, at: iso(Date.now() - HOUR) } : row)).join('\n') + '\n');
+    }), 'G2 the server is back');
+    const night = async () => { const { away } = (await fx.request('POST', '/api/steward/visit', {})).json; return JSON.stringify([away.did.map(row => row.tool), away.tasks.map(row => [row.title, row.counts])]); };
+    const expected = JSON.stringify([[], [['Look every hour', { missed: 2 }]]]), atOnce = await night(); await sleep(2500);
+    ok(atOnce === expected, 'G3 what the person did is not told as the work of the steward; three times were missed, one was made up for: ' + atOnce);
+    ok(await night() === expected, 'G4 the same after the scheduler has written it down');
     ok(fx.exceptions.length === 0, 'E1 no uncaught exceptions: ' + fx.exceptions.join(' | '));
   } catch (error) { run.fail(error.stack || error); }
   finally { if (fx) await fx.close(); run.done(); }

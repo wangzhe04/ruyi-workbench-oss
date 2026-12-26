@@ -273,7 +273,7 @@
 }
 .steward-digest-item { overflow-wrap: anywhere; }
 /* 170-9 "While you were away": parts under one greeting, each with a small title; the name of a thread opens it. */
-.steward-away { display: grid; gap: var(--sp-3); margin-bottom: var(--sp-2); }
+.steward-away { display: grid; gap: var(--sp-3); }
 .steward-away p { margin: 0; }
 .steward-away-when { color: var(--muted); }
 .steward-away-part { display: grid; gap: var(--sp-1); justify-items: start; }

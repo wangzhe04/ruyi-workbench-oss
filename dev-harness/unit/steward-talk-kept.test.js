@@ -66,6 +66,7 @@ beforeEach(async () => {
 // The page is opened: also a second time in one test, as after F5 (the storage of the tab stays).
 async function open() {
   const [{ createStewardConversation }, { createStewardComposer }] = [await load('steward-conversation.js'), await load('steward-composer.js')];
+  document.listeners.pointermove = [];                      // the page before F5 is gone and hears nothing any more
   page.feed.replaceChildren(document.getElementById('stewardAvatar'));
   document.getElementById('stewardHeader').appendChild(document.getElementById('stewardAvatar'));
   const steward = () => document.documentElement.getAttribute('data-shell-mode') === 'steward';
@@ -84,6 +85,16 @@ async function open() {
 // What steward-shell.js syncConversation does when the view changes.
 function leave() { document.documentElement.setAttribute('data-shell-mode', 'classic'); page.conversation.resetConversation(); page.composer.resetComposer(); }
 async function back() { document.documentElement.setAttribute('data-shell-mode', 'steward'); page.conversation.syncEngineGate(); page.conversation.ensureVisit(); await tick(); }
+// Somebody moves the mouse, more than a minute after the page has last told that they are here.
+async function move() {
+  const real = Date.now, at = page.later = (page.later || real()) + 61000;
+  Date.now = () => at;
+  try { document.dispatchEvent(new Event('pointermove')); } finally { Date.now = real; }
+  await tick();
+}
+const AWAY = { from: '2026-12-25T18:00:00.000Z', to: '2026-12-26T06:00:00.000Z', unread: [], threads: [], threadsMore: 0, did: [], still: [], tasks: [], upcoming: 0 };
+const isBack = (startedAt, more = {}) => ({ ok: true, newVisit: true, visit: { startedAt }, archive: { archived: 0 }, away: AWAY, pending: [], threads: [], ...more });
+const reports = () => page.feed.children.flatMap((row, index) => (row.querySelector('.steward-away') ? [index] : []));
 function type(text) { page.input.value = text; page.input.dispatchEvent(new Event('input', { bubbles: true })); }
 async function say(text) { type(text); void page.composer.submit(); await tick(); }
 async function pick(title) {
@@ -728,6 +739,83 @@ test('the greeting offers to open what waits for the person, then what stopped w
     assert.ok(page.buttons().includes('打开「Weekly」'), 'one that waits for him comes first');
     assert.match(await greeted('done', '2026-12-25T07:00:00.000Z'), /没有新事/);
   } finally { page.visit = null; }
+});
+
+test('the person is back and the talk before is in the archive: a sentence that did not get through goes into the box, not away', async () => {
+  page.refuse = () => { throw new Error('the server is gone'); };
+  await say('call the supplier at nine');
+  assert.ok(page.buttons().includes(t('stewardShell.chat.retry')));
+  page.refuse = null; page.visit = isBack('2026-12-26T06:00:00.000Z', { archive: { archived: 4 }, earlier: true });
+  await move();
+  assert.equal(page.input.value, 'call the supplier at nine');
+  assert.equal(page.note(), t('chat.notSent'));
+  assert.deepEqual([reports(), page.rows().length], [[1], 2], 'the page is that of the new visit: the way to earlier talk, and the report');
+  assert.deepEqual(page.calls.findLast(([route]) => route === '/api/steward/visit')[1], { seen: true, startedAt: VISIT });
+});
+
+test('what the person says while the page is still asking stays, with its answer, also when the talk before went into the archive', async () => {
+  await say('yesterday'); page.streams[0].reply({ say: 'Noted.' }); await tick();
+  let answer; page.visit = new Promise(resolve => { answer = resolve; });
+  await move(); await say('stop the monthly report');
+  answer(isBack('2026-12-26T06:00:00.000Z', { archive: { archived: 2 } })); await tick();
+  page.streams[1].reply({ say: 'Stopped.' }); await tick();
+  const rows = page.rows(), at = words => rows.findIndex(row => row.includes(words));
+  assert.ok(at('stop the monthly report') > 0 && at('Stopped.') > at('stop the monthly report'), rows.join(' | '));
+  assert.deepEqual(reports(), [at('stop the monthly report') - 1], 'the report stands before their sentence');
+  assert.ok(page.feed.children[at('Stopped.')].contains(document.getElementById('stewardAvatar')), 'the steward stands beside the last thing it said');
+});
+
+test('the talk cannot be read this moment: what stands on the page is not taken off, and the next movement tries again', async () => {
+  const stamp = '2026-12-26T06:00:01.000Z', api = page.api; let held = true;
+  page.api = (url, options) => (held && url.startsWith('/api/sessions/steward') ? Promise.reject(Object.assign(new Error('held'), { status: 503 })) : api(url, options));
+  await open(); await say('stop the monthly report'); page.streams[0].reply({ say: 'Stopped.', createdAt: stamp }); await tick();
+  page.visit = isBack('2026-12-26T06:00:00.000Z', { newVisit: false, archive: { archived: 2 } }); await move();
+  assert.ok(page.rows().some(row => row.includes('stop the monthly report')), page.rows().join(' | ')); assert.deepEqual(reports(), []);
+  held = false; page.visit = isBack('2026-12-26T06:00:00.000Z', { newVisit: false }); await move();
+  assert.equal(reports().length, 1); assert.ok(page.rows().some(row => row.includes('stop the monthly report')));
+});
+
+test('the report of one absence stands once: the page had no focus, the person speaks, then moves the mouse', async () => {
+  page.visit = isBack('2026-12-26T06:00:00.000Z'); await open();
+  assert.deepEqual(reports(), [0]);
+  await say('stop the monthly report'); page.streams[0].reply({ say: 'Stopped.' }); await tick();
+  page.feed.scrollTop = 0; const place = page.feed.scrollTop;
+  page.visit = isBack('2026-12-26T06:00:30.000Z', { newVisit: false, away: { ...AWAY, to: '2026-12-26T06:00:30.000Z', upcoming: 3 } });
+  await move();
+  assert.deepEqual(reports(), [0], page.rows().join(' | '));
+  assert.match(page.rows()[0], /3 件/, 'it is the new one');
+  assert.equal(page.feed.scrollTop, place, 'and the page does not jump');
+  page.visit = { ok: true, newVisit: false }; await move();
+  assert.deepEqual(reports(), [0]);
+  // The next night it comes as a report of its own, after the talk.
+  page.visit = isBack('2026-12-27T06:00:00.000Z', { away: { ...AWAY, from: '2026-12-26T18:00:00.000Z', to: '2026-12-27T06:00:00.000Z' } }); await move();
+  assert.deepEqual(reports(), [0, 3]);
+});
+
+test('a second window gets the report, too; without an absence nobody is welcomed again; a first visit that failed is made up for', async () => {
+  page.visit = isBack('2026-12-26T06:00:00.000Z', { newVisit: false }); await move();
+  assert.deepEqual(reports(), [1], 'another window has asked first');
+  page.visit = isBack('2026-12-26T07:00:00.000Z', { away: null }); await move();
+  assert.deepEqual([reports(), page.rows().length], [[1], 2]);
+  page.visit = Promise.reject(new Error('the server is still starting')); await open();
+  assert.deepEqual(page.rows(), []);
+  page.visit = isBack('2026-12-26T08:00:00.000Z', { newVisit: false }); page.history.push({ role: 'user', content: 'said before', createdAt: '2026-12-26T08:00:01.000Z' }); await move();
+  assert.deepEqual(reports(), [0]); assert.ok(page.rows()[1].includes('said before'));
+});
+
+test('what cannot be read is said to be unread: the cost at the head and in the report, and no "nothing new" beside it', async () => {
+  const { awayReport, showStewardSpent } = await load('steward-away.js'), head = make('p', { id: 'stewardSpent' });
+  const text = (away, more = {}) => awayReport({ away: { ...AWAY, ...away }, pending: [], ...more }, { t, open() {} }).textContent;
+  assert.equal(showStewardSpent(null, t), t('stewardShell.away.spentUnknown')); assert.equal(head.hidden, false);
+  assert.equal(showStewardSpent({ money: {}, tokens: 0 }, t), ''); assert.equal(head.hidden, true);
+  const costless = text({ unread: ['spent'] }, { spent: null });
+  assert.ok(costless.includes(t('stewardShell.away.spentUnknown')) && costless.includes(t('stewardShell.chat.digestNone')), costless); assert.doesNotMatch(costless, /花了 0/);
+  assert.ok(!costless.includes(t('stewardShell.away.unread')), 'said once');
+  const held = text({ unread: ['threads'] });
+  assert.ok(held.includes(t('stewardShell.away.unread')) && !held.includes(t('stewardShell.chat.digestNone')), held);
+  const older = text({ didUnsigned: AWAY.from });
+  assert.ok(older.includes('旧版本') && !older.includes(t('stewardShell.chat.digestNone')), older);
+  assert.match(text({ tasks: [{ taskId: 'a', title: '巡检', counts: { missed: 501, failed: 2 }, atLeast: true }, { taskId: 'b', title: '月报', counts: { missed: 18 } }] }), /巡检：错过 501\+ 次、没做成 2 次.*月报：错过 18 次/s);
 });
 
 test('the time in the head of a thread moves on', async () => {

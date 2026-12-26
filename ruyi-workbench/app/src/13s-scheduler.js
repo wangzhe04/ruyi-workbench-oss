@@ -405,11 +405,13 @@ async function schedulerFirePreflight({ cut = true } = {}) {
 }
 function schedulerAppendFire(schedRow) {
   const at = new Date(schedulerClockNow()).toISOString();
+  // 补跑、错过、被打断的那一行只有一行,不管中间过去了几个时点。那一刻的计划跟着记下:一共没跑几次由 13t schedulerNotRun 照它数,之后改了计划也不会数错。
+  const plan = schedRow.mode === 'late' || schedRow.error === 'interrupted' ? schedulerRuntime.tasks.find(task => task.id === schedRow.taskId)?.schedule : null;
   const write = () => {
     const journal = schedulerFireJournal();
     return journal.withOperation(async operation => {
       await journal.preflight(operation);
-      const seq = schedulerRuntime.fireSeq + 1, row = { seq, at, ...schedRow };
+      const seq = schedulerRuntime.fireSeq + 1, row = { seq, at, ...schedRow, ...(plan ? { schedule: plan } : {}) };
       const file = schedulerFiresPath(), text = JSON.stringify(row);
       await journal.append([text], async () => {
         await fsp.mkdir(schedulerDir(), { recursive: true });
@@ -1419,13 +1421,16 @@ async function schedulerTick() {
   }
 }
 
+// 每一拍各有各的维护准入。启动后的第一拍尤其不能搭在启动预热的那一份里:预热先收尾的话,这一拍派出去的补跑当场被拒,而它的时点已经推过去了 ——
+// 错过的那一次既没有补跑,也没有一行记录。
+function schedulerTickNow() { void (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.schedulerTick ? WorkDataMaintenanceHooks.schedulerTick() : schedulerTick()); }
 // 红线⑤:**零任务不起 interval**。任何一次任务表变化之后都要重算一次这件事 ——
 // 建第一条任务时把表从空变成非空,那一刻才该起;删掉最后一条时立刻停。
 function schedulerEnsureTimer() {
   if (!schedulerRuntime.enabled || !schedulerRuntime.started) return;
   const wanted = schedulerRuntime.tasks.length > 0 || schedulerRuntime.lateQueue.length > 0;
   if (wanted && !schedulerRuntime.timer) {
-    schedulerRuntime.timer = setInterval(() => { void (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.schedulerTick ? WorkDataMaintenanceHooks.schedulerTick() : schedulerTick()); }, schedulerTickMs());
+    schedulerRuntime.timer = setInterval(schedulerTickNow, schedulerTickMs());
     if (schedulerRuntime.timer && typeof schedulerRuntime.timer.unref === 'function') schedulerRuntime.timer.unref();
   } else if (!wanted && schedulerRuntime.timer) {
     clearInterval(schedulerRuntime.timer);
@@ -1460,7 +1465,7 @@ async function startScheduler(schedConfig) {
   catch (error) { schedulerRuntime.started = false; schedulerRuntime.startDeferred = true; schedulerRuntime.generation += 1; throw error; }
   schedulerEnsureTimer();
   // 起完就先跑一拍(不等第一个 30 s):补跑队列与「服务没开着的时候刚好到点」都该立刻见效。
-  setImmediate(() => { void schedulerTick(); });
+  setImmediate(schedulerTickNow);
   try { logEvent({ kind: 'scheduler_started', tasks: schedulerRuntime.tasks.length, late: schedulerRuntime.lateQueue.length }); } catch { /* ignore */ }
   return true;
 }

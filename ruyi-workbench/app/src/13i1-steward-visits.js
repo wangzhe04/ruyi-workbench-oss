@@ -1,8 +1,8 @@
 // ============================================================================
 // When the person was last here, and when the steward stood still (plan 170-7 and 170-9).
 //
-// Only two things count as being here: the person says something to the steward, or the page of the steward is in front of them and they move
-// (public/js/steward-here.js). A round every half hour used to count too, so nobody was ever "away" and nobody was told about the night.
+// Only this counts as being here: the person says something to the steward or presses one of its buttons, or its page is in front of them and they move
+// (public/js/steward-away.js watchStewardHere). A round every half hour used to count too, so nobody was ever "away" and nobody was told about the night.
 //
 // <data>/steward/visit-v1.json holds times, numbers of inbox rows and reasons, no words of anybody:
 //   seenAt / inboxSeq   the last time the person was here, and how far the inbox was then
@@ -35,9 +35,9 @@ const stewardSeenStore = DurableJsonStore.create({
 });
 const stewardSeen = {
   opening: null, opened: false,
+  firstLook: null,     // while the program starts (14 startWorkbenchServe): ends when the inbox has been looked at for the first time
   startedAt: '', lastActivityAt: '', inboxSeq: -1, away: null,
-  untold: false,       // a visit has begun, and no page has been given its report yet
-  archiveDue: false,   // the talk before this visit should go into the archive (setting), but a turn was running
+  archiveDue: false,   // a visit has begun, and the talk before it has not been looked at for the archive (setting) yet
   still: [],           // [{ why, from, to, more }], to = '' while it lasts
   beatAt: 0, savedAt: 0, runningSince: 0, timer: null,
 };
@@ -86,6 +86,12 @@ function stewardOpenSeen() {
     void stewardSaveSeen();
   })().catch(error => { stewardSeen.opening = null; throw error; });
 }
+// Before the person is noted as being here. The page can ask before the first look at the inbox after a start is over; what that look finds happened
+// while nobody was here and belongs to the absence. Five seconds at most.
+async function stewardSeenReady() {
+  if (stewardSeen.firstLook) await Promise.race([stewardSeen.firstLook, new Promise(resolve => setTimeout(resolve, 5000).unref())]);
+  await stewardOpenSeen().catch(() => {});
+}
 // The first look after a start: what was going on when the program ended, ended with it at the latest; then nobody worked until the start.
 function stewardCloseGaps(before, alive) {
   const now = Date.now(), began = now - process.uptime() * 1000, since = stewardSeen.runningSince, off = before.some(row => row.why === 'stopped' && !row.to);
@@ -127,7 +133,7 @@ function stewardVisitWouldBegin(config) {
 function stewardNextVisit(keep) {
   const seen = stewardSeen, now = nowIso();
   const next = { startedAt: now, away: seen.lastActivityAt ? { from: seen.lastActivityAt, to: now, seq: seen.inboxSeq, upTo: stewardInboxNow() } : null };
-  if (keep) Object.assign(seen, next, { untold: true });
+  if (keep) Object.assign(seen, next, { archiveDue: true });
   return next;
 }
 // The person is here now. True when that begins a new visit.

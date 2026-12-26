@@ -78,7 +78,7 @@ const STEWARD_BLOCKING_DEBOUNCE_MS = 1000;
 // 只是「管家替你处理」的那次机会,收件箱里的那一行与安静卡都还在)。
 const STEWARD_VIEW_RECHECK_MS = 5000;
 const STEWARD_VIEW_HELD_MAX = 200;
-const STEWARD_PENDING_LIST_MAX = 20;          // 到访返回的待决列表上限
+const STEWARD_PENDING_LIST_MAX = 200;         // 到访返回的待决列表上限。页面先画几条、写「还有 N 条」,所以这里不能悄悄截短
 const STEWARD_TURN_WINDOW_MS = 60 * 60 * 1000; // 每小时回合上限的滑动窗口
 const STEWARD_TURN_DAY_MS = 24 * 60 * 60 * 1000; // 回合时间戳表只保留 24 小时(state 的 day 口径同源)
 // 117l D3(§11.9;用户第四轮走查第 6 条「为啥输出完了还显示『在忙上一件』;要能让用户连续发消息」):

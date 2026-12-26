@@ -149,7 +149,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 合并（两边的前值 2d653b1b… 与 d526c1cf…）：css/components/tool-pane.css = HEAD；css/views/settings.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 3.4 你不在的时候（前值 5ac3c0ef…）：views/steward-shell.css 加「管家今天花了多少」那一行（中栏多一行网格，行号写死）；views/steward-conversation.css 加那一段与「看更早的」的样子。
 // 其余层未动；将这两层替回 a14833ffe 复现前值 5ac3c0ef…（css-now.js HEAD 已证）。
-const LEGACY_STYLES_SHA256 = '580d2f42fd810943702185f82acf72285d4f862c7e161b2aec6bfebb6d22ad14';
+// 同一片复核后（前值 580d2f42…）：views/steward-conversation.css 的 .steward-away 去掉多出来的 margin-bottom，「没有新事」那一句下面的按钮回到原处。替回 HEAD 复现前值（css-now.js HEAD 已证）。
+const LEGACY_STYLES_SHA256 = '3bc8204fcfa0ed5041ca0dd8f2467ae76e9dc4b721154fcbc1ee43dbb167ffa3';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

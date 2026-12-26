@@ -13,7 +13,8 @@ fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ configSchema: 
   providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9', apiKey: 'k', model: 'm', models: [{ id: 'm', label: 'm' }] }] }));
 const { loadServerInternals } = require('../lib/server-internals');
 const names = ['activeChildren', 'createSession', 'saveSession', 'loadSession', 'stewardVisit', 'runStewardTurn', 'stewardSeen', 'stewardPersonHere', 'stewardOpenSeen', 'stewardSaveSeen', 'stewardStandsStill', 'stewardWorksAgain', 'stewardBeat',
-  'stewardRuntime', 'stewardRunnerRuntime', 'stewardSpent', 'stewardEarlierTalk', 'stewardAppendDecision', 'stewardDecisionsRead', 'stewardAwayThreads', 'stewardAwayStill', 'stewardAwayDid', 'StewardHooks', 'SchedulerHooks', 'readConfig', 'appendUsageLedger', 'nowIso'];
+  'stewardRuntime', 'stewardRunnerRuntime', 'stewardSpent', 'stewardEarlierTalk', 'stewardAppendDecision', 'stewardDecisionsRead', 'stewardAwayThreads', 'stewardAwayStill', 'stewardAwayDid', 'StewardHooks', 'SchedulerHooks', 'readConfig', 'appendUsageLedger', 'nowIso',
+  'stewardRunAct', 'stewardPersonActs', 'stewardRunnerState'];
 let srv = loadServerInternals(names);
 const HOUR = 3600000, MIN = 60000, iso = ms => new Date(ms).toISOString();
 const write = (file, rows) => fs.writeFileSync(file, rows.map(row => JSON.stringify(row)).join('\n') + (rows.length ? '\n' : ''));
@@ -45,9 +46,9 @@ test('a night: thread by thread with its name, the rounds, what stood still, wha
   write(steward('inbox-v1.ndjson'), rows);
   cursor('start_before');
   fs.writeFileSync(steward('visit-v1.json'), JSON.stringify({ schema: 1, seenAt: iso(left), startedAt: iso(left - HOUR), inboxSeq: 1, away: null, alive: iso(now - 2 * MIN), still: [] }));
-  const did = (tool, at, sessionId = '', args = {}, mayAct = 'auto') => ({ seq: 1, at: iso(at), tool, args, targetSessionId: sessionId, permissionMode: '', mayAct, undoRef: null, basis: {} });
+  const did = (tool, at, sessionId = '', args = {}, mayAct = 'auto') => ({ seq: 1, at: iso(at), tool, args, targetSessionId: sessionId, permissionMode: '', mayAct, undoRef: null, basis: {}, pressed: false });
   write(steward('decisions-v1.ndjson'), [did('steward_thread_continue', left - HOUR, A.id), did('steward_thread_continue', left + HOUR, A.id), did('steward_thread_continue', left + 2 * HOUR, A.id),
-    did('steward_thread_continue', left + 3 * HOUR, B.id), did('user_stop', left + 3 * HOUR, B.id, {}, 'user'), did('steward_schedule_run_now', left + 4 * HOUR, '', {}, 'user'),
+    did('steward_thread_continue', left + 3 * HOUR, B.id), { ...did('steward_thread_continue', left + 3 * HOUR, C.id), pressed: true }, { ...did('steward_schedule_pause', left + 3 * HOUR, '', {}, 'user'), pressed: true }, did('user_stop', left + 3 * HOUR, B.id, {}, 'user'), did('steward_schedule_run_now', left + 4 * HOUR, '', {}, 'user'),
     did('steward_cost_stopped', left + 5 * HOUR, '', { spent: '5.1 CNY', limit: 5, waiting: 2 }, 'propose'), did('steward_cost_over', left + 8 * HOUR, '', { since: iso(left + 5 * HOUR) }, 'propose')]);
   write(path.join(root, 'scheduler', 'fires-v1.ndjson'), [['skipped', 'grace_expired'], ['skipped', 'grace_expired'], ['failed', 'x'], ['skipped', 'global_daily_cap'], ['skipped', 'not_started'], ['succeeded', '']]
     .map(([outcome, error], i) => ({ seq: i + 1, at: iso(left + (i + 1) * HOUR), taskId: 'sch_1', title: '半小时巡检', occurrenceKey: 'k' + i, phase: 'reconciled', outcome, error })));
@@ -59,7 +60,8 @@ test('a night: thread by thread with its name, the rounds, what stood still, wha
   assert.match(of(A.id).said, /第三节/);
   assert.ok(!of(gone), 'a thread that is gone has no line');
   assert.deepEqual(visit.away.did.map(row => [row.tool, row.count, row.threads.map(t => [t.title, t.count])]), [
-    ['steward_thread_continue', 3, [['合同清单', 2], ['月度分析', 1]]], ['steward_schedule_run_now', 1, []]], 'what the person stopped is theirs, what was before they left is old');
+    ['steward_thread_continue', 3, [['合同清单', 2], ['月度分析', 1]]], ['steward_schedule_run_now', 1, []]], 'what the person pressed, typed to a thread or stopped is theirs, what was before they left is old');
+  assert.equal(visit.away.didUnsigned, undefined);
   assert.deepEqual(visit.away.still, [{ why: 'cost', from: iso(left + 5 * HOUR), to: iso(left + 8 * HOUR), more: '5', spent: '5.1 CNY' }]);
   assert.deepEqual(visit.away.tasks, [{ taskId: 'sch_1', title: '半小时巡检', counts: { missed: 2, failed: 1, full: 1 } }]);
 });
@@ -68,7 +70,7 @@ test('the same report comes again after a reload, until the person has been away
   const again = await srv.stewardVisit({});
   assert.equal(again.newVisit, false);
   assert.equal(again.away.from, iso(left)); assert.equal(again.away.threads.find(row => row.sessionId === A.id).rounds, 12);
-  assert.deepEqual(await srv.stewardVisit({ seen: true }), { ok: true, newVisit: false }, 'somebody who stays costs nothing');
+  assert.deepEqual(await srv.stewardVisit({ seen: true, startedAt: again.visit.startedAt }), { ok: true, newVisit: false }, 'somebody who stays costs nothing');
 });
 
 test('a thread that was at one round all night has a line; one that began after the return has none', async () => {
@@ -99,17 +101,72 @@ test('what the steward spent: every request of its own talk, today and since the
 
 test('only the person counts as being here: a round of the steward does not, their words do', async () => {
   const seen = srv.stewardSeen, long = iso(Date.now() - 61 * MIN);
-  seen.lastActivityAt = long; seen.untold = false;
+  seen.lastActivityAt = long;
   await srv.runStewardTurn({ trigger: 'inbox', events: [inboxRow('done', A.id, 14, Date.now())] });
   assert.equal(seen.lastActivityAt, long, 'a round is no visit (before: it was, so nobody was ever away)');
   assert.equal((await srv.stewardVisit({ here: false })).newVisit, true, 'a page that opened by itself is shown the report');
   assert.equal(seen.lastActivityAt, long, 'and nobody was here');
-  assert.equal((await srv.stewardVisit({ seen: true })).newVisit, true, 'then the person moves the mouse');
+  let drawn = seen.startedAt;                               // what the open page has on it
+  const moves = async () => { const visit = await srv.stewardVisit({ seen: true, startedAt: drawn }); if (visit.visit) drawn = visit.visit.startedAt; return visit; };
+  assert.equal((await moves()).newVisit, true, 'then the person moves the mouse');
   assert.ok(Date.now() - Date.parse(seen.lastActivityAt) < 5000);
-  seen.lastActivityAt = long;
-  srv.stewardPersonHere(await srv.readConfig());            // they speak before the page has reported anything
-  assert.equal((await srv.stewardVisit({ seen: true })).newVisit, true, 'the report is not lost to the one who was quicker');
-  assert.equal((await srv.stewardVisit({ seen: true })).newVisit, false, 'and is told as new once');
+  assert.deepEqual(await moves(), { ok: true, newVisit: false });
+  const other = drawn; seen.lastActivityAt = long;
+  await srv.stewardPersonActs(await srv.readConfig());      // they speak, or press a button, before the page has reported anything
+  assert.ok(Date.now() - Date.parse(seen.lastActivityAt) < 5000);
+  const late = await moves();
+  assert.equal(late.away.from, long, 'the report is not lost to the one who was quicker');
+  assert.equal(late.newVisit, false, 'and the page knows that something has been said already, so it asks for the talk');
+  assert.deepEqual(await moves(), { ok: true, newVisit: false }, 'once');
+  assert.equal((await srv.stewardVisit({ seen: true, startedAt: other })).away.from, long, 'a second window that was open all night gets it, too');
+});
+
+test('buttons and sentences of the person are not told as the work of the steward: the real way through', async () => {
+  const seen = srv.stewardSeen, config = await srv.readConfig(), D = await thread('旧名字');
+  seen.lastActivityAt = iso(Date.now() - 61 * MIN);
+  const act = (tool, args, more = {}) => srv.stewardRunAct({ kind: 'tool', tool, args, ...more }, config, {});
+  assert.equal((await act('steward_thread_rename', { sessionId: D.id, title: '你改的名字' })).executed, true);
+  const made = await act('steward_schedule_create', { title: '你按的任务', schedule: { kind: 'daily', at: '08:00' }, payload: { kind: 'reminder', text: 'x' } });
+  assert.equal(made.executed, true, JSON.stringify(made));
+  const session = await srv.loadSession('steward'), own = { session, sessionId: 'steward', config, trigger: 'user' };
+  const mine = await srv.StewardHooks.scheduleCreate({ title: '管家排的任务', schedule: { kind: 'daily', at: '09:00' }, payload: { kind: 'reminder', text: 'x' } }, own);
+  assert.equal(mine.ok, true, JSON.stringify(mine));
+  const { rows } = await srv.stewardDecisionsRead({ limit: 3 });
+  assert.deepEqual(rows.map(row => [row.tool, row.pressed]), [['steward_schedule_create', false], ['steward_schedule_create', true], ['steward_thread_rename', true]]);
+  const { away } = await srv.stewardVisit({});
+  assert.deepEqual(away.did.map(row => [row.tool, row.count]), [['steward_schedule_create', 1]], 'only the one that the steward made itself');
+});
+
+test('lines of 3.3 do not say who it was: they are not told as the work of the steward, and that is said', () => {
+  const at = Date.now(), line = (tool, ago, more = {}) => ({ at: iso(at - ago), tool, args: {}, targetSessionId: '', mayAct: 'auto', ...more });
+  const { did, unsigned } = srv.stewardAwayDid([line('steward_thread_rename', MIN, { pressed: false }), line('steward_thread_rename', 2 * MIN), line('steward_thread_continue', 3 * MIN), line('user_stop', MIN, { mayAct: 'user' })], at - HOUR, at);
+  assert.deepEqual([did.map(row => [row.tool, row.count]), unsigned], [[['steward_thread_rename', 1]], iso(at - 2 * MIN)]);
+});
+
+test('a usage ledger that cannot be read is told as unread, not as 0', async () => {
+  const file = path.join(usage, iso(Date.now()).slice(0, 7) + '.jsonl'), config = await srv.readConfig(), real = fs.promises.readFile, open = fs.promises.open;
+  fs.appendFileSync(file, JSON.stringify({ ts: iso(Date.now()), sessionId: 'steward', cost: 1, currency: 'CNY', kind: 'aux', note: 'steward' }) + '\n');
+  const held = work => async (name, ...rest) => { if (path.resolve(String(name)) === path.resolve(file)) throw Object.assign(new Error('held'), { code: 'EBUSY' }); return work.call(fs.promises, name, ...rest); };
+  Object.assign(fs.promises, { readFile: held(real), open: held(open) });
+  try {
+    const visit = await srv.stewardVisit({});
+    assert.deepEqual([visit.away.unread, visit.spent], [['spent'], null]);
+    assert.equal((await srv.stewardRunnerState(config)).spent, null, 'the line at the head of the page as well');
+  } finally { Object.assign(fs.promises, { readFile: real, open }); }
+  assert.ok((await srv.stewardVisit({})).spent.today.money.CNY >= 1);
+});
+
+test('the page asks before the first look at the inbox after a start: what that look finds is part of the absence', async () => {
+  const seen = srv.stewardSeen;
+  seen.lastActivityAt = iso(Date.now() - 5 * HOUR); seen.inboxSeq = srv.stewardRuntime.inboxSeq = seq;
+  let looked; seen.firstLook = new Promise(resolve => { looked = resolve; });
+  const asked = srv.stewardVisit({});
+  await new Promise(resolve => setTimeout(resolve, 50));
+  fs.appendFileSync(steward('inbox-v1.ndjson'), JSON.stringify(inboxRow('done', B.id, 9, Date.now())) + '\n'); srv.stewardRuntime.inboxSeq = seq;
+  looked(); seen.firstLook = null;
+  const { away } = await asked;
+  assert.equal(away.threads.find(row => row.sessionId === B.id)?.rounds, 1, JSON.stringify(away.threads));
+  assert.equal((await srv.stewardVisit({})).away.threads.find(row => row.sessionId === B.id)?.rounds, 1, 'and after a reload');
 });
 
 test('a restart is no absence; the events are not counted from the first row again', async () => {

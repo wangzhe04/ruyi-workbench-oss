@@ -178,8 +178,9 @@ function stewardAppendDecision(row) {
     mayAct: String((row && row.mayAct) || ''),
     undoRef: (row && row.undoRef) || null,
     basis: (row && row.basis && typeof row.basis === 'object') ? row.basis : {},
+    pressed: (row && row.pressed) || false,   // 用户亲手按的(true,'page' = 不经管家的按钮):「管家做了什么」里不算它(13h1)。没有这一格的行是旧版本写的
   };
-  ActivityHooks.stewardDid({ ...record, pressed: row && row.pressed });
+  ActivityHooks.stewardDid(record);
   stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().withOperation(async operation => {
     const journal = stewardDecisionJournal(), file = stewardDecisionsPath();
     await journal.preflight(operation);
@@ -279,6 +280,7 @@ async function stewardDecisionsRead(opts) {
       undoRef: (row.undoRef && typeof row.undoRef === 'object') ? row.undoRef : null,
       basis: (row.basis && typeof row.basis === 'object') ? stewardMaskDecisionArgs(row.basis) : {},
       ...(row.cost != null ? { cost: Number(row.cost) || 0 } : {}),
+      ...(row.pressed !== undefined ? { pressed: row.pressed } : {}),
     });
   }
   matched.reverse();

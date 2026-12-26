@@ -18,11 +18,12 @@ export function amountWords(part, t) {
 }
 
 // The line that always stands at the head of the page of the steward. There is no limit on cost unless somebody has set one, so it is not hidden in a menu.
-let lastSpent = null, lastT = null;
+let lastSpent, lastT = null;
 export function showStewardSpent(today, t = lastT, node = byId('stewardSpent')) {
   lastSpent = today; lastT = t;
   if (!node) return '';
-  const text = today && (Object.keys(today.money || {}).length || today.tokens) ? t('stewardShell.away.today', { today: amountWords(today, t) }) : '';
+  const text = today === null ? t('stewardShell.away.spentUnknown')   // the ledger cannot be read right now: that is not "nothing"
+    : today && (Object.keys(today.money || {}).length || today.tokens) ? t('stewardShell.away.today', { today: amountWords(today, t) }) : '';
   if (node.textContent !== text) node.textContent = text;
   node.hidden = !text;
   return text;
@@ -63,12 +64,13 @@ export function awayReport(visit, { t, open }) {
     block.append(box);
   }
   if (away) block.append(el('p', 'steward-away-when', t('stewardShell.away.span', { from: when(away.from, away.to), to: when(away.to, away.to), long: howLong(away.from, away.to, t) })));
-  const today = visit.spent ? amountWords(visit.spent.today, t) : '0';
-  if (visit.spent && (away || today !== '0')) {
+  const today = visit.spent ? amountWords(visit.spent.today, t) : '0', unread = (away ? away.unread : []).filter(name => name !== 'spent');
+  if (visit.spent === null) block.append(el('p', 'steward-away-spent', t('stewardShell.away.spentUnknown')));
+  else if (visit.spent && (away || today !== '0')) {
     block.append(el('p', 'steward-away-spent', (visit.spent.away ? t('stewardShell.away.spent', { today, away: amountWords(visit.spent.away, t) }) : t('stewardShell.away.spentToday', { today })) + t('stewardShell.away.spentAside')));
   }
   part(t('stewardShell.away.waiting'), (visit.pending || []).filter(row => row && row.sessionId).map(row => line(link(row), ' ' + String(row.summary || ''))));
-  const quiet = () => { if (!block.querySelector('.steward-away-part')) block.append(el('p', 'steward-say', t('stewardShell.chat.digestNone'))); };
+  const quiet = () => { if (!unread.length && !away?.didUnsigned && !block.querySelector('.steward-away-part')) block.append(el('p', 'steward-say', t('stewardShell.chat.digestNone'))); };
   if (!away) { quiet(); return block; }                     // nobody has ever been here before, as far as is known
   part(t('stewardShell.away.threads'), away.threads.map(row => {
     const facts = [row.rounds && t('stewardShell.away.rounds', { count: row.rounds }), row.failed && t('stewardShell.away.failed', { count: row.failed }), t('stewardShell.away.now', { state: t('mission.state.' + row.state) })].filter(Boolean);
@@ -82,10 +84,11 @@ export function awayReport(visit, { t, open }) {
   }), away.didSince ? t('stewardShell.away.didSince', { time: fmtTime(away.didSince) }) : '');
   part(t('stewardShell.away.stood'), away.still.map(row => line(t(row.to ? 'stewardShell.away.stoodFrom' : 'stewardShell.away.stoodSince', { from: when(row.from, away.to), to: row.to ? when(row.to, away.to) : '', why: stillWhy(row, t) }))));
   part(t('stewardShell.away.tasks'), away.tasks.map(row => line(t('stewardShell.away.task', { title: row.title,
-    what: [...NOT_RUN.filter(key => row.counts[key]).map(key => t('stewardShell.away.notRun.' + key, { count: row.counts[key] })), row.off && t('stewardShell.away.taskOff')].filter(Boolean).join(sep) }))));
+    what: [...NOT_RUN.filter(key => row.counts[key]).map(key => t('stewardShell.away.notRun.' + key, { count: row.counts[key] + (row.atLeast && key === 'missed' ? '+' : '') })), row.off && t('stewardShell.away.taskOff')].filter(Boolean).join(sep) }))));
   quiet();
   if (away.upcoming) block.append(el('p', 'muted', t('stewardShell.away.upcoming', { count: away.upcoming })));
-  if (away.unread.length) block.append(el('p', 'muted', t('stewardShell.away.unread')));
+  if (away.didUnsigned) block.append(el('p', 'muted', t('stewardShell.away.didUnsigned', { time: fmtTime(away.didUnsigned) })));
+  if (unread.length) block.append(el('p', 'muted', t('stewardShell.away.unread')));
   return block;
 }
 

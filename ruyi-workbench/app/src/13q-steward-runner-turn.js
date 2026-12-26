@@ -245,7 +245,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   if (!message.trim()) return stewardFail('invalid_request', 'message is required');
 
   // 170-7:只有你说话才算你在。收件箱回合和定时巡检不算 —— 修前它们也算,于是只要巡检还在跑,你就「一直没离开」。
-  if (trigger === 'user') { await stewardOpenSeen().catch(() => {}); stewardNotePerson(config); }
+  if (trigger === 'user') await stewardPersonActs(config);
   const countedAt = Date.now(), seqBefore = Math.max(0, Number(session.turnSeq) || 0), inboxSeqs = events.map(e => Number(e && e.inboxSeq) || 0).slice(0, STEWARD_INBOX_EVENTS_PER_TURN);
   stewardRunnerRuntime.turns.push(countedAt);
 
@@ -1036,7 +1036,7 @@ async function stewardResetConversation() {
       _stewardReadBudget.delete(STEWARD_SESSION_ID);
       await stewardOpenSeen().catch(() => {});
       stewardPersonHere(config, { force: true });
-      Object.assign(stewardSeen, { away: null, untold: false, archiveDue: false });   // 你就在这里:没有「不在的时候」要说
+      Object.assign(stewardSeen, { away: null, archiveDue: false });   // 你就在这里:没有「不在的时候」要说
       void stewardSaveSeen();
       logEvent({ kind: 'steward_conversation_reset', archived: archive.archived });
       return { ok: true, archive, startedAt: stewardRunnerRuntime.visit.startedAt };
@@ -1170,11 +1170,13 @@ async function stewardPendingList() {
 
 // 你在这里。新的一次到访由此开始时,读预算桶(§11.2 每回合 6 次 / 每到访 stewardReadBudgetChars)与无进展计数一起归零。
 function stewardNotePerson(config, options) {
-  if (!stewardPersonHere(config, options)) return;
+  if (!stewardPersonHere(config, options)) return false;
   try { _stewardReadBudget.delete(STEWARD_SESSION_ID); } catch { /* 桶是纯内存加速,清不掉也不影响正确性 */ }
   stewardRunnerRuntime.noProgress = 0;
   stewardRunnerRuntime.circuit = null;
+  return true;
 }
+async function stewardPersonActs(config) { await stewardSeenReady(); stewardNotePerson(config); }   // 你说了一句,或按了管家给的按钮
 
 // 归档这一次到访之前的话(只有把「保留多久」设成按次或 24 小时的人才有)。116-3 P0-6:归档与在途回合会并发读-改-写同一份会话,所以回合在跑时
 // 不归档。170-7:也不再让页面等它(修前最多等 15 秒,等不到就什么都不画)—— 记着,下一次报到时再归。
@@ -1189,7 +1191,8 @@ async function stewardArchiveBeforeVisit(config, generation, previousStartedAt) 
   return archive;
 }
 
-// 170-7:opts.seen = 页面开着、有人在动(每分钟最多报一次);opts.here === false = 页面自己打开的、窗口没有焦点:照样给看,但不算你来过。
+// 170-7:opts.seen = 页面开着、有人在动(每分钟最多报一次),opts.startedAt = 这个窗口上画着的是哪一次到访;opts.here === false = 页面自己打开的、窗口没有
+// 焦点:照样给看,但不算你来过。每个窗口自己比:画着的不是现在这一次,就给它整份 —— 你先开口、先按了按钮,或者另一个窗口先问过,都不会让谁漏掉。
 // 「你不在的时候」(170-9)从开始新的一次到访起,到下一次离开为止一直给:刷新一下页面不会把它弄丢。
 async function stewardVisit(opts) {
   const generation = stewardRunnerRuntime.conversationGeneration;
@@ -1197,19 +1200,17 @@ async function stewardVisit(opts) {
   const config = await readConfig().catch(() => ({}));
   if (config.stewardEnabledV1 !== true) return stewardFail('steward.disabled', 'the workbench steward is disabled (stewardEnabledV1=false)');
   if (generation !== stewardRunnerRuntime.conversationGeneration || stewardRunnerRuntime.inflight?.kind === 'reset') return stewardFail('steward.busy', '正在开始新对话');
-  await stewardOpenSeen().catch(() => {});
-  const seen = stewardSeen, before = { startedAt: seen.startedAt, lastActivityAt: seen.lastActivityAt, inboxSeq: seen.inboxSeq, away: seen.away, untold: seen.untold, archiveDue: seen.archiveDue };
-  const force = options.force === true, nobody = options.here === false && !force;
-  if (!nobody) stewardNotePerson(config, { force });
-  if (options.seen === true && !seen.untold) {   // 你一直在:只记下时刻
+  await stewardSeenReady();
+  const seen = stewardSeen, before = { startedAt: seen.startedAt, lastActivityAt: seen.lastActivityAt, inboxSeq: seen.inboxSeq, away: seen.away, archiveDue: seen.archiveDue };
+  const force = options.force === true, nobody = options.here === false && !force, begins = !nobody && stewardNotePerson(config, { force });
+  if (options.seen === true && options.startedAt === seen.startedAt) {   // 你一直在:只记下时刻
     if (seen.archiveDue) await stewardArchiveBeforeVisit(config, generation, '');
     return { ok: true, newVisit: false };
   }
   const shown = nobody && stewardVisitWouldBegin(config) ? stewardNextVisit(false) : { startedAt: seen.startedAt, away: seen.away };
-  // 从这里到交给页面之间有几次等待:先占下,另一个窗口同时来问就不再当新的说一遍(它照样拿到同一份)。
-  let told = nobody ? shown.startedAt !== seen.startedAt : seen.untold, archive = { archived: 0, file: '', kept: -1 };
-  if (!nobody && (told || seen.archiveDue)) {
-    seen.untold = false;
+  // newVisit:就是这一次来问才开始的,所以这一次到访里还一句话都没有;你先开口的那种不算,页面照常去拿说过的话。
+  let newVisit = nobody ? shown.startedAt !== seen.startedAt : begins, archive = { archived: 0, file: '', kept: -1 };
+  if (!nobody && seen.archiveDue) {
     archive = await stewardArchiveBeforeVisit(config, generation, before.startedAt);
     if (generation !== stewardRunnerRuntime.conversationGeneration) return stewardFail('steward.cancelled', 'conversation changed');
     if (archive.error) {
@@ -1217,14 +1218,10 @@ async function stewardVisit(opts) {
       Object.assign(seen, before);
       void stewardSaveSeen();
       Object.assign(shown, { startedAt: seen.startedAt, away: seen.away });
-      told = false;
+      newVisit = false;
     }
   }
-  let away, pending;
-  try {
-    away = shown.away ? await StewardHooks.awayReport(shown.away, config) : null;
-    pending = await stewardPendingList();
-  } catch (error) { if (told && !nobody) seen.untold = true; throw error; }   // 没给成:下一次再当新的说
+  const away = shown.away ? await StewardHooks.awayReport(shown.away, config) : null, pending = await stewardPendingList();   // 没给成就抛:页面还画着旧的,下一次照样拿得到
   // 124 还债④(40 号文 §8.5 ④):**服务端不再自己挑「现在这一件」**,只把行投影出去。
   //
   // 修前这里有自己的一条挑选式:
@@ -1249,7 +1246,7 @@ async function stewardVisit(opts) {
   return {
     ok: true,
     // 116-3 P2-14:归档失败时如实说「这次到访没真正开始」—— 时间戳没推进,下一次调用会立刻再试一次。
-    newVisit: told,
+    newVisit,
     visit: { startedAt: shown.startedAt, lastActivityAt: seen.lastActivityAt },
     archive,
     away,                                                                                    // 170-9:上次你在之后发生的事;从没来过就是 null

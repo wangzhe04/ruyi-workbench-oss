@@ -87,12 +87,14 @@ async function withSelectedWorkDataRoot(work) {
   }
 }
 async function startWorkbenchServe(argv) {
+  let looked; stewardSeen.firstLook = new Promise(resolve => { looked = resolve; });   // a page can ask before the inbox has been looked at: 13i1 stewardSeenReady
   const served = await startServer(argv);
   if (served?.stopped) { await DesktopLifetimeHooks.serving?.(); return served; }   // 13bs: only a page is shown, nothing else is started
   // 第116波116b(27号文§11.3): 服务就绪(已 listen、runtime.json 已落)之后才起管家收件箱轮询。
   // stewardEnabledV1 !== true 时 startStewardInbox 立即返回,不建目录、不起 interval、零写入。
   // 失败绝不阻断已经开起来的服务(管家是旁路,不是主链路)。
   await startStewardInbox(await readConfig()).catch(() => {});
+  looked(); stewardSeen.firstLook = null;
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.serving)await DesktopLifetimeHooks.serving();
   return served;
 }

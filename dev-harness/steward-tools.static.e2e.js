@@ -397,7 +397,7 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   // 13h 是 act 路由里「不置 userPressed」的那句注释。被钉的事实(唯一置 true 点在 act 路径、读点
   // 恰好两处且都在 13l、权限门与授权书零 userPressed)一个字没变。
   const ALLOWED = new Set(['06i-steward-core.js', ...STEWARD_TOOL_FAMILY, ...STEWARD_RUNNER_FAMILY]);
-  // 3.4：「做过什么」的记录(10c)要写对是谁按的。管家每个动作的账行上带一句 `pressed: ctx?.userPressed`(13j 只转手给 10c，不落账)，
+  // 3.4：「做过什么」的记录(10c)要写对是谁按的。管家每个动作的账行上带一句 `pressed: ctx?.userPressed`(13j 转手给 10c，也写进那一行：13h1 说「管家做了什么」时不算它)，
   // 停止、班组动作与改设置各带一个 `by`。这两种写法只说「算谁的」、不参与任何判定，先拿掉再数；拿掉之后剩下的读点照旧逐处钉死。
   const judged = text => text.replace(/ pressed: ctx\?\.userPressed,/g, '')
     .replace(/(?:by: |'steward-stop', )(?:confirmKeys\.length \|\| )?ctx\?\.userPressed === true \? 'you(?::steward)?' : 'steward'/g, '');

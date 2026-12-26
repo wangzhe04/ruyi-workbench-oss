@@ -1358,10 +1358,10 @@ async function usageMonthIncremental(file, entry, st) {
 async function refreshUsageLedgerCacheNow() {
   usageLedgerCache.stats.refreshes += 1;
   let files = [];
-  try { files = await fsp.readdir(paths.usage); } catch {
+  try { files = await fsp.readdir(paths.usage); } catch (error) {
     if (usageLedgerCache.months.size) usageNoteChange(true);
     usageLedgerCache.months.clear();
-    return [];
+    return error.code === 'ENOENT' ? [] : Object.assign([], { unread: [['9999-99', error]] });
   }
   const order = files.filter(f => /^\d{4}-\d{2}\.jsonl$/.test(f)).sort();   // 与 readUsageRows 同一次序
   const present = new Set(order);
@@ -1387,7 +1387,8 @@ async function refreshUsageLedgerCacheNow() {
         if (entry) usageNoteChange(true);
         else usageNoteChange(false, usageColsSessionIds(next.tail, 0, usageColsSessionIds(next.cols, 0, new Set())));
       }
-    } catch {   // 读不了的月份与修前一样当它不存在
+    } catch (error) {   // 读不了的月份与修前一样当它不存在;要如实说「读不出来」的读者(strict)从 unread 知道
+      if (error.code !== 'ENOENT') (order.unread ||= []).push([name, error]);
       if (usageLedgerCache.months.delete(name)) usageNoteChange(true);
     }
   }
@@ -1401,6 +1402,7 @@ function refreshUsageLedgerCache() {
 }
 // opts.sessionIds(可选,Set<string>):只遍历这些会话的行 —— 次序与全量遍历里筛出来的一样,聚合结果逐位相同;
 // 列里先比字典号,不命中的行连视图都不填(每轮对话后只刷那几条会话的用量时,30 万行的账只花几毫秒)。
+// opts.strict:要看的月份里有一份此刻读不了(正被别的程序占着)就抛,不当成空账 —— 170-9「管家花了多少」读不出来时不能说成 0。
 async function forEachUsageRow(lowerMs, fn, opts = {}) {
   const onlySessions = opts && opts.sessionIds instanceof Set ? opts.sessionIds : null;
   if (usageLedgerCacheDisabled()) {
@@ -1412,8 +1414,10 @@ async function forEachUsageRow(lowerMs, fn, opts = {}) {
   }
   // 读账失败与修前 readUsageRows 同口径:当空账(不抛)。回调里抛的错照旧往外冒。
   let order = [];
-  try { order = await refreshUsageLedgerCache(); } catch { return; }
+  try { order = await refreshUsageLedgerCache(); } catch (error) { if (opts.strict) throw error; return; }
   const lowerKey = lowerMs > 0 ? new Date(lowerMs).toISOString().slice(0, 7) : '';
+  const unread = opts.strict && order.unread && order.unread.find(([name]) => name.slice(0, 7) >= lowerKey);
+  if (unread) throw unread[1];
   const dict = usageLedgerCache.dict;
   let wantIds = null;
   if (onlySessions) {
@@ -115309,8 +115313,8 @@ async function stewardInboxState(config) {
 // ============================================================================
 // When the person was last here, and when the steward stood still (plan 170-7 and 170-9).
 //
-// Only two things count as being here: the person says something to the steward, or the page of the steward is in front of them and they move
-// (public/js/steward-here.js). A round every half hour used to count too, so nobody was ever "away" and nobody was told about the night.
+// Only this counts as being here: the person says something to the steward or presses one of its buttons, or its page is in front of them and they move
+// (public/js/steward-away.js watchStewardHere). A round every half hour used to count too, so nobody was ever "away" and nobody was told about the night.
 //
 // <data>/steward/visit-v1.json holds times, numbers of inbox rows and reasons, no words of anybody:
 //   seenAt / inboxSeq   the last time the person was here, and how far the inbox was then
@@ -115343,9 +115347,9 @@ const stewardSeenStore = DurableJsonStore.create({
 });
 const stewardSeen = {
   opening: null, opened: false,
+  firstLook: null,     // while the program starts (14 startWorkbenchServe): ends when the inbox has been looked at for the first time
   startedAt: '', lastActivityAt: '', inboxSeq: -1, away: null,
-  untold: false,       // a visit has begun, and no page has been given its report yet
-  archiveDue: false,   // the talk before this visit should go into the archive (setting), but a turn was running
+  archiveDue: false,   // a visit has begun, and the talk before it has not been looked at for the archive (setting) yet
   still: [],           // [{ why, from, to, more }], to = '' while it lasts
   beatAt: 0, savedAt: 0, runningSince: 0, timer: null,
 };
@@ -115394,6 +115398,12 @@ function stewardOpenSeen() {
     void stewardSaveSeen();
   })().catch(error => { stewardSeen.opening = null; throw error; });
 }
+// Before the person is noted as being here. The page can ask before the first look at the inbox after a start is over; what that look finds happened
+// while nobody was here and belongs to the absence. Five seconds at most.
+async function stewardSeenReady() {
+  if (stewardSeen.firstLook) await Promise.race([stewardSeen.firstLook, new Promise(resolve => setTimeout(resolve, 5000).unref())]);
+  await stewardOpenSeen().catch(() => {});
+}
 // The first look after a start: what was going on when the program ended, ended with it at the latest; then nobody worked until the start.
 function stewardCloseGaps(before, alive) {
   const now = Date.now(), began = now - process.uptime() * 1000, since = stewardSeen.runningSince, off = before.some(row => row.why === 'stopped' && !row.to);
@@ -115435,7 +115445,7 @@ function stewardVisitWouldBegin(config) {
 function stewardNextVisit(keep) {
   const seen = stewardSeen, now = nowIso();
   const next = { startedAt: now, away: seen.lastActivityAt ? { from: seen.lastActivityAt, to: now, seq: seen.inboxSeq, upTo: stewardInboxNow() } : null };
-  if (keep) Object.assign(seen, next, { untold: true });
+  if (keep) Object.assign(seen, next, { archiveDue: true });
   return next;
 }
 // The person is here now. True when that begins a new visit.
@@ -115628,8 +115638,9 @@ function stewardAppendDecision(row) {
     mayAct: String((row && row.mayAct) || ''),
     undoRef: (row && row.undoRef) || null,
     basis: (row && row.basis && typeof row.basis === 'object') ? row.basis : {},
+    pressed: (row && row.pressed) || false,   // 用户亲手按的(true,'page' = 不经管家的按钮):「管家做了什么」里不算它(13h1)。没有这一格的行是旧版本写的
   };
-  ActivityHooks.stewardDid({ ...record, pressed: row && row.pressed });
+  ActivityHooks.stewardDid(record);
   stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().withOperation(async operation => {
     const journal = stewardDecisionJournal(), file = stewardDecisionsPath();
     await journal.preflight(operation);
@@ -115729,6 +115740,7 @@ async function stewardDecisionsRead(opts) {
       undoRef: (row.undoRef && typeof row.undoRef === 'object') ? row.undoRef : null,
       basis: (row.basis && typeof row.basis === 'object') ? stewardMaskDecisionArgs(row.basis) : {},
       ...(row.cost != null ? { cost: Number(row.cost) || 0 } : {}),
+      ...(row.pressed !== undefined ? { pressed: row.pressed } : {}),
     });
   }
   matched.reverse();
@@ -121346,7 +121358,7 @@ const STEWARD_BLOCKING_DEBOUNCE_MS = 1000;
 // 只是「管家替你处理」的那次机会,收件箱里的那一行与安静卡都还在)。
 const STEWARD_VIEW_RECHECK_MS = 5000;
 const STEWARD_VIEW_HELD_MAX = 200;
-const STEWARD_PENDING_LIST_MAX = 20;          // 到访返回的待决列表上限
+const STEWARD_PENDING_LIST_MAX = 200;         // 到访返回的待决列表上限。页面先画几条、写「还有 N 条」,所以这里不能悄悄截短
 const STEWARD_TURN_WINDOW_MS = 60 * 60 * 1000; // 每小时回合上限的滑动窗口
 const STEWARD_TURN_DAY_MS = 24 * 60 * 60 * 1000; // 回合时间戳表只保留 24 小时(state 的 day 口径同源)
 // 117l D3(§11.9;用户第四轮走查第 6 条「为啥输出完了还显示『在忙上一件』;要能让用户连续发消息」):
@@ -124657,7 +124669,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   if (!message.trim()) return stewardFail('invalid_request', 'message is required');
 
   // 170-7:只有你说话才算你在。收件箱回合和定时巡检不算 —— 修前它们也算,于是只要巡检还在跑,你就「一直没离开」。
-  if (trigger === 'user') { await stewardOpenSeen().catch(() => {}); stewardNotePerson(config); }
+  if (trigger === 'user') await stewardPersonActs(config);
   const countedAt = Date.now(), seqBefore = Math.max(0, Number(session.turnSeq) || 0), inboxSeqs = events.map(e => Number(e && e.inboxSeq) || 0).slice(0, STEWARD_INBOX_EVENTS_PER_TURN);
   stewardRunnerRuntime.turns.push(countedAt);
 
@@ -125448,7 +125460,7 @@ async function stewardResetConversation() {
       _stewardReadBudget.delete(STEWARD_SESSION_ID);
       await stewardOpenSeen().catch(() => {});
       stewardPersonHere(config, { force: true });
-      Object.assign(stewardSeen, { away: null, untold: false, archiveDue: false });   // 你就在这里:没有「不在的时候」要说
+      Object.assign(stewardSeen, { away: null, archiveDue: false });   // 你就在这里:没有「不在的时候」要说
       void stewardSaveSeen();
       logEvent({ kind: 'steward_conversation_reset', archived: archive.archived });
       return { ok: true, archive, startedAt: stewardRunnerRuntime.visit.startedAt };
@@ -125582,11 +125594,13 @@ async function stewardPendingList() {
 
 // 你在这里。新的一次到访由此开始时,读预算桶(§11.2 每回合 6 次 / 每到访 stewardReadBudgetChars)与无进展计数一起归零。
 function stewardNotePerson(config, options) {
-  if (!stewardPersonHere(config, options)) return;
+  if (!stewardPersonHere(config, options)) return false;
   try { _stewardReadBudget.delete(STEWARD_SESSION_ID); } catch { /* 桶是纯内存加速,清不掉也不影响正确性 */ }
   stewardRunnerRuntime.noProgress = 0;
   stewardRunnerRuntime.circuit = null;
+  return true;
 }
+async function stewardPersonActs(config) { await stewardSeenReady(); stewardNotePerson(config); }   // 你说了一句,或按了管家给的按钮
 
 // 归档这一次到访之前的话(只有把「保留多久」设成按次或 24 小时的人才有)。116-3 P0-6:归档与在途回合会并发读-改-写同一份会话,所以回合在跑时
 // 不归档。170-7:也不再让页面等它(修前最多等 15 秒,等不到就什么都不画)—— 记着,下一次报到时再归。
@@ -125601,7 +125615,8 @@ async function stewardArchiveBeforeVisit(config, generation, previousStartedAt) 
   return archive;
 }
 
-// 170-7:opts.seen = 页面开着、有人在动(每分钟最多报一次);opts.here === false = 页面自己打开的、窗口没有焦点:照样给看,但不算你来过。
+// 170-7:opts.seen = 页面开着、有人在动(每分钟最多报一次),opts.startedAt = 这个窗口上画着的是哪一次到访;opts.here === false = 页面自己打开的、窗口没有
+// 焦点:照样给看,但不算你来过。每个窗口自己比:画着的不是现在这一次,就给它整份 —— 你先开口、先按了按钮,或者另一个窗口先问过,都不会让谁漏掉。
 // 「你不在的时候」(170-9)从开始新的一次到访起,到下一次离开为止一直给:刷新一下页面不会把它弄丢。
 async function stewardVisit(opts) {
   const generation = stewardRunnerRuntime.conversationGeneration;
@@ -125609,19 +125624,17 @@ async function stewardVisit(opts) {
   const config = await readConfig().catch(() => ({}));
   if (config.stewardEnabledV1 !== true) return stewardFail('steward.disabled', 'the workbench steward is disabled (stewardEnabledV1=false)');
   if (generation !== stewardRunnerRuntime.conversationGeneration || stewardRunnerRuntime.inflight?.kind === 'reset') return stewardFail('steward.busy', '正在开始新对话');
-  await stewardOpenSeen().catch(() => {});
-  const seen = stewardSeen, before = { startedAt: seen.startedAt, lastActivityAt: seen.lastActivityAt, inboxSeq: seen.inboxSeq, away: seen.away, untold: seen.untold, archiveDue: seen.archiveDue };
-  const force = options.force === true, nobody = options.here === false && !force;
-  if (!nobody) stewardNotePerson(config, { force });
-  if (options.seen === true && !seen.untold) {   // 你一直在:只记下时刻
+  await stewardSeenReady();
+  const seen = stewardSeen, before = { startedAt: seen.startedAt, lastActivityAt: seen.lastActivityAt, inboxSeq: seen.inboxSeq, away: seen.away, archiveDue: seen.archiveDue };
+  const force = options.force === true, nobody = options.here === false && !force, begins = !nobody && stewardNotePerson(config, { force });
+  if (options.seen === true && options.startedAt === seen.startedAt) {   // 你一直在:只记下时刻
     if (seen.archiveDue) await stewardArchiveBeforeVisit(config, generation, '');
     return { ok: true, newVisit: false };
   }
   const shown = nobody && stewardVisitWouldBegin(config) ? stewardNextVisit(false) : { startedAt: seen.startedAt, away: seen.away };
-  // 从这里到交给页面之间有几次等待:先占下,另一个窗口同时来问就不再当新的说一遍(它照样拿到同一份)。
-  let told = nobody ? shown.startedAt !== seen.startedAt : seen.untold, archive = { archived: 0, file: '', kept: -1 };
-  if (!nobody && (told || seen.archiveDue)) {
-    seen.untold = false;
+  // newVisit:就是这一次来问才开始的,所以这一次到访里还一句话都没有;你先开口的那种不算,页面照常去拿说过的话。
+  let newVisit = nobody ? shown.startedAt !== seen.startedAt : begins, archive = { archived: 0, file: '', kept: -1 };
+  if (!nobody && seen.archiveDue) {
     archive = await stewardArchiveBeforeVisit(config, generation, before.startedAt);
     if (generation !== stewardRunnerRuntime.conversationGeneration) return stewardFail('steward.cancelled', 'conversation changed');
     if (archive.error) {
@@ -125629,14 +125642,10 @@ async function stewardVisit(opts) {
       Object.assign(seen, before);
       void stewardSaveSeen();
       Object.assign(shown, { startedAt: seen.startedAt, away: seen.away });
-      told = false;
+      newVisit = false;
     }
   }
-  let away, pending;
-  try {
-    away = shown.away ? await StewardHooks.awayReport(shown.away, config) : null;
-    pending = await stewardPendingList();
-  } catch (error) { if (told && !nobody) seen.untold = true; throw error; }   // 没给成:下一次再当新的说
+  const away = shown.away ? await StewardHooks.awayReport(shown.away, config) : null, pending = await stewardPendingList();   // 没给成就抛:页面还画着旧的,下一次照样拿得到
   // 124 还债④(40 号文 §8.5 ④):**服务端不再自己挑「现在这一件」**,只把行投影出去。
   //
   // 修前这里有自己的一条挑选式:
@@ -125661,7 +125670,7 @@ async function stewardVisit(opts) {
   return {
     ok: true,
     // 116-3 P2-14:归档失败时如实说「这次到访没真正开始」—— 时间戳没推进,下一次调用会立刻再试一次。
-    newVisit: told,
+    newVisit,
     visit: { startedAt: shown.startedAt, lastActivityAt: seen.lastActivityAt },
     archive,
     away,                                                                                    // 170-9:上次你在之后发生的事;从没来过就是 null
@@ -126274,7 +126283,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
       return send(res, apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409));
     }
     const body = await readJsonBody(req).catch(() => ({}));
-    const result = await stewardVisit({ force: body && body.force === true, seen: body && body.seen === true, here: !(body && body.here === false) });
+    const result = await stewardVisit({ force: body && body.force === true, seen: body && body.seen === true, startedAt: String((body && body.startedAt) || ''), here: !(body && body.here === false) });
     if (result && result.ok === false) return send(res, apiFailure(result.error, {}, result.message || result.error, 409));
     return send(res, json(result));
   }
@@ -126286,6 +126295,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
       return send(res, apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409));
     }
     const body = await readJsonBody(req).catch(() => ({}));
+    if (!(body && body.checkAttempt === true)) await stewardPersonActs(config);   // 170-7:按了按钮、给线程打了一句话,也是你在这里;核对回执是页面自己做的,不算
     // 62 号第三轮 P1：同一次递话重试带同一个 attemptId；checkAttempt 只读回执，不触发执行。
     const result = await stewardRunAct(body && body.act, config, { attemptId: body && body.attemptId, check: Boolean(body && body.checkAttempt === true), window: body && body.attemptWindow });
     if (result && result.ok === false) return send(res, apiFailure(result.error, {}, result.message || result.error, 400));
@@ -127884,7 +127894,7 @@ async function stewardSpent(period = null) {
     if (!stewardOwnUsage(row)) return;
     if (row.tsMs >= today) add(spent.today, row);
     if (period && row.tsMs > period.from && row.tsMs <= period.to) add(spent.away, row);
-  });
+  }, { strict: true });                                      // a ledger that cannot be read is thrown, not told as 0
   for (const part of Object.values(spent)) for (const key of Object.keys(part.money)) part.money[key] = Math.round(part.money[key] * 1e6) / 1e6;
   return spent;
 }
@@ -127923,18 +127933,21 @@ function stewardAwayStill(noted, decisions, from, to) {
   return spans.filter(row => Date.parse(row.from) < to && (!row.to || Date.parse(row.to) > from)).sort((a, b) => (a.from < b.from ? -1 : 1)).slice(-STEWARD_AWAY_STILL);
 }
 
-// What the steward did, by kind of action, with the threads it did it to. What the person pressed or set is theirs, and a limit that was reached is told above.
+// What the steward did, by kind of action, with the threads it did it to. What the person pressed, typed to a thread or set is theirs, and a limit that
+// was reached is told above. 'user' on a scheduled task only says whose task it is. Lines of 3.3 do not say who it was: they are left out, and that is told.
 function stewardAwayDid(decisions, from, to) {
   const did = new Map();
+  let unsigned = '';
   for (const row of decisions) {
     const at = Date.parse(row.at);
-    if (!(at > from && at <= to) || /_cost_(?:stopped|over)$/.test(row.tool) || (row.mayAct === 'user' && !row.tool.startsWith('steward_schedule_'))) continue;
+    if (!(at > from && at <= to) || /_cost_(?:stopped|over)$/.test(row.tool) || row.pressed || (row.mayAct === 'user' && !row.tool.startsWith('steward_schedule_'))) continue;
+    if (row.pressed === undefined) { if (row.at > unsigned) unsigned = row.at; continue; }
     const entry = did.get(row.tool) || { tool: row.tool, count: 0, threads: new Map() };
     did.set(row.tool, entry);
     entry.count += 1;
     if (row.targetSessionId) entry.threads.set(row.targetSessionId, (entry.threads.get(row.targetSessionId) || 0) + 1);
   }
-  return [...did.values()].sort((a, b) => b.count - a.count);
+  return { did: [...did.values()].sort((a, b) => b.count - a.count), unsigned };
 }
 
 async function stewardAwayReport(away, config) {
@@ -127951,7 +127964,7 @@ async function stewardAwayReport(away, config) {
     part('spent', () => stewardSpent({ from, to }), null),
     part('tasks', async () => (typeof SchedulerHooks.notRun === 'function' ? SchedulerHooks.notRun(from, to) : { tasks: [], upcoming: 0 }), { tasks: [], upcoming: 0 }),
   ]);
-  const threads = stewardAwayThreads(rows), did = stewardAwayDid(decisions.rows, from, to);
+  const threads = stewardAwayThreads(rows), { did, unsigned } = stewardAwayDid(decisions.rows, from, to);
   const known = await part('threads', async () => new Map((await stewardThreadDigestRows(config, new Set(threads.keys()))).map(row => [row.sessionId, row])), new Map());
   const titles = new Map(), titleOf = async sessionId => {
     if (!titles.has(sessionId)) titles.set(sessionId, known.get(sessionId)?.displayTitle || await stewardDisplayTitleOf(sessionId));
@@ -127972,6 +127985,7 @@ async function stewardAwayReport(away, config) {
     threads: (await Promise.all([...entry.threads].sort((a, b) => b[1] - a[1]).slice(0, 5).map(async ([sessionId, count]) => ({ title: await titleOf(sessionId), count })))).filter(row => row.title) })));
   const oldest = decisions.rows.at(-1);
   if (decisions.cut && oldest && Date.parse(oldest.at) > from) report.didSince = oldest.at;   // the list is long: only its end was read
+  if (unsigned) report.didUnsigned = unsigned;
   report.still = stewardAwayStill(stewardSeen.still, decisions.rows, from, to);
   report.tasks = schedule.tasks.slice(0, STEWARD_AWAY_TASKS);
   report.upcoming = schedule.upcoming;
@@ -128811,11 +128825,13 @@ async function schedulerFirePreflight({ cut = true } = {}) {
 }
 function schedulerAppendFire(schedRow) {
   const at = new Date(schedulerClockNow()).toISOString();
+  // 补跑、错过、被打断的那一行只有一行,不管中间过去了几个时点。那一刻的计划跟着记下:一共没跑几次由 13t schedulerNotRun 照它数,之后改了计划也不会数错。
+  const plan = schedRow.mode === 'late' || schedRow.error === 'interrupted' ? schedulerRuntime.tasks.find(task => task.id === schedRow.taskId)?.schedule : null;
   const write = () => {
     const journal = schedulerFireJournal();
     return journal.withOperation(async operation => {
       await journal.preflight(operation);
-      const seq = schedulerRuntime.fireSeq + 1, row = { seq, at, ...schedRow };
+      const seq = schedulerRuntime.fireSeq + 1, row = { seq, at, ...schedRow, ...(plan ? { schedule: plan } : {}) };
       const file = schedulerFiresPath(), text = JSON.stringify(row);
       await journal.append([text], async () => {
         await fsp.mkdir(schedulerDir(), { recursive: true });
@@ -129825,13 +129841,16 @@ async function schedulerTick() {
   }
 }
 
+// 每一拍各有各的维护准入。启动后的第一拍尤其不能搭在启动预热的那一份里:预热先收尾的话,这一拍派出去的补跑当场被拒,而它的时点已经推过去了 ——
+// 错过的那一次既没有补跑,也没有一行记录。
+function schedulerTickNow() { void (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.schedulerTick ? WorkDataMaintenanceHooks.schedulerTick() : schedulerTick()); }
 // 红线⑤:**零任务不起 interval**。任何一次任务表变化之后都要重算一次这件事 ——
 // 建第一条任务时把表从空变成非空,那一刻才该起;删掉最后一条时立刻停。
 function schedulerEnsureTimer() {
   if (!schedulerRuntime.enabled || !schedulerRuntime.started) return;
   const wanted = schedulerRuntime.tasks.length > 0 || schedulerRuntime.lateQueue.length > 0;
   if (wanted && !schedulerRuntime.timer) {
-    schedulerRuntime.timer = setInterval(() => { void (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.schedulerTick ? WorkDataMaintenanceHooks.schedulerTick() : schedulerTick()); }, schedulerTickMs());
+    schedulerRuntime.timer = setInterval(schedulerTickNow, schedulerTickMs());
     if (schedulerRuntime.timer && typeof schedulerRuntime.timer.unref === 'function') schedulerRuntime.timer.unref();
   } else if (!wanted && schedulerRuntime.timer) {
     clearInterval(schedulerRuntime.timer);
@@ -129866,7 +129885,7 @@ async function startScheduler(schedConfig) {
   catch (error) { schedulerRuntime.started = false; schedulerRuntime.startDeferred = true; schedulerRuntime.generation += 1; throw error; }
   schedulerEnsureTimer();
   // 起完就先跑一拍(不等第一个 30 s):补跑队列与「服务没开着的时候刚好到点」都该立刻见效。
-  setImmediate(() => { void schedulerTick(); });
+  setImmediate(schedulerTickNow);
   try { logEvent({ kind: 'scheduler_started', tasks: schedulerRuntime.tasks.length, late: schedulerRuntime.lateQueue.length }); } catch { /* ignore */ }
   return true;
 }
@@ -130712,33 +130731,61 @@ async function schedulerOnSchedulerNotice(schedRow) {
 
 // ────────────────────────────────────────────────────────────────────────────
 // 「你不在的时候」里定时任务的那一段(170-9;13h1 经 SchedulerHooks 调它)。只读账本与任务表:
-//   · tasks    —— 这段时间里哪几条任务没有照常跑,各几次:missed 错过了、full 到了一天的上限、busy 没轮到、noModel 没有模型能答、
+//   · tasks    —— 这段时间里哪几条任务没有照常跑,各几次:missed 错过了(到了点没有跑的每一次都算,atLeast = 太多了只数到 SCHEDULER_GAP_MAX)、full 到了一天的上限、busy 没轮到、noModel 没有模型能答、
 //                 failed 没做成、unknown 结果不明、needsYou 停在要你处理的地方;off = 它现在停着(连着失败被停用、没有模型而暂停)。
 //                 用户自己撤的、登记了没开始而后来补跑的不算(后者另有一行)。
+//                 账本给一整段空当只写一行(下一次直接跳到「现在」之后),补跑了一次的也一样 —— 所以按计划把中间的时点一个一个数出来。
+//                 启动后账本还没写、页面先来问的(恢复排在 listen 之后半秒),从任务表里的「下一次」认出同一段空当,第一眼就有,不用等它写。
 //   · upcoming —— 从现在起 24 小时里还要触发的条数。
 // ────────────────────────────────────────────────────────────────────────────
 const SCHEDULER_AHEAD_MS = 24 * 60 * 60 * 1000;
 const SCHEDULER_SKIPPED_FOR = Object.freeze({ global_daily_cap: 'full', task_daily_cap: 'full', queue_timeout: 'busy', target_busy: 'busy', no_model: 'noModel' });
+const SCHEDULER_GAP_MAX = 500;
 async function schedulerNotRun(schedFromMs, schedToMs) {
   if (!schedulerEnabled(await readConfig())) return { tasks: [], upcoming: 0 };
   await schedulerLoad();
-  const now = schedulerClockNow(), tasks = new Map();
-  for (const row of await schedulerReadFireRows()) {
-    const at = Date.parse(row.at), outcome = String(row.outcome || '');
-    if (row.phase !== 'reconciled' || !(at > schedFromMs && at <= schedToMs) || row.error === SCHEDULER_NOT_STARTED || row.error === SCHEDULER_WITHDRAWN) continue;
+  const now = schedulerClockNow(), found = new Map(), rows = await schedulerReadFireRows(), known = new Set(rows.map(row => row.occurrenceKey)), late = new Set();
+  const inside = at => at > schedFromMs && at <= schedToMs, liveOf = taskId => schedulerRuntime.tasks.find(task => task.id === taskId);
+  const entryOf = (taskId, title) => {
+    if (!found.has(taskId)) found.set(taskId, { taskId: String(taskId || ''), title: '', counts: {}, missed: new Set() });
+    const entry = found.get(taskId);
+    entry.title = String(title || entry.title);
+    return entry;
+  };
+  // 从 due 那一次到 until 之间到过点、账本里却一行都没有的每一次:它们没有跑。due 自己怎么样由调用的地方说。
+  const gap = (taskId, title, plan, due, until) => {
+    let steps = 0;
+    if (!(until > schedFromMs)) return;                      // 你走之前就过去了的空当
+    for (let at = nextFireAt(plan, Math.max(due, schedFromMs)); at != null && at <= Math.min(until, schedToMs) && steps < SCHEDULER_GAP_MAX; at = nextFireAt(plan, at), steps++)
+      if (!known.has(occurrenceKey(taskId, at))) entryOf(taskId, title).missed.add(at);
+    if (steps === SCHEDULER_GAP_MAX) entryOf(taskId, title).atLeast = true;
+  };
+  for (const row of rows) {
+    const at = Date.parse(row.at), due = Date.parse(row.dueAt), outcome = String(row.outcome || '');
+    if (row.mode === 'late' && !late.has(row.occurrenceKey)) { late.add(row.occurrenceKey); gap(row.taskId, row.title, row.schedule || liveOf(row.taskId)?.schedule, due, at); }
+    else if (row.error === 'interrupted') gap(row.taskId, row.title, row.schedule, due, at);
+    if (row.phase !== 'reconciled' || row.error === SCHEDULER_NOT_STARTED || row.error === SCHEDULER_WITHDRAWN) continue;
     const what = outcome === 'skipped' ? SCHEDULER_SKIPPED_FOR[row.error] || 'missed' : { failed: 'failed', unknown: 'unknown', needs_you: 'needsYou' }[outcome];
-    if (!what) continue;
-    const entry = tasks.get(row.taskId) || { taskId: String(row.taskId || ''), title: '', counts: {} };
-    entry.title = String(row.title || entry.title);
-    entry.counts[what] = (entry.counts[what] || 0) + 1;
-    tasks.set(row.taskId, entry);
+    // 错过的只看几点该跑:那一行往往是你回来之后才写的。有结果的,到点或者出结果的时候你不在都算。
+    if (!what || !(inside(due) || ((what !== 'missed' || !due) && inside(at)))) continue;
+    const entry = entryOf(row.taskId, row.title);
+    if (what === 'missed') entry.missed.add(due || row.occurrenceKey); else entry.counts[what] = (entry.counts[what] || 0) + 1;
   }
-  for (const entry of tasks.values()) {
-    const task = schedulerRuntime.tasks.find(row => row.id === entry.taskId);
+  // 账本还没来得及写的空当:上一次关着如意留下的「下一次」早就过了,或者补跑还排着队。会补跑的那一次不算错过。
+  for (const task of schedulerRuntime.tasks) {
+    const queued = schedulerRuntime.lateQueue.find(row => row.taskId === task.id), due = queued ? queued.dueMs : Date.parse(task.state.nextFireAt);
+    if (!task.state.enabled || schedulerRuntime.inFlightTaskIds.has(task.id) || !(now - due > SCHEDULER_ONTIME_SLACK_MS)) continue;
+    if (inside(due) && !queued && !known.has(occurrenceKey(task.id, due)) && !missedOccurrence(task, now)?.runLate) entryOf(task.id, task.title).missed.add(due);
+    gap(task.id, task.title, task.schedule, due, now);
+  }
+  const tasks = [...found.values()].map(({ missed, ...entry }) => {
+    const task = liveOf(entry.taskId);
+    if (missed.size) entry.counts.missed = missed.size;
     if (task) { entry.title = task.title; if (!task.state.enabled && task.schedule.kind !== 'once') entry.off = true; }
-  }
+    return entry;
+  });
   const ahead = task => { const due = Date.parse(task.state.nextFireAt); return task.state.enabled && due >= now && due <= now + SCHEDULER_AHEAD_MS; };
-  return { tasks: [...tasks.values()], upcoming: schedulerRuntime.tasks.filter(ahead).length };
+  return { tasks, upcoming: schedulerRuntime.tasks.filter(ahead).length };
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -141135,12 +141182,14 @@ async function withSelectedWorkDataRoot(work) {
   }
 }
 async function startWorkbenchServe(argv) {
+  let looked; stewardSeen.firstLook = new Promise(resolve => { looked = resolve; });   // a page can ask before the inbox has been looked at: 13i1 stewardSeenReady
   const served = await startServer(argv);
   if (served?.stopped) { await DesktopLifetimeHooks.serving?.(); return served; }   // 13bs: only a page is shown, nothing else is started
   // 第116波116b(27号文§11.3): 服务就绪(已 listen、runtime.json 已落)之后才起管家收件箱轮询。
   // stewardEnabledV1 !== true 时 startStewardInbox 立即返回,不建目录、不起 interval、零写入。
   // 失败绝不阻断已经开起来的服务(管家是旁路,不是主链路)。
   await startStewardInbox(await readConfig()).catch(() => {});
+  looked(); stewardSeen.firstLook = null;
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.serving)await DesktopLifetimeHooks.serving();
   return served;
 }
