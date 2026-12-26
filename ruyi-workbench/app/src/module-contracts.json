@@ -748,6 +748,7 @@
         "readForUpdate",
         "readJsonBody",
         "readJsonForUpdate",
+        "readPlainTail",
         "readUserJsonObjectForMerge",
         "refreshInBackground",
         "rememberClaudeLauncher",
@@ -29184,7 +29185,6 @@
         "stewardPendingStillOpen",
         "stewardPresenceRows",
         "stewardQueueThreadAdopted",
-        "stewardReadInboxLegacyText",
         "stewardReadInboxRows",
         "stewardReadInboxText",
         "stewardReadTurnHead",
@@ -29301,6 +29301,13 @@
         {
           "provider": "01-config.js",
           "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readPlainTail",
           "kinds": [
             "call"
           ]
@@ -29743,7 +29750,6 @@
         "stewardQuickThread",
         "stewardRawKind",
         "stewardReadBucket",
-        "stewardReadDecisionsLegacyText",
         "stewardReadDecisionsText",
         "stewardReadMemoryStore",
         "stewardReadSessionHead",
@@ -29888,14 +29894,14 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "readFileTail",
+          "symbol": "readForUpdate",
           "kinds": [
             "call"
           ]
         },
         {
           "provider": "01-config.js",
-          "symbol": "readForUpdate",
+          "symbol": "readPlainTail",
           "kinds": [
             "call"
           ]
@@ -38861,7 +38867,6 @@
         "schedulerPublicTask",
         "schedulerReadFireRows",
         "schedulerReadFiresText",
-        "schedulerReadLegacyFiresText",
         "schedulerReadRecoveryEntries",
         "schedulerReadTasksFile",
         "schedulerRecordMissedSkip",
@@ -39035,6 +39040,13 @@
         {
           "provider": "01-config.js",
           "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readPlainTail",
           "kinds": [
             "call"
           ]

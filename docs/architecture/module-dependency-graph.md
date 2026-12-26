@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 192 | 6015 | 5979 | 1301 | 66 | 0 | 1 |
+| 192 | 6013 | 5981 | 1301 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -30,7 +30,7 @@
 | 12 | `01m-privacy-regex.js` | foundation | 1 | 1 | 1 |
 | 13 | `01j-local-crypto.js` | foundation | 1 | 0 | 0 |
 | 14 | `01w-provider-connection.js` | foundation | 3 | 0 | 0 |
-| 15 | `01-config.js` | foundation | 241 | 84 | 15 |
+| 15 | `01-config.js` | foundation | 242 | 84 | 15 |
 | 16 | `01k-credential-vault.js` | foundation | 1 | 8 | 4 |
 | 17 | `01l-credential-recovery.js` | foundation | 2 | 13 | 3 |
 | 18 | `01n-work-data-crypto.js` | foundation | 1 | 1 | 1 |
@@ -153,9 +153,9 @@
 | 135 | `13c-overlay-routes.js` | transport | 12 | 16 | 4 |
 | 136 | `13d-core-domain-routes.js` | transport | 46 | 163 | 17 |
 | 137 | `13e-pretender-index.js` | transport | 61 | 45 | 9 |
-| 138 | `13i-steward-inbox.js` | transport | 98 | 43 | 13 |
+| 138 | `13i-steward-inbox.js` | transport | 97 | 44 | 13 |
 | 139 | `13i1-steward-visits.js` | unclassified | 24 | 12 | 7 |
-| 140 | `13j-steward-tool-base.js` | transport | 142 | 65 | 18 |
+| 140 | `13j-steward-tool-base.js` | transport | 141 | 65 | 18 |
 | 141 | `13aa-steward-delivery.js` | unclassified | 11 | 37 | 7 |
 | 142 | `13k-steward-threads.js` | transport | 62 | 180 | 25 |
 | 143 | `13l-steward-ops.js` | transport | 68 | 181 | 26 |
@@ -175,7 +175,7 @@
 | 157 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 158 | `13h1-steward-away.js` | unclassified | 9 | 13 | 10 |
 | 159 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
-| 160 | `13s-scheduler.js` | transport | 84 | 59 | 12 |
+| 160 | `13s-scheduler.js` | transport | 83 | 60 | 12 |
 | 161 | `13t-steward-schedule.js` | transport | 35 | 67 | 14 |
 | 162 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
 | 163 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
@@ -1226,7 +1226,7 @@
 | `13h1-steward-away.js` | `13o-steward-runner-prompt.js` | backward | `stewardThreadDigestRows` |
 | `13h1-steward-away.js` | `13p-steward-runner-actions.js` | backward | `stewardDisplayTitleOf` |
 | `13i-steward-inbox.js` | `00-boot.js` | backward | `EventStreamHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `crypto`, `fsp`, `nowIso`, `path`, `paths`, `safeJsonParse`, `text` |
-| `13i-steward-inbox.js` | `01-config.js` | backward | `STORAGE_READ_TRANSIENT`, `atomicWriteJson`, `readConfig`, `safeSessionId` |
+| `13i-steward-inbox.js` | `01-config.js` | backward | `STORAGE_READ_TRANSIENT`, `atomicWriteJson`, `readConfig`, `readPlainTail`, `safeSessionId` |
 | `13i-steward-inbox.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
 | `13i-steward-inbox.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `13i-steward-inbox.js` | `01s-work-data-journals.js` | backward | `WorkDataJournals` |
@@ -1246,7 +1246,7 @@
 | `13i1-steward-visits.js` | `10-context-governance.js` | backward | `compactionSaidByPerson` |
 | `13i1-steward-visits.js` | `13i-steward-inbox.js` | backward | `stewardDir`, `stewardLoadState`, `stewardRuntime` |
 | `13j-steward-tool-base.js` | `00-boot.js` | backward | `ActivityHooks`, `WorkDataRootHooks`, `apiFailure`, `decodeTextFileBytes`, `fs`, `fsp`, `nowIso`, `path`, `paths`, `safeJsonParse`, `text`, `usageDayKey` |
-| `13j-steward-tool-base.js` | `01-config.js` | backward | `atomicWriteJson`, `keepDamagedCopy`, `normalizeWorkspacePathString`, `readConfig`, `readFileTail`, `readForUpdate`, `safeSessionId`, `tokenOk` |
+| `13j-steward-tool-base.js` | `01-config.js` | backward | `atomicWriteJson`, `keepDamagedCopy`, `normalizeWorkspacePathString`, `readConfig`, `readForUpdate`, `readPlainTail`, `safeSessionId`, `tokenOk` |
 | `13j-steward-tool-base.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
 | `13j-steward-tool-base.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `13j-steward-tool-base.js` | `01s-work-data-journals.js` | backward | `WorkDataJournals` |
@@ -1418,7 +1418,7 @@
 | `13r-event-stream.js` | `08-agent-runs.js` | backward | `stewardThreadLastRunIncomplete` |
 | `13r-event-stream.js` | `13d-core-domain-routes.js` | backward | `missionPendingCounts` |
 | `13s-scheduler.js` | `00-boot.js` | backward | `ActivityHooks`, `RUYI_EVENTS`, `URL`, `WorkDataMaintenanceHooks`, `apiFailure`, `fs`, `fsp`, `json`, `makeId`, `nowIso`, `path`, `paths`, `safeDecodeURIComponent`, `safeJsonParse`, `text` |
-| `13s-scheduler.js` | `01-config.js` | backward | `STORAGE_READ_TRANSIENT`, `atomicWriteJson`, `keepDamagedCopy`, `readConfig`, `readForUpdate`, `readJsonBody`, `send` |
+| `13s-scheduler.js` | `01-config.js` | backward | `STORAGE_READ_TRANSIENT`, `atomicWriteJson`, `keepDamagedCopy`, `readConfig`, `readForUpdate`, `readJsonBody`, `readPlainTail`, `send` |
 | `13s-scheduler.js` | `01e-permission-modes.js` | backward | `PERMISSION_MODES`, `resolvePermissionMode` |
 | `13s-scheduler.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `13s-scheduler.js` | `01s-work-data-journals.js` | backward | `WorkDataJournals` |

@@ -56,9 +56,9 @@ function fixture(t) {
   const i = source('13i-steward-inbox.js'), j = source('13j-steward-tool-base.js'), e = source('08-agent-runs.js');
   const names = ['agentRunEventsFile', 'agentRunEventsJournal', 'agentRunEventsArchiveStore', 'agentRunEventsArchiveText',
     'agentRunEventWindow', 'syncRunEventSeqWithin', 'syncRunEventSeq', 'unpackAgentRunEvents', 'appendAgentRunEvent', 'flushAgentRunEvents', 'parseEventWindow', 'readAgentRunEvents'];
-  const jNames = ['stewardDecisionJournal', 'stewardPreflightDecision', 'stewardAppendDecision', 'stewardReadDecisionsLegacyText', 'stewardReadDecisionsText'];
+  const jNames = ['stewardDecisionJournal', 'stewardPreflightDecision', 'stewardAppendDecision', 'stewardReadDecisionsText'];
   const archiveHook = e.slice(e.indexOf('EventStreamHooks.archiveAgentRunEvents ='), e.indexOf('// 对抗轮修(第25波): 从磁盘装载 run 后'));
-  const code = [storageReadSource(source('01-config.js')), functionBlock(source('00-boot.js'), 'runKeyedChain'), functionBlock(source('02-session-store.js'), 'repairMissionChangeTornTail'), i,
+  const code = [storageReadSource(source('01-config.js')), functionBlock(source('01-config.js'), 'readPlainTail'), functionBlock(source('00-boot.js'), 'runKeyedChain'), functionBlock(source('02-session-store.js'), 'repairMissionChangeTornTail'), i,
     'const agentRunEventChains=new Map(), AGENT_RUN_EVENTS_TAIL_BYTES=512*1024, AGENT_RUN_EVENTS_PAGE_MAX=500;',
     ...names.map(name => functionBlock(e, name)), archiveHook,
     'const stewardDecisionsPath=()=>path.join(stewardDir(),"decisions-v1.ndjson");let stewardDecisionChain=Promise.resolve(),stewardDecisionSeq=0;',

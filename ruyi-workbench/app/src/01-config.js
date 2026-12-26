@@ -1881,6 +1881,23 @@ async function readFileTail(file, maxBytes) {
   } finally { if (fh) await fh.close().catch(() => {}); }
 }
 
+// 13i/13s/13j 明文日志共用的 legacyRead：小文件整读，大文件只读尾窗；不存在或读错一律回空。
+async function readPlainTail(file, fullBytes, tailBytes) {
+  let size = -1;
+  try { size = (await fsp.stat(file)).size; } catch { return { text: '', droppedHead: false }; }
+  if (size <= fullBytes) {
+    try { return { text: await fsp.readFile(file, 'utf8'), droppedHead: false }; } catch { return { text: '', droppedHead: false }; }
+  }
+  let fh = null;
+  try {
+    fh = await fsp.open(file, 'r');
+    const buf = Buffer.alloc(tailBytes);
+    const { bytesRead } = await fh.read(buf, 0, tailBytes, size - tailBytes);
+    return { text: buf.toString('utf8', 0, bytesRead), droppedHead: true };
+  } catch { return { text: '', droppedHead: false }; }
+  finally { if (fh) await fh.close().catch(() => {}); }
+}
+
 // 3.3「读 → 改 → 写回」的共同规则:【读失败是错误,绝不当成空】。修前十几处把「这一刻读不了」当成「里面什么都没有」,
 // 接着把新的一条写回去:原来的内容没了,还回 ok:true。现在只有三种结果:
 //   · 没有这个文件(或是空文件)→ undefined,调用方从空的开始;

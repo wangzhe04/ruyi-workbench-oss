@@ -430,26 +430,10 @@ function schedulerAppendFire(schedRow) {
     }
   });
 }
-async function schedulerReadLegacyFiresText() {
-  const file = schedulerFiresPath();
-  let size = -1;
-  try { size = (await fsp.stat(file)).size; } catch { return { text: '', droppedHead: false }; }
-  if (size <= SCHEDULER_FIRES_FULL_READ_BYTES) {
-    try { return { text: await fsp.readFile(file, 'utf8'), droppedHead: false }; } catch { return { text: '', droppedHead: false }; }
-  }
-  let fh = null;
-  try {
-    fh = await fsp.open(file, 'r');
-    const buf = Buffer.alloc(SCHEDULER_FIRES_TAIL_BYTES);
-    const { bytesRead } = await fh.read(buf, 0, SCHEDULER_FIRES_TAIL_BYTES, size - SCHEDULER_FIRES_TAIL_BYTES);
-    return { text: buf.toString('utf8', 0, bytesRead), droppedHead: true };
-  } catch { return { text: '', droppedHead: false }; }
-  finally { if (fh) await fh.close().catch(() => {}); }
-}
 function schedulerReadFiresText() {
   return withSchedulerFireLock(() => schedulerFireJournal().readWindow(
-    SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES,
-    null, false, schedulerReadLegacyFiresText));
+    SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES, null, false,
+    () => readPlainTail(schedulerFiresPath(), SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES)));
 }
 // 坏行/尾部半行一律跳过(append-only 日志的既有纪律)。
 async function schedulerReadFireRows() {
