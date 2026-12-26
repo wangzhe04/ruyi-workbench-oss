@@ -1,6 +1,6 @@
 # 发行说明 · Changelog
 
-## [3.4.0](docs/release-notes/v3.4.0.md) · Windows x64 · [DATE]
+## [3.4.0](docs/release-notes/v3.4.0.md) · Windows x64 · 2026-12-27
 
 **升级前请看两件事：**
 
