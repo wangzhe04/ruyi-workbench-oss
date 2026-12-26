@@ -37,7 +37,7 @@ function collect() {
   return out.sort();
 }
 
-const files = collect();
+const files = [...new Set(collect())];   // two of the scopes overlap
 // One program for each file, eight at a time: one after the other takes minutes on a busy computer.
 const LANES = Math.min(8, Math.max(2, require('os').availableParallelism()));
 function check(f) {
