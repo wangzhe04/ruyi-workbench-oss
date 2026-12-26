@@ -314,7 +314,7 @@ const ICONS = {
     ['path', { d: 'M9 4.5v15' }],
     ['path', { d: 'M12.5 9.5h5.5M12.5 14h3.5' }],
   ],
-  // ⑦ 「记得的关于你」(口袋四枚之一,K7 消费;另外三枚用表里已有的 originSchedule／ledger／stethoscope)。
+  // ⑦ 「记得的关于你」(口袋里的一枚,K7 消费;另外三枚用表里已有的 originSchedule／ledger／stethoscope)。
   memory: [
     ['path', { d: 'M12 4.5a6.5 6.5 0 0 0-6.5 6.5v2L3.8 16.5H8' }],
     ['path', { d: 'M12 4.5a6.5 6.5 0 0 1 6.5 6.5v2l1.7 3.5H16' }],

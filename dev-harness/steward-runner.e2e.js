@@ -243,7 +243,7 @@ try {
     // 123-M2 重钉:27 -> 33(六件定时任务 steward_schedule_*)。
     // 129b 重钉:33 -> 36(三张只读清单);129d 重钉:36 -> 40(眼睛四件);129e 重钉:40 -> 41(改线程工作目录);129f 重钉:41 -> 42(主动叫人)。
     // 67 added one bot-setup tool, 3.3 removed it with the bots: 43.
-    ok(stewardBody && stewardBody.tools.length === 43, `B7b 管家回合拿到全部 43 个 steward_*(按需装载对管家强制 full;got ${stewardBody && stewardBody.tools.length})`);
+    ok(stewardBody && stewardBody.tools.length === 44, `B7b 管家回合拿到全部 44 个 steward_*(按需装载对管家强制 full;got ${stewardBody && stewardBody.tools.length})`);
     ok(stewardBody && stewardBody.tools.some(t => String(t.function && t.function.name) === 'steward_thread_stop'),
       'B7c 117m-A4:管家回合的请求体里有 steward_thread_stop(线程级停止原语真的到了模型手里)');
     const sys = stewardBody ? String((stewardBody.messages.find(m => m.role === 'system') || {}).content || '') : '';
@@ -713,7 +713,7 @@ try {
     await srv.runStewardTurn({ trigger: 'user', message: '在吗' });
     const body = fs.readdirSync(CAPTURE).filter(f => f.endsWith('.json') && !from.has(f)).map(f => JSON.parse(fs.readFileSync(path.join(CAPTURE, f), 'utf8'))).find(b => Array.isArray(b.tools) && b.tools.length);
     const names = (body ? body.tools : []).map(t => t.function.name);
-    ok(names.length === 43 && names.includes('steward_schedule_create'), `B11 关着时工具一件不少(got ${names.length})`);
+    ok(names.length === 44 && names.includes('steward_schedule_create'), `B11 关着时工具一件不少(got ${names.length})`);
     ok(body && /定时任务和提醒功能现在关着/.test(body.messages[0].content), 'B12 系统提示照样说明它关着、怎么打开');
     const catalog = await srv.StewardHooks.selfStatus({ section: 'capabilities', tool: 'steward_schedule_create' }, { session: { id: 'steward', kind: 'steward' } });
     ok(/定时任务功能关着/.test(JSON.stringify(catalog)), `B13 能力目录仍给出原因(got ${JSON.stringify(catalog).slice(0, 200)})`);

@@ -674,7 +674,7 @@ ok(/deliverableCache\.set\(key, task\);/.test(conversationCode)
 // 3.3：permission-summary.js 只依赖 util.js（代批的类别名，与事项待决、行动流水同一张表）。
 // 3.4：model-choice.js 是纯函数叶子（设置里选没选过模型，和服务端 02e 同一套规则），「还没给管家选模型」那句靠它。
 // 3.4 (170-7 / 170-9): steward-away.js draws what the person is told when they come back, and earlier talk; it imports leaves only and sends nothing by itself.
-const CONVERSATION_IMPORTS = ['./api-error-i18n.js', './confirm-panel.js', './icons.js', './model-choice.js', './net.js', './permission-summary.js', './popover.js', './privacy-failure.js', './steward-away.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
+const CONVERSATION_IMPORTS = ['./api-error-i18n.js', './confirm-panel.js', './icons.js', './model-choice.js', './net.js', './permission-summary.js', './popover.js', './privacy-failure.js', './steward-away.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-quiet-line.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
 const conversationImports = [...conversation.matchAll(/^import .* from '([^']+)';/gm)].map(match => match[1]);
 ok(JSON.stringify([...new Set(conversationImports)].sort()) === JSON.stringify(CONVERSATION_IMPORTS),
   `P10 import 仅登记的本域内相对路径，含共享设置回执和递话恢复叶子（实测 ${JSON.stringify([...new Set(conversationImports)].sort())}）`);

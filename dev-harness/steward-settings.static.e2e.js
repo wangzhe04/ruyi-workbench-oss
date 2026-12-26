@@ -326,15 +326,15 @@ ok(Array.isArray(menuSections) && JSON.stringify(menuSections) === JSON.stringif
 ]), `E5 头像菜单在「细节」之后只剩「设置」一项（实测 ${JSON.stringify(menuSections)}）`);
 const pocketMod = await import(pathToFileURL(path.join(PUBLIC, 'js', 'rail-pocket.js')).href);
 const pocketItems = pocketMod.RAIL_POCKET_ITEMS;
-ok(Array.isArray(pocketItems) && pocketItems.length === 4
-  && pocketItems.map(item => item.id).join(',') === 'schedule,decisions,memory,doctor'
-  && pocketItems.map(item => item.panel).join(',') === 'schedule,decisions,memory,',
-  `E5b 口袋恰四项、顺序与 section 名固定（§2.3：定时任务／行动流水／记得的关于你／体检 · 用量；实测 ${JSON.stringify(pocketItems.map(i => [i.id, i.panel]))}）`);
+ok(Array.isArray(pocketItems) && pocketItems.length === 5
+  && pocketItems.map(item => item.id).join(',') === 'schedule,agreed,decisions,memory,doctor'
+  && pocketItems.map(item => item.panel).join(',') === 'schedule,agreed,decisions,memory,',
+  `E5b 口袋恰五项、顺序与 section 名固定（§2.3：定时任务／说好的事（3.4，开自己的窗口）／行动流水／记得的关于你／体检 · 用量；实测 ${JSON.stringify(pocketItems.map(i => [i.id, i.panel]))}）`);
 const settingsSrc = fs.readFileSync(path.join(PUBLIC, 'js', 'steward-settings.js'), 'utf8');
-ok(pocketItems.filter(item => item.panel).every(item => new RegExp(`\\n    ${item.panel}: 'cfgStewardGroup`).test(settingsSrc)),
+ok(pocketItems.filter(item => item.panel && item.id !== 'agreed').every(item => new RegExp(`\\n    ${item.panel}: 'cfgStewardGroup`).test(settingsSrc)),
   'E5b2 口袋那三个 section 名在 steward-settings.js 的 PANEL_SECTIONS 表里各有一条落点（deep link 不是死链）');
 ok(pocketItems.every(item => typeof pocketMod.RAIL_POCKET_ITEMS === 'object' && zh[item.labelKey] && en[item.labelKey]),
-  'E5c 口袋四项的短词四份 locale 齐');
+  'E5c 口袋五项的短词四份 locale 齐');
 ok(/openStewardPanel\(section\)/.test(conversation) && /openStewardPanel = null,/.test(conversation),
   'E6 对话模块只负责调用注入的 openStewardPanel（不认识设置页的任何 id）');
 ok(/openStewardPanel: \(section, providerId\) => settings\.openPanel\(section, providerId\),/.test(stewardShell),

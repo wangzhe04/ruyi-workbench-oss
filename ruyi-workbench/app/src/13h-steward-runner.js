@@ -191,6 +191,8 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     await StewardHooks.handleDeliveryApiRoutes(req, res, pathname);
     if (res.writableEnded) return;
   }
+  await StewardHooks.handleAgreementRoutes(req, res, pathname);   // 170-6:说好的事(13o1)
+  if (res.writableEnded) return;
   // 116h(27 号文 §3.1 116h 行 / §8.10 多线程看板):线程间仲裁的只读状态与插队。
   // 状态是纯内存读模型(running/queue/hour/day),不写盘;prioritize 只动队列顺序,不打断在跑的回合。
   if (req.method === 'GET' && pathname === '/api/steward/arbiter') {
@@ -379,6 +381,7 @@ Object.assign(StewardHooks, {
   buildSystemPrompt: buildStewardSystemPrompt,
   contextBudget: stewardContextBudget,
   visitNotesPrompt: stewardVisitNotesPrompt,
+  shortenNotices: stewardShortenNotices,   // 170-8:10 蒸发旧工具结果时,管家的旧通知一起缩短
   onInboxBatch: stewardOnInboxBatch,
   runnerState: stewardRunnerState,
   handleRunnerApiRoutes: handleStewardRunnerApiRoutes,

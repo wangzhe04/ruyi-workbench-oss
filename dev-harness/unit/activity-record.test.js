@@ -190,7 +190,7 @@ test('every action of the steward says whether the person pressed for it', () =>
   const src = path.join(__dirname, '../../ruyi-workbench/app/src'), rows = fs.readdirSync(src).flatMap(file => [...fs.readFileSync(path.join(src, file), 'utf8').matchAll(/stewardAppendDecision\(\{\s*tool: ('steward_\w+'|toolName),(.{0,30})/g)].map(match => [match[1], match[2]]));
   const silent = rows.filter(([, next]) => !next.startsWith(' pressed: ctx?.userPressed')).map(([tool]) => tool).sort();
   // Pages of their own, and what is no action or no button.
-  assert.deepEqual([rows.length > 20, silent], [true, ["'steward_config_set'", "'steward_continue_stopped'", "'steward_memory_panel_clear'", "'steward_memory_panel_edit'", "'steward_memory_panel_restore'"]]);
+  assert.deepEqual([rows.length > 20, silent], [true, ["'steward_agreement'", "'steward_config_set'", "'steward_continue_stopped'", "'steward_memory_panel_clear'", "'steward_memory_panel_edit'", "'steward_memory_panel_restore'"]]);
 });
 
 test('nothing but the facts of the table gets in, and a wrong caller breaks nothing', async () => {

@@ -235,7 +235,7 @@ function stewardTaintGateApplies(toolName, args, ctx) {
 const STEWARD_DECISION_TOOLS = new Set([
   'steward_thread_new', 'steward_thread_continue', 'steward_thread_rename', 'steward_thread_workspace',
   'steward_thread_permission', 'steward_thread_note', 'steward_thread_prioritize', 'steward_thread_stop',
-  'steward_decide', 'steward_run_action', 'steward_memory_write', 'steward_memory_veto', 'steward_notify',
+  'steward_decide', 'steward_run_action', 'steward_memory_write', 'steward_memory_veto', 'steward_agreement', 'steward_notify',
   'steward_config_set', 'steward_playbook_draft', 'steward_skill_toggle', 'steward_quick_ask',
   'steward_schedule_create', 'steward_schedule_pause', 'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete',
 ]);
@@ -297,6 +297,8 @@ function stewardToolHandler(toolName, impl) {
       if (due && ['steward_thread_new', 'steward_thread_continue', 'steward_quick_ask'].includes(toolName)) {
         return stewardFail('steward.use_run_now', `这一回合只给到点的定时任务选地方,自己开线程或递话会让它做两遍。改用 steward_schedule_run_now {"id":"${due}"}:要接着某条线程就带 sessionId,不带就新开一条`, { id: due });
       }
+      const held = await StewardHooks.holdStops?.(toolName, clean, turnCtx, config);   // 170-6:说好了先别动的线程
+      if (held) return held;
       if (STEWARD_DECISION_TOOLS.has(toolName)) await stewardPreflightDecision();
       if (turnCtx.mainTurn && turnCtx.session && (toolName === 'steward_thread_new' || toolName === 'steward_quick_ask' || toolName === 'steward_thread_continue')) {
         return await stewardDirectLaunch(toolName, clean, turnCtx, () => impl(clean, turnCtx, config));
