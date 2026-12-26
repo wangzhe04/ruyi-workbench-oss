@@ -10,6 +10,7 @@
  * 旧注释与 start-experience.static.e2e.js 只做静态字符串断言,却声称「带空格目录不会劈参数」—— 从来没有真跑过。
  * 现在改为单个已加引号的参数串,本件在真 cmd.exe + 真 PowerShell 上跑一遍:带空格目录下启动器执行完,
  * 桩 server.js 收到的 argv 恰好是 ['serve','--open'],且 __filename 是完整路径。
+ * 3.5 机3:再在「账户名和文件夹都带中文与空格」的目录里跑一遍(C:\Users\张 三\如意 工作台)。
  *
  * 非 Windows 平台直接跳过(cmd.exe / Windows PowerShell 才有这个行为)。不起任何网络服务。
  * 判定行:`LAUNCHER SPACED PATH E2E: ALL PASS`。
@@ -41,8 +42,14 @@ async function waitFor(pred, limitMs) {
     t.done();
     return;
   }
+  for (const names of [['Program Files', 'Ruyi Test'], ['张 三', '如意 工作台']]) await trial(names);
+  t.done();
+})();
+
+async function trial(names) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi launcher '));      // 目录名带空格
-  const pkg = path.join(base, 'Program Files', 'Ruyi Test');                  // 再嵌一层带空格的
+  const pkg = path.join(base, ...names);                                      // 再嵌两层带空格的
+  console.log('# ' + names.join('\\'));
   try {
     fs.mkdirSync(path.join(pkg, 'app'), { recursive: true });
     fs.mkdirSync(path.join(pkg, 'runtime', 'node'), { recursive: true });
@@ -74,5 +81,4 @@ async function waitFor(pred, limitMs) {
   } finally {
     try { fs.rmSync(base, { recursive: true, force: true }); } catch { /* 桩 node 可能还没完全退出:留给系统临时目录清理 */ }
   }
-  t.done();
-})();
+}
