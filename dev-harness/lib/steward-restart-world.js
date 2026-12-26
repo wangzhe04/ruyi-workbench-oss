@@ -77,7 +77,8 @@ world.logged = async (app, kind) => {
   const dir = path.join(HOME, 'logs');
   return fs.readdirSync(dir).flatMap(name => fs.readFileSync(path.join(dir, name), 'utf8').split('\n')).filter(line => line.includes('"' + kind + '"')).map(line => JSON.parse(line));
 };
-world.look = app => app.startStewardInbox(world.config);                       // a start while it runs is one more look at everything
+// A start while it runs is one more look at everything - unless a look is under way just then (400 ms after a hand-over): that one may have begun too early.
+world.look = async app => { while (app.stewardRuntime.ticking) await new Promise(resolve => startTimer(resolve, 5)); return app.startStewardInbox(world.config); };
 world.queued = app => app.stewardRunnerRuntime.queue.map(row => ({ kind: row.kind, session: row.sessionId, seq: Number(row.inboxSeq) || 0 }));
 world.handle = async (app, only = () => true) => {
   const rt = app.stewardRunnerRuntime; clearTimeout(rt.debounceTimer); rt.debounceTimer = null;
