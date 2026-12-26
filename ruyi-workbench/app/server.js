@@ -119264,8 +119264,7 @@ async function stewardEnrichInboxRows(rows) {
   }
   return list;
 }
-// 170-8:这一回合里线程只看过东西(13p stewardIsRound 用)。写过文件、跑过命令、发出去过什么、用过连接器、派过助手都不算只看;
-// 认不出来的工具(10c useOf 按三种引擎的叫法认)和一条回答都没有的也不算。
+// 170-8:这一回合里线程只看过东西(13p stewardIsRound 用)。写过文件、跑过命令、发出去过什么、用过连接器、派过助手都不算只看;认不出来的工具(10c useOf 按三种引擎的叫法认)和一条回答都没有的也不算。
 function stewardTurnOnlyLooked(turn) {
   const answers = (turn.messages || []).filter(m => m && m.role === 'assistant');
   return answers.length > 0 && answers.every(m => !m.nativeAgents?.length && !turnEffectsApplied(m.turnSummary, m.toolCalls, call => ActivityHooks.useOf(call) === 'look' ? 'read' : 'exec'));
