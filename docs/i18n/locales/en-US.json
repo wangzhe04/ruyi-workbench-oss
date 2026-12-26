@@ -5164,6 +5164,7 @@
   ,"stewardShell.chat.queueFull": "Hold on a moment — a few lines are still waiting to go out."
   ,"stewardShell.chat.pendingWhy": "This thread is waiting on your call ({{type}})."
   ,"stewardShell.chat.actionLine": "Done: {{tool}} — {{state}}"
+  ,"stewardShell.chat.actionNotDoneLine": "Not done: {{tool}} — {{state}}"
   ,"stewardShell.chat.actionNoReceipt": "I started it, but got no receipt"
   ,"stewardShell.chat.actionDone": "succeeded"
   ,"stewardShell.chat.contractIncomplete": "It took no action this turn — anything above that sounds already done did not happen."
@@ -8137,5 +8138,6 @@
   ,"stewardShell.acts.name.agreement": "Change “What we agreed”"
   ,"stewardShell.acts.need.agreed_hold": "You said to leave this thread alone, so this is up to you."
   ,"settings.steward.schedule.recovery.agreedHold": "You said to leave that thread alone, so this run was skipped. The schedule stays as it is."
+  ,"settings.steward.schedule.recovery.agreedHoldOnce": "You said to leave that thread alone, so this did not run. It was set to run only once and will not run by itself again."
   ,"acts.steward.steward_agreement": "Changed “What we agreed”."
 }

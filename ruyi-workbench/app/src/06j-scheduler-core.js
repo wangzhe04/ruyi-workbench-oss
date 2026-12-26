@@ -48,7 +48,9 @@
 //                            任务到点、没有指名线程时,13s 开线程之前问一次。row = { task, live, config, occurrenceKey }。填充方(13t)叫醒
 //                            管家等它用 steward_schedule_run_now 定下来,返回 { sessionId?, note?, skills?, tier?, taintedBy? };
 //                            管家关着、忙不过来、没答上来一律返回 null = 照原来的办法新开一条,绝不漏跑。登记、权限天花板、超时与记账不变。
-// 口都是【旁路】:未填充时调用是无操作,填充方抛错也绝不反噬触发本身(13s 里整段 try 包住)——
+//   · threadHeld(row)     —— 170-6:任务要写进的那条线程,用户是不是说过先别动(13o1 填充)。row = { sessionId, task, occurrenceKey, mode },
+//                            回 true = 这一次不跑。清单读不出来会抛,13s 直接调它、不经 schedulerNotify:那一次记失败,不当成「可以动」。
+// 除它以外,口都是【旁路】:未填充时调用是无操作,填充方抛错也绝不反噬触发本身(13s 里整段 try 包住)——
 // prepareThread 未填充 = 这一次既不套档位也不换文件夹,与修前逐字节同路;填充方把两件各自包住,
 // 哪件出错哪件回落,不连累另一件。
 const SchedulerHooks = {};

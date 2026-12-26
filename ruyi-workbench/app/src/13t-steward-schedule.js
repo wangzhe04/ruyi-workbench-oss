@@ -115,6 +115,9 @@ async function stewardImplScheduleCreate(args, ctx, config) {
     if (!targetHead || !targetHead.id || targetId === STEWARD_SESSION_ID || stewardRawKind(targetHead) === 'steward') {
       return stewardFail('not_found', `target.sessionId ${stewardSanitizeText(targetId)} 不是一条已有的线程(管家自己的会话也不行);先用 steward_threads_search 找到真实的线程 id,或者把 target 改成 new-session`, { reason: 'target_session_not_found' });
     }
+    // 170-6:说好了先别动的线程,替他排一条到点往里写的任务,与现在就递话是同一件事。
+    const held = normalized.task.payload.kind === 'reminder' ? null : await StewardHooks.holdStops?.('steward_thread_continue', { sessionId: targetId }, ctx, config);
+    if (held) return held;
   }
   // ② prompt 载荷每次到点都会【调模型】(花钱),不许排成分钟级:cron 取最近几个触发点里最小的间隔,低于下限就拒。
   //    提醒(reminder)不调模型,仍可到每分钟一次(cron 本身的最小粒度)。daily/weekly/monthly/once 间隔天然 ≥ 1 天,不必算。
@@ -285,6 +288,8 @@ async function stewardImplScheduleRunNow(args, ctx, config) {
   // 暂停中的任务(enabled:false,含被熔断停用的)修前也照跑、返回里一个字不提。决定:仍然允许(「立刻再跑一次」
   // 本来就是计划之外的手动动作,暂停只管【到点自动】触发),但如实说出来 —— 不替用户在两种读法里悄悄选一种。
   const wasPaused = task.state.enabled !== true;
+  const held = task.target.mode === 'existing-session' && task.payload.kind !== 'reminder' ? await StewardHooks.holdStops?.('steward_thread_continue', { sessionId: task.target.sessionId }, ctx, config) : null;
+  if (held) return held;                                    // 170-6:它要写进的那条线程,用户说过先别动
   const picked = await schedulerRouteFrom(args, ctx, config, task);
   if (picked.ok === false) return picked;
   const ran = await schedulerRunNow(task, picked.route);

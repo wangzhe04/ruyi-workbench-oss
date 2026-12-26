@@ -341,7 +341,7 @@ function stewardWaitingSeqs() {
 }
 // 这几条处理完了。同一条又排回队里的(13q 点名要它再表一次态)不算。
 async function stewardNoteHandled(events) {
-  await StewardHooks.agreementsTold?.(Array.isArray(events) ? events : []).catch(() => {});   // 170-6:没有号码的那一种:说好的事到日子了
+  await StewardHooks.agreementsTold?.(Array.isArray(events) ? events : []).catch(() => {});   // 170-6:没有号码的那一种:说好的事到日子了,或「先别动」收掉了
   if (stewardRuntime.loadedSeq < 0) return;                // 这个进程没有装载过收件箱,没有「第几条」可言
   const handled = stewardHandled;
   const seqs = (Array.isArray(events) ? events : []).map(stewardSeqOf).filter(Boolean);

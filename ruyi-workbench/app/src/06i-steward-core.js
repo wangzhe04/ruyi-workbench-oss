@@ -3282,7 +3282,7 @@ function threadVisible(head, input) {
 //           agreementsBlock(config, rows) -> string(13o 每次请求都带;rows = 线程总览行)
 //           holdStops(tool,args,ctx,config) -> null | 拒绝信封(13g 每个工具都过;13t 选线程时也问)
 //           holdReason(sessionId) -> string(13p 自理前问;空串 = 可以动)、holdOf(sessionId) -> 那一条 | null(13p 恢复时问;读不出来会抛)
-//           agreementsDue()(13i 每拍之后:有没有哪一条到日子了)、agreementsTold(events)(13m:这一批处理完了)
+//           agreementsDue()(13i 每拍之后:有没有哪一条到日子了,收掉的「先别动」有没有还没回去看的)、agreementsTold(events)(13m:这一批处理完了)
 //           handleAgreementRoutes(req,res,pathname)(/api/steward/agreements{,/remove})
 //   117l D2 递话通道(由 13h-steward-runner.js 填充;消费者是 13g 的 steward_thread_continue ——
 //   同样只看 StewardHooks,不认识 13h):

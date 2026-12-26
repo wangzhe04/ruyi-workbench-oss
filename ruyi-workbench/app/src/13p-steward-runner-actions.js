@@ -455,7 +455,7 @@ async function stewardSelfServeGate(plan, config) {
   );
   if (stoppedWhich) return { allowed: false, reason: stewardStoppedRefusal(stoppedWhich) };
   const held = await StewardHooks.holdReason?.(plan.sessionId);   // 170-6
-  if (held) return { allowed: false, reason: held + ',只能提议' };
+  if (held) return { allowed: false, reason: held + ',只能提议', why: 'agreed_hold' };
   const mode = await stewardTargetPermission(plan.args, config);
   if (plan.intent === 'retry') {
     if (auto.retry !== true) return { allowed: false, reason: '「失败自动重试」没有勾选,只能提议' };
@@ -620,7 +620,7 @@ async function stewardContinueUnfinishedGate(plan, config) {
   const brief = stewardUnfinishedBrief(facts);
   const deny = (reason, extra) => ({ allowed: false, reason, facts, brief, ...(extra || {}) });
   const held = await StewardHooks.holdReason?.(sid);   // 170-6:用户说过先别动它
-  if (held) return deny(held + ',只能提议');
+  if (held) return deny(held + ',只能提议', { why: 'agreed_hold' });
 
   const auto = (config && config.stewardAutoActions && typeof config.stewardAutoActions === 'object') ? config.stewardAutoActions : {};
   if (auto.continueUnfinished === false) return deny('「任务没做完时自动续上」没有勾选,只能提议');
@@ -671,7 +671,7 @@ async function stewardSelfServeInbox(events, session, config) {
     seen.add(key);
     const row = { tool: plan.tool, args: plan.args, auto: true, label: plan.label, intent: plan.intent, sessionId: plan.sessionId, inboxSeq };
     if (!gate.allowed) {
-      row.result = stewardFail('propose_required', gate.reason, { reason: 'self_serve_gate', sessionId: plan.sessionId });
+      row.result = stewardFail('propose_required', gate.reason, { reason: gate.why || 'self_serve_gate', sessionId: plan.sessionId });
       executed.push(row);
       notes.push(isContinue
         ? `- [${inboxSeq}] ${planWho}:回合收了但任务没做完(${gate.brief}),管家没有自动继续(${gate.reason}),已作为提议留给用户;不要把它说成已收工。`

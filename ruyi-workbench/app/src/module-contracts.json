@@ -37684,7 +37684,11 @@
         "STEWARD_AGREEMENT_KINDS",
         "STEWARD_AGREEMENT_OVER_MS",
         "STEWARD_AGREEMENT_ROOM",
+        "STEWARD_ASKS_RE",
         "STEWARD_HOLD_TOOLS",
+        "STEWARD_LEAVE_ALONE_RE",
+        "STEWARD_LET_GO_RE",
+        "STEWARD_SENTENCE_END_RE",
         "handleStewardAgreementRoutes",
         "stewardAgreementAdd",
         "stewardAgreementChain",
@@ -37711,13 +37715,20 @@
         "stewardAgreementsRead",
         "stewardAgreementsTold",
         "stewardHoldEnded",
+        "stewardHoldFits",
         "stewardHoldOf",
         "stewardHoldReason",
         "stewardHoldStops",
         "stewardHoldsTask",
         "stewardImplAgreement",
+        "stewardLetsGo",
         "stewardLookAgain",
-        "stewardWallTime"
+        "stewardNamesThread",
+        "stewardSaysLeaveAlone",
+        "stewardSentenceOf",
+        "stewardTitlesOf",
+        "stewardWallTime",
+        "stewardWordsShared"
       ],
       "requires": [
         {
@@ -37960,6 +37971,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "STEWARD_NEGATED_RE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardAppendDecision",
           "kinds": [
             "call"
@@ -37976,7 +37994,7 @@
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardFoldMessage",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {

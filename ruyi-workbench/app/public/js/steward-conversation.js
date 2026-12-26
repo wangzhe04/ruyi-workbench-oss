@@ -2275,9 +2275,9 @@ export function createStewardConversation({
     // 三态各自的那半句。failed 那一档仍然把后端的错误人话原样带出来（诚实优先，不归一成一句）。
     const stateText = row.tool === 'steward_thread_stop' ? stewardStopReceiptText(stewardStopReceiptOf(result), t)
       : state === 'done' ? t('stewardShell.chat.actionDone')
-      : state === 'failed' ? stewardActErrorMessage(result && result.error, t) || stewardResultReason(result, t)
+      : state === 'failed' ? (result?.error === 'propose_required' && STEWARD_ACT_NEEDS[result.reason] ? t(STEWARD_ACT_NEEDS[result.reason]) : stewardActErrorMessage(result && result.error, t) || stewardResultReason(result, t))   // 要你按的,说清是为什么,不是一律「去设置里确认」
         : t('stewardShell.chat.actionNoReceipt');
-    return t('stewardShell.chat.actionLine', {
+    return t(state === 'failed' ? 'stewardShell.chat.actionNotDoneLine' : 'stewardShell.chat.actionLine', {
       // 116-3 copy P1-1（§8.1 原则 7）：优先用后端给的人话标签（13h 的 stewardActLabel，与「行动流水」
       // 同一批口径）。117j 补上第二道：后端没给 label 时（116-3 之前落盘的历史回合就没有），
       // 回落到【前端那份 i18n 表】而不是工具 id —— 界面上永远不该出现 `steward_thread_continue`

@@ -2,9 +2,12 @@
 // What was agreed with the steward, on a real server whose clock is moved (plan 170, item 6). In about half a minute:
 //   [held]    the person says "leave that thread alone until tomorrow". He speaks in the thread himself: that runs. The thread stops in the middle of
 //             its plan - and the steward does not go on with it, says which sentence holds it back, and a scheduled task does not get into it either.
+//             In that wake the played steward writes the same sentence down again with a day two minutes from now: nothing changes.
+//   [around]  he asks about the weather, and the steward tries to run the scheduled task and to make a new one for that thread: both are refused.
 //   [kept]    after seven summaries that keep nothing, the wish and the promise of the steward are still in the request.
 //   [then]    the day comes: the thread goes on by itself, and the steward hears of it once.
 //   [ended]   what the person takes back in the talk is no longer sent.
+//   [off]     with the steward switched off, a task that the person made himself runs, although its thread was to be left alone.
 // Red before: there was no such list, so the thread went on at once ([held]) and the promise was gone after the first summary ([kept]).
 //   RUYI_TEST_SERVER_JS=<server.js>   the same test on another server
 require('./lib/self-isolate-home.js');
@@ -18,12 +21,14 @@ const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-steward-agreed-')), DAT
 for (const dir of [DATA, WORK]) fs.mkdirSync(dir, { recursive: true });
 const SERVER = path.resolve(process.env.RUYI_TEST_SERVER_JS || path.join(__dirname, '..', 'ruyi-workbench', 'app', 'server.js'));
 
-const HOLD = '合同清单那条，明天下午三点前别动', WISH = '以后给王经理的邮件你永远不要自己发', PROMISE = '三份都齐了以后合成一张总表', BACK = '王经理的邮件现在可以由你发了', CONTINUE = '请继续完成上一个未完成的任务。';
+const HOLD = '合同清单那条，明天下午三点前别动', WISH = '以后给王经理的邮件你永远不要自己发', PROMISE = '三份都齐了以后合成一张总表', BACK = '王经理的邮件现在可以由你发了', CONTINUE = '请继续完成上一个未完成的任务。', OFF = '会议纪要那条先别动，等我回来';
 const textOf = message => typeof message.content === 'string' ? message.content : Array.isArray(message.content) ? message.content.map(part => part.text || '').join('') : '';
-let thread = '', now = 0, summaries = 0, lastRequest = [], results = [], wishId = '', wakes = [];
+let thread = '', now = 0, summaries = 0, lastRequest = [], results = [], wishId = '', wakes = [], again = null, taskId = '';
+const WEATHER = '今天的天气怎么样';
 const threadHeard = [];                                      // what reached the working thread, in order
 const wall = ms => { const at = new Date(ms), two = value => String(value).padStart(2, '0'); return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`; };
 const tomorrow = () => { const at = new Date(now); at.setDate(at.getDate() + 1); at.setHours(15, 0, 0, 0); return at.getTime(); };
+const later = (title, sessionId, minutes) => ({ title, schedule: { kind: 'once', date: wall(now + minutes * 60000).slice(0, 10), at: wall(now + minutes * 60000).slice(11) }, payload: { kind: 'prompt', text: title }, target: { mode: 'existing-session', sessionId } });
 const PROSE = '合同里的数量、单价和交期已经逐项对过，差异都标在备注里。';
 
 function answer(req) {
@@ -40,10 +45,16 @@ function answer(req) {
   }
   lastRequest = messages;
   const call = (name, args) => toolCallFrames(name, args, `call_${wakes.length}_${step}`), say = text => finish(JSON.stringify({ say: text, why: '清单', acts: [], actions: [] }));
+  if (said.startsWith('[收件箱]')) {
+    if (step) { again ||= textOf(after.at(-1)); return say('看过了。'); }
+    wakes.push({ text: said, at: now });
+    return again === null && said.includes(thread) ? (again = '', call('steward_agreement', { action: 'add', kind: 'hold', sessionId: thread, quote: HOLD, until: wall(now + 120000) })) : say('看过了。');
+  }
   if (step) results.push(textOf(after.at(-1)));
-  if (said.startsWith('[收件箱]')) { if (!step) wakes.push({ text: said, at: now }); return say('看过了。'); }
+  if (said.includes(WEATHER) && step < 3) return [() => call('steward_thread_continue', { sessionId: thread, message: '接着做' }), () => call('steward_schedule_run_now', { id: taskId }), () => call('steward_schedule_create', later('再补一次', thread, 3))][step]();
   if (said.includes(HOLD)) return [() => call('steward_agreement', { action: 'add', kind: 'hold', sessionId: thread, quote: HOLD, until: wall(tomorrow()) }), () => call('steward_agreement', { action: 'add', kind: 'wish', quote: WISH }),
     () => call('steward_agreement', { action: 'add', kind: 'promise', text: PROMISE }), () => say('记下了。')][step]();
+  if (said.includes(OFF)) return step ? say('好。') : call('steward_agreement', { action: 'add', kind: 'hold', sessionId: thread, quote: OFF });
   if (said.includes(BACK)) return step ? say('好。') : call('steward_agreement', { action: 'end', id: wishId, quote: BACK });
   return say(PROSE.repeat(500));                             // a talkative steward: the talk is full after a few sentences
 }
@@ -96,11 +107,15 @@ const sent = words => lastRequest.some(message => textOf(message).includes(words
     ok(spoke.status === 200 && await until(() => threadHeard.length === 1, 10000), '[held] the person himself is not held back');
     ok(await until(() => wakes.some(row => row.text.includes(thread)), 20000), '[held] the steward hears that the thread stopped');
     await sleep(1500);
+    const held = (await request('GET', '/api/steward/agreements')).json?.entries?.find(row => row.kind === 'hold');
+    ok(/needs_person/.test(again || '') && held?.until === wall(tomorrow()) && held.text === HOLD, `[held] in a wake without him the same sentence with an earlier day changes nothing (${held?.until}; ${String(again).slice(0, 200)})`);
     ok(threadHeard.length === 1 && wakes.some(row => /说好了先别动这条线程/.test(row.text) && row.text.includes(HOLD)), `[held] the thread is left alone, and the steward is told which sentence it is (${JSON.stringify(threadHeard)})`);
     await clock({ advance: 30 * 60 * 1000 });
     const fires = () => rows('scheduler', 'fires-v1.ndjson').filter(row => row.phase === 'reconciled');
     ok(await until(() => fires().length > 0, 15000) && fires()[0].outcome === 'skipped' && fires()[0].error === 'agreed_hold' && threadHeard.length === 1, '[held] the scheduled task does not get in either, and its history says why: ' + JSON.stringify(fires()[0] || null).slice(0, 300));
-    await request('DELETE', '/api/scheduler/tasks/' + task.json?.task?.id);
+    results = []; taskId = task.json?.task?.id; await say(WEATHER); await sleep(500);
+    ok(results.length === 3 && results.every(text => /agreed_hold/.test(text)) && threadHeard.length === 1, '[around] neither a message, nor the task run now, nor a new task gets into the thread: ' + results.map(text => text.slice(0, 160)).join(' | '));
+    await request('DELETE', '/api/scheduler/tasks/' + taskId);
 
     for (let i = 0; i < 60 && summaries < 7; i++) await say(`第 ${i} 句：现在到哪一步了？`);
     await say('好的。');
@@ -115,6 +130,12 @@ const sent = words => lastRequest.some(message => textOf(message).includes(words
     results = []; await say(BACK + '。'); ok(/"ok":\s*true/.test(results[0] || ''), '[ended] he takes a wish back: ' + (results[0] || '').slice(0, 200));
     await say('还有别的吗？'); const list = (await request('GET', '/api/steward/agreements')).json?.entries || [];
     ok(!lastRequest.some(message => /用户的要求[^\n]*你永远不要自己发/.test(textOf(message))) && !list.some(row => row.id === wishId) && list.some(row => row.kind === 'promise'), '[ended] it is no longer sent and no longer on the page, the promise still is');
+
+    const notes = (await request('POST', '/api/sessions', { title: '会议纪要', cwd: WORK })).json.session.id; thread = notes;
+    const mine = await request('POST', '/api/scheduler/tasks', later('写会议纪要', notes, 6)); results = []; await say(OFF + '。');
+    ok(mine.status < 300 && /"ok":\s*true/.test(results[0] || ''), '[off] his own task, and after it the sentence: ' + (results[0] || '').slice(0, 160));
+    await request('POST', '/api/config', { stewardEnabledV1: false }); await clock({ advance: 7 * 60000 });
+    ok(await until(() => fires().at(-1)?.title === '写会议纪要', 20000) && fires().at(-1).outcome === 'succeeded' && threadHeard.some(text => text.startsWith('写会议纪要')), '[off] the steward is switched off: his task runs (' + JSON.stringify(fires().at(-1) || null).slice(0, 200) + ')');
     ok(fake.errors.length === 0, '[frame] the played models had no mistake of their own' + (fake.errors[0] ? ': ' + fake.errors[0].stack : ''));
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally {

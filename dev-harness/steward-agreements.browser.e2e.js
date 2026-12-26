@@ -1,6 +1,8 @@
 'use strict';
 // "What we agreed" on the page of the steward (plan 170, item 6): the person says it in the talk, sees it in the list with the thread and the day,
-// and takes it off again. In both languages, wide and on a telephone. The rules behind it are in unit/steward-agreements.test.js.
+// and takes it off again. In both languages, wide and on a telephone. When the thread stops unfinished, the line and the button under the wake say that it
+// is his own sentence that holds it back (before, they sent him to the settings, where there was nothing to confirm). The rules behind it are in
+// unit/steward-agreements.test.js.
 //   RUYI_SHOTS=<folder>   keeps the pictures
 require('./lib/self-isolate-home.js');
 const fs = require('node:fs'), path = require('node:path');
@@ -21,9 +23,11 @@ function calls(messages) {
 }
 (async () => {
   try {
-    fx = await startBrowserFixture({ prefix: 'ruyi-steward-agreed-', ok, config: { stewardProviderId: 'fake', desktopMcp: { enabled: false, autodetect: false } },
+    fx = await startBrowserFixture({ prefix: 'ruyi-steward-agreed-', ok, config: { stewardProviderId: 'fake', permissionMode: 'auto', stewardPollMs: 2000, stewardThreadBriefV1: false, desktopMcp: { enabled: false, autodetect: false } },
       provider: async ctx => {
-        const { args, last, step } = calls(ctx.messages);
+        const { args, last, step } = calls(ctx.messages), said = String(ctx.messages.findLast(message => message.role === 'user')?.content || '');
+        if (said.startsWith('先做第一步')) return step ? (ctx.text('第一步好了，还剩两步。'), ctx.stop()) : ctx.toolCall('todo_write', { items: ['核对', '汇总', '交付'].map((text, i) => ({ id: 's' + i, text, status: i ? 'pending' : 'done' })) }, 'todo');
+        if (said.startsWith('[收件箱]')) { ctx.text(reply('月报整理停下来了，我没有接着做。')); return ctx.stop(); }
         if (step === 5 && last?.role === 'tool') refused = JSON.parse(String(last.content));
         if (args) return ctx.toolCall('steward_agreement', args, 'call_' + step);
         ctx.text(reply('记下了：月报整理那条，周五前我不动。')); ctx.stop();
@@ -31,6 +35,7 @@ function calls(messages) {
       prepare: async ({ request: ask, work }) => {
         const open = async title => (await ask('POST', '/api/sessions', { title, cwd: work })).json.session.id;
         thread = await open('月报整理'); handed = await open('供应商对账');
+        await ask('PATCH', '/api/sessions/' + thread, { stewardWatch: true });
         await ask('PATCH', '/api/sessions/' + handed, { stewardWatch: true, stewardWatchNote: '先核对金额，拿不准的先问我' });
       } });
     const list = async () => (await fx.request('GET', '/api/steward/agreements')).json.entries;
@@ -59,7 +64,15 @@ function calls(messages) {
         await closeList();
       }
     }
-    await lang('zh-CN'); await openList();
+    await lang('zh-CN'); await fx.request('POST', '/api/chat/say', { sessionId: thread, message: '先做第一步', whenIdle: 'run' });
+    ok(await fx.waitForEval(`document.getElementById('stewardFeed').textContent.includes('我没有接着做')`, 600), 'the thread stops unfinished, and the steward tells him');
+    for (const [code, words] of [['zh-CN', '你说过先别动这条线程，要动由你按。'], ['en-US', 'You said to leave this thread alone, so this is up to you.']]) {
+      await fx.request('POST', '/api/config', { locale: code }); await fx.reload(); await lang(code); await fx.setLens('steward');
+      const shown = await fx.waitForEval(`(() => { const feed = document.getElementById('stewardFeed'), need = [...feed.querySelectorAll('.steward-act-need')].map(one => one.textContent), line = [...feed.querySelectorAll('[data-receipt="action"]')].map(one => one.textContent); return need.length && line.length ? { need, line } : null; })()`, 200);
+      ok(shown?.need.at(-1) === words && shown.line.at(-1).includes(words) && /^(?:没有做|Not done)/.test(shown.line.at(-1)), `${code}: the line and the button say that it is his own sentence (${JSON.stringify(shown)})`);
+      if (SHOTS) fs.writeFileSync(path.join(SHOTS, `wake-${code}-1280.png`), await fx.screenshot());
+    }
+    await fx.request('POST', '/api/config', { locale: 'zh-CN' }); await fx.reload(); await lang('zh-CN'); await fx.setLens('steward'); await openList();
     const buttonOf = part => `[...${box}.querySelectorAll('.steward-agreed-item')].find(item => item.innerText.includes(${JSON.stringify(part)})).querySelectorAll('button')`;
     await fx.evaluate(`${buttonOf(HOLD)}[0].click(), true`);
     ok(await fx.evaluate(`${buttonOf(HOLD)}.length === 2 && ${box}.innerText.includes('可能马上接着做')`) && (await list()).length === 5, 'one click only asks, and says what will happen');

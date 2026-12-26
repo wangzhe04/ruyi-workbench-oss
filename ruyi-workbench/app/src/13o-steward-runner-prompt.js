@@ -127,8 +127,8 @@ async function stewardDigestHead(sid, stamp) {
 // 故这里是同一批原语的第二个调用方,不是第二个事实源。
 //   · lastSay 取会话头的 summary:那就是上一回合助手最终文本的前 160 字(09 收尾处写的),
 //     不经模型改写,符合 §11.2「诚实:最后一句取原话」;
-//   · 只列「未收工」或「24 小时内收工」的线程,管家会话自己永远不列。
-async function stewardThreadDigestRows(config) {
+//   · 只列「未收工」或「24 小时内收工」的线程,管家会话自己永远不列。keepNoted:收工再久,带着交接时那句话的也列(「说好的事」那一页)。
+async function stewardThreadDigestRows(config, keepNoted = false) {
   const index = await getPretenderProjectionIndex().catch(() => null);
   // 116g:事项标题只在【真有事项文件】时填。「未归类」事项(missionId === sessionId、无事项文件)的
   // 标题就是线程标题,填了等于把同一句话在总览行里重复一次(见下方 missionTitle 处的原注释)。
@@ -172,7 +172,7 @@ async function stewardThreadDigestRows(config) {
     const updatedMs = Date.parse(String(head.updatedAt || ''));
     const settled = derived.state === 'done' || derived.state === 'stopped';
     const recent = Number.isFinite(updatedMs) && (now - updatedMs) <= 24 * 60 * 60 * 1000;
-    if (settled && !recent) continue;      // 收工超过 24 小时的线程不占总览预算
+    if (settled && !recent && !(keepNoted && head.stewardWatchNote)) continue;      // 收工超过 24 小时的线程不占总览预算
     const lastRun = card && card.lastRun ? card.lastRun : null;
     const pendingCount = card && card.pending
       ? (Number(card.pending.permissions) || 0) + (Number(card.pending.questions) || 0) + (Number(card.pending.plans) || 0) + (Number(card.pending.pool) || 0)
