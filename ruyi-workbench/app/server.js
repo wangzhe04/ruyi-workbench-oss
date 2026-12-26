@@ -23457,7 +23457,7 @@ async function isSensitiveHardlinkAlias(filePath, ids) {
 // 只拦【写】(guardFileToolPath write:true),读照旧 —— 不影响 file_read 检查点内容 / 工作流模板。uploads/、webcache/、
 // skills/、playbooks/、agent-worktrees/ 与会话自己放进数据根的普通文件不在此列(用户产物与写代理的隔离工作树)。
 const WRITE_PROTECTED_DATA_DIRS = Object.freeze(['mcp', 'agent-workflows', 'checkpoints', 'scheduler', 'steward', 'missions', 'migrations', 'overlay-tool', 'desktop']);
-const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'claude-mcp-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
+const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'claude-mcp-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'component-tools.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
 function isWriteProtectedDataPath(p) {
   if (!p) return false;
   if (isSensitiveDataPath(p)) return true;
@@ -28378,6 +28378,48 @@ const McpProtocol = (() => {
   return Object.freeze({ session, open, refusal, refused, doubtful, sortOut, HEADERS_DIFFER, NEEDS_MORE });
 })();
 
+// The last list of tools that every component of the toolbox gave. A component that Ruyi starts is often still starting when the first
+// turn begins; the turn then takes this list (04 toolsMeanwhile) and the first call waits for the component (04 keptToolArrives).
+// Kept are names, descriptions, schemas and the mark by which a component says that a tool starts work or costs money (04ja): no
+// arguments, no results, nothing of the user. A list belongs to the very program that gave it (keyOf). It decides nothing: who may use
+// a tool, its level and its price are judged where a live list is judged (04 componentToolList), and that is what the mark is for.
+// 04 opens it with what it needs (create = DurableJsonStore.create, folder of the data, whether this process writes), so nothing points out of here.
+const openComponentTools = ((fs, path, crypto) => ({ create, folder, mayWrite }) => {
+  const COMPONENTS = 20, BYTES = 512 * 1024, MARK = 'ruyi.hyperlink/tool';   // as many as can be registered; a longer list is not kept at all
+  const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const trim = tools => tools.filter(t => plain(t) && typeof t.name === 'string' && t.name).map(t => ({ name: t.name,
+    ...(typeof t.description === 'string' ? { description: t.description } : {}), ...(plain(t.inputSchema) ? { inputSchema: t.inputSchema } : {}),
+    ...(plain(t._meta) && t._meta[MARK] !== undefined ? { _meta: { [MARK]: t._meta[MARK] } } : {}) }));
+  const usable = row => plain(row) && typeof row.key === 'string' && Array.isArray(row.tools) && JSON.stringify(row.tools).length <= BYTES;
+  const store = create({ id: 'component-tools', file: () => path.join(folder(), 'component-tools.json'), schemaVersion: 1, quarantine: false,
+    defaultValue: () => ({ schema: 1, lists: {} }),
+    sanitize: value => ({ schema: 1, lists: Object.fromEntries(Object.entries(plain(value.lists) ? value.lists : {}).filter(([, row]) => usable(row)).map(([id, row]) => [id, { key: row.key, tools: trim(row.tools) }])) }),
+    capacity: [{ path: 'lists', max: COMPONENTS }] });
+  // Which program: the registration word for word (version, command, variables, declarations), and size and time of the files it
+  // starts, for a repair under the same version. Only the digest is kept.
+  // The registry hands out the same objects for two seconds, then reads the files again (04 scanToolboxComponents).
+  const keys = new WeakMap();
+  function keyOf(component) {
+    if (!keys.has(component)) keys.set(component, digest(component));
+    return keys.get(component);
+  }
+  function digest(component) {
+    const { command, args, cwd } = component.run;
+    const stamp = file => { try { const st = fs.statSync(path.resolve(cwd, file)); return st.isFile() ? [st.size, st.mtimeMs] : 0; } catch { return 0; } };
+    return crypto.createHash('sha256').update(JSON.stringify([component, [command, ...args].map(stamp)])).digest('hex');
+  }
+  function of(id, key) {
+    const lists = store.readSync().lists, row = Object.hasOwn(lists, id) ? lists[id] : null;
+    return key && row?.key === key && row.tools.length ? row.tools : null;
+  }
+  function keep(id, key, tools) {
+    const { [id]: before, ...others } = store.readSync().lists, now = { key, tools: trim(tools) };
+    if (!mayWrite() || JSON.stringify(before) === JSON.stringify(now)) return;
+    store.write({ schema: 1, lists: { ...others, [id]: now } }).catch(() => {});   // the newest last: the oldest goes when there are too many
+  }
+  return Object.freeze({ keyOf, of, keep, forget: store.invalidate });
+})(require('fs'), require('path'), require('crypto'));
+
 // 04m-question-form.js - somebody else wants something from the user and describes it as a form or as a web address: Kimi Code
 // (05b) or a connector that speaks MCP 2026-07-28 (04, elicitation). Here the description becomes questions of the window, and
 // the answers become the values that were asked for.
@@ -30080,7 +30122,9 @@ async function mcpListTools(client, timeoutMs) {
   const tools = await mcpListAllTools((method, params, limit) => client._rpc(method, { ...params, ...say }, limit), timeoutMs, page => { good = Math.min(good, client.wire.goodFor(page)); });
   client._toolsUntil = Date.now() + good;
   client.hostTools = host ? tools.filter(t => t?._meta?.[MCP_HOST_ONLY]) : [];
-  return client.toolbox ? tools.filter(t => !t?._meta?.[MCP_HOST_ONLY]) : tools;
+  const offered = client.toolbox ? tools.filter(t => !t?._meta?.[MCP_HOST_ONLY]) : tools;
+  if (client.keptAs) KeptToolLists.keep(client.id, client.keptAs, offered);
+  return offered;
 }
 // In the new way nobody tells us that the list of tools has changed, the server only says how long it is good for. Read again
 // behind the back of whoever asks: they get the list that is there, the next one gets the new one.
@@ -31437,6 +31481,17 @@ function toolboxMcpEntry(c) {
   const cleaned = c.kind === 'mcp' ? sanitizeExternalMcpServer({ id: 'toolbox-' + c.id, label: c.name, command: c.run.command, args: c.run.args, cwd: c.run.cwd, env: c.run.env }) : null;
   return cleaned && { id: cleaned.id, label: cleaned.label, command: cleaned.command, args: cleaned.args, cwd: cleaned.cwd || undefined, env: cleaned.env, _toolbox: c.id, ...(c.bundled ? { _bundled: true } : {}) };
 }
+const KeptToolLists = openComponentTools({ create: DurableJsonStore.create, folder: () => paths.data, mayWrite: () => !RUNTIME.isMcpChild });
+// '' = this entry is not what the registration says now.
+function keptToolsKey(entry) {
+  const component = entry._toolbox && scanToolboxComponents().find(c => c.id === entry._toolbox), now = component && toolboxMcpEntry(component);
+  return now && mcpEntryFingerprint(now) === mcpEntryFingerprint(entry) ? KeptToolLists.keyOf(component) : '';
+}
+// The list by which a tool of a component is judged (04k): its own, or the one it gave last time while it is not there.
+function componentToolList(serverId) {
+  const client = mcpClients.get(serverId), component = !client && scanToolboxComponents().find(c => 'toolbox-' + c.id === serverId);
+  return client?.tools || component && KeptToolLists.of(serverId, KeptToolLists.keyOf(component)) || undefined;
+}
 function componentWithheld(component, config) {
   if (componentUpdate(component)) return 'version';
   if (!component.bundled || !component.rules.storesText || !config) return '';
@@ -32126,7 +32181,8 @@ async function getMcpClient(entry) {
     // 组件可能在这一轮开始之后被停用(或打开了隐私保护),而这一轮还拿着旧配置:起新进程之前按【现在】的配置再认一次。
     if (entry._toolbox && !resolveExternalMcpServers(await readConfig()).some(e => e.id === entry.id)) return null;
     const client = (entry.transport === 'sse' || entry.transport === 'http') ? new McpHttpClient(entry) : new McpStdioClient(entry);
-    if (entry._toolbox) Object.assign(client, { toolbox: true, hyperlink: RuyiHyperLink.speaks(entry.id) });
+    // keptAs before the start: the list belongs to the program that is started now, whatever replaces it meanwhile.
+    if (entry._toolbox) Object.assign(client, { toolbox: true, hyperlink: RuyiHyperLink.speaks(entry.id), keptAs: keptToolsKey(entry) });
     mcpStartingClients.set(entry.id, client);
     try {
       await client.start();
@@ -32169,6 +32225,22 @@ async function getBridgedClient(serverId, config) {
   const entry = (list || []).find(s => s.id === serverId);
   if (!entry || (!entry.command && !entry.url)) return null; // 49c:远程条目无 command,认 url
   return getMcpClient(entry);
+}
+// A tool that was offered from the kept list (toolsMeanwhile). The call waits here for its component, before anybody judges it or
+// asks the user, so that everything after this goes by what the component says now. The wait ends with the start itself (each
+// question of a start has 8 s) or with Stop. null = go on. Otherwise the answer for the model: nothing was done.
+async function keptToolArrives(route, name, input, config, signal) {
+  const bridge = resolveBridge(route, unwrapToolInvokeCall({ name, input }).name);
+  if (!bridge?.kept) return null;
+  const component = scanToolboxComponents().find(c => 'toolbox-' + c.id === bridge.serverId);
+  const own = component?.name || bridge.serverId, en = component?.nameEn || own;
+  let client;
+  try { client = await mcpUnlessStopped(getBridgedClient(bridge.serverId, config).catch(() => null), signal); }
+  catch { return { ok: false, code: 'stopped', error: '已停止,没有执行。/ Stopped. Nothing was done.' }; }
+  if (!client) return { ok: false, code: 'component-not-started', error: `「${own}」没有启动成功,这次没有执行。/ ${en} did not start. Nothing was done. (${bridgedServerUnavailableMessage(bridge.serverId)})` };
+  if (client.tools.some(t => t?.name === bridge.toolName)) return null;
+  const now = client.tools.map(t => t?.name).filter(Boolean).slice(0, 40).join(', ') || '-';
+  return { ok: false, code: 'tool-gone', error: `「${own}」现在没有 ${bridge.toolName} 这个工具了,这次没有执行。现在有:${now}。/ ${en} no longer has the tool ${bridge.toolName}. Nothing was done. It has now: ${now}.` };
 }
 
 // Stable, reversible-ish server-id sanitizer for the bridged tool-name prefix. Non [A-Za-z0-9_] -> _.
@@ -32419,7 +32491,9 @@ async function collectBridgedToolsForTurn(config) {
     if (done) return done;
     rescan.catch(() => null);
     const partial = inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true }) : null;
-    return partial && partial.tools.length > cached.value.tools.length ? partial : cached.value;
+    // 数的是活着的工具。旧目录里有留着的清单时,一样多也用新的:那个组件这会儿可能已经来了,也可能起不来了。
+    const live = catalog => Object.values(catalog.route).filter(target => !target.kept).length, before = live(cached.value);
+    return partial && (live(partial) > before || live(partial) === before && before < cached.value.tools.length) ? partial : cached.value;
   }
   if (cached) {
     if (Date.now() >= cached.expiresAt) void collectBridgedTools(config, false, entries).catch(() => null);
@@ -32504,6 +32578,16 @@ function cachedMcpToolNames(entry) {
   return known && known.map(t => t.name);
 }
 
+// 登记的组件还没进这一次的目录时用什么:刚好起来了就用它自己的清单;还在起就用它上一次给的(KeptToolLists)。
+// 起不来的、没人在起的都没有。用户自己配的连接器不走这里。
+function toolsMeanwhile(entry) {
+  if (!entry?._toolbox) return null;
+  const live = cachedMcpTools(entry);
+  if (live) return { entry, list: live };
+  const list = mcpClientPending.has(entry.id) ? KeptToolLists.of(entry.id, keptToolsKey(entry)) : null;
+  return list && { entry, list, kept: true };
+}
+
 // 把各条目收集到的工具清单按条目顺序拼成 { tools, route }。完整扫描与回合入口的「已起来的部分」用同一个拼法。
 // 前缀分配:起不来的条目(null)不占前缀(修前口径);拼「已起来的部分」时(partial),还在握手的条目(undefined)【先占住】
 // 它的前缀 —— 否则排在后面、id 归一后撞前缀的条目这一回合拿到裸前缀,下一回合原主人起来又把裸前缀拿回去,历史里的
@@ -32513,7 +32597,7 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
   const route = {};
   const prefixOwner = new Map();   // 前缀 -> 占用它的 serverId
   for (let index = 0; index < collected.length; index++) {
-    const item = collected[index];
+    const item = collected[index] || toolsMeanwhile(entries[index]) || collected[index];
     if (item === undefined && partial && entries[index]) {
       const reserved = sanitizeServerId(entries[index].id);
       if (!prefixOwner.has(reserved)) prefixOwner.set(reserved, entries[index].id);
@@ -32535,7 +32619,7 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       // Never overwrite an already-claimed name (defensive; prefixes make collisions unlikely).
       if (route[bridgedName]) continue;
       // _toolbox 只由登记发现写入,显式配置的条目带不进来。权限分档按它认组件,不按工具名。
-      route[bridgedName] = { serverId: entry.id, toolName: t.name, ...(entry._toolbox ? { toolbox: entry._toolbox } : {}), ...(entry._bundled ? { bundled: true } : {}) };
+      route[bridgedName] = { serverId: entry.id, toolName: t.name, ...(entry._toolbox ? { toolbox: entry._toolbox } : {}), ...(entry._bundled ? { bundled: true } : {}), ...(item.kept ? { kept: true } : {}) };
       const parameters = conformingToolSchema(t.inputSchema);
       // 参与 HyperLink 的组件:说明与等待参数由模块表给(04k offer)。其余工具原样。
       const shown = entry._toolbox ? RuyiHyperLink.offer(entry, t, list, parameters) : null;
@@ -46857,7 +46941,7 @@ Object.assign(RuyiHyperLink, (() => {
   // The role of a tool at the component behind this server id, or nothing.
   function roleOf(server,tool) {
     const found=typeof server==='string' && server.startsWith('toolbox-')?RuyiHyperLinkModules.find(scanToolboxComponents(),m=>m.server===server):null;
-    return found?toolOf(found.module,tool,{component:found.component,tools:mcpClients.get(server)?.tools}):null;
+    return found?toolOf(found.module,tool,{component:found.component,tools:componentToolList(server)}):null;
   }
   // Programs of this computer that a call opens, for the queue of shared programs (06ga). Nothing for an unknown tool.
   async function programs(server,tool,input,config) {
@@ -46890,7 +46974,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (!route && !bare && !/^(?:mcp__toolbox-|toolbox_)/.test(name)) return false;
     return RuyiHyperLinkModules.list(scanToolboxComponents()).some(({module,component})=>{
       if (!module?.server || route && route.serverId!==module.server) return false;
-      const about={component,tools:mcpClients.get(module.server)?.tools};
+      const about={component,tools:componentToolList(module.server)};
       return (route?[route.toolName]:RuyiHyperLinkModules.namesOf(module,about)).some(tool=>
         toolOf(module,tool,about)?.paid===true && (route || (bare ? tool===name : calledAs(module.server,tool).includes(name))));
     });
@@ -46898,10 +46982,10 @@ Object.assign(RuyiHyperLink, (() => {
   // Whether a component with a declaration says that this tool starts work. Such a tool is no reading tool, whatever its name.
   const startsWork=route=>{ const found=typeof route?.serverId==='string' && route.serverId.startsWith('toolbox-') &&
       RuyiHyperLinkModules.find(scanToolboxComponents(),m=>m.server===route.serverId);
-    return !!found && found.module.source==='declared' && toolOf(found.module,route.toolName,{component:found.component,tools:mcpClients.get(route.serverId)?.tools})?.role==='submit'; };
+    return !!found && found.module.source==='declared' && toolOf(found.module,route.toolName,{component:found.component,tools:componentToolList(route.serverId)})?.role==='submit'; };
   // A component with paid tools is never handed to a command-line engine to run by itself: there nobody would ask.
   const paidComponent=server=>typeof server==='string' && server.startsWith('toolbox-') && RuyiHyperLinkModules.list(scanToolboxComponents()).some(({module,component})=>
-    module?.server===server && RuyiHyperLinkModules.namesOf(module,{component,tools:mcpClients.get(server)?.tools}).some(toolName=>paidTool({serverId:server,toolName})));
+    module?.server===server && RuyiHyperLinkModules.namesOf(module,{component,tools:componentToolList(server)}).some(toolName=>paidTool({serverId:server,toolName})));
   Object.assign(RuyiHyperLink,{askHolders,startsWork,paidComponent});
   // Problems of the declaration of one component, for the settings page.
   function declaration(component) {
@@ -73792,18 +73876,18 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             // (spawn_agent 仍列在这里:旧模型可能凭记忆调它,拒绝口径要一致)。
             resultObj = { ok: false, error: '子代理不可再派生子代理' };
           } else {
-            const bridge = resolveBridge(bridgedRoute, tc.name);
+            const bridge = resolveBridge(bridgedRoute, tc.name), late = allows(tc.name, bridge) ? await keptToolArrives(bridgedRoute, tc.name, args, config, ctrl?.signal) : null;   // 组件还在起:等它来了再判
             const ntier = bridge ? bridgedToolTier(bridge, config, args) : nativeToolTier(tc.name);   // 审计 A③:按本次入参抬档
-            const refused = !allows(tc.name, bridge) ? { ok: false, error: `Agent 角色 '${role && role.id || ''}' 未授权工具 ${tc.name}` }
+            const refused = late || (!allows(tc.name, bridge) ? { ok: false, error: `Agent 角色 '${role && role.id || ''}' 未授权工具 ${tc.name}` }
             // v0.9-S6 tierFilter enforcement (defense-in-depth): the tool set was already filtered to `tier`,
             // but a misbehaving model could still emit a tool_call above its tier (e.g. a read-tier sub calling
             // file_write). Refuse it at execution time — independent of permission mode — so a read sub can
             // NEVER mutate the filesystem even under bypass. Ranks: read<edit<exec.
             // P2-9: 单一事实源见 00-boot.js 的 TOOL_TIER_RANK
-              : (TOOL_TIER_RANK[ntier] ?? 2) > (TOOL_TIER_RANK[tier] ?? 0) ? { ok: false, code: 'tool_tier_exceeded', error: `${tc.name} 需要 toolTier '${ntier}',本代理启动时只给了 '${tier}',已拒绝。这不是会话权限问题:换别的办法能做完就照常做完;在最后的结论里说一句(不要写进交付的文件),需要它时由主线程以更高的 toolTier 重新启动。` } : null;
+              : (TOOL_TIER_RANK[ntier] ?? 2) > (TOOL_TIER_RANK[tier] ?? 0) ? { ok: false, code: 'tool_tier_exceeded', error: `${tc.name} 需要 toolTier '${ntier}',本代理启动时只给了 '${tier}',已拒绝。这不是会话权限问题:换别的办法能做完就照常做完;在最后的结论里说一句(不要写进交付的文件),需要它时由主线程以更高的 toolTier 重新启动。` } : null);
             if (refused) {
-              if (refused.code && interactivePermissions) throw new Error(`delegation permission denied: ${tc.name} exceeds ${tier}`);
-              recordToolBlock(tc, args, refused, true);
+              if (refused !== late && refused.code && interactivePermissions) throw new Error(`delegation permission denied: ${tc.name} exceeds ${tier}`);
+              recordToolBlock(tc, args, refused, refused !== late);
               await settle(tc, refused);
               continue;
             }
@@ -80737,7 +80821,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // v0.7d: bridged (external/desktop MCP) tools carry a serverId__tool prefix; route them to the
           // MCP stdio client. v0.8-S0: their tier now comes from BRIDGED_TOOL_TIERS (keyed by the
           // unprefixed bridge.toolName) so ACC's read-only family auto-allows in 'default' mode.
-          const bridge = resolveBridge(bridgedRoute, tc.name);
+          const bridge = resolveBridge(bridgedRoute, tc.name), late = await keptToolArrives(bridgedRoute, tc.name, args, config, ctrl?.signal);   // 组件还在起:等它来了再判档、再问人
           const tier = bridge ? bridgedToolTier(bridge, config, args) : nativeToolTier(tc.name);   // 审计 A③:按本次入参抬档
           // 116f(§3.5 末段):管家会话用独立权限模式 'steward'(不进 PERMISSION_MODES)—— steward_* 一律
           // allow(read/edit/exec 都不弹权限窗:真正的边界由 13g 工具内部的 stewardMayAct、永久豁免清单与
@@ -80745,7 +80829,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // 不会被 offer(07 的 stewardSession 分支),真被调到只可能是伪造/回放,直接 block(防御纵深)。
           let gate = isStewardTurn
             ? (isStewardToolName(tc.name) ? 'allow' : 'block')
-            : gateWithLiveMode(tier, tc.name, args);
+            : late ? 'block' : gateWithLiveMode(tier, tc.name, args);
           // 等共用的程序可能等上几分钟:这期间档位收紧了,就不能照等之前的判定执行。
           const gateBefore = gate;
           let shared; const hold = {}, stopped = () => Boolean(ctrl?.signal?.aborted);
@@ -80788,8 +80872,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // 2026-10:桥接目标同样判(内置桌面 MCP 的命令族 / 桌面族 / 转调器,见 07 toolDisabledByPolicy;外部 MCP 恒放行)。
           // 管家回合不判:它的工具面只有 steward_*,非管家工具在上面的 gate 里已经一律 block。
           const policyOff = await toolSwitchedOffNow(isStewardTurn, tc.name, config, session, bridge);   // 此刻的开关,不是回合开头的
-          if (policyOff) {
-            resultObj = toolDisabledResult(tc.name, policyOff);
+          if (late || policyOff) {
+            resultObj = late || toolDisabledResult(tc.name, policyOff);
           } else if (gate === 'block') {
             resultObj = { ok: false, error: `blocked by permission mode '${effectivePermissionModeNow()}' (${tier} tool)` };
           } else {
@@ -97594,6 +97678,7 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
   // 这道闸拦的是 MCP / CLI 路径,以及没被解开的 permission_prompt 与 tool_invoke_* 自指(壳还原最多剥两层,剩下的在这里拒)。
   if (!nativeToolAvailableInContext(targetName)) return ManagedMcp.rejected({ code: 'privacy.mcp_native_turn_required' });
   if (isControlPlaneToolName(targetName)) return { ok: false, error: 'control-plane tools cannot be invoked through a proxy' };
+  const paid = RuyiHyperLink.paidTool(targetName);   // 问人那一刻知道的
   const config = await readConfig();
   const options = await adaptiveSessionOptions(ctx);
   const { desktopOverride } = options;
@@ -97612,6 +97697,10 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
     return { ok: false, code: 'unknown-tool', error: `tool not found: ${targetName}. Call tool_search first.${didYouMean.length ? ` Did you mean: ${didYouMean.join(', ')}?` : ''}`, didYouMean, hint: 'use tool_search {query} to find the exact tool name and its tier' };
   }
   const bridge = resolveBridge(bridged.route, targetName);
+  const late = await keptToolArrives(bridged.route, targetName, {}, config, ctx?.signal);
+  if (late) return late;
+  // 命令行引擎的权限在这之前就判过了,按的是留着的清单;组件刚刚来了,说它要花钱。请模型再调一次,那一次会按现在的清单问人。
+  if (!paid && RuyiHyperLink.paidTool(targetName)) return { ok: false, code: 'tool-costs-money', error: '这个工具要花钱,它的组件启动完才知道。这次没有执行;请再调一次,到时会先问用户。/ This tool costs money, which was known only when its component had started. Nothing was done. Call it again, so that the user can be asked first.' };
   // 审计 A③:桥接目标的档按【本次入参】判(get_clipboard_image 带 save_path 是写,目录里无参的档是 read)——
   // 目录档与入参档不一致时以入参档为准,否则带落盘参数的这一次既过不了 _read(抬档)也过不了 _edit(目录说 read)。
   // 2026-10:代理档【不低于】目标档就放行 —— 权限闸按代理档判,用 edit/exec 档的代理调 read 工具只会多问、不会少问;
@@ -139295,7 +139384,7 @@ const DataFolders = ((io, p, cryptoApi) => {
   // OPTIONAL ones can be included on request. The others describe this run or this machine, or are older copies.
   const OPTIONAL = Object.freeze({ webcache: 'cache', 'agent-worktrees': 'worktrees' });
   // quarantine-v1: what a crash had left behind and a check of 3.1 or 3.2 put aside. Some of it can be sealed, and nobody would notice there.
-  const TOP = Object.freeze({ ...OPTIONAL, '.work-data': 'old-copies', 'quarantine-v1': 'old-copies', 'gemma2-resident-owners': 'runtime', 'runtime.json': 'runtime', 'mcp-host-v1.json': 'runtime', 'claude-mcp-sync.json': 'runtime', 'kimi-mcp-sync.json': 'runtime', 'last-start-error.json': 'runtime', 'ruyi-incomplete.json': 'runtime' });
+  const TOP = Object.freeze({ ...OPTIONAL, '.work-data': 'old-copies', 'quarantine-v1': 'old-copies', 'gemma2-resident-owners': 'runtime', 'runtime.json': 'runtime', 'mcp-host-v1.json': 'runtime', 'component-tools.json': 'runtime', 'claude-mcp-sync.json': 'runtime', 'kimi-mcp-sync.json': 'runtime', 'last-start-error.json': 'runtime', 'ruyi-incomplete.json': 'runtime' });
   const STAGE = /\.\d{1,10}\.[a-f0-9]{8}\.tmp$/;
   function omitReason(rel, include = []) {
     const low = rel.toLowerCase(), top = low.split('/')[0];

@@ -179,6 +179,10 @@
       "note": "3.3(155 号文 EXT-16): MCP 的两种说法(握手＋会话 / 2026-07-28 每次请求自带说明)与怎么认出服务器会哪一种;零出边,两个客户端在 04"
     },
     {
+      "file": "04n-component-tools.js",
+      "note": "3.5: the last list of tools of every component of the toolbox (04 KeptToolLists), used in a turn that begins while the component is still starting; names, descriptions, schemas and role marks only, bound to the program that gave them; no outgoing edges"
+    },
+    {
       "file": "04m-question-form.js",
       "note": "3.3(155 号文 EXT-16 第二步): 别人(Kimi Code、连接器)要用户填的表和要打开的网址 → 窗口里的题,答案 → 值;连接器那边的三道保护也在这里;零出边"
     },

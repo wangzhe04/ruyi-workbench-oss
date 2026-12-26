@@ -297,6 +297,7 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
   // 这道闸拦的是 MCP / CLI 路径,以及没被解开的 permission_prompt 与 tool_invoke_* 自指(壳还原最多剥两层,剩下的在这里拒)。
   if (!nativeToolAvailableInContext(targetName)) return ManagedMcp.rejected({ code: 'privacy.mcp_native_turn_required' });
   if (isControlPlaneToolName(targetName)) return { ok: false, error: 'control-plane tools cannot be invoked through a proxy' };
+  const paid = RuyiHyperLink.paidTool(targetName);   // 问人那一刻知道的
   const config = await readConfig();
   const options = await adaptiveSessionOptions(ctx);
   const { desktopOverride } = options;
@@ -315,6 +316,10 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
     return { ok: false, code: 'unknown-tool', error: `tool not found: ${targetName}. Call tool_search first.${didYouMean.length ? ` Did you mean: ${didYouMean.join(', ')}?` : ''}`, didYouMean, hint: 'use tool_search {query} to find the exact tool name and its tier' };
   }
   const bridge = resolveBridge(bridged.route, targetName);
+  const late = await keptToolArrives(bridged.route, targetName, {}, config, ctx?.signal);
+  if (late) return late;
+  // 命令行引擎的权限在这之前就判过了,按的是留着的清单;组件刚刚来了,说它要花钱。请模型再调一次,那一次会按现在的清单问人。
+  if (!paid && RuyiHyperLink.paidTool(targetName)) return { ok: false, code: 'tool-costs-money', error: '这个工具要花钱,它的组件启动完才知道。这次没有执行;请再调一次,到时会先问用户。/ This tool costs money, which was known only when its component had started. Nothing was done. Call it again, so that the user can be asked first.' };
   // 审计 A③:桥接目标的档按【本次入参】判(get_clipboard_image 带 save_path 是写,目录里无参的档是 read)——
   // 目录档与入参档不一致时以入参档为准,否则带落盘参数的这一次既过不了 _read(抬档)也过不了 _edit(目录说 read)。
   // 2026-10:代理档【不低于】目标档就放行 —— 权限闸按代理档判,用 edit/exec 档的代理调 read 工具只会多问、不会少问;

@@ -4262,7 +4262,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // v0.7d: bridged (external/desktop MCP) tools carry a serverId__tool prefix; route them to the
           // MCP stdio client. v0.8-S0: their tier now comes from BRIDGED_TOOL_TIERS (keyed by the
           // unprefixed bridge.toolName) so ACC's read-only family auto-allows in 'default' mode.
-          const bridge = resolveBridge(bridgedRoute, tc.name);
+          const bridge = resolveBridge(bridgedRoute, tc.name), late = await keptToolArrives(bridgedRoute, tc.name, args, config, ctrl?.signal);   // 组件还在起:等它来了再判档、再问人
           const tier = bridge ? bridgedToolTier(bridge, config, args) : nativeToolTier(tc.name);   // 审计 A③:按本次入参抬档
           // 116f(§3.5 末段):管家会话用独立权限模式 'steward'(不进 PERMISSION_MODES)—— steward_* 一律
           // allow(read/edit/exec 都不弹权限窗:真正的边界由 13g 工具内部的 stewardMayAct、永久豁免清单与
@@ -4270,7 +4270,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // 不会被 offer(07 的 stewardSession 分支),真被调到只可能是伪造/回放,直接 block(防御纵深)。
           let gate = isStewardTurn
             ? (isStewardToolName(tc.name) ? 'allow' : 'block')
-            : gateWithLiveMode(tier, tc.name, args);
+            : late ? 'block' : gateWithLiveMode(tier, tc.name, args);
           // 等共用的程序可能等上几分钟:这期间档位收紧了,就不能照等之前的判定执行。
           const gateBefore = gate;
           let shared; const hold = {}, stopped = () => Boolean(ctrl?.signal?.aborted);
@@ -4313,8 +4313,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // 2026-10:桥接目标同样判(内置桌面 MCP 的命令族 / 桌面族 / 转调器,见 07 toolDisabledByPolicy;外部 MCP 恒放行)。
           // 管家回合不判:它的工具面只有 steward_*,非管家工具在上面的 gate 里已经一律 block。
           const policyOff = await toolSwitchedOffNow(isStewardTurn, tc.name, config, session, bridge);   // 此刻的开关,不是回合开头的
-          if (policyOff) {
-            resultObj = toolDisabledResult(tc.name, policyOff);
+          if (late || policyOff) {
+            resultObj = late || toolDisabledResult(tc.name, policyOff);
           } else if (gate === 'block') {
             resultObj = { ok: false, error: `blocked by permission mode '${effectivePermissionModeNow()}' (${tier} tool)` };
           } else {
