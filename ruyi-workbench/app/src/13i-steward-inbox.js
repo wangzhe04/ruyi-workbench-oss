@@ -1549,10 +1549,11 @@ async function startStewardInbox(config) {
   return { ok: true, running: true, enabled: true };
 }
 
-function stopStewardInbox() {
+// closing:程序要关了(13ax 关窗口 / 装更新、13 的 Ctrl+C 与异常退出)。不是用户按的停,还等着的事不放弃(13m stewardStopRunner)。
+function stopStewardInbox({ closing = false } = {}) {
   // 116f(§8.6「一键停机常驻且永远可点」):停机停的是【轮询 + 在途管家回合 + 回合队列】三样。
   // 放在最前:即使下面清 timer 抛错,回合队列也已经停了。线程自己的回合不受影响(那由线程的权限门管)。
-  if (typeof StewardHooks.stopRunner === 'function') { try { StewardHooks.stopRunner(); } catch { /* 旁路 */ } }
+  if (typeof StewardHooks.stopRunner === 'function') { try { StewardHooks.stopRunner({ closing }); } catch { /* 旁路 */ } }
   if (stewardRuntime.timer) { clearInterval(stewardRuntime.timer); stewardRuntime.timer = null; }
   stewardClearWake();
   stewardRuntime.running = false;

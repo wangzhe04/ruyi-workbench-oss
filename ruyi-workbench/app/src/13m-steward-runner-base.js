@@ -354,10 +354,18 @@ async function stewardUnhandledRows(now = Date.now()) {
     .sort((a, b) => stewardSeqOf(a) - stewardSeqOf(b)).slice(-STEWARD_REPLAY_MAX);
 }
 
-function stewardStopRunner() {
+// 两种停,差别只在还排着的那些事:
+//   用户按了「停」 —— 就此放下(一直如此),重启也不翻出来;没做完的线程照旧由启动时的恢复检查看。
+//   程序要关了(closing:关窗口、装更新、Ctrl+C,13ax 与 13 的两条收尾)—— 谁也没说不要它们:队原样留着、一条都不记成处理过,
+//   下次启动接着来。队不清空是要紧的:正在收尾的那一回合还会写一次「处理到第几条」,清空了它就会越过还等着的那几条。
+function stewardStopRunner({ closing = false } = {}) {
   stewardRunnerRuntime.stopped = true;
   if (stewardRunnerRuntime.debounceTimer) { clearTimeout(stewardRunnerRuntime.debounceTimer); stewardRunnerRuntime.debounceTimer = null; }
   const inflight = stewardRunnerRuntime.inflight;
+  if (closing) {
+    if (inflight) { inflight.cancelled = 'stopped'; stewardAbortInflight(inflight); }
+    return { ok: true, stopped: true };
+  }
   const dropped = [...stewardRunnerRuntime.queue, ...stewardRunnerRuntime.taken, ...((inflight && inflight.events) || [])];
   stewardRunnerRuntime.queue = [];
   stewardRunnerRuntime.taken = [];
@@ -366,7 +374,7 @@ function stewardStopRunner() {
     inflight.settled = true;
     stewardAbortInflight(inflight);
   }
-  void stewardNoteHandled(dropped);   // 用户按了停:排着的就此放下(一直如此),重启也不翻出来;没做完的线程照旧由启动时的恢复检查看
+  void stewardNoteHandled(dropped);
   return { ok: true, stopped: true };
 }
 function stewardResumeRunner() {

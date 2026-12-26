@@ -10,7 +10,7 @@ const fs = require('node:fs'), Module = require('node:module'), os = require('no
 const { startFakeProvider, textFrames, usageFrame } = require('./fake-openai-provider');
 
 const SERVER = path.resolve(process.env.RUYI_TEST_SERVER_JS || path.join(__dirname, '../../ruyi-workbench/app/server.js'));   // the variable: the same tests on an older server.js, as in lib/server-internals
-const NAMES = ['startStewardInbox', 'stewardClearWake', 'stewardRuntime', 'stewardRunnerRuntime', 'runStewardTurn', 'createSession', 'updateSessionMeta', 'loadSession', 'saveSession', 'RUYI_EVENTS', 'StewardHooks', 'stewardInboxRetryDelay', 'stewardScheduleInboxDrain', 'stewardOnInboxBatch'];
+const NAMES = ['startStewardInbox', 'stewardClearWake', 'stewardRuntime', 'stewardRunnerRuntime', 'runStewardTurn', 'createSession', 'updateSessionMeta', 'loadSession', 'saveSession', 'RUYI_EVENTS', 'StewardHooks', 'stewardInboxRetryDelay', 'stewardScheduleInboxDrain', 'stewardOnInboxBatch', 'desktopLifetimeStopInfrastructure', 'WorkDataMaintenanceHooks'];
 let program = null;
 function load() {
   program ||= vm.compileFunction(fs.readFileSync(SERVER, 'utf8').replace(/^#![^\n]*/, '') + `\n;return { ${NAMES.join(', ')} };`, ['exports', 'require', 'module', '__filename', '__dirname'],
@@ -52,6 +52,9 @@ world.crash = () => {
   stewardRuntime.running = false; stewardRunnerRuntime.stopped = true;       // the copy is still in memory: it must not do anything more
   world.running = null;
 };
+// The ordinary end: what the closing of the window and Ctrl+C both call (13ax, 13), and the time a closing program takes for its last writes.
+world.closed = async () => { const app = world.running; app.StewardHooks.stopInbox({ closing: true }); await world.quiet(app); world.crash(); };
+world.quiet = async app => { for (let i = 0; i < 400 && app.stewardRunnerRuntime.inflight; i++) await new Promise(resolve => startTimer(resolve, 10)); await new Promise(resolve => startTimer(resolve, 120)); };
 world.start = async beforeFirstLook => {
   world.crash();
   world.running = load();

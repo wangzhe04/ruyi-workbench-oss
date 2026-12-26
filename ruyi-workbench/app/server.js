@@ -111233,7 +111233,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 第123波 M1:关服收尾一并停掉调度器 tick(clearInterval + 代际自增,在途 tick 尽快退出)——
   // 与上面那条管家收件箱同款。直调(前向边 13 → 13s 已登记);开关关时它从未起过 timer,调用是无操作。
   // 走查 2026-10-08:在途的 Agent CLI 回合子进程一并收掉(stopAllActiveTurnsSync,见其头注),修前它们在这条路上变孤儿。
-  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { DocumentReadingHooks.stop?.(); } catch { /* ignore */ } try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox(); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
+  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { DocumentReadingHooks.stop?.(); } catch { /* ignore */ } try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox({ closing: true }); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
   let semanticShutdown = null;
   const shutdownSemanticRuntime = () => { if (!semanticShutdown) semanticShutdown = Promise.resolve().then(() => SemanticRuntimeHooks.shutdown?.()); return semanticShutdown; };
   // 语义引擎的退出确认不了(抛错、没观察到、一直不回)也要在限时内退。修前只设退出码就返回,还连着的页面会让进程永远不退、
@@ -118285,10 +118285,11 @@ async function startStewardInbox(config) {
   return { ok: true, running: true, enabled: true };
 }
 
-function stopStewardInbox() {
+// closing:程序要关了(13ax 关窗口 / 装更新、13 的 Ctrl+C 与异常退出)。不是用户按的停,还等着的事不放弃(13m stewardStopRunner)。
+function stopStewardInbox({ closing = false } = {}) {
   // 116f(§8.6「一键停机常驻且永远可点」):停机停的是【轮询 + 在途管家回合 + 回合队列】三样。
   // 放在最前:即使下面清 timer 抛错,回合队列也已经停了。线程自己的回合不受影响(那由线程的权限门管)。
-  if (typeof StewardHooks.stopRunner === 'function') { try { StewardHooks.stopRunner(); } catch { /* 旁路 */ } }
+  if (typeof StewardHooks.stopRunner === 'function') { try { StewardHooks.stopRunner({ closing }); } catch { /* 旁路 */ } }
   if (stewardRuntime.timer) { clearInterval(stewardRuntime.timer); stewardRuntime.timer = null; }
   stewardClearWake();
   stewardRuntime.running = false;
@@ -124507,10 +124508,18 @@ async function stewardUnhandledRows(now = Date.now()) {
     .sort((a, b) => stewardSeqOf(a) - stewardSeqOf(b)).slice(-STEWARD_REPLAY_MAX);
 }
 
-function stewardStopRunner() {
+// 两种停,差别只在还排着的那些事:
+//   用户按了「停」 —— 就此放下(一直如此),重启也不翻出来;没做完的线程照旧由启动时的恢复检查看。
+//   程序要关了(closing:关窗口、装更新、Ctrl+C,13ax 与 13 的两条收尾)—— 谁也没说不要它们:队原样留着、一条都不记成处理过,
+//   下次启动接着来。队不清空是要紧的:正在收尾的那一回合还会写一次「处理到第几条」,清空了它就会越过还等着的那几条。
+function stewardStopRunner({ closing = false } = {}) {
   stewardRunnerRuntime.stopped = true;
   if (stewardRunnerRuntime.debounceTimer) { clearTimeout(stewardRunnerRuntime.debounceTimer); stewardRunnerRuntime.debounceTimer = null; }
   const inflight = stewardRunnerRuntime.inflight;
+  if (closing) {
+    if (inflight) { inflight.cancelled = 'stopped'; stewardAbortInflight(inflight); }
+    return { ok: true, stopped: true };
+  }
   const dropped = [...stewardRunnerRuntime.queue, ...stewardRunnerRuntime.taken, ...((inflight && inflight.events) || [])];
   stewardRunnerRuntime.queue = [];
   stewardRunnerRuntime.taken = [];
@@ -124519,7 +124528,7 @@ function stewardStopRunner() {
     inflight.settled = true;
     stewardAbortInflight(inflight);
   }
-  void stewardNoteHandled(dropped);   // 用户按了停:排着的就此放下(一直如此),重启也不翻出来;没做完的线程照旧由启动时的恢复检查看
+  void stewardNoteHandled(dropped);
   return { ok: true, stopped: true };
 }
 function stewardResumeRunner() {
@@ -143287,7 +143296,7 @@ async function desktopLifetimeStopInfrastructure() {
     if (semantic?.cleanupStatus !== 'observed' || semantic?.workerExited !== true) throw Error('desktop_lifetime.semantic_uncertain');
   }
   if (typeof DocumentReadingHooks !== 'undefined') DocumentReadingHooks.stop?.();
-  if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox();
+  if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox({ closing: true });
   stopScheduler();
   const ticket=WorkDataMaintenanceHooks.prepareInfrastructure({normalClose:true});
   await WorkDataMaintenanceHooks.closeInfrastructure(ticket);
