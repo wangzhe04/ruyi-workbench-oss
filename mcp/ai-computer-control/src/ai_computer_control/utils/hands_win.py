@@ -10,6 +10,7 @@ import struct
 import sys
 from ctypes import wintypes as w
 
+from ai_computer_control.utils import screens
 from ai_computer_control.utils.hands import SIGNATURE
 
 _SIZE = ctypes.c_size_t      # ULONG_PTR
@@ -129,6 +130,7 @@ class Windows:
         kernel.GetModuleHandleW.argtypes, kernel.GetModuleHandleW.restype = [w.LPCWSTR], w.HMODULE
         self._module = kernel.GetModuleHandleW(None)
         self._label = self._font = self._proc = self._ear = None
+        self._size = 0
         self._found, self._raw = [], ctypes.create_string_buffer(256)
         self._text = ""
 
@@ -244,8 +246,14 @@ class Windows:
 
     def _place(self):
         u, g, at, box = self._u, self._g, w.POINT(), w.RECT()
-        dc = u.GetDC(None)
-        size = g.GetDeviceCaps(dc, 90) / 96
+        u.GetCursorPos(ctypes.byref(at))
+        monitor, screen = u.MonitorFromPoint(at, 2), _Monitor(ctypes.sizeof(_Monitor))
+        u.GetMonitorInfoW(monitor, ctypes.byref(screen))
+        dc, size = u.GetDC(None), screens.WINDOWS.dpi(monitor) / 96      # as large as that screen shows its own words
+        if self._font and size != self._size:
+            g.DeleteObject(self._font)
+            self._font = None
+        self._size = size
         if not self._font:
             self._font = g.CreateFontW(-round(13 * size), 0, 0, 0, 500, 0, 0, 0, 1, 0, 0, 5, 0, "Microsoft YaHei UI")
         before = g.SelectObject(dc, self._font)
@@ -253,9 +261,6 @@ class Windows:
         g.SelectObject(dc, before)
         u.ReleaseDC(None, dc)
         width, height = box.right + round(28 * size), box.bottom + round(10 * size)
-        u.GetCursorPos(ctypes.byref(at))
-        screen = _Monitor(ctypes.sizeof(_Monitor))
-        u.GetMonitorInfoW(u.MonitorFromPoint(at, 2), ctypes.byref(screen))
         left = (screen.work.left + screen.work.right - width) // 2
         u.SetWindowRgn(self._label, g.CreateRoundRectRgn(0, -height, width + 1, height + 1, height // 2, height // 2), True)
         u.SetWindowPos(self._label, w.HWND(-1), left, screen.work.top, width, height, 0x0010 | 0x0040)      # NOACTIVATE | SHOWWINDOW

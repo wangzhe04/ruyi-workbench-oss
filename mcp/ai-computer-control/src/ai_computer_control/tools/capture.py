@@ -22,7 +22,8 @@ def window_screenshot(title_substring: str, output_path: str | None = None,
     """Screenshot a specific window by (case-insensitive) title substring.
 
     Uses PrintWindow (works for occluded windows); on failure or an all-black frame it crops the virtual desktop
-    to the window frame ('occluded_possible': true). A minimized window is restored first ('restored': true).
+    to the window frame ('occluded_possible': true; 'covered' = the share other windows hide, all of it is an error). A minimized
+    window is restored first ('restored': true). The window does not come to the front: use focus_window for that.
 
     Args:
         title_substring: Part of the window's title.

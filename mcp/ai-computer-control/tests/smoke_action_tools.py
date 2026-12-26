@@ -22,10 +22,12 @@ os.environ["ACC_STOP_KEY"] = "off"   # these tests take no hot key; smoke_stop_k
 import ai_computer_control.server as server  # noqa: E402
 from ai_computer_control.tools import (act_and_verify, batch, desktop_extra, dialog, keyboard,  # noqa: E402
                                        mouse, record, sync, uia, window)
-from ai_computer_control.utils import geometry, waits  # noqa: E402
+from ai_computer_control.utils import waits  # noqa: E402
 from ai_computer_control.utils.hands import HANDS  # noqa: E402
+from screens_fakes import MAIN, plug, screen  # noqa: E402
 
 HANDS._windows = object()   # the layers above the sender are faked; an event that gets through must fail, not reach the desktop
+plug(MAIN)                    # and the screens are always the same ones
 
 _FAILURES: list[str] = []
 
@@ -38,43 +40,32 @@ def check(cond: bool, msg: str) -> None:
 
 # --------------------------------------------------------------------------------------------- F2
 def test_virtual_bounds():
-    print("F2 virtual-desktop bounds")
-    metrics = {76: -1920, 77: 0, 78: 3840, 79: 1080}
-    b = geometry.virtual_desktop_bounds(get_metric=lambda i: metrics[i])
-    check(b == (-1920, 0, 3840, 1080), "bounds come from SM_*VIRTUALSCREEN (negative origin kept)")
-    check(geometry.point_in_bounds(-500, 100, b) and geometry.point_in_bounds(1919, 1079, b),
-          "a secondary-monitor point (-500,100) and the far corner are inside")
-    check(not geometry.point_in_bounds(1920, 0, b) and not geometry.point_in_bounds(-1921, 0, b)
-          and not geometry.point_in_bounds(0, 1080, b), "one pixel past every edge is outside")
-    fb = geometry.virtual_desktop_bounds(get_metric=lambda i: 0, primary_size=lambda: (1280, 720))
-    check(fb == (0, 0, 1280, 720), "unusable metrics fall back to the primary screen at the origin")
-
+    print("F2 the pointer tools accept what some monitor shows, and nothing else")
+    desk = plug(MAIN._replace(right=1920, bottom=1080), screen("DEL41A8", -1920, 0, 1920, 1080))   # the second one has negative coordinates
     calls = []
-    old = (mouse._virtual_bounds, mouse.pyautogui.click, mouse.pyautogui.moveTo, mouse.pyautogui.drag,
-           mouse.pyautogui.position)
-    mouse._virtual_bounds = lambda: (-1920, 0, 3840, 1080)
+    old = (mouse.pyautogui.click, mouse.pyautogui.moveTo, mouse.pyautogui.drag, mouse.pyautogui.position)
     mouse.pyautogui.click = lambda **kw: calls.append(("click", kw["x"], kw["y"]))
-    mouse.pyautogui.moveTo = lambda *a, **kw: calls.append(("move", a, kw))
+    mouse.pyautogui.moveTo = lambda x, y, **kw: (calls.append(("move", x, y)), desk.move(x, y))
     mouse.pyautogui.drag = lambda *a, **kw: calls.append(("drag", a))
-    cur = {"x": -500, "y": 100}
-    mouse.pyautogui.position = lambda: types.SimpleNamespace(x=cur["x"], y=cur["y"])
+    mouse.pyautogui.position = lambda: types.SimpleNamespace(x=desk.at[0], y=desk.at[1])
     try:
-        r = mouse.mouse_click(-500, 100)
-        check(r.get("ok") is True and ("click", -500, 100) in calls, "mouse_click on display 2 (-500,100) is allowed")
+        for x, y in ((-500, 100), (-1920, 0), (1919, 1079)):
+            r = mouse.mouse_click(x, y)
+            check(r.get("ok") is True and ("click", x, y) in calls, f"mouse_click at ({x},{y}) is allowed")
         calls.clear()
-        r = mouse.mouse_click(5000, 100)
-        check(r.get("ok") is False and "virtual desktop" in r.get("error", "") and not calls,
-              "mouse_click outside the virtual desktop is refused before any click")
+        for x, y in ((5000, 100), (1920, 0), (-1921, 0), (0, 1080)):
+            r = mouse.mouse_click(x, y)
+            check(r.get("ok") is False and "virtual desktop" in r.get("error", "") and not calls,
+                  f"mouse_click at ({x},{y}), outside the virtual desktop, is refused before any click")
         r = mouse.mouse_move(-3000, 10)
         check(r.get("ok") is False and not calls, "mouse_move outside the virtual desktop is refused")
         r = mouse.mouse_drag(-100, 10, 9999, 10)
         check(r.get("ok") is False and not calls, "mouse_drag with an off-desktop end is refused")
-        cur.update(x=-100, y=10)
         r = mouse.mouse_drag(-100, 10, -100, 10)
         check(r.get("ok") is True, "mouse_drag inside the desktop (secondary display) is allowed")
     finally:
-        (mouse._virtual_bounds, mouse.pyautogui.click, mouse.pyautogui.moveTo, mouse.pyautogui.drag,
-         mouse.pyautogui.position) = old
+        (mouse.pyautogui.click, mouse.pyautogui.moveTo, mouse.pyautogui.drag, mouse.pyautogui.position) = old
+        plug(MAIN)
 
 
 # ------------------------------------------------------------------------------------- F5 / F11

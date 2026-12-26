@@ -40,11 +40,16 @@ try:
     import ai_computer_control.utils.wincap as wincap  # noqa: E402
 except ImportError:  # pre-fix tree: no shared window-capture core -> the F9 checks fail instead of the import
     wincap = None
+from ai_computer_control.utils import pointer  # noqa: E402
+from screens_fakes import MAIN, plug, screen as monitor  # noqa: E402
 from PIL import Image  # noqa: E402
 import PIL.ImageGrab as IG  # noqa: E402
 
 TOOLS = {t.name: t.fn for t in server.mcp._tool_manager.list_tools()}
 _FAILURES: list[str] = []
+ONE = MAIN._replace(right=1920, bottom=1080)
+RIGHT, LEFT = monitor("DEL41A8", 1920, 0, 1920, 1080), monitor("DEL41A8", -1920, 0, 1920, 1080)
+plug(ONE, RIGHT)      # two monitors of 1920x1080 side by side, the primary on the left (origin 0,0)
 
 
 def check(cond: bool, msg: str):
@@ -117,13 +122,12 @@ def test_phrase():
 
     print("\n== F10 ocr_click / ocr_find_text: phrase path, miss diagnostics ==")
     clicks = []
-    import pyautogui
 
     async def fake_screen(region=None, lang=None):
         return {"success": True, "lang_used": "en-US", "words": words}
 
     with Patch((ocr, "_AVAILABLE", True), (ocr, "ocr_screen", fake_screen),
-               (pyautogui, "click", lambda x, y, *a, **k: clicks.append((x, y)))):
+               (pointer, "click", lambda x, y, **_: (clicks.append((x, y)), {"ok": True})[1])):
         r = asyncio.run(TOOLS["ocr_click"](text="Save As"))
         check(r.get("success") is True and clicks == [(332, 20)], f"ocr_click multi-word phrase clicks the union centre (clicks={clicks})")
         check(r["clicked"]["match_type"] == "phrase", "clicked reports match_type=phrase")
@@ -161,9 +165,7 @@ def test_capture():
         size = (bbox[2] - bbox[0], bbox[3] - bbox[1]) if bbox else (1920, 1080)
         return Image.new("RGB", size, (30, 60, 90))
 
-    # two 1920x1080 monitors side by side, primary on the left (origin 0,0)
-    with Patch((IG, "grab", fake_grab), (imgu, "virtual_screen_rect", lambda: (0, 0, 3840, 1080)),
-               (imgu, "primary_screen_size", lambda: (1920, 1080))):
+    with Patch((IG, "grab", fake_grab)):
         img, info = imgu.grab_screen(region=(2000, 100, 400, 300))
         check(calls[-1]["all_screens"] is True and calls[-1]["bbox"] == (2000, 100, 2400, 400),
               f"off-primary region uses all_screens=True with the virtual bbox (got {calls[-1]})")
@@ -184,8 +186,8 @@ def test_capture():
         check(calls[-1]["bbox"] == (0, 0, 3840, 1080) and info3["monitor"] == "all", "monitor='all' captures the whole virtual desktop")
 
     # secondary monitor to the LEFT of the primary: negative virtual origin
-    with Patch((IG, "grab", fake_grab), (imgu, "virtual_screen_rect", lambda: (-1920, 0, 3840, 1080)),
-               (imgu, "primary_screen_size", lambda: (1920, 1080))):
+    plug(ONE, LEFT)
+    with Patch((IG, "grab", fake_grab)):
         img, info = imgu.grab_screen(region=(-500, 100, 400, 300))
         check(info["origin"] == {"x": -500, "y": 100} and calls[-1]["all_screens"] is True, "negative-origin monitor is capturable")
 
@@ -195,8 +197,8 @@ def test_capture():
         size = (bbox[2] - bbox[0], bbox[3] - bbox[1]) if bbox else (64, 48)
         return Image.new("RGB", size, (0, 0, 0))
 
-    with Patch((IG, "grab", fake_grab), (imgu, "virtual_screen_rect", lambda: (0, 0, 3840, 1080)),
-               (imgu, "primary_screen_size", lambda: (1920, 1080))):
+    plug(ONE, RIGHT)
+    with Patch((IG, "grab", fake_grab)):
         r = TOOLS["screenshot"](region="2000,100,400,300", max_width=200)
         check(r.get("ok") is True and r["origin"] == {"x": 2000, "y": 100} and r["scale"] == 0.5 and r["format"] == "png",
               f"screenshot(region) returns origin + scale + format (got { {k: v for k, v in r.items() if k != 'image'} })")
@@ -211,8 +213,7 @@ def test_capture():
         r = TOOLS["screenshot"](format="webp", max_width=0)
         check(r.get("format") == "png", "unknown format falls back to png and says so")
 
-    with Patch((IG, "grab", black_grab), (imgu, "virtual_screen_rect", lambda: (0, 0, 3840, 1080)),
-               (imgu, "primary_screen_size", lambda: (1920, 1080))):
+    with Patch((IG, "grab", black_grab)):
         r = TOOLS["screenshot"](region="100,100,64,48")
         check(r.get("ok") is True and r.get("blank") is True and r.get("warning") and r.get("hint"),
               "all-black frame is reported (blank + warning + hint), not silent")
@@ -234,8 +235,7 @@ def test_capture():
     async def fake_recognize(_png, _lang):
         return {"success": True, "text": "", "lines": [], "words": [w("A", 5, 5, 10, 10)]}
 
-    with Patch((ocr, "_AVAILABLE", True), (ocr, "_screenshot_png", fake_png), (ocr, "_recognize", fake_recognize),
-               (imgu, "virtual_screen_rect", lambda: (0, 0, 3840, 1080))):
+    with Patch((ocr, "_AVAILABLE", True), (ocr, "_screenshot_png", fake_png), (ocr, "_recognize", fake_recognize)):
         r = asyncio.run(TOOLS["ocr_screen"](region="2000,100,300,200"))
         check(r.get("success") and r["origin"] == {"x": 2000, "y": 100} and r["words"][0]["left"] == 2005
               and grabs[-1] == (2000, 100, 2300, 300), f"ocr_screen region on display 2: offsets applied (words {r.get('words')})")
@@ -383,8 +383,7 @@ def test_observe():
                 "timed_out": True, "visited": 12}
 
     patches = (
-        (IG, "grab", fake_grab), (imgu, "virtual_screen_rect", lambda: (0, 0, 3840, 1080)),
-        (imgu, "primary_screen_size", lambda: (1920, 1080)),
+        (IG, "grab", fake_grab),
         (observe, "_focused_window", lambda: {"present": True}),
         (observe, "_uia_elements", fake_uia),
         (ocr, "_AVAILABLE", True), (ocr, "ocr_frame", fake_ocr_frame),
@@ -462,14 +461,13 @@ def test_window():
     state = {"pw": good, "min": False}
     restored = []
     base = (
-        (IG, "grab", fake_grab), (imgu, "virtual_screen_rect", lambda: (0, 0, 3840, 1080)),
-        (imgu, "primary_screen_size", lambda: (1920, 1080)),
+        (IG, "grab", fake_grab),
         (wincap, "_find_hwnd", lambda t: (77, "Calculator")),
         (wincap, "_is_minimized", lambda h: state["min"]),
         (wincap, "_restore", lambda h: restored.append(h)),
         (wincap, "_window_rect", lambda h: (100, 50, 500, 350)),
         (wincap, "_frame_rect", lambda h, fb: (107, 50, 493, 343)),
-        (wincap, "_bring_foreground", lambda h: None),
+        (wincap, "_covered", lambda h, box: 0.0), (wincap, "_stretch", lambda h, box: 1.0),
         (wincap, "_printwindow_bounded", lambda h, wd, ht: state["pw"]),
     )
     with Patch(*base):
@@ -610,8 +608,7 @@ def test_vision():
     import base64
     b64 = base64.b64encode(buf.tobytes()).decode()
     clicks = []
-    import pyautogui
-    with Patch((vision, "_screen_gray", frame_src), (pyautogui, "click", lambda x, y, *a, **k: clicks.append((x, y)))):
+    with Patch((vision, "_screen_gray", frame_src), (pointer, "click", lambda x, y, **_: (clicks.append((x, y)), {"ok": True})[1])):
         r = vision.find_template(template_b64=b64)
         check(r["found"] and r["match"]["center"] == [230, 120], f"find_template hit centre (got {r})")
         r = vision.find_template(template_b64=b64, region="150,50,300,200")

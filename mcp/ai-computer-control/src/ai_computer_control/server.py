@@ -12,7 +12,8 @@ envelope and a safety net:
   * a tool module that fails to import does not take the server down: the failure is logged to stderr and
     surfaced by ``diagnostics().load_errors`` while every other tool stays registered;
   * failures carry a non-empty message and (where an obvious next step exists) a ``hint``;
-  * a tool that the person stopped with the stop key answers ``stopped_by_person`` (utils/hands.py).
+  * a tool that the person stopped with the stop key answers ``stopped_by_person`` (utils/hands.py);
+  * a tool that reports a picture or a place adds the number of the ``arrangement`` of the screens (utils/screens.py).
 """
 
 import sys
@@ -41,6 +42,9 @@ if sys.platform == "win32":
         # 0x00000001 (S_FALSE) = already MTA-inited on this thread; that's fine.
         import warnings as _warnings
         _warnings.warn(f"CoInitializeEx(MTA) returned 0x{_hr & 0xFFFFFFFF:08X}; COM apartment may not be MTA")
+
+# Before pyautogui is loaded: it sets the older DPI mode for the whole process, and the first who sets it decides.
+from ai_computer_control.utils import screens  # noqa: E402
 
 import functools
 import inspect
@@ -221,8 +225,9 @@ def tool(*d_args, audit: bool = False, **d_kwargs):
             async def wrapper(*args, **kwargs):
                 t0 = time.monotonic()
                 try:
+                    seen = screens.before(tool_name)
                     with HANDS.call(tool_name) as call:
-                        out = HANDS.tell(_normalize(await fn(*args, **kwargs), tool_name), call)
+                        out = HANDS.tell(screens.stamp(_normalize(await fn(*args, **kwargs), tool_name), seen), call)
                 except Stopped as e:   # the person pressed the stop key
                     out = HANDS.answer(e)
                 except Exception as e:  # noqa: BLE001 — clean envelope, never a protocol error
@@ -234,8 +239,9 @@ def tool(*d_args, audit: bool = False, **d_kwargs):
             def wrapper(*args, **kwargs):
                 t0 = time.monotonic()
                 try:
+                    seen = screens.before(tool_name)
                     with HANDS.call(tool_name) as call:
-                        out = HANDS.tell(_normalize(fn(*args, **kwargs), tool_name), call)
+                        out = HANDS.tell(screens.stamp(_normalize(fn(*args, **kwargs), tool_name), seen), call)
                 except Stopped as e:   # the person pressed the stop key
                     out = HANDS.answer(e)
                 except Exception as e:  # noqa: BLE001 — clean envelope, never a protocol error

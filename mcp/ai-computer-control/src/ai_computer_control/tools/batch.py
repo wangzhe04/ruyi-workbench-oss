@@ -24,7 +24,7 @@ def _tool_map() -> dict:
 _MAX_LIFTED_IMAGES = 2
 _MIN_IMAGE_B64 = 1000          # anything shorter is not a real image payload
 _LIFT_KEYS = ("image", "image_base64")   # top-level keys the workbench reads, in its order
-_META_KEYS = ("width", "height", "scale", "format")
+_META_KEYS = ("width", "height", "scale", "format", "origin", "monitor", "arrangement")   # what it takes to click on something in the picture
 
 
 def _find_step_image(res):
@@ -66,9 +66,10 @@ def lift_batch_images(out: dict, max_images: int = _MAX_LIFTED_IMAGES) -> dict:
     for slot, (i, cont, key, b64) in zip(_LIFT_KEYS, reversed(keep)):   # newest first
         res = results[i]["result"]
         entry = {"step": results[i].get("step", i), "tool": results[i].get("tool"), "key": slot}
-        entry.update({k: res[k] for k in _META_KEYS if k in res})
+        meta = {k: part[k] for part in (res, cont) for k in _META_KEYS if k in part}   # observe keeps them beside its nested picture
+        entry.update(meta)
         if slot == "image":
-            out.update({k: res[k] for k in _META_KEYS if k in res})
+            out.update(meta)
         out[slot] = b64
         lifted.append(entry)
     for i, cont, key, b64 in found:
