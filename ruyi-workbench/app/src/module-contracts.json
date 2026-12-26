@@ -15168,8 +15168,6 @@
         "appendDisplayMessagesToProviderHistory",
         "blockedRetryBranch",
         "canonicalToolInvokeCall",
-        "createTurnStatistics",
-        "createTurnUsage",
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
@@ -15203,7 +15201,6 @@
         "sentPromptPrefixByRoute",
         "settleWaitEnvelopes",
         "syncProviderHistoryFromDisplay",
-        "toolSchemaNamesSentBySession",
         "toolSwitchedOffNow",
         "toolsUnavailableNotice",
         "unattendedPause",
@@ -15226,20 +15223,6 @@
           "symbol": "AGENT_LIMITS",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -16911,13 +16894,6 @@
         },
         {
           "provider": "07-autonomy.js",
-          "symbol": "classifyRuntimeToolFailure",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
           "symbol": "claudeSubAgentTurnBudget",
           "kinds": [
             "call"
@@ -17675,21 +17651,7 @@
         },
         {
           "provider": "09d-token-estimation.js",
-          "symbol": "createStreamingTextEstimate",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "09d-token-estimation.js",
           "symbol": "estimateHistoryTokens",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "09d-token-estimation.js",
-          "symbol": "estimateTextTokens",
           "kinds": [
             "call"
           ]
@@ -17753,13 +17715,6 @@
         },
         {
           "provider": "10-context-governance.js",
-          "symbol": "contextObservationKey",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
           "symbol": "contextRecoveryReason",
           "kinds": [
             "call"
@@ -17789,13 +17744,6 @@
         {
           "provider": "10-context-governance.js",
           "symbol": "modelTextReadMax",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "noteEstimateSample",
           "kinds": [
             "call"
           ]
@@ -24491,6 +24439,136 @@
         {
           "provider": "12-tool-dispatch.js",
           "symbol": "withFileToolWriteLock",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "12d-turn-send.js",
+      "layer": "tools",
+      "provides": [
+        "createTurnStatistics",
+        "createTurnUsage",
+        "toolSchemaNamesSentBySession"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "cachedInputTokensFromUsage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "computeProviderCost",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "makeId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "resolveBridge",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06c-agent-loop-hooks.js",
+          "symbol": "AgentLoopHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "bridgedToolTier",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "classifyRuntimeToolFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "nativeToolTier",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
+          "symbol": "TurnParts",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "09d-token-estimation.js",
+          "symbol": "createStreamingTextEstimate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09d-token-estimation.js",
+          "symbol": "estimateTextTokens",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "contextObservationKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "noteEstimateSample",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "providerConversationContextWindow",
           "kinds": [
             "call"
           ]

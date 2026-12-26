@@ -526,6 +526,10 @@
       "note": "Sub-workspaces of agent helpers: own project copy for commands, merge back, cleanup (called only through SubWorkspaceHooks)"
     },
     {
+      "file": "12d-turn-send.js",
+      "note": "3.5 回2: the parts of a provider turn around a call of the model: what it has used (createTurnUsage) and what the turn writes down about itself (createTurnStatistics); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules"
+    },
+    {
       "file": "13f-native-tool-schemas.js",
       "note": "110-1: 从 13-http-router.js 搬出 MCP_TOOLS 原生工具 schema 数组(纯搬家,零行为变更)"
     },
