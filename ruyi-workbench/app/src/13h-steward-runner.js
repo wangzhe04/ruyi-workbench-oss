@@ -360,6 +360,7 @@ async function stewardRunnerState(config) {
     stopped: stewardRunnerRuntime.stopped,
     inflight: stewardRunnerRuntime.inflight ? stewardRunnerRuntime.inflight.kind : '',
     queued: stewardRunnerRuntime.queue.length,
+    retry: stewardRetryState(),
     noProgress: stewardRunnerRuntime.noProgress,
     // 116h:线程仲裁器的快照并进同一条状态路由 —— 看板顶部的「同时最多 N 条」与每行的等待原因
     // 读的是同一份事实,不必再多请求一次(独立的 GET /api/steward/arbiter 仍在,供只关心仲裁的调用方)。
@@ -392,7 +393,7 @@ Object.assign(StewardHooks, {
   // 121-K5:用户在界面上手按的停止也记一行决策日志(33 号文 §0 的不对称)。挂法与上一行同款,
   // 消费者只有 13 的 POST /api/stop —— 它拼在 13h 之前,经 06i 的命名空间调,零新增前向边。
   appendUserStop: stewardAppendUserStop,
-  arbiterRefresh: stewardArbiterRefresh,
+  arbiterRefresh: () => { stewardRetrySoon(); return stewardArbiterRefresh(); },   // 170-4:改过设置(换模型、补密钥)就不必等到下一次尝试的时刻
   // 116h 的第 21 个管家工具:实现住本文件(要直接调仲裁器原语),门控壳仍是 13g 的 stewardToolHandler。
   threadPrioritize: stewardToolHandler('steward_thread_prioritize', stewardImplThreadPrioritize),
   // 117m-A4 的第 27 个管家工具:线程级停止。住本文件的理由与 threadPrioritize 同款(要直接调仲裁器

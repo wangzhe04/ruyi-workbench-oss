@@ -29,10 +29,10 @@ globalThis.setTimeout = Object.defineProperties((fn, ms, ...rest) => { const tim
 const file = name => path.join(HOME, 'steward', name);
 const json = name => JSON.parse(fs.readFileSync(file(name), 'utf8'));
 const inbox = () => { try { return fs.readFileSync(file('inbox-v1.ndjson'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)); } catch { return []; } };
-const world = { HOME, file, json, inbox, fake: null, down: false, asked: 0, running: null };
+const world = { HOME, file, json, inbox, fake: null, answer: null, down: false, asked: 0, running: null };   // answer(req): a reply of the test's own, or nothing for the usual one
 
 world.open = async (more = {}) => {
-  world.fake = await startFakeProvider({ handler: () => { world.asked += 1; return world.down ? { status: 401, json: { error: { message: 'down' } } }
+  world.fake = await startFakeProvider({ handler: req => { world.asked += 1; const own = world.answer?.(req); return own ? own : world.down ? { status: 401, json: { error: { message: 'down' } } }
     : [...textFrames(JSON.stringify({ say: '看过了。', why: '收件箱', acts: [], actions: [] })), usageFrame(8, 4)]; } });
   world.config = {
     configSchema: 8, permissionMode: 'default', engineMode: 'interactive', activeProvider: 'fake', locale: 'zh-CN',

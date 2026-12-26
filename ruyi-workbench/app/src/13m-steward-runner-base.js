@@ -247,6 +247,7 @@ const stewardRunnerRuntime = {
   viewHeld: [],         // 2026-10:用户正看着的待决,先不起回合(见 STEWARD_VIEW_RECHECK_MS)
   viewHeldTimer: null,
   inboxStuck: false,    // 3.2:上一次收件箱回合没成(模型连不上、预算到顶),队里的都得等;见 13q stewardQueuedWork
+  retryAt: 0,           // 170-4:收件箱回合没成之后,下一次尝试的时刻(0 = 没在等);见 13q stewardScheduleInboxDrain
   debounceTimer: null,
   debounceMs: -1,       // 116-4:当前那个定时器排的是多久(用来判「该不该重排成更快的」)
   lastReply: null,      // 最近一次 steward_reply 的精简副本(供 /api/steward/state)
@@ -371,6 +372,7 @@ function stewardStopRunner() {
 function stewardResumeRunner() {
   stewardRunnerRuntime.stopped = false;
   stewardRunnerRuntime.inboxStuck = false;
+  stewardRunnerRuntime.retryAt = 0;
   return { ok: true, stopped: false };
 }
 
