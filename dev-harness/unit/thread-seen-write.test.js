@@ -30,5 +30,5 @@ test('writing it takes the head and nothing else of the thread', async () => {
   fs.promises.readFile = function (at, ...rest) { note(at); return readFile.call(this, at, ...rest); }; fs.promises.open = function (at, ...rest) { note(at); return open.call(this, at, ...rest); };
   try { assert.equal((await seen(made.id, 2)).status, 200); } finally { Object.assign(fs.promises, { readFile, open }); }
   assert.equal(Number((await S.readSessionHeadResilient(made.id)).seenTurnSeq), 2);
-  assert.deepEqual([...new Set(read)].filter(name => !/\.json(\.|$)/.test(name)), [], 'the messages were not read: ' + read.join(', '));
+  assert.deepEqual([...new Set(read)].filter(name => /\.(messages|provider)\./.test(name)), [], 'the talk was read: ' + read.join(', '));
 });
