@@ -25,11 +25,13 @@ async function makeAttachmentRecord(input) {
   try { await fsp.writeFile(target, buffer); }
   catch (error) { await fsp.rm(targetDir, { recursive: true, force: true }).catch(() => {}); throw error; }   // 不留空的 uploads/<id>/
 
-  let textPreview = '';
+  let textPreview = '', textChars = 0;   // textChars:只带了开头时,全文有多少字
   // v1.9:svg 是文本(矢量图源码)进 textPreview;像素图(png/jpg/…)不进,打 kind:'image' 走图片预处理。
   const textLike = /\.(txt|md|json|js|ts|tsx|jsx|py|ps1|bat|cmd|csv|xml|svg|html|css|yaml|yml|ini|log)$/i.test(safeName);
   if (textLike && buffer.length <= 256 * 1024) {
-    textPreview = decodeTextFileBytes(buffer, true).slice(0, 12000);   // 走查 W1·F4:GBK / UTF-16(带 BOM)按内容判编码,不再一律当 UTF-8
+    const whole = decodeTextFileBytes(buffer, true);
+    textPreview = attachmentHead(whole, 12000);
+    if (whole.length > textPreview.length) textChars = whole.length;   // 走查 W1·F4:GBK / UTF-16(带 BOM)按内容判编码,不再一律当 UTF-8
   }
   // 127-114c②(26 号文 §3):音频附件打 kind:'audio'(扩展名白名单)——上传路由凭它触发尽力转写;
   // 非音频不落此字段(与 hiddenModels/caps「空不落字段」同模具,存量记录形状零漂移)。
@@ -45,6 +47,7 @@ async function makeAttachmentRecord(input) {
     size: buffer.length,
     createdAt: nowIso(),
     textPreview,
+    ...(textChars ? { textChars } : {}),
     ...(audioLike ? { kind: 'audio' } : {}),
     ...(imageLike ? { kind: 'image' } : {}),
   };
@@ -235,7 +238,7 @@ function workbenchLogStream() {
   return logStream;
 }
 function logEvent(record) {
-  if (auditLogContext.getStore()) return;
+  if (dataRootLeftAlone || auditLogContext.getStore()) return;
   try {
     const day = nowIso().slice(0, 10), line = `${JSON.stringify({ ts: nowIso(), ...record })}\n`;
     auditLogSubmitted++; workbenchLogStream().write({ day, line });
@@ -544,6 +547,8 @@ function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'sto
   }
   return { ok: true, stopped: true, queuedStopped, execution: sessionExecutionSnapshot(sessionId), alreadyRequested };
 }
+Object.assign(LiveRightsHooks, { readConfig: () => readConfig(), settingsNow: () => lastGoodConfig, emit: (name, payload) => RUYI_EVENTS.emit(name, payload) });   // 02d
+RUYI_EVENTS.subscribe((name, payload) => { if (name === 'config.written') LiveRightsHooks.settingsWritten(payload); });
 SessionExecutionHooks.owns = (sessionId, owner) => Boolean(owner && turnSettlers.get(sessionId) === owner);
 SessionExecutionHooks.observation = sessionExecutionObservation;
 SessionExecutionHooks.snapshot = sessionExecutionSnapshot;
@@ -729,7 +734,7 @@ function killChildTree(pid) {
       || typeof DesktopLifetimeHooks === 'undefined' || typeof DesktopLifetimeHooks.environment !== 'function')
       throw Error('desktop_lifetime.helper_unavailable');
     const child = cp.spawn(programToStart('powershell.exe'), ownTreeKillCommand(pid), {
-      windowsHide: true, stdio: 'ignore', env: DesktopLifetimeHooks.environment(process.env, null),
+      windowsHide: true, stdio: 'ignore', env: DesktopLifetimeHooks.environment(process.env),
     });
     WorkDataMaintenanceHooks.trackChild(child);
     child.on('error', () => { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } });
@@ -888,14 +893,16 @@ function normalizeQuestionAnswer(body, questions) {
     selectedInput.slice(0, 12).forEach(addSelected);
     const legacyValues = (Array.isArray(input.answer) ? input.answer : [input.answer])
       .filter(v => v != null && String(v).trim()).slice(0, 12).map(v => String(v).trim().slice(0, 2000));
-    let otherText = String(input.otherText || '').trim().slice(0, 4000);
+    let otherText = String(input.otherText || '').trim().slice(0, 4000); const structured = selected.length > 0 || Boolean(otherText);
     for (const value of legacyValues) {
-      if (addSelected(value)) continue;
+      // 按编号选了、或自己写了字的,这一格(给旧版本看的名字)不再拿去认选项:认一遍会把选中的又当成他写的(「Blue, Blue」),
+      // 名字恰好等于另一项编号时还会多选一项。只留一条后路:写的字只放在这一格里的,照样算他写的。
+      if (selected.some(opt => value === String(opt.label || '').trim().slice(0, 2000)) || !structured && addSelected(optionByLabel.has(value) ? optionByLabel.get(value).id : value)) continue;
       if (!otherText && (!question || question.answerMode === 'text' || question.allowOther === true)) otherText = value;
     }
     const acceptedOther = !!otherText && (!question || question.answerMode === 'text' || question.allowOther === true);
     const answer = selected.map(opt => opt.label);
-    if (acceptedOther) answer.push(otherText);
+    if (acceptedOther && !answer.includes(otherText)) answer.push(otherText);
     return {
       questionId: String((question && question.id) || questionId || `question_${index + 1}`).slice(0, 80),
       question: String((question && question.question) || input.question || '').slice(0, 1000),
@@ -921,45 +928,7 @@ function normalizeQuestionContext(value) {
   return `…\n${clean.slice(-5998)}`;
 }
 
-// Registration-only identities are private, nonserializable and never inferred
-// from whichever execution happens to own this session when a remote click arrives.
-const interventionConsumerOrigins = new WeakMap();
-// Consume-only core registry; the sole mint remains the private verified bot closure.
-const interventionHumanConsumers = new WeakMap();
-function consumeInterventionHumanWitness(witness, command) {
-  const consume = witness && interventionHumanConsumers.get(witness);
-  if (!consume) return null;
-  interventionHumanConsumers.delete(witness); return consume(command);
-}
-function captureInterventionConsumer(sessionId, options = {}) {
-  const reg = Object.hasOwn(options, 'reg') ? options.reg : activeChildren.get(sessionId) || null;
-  return { owner: turnSettlers.get(sessionId) || null, ...options, reg, child: reg?.child };
-}
-function registerInterventionConsumer(entry, sessionId, options = {}) {
-  const owner = Object.hasOwn(options, 'owner') ? options.owner : turnSettlers.get(sessionId) || null;
-  const reg = Object.hasOwn(options, 'reg') ? options.reg : activeChildren.get(sessionId) || null;
-  const child = Object.hasOwn(options, 'child') ? options.child : reg?.child, resolve = entry.resolve, deliver = entry.deliver;
-  const signal = options.signal || reg?.ctrl?.signal || reg?.controller?.signal || null;
-  const stdin = child?.stdin, write = stdin?.write;
-  const input = options.input, hasInput = Object.hasOwn(options, 'input'), inputMaterial = hasInput ? JSON.stringify(input) : '';
-  const assert = () => {
-    if (!owner && !reg && !signal && typeof options.assert !== 'function') throw Object.assign(new Error('original consumer unavailable'), { code: 'intervention.consumer_unavailable' });
-    if (owner) assertSessionExecutionOwner(sessionId, owner);
-    if (reg && (activeChildren.get(sessionId) !== reg || reg.child !== child || child?.stdin !== stdin || stdin?.write !== write || stdin?.writable === false || reg.closed || reg.exited || reg.stopped || reg.aborted || child?.killed || child?.exitCode != null || child?.stdin?.destroyed || child?.stdin?.writableEnded || reg.ctrl?.signal?.aborted || reg.controller?.signal?.aborted)) throw Object.assign(new Error('original consumer changed'), { code: 'intervention.consumer_changed' });
-    if (hasInput && (JSON.stringify(input) !== inputMaterial || options.inputOf && options.inputOf() !== input)) throw Object.assign(new Error('original permission input changed'), { code: 'intervention.consumer_input_changed' });
-    if (signal?.aborted || options.isClosed?.() || entry.resolve !== resolve || entry.deliver !== deliver) throw Object.assign(new Error('original consumer ended'), { code: 'intervention.consumer_changed' });
-    options.assert?.();
-  };
-  interventionConsumerOrigins.set(entry, Object.freeze({ assert, owner, reg, child, signal }));
-}
-function assertInterventionConsumer(entry) {
-  const origin = interventionConsumerOrigins.get(entry);
-  if (!origin) throw Object.assign(new Error('original consumer unavailable'), { code: 'intervention.consumer_unavailable' });
-  origin.assert(); return origin;
-}
-
 function registerUserQuestion(sessionId, questionId, questions, onEvent, timeoutMs, deliver, context = '', origin = {}) {
-  origin = captureInterventionConsumer(sessionId, origin);
   // Provider call ids are often reused as "call_1" across sessions, so never use them as registry keys.
   const sourceId = String(questionId || '');
   const id = makeId('question');
@@ -967,7 +936,16 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   if (!normalized.length) return null;
   const questionContext = normalizeQuestionContext(context);
   // check(answer): given by the one who asks; a refusal { ok: false, reason, message, params } is told to the one who answers and nothing is settled (13d).
-  const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check };
+  // direct { name, address, page }: the answer goes to that service and nowhere else. It is taken only from the window that names
+  // it, and neither its words nor anything made from them are kept (13d); what stays is for whom it was.
+  // The text of a question also reaches the steward, its model, the bots and every list. What the service says, and the page that it
+  // wants to open, are for the window alone (public direct-question.js), so they stand beside the text and not in it.
+  if (origin.direct) for (const question of normalized) {
+    const name = String(origin.direct.name || '').slice(0, 80);
+    question.from = { name, address: String(origin.direct.address || '').slice(0, 300), says: question.question, ...(origin.direct.page ? { page: String(origin.direct.page).slice(0, 1000) } : {}) };
+    question.question = `「${name}」在问你，只能在它的窗口里答 / asks you; answer in its window`;
+  }
+  const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check, direct: Boolean(origin.direct) };
   entry.deliver = (answer, opts = {}) => {
     if (pendingQuestions.get(id) !== entry) return false;
     let accepted = false;
@@ -979,13 +957,13 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
     // the original self-contained behavior.
     if (opts.preserveRegistry !== true) pendingQuestions.delete(id);
     if (opts.skipInterventionSettle !== true) {
-      settleIntervention(sessionId, id, answer && answer.ok !== false ? 'answered' : 'cancelled', { decidedBy: answer && answer.ok !== false ? 'user' : 'auto', note: answer && answer.content ? String(answer.content).slice(0, 500) : '' });
+      settleIntervention(sessionId, id, answer && answer.ok !== false ? 'answered' : 'cancelled', { decidedBy: answer && answer.ok !== false ? 'user' : 'auto', note: !entry.direct && answer && answer.content ? String(answer.content).slice(0, 500) : '' });
     }
     try {
-      const summary = answer && answer.ok !== false
+      const summary = !entry.direct && answer && answer.ok !== false
         ? String(answer.content || '').replace(/\s+/g, ' ').trim().slice(0, 500)
         : '';
-      onEvent({ type: 'question_answer', questionId: id, ok: answer && answer.ok !== false, summary });
+      onEvent({ type: 'question_answer', questionId: id, ok: answer && answer.ok !== false, summary, ...(entry.direct ? { to: normalized[0].from.name } : {}) });
     } catch { /* a closed stream must not prevent the waiter from settling */ }
     return true;
   };
@@ -1007,17 +985,52 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
       });
     }, entry.timeoutMs);
   };
-  registerInterventionConsumer(entry, sessionId, origin);
   entry.timeoutMs = promptWaitMs(timeoutMs);   // 0/缺省 = 不限时(见 promptWaitMs)
   entry.armTimeout();
   pendingQuestions.set(id, entry);
   onEvent({ type: 'ask_user', id, questionId: id, toolUseId: sourceId || undefined, questions: normalized, context: questionContext || undefined, deadlineAt: entry.deadlineAt, timeoutMs: entry.timeoutMs });
   registerIntervention(sessionId, 'question', id, {
-    questionSummary: normalized.map(q => String(q.question || '').slice(0, 200)).join(' | '),
+    questionSummary: [...new Set(normalized.map(q => String(q.question || '').slice(0, 200)))].join(' | '),
     questions: normalized,
     context: questionContext,
   });
   return id;
+}
+
+// A question that takes only its card: no typed sentence, no quick answer. Kimi Code's forms, and those of a connector.
+const questionNeedsCard = question => String(question?.id).startsWith('kimi_') || Boolean(question?.from);
+
+// Who answers a connector that asks something: the user, in the window, and only while a person is at hand - the turn was started
+// by a sentence written on the page. Not in the conversation of the steward, nor in a turn that it, a schedule, a finished helper
+// or another thread has started, nor when a task goes on by itself (attended). undefined = nobody; the server is then not told
+// that it may ask. meanwhile(work): what the call holds is free while somebody thinks (09).
+function connectorQuestions(client, { session, config, owner, attended, signal, onEvent, context, id, open, meanwhile = work => work() }) {
+  if (!attended || owner?.source !== 'http' || session.kind === 'steward') return undefined;
+  const entry = resolveExternalMcpServers(config).find(row => row.id === client.id);
+  const direct = { name: entry?.label || client.id, address: mcpAddressShown(client) };
+  let fields = 0, silent = false;
+  const ask = async (questions, check, page) => {
+    // Once nobody has answered, the rounds that follow are not shown either.
+    if (silent) throw Object.assign(new Error('nobody answered'), { questionFault: true });
+    if (signal?.aborted) throw mcpBridgeError('mcp question stopped', 'abort');
+    try {
+      const answer = await mcpUnlessStopped(requestUserQuestion(session.id, id, questions, onEvent, config.questionTimeoutMs, context, { check, direct: page ? { ...direct, page } : direct }), signal);
+      silent = answer?.ok === false && !answer.declined;
+      return answer;
+    } finally { if (signal?.aborted) clearPendingQuestions(session.id, 'stopped'); }
+  };
+  return (requests, note) => meanwhile(() => QuestionForm.respond(requests, {
+    note, ask, local: !client.url || QuestionForm.onThisComputer(client.url), fields: count => (fields += count),
+    recognize: async words => PrivacyGateway.recognize(session.id, await readConfig(), words),
+    open: async address => (await open(address)).ok === true,
+  }));
+}
+// How the window names a service: its address, or the program and what it runs. A part of the path that looks like a key is not
+// shown, for the question is kept in the conversation.
+function mcpAddressShown(client) {
+  if (client.url) return safeUrlForDisplay(client.url).replace(/^([a-z]+:\/\/[^/]+)([^?#]*)/i, (_, host, way) => host + way.replace(/[^/]{16,}/g, part => /\d.*\d/.test(part) && /[a-z]/i.test(part) ? part.slice(0, 4) + '…' : part));
+  const program = path.win32.basename(String(client.command || '')), runs = /^(?:node|python[\d.]*|py|npx|uvx|uv|bunx?|deno)(?:\.\w+)?$/i.test(program) ? (client.args || []).map(String).find(arg => /^[^-]/.test(arg) && !/^(?:run|exec)$/.test(arg)) : '';
+  return [program, runs && (/^@?[\w.-]+(?:\/[\w.-]+)?(?:@[\w.-]+)?$/.test(runs) ? runs : path.win32.basename(runs))].filter(Boolean).join(' ');
 }
 
 function requestUserQuestion(sessionId, questionId, questions, onEvent, timeoutMs, context = '', origin = {}) {
@@ -1196,17 +1209,134 @@ function normalizeMcpToolResult(res) {
   return { ok: !isError, content: (res && res.content) || [] };
 }
 // 跟 nextCursor 翻完 tools/list(MCP 2025-03-26 起工具目录可分页;修前只取第一页,后面的工具凭空消失)。
-async function mcpListAllTools(rpc, timeoutMs) {
+async function mcpListAllTools(rpc, timeoutMs, onPage) {
   const tools = [];
   let cursor = '';
   for (let page = 0; page < MCP_TOOLS_LIST_MAX_PAGES; page++) {
     const listed = await rpc('tools/list', cursor ? { cursor } : {}, timeoutMs);
     if (listed && Array.isArray(listed.tools)) tools.push(...listed.tools);
+    onPage?.(listed);
     const next = (listed && typeof listed.nextCursor === 'string') ? listed.nextCursor : '';
     if (!next || next === cursor) break;
     cursor = next;
   }
   return tools;
+}
+// Both clients: which of the two ways the server speaks (04l), and what it says about itself. The old handshake first, always.
+// The way of the client changes only when the answer is there, because other calls may be using it.
+async function mcpOpen(client, timeoutMs, signal) {
+  const askMs = Math.min(timeoutMs, client.child ? 3000 : 8000);   // it has just answered, so it will not need long
+  const found = await McpProtocol.open({ identity: { name: RUYI_MCP_SERVER_ID, version: VERSION }, initialize: () => client._initialize(timeoutMs, signal),
+    ask: wire => client._rpc('server/discover', {}, askMs, { wire, signal }) });
+  if (found) Object.assign(client, { wire: found.wire, protocolVersion: found.wire.version, serverInfo: found.serverInfo, capabilities: found.capabilities, _sessionId: null });
+}
+// Work that several calls share goes on when one of them is stopped; only that one stops waiting.
+function mcpUnlessStopped(work, signal) {
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(mcpBridgeError('mcp call aborted by user steer', 'abort'));
+    work.then(resolve, reject).finally(() => signal?.removeEventListener('abort', stop));
+    if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
+  });
+}
+async function mcpListTools(client, timeoutMs) {
+  let good = Infinity;
+  const tools = await mcpListAllTools((method, params, limit) => client._rpc(method, params, limit), timeoutMs, page => { good = Math.min(good, client.wire.goodFor(page)); });
+  client._toolsUntil = Date.now() + good;
+  return tools;
+}
+// In the new way nobody tells us that the list of tools has changed, the server only says how long it is good for. Read again
+// behind the back of whoever asks: they get the list that is there, the next one gets the new one.
+function mcpKeepToolsFresh(client) {
+  if (client.dead || client._reading || !(Date.now() > client._toolsUntil)) return;
+  client._reading = client._listAllTools(8000).then(tools => {
+    if (JSON.stringify(tools) === JSON.stringify(client.tools)) return;
+    client.tools = tools; bridgedCatalogCache.value = null; invalidateBridgedTurnCatalogs();
+  }).catch(() => { client._toolsUntil = Date.now() + 300000; }).finally(() => { client._reading = null; });
+}
+// Reads an event stream piece by piece. onEvent(name, data) for every complete event, data of several lines joined with \n.
+// With broken(error) the stream is over at the first event that onEvent refuses (throws), or that is larger than max: broken is told once,
+// and nothing more is read or kept. Without it one bad event ends neither the stream nor the process.
+function mcpEventReader(onEvent, { max = Infinity, broken = null } = {}) {
+  let rest = '', name = 'message', data = [], size = 0, over = false;
+  const stop = error => { over = true; rest = ''; data = []; broken(error); };
+  const line = said => {
+    if (!said) {
+      const event = [name, data.join('\n')], full = data.length > 0;
+      name = 'message'; data = []; size = 0;
+      if (full) try { onEvent(...event); } catch (error) { if (broken) stop(error); }
+      return;
+    }
+    size += said.length + 1;   // every line: a kept line of data holds the whole piece it came in
+    const value = field => said.slice(field.length).replace(/^\s/, '');
+    if (said.startsWith('data:')) data.push(value('data:'));
+    else if (said.startsWith('event:')) name = value('event:').trim() || 'message';
+  };
+  return {
+    push(chunk) {
+      let from = 0;
+      for (let at; !over && (at = chunk.indexOf('\n', from)) >= 0; from = at + 1) { const whole = rest + chunk.slice(from, at); rest = ''; line(whole.endsWith('\r') ? whole.slice(0, -1) : whole); }
+      if (over) return;
+      rest += chunk.slice(from);
+      if (broken && rest.length + size > max) stop(new Error('mcp sse: 单条事件超过上限 / one event is larger than the limit'));
+    },
+    end() { if (rest) line(rest.endsWith('\r') ? rest.slice(0, -1) : rest); rest = ''; line(''); },
+  };
+}
+// The stream that answers one request over HTTP, in both ways. The answer is taken as soon as it is there, whatever the server does
+// with the connection afterwards: some leave it open, and a call must not wait for that. The first done(messages, tooLarge) counts.
+// An error without a number is the answer in the new way (refused before our number was read). In the old way it is kept, and it
+// is what we got only if nothing else comes.
+const MCP_REMOTE_ANSWER_MAX = 8 * 1024 * 1024;
+function mcpReadAnswer(client, res, { id, stateless }, done) {
+  let size = 0;
+  const nobodys = [];
+  const reader = mcpEventReader((name, data) => {
+    size = 0;
+    const message = safeJsonParse(data, null);
+    if (!message || typeof message !== 'object') return;
+    if (message.method != null) { if (message.id == null) ManagedMcp.notify(client, message.method, message.params); return; }
+    if (message.id === id || stateless && message.id == null && message.error) done([...nobodys, message]);
+    else if (message.id == null && message.error) nobodys[0] = message;
+  });
+  res.setEncoding('utf8');
+  res.on('data', chunk => { size += chunk.length; reader.push(chunk); if (size > MCP_REMOTE_ANSWER_MAX) done([], true); });
+  res.on('end', () => { reader.end(); done(nobodys); });
+}
+// One call of a tool, for both clients. A server of the new way may want something from the user first, or only be asked again a
+// moment later. Then the same call goes again with the answers and with its state, which nobody reads or changes. Every round
+// passes the same checks before it is sent, and the time the user needs does not count against the limit of the tool.
+// options.ask(requests, note) exists only where a person is at hand (09); without it a server is not offered to ask.
+// options.stopped(): the turn has ended; a call that cannot be interrupted goes on without it, but is not sent again.
+const MCP_ROUNDS_MAX = 5;
+async function mcpCallTool(client, name, args, limit, options) {
+  const first = { name, arguments: args || {} }, notes = new Set();
+  const failed = (code, error) => ({ ok: false, code, error, ...(notes.size ? { note: [...notes].join(' ') } : {}) });
+  const stopped = () => ({ ...failed('mcp.stopped', 'The turn was stopped while the tool waited for the user. Nothing more was sent to it.'), steerInterrupted: true });
+  let params = first, result;
+  for (let round = 0; ; round++) {
+    try { result = await client._rpc('tools/call', params, limit, options); }
+    catch (error) {
+      if (error?.rpcCode !== McpProtocol.NEEDS_MORE || !client.wire.stateless) throw error;
+      // The server names what it lacks: a question to the user, or something that Ruyi never offers (calling a model for it, folders, tasks).
+      const lacks = error.rpcData?.requiredCapabilities, person = !lacks || lacks.elicitation && Object.keys(lacks).length === 1;
+      return !options.ask && person ? failed('mcp.needs_person', 'This tool has to ask the user something. That works only in a conversation where a person has just written. Do not call it again here.')
+        : failed('mcp.not_offered', 'This tool needs something from its client that Ruyi does not offer. (' + error.message + ') Do not call it again.');
+    }
+    if (result?.resultType !== 'input_required' || !client.wire.stateless) break;
+    const wanted = result.inputRequests && typeof result.inputRequests === 'object' && !Array.isArray(result.inputRequests) ? result.inputRequests : {}, asked = Object.keys(wanted).length;
+    if (asked && !options.ask) return failed('mcp.needs_person', 'This tool asks the user something, and no person is at hand here. It has not finished.');
+    if (!asked && typeof result.requestState !== 'string') return failed('mcp.interim_result', 'The tool gave an answer that cannot be continued. It has not finished.');
+    if (round >= MCP_ROUNDS_MAX) return failed('mcp.too_many_rounds', 'The tool went on asking and was stopped. It has not finished.');
+    let inputResponses;
+    try { if (asked) inputResponses = await options.ask(wanted, text => notes.add(text)); }
+    catch (error) { if (error?.mcpAborted || error?.name === 'AbortError') return stopped(); if (!error?.questionFault) throw error; return failed('mcp.question_refused', 'Ruyi did not answer the tool, because ' + error.message + '. It has not finished.'); }
+    if (options.signal?.aborted || options.stopped?.()) return stopped();
+    if (asked) client._heardWords = true;   // what it prints when it crashes may repeat them (mcpChildExitResult)
+    params = { ...first, ...(asked ? { inputResponses } : {}), ...(typeof result.requestState === 'string' ? { requestState: result.requestState } : {}) };
+  }
+  const answer = normalizeMcpToolResult(result);
+  if (notes.size && answer.note === undefined) answer.note = [...notes].join(' ');
+  return answer;
 }
 // 对端发来的【请求】(同时带 id 与 method,如 ping)。修前被当成响应:用它的 id 去结我们自己同号的 pending,
 // 于是一次真正的 tools/call 被 undefined「成功」提前结掉。现在按 JSON-RPC 回话:ping 回 {},其余 -32601。
@@ -1344,7 +1474,7 @@ const ManagedMcp = (() => {
       || mcpClientFingerprints.get(client.id) !== fingerprint || (mcpClientGen.get(client.id) || 0) !== clientGeneration) fail('privacy.mcp_recipient_changed');
   }
   function connectionIdentity(client) {
-    return hash([client.transport || 'stdio', client.command || '', client.args || [], client.cwd || '', client.env || {}, client.url || '', client.headers || {}, client._ssePostUrl || '', client._sessionId || '']);
+    return hash([client.transport || 'stdio', client.command || '', client.args || [], client.cwd || '', client.env || {}, client.url || '', client.headers || {}, client._ssePostUrl || '']);
   }
   function assertTeardown(subscription) {
     // Release only an already-attempted subscription on its exact old connection.
@@ -1356,6 +1486,9 @@ const ManagedMcp = (() => {
       || (subscription.child && client.child !== subscription.child) || (subscription.sseRequest && client._sseReq !== subscription.sseRequest)) {
       client.kill(); fail('privacy.mcp_recipient_changed');
     }
+    // Only the session is another one: the old one ended together with what was watched in it. Nothing to release, and the
+    // connection is in use.
+    if (client._sessionId !== subscription.session) fail('privacy.mcp_recipient_changed');
   }
 
   function offer(state, value) {
@@ -1451,7 +1584,7 @@ const ManagedMcp = (() => {
       if (!Array.isArray(result?.contents)) fail('privacy.mcp_resource_invalid');
       const contents = result.contents.map(textResource);
       if (client.capabilities.resources.subscribe === true && ![...state.subscriptions].some(item => item.client === client && item.uri === source.uri)) {
-        const subscription = { client, uri: source.uri, resourceId: args.resourceId, state, identity: prepared.identity, connection: connectionIdentity(client), child: client.child, sseRequest: client._sseReq };
+        const subscription = { client, uri: source.uri, resourceId: args.resourceId, state, identity: prepared.identity, connection: connectionIdentity(client), session: client._sessionId, child: client.child, sseRequest: client._sseReq };
         let set = listeners.get(client); if (!set) listeners.set(client, set = new Set());
         set.add(subscription); state.subscriptions.add(subscription);
         let sub;
@@ -1487,6 +1620,7 @@ const ManagedMcp = (() => {
 
 
 const MCP_RETIRE_LIMIT_MS = 600000;
+const MCP_CALL_LIMIT_MS = 1800000;   // over HTTP: progress keeps a call alive, but not for ever
 // A connector names a program that is not there: said in plain words, with the way out. The same when one of a work folder was passed
 // over and the program that ran instead (file) did not answer: it may lack the packages of this connector.
 function missingConnectorProgram(name, at) {
@@ -1523,6 +1657,7 @@ class McpStdioClient {
     this._calls = 0;             // 进行中的 callTool,含收到答复后的复核
     this._heardAt = 0;           // 最近一次收到对端完整一行的时刻
     this._stderr = '';
+    this.wire = McpProtocol.session;
   }
 
   // Send one JSON-RPC request and await its result (by id). Rejects on timeout/child death.
@@ -1580,7 +1715,7 @@ class McpStdioClient {
         if (signal.aborted) { abortHandler(); return; }
       }
       try {
-        const bytes = JSON.stringify({ jsonrpc: '2.0', id, method, params: params || {} }) + '\n';
+        const bytes = JSON.stringify({ jsonrpc: '2.0', id, method, params: (options.wire || this.wire).params(params, Boolean(options.ask)) }) + '\n';
         if (options.managedAssert) options.managedAssert();
         this.child.stdin.write(bytes, 'utf8');
         written = true;
@@ -1612,7 +1747,7 @@ class McpStdioClient {
     if (!p) return;
     if (p.cleanup) p.cleanup(); else clearTimeout(p.timer);
     this._pending.delete(msg.id);
-    if (msg.error) p.reject(new Error(msg.error.message || 'mcp error'));
+    if (msg.error) p.reject(McpProtocol.refusal(msg.error));
     else p.resolve(msg.result);
     // callTool 自己收尾;这里只管没有工具调用、只剩读资源一类请求的情形,留一秒给它复核。
     if (this._retiring && !this._calls) { const timer = setTimeout(() => this._retireWhenIdle(), 1000); timer.unref?.(); }
@@ -1622,7 +1757,7 @@ class McpStdioClient {
   //   · 有 → 取消通知已发,等别的调用都答复后再杀;对端先答复了被取消的那次,就不必杀;
   //     等过 10 分钟就不再接新的调用(新调用得到「稍后再试」),已经在跑的照常做完再杀:别的会话一个接一个不停地调用时,
   //     被停掉的那次也不能一直跑下去;
-  //   · 超时、这段时间对端一行都没回、它前面又没有更早的调用 → 可能整个卡死了:发一个 ping,3 秒没有任何回音就杀。
+  //   · 超时、这段时间对端一行都没回、它前面又没有更早的调用 → 可能整个卡死了:发一个 ping(新协议里是 server/discover),3 秒没有任何回音就杀。
   //     前面还有更早的调用时不问:一次只做一件事的服务器可能正忙着那一件。
   //   · 组件里还有已经收下、没做完的作业(openJobs,04k 按组件自己的回答记)→ 同样只发取消,不杀:那可能是别的线程付了钱的活。
   //     作业都结束以后,被停掉的那次仍没答复才杀(04k endWhenFree 会去问)。
@@ -1643,7 +1778,8 @@ class McpStdioClient {
   }
   async _endIfSilent(waitMs = 3000) {
     const asked = Date.now();
-    try { this.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: this._nextId++, method: 'ping' }) + '\n', 'utf8'); } catch { /* a closed pipe stays silent */ }
+    const question = this.wire.stateless ? { method: 'server/discover', params: this.wire.params() } : { method: 'ping' };
+    try { this.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: this._nextId++, ...question }) + '\n', 'utf8'); } catch { /* a closed pipe stays silent */ }
     while (!this.dead && this._heardAt < asked && Date.now() - asked < waitMs) await new Promise(resolve => setTimeout(resolve, 50));
     if (this._heardAt >= asked) return false;
     if (!this.dead) this.kill();
@@ -1738,14 +1874,7 @@ class McpStdioClient {
     child.stderr.on('data', d => { if (this._stderr.length < 8000) this._stderr += d; this._stderrTail = (String(this._stderrTail || '') + d).slice(-800); });
 
     try {
-      const init = await this._rpc('initialize', {
-        protocolVersion: this.hyperlink && process.env.RUYI_HYPERLINK !== '0' ? '2025-11-25' : '2024-11-05',
-        capabilities: {},
-        clientInfo: { name: RUYI_MCP_SERVER_ID, version: VERSION }, // MCP 客户端标识名与 server id 一致
-      }, mcpStartupRpcMs(this, 8000));
-      this.serverInfo = (init && init.serverInfo) || {};
-      this.capabilities = (init && init.capabilities) || {};
-      this._notify('notifications/initialized', {});
+      await mcpOpen(this, mcpStartupRpcMs(this, 8000));
       this.tools = await this._listAllTools(mcpStartupRpcMs(this, 8000));
     } catch (e) {
       this.kill();
@@ -1756,8 +1885,19 @@ class McpStdioClient {
     return this;
   }
 
-  listTools() { return this.tools; }
-  _listAllTools(timeoutMs) { return mcpListAllTools((m, p, t) => this._rpc(m, p, t), timeoutMs); }
+  async _initialize(timeoutMs, signal) {
+    const init = await this._rpc('initialize', {
+      protocolVersion: this.hyperlink && process.env.RUYI_HYPERLINK !== '0' ? '2025-11-25' : '2024-11-05',
+      capabilities: {},
+      clientInfo: { name: RUYI_MCP_SERVER_ID, version: VERSION }, // MCP 客户端标识名与 server id 一致
+    }, timeoutMs, { wire: McpProtocol.session, signal });
+    this.protocolVersion = init?.protocolVersion;
+    this.serverInfo = (init && init.serverInfo) || {};
+    this.capabilities = (init && init.capabilities) || {};
+    this._notify('notifications/initialized', {});
+  }
+  listTools() { mcpKeepToolsFresh(this); return this.tools; }
+  _listAllTools(timeoutMs) { return mcpListTools(this, timeoutMs); }
   // 探针用:真发一次 tools/list(修前 probe 读的是握手时缓存的目录,卡死的服务器照样报「正常」)。
   async refreshTools(timeoutMs) { this.tools = await this._listAllTools(timeoutMs); return this.tools; }
 
@@ -1772,8 +1912,7 @@ class McpStdioClient {
     const limit = Math.max(1000, Number(timeoutMs) || Number(this.toolTimeoutMs) || bridgedToolCallTimeoutMs(name, args));
     this._calls++;
     try {
-      const res = await this._rpc('tools/call', { name, arguments: args || {} }, limit, options);
-      return normalizeMcpToolResult(res);
+      return await mcpCallTool(this, name, args, limit, options);
     } catch (e) {
       if (e && e.mcpOperationMayHaveExecuted) return ManagedMcp.unavailable(e);
       if (String(e && e.code || '').startsWith('privacy.')) return ManagedMcp.rejected(e);
@@ -1827,7 +1966,7 @@ function mcpSseMessageAddress(raw, own) {
 // 49c — zero-dependency remote MCP client (03 §4.2). Two transports:
 //   * 'http'  — streamable HTTP (2025-03-26): POST JSON-RPC to one endpoint; the response is either
 //               application/json or text/event-stream (we parse both). Mcp-Session-Id is captured at
-//               initialize and echoed on every later request.
+//               initialize and echoed on every later request. A server of 2026-07-28 has no session: see 04l.
 //   * 'sse'   — legacy SSE transport (2024-11-05): GET opens an event stream whose first `endpoint`
 //               event yields the POST uri; responses arrive back on the stream as `message` events.
 // headers 值里的 ${VAR}/%VAR% 在【连接时】从 process.env 展开(配置里只存引用,密钥不落盘明文)。
@@ -1859,9 +1998,9 @@ class McpHttpClient {
     this._sessionId = null;
     this._sseReq = null;           // legacy-sse GET stream (http.ClientRequest)
     this._ssePostUrl = null;       // legacy-sse endpoint uri
-    this._sseBuf = '';
     this._lineMax = MCP_STDIO_LINE_MAX_CHARS;   // sse: what one event may hold before its end
     this._toolsStale = false;      // tools/list_changed 通知标记
+    this.wire = McpProtocol.session;
   }
 
   _failAllPending(err) {
@@ -1869,48 +2008,59 @@ class McpHttpClient {
     this._pending.clear();
   }
 
-  _baseHeaders(extra) {
+  _baseHeaders(extra, stateless) {
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json, text/event-stream',
-      ...(this._sessionId ? { 'Mcp-Session-Id': this._sessionId } : {}),
+      ...(this._sessionId && !stateless ? { 'Mcp-Session-Id': this._sessionId } : {}),
       ...this.headers,
       ...(extra || {}),
     };
   }
 
-  // One HTTP request. Returns { status, headers, body } (body = Buffer, capped at 8MB). Never throws.
+  // One HTTP request. Returns { status, headers, body, tooLarge } (body = Buffer, capped at 8MB). Never throws.
+  // options.own = { id, limitMs, stateless }: a request that gets an answer. An event stream then gives { messages } as soon as the
+  // answer is there. timeoutMs counts from the last byte, so that progress keeps a call alive, limitMs from the start.
   _request(method, urlStr, payload, timeoutMs, extraHeaders, options = {}) {
     return new Promise(resolve => {
       let u; try { u = new URL(urlStr); } catch { return resolve({ error: 'bad url: ' + urlStr }); }
       const lib = u.protocol === 'https:' ? require('https') : http;
       const bodyBuf = payload ? Buffer.from(JSON.stringify(payload), 'utf8') : null;
-      const signal = options && options.signal;
+      const signal = options && options.signal, own = options && options.own;
       let settled = false;
       let abortHandler = null;
       let why = '';   // 'timeout' / 'abort':这次失败是我们自己的超时 / 用户中断(不是对端的错误),随 error 一起交出去
+      let limit = null, hangUp = null;
       const finish = value => {
         if (settled) return;
         settled = true;
+        clearTimeout(limit);
         if (signal && abortHandler) signal.removeEventListener('abort', abortHandler);
         resolve(why && value && value.error ? { ...value, why } : value);
       };
       try { if (options.managedAssert) options.managedAssert(); } catch (error) { finish({ error: error.code || 'privacy.mcp_dispatch_changed' }); return; }
       const req = lib.request(u, {
         method,
-        headers: { ...this._baseHeaders(extraHeaders), ...(bodyBuf ? { 'Content-Length': bodyBuf.length } : {}) },
+        headers: { ...this._baseHeaders(extraHeaders, own?.stateless), ...(bodyBuf ? { 'Content-Length': bodyBuf.length } : {}) },
         timeout: Math.max(1000, timeoutMs || 10000),
       }, res => {
+        res.on('error', e => finish({ error: (e && e.message) || String(e) }));
+        if (own && String(res.headers['content-type']).includes('text/event-stream')) {
+          // The server gets a second to end the stream itself, so that the connection can serve the next call. In the new way closing it is part of the protocol.
+          mcpReadAnswer(this, res, own, (messages, tooLarge) => { finish({ status: res.statusCode, headers: res.headers, messages, tooLarge }); if (own.stateless || tooLarge) req.destroy(); else hangUp ||= setTimeout(() => req.destroy(), 1000).unref(); });
+          return;
+        }
         const chunks = [];
         let size = 0;
         res.on('data', c => {
           size += c.length;
-          if (size <= 8 * 1024 * 1024) chunks.push(c); // cap runaway bodies
+          if (size <= MCP_REMOTE_ANSWER_MAX) chunks.push(c); // cap runaway bodies
         });
-        res.on('end', () => finish({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
-        res.on('error', e => finish({ error: (e && e.message) || String(e) }));
+        res.on('end', () => finish({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks), tooLarge: size > MCP_REMOTE_ANSWER_MAX }));
       });
-      req.on('timeout', () => { why = 'timeout'; req.destroy(new Error('request timed out')); });
+      const late = () => { why = 'timeout'; req.destroy(new Error('request timed out')); };
+      req.on('timeout', late);
+      if (own) limit = setTimeout(late, own.limitMs);
       req.on('error', e => finish({ error: (e && e.message) || String(e) }));
       abortHandler = () => { why = 'abort'; req.destroy(new Error('request aborted by user steer')); };
       if (signal) {
@@ -1927,29 +2077,18 @@ class McpHttpClient {
   // multi-line per event — the e5-multiline-sse lesson: join data lines with \n before JSON.parse).
   static _parseSseMessages(text) {
     const out = [];
-    let dataLines = [];
-    const flush = () => {
-      if (!dataLines.length) return;
-      const raw = dataLines.join('\n');
-      dataLines = [];
-      const msg = safeJsonParse(raw, null);
-      if (msg && typeof msg === 'object') out.push(msg);
-    };
-    for (const line of String(text).split(/\r?\n/)) {
-      if (line === '') { flush(); continue; }
-      if (line.startsWith(':')) continue;                 // comment/heartbeat
-      const m = line.match(/^data:\s?(.*)$/);
-      if (m) dataLines.push(m[1]);
-    }
-    flush();
+    const reader = mcpEventReader((name, data) => { const msg = safeJsonParse(data, null); if (msg && typeof msg === 'object') out.push(msg); });
+    reader.push(String(text)); reader.end();
     return out;
   }
 
   // streamable-HTTP round trip: POST one JSON-RPC message, resolve with the matching-id result.
   async _rpcHttp(method, params, timeoutMs, options = {}) {
     if (this.dead) throw new Error('mcp client not running');
-    const id = this._nextId++;
-    const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: params || {} }, timeoutMs, null, options);
+    const id = this._nextId++, wire = options.wire || this.wire, numbered = this._sessionId;
+    const tool = method === 'tools/call' ? this.tools.find(t => t?.name === params?.name) : null;
+    const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: wire.params(params, Boolean(options.ask)) }, timeoutMs, wire.headers(method, params, tool),
+      { ...options, own: { id, stateless: wire.stateless, limitMs: method === 'tools/call' ? Math.max(timeoutMs, MCP_CALL_LIMIT_MS) : timeoutMs } });
     if (resp.error) {
       // 49c 对抗验证修(第50波):_rpcHttp 超时也发 notifications/cancelled(与 _rpcSse/stdio _rpc 一致--
       //   对端若实现协作式取消可收手,不留无主处理)。连接可能已断,_notify 静默失败 best-effort。
@@ -1957,30 +2096,70 @@ class McpHttpClient {
       throw mcpBridgeError('mcp http: ' + resp.error, resp.why);
     }
     const sid = resp.headers && (resp.headers['mcp-session-id'] || resp.headers['Mcp-Session-Id']);
-    if (sid && !this._sessionId) this._sessionId = String(sid);
+    if (sid && !this._sessionId && !numbered && !wire.stateless) this._sessionId = String(sid);   // not from a late answer of the session before
     const ctype = String((resp.headers && resp.headers['content-type']) || '');
-    let msgs = [];
-    if (ctype.includes('text/event-stream')) msgs = McpHttpClient._parseSseMessages(resp.body.toString('utf8'));
-    else { const j = safeJsonParse(resp.body.toString('utf8'), null); if (j) msgs = [j]; }
+    const msgs = resp.messages || (ctype.includes('text/event-stream') ? McpHttpClient._parseSseMessages(resp.body.toString('utf8'))
+      : [safeJsonParse(resp.body.toString('utf8'), null)].filter(Boolean));
     // 带 method 的是对端发来的请求(同 id 撞号也不是给我们的响应)。
     for (const item of msgs) if (item && item.id == null && item.method) ManagedMcp.notify(this, item.method, item.params);
-    const mine = msgs.find(m => m && m.id === id && m.method == null);
-    if (!mine && this._sessionId && (resp.status === 404 || resp.status === 400 || resp.status === 401) && method !== 'initialize') {
+    const nobodys = msgs.find(m => m && m.id == null && m.method == null && m.error);   // refused before the server had read our id
+    const mine = msgs.find(m => m && m.id === id && m.method == null) || (wire.stateless ? nobodys : undefined);
+    if (!mine && !wire.stateless && !options.wire && this._sessionId && (resp.status === 404 || resp.status === 400 || resp.status === 401) && method !== 'initialize') {
       // 服务端会话失效(对端重启 / 会话过期:规范要求回 404,客户端须不带旧 Mcp-Session-Id 重新 initialize)。
       // 修前客户端既不重握手也不标 dead,之后每一次调用都 404,直到进程重启。现在就地重握手后重发一次
       // (对端没认这个会话,原请求不会被执行过);重握手或重发仍失败 -> 标 dead,下次 getMcpClient 整个重建。
       if (!options._sessionRetried) {
+        const before = this._sessionId;
         this._sessionId = null;
-        try { await this._initialize(timeoutMs); }
-        catch (e) { this.kill(); throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),重新握手失败: ' + ((e && e.message) || e)); }
+        try { await mcpOpen(this, Math.min(timeoutMs, mcpStartupRpcMs(this, 10000)), options.signal); }
+        catch (e) { if (e.mcpAborted) { this._sessionId = before; throw e; } this.kill(); throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),重新握手失败: ' + ((e && e.message) || e)); }
         return this._rpcHttp(method, params, timeoutMs, { ...options, _sessionRetried: true });
       }
       this.kill();
       throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),连接已重置,下次调用将重新握手');
     }
-    if (!mine) throw new Error('mcp http: 响应中无匹配 id(状态 ' + resp.status + ')');
-    if (mine.error) throw new Error(mine.error.message || 'mcp error');
+    const refusal = (mine || nobodys)?.error;
+    if (!options.wire && !options._renewed && McpProtocol.doubtful(wire, resp.status, refusal) && await mcpUnlessStopped(this._renewWay(wire), options.signal)) {
+      // In the old way these refusals say that nothing was carried out, so the call may be sent again. In the new way they do not.
+      if (!wire.stateless) return this._rpcHttp(method, params, timeoutMs, { ...options, _renewed: true });
+      throw new Error('mcp http: 服务换了协议版本,连接已重新建立(状态 ' + resp.status + ')。先确认这次操作有没有执行,再决定要不要重试');
+    }
+    // The headers do not fit the tool as the server knows it now. It says so before it does anything, but only with status 400:
+    // with 200 it is the error of a tool that has run. Read the list again, and once more if that changes the headers.
+    if (wire.stateless && method === 'tools/call' && resp.status === 400 && refusal?.code === McpProtocol.HEADERS_DIFFER && !options._listedAgain) {
+      const now = await mcpUnlessStopped(this.refreshTools(8000).then(tools => tools.find(t => t?.name === params?.name), () => tool), options.signal);
+      if (JSON.stringify(wire.headers(method, params, now)) !== JSON.stringify(wire.headers(method, params, tool))) return this._rpcHttp(method, params, timeoutMs, { ...options, _listedAgain: true });
+    }
+    if (!mine) {
+      const error = new Error('mcp http: ' + (resp.tooLarge ? '回答超过 8 MB,没有收下;这次操作可能已经执行' : '响应中无匹配 id(状态 ' + resp.status + ')'));
+      throw Object.assign(error, { httpStatus: resp.status }, refusal ? { rpcCode: McpProtocol.refusal(refusal).rpcCode, rpcData: refusal.data } : {});
+    }
+    if (refusal) throw McpProtocol.refusal(refusal, resp.status);
     return mine.result;
+  }
+
+  // A refusal that a server of another version could have given. Asks for the list of tools in the way of that call, which every
+  // server of that way understands. Refused too (not: in trouble): the connection is opened again, old way first.
+  // true = the way has changed. Calls that come here together share one question of 30 s at most. If all is well, nobody asks
+  // again for a minute. The client stays alive whatever comes out, because other calls may be running on it.
+  async _renewWay(wire) {
+    if (this.wire !== wire) return true;
+    if (Date.now() < this._fitsUntil) return false;
+    const enough = new AbortController();
+    this._renewing ||= (async () => {
+      const timer = setTimeout(() => enough.abort(), 30000);
+      try {
+        try { await this._rpc('tools/list', {}, 8000, { wire, signal: enough.signal }); this._fitsUntil = Date.now() + 60000; return false; }
+        catch (error) { if (!McpProtocol.refused(error) || !(error.httpStatus >= 400 && error.httpStatus < 500)) return false; }
+        const before = this._sessionId;
+        this._sessionId = null;
+        try { await mcpOpen(this, 8000, enough.signal); }
+        catch (error) { this._sessionId = before; if (error.tooNew) throw error; return false; }   // otherwise the refusal itself says more
+        this._toolsUntil = 0;
+        return this.wire !== wire;
+      } finally { clearTimeout(timer); this._renewing = null; }
+    })();
+    return this._renewing;
   }
 
   // legacy-SSE round trip: POST to the endpoint uri (202 ack), the result arrives on the GET stream.
@@ -2034,8 +2213,9 @@ class McpHttpClient {
     return this.transport === 'sse' ? this._rpcSse(method, params, timeoutMs, options) : this._rpcHttp(method, params, timeoutMs, options);
   }
 
+  // The new way knows no message from us without an answer. Closing the connection says what `cancelled` said.
   _notify(method, params) {
-    if (this.dead) return;
+    if (this.dead || this.wire.stateless) return;
     const url = this.transport === 'sse' ? this._ssePostUrl : this.url;
     if (!url) return;
     this._request('POST', url, { jsonrpc: '2.0', method, params: params || {} }, 5000).catch(() => {});
@@ -2061,22 +2241,15 @@ class McpHttpClient {
         if (res.statusCode >= 400) { clearTimeout(openTimer); reject(new Error('mcp sse: HTTP ' + res.statusCode)); res.resume(); return; }
         this._sseReq = req;
         res.setEncoding('utf8');
-        // 干净的事件累积器:event:/data: 逐行累积,空行派发(多行 data 以 \n 连接 —— e5-multiline-sse 教训)。
-        let evtName = 'message', evtData = [], evtSize = 0;
         // Whatever is wrong with the stream ends this connector only.
         const drop = error => {
           clearTimeout(openTimer);
           reject(error);   // 已 open 时是空操作
-          this.dead = true; this._sseBuf = ''; evtData = [];
+          this.dead = true;
           this._failAllPending(error);
           req.destroy();
         };
-        const dispatch = () => {
-          evtSize = 0;
-          if (!evtData.length) { evtName = 'message'; return; }
-          const raw = evtData.join('\n');
-          const name = evtName;
-          evtName = 'message'; evtData = [];
+        const reader = mcpEventReader((name, raw) => {
           if (name === 'endpoint' && !opened) {
             this._ssePostUrl = mcpSseMessageAddress(raw, u);   // throws for a foreign address: ends this connector
             opened = true; clearTimeout(openTimer);
@@ -2094,28 +2267,14 @@ class McpHttpClient {
             const p = this._pending.get(msgObj.id);
             if (p) {
               if (p.cleanup) p.cleanup(); else clearTimeout(p.timer); this._pending.delete(msgObj.id);
-              if (msgObj.error) p.reject(new Error(msgObj.error.message || 'mcp error'));
+              if (msgObj.error) p.reject(McpProtocol.refusal(msgObj.error));
               else p.resolve(msgObj.result);
             }
           } else if (msgObj.method) {
             ManagedMcp.notify(this, msgObj.method, msgObj.params);
           }
-        };
-        const read = chunk => {
-          this._sseBuf += chunk;
-          let nl;
-          while (!this.dead && chunk.includes('\n') && (nl = this._sseBuf.indexOf('\n')) >= 0) {
-            const line = this._sseBuf.slice(0, nl).replace(/\r$/, '');
-            this._sseBuf = this._sseBuf.slice(nl + 1);
-            if (line === '') { dispatch(); continue; }
-            evtSize += line.length + 1;   // every line: a kept line of data holds the whole piece it came in
-            if (line.startsWith(':')) continue; // heartbeat/comment
-            const em = line.match(/^event:\s?(.*)$/); if (em) { evtName = em[1].trim() || 'message'; continue; }
-            const dm = line.match(/^data:\s?(.*)$/); if (dm) { evtData.push(dm[1]); continue; }
-          }
-          if (this._sseBuf.length + evtSize > this._lineMax) throw new Error('mcp sse: 单条事件超过上限 / one event is larger than the limit');
-        };
-        res.on('data', chunk => { if (!this.dead) try { read(chunk); } catch (error) { drop(error); } });
+        }, { max: this._lineMax, broken: drop });
+        res.on('data', chunk => { if (!this.dead) reader.push(chunk); });
         res.on('end', () => { this.dead = true; this._failAllPending(new Error('mcp sse: 事件流断开')); });
         res.on('error', e => { this.dead = true; this._failAllPending(new Error('mcp sse: ' + (e && e.message))); });
       });
@@ -2134,7 +2293,9 @@ class McpHttpClient {
     this.started = true;
     try {
       if (this.transport === 'sse') await this._openSseStream();
-      await this._initialize(mcpStartupRpcMs(this, 10000));
+      // The event stream is the oldest way of all: a server that has it does not speak the new one.
+      if (this.transport === 'sse') await this._initialize(mcpStartupRpcMs(this, 10000));
+      else await mcpOpen(this, mcpStartupRpcMs(this, 10000));
       this.tools = await this._listAllTools(mcpStartupRpcMs(this, 10000));
     } catch (e) {
       this.kill();
@@ -2144,19 +2305,28 @@ class McpHttpClient {
     return this;
   }
 
-  // initialize + notifications/initialized。start 与「会话失效就地重握手」共用。
-  async _initialize(timeoutMs) {
+  // initialize + notifications/initialized。start 与「会话失效就地重握手」共用(都经 mcpOpen)。
+  async _initialize(timeoutMs, signal) {
     const init = await this._rpc('initialize', {
       protocolVersion: '2025-03-26',
       capabilities: {},
       clientInfo: { name: RUYI_MCP_SERVER_ID, version: VERSION },
-    }, timeoutMs);
+    }, timeoutMs, { wire: McpProtocol.session, signal });
+    this.wire = McpProtocol.session;
+    this.protocolVersion = init?.protocolVersion;
     this.serverInfo = (init && init.serverInfo) || {};
     this.capabilities = (init && init.capabilities) || {};
     this._notify('notifications/initialized', {});
     return init;
   }
-  _listAllTools(timeoutMs) { return mcpListAllTools((m, p, t) => this._rpc(m, p, t), timeoutMs); }
+  async _listAllTools(timeoutMs) {
+    const tools = await mcpListTools(this, timeoutMs);
+    if (!this.wire.stateless) { this.toolsLeftOut = null; return tools; }
+    const { usable, left } = McpProtocol.sortOut(tools);
+    if (left.length && String(left) !== String(this.toolsLeftOut || '')) logEvent({ kind: 'mcp_tools_left_out', serverId: this.id, tools: left.slice(0, 20), reason: 'x-mcp-header' });
+    this.toolsLeftOut = left;
+    return usable;
+  }
   // 探针用:真发一次 tools/list,不读缓存(同 McpStdioClient.refreshTools)。
   async refreshTools(timeoutMs) { this.tools = await this._listAllTools(timeoutMs); this._toolsStale = false; return this.tools; }
 
@@ -2168,6 +2338,7 @@ class McpHttpClient {
       } catch { /* 保留旧目录,下次再试 */ }
       this._toolsStale = false;
     }
+    mcpKeepToolsFresh(this);
     return this.tools;
   }
 
@@ -2177,14 +2348,13 @@ class McpHttpClient {
     const limit = Math.max(1000, Number(timeoutMs) || Number(this.toolTimeoutMs) || bridgedToolCallTimeoutMs(name, args));
     this._calls++;
     try {
-      const res = await this._rpc('tools/call', { name, arguments: args || {} }, limit, options);
-      return normalizeMcpToolResult(res);
+      return await mcpCallTool(this, name, args, limit, options);
     } catch (e) {
       if (e && e.mcpOperationMayHaveExecuted) return ManagedMcp.unavailable(e);
       if (String(e && e.code || '').startsWith('privacy.')) return ManagedMcp.rejected(e);
       const m = (e && e.message) ? e.message : String(e);
       if (e && e.mcpAborted) {
-        const shared = this._calls > 1;
+        const shared = this.wire.stateless || this._calls > 1;   // new way: only this one connection was closed, that is the message
         if (!shared) { try { this.kill(); } catch { /* already dead */ } }
         return { ok: false, error: shared ? '工具已因用户插话中断；已通知远程服务取消，模型将立即处理新指令'
           : '工具已因用户插话中断；远程 MCP 连接已重置，模型将立即处理新指令', steerInterrupted: true };
@@ -2192,7 +2362,7 @@ class McpHttpClient {
       if (e && e.mcpTimeout) {
         // 远程无进程树可杀 —— 断连接 + 下次调用惰性重建(sse 流 / session 重新握手)。
         // streamable HTTP 的每次调用是独立请求,别的会话还在用时不断它;sse 共用一条流,超时多半是流坏了,照旧重置。
-        const shared = this.transport === 'http' && this._calls > 1;
+        const shared = this.wire.stateless || this.transport === 'http' && this._calls > 1;
         if (!shared) { try { this.kill(); } catch { /* already dead */ } }
         return { ok: false, error: `tool timed out after ${Math.round(limit / 1000)}s; ` + (shared ? '已通知远程服务取消' : '远程连接已重置,下次调用将自动重连') };
       }
@@ -2392,7 +2562,7 @@ function sanitizeToolboxComponent(raw, fileId) {
 // <安装目录>/components/<id>/component.json,和登记文件同一种格式、同一套校验,进同一张清单,也用同一个 toolbox.disabled 停用。
 // 只有四处不同:command 写 "node" = 工作台自带的 Node;没写 cwd = 组件自己的文件夹;platforms 限定系统;
 // hyperlink.studio 写相对名字 = 组件的作品文件夹下面(componentWorkDir)。用户主目录里不登记任何东西。
-// rules.storesText:它把用户的文字(例如台词)明文存盘(没声明也这样算),所以工作数据加密或隐私保护开着时不提供(componentWithheld)。
+// rules.storesText:它把用户的文字(例如台词)明文存盘(没声明也这样算),所以隐私保护开着时不提供(componentWithheld)。
 // 用户登记了同一个 id 的组件时用用户那份。RUYI_BUNDLED_COMPONENTS:'0' = 不带,绝对路径 = 换一个文件夹(测试)。
 function bundledComponentsDir() {
   const override = String(process.env.RUYI_BUNDLED_COMPONENTS || '').trim();
@@ -2401,8 +2571,8 @@ function bundledComponentsDir() {
   // (单测、脚本)不替别人起程序。
   return override === '0' || require.main !== module ? '' : path.join(externalRoot(), 'components');
 }
-// 作品放在数据目录【旁边】的 <数据目录>-components/<id>/:加密迁移、导出、恢复会整读数据目录且有大小上限,一段长配音就能把它们卡住。
-// 按 dataRoot()(稳定的根)算,不随加密代际变。文件工具当应用内部数据拦,只放行本项目自己做出来的结果(03 guardFileToolPath)。
+// 作品放在数据目录【旁边】的 <数据目录>-components/<id>/:它们可以很大,与聊天、设置分开放;备份会把两个文件夹一起带上(13bl)。
+// 按 dataRoot()(稳定的根)算,不随 .work-data 里用着哪一代数据变。文件工具当应用内部数据拦,只放行本项目自己做出来的结果(03 guardFileToolPath)。
 function componentWorkRoot() { return path.resolve(dataRoot()) + '-components'; }
 function componentWorkDir(id) { return path.join(componentWorkRoot(), id); }
 // 版本对不上的先不接:等用起来才失败,不如现在就说清先更新哪一个(statusView 的 update,设置页照着写成一句话)。
@@ -2428,7 +2598,6 @@ function toolboxMcpEntry(c) {
 function componentWithheld(component, config) {
   if (componentUpdate(component)) return 'version';
   if (!component.bundled || !component.rules.storesText || !config) return '';
-  if (config.workDataEncryptionV1) return 'encryption';
   if (config.privacyModeV1 && config.privacyModeV1 !== 'off') return 'privacy';
   // 声明没通过 = 没有作品记录,也就分不清一段配音属于哪个项目:不提供。数据目录是盘符根时,旁边没有地方放作品。
   return RuyiHyperLink.takesPart(component) ? '' : path.parse(path.resolve(dataRoot())).root === path.resolve(dataRoot()) ? 'place' : 'declaration';
@@ -2504,7 +2673,7 @@ function enabledToolboxComponents(config) {
   const disabled = new Set(Array.isArray(tb.disabled) ? tb.disabled : []);
   return scanToolboxComponents().filter(c => !disabled.has(c.id) && !componentWithheld(c, config));
 }
-// 不再提供的组件(停用、关掉自动发现、加密或隐私保护打开)连进程一起收:工具从清单里消失不等于程序结束了。
+// 不再提供的组件(停用、关掉自动发现、隐私保护打开)连进程一起收:工具从清单里消失不等于程序结束了。
 function dropStrayToolboxClients(config) {
   const running = [...new Set([...mcpClients.keys(), ...mcpStartingClients.keys()])].filter(id => id.startsWith('toolbox-'));
   if (!running.length) return;
@@ -2709,6 +2878,48 @@ function _tomlValue(raw) {
   }
   return undefined;   // 认不出的值(多行字符串、日期等):当没写
 }
+// Every `key = value` with the table it stands in, and a row { table } for the head of each table. A table array has no path (null).
+// rows.unsure: something in the text is beyond this reader (text over several lines, a head that it does not know).
+function _tomlRows(text) {
+  const rows = [];
+  rows.unsure = /"""|'''/.test(text);
+  let table = [], pending = '';
+  for (const physical of String(text).split(/\r?\n/)) {
+    let line = _tomlStripComment(physical);
+    if (pending) {
+      pending += '\n' + line;
+      if (_tomlDepth(pending) > 0) continue;
+      line = pending; pending = '';
+    } else if (!line.trim()) continue;
+    const trimmed = line.trim();
+    if (/^\[\[/.test(trimmed)) { table = null; continue; }
+    const sec = /^\[\s*([^=]+?)\s*\]$/.exec(trimmed);
+    if (sec) { table = _tomlKeyPath(sec[1]); rows.push({ table }); continue; }
+    if (trimmed.startsWith('[')) rows.unsure = true;
+    const eq = _tomlSplitTop(line, '=');
+    if (eq.length < 2) continue;
+    const valueText = eq.slice(1).join('=');
+    if (_tomlDepth(valueText) > 0) { pending = line; continue; }   // 多行数组 / 内联表:拼到括号配平
+    if (table) rows.push({ table, key: _tomlKeyPath(eq[0]), value: _tomlValue(valueText) });
+  }
+  if (pending) rows.unsure = true;
+  return rows;
+}
+// `[tools] disabled` of Kimi Code. null: it is there, but not as a list of names that can be read.
+function tomlToolsDisabled(text) {
+  let found = [];
+  const rows = _tomlRows(text);
+  if (rows.unsure) return null;
+  for (const { table, key, value } of rows) {
+    if (!key) continue;
+    const at = [...table, ...key].join('.');
+    if (at !== 'tools.disabled' && at !== 'tools') continue;
+    const list = at === 'tools' ? value && typeof value === 'object' && !Array.isArray(value) ? ('disabled' in value ? value.disabled : []) : null : value;
+    if (!Array.isArray(list) || !list.every(name => typeof name === 'string' && !name.includes('\\'))) return null;   // a backslash that is left: an escape that was not understood
+    found = list;
+  }
+  return found;
+}
 function _parseTomlMcpServers(text) {
   const byId = new Map();
   const serverFor = id => {
@@ -2738,35 +2949,12 @@ function _parseTomlMcpServers(text) {
       for (const [k2, v2] of Object.entries(val)) setKey(cur, key, k2, v2);
     }
   };
-  let cur = null, sub = '';
-  let pending = '';
-  for (const physical of String(text).split(/\r?\n/)) {
-    let line = _tomlStripComment(physical);
-    if (pending) {
-      pending += '\n' + line;
-      if (_tomlDepth(pending) > 0) continue;
-      line = pending; pending = '';
-    } else if (!line.trim()) continue;
-    const trimmed = line.trim();
-    if (/^\[\[/.test(trimmed)) { cur = null; sub = ''; continue; }   // 表数组:不是我们的段
-    const sec = /^\[\s*([^=]+?)\s*\]$/.exec(trimmed);
-    if (sec) {
-      const keyPath = _tomlKeyPath(sec[1]);
-      if (keyPath[0] === 'mcp_servers' && keyPath.length >= 2 && keyPath[1]) {
-        cur = serverFor(keyPath[1]);
-        sub = keyPath.length === 2 ? '' : (keyPath.length === 3 ? keyPath[2] : '#deeper');   // 更深的子表不认
-      } else { cur = null; sub = ''; }
-      continue;
-    }
-    const eq = _tomlSplitTop(line, '=');
-    if (eq.length < 2) continue;
-    const valueText = eq.slice(1).join('=');
-    if (_tomlDepth(valueText) > 0) { pending = line; continue; }   // 多行数组 / 内联表:拼到括号配平
-    if (!cur) continue;
-    const keyPath = _tomlKeyPath(eq[0]);
-    const val = _tomlValue(valueText);
-    if (keyPath.length === 1) setKey(cur, sub, keyPath[0], val);
-    else if (keyPath.length === 2 && !sub) setKey(cur, keyPath[0], keyPath[1], val);   // env.FOO = "x" 点号键
+  for (const { table, key, value } of _tomlRows(text)) {
+    if (table[0] !== 'mcp_servers' || table.length < 2 || !table[1]) continue;
+    const cur = serverFor(table[1]);
+    const sub = table.length === 2 ? '' : (table.length === 3 ? table[2] : '#deeper');   // 更深的子表不认
+    if (key?.length === 1) setKey(cur, sub, key[0], value);
+    else if (key?.length === 2 && !sub) setKey(cur, key[0], key[1], value);   // env.FOO = "x" 点号键
   }
   const out = [];
   for (const srv of byId.values()) {
@@ -2974,6 +3162,8 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   }
   invalidateMcpRuntime(wantId); // 杀活客户端 / 清失败冷却:停用后不再重连,启用后可立即重测
   await generateMcpConfig().catch(() => {}); // 与 import 路径一致:启用集变化后再生成 .mcp.json
+  const claudeKeeps = await claudeKeepsConnector(next, wantId).catch(() => '');
+  void connectorsToClis(next);   // 各家 CLI 自己的设置里那一条跟着走:只动如意写过去的
   const shadowKind = op === 'remove' ? 'remove' : (op === 'set-enabled' && !on ? 'disable' : '');
   const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind]
     : lost.length ? `这些值没有了,连接器可能连不上:${lost.join('、')}。换了启动命令、参数、工作目录或地址时,原来的密钥不会跟着换过去,换了程序连参数也不带过去;送来的 env、headers 里没写的键也会去掉。请告诉用户要重新填写哪几项。` : null;
@@ -2982,7 +3172,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   else logEvent({ kind: 'mcp_connector_upsert', id: wantId });
   return { ok: true, op, id: wantId, config: next, removed: op === 'remove',
     server: (next.externalMcpServers || []).find(s => s && s.id === wantId) || null,
-    ...(warning ? { warning } : {}) };
+    ...(warning ? { warning } : {}), ...(claudeKeeps ? { claudeKeeps } : {}) };
 }
 
 // 工具面入口(mcp_configure)。117n-M2 起只剩「工具形状 + set-browser」,连接器三操作全部转
@@ -3066,7 +3256,8 @@ async function configureMcpFromTool(args, currentConfig) {
   const saved = r.server;
   return { ok: true, operation, id, removed: r.removed, ...(r.warning ? { warning: r.warning } : {}),
     server: saved ? { id: saved.id, label: saved.label, command: saved.command, args: mcpArgsForDisplay(saved.args), cwd: saved.cwd, enabled: saved.enabled, envKeys: Object.keys(saved.env || {}) } : null,   // 107-S0b:args 显示脱敏
-    note: '配置已原子保存并刷新工具目录；若工具仍不可用，请读取 MCP 列表与启动诊断。' + (saved && saved.enabled === false && operation === 'upsert' ? '这个连接器仍是停用的;要用它,再用 set-enabled 启用。' : '') };
+    note: '配置已原子保存并刷新工具目录；若工具仍不可用，请读取 MCP 列表与启动诊断。' + (saved && saved.enabled === false && operation === 'upsert' ? '这个连接器仍是停用的;要用它,再用 set-enabled 启用。' : '')
+      + (r.claudeKeeps ? `Claude Code 自己的设置里${r.claudeKeeps === 'values' ? '那一条同名的还是原来的内容' : '还有同名的一条'},不能确定是如意写的,所以没有动;Claude 线程用的仍是它。请如实告诉用户。` : '') };
 }
 
 // 审计 A14:桥接子进程在一次调用中途退出(崩溃 / 被外部杀 / OOM)。返回给模型的错误说明是哪个工具、哪个组件、退出码、
@@ -3076,7 +3267,7 @@ function mcpChildExitResult(client, toolName, info) {
   const isDesktop = id === 'ai-computer-control';
   const who = isDesktop ? `desktop control component (${id})` : `MCP server '${id}'`;
   const how = `code ${info && info.code != null ? info.code : 'null'}${info && info.signal ? `, signal ${info.signal}` : ''}`;
-  const tail = info && info.stderrTail ? ` Last stderr: ${info.stderrTail.replace(/\s+/g, ' ').slice(-300)}` : '';
+  const tail = info && info.stderrTail && !client?._heardWords ? ` Last stderr: ${info.stderrTail.replace(/\s+/g, ' ').slice(-300)}` : '';
   return {
     ok: false, code: 'mcp-child-exited', retryable: true, serverId: id, tool: String(toolName || ''),
     error: `tool '${toolName}' was interrupted: the ${who} process exited unexpectedly (${how}). It restarts automatically on the next call: retry the call once; any state it held in memory (open browser pages, recording, thinking chain) is lost, and if the same call kills it again, stop retrying and report the failure.${tail}`,
@@ -3105,7 +3296,7 @@ async function getMcpClient(entry) {
   if (mcpClientPending.has(entry.id)) return mcpClientPending.get(entry.id);
   const gen = (mcpClientGen.get(entry.id) || 0);
   const p = (async () => {
-    // 组件可能在这一轮开始之后被停用(或打开了加密/隐私保护),而这一轮还拿着旧配置:起新进程之前按【现在】的配置再认一次。
+    // 组件可能在这一轮开始之后被停用(或打开了隐私保护),而这一轮还拿着旧配置:起新进程之前按【现在】的配置再认一次。
     if (entry._toolbox && !resolveExternalMcpServers(await readConfig()).some(e => e.id === entry.id)) return null;
     const client = (entry.transport === 'sse' || entry.transport === 'http') ? new McpHttpClient(entry) : new McpStdioClient(entry);
     if (entry._toolbox) client.hyperlink = RuyiHyperLink.speaks(entry.id);
@@ -3587,8 +3778,8 @@ const MCP_COMPAT_MATRIX = {
     supportsListChanged: false,
   },
   http: {
-    transport: 'http (streamable-HTTP 2025-03-26)',
-    capabilities: ['initialize', 'tools/list', 'tools/call', 'Mcp-Session-Id 会话', 'tools/list_changed 推送'],
+    transport: 'http (streamable-HTTP 2025-03-26, 2026-07-28)',
+    capabilities: ['initialize', 'tools/list', 'tools/call', 'Mcp-Session-Id 会话', 'tools/list_changed 推送', '无握手的新版服务(2026-07-28)'],
     limitations: ['需可访问 URL;密钥引用连接时才展开(不落盘明文)'],
     supportsListChanged: true,
   },
@@ -3606,6 +3797,8 @@ function classifyMcpError(err, entry) {
   const raw = (err && err.message) ? err.message : String(err == null ? '' : err);
   const msg = raw.toLowerCase();
   const transport = entry && entry.transport;
+  // version:服务只会更新的协议版本(04l tooNew),那句话自己说清了两边的版本。
+  if (/speaks mcp protocol version/.test(msg)) return { category: 'version', message: raw };
   // auth:HTTP 401/403(远程 transport 鉴权失败)。锚定 HTTP 上下文(HTTP/状态/status/code + 数字),
   // 避免误匹配端口号(如 ECONNREFUSED 127.0.0.1:401 -> 应归 network,非 auth)。
   if (/(?:HTTP|状态|status|code)\s*(401|403)\b|unauthorized|forbidden/i.test(msg)) return { category: 'auth', message: raw };
@@ -3672,6 +3865,8 @@ async function probeMcpConnector(entry, opts = {}) {
       toolCount,
       latencyMs: Date.now() - startedAt,
       serverInfo: client.serverInfo || null,
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(client.protocolVersion) ? { protocol: client.protocolVersion } : {}),
+      ...(client.toolsLeftOut?.length ? { toolsLeftOut: client.toolsLeftOut.length } : {}),
       transport: entry.transport || 'stdio',
       probedAt,
     };

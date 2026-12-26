@@ -181,13 +181,13 @@ const ok = (condition, label) => {
     // 判据本身（!firstSeen && 管家模式 && trigger==='inbox'）一个字没动，所以这里只把「一行」
     // 放宽成「这个分支」，并用下面的 D3c/D3d companion 把「多出来的那件事到底是什么、有没有
     // 跑到别的分支去」重新钉死 —— 不是放宽正则让它过，是把断言拆成条件与动作两半各钉一遍。
-    ok(/if \(isStewardMode\(\) && \(lastReply\.trigger === 'external' \|\| \(!firstSeen && lastReply\.trigger === 'inbox'\)\)\) \{[^}]*void conversation\.appendSince\(''\);[^}]*\}/.test(shell),
+    ok(/if \(isStewardMode\(\) && !firstSeen && lastReply\.trigger === 'inbox'\) \{[^}]*void conversation\.appendSince\(''\);[^}]*\}/.test(shell),
       'D3 只认 trigger===\'inbox\'：用户自己发的那一条是 sendToSteward 当场画的，再追加一次就重了');
     // companion ①：nudge 全文件只被调用一次，且就在这一个分支里 —— 用户自己说完一句、
     // 首次轮询、非管家模式，一律不播（否则头像会在用户打字时莫名其妙地亮一下）。
     const nudgeCalls = (shell.match(/nudgeAvatar\(\)/g) || []).length;
     ok(nudgeCalls === 2
-      && /lastReply\.trigger === 'external' \|\| \(!firstSeen && lastReply\.trigger === 'inbox'\)\)\) \{ nudgeAvatar\(\);/.test(shell),
+      && /!firstSeen && lastReply\.trigger === 'inbox'\) \{ nudgeAvatar\(\);/.test(shell),
       `D3c companion：nudgeAvatar 只有「定义 1 ＋ 调用 1」两处，调用点就在 inbox 那一分支的第一句（实测 ${nudgeCalls} 处）`);
     // companion ②：这记动效【零计时器】—— 类由 animationend 摘，本文件的 setTimeout 仍然是 0
     // （setInterval 恰好一处那条由 steward-avatar.static F1 / steward-shell.static C2a 各钉一遍）。
@@ -319,8 +319,8 @@ const ok = (condition, label) => {
       && !/renderPermChip/.test(providerSettings),
       'F2 B2：任何一处写全局配置都会刷新线程头那组 chip（放在 saveConfigPartial 里 = 谁写都刷）');
 
-    // UX-F2：引擎问题分两种人话，后端给了 message 就原文照登。
-    ok(/const message = String\(\(info && info\.message\) \|\| ''\)\.trim\(\);\s*if \(message\) return message;/.test(conversation),
+    // UX-F2：引擎问题分两种人话，后端给了 message 就原文照登（3.3：不是页面的语言就不登，按下面几种情形说）。
+    ok(/const message = sayable\(String\(\(info && info\.message\) \|\| ''\)\.trim\(\), t\);\s*if \(message\) return message;/.test(conversation),
       'F3 UX-F2：后端的 message 原文照登（它比前端更知道是哪一种）');
     ok(/t\('stewardShell\.chat\.engineNotListed', \{ provider: configured \}\)/.test(conversation)
       && /: t\('stewardShell\.chat\.engineUnsupported'\)/.test(conversation),
@@ -364,8 +364,8 @@ const ok = (condition, label) => {
       ok(definers.length === 1 && definers[0] === 'steward-chips.js',
         `F4a 这张表在整个 public/js 里只有一处定义，且就在 steward-chips.js（实测定义方：${definers.join(', ') || '无'}）`);
     }
-    ok(/function toolLabelOf\(row\) \{[\s\S]{0,320}return key \? String\(t\(key\)\) : String\(\(row && row\.tool\) \|\| ''\);/.test(conversation),
-      'F4b 三级回落：后端标签 > 前端 i18n 表 > 工具 id（前两道都落空才用 id，那是诚实兜底）');
+    ok(/function toolLabelOf\(row\) \{[\s\S]{0,360}return backend && \(permissionActText\(row\)\?\.label \|\| serverReceiptText\(row, t\)\) \|\| \(key \? String\(t\(key\)\) : backend \|\| String\(\(row && row\.tool\) \|\| ''\)\);/.test(conversation),
+      'F4b 三级回落：后端标签（是页面的语言才用）> 前端 i18n 表 > 工具 id（前两道都落空才用 id，那是诚实兜底）');
     ok(/tool: toolLabelOf\(row\),/.test(conversation),
       'F4c ※ 浮层那一行读的就是它');
 
@@ -531,7 +531,7 @@ const ok = (condition, label) => {
     // 3.1 走查重钉：「它最后说」的原话改经注入的 markdown 渲染器画（paintQuote），占位句仍走纯文本 ——
     // 闸一个字没松：有原话就画原话，没有时读取中说「读取中」、读完了才说「还没说过话」。
     ok(/titleNode\.textContent = name \|\| \(loading \? t\('stewardShell\.drawer\.loading'\) : sessionId\);/.test(drawer)
-      && /if \(said\) \{ paintQuote\(quote, said\); return; \}\s*\n\s*paintQuote\(quote, loading \? t\('stewardShell\.drawer\.loading'\) : t\('stewardShell\.drawer\.lastSayEmpty'\), \{ plain: true \}\);/.test(drawer),
+      && /if \(said\) \{ paintQuote\(quote, withCutMark\(said, whole\)\); return; \}\s*\n\s*paintQuote\(quote, loading \? t\('stewardShell\.drawer\.loading'\) : t\('stewardShell\.drawer\.lastSayEmpty'\), \{ plain: true \}\);/.test(drawer),
       'H5b 三处占位都过闸：标题不落回 sess_xxxx、事项行不说「未归事项」、它刚说不说「它还没说过话」');
     for (const loc of ['zh-CN', 'en-US']) {
       const cat = JSON.parse(read('locales/' + loc + '.json'));
@@ -588,7 +588,7 @@ const ok = (condition, label) => {
     ok(/createThreadComposer\(\{/.test(drawer) && !/'\/api\/chat\/(?:say|stream)'/.test(drawer)
       && !/api\('\/api\/steer'/.test(drawer),
       'I4 ①⑥ 「直接对这条线程说」走 steward-thread-composer → /api/chat/say 单口（修前猜错就 supersede 掉待决提问）');
-    ok(/t\('stewardShell\.drawer\.settledSince', \{ elapsed: ago \}\)/.test(drawer),
+    ok(/t\([^?]*\? 'stewardShell\.drawer\.stoppedSince' : 'stewardShell\.drawer\.settledSince', \{ elapsed: ago \}\)/.test(drawer),
       'I4b ③ 「已收工 · 最近动过 X 前」（修前从建会话算起，真机上是「用时 770h 35m」）');
   }
 

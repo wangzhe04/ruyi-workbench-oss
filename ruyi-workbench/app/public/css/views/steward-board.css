@@ -197,7 +197,24 @@
   transition: opacity var(--dur-fast) var(--ease-out);
 }
 .steward-board-sub:empty { display: none; }
-/* 151 阶段 4A(150 U5):搜索命中行摘录前的命中方式小标(关键词 / 按意思 / 关键词＋意思)。 */
+/* 搜索时的两组：标题下那一句，和「再看几条」。 */
+.rail-search-note { margin: 0; padding: 2px 10px 6px; font-size: var(--fs-xs); line-height: 1.5; overflow-wrap: anywhere; }
+.rail-group.is-collapsed .rail-search-note,
+.rail-group.is-collapsed .rail-search-more { display: none; }
+.rail-search-more {
+  align-self: flex-start;
+  margin: 2px 10px 8px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.rail-search-more:hover { background: var(--accent-soft); }
+.rail-search-more:focus-visible { outline: none; box-shadow: var(--ring); }
+/* 「可能相关」一组里，不是凭意思、而是凭其中几个词找到的，摘录前注明。 */
 .rail-search-match {
   display: inline-block;
   margin-right: 6px;
@@ -209,8 +226,6 @@
   border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
   vertical-align: baseline;
 }
-.rail-search-match-semantic,
-.rail-search-match-both { color: var(--accent); }
 .steward-board-sub.is-updating { opacity: .35; }
 
 /* 看板栏头里那枚「同时最多 ⟨n⟩」胶囊，以及三面共用的药丸与动作键。
@@ -358,24 +373,6 @@
   margin-inline-end: var(--sp-2);
   color: var(--line-2);
 }
-
-/* 五态点：颜色只经 data-tone（dockToneForMissionState 的表现），data-state 留给测试与调试。
-   117n-M1③（用户「看板圆点看不出已完成」走查）：加一档 settled——同一条线程收工之后，抽屉那颗点
-   走六态原始 state 直接判绿（steward-drawer.css 的 [data-state="done"]），看板这颗点此前经
-   dockToneForMissionState 收成三档、done 落进 quiet 灰点，用户扫看板看不出哪条线程真的完成了。
-   settled 只在 paintDot 显式传 settleDone:true 时才会被 dockToneForMissionState 选出，颜色复用
-   抽屉 done 那一档同一个语义 token（--ok），不新造颜色。 */
-.steward-board-dot {
-  flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--muted);
-}
-.steward-board-dot[data-tone="attention"] { background: var(--warn); }
-.steward-board-dot[data-tone="active"] { background: var(--accent); }
-.steward-board-dot[data-tone="quiet"] { background: var(--muted); }
-.steward-board-dot[data-tone="settled"] { background: var(--ok); }
 
 .steward-board-threads {
   list-style: none;
@@ -682,8 +679,8 @@
    剩下的高度 —— 线程再多也不会把「正在看的那一件」挤出屏幕。
    117u-G2 D4（§11.15.3）：小行自此【就是那枚线程卡的最紧密度】—— 色条＋色点＋名＋药丸，骨架与
    看板行、对话流、线程详情栏是同一份 .steward-tcard-* 声明，色号是同一张登记表发的号（同一条
-   线程在四面同色）。药丸仍然复用 .steward-board-pill；色点从「按状态上色的 .steward-board-dot」
-   换成「按线程上色的 .steward-tcard-dot」（色 ≠ 态：态由药丸说）。本层仍然零 .steward-now-dot／
+   线程在四面同色）。药丸仍然复用 .steward-board-pill；色点按线程上色
+   （.steward-tcard-dot；色 ≠ 态：态由药丸说）。本层仍然零 .steward-now-dot／
    .steward-now-pill —— 右栏没有第二套颜色，也没有第二份骨架。
    本组一处过渡都不加（hover 只换底色）—— reduced-motion 的关闭清单因此一个字都不用动。 */
 .steward-now-stack {

@@ -5,6 +5,7 @@ import { state } from './state.js';
 import { api } from './net.js';
 import { $, el, escapeHtml, toast } from './util.js';
 import { t } from './i18n.js';
+import { planEndedWithTurn } from './turn-narrative.js';
 
 export function createToolRuntimeDomain({
   apiErrText = error => String(error && error.message || error || ''),
@@ -188,6 +189,7 @@ function buildPlanCard(planId, markdown) {
     noteWrap.style.display = 'none';
     res.textContent = t('plan.result.expired') + t('plan.result.expandHint');
     res.className = 'plan-card-result rej';
+    setComposerHint('');
   };
   card.__expire = setExpired;
 
@@ -263,7 +265,6 @@ function expirePendingPlanCards(root) {
     card.__expire();
     count += 1;
   }
-  if (count) setComposerHint('');
   return count;
 }
 
@@ -272,6 +273,11 @@ function resolveClassicPlanIntervention({ interventionId, action, feedback } = {
   if (!id) return false;
   const card = [...document.querySelectorAll('.plan-card[data-plan-id]')].find(node => node.dataset.planId === id);
   if (!card || typeof card.__resolveIntervention !== 'function') return false;
+  // 按「停止」时，这一条与停止的回执谁先到都有可能：卡上写的是同一句「已失效」，不写成用户放弃了它。
+  if (action === 'reject' && planEndedWithTurn(feedback)) {
+    if (!card.classList.contains('decided')) card.__expire();
+    return true;
+  }
   card.__resolveIntervention(action === 'reject' ? 'reject' : 'approve', String(feedback || ''));
   return true;
 }
@@ -335,9 +341,14 @@ function appendToolOutput(value, append = false) {
 }
 
 /* ---------------- tools ---------------- */
+// 人按的只有「打开」（office_open）。工具自己说没成（文件被删、被移走）也是一句回话，修前只进看不见的输出框，按了像没按。
+const OPEN_REFUSED = { not_found: 'delivery.file.missing', 'not-allowed': 'file.tree.notAllowed' };
 async function runTool(name, body) {
   appendToolOutput(t('status.running'));
-  try { const res = await api(`/api/tools/${name}`, { method: 'POST', body: JSON.stringify(body || {}) }); appendToolOutput(res.result); }
+  try {
+    const { result } = await api(`/api/tools/${name}`, { method: 'POST', body: JSON.stringify(body || {}) }); appendToolOutput(result);
+    if (result && result.ok === false) toast(t('file.open.failed', { reason: OPEN_REFUSED[result.code] ? t(OPEN_REFUSED[result.code]) : apiErrText(String(result.error || t('common.unknown'))) }), 'err');
+  }
   catch (err) { appendToolOutput(err.message || String(err)); toast(t("toast.toolError", { p1: apiErrText(err) }), 'err'); }
 }
 
@@ -349,21 +360,15 @@ async function runTool(name, body) {
 
 /* 第59波：变更中心实现已拆入 ./js/artifact-changes.js。 */
 
-// Shell sessions remain available to the model/runtime, but no longer have a manual execution panel.
-async function newShellSession() { return null; }
-function updateShellPolling() { /* no user-facing shell panel */ }
-
 /* ---------------- config / status ---------------- */
 /* EC-D：技能与记忆实现已拆入 ./js/skills-memory.js。 */
   return Object.freeze({
     appendToolOutput,
     handlePlanEvent,
-    newShellSession,
     expirePendingPlanCards,
     pushRawEvent,
     renderRawEventSnapshot,
     resolveClassicPlanIntervention,
     runTool,
-    updateShellPolling,
   });
 }

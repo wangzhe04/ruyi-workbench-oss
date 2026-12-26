@@ -6,6 +6,7 @@
        > .app-body                    左栏 268px ｜ 视角槽位 1fr
            > .task-rail (#sidebar)    §2.3 任务索引 —— 两视角【同一个 DOM 节点】
            > .app-views               单格栅格，两个视角容器叠在同一格里（非当前视角 display:none）
+               > #startNoticeBar      启动提示条，两视角共用；没有提示时这一行高 0
                > .app-shell           工作台视角：中栏 .chat-pane ｜ 右栏 .tool-pane
                > #stewardShell        管家视角：中栏 .steward-stage ｜ 右栏 .steward-side
    两个视角容器的列宽【逐字相同】（都读 var(--right-w)），所以切视角时三栏栅格一动不动（§2.9）。 */
@@ -78,13 +79,13 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr); /* 启动提示条 ／ 视角 */
   min-width: 0;
   min-height: 0;
 }
 /* 两个视角容器都落在同一格里（同时只有一个在显示，见 steward-shell.css 那两条属性选择器）。 */
 .app-views > .app-shell,
-.app-views > .steward-shell { grid-area: 1 / 1; }
+.app-views > .steward-shell { grid-area: 2 / 1; }
 
 .app-shell {
   height: 100%;
@@ -210,6 +211,8 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
 .lens-btn[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
 .lens-btn .ic { width: 15px; height: 15px; }
 .lens-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+/* Pressed before the page listens (js/early.js): it waits. */
+.early-held { opacity: .6; cursor: progress; }
 
 /* 全局状态胶囊「N 在跑 · M 等你」（§2.2）。点开 = 左栏滚到那一组。 */
 .app-status-chip {
@@ -465,13 +468,16 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
   .task-rail .rail-origin,
   .task-rail .rail-chev,
   .task-rail .rail-task-count,
-  .task-rail .rail-threads,
+  .task-rail .rail-threads:not(.is-open),
   .task-rail .steward-board-sub,
   .task-rail .steward-board-meta,
   .task-rail .steward-board-pill,
   .task-rail .steward-board-chips,
   .task-rail .steward-board-tail,
   .task-rail .steward-board-empty,
+  /* 搜索时两组各自的说明和「再看几条」：在 56px 里会折成一条几百像素高的碎字。 */
+  .task-rail .rail-search-note,
+  .task-rail .rail-search-more,
   /* 121-K7（§7.3）：口袋在这一档【只留图标】—— 短词、计数与「新」角标收起，四枚按钮与它们的
      字形一个不少（可访问名仍在 title／aria-label 上，读屏与悬停都还说得出是哪一样）。 */
   .task-rail .rail-pocket-label,
@@ -510,6 +516,9 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
      修前也还在（一行两颗同色点＋一枚省略号）。「⋯」在 steward-board.css 里按 hover／focus-within／
      is-actions-open 放出来（0,4,0 且后加载），这里要 0,5,0 才压得住。 */
   .task-rail .steward-tcard-dot { display: none; }
+  /* 展开着的任务：它的几条线程各一颗小点，排在任务那颗下面，一样居中。 */
+  .task-rail .rail-threads .steward-board-thread { padding-inline-start: var(--sp-3); }
+  .task-rail .rail-threads .steward-board-thread-head::after { width: 6px; height: 6px; }
   .task-rail .rail-list .steward-board-thread .steward-board-more.icon-btn { display: none; }
   /* 色点＝任务（色号由 data-thread-hue 那一张登记表发，见 steward-conversation.css 的
      --thread-color —— 这一档也不新造第二种颜色）。 */
@@ -521,6 +530,13 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
     border-radius: 50%;
     background: var(--thread-color, var(--muted));
   }
+  /* 搜索时组名也收起了：「可能相关」那一组是猜的，点画成空心，与上面一条线隔开，不冒充真含这些词的。 */
+  .task-rail .rail-group[data-group="searchRelated"] .steward-board-thread-head::after {
+    box-sizing: border-box;
+    border: 2px solid var(--thread-color, var(--muted));
+    background: transparent;
+  }
+  .task-rail .rail-group:has(.steward-board-thread) + .rail-group[data-group="searchRelated"]:has(.steward-board-thread) { border-top: 1px solid var(--line); padding-top: 6px; }
   /* 56px 栏里只剩色点，色点只说「是哪条」：等你的那几条加一圈金色，在跑的加一圈蓝色，不用展开就看得出谁在等 */
   .task-rail .steward-board-thread:has(.steward-board-pill.is-asks-you, .steward-board-pill[data-state="needs_you"]) .steward-board-thread-head::after { box-shadow: 0 0 0 3px var(--panel), 0 0 0 5px var(--gold); }
   .task-rail .steward-board-thread:has(.steward-board-pill[data-state="running"]) .steward-board-thread-head::after { box-shadow: 0 0 0 3px var(--panel), 0 0 0 4px var(--accent); }

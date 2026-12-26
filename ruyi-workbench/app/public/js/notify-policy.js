@@ -3,13 +3,11 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // notify-policy.js — 「需要你」本地提醒的纯策略层（121 波 K1，34 号文 §8.3 第 2 条）。
 //
-// 前身是 js/preview-notifications.js（第83波，交办台自带）。交办台退役后这一层不跟着死：
-// 管家至今没有本地提醒策略，而去重、免打扰时段、启动先建基线（不补炸历史）这三件事与哪个视角
-// 无关。改名搬家（拍板④），存储键随之升为 wcw.notifyPolicy.v1，旧键 wcw.previewNeedsNotifications.v1
-// 只在新键缺席时读一次并迁移，用户已经调好的免打扰时段不丢。
+// 两件事：提醒的设置（开没开、免打扰时段，存在 localStorage），以及「此刻该不该安静」。去重与合并归用它的安静卡
+// （js/quiet-card.js）。设置最早由交办台保存（第83波），旧键 wcw.previewNeedsNotifications.v1 只在新键缺席时读一次并迁移，
+// 用户已经调好的免打扰时段不丢。
 //
-// 边界：本文件只做状态转移，不碰 DOM、不发通知、不拉接口。真正把「谁该被提醒」喂进来、
-// 把 notify/close 变成系统通知的适配器归 K6 的安静卡（§4.3）；本刀先把策略层与它的单测立住。
+// 边界：设置之外的 DOM 不碰，不发通知，不拉接口。
 // 双导出（ESM 命名导出 + 供 e2e 直接 import()）与 mission-state.js 的 UMD 不同：这一层没有任何
 // 浏览器全局消费者，不需要挂 window。
 // ─────────────────────────────────────────────────────────────────────────────
@@ -86,54 +84,6 @@ export function isQuietTime(date, settings) {
 export function isQuietSuppressed(date, settings) {
   const normalized = normalizeNotifySettings(settings);
   return normalized.enabled === true && isQuietTime(date, normalized);
-}
-
-function uniqueIds(values) {
-  return [...new Set((Array.isArray(values) ? values : []).map(value => String(value || '')).filter(Boolean))];
-}
-
-export function normalizeNotifyState(value) {
-  const source = value && typeof value === 'object' ? value : {};
-  return {
-    primed: source.primed === true,
-    known: uniqueIds(source.known).slice(-1000),
-    active: uniqueIds(source.active).slice(-1000),
-  };
-}
-
-// 一次状态转移：拿上一次的协调状态 + 这一刻的待决 id 表，算出该新提醒谁、该撤回谁。
-// primed:false 是「启动第一拍」——只建基线，一条都不炸（历史待决不该在开机时集体弹出来）。
-export function reconcileNotifications(previous, pendingIds, context = {}) {
-  const state = normalizeNotifyState(previous);
-  const pending = uniqueIds(pendingIds).slice(-1000);
-  const pendingSet = new Set(pending);
-  const known = new Set(state.known);
-  const enabled = context.enabled === true;
-  const permitted = context.permission === 'granted';
-  const quiet = context.quiet === true;
-
-  let close = state.active.filter(id => !pendingSet.has(id));
-  if (!enabled || !permitted) close = uniqueIds(close.concat(state.active));
-
-  if (!state.primed) {
-    for (const id of pending) known.add(id);
-    return {
-      state: { primed: true, known: [...known].slice(-1000), active: [] },
-      notify: [], close: uniqueIds(state.active),
-    };
-  }
-
-  const fresh = pending.filter(id => !known.has(id));
-  for (const id of pending) known.add(id);
-  const notify = enabled && permitted && !quiet ? fresh : [];
-  const closed = new Set(close);
-  const active = state.active.filter(id => pendingSet.has(id) && !closed.has(id));
-  for (const id of notify) if (!active.includes(id)) active.push(id);
-  return {
-    state: { primed: true, known: [...known].slice(-1000), active: active.slice(-1000) },
-    notify,
-    close,
-  };
 }
 
 // ── 设置块（「提醒」）的绑定：只管本机偏好的读写与系统通知授权，不发通知 ────────────────

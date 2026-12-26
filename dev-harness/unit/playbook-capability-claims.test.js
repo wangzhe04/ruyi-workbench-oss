@@ -23,8 +23,10 @@ for (const name of fs.readdirSync(path.join(repo, accDir)).filter(row => row.end
 const native = new Set(Object.keys(TOOL_HANDLERS));
 const reader = read('ruyi-workbench/resources/native-file-read.py') + read('ruyi-workbench/app/src/11c-file-visual-io.js');
 // 写进做法里的不是工具名、而是返回字段或错误码的,在这里登记它属于谁;归属的源码里没有这个词就红。
-const FIELDS = { next_range: 'excel_read', next_start_row: 'excel_read', total_pages: 'pdf_read_pages', next_pages: 'pdf_read_pages', no_text_pages: 'pdf_read_pages',
+const FIELDS = { next_range: 'excel_read', next_start_row: 'excel_read', total_pages: 'pdf_read_pages', next_pages: 'pdf_read_pages', no_text_pages: 'pdf_read_pages', cut_pages: 'pdf_read_pages', max_chars_per_page: 'pdf_read_pages', not_read: 'read_document',
   next_offset: 'read_document', reader_unavailable: 'file_read', document_hidden_content: 'file_read', document_invalid: 'file_read', file_too_large: 'file_read', document_read_failed: 'file_read' };
+// 组件「扫描件识字」(工具箱仓 scan-text)的工具:不随包,装了才有。点它名的做法要说清没有它怎么办。
+const SCAN_TOOLS = new Set(['scan_read', 'scan_status', 'scan_text']);
 const NOT_TOOLS = new Set(['node_modules']);   // 文件夹名
 const words = text => new Set([...String(text).replace(/\{[a-zA-Z0-9_]+\}/g, ' ').matchAll(/(?<![\w.-])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![\w-])/g)].map(match => match[0]));
 
@@ -33,6 +35,7 @@ test('① every tool a playbook names exists, and every field it quotes belongs 
   let named = 0;
   for (const row of playbooks) for (const word of words(row.promptTemplate)) {
     if (NOT_TOOLS.has(word)) continue;
+    if (SCAN_TOOLS.has(word)) { assert.match(row.promptTemplate, /没有 scan_read/, row.id + ' says what to do without the component'); continue; }
     if (FIELDS[word]) {
       const owner = FIELDS[word]; assert.ok((native.has(owner) ? reader : acc.get(owner)).includes(word), row.id + ': ' + word + ' is not returned by ' + owner);
       continue;
@@ -62,10 +65,10 @@ test('③ a playbook that reads Office or PDF starts with file_read and says wha
       assert.ok(text.includes(code), row.id + ' says what to do on ' + code);
       assert.ok(text.indexOf(code) < text.indexOf('改用', text.indexOf('reader_unavailable')), row.id + ': ' + code + ' leads to the other reader, not to a skip');
     }
-    // read_document 会漏掉修订里新增的文字:要逐字对得上的做法必须先停下问人。
+    // read_document 给的是接受全部修订之后的文字,删掉的看不见:要逐字对得上的做法必须先停下问人。
     if (['compare-documents', 'translate-document'].includes(row.id)) {
-      assert.match(text, /tracked-changes 或 tracked-changes-unchecked[^。]*漏掉修订里新增的文字[^。]*停下请我接受或拒绝修订/, row.id);
-      assert.match(text, /没有检查过修订/, row.id + ': a Word file the reader could not open at all was not checked for tracked changes either');
+      assert.match(text, /tracked-changes 或 tracked-changes-unchecked[^。]*删掉的原文看不见[^。]*停下请我接受或拒绝修订/, row.id);
+      assert.match(text, /not_read:里面有 tracked-changes 也一样停下/, row.id + ': also for a Word file that the first reader could not open at all');
     }
   }
 });
@@ -77,6 +80,6 @@ test('④ a playbook declares desktop control only when it cannot finish without
   }
   const requires = Object.fromEntries(playbooks.map(row => [row.id, row.requires]));
   assert.deepEqual(requires['merge-excel'], ['desktopMcp'], 'writing .xlsx still needs write_excel');
-  assert.deepEqual(requires['ocr-scan'], ['desktopMcp'], 'OCR of image files still needs ocr_image');
+  assert.deepEqual(requires['ocr-scan'], [], 'scans are read by the component, by desktop control, or by a model that can see: none of them is a condition');
   assert.deepEqual(requires['pdf-summarize'], [], 'reading PDF text is built in');
 });

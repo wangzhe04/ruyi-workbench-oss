@@ -292,8 +292,13 @@ const RuyiMotionSet=(()=>{
         Object.assign(estimate,{frames,candidates:missing.length,frameSteps:cost.frameSteps});
         output.missing=missing.map(r=>r.activity);
         if (!enough({...cost,auditions:missing.length})) return conclude('stop','insufficient_budget');
-        return schedule(output,'generate','no_match','kimodo_generate',{segments:args.segments},args,cost,
+        const next=schedule(output,'generate','no_match','kimodo_generate',{segments:args.segments},args,cost,
           {model:args.model,seed:args.seed,independent:missing.length});
+        if (next.output.next) return next;
+        // Nothing can be made here. The matches that were found stay, with what is wrong with them.
+        const end=await conclude(next.output.stage,...next.output.reasons);
+        end.notes=end.output.guidance=[...(end.notes||[]),...next.notes];
+        return end;
       }
       const masters=row.artifacts.filter(a=>a.role==='master');
       if (masters.length!==missing.length || (missing.length>1?row.promptBatch?.count!==missing.length:!!row.promptBatch))

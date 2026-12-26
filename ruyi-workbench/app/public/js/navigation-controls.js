@@ -6,10 +6,10 @@ import { isProviderApiStyle, providerDisplayLabel } from './provider-api-styles.
 // EC-D：命令面板、模型/能力弹层、模态、页签与工具栏布局领域。
 import { state } from './state.js';
 import { api } from './net.js';
-import { $, el, fmtTokens, parseContextWindow, toast, chatProviders } from './util.js';
+import { $, el, fmtTokens, parseContextWindow, toast, chatProviders, dropHiddenSearch, hiddenRailSearch } from './util.js';
 import { icon } from './icons.js';
-import { privacyComposerMenuItem } from './privacy-settings.js';
-import { followSemanticRuntimeStatus, paintSemanticStatus } from './settings-catalog.js';   // 150 U10：设置页语义模型状态的按访问跟随
+import { privacyComposerMenuItem } from './privacy-settings.js'; import { createSettingsUnsaved } from './settings-unsaved.js';
+import { followSemanticRuntimeStatus, paintSemanticStatus, showComponentEntryGap } from './settings-catalog.js';   // 150 U10：设置页语义模型状态的按访问跟随
 import { t, tCount } from './i18n.js';
 // 32 号文 §4（M1-b）：浮层原语（popover/closePopover）搬成叶子模块 js/popover.js —— 两壳共用同一份
 // 「开合」，而 3.0 不必为了它把本域的组合根（help-menu / help-viewer / onboarding-wizard）一起拉进来。
@@ -17,6 +17,7 @@ import { popover, popoverAnchor } from './popover.js';
 // 118d: 常驻帮助菜单。菜单本体是壳无关工厂,住在这里只因为 popover 原语在本域;手册阅读器与新手向导
 // 都走各自模块的「共用实例登记处」(help-viewer / onboarding-wizard),所以组合根不必再多注入两条依赖。
 import { copyPrivacyExport } from './privacy-export.js';
+import { checkOpenReferences } from './reference-player.js';
 import { createHelpMenuDomain } from './help-menu.js';
 import { openSharedHelpDoc } from './help-viewer.js';
 import { openSharedOnboarding } from './onboarding-wizard.js';
@@ -71,7 +72,6 @@ export function createNavigationControlsDomain({
   loadAgentRoles = async () => {},
   refreshOverlayStatus = async () => {},
   refreshMcpOps = async () => {},
-  updateShellPolling = () => {},
   loadFileTree = async () => {},
   renderArtifactsGallery = () => {},
   loadChanges = async () => {},
@@ -125,7 +125,7 @@ function paletteActions() {
     { label: t('palette.openProviders'), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
     { label: t('palette.openDataDirectory'), hint: '', run: () => helpMenu.openWorkbenchFolder('data') }, // 118g: 走 /api/open-path 枚举,前端不再经手路径串
     { label: t('palette.refreshDiagnostics'), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('doctor', true); } },
-    { label: t('palette.stopCurrentTurn'), hint: 'Esc', run: stopTurn },
+    { label: t('palette.stopCurrentTurn'), hint: 'Esc ×2', run: stopTurn },
     { label: t('palette.exportMarkdown'), hint: '', run: () => exportSession('md') },
     { label: t('palette.exportJson'), hint: '', run: () => exportSession('json') },
     { label: t('palette.exportHtml'), hint: '', run: () => exportSession('html') },
@@ -179,9 +179,7 @@ function paletteActions() {
   return acts;
 }
 function openPalette() {
-  // 窄窗口（≤980）里左栏的搜索框不在屏上：上回「在所有线程里找」留下的词看不见也清不掉，左栏就一直少着线程。再开面板时放掉它。
-  const box = $('sessionSearch');
-  if (box?.value && !box.getClientRects().length) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); }
+  dropHiddenSearch();
   openModal('paletteModal');
   const input = $('paletteInput'); input.value = ''; state.paletteIndex = 0;
   renderPalette(); input.focus();
@@ -195,6 +193,7 @@ function renderPalette() {
   all.push({ group: 'search', label: t('palette.searchAll', { query }), hint: '', run: () => {
     const box = $('sessionSearch'); if (!box) return;
     box.value = query; box.dispatchEvent(new Event('input', { bubbles: true })); box.focus();
+    if (hiddenRailSearch()) toast(t('palette.searchShown', { query }), '', { label: t('palette.searchShowAll'), onClick: dropHiddenSearch });   // 框不在屏上：说一声，给个退路
   } });
   const acts = rankPalette(all, query);
   state._paletteActs = acts;
@@ -721,7 +720,7 @@ function openCapPopover(anchorOverride) {
     wrap.setAttribute('aria-label', t('capability.networkAndEngine'));
     const caps = _caps || {};
     const netLabel = (caps.network && caps.network.online === true) ? t('capability.network.online')
-      : (caps.network && caps.network.online === false) ? t('capability.network.offline') : t('capability.network.unknown');
+      : (caps.network && caps.network.online === false) ? t('capability.network.offline') : t(caps.network?.unasked ? 'capability.network.unasked' : 'capability.network.unknown');
     const netCls = (caps.network && caps.network.online === true) ? 'ok'
       : (caps.network && caps.network.online === false) ? 'bad' : 'muted';
     const item = (k, v, cls) => {
@@ -854,7 +853,7 @@ function syncMoreMenuLabels() {
 /* ---------------- modals ---------------- */
 // §4.9: opening records the trigger on the backdrop so closeModal (Esc/✕/backdrop/programmatic) can
 // return focus to it; on open we focus the first interactive element inside the modal/palette panel.
-const _modalTriggers = new WeakMap();
+const _modalTriggers = new WeakMap(); let settingsHold = null;   // js/settings-unsaved.js: asks before something typed is lost
 let settingsStatusRefresh = null;
 function refreshSettingsStatus() {
   if (!settingsStatusRefresh) {
@@ -867,7 +866,7 @@ function openModal(id) {
   const bd = $(id);
   _modalTriggers.set(bd, document.activeElement);
   bd.classList.remove('hidden');
-  if (id === 'settingsModal') {
+  if (id === 'settingsModal') { settingsHold ||= createSettingsUnsaved({ showTab: name => switchSettingsTab(name) });
     fillSettings(); switchSettingsTab(state._settingsTab || 'basic');
     void refreshSettingsStatus();
   }
@@ -885,8 +884,8 @@ function modalReturnTarget(trigger) {
   const owner = menu && menu.id ? document.querySelector(`[aria-controls="${menu.id}"]`) : null;
   return owner && owner.offsetParent !== null ? owner : null;
 }
-function closeModal(id) {
-  const bd = $(id);
+function closeModal(id, later) {   // false：先问一句，窗口还开着；later 等它真的关上才跑
+  if (id === 'settingsModal' && settingsHold?.(() => { if (closeModal(id, later) !== false) later?.(); })) return false; const bd = $(id);
   bd.classList.add('hidden');
   bd.dispatchEvent(new Event('ruyi:modalclosed'));
   const t = modalReturnTarget(_modalTriggers.get(bd)); _modalTriggers.delete(bd);
@@ -1037,7 +1036,7 @@ function switchSettingsTab(name, force) {
     void refreshSettingsStatus();
     renderRawEventSnapshot();
   }
-  if (name === 'storage') openStorageTab();   // 2026-10：占用／清理／保留策略从体检页搬到「存储与数据」
+  if (name === 'security') void showComponentEntryGap({ t, tCount, api, toast, errText: apiErrText }); else if (name === 'storage') openStorageTab();   // 2026-10：占用／清理／保留策略从体检页搬到「存储与数据」
   // 150 U10：语义开关那一行的模型状态要是此刻的。只读 GET /api/status、只更新 status.semanticRuntime 与那一行
   // （不走整份 refreshStatus —— 它会刷模型清单、现拉远端服务商的 /models；4C 审查应改 1）；边界按这一次访问计。
   if (name === 'advanced') followSemanticRuntimeStatus({
@@ -1065,13 +1064,13 @@ const TOOLOUT_TABS = new Set([]);
 // v2.7.2: 每轮对话结束自动刷新工具面板——只刷新「打开过」的页签,未打开过的保持懒加载;memory 为跨会话
 // 内容不随单轮结果刷新;files 为默认激活页签恒在集合。主动点击页签由 noteToolTabOpened 纳入集合。
 const toolTabsOpened = new Set(['files']);
-function refreshToolPane() {
+function refreshToolPane(quiet = false) {   // quiet：一轮结束时顺手重读，用户正看着的预览、展开和位置都留着
   const active = document.querySelector('.tool-pane .tool-tabs button.active')?.dataset.tab;
-  if (active) toolTabsOpened.add(active);
+  if (active) toolTabsOpened.add(active); if (quiet) checkOpenReferences();   // 对话里、预览里开着的影片和声音
   for (const tab of toolTabsOpened) {
-    if (tab === 'files') loadFileTree();
-    else if (tab === 'artifacts') renderArtifactsGallery();
-    else if (tab === 'changes') loadChanges();
+    if (tab === 'files') loadFileTree(quiet);
+    else if (tab === 'artifacts') renderArtifactsGallery(quiet);
+    else if (tab === 'changes') loadChanges(quiet);
     else if (tab === 'audit') openAuditTab(true);
     else if (tab === 'usage') loadUsage(true);
     else if (tab === 'agent-runs') loadAgentRuns(true);
@@ -1105,8 +1104,6 @@ function switchTab(tab) {
   document.querySelectorAll('.tool-section').forEach(s => s.classList.toggle('active', s.id === `tab-${tab}`));
   // Raw tool output is intentionally never exposed in the workspace pane.
   { const to = $('toolOutput'); if (to) to.classList.toggle('toolout-hidden', !TOOLOUT_TABS.has(tab)); }
-  // v0.8-S2: only poll the shell-session list while its tab is showing.
-  updateShellPolling();
   // v0.9-S3 (C3): (re)load the file tree when the files tab is opened, if empty.
   if (tab === 'files' && $('fileTree') && (!$('fileTree').childElementCount || !fileTreeIsCurrent())) loadFileTree();
   // v0.9-S4 (C4): render the artifacts gallery from this session's turn summaries when its tab opens.

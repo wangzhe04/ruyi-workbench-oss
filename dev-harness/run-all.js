@@ -68,25 +68,6 @@ const PARALLEL_EXCLUSIVE = new Set([
   'privacy-gateway.e2e.js',
   // 152 L1:冷记忆头的发送预检必须在 500 ms 内返回关键词结果。
   'memory-preflight-snapshot.e2e.js',
-  // Real NTFS/owner qualification: serialize both complete representation and
-  // focused short-name ABI fixtures. Default/focused stay120s; the complete
-  // representation fixture has its user-approved240s whole-file override below.
-  'migration-skill-backup-representation.e2e.js',
-  'migration-native-short-rename.e2e.js',
-  'work-data-preserved-snapshot.e2e.js',
-  'work-data-cold-preserved-snapshot.e2e.js',
-  'work-data-migration-preserved-source.e2e.js',
-  'work-data-cold-operations.e2e.js',
-  // Production recovery acceptance owns a real browser/native lifecycle and
-  // records bounded process transitions. Keep its first execution budgets free
-  // from competing functional buckets; phase deadlines remain unchanged.
-  'work-data-production-restore.browser.e2e.js',
-  'work-data-production-restore-encrypted.browser.e2e.js',
-  'work-data-production-disable.browser.e2e.js',
-  'work-data-owned-source-recovery.e2e.js',
-  'work-data-completed-intent-recovery.e2e.js',
-  // 151 阶段 3A: real serve -> cold -> recovered successor rounds (two injected faults + one verified export).
-  'work-data-cold-failure-recovery.e2e.js',
   // The hand-off undo button has a real 10-second expiry. CDP inspection and the
   // subsequent click share that window; competing browser fixtures can exhaust it.
   // Keep all existing rewind/identity/grouping assertions, run this clock-bound UI alone.
@@ -205,16 +186,10 @@ const PARALLEL_EXCLUSIVE = new Set([
 // 第46波46b: 按件超时表(默认 120s 之外的特例)。只收"实测稳定超过默认 60%"的件,
 // 每条附实测依据 —— 表不是兜底借口,能优化掉的慢件应优化而非加薪。
 const TIMEOUT_OVERRIDES = {
+  // 十几种先后各走一遍真回合,中间还重启两次服务;机器空着约 80 s,CPU 占满时实测 130–230 s。
+  'turn-drawn-once.browser.e2e.js': 420000,
   // 十段各起真 git、真命令,命令自己要睡够时间才证得了「同时跑」;单跑 60–100 s,两路并行时贴近 120 s。
   'agent-sub-workspaces.e2e.js': 300000,
-  // Complete native representation is a whole-file hang guard: multiple
-  // transitions/cancellations/undo and a cold verifier, including two real24s
-  // alias windows. User-approved240s contract on2026-11-02; keep every native
-  // command120s/close2s and all assertions unchanged. Prior120s failures remain.
-  'migration-skill-backup-representation.e2e.js': 240000,
-  // Six archive undo cases provision real NTFS capsules and cold DPAPI runtimes.
-  // The existing per-command and helper-close deadlines still apply.
-  'migration-skill-backups-work-data.e2e.js': 420000,
   // M2-8b fixed resources: real 15s heartbeats and complete 17s negative windows
   // across cancel/ABA/revoke/parser/backpressure/idle. Complete run was 231s (partial 207s);
   // keep the actual heartbeat and per-wait bounds, with a 360s owned-case watchdog.
@@ -273,51 +248,12 @@ const TIMEOUT_OVERRIDES = {
   // 设置页签 3 档 × 2 语言、抽屉 Tab 序、定时任务表单……)再加 M 组的真回合,单跑实测 128 s,已越过默认 120 s
   // (本机 4 路全量里撞墙 TIMEOUT,断言全 PASS)。豁免到 300 s,与同族走查件同一档。
   'frontend-wave3.browser.e2e.js': 300000,
-  // 3.1 production maintenance: three real handoffs (enable/export/disable). Each one
-  // pays a real cold worker, actual DPAPI/NTFS work, a rehearsal restore, a cold
-  // verifier child and a fresh same-port successor; five more real serves decide the
-  // boot verdicts. This is a whole-file hang guard, not a product latency claim -
-  // every product wait above keeps its own explicit deadline and is never widened.
-  // 2026-11-05: the file runs three handoff rounds and each one waits up to the
-  // successor window (225s now that it covers a real cold publish). Worst case is
-  // 3x225s of pure waiting before the rest of the file; at 900s the whole-file wall
-  // could fire before the round's own red names the cold phase. Measured green run: 417s.
-  'work-data-production-maintenance.e2e.js': 1200000,
-  // User-approved 2026-11-04: this four-operation native cold regression may
-  // need more than 240s after preserved source scopes; only the whole-file
-  // guard becomes 490s. command120/close2/metadata30 and every safety
-  // assertion stay fixed; earlier 120/240s RED remain failures.
-  'work-data-cold-operations.e2e.js': 490000,
-  'work-data-bound-directory-deep-path.e2e.js': 900000,
   'desktop-lifetime.e2e.js': 210000,
   'desktop-close.e2e.js': 210000,          // 六个场景并行起真服务,忙机上单就绪就要几十秒
-  // 九个动作各起一台真服务,回复还要等机器人自己的发送间隔。忙机上单跑实测 129 s,那时还没有两次冷启
-  // (提问答完后、任务池跑完后各一次);加上冷启之后同样在忙机上两次实测 146 s 与 166 s。豁免到 300 s,件里每步等待各有自己的上限。
-  'external-bots-human-decisions.e2e.js': 300000,
-  // 3.1 production restore: four real handoffs in two journeys (plain restore, then
-  // enable/export/restore on an encrypted source), each with a real cold worker,
-  // actual DPAPI/NTFS/package work, the product's own cold verifier child, a
-  // same-port successor and owned outer-Job reclamation. Measured 171 s locally
-  // (all assertions passing); 900 s is the same whole-file guard as production
-  // maintenance, and every product wait inside keeps its own explicit deadline.
-  'work-data-production-restore.e2e.js': 900000,
-  // New completed-claim acceptance: one real enable handoff, a Job-owned native
-  // claim producer, two strict refusal boots and the final normal recovery boot.
-  // Freeze its first overall budget explicitly; existing phase deadlines and
-  // the older maintenance/restore gates remain unchanged.
-  'work-data-completed-claim-recovery.e2e.js': 900000,
-  // Initial whole-file budgets for the real settings restore and explicit
-  // source recovery matrix. No existing inner wait or older gate is widened.
-  'work-data-production-restore.browser.e2e.js': 900000,
-  'work-data-production-restore-encrypted.browser.e2e.js': 900000,
-  'work-data-production-disable.browser.e2e.js': 900000,
-  'work-data-owned-source-recovery.e2e.js': 900000,
-  // New C11 acceptance constructs two native complete-intent windows around
-  // real enable/disable results; phase bounds remain those of the shared world.
-  'work-data-completed-intent-recovery.e2e.js': 1200000,
-  // 151 阶段 3A cold failure recovery: three full maintenance handoffs (~5 min idle); inner phase deadlines are
-  // those of the shared restore world and are not widened.
-  'work-data-cold-failure-recovery.e2e.js': 900000,
+  // 3.3 片 3:约二十次真启动、十五次 killOwnTree 一个接一个,再加一次转换和一次完整 serve。单跑实测 60 s(处理器满载时);留五倍。
+  'encrypted-data-stop.e2e.js': 300000,
+  // 要等后台索引读完 223 条线程,而后台索引在电脑忙时让路:四次实测 82–115 s,另有一次撞 120 s,断言没有一条红。
+  'rail-session-search.browser.e2e.js': 300000,
 };
 function timeoutFor(file) { return TIMEOUT_OVERRIDES[file] || TIMEOUT_MS; }
 

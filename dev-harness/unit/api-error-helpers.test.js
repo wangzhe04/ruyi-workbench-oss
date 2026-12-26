@@ -15,7 +15,7 @@ process.env.RUYI_HOME = root;
 const SRC = path.resolve(__dirname, '../../ruyi-workbench/app/src');
 const { apiSessionIdInvalid, apiSessionNotFound } = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
 
-const BARE_ERROR_CEILING = 123;   // 2026-09-27 批 1 #7 迁完两句会话失败之后的实数(修前 159)
+const BARE_ERROR_CEILING = 115;   // 2026-12-25 3.3 的拒绝理由有了自己的码之后的实数(2026-09-27 是 123)
 
 // 修前的裸串经 normalizeApiErrorPayload 落出来的样子(00-boot:code ← 遗留映射表,params 空,message 原串)。
 const legacy = (code, message, status) => ({

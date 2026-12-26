@@ -7,13 +7,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const MODULE_PATH = path.resolve(__dirname, '..', '..', 'ruyi-workbench', 'app', 'public', 'js', 'chat-scroll.js');
-const moduleSource = fs.readFileSync(MODULE_PATH, 'utf8');
 let modulePromise;
 function loadModule() {
-  if (!modulePromise) {
-    const dataUrl = 'data:text/javascript;base64,' + Buffer.from(moduleSource, 'utf8').toString('base64');
-    modulePromise = import(dataUrl);
-  }
+  if (!modulePromise) modulePromise = import(require('node:url').pathToFileURL(MODULE_PATH).href);
   return modulePromise;
 }
 
@@ -36,6 +32,17 @@ function fixture() {
 }
 
 describe('chat scroll controller', () => {
+  it('a turn from elsewhere takes nobody away who reads further up, and is followed by everybody else', async () => {
+    const { createChatScrollController } = await loadModule();
+    for (const [who, from, rows, stays] of [['reads further up', 100, 1, true], ['one step above the end', 700, 1, false], ['at the end', 800, 1, false], ['in an empty thread', 100, 0, false]]) {
+      const f = fixture(); f.box.scrollTop = from; f.box.querySelector = () => rows || null; f.box.querySelectorAll = () => []; f.box.getBoundingClientRect = () => ({ top: 0 });
+      const scroll = createChatScrollController(f.options); if (who !== 'at the end') scroll.releaseSticky();
+      const back = scroll.holdPlace(); f.box.scrollHeight = 1300; scroll.scrollMessagesToBottom(); back();   // drawn anew
+      f.box.scrollHeight = 5000; scroll.maybeScrollToBottom();                                                // and it goes on
+      assert.deepEqual([f.box.scrollTop, scroll.isStickyScroll()], stays ? [from, false] : [5000, true], who);
+    }
+  });
+
   it('follows DOM growth while sticky without reclassifying growth as user scroll', async () => {
     const { createChatScrollController } = await loadModule();
     const f = fixture();

@@ -1,6 +1,6 @@
 'use strict';
-// Real HTTP and normal serve ownership. Default checks missing-runtime refusal
-// and a disconnected incomplete prepare request. --full-components additionally
+// Real HTTP and normal serve ownership. Default checks missing-runtime refusal,
+// a never issued reference and a disconnected incomplete prepare request. --full-components additionally
 // uses real native processing for preview disconnect, source/policy revocation
 // and the actual 60-second ticket TTL, followed by four successive reuses. Each
 // ticket is checked immediately; earlier tickets may expire during later jobs.
@@ -177,6 +177,10 @@ async function main() {
       const raw = await request('/api/upload/content?id=' + file.id + '&name=' + encodeURIComponent(file.name), { token });
       assert.ok(raw.bytes.equals(original));
       ok(true, 'missing native resources refuse preparation over HTTP and preserve the uploaded original');
+      const forged = await api('/api/chat/stream', { sessionId, cwd: work, message: 'Reject the unissued protected image.',
+        attachments: [{ ...file, protectedImage: { reference: 'https://ruyi.invalid/protected-image/' + 'e'.repeat(32) } }] });
+      assert.match(forged.text, /privacy\.image_expired/); assert.equal(fake.requests.length, 0);
+      ok(true, 'native Send refuses a reference that was never issued, with zero model POSTs');
       return;
     }
 

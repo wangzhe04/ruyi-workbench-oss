@@ -36,8 +36,7 @@ test('desktop resource samples preserve attribution across churn and reject inco
   assert.throws(() => sampleTree(snapshot(next.map(r => r.pid===6?{...r,tick:String(BigInt(tick)-1n)}:r)), originals, known), /one 100ns clock/);
 });
 const api = vm.runInNewContext(diagnostic + '\n' + factory + '\nDesktopLifetime', { Buffer, fs: diagnosticFs });
-const cap = 'a'.repeat(64), nextCap = 'b'.repeat(64), id = 'c'.repeat(48), nonce = 'd'.repeat(64);
-const nextPipe='ruyi-desktop-'+'f'.repeat(64);
+const cap = 'a'.repeat(64);
 const bootstrap = JSON.stringify({ schema: 1, pipe: 'ruyi-desktop-' + 'e'.repeat(64), cap, role: 'serve' });
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function fixture({ stop = async () => true, reply } = {}) {
@@ -46,7 +45,7 @@ function fixture({ stop = async () => true, reply } = {}) {
   socket.write = (bytes, callback) => {
     const value = JSON.parse(bytes); frames.push(value); callback?.();
     queueMicrotask(() => {
-      const response = reply ? reply(value) : { schema: 1, seq: value.seq, kind: 'ok', ...(value.kind === 'issue' ? { cap: nextCap,pipe:nextPipe } : {}) };
+      const response = reply ? reply(value) : { schema: 1, seq: value.seq, kind: 'ok' };
       if (response) socket.emit('data', JSON.stringify(response) + '\n'+(value.kind==='hello'?'{"schema":1,"seq":0,"kind":"active"}\n':''));
     });
   };
@@ -59,7 +58,7 @@ function fixture({ stop = async () => true, reply } = {}) {
 test('descriptor rejects extra fields, nonlocal names, invalid roles and budgets', () => {
   assert.equal(api.descriptor(bootstrap).role, 'serve');
   for (const value of [null, '{}', 'x', ' '.repeat(1025), JSON.stringify({ ...JSON.parse(bootstrap), command: 'run' }),
-    bootstrap.replace('ruyi-desktop-', '\\\\remote\\pipe\\'), bootstrap.replace('"serve"', '"model"'), bootstrap.replace(cap, 'a')])
+    bootstrap.replace('ruyi-desktop-', '\\\\remote\\pipe\\'), bootstrap.replace('"serve"', '"model"'), bootstrap.replace('"serve"', '"cold"'), bootstrap.replace('"serve"', '"successor"'), bootstrap.replace(cap, 'a')])
     assert.throws(() => api.descriptor(value), { code: 'desktop_lifetime.bootstrap_invalid' });
 });
 test('private capability is consumed before an inherited child environment can be copied', () => {
@@ -69,16 +68,12 @@ test('private capability is consumed before an inherited child environment can b
   assert.equal(vm.runInNewContext(declaration + '\ndesktopLifetimeBootstrap', { process: { env } }), bootstrap);
   assert.deepEqual(env, { SAFE: 'kept' });
 });
-test('hello is bound to this process, role grants are explicit, and messages are sequenced', async () => {
+test('hello is bound to this process, and messages are sequenced', async () => {
   const f = fixture(); await f.client.open();
   assert.deepEqual(f.frames[0], { schema: 1, seq: 1, kind: 'hello', cap, pid: 123 });
-  const grant = await f.client.issue('cold', id, nonce); assert.equal(grant.role, 'cold'); assert.equal(grant.cap, nextCap);
-  assert.equal(grant.pipe,nextPipe);assert.notEqual(grant.pipe,JSON.parse(bootstrap).pipe);
-  await f.client.transfer(grant); await f.client.serving({ host: '127.0.0.1', port: 12345 });
-  assert.deepEqual(f.frames.map(row => row.kind), ['hello', 'issue', 'transfer', 'serving']);
-  assert.deepEqual(f.frames.map(row => row.seq), [1, 2, 3, 4]); assert.equal(f.refs(), 0);
-  await assert.rejects(f.client.issue('shell', id, nonce), { code: 'desktop_lifetime.grant_invalid' });
-  await assert.rejects(f.client.transfer({ ...grant, pipe: 'different' }), { code: 'desktop_lifetime.grant_invalid' });
+  await f.client.serving({ host: '127.0.0.1', port: 12345 });
+  assert.deepEqual(f.frames.map(row => [row.seq, row.kind]), [[1, 'hello'], [2, 'serving']]); assert.equal(f.refs(), 0);
+  assert.deepEqual(['issue', 'transfer', 'reportUncertain'].filter(name => name in f.client), [], 'no way to hand the window to another process');
 });
 test('a second host check reuses one live handshake and refuses the same channel after close', async () => {
   const f = fixture();
@@ -98,10 +93,6 @@ test('a close is idempotent and cannot acknowledge before the actual owner promi
   assert.equal(f.frames.some(row => row.kind === 'finished'), false);
   release(); await tick(); assert.deepEqual(f.exits, [0]); assert.equal(f.frames.filter(row => row.kind === 'finished').length, 1);
   assert.equal(f.client.unknown(), true, 'a returned process.exit never proves a successful exit');
-});
-test('committed maintenance defers desktop close to the authenticated successor', async () => {
-  const f = fixture({ stop: async () => false }); await f.client.open(); f.close(); await tick();
-  assert.equal(f.frames.some(row => row.kind === 'finished'), false); assert.deepEqual(f.exits, []); assert.equal(f.client.unknown(), false);
 });
 test('a rejected stop keeps the channel reference and cannot finish or exit', async () => {
   const f = fixture({ stop: async () => { throw Object.freeze({ helperMayStillRun: true }); } });
@@ -133,11 +124,11 @@ test('wrong sequence, unknown shape and frame overflow revoke only this owner an
     assert.equal(f.client.unknown(), true); assert.equal(f.refs(), 1); assert.deepEqual(f.exits, []);
   }
 });
-test('a withheld host ACK times out without inventing a completed handoff', async () => {
+test('a withheld host ACK times out and is not taken for a yes', async () => {
   const f = fixture({ reply: value => value.kind === 'hello' ? { schema: 1, seq: value.seq, kind: 'ok' } : null });
-  await f.client.open(); const issued = f.client.issue('cold', id, nonce); await tick();
+  await f.client.open(); const sent = f.client.serving({ host: '127.0.0.1', port: 12345 }); await tick();
   assert.equal(f.timers.size, 1); [...f.timers.values()][0]();
-  await assert.rejects(issued, { code: 'desktop_lifetime.response_timeout' }); assert.equal(f.client.unknown(), true);
+  await assert.rejects(sent, { code: 'desktop_lifetime.response_timeout' }); assert.equal(f.client.unknown(), true);
 });
 test('ChildProcess exit does not erase an owned close obligation', async () => {
   const children = new Map(), child = new EventEmitter(); child.pid = 123; child.exitCode = null;
@@ -148,36 +139,53 @@ test('ChildProcess exit does not erase an owned close obligation', async () => {
   child.exitCode = 0; child.emit('exit', 0); await tick(); assert.equal(settled, false); assert.equal(children.has(child), true);
   child.emit('close', 0); await tick(); assert.equal(settled, true); assert.equal(children.size, 0);
 });
-function stopFixture({ committed = false, helper = false, backup = {} } = {}) {
+const owners = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src/13ag-work-data-maintenance.js'), 'utf8'), silent = () => false;
+function stopFixture({ helper = false, backup = {}, hooks = {} } = {}) {
   const events = [], children = new Map(), moved = { idle: async () => events.push('moved drain'), assertIdle: () => events.push('moved idle'), retire: () => events.push('moved retired') }; let release; const owner = { promise: new Promise(resolve => { release = resolve; }), cancel: () => events.push('cancel') };
-  const globals = { desktopLifetimeStopping: false,desktopLifetimeFailureSet:false,desktopLifetimeClient:null, ServerOwnership: { announceClosing: () => events.push('says closing') }, DataBackupHooks: typeof backup === 'function' ? backup(events, moved) : backup, WorkDataSetupHooks: { closeForDesktop: async () => { events.push('setup'); return !committed; } },
+  const globals = { desktopLifetimeStopping: false,desktopLifetimeFailureSet:false,desktopLifetimeClient:null, ServerOwnership: { announceClosing: () => events.push('says closing') }, DataBackupHooks: typeof backup === 'function' ? backup(events, moved) : backup, 
     WorkDataMaintenanceHooks: { prepareInfrastructure:()=>({}),closeInfrastructure:async()=>{events.push('toolbox','kimi');},begin() { events.push('begin'); return { idle: async () => events.push('drain'), assertIdle: () => events.push('idle'), retire: () => events.push('retired') }; } },
     turnSettlers: new Map([['owner', owner]]), activeAgentRuns: new Map(), stopAllActiveTurnsSync: () => events.push('stop'),
-    PrivacyLocalDriveProbe: { stopSync() {} }, ExternalBotHooks: {}, StewardHooks: {}, stopScheduler() {},
+    PrivacyLocalDriveProbe: { stopSync() {} }, StewardHooks: {}, stopScheduler() {},
     ToolboxHooks: { stopForDesktop: async () => events.push('toolbox') }, stopKimiModelProbes() {}, stopKimiServer: async () => events.push('kimi'),
     killAllMcpClients() {}, killAllShellSessions() {}, desktopLifetimeChildren: children,
-    LocalSecretCrypto: { helperMayStillRun: () => helper }, MigrationHooks: { helperMayStillRun: () => false }, WorkDataMaintenanceRuntimeHooks: { helperMayStillRun: () => false },
-    desktopLifetimeServer: { listening: true, close: callback => { events.push('listener'); callback(); }, closeAllConnections() {} } };
-  const stop = vm.runInNewContext(diagnostic+'\n'+functionBlock(source,'desktopLifetimeStopInfrastructure')+'\n'+functionBlock(source, 'desktopLifetimeStop') + '\ndesktopLifetimeStop', { ...globals, fs: diagnosticFs });
+    workDataInfrastructureFailureSet: false, LocalSecretCrypto: { helperMayStillRun: () => helper }, MediaImageHooks: { helperMayStillRun: silent },
+    desktopLifetimeServer: { listening: true, close: callback => { events.push('listener'); callback(); }, closeAllConnections() {} }, ...hooks };
+  const stop = vm.runInNewContext(functionBlock(owners, 'workDataHelpersMayStillRun') + '\n' + functionBlock(owners, 'workDataAnyHelperMayStillRun') + '\nWorkDataMaintenanceHooks.anyHelperMayStillRun = workDataAnyHelperMayStillRun;\n' + diagnostic+'\n'+functionBlock(source,'desktopLifetimeStopInfrastructure')+'\n'+functionBlock(source, 'desktopLifetimeStop') + '\ndesktopLifetimeStop', { ...globals, fs: diagnosticFs });
   return { stop, events, release, children };
 }
 test('normal close uses original cancellation, waits for settle, drains and checks helpers before retirement', async () => {
   const f = stopFixture(); const pending = f.stop(); await tick();
-  assert.deepEqual(f.events, ['setup', 'says closing', 'begin', 'cancel', 'stop', 'toolbox', 'kimi']);
+  assert.deepEqual(f.events, ['says closing', 'begin', 'cancel', 'stop', 'toolbox', 'kimi']);
   f.release(); assert.equal(await pending, true);
   assert.deepEqual(f.events.slice(-6), ['drain', 'idle', 'listener', 'drain', 'idle', 'retired']);
 });
 test('closing after the data was moved takes over the pause that is still held; a running backup gives way first', async () => {
   const f = stopFixture({ backup: (events, moved) => ({ closeForDesktop: async () => { events.push('backup gives way'); }, takeLease: () => moved }) }), pending = f.stop(); f.release(); assert.equal(await pending, true);
-  assert.deepEqual(f.events.slice(0, 4), ['setup', 'says closing', 'backup gives way', 'cancel']); assert.equal(f.events.includes('begin'), false, 'a second pause would be refused'); assert.deepEqual(f.events.slice(-6), ['moved drain', 'moved idle', 'listener', 'moved drain', 'moved idle', 'moved retired']);
-  const none = stopFixture({ backup: events => ({ closeForDesktop: async () => { events.push('backup gives way'); }, takeLease: () => null }) }), other = none.stop(); none.release(); assert.equal(await other, true); assert.deepEqual(none.events.slice(0, 4), ['setup', 'says closing', 'backup gives way', 'begin']);
-});
-test('retired takeover never opens a second drain or stops the user task', async () => {
-  const f = stopFixture({ committed: true }); assert.equal(await f.stop(), false); assert.deepEqual(f.events, ['setup']);
+  assert.deepEqual(f.events.slice(0, 3), ['says closing', 'backup gives way', 'cancel']); assert.equal(f.events.includes('begin'), false, 'a second pause would be refused'); assert.deepEqual(f.events.slice(-6), ['moved drain', 'moved idle', 'listener', 'moved drain', 'moved idle', 'moved retired']);
+  const none = stopFixture({ backup: events => ({ closeForDesktop: async () => { events.push('backup gives way'); }, takeLease: () => null }) }), other = none.stop(); none.release(); assert.equal(await other, true); assert.deepEqual(none.events.slice(0, 3), ['says closing', 'backup gives way', 'begin']);
 });
 test('helper uncertainty leaves the listener and ownership intact', async () => {
   const f = stopFixture({ helper: true }); const pending = f.stop(); f.release(); await assert.rejects(pending, /helper_uncertain/);
   assert.equal(f.events.includes('listener'), false); assert.equal(f.events.includes('retired'), false);
+});
+// Whoever starts helper processes. The question of one of them cannot be missing.
+const STAY = ['LocalSecretCrypto', 'MediaImageHooks'];
+test('closing asks every owner of helper processes itself: each one can hold it, and one that is gone cannot', async () => {
+  const close = async hooks => { const f = stopFixture({ hooks }), pending = f.stop(); f.release(); try { return await pending; } finally { if (!f.events.includes('retired')) assert.equal(f.events.includes('listener'), false, 'the listener goes although a helper may still run'); } };
+  for (const name of STAY) for (const [what, helperMayStillRun] of [['it still runs', () => true], ['no answer', () => undefined], ['it fails', () => { throw Error('synthetic'); }], ['no question', 42]])
+    await assert.rejects(close({ [name]: { helperMayStillRun } }), /helper_uncertain/, name + ': ' + what);
+  await assert.rejects(close({ LocalSecretCrypto: {} }), /helper_uncertain/, 'the vault that lost its question');
+  assert.equal(await close({}), true);
+});
+test('each owner is asked, also when another one has said yes already', async () => {
+  const asked = [], ask = (name, answer) => ({ helperMayStillRun: () => { asked.push(name); return answer; } }), f = stopFixture({ hooks: { MediaImageHooks: ask('picture', true), LocalSecretCrypto: ask('vault', true) } }), pending = f.stop(); f.release();
+  await assert.rejects(pending, /helper_uncertain/); assert.deepEqual(asked, ['picture', 'vault']);
+});
+test('in the program itself the vault and the pictures have the question, so that closing cannot lose it without a word', () => {
+  require('../lib/self-isolate-home');
+  const app = require('../lib/server-internals').loadServerInternals([...STAY, 'WorkDataMaintenanceHooks']);
+  for (const name of STAY) assert.equal(app[name].helperMayStillRun(), false, name); assert.equal(app.WorkDataMaintenanceHooks.anyHelperMayStillRun(), false);
+  const own = Object.getOwnPropertyDescriptor(app.MediaImageHooks, 'helperMayStillRun'); try { Object.defineProperty(app.MediaImageHooks, 'helperMayStillRun', { ...own, value: () => true }); assert.equal(app.WorkDataMaintenanceHooks.helperMayStillRun(), true, 'the pictures are not heard'); } finally { Object.defineProperty(app.MediaImageHooks, 'helperMayStillRun', own); }
 });
 function kimiStopFixture(starting=false){
   const kimi=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src/05b-kimi-bridge.js'),'utf8'),timers=new Map();let timer=0,kills=0,aborts=0,releaseClose,releaseStart;
@@ -224,33 +232,14 @@ function infrastructureFixture(semantic){
   const block=sliceBlock(maintenance,'// Completion obligations belong','WorkDataMaintenanceHooks.deferStewardWake');assert.ok(block.length>1500);
   vm.runInNewContext(block,context);return{hooks,events,state};
 }
-test('shared maintenance pause is reversible without stopping or replacing resident owners',()=>{
-  const f=infrastructureFixture(),ticket=f.hooks.prepareInfrastructure();assert.deepEqual(f.events,[]);
-  assert.throws(()=>f.hooks.admitHelper(),{code:'work_data.maintenance_busy'});
-  assert.throws(()=>f.hooks.resumeInfrastructure({}),/infrastructure_uncertain/);
-  f.hooks.resumeInfrastructure(ticket);f.hooks.admitHelper();assert.deepEqual(f.events,[]);
-});
-test('ordinary CLI maintenance closes the same owned infrastructure and waits for close rather than exit',async()=>{
-  let observeWorkerExit;
-  const observedWorkerExit=new Promise(resolve=>{observeWorkerExit=resolve;});
-  const f=infrastructureFixture({shutdown:()=>{f.events.push('semantic');return observedWorkerExit;}});
+test('closing waits for the close of every owned process, not for its exit',async()=>{
+  const f=infrastructureFixture({shutdown:()=>assert.fail('the desktop close has stopped the model before')});
+  f.state.normal=true;
   const child=new EventEmitter();child.pid=123;f.hooks.trackChild(child);
-  const ticket=f.hooks.prepareInfrastructure();let done=false;const pending=f.hooks.closeInfrastructure(ticket).then(()=>{done=true;});await tick();
-  assert.deepEqual(f.events,['semantic']);assert.equal(done,false);
-  observeWorkerExit({cleanupStatus:'observed',workerExited:true});await tick();
-  assert.deepEqual(f.events,['semantic','drive','toolbox','probes','kimi','mcp','shell']);child.emit('exit',0);await tick();assert.equal(done,false);
-  child.emit('close',0);await pending;assert.equal(done,true);assert.throws(()=>f.hooks.resumeInfrastructure(ticket),/infrastructure_uncertain/);
+  const ticket=f.hooks.prepareInfrastructure({normalClose:true});let done=false;const pending=f.hooks.closeInfrastructure(ticket).then(()=>{done=true;});await tick();
+  assert.deepEqual(f.events,['drive','toolbox','probes','kimi','mcp','shell']);child.emit('exit',0);await tick();assert.equal(done,false);
+  child.emit('close',0);await pending;assert.equal(done,true);
   assert.throws(()=>f.hooks.admitHelper(),{code:'work_data.maintenance_busy'});
-});
-test('maintenance retains infrastructure on an unobserved model exit or failed resident home cleanup',async()=>{
-  for(const outcome of [{cleanupStatus:'unknown',workerExited:false},{cleanupStatus:'observed',workerExited:true,cleanupFailed:true}]){
-    const f=infrastructureFixture({shutdown:async()=>outcome});
-    const ticket=f.hooks.prepareInfrastructure();
-    await assert.rejects(f.hooks.closeInfrastructure(ticket),{code:'work_data.maintenance_infrastructure_uncertain'});
-    assert.deepEqual(f.events,[]);
-    assert.equal(f.hooks.helperMayStillRun(),true);
-    assert.throws(()=>f.hooks.resumeInfrastructure(ticket),/infrastructure_uncertain/);
-  }
 });
 test('shared no-PID launch failure can settle, but a known child error permanently retains uncertainty including null',async()=>{
   const f=infrastructureFixture(),missing=new EventEmitter();f.hooks.trackChild(missing);missing.emit('error',Error('no launch'));assert.equal(f.hooks.helperMayStillRun(),false);
@@ -264,39 +253,6 @@ test('a normal close may stop active owners only under the authenticated desktop
   f.state.normal=true;await f.hooks.closeInfrastructure(f.hooks.prepareInfrastructure({normalClose:true}));
   assert.deepEqual(f.events,['drive','toolbox','probes','kimi','mcp','shell']);
 });
-function setupInfrastructureFixture(){
-  const setup=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src/13ah-work-data-setup.js'),'utf8');
-  const maintenance=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src/13ag-work-data-maintenance.js'),'utf8');
-  const context={Buffer,AbortController,require,Promise};
-  const Setup=vm.runInNewContext(constBlock(setup,'WorkDataSetup')+'\nWorkDataSetup',context),Maintenance=vm.runInNewContext(constBlock(maintenance,'WorkDataMaintenance')+'\nWorkDataMaintenance',context);
-  const events=[],queue=[];let ready,closed,failClose;const readyPromise=new Promise(resolve=>{ready=resolve;}),closedPromise=new Promise((resolve,reject)=>{closed=resolve;failClose=reject;});
-  const m=Maintenance.create({owns:()=>false,snapshot:()=>({busy:{},pending:[],dirty:0}),pause:()=>({}),resume:()=>events.push('resume'),flush:async()=>{},yield:tick});
-  const ticket={},authority={generation:0,id:null,mode:'plain',sha256:null};
-  const host={maintenance:m,inspect:async()=>({authority,base:'C:/synthetic/base',configMirror:false}),enableFixture:()=>true,validateDirectories:async()=>{},id:()=>id,now:()=>0,defer:work=>queue.push(work),
-    worker:()=>({start:async()=>({ready:readyPromise,failure:new Promise(()=>{}),cancel:async()=>events.push('cancel-child'),commit:async()=>events.push('armed'),assertArmed:()=>events.push('assert-armed'),handoff:async()=>events.push('handoff')})}),
-    infrastructure:{prepareInfrastructure:()=>{events.push('infra-pause');return ticket;},closeInfrastructure:async value=>{assert.equal(value,ticket);events.push('infra-close');await closedPromise;},resumeInfrastructure:()=>events.push('infra-resume')}};
-  const api=Setup.create(host),submit=()=>api.submit({operation:'enable',password:'synthetic lifetime password',expectedAuthority:authority,backupDirectory:'C:/synthetic/backup'});
-  return{api,events,m,submit,ready,closed,failClose,start:()=>queue.shift()()};
-}
-async function untilPure(predicate){for(let i=0;i<100;i++){if(await predicate())return;await tick();}throw Error('pure fixture did not settle');}
-test('maintenance cancellation before the cutoff preserves resident infrastructure',async()=>{
-  const f=setupInfrastructureFixture(),job=await f.submit();f.start();await untilPure(async()=>f.m.status().phase==='idle');
-  await f.api.cancel(job.id);await untilPure(async()=>(await f.api.status()).job===null);
-  assert.equal(f.events.includes('infra-close'),false);assert.equal(f.events.includes('handoff'),false);assert.equal(f.m.accepting(),true);
-});
-test('the cutoff precedes resident close and parent handoff waits for its real settlement and a second drain',async()=>{
-  const f=setupInfrastructureFixture(),job=await f.submit();f.start();f.ready();await untilPure(()=>f.events.includes('infra-close'));
-  assert.ok(f.events.indexOf('armed')<f.events.indexOf('infra-close'));
-  await assert.rejects(f.api.cancel(job.id),{code:'work_data_setup.cancel_too_late'});assert.equal(f.events.includes('handoff'),false);assert.equal(f.m.status().phase,'idle');
-  f.closed();await untilPure(()=>f.events.includes('handoff'));assert.equal(f.m.status().phase,'retired');
-  assert.ok(f.events.indexOf('assert-armed')>f.events.indexOf('infra-close'));
-  assert.equal(f.events.includes('infra-resume'),false);
-});
-test('uncertain infrastructure close never retires or hands off, and never reopens admission',async()=>{
-  const f=setupInfrastructureFixture();await f.submit();f.start();f.ready();await untilPure(()=>f.events.includes('infra-close'));
-  f.failClose(Object.freeze({helperMayStillRun:true}));await untilPure(async()=>(await f.api.status()).job.state==='uncertain');
-  assert.equal(f.events.includes('handoff'),false);assert.equal(f.events.includes('infra-resume'),false);assert.equal(f.m.accepting(),false);
-});
 test('the original boot warmup owns all derived asynchronous work until every promise settles',async()=>{
   const router=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src/13-http-router.js'),'utf8');
   const events=[];let warmed,derived;const warm=new Promise(resolve=>{warmed=resolve;}),held=new Promise(resolve=>{derived=resolve;});
@@ -307,100 +263,7 @@ test('the original boot warmup owns all derived asynchronous work until every pr
   derived();await pending;assert.equal(done,true);
 });
 
-// Actual setup, maintenance, worker and IPC parser, with modeled timers. No
-// process is spawned; parent death and the original 120s probe are pure inputs.
-function ipcInfrastructureFixture({withholdGo=false,withholdArmed=false,withholdReady=false,desktop=true}={}){
-  const read=name=>fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src',name),'utf8');
-  const timers=new Map(),events=[];let serial=0,now=0,parentDead=false,coldFailure=null,coldResult=null,deferred,releaseClose;
-  const timeout=(work,ms)=>{const timer={id:++serial,work,ms,at:now+ms};timers.set(timer.id,timer);return timer;},clear=timer=>{if(timer)timers.delete(timer.id);};
-  const context={require,Buffer,process,AbortController,setTimeout:timeout,clearTimeout:clear,...(desktop?{DesktopLifetimeHooks:{reportUncertain:async()=>events.push('desktop-uncertain')}}:{})};
-  const Worker=vm.runInNewContext(constBlock(read('13ai-work-data-worker.js'),'WorkDataMaintenanceWorker')+'\nWorkDataMaintenanceWorker',context);
-  const Setup=vm.runInNewContext(constBlock(read('13ah-work-data-setup.js'),'WorkDataSetup')+'\nWorkDataSetup',context);
-  const Maintenance=vm.runInNewContext(constBlock(read('13ag-work-data-maintenance.js'),'WorkDataMaintenance')+'\nWorkDataMaintenance',context);
-  const child=new EventEmitter(),proc=new EventEmitter();Object.assign(child,{pid:222,exitCode:null,signalCode:null});Object.assign(proc,{pid:222,ppid:111,connected:true});
-  proc.send=(message,callback)=>{queueMicrotask(()=>{events.push('cold:'+message.kind);if(!(withholdArmed&&message.kind==='armed'||withholdReady&&message.kind==='ready'))child.emit('message',message);callback();});};
-  child.send=(message,callback)=>{queueMicrotask(()=>{events.push('parent:'+message.kind);if(!(withholdGo&&message.kind==='go'))proc.emit('message',message);callback();});};
-  const base=path.resolve(__dirname,'SYNTHETIC-NOT-CREATED','base'),backup=path.resolve(__dirname,'SYNTHETIC-NOT-CREATED','backup'),authority={generation:0,id:null,mode:'plain',sha256:null};
-  const cold=Worker.create({pid:222,base:async()=>base,canonical:async value=>value,
-    waitParentExit:pid=>Worker.waitForProcessExit(pid,{probe:()=>{if(parentDead)throw Object.assign(Error('modeled exit'),{code:'ESRCH'});},delay:ms=>new Promise(resolve=>timeout(resolve,ms)),now:()=>now}),
-    acquire:async roots=>{events.push('acquire');return{roots,release:async()=>events.push('release-owner')};},readAuthority:async()=>({...authority,proof:{sha256:null}}),
-    execute:async()=>{events.push('execute');return{phase:'complete'};},helperMayStillRun:()=>false});
-  child.stdin=new EventEmitter();child.stdin.end=(bytes,callback)=>{const payload=Buffer.from(bytes),channel=Worker.processChannel(proc);
-    void cold.runCold({...channel,readInput:async()=>payload}).then(value=>{coldResult=value;},error=>{coldFailure=error;events.push('cold-failed');child.exitCode=1;child.emit('exit',1);});callback();};
-  const warm=Worker.create({pid:111,env:{},base:async()=>base,listener:()=>({host:'127.0.0.1',port:12345}),spawn:()=>child,setTimeout:timeout,clearTimeout:clear,
-    stopUncommitted:async()=>events.push('cancel-child'),exitParent:async()=>{events.push('exit-parent');parentDead=true;}});
-  const maintenance=Maintenance.create({owns:()=>false,snapshot:()=>({busy:{},pending:[],dirty:0}),pause:()=>({}),resume:()=>events.push('resume'),flush:async()=>{},yield:tick});
-  const held=new Promise(resolve=>{releaseClose=resolve;});
-  const setup=Setup.create({maintenance,inspect:async()=>({authority,base}),enableFixture:()=>true,validateDirectories:async()=>{},worker:()=>warm,id:()=>id,now:()=>0,defer:work=>{deferred=work;},
-    infrastructure:{prepareInfrastructure:()=>({}),resumeInfrastructure:()=>events.push('resume-infra'),closeInfrastructure:async()=>{events.push('infra-close-start');await held;events.push('infra-close-done');}}});
-  return{events,timers,setup,maintenance,releaseClose,child,coldFailure:()=>coldFailure,coldResult:()=>coldResult,
-    start:async()=>{await setup.submit({operation:'enable',password:'synthetic only password',expectedAuthority:authority,backupDirectory:backup});deferred();},
-    async advance(ms){now+=ms;for(const timer of [...timers.values()])if(timer.at<=now&&timers.delete(timer.id))timer.work();await tick();},
-  };
-}
-test('a valid 16-second resident close follows armed, preserves the 120s parent wait and reaches actual modeled execution',async()=>{
-  const f=ipcInfrastructureFixture();await f.start();await untilPure(()=>f.events.includes('infra-close-start'));
-  assert.ok(f.events.indexOf('cold:armed')<f.events.indexOf('infra-close-start'));
-  assert.equal([...f.timers.values()].some(timer=>timer.ms===15000),false,'both original short handshakes ended before close');
-  await f.advance(16000);assert.equal(f.coldFailure(),null);assert.equal(f.events.includes('exit-parent'),false);
-  await assert.rejects(f.setup.cancel(id),{code:'work_data_setup.cancel_too_late'});
-  f.releaseClose();await untilPure(()=>f.events.includes('exit-parent'));await f.advance(50);await untilPure(()=>f.coldResult()!==null);
-  assert.equal(f.coldResult().phase,'complete');assert.equal(f.coldFailure(),null);assert.equal(f.maintenance.status().phase,'retired');
-  assert.equal(f.events.includes('desktop-uncertain'),false);
-  assert.ok(f.events.indexOf('exit-parent')>f.events.indexOf('infra-close-done'));assert.ok(f.events.indexOf('execute')>f.events.indexOf('exit-parent'));
-});
-test('unverified parent exit still times out at the original budget and refuses retirement after close',async()=>{
-  const f=ipcInfrastructureFixture();await f.start();await untilPure(()=>f.events.includes('infra-close-start'));
-  await f.advance(120000);await untilPure(()=>f.coldFailure()!==null);assert.equal(f.coldFailure().cause.code,'work_data_setup.parent_exit_timeout');
-  f.releaseClose();await untilPure(async()=>(await f.setup.status()).job.state==='uncertain');
-  assert.equal(f.events.includes('exit-parent'),false);assert.equal(f.events.includes('execute'),false);assert.notEqual(f.maintenance.status().phase,'retired');
-  assert.equal(f.events.includes('resume'),false);assert.equal(f.events.includes('resume-infra'),false);assert.equal(f.maintenance.accepting(),false);
-  assert.equal(f.events.includes('desktop-uncertain'),true,'a deferred desktop close must receive the existing unknown status');
-});
-test('cold timeout updates the original job while resident close stays pending, with one notification and no late handoff in Desktop or CLI',async()=>{
-  for(const desktop of [true,false]){
-    const f=ipcInfrastructureFixture({desktop});await f.start();await untilPure(()=>f.events.includes('infra-close-start'));
-    await f.advance(120000);await untilPure(()=>f.coldFailure()!==null);
-    assert.equal(f.coldFailure().cause.code,'work_data_setup.parent_exit_timeout');
-    await untilPure(async()=>(await f.setup.status()).job.state==='uncertain');
-    const observed=(await f.setup.status()).job;assert.equal(observed.error,'work_data_setup.worker_exited');assert.equal(observed.cancellable,false);
-    assert.equal(f.events.includes('infra-close-done'),false,'the original resident close is still unresolved');
-    assert.equal(f.events.filter(value=>value==='desktop-uncertain').length,desktop?1:0);
-    assert.equal(f.maintenance.accepting(),false);assert.notEqual(f.maintenance.status().phase,'retired');
-    for(const event of ['close','disconnect','error'])f.child.emit(event,event==='error'?Error('late child event'):1);
-    f.releaseClose();await untilPure(()=>f.events.includes('infra-close-done'));for(let n=0;n<4;n++)await tick();
-    const late=(await f.setup.status()).job;assert.equal(late.state,'uncertain');assert.equal(late.error,observed.error);
-    assert.equal(f.events.filter(value=>value==='desktop-uncertain').length,desktop?1:0);
-    for(const event of ['exit-parent','execute','resume','resume-infra'])assert.equal(f.events.includes(event),false);
-    assert.equal(f.maintenance.accepting(),false);assert.notEqual(f.maintenance.status().phase,'retired');
-  }
-});
-test('exact committed child close, channel disconnect and errors remain observable after ready and armed have settled',async()=>{
-  for(const [event,code]of [['close','worker_closed'],['disconnect','worker_disconnected'],['error','worker_launch_failed'],['input-error','worker_input_failed']]){
-    const f=ipcInfrastructureFixture();await f.start();await untilPure(()=>f.events.includes('infra-close-start'));
-    if(event==='input-error')f.child.stdin.emit('error',Error('modeled input error'));else f.child.emit(event,event==='error'?Error('modeled child error'):1);
-    await untilPure(async()=>(await f.setup.status()).job.state==='uncertain');
-    assert.equal((await f.setup.status()).job.error,'work_data_setup.'+code);
-    assert.equal(f.events.includes('infra-close-done'),false);assert.equal(f.events.includes('exit-parent'),false);
-    assert.equal(f.events.filter(value=>value==='desktop-uncertain').length,1);assert.notEqual(f.maintenance.status().phase,'retired');assert.equal(f.maintenance.accepting(),false);
-  }
-});
-test('cancelling the actual uncommitted worker does not turn its later close or disconnect into takeover uncertainty',async()=>{
-  const f=ipcInfrastructureFixture({withholdReady:true});await f.start();await untilPure(()=>f.events.includes('cold:ready'));
-  await f.setup.cancel(id);await untilPure(async()=>(await f.setup.status()).job===null);
-  f.child.emit('exit',0);f.child.emit('close',0);f.child.emit('disconnect');await tick();
-  assert.equal(f.events.includes('infra-close-start'),false);assert.equal(f.events.includes('desktop-uncertain'),false);assert.equal(f.events.includes('exit-parent'),false);
-  assert.equal(f.events.includes('cancel-child'),true);assert.equal(f.maintenance.accepting(),true);
-});
-test('missing go or armed retains the original 15s handshake refusal before resident close',async()=>{
-  for(const option of [{withholdGo:true},{withholdArmed:true}]){
-    const f=ipcInfrastructureFixture(option);await f.start();await untilPure(()=>f.events.includes('parent:go'));await f.advance(15000);
-    await untilPure(async()=>(await f.setup.status()).job.state==='uncertain');assert.equal(f.events.includes('infra-close-start'),false);
-    assert.equal(f.events.includes('exit-parent'),false);assert.equal(f.events.includes('execute'),false);assert.equal(f.maintenance.accepting(),false);
-    assert.equal(f.events.includes('desktop-uncertain'),true);
-  }
-});
-test('desktop boot and both private grant environments exclude case-insensitive Node diagnostics before capability injection',()=>{
+test('the start of the desktop program, and what a component is started with, carry neither Node diagnostics nor the capability of the window',()=>{
   const desktop=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/desktop/DesktopLifetimeHost.cs'),'utf8');
   const start=desktop.slice(desktop.indexOf('public bool Start('),desktop.indexOf('private static string Quote'));
   assert.ok(start.includes('StringComparer.OrdinalIgnoreCase'));
@@ -409,16 +272,8 @@ test('desktop boot and both private grant environments exclude case-insensitive 
     assert.ok(removals.includes(key));assert.ok(start.indexOf('env.Remove("'+key+'")')<start.indexOf('env["RUYI_DESKTOP_CONTROL_V1"]'));
   }
   const hooks={};vm.runInNewContext(source,{Buffer,DesktopLifetimeHooks:hooks});
-  const worker=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src/13ai-work-data-worker.js'),'utf8');
-  const Worker=vm.runInNewContext(constBlock(worker,'WorkDataMaintenanceWorker')+'\nWorkDataMaintenanceWorker',{require,Buffer,process});
-  for(const role of ['cold','successor']){
-    const inherited={nOdE_dEbUg:'*',node_debug_native:'*',NODE_OPTIONS:'--require unsafe',node_path:'unsafe',rUyI_dEsKtOp_CoNtRoL_V1:'old',SAFE:'kept'};
-    const normal=Worker.create({env:inherited}).environment(path.resolve(__dirname,'NOT-CREATED'));
-    const env=hooks.environment(inherited,{...JSON.parse(bootstrap),role});
-    for(const value of [normal,env])for(const key of Object.keys(value))assert.equal(/^NODE_(DEBUG|DEBUG_NATIVE|OPTIONS|PATH)$/i.test(key),false);
-    assert.equal(env.SAFE,'kept');assert.equal(Object.keys(env).filter(key=>/^RUYI_DESKTOP_CONTROL_/i.test(key)).length,1);
-    assert.equal(JSON.parse(env.RUYI_DESKTOP_CONTROL_V1).role,role);
-  }
+  const env=hooks.environment({nOdE_dEbUg:'*',node_debug_native:'*',NODE_OPTIONS:'--require unsafe',node_path:'unsafe',rUyI_dEsKtOp_CoNtRoL_V1:'old',SAFE:'kept'});
+  assert.deepEqual({...env},{SAFE:'kept'});
 });
 test('exact Node spawn debug logger leaks the negative-control cap and cannot leak after desktop initial diagnostics removal',()=>{
   const util=require('node:util'),embedded=process.binding('natives'),writes=[];let nativeStubCalls=0;
@@ -443,13 +298,7 @@ test('exact Node spawn debug logger leaks the negative-control cap and cannot le
   }
   assert.equal(nativeStubCalls,6,'only inert native-boundary stubs ran');
 });
-test('role grants reject missing, non-string or reused endpoints before they can be forwarded to a child',async()=>{
-  for(const pipe of [undefined,JSON.parse(bootstrap).pipe,[],['ruyi-desktop-'+'f'.repeat(64)],'\\\\other\\pipe\\name']){
-    const f=fixture({reply:value=>({schema:1,seq:value.seq,kind:'ok',...(value.kind==='issue'?{cap:nextCap,...(pipe===undefined?{}:{pipe})}:{})})});
-    await f.client.open();await assert.rejects(f.client.issue('cold',id,nonce),{code:'desktop_lifetime.protocol'});assert.equal(f.client.unknown(),true);
-  }
-});
-test('C# publishes only precreated exclusive role endpoints and never recreates one after any first connection',()=>{
+test('C# publishes only one precreated exclusive endpoint and never recreates it after any first connection',()=>{
   const desktop=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/desktop/DesktopLifetimeHost.cs'),'utf8');
   const create=desktop.slice(desktop.indexOf('private Grant CreateGrant('),desktop.indexOf('private void Accept('));
   const accept=desktop.slice(desktop.indexOf('private void Accept('),desktop.indexOf('private void SendClose('));
@@ -459,12 +308,11 @@ test('C# publishes only precreated exclusive role endpoints and never recreates 
   assert.match(create,/CreateNamedPipe\(@"\\\\\.\\pipe\\"\+grant\.PipeName,0x00000003\|0x40000000\|0x00080000,0,1,Limit,Limit,0,ref attributes\)/);
   assert.ok(create.indexOf('CreateNamedPipe(')<create.indexOf('grants.Add('));assert.ok(create.indexOf('grants.Add(')<create.indexOf('return grant;'));
   assert.ok(create.includes('if(handle.IsInvalid)'));assert.ok(create.includes('Inherit=false'));assert.equal(desktop.includes('PipeAccessRights.FullControl'),false);
-  assert.ok(start.indexOf('CreateGrant("serve"')<start.indexOf('env["RUYI_DESKTOP_CONTROL_V1"]'));
-  assert.match(serve,/CreateGrant\(role,client\.Grant\.Cap,id,nonce\);Reply\(client,client\.Sequence,issued\)/);
+  assert.ok(start.indexOf('CreateGrant()')<start.indexOf('env["RUYI_DESKTOP_CONTROL_V1"]'));
+  assert.equal(serve.includes('CreateGrant('),false,'no second program can be let in');
   assert.ok(accept.includes('grant.Endpoint.WaitForConnection();Serve(grant);'));assert.equal(/while\s*\(|CreateGrant\(|CreateNamedPipe\(|Dispose\(/.test(accept),false);
   assert.ok(serve.includes('Text(hello,"cap")!=grant.Cap'));assert.ok(serve.includes('GetNamedPipeClientProcessId'));assert.ok(serve.includes('GetProcessTimes'));assert.ok(serve.includes('IsProcessInJob'));
   assert.equal(serve.includes('if (client == null) pipe.Dispose()'),false,'an invalid first peer cannot free the reserved name for interception');
-  assert.ok(desktop.includes('!client.Exited||!client.ChannelClosed'));
 });
 test('the late-bound drive host uses the original maintenance gate and preserves its actual child-close obligation',async()=>{
   const drive=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src/03b-privacy-local-drive.js'),'utf8');
@@ -479,11 +327,11 @@ test('the late-bound drive host uses the original maintenance gate and preserves
   });
   const binding=maintenance.slice(maintenance.lastIndexOf('\nPrivacyLocalDriveProbe.setHost('));assert.ok(binding.length>50);
   vm.runInNewContext(binding,{PrivacyLocalDriveProbe:probe,workDataAdmitHelper:f.hooks.admitHelper,workDataTrackChildClose:f.hooks.trackChild});
-  const ticket=f.hooks.prepareInfrastructure();await assert.rejects(probe.query(['C:\\']),/drive_probe_unavailable/);assert.equal(children.length,0);
-  f.hooks.resumeInfrastructure(ticket);const query=probe.query(['C:\\']);assert.equal(children.length,1);
+  const query=probe.query(['C:\\']);assert.equal(children.length,1);
   const child=children[0];let closed=false;const done=f.hooks.awaitChild(child).then(()=>{closed=true;});
   child.stdout.emit('data','C:Fixed\n');assert.equal((await query).get('C:\\'),'Fixed');probe.stopSync();
   child.emit('exit',0);await tick();assert.equal(closed,false);child.emit('close',0);await done;assert.equal(closed,true);
+  f.state.normal=true;f.hooks.prepareInfrastructure({normalClose:true});await assert.rejects(probe.query(['C:\\']),/drive_probe_unavailable/);assert.equal(children.length,1,'nothing is started once the window closes');
 });
 test('combined CLI spawn boundaries preserve maintenance admission and recheck the exact WT owner and permission fence after synchronous supersession',async()=>{
   const runtime=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src/04-permission-runtime.js'),'utf8');

@@ -341,37 +341,19 @@ async function stewardImplThreadsSearch(args, ctx, config) {
   const q = String(args.q || '').trim();
   const limit = stewardClampInt(args.limit, 1, STEWARD_SEARCH_LIMIT_MAX, STEWARD_SEARCH_LIMIT_DEFAULT);
   const includeClosed = args.includeClosed === true;   // 116-2e:把已收工的速查线程也算进来
-  let scope = sessionSearchScope(sessionSearchIndexEnabled(config));
+  const scope = sessionSearchScope(sessionSearchIndexEnabled(config));
   if (!q) return { ok: true, query: '', results: [], indexed: 0, scope, reason: 'query_empty' };
   // 第二轮工具走查(F8):13f 的描述一直写「太短(少于 2 字)返回空结果并给 reason」,实现却放行了 1 个字
   // (走词法兜底,于是 q:'x' 满屏命中)。与经典壳 GET /api/sessions/search(13d)同一个下限、同一个 reason 码。
   if (q.length < SESSION_SEARCH_MIN_QUERY) return { ok: true, query: q, results: [], indexed: 0, scope, reason: 'query_too_short' };
-  let ranked = [];        // [{ id, score }]
-  let indexed = 0;
-  let degraded = '';let coverage=null,lexicalPreview=false,pendingSessions=0;const matches=new Map(),sourceBoundMethod=typeof SessionFullTextHooks.usesSourceBoundMethod==='function'&&SessionFullTextHooks.usesSourceBoundMethod();
-  if (sessionSearchIndexEnabled(config)||sourceBoundMethod) {
-    // 内容索引在:直接用 113b 的核心函数(GET /api/sessions/search 背后那一个)。
-    const found = await searchSessionsByContent(q, Math.min(STEWARD_SEARCH_LIMIT_MAX, limit + 10),{previewIfLarge:true});
-    if (found && Array.isArray(found.results)) {
-      pendingSessions = sessionSearchIndexEnabled(config) ? Number(found.coverage?.pendingSessions) || 0 : 0;
-      if (found.reason === 'deadline' || !found.results.length && (found.lexicalPreview === true && !found.coverage?.complete || pendingSessions > 2)) return /* 正在写的那一两条总是没进索引 */ SessionFullTextHooks.finish(stewardForeignProjection(stewardSearchTimedOut(q, found)));
-      indexed = Number(found.indexed) || 0;coverage=found.coverage;scope=found.scope;lexicalPreview=found.lexicalPreview===true;for(const match of found.results)matches.set(match.id,match);
-      ranked = found.results.map(row => ({ id: row.id, score: Number(row.score) || 0 }));
-    } else throw Object.assign(Error('session_search.result_invalid'),{code:'session_search.result_invalid'});
-    if(!sessionSearchIndexEnabled(config))degraded='index_disabled';
-  } else degraded = 'index_disabled';
+  // 113b 的核心函数(GET /api/sessions/search 背后那一个)。索引关着时它只比标题、摘要和文件夹(不读正文)。
+  const found = await searchSessionsByContent(q, Math.min(STEWARD_SEARCH_LIMIT_MAX, limit + 10), { previewIfLarge: true });
+  if (!found || !Array.isArray(found.results)) throw Object.assign(Error('session_search.result_invalid'), { code: 'session_search.result_invalid' });
+  const indexOn = sessionSearchIndexEnabled(config), pendingSessions = indexOn ? Number(found.coverage?.pendingSessions) || 0 : 0, lexicalPreview = found.lexicalPreview === true;
+  if (found.reason === 'deadline' || !found.results.length && (lexicalPreview && !found.coverage?.complete || pendingSessions > 2 || found.next || found.coverage?.unsearchedSessions || found.coverage?.cutShort)) return /* 正在写的那一两条总是没进索引 */ SessionFullTextHooks.finish(stewardForeignProjection(stewardSearchTimedOut(q, found)));
   const metas = await SessionFullTextHooks.metadata();
   const byId = new Map(metas.map(meta => [meta.id, meta]));
   const relations = threadRelationsIndex(metas);
-  if (!ranked.length && !sessionSearchIndexEnabled(config)&&!sourceBoundMethod) {
-    // 退化词法:只看标题与摘要(不读正文),命中即按更新时间排序 —— 索引关着时仍然能找到线程。
-    const needle = q.toLowerCase();
-    ranked = metas
-      .filter(meta => (String(meta.title || '') + ' ' + String(meta.summary || '') + ' ' + String(meta.recentUserRequest && meta.recentUserRequest.text || '')).toLowerCase().includes(needle))
-      .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
-      .map(meta => ({ id: meta.id, score: 0 }));
-    if (!degraded) degraded = 'lexical_fallback';
-  }
 
   const index = await getPretenderProjectionIndex().catch(() => null);
   const slices = new Map(((index && index.sessions) || []).map(row => [row.sessionId, row]));
@@ -385,17 +367,18 @@ async function stewardImplThreadsSearch(args, ctx, config) {
     return missionTitles.get(missionId);
   };
   const results = [];
+  let passedOver = 0;   // 命中了但不该列的(自己这条、已收工的速查):总数里也不算
   const knownForNames = stewardKnownWorkspaces(config);   // W7:结果行带工作区名字,整次调用只算一次清单
-  for (const row of ranked) {
+  for (const row of found.results) {
     if (results.length >= limit) break;
-    if (row.id === ctx?.session?.id) continue;   // 找的是「其它聊天」:发起搜索的这条自己不算命中
+    if (row.id === ctx?.session?.id) { passedOver++; continue; }   // 找的是「其它聊天」:发起搜索的这条自己不算命中
     const head = await stewardReadSessionHead(row.id);
     const rawKind = stewardRawKind(head);
     if (rawKind === 'steward') continue;                       // §11.3:管家自己的会话永不出现在结果里
     // 116-2e(§11.1 第 2 项):已收工的速查线程默认不出现 —— 它答完那一句就没用了,留在结果里
     // 只会挤掉真正的任务线程。includeClosed:true 可以要回来(用户问「刚才那条速查说了啥」)。
-    if (!includeClosed && stewardQuickClosed(head)) continue;
-    const meta = byId.get(row.id) || {};const publicMeta=await SessionFullTextHooks.publicMetadata(row.id);const publicHead=sourceBoundMethod?{...publicMeta,threadBrief:publicMeta.brief||null}:{...head,...publicMeta,threadBrief:publicMeta.brief||null};
+    if (!includeClosed && stewardQuickClosed(head)) { passedOver++; continue; }
+    const meta = byId.get(row.id) || {};const publicMeta=await SessionFullTextHooks.publicMetadata(row.id);const publicHead={...publicMeta,threadBrief:publicMeta.brief||null};
     const slice = slices.get(row.id) || null;
     const card = slice ? overlayMissionCard(slice) : null;
     // 116-3 P1-5:兜底判据从「非 mission 即 quick_ask」改成「只有管家自己开的速查线程才是 quick_ask」。
@@ -411,7 +394,7 @@ async function stewardImplThreadsSearch(args, ctx, config) {
         ? deriveStewardThreadState({ kind: 'quick_ask', factsUnknown: true })
         : deriveStewardThreadState({ kind: 'mission' }));
     const missionId = (slice && slice.missionId) || (head && sessionMissionId(head)) || row.id;
-    const wsName = stewardWorkspaceNameOf(sourceBoundMethod?publicMeta.cwd:meta.cwd || (head && head.cwd), config, knownForNames);
+    const wsName = stewardWorkspaceNameOf(publicMeta.cwd, config, knownForNames);
     const recentUserRequest = stewardRecentUserRequest(publicHead);
     results.push(stewardSearchRowForModel({
       sessionId: row.id,
@@ -429,12 +412,42 @@ async function stewardImplThreadsSearch(args, ctx, config) {
       lastAssistantText: stewardClipSay(PrivacyGateway.legacyLabelGuard(publicMeta.summary || '', SESSION_AUTO_SUMMARY_CHARS)),
       ...(recentUserRequest ? { recentUserRequest } : {}),
       updatedAt: String(meta.updatedAt || (head && head.updatedAt) || ''),
-      score: Number(row.score) || 0,...(matches.get(row.id)?.reference?{reference:matches.get(row.id).reference,snippet:matches.get(row.id).snippet}:{}),
+      score: Number(row.score) || 0, ...(row.reference ? { reference: row.reference, snippet: row.snippet } : {}),
       // W7:它在哪个工作区里(已知工作区的名字;不在任何一个里给末段名)。只加字段,缺 cwd 时不出现。
       ...(wsName ? { workspace: wsName.name } : {}),
     }));
   }
-  return SessionFullTextHooks.finish(stewardForeignProjection({ok:true,query:q,results,indexed,scope,...(coverage?{coverage}:{}),...(lexicalPreview||pendingSessions>2?{...(lexicalPreview?{lexicalPreview:true}:{}),partial:true,reason:'index_preparing',note:lexicalPreview?'索引还在后台准备，这次只比了标题和摘要。没有要找的就过几秒用同样的关键词再搜一次。':'索引还在后台准备，还有 '+pendingSessions+' 条聊天没搜到。没有要找的就过几秒用同样的关键词再搜一次。'}:{}),...(degraded?{degraded}:{})}));
+  const some = [];   // 只有其中一部分词的:不是命中,由 13g 并进 related
+  for (const row of found.some || []) {
+    if (some.length >= STEWARD_SEARCH_RELATED_MAX) break;
+    const head = row.id === ctx?.session?.id ? null : await stewardReadSessionHead(row.id);
+    if (head && (includeClosed || !stewardQuickClosed(head))) some.push(stewardRelatedRowForModel(row, await SessionFullTextHooks.publicMetadata(row.id), config, knownForNames));
+  }
+  // 命中比给出的多就把总数说出来;没搜完(索引还在建、时间到了)不能当成「没有」。
+  const total = Number.isSafeInteger(found.total) ? Math.max(results.length, found.total - passedOver) : results.length, cut = Boolean(found.next || found.coverage?.unsearchedSessions), unread = cut ? found.coverage?.unsearchedSessions || 1 : pendingSessions > 2 ? pendingSessions : 0;
+  const note = lexicalPreview ? '索引还在后台准备，这次只比了标题和摘要。没有要找的就过几秒用同样的关键词再搜一次。'
+    : cut ? '时间到了，还有 ' + unread + ' 条较早的聊天没搜到。没有要找的就换更具体的词。'
+      : unread ? '索引还在后台准备，还有 ' + unread + ' 条聊天没搜到。没有要找的就过几秒用同样的关键词再搜一次。' : '';
+  return SessionFullTextHooks.finish(stewardForeignProjection({ ok: true, query: q, results, ...(total > results.length ? { total } : {}), ...(some.length ? { some } : {}), indexed: Number(found.indexed) || 0, scope: found.scope, coverage: found.coverage,
+    ...(note ? { ...(lexicalPreview ? { lexicalPreview: true } : {}), partial: true, reason: cut && !lexicalPreview ? 'time' : 'index_preparing', note } : {}), ...(indexOn ? {} : { degraded: 'index_disabled' }) }));
+}
+
+// 意思相近的几条,另列一份、标明没人核对过。字面命中的(literal)不重复;一行只留够用来决定「要不要打开看」的字。
+const STEWARD_SEARCH_RELATED_MAX = 5;
+function stewardRelatedRowForModel(row, publicMeta, config, knownForNames) {
+  const wsName = stewardWorkspaceNameOf(publicMeta.cwd, config, knownForNames), { turnSeq, messageId } = row.reference || {};
+  return { sessionId: row.id, title: stewardThreadDisplayTitle({ ...publicMeta, threadBrief: publicMeta.brief || null }, config), updatedAt: String(publicMeta.updatedAt || ''),
+    ...(wsName ? { workspace: wsName.name } : {}), match: row.match, snippet: row.snippet, ...(row.reference ? { turnSeq, messageId } : {}) };
+}
+async function stewardImplThreadsRelated(args, ctx, config, literal) {
+  const q = String(args.q || '').trim(), listed = new Set([ctx?.session?.id, ...literal.map(row => row.sessionId)]), knownForNames = stewardKnownWorkspaces(config);
+  const accepts = async id => {
+    const head = listed.has(id) ? null : await stewardReadSessionHead(id);
+    return !!head && stewardRawKind(head) !== 'steward' && (args.includeClosed === true || !stewardQuickClosed(head));
+  };
+  const near = await SessionFullTextHooks.related(q, literal.length >= 3 ? 3 : STEWARD_SEARCH_RELATED_MAX, { accepts, signal: ctx?.signal }), rows = [];
+  for (const row of near.results) rows.push(stewardRelatedRowForModel(row, await SessionFullTextHooks.publicMetadata(row.id), config, knownForNames));
+  return SessionFullTextHooks.finish(stewardForeignProjection({ ok: true, rows, state: near.state, ...(near.count ? { count: near.count } : {}), ...(near.far ? { far: near.far } : {}) }));
 }
 
 // 3) steward_thread_status —— 五态优先取投影 card,没有则按 mission-state.js 同一判据在服务端派生。
@@ -822,10 +835,10 @@ function stewardErrorDetail(error) {
 }
 function stewardTriggerOf(ctx) {
   const raw = String((ctx && ctx.trigger) || '');
-  return raw === 'inbox' || raw === 'user' || raw === 'external' ? raw : '';
+  return raw === 'inbox' || raw === 'user' ? raw : '';
 }
 function stewardUserDirected(ctx) {
-  return stewardTriggerOf(ctx) === 'user' || (typeof ExternalBotHooks.isAuthorizedContext === 'function' && ExternalBotHooks.isAuthorizedContext(ctx) === true);
+  return stewardTriggerOf(ctx) === 'user';
 }
 // 这一次调用是不是「模型自己在无人值守回合里决定要动别的线程」。
 // 三者都不是它:① 用户就在跟前(trigger==='user',含亲手按按钮那条路);② 13h 的【确定性自理】(七道闸,
@@ -1424,7 +1437,7 @@ async function stewardImplThreadBatchProposal(args, ctx) {
 }
 
 async function prepareModelThreadBatch(args, ctx, steward) {
-  if (!ctx?.session || ctx.externalActor || (ctx.session.kind === 'steward') !== steward)
+  if (!ctx?.session || (ctx.session.kind === 'steward') !== steward)
     return { ok: false, error: 'thread_batch.source_unavailable' };
   const tool = steward ? 'steward_threads_search' : 'threads_search';
   return SessionFullTextHooks.withModel(ctx, tool, null, async () => {

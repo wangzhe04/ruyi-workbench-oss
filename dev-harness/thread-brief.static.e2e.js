@@ -24,7 +24,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('node:vm');
-const { functionBlock, bracedBlock, sliceBlock } = require('./lib/source-slice');
+const { functionBlock, sliceBlock } = require('./lib/source-slice');
 
 const ROOT = path.resolve(__dirname, '..');
 const SRC = path.join(ROOT, 'ruyi-workbench', 'app', 'src');
@@ -32,33 +32,20 @@ const PUBLIC = path.join(ROOT, 'ruyi-workbench', 'app', 'public');
 const readSrc = name => fs.readFileSync(path.join(SRC, name), 'utf8');
 const readPub = rel => fs.readFileSync(path.join(PUBLIC, rel), 'utf8');
 
-// Search rows now receive authorized metadata; execute the actual result
-// assemblers instead of freezing the retired raw-meta implementation spelling.
-function authorizedSearchBriefContract() {
-  const consumers = readSrc('13as-session-fulltext-consumers.js');
-  const search = functionBlock(consumers, 'searchOnce'), projection = functionBlock(consumers, 'projection');
-  const metadata = functionBlock(consumers, 'publicMetadata');
-  // 3.1：命中会话先经 relatedMetadata(cap, id, session) 核对属于本次授权范围再取元数据（不再直接信 hit.reference.session）。
-  if (!search || !projection || !metadata || !/const meta=relatedMetadata\(cap,hit\.reference\.session\?\.id,hit\.reference\.session\)/.test(search)
-    || !/const safe=await publicMetadata\(meta\.id\)/.test(search)
-    || !/metadata=await publicMetadata\(sid\)/.test(projection)
-    || !/await authorize\(sid,token,cap\.access\)/.test(metadata) || !/await disclose\(/.test(metadata)) return false;
-  const marker = 'results.set(meta.id,', assemblers = []; let at = 0;
-  while ((at = search.indexOf(marker, at)) >= 0) {
-    const block = bracedBlock(search.slice(at), marker); if (!block) return false;
-    assemblers.push(block.slice(block.indexOf('{'))); at += block.length;
-  }
-  if (assemblers.length !== 2) return false;
-  // 3.1：行装配按 windowPolicy（语义窗口策略是否在用）决定 reference.session 是否换成核对过的 meta；两支都要带 brief。
-  for (const windowPolicy of [false, true]) for (const brief of [{ title: 'authorized generated name', gist: 'authorized gist' }, null]) {
-    const meta = { id: 'owned', title: 'original title', ...(brief ? { brief } : {}) };
-    const context = { meta, safe: meta, excerpt: meta.title, requiredIds: [], rankScore: 1 / 61, metadataMode: 'lexical', windowPolicy, hit: { snippet: 'owned snippet', reference: { session: meta }, score: 5 }, host: { redact: value => value } };
-    for (const assembly of assemblers) {
-      const row = vm.runInNewContext('(' + assembly + ')', context);
-      if (row.title !== meta.title || (brief ? row.briefTitle !== brief.title || row.briefGist !== brief.gist : 'briefTitle' in row || 'briefGist' in row)) return false;
-    }
-  }
-  return true;
+// The rows of the conversation search carry the authorized brief, from the text as well as from the name. This is asked of the real
+// search over a small library, not of the spelling of its code.
+async function searchBriefContract() {
+  const { fixture } = require('./lib/fulltext-consumer-fixture'), f = await fixture();
+  try {
+    const brief = { schema: 1, title: 'generated name', gist: 'authorized gist', at: '2026-09-01T00:00:00.000Z', model: 'fixture', stage: 'settled' };
+    await f.put('Named', [{ role: 'user', id: 'a', content: 'a green lamp' }], { head: { title: 'first', kind: 'mission', threadBrief: brief } });
+    await f.put('Plain', [{ role: 'user', id: 'b', content: 'a green lamp too' }], { head: { title: 'second', kind: 'mission' } });
+    const rows = new Map(), text = await f.ui('green lamp'), name = await f.ui('generated name');
+    for (const row of text.results) rows.set(row.id, row);
+    const named = rows.get('Named'), plain = rows.get('Plain'), byName = name.results[0];
+    return Boolean(named && named.briefTitle === brief.title && 'briefGist' in named && plain && !('briefTitle' in plain) && !('briefGist' in plain)
+      && byName && byName.id === 'Named' && byName.briefTitle === brief.title && !named.briefGist && (await f.ui('authorized gist')).results[0]?.briefGist === brief.gist);
+  } finally { await f.close(); }
 }
 function authorizedStewardBriefContract() {
   const search = functionBlock(steward, 'stewardImplThreadsSearch');
@@ -127,8 +114,6 @@ const runner = ['13m-steward-runner-base.js', '13n-steward-arbiter.js', '13o-ste
 {
   ok(/displayTitle: sessionDisplayTitle\(head\),/.test(domain),
     '② 事项卡片(13d buildMissionCard)带 displayTitle —— 看板/抽屉/「现在这一件」读它');
-  ok(authorizedSearchBriefContract(),
-    '② 113b 会话搜索结果带 briefTitle/briefGist');
   // 【117l 重钉】旧断言把 `displayTitle: sessionDisplayTitle(session) }));` 整段(含收尾的 `}));`)
   // 钉成了字面量 —— 它实际钉住的是「这个键在信封里,而且它正好是最后一个键」。后半句不是契约:
   // 117l D4 在同一个信封上追加了 liveTail(活回合的尾巴,只在真有活回合时出现)。改成只钉这个键本身,
@@ -228,7 +213,10 @@ const runner = ['13m-steward-runner-base.js', '13n-steward-arbiter.js', '13o-ste
     "⑥ stewardThreadBriefV1 在 confirm 档(开着就在每条新线程上花钱,且记 aux 不进 stewardMaxCostPerDay)");
 }
 
-console.log('');
-if (failures) { console.log(`THREAD BRIEF STATIC E2E: ${failures} FAILURE(S)`); process.exit(1); }
-console.log('THREAD BRIEF STATIC E2E: ALL PASS');
-process.exit(0);
+(async () => {
+  ok(await searchBriefContract().catch(error => { console.log(error); return false; }), '② 113b 会话搜索结果带 briefTitle/briefGist');
+  console.log('');
+  if (failures) { console.log(`THREAD BRIEF STATIC E2E: ${failures} FAILURE(S)`); process.exit(1); }
+  console.log('THREAD BRIEF STATIC E2E: ALL PASS');
+  process.exit(0);
+})();

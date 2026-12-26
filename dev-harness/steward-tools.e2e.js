@@ -372,8 +372,8 @@ try {
     await srv.saveSession(headBefore);
     const again = await call('steward_threads_search', { q: '季度报告' }, stewardCtx());
     const rowAfter = ((again && again.results) || []).find(r => r.sessionId === threadId) || null;
-    ok(again && again.ok === true && rowAfter && rowAfter.brief && rowAfter.brief.title === '季度报告分析' && rowAfter.brief.gist === (process.env.RUYI_DISABLE_SEMANTIC === '1' ? '按季度汇总并给三条结论' : ''),
-      'C11c 派发链路把会话头的 threadBrief 投影进搜索结果(brief 标题+概括)');
+    ok(again && again.ok === true && rowAfter && rowAfter.brief && rowAfter.brief.title === '季度报告分析' && rowAfter.brief.gist === '',
+      'C11c 派发链路把会话头的 threadBrief 投影进搜索结果;概括里没有这些词就不带出(有没有模型都一样)');
     const byGist = await call('steward_threads_search', { q: '三条结论' }, stewardCtx());
     ok(byGist.results?.some(row => row.sessionId === threadId && row.brief?.gist === '按季度汇总并给三条结论'),
       'C11f 直接命中概括时派发链路返回该字段');
@@ -604,7 +604,7 @@ try {
     // 123-M2 重钉 27 -> 33(六件定时任务 steward_schedule_*;理由同上:本波真的多了六个工具,
     // 这条断言的语义仍是等号)。
     // 前序 73 号交付片已增加 steward_thread_artifact_read；HEAD 基线实测也是 43 个。
-    ok(stewardOffered.length === 44, `K1b 面 1 管家会话拿到全部 44 个(含交付原件读取、线程批量提案)(got ${stewardOffered.length})`);
+    ok(stewardOffered.length === 43, `K1b 面 1 管家会话拿到全部 43 个(含交付原件读取、线程批量提案)(got ${stewardOffered.length})`);
     const stewardRegistered = Object.keys(srv.TOOL_HANDLERS).filter(n => n.startsWith('steward_')).sort();
     ok(JSON.stringify(stewardOffered) === JSON.stringify(stewardRegistered),
       `K1c offer 出去的那一份与 12 的注册表【逐名】相同(缺: ${stewardRegistered.filter(n => !stewardOffered.includes(n)).join(',') || '无'};多: ${stewardOffered.filter(n => !stewardRegistered.includes(n)).join(',') || '无'})`);

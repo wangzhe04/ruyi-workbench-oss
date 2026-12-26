@@ -412,7 +412,7 @@ test('[R9] a process tree is ended by the PowerShell of Windows, also when Ruyi 
 test('[L1] parts of Windows come from %SystemRoot%, and a missing program is never a bare name', onlyWindows, () => {
   const cwd = at('ws'), same = (name, file) => assert.equal(lookup(name, { cwd }).toLowerCase(), file.toLowerCase());
   same('powershell.exe', POWERSHELL); same('PowerShell', POWERSHELL); same('explorer.exe', path.join(path.dirname(SYSTEM), 'explorer.exe'));
-  for (const name of ['cmd', 'reg', 'tasklist', 'taskkill', 'where']) same(name + '.exe', path.join(SYSTEM, name + '.exe'));
+  for (const name of ['cmd', 'reg', 'tasklist', 'taskkill', 'where', 'rundll32']) same(name + '.exe', path.join(SYSTEM, name + '.exe'));
   const missing = lookup('ruyi-no-such-program', { cwd });
   assert.ok(path.isAbsolute(missing) && !fs.existsSync(path.dirname(missing)), missing);
   assert.equal(path.basename(missing), 'ruyi-no-such-program', 'the message of the failed start names it');
@@ -522,7 +522,6 @@ const STARTS = {
     'programToStart(candidate.command': 'the Python of the desktop tools' },
   '01g-server-ownership.js': { executable: SYSTEM_POWERSHELL },
   '01j-local-crypto.js': { executable: SYSTEM_POWERSHELL },
-  '01w-work-data-native-publish.js': { executable: SYSTEM_POWERSHELL },
   '03-bridge-guard.js': { "programToStart('reg.exe'": LOOKED_UP, 's.command': 'batchSafeSpawn' },
   '03b-privacy-local-drive.js': { executable: SYSTEM_POWERSHELL },
   '04-desktop-shell.js': { 's.command': 'runProcess: batchSafeSpawn; a shell command gets commandInterpreter()', "programToStart('powershell.exe'": LOOKED_UP },
@@ -539,13 +538,10 @@ const STARTS = {
   '11e-media-generation.js': { exe: 'RuyiTower.exe beside Ruyi, absolute' },
   '12b-agent-sub-workspaces.js': { "programToStart('git'": LOOKED_UP },
   '13-http-router.js': { 'launch.command': 'prepareAgentCliSpawn' },
-  '13ai-work-data-worker.js': { 'command.command': 'Ruyi itself' },
   '13bc-media-image-processor.js': { executable: 'the Python of the package' },
   '13be-media-image-host.js': { executable: 'the Python of the package' },
   '13bp-data-backup-host.js': { node: 'the Node of the package' },
   '13c-overlay-routes.js': { "programToStart('powershell.exe'": LOOKED_UP },
-  '13u-migration-center.js': { 'code?.executable': SYSTEM_POWERSHELL, powershell: SYSTEM_POWERSHELL },
-  '14-main.js': { 'entry.command': 'Ruyi itself' },
   // Started through a name of their own:
   '06hb-semantic-runtime.js': { 'settings.command': 'the Node of the package', powershell: SYSTEM_POWERSHELL },
   '11f-motion-reference.js': { 'run.command': 'components: a registration without an absolute path is refused' },

@@ -4,16 +4,17 @@
 import { state } from './state.js';
 import { downloadPrivacyExport } from './privacy-export.js';
 import { mountPrivacySettings, renderPrivacyIndicators as renderSavedPrivacyIndicators } from './privacy-settings.js';
-import { mountWorkDataSettings } from './work-data-settings.js';
 import { mountDataBackupSettings } from './data-backup-settings.js';
 import { bindModelSelect, providerModels, agentModels, publishProviderModels, publishAgentModels, refreshModelSelects } from './model-catalog.js';
 import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分配」每一行服务商下拉的唯一选项构建器
 
 import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
-import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
+import { $, el, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
+import { visibleText } from './permission-summary.js';
+import { tellMcpRest } from './settings-operations.js';
 import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
-import { componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
+import { componentFailure, componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
 import { describeHealthItem, healthSummaryText, HEALTH_ACTIONS, HEALTH_ALIAS_IDS } from './health-i18n.js';
 // 118b: 「怎么办」跳手册时复用经典壳登记的那一个阅读器实例(见 help-viewer.js 的登记处说明)。
@@ -27,7 +28,8 @@ import { AGENT_CLI_DEFAULT_ID, AGENT_CLI_IDS, agentCliMeta, knownAgentCliMeta, n
 import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_AUTH_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
 import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
 // 2026-10 设置补全：修前没有任何控件的约 70 个 config 键，由这一张目录统一渲染、回填、即存。
-import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch } from './settings-catalog.js';
+import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch, showComponentEntryGap } from './settings-catalog.js';
+import { mountReadAloudSettings } from './read-aloud.js'; import { typedIn } from './settings-unsaved.js';
 
 export function renderPrivacyIndicators(onOpen) {
   renderSavedPrivacyIndicators(state.config, onOpen);
@@ -107,6 +109,65 @@ function whenManualListIsLeft(card, work) {
 // 数据不在平时的位置(13bp startNotice):设置页「备份与恢复」有同一句话;要带用户去别处看的两句,条上另有说法。
 const START_NOTICE_DATA = Object.freeze({ 'place-missing': 'dataBackup.noticeBar.place-missing', 'move-unreadable': 'dataBackup.noticeBar.move-unreadable',
   'move-cancelled': 'dataBackup.notice.move-cancelled', 'move-waits': 'dataBackup.notice.move-waits' });
+// 3.3：QQ 与飞书机器人去掉了。配置过的人在启动条里读到一次：消息和密钥还在哪里。关掉那条就不再说（按浏览器记）。
+const FORMER_BOTS_READ = 'wcw.formerBotsRead';
+export function formerBotsEntry(bots) {
+  if (!bots || typeof bots !== 'object') return null;
+  try { if (localStorage.getItem(FORMER_BOTS_READ) === '1') return null; } catch { /* storage unavailable */ }
+  const parts = [t('startNotice.formerBots')], connections = Number(bots.connections) || 0, messages = Number(bots.messages) || 0;
+  if (connections) parts.push(tCount('startNotice.formerBotsConnections', connections));
+  if (messages) parts.push(tCount('startNotice.formerBotsMessages', messages));
+  if (bots.file) parts.push(...(connections || messages ? [] : [t('startNotice.formerBotsPlain')]), t('startNotice.formerBotsFile', { file: String(bots.file) }));   // 数不出来就不说数目
+  if (bots.keys) parts.push(t('startNotice.formerBotsKeys'));
+  return { text: parts.join(' '), next: t('startNotice.formerBotsNext') };
+}
+function rememberFormerBots(bots) { if (bots) try { localStorage.setItem(FORMER_BOTS_READ, '1'); } catch { /* said again next time */ } }
+// 上一次没启动起来时的第二句:怎么办。文件里那句(13 startErrorNextText)只有中文,而且说的是「再启动一次」,看到这条时已经启动好了。
+const START_NOTICE_NEXT = Object.freeze({ 'port-unavailable': 'startNotice.next.portUnavailable', 'data-dir-unwritable': 'startNotice.next.dataDirUnwritable', 'startup-failed': 'startNotice.next.startupFailed' });
+// 导入一个连接器（从文件夹、从缺清单那张卡）。同一个 id 已经有了：先把新旧两条命令摆出来问，点了头才换；回 null = 不换。问的这会儿哪一份变了，服务端会再问一次。
+// send(点头的那一份, 它的 id)：第一次两个都是空。
+async function importMcpAsked(send, confirmed = '', id = '') {
+  try { return await send(confirmed, id); }
+  catch (error) {
+    const { code, params: was } = apiErrorInfo(error);
+    if (code !== 'mcp.id_exists') throw error;
+    const plain = text => visibleText(String(text).replace(/[\r\n\u0085\u2028\u2029]+/g, ' ⏎ '));   // 清单里的换行不能装成下一行字
+    const line = one => plain(one.command) + (one.folder ? '\n' + t('mcp.replace.folder', { p1: plain(one.folder) }) : '');
+    const names = (key, list) => (list.length ? t(key, { p1: list.slice(0, 20).map(plain).join(t('common.listSeparator')) + (list.length > 20 ? ' …[+' + (list.length - 20) + ']' : '') }) : '');
+    const ask = [t('mcp.replace.question', { p1: plain(was.label), p2: plain(was.id) }), ...(was.sameStart ? [t('mcp.replace.sameStart') + '\n' + line(was.now)] : [t('mcp.replace.now') + '\n' + line(was.now), t('mcp.replace.next') + '\n' + line(was.next)]),
+      ...(was.steers?.length ? [t('mcp.replace.steers') + '\n' + was.steers.slice(0, 8).map(plain).join('\n') + (was.steers.length > 8 ? '\n…[+' + (was.steers.length - 8) + ']' : '')] : []), names('mcp.replace.goes', was.goes), names('mcp.replace.sets', was.sets), names('mcp.replace.lost', was.lost), t('mcp.replace.keeps')].filter(Boolean).join('\n\n');
+    return confirm(ask) ? importMcpAsked(send, was.confirm, was.id) : null;
+  }
+}
+const importMcpFolder = folder => importMcpAsked(confirmed => api('/api/mcp/import-folder', { method: 'POST', body: JSON.stringify({ path: folder, ...(confirmed ? { confirm: confirmed } : {}) }) }));
+const importMcpServer = server => importMcpAsked((confirmed, id) => api('/api/mcp/import-config/apply', { method: 'POST', body: JSON.stringify({ servers: [server], ...(confirmed ? { confirm: { [id]: confirmed } } : {}) }) }));
+// 没起来的那一句人话；机器自己的话（代号、它最后打印的几行）收在「技术详情」里。
+function failureParts(failure) {
+  if (!failure) return [];
+  const detail = el('details', 'error-card-detail');
+  detail.append(el('summary', '', t('health.tech.toggle')), el('div', 'error-card-raw', failure.detail));
+  return [el('p', 'field-help toolbox-error', failure.text), detail];
+}
+// 失败卡上的「改密钥」：直接到不认密钥的那一家，光标在它的密钥框里。那一格里是掩码（服务端不把密钥发到页面上来），整个选中，
+// 贴进去就是换掉。这条路从不把那一格亮出来：上次点开过小眼睛，也先合上。没有这一家（删了、或是命令行引擎）就停在这一页。
+function focusProviderKey(providerId) {
+  const card = [...($('providersList')?.querySelectorAll('.prov-card') || [])].find(node => providerId && node.dataset.providerId === String(providerId));
+  const field = card?.querySelector('.prov-key-wrap input');
+  if (!field) return false;
+  field.type = 'password'; card.querySelector('.prov-key-eye')?.classList.remove('on');
+  card.scrollIntoView({ block: 'nearest' }); field.focus(); field.select();
+  return true;
+}
+// 一张服务商卡的密钥框。卡上记下它是哪一家（focusProviderKey 照着找），框自己带上说得出是哪一家的名字。
+function providerKeyInput(card, p, keyOptional) {
+  card.dataset.providerId = p.id;
+  const ki = el('input'); ki.type = 'password'; ki.autocomplete = 'off'; ki.value = p.apiKey || '';
+  ki.placeholder = keyOptional ? t('provider.apiKeyOptionalPlaceholder') : 'sk-...';
+  ki.setAttribute('aria-label', (p.label || p.id) + ' · ' + t('provider.apiKey'));
+  ki.oninput = () => { p.apiKey = ki.value; };
+  return ki;
+}
+
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
@@ -578,9 +639,9 @@ function startNoticeEntries() {
   if (failure && typeof failure === 'object' && failure.kind) {
     const key = failure.kind === 'data-place' ? START_NOTICE_DATA[failure.notice] : START_NOTICE_ERROR_KEYS[failure.kind];
     // 未知 kind(旧版本写的文件/手工改过)时退回服务端写在文件里的那句话 -- 它本来就是给用户看的人话。
-    out.push({ text: key ? t(key, { path: String(failure.path || '') }) : String(failure.message || ''), next: String(failure.next || '') });
+    out.push({ text: key ? t(key, { path: String(failure.path || '') }) : String(failure.message || ''), next: START_NOTICE_NEXT[failure.kind] ? t(START_NOTICE_NEXT[failure.kind]) : String(failure.next || '') });
   }
-  return out.filter(entry => entry.text);
+  return out.concat(formerBotsEntry(notice.formerBots) || []).filter(entry => entry.text);
 }
 function renderStartNotice() {
   const bar = $('startNoticeBar');
@@ -595,7 +656,7 @@ function renderStartNotice() {
     return row;
   }));
   const dismiss = $('startNoticeDismiss');
-  if (dismiss) dismiss.onclick = () => { startNoticeDismissed = true; renderStartNotice(); };
+  if (dismiss) dismiss.onclick = () => { rememberFormerBots(state.status?.startNotice?.formerBots); startNoticeDismissed = true; renderStartNotice(); };
 }
 // 121-K5（§13.7 登记⑦）：这一行从「服务商 · 模型」改回它本来该说的那件事 —— 【连上了没有】。
 // 它现在落在线程头第二行右端那个真看得见的位置（K4 之前它是侧栏底部、K4 之后是顶栏里一个 sr-only
@@ -807,7 +868,7 @@ function fillWaitSelect(id, choices, current) {
 
 /* 第61波：Agent 角色设置与子代理偏好选择已拆入 ./js/agent-roles.js。 */
 function fillSettings() {
-  mountDataBackupSettings(); mountWorkDataSettings(); // 3.2：备份与恢复；旧面板只在数据仍加密时由前者放出来
+  mountDataBackupSettings(); // 3.2：备份与恢复
   mountPrivacySettings({ onSaved: () => refreshStatus() });
   renderPrivacyIndicators(() => {
     $('openSettingsBtn')?.click();
@@ -1071,7 +1132,7 @@ function buildAsrAddRow() {
     const saved = await addAsrModel(providerId, modelId, protocolSelect.value);
     add.disabled = false;
     if (!saved) return;   // saveConfigPartial 自己已经把原因说了
-    toast(t('settings.asr.added', { model: modelId }), 'ok');
+    toast(t('settings.asr.added', { model: modelId }), 'ok'); modelInput.value = '';
     renderAsrSettings();
   };
   const row = el('div', 'asr-add-row');
@@ -1375,12 +1436,12 @@ function buildAsrLexiconBlock() {
   const paint = (view, keepText = false) => {
     if (!view) return;
     last = view;
-    if (!keepText) { area.value = String(view.text || ''); asrLexiconDirty = false; }
+    if (!keepText) { area.value = String(view.text || ''); asrLexiconDirty = false; area.dispatchEvent(new Event('settings:clean', { bubbles: true })); }
     baseBox.checked = !(view.base && view.base.enabled === false);
     learnBox.checked = view.learn !== false;
     asrLexiconRelabel();
   };
-  area.addEventListener('input', () => { asrLexiconDirty = true; });
+  area.addEventListener('input', () => { asrLexiconDirty = true; }); area.addEventListener('settings:discard', () => { asrLexiconDirty = false; });   // settings-unsaved.js
   asrLexiconLoad = async () => {
     try { const view = await api('/api/audio/lexicon'); paint(view, asrLexiconDirty); }
     catch { count.textContent = t('settings.asrLexicon.loadFailed'); }
@@ -1449,7 +1510,7 @@ function mediaProtocolFor(kind, provider, model, protocol) {
 
 function renderMediaGeneration() {
   const host = $('mediaGenerationRows'), save = $('saveMediaGeneration');
-  if (!host || !save) return;
+  if (!host || !save || typedIn(host)) return;   // 有没保存的改动：别的刷新不重画
   const providers = (state.config?.providers || []).filter(p => p.type === 'openai-compat');
   const controls = [];
   const key = (kind, provider, model) => JSON.stringify([kind, provider, model]);
@@ -1587,7 +1648,7 @@ function renderMediaGeneration() {
     save.disabled = true;
     try {
       if (await saveConfigPartial({ mediaGeneration, mediaProtocolProfiles:[...profiles.values()] })) {
-        renderMediaGeneration();
+        host.dispatchEvent(new Event('settings:clean', { bubbles: true })); renderMediaGeneration();
         toast(t('media.saved'), 'ok');
       }
     } finally { save.disabled = false; }
@@ -1597,7 +1658,7 @@ function renderMediaGeneration() {
 function renderAsrSettings() {
   // 2026-10 设置补全：语音识别有了自己的页签 #stab-voice（修前追加在服务商页最底下，被服务商卡片淹没）。
   const host = $('stab-voice') || $('stab-providers');
-  if (!host) return;
+  if (!host || typedIn(asrSettingsBlock?.querySelector('.asr-add-model'))) return;   // 名字填了一半：不重画
   const options = asrCapableOptions();
   if (!asrSettingsBlock) { asrSettingsBlock = el('div', 'asr-settings'); host.appendChild(asrSettingsBlock); }
   renderAsrLexicon(host);   // 59 号文：语音词库挂在下面几栏之后（只建一次，见 buildAsrLexiconBlock 头注）
@@ -1699,7 +1760,7 @@ function renderToolboxSettings() {
       open.onclick = () => openPlace('components/' + c.id).catch(error => toast(t('file.open.failed', { reason: apiErrText(error) }), 'err'));
       line.appendChild(open); row.appendChild(line);
     }
-    if (c.error) row.appendChild(el('p', 'field-help toolbox-error', t('settings.toolbox.failedDetail', { reason: c.error }) + (c.stderrTail ? '\n' + c.stderrTail : '')));
+    row.append(...failureParts(componentFailure(c, t)));
     list.appendChild(row);
   }
   block.appendChild(list);
@@ -1988,11 +2049,11 @@ async function saveCatalogField(field, stored, drawn) {
   if (stored === undefined) { refreshSettingsCatalog(); return false; }
   const saved = await saveConfigPartial(catalogPatch(field, stored, state.config), drawn && { [field.key]: drawn });
   if (saved && field.key === 'theme') applyTheme(stored);
-  refreshSettingsCatalog();
+  refreshSettingsCatalog(); if (saved && ['allowCommandTools', 'allowDesktopTools'].includes(field.key)) void showComponentEntryGap({ t, tCount, api, toast, errText: apiErrText });
   return saved;
 }
 function refreshSettingsCatalog() {
-  mountSettingsCatalog({ t, onSave: saveCatalogField });
+  mountSettingsCatalog({ t, onSave: saveCatalogField }); mountReadAloudSettings();
   fillSettingsCatalog({ t, config: state.config || {}, onSave: saveCatalogField, status: state.status || null });   // 150 U10：语义模型状态句读 status.semanticRuntime
 }
 let instantSettingsBound = false;
@@ -2356,9 +2417,7 @@ function providerCard(p, idx) {
   // 服务端 sanitizeProvider 本来就接受空 apiKey,保存路径一行未动,所以 sk-... 的占位符是唯一会
   // 让新手以为「必须填」的东西。
   const keyOptional = providerKeyOptional(p);
-  const ki = el('input'); ki.type = 'password'; ki.autocomplete = 'off'; ki.value = p.apiKey || '';
-  ki.placeholder = keyOptional ? t('provider.apiKeyOptionalPlaceholder') : 'sk-...';
-  ki.oninput = () => { p.apiKey = ki.value; };
+  const ki = providerKeyInput(card, p, keyOptional);
   const eye = el('button', 'prov-key-eye', '👁'); eye.type = 'button'; eye.title = t('provider.toggleApiKeyVisibility');
   eye.onclick = () => { const show = ki.type === 'password'; ki.type = show ? 'text' : 'password'; eye.classList.toggle('on', show); };
   keyWrap.append(ki, eye); kb.append(keyWrap);
@@ -2693,8 +2752,7 @@ async function testProvider(idx, btn) {
 // 直接插值印 [object Object],交给注入的 apiErrText 又会把这个兜底 code 翻成泛泛的「请求失败。」,
 // 把原句丢掉。所以:兜底 code 优先用 message(那才是写给用户的那句),真 code 才交给 apiErrText 本地化。
 function mcpErrText(error) {
-  if (error && typeof error === 'object' && error.code === 'api.request_failed' && error.message) return String(error.message);
-  if (typeof error === 'string' && error) return error;
+  if (error && typeof error === 'object' && error.code === 'api.request_failed' && error.message) return apiErrText(error);   // 那句话本身；页面不是中文时由那边说明
   return apiErrText(error);
 }
 // v1.0.2 (G5c): 从文件夹导入外部 MCP。POST /api/pick-folder(原生选择器)→ 取 path → POST /api/mcp/import-folder。
@@ -2708,11 +2766,11 @@ async function importMcpFromFolder(btn) {
   if (!pf || !pf.ok) { toast(t('toast.pickerOpenFail', { err: apiErrText(pf && pf.error) || t('common.unknownError') }), 'err'); if (btn) btn.disabled = false; return; }
   if (pf.cancelled || !pf.path) { if (btn) btn.disabled = false; return; } // user backed out
   try {
-    const r = await api('/api/mcp/import-folder', { method: 'POST', body: JSON.stringify({ path: pf.path }) });
-    if (r && r.ok) {
+    const r = await importMcpFolder(pf.path); if (!r) return;
+    if (r.ok) {
       const srv = r.server || {};
       const name = srv.label || srv.id || t('mcp.external');
-      toast((r.updated ? t('mcp.updated') : t('mcp.added')) + name, 'ok');
+      toast((r.updated ? t('mcp.updated') : t('mcp.added')) + name, 'ok'); tellMcpRest(r, srv.id);
       await refreshStatus(); // re-pull config → fillSettings re-seeds the integrations view
     } else {
       // 缺少/无效清单 → 弹模板说明 modal(若响应带 template);否则纯 toast。
@@ -2805,16 +2863,16 @@ function showMcpTemplateModal(reason, template, folder) {
     };
     applyBtn.disabled = true;
     try {
-      const r = await api('/api/mcp/import-config/apply', { method: 'POST', body: JSON.stringify({ servers: [server] }) });
-      if (r && r.ok) {
-        toast(t('mcp.apply.done', { id }), 'ok');
+      const r = await importMcpServer(server); if (!r) return;   // 不换：卡片留着，可以改个标识再来
+      if (r.ok) {
+        toast(t('mcp.apply.done', { id }), 'ok'); tellMcpRest({ claudeKeeps: r.claudeKeeps?.[id] }, id);
         m.close();
         await refreshStatus(); // 重拉 config -> fillSettings 重新渲染集成 / MCP 列表
         try { await refreshMcpOps(false); } catch { /* 128f-⑫（审计 D）：「MCP 运维」那张表读的是自己那份缓存，不跟 config 走 */ }
       } else {
         // skipped[0].reason 才是「为什么没写进去」的那句(例如「外部 MCP 数量已达上限(10)」);
         // r.error 在这条路径上只是笼统的「没有可导入的条目」,优先级更低。
-        const skipReason = r && Array.isArray(r.skipped) && r.skipped[0] && r.skipped[0].reason;
+        const skipped = r && Array.isArray(r.skipped) && r.skipped[0], skipReason = skipped && apiErrText({ code: skipped.code, message: skipped.reason });
         const why = skipReason || (r && r.error ? mcpErrText(r.error) : t('common.unknownError'));
         toast(t('mcp.apply.failed', { reason: why }), 'err');
       }
@@ -2976,7 +3034,8 @@ function insertTemplate(text) { const ta = $('promptInput'); ta.value = text; au
     refreshModels,
     refreshStatus,
     renderProviders,
-    renderStatusLine,
+    focusProviderKey,
+    renderStatusLine, renderStartNotice,
     saveConfigPartial,
     saveSettings,
     saveTemplates,   // 设置页「技能与模板」改名/删除模板写回 wcw.templates 走这一个口

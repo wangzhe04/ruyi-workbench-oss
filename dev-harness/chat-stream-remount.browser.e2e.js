@@ -45,6 +45,7 @@ const HARNESS = `
 window.__mk = async function (opts = {}) {
   const mod = await import('/js/chat-stream-runtime.js');
   const ta = await import('/js/turn-activity.js');
+  const { readNdjsonStream } = await import('/js/net.js');
   document.body.innerHTML = '<div class="composer"><div class="composer-box"><textarea id="promptInput"></textarea><button id="sendBtn"></button><div id="composerHint"></div></div></div>'
     + '<div id="messages"></div><div id="modelChip"><i class="mc-dot"></i></div><div id="sessionTitle"></div><div id="sessionMeta"></div><button id="compactBtn">Compact</button>';
   const $ = id => document.getElementById(id);
@@ -80,7 +81,7 @@ window.__mk = async function (opts = {}) {
       : u === '/api/stop' ? { ok: true, stopped: true } : { ok: true }),
     apiErrText: e => String((e && e.message) || e),
     agentCliMeta: () => ({ id: 'claude', nativeCompact: 'slash-command', alwaysInteractive: false }),
-    appendToolOutput() {}, autoGrow() {}, words: { begun: () => 0, sending() {}, fly: () => '', landed() {}, loose() {}, seen: () => [], offer: () => true, gone() {}, back() {} },
+    appendToolOutput() {}, autoGrow() {}, readNdjsonStream, words: { begun: () => 0, sending() {}, fly: () => '', landed() {}, loose() {}, seen: () => [], offer: () => true, gone() {}, back() {} },
     sayToThread: async (words, options) => ({ channel: 'turn', stream: await window.fetch('/api/chat/stream', { ...options, body: JSON.stringify(words) }) }), cliMissingCard: () => el('div'),
     compactNarrativeProcessRuns() {}, createTurnActivity: ta.createTurnActivity, describeTurnActivity: ta.describeTurnActivity,
     currentEngineMeta: () => ({ agentCliType: 'claude', engine: 'claude' }), currentWorkspace: () => '', engineLabel: () => 'x',

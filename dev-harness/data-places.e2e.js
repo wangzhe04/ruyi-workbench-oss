@@ -39,7 +39,7 @@ const app = require('./lib/server-internals').loadServerInternals(['RuyiHyperLin
   'guardFileToolPath', 'paths', 'TOOL_HANDLERS', 'previewTarget', 'createSession', 'loadSession', 'saveSession', 'runSessionTurn', 'SubWorkspaceHooks', 'subwsOpen', 'saveAgentRun', 'readAgentRunSnapshot', 'ensureDirs']);
 
 (async () => {
-  const home = app.DataBackupHost.home; await home.finishAtStart(); await app.ensureDirs();
+  const home = app.DataBackupHost.home; await home.finishAtStart(); await home.tidyAtStart(); await app.ensureDirs();
   const config = await app.readConfig(), at = start === '1' ? {} : JSON.parse(fs.readFileSync(note, 'utf8'));
   // One work of the voice component, made or asked for again.
   async function voice(key, ctx) {
@@ -57,7 +57,7 @@ const app = require('./lib/server-internals').loadServerInternals(['RuyiHyperLin
     for (const row of rows) { const now = await app.DataBackupHooks.current(row.file) || row.file, guard = await app.guardFileToolPath(now, ctx, { write: false, tool: 'file_read' }); ok(fs.existsSync(now) && guard.ok, text + ', and the thread may read its own sound by the place it knows'); }
     return list;
   };
-  const helper = async (sessionId, nodeId, file) => { const iso = await app.subwsOpen({ cwd: project, auto: false, sessionId, runId: 'run_' + nodeId, nodeId, encrypted: false }); fs.writeFileSync(path.join(iso.path, file), 'viele Stunden\n'); Object.assign(iso, { status: 'ready', changed: 1 });
+  const helper = async (sessionId, nodeId, file) => { const iso = await app.subwsOpen({ cwd: project, auto: false, sessionId, runId: 'run_' + nodeId, nodeId }); fs.writeFileSync(path.join(iso.path, file), 'viele Stunden\n'); Object.assign(iso, { status: 'ready', changed: 1 });
     await app.saveAgentRun({ id: 'run_' + nodeId, sessionId, status: 'succeeded', cwd: project, nodes: [{ id: nodeId, status: 'succeeded', isolation: iso }] }); };
   const merge = async (nodeId, file) => {
     const waiting = app.SubWorkspaceHooks.waiting((await app.readAgentRunSnapshot(at.session, 'run_' + nodeId)).nodes[0].isolation), session = await app.loadSession(at.session);

@@ -2,7 +2,7 @@
    两片地盘，共一层：
      ① 设置弹窗的「管家」页签（#stab-steward 里的六组 <section>、记忆面板、行动流水表）——
         它不在管家壳里，所以【不能】挂 :root[data-shell-mode="steward"] 前缀（经典壳里也要能看）；
-     ② 管家壳头部右上角的盾牌与停机键（.steward-header-actions）—— 那两个只在管家壳里出现，
+     ② 管家壳头部右上角的盾牌与停机键 —— 那两个只在管家壳里出现，
         显隐随 #stewardShell 本身走，本层不碰壳模式属性（那是 117a 的单一写入点）。
    全部颜色走主题 token，零硬编码色值；动效只用 --dur-x 与 --ease-out 并在 reduced-motion 下全关。
    （注释里绝不能出现星号紧跟斜杠，会把注释提前关掉并吞掉后面的第一条规则。） */
@@ -248,12 +248,6 @@
 .steward-decision-btn:focus-visible { outline: none; box-shadow: var(--ring); }
 
 /* ── ② 管家壳头部：盾牌与常驻停机键（§8.2「右上角只有两个常驻图标」）─────────────── */
-.steward-header-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  margin-left: auto;
-}
 .steward-shield-wrap { position: relative; }
 /* 117i：按原型 .head 右侧的 .ib —— 34px 的图标圆键，安静时只有线条，没有底也没有描边。
    人话标签仍在按钮里（.steward-icon-label 只给读屏），所以 textContent 不变。 */
@@ -365,7 +359,6 @@
   .steward-shield-menu { position: fixed; top: calc(46px + var(--sp-1)); left: 8px; right: 8px; width: auto; max-width: none; min-width: 0; }
 }
 @media (max-width: 390px) {
-  .steward-header-actions { gap: 0; }
   .steward-shield, .steward-stop-btn { padding: var(--sp-1) var(--sp-2); }
   .steward-settings-confirm-actions .btn { flex: 1 1 auto; }
   .steward-settings-row { gap: var(--sp-1); }
@@ -392,57 +385,6 @@
 }
 .steward-only-title { font-weight: 600; color: var(--ink); }
 
-/* External messages remain plain reference text until explicitly added to a draft. */
-.external-bots-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--sp-2); }
-.external-bots-toolbar, .external-bots-actions, .external-bots-row-title { display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-2); }
-.external-bots-toolbar > strong { margin-right:auto; }
-.external-bots-toolbar > select { max-width:100%; min-width:0; flex:1 1 140px; }
-.external-bots-row, .external-bots-message, .external-bots-form { border:1px solid var(--line); border-radius:var(--r-md); padding:var(--sp-3); background:var(--panel-2); min-width:0; }
-.external-bots-row { display:flex; gap:var(--sp-3); align-items:flex-start; justify-content:space-between; }
-.external-bots-copy { min-width:0; flex:1; overflow-wrap:anywhere; }
-.external-bots-copy p { margin:var(--sp-1) 0; font-size:var(--fs-xs); }
-.external-bots-callback { display:block; white-space:normal; overflow-wrap:anywhere; font-size:var(--fs-xs); color:var(--muted); }
-.external-bots-state { font-size:var(--fs-xs); color:var(--muted); max-width:100%; white-space:normal; overflow-wrap:anywhere; }
-.external-bots-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--sp-3); }
-.external-bots-field { display:flex; flex-direction:column; gap:var(--sp-1); min-width:0; font-size:var(--fs-xs); }
-.external-bots-field input, .external-bots-field textarea, .external-bots-field select { width:100%; min-width:0; box-sizing:border-box; }
-.external-bots-enabled { display:flex; align-items:flex-start; gap:var(--sp-2); font-size:var(--fs-xs); margin:var(--sp-3) 0; }
-.external-bots-enabled input { width:auto; flex:0 0 auto; margin:2px 0 0; }
-.external-bots-message-summary { cursor:pointer; display:flex; flex-wrap:wrap; gap:var(--sp-2); align-items:center; }
-.external-bots-preview { flex-basis:100%; font-size:var(--fs-xs); color:var(--muted); overflow-wrap:anywhere; }
-.external-bots-source { font-size:var(--fs-xs); overflow-wrap:anywhere; margin:var(--sp-3) 0; }
-.external-bots-text { font:inherit; font-size:var(--fs-sm); white-space:pre-wrap; overflow-wrap:anywhere; max-height:320px; overflow:auto; margin:var(--sp-3) 0; }
-.external-bots [data-tone="err"] { color:var(--danger); }
-.external-bots [data-state="failed"], .external-bots [data-state="restarting"] { font-size:var(--fs-xs); }
-.external-bots-empty { font-size:var(--fs-xs); padding:var(--sp-2) 0; }
-@media(max-width:600px) { .external-bots-fields { grid-template-columns:minmax(0,1fr); } .external-bots-row { flex-direction:column; } .external-bots-actions { width:100%; } }
-.external-bots [hidden] { display:none !important; }
-.steward-remote-source { display:block; font-size:var(--fs-xs); margin-top:var(--sp-1); overflow-wrap:anywhere; }
-.external-bots { scroll-margin-top:calc(var(--sp-6) * 4); } .external-bots > p:empty { display:none; }
-
-/* Bot setup stays within the existing compact settings surface. */
-.external-bot-setup { scroll-margin-top: calc(var(--sp-6) * 4); min-width: 0; margin-block: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--radius-sm); }
-.external-bot-setup-step { min-width: 0; padding-block: var(--sp-3); border-top: 1px solid var(--line); }
-.external-bot-setup-step h5 { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
-.external-bot-setup-step p, .external-bot-setup-status, .external-bot-setup-identity { font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.external-bot-setup-step > .btn { margin: var(--sp-1) var(--sp-2) var(--sp-1) 0; }
-.external-bot-setup-step small { font-size: var(--fs-xs); line-height: 1.5; }
-.external-bot-setup-notice { padding: var(--sp-2); background: var(--panel-2); border-left: 2px solid var(--accent); overflow-wrap: anywhere; }
-.external-bot-pair-code { display: block; margin-block: var(--sp-2); font-size: var(--fs-lg); font-weight: 700; letter-spacing: .08em; overflow-wrap: anywhere; user-select: all; }
-.external-bot-setup .external-bots-fields input { min-width: 0; width: 100%; }
 .steward-settings-receipt { min-width: 0; max-width: 100%; margin-block: 8px; overflow-wrap: anywhere; }
 .steward-settings-receipt .steward-receipt { white-space: pre-wrap; font-size: var(--fs-sm); }
 
-.external-bots-delivery-section { border-block:1px solid var(--line); padding-block:var(--sp-3); margin-block:var(--sp-3); min-width:0; }
-.external-bots-delivery-section > summary { cursor:pointer; margin:0; }
-.external-bots-retention { min-width:0; margin-block:var(--sp-3); padding:var(--sp-3); border:1px solid var(--line); border-radius:var(--radius-sm); }
-.external-bots-retention :is(legend,label,button) { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
-.external-bots-retention label { display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-2); }
-.external-bots-delivery-filters { align-items:flex-end; margin-block:var(--sp-3); }
-.external-bots-delivery-filters > label { flex:1 1 140px; }
-.external-bots-delivery-facts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--sp-3); margin:var(--sp-3) 0; font-size:var(--fs-xs); }
-.external-bots-delivery-facts dt { margin-bottom:var(--sp-1); }
-.external-bots-delivery-facts dd { margin:0; overflow-wrap:anywhere; }
-.external-bots-delivery .external-bots-actions { margin-top:var(--sp-3); }
-.external-bots-delivery-section :is(button,select,summary):focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
-@media(max-width:600px) { .external-bots-delivery-facts { grid-template-columns:minmax(0,1fr); gap:var(--sp-2); } .external-bots-delivery-facts > div { display:grid; grid-template-columns:5em minmax(0,1fr); gap:var(--sp-2); } }

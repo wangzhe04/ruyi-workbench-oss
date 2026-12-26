@@ -5,6 +5,7 @@ require('../lib/self-isolate-home.js');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync, readdirSync } = require('node:fs');
+const { createHash } = require('node:crypto');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const root = path.resolve(__dirname, '../../ruyi-workbench/app/public'), js = path.join(root, 'js');
@@ -114,6 +115,46 @@ test('a chat card of an unknown module shows its state and never trusts its shap
   assert.deepEqual(moduleSummary({ rlink: { ...rlink, state: 'failed', reason: '<script>' } }, t), ['hl.state.failed']);
   for (const change of [{ schema: 'x' }, { profile: 'motion' }, { profile: '<b>' }, { run: '../x' }, { profile: 7 }]) assert.deepEqual(moduleSummary({ rlink: { ...rlink, ...change } }, t), []);
   assert.deepEqual(moduleSummary(null, t), []);
+});
+
+test('every tool of the engine that leaves a receipt has a card, also one that is new', async () => {
+  const { hyperlinkSummary } = await load('chat-render-primitives.js'), t = key => key;
+  const master = { role: 'master', type: 'motion.clip', joints: 77, frames: 60 }, receipt = (operation, artifacts) => ({ ok: true, rlink: { schema: 'ruyi.hyperlink.v1', profile: 'motion', run: 'a'.repeat(32), state: 'done', operation, artifacts, checks: [] } });
+  for (const tool of ['motion_scene', 'motion_fit', 'motion_perform', 'motion_later'])
+    assert.deepEqual(hyperlinkSummary('toolbox_kimodo__' + tool, receipt(tool, [master]), t), ['hyperlink.motion'], tool);
+  // Beats and words of a sound: a finished job without a take still says that it is finished.
+  assert.deepEqual(hyperlinkSummary('toolbox_kimodo__motion_listen', receipt('motion_listen', [{ role: 'metadata', type: 'sound.report' }]), t), ['hl.state.done']);
+  // What could not be used of a report is said, and a take that does not fit is not just another finished motion.
+  const odd = receipt('motion_editor_import', [{ role: 'metadata', type: 'editor.report' }]); odd.rlink.differs = ['report'];
+  assert.deepEqual(hyperlinkSummary('toolbox_kimodo__motion_editor_import', odd, t), ['hl.partUnread']);
+  for (const [status, label] of [['inconclusive', 'hl.fitSome'], ['not_verified', 'hl.draftUnchecked']]) {
+    const fit = receipt('motion_fit', [master]); fit.rlink.checks = [{ name: 'fit_takes', status }];
+    assert.deepEqual(hyperlinkSummary('toolbox_kimodo__motion_fit', fit, t), ['hyperlink.motion', label]);
+  }
+  // The receipt decides, but only one that came through the engine of the workbench. Another program may write the same words.
+  for (const name of ['other__motion_scene', 'toolbox_other__motion_scene', 'toolbox_kimodo__', 'motion_scene', 'toolbox_kimodo__x y'])
+    assert.deepEqual(hyperlinkSummary(name, receipt('motion_scene', [master]), t), [], name);
+  for (const change of [{ schema: 'x' }, { profile: 'my-voice' }, { profile: 'toString' }]) {
+    const wrong = receipt('motion_scene', [master]); Object.assign(wrong.rlink, change);
+    assert.deepEqual(hyperlinkSummary('toolbox_kimodo__motion_scene', wrong, t), []);
+  }
+});
+
+test('a saved timeline with files of any component can be restored: the page has the rule of the server', async () => {
+  const { checkedManifest } = await load('hyperlink-core.js');
+  const sort = v => Array.isArray(v) ? v.map(sort) : !v || typeof v !== 'object' ? v : Object.fromEntries(Object.keys(v).sort().map(k => [k, sort(v[k])]));
+  const sign = body => ({ ...body, checksum: createHash('sha256').update(JSON.stringify(sort(body))).digest('hex') });
+  const take = { key: 'a1', type: 'motion.clip', role: 'master', profile: 'motion', sha256: 'c'.repeat(64), bytes: 1200, frames: 60, fps: 30 };
+  const voice = { key: 'a2', type: 'audio.speech', role: 'master', profile: 'tts', sha256: 'd'.repeat(64), bytes: 200, durationMs: 1500 };
+  const book = (first, second) => sign({ schema: 'ruyi.hyperlink.selection.v1', track: 'main', revision: 1, primary: 'a1', assets: [first, second],
+    layers: [{ key: 'a1', lane: 'main', atMs: 0, inMs: 0, outMs: 2000 }, { key: 'a2', lane: 'audio', atMs: 0, inMs: 0, outMs: 1500 }] });
+  assert.equal(await checkedManifest(book(take, voice)), true, 'a take with a spoken line');
+  assert.equal(await checkedManifest(book(take, { ...voice, profile: 'my-pictures', type: 'image', width: 1024, height: 768 })), true, 'a picture of a declared component');
+  assert.equal(await checkedManifest(book({ ...take, candidate: 12 }, voice)), true, 'the twelfth car of a fit');
+  for (const wrong of [{ profile: '<b>' }, { profile: '../x' }, { profile: '' }, { profile: 7 }, { profile: 'x'.repeat(41) }, { path: 'C:/x' }, { bytes: 0 }])
+    assert.equal(await checkedManifest(book(take, { ...voice, ...wrong })), false, JSON.stringify(wrong));
+  for (const candidate of [0, 13, '2']) assert.equal(await checkedManifest(book({ ...take, candidate }, voice)), false);
+  assert.equal(await checkedManifest(book(take, { ...voice, candidate: 1 })), false, 'only a batch has numbers');
 });
 
 test('every text of the panel and the player exists in both languages', () => {

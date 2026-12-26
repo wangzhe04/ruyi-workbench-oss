@@ -778,9 +778,8 @@ async function stewardContinueAttachments(raw) {
     const textLike = /\.(txt|md|json|js|ts|tsx|jsx|py|ps1|bat|cmd|csv|xml|svg|html|css|yaml|yml|ini|log)$/i.test(name);
     const media = /\.(png|jpe?g|gif|webp|bmp|wav|mp3|m4a|webm|ogg|flac)$/i.test(name);
     // 图片 OCR / 音频转写由上传端生成,仍按用户资料传递;文本文件的预览则重新从真实文件读取。
-    const textPreview = textLike && stat.size <= 256 * 1024 ? decodeTextFileBytes(await fsp.readFile(real), true).slice(0, 12000)
-      : media && typeof item.textPreview === 'string' ? item.textPreview.slice(0, 4000) : '';
-    attachments.push({ id, name, path: real, size: stat.size, textPreview,
+    const words = textLike && stat.size <= 256 * 1024 ? attachmentWords({ textPreview: decodeTextFileBytes(await fsp.readFile(real), true) }, 12000) : media ? attachmentWords(item, 4000) : {};
+    attachments.push({ id, name, path: real, size: stat.size, textPreview: '', ...words,
       ...(/\.(png|jpe?g|gif|webp|bmp)$/i.test(name) ? { kind: 'image' } : {}),
       ...(/\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(name) ? { kind: 'audio' } : {}) });
   }
@@ -829,7 +828,8 @@ async function stewardSaidByUser(ctx, text) {
 function stewardPendingQuestionIds(iv) {
   if (iv?.type !== 'question' || !Array.isArray(iv.questions)) return {};
   return { questions: iv.questions.filter(Boolean).slice(0, 3).map(one => ({ questionId: String(one.id || ''), question: stewardSanitizeText(String(one.question || one.header || '')).slice(0, 400),
-    options: (one.options || []).filter(Boolean).slice(0, 8).map(option => ({ id: String(option.id || ''), label: stewardSanitizeText(String(option.label || '')).slice(0, 120) })) })) };
+    // 连接器的提问(from)只能在它的窗口里答:选项是那个服务的字(可能是人名),不交给管家的模型。
+    options: (one.from ? [] : one.options || []).filter(Boolean).slice(0, 8).map(option => ({ id: String(option.id || ''), label: stewardSanitizeText(String(option.label || '')).slice(0, 120) })) })) };
 }
 // 只有一道题时,编号写成了外层那个、选项写成了标签原文,照样知道他指的是哪一个。对不上的一个都不猜。
 function stewardFillQuestionIds(payload, questions, interventionId) {

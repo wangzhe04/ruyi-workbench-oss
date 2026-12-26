@@ -18,6 +18,10 @@ function imageBindings(state, api = async () => { throw Error('unexpected image 
   return vm.runInContext(script + '\n({ prepareProtectedImages, invalidateImageOperations })', context);
 }
 
+// The one reader of streams (net.js), as it is there.
+const net = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/net.js'), 'utf8');
+const readNdjsonStream = vm.runInNewContext(net.slice(net.indexOf('export async function readNdjsonStream'), net.indexOf('\n}\n', net.indexOf('export async function readNdjsonStream')) + 2).replace('export ', '') + '\nreadNdjsonStream', { TextDecoder });
+
 function deferred() {
   let resolve, reject;
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
@@ -69,7 +73,7 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
       calls.push({ say: true, body: words }); return fx.response.promise;
     },
     words: { begun: () => 5, fly: (...args) => { fx.flown.push(args); return args[1]; }, landed: (...args) => fx.landed.push(args), loose: (id, key) => { fx.loosened.push([id, key]); return Boolean(key); }, seen: (...args) => { fx.seen.push(args); return fx.returned; }, sending: (...args) => fx.sending.push(args), gone: (id, text, files) => { fx.gone.push([id, text, files]); if (state.currentSession?.id === id) state.attachments = state.attachments.filter(file => !files.includes(file)); }, back: (id, text, files) => fx.back.push([id, text, files]), offer: (...args) => { fx.offered.push(args); return fx.free; } },   // 按线程动草稿与附件:记下是哪一条的
-    waitForSkillSelection,
+    waitForSkillSelection, readNdjsonStream,
     syncContextWindowManual: () => fx.preflight ? fx.preflight.promise : Promise.resolve(),
     newSession: () => fx.creation.promise,
     el: () => new Element(), autoGrow() {}, isProviderMode: () => true,

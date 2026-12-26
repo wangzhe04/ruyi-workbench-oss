@@ -17,7 +17,7 @@ const chosen = process.env.RUYI_TEST_SERVER_JS;
 for (const key of Object.keys(process.env)) if (/^NoDefaultCurrentDirectoryInExePath$/i.test(key)) delete process.env[key];
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')));
 if (chosen) process.env.RUYI_TEST_SERVER_JS = chosen;
-const app = require('../lib/server-internals').loadServerInternals(['McpHttpClient', 'classifyMcpError', 'authorizeRoute', 'hostAllowed', 'RUNTIME', 'tokenOk']);
+const app = require('../lib/server-internals').loadServerInternals(['McpHttpClient', 'mcpEventReader', 'classifyMcpError', 'authorizeRoute', 'hostAllowed', 'RUNTIME', 'tokenOk']);
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const uncaught = [];
@@ -137,11 +137,28 @@ test('[3] a line or an event without an end closes this connector, not the progr
     assert.equal(client.dead, true, name);
     assert.equal(stream.req.destroyed, true, name);
     assert.ok(await waiting, name);
-    const held = client._sseBuf.length;
-    stream.emit('data', filler);
-    assert.ok(client._sseBuf.length <= held, name + ': a closed connector keeps nothing more');
+    client._toolsStale = false;
+    stream.emit('data', '\n\ndata: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n');
+    assert.equal(client._toolsStale, false, name + ': a closed connector reads nothing more');
   }
   assert.deepEqual(uncaught, []);
+});
+
+test('[3] the reader of the events stops for good at the first event that is refused or too large', () => {
+  const read = (pieces, onEvent, max) => {
+    const seen = [], broken = [], reader = app.mcpEventReader((name, data) => { seen.push(data); onEvent(data); }, { max, broken: error => broken.push(error.message) });
+    for (const piece of pieces) reader.push(piece);
+    reader.end();
+    return { seen, broken };
+  };
+  const refuse = data => { if (data === 'no') throw new Error('refused'); };
+  assert.deepEqual(read(['data: yes\n\ndata: no\n\ndata: later\n\nda', 'ta: later\n\n'], refuse, 100), { seen: ['yes', 'no'], broken: ['refused'] });
+  for (const pieces of [['data: ' + 'x'.repeat(95)], Array(40).fill('data:\r\n'), Array(40).fill(': a comment\n')]) {
+    const { seen, broken } = read([...pieces, '\n\ndata: later\n\n'], refuse, 100);
+    assert.deepEqual([seen, broken.length], [[], 1], pieces[0]);
+  }
+  assert.deepEqual(read([...Array(40).fill(': a comment\r\n\r\n'), 'data: yes\n\n'], refuse, 100), { seen: ['yes'], broken: [] }, 'an empty line starts the count anew');
+  assert.deepEqual(read(['data: ' + 'x'.repeat(93) + '\n', '\ndata: next\n\n'], refuse, 100).broken, [], 'exactly the limit');
 });
 
 test('[3] many answers in a row stay below the limit', async () => {

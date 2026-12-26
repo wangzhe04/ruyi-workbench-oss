@@ -23,7 +23,7 @@ const {
   const PARTS_OF_WINDOWS = {
     powershell: ['System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'], explorer: ['explorer.exe'],
     cmd: ['System32', 'cmd.exe'], reg: ['System32', 'reg.exe'], where: ['System32', 'where.exe'],
-    tasklist: ['System32', 'tasklist.exe'], taskkill: ['System32', 'taskkill.exe'],
+    tasklist: ['System32', 'tasklist.exe'], taskkill: ['System32', 'taskkill.exe'], rundll32: ['System32', 'rundll32.exe'],
   };
   // Names that everybody expects to come from the machine, never from a project.
   const COMMAND_FILE = /^(?:git|powershell|pwsh|python[\d.]*|pyw?|node|npm|npx|uvx?|cmd|bash|claude|kimi|rg)(?:\.(?:exe|com|cmd|bat))?$/i;

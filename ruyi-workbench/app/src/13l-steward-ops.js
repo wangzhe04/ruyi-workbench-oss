@@ -481,6 +481,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   // 用户在这条消息里亲口说「批了那条」:这就是他的决定,不再请他按一次。上面那几道(付费、外发、看不全的命令……)照旧排在前面。
   // 用户亲手按下管家给的「放行」同样是他的决定 —— 那枚按钮按下去先摆出命令原文(13p stewardReplaceDeadDecideActs)。probe 问的就是「他按了行不行」。
   const questions = type === 'question' && Array.isArray(current.questions) ? current.questions : [];
+  if (!refusing && questions.some(q => q?.from)) return stewardFail('choose_by_option', '是它连接的一个服务在问用户,答案只能由用户自己在那扇窗口里填。请用户去那条线程里答,不要替他答。', { missionId, interventionId, type });
   if (type === 'question' && !refusing) args = { ...args, payload: stewardFillQuestionIds(args.payload || {}, questions, interventionId) };
   const answered = type === 'question' && !refusing ? normalizeContractQuestionDecision(args.payload || {}, questions) : null, reply = answered && answered.answer;
   if (answered && !answered.ok) return stewardFail('payload_invalid', answered.message, { missionId, interventionId, type });
@@ -1579,7 +1580,8 @@ function stewardEyesPage(ctx) {
 // 没缩时不传 —— 处理器用今日的标准页,逐字不变。
 function stewardFileReadPageCtx(ctx) {
   const page = stewardEyesPage(ctx);
-  return page < STEWARD_EYES_CHARS ? { textReadMax: page } : {};
+  // steward:读到扫描件时的说明要照管家自己的情形写(看不看得到图;它没有 scan_read,线程才有)。
+  return { steward: { vision: !ctx?.provider || ctx.provider.vision === true }, ...(page < STEWARD_EYES_CHARS ? { textReadMax: page } : {}) };
 }
 function stewardFileReadArgs(args, ctx) {
   return { ...(args && args.offset != null ? {} : {
@@ -1593,7 +1595,7 @@ function stewardFileReadArgs(args, ctx) {
 }
 function stewardFileVisualResult(out) {
   const result = {};
-  for (const key of ['mode', 'images', 'imageWarnings', 'totalImages', 'nextImageOffset', 'totalPages', 'pageOffset', 'nextPageOffset', 'truncated', 'offset', 'nextOffset', 'totalChars', 'nextLine', 'lineTruncated', 'lineOffset', 'lineLimit', 'hint', 'note']) {
+  for (const key of ['mode', 'images', 'imageWarnings', 'totalImages', 'nextImageOffset', 'totalPages', 'pageOffset', 'nextPageOffset', 'truncated', 'offset', 'nextOffset', 'totalChars', 'nextLine', 'lineTruncated', 'lineOffset', 'lineLimit', 'hint', 'note', 'notRead', 'sheetsNotRead', 'encodingWarning']) {
     if (out[key] !== undefined) result[key] = out[key];
   }
   return result;
@@ -1659,7 +1661,7 @@ async function stewardImplNotify(args, ctx, config) {
 //     并暗示它的形状,而 forbidden 的意思是「这一族根本不经管家」。
 // 只描述可证明的时机。未列出的参数不承诺即时改变在途回合；相关功能下次读取配置时使用。
 function stewardSettingScope(key) {
-  if (key === 'permissionMode') return { scope: 'defaults', effective: 'next_turn' };
+  if (key === 'permissionMode') return { scope: 'defaults', effective: 'next_step' };   // 跟着默认走的线程,正在跑的也一样(02d)
   if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
   if (['stewardProviderId', 'stewardModel'].includes(key)) return { scope: 'steward', effective: 'next_turn' };
   if (key === 'turnIdleTimeoutMs') return { scope: 'application', effective: 'next_turn' };

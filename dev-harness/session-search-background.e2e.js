@@ -90,7 +90,7 @@ const vectorFiles = home => { const root = path.join(home, 'sessions', '_fulltex
     ok(settled.json && settled.json.results && settled.json.results.length === 30, `A2d 小会话都搜得到(前 30 条,${settled.json && settled.json.results && settled.json.results.length})`);
     const bigHit = await request(server.port, route('大文本独有词甲乙丙丁', false), server.token);
     ok(bigHit.json && bigHit.json.results && bigHit.json.results.some(row => row.id === 'sess_bg0000big'), 'A2e 1 MiB 大会话本身也建成、搜得到');
-    ok(bigHit.json && bigHit.json.results && bigHit.json.results.every(row => row.matchMode === 'lexical'), 'A2f 命中方式标为关键词');
+    ok(bigHit.json && bigHit.json.results && bigHit.json.results.every(row => row.match === 'words'), 'A2f 命中方式标为字面命中');
     ok(vectorFiles(home).length === 0, 'A4 语义关:盘上没有向量文件');
     const before = new Map(manifestsOf(home).map(id => [id, fs.readFileSync(path.join(home, 'sessions', '_fulltext-index-v1', id, 'manifest.json'))]));
     const stateFile = path.join(home, 'sessions', '_fulltext-index-v1', 'state.json'), stateBefore = fs.existsSync(stateFile) ? fs.readFileSync(stateFile) : null;

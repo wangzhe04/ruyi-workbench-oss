@@ -52,6 +52,8 @@ const PAYLOAD_FILES = [
   'app/public/js/turn-error.js',
   'app/public/js/composer-drafts.js',
   'app/public/js/words-in-flight.js',
+  'app/public/js/thread-follow.js',
+  'app/public/js/long-connections.js',
   'app/public/js/command-palette.js',
   'app/public/js/chat-render-primitives.js',
   'app/public/js/hyperlink-open.js',
@@ -126,9 +128,9 @@ const PAYLOAD_FILES = [
   'app/public/js/skills-memory.js',
   'app/public/js/provider-settings.js',
   'app/public/js/data-backup-settings.js', // 3.2: backup, restore, moving the data back.
-  'app/public/js/work-data-settings.js', // Managed-data setup, progress and completion receipts.
   'app/public/js/work-data-maintenance-gate.js', // 151 phase 1 U3: composer gate while work-data maintenance runs.
   'app/public/js/memory-check-badge.js', // 151 phase 1 U4: visible per-turn memory check summary.
+  'app/public/js/read-aloud.js', // 3.3: reads an answer aloud with the local voices of Windows.
   'app/public/js/privacy-settings.js', // 3.1 privacy policy, rule playground and recovery UI.
   'app/public/js/disclosure-source.js', // Shared DOM source capabilities and clipboard activation reservation.
   'app/public/js/mcp-consumers.js', // Explicit owner setup for independent authenticated MCP consumers.
@@ -165,9 +167,14 @@ const PAYLOAD_FILES = [
   'app/public/js/thread-workspace-group.js',
   // 150 号文 U2／U11:左栏线程搜索的状态机纯函数(session-experience 静态 import)—— 漏登记即离线包白屏(43e 同款)。
   'app/public/js/session-search-state.js',
+  'app/public/js/session-search.js', // 3.3: session-experience.js imports it; a missing file is a blank page
+  'app/public/js/rail-search.js', // 3.3: steward-board.js imports it
   'app/public/js/interaction-prompts.js',
   'app/public/js/permission-summary.js',
   'app/public/js/prompt-press.js',
+  'app/public/js/thread-consent.js',
+  'app/public/js/steward-ask-words.js',
+  'app/public/js/direct-question.js', // 3.3:interaction-prompts.js、steward-drawer.js 静态 import 它(连接器自己要问用户的窗口)
   'app/public/js/prompt-queue.js', // 135:interaction-prompts.js 静态 import 它,漏发即提问/权限弹窗全挂
   'app/public/js/presence-viewing.js', // 2026-10:interaction-prompts.js 静态 import 它(用户正看着的提问/权限,管家不插手),漏发即弹窗全挂
   'app/public/js/background-tray.js', // 135c:app.js 静态 import 它,漏发即整页白屏
@@ -181,6 +188,10 @@ const PAYLOAD_FILES = [
   // 121-K1:一台两视的视角登记表(data-shell-mode 的唯一常规写者)。缺文件会让离线包的 app.js
   // import 整条挂掉 —— 两个视角都起不来。
   'app/public/js/shell-mode.js',
+  'app/public/js/early.js', // 3.3: index.html loads it in <head>; without it clicks before the page listens are lost
+  'app/public/js/page-start.js', // 3.3: app.js imports it
+  'app/public/js/esc-stop.js', // 3.3: app.js imports it
+  'app/public/js/settings-unsaved.js', // 3.3: navigation-controls.js imports it
   // 121-K4:应用外框的框架件(顶栏视角分段钮/齿轮菜单、左栏密度与 Ctrl+K、右栏抽屉开合)。
   // 缺文件同 shell-mode.js:app.js 的 import 整条挂掉,两个视角都起不来。
   'app/public/js/app-frame.js',
@@ -209,6 +220,7 @@ const PAYLOAD_FILES = [
   'app/public/js/steward-conversation.js',
   'app/public/js/steward-delivery.js',
   'app/public/js/steward-decisions.js',
+  'app/public/js/steward-old-talks.js',   // the earlier talks with the steward, to read
   'app/public/js/steward-composer.js',
   // 117d:线程抽屉与三处复用的快切 chip(steward-shell.js 静态 import 它们,缺任一都会整条挂掉)。
   'app/public/js/steward-drawer.js',
@@ -216,10 +228,7 @@ const PAYLOAD_FILES = [
   'app/public/js/steward-settings-receipt.js', // 75: chat/history/settings share actual settings receipts and guarded undo
   'app/public/js/steward-handoff-recovery.js', // 78: tab-local unresolved handoffs survive page reloads
   'app/public/js/playbook-reuse.js', // 77: explicit recognition, editable copies and new-material checks
-  'app/public/js/external-bots.js',      // external owner connection management and durable receipts
   'app/public/js/thread-relay.js',       // Shared thread relay confirmation and delivery UI.
-  'app/public/js/external-bot-retry-state.js', // bounded manual reply retry request continuity
-  'app/public/js/external-bot-setup.js', // local credential entry, verified pairing and explicit activation
   'app/public/js/steward-chips.js',
   // 117h/121-K5:工作台线程头与左栏(steward-shell.js 静态 import 它们)。
   'app/public/js/thread-head.js',
@@ -374,7 +383,6 @@ const PAYLOAD_FILES = [
   'components/voice/lib/subtitles.js',
   'components/voice/lib/text.js',
   'tools/Manage-Overlay.ps1', // the copy in the program folder is the one the update center starts, so a patch can repair it
-  'tools/external-bot-gateway.js', // precise callback-only gateway; explicit deployment remains optional
   // 128g:tools/fake-claude.js(测试替身)与 tools/dev-serve.cmd(开发起服)不再随覆盖包发 —— 它们不属于部署面。
 ];
 // 109a: 可选载荷: 存在才随包发布,缺失不是错误。

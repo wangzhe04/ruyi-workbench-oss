@@ -232,6 +232,15 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     return send(res, json(result));
   }
 
+  // 以前的对话:不带 id 是列表(before 接着往前翻),带 id 是那一段说过的话。只读,管家关着也能看。
+  if (req.method === 'GET' && pathname === '/api/steward/talks') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    const query = new URL(req.url, 'http://x').searchParams;
+    const result = query.get('id') ? await stewardTalkOpen(query.get('id')) : await stewardTalksList(query.get('before') || '');
+    if (!result.ok) return send(res, apiFailure(result.error, {}, result.message, 404));
+    return send(res, json(result, 200, { 'cache-control': 'no-store' }));
+  }
+
   if (req.method === 'POST' && pathname === '/api/steward/visit') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const config = await readConfig();
@@ -436,7 +445,7 @@ Object.assign(StewardHooks, {
   currentTurnContext: () => {
     const entry = stewardRunnerRuntime.inflight;
     const due = entry && entry.kind === 'inbox' && (entry.events || []).find(evt => evt?.payload?.notice === 'dispatch');   // 13t:这一回合是来安排哪条到点的定时任务
-    return entry ? { trigger: String(entry.kind || ''), ...(due ? { dispatch: String(due.payload.taskId || '') } : {}), ...(entry.kind === 'external' ? { externalActor: entry.externalActor } : {}) } : null;
+    return entry ? { trigger: String(entry.kind || ''), ...(due ? { dispatch: String(due.payload.taskId || '') } : {}) } : null;
   },
   // 117l D7:同理住 13h —— 它要 02 的 normalizeSessionEngineRoute 与 04 的 logEvent,06i 够不着那两个。
   applyThreadTier: stewardApplyThreadTier,
@@ -453,11 +462,10 @@ function stewardSanitizeAttachments(raw) {
     const rec = { id, name, path: String(a.path || '').slice(0, 1200), size: Math.max(0, Number(a.size) || 0) };
     if (typeof a.protectedImage?.reference === 'string') rec.protectedImage = { reference: a.protectedImage.reference };
     if (a.kind === 'audio') rec.kind = 'audio';
-    if (typeof a.textPreview === 'string') rec.textPreview = a.textPreview.slice(0, 4000);
-    out.push(rec);
+    out.push(Object.assign(rec, attachmentWords(a, 4000)));   // 录音和图片里的字也带上:修前管家只看见一个文件名
   }
   return out;
 }
 
 SessionExecutionHooks.cancelQueuedTurn = stewardCancelQueuedTurn;
-SessionExecutionHooks.revokeGrants = sessionId => revokeAllGrants(sessionId, 'explicit-stop');
+SessionExecutionHooks.revokeGrants = sessionId => { endThreadConsent(sessionId); return revokeAllGrants(sessionId, 'explicit-stop'); };   // 「这条线程里不再问我」也到此为止

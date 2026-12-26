@@ -259,18 +259,11 @@ function semanticDescriptor(api) {
 async function runSend() {
   const sizes = Array.isArray(OPTS.sizes) ? OPTS.sizes : [0, 200, 1000];
   const samples = Number(OPTS.samples) || 5;
-  const order = Array.isArray(OPTS.semanticOrder) ? OPTS.semanticOrder : null;
   const { fake, arrivals } = await startProvider();
   const work = workspaceDir();
-  writeConfigFile(baseConfig(fake.url, OPTS.encrypted ? { workDataEncryptionV1: true } : {}));
-  const api = loadServer(['startWorkbenchServe', 'saveMemory', 'readConfig', 'writeConfig', 'SemanticRuntimeHooks', 'RUNTIME', 'workDataKeys']);
-  const out = { mode: 'send', encrypted: !!OPTS.encrypted, samplesPerCondition: samples, conditions: [], notes: [] };
-  if (OPTS.encrypted) {
-    const t0 = performance.now();
-    await api.workDataKeys.ensure();
-    out.keyEnsureMs = round(performance.now() - t0);
-    out.encryptionConfigured = (await api.readConfig()).workDataEncryptionV1 === true;
-  }
+  writeConfigFile(baseConfig(fake.url));
+  const api = loadServer(['startWorkbenchServe', 'saveMemory', 'readConfig', 'writeConfig', 'SemanticRuntimeHooks', 'RUNTIME']);
+  const out = { mode: 'send', samplesPerCondition: samples, conditions: [], notes: [] };
   const s = await serve(api);
   out.serveMs = round(s.serveMs);
   const ctx = { port: s.port, work, arrivals };
@@ -288,16 +281,9 @@ async function runSend() {
         if (!r || !r.ok) throw new Error('seed memory ' + i + ' failed: ' + (r && r.error));
       }
       out.notes.push(`seeded ${n - seeded} memories in ${Math.round(performance.now() - t0)} ms (N=${n})`);
-      if (OPTS.encrypted && seeded === 0) {
-        // 核一下真封印了:盘上第一条记忆文件里不该出现正文明文(否则「加密 200 条」量的是明文路径)。
-        const dir = path.join(process.env.RUYI_HOME, 'memory', 'project');
-        let sample = '';
-        try { for (const d of fs.readdirSync(dir)) { const file = path.join(dir, d, 'xgmem0000.md'); if (fs.existsSync(file)) { sample = fs.readFileSync(file, 'utf8'); break; } } } catch { /* 记 false */ }
-        out.sealedVerified = !!sample && !sample.includes('Body 0:');
-      }
       seeded = n;
     }
-    const semList = order || (semanticNow ? [true, false] : [false, true]);
+    const semList = semanticNow ? [true, false] : [false, true];
     for (const sem of semList) {
       const toggle = await setSemantic(api, sem);
       semanticNow = sem;
@@ -413,7 +399,7 @@ async function runSearch() {
       lexicalPreview: r.json ? r.json.lexicalPreview === true : null, coverage: coverageOf(r.json), failure: failureOf(r) });
     return results;
   };
-  // U1 机制:后端命中 N 条 vs 左栏能画的行 = 主列表页(GET /api/missions)∪ 按 id 补取(?sessionIds=,前端 loadSearchExtras 同口径)。
+  // U1 机制:后端命中 N 条 vs 左栏能画的行 = 主列表页(GET /api/missions)∪ 按 id 补取(?sessionIds=,前端 rail-search.js createHitRows 同口径)。
   const ratioFor = async (results, label) => {
     const hits = (results || []).map(r => String(r && r.id || '')).filter(Boolean);
     const page = await request(s.port, 'GET', '/api/missions', { headers: auth, timeoutMs: 60000 });

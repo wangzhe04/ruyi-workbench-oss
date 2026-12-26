@@ -30,6 +30,7 @@ const path = require('path');
 const { getFreePort } = require('./free-port.js');
 const { stopRuyiTestBrowsers } = require('./lib/browser-cleanup');
 const { findBrowserExecutable } = require('./lib/browser-path');
+const { switchLens } = require('./lib/switch-lens');
 
 const ROOT = path.resolve(__dirname, '..');
 const WB = path.join(ROOT, 'ruyi-workbench');
@@ -307,14 +308,10 @@ try {
   await cdp.send('Runtime.enable');
   ok(Boolean(await waitForEval(cdp, READY)), 'A0f 首屏就绪（config 到达、安静卡挂点已在 DOM 里）');
 
-  const setLens = async lens => {
-    for (let i = 0; i < 40; i++) {
-      if (await cdp.evaluate(`(() => document.documentElement.getAttribute('data-shell-mode') === '${lens}')()`)) return 1;
-      await cdp.evaluate(`(() => { const b = document.querySelector('#lensSeg [data-lens="${lens}"]'); if (b) b.click(); return Boolean(b); })()`);
-      await sleep(80);
-    }
-    return waitForEval(cdp, `(() => document.documentElement.getAttribute('data-shell-mode') === '${lens}' ? 1 : null)()`);
-  };
+  const setLens = lens => switchLens({
+    evaluate: expression => cdp.evaluate(expression),
+    waitForEval: expression => waitForEval(cdp, expression),
+  }, lens);
   const openInWorkbench = async sessionId => {
     for (let i = 0; i < 5; i++) {
       await waitForEval(cdp, `(() => document.querySelector('#railList .steward-board-thread[data-session-id="${sessionId}"] .steward-board-thread-title') ? 1 : null)()`, 200);

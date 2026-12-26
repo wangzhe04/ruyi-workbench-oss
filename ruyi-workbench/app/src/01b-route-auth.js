@@ -8,19 +8,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/data-backup/cancel', auth: 'token' },
   { m: 'POST', p: '/api/data-backup/undo-switch', auth: 'token' },
   { m: 'POST', p: '/api/data-backup/exit', auth: 'token' },
-  { m: 'GET', p: '/api/work-data/status', auth: 'token' },
-  { m: 'POST', p: '/api/work-data/jobs', auth: 'token' },
-  { m: 'POST', p: '/api/work-data/uploads', auth: 'token' },
-  { m: 'GET', p: '/api/work-data/results/', auth: 'token', prefix: true },
-  { m: 'GET', p: '/api/work-data/jobs/', auth: 'token', prefix: true },
-  { m: 'POST', p: '/api/work-data/jobs/', auth: 'token', prefix: true },
-  // 151 阶段 3G:数据根体检(只读)、残留移入隔离区的计划/执行与撤销(13ah)。
-  { m: 'GET', p: '/api/work-data/hygiene', auth: 'token' },
-  { m: 'GET', p: '/api/work-data/hygiene/plan', auth: 'token' },
-  { m: 'POST', p: '/api/work-data/hygiene/quarantine', auth: 'token' },
-  { m: 'POST', p: '/api/work-data/hygiene/undo', auth: 'token' },
   { m: 'POST', p: '/api/mcp/internal/request', auth: 'internal-mcp' },
-  { m: 'POST', p: '/api/memory-cli', auth: 'memory-cli' },
   { m: 'POST', p: '/api/mcp/consumer', auth: 'mcp-consumer' },
   { m: 'POST', p: '/api/mcp/consumers', auth: 'token' },
   { m: 'POST', p: '/api/mcp/internal/verify', auth: 'token' },
@@ -34,22 +22,6 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/privacy/export', auth: 'token' },
   { m: 'POST', p: '/api/privacy/backup/preview', auth: 'token' },
   { m: 'POST', p: '/api/privacy/backup/import', auth: 'token' },
-  { m: 'GET', p: '/api/external-bots/connections', auth: 'token' },
-  { m: 'POST', p: '/api/external-bots/connections', auth: 'token' },
-  { m: 'GET', p: '/api/external-bots/setup', auth: 'token' },
-  { m: 'POST', p: '/api/external-bots/setup', auth: 'token' },
-  { m: 'POST', p: '/api/external-bots/credentials', auth: 'token' },
-  { m: 'POST', p: '/api/external-bots/discover', auth: 'token' },
-  { m: 'GET', p: '/api/external-bots/inbox', auth: 'token' },
-  { m: 'POST', p: '/api/external-bots/inbox/read', auth: 'token' },
-  { m: 'GET', p: '/api/external-bots/deliveries', auth: 'token' },
-  { m: 'POST', p: '/api/external-bots/deliveries/archive', auth: 'token' },
-  { m: 'POST', p: '/api/external-bots/deliveries/cancel', auth: 'token' },
-  { m: 'POST', p: '/api/external-bots/deliveries/retry', auth: 'token' },
-  { m: 'POST', p: '/api/external-bots/retention/preview', auth: 'token' },
-  { m: 'POST', p: '/api/external-bots/retention/commit', auth: 'token' },
-  { m: 'POST', p: '/api/external-bots/callback/qq', auth: 'external-callback' },
-  { m: 'POST', p: '/api/external-bots/callback/feishu', auth: 'external-callback' },
   // open: 低敏读(host 门已过,无 token 需求)
   { m: 'GET', p: '/api/status', auth: 'open' },
   { m: 'GET', p: '/api/capabilities', auth: 'open' },
@@ -98,6 +70,8 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/chat/stream', auth: 'token-browser' },
   // 3.2:两个视角发话的唯一入口(13br)。它也能插进正在跑的回合,所以与 /api/steer 同档(token),不比原来任何一条松。
   { m: 'POST', p: '/api/chat/say', auth: 'token' },
+  // 3.3:从中途看一个正在跑的回合(13bs)。只读,下发的就是发起它的那条流上的同一批事件,所以与那条流同档。
+  { m: 'GET', p: '/api/chat/follow', auth: 'token-browser' },
   // 第121波 K2a(34 号文 §6.1):服务端推送(SSE)。与上面那条写流【同档】—— 它下发的是同一批
   // 会话事实(哪条线程在跑、在调什么工具、有什么等你),只是方向反过来。浏览器须带 token;
   // 非浏览器 loopback 须同源。**后果**:`EventSource` 不能设请求头,所以客户端(K2b)要用
@@ -175,6 +149,8 @@ const ROUTE_AUTH = [
   // 55b:启停/删除持久化 -- 写配置路径,token 级同 import/apply。
   { m: 'POST', p: '/api/mcp/connectors/toggle', auth: 'token' },
   { m: 'DELETE', p: '/api/mcp/connectors', auth: 'token' },
+  { m: 'GET', p: '/api/mcp/claude-component', auth: 'token' },
+  { m: 'POST', p: '/api/mcp/claude-component', auth: 'token' },
   // W2 迁移中心:scan 回本机各处配置里的路径与指令文件摘要(内容型 GET);apply/undo 改写外部配置文件;
   // recycle 把老包目录移进回收站(handler 另要 body.confirm === body.root)。一律 token 级,同 import/apply。
   { m: 'GET', p: '/api/migration/scan', auth: 'token' },
@@ -238,6 +214,7 @@ const ROUTE_AUTH = [
   // act 替用户执行一条按钮 —— 三条都是写面,内容敏感度同上,一律 token 级(不给 token-browser)。
   { m: 'POST', p: '/api/steward/visit', auth: 'token' },
   { m: 'POST', p: '/api/steward/reset', auth: 'token' },
+  { m: 'GET', p: '/api/steward/talks', auth: 'token' },   // 「新对话」收起来的旧对话:只读
   { m: 'POST', p: '/api/steward/message', auth: 'token' },
   { m: 'POST', p: '/api/steward/act', auth: 'token' },
   { m: 'GET', p: '/api/steward/delivery', auth: 'token' },

@@ -45,7 +45,7 @@ const IMAGES = b64 => `(async () => { const hex = async b => [...new Uint8Array(
 (async () => {
   let p = null, openNow = null, made = '';
   try {
-    p = await startTwoViews({ ok, prefix: 'ruyi-say-flight-', config: { stewardPollMs: 5000 }, beforeServe: f => { for (const name of ['图.png', '图2.png']) fs.writeFileSync(path.join(f.root, name), png(200, 120)); },
+    p = await startTwoViews({ ok, prefix: 'ruyi-say-flight-', follow: false, config: { stewardPollMs: 5000 }, beforeServe: f => { for (const name of ['图.png', '图2.png']) fs.writeFileSync(path.join(f.root, name), png(200, 120)); },
       // 管家照吩咐开一条新线程:等 openNow 放行才开。
       async provider(c) {
         const at = c.messages.findLastIndex(m => m.role === 'user'), said = JSON.stringify(c.messages[at]?.content || ''), tools = c.messages.slice(at + 1).filter(m => m.role === 'tool');

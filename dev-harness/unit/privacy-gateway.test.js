@@ -384,6 +384,28 @@ test('scope separation, unknown refs, opaque content, media and changed policy f
   api.configure(config); assert.throws(() => api.assertSupported(config, 'cli'), /engine_not_supported/); assert.throws(() => api.assertToolChannel(), /tool_channel_not_supported/);
 });
 
+// The rules of a scope and the signature that all later checks compare belong together. Taken at two different moments, the old rules went on
+// under the new signature, and nothing refused them.
+test('a change of the protection before a scope is open counts, whatever config the caller still holds', async t => {
+  const word = value => ({ ...config, privacyModeV1: 'basic', privacyRulesV1: [{ id: 'word', kind: 'literal', value, category: 'INTERNAL' }] });
+  const before = word('first-word'), now = word('second-word'), { api, root, f } = await setup(t);
+  const ask = async one => JSON.stringify((await one.beforeModelRequest({ messages: [{ role: 'user', content: 'say second-word' }] })).messages.at(-1));
+  api.configure(before); assert.match(await api.run('thread', before, () => ask(api)), /second-word/);
+  api.configure(now);
+  for (const held of [before, { ...before, privacyModeV1: 'off' }]) for (const scope of ['thread', 'workflow:late-node']) { assert.equal(api.covers(held), true); assert.doesNotMatch(await api.run(scope, held, () => ask(api)), /second-word/, scope); }
+  // A loop that began while the protection was off is not carried on: its texts may be cut in the middle of a value.
+  api.configure({ ...now, privacyModeV1: 'off' }); const rows = [{ role: 'user', content: 'say second-word' }], owner = {}; api.bindHostHistory(owner, rows); assert.equal(api.projectHostHistory(owner, rows), rows);
+  api.configure(now); assert.throws(() => api.projectHostHistory(owner, rows), /policy_changed/); await assert.rejects(api.protectHostHistory(owner, rows), /policy_changed/);
+  // The change comes while the codes of the thread are read from the disk: this request may not go out at all.
+  for (const [held, next] of [[before, now], [{ ...before, privacyModeV1: 'off', privacyRulesV1: [] }, null]]) {
+    let open, reading; const gate = new Promise(resolve => { open = resolve; }), started = new Promise(resolve => { reading = resolve; });
+    const slow = gateway(root, { ...f, vault: { sealLocal: f.vault.sealLocal, openLocal: async (...args) => { reading(); await gate; return f.vault.openLocal(...args); } } });
+    slow.configure(held); const work = slow.run('thread', before, () => ask(slow)); await started;
+    if (next) { slow.configure(next); open(); await assert.rejects(work, /policy_changed/); assert.doesNotMatch(await slow.run('thread', before, () => ask(slow)), /second-word/); }
+    else { open(); await work; assert.doesNotMatch(JSON.stringify(await slow.run('thread', before, () => slow.beforeModelRequest({ messages: [{ role: 'user', content: 'first-word' }] }))), /first-word/, 'switched off a moment ago: the rules that were given still count'); }
+  }
+});
+
 test('only host protocol model narration repairs malformed markers and still scans adjacent secrets in all three protocols', async t => {
   const { api } = await setup(t);
   const policy = { ...config, privacyRulesV1: [{ id: 'narration-regex', kind: 'regex', value: 'EMP-[0-9]{4}', category: 'INTERNAL' }] }; api.configure(policy);
@@ -813,8 +835,8 @@ test('MCP and Anthropic media cannot hide in JSON strings; typed sensitive value
 });
 
 test('JSON resource metadata cannot form URL credentials across string boundaries while real URL passwords remain protected', async t => {
-  const { api } = await setup(t);
-  await api.run('json-url-boundary', { ...config, privacyModeV1: 'basic' }, async () => {
+  const { api } = await setup(t), policy = { ...config, privacyModeV1: 'basic' }; api.configure(policy);
+  await api.run('json-url-boundary', policy, async () => {
     const resource = { resources: [{ uri: 'fixture://one', name: 'managed-private@example.test', resourceId: 'public-handle' }] };
     for (const value of [resource, { nested: JSON.stringify(resource) }]) {
       const content = JSON.stringify(value);

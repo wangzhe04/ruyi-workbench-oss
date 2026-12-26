@@ -10,8 +10,6 @@ function workDataCliHelperUnknown(error) {
   if (workDataCliHelperHeld) return true;
   try {
     if (typeof LocalSecretCrypto !== 'undefined') { const inspect=LocalSecretCrypto.helperMayStillRun; if (inspect!==undefined && (typeof inspect!=='function' || inspect.call(LocalSecretCrypto)!==false)) workDataCliHelperHeld=true; }
-    if (typeof MigrationHooks !== 'undefined') { const inspect=MigrationHooks.helperMayStillRun; if (inspect!==undefined && (typeof inspect!=='function' || inspect.call(MigrationHooks)!==false)) workDataCliHelperHeld=true; }
-    if (typeof WorkDataMaintenanceRuntimeHooks !== 'undefined') { const inspect=WorkDataMaintenanceRuntimeHooks.helperMayStillRun; if (inspect!==undefined && (typeof inspect!=='function' || inspect.call(WorkDataMaintenanceRuntimeHooks)!==false)) workDataCliHelperHeld=true; }
     if (typeof DesktopLifetimeHooks !== 'undefined') { const inspect=DesktopLifetimeHooks.helperMayStillRun; if (inspect!==undefined && (typeof inspect!=='function' || inspect.call(DesktopLifetimeHooks)!==false)) workDataCliHelperHeld=true; }
     if (typeof WorkDataMaintenanceHooks !== 'undefined') { const inspect=WorkDataMaintenanceHooks.helperMayStillRun; if (inspect!==undefined && (typeof inspect!=='function' || inspect.call(WorkDataMaintenanceHooks)!==false)) workDataCliHelperHeld=true; }
   } catch { workDataCliHelperHeld=true; }
@@ -65,8 +63,9 @@ async function withSelectedWorkDataRoot(work) {
   const ownership = await ServerOwnership.acquire([dataRoot()]);
   let failed = false, selected = false, failure, flushFailure;
   try {
-    if (typeof WorkDataMaintenanceRuntimeHooks.inspectBoot === 'function') await WorkDataMaintenanceRuntimeHooks.inspectBoot({base:await ServerOwnership.canonicalRoot(dataRoot()),ownership});
-    await WorkDataRootHooks.bind(ownership); selected = true; return await work();
+    confirmDataRoot(); const found = await DataStop.look(); if (found) throw DataStop.refusal(found);   // 3.3: as in 13 startServer, before the first write
+    await WorkDataRootHooks.bind(ownership).catch(error => { const damaged = DataStop.damaged(error); throw damaged ? DataStop.refusal(damaged) : error; });
+    selected = true; return await work();
   }
   catch (error) { failed = true; failure = error; throw error; }
   finally {
@@ -88,165 +87,16 @@ async function withSelectedWorkDataRoot(work) {
 }
 async function startWorkbenchServe(argv) {
   const served = await startServer(argv);
+  if (served?.stopped) { await DesktopLifetimeHooks.serving?.(); return served; }   // 13bs: only a page is shown, nothing else is started
   // 第116波116b(27号文§11.3): 服务就绪(已 listen、runtime.json 已落)之后才起管家收件箱轮询。
   // stewardEnabledV1 !== true 时 startStewardInbox 立即返回,不建目录、不起 interval、零写入。
   // 失败绝不阻断已经开起来的服务(管家是旁路,不是主链路)。
   await startStewardInbox(await readConfig()).catch(() => {});
-  if (typeof WorkDataMaintenanceRuntimeHooks.activateServe === 'function') WorkDataMaintenanceRuntimeHooks.activateServe();
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.serving)await DesktopLifetimeHooks.serving();
   return served;
 }
-// 151 阶段 3A(150 号文 W5、149 号文 r48):普通 serve 在只读启动闸门处被「维护没收尾」拒绝时,先按现成的、
-// 已审查过的恢复主人自动收尾一次,再重新走完整启动;不再只有隐藏命令能解。
-//   - intent_pending:只有「intent 已是 complete、发布与结果都已落盘、交接记录 owned、两个进程都已退出」时
-//     recoverCompletedIntent 才会通过(它自己逐项复核并在其余情形类型化拒绝,不重放迁移、不修候选)。
-//   - handoff_pending:owned 而无 intent、无本作业结果时,recoverSource 证明源可读、写诊断、撤交接记录,不改源。
-// 闸门拒绝发生在 WorkDataRootHooks.bind 之前、所有权已释放,所以这里不会与任何已开始的启动写入竞争。
-// 两个恢复主人的契约是「一个新起的、只做这一件事的 doctor 进程拥有整个操作」,所以这里起的正是同一条
-// doctor 命令的子进程(同一可执行文件与脚本身份、同一环境),等它自然退出:退出码 0 才算收尾,其余一律不算。
-// 自动收尾失败就原样抛出原来的拒绝码(数据根不写 last-start-error:有未收尾 intent 时源必须保持原样)。
-const WORK_DATA_BOOT_RECOVERY = Object.freeze({
-  'work_data_setup.intent_pending': '--recover-work-data-intent',
-  'work_data_setup.handoff_pending': '--recover-work-data-source',
-});
-// 151 阶段 3A(review 应改 2):机读的「开始自动收尾」标记。桌面壳(RuyiDesktop.cs ServerHost)在 stderr 里认到这串
-// 固定字样就把启动等待窗口延长到它自己的上限,并在标题栏显示「正在自动收尾」—— 否则 30 秒到点关窗,KILL_ON_JOB_CLOSE
-// 会把正在收尾的 doctor 一起杀掉。标记行只带固定字样与稳定拒绝码,不带路径或自由文本。
-const WORK_DATA_BOOT_HEALING_MARKER = 'RUYI-BOOT-HEALING v1';
-// 整次自动收尾(所有 doctor 运行与间隔)的总上限;单次 doctor 运行在剩余预算处被停下。桌面壳延长后的窗口
-// (RuyiDesktop.cs HealingBootWindowMs = 360 s)大于这个上限加一次普通启动,所以重试永远不会撑爆窗口。
-const WORK_DATA_BOOT_HEAL_BUDGET_MS = 300000;
-const WORK_DATA_BOOT_RECOVERY_PAUSES_MS = Object.freeze([0, 1000, 3000, 6000]);
-// The doctor child reports its failure's cause chain on one tagged stderr line (codes only,
-// see workDataRecoveryCauseCodes). Boot retries only when that chain names a cause that
-// settles by itself; a definite failure (a broken key, a mismatched result, a missing
-// backup) wrapped in the same outer source_recovery_unverified/recovery_unverified code is
-// never retried, so an unrecoverable state does not delay boot.
-const WORK_DATA_RECOVERY_CAUSES_TAG = 'RUYI-RECOVERY-CAUSES ';
-const WORK_DATA_BOOT_TRANSIENT_CAUSES = Object.freeze(new Set([
-  // The crashed parent/child PIDs must be proven dead; reaping takes a moment.
-  'work_data_claim.recovery_process_pending', 'work_data_host.complete_recovery_process_pending',
-  // The two-profile proof observed concurrent metadata noise (antivirus, indexer, a reader
-  // holding a file open: Win32 32/33 sharing/lock violation), not a content change.
-  'work_data_host.complete_recovery_evidence_changed', 'work_data_host.complete_recovery_source_changed',
-  'work_data_backup.metadata_changed', 'work_data_tree.source_changed', 'work_data_backup.idle_win32_32', 'work_data_backup.idle_win32_33',
-  // An orphan rehearsal still owned by a dying verifier process.
-  'work_data_setup.rehearsal_retained',
-]));
-// Codes only, from data descriptors of the bounded cause/errors graph (no message, path
-// or getter is ever read), outermost first.
-function workDataRecoveryCauseCodes(error) {
-  const codes = [], seen = new Set(), queue = [error];
-  while (queue.length && seen.size < 32) {
-    const value = queue.shift();
-    if (value === null || typeof value !== 'object' && typeof value !== 'function' || seen.has(value)) continue;
-    seen.add(value);
-    try {
-      const code = Object.getOwnPropertyDescriptor(value, 'code');
-      if (code && Object.hasOwn(code, 'value') && typeof code.value === 'string' && /^work_data[a-z0-9_]*\.[a-z0-9_.-]{1,96}$/.test(code.value) && !codes.includes(code.value)) codes.push(code.value);
-      const cause = Object.getOwnPropertyDescriptor(value, 'cause');
-      if (cause && Object.hasOwn(cause, 'value')) queue.push(cause.value);
-      const errors = Object.getOwnPropertyDescriptor(value, 'errors');
-      if (errors && Object.hasOwn(errors, 'value') && Array.isArray(errors.value)) for (const item of errors.value.slice(0, 16)) queue.push(item);
-    } catch { /* an opaque node only ends this walk */ }
-  }
-  return codes.slice(0, 16);
-}
-function workDataRecoveryCausesFrom(stderr) {
-  const line = String(stderr || '').split(/\r?\n/).find(row => row.startsWith(WORK_DATA_RECOVERY_CAUSES_TAG));
-  if (!line) return null;
-  try {
-    const value = JSON.parse(line.slice(WORK_DATA_RECOVERY_CAUSES_TAG.length));
-    return Array.isArray(value) && value.length <= 16 && value.every(code => typeof code === 'string' && /^work_data[a-z0-9_]*\.[a-z0-9_.-]{1,96}$/.test(code)) ? value : null;
-  } catch { return null; }
-}
-// One doctor child with the ordinary CLI identity, bounded by `timeoutMs`. At the bound the
-// child is terminated: the two recovery owners are crash-recovery owners whose every step is
-// re-verifiable (a terminated doctor is exactly the crash they classify on the next start), and
-// the following ordinary start gates again, so a stopped run can only end in the original refusal.
-function runWorkDataRecoveryDoctor(flag, timeoutMs) {
-  return new Promise(resolve => {
-    let entry, child, timer = null, settled = false;
-    const finish = value => { if (settled) return; settled = true; if (timer !== null) clearTimeout(timer); resolve(value); };
-    try { entry = WorkDataVerifierEntry.command({ proc: process }); }
-    catch { finish({ code: -1, stderr: '' }); return; }
-    const args = [...entry.args.slice(0, -1), 'doctor', flag];
-    try { child = require('node:child_process').spawn(entry.command, args, { env: process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); }
-    catch { finish({ code: -1, stderr: '' }); return; }
-    let stderr = '';
-    child.stdout.on('data', () => {});
-    child.stderr.on('data', chunk => { if (stderr.length < 65536) stderr += chunk; });
-    child.on('error', () => finish({ code: -1, stderr }));
-    child.on('close', code => finish({ code, stderr }));
-    if (Number.isFinite(timeoutMs) && timeoutMs > 0) timer = setTimeout(() => {
-      try { child.kill(); } catch { /* already gone */ }
-      finish({ code: -2, stderr, timedOut: true });
-    }, timeoutMs);
-  });
-}
-const WORK_DATA_BOOT_GUIDANCE = Object.freeze({
-  'work_data_setup.intent_pending': '上一次工作数据加密/停用没有收尾，自动收尾也没能确认结果，如意没有改动任何数据。请先完全退出如意再启动一次；仍然如此时，在「帮助 → 查看日志」里把最后几行发给支持人员。 / The last work data encryption change did not finish and could not be completed automatically; nothing was changed. Quit Ruyi completely and start it again; if this keeps happening, send the last lines of Help > View logs to support.',
-  'work_data_setup.handoff_pending': '上一次工作数据维护进程没有正常交接，自动核对没能完成，如意没有改动任何数据。请先完全退出如意（包括后台的维护进程）再启动一次。 / The last work data maintenance process did not hand off cleanly and the automatic check could not finish; nothing was changed. Quit Ruyi completely (including any background maintenance process) and start it again.',
-});
-async function recoverWorkDataBoot(error) {
-  let code = '';
-  try { code = String(error?.code || ''); } catch { code = ''; }
-  const flag = Object.hasOwn(WORK_DATA_BOOT_RECOVERY, code) ? WORK_DATA_BOOT_RECOVERY[code] : null;
-  if (!flag) return false;
-  // Only the readonly pre-bind gate qualifies: a bound root means boot work has begun.
-  try { if (WorkDataRootHooks.ready()) return false; } catch { return false; }
-  try {
-    if (typeof WorkDataMaintenanceRuntimeHooks.helperMayStillRun === 'function' && WorkDataMaintenanceRuntimeHooks.helperMayStillRun() !== false) return false;
-  } catch { return false; }
-  const started = Date.now();
-  let outcome = null, detail = '';
-  for (const pause of WORK_DATA_BOOT_RECOVERY_PAUSES_MS) {
-    if (pause > 0) {
-      if (Date.now() - started + pause >= WORK_DATA_BOOT_HEAL_BUDGET_MS) break;
-      await new Promise(resolve => setTimeout(resolve, pause));
-    }
-    // Recheck the existing host after the lease release or retry delay, before starting a new doctor.
-    await DesktopLifetimeHooks.connect();
-    const remaining = WORK_DATA_BOOT_HEAL_BUDGET_MS - (Date.now() - started);
-    if (remaining <= 0) break;
-    // Extend the desktop boot window only when this process is actually starting recovery.
-    if (!outcome) console.error(`[start] ${WORK_DATA_BOOT_HEALING_MARKER} ${code}: 正在自动收尾上一次没有完成的工作数据维护… / completing the unfinished work data maintenance automatically…`);
-    outcome = await runWorkDataRecoveryDoctor(flag, remaining);
-    if (outcome.code === 0) break;
-    if (outcome.timedOut) { detail = 'work_data_setup.boot_recovery_timeout'; break; }
-    // Only stable codes are kept: never the doctor's message, path or stack text.
-    const causes = workDataRecoveryCausesFrom(outcome.stderr);
-    detail = causes && causes.length ? causes[0] : (/work_data(?:_[a-z0-9]+)*\.[a-z0-9_]{1,96}/.exec(String(outcome?.stderr || '')) || [''])[0];
-    const transient = causes ? causes.some(cause => WORK_DATA_BOOT_TRANSIENT_CAUSES.has(cause)) : WORK_DATA_BOOT_TRANSIENT_CAUSES.has(detail);
-    if (!transient) break;
-  }
-  if (!outcome || outcome.code !== 0) {
-    console.error(`[start] ${code}${detail ? ' (' + detail + ')' : ''}: ${WORK_DATA_BOOT_GUIDANCE[code]}`);
-    return false;
-  }
-  console.log(`[start] ${code}: recovered automatically (doctor ${flag}); starting normally`);
-  return true;
-}
-// The serve composition is single-shot per process (13au acquireServe), so the gate is
-// asked once more *before* it: the same readonly inspectBoot ordinary CLI commands run
-// under a plain ServerOwnership lease. Only its two maintenance refusals lead to the
-// doctor child; the real startServer then gates again exactly as before, so a failed or
-// skipped recovery still ends in the original refusal. A busy root (another owner) or a
-// missing gate simply skips this step. A refusal that may still have a native helper
-// running keeps the lease (main() then holds, exactly like withSelectedWorkDataRoot).
-async function preflightWorkDataBoot() {
-  if (typeof WorkDataMaintenanceRuntimeHooks.inspectBoot !== 'function') return false;
-  let ownership, refusal = null;
-  try { ownership = await ServerOwnership.acquire([dataRoot()]); } catch { return false; }
-  try { await WorkDataMaintenanceRuntimeHooks.inspectBoot({ base: await ServerOwnership.canonicalRoot(dataRoot()), ownership }); }
-  catch (error) { refusal = error; }
-  if (refusal && workDataCliHelperUnknown(refusal)) { holdWorkDataCliOwner(); throw refusal; }
-  await ownership.release();
-  return refusal ? recoverWorkDataBoot(refusal) : false;
-}
-async function serveWithWorkDataBootRecovery(argv) {
-  // The preflight takes a data-root IPC lease and can launch a recovery doctor.
-  // Settle any declared desktop host first. startServer reuses this connection.
+async function serveFromCommandLine(argv) {
+  // The window that started this process is answered first. startServer uses the same connection.
   await DesktopLifetimeHooks.connect();
   // 155 §4.3: opened again right after closing. Wait here, before anything about the data is read: the Ruyi that closes may
   // still be moving it, and finishAtStart passes over a move whose folder somebody holds. One that does not close is
@@ -254,13 +104,7 @@ async function serveWithWorkDataBootRecovery(argv) {
   await ServerOwnership.waitForClosing?.([dataRoot()]);
   // 3.2: a move of the data that was interrupted between two renames is finished before anything reads the data.
   if (typeof DataBackupHooks.finishAtStart === 'function') await DataBackupHooks.finishAtStart();
-  await preflightWorkDataBoot();
   return startWorkbenchServe(argv);
-}
-// The two hidden recovery doctor commands report their failure's cause codes on one tagged
-// stderr line for the boot auto-heal above (codes only; the human output is unchanged).
-function reportWorkDataRecoveryCauses(error) {
-  try { const codes = workDataRecoveryCauseCodes(error); if (codes.length) console.error(WORK_DATA_RECOVERY_CAUSES_TAG + JSON.stringify(codes)); } catch { /* reporting never masks the failure */ }
 }
 // P2-4: the explicit operational exit for the boot-root preference. It never opens
 // the data root, starts a serve, runs a migration or the ordinary doctor: it asks the
@@ -271,15 +115,7 @@ function reportWorkDataRecoveryCauses(error) {
 async function clearBootRootPreference() {
   const refusal = (suffix, cause) => Object.assign(Error('work_data_setup.' + suffix),
     { code: 'work_data_setup.' + suffix, retry: false, ...(cause === undefined ? {} : { cause }) });
-  const hooks = typeof WorkDataMaintenanceRuntimeHooks === 'undefined' ? null : WorkDataMaintenanceRuntimeHooks;
-  // The owner is installed when 13au loads; ask its idempotent seam once more so a future
-  // reordering of 13aw cannot make this operational exit unavailable. Failure falls
-  // through to the typed refusal below instead of inventing an owner here.
-  if (hooks && typeof WorkDataRuntimeHost !== 'undefined' && WorkDataRuntimeHost
-    && typeof WorkDataRuntimeHost.installRootPreference === 'function') {
-    try { WorkDataRuntimeHost.installRootPreference(); } catch { /* typed refusal below */ }
-  }
-  const owner = hooks && typeof hooks === 'object' ? hooks.rootPreference : null;
+  let owner = null; try { owner = DataBackupHooks.startRecord(); } catch { /* typed refusal below */ }
   if (!owner || typeof owner !== 'object' || typeof owner.inspect !== 'function' || typeof owner.remove !== 'function')
     throw refusal('root_preference_unavailable');
   let observed;
@@ -321,254 +157,7 @@ async function bootRootFolderLease(base, refusal) {
     throw Object.assign(refusal('root_preference_in_use', error), { message: text, stack: text });
   }
 }
-// 150 W6: the rewrap host for the CLI below. Header/vault/bot-credential IO on the bound root, real
-// DPAPI staging (01o stageRecovered, 01k/13y recovery staging), the package opener (01t) and AEAD
-// sample authentication (01n).
-const WORK_DATA_REWRAP_TEMP = /^\.work-data-key-rewrap-[a-f0-9]{24}\.tmp$/;
-function workDataKeyRewrapHost() {
-  const headerFile = () => path.join(paths.data, 'work-data-key-v1.json');
-  const vaultFile = () => path.join(paths.data, 'credential-vault-v1.json');
-  const botsFile = () => path.join(paths.data, 'external-bot-credentials.json');
-  const refuse = suffix => Object.assign(new Error('work_data_key.' + suffix), { code: 'work_data_key.' + suffix, apiCode: 'work_data_key.' + suffix });
-  async function readBytes(file) {
-    let stat;
-    try { stat = await fsp.lstat(file); } catch (error) { if (error.code === 'ENOENT') return null; throw refuse('rewrap_target_invalid'); }
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 8 * 1024 * 1024) throw refuse('rewrap_target_invalid');
-    return fsp.readFile(file);
-  }
-  // Raw bytes (a rollback restores even a non-UTF-8 damaged file exactly), fsync before the rename.
-  // The temporary name never starts with a protected file name, so a torn temp left by a crash is
-  // not mistaken for a key header/vault by later exports, and only this command creates that prefix.
-  async function writeFileAtomic(file, bytes) {
-    // A random, exclusive ('wx') name per write; not a fixed '<file>.tmp' shared with any other writer.
-    const tmp = path.join(path.dirname(file), `.work-data-key-rewrap-${crypto.randomBytes(12).toString('hex')}.tmp`);
-    let handle;
-    try {
-      handle = await fsp.open(tmp, 'wx', 0o600);
-      await handle.writeFile(bytes); await handle.sync(); await handle.close(); handle = null;
-      for (let attempt = 0; ; attempt++) {
-        try { await fsp.rename(tmp, file); return; }
-        catch (error) {
-          if (['EPERM', 'EBUSY', 'EACCES'].includes(error?.code) && attempt < 8) { await new Promise(resolve => setTimeout(resolve, 15 + attempt * 20)); continue; }
-          throw error;
-        }
-      }
-    } catch (error) {
-      if (handle) await handle.close().catch(() => {});
-      await fsp.unlink(tmp).catch(() => {});
-      throw error;
-    }
-  }
-  const writeBytes = file => async bytes => {
-    if (bytes === null) { await fsp.unlink(file).catch(error => { if (error.code !== 'ENOENT') throw error; }); return; }
-    await writeFileAtomic(file, Buffer.from(bytes));
-  };
-  const fileKeys = () => WorkDataKeys.create({ protector: LocalSecretCrypto, enabled: () => false, store: { read: async () => {
-    const bytes = await readBytes(headerFile()); if (bytes === null) return WorkDataKeys.empty(); return JSON.parse(bytes.toString('utf8'));
-  } } });
-  // Self-describing v2 containers: the AEAD open proves a master without trusting any header.
-  async function samples(limit) {
-    const found = [];
-    let examined = 0;
-    for (const family of ['sessions', 'memory', 'agent-runs', 'missions', 'scheduler', 'steward']) {
-      let names = [];
-      try { names = (await fsp.readdir(path.join(paths.data, family), { withFileTypes: true })).filter(entry => entry.isFile() && /\.json$/i.test(entry.name)).map(entry => entry.name).sort(); }
-      catch { continue; }
-      for (const name of names) {
-        if (found.length >= limit || examined >= 4000) return found;
-        examined++;
-        const file = path.join(paths.data, family, name);
-        try {
-          const stat = await fsp.lstat(file); if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 4 * 1024 * 1024) continue;
-          const parsed = JSON.parse(await fsp.readFile(file, 'utf8'));
-          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.workData !== 2) continue;
-          const { workData, ...container } = parsed;
-          if (typeof container.instanceId !== 'string' || !/^[a-f0-9]{32}$/.test(container.instanceId) || !container.envelope) continue;
-          found.push(Object.freeze({ instanceId: container.instanceId, container }));
-        } catch { /* unusable sample: not evidence either way */ }
-      }
-    }
-    return found;
-  }
-  function authenticate(container, master) {
-    const generation = /^work-data-v2\.k([1-9][0-9]?)$/.exec(String(container?.keyId || ''));
-    if (!generation) return null;
-    try {
-      WorkDataCrypto.open(container, master, { purpose: container.purpose, instanceId: container.instanceId, schema: container.schema,
-        scopeId: container.scopeId, recordId: container.recordId, seq: container.seq, generation: Number(generation[1]) });
-      return true;
-    } catch (error) { return error?.code === 'work_data.decrypt_failed' ? false : null; }
-  }
-  const botOwner = () => ExternalBotCredentials.create({ file: botsFile() });
-  async function botsInspect() {
-    let snap;
-    try { snap = await botOwner().snapshotForWorkDataRecovery(); }
-    catch (error) {
-      if (error?.helperMayStillRun === true) throw error;
-      const code = String(error?.code || '');
-      if (code === 'external_credentials.decrypt_failed') return 'locked';
-      if (code === 'external_credentials.storage_unavailable' || code === 'external_credentials.recovery_invalid') return 'damaged';
-      return 'unavailable';
-    }
-    try { return 'healthy'; } finally { snap.release(); }
-  }
-  const vaultHooks = PrivacyCore.configHooks;
-  return {
-    keys: workDataKeys, freshKeys: fileKeys, encrypted: workDataKeyEncryptionMode, samples, authenticate,
-    readHeaderBytes: () => readBytes(headerFile()), writeHeaderBytes: writeBytes(headerFile()),
-    stage: value => fileKeys().stageRecovered(value),
-    openPackage: (serialized, password) => WorkDataRecovery.open(serialized, password),
-    vault: typeof vaultHooks.snapshotForWorkDataRecovery === 'function' ? {
-      readBytes: () => readBytes(vaultFile()), writeBytes: writeBytes(vaultFile()),
-      snapshot: () => vaultHooks.snapshotForWorkDataRecovery(), stage: value => vaultHooks.stageRecoveredForWorkData(value),
-      clear: () => { if (typeof vaultHooks.clear === 'function') vaultHooks.clear(); },
-    } : null,
-    bots: {
-      readBytes: () => readBytes(botsFile()), writeBytes: writeBytes(botsFile()), inspect: botsInspect,
-      stage: ({ bytes, portable }) => botOwner().stageRecoveredForWorkData({ state: JSON.parse(bytes.toString('utf8')), portable }),
-    },
-    // Weak (instanceId-only) proof: keep the replaced header beside the data, never under a protected name.
-    async keepSideCopy(bytes) {
-      const dir = path.join(paths.data, 'key-rewrap-backups');
-      await fsp.mkdir(dir, { recursive: true });
-      const file = path.join(dir, 'previous-header-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + crypto.randomBytes(4).toString('hex') + '.json');
-      const handle = await fsp.open(file, 'wx', 0o600);
-      try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
-      return file;
-    },
-    removeSideCopy: file => fsp.unlink(file),
-    // Torn temporaries of an interrupted earlier run of this command (its own exclusive prefix only).
-    async cleanupTemporaries() {
-      let names = [];
-      try { names = await fsp.readdir(paths.data); } catch { return; }
-      for (const name of names) if (WORK_DATA_REWRAP_TEMP.test(name)) await fsp.unlink(path.join(paths.data, name)).catch(() => {});
-    },
-    // Test-only fault injection; inert unless this explicit test variable names the point.
-    fault(point) {
-      if (process.env.RUYI_TEST_WORK_DATA_REWRAP_FAULT === point) throw refuse('rewrap_test_fault');
-    },
-  };
-}
-// 150 W6: user-facing recovery CLI (no UI needed): rewrap this root's key header from a full
-// recovery package. The password is read only from the keyboard (hidden), a pipe or
-// --password-file, never from argv; the package and password are read before the root is owned,
-// then the same owner/inspection/bind path as doctor runs the orchestrator in 01o.
-function workDataRewrapRefusal(suffix) {
-  return Object.assign(new Error('work_data_key.' + suffix), { code: 'work_data_key.' + suffix, apiCode: 'work_data_key.' + suffix, retry: false });
-}
-// Password bytes from a file or a pipe: UTF-8 (with or without BOM) or UTF-16LE/BE with BOM, as
-// Notepad, PowerShell and cmd write them. Only the line break is removed; spaces are kept verbatim.
-function workDataRewrapPasswordFromBytes(bytes) {
-  let text;
-  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) text = bytes.subarray(2, 2 + ((bytes.length - 2) & ~1)).toString('utf16le');
-  else if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
-    const swapped = Buffer.from(bytes.subarray(2, 2 + ((bytes.length - 2) & ~1)));
-    try { text = swapped.swap16().toString('utf16le'); } finally { swapped.fill(0); }
-  } else text = bytes.toString('utf8');
-  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
-  const end = text.search(/\r\n|\n|\r/);
-  return end < 0 ? text : text.slice(0, end);
-}
-function workDataRewrapHiddenPrompt(label) {
-  return new Promise((resolve, reject) => {
-    // Multi-byte safe: a UTF-8 character split across reads is decoded whole (no per-chunk toString).
-    const input = process.stdin, chars = [], decoder = new (require('node:string_decoder').StringDecoder)('utf8');
-    let done = false;
-    const finish = (error, value) => {
-      if (done) return; done = true;
-      input.removeListener('data', onData); input.removeListener('end', onEnd); input.removeListener('error', onEnd);
-      try { input.setRawMode(false); } catch { /* best effort */ }
-      input.pause(); process.stderr.write('\n');
-      if (error) reject(error); else resolve(value);
-    };
-    function onEnd() { finish(workDataRewrapRefusal('rewrap_password_unreadable')); }
-    function onData(data) {
-      for (const ch of decoder.write(data)) {
-        if (ch === '\r' || ch === '\n') return finish(null, chars.join(''));
-        if (ch === '\u0003' || ch === '\u0004') return finish(workDataRewrapRefusal('rewrap_password_unreadable'));
-        if (ch === '\u0008' || ch === '\u007f') { chars.pop(); continue; }
-        chars.push(ch);
-      }
-    }
-    process.stderr.write(label);
-    input.on('end', onEnd); input.on('error', onEnd);
-    input.setRawMode(true); input.resume(); input.on('data', onData);
-  });
-}
-async function readWorkDataRewrapPassword(file) {
-  if (file !== undefined) {
-    let bytes;
-    try {
-      const stat = await fsp.lstat(file);
-      if (!stat.isFile() || stat.size > 8192) throw workDataRewrapRefusal('rewrap_password_unreadable');
-      bytes = await fsp.readFile(file);
-      return workDataRewrapPasswordFromBytes(bytes);
-    } catch (error) { if (error?.code === 'work_data_key.rewrap_password_unreadable') throw error; throw workDataRewrapRefusal('rewrap_password_unreadable'); }
-    finally { if (bytes) bytes.fill(0); }
-  }
-  if (process.stdin.isTTY) return workDataRewrapHiddenPrompt('恢复包口令 / Recovery package password: ');
-  // A pipe: read to EOF (bounded) so a UTF-16 line break byte cannot cut a character in half.
-  const chunks = []; let size = 0, all;
-  try {
-    for await (const chunk of process.stdin) {
-      size += chunk.length; chunks.push(chunk);
-      if (size > 8192) throw workDataRewrapRefusal('rewrap_password_unreadable');
-    }
-    all = Buffer.concat(chunks);
-    return workDataRewrapPasswordFromBytes(all);
-  } finally { for (const chunk of chunks) chunk.fill(0); if (all) all.fill(0); }
-}
-async function runWorkDataKeyRewrap() {
-  const raw = process.argv.slice(2);
-  // Refuse any password-like option before anything else is read or owned; the refusal never echoes it.
-  if (raw.some(value => /^--?pass(?:word|phrase)?(?:=|$)/i.test(value))) throw workDataRewrapRefusal('rewrap_password_argv_forbidden');
-  const options = {};
-  for (let i = 1; i < raw.length; i += 2) {
-    const name = raw[i], value = raw[i + 1];
-    if (!['--package', '--password-file'].includes(name) || Object.hasOwn(options, name) || typeof value !== 'string' || !value || value.startsWith('--')) throw workDataRewrapRefusal('rewrap_usage');
-    options[name] = path.resolve(value);
-  }
-  if (raw[0] !== WorkDataKeyRewrap.COMMAND || !options['--package']) throw workDataRewrapRefusal('rewrap_usage');
-  let serialized;
-  try {
-    const stat = await fsp.lstat(options['--package']);
-    if (!stat.isFile() || stat.size > WorkDataRecovery.LIMITS.serialized) throw new Error('package');
-    serialized = await fsp.readFile(options['--package'], 'utf8');
-  } catch { throw workDataRewrapRefusal('rewrap_package_unreadable'); }
-  let password = await readWorkDataRewrapPassword(options['--password-file']);
-  const trailingSpace = /\s$/.test(password);
-  try {
-    let root = '';
-    const result = await withSelectedWorkDataRoot(async () => {
-      root = paths.data;
-      const host = workDataKeyRewrapHost();
-      try {
-        await host.cleanupTemporaries();
-        const outcome = await WorkDataKeyRewrap.create(host).rewrap({ serialized, password });
-        logEvent({ kind: 'work_data_key_rewrap', ok: true, changed: outcome.changed, workDataKey: outcome.workDataKey, credentialVault: outcome.credentialVault,
-          externalBotCredentials: outcome.externalBotCredentials, unreadableRecords: outcome.unreadableRecords || 0, proof: outcome.proof || 'sealed-records' });
-        return outcome;
-      } catch (error) {
-        logEvent({ kind: 'work_data_key_rewrap', ok: false, code: String(error?.code || 'unknown').slice(0, 80), rolledBack: error?.rolledBack === true });
-        throw error;
-      }
-    }).catch(error => {
-      if (error?.code === 'DATA_ROOT_IN_USE') throw workDataRewrapRefusal('rewrap_root_busy');
-      if (error?.code === 'work_data_recovery.authentication' && trailingSpace && !Object.isFrozen(error)) error.passwordTrailingSpace = true;
-      throw error;
-    });
-    console.log('数据目录 / Data root: ' + root);
-    console.log(result.changed
-      ? '已用完整恢复包重新包裹密钥，现在可以照常启动如意。 / Key rewrapped from the full recovery package; start Ruyi normally.'
-      : '当前密钥可以正常解开，无需重新包裹。 / The current key unlocks normally; no rewrap was needed.');
-    if (result.externalBotCredentials === 'locked') console.log('外部机器人凭据无法从这个恢复包恢复（导出后有改动或不在包里），请在「设置 → 外部渠道」重新填写机器人密钥。 / External bot secrets could not be restored from this package; re-enter them in Settings.');
-    if (result.unreadableRecords) console.log(`有 ${result.unreadableRecords} 条加密记录本身已损坏、读不出；其余记录已核对与恢复包一致。 / ${result.unreadableRecords} sealed record(s) are themselves unreadable; the rest match the package.`);
-    if (result.proof === 'instance-id') console.log('没有可核对的加密记录，仅按密钥标识核对；原密钥头已另存到数据目录的 key-rewrap-backups 文件夹。 / No sealed record to verify against; the previous header was kept in key-rewrap-backups.');
-    if (options['--password-file']) console.log('请删除口令文件：' + options['--password-file'] + ' / Delete the password file now.');
-    console.log(JSON.stringify(result));
-    return result;
-  } finally { password = ''; serialized = ''; }
-}
+const GONE_COMMAND = '这个命令已经没有了，也没有改动任何文件。要把以前加密的工作数据转成普通数据，请双击程序文件夹里的 Convert-Encrypted-Data.cmd。\nThis command is gone; no file was changed. To turn work data that was encrypted earlier into normal data, run Convert-Encrypted-Data.cmd in the program folder.';
 async function main() {
   const argv = parseArgs(process.argv.slice(2));
   const command = argv._[0] || 'serve';
@@ -577,61 +166,10 @@ async function main() {
     console.log(/v/i.test(process.argv[2]) ? VERSION : `Ruyi ${VERSION}\nUsage: Ruyi.exe [serve --port <n> | doctor --human | --version]`);
     return;
   }
-  if(['work-data-maintenance','work-data-successor'].includes(command)&&typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.connect)await DesktopLifetimeHooks.connect();
-  // Detect the raw option before parseArgs can consume a following "doctor" as
-  // its value or hide an =value spelling among ordinary doctor options.
-  const raw = process.argv.slice(2);
-  const transitionOptions=['--settle-work-data-transition','--retire-work-data-transition'];
-  if (raw.some(value => transitionOptions.some(option=>value===option||value.startsWith(option+'=')))) {
-    if (raw.length !== 2 || raw[0] !== 'doctor' || !transitionOptions.includes(raw[1])
-      || argv[raw[1].slice(2)] !== true || argv._.length !== 1 || Object.keys(argv).length !== 2)
-      throw Object.assign(Error('work_data_setup.private_command_invalid'), {code:'work_data_setup.private_command_invalid',retry:false});
-    const retireInverse=raw[1]==='--retire-work-data-transition';
-    const result = await WorkDataRuntimeHost.create().recoverPreparedTransition({base:dataRoot(),settleForward:!retireInverse,retireInverse});
-    console.log(JSON.stringify(result));return result;
-  }
-  if (raw.some(value => value === '--recover-work-data-intent' || value.startsWith('--recover-work-data-intent='))) {
-    if (raw.length !== 2 || raw[0] !== 'doctor' || raw[1] !== '--recover-work-data-intent'
-      || argv['recover-work-data-intent'] !== true || argv._.length !== 1 || Object.keys(argv).length !== 2)
-      throw Object.assign(Error('work_data_setup.private_command_invalid'), {code:'work_data_setup.private_command_invalid',retry:false});
-    let result;
-    try { result = await WorkDataRuntimeHost.create().recoverCompletedIntent({base:dataRoot()}); }
-    catch (error) { try { reportWorkDataRecoveryCauses(error); } catch { /* reporting never masks the failure */ } throw error; }
-    console.log(JSON.stringify(result));return result;
-  }
-  if (raw.some(value => value === '--recover-work-data-source' || value.startsWith('--recover-work-data-source='))) {
-    if (raw.length !== 2 || raw[0] !== 'doctor' || raw[1] !== '--recover-work-data-source'
-      || argv['recover-work-data-source'] !== true || argv._.length !== 1 || Object.keys(argv).length !== 2)
-      throw Object.assign(Error('work_data_setup.private_command_invalid'), {code:'work_data_setup.private_command_invalid',retry:false});
-    const factory = WorkDataRuntimeHost.create();
-    let result;
-    try { result = await factory.recoverSource({base:dataRoot()}); }
-    catch (error) { try { reportWorkDataRecoveryCauses(error); } catch { /* reporting never masks the failure */ } throw error; }
-    console.log(JSON.stringify(result));
-    return result;
-  }
-  if (command === WorkDataVerifierEntry.COMMAND) {
-    const rawVerifierArgv = process.argv.slice(2);
-    if (rawVerifierArgv.length !== 1 || rawVerifierArgv[0] !== WorkDataVerifierEntry.COMMAND || argv._.length !== 1 || Object.keys(argv).length !== 1) throw Object.assign(Error('work_data_setup.private_command_invalid'), {code:'work_data_setup.private_command_invalid'});
-    return WorkDataVerifierEntry.create().run();
-  }
-  if (command === 'work-data-maintenance' || command === 'work-data-successor') {
-    if (argv._.length !== 1 || Object.keys(argv).length !== 1) throw Object.assign(Error('work_data_setup.private_command_invalid'), {code:'work_data_setup.private_command_invalid'});
-    const cold = command === 'work-data-maintenance';
-    // 13au owns the private-process composition. Cold re-uses the strict argv and
-    // builds the cold host itself; the successor receives the normal serve entry
-    // as an explicit dependency so acquire/inspect/bind/configure/inbox/activate
-    // stay in one reviewed startup path.
-    if (typeof WorkDataRuntimeHost !== 'undefined' && WorkDataRuntimeHost) {
-      if (cold && typeof WorkDataRuntimeHost.startColdMaintenance === 'function') return WorkDataRuntimeHost.startColdMaintenance();
-      if (!cold && typeof WorkDataRuntimeHost.startSuccessorMaintenance === 'function') return WorkDataRuntimeHost.startSuccessorMaintenance({startServe:options => startWorkbenchServe(options)});
-    }
-    const run = cold ? WorkDataMaintenanceRuntimeHooks.runCold : WorkDataMaintenanceRuntimeHooks.runSuccessor;
-    if (typeof run !== 'function') throw Object.assign(Error('work_data_setup.worker_unavailable'), {code:'work_data_setup.worker_unavailable'});
-    return run();
-  }
-  if (command === 'serve') return serveWithWorkDataBootRecovery(argv);
-  if (typeof WorkDataKeyRewrap !== 'undefined' && command === WorkDataKeyRewrap.COMMAND) return runWorkDataKeyRewrap();
+  // Texts of 3.1 and 3.2 name these. The words are looked at before parseArgs is believed: it takes a following "doctor" for the value
+  // of the switch, and without a command the server would start.
+  if (command === 'work-data-rewrap-key' || process.argv.slice(2).some(value => /^--(?:recover|settle|retire)-work-data-/.test(value))) { console.error(GONE_COMMAND); process.exitCode = 1; return; }
+  if (command === 'serve') return serveFromCommandLine(argv);
   if (command === 'mcp') return startMcp();
   if (command === 'install') return withSelectedWorkDataRoot(() => installIntegration());
   if (command === 'doctor') {
@@ -658,10 +196,8 @@ if (require.main === module) {
     if (workDataCliHelperUnknown(err)) {
       holdWorkDataCliOwner();console.error('work_data_setup.native_helper_uncertain');return;
     }
-    const recoveryHelp = (typeof workDataKeyGuidance === 'function' ? workDataKeyGuidance(err) : '') || PrivacyCore.configHooks.startupGuidance?.(err);
+    const recoveryHelp = PrivacyCore.configHooks.startupGuidance?.(err);
     console.error(recoveryHelp || err.stack || err.message || String(err));
-    // 3.2: encrypted data that does not open names the program that can turn it into normal data.
-    try { const help = await DataBackupHooks.failedStartHelp?.(err); if (help) console.error(help); } catch { /* the reason above stays */ }
     if (err?.code === 'credential_vault.reference_collision') {
       // Acknowledge this pre-listen refusal on the private desktop channel before exiting.
       // Any other failure stays on the existing unexpected-exit path.

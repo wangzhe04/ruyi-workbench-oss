@@ -63,26 +63,23 @@ const pwSrc = constBlock(src, 'PROMPT_WAIT_UNLIMITED_MS') + '\n' + functionBlock
 assert.ok(constBlock(src, 'PROMPT_WAIT_UNLIMITED_MS') && functionBlock(src, 'promptWaitMs'));
 ok(Boolean(pwSrc), 'P 源抽取 promptWaitMs(04:0/缺省 = 不限时)');
 const promptWaitMs = new Function(pwSrc + '\nreturn promptWaitMs;')();
-// Capture and registration use the real consumer implementation, with this clock
-// fixture's original AbortSignal. Only disk persistence and command-core fallback
-// remain isolated as before; neither consumer authority check is replaced.
-const turnOwners = new Map(), liveChildren = new Map(), consumerOrigins = new WeakMap();
+// Only disk persistence and command-core fallback are isolated here.
+const turnOwners = new Map();
 // permission_request also derives its display target from the original invocation.
 const targetNameSource = constBlock(src, 'TOOL_INVOKE_TARGET_NAME');
 assert.ok(targetNameSource, 'TOOL_INVOKE_TARGET_NAME source unavailable');
-const dependencyNames = ['captureInterventionConsumer', 'registerInterventionConsumer', 'assertInterventionConsumer',
-  'assertSessionExecutionOwner', 'revalidateSessionExecutionPermission', 'permissionDisplayTarget', 'unwrapToolInvokeCall',
+const dependencyNames = ['assertSessionExecutionOwner', 'revalidateSessionExecutionPermission', 'permissionDisplayTarget', 'unwrapToolInvokeCall',
   'normalizeToolInvokeArgs', 'toolInvokeEnvelopeRepair', 'toolInvokeInnerEnvelope'];
 const dependencySource = dependencyNames.map(name => {
   const body = functionBlock(src, name); assert.ok(body, 'permission dependency missing: ' + name); return body;
 }).join('\n');
-const { requestNativePermission, assertInterventionConsumer } = new Function(
+const { requestNativePermission } = new Function(
   'makeId', 'toolIsRevertible', 'pendingPermissions', 'setTimeout', 'clearTimeout', 'registerIntervention', 'settleIntervention',
-  'runAutomaticInterventionDecision', 'schedulerAskWaitOverrideMs', 'promptWaitMs', 'turnSettlers', 'activeChildren', 'interventionConsumerOrigins', 'permissionCardFacts', 'permissionOwnFolder',
-  targetNameSource + '\n' + dependencySource + '\n' + permissionSource + '\nreturn { requestNativePermission, assertInterventionConsumer };'
+  'runAutomaticInterventionDecision', 'schedulerAskWaitOverrideMs', 'promptWaitMs', 'turnSettlers', 'permissionCardFacts', 'permissionOwnFolder', 'threadConsentMark',
+  targetNameSource + '\n' + dependencySource + '\n' + permissionSource + '\nreturn { requestNativePermission };'
 )(makeId, toolIsRevertible, pending, setTimeoutF, clearTimeoutF, () => {}, () => {}, (_command, fallback) => fallback(),
-  sid => Number(schedulerAskWait.get(String(sid))) || 0, promptWaitMs, turnOwners, liveChildren, consumerOrigins, () => ({}), () => false);
-const origin = () => ({ owner: null, reg: null, signal: new AbortController().signal });
+  sid => Number(schedulerAskWait.get(String(sid))) || 0, promptWaitMs, turnOwners, () => ({}), () => false, sid => 'mark-of-' + sid);
+const origin = () => ({ owner: null });
 
 (async () => {
   const settle = p => Promise.race([p, sleep(0).then(() => '__pending__')]);
@@ -94,6 +91,7 @@ const origin = () => ({ owner: null, reg: null, signal: new AbortController().si
     const d = await p;
     ok(d.behavior === 'deny' && !d.pausedTimeout, 'P(1) 无 pause:基础超时→deny(非 pausedTimeout)');
     ok(events.some(e => e.type === 'permission_request') && !events.some(e => e.type === 'permission_paused'), 'P(1) 只发 permission_request,不发 permission_paused');
+    ok(events.find(e => e.type === 'permission_request').consentMark === 'mark-of-s1', 'P(1) 请求带着这条线程此刻的同意记号(「这条线程里不再问我」到哪里为止)');
   }
   // (2) pause 启用:基础超时→发 permission_paused + onPause;延长到 TTL→回落 deny(pausedTimeout)。
   {
@@ -114,7 +112,6 @@ const origin = () => ({ owner: null, reg: null, signal: new AbortController().si
     const rid = events.find(e => e.type === 'permission_request').requestId;
     const entry = pending.get(rid);
     ok(!!entry, 'P(3) pending 有该 requestId 条目');
-    assertInterventionConsumer(entry);
     clearTimeoutF(entry.timer); pending.delete(rid); entry.resolve({ behavior: 'allow', updatedInput: { path: 'b' } }); // 模拟 UI 决定
     const d = await p;
     ok(d.behavior === 'allow' && d.updatedInput.path === 'b', 'P(3) pause 窗口内 UI 决定 allow→按决定返回(不被 TTL 覆盖)');
@@ -124,7 +121,7 @@ const origin = () => ({ owner: null, reg: null, signal: new AbortController().si
     timers = []; const events = [];
     const p = requestNativePermission('s4', 'powershell_run', {}, e => events.push(e), 120000, 'exec', { enabled: true, ttlMs: 2700000, onPause: () => {} }, origin());
     const rid = events.find(e => e.type === 'permission_request').requestId;
-    const entry = pending.get(rid); assertInterventionConsumer(entry); clearTimeoutF(entry.timer); pending.delete(rid); entry.resolve({ behavior: 'deny', message: 'user denied' }); // 基础超时前决定
+    const entry = pending.get(rid); clearTimeoutF(entry.timer); pending.delete(rid); entry.resolve({ behavior: 'deny', message: 'user denied' }); // 基础超时前决定
     const d = await p;
     ok(d.behavior === 'deny' && !events.some(e => e.type === 'permission_paused'), 'P(4) 基础超时前决定→不进 pause 窗口(无 permission_paused)');
   }
@@ -151,28 +148,6 @@ const origin = () => ({ owner: null, reg: null, signal: new AbortController().si
     schedulerAskWait.delete('s6');
   }
 
-  // The real registration must bind the original consumer and exact permission
-  // input. A missing origin, changed input, or stopped consumer never authorizes.
-  {
-    timers = []; const orphanEvents = [];
-    const orphan = requestNativePermission('s7-missing', 'file_write', { path: 'no-consumer' }, e => orphanEvents.push(e), 120000, 'edit', null);
-    const orphanId = orphanEvents.find(e => e.type === 'permission_request').requestId, orphanEntry = pending.get(orphanId);
-    assert.throws(() => assertInterventionConsumer(orphanEntry), { code: 'intervention.consumer_unavailable' });
-    clearTimeoutF(orphanEntry.timer); pending.delete(orphanId); orphanEntry.resolve({ behavior: 'deny', message: 'no original consumer' });
-    assert.equal((await orphan).behavior, 'deny');
-    const events = [], controller = new AbortController(), input = { path: 'owned-input' };
-    const p = requestNativePermission('s7', 'file_write', input, e => events.push(e), 120000, 'edit', null,
-      { owner: null, reg: null, signal: controller.signal });
-    const rid = events.find(e => e.type === 'permission_request').requestId, entry = pending.get(rid);
-    assertInterventionConsumer(entry);
-    assert.throws(() => assertInterventionConsumer({}), { code: 'intervention.consumer_unavailable' });
-    input.path = 'changed-input';
-    assert.throws(() => assertInterventionConsumer(entry), { code: 'intervention.consumer_input_changed' });
-    input.path = 'owned-input'; assertInterventionConsumer(entry); controller.abort();
-    assert.throws(() => assertInterventionConsumer(entry), { code: 'intervention.consumer_changed' });
-    clearTimeoutF(entry.timer); pending.delete(rid); entry.resolve({ behavior: 'deny', message: 'fixture owner stopped' });
-    ok((await p).behavior === 'deny', 'P(6) 真实 consumer 注册拒绝缺失来源、输入变化与停止,清理仍只拒绝');
-  }
 
   console.log('');
   if (fail) { console.log('AUTONOMY-PAUSE E2E: FAIL (' + fail + ')'); process.exit(1); }

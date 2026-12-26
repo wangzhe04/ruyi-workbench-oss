@@ -219,8 +219,8 @@ try {
 
   // ─────────── C. legacy permission 适配器(/api/permission/decision) ───────────
   snap('(C1) permission 浏览器无 token', await requestJson('/api/permission/decision', { requestId: 'perm_x', behavior: 'deny' }, { origin: 'http://evil.example' }), 403, AUTH_403);
-  // 真实行为:answerPermission 返回字符串 error,json() 统一包成 api.request_failed 信封(快照锁定现状)
-  const P_UNKNOWN = { ok: false, error: { code: 'api.request_failed', params: {}, message: 'unknown or expired request' } };
+  // 3.3:有自己的码(以前是 json() 兜底的 api.request_failed,中文页面上只剩这一句英文)。状态码与 message 不变。
+  const P_UNKNOWN = { ok: false, error: { code: 'permission.not_pending', params: {}, message: 'unknown or expired request' } };
   snap('(C2) 未知 requestId', await requestJson('/api/permission/decision', { requestId: 'perm_missing', behavior: 'deny' }, { token }), 404, P_UNKNOWN);
 
   const writeTarget = path.join(HOME, 'snap-target.txt');
@@ -256,7 +256,7 @@ try {
   snap('(E3) pool 缺 poolId', await requestJson('/api/agent-runs/run_x', { sessionId: sid, action: 'pool_reject' }, { token }),
     400, { ok: false, error: { code: 'api.request_failed', params: {}, message: 'poolId required' } });
   snap('(E4) pool 死 run', await requestJson('/api/agent-runs/run_dead', { sessionId: sid, action: 'pool_reject', poolId: 'pool_x' }, { token }),
-    409, { ok: false, error: { code: 'api.request_failed', params: {}, message: '运行已结束;可在新运行中执行该任务' } });
+    409, { ok: false, error: { code: 'agent_run.already_ended', params: {}, message: '运行已结束;可在新运行中执行该任务' } });
 
   // ─────────── S. 静态锚:五端点+contract 路由在源码与 ROUTE_AUTH 的既定等级 ───────────
   ok(src.includes("pathname.match(/^\\/api\\/missions\\/([^/]+)\\/interventions\\/([^/]+)\\/decision$/)"), '(S) contract 路由仍在 13d');

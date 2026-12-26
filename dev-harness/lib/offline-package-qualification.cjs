@@ -12,8 +12,9 @@ const { RELEASE_DOCUMENTS } = require('./release-documents');
 const { startFakeProvider, textFrames, toolCallFrames } = require('./fake-openai-provider');
 const { killOwnTree } = require('./kill-own-tree');
 const { getFreePort } = require('../free-port');
-const { observeHeldChild, knownClosed, knownCleanup, retainProviderStartup } = require('./external-bots-c2/actual-http-fixture.cjs');
+const { observeHeldChild, knownClosed, knownCleanup, retainProviderStartup } = require('./held-child.cjs');
 const { assertSameDirectory } = require('./same-directory');
+const { sealedFolder } = require('./sealed-data-maker');
 const { ownersClosed, retainUnknownOwners } = require('./offline-package-retention.cjs');
 const BUDGET = Object.freeze({ archive: 600000, startup: 120000, productionChild: 90000, request: 90000, mediaPrepare: 180000, cleanup: 45000 });
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
@@ -102,9 +103,9 @@ function bitmap() {
   return bytes;
 }
 
-// The picture test belongs to plain data. The encrypted mode repeats it for as long as that mode exists.
+// 'stopped': data of the withdrawn 3.1 encryption. The program shows its page and changes nothing.
 function packageScenarios({ fullMedia }) {
-  return ['plain', 'encrypted'].map(mode => ({ mode, pictureTest: fullMedia === true }));
+  return [{ mode: 'plain', pictureTest: fullMedia === true }, { mode: 'stopped', pictureTest: false }];
 }
 
 async function qualify(options, runner = createRunner('OFFLINE PACKAGE QUALIFICATION')) {
@@ -223,28 +224,28 @@ async function qualify(options, runner = createRunner('OFFLINE PACKAGE QUALIFICA
     } }), value => { fake = value; }, record, Date.now() + 40 * 60 * 1000);
     fake = await within(providerOwner.started, BUDGET.startup, 'original local fake provider startup');
 
-    // Each mode has a completely new data root and profile. Only the encrypted
-    // case invokes the stage Node production seed before the genuine EXE boots.
+    // Each mode has a completely new data root and profile.
     for (const { mode, pictureTest } of packageScenarios(options)) {
       phase = mode;
       const dir = path.join(output, mode), data = path.join(dir, 'data'), work = path.join(dir, 'workspace'), home = path.join(dir, 'profile');
       fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(work);
       const env = childEnv(home, data, nonce), port = await getFreePort();
+      if (mode === 'stopped') {
+        sealedFolder(data); const before = await census(data), row = held(path.join(stage, 'Ruyi.exe'), ['serve', '--port', String(port)], env, mode + '-exe', false);
+        const page = await until(async () => { if (row.facts.exit) throw Error('actual EXE exited before its page'); const answer = await fetch('http://127.0.0.1:' + port + '/', { signal: AbortSignal.timeout(5000) }).catch(() => null); return answer?.status === 200 && answer.text(); }, 'the page of data that is not opened');
+        assert.match(page, /要先转成普通数据/); assert.ok(page.includes(stage) && fs.existsSync(path.join(stage, 'Convert-Encrypted-Data.cmd')), 'the page names the program folder with the converter');
+        await stop(row); assert.equal((await census(data)).sha256, before.sha256, 'encrypted data is left as it is');
+        report.scenarios.push({ mode, pageSha256: sha(Buffer.from(page)) }); save(); check(true, 'stopped: the genuine EXE shows the page for encrypted data and changes no byte of it'); continue;
+      }
       if (pictureTest) env.RUYI_MEDIA_OCR_LANGUAGE = 'en-US';
-      const config = { configSchema: 14, engineMode: 'interactive', privacyModeV1: 'off', credentialEncryptionV1: false, workDataEncryptionV1: mode === 'encrypted',
+      const config = { configSchema: 14, engineMode: 'interactive', privacyModeV1: 'off', credentialEncryptionV1: false,
         activeProvider: 'qualification', providers: [{ id: 'qualification', type: 'openai-compat', baseUrl: fake.url, model: 'fixture', vision: true }],
         permissionMode: 'bypass', defaultWorkspace: work, workspaces: [{ path: work, read: true, write: true, execute: false }], toolLoadingMode: 'full',
         includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, autoImportKimiCodeMcp: false, enableMcpDropIn: false,
         schedulerEnabledV1: false, stewardEnabledV1: false, stewardThreadBriefV1: false, importAgentInstructions: false,
         contextAutoCompactEnabled: false, runtimeOptimizationShadowV1: false, desktopMcp: { enabled: false, autodetect: false } };
       fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(config));
-      let selected = { mode: 'plaintext', root: data };
-      const production = async (op, extra = {}) => {
-        const jobFile = path.join(dir, op + '-job.json');
-        fs.writeFileSync(jobFile, JSON.stringify({ op, output, stage, data, expectedServerSha, ...extra }), { flag: 'wx' });
-        return JSON.parse(await command(bundledNode, [path.join(__dirname, 'offline-package-production.cjs'), jobFile], env, mode + '-' + op, BUDGET.productionChild));
-      };
-      if (mode === 'encrypted') selected = await production('seed');
+      const selected = { mode: 'plaintext', root: data };
       const row = held(path.join(stage, 'Ruyi.exe'), ['serve', '--port', String(port)], env, mode + '-exe', false);
       let token;
       const request = async (route, { body, method = body === undefined ? 'GET' : 'POST', budget = BUDGET.request } = {}) => {
@@ -267,7 +268,7 @@ async function qualify(options, runner = createRunner('OFFLINE PACKAGE QUALIFICA
       token = runtime.token;
       const bootstrap = await request('/api/bootstrap', { body: {} }); assert.equal(bootstrap.status, 200); assert.equal(bootstrap.json?.token, token);
       const status = await request('/api/status'); assert.equal(status.status, 200);
-      assertSameDirectory(status.json.dataRoot, selected.root); assert.equal(status.json.config?.workDataEncryptionV1, mode === 'encrypted');
+      assertSameDirectory(status.json.dataRoot, selected.root);
       assert.equal(fs.realpathSync.native(status.json.exePath).toLowerCase(), fs.realpathSync.native(path.join(stage, 'Ruyi.exe')).toLowerCase());
       const metrics = await request('/api/metrics'); assert.equal(metrics.status, 200); assert.equal(metrics.json.pid, row.child.pid); assert.match(metrics.json.node, /^v\d+\.\d+\.\d+$/);
       const script = await request('/js/steward-decisions.js'); assert.equal(script.status, 200);
@@ -304,37 +305,6 @@ async function qualify(options, runner = createRunner('OFFLINE PACKAGE QUALIFICA
           prepareCallerMs: BUDGET.mediaPrepare, productTtlAndJobBudgetsUnchanged: true };
       }
       await stop(row);
-      if (mode === 'encrypted') {
-        phase = 'encrypted cold production reader';
-        const physicalBefore = new Map();
-        const headFile = path.join(selected.root, 'sessions', sid + '.json'), headBytes = fs.readFileSync(headFile);
-        physicalBefore.set(headFile, headBytes);
-        const head = JSON.parse(headBytes);
-        const keyHeader = JSON.parse(fs.readFileSync(path.join(selected.root, 'work-data-key-v1.json'), 'utf8'));
-        assert.equal(head.workData, 2); assert.equal(head.purpose, 'session'); assert.equal(head.instanceId, keyHeader.instanceId);
-        assert.equal(head.schema, 2); assert.equal(head.scopeId, 'sessions'); assert.equal(head.recordId, sid);
-        for (const kind of ['messages', 'provider']) {
-          const journalFile = path.join(selected.root, 'sessions', sid + '.' + kind + '.ndjson'), bytes = fs.readFileSync(journalFile);
-          physicalBefore.set(journalFile, bytes);
-          assert.ok(!bytes.includes(scenario.message) && !bytes.includes(scenario.payload));
-          const lines = bytes.toString('utf8').trim().split('\n').map(line => JSON.parse(line)); assert.ok(lines.length > 0);
-          for (let ordinal = 0; ordinal < lines.length; ordinal++) {
-            const line = lines[ordinal]; assert.equal(line.w, 2); assert.equal(line.e.version, 2); assert.equal(line.e.purpose, 'session');
-            assert.equal(line.e.instanceId, keyHeader.instanceId); assert.equal(line.e.scopeId, sid); assert.equal(line.e.recordId, kind + ':' + ordinal); assert.equal(line.e.seq, ordinal);
-          }
-          assert.ok(!fs.existsSync(path.join(data, 'sessions', sid + '.' + kind + '.ndjson')), 'no stable-base session fallback');
-        }
-        assert.ok(!fs.existsSync(path.join(data, 'sessions', sid + '.json')));
-        const cold = await production('inspect', { selected, sessionId: sid });
-        // The optional image adds a third turn. Take the last actual HTTP view
-        // while the server is alive inside protectedImage instead of inventing it.
-        assert.deepEqual(cold.session, scenario.finalHttpSession || plainSession(session));
-        for (const [file, bytes] of physicalBefore) assert.deepEqual(fs.readFileSync(file), bytes, 'cold production history read must not repair/rewrite original sealed bytes');
-        outcome.coldReader = { status: 'PASS', node: cold.node, generation: cold.generation, manifestSha256: cold.manifestSha256,
-          physicalSessionSha256: Object.fromEntries([...physicalBefore].map(([file, bytes]) => [path.basename(file), sha(bytes)])),
-          originalHeadAndBodyBytesUnchanged: true, historyScope: 'id/title/turnSeq and complete messages/providerHistory arrays' };
-        check(true, 'encrypted: stage Node production cold reader matches real EXE history; physical session files are bound sealed records without base fallback');
-      }
       report.scenarios.push(outcome); save(); scenario = null;
     }
     assert.equal(fake.errors.length, 0);

@@ -9,6 +9,7 @@ import { createStewardBoard, STEWARD_FOCUS_THREAD_EVENT } from './steward-board.
 import { createThreadHead } from './thread-head.js';
 import { createQuietCard } from './quiet-card.js';
 import { createStewardDecisions } from './steward-decisions.js';
+import { bindOldTalks } from './steward-old-talks.js';
 import { toast, CONFIG_CHANGED_EVENT } from './util.js';   // 123-M2：安静卡「稍后」建不成那条 reminder 时的一句提示；走查 P0：配置换新的那一个事件名
 import { stewardEscapeStack, byId, STEWARD_POLL_MS_MIN, STEWARD_POLL_MS_DEFAULT, STEWARD_POLL_MS_CONNECTED, STEWARD_POLL_DUE_SLACK_MS as POLL_DUE_SLACK_MS, createPollLifecycle } from './steward-chips.js';   // 117j UX-F3：Esc 逐层的唯一监听点；33 号文 §4：轮询常量（下限/默认/容差）也只有那一份；121-K2b：事件流连着时的兜底节拍同源；轮询生命周期（启停／门控）同一份
 // 33 号文 §4「`steward-shell.js:92,105,108`」：壳模式本机偏好只有一份定义，byId 只有
@@ -112,7 +113,7 @@ export function createStewardShellDomain({
   renderMarkdownInto = null,
   renderFilePreviewInto = null,
   highlightIn = null,
-  resultViews = null, transcript = null,   // 产物与改动面板（artifact-changes.js）、过程（thread-transcript.js）：右栏的三页用它们
+  tailFollow = null, resultViews = null, transcript = null,   // 产物与改动面板（artifact-changes.js）、过程（thread-transcript.js）：右栏的三页用它们
   // 122-L1b（36 号文 §2.13）：首跑向导。组合根手里那一个（session-experience.js 的
   // openOnboardingWizard，工作台空态那枚「开始引导」点的也是它），本文件只做转注入。
   openOnboardingWizard = null,
@@ -300,7 +301,7 @@ export function createStewardShellDomain({
   function pollStewardTick() {
     const due = streamConnected ? STEWARD_POLL_MS_CONNECTED : (stewardPollFast() ? STEWARD_POLL_MS_MIN : pollIntervalMs());
     if (Date.now() - lastStateAt < due - POLL_DUE_SLACK_MS) return;
-    pollStewardState();
+    conversation.renewAges(); pollStewardState();   // 卡头上的「多久以前」跟着同一拍往前走
   }
 
   function pollStewardState() {
@@ -332,7 +333,7 @@ export function createStewardShellDomain({
         // 117l-B2 ①：nudge 与 appendSince 同一道判据、同一分支 —— 有「线程回来了」这件事的
         // 那一刻才播，且必须在追加之前发（头像随即被 moveAvatarTo 搬到新那一行，先播后搬，
         // 光环跟着头像走）。用户自己发的那条回复走的是 sendToSteward，压根不进这个分支。
-        if (isStewardMode() && (lastReply.trigger === 'external' || (!firstSeen && lastReply.trigger === 'inbox'))) { nudgeAvatar(); void conversation.appendSince(''); }
+        if (isStewardMode() && !firstSeen && lastReply.trigger === 'inbox') { nudgeAvatar(); void conversation.appendSince(''); }
         // 问的不是这一页（刷新之前问的、另一个窗口问的）：答完了从记录里补出来。这一页自己正画着的那条不补。
         else if (isStewardMode() && !firstSeen && lastReply.trigger === 'user' && !conversation.streaming()) void conversation.appendSince('');
       }
@@ -456,8 +457,7 @@ export function createStewardShellDomain({
     api, state, t, presence: presenceApi, isStewardMode,
     // 117e：头像菜单的「设置／记忆／行动流水」三项（117c 那里只有「细节」）。菜单只负责调用，
     // 页签切换、滚动与取数全在 steward-settings.js 里。
-    openStewardPanel: section => settings.openPanel(section),
-    openExternalBotSetup: id => settings.openExternalBotSetup(id),
+    openStewardPanel: (section, providerId) => settings.openPanel(section, providerId),
     // 117 走查（用户 2026-09-06）：主端点是命令行引擎时，对话区的「改用『某端点』」按钮经这里写
     // stewardProviderId（走设置域同一个 saveConfigPartial，对话区不碰 /api/config）。
     setStewardProvider: id => saveConfigPartial({ stewardProviderId: id }),
@@ -467,14 +467,14 @@ export function createStewardShellDomain({
     // （js/shell-mode.js 一处实现：切视角 ＋ openSession，不再有返回标记与返回带）。
     openClassicWindow: sessionId => openInWorkbench(sessionId),
     // 117s-C：转注入渲染器。对话区自己不 import 它（A2 锁：本域内相对路径），缺席时回落纯文本。
-    renderMarkdownInto, highlightIn, humanizeToolName,
-    renderFilePreviewInto,
+    renderMarkdownInto, highlightIn, humanizeToolName, renderFilePreviewInto,
     prepareDeliveryRevision: source => composer.beginDeliveryRevision(source),
     openOnboardingWizard,   // 122-L1b（36 号文 §2.13）：管家问候行下那枚「开始引导」，与工作台空态同一个入口
   });
   // 128h-J03:焦点＝右栏抽屉此刻那一条。drawer 在下面才建 —— 这里是个闭包,输入时才调(那时早已就位;
   // 真在建好之前被调到会抛 TDZ,composer 那一侧 try/catch 当「没有焦点」)。
   const composer = createStewardComposer({ api, state, t, isStewardMode, conversation, isProtectedImage });
+  bindOldTalks({ api, t, renderMarkdownInto });
   // 117d：线程抽屉。它自己持有轮询与模式观察者（本文件的 C2a「恰好一处 setInterval」不受影响 ——
   // 抽屉那一处住在 steward-drawer.js 里，与 avatar 轮询各自独立门控）。
   const drawer = createStewardDrawer({ api, state, t, isStewardMode, applyShellMode, openSession });
@@ -491,7 +491,6 @@ export function createStewardShellDomain({
   // 123-M2（37 号文 §3.6）：定时任务展开的最近几次里，点产出线程在【如意内】打开它（不给路径）。
   // 迟绑定 setter —— 上面那一行构造被 steward-settings.static 逐字钉着。
   settings.setOpenThread(sessionId => { void openSession(sessionId); });
-  settings.setExternalDraftImporter(item => composer.importExternalReference(item));
   // 121-K5：工作台视角的线程头（§2.5）。它接替 117g 的「2.0 视窗返回带」：不发取数请求，只读
   // state 与左栏已经取回来的那一行（迟绑定句柄 —— board 在它之后才构造），控件是同一份 chips 工厂。
   let boardHandle = null;
@@ -577,7 +576,7 @@ export function createStewardShellDomain({
   conversation.setWorksThread(sessionId => drawer.worksThread(sessionId));   // 交付卡与右栏的「作品」用同一条线程
   // 3.1 走查：「它最后说」与对话流交付卡走同一条 markdown＋净化路径（本文件只转注入，不 import 渲染器）。
   drawer.setMarkdownRenderer(renderMarkdownInto);
-  drawer.setHighlighter(highlightIn);   // 155 F19：回答里的图要另外去取，只画 markdown 会留一个空白小方块
+  if (tailFollow) drawer.setTailFollow(tailFollow); drawer.setHighlighter(highlightIn);   // 3.3：在跑的回合逐字听着。 155 F19：回答里的图要另外去取，只画 markdown 会留一个空白小方块
   // 155 F20：「现在屏幕上是哪条线程」只在这里答一次。工作台视角 = 中栏那条；管家视角 = 右栏开着的那条，没开就是空串 ——
   // 工作台里上次打开的那条此刻看不见，停止、压缩、导出、Esc 都不许落到它头上。
   function visibleThreadId() {
@@ -716,7 +715,7 @@ export function createStewardShellDomain({
     // 原样通过 —— 既有断言只加不改。
     settings,
     fillStewardSettings: () => settings.fillStewardSettings(),
-    openStewardPanel: section => settings.openPanel(section),
+    openStewardPanel: (section, providerId) => settings.openPanel(section, providerId),
     // 117g/117h：看板与 2.0 视窗子域（组合根一行不加；它们的依赖全在本文件内注入）。
     board,
     threadHead,

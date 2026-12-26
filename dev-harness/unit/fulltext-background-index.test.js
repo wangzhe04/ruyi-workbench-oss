@@ -7,7 +7,7 @@
 //   [G5] S14 向量落盘:重启后不再编码文档片段就有语义命中(不需暖机);加密档下向量文件是密封载体、不落明文;
 //   [G6] S14 删除一条会话只清它自己的向量(盘上与进程内),别的会话不重编;
 //   [G7] 撤权即停:编码途中语义被关 / 会话被改写 → 不再编码、不落盘;
-//   [G8] U5 短查询(「大巴」)余弦 0.58 的噪声不进结果,长查询照常;每条结果标命中方式(lexical / semantic / both)。
+//   [G8] U5 门槛以下的噪声不进「可能相关」;含词的只在第一组,不在第二组重复。
 const { test } = require('node:test');
 const a = require('node:assert/strict');
 const fs = require('node:fs'), fsp = require('node:fs/promises'), path = require('node:path'), vm = require('node:vm');
@@ -15,6 +15,9 @@ const { fixture } = require('../lib/fulltext-owned-producer-fixture');
 const SRC = path.resolve(__dirname, '../../ruyi-workbench/app/src');
 const semanticApi = () => vm.runInNewContext(fs.readFileSync(path.join(SRC, '06ha-semantic-retrieval.js'), 'utf8') + '\nSemanticRetrieval;', { require, Date });
 const MODEL = 'fake-background-encoder';
+// vectors.json(schema 4):逐段的键与原文摘要按 32 字节排在 base64 里。
+const hexRows = value => { const bytes = Buffer.from(value, 'base64'); return Array.from({ length: bytes.length / 32 }, (_, n) => bytes.subarray(n * 32, n * 32 + 32).toString('hex')); };
+const sha = text => require('node:crypto').createHash('sha256').update(text).digest('hex');
 const DESCRIPTOR = { available: true, modelFingerprint: MODEL, modelId: 'synthetic-scalar-model', retrievalThresholds: { search: 0.34 } };
 // 「大巴」「客车」同义 → [1,0,0];「解释」类口头语与「大巴」余弦 0.58(150 U5 实测的噪声量级);其余正交。
 const embed = text => /大巴|客车/.test(text) ? [1, 0, 0] : /解释/.test(text) ? [0.58, Math.sqrt(1 - 0.58 * 0.58), 0] : [0, 0, 1];
@@ -50,7 +53,7 @@ test('[G1] the background builder indexes outside any request; search itself bui
   a.equal(after.results.length, 24);
   a.equal(after.coverage.background.state, 'idle');
   a.ok(index.backgroundComplete(), 'complete flag set after a full pass');
-  a.ok(after.results.every(row => row.matchMode === 'lexical'), 'lexical-only results are marked lexical');
+  a.ok(after.results.every(row => row.match === 'words'), 'every row is marked as containing the words');
 });
 
 test('[G2] a session over its budget is skipped and marked; later sessions still build; retry with a doubled budget succeeds', async t => {
@@ -127,16 +130,15 @@ for (const encrypted of [false, true]) test(`[G5] persisted vectors survive a re
   a.ok(encoder.calls.documents >= 3);
   const file = path.join(indexDir(f), 'S', 'vectors.json'), raw = await fsp.readFile(file, 'utf8');
   if (encrypted) { a.match(raw, /^\{[^\n]*"workData"\s*:\s*3\b/, 'sealed carrier'); a.ok(!raw.includes(MODEL) && !raw.includes('fulltext-window'), 'no plaintext record in the sealed vector file'); }
-  else { const value = JSON.parse(raw); a.equal(value.model, MODEL); a.equal(value.sessionId, 'S'); }
-  const restarted = runtime(), fresh = create(f, { searchRuntime: restarted });
-  const result = await fresh.search('大巴', null, 10, { deferDocumentEncoding: true });
+  else { const value = JSON.parse(raw); a.equal(value.schema, 4); a.equal(value.space, MODEL); a.equal(value.sessionId, 'S'); }
+  const restarted = runtime(), fresh = create(f, { encoder: restarted });
+  const near = await fresh.related('大巴', null, { limit: 10 });
   a.equal(restarted.calls.documents, 0, 'no document fragment is encoded after restart');
   a.equal(restarted.calls.queries, 1, 'only the query is encoded');
-  const synonym = result.results.find(row => row.reference.sessionId === 'S');
-  a.ok(synonym, 'semantic-only hit comes from the persisted vectors');
-  a.equal(synonym.matchMode, 'semantic');
-  a.equal(result.results.find(row => row.reference.sessionId === 'L').matchMode, 'both');
-  a.ok(result.semantic.cachedFragments >= 3);
+  a.equal(near.state, 'ready'); a.equal(near.count.prepared, 3);
+  a.deepEqual(Array.from(near.results, row => row.sid), ['S'], 'the synonym comes from the persisted vectors');
+  a.equal(near.results[0].reference.matchKind, 'semantic');
+  a.deepEqual(Array.from((await fresh.search('大巴', null, 10)).results, row => row.reference.sessionId), ['L']);
 });
 
 test('[G6] deleting one session clears only its own vectors', async t => {
@@ -144,7 +146,7 @@ test('[G6] deleting one session clears only its own vectors', async t => {
   for (const id of ['A', 'B', 'C']) await f.put(id, [{ role: 'user', id, content: id + ' 坐大巴去 ' + id }]);
   const encoder = runtime(), index = create(f, { encoder });
   index.backgroundKick(); await settle(index);
-  await index.search('大巴', null, 10, { deferDocumentEncoding: true });
+  await index.related('大巴', null, { limit: 10 });
   const cached = index.vectorsCached();
   f.catalog.splice(f.catalog.indexOf('B'), 1);
   await index.invalidate('B', true);
@@ -152,15 +154,9 @@ test('[G6] deleting one session clears only its own vectors', async t => {
   a.equal(exists(path.join(indexDir(f), 'A', 'vectors.json')), true);
   a.equal(exists(path.join(indexDir(f), 'C', 'vectors.json')), true);
   a.equal(index.vectorsCached(), cached - 1, 'only the deleted session leaves the in-memory vector cache');
-  // In-request cache (no persisted store): deleting one session must not re-encode the others.
-  const g = await fixture(); t.after(() => g.close());
-  for (const id of ['A', 'B', 'C']) await g.put(id, [{ role: 'user', id, content: id + ' 坐大巴去 ' + id }]);
-  const live = runtime(), plain = create(g, { searchRuntime: live, vectors: false });
-  await plain.step(16); await plain.search('大巴', null, 10);
-  const encoded = live.calls.documents;
-  g.catalog.splice(g.catalog.indexOf('B'), 1); await plain.invalidate('B', true);
-  await plain.search('大巴', null, 10);
-  a.equal(live.calls.documents, encoded, 'remaining sessions keep their cached vectors (pre-fix: the whole cache was cleared)');
+  const encoded = encoder.calls.documents;
+  index.backgroundKick(); await settle(index);
+  a.equal(encoder.calls.documents, encoded, 'the remaining sessions are not encoded again');
 });
 
 test('[G7] revocation mid-encoding stops encoding and nothing stale is persisted', async t => {
@@ -181,27 +177,26 @@ test('[G7] revocation mid-encoding stops encoding and nothing stale is persisted
   encoder.onEncode = null; index.backgroundKick({ force: true }); await settle(index);
   a.ok(encoder.calls.documentTexts.slice(cut).every(text => !/大巴/.test(text)), 'old content is not encoded after the rewrite');
   const raw = JSON.parse(await fsp.readFile(file, 'utf8'));
-  a.equal(Object.keys(raw.entries).length, 1, 'only the rewritten content is persisted');
+  a.equal(raw.count, 1, 'only the rewritten content is persisted');
 });
 
-test('[G8] short queries keep semantic noise out; long queries unchanged; every hit carries its match mode', async t => {
+test('[G8] noise below the floor is not related, near passages are; a literal hit is not repeated', async t => {
   const f = await fixture(); t.after(() => f.close());
   await f.put('L', [{ role: 'user', id: 'l', content: '明天坐大巴去机场' }]);
   await f.put('S', [{ role: 'user', id: 's', content: '长途客车的时刻表' }]);
   await f.put('N', [{ role: 'user', id: 'n', content: '这里再解释一下。' }]);
-  const index = create(f, { searchRuntime: runtime(), vectors: false });
-  await index.step(16);
-  const short = await index.search('大巴', null, 10);
-  const ids = short.results.map(row => row.reference.sessionId);
-  a.ok(ids.includes('L') && ids.includes('S'), 'lexical hit and a high-confidence synonym stay');
-  a.ok(!ids.includes('N'), 'cos 0.58 noise is not admitted for a 2-character query');
-  const modes = Object.fromEntries(short.results.map(row => [row.reference.sessionId, row.matchMode]));
-  a.equal(modes.L, 'both'); a.equal(modes.S, 'semantic');
-  const long = await index.search('明天坐大巴去机场的安排', null, 10);
-  a.ok(long.results.some(row => row.reference.sessionId === 'N' && row.matchMode === 'semantic'), 'longer queries keep the ordinary admission threshold');
-  a.ok(short.semantic.shortQueryFiltered >= 1, 'the short-query filter reports how many semantic-only hits it dropped');
-  const both = short.results.find(row => row.reference.sessionId === 'L');
-  a.match(both.snippet, /大巴/, 'a hit matched both ways keeps the keyword excerpt');
+  // cos 0.65 是无关文字之间常见的数,在门槛(13ao FLOOR)以下,不列。
+  const encoder = runtime(), encode = encoder.encode;
+  encoder.encode = async function (texts, options) { const out = await encode.call(this, texts, options); return { ...out, vectors: texts.map(text => /解释一下/.test(text) ? [0.65, Math.sqrt(1 - 0.65 * 0.65), 0] : embed(text)) }; };
+  const index = create(f, { encoder });
+  index.backgroundKick(); await settle(index);
+  const short = await index.related('大巴', null, { limit: 10 });
+  a.deepEqual(Array.from(short.results, row => row.sid), ['S'], 'the 0.65 passage is below the floor, the literal hit is not repeated');
+  const lower = await index.related('大巴', null, { limit: 10, minimum: 0.6 });
+  a.ok(Array.from(lower.results, row => row.sid).includes('N'), 'a caller with a minimum of its own (observation_recall) is asked by that');
+  const words = await index.search('大巴', null, 10);
+  a.deepEqual(Array.from(words.results, row => [row.reference.sessionId, row.match]), [['L', 'words']]);
+  a.match(words.results[0].snippet, /大巴/);
 });
 
 // ── 4A 复审(v2) ────────────────────────────────────────────────────────────────────────────
@@ -214,10 +209,10 @@ test('[G9] F1 background timers never inherit a request-scoped (restricted) cata
   const als = new AsyncLocalStorage();
   const index = create(f, { policy: { index: true, semantic: false }, extra: { timers: { setTimeout, clearTimeout },
     catalog: async () => { const restricted = als.getStore(); return restricted ? [...restricted] : [...f.catalog]; } } });
-  index.backgroundKick(); for (let n = 0; n < 200 && manifests(f).length < 3; n++) await sleep(20);
+  index.backgroundKick(); for (let n = 0; n < 3000 && manifests(f).length < 3; n++) await sleep(20);
   a.deepEqual(manifests(f), ['S1', 'S2', 'S3']);
   await als.run(['S1'], async () => { index.backgroundKick({ force: true }); await sleep(400); });
-  for (let n = 0; n < 100 && index.backgroundStatus().state !== 'idle'; n++) await sleep(20);
+  for (let n = 0; n < 3000 && index.backgroundStatus().state !== 'idle'; n++) await sleep(20);
   await sleep(200);
   a.deepEqual(manifests(f), ['S1', 'S2', 'S3'], 'a kick inside an exact-session request does not purge other sessions');
 });
@@ -228,16 +223,17 @@ test('[G10] F2 a rebuild prunes vectors of edited-away text; semantic off remove
   await f.put('K', [{ role: 'user', id: 'k1', content: '保留的会话 大巴' }]);
   const policy = { index: true, semantic: true }, encoder = runtime(), index = create(f, { policy, encoder });
   index.backgroundKick(); await settle(index);
-  const file = id => path.join(indexDir(f), id, 'vectors.json'), entries = id => Object.keys(JSON.parse(fs.readFileSync(file(id), 'utf8')).entries).length;
+  const file = id => path.join(indexDir(f), id, 'vectors.json'), stored = id => JSON.parse(fs.readFileSync(file(id), 'utf8')), entries = id => stored(id).count;
   const before = entries('E');
   a.ok(before > 1);
+  a.ok(hexRows(stored('E').texts).includes(sha('第二条 大巴')));
   // Encoder now unavailable: only the lexical rebuild runs, and it must still prune.
   encoder.descriptor = () => ({ available: false, state: 'failed', reason: 'unavailable' });
   // Edit away the second message (a rewind-style truncation); the first message keeps its ordinal and windows.
   await f.put('E', [{ role: 'user', id: 'e1', content: '大巴 已删除的内容 ' + 'x'.repeat(300) }]);
   index.backgroundKick({ force: true }); await settle(index);
   a.equal(entries('E'), before - 1, `the removed message's window is pruned, the rest kept (before ${before})`);
-  const raw = fs.readFileSync(file('E'), 'utf8'); a.ok(!/第二条/.test(raw));
+  a.ok(!hexRows(stored('E').texts).includes(sha('第二条 大巴')), 'nothing of the removed text stays behind');
   a.ok(entries('K') >= 1, 'other sessions untouched');
   policy.semantic = false; policy.index = false; index.backgroundKick(); await settle(index);
   a.equal(fs.existsSync(file('E')), false); a.equal(fs.existsSync(file('K')), false, 'semantic off: vector files removed');
@@ -457,7 +453,7 @@ test('[G18] (b) a background build on a busy host is paced with timed gaps; on a
   a.equal(paced, 0, 'idle host: no paced gaps');
 });
 
-test('[G10] 152 L4: Gemma sessions are background-encoded into schema 2 with the sha256 of each original window', async t => {
+test('[G10] 152 L4: Gemma sessions are background-encoded into schema 4 with the sha256 of each original window', async t => {
   const f = await fixture(); t.after(() => f.close());
   const text = '明天坐大巴去机场';
   await f.put('G', [{ role: 'user', id: 'g', content: text }]);
@@ -469,9 +465,9 @@ test('[G10] 152 L4: Gemma sessions are background-encoded into schema 2 with the
   a.ok(encoder.calls.documents > 0, 'the Gemma model is background-encoded');
   a.ok(encoder.calls.documentTexts.includes(text), 'the original spelling is what gets encoded');
   const value = JSON.parse(await fsp.readFile(path.join(indexDir(f), 'G', 'vectors.json'), 'utf8'));
-  a.equal(value.schema, 2);
-  a.deepEqual(Object.keys(value.texts).sort(), Object.keys(value.entries).sort());
-  a.ok(Object.values(value.texts).includes(require('node:crypto').createHash('sha256').update(text).digest('hex')));
+  a.equal(value.schema, 4);
+  a.equal(hexRows(value.texts).length, hexRows(value.keys).length);
+  a.ok(hexRows(value.texts).includes(sha(text)));
 });
 
 test('a qualified vector space survives restart and a mismatched space forces re-encoding', async t => {
@@ -492,9 +488,9 @@ test('a qualified vector space survives restart and a mismatched space forces re
   await build();
   const file = path.join(indexDir(f), 'SPACE', 'vectors.json');
   const record = JSON.parse(await fsp.readFile(file));
-  a.equal(record.schema, 3);
+  a.equal(record.schema, 4);
   a.match(record.space, /^sha256:[a-f0-9]{64}$/);
-  a.deepEqual(Object.keys(record.texts), Object.keys(record.entries));
+  a.equal(hexRows(record.texts).length, hexRows(record.keys).length);
   await build(); a.equal(encoded, 1);
   await fsp.writeFile(file, JSON.stringify({...record, space:'sha256:' + '0'.repeat(64)}));
   await build(); a.equal(encoded, 2);
@@ -503,32 +499,26 @@ test('a qualified vector space survives restart and a mismatched space forces re
   await build(); a.equal(encoded, 3);
 });
 
-test('a session exceeding the Gemma vector file capacity yields to the next session', async t => {
+test('a session over the passage capacity keeps its newest passages and yields to the next session', async t => {
   const f = await fixture();
   t.after(() => f.close());
-  const clock = virtualClock(f);
-  const large = Array.from({ length: 2000 }, (_, i) => ({ id: 'm' + i, role: 'user', content: 'sample row ' + i }));
-  await f.put('A', large);
+  // 上限 13000 段太大,测不动:用一份把上限改成 100 的 13ao 装索引。
+  const source = name => fs.readFileSync(path.join(SRC, name), 'utf8');
+  const small = source('13ao-session-related.js').replace('PASSAGES_PER_SESSION = 13000', 'PASSAGES_PER_SESSION = 100');
+  a.match(small, /PASSAGES_PER_SESSION = 100,/);
+  const context = { ...f.hookContext, SessionPassages: vm.runInNewContext(small + '\nSessionPassages;', { require, Buffer, Intl }) };
+  const namespace = vm.runInNewContext(source('13ap-session-fulltext-index.js') + '\nSessionFullTextIndex;', context);
+  await f.put('A', Array.from({ length: 300 }, (_, i) => ({ id: 'm' + i, role: 'user', content: 'sample row ' + i })));
   await f.put('B', [{ id: 'last', role: 'user', content: 'next session' }]);
-  const encoder = runtime();
-  encoder.descriptor = () => ({ ...DESCRIPTOR, modelId: 'embeddinggemma-2-text-q4' });
-  const vector = Array(768).fill(0);
-  vector[0] = 1;
-  let count = 0;
-  encoder.encode = async texts => {
-    count += texts.length;
-    // Make each remaining batch exhaust a slice once the file nears its limit.
-    if (count >= 1940) clock.advance(1000);
-    return { ok: true, modelFingerprint: MODEL, vectors: texts.map(() => vector) };
-  };
-  const index = create(f, { encoder });
-  await settle(index, 12);
-  const stored = sid => JSON.parse(fs.readFileSync(path.join(indexDir(f), sid, 'vectors.json'), 'utf8')).entries;
-  a.ok(Object.keys(stored('A')).length < large.length);
-  a.equal(Object.keys(stored('B')).length, 1);
+  await settle(namespace.create({ ...f.host, vectors: true, backgroundPolicy: async () => ({ index: true, semantic: true }), encoder: runtime() }));
+  const stored = sid => JSON.parse(fs.readFileSync(path.join(indexDir(f), sid, 'vectors.json'), 'utf8'));
+  a.equal(stored('A').count, 100);
+  a.equal(stored('A').complete, true);
+  a.ok(hexRows(stored('A').texts).includes(sha('sample row 299')) && !hexRows(stored('A').texts).includes(sha('sample row 0')));
+  a.equal(stored('B').count, 1);
 });
 
-test('a new query scans each reopened Gemma body as often as an in-memory query', async t => {
+test('a reopened index answers new questions from the persisted numbers without encoding or reading a body', async t => {
   const f = await fixture();
   t.after(() => f.close());
   const token = Object.freeze({});
@@ -560,23 +550,17 @@ test('a new query scans each reopened Gemma body as often as an in-memory query'
   a.equal(documents, 2);
 
   let scans = 0;
-  const fresh = create(f, { extra: {
-    semantic: api.SemanticRetrieval.create(encoder),
+  const fresh = create(f, { encoder, extra: {
     async scan(...args) { scans++; return f.host.scan(...args); },
   } });
-  async function measure(query) {
-    scans = 0;
-    const result = await fresh.search(query, null, 5, { method: token, deadline: Date.now() + 15000 });
-    a.equal(result.semantic.coverage, 'complete');
-    a.equal(result.semantic.status, 'ready');
-    a.equal(result.results.length, 0);
-    return scans;
+  for (const question of ['unrelated journey', 'different journey']) {
+    const near = await fresh.related(question, null, { limit: 5 });
+    a.equal(near.state, 'ready');
+    a.equal(near.count.prepared, 2);
+    a.equal(near.results.length, 0);
   }
-  const cold = await measure('unrelated journey');
-  const hot = await measure('different journey');
-  a.ok(hot >= 2, 'each source was verified');
-  a.equal(cold, hot, 'persisted-vector backfill provides the body proofs used by final verification');
-  a.equal(documents, 2, 'both searches used the persisted vectors');
+  a.equal(scans, 0, 'nothing is near: no conversation is read');
+  a.equal(documents, 2, 'both questions used the persisted vectors');
 });
 
 test('restore with changed timestamps reuses verified shards, but edited bodies rebuild', async t => {
@@ -588,7 +572,7 @@ test('restore with changed timestamps reuses verified shards, but edited bodies 
   await build();
   const initial=await get(), vectors=await fsp.readFile(path.join(dir,'vectors.json'));
   a.equal(encoder.calls.documents,1);
-  a.equal(Object.keys(JSON.parse(vectors).entries).length,rows.length);
+  a.equal(JSON.parse(vectors).count,rows.length);
   const file=path.join(f.sessions,'REUSE.messages.ndjson');
   await fsp.utimes(file,new Date(0),new Date(0));
   await build();

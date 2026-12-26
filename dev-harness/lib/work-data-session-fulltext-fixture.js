@@ -15,7 +15,7 @@ async function fixture(options={}){
     workDataKeys:keys,atomicWriteJson:fx.atomicWriteJson,readConfig:async()=>({workDataEncryptionV1:enabled}),paths:{sessions},sessionPath:id=>path.join(sessions,id+'.json'),
     sessionDiskWriteSeq:new Map(),sessionWriteChains:new Map(),sessionDeleteTombstones:new Map(),sessionPermissionModeOverrides:new Map(),sessionDesktopToolsOverrides:new Map()};
   const store=fs.readFileSync(selected('02-session-store.js'),'utf8'),config=actual('01-config.js');
-  const names=['sessionBodyPaths','sessionHeadStore','readSessionHeadText','writeSessionHead','sessionDiskWriteSeqOf','sessionFullTextSequence','createSessionFullTextSource'];
+  const names=['sessionBodyPaths','sealedFileOnly','sessionHeadStore','readSessionHeadText','writeSessionHead','sessionDiskWriteSeqOf','sessionFullTextSequence','createSessionFullTextSource'];
   const parts=[constBlock(config,'RESERVED_SESSION_FILE_IDS'),functionBlock(config,'safeSessionId'),
     constBlock(store,'SESSION_STORAGE_VERSION'),constBlock(store,'SESSION_HEAD_ADAPTER_SCHEMA'),constBlock(store,'sessionFullTextHeadWriteSeq'),constBlock(store,'sessionFullTextHeadWrites'),
     ...names.map(name=>functionBlock(store,name)),functionBlock(actual('13d-core-domain-routes.js'),'sessionSearchRowIsNoise'),
@@ -23,9 +23,11 @@ async function fixture(options={}){
   if(parts.some(part=>!part))throw Error('actual source slice missing');
   const api=vm.runInNewContext(parts.join('\n')+'\n({source:createSessionFullTextSource(),writeSessionHead,safeSessionId,noise:sessionSearchRowIsNoise,terms:retrievalTerms})',
     {...context,assertSessionIdForPath:id=>{if(!/^[A-Za-z0-9_-]{1,64}$/.test(id))throw Error('id invalid');}});
-  const hookContext={require,Buffer,Intl,process,fs,fsp,paths:{sessions},workDataKeys:keys,atomicWriteJson:fx.atomicWriteJson,
+  const SearchWords=vm.runInNewContext(actual('06h1-search-words.js')+'\nSearchWords;',{Intl});
+  const hookContext={require,Buffer,Intl,process,fs,fsp,SearchWords,SessionPassages:null,sessionPath:context.sessionPath,paths:{sessions},workDataKeys:keys,atomicWriteJson:fx.atomicWriteJson,
     WorkDataRootHooks:{mode:value=>value===true},WorkDataMaintenanceHooks:{run:(_kind,work)=>work()},SessionFullTextHooks:{},
     readConfig:context.readConfig,safeSessionId:api.safeSessionId,sessionSearchRowIsNoise:api.noise,retrievalTerms:api.terms,createSessionFullTextSource:()=>api.source,WorkDataStore:fx.store};
+  vm.runInNewContext(actual('13ao-session-related.js')+'\nthis.SessionPassages=SessionPassages;',hookContext);
   const namespace=vm.runInNewContext(fs.readFileSync(options.module||selected('13ap-session-fulltext-index.js'),'utf8')+'\nSessionFullTextIndex;',hookContext);
   const allowed=new Map(),catalog=[];let scopeRevision=0,projectHook=null,scanHook=null,catalogHook=null;
   const target=fx.privacy.createScope({scopeId:'destination',detector:fx.privacy.createDetector({personal:true,knownSecrets:['secret-needle-value']})});
@@ -45,7 +47,7 @@ async function fixture(options={}){
     await fsp.writeFile(path.join(sessions,id+'.messages.ndjson'),lines.length?lines.join('\n')+'\n':'');
     await api.writeSessionHead(id,JSON.stringify({id,storageVersion:2,messageCount:rows.length,...extra.head}));
   }
-  return {directory,sessions,index,host,api,fx,context,hookContext,keys,master,instanceId,catalog,allowed,put,
+  return {directory,sessions,index,host,api,fx,context,storeState:context,hookContext,keys,master,instanceId,catalog,allowed,put,
     project:fn=>projectHook=fn,scan:fn=>scanHook=fn,onCatalog:fn=>catalogHook=fn,changeScope:()=>scopeRevision++,
     restart:()=>namespace.create(host),enable:value=>enabled=value,
     close:async()=>{master.fill(0);await fsp.rm(directory,{recursive:true,force:true});}};

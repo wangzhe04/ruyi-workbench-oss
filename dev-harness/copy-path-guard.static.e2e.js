@@ -147,7 +147,6 @@ ok(jsHits.length === 0, `① public/**/*.js 的代码行零「自己去打开」
 
 // 剪贴板写入白名单 : 每条写明「复制的是内容,不是路径」。
 const ALLOWED_CLIPBOARD = Object.freeze({
-  'external-bot-setup.js': '显式管理用途：仅复制平台协议相对HTTP回调地址与短时配对能力挑战；不是一般会话外发许可，不能用本机状态冒充外部验证。',
   'disclosure-source.js': '共享ClipboardItem activation reservation；仅接收宿主proof核验副本或固定安全摘要，未知来源须宿主核验OFF且不还原任何引用。',
   'provider-settings.js': '118g 后是「复制 JSON(排错用)」次要动作:复制的是模板内容,主动作已改为一键应用',
 });
@@ -188,18 +187,6 @@ ok(hyperlinkCopy.includes("source?.kind==='ref'") && hyperlinkCopy.includes('val
   '② HyperLink 只复制绑定的主动作引用，或经校验的预检用量与本地固定说明，拒绝路径、工具输入及用户原文');
 ok(!/writeText|selectNodeContents|knownOff|privacyState/.test(bootCopySource) && bootCopySource.includes('safeBootDiagText(err)') && bootCopySource.includes('beginClipboardWrite()'),
   '② 启动诊断按钮一律固定安全摘要，无原文复制或自动选择回退');
-// This narrow exception cannot expand into copying passwords, files, commands or arbitrary form values.
-const botSetupSrc = read(PUBLIC, 'js', 'external-bot-setup.js');
-const botSetupCopy = functionBlock(botSetupSrc, 'copy');
-const botCopyArgs = [...botSetupSrc.matchAll(/\bcopy\(([^)]*)\)/g)].map(match => match[1].trim());
-ok(botSetupCopy.length > 0 && JSON.stringify(botCopyArgs) === JSON.stringify(['value', 'connection.callbackPath', 'pairing.code'])
-  && (botSetupSrc.match(/clipboard\??\.writeText\(/g) || []).length === 1
-  && /clipboard\??\.writeText\(value\)/.test(botSetupCopy)
-  && !/(passwords|credentials|\.value|body|localStorage|sessionStorage|filePath|absolutePath)/i.test(botSetupCopy),
-  '② 机器人复制例外严格限于服务端回调地址与配对挑战；秘密、文件路径、命令和表单内容无剪贴板出口');
-const botSetupSnapshot = functionBlock(read(WB, 'app', 'src', '13w-external-bots.js'), 'externalBotSetupSnapshot');
-ok(botSetupSnapshot.includes("callbackPath: '/api/external-bots/callback/' + connection.platform + '?connectionId=' + encodeURIComponent(connection.id)"),
-  '② 机器人回调复制来源固定为平台协议相对HTTP地址，不能替换成本机文件路径');
 ok(!/clipboard/i.test(wizardSrc) && !/clipboard/i.test(viewerSrc),
   '② 向导与手册阅读器仍然零剪贴板(118a-fix 的红线不回潮)');
 
@@ -281,7 +268,7 @@ ok(menuSrc.includes("openHelpDoc({ docId: 'user-guide', anchor: t(helpAnchorKeyF
 
 const tplStart = providerSrc.indexOf('function showMcpTemplateModal(');
 const tplBlock = tplStart >= 0 ? providerSrc.slice(tplStart, providerSrc.indexOf('\n}\n', tplStart)) : '';
-ok(!!tplBlock && tplBlock.includes("t('mcp.apply.apply')") && tplBlock.includes("api('/api/mcp/import-config/apply'"),
+ok(!!tplBlock && tplBlock.includes("t('mcp.apply.apply')") && tplBlock.includes('importMcpServer(server)') && /const importMcpServer = [^\n]*api\('\/api\/mcp\/import-config\/apply'/.test(providerSrc),
   '④ MCP 模板卡的主动作是「一键应用到配置」,走 import-config/apply 写入路径');
 ok(tplBlock.includes("t('mcp.apply.willAdd'") && tplBlock.includes("t('mcp.apply.willOverwrite'") && tplBlock.includes('syncSummary()'),
   '④ 写入前原位展示变更摘要(新增 / 覆盖了哪个连接器),跟着 id 实时更新');
@@ -296,7 +283,7 @@ ok(!/setTimeout\(\(\) => \{ copyBtn\.textContent = '复制'; \}/.test(providerSr
 ok(providerSrc.includes('function mcpErrText(error)') && providerSrc.includes("error.code === 'api.request_failed' && error.message")
   && !/showMcpTemplateModal\(r\.error \|\| /.test(providerSrc),
   '④ MCP 导入错误走 mcpErrText 取人话(不再 [object Object],也不被兜底 code 翻成泛泛的「请求失败」)');
-ok(tplBlock.includes('const skipReason = r && Array.isArray(r.skipped)') && tplBlock.includes('skipReason ||'),
+ok(/const skipped = r && Array\.isArray\(r\.skipped\) && r\.skipped\[0\], skipReason = skipped && apiErrText\(\{ code: skipped\.code, message: skipped\.reason \}\)/.test(tplBlock) && tplBlock.includes('skipReason ||'),
   '④ 应用失败优先显示 skipped[0].reason(那句才说明为什么没写进去)');
 ok(menuSrc.includes("classList.add('help-logs-modal')") && onboardingCss.includes('.modal.help-logs-modal'),
   '④ 日志面板是实底面板(浮层玻璃档会把背后的文字透上来,密排等宽日志读不下去)');
@@ -312,7 +299,7 @@ const applyMissing = applyKeys.filter(k => ['zh-CN', 'en-US'].some(l => !locales
 ok(applyMissing.length === 0, `④ ${applyKeys.length} 条 mcp.apply.* 键在四个 locale 齐备且逐字一致` + (applyMissing.length ? ' -- 缺: ' + applyMissing.join(', ') : ''));
 
 const helpKeys = ['help.menu.title', 'help.menu.userGuide', 'help.menu.adminGuide', 'help.menu.viewLogs',
-  'help.menu.openDataDir', 'help.menu.openLogsDir', 'help.logs.title', 'help.logs.hint', 'help.logs.copyAll',
+  'help.menu.openDataDir', 'help.menu.openLogsDir', 'help.logs.title', 'help.logs.hint',
   'help.logs.lines', 'help.logs.loading', 'help.logs.empty', 'help.logs.none', 'help.logs.loadFailed', 'help.logs.readFailed',
   'help.logs.fileLabel', 'help.open.ok', 'help.open.failed', 'help.open.unknownTarget', 'help.tabHelp'];
 const helpMissing = helpKeys.filter(k => ['zh-CN', 'en-US'].some(l => !locales[l][k] || docsLocales[l][k] !== locales[l][k]));

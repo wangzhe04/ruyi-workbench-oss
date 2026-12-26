@@ -258,19 +258,19 @@ describe('[C] runSubAgentCore:项目角色压不过线程档位(真起 script_ru
 });
 
 describe('[D] runClaudeSubAgentOnce(Claude 引擎):--permission-mode 按夹后的档位', () => {
-  async function claudeArgv(role, parentMode, permModeOverride, toolTier = 'exec') {
+  async function claudeArgv(role, parentMode, permModeOverride, toolTier = 'exec', more = {}, thread = {}) {
     const cap = path.join(root, 'argv-' + Date.now() + '-' + Math.random().toString(36).slice(2) + '.json');
     process.env.WCW_FAKE_ARGV_CAPTURE = cap;
     try {
-      const config = { ...(await I.readConfig()), permissionMode: parentMode };
+      const config = { ...(await I.readConfig()), permissionMode: parentMode, ...more };
       const events = [];
       // The argv-only fake still enters the production node capability path for exec roles.
-      const parentSession = { id: 's_claude_clamp', cwd: ws, turnSeq: 1 }, ctrl = new AbortController();
+      const parentSession = { id: 's_claude_clamp', cwd: ws, turnSeq: 1, ...thread }, ctrl = new AbortController();
       const node = { id: 'clamp-node', attempts: 1, status: 'running' }, runId = 'clamp-argv-run';
       const runtime = { run: { sessionId: parentSession.id, status: 'running', nodes: [node] }, nodeControls: new Map([[node.id, ctrl]]) };
       I.activeAgentRuns.set(runId, runtime);
       try { await I.runClaudeSubAgentOnce({
-        config, parentSession, memoryCliContext: { session: parentSession, workingDir: ws, runId, runtime, node, ctrl, attempt: 1 }, task: 'say hi', displayTask: 'say hi', agentKey: 'k', dependsOn: [], toolTier,
+        config, parentSession, cliNodeContext: { session: parentSession, workingDir: ws, runId, runtime, node, ctrl, attempt: 1 }, task: 'say hi', displayTask: 'say hi', agentKey: 'k', dependsOn: [], toolTier,
         maxIters: 2, onEvent: e => events.push(e), subagentId: 'csub_' + role.id, ctrl, permModeOverride, roleDefinition: role, cwd: ws,
       }); } finally { I.activeAgentRuns.delete(runId); }
       return { argv: JSON.parse(fs.readFileSync(cap, 'utf8')), start: events.find(e => e.type === 'subagent' && e.state === 'start') };
@@ -286,6 +286,19 @@ describe('[D] runClaudeSubAgentOnce(Claude 引擎):--permission-mode 按夹后�
     assert.equal(start.toolTier, 'read');
     assert.equal(start.permissionMode, 'default');
     assert.ok(start.roleClamped);
+  });
+  it('3.3:关掉的桌面工具也不给 Claude 节点,线程自己的开关算数', async () => {
+    const lib = new Map((await I.getAgentRoleLibrary(ws, { permissionMode: 'bypass' })).map(r => [r.id, r]));
+    const denied = async (more, thread) => String(flag((await claudeArgv(lib.get('worker'), 'bypass', undefined, undefined, more, thread)).argv, '--disallowed-tools') || '').split(',').filter(name => /^mcp__ai-computer-control/.test(name));
+    assert.deepEqual(await denied({}), []);
+    assert.ok((await denied({ allowDesktopTools: false })).includes('mcp__ai-computer-control__screenshot'));
+    assert.ok((await denied({}, { desktopTools: false })).includes('mcp__ai-computer-control__screenshot'));
+    assert.deepEqual(await denied({ desktopMcp: { enabled: false } }), ['mcp__ai-computer-control']);
+    // 只读节点按设计不挂桥接面;CLI 却会从用户级配置加载这个组件,直通的档位里要明着拒。
+    const reader = await claudeArgv(lib.get('worker'), 'bypass', undefined, 'read'); assert.ok(String(flag(reader.argv, '--disallowed-tools')).split(',').includes('mcp__ai-computer-control'), reader.argv.join(' '));
+    const capped = await claudeArgv(lib.get('worker'), 'default'); assert.ok(String(flag(capped.argv, '--disallowed-tools')).split(',').includes('mcp__ai-computer-control'), '用户自己的放行规则也不能把它放回来');
+    assert.deepEqual(await denied({}, { mcpServers: ['other'] }), ['mcp__ai-computer-control'], '线程没选它');
+    const shell = String(flag((await claudeArgv(lib.get('worker'), 'bypass', undefined, undefined, { allowCommandTools: false })).argv, '--disallowed-tools')).split(','); assert.ok(shell.includes('Bash') && shell.includes('PowerShell'));
   });
   it('线程 bypass:项目角色不被多管(仍 bypassPermissions);builtin explorer 的 plan 照旧', async () => {
     const lib = new Map((await I.getAgentRoleLibrary(ws, { permissionMode: 'bypass' })).map(r => [r.id, r]));

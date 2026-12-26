@@ -104,7 +104,7 @@ const fake = http.createServer((req, res) => {
       // case — the guard must fire even when the call keeps succeeding). Without the guard this repeats until
       // the 100-iteration budget. call id is stable so the signature stays identical round to round.
       // B3-fix pairing scenario: a SINGLE batch of 6 identical-signature file_write calls with DISTINCT ids.
-      // The sub-turn executes 1..4, aborts at the 5th (SUB_LOOP_ABORT_AT), then must PAIR the remaining ones
+      // The sub-turn executes 1..4, aborts at the 5th (06x LOOP_GUARD_LIMITS), then must PAIR the remaining ones
       // without re-reporting the already-executed 1..4. One request only — the sub-turn aborts within it.
       if (isSubRequest(msgs) && hasTools && userTextOf(msgs).includes('PARALLEL_BATCH')) {
         parallelBatchRequests += 1;

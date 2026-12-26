@@ -46,7 +46,7 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
     const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
     if (await launched.registration) return {};
     const failed = await launched;
-    return stewardFail('thread.not_started', failed && failed.ran !== true && failed.error ? stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : 'the turn did not begin');
+    return stewardFail('thread.not_started', failed && failed.ran !== true && failed.error ? stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : '');   // no reason of its own: the page has a sentence for the code
   }
   // The page can go while this waits (closed, reloaded, stopped). It still has the words, so nothing is delivered any more.
   const gone = () => res.destroyed === true || res.socket?.destroyed === true;
@@ -91,12 +91,14 @@ ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }
   if (stored && !(Number(thread.turnSeq) === turnSeq && open(messages))) return;
   const words = owner.userWords.filter(said => !messages.some(m => m.role === 'user' && m.content === said.content && String(m.createdAt || '') >= said.createdAt));
   if (!words.length && !stored) return;
-  // The reason in words, if there is one in words: a bare code says nothing to a person (the page has its own sentence for it).
+  // The reason in words, if there is one in words. A bare code says nothing to a person; the page has its own sentence for the ones of
+  // the protection, so they are kept as the failure of the turn, as the engines keep theirs (02c).
+  const code = /^privacy\.[a-z_]{1,80}$/.test(String(error)) ? String(error) : '';
   const english = stewardSpeaksEnglish(await readConfig()), why = /^[a-z][\w.:-]*$/i.test(String(error)) ? '' : redact(String(error || '')).slice(0, 500);
   const last = words.length - 1, text = !error ? '' : (english ? 'This turn did not begin. ' : '这一回合没有开始。') + why;
   // Several sentences in a row are one turn, also when it is taken back (02, `overtaken`).
   messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
-    { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
+    { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }, ...(code ? [{ id: 'segment-2', type: 'error', text: code, errorClass: '', code }] : [])] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
   thread.turnSeq = turnSeq;
   if (isUntitledSessionTitle(thread.title)) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;
   if (await saveTurnFinalSession(thread, 'accepted_words', { executionOwner: owner })) Object.assign(session, { messages, turnSeq, title: thread.title });

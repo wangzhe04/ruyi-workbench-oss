@@ -27,7 +27,7 @@ const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` con
 const { URL, pathToFileURL } = require('url');
 
 const APP_NAME = '如意 Ruyi'; // v0.8-S8 品牌落地(原 'Win Claude Workbench';去 Claude 化,开源商标合规)
-const VERSION = '3.2.1';
+const VERSION = '3.3.0';
 // Unique per running server instance; lets an updater prove the process actually restarted
 // after an overlay was applied (a version string alone can't prove a restart happened).
 const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
@@ -58,13 +58,10 @@ const ProxyModelHooks = {};
 const DeliveryHooks = {};
 const MediaImageHooks = {};
 const RuyiHyperLink = {};
-const ExternalBotHooks = {};
 const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};
 const DataBackupHooks = {}; // 3.2: 13bp (backup, restore, moving) → 13 routes, 13ax closing, 14 start
-const WorkDataAttachmentUploadHooks = {};
-const WorkDataMaintenanceWorkerHooks = {};
-const WorkDataMaintenanceRuntimeHooks = {};
+const DataStopHooks = {}; // 3.3: 13bs (data that is not opened) → 13 startServer. Without it the start fails; it never goes on unlooked.
 // Desktop capabilities are consumed before any provider/CLI/helper can inherit env.
 const desktopLifetimeBootstrap = (() => {
   let value = null;
@@ -120,7 +117,7 @@ function lstatOrNull(p) {
 // 一次恢复成功后,后继流程把「下次正常 serve 从哪个根启动」写进 <home>/.ruyi/boot-root-v1.json
 // (13aw)。它是【偏好】而不是权威:正常 serve 在 RUYI_HOME / WIN_CLAUDE_WORKBENCH_HOME 都为空时
 // 同步读一次;记录坏了、目标目录被替换(dev/ino 不符)或只是链接,就回退缺省根,绝不改写或删除它。
-// 目标里的 active manifest、所有权和 keeper 仍由 01z/13au 的 bind 逐项复核,任何一项不成立都 fail closed。
+// 目标里的 active manifest、所有权和 keeper 仍由 01z 的 bind 逐项复核,任何一项不成立都 fail closed。
 // TEMP 里的 activation-v1 收据只在当次交接有效,永远不是长期权威 —— 这里只认这个文件。
 // 00-boot 必须保持零前向依赖:编解码/校验放在这里,13aw 复用;13aw 反过来绝不参与启动根解析。
 const BOOT_ROOT_PREFERENCE_DIR = '.ruyi';
@@ -502,6 +499,58 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['rewind_superseded', 'session.rewind_superseded'],
   ['session.rewound_during_write', 'session.rewound_during_write'],
   ['session.history_changed_during_compact', 'session.history_changed_during_compact'],
+  // 只有英文的那些句子(线程的「压缩」「撤回」、班组的「暂停／继续」):同一个道理,中文页面上修前原样端出英文。
+  ['no conversation history to compact', 'compact.nothing_yet'],
+  ['no provider history to compact', 'compact.nothing_yet'],
+  ['no user turns to summarize', 'compact.nothing_yet'],
+  ['no external compaction model selected', 'compact.no_model'],
+  ['configured compaction provider is unavailable', 'compact.no_model'],
+  ['active engine is not an OpenAI-compatible provider', 'compact.service_gone'],
+  ['target turn not found in this session', 'session.turn_gone'],
+  ['agent run not found', 'agent_run.not_found'],
+  ['工作流当前未运行', 'agent_run.not_running'],
+  ['请先等待或停止当前运行', 'agent_run.still_running'],
+  // 只有中文的那些句子:给稳定码,页面才能用自己的语言说(文案在 locales 的 error.code.*)。message 原样保留。
+  // 登记的是界面上按得出来的;只有命令行、接口调用才碰得到的不收。带变量的句子在路由里直接用 apiFailure。
+  ['回合进行中，请先停止或等待完成', 'thread.turn_running'],
+  ['回合进行中,请先停止', 'thread.turn_running'],
+  ['班组 Run 进行中,请先停止', 'agent_run.still_running'],
+  ['请先等待当前运行结束', 'agent_run.still_running'],
+  ['运行中的工作流不能删除', 'agent_run.delete_running'],
+  ['运行已结束;可在新运行中执行该任务', 'agent_run.already_ended'],
+  ['提案不存在', 'agent_run.proposal_gone'],
+  ['运行已结束或提案已处理', 'agent_run.proposal_handled'],
+  ['当前没有进行中的回合', 'steer.not_in_queue'],
+  ['队列为空', 'steer.not_in_queue'],
+  ['未找到该插话内容', 'steer.not_in_queue'],
+  ['Claude 引擎的插话已即时注入,无法撤回', 'steer.cannot_take_back'],
+  ['cwd 不在允许的工作区内', 'workspace.not_allowed'],
+  ['文件不存在', 'file.missing'],
+  ['当前文件不存在', 'file.missing'],
+  ['文件已删除，请使用 Diff 查看删除前内容', 'editor.file_deleted'],
+  ['不是支持的代码/文本文件', 'editor.not_text'],
+  ['该路径属于应用内部数据(配置/会话/记忆等),已禁止预览', 'file.internal_data'],
+  ['无法打开资源管理器(系统未提供 PowerShell/Explorer)', 'file.explorer_failed'],
+  ['无法确定此链接所属的工作目录', 'file.link_folder_unknown'],
+  ['请提供文件夹的绝对路径', 'mcp.folder_invalid'],
+  ['该文件夹缺少有效的 ruyi-mcp.json 清单', 'mcp.manifest_missing'],
+  ['清单无效:至少需要 id 与 command 两个字段', 'mcp.manifest_invalid'],
+  ['toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id', 'mcp.id_reserved'],
+  ['外部 MCP 数量已达上限(最多 10 个),请先移除一个再导入', 'mcp.too_many'],
+  ['没有可导入的条目', 'mcp.nothing_to_import'],
+  ['请提供 overlay zip 包的绝对路径', 'overlay.zip_invalid'],
+  ['zip 包不存在或不是 .zip 文件', 'overlay.zip_invalid'],
+  ['解压后未找到 overlay 包(缺 payload/update-manifest.json)', 'overlay.not_a_package'],
+  ['解压后未找到 overlay 包', 'overlay.not_a_package'],
+  ['PS1 调用失败', 'overlay.tool_failed'],
+  ['无效工作流：需要唯一 id 和标题；节点 id 不重复、任务非空，依赖只能指向其它已有节点', 'agent_workflow.invalid'],
+  ['无效的 playbook(缺 id/title/promptTemplate)', 'playbook.incomplete'],
+  ['未检测到 Kimi Code CLI', 'kimi.cli_missing'],
+  ['读取 Kimi Code 模型列表超时', 'kimi.models_unreadable'],
+  ['Kimi Code 返回了无法识别的模型列表', 'kimi.models_unreadable'],
+  ['Kimi 原生会话尚未建立', 'kimi.no_session'],
+  ['Kimi 原生会话尚未建立，暂无可压缩上下文', 'kimi.no_session'],
+  ['Claude 默认压缩请使用原生 /compact；或先选择通用压缩模型', 'claude.compact_native'],
 ]);
 
 // Keep the legacy message as an optional diagnostic while ensuring every HTTP error has a stable,
@@ -798,7 +847,11 @@ function confirmDataRoot() {
   if (now && now.base === mine.base && bootRootPreferenceTargetMatches(mine.base, mine.baseIdentity)) return;
   throw Object.assign(new Error(`数据文件夹刚刚换了位置，这次没有启动，也没有新建任何文件夹：${mine.base}。请重新打开如意。 / The data folder has just been moved. Nothing was created; please open Ruyi again.`), { code: 'data_backup.place_changed', ruyiStartErrorKind: 'data-dir-owned' });
 }
+// 3.3:这次启动不打开数据文件夹(13bs DataStop)。从这一刻起,这个进程里谁要建目录就报错,日志一行也不写。
+let dataRootLeftAlone = false;
+function leaveDataRootAlone() { dataRootLeftAlone = true; }
 async function ensureDirs() {
+  if (dataRootLeftAlone) throw Object.assign(new Error('data_signs.left_alone'), { code: 'data_signs.left_alone' });
   if (dataRootSource() === 'preference' && !lstatOrNull(dataRoot())) confirmDataRoot();
   await Promise.all([
     fsp.mkdir(paths.data, { recursive: true }),
@@ -1530,9 +1583,10 @@ async function buildUsageSummary(range) {
   let budget = null;
   const ub = config.usageBudget;
   if (ub && typeof ub === 'object' && Number(ub.monthly) > 0 && typeof ub.currency === 'string' && ub.currency) {
-    let spent = 0;
-    await forEachUsageRow(usageRangeLowerMs('month', now), r => { const c = Number(r.cost); if (r.costTrusted !== false && r.currency === ub.currency && Number.isFinite(c)) spent += c; });
-    budget = { monthly: Number(ub.monthly), currency: ub.currency, spentThisMonth: round6(spent) };
+    const spent = Object.assign(Object.create(null), { [ub.currency]: 0 });   // 按币种各记各的:预算只算自己的币种,别的不换算、单列出来
+    await forEachUsageRow(usageRangeLowerMs('month', now), r => { const c = Number(r.cost); if (r.costTrusted !== false && Number.isFinite(c) && c && typeof r.currency === 'string' && r.currency) spent[r.currency] = (spent[r.currency] || 0) + c; });
+    const { [ub.currency]: own, ...uncounted } = roundB(spent);
+    budget = { monthly: Number(ub.monthly), currency: ub.currency, spentThisMonth: own, uncounted };
   }
   return {
     ok: true, range, totals,
@@ -1600,8 +1654,6 @@ const SubAgentMemoryHooks = {};
 // 子工作区(12b-agent-sub-workspaces.js)的延迟绑定口：08 / 09 / 13d 只经它调进去，12b 零入边，不进依赖环。
 const SubWorkspaceHooks = {};
 
-// Per-execution read-only CLI memory relay. Filled late, without a forward module dependency.
-const MemoryCliHooks = {};
 // Late internal MCP adapters keep capability/CLI business owners outside the runtime module cycle.
 const InternalMcpHooks = {};
 const CliBusinessHooks = {};

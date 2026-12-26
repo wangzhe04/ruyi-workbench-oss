@@ -314,7 +314,8 @@ ok(/saveConfigPartial\(\{ stewardMaxParallelThreads: value \}\)/.test(board)
 // 121-K6b **再重钉 D9a**（34 号文 §5「色号按任务」）：多第五个名字 stewardRegisterThreadMission ——
 // 色号的键换成 missionId 之后，「这条线程属于哪个任务」必须有人登记，而登记者只能是本模块
 // （全仓唯一那个 /api/missions 取数者）。仍然是「不自己再写一份」：号还是那张表发的。
-ok(/import \{ stewardErrorCode, stewardErrorText, stewardQueuedWaitLabel, stewardThreadHueFor,\s*\n\s*stewardRegisterThreadMission \} from '\.\/steward-conversation\.js';/.test(board),
+// 3.3：原因那半句改由 stewardReason 说（先按码、两种语言都有），它与停机回执同一行 import。
+ok(/import \{ stewardReason, stewardStopReceiptText \} from '\.\/steward-conversation\.js';/.test(board) && /import \{ stewardErrorCode, stewardQueuedWaitLabel, stewardThreadHueFor,\s*\n\s*stewardRegisterThreadMission \} from '\.\/steward-conversation\.js';/.test(board),
   'D9a board.js 的错误信封解包、线程色号与任务归属登记都从 steward-conversation.js import，不是自己再写一份');
 ok(!/String\(\(error && error\.message\) \|\| error \|\| 'failed'\)/.test(boardCode),
   'D9b 旧的弱化版 failNote（裸 String(error) 拍扁结构化信封）已经不在了');
@@ -322,8 +323,8 @@ const failNoteBody = boardCode.slice(boardCode.indexOf('function failNote'), boa
 ok(/const code = stewardErrorCode\(error\);/.test(failNoteBody)
   && /if \(code === 'steward\.queued'\) \{/.test(failNoteBody)
   && /stewardQueuedWaitLabel\(error(?:, t)?\)/.test(failNoteBody)   // W2-F5：可带第二个参数 t（本地化等待原因）
-  && /stewardErrorText\(error\)/.test(failNoteBody),
-  'D9c failNote 先查 steward.queued 并取 wait.label（照 steward-drawer.js:287 的形状），其余情形一律经 stewardErrorText，不直落 String(error)');
+  && /stewardReason\(error, t\)/.test(failNoteBody),
+  'D9c failNote 先查 steward.queued 并取 wait.label（照 steward-drawer.js:287 的形状），其余情形一律经 stewardReason（先按码说），不直落 String(error)');
 for (const key of ['stewardShell.chat.errQueued', 'stewardShell.chat.errQueuedPlain']) {
   ok(typeof zh[key] === 'string' && typeof en[key] === 'string',
     `D9d 复用的 i18n 键 ${key} 中英本来就齐备（看板不需要新开一套）`);
@@ -521,11 +522,7 @@ ok(/\.steward-side\[hidden\] \{ display: none; \}/.test(cssCode)
   && !/\.steward-board\[hidden\]/.test(cssCode)
   && !/\.steward-board \{/.test(cssCode),
   'G8 显隐由 [hidden] 驱动（JS 不写 display）；看板浮层那一族规则随它退役');
-ok(/\.steward-board-dot\[data-tone="attention"\]/.test(cssCode)
-  && /\.steward-board-dot\[data-tone="active"\]/.test(cssCode)
-  && /\.steward-board-dot\[data-tone="quiet"\]/.test(cssCode),
-  'G9 五态点的颜色只经 dockToneForMissionState 的三档 data-tone');
-// 117n-M1③（用户「看板圆点看不出已完成」走查）：新增，不改 G9——加一档 settled，只在 done 且
+// 117n-M1③（用户「看板圆点看不出已完成」走查）：加一档 settled，只在 done 且
 // 调用方主动传 settleDone:true 时才出现（默认返回值一个字不变）。
 // 121-K1 搬家复核：真值表逐条一个字没变，只是从 preview-shell.js 换成了 thread-facts.js。
 ok(threadFactsMod.dockToneForMissionState('done') === 'quiet'
@@ -544,8 +541,6 @@ ok(/dockToneForMissionState\(value, \{ settleDone: true \}\)/.test(board),
 ok(threadFactsMod.dockToneForMissionState('done') === 'quiet'
   && !/dockToneForMissionState/.test(read('js/steward-drawer.js')),
   'G9d 默认返回值（不传 settleDone 时 done 仍是 quiet）零漂移；抽屉那一面仍然不碰这个函数（它走原始 state）');
-ok(/\.steward-board-dot\[data-tone="settled"\] \{ background: var\(--ok\); \}/.test(cssCode),
-  'G9e 看板 CSS 补上 settled 档，复用抽屉 done 那一档同一个语义 token（--ok），不新造颜色');
 
 // ─── H i18n ──────────────────────────────────────────────────────────────────────
 // 121-K5：stewardShell.classicWindow.* 两键随返回带退役，这里只剩看板那一族。

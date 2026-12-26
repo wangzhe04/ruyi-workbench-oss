@@ -21,7 +21,8 @@ const API_ERROR_I18N = {
   'agent_run.id_required': 'error.api.agentRunRequired',
   'question.not_pending': 'error.api.questionNotPending',
   'question.delivery_failed': 'error.api.questionDeliveryFailed',
-  'question.value_invalid': 'error.api.valueInvalid', 'intervention.value_invalid': 'error.api.valueInvalid',
+  'question.value_invalid': 'error.api.valueInvalid', 'intervention.value_invalid': 'error.api.valueInvalid', 'question.value_protected': 'error.api.valueProtected',
+  'permission.not_pending': 'permission.request.gone', 'intervention.persist_failed': 'stewardShell.chat.errNotSaved', 'intervention.value_protected': 'error.api.valueProtected',
   'steer.claude_requires_interactive': 'error.api.steerClaudeRequiresInteractive',
   // 128b:撤回与读改写冲突的三个稳定码(Brief §4.2 第 18 条:修前以原串 'rewind_superseded' 显示)。
   'session.rewind_superseded': 'error.api.rewindSuperseded',
@@ -48,13 +49,14 @@ const CODE_COPY = new Set([
   'converter.password_needed', 'converter.password_or_package', 'converter.package_damaged', 'converter.package_unknown', 'converter.package_newer',
   'converter.package_other_folder', 'converter.target_not_empty', 'converter.target_busy', 'converter.target_in_source', 'converter.disk_space', 'converter.disk_full',
   'converter.unreadable', 'converter.written_differs', 'converter.source_changed', 'converter.not_started', 'converter.failed',
-  'rlink.brief',
+  'rlink.brief', 'rlink.models',
   'rlink.manifest', 'rlink.binding', 'rlink.cycle',
   'rlink.action', 'rlink.changed', 'rlink.denied', 'rlink.home', 'rlink.limited', 'rlink.limit', 'rlink.unavailable',
-  'rlink.stale', 'rlink.disabled', 'rlink.protected', 'rlink.conflict', 'rlink.anchor',
+  'rlink.stale', 'rlink.disabled', 'rlink.conflict', 'rlink.anchor',
   'rlink.dependency', 'rlink.timing', 'rlink.damaged', 'rlink.not_found', 'rlink.layers',
   'rlink.candidate', 'rlink.layer', 'rlink.precision', 'rlink.range', 'rlink.replacement',
   'rlink.scope', 'rlink.timeline', 'rlink.track', 'rlink.unpublished',
+  'component_entry.unchanged', 'component_entry.lost',
   'checkpoint.review_invalid', 'thread_batch.invalid_request', 'thread_batch.source_unavailable', 'workspace_group.invalid',
   'api.bad_json', 'api.body_invalid', 'api.body_too_large', 'asr.content_type', 'asr.empty', 'asr.fix_audio_too_large', 'asr.fix_bad_request',
   'asr.fix_disabled', 'asr.fix_failed', 'asr.fix_not_configured', 'asr.stream_bad_request', 'asr.stream_busy', 'asr.stream_chunk_too_large',
@@ -64,52 +66,20 @@ const CODE_COPY = new Set([
   'permission.confirm_required', 'project.cwd_not_directory', 'projection.invalid_cursor', 'projection.snapshot_changed', 'question.no_active_turn',
   'scheduler.busy', 'scheduler.capacity_exceeded', 'scheduler.disabled', 'scheduler.not_found', 'scheduler.unavailable', 'session_search.disabled', 'session_search.source_changed',
   'session.import_cwd_not_allowed', 'session.invalid_permission_mode', 'session.metadata_internal', 'session.scratchpad_unreadable',
-  'session.turn_busy_elsewhere', 'steward.forbidden', 'tool.failed', 'upload.empty', 'upload.id_invalid', 'upload.name_invalid', 'upload.not_found',
-  'upload.sealed_unavailable', 'voice.lexicon_bad_request', 'voice.lexicon_unreadable', 'voice.observe_bad_request', 'voice.observe_too_large',
-  'work_data_backup.metadata_changed', 'work_data_backup.native_helper_uncertain', 'work_data_backup.native_timeout', 'work_data_backup.portable_create_uncertain', 'work_data_backup.portable_install_uncertain',
-  'work_data_backup.portable_stage_failed', 'work_data_journal.archive_mismatch', 'work_data_journal.downgrade_refused', 'work_data_journal.shape',
-  'work_data_journal.source_changed', 'work_data_key.changed', 'work_data_key.unavailable', 'work_data_setup.path_invalid', 'work_data_setup.rehearsal_changed',
+  'session.turn_busy_elsewhere', 'steward.forbidden', 'steward.talk_not_found', 'steward.talk_unreadable', 'tool.failed', 'upload.id_invalid', 'upload.name_invalid', 'upload.not_found',
+  'voice.lexicon_bad_request', 'voice.lexicon_unreadable', 'voice.observe_bad_request', 'voice.observe_too_large',
+  'work_data_journal.archive_mismatch', 'work_data_journal.downgrade_refused', 'work_data_journal.shape',
+  'work_data_journal.source_changed', 'work_data_key.changed', 'work_data_key.unavailable',
   'work_data_store.binding', 'work_data_store.downgrade_refused', 'work_data_store.physical_check_unproven', 'work_data_store.snapshot_release',
   'work_data_store.storage_unavailable', 'work_data_store.switch_unavailable', 'work_data_store.validate',
-  'work_data_tree.captured_file_owner_uncertain', 'work_data_tree.preserved_native_engineering_limit', 'work_data_tree.engineering_limit',
   'work_data.encryption_requires_setup', 'work_data.maintenance_busy', 'credential_recovery.busy',
   'credential_recovery.capacity', 'credential_recovery.configuration_changed', 'credential_recovery.empty', 'credential_recovery.journal_invalid',
   'credential_recovery.journal_unreadable', 'credential_recovery.recovery_required', 'credential_recovery.ticket_expired', 'work_data_setup.busy',
-  'work_data_setup.receipt_owner_unavailable', 'work_data_setup.worker_unavailable', 'work_data_setup.restore_unavailable', 'work_data_setup.password_invalid',
-  'work_data_setup.plaintext_confirmation_required', 'work_data_setup.mode_conflict', 'work_data_setup.mode_unchanged',
-  'work_data_setup.authority_changed', 'work_data_setup.cancel_too_late', 'work_data_setup.cancelled', 'work_data_setup.job_not_found',
-  'work_data_setup.takeover_committed', 'work_data_setup.status_unavailable', 'work_data_setup.status_invalid', 'work_data_setup.job_failed',
-  'work_data_setup.capacity', 'work_data_setup.body_too_large', 'work_data_setup.request_invalid', 'work_data_setup.upload_unavailable',
-  'work_data_setup.upload_incomplete', 'work_data_setup.package_unavailable', 'work_data_setup.download_unavailable',
-  'work_data_setup.result_unavailable', 'work_data_setup.target_exists', 'work_data_setup.target_invalid', 'work_data_setup.space_insufficient',
-  'work_data_setup.space_unavailable', 'work_data_setup.backup_directory_invalid', 'work_data_setup.backup_changed',
-  'work_data_setup.backup_verification_failed', 'work_data_setup.file_too_large', 'work_data_setup.file_invalid',
-  'work_data_setup.fresh_verification_failed', 'work_data_setup.handoff_pending', 'work_data_setup.worker_failed',
-  'work_data_setup.worker_failed_after_handoff', 'work_data_setup.root_unavailable', 'work_data_setup.config_unavailable',
-  'work_data_setup.intent_pending', 'work_data_setup.native_helper_uncertain', 'work_data_setup.preparation_failed',
-  'work_data_setup.transition_requires_recovery', 'work_data_setup.restore_requires_inspection', 'work_data_setup.result_requires_recovery',
+  'work_data_setup.receipt_owner_unavailable',
   'work_data.maintenance_not_idle', 'work_data.maintenance_infrastructure_unavailable', 'work_data.maintenance_infrastructure_uncertain',
   'work_data.authenticate_failed',
-  // 151 阶段 1E：桌面关闭期间的拒收（13ag/13ax 的 apiCode），以及冷端在 job.reason 里带出的系统错误原因（13am SYSTEM_REASONS）。
-  'desktop_lifetime.closing', 'work_data_setup.disk_full', 'work_data_setup.access_denied', 'work_data_setup.file_busy',
-  'work_data_setup.file_missing', 'work_data_setup.read_only_volume', 'work_data_setup.too_many_open_files', 'work_data_setup.io_error',
-  'work_data_setup.path_too_long',
-  // 151 阶段 3B：备份包被移走/删掉（150 W2）与维护准备等待超限（150 W14）。
-  'work_data_setup.package_missing', 'work_data_setup.drain_timeout', 'work_data_result.backup_missing', 'work_data_result.backup_changed',
-  'work_data_setup.result_deferred', 'work_data_result.stage_pending', 'work_data_result.record_invalid', 'work_data_result.record_changed', 'work_data_result.path_alias',
-  // 151 阶段 3A（150 号文 W8）：提交前与冷端写包前的备份卷探测（13ah / 13ak）。
-  'work_data_setup.backup_filesystem_unsupported', 'work_data_setup.backup_durability_unavailable',
-  // 151 阶段 3A（review 应改 1）：数据根父目录（演练所在）的刷盘预检（13ah / 13ak）。
-  'work_data_setup.rehearsal_location_unsupported', 'work_data_setup.rehearsal_location_unavailable',
-  // 151 阶段 3G（150 W3/W4）：数据根体检与残留隔离接到 HTTP 后会到达面板的码（13ah / 01ac）。
-  'work_data_hygiene.unavailable', 'work_data_hygiene.operation_failed', 'work_data_hygiene.plan_changed', 'work_data_hygiene.quarantine_conflict',
-  'work_data_hygiene.quarantine_alias', 'work_data_hygiene.quarantine_recovery_required', 'work_data_hygiene.inventory_truncated',
-  'work_data_hygiene.base_invalid', 'work_data_hygiene.base_unavailable', 'work_data_hygiene.request_invalid', 'work_data_hygiene.quarantine_unknown',
-  'work_data_hygiene.record_invalid',
-  // 155 号文拍板 1：不再接受新的「启用加密」，13ah 准入时就拒（什么都没改）。
-  'work_data_setup.enable_withdrawn',
-  // 155 号文 BS-03：上传恢复包时才建的临时文件夹建不出来（磁盘满、权限、被占用）。
-  'work_data_upload.root_unavailable',
+  // 151 阶段 1E：桌面关闭期间的拒收（13ag/13ax 的 apiCode）。
+  'desktop_lifetime.closing',
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。
   'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed', 'agent_folder.incomplete', 'agent_folder.redirected', 'agent_folder.unreachable',
   // 3.3:「读 → 改 → 写回」时读不了,或读得到但写错了(01 storageFailure)。这次没有保存。
@@ -117,9 +87,17 @@ const CODE_COPY = new Set([
   // 3.2:对线程说的话没有递进去(13br)。话留在输入框里,每一句都说清它在等什么、接下来能做什么。
   'thread.waits_permission', 'thread.queued', 'thread.answer_text_only', 'thread.not_started', 'thread.waits_answer', 'thread.choose_on_card', 'thread.answer_missed',
   'thread.answer_too_long', 'thread.words_too_long', 'thread.files_unusable', 'thread.page_gone', 'steer.answer_pending', 'steer.queue_full', 'steer.kimi_settling', 'steer.engine_unsupported', 'steer.inject_failed', 'steer.no_live_turn',
+  // 3.3:以前只有服务端那句中文的(00-boot LEGACY_API_ERROR_CODES 给的码,和几条路由直接给的)。
+  'thread.turn_running', 'agent_run.still_running', 'agent_run.delete_running', 'agent_run.already_ended', 'agent_run.proposal_gone', 'agent_run.proposal_handled',
+  'steer.not_in_queue', 'steer.cannot_take_back', 'workspace.not_allowed', 'file.missing', 'file.explorer_failed', 'file.link_folder_unknown', 'mcp.folder_invalid',
+  'mcp.manifest_missing', 'mcp.manifest_invalid', 'mcp.id_reserved', 'mcp.named_twice', 'mcp.too_many', 'editor.file_deleted', 'editor.not_text', 'mcp.nothing_to_import', 'mcp.connector_off', 'overlay.zip_invalid',
+  'overlay.unpack_failed', 'overlay.not_a_package', 'overlay.tool_failed', 'agent_workflow.invalid', 'agent_workflow.too_many_nodes', 'agent_workflow.text_too_long',
+  // 3.3:以前只有服务端那句英文的(同一张表,和 13 的两条压缩路由)。
+  'compact.nothing_yet', 'compact.no_model', 'compact.service_gone', 'compact.failed', 'session.turn_gone', 'agent_run.not_found', 'agent_run.not_running',
+  'playbook.incomplete', 'skill.not_found', 'skill.not_yours', 'kimi.cli_missing', 'kimi.models_unreadable', 'kimi.no_session', 'claude.compact_native',
 ]);
 // 服务端 message 里带着「这一次具体为什么」的码（不是固定英文句）：文案后面附上原话。
-const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed', 'thread.not_started']);
+export const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed', 'thread.not_started', 'overlay.tool_failed', 'overlay.unpack_failed', 'compact.failed']);
 const STABLE_CODE = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/;
 export function apiErrorCopyKey(code) {
   const value = typeof code === 'string' ? code : '';
@@ -171,12 +149,30 @@ export function humanizeEmbeddedPayload(text, max = 300) {
 // 因为那才是能本地化的那一半。
 // provider-settings.js 的 mcpErrText 早就为同一个坑就地打过一块（它的注释写的是同一个诊断）。
 // 上游收口之后那一块已经是冗余的，但删它是另一处回归面，本刀不顺手动：登记在号文里。
+// 服务端有些原因至今只有一句中文。页面不是中文时不把它当成自己的话端出来：说清楚这是一句中文的附注，原话留着（可以拿去翻译、发给支持人员）。
+// 只看句子本身：引号里的话、路径、网址、文件名不算；剩下的里汉字比外文词多，才是一句中文（「Kimi 压缩等待超时」是，「File not found: 报告.docx」不是）。
+const HAN = /[\u4e00-\u9fff]/;
+export function isForeignChinese(text, t) {
+  const own = String(t('error.api.requestFailed') || ''), whole = String(text == null ? '' : text);
+  if (!HAN.test(whole) || HAN.test(own) || /^\[?error\.api\./.test(own)) return false;
+  const words = value => (value.match(/[A-Za-z]{2,}/g) || []).length;
+  const bare = whole.replace(/["'“‘「`][^"'”’」`]*["'”’」`]|(?:[A-Za-z]:[\\/]|\\\\|https?:\/\/)[^\s"'“”‘’「」<>|]*/g, ' '), sentence = /[A-Za-z\u4e00-\u9fff]/.test(bare) ? bare : whole;
+  const unnamed = sentence.replace(/\S*\.[A-Za-z0-9]{1,5}(?![A-Za-z0-9])/g, ' '), rest = words(unnamed) > 1 ? unnamed : sentence;
+  return (rest.match(/[\u4e00-\u9fff]/g) || []).length > words(rest);
+}
+// The other direction: an English sentence on the Chinese page. A single word, a name or a path is no sentence.
+export function isForeignEnglish(text, t) {
+  const whole = String(text == null ? '' : text);
+  if (HAN.test(whole) || !HAN.test(String(t('error.api.requestFailed') || ''))) return false;
+  return (whole.replace(/["'“‘`][^"'”’`]*["'”’`]|[A-Za-z]:[\\/][^"'“”<>|\n]*\.[A-Za-z0-9]{1,5}\b|(?:[A-Za-z]:[\\/]|\\\\|https?:\/\/)[^\s"'“”‘’<>|]*/g, ' ').match(/[A-Za-z]{2,}/g) || []).length > 1;
+}
+const inPageWords = (text, t) => (isForeignChinese(text, t) ? t('error.api.chineseNote', { detail: humanizeEmbeddedPayload(text) }) : text);
 export function createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText, privacyFailure }) {
   function apiErrText(error) {
     const privacy = privacyFailure(error);
     if (privacy) return t(privacy.key);
     const info = apiErrorInfo(error);
-    if (info.code === 'api.request_failed' && info.message) return looksLikeRawPayload(info.message) ? t('error.api.unreadableResponse') : humanizeEmbeddedPayload(info.message, Infinity);
+    if (info.code === 'api.request_failed' && info.message) return looksLikeRawPayload(info.message) ? t('error.api.unreadableResponse') : inPageWords(humanizeEmbeddedPayload(info.message, Infinity), t);
     // 128f-①（同一个模具，用户首启走查「显示不出具体原因」）：api.internal_error 是服务端 sendError 的兜底码，
     // 真原因在 message 里（那一刻抛出来的 err.message）。只按码翻译，屏幕上就剩「服务发生内部错误。」——
     // 现在译文后面带上原话（过长截断；message 只是码本身时不带）。
@@ -187,13 +183,14 @@ export function createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText, privac
       if (inner) return t(inner);
       if (looksLikeRawPayload(info.message)) return t('error.api.unreadableResponse');
       const detail = humanizeEmbeddedPayload(info.message);
+      if (isForeignChinese(detail, t)) return t('error.api.chineseNote', { detail });
       return t('error.api.internalErrorDetail', { detail });
     }
     const text = apiErrorSentence(info, t);
     if (text) {
       const message = String(info.message || '');
       const detail = WITH_DETAIL.has(info.code) && message && message !== info.code && !looksLikeRawPayload(message) ? humanizeEmbeddedPayload(message) : '';
-      return detail ? t('error.code.withDetail', { text, detail }) : text;
+      return detail ? t('error.code.withDetail', { text, detail: isForeignChinese(detail, t) ? t('error.api.chineseDetail', { detail }) : detail }) : text;
     }
     const raw = rawApiErrText(error);
     if (typeof raw !== 'string' || !raw) return raw;
@@ -204,7 +201,7 @@ export function createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText, privac
       const inner = apiErrorCopyKey(bare);
       return inner ? t(inner) : t('error.api.codeOnly', { code: bare });
     }
-    return humanizeEmbeddedPayload(raw, Infinity);
+    return inPageWords(humanizeEmbeddedPayload(raw, Infinity), t);
   }
   return apiErrText;
 }

@@ -20,7 +20,7 @@ import { icon } from './icons.js';
 import { attachStewardDeliveryPanel, invalidateStewardDeliveryPanels } from './steward-delivery.js';
 // 33 号文 §4：stewardShortTitle 与 STEWARD_TITLE_MAX 搬去 util.js（无状态格式化叶子）—— 两个壳
 // 共用同一份截短口径，且 2.0 侧不必为了一个纯字符串函数 import 本模块（1481 行）。函数体逐字未改。
-import { stewardShortTitle, chatProviders, toastKeptCopies, CONFIG_CHANGED_EVENT } from './util.js';   // chatProviders:兜底取端点时不把只做语音的服务商当对话端点
+import { stewardShortTitle, keepEndInView, chatProviders, toastKeptCopies, CONFIG_CHANGED_EVENT } from './util.js';   // chatProviders:兜底取端点时不把只做语音的服务商当对话端点
 // 121-K6b（34 号文 §13.3 ①）：新任务的验收里程碑生产者。全仓只有这一份（thread-facts.js 是纯函数
 // 叶子，零 DOM 零 fetch），本文件只在「这一回合真开出了一条新线程」那一刻调它一次。
 import { dispatchAcceptanceMilestones, focusThreadFor, threadShownTitle } from './thread-facts.js';   // 124 还债④：焦点线程的判据与看板同一份（§8.5 ④）
@@ -30,10 +30,11 @@ import { stewardWaitText } from './thread-facts.js';   // W2-F5：等待原因�
 // 点背影都在它里面，33 号文 §4 的「四套收一套」），本文件不自己搭第二个模态。
 import { confirmDanger } from './confirm-panel.js';
 import { privacyFailure } from './privacy-failure.js';
-import { apiErrorSentence } from './api-error-i18n.js';   // 填的值不合规矩时的那句人话，与答题窗口同一份
-import { splitTurnFailure, turnErrorView } from './turn-error.js';   // 服务商报错的人话，与工作台同一份
+import { apiErrorCopyKey, apiErrorSentence, isForeignChinese, isForeignEnglish, looksLikeRawPayload, WITH_DETAIL } from './api-error-i18n.js';   // 填的值不合规矩时的那句人话，与答题窗口同一份
+import { namedProviderId, splitTurnFailure, turnErrorView } from './turn-error.js';   // 服务商报错的人话，与工作台同一份
 import { appendSettingsReceipt, settingsReceiptOf, settingsReceiptText, refreshSettingsAfterReceipt } from './steward-settings-receipt.js';
 import { createHandoffRecoveryStore } from './steward-handoff-recovery.js';
+import { stewardExemptCategoryLabel } from './permission-summary.js';
 import { setComposerDisabled, reportMaintenanceFailure } from './work-data-maintenance-gate.js';   // 151 阶段 1E：管家输入框接维护闸门
 
 // 第117波 117c：管家对话区（27 号文 §8.4「话＋一行按钮」／§8.9「空状态与首次／每次打开」）。
@@ -68,6 +69,50 @@ const STEWARD_ACT_NEEDS = Object.freeze({
   not_handed_over: 'stewardShell.acts.need.not_handed_over', no_basis: 'stewardShell.acts.need.no_basis',
   note_not_from_user: 'stewardShell.acts.need.note_not_from_user', check_unanswered: 'stewardShell.acts.need.check_unanswered',
 });
+// 服务端起的说法只有中文。页面是别的语言时，这里按工具与参数另说；模型自己写在按钮上的话不动。
+const STEWARD_ACT_NAMES = Object.freeze({
+  allow: 'stewardShell.acts.name.allow', deny: 'stewardShell.acts.name.deny', approve: 'stewardShell.acts.name.approve', reject: 'stewardShell.acts.name.reject', answer: 'stewardShell.acts.name.answer',
+  pause: 'stewardShell.acts.name.pause', resume: 'stewardShell.acts.name.resume', stop: 'stewardShell.acts.name.stop', retry_node: 'stewardShell.acts.name.retry', steer_node: 'stewardShell.acts.name.steer',
+  steward_thread_new: 'stewardShell.acts.name.threadNew', steward_thread_continue: 'stewardShell.acts.name.threadContinue', steward_thread_rename: 'stewardShell.acts.name.threadRename',
+  steward_thread_workspace: 'stewardShell.acts.name.threadWorkspace', steward_thread_prioritize: 'stewardShell.acts.name.threadPrioritize', steward_thread_stop: 'stewardShell.acts.name.threadStop',
+  steward_thread_note: 'stewardShell.acts.name.threadNote', steward_thread_permission: 'stewardShell.acts.name.threadPermission', steward_quick_ask: 'stewardShell.acts.name.quickAsk',
+  steward_memory_write: 'stewardShell.acts.name.memoryWrite', steward_memory_veto: 'stewardShell.acts.name.memoryVeto', steward_config_set: 'stewardShell.acts.name.configSet', steward_skill_toggle: 'stewardShell.acts.name.skillToggle',
+  steward_schedule_create: 'stewardShell.acts.name.scheduleCreate', steward_schedule_pause: 'stewardShell.acts.name.schedulePause', steward_schedule_resume: 'stewardShell.acts.name.scheduleResume',
+  steward_schedule_run_now: 'stewardShell.acts.name.scheduleRunNow', steward_schedule_delete: 'stewardShell.acts.name.scheduleDelete',
+});
+const STEWARD_SWITCH_NAMES = Object.freeze({ schedulerEnabledV1: 'stewardShell.acts.switch.scheduler', stewardEnabledV1: 'stewardShell.acts.switch.steward', semanticRetrievalV1: 'stewardShell.acts.switch.semantic', bridgeExternalToolsToProvider: 'stewardShell.acts.switch.connectors' });
+const HAN = /\p{Script=Han}/u, speaksPage = (text, t) => !HAN.test(text) || HAN.test(t('stewardShell.chat.errNoReason'));
+// 改设置的按钮与确认清单：值是服务端遮过密钥的那一份（confirmRows，13o）。
+function settingActText(act, t) {
+  const rows = act && act.tool === 'steward_config_set' && Array.isArray(act.confirmRows) ? act.confirmRows : [];
+  if (!rows.length || speaksPage([act.label, ...(act.confirmItems || [])].join(' '), t)) return null;
+  const line = row => `${row.key} = ${row.value || t('settingsReceipt.unset')}`;
+  const plain = row => (typeof row.on === 'boolean' && STEWARD_SWITCH_NAMES[row.key] ? t(row.on ? 'stewardShell.acts.switchOn' : 'stewardShell.acts.switchOff', { name: t(STEWARD_SWITCH_NAMES[row.key]) }) : '');
+  const first = rows.find(row => row.main) || rows[0], more = rows.length > 1 ? t('stewardShell.acts.settingMore', { count: rows.length }) : '';
+  return { label: (plain(first) || t('stewardShell.acts.setting', { line: line(first) })) + more, items: rows.map(row => (plain(row) ? `${plain(row)} (${line(row)})` : line(row))) };
+}
+// 按【真会执行的那一件】起名：只有这两个工具的 args.action 是动作，别的工具里多出来的 action 不算。
+function actName(tool, args, t) {
+  const key = tool === 'steward_decide' || tool === 'steward_run_action' ? String(args?.action || '') : String(tool || '');
+  return Object.hasOwn(STEWARD_ACT_NAMES, key) ? t(STEWARD_ACT_NAMES[key]) : '';
+}
+// act.named = 字是服务端起的（13o／13p）。答题的按钮上得有那句答案本身：只写「回答」的两枚分不出来。
+function serverActText(act, t) {
+  const said = String((act && act.label) || '');
+  if (!act || !act.named || speaksPage(said, t)) return said;
+  if (act.answer) return clipped(t('stewardShell.acts.answerWith', { answer: act.answerShown || act.answer }), 48);
+  if (act.kind === 'open_thread') return t('stewardShell.acts.open');
+  if (act.kind === 'dismiss') return t('stewardShell.acts.dismiss');
+  return settingActText(act, t)?.label || actName(act.tool, act.args, t) || said;
+}
+const clipped = (text, max) => { const chars = [...text]; return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : text; };
+// 回执行的名字。替用户放行危险命令的那一行要说清是哪一类、哪条线程（13q 的那句只有中文）。
+function serverReceiptText(row, t) {
+  const kinds = row.tool === 'steward_decide' && Array.isArray(row.result?.exemptDelegation?.categories) ? row.result.exemptDelegation.categories.map(one => stewardExemptCategoryLabel(one, t)) : [];
+  if (!kinds.length) return actName(row.tool, row.args, t);
+  const title = row.about || /线程「(.+)」$/.exec(String(row.label || ''))?.[1] || '';   // 老回执没有 about，标题写在那句话里
+  return t(title ? 'stewardShell.chat.delegatedFor' : 'stewardShell.chat.delegated', { kinds: kinds.join(', '), title });
+}
 // 117l D3（用户第四轮走查⑥「要能让用户连续发消息」）：管家在跑时用户还能接着说，第二句立刻上屏、
 // 标「排队中」、按序发。上限 5 条 —— 再多就不是「连着说两句」而是刷屏，超了在输入框旁如实说一句。
 export const STEWARD_SEND_QUEUE_MAX = 5;
@@ -271,6 +316,13 @@ export function stewardDeliverableText(message) {
   return said && [...String(said.text).trim()].length >= STEWARD_ANSWER_MIN_CHARS ? String(said.text) : text;
 }
 
+// 最后一轮没做成：那一段失败和它所在的消息；最后一句是用户的、或做成了，就没有。
+export function lastTurnFailure(session) {
+  const message = ((session && session.messages) || []).filter(one => one && ['user', 'assistant'].includes(one.role)).at(-1);
+  const segment = message && message.role === 'assistant' && Array.isArray(message.segments) ? message.segments.filter(one => one && one.type === 'error').at(-1) : null;
+  return segment ? { segment, message } : null;
+}
+
 // 117s-H2：从 `GET /api/sessions/<id>` 的信封里挑出「这一回合交付的原文」。
 // 判据：turnSeq 对得上的【最后一条】助手消息（09-workflow 落盘时每条助手消息都带 turnSeq）；
 // 不知道回合号、或那一回合没有非空正文时退到整份会话的最后一条非空助手消息。
@@ -364,7 +416,7 @@ export function stewardRegisterThreadMission(sessionId, info) {
   const next = {
     missionId,
     missionTitle: String((info && info.missionTitle) || ''),
-    threadCount: Math.max(1, Number(info && info.threadCount) || 1),
+    threadCount: Math.max(1, Number(info && info.threadCount) || 1), updatedAt: String((info && info.updatedAt) || ''),   // 时间天天在变，不算「真变了」，订阅者自己来取
     // 没带 state 的登记（老调用点、只登记归属的测试）不抹掉上一拍的态：态只由看板的取数那一处写。
     state: info && Object.prototype.hasOwnProperty.call(info, 'state') ? String(info.state || '') : (previous ? previous.state : ''),
   };
@@ -550,7 +602,7 @@ export function stewardStopReceiptOf(response) {
 export function stewardStopReceiptText(receipt, translate) {
   const outcome = receipt && receipt.outcome;
   if (outcome === 'failed') return stewardActErrorMessage(receipt.error, translate)
-    || translate('stewardShell.stop.failed', { error: stewardPlainReason(stewardErrorText(receipt.error), translate) });
+    || translate('stewardShell.stop.failed', { error: stewardReason(receipt.error, translate) });
   const keys = { accepted: 'stewardShell.stop.accepted', noop: 'stewardShell.stop.noop',
     pending: 'stewardShell.stop.pending', unknown: 'stewardShell.stop.unknown' };
   return translate(keys[outcome] || keys.unknown);
@@ -602,6 +654,34 @@ const STEWARD_ACT_ERROR_KEYS = Object.freeze({
   attempt_unknown: 'stewardShell.chat.errUnsureSent',
   relay_failed: 'stewardShell.chat.errUnsureSent',
   choose_by_option: 'stewardShell.chat.errChooseOnCard',
+  // 一条待决的决定没有被接受(13d decideIntervention 的 reason；HTTP 那一面在前面加 intervention.，见 stewardRefusalOf)。
+  delivery_unavailable: 'stewardShell.chat.errNotWaiting',
+  pool_item_unavailable: 'stewardShell.chat.errHandled',
+  replan_patch_unavailable: 'stewardShell.chat.errHandled',
+  invalid_session: 'stewardShell.chat.errNotFound',
+  'steward.failed': 'stewardShell.chat.errNoReason',
+  run_state_changed: 'stewardShell.chat.errConflict',
+  idempotency_conflict: 'stewardShell.chat.errConflict',
+  run_not_live: 'stewardShell.chat.errNotRunning',
+  run_not_found: 'stewardShell.chat.errNotRunning',
+  run_stopping: 'stewardShell.chat.errNotRunning',
+  run_paused: 'stewardShell.chat.errRunPaused',
+  authorization_revoked: 'stewardShell.chat.errRevoked',
+  rewind_settle_timeout: 'stewardShell.chat.errStillStopping',
+  choose_on_card: 'stewardShell.chat.errChooseOnCard',
+  action_invalid: 'stewardShell.chat.errUnavailableAct',
+  payload_invalid: 'stewardShell.chat.errUnavailableAct',
+  type_unsupported: 'stewardShell.chat.errUnavailableAct',
+  text_too_long: 'stewardShell.chat.errTextTooLong',
+  // 管家的工具没有照做，服务端那句话是写给模型看的。
+  source_not_user: 'stewardShell.chat.errNotYourWords',
+  source_not_activity: 'stewardShell.chat.errNoRecord',
+  quote_unrelated: 'stewardShell.chat.errNoRecord',
+  unavailable: 'stewardShell.chat.errUnavailableAct',
+  read_disabled: 'stewardShell.chat.errReadOff',
+  sensitive_path: 'stewardShell.chat.errSecretFile',
+  ambiguous_path: 'stewardShell.chat.errManyFiles',
+  not_in_artifacts: 'stewardShell.chat.errNotFound',
   already_terminal: 'stewardShell.chat.errHandled',
   expired: 'stewardShell.chat.errHandled',
   not_pending: 'stewardShell.chat.errHandled',
@@ -613,7 +693,6 @@ const STEWARD_ACT_ERROR_KEYS = Object.freeze({
   not_changed: 'stewardShell.chat.errNoChange',
   vetoed_duplicate: 'stewardShell.chat.errVetoed',
   sensitive_rejected: 'stewardShell.chat.errSecret',
-  'external_channel.control_revoked': 'stewardShell.chat.errRevoked',
   attachment_missing: 'stewardShell.chat.errAttachment',
   attachment_protected: 'stewardShell.chat.errAttachment',
   attachment_channel_unsupported: 'stewardShell.chat.errAttachment',
@@ -651,22 +730,52 @@ export function stewardErrorText(error) {
 
 // 要给用户看的那半句：人话原样放过；下面几种换成一句「原因不清楚」——
 //   · 一个词连着写的内部代号（seated_by_user、steward.xxx）；
-//   · 后端写给管家看的话（「把它作为提议交给用户，不要重试」）与程序自己的报错；
-//   · 英文界面里的中文。
+//   · 后端写给管家看的话（「把它作为提议交给用户，不要重试」）与程序自己的报错。
+// 与页面不是同一种语言的句子（两个方向都一样）：说明它是一句中文／英文的原因，原话留着；forModel（工具的结果，写给模型看的）就不留。
 // 界面上凡是把原因填进句子的地方都过它 —— 后端多一个码、表里还没登记时，用户看到的也不是这些。
 const STEWARD_NOT_FOR_USER = /steward_|userQuote|不要重试|不用重试|告诉用户|交给(?:他|用户)|\bdo not retry\b|\btell the user\b|\b(?:Type|Reference|Range|Syntax)Error\b|\b(?:undefined|not a function|not iterable)\b|\b(?:EPERM|EBUSY|ENOENT|EACCES)\b/i;
 // 发送前保护拦下的有自己的一句（与工作台同一份 js/privacy-failure.js）：说清是保护不支持、该换什么，不叫人「再试一次」。
-export function stewardPlainReason(text, translate) {
+export function stewardPlainReason(text, translate, { forModel = false } = {}) {
   const privacy = privacyFailure(String(text == null ? '' : text).trim());
   if (privacy) return translate(privacy.key);
-  const said = String(text == null ? '' : text).trim(), otherwise = translate('stewardShell.chat.errNoReason'), chinese = /[\u4e00-\u9fff]/;
-  return said && !/^[A-Za-z][\w.:-]*$/.test(said) && !STEWARD_NOT_FOR_USER.test(said) && (chinese.test(otherwise) || !chinese.test(said)) ? said : otherwise;
+  const said = String(text == null ? '' : text).trim(), otherwise = translate('stewardShell.chat.errNoReason');
+  if (!said || /^[A-Za-z][\w.:-]*$/.test(said) || STEWARD_NOT_FOR_USER.test(said) || looksLikeRawPayload(said)) return otherwise;
+  const other = isForeignChinese(said, translate) ? 'error.api.chineseDetail' : isForeignEnglish(said, translate) ? 'error.api.englishDetail' : '';
+  return !other ? said : forModel ? otherwise : translate(other, { detail: said });
 }
-// 一次没办成的结果 → 填进「没做成：…」的那半句：表外的码先用服务端给的那句话。
-export function stewardResultReason(result, translate) {
-  const code = stewardErrorCode(result && result.error);   // 文件被别的程序占着：有自己的一句，两种语言都有
-  return (code.startsWith('storage.') && result.params && apiErrorSentence({ code, params: result.params }, translate)) || stewardPlainReason(stewardErrorText((result && result.message) || (result && result.error)), translate);
+// 一次被拒绝：错误信封（HTTP、api() 抛的 Error）、工具结果（{ok:false,error:'码',message}）、裸码或裸句，都读成 { code, message, params }。
+// intervention.xxx 是同一个原因码的 HTTP 写法（13d interventionCommandFailure）；它有自己的一句时照旧按全名查。
+function stewardRefusalOf(refusal) {
+  if (refusal instanceof Error) return apiErrorInfo(refusal);
+  if (!refusal || typeof refusal !== 'object') return { code: String(refusal || ''), message: String(refusal || ''), params: {} };
+  const inner = refusal.error && typeof refusal.error === 'object' ? refusal.error : refusal;
+  return { code: stewardErrorCode(inner), message: stewardErrorText(refusal.message || inner), params: inner.params || refusal.params || {} };
 }
+// 有自己的一句、后面还要带上这一次的原因的。
+const STEWARD_ERRORS_WITH_REASON = Object.freeze({ pool_materialize_rejected: 'stewardShell.chat.errPoolRejected', pool_materialize_failed: 'stewardShell.chat.errPoolRejected', pool_off: 'stewardShell.chat.errPoolRejected',
+  turn_budget_exhausted: 'stewardShell.chat.errPoolRejected', turn_budget_unavailable: 'stewardShell.chat.errPoolRejected', replan_changes_pending: 'stewardShell.chat.errPlanChange', replan_apply_failed: 'stewardShell.chat.errPlanChange',
+  run_action_failed: 'stewardShell.chat.errRunAction', search_failed: 'stewardShell.chat.errSearchFailed', fetch_failed: 'stewardShell.chat.errFetchFailed', draft_failed: 'stewardShell.chat.errDraftFailed',
+  'steward.turn_failed': 'stewardShell.chat.errTurnFailed' });
+// 「没成」后面的那半句，右栏、看板、对话流、设置页共用。先按码：对话流自己的表，再是整页那张（api-error-i18n.js）；
+// 码只是个兜底的（json() 给裸句派的那一枚），就看那句话本身是不是一个码。两张表都没有，才轮到服务端那句话。
+export function stewardReason(refusal, translate, options = {}) {
+  const { code, message, params } = stewardRefusalOf(refusal);
+  const name = !code || /^api\.(?:request_failed|internal_error)$/.test(code) ? message : code, bare = name.replace(/^intervention\./, '');
+  const privacy = privacyFailure(name);
+  if (privacy) return translate(privacy.key);
+  const listed = [name, 'intervention.' + bare].find(one => apiErrorCopyKey(one));
+  const said = stewardPlainReason(message, translate, options), none = said === translate('stewardShell.chat.errNoReason');
+  // 请求本身不对：服务端说得出是哪里不对，而且是页面的语言，就用它那句（工具的结果除外，那是写给模型看的）。
+  if (bare === 'invalid_request' && !options.forModel && !none && sayable(message, translate)) return said;
+  const own = stewardActErrorMessage({ code: bare, params }, translate) || (listed ? apiErrorSentence({ code: listed, params }, translate) : '');
+  if (own && !WITH_DETAIL.has(listed)) return own;
+  const sentence = own || (STEWARD_ERRORS_WITH_REASON[bare] ? translate(STEWARD_ERRORS_WITH_REASON[bare]) : '');
+  if (!sentence) return said;
+  return none ? sentence : translate('error.code.withDetail', { text: sentence, detail: said });
+}
+// 服务端那句与页面不是同一种语言：不端出来，由调用方换成按码的那一句。
+const sayable = (text, t) => (isForeignChinese(text, t) || isForeignEnglish(text, t) ? '' : text);
+export const stewardResultReason = (result, translate) => stewardReason(result, translate, { forModel: true });
 
 export function stewardActErrorKey(error) {
   return STEWARD_ACT_ERROR_KEYS[stewardErrorCode(error)] || '';
@@ -699,13 +808,19 @@ export function stewardActErrorMessage(error, translate) {
   const say = typeof translate === 'function' ? translate : (key => key);
   const key = stewardActErrorKey(error);
   if (!key) return '';
-  if (key !== 'stewardShell.chat.errQueued') return say(key);
+  if (key !== 'stewardShell.chat.errQueued') return say(key, (error && typeof error === 'object' && error.params) || {});
   const wait = stewardQueuedWaitLabel(error, say);
   return wait ? say(key, { wait }) : say('stewardShell.chat.errQueuedPlain');
 }
 
 // 流事件里算「在动手」的那几类（presence 的 phase 由它切到 calling_tool，§8.3 working 态）。
 const STEWARD_TOOL_EVENT_TYPES = Object.freeze(['tool_use', 'tool_use_update', 'tool_progress', 'tool_result']);
+
+// 是哪一家不认密钥：原话里点了名的那一家，没点名就是管家此刻用的那一家。
+function stewardFailureView(errorClass, raw, config) {
+  const view = turnErrorView({ errorClass, raw }), cfg = config || {};
+  return view && { ...view, providerId: namedProviderId(raw, cfg.providers) || String(cfg.stewardProviderId || cfg.activeProvider || '') };
+}
 
 export function createStewardConversation({
   api = async () => null,
@@ -719,7 +834,6 @@ export function createStewardConversation({
   // 117e：头像菜单的「设置／记忆／行动流水」三项。本模块只负责【调用】——切页签、滚动、取数
   // 全在 steward-settings.js 里（对话区不认识设置页的任何 id，也不多一条 /api 路由）。
   openStewardPanel = null,
-  openExternalBotSetup = null,
   // 121-K4（§2.2／§2.4）：头像菜单末项「整体切到 2.0」退役 —— 视角切换只在外框顶栏的分段钮
   // 一处（§2.4 原话「不再有『整体切到 2.0』『经典模式』两个钮」）。注入随之撤掉。
   // 117s-H2：交付卡上的「看全文」——与焦点栏标题旁那一枚走【同一个】入口：
@@ -1158,7 +1272,7 @@ export function createStewardConversation({
     if (!rows.length) return null;
     return { label: rows[0][0], items: [...(words.title ? [t('stewardShell.acts.permission.task', words)] : []), ...rows.map(row => row[1])] };
   }
-  const actLabel = act => { const own = permissionActText(act); return own ? own.label : String((act && act.label) || ''); };
+  const actLabel = act => { const own = permissionActText(act); return own ? own.label : serverActText(act, t); };
   function renderActs(row, acts, onSettled, shown = () => true) {
     const said = Array.isArray(acts) ? acts : [], list = said.filter(shown).slice(0, STEWARD_ACTS_MAX);
     if (!row || !list.length) return null;
@@ -1184,7 +1298,7 @@ export function createStewardConversation({
     const actsRow = el('div', 'steward-acts');
     for (const original of group) {
       const act = captureStopAct(original);
-      const label = act?.kind === 'external_bot_setup' ? t('botSetup.open') : actLabel(act) || t('stewardShell.acts.open');
+      const label = actLabel(act) || t('stewardShell.acts.open');
       const btn = button('steward-act', label, () => {
         if (pressedElsewhere(row, btn)) { showActProblem(actsRow, t('stewardShell.chat.errHandled')); return; }
         const pressed = runAct(act, actsRow, btn, onSettled);
@@ -1194,7 +1308,7 @@ export function createStewardConversation({
       actButtons.set(btn, { at: said.indexOf(original), choice: choices.get(original), need: act && act.need, stays: stays(act), dismiss: act?.kind === 'dismiss' });
       // 主动作只有一个（后端已归一过 primary；这里再守一道，防手工构造的 acts 出现第二个金色按钮）。
       if (act && act.primary === true && !primaryTaken) { btn.classList.add(STEWARD_PRIMARY_CLASS); primaryTaken = true; }
-      if (act && act.about) btn.title = act.about;
+      if (act && (act.answer || act.about)) btn.title = act.answer || act.about;   // 答案太长时按钮上只有一段，整句在这里和确认面板里
       actsRow.appendChild(btn);
     }
     box.appendChild(actsRow);
@@ -1224,10 +1338,8 @@ export function createStewardConversation({
   // 117v-V1 ②（用户第十轮走查②「在会话中点开这些线程后，那个按钮就失效了，但是从 2.0 返回又会
   // 出现」）：**导航不是表态**。「知道了」这类表态是一次性的 —— 点完落成灰字回执，再点一次没有
   // 意义；而「打开线程」没有任何副作用，从 2.0 视窗回来还要再点同一枚按钮，它本来就该反复点。
-  // Navigation remains repeatable. external_bot_setup is a server-derived link to the local guide;
-  // its handler never submits an act, credentials or remote-control authorization.
   function isNavigationAct(act) {
-    return Boolean(act) && (act.kind === 'open_thread' || act.kind === 'external_bot_setup');
+    return Boolean(act) && act.kind === 'open_thread';
   }
 
   function uncertainLaunch(tool, result) {
@@ -1240,12 +1352,6 @@ export function createStewardConversation({
   async function runAct(act, actsRow, btn, onSettled) {
     if (!act || typeof act !== 'object') return;
     act = captureStopAct(act); // Freeze the observed target before the asynchronous confirmation.
-    // Server-derived navigation only: opening the guide never authorizes or executes a bot.
-    if (act.kind === 'external_bot_setup') {
-      if (typeof act.connectionId === 'string' && act.connectionId && typeof openExternalBotSetup === 'function') openExternalBotSetup(act.connectionId);
-      else showActProblem(actsRow, t('botSetup.unavailable'));
-      return;
-    }
     if (act.kind === 'dismiss' && isChangeAct(act)) { focusComposerForChange(); return; }
     // 122-L1b（36 号文 §2.13）：STEWARD_ONBOARDING_ACT 是【纯前端】的一枚 —— 后端 13h stewardRunAct
     // 只认 open_thread／dismiss／tool 三种 kind，把它发过去只会换回一条 unknown_act。所以在这里就地
@@ -1262,7 +1368,7 @@ export function createStewardConversation({
     // 先置灰再问：面板开着的时候这一枚不该还能再按出第二张面板；取消后恢复可点（用户可以再想想）。
     if (btn) btn.disabled = true;
     // act.confirm === 'decide' 的（放行一步、替用户答一道题）一律先问，服务端没给明细也问。
-    const fields = decideFields(act), items = (act.confirmItems?.length && permissionActText(act)?.items) || act.confirmItems;
+    const fields = decideFields(act), items = (act.confirmItems?.length && (permissionActText(act) || settingActText(act, t))?.items) || act.confirmItems;
     if (act.confirm === 'decide' || (Array.isArray(items) && items.length)) {
       const agreed = await confirmDanger({ name: act.confirm !== 'decide' ? 'stewardActConfirm' : act.args?.action === 'answer' || act.tool === 'steward_thread_continue' ? 'stewardAnswerConfirm' : 'stewardDecideConfirm', fields, listItems: items });
       if (!agreed) { if (btn) btn.disabled = false; return; }
@@ -1292,7 +1398,7 @@ export function createStewardConversation({
       if (result && result.ok === false && (!stopReceipt || stopReceipt.outcome !== 'noop')) {
         // 117l-B2 ⑤：查表那一步搬进 stewardActErrorMessage（多一条 steward.queued 要插 wait.label），
         // 表外仍然落到 errGeneric 并把原始 error 原样带出去。
-        const message = (stewardErrorCode(result.error) === 'invalid_request' ? stewardErrorText(result.message) : stewardErrorCode(result.error) === 'value_invalid' ? apiErrorSentence({ code: 'question.value_invalid', params: result.params }, t) : '') || stewardActErrorMessage(result.error, t)
+        const message = (stewardErrorCode(result.error) === 'invalid_request' ? sayable(stewardErrorText(result.message), t) : stewardErrorCode(result.error) === 'value_invalid' ? apiErrorSentence({ code: 'question.value_invalid', params: result.params }, t) : '') || stewardActErrorMessage(result.error, t)
           || t('stewardShell.chat.errGeneric', { error: stewardResultReason(result, t) });
         // 这条请求别处已经答过、或者过期了：再按多少次都一样，把它的按钮收起来。
         if (stewardActErrorKey(result.error) === 'stewardShell.chat.errHandled') { actsRow?.parentNode?.querySelector('.steward-act-problem')?.remove(); settleAct(actsRow, btn, message); return; }
@@ -1322,7 +1428,7 @@ export function createStewardConversation({
       const info = apiErrorInfo(error);
       const code = stewardErrorCode(info || error);
       const invalid = ['invalid_request', 'not_allowed', 'not_found', 'payload_forbidden_key', 'config.conflict', 'scope_requires_thread'].includes(code);
-      showActProblem(actsRow, invalid ? (code === 'invalid_request' ? stewardErrorText(info || error) : '') || stewardActErrorMessage(code, t) || t('stewardShell.chat.errUnavailableAct')
+      showActProblem(actsRow, invalid ? (code === 'invalid_request' ? sayable(stewardErrorText(info || error), t) : '') || stewardActErrorMessage(code, t) || t('stewardShell.chat.errUnavailableAct')
         : t('stewardShell.chat.actUnconfirmed'));
       if (btn) { if (isNavigationAct(act) && !invalid) btn.disabled = false; else { btn.disabled = true; btn.classList.remove(STEWARD_PRIMARY_CLASS); } }
     }
@@ -1342,19 +1448,17 @@ export function createStewardConversation({
   // 117j UX-F2：引擎问题不写死一句话。后端对这两种情形早就各给了各自的人话（13h stewardResolveRoute：
   // 「管家端点 X 不在 Provider 列表里，请到设置里改」／「管家本版只支持 OpenAI 兼容端点，当前主端点是 X」），
   // 而前端此前把它们统统折成同一句 engineUnsupported —— 用户看不出该去改哪一个。
-  // 口径：**后端给了 message 就原文照登**（它比前端更知道是哪一种）；没给才按「管家端点配没配、配的那个
-  // 在不在 Provider 列表里」二选一。
+  // 口径：**后端给了 message 就原文照登**（它比前端更知道是哪一种）；没给、或者不是页面的语言，才按
+  // 「管家端点配没配、配的那个在不在 Provider 列表里、有没有能用的端点」来说。
   function engineProblemSay(info) {
-    const message = String((info && info.message) || '').trim();
+    const message = sayable(String((info && info.message) || '').trim(), t);
     if (message) return message;
     const cfg = (state && state.config) || {};
-    const configured = String(cfg.stewardProviderId || '').trim()
-      || String((info && info.params && info.params.engine) || '').trim();
-    const providers = Array.isArray(cfg.providers) ? cfg.providers : [];
-    const listed = Boolean(configured) && providers.some(p => p && p.id === configured);
-    return (configured && !listed)
-      ? t('stewardShell.chat.engineNotListed', { provider: configured })
-      : t('stewardShell.chat.engineUnsupported');
+    const configured = String(cfg.stewardProviderId || '').trim();
+    const listed = (Array.isArray(cfg.providers) ? cfg.providers : []).some(p => p && p.id === configured);
+    if (configured && !listed) return t('stewardShell.chat.engineNotListed', { provider: configured });
+    if (configured) return t('stewardShell.chat.engineNotCompatible', { provider: configured });
+    return !firstOpenAiProvider() ? t('stewardShell.chat.needModel') : t('stewardShell.chat.engineUnsupported');
   }
 
   // 管家这一回合没答上来，是服务商那边的原因：说清是什么事，给下一步。修前屏上是一段「HTTP 401: {"error":…}」，
@@ -1365,7 +1469,7 @@ export function createStewardConversation({
   }
   function storedFailureView(message) {
     const segment = (Array.isArray(message.segments) ? message.segments : []).findLast(item => item && item.type === 'error');
-    return segment ? turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) : null;
+    return segment ? stewardFailureView(segment.errorClass, segment.text, state && state.config) : null;
   }
   function paintFailure(row, node, view, retry) {
     const say = node || row.querySelector('.steward-say') || row.appendChild(el('p', 'steward-say', ''));
@@ -1376,7 +1480,7 @@ export function createStewardConversation({
       const settings = action !== 'retry';
       if (settings && typeof openStewardPanel !== 'function') continue;
       const act = button('steward-act', t(action === 'retry' ? 'stewardShell.chat.retry' : action === 'fixKey' ? 'error.turn.fixKey' : 'error.turn.openProviders'), () => {
-        if (settings) { openStewardPanel('providers'); return; }
+        if (settings) { openStewardPanel('providers', action === 'fixKey' ? view.providerId : ''); return; }
         if (resetBusy) return;
         actsRow.remove();
         retry();
@@ -1402,7 +1506,7 @@ export function createStewardConversation({
           settleRow(actsRow, t('stewardShell.chat.providerSwitched', { provider: candidate.id }));
           if (typeof retry === 'function') await retry();
         } catch (error) {
-          showActProblem(actsRow, t('stewardShell.chat.errGeneric', { error: stewardPlainReason(stewardErrorText(error), t) }));
+          showActProblem(actsRow, t('stewardShell.chat.errGeneric', { error: stewardReason(error, t) }));
           use.disabled = false;
         }
       });
@@ -1510,8 +1614,9 @@ export function createStewardConversation({
   }
 
   // 相对时间的人话交给平台（见 stewardAgoParts 的头注）：算不出来就整段不说。
+  // 60 秒以内说「刚刚」，与左栏行、右栏同一条界线。
   function agoLabel(iso) {
-    return stewardAgoLabel(iso, doc() && doc().documentElement ? doc().documentElement.lang : '');
+    return Date.now() - Date.parse(String(iso || '')) < 60000 ? t('rail.justNow') : stewardAgoLabel(iso, doc() && doc().documentElement ? doc().documentElement.lang : '');
   }
 
   // 卡头（占位先上屏，事实随后填）。121-K6b 按 §2.4 文字预算收成五样，一样不多：
@@ -1579,7 +1684,7 @@ export function createStewardConversation({
     if (!head) return false;
     const sessionId = String(head.dataset.sessionId || '');
     if (!sessionId) return false;
-    const painted = paintThreadStatePill(head.querySelector('.steward-thread-state'), registryThreadState(sessionId));
+    const painted = paintThreadStatePill(head.querySelector('.steward-thread-state'), registryThreadState(sessionId)); paintAge(head.querySelector('.steward-thread-meta'));
     const crumb = head.querySelector('.steward-thread-crumb');
     if (crumb) {
       const known = stewardThreadMissionOf(sessionId);
@@ -1599,19 +1704,20 @@ export function createStewardConversation({
     }
   });
 
+  // 卡头上的「多久以前」会过时：壳层每一拍叫一次 renewAges，字没变就不动它。修前只写一次，几分钟后还是「3 秒钟前」。
+  // 看板手上有这条线程时以它那一格为准（与左栏同一个时间；在跑的不印），没有才用挂上那一刻的。
+  function paintAge(node) { const known = stewardThreadMissionOf(node.parentNode?.dataset?.sessionId), ago = known && known.state === 'running' ? '' : agoLabel(known && known.updatedAt || node.dataset.at); if (node.textContent !== ago) node.textContent = ago; node.hidden = !ago; }
   async function fillThreadHead(head, parts, source) {
     let facts = null;
     try { const got = await loadDeliverable(source.sessionId, source.turnSeq); facts = stewardThreadFacts(got && got.envelope); }
     catch { facts = null; }   // 取不到信封就保持占位（名字来自事件行/回执），不编一个状态出来
-    if (!head.isConnected && head.parentNode === null) return null;   // 这一行已经被清屏收走了
-    if (!facts) return null;
+    if (!facts || !head.isConnected && head.parentNode === null) return null;   // 后一种：这一行已经被清屏收走了
     if (facts.title) parts.name.textContent = stewardShortTitle(facts.title);
     // 3.1 走查：登记表（左栏同源的活来源）说得出就以它为准；信封那一格是挂上那一刻的快照，只在登记表
     // 还没有这条线程时补位 —— 之后登记表一到，订阅那一路会把它改成活的。
     if (!paintThreadHeadFacts(head)) paintThreadStatePill(parts.state, facts.state);
     // §2.4：只剩相对时间一样（模型名已退出卡头，见 attachThreadHead 的头注）。
-    const ago = agoLabel(facts.updatedAt);
-    if (ago) { parts.meta.textContent = ago; parts.meta.hidden = false; }
+    parts.meta.dataset.at = String(facts.updatedAt || ''); paintAge(parts.meta);
     return head;
   }
 
@@ -2057,9 +2163,9 @@ export function createStewardConversation({
           { code: 'steward.unsupported_engine', params: {}, message: String(reply.message || '') });
         return;
       }
-      const failure = turnErrorView({ errorClass: reply.errorClass, raw: reply.message });
+      const failure = stewardFailureView(reply.errorClass, reply.message, state && state.config);
       if (failure) { paintFailure(row, node, failure, () => sendToSteward(sourceMessage, opts)); return; }
-      if (!say && node) { const said = stewardErrorText(reply.message || reply.error); node.textContent = said ? stewardResultReason(reply, t) : t('stewardShell.chat.streamFailed'); }
+      if (!say && node) { const said = stewardErrorText(reply.message || reply.error); node.textContent = said ? stewardReason(reply, t) : t('stewardShell.chat.streamFailed'); }
       keepRefused(row, reply, sourceMessage, opts, said);
       return;
     }
@@ -2203,12 +2309,12 @@ export function createStewardConversation({
     return receipts.length;
   }
 
-  // 117j copy-P1-1：一条 action 在 ※ 里该显示什么名字。后端标签 > 前端 i18n 表 > 工具 id。
+  // 117j copy-P1-1：一条 action 在 ※ 里该显示什么名字。后端标签（是页面的语言才用）> 前端 i18n 表 > 工具 id。
   function toolLabelOf(row) {
     const backend = String((row && row.label) || '').trim();
-    if (backend) return backend;
+    if (backend && speaksPage(backend, t)) return backend;
     const key = STEWARD_TOOL_LABEL_KEYS[String((row && row.tool) || '')];
-    return key ? String(t(key)) : String((row && row.tool) || '');
+    return backend && (permissionActText(row)?.label || serverReceiptText(row, t)) || (key ? String(t(key)) : backend || String((row && row.tool) || ''));
   }
 
   // ── §8.12 递话：Enter 直接递给线程，不经管家回合 ─────────────────────────────
@@ -2319,9 +2425,9 @@ export function createStewardConversation({
       const status = Number(error && error.status);
       if (Number.isInteger(status) && status >= 400 && status < 500) {
         if (stewardErrorCode(error) === 'attempt_unknown') return pending();
-        attempt.failure = stewardPlainReason(stewardErrorText(error), t); try { handoffRecovery.put(attempt); } catch { /* Keep the earlier recovery record. */ }
+        attempt.failure = stewardReason(error, t); try { handoffRecovery.put(attempt); } catch { /* Keep the earlier recovery record. */ }
         if ((attempt.attachments.length || attempt.deliverySource) && !options.silentPending) return pending(attempt.failure);
-        reportFailure(t('stewardShell.chat.errGeneric', { error: stewardPlainReason(stewardErrorText(error), t) }));
+        reportFailure(t('stewardShell.chat.errGeneric', { error: stewardReason(error, t) }));
         return null;
       }
       if (options.silentPending) return { sessionId: sid, pending: true, row: null, actsRow: null };
@@ -2483,12 +2589,12 @@ export function createStewardConversation({
       // 回退没成真就不许说「已撤回」（§8.1 原则 2 诚实优先）：按钮行留着，用户可以再点一次。
       if (!rewound || rewound.ok !== true) {
         showActProblem(actsRow, stewardActErrorMessage(rewound && rewound.error, t)
-          || t('stewardShell.chat.errGeneric', { error: stewardPlainReason(stewardErrorText(rewound && rewound.error), t) }));
+          || t('stewardShell.chat.errGeneric', { error: stewardReason(rewound && rewound.error, t) }));
         return false;
       }
       filesReverted = Array.isArray(rewound.filesReverted) ? rewound.filesReverted.length : 0; toastKeptCopies(rewound.filesReverted);
     } catch (error) {
-      showActProblem(actsRow, stewardActErrorMessage(error, t) || t('stewardShell.chat.errGeneric', { error: stewardPlainReason(stewardErrorText(error), t) }));
+      showActProblem(actsRow, stewardActErrorMessage(error, t) || t('stewardShell.chat.errGeneric', { error: stewardReason(error, t) }));
       return false;
     }
     // 引擎没有检查点时 rewind 只回消息不回文件——如实标注，不假装全撤了（§8.1 原则 2「诚实优先」）。
@@ -2529,12 +2635,13 @@ export function createStewardConversation({
     // 一句问候 ＋ 「你不在的这段时间里有 N 件事」（§8.9「每次打开」；确定性文案，不调模型）。
     // 两句各自一段：中英的句间分隔规矩不同（中文句号后不空格、英文要空一格），拼字符串必然在
     // 某一种语言下出错，交给排版而不是交给 i18n 值里的空白。
-    const row = appendSteward(t('stewardShell.chat.greeting'), '');
+    const stopped = !items.length && (visit.threads || []).find(one => one && one.state === 'stopped' && String(one.updatedAt || '') > String(visit.since || ''));   // 停下来的那一条先说，哪怕后来别的又做完了
+    const row = appendSteward(t('stewardShell.chat.greeting'), ''), lead = visitFocusOf(visit), focus = lead?.state === 'needs_you' ? lead : stopped || lead;   // 等你的那一条仍然最先
     if (row) { digestRow = row; digestVisit = visit; }
     if (row) {
       row.appendChild(el('p', 'steward-say', items.length
         ? t('stewardShell.chat.digest', { count: items.length })
-        : t('stewardShell.chat.digestNone')));
+        : stopped ? t('stewardShell.chat.digestStopped', { title: stewardShortTitle(threadShownTitle(stopped, t('session.untitled'))) }) : t('stewardShell.chat.digestNone')));
     }
     if (row && items.length) {
       const list = el('ul', 'steward-digest');
@@ -2551,7 +2658,6 @@ export function createStewardConversation({
       row.appendChild(list);
     }
     const acts = [];
-    const focus = visitFocusOf(visit);
     if (focus && focus.sessionId) {
       acts.push({
         kind: 'open_thread', sessionId: String(focus.sessionId), primary: true,
@@ -2682,11 +2788,6 @@ export function createStewardConversation({
         }
         lastFailureKind = '';
         const userRow = appendUser(String(message.content || ''));
-        const externalSource = message.meta?.origin === 'external-owner' ? message.meta.externalSource : null;
-        if (userRow && externalSource) userRow.appendChild(el('small', 'steward-remote-source muted', t('externalBots.remoteSource', {
-          platform: t(externalSource.platform === 'qq' ? 'externalBots.qq' : 'externalBots.feishu'),
-          sender: String(externalSource.senderId || ''), conversation: String(externalSource.conversationId || ''),
-        })));
         if (userRow && stampAt) userRow.dataset.createdAt = stampAt;   // 123-N1 ③：给这一行盖上身份
         rendered += 1;
         continue;
@@ -2981,7 +3082,7 @@ export function createStewardConversation({
     setPresence({ streaming: false, phase: 'idle' });
     try {
       const result = await api('/api/steward/reset', { method: 'POST', body: '{}' });
-      if (!result?.ok) throw new Error(stewardErrorText(result));
+      if (!result?.ok) throw new Error(JSON.stringify({ ok: false, error: result?.error }));   // 与 api() 抛的同形：码留着
       clearFeed();
       visitStartedAt = String(result.startedAt || '');
       lastRenderedAt = visitStartedAt;
@@ -2989,7 +3090,7 @@ export function createStewardConversation({
       appendSteward(t('stewardShell.chat.newConversationDone'), '');
       if (!unsent.length) composerNote('');
     } catch (error) {
-      composerNote(t('stewardShell.chat.newConversationFailed') + ' ' + stewardPlainReason(stewardErrorText(error), t) + (waits ? ' ' + t('stewardShell.chat.handOffDraftBusy') : ''));
+      composerNote(t('stewardShell.chat.newConversationFailed') + ' ' + stewardReason(error, t) + (waits ? ' ' + t('stewardShell.chat.handOffDraftBusy') : ''));
     } finally {
       resetBusy = false;
       if (control) control.disabled = false;
@@ -3000,7 +3101,7 @@ export function createStewardConversation({
 
   function bindStewardConversation() {
     byId('stewardNewConversation')?.addEventListener('click', startNewConversation);
-    feedEl()?.addEventListener('scroll', noteScroll, { passive: true });
+    feedEl()?.addEventListener('scroll', noteScroll, { passive: true }); keepEndInView(feedEl(), toEnd);
     const avatar = byId('stewardAvatar');
     if (avatar) {
       const menu = el('div', 'steward-menu');
@@ -3137,7 +3238,7 @@ export function createStewardConversation({
     // 117j W2-4：壳层的状态轮询发现 lastReply 变了且 trigger==='inbox' 时调它（对话流的写口只有
     // 本模块，壳层不碰 feed 的 DOM）。
     appendSince,
-    openDelivery,
+    openDelivery, renewAges: () => (feedEl()?.querySelectorAll('.steward-thread-meta') || []).forEach(paintAge),
     conversationGeneration: () => conversationGeneration,
     resetInProgress: () => resetBusy,
     detailsEnabled: () => detailsOn,

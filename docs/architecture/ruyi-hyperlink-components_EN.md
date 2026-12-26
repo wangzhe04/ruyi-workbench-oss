@@ -90,7 +90,7 @@ These are promises that you make to the user. The workbench cannot see what your
 
 Protection replaces private parts of a text by codes before the text is sent. A recording cannot be rewritten like that. So it only goes to a component that does not let it leave this computer. A recognizer has to meet all of these:
 
-- Its registration says `"sendsOut": false`. asr-shim 0.2.1 and asr-stream 0.2.0 of the toolbox were published before this rule. The workbench knows these two versions by the digests of their program files. Every later version has to state it
+- Its registration says `"sendsOut": false`. asr-shim 0.2.1 and asr-stream 0.2.0 of the toolbox were published before this rule. The workbench knows these two versions by their folder layout and the digests of their program files if the component manager installed them. It does not recognize copies installed by script or from the portable package: install them again with the component manager, or update them and register again. Every later version has to state it
 - It listens on `127.0.0.1` only, on the port that the workbench gives it
 - `/health` answers with the `component` and the `version` of the registration, and both have to state a version. The workbench asks before every piece of sound. So `/health` has to answer fast at all times, also under load. Without an answer nothing is sent
 - It keeps the connection open after `/health` (HTTP/1.1, no `Connection: close`). The sound follows on the same connection. If the component hangs up, nothing is sent
@@ -100,7 +100,7 @@ If one of these is missing, the component gets no recording, and the user reads 
 
 What was recognized is still something the user said. It is replaced by codes as usual before a model gets it.
 
-A component that ships with the workbench and keeps words (`storesText` is true) is not offered while work-data encryption or privacy protection is on.
+A component that ships with the workbench and keeps words (`storesText` is true) is not offered while privacy protection is on.
 
 ### When the versions do not fit
 

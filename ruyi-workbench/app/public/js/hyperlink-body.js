@@ -284,12 +284,19 @@ export function shortDetails(host,item) {
   }
 }
 
+// A first look at key poses: solved once, and all three checks of the poses say that nothing was measured.
+const posesChecked=['effector_targets','limb_reach','body_clearance'];
+export const unmeasuredDraft=item=>{
+  const open=name=>rows(item?.checks).some(c=>c?.name===name && c.status==='not_verified');
+  return item?.operation==='motion_fit' && open('fit_takes') || posesChecked.every(open);
+};
 export function constraintWarnings(item) {
-  const labels=[];
+  const draft=unmeasuredDraft(item), labels=draft?[text('draftUnchecked')]:[];
   for (const [name,check,delivery,unmet] of [['targets','effector_targets','targets_unmet','targetsUnmet'],
     ['clearance','body_clearance','clearance_unmet','clearanceUnmet'],
     ['reach','limb_reach','reach_unmet','reachUnmet'],['scene','scene_constraints','scene_unmet','sceneUnmet'],
     ['space','space_constraints','space_unmet','spaceUnmet'],['biomechanics','biomechanics_limits','biomechanics_unmet','bodyUnmet']]) {
+    if (draft && posesChecked.includes(check)) continue;
     const status=rows(item?.checks).find(c=>c?.name===check)?.status;
     const problem=v=>['failed','inconclusive','not_verified'].includes(v);
     if (item?.delivery===delivery || problem(status) || problem(item?.[name]?.status) ||

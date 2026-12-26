@@ -19,7 +19,7 @@ test('a file of a helper that could not be read keeps its whole copy out of the 
   git('init', '-q'); fs.writeFileSync(path.join(project, 'a.txt'), 'a\n'); fs.writeFileSync(path.join(project, 'b.txt'), 'important\n'); git('add', '.'); git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x');
   const app = start(usual); apps.push(app); await app.ensureDirs(); const session = (await app.createSession({ title: 't', cwd: project })).id, copies = {};
   for (const [id, file] of [['n1', 'eins.txt'], ['n2', 'zwei.txt'], ['n3', 'drei.txt']]) {
-    const iso = await app.subwsOpen({ cwd: project, auto: false, sessionId: session, runId: 'run_' + id, nodeId: id, encrypted: false }); fs.writeFileSync(path.join(iso.path, file), id + '\n'); copies[id] = iso.path; Object.assign(iso, { status: 'ready', changed: 1 });
+    const iso = await app.subwsOpen({ cwd: project, auto: false, sessionId: session, runId: 'run_' + id, nodeId: id }); fs.writeFileSync(path.join(iso.path, file), id + '\n'); copies[id] = iso.path; Object.assign(iso, { status: 'ready', changed: 1 });
     await app.saveAgentRun({ id: 'run_' + id, sessionId: session, status: 'succeeded', cwd: project, nodes: [{ id, status: 'succeeded', isolation: iso }] });
   }
   const directory = path.join(root, 'sicherung'), include = ['agent-worktrees'], names = Object.fromEntries(Object.entries(copies).map(([id, dir]) => [id, 'data/agent-worktrees/' + path.basename(dir)])), torn = path.join(copies.n1, 'b.txt');

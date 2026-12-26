@@ -79,6 +79,14 @@ function semanticRuntimeStatusNow(config) {
   catch { return { state: 'unavailable' }; }
 }
 
+// Why a compaction did not work is said by the model or its provider, in words that differ every time: one code for it, those words stay as the detail.
+// A fixed sentence has a code already (00-boot), and so has a refusal that is only a code.
+function compactAnswer(result) {
+  const why = result && result.ok === false && typeof result.error === 'string' ? result.error : '';
+  if (!why || LEGACY_API_ERROR_CODES.has(why) || /^[a-z_]+(?:\.[a-z0-9_]+)+$/.test(why)) return result;
+  return { ...result, error: { code: 'compact.failed', params: {}, message: why } };
+}
+
 // 118a-fix: 应用内手册阅读器的服务端事实源。
 // 反模式治理:118a 的完成页只给了一行相对路径 + 「复制路径」,等于把用户推到文件管理器里自己找手册。
 // 产品口径是「每件事都能在如意里做完」,所以手册改为应用内直接读:本端点只吐 markdown 原文,
@@ -90,23 +98,6 @@ const HELP_DOC_FILES = Object.freeze({
   'admin-guide': Object.freeze({ 'zh-CN': 'ADMIN-GUIDE_CN.md', 'en-US': 'ADMIN-GUIDE_EN.md' }),
 });
 const HELP_DOC_LANGS = Object.freeze(['zh-CN', 'en-US']);
-// Single byte range for attachment downloads (raw and sealed share the parser).
-// Unknown units, multi-ranges and unsatisfiable bounds return null so callers
-// answer 416 with `bytes */size` instead of serving the whole body.
-function singleByteRange(header, total) {
-  const parsed = /^bytes=(\d*)-(\d*)$/.exec(String(header || '').trim());
-  if (!parsed || !Number.isSafeInteger(total) || total < 1) return null;
-  const [, from, to] = parsed;
-  let start = -1, end = -1;
-  if (from === '' && to === '') return null;
-  if (from === '') { const suffix = Number(to); if (!Number.isSafeInteger(suffix) || suffix <= 0) return null; start = Math.max(0, total - suffix); end = total - 1; }
-  else {
-    start = Number(from); end = to === '' ? total - 1 : Number(to);
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return null;
-    end = Math.min(end, total - 1); if (end < start || start >= total) return null;
-  }
-  return { start, end };
-}
 // 手册体量在 30~60KB 量级;512KB 上限只是防止有人把巨型文件放进 docs/manuals 后一次性灌进浏览器。
 const HELP_DOC_MAX_BYTES = 512 * 1024;
 
@@ -157,7 +148,17 @@ const PORT_FALLBACK_SPAN = 9;
 const PORT_FALLBACK_FAR = Object.freeze([18765, 28765, 38765]);
 // 只认这三类:端口拿不到 / 数据目录写不进 / 其它启动异常。文件里出现别的 kind 一律当作损坏丢弃。
 const START_ERROR_KINDS = Object.freeze(['port-unavailable', 'data-dir-unwritable', 'startup-failed']);
-const START_NOTICE = { lastError: null, portFallback: null };
+const START_NOTICE = { lastError: null, portFallback: null, formerBots: null };
+
+// 3.3: the QQ and Feishu bots are gone. Nothing of them is deleted: whoever had one reads in the same bar where the messages and
+// the keys lie, until the bar is closed there (the page remembers that). null = there never was a bot.
+async function formerBots() {
+  const read = async file => { try { return safeJsonParse(await fsp.readFile(file, 'utf8'), {}) || {}; } catch (error) { return error?.code === 'ENOENT' ? null : {}; } };
+  const file = path.join(paths.data, 'external-bots', 'state-v1.json'), state = await read(file), kept = await read(path.join(paths.data, 'external-bot-credentials.json'));
+  const plain = Array.isArray(state?.connections), messages = plain && Array.isArray(state.items) ? state.items.length : 0;
+  const had = state !== null && (!plain || state.connections.length + messages > 0), keys = kept !== null && (!Array.isArray(kept.records) || kept.records.some(row => row?.present?.length));   // 清空过的记录还在,present 是空的
+  return had || keys ? { file: had ? file : '', keys, ...(plain ? { connections: state.connections.length, messages } : {}) } : null;
+}
 
 // 「怎么办」一句话。刻意不给命令行、不给要用户自己去开的路径:能在如意里做的事就指向如意里的入口。
 function startErrorNextText(kind) {
@@ -191,6 +192,7 @@ async function consumeStartError() {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const kind = String(raw.kind || '');
   if (!START_ERROR_KINDS.includes(kind)) return null;
+  logEvent({ kind: 'last_start_failed', startError: kind, failedAt: String(raw.at || ''), message: String(raw.message || '').slice(0, 800) });   // 提示条让人把日志最后几行发给支持人员:得真在日志里
   return {
     at: String(raw.at || ''),
     kind,
@@ -333,18 +335,11 @@ async function handleApi(req, res, pathname) {
 
   // 3.2:备份的进度与取消在停收新活时也要答得上来,所以排在维护闸之前(13bp 自己不进闸)。
   if (typeof DataBackupHooks.handle === 'function' && await DataBackupHooks.handle(req, res, pathname)) return;
-  if (typeof WorkDataSetupHooks !== 'undefined' && WorkDataSetupHooks.handle && await WorkDataSetupHooks.handle(req, res, pathname)) return;
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.closing?.()&&typeof WorkDataSetupHooks.bypasses==='function'&&!WorkDataSetupHooks.bypasses(req,pathname))DesktopLifetimeHooks.admit();
   if (typeof WorkDataSetupHooks !== 'undefined' && WorkDataSetupHooks.runHttp && !WorkDataSetupHooks.bypasses(req, pathname) && !WorkDataMaintenanceHooks.entered('http')) return WorkDataSetupHooks.runHttp(req, pathname, () => handleApi(req, res, pathname));
 
-  if (pathname === '/api/mcp/internal/request' && await InternalMcpHooks.handle(req, res, pathname)) return;
-  if (req.method === 'POST' && pathname === '/api/memory-cli' && typeof MemoryCliHooks.handle === 'function'
-    && await MemoryCliHooks.handle(req, res, pathname)) return;
+  if (req.method === 'POST' && pathname === '/api/mcp/internal/request' && await InternalMcpHooks.handle(req, res, pathname)) return;
   if (typeof PrivacyCore !== 'undefined' && typeof PrivacyCore.configHooks.handleApiRoutes === 'function' && await PrivacyCore.configHooks.handleApiRoutes(req, res, pathname)) return;
-  if (typeof ExternalBotHooks.handleApiRoutes === 'function') {
-    const handled = await ExternalBotHooks.handleApiRoutes(req, res, pathname);
-    if (handled || res.writableEnded || res.destroyed) return;
-  }
 
   if (req.method === 'POST' && pathname === '/api/bootstrap') {
     // 47c(S1):浏览器拿 token 的【唯一】通道(HTML 不再明文下发)。auth=open -> 顶层 host 门已挡 rebinding
@@ -662,9 +657,9 @@ async function handleApi(req, res, pathname) {
     const draft = normalizeAgentWorkflow(body && body.workflow, { source: scope });
     if (!draft && Array.isArray(body?.workflow?.nodes)) {
       const submitted = body.workflow.nodes;
-      if (submitted.length > AGENT_LIMITS.nodes) return send(res, apiFailure('api.request_failed', {}, '工作流最多支持 ' + AGENT_LIMITS.nodes + ' 个节点，请拆分后再保存。', 400));
+      if (submitted.length > AGENT_LIMITS.nodes) return send(res, apiFailure('agent_workflow.too_many_nodes', { max: AGENT_LIMITS.nodes }, '工作流最多支持 ' + AGENT_LIMITS.nodes + ' 个节点，请拆分后再保存。', 400));
       const index = submitted.findIndex(n => [n?.task, n?.context].some(value => String(value || '').trim().length > AGENT_INSTRUCTION_MAX));
-      if (index >= 0) return send(res, apiFailure('api.request_failed', {}, '第 ' + (index + 1) + ' 个节点的任务或背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', 400));
+      if (index >= 0) return send(res, apiFailure('agent_workflow.text_too_long', { node: index + 1, max: AGENT_INSTRUCTION_MAX }, '第 ' + (index + 1) + ' 个节点的任务或背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', 400));
     }
     const problem = draft ? agentWorkflowSaveProblem(draft, new Set((await getAgentRoleLibrary(cwd, config)).map(r => r.id))) : null;
     if (problem) return send(res, apiFailure(problem.code, problem.params, `无效工作流：${problem.message}`, 400));
@@ -718,7 +713,7 @@ async function handleApi(req, res, pathname) {
     if (!speech && (modelsMissing || (probe.ok && model))) {
       const listed = modelsMissing ? { models: [], modelsUnavailable: true } : { models: probe.models };
       const reach = await probeProviderCompletion(sp, model, 15000);
-      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle }));
+      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', answered: reach.answered === true, model, apiStyle }));
       // 清单拿到了、只是模型 15 秒内没答完:多半是本机模型还在装载。地址与密钥没有问题,不报失败,界面补一句。
       if (!modelsMissing && reach.error === 'timeout') return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle, modelSlow: true }));
       // 404 / 405:这个地址多半说的是另一种协议。另外两种各试一次,有应答的就点名。
@@ -807,8 +802,8 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const registry = await loadSkillRegistry('', config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     const entry = registry.find(e => e && e.id === id && e.kind === 'skill');
-    if (!entry) return send(res, json({ ok: false, error: '未找到该技能: ' + id }, 404));
-    if (entry.source !== 'user') return send(res, json({ ok: false, error: `仅可删除用户技能(当前来源: ${entry.source || '未知'})。内置/项目/Claude Code 技能请到对应位置管理。` }, 403));
+    if (!entry) return send(res, apiFailure('skill.not_found', { id }, '未找到该技能: ' + id, 404));
+    if (entry.source !== 'user') return send(res, apiFailure('skill.not_yours', { id, source: entry.source || '' }, `仅可删除用户技能(当前来源: ${entry.source || '未知'})。内置/项目/Claude Code 技能请到对应位置管理。`, 403));
     const expected = path.resolve(paths.skills, id);
     const actual = path.resolve(entry.dir || '');
     if (actual !== expected) return send(res, json({ ok: false, error: '路径校验失败:技能目录不在用户技能目录下' }, 400));
@@ -826,7 +821,7 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
     const registry = await loadMemoryRegistry(cwd).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
-    const byKey = new Map(registry.map(e => [e.scope + ':' + e.id, e]));
+    const known = new Set([...registry.map(e => e.scope + ':' + e.id), ...(registry.sealed || [])]);   // 是密文、没列出来的也还在:选过的留着
     const projKey = projectKeyForCwd(cwd); // P3-3: 权威 projectKey(取自 session.cwd),给 project 条目落盘锁定来源
     // 128b:三个字段一起走 mutateSession 落盘(撤回插在中间时在新读的副本上重放,不被闸静默丢掉还回 ok)。
     const writeMemoryFields = async fields => {
@@ -847,7 +842,7 @@ async function handleApi(req, res, pathname) {
         const id = String((raw && raw.id) || '').trim();
         const scope = raw && raw.scope === 'global' ? 'global' : 'project';
         const key = scope + ':' + id;
-        if (!byKey.has(key) || excludedSeen.has(key)) continue;
+        if (!known.has(key) || excludedSeen.has(key)) continue;
         excludedSeen.add(key);
         excluded.push(scope === 'project' ? { id, scope, projectKey: projKey } : { id, scope });
         if (excluded.length >= MEMORY_EXCLUSION_MAX) break;
@@ -861,7 +856,7 @@ async function handleApi(req, res, pathname) {
       const id = String((raw && raw.id) || '').trim();
       const scope = (raw && raw.scope === 'global') ? 'global' : 'project';
       const key = scope + ':' + id;
-      if (!byKey.has(key) || seen.has(key)) continue; // 只收注册表里存在的(存在性校验)
+      if (!known.has(key) || seen.has(key)) continue; // 只收记忆库里存在的(存在性校验)
       seen.add(key);
       // P3-3: project 条目落盘 projectKey(锁定「启用当时的项目组」);global 无此概念。前端如传 projectKey 一律以服务端权威值覆盖。
       cleaned.push(scope === 'project' ? { id, scope, projectKey: projKey } : { id, scope });
@@ -1072,7 +1067,7 @@ async function handleApi(req, res, pathname) {
     if (!sessionId) return send(res, apiSessionIdInvalid());
     if (activeChildren.has(sessionId)) return send(res, json({ ok: false, error: '回合进行中，请先停止或等待完成' }, 409));
     // mode:'summary' = 跳过「L1 够了就停」直接做摘要(缺省 'auto':先 L1,不够再摘要,见 runProviderCompact)。
-    return send(res, json(await runProviderCompactTracked(sessionId, { mode: body.mode })));
+    return send(res, json(compactAnswer(await runProviderCompactTracked(sessionId, { mode: body.mode }))));
   }
   if (req.method === 'POST' && pathname === '/api/agent/compact') {
     const body = await readJsonBody(req);
@@ -1091,7 +1086,7 @@ async function handleApi(req, res, pathname) {
       : (nativeCompact
         ? await nativeCompact.run(sessionId, config, 'manual')
         : { ok: false, error: 'Claude 默认压缩请使用原生 /compact；或先选择通用压缩模型' });
-    return send(res, json(result, result.ok ? 200 : 400));
+    return send(res, json(compactAnswer(result), result.ok ? 200 : 400));
   }
   if (req.method === 'GET' && pathname === '/api/kimi/status') {
     const config = await readConfig();
@@ -1303,7 +1298,7 @@ async function handleApi(req, res, pathname) {
     }
     if (!opened.length) {
       const reason = failed[0] && failed[0].reason || '没有可打开的代码改动';
-      return send(res, apiFailure('editor.open_failed', { failed: failed.length }, reason, 409));
+      return send(res, apiFailure(LEGACY_API_ERROR_CODES.get(reason) || 'editor.open_failed', { failed: failed.length }, reason, 409));
     }
     logEvent({ kind: 'checkpoint_external_open', sessionId, turnSeq, action, opened: opened.length,
       failed: failed.length, editor: opened[0].editor, mode: opened[0].mode });
@@ -1492,16 +1487,15 @@ async function handleApi(req, res, pathname) {
       if (q.get('playback') === '1') {
         const types = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
           '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
-        const mime = types[path.extname(real).toLowerCase()];
-        if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
+        const mime = types[path.extname(real).toLowerCase()]; if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
         const handle = await fsp.open(real, 'r');
         try {
-          const st = await handle.stat();
+          const st = await handle.stat(), version = Math.round(st.mtimeMs) + '-' + st.size;   // 播放器记着它放的是哪一版;version=1 只问现在是哪一版
+          if (q.get('version') === '1' && st.isFile()) return send(res, json({ ok: true, version }));
           if (!st.isFile() || !st.size || st.size > 128 * 1024 * 1024) {
             return send(res, apiFailure('file.playback_size', {}, 'Expected 1 byte to 128 MiB', 413));
           }
-          const headers = { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
-          res.writeHead(200, { ...headers, 'content-length': String(st.size) });
+          res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-version': version, 'content-length': String(st.size) });
           await require('node:stream/promises').pipeline(handle.createReadStream({ end: st.size - 1, autoClose: false }), res);
           return;
         } catch (error) {
@@ -1627,20 +1621,6 @@ async function handleApi(req, res, pathname) {
   await handleSchedulerApiRoutes(req, res, pathname); if (res.writableEnded) return;
   if (req.method === 'POST' && pathname === '/api/upload') {
     const body = await readJsonBody(req);
-    const uploadConfig = await readConfig();
-    if (uploadConfig.workDataEncryptionV1 === true) {
-      // Encryption is on: the attachment must never touch the disk as plaintext.
-      // The sealed writer lives in a transport module loaded after this one
-      // (13ax), reached through a hook namespace so 13 keeps no static edge to it.
-      if (typeof WorkDataAttachmentUploadHooks === 'undefined' || typeof WorkDataAttachmentUploadHooks.sealUpload !== 'function') {
-        return send(res, apiFailure('upload.sealed_unavailable', {}, 'attachment could not be sealed', 503));
-      }
-      let sealedFile;
-      try { sealedFile = await WorkDataAttachmentUploadHooks.sealUpload(body); }
-      catch (error) { return send(res, apiFailure('upload.sealed_unavailable', {}, 'attachment could not be sealed', 503)); }
-      if (!sealedFile) return send(res, apiFailure('upload.empty', {}, 'attachment is empty', 400));
-      return send(res, json({ ok: true, file: sealedFile }));
-    }
     const file = await makeAttachmentRecord(body);
     // 127-114c②:音频附件尽力转写(函数内部绝不 throw —— 未配置零行为,失败只落 transcribeError,
     // 文件已落盘可下载,转写是增量)。13→13b 既有边,委派行形状同下楼几条域路由。
@@ -1663,28 +1643,6 @@ async function handleApi(req, res, pathname) {
     // name 只许纯 basename(无分隔符/无 ..);与 makeAttachmentRecord 的 safeName 同域。
     if (!name || name.length > 255 || name !== path.basename(name) || name === '.' || name === '..') {
       return send(res, apiFailure('upload.name_invalid', {}, 'invalid attachment name', 400));
-    }
-    // Sealed attachments (encryption on): resolve through the transport hook before
-    // any raw-path containment check, because a sealed attachment has no raw file.
-    const downloadConfig = await readConfig();
-    if (downloadConfig.workDataEncryptionV1 === true && typeof WorkDataAttachmentUploadHooks !== 'undefined'
-      && typeof WorkDataAttachmentUploadHooks.info === 'function' && typeof WorkDataAttachmentUploadHooks.read === 'function') {
-      let info = null;
-      try { info = await WorkDataAttachmentUploadHooks.info(id); } catch { info = null; }
-      if (info) {
-        const sealedHeaders = { 'content-type': info.mime, 'cache-control': 'private, max-age=86400', 'accept-ranges': 'bytes' };
-        const header = req.headers && req.headers.range;
-        try {
-          if (!header) {
-            const whole = await WorkDataAttachmentUploadHooks.read({ id, start: 0, end: info.totalBytes });
-            return send(res, { status: 200, headers: { ...sealedHeaders, 'content-length': String(whole.bytes.length) }, body: whole.bytes });
-          }
-          const range = singleByteRange(header, info.totalBytes);
-          if (!range) return send(res, { status: 416, headers: { ...sealedHeaders, 'content-range': 'bytes */' + info.totalBytes }, body: '' });
-          const part = await WorkDataAttachmentUploadHooks.read({ id, start: range.start, end: range.end + 1 });
-          return send(res, { status: 206, headers: { ...sealedHeaders, 'content-range': `bytes ${range.start}-${range.end}/${info.totalBytes}`, 'content-length': String(part.bytes.length) }, body: part.bytes });
-        } catch (error) { return send(res, apiFailure('upload.not_found', {}, 'attachment not found', 404)); }
-      }
     }
     const uploadsRoot = await fsp.realpath(paths.uploads).catch(() => paths.uploads);
     const target = path.resolve(path.join(paths.uploads, id, name));
@@ -1717,6 +1675,7 @@ async function handleApi(req, res, pathname) {
   }
   if (req.method === 'POST' && pathname === '/api/chat/stream') return openTurn(res, () => streamChat(req, res));
   if (req.method === 'POST' && pathname === '/api/chat/say') return openTurn(res, () => ThreadHooks.say(req, res));   // 3.2:人对线程说话的唯一入口(13br)
+  if (req.method === 'GET' && pathname === '/api/chat/follow') return ThreadHooks.follow(req, res);   // 3.3:看着别处起的回合,一个事件一行(13bs)
   if (req.method === 'POST' && pathname === '/api/steward/relay') return openTurn(res, () => ThreadHooks.say(req, res, { whenIdle: 'run' }));   // 3.1 的右栏发话口:更新后没刷新的旧网页还往这里发,只留 3.2 这一版
   if (req.method === 'POST' && pathname.startsWith('/api/tools/')) {
     const body = await readJsonBody(req), name = pathname.split('/').pop();
@@ -1812,12 +1771,6 @@ async function listenWithFallback(server, port, host, config) {
 // 118c: 启动失败必须在【应用里】看得见,而不是只打在一个用户根本没打开的终端上。
 // 这层薄包装把三类致命失败落成 <data>/last-start-error.json(人话 + 下一步),
 // 下一次成功启动由 startServerInner 读出来交给前端顶部条;console 输出与退出码一字未改。
-async function listenForWorkbenchServe(server, port, host, config, opts) {
-  const strict = typeof WorkDataMaintenanceRuntimeHooks.strictSamePort === 'function' && WorkDataMaintenanceRuntimeHooks.strictSamePort(opts) === true;
-  if (strict) { await listenOnce(server, port, host); return port; }
-  return listenWithFallback(server, port, host, config);
-}
-
 async function startServer(opts) {
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.connect)await DesktopLifetimeHooks.connect();
   // S13:绑定地址的合法性是命令行用法问题,不是「启动失败」—— 在 try 之外判,拒绝时不落 last-start-error.json(否则下次成功启动
@@ -1835,19 +1788,17 @@ async function startServer(opts) {
   const migrate = isDirectServeInvocation() && !process.env.RUYI_HOME && !process.env.WIN_CLAUDE_WORKBENCH_HOME
     && !bootRootPreference && !lstatOrNull(defaults.next) && old && old.isDirectory() && !old.isSymbolicLink();
   if (migrate) roots.push(defaults.legacy, defaults.next);
-  const ownership = typeof WorkDataMaintenanceRuntimeHooks.acquireServe === 'function'
-    ? await WorkDataMaintenanceRuntimeHooks.acquireServe({base:dataRoot(),roots})
-    : await ServerOwnership.acquire(roots); // Refusal must not touch the owner's files.
-  // A pending-maintenance refusal must never enter the startup-error writer,
-  // including a programmatic caller whose old root hook is already bound.
+  let ownership;
+  try {
+    ownership = await ServerOwnership.acquire(roots); // Refusal must not touch the owner's files.
+  } catch (error) { const away = DataStopHooks.away(error, roots); if (!away) throw error; return DataStopHooks.serve(away, opts, bindHost); }
+  // 3.3: looked at before the first write. Data that is not opened is not held either: the converter needs the folder while the page is shown.
+  let notOpened = null;
   try {
     confirmDataRoot(); // 3.2: now that the lock is held, the folder chosen at load time must still be the data.
-    if (typeof WorkDataMaintenanceRuntimeHooks.inspectBoot === 'function') await WorkDataMaintenanceRuntimeHooks.inspectBoot({base:await ServerOwnership.canonicalRoot(dataRoot()),ownership});
-  } catch (error) {
-    if(typeof WorkDataMaintenanceRuntimeHooks.abortUnconfiguredServe==='function')await WorkDataMaintenanceRuntimeHooks.abortUnconfiguredServe({ownership});
-    else await ownership.release();
-    throw error;
-  }
+    notOpened = await DataStopHooks.look();
+  } catch (error) { await ownership.release(); throw error; }
+  if (notOpened) { await ownership.release(); return DataStopHooks.serve(notOpened, opts, bindHost); }
   try {
     if (isDirectServeInvocation() && bootRootPreference) {
       // Preference is effective: the migration gate is closed and migrateLegacyDataRoot is not called.
@@ -1862,38 +1813,22 @@ async function startServer(opts) {
         for (const key of Object.keys(paths)) paths[key] = path.join(to, path.relative(from, paths[key]));
       }
     }
-    const selected = await WorkDataRootHooks.bind(ownership);
-    if (typeof WorkDataMaintenanceRuntimeHooks.configureServe === 'function') await WorkDataMaintenanceRuntimeHooks.configureServe({base:dataRoot(),ownership});
-    await journalResumeRetirements();
-    if (selected.present && typeof MigrationHooks.activateBackupAuthority === 'function') {
-      const base = selected.canonicalBase, manifest = WorkDataManifest.create({ base });
-      await MigrationHooks.activateBackupAuthority({
-        base, ownership, sourceKeys: workDataKeys,
-        assertExclusive: owner => owner === ownership && ServerOwnership.owns(owner, base),
-        async readActive() {
-          const active = await manifest.readActive();
-          if (active.proof.raw !== selected.proof.raw || active.root !== selected.root) {
-            throw Object.assign(Error('work_data_backup.generation_changed'), { code:'work_data_backup.generation_changed' });
-          }
-          return active;
-        },
-      });
-    }
-    const result = await startServerInner(opts, bindHost, ownership);
+    let selected;
+    try { selected = await WorkDataRootHooks.bind(ownership); }
+    catch (error) { const found = DataStopHooks.damaged(error); if (!found) throw error; await ownership.release(); return await DataStopHooks.serve(found, opts, bindHost); }
+    await DataBackupHooks.tidyAtStart?.();
+    const result = await startServerInner(opts, bindHost);
+    if (!selected.present) void DataStopHooks.noteUnnamed?.();   // only a line in the log
     // Kernel-only endpoints are held through every exit-time flush and released by the OS.
     // Portable socket cleanup is last, after the inner startup registered its synchronous flushes.
     if (ownership.portable) process.once('exit', () => { void ownership.release(); });
     return result;
   } catch (error) {
-    // The joint host must keep the actual owner alive on native/source uncertainty.
-    // Do not enter an extra startup-error writer after that revocation.
-    if (typeof WorkDataMaintenanceRuntimeHooks.helperMayStillRun === 'function') {
-      let uncertain=true;try{uncertain=WorkDataMaintenanceRuntimeHooks.helperMayStillRun()!==false;}catch{}
-      if(uncertain)throw error;
-    }
+    // A helper process that may still run keeps the lock of the data folder, and no start error is written beside it.
+    if (WorkDataMaintenanceHooks.anyHelperMayStillRun() !== false) throw error;
     if (!WorkDataRootHooks.ready()) throw error; // Invalid authority must not trigger a startup error writer.
     const kind = error && START_ERROR_KINDS.includes(error.ruyiStartErrorKind) ? error.ruyiStartErrorKind : 'startup-failed';
-    const recoveryHelp = (typeof workDataKeyGuidance === 'function' ? workDataKeyGuidance(error) : '') || (typeof PrivacyCore !== 'undefined' ? PrivacyCore.configHooks.startupGuidance?.(error) : '');
+    const recoveryHelp = typeof PrivacyCore !== 'undefined' ? PrivacyCore.configHooks.startupGuidance?.(error) : '';
     const message = String(recoveryHelp || (error && error.message) || error || '').slice(0, 800)
       || '如意启动时出错了,没能开起来。';
     await writeStartError(kind, message);
@@ -1980,77 +1915,7 @@ async function warmWorkbenchServices(config){
   ]);
 }
 
-// 150 W6: work-data key header boot check (the rewrap CLI host lives in 14-main). Both run only after
-// WorkDataRootHooks.bind, so paths.data is the selected generation (or the legacy flat root).
-// 'manifest' = active generation is encrypted; 'legacy' = generation-zero root with the config flag on
-// (an unreadable config is treated as on: fail closed). Plain roots never refuse here.
-async function workDataKeyEncryptionMode() {
-  if (!WorkDataRootHooks.ready()) return false;
-  if (WorkDataRootHooks.guarded()) return WorkDataRootHooks.mode(false) === true ? 'manifest' : false;
-  try { return JSON.parse(await fsp.readFile(paths.config, 'utf8'))?.workDataEncryptionV1 === true ? 'legacy' : false; }
-  catch (error) { return error?.code === 'ENOENT' ? false : 'legacy'; }
-}
-async function assertWorkDataKeyUsableAtBoot() {
-  // Boot needs only the classification; the package/vault host lives with the CLI (14), outside the cycle.
-  const { refusal, status } = await WorkDataKeyRewrap.create({ keys: workDataKeys, encrypted: workDataKeyEncryptionMode }).inspect();
-  if (refusal) throw refusal;
-  // Helper slow/unstartable or header not readable this time: not key loss. Boot continues (sealed
-  // reads/writes still fail closed on their own and retry); leave a visible diagnostic instead.
-  if (status === 'unavailable') {
-    console.log('[start] work-data key could not be unlocked right now (work_data_key.unlock_unavailable); encrypted data stays unavailable until Windows data protection answers. Retry later; this is not key loss.');
-    try { logEvent({ kind: 'work_data_key_boot_check', status: 'unavailable' }); } catch { /* diagnostics never block boot */ }
-  }
-}
-function workDataRewrapCommandText() {
-  const quote = value => '"' + value + '"';
-  const launcher = isPkg() ? quote(process.execPath) : quote(process.execPath) + ' ' + quote(__filename);
-  return `${launcher} ${WorkDataKeyRewrap.COMMAND} --package "<完整恢复包文件>"`;
-}
-// Plain-language guidance for the work-data key refusals and the rewrap CLI. Codes only; it never
-// echoes a password, master or package content. '' means "not ours" (callers fall back).
-function workDataKeyGuidance(error) {
-  const code = String(error?.code || '');
-  const steps = () => `处理方法：关闭如意，用之前导出的「完整恢复包」和它的导出口令重新包裹密钥，在命令提示符运行：${workDataRewrapCommandText()}`
-    + '。按提示输入口令（只从键盘、管道或 --password-file 指定的文件读取，不要写在命令行里）。命令先核对恢复包确属这个数据目录，不符就拒绝且不改任何文件，中途失败会原样回滚；完成后照常启动如意。'
-    + (process.env.RUYI_HOME ? '运行时保持同样的 RUYI_HOME 设置。' : '')
-    + '请保留原数据目录，不要删除密钥文件或改用新目录；用过的口令文件请在完成后删除。'
-    + ` / Rewrap the key with your full recovery package: ${WorkDataKeyRewrap.COMMAND} --package <file> (password from stdin or --password-file, never argv).`;
-  const untouched = '没有改动任何文件。';
-  const rolled = error?.rolledBack === true ? '已回滚，密钥头、凭据库与机器人凭据恢复为原来的字节。' : untouched;
-  const table = {
-    'work_data_key.rewrap_required': () => `工作数据密钥在当前 Windows 账户下解不开（${code}），常见于重装系统、换电脑或管理员重置了密码；加密数据仍在。` + steps(),
-    'work_data_key.header_damaged': () => `工作数据密钥头文件损坏或读不出（${code}）；加密数据仍在。` + steps(),
-    'work_data_key.header_missing': () => `加密的工作数据缺少密钥头文件（${code}）；加密数据仍在。` + steps(),
-    'work_data_key.unlock_unavailable': () => `暂时无法调用 Windows 数据保护解开工作数据密钥（${code}）。这通常是系统繁忙或 PowerShell 被策略禁用，并不代表密钥丢失；请稍后再试，反复出现时请检查 PowerShell 是否可用。不需要重新包裹密钥。`,
-    'work_data_key.rewrap_unsupported': () => `重新包裹工作数据密钥只能在 Windows 上进行（${code}）。` + untouched,
-    'work_data_key.rewrap_usage': () => `用法：${WorkDataKeyRewrap.COMMAND} --package <完整恢复包文件> [--password-file <口令文件>]（${code}）。` + untouched,
-    'work_data_key.rewrap_password_argv_forbidden': () => `不接受在命令行参数里写口令（${code}）：请按提示输入，或用 --password-file 指定只含口令的文件。` + untouched,
-    'work_data_key.rewrap_password_unreadable': () => `没有读到口令（${code}）：请按提示输入，或用 --password-file 指定只含口令的文件。` + untouched,
-    'work_data_key.rewrap_package_unreadable': () => `读不出指定的恢复包文件（${code}）。请确认路径正确、文件完整。` + untouched,
-    'work_data_key.rewrap_package_mismatch': () => `这个恢复包不属于当前数据目录：包里没有能解开现有加密数据的工作数据密钥（${code}）。` + untouched + '请换用从这个数据目录导出的完整恢复包。',
-    'work_data_key.rewrap_credential_mismatch': () => `本地凭据库也需要重新包裹，但这个恢复包里没有与它对应的凭据库密钥（${code}）。` + untouched + '请换用从这个数据目录导出的完整恢复包。',
-    'work_data_key.rewrap_target_unknown': () => `找不到可核对的加密数据或密钥头，无法确认恢复包与当前数据目录的对应关系（${code}）。` + untouched,
-    'work_data_key.rewrap_target_invalid': () => `密钥头或凭据库不是普通文件，无法安全替换（${code}）。` + untouched,
-    'work_data_key.rewrap_root_busy': () => `这个数据目录正被如意或另一个重新包裹命令占用（${code}）。请先完全关闭如意（包括托盘与桌面窗口），等另一个命令结束后再运行。` + untouched,
-    'work_data_key.rewrap_changed': () => `核对期间密钥头或凭据库被改动（${code}）。请确认如意已关闭后再运行一次。` + untouched,
-    'work_data_key.rewrap_verify_failed': () => `新密钥写入后核对失败（${code}）。` + rolled,
-    'work_data_key.rewrap_test_fault': () => `测试注入的失败（${code}）。` + rolled,
-    'work_data_key.rewrap_rollback_failed': () => `新密钥核对失败，且没能确认原文件已恢复（${code}）。请不要启动如意或删除数据目录，保留恢复包，再运行一次本命令。`,
-    'work_data_recovery.authentication': () => `恢复包口令不对，或恢复包文件已损坏（${code}）。` + untouched
-      + (error?.passwordTrailingSpace === true ? '读到的口令末尾带空格或制表符（例如 echo 口令 | 命令 会多出一个空格）；口令原样使用、不会自动去掉，若导出时没有这个空格，请去掉后重试。' : ''),
-    'work_data_recovery.password_invalid': () => `口令格式不对：恢复包口令至少 12 个字符（${code}）。` + untouched,
-    'work_data_recovery.busy': () => `正在核对另一个恢复包，请稍后再试（${code}）。` + untouched,
-  };
-  if (table[code]) return table[code]();
-  if (/^work_data_recovery\./.test(code)) return `这个文件不是有效的完整恢复包（${code}）。` + untouched;
-  if (code === 'credential_vault.unlock_failed' && WorkDataRootHooks.ready() && WorkDataRootHooks.guarded() && WorkDataRootHooks.mode(false) === true) {
-    return `本地凭据库无法在当前 Windows 账户下解锁（${code}）。若是重装系统、换电脑或重置密码导致，可以用工作数据「完整恢复包」把凭据库与工作数据密钥一并重新包裹：${workDataRewrapCommandText()}。没有完整恢复包时：`
-      + (PrivacyCore.configHooks.startupGuidance?.(error) || '');
-  }
-  return '';
-}
-
-async function startServerInner(opts, bindHost = resolveBindHost(opts), maintenanceOwnership) {
+async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   beginBootCliPathProbes();
   const windowsProcessStart = ServerOwnership.windowsProcessStart();
   try {
@@ -2060,7 +1925,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
     if (error && !error.ruyiStartErrorKind) error.ruyiStartErrorKind = 'data-dir-unwritable';
     throw error;
   }
-  // Resolve any interrupted original-object skill capsule before boot consumers or listen.
+  // A skill whose exchange broke off is put back before anything reads the skills or the port is open.
   if (typeof MigrationHooks.recover === 'function') await MigrationHooks.recover();
   // 118c: 上一次启动失败的人话记录 -- 读出来挂进 START_NOTICE 并把文件删掉(一次性提示,不反复骚扰)。
   // 【必须在 listen 之前做】:listen 之后到 RUNTIME.port/host/token 赋值之间【不许有任何 await】。
@@ -2070,15 +1935,12 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   if (START_NOTICE.lastError) console.log(`[start] previous launch failed (${START_NOTICE.lastError.kind}): ${START_NOTICE.lastError.message}`);
   // 3.2:数据搬到一半、登记的磁盘没接上,也用同一条提示说(没有失败记录时才说)。
   else if ((START_NOTICE.lastError = DataBackupHooks.startNotice?.() || null)) console.log(`[start] ${START_NOTICE.lastError.message}`);
+  START_NOTICE.formerBots = await formerBots();
   // 3.0 数据目录改名(00-boot migrateLegacyDataRoot):搬了、或该搬没搬成,都在启动行与日志里留一笔。
   if (DATA_ROOT_MIGRATION && (DATA_ROOT_MIGRATION.moved || !['next-exists', 'no-legacy', 'env', 'boot-root-preference'].includes(DATA_ROOT_MIGRATION.reason))) {
     console.log(`[start] data dir ${DATA_ROOT_MIGRATION.moved ? `migrated ${DATA_ROOT_MIGRATION.from} -> ${DATA_ROOT_MIGRATION.to}${DATA_ROOT_MIGRATION.junction ? ' (old path kept as a junction)' : ''}` : `migration skipped (${DATA_ROOT_MIGRATION.reason}); still using ${paths.data}`}`);
     try { logEvent({ kind: 'data_root_migration', ...DATA_ROOT_MIGRATION }); } catch { /* 日志绝不阻断启动 */ }
   }
-  // 150 W6: an encrypted root whose key header cannot be unlocked (reinstall, new machine, password
-  // reset) or is damaged/missing refuses here with a stable code and rewrap guidance, before any
-  // boot consumer reads or rewrites sealed data. A helper timeout is a distinct, retryable code.
-  await assertWorkDataKeyUsableAtBoot();
   let config = await readConfig(); // Surface credential failures before scanning session history.
   await markInterruptedAgentRuns();
   await markInterruptedInterventions(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
@@ -2097,6 +1959,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // added or removed). Invalidate once at boot so the first listSessions rebuilds from the authoritative session
   // files. One full scan, boot-only (the pre-PF2 behavior); every read after that uses the incremental index.
   await invalidateSessionIndex();
+  await restoreLostSessions();   // 头文件坏掉、正文还在的会话:从前的版本收到一边就不管了,在第一次列表之前接回来
   LAUNCH_MODE = isPkg() ? 'exe' : 'node';
   // v2 工作台记忆接管 ACC Memory：启动期一次性、幂等导入。失败只记审计且保留 ACC memory 工具，
   // 不阻断工作台；成功标记会让后续生成/桥接的 ACC 进程隐藏旧工具面。
@@ -2179,7 +2042,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // 118c: 实际监听端口可能不是请求的那个(原端口被别的程序占着时自动往后找)。下面的 runtime.json、
   // 控制台 URL 与 --open 全部用【实际】端口,前端顶部条另有 START_NOTICE.portFallback 说明改用了谁。
   const processStartFileTime = await windowsProcessStart;
-  const port = await listenForWorkbenchServe(server, requestedPort, host, config, opts);
+  const port = await listenWithFallback(server, requestedPort, host, config);
   finishBootCliPathProbes(); // No await before the runtime token handshake below.
   const url = `http://${host}:${port}/`;
   // Port+token handshake file for the permission-bridge MCP child; also useful for tooling.
@@ -2189,7 +2052,6 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
     { port, host, pid: process.pid, token: runtimeToken, overlayId: OVERLAY_ID, version: VERSION, launchMode: LAUNCH_MODE, startedAt: nowIso(),
       ...(processStartFileTime ? { processStartFileTime } : {}) },
     { mode: 0o600 }).catch(() => {});   // 安全走查 S11:里面是接口令牌,只给属主读写(POSIX;Windows 靠用户目录 ACL)
-  if (maintenanceOwnership && typeof WorkDataMaintenanceRuntimeHooks.captureServe === 'function') await WorkDataMaintenanceRuntimeHooks.captureServe({base:await ServerOwnership.canonicalRoot(dataRoot()),ownership:maintenanceOwnership,server,listener:{host,port}});
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.capture)DesktopLifetimeHooks.capture({server,listener:{host,port}});
   if (typeof PrivacyCore.configHooks.consumerListen === 'function') await PrivacyCore.configHooks.consumerListen();
   console.log(`${APP_NAME} ${VERSION}  (launch: ${LAUNCH_MODE}, overlay ${OVERLAY_ID})`);
@@ -2203,7 +2065,6 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // user query/cache is involved, and HTTP/UI readiness does not await loading.
   if (typeof SemanticRuntimeHooks.prewarm === 'function') setImmediate(() => { void SemanticRuntimeHooks.prewarm().then(result => { if (result?.available) MemorySemanticHooks.prewarmGlobal?.(); }).catch(() => {}); });
   logEvent({ kind: 'server_start', port, launchMode: LAUNCH_MODE, version: VERSION });
-  if (typeof ExternalBotHooks.start === 'function') ExternalBotHooks.start();
   // 122-§2.5:启动探针一律排在 listen 之后的 setImmediate 里(挪家详情见上面 autoImport 前那段注释)。
   //   · syncMcpServersToClaude / syncMcpServersToKimi:同步前缀 resolveExternalMcpServers → detectDesktopMcp
   //     → pickPython(三候选各一发 spawnSync,冷缓存实测 ~2 s);
@@ -2229,9 +2090,8 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
       void WorkDataMaintenanceHooks.fresh('boot-warmup',work).catch(()=>{});
     }else void work().catch(()=>{});
   }), BOOT_PROBE_WARMUP_MS).unref();
-  // 155 号文 BS-03:清理以前的启动留在系统临时目录里的上传文件夹。只碰临时目录、只清带自己标记且原进程已退出的
-  // (判据见 13au sweepAbandoned),不挡启动,失败了下次再来。
-  setTimeout(() => { void Promise.resolve(WorkDataMaintenanceRuntimeHooks.sweepServeUploads?.()).catch(() => {}); }, 3000).unref();
+  // Folders that versions before 3.3 left in the temporary folder of Windows (13bp sweepUploadFolders). It never holds up the start.
+  setTimeout(() => { void DataBackupHooks.sweepUploadFolders?.().catch(() => {}); }, 3000).unref();
   // v0.7d: reap any bridged desktop/external MCP children on shutdown so they aren't orphaned.
   let cleanedUp = false;
   // 第116波116b: 关服收尾一并停掉管家收件箱轮询(clearInterval + 代际自增,在途 tick 尽快退出)。
@@ -2239,7 +2099,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // 第123波 M1:关服收尾一并停掉调度器 tick(clearInterval + 代际自增,在途 tick 尽快退出)——
   // 与上面那条管家收件箱同款。直调(前向边 13 → 13s 已登记);开关关时它从未起过 timer,调用是无操作。
   // 走查 2026-10-08:在途的 Agent CLI 回合子进程一并收掉(stopAllActiveTurnsSync,见其头注),修前它们在这条路上变孤儿。
-  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof ExternalBotHooks.stop === 'function') ExternalBotHooks.stop(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox(); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
+  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox(); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
   let semanticShutdown = null;
   const shutdownSemanticRuntime = () => { if (!semanticShutdown) semanticShutdown = Promise.resolve().then(() => SemanticRuntimeHooks.shutdown?.()); return semanticShutdown; };
   // 语义引擎的退出确认不了(抛错、没观察到、一直不回)也要在限时内退。修前只设退出码就返回,还连着的页面会让进程永远不退、
@@ -2607,10 +2467,6 @@ async function discoverModels(config) {
 // 110-1: MCP_TOOLS 原生工具 schema 数组抽至 13f-native-tool-schemas.js。
 
 async function startMcp() {
-  if (process.argv.includes('--memory-read-only')) {
-    if (typeof MemoryCliHooks.startRelay !== 'function') throw new Error('memory_cli.unavailable');
-    return MemoryCliHooks.startRelay();
-  }
   if (process.argv.includes('--consumer') || process.env.RUYI_MCP_CONSUMER_ID || process.env.RUYI_MCP_CONSUMER_TOKEN) return PrivacyCore.configHooks.startConsumerMcp();
   return InternalMcpHooks.startRelay();
 }

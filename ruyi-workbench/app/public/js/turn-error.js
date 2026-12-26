@@ -13,6 +13,11 @@ export function splitTurnFailure(raw) {
   const rest = hit ? full.slice(hit[0].length) : full;
   return { provider: hit ? hit[1] : '', text: rest };
 }
+// 失败的原话开头写着是哪一家（「[DeepSeek 请求失败] …」）：回它的 id。叫这个名字的不止一家、或一家都没有，回空串。
+export function namedProviderId(raw, providers) {
+  const name = splitTurnFailure(raw).provider, hits = (name && Array.isArray(providers) ? providers : []).filter(p => p && (p.label === name || p.id === name));
+  return hits.length === 1 ? String(hits[0].id || '') : '';
+}
 export function providerSentence(text) {
   const source = String(text || '');
   const at = source.indexOf('{');

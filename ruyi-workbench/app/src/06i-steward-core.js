@@ -78,7 +78,7 @@ const STEWARD_STATE_LABELS = Object.freeze({
 });
 // auto 的措辞必须与 locale 的 permission.mode.auto.short 同词(「智能自动」):修前 auto 与 bypass 都印
 // 「全自动」,界面上分不出自己在哪一档(locale 早已把 auto 改成「智能自动」,只有这里还留着旧词)。
-// bypass 仍叫「全自动」—— 它的 locale 键 permission.mode.bypass.short 就是这四个字,别顺手一起改。
+// bypass 仍叫「全自动」—— 与界面上那一档同一个词,别顺手一起改。
 const STEWARD_PERMISSION_LABELS = Object.freeze({
   default: '每步都问',
   acceptEdits: '改文件不问',
@@ -608,7 +608,7 @@ const STEWARD_DATAROOT_TAIL = `[^\\n]{0,160}?(?:\\b(?:config|runtime)\\.json\\b|
 const STEWARD_DATAROOT_SEP = `(?:['"]?[\\\\/]{1,16}['"]?|['"][\\s,+)\\\\/]{1,8}['"])`;
 const STEWARD_DATAROOT_OWN = `(?:${['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler',
   'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots',
-  'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted',
+  'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'quarantine-v1',
   'kimi-mcp-sync.json'].join('|').replace(/\./g, '\\.')})(?![\\w-])`;
 const STEWARD_DATAROOT_CHILD = `(?:\\.[\\\\/]{1,16}){0,8}(?:${STEWARD_DATAROOT_OWN}|[^\\\\/\\s'"]{0,80}(?:[*?[{]|~\\d))`;
 const STEWARD_DATAROOT_GENERATION = `(?:${STEWARD_DATAROOT_SEP}\\.work-data${STEWARD_DATAROOT_SEP}generations${STEWARD_DATAROOT_SEP}[\\w-]{1,80}(?![\\w.~*?[{-]))?`;
@@ -2155,7 +2155,8 @@ const STEWARD_THREAD_STATE_RULES = Object.freeze([
 // 主控记录的状态同理。thread_relay 是接力链的【主控记录】(住在源线程名下、不执行任何东西),它的取消或待验收
 // 说的是下游,不是这条线程自己的活 —— 不算。入参是 13d missionRunDigest 的摘要形状(卡片 lastRun /
 // 08 stewardThreadLastRunIncomplete 现取的那一份),前端 mission-state.js 的 runIncomplete 是逐字抄写件。
-const STEWARD_RUN_INCOMPLETE_STATUSES = Object.freeze(['failed', 'partial', 'stopped', 'interrupted', 'cancelled', 'paused']);
+// 'unreadable' = 最近一次运行的文件是撤下的加密留下的、读不出成败(08 missionLatestRun):不说它跑成了。
+const STEWARD_RUN_INCOMPLETE_STATUSES = Object.freeze(['failed', 'partial', 'stopped', 'interrupted', 'cancelled', 'paused', 'unreadable']);
 function stewardRunIncomplete(run) {
   if (!run || typeof run !== 'object') return false;
   if (String(run.kind || '') === 'thread_relay') return false;
@@ -3277,11 +3278,11 @@ function threadVisible(head, input) {
 //           relayChannel(sessionId) -> { channel, wait?, questionId?, onCard?, pendingId? }(同步只读,零文件读;onCard = 只能在卡片上答)
 //             (117s-G:通道判定本身也上命名空间 —— 13d 的 GET /api/sessions/:id 要把 channel 投影成
 //              信封上的 relay 键,经典壳据此决定「发送 / 插话 / 先别发」。递话判据全仓仍只有这一份)
-//           currentTurnTrigger() -> 'user' | 'inbox' | 'external' | ''(同步只读,零文件读)
+//           currentTurnTrigger() -> 'user' | 'inbox' | ''(同步只读,零文件读)
 //             (129g:此刻正在跑的那个管家回合是谁触发的。消费者是 13g 的 stewardToolHandler ——
 //              09-workflow 造的工具循环 ctx 里【没有】trigger,不补的话所有按 trigger 分档的闸
 //              在「模型直接调工具」这条调用面上整个失灵。13g -> 13h 是前向边,故走这里)
-//           currentTurnContext() -> { trigger, dispatch?, externalActor? } | null (同步只读；actor仅进程内不透明能力，不持久化)
+//           currentTurnContext() -> { trigger, dispatch? } | null (同步只读)
 // Library owner adapters filled by 13k: normalizePlaybook(raw) -> template|null;
 // loadAllPlaybooks() -> Promise<template[]>; no parallel template repository.
 const StewardHooks = {};

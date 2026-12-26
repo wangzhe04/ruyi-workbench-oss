@@ -195,6 +195,8 @@ try {
     const bad = await req('GET', '/api/steward/memory?kind=nope', undefined, token);
     ok(bad.status === 400 && bad.code === 'invalid_request',
       `C3b 非法 kind -> 400 invalid_request(稳定信封没被归一成 api.request_failed;got ${bad.code})`);
+    const long = await req('POST', '/api/steward/memory/edit', { id: activeId, text: '长'.repeat(301), version: activeVersion }, token);
+    ok(long.status === 400 && long.code === 'text_too_long' && long.body?.error?.params?.max === 300, `C3c 写得太长:有自己的码,带着上限(got ${JSON.stringify(long.body?.error)})`);
   }
   {
     const r = await req('POST', '/api/steward/memory/edit', { id: activeId, text: '用户习惯周一整理上周任务', version: activeVersion }, token);

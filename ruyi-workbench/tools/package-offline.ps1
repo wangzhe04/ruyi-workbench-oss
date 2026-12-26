@@ -306,11 +306,10 @@ foreach ($file in @('gemma2-provider.cjs','gemma2-profile-validation.cjs','gemma
   Copy-Item -LiteralPath (Join-Path $root "semantic-runtime/$file") -Destination $semanticTarget
 }
 
-# Optional callback gateway ships as a standalone opt-in tool in every variant. Do not copy developer tools.
+# Only the tools that users start. Do not copy developer tools.
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "tools") | Out-Null
 Copy-Item -LiteralPath (Join-Path $root "Motion-Studio.cmd") -Destination (Join-Path $stage "Motion-Studio.cmd") -Force
 Copy-Item -LiteralPath (Join-Path $root "tools\motion-studio.js") -Destination (Join-Path $stage "tools\motion-studio.js") -Force
-Copy-Item -LiteralPath (Join-Path $root "tools\external-bot-gateway.js") -Destination (Join-Path $stage "tools\external-bot-gateway.js") -Force
 # The update center (app/src/13c) starts this copy only, never the one inside an update ZIP.
 Copy-Item -LiteralPath (Join-Path $root "tools\Manage-Overlay.ps1") -Destination (Join-Path $stage "tools\Manage-Overlay.ps1") -Force
 

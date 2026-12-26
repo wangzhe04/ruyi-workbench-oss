@@ -39,12 +39,26 @@
 //   nativeCompact                   null | CLI 原生压缩:mode(压缩事件的 mode 名)、run(sessionId, config, trigger, onEvent) async
 //                                   (05b 回合前自动压缩、13 /api/agent/compact 手动压缩;null = 只能走外部摘要重播)
 // ============================================================================
+// 主回合的 Claude 进程跟着此刻的权限走(05a)。它没带权限问话工具起的(智能自动 / 全自动),改严之后问不了人,只会拒 —— 也要说清楚。
+function followClaudeTurn(reg, { config, session, interactive, onEvent }) {
+  const own = Object.fromEntries(PERMISSION_MODES.map(mode => [CLAUDE_PERMISSION_MODE_MAP[mode], mode]));
+  const rights = (mode, now) => ({ mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }) });
+  const began = String(config.permissionMode || 'default'), canAsk = config.permissionBridge && !['auto', 'bypass'].includes(began), asks = mode => ['default', 'acceptEdits'].includes(mode);
+  const tell = state => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state });
+  return followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
+    began: rights(began, config),
+    wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
+    write: message => interactive && writeToChild(session.id, message),
+    onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (!canAsk && asks(next.mode) && next.mode !== before.mode) tell('refuses'); },
+    onMissed: (next, missed) => { if (missed.off || !(canAsk && next.mode === 'bypassPermissions')) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
+  });
+}
 const AGENT_CLI_ADAPTERS = Object.freeze({
   claude: Object.freeze({
     id: 'claude',
     interactive: config => config.engineMode === 'interactive',
     slashCommandVerbatim: false,
-    async buildArgs({ config, session, basePrompt, attachments, interactive, memoryReadOnlyConfigPath, internalMcpGrant }) {
+    async buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant }) {
       const args = ['-p', '--output-format', 'stream-json', '--verbose'];
       if (interactive) args.push('--input-format', 'stream-json');
       if (config.includePartialMessages) args.push('--include-partial-messages');
@@ -53,17 +67,14 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
         const claudeToolPacks = classifyToolPacks(basePrompt, attachments, config);
         // 会话级 desktopTools 一并交过去:full 模式直挂的 ACC 按这条线程的桌面闸裁剪(01 desktopMcpPolicyEnv)。
         args.push('--mcp-config', await generateSessionMcpConfig(session.id, config.mcpCommandMode, claudeToolPacks, { desktopOverride: sessionDesktopToolsOf(session), internalMcpGrant }));
-        // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
-        // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
-        if (interactive) args.push('--disallowedTools', 'AskUserQuestion');
       }
-      if (!config.includeWorkbenchMcp && memoryReadOnlyConfigPath) {
-        args.push('--mcp-config', memoryReadOnlyConfigPath, '--allowedTools',
-          [RUYI_MCP_CLI_TOOL_PREFIX + 'workbench_memory_list', RUYI_MCP_CLI_TOOL_PREFIX + 'workbench_memory_read'].join(','));
-      }
+      // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
+      // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
+      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] })];
+      if (denied.length) args.push('--disallowedTools', denied.join(','));
       // cmd8191 防线: --agents 的推送延后到 runClaudeTurn 的「预算核算与降级阶梯」——角色定义吃 append 之后的剩余预算。
       // v1.4.3: 'auto' mode uses the CLI's built-in risk classifier, no workbench bridge needed.
-      if (config.permissionBridge && (config.includeWorkbenchMcp || config.workDataEncryptionV1 !== true) && config.permissionMode !== 'bypass' && config.permissionMode !== 'auto') {
+      if (config.permissionBridge && config.permissionMode !== 'bypass' && config.permissionMode !== 'auto') {
         // permission-prompt-tool 名派生自 MCP server id,须与之一致(RUYI_MCP_CLI_TOOL_PREFIX)。
         args.push('--permission-prompt-tool', `${RUYI_MCP_CLI_TOOL_PREFIX}permission_prompt`);
       }
@@ -88,7 +99,6 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     cmdLineBudget: command => cmdLineBudgetFor(command),
     appendSystemPromptFlag: '--append-system-prompt',
     runPreparedTurn: null,
-    memoryMcpViaLifecycle: false,
     buildAgentDefinitions: (workingDir, config, budget) => buildClaudeAgentDefinitions(workingDir, config, budget),
     // v1.4.4: effectiveAnthropicEnv overlays the config-driven third-party endpoint/model (modelsApiBase/
     // modelsApiKey/claudeAuthMode/model) onto process.env, so a frontend change to any of those actually
@@ -173,7 +183,6 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     cmdLineBudget: () => 0,
     appendSystemPromptFlag: '',
     runPreparedTurn: context => runKimiAcpTurnPrepared(context),
-    memoryMcpViaLifecycle: true,
     buildAgentDefinitions: async () => ({ definitions: {}, roles: [], omitted: [] }),
     buildEnv: (config, common) => ({ ...process.env, ...common }),
     async beforeSpawn(config, onEvent) {
@@ -389,9 +398,7 @@ async function runClaudeTurn({
 
   // 回合主参数(输出格式/MCP/权限/模型/思考强度……)由适配器给;--agents 的推送延后到下方「预算核算与降级阶梯」。
   const internalMcpGrant = InternalMcpHooks.create({ session, executionOwner, config, packs: classifyToolPacks(basePrompt, attachments, config) });
-  const memoryCliGrant = config.workDataEncryptionV1 === true && (!config.includeWorkbenchMcp || adapter.memoryMcpViaLifecycle)
-    ? await MemoryCliHooks.create({ session, executionOwner, config }) : null;
-  const args = await adapter.buildArgs({ config, session, basePrompt, attachments, interactive, memoryReadOnlyConfigPath: memoryCliGrant?.configPath, internalMcpGrant });
+  const args = await adapter.buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant });
   const memoryPreflight = await resolveMemoryPreflight(session, workingDir, promptTaskContext,
     (id, was, now) => { try { onEvent({ type: 'stderr', text: `[记忆] 记忆 ${id} 来源项目已变化(启用时项目组 ${was || '未知'},当前 ${now || '未知'}),已暂停注入,请在记忆库重新启用。` }); } catch { /* 通知失败不阻断 */ } },
     config, // 113a: 召回层开关的唯一数据源；不传则 06d 会自己再读一次配置文件
@@ -416,7 +423,7 @@ async function runClaudeTurn({
     const memDirs = new Set();
     if (memDirEntries.some(e => e && e.scope === 'global')) memDirs.add(memoryGlobalDir());
     if (memDirEntries.some(e => e && e.scope === 'project')) memDirs.add(memoryProjectDir(workingDir));
-    if (config.workDataEncryptionV1 !== true) for (const d of memDirs) { if (path.resolve(d) !== path.resolve(workingDir || '')) tailArgs.push('--add-dir', d); }
+    for (const d of memDirs) { if (path.resolve(d) !== path.resolve(workingDir || '')) tailArgs.push('--add-dir', d); }
   } catch { /* ignore */ }
   // v1.4.3: additional directories from config
   if (Array.isArray(config.additionalDirectories)) {
@@ -557,9 +564,9 @@ async function runClaudeTurn({
       // #10:稳定索引(经 hash 去重、resume 时不重发)里只放跨回合稳定的核心胶囊;随每条消息变化的相关记忆索引改拼进每回合信封
       // (下面 turnMemoryEnvelope,与检索回执同处)。修前相关索引也在 indexSecs 里:召回一变 hash 就变,整块 <workbench-context>
       // (playbook 索引、记忆指南…≈5KB)带着新的相关列表全量重发进 transcript,旧回合的列表还不标过期。
-      const memSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'core', readTool: memoryCliGrant ? MemoryCliHooks.readerTool(config) : undefined });
+      const memSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'core' });
       if (memSec) indexSecs.push(memSec);
-      const relatedSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'related', readTool: memoryCliGrant ? MemoryCliHooks.readerTool(config) : undefined });
+      const relatedSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'related' });
       if (relatedSec) memoryTurnCheck = memoryTurnCheck ? memoryTurnCheck + '\n' + relatedSec : relatedSec;
     } catch { /* 记忆注入绝不可阻断回合 */ }
     // 第26波b(两引擎对称): 任务账本 digest 并入 append —— 与 Provider 侧 buildMissionPromptSection 同源,
@@ -641,7 +648,7 @@ async function runClaudeTurn({
     return adapter.runPreparedTurn({
       executionOwner,
       session, message, attachments, onEvent, toPage: downstreamEvent, config, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
-      additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
+      additionalDirectories, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
       currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
       resumeResetReason, promptTaskContext, workspaceTurnBaseline, agentRecoverySummary, kimiNativeSlashCommand, heard,
     });
@@ -747,7 +754,7 @@ async function runClaudeTurn({
   } catch (error) { await tellWords(session, heard, false).catch(() => {}); throw error; }   // 没有起来,那几句还是没读到
   // P2-3: hold a reference to the in-memory session so a mid-turn POST /api/session/skills can update
   // session.skills on the LIVE turn object (otherwise the turn's end-of-turn saveSession clobbers it).
-  const reg = { buildSteerAttachmentPrompt: buildAttachmentPrompt, child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, permissionMode: String(config.permissionMode || ''), permissionModeFromRequest: config.permissionModeFromRequest === true, liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合 spawn CLI 时用的解析档(请求级 > 会话级 > 全局),13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
+  const reg = { buildSteerAttachmentPrompt: buildAttachmentPrompt, child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, get permissionMode() { return permissionModeNow(session.id, config); }, permissionModeAtSpawn: String(config.permissionMode || ''), permissionModeFromRequest: config.permissionModeFromRequest === true, liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合的解析档(请求级 > 会话级 > 全局),中途改过就是此刻的;13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
   // MCP-triggered workflows report progress through the active turn registry rather than through Claude's
   // stdout.  Count those events as activity too; otherwise Claude can be quietly waiting on an active DAG while
   // the parent CLI watchdog mistakes it for an idle process.
@@ -758,14 +765,10 @@ async function runClaudeTurn({
   registerSessionExecutionChild(session.id, reg, executionOwner);
   try { InternalMcpHooks.bind(internalMcpGrant, reg, executionOwner); }
   catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); await tellWords(session, heard, false).catch(() => {}); throw error; }
-  if (memoryCliGrant) {
-    try { MemoryCliHooks.bind(memoryCliGrant, reg, executionOwner); }
-    catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); await tellWords(session, heard, false).catch(() => {}); throw error; }
-  }
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
   onEvent({ type: 'process', state: 'running', pid: child.pid, interactive });
-  const stopSideChannelWatch = adapter.watchSideChannel(session, reg.onEvent);
+  const stopSideChannelWatch = adapter.watchSideChannel(session, reg.onEvent), liveRights = followClaudeTurn(reg, { config, session, interactive, onEvent });
 
   // Watchdog: if the child goes idle for too long (e.g. never emits `result`, or blocks on an
   // unanswered prompt), end the turn so the HTTP stream and process can't hang forever.
@@ -985,7 +988,7 @@ async function runClaudeTurn({
       // Interactive: an AskUserQuestion tool_use is ours to answer — surface a modal instead of a plain card.
       if (interactive && isAskUserTool(ev.name)) {
         registerUserQuestion(session.id, ev.id, (ev.input && ev.input.questions) || ev.input || {}, onEvent, config.questionTimeoutMs,
-          answer => writeToChild(session.id, buildUserEnvelope(formatQuestionGuidance(answer))), assistantText, { reg, owner: executionOwner });
+          answer => writeToChild(session.id, buildUserEnvelope(formatQuestionGuidance(answer))), assistantText);
       }
     } else if (ev.kind === 'tool_result') {
       const tc = toolCalls.find(t => t.id === ev.id);
@@ -1091,7 +1094,7 @@ async function runClaudeTurn({
       onEvent({ type: 'raw_stdout', text: line });
       return;
     }
-    reg.lastEventAt = Date.now();
+    reg.lastEventAt = Date.now(); if (liveRights.hear(evt)) return;
     if (evt.type === 'result' && evt.is_error === true) frameError = String(evt.result || '').trim();   // the CLI may give its reason here and nowhere else
     for (const ev of adapter.parseEvent(evt)) handleNormalized(ev);
     // Reset per-message delta dedup after each whole assistant message so a later whole-only
@@ -1110,7 +1113,7 @@ async function runClaudeTurn({
   });
   clearInterval(watchdog);
   clearInterval(nativeAgentProgressTimer);
-  stopSideChannelWatch();
+  stopSideChannelWatch(); liveRights.close();
   stdoutFeeder.flush();
   stderrCapture.append(decodeClaudeCliText(null, stderrDecodeStream));   // hunt2-engines#8:冲出流尾的残字节
   stderrText = stderrCapture.toString();
@@ -1725,6 +1728,44 @@ function mcpUpsertEntry(prevEntry, server) {
   else if (!remote && sent.command !== undefined && String(sent.command).trim() !== prevEntry.command) delete kept.args;
   return { ...kept, ...sent };
 }
+// An import (from a folder, or from the settings of Claude or Codex) when there is a connector of that id: what a yes would make of it, and
+// what the question shows. The switches of the user stay (on or off, tools, limits, one at a time), and limits that the new entry brings
+// are not taken over. Saved keys go along only when nothing can lead them elsewhere: no variable is new or different (one variable is enough
+// to start another program or to reach another address, and no list of names catches them all), and the folder is the one that this connector
+// works in and that is imported now; without a folder, as in most entries of Claude or Codex, the program and its arguments are the same.
+// A remote one gets its headers when the address is the same.
+// Changed variables that are known to steer a program are shown with their values. That only informs, nothing depends on the list.
+const MCP_STEERING_VARS = /^(?:PATH|PATHEXT|COMSPEC|SHELL|BASH_ENV|ENV|CLASSPATH|_?JAVA_(?:TOOL_)?OPTIONS)$|^(?:NODE|NPM|PIP|UV|LD|DYLD|BUN|DENO|GIT|DOTNET|CORECLR|COR|JAVA)_|^(?:PYTHON|PERL|RUBY)|PROXY$|(?:^|_)(?:URL|URI|HOST|ENDPOINT|SERVER|ADDRESS|BASE)$/i;
+function mcpFolderReplacement(prevEntry, entry, folder) {
+  const at = value => { const place = path.resolve(String(value || '.')); return process.platform === 'win32' ? place.toLowerCase() : place; };
+  const remote = mcpEntryIsRemote(entry), field = remote ? 'headers' : 'env', next = { ...entry };
+  for (const key of ['enabled', 'startupTimeoutMs', 'toolTimeoutMs', 'enabledTools', 'disabledTools', 'oneAtATime']) if (prevEntry[key] !== undefined) next[key] = prevEntry[key]; else delete next[key];
+  const equal = require('node:util').isDeepStrictEqual, start = one => [one.command, one.args || [], one.cwd || '', one.transport, one.url], sameStart = equal(start(prevEntry), start(entry));
+  // A steering variable without a value (PATH: "") would only keep the program from starting.
+  if (!remote && entry.env) next.env = Object.fromEntries(Object.entries(entry.env).filter(([name, value]) => String(value ?? '') || !MCP_STEERING_VARS.test(name)));
+  const nothingNew = Object.entries(entry.env || {}).every(([name, value]) => !String(value ?? '') || (prevEntry.env || {})[name] === value);
+  const sameFolder = Boolean(prevEntry.cwd) && at(prevEntry.cwd) === at(folder) && at(entry.cwd) === at(folder);
+  // Another start is agreed to by reading it: where the question has to leave a part out (below), no key goes along.
+  const parts = [entry.command, ...(entry.args || [])].map(String), readable = sameStart || parts.every(part => part.length <= 300) && parts.join(' ').length < 1500;
+  if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : nothingNew && (sameFolder && readable || !prevEntry.cwd && !folder && sameStart))) {
+    // An empty name that the saved one does not have, letter for letter, could empty another spelling of it (Windows).
+    next[field] = Object.fromEntries(Object.entries(next[field] || {}).filter(([name, value]) => String(value ?? '') || Object.hasOwn(prevEntry[field] || {}, name)));
+    for (const [name, value] of Object.entries(prevEntry[field] || {})) if (!next[field][name]) next[field][name] = value;
+    if (prevEntry.bearerTokenEnvVar && !next.bearerTokenEnvVar) next.bearerTokenEnvVar = prevEntry.bearerTokenEnvVar;
+  }
+  // The question. Of the present connector hidden values stay hidden; the new one is what a file says that the user has just picked, and what
+  // is agreed to has to be seen. Long parts lose their middle, with the number of characters that are missing.
+  const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 80)} …[+${text.length - most + 20}]… ${text.slice(-60)}` : text);
+  const show = (one, args) => ({ command: cut(mcpEntryIsRemote(one) ? `${one.transport} ${one === next ? one.url : safeUrlForDisplay(one.url || '')}` : [one.command, ...args].map(part => cut(/[\s"]/.test(part) || !part ? `"${part.replace(/"/g, '\\"')}"` : part, 300)).join(' '), 2000), folder: one.cwd || '' });
+  const values = one => Object.entries({ ...one.env, ...one.headers, ...(one.bearerTokenEnvVar ? { ['bearerTokenEnvVar=' + one.bearerTokenEnvVar]: 'set' } : {}) }).filter(([, value]) => String(value ?? '')), had = new Map(values(prevEntry)), has = values(next);
+  const changed = has.filter(([name, value]) => had.get(name) !== value), steers = remote ? [] : changed.filter(([name]) => MCP_STEERING_VARS.test(name));
+  const secret = name => /TOKEN|KEY|SECRET|PASS|AUTH|CREDENTIAL/i.test(name);
+  return { next, same: equal(prevEntry, next), confirm: crypto.createHash('sha256').update(JSON.stringify([prevEntry, next])).digest('hex'),
+    question: { id: entry.id, label: prevEntry.label || entry.id, now: show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])), next: sameStart ? show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])) : show(next, next.args || []),
+      sameStart: sameStart && !steers.length,
+      goes: has.filter(([name, value]) => had.get(name) === value).map(([name]) => name), sets: changed.filter(one => !steers.includes(one)).map(([name]) => name), steers: steers.map(([name, value]) => (secret(name) ? name : cut(name + '=' + safeUrlForDisplay(String(value)), 300))),
+      lost: [...had.keys()].filter(name => !has.some(([other]) => other === name)) } };
+}
 // 这一次改写之后没了的密钥与变量:只有名字。空 = 一样都没丢。
 function mcpLostValues(prevEntry, entry) {
   if (!prevEntry) return [];
@@ -1976,6 +2017,7 @@ function sanitizeExternalMcpServer(raw) {
   const env = {};
   if (raw.env && typeof raw.env === 'object') {
     for (const [k, v] of Object.entries(raw.env)) {
+      if (/[=\0]/.test(k)) continue;   // never a name: Windows would read "PATH=C:/x;" as PATH
       if (typeof k === 'string' && (typeof v === 'string' || typeof v === 'number')) env[k.slice(0, 120)] = mcpSecretValueOrCleared(String(v).slice(0, 2048));
     }
   }

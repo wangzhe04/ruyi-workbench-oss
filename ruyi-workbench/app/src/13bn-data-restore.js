@@ -79,18 +79,21 @@ const DataRestore = ((io, p, cryptoApi) => {
           if (config) { for (const key of ['credentialRefsV1', 'credentialWithheldRefsV1']) delete config[key]; await Folders.writeDurable(at('config.json'), JSON.stringify(config, null, 2)); }
         }
       }
-      if (await Folders.exists(at('external-bot-credentials.json'))) {
-        let open = false; const state = secrets?.bots ? await host.locks.relockBots(await readJson(at('external-bot-credentials.json')), Buffer.from(secrets.bots, 'base64')) : null;
-        if (state) { await Folders.writeDurable(at('external-bot-credentials.json'), JSON.stringify(state)); open = result.relocked = true; }
-        if (!open && !await host.locks.botsOpen(at('external-bot-credentials.json'))) await move('external-bot-credentials.json');
-      }
       return result;
     }
-    // The first start of a restored copy must not run missed tasks again, nor answer for a robot that another computer runs.
+    // Data that left the encryption of 3.1 can still have its switch on in the settings. The list that made it harmless is not part of a
+    // backup, so a start on the restored folder would look for encrypted data in every file (01v). Other settings keep every byte.
+    async function withoutOldSwitch(root) {
+      for (const name of ['config.json', 'config.json.prev']) {
+        const file = p.join(root, name), value = await readJson(file), keys = ['workDataEncryptionV1', 'workDataEncryptionExperimentalV1']; if (!value || typeof value !== 'object' || !keys.some(key => value[key] === true)) continue;
+        for (const key of keys) delete value[key]; await Folders.writeDurable(file, JSON.stringify(value, null, 2));
+      }
+    }
+    // The first start of a restored copy must not run missed tasks again.
     async function quiet(root) {
       // The program takes the previous settings while the present ones are damaged; so does this.
       const settings = async name => { const value = await readJson(p.join(root, name)); return value && typeof value === 'object' && !Array.isArray(value) ? value : null; };
-      const config = await settings('config.json') || await settings('config.json.prev') || {}, paused = [], tasks = await readJson(p.join(root, 'scheduler', 'tasks-v1.json')), bots = await readJson(p.join(root, 'external-bots', 'state-v1.json'));
+      const config = await settings('config.json') || await settings('config.json.prev') || {}, paused = [], tasks = await readJson(p.join(root, 'scheduler', 'tasks-v1.json'));
       if (config.schedulerEnabledV1 !== false && Object.keys(tasks?.tasks || {}).length) {
         config.schedulerEnabledV1 = false; if (Array.isArray(config.configExplicitKeysV1)) config.configExplicitKeysV1 = [...new Set([...config.configExplicitKeysV1, 'schedulerEnabledV1'])].sort();
         await Folders.writeDurable(p.join(root, 'config.json'), JSON.stringify(config, null, 2)); paused.push('tasks');
@@ -98,10 +101,6 @@ const DataRestore = ((io, p, cryptoApi) => {
       // Otherwise switching them on again would make up what the former data has done since the backup.
       // Also if they were off already: the page then says that a one-time task whose time has passed must be set again.
       if (await Folders.dropDueTimes(root) && !paused.length) paused.push('tasks');
-      if (Array.isArray(bots?.connections) && bots.connections.some(row => row?.enabled)) {
-        for (const row of bots.connections) if (row?.enabled) row.enabled = false;
-        await Folders.writeDurable(p.join(root, 'external-bots', 'state-v1.json'), JSON.stringify(bots, null, 2)); paused.push('robots');
-      }
       return paused;
     }
 
@@ -128,7 +127,7 @@ const DataRestore = ((io, p, cryptoApi) => {
         if (index.sha256 !== proof.index.sha256) fail('damaged', { where: 'changed' }); for (const name of MARKS) index.files.delete(name); Format.compare(index, out.seen);
         for (const name of index.directories) await out.folder(out.locate(name));
         ctx.phase('checking'); ctx.total(index.files.size, index.bytes); await checkOnDisk(index, out.locate, ctx);
-        ctx.phase('finishing'); const hasWorks = [...index.files.keys(), ...index.directories].some(name => name.startsWith('components/')), locked = await locks(staging, secrets), paused = pauseAutomation ? await quiet(staging) : [];
+        ctx.phase('finishing'); await withoutOldSwitch(staging); const hasWorks = [...index.files.keys(), ...index.directories].some(name => name.startsWith('components/')), locked = await locks(staging, secrets), paused = pauseAutomation ? await quiet(staging) : [];
         // Chats name pictures by their full path. The list of places the data lived in lets the program find them again.
         const origin = await readJson(p.join(staging, ORIGIN));
         await Folders.writeDurable(p.join(staging, ORIGIN), JSON.stringify({ schema: 1, roots: Folders.places(origin?.roots, [...Folders.places(manifest.names, []), manifest.source]), works: Folders.places(origin?.works, Folders.places(manifest.works, [])) }));

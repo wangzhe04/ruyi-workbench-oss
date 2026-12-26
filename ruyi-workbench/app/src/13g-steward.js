@@ -34,7 +34,7 @@
 function stewardPanelFailure(result) {
   const code = String((result && result.error) || 'invalid_request');
   const status = code === 'version_conflict' ? 409 : (code === 'not_found' ? 404 : 400);
-  return apiFailure(code, {}, String((result && result.message) || code), status);
+  return apiFailure(code, (result && result.params) || {}, String((result && result.message) || code), status);
 }
 
 async function handleStewardApiRoutes(req, res, pathname) {
@@ -170,30 +170,9 @@ function stewardCtxIsSteward(ctx) {
 function stewardWithTurnTrigger(ctx) {
   const base = (ctx && typeof ctx === 'object') ? ctx : {};
   if (base.trigger) return base;
-  const context = typeof StewardHooks.currentTurnContext === 'function' ? StewardHooks.currentTurnContext() : null;
-  if (context && context.trigger === 'external') return { ...base, trigger: 'external', externalActor: context.externalActor };
   const kind = typeof StewardHooks.currentTurnTrigger === 'function' ? StewardHooks.currentTurnTrigger() : '';
   // 取不到就保持既有的空串语义(进程内直调、夹具直调):这一口只补真的知道的那一部分。
   return (kind === 'user' || kind === 'inbox') ? { ...base, trigger: kind } : base;
-}
-
-// Opaque capabilities are issued only after authenticated bot ingress has persisted its claim.
-// This check never trusts model arguments, HTTP JSON, or a persisted source label as authority.
-const stewardExternalContexts = new WeakSet();
-function stewardExternalOwnerDirected(ctx) {
-  return Boolean(ctx && ctx.trigger === 'external' && stewardExternalContexts.has(ctx));
-}
-ExternalBotHooks.isAuthorizedContext = stewardExternalOwnerDirected;
-async function stewardAuthorizeExternalContext(ctx) {
-  if (!ctx || ctx.trigger !== 'external') return ctx;
-  if (typeof ExternalBotHooks.validateActor !== 'function') throw Object.assign(new Error('external owner authorization is unavailable'), { code: 'external_channel.control_revoked' });
-  let source;
-  try { source = await ExternalBotHooks.validateActor(ctx.externalActor); }
-  catch { throw Object.assign(new Error('external owner authorization was revoked'), { code: 'external_channel.control_revoked' }); }
-  if (!source) throw Object.assign(new Error('external owner authorization was revoked'), { code: 'external_channel.control_revoked' });
-  const authorized = { ...ctx, externalOwner: true, externalSource: source };
-  stewardExternalContexts.add(authorized);
-  return authorized;
 }
 
 // 第二轮工具走查(F8):管家工具族整体被 12 的 validateNativeToolArgs 豁免(「自带逐字段校验与专属错误码」),
@@ -241,7 +220,6 @@ const STEWARD_TAINT_GATED_TOOLS = new Set([
   'steward_thread_continue', 'steward_decide',
 ]);
 function stewardTaintGateApplies(toolName, args, ctx) {
-  if (toolName === 'steward_bot_setup') return args?.op === 'prepare';
   if (!STEWARD_TAINT_GATED_TOOLS.has(toolName)) return false;
   const action = String((args && args.action) || '').toLowerCase();
   if (toolName === 'steward_decide') return action !== 'deny' && action !== 'reject';
@@ -252,7 +230,6 @@ function stewardTaintGateApplies(toolName, args, ctx) {
 }
 
 // 17 个工具共用的门控壳:开关 -> 身份 -> 实现 -> 异常兜底。单一判定点(12 的 handler 不重复判断)。
-async function stewardImplBotSetup(args, ctx) { return ExternalBotHooks.stewardSetup(args, ctx); }
 // Receipt producers have a separate admission policy from taint gates: even a
 // tightening action must authenticate its journal before changing business state.
 const STEWARD_DECISION_TOOLS = new Set([
@@ -306,7 +283,7 @@ function stewardToolHandler(toolName, impl) {
       for (const key of Object.keys(raw)) { if (key !== 'userPressed') clean[key] = raw[key]; }
       const typeProblems = stewardArgTypeProblems(toolName, clean);
       if (typeProblems.length) return stewardFail('invalid_request', `${toolName}: ${typeProblems.join('; ')}`);
-      const turnCtx = await stewardAuthorizeExternalContext(stewardWithTurnTrigger(ctx));
+      const turnCtx = stewardWithTurnTrigger(ctx);
       if (!(turnCtx && turnCtx.userPressed === true) && stewardTaintGateApplies(toolName, clean, turnCtx)) {
         const taintedBy = stewardTurnTaintedBy(turnCtx);
         if (taintedBy.length) {
@@ -325,10 +302,9 @@ function stewardToolHandler(toolName, impl) {
         return await stewardDirectLaunch(toolName, clean, turnCtx, () => impl(clean, turnCtx, config));
       }
       if (toolName === 'steward_thread_read' || toolName === 'steward_threads_search') stewardMarkTurnReadThreads(turnCtx);
-      return toolName==='steward_threads_search' ? await threadSearchByWords(clean, turnCtx, args => SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(turnCtx,toolName,null,work,limits), () => SessionFullTextHooks.withSearchTotals(() => impl(args,turnCtx,config)), args.q, { signal: turnCtx?.signal, own: turnCtx?.session?.id })) : await impl(clean, turnCtx, config);
+      return toolName === 'steward_threads_search' ? await threadSearchTool(toolName, clean, turnCtx) : await impl(clean, turnCtx, config);
     } catch (error) {
       if (String(error && error.code || '').startsWith('work_data')) return stewardFail(error.code, error.code);
-      if (error && error.code === 'external_channel.control_revoked') return stewardFail(error.code, 'external owner authorization was revoked');
       const message = String((error && error.message) || error);
       logEvent({ kind: 'steward_tool_error', tool: toolName, message: message.slice(0, 400) });
       return stewardFail('steward.failed', `${toolName} failed: ${message}`);
@@ -392,7 +368,7 @@ async function stewardMemoryPanelEdit(body) {
   const text = stewardSanitizeText(body && body.text).trim();
   if (!text) return stewardFail('invalid_request', 'text is required');
   if (text.length > STEWARD_MEMORY_LIMITS.textChars) {
-    return stewardFail('invalid_request', `text must be at most ${STEWARD_MEMORY_LIMITS.textChars} characters`);
+    return stewardFail('text_too_long', `text must be at most ${STEWARD_MEMORY_LIMITS.textChars} characters`, { params: { max: STEWARD_MEMORY_LIMITS.textChars } });
   }
   const kind = body && body.kind ? String(body.kind) : '';
   if (kind && !STEWARD_MEMORY_KINDS.includes(kind)) {
@@ -470,16 +446,19 @@ function searchWordsOf(q) {
 }
 // 几个词连着搜要求它们都在同一条消息里。一件事常常散在标题和几条消息里,而以前问过同一个问题的聊天倒把词凑在一句话里:
 // 修前只回后者,真正有内容的那条一个字都不提。所以命中不多时逐词再搜一遍并到一起,按命中词数排,并说清哪个词哪里都没有。
+// 整句和每个词在索引里是同一遍读出来的(13ap passFor)。时间不够时,已经找到的照给,没搜完的词写明(wordsNotFinished)。
 async function threadSearchByWords(args, ctx, search) {
-  const began = Date.now(), whole = await search(args), took = Date.now() - began, words = searchWordsOf(args && args.q);
-  if (!whole || whole.ok !== true || !Array.isArray(whole.results) || whole.results.length >= 5 || took > 3000 || whole.reason === 'deadline' || words.length < 2) return whole;
-  const found = new Map(whole.results.map(row => [row.sessionId, { ...row, matchedWords: [...words] }])), missing = [];
+  const whole = await search(args), words = searchWordsOf(args && args.q);
+  if (!whole || whole.ok !== true || !Array.isArray(whole.results) || whole.results.length >= 5 || whole.reason === 'deadline' || words.length < 2) return whole;
+  const found = new Map(whole.results.map(row => [row.sessionId, { ...row, matchedWords: [...words] }])), missing = [], unfinished = []; let why = '';
   const all = new Set(found.keys());
-  for (const word of words) {
-    if (ctx && ctx.signal && ctx.signal.aborted || Date.now() - began > 6000) return whole;
+  for (const [at, word] of words.entries()) {
+    if (ctx && ctx.signal && ctx.signal.aborted) return whole;
     const part = await search({ ...args, q: word });
-    if (!part || part.ok !== true || !Array.isArray(part.results)) return whole;
-    if (!part.results.length) missing.push(word);
+    // 别的聊天一直在写:后面的词也搜不完,不必一个个再等一遍。
+    if (part && part.code === 'threads_search.busy') { unfinished.push(...words.slice(at)); why ||= 'busy'; break; }
+    if (!part || part.ok !== true || !Array.isArray(part.results)) { unfinished.push(word); why ||= part && part.reason || ''; continue; }
+    if (!part.results.length) (part.reason || part.coverage?.unsearchedSessions ? unfinished : missing).push(word);   // partial 单独出现只是说有聊天正在写
     for (const row of part.results) {
       if (all.has(row.sessionId)) continue;
       const seen = found.get(row.sessionId);
@@ -489,12 +468,39 @@ async function threadSearchByWords(args, ctx, search) {
     }
   }
   // 已经有整句命中时,只沾一个词的不列(「45」到处都有);隔着几条消息说全了的才值得一提。
-  if (all.size) for (const [id, row] of found) if (!all.has(id) && row.matchedWords.length < Math.max(2, words.length - 1)) found.delete(id);
-  if (found.size === all.size) return whole;
+  if (all.size) for (const [id, row] of found) if (!all.has(id) && row.matchedWords.length < Math.max(2, words.length - unfinished.length - 1)) found.delete(id);
+  const open = unfinished.length ? { partial: true, reason: whole.reason || why || 'time', wordsNotFinished: unfinished } : {};
+  // 总的那一份没搜完时(时间到了,较早的聊天没读到),它自己的说明要留着。
+  const said = [...(whole.reason === 'time' && whole.note ? [whole.note] : []), ...(unfinished.length ? ['这几个词没搜完，别当成没有：' + unfinished.join('、') + '。稍后用同样的关键词再搜一次。'] : [])];
+  if (found.size === all.size) return unfinished.length ? { ...whole, ...open, note: [...new Set([whole.note, ...said].filter(Boolean))].join(' ') } : whole;
   const results = [...found.values()].sort((a, b) => b.matchedWords.length - a.matchedWords.length || all.has(b.sessionId) - all.has(a.sessionId) || (b.score || 0) - (a.score || 0)).slice(0, stewardClampInt(args.limit, 1, STEWARD_SEARCH_LIMIT_MAX, STEWARD_SEARCH_LIMIT_DEFAULT));
-  return { ...whole, results, ...(all.size ? {} : { someWordsOnly: true }), ...(missing.length ? { wordsFoundNowhere: missing } : {}),
-    note: all.size ? '有的聊天把这些词分在几条消息里(见 matchedWords)。只是问过同一个问题的聊天不算出处,看 snippet 分辨。'
-      : 'No chat holds all the words; these hold some of them (see matchedWords).' };
+  return { ...whole, results, ...(all.size ? {} : { someWordsOnly: true }), ...(missing.length ? { wordsFoundNowhere: missing } : {}), ...open,
+    note: [all.size ? '有的聊天把这些词分在几条消息里(见 matchedWords)。只是问过同一个问题的聊天不算出处,看 snippet 分辨。'
+      : 'No chat holds all the words; these hold some of them (see matchedWords).', ...said].join(' ') };
+}
+
+// 两个搜索工具:先是含这些词的聊天,再另列几条意思相近的(related),标明没人核对过。字面那一份做完了才去问第二份,
+// 第二份慢、失败或没有,都不影响第一份。没有字面命中时说清按意思搜到了哪一步,免得把「还没准备好」当成「没有」。
+async function threadSearchTool(tool, args, ctx) {
+  const open = work => SessionFullTextHooks.withModel(ctx, tool, null, work);
+  const q = args && args.q, words = searchWordsOf(q), ask = one => SessionFullTextHooks.withSearchTotals(async () => stewardImplThreadsSearch(one, ctx, await readConfig()));
+  const found = await SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(ctx, tool, null, work, limits),
+    () => SessionFullTextHooks.several(words.length > 1 ? words : [], one => threadSearchByWords(args, ctx, asked => one(asked && asked.q, () => ask(asked)))), q,
+    { signal: ctx?.signal, own: ctx?.session?.id, words: words.length > 1 ? words : [], one: text => ask({ ...args, q: text }), compose: search => threadSearchByWords(args, ctx, one => search(one && one.q)) });
+  if (!found || found.ok !== true || !Array.isArray(found.results) || /^query_/.test(found.reason || '')) return found;
+  const { some = [], whole, codeOnly /* only for the page */, ...literal } = found, listed = new Set(literal.results.map(row => row.sessionId));
+  let near = { rows: [], state: 'unavailable' };
+  try { near = await SessionFullTextHooks.settledRelated(() => open(async () => stewardImplThreadsRelated(args, ctx, await readConfig(), literal.results)), { signal: ctx?.signal }); }
+  catch (error) {
+    if (ctx?.signal?.aborted || /\.(destination_changed|destination_invalid|tool_denied|model_scope_required)$/.test(String(error?.code))) throw error;
+    logEvent({ kind: 'thread_search_related_failed', code: String(error?.code || error?.message || error).slice(0, 80) });
+  }
+  // near.far: rows of a whole question that share some words with it and nothing else (the page does the same).
+  const related = SessionFullTextHooks.mix(near.rows, some.filter(row => !listed.has(row.sessionId) && !near.far?.includes(row.sessionId)), literal.results.length >= 3 ? 3 : 5, row => row.sessionId);
+  const unready = !literal.results.length && { loading: '按意思搜索的模型还在加载。', timeout: '按意思搜索这次没来得及。', unavailable: '按意思搜索现在用不了。', off: '按意思搜索已在设置里关掉。' }[near.state] || '';
+  const half = near.count && near.count.prepared < near.count.sessions ? '按意思搜索只准备好了 ' + near.count.prepared + '/' + near.count.sessions + ' 条聊天。' : '';
+  return { ...literal, ...(related.length ? { related, relatedNote: 'related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。' } : {}),
+    ...(unready || half ? { relatedState: unready || half } : {}) };
 }
 
 // 这条对话用 thread_read 读过哪些别的聊天、读到第几回合。对方后来又往下说了,下一回合开头提醒一句 ——
@@ -528,8 +534,7 @@ async function noteChangedThreadReads(session) {
 Object.assign(StewardHooks, {
   relatedThreads: threadRelatedThreads,
   relationsIndex: threadRelationsIndex,
-  threadHistorySearch: (args, ctx) => threadSearchByWords(args, ctx, args => SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(ctx,'threads_search',null,work,limits),
-    () => SessionFullTextHooks.withSearchTotals(async()=>stewardImplThreadsSearch({ includeClosed: true, ...args },ctx,await readConfig())), args?.q, { signal: ctx?.signal, own: ctx?.session?.id })),
+  threadHistorySearch: (args, ctx) => threadSearchTool('threads_search', { includeClosed: true, ...args }, ctx),
   threadBatchProposal:(args,ctx)=>prepareModelThreadBatch(args,ctx,false),
   stewardThreadBatchProposal: stewardToolHandler('steward_threads_batch_propose', stewardImplThreadBatchProposal),
   noteChangedThreadReads,
@@ -588,7 +593,6 @@ Object.assign(StewardHooks, {
   // 116-2e:设置族两个 + 内容管理三个(工具数 84 -> 89),外加两个基础设施键(收件箱行增强与速查收工,
   // 消费者分别是 13i 的轮询器与 13h 的回合收尾 —— 它们都只看 StewardHooks,不认识 13g)。
   configGet: stewardToolHandler('steward_config_get', stewardImplConfigGet),
-  botSetup: stewardToolHandler('steward_bot_setup', stewardImplBotSetup),
   configSet: stewardToolHandler('steward_config_set', stewardImplConfigSet),
   playbookDraft: stewardToolHandler('steward_playbook_draft', stewardImplPlaybookDraft),
   skillToggle: stewardToolHandler('steward_skill_toggle', stewardImplSkillToggle),

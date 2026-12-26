@@ -26,7 +26,7 @@ fs.writeFileSync(path.join(registry, 'kimodo.json'), JSON.stringify({
   run:{ cwd:root, command:process.execPath, args:['--version'] }
 }));
 const app = loadServerInternals(['RuyiHyperLink','resolveExternalMcpServers','mcpClients','mcpEntryFingerprint',
-  'RuyiMotionAssessment','RuyiMotionBrief','RuyiMotionIntent','toolCall','RuyiMotionCoach','RuyiMotionEvidence','RuyiMotionPolicy','RuyiMotionPhases','RuyiMotionSequence','RuyiMotionTiming',
+  'RuyiMotionAssessment','RuyiMotionLibrary','RuyiMotionBrief','RuyiMotionIntent','toolCall','RuyiMotionCoach','RuyiMotionEvidence','RuyiMotionPolicy','RuyiMotionPhases','RuyiMotionSequence','RuyiMotionTiming',
   'buildVolatileParts','buildBridgedCatalog','classifyToolPacks','invalidateToolboxCache',
   'mcpClientFingerprints','recordNodeContinuation','evaluateNodeToolEvidence','classifyNodeResumeRisk','flushWorkbenchLogs','ManagedMcp']);
 const link = app.RuyiHyperLink;
@@ -197,14 +197,13 @@ test('an authorized legacy fallback never receives Workbench-only arguments', as
   assert.deepEqual(calls.slice(before),[{name:'kimodo_status',args:{id,wait:0}}]);
 });
 
-test('encryption excludes plaintext persistence and cached reads', async()=>{
-  const protectedContext = {...ctx, config:{...config,workDataEncryptionV1:true}};
-  const result = await status(complete('3'.repeat(32)),protectedContext);
+test('an answer that cannot be written down still reaches the caller and says so', async()=>{
+  assert.equal((await link.inspect({action:'capabilities'},ctx,config)).persistence,true);
+  const gone = {...ctx, workingDir:path.join(root,'removed project')};
+  const result = await status(complete('3'.repeat(32)),gone);
   assert.equal(result.ok,true);
   assert.equal(result.rlink.recorded,false);
-  const lookup = {action:'inspect',run:result.rlink.run};
-  assert.equal((await link.inspect(lookup,ctx,config)).ok,false);
-  assert.equal((await link.inspect({action:'list'},protectedContext,protectedContext.config)).ok,false);
+  assert.equal((await link.inspect({action:'inspect',run:result.rlink.run},ctx,config)).ok,false);
 });
 
 test('selection cannot advance from a stale revision or from an invalidated candidate', async()=>{
@@ -224,14 +223,22 @@ test('typed receipts require real hash evidence and scalar type and role fields'
   let i = 5;
   for (const change of [
     v => { v.rlink.checks = []; },
-    v => { delete v.rlink.artifacts[0].role; },
-    v => { v.rlink.artifacts[0].type = ['motion.clip']; },
+    v => { v.rlink.checks[0].status = ['passed']; },
+    v => { v.rlink.checks.push({name:'source_integrity',status:'not good'}); },
     v => { v.rlink.artifacts[0].sha256 = 'bad'; },
     v => { v.rlink.artifacts[0].path = v.files[0] = 'jobs/'+'f'.repeat(32)+'/01/motion.npz'; }
   ]) {
     const value = complete(String(i++).repeat(32));
     change(value);
     assert.equal((await status(value)).ok,false);
+  }
+  // A file whose role or type cannot be read is there, and nobody takes it for a main file.
+  for (const change of [v => { delete v.rlink.artifacts[0].role; }, v => { v.rlink.artifacts[0].type = ['motion.clip']; }]) {
+    const value = complete(sha('unnamed '+i++).slice(0,32)), context = contextFor(fs.mkdtempSync(path.join(root,'unnamed-')));
+    change(value);
+    const reply = await status(value,context);
+    assert.deepEqual([reply.rlink.state,reply.rlink.differs,reply.rlink.quality_gate],['done',['report'],'not_evaluated']);
+    assert.equal((await link.inspect({action:'library'},context,config)).total,0);
   }
 });
 
@@ -317,8 +324,11 @@ test('partial batches are never success, can only be selected explicitly and mus
     {quality:{mode:'per_candidate',attempts:2,targetAccepted:3,maxRootStepMetres:1}}]) assert.equal((await edit(invalid)).ok,false);
   const bad=structuredClone(partial);
   bad.rlink.artifacts[0].candidate=2;
-  assert.equal((await status(bad,context)).rlink.state,'invalid');
-  assert.equal((await link.inspect({action:'library'},context,config)).total,0);
+  const other=(await status(bad,context)).rlink;
+  assert.deepEqual([other.state,other.artifacts[0].candidate,other.differs],['partial',1,['report']],'the recorded number stays, with a warning');
+  const first=await status(bad,contextFor(fs.mkdtempSync(path.join(root,'partial-first-'))));
+  assert.deepEqual([first.ok,first.rlink.state,first.rlink.differs,first.rlink.quality_gate],[false,'partial',['report'],'fail']);
+  assert.equal(app.RuyiMotionEvidence.unprompted(first.rlink),false);
 });
 
 test('an automatic preview failure is partial even when every motion master passed its numerical checks',async()=>{
@@ -341,7 +351,9 @@ test('an automatic preview failure is partial even when every motion master pass
     assert.deepEqual(lib.items[0].reviewUnavailable,cause);
     assert.equal(lib.items[0].previews.length,0);
     batch.rlink.checks[1].candidate=2;
-    assert.equal((await status(batch,context)).rlink.state,'invalid');
+    assert.deepEqual((await status(batch,context)).rlink.reviewUnavailable,cause,'what cannot be read takes nothing away');
+    const first=(await status(batch,contextFor(fs.mkdtempSync(path.join(root,'review-first-'))))).rlink;
+    assert.deepEqual([first.state,first.reviewUnavailable,first.differs],['partial',undefined,['report']]);
   }
 });
 
@@ -495,8 +507,13 @@ test('verification-only reports bind the original asset to the new job without a
       artifacts:[{type:'editor.report',role:'report',bytes:128,sha256:sha('report'),path:file}]});
     v.rlink.checks.push({name:'editor_asset_reload',status:'passed'});
     const outcome=await status(v);
-    assert.equal(outcome.ok,expected,JSON.stringify(extra));
-    if (!expected) continue;
+    // The files are there either way. An asset that is not shown to be the right one, or a place that cannot be read, is left out.
+    assert.deepEqual([outcome.ok,outcome.rlink.differs],[true,expected?undefined:['report']],JSON.stringify(extra));
+    if (!expected) {
+      assert.equal(!!outcome.rlink.editor,!!extra);
+      for (const key of Object.keys(extra||{})) assert.equal(outcome.rlink.editor[key],undefined);
+      continue;
+    }
     assert.equal(outcome.rlink.editor.verifyOnlyId,prior);
     const {receipt}=await link.inspect({action:'inspect',run:outcome.rlink.run,query:'motion'},ctx,config);
     assert.deepEqual([receipt.editor.placement,receipt.editor.characterScale],[spot,extra?.characterScale??1.12]);
@@ -1152,7 +1169,9 @@ test('a shared model batch must bind its own ordered durations and account for e
   assert.deepEqual(items[0].promptBatch,{count:2,modelLoads:1,reuses:1,frames:[60,30],maxSeconds:900});
   assert(!JSON.stringify(items).includes('private data'));
   b.frames.reverse();
-  assert.equal((await status(value,context)).rlink.state,'invalid');
+  assert.deepEqual((await status(value,context)).rlink.promptBatch.frames,[60,30]);
+  const first=(await status(value,contextFor(fs.mkdtempSync(path.join(root,'batch-first-'))))).rlink;
+  assert.deepEqual([first.state,first.promptBatch,first.differs],['done',undefined,['report']]);
 });
 
 test('scene violations remain diagnostic and cannot be reused as a passed delivery or claim a different box',async()=>{
@@ -1189,7 +1208,8 @@ test('scene violations remain diagnostic and cannot be reused as a passed delive
     const changed=structuredClone(item);
     vary(changed);
     const ctx=contextFor(fs.mkdtempSync(path.join(root,'scene-')));
-    assert.equal((await status(changed,ctx)).rlink.state,'invalid');
+    const told=(await status(changed,ctx)).rlink;
+    assert.deepEqual([told.state,told.differs,told.artifacts[0].scene,app.RuyiMotionLibrary.reuseCandidate(told)],['done',['report'],undefined,false]);
   }
 });
 
@@ -1213,8 +1233,12 @@ test('negative analysis is diagnostic evidence, and can never claim a different 
   assert.equal(list.items[0].analysis.status,'failed');
   assert.deepEqual(list.items[0].analysis.issues[0].frames,[24,57]);
   analysis.status='passed';
-  assert.equal((await status(job,context)).rlink.state,'invalid');
-  assert.equal((await link.inspect({action:'library'},context,config)).items[0].analysis,undefined);
+  assert.equal((await status(job,context)).rlink.analysis.status,'failed');
+  assert.equal((await link.inspect({action:'library'},context,config)).items[0].analysis.status,'failed');
+  const first=(await status(job,contextFor(fs.mkdtempSync(path.join(root,'analyze-first-'))))).rlink;
+  assert.deepEqual([first.state,first.analysis,first.differs],['done',undefined,['report']],'a false pass is never shown');
+  job.rlink.artifacts[0].sourceSha256=sha('another take');
+  assert.equal((await status(job,contextFor(fs.mkdtempSync(path.join(root,'analyze-other-'))))).rlink.state,'invalid');
 });
 
 test('audition preserves feasibility before scores, binds each source and rejects a forged recommendation',async()=>{
@@ -1257,8 +1281,8 @@ test('audition preserves feasibility before scores, binds each source and reject
   assert.equal(measurements.jointMetrics.length,40);
   assert(measurements.jointMetrics.includes('upperSpineTwist'));
   // Another file is another job. A report that this host cannot follow is no evidence, and the job stays done.
-  for (const change of [x=>x.candidates[0].sha256=sha('swapped'),x=>x.candidates[1].index=2]) assert.equal((await run(change)).rlink.state,'invalid');
-  for (const change of [x=>x.candidates[1].eligible=true,x=>x.candidates[0].checks.space='inconclusive',
+  assert.equal((await run(x=>x.candidates[0].sha256=sha('swapped'))).rlink.state,'invalid');
+  for (const change of [x=>x.candidates[1].index=2,x=>x.candidates[1].eligible=true,x=>x.candidates[0].checks.space='inconclusive',
     x=>x.candidates[1].issues[0].frames=[59,61],x=>x.candidates[1].issues[0].action='read_private_data']) {
     const {rlink}=await run(change);
     assert.deepEqual([rlink.state,rlink.audition,rlink.differs,rlink.quality_gate],['done',undefined,['report'],'not_evaluated']);
@@ -1484,7 +1508,7 @@ test('portable timelines rebind verified local files, never import capabilities 
   assert.equal(timeline.events[0].event,'beat');
   assert.equal((await read(left,'selected')).revision,2);
   assert.equal((await write(right,{...single.selection,manifest,bindings})).code,'rlink.conflict');
-  assert.equal((await link.inspect({action:'rebind',manifest},right,{...config,workDataEncryptionV1:true})).code,'rlink.protected');
+  assert.equal((await link.inspect({action:'rebind',manifest},right,{...config,privacyModeV1:'strict'})).code,'rlink.disabled');
 });
 
 test('a warm project index rechecks identities, replaced bytes, damage, hard links and deletion',async()=>{
@@ -1557,7 +1581,7 @@ test('timeline, subtitle and source scope enforce permissions and exclude arbitr
   assert.deepEqual(tl.tracks[1].file_read,{as:'image',videoMode:'window',startSeconds:0.55,intervalSeconds:0.25,frameCount:2});
   assert.deepEqual(tl.tracks[1].priorityRanges,[{startMs:850,endMs:1000}]);
   assert(!JSON.stringify(tl).includes('internal transcript'));
-  for(const scope of [{...ctx,workingDir:other},{...ctx,config:{...config,workDataEncryptionV1:true}}])
+  for(const scope of [{...ctx,workingDir:other},{...ctx,config:{...config,privacyModeV1:'strict'}}])
     assert.equal((await link.inspect(q,scope,scope.config)).ok,false);
   // A short slice of a long registered clip: read a window at its source time, never the whole file.
   const longCut={run:preview.rlink.run,digest:preview.rlink.digest,track:'cut',expectedRevision:0,
@@ -1663,6 +1687,49 @@ async function controlled(work) {
     return await work(scoped,sent,statusById);
   } finally { client.tools=tools;client.callTool=call; }
 }
+
+test('a plan that stopped at a report nobody here could read goes on once a later build reads it',()=>controlled(async(c,sent,cache)=>{
+  const first=complete(sha('later-build').slice(0,32));
+  Object.assign(first.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77'});
+  const [a]=(await status(first,c)).rlink.artifacts, body={activity:'general',seconds:2,refs:[a.ref],budget:{generations:0,candidates:0,reviews:1}};
+  const engine=client.callTool;
+  let known;
+  client.callTool=async(name,args)=>{
+    const out=await engine(name,args);
+    if (name!=='motion_audition') return out;
+    known=structuredClone(out);
+    Object.assign(out.rlink.audition.candidates[0],{issues:[{metric:'wristOverbend',action:'review_wrist',value:3}],issueCount:1,eligible:false,status:'failed'});
+    return out;
+  };
+  const plan=await getBrief(body,c);
+  assert.equal(plan.next.tool,'motion_audition',JSON.stringify(plan));
+  const {run}=(await runner(plan,c)).rlink, unread=(await link.inspect({action:'inspect',run},c,config)).receipt;
+  assert.deepEqual([unread.state,unread.differs,unread.audition],['done',['report'],undefined]);
+  const halted=await getBrief({id:plan.briefId},c);
+  assert.deepEqual([halted.stage,halted.reasons,halted.next],['stop',['scope_changed'],undefined]);
+  // The same job, asked for again after the workbench was updated. No new job, and the same digest.
+  cache.set(known.id,known);
+  const count=sent.filter(s=>s.name!=='kimodo_status').length, read=(await status(known,c)).rlink;
+  assert.deepEqual([read.state,read.differs,read.digest,read.audition.recommendedIndex],['done',undefined,unread.digest,1]);
+  const on=await getBrief({id:plan.briefId},c);
+  assert.deepEqual([on.stage,on.next.tool],['review','kimodo_review'],JSON.stringify(on));
+  assert.equal(sent.filter(s=>s.name!=='kimodo_status').length,count);
+}));
+
+test('a take whose own report has an unread part never reaches the end of a plan without a word about it',()=>controlled(async(c,sent,cache)=>{
+  const engine=client.callTool;
+  for (const [n,change] of [link=>{link.checks.push({name:'biomechanics_limits',status:'passed'});link.artifacts[0].biomechanics={schema:'ruyi.motion.biomechanics.v2'};},
+    link=>{while (link.checks.length<26) link.checks.push({name:'later_check_'+link.checks.length,status:'passed'});}].entries()) {
+    client.callTool=async(name,args)=>{
+      const out=await engine(name,args);
+      if (name==='kimodo_generate') change(cache.get(out.id).rlink);
+      return out;
+    };
+    const plan=await getBrief({activity:'general',seconds:2+n/10,budget:{reviews:1}},c), end=await until(plan.briefId,c,undefined,plan);
+    assert.deepEqual([end.stage,end.reasons],['ready',['confirmed_preview']],JSON.stringify(end));
+    assert(end.guidance.some(t=>/^The selected take: .*its report has a part that this workbench cannot use/.test(t)),JSON.stringify(end.guidance));
+  }
+}));
 
 test('a timing repair consumes exactly one edit and preserves original and rollback evidence',()=>controlled(async(c,sent)=>{
   const first=complete(sha('timing-brief').slice(0,32));
@@ -3023,13 +3090,115 @@ test('a limb out of reach or a body in an obstacle is delivered with every miss 
     const {constraintWarnings}=await panel('hyperlink-body.js');
     assert.equal(constraintWarnings(made.rlink).length,codes.length);
   }
-  // The two checks belong to key poses. Elsewhere a failure still stops the receipt.
+  // The two checks belong to key poses. Elsewhere a failure is not understood: the files stay, nobody picks them alone.
   for (const check of [wall,far]) {
     const other=keyed(sha('other '+check[0]).slice(0,32),{more:[check]});
     other.rlink.operation='motion_compose';
-    assert.equal((await status(other,c)).rlink.state,'invalid');
+    const told=(await status(other,c)).rlink;
+    assert.deepEqual([told.state,told.quality_gate,told.differs,app.RuyiMotionEvidence.unprompted(told)],['done','fail',['report'],false]);
   }
 }));
+
+test('a draft of key poses was not checked, which is no missed target',()=>controlled(async(c,sent,cache)=>{
+  // What engine 2.2 says about motion_keyframe with draft: solved once, nothing measured.
+  const value=keyed(sha('draft').slice(0,32),{targets:'not_verified',more:[['limb_reach','not_verified'],['body_clearance','not_verified']]});
+  Object.assign(value.result.keys,{draft:true,passed:false,warnings:['This is a draft']});
+  for (const check of value.rlink.checks) if (check.status==='not_verified') check.reason='This is a draft. Nothing was measured.';
+  cache.set(value.id,value);
+  const made=await status(value,c), row=made.rlink, {missed,unprompted}=app.RuyiMotionEvidence;
+  assert.deepEqual([made.ok,row.state,row.delivery,missed(row),unprompted(row)],[true,'done','draft_unchecked',['draft_unchecked'],false]);
+  assert.deepEqual([made.quality_gate,made.conflicts,made.warnings.map(w=>w.kind)],['not_evaluated',[],['engine','draft_unchecked']]);
+  // The page says one thing instead of three wrong ones.
+  const {constraintWarnings}=await panel('hyperlink-body.js'), {hyperlinkSummary}=await panel('chat-render-primitives.js');
+  assert.equal(constraintWarnings(row).length,1);
+  const labels=hyperlinkSummary('toolbox_kimodo__motion_keyframe',made,key=>key,key=>key);
+  assert.deepEqual(labels.filter(l=>/unmet|draft|qualityFail/i.test(l)),['hl.draftUnchecked']);
+  // The engine makes nothing out of a draft and does not audition it either. A plan says so before it spends a step.
+  const {ref}=row.artifacts.find(a=>a.role==='master'), other=complete(sha('beside a draft').slice(0,32));
+  Object.assign(other.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77'});
+  const take=(await status(other,c)).rlink.artifacts[0].ref, dry={budget:{generations:0,candidates:0}};
+  for (const body of [{activity:'general',seconds:2,refs:[ref]},{activity:'general',seconds:2,refs:[take],referenceRef:ref},
+    {actions:[{activity:'walk',seconds:2},{activity:'run',seconds:2}],refs:[ref]}]) {
+    const reply=await getBrief({...body,...dry},c);
+    assert.deepEqual([reply.ok,reply.stage,reply.reasons,reply.next],[true,'blocked',['draft_unchecked'],undefined],JSON.stringify(reply));
+    assert(reply.guidance.some(t=>/kimodo_review.*without draft/.test(t)));
+    assert.equal(await shows(reply),true);
+  }
+  assert.equal(sent.filter(s=>s.name!=='kimodo_status').length,0);
+  const patch=await link.inspect({action:'patch',ref,prompt:'Wave.',startFrame:2,endFrame:20},c,config);
+  assert.deepEqual([patch.ok,patch.code],[false,'rlink.candidate']); assert.match(patch.error,/draft of poses/);
+  // What 3.2 wrote down about it is put right as soon as somebody asks for the job again.
+  const store=storeOf(c.workingDir), file=path.join(store,row.run+'.json'), good=JSON.parse(fs.readFileSync(file,'utf8'));
+  fs.writeFileSync(file,JSON.stringify({...good,delivery:'targets_unmet',quality_gate:'fail',conflicts:[{kind:'keyframe_targets'}],warnings:[{kind:'effector_targets'}]}));
+  const again=await status(value,c);
+  assert.deepEqual([again.rlink.delivery,again.quality_gate,again.conflicts],['draft_unchecked','not_evaluated',[]]);
+  // One of the three alone is what it was: a check without a result.
+  const single=await status(keyed(sha('one open check').slice(0,32),{more:[['body_clearance','not_verified'],['limb_reach','passed']]}),c);
+  assert.deepEqual(missed(single.rlink),['clearance_unmet']);
+}));
+
+test('an engine without models gets no plan that needs one, and says what it can do',()=>controlled(async(c,sent)=>{
+  const tools=client.tools, engine=client.callTool, ask=()=>getBrief({activity:'walk',seconds:2},c);
+  const withModel=model=>tools.map(t=>t.name==='kimodo_generate'?{name:t.name,inputSchema:{...t.inputSchema,properties:{...t.inputSchema.properties,model}}}:t);
+  client.tools=withModel({enum:['Kimodo-SOMA-RP-v1.2']});
+  const plan=await ask();
+  assert.equal(plan.next.tool,'kimodo_generate');
+  client.tools=withModel({type:'string',description:'None is installed here.'});
+  const refused=await ask(), says=reply=>!!reply.guidance?.some(t=>/installed without models.*motion_keyframe/.test(t));
+  assert.deepEqual([refused.ok,refused.stage,refused.reasons,refused.next,says(refused)],[true,'stop',['models_missing'],undefined,true],JSON.stringify(refused));
+  assert.equal(await shows(refused),true);
+  assert.equal((await runner(plan,c)).code,'rlink.models','also when the engine changed after the plan');
+  assert.equal(sent.length,0,'no step is used up');
+  // What needs no model goes on.
+  const take=complete(sha('stock').slice(0,32));
+  Object.assign(take.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77'});
+  const {ref}=(await status(take,c)).rlink.artifacts[0];
+  assert.equal((await getBrief({activity:'walk',seconds:2,refs:[ref],budget:{generations:0,candidates:0}},c)).next.tool,'motion_audition');
+  // Takes that were measured and do not fit stay in the answer, for one take and for a set.
+  const miss=async(name,args)=>{
+    const out=await engine(name,args);
+    if (name==='motion_audition') Object.assign(out.rlink.audition,{status:'failed',eligibleCount:0,recommendedIndex:null}), out.rlink.checks[1].status='failed',
+      out.rlink.audition.candidates.forEach(x=>Object.assign(x,{status:'failed',eligible:false,score:20,issueCount:1,checks:{criteria:'failed',biomechanics:'measured'},issues:[{metric:'maxRootAcceleration',action:'review_acceleration',value:5,limit:1,frames:[3,5]}]}));
+    return out;
+  };
+  client.callTool=miss;
+  for (const body of [{activity:'walk',seconds:2,refs:[ref],budget:{repairs:0}},{actions:[{activity:'walk',seconds:2},{activity:'run',seconds:2}],refs:[ref]}]) {
+    const first=await getBrief({...body,returnNext:true},c);
+    let after=first;
+    while (after.next) after=await runner(after,c);
+    for (const reply of [after,await getBrief({id:first.briefId},c)]) {
+      assert.deepEqual([reply.stage,reply.reasons,reply.next,says(reply),reply.budget.used.auditions],['stop',['models_missing'],undefined,true,body.actions?2:1],JSON.stringify(reply));
+      assert(reply.audition || reply.shortlist || reply.items,'what was measured is still there');
+    }
+    assert.equal(await shows(await getBrief({id:first.briefId},c)),true);
+  }
+  const patch=await link.inspect({action:'patch',ref,prompt:'Wave.',startFrame:2,endFrame:20},c,config);
+  assert.deepEqual([patch.ok,patch.code],[false,'rlink.models']);
+  // Another way to describe the choice is no sign that there is none.
+  for (const model of [{type:'string',default:'Kimodo'},{anyOf:[{const:'Kimodo'}]},{type:'string',description:'Name of a model.'}]) {
+    client.tools=withModel(model); assert.equal((await getBrief({activity:'jump',seconds:4},c)).next?.tool,'kimodo_generate',JSON.stringify(model));
+  }
+  client.tools=withModel({type:'string',description:'None is installed here.'}); client.callTool=engine;
+  const about='without models: motion_keyframe, motion_fit, motion_scene, reviews and deliveries. No kimodo_generate';
+  client.callTool=async(name,args)=>name==='kimodo_info'?{ok:true,engine:'Ruyi Motion Engine',version:'2.2.0',models:[],installation:about}:engine(name,args);
+  client.tools=[...client.tools,{name:'kimodo_info',inputSchema:{type:'object',properties:{}}}];
+  const info=await link.call(client,{serverId,toolName:'kimodo_info'},{},c);
+  assert.equal(info.installation,about,JSON.stringify(info));
+}));
+
+test('the model is told to pin some of the poses, and all of them only where the engine offers nothing else',()=>{
+  const brief=app.RuyiMotionBrief.planning(['motion_plan','motion_keyframe']).plan;
+  assert.match(brief,/result\.keys\.fewerPins \(result\.keys\.pins if there is none\)/);
+  const file=path.join(registry,'kimodo.json'), prior=fs.readFileSync(file), tools=client.tools;
+  try {
+    fs.writeFileSync(file,JSON.stringify({...JSON.parse(prior),version:'2.0.0'}));
+    app.invalidateToolboxCache();
+    const catalog=['hyperlink','toolbox_kimodo__motion_plan'].map(name=>({type:'function',function:{name}}));
+    const prompt=locale=>app.buildVolatileParts({model:'fixture'},catalog,{},{...config,locale});
+    assert.match(prompt('en-US'),/fewerPins \(pins if there is none\)/);
+    assert.match(prompt('zh-CN'),/fewerPins（没有就用 pins）/);
+  } finally { fs.writeFileSync(file,prior);app.invalidateToolboxCache();client.tools=tools; }
+});
 
 test('only a named take may carry a miss or settings unknown here',()=>controlled(async(c,sent,cache)=>{
   const engine=client.callTool;
@@ -3191,6 +3360,7 @@ test('key pose guidance follows the connected engine and leaves an older one unc
 const panel=name=>import(pathToFileURL(path.resolve(__dirname,'../../ruyi-workbench/app/public/js',name)).href);
 async function shows(output) {
   const data=JSON.parse(JSON.stringify(output)), id=data.briefId;
+  if (data.items) return (await panel('hyperlink-set-model.js')).checkedSet(data,{id});
   return data.sequence?(await panel('hyperlink-sequence-model.js')).checkedSequence(data,{id}):
     (await panel('hyperlink-set-model.js')).checkedLookup(data,id);
 }
@@ -3541,8 +3711,10 @@ test('craft notes beside space or joint checks never fail a receipt, reach the l
     };
     const {rlink}=await submit(make(key==='space'?'d1':'d2',craft));
     assert.deepEqual([rlink.state,rlink.delivery,rlink.settings],['done','engine_output',{unreal:false,[key]:asked}],key);
-    for (const bad of [true,{types:'burst'},{types:[]}])
-      assert.equal((await submit(make('d3',bad))).rlink.state,'invalid',key+JSON.stringify(bad));
+    for (const [i,bad] of [true,{types:'burst'},{types:[]}].entries()) {
+      const told=(await status(make('d3',bad),contextFor(fs.mkdtempSync(path.join(root,'craft-'+key+i))))).rlink;
+      assert.deepEqual([told.state,told.differs,told.settings.incomplete],['done',['report'],true],key+JSON.stringify(bad));
+    }
   }
   const plan=await read({action:'rebuild',ref:origin.artifacts[0].ref,replacement:replacement.artifacts[0].ref});
   const replays=plan.tasks.filter(t=>t.tool==='motion_compose');
@@ -3551,7 +3723,7 @@ test('craft notes beside space or joint checks never fail a receipt, reach the l
   assert(!fs.readdirSync(store).some(f=>/"craft"|cueFrame|PRIVATE/.test(fs.readFileSync(path.join(store,f),'utf8'))));
 });
 
-test('an edit without settings keeps its misses, malformed settings fail alone and newer ones are never reused',async()=>{
+test('an edit without settings keeps its misses, malformed and newer settings are never reused',async()=>{
   const {read,submit,base,a,patch,compose}=recoveryFixture();
   const origin=(await submit(base)).rlink, replacement=(await submit(patch)).rlink;
   const make=(id,settings,...checks)=>{
@@ -3560,15 +3732,19 @@ test('an edit without settings keeps its misses, malformed settings fail alone a
     cut.rlink.checks.push(...checks.map(name=>({name,status:'failed'})));
     return cut;
   };
-  for (const [i,bad] of [null,'bogus',[],true,0,{unreal:'yes'},{groundMetres:'0'},{craft:true},{craft:{types:'burst'}},{craft:{types:[]}}].entries())
-    assert.equal((await submit(make('b'+i,bad))).rlink.state,'invalid',JSON.stringify(bad));
+  const malformed=[];
+  for (const [i,bad] of [null,'bogus',[],true,0,{unreal:'yes'},{groundMetres:'0'},{craft:true},{craft:{types:'burst'}},{craft:{types:[]}}].entries()) {
+    const told=(await submit(make('b'+i,bad))).rlink;
+    assert.deepEqual([told.state,told.differs,app.RuyiMotionEvidence.unprompted(told)],['done',['report'],false],JSON.stringify(bad));
+    malformed.push(told.run);
+  }
   const clean=(await submit(make('d4'))).rlink, missed=(await submit(make('d5',undefined,'effector_targets'))).rlink;
   assert.deepEqual([clean.delivery,missed.state,missed.delivery],['engine_output','done','targets_unmet']);
   const newer=(await submit(make('d6',{unreal:false,laterOption:1}))).rlink;
   assert.deepEqual([newer.state,newer.delivery,newer.settings],['done','engine_output',{unreal:false,incomplete:true}]);
   const plan=await read({action:'rebuild',ref:origin.artifacts[0].ref,replacement:replacement.artifacts[0].ref});
   assert.deepEqual(plan.reused,[clean.run]);
-  assert.deepEqual(plan.tasks.filter(t=>t.reason==='delivery_unavailable' && t.state==='done').map(t=>t.run).sort(),[missed.run,newer.run].sort());
+  assert.deepEqual(plan.tasks.filter(t=>t.reason==='delivery_unavailable' && t.state==='done').map(t=>t.run).sort(),[missed.run,newer.run,...malformed].sort());
   // A later host may understand what an older one recorded as incomplete.
   const known=(await submit(make('d6',{unreal:false,craft:{types:['everyday']}}))).rlink;
   assert.deepEqual([known.state,known.run,known.artifacts.length],['done',newer.run,1]);
@@ -3584,12 +3760,12 @@ test('an incomplete record is completed only when every setting both readings kn
     // Still not everything is understood, so the first record stays.
     ['e3',{unreal:false,blender:false,groundMetres:0,laterOption:1},'done',{unreal:false,groundMetres:0,incomplete:true}],
     ['e4',{unreal:false,laterOption:1,otherOption:1},'done',{unreal:false,groundMetres:0,incomplete:true}],
-    ['e5',{unreal:true,groundMetres:0},'invalid'],
-    ['e6',{unreal:false,groundMetres:.01},'invalid'],
-    // A reading that understands everything cannot lack a setting that was recorded.
-    ['e7',{unreal:false},'invalid'],
-    ['e8',undefined,'invalid'],
-    ['e9',{unreal:true,groundMetres:0,laterOption:1},'invalid']
+    ['e5',{unreal:true,groundMetres:0},'warned'],
+    ['e6',{unreal:false,groundMetres:.01},'warned'],
+    // What a later report no longer says is no contradiction: it may go without saying.
+    ['e7',{unreal:false},'done',{unreal:false,groundMetres:0}],
+    ['e8',undefined,'done',{unreal:false,groundMetres:0,incomplete:true}],
+    ['e9',{unreal:true,groundMetres:0,laterOption:1},'warned']
   ];
   for (const [id,next,state,settings] of cases) {
     const report=value=>{
@@ -3600,11 +3776,15 @@ test('an incomplete record is completed only when every setting both readings kn
     const old=(await submit(report(first))).rlink;
     assert.deepEqual([old.state,old.settings],['done',{unreal:false,groundMetres:0,incomplete:true}]);
     const now=(await submit(report(next))).rlink;
-    assert.equal(now.state,state,id);
-    if (state==='done') assert.deepEqual(now.settings,settings,id);
-    else {
-      assert.deepEqual(now.artifacts,[],id);
-      assert.equal((await submit(report(first))).rlink.state,'invalid',id);
+    // The files are the same, so the job stays. Two accounts that contradict each other are never settled by asking again.
+    assert.deepEqual([now.state,now.digest,now.artifacts],['done',old.digest,old.artifacts],id);
+    if (state==='done') assert.deepEqual([now.settings,now.differs],[settings,undefined],id);
+    else for (const next of [now,(await submit(report(first))).rlink,(await submit(report({unreal:false,groundMetres:0}))).rlink]) {
+      // In e9 the account that contradicts was not understood itself. A clear one that agrees with the record settles it.
+      const settled=id==='e9' && next.differs===undefined;
+      assert.deepEqual([next.settings,next.warnings.some(w=>w.kind==='assessment_differs'),next.quality_gate],
+        [settled?{unreal:false,groundMetres:0}:old.settings,!settled,'not_evaluated'],id);
+      assert.equal(settled,id==='e9' && next.settings.incomplete===undefined);
     }
   }
 });
@@ -4222,7 +4402,7 @@ test('the agent sees motion planning guidance only when a current engine and its
       assert.match(prompt({...config,locale}),/rlinkBrief/);
       assert.match(prompt({...config,locale}),/motion_audition/);
     }
-    for (const excluded of [{privacyModeV1:'strict'},{workDataEncryptionV1:true},{toolbox:{disabled:['kimodo']}}])
+    for (const excluded of [{privacyModeV1:'strict'},{toolbox:{disabled:['kimodo']}}])
       assert.doesNotMatch(prompt({...config,...excluded}),/rlinkBrief/);
     assert.doesNotMatch(prompt(config,[]),/rlinkBrief/);
     for (const title of ['做一套角色走路、转身和急停','Ruyi Motion Engine','请检查滑脚','skeletal animation']) {

@@ -299,6 +299,7 @@ export function mountPrivacySettings({ onSaved = async () => {} } = {}) {
     await committed('saved');
   }); save.classList.add('primary');
   const reload = button('discardReload', 'privacyReload', async () => { saved = null; loaded = false; await load(); status.textContent = ''; });
+  rules.addEventListener('settings:discard', () => { editingRule = null; ruleValue.value = ''; ruleFlags.value = ''; void action(async () => { saved = null; loaded = false; await load(); status.textContent = ''; }); });   // settings-unsaved.js
   const trial = button('testRules', 'privacyTestRules', async () => {
     clearTrial(); const draft = policyDraftDiffers();
     const result = await api('/api/privacy/rules/test', { method: 'POST', body: JSON.stringify({ mode: mode.value, technical: technical.checked, rules: JSON.parse(rules.value || '[]'), sample: sample.value }) });

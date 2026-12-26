@@ -15,7 +15,8 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const privacyError = error => String(error && error.code || '').startsWith('work_data');
 const source = name => fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src', name), 'utf8');
 const personalNames = ['personalAgentWorkflowStore', 'readPersonalAgentWorkflowFiles', 'readPersonalAgentWorkflows', 'projectAgentWorkflowsFile', 'readProjectAgentWorkflows', 'getAgentWorkflowLayers', 'getAgentWorkflows', 'updateProjectAgentWorkflows', 'saveAgentWorkflow', 'deleteAgentWorkflow'];
-const visitNames = ['stewardVisitsDir', 'stewardVisitFileName', 'stewardVisitStore', 'stewardUnusedVisitFile', 'stewardTrimVisits', 'stewardArchiveConversation'];
+const visitNames = ['stewardVisitsDir', 'stewardVisitFileName', 'stewardVisitStore', 'stewardUnusedVisitFile', 'stewardTrimVisits', 'stewardArchiveConversation', 'stewardTalkRead', 'stewardTalkShown', 'stewardTalkRow', 'stewardTalksList', 'stewardTalkOpen'];
+const talkLimits = ['STEWARD_TALK_ID', 'STEWARD_TALK_LIMITS'];
 const blocks = (file, names) => names.map(name => {
   const block = functionBlock(source(file), name); assert.ok(block.length > 20, 'real function exists: ' + name); return block;
 }).join('\n');
@@ -36,6 +37,7 @@ function fixture() {
     stewardDir: () => path.join(dir, 'steward'), STEWARD_VISITS_DIR: 'visits', STEWARD_VISITS_KEEP: 200, STEWARD_VISIT_SCHEMA: 1, STEWARD_SESSION_ID: 'steward',
     stewardRunnerRuntime: state.runtime, stewardArchiveChains: new Map(), runKeyedChain: reference.runKeyedChain,
     nowIso: () => '2026-10-23T05:00:00.000Z', makeId: prefix => state.fixedId || prefix + '_' + crypto.randomBytes(4).toString('hex'), logEvent: () => {},
+    stewardFail: (error, message) => ({ ok: false, error, message }), PrivacyGateway: { displayText: async (scope, text) => text.replace('[[RUYI_1]]', scope + ' 的真名') },
     readSessionNotes: async () => ({ entries: [{ text: '保密备注' }] }),
     loadSession: async () => { state.loads++; if (state.loadError) throw state.loadError; return clone(state.live); },
     mutateSession: async (_id, work) => {
@@ -53,7 +55,7 @@ function fixture() {
     },
   };
   const names = [...personalNames, ...visitNames];
-  vm.runInNewContext(storageReadSource(source('01-config.js')) + '\n' + ['ownFileOf', 'ownFileLast'].map(name => constBlock(source('06-provider-engine.js'), name)).join('\n') + '\n' +  blocks('06-provider-engine.js', ['deleteOwnFile']) + '\n' + constBlock(source('08-agent-runs.js'), 'projectWorkflowChains') + '\n' + blocks('08-agent-runs.js', personalNames) + '\n' + blocks('13q-steward-runner-turn.js', visitNames) + '\nglobalThis.api = {' + names.join(',') + '};', sandbox);
+  vm.runInNewContext(constBlock(source('02-session-store.js'), 'sealedFilesTold') + '\n' + blocks('02-session-store.js', ['sealedFileOnly', 'sealedFilesIn']) + '\n' + storageReadSource(source('01-config.js')) + '\n' + ['ownFileOf', 'ownFileLast'].map(name => constBlock(source('06-provider-engine.js'), name)).join('\n') + '\n' +  blocks('06-provider-engine.js', ['deleteOwnFile']) + '\n' + constBlock(source('08-agent-runs.js'), 'projectWorkflowChains') + '\n' + blocks('08-agent-runs.js', personalNames) + '\n' + talkLimits.map(name => constBlock(source('13q-steward-runner-turn.js'), name)).join('\n') + '\n' + blocks('13q-steward-runner-turn.js', visitNames) + '\nglobalThis.api = {' + names.join(',') + '};', sandbox);
   return { api: sandbox.api, state, dir, key, file: id => path.join(dir, 'workflows', id + '.json'), close: () => key.fill(0) };
 }
 const workflow = { id: 'private_flow', title: '保密个人工作流', description: '保密描述', nodes: [{ id: 'one', task: '保密步骤正文' }] };
@@ -271,4 +273,52 @@ test('visit pruning keeps the newest 200 filenames without reading archive conte
     await f.api.stewardTrimVisits();
     const remaining = fs.readdirSync(dir).sort(); assert.equal(remaining.length, 200); assert.equal(remaining[0], '0002.json');
   } finally { f.close(); }
+});
+
+test('earlier talks can be listed and read, sealed or not; what is no talk stays out and a locked store is an error', async () => {
+  for (const enabled of [false, true]) {
+    const f = fixture(); f.state.enabled = enabled;
+    const put = async (id, messages) => {
+      fs.mkdirSync(f.api.stewardVisitsDir(), { recursive: true });
+      await f.api.stewardVisitStore(path.join(f.api.stewardVisitsDir(), id + '.json')).write(JSON.stringify({ schema: 1, sessionId: 'steward', messages, sessionNotes: { entries: [{ text: '备注' }] } }));
+    };
+    const at = '2026-12-01T09:00:00.000Z', ids = answer => Array.from(answer.talks, row => row.id);
+    try {
+      assert.deepEqual(clone(await f.api.stewardTalksList('')), { ok: true, talks: [], next: '', keep: 200 }, 'no folder yet: an empty list');
+      f.state.live.messages.unshift({ role: 'user', content: '收件箱事件', createdAt: at, meta: { origin: 'inbox' } });
+      f.state.live.messages.push({ role: 'assistant', content: '{"say":"原样"}', steward: { say: '你好 [[RUYI_1]]' }, toolCalls: [{ args: '密' }], createdAt: at });
+      const reset = await f.api.stewardArchiveConversation({}, at, { reset: true }), id = reset.file.slice(0, -5);
+      assert.deepEqual(clone((await f.api.stewardTalksList('')).talks), [{ id, from: '2026-10-22T01:00:00.000Z', to: at, words: '保密原文甲' }]);
+      const opened = clone(await f.api.stewardTalkOpen(id));
+      assert.deepEqual(opened, { ok: true, id, omitted: 0, messages: [
+        { role: 'user', at: '2026-10-22T01:00:00.000Z', text: '保密原文甲' }, { role: 'assistant', at: '2026-10-22T01:01:00.000Z', text: '保密答复乙' },
+        { role: 'assistant', at, text: '你好 steward 的真名' }] }, 'only what was said, as the person sees it');
+
+      // A long talk: the end of it is sent, and how much is missing.
+      await put('2026-12-02T09-00-00-000Z', Array.from({ length: 420 }, (_v, i) => ({ role: 'user', content: i === 419 ? 'x'.repeat(30000) : '第 ' + i + ' 句', createdAt: at })));
+      const long = await f.api.stewardTalkOpen('2026-12-02T09-00-00-000Z');
+      assert.equal(long.messages.length, 300); assert.equal(long.omitted, 120); assert.equal(long.messages.at(-1).text.length, 20000); assert.equal(long.messages.at(-1).cut, true);
+      // Nothing was said: not in the list. 31 more: a second page, without a gap.
+      await put('2026-12-03T09-00-00-000Z', []);
+      const more = enabled ? 0 : 31;
+      for (let i = 10; i < 10 + more; i++) await put('2026-11-01T09-00-' + i + '-000Z', [{ role: 'user', content: 'talk ' + i, createdAt: at }]);
+      const first = await f.api.stewardTalksList(''), second = first.next ? await f.api.stewardTalksList(first.next) : { talks: [], next: '' };
+      assert.equal(first.talks.length, Math.min(30, more + 2)); assert.equal(second.next, '');
+      assert.equal(new Set([...ids(first), ...ids(second)]).size, more + 2); assert.ok(!ids(first).includes('2026-12-03T09-00-00-000Z'));
+
+      // A damaged one is named, the others still open. Another file is never reached through the id.
+      const files = fs.readdirSync(f.api.stewardVisitsDir()).length;
+      fs.writeFileSync(path.join(f.api.stewardVisitsDir(), '2026-12-02T09-00-00-000Z.json'), '{broken');
+      assert.equal((await f.api.stewardTalksList('')).talks.find(row => row.id === '2026-12-02T09-00-00-000Z').unreadable, true);
+      assert.equal((await f.api.stewardTalkOpen('2026-12-02T09-00-00-000Z')).error, 'steward.talk_unreadable');
+      fs.writeFileSync(path.join(f.dir, 'steward', '2026-12-05T09-00-00-000Z.json'), JSON.stringify({ sessionId: 'steward', messages: [{ role: 'user', content: 'outside' }] }));
+      for (const bad of ['../2026-12-05T09-00-00-000Z', '2026-12-05T09/../../2026-12-05T09-00-00-000Z', '2026-12-09T09-00-00-000Z', 'C:\\x']) assert.equal((await f.api.stewardTalkOpen(bad)).error, 'steward.talk_not_found');
+      assert.equal(fs.readdirSync(f.api.stewardVisitsDir()).length, files, 'reading writes and deletes nothing');
+      if (enabled) {
+        f.state.missing = true;
+        await assert.rejects(() => f.api.stewardTalksList(''), { code: 'work_data_key.absent' });
+        await assert.rejects(() => f.api.stewardTalkOpen(id), { code: 'work_data_key.absent' });
+      }
+    } finally { f.close(); }
+  }
 });

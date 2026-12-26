@@ -1,6 +1,6 @@
 // ── 113b: 会话内容搜索 ──────────────────────────────────────────────────────────────────
 // 3.1 精简:旧的派生索引 _search-index-v1.json(头尾分段读正文、每会话 8K 单元、读写缓存与增量刷新)自全文索引
-// (13ap/13as)接管后零生产调用,整段删除。旧文件名仍由 01x 迁移编解码认得 —— 存量文件在开/关加密的迁移里照常处理;
+// (13ap/13as)接管后零生产调用,整段删除。存量文件留在原处,没有人再读;
 // 本版不再写它、也不再读它。这里只留两样仍在用的:查询最短长度,与全文索引共用的「噪声行」判据。
 const SESSION_SEARCH_MIN_QUERY = 2;
 
@@ -163,7 +163,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
     // 150 P6:列表与 GET 单会话走同一套 display 还原(各行在自己那条会话的 scope 里还原;无代号的行原样)。
     return send(res, json({ ok: true, sessions: await PrivacyGateway.displayLabels(await listSessions()) }));
   }
-  // 113b: 会话内容搜索。GET /api/sessions/search?q=&limit=
+  // 113b: 会话内容搜索。GET /api/sessions/search?q=&limit=&preview=1&from=
+  // 只给字面命中(含「有其中一部分词」的提示行 some),模型不参与;from 是上一发的 next:时间到了没搜完时从那里接着搜。
   // 必须排在下面那条 pathname.startsWith('/api/sessions/') 的通配分支【之前】，
   // 否则 'search' 会被当成会话 id 拿去查。
   if (req.method === 'GET' && pathname === '/api/sessions/search') {
@@ -176,8 +177,11 @@ async function handleSessionApiRoutes(req, res, pathname) {
       return send(res, apiFailure('session_search.disabled', {}, 'session search index is disabled', 200));
     }
     const params = new URL(req.url, 'http://x').searchParams;
+    // 「可能相关」一组自己一发(part=related):按意思最近的几段,逐条复核后才给;它慢、失败或没有,都碰不到字面命中那一组。
+    if (params.get('part') === 'related') return SessionFullTextHooks.settledRelated(() => SessionFullTextHooks.withUI(req, res, params.get('project'), async () =>
+      SessionFullTextHooks.emitUI(await SessionFullTextHooks.related(params.get('q') || '', params.get('limit')), value => send(res, json(value)))));
     const outcome = await SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withUI(req, res, params.get('project'), work, limits), async () => {
-      const result = await SessionFullTextHooks.withSearchTotals(() => searchSessionsByContent(params.get('q') || '', params.get('limit'), { preview: params.get('preview') === '1' }));
+      const result = await SessionFullTextHooks.withSearchTotals(() => searchSessionsByContent(params.get('q') || '', params.get('limit'), { preview: params.get('preview') === '1', from: params.get('from') }));
       return SessionFullTextHooks.emitUI(result, value => send(res, json(value)));
     }, params.get('q') || '', { filter: params.get('project') });
     return outcome?.code === 'threads_search.busy' ? send(res, apiFailure('session_search.source_changed', {}, outcome.error, 409)) : outcome;
@@ -682,7 +686,7 @@ async function buildMissionCard(head, runs, opts = {}) {
       result: (mm.result && typeof mm.result === 'object') ? { status: mm.result.status || '', finishedAt: mm.result.finishedAt || '' } : null,
     },
     pending: await missionPendingCounts(head.id, runs, opts.interventions),
-    runCount: (runs || []).length,
+    runCount: (runs || []).length + (runs?.sealed?.length || 0),   // 读不出的密文运行也算跑过
     lastRun: lastRun ? missionRunDigest(lastRun, !opts.persistent) : null,
     // Latest persisted run plus every live run: a healthy newer run cannot hide an older live fault.
     healthRuns: missionHealthRuns(head.id, runs, !opts.persistent),
@@ -1012,8 +1016,16 @@ async function missionCardForSearchHit(slice, overlayAt) {
   const cacheKey = slice.sourceStamp ? JSON.stringify([sid, String(slice.sourceStamp), slice.interventionRevision ?? null]) : '';
   let card = cacheKey ? missionSearchHitCardCache.get(cacheKey) : undefined;
   if (!card) {
-    let head = null;
-    try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; return null; }
+    // 文件正被替换的那一瞬读不到(见 02 readSessionHeadResilient)：多读几次。当成没有这条，左栏就会说一条还在的线程删了。
+    let text = null;
+    for (let attempt = 0; text === null; attempt++) {
+      try { text = await readSessionHeadText(sid); } catch (error) {
+        if (sessionHeadIsWorkDataError(error)) throw error;
+        if (!SESSION_HEAD_TRANSIENT.has(String((error && error.code) || '')) || attempt >= SESSION_HEAD_READ_RETRIES) return null;
+        await new Promise(resolve => setTimeout(resolve, 5 + attempt * 10));
+      }
+    }
+    const head = safeJsonParse(text, null);
     // 管家会话不是任务（与 06i threadVisible 同口径，纵深防御：不只认固定 id）。
     if (!head || String(head.id || '') !== sid || head.kind === 'steward') return null;
     const runs = await listAgentRuns(sid).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; return []; });
@@ -1377,8 +1389,6 @@ function interventionDecisionFingerprint(missionId, interventionId, payload) {
     .digest('hex');
 }
 
-interventionReceiptCodec.fingerprint = interventionDecisionFingerprint;
-
 function interventionCommandFailure(reason, status, params = {}, message = '') {
   return {
     status,
@@ -1396,11 +1406,11 @@ function interventionCommandFailure(reason, status, params = {}, message = '') {
 
 // 这份回答递过去会不会变成空的:题目照空答案了结(Kimi 的计划就此取消),写的字哪儿也没留下。那就不递,题目接着等。
 //   · 写了字,那道题却只能选;
-//   · Kimi Code 的计划、选择与表单(编号 kimi_ 开头)有一题没有答到。
+//   · Kimi Code 的计划、选择与表单、连接器要用户填的表(04 questionNeedsCard)有一题没有答到。
 function answerNeedsCard(body, answer, questions) {
   const given = Array.isArray(body.answers) ? body.answers : [], filled = row => row.selectedOptionIds.length > 0 || Boolean(row.otherText);
   return answer.answers.some((row, index) => !filled(row) && Boolean(String(given[index]?.otherText || '').trim()))
-    || questions.some(question => String(question.id).startsWith('kimi_') && !answer.answers.some(row => row.questionId === question.id && filled(row)));
+    || questions.some(question => questionNeedsCard(question) && !answer.answers.some(row => row.questionId === question.id && filled(row)));
 }
 function normalizeContractQuestionDecision(payload, questions) {
   const rows = payload && payload.answer && Array.isArray(payload.answer.answers)
@@ -1466,13 +1476,11 @@ function mapInterventionTransitionFailure(result) {
   }, String(result && result.message || 'intervention cannot be delivered'));
 }
 
-async function decideIntervention(command = {}, humanWitness) {
-  const human = humanWitness === undefined ? null : consumeInterventionHumanWitness(humanWitness, command);
-  if (humanWitness !== undefined && !human) return interventionCommandFailure('human_witness_invalid', 403);
+async function decideIntervention(command = {}) {
   const rawMissionId = String(command.missionId || '');
   const missionId = safeSessionId(rawMissionId);
   const interventionId = String(command.interventionId || '');
-  const source = human ? 'external_human' : String(command.source === 'external_human' ? 'contract' : command.source || 'contract').slice(0, 64);
+  const source = String(command.source || 'contract').slice(0, 64);
   const contractRequest = command.contractRequest !== false;
   const payload = command.payload && typeof command.payload === 'object' && !Array.isArray(command.payload)
     ? command.payload
@@ -1508,9 +1516,7 @@ async function decideIntervention(command = {}, humanWitness) {
     }
   }
 
-  const strict = human ? await readInterventionJournalProof(missionId) : null;
-  if (human && strict.kind !== 'present') return interventionCommandFailure('decision_unknown', 503, { reason: strict.reason });
-  const current = (human ? strict.interventions : await readInterventions(missionId).catch(() => []))
+  const current = (await readInterventions(missionId).catch(() => []))
     .find(iv => iv && String(iv.id) === interventionId);
   if (!current || String(current.sessionId || missionId) !== missionId) {
     return interventionCommandFailure('not_found', 404, {}, 'mission or intervention not found');
@@ -1529,7 +1535,7 @@ async function decideIntervention(command = {}, humanWitness) {
     if (unknown.length) return interventionCommandFailure('payload_invalid', 400, { fields: unknown }, 'request contains fields outside the type/action contract');
   }
   let toStatus = '';
-  let normalizedAnswer = null;
+  let normalizedAnswer = null, direct = false;   // direct: the answer goes to a service of somebody else (04) and is not kept here
   if (type === 'permission') {
     if (action !== 'allow' && action !== 'deny') return interventionCommandFailure('action_invalid', 400, { type }, 'permission action must be allow or deny');
     if (action === 'allow' && current.toolName === 'retry_node' && (source === 'steward' || payload.updatedInput !== undefined || payload.scope !== undefined))
@@ -1552,6 +1558,9 @@ async function decideIntervention(command = {}, humanWitness) {
       if (!normalizedAnswer || typeof normalizedAnswer !== 'object') return interventionCommandFailure('payload_invalid', 400, { type }, 'question answer is required');
     }
     toStatus = normalizedAnswer.ok === false ? 'cancelled' : 'answered';
+    direct = (current.questions || []).some(question => question?.from);
+    // Only the window names the service, so nobody else gives it an answer: not the steward, a bot, a typed sentence or another card.
+    if (direct && toStatus === 'answered' && command.fromWindow !== true) return interventionCommandFailure('choose_on_card', 409, { type }, 'only the user can answer this, in the window that names the service');
   } else if (type === 'plan') {
     if (action !== 'approve' && action !== 'reject') return interventionCommandFailure('action_invalid', 400, { type }, 'plan action must be approve or reject');
     if (contractRequest && payload.feedback !== undefined && typeof payload.feedback !== 'string') {
@@ -1576,12 +1585,9 @@ async function decideIntervention(command = {}, humanWitness) {
       : type === 'plan'
         ? { action, ...(payload.feedback !== undefined ? { feedback: String(payload.feedback) } : {}) }
         : { action };
-  const decisionFingerprint = interventionDecisionFingerprint(missionId, interventionId, decisionPayload);
-  if (human && !human.matches({ missionId, interventionId, type, action, expectedVersion: command.expectedVersion, idempotencyKey, decisionFingerprint })) return interventionCommandFailure('human_witness_invalid', 403);
-  const withEffect = work => human ? human.withEffect(work) : work();
-  let runtimeEntry = null;
-  let poolContext = null;
-  let replanContext = null;
+  // A short answer could be guessed from its digest.
+  const decisionFingerprint = direct ? crypto.randomBytes(32).toString('hex') : interventionDecisionFingerprint(missionId, interventionId, decisionPayload);
+  let runtimeEntry = null, poolContext = null, replanContext = null;
 
   const preflight = async authoritative => {
     if (!authoritative || String(authoritative.type || '') !== type) return { ok: false, reason: 'not_found' };
@@ -1601,7 +1607,7 @@ async function decideIntervention(command = {}, humanWitness) {
     if (type === 'question') {
       runtimeEntry = pendingQuestions.get(interventionId);
       if (!runtimeEntry || runtimeEntry.sessionId !== missionId) return { ok: false, reason: 'delivery_unavailable', message: 'question consumer is not live' };
-      return toStatus === 'answered' && runtimeEntry.check?.(normalizedAnswer) || { ok: true };
+      return toStatus === 'answered' && await runtimeEntry.check?.(normalizedAnswer) || { ok: true };
     }
     if (type === 'plan') {
       runtimeEntry = pendingPlans.get(interventionId);
@@ -1646,25 +1652,24 @@ async function decideIntervention(command = {}, humanWitness) {
     const item = (Array.isArray(live.run.taskPool) ? live.run.taskPool : []).find(p => p && String(p.id) === interventionId);
     if (!item || item.status !== 'proposed') return { ok: false, reason: 'pool_item_unavailable', runId, message: 'pool item is no longer proposed' };
     let config = null, cwd = '', roleLibrary = new Map();
-    const roleSources = [], assertConfig = human ? configReadFence() : () => {};
     if (action === 'approve') {
       try {
         config = await readConfig();
         const session = await loadSession(missionId);
         cwd = normalizeCwd(session && session.cwd, config.defaultWorkspace);
-        roleLibrary = new Map((await getAgentRoleLibrary(cwd, config, human ? { strict: true, sources: roleSources } : undefined)).map(role => [role.id, role]));
-      } catch (error) { if (human) throw error; /* preserve the existing empty-role-library fallback */ }
+        roleLibrary = new Map((await getAgentRoleLibrary(cwd, config)).map(role => [role.id, role]));
+      } catch { /* preserve the existing empty-role-library fallback */ }
       const dryRun = { ...live.run, nodes: Array.isArray(live.run.nodes) ? [...live.run.nodes] : [] };
       const proxyModelsCache = config?.agentAutoModelTiering ? await ProxyModelHooks.read() : { models: [] };
       const dry = materializePoolItem(dryRun, { ...item }, { roleLibrary, cwd, config, proxyModelsCache, dryRun: true });
       if (!dry.ok) return { ok: false, reason: dry.reason || 'pool_materialize_rejected', runId, message: dry.error || 'pool item cannot be materialized' };
     }
-    poolContext = { runId, live, item, config, cwd, roleLibrary, roleSources, assertConfig };
+    poolContext = { runId, live, item, config, cwd, roleLibrary };
     return { ok: true };
   };
 
   const execute = () => {
-    if (type === 'permission') return withEffect(() => {
+    if (type === 'permission') {
       if (action === 'allow' && typeof runtimeEntry.assertAuthority === 'function') {
         try { runtimeEntry.assertAuthority(); }
         catch (error) {
@@ -1683,14 +1688,14 @@ async function decideIntervention(command = {}, humanWitness) {
         : { behavior: 'deny', message: String(payload.message || 'denied by user') };
       runtimeEntry.resolve(decision, { skipInterventionSettle: true });
       return { ok: true, delivered: true };
-    });
-    if (type === 'question') return withEffect(() => {
+    }
+    if (type === 'question') {
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);
       const delivered = runtimeEntry.deliver(normalizedAnswer, { skipInterventionSettle: true, preserveRegistry: true });
       return { ok: delivered !== false, delivered: delivered !== false, reason: delivered === false ? 'delivery_failed' : '' };
-    });
-    if (type === 'plan') return withEffect(() => {
+    }
+    if (type === 'plan') {
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);
       runtimeEntry.resolve({
@@ -1698,9 +1703,9 @@ async function decideIntervention(command = {}, humanWitness) {
         note: payload.feedback != null ? String(payload.feedback).slice(0, 2000) : '',
       }, { skipInterventionSettle: true });
       return { ok: true, delivered: true };
-    });
+    }
     if (type === 'replan') {
-      return withEffect(async () => {
+      return (async () => {
         const { runObj, patch } = replanContext;
         if (patch.status !== 'pending') return { ok: false, reason: 'run_state_changed' };
         if (action === 'reject') {
@@ -1718,13 +1723,11 @@ async function decideIntervention(command = {}, humanWitness) {
         appendAgentRunEvent(runObj, { type: 'run_replan', data: { action: 'applied', patchId: interventionId, by: String(command.decidedBy || 'user'), applied: ap.applied } });
         await saveAgentRun(runObj);
         return { ok: true, patchId: interventionId, applied: ap.applied };
-      });
+      })();
     }
     return (async () => {
-      const { runId, live, item, config, cwd, roleLibrary, roleSources, assertConfig } = poolContext;
+      const { runId, live, item, config, cwd, roleLibrary } = poolContext;
       const proxyModelsCache = action === 'approve' && config?.agentAutoModelTiering ? await ProxyModelHooks.read() : { models: [] };
-      return withEffect(async () => {
-      assertConfig(); for (const proof of roleSources) proof.assert();
       if (activeAgentRuns.get(runId) !== live || live.closing || live.stopRequested || (live.ctrl && live.ctrl.signal && live.ctrl.signal.aborted) || item.status !== 'proposed') {
         return { ok: false, reason: 'run_state_changed' };
       }
@@ -1748,7 +1751,6 @@ async function decideIntervention(command = {}, humanWitness) {
       }
       await saveAgentRun(live.run);
       return { ok: true, poolId: interventionId, nodeId: mat.node.id };
-      });
     })();
   };
 
@@ -1761,8 +1763,7 @@ async function decideIntervention(command = {}, humanWitness) {
       toStatus,
       {
         source,
-        ...(human ? { withCommit: human.withCommit, prepareEffect: human.prepareEffect } : {}),
-        decidedBy: human ? 'user' : String(command.decidedBy || 'user'),
+        decidedBy: String(command.decidedBy || 'user'),
         idempotencyKey,
         decisionFingerprint,
         preflight,
@@ -1770,7 +1771,7 @@ async function decideIntervention(command = {}, humanWitness) {
         resolveStatus: result => result && result.authorizationRevoked === true ? 'denied' : result && result.ok === false ? 'indeterminate' : toStatus,
         extra: result => ({
           action,
-          ...(type === 'question' ? { answer: normalizedAnswer } : {}),
+          ...(type === 'question' ? { answer: direct ? { ok: normalizedAnswer.ok !== false, answers: [], content: '' } : normalizedAnswer } : {}),
           ...(type === 'plan' && payload.feedback != null ? { feedback: String(payload.feedback).slice(0, 2000) } : {}),
           ...(result && result.nodeId ? { nodeId: result.nodeId } : {}),
         }),
@@ -1864,7 +1865,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}) } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
@@ -2029,6 +2030,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       return send(res, apiFailure('question.not_pending', {}, 'question is no longer pending', 409));
     }
     const normalizedAnswer = normalizeQuestionAnswer(body, entry.questions);
+    if (entry.direct) Object.assign(normalizedAnswer, { confirmed: body.confirmed === true, declined: body.declined === true });
     if (body.isError !== true && answerNeedsCard(body, normalizedAnswer, entry.questions)) {
       return send(res, apiFailure('thread.choose_on_card', {}, '它在等你在卡片上作答,光打字它收不到,还没有发出去。', 409));
     }
@@ -2038,8 +2040,13 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       payload: { action: 'answer', normalizedAnswer },
       source: 'legacy_question',
       contractRequest: false,
+      fromWindow: body.window === true,
     });
+    if (result.body.reason === 'choose_on_card') return send(res, apiFailure('thread.choose_on_card', {}, result.body.error.message, 409));
+    if (result.body.reason === 'value_protected') return send(res, apiFailure('question.value_protected', result.body.error.params, result.body.error.message, 409));   // 窗口再问一次:照原样发吗
     if (result.body.reason === 'value_invalid') return send(res, apiFailure('question.value_invalid', result.body.error.params, result.body.error.message, 409));   // 题目接着等,改好再答
+    // 另一扇窗口、管家或到点先了结了它:照实说已经结束。修前说成「没送达,请重试」,而重试只会再碰一次。
+    if (['already_terminal', 'expired', 'not_pending', 'not_found'].includes(result.body.reason)) return send(res, apiFailure('question.not_pending', {}, 'question is no longer pending', 409));
     if (result.status !== 200) return send(res, apiFailure('question.delivery_failed', {}, 'answer could not be delivered; the question is still pending', 409));
     return send(res, json({ ok: true, delivered: true, questionId }));
   }
@@ -2070,7 +2077,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     const body = await readJsonBody(req);
     const requestId = String(body.requestId || '');
     const entry = pendingPermissions.get(requestId);
-    if (!entry) return send(res, json({ ok: false, error: 'unknown or expired request' }, 404));
+    if (!entry) return send(res, apiFailure('permission.not_pending', {}, 'unknown or expired request', 404));
     const behavior = body.behavior === 'allow' ? 'allow' : 'deny';
     const result = await decideIntervention({
       missionId: entry.sessionId,
@@ -2081,8 +2088,8 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       source: 'legacy_permission',
       contractRequest: false,
     });
-    if (result.status === 503) return send(res, json({ ok: false, error: 'could not record the decision on disk; nothing was applied, try again' }, 503));
-    if (result.status !== 200) return send(res, json({ ok: false, error: 'unknown or expired request' }, 404));
+    if (result.status === 503) return send(res, apiFailure('intervention.persist_failed', {}, 'could not record the decision on disk; nothing was applied, try again', 503));
+    if (result.status !== 200) return send(res, apiFailure('permission.not_pending', {}, 'unknown or expired request', 404));
     return send(res, json({ ok: true }));
   }
   if (req.method === 'POST' && pathname === '/api/plan/decision') {
@@ -2376,7 +2383,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
         if (!live || live.closing) return send(res, json({ ok: false, error: '运行已结束;可在新运行中执行该任务' }, 409));
         if (reason === 'not_found') return send(res, json({ ok: false, error: '提案不存在' }, 404));
         const item = (Array.isArray(live.run.taskPool) ? live.run.taskPool : []).find(p => p && String(p.id) === poolId);
-        if (item && item.status !== 'proposed') return send(res, json({ ok: false, error: `该提案已处理(${item.status})` }, 409));
+        if (item && item.status !== 'proposed') return send(res, apiFailure('agent_run.proposal_handled', { status: item.status }, `该提案已处理(${item.status})`, 409));
         const message = result.body && result.body.error && result.body.error.message;
         return send(res, json({ ok: false, error: message || '运行已结束或提案已处理' }, result.status === 404 ? 404 : 409));
       }

@@ -85,7 +85,7 @@ ok(/artifactsRefreshBtn[\s\S]{0,160}gallery\.refresh/.test(artifactChanges)
 // 3.2：两个视角打开同一份面板。视图自己不看工作台此刻开着谁 —— 线程由摆放它的那一处给。
 for (const name of ['createArtifactsView', 'createChangesView', 'artifactGroupsOf'])
   ok(!/currentSession/.test(functionBlock(artifactChanges, name)), `D5b ${name}() 只认给它的那条线程`);
-ok(/resultViews: \{ artifactsView, changesView \}/.test(app) && /mountResultPages\(pages,/.test(read('js/steward-drawer.js')),
+ok(/resultViews: \{ artifactsView, changesView\b/.test(app) && /mountResultPages\(pages,/.test(read('js/steward-drawer.js')),
   'D5c 管家右栏的两页用的就是这两个视图');
 ok(navigation.includes("if (tab === 'artifacts') renderArtifactsGallery();")
   && navigation.includes("if (tab === 'changes') loadChanges();"), 'D6 导航域只保留产物/变更页签入口');
@@ -240,7 +240,7 @@ const wave62Domains = [
   ['navigation-controls.js', navigation, ['switchTab', 'openModal', 'openContextPopover']],
   ['session-experience.js', sessionExperience, ['renderSessions', 'openSession', 'renderCurrentSession']],
   ['interaction-prompts.js', interactionPrompts, ['buildModal', 'handlePermissionRequest', 'showAskUserModal']],
-  ['tool-runtime.js', toolRuntime, ['runTool', 'updateShellPolling', 'handlePlanEvent']],
+  ['tool-runtime.js', toolRuntime, ['runTool', 'handlePlanEvent']],
   ['workspace-preferences.js', workspacePreferences, ['applyTheme', 'currentWorkspace', 'pickWorkspace']],
 ];
 for (const [file, source, functions] of wave62Domains) {

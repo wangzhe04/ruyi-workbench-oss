@@ -57,7 +57,7 @@ function provider(port) {
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-ux-walk-', width: 1280, height: 900,
       config: { theme: 'light', permissionMode: 'auto', stewardProviderId: 'fake', stewardModel: 'fake-model',
-        providers: [{ id: 'fake', label: 'DeepSeek', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + port, apiKey: 'browser-fixture-auth-only', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }] },
+        providers: [{ id: 'other', label: '别家', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + port + '/other', apiKey: 'other-fixture-key', model: 'other-model', models: [{ id: 'other-model', label: 'Other' }] }, { id: 'fake', label: 'DeepSeek', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + port, apiKey: 'browser-fixture-auth-only', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }] },
       prepare: async f => {
         for (const [key, title] of [['a', '甲线程'], ['b', '乙线程'], ['c', '丙线程']]) {
           const cwd = path.join(f.root, key + '-folder'); fs.mkdirSync(cwd); fs.writeFileSync(path.join(cwd, key + '.txt'), key);
@@ -109,6 +109,24 @@ function provider(port) {
     await ev(`[...document.querySelectorAll('.turn-error-card button')].find(b => b.textContent === '重试').click(), true`);
     ok(Boolean(await until(`document.querySelectorAll('#messages .message.user').length === 3 ? 1 : null`)), 'E4 「重试」把那句话再发一遍'); await idle();
     ok(await ev(`[...document.querySelectorAll('.turn-error-card [data-act]')].filter(b => b.offsetParent).length`) === 1, 'E5 只有最后一条错误还请人按');
+
+    // E6 「改密钥」：三个地方按下去都到不认密钥的那一家（它不是第一家），光标在密钥框里、整格选中；哪儿都不出现密钥，那一格也不亮出来。
+    const keys = ['browser-fixture-auth-only', 'other-fixture-key'], landed = async button => {
+      await ev(`(document.querySelectorAll('.prov-key-eye').forEach(n => { if (n.previousElementSibling.type === 'password') n.click(); }), (${button}).click(), true)`); await sleep(400);
+      const at = await ev(`(() => { const n = document.activeElement, card = n.closest('.prov-card'); return { card: card?.querySelector('.prov-label').value, key: Boolean(n.closest('.prov-key-wrap')), type: n.type, all: n.selectionStart === 0 && n.selectionEnd === n.value.length && n.value.length > 0,
+        name: n.getAttribute('aria-label'), seen: Boolean(n.getClientRects().length), leaked: ${JSON.stringify(keys)}.some(k => document.documentElement.outerHTML.includes(k) || [...document.querySelectorAll('input, textarea')].some(x => x.value.includes(k))) }; })()`);
+      await ev(`document.querySelector('#settingsModal .modal-head button').click(), true`); return at;
+    };
+    const right = at => at && at.card === 'DeepSeek' && at.key && at.type === 'password' && at.all && at.seen && /DeepSeek/.test(at.name) && !at.leaked;
+    let at = await landed(`[...document.querySelectorAll('#messages .turn-error-card button')].filter(b => b.textContent === '改密钥').at(-1)`);
+    ok(right(at), 'E6 工作台的失败卡：「改密钥」到了 DeepSeek 的密钥框 ' + JSON.stringify(at));
+    await fx.setLens('steward'); await ev(`document.querySelector('#railList .steward-board-thread[data-session-id="${ids.a}"] .steward-board-thread-title').click(), true`);
+    await until(seen('#stewardDrawerFailure .error-card-actions button'), 400);
+    at = await landed(`document.querySelector('#stewardDrawerFailure .error-card-actions button')`); ok(right(at), 'E6b 管家的右栏里也是 ' + JSON.stringify(at));
+    await ev(`(() => { const n = document.getElementById('stewardComposerInput'); n.value = 'BADKEY 你好'; n.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('stewardComposerSend').click(); return true; })()`);
+    const inTalk = `[...document.querySelectorAll('#stewardFeed .steward-act')].filter(b => b.textContent === '改密钥').at(-1)`;
+    await until(`${inTalk} ? 1 : null`, 600); at = await landed(inTalk); ok(right(at), 'E6c 管家自己答不上来时也是 ' + JSON.stringify(at));
+    await fx.setLens('classic'); await open('a');
 
     // ── T 过程收成一行 ───────────────────────────────────────────────────────
     await send('STEPS'); await until(`document.querySelector('#messages .message:last-child')?.innerText.includes('好的。') ? 1 : null`, 900); await idle();

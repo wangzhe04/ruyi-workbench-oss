@@ -24,7 +24,7 @@ async function combined() {
     sessionEngineRouteScopeOverrides: new Map(), agentWakeChain: new Map(), commandWakeChain: new Map(), agentWakeSuppressed: new Set(), dropAgentWakeRetry() {}, turnResultStopped: result => result?.aborted === true && result.errorClass !== 'idle_timeout', activeDriverRuns: new Map(), driverAutoSessions: new Set(),
     presentAttachments: async rows => rows || [],
     AGENT_WAKE_SOURCE: 'agent_wake', EXCLUSIVE_TURN_SOURCES: new Set(['scheduler', 'agent_wake', 'thread_relay']), STEWARD_SESSION_ID: 'steward',
-    configForSessionEngineRoute: config => config, inferSessionEngineRoute: () => ({ engine: 'openai', providerId: 'inert' }),
+    configForSessionEngineRoute: config => config, permissionModeBasisOf: () => ({ own: '', global: '' }), roundRights: async ({ config }) => config, inferSessionEngineRoute: () => ({ engine: 'openai', providerId: 'inert' }),
     sessionEngineRouteFromConfig: () => null, rememberLastUsedEngineRoute() {}, activeOpenAiProvider: () => ({ id: 'inert' }), sessionMessagesStamp: () => 'inert-transport-stamp',
     makeId: prefix => prefix + '_' + ++ids, bindDriverRun: (sid, id) => box.activeDriverRuns.set(sid, id), revokeGrantsForRun() {},
     nowIso: () => '2026-10-30T12:00:00Z', EventStreamHooks: {}, sessionMissionId: s => s.missionId,
@@ -44,7 +44,7 @@ async function combined() {
       args.onEvent({ type: 'result', ok: true });
     },
   });
-  Object.assign(box.PrivacyGateway, { enabled: () => false });
+  Object.assign(box.PrivacyGateway, { enabled: () => false, covers: () => false });
   const runtime = read('04-permission-runtime.js'), store = read('02-session-store.js');
   Object.assign(box, {path, process:{platform:process.platform,env:{}}, fs:{realpathSync:{native:cwd=>path.resolve(cwd)}}});
   const code = read('01e-permission-modes.js') + '\n' + read('03c-model-dispatch-context.js')

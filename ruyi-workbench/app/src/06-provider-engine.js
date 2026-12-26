@@ -2,7 +2,7 @@
 // v0.8-S6 — Capability matrix (§7.2) + TOOL_REQUIRES + ERROR_CLASSES.
 // ============================================================================
 // TOOL_REQUIRES: which runtime capabilities a native tool needs before it may be offered to the model.
-// { toolName: { requires:[capKey…], reason } }. capKey ∈ 'network' (caps.network.online===true).
+// { toolName: { requires:[capKey…], reason } }. capKey ∈ 'network' (caps.network.online===true, or nobody asked: networkNotAsked).
 // buildOpenAiTools filters out any tool whose requirements are unmet AND buildProviderSystemPrompt lists it
 // under 「当前不可用」 with the reason, so a text model knows why it can't call it.
 const TOOL_REQUIRES = {
@@ -32,7 +32,7 @@ function toolRequirementsMet(toolName, caps, config) {
   if (!spec) return { met: true };
   const reqs = Array.isArray(spec.requires) ? spec.requires : [];
   for (const cap of reqs) {
-    if (cap === 'network') { if (caps && caps.network && caps.network.online === true) continue; return { met: false, reason: spec.reason || '当前不可用' }; }
+    if (cap === 'network') { if (caps && caps.network && (caps.network.online === true || caps.network.unasked === true)) continue; return { met: false, reason: spec.reason || '当前不可用' }; }
     // v0.9-S9: searchBackend is 'met' when config.searchBackend.type is a real backend (not 'none'). It is a
     // CONFIG fact, not a probe fact — pass config through so this check is deterministic offline too.
     // v1.1-W1a (T3): 'builtin' counts as configured (t !== 'none'); it needs no key, only the network cap
@@ -169,10 +169,18 @@ const NETWORK_ANCHORS = ['https://www.baidu.com', 'https://cn.bing.com'];
 // offline-simulation e2e is not rescued by a real baidu/cn.bing on the test box. Zero production effect.
 // TEST HOOK: env WCW_TEST_LOCAL_PROVIDER_ANCHOR=1 让本机/局域网 provider 照旧当锚点 —— 离线跑的 e2e 靠本机假 provider 充当
 // 「网络在线」(假 provider 就在 127.0.0.1)。默认关,生产零影响;验证新判据的件把它清掉。
+//   (3) 只用本机 / 局域网模型(每一个配了地址的服务商都是)、又关了联网搜索:一个地址都不访问。这样的用户没有让如意上网的事,
+//       不该每分钟去碰一次百度和必应。联网状态记「没有检查」(network.unasked),联网类工具照旧给模型 —— 用不用由权限档和用户决定。
+function networkNotAsked(config) {
+  if (!config || String(config.capabilityProbeUrl || '').trim() || !config.searchBackend || config.searchBackend.type !== 'none' || process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR === '1') return false;
+  const provider = activeOpenAiProvider(config);
+  return !!(provider && provider.baseUrl) && config.providers.every(one => !one || !one.baseUrl || providerBaseIsLocalOrLan(one.baseUrl));
+}
 function networkAnchors(config) {
   config = config || {};
   const cp = String(config.capabilityProbeUrl || '').trim();
   if (cp) return [cp]; // explicit override → sole target
+  if (networkNotAsked(config)) return [];
   const list = [];
   const provider = activeOpenAiProvider(config);
   if (provider && provider.baseUrl && !(providerBaseIsLocalOrLan(provider.baseUrl) && process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR !== '1')) list.push(providerBaseWithV1(provider.baseUrl));
@@ -267,6 +275,9 @@ async function probeDesktopMcp(config) {
 }
 
 // The full capability matrix (§7.2). 60s cache. `force` (or a probe-URL change) busts it. Never throws.
+// 「没有检查」只在设置还是那样时算数:打开了联网搜索、加了云端服务商,这份就当过期 —— 这一回合先用着它(联网类工具照给),后台重探,
+// 下一回合就是真值。只在回合入口这么判:只要技能清单的调用方(getCapabilities)拿着「没检查」一样能用,不为它反复重探。
+const unaskedIsOver = (value, config) => !!(value && value.network && value.network.unasked === true) && !networkNotAsked(config);
 async function getCapabilities(config, force) {
   config = config || await readConfig();
   const now = Date.now();
@@ -302,7 +313,7 @@ async function getCapabilities(config, force) {
   const [online, desktop, local] = await Promise.all([onlineP, desktopP, partial.local]);
 
   const value = {
-    network: { online, checkedAt: nowIso() },
+    network: { online, checkedAt: nowIso(), ...(networkNotAsked(config) ? { unasked: true } : {}) },
     provider: capabilityProviderFacts(provider),
     binaries: local.binaries,
     gitCli: local.gitCli,
@@ -365,7 +376,7 @@ async function capabilitiesForSessionTurn(sessionId, config) {
     rememberSessionCapabilities(key, { at: Math.min(Date.now(), _capCache.at), value: full, upgraded: true });
     return full;
   }
-  if (hit && (Date.now() - hit.at) < CAP_CACHE_MS) {
+  if (hit && (Date.now() - hit.at) < CAP_CACHE_MS && !unaskedIsOver(hit.value, config)) {
     // 全局缓存过期了照样顺手起后台重探,这条会话满 60 s 时拿到的就是新的。
     if (!_capCache || (Date.now() - _capCache.at) >= (_capCache.ttl || CAP_CACHE_MS)) void getCapabilities(config).catch(() => null);
     return capabilitiesWithConfigFacts(hit.value, config);
@@ -397,6 +408,7 @@ function capabilitiesWithConfigFacts(value, config) {
 }
 async function capabilitiesForTurn(config) {
   if (_capCache) {
+    if (unaskedIsOver(_capCache.value, config)) _capCache.at = 0;
     if ((Date.now() - _capCache.at) >= (_capCache.ttl || CAP_CACHE_MS)) void getCapabilities(config).catch(() => null);
     return capabilitiesWithConfigFacts(_capCache.value, config);
   }
@@ -420,7 +432,7 @@ async function capabilitiesForTurn(config) {
 function provisionalCapabilities(config, partial, local) {
   const provider = activeOpenAiProvider(config);
   return {
-    network: { online: partial && partial.network !== undefined ? partial.network : null, checkedAt: nowIso() },
+    network: { online: partial && partial.network !== undefined ? partial.network : null, checkedAt: nowIso(), ...(networkNotAsked(config) ? { unasked: true } : {}) },
     provider: capabilityProviderFacts(provider),
     binaries: local ? local.binaries : { git: false, rg: false, rgSource: null, rgShell: '' },
     // gitCli 没落定:有进程级记忆(60 s)就用它,没有按「不在」—— git 工具族这一回合不给(只少不多;fail-open 只留给旧缓存缺键)。
@@ -476,6 +488,7 @@ const AUDIT_SUMMARY_MAP = {
   autonomy_grant_consume: '消耗授权',
   autonomy_grant_revoked: '撤销授权',
   autonomy_grant_expired: '授权过期',
+  sealed_files_skipped: '跳过了打不开的加密旧文件',
 };
 // Fields worth surfacing per kind in the timeline row's one-line summary suffix (kept short; full record
 // goes to `detail`). Purely cosmetic — absent fields are skipped.
@@ -499,6 +512,8 @@ function auditSummaryFor(rec) {
     if (rec.tool) bits.push(String(rec.tool)); if (rec.remaining != null) bits.push('剩 ' + rec.remaining + ' 次');
   } else if (kind === 'autonomy_grant_revoked') {
     if (rec.count != null) bits.push(rec.count + ' 张'); else if (rec.tool) bits.push(String(rec.tool));
+  } else if (kind === 'sealed_files_skipped') {
+    if (rec.place) bits.push(String(rec.place)); if (rec.count != null) bits.push(rec.count + ' 个');
   }
   return bits.length ? `${base}（${bits.join(' · ')}）` : base;
 }
@@ -1222,10 +1237,11 @@ async function readUserPlaybookText(fileName) {
 const ownFileOf = row => row.file.toLowerCase() === (row.value.id + '.json').toLowerCase();
 const ownFileLast = rows => rows.sort((a, b) => Number(ownFileOf(a)) - Number(ownFileOf(b)));
 // 删一份:只删列表里显示的那个文件;一份都没显示时(<id>.json 写坏了)才删 <id>.json。写着同一个 id 的别的文件(自己复制出来留底的,或者是另一份、只是没改 id)从没在列表里出现过:
-// 改个名字留着(不再以 .json 结尾,列表不读它),不删。先改名、后删,中途停下什么都没少。rows 是这个文件夹里读得懂的每一份,按 ownFileLast 排好。
-async function deleteOwnFile(dir, id, rows) {
+// 改个名字留着(不再以 .json 结尾,列表不读它),不删。先改名、后删,中途停下什么都没少。rows 是这个文件夹里读得懂的每一份,按 ownFileLast 排好;
+// rows.sealed 是读不出的密文文件,不改名也不删。要删的正是它、别的一份也没有时,用 read 再读它一次,把「打不开」的错误抛出去(与保存时同一句),不说成「没有这一份」。
+async function deleteOwnFile(dir, id, rows, read) {
   const plain = name => process.platform === 'win32' ? name.toLowerCase() : name, mine = rows.filter(row => row.value.id === id).map(row => row.file), shown = mine[mine.length - 1];
-  const own = (await fsp.readdir(dir).catch(() => [])).filter(name => plain(name) === plain(id + '.json') && !rows.some(row => row.file === name && row.value.id !== id));
+  const own = (await fsp.readdir(dir).catch(() => [])).filter(name => plain(name) === plain(id + '.json') && !(rows.sealed || []).includes(name) && !rows.some(row => row.file === name && row.value.id !== id));
   const gone = shown ? [shown] : own;
   const step = (file, work) => work().then(() => 1, error => { if (error.code === 'ENOENT') return 0; throw storageFailure('storage.delete_failed', file, error); });
   let done = 0;
@@ -1234,11 +1250,13 @@ async function deleteOwnFile(dir, id, rows) {
     done += await step(file, () => fsp.rename(path.join(dir, file), path.join(dir, aside)));
   }
   for (const file of gone) done += await step(file, () => fsp.unlink(path.join(dir, file)));
+  const locked = !done && (rows.sealed || []).find(name => plain(name) === plain(id + '.json'));
+  if (locked) await read(locked).catch(error => { if (error.code !== 'ENOENT') throw error; });
   return done;
 }
 // Read every *.json in a dir, normalize each; skip unreadable/invalid.
 async function readPlaybookFiles(dir) {
-  const rows = [];
+  const rows = [], sealed = sealedFilesIn('playbooks');
   const userFiles = path.resolve(dir) === path.resolve(paths.playbooks);
   let files = [];
   try { files = await fsp.readdir(dir); } catch { return rows; } // dir absent → empty
@@ -1256,14 +1274,17 @@ async function readPlaybookFiles(dir) {
       const value = normalizePlaybook(safeJsonParse(text.replace(/^\uFEFF/, ''), null));
       if (value) rows.push({ file: f, value });
     } catch (error) {
-      if (String(error && error.code || '').startsWith('work_data')) throw error;
+      if (!await sealed.skip(error, f) && String(error && error.code || '').startsWith('work_data')) throw error;
       /* skip unreadable/corrupt legacy records */
     }
   }
-  return ownFileLast(rows);
+  return ownFileLast(sealed.tell(rows));
 }
 // Returns a Map<id, playbook>.
-async function readPlaybooksFromDir(dir) { return new Map((await readPlaybookFiles(dir)).map(row => [row.value.id, row.value])); }
+async function readPlaybooksFromDir(dir) {
+  const rows = await readPlaybookFiles(dir);
+  return Object.defineProperty(new Map(rows.map(row => [row.value.id, row.value])), 'sealed', { value: rows.sealed });   // 跳过了哪些密文文件,调用方要知道
+}
 
 // Built-ins ∪ user (user id collisions OVERRIDE built-in). Returns an array; each entry carries `builtin`
 // (true when it came from resources/, and no同名 user override) so the DELETE route can refuse built-in删除.
@@ -1272,6 +1293,8 @@ async function loadAllPlaybooks() {
   const users = await readPlaybooksFromDir(paths.playbooks);
   const merged = new Map();
   for (const [id, pb] of builtins) merged.set(id, { ...pb, builtin: true });
+  // 用户改过的那份是密文、读不出:同名的内置模板也不出现。拿它顶替,人和模型就会照着另一套步骤做而不知道。
+  for (const file of users.sealed || []) merged.delete(file.slice(0, -5));
   for (const [id, pb] of users) merged.set(id, { ...pb, builtin: false }); // user后读 → 覆盖内置(id 冲突)
   return [...merged.values()];
 }
@@ -1309,6 +1332,7 @@ function evalPlaybookAvailability(pb, caps) {
   for (const r of req) {
     if (r === 'network') {
       // online===false 才算明确不可用;null(未知/无 provider 探测目标)不拦(fail-open,避免误灰)。
+      if (caps && caps.network && caps.network.unasked === true) continue;   // 用户选了不检查(networkNotAsked):与联网类工具同一口径,算有
       if (caps && caps.network && caps.network.online === false) { missingCaps.push('network'); if (!reason) reason = '需要联网(当前离线)'; }
       fact(caps && caps.network ? caps.network.online : undefined, 'unavailable');
     } else if (r === 'desktopMcp') {
@@ -1406,7 +1430,7 @@ async function deleteUserPlaybook(id) {
   const safe = String(id || '');
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(safe)) return { ok: false, error: 'invalid playbook id' };
   // 名字不一样、里面写着同一个 id 的文件也要让开(见 deleteOwnFile):修前那样的模板删不掉,或者删了自己那份、旧的又冒出来。
-  if (!await deleteOwnFile(paths.playbooks, safe, await readPlaybookFiles(paths.playbooks))) {
+  if (!await deleteOwnFile(paths.playbooks, safe, await readPlaybookFiles(paths.playbooks), readUserPlaybookText)) {
     // No user file — is it a built-in? Then refusing (built-ins不可删). Else genuinely not found.
     const builtins = await readPlaybooksFromDir(builtinPlaybooksDir());
     if (builtins.has(safe)) return { ok: false, builtin: true, error: '内置 playbook 不可删除' };
@@ -2344,17 +2368,19 @@ function engineBriefFacts({ engine, config, session, rg } = {}) {
     orchestrate: Number(cfg.subagentMaxPerTurn) > 0,
     desktop: !!(cfg.desktopMcp && cfg.desktopMcp.enabled) && allowDesk,
     rgShell,
+    commandsOff: cfg.allowCommandTools === false,
     permissionMode: PERMISSION_MODES.includes(cfg.permissionMode) ? cfg.permissionMode : 'default',
     stewardOpened: !!(session && (session.createdBy === 'steward' || session.origin === 'steward')),
   };
 }
+const kimiCommandRefusedText = cfg => getPromptPack(cfg.locale).engineBrief.kimiCommandRefused;   // 05b 的拒绝说的是同一件事
 function renderCliEnvBrief(f) {
   const askNative = agentCliAdapter(f.engine).nativeAskUserQuestion;   // 原生提问是否落到如意提问卡(适配器能力)
   const pack = getPromptPack(f.locale);
   const b = pack.engineBrief;
   const lines = [ENGINE_BRIEF_OPEN];
   lines.push(b.cliIdentity({ appName: APP_NAME, version: f.version, launchMode: f.launchMode, engineName: b.engineName[f.engine] }));
-  lines.push(b.nativeTools[f.engine]);
+  lines.push((f.commandsOff ? b.nativeToolsNoCommands : b.nativeTools)[f.engine]);   // 「允许执行命令」关着:07 claudeSwitchedOffTools、05b kimiSwitchedOff
   if (f.mcp) {
     lines.push(b.mcpIntro({ prefix: RUYI_MCP_TOOL_PREFIX }));
     lines.push(b.mcpMemory);
@@ -2367,7 +2393,7 @@ function renderCliEnvBrief(f) {
     lines.push(b.askNative);
   }
   lines.push(f.desktop ? b.desktopOn : b.desktopOff);
-  lines.push(b.rgShell[f.rgShell || 'none']);
+  if (!f.commandsOff) lines.push(b.rgShell[f.rgShell || 'none']);   // 没有命令行,就谈不上在里面用 rg
   lines.push([b.renderMarkdown, b.renderDiagram].join(f.locale === 'en-US' ? ' ' : ''));
   lines.push(b.workspace);
   lines.push(b.permission(b.permissionModes[f.permissionMode] || b.permissionModes.default) + b.permissionRefusal);
@@ -2492,7 +2518,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   const addState = text => { state.push(text); add('turn', text); };
   add('turn', state[0]);
   const offeredNames = new Set((tools || []).map(t => t && t.function && t.function.name).filter(Boolean));
-  if (offeredNames.has('hyperlink') && process.env.RUYI_HYPERLINK!=='0' && !config?.workDataEncryptionV1 &&
+  if (offeredNames.has('hyperlink') && process.env.RUYI_HYPERLINK!=='0' &&
       (!config?.privacyModeV1 || config.privacyModeV1==='off') &&
       enabledToolboxComponents(config||{}).some(c=>c.kind==='mcp' && c.id==='kimodo' && Number.parseInt(c.version,10)>=2)) {
     add('rules',getPromptPack(config && config.locale).capability.motionBrief);

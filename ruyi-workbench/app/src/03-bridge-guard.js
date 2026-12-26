@@ -65,7 +65,11 @@ async function journalBridgedWrite(bridgedName, args, session, config, ctx) {
   const changed = bridgedToolMayLeaveFiles(unprefixedBridgedName(bridgedName), args)
     ? await watchTurnFiles(ctx?.sessionId, ctx?.turnSeq, session?.cwd) : null;
   if (!changed) return checkpoint;
-  return { complete: async result => { await checkpoint?.complete(result); await changed(); }, release: () => checkpoint?.release() };
+  // aside(work): the folder is free while a connector waits for the user, and what others leave in it then is not of this call.
+  // Not with a copy of a file from before: an undo would then take back what others wrote.
+  let look = changed;
+  return { complete: async result => { await checkpoint?.complete(result); await look?.(); }, release: () => checkpoint?.release(),
+    ...(checkpoint ? {} : { aside: async work => { await look?.(); look = null; const result = await work(); look = await watchTurnFiles(ctx?.sessionId, ctx?.turnSeq, session?.cwd); return result; } }) };
 }
 async function journalBridgedTargets(bridgedName, args, session, config, ctx) {
   let release;
@@ -554,10 +558,11 @@ function isSensitiveDataPath(p) {
   // 安全走查 S7:再补 steward/(管家收件箱 / 记忆 / 决策:用户的私人上下文)、missions/(事项容器)、scheduler/(定时任务载荷)、
   // migrations/(迁移日志:含从别的 CLI 搬过来的配置片段)、engine-transcripts.json(各引擎回合转写索引)。逐个读过码:全是数据根下
   // 工作台自己拥有的内部数据,没有任何文件工具的合法读取场景 —— 界面与管家工具走各自的 API,不经 guardFileToolPath。
+  // quarantine-v1/:3.1 / 3.2 的检查把崩溃残留挪到这里(<时间>/data/…,例如带密钥的 config.json.corrupt-*、会话、记忆),原来的位置受保护,挪过来的也一样。
   // 【有意不进】checkpoints/:检查点的 before 快照内容本来就是模型自己改过的文件(用户让模型「看一下改之前长什么样」是合法读),
   // 且只在写侧受保护(WRITE_PROTECTED_DATA_DIRS);unit/write-guard-autoload.test.js 钉着「检查点内容仍可 file_read」。
   const names = ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink',
-    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'kimi-mcp-sync.json'];
+    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'quarantine-v1', 'kimi-mcp-sync.json'];
   // 3.0:迁移后旧目录名是指回数据根的联接(00-boot dataRootAliases),经它的词法路径同样要命中。
   const bases = [...new Set([root, ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
     ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : []),
@@ -646,7 +651,7 @@ async function isSensitiveHardlinkAlias(filePath, ids) {
 // 只拦【写】(guardFileToolPath write:true),读照旧 —— 不影响 file_read 检查点内容 / 工作流模板。uploads/、webcache/、
 // skills/、playbooks/、agent-worktrees/ 与会话自己放进数据根的普通文件不在此列(用户产物与写代理的隔离工作树)。
 const WRITE_PROTECTED_DATA_DIRS = Object.freeze(['mcp', 'agent-workflows', 'checkpoints', 'scheduler', 'steward', 'missions', 'migrations', 'overlay-tool', 'desktop']);
-const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
+const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'claude-mcp-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
 function isWriteProtectedDataPath(p) {
   if (!p) return false;
   if (isSensitiveDataPath(p)) return true;
@@ -836,9 +841,6 @@ const PROJECT_RUN_FILES = Object.freeze([
   /(^|[\\/])\.github[\\/]workflows[\\/]/i, /(^|[\\/])\.gitlab-ci\.yml$/i, /(^|[\\/])Jenkinsfile$/i,
 ]);
 const AUTOEXEC_DENYLIST = [
-  // Reserved, short-lived public compiler output. Ordinary file tools must
-  // never modify code which a native capsule broker is about to load.
-  /(^|[\\/])ruyi-native-code-[a-z0-9]{6}([\\/]|$)/i,
   // git hooks（.git/hooks/ 内的任何文件，.githooks/，.husky/）、IDE 任务、CI/CD 配置（非高频开发编辑）
   ...PROJECT_RUN_FILES,
   // .git/config 可通过 core.hooksPath 把 hook 重定向到任意目录。
@@ -1716,6 +1718,9 @@ function buildRevealSpawn(mode, absPath) {
 // explorer.exe directly (Node CreateProcess passes argv verbatim — no shell) hands the URL/path to the
 // default browser/handler and never interprets shell metacharacters. Pure (no spawn); exposed for e2e argv
 // assertions. NB: the caller must still spawn with {detached, windowsHide, stdio:'ignore'}.unref().
+// A web address that somebody else has sent and the user has just agreed to. { ok, error }. Not through explorer.exe: it splits its
+// line at commas and may show a folder for an address with a query. No shell reads the address, and a parsed one has no spaces.
+const openWebAddress = address => spawnDetachedChecked('rundll32.exe', ['url.dll,FileProtocolHandler', address], { detached: true, windowsHide: false, stdio: 'ignore' });
 function buildOpenSpawn(target) {
   return { command: 'explorer.exe', args: [String(target || '')] };
 }
@@ -2035,7 +2040,9 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
   // textPreview 与音频转写文本先全量尖括号中和(<>→[],同 playbook 索引那道更严的模具)再进围栏,
   // 否则内容里的 </preview>/</attachment> 会破栏注入。name/path 行不需要:safeName 已按
   // sanitizeFsSegmentName 消掉尖括号,path 是服务端 uploads 目录,两者都不含可伪造围栏的字符。
-  const fence = t => String(t).replace(/[<>]/g, ch => (ch === '<' ? '[' : ']'));
+  // 小于号后面跟着数字的留着:「p < 0.05」改成「p [ 0.05」就看不懂了,而标签名不会以数字开头。
+  const fence = t => String(t).replace(/[<>](?!=?\s*[-+]?\.?\d)/g, ch => (ch === '<' ? '[' : ']'));
+  const cut = (shown, total, rest) => { if (Number.isSafeInteger(total) && total > shown.length) lines.push(`  (only the ${rest ? 'beginning' : 'first'}${rest ? ':' : ''} ${shown.length} of ${total} characters${rest || ' are here; what comes after them is not known'})`); };
   const lines = [
     '',
     '<attached_files>',
@@ -2055,19 +2062,22 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
       lines.push(whole ? '  <preview whole-file="true">' : '  <preview>');
       lines.push(fence(file.textPreview));
       lines.push('  </preview>');
+      cut(text, file.textChars, '; read the file for the rest');
     }
     // 音频附件转写文本:26 号文 §3 指定围栏形状 <attachment kind="audio-transcript" untrusted>。
     if (file.transcript) {
       lines.push('  <attachment kind="audio-transcript" untrusted>');
       lines.push(fence(file.transcript));
       lines.push('  </attachment>');
-    }
+      cut(file.transcript, file.transcriptChars);
+    } else if (/^[a-z][a-z0-9_.]{0,60}$/.test(String(file.transcribeError || ''))) lines.push(`  (this recording could not be written down (${file.transcribeError}); what is said in it is not known here)`);
     // v1.9 图片 OCR 文本兜底:图片没随消息发像素时(端点不收图/图超限),OCR 文本走同款围栏＋中和,
     // 纯文本模型也能拿到图里的文字。只有 OCR 真跑过的才落 record.ocrText(13b maybeOcrImageAttachment)。
     if (file.ocrText) {
       lines.push('  <attachment kind="image-ocr" untrusted>');
       lines.push(fence(file.ocrText));
       lines.push('  </attachment>');
+      cut(file.ocrText, file.ocrChars);
     }
   }
   if (names && attachments.length > 20) lines.push(`- (+${attachments.length - 20})`);

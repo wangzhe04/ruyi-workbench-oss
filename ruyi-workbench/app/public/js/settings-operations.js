@@ -9,6 +9,11 @@ import { $, el, toast } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
 import { getLocale, hasTranslation, ownName, t, tCount } from './i18n.js';
 
+// 还有别处的同名连接器会接着起作用：留久一点让人看完。
+export function tellMcpRest(result, id) {
+  for (const text of [result.warning, result.claudeKeeps && t(result.claudeKeeps === 'values' ? 'settings.mcp.claudeKeepsValues' : 'settings.mcp.claudeKeeps', { p1: id })]) if (text) toast(String(text), '', { label: t('common.gotIt'), onClick() {} });
+}
+
 export function createSettingsOperationsDomain({
   apiErrText = fallbackApiErrText,
   importMcpFromFolder = async () => {},
@@ -191,7 +196,7 @@ export function createSettingsOperationsDomain({
   /* ---------------- MCP 运维页签 ---------------- */
   const MCP_SOURCE_KEYS = { desktop: 'settings.mcp.source.desktop', config: 'settings.mcp.source.config', 'drop-in': 'settings.mcp.source.dropIn', toolbox: 'settings.mcp.source.toolbox', bundled: 'settings.mcp.source.bundled' };
   const MCP_HEALTH_KEYS = { ok: 'settings.mcp.health.ok', degraded: 'settings.mcp.health.degraded', failed: 'settings.mcp.health.failed', disabled: 'settings.mcp.health.disabled' };
-  const MCP_CAT_KEYS = { auth: 'settings.mcp.cat.auth', startup: 'settings.mcp.cat.startup', network: 'settings.mcp.cat.network', timeout: 'settings.mcp.cat.timeout', security: 'settings.mcp.cat.security', tool_registration: 'settings.mcp.cat.toolRegistration', protocol: 'settings.mcp.cat.protocol', unknown: 'settings.mcp.cat.unknown' };
+  const MCP_CAT_KEYS = { auth: 'settings.mcp.cat.auth', startup: 'settings.mcp.cat.startup', network: 'settings.mcp.cat.network', timeout: 'settings.mcp.cat.timeout', security: 'settings.mcp.cat.security', tool_registration: 'settings.mcp.cat.toolRegistration', protocol: 'settings.mcp.cat.protocol', version: 'settings.mcp.cat.version', unknown: 'settings.mcp.cat.unknown' };
 
   function mcpHealthLampClass(item) {
     if (!item || item.enabled === false) return 'mcp-lamp-disabled';
@@ -209,8 +214,8 @@ export function createSettingsOperationsDomain({
     if (!health || !health.status) return t('settings.mcp.health.unknown');
     const parts = [t(MCP_HEALTH_KEYS[health.status] || 'settings.mcp.health.unknown')];
     if (health.category) parts.push(t(MCP_CAT_KEYS[health.category] || 'settings.mcp.cat.unknown'));
-    if (typeof health.toolCount === 'number') parts.push(t('settings.mcp.toolCount', { p1: health.toolCount }));
-    if (typeof health.latencyMs === 'number') parts.push(health.latencyMs + 'ms');
+    if (typeof health.toolCount === 'number') parts.push(t('settings.mcp.toolCount', { p1: health.toolCount }), ...(health.toolsLeftOut ? [t('settings.mcp.toolsLeftOut', { p1: health.toolsLeftOut })] : []));
+    if (typeof health.latencyMs === 'number') parts.push(health.latencyMs + 'ms', ...(health.protocol ? ['MCP ' + health.protocol] : []));
     if (health.message) parts.push(String(health.message));
     return parts.join(' · ');
   }
@@ -364,7 +369,7 @@ export function createSettingsOperationsDomain({
       });
       if (result && result.ok) {
         toast(t(!currentlyEnabled ? 'settings.mcp.enabledOk' : 'settings.mcp.disabledOk', { p1: id }), 'ok');
-        if (result.warning) toast(String(result.warning));
+        tellMcpRest(result, id);
       }
     } catch (error) {
       toast(apiErrText(error), 'err');
@@ -382,7 +387,7 @@ export function createSettingsOperationsDomain({
       });
       if (result && result.ok) {
         toast(t('settings.mcp.removedOk', { p1: id }), 'ok');
-        if (result.warning) toast(String(result.warning));
+        tellMcpRest(result, id);
       }
     } catch (error) {
       toast(apiErrText(error), 'err');

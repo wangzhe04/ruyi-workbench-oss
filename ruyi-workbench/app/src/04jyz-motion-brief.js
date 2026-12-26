@@ -5,7 +5,7 @@ const RuyiMotionBrief=(()=>{
   const shape=RuyiMotionPolicy, intent=RuyiMotionIntent, sequence=RuyiMotionSequence, phase=RuyiMotionPhases;
   const revision=RuyiMotionRevision;
   const maxSteps=intent.maxima.generations+intent.maxima.auditions+intent.maxima.repairs+intent.maxima.reviews;
-  const {isId,stable,remember}=HyperLinkTickets;
+  const {isId,stable,remember}=HyperLinkTickets, {problem}=HyperLinkReceipts;
   const matchesDigest=(x,y)=>x.path===y.path && x.sha256===y.sha256;
   const capabilities={
     action:'Use hyperlink action=brief. It searches the library first. Put an optional short English action sentence in top-level prompt. All motion constraints belong INSIDE brief. Frame numbers are zero-based at 30fps. Every accepted field is described here, or under query=sequence (phases, transition), actions and edits (patch, timeMap, suggestTimeMap). A wrong value is named with its limit. Do not read workbench or engine source to learn it.',
@@ -39,7 +39,7 @@ const RuyiMotionBrief=(()=>{
     if (!tools.includes('motion_plan')) return {};
     const keys=tools.includes('motion_keyframe');
     return {plan:'For objects, furniture, vehicles, partners, changing supports or a strong accent plan BEFORE generating. List every key pose, above all the ones in between: a first and a last pose alone give no usable animation. First motion_guide {"actions":["the action in a few words"]}: it returns editable recipes and an index of all of them. Start from a fitting one and change it to the scene. A recipe with an example field has a complete request: motion_guide {"example":"that name"} returns it to adapt. Then call motion_plan, add what gaps names until ready, read the topics in read with motion_guide, and show the user one short table (frame, pose, support, hands). Follow method.use. text: this brief. '+
-      (keys?'keys or hybrid: motion_keyframe with those poses, look at each pose in a kimodo_review of its master, then kimodo_generate with result.keys.pins and result.keys.segments, one English sentence per segment (optional for keys). Check the result in a brief with its refs and zero generations. Cannot see the preview? Read result.keys.body line by line against what you wanted, and give obstacles. Even when passed is true, revise a take whose warnings say it walks sideways or its rhythm may be too even (see result.keys.rhythm). When the motion touches objects, pass the characterScale of the project (motion_editor_inspect or an import result) to motion_keyframe. Set unreal or blender true only for the pass that gets imported. With objects in the scene, put the actor at the placement of the motion_editor_import result. Without placement leave it at the origin.':
+      (keys?'keys or hybrid: motion_keyframe with those poses, look at each pose in a kimodo_review of its master, then kimodo_generate with result.keys.fewerPins (result.keys.pins if there is none) and result.keys.segments, one English sentence per segment (optional for keys). Check the result in a brief with its refs and zero generations. Cannot see the preview? Read result.keys.body line by line against what you wanted, and give obstacles. Even when passed is true, revise a take whose warnings say it walks sideways or its rhythm may be too even (see result.keys.rhythm). When the motion touches objects, pass the characterScale of the project (motion_editor_inspect or an import result) to motion_keyframe. Set unreal or blender true only for the pass that gets imported. With objects in the scene, put the actor at the placement of the motion_editor_import result. Without placement leave it at the origin.':
         'keys or hybrid: this engine has no motion_keyframe, so give each stretch between two poses its own phase with a prompt.')+
       ' A plain action that fits one sentence skips all this.',...together(tools)};
   }
@@ -76,22 +76,9 @@ const RuyiMotionBrief=(()=>{
       if (!tools?.some(t=>t.name==='motion_audition') || !fields?.idempotencyKey || !fields.expectedSources)
         return 'A controlled brief needs Motion Engine 2.0 or later. Update the component, or call its tools without a brief.';
       if (!revision.supports(spec,tools)) return 'The current Motion Engine lacks the requested edit. Update it before submitting.';
-      if (!sequence.supports(spec,auditionFields))
-        return 'This Motion Engine cannot verify the requested phases, gesture, step counts, foot clearance or pose pins. Update the component first.';
+      if (!sequence.supports(spec,auditionFields)) return 'This Motion Engine cannot verify the requested phases, gesture, step counts, foot clearance or pose pins. Update the component first.';
+      if (tool==='kimodo_generate' && modelless(tools)) return problem('models',noModels);
     };
-    function masterFields(x,ref) {
-      return {ref,path:x.a.path,sha256:x.a.sha256,frames:x.a.frames,fps:x.a.fps,skeleton:x.a.skeleton,
-        ...(shape.integer(x.a.candidate,1,8)?{candidate:x.a.candidate}:{})};
-    }
-    function validMaster(x) {
-      return !!x && !!x.a && x.a.timeMap?.status!=='reverted' &&
-        x.row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed') &&
-        x.a.role==='master' && x.a.type==='motion.clip' && isId(x.a.sha256) && x.a.fps===30 &&
-        shape.integer(x.a.frames,3,3600) &&
-        /^jobs\/[a-f0-9]{32}\/(?:[0-9]{2}\/)?motion\.npz$/.test(x.a.path) &&
-        ['generated','native_skeleton','retargeted'].includes(x.a.fidelity) &&
-        intent.schemas.includes(x.a.skeleton);
-    }
     async function candidate(ref) {
       const x=await resolveRef(lookup,ref);
       return validMaster(x)?masterFields(x,ref):null;
@@ -102,7 +89,7 @@ const RuyiMotionBrief=(()=>{
     }
     // Only a take the user named can get this far with settings unknown here.
     async function unclear(ref) {
-      return (await resolveRef(lookup,ref))?.row.settings?.incomplete===true;
+      return RuyiMotionEvidence.unclear((await resolveRef(lookup,ref))?.row||{});
     }
     // What the job that made this master missed, and what the takes it was
     // revised from missed, unless an edit since then met the same request.
@@ -132,6 +119,11 @@ const RuyiMotionBrief=(()=>{
         if (validMaster(x)) return x;
       }
       return null;
+    }
+    async function usesDraft({intent:p,sources=[],reference}) {
+      const paths=[...sources.map(x=>x.path),reference?.path,...[p,...(p.actions||[])].map(x=>x.checks?.criteria?.pinTargets?.source)].filter(Boolean);
+      for (const path of paths) if (RuyiMotionEvidence.draft((await owner(path))?.row)) return true;
+      return false;
     }
     async function pinned(path) {
       const x=await owner(path);
@@ -209,13 +201,13 @@ const RuyiMotionBrief=(()=>{
       const {plan:{intent:p,sources,reference},history,used,prev}=state;
       const latest=history.at(-1), limits=p.budget, step=history.length+1;
       const propose=(output,stage,reason,tool,required,expanded,cost,flags={})=>{
+        if (tool==='kimodo_generate' && modelless(tools)) return withoutModels(output);
         const planned=book.propose({id,step,prev,stage,tool,binding:{sources,reference},required,cost,
           request:stage==='generate'?p.promptHash||sequence.sealed(p,required):expanded});
         return {output:{...output,stage,reasons:[reason],next:{...planned.next,...flags}},expanded,cost:planned.cost};
       };
       if (p.actions) return RuyiMotionSet.decide(id,state,{candidate,shortfall,unclear,criteriaPassed,hash,zero,schema,delivered,schedule:propose,resolvePin:pinned});
-      const remain=k=>limits[k]-used[k];
-      const work=revision.generationFrames(p);
+      const remain=k=>limits[k]-used[k], work=revision.generationFrames(p);
       const count=remain('generations') && remain('auditions')?
         Math.max(0,Math.min(p.samples,remain('candidates'),Math.floor(remain('frameSteps')/(work*p.steps)))):0;
       const output={ok:true,schema,briefId:id,executed:false,stage:'stop',reasons:[],
@@ -384,7 +376,7 @@ const RuyiMotionBrief=(()=>{
           ...(c.metrics?.footClearance?{footClearance:c.metrics.footClearance}:{}),
           ...(c.intent?{intentStatus:c.intent.status,intentScore:c.intent.score,reasons:c.intent.reasons}:{}),
           ...(c.reference?{referenceScore:c.reference.score,selectionScore:c.selectionScore}:{}),issues:c.issues.slice(0,2)}))};
-      if (auditionStep.row.differs) output.guidance.push('This workbench orders or scores these takes in another way than the engine. Show them to the user before choosing one.');
+      if (auditionStep.row.differs) output.guidance.push((auditionStep.row.differs.includes('report')?'A part of the engine report could not be used here.':'This workbench orders or scores these takes in another way than the engine.')+' Show them to the user before choosing one.');
       if (p.sequence) {
         output.audition.phases=phase.report(c);
         output.audition.measuredRef=master.ref;
@@ -663,7 +655,11 @@ const RuyiMotionBrief=(()=>{
       const {output}=await decide(id,state,words);
       // Without a connected engine nobody knows yet, and planning goes on.
       const refused=tools && output.next && output.next.tool!=='kimodo_status' && refusal(state.plan.intent,output.next.tool);
-      if (refused) return invalid(refused);
+      if (refused) return refused.code?refused:invalid(refused);
+      if (!state.history.length && output.next && await usesDraft(state.plan)) {
+        const {next,...rest}=output;
+        return {...rest,stage:'blocked',reasons:['draft_unchecked'],guidance:[...(output.guidance||[]),draftNote]};
+      }
       if (inline && output.next) output.next.arguments.rlinkBrief.returnNext=true;
       if (!state.history.length && initial && output.next) remember(id,initial);
       return output;
@@ -721,7 +717,7 @@ const RuyiMotionBrief=(()=>{
         return invalid('Supply the exact English text used for planning in every phase that has its own.');
       const text=staged?input.segments.map(s=>s.text):tool==='kimodo_generate'?input.segments?.[0]?.text:undefined;
       const refused=refusal(spec,tool);
-      if (refused) return invalid(refused);
+      if (refused) return refused.code?refused:invalid(refused);
       if (tool==='kimodo_generate' && !staged && (typeof text!=='string' || !text.trim() || text.length>420 ||
           spec.promptHash && sha(text.trim())!==spec.promptHash)) return invalid('Supply the exact English prompt used for planning.');
       const planned=await decide(id,state,text);
@@ -744,6 +740,33 @@ const RuyiMotionBrief=(()=>{
     }
     return {inspect,submission:prepare};
   }
+  function masterFields(x,ref) {
+    return {ref,path:x.a.path,sha256:x.a.sha256,frames:x.a.frames,fps:x.a.fps,skeleton:x.a.skeleton,
+      ...(shape.integer(x.a.candidate,1,8)?{candidate:x.a.candidate}:{})};
+  }
+  function validMaster(x) {
+    return !!x && !!x.a && x.a.timeMap?.status!=='reverted' &&
+      x.row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed') &&
+      x.a.role==='master' && x.a.type==='motion.clip' && isId(x.a.sha256) && x.a.fps===30 &&
+      shape.integer(x.a.frames,3,3600) &&
+      /^jobs\/[a-f0-9]{32}\/(?:[0-9]{2}\/)?motion\.npz$/.test(x.a.path) &&
+      ['generated','native_skeleton','retargeted'].includes(x.a.fidelity) &&
+      intent.schemas.includes(x.a.skeleton);
+  }
+  // An engine without models still lists the tool and refuses the call. Its list says so where a model is chosen.
+  const modelless=tools=>{
+    const model=tools?.find(t=>t.name==='kimodo_generate')?.inputSchema?.properties?.model;
+    return !!model && !model.enum && /\bnone is installed\b/i.test(model.description);
+  };
+  const noModels='This Motion Engine is installed without models and cannot make motion from a sentence. Pose the action with motion_keyframe, use existing takes with refs, or ask the user to run Install.cmd of the public package.';
+  // The end of a plan that would need a model. What was measured so far stays in it.
+  const withoutModels=({next,...output})=>{
+    const notes=[...(output.guidance||[]),noModels];
+    return {output:{...output,stage:'stop',reasons:['models_missing'],guidance:notes},notes};
+  };
+  const draftNote='A take of this brief is a draft of poses: solved once, nobody measured it, and the engine makes nothing out of it. Look at it with kimodo_review. For a take, send its request again without draft.';
+  // Why nothing new can be made out of this take here, or nothing.
+  const cannotMake=(row,tools)=>modelless(tools)?problem('models',noModels):RuyiMotionEvidence.draft(row)?problem('candidate',draftNote):null;
   function criteriaPassed(c,limits,ground) {
     if (limits.maxSixPointPenetrationMetres!==undefined && (!Number.isFinite(ground) ||
         c.metrics.footClearance?.groundMetres!==ground || c.metrics.footClearance.status!=='measured' ||
@@ -797,5 +820,5 @@ const RuyiMotionBrief=(()=>{
     if (row.state==='partial') result.partial=true;
     return result;
   }
-  return Object.freeze({create,compact,capabilities,planning});
+  return Object.freeze({create,compact,capabilities,planning,cannotMake,draftNote});
 })();

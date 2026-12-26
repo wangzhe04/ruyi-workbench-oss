@@ -38,20 +38,20 @@ async function fixture(mode = 'encrypted', baseAlias = false) {
 }
 function guards(f, hooks = f.context.WorkDataRootHooks) {
   const text = source('03-bridge-guard.js'), kimi = source('05c-kimi-search-policy.js');
-  const context = { path, fsp, process, dataRoot: () => f.base, dataRootAliases: () => [], _dataRootReal: f.real, paths: f.paths, WorkDataRootHooks: hooks };
+  const context = { path, fs, fsp, process, dataRoot: () => f.base, dataRootAliases: () => [], _dataRootReal: f.real, paths: f.paths, WorkDataRootHooks: hooks };
   if (hooks === null) delete context.WorkDataRootHooks;
   const chunks = [functionBlock(text, 'pathWithinRoot'), functionBlock(text, 'isSensitiveDataPath'),
     constBlock(text, 'WRITE_PROTECTED_DATA_DIRS'), constBlock(text, 'WRITE_PROTECTED_DATA_FILES'), functionBlock(text, 'isWriteProtectedDataPath'),
     constBlock(text, 'SENSITIVE_HARDLINK_FILES'), functionBlock(text, 'sensitiveFileIdentities'), functionBlock(text, 'isSensitiveHardlinkStat'), functionBlock(text, 'isSensitiveHardlinkAlias'),
-    functionBlock(source('11-native-tools.js'), 'sensitiveGlobsForRg'), functionBlock(kimi, 'kimiAcpSearchWithin'), functionBlock(kimi, 'kimiAcpSearchIsControlPlaneRoot')];
-  return vm.runInNewContext(chunks.join('\n') + '\n({isSensitiveDataPath,isWriteProtectedDataPath,sensitiveFileIdentities,isSensitiveHardlinkAlias,sensitiveGlobsForRg,kimiAcpSearchIsControlPlaneRoot});', context);
+    functionBlock(source('11-native-tools.js'), 'sensitiveGlobsForRg'), functionBlock(kimi, 'kimiAcpSearchPathEqual'), functionBlock(kimi, 'kimiAcpSearchWithin'), functionBlock(kimi, 'kimiAcpSearchControlPlaneInside')];
+  return vm.runInNewContext(chunks.join('\n') + '\n({isSensitiveDataPath,isWriteProtectedDataPath,sensitiveFileIdentities,isSensitiveHardlinkAlias,sensitiveGlobsForRg,kimiAcpSearchControlPlaneInside});', context);
 }
 
-test('no manifest, including a missing base, keeps legacy root strings, mode and exact paths without creating anything', async () => {
+test('no manifest, including a missing base, keeps legacy root strings and exact paths without creating anything; the folder is plain, whatever its settings say', async () => {
   const parent = await fsp.mkdtemp(path.join(os.tmpdir(), 'ruyi-root-authority-unit-')); directories.push(parent);
   const base = path.join(parent, 'not-created'), m = machine(base), old = JSON.stringify(m.paths);
   const selected = await m.factory.bind({ roots: [await m.context.ServerOwnership.canonicalRoot(base)] });
-  assert.equal(selected.present, false); assert.equal(m.factory.mode(false), false); assert.equal(m.factory.mode(true), true);
+  assert.equal(selected.present, false); assert.equal(m.factory.mode(false), false); assert.equal(m.factory.mode(true), false, '3.3: the start has looked; a switch that was left on must not seal new chats');
   assert.equal(JSON.stringify(m.paths), old); assert.equal(fs.existsSync(base), false); assert.equal(m.context._workDataStableBase, null);
 });
 test('a legacy custom junction remains the same visible paths and has no active mode authority', async () => {
@@ -140,8 +140,9 @@ test('unknown identity census under a selected authority refuses aliases rather 
 });
 test('native ripgrep rejects control/generation roots but allows active ordinary content directories', async () => {
   const f = await fixture(); await f.factory.bind(f.owner); const g = guards(f), info = { lexical: f.base, canonical: f.real };
-  for (const candidate of [f.real, path.join(f.real, '.work-data'), path.join(f.real, '.work-data', 'generations'), f.active, f.retained]) assert.equal(g.kimiAcpSearchIsControlPlaneRoot(candidate, info), true);
-  assert.equal(g.kimiAcpSearchIsControlPlaneRoot(path.join(f.active, 'uploads'), info), false);
+  for (const candidate of [f.real, path.join(f.real, '.work-data'), path.join(f.real, '.work-data', 'generations'), path.join(f.real, '.work-data', 'stages', 'x'), f.active, f.retained, path.join(f.active, '.work-data', 'x')]) assert.equal(g.kimiAcpSearchControlPlaneInside(candidate, info), null, candidate);
+  assert.equal(g.kimiAcpSearchControlPlaneInside(path.join(f.active, 'uploads'), info).length, 0, 'nothing to leave out');
+  assert.ok(g.kimiAcpSearchControlPlaneInside(f.root, info).some(folder => folder.toLowerCase() === f.real.toLowerCase()), 'a search in the folder above leaves the data out');
   const globs = g.sensitiveGlobsForRg(f.real); assert.ok(globs.some(value => value.includes('/generations/*/sessions'))); assert.equal(globs.includes('!/.work-data'), false);
 });
 test('each legacy OFF fallback in a managed writer is forced by an active manifest or rejects an unknown authority', async () => {
@@ -203,32 +204,46 @@ test('runtime record stays on the stable base after every managed data path is r
   assert.match(body, /atomicWriteJson\(path\.join\(dataRoot\(\), 'runtime\.json'\)/);
   assert.doesNotMatch(body, /path\.join\(paths\.data, 'runtime\.json'\)/);
 });
-test('serve selects under the existing OS owner before inner startup; an invalid manifest never reaches its error writer', async () => {
+test('serve selects under the existing OS owner before inner startup; an invalid manifest never reaches its error writer: the folder is let go and the page is shown', async () => {
   for (const bad of [false, true]) {
-    const f = await fixture(); if (bad) await fsp.writeFile(f.pointer, '{'); const events = [];
-    const context = { path, fs, process, paths: f.paths, dataRoot: () => f.base, dataRootSource: () => 'default', resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ next: f.base, legacy: f.base }), lstatOrNull: () => null,
-      isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => { events.push('owner'); return f.owner; } }, WorkDataRootHooks: f.factory, WorkDataMaintenanceRuntimeHooks: {},
-      journalResumeRetirements: async () => { assert.equal(f.factory.ready(), true); events.push('retirements'); },
+    const f = await fixture(); if (bad) await fsp.writeFile(f.pointer, '{'); const events = [], owner = { ...f.owner, release: async () => events.push('release') };
+    // The look at the start passes here, so that the check at the opening is asked. Its answer is judged by the real rule.
+    const { damaged } = vm.runInNewContext(constBlock(source('13bs-data-stop-page.js'), 'DataStop') + '\nDataStop;', { dataRoot: () => f.base, leaveDataRootAlone: () => events.push('left alone'), DataSigns: { missing: error => error.code === 'ENOENT' }, DataStopHooks: {} });
+    const context = { DataBackupHooks: {}, DataStopHooks: { look: async () => null, damaged, serve: async found => { events.push('page ' + found.stop); return 'page'; } },
+      path, fs, process, paths: f.paths, dataRoot: () => f.base, dataRootSource: () => 'default', resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ next: f.base, legacy: f.base }), lstatOrNull: () => null,
+      isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => { events.push('owner'); return owner; } }, WorkDataRootHooks: f.factory, WorkDataMaintenanceHooks: { anyHelperMayStillRun: () => false },
       MigrationHooks: {}, // Backup activation has separate production-owner coverage.
       startServerInner: async () => { assert.equal(f.factory.ready(), true); assert.equal(f.paths.data, f.factory.selected().root); events.push('inner'); return 'served'; },
       confirmDataRoot() {}, finishBootCliPathProbes: () => events.push('finish'), writeStartError: async () => events.push('error-write'), START_ERROR_KINDS: [], PrivacyCore: { configHooks: {} } };
     const start = vm.runInNewContext(functionBlock(source('13-http-router.js'), 'startServer') + '\nstartServer;', context);
-    if (bad) { await assert.rejects(start({})); assert.deepEqual(events, ['owner', 'finish']); }
-    else { assert.equal(await start({}), 'served'); assert.deepEqual(events, ['owner', 'retirements', 'inner', 'finish']); }
+    if (bad) { assert.equal(await start({}), 'page'); assert.deepEqual(events, ['owner', 'left alone', 'release', 'page damaged', 'finish']); }
+    else { assert.equal(await start({}), 'served'); assert.deepEqual(events, ['owner', 'inner', 'finish']); }
+  }
+});
+test('a failed start hears of the vault and of the pictures itself: while one may still run no start error is written', async () => {
+  const router = source('13-http-router.js'), owners = source('13ag-work-data-maintenance.js'), no = () => false, yes = () => true, broken = () => { throw Error('synthetic'); };
+  for (const [what, vault, picture, written] of [['nobody', no, no, true], ['pictures not there', no, undefined, true], ['vault', yes, no, false], ['pictures', no, yes, false], ['vault cannot say', broken, no, false], ['pictures cannot say', no, broken, false]]) {
+    const f = await fixture('plain'), events = [], failure = Object.assign(Error('synthetic start failure'), { code: 'EIO' });
+    const context = { DataStopHooks: { look: async () => null, damaged: () => null }, DataBackupHooks: {}, // ordinary data
+      path, fs, process, paths: f.paths, dataRoot: () => f.base, dataRootSource: () => 'default', resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ next: f.base, legacy: f.base }), lstatOrNull: () => null,
+      isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => f.owner }, WorkDataRootHooks: f.factory, WorkDataMaintenanceHooks: {}, MigrationHooks: {},
+      workDataInfrastructureFailureSet: false, LocalSecretCrypto: { helperMayStillRun: vault }, MediaImageHooks: picture ? { helperMayStillRun: picture } : {},
+      startServerInner: async () => { events.push('inner'); throw failure; },
+      confirmDataRoot() {}, finishBootCliPathProbes: () => events.push('finish'), writeStartError: async kind => events.push(kind), START_ERROR_KINDS: [], PrivacyCore: { configHooks: {} } };
+    const start = vm.runInNewContext(['workDataHelpersMayStillRun', 'workDataAnyHelperMayStillRun'].map(name => functionBlock(owners, name)).join('\n') + '\nWorkDataMaintenanceHooks.anyHelperMayStillRun = workDataAnyHelperMayStillRun;\n' + functionBlock(router, 'startServer') + '\nstartServer;', context);
+    await assert.rejects(start({}), error => error === failure, what); assert.deepEqual(events, written ? ['inner', 'startup-failed', 'finish'] : ['inner', 'finish'], what);
   }
 });
 test('one-shot config-reading CLI commands acquire/select first and keep ownership through config/audit flushes', async () => {
   for (const command of ['install', 'doctor', 'mcp-config', 'mcp']) {
     const events = [], text = source('14-main.js');
     const context = { parseArgs: () => ({ _: [command] }), process: { argv: ['node', 'server.js', command] }, dataRoot: () => '/synthetic-base',
+      confirmDataRoot: () => events.push('confirm'), DataStop: { look: async () => { events.push('look'); return null; }, damaged: () => null },
       ServerOwnership: { acquire: async () => { events.push('owner'); return { release: async () => events.push('release') }; } },
-      WorkDataRootHooks: { bind: async () => events.push('bind'), ready: () => true }, WorkDataMaintenanceRuntimeHooks: {}, configMutateChain: Promise.resolve(), configWriteChain: Promise.resolve(), flushWorkbenchLogs: async () => events.push('flush'),
+      WorkDataRootHooks: { bind: async () => events.push('bind'), ready: () => true }, configMutateChain: Promise.resolve(), configWriteChain: Promise.resolve(), flushWorkbenchLogs: async () => events.push('flush'),
       installIntegration: async () => events.push('install'), doctor: async () => events.push('doctor'), generateMcpConfig: async () => { events.push('mcp-config'); return ''; }, startMcp: async () => events.push('relay'), console: { log() {} } };
-    // main() dispatches the private verifier command before any command branch;
-    // the production module (13ar) defines the entry used by that guard.
-    context.WorkDataVerifierEntry = vm.runInNewContext(source('13ar-work-data-verifier-entry.js') + '\nWorkDataVerifierEntry;', context);
     const main = vm.runInNewContext(sliceBlock(text, 'let workDataCliHelperHeld', '// These commands read config through') + '\n' + functionBlock(text, 'withSelectedWorkDataRoot') + '\n' + functionBlock(text, 'main') + '\nmain;', context);
-    await main(); assert.deepEqual(events, command === 'mcp' ? ['relay'] : ['owner', 'bind', command, 'flush', 'release']);
+    await main(); assert.deepEqual(events, command === 'mcp' ? ['relay'] : ['owner', 'confirm', 'look', 'bind', command, 'flush', 'release']);
   }
 });
 
@@ -290,10 +305,10 @@ test('independent challenge: no-manifest unselected candidate private hardlink i
   const g = guards(f); assert.equal(g.isSensitiveDataPath(file), true); assert.equal(await g.isSensitiveHardlinkAlias(alias), true);
 });
 
-test('reserved control without a manifest protects aliases while preserving legacy config mirror and strict audit validation', async () => {
+test('reserved control without a manifest protects aliases, turns a switch that was left on off, and keeps the strict audit validation', async () => {
   const f = await fixture(); await fsp.unlink(f.pointer); await f.factory.bind(f.owner);
   assert.equal(f.factory.hasReserved(), true); assert.equal(f.factory.hardlinkGuarded(), true); assert.equal(f.factory.guarded(), false);
-  assert.equal(f.factory.mode(true), true); assert.equal(f.factory.mode(false), false);
+  assert.equal(f.factory.mode(true), false); assert.equal(f.factory.mode(false), false);
   const persist = vm.runInNewContext(functionBlock(source('01-config.js'), 'persistableConfig') + '\npersistableConfig;', {
     WorkDataRootHooks: f.factory, CONFIG_BOOKKEEPING_KEYS: [], CONFIG_SCHEMA: 1, VERSION: '3.0.1', configComparableValue: (config, key) => config[key],
   });
@@ -342,7 +357,7 @@ test('late reserved paths require an explicit owner-checked refresh and never re
   await assert.rejects(m.factory.refreshReserved({ roots: [parent] }), { code: 'work_data_root.ownership_required' });
   assert.equal(m.factory.hardlinkGuarded(), false);
   await m.factory.refreshReserved(owner);
-  assert.equal(m.factory.hardlinkGuarded(), true); assert.equal(m.factory.guarded(), false); assert.equal(m.factory.mode(true), true); assert.equal(m.factory.mode(false), false);
+  assert.equal(m.factory.hardlinkGuarded(), true); assert.equal(m.factory.guarded(), false); assert.equal(m.factory.mode(true), false); assert.equal(m.factory.mode(false), false);
   assert.equal(m.factory.selected(), selected); assert.equal(JSON.stringify(m.paths), before);
   const g = guards({ ...m, base, real: base });
   assert.equal(await g.isSensitiveHardlinkAlias(path.join(parent, 'pending-alias')), true);

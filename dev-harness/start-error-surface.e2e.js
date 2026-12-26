@@ -159,6 +159,7 @@ function killTree(child) {
       '② message 与 next 都是人话且原样上报(前端顶部条直接可用)');
     ok(!/--port|http:\/\/|[A-Za-z]:\\\\/.test(String(last && last.next)),
       '② next 里没有命令行、没有 URL、没有让用户自己去开的绝对路径');
+    ok(fs.readdirSync(path.join(homeB, 'logs')).some(name => /last_start_failed/.test(fs.readFileSync(path.join(homeB, 'logs', name), 'utf8'))), '② 失败那一次也进了日志:提示条让人发的就是它');
     ok(!fs.existsSync(path.join(homeB, 'last-start-error.json')),
       '② 读出后立刻删文件(一次性提示,不会每次启动都骚扰)');
   } finally {
@@ -265,16 +266,9 @@ function killTree(child) {
   ok(!!consumeBlock && consumeBlock.includes('fsp.unlink(file)') && consumeBlock.indexOf('fsp.unlink(file)') > consumeBlock.indexOf('fsp.readFile(file'),
     '⑤ 先读后删,且删除在形状判定【之前】(坏记录也会被清掉)');
   const boot = functionBlock(routerSrc, 'startServerInner');
-  const listener = functionBlock(routerSrc, 'listenForWorkbenchServe');
-  const strictListener = bracedBlock(listener, 'if (strict)');
-  const listenStatement = 'const port = await listenForWorkbenchServe(server, requestedPort, host, config, opts);';
-  ok(Boolean(boot && listener && strictListener) && boot.includes(listenStatement)
-    && /\{ port, host, pid: process\.pid/.test(boot)
-    && listener.includes('WorkDataMaintenanceRuntimeHooks.strictSamePort(opts) === true')
-    && strictListener.includes('await listenOnce(server, port, host); return port;')
-    && !strictListener.includes('listenWithFallback')
-    && listener.indexOf('return listenWithFallback(server, port, host, config);') > listener.indexOf(strictListener) + strictListener.length,
-    '⑤ runtime.json 使用真实监听组合返回的实际端口,普通回退与严格原端口不混用');
+  const listenStatement = 'const port = await listenWithFallback(server, requestedPort, host, config);';
+  ok(Boolean(boot) && boot.includes(listenStatement) && /\{ port, host, pid: process\.pid/.test(boot),
+    '⑤ runtime.json 写的是真正监听到的端口');
   ok(/START_NOTICE\.portFallback = \{ requested: port, actual: candidate \};/.test(routerSrc),
     '⑤ 改用端口时如实登记 requested/actual 两端');
   // 本刀真实踩过的坑:第一版把 consumeStartError 放在 listen 之后,于是「已经在监听」与「握手常量写好」

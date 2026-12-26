@@ -1,6 +1,6 @@
 // Default internal MCP has no disk owner in its stdio process. Only a capability bound to
-// the exact registered CLI execution may dispatch its RPCs in serve. Consumer and memory
-// transports retain separate registries, credentials and tool surfaces.
+// the exact registered CLI execution may dispatch its RPCs in serve. The consumer transport
+// has its own registry, credentials and tools.
 const InternalMcpRelay = (() => {
   const route = '/api/mcp/internal/request', bodyCap = MAX_BODY_BYTES, frameCap = 64 * 1024 * 1024;
   const grants = new Set(), contexts = new WeakMap(), issuedContexts = new WeakSet();
@@ -124,19 +124,32 @@ const InternalMcpRelay = (() => {
   // New paid work: a paid tool of a component, or media_generate. Claude Code and Kimi Code do not ask anybody in smart
   // auto, and neither does a helper they run for a workflow. So the question is put here, through the permission card of
   // the main turn. Where nobody can be asked, nothing is submitted. In the other modes the engine itself has asked.
+  // The same question is put here for every call that needs a yes when the thread was made stricter during this turn and the
+  // engine did not take that over (02d cliBehindThread): it goes on without asking anybody.
   async function paidAnswer(name, args, grant, ctx) {
-    if (!stewardPaidSubmissionReason(name, args)) return { args };
+    if (!stewardPaidSubmissionReason(name, args)) return name === 'permission_prompt' || grant.nodeContext || !cliBehindThread(grant.reg) ? { args } : stricterAnswer(name, args, grant, ctx);
     // For a helper the mode of the thread it works for counts, not the one its own process was started with.
-    const config = await readConfig(), mode = String(!grant.nodeContext && grant.reg?.permissionMode || resolvePermissionMode({ session: grant.nodeContext?.session || ctx.session, config }) || '');
-    if (mode === 'bypass' || mode === 'bypassPermissions' || !grant.nodeContext && mode !== 'auto') return { args };
+    const config = await readConfig(), mode = String(!grant.nodeContext && grant.reg?.permissionMode || resolvePermissionMode({ session: applySessionPermissionModeOverride(grant.nodeContext?.session || ctx.session), config }) || '');
+    if (mode === 'bypass' || mode === 'bypassPermissions' || !grant.nodeContext && mode !== 'auto' && !cliBehindThread(grant.reg)) return { args };
     const refused = error => ({ refusal: { ok: false, code: 'paid_submission_not_approved', executed: false, error } });
     if (grant.nodeContext) return refused('This call costs money, and a helper cannot ask the user. Nothing was submitted. Name the call in your result, so that the main conversation can make it.');
+    const decision = await askUser(name, args, grant, ctx);
+    if (decision.behavior !== 'allow') return refused('The user did not allow this paid call' + (decision.message ? ': ' + decision.message : '') + '. Nothing was submitted. Do not try it another way.');
+    return { args: decision.args };
+  }
+  async function askUser(name, args, grant, ctx) {
     const response = await cliPermissionService({ sessionId: grant.sessionId, toolName: name, input: args }, { ownerReg: grant.reg, trusted: false,
       ownerCheck: () => contextOwner(ctx), isClosed: () => ctx.signal?.aborted === true });
     contextOwner(ctx);
-    const decision = JSON.parse(response.body);
-    if (decision.behavior !== 'allow') return refused('The user did not allow this paid call' + (decision.message ? ': ' + decision.message : '') + '. Nothing was submitted. Do not try it another way.');
-    return { args: decision.updatedInput && typeof decision.updatedInput === 'object' && !Array.isArray(decision.updatedInput) ? decision.updatedInput : args };
+    const decision = JSON.parse(response.body), changed = decision.updatedInput;
+    return { ...decision, args: changed && typeof changed === 'object' && !Array.isArray(changed) ? changed : args };
+  }
+  async function stricterAnswer(name, args, grant, ctx) {
+    const mode = String(grant.reg.permissionMode), gate = nativeToolGate(mode, nativeToolTier(name), name, args);
+    if (gate === 'allow') return { args };
+    const decision = gate === 'ask' ? await askUser(name, args, grant, ctx) : { behavior: 'deny' };
+    return decision.behavior === 'allow' ? { args: decision.args } : { refusal: { ok: false, code: 'permission_denied', executed: false,
+      error: `The user made this thread stricter ('${mode}') while this turn was running, and this call was not allowed${decision.message ? ': ' + decision.message : ''}. Do not try it another way.` } };
   }
   async function dispatch(msg, grant, ctx, check, notify) {
         if (msg.method === 'initialize') {
@@ -203,7 +216,7 @@ const InternalMcpRelay = (() => {
             const modelResult = images.length ? VisualPipeline.stripToolImageFields(result, '[image attached in MCP content]') : result;
             const serialized = JSON.stringify(modelToolView(name, modelResult), null, 2);
             const memoryRead = name === 'workbench_memory_list' || name === 'workbench_memory_read';
-            if (memoryRead && Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) throw new Error('memory_cli.result_too_large');
+            if (memoryRead && Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) throw new Error('internal_mcp.memory_result_too_large');
             const text = memoryRead || verbatim ? serialized : truncateToolResult(name, serialized);
             return ({
               content: [{ type: 'text', text }, ...(await VisualPipeline.modelImageParts(images)).map(part => {
@@ -251,8 +264,9 @@ const InternalMcpRelay = (() => {
           const view = maskProviders(resourceConfig);
           return ({ contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(view, null, 2) }] });
         }
-        if (msg.id !== undefined) return ({});
-
+        // A client may ask first whether we speak a newer version (server/discover). An empty success would be no answer to that.
+        if (msg.method !== 'ping' && Object.hasOwn(msg, 'id')) throw Object.assign(new Error('internal_mcp.method_not_supported'), { rpcCode: -32601 });
+        return ({});
   }
   const validId = id => id === null || typeof id === 'string' && id.length <= 128 || typeof id === 'number' && Number.isFinite(id);
   function messageOf(value) {
@@ -305,7 +319,7 @@ const InternalMcpRelay = (() => {
           check(); let message = String(error?.message || error);
           try { PrivacyGateway.assertSupported(await readConfig(), 'external-error'); check(); }
           catch (policyError) { check(); message = policyError?.code === 'privacy.engine_not_supported' ? policyError.code : 'privacy.policy_unavailable'; }
-          if (Object.hasOwn(msg, 'id')) emit({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message } });
+          if (Object.hasOwn(msg, 'id')) emit({ jsonrpc: '2.0', id: msg.id, error: { code: error?.rpcCode === -32601 ? -32601 : -32000, message } });
         } finally { if (ctx) contexts.delete(ctx); }
       }, grant.executionOwner || grant.nodeContext?.runtime);
       if (!res.destroyed) res.end();
@@ -319,7 +333,7 @@ const InternalMcpRelay = (() => {
   }
   async function startRelay() {
     const http = require('node:http'), token = process.env.RUYI_INTERNAL_MCP_CAP, port = Number(process.env.RUYI_INTERNAL_MCP_PORT);
-    for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT', 'WCW_TOKEN', 'WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'RUYI_MEMORY_CAP', 'RUYI_MEMORY_PORT', 'RUYI_MEMORY_SESSION']) delete process.env[key];
+    for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT', 'WCW_TOKEN', 'WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST']) delete process.env[key];
     // This branch never resolves data paths, reads configuration, or executes tools locally.
     const output = value => process.stdout.write(JSON.stringify(value) + '\n');
     const requests = new Set(); let closed = false, inputEnded = false, active = 0, buffer = '';

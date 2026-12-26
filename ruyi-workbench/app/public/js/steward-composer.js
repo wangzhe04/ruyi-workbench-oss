@@ -1,6 +1,6 @@
 'use strict';
 // 普通消息直接发给管家。只有用户手选线程或修改交付时才直递。
-import { stewardEscapeStack, doc, byId, el, isSubmitEnter } from './steward-chips.js';   // 117j UX-F3：候选列表走同一个 Esc 栈；117n-M1：DOM 基础件复用（doc/byId/el 不再本地重复）；33 号文 §4：回车发送的输入法守卫也只有那一条
+import { apiErrorWords, stewardEscapeStack, doc, byId, el, isSubmitEnter } from './steward-chips.js';   // 117j UX-F3：候选列表走同一个 Esc 栈；117n-M1：DOM 基础件复用（doc/byId/el 不再本地重复）；33 号文 §4：回车发送的输入法守卫也只有那一条
 // 32 号文 §4（M2）：候选列表的开合（Esc／点外／焦点归还／同一时刻只允许一个浮层）交给两壳共用的
 // 浮层原语。它住在 js/popover.js，本模块只取那一套【开合】，把 3.0 自己的 .steward-target-picker
 // 经 opts.layer 交给它 —— 容器、id、类名、role、[hidden] 与「就地在 .stewardComposer 里」一个字不改。
@@ -60,15 +60,6 @@ export function stewardCandidateRows(threads, limit = STEWARD_PICKER_MAX) {
   const tailCounts = new Map();
   for (const row of tailed) tailCounts.set(row.label, (tailCounts.get(row.label) || 0) + 1);
   return tailed.map(row => tailCounts.get(row.label) > 1 ? { ...row, label: row.label + ' · ' + row.sessionId } : row);
-}
-
-export function externalBotReferenceText(item, translate) {
-  const t = typeof translate === 'function' ? translate : key => key;
-  const source = [t(item.platform === 'qq' ? 'externalBots.qq' : 'externalBots.feishu'), item.connectionLabel || item.connectionId].filter(Boolean).join(' / ');
-  const lines = [t('externalBots.referenceSource', { source }),
-    t('externalBots.referenceIdentity', { sender: item.senderId || '', conversation: item.conversationId || '' }),
-    t('externalBots.referenceMessage', { id: item.messageId || item.eventId || item.id || '' }), '', item.text];
-  return t('externalBots.referenceIntro') + '\n\n' + lines.join('\n').replace(/\r\n?/g, '\n').split('\n').map(line => '> ' + line).join('\n');
 }
 
 export function createStewardComposer({
@@ -379,7 +370,7 @@ export function createStewardComposer({
         if (res && res.file) attachments.push(res.file);
       } catch (e) {
         if (generation !== uploadGeneration) return;
-        note(t('toast.uploadFail', { p1: String((e && e.message) || e) }));
+        note(t('toast.uploadFail', { p1: apiErrorWords(e, t) }));   // 与工作台同一句（修前是整段 JSON）
       } finally {
         if (generation === uploadGeneration) {
           pendingUploads -= 1;
@@ -390,24 +381,6 @@ export function createStewardComposer({
     if (isStewardMode()) input.focus();
   }
 
-  // An explicit local draft action only. Never dispatch input, submit, handOff or sendToSteward.
-  function importExternalReference(item) {
-    const input = byId('stewardComposerInput');
-    if (!input || !isStewardMode()) return { ok: false, reason: 'unavailable' };
-    if (String(input.value || '').length || attachments.length || pendingUploads || picked || creatingNew()
-        || ['starting', 'warming', 'recording', 'transcribing'].includes(voice.phase())) return { ok: false, reason: 'draftBusy' };
-    if (!item || !['qq', 'feishu'].includes(item.platform) || typeof item.text !== 'string' || !item.text.trim()) return { ok: false, reason: 'invalid' };
-    targetGeneration += 1;
-    newTarget = false;
-    closePicker();
-    picked = null; routeKind = 'steward';
-    input.value = externalBotReferenceText(item, t);
-    input.style.height = 'auto';
-    input.style.height = Math.min(input.scrollHeight || 100, 240) + 'px';
-    input.focus({ preventScroll: true });
-    renderChip(); note(t('externalBots.draftAdded'));
-    return { ok: true };
-  }
   function beginDeliveryRevision(source) {
     const input = byId('stewardComposerInput');
     if (!input || !isStewardMode()) return { ok: false };
@@ -612,7 +585,6 @@ export function createStewardComposer({
     bindStewardComposer,
     addFiles,
     resetComposer,
-    importExternalReference,
     beginDeliveryRevision,
     restoreHandOffDraft,
     giveBack,

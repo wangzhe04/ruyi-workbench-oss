@@ -11,16 +11,15 @@ test('source encrypted under previous ON cannot derive plaintext fulltext shards
 test('OFF privacy creates no privacy mappings and still searches complete long source',async t=>{const f=await fx(t);await f.put('Off',[row('x'.repeat(16000)+' off tail needle')]);const found=await f.ui('off tail needle');assert.equal(found.results.length,1);assert.deepEqual(await fs.readdir(f.privacyRoot),[]);});
 test('persisted attachment preview is searchable but never counted as complete attachment extraction',async t=>{const f=await fx(t);await f.put('Attachment',[{...row('ordinary'),attachments:[{textPreview:'preview '.repeat(1500)+' attachment tail needle'}]}]);const found=await f.ui('attachment tail needle');assert.equal(found.results.length,1);assert.equal(found.coverage.complete,false);assert.equal(found.coverage.attachments.unverifiedFullText,1);});
 let attachmentModules;
-async function attachmentFixture(t,options){
-  const f=await fx(t,options),uploads=p.join(f.directory,'uploads');
+async function attachmentFixture(t){
+  const f=await fx(t),uploads=p.join(f.directory,'uploads');
   await fs.mkdir(uploads);
   require('../lib/self-isolate-home');
   attachmentModules??=require('../lib/server-internals').loadServerInternals([
-    'WorkDataAttachmentRuntime','MediaImageHooks','FileVisualIo','decodeTextFileBytes','sanitizeFsSegmentName',
+    'MediaImageHooks','FileVisualIo','decodeTextFileBytes','sanitizeFsSegmentName',
   ]);
   Object.assign(f.context,attachmentModules);
   f.context.paths.uploads=uploads;
-  f.keys.snapshot=async()=>{const key=Buffer.from(f.master);return{key,instanceId:f.instanceId,release:()=>key.fill(0)};};
   return {...f,uploads};
 }
 test('original uploaded text yields tail offsets, refuses mutation before emission and retires stale attachment shards',async t=>{
@@ -59,40 +58,6 @@ test('original uploaded text yields tail offsets, refuses mutation before emissi
   assert.equal(fresh.results[0].reference.contentRevision,undefined);
   assert.ok(fresh.results[0].snippet.includes(replacement));
   assert.equal(fresh.coverage.complete,true);
-});
-test('encrypted attachment lookup accepts only the authenticated original and seals extracted shards',async t=>{
-  const f=await attachmentFixture(t,{enabled:true});
-  const prefix='earlier '.repeat(2000),needle='SealedOriginalTail',data=Buffer.from(prefix+needle);
-  const attachment={id:'file_0123456789abcdef',name:'report.txt',size:data.length};
-  const runtime=f.context.WorkDataAttachmentRuntime.create({root:f.uploads,keys:f.keys,enabled:()=>true});
-  await runtime.seal({id:attachment.id,kind:'original',logicalName:attachment.name,mime:'text/plain',data});
-  const other={id:'file_abcdef0123456789',name:'retained.txt',size:19};
-  const rawFolder=p.join(f.uploads,other.id);await fs.mkdir(rawFolder);
-  await fs.writeFile(p.join(rawFolder,other.name),'RetainedRawOnlyText');
-  await f.put('SealedAttachment',[{...row('ordinary'),attachments:[attachment,other]}]);
-  const result=await f.model(needle),hit=result.results[0];
-  assert.equal(hit?.reference.source,'attachments.0.extractedText');
-  assert.equal(hit.reference.matchStart,prefix.length);
-  assert.equal(result.coverage.attachments.unverifiedFullText,1);
-  assert.equal((await f.ui('RetainedRawOnlyText')).results.length,0);
-  const owned=p.join(f.sessions,'_fulltext-index-v1','SealedAttachment');
-  for(const name of await fs.readdir(owned)){
-    const carrier=await fs.readFile(p.join(owned,name),'utf8');
-    assert.equal(JSON.parse(carrier.split('\n')[0]).purpose,'search-index');
-    assert.equal(carrier.includes(needle),false);
-    assert.equal(carrier.includes('RetainedRawOnlyText'),false);
-  }
-  const chunk=p.join(f.uploads,runtime.opaqueFor(attachment.id),runtime.revisionFor(data),'part-000000.json');
-  const changed=await fs.readFile(chunk);
-  changed[40]^=1;
-  assert.equal((await runtime.stat(attachment.id)).sha256.length,64);
-  await assert.rejects(()=>f.ui(needle,null,async({hooks})=>{
-    const value=await hooks.search(needle);
-    assert.equal(value.results.length,1);
-    await fs.writeFile(chunk,changed);
-    assert.equal((await runtime.stat(attachment.id)).sha256.length,64);
-    return value;
-  }),{code:'session_search.source_changed'});
 });
 test('attachment lookup refuses path aliases, invalid references, binary text and unavailable documents',async t=>{
   const f=await attachmentFixture(t),home=p.join(f.uploads,'file_0123456789abcdef');
@@ -190,6 +155,13 @@ test('consumer search tolerates actual index retirement after epoch observation 
 f.context.createSessionFullTextSource=()=>{const source=original();return{...source,epoch:async sid=>{const epoch=await source.epoch(sid);if(armed&&++calls===2){armed=false;await vm.runInContext('sessionFullTextOwner',f.context).invalidate(sid);}return epoch;}};};
 await f.put('Retired',[row('old retirement needle')]);assert.equal((await f.ui('retirement needle')).results.length,1);armed=true;calls=0;const value=await f.ui('retirement needle');assert.equal(armed,false);assert.equal(value.results.length,0);assert.equal(value.coverage.pendingSessions,1);});
 test('disabled body search remains explicit metadata-only without building or reading old body index',async t=>{const f=await fx(t);await f.put('Disabled',[row('body-only-needle')],{head:{title:'metadata title needle'}});f.changeConfig({sessionSearchIndexV1:false});const value=await f.model('metadata title');assert.equal(value.results.length,1);assert.equal(value.scope.mode,'metadata_only');assert.equal(value.scope.fullText,false);assert.equal((await f.model('body-only-needle')).results.length,0);await assert.rejects(()=>fs.stat(p.join(f.sessions,'_fulltext-index-v1')),error=>error.code==='ENOENT');});
+test('without the index the latest request of a thread is searched too, and only then',async t=>{
+  const f=await fx(t),request={text:'please order the brass lamp',at:'2026-01-02T00:00:00.000Z'};
+  await f.put('Asked',[row('something else')],{head:{title:'old name',recentUserRequest:request}});await f.put('Other',[row('x')],{head:{title:'other name',recentUserRequest:{...request,text:'nothing'}}});
+  f.changeConfig({sessionSearchIndexV1:false});const off=await f.ui('brass lamp');assert.deepEqual(Array.from(off.results,one=>one.id),['Asked']);assert.match(off.results[0].snippet,/brass lamp/);
+  const name=await f.ui('old name');assert.equal(name.results[0].recentUserRequest,undefined,'it goes out only when the words stand in it');
+  f.changeConfig({sessionSearchIndexV1:true});assert.equal((await f.ui('brass lamp')).results.length,0,'with the index the messages themselves are searched');
+});
 test('user pause keeps verified shards searchable and resuming admits missing sources',async t=>{
   const f=await fx(t);
   await f.put('Ready',[row('ReadyBodyNeedle')]);
@@ -260,8 +232,8 @@ test('background progress between preview and continuation is visible without ch
   const f=await fx(t);
   await f.put('First',[row('interleaved needle')]);
   let held=0;
-  const bind=f.hooks.bindSessions;
-  f.hooks.bindSessions=destination=>{
+  const bind=f.hooks.bind;
+  f.hooks.bind=destination=>{
     const index=bind(destination);
     return {...index,beginRead:async options=>{
       const release=await index.beginRead(options);

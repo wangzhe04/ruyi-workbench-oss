@@ -486,15 +486,17 @@ function stewardVisitNotesPrompt(config) {
 //   ② 其余值过一次 04 的 redact(与 B1 立的「命令原文先 redact」同一张表、同一个单点),再裁 40 字。
 // 【永不把密钥写进标签】:标签会进对话流 DOM、行动流水与落盘回执三处,那是三份长期留存的明文面。
 const STEWARD_ACT_CONFIRM_MASK = '••••';
+const STEWARD_ACT_CONFIRM_EMPTY = '(空)';
+const STEWARD_ACT_CONFIRM_ABSENT = '(没给值)';
 function stewardActConfirmValueText(item) {
   if (item && item.tier === 'forbidden') return STEWARD_ACT_CONFIRM_MASK;
   const value = item ? item.value : undefined;
   let text;
-  if (value === undefined) text = '(没给值)';
+  if (value === undefined) text = STEWARD_ACT_CONFIRM_ABSENT;
   else if (typeof value === 'string') text = value;
   else { try { text = JSON.stringify(value); } catch { text = String(value); } }
   const shown = redact(stewardSanitizeText(text)).slice(0, STEWARD_ACT_CONFIRM_VALUE_CHARS).trim();
-  return shown || '(空)';
+  return shown || STEWARD_ACT_CONFIRM_EMPTY;
 }
 // 确认面板逐条要显示的纯文本行(前端只负责 textContent,不拼字、不解析)。
 function stewardActConfirmLines(spec) {
@@ -506,6 +508,19 @@ function stewardActConfirmLines(spec) {
     const line = `${stewardSanitizeText(item && item.key)} = ${stewardActConfirmValueText(item)}`, plain = stewardSwitchText(item);
     return plain ? `${plain}（${line}）` : line;
   });
+}
+// 同一份清单的结构化写法,给不是中文的页面自己起话(同样的两道掩码;main = 按钮上写的那一项;on 只给开关类)。
+function stewardActSettingRows(spec) {
+  if (!spec || spec.watch || spec.threadPermission) return null;
+  const said = item => { const text = stewardActConfirmValueText(item); return text === STEWARD_ACT_CONFIRM_EMPTY || text === STEWARD_ACT_CONFIRM_ABSENT ? '' : text; };   // '' = 空或没给,页面自己说
+  return spec.items.map(item => ({ key: stewardSanitizeText(item.key), value: said(item),
+    ...(item.key === spec.keys[0] ? { main: true } : {}), ...(stewardSwitchText(item) ? { on: item.value } : {}) }));
+}
+// 确认清单按上act:纯文本一份,改设置的另有一份结构化的。
+function stewardActAsk(act, spec) {
+  act.confirmItems = stewardActConfirmLines(spec);
+  const rows = stewardActSettingRows(spec);
+  if (rows) act.confirmRows = rows;
 }
 // 开关类设置说人话:「打开定时任务」。模型写的字一个都不用。
 const STEWARD_SWITCH_NAMES = Object.freeze({ schedulerEnabledV1: '定时任务', stewardEnabledV1: '管家', semanticRetrievalV1: '本地语义检索', bridgeExternalToolsToProvider: 'MCP 连接器' });
@@ -554,8 +569,6 @@ function stewardActLabel(tool, args) {
 
 function stewardNormalizeAct(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  // Setup navigation comes only from a successful production prepare receipt, never model JSON.
-  if (raw.kind === 'external_bot_setup') return null;
   const tool = String(raw.tool || '');
   const kindRaw = String(raw.kind || '');
   const kind = (kindRaw === 'tool' || kindRaw === 'open_thread' || kindRaw === 'dismiss')
@@ -629,11 +642,12 @@ function stewardNormalizeAct(raw) {
     ? stewardActLabel(tool, args)
     : (stewardSanitizeText(raw.label).slice(0, STEWARD_ACT_LABEL_MAX)
       || (kind === 'tool' ? stewardActLabel(tool, raw.args) : (kind === 'open_thread' ? '打开' : '知道了')));
-  const act = { label, kind };
+  // named = 这枚按钮的字是服务端起的(不是模型写的):不是中文的页面只对这种另起一个说法。模型给的同名字段进不来,act 是在这里重新拼的。
+  const act = { label, kind, ...(confirmSpec || !stewardSanitizeText(raw.label) ? { named: true } : {}) };
   if (kind === 'tool') {
     act.tool = tool;
     act.args = args;
-    if (confirmSpec) act.confirmItems = stewardActConfirmLines(confirmSpec);
+    if (confirmSpec) stewardActAsk(act, confirmSpec);
   }
   const sessionId = raw.sessionId ? safeSessionId(raw.sessionId) : '';
   if (kind === 'open_thread' && !sessionId) return null;

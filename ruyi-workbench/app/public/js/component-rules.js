@@ -2,7 +2,7 @@
 
 // What a component says about itself, in sentences for the settings page (155 号文 §4.3). The server reads the registration
 // (03c ComponentRules) and sends the result with /api/status; nothing is decided here. Pure functions, no DOM.
-const WITHHELD = Object.freeze({ encryption: 'settings.toolbox.withheld.encryption', privacy: 'settings.toolbox.withheld.privacy',
+const WITHHELD = Object.freeze({ privacy: 'settings.toolbox.withheld.privacy',
   place: 'settings.toolbox.withheld.place', declaration: 'settings.toolbox.withheld.declaration' });
 
 // Which of the two has to be updated first. null when they fit.
@@ -35,6 +35,14 @@ export function componentLines(component, t) {
   }
   if (rules.faults?.length) lines.push(t('settings.toolbox.rules.faults', { fields: rules.faults.join(', ') }));
   return lines;
+}
+
+// Why it does not run (04f-toolbox-services). The words of the machine come apart, for whoever has to look closer.
+const FAILED = Object.freeze({ 'no-free-port': 'noFreePort', 'port-taken': 'portTaken', 'health-timeout': 'healthTimeout' });
+export function componentFailure(component, t) {
+  const code = String(component?.error || '');
+  if (!code) return null;
+  return { text: t('settings.toolbox.failed.' + (FAILED[code] || (/^exit\b/.test(code) ? 'exit' : 'start'))), detail: [code, component.stderrTail].filter(Boolean).join('\n') };
 }
 
 // What this browser remembers as said. A component that worked and now waits for an update is news again.

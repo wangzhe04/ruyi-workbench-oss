@@ -70,6 +70,9 @@ test('active-turn user reconciliation only suppresses the optimistic row for thi
   assert.equal(fn([{ role: 'user', content: 'same prompt', turnSeq: 4 }], turn), false, 'an older equal prompt is not this turn');
   assert.equal(fn([{ role: 'user', content: 'same prompt', turnSeq: 5 }], turn), true, 'the persisted current turn replaces optimism');
   assert.equal(fn([{ role: 'user', content: 'different', turnSeq: 5 }], turn), false);
+  assert.equal(fn([{ role: 'user', content: 'same prompt', turnSeq: 5 }, { role: 'assistant', turnSeq: 5 }, { role: 'user', content: 'go on', turnSeq: 6 }], turn), true, 'the second round of the same run has words of its own');
+  const followed = { following: true, message: '', initialTurnSeq: 4, startedAt: Date.now() };   // started elsewhere: its number decides
+  assert.deepEqual([4, 5].map(turnSeq => fn([{ role: 'user', content: 'said elsewhere', turnSeq }], followed)), [false, true]);
 });
 
 test('live remount, session route UI, and pre-turn context controls stay wired', () => {
@@ -96,14 +99,14 @@ test('Ctrl/Cmd+N and the command palette use the visible shell’s new-thread ac
   const navigation = source.slice(source.indexOf('= createNavigationControlsDomain({'), source.indexOf('runTool:', source.indexOf('= createNavigationControlsDomain({')));
   assert.match(navigation, /newSession:\s*startFromRail,/);
   let handle, created = 0, fresh = 0, cleared = 0, mode = 'steward';
-  let writingForNew = false;
+  let writingForNew = false, openWindow = null;
   const input = { value: 'working draft' };
   const state = { currentSession: { id: 'sess_open' } };
   const ctx = {
     state,
     $: id => id === 'promptInput' ? input : null,
     window: { addEventListener: (_, listener) => { handle = listener; } },
-    document: { documentElement: { getAttribute: () => mode }, dispatchEvent: () => { fresh++; } },
+    document: { documentElement: { getAttribute: () => mode }, dispatchEvent: () => { fresh++; }, querySelector: () => openWindow },
     CustomEvent: Event, STEWARD_NEW_THREAD_EVENT: 'steward:new-thread',
     newSession: async options => { created++; options?.onSelected?.(); },
     captureAttachmentCleanup: () => () => { cleared++; }, autoGrow() {},
@@ -123,6 +126,9 @@ test('Ctrl/Cmd+N and the command palette use the visible shell’s new-thread ac
   writingForNew = true; state.currentSession = { id: 'sess_open' }; input.value = 'words for the new thread';
   handle({ key: 'n', ctrlKey: true, preventDefault() {} });
   assert.equal(input.value, 'words for the new thread');
+  const before = [fresh, created]; openWindow = {};
+  handle({ key: 'n', ctrlKey: true, preventDefault() {} });
+  assert.deepEqual([fresh, created], before, 'nothing changes behind an open window');
 });
 
 test('thread state updates the streaming title without replacing conversation messages', () => {

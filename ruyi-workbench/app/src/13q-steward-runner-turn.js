@@ -39,12 +39,7 @@ async function runStewardTurn(input) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('steward-turn')) return WorkDataMaintenanceHooks.run('steward-turn', () => runStewardTurn(...arguments));
   const generation = stewardRunnerRuntime.conversationGeneration;
   const opts = (input && typeof input === 'object') ? input : {};
-  const trigger = opts.trigger === 'external' ? 'external' : opts.trigger === 'inbox' ? 'inbox' : 'user';
-  let externalSource = null;
-  if (trigger === 'external') {
-    try { externalSource = (await stewardAuthorizeExternalContext({ trigger, externalActor: opts.externalActor })).externalSource; }
-    catch { return stewardFail('external_channel.control_revoked', 'external owner authorization was revoked'); }
-  }
+  const trigger = opts.trigger === 'inbox' ? 'inbox' : 'user';
   const onEvent = typeof opts.onEvent === 'function' ? opts.onEvent : () => {};
   const events = Array.isArray(opts.events) ? opts.events : [];
   const config = await readConfig().catch(() => ({}));
@@ -74,19 +69,13 @@ async function runStewardTurn(input) {
   // 等在后面的那一句话不仅等到回合跑完,还等到 stewardStampReply 把结构化结果盖完章。
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const entry = { kind: trigger, controller, cancelled: '', events, promise: null,
-    ...(trigger === 'user' && opts.startNew ? { startNew: opts.startNew } : {}),   // 这一句之前按了「＋ 线程」或「另起一件」:13o 写进本回合的提示词
-    ...(trigger === 'external' ? { externalActor: opts.externalActor, externalSource } : {}) };
+    ...(trigger === 'user' && opts.startNew ? { startNew: opts.startNew } : {}) };   // 这一句之前按了「＋ 线程」或「另起一件」:13o 写进本回合的提示词
   let finishEntry = () => {};
   entry.promise = new Promise(resolve => { finishEntry = () => resolve(); });
 
   if (generation !== stewardRunnerRuntime.conversationGeneration || stewardRunnerRuntime.inflight?.kind === 'reset') {
     if (trigger === 'inbox') stewardRunnerRuntime.queue.push(...events);
     return stewardFail('steward.cancelled', '已开始新对话，这句没有送入新上下文');
-  }
-  if (trigger === 'external') {
-    try { entry.externalSource = (await stewardAuthorizeExternalContext({ trigger, externalActor: entry.externalActor })).externalSource; }
-    catch { return stewardFail('external_channel.control_revoked', 'external owner authorization was revoked'); }
-    if (generation !== stewardRunnerRuntime.conversationGeneration) return stewardFail('steward.cancelled', 'conversation changed');
   }
   const inflight = stewardRunnerRuntime.inflight;
   if (trigger === 'inbox' && (inflight || stewardUserWaiters.length)) {
@@ -117,13 +106,8 @@ async function runStewardTurn(input) {
     try {
       for (;;) {
         if (generation !== stewardRunnerRuntime.conversationGeneration) return stewardFail('steward.cancelled', '已开始新对话，排队消息已取消');
-        if (trigger === 'external') {
-          try { entry.externalSource = (await stewardAuthorizeExternalContext({ trigger, externalActor: entry.externalActor })).externalSource; }
-          catch { return stewardFail('external_channel.control_revoked', 'external owner authorization was revoked'); }
-          if (generation !== stewardRunnerRuntime.conversationGeneration) return stewardFail('steward.cancelled', 'conversation changed');
-        }
         const current = stewardRunnerRuntime.inflight;
-        // Authorization awaited disk IO. Read the slot and FIFO after it, then claim without another await.
+        // Read the slot and the FIFO, then claim without another await.
         if (!current && stewardUserWaiters[0] === entry) break;
         const target = current || stewardUserWaiters[0];
         waitedFor = target.kind;
@@ -208,7 +192,9 @@ function stewardMergeDelegationReceipts(executedRows, delegationToolCalls, title
     if (!id || seen.has(id)) continue;
     seen.add(id);
     const sid = safeSessionId(args.missionId || args.sessionId);
-    row.label = stewardDelegationReceiptLabel(call.result, typeof titleOf === 'function' ? titleOf(sid) : '');
+    const title = typeof titleOf === 'function' ? titleOf(sid) : '';
+    row.label = stewardDelegationReceiptLabel(call.result, title);
+    if (title) row.about = sessionTextPrefix(stewardSanitizeText(title), 24);
     extra.push(row);
   }
   return extra;
@@ -222,7 +208,7 @@ async function stewardDelegationToolCalls(turnSeq, includeActions = false) {
   for (const m of messages) {
     if (!m || m.role !== 'assistant' || Number(m.turnSeq) !== want || !Array.isArray(m.toolCalls)) continue;
     for (const call of m.toolCalls) {
-      if (call && ((includeActions && (STEWARD_ACTION_HOOKS[call.name] || call.name === 'steward_bot_setup')) ||
+      if (call && ((includeActions && STEWARD_ACTION_HOOKS[call.name]) ||
         (call.name === 'steward_decide' && call.result && call.result.ok === true && call.result.exemptDelegation))) out.push(call);
     }
   }
@@ -247,10 +233,6 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     : { executed: [], notes: [] };
   const message = trigger === 'inbox' ? await stewardInboxMessage(events, config, selfServe.notes) : String(opts.message == null ? '' : opts.message);
   if (!message.trim()) return stewardFail('invalid_request', 'message is required');
-  if (trigger === 'external') {
-    try { entry.externalSource = (await stewardAuthorizeExternalContext({ trigger, externalActor: entry.externalActor })).externalSource; }
-    catch { return stewardFail('external_channel.control_revoked', 'external owner authorization was revoked'); }
-  }
 
   if (!stewardRunnerRuntime.visit.startedAt) stewardRunnerRuntime.visit.startedAt = nowIso();
   stewardRunnerRuntime.visit.lastActivityAt = nowIso();
@@ -268,9 +250,8 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
         engineRoute: ensured.route,
         // 收件箱回合的这条 user 消息【不是用户本人说的话】:origin 随会话正文落盘,
         // steward_memory_write 的来源校验据此确定性拒绝它(13l stewardSourceUserTexts)。
-        messageMeta: trigger === 'inbox' ? { origin: 'inbox', inboxSeqs: events.map(e => Number(e && e.inboxSeq) || 0).slice(0, STEWARD_INBOX_EVENTS_PER_TURN) }
-          : trigger === 'external' ? { origin: 'external-owner', externalSource: entry.externalSource } : null,
-        requestMeta: { steward: true, trigger, ...(trigger === 'external' ? { external: entry.externalSource } : {}) },
+        messageMeta: trigger === 'inbox' ? { origin: 'inbox', inboxSeqs: events.map(e => Number(e && e.inboxSeq) || 0).slice(0, STEWARD_INBOX_EVENTS_PER_TURN) } : null,
+        requestMeta: { steward: true, trigger },
         onEvent,
         signal: controller ? controller.signal : null,
       });
@@ -290,10 +271,6 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     .map(call => ({ tool: call.name, args: call.input?.privacy ? { privacy: true } : call.input || {}, label: STEWARD_TOOL_LABELS[call.name],
       result: call.result?.status === 'pending' && turn?.privacySettings ? { ...turn.privacySettings,
         receipt: { kind: 'settings', object: 'ruyi', changes: [{ key: 'privacyModeV1', value: turn.privacySettings.mode, scope: 'application', effective: 'next_turn' }] } } : call.result }));
-  const externalToolFacts = trigger === 'external' ? {
-    toolFailures: Math.min(100, turnToolCalls.filter(call => call.result?.ok === false && call.result.error !== 'propose_required').length),
-    toolProposals: Math.min(100, turnToolCalls.filter(call => call.result?.ok === false && call.result.error === 'propose_required').length),
-  } : {};
   const delegationCalls = turnToolCalls.filter(call => call.name === 'steward_decide' && call.result?.ok === true && call.result.exemptDelegation);
   const delegationTitles = new Map();
   for (const call of delegationCalls) {
@@ -321,7 +298,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     logEvent({ kind: 'steward_turn_failed', trigger, error: detail });
     if (trigger === 'inbox') stewardRequeueFailedInboxBatch(events, 'turn_failed');
     // 自理动作已经真的发生了,回合失败不能把它们吞掉 —— 如实带回去(界面与 /api/steward/state 都能看到)。
-    return stewardFail('steward.turn_failed', detail || 'the steward turn did not complete', { trigger, ...externalToolFacts, ...(turnInner && turnInner.errorClass ? { errorClass: String(turnInner.errorClass) } : {}), stopped: !!turn.stopped, actions: selfServe.executed.concat(settingReceipts, stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf)) });
+    return stewardFail('steward.turn_failed', detail || 'the steward turn did not complete', { trigger, ...(turnInner && turnInner.errorClass ? { errorClass: String(turnInner.errorClass) } : {}), stopped: !!turn.stopped, actions: selfServe.executed.concat(settingReceipts, stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf)) });
   }
   const finalText = await stewardLastAssistantContent();
   // 123-N1 ①(34 号文;用户 2026-09-13 真机走查「同一段对话出现两遍」):回执带上【本回合落盘的
@@ -371,7 +348,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   const actionSession = (turn && Number(turn.turnSeq) > 0) ? { ...session, turnSeq: Number(turn.turnSeq) } : session;
   const directReceipts = turnToolCalls.map(call => ({ tool: call.name, args: call.input || {}, result: call.result }));
   const actionRows = parsedReply.actions.length
-    ? await stewardExecuteActions(parsedReply.actions, actionSession, config, trigger, selfServeTargets, entry.externalActor, directReceipts)
+    ? await stewardExecuteActions(parsedReply.actions, actionSession, config, trigger, selfServeTargets, directReceipts)
     : [];
   // 127 波 2-quater B2:回合里工具直调的代批补进回执(上面已取出)。顺序按事情发生的先后:自理(模型之前)→
   // 回合里的工具调用 → 回合结束后执行的结构化 actions。没有代批时 delegationRows 为空,executed 与修前逐元素相同。
@@ -394,21 +371,12 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   const acts = await stewardAlignActs(await stewardReplaceDeadDecideActs(offered, session, config));
   // 确认面板是给人看的:会话编号换成任务标题(按钮执行的 args 不动)。要放行的命令原文一个字都不换。
   for (const act of acts) if (act.confirmItems && act.confirm !== 'decide') act.confirmItems = await Promise.all(act.confirmItems.map(line => stewardHumanizeSay(line)));
-  if (trigger === 'user') {
-    const prepared = turnToolCalls.find(call => call.name === 'steward_bot_setup' && call.input?.op === 'prepare'
-      && call.result?.ok === true && call.result.prepared === true && /^[a-z][a-z0-9_-]{0,63}$/.test(call.result.connectionId));
-    if (prepared) {
-      if (acts.length >= STEWARD_ACTS_MAX) acts.pop();
-      acts.push({ kind: 'external_bot_setup', connectionId: prepared.result.connectionId, label: '继续配置机器人' });
-    }
-  }
   // 117l D5:say/why 在【这里】过一遍人话化 —— 于是 steward_reply 帧、落盘的 meta、/api/steward/state
   // 的 lastReply 三处拿到的是【同一份】文字(修前 ※ 里满是 sess_/question_)。acts/actions 不动。
   const say = stewardSayWithoutButtons(await stewardHumanizeSay(parsedReply.say), acts, String(config.locale || '').startsWith('en'), parsedReply.droppedActs) + stewardFailedActionNote(actionRows, String(config.locale || '').startsWith('en'));
   const why = stewardPlainStates(await stewardHumanizeSay(parsedReply.why));
   const reply = {
     trigger,
-    ...externalToolFacts,
     say,
     why,
     acts,
@@ -698,6 +666,73 @@ async function stewardTrimVisits() {
   for (const file of files.slice(0, files.length - STEWARD_VISITS_KEEP)) {
     await fsp.unlink(path.join(dir, file)).catch(() => {});
   }
+}
+
+// ── 以前的对话(只读;页面上「新对话」旁边那一枚)──────────────────────────────────────────
+// 管家的旧对话都在 stewardVisitsDir():「新对话」、按次归档、按 24 小时归档。压缩上下文不往这里写,它只动 providerHistory,话还在当前对话里。
+// 只经 stewardVisitStore 读(加密时由它解);发给页面的只有说过的话和时间,工具参数、备注、附件都不出去。
+const STEWARD_TALK_ID = /^\d{4}-\d\d-\d\dT[0-9A-Za-z_-]{8,100}$/;   // 归档文件名去掉 .json;没有点和斜杠,拼不出别的目录
+const STEWARD_TALK_LIMITS = Object.freeze({
+  page: 30,                      // 一页几段
+  listBytes: 4 * 1024 * 1024,    // 再大的那一段,列表里只给日期:不为一行字读几十 MB
+  messages: 300, chars: 1000000, // 打开一段最多发多少,从最后往前数
+  text: 20000,                   // 一句话最多发多少
+});
+
+async function stewardTalkRead(id) {
+  const raw = JSON.parse(await stewardVisitStore(path.join(stewardVisitsDir(), id + '.json')).read());
+  if (!raw || raw.sessionId !== STEWARD_SESSION_ID || !Array.isArray(raw.messages)) throw new Error('not a steward archive');
+  // 收件箱触发的那条 user 消息是系统事件,不是用户说的话(与页面画历史同一判据)。
+  return raw.messages.filter(m => m && (m.role === 'assistant' || (m.role === 'user' && !(m.meta && m.meta.origin === 'inbox'))))
+    .map(m => ({ role: m.role, at: String(m.createdAt || ''), text: String((m.role === 'assistant' && m.steward && m.steward.say) || m.content || '') }));
+}
+async function stewardTalkShown(row) {   // 与页面读当前对话同一套本机显示还原:只有管家的话里会有替换过的值
+  return row.role === 'assistant' ? PrivacyGateway.displayText(STEWARD_SESSION_ID, row.text, { json: true }) : row.text;
+}
+async function stewardTalkRow(id) {
+  const at = id.replace(/^(.{13})-(\d\d)-(\d\d)-(\d{3}Z).*$/, '$1:$2:$3.$4');   // 文件名里的时间:内容读不出来时只剩它
+  try {
+    if ((await fsp.stat(path.join(stewardVisitsDir(), id + '.json'))).size > STEWARD_TALK_LIMITS.listBytes) return { id, from: at, to: at, words: '', large: true };
+    const said = await stewardTalkRead(id);
+    if (!said.length) return null;   // 空着的时候按了「新对话」
+    const first = said.find(row => row.role === 'user' && row.text.trim()) || said[0];
+    return { id, from: said[0].at || at, to: said.at(-1).at || at, words: (await stewardTalkShown(first)).trim().slice(0, 120) };
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return null;   // 归档没成、刚被收回
+    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;   // 整库锁着:不是这一段坏了
+    return { id, from: at, to: at, words: '', unreadable: true };
+  }
+}
+async function stewardTalksList(before) {
+  const names = await fsp.readdir(stewardVisitsDir()).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+  const ids = names.filter(name => name.endsWith('.json')).map(name => name.slice(0, -5)).filter(id => STEWARD_TALK_ID.test(id) && (!before || id < before)).sort().reverse();
+  const talks = [];
+  let next = '';
+  for (const id of ids) {
+    if (talks.length === STEWARD_TALK_LIMITS.page) { next = talks.at(-1).id; break; }
+    const row = await stewardTalkRow(id);
+    if (row) talks.push(row);
+  }
+  return { ok: true, talks, next, keep: STEWARD_VISITS_KEEP };
+}
+async function stewardTalkOpen(id) {
+  let said;
+  try {
+    if (!STEWARD_TALK_ID.test(id)) throw Object.assign(new Error('bad id'), { code: 'ENOENT' });
+    said = await stewardTalkRead(id);
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return stewardFail('steward.talk_not_found', 'this earlier conversation is not there any more');
+    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;
+    return stewardFail('steward.talk_unreadable', 'this earlier conversation cannot be read');
+  }
+  let start = said.length, chars = 0;
+  while (start > 0 && said.length - start < STEWARD_TALK_LIMITS.messages && chars < STEWARD_TALK_LIMITS.chars) chars += Math.min(said[--start].text.length, STEWARD_TALK_LIMITS.text);
+  const messages = [];
+  for (const row of said.slice(start)) {
+    const text = await stewardTalkShown(row);
+    messages.push({ role: row.role, at: row.at, text: text.slice(0, STEWARD_TALK_LIMITS.text), ...(text.length > STEWARD_TALK_LIMITS.text ? { cut: true } : {}) });
+  }
+  return { ok: true, id, messages, omitted: start };
 }
 
 // A reset occupies the existing runner slot. Older waiters observe the generation
@@ -1119,7 +1154,7 @@ function stewardRelayChannelFor(sessionId) {
   for (const [qid, entry] of pendingQuestions) {
     if (!entry || entry.sessionId !== sid || entry.commandApplying) continue;
     const questions = Array.isArray(entry.questions) ? entry.questions : [];
-    return { channel: 'answer', questionId: String(qid), questions, onCard: questions.some(question => String(question.id).startsWith('kimi_')) };
+    return { channel: 'answer', questionId: String(qid), questions, onCard: questions.some(questionNeedsCard) };
   }
   for (const [rid, entry] of pendingPermissions) {
     if (!entry || entry.sessionId !== sid || entry.commandApplying) continue;
@@ -1195,7 +1230,7 @@ async function stewardRelayDeliver(input) {
   if (o.person && o.gone?.()) return stewardFail('thread.page_gone', 'the page has gone');
   const rows = !decided.onCard ? [] : o.person ? kimiChoiceByWords(message, decided.questions) : null;
   if (!rows) return o.person ? stewardFail('thread.choose_on_card', '它在等你在卡片上作答,光打字它收不到,这句话没有发出去。', { channel: 'answer', questionId: decided.questionId })
-    : stewardFail('choose_by_option', '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', sessionId: sid, questionId: decided.questionId });
+    : stewardFail('choose_by_option', decided.questions.some(q => q?.from) ? '是它连接的一个服务在问用户,答案只能由用户自己在那扇窗口里填,没有递过去。请用户去那条线程里答,不要替他答。' : '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', sessionId: sid, questionId: decided.questionId });
   const seen = o.person ? (Array.isArray(o.asked) ? o.asked : []) : o.typedAsked;
   if (seen && decided.channel === 'answer' && !seen.includes(decided.questionId)) return stewardFail('thread.waits_answer', '它在等你回答一个问题,这句话没有发出去。先看一眼它问的是什么,再回答。', { channel: 'answer', questionId: decided.questionId });
 

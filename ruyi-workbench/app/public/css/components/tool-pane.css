@@ -51,24 +51,6 @@
 /* v1.0-S2 (IA): 全局原始输出槽在常驻组（产物/审计等自带预览的）页签下隐藏；switchTab 按激活页签切换此类。 */
 .tool-output.toolout-hidden { display: none; }
 
-/* v0.8-S2: persistent shell session panel (provider engine only) */
-.shell-sessions { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
-.shell-list { display: flex; flex-direction: column; gap: 6px; }
-.shell-empty { font-size: var(--fs-sm); color: var(--muted); line-height: 1.5; padding: 4px 2px; }
-.shell-item { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-2); padding: 8px 10px; }
-.shell-item-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-.shell-meta { min-width: 0; }
-.shell-name { display: flex; align-items: center; gap: 6px; font-size: var(--fs-md); color: var(--ink); }
-.shell-name-text { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shell-id { font-family: var(--mono); font-size: var(--fs-xs); color: var(--muted); }
-.shell-cwd { font-family: var(--mono); font-size: var(--fs-xs); color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shell-actions { display: flex; gap: 4px; flex: none; }
-.shell-actions button.danger { color: var(--danger-fg); }
-.shell-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
-.shell-dot.running { background: var(--ok); animation: pulse 1.1s infinite; }
-.shell-dot.stopped { background: var(--muted); }
-.shell-output { margin: 8px 0 0; padding: 8px; background: var(--code-bg); border: 1px solid var(--line); color: var(--ink-2); border-radius: var(--radius-sm); max-height: 26vh; overflow: auto; white-space: pre-wrap; word-break: break-all; font-family: var(--mono); font-size: var(--fs-xs); }
-
 .debug-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
 .debug-actions { display: flex; gap: 4px; align-items: center; }
 .mini-check { font-size: var(--fs-xs); color: var(--muted); display: flex; align-items: center; gap: 3px; margin: 0; }
@@ -193,7 +175,7 @@
 .ask-question-legend { box-sizing: border-box; width: 100%; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 10px; }
 .ask-question-kicker { color: var(--accent); font-size: var(--fs-xs); font-weight: 700; }
 .ask-mode-hint { flex: none; color: var(--muted); font-size: var(--fs-xs); font-weight: 500; text-transform: none; }
-.ask-question-text { margin: 7px 0 12px; color: var(--ink); font-size: var(--fs-lg); font-weight: 620; line-height: 1.48; }
+.ask-question-text { white-space: pre-line; margin: 7px 0 12px; color: var(--ink); font-size: var(--fs-lg); font-weight: 620; line-height: 1.48; }
 .ask-option-list { display: grid; gap: 8px; }
 .ask-option-card { position: relative; min-height: 48px; display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 11px; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); color: var(--ink-2); cursor: pointer; transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 .ask-option-card:hover { border-color: color-mix(in srgb, var(--accent) 48%, var(--line)); background: color-mix(in srgb, var(--accent-soft) 46%, var(--panel)); }
@@ -217,6 +199,15 @@
 .ask-text-input:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 .ask-other-input { display: none; margin: 0 12px 12px; width: calc(100% - 24px); }
 .ask-other-card:has(.ask-other-choice.selected) .ask-other-input { display: block; }
+.ask-direct-page { margin: 0 0 12px; padding: 10px 14px; border-radius: var(--r-md); background: var(--panel-2); }
+.ask-direct-site { margin-bottom: 8px; overflow-wrap: anywhere; color: var(--muted); font-size: var(--fs-lg); line-height: 1.4; user-select: text; }
+.ask-direct-site strong { color: var(--ink); }
+.ask-direct-here { margin-bottom: 8px; }
+.ask-direct-address { overflow-wrap: anywhere; color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; user-select: text; }
+.ask-direct-secrets { color: var(--warn-fg); }
+.ask-direct-protected { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border: 1px solid var(--warn); border-radius: var(--r-md); color: var(--warn-fg); background: color-mix(in srgb, var(--warn) 10%, var(--panel-2)); font-size: var(--fs-sm); line-height: 1.45; }
+.ask-direct-protected p { margin: 0; }
+.ask-direct-protected button { flex: none; }
 .ask-foot-actions { box-sizing: border-box; width: 100%; min-height: 62px; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 20px; }
 .ask-foot-hint { color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
 .ask-foot-hint.ready { color: var(--ok-fg); }
@@ -246,7 +237,6 @@ kbd { background: var(--panel-2); border: 1px solid var(--line-2); border-bottom
 .skill-head { display: flex; align-items: center; gap: 8px; }
 .skill-name { font-family: var(--mono); font-weight: 600; color: var(--accent); background: none; padding: 0; }
 .skill-type { margin-left: auto; font-size: var(--fs-xs); color: var(--muted); border: 1px solid var(--line-2); border-radius: 10px; padding: 1px 7px; }
-.skill-desc { color: var(--muted); font-size: var(--fs-sm); margin-top: 3px; line-height: 1.45; }
 /* v1 技能体系: 技能库分组标题 + 来源标签 + 启用开关 + 不可用置灰 */
 .skill-group-title { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); text-transform: none; margin: 10px 2px 2px; }
 .skill-group-title:first-child { margin-top: 2px; }
@@ -310,8 +300,6 @@ kbd { background: var(--panel-2); border: 1px solid var(--line-2); border-bottom
 .memory-intro { padding: 0 16px 8px; font-size: var(--fs-sm); line-height: 1.5; }
 .memory-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 2px 2px 8px; }
 .memory-hint { font-size: var(--fs-xs); margin: 0 2px 6px; }
-.memory-rowbar { display: flex; gap: 6px; margin-top: 7px; }
-.memory-rowbar .mini { font-size: var(--fs-xs); }
 
 /* Core memory toolbox: a compact operational library rather than another settings form. */
 .memory-toolbox-head { align-items: center; }
@@ -430,7 +418,6 @@ kbd { background: var(--panel-2); border: 1px solid var(--line-2); border-bottom
   .app-shell.tools-open ~ .drawer-backdrop { display: block; }
 }
 @media (max-width: 760px) {
-  .topbar-field > span { display: none; }
   /* v3 (§A1): 顶栏不再定高裁切 —— flex-basis 解锁 + 自适应高度 + 允许换行两行;任何宽度内容都不被裁出视口。 */
   .topbar { flex: 0 0 auto; height: auto; min-height: 54px; flex-wrap: wrap; padding-top: 6px; padding-bottom: 6px; row-gap: 6px; }
   /* 121-K8（34 号文 §13.8 K8 ①）：这里原来还有 .perm-chip .pc-name 与 .model-chip .mc-model

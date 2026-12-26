@@ -73,7 +73,7 @@ M2/A3 将四处正文 POST 接线收敛到 `04h-provider-http.js / providerModel
 |---|---|---|
 | Web 搜索/抓取/下载/任意 HTTP | `builtinSearch/webSearchViaBackend/deepseekWebRequest/httpRequest/httpGetGuarded` 经 `openHttpRequest`；代理有 CONNECT 与 TLS，DNS 本身也披露目标 | 现有 SSRF、权限、认证清理不等于接收方隐私合同。本批对带引用的未适配输入拒绝还原；普通query/body/header仍无完整接收方策略，通道级保留 `bypassed`；用户已取消通用HTTP适配，后续仅以M2-4核验公开调用直通和私密引用不自动还原，不再把完整适配作为发布门 |
 | 受管 MCP | `McpStdioClient.start/_rpc/_notify/_onLine` 与 `McpHttpClient._request/_openSseStream`；HTTP/SSE 的 `lib`、`transport` 别名仍被 `.request` 候选发现 | `model-only` 是宿主模型侧结果投影的有界声明；本批未适配服务的引用参数拒绝恢复；本地 stdio 内部再联网、远程工具/资源/错误、独立消费者的连接级 scope 仍需单独实现/验收 |
-| 独立工作台 MCP consumer | `13-http-router.js/startMcp` 只分派给三个 stdio relay,各自的 `output -> process.stdout.write`:`13af InternalMcpRelay.startRelay`(默认内部 MCP)、`13ac McpConsumers` relay、`13ad MemoryCliRelay`(3.1 已删进程内 `sendMcp/sendMcpNotification`)；工具文本/图片、resources、error、progress 均是输出数据 | 专属 `workbench-mcp-output` 合同，记 `unknown`；不同于受管 MCP 客户端和独立 ACC 服务器。工具/资源列表在保护开启时隐藏，工具结果、资源读取和 catch 错误各有条件拒绝检查，但两处 stdout serializer 没有统一的连接级身份/scope/最终披露合同。进度 timer 直接发 progress token/通知，初始化/协议返回与错误行为也不能从工具结果检查推导已覆盖 |
+| 独立工作台 MCP consumer | `13-http-router.js/startMcp` 只分派给两个 stdio relay,各自的 `output -> process.stdout.write`:`13af InternalMcpRelay.startRelay`(默认内部 MCP)、`13ac McpConsumers` relay(3.1 已删进程内 `sendMcp/sendMcpNotification`)；工具文本/图片、resources、error、progress 均是输出数据 | 专属 `workbench-mcp-output` 合同，记 `unknown`；不同于受管 MCP 客户端和独立 ACC 服务器。工具/资源列表在保护开启时隐藏，工具结果、资源读取和 catch 错误各有条件拒绝检查，但两处 stdout serializer 没有统一的连接级身份/scope/最终披露合同。进度 timer 直接发 progress token/通知，初始化/协议返回与错误行为也不能从工具结果检查推导已覆盖 |
 | CLI 与任意子进程 | Claude 主/子任务，Kimi bridge/ACP/terminal，通用 shell、Git、媒体 helper、桌面/脚本启动器 | 现有开启保护时拒绝不支持 CLI，不是已经交付托管保护模式；关闭保护时的 hooks/MCP/plugins/遥测/子进程/缓存出口未知。清册记 `unknown`；无 OS 网络隔离证明 |
 | ACC Python | `fetch -> _fetch_once -> opener.open -> _PinnedHTTP(S)Connection -> _pinned_connect`，两处 DNS，browser CDP/launch/goto/evaluate，shell/application/startfile、Office/file save | 固定 IP 与重定向 SSRF 检查不是正文脱敏；独立 ACC MCP consumer 收到原始工具结果/截图的边界未知。不能把“本地 stdio”当成可信不联网计算 |
 | QQ/飞书 | delivery `post` 与 discovery `request/probe`，真实 HTTPS 请求与认证 token | 幂等、身份和回执约束已有；回复正文/接收群体没有共同的接收方投影合同，`bypassed`。发现/认证请求与业务回复复用底层 HTTP，不表示数据类别相同 |
@@ -175,10 +175,8 @@ quiesce、wake与普通HTTP guard新增run候选逐一核到WorkDataMaintenanceH
 - `05b kimiHttp` 仍只访问固定 `127.0.0.1`。
 - `12 workbenchMemoryReadLoopback` 的目标与令牌来源都没有变。
 
-新增 8 个分类组：
+新增 8 个分类组（记忆 CLI 的两个已随中继在 3.3 删除，下面是其余 6 个）：
 - `desktop-lifetime-ipc`（local-only，13 条）：13ax 桌面宿主命名管道，13-http-router/14-main 的 `DesktopLifetimeHooks.connect` 也在其中。
-- `memory-cli-loopback`（local-only）：13ad 记忆 CLI 中继的固定回环请求。
-- `memory-cli-output`（unknown）：同一中继的 stdout，记忆正文由此到达 CLI。宿主对 CLI 调 `PrivacyGateway.assertSupported(config,'cli')`，保护档会被拒绝；OFF 档下与 `cli` 组一样不受管。
 - `semantic-runtime-child`（unknown，7 条）：语义运行时 worker 与常驻代理的 stdin，携带查询与文档原文。worker 在 import 之前替换 fetch、http(s)、net/tls 的 connect，并设 `allowRemoteModels=false`；启动环境走白名单，并设 `HF_HUB_OFFLINE`/`TRANSFORMERS_OFFLINE`。这只是进程内的尽力隔离，不是 OS 隔离。
 - `semantic-resident-control`（local-only，6 条）：常驻代理的停止控制管道。
 - `semantic-model-download`（bypassed）：`semantic-runtime/install.cjs` 是开发与打包期的 CLI，向 huggingface.co 拉取钉住的模型文件，同时有 npm ci 子进程。请求不含用户数据，server.js 不调用它，package-offline 拒绝运行时下载。
@@ -239,3 +237,21 @@ quiesce、wake与普通HTTP guard新增run候选逐一核到WorkDataMaintenanceH
 - 命令行引擎在智能自动下提交付费工作时，内部中继会先弹出主线程的权限确认，参数显示在本机页面上，不另外发送。
 - 提交中途被停止的作业，等组件回答后会补写回执，内容和普通回执一样，加密和隐私模式下不写。
 - 显卡被别的线程占用时，回答里不再有那个作业的编号和停止工具的名字。
+
+## 2026-12-24 常驻代理候选件已删除
+
+`semantic-runtime/` 里 10 个 `resident-proxy*` 和 2 个 `windows-os-bootstrap*` 从未被产品代码引用，已连同测试删除。打包脚本从 11 月 26 日起只复制三个指名的 `gemma2-*` 文件，所以现在的安装包里没有它们。清册少了 12 源、55 候选和 `semantic-resident-control` 组；上文提到它们的地方是当时的记录。没有产品外发路径变化。本节只核对了这 12 个文件，`--check` 的其余差异没有变，仍待全量复核。
+
+同日：图片三个模块里逐字相同的 `tracePhase` 合到 `13ba`，`13bc`、`13bd` 改用它。只把事件交给同一进程里的监听者，没有新的外发点，更新了 `13ba`、`13bd` 两个源码指纹。
+
+同日：已撤下的加密的设置面板 `public/js/work-data-settings.js` 删掉了，`manifest.json` 里它的 1 个源、4 个候选（两种保存恢复包的下载）和 `work-data-package-download`、`work-data-package-blob` 两组也一起去掉。少了一条导出路径，没有新的外发点。
+
+`docs/architecture/privacy-egress-inventory.{json,md}` 仍是 2026-11-19 复核时的那一份，所以还列着上面两类已经不在的文件。现在重跑 `--write` 会把几百处没复核过的源码一起写进去；它等 3.3 的删除做完、清册全量复核时一次重生成（施工计划片 10）。
+
+## 2026-12-25 工作数据加密的主体已删除（3.3 片 7）
+
+28 个模块（`01t`、`01w`、`01x`、`01aa` 到 `01al`、`13ah` 到 `13an`、`13aq`、`13ar`、`13at`、`13au`、`13av`、`13y`）和 `13u` 里管密文旧版本的两大块不在了，`manifest.json` 里少了 36 个源、84 个候选（其中 9 个源、21 个候选是先前删掉的机器人留下的登记），另少 `13u` 的 19 个候选，补上存储修复时漏登的 1 个。少掉的路径：导出和下载完整恢复包、上传恢复包、冷进程与后继进程的管道、`13u` 的原生助手。没有新的外发点。`13ax` 与桌面程序之间的管道还在，只剩服务自己那一条，三句说明已照改。`--check` 新增 3 条，都是这次改过的文件：`01v`（注释）、`13bb`（去掉一行挂接）、`13ax receive`（回应少了两种）；没有更新它们的指纹，留给全量复核。
+
+同日复核后：`13u` 撤回技能更新时多看一处本机文件夹（`.work-data/skill-backups/objects-v1` 里的普通旧版本），一条密文的迁移记录只少它自己，撤回之前先把断在半路的技能放回原处。只读写本机文件，没有新的外发点，更新了 `13u` 的源码指纹。
+
+`int/3.3`（`81f100638`）并入后重跑了 `--write`：新模块 `06h1`、`13ao` 只做词语拆分和本机向量的算术，`05a` 只把改过的权限告诉正在跑的命令行程序，都不联网；`--check` 剩 838 项，多出来的都是那边改过的文件，没有替它们更新指纹。

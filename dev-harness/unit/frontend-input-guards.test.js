@@ -19,7 +19,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { bracedBlock, sliceBlock } = require('../lib/source-slice');
 
-const PUBLIC = path.resolve(__dirname, '..', '..', 'ruyi-workbench', 'app', 'public');
+const { PUBLIC } = require('../lib/page-dom');
 const read = rel => fs.readFileSync(path.join(PUBLIC, rel), 'utf8');
 
 const IME_GUARD = /isComposing[\s\S]*keyCode\s*[!=]==\s*229|keyCode\s*[!=]==\s*229[\s\S]*isComposing/;
@@ -83,7 +83,7 @@ describe('输入法组合守卫', () => {
 
 // 组合根 app.js 进不了 Node：把那一个 keydown 处理器原样切出来，配上记账的假件跑它的行为。
 describe('全局快捷键（app.js）', () => {
-  function press(event, { open = [], covered = false, streaming = true, prompt = false } = {}) {
+  function press(event, { open = [], covered = false, shows = '', streaming = true, prompt = false } = {}) {
     const block = bracedBlock(read('app.js'), "window.addEventListener('keydown', e =>");
     assert.ok(block.length > 400, '切到了处理器');
     const did = [], note = name => (...args) => { did.push(name + (args.length && typeof args[0] === 'string' ? ':' + args[0] : '')); };
@@ -92,25 +92,33 @@ describe('全局快捷键（app.js）', () => {
       window: { addEventListener: (type, fn) => { handler = fn; } },
       document: {
         querySelectorAll: () => open,
-        querySelector: selector => (selector.startsWith('#paletteModal ~ ') ? (covered ? {} : null) : { classList: { contains: () => false } }),
+        querySelector: selector => (shows && selector.includes(shows) ? {} : /^#paletteModal ~ |^\.modal-backdrop:not/.test(selector) ? (covered ? {} : null) : { classList: { contains: () => false } }),
       },
       state: { streaming }, escBelongsToOtherField: () => false, exitRightFullscreen: () => false,
       escapePrompt: () => { did.push('escapePrompt'); return prompt; },
-      openPalette: note('openPalette'), startFromRail: note('startFromRail'), closeModal: note('closeModal'), closeToolDrawer: note('closeToolDrawer'), stopTurn: note('stopTurn'), openModal: note('openModal'),
+      openPalette: note('openPalette'), startFromRail: note('startFromRail'), closeModal: note('closeModal'), closeToolDrawer: note('closeToolDrawer'), escStop: note('escStop'), openModal: note('openModal'),
     });
     handler({ preventDefault() { did.push('preventDefault'); }, target: null, ...event });
     return did.filter(name => name !== 'escapePrompt');
   }
   const esc = { key: 'Escape' };
-  it('Esc：小窗或刚收走的窗口用掉了这一下，就不停回合；按住不放的那一串也不停；单独一下照旧是停止', () => {
+  it('Esc：小窗或刚收走的窗口用掉了这一下，就不停回合；按住不放的那一串也不停；单独一下交给 esc-stop.js（先说一句，再按才停）', () => {
     assert.deepEqual(press(esc, { prompt: true }), []);
     assert.deepEqual(press({ ...esc, repeat: true }), []);
-    assert.deepEqual(press(esc), ['stopTurn']);
+    assert.deepEqual(press(esc), ['escStop']);
     assert.deepEqual(press(esc, { open: [{ id: 'helpModal' }], prompt: true }), ['closeModal:helpModal'], '开着的弹窗在最上面');
   });
   it('Ctrl+K：别的弹窗盖在上面时面板不在底下打开（也不让浏览器接手这个键）；没盖着照旧', () => {
     assert.deepEqual(press({ key: 'k', ctrlKey: true }, { covered: true }), ['preventDefault']);
     assert.deepEqual(press({ key: 'k', ctrlKey: true }), ['preventDefault', 'openPalette']);
+  });
+  it('看大图、看放大的流程图时，Ctrl+K 与 Ctrl+N 都不在底下动手；开着弹窗时 Ctrl+N 不在它底下换线程', () => {
+    for (const [cls, file] of [['.attachment-viewer-backdrop', 'js/chat-static-renderer.js'], ['.mermaid-lightbox', 'js/mermaid-runtime.js']]) {
+      assert.ok(read(file).includes(`'${cls.slice(1)}'`), cls + ' 是那一层真用的类名');
+      for (const key of ['k', 'n']) assert.deepEqual(press({ key, ctrlKey: true }, { shows: cls }), ['preventDefault'], key + ' ' + cls);
+    }
+    assert.deepEqual(press({ key: 'n', ctrlKey: true }, { covered: true }), ['preventDefault']);
+    assert.deepEqual(press({ key: 'n', ctrlKey: true }), ['preventDefault', 'startFromRail']);
   });
   it('Ctrl+K 那条选择器认得的正是「排在面板后面的弹窗」：静态弹窗都是面板的兄弟，设置页在它前面', () => {
     const html = read('index.html');

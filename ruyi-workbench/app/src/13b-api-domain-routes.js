@@ -46,6 +46,7 @@ async function handleMigrationApiRoutes(req, res, pathname) {
 
 // ── MCP 域:/api/mcp/import-folder、/api/mcp/import-config/scan|apply ─────────────────────────
 // The HyperLink window (13bq): review is local and never starts an engine. Session, workspace and registry come from the host.
+const mcpIdExists = asked => apiFailure('mcp.id_exists', asked, `已经有一个连接器「${asked.label}」(${asked.id})。没有改动它;确认之后才替换。`, 409);
 async function handleMcpApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/hyperlink/project') return RuyiHyperLink.page(req,res,false);
   if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return RuyiHyperLink.page(req,res,'preview');
@@ -53,7 +54,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
   if (await handleMigrationApiRoutes(req, res, pathname)) return true;
   // v1.0.2-S5: 从文件夹导入外部 MCP。POST /api/mcp/import-folder {path}(用户经 /api/pick-folder 选好的绝对
   // 路径)。读该文件夹下 ruyi-mcp.json 清单(≤32KB), 经 sanitizeExternalMcpServer 清洗, 尊重 externalMcpServers
-  // ≤10 上限, id 已存在则更新该条(否则追加), 持久化 config(writeConfig 原子写)并再生成 generateMcpConfig。
+  // ≤10 上限, id 已存在就先问(409 mcp.id_exists,带新旧命令;{confirm} 是对【这一次】看到的新旧两份点的头,有一份变了就再问), 持久化 config(writeConfig 原子写)并再生成 generateMcpConfig。
   // token 白名单已加; 审计 action 'mcp_import'; 响应附 server(env 值掩码防泄漏)。
   if (req.method === 'POST' && pathname === '/api/mcp/import-folder') {
     const body = await readJsonBody(req);
@@ -72,7 +73,8 @@ async function handleMcpApiRoutes(req, res, pathname) {
       return send(res, json({ ok: false, error: '该文件夹缺少有效的 ruyi-mcp.json 清单', template: MANIFEST_TEMPLATE }));
     }
     // cwd 缺省 = 该文件夹本身(相对 command 如 ./server.exe 由 cwd 保证; args 里的相对路径不改写)。
-    const withCwd = { ...raw, cwd: (typeof raw.cwd === 'string' && raw.cwd.trim()) ? raw.cwd : folder };
+    // 清单说自己「是从别家导进来的」(origin)不算数:用户亲手导入的就是如意自己的。
+    const withCwd = { ...raw, origin: undefined, cwd: (typeof raw.cwd === 'string' && raw.cwd.trim()) ? raw.cwd : folder };
     const cleaned = sanitizeExternalMcpServer(withCwd);
     if (!cleaned) return send(res, json({ ok: false, error: '清单无效:至少需要 id 与 command 两个字段', template: MANIFEST_TEMPLATE }));
     // 117n-M2:读-改-写整段进 mutateConfig 的临界区(此前裸 readConfig -> writeConfig,与并发的
@@ -81,7 +83,11 @@ async function handleMcpApiRoutes(req, res, pathname) {
       const list = Array.isArray(config.externalMcpServers) ? config.externalMcpServers.slice() : [];
       const existingIdx = list.findIndex(s => s && s.id === cleaned.id);
       let updated = false;
-      if (existingIdx >= 0) { list[existingIdx] = cleaned; updated = true; }
+      if (existingIdx >= 0) {
+        const { next, same, confirm, question } = mcpFolderReplacement(list[existingIdx], cleaned, folder);
+        if (!same && body.confirm !== confirm) return { abort: { ...question, confirm } };
+        list[existingIdx] = next; updated = true;
+      }
       else {
         if (isToolboxServerId(cleaned.id)) return { abort: 'reserved' };
         if (list.length >= 10) return { abort: 'limit' };
@@ -92,20 +98,24 @@ async function handleMcpApiRoutes(req, res, pathname) {
       config.dismissedMcpIds = (Array.isArray(config.dismissedMcpIds) ? config.dismissedMcpIds : []).filter(x => x !== cleaned.id);
       return { value: updated };
     });
+    if (!imp.ok && imp.value && imp.value.confirm) return send(res, mcpIdExists(imp.value));
     if (!imp.ok) return send(res, json({ ok: false, error: imp.value === 'reserved' ? 'toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id' : '外部 MCP 数量已达上限(最多 10 个),请先移除一个再导入' }));
     const next = imp.config; const updated = imp.value;
     // hunt2-mcp:同 id 覆盖导入 = 用户修好了这条连接器;旧进程 / 在途启动 / 失败冷却按 id 记账,不作废就还是旧的。
     invalidateMcpRuntime(cleaned.id);
     await generateMcpConfig().catch(() => {}); // 再生成 .mcp.json(缺失时不阻断导入)
+    const claudeKeeps = await claudeKeepsConnector(next, cleaned.id).catch(() => '');
+    void connectorsToClis(next);
     logEvent({ kind: 'mcp_import', id: cleaned.id, updated, source: folder });
     // 响应附清洗后的条目, env 值掩码(参考 apiKey 掩码模式, 防泄漏 token 类环境变量)。
     // 107-S0b:改用与 GET /api/status 同一个 MCP 掩码 —— 修前只遮 env,远程清单的 headers 与 args 里的 `--token xyz` 原样回显。
-    const serverEcho = maskExternalMcpServerForDisplay(cleaned);
-    return send(res, json({ ok: true, ...(updated ? { updated: true } : { added: true }), server: serverEcho }));
+    const serverEcho = maskExternalMcpServerForDisplay(next.externalMcpServers.find(s => s && s.id === cleaned.id) || cleaned);
+    return send(res, json({ ok: true, ...(updated ? { updated: true } : { added: true }), ...(claudeKeeps ? { claudeKeeps } : {}), server: serverEcho }));
   }
   // 48c: MCP 配置导入器 v1 -- 从 Claude Code / Codex 配置导入(03 §4.1)。两步:scan(发现+冲突检测) -> apply(勾选写回)。
   //   POST /api/mcp/import-config/scan { paths?: [...] }  -- paths 缺省自动发现 ~/.claude.json + ~/.codex/config.toml
-  //   POST /api/mcp/import-config/apply { servers: [{id,label,command,args,env,cwd}] }  -- 只导 stdio(unsupported 跳过),id 撞名更新,≤10 上限
+  //   POST /api/mcp/import-config/apply { servers: [{id,label,command,args,env,cwd}], confirm?: {id: 点头的那一份} }  -- unsupported 跳过,≤10 上限;
+  //   id 已经有了就与从文件夹导入一样先问(409 mcp.id_exists,一次问一个,这一次什么都不写)
   if (req.method === 'POST' && pathname === '/api/mcp/import-config/scan') {
     const body = await readJsonBody(req);
     const config = await readConfig();
@@ -120,7 +130,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
   }
   if (req.method === 'POST' && pathname === '/api/mcp/import-config/apply') {
     const body = await readJsonBody(req);
-    const incoming = Array.isArray(body && body.servers) ? body.servers : [];
+    const incoming = Array.isArray(body && body.servers) ? body.servers : [], agreed = body && body.confirm && typeof body.confirm === 'object' ? body.confirm : {};
     // 117n-M2:同 import-folder,合并 + 上限 + dismissed 记账整段进 mutateConfig 的临界区。
     const imp = await mutateConfig(async (config) => {
       const list = Array.isArray(config.externalMcpServers) ? config.externalMcpServers.slice() : [];
@@ -130,12 +140,17 @@ async function handleMcpApiRoutes(req, res, pathname) {
         // 解析期 unsupported 标记(如远程缺 url)仍跳过。
         if (raw && raw.unsupported) { skipped.push({ id: String(raw && raw.id || ''), reason: String(raw.unsupported) }); continue; }
         const srv = sanitizeExternalMcpServer(raw); // 复用 import-folder 同款清洗(stdio:需 id+command;远程:需 id+http(s) url)
-        if (!srv) { skipped.push({ id: String(raw && raw.id || ''), reason: '无效条目(缺 id/command/url)' }); continue; }
+        if (!srv) { skipped.push({ id: String(raw && raw.id || ''), code: 'mcp.manifest_invalid', reason: '无效条目(缺 id/command/url)' }); continue; }
+        if (added.includes(srv.id) || updated.includes(srv.id)) { skipped.push({ id: srv.id, code: 'mcp.named_twice', reason: '同一个 id 在这次导入里出现了两次,只用了前面那一条' }); continue; }
         const idx = list.findIndex(s => s && s.id === srv.id);
-        if (idx >= 0) { list[idx] = srv; updated.push(srv.id); }
-        else if (isToolboxServerId(srv.id)) skipped.push({ id: srv.id, reason: 'toolbox- 开头的 id 留给扩展组件，请换一个 id' });
+        if (idx >= 0) {
+          const { next, same, confirm, question } = mcpFolderReplacement(list[idx], srv, srv.cwd);
+          if (!same && !(Object.hasOwn(agreed, srv.id) && agreed[srv.id] === confirm)) return { abort: { ...question, confirm } };
+          list[idx] = next; updated.push(srv.id);
+        }
+        else if (isToolboxServerId(srv.id)) skipped.push({ id: srv.id, code: 'mcp.id_reserved', reason: 'toolbox- 开头的 id 留给扩展组件，请换一个 id' });
         else {
-          if (list.length >= 10) { skipped.push({ id: srv.id, reason: '外部 MCP 数量已达上限(10)' }); continue; }
+          if (list.length >= 10) { skipped.push({ id: srv.id, code: 'mcp.too_many', reason: '外部 MCP 数量已达上限(10)' }); continue; }
           list.push(srv); added.push(srv.id);
         }
       }
@@ -146,12 +161,16 @@ async function handleMcpApiRoutes(req, res, pathname) {
       config.dismissedMcpIds = (Array.isArray(config.dismissedMcpIds) ? config.dismissedMcpIds : []).filter(x => !reImported.has(x));
       return { value: { added, updated, skipped } };
     });
+    if (!imp.ok && imp.value && imp.value.confirm) return send(res, mcpIdExists(imp.value));
     if (!imp.ok) return send(res, json({ ok: false, error: '没有可导入的条目', skipped: imp.value.skipped }));
     const next = imp.config; const { added, updated, skipped } = imp.value;
     for (const id of [...added, ...updated]) invalidateMcpRuntime(id);   // 同 import-folder:作废旧运行时状态
     await generateMcpConfig().catch(() => {});
+    const keeps = {};   // 哪几条在 Claude Code 里还是原来的样子(同 import-folder 的 claudeKeeps,按 id)
+    for (const id of updated) { const kept = await claudeKeepsConnector(next, id).catch(() => ''); if (kept) keeps[id] = kept; }
+    void connectorsToClis(next);
     logEvent({ kind: 'mcp_import', ids: [...added, ...updated], added: added.length, updated: updated.length, source: 'import-config' });
-    return send(res, json({ ok: true, added, updated, skipped }));
+    return send(res, json({ ok: true, added, updated, skipped, ...(Object.keys(keeps).length ? { claudeKeeps: keeps } : {}) }));
   }
   // ── 第55波 EC-C 55a: MCP 运维闭环 -- 统一连接器读模型 + 健康探针 ──
   // GET /api/mcp/connectors?probe=1  -> 统一清单(desktop/config/drop-in 三源 + source/transport/
@@ -174,7 +193,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     if (!id) return send(res, json({ ok: false, error: 'id is required' }, 400));
     const config = await readConfig();
     const entry = resolveExternalMcpServers(config).find(e => e.id === id);
-    if (!entry) return send(res, json({ ok: false, error: '连接器不在当前启用清单内(可能已禁用或未配置): ' + id }, 404));
+    if (!entry) return send(res, apiFailure('mcp.connector_off', { id }, '连接器不在当前启用清单内(可能已禁用或未配置): ' + id, 404));
     const health = await probeMcpConnector(entry, { timeoutMs: Math.max(2000, Number(body.timeoutMs) || 10000) });
     logEvent({ kind: 'mcp_connector_probe', id, status: health.status, category: health.category || null });
     return send(res, json({ ok: true, health }));
@@ -202,7 +221,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     // 审计,全部下沉进 mutateMcpConnector(04),与工具面 mcp_configure 共用同一条路径。这里只剩 HTTP 形状。
     const r = await mutateMcpConnector({ op: 'set-enabled', id, enabled });
     if (!r.ok) return send(res, json({ ok: false, error: r.error }, r.status));
-    return send(res, json({ ok: true, id, enabled, ...(r.warning ? { warning: r.warning } : {}) }));
+    return send(res, json({ ok: true, id, enabled, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: r.claudeKeeps } : {}) }));
   }
   // DELETE /api/mcp/connectors {id} -> 删除用户连接器(持久化;删后即卸载,重启不复活)。
   if (req.method === 'DELETE' && pathname === '/api/mcp/connectors') {
@@ -213,7 +232,16 @@ async function handleMcpApiRoutes(req, res, pathname) {
     // 遮蔽告知(55b 对抗审查那条:删除遮蔽同 id drop-in 的 config 条目后 drop-in 版本会静默接管)。
     const r = await mutateMcpConnector({ op: 'remove', id });
     if (!r.ok) return send(res, json({ ok: false, error: r.error }, r.status));
-    return send(res, json({ ok: true, id, removed: true, ...(r.warning ? { warning: r.warning } : {}) }));
+    return send(res, json({ ok: true, id, removed: true, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: r.claudeKeeps } : {}) }));
+  }
+  // GET: which tools the component entry of Claude Code lacks (01 claudeDesktopEntryGap). POST: write it again, only on the user's click.
+  if (req.method === 'GET' && pathname === '/api/mcp/claude-component') {
+    return send(res, json({ ok: true, missing: (await claudeDesktopEntryGap(await readConfig()))?.missing || [] }));
+  }
+  if (req.method === 'POST' && pathname === '/api/mcp/claude-component') {
+    const { failed, written = false } = await rewriteClaudeDesktopEntry();
+    logEvent({ kind: 'claude_component_entry', result: failed || (written ? 'written' : 'nothing') });
+    return send(res, failed ? apiFailure(failed, {}, 'the component entry of Claude Code was not written', 502) : json({ ok: true, written }));
   }
   return false;
 }
@@ -365,14 +393,10 @@ const STEER_REFUSAL = Object.freeze({
 });
 const steerRefusal = which => ({ kind: 'json', body: { ok: false, error: { ...STEER_REFUSAL[which], params: {} } } });
 // 附件只按上传 id/name 重定位,绝不把请求里的 path 当可读文件。与普通消息使用同一上传目录。
-async function steerAttachments(raw, sessionId, live) {
+async function steerAttachments(raw) {
   if (raw == null) return [];
   if (!Array.isArray(raw) || raw.length > 12) throw new Error('最多递送 12 个上传附件');
   if (!raw.length) return [];
-  const checkSealed = (!live || (live.kind === 'openai' && live.vision === true)) &&
-    typeof MediaImageHooks !== 'undefined' && typeof MediaImageHooks.assertSealedSteerReference === 'function' &&
-    raw.some(item => typeof item?.protectedImage?.reference === 'string');
-  const config = checkSealed ? await readConfig() : null;
   const root = await fsp.realpath(paths.uploads);
   // 81-P0 baseline repair: realpath upload containment stays local, avoiding a new bridge-guard cycle.
   const insideUploads = file => {
@@ -384,12 +408,6 @@ async function steerAttachments(raw, sessionId, live) {
     const { id, name } = item || {};
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || typeof name !== 'string' || !name || name.length > 200 || sanitizeFsSegmentName(name) !== name || /[. ]$/.test(name)) throw new Error('附件记录无效,请重新上传');
     const image = /\.(png|jpe?g|gif|webp|bmp)$/i.test(name);
-    if (image && config?.workDataEncryptionV1 === true && config.privacyModeV1 !== 'off') {
-      const file = { id, name, kind: 'image', sealed: true, protectedImage: { reference: item.protectedImage?.reference } };
-      await MediaImageHooks.assertSealedSteerReference(file, sessionId, config);
-      out.push(file);
-      continue;
-    }
     const file = await fsp.realpath(path.join(root, id, name));
     const stat = await fsp.stat(file);
     if (!insideUploads(file) || !stat.isFile()) throw new Error('附件已不可用,请重新上传');
@@ -397,9 +415,7 @@ async function steerAttachments(raw, sessionId, live) {
     out.push({ id, name, path: file, size: stat.size, ...(image ? { kind: 'image' } : {}),
       ...(typeof item.protectedImage?.reference === 'string' ? { protectedImage: { reference: item.protectedImage.reference } } : {}),
       ...(sendPath && insideUploads(sendPath) ? { sendPath } : {}),
-      ...(typeof item.textPreview === 'string' ? { textPreview: item.textPreview.slice(0, 12000) } : {}),
-      ...(typeof item.ocrText === 'string' ? { ocrText: item.ocrText.slice(0, 12000) } : {}),
-      ...(typeof item.transcript === 'string' ? { transcript: item.transcript.slice(0, 12000) } : {}) });
+      ...attachmentWords(item, 12000) });
   }
   return out;
 }
@@ -412,16 +428,15 @@ async function steerSessionCore(input) {
   let text = normalizeSteerText(o.text);
   if (text.length > STEER_TEXT_MAX) return { kind: 'failure', code: 'request.invalid', detail: { field: 'text', maxChars: STEER_TEXT_MAX }, message: '插话超过 ' + STEER_TEXT_MAX + ' 字符，未发送。请改用文件或分开发送。', status: 400 };
   if (!sessionId) return { kind: 'failure', code: 'session.id_invalid', detail: {}, message: 'invalid sessionId', status: 400 };
-  const live = activeChildren.get(sessionId);
   let attachments;
-  try { attachments = await steerAttachments(o.attachments, sessionId, live); }
+  try { attachments = await steerAttachments(o.attachments); }
   catch { return { kind: 'failure', code: 'request.invalid', detail: {}, message: '附件无效或已不可用,请重新上传', status: 400 }; }
   if (!text && !attachments.length) return { kind: 'failure', code: 'request.field_required', detail: { field: 'text' }, message: 'text or attachments is required', status: 400 };
   if (!text) text = ('[附件] ' + attachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '));
   const mode = o.mode == null ? 'queue' : o.mode;
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
   const reg = activeChildren.get(sessionId);
-  if (!reg || (reg !== live && attachments.some(file => file.sealed === true))) return steerRefusal('noLiveTurn');
+  if (!reg) return steerRefusal('noLiveTurn');
   if (reg.kind === 'kimi-acp') {
     // Kimi ACP 0.37.x has no native mid-prompt steering method. Keep the ACP process/session alive and
     // enqueue a follow-up session/prompt immediately after the active prompt settles. This preserves native
@@ -972,7 +987,9 @@ async function maybeTranscribeAudioAttachment(file) {
     const prompt = await voiceLexiconAsrPromptFor(resolved.provider, '');   // 59 号文:个人词当提示(会议录音里的人名、项目名)
     const result = await transcribeAudioViaProvider(resolved.provider, resolved.asrModel, { audio, contentType: mime, filename: file.name, language: '', prompt });
     if (result.failure) { file.transcribeError = result.failure.code; return; }
-    file.transcript = String(result.text || '').slice(0, 12000);
+    const said = String(result.text || '');
+    file.transcript = attachmentHead(said, 12000);
+    if (said.length > file.transcript.length) file.transcriptChars = said.length;
   } catch { file.transcribeError = 'asr.internal'; }
 }
 // v1.9 图片输入增强(与上面音频转写同模具:尽力而为、绝不 throw、未配置/缺席零行为):
@@ -1008,7 +1025,10 @@ async function maybeOcrImageAttachment(file) {
     if (!result || result.ok === false) return;
     const text = typeof result.text === 'string' ? result.text
       : (typeof result.content === 'string' ? result.content : '');
-    if (text.trim()) file.ocrText = text.slice(0, IMAGE_OCR_MAX_CHARS);
+    if (text.trim()) {
+      file.ocrText = attachmentHead(text, IMAGE_OCR_MAX_CHARS);
+      if (text.length > file.ocrText.length) file.ocrChars = text.length;
+    }
   } catch (error) { file.ocrError = error.code === 'privacy.media_not_supported' ? error.code : 'ocr.internal'; }
 }
 

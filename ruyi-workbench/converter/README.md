@@ -1,12 +1,12 @@
 # 转换程序：把加密的数据转成普通数据
 
-如意 3.1 的预览版和候选版有过一个实验功能「工作数据加密」，它已经停止。这个程序把那样的数据转成普通数据。
+如意 3.1 的预览版和候选版有过一个实验功能「工作数据加密」，它已经取消；从 3.3 起，如意不再打开加密的数据，只显示一页说明。这个程序把那样的数据转成普通数据。
 它单独运行，不需要先打开如意，也不联网。**原来的文件夹只读取，一个字节都不改。**
 
 ## 怎么用
 
-- 如意还能打开：设置 → 通用 → 权限与安全 → 备份与恢复 → 「转成普通数据」。
-- 如意打不开（例如重装系统后密钥锁住了）：先退出如意，双击安装文件夹里的 `Convert-Encrypted-Data.cmd`，按提示操作。只有一个旧的恢复包时，在它问数据文件夹的地方填恢复包文件。
+- 双击安装文件夹里的 `Convert-Encrypted-Data.cmd`，按提示操作。3.3 的说明页可以开着；3.2 或更早的版本要先退出。只有一个旧的恢复包时，在它问数据文件夹的地方填恢复包文件。
+- 以前关掉过加密，数据里还留着个别加密的旧文件，备份因此停下来：设置 → 通用 → 权限与安全 → 备份与恢复 → 「转成普通数据」，用的也是这个程序。
 - 密钥打不开时，要有以前导出的「完整恢复包」和它的口令。没有恢复包，这样的数据谁也打不开。
 
 命令行（可以不提问直接运行）：
@@ -25,7 +25,7 @@ Convert-Encrypted-Data.cmd --yes --package 恢复包 --to 新文件夹 --passwor
 - `conversion-report.txt` 写明转了多少、有没有缺口。磁盘没有接上、附件目录缺失、内容损坏时会先停下来说明；接上磁盘再试，或者选择跳过。解不开的原件放在 `not-converted`。
 - **有缺口时，请留着原来的文件夹**：没能带过来的内容和唯一的密钥都在那里。
 - 有两种情况谁也看不出来：聊天或日志末尾整行被删掉，以及某条记录被换成它自己更早的样子。
-- 指向别处的文件夹链接会照样建好；指向旧数据文件夹里面的，把内容复制过来。模型密钥和机器人密钥锁在原来的 Windows 账户时：恢复包里有钥匙就改锁到当前账户，没有就放到 `locked-from-backup`，以后重新填写。
+- 指向别处的文件夹链接会照样建好；指向旧数据文件夹里面的，把内容复制过来。模型密钥锁在原来的 Windows 账户时：恢复包里有钥匙就改锁到当前账户，没有就放到 `locked-from-backup`，以后重新填写。以前机器人的密钥也会改锁，没有钥匙就原样留着。
 - 搜索索引和网页缓存没有带过来，如意会自己重建。
 - 原来的文件夹还在。确认新数据没有问题以后，由你自己删除。里面除了密文，也可能有启用加密以前留下的明文旧文件。
 
@@ -46,7 +46,8 @@ at the end of a log-like file, and a record that was replaced by an older state 
 
 **Other locked keys.** `credential-vault-v1.json` (model keys, entropy `ruyi.credential-vault.v1:<instanceId>`) and
 `external-bot-credentials.json` (entropy `ruyi.external-bot-credentials.v1:<binding as JSON>`) are locked to the Windows account on
-their own. `lib/locks.cjs` locks them again with what the recovery package holds, or sets them aside in `locked-from-backup`.
+their own. `lib/locks.cjs` locks them again with what the recovery package holds. Without that the vault is set aside in
+`locked-from-backup`; the bot file stays as it is, because 3.3 has no bots any more and reads it nowhere.
 
 **Key.** 32 random bytes and an `instanceId` for each data folder. `work-data-key-v1.json` = `{schema:1, instanceId,
 protectedKey}`; `protectedKey` is Windows DPAPI (current user) with the additional entropy `ruyi.work-data.v1:<instanceId>`.

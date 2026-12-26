@@ -15,7 +15,8 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
     const bases = () => [...new Set([host.base(), ...aliases, ...(selected ? [selected.canonicalBase] : [])])];
     function mode(legacy) {
       if (status === 'binding' || status === 'failed') fail('unavailable');
-      return selected?.present ? selected.mode === 'encrypted' : legacy === true;
+      // 3.3: a folder without a list that was opened is plain (01v DataSigns looked). A switch in its settings was left behind.
+      return selected?.present ? selected.mode === 'encrypted' : status !== 'bound' && legacy === true;
     }
     function requireOwner(owner, canonicalBase) {
       if (!owner || !Array.isArray(owner.roots) || !owner.roots.some(root => key(root) === key(canonicalBase))) fail('ownership_required');

@@ -30,7 +30,7 @@ test('maintenance waits for an owned index cancellation and preserves unrelated 
 });
 test('encrypted source scan cooperatively stops and closes before returning on abort',async t=>{const f=await producer({enabled:true});t.after(()=>f.close());await f.put('A',Array.from({length:8},(_,n)=>({role:'user',id:'m'+n,content:'synthetic '+n})));let leases=0;f.keys.snapshot=async()=>{leases++;return {key:Buffer.from(f.master),instanceId:f.instanceId,release(){leases--;}};};const signal=new AbortController();let visits=0;await a.rejects(f.api.source.scan('A',async()=>{visits++;signal.abort();},{signal:signal.signal}),error=>error.name==='AbortError');a.equal(visits,1);a.equal(leases,0,'key leases are released before returning');await delay(20);a.equal(visits,1,'no detached scan continues after rejection');});
 test('scan check observes deadline during a multi-row source and propagates exact sentinel',async t=>{const f=await producer({enabled:true});t.after(()=>f.close());await f.put('A',Array.from({length:8},(_,n)=>({role:'user',id:'m'+n,content:'synthetic '+n})));const timeout=Object.freeze(Error('synthetic deadline'));let visits=0;await a.rejects(f.api.source.scan('A',async()=>{visits++;},{check:()=>{if(visits>=2)throw timeout;}}),error=>error===timeout);a.equal(visits,2);await delay(20);a.equal(visits,2);});
-async function setup(t,revoke){const f=await consumer();t.after(()=>f.close());let clock=0;f.context.Date=class extends Date{static now(){return clock;}};const ns=vm.runInContext('SessionFullTextConsumers',f.context);let denied=false,searches=0;const api=ns.create({searchBudgetMs:1,readConfig:async()=>({sessionSearchIndexV1:true}),configGeneration:()=>0,uiAuthority:async()=>({scopeId:'ui',assert(){if(denied)throw Object.assign(Error('denied'),{code:'privacy.denied'});},async revalidate(){}}),modelAuthority:async()=>{throw Error('unused');},source:()=>({epoch:async()=> 'epoch',sequence:()=>0,inspect:async()=>null,scan:async()=>{}}),catalog:async()=>{clock=100;if(revoke)denied=true;return [];},metadata:x=>x,projectKey:()=>'',terms:q=>q.split(' '),redact:x=>x,privacy:f.privacy,bindIndex:()=>({coverage:async()=>({phase:'idle',pendingSessions:0}),search:async()=>{searches++;throw Error('must not run after deadline');}})});return{api,searches:()=>searches};}
+async function setup(t,revoke){const f=await consumer();t.after(()=>f.close());let clock=0;f.context.Date=class extends Date{static now(){return clock;}};const ns=vm.runInContext('SessionFullTextConsumers',f.context);let denied=false,searches=0;const api=ns.create({searchBudgetMs:1,readConfig:async()=>({sessionSearchIndexV1:true}),configGeneration:()=>0,uiAuthority:async()=>({scopeId:'ui',assert(){if(denied)throw Object.assign(Error('denied'),{code:'privacy.denied'});},async revalidate(){}}),modelAuthority:async()=>{throw Error('unused');},source:()=>({epoch:async()=> 'epoch',sequence:()=>0,inspect:async()=>null,scan:async()=>{}}),catalog:async()=>{clock=100;if(revoke)denied=true;return [];},metadata:x=>x,projectKey:()=>'',terms:q=>q.split(' '),redact:x=>x,privacy:f.privacy,bindIndex:()=>({backgroundKick(){},coverage:async()=>({phase:'idle',pendingSessions:0}),search:async()=>{searches++;throw Error('must not run after deadline');}})});return{api,searches:()=>searches};}
 test('consumer reports explicit partial deadline only after authorized cleanup',async t=>{const {api,searches}=await setup(t,false);const out=await api.withUI({}, {}, null,()=>api.search('query',5));a.equal(out.ok,true);a.equal(out.partial,true);a.equal(out.reason,'deadline');a.equal(out.coverage.complete,false);a.equal(searches(),0);});
 test('thread rail renders unmeasured deadlines distinctly from a measured zero',async t=>{
  const {api}=await setup(t,false),out=await api.withUI({}, {}, null,()=>api.search('大巴',5));
@@ -39,7 +39,7 @@ test('thread rail renders unmeasured deadlines distinctly from a measured zero',
  const render=functionBlock(fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/public/js/session-experience.js'),'utf8'),'renderSessions');
  // 150 号文 U11:说明的判据搬进了纯函数模块 session-search-state.js(renderSessions 从那里 import),vm 视图把它一并递进去。
  const {sessionSearchNotices}=await import(require('node:url').pathToFileURL(path.join(__dirname,'../../ruyi-workbench/app/public/js/session-search-state.js')).href);
- const node={};const view={railRenderer:null,$:()=>node,t:(key,values)=>key+(values?JSON.stringify(values):''),sessionSearchQuery:()=>out.query,sessionSearchState:out,sessionSearchNotices};
+ const node={};const view={railRenderer:null,$:()=>node,t:(key,values)=>key+(values?JSON.stringify(values):''),sessionSearchQuery:()=>out.query,sessionSearchState:out,sessionSearch:{current:()=>view.sessionSearchState},sessionSearchNotices};
  vm.runInNewContext(render+'\nrenderSessions();',view);
  a.equal(node.textContent,'session.searchProgressUnavailable');
  view.sessionSearchState={query:out.query,coverage:{phase:'idle',indexedSessions:0,sessions:400}};
@@ -55,11 +55,11 @@ test('real session route and threads_search do not publish a zero when the deadl
  const {req,res}=f.request();Object.assign(req,{method:'GET',url:'/api/sessions/search?q='+encodeURIComponent('大巴')});
  await handleSessionApiRoutes(req,res,'/api/sessions/search');
  a.equal(res.payload.reason,'deadline');a.equal(res.payload.coverage.indexedSessions,null);
- calls=-1;const result=await threadHistorySearch({q:'大巴'},f.ctx);   // 入口自己先读一次钟(逐词再搜的时限),真正的搜索从第二次起
+ calls=0;const result=await threadHistorySearch({q:'大巴'},f.ctx);
  a.equal(result.reason,'deadline');a.equal(result.partial,true);a.equal(result.indexed,null);
 });
 test('real thread rail preview returns an authorized title before any cold shard build',async t=>{
- const f=await consumer();t.after(()=>f.close());
+ const f=await consumer();t.after(()=>f.close());f.stopClock();   // about the order, not about the time limit
  await f.put('A',[{role:'user',id:'a',content:'开场记录'}],{head:{title:'大巴乘车备忘',kind:'mission',cwd:f.directory}});
  await f.put('Z',[{role:'user',id:'z',content:'周末那班大巴'}],{head:{title:'末段线程',kind:'mission',cwd:f.directory}});
  const {handleSessionApiRoutes}=f.installEntrypoints();
@@ -97,7 +97,7 @@ test('cold thread queries prepare bounded slices and find a later session on rep
    a.equal(found.results.some(row=>row.reference.session?.id==='S32'||row.reference.sessionId==='S32'),false);
  }
  // A slice long enough for the rest (the default 1.5 s does this in an idle process; fixed here so load cannot flake it).
- const progress=await index.prepare(null,{incremental:true,threadSearch:true,sliceMs:60000});
+ const progress=await index.prepare(null,{incremental:true,threadSearch:true,sliceMs:3600000});
  const found=await index.search('大巴',null,5);
  a.equal(found.coverage.indexedSessions,33,'one call finishes the library when the time slice allows (was 16 per call)');a.equal(progress.done,true);
  a.equal(found.results.some(row=>row.reference.session?.id==='S32'||row.reference.sessionId==='S32'),true);

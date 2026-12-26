@@ -112,7 +112,7 @@ test('the actual turn entry refuses admission while guarded rewind awaits storag
   Object.assign(f.ctx, {
     readConfig: async () => ({}), loadSession: async () => ({ id: 's', todos: [] }),
     AGENT_WAKE_SOURCE: 'agent_wake', EXCLUSIVE_TURN_SOURCES: new Set(),
-    resolvePermissionMode: () => 'default', permissionModeFrom: () => '',
+    resolvePermissionMode: () => 'default', permissionModeFrom: () => '', permissionModeBasisOf: () => ({ own: '', global: '' }), roundRights: async ({ config }) => config,
     configForSessionEngineRoute: config => config, agentWakeChain: new Map(), commandWakeChain: new Map(), COMMAND_WAKE_MAX: 3, agentWakeSuppressed: new Set(), dropAgentWakeRetry() {}, agentWakeSettled() {},
     sessionEngineRouteScopeOverrides: new Map(), presentAttachments: async rows => rows || [],
     makeId: () => { registered++; return 'B'; }, bindDriverRun: () => { registered++; },
@@ -282,7 +282,7 @@ function undoFixture(response = { ok: true, filesReverted: [{ keptCopy: 'k' }] }
     api: async (url, options) => { calls.push({ url, body: JSON.parse(options.body) }); return response; }, giveBack: words => returned.push(words),
     showActProblem: (_row, text) => problems.push(text), t: (key, params) => params?.error || key,
     stewardActErrorMessage: () => '',
-    stewardErrorText: value => typeof value === 'object' ? value?.code : value, stewardPlainReason: value => String(value || ''),
+    stewardErrorText: value => typeof value === 'object' ? value?.code : value, stewardReason: value => String((typeof value === 'object' ? value?.code : value) || ''),
     settleRow: (...args) => settled.push(args), appendSteward() {}, pickTarget() {},
     toastKeptCopies: rows => kept.push(rows),
   });

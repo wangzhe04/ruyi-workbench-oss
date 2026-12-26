@@ -1,19 +1,20 @@
 'use strict';
 // 真浏览器里的两条线程(甲:你开的;乙:管家开的)和两个视角(工作台、管家右栏)。给「对一条线程说话」的几件测试用:
-//   const p = await startTwoViews({ ok, prefix, config?, beforeServe?, provider? });   provider(c) 先看一眼假模型的请求,自己答了就回 true。   … await p.close();
+//   const p = await startTwoViews({ ok, prefix, config?, beforeServe?, provider?, serverEnv? });   provider(c) 先看一眼假模型的请求,自己答了就回 true。follow:false = 这一页看不了别处起的回合(lib/no-follow.js),它手上的状态会旧。   … await p.close();
 // 假模型认这几句话:「慢-xxx」挂着,p.held.get('慢-xxx')() 放行;「问我…」提一道题;「要批准…」申请写文件;其余回「记下了。」
 const fs = require('fs'), path = require('path');
 const { startBrowserFixture, sleep } = require('./browser-fixture');
+const { noFollow } = require('./no-follow');
 const q = JSON.stringify;
 const AT = {
   bench: { box: 'promptInput', tray: 'attachmentTray', file: 'fileInput', send: 'sendBtn' },
   column: { box: 'stewardDrawerInput', tray: 'stewardDrawerAttachTray', file: 'stewardDrawerFile', send: 'stewardDrawerSendBtn' },
 };
 
-async function startTwoViews({ ok, prefix, config = {}, beforeServe = () => {}, provider = () => false }) {
+async function startTwoViews({ ok, prefix, config = {}, beforeServe = () => {}, provider = () => false, follow = true, serverEnv = {} }) {
   const a = { title: '你开的' }, b = { title: '管家开的' }, held = new Map(), freed = new Set();
   const fx = await startBrowserFixture({
-    ok, prefix, width: 1500, height: 950, config: { permissionMode: 'default', stewardThreadBriefV1: false, uiMode: 'pro', questionTimeoutMs: 120000, permissionTimeoutMs: 120000, ...config },
+    ok, prefix, serverEnv, width: 1500, height: 950, config: { permissionMode: 'default', stewardThreadBriefV1: false, uiMode: 'pro', questionTimeoutMs: 120000, permissionTimeoutMs: 120000, ...config },
     beforeServe(f) {
       for (const [i, thread] of [a, b].entries()) { thread.cwd = path.join(f.root, 'folder-' + i); fs.mkdirSync(thread.cwd); }
       fs.writeFileSync(path.join(f.root, '说明.txt'), '附件里的字'); fs.writeFileSync(path.join(f.root, '第二份.txt'), '另一份');
@@ -44,7 +45,7 @@ async function startTwoViews({ ok, prefix, config = {}, beforeServe = () => {}, 
   const ev = expr => fx.evaluate(expr), until = (expr, n = 250) => fx.waitForEval(expr, n);
   const eventually = async (look, n = 200) => { for (let i = 0; i < n; i++) { const value = await look(); if (value) return value; await sleep(50); } return null; };
   // 没读到(5xx、一时读不了)不是「空着」:再读,并留一行。
-  const read = id => eventually(async () => { const r = await fx.request('GET', `/api/sessions/${id}?view=transcript`); if (r.json?.session) return r.json; console.log(`INFO 读线程没读到:${r.status} ${q(r.json || '').slice(0, 200)}`); return null; });
+  const read = id => eventually(async () => { const r = await fx.request('GET', `/api/sessions/${id}?view=transcript`); if (r?.json?.session) return r.json; console.log(`INFO 读线程没读到:${r?.status} ${q(r?.json || '').slice(0, 200)}`); return null; });
   const row = thread => `document.querySelector('#railList [data-session-id="${thread.id}"] .steward-board-thread-title')`;
   const p = { fx, a, b, held, at: AT, ev, until, eventually, read, sleep,
     // 线程此刻的通道(turn = 空着,回合也收完了尾)
@@ -81,6 +82,7 @@ async function startTwoViews({ ok, prefix, config = {}, beforeServe = () => {}, 
     reload: async () => { await ev('(window.__old = 1, location.reload(), true)'); await until(`window.__old ? null : (window.state && window.state.config && document.getElementById('railList') ? 1 : null)`); await sleep(500); },
     close: async () => { for (const go of held.values()) go(); await fx.close(); },
   };
+  if (!follow) { await noFollow(fx.cdp); await p.reload(); }
   return p;
 }
 

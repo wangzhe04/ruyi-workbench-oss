@@ -186,7 +186,7 @@ test('[B] tier-mismatch / 控制面不能经代理 / 参数不是完整 JSON →
     ['tool_invoke_edit', { ok: false, error: 'control-plane tools cannot be invoked through a proxy' }, 'edit'],
     // 早期版本(严格相等档位)的措辞,没有 code 字段:真机历史里留着,靠文案前缀认
     ['tool_invoke_edit', { ok: false, error: "risk tier mismatch: file_read is 'read', not 'edit'" }, 'edit'],
-    // 09-workflow toolArgsRefusal(两句 + argsInvalid 结构位)
+    // 06x toolArgsRefusal(两句 + argsInvalid 结构位)
     ['file_write', { ok: false, argsInvalid: true, error: '工具调用参数不是完整的 JSON 对象,该调用未执行;请按工具的参数格式给出完整参数后重试' }, 'edit'],
     ['file_write', { ok: false, argsInvalid: true, error: '工具调用参数被截断(模型输出达到上限),该调用未执行;请把内容拆小(分几次写入)后重试' }, 'edit'],
     ['file_write', { ok: false, error: '工具调用参数不是完整的 JSON 对象' }, 'edit'],       // 没有结构位时靠文案

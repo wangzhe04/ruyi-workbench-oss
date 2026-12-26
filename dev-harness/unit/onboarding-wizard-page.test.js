@@ -25,16 +25,16 @@ const closeSettings = () => { settings.classList.add('hidden'); page.fire(settin
 // Esc in app.js: the uppermost window that is not hidden.
 const escape = () => { const top = document.querySelectorAll('.modal-backdrop:not(.hidden)').at(-1); if (top.__cancel) top.__cancel(); else closeSettings(); };
 
-async function guide(answer = { ok: true }, startStep = '') {
-  const calls = [], state = { sessions: [], playbooks: [], config: { locale: 'zh-CN', permissionMode: 'auto', providers: [] },
+async function guide(answer = { ok: true }, startStep = '', { config = {}, commandLine } = {}) {
+  const calls = [], state = { sessions: [], playbooks: [], config: { locale: 'zh-CN', permissionMode: 'auto', providers: [], ...config },
     status: { providerPresets: [{ id: 'openai-compatible', label: 'Custom', baseUrl: '', defaultModel: '', models: [] }] } };
   const api = async (url, options) => {
     const body = options?.body ? JSON.parse(options.body) : null;
     calls.push({ url, body });
     if (url === '/api/config') { Object.assign(state.config, body); return { ok: true, config: state.config }; }
-    return url === '/api/provider/test' ? answer : { ok: true };
+    return url === '/api/provider/test' ? typeof answer === 'function' ? answer(body.provider) : answer : { ok: true };
   };
-  const domain = make({ state, api, el, t, toast, doc: document, openSettings,
+  const domain = make({ state, api, el, t, toast, doc: document, openSettings, commandLine,
     providerDraftFromPreset: preset => ({ id: preset.id, label: preset.label, baseUrl: '', apiKey: '', model: preset.defaultModel, models: [] }) });
   domain.openOnboardingWizard({ startStep });
   await page.wait();
@@ -96,4 +96,177 @@ test('a listed name and an empty field choose from the list as before', async ()
   wizard().__close();
   await tested(listed, '');
   assert.deepEqual([field('model').value, field('model').options.length], ['list-a', 2]);
+});
+
+// ── The last page ──
+const READY = () => t('onboarding.wizard.done.title');
+const last = () => ({ title: field('done')?.querySelector('h4').textContent, text: field('done')?.textContent || '', top: document.querySelector('.onboard-wiz-counter').textContent,
+  cards: document.querySelectorAll('.onboard-wiz-playbook').length, status: document.querySelector('.onboard-wiz-status').textContent });
+const press = async name => { field(name).click(); await page.wait(20); };
+const toEnd = async () => { for (let i = 0; i < 8 && !field('finish'); i++) await press('next'); };
+const toasts = () => document.getElementById('toastTray').textContent;
+const neverReady = () => { const now = last(); assert.ok(!(now.title + now.top + now.text).includes(READY()), now.title); return now; };
+
+test('the key page was skipped: the last page says what is missing and leads back there; "ready" is not said, not on leaving either', async () => {
+  await guide({ ok: true }, 'provider');
+  await press('skipstep'); await toEnd();
+  const now = neverReady();
+  assert.equal(now.title, t('onboarding.wizard.done.missing.title'));
+  assert.equal(now.cards, 0, 'no task that cannot work');
+  await press('connect');
+  assert.ok(field('key'), 'the page where a model is connected');
+  await press('skipstep');
+  assert.ok(field('finish'), 'and from there straight back to the last page');
+  await press('finish');
+  assert.ok(!toasts().includes(t('onboarding.wizard.completed')) && toasts().includes(t('onboarding.wizard.completed.missing')), toasts());
+});
+test('a command line that is installed is not "ready": whether it is signed in is not known, and that is said', async () => {
+  const { state } = await guide({ ok: true }, 'engine', { commandLine: () => ({ label: 'Claude Code', path: 'C:/claude.exe' }) });
+  document.querySelectorAll('.onboard-wiz-card')[2].click();
+  await toEnd();
+  const now = neverReady();
+  assert.equal(now.title, t('onboarding.wizard.done.cli.title'));
+  assert.ok(now.text.includes(t('onboarding.wizard.done.cli.text', { engine: 'Claude Code' })) && now.text.includes(t('onboarding.wizard.done.cli.steward')), now.text);
+  await press('connect');
+  assert.ok(field('key'));
+  assert.equal(state.config.onboarding, undefined);
+});
+
+async function setUp(answer, model = '') {
+  const g = await guide(answer, 'provider');
+  page.type(field('key'), 'abcdefghijklmnop'); page.type(field('baseurl'), 'https://ark.example.com/api/v3'); page.type(field('model'), model);
+  await press('test');
+  if (!field('model').value) page.type(field('model'), 'typed');
+  await press('save'); await toEnd();
+  return g;
+}
+const listOnly = { ok: true, models: [{ id: 'list-a' }, { id: 'list-b' }] };
+test('a list of models is no answer: only the one real question decides, and it goes out when the button is pressed', async () => {
+  let reply = listOnly;
+  const { calls } = await setUp(() => reply);
+  const asked = () => calls.filter(call => call.url === '/api/provider/test').length, before = asked();
+  assert.equal(neverReady().title, t('onboarding.wizard.done.unchecked.title'));
+  assert.equal(before, 1, 'nothing was asked by itself');
+  for (const [next, said] of [[{ ok: false, error: 'HTTP 401 wrong key' }, 'HTTP 401 wrong key'], [listOnly, t('onboarding.wizard.done.noAnswer', { model: 'list-a' })],
+    [{ ...listOnly, probe: 'completion', modelSlow: true }, t('onboarding.wizard.done.slow', { model: 'list-a' })], [{ ok: true, probe: 'completion', answered: false }, t('onboarding.wizard.done.noAnswer', { model: 'list-a' })]]) {
+    reply = next;
+    await press('ask');
+    assert.ok(neverReady().status.includes(said), last().status);
+  }
+  reply = { ...listOnly, probe: 'completion', answered: true };
+  await press('ask');
+  assert.deepEqual([last().title, last().cards, last().status], [READY(), 3, '']);
+  assert.equal(calls.at(-1).body.provider.model, 'list-a');
+  await press('finish');
+  assert.ok(toasts().includes(t('onboarding.wizard.completed')));
+});
+test('a test that was answered counts, for exactly what was tested; another model for the steward is asked as well', async () => {
+  const answered = provider => ({ ...listOnly, probe: 'completion', answered: provider.model !== 'mute' });
+  const { state, calls } = await setUp(answered, 'list-b');
+  assert.equal(last().title, READY(), 'no second question');
+  const tests = calls.filter(call => call.url === '/api/provider/test').length;
+  assert.equal(tests, 1);
+  await press('back');
+  state.config.stewardModel = 'mute';
+  await press('next');
+  assert.ok(neverReady().text.includes('mute') && !last().text.includes('list-b'), last().text);
+  await press('ask');
+  assert.ok(neverReady().status.includes('mute'));
+  // Tested with one name, saved with another: not the same.
+  wizard().__close();
+  await guide(answered, 'provider');
+  page.type(field('key'), 'abcdefghijklmnop'); page.type(field('baseurl'), 'https://ark.example.com/api/v3'); page.type(field('model'), 'list-a');
+  await press('test');
+  field('model').value = 'list-b'; page.fire(field('model'), 'change');
+  await press('save'); await toEnd();
+  assert.equal(neverReady().title, t('onboarding.wizard.done.unchecked.title'));
+});
+
+// ── What the last page does after a question that brought no answer ──
+const service = (id, model, more) => ({ id, label: id, baseUrl: `https://${id}.example.com/v1`, apiKey: '••••', model, models: [], ...more });
+const atEnd = (answer, config) => guide(answer, 'done', { config });
+const answers = provider => ({ ok: true, probe: 'completion', answered: provider.model !== 'mute' });
+
+test('only the model of the steward gave no answer: "go back" opens the page of the steward, and the next step is the last page again', async () => {
+  const { state } = await atEnd(answers, { providers: [service('main', 'talks')], activeProvider: 'main', stewardModel: 'mute' });
+  await press('ask');
+  await press('connect');
+  assert.ok(field('steward') && !field('key'), 'the page where the model of the steward is chosen');
+  document.querySelectorAll('.onboard-wiz-card')[0].click(); await page.wait(20);
+  assert.equal(state.config.stewardModel, '');
+  await press('next');
+  assert.equal(last().title, READY(), 'the one that is left has answered already');
+  // The model of the talk itself: the page with the key, as before.
+  wizard().__close();
+  await atEnd(answers, { providers: [service('main', 'mute')], activeProvider: 'main', stewardModel: 'talks' });
+  await press('ask'); await press('connect');
+  assert.ok(field('key') && !field('steward'));
+});
+test('after a question without an answer the page and the words on leaving say so, and no longer that nothing was tried', async () => {
+  let reply = { ok: false, error: 'HTTP 401 wrong key' };
+  const { state } = await atEnd(() => reply, { providers: [service('main', 'talks')], activeProvider: 'main' });
+  assert.equal(neverReady().title, t('onboarding.wizard.done.unchecked.title'));
+  const silent = t('onboarding.wizard.done.silent.title');
+  for (const next of [reply, listOnly, { ...listOnly, modelSlow: true }]) {
+    reply = next;
+    await press('ask');
+    assert.deepEqual([neverReady().title, last().top.includes(silent), last().text.includes('talks')], [silent, true, true]);
+  }
+  await press('back'); await press('next');
+  assert.equal(last().title, silent, 'it is still so after a look at another page');
+  document.getElementById('toastTray').replaceChildren();
+  await press('finish');
+  assert.ok(toasts().includes(t('onboarding.wizard.completed.silent')) && !toasts().includes(t('onboarding.wizard.completed.unchecked')), toasts());
+  assert.ok(state.config.onboarding.completedAt);
+  // Another key was saved: what came of the old one says nothing about it.
+  await atEnd(() => reply, { providers: [service('openai-compatible', 'talks')], activeProvider: 'openai-compatible' });
+  await press('ask'); await press('connect');
+  page.type(field('key'), 'another-key-123456'); page.type(field('baseurl'), 'https://openai-compatible.example.com/v1'); page.type(field('model'), 'talks');
+  await press('save');
+  assert.equal(neverReady().title, t('onboarding.wizard.done.unchecked.title'));
+});
+test('the address speaks another protocol: the guide takes over what the server found out, stores it and asks once more', async () => {
+  const speaks = provider => (provider.apiStyle === 'anthropic' ? answers(provider) : { ok: false, code: 'provider.test_wrong_protocol', error: 'change the protocol above', workingApiStyle: 'anthropic' });
+  const other = service('other', 'x');
+  const { state, calls } = await atEnd(speaks, { providers: [other, service('main', 'talks')], activeProvider: 'main', stewardModel: 'second' });
+  await press('ask');
+  assert.deepEqual([last().title, last().status], [READY(), '']);
+  assert.deepEqual(state.config.providers, [other, { ...service('main', 'talks'), apiStyle: 'anthropic' }], 'stored, and nothing else touched');
+  assert.deepEqual(calls.filter(call => call.url === '/api/provider/test').map(call => [call.body.provider.model, call.body.provider.apiStyle]),
+    [['talks', undefined], ['talks', 'anthropic'], ['second', 'anthropic']]);
+  // It does not help: once more, not for ever.
+  wizard().__close();
+  const stubborn = await atEnd(() => ({ ok: false, error: 'still wrong', workingApiStyle: 'responses' }), { providers: [service('main', 'talks')], activeProvider: 'main' });
+  await press('ask');
+  assert.ok(neverReady().status.includes('still wrong'));
+  assert.equal(stubborn.calls.filter(call => call.url === '/api/provider/test').length, 2);
+});
+test('the service the steward used was deleted: something is missing, and the guide leads to where it is chosen', async () => {
+  const config = { providers: [service('main', 'talks')], activeProvider: 'main', stewardProviderId: 'gone', stewardModel: 'old' };
+  const { state } = await atEnd(answers, { ...config });
+  assert.equal(neverReady().title, t('onboarding.wizard.done.steward.title'));
+  assert.ok(!field('ask'), 'asking the other one would not help');
+  await press('connect');
+  assert.ok(field('steward'));
+  const cards = document.querySelectorAll('.onboard-wiz-card');
+  assert.deepEqual(cards.map(card => card.getAttribute('aria-checked')), ['false', 'false'], 'what is gone is not shown as the choice');
+  cards[0].click(); await page.wait(20);
+  assert.deepEqual([state.config.stewardProviderId, state.config.stewardModel], ['', '']);
+  await press('next'); await press('ask');
+  assert.equal(last().title, READY());
+  // The other way out: a model name for it.
+  wizard().__close();
+  const named = await atEnd(answers, { ...config });
+  await press('connect');
+  document.querySelectorAll('.onboard-wiz-card')[1].click(); await page.wait(20);
+  const input = document.getElementById('onboardStewardModel');
+  input.value = 'old'; await input.onchange(); await page.wait(20);
+  assert.deepEqual([named.state.config.stewardProviderId, named.state.config.stewardModel], ['', 'old']);
+  await press('next');
+  assert.equal(neverReady().title, t('onboarding.wizard.done.unchecked.title'));
+  // A steward that is switched off needs none.
+  wizard().__close();
+  await atEnd(answers, { ...config, stewardEnabledV1: false });
+  await press('ask');
+  assert.equal(last().title, READY());
 });

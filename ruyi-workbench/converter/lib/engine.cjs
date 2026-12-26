@@ -78,7 +78,7 @@ async function convert({ found, key, target, works, worksFrom, extra = [], spell
       if (locks.vault && name === L.VAULT) { await put(rel, [Buffer.from(locks.vault)], info.mtimeMs); return; }
       if (!locks.vault) { await put(lockFolder + '/' + rel, /^config/.test(name) ? [switchOff(await fs.readFile(file))] : D.pieces(file), info.mtimeMs); return; }
     }
-    if (locks.bots !== null && name === L.BOTS) { await put(locks.bots ? rel : lockFolder + '/' + rel, locks.bots ? [Buffer.from(locks.bots)] : D.pieces(file), info.mtimeMs); return; }
+    if (locks.bots && name === L.BOTS) { await put(rel, [Buffer.from(locks.bots)], info.mtimeMs); return; }
     if (/^config\.json(?:$|\.)/.test(name)) { const off = switchOff(await fs.readFile(file)); await put(rel, [locks.vault === false ? L.forgetVault(off) : off], info.mtimeMs); return; }
     // Copies that a crash or a repair left, and names in the program's own folders that it does not use (a copy that somebody
     // made by hand). Sealed ones are opened like any other: with the key gone nobody could later.
@@ -322,8 +322,8 @@ function describe(report, found) {
   block('下面是本来就没有做完的内容，不影响使用：', report.aside.filter(row => row.reason === 'never-finished').map(why)); block('下面这些文件的名字不是程序用的，加密内容已经解开：', report.renamed.map(rel => '  ' + rel));
   block('下面是指向别处的链接，已经照样建好，指向的内容没有复制：', report.links.filter(row => row.kept && !row.copied).map(row => `  ${row.path} → ${row.target}`));
   block('下面的链接指向以后会删除、或带有加密内容的文件夹，所以把里面的内容复制了过来：', report.links.filter(row => row.copied).map(row => `  ${row.path} ← ${row.target}`));
-  if (report.locked.length) lines.push('', `${report.locked.map(name => name === 'vault' ? '保存的模型密钥' : '机器人的密钥').join('和')}锁在原来的 Windows 账户，这里打不开，已经放到 ${report.lockedIn} 文件夹。请在如意里重新填写。`);
-  if (report.relocked.length) lines.push('', '恢复包里带着模型密钥或机器人密钥的钥匙，已经改锁到当前的 Windows 账户，可以直接用。');
+  if (report.locked.length) lines.push('', `保存的模型密钥锁在原来的 Windows 账户，这里打不开，已经放到 ${report.lockedIn} 文件夹。请在如意里重新填写。`);
+  if (report.relocked.length) lines.push('', `恢复包里带着${report.relocked.map(name => name === 'vault' ? '模型密钥' : '以前机器人的密钥').join('和')}的钥匙，已经改锁到当前的 Windows 账户${report.relocked.includes('vault') ? '，模型密钥可以直接用' : ''}。`);
   return '\uFEFF' + lines.join('\r\n') + '\r\n';
 }
 module.exports = { convert, alive, WHY, LIMITS, ASIDE, REPORT, MARK };

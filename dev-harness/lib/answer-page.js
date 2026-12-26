@@ -42,6 +42,7 @@ class Element extends Events {
   append(...nodes) { for (const node of nodes) this.insertBefore(node, null); }
   appendChild(node) { return this.insertBefore(node, null); }
   before(node) { this.parentNode.insertBefore(node, this); }
+  after(node) { this.parentNode.insertBefore(node, this.parentNode.childNodes[this.parentNode.childNodes.indexOf(this) + 1] || null); }
   replaceWith(node) { this.before(node); this.remove(); }
   remove() { this.parentNode?.take(this); }
   get firstChild() { return this.childNodes[0] || null; }
@@ -103,7 +104,7 @@ async function answerPage(more = {}) {
   const [{ createChatRenderPrimitives }, { createChatStaticRenderer }, narrative] = await Promise.all(['chat-render-primitives.js', 'chat-static-renderer.js', 'turn-narrative.js'].map(load));
   const primitives = createChatRenderPrimitives({ ...common, agentCliMeta: () => ({ id: 'claude', legacyUsageSources: [] }), escapeHtml: encode, fmtTokens: String, currentEngineMeta: () => ({}), currentModelId: () => '',
     marked: require(path.join(PUBLIC, 'vendor', 'marked.min.js')), toast() {}, apiErrText: String, refreshSessions: async () => {}, renderCurrentSession() {}, renderResumeBanner() {}, ...more });
-  const renderer = createChatStaticRenderer({ ...common, ...primitives, highlightIn() {}, normalizeTurnSegments: narrative.normalizeTurnSegments, turnToolAnchorId: narrative.turnToolAnchorId, turnSummaryCard: () => null, buildNarrativeSteerSegment: () => new Element('div') });
+  const renderer = createChatStaticRenderer({ ...common, ...primitives, highlightIn() {}, normalizeTurnSegments: narrative.normalizeTurnSegments, turnToolAnchorId: narrative.turnToolAnchorId, turnSummaryCard: () => null, buildNarrativeSteerSegment: () => new Element('div'), ...more });
   const drawn = html => { const box = new Element('div'); box.innerHTML = html; return box; };
   return { ...primitives, ...renderer, state, document, load, el, t, drawn, shown: html => drawn(html).textContent };
 }

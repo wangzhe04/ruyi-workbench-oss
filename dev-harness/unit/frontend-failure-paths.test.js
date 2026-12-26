@@ -812,7 +812,13 @@ test('⑰ 「以后所有线程都不再问」只给存得下来的工具；没�
     assert.deepEqual(toasts().map(x => x.kind), kept ? ['ok'] : [], kept ? '存下了' : '服务端没留下这条规则');
   }
   assert.ok(!t('permission.alwaysAllowed', { tool: 'x' }).startsWith('['), '前提：语言包在');
-  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow', 'p3 allow']);
+  // 本页以为这条规则一直在，存完却没有：别的窗口刚把它撤回了。这一勾没存下，要说。
+  const { state } = await load('state.js');
+  state.config = { toolAllowRules: { file_copy: 'allow' } }; keep = false; clearToasts();
+  desk.ask('p4', 'file_copy', 'edit'); desk.window().querySelector('.perm-persist input').checked = true;
+  await desk.allow();
+  assert.deepEqual([toasts().map(x => x.kind), toasts()[0]?.text.includes('没有存下') || /not saved/.test(toasts()[0]?.text || '')], [['has-action'], true]);
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow', 'p3 allow', 'p4 allow']);
 });
 
 test('⑰ 存的工具名单不是手抄的：给勾的每一个，服务端都真的收', async ctx => {
@@ -1007,10 +1013,10 @@ test('⑰ 带着大段数据的联网请求：管家的「事项待决」与右�
   const { el } = await load('util.js');
   const nodes = Object.fromEntries(['Ask', 'AskText', 'AskOptions', 'AskMeta', 'AskAnswer', 'AskHead'].map(name => ['stewardDrawer' + name, document.createElement('div')]));
   const names = { byId: id => nodes[id], clear: node => { node.textContent = ''; return node; }, asksYouNow: () => ({ kind: 'permission', toolName: 'web_fetch', tier: 'read', texts: [] }), askOptionReplies: () => [],
-    ASK_HEAD_KEYS: { permission: 'stewardShell.drawer.asksYouPermission' }, ASK_TIER_KEYS: { read: 'stewardShell.drawer.askTier.read' }, press: { changed() {} }, questionTakesWords: () => false,
+    ASK_HEAD_KEYS: { permission: 'stewardShell.drawer.asksYouPermission' }, ASK_TIER_KEYS: { read: 'stewardShell.drawer.askTier.read' }, press: { changed() {} }, questionTakesWords: () => false, askWords: { paint() {} },
     session: null, missionRow: null, sessionId: 's2', doc: () => document, threadToolLabel: name => name, describePermission, el, t };
   const meta = pending => {
-    new Function(...Object.keys(names), 'pendingForThread', 'let askSignature = "";' + functionBlock(readJs('steward-drawer.js'), 'renderAsk') + '\nrenderAsk();')(...Object.values(names), pending);
+    new Function(...Object.keys(names), 'pendingForThread', 'let askSignature = "", askPainted = "";' + functionBlock(readJs('steward-drawer.js'), 'renderAsk') + '\nrenderAsk();')(...Object.values(names), pending);
     return nodes.stewardDrawerAskMeta.children[0].textContent;
   };
   assert.equal(meta(request), why);

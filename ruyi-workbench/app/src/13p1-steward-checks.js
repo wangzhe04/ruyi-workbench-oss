@@ -106,7 +106,7 @@ async function stewardCheckAction(want) {
     return `把设置「${stewardCheckText(stewardConfigHelpFor(key, 'zh').split(/[;；]/)[0], 120) || key}」(内部名 ${key})从 ${plain(want.config[key])} 改成 ${plain(want.patch[key])}${note}`;
   }).join('\n并且 ');
   if (want.kind === 'answer') {
-    const asked = (want.pending?.questions || []).filter(Boolean).map(one => `${stewardCheckText(one.question || one.header, 300)}${(one.options || []).length ? ' 选项:' + one.options.map((option, i) => `${i + 1}. ${stewardCheckText(option?.label ?? option, 80)}`).join(' ') : ''}`);
+    const asked = (want.pending?.questions || []).filter(Boolean).map(one => `${stewardCheckText(one.question || one.header, 300)}${!one.from && (one.options || []).length ? ' 选项:' + one.options.map((option, i) => `${i + 1}. ${stewardCheckText(option?.label ?? option, 80)}`).join(' ') : ''}`);
     return `${task}在问:${asked.join('\n另一题:') || '(题目读不到)'}${stewardCheckAsked(want.pending)}\n把答案「${stewardCheckText(want.answer, STEWARD_CHECK_ANSWER_CHARS)}」告诉这项任务`;
   }
   const what = want.pending?.type === 'plan' ? '交上来的计划' + (want.note ? `,并附上这句话给它:「${stewardCheckText(want.note, STEWARD_CHECK_ANSWER_CHARS)}」` : '') : `正在等的这条请求:${stewardCheckText(want.pending?.toolName, 80)} ${stewardCheckText(redact(JSON.stringify(want.pending?.input ?? {})), 700)}`;

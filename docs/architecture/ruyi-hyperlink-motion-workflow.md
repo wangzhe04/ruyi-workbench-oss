@@ -44,7 +44,7 @@
 |---|---|
 | `text` | 走本手册的 `action=brief` |
 | `keys` | `motion_keyframe` 摆出姿态，用 `kimodo_review` 逐个核对。需要更自然的过渡时，再交给 `kimodo_generate` |
-| `hybrid` | 同上，核对后把返回的 `result.keys.pins` 和 `result.keys.segments` 交给 `kimodo_generate`，每段补一句英文 |
+| `hybrid` | 同上，核对后把返回的 `result.keys.fewerPins`（较早的引擎没有，就用 `result.keys.pins`）和 `result.keys.segments` 交给 `kimodo_generate`，每段补一句英文 |
 
 `motion_keyframe` 的产物是 30 fps 的完整主件，可以像拼接结果一样预检、拼接、出预览、选入轨道和导入。`effector_targets` 未通过时，面板会提示“存在未满足的末端目标”，动作仍可查看。它默认不生成 Blender 和 UE 文件，准备导入的那一次再设 `blender:true` 或 `unreal:true`。旧版引擎没有这三个工具时，说明和提示中不会出现这一步。
 

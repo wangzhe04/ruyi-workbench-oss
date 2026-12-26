@@ -121,7 +121,6 @@ describe('新增文案键：两语言齐全、占位符一致、镜像逐字节�
   const KEYS = [
     'rail.liveToolAgo',
     'stewardShell.drawer.threadSwitchedCancelled',
-    'stewardShell.compose.attachNeedsSteward',
     'quietCard.answerGone',
     'quietCard.answerFailed',
     'chat.background.partial',

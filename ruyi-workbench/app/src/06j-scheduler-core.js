@@ -541,8 +541,9 @@ function schedulerClampInt(schedValueRaw, schedLo, schedHi, schedFallback) {
   const value = Number(schedValueRaw);
   return Number.isFinite(value) ? Math.min(schedHi, Math.max(schedLo, Math.round(value))) : schedFallback;
 }
-function schedulerFail(schedCode, schedMessage) {
-  return { ok: false, code: String(schedCode), message: String(schedMessage) };
+// schedAbout:表单里人自己填错的两处(cron 写法、时间已过)另给一个名字,界面按它说话(13s 的 HTTP 面);工具面仍是同一个 code。
+function schedulerFail(schedCode, schedMessage, schedAbout = '') {
+  return { ok: false, code: String(schedCode), message: String(schedMessage), ...(schedAbout ? { about: schedAbout } : {}) };
 }
 
 function normalizeSchedulerTask(schedRawTask, schedNowMs) {
@@ -564,7 +565,7 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
   const schedule = { kind };
   if (kind === 'cron') {
     const parsed = parseCronExpr(rawSchedule.expr);
-    if (!parsed.ok) return schedulerFail('invalid_request', parsed.error);
+    if (!parsed.ok) return schedulerFail('invalid_request', parsed.error, 'invalid_cron');
     schedule.expr = parsed.expr;
   } else {
     const time = schedulerParseHhMm(rawSchedule.at);
@@ -697,13 +698,13 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
   // once 已经过期(算不出 nextFireAt)且这是一条【新】任务 → 拒。改一条老任务时不拒:
   // 它可能只是想改标题,把一条跑完的 once 连带删掉不是用户的意思。
   if (!state.nextFireAt && !String(raw.id || '') && kind === 'once') {
-    return schedulerFail('invalid_request', 'schedule.date/at is already in the past');
+    return schedulerFail('invalid_request', 'schedule.date/at is already in the past', 'already_past');
   }
   // 第二轮工具走查(F15):【新建】的 cron 扫满五年也没有下一个时点(`0 0 31 2 *`:2 月没有 31 号)—— 修前照单全收,
   // 落一条 nextFireAt:'' 的任务,界面上它「开着」、工具回 ok,实际永远不会触发(而且看不出来)。once 过期那一支
   // 早就拒了,这里补上同一类的 cron。同样只拒新建(带 id 的是装载 / PATCH 老任务,不能因为这条把用户存量任务连带删掉)。
   if (!state.nextFireAt && !String(raw.id || '') && kind === 'cron') {
-    return schedulerFail('invalid_request', 'schedule.expr never fires (no matching day within the next 5 years, e.g. "0 0 31 2 *": February has no 31st); fix the expression');
+    return schedulerFail('invalid_request', 'schedule.expr never fires (no matching day within the next 5 years, e.g. "0 0 31 2 *": February has no 31st); fix the expression', 'invalid_cron');
   }
 
   const idRaw = String(raw.id || '');

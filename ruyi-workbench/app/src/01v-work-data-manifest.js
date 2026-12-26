@@ -2,7 +2,7 @@
 // This byte comparison is not a cross-process CAS. No file below a generation is
 // scanned, transformed, retired, or removed here; the migration host owns those steps.
 const WorkDataManifest = ((fsApi, pathApi, cryptoApi) => {
-  const Hooks = {}; // 01w supplies the Windows publisher after both independent modules load.
+  const Hooks = {}; // nothing fills it any more; prepare and commit go in slice 9e
   const SCHEMA = 1, MAX_BYTES = 4096, ID = /^[a-f0-9]{48}$/;
   const error = (suffix, cause, commitUncertain = false) => Object.assign(new Error('work_data_manifest.' + suffix), {
     code: 'work_data_manifest.' + suffix, statusCode: 409, commitUncertain,

@@ -87,15 +87,11 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
         });
     });
   }
-  async function checkLegacyRuntime(root, preserveRuntime) {
+  async function checkLegacyRuntime(root) {
     const file = pathModule.join(root, 'runtime.json');
     let runtimeText;
     try {
-      if (preserveRuntime && process.platform === 'win32') {
-        await fsModule.promises.lstat(file);
-        if (typeof Hooks.readLegacyRuntimePreserved !== 'function') throw ownershipError('DATA_ROOT_OWNER_UNKNOWN', 'Preserved runtime reader unavailable.');
-        runtimeText = await Hooks.readLegacyRuntimePreserved(file);
-      } else runtimeText = await fsModule.promises.readFile(file, 'utf8');
+      runtimeText = await fsModule.promises.readFile(file, 'utf8');
     }
     catch (error) {
       if (error?.code === 'ENOENT') return;
@@ -129,7 +125,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
         if (start) {
           const created = Number(BigInt(start) / 10000n - 11644473600000n);
           if (created > Math.max(published, stat.mtimeMs) + 2000 && created <= Date.now()) {
-            const latest = preserveRuntime ? await Hooks.readLegacyRuntimePreserved(file) : await fsModule.promises.readFile(file, 'utf8');
+            const latest = await fsModule.promises.readFile(file, 'utf8');
             if (latest === runtimeText) return;
           }
         }
@@ -137,8 +133,8 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     }
     throw ownershipError('DATA_ROOT_IN_USE', `数据目录登记的旧如意进程仍存活或无法确认（PID ${record.pid}），本次没有接管或结束它。 / Previous service may still be running.`);
   }
-    // Genuine leases and source pins are private capabilities, never roots-shaped objects.
-  const leaseStates = new WeakMap(), keeperStates = new WeakMap(), retainedStates = new Set();
+    // Genuine leases are private capabilities, never roots-shaped objects.
+  const retainedStates = new Set();
   const leaseClock = require('node:timers');
   function uncertainError(cause) {
     return Object.assign(ownershipError('DATA_ROOT_OWNER_UNCERTAIN', 'Source ownership cannot be safely released or authorized.'),
@@ -151,17 +147,8 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     if (state.hold === null) { state.hold = leaseClock.setInterval(() => { void state; },60000); state.hold.ref(); }
     if (state.rejectRelease && !state.releaseSettled) { state.releaseSettled = true; state.rejectRelease(uncertainError(state.failure)); }
   }
-  function isLease(value) { return leaseStates.has(value); }
-  const rootKey = root => typeof root === 'string' && process.platform === 'win32' ? root.toLowerCase() : root;
-  function owns(value, root) {
-    const state = leaseStates.get(value);
-    if (!state || state.roots.length === 0 || root !== undefined && (typeof root !== 'string' || !state.roots.includes(rootKey(root)))
-      || state.phase !== 'held' || state.uncertain) return false;
-    if (!state.handles.every(handle => handle.held())) { retainState(state, ownershipError('DATA_ROOT_OWNER_CLOSED','Ownership handle is not held.')); return false; }
-    return true;
-  }
   function beginRelease(state) {
-    if (!state.releaseRequested || state.pins.size || state.phase === 'closing' || state.releaseSettled) return;
+    if (!state.releaseRequested || state.phase === 'closing' || state.releaseSettled) return;
     if (state.uncertain || !state.handles.every(handle => handle.held())) { retainState(state, state.failure); return; }
     state.phase = 'closing'; // Revoke permission synchronously before the first close.
     Promise.allSettled(state.handles.map(handle => handle.release())).then(results => {
@@ -178,54 +165,10 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     if (state.uncertain) retainState(state,state.failure); else beginRelease(state);
     return state.releasePromise;
   }
-  function createSourceKeeper(lease, base) {
-    base = rootKey(base);
-    const state = leaseStates.get(lease);
-    if (!state || typeof base !== 'string' || !owns(lease,base) || state.releaseRequested)
-      throw ownershipError('DATA_ROOT_KEEPER_INVALID','A live genuine source owner is required.');
-    const pin = {lease,base,released:false,retained:false,checked:false,finalizing:false,finished:null}; state.pins.add(pin);
-    const keeper = Object.freeze({ownership:lease,base,
-      assertExclusive: candidate => candidate === lease && !pin.released && !pin.retained && owns(lease,base),
-      retainUnknown(cause) { if (pin.released && !pin.checked && !pin.retained) throw uncertainError(cause); pin.retained = true; retainState(state,cause); },
-      release() { return finish(null,false); },
-      releaseChecked(assertSafe) { return finish(assertSafe,false); },
-      releaseOwner(assertSafe) { return finish(assertSafe,true); },
-    });
-    function finish(assertSafe, releaseOwner) {
-      if (assertSafe !== null && typeof assertSafe !== 'function' || releaseOwner && assertSafe === null)
-        return Promise.reject(ownershipError('DATA_ROOT_KEEPER_INVALID','A synchronous final safety assertion is required.'));
-      if (pin.released) return assertSafe !== null ? Promise.reject(uncertainError(state.failure)) : pin.finished;
-      if (pin.retained || state.uncertain) return Promise.reject(uncertainError(state.failure));
-      if (assertSafe) {
-        try {
-          if (assertSafe() !== true || !owns(lease,base) || releaseOwner && state.pins.size !== 1) throw uncertainError(state.failure);
-        } catch (error) { pin.retained = true; retainState(state,error); return Promise.reject(error); }
-      }
-      pin.checked = assertSafe !== null; pin.finalizing = pin.checked;
-      // Last real check, queued release, pin removal and actual close initiation are one synchronous segment.
-      if (releaseOwner) requestRelease(state); // Still pinned here: cannot close before the final pin is removed.
-      pin.released = true; state.pins.delete(pin); beginRelease(state);
-      const completion = state.releaseRequested && state.pins.size === 0 ? state.releasePromise : Promise.resolve();
-      if (!assertSafe) { pin.finished = completion; return completion; }
-      pin.finished = Promise.resolve(completion).then(() => {
-        if (assertSafe() !== true || state.uncertain) throw uncertainError(state.failure);
-        pin.finalizing = false;
-      }).catch(error => {
-        // A close that already began cannot be undone. Retain references and reject success; never rebind/reclose.
-        pin.retained = true; retainState(state,error); pin.finalizing = false; throw error;
-      });
-      return pin.finished;
-    }
-    keeperStates.set(keeper,pin); return keeper;
-  }
-  function isSourceKeeper(value, lease, base) {
-    const pin = keeperStates.get(value);
-    return !!pin && pin.lease === lease && pin.base === rootKey(base) && !pin.released && !pin.retained && owns(lease,base);
-  }
   // 155 §4.3: reopening right after closing. The server that was closed keeps its folder a moment longer: it winds down, or
   // Windows has reported it gone before it closed its handles. That is not a second instance, and a start may wait for it.
   // The OS lock still decides; this only says how long asking again makes sense, in ms. A holder that says `holds` is refused
-  // at once, whatever it is: a start that waits for the maintenance worker would take the folder from its successor.
+  // at once, whatever it is.
   // No word at all: a version from before 3.2, one that is blocked in its last cleanup, or a process that is just ending.
   // Then the record of the last server helps. It stays on the disk after a normal end, so "that process is gone" alone
   // proves little and is worth a few seconds only, from the first time it is seen: Windows needs less to close the handles.
@@ -260,7 +203,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     if (!Number.isInteger(record.port) || record.port <= 0 || record.port > 65535) return 0;
     return await answers(record.port, typeof record.host === 'string' ? record.host : '') ? 0 : LEAVING_MS;
   }
-  // The very beginning of a start (14 serveWithWorkDataBootRecovery), and only that: the one that closes may still move the
+  // The very beginning of a start (14 serveFromCommandLine), and only that: the one that closes may still move the
   // data. Whatever is wrong with the folder is found, and said, when the start takes the lock itself.
   // Windows closes the handles of an ended process one after the other. A short pause after a wait lets the others follow:
   // the start may need a second folder of the same Ruyi.
@@ -277,7 +220,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       return Date.now() - (gone || since) >= patience;
     };
     for (;;) {
-      try { return await acquireOnce(roots, options); }
+      try { return await acquireOnce(roots); }
       catch (error) {
         if (!error?.held || error.ownershipRetained === true || Date.now() >= until || await over(error.held)) throw error;
         if (!told) { told = true; options.onWait?.(); console.log('[start] the previous Ruyi is still closing; waiting for it'); }
@@ -285,14 +228,14 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       await new Promise(resolve => { leaseClock.setTimeout(resolve, 150); });
     }
   }
-  async function acquireOnce(roots, { preserveRuntime = false } = {}) {
+  async function acquireOnce(roots) {
     const canonical = [...new Set(await Promise.all(roots.map(canonicalRoot)))].sort();
-    const handles = [], state = {roots:Object.freeze(canonical),handles,pins:new Set(),phase:'acquiring',uncertain:false,
+    const handles = [], state = {roots:Object.freeze(canonical),handles,phase:'acquiring',uncertain:false,
       failureSet:false,failure:undefined,hold:null,releaseRequested:false,releasePromise:null,releaseSettled:false};
     try {
       for (const root of canonical) handles.push(await bind(root,error => retainState(state,error)));
       // Preserve original sorted acquisition and legacy-owner checks before issuing a lease.
-      for (const root of canonical) await checkLegacyRuntime(root, preserveRuntime === true);
+      for (const root of canonical) await checkLegacyRuntime(root);
       if (state.uncertain || !handles.every(handle => handle.held())) throw uncertainError(state.failure);
     } catch (error) {
       if (state.uncertain || error?.helperMayStillRun === true || error?.ownershipRetained === true) {
@@ -306,7 +249,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     state.phase = 'held';
     const lease = Object.freeze({roots:state.roots,portable:handles.some(handle => handle.endpoint.endsWith('.sock')),
       release: () => requestRelease(state)});
-    leaseStates.set(lease,state); return lease;
+    return lease;
   }
-  return Object.freeze({ acquire, waitForClosing, announceClosing, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
+  return Object.freeze({ acquire, waitForClosing, announceClosing, canonicalRoot, endpointFor, windowsProcessStart, Hooks });
 })(require('net'), require('fs'), require('path'), require('os'), require('crypto'));

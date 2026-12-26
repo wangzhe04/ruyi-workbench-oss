@@ -468,7 +468,10 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   }
   findOne(backdrop, 'onboard-wiz-next').onclick();
   await flush();
-  ok(findAll(backdrop, 'onboard-wiz-playbook').length === 3, 'D16 完成页三张 Playbook 卡');
+  // 3.3:这一趟跳过了密钥,什么都没接上 —— 最后一页说缺什么、给一枚回去接的按钮,不摆做不了的任务卡(接上并答过话才有三张,见 unit/onboarding-wizard-page)。
+  const doneTitle = findOne(backdrop, 'onboard-wiz-step-title');
+  ok(doneTitle && doneTitle.textContent === 'onboarding.wizard.done.missing.title' && Boolean(findOne(backdrop, 'onboard-wiz-connect'))
+    && findAll(backdrop, 'onboard-wiz-playbook').length === 0, 'D16 没接上模型时完成页说缺什么、能回去接,不说「都配好了」');
   // 118a-fix: 完成页不再印相对路径、不再有复制按钮;只有一个「打开手册」,点了就在应用内读。
   ok(findOne(backdrop, 'onboard-wiz-manual-path') === null && findOne(backdrop, 'onboard-wiz-copy') === null,
     'D17 完成页已无手册路径文本与复制按钮(反模式已消除)');

@@ -71,8 +71,8 @@ test('a head that is no chat, or that has two marks before it, while the old fil
     const rows = await Promise.race([api.listSessions(), new Promise(resolve => setTimeout(resolve, 20000, null))]); assert.ok(rows, 'the list answers'); assert.ok(rows.some(row => row.id === id)); await settle(); assert.equal(read(at(id, '.messages.ndjson')), words2, 'what was said is still there');
     assert.deepEqual(words(await open(id)), SAID); if (!sound) { assert.equal(read(at(id, '.json.corrupt')), damage); assert.equal(JSON.parse(raw).messages.length, 3); }
   }
-  // Without an old file nothing else happens than before.
-  const lone = await api.createSession({ title: 'x', cwd: root }); await settle(); fs.writeFileSync(at(lone.id, '.json'), '{}'); await open(lone.id); assert.ok(!beside(lone.id).some(end => end.includes('corrupt')));
+  // Without an old file and without a word there is nothing to put together: such a head is set aside like any other damaged one.
+  const lone = await api.createSession({ title: 'x', cwd: root }); await settle(); fs.writeFileSync(at(lone.id, '.json'), '{}'); assert.equal(await open(lone.id), null); assert.equal(read(at(lone.id, '.json.corrupt')), '{}');
   // With words but without an old file: they stay on the disk.
   const said = await api.createSession({ title: 'y', cwd: root }); said.messages.push({ role: 'user', content: 'bleibt' }); await api.saveSession(said); await settle(); fs.writeFileSync(at(said.id, '.json'), '{}'); await open(said.id); await settle(); assert.match(read(at(said.id, '.messages.ndjson')), /bleibt/);
 });

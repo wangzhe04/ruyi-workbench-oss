@@ -28,12 +28,13 @@ export function createBootFailure({
   apiErrText,                 // 组合根那一份（按码本地化、兜底码保留原话）
   bootData,                   // 重试时重跑的那一段
   afterRecover = async () => {},  // 重试拉起来之后要补的事（组合根：按用户设的语言重应用一次）
+  closedWhy = () => null,     // (err, again)：因停收新活被拒时回一个 promise，「要重新打开如意」时是那句话；别的失败回 null（维护闸门 noteStartFailure）
   documentRef = globalThis.document,
 } = {}) {
   const doc = documentRef;
 
   const STATUS_STEP = 'refreshStatus · GET /api/status';
-  const SAFE_BOOT_STEPS = new Set([STATUS_STEP, 'refreshSessions · GET /api/sessions', 'openSession · GET /api/sessions/:id', 'renderCurrentSession', 'updateShellPolling']);
+  const SAFE_BOOT_STEPS = new Set([STATUS_STEP, 'refreshSessions · GET /api/sessions', 'openSession · GET /api/sessions/:id', 'renderCurrentSession']);
   const SAFE_BOOT_CODES = new Set(['auth.token_invalid', 'privacy.policy_unavailable', 'config.read_degraded', 'logs.read_failed']);
   function safeBootDiagText(err) {
     const status = Number.isInteger(err?.status) && err.status >= 100 && err.status <= 599 ? err.status : undefined;
@@ -88,16 +89,25 @@ export function createBootFailure({
     return lines.join('\n');
   }
 
-  let retryCount = 0;
-  function buildBootFailureCard(err) {
+  let retryCount = 0, unloaded = false;   // unloaded：界面还没拉起来过
+  async function tryAgain() {
+    retryCount += 1;
+    setStatus(t('bootFailure.reconnectingStatus', { n: retryCount }));
+    try {
+      await bootData();   // 成功后 bootData 重绘界面、这张浮层卡收起
+      unloaded = false; clearBootFailure();
+      try { await afterRecover(); } catch { /* 补的事没成不影响已拉起的界面 */ }
+    } catch (e) { renderBootFailure(e); }
+  }
+  function buildBootFailureCard(err, restart = '') {
     const unreachable = bootFailureKind(err) === 'unreachable';
     const wrap = el('div', 'boot-failure');
-    wrap.dataset.kind = unreachable ? 'unreachable' : 'step';
+    wrap.dataset.kind = unreachable ? 'unreachable' : restart ? 'restart' : 'step';
     wrap.setAttribute('role', 'alert');
     wrap.appendChild(el('div', 'boot-failure-icon', '⚠'));
     // 每一支都写成字面的 t('键') —— 键的使用扫描与 uimode-style (S2) 都按字面认。
-    wrap.appendChild(el('h2', 'boot-failure-title', unreachable ? t('bootFailure.title') : t('bootFailure.stepTitle')));
-    wrap.appendChild(el('p', 'boot-failure-lead', unreachable ? t('bootFailure.lead') : t('bootFailure.stepLead')));
+    wrap.appendChild(el('h2', 'boot-failure-title', unreachable ? t('bootFailure.title') : restart ? t('bootFailure.restartTitle') : t('bootFailure.stepTitle')));
+    wrap.appendChild(el('p', 'boot-failure-lead', unreachable ? t('bootFailure.lead') : restart || t('bootFailure.stepLead')));
     if (unreachable) {
       const ul = el('ul', 'boot-failure-reasons');
       [
@@ -116,20 +126,11 @@ export function createBootFailure({
     const retry = el('button', 'primary boot-retry', unreachable ? t('bootFailure.retry') : t('bootFailure.stepRetry'));
     retry.type = 'button';
     retry.setAttribute('aria-label', unreachable ? t('bootFailure.retryAria') : t('bootFailure.stepRetryAria'));
-    retry.onclick = async () => {
-      retry.disabled = true; retry.textContent = t('bootFailure.reconnecting');
-      retryCount += 1;
-      setStatus(t('bootFailure.reconnectingStatus', { n: retryCount }));
-      try {
-        await bootData();   // 成功后 bootData 重绘界面、这张浮层卡收起
-        clearBootFailure();
-        try { await afterRecover(); } catch { /* 补的事没成不影响已拉起的界面 */ }
-      } catch (e) { renderBootFailure(e); }
-    };
-    actions.appendChild(retry);
-    // 服务是通的那一种：界面其实能用，给一个「先继续用」把卡收起。
+    retry.onclick = () => { retry.disabled = true; retry.textContent = t('bootFailure.reconnecting'); return tryAgain(); };
+    if (!restart) actions.appendChild(retry);   // 切换或搬动过数据：这个进程不再收新活，重新加载多少次都一样
+    // 服务是通的那一种：界面其实能用，给一个「先继续用」把卡收起（要重新打开时也得收得起：退出如意的按钮在设置里）。
     if (!unreachable) {
-      const dismiss = el('button', 'ghost boot-dismiss', t('bootFailure.stepDismiss'));
+      const dismiss = el('button', 'ghost boot-dismiss', restart ? t('common.gotIt') : t('bootFailure.stepDismiss'));
       dismiss.type = 'button';
       dismiss.onclick = () => { clearBootFailure(); };
       actions.appendChild(dismiss);
@@ -166,10 +167,16 @@ export function createBootFailure({
     return wrap;
   }
   function renderBootFailure(err) {
+    unloaded = true;
+    const asked = closedWhy(err, () => { if (unloaded) void tryAgain(); });
+    if (asked) void asked.catch(() => '').then(restart => drawBootFailure(err, restart));
+    else drawBootFailure(err);
+  }
+  function drawBootFailure(err, restart = '') {
     const unreachable = bootFailureKind(err) === 'unreachable';
     try { console.error('[ruyi boot]', (err && err.bootStep) || '', err); } catch { /* ignore */ } // 开发者工具里也留一份带栈的
-    try { setStatus(unreachable ? t('connection.cannotConnect') : t('bootFailure.stepStatus')); } catch { /* ignore */ }
-    try { toast(unreachable ? t('toast.connectFail') : t('bootFailure.stepToast'), 'err'); } catch { /* ignore */ }
+    try { setStatus(unreachable ? t('connection.cannotConnect') : restart ? t('bootFailure.restartTitle') : t('bootFailure.stepStatus')); } catch { /* ignore */ }
+    try { toast(unreachable ? t('toast.connectFail') : restart ? t('bootFailure.restartTitle') : t('bootFailure.stepToast'), 'err'); } catch { /* ignore */ }
     // 挂在外框之上（body 的直接孩子、定位 fixed）—— 两个视角都看得见；修前画在 #messages 里，管家视角看不见。
     let box = doc.getElementById('bootFailureHost');
     if (!box) {
@@ -179,9 +186,9 @@ export function createBootFailure({
     }
     box.hidden = false;
     box.innerHTML = '';
-    box.appendChild(buildBootFailureCard(err));
-    const retry = box.querySelector('.boot-retry');
-    if (retry) setTimeout(() => { try { retry.focus(); } catch { /* ignore */ } }, 0);
+    box.appendChild(buildBootFailureCard(err, restart));
+    const first = box.querySelector(restart ? '.boot-dismiss' : '.boot-retry');
+    if (first) setTimeout(() => { try { first.focus(); } catch { /* ignore */ } }, 0);
   }
 
   return { bootFailureKind, clearBootFailure, tagBootStep, bootStep, bootStepSync, renderBootFailure };
