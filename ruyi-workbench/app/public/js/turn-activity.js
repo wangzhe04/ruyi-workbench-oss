@@ -261,6 +261,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
             blockers: Array.isArray(evt.blockers) ? evt.blockers.map(item => typeof item === 'string' ? item : item?.group).filter(Boolean) : [],
             subagentId: String(evt.subagentId || ''),
             why: evt.wait && typeof evt.wait === 'object' ? evt.wait : null,   // 上限与并发位：是哪一条、到了多少
+            holder: evt.holder && typeof evt.holder === 'object' ? evt.holder : null,   // 一步工具在等文件夹：谁、在做什么（06g holderForPage）
           });
         } else if (evt.state === 'acquired' || evt.state === 'released') {
           state.resourceWaits.delete(key);
@@ -517,6 +518,20 @@ function describeFolderWait({ blockedBy: blocker, stays }, translate) {
   const head = translate(`turnActivity.folder.${how}`, { p1: name });
   return { severity: 'warn', label: '', action: head, head, text: head, folder: { sessionId: String(blocker.sessionId || ''), name, asks: String(blocker.asks || ''), ...(stays ? { stays: true } : {}) } };
 }
+// One step of a turn waits for the folder: which thread or helper is in the way, and what it does there. `look`: the name can be
+// clicked, but there is nothing to choose; the step goes on by itself.
+function describeStepWait(holder, translate) {
+  const title = String(holder.title || '').trim(), agent = String(holder.agent || ''), name = title || translate('turnActivity.folder.someone');
+  const thread = title ? translate('turnActivity.step.thread', { p1: title }) : name;
+  const who = agent ? holder.sessionId ? translate('turnActivity.step.agentOf', { p1: thread, p2: agent }) : translate('turnActivity.step.agent', { p1: agent })
+    : holder.same ? translate('turnActivity.step.same') : holder.sessionId ? thread : translate('turnActivity.step.other');
+  const command = String(holder.command || ''), does = ['command', 'task', 'queued'].includes(holder.does) ? holder.does : 'works';
+  const head = translate(`turnActivity.step.${does === 'command' && command ? 'commandNamed' : does}`, { p1: who, p2: command });
+  return { severity: 'warn', label: '', action: head, head, text: head, ...(holder.sessionId ? { folder: { sessionId: String(holder.sessionId), name, look: true } } : {}) };
+}
+// Numbers of turns and runs mean nothing to a person, and of a path the last part is enough here.
+const holderWords = (group, translate) => /^(?:turn:|run[^:]*:)/.test(String(group)) ? resourceHolderWords([group], translate)[0] : String(group);
+const placeWords = resource => /^(?:file|office|workspace):./.test(resource) ? resource.replace(/[\\/]+$/, '').split(/[\\/]/).pop().replace(/^\w+:/, '') || resource : resource;
 function describeNotices(snapshot, translate) {
   return (snapshot.notices || []).map(notice => ({ severity: notice.severity, key: notice.key, text: describeTurnNotice(notice, translate) })).filter(notice => notice.text);
 }
@@ -548,11 +563,12 @@ export function describeTurnActivity(snapshot, t, { toolLabel = name => name, jo
     severity = 'warn';
     const wait = snapshot.resourceWait || {};
     const listSeparator = typeof t === 'function' ? t('common.listSeparator') : '、';   // 未注入 t 时照旧用顿号（translate 的兜底会把键名本身印出来）
-    const resources = (wait.resources || []).join(listSeparator);
-    const blockers = (wait.blockers || []).join(listSeparator);
+    const resources = (wait.resources || []).map(placeWords).join(listSeparator);
+    const blockers = [...new Set((wait.blockers || []).map(group => holderWords(group, translate)))].join(listSeparator);
     const programs = (wait.resources || []).filter(name => String(name).startsWith('shared:')).map(name => String(name).slice(7));
     const why = wait.why || {}, resource = String((wait.resources || [])[0] || '');
     if (why.reason === 'lock' && why.blockedBy) return { ...describeFolderWait(why, translate), parts, notices: describeNotices(snapshot, translate) };
+    if (wait.holder) return { ...describeStepWait(wait.holder, translate), parts, notices: describeNotices(snapshot, translate) };
     if (resource === 'steward:slot') action = translate('turnActivity.waiting.slot');
     else if (resource === 'steward:budget') action = !['cost_per_day', 'turns_per_hour'].includes(why.axis) || why.spent == null ? translate('turnActivity.waiting.budget')
       : translate(why.axis === 'cost_per_day' ? 'turnActivity.waiting.budgetCost' : 'turnActivity.waiting.budgetTurns', { p1: [why.spent, why.currency].filter(part => part != null && part !== '').join(' '), p2: why.limit });

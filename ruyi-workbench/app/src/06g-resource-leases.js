@@ -323,14 +323,13 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
     const ahead = queuedAhead[0];
     const resourcesInUse = holder?.resources || ahead?.resources || [];
     const conflict = specs.filter(a => holder ? resourcesInUse.some(b => resourcesClash(a, b, holder.lifetime)) : queuedClash(a, ahead));
-    // No internal lease tokens, caller-controlled paths, session titles or tool inputs cross this boundary.
-    const groupLabel = value => String(value || '').replace(/[^a-zA-Z0-9_:-]/g,'').slice(0,160);
+    // No internal numbers, paths, session titles or tool inputs of somebody else cross this boundary.
     const busy = {
       ok:false, code:'resource_busy', executed:false, retryable:true,
-      error:busyReason(conflict, holder),
+      error:busyReason(conflict, holder, group),
       resourceTypes:[...new Set(conflict.map(r=>r.type))],
-      holder:holder ? { group:groupLabel(holder.group), heldMs:Math.max(0, Date.now()-Date.parse(holder.acquiredAt)) } : null,
-      queueAhead:queuedAhead.length, queuedBy:ahead ? groupLabel(ahead.group) : null, retryAfterMs:1500,
+      holder:holder ? { who:holderForModel(holder.group, group), heldMs:Math.max(0, Date.now()-Date.parse(holder.acquiredAt)) } : null,
+      queueAhead:queuedAhead.length, queuedBy:ahead ? holderForModel(ahead.group, group) : null, retryAfterMs:1500,
       // Asking three times is right for a command that ends in seconds, not for a task that ends in minutes.
       hint:holder?.lifetime ? 'It is freed when that task ends, not in a moment. Do everything that does not need it first, then try again; read the target again before you change it. If it is still busy then, say what is left and why. Do not end processes and do not work around it.'
         : 'Continue with a part of the task that does not need it. Reading files in the folder is still possible while a command runs. Then call this tool again with the same arguments; read the target again first if you are going to change it. If it is still busy after three tries, tell the user what is in the way. Do not end processes and do not work around it.',
@@ -388,13 +387,51 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
     if (shared) SharedResources.arm();   // the holder keeps it only as long as it goes on using it
   });
 }
-// What the model is told: no paths, titles or commands of the other conversation.
-function busyReason(conflict, holder) {
+// What the model is told: no paths, titles or commands of another conversation. The helpers of one run know each other by name.
+const sameRunAgent = (holder, group) => { const [, run, node] = /^(run[^:]*):(.+)$/.exec(String(holder)) || []; return run && String(group).startsWith(run + ':') ? node.replace(/[^\p{L}\p{N} _.-]/gu, '').slice(0, 64) : ''; };
+const holderForModel = (holder, group) => { const agent = sameRunAgent(holder, group); return agent ? `agent "${agent}"` : 'another conversation or agent'; };
+function busyReason(conflict, holder, group) {
   const type = conflict[0]?.type, held = holder && holder.resources.find(b => conflict.some(a => agentResourcesConflict(a, b)));
+  const command = held && sameRunAgent(holder.group, group) && commandNames.get(held);
   const what = type === 'desktop' ? 'is using the desktop' : type === 'browser' ? 'is using this browser profile'
     : holder?.lifetime ? 'has reserved this file or folder for its whole task'
-    : held?.guess ? 'is running a command in this folder' : held?.mode === 'read' ? 'is reading this file or folder' : 'is working on this file or folder';
-  return `Resource busy: another conversation or agent ${what}. This tool did not run and nothing was changed.`;
+    : held?.guess ? 'is running a command in this folder' + (command ? ` (${command})` : '') : held?.mode === 'read' ? 'is reading this file or folder' : 'is working on this file or folder';
+  return `Resource busy: ${holder ? holderForModel(holder.group, group) : 'another conversation or agent'} ${what}. This tool did not run and nothing was changed.`;
+}
+// What a running command is called where somebody waits for it: the program and at most two plain words behind it ("npm run build"),
+// never the text itself. It can hold a password, and what is shown goes into the events of another thread.
+const commandNames = new WeakMap();   // reservation of a command (its resource) -> that name
+function commandName(tool, input) {
+  if (tool === 'git_commit') return 'git commit';
+  if (tool === 'script_run' && !/^(?:powershell|ps1|)$/i.test(String(input.language || ''))) return String(input.language).replace(/\W/g, '').slice(0, 20);
+  const steps = SharedResources.statements(input.command ?? input.input ?? input.code ?? '');
+  const words = steps.find(row => !/^(?:cd|chdir|pushd|popd|set-location|sl|echo|write-\w+|start-sleep|sleep|\$.*)$/i.test(row[0])) || steps[0];
+  const program = words ? path.win32.basename(words[0]).replace(/\.(?:exe|cmd|bat|ps1|com|sh)$/i, '') : '', plain = [];
+  for (const said of words?.slice(1, 3) || []) {
+    const word = /^[\p{L}\p{N}_.\\/-]+$/u.test(said) ? path.win32.basename(said) : said;
+    if (!/^[\p{L}\p{N}][\p{L}\p{N}._:-]{0,30}$/u.test(word)) break;
+    plain.push(word);
+  }
+  return /^[\p{L}\p{N}][\p{L}\p{N} _.+-]{0,40}$/u.test(program) ? [program, ...plain].join(' ') : '';
+}
+// Who is in the way, for the page of this computer: the thread by its name, the helper, and what is being done. Never for the model.
+// null: nothing in a folder (a program, the desktop), or nobody is known.
+const workingThreads = new Map();   // 'turn:<session id>' or run id -> { session, owners }, see joinAgentWorkspace
+function threadOfGroup(group) {
+  const [, turn] = /^(turn:.+):\d+$/.exec(String(group)) || [], [, run, agent] = turn ? [] : /^(run[^:]*):(.+)$/.exec(String(group)) || [];
+  const session = workingThreads.get(turn || run)?.session;
+  return { session, id: session?.id || turn?.slice(5) || '', agent: agent?.slice(0, 64) || '' };
+}
+function holderForPage(group, resources, blockers) {
+  const inFolder = spec => ['file', 'office', 'workspace'].includes(spec.type);
+  const row = blockers.find(one => one.token) || blockers[0], lease = row && resourceLeases.get(row.token);
+  const held = lease?.resources.find(b => resources.some(a => agentResourcesConflict(a, b)));
+  if (!row || !resources.some(inFolder) || held && !inFolder(held)) return null;
+  const { session, id, agent } = threadOfGroup(row.group), same = !!id && id === threadOfGroup(group).id, command = held && commandNames.get(held);
+  const live = session && sessionTitleOverrides.get(session.id);
+  const title = session && !same ? sessionDisplayTitle(live ? { ...session, ...live } : session).replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+  return { does: !lease ? 'queued' : lease.lifetime ? 'task' : command || held?.guess === 'watched' ? 'command' : 'works', ...(command ? { command } : {}),
+    ...(agent ? { agent } : {}), ...(same ? { same } : id ? { sessionId: id, title } : {}) };
 }
 // Most calls hold a file for milliseconds, a command for seconds. Asking again costs less than handing the refusal to the
 // model, which answers it with a whole round of its own. Nothing is parked or queued meanwhile, so nobody waits behind
@@ -434,7 +471,8 @@ async function acquireBriefLease(group, resources, signal, onWait, slot, yieldOn
 async function acquireToolResourceLease(group, resources, signal, onEvent, actor = {}, slot, modelCall = false) {
   let waitId;
   const emit = (state, blockers) => {
-    try { onEvent?.({ type: 'agent_resource', state, waitId, ...actor, resources: contendedResources(group, resources).map(r => r.label), blockers }); }
+    const holder = blockers ? holderForPage(group, resources, blockers) : null;
+    try { onEvent?.({ type: 'agent_resource', state, waitId, ...actor, resources: contendedResources(group, resources).map(r => r.label), blockers, ...(holder ? { holder } : {}) }); }
     catch { /* A disconnected observer must not retain or lose a lease. */ }
   };
   try {
@@ -563,6 +601,9 @@ function joinAgentWorkspace(session, physical, runId) {
     liveAgentWorkspaces.set(key, group);
   }
   group.owners++;
+  const name = runId || 'turn:' + session.id;   // so that whoever waits for this turn or this run reads the name of the thread
+  if (!workingThreads.has(name)) workingThreads.set(name, { session, owners: 0 });
+  workingThreads.get(name).owners++;
   const shared = joinSharedWorkspaceWrites();
   let released = false;
   return {
@@ -573,6 +614,7 @@ function joinAgentWorkspace(session, physical, runId) {
       released = true;
       shared.release();
       if (--group.owners === 0) liveAgentWorkspaces.delete(key);
+      if (--workingThreads.get(name).owners === 0) workingThreads.delete(name);
     },
   };
 }
@@ -935,6 +977,8 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot) 
     const guess = TURN_FILE_COMMAND_TOOLS.has(name) ? 'watched' : true;
     add('workspace:' + cwd, 'write', guess);
     if (input.cwd) add('workspace:' + input.cwd, 'write', guess);
+    const said = commandName(name, input);
+    if (said) for (const spec of specs) commandNames.set(spec, said);
   }
   if (name === 'browser_open' || /browser|chrom(e|ium)|playwright/.test(bare)) add(`browser:${input.profile || input.profileName || 'default'}`, 'write');
   if (name === 'office_open' || /excel|word|powerpoint|office|docx|xlsx|pptx|pdf/.test(bare)) {

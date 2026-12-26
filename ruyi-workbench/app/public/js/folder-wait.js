@@ -44,17 +44,18 @@ export function createFolderWait({ api, apiErrText, apiErrorInfo, el, t, toast, 
     return [...(holder.asks ? [button('mini', t('folderWait.answer'), () => openSession(holder.sessionId))] : []), ...(holder.stays ? [] : [away]), more];
   }
   // Called with every drawing of the line, once a second: what stands there already stays, an open menu too.
+  // holder.look: one step waits, not the whole turn. The name can be clicked; there is nothing to choose.
   return function paint(bar, holder) {
-    const text = bar.querySelector('.ta-text'), sessionId = waitingId(), old = bar.querySelector('.ta-acts');
-    const signature = holder ? JSON.stringify([sessionId, holder.sessionId, holder.name, holder.asks, holder.stays]) : '';
+    const text = bar.querySelector('.ta-text'), sessionId = waitingId(), old = bar.querySelector('.ta-acts'), chooses = holder && !holder.look;
+    const signature = chooses ? JSON.stringify([sessionId, holder.sessionId, holder.name, holder.asks, holder.stays]) : '';
     if (holder?.sessionId && text && !text.querySelector('button')) {
       const sentence = text.textContent, at = sentence.indexOf(holder.name);
       const link = button('ta-holder', holder.name, () => openSession(holder.sessionId)); link.title = t('folderWait.look');
       if (at >= 0) text.replaceChildren(sentence.slice(0, at), link, sentence.slice(at + holder.name.length));
     }
-    if ((old?.dataset.signature || '') === signature || holder && old?.dataset.busy && old.dataset.waits === sessionId) return;
+    if ((old?.dataset.signature || '') === signature || chooses && old?.dataset.busy && old.dataset.waits === sessionId) return;
     old?.remove();
-    if (!holder) return;
+    if (!chooses) return;
     const acts = el('span', 'ta-acts'); acts.dataset.signature = signature; acts.dataset.waits = sessionId;
     acts.append(...choices(acts, sessionId, holder));
     bar.append(acts);
