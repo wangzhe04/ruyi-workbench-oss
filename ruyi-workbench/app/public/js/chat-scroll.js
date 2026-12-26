@@ -130,21 +130,24 @@ export function createChatScrollController({
     return () => { restoreScrollAnchor(box, at); releaseSticky(); };
   }
 
-  // Something above the line that the person reads may get shorter in a moment (steps that fold). Called before it happens: the line at
-  // the top of the view stands there again before the next picture. If it is folded away itself, the next one that is still there does.
-  // Whoever follows the end is not held.
-  let placeKept = false;
-  function keepPlace() {
+  // Something above the line that the person reads may get shorter in a moment (steps that fold), or the words that he reads are written
+  // anew (`host`: a stretch that becomes Markdown). Called before it happens: his line stands in its place again before the next
+  // picture. If it is folded away itself, the next one that is still there does. Whoever follows the end is not held.
+  let placeKept = null;
+  function keepPlace(host) {
     const box = messagesBox();
-    if (placeKept || stickToBottom || !box) return;
-    const lines = linesFromTop(box);
-    placeKept = true;
-    queueMicrotask(() => {
-      placeKept = false;
-      const line = lines.find(({ node }) => node.isConnected && node.checkVisibility()), moved = line ? line.node.getBoundingClientRect().top - line.top : 0;
+    if (stickToBottom || !box) return;
+    if (host) placeKept?.back();
+    if (placeKept) return;
+    const lines = linesFromTop(box), words = host ? wordsAtTop(box, host) : null, place = placeKept = { back };
+    function back() {
+      if (placeKept !== place) return;
+      placeKept = null;
+      const line = lines.find(({ node }) => node.isConnected && node.checkVisibility()), moved = words?.() ?? (line ? line.node.getBoundingClientRect().top - line.top : 0);
       if (Math.abs(moved) < 1) return;
       box.scrollTop += moved; markProgrammaticScroll(); updateJumpLatest();
-    });
+    }
+    queueMicrotask(back);
   }
 
   function isStickyScroll() {
@@ -178,6 +181,28 @@ function linesFromTop(box) {
     host = shown[at].top < top ? shown[at].node : null;
   }
   return lines;
+}
+
+// The words at the top of the view, if they stand in `host`. The answer finds them again after they were written anew, and says how far
+// they have moved. The signs of Markdown are gone then, and the same words may stand there more than once: some plain words are looked
+// for, and of several equal ones the same in the order of the text.
+function wordsAtTop(box, host) {
+  const { top, bottom } = box.getBoundingClientRect(), { top: from, bottom: to } = host.getBoundingClientRect();
+  if (from >= top || to <= top) return null;
+  const signs = () => { const walk = document.createTreeWalker(host, NodeFilter.SHOW_TEXT), nodes = []; for (let at = 0, node; (node = walk.nextNode()); at += node.length) nodes.push({ node, at }); return nodes; };
+  const lineOf = (nodes, at) => {
+    const { node, at: start } = nodes.findLast(row => row.at <= at), range = document.createRange(); range.setStart(node, at - start);
+    for (let end = at - start + 1; end <= Math.min(node.length, at - start + 20); end++) { range.setEnd(node, end); const rect = range.getBoundingClientRect(); if (rect.height) return rect.top; }
+    return -Infinity;
+  };
+  const before = signs(), said = host.textContent; let low = 0, high = said.length - 1;
+  while (low < high) { const middle = (low + high) >> 1; if (lineOf(before, middle) < top) low = middle + 1; else high = middle; }   // the first sign that is whole in view
+  const some = [...said.slice(low, low + 1500).matchAll(/\p{L}[\p{L}\p{N} ,.;:，。；：、]{6,39}/gu)].slice(0, 6).map(({ 0: words, index }) => ({ words, nth: said.slice(0, low + index).split(words).length, stood: lineOf(before, low + index) })).filter(({ stood }) => stood < bottom);
+  return () => {
+    const now = host.textContent, after = signs();
+    for (const { words, nth, stood } of some) { let at = -1; for (let i = 0; i < nth && (i === 0 || at >= 0); i++) at = now.indexOf(words, at + 1); if (at >= 0) return lineOf(after, at) - stood; }
+    return null;
+  };
 }
 
 // 鼠标滚轮原生滚动是阶跃的（一格 ~100px 瞬移），rAF 指数逼近插值成丝滑 glide。

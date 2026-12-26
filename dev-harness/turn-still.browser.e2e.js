@@ -8,6 +8,9 @@ require('./lib/self-isolate-home.js');
 //   T2 marked words and the focus stay on their step
 //   T3 whoever reads further up: his line does not move by a pixel, while steps above and below fold, and at the end
 //   T4 whoever follows the end is at the end
+//   T6 an answer that he reads from its beginning while it still grows: when it is formatted, his line does not move
+//   T7 words that he has marked in what is being written stay marked when the stretch is over, and are formatted when he lets go
+//   T8 a thought that he reads further up stays where he is and open; one that he does not touch is followed, however fast it comes
 //   T5 English, a narrow window: the same folds, nothing wider than the window
 // Last line: `TURN STILL BROWSER E2E: ALL PASS`.
 const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
@@ -71,6 +74,33 @@ const steps = (...ids) => ids.flatMap(id => [uses(id), gets(id)]), long = Array.
     /* ── T4 ── */
     await begin(); await hear(...steps('1', '2', '3', '4'), says(long), ...steps('5', '6', '7'), says(long)); const end = `(() => { const box = document.getElementById('messages'); return Math.round(box.scrollHeight - box.scrollTop - box.clientHeight); })()`;
     ok(await ev(end) <= 1, `T4a at the end while it goes on (${await ev(end)} px left)`); await over(); ok(await ev(end) <= 1, `T4b and afterwards (${await ev(end)} px left)`);
+
+    /* ── T6 ── */
+    const answer = Array.from({ length: 24 }, (_, i) => `## Part ${i}\n\nThis is **paragraph ${i}** of the answer, with \`code ${i}\` and a [link](https://example.com/${i}).\n\n- first point of ${i}\n- second point of ${i}\n\n1. one of ${i}\n\n`).join('');
+    await begin(); await hear(says(answer.slice(0, 900)), says(answer.slice(900))); await ev(`(() => { document.getElementById('messages').dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true, cancelable: true })); return true; })()`); await sleep(400);
+    const place = words => `(() => { const walk = document.createTreeWalker(document.querySelector('#messages .message.assistant:last-child .bubble'), NodeFilter.SHOW_TEXT); for (let node; (node = walk.nextNode());) { const at = node.data.indexOf(${q(words)}); if (at < 0) continue; const range = document.createRange(); range.setStart(node, at); range.setEnd(node, at + 1); return Math.round(range.getBoundingClientRect().top); } return null; })()`;
+    for (const [name, words] of [['a paragraph', 'of the answer, with'], ['a heading', 'Part 14'], ['a point', 'second point of 9'], ['a numbered line', 'one of 17']]) {
+      if (name !== 'a paragraph') { await begin(); await hear(says(answer)); await ev(`(() => { document.getElementById('messages').dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true, cancelable: true })); return true; })()`); await sleep(400); }
+      const said = name === 'a paragraph' ? 'paragraph 12' : words;
+      await ev(`(() => { const box = document.getElementById('messages'); box.scrollTop += ${place(said)} - box.getBoundingClientRect().top - 4; return true; })()`); await sleep(200);
+      const was = await ev(place(said)); await hear(uses('k'), gets('k')); const is = await ev(place(said)), formatted = await ev(`document.querySelectorAll('#messages .message.assistant:last-child .bubble h2').length`);
+      ok(formatted === 24 && Math.abs(is - was) <= 3, `T6 ${name} (stood at ${was}, now ${is})`); await over(); ok(Math.abs(await ev(place(said)) - was) <= 3, `T6b ${name}, at the end of the turn (${await ev(place(said))})`);
+    }
+
+    /* ── T7 ── */
+    await begin(); await hear(says('Some **important** words.\n\nAnd more of them.')); const bubble = `document.querySelector('#messages .message.assistant:last-child .bubble')`;
+    await ev(`(() => { const node = ${bubble}.firstChild, range = document.createRange(); range.setStart(node, 7); range.setEnd(node, 16); const s = getSelection(); s.removeAllRanges(); s.addRange(range); return s.toString(); })()`);
+    const chosen = await ev('getSelection().toString()'); await hear(...steps('q')); await over();
+    ok(chosen === 'important' && await ev('getSelection().toString()') === chosen && await ev(`${bubble}.querySelector('strong') === null`), `T7a still marked when the turn is over (got ${q([chosen, await ev('getSelection().toString()')])})`);
+    await ev('getSelection().removeAllRanges(), true'); await sleep(100); ok(await ev(`${bubble}.querySelector('strong')?.textContent === 'important' && ${bubble}.querySelectorAll('p').length === 2`), 'T7b let go: formatted');
+
+    /* ── T8 ── */
+    const thought = n => thinks(Array.from({ length: n }, (_, i) => `I think about thing ${i}.`).join('\n') + '\n'), body = `document.querySelector('#messages .message.assistant:last-child .think-body')`;
+    await begin(); await hear(thought(30), thought(8), thought(12)); const inside = `(() => { const n = ${body}; return Math.round(n.scrollHeight - n.scrollTop - n.clientHeight); })()`;
+    ok(await ev(inside) <= 1, `T8a many lines at once: still at its end (${await ev(inside)} px left)`);
+    await ev(`(${body}.scrollTop = 100, true)`); await hear(thought(6), thought(6)); await hear(uses('z'), gets('z'), says('Good.')); const open = await ev(`({ open: ${body}.parentNode.open, top: ${body}.scrollTop })`);
+    ok(open.open && open.top === 100, `T8b he reads further up in it: it stays there, and open when it is over (got ${q(open)})`);
+    await hear(thinks('Short.'), uses('y')); ok(await ev(`[...document.querySelectorAll('#messages .message.assistant:last-child .thinking')].at(-1).open === false`), 'T8c one that he does not touch closes'); await over();
 
     /* ── T5 ── */
     await ev(`import('/js/i18n.js').then(m => m.setLocale('en-US')).then(() => true)`); await fx.resize(390, 780); await begin(); await hear(...steps('src/a/very/long/path/that/does/not/fit/into/a/narrow/window.js', 'b'), uses('c'));

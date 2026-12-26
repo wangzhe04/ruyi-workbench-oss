@@ -36,7 +36,7 @@
 | `desktop-dpi.static`(载荷两条) | 桌面壳两件随覆盖包发布 | 对打包器源码 `assert.match(/'RuyiDesktop\.exe'/)` | `PAYLOAD_FILES` |
 | `tool-verb-coverage.static` | ① 每个原生工具都有人话动词；② 用到的动词键在两份语言包里都有 | 用正则切出 `TOOL_VERB_MAP` 和 `humanizeToolName` 函数体，再重建名单和前缀规则 | `import('public/js/interaction-prompts.js')`，调用工厂返回的真 `humanizeToolName`。没加载语言包时 `t(key)` 返回 `[key]`，从返回值就能读出落到了哪个键 |
 | `steward-tools.static` ①c ①d ①e ①f ①f2 ①f3 ①g | 会降级成按钮的写类工具都在 `STEWARD_ACTION_HOOKS` 里；只读工具画不出按钮；按钮有人话标签 | 在 13m 源码里从 `const STEWARD_ACTION_HOOKS` 切到 `const STEWARD_DECIDE_LABELS`，再用 `tool:` 正则找 | 调用产物里的 `stewardNormalizeAct`（能不能画成按钮等价于表里有没有这个工具）和 `stewardActLabel`（不是兜底的「去做」） |
-| `thinking-boundary.static` | 思考面板只在真正的叙事边界处分段 | 在 `const THINKING_…` 和 `\n\nexport function createChatStreamRuntime` 之间切一段源码，放进 vm 跑 | `import('public/js/chat-stream-runtime.js')` 的 `isThinkingNarrativeBoundary`。这个模块本来就没有 import，本批只给这个函数补了 `export` |
+| `thinking-boundary.static`（3.5 画6 起并入 `unit/turn-words.test.js`） | 思考面板只在真正的叙事边界处分段 | 在 `const THINKING_…` 和 `\n\nexport function createChatStreamRuntime` 之间切一段源码，放进 vm 跑 | 不再有一张「哪些事件算边界」的表：一段到哪里为止，看后面有没有摆上新的东西，与存盘的分段相同。用例在真页面模块上跑，和存盘的画法比 |
 | `subagent-net-tools.e2e` ②⑤⑥ | explorer/reviewer/verifier 三个角色能联网；联网工具的档位不变；`bridgedToolTier` 的分级 | 逐行正则抠角色行；切 `const NATIVE_TOOL_TIER = {…};` 的文本；把函数和两张依赖表拼进 `new Function` | 产物导出的 `BUILTIN_AGENT_ROLES`、`NATIVE_TOOL_TIER`、`bridgedToolTier` |
 | `autonomy-grant.e2e` S9 与 [P] 的三个依赖 | `AUTOEXEC_DENYLIST` 的九个条目都在，而且确实导出了；授权书块跑在真的 `hashArgs`/`pathWithinRoot`/`AUTOEXEC_DENYLIST` 上 | 在源码里 `includes` 正则字面量，再用 `/^  AUTOEXEC_DENYLIST,$/m` 查导出行；三个依赖都是正则抠出来再 `new Function` | 产物导出的 `AUTOEXEC_DENYLIST`（逐条比 `String(re)`）、`hashArgs`、`pathWithinRoot` |
 | `start-experience.static` ①(前端那一半) | 服务端 keyOptional 预设和前端 `KEY_OPTIONAL_PRESET_IDS` 逐字一致 | 用正则抠 `Object.freeze([...])` 的内容 | `import('public/js/onboarding-wizard.js')` 的 `KEY_OPTIONAL_PRESET_IDS`。服务端那一半见第 3 节 |
@@ -95,8 +95,8 @@
 | 把 `steward_schedule_list` 加进 act 表 | steward-tools ①f2 与 ①g |
 | 删掉 `steward_schedule_pause` 的人话标签 | steward-tools ①f3 |
 | `stewardNormalizeAct` 不再按表过滤 | steward-tools ①f2 与 ①g(漏网三个只读工具) |
-| 从边界集合里删掉 `tool_use` | thinking-boundary「tool use remains a real chronological boundary」 |
-| 把 `context_estimate` 加进边界集合 | thinking-boundary「telemetry between deltas keeps one thinking panel」 |
+| 从边界集合里删掉 `tool_use` | thinking-boundary「tool use remains a real chronological boundary」（现在在 turn-words） |
+| 把 `context_estimate` 加进边界集合 | thinking-boundary「telemetry between deltas keeps one thinking panel」（现在在 turn-words） |
 | `web_fetch` 的档位改成 `exec` | subagent-net-tools ⑤ |
 | 从 `BRIDGED_READ_TOOLS` 删掉 `screenshot` | subagent-net-tools ⑥ |
 | 内置角色的 claudeTools 删掉 `WebFetch` | subagent-net-tools ② |

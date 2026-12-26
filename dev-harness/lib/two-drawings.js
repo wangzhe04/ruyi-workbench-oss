@@ -186,7 +186,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
       } };
       state.currentSession = { id: session.id, messages: [], turnSeq: 0 }; calls.drawnAgain = 0; chosen = 'fake';
       box.setAttribute('aria-live', 'polite'); box.replaceChildren();
-      box.constructor.prototype.insertBefore = function (node, before) { const put = insert.call(this, node, before); if (watch && box.contains(this) && box.getAttribute('aria-live') !== 'off' && words(node)) read.push((node.className || 'text').split(' ')[0]); return put; };
+      box.constructor.prototype.insertBefore = function (node, before) { const put = insert.call(this, node, before); if (watch && box.contains(this) && (node.closest ? node : this).closest('[aria-live]').getAttribute('aria-live') !== 'off' && words(node)) read.push((node.className || 'text').split(' ')[0]); return put; };
       try { await live.sendPrompt('Go.', { attachments: [] }); await tick(4); } finally { box.constructor.prototype.insertBefore = insert; }
       const message = session.messages.findLast(row => row.role === 'assistant'), row = box.children.filter(node => node.matches('.assistant')).at(-1);
       const atEnd = outline(main(row));

@@ -1,35 +1,8 @@
 'use strict';
 import { prepareProtectedImages } from './attachment-tray.js';
 import { createTurnSegmentBuilder } from './turn-segments.js';
-import { createLiveSteps } from './turn-folds.js';
+import { createLiveSteps, quiet } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
-
-const THINKING_NARRATIVE_BOUNDARY_TYPES = new Set([
-  'assistant_delta',
-  'tool_use',
-  'mission',
-  'ask_user',
-  'permission_request',
-  'plan',
-  'plan_note',
-  'turn_summary',
-  'result',
-  'compact',
-  'error',
-]);
-
-// A thinking panel is a chronological narrative segment, not a transport-event bucket. Keep telemetry and
-// updates to already-rendered cards out of this decision: they may arrive between two thinking deltas without
-// representing a new step in the conversation. A positive list also makes future UI-only event additions safe
-// by default. Keep this aligned with the events that insert a new narrative item below.
-export function isThinkingNarrativeBoundary(evt) { // 批 3·D:导出只为 thinking-boundary.static 直测(不再 vm 切源码)
-  const type = String(evt?.type || '');
-  // 子代理自己的 tool_use / compact(带 subagentId)只进它自己的卡片,不是父回合叙事里的新一步;后台 run 晚到的节点 / 工作流起头同理(它们的卡片挂在思考块下面,不把父回合还没写完的思考切成几块)。
-  if (!type || (evt.subagentId && (type === 'tool_use' || type === 'compact'))) return false;
-  if (type === 'subagent') return evt.state === 'start' && evt.background !== true;
-  if (type === 'agent_workflow') return (evt.state === 'start' || evt.state === 'running') && evt.background !== true;
-  return THINKING_NARRATIVE_BOUNDARY_TYPES.has(type);
-}
 
 // 插话怎么递（排队 / 打断）的那枚下拉：只建一次，摆在发送键前面。
 function steerDeliverySelect(delivery, btn) {
@@ -286,7 +259,7 @@ export function createChatStreamRuntime(deps = {}) {
   const ACTIVE_TURN_EVENT_CAP = 2_000_000;
   // Words and thoughts while they are written, and when a stretch of them is finished: turn-words.js.
   const compactLast = live => compactNarrativeProcessRuns(live.narrative, { last: true, moving: keepPlace });
-  const { startLiveTextSegment, ensureLiveTextSegment, sealLiveTextSegment, scheduleRender, addThought, flushThinkingBuffer } = createLiveWords({ el, thinkingPanel, compact: compactLast, maybeScrollToBottom,
+  const { startLiveTextSegment, ensureLiveTextSegment, sealLiveTextSegment, scheduleRender, addThought, lookAtThought, endThought, endRound } = createLiveWords({ el, thinkingPanel, settleLiveThinking, compact: compactLast, maybeScrollToBottom, keepPlace,
     writeWords: createWordsWriter({ renderMarkdown, highlightIn }) });
   function registerNarrativeTool(live, evt, card) {
     sealLiveTextSegment(live);
@@ -795,7 +768,7 @@ export function createChatStreamRuntime(deps = {}) {
     const rebindOptimisticUserRow = sess => {
       try {
         if (!sess) return;
-        const msgs = Array.isArray(sess.messages) ? sess.messages : [], actions = msg => sourcedActions(msgActions(msg), bindDisclosureSource, turnSessionId, msgs.indexOf(msg), msg);
+        const msgs = Array.isArray(sess.messages) ? sess.messages : [], actions = msg => { const bar = sourcedActions(msgActions(msg), bindDisclosureSource, turnSessionId, msgs.indexOf(msg), msg); quiet(bar); return bar; };
         let real = null, answer = null;
         for (let i = msgs.length - 1; i >= 0; i--) {
           const m = msgs[i];
@@ -1239,9 +1212,7 @@ export function createChatStreamRuntime(deps = {}) {
   }
 
   function finalizeLive(live) {
-    // Every terminal path settles and collapses the active reasoning note unless the user toggled it.
-    flushThinkingBuffer(live); // rAF 合批未写出的思维链增量先落盘，摘要字数才准确
-    settleLiveThinking(live);
+    endThought(live);   // Every terminal path settles and collapses the active reasoning note unless the user toggled it.
     // A transport failure can close the turn after tool_use but before its tool_result line reaches the
     // browser. Never leave that card claiming it is still running after the owning turn has settled.
     for (const [id, card] of (live?.toolCards || new Map())) {
@@ -1294,9 +1265,9 @@ export function createChatStreamRuntime(deps = {}) {
   /* ---------------- ↓ 回到最新 (§4.4 / EC-D 57 chat-scroll domain) ---------------- */
   function registerLiveSemanticCard(live, segment) {
     if (!live || !live.narrative) return null;
-    sealLiveTextSegment(live);
     const key = String(segment.requestId || segment.questionId || segment.workflowId || segment.missionId || segment.id || '');
     if (key && live.semanticCards.has(key)) return live.semanticCards.get(key);
+    sealLiveTextSegment(live);
     const card = segment.type === 'question' ? narrativeQuestionCard(segment) : narrativeSemanticCard(segment);
     live.narrative.appendChild(card);
     if (key) { live.semanticCards.set(key, card); live.semanticData.set(key, { ...segment }); }
@@ -1321,17 +1292,6 @@ export function createChatStreamRuntime(deps = {}) {
     // 112b: 状态机吃【全部】事件(含二十种此前落进 default 被静默丢弃的),再由状态条统一呈现。
     // 放在 switch 之前:即使某个事件在下面没有 DOM 分支,它对「在干什么」的贡献也不会丢。
     if (turnActivity) { turnActivity.consume(evt); scheduleActivityBar(); } if (!replayingStream) foldEvent(live, evt, Date.now());
-    // Only a new narrative item closes the active reasoning phase. In particular, context_estimate is emitted
-    // every ~800ms by provider turns and only updates the meter; treating it as a boundary split one reasoning
-    // chain into several panels even though the persisted turn segment remained continuous.
-    if (live?.thinkingActive && isThinkingNarrativeBoundary(evt)) {
-      flushThinkingBuffer(live); // 面板收拢前把合批中的思维链增量写进 DOM
-      settleLiveThinking(live);
-      compactLast(live);
-      // 思考面板折叠是一次大幅高度塌陷：同任务内立即重新跟随，否则塌陷帧先画出、
-      // 下一个事件才把视口拽回底部，表现为页面先跳上去再跳下来（上下抖动）。
-      maybeScrollToBottom();
-    }
     switch (evt.type) {
       case 'session':
         if (evt.session && state.currentSession?.id === streamSessionId) {
@@ -1383,7 +1343,7 @@ export function createChatStreamRuntime(deps = {}) {
         // v0.9-S6 (子代理): a delegated sub-turn started/ended. `start` opens a nested collapsed card that will
         // hold the sub-turn's own tool_use/tool_result (routed here by subagentId). `end` stamps the head with
         // ✓/✗ + a short conclusion summary. See handleSubagentEvent.
-        if (evt.state === 'start' && !(evt.background === true && live.thinkingActive)) { live.thinkingActive = false; sealLiveTextSegment(live); } // 后台节点晚到(父回合还在写思考)就不收口思考块
+        if (evt.state === 'start') sealLiveTextSegment(live);
         handleSubagentEvent(evt, live, streamSessionId);
         maybeScrollToBottom(); // EC-D 56: 子代理卡入列也走粘性跟随
         break;
@@ -1399,12 +1359,11 @@ export function createChatStreamRuntime(deps = {}) {
         handleSubagentEvent(evt, live, streamSessionId);
         break;
       case 'agent_workflow':
-        if ((evt.state === 'start' || evt.state === 'running') && !(evt.background === true && live.thinkingActive)) { live.thinkingActive = false; sealLiveTextSegment(live); }
+        if (evt.state === 'start') sealLiveTextSegment(live);
         handleAgentWorkflowEvent(evt, live);
         maybeScrollToBottom(); // EC-D 56: 工作流卡入列也走粘性跟随
         break;
       case 'tool_use': {
-        if (!evt.subagentId) live.thinkingActive = false; // 子代理的 tool_use 不收口父回合的思考块(见 isThinkingNarrativeBoundary)
         const card = toolCard({ name: evt.name, input: evt.input });
         // start the clock; tool_result computes the elapsed seconds。重放时用这条事件最初到达的时刻起算:
         // t0 往回拨「到达至今」那么久(仍在跑的工具秒表接着真实已用时走),wallStart 供重放里的 tool_result 取差。
@@ -1530,6 +1489,7 @@ export function createChatStreamRuntime(deps = {}) {
         // 50-fix(用户真机报告「Steer 一次发两条」):provider 引擎的 echo 在【下一次迭代边界 drain】时才发,
         // 慢工具下可远超旧 15s 窗口 → 窗口失效回声双写。改为【不限时文本队列】去重:同文本逐条 splice,
         // 两条相同插话仍各消各的(正确),回声多晚到都能命中。cap 50 防无限积。
+        endThought(live);   // the model has read it: what it thinks now is a new thought
         const idx = steeredSeen.findIndex(s => s.text === evt.text && (s.attachmentKey || '') === steerAttachmentKey(evt.attachments || []));
         if (idx >= 0) { steeredSeen.splice(idx, 1); }
         // v1.9.1: 从 pendingList 移除已注入项。只移除 provider 排队项(!injected);
@@ -1576,6 +1536,7 @@ export function createChatStreamRuntime(deps = {}) {
       // A turn that could not begin (`reason`) has said it in its answer.
       case 'turn_failed': if (live) live.failure = evt.reason ? '' : String(evt.error || ''); break;
       case 'result':
+        if (live) endRound(live);
         if (live) live.resultOk = evt.ok === true && !evt.errorClass && !evt.aborted;
         wbNativeClaudeFinalize(streamSessionId, evt);
         // v0.9-S1 (C6): error human-card. On a failed turn (or any turn carrying an errorClass) render a plain-
@@ -1710,6 +1671,7 @@ export function createChatStreamRuntime(deps = {}) {
         break;
       default: break;
     }
+    lookAtThought(live);
   }
 
   /* ---------------- interactive: AskUserQuestion + permission modals ---------------- */

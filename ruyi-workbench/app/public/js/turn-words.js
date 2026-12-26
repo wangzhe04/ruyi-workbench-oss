@@ -1,6 +1,7 @@
 // The words and the thoughts of a turn. A stretch that is finished is drawn by one function, in the stored answer
 // (chat-static-renderer.js) and in the running turn (chat-stream-runtime.js). One that is still being written is only added to, once for
 // each picture, and is read as Markdown when it is finished, not before.
+import { markedIn, quiet } from './turn-folds.js';
 
 // Formatting is synchronous in marked / sanitizer / highlight.js. Beyond this size the words stay as they are, so that one answer cannot
 // monopolize dragging and scrolling when it is finished or opened again.
@@ -15,8 +16,15 @@ export function createWordsWriter({ renderMarkdown, highlightIn, max = MARKDOWN_
   };
 }
 
-// What is being written now. `live`: the row of the running turn. compact(live): before new words begin, the steps before them fold.
-export function createLiveWords({ el, writeWords, thinkingPanel, compact, maybeScrollToBottom }) {
+// When the person lets go of what he has marked in `node`.
+function whenLetGo(node, work) {
+  const look = () => { if (node.isConnected && markedIn(node)) return; document.removeEventListener('selectionchange', look); if (node.isConnected) work(); };
+  document.addEventListener('selectionchange', look);
+}
+
+// What is being written now. `live`: the row of the running turn. compact(live): steps and thoughts that are over fold.
+// Where a stretch ends is the same as in turn-segments.js: where something new stands behind it, and at the end of a round.
+export function createLiveWords({ el, writeWords, thinkingPanel, settleLiveThinking, compact, maybeScrollToBottom, keepPlace }) {
   function attachLiveTextNode(live, bubble) {
     bubble.textContent = '';
     bubble.classList.add('live-plain');
@@ -62,11 +70,15 @@ export function createLiveWords({ el, writeWords, thinkingPanel, compact, maybeS
     if (live.rafId) { cancelAnimationFrame(live.rafId); live.rafId = 0; }
     live.rafPending = false;
     const bubble = live.bubble;
-    const text = String(live.bufferText || '');
+    const text = String(live.bufferText || ''), read = live.renderedChars >= text.length;   // all of it has been on the screen: a screen reader has it
     const drop = dropIfText != null && text.trim() === String(dropIfText || '').trim();
-    bubble.classList.remove('stream-cursor', 'live-plain');
+    const write = () => { keepPlace(bubble); if (read) quiet(bubble); bubble.classList.remove('md', 'live-plain'); writeWords(bubble, text); };
+    bubble.classList.remove('stream-cursor');
     if (!text || drop) bubble.remove();
-    else { bubble.classList.remove('md'); if (writeWords(bubble, text)) live.sealed?.push({ bubble, text }); }
+    else {
+      if (text.length <= MARKDOWN_SYNC_MAX_CHARS) live.sealed?.push({ bubble, text });
+      if (markedIn(bubble)) whenLetGo(bubble, write); else write();
+    }
     live.bubble = null; live.textNode = null; live.bufferText = ''; live.renderedChars = 0;
   }
   function scheduleRender(live) {
@@ -82,6 +94,26 @@ export function createLiveWords({ el, writeWords, thinkingPanel, compact, maybeS
       maybeScrollToBottom();
     });
   }
+  // A thought goes on until something new stands behind it. The card of a helper that works in the background may come at any time, and
+  // so may a sentence of the person that the model has not read yet: they are no new step of the turn.
+  function thoughtGoesOn(live) {
+    for (let next = live.thinkingPanelObj.d.nextElementSibling; next; next = next.nextElementSibling) {
+      if (next !== live.bubble && !next.matches('.sa-background, .narrative-steer') || next === live.bubble && live.bufferText) return false;
+    }
+    return true;
+  }
+  function endThought(live) {
+    if (!live.thinkingActive) return;
+    flushThinkingBuffer(live); // 面板收拢前把合批中的思维链增量写进 DOM，摘要字数才准确
+    keepPlace(); settleLiveThinking(live); compact(live);
+    // 思考面板折叠是一次大幅高度塌陷：同任务内立即重新跟随，否则塌陷帧先画出、
+    // 下一个事件才把视口拽回底部，表现为页面先跳上去再跳下来（上下抖动）。
+    maybeScrollToBottom();
+  }
+  // After every event: has it put something new behind the thought?
+  function lookAtThought(live) { if (live?.thinkingActive && !thoughtGoesOn(live)) endThought(live); }
+  // The answer of this round is complete. More on the same stream belongs to the next one.
+  function endRound(live) { endThought(live); if (live.bufferText) sealLiveTextSegment(live); live.steps.close(); }
   function addThought(live, text) {
     if (!live.thinkingActive) {
       sealLiveTextSegment(live);
@@ -108,12 +140,11 @@ export function createLiveWords({ el, writeWords, thinkingPanel, compact, maybeS
     if (!live || live.thinkingRafId) return;
     live.thinkingRafId = requestAnimationFrame(() => {
       live.thinkingRafId = 0;
+      // 内层 think-body 跟随：每帧读一次布局。先看位置、再添字：一帧里来了好几行，也不会被当成他往上翻了。
+      // 用户已上滑（距底 ≥36px）则不打扰，说完了也不收 —— 他正在里面读。
+      const body = live.thinkingEl, panel = live.thinkingPanelObj, open = Boolean(body && panel?.d.open), follows = open && body.scrollHeight - body.scrollTop - body.clientHeight < 36;
       flushThinkingBuffer(live);
-      // 内层 think-body 跟随：每帧读一次布局；用户已上滑（距底 ≥36px）则不打扰。
-      if (live.thinkingEl && live.thinkingPanelObj?.d.open
-          && live.thinkingEl.scrollHeight - live.thinkingEl.scrollTop - live.thinkingEl.clientHeight < 36) {
-        live.thinkingEl.scrollTop = live.thinkingEl.scrollHeight;
-      }
+      if (follows) body.scrollTop = body.scrollHeight; else if (open) panel.userToggled = true;
       // 外层消息区跟随同样收敛到每帧一次（原实现在每个 thinking_delta 事件上各起一个
       // setTimeout(0)，事件风暴下产生大量定时器与重复布局读）。
       maybeScrollToBottom();
@@ -126,5 +157,5 @@ export function createLiveWords({ el, writeWords, thinkingPanel, compact, maybeS
     if (live.thinkingNode) { live.thinkingNode.appendData(live.thinkingBuffer); sealTextTailChunk(live.thinkingNode); }
     live.thinkingBuffer = '';
   }
-  return { startLiveTextSegment, ensureLiveTextSegment, sealLiveTextSegment, scheduleRender, addThought, flushThinkingBuffer };
+  return { startLiveTextSegment, ensureLiveTextSegment, sealLiveTextSegment, scheduleRender, addThought, lookAtThought, endThought, endRound };
 }

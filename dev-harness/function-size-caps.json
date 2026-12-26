@@ -7,7 +7,7 @@
     "public/js/session-experience.js#createSessionExperienceDomain": 1709,
     "public/js/steward-board.js#createStewardBoard": 1504,
     "public/js/skills-memory.js#createSkillsMemoryDomain": 1392,
-    "public/js/chat-stream-runtime.js#createChatStreamRuntime": 1345,
+    "public/js/chat-stream-runtime.js#createChatStreamRuntime": 1340,
     "public/js/steward-settings.js#createStewardSettingsDomain": 1323,
     "public/js/steward-drawer.js#createStewardDrawer": 1311,
     "public/js/chat-render-primitives.js#createChatRenderPrimitives": 1197,
@@ -49,7 +49,7 @@
     "src/13d-core-domain-routes.js#decideIntervention": 323,
     "public/js/operations-observability.js#createOperationsObservabilityDomain": 318,
     "src/10-context-governance.js#runSessionTurn": 318,
-    "public/js/chat-stream-runtime.js#handleStreamLine": 310,
+    "public/js/chat-stream-runtime.js#handleStreamLine": 306,
     "public/js/hyperlink-brief.js#renderSingle": 305,
     "public/js/steward-decisions.js#createStewardDecisions": 302
   }

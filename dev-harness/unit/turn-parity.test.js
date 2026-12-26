@@ -72,10 +72,9 @@ const KNOWN = {
   'a team of helpers': ['one card for a team', ['- subagent-card: 🕸️助手分头做 · 1 个助手已完成 · 成功 1 / 失败 0', '-   workflow-note: 按先后顺序做，后面的等前面的做完。', '- subagent-card: 🤖子任务：查资料✓ 完成 · 2 字结论 · 研究员 · m1', '-   sa-result: 子任务结论结论复制⋯仅本次复制明文',
     '+ narrative-state-card: 助手分头做 · 1 个助手完成', '+   subagent-card: 🤖研究员完成', '+     sa-result: 代理摘要结论']],
   'a team in the background': ['one card for a team', ['- subagent-card: 🕸️助手分头做 · 1 个助手后台运行 · 并行 1 · 本回合不等待', '-   workflow-note: 按先后顺序做，后面的等前面的做完。', '- subagent-card: 🤖子任务：查资料后台运行中 · 完成后自动送达信封 · 研究员 · m1', '+ narrative-state-card: 助手分头做 · 1 个助手后台运行']],
-  'the task ledger between two thoughts': ['one way to split thoughts', ['- thinking: 思考 · 2 字 | 想一', '- thinking: 思考 · 2 字 | 想二', '+ thinking: 思考 · 4 字 | 想一想二']],
   'the person says something in between': ['the badge confirms that it was handed over', ['- turn-segment: ✓ 已注入快点', '+ turn-segment: 插话快点']],
 };
-const MOST = 10;
+const MOST = 9;
 
 test('every turn: at its end and drawn from the thread', async t => {
   assert.ok(Object.keys(KNOWN).length <= MOST, 'the list only gets shorter');
@@ -122,9 +121,9 @@ test('one run with several rounds: every answer is folded by itself, and what th
 });
 
 // What a screen reader is given again once the turn is over. The answer was read while it came.
-test('the end of a turn, read aloud: the last stretch again and two rows of buttons', async () => {
+test('the end of a turn, read aloud: nothing that was read before, and no buttons', async () => {
   const { read } = await two.turn([says('看。'), uses('a'), gets('a'), says('好')]);
-  assert.deepEqual(read, ['text', 'msg-actions', 'msg-actions'], 'known; the live region is to be silent here, and then this list is empty');
+  assert.deepEqual(read, []);
 });
 
 test('a running turn as a snapshot names its helpers and does not carry what they found, nor times', async () => {

@@ -26,12 +26,15 @@ export function createStepFold({ el, label }) {
   return { node, add };
 }
 
+// Words in it are marked.
+export function markedIn(node) {
+  const marked = document.getSelection?.();
+  return Boolean(marked?.rangeCount && !marked.isCollapsed && marked.getRangeAt(0).intersectsNode(node));
+}
 // The person is at this node: it is open, words in it are marked, it has the focus or the mouse button is down on it. Then it stays
 // where it is. (Taking a node to another place ends all of that, and in a closed fold it would be gone from sight.)
 export function personAt(node) {
-  if (!node.isConnected) return false;
-  const marked = document.getSelection?.();
-  return node.open === true || node.contains(document.activeElement) || node.matches(':active') || Boolean(marked?.rangeCount && !marked.isCollapsed && marked.getRangeAt(0).intersectsNode(node));
+  return node.isConnected && (node.open === true || node.contains(document.activeElement) || node.matches(':active') || markedIn(node));
 }
 // A screen reader has read these steps where they stood. While they are put into `node`, it is no part of what is read aloud.
 export function quiet(node) {
@@ -67,7 +70,7 @@ export function createLiveSteps(host, { el, label, moving = () => {} }) {
     fold.add(fresh);
     for (const step of fresh) step.fold = fold;
   }
-  return { all, add, settle };
+  return { all, add, settle, close: () => { stretch = []; } };   // close: a round is over, what comes belongs to the next answer
 }
 
 // The record around a longer stretch of thoughts and steps: one line in the row, everything of the stretch in it.
