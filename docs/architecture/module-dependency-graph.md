@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 189 | 5965 | 5926 | 1281 | 66 | 0 | 1 |
+| 189 | 5967 | 5927 | 1280 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -103,8 +103,8 @@
 | 85 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
 | 86 | `05a-cli-live-rights.js` | engine | 4 | 0 | 0 |
 | 87 | `05b-cli-turn-prep.js` | engine | 9 | 8 | 3 |
-| 88 | `05-claude-engine.js` | engine | 95 | 154 | 29 |
-| 89 | `06-provider-engine.js` | engine | 185 | 95 | 21 |
+| 88 | `05-claude-engine.js` | engine | 94 | 155 | 29 |
+| 89 | `06-provider-engine.js` | engine | 188 | 95 | 21 |
 | 90 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 91 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
 | 92 | `06da-memory-folders.js` | unclassified | 32 | 0 | 0 |
@@ -125,7 +125,7 @@
 | 107 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
 | 108 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 109 | `06z-turn-notes.js` | engine | 19 | 0 | 0 |
-| 110 | `07-autonomy.js` | orchestration | 194 | 174 | 30 |
+| 110 | `07-autonomy.js` | orchestration | 194 | 174 | 29 |
 | 111 | `08-agent-runs.js` | orchestration | 174 | 200 | 31 |
 | 112 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 113 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
@@ -469,7 +469,7 @@
 | `05-claude-engine.js` | `04j-voice-lexicon.js` | backward | `VoiceLexicon` |
 | `05-claude-engine.js` | `05a-cli-live-rights.js` | backward | `followClaudeRights` |
 | `05-claude-engine.js` | `05b-cli-turn-prep.js` | backward | `maybeAutoCompactAgentSession`, `tellWords`, `unheardWords` |
-| `05-claude-engine.js` | `06-provider-engine.js` | forward | `appendMemorySection`, `appendTurnPolicies`, `buildBrowserAutomationHint`, `buildPlaybookIndexSection`, `buildPromptTaskContext`, `buildSkillsPromptSection`, `buildToolCustomizationHint`, `engineTranscriptCwd`, `evalPlaybookAvailability`, `fenceSafeSlice`, `getCapabilities`, `loadAllPlaybooks`, `peekCapabilities`, `resolveEngineEnvBrief`, `softwareEngineeringTaskProfile` |
+| `05-claude-engine.js` | `06-provider-engine.js` | forward | `appendMemorySection`, `appendTurnPolicies`, `buildBrowserAutomationHint`, `buildPlaybookIndexSection`, `buildPromptTaskContext`, `buildSkillsPromptSection`, `buildToolCustomizationHint`, `engineTranscriptCwd`, `evalPlaybookAvailability`, `fenceSafeSlice`, `getCapabilities`, `loadAllPlaybooks`, `peekCapabilities`, `resolveEngineEnvBrief`, `secondNotesFor`, `softwareEngineeringTaskProfile` |
 | `05-claude-engine.js` | `06b-prompt-registry.js` | forward | `PROMPT_PACK_VERSION`, `getPromptPack` |
 | `05-claude-engine.js` | `06c-agent-loop-hooks.js` | forward | `AgentLoopHooks` |
 | `05-claude-engine.js` | `06d-memory-domain.js` | forward | `buildMemoryCheckPrompt`, `buildMemoryConflictMap`, `buildMemoryPromptSection`, `filterMemoryForNativeCli`, `memoryGlobalDir`, `memoryProjectDir`, `resolveMemoryPreflight` |
@@ -584,9 +584,8 @@
 | `07-autonomy.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerCleanFailure`, `providerConnectionReset`, `providerFetch`, `providerModelPostOnce`, `providerRetryAfterMs`, `providerScrubSecrets`, `providerThrownErrorText`, `withTransientRetry` |
 | `07-autonomy.js` | `04ha-provider-history-fit.js` | backward | `conversationKeys`, `retryVagueRefusal`, `retryWithFittedHistory` |
 | `07-autonomy.js` | `04i-provider-wire.js` | backward | `ProviderWireHooks`, `plainToolSchemas`, `providerBodyWithoutRejected`, `providerToolArgsUnwrapped`, `providerToolComplaint`, `providerToolsUnsupported`, `providerWireProtocol`, `providerWireProtocolForBody`, `rememberProviderRejections`, `replayExtras`, `retryWithBuiltInTools`, `retryWithFewerTools`, `retryWithSystemText`, `retryWithToolDefinitions` |
-| `07-autonomy.js` | `05-claude-engine.js` | backward | `secondGuidesEnv` |
 | `07-autonomy.js` | `05a-cli-live-rights.js` | backward | `followClaudeRights` |
-| `07-autonomy.js` | `06-provider-engine.js` | backward | `EXPLORATORY_TOOLS`, `TOOL_REQUIRES`, `appendResponseLanguagePolicy`, `resultFingerprint`, `toolRequirementsMet` |
+| `07-autonomy.js` | `06-provider-engine.js` | backward | `EXPLORATORY_TOOLS`, `TOOL_REQUIRES`, `appendResponseLanguagePolicy`, `resultFingerprint`, `secondNotesFor`, `toolRequirementsMet` |
 | `07-autonomy.js` | `06i-steward-core.js` | backward | `STEWARD_DATAROOT_CHILD`, `STEWARD_DATAROOT_SEP`, `STEWARD_DATAROOT_STATE`, `STEWARD_DATAROOT_TAIL`, `StewardHooks`, `isStewardToolName`, `stewardAutoAskIndirect`, `stewardAutoAskScanIncomplete`, `stewardAutoAskSensitiveKind`, `stewardExemptHits`, `stewardExemptScanInput`, `stewardPaidSubmissionReason`, `stewardToolPermanentlyExempt` |
 | `07-autonomy.js` | `06x-tool-batch.js` | backward | `ToolBatchHooks` |
 | `07-autonomy.js` | `06y-tool-directory.js` | backward | `TOOL_CALL_NAME`, `TOOL_LOAD_CHEAP_TOKENS`, `TOOL_OPEN_MAX`, `TOOL_OPEN_NAME`, `TOOL_PACK_FRONT`, `refusedServersText`, `resolveToolName`, `toolDirectoryMetaSchemas`, `toolDirectoryText`, `toolOpenEntry`, `toolShortName`, `toolsNamedByWords` |

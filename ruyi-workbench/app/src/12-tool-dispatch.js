@@ -5078,14 +5078,15 @@ async function readProjectSkills(cwd, caps, unreadable) {
 }
 
 // The skills of the thread's second folder (secondFolderOf). They take no other skill's place: a name that is taken gets -folder2.
-// Claude Code reads .claude/skills of an added folder itself (tried with 2.1.201), so those are not handed to it a second time.
+// One that is switched on is handed to Claude Code too, although it reads .claude/skills of an added folder itself: where a name is taken
+// there, it runs the other one, and Ruyi cannot know all names that are taken.
 async function addSecondSkills(skillMap, folder, caps, unreadable) {
   const found = new Map();
   for (const own of ['.claude', '.ruyi']) {
     const at = path.join(folder, own, 'skills');
     // Looked at without following: what stands behind a link there is not asked for.
     if (![path.dirname(at), at].every(p => { try { return fs.lstatSync(p).isDirectory(); } catch { return false; } })) continue;
-    for (const [id, e] of await readSkillDir(at, 'second-folder', caps, unreadable, true)) found.set(id, { ...e, from: folder, nativeToClaude: own === '.claude' });
+    for (const [id, e] of await readSkillDir(at, 'second-folder', caps, unreadable, true)) found.set(id, { ...e, from: folder });
   }
   for (const [id, e] of found) {
     const key = skillMap.has(id) ? id.slice(0, 56) + '-folder2' : id;

@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 189,
-    "providedSymbols": 5965,
-    "requiredSymbols": 5926,
-    "edges": 1281,
+    "providedSymbols": 5967,
+    "requiredSymbols": 5927,
+    "edges": 1280,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -7566,7 +7566,6 @@
         "sanitizeExternalMcpCommon",
         "sanitizeExternalMcpServer",
         "sanitizeProvider",
-        "secondGuidesEnv",
         "speechService",
         "stripUrlUserinfo",
         "transcribeAudioViaProvider",
@@ -8511,6 +8510,13 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "secondNotesFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "softwareEngineeringTaskProfile",
           "kinds": [
             "call"
@@ -8790,6 +8796,7 @@
         "networkAnchors",
         "networkNotAsked",
         "neutralizeAuthoredText",
+        "noMention",
         "normalizeMetricsPath",
         "normalizePlaybook",
         "normalizePlaybookReuse",
@@ -8832,6 +8839,8 @@
         "sampleProcessRss",
         "saveUserPlaybook",
         "secondFolderOf",
+        "secondNotes",
+        "secondNotesFor",
         "settleThreadBrief",
         "shouldExtendToolIterationBudget",
         "shrinkFencedSection",
@@ -13277,13 +13286,6 @@
           ]
         },
         {
-          "provider": "05-claude-engine.js",
-          "symbol": "secondGuidesEnv",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "05a-cli-live-rights.js",
           "symbol": "followClaudeRights",
           "kinds": [
@@ -13309,6 +13311,13 @@
           "symbol": "resultFingerprint",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondNotesFor",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -51977,6 +51986,7 @@
         "loadAllPlaybooks",
         "peekCapabilities",
         "resolveEngineEnvBrief",
+        "secondNotesFor",
         "softwareEngineeringTaskProfile"
       ],
       "direction": "forward"
@@ -53264,14 +53274,6 @@
     },
     {
       "from": "07-autonomy.js",
-      "to": "05-claude-engine.js",
-      "symbols": [
-        "secondGuidesEnv"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "07-autonomy.js",
       "to": "05a-cli-live-rights.js",
       "symbols": [
         "followClaudeRights"
@@ -53286,6 +53288,7 @@
         "TOOL_REQUIRES",
         "appendResponseLanguagePolicy",
         "resultFingerprint",
+        "secondNotesFor",
         "toolRequirementsMet"
       ],
       "direction": "backward"
@@ -64390,7 +64393,6 @@
     "07-autonomy.js->02-session-store.js",
     "07-autonomy.js->03-bridge-guard.js",
     "07-autonomy.js->04-permission-runtime.js",
-    "07-autonomy.js->05-claude-engine.js",
     "07-autonomy.js->06-provider-engine.js",
     "07-autonomy.js->08-agent-runs.js",
     "07-autonomy.js->09d-token-estimation.js",

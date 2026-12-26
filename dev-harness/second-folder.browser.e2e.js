@@ -64,6 +64,7 @@ const runner = createRunner('SECOND FOLDER BROWSER'), { ok } = runner, q = JSON.
     await add(); const first = await line('素材库'); ok(first.includes('可以改') && first.includes('改成只看'), 'P1.2 选好以后输入框上方有一行：' + first); await shot('added');
     ok(windows().length === 1 && windows()[0].title.includes('Angebot') && windows()[0].title.includes('可以改'), 'P1.3 窗口写明给哪条线程、能改文件：' + q(windows())); ok(await fits(), 'P1.4 它在输入框上面，没有伸出去');
 
+    await fx.request('GET', '/api/skills?cwd=' + encodeURIComponent(fx.work) + '&sessionId=' + threads.Angebot);   // the first list after a start waits for the check of what this computer can do: not in the window's time
     await press('技能库', `document.getElementById('skillBtn')`); const listed = await until(`[...document.querySelectorAll('#skillList .sk-row, #skillList > *')].find(node => node.textContent.includes('marke') && node.textContent.includes('第二个文件夹'))?.textContent || null`); ok(Boolean(listed), 'P1.5 技能库里有那边的技能，写明来自第二个文件夹'); await shot('skill-library'); await press('关闭', `document.querySelector('#skillModal [data-close-modal]')`);
 
     /* ── P2 ── */

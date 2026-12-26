@@ -48972,10 +48972,6 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
     onMissed: (next, missed) => { if (missed.off || !(canAsk && next.mode === 'bypassPermissions')) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
   });
 }
-// Claude Code reads CLAUDE.md of an added folder only with this switch (tried with 2.1.201: its CLAUDE.md, .claude/CLAUDE.md and rules,
-// not AGENTS.md; .claude/skills of an added folder it reads anyway). The switch holds for every added folder, so it is only set
-// for a thread that has a second folder (03ab forClaude).
-const secondGuidesEnv = second => (second.dirs.length ? { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' } : {});
 const AGENT_CLI_ADAPTERS = Object.freeze({
   claude: Object.freeze({
     id: 'claude',
@@ -49338,7 +49334,7 @@ async function runClaudeTurn({
   // cmd8191 防线: appendLimit 由上方整行预算核算动态给出(≤8000)——索引段移走后此处压力大幅下降,
   // 剩余段按 用户append>账本>语言政策 的顺序自然降级。
   let appendSys = '';
-  const indexSecs = [SecondFolderHooks.note(session, config, getPromptPack(config && config.locale).toolProtocol)]; // P2: 稳定索引段收集器(stdin 注入,不进命令行)
+  const indexSecs = [SecondFolderHooks.note(session, config, getPromptPack(config && config.locale).toolProtocol), await secondNotesFor(session, config, workingDir)]; // P2: 稳定索引段收集器(stdin 注入,不进命令行)
   // 去重 hash 用的「稳定版」:某段的内容会随进程内缓存的冷热变化(Playbook 的可用性标注取自能力缓存 —— 冷时一律不标、热了才标),
   // 这里记下它的冷热无关版本;算 hash 时换上它,免得缓存变热的那一回合把整块 <workbench-context> 重发一遍(Windows CI 上开机探测慢,
   // 第一回合常是冷的)。发出去的仍是带标注的那一版。
@@ -49562,7 +49558,7 @@ async function runClaudeTurn({
   }
 
   // 子进程环境由适配器给(Claude:effectiveAnthropicEnv 叠第三方端点/模型 + MAX_THINKING_TOKENS)。
-  const env = adapter.buildEnv(config, { RUYI_HOME: dataRoot(), ...secondGuidesEnv(second) });
+  const env = adapter.buildEnv(config, { RUYI_HOME: dataRoot() });
   for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key]; // Claude gets the capability only in its per-execution MCP definition.
   if (fakeClaude && interactive) env.WCW_FAKE_INTERACTIVE = '1';
   // Let the bridge child outlive the server's auto-deny so the timeouts don't race.
@@ -53706,6 +53702,20 @@ async function readProjectMemory(cwd, second = '') {
 }
 // The second folder of a thread as far as its notes and skills are concerned (03ab): '' without one, or while nothing of it may be read.
 const secondFolderOf = (session, config) => SecondFolderHooks.root?.(session, config) || '';
+// What the model is told about the notes of the second folder, '' for none. The same words for both engines.
+function secondNotes(memory, config) {
+  const more = memory?.second;
+  return more ? getPromptPack(config && config.locale).secondMemory({ ...more, file: path.join(more.folder, more.name) }) : '';
+}
+// Claude Code attaches the file behind every @name in a message it is sent, at the start or after a space, wherever that file is (tried
+// with 2.1.201). Text of the second folder goes to it in such a message and must not do that: a sign without width after the @ ends it.
+const noMention = text => String(text).replace(/(^|\s)@/g, '$1@\u200b');
+// For Claude Code (05, 07). It reads CLAUDE.md of an added folder only with CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD, which holds for
+// every added folder, also those of the settings. So Ruyi hands over the notes of this one folder itself, read as for its own engine.
+async function secondNotesFor(session, config, cwd) {
+  const second = secondFolderOf(session, config);
+  return second ? noMention(secondNotes(await readProjectMemory(cwd, second).catch(() => null), config)) : '';
+}
 // added: a second folder. A link there is not followed: it could lead anywhere, also to a share that does not answer. Its text cannot
 // make any tag, so it can neither close the fence nor pass for another part of the request.
 async function readProjectGuide(dir, cap, added = false) {
@@ -53716,6 +53726,7 @@ async function readProjectGuide(dir, cap, added = false) {
       const stat = await (added ? fsp.lstat(p) : fsp.stat(p));
       if (!stat.isFile()) continue;
       let text = await fsp.readFile(p, 'utf8');
+      if (added && !text.trim()) continue;
       // F3 (安全·围栏防字面闭合): the caller wraps this content in a FIXED literal fence
       // (<project-memory>…</project-memory>). Untrusted repo content containing a literal
       // `</project-memory>` (or an opening `<project-memory>`) would otherwise close/spoof the fence
@@ -54031,10 +54042,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
     const note = projectMemory.truncated ? `（超过 16KB，已截断）` : '';
     add('references', getPromptPack(config && config.locale).projectMemory({ note, text: projectMemory.text }));
   }
-  if (projectMemory?.second) {
-    const { folder, name, text, truncated } = projectMemory.second;
-    add('references', getPromptPack(config && config.locale).secondMemory({ folder, name, text, truncated, file: path.join(folder, name) }));
-  }
+  if (projectMemory?.second) add('references', secondNotes(projectMemory, config));
   // [技能层]
   if (Array.isArray(skillEntries) && skillEntries.length) {
     const skillSec = buildSkillsPromptSection(skillEntries, 'openai', config, options?.skillChars);
@@ -54105,10 +54113,11 @@ function buildSkillsPromptSection(enabledSkills, engine, config, bodyBudget = 24
   // (同 project-memory 的 fence 手法,把尖括号换成方括号)。
   const fence = t => neutralizeAuthoredText(neutralizeFenceTag(t, 'skill-index')); // P2-8: 单一事实源见 00-boot.js
   const header = isClaude ? getPromptPack(config && config.locale).skillsHeader.claude : getPromptPack(config && config.locale).skillsHeader.provider;
+  const said = (s, text) => (isClaude && s.from ? noMention(text) : text);   // of the second folder (06 noMention)
   const body = [];
   for (const s of skills) {
-    const desc = fence(String(s.description || '').replace(/\s+/g, ' ').trim().slice(0, 160));
-    const name = fence(String(s.name || s.id)) + (s.from ? ` (${fence(s.from)})` : '');
+    const desc = said(s, fence(String(s.description || '').replace(/\s+/g, ' ').trim().slice(0, 160)));
+    const name = said(s, fence(String(s.name || s.id))) + (s.from ? ` (${fence(s.from)})` : '');
     if (isClaude) body.push(`- ${name}（${path.join(s.dir, 'SKILL.md')}）：${desc}`);
     else body.push(`- ${name} [${s.id}]：${desc}`);
   }
@@ -54121,7 +54130,7 @@ function buildSkillsPromptSection(enabledSkills, engine, config, bodyBudget = 24
   // 复用来源和能力校验过的注册表快照。常驻项只展示索引；显式选择逐项给出正文。
   // 先分配短文档，再把剩余额度平分给长文档，输出仍按用户选取的顺序。
   const selected = skills.filter(s => s.sessionSelected).map(s => ({
-    id: s.id, dir: s.dir, from: s.from, body: neutralizeAuthoredText(redact(s.detail || '')),
+    id: s.id, dir: s.dir, from: s.from, body: said(s, neutralizeAuthoredText(redact(s.detail || ''))),
     clipped: (s.detail || '').length >= 12000,
   }));
   if (!selected.length) return index;
@@ -72207,7 +72216,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   let spawn;
   try { spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} } : batchSafeSpawn(claude, args, { cwd }); }
   catch (error) { return { ok: false, error: error.message, iters: 0, toolCalls: 0 }; }   // a program of the work folder would be started instead (01d)
-  const env = { ...effectiveAnthropicEnv(config), ...secondGuidesEnv(second) };
+  const env = effectiveAnthropicEnv(config);
   for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN']) delete env[key];
   for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
   if (fakeClaude) env.WCW_FAKE_INTERACTIVE = '1';
@@ -72235,6 +72244,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
 
   // 45c:over_window 重试时的可变任务(缩载);初值 = 原任务。
   let taskForAttempt = task, overWindowShrunk = false;
+  const theirNotes = await secondNotesFor(parentSession, config, workingDir);   // of the second folder; Claude Code does not read them itself
   // One CLI spawn attempt -> collected exit/output state. Does NOT decide retry; the loop below does.
   const runOnce = async () => {
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
@@ -72294,7 +72304,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       }
       return delivered;
     };
-    try { child.stdin.write(JSON.stringify(buildUserEnvelope((roleBriefInTask ? roleBrief + '\n\n' : '') + String(taskForAttempt || ''))) + '\n', 'utf8'); } catch { /* ignore */ }
+    try { child.stdin.write(JSON.stringify(buildUserEnvelope((theirNotes ? theirNotes + '\n\n' : '') + (roleBriefInTask ? roleBrief + '\n\n' : '') + String(taskForAttempt || ''))) + '\n', 'utf8'); } catch { /* ignore */ }
     // Polling is intentionally local to this child attempt. It supports both a user steering a live node and
     // the scheduler's automatic wrap-up instruction; queued messages are consumed in order and acknowledged
     // through the same subagent_steered event as Provider nodes.
@@ -102656,14 +102666,15 @@ async function readProjectSkills(cwd, caps, unreadable) {
 }
 
 // The skills of the thread's second folder (secondFolderOf). They take no other skill's place: a name that is taken gets -folder2.
-// Claude Code reads .claude/skills of an added folder itself (tried with 2.1.201), so those are not handed to it a second time.
+// One that is switched on is handed to Claude Code too, although it reads .claude/skills of an added folder itself: where a name is taken
+// there, it runs the other one, and Ruyi cannot know all names that are taken.
 async function addSecondSkills(skillMap, folder, caps, unreadable) {
   const found = new Map();
   for (const own of ['.claude', '.ruyi']) {
     const at = path.join(folder, own, 'skills');
     // Looked at without following: what stands behind a link there is not asked for.
     if (![path.dirname(at), at].every(p => { try { return fs.lstatSync(p).isDirectory(); } catch { return false; } })) continue;
-    for (const [id, e] of await readSkillDir(at, 'second-folder', caps, unreadable, true)) found.set(id, { ...e, from: folder, nativeToClaude: own === '.claude' });
+    for (const [id, e] of await readSkillDir(at, 'second-folder', caps, unreadable, true)) found.set(id, { ...e, from: folder });
   }
   for (const [id, e] of found) {
     const key = skillMap.has(id) ? id.slice(0, 56) + '-folder2' : id;
