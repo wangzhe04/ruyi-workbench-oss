@@ -31,7 +31,6 @@
     "src/01k-credential-vault.js#create": 507,
     "public/js/interaction-prompts.js#createInteractionPromptsDomain": 506,
     "public/js/steward-chips.js#createQuickSwitchChips": 492,
-    "src/06hc-memory-semantic.js#create": 451,
     "public/js/hyperlink-project.js#mountProject": 447,
     "public/js/steward-composer.js#createStewardComposer": 446,
     "public/js/migration-center.js#bindMigrationCenter": 443,
@@ -50,6 +49,7 @@
     "src/13d-core-domain-routes.js#decideIntervention": 323,
     "public/js/operations-observability.js#createOperationsObservabilityDomain": 318,
     "src/10-context-governance.js#runSessionTurn": 318,
+    "src/06hc-memory-semantic.js#create": 311,
     "public/js/hyperlink-brief.js#renderSingle": 305,
     "public/js/steward-decisions.js#createStewardDecisions": 302
   }
