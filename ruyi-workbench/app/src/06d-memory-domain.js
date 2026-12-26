@@ -1088,11 +1088,10 @@ async function listWorkbenchMemories(args, ctx) {
     };
     try{
       const scopeId='memory-explicit:'+String(session?.id||'')+':'+memoryProjectKey(cwd);
-      const progressKey=crypto.createHash('sha256').update(JSON.stringify([scopeId,scope,query,libraryVersion,configVersion,registry.map(memoryRetrievalKey)])).digest('hex');
       const recalled=typeof MemorySemanticHooks.search==='function'
         ?await MemorySemanticHooks.search(registry,query,limit,{...config,semanticRetrievalV1:config.semanticRetrievalV1!==false&&currentConfig.semanticRetrievalV1!==false,
           runtimeMemoryVectorRecallV1:memoryVectorRecallEnabled(config)&&memoryVectorRecallEnabled(currentConfig)},
-          {scopeId,progressKey,signal:ctx?.signal,check:semanticCheck})
+          {scopeId,signal:ctx?.signal,check:semanticCheck})
         :null;
       if(recalled){registry=recalled.entries;matched=recalled.matched;semantic=recalled.semantic;semanticMatches=recalled.matches;}
       else{const ranked=rankRelevantMemoriesScored(registry,query).slice(0,limit);registry=ranked.map(x=>x.entry);matched=ranked.filter(x=>x.shared>0).map(x=>x.entry);}
