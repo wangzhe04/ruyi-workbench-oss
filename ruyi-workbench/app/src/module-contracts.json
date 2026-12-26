@@ -15168,8 +15168,6 @@
         "appendDisplayMessagesToProviderHistory",
         "blockedRetryBranch",
         "canonicalToolInvokeCall",
-        "createTurnPrompt",
-        "createTurnRequest",
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
@@ -15200,7 +15198,6 @@
         "runOpenAiTurn",
         "runServiceOf",
         "runServiceRemoved",
-        "sentPromptPrefixByRoute",
         "settleWaitEnvelopes",
         "syncProviderHistoryFromDisplay",
         "toolSwitchedOffNow",
@@ -15438,20 +15435,6 @@
           ]
         },
         {
-          "provider": "01c-runtime-flags.js",
-          "symbol": "sessionNotesInjectEnabled",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01c-runtime-flags.js",
-          "symbol": "volatileTailLayoutEnabled",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "01e-permission-modes.js",
           "symbol": "AGENT_ROLE_MODE_RANK",
           "kinds": [
@@ -15573,20 +15556,6 @@
         {
           "provider": "02-session-store.js",
           "symbol": "providerHistoryToolCalls",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "readSessionNotes",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "readSessionScratchpad",
           "kinds": [
             "call"
           ]
@@ -15859,13 +15828,6 @@
         },
         {
           "provider": "03-bridge-guard.js",
-          "symbol": "SecondFolderHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
           "symbol": "stewardAssignmentReceipt",
           "kinds": [
             "call"
@@ -16097,20 +16059,6 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "threadResourceInstruction",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "turnSettlers",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
           "symbol": "UNANSWERED_NOTE",
           "kinds": [
             "read"
@@ -16160,13 +16108,6 @@
         },
         {
           "provider": "04ha-provider-history-fit.js",
-          "symbol": "fitHistoryRows",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04ha-provider-history-fit.js",
           "symbol": "historyRowNeedsRoute",
           "kinds": [
             "call"
@@ -16177,13 +16118,6 @@
           "symbol": "PORTABLE_CALL_ID_RE",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "04i-provider-wire.js",
-          "symbol": "applyProviderReasoningEffort",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -16279,13 +16213,6 @@
         },
         {
           "provider": "06-provider-engine.js",
-          "symbol": "appendTurnPolicies",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
           "symbol": "buildModelExecutionFacts",
           "kinds": [
             "call"
@@ -16294,20 +16221,6 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "buildPromptTaskContext",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "buildStableSystemPrompt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "buildVolatileParts",
           "kinds": [
             "call"
           ]
@@ -16328,21 +16241,7 @@
         },
         {
           "provider": "06-provider-engine.js",
-          "symbol": "evalPlaybookAvailability",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
           "symbol": "loadAllPlaybooks",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "neutralizeAuthoredText",
           "kinds": [
             "call"
           ]
@@ -16441,13 +16340,6 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "buildMemoryTurnSection",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
           "symbol": "extractMemoryRelationProposals",
           "kinds": [
             "call"
@@ -16462,35 +16354,7 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "memoryExclusionSet",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "memoryIsExpired",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "memorySelectionSignature",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
           "symbol": "proposeMemoryRelation",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "readConfirmedSupersedeEdges",
           "kinds": [
             "call"
           ]
@@ -16721,70 +16585,7 @@
         },
         {
           "provider": "06z-turn-notes.js",
-          "symbol": "dropStaleTurnNotes",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06z-turn-notes.js",
           "symbol": "folderNewsOfTurn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06z-turn-notes.js",
-          "symbol": "keptTurnNotesText",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06z-turn-notes.js",
-          "symbol": "placeTurnNotes",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06z-turn-notes.js",
-          "symbol": "restoreTurnNotes",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06z-turn-notes.js",
-          "symbol": "saveTurnNotes",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06z-turn-notes.js",
-          "symbol": "showFolderNews",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06z-turn-notes.js",
-          "symbol": "TURN_NOTE_KEEP_CHARS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06z-turn-notes.js",
-          "symbol": "turnNote",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06z-turn-notes.js",
-          "symbol": "turnNoteSubject",
           "kinds": [
             "call"
           ]
@@ -17008,13 +16809,6 @@
         },
         {
           "provider": "07-autonomy.js",
-          "symbol": "projectActionModelView",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
           "symbol": "readAgentRunSnapshot",
           "kinds": [
             "call"
@@ -17162,13 +16956,6 @@
         },
         {
           "provider": "08-agent-runs.js",
-          "symbol": "buildOrchestrateHint",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "08-agent-runs.js",
           "symbol": "buildUpstreamContext",
           "kinds": [
             "call"
@@ -17262,13 +17049,6 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "formatNodeEvidencePrompt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "08-agent-runs.js",
-          "symbol": "getAgentWorkflows",
           "kinds": [
             "call"
           ]
@@ -17569,36 +17349,7 @@
         },
         {
           "provider": "10-context-governance.js",
-          "symbol": "appendPromptToLastUserMessage",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
           "symbol": "boundToolResultForDisplay",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "buildObservationRecallPrompt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "buildSessionNotesInjectPrompt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "buildSessionScratchpadInjectPrompt",
           "kinds": [
             "call"
           ]
@@ -17678,27 +17429,6 @@
           "symbol": "runForcedOverflowCompaction",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "sealObservationHistoryReferences",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "sealObservationRuntimeText",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "summaryRequestBuilders",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -24329,6 +24059,438 @@
         {
           "provider": "12-tool-dispatch.js",
           "symbol": "withFileToolWriteLock",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "12c-turn-prompt.js",
+      "layer": "tools",
+      "provides": [
+        "createTurnPrompt",
+        "createTurnRequest",
+        "sentPromptPrefixByRoute"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "SharedResources",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01c-runtime-flags.js",
+          "symbol": "sessionNotesInjectEnabled",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01c-runtime-flags.js",
+          "symbol": "volatileTailLayoutEnabled",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionNotes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionScratchpad",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "normalizeCwd",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "SecondFolderHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "revalidateSessionExecutionPermission",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "threadResourceInstruction",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-visual-pipeline.js",
+          "symbol": "VisualPipeline",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ha-provider-history-fit.js",
+          "symbol": "fitHistoryRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "applyProviderReasoningEffort",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "forgetReplayBlocks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "memoryPreflightMustPropagate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "appendTurnPolicies",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "buildStableSystemPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "buildVolatileParts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "evalPlaybookAvailability",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "loadAllPlaybooks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "neutralizeAuthoredText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "readProjectMemory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "getPromptPack",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "buildMemoryConflictMap",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "buildMemoryTurnSection",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryExclusionSet",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryIsExpired",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memorySelectionSignature",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "readConfirmedSupersedeEdges",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "resolveMemoryPreflight",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "dropStaleTurnNotes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "keptTurnNotesText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "placeTurnNotes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "restoreTurnNotes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "saveTurnNotes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "showFolderNews",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "TURN_NOTE_KEEP_CHARS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "turnNote",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "turnNoteSubject",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "getAgentRoleLibrary",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "projectActionModelView",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "buildOrchestrateHint",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "getAgentWorkflows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
+          "symbol": "TurnParts",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "appendPromptToLastUserMessage",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "buildObservationRecallPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "buildSessionNotesInjectPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "buildSessionScratchpadInjectPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "providerConversationContextWindow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "sealObservationHistoryReferences",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "sealObservationRuntimeText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "summaryRequestBuilders",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "12-tool-dispatch.js",
+          "symbol": "resolveEnabledSkillEntries",
           "kinds": [
             "call"
           ]
