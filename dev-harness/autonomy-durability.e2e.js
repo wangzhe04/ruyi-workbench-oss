@@ -126,7 +126,8 @@ function capturesContaining(dir, needle) {
     const lockPublish = /const staging = path\.join\(profile, crypto\.randomUUID\(\) \+ '\.tmp'\);\s*fs\.writeFileSync\(staging, bytes, \{flag:'wx', mode:0o600\}\);\s*try \{ fs\.linkSync\(staging, file\); \}/;
     ok(lockPublish.test(src), 'B Gemma lock is published exclusively');
     const tmpSites = (src.replace(lockPublish, '').match(/\+ '\.tmp'/g) || []).length;
-    ok(tmpSites === 6, 'B 手写 tmp 写点=6(白名单豁免;实 ' + tmpSites + ')');
+    // 3.4 adds one: driveTime (06g) makes an empty file for a moment to read the clock of the drive. It holds nothing and is taken away again.
+    ok(tmpSites === 7, 'B 手写 tmp 写点=7(白名单豁免;实 ' + tmpSites + ')');
     ok(!/dest \+ '\.' \+ process\.pid \+ '\.tmp'/.test(src), 'B saveAgentRun 旧 pid-only tmp 模式已清零');
     ok(/AGENT_RUN_PERSIST_DEGRADED_AFTER = 3/.test(src) && /AGENT_RUN_PERSIST_PAUSE_AFTER = 8/.test(src), 'B 持久化退化阈值常量在(3/8)');
     // hunt2-http:digest 视图(只读标量、不外发)浅展开,完整视图照旧深拷贝。
