@@ -104,11 +104,34 @@ test('[4] the pauses double up to ten minutes; a new event waits along, a thread
   app.stewardOnInboxBatch([event(5)]); near(planned(), 600000);                 // before: five seconds after every event
   app.stewardOnInboxBatch([event(6, { kind: 'needs_you', payload: { interventionId: 'q1', interventionType: 'question', summary: '放哪里?' } })]); near(planned(), 60000);
   const state = await app.StewardHooks.runnerState(world.config);
-  assert.equal(state.retry.tries, 10); near(Date.parse(state.retry.at) - Date.now(), 600000);
+  assert.equal(state.retry.tries, 11, 'as often as it was tried'); near(Date.parse(state.retry.at) - Date.now(), 60000);   // the moment of the next attempt, not of the pause that the question has cut short
 
   // Somebody changed the settings, or the model has just answered a person: no reason to wait any longer.
   rt.queue = [event(7)]; app.StewardHooks.arbiterRefresh(); assert.equal(planned(), 5000); assert.equal(rt.retryAt, 0);
   rt.queue = [event(8)]; rt.retryAt = Date.now() + 600000; world.down = false;
   assert.equal((await app.runStewardTurn({ trigger: 'user', message: '好了吗' })).ok, true); assert.equal(planned(), 5000);
   assert.equal((await app.StewardHooks.runnerState(world.config)).retry, null);
+});
+
+test('[5] a thread waits for an answer: after a failed attempt the next one comes in a minute, and the page is told that moment', async () => {
+  // Before: the pause after a failure was handed over as it was (up to ten minutes) and won over the one minute; 60 s was the most in 3.3.
+  const rt = app.stewardRunnerRuntime, ask = event(0, { kind: 'needs_you', payload: { interventionId: 'q2', interventionType: 'question', summary: '放哪里?' } });
+  world.down = true;
+  for (let i = 0; i < 8; i++) { await attempt([ask]); rt.queue = []; }
+  rt.retryAt = 0; rt.queue = [ask]; const asked = world.asked; app.stewardScheduleInboxDrain(); assert.equal(rt.debounceMs, 1000);
+  for (let i = 0; i < 400 && !(world.asked > asked && rt.debounceTimer); i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(rt.debounceMs, 60000);
+  assert.ok(Math.abs(rt.retryAt - Date.now() - 60000) < 2000, 'the time on the page is the time of the next attempt');
+  // The clock of the computer was set back by hours: ten minutes stay ten minutes.
+  clearTimeout(rt.debounceTimer); rt.debounceTimer = null; rt.queue = [event(9)]; rt.retryAt = Date.now() + 5 * 3600000; app.stewardScheduleInboxDrain();
+  assert.equal(rt.debounceMs, 600000);
+});
+
+test('[6] an event that arrives while an attempt is running does not shorten the pause after it', async () => {
+  const rt = app.stewardRunnerRuntime, old = event(50), late = event(51); world.down = true;
+  for (let i = 0; i < 6; i++) { await attempt([old]); rt.queue = []; }
+  world.answer = () => { world.answer = null; app.stewardOnInboxBatch([late]); return { status: 401, json: { error: { message: 'down' } } }; };
+  world.fast = true; rt.queue = [old]; app.stewardScheduleInboxDrain(); world.fast = false;                    // the due attempt, now
+  for (let i = 0; i < 400 && !(rt.queue.includes(late) && rt.queue.includes(old) && !rt.inflight && !rt.taken.length && rt.debounceTimer); i++) await new Promise(resolve => setTimeout(resolve, 10));
+  await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(rt.debounceMs, 128000);                                                                        // before: 5000, with every event of the night
 });

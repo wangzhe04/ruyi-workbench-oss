@@ -25,11 +25,11 @@ process.env.RUYI_HOME = process.env.WIN_CLAUDE_WORKBENCH_HOME = HOME;
 process.env.PATH = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32') : '/usr/bin:/bin';
 // A program that crashed here leaves its long timers behind (the watch over a turn, for one). They do nothing, but they would keep the test open.
 const { setTimeout: startTimer } = globalThis;
-globalThis.setTimeout = Object.defineProperties((fn, ms, ...rest) => { const timer = startTimer(fn, ms, ...rest); if (ms >= 1000) timer.unref(); return timer; }, Object.getOwnPropertyDescriptors(startTimer));
+globalThis.setTimeout = Object.defineProperties((fn, ms, ...rest) => { if (world.fast && ms >= 1000 && /stewardScheduleInboxDrain/.test(new Error().stack)) { world.pauses.push(ms); ms = 1; } const timer = startTimer(fn, ms, ...rest); if (ms >= 1000) timer.unref(); return timer; }, Object.getOwnPropertyDescriptors(startTimer));
 const file = name => path.join(HOME, 'steward', name);
 const json = name => JSON.parse(fs.readFileSync(file(name), 'utf8'));
 const inbox = () => { try { return fs.readFileSync(file('inbox-v1.ndjson'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)); } catch { return []; } };
-const world = { HOME, file, json, inbox, fake: null, answer: null, down: false, asked: 0, running: null };   // answer(req): a reply of the test's own, or nothing for the usual one
+const world = { HOME, file, json, inbox, fake: null, answer: null, down: false, asked: 0, running: null, fast: false, pauses: [] };   // fast: the pauses of the steward are noted and not waited for   // answer(req): a reply of the test's own, or nothing for the usual one
 
 world.open = async (more = {}) => {
   world.fake = await startFakeProvider({ handler: req => { world.asked += 1; const own = world.answer?.(req); return own ? own : world.down ? { status: 401, json: { error: { message: 'down' } } }

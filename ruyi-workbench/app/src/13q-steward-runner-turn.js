@@ -139,6 +139,10 @@ async function runStewardTurn(input) {
   stewardRunnerRuntime.inflight = entry;   // 同步认领(与上面的 while 判定之间没有 await)
   try {
     const reply = await stewardRunClaimedTurn(trigger, opts, config, entry, controller, onEvent, events);
+    if (reply && reply.ok === true) {
+      stewardRunnerRuntime.worked += 1;
+      if (events.some(evt => stewardRunnerRuntime.alone.has(evt))) stewardRunnerRuntime.alone.clear();   // 单独试的那一条这回成了:先前是模型什么都不收,不是它们的事
+    }
     if (trigger === 'inbox' && reply && reply.ok === true) await stewardNoteHandled(events);   // 占着槽位写:下一个回合开始之前,盘上已经知道这一批处理过
     return reply;
   } finally {
@@ -297,19 +301,21 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // 当成功解析,say 为空、收件箱那一批事件已经从队列里拿走,就此蒸发。
   const turnInner = (turn && turn.result && typeof turn.result === 'object') ? turn.result : null;
   if (turn && (turn.ok === false || (turnInner && turnInner.ok === false))) {
+    let aside = null;
     const detail = String(turn.error || (turnInner && (turnInner.error || turnInner.errorClass)) || '').slice(0, 300);
     logEvent({ kind: 'steward_turn_failed', trigger, error: detail });
     if (trigger === 'inbox') {
-      stewardRequeueFailedInboxBatch(events, 'turn_failed');
+      aside = stewardRequeueFailedInboxBatch(events, 'turn_failed', !turn.stopped && stewardRefused(String((turnInner && turnInner.errorClass) || ''), detail));
       // 170-4:什么都没做成的一次尝试不留在对话里,也不占每小时次数 —— 模型断线一夜,修前每次重试都多写一条通知加一条报错,还把小时上限吃光。
       // 自理动作已经发出去的那一次照旧留下、照旧算:它写着管家替用户做过什么。用户自己说的话不走这里,失败了照样看得见。
       if (!selfServe.executed.some(row => row && row.acted) && await stewardForgetAttempt(inboxSeqs, seqBefore)) {
         const at = stewardRunnerRuntime.turns.lastIndexOf(countedAt);
         if (at >= 0) stewardRunnerRuntime.turns.splice(at, 1);
       }
+      if (aside) await stewardSetAside(aside, config);
     }
     // 自理动作已经真的发生了,回合失败不能把它们吞掉 —— 如实带回去(界面与 /api/steward/state 都能看到)。
-    return stewardFail('steward.turn_failed', detail || 'the steward turn did not complete', { trigger, ...(turnInner && turnInner.errorClass ? { errorClass: String(turnInner.errorClass) } : {}), stopped: !!turn.stopped, actions: selfServe.executed.concat(settingReceipts, stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf)) });
+    return stewardFail('steward.turn_failed', detail || 'the steward turn did not complete', { trigger, ...(turnInner && turnInner.errorClass ? { errorClass: String(turnInner.errorClass) } : {}), stopped: !!turn.stopped, ...(aside ? { setAside: true } : {}), actions: selfServe.executed.concat(settingReceipts, stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf)) });
   }
   // 170-3:回合成了,这一批就算处理过。用户的话这时到了只等下面把动作做完,不再把同一批排回去做第二遍。
   entry.settled = true;
@@ -530,21 +536,84 @@ async function stewardForgetAttempt(inboxSeqs, seqBefore) {
 // 先处理它们。失败按指数退避，不再因端点暂时不可用三次就丢掉监工机会。170-4:最长从一分钟放宽到十分钟(2 秒、4 秒……512 秒、600 秒)——
 // 失败不再占每小时次数,防止空转就靠它。
 const stewardInboxRetryCounts = new WeakMap();
-function stewardRequeueFailedInboxBatch(events, reason) {
-  if (stewardRunnerRuntime.stopped) return;
-  const keep = [];
-  for (const evt of (Array.isArray(events) ? events : [])) {
-    if (!evt || typeof evt !== 'object') continue;
-    const tries = Math.min(10, (stewardInboxRetryCounts.get(evt) || 0) + 1);
-    stewardInboxRetryCounts.set(evt, tries);
-    if (!stewardRunnerRuntime.queue.includes(evt)) keep.push(evt);
-  }
-  if (keep.length) stewardRunnerRuntime.queue.unshift(...keep);
+const STEWARD_RETRY_MAX_MS = 600000;
+// 回:该放到一边的那一条(见下面 stewardNoteRefusal),它没有排回队里;平时是 null。
+function stewardRequeueFailedInboxBatch(events, reason, refused = false) {
+  if (stewardRunnerRuntime.stopped) return null;
+  const list = (Array.isArray(events) ? events : []).filter(evt => evt && typeof evt === 'object');
+  for (const evt of list) stewardInboxRetryCounts.set(evt, (stewardInboxRetryCounts.get(evt) || 0) + 1);
+  const aside = refused ? stewardNoteRefusal(list) : null;
+  const keep = list.filter(evt => evt !== aside && !stewardRunnerRuntime.queue.includes(evt));
+  // 单独试过、没成的那一条排到最后,别的先走;其余照旧回到队头。
+  if (keep.length) stewardRunnerRuntime.queue[stewardRunnerRuntime.alone.has(keep[0]) ? 'push' : 'unshift'](...keep);
   // 排回去了就算交代完:回合收尾还要读写一次对话(收回那次尝试),用户的话正好这时到了,修前会把同一批再排一遍 —— 三十条变六十条,讲两次。
   const { inflight } = stewardRunnerRuntime;
   if (inflight && inflight.events === events) inflight.settled = true;
   stewardRunnerRuntime.inboxStuck = true;
   logEvent({ kind: 'steward_inbox_requeued', reason: String(reason || ''), requeued: keep.length, dropped: 0 });
+  return aside;
+}
+// ── 模型不接受某一条的时候 ──
+// 一条通知里有服务商不收的内容(内容检查、HTTP 400),它就会带着整批一起失败,后面的事全都等着它;用户说话却照样有人答,谁也看不出管家卡住了。
+// 断线、限流、密钥不对不是它的错,照旧只是等(stewardRefused 不认);同一批【被拒】过三次,就对半拆开试,找出是哪一条,把它放到一边、
+// 给用户留一行,别的接着处理。放到一边要两样齐全:它自己被拒过三次以上;上一次被拒之后别的回合成过一次、它单独再试还是被拒 ——
+// 不然模型名写错了、什么都 400 的时候,会把好好的事一条条扔掉。
+const STEWARD_REFUSALS_BEFORE_SPLIT = 3;
+const STEWARD_PASSING_ERRORS = new Set(['network_down', 'network', 'timeout', 'rate_limited', 'idle_timeout', 'provider_no_credit', 'provider_misconfigured', 'desktop_stopped', 'person_took_over', 'cancelled', 'interrupted']);
+const stewardRefusals = new WeakMap();                       // 事件 -> { count, worked }:被拒过几次;上一次被拒时已经成过几个回合
+function stewardRefused(errorClass, detail) {
+  return Boolean(errorClass) && !STEWARD_PASSING_ERRORS.has(errorClass) && !/\bHTTP (?:408|5\d\d)\b/.test(detail);
+}
+function stewardNoteRefusal(events) {
+  const rt = stewardRunnerRuntime, list = events.filter(evt => evt.payload?.notice !== 'dispatch');   // 到点的定时任务由 13t 自己重来
+  const known = list.map(evt => stewardRefusals.get(evt) || { count: 0, worked: 0 });
+  list.forEach((evt, i) => stewardRefusals.set(evt, { count: known[i].count + 1, worked: rt.worked }));
+  if (list.length === 1) {
+    rt.suspects = [];
+    if (known[0].count >= STEWARD_REFUSALS_BEFORE_SPLIT && rt.worked > known[0].worked) { rt.alone.delete(list[0]); return list[0]; }
+    rt.alone.add(list[0]);
+  } else if (known.some(row => row.count + 1 >= STEWARD_REFUSALS_BEFORE_SPLIT)) rt.suspects = list;
+  return null;
+}
+// 下一批取哪几条。平时就是队头三十条;正在找是哪一条时:可疑的一批取一半 → 单独试过、之后又有别的成了的那一条再单独试 → 别的 → 只剩单独的,一条条来。
+function stewardNextBatch() {
+  const rt = stewardRunnerRuntime, waits = evt => rt.queue.includes(evt);
+  rt.suspects = rt.suspects.filter(waits);
+  for (const evt of rt.alone) if (!waits(evt)) rt.alone.delete(evt);
+  const half = rt.suspects.slice(0, Math.ceil(rt.suspects.length / 2)), proven = [...rt.alone].filter(evt => rt.worked > (stewardRefusals.get(evt)?.worked ?? Infinity)).slice(0, 1);
+  const others = rt.queue.filter(evt => !rt.alone.has(evt)).slice(0, STEWARD_INBOX_EVENTS_PER_TURN);
+  const batch = [half, proven, others, rt.queue.slice(0, 1)].find(rows => rows.length) || [];
+  rt.queue = rt.queue.filter(evt => !batch.includes(evt));
+  return batch;
+}
+// 一次没成之后歇多久。正在找是哪一条、而且还不像「什么都不收」(单独试过没成的不到两条)时,几秒就接着找;否则照退避来。
+// 试着的那一会儿新来的通知可能已经排了一个五秒的定时器:这里换掉它,不然间隔形同虚设。
+function stewardPauseAfterFailure(wait) {
+  const rt = stewardRunnerRuntime, searching = rt.suspects.length > 0 || (rt.alone.size > 0 && rt.queue.some(evt => !rt.alone.has(evt)));
+  if (searching && rt.alone.size < 2) wait = Math.min(wait, STEWARD_DEBOUNCE_MS);
+  if (rt.debounceTimer) { clearTimeout(rt.debounceTimer); rt.debounceTimer = null; }
+  if (wait) rt.retryAt = Date.now() + wait;
+  stewardScheduleInboxDrain();
+}
+// 放到一边:在对话里留一行(只给人看;不进发给模型的历史 —— 那里面可能正是它不收的字),并记成处理过,重启不再翻出来。
+// 回合的槽位还占着的时候做:没有别的回合同时在写这份对话。
+async function stewardSetAside(evt, config) {
+  const en = String(config && config.locale || '').startsWith('en'), sid = safeSessionId(evt.sessionId), tries = stewardInboxRetryCounts.get(evt) || 0;
+  const title = (sid ? await stewardDisplayTitleOf(sid) : '') || stewardSanitizeText(evt.payload && evt.payload.title || '');
+  const about = en ? (title ? ` about "${title}"` : '') : title ? `关于「${title}」的` : '';
+  const say = en ? `The model would not take one notice${about} (${tries} tries). I have put it aside and go on with the rest.${sid ? ' Please have a look at that thread.' : ''}`
+    : `有一条${about}通知，模型不接受（试了 ${tries} 次）。我先把它放在一边，接着处理别的。${sid ? '请你打开那条线程看一眼。' : ''}`;
+  const reply = { say, why: '', acts: sid ? [{ label: en ? 'Open' : '打开', kind: 'open_thread', sessionId: sid, named: true }] : [], actions: [], parsed: true, trigger: { kind: 'set_aside' } };
+  logEvent({ kind: 'steward_event_set_aside', inboxSeq: stewardSeqOf(evt), sessionId: sid, tries });
+  await mutateSession(STEWARD_SESSION_ID, fresh => {
+    if (!Array.isArray(fresh.messages)) fresh.messages = [];
+    const told = !Number.isInteger(fresh.providerHistoryCursor) || fresh.providerHistoryCursor >= fresh.messages.length;
+    fresh.messages.push({ role: 'assistant', content: say, createdAt: nowIso(), steward: reply });
+    if (told) fresh.providerHistoryCursor = fresh.messages.length;
+  }, { writer: 'steward_set_aside' }).catch(() => {});
+  await stewardNoteHandled([evt]);
+  stewardRunnerRuntime.lastReply = { ...reply, trigger: 'inbox', circuit: null, sessionId: STEWARD_SESSION_ID, at: nowIso() };
+  RUYI_EVENTS.emit('steward.say', { turnSeq: 0, trigger: 'inbox' });
 }
 // 3.2:上一次没成(模型连不上、预算到顶)时,整个队都在等,最多一分钟试一次。那不是「正在进行的工作」:算进去的话,
 // 管家的模型一坏,备份和搬动就永远等不到空闲。每次重试都从队头取 30 条,所以只看「试过的那几条」不够。成一次就照常算。
@@ -553,7 +622,7 @@ function stewardQueuedWork() {
 }
 function stewardInboxRetryDelay(events) {
   const tries = Math.max(0, ...(Array.isArray(events) ? events : []).map(evt => stewardInboxRetryCounts.get(evt) || 0));
-  return tries ? Math.min(600000, 1000 * 2 ** tries) : 0;
+  return tries ? Math.min(STEWARD_RETRY_MAX_MS, 1000 * 2 ** Math.min(10, tries)) : 0;
 }
 // 116-3 P1-10:排空是【自持】的。修前只有「轮询器又写了新的一批」才会排一次定时器,于是一次大批量
 // 积压超过 30 条之后,只要活动很快安静下来,剩下的条目会一直躺在内存队列里没人处理(而且是纯内存态,
@@ -627,8 +696,9 @@ function stewardScheduleInboxDrain(retryDelayMs = 0) {
   const debounce = stewardInboxDebounceMs(stewardRunnerRuntime.queue);
   // 170-4:模型连不上的时候,新来的通知说明不了它好了 —— 修前每来一条就 5 秒后再试一次,间隔形同虚设。现在一起等到点;
   // 只有线程正停着等答复(或用户等着的速查答案)时最多等一分钟。用户的话答上了、设置改过,就不等了(stewardRetrySoon)。
-  const rest = Math.max(0, (stewardRunnerRuntime.retryAt || 0) - Date.now());
-  const delay = Math.max(debounce, Number(retryDelayMs) || 0, debounce < 5000 ? Math.min(rest, 60000) : rest);
+  // 时钟往回拨过的话 retryAt 会落在几小时以后:最多还是十分钟。
+  const rest = Math.min(STEWARD_RETRY_MAX_MS, Math.max(0, (stewardRunnerRuntime.retryAt || 0) - Date.now()));
+  const pause = Math.max(Number(retryDelayMs) || 0, rest), delay = Math.max(debounce, debounce < 5000 ? Math.min(pause, 60000) : pause);
   if (stewardRunnerRuntime.debounceTimer) {
     // 已经排着的那个更快或一样快:不动。更慢:重排 —— 否则一条先到的普通通知会把速查答案一起按住 5 秒。
     if (delay >= stewardRunnerRuntime.debounceMs) return;
@@ -636,6 +706,7 @@ function stewardScheduleInboxDrain(retryDelayMs = 0) {
     stewardRunnerRuntime.debounceTimer = null;
   }
   stewardRunnerRuntime.debounceMs = delay;
+  if (rest) stewardRunnerRuntime.retryAt = Date.now() + delay;   // 页面上写的「几点再试」就是定时器真的会响的那一刻
   const timer = setTimeout(() => {
     stewardRunnerRuntime.debounceTimer = null;
     stewardRunnerRuntime.debounceMs = -1;
@@ -644,22 +715,20 @@ function stewardScheduleInboxDrain(retryDelayMs = 0) {
     if (!stewardQueuedWork() && typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.status && WorkDataMaintenanceHooks.status().phase !== 'open') return;
     const drain = () => {
     if (stewardRunnerRuntime.stopped) return;
-    const batch = stewardHoldViewedEvents(stewardRunnerRuntime.queue.splice(0, STEWARD_INBOX_EVENTS_PER_TURN));
+    const batch = stewardHoldViewedEvents(stewardNextBatch());
     if (!batch.length) { stewardScheduleInboxDrain(); return; }
     stewardRunnerRuntime.taken = batch;
     void runStewardTurn({ trigger: 'inbox', events: batch }).finally(() => { if (stewardRunnerRuntime.taken === batch) stewardRunnerRuntime.taken = []; }).then(
       // 用户预算暂时触顶时每分钟重判，预算恢复后继续处理积压；明确停机仍不排回合。
       result => {
-        const wait = result?.circuit || result?.ok ? 0 : stewardInboxRetryDelay(batch);
-        if (result?.ok) stewardRunnerRuntime.inboxStuck = false;
-        if (result?.ok || wait) stewardRunnerRuntime.retryAt = wait ? Date.now() + wait : 0;
-        stewardScheduleInboxDrain(result?.circuit ? 60000 : wait);
+        if (result?.ok) { stewardRunnerRuntime.inboxStuck = false; stewardRunnerRuntime.retryAt = 0; }
+        if (result?.ok || result?.circuit) stewardScheduleInboxDrain(result.ok ? 0 : 60000);
+        else if (result?.setAside) { stewardRunnerRuntime.inboxStuck = false; stewardRunnerRuntime.retryAt = 0; stewardPauseAfterFailure(0); }
+        else stewardPauseAfterFailure(stewardInboxRetryDelay(batch));
       },
       () => {
         stewardRequeueFailedInboxBatch(batch, 'unexpected_error');
-        const wait = stewardInboxRetryDelay(batch);
-        stewardRunnerRuntime.retryAt = Date.now() + wait;
-        stewardScheduleInboxDrain(wait);
+        stewardPauseAfterFailure(stewardInboxRetryDelay(batch));
       },
     );
     };
@@ -672,12 +741,16 @@ function stewardScheduleInboxDrain(retryDelayMs = 0) {
 function stewardRetrySoon() {
   if (!stewardRunnerRuntime.retryAt) return;
   stewardRunnerRuntime.retryAt = 0;
+  stewardRunnerRuntime.alone.clear();
   stewardScheduleInboxDrain();
 }
-// 给 /api/steward/state:正等着下一次尝试时回 { at, tries },平时回 null。失败不再写进对话,这里就是唯一看得见它的地方。
+// 给 /api/steward/state:正等着下一次尝试时回 { at, tries },正在试时 at 是空串,平时回 null;refused = 模型连得上、但不接受这一批(不是断线)。
+// 失败不再写进对话,页面上那一行(steward-presence.js stewardRetryText)就是唯一看得见它的地方。
 function stewardRetryState() {
-  const { retryAt, queue } = stewardRunnerRuntime;
-  return retryAt > Date.now() && queue.length ? { at: new Date(retryAt).toISOString(), tries: Math.max(0, ...queue.slice(0, STEWARD_INBOX_EVENTS_PER_TURN).map(evt => stewardInboxRetryCounts.get(evt) || 0)) } : null;
+  const { retryAt, queue, taken, stopped } = stewardRunnerRuntime, trying = taken.length > 0;
+  const rows = trying ? taken : queue, tries = Math.max(0, ...rows.map(evt => stewardInboxRetryCounts.get(evt) || 0));
+  if (stopped || !tries || !(trying || retryAt > Date.now())) return null;
+  return { at: trying ? '' : new Date(retryAt).toISOString(), tries, ...(rows.some(evt => stewardRefusals.has(evt)) ? { refused: true } : {}) };
 }
 function stewardOnInboxBatch(rows) {
   if (stewardRunnerRuntime.stopped) return;
@@ -722,7 +795,7 @@ async function stewardToldBefore(rows) {
   const messages = Array.isArray(session && session.messages) ? session.messages : [];
   for (let i = messages.length - 1, stamped = false; i >= 0; i--) {
     const message = messages[i] || {};
-    if (message.role === 'assistant' && message.steward) stamped = true;
+    if (message.role === 'assistant' && message.steward && message.steward.trigger?.kind !== 'set_aside') stamped = true;
     if (message.role !== 'user') continue;
     if (stamped && message.meta?.origin === 'inbox') for (const seq of message.meta.inboxSeqs || []) if (Date.parse(message.createdAt) >= at.get(seq)) told.add(seq);
     stamped = false;
