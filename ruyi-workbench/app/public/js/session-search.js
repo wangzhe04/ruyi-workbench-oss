@@ -7,11 +7,12 @@ import { nextSessionSearchState, failedSessionSearchState, sessionSearchFollowUp
 
 export const SESSION_SEARCH_MIN_QUERY = 2;
 const DEBOUNCE_MS = 200, WORDS_LIMIT = 50;
+const hintsOf = state => (Array.isArray(state.some) ? state.some.map(row => String(row.id)) : []);
 const nothing = query => ({ query, results: null, loading: false, failed: false });
 
 // deps: { api, queryText(): string, changed(): void }；later／dropLater 只有测试换成假时钟。
 export function createSessionSearch({ api, queryText, changed, later = (run, ms) => setTimeout(run, ms), dropLater = id => clearTimeout(id) }) {
-  let state = nothing(''), timer = 0, seq = 0, abort = null, relatedTimer = 0, relatedAbort = null;
+  let state = nothing(''), timer = 0, seq = 0, abort = null, relatedTimer = 0, relatedAbort = null, hintsAsked = new Set();
   const route = (query, rest) => '/api/sessions/search?q=' + encodeURIComponent(query) + rest;
 
   function cancelRelated() {
@@ -25,13 +26,13 @@ export function createSessionSearch({ api, queryText, changed, later = (run, ms)
   }
 
   async function askRelated(query, attempt = 0, restarted = false) {
-    cancelRelated();
+    cancelRelated(); hintsAsked = new Set(hintsOf(state));
     const mine = relatedAbort = new AbortController(), current = () => relatedAbort === mine && state.query === query && queryText() === query;
     if (!state.related) state = { ...state, related: { state: 'asking', results: [] } };
     let related;
     try {
       const value = await api(route(query, '&part=related&limit=' + RELATED_MOST), { signal: mine.signal });
-      related = value && value.ok && Array.isArray(value.results) ? { state: value.state, results: value.results, count: value.count } : { state: 'unavailable', results: [] };
+      related = value && value.ok && Array.isArray(value.results) ? { state: value.state, results: value.results, count: value.count, far: value.far } : { state: 'unavailable', results: [] };
     } catch (error) {
       if (!current()) return;
       if (!restarted && sessionSearchRestartable(error)) { relatedTimer = later(() => { if (current()) askRelated(query, attempt, true); }, 300); return; }
@@ -90,7 +91,8 @@ export function createSessionSearch({ api, queryText, changed, later = (run, ms)
       const first = !relatedAbort && (response ? continueIndex || response.lexicalPreview !== true : Boolean(state.related));
       if (first && !state.related) state = { ...state, related: { state: 'asking', results: [] } };
       changed();
-      if (first) askRelated(query);
+      // 分几段搜完的大库：第二组问过以后又来了只沾几个词的行。搜完时再问一次，它才说得出这几行里哪些意思不近。
+      if (first || relatedAbort && response && state.asks && !(step && step.next) && hintsOf(state).some(id => !hintsAsked.has(id))) askRelated(query);
       if (step && step.next) timer = later(() => { if (query === queryText()) schedule({ refreshAttempt: refreshAttempt + 1, continueIndex: true, from: step.from || '' }); }, step.delayMs);
     }, refreshAttempt > 0 ? 0 : DEBOUNCE_MS);
   }
