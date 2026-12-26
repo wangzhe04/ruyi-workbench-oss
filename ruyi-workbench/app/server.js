@@ -135565,7 +135565,8 @@ const DesktopHands = (() => {
 // Windows does not go to sleep by itself while threads work (3.4; plan 170, item 11). On as shipped, one switch in the settings.
 //
 // What counts as work:
-//   - a turn or a helper runs. One that only waits for an answer of the person does not count: nothing goes on until the person is there.
+//   - a turn or a crew runs. A turn that only waits for an answer of the person does not count, nor one that waits for the folder of such a turn:
+//     nothing goes on until the person is there. A crew counts as long as one of its helpers goes on without the person.
 //   - between two rounds: a scheduled task that asks a model is due within the hour, and a thread that the steward looks after is not finished.
 //     Nothing says for sure that a thread is finished. So this is one that the steward would carry on after a restart (13p stewardRecoveryEvents),
 //     or one that moved within the last two hours; not the thread of the round itself, not a stopped one, not one that waits for the person.
@@ -135583,7 +135584,7 @@ const DesktopHands = (() => {
 //
 // Nobody calls this file by name: it binds what it offers to ComputerAwakeHooks, and so stays outside the ring of modules.
 const ComputerAwake = (() => {
-  const HOUR = 60 * 60 * 1000, BEGIN_MS = 15000, SOON_MS = 250, LINGER_MS = 10 * 60 * 1000, LATE_MS = 5 * 60 * 1000;
+  const HOUR = 60 * 60 * 1000, BEGIN_MS = 15000, SOON_MS = 250, LINGER_MS = 10 * 60 * 1000, STEADY_MS = 10 * 60 * 1000, LATE_MS = 5 * 60 * 1000;
   // PowerRequestSystemRequired (1) and not SetThreadExecutionState: the request belongs to the program and not to one of its threads, and it carries
   // a reason that `powercfg /requests` shows. 0x8013: a power setting changed; the value stands behind a Guid and a length (20 bytes): 0 is the cable.
   const SCRIPT = `$ErrorActionPreference = 'Stop'
@@ -135630,7 +135631,7 @@ public static class RuyiAwake {
     PowerSettingRegisterNotification(ref source, 2, ref listener, out handle);
     string line;
     while ((line = Console.In.ReadLine()) != null) {
-      lock (Gate) { wanted = line.Trim() == "1"; Apply(); Console.Out.WriteLine(held ? "1" : "0"); Console.Out.Flush(); }
+      lock (Gate) { wanted = line.Trim() == "1"; Apply(); Console.Out.WriteLine(held ? "1" : wanted && !battery ? "refused" : "0"); Console.Out.Flush(); }
     }
   }
 }
@@ -135644,8 +135645,10 @@ public static class RuyiAwake {
   }
 
   const waitsForPerson = sessionId => [pendingQuestions, pendingPermissions, pendingPlans].some(table => [...table.values()].some(row => row?.sessionId === sessionId && !row.commandApplying));
-  const works = () => [...turnSettlers.keys()].some(sessionId => !waitsForPerson(sessionId))
-    || [...activeAgentRuns.values()].some(live => live?.run?.status === 'running' && !waitsForPerson(live.run.sessionId));
+  // The question of a helper stands under the number of its thread and not of the helper. Which helpers wait is known to the run (09 onPermissionWait).
+  const crewWaits = ({ run, permissionWaits }) => { const at = (run.nodes || []).filter(node => node?.status === 'running'); return at.length > 0 && at.every(node => permissionWaits?.has(node.id)); };
+  const works = () => [...turnSettlers.keys()].some(sessionId => !waitsForPerson(sessionId) && !stewardArbiterWait(sessionId)?.lock?.asks)
+    || [...activeAgentRuns.values()].some(live => live?.run?.status === 'running' && !crewWaits(live));
   // When the next round is due, if there is one within the hour and something for it to look after; otherwise 0.
   async function roundAhead(config) {
     if (config.stewardEnabledV1 !== true || config.schedulerEnabledV1 !== true || stewardRunnerRuntime.stopped) return 0;
@@ -135660,8 +135663,8 @@ public static class RuyiAwake {
     return (await stewardRecoveryEvents(config)).length ? due : 0;
   }
 
-  function create({ start = startHelper, beginMs = BEGIN_MS, soonMs = SOON_MS, lingerMs = LINGER_MS } = {}) {
-    let why = '', held = false, child = null, failures = 0, looking = null, again = false, over = false;
+  function create({ start = startHelper, beginMs = BEGIN_MS, soonMs = SOON_MS, lingerMs = LINGER_MS, steadyMs = STEADY_MS } = {}) {
+    let why = '', held = false, child = null, begun = 0, failures = 0, refused = false, looking = null, again = false, over = false;
     const timers = {};
     const later = (name, ms, work) => { clearTimeout(timers[name]); timers[name] = setTimeout(() => { timers[name] = null; work(); }, ms); timers[name].unref?.(); };
     const drop = name => { clearTimeout(timers[name]); timers[name] = null; };
@@ -135672,8 +135675,10 @@ public static class RuyiAwake {
       try { old.kill(); } catch { /* the same */ }
     }
     // Where PowerShell may not run, or not compile (a company's rules), the computer sleeps as before: tried twice, said once in the log.
+    // One that had run for ten minutes and is then ended (the Task Manager, a virus scanner) is no such case: the count begins anew.
     function lost(one, detail) {
       if (child !== one) return;
+      if (one && performance.now() - begun >= steadyMs) failures = 0;
       child = null; held = false; failures += 1;
       if (failures < 2 && why && !over) hold(true);
       else if (failures === 2) logEvent({ kind: 'computer_awake_unavailable', detail: String(detail).slice(0, 200) });
@@ -135683,9 +135688,10 @@ public static class RuyiAwake {
       if (on && !child) {
         if (failures >= 2) return;
         try { child = start(); } catch (error) { failures = 1; lost(null, error?.code || error); return; }
-        const mine = child;
+        const mine = child; begun = performance.now();
         mine.once('error', error => lost(mine, error?.code || error)); mine.once('exit', code => lost(mine, 'exit ' + code));
-        mine.stdin.on('error', () => { /* its end is told by 'exit' */ }); mine.stdout?.resume?.();
+        mine.stdin.on('error', () => { /* its end is told by 'exit' */ });
+        mine.stdout?.on('data', text => { if (refused || !String(text).includes('refused')) return; refused = true; logEvent({ kind: 'computer_awake_refused' }); });   // Windows said no although there is mains power
       }
       held = on;
       try { child?.stdin.write(on ? '1\n' : '0\n'); } catch { /* the same */ }
