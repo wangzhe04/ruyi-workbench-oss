@@ -201,10 +201,15 @@ def test_old_places():
     check(asyncio.run(batch.macro_run(steps, delay_ms=0))["ok"] is False and pc.desk.clicks == [], "and stops with others")
 
 
+def placed(maximized=()):
+    """GetWindowPlacement of pywin32, which has no IsZoomed: the second value is 3 for a maximized window."""
+    return lambda h: (0, 3 if h in maximized else 1, (-1, -1), (-1, -1), (0, 0, 0, 0))
+
+
 def test_what_counts_as_a_look():
     print("only a tool that shows what is on the screens makes places new")
     rects = {7: (0, 0, 800, 600)}
-    gui = types.SimpleNamespace(IsZoomed=lambda h: False, IsIconic=lambda h: False, IsWindow=lambda h: True, IsWindowVisible=lambda h: True, GetWindowText=lambda h: "Paint",
+    gui = types.SimpleNamespace(GetWindowPlacement=placed(), IsIconic=lambda h: False, IsWindow=lambda h: True, IsWindowVisible=lambda h: True, GetWindowText=lambda h: "Paint",
                                 GetForegroundWindow=lambda: 7, GetWindowRect=lambda h: rects[h], EnumWindows=lambda each, _: each(7, None),
                                 MoveWindow=lambda h, x, y, w, height, _paint: rects.update({h: (x, y, x + w, y + height)}))
     here = lambda: None  # noqa: E731
@@ -533,7 +538,7 @@ def test_windows_stay_where_they_are():
     Computer(*LEFT)
     minimized, maximized, rects = set(), set(), {7: (-1800, 400, -1000, 1000)}
     noted = []
-    gui = types.SimpleNamespace(IsZoomed=lambda h: h in maximized, IsIconic=lambda h: h in minimized, GetWindowRect=lambda h: rects[h],
+    gui = types.SimpleNamespace(GetWindowPlacement=placed(maximized), IsIconic=lambda h: h in minimized, GetWindowRect=lambda h: rects[h],
                                 MoveWindow=lambda h, x, y, w, height, _paint: rects.update({h: (x, y, x + w, y + height)}),
                                 ShowWindow=lambda *a: noted.append(a), SetForegroundWindow=lambda *a: noted.append(a), BringWindowToTop=lambda *a: noted.append(a))
     everything = (0, 0, 2560, 1440)
@@ -547,10 +552,19 @@ def test_windows_stay_where_they_are():
             out = window.move_window(-1700, 500, handle=7)
         check(out["ok"] and out["matched"] and out["monitor"] == 1 and pile.windows[0][0] == 5 and noted == []
               and pile.done == [("show", 7, 4), ("place", 7, behind, 0x13)], f"move_window: {what} is restored behind the one it stood behind {pile.done}")
+    minimized.add(7)      # it was maximized before it was minimized, so Windows brings it back maximized first
+    pile = Pile((5, everything), (7, everything))
+    pile.shown = lambda: (minimized.clear(), maximized.add(7)) if minimized else maximized.clear()
+    noted.clear()
+    with Patch((window, "win32gui", gui), (wincap, "_pile", pile), (wincap, "_is_minimized", lambda h: h in minimized)):
+        out = window.move_window(-1700, 500, handle=7)
+    check(out["matched"] and not minimized and not maximized and noted == [] and pile.windows[0][0] == 5, "move_window: a window that was maximized before it was minimized gets its own size back")
     maximized.add(7)      # and it stays so, whatever is asked of it without activating
     with Patch((window, "win32gui", gui), (wincap, "_pile", Pile((5, everything), (7, everything))), (wincap, "_is_minimized", lambda h: False)):
         window.move_window(-1700, 500, handle=7)
     check(noted == [(7, 9)], "a program that does not follow is restored as it always was")
+    with Patch((window, "win32gui", gui)):
+        check(window.maximize_window(handle=7) == {"ok": True, "maximized": True}, "maximize_window: it is maximized, and the answer says so")
     maximized.clear()
     with Patch((window, "win32gui", gui), (wincap, "_pile", Pile((7, everything))), (wincap, "_is_minimized", lambda h: False)):
         out = window.move_window(9000, 9000, handle=7)
