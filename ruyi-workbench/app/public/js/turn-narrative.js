@@ -151,7 +151,8 @@ export function visibleSessionMessageEntries(messages, start = 0, options = {}) 
     // 2026-09-24(用户:「后台任务完成后，会话中会多出显示很多内容，不用让用户看到」):后台任务完成回执
     // (backgroundJobId 那条 system 行,带最多 6000 字输出)只留在数据里 —— 模型下一回合照样读得到
     // (09 的 drainBackgroundJobs),完成时的 toast 与后台任务条照旧;对话流里不再画这一行。
-    if (message && message.backgroundJobId) continue;
+    // A file that this thread stored may be gone (06g): that line is meant for the person.
+    if (message && message.backgroundJobId && !message.folderNote) continue;
     if (liveStart >= 0 && index >= liveStart && message?.role === 'assistant') continue;
     if (message && message.steered) {
       const turnSeq = Number(message.turnSeq);

@@ -16,6 +16,7 @@ import { splitTurnFailure, turnErrorView } from './turn-error.js';
 import { givenTo, namedQuestion } from './direct-question.js';
 import { planEndedWithTurn, turnTouched } from './turn-narrative.js';
 import { unnamedPrivacyFailure } from './privacy-failure.js';
+import { folderNoteLine } from './folder-wait.js';
 
 // 回合先没了的计划：没有人驳回过它，卡上写「已取消」和同一句「已失效」（实时那张也是，tool-runtime.js）。
 const planAsItStands = (plan, t) => (plan.status === 'rejected' && planEndedWithTurn(plan.note) ? { ...plan, status: 'cancelled', note: t('plan.result.expired') } : plan);
@@ -749,7 +750,7 @@ export function createChatStaticRenderer(deps = {}) {
       const attachmentStrip = msg.role === 'user' ? messageAttachmentStrip(msg) : null;
       if (attachmentStrip) main.appendChild(attachmentStrip);
       const content = String(msg.content || '');
-      const record = msg.role === 'system' ? compactRecord(msg) : null;
+      const record = msg.role === 'system' ? compactRecord(msg) || folderNoteLine(msg.folderNote, { el, t }) : null;
       if (record) main.appendChild(record);
       else if (content || !attachmentStrip) {
         const bubble = el('div', 'bubble');

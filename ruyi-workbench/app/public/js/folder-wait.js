@@ -1,16 +1,20 @@
-// A file that one thread stored was changed again by a command of another one (plan 171): both threads say so above the result of the tool,
-// and the card opens, because what was stored cannot be brought back. `folderNote` is made in 06g withFolderNote.
+// A command and somebody else wrote the same file (plan 171), and what one of them wrote may be gone. `folderNote` is made in 06g. The thread of
+// the command says so above the result of the tool, and the card opens; whoever stored the file gets a line of its own in the conversation.
+export function folderNoteLine(note, { el, t }) {
+  const files = Array.isArray(note?.files) ? note.files.map(String).slice(0, 5) : [];
+  if (!files.length) return null;
+  const names = files.join(t('common.listSeparator')) + (note.more > 0 ? t('tool.folderNote.more', { count: Number(note.more) }) : '');
+  return el('div', 'narrative-state-note', '⚠ ' + t(note.byThis ? 'tool.folderNote.byThis' : 'tool.folderNote.byOther', { files: names }));
+}
 export function showFolderNote(host, result, { el, t }) {
   let note = result?.folderNote;
   if (typeof result === 'string' && result.includes('"folderNote"')) try { note = JSON.parse(result).folderNote; } catch { /* not a whole result */ }
-  const files = Array.isArray(note?.files) ? note.files.map(String).slice(0, 5) : [];
-  if (!files.length) return;
-  const names = files.join(t('common.listSeparator')) + (note.more > 0 ? t('tool.folderNote.more', { count: Number(note.more) }) : '');
+  const line = folderNoteLine(note, { el, t });
+  if (!line) return;
   // The card is put together after this call.
   Promise.resolve().then(() => {
     const card = host.closest?.('details.tool-card'), box = card && host.parentElement;
     if (!box || card.querySelector('[data-folder-note]')) return;
-    const line = el('div', 'narrative-state-note', '⚠ ' + t(note.byThis ? 'tool.folderNote.byThis' : 'tool.folderNote.byOther', { files: names }));
     line.dataset.folderNote = '1'; box.before(line); card.open = true;
   });
 }

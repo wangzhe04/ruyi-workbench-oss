@@ -40,6 +40,7 @@ import { decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
 import { createThreadCopies } from './thread-copies.js';
+import { folderNoteLine } from './folder-wait.js';
 import { createThreadOpening } from './thread-opening.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
@@ -55,6 +56,11 @@ let turnSummaryBodySeq = 0;
 export const BACKGROUND_TOAST_OUTCOMES = Object.freeze({
   succeeded: 'ok', partial: 'warn', stopped: '', cancelled: '', failed: 'err', timed_out: 'err', interrupted: 'err',
 });
+// A file that this thread stored may be gone (06g). The line is drawn at once; while an answer is being written it waits for the end, so the words
+// come as a short message first.
+function showNewFolderNote(note, busy, draw) {
+  if (busy) toast(folderNoteLine(note, { el, t })?.textContent || '', 'warn'); else draw();
+}
 export function backgroundToastOutcome(status) {
   const name = String(status || '');
   if (!Object.prototype.hasOwnProperty.call(BACKGROUND_TOAST_OUTCOMES, name)) return { key: 'chat.background.finished', kind: '' };
@@ -1430,8 +1436,8 @@ function bindLiveEventStream() {
   eventStream.on('memory.proposal', data => { if (data && !activeTurns.has(data.sessionId)) void restoreMemoryProposalCard(data.sessionId); });
   eventStream.on('background.completed', data => {
     if (!data || !data.sessionId) return;
-    const outcome = backgroundToastOutcome(data.status);
-    toast(t(outcome.key), outcome.kind);
+    const outcome = data.kind === 'folder_note' ? null : backgroundToastOutcome(data.status);   // a line in the conversation, no finished work
+    if (outcome) toast(t(outcome.key), outcome.kind);
     // Fetch only on completion push, never a polling timer. Do not replace a streaming message tree.
     void (async () => {
       const id = data.sessionId; if (state.currentSession?.id !== id) return;
@@ -1445,7 +1451,7 @@ function bindLiveEventStream() {
       const known = new Set(current.map(m => m.backgroundJobId).filter(Boolean));
       for (const message of fresh) {
         if (known.has(message.backgroundJobId)) continue;
-        current.push(message); known.add(message.backgroundJobId);
+        current.push(message); known.add(message.backgroundJobId); if (message.folderNote) showNewFolderNote(message.folderNote, state.streaming || activeTurns.has(id), renderCurrentSession);
         // 2026-09-24:回执只进数据面、不进对话流(同 visibleSessionMessageEntries 那道滤网),屏上没有东西要重画。
       }
     })().catch(() => { /* durable receipt is restored when the session is opened again */ });

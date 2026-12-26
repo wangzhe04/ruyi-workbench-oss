@@ -99,8 +99,8 @@ test('the page: a stored file that a command changed is said above the result of
   require('../lib/page-dom.js').install(); const doc = globalThis.document, { showFolderNote } = await import('../../ruyi-workbench/app/public/js/folder-wait.js');
   const el = (tag, cls, text) => { const node = doc.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; }, words = require('../../ruyi-workbench/app/public/locales/zh-CN.json'), t = (key, values = {}) => { assert.ok(words[key], key); return words[key].replace(/\{\{(\w+)\}\}/g, (_, name) => values[name]); };
   const drawn = async result => { const card = el('details', 'tool-card'), box = el('div'), pre = el('pre'); showFolderNote(pre, result, { el, t }); box.append(pre); card.append(box); await Promise.resolve(); await Promise.resolve(); showFolderNote(pre, result, { el, t }); await Promise.resolve(); return { open: card.open === true, notes: [...card.querySelectorAll('.narrative-state-note')].map(node => node.textContent) }; };
-  const told = await drawn({ ok: true, folderNote: { files: ['a.txt', 'b.txt'], more: 2, byThis: true, say: 'x' } }); assert.equal(told.open, true); assert.equal(told.notes.length, 1, 'drawn twice, said once'); assert.match(told.notes[0], /^⚠ 这条命令跑着的时候.*a\.txt.*b\.txt，另外还有 2 个，之后又被改了/);
-  assert.match((await drawn(JSON.stringify({ folderNote: { files: ['c.txt'], byThis: false } }))).notes[0], /这里存过的 c\.txt，后来又被另一条线程或代理的命令改了/);
+  const told = await drawn({ ok: true, folderNote: { files: ['a.txt', 'b.txt'], more: 2, byThis: true, say: 'x' } }); assert.equal(told.open, true); assert.equal(told.notes.length, 1, 'drawn twice, said once'); assert.match(told.notes[0], /^⚠ 这条命令跑着的时候.*也写了 a\.txt.*b\.txt，另外还有 2 个，其中一边的内容可能没了/);
+  assert.match((await drawn(JSON.stringify({ folderNote: { files: ['c.txt'], byThis: false } }))).notes[0], /这里存过的 c\.txt，另一条线程或代理的命令也在写/);
   for (const result of [{ ok: true }, 'text', null, undefined, { folderNote: {} }, '{"folderNote" broken']) assert.deepEqual(await drawn(result), { open: false, notes: [] });
 });
 

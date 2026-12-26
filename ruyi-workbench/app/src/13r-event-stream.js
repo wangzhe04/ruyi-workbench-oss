@@ -222,7 +222,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
   const data = (payload && typeof payload === 'object') ? payload : {};
   if (name === 'background.completed') {
     const sessionId = safeSessionId(data.sessionId);
-    if (sessionId) eventStreamPublish(name, { sessionId, jobId: String(data.jobId || ''), status: String(data.status || ''), persisted: data.persisted === true });
+    if (sessionId) eventStreamPublish(name, { sessionId, jobId: String(data.jobId || ''), status: String(data.status || ''), persisted: data.persisted === true, ...(data.kind === 'folder_note' ? { kind: 'folder_note' } : {}) });
     return;
   }
   // 128f-⑫:现算那一趟挪到【发事件的那一串同步代码跑完之后】(setImmediate)。修前是当场开读会话头 —— 发事件的人
