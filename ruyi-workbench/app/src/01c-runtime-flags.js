@@ -130,7 +130,7 @@ function budgetGuardDecision(spent, reserveEstimate, budget, warnRatio) {
 }
 
 // 106 #13a-t: 长命令时间预算生效条件 —— shadow(只统计)与主动(软警告+硬终态)各自独立开关,
-// 主动优先于 shadow。awaitProviderTool 挂钩点与 e2e 共用本判定;双双缺省/false 保证零定时器、
+// 主动优先于 shadow。createToolWaits(12e)的挂钩点与 e2e 共用本判定;双双缺省/false 保证零定时器、
 // 零事件,现状逐字节不变。
 function toolTimeBudgetEnabled(config) {
   return !!(config && config.runtimeToolTimeBudgetV1 === true);

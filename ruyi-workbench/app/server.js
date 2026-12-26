@@ -2625,7 +2625,7 @@ function budgetGuardDecision(spent, reserveEstimate, budget, warnRatio) {
 }
 
 // 106 #13a-t: 长命令时间预算生效条件 —— shadow(只统计)与主动(软警告+硬终态)各自独立开关,
-// 主动优先于 shadow。awaitProviderTool 挂钩点与 e2e 共用本判定;双双缺省/false 保证零定时器、
+// 主动优先于 shadow。createToolWaits(12e)的挂钩点与 e2e 共用本判定;双双缺省/false 保证零定时器、
 // 零事件,现状逐字节不变。
 function toolTimeBudgetEnabled(config) {
   return !!(config && config.runtimeToolTimeBudgetV1 === true);
@@ -79687,7 +79687,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       await prompt.refreshSkills();
       // v0.8-S5: two-level auto-compaction runs at the iteration boundary, BEFORE this API call, so the
       // request we are about to send fits the window. It mutates session.providerHistory in place (which
-      // buildBody reads) and touches on any work so the watchdog doesn't misfire during a summary call.
+      // the request reads) and touches on any work so the watchdog doesn't misfire during a summary call.
       const pinnedEndpoint = preparedToolMedia.endpoint();
       const expected = pinnedEndpoint
         ? failoverCandidates.find(candidate => candidate.chatUrl === pinnedEndpoint)
@@ -79989,7 +79989,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // v1.8: split server-side tool calls (web_search_call — DeepSeek already executed the search) from
         // local function calls. Server-side calls NEVER enter providerHistory (they are not function_calls
         // and must not be paired as function_call_output); their raw item is echoed back into the next
-        // request's `input` via serverToolItems (buildBody appends them), and the server restores the results.
+        // request's `input` via serverToolItems (12c build appends them), and the server restores the results.
         const serverToolCalls = call.toolCalls.filter(tc => tc && tc.serverSide);
         routeCalls(call);
         let localToolCalls = call.toolCalls.filter(tc => tc && !tc.serverSide);
@@ -103867,7 +103867,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   // P3-3: 传 onSourceMismatch —— project 记忆的锁定 projectKey 与当前 cwd 不符(换了项目目录)→ 跳过注入 + 通知一次。
   // 短路时给出与 catch 回落【同形】的空结果:memoryPreflight.status 下游还要进 meta 事件与
   // turn_start 审计行(mode:'unavailable' 如实表示"这一回合没有跑记忆检索"),不能给 undefined。
-  // 发送前并行:预检在这里起跑(位置同修前,见上面 startEarly 处的说明),与它同时在飞的是基线 / 项目记忆 / playbook 读盘;
+  // 发送前并行:预检在这里起跑(位置同修前,见 09 startEarly 处的说明),与它同时在飞的是基线 / 项目记忆 / playbook 读盘;
   // 项目记忆的结果在预检之后取(它不抛错,取的先后不影响错误传播)。
   const memoryPreflight = isStewardTurn
     ? { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }
@@ -103926,7 +103926,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   const beforeResourcePolicy = volatileExtras;
   let turnPolicyExtras, currentResourceNote;
   function refreshResourcePolicy() {
-    // 这份交办此前已派给子代理(resourceUsage.delegated,见下面的 resourceWorkDelegated):常驻的「通过指定 MCP 完成任务」
+    // 这份交办此前已派给子代理(resourceUsage.delegated,见 12e delegated):常驻的「通过指定 MCP 完成任务」
     // 之外先让协调者核对子代理结果 —— 子代理直接调用的资源不进使用记录,照着「必用」再调一遍可能重复副作用。
     // 只给协调者;08 发给子代理节点的那份 threadResourceInstruction 不带这句。
     const baseResourceNote = resourceUsage ? threadResourceInstruction(session) : '', secondFolder = isStewardTurn ? '' : SecondFolderHooks.note(session, config, getPromptPack(promptLocale).toolProtocol);
@@ -135060,7 +135060,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const plan = planNodeProviders(resolved.nodes, { config, current: provider, providerId: body.providerId, roles, userChose: !wantEnvelope || resolved.userChose === true });
     if (plan.error) return (json({ ok: false, reason: 'provider_unavailable', error: plan.error, startedCount: 0 }));
     resolved.nodes = plan.nodes;
-    if (wantEnvelope) {   // 模型起的(CLI 回环),与 09 launchOrchestrateFromTurn 同一道
+    if (wantEnvelope) {   // 模型起的(CLI 回环),与 12e launchOrchestrateFromTurn 同一道
       const modeProblem = orchestrateModeProblem(resolved.nodes, roles, launchPermissionMode);
       if (modeProblem) return (json({ ok: false, reason: 'permission_mode', error: modeProblem, startedCount: 0 }));
     }

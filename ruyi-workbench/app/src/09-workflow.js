@@ -2708,7 +2708,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       await prompt.refreshSkills();
       // v0.8-S5: two-level auto-compaction runs at the iteration boundary, BEFORE this API call, so the
       // request we are about to send fits the window. It mutates session.providerHistory in place (which
-      // buildBody reads) and touches on any work so the watchdog doesn't misfire during a summary call.
+      // the request reads) and touches on any work so the watchdog doesn't misfire during a summary call.
       const pinnedEndpoint = preparedToolMedia.endpoint();
       const expected = pinnedEndpoint
         ? failoverCandidates.find(candidate => candidate.chatUrl === pinnedEndpoint)
@@ -3010,7 +3010,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // v1.8: split server-side tool calls (web_search_call — DeepSeek already executed the search) from
         // local function calls. Server-side calls NEVER enter providerHistory (they are not function_calls
         // and must not be paired as function_call_output); their raw item is echoed back into the next
-        // request's `input` via serverToolItems (buildBody appends them), and the server restores the results.
+        // request's `input` via serverToolItems (12c build appends them), and the server restores the results.
         const serverToolCalls = call.toolCalls.filter(tc => tc && tc.serverSide);
         routeCalls(call);
         let localToolCalls = call.toolCalls.filter(tc => tc && !tc.serverSide);
