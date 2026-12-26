@@ -40,7 +40,7 @@ import { decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
 import { createThreadCopies } from './thread-copies.js';
-import { folderNoteLine } from './folder-wait.js';
+import { folderNoteLine, undoLimits } from './folder-wait.js';
 import { createThreadOpening } from './thread-opening.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
@@ -831,12 +831,12 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
       const undo = summaryFileButton('ts-undo',t('changes.revert'),'rewind');
       undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(f.lastOp || op), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
       actions.append(undo);
-    } else if (f.revertible === false && absolute(f.path)) actions.append(el('span', 'ts-undo muted', t('changes.skippedLabel')));
+    } else if (f.revertible === false && absolute(f.path)) actions.append(el('span', 'ts-undo muted', t(f.unsure ? 'changes.unsureLabel' : 'changes.skippedLabel')));
     row.append(actions);
     body.append(row);
   }
   // commands can't be auto-undone — say so, once, when any command ran (C6/B3 discipline).
-  if (commands > 0) body.append(el('div', 'turn-summary-warn', `⚠ ${t('changes.commandNotRevertible')}`));
+  if (commands > 0) body.append(...undoLimits(s, { el, t }));
   // 作品（动作、配音……）不住在工作文件夹里，上面的文件行没有它们。放在折叠区外面：文件多到收起来时，做出来的东西还看得见。
   const list = worksList(works, { thread: () => { const thread = workbenchThread(); return thread && thread.id === sessionId ? thread : { id: sessionId, cwd: workspace }; } });
   if (list) card.append(list);

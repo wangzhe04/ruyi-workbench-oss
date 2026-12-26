@@ -1,9 +1,12 @@
 // A command and somebody else wrote the same file (plan 171), and what one of them wrote may be gone. `folderNote` is made in 06g. The thread of
 // the command says so above the result of the tool, and the card opens; whoever stored the file gets a line of its own in the conversation.
-export function folderNoteLine(note, { el, t }) {
+function namesOf(note, t) {
   const files = Array.isArray(note?.files) ? note.files.map(String).slice(0, 5) : [];
-  if (!files.length) return null;
-  const names = files.join(t('common.listSeparator')) + (note.more > 0 ? t('tool.folderNote.more', { count: Number(note.more) }) : '');
+  return files.length ? files.join(t('common.listSeparator')) + (note.more > 0 ? t('tool.folderNote.more', { count: Number(note.more) }) : '') : '';
+}
+export function folderNoteLine(note, { el, t }) {
+  const names = namesOf(note, t);
+  if (!names) return null;
   return el('div', 'narrative-state-note', '⚠ ' + t(note.byThis ? 'tool.folderNote.byThis' : 'tool.folderNote.byOther', { files: names }));
 }
 export function showFolderNote(host, result, { el, t }) {
@@ -17,6 +20,13 @@ export function showFolderNote(host, result, { el, t }) {
     if (!box || card.querySelector('[data-folder-note]')) return;
     line.dataset.folderNote = '1'; box.before(line); card.open = true;
   });
+}
+// Under the changed files of a turn that ran commands: what the undo cannot take back, or why nothing is offered because another thread wrote in the
+// folder at the same time, and which files are left out because another thread stored them (02 noteOthersInFolder).
+export function undoLimits(summary, { el, t }) {
+  const others = namesOf(summary.notOurs, t);
+  return [el('div', 'turn-summary-warn', '⚠ ' + t(summary.withheld === 'shared_folder' ? 'changes.sharedFolder' : 'changes.commandNotRevertible')),
+    ...(others ? [el('div', 'turn-summary-warn', t('changes.notOurs', { files: others }))] : [])];
 }
 // What a thread can do while another one holds its folder (3.4): look at the holder, answer it, work beside it, or go to another
 // folder with the same sentence.

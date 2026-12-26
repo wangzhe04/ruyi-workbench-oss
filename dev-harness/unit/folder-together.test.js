@@ -227,15 +227,18 @@ test('the note: which files, who is told, nothing hidden in a name', () => {
   assert.deepEqual(note({}, [path.join(root, 'elsewhere', 'c.txt'), at('.env'), at('a\u202eb.txt')], proj, true).folderNote.files, ['c.txt', '[protected path]', '[protected path]']);
 });
 
-test('undo: a file stored from a folder elsewhere makes the conversation of this folder share it, one in a copy of its own does not', async () => {
-  const register = I.__eval('registerWorkspaceAttribution'), owners = I.__eval('workspaceAttributionOwners'), far = path.join(root, 'far'); fs.mkdirSync(far, { recursive: true });
-  const leaveA = register('sess_a', proj, proj), leaveB = register('sess_b', far, far), mine = () => [...owners].find(row => row.sessionId === 'sess_a').shared, b = await thread('sess_b', far), own = await thread('sess_a', proj);
+test('undo: a file stored from a folder elsewhere is known by its name in this folder, one in a copy of its own is not', async () => {
+  const register = I.__eval('registerWorkspaceAttribution'), owners = I.__eval('workspaceAttributionOwners'), far = path.join(root, 'far'); fs.mkdirSync(far, { recursive: true }); file('one.txt', 'one'); file('two.txt', 'two');
+  const leaveA = register('sess_a', proj, proj), leaveB = register('sess_b', far, far), b = await thread('sess_b', far), own = await thread('sess_a', proj);
+  const mine = () => { const row = [...owners].find(one => one.sessionId === 'sess_a'); return [row.shared, [...row.theirs].map(full => path.basename(full))]; };
   try {
-    assert.equal(mine(), false); own.files.observe({ ok: true, op: 'modify' }, [file('one.txt')]); b.files.observe({ ok: true, op: 'create' }, [path.join(far, 'x.txt')]); b.files.observe({ ok: true, op: 'create' }, [path.join(root, 'beside.txt')]); b.files.observe({ ok: false }, [file('one.txt')]); assert.equal(mine(), false);
+    const store = async (who, full, content = 'x') => (await who.call('file_write', { path: full, content })).ok;
+    assert.equal(await store(own, file('one.txt')), true); assert.equal(await store(b, path.join(far, 'x.txt')), true); assert.equal(await store(b, path.join(root, 'beside.txt')), true); assert.deepEqual(mine(), [false, []]);
+    assert.equal((await b.call('file_edit', { path: file('two.txt'), oldText: 'not in it', newText: 'y' })).ok, false); assert.deepEqual(mine(), [false, []], 'nothing was stored');
     // A registered worktree inside the folder has files of its own (as git writes it: the folder names the entry, the entry names the folder).
     const entry = path.join(proj, '.git', 'worktrees', 'one'), copy = path.join(proj, 'copies', 'one'); for (const dir of [entry, copy]) fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(copy, '.git'), 'gitdir: ' + entry + '\n'); fs.writeFileSync(path.join(entry, 'gitdir'), path.join(copy, '.git') + '\n');
-    b.files.observe({ ok: true, op: 'create' }, [path.join(copy, 'x.txt')]); assert.equal(mine(), false); for (const dir of ['.git', 'copies']) fs.rmSync(path.join(proj, dir), { recursive: true });
-    b.files.observe({ ok: true, op: 'modify' }, [file('one.txt')]); assert.equal(mine(), true, 'at its end nothing that a command changed is offered for undo there');
+    assert.equal(await store(b, path.join(copy, 'x.txt')), true); assert.deepEqual(mine(), [false, []]); for (const dir of ['.git', 'copies']) fs.rmSync(path.join(proj, dir), { recursive: true });
+    assert.equal(await store(b, file('two.txt'), 'by B'), true); assert.deepEqual(mine(), [false, ['two.txt']], 'exactly this file is not offered for undo there');
   } finally { leaveA(); leaveB(); b.leave(); own.leave(); }
 });

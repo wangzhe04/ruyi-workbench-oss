@@ -166,7 +166,8 @@ async function withNativeFileChange(ctx, name, paths, work) {
       for (const file of physical) { const seen = nativeReadStampOf(reader, file); if (seen) known.set(file, await nativeReadStamp(file) === seen); }
       if (name === 'file_write' && known.get(physical[0]) === false && await nativeReadChanged(reader, physical[0])) return { ok: false, code: 'workspace_file_changed',
         error: '上次读取或写入之后,这个文件又被改过(可能是用户自己保存的),所以没有写入。请先用 file_read 完整读取当前文件,把里面的新内容合并进去再写;只改一部分请用 file_edit。' };
-      const result = await work();
+      const told = storesInFolder(sessionId, mutations), result = await work();   // other conversations in this folder do not take it for their work (02)
+      if (result?.ok === false && !result.partial || result?.unchanged || result?.op === 'skip') told(false);
       // 自己改的不算「别处改过」。改之前就已经对不上的(file_edit 合并进去的)照旧要重读:那段新内容模型还没见过。
       if (result?.ok === true) for (const file of physical) if (known.get(file) || name === 'file_write') rememberNativeRead(reader, file, await nativeReadStamp(file), true);
       if (name === 'file_edit' && (result?.originalTextMismatch || result?.code === 'not_found') && ctx.workspaceFiles?.changedSinceRead?.(physical[0])) {
@@ -4482,6 +4483,7 @@ async function toolCall(name, args = {}, ctx = null) {
       // The caller holds the folder for this command (06g), so what is new or changed afterwards is its work, apart from the files that
       // others stored by name after its first seconds (letFilesPast).
       let past = null, result;
+      if (TURN_FILE_BACKGROUND_TOOLS.has(name)) worksInBackground(ctx.sessionId);
       const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { holdsFolder: !!folder && commandHoldsFolder(path.resolve(folder), ctx.resourceLease), background: TURN_FILE_BACKGROUND_TOOLS.has(name), theirs: file => past?.theirs(file) });
       try { past = await letFilesPast(ctx.resourceLease, ctx.config?.filesPastCommandsV1 !== false); result = await entry.handler(checked, ctx); }
       finally {   // in this order: nobody new gets past, then the list, then who is told

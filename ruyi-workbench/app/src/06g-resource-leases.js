@@ -243,6 +243,15 @@ function waitsForOpenCommand(waiter) {
   return [...resourceLeases.values()].some(lease => lease.group !== waiter.group && !lease.lifetime
     && lease.resources.some(held => held.open && waiter.resources.some(a => resourcesClash(a, held, false))));
 }
+// From here on it is reserved. Other conversations in the same folder learn that this call may write there (02): anywhere below a folder, or one
+// file. The file tools say themselves what they store (12 withNativeFileChange), and a task that keeps a place writes with calls of its own.
+function holdResources(group, resources, lifetime, hold) {
+  const token = makeId('lease'), lease = { group, resources, acquiredAt: nowIso(), lifetime, ...(hold ? { hold: true } : {}) };
+  const places = lifetime ? [] : resources.filter(spec => spec.mode === 'write' && ['file', 'office', 'workspace'].includes(spec.type) && !namedFiles.has(spec)).map(spec => ({ target: spec.target, oneFile: spec.type !== 'workspace' }));
+  if (places.length) lease.written = writesInFolder(threadOfGroup(group).id, places);
+  resourceLeases.set(token, lease);
+  return token;
+}
 function drainResourceWaiters() {
   for (let i = 0; i < resourceWaiters.length;) {
     const waiter = resourceWaiters[i];
@@ -267,9 +276,7 @@ function drainResourceWaiters() {
     if (waiter.slot && !waiter.slot.resume()) { waiter.slotOnly = waiter.yielded = true; i += 1; continue; }
     resourceWaiters.splice(i, 1);
     if (waiter.expired) { waiter.reject(waiter.expired); continue; }
-    const token = makeId('lease');
-    resourceLeases.set(token, { group: waiter.group, resources: waiter.resources, acquiredAt: nowIso(), lifetime: waiter.lifetime === true, ...(waiter.hold ? { hold: true } : {}) });
-    waiter.resolve(token);
+    waiter.resolve(holdResources(waiter.group, waiter.resources, waiter.lifetime === true, waiter.hold));
   }
 }
 // v1.x (B1 hardening): wait-for-graph cycle detection - the PRIMARY deadlock signal, replacing the crude
@@ -322,7 +329,7 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
   // 握着租约的组不排队(理由见 groupHoldsLease / drainResourceWaiters):嵌套的工具级请求只会被真正的持有者挡住。
   const queuedAhead = queuedBefore({ group, resources: specs, lifetime, hold }, resourceWaiters);
   if (!blockers.length && !queuedAhead.length) {
-    const token = makeId('lease'); resourceLeases.set(token, { group, resources: specs, acquiredAt: nowIso(), lifetime, ...(hold ? { hold } : {}) }); return token;
+    return holdResources(group, specs, lifetime, hold);
   }
   // A model can do other work. Decide against the same snapshot used for admission, before
   // parking a workflow slot or adding a waiter that would block later unrelated operations.
@@ -550,7 +557,7 @@ function preferWorkflowResource(runId, cwd) {
 function releaseResourceLease(token) {
   const lease = resourceLeases.get(token);
   if (!lease || lease.closing) return;
-  const end = () => { if (resourceLeases.delete(token)) drainResourceWaiters(); };
+  const end = () => { if (resourceLeases.delete(token)) { lease.written?.(); drainResourceWaiters(); } };
   if (!lease.reads) return end();
   lease.closing = true;   // whoever waits for the folder starts after the check
   void markReadsPastCommand(lease).then(end, end);
@@ -794,15 +801,6 @@ function tellLostStores(result, workspaceFiles, folder) {
   if (!workspaceFiles?.overwritten || !result || typeof result !== 'object' || Array.isArray(result) || result.folderNote) return result;
   return withFolderNote(result, workspaceFiles.overwritten(), folder, false);
 }
-// A file stored in the folder of another conversation from a folder elsewhere: from now on that conversation shares its folder in this turn,
-// so what it finds changed at its end is not taken for its own and an undo there does not take this file back (02 reconcileWorkspaceBaseline).
-function noteStoredElsewhere(sessionId, result, paths) {
-  if (result?.ok !== true || result.unchanged || result.op === 'skip') return;
-  for (const owner of workspaceAttributionOwners) {
-    if (owner.sessionId !== sessionId && !owner.shared && paths.some(file => file && pathWithinRoot(workspaceBaselinePathKey(file), owner.root)
-      && workspaceRootsShared(owner.root, workspaceBaselinePathKey(path.dirname(file))))) owner.shared = true;   // a worktree in there has files of its own
-  }
-}
 
 // Share native receipts while the parent turn or any of its workflows is alive.
 // Node ids are only unique within one run. Separate sessions in the same directory
@@ -879,7 +877,6 @@ function withSharedWorkspaceWrites(local, shared, who) {
       local.observe(result, paths, scope);
       shared.observe(result, paths, scope);
       noteStoredPast(who, shared, result, paths);
-      noteStoredElsewhere(who.sessionId, result, paths);
     },
     // Files that this helper stored and a command of somebody else changed after that. Each is told once.
     overwritten: () => takeLostStores(who.writer),

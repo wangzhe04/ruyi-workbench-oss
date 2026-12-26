@@ -1872,7 +1872,7 @@ async function runSubAgent(opts) {
       opts.onResourceAcquired?.(resources);
       notify('acquired', resources);
     }
-    releaseAttribution = registerWorkspaceAttribution(opts.parentSession.id, workingDir);
+    releaseAttribution = registerWorkspaceAttribution(opts.parentSession.id, workingDir, '', opts.engine === 'claude' ? 'program' : '');
     if (opts.engine === 'claude') return await runClaudeSubAgentOnce({ ...opts, cwd: workingDir, enterCliAttempt });
     return await runSubAgentCore({ ...opts, resourceGroup: group });
   } finally {

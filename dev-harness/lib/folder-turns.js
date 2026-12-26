@@ -1,8 +1,9 @@
 'use strict';
 // Two or more turns in one folder inside this process: the real toolCall with its reservations, receipts, list of changed files and undo. For
-// unit/folder-store-past-command.test.js and unit/folder-beside-command.test.js. The real server.js, an invented home, scripts of node as
+// unit/folder-store-past-command.test.js, folder-beside-command.test.js, folder-undo.test.js and commands-together.test.js. The real server.js, an invented home, scripts of node as
 // commands, no service and no model. Call it once at the top of the file: it sets the environment before the program is loaded.
-//   lab.turn(id, cwd, async ({ call, command, end, session }) => …, { runId, settings })   call('file_write', { path: 'a.txt', content: 'x' })
+//   lab.turn(id, cwd, async ({ call, command, end, sum, session }) => …, { runId, settings, unseen })   call('file_write', { path: 'a.txt', content: 'x' })
+//   end() ends the turn and answers its list of changed files, sum() the whole summary; unseen: 'program' for a turn of Claude Code
 //   command(name, then)   runs until raise(name + '-go'), then does `then`; until(…) waits until something is true
 const fs = require('fs'), os = require('os'), path = require('path');
 
@@ -16,17 +17,17 @@ function openFolderTurns({ waits = 2500, opens = 400, more = [] } = {}) {
   for (const dir of [data, work, flags, process.env.HOME]) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ configSchema: 14, permissionMode: 'bypass', defaultWorkspace: work, workspaces: [{ path: work, read: true, write: true, execute: true }], recentWorkspaces: [] }));
   const I = require('./server-internals').loadServerInternals(['ensureDirs', 'ensureDataRootReal', 'readConfig', 'toolCall', 'nativeToolTier', 'inferToolResources', 'acquireToolResourceLease', 'releaseResourceLease', 'resourceLeases', 'joinAgentWorkspace', 'parentWorkspaceReceipts',
-    'realpathForContainment', 'registerWorkspaceAttribution', 'captureWorkspaceTurnBaseline', 'reconcileWorkspaceTurnBaseline', 'turnJournalEntries', 'journalRollback', 'buildTurnSummary', 'normalizeSession', 'saveSession', 'loadSession', ...more]);
+    'realpathForContainment', 'registerWorkspaceAttribution', 'captureWorkspaceTurnBaseline', 'reconcileWorkspaceTurnBaseline', 'turnJournalEntries', 'journalRollback', 'buildTurnSummary', 'normalizeSession', 'saveSession', 'loadSession', ...more], { withEval: true });
 
   let count = 0;
   const folder = name => { const dir = path.join(work, name + ++count); fs.mkdirSync(dir, { recursive: true }); return dir; };
   const flag = name => path.join(flags, name), raise = name => fs.writeFileSync(flag(name), '1');
   const until = async (what, look) => { for (const end = Date.now() + 8000; Date.now() < end; await new Promise(go => setTimeout(go, 15))) if (look()) return; throw new Error('never: ' + what); };
-  async function turn(id, cwd, body, { settings = {}, runId = '' } = {}) {
+  async function turn(id, cwd, body, { settings = {}, runId = '', unseen = '' } = {}) {
     await I.ensureDirs(); await I.ensureDataRootReal();
     const config = { ...await I.readConfig(), ...settings }, { session } = I.normalizeSession({ id, title: id, cwd, turnSeq: 1, createdAt: new Date().toISOString(), messages: [] });
     await I.saveSession(session);
-    const leave = I.registerWorkspaceAttribution(id, cwd, cwd), joined = I.joinAgentWorkspace({ id, createdAt: 'x' }, await I.realpathForContainment(cwd), runId || undefined);
+    const leave = I.registerWorkspaceAttribution(id, cwd, cwd, unseen), joined = I.joinAgentWorkspace({ id, createdAt: 'x' }, await I.realpathForContainment(cwd), runId || undefined);
     const files = runId ? joined.files('n1') : I.parentWorkspaceReceipts(joined.files('parent'), null, id), group = runId ? runId + ':n1' : `turn:${id}:1`, calls = [], baseline = await I.captureWorkspaceTurnBaseline(cwd), at = file => path.join(cwd, file);
     const call = async (name, asked, { signal, onEvent } = {}) => {
       const args = { ...asked, ...Object.fromEntries(['path', 'from', 'to'].filter(key => asked[key]).map(key => [key, at(asked[key])])), ...(asked.paths ? { paths: asked.paths.map(at) } : {}) };
@@ -35,8 +36,9 @@ function openFolderTurns({ waits = 2500, opens = 400, more = [] } = {}) {
       calls.push({ name, input: args, result }); return result;
     };
     const started = [], command = (name, then, options) => { started.push(name); const code = `const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(flag(name))},'1');const t=setInterval(()=>{if(!fs.existsSync(${JSON.stringify(flag(name + '-go'))}))return;clearInterval(t);${then}},15);`; return call('script_run', { language: 'node', code, timeoutMs: 60000 }, options); };
-    const end = async () => { await I.reconcileWorkspaceTurnBaseline(baseline, id, 1); return I.buildTurnSummary(1, calls, 'openai', await I.turnJournalEntries(id, 1), cwd).filesChanged.map(row => [path.basename(row.path), row.op, row.revertible]).sort(); };
-    try { return await body({ call, command, end, session, config }); } finally { for (const name of started) raise(name + '-go'); leave(); joined.release(); }   // a check that failed leaves no command running
+    const sum = async () => { const others = await I.reconcileWorkspaceTurnBaseline(baseline, id, 1), summary = I.buildTurnSummary(1, calls, 'openai', await I.turnJournalEntries(id, 1), cwd); return I.__eval('typeof noteOthersInFolder') === 'function' ? I.__eval('noteOthersInFolder')(summary, others, cwd) : summary; };
+    const rows = summary => summary.filesChanged.map(row => [path.basename(row.path), row.op, row.revertible, ...(row.unsure ? ['unsure'] : [])]).sort(), end = async () => rows(await sum());
+    try { return await body({ call, command, end, sum, session, config }); } finally { for (const name of started) raise(name + '-go'); leave(); joined.release(); }   // a check that failed leaves no command running
   }
   // What the conversation says about files that two worked on, as the page gets it.
   const notes = async id => ((await I.loadSession(id))?.messages || []).filter(message => message.folderNote).map(message => ({ ...message.folderNote, text: message.content }));

@@ -3984,7 +3984,7 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
     if (last === 'create' && !removed.has(key) || je.newInTurn) madeHere.add(key);
     if (last === 'delete') { if (madeHere.delete(key)) { byPath.delete(key); continue; } removed.add(key); }
     const op = madeHere.has(key) ? 'create' : last === 'create' ? 'modify' : last;   // removed and made again: changed
-    byPath.set(key, { path: String(je.path), op, revertible: !je.skipped, entrySeq: Number(je.entrySeq), ...(op !== last ? { lastOp: last } : {}) });
+    byPath.set(key, { path: String(je.path), op, revertible: !je.skipped && !je.unsure, entrySeq: Number(je.entrySeq), ...(op !== last ? { lastOp: last } : {}), ...(je.unsure ? { unsure: true } : {}) });
   }
   // Not a result: the app's own data, helper scripts, and what is gone again (a command may have removed it).
   // An attached file, a skill or a playbook that a file tool changed is one. A folder scan (turn_*) never claims those.
@@ -4043,6 +4043,18 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
       (filesChanged.some(file => !path.isAbsolute(file.path)) || artifacts.some(file => !path.isAbsolute(file.path)))) {
     summary.cwd = workingDir;
   }
+  return summary;
+}
+
+// What the undo of a turn with commands leaves out because of other conversations, for the page (folder: what reconcileWorkspaceBaseline answered).
+//   withheld  nobody can say whose the changes of the commands are, so none of them is offered
+//   notOurs   files that another conversation stored by name: not counted here, and left alone by an undo
+function noteOthersInFolder(summary, folder, workingDir) {
+  if (!folder || !summary.commands) return summary;
+  if (folder.reason === 'concurrent_workspace') summary.withheld = 'shared_folder';
+  const listed = new Set(summary.filesChanged.map(row => path.resolve(row.path))), files = (folder.notOurs || []).filter(file => !listed.has(path.resolve(file)));
+  const shown = file => workspaceChangeDisplayPath(workingDir && pathWithinRoot(file, workingDir) ? path.relative(workingDir, file).split(path.sep).join('/') : path.basename(file));
+  if (files.length) summary.notOurs = { files: files.slice(0, 5).map(shown), ...(files.length > 5 ? { more: files.length - 5 } : {}) };
   return summary;
 }
 
@@ -5932,8 +5944,14 @@ function workspaceBaselinePathKey(filePath) {
 }
 
 // A directory diff witnesses a change, but cannot establish which concurrent
-// session made it. Keep overlap sticky until that owner finishes, even if its
-// peer finishes first. Explicit native journal receipts retain their authors.
+// session made it. Explicit native journal receipts retain their authors.
+// One row for each turn or helper at work, and one for each call that may write anywhere below a folder, as long as it runs:
+//   unseen  it may write at any time and nobody hears of it: 'command' such a call, 'program' Claude Code for its whole turn, 'background' a
+//           thread that has started a background shell
+//   shared  somebody else was unseen here meanwhile, so nobody can say whose a change is. It stays until this one is through, also when the
+//           other one ends first
+//   theirs  files (keys) that another conversation stored by name meanwhile: exactly those are not ours
+// Whoever only reads leaves no trace here, so it costs nobody the undo (plan 171, slice 4).
 const workspaceAttributionOwners = new Set();
 // File primitives take their path locks before opening a checkpoint transaction.
 // Rollback already owns the journal lock; its synchronous reservation avoids
@@ -6107,19 +6125,46 @@ function workspaceRootsShared(a, b) {
   for (let dir = inner; dir !== outer; dir = path.dirname(dir)) if (worktreeApartFrom(dir, outer)) return false;
   return true;
 }
-function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace) {
+function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace, unseen = '') {
   const cwd = normalizeCwd(requestedCwd, defaultWorkspace);
   let root;
   try { root = workspaceBaselinePathKey(fs.realpathSync.native(cwd)); }
   catch { root = workspaceBaselinePathKey(cwd); }
-  const owner = { sessionId, root, shared: false };
+  const owner = { sessionId, root, unseen, shared: false, theirs: new Set() };
   for (const other of workspaceAttributionOwners) {
-    if (other.sessionId !== sessionId && workspaceRootsShared(root, other.root)) {
-      owner.shared = other.shared = true;
-    }
+    if (other.sessionId === sessionId || !(unseen || other.unseen) || !workspaceRootsShared(root, other.root)) continue;
+    if (other.unseen) owner.shared = true;
+    if (unseen) other.shared = true;
   }
   workspaceAttributionOwners.add(owner);
   return () => workspaceAttributionOwners.delete(owner);
+}
+// A background shell writes when it likes, also after the call that started it.
+function worksInBackground(sessionId) {
+  const mine = [...workspaceAttributionOwners].filter(owner => owner.sessionId === sessionId);
+  for (const owner of mine) owner.unseen ||= 'background';
+  for (const other of workspaceAttributionOwners) if (other.sessionId !== sessionId && mine.some(owner => workspaceRootsShared(owner.root, other.root))) other.shared = true;
+}
+// Files that a conversation stores by name (real paths). Called before the store, so that nobody who ends in between takes them for his own; the
+// answer is called after it: whether anything was stored. A registered worktree in a folder has files of its own.
+function storesInFolder(sessionId, files) {
+  const noted = [];
+  for (const key of files.map(workspaceBaselinePathKey)) for (const owner of workspaceAttributionOwners) {
+    if (owner.sessionId === sessionId || owner.theirs.has(key) || !pathWithinRoot(key, owner.root) || !workspaceRootsShared(owner.root, path.dirname(key))) continue;
+    owner.theirs.add(key); noted.push([owner, key]);
+  }
+  return stored => { if (!stored) for (const [owner, key] of noted) owner.theirs.delete(key); };
+}
+// A call that reserved these places to write there (06g): a folder, or one file, which counts as stored by name. Returns what to do at its end.
+function writesInFolder(sessionId, places) {
+  const over = [];
+  for (const { target, oneFile } of places) {
+    if (!oneFile) { over.push(registerWorkspaceAttribution(sessionId, target, target, 'command')); continue; }
+    let file = target;
+    try { file = path.join(fs.realpathSync.native(path.dirname(target)), path.basename(target)); } catch { /* the folder comes with the file */ }
+    storesInFolder(sessionId, [file]);
+  }
+  return () => { for (const done of over) done(); };
 }
 
 function workspaceBaselineIsCodePath(filePath) {
@@ -6364,8 +6409,10 @@ async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq) {
 }
 async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
   if (!baseline || !sessionId || !Number.isFinite(Number(turnSeq))) return { recorded: 0, skipped: true };
-  const shared = () => [...workspaceAttributionOwners].some(owner => owner.sessionId === sessionId && owner.shared);
-  if (shared()) return { recorded: 0, skipped: true, reason: 'concurrent_workspace' };
+  // Looked at again before every batch: another conversation may begin to write while this one is looking.
+  const mine = () => [...workspaceAttributionOwners].filter(owner => owner.sessionId === sessionId), shared = () => mine().some(owner => owner.shared);
+  const mixed = { recorded: 0, skipped: true, reason: 'concurrent_workspace' }, notOurs = new Map();
+  if (shared()) return mixed;
   try {
     if (baseline.kind === 'budget') {
       logEvent({ kind: 'turn_workspace_reconcile', sessionId, turnSeq: Number(turnSeq), baseline: baseline.kind,
@@ -6423,6 +6470,7 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
         ? await workspaceBaselineGitBefore(baseline, filePath, after)
         : (baseline.files.get(key)?.snapshot || workspaceBaselineUnseen(baseline, filePath));
       if (before.unknown || after.unknown || workspaceBaselineSnapshotsEqual(before, after)) continue;
+      if (mine().some(owner => owner.theirs.has(key))) { notOurs.set(key, filePath); continue; }   // stored by another conversation, whatever else happened to it
       const op = before.exists ? (after.exists ? 'modify' : 'delete') : 'create';
       const beforeContent = op === 'create' ? null
         : (Buffer.isBuffer(before.content) ? before.content : { skippedBytes: Number(before.skippedBytes || before.size || (JOURNAL_MAX_BEFORE_BYTES + 1)) });
@@ -6432,12 +6480,13 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
       if (pending.length >= 200 || pendingBytes >= 16 * 1024 * 1024) await flush();
     }
     await flush();
+    if (shared()) return { ...mixed, recorded };
     if (recorded || reconcileTruncated || baseline.unread.length) {
       logEvent({ kind: 'turn_workspace_reconcile', sessionId, turnSeq: Number(turnSeq), baseline: baseline.kind,
         recorded, truncated: reconcileTruncated, truncatedReason, unreadFolders: baseline.unread.length || undefined, budgetMs: Number(baseline.budgetMs) || undefined,
         elapsedMs: Number(baseline.elapsedMs) || undefined, capturedBytes: Number(baseline.capturedBytes) || 0 });
     }
-    return { recorded, skipped: false, truncated: reconcileTruncated, truncatedReason };
+    return { recorded, skipped: false, truncated: reconcileTruncated, truncatedReason, ...(notOurs.size ? { notOurs: [...notOurs.values()] } : {}) };
   } catch { return { recorded: 0, skipped: true }; }
 }
 
@@ -6514,25 +6563,34 @@ function turnFileLedger(sessionId, turnSeq) {
   if (!turnFileLedgers.has(key)) turnFileLedgers.set(key, { sessionId, turnSeq: Number(turnSeq), changes: new Map(), open: null });
   return turnFileLedgers.get(key);
 }
-// Another live conversation works in this folder. unseen: it runs something that we cannot tell apart (a CLI agent, a background shell).
-function otherWorkInFolder(sessionId, root, unseen) {
+// Another live conversation works in this folder with something that writes unseen: Claude Code, a background shell.
+function unseenWorkInFolder(sessionId, root) {
   const own = workspaceBaselinePathKey(root);
-  return [...workspaceAttributionOwners].some(other => other.sessionId !== sessionId
-    && workspaceRootsShared(own, other.root) && (!unseen || [...turnFileLedgers.values()].some(ledger => ledger.sessionId === other.sessionId && ledger.open)));
+  return [...workspaceAttributionOwners].some(other => other.sessionId !== sessionId && other.unseen && other.unseen !== 'command' && workspaceRootsShared(own, other.root));
 }
-// theirs(file): somebody else stored it by name while the command ran, and nothing changed it since (06g letFilesPast).
-async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, theirs) {
-  if (otherWorkInFolder(sessionId, root, holdsFolder)) return [];
+// For a call that did not hold the folder: what changed can be the work of another conversation that has written there in this turn. A caller
+// that is not registered itself does not hear of that, so for it everybody who is there counts.
+function otherWorkInFolder(sessionId, root) {
+  const own = workspaceBaselinePathKey(root), here = [...workspaceAttributionOwners].filter(owner => workspaceRootsShared(own, owner.root)), mine = here.filter(owner => owner.sessionId === sessionId);
+  return mine.length ? mine.some(owner => owner.shared) : here.length > 0;
+}
+const storedByOthers = (sessionId, key) => [...workspaceAttributionOwners].some(owner => owner.sessionId === sessionId && owner.theirs.has(key));
+// theirs(file): somebody else stored it by name while the command ran, and nothing changed it since. unsure(file): it can be the work of a command
+// of another conversation that ran beside this one (both 06g letFilesPast).
+async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure } = {}) {
+  const others = () => !holdsFolder && otherWorkInFolder(sessionId, root);
+  if (others()) return [];
   const after = await listTurnFiles(root, TURN_FILE_AFTER_BUDGET_MS);
-  if (!after || otherWorkInFolder(sessionId, root, holdsFolder)) return [];
+  if (!after || others()) return [];
   const found = [];
   for (const [key, file] of after) {
     const old = before.get(key);
     if (old && old.size === file.size && old.mtimeMs === file.mtimeMs) continue;
-    if (theirs && await theirs(file.path)) continue;
+    if (theirs ? await theirs(file.path) : !holdsFolder && storedByOthers(sessionId, key)) continue;
     const known = ledger.changes.get(key);
     if (!known && ledger.changes.size >= TURN_FILE_MAX_CHANGES) continue;
     const change = known || { path: file.path, op: old ? 'modify' : 'create', size: old ? old.size : 0 };   // created and then changed is still new
+    if (unseenWorkInFolder(sessionId, root) || storedByOthers(sessionId, key) || await unsure?.(file.path)) change.unsureAt = Date.now();
     ledger.changes.set(key, change);
     found.push({ path: file.path, op: old ? 'modify' : 'create' });
   }
@@ -6540,7 +6598,7 @@ async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, th
 }
 // Lists the folder now. Returns a function that lists it again and says what changed, or null.
 // background: what was started may still write after the call; the end of the turn looks once more.
-async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, background = false, theirs = null } = {}) {
+async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, background = false, theirs = null, unsure = null } = {}) {
   if (!sessionId || !Number.isFinite(Number(turnSeq)) || turnSeq === null || !cwd) return null;
   try {
     const root = path.resolve(String(cwd)), key = workspaceBaselinePathKey(root);
@@ -6554,7 +6612,7 @@ async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, ba
     }
     const ledger = inAgentWorkspace(root) ? { changes: new Map(), open: true } : turnFileLedger(sessionId, turnSeq);
     if (background && !ledger.open) ledger.open = { root, before };
-    return () => collectTurnFiles(ledger, sessionId, root, before, holdsFolder, theirs).catch(() => []);
+    return () => collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure }).catch(() => []);
   } catch { return null; }
 }
 // At the end of a turn: what nothing else recorded goes into the journal, never with anything to restore. A name that is
@@ -6573,12 +6631,13 @@ async function recordTurnFiles(sessionId, turnSeq) {
   }
   if (rows.length) await journalRecordMany(sessionId, ledger.turnSeq, rows);
 }
-// The journal rows of a turn for its summary. A file that a command made and a file tool then edited is a new one.
+// The journal rows of a turn for its summary. A file that a command made and a file tool then edited is a new one. unsure: it is on the list of a
+// command, another conversation can have changed it too (collectTurnFiles), and no file tool of this turn stored it after that.
 async function turnJournalEntries(sessionId, turnSeq) {
-  const mine = turnFileLedgers.get(sessionId + '\n' + Number(turnSeq));
+  const mine = turnFileLedgers.get(sessionId + '\n' + Number(turnSeq)), changeOf = row => row.path && mine?.changes.get(workspaceBaselinePathKey(row.path));
   for (const [key, ledger] of turnFileLedgers) if (ledger.sessionId === sessionId && ledger.turnSeq <= Number(turnSeq)) turnFileLedgers.delete(key);
   return (await journalReadIndex(sessionId)).filter(row => row && Number(row.turnSeq) === Number(turnSeq))
-    .map(row => row.path && mine?.changes.get(workspaceBaselinePathKey(row.path))?.op === 'create' ? { ...row, newInTurn: true } : row);
+    .map(row => { const change = changeOf(row), unsure = change?.unsureAt && (row.tool === 'turn_files' || !(Date.parse(row.ts) > change.unsureAt)); return change?.op === 'create' || unsure ? { ...row, ...(change.op === 'create' ? { newInTurn: true } : {}), ...(unsure ? { unsure } : {}) } : row; });
 }
 
 // b3-P2: Drop the journal entries recorded for (turnSeq, tool, path∈paths) — used to roll back
@@ -7264,7 +7323,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       }
       // C4:turnSeq / entrySeq / tool / ts 是加字段(既有读者只看 path / op)—— 路由据此给 reverts.json 记「哪一回合的哪次修改被撤了」。
       reverted.push({ path: e.path, op: e.op, turnSeq: Number(e.turnSeq), entrySeq: Number(e.entrySeq), tool: typeof e.tool === 'string' ? e.tool : '', ts: typeof e.ts === 'string' ? e.ts : '', ...(keptCopy ? { keptCopy } : {}) });
-      EventStreamHooks.filesPutBack?.(physical);   // no command that runs here did this (06g)
+      EventStreamHooks.filesPutBack?.(physical); storesInFolder(sessionId, [physical])(true);   // neither a command that runs here did this (06g) nor another conversation
       revertedKeys.add(key);
     } catch (err) {
       if (pathKey) blockedPaths.add(pathKey);

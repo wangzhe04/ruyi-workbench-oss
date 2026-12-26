@@ -16,10 +16,9 @@ test('each thread has what it did itself, and undo in one takes nothing back fro
     const result = await running; assert.equal(result.ok, true); assert.equal(result.folderNote, undefined);
     first = await a.end(); second = await b.end();
   }));
-  assert.deepEqual(first, [['code.js', 'create', false], ['own.csv', 'create', false]]); assert.deepEqual(second, [['kept.md', 'modify', true], ['theirs.csv', 'create', true]]);
-  assert.equal((await I.journalRollback('sess_a', 1)).reverted.length, 0);
-  assert.deepEqual(['theirs.csv', 'kept.md', 'own.csv'].map(name => read(cwd, name)), ['B', 'by B', 'A']);
-  assert.equal((await I.journalRollback('sess_b', 1)).ok, true); assert.deepEqual(fs.readdirSync(cwd).sort(), ['code.js', 'kept.md', 'own.csv']); assert.equal(read(cwd, 'kept.md'), 'before');
+  assert.deepEqual(first, [['code.js', 'create', true], ['own.csv', 'create', true]]); assert.deepEqual(second, [['kept.md', 'modify', true], ['theirs.csv', 'create', true]]);
+  assert.equal((await I.journalRollback('sess_a', 1)).ok, true); assert.deepEqual(fs.readdirSync(cwd).sort(), ['kept.md', 'theirs.csv']); assert.deepEqual(['theirs.csv', 'kept.md'].map(name => read(cwd, name)), ['B', 'by B']);
+  assert.equal((await I.journalRollback('sess_b', 1)).ok, true); assert.deepEqual(fs.readdirSync(cwd), ['kept.md']); assert.equal(read(cwd, 'kept.md'), 'before');
   assert.deepEqual(await lab.notes('sess_b'), []);
 });
 
@@ -31,7 +30,7 @@ test('a stored file that the command changes afterwards: both are told, an old t
     assert.equal((await b.call('file_write', { path: 'shared.md', content: 'start and more of B' })).ok, true); raise('two-go');
     const result = await running; assert.deepEqual([result.folderNote?.files, result.folderNote?.byThis], [['shared.md'], true]);
     assert.equal((await b.call('file_write', { path: 'shared.md', content: 'start and more of B, again' })).code, 'workspace_file_changed'); assert.equal(read(cwd, 'shared.md'), 'start, put in order');
-    assert.deepEqual(await a.end(), [['shared.md', 'modify', false]]); await b.end();
+    assert.deepEqual(await a.end(), [['shared.md', 'modify', false, 'unsure']]); await b.end();
   }));
   // The conversation of B has a line at once, also when its turn is over; its model reads it once, with the next request.
   const [note, ...others] = await lab.notes('sess_w'); assert.deepEqual([note.files, note.byThis, others.length], [['shared.md'], false, 0]); assert.match(note.text, /shared\.md[\s\S]*Read it before you go on/);
