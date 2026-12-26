@@ -6993,7 +6993,6 @@
   ,"workData.blocker.index": "{{count}} 项索引构建"
   ,"workData.blocker.shells": "{{count}} 个终端命令"
   ,"workData.blocker.services": "{{count}} 个工具箱服务正在启动或停止"
-  ,"workData.blocker.helperRequests": "{{count}} 个辅助进程请求"
   ,"workData.blocker.requests": "{{count}} 个进行中的请求"
   ,"workData.blocker.writes": "{{count}} 项数据写入"
   ,"workData.blocker.pendingWrites": "尚有数据等待写入磁盘"

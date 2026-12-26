@@ -111,8 +111,8 @@ async function getToken(port) {
   //    api.request_failed，前端 apiErrText 码优先 → 屏幕上只剩「请求失败。」。服务端说的
   //    「当前 Kimi 回合正在收尾，请作为下一条消息发送」把该怎么做都写了，却被吞掉。
   const steerCoreSrc = src.slice(src.indexOf('async function steerSessionCore'), src.indexOf('async function steerSessionCore') + 12000);
-  ok(src.includes("noLiveTurn: { code: 'steer.no_live_turn'") && src.includes("kimiSettling: { code: 'steer.kimi_settling'"),
-    'S31 插话拒绝理由有稳定码表 STEER_REFUSAL（no_live_turn / kimi_settling 两条至少在）');
+  ok(src.includes("noLiveTurn: { code: 'steer.no_live_turn'"),
+    'S31 插话拒绝理由有稳定码表 STEER_REFUSAL（no_live_turn 至少在）');
   ok(!/error: '[^']+' \} \};/.test(steerCoreSrc.slice(0, steerCoreSrc.indexOf('\n}\n'))),
     'S32 steerSessionCore 里不再有遗留字符串错误（每一处拒绝都走 steerRefusal，否则真原因会被归一抹平）');
   // ② 服务端权威：回合已经结束时，前端不许把用户的话卡在框里 —— 当新回合发出去。

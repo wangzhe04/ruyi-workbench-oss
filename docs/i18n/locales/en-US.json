@@ -6993,7 +6993,6 @@
   ,"workData.blocker.index": "Index builds: {{count}}"
   ,"workData.blocker.shells": "Terminal commands: {{count}}"
   ,"workData.blocker.services": "Toolbox services starting or stopping: {{count}}"
-  ,"workData.blocker.helperRequests": "Helper process requests: {{count}}"
   ,"workData.blocker.requests": "Requests in progress: {{count}}"
   ,"workData.blocker.writes": "Data writes: {{count}}"
   ,"workData.blocker.pendingWrites": "Data still waiting to be written to disk"

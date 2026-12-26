@@ -2,7 +2,7 @@
 'use strict';
 require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib 头注)
 // 走查 W1(存储/路由一批)的 HTTP 层回归件。真服务、临时家、全离线。
-//   [K] #4  GET /api/kimi/status:3.4 起 Kimi Code 停用(167 号文),没刷新的旧页面来问时如实说,不去读它的文件、不动那条会话;
+//   [K] #4  GET /api/kimi/status:3.4 起没有这条路由了(Kimi Code 的代码删掉了),旧页面来问也不动那条会话;
 //   [F] #9  任何响应都带 X-Frame-Options: DENY 与 Content-Security-Policy: frame-ancestors 'none'(防被嵌入);
 //   [H] #11 /health 带 app 字段(外部识别本实例的口径,见 unit/health-looks-like-workbench [H4];3.1 起不再用于端口接管);
 //   [R] #10 项目级 agent-roles / workflows 的 cwd 不存在或是文件 → 400 人话(不再 500 + ENOTDIR 原文),正常目录照存;
@@ -213,7 +213,7 @@ const fixture = {};
     const headFile = path.join(HOME, 'sessions', kOld.id + '.json'), headBefore = fs.readFileSync(headFile, 'utf8');
     const s1 = await request(PORT, 'GET', '/api/kimi/status?sessionId=' + kOld.id, { token });
     await sleep(300);
-    ok(s1.status === 409 && s1.json?.error?.code === 'model.engine_retired', `K1 如实说它停用了(实得 ${s1.status} ${JSON.stringify(s1.json?.error)})`);
+    ok(s1.status === 404, `K1 这条路由没有了(实得 ${s1.status} ${JSON.stringify(s1.json?.error)})`);
     ok(fs.readFileSync(headFile, 'utf8') === headBefore, 'K2 那条会话一个字没动');
 
     // ── [S] #12 会话搜索 ─────────────────────────────────────────────────────────────────────

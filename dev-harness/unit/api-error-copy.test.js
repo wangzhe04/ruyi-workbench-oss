@@ -170,7 +170,7 @@ test('every kind of work that a backup can wait for has its words in both langua
   const { bracedBlock } = require('../lib/source-slice.js'), source = file => fs.readFileSync(path.join(root, 'ruyi-workbench/app/src', file), 'utf8');
   const counted = [...bracedBlock(source('13ag-work-data-maintenance.js'), /\bbusy:(?= \{\r?\n)/).matchAll(/(?:[{,]\s*)([a-zA-Z]+):/g)].map(m => m[1]);
   const named = [...source('13bm-data-backup.js').matchAll(/kind: '([a-zA-Z]+)', count/g)].map(m => m[1]);
-  for (const name of ['turns', 'agentRuns', 'scheduler', 'services', 'helperRequests']) assert.ok(counted.includes(name), name + ' in ' + counted.join());
+  for (const name of ['turns', 'agentRuns', 'scheduler', 'services']) assert.ok(counted.includes(name), name + ' in ' + counted.join());
   for (const name of ['questions', 'requests', 'pendingWrites', 'writes', 'other']) assert.ok(named.includes(name), name + ' in ' + named.join());
   for (const kind of new Set([...counted, ...named])) for (const [lang, catalog] of Object.entries(catalogs)) {
     const text = catalog['workData.blocker.' + kind]; assert.ok(typeof text === 'string' && text.trim().length >= 4, lang + ' ' + kind); assert.equal(CJK.test(text), /^(?:zh|docsZh)$/.test(lang), text);
