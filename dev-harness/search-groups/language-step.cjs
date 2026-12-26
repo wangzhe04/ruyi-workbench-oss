@@ -1,10 +1,11 @@
 'use strict';
 // The step between the languages in 13ao, and what it does on the development questions. Not a measure for a release: search-groups.cjs is that one.
 //
-//   node dev-harness/search-groups/language-step.cjs step  <package> <folder>   computes the step from all pairs and compares it with the one in 13ao
-//   node dev-harness/search-groups/language-step.cjs table <package> <folder>   the second group and the hints by words for every set, in a library of its own
+//   node dev-harness/search-groups/language-step.cjs step  <package> <folder> <old sets>   computes the step from all pairs and compares it with the one in 13ao
+//   node dev-harness/search-groups/language-step.cjs table <package> <folder> <old sets>   the second group and the hints by words for every set, in a library of its own
 //
 // <package>: an unpacked offline package; its model is used, nothing else of it. <folder>: keeps the numbers of the texts, so that a second run is quick.
+// <old sets>: the folder with the six acceptance fixtures of the research on search by meaning. Whoever runs this names it; no code outside of it does.
 // step: a question in Chinese minus a question in English about the same document, the mean over all documents that are asked about in both languages. In most
 // sets the two are translations of each other. In the memory sets (74 of the 562 pairs) they often ask about different things in the same text; without those
 // pairs the step has nearly the same direction (0.998). The mixed sets do not take part: their questions are in no single language.
@@ -19,11 +20,11 @@ const { Windows, codesOf, Words, Passages } = vm.runInNewContext(['06h9-semantic
 const languageOf = text => /\p{Script=Han}/u.test(text) ? 'zh' : 'en';
 
 // ── the questions: every set that was used before, and the development questions of 26 December. mixed: both scripts in a question or a text ──
-function sets() {
+function sets(old) {
   process.env.SEMANTIC_DEV_SET = 'all'; const dev = require('../bench/bilingual/consumed-corpora.cjs'), out = [];
   out.push({ name: 'memory sets', documents: dev.documents, queries: dev.queries.filter(one => one.group !== 'offtopic' || /[?？]\s*$/.test(one.text) && one.text.length >= 8) });
   for (const name of ['acceptance', 'acceptance-v2', 'acceptance-v3', 'acceptance-v4', 'acceptance-v5', 'acceptance-v6']) {
-    const set = require('../semantic/' + name + '-fixture.cjs'), texts = new Map(set.documents.map(doc => [doc.id, doc.text]));
+    const set = require(path.join(path.resolve(old), name + '-fixture.cjs')), texts = new Map(set.documents.map(doc => [doc.id, doc.text]));
     out.push({ name, documents: set.documents, queries: [...set.queries.map(one => ({ ...one, dir: languageOf(one.text) + '-' + languageOf(texts.get(one.relevant[0])), group: 'answerable' })), ...set.noAnswer.map((one, n) => ({ id: 'none' + n, text: one.text || one, group: 'offtopic', relevant: [] }))] });
   }
   const given = process.argv.slice();
@@ -87,8 +88,8 @@ function count(set, of, step) {
 }
 
 async function main() {
-  const [mode, root, folder] = process.argv.slice(2); if (!['step', 'table'].includes(mode) || !folder) throw Error('see the head of this file');
-  const all = sets(), texts = all.flatMap(set => [...set.queries.map(one => ['query', one.text]), ...mode === 'table' ? library(set.documents, 'between').flatMap(talk => piecesOf(talk).map(piece => ['document', piece.text])) : []]), of = await numbers(path.resolve(root), path.resolve(folder), texts);
+  const [mode, root, folder, old] = process.argv.slice(2); if (!['step', 'table'].includes(mode) || !old) throw Error('see the head of this file');
+  const all = sets(old), texts = all.flatMap(set => [...set.queries.map(one => ['query', one.text]), ...mode === 'table' ? library(set.documents, 'between').flatMap(talk => piecesOf(talk).map(piece => ['document', piece.text])) : []]), of = await numbers(path.resolve(root), path.resolve(folder), texts);
   if (mode === 'step') {
     const pairs = all.flatMap(pairsOf), step = stepOf(pairs, of), scale = Number((Math.max(...step.map(Math.abs)) / 127).toPrecision(4)), codes = Int8Array.from(step, value => Math.max(-127, Math.min(127, Math.round(value / scale)))), text = Buffer.from(codes.buffer).toString('base64');
     console.log(pairs.length + ' pairs, length ' + Math.hypot(...step).toFixed(3) + '\nSTEP ' + scale + '\nTO_CHINESE ' + text);
