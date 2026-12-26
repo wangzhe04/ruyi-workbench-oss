@@ -2965,10 +2965,8 @@ export function createStewardConversation({
     const cleared = visit.archive?.archived > 0;
     if (cleared) { clearFeed(); lastRenderedAt = ''; }
     else if (digestRow?.isConnected && digestRow === feedEl()?.lastElementChild) { parkAvatar(); digestRow.remove(); resealGroups(); }   // 还没往下说过话：换成新的一份，不摞两份
-    visitStartedAt = String(visit.visit.startedAt || '');
-    pickerThreads = Array.isArray(visit.threads) ? visit.threads : [];
-    renderDigest(visit);
-    if (cleared && visit.earlier) offerEarlier();
+    visitStartedAt = String(visit.visit.startedAt || ''); pickerThreads = visit.threads || [];
+    renderDigest(visit); if (cleared && visit.earlier) offerEarlier();
     const spokenMeanwhile = end?.isConnected ? end.nextElementSibling : null;
     if (spokenMeanwhile && spokenMeanwhile !== digestRow) feedEl().insertBefore(digestRow, spokenMeanwhile);   // 等回答的这一会儿他已经开口了：放在他那句前面，不打断
     else digestRow?.scrollIntoView({ block: 'start' });
