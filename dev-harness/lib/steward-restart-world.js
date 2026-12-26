@@ -10,10 +10,10 @@ const fs = require('node:fs'), Module = require('node:module'), os = require('no
 const { startFakeProvider, textFrames, usageFrame } = require('./fake-openai-provider');
 
 const SERVER = path.resolve(process.env.RUYI_TEST_SERVER_JS || path.join(__dirname, '../../ruyi-workbench/app/server.js'));   // the variable: the same tests on an older server.js, as in lib/server-internals
-const NAMES = ['startStewardInbox', 'stewardClearWake', 'stewardRuntime', 'stewardRunnerRuntime', 'runStewardTurn', 'createSession', 'updateSessionMeta', 'loadSession', 'saveSession', 'RUYI_EVENTS', 'StewardHooks', 'stewardInboxRetryDelay', 'stewardScheduleInboxDrain', 'stewardOnInboxBatch', 'desktopLifetimeStopInfrastructure', 'WorkDataMaintenanceHooks', 'flushWorkbenchLogs', 'stewardNoteHandled'];
+const NAMES = ['startStewardInbox', 'stewardClearWake', 'stewardRuntime', 'stewardRunnerRuntime', 'runStewardTurn', 'createSession', 'updateSessionMeta', 'loadSession', 'saveSession', 'RUYI_EVENTS', 'StewardHooks', 'stewardInboxRetryDelay', 'stewardScheduleInboxDrain', 'stewardOnInboxBatch', 'desktopLifetimeStopInfrastructure', 'WorkDataMaintenanceHooks', 'flushWorkbenchLogs', 'stewardNoteHandled', 'stewardOnlyLooks', 'NATIVE_TOOL_TIER'];   // undefined on an older server.js that has not got the name
 let program = null;
 function load() {
-  program ||= vm.compileFunction(fs.readFileSync(SERVER, 'utf8').replace(/^#![^\n]*/, '') + `\n;return { ${NAMES.join(', ')} };`, ['exports', 'require', 'module', '__filename', '__dirname'],
+  program ||= vm.compileFunction(fs.readFileSync(SERVER, 'utf8').replace(/^#![^\n]*/, '') + `\n;return { ${NAMES.map(name => `${name}: typeof ${name} === 'undefined' ? undefined : ${name}`).join(', ')} };`, ['exports', 'require', 'module', '__filename', '__dirname'],
     { filename: SERVER, importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
   const module = new Module(SERVER, null); module.filename = SERVER;
   return program.call(module.exports, module.exports, Module.createRequire(SERVER), module, SERVER, path.dirname(SERVER));

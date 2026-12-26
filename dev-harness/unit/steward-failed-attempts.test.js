@@ -14,7 +14,9 @@ let app, id;
 before(async () => { await world.open({ permissionMode: 'auto' }); app = await world.start(); id = await world.thread(app, '盯着的线程'); });
 after(() => world.close());
 beforeEach(() => { world.down = false; world.answer = null; const rt = app.stewardRunnerRuntime; rt.queue = []; rt.retryAt = 0; clearTimeout(rt.debounceTimer); rt.debounceTimer = null; rt.debounceMs = -1; });
-const talk = end => fs.readFileSync(path.join(world.HOME, 'sessions', 'steward.' + end + '.ndjson'), 'utf8');
+const talk = end => { const file = path.join(world.HOME, 'sessions', 'steward.' + end + '.ndjson'); return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''; };
+const lines = () => talk('messages').split('\n').filter(Boolean).length;
+const thenGone = (tool, args) => req => req.messages.at(-1).role === 'tool' ? { status: 401, json: { error: { message: 'down' } } } : toolCallFrames(tool, args, 'call_' + tool);
 const event = (inboxSeq, more = {}) => ({ inboxSeq, kind: 'adopted', sessionId: id, missionId: id, runId: '', seq: 's' + inboxSeq, at: new Date().toISOString(), payload: { summary: '交给你盯' }, count: 1, ...more });
 const attempt = events => app.runStewardTurn({ trigger: 'inbox', events });
 const counted = () => app.stewardRunnerRuntime.turns.length;
@@ -39,7 +41,6 @@ test('[1] five attempts that fail leave the conversation, the history for the mo
 });
 
 test('[2] an attempt that only looked goes too; one that did something stays and counts', async () => {
-  const lines = () => talk('messages').split('\n').filter(Boolean).length;
   let step = 0, tool = ['steward_thread_status', () => ({ sessionId: id })];
   world.answer = () => step++ ? { status: 401, json: { error: { message: 'down' } } } : toolCallFrames(tool[0], tool[1](), 'call_1');
   const was = lines(), hour = counted();
@@ -49,6 +50,39 @@ test('[2] an attempt that only looked goes too; one that did something stays and
   assert.equal((await attempt([event(3)])).ok, false);
   assert.equal((await app.loadSession(id)).title, '新名字', 'the thread has its new name');
   assert.deepEqual([lines(), counted()], [was + 2, hour + 1], 'so the attempt stays where a person can read it');
+});
+
+// Before: 07 lists steward_notify among what may be done without asking ('read'), and a new thread whose start was not confirmed answers
+// ok:false; 13q took both for "did nothing". Four attempts called the person four times, and nothing of it was left in the talk.
+test('[2b] the person was called: that stands in the talk and is counted', async () => {
+  let calls = 0; app.RUYI_EVENTS.subscribe(name => { if (name === 'steward.notify') calls += 1; });
+  const was = lines(), hour = counted();
+  world.answer = thenGone('steward_notify', { kind: 'needs_you', text: '要你看一眼', sessionId: id });
+  assert.equal((await attempt([event(21)])).ok, false);
+  assert.deepEqual([calls, lines(), counted()], [1, was + 2, hour + 1]);
+});
+
+test('[2d] a thread was made and its start not confirmed: the next attempt reads "do not make it again"', async () => {
+  const { threadNew } = app.StewardHooks, was = lines();
+  app.StewardHooks.threadNew = async () => ({ ok: false, error: 'relay_failed', reason: 'launch_unconfirmed', sessionId: id, created: true, message: '不要重复新建' });
+  world.answer = thenGone('steward_thread_new', { title: '新的', brief: { userText: '做', goal: '做' } });
+  try { assert.equal((await attempt([event(22)])).ok, false); } finally { app.StewardHooks.threadNew = threadNew; }
+  assert.equal(lines(), was + 2); assert.match(talk('provider'), /launch_unconfirmed/);
+});
+
+test('[2e] which tools of the steward only look: a new one has to be put into this list or it counts as having done something', () => {
+  assert.deepEqual(Object.keys(app.NATIVE_TOOL_TIER).filter(name => name.startsWith('steward_') && app.stewardOnlyLooks(name)).sort(), ['audit_tail', 'config_get', 'file_read', 'health', 'inbox_read', 'memory_search', 'missions',
+    'playbooks', 'providers', 'runs_status', 'schedule_list', 'self_status', 'skills', 'thread_artifact_read', 'thread_read', 'thread_status', 'threads_search', 'usage', 'web_fetch', 'web_search'].map(name => 'steward_' + name));
+});
+
+test('[2c] a person speaks while a failed attempt is being taken out: every event waits once', async () => {
+  const rt = app.stewardRunnerRuntime, events = Array.from({ length: 30 }, (_, i) => event(100 + i));
+  world.down = true;
+  const failed = attempt(events);
+  while (!(rt.queue.includes(events[0]) && rt.inflight)) await new Promise(resolve => setImmediate(resolve));   // back in the queue, the talk is not rewritten yet
+  const said = app.runStewardTurn({ trigger: 'user', message: '到哪一步了' });
+  assert.equal((await failed).error, 'steward.turn_failed'); await said;
+  assert.equal(rt.queue.length, 30, 'before: sixty, and two turns told the same');
 });
 
 test('[3] what the person said stays, also when the answer failed', async () => {

@@ -487,8 +487,14 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   return { ok: true, ...reply };
 }
 
+// 这个工具只是看,看几遍都一样。不能照搬「只读免问」那一档(07):叫用户一声(steward_notify)也在那一档里,可它已经响过了。
+// 13g 的回执清单就是「做了要记账的那些」,两份对着用;提议改一批线程的那个只摆出一张卡,重来就是第二张。
+function stewardOnlyLooks(name) {
+  return name === 'steward_memory_search' || (nativeToolTier(name) === 'read' && !STEWARD_DECISION_TOOLS.has(name) && name !== 'steward_threads_batch_propose');
+}
 // 把一次没做成的收件箱尝试从对话里收回去:那条通知、它后面的报错,以及发给模型的历史里从那条通知起的部分。回 true = 对话里没有它了
-// (收回来了,或者它根本没写进去)。只要里面有一次真的动过手(工具不是只读的),就一个字不动。中途压缩过的不必管:摘要是真的做过,留着。
+// (收回来了,或者它根本没写进去)。它用过的工具必须【每一个】都只是看,否则一个字不动 —— 不问那一次成没成:新开线程说「没确认」时线程已经在了,
+// 收走这句「别再开一条」,下一次就会再开一条。中途压缩过的不必管:摘要是真的做过,留着。
 // 认它靠三样:对话里最后一条 user 消息、是收件箱的、号码和条目都对得上;认不出来就当没写进去,不去猜。
 async function stewardForgetAttempt(inboxSeqs, seqBefore) {
   const key = JSON.stringify(inboxSeqs), isThis = row => row && row.role === 'user' && row.meta && row.meta.origin === 'inbox' && JSON.stringify(row.meta.inboxSeqs) === key;
@@ -498,7 +504,7 @@ async function stewardForgetAttempt(inboxSeqs, seqBefore) {
       const at = messages.findLastIndex(m => m && m.role === 'user');
       if (at < 0 || !isThis(messages[at]) || !(Number(messages[at].turnSeq) > seqBefore)) return { abort: 'not_written' };
       const after = messages.slice(at + 1).filter(m => m && m.role === 'assistant');
-      if (after.some(m => (m.nativeAgents && m.nativeAgents.length) || turnEffectsApplied(m.turnSummary, m.toolCalls, call => nativeToolTier(call && call.name)))) return { abort: 'acted' };
+      if (after.some(m => (m.nativeAgents && m.nativeAgents.length) || turnEffectsApplied(m.turnSummary) || (m.toolCalls || []).some(call => !stewardOnlyLooks(String(call && call.name))))) return { abort: 'acted' };
       const from = history.findLastIndex(isThis);
       if (from < 0) return { abort: 'history_changed' };
       const goes = (m, i) => i === at || (i > at && m && (m.role === 'assistant' || m.source === 'stderr'));
@@ -534,6 +540,9 @@ function stewardRequeueFailedInboxBatch(events, reason) {
     if (!stewardRunnerRuntime.queue.includes(evt)) keep.push(evt);
   }
   if (keep.length) stewardRunnerRuntime.queue.unshift(...keep);
+  // 排回去了就算交代完:回合收尾还要读写一次对话(收回那次尝试),用户的话正好这时到了,修前会把同一批再排一遍 —— 三十条变六十条,讲两次。
+  const { inflight } = stewardRunnerRuntime;
+  if (inflight && inflight.events === events) inflight.settled = true;
   stewardRunnerRuntime.inboxStuck = true;
   logEvent({ kind: 'steward_inbox_requeued', reason: String(reason || ''), requeued: keep.length, dropped: 0 });
 }
