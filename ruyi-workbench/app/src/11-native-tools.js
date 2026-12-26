@@ -3509,7 +3509,7 @@ async function frontendAudit(root, opts = {}) {
   });
   const issues = [];
   let scannedFiles = 0;
-  const skippedLargeFiles = [];
+  const skippedLargeFiles = [], unread = [];
   for (const file of files.filter(f => f.type === 'file')) {
     if (file.size > 1024 * 1024) { skippedLargeFiles.push(file.relativePath); continue; }
     scannedFiles += 1;
@@ -3572,6 +3572,7 @@ async function frontendAudit(root, opts = {}) {
   if (hints.length) { out.truncated = true; out.hint = hints.join(';'); }
   if (skippedLargeFiles.length) out.skippedLargeFiles = skippedLargeFiles.slice(0, 20);
   if (files.prunedDirs) out.prunedDirs = files.prunedDirs;
+  walkGaps(out, files, 'frontend_audit', unread);
   return out;
 }
 
