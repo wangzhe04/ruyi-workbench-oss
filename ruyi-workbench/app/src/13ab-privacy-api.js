@@ -174,13 +174,28 @@ const PrivacyTextExports = (() => {
     const files = (note.files || []).join(say('common.listSeparator')) + (note.more > 0 ? say('tool.folderNote.more', { count: note.more }) : '');
     return say('tool.folderNote.' + (!note.byThis ? 'byOther' : note.undo ? 'byThisUndo' : 'byThis'), { files });
   }
-  // The words of a row and what the page shows beside them: the names of the files it came with, that the turn was stopped or wrote nothing.
+  // The name of a picture that was covered is withheld on purpose (13be), and its message says protected.png (chat-stream-runtime.js, 13b).
+  const COVERED_NAME = 'protected.png';
+  // The words of a row and what the page shows beside them: the names of the files it came with, or its plans, and that the turn was stopped
+  // or brought nothing at all (`silent` in chat-static-renderer.js: a step or a thought is not nothing, but it is not in the file either).
   function exportWithNotes(m, words, say) {
-    const names = m.role === 'user' && Array.isArray(m.attachments) ? m.attachments.map(file => path.win32.basename(String(file?.name || file?.path || ''))).filter(name => name && !words.includes(name)) : [];
-    const note = names.length ? say('chat.attachmentOnly', { names: names.join(', ') })
-      : m.role !== 'assistant' ? '' : m.source === 'aborted' ? say('chat.stoppedByYou') : words ? '' : say('chat.noTextOutput');
-    return [words, note].filter(Boolean).join('\n\n');
+    const list = value => (Array.isArray(value) ? value : []);
+    if (m.role === 'user') {
+      const names = list(m.attachments).map(file => (file?.protectedImage ? COVERED_NAME : path.win32.basename(String(file?.name || file?.path || '')))).filter(Boolean).join(', ');
+      // A message of files alone is this line already, in the language of its day. In words of his own a name may stand by chance ("data.txt" holds "a.txt").
+      const named = words.trim().replace(/^\[[^\]\n]*\]\s*/, '') === names;
+      return [words, names && !named ? say('chat.attachmentOnly', { names }) : ''].filter(Boolean).join('\n\n');
+    }
+    if (m.role !== 'assistant') return words;
+    // The last state of each plan; the words of a turn often are its plan.
+    const plans = new Map(list(m.segments).filter(s => s?.type === 'plan' && typeof s.markdown === 'string' && s.markdown.trim()).map(s => [s.planId || s.id, s.markdown.trim()]));
+    const silent = !words && !m.thinking && ![m.segments, m.toolCalls, m.nativeAgents].some(value => list(value).length);
+    return [...[...plans.values()].filter(plan => !words.includes(plan)).map(plan => say('chat.planSegment') + '\n\n' + plan), words,
+      m.source === 'aborted' ? say('chat.stoppedByYou') : silent ? say('chat.noTextOutput') : ''].filter(Boolean).join('\n\n');
   }
+  // The protected copy of the record: of a covered picture neither the name, nor the folder, nor the text that was read in it.
+  const withoutCovered = session => JSON.parse(JSON.stringify(session), (_key, value) => (value?.protectedImage && typeof value.name === 'string'
+    ? { id: value.id, name: COVERED_NAME, kind: value.kind, protectedImage: value.protectedImage } : value));
   function readableExportSession(session, locale) {
     const lang = /^en/i.test(String(locale || '')) ? 'en-US' : 'zh-CN', page = doctorLocaleCatalog(lang), say = (key, params) => doctorFill(page[key], params);
     const heading = EXPORT_STEWARD_HEADING[lang];
@@ -243,7 +258,7 @@ const PrivacyTextExports = (() => {
         session = plaintext ? local.value : local.value.session; sourceGuards.push(local.assert);
       }
       format = ['json', 'html', 'md'].includes(format) ? format : 'md';
-      value = { session: format === 'json' ? session : readableExportSession(session, body.locale || config.locale), filename: `${session.title || 'session'}.${format}` };
+      value = { session: format !== 'json' ? readableExportSession(session, body.locale || config.locale) : enabled && !plaintext ? withoutCovered(session) : session, filename: `${session.title || 'session'}.${format}` };
     } else if (body.kind === 'mermaid-document') {
       if (!['copy', 'svg', 'png'].includes(format) || typeof body.expectedDocumentHash !== 'string' || !/^[a-f0-9]{64}$/.test(body.expectedDocumentHash)) fail('privacy.export_invalid');
       const id = safeSessionId(body.sessionId);
