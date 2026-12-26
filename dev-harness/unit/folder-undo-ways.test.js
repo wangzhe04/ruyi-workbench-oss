@@ -19,6 +19,15 @@ test('a thread that comes to the folder through a link does not take what the ot
   assert.equal((await I.journalRollback('sess_by_link', 1)).ok, true); assert.deepEqual([read(cwd, 'a.js'), read(cwd, 'b.js')], ['old', 'of B']);
 });
 
+test('by a link as well: a connector claims nothing where a command of another thread was at work, and a command beside Claude Code is marked', async () => {
+  const cwd = folder('real2'), link = path.join(lab.work, 'by-link2'); fs.symlinkSync(cwd, link, 'junction'); const journal = I.__eval('journalBridgedWrite');
+  const exports = async (a, name) => { const look = await journal('office__report_export', { format: 'pptx' }, a.session, a.config, { sessionId: a.session.id, turnSeq: 1 }); write(cwd, name, '1'); await look?.complete({ ok: true }); look?.release(); };
+  let alone, beside, claude;
+  await turn('sess_r1', cwd, () => turn('sess_l1', link, async a => { await exports(a, 'one.pptx'); alone = rows(await a.sum()); })); assert.deepEqual(alone, [['one.pptx', false]], 'the other one only reads');
+  await turn('sess_r2', cwd, async b => turn('sess_l2', link, async a => { await changes(b, 'real-command'); await exports(a, 'two.pptx'); beside = rows(await a.sum()); })); assert.deepEqual(beside, []);
+  await turn('sess_r3', cwd, () => turn('sess_l3', link, async a => { await changes(a, 'beside-claude'); claude = await a.sum(); }), { unseen: 'program' }); assert.deepEqual(claude.filesChanged.map(row => [path.basename(row.path), row.unsure]), [['a.js', true]]);
+});
+
 test('a turn that begins while another thread is storing or fetching a file', async () => {
   const cwd = folder('between'), file = path.join(cwd, 'c.js'), stores = I.__eval('storesInFolder'), knows = id => [...owners].filter(row => row.sessionId === id && !row.unseen).flatMap(row => [...row.theirs]).map(key => path.basename(key));
   for (const [stored, expected] of [[true, ['c.js']], [false, []]]) { const told = stores('sess_storing', [file]), leave = I.registerWorkspaceAttribution('sess_begins', cwd, cwd); assert.deepEqual(knows('sess_begins'), []); told(stored); assert.deepEqual(knows('sess_begins'), expected); leave(); }

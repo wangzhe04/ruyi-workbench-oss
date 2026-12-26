@@ -6164,7 +6164,8 @@ function writesInFolder(sessionId, places) {
   for (const { target, oneFile } of places) {
     if (!oneFile) { over.push(registerWorkspaceAttribution(sessionId, target, target, 'command')); continue; }
     let file = target;
-    try { file = path.join(fs.realpathSync.native(path.dirname(target)), path.basename(target)); } catch { /* the folder comes with the file */ }
+    // Another computer is not asked: one that does not answer would hold up everything.
+    if (!/^[\\/]{2}/.test(target)) try { file = path.join(fs.realpathSync.native(path.dirname(target)), path.basename(target)); } catch { /* the folder comes with the file */ }
     over.push(storesInFolder(sessionId, [file]));
   }
   return () => { for (const done of over) done(true); };
@@ -6589,7 +6590,7 @@ function otherWorkInFolder(sessionId, root) {
 // theirs(file): somebody else stored it by name while the command ran, and nothing changed it since. unsure(file): it can be the work of a command
 // of another conversation that ran beside this one (both 06g letFilesPast).
 async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure } = {}) {
-  const others = () => !holdsFolder && otherWorkInFolder(sessionId, root);
+  const real = await realpathForContainment(root).catch(() => root), others = () => !holdsFolder && otherWorkInFolder(sessionId, real);   // a link to the folder is the same folder
   if (others()) return [];
   const after = await listTurnFiles(root, TURN_FILE_AFTER_BUDGET_MS);
   if (!after || others()) return [];
@@ -6601,7 +6602,7 @@ async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { 
     const known = ledger.changes.get(key);
     if (!known && ledger.changes.size >= TURN_FILE_MAX_CHANGES) continue;
     const change = known || { path: file.path, op: old ? 'modify' : 'create', size: old ? old.size : 0 };   // created and then changed is still new
-    const maybe = unseenWorkInFolder(sessionId, root) || !!await unsure?.(file.path);
+    const maybe = unseenWorkInFolder(sessionId, real) || !!await unsure?.(file.path);
     if (maybe || storedByOthers(file.path)) change.unsureAt = Date.now();   // stored by another conversation before: an undo would take that away as well
     ledger.changes.set(key, change);
     found.push({ path: file.path, op: old ? 'modify' : 'create', unsure: maybe });
