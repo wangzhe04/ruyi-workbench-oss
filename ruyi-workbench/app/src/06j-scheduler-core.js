@@ -370,12 +370,25 @@ function schedulerZoneParts(schedMs, schedZone, schedFormatter = null) {
   const fields = (schedFormatter || new Intl.DateTimeFormat('en-US', { timeZone: schedZone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })).formatToParts(schedMs);
   return Object.fromEntries(fields.filter(item => item.type !== 'literal').map(item => [item.type, Number(item.value)]));
 }
+// How far the clock of a zone is from UTC at this whole minute. Asking Intl is slow, and around a change of the clock a task for every minute
+// asks for thousands of minutes: a quarter of an hour that begins and ends with the same answer is remembered, one that does not is asked by the minute.
+const schedulerZoneQuarters = new Map();
+function schedulerZoneOffset(schedMs, schedZone, schedFormatter) {
+  const ask = at => { const parts = schedulerZoneParts(at, schedZone, schedFormatter); return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - at; };
+  const start = Math.floor(schedMs / 900000) * 900000, key = schedZone + '|' + start;
+  if (!schedulerZoneQuarters.has(key)) {
+    if (schedulerZoneQuarters.size >= 4000) schedulerZoneQuarters.clear();
+    const first = ask(start);
+    schedulerZoneQuarters.set(key, first === ask(start + 14 * 60000) ? first : null);
+  }
+  return schedulerZoneQuarters.get(key) ?? ask(schedMs);
+}
 function schedulerZoneWallMs(schedDate, schedHour, schedMinute, schedZone, schedFormatter, schedOffsets) {
   const wall = Date.UTC(schedDate.getUTCFullYear(), schedDate.getUTCMonth(), schedDate.getUTCDate(), schedHour, schedMinute);
   if (schedOffsets.size === 1) return wall - [...schedOffsets][0];   // no change of the clock around this day: nothing to look up, for a task every minute 1440 times
   const candidates = [...schedOffsets].map(offset => {
-    const ms = wall - offset, parts = schedulerZoneParts(ms, schedZone, schedFormatter);
-    return { ms, shift: Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - wall };
+    const ms = wall - offset;
+    return { ms, shift: schedulerZoneOffset(ms, schedZone, schedFormatter) - offset };
   });
   const exact = candidates.filter(row => row.shift === 0).sort((a, b) => a.ms - b.ms);
   if (exact.length) return exact[0].ms; // fold: first occurrence only
@@ -401,10 +414,7 @@ function schedulerZonedNextFireAt(schedPlan, schedFrom) {
       if (parsed && !schedulerCronDayMatches(parsed, year, month, day)) continue;
       if (!['once', 'daily', 'weekly', 'monthly', 'cron'].includes(kind)) return null;
       const offsets = new Set();
-      for (const delta of [-36, -12, 0, 12, 36]) {
-        const probe = date.getTime() + delta * 3600000, zoned = schedulerZoneParts(probe, schedPlan.tz, formatter);
-        offsets.add(Date.UTC(zoned.year, zoned.month - 1, zoned.day, zoned.hour, zoned.minute) - probe);
-      }
+      for (const delta of [-36, -12, 0, 12, 36]) offsets.add(schedulerZoneOffset(date.getTime() + delta * 3600000, schedPlan.tz, formatter));
       let nextCandidate = null;
       for (const hour of (parsed ? parsed.hour : [clock.hour])) for (const minute of (parsed ? parsed.minute : [clock.minute])) {
         const candidate = schedulerZoneWallMs(date, hour, minute, schedPlan.tz, formatter, offsets);

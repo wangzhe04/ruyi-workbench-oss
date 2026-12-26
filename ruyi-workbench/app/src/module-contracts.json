@@ -11665,7 +11665,9 @@
         "schedulerParseYmd",
         "schedulerRunsOfDay",
         "schedulerStripControl",
+        "schedulerZoneOffset",
         "schedulerZoneParts",
+        "schedulerZoneQuarters",
         "schedulerZoneWallMs",
         "schedulerZonedNextFireAt"
       ],

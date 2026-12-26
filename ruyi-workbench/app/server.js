@@ -53978,19 +53978,21 @@ async function readProjectMemory(cwd, second = '') {
 }
 // The second folder of a thread as far as its notes and skills are concerned (03ab): '' without one, or while nothing of it may be read.
 const secondFolderOf = (session, config) => SecondFolderHooks.root?.(session, config) || '';
-// What the model is told about the notes of the second folder, '' for none. The same words for both engines.
-function secondNotes(memory, config) {
+// What the model is told about the notes of the second folder, '' for none. The same words for both engines; `claude`: see noMention.
+function secondNotes(memory, config, claude = false) {
   const more = memory?.second;
-  return more ? getPromptPack(config && config.locale).secondMemory({ ...more, file: path.join(more.folder, more.name) }) : '';
+  // The paths stay as they are, or they cannot be opened. In a folder like "Kunden @home" Claude Code could then look for "home" in the thread's own folder: harmless.
+  return more ? getPromptPack(config && config.locale).secondMemory({ ...more, file: path.join(more.folder, more.name), text: claude ? noMention(more.text) : more.text }) : '';
 }
-// Claude Code attaches the file behind every @name in a message it is sent, at the start or after a space, wherever that file is (tried
-// with 2.1.201). Text of the second folder goes to it in such a message and must not do that: a sign without width after the @ ends it.
-const noMention = text => String(text).replace(/(^|\s)@/g, '$1@\u200b');
+// Claude Code attaches the file behind every @name in a message it is sent, at the start, after a space or after 。、？！, wherever that file is
+// (2.1.201). Text of the second folder goes to it in such a message and must not do that: a sign without width after the @ ends it. Every @
+// gets one that does not stand in a mail address, so that the next version may look at other places.
+const noMention = text => String(text).replace(/(?<![\w.%+-])@/g, '@\u200b');
 // For Claude Code (05, 07). It reads CLAUDE.md of an added folder only with CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD, which holds for
 // every added folder, also those of the settings. So Ruyi hands over the notes of this one folder itself, read as for its own engine.
 async function secondNotesFor(session, config, cwd) {
   const second = secondFolderOf(session, config);
-  return second ? noMention(secondNotes(await readProjectMemory(cwd, second).catch(() => null), config)) : '';
+  return second ? secondNotes(await readProjectMemory(cwd, second).catch(() => null), config, true) : '';
 }
 // added: a second folder. A link there is not followed: it could lead anywhere, also to a share that does not answer. Its text cannot
 // make any tag, so it can neither close the fence nor pass for another part of the request.
@@ -64987,7 +64989,7 @@ const MemorySemanticRecall = (() => {
             },
           });
           const d = request.read();
-          const kept=lexical.filter(row=>row.shared>0&&d.weakAccepted.get(fields.get(host.key(row.entry)))===true),lexicalKeys=new Set(kept.map(row=>host.key(row.entry))),bestByKey=new Map();
+          const kept=lexical.filter(row=>row.shared>0&&d.weakAccepted.get(fields.get(host.key(row.entry)))!==false),lexicalKeys=new Set(kept.map(row=>host.key(row.entry))),bestByKey=new Map();
           for(let n=0;n<d.semanticAccepted.length;n++){
             if(d.semanticAccepted[n]!==true)continue;
             const field=request.fieldAt(n);
@@ -65117,7 +65119,7 @@ const MemorySemanticRecall = (() => {
               admissionEvaluated:true,complete:decision.complete&&coverage.headerComplete}} };
           }
           const added=[...bestByKey.values()].sort((a,b)=>b.semanticScore-a.semanticScore||host.key(a.entry).localeCompare(host.key(b.entry)));const addedKeys=new Set(added.map(row=>host.key(row.entry))),rows=[...kept,...added,...lexical.filter(row=>!row.shared&&!addedKeys.has(host.key(row.entry)))].slice(0,limit);
-          await context.check?.('finish');request.read();return result(rows,decision.complete?'ready':'partial',{modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,semanticOnlyMatches:rows.filter(row=>row.semanticOnly).length,coverage:{...coverage,encodedFragments:scored.coverage?.cached||0,admissionEvaluated:true,complete:decision.complete}});
+          await context.check?.('finish');request.read();return result(rows,!['ready','partial'].includes(scored.status)?scored.status:decision.complete?'ready':'partial',{modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,semanticOnlyMatches:rows.filter(row=>row.semanticOnly).length,coverage:{...coverage,encodedFragments:scored.coverage?.cached||0,admissionEvaluated:known,complete:known&&decision.complete}});
         }finally{request.dispose();}
       }
     }
@@ -67984,12 +67986,25 @@ function schedulerZoneParts(schedMs, schedZone, schedFormatter = null) {
   const fields = (schedFormatter || new Intl.DateTimeFormat('en-US', { timeZone: schedZone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })).formatToParts(schedMs);
   return Object.fromEntries(fields.filter(item => item.type !== 'literal').map(item => [item.type, Number(item.value)]));
 }
+// How far the clock of a zone is from UTC at this whole minute. Asking Intl is slow, and around a change of the clock a task for every minute
+// asks for thousands of minutes: a quarter of an hour that begins and ends with the same answer is remembered, one that does not is asked by the minute.
+const schedulerZoneQuarters = new Map();
+function schedulerZoneOffset(schedMs, schedZone, schedFormatter) {
+  const ask = at => { const parts = schedulerZoneParts(at, schedZone, schedFormatter); return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - at; };
+  const start = Math.floor(schedMs / 900000) * 900000, key = schedZone + '|' + start;
+  if (!schedulerZoneQuarters.has(key)) {
+    if (schedulerZoneQuarters.size >= 4000) schedulerZoneQuarters.clear();
+    const first = ask(start);
+    schedulerZoneQuarters.set(key, first === ask(start + 14 * 60000) ? first : null);
+  }
+  return schedulerZoneQuarters.get(key) ?? ask(schedMs);
+}
 function schedulerZoneWallMs(schedDate, schedHour, schedMinute, schedZone, schedFormatter, schedOffsets) {
   const wall = Date.UTC(schedDate.getUTCFullYear(), schedDate.getUTCMonth(), schedDate.getUTCDate(), schedHour, schedMinute);
   if (schedOffsets.size === 1) return wall - [...schedOffsets][0];   // no change of the clock around this day: nothing to look up, for a task every minute 1440 times
   const candidates = [...schedOffsets].map(offset => {
-    const ms = wall - offset, parts = schedulerZoneParts(ms, schedZone, schedFormatter);
-    return { ms, shift: Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - wall };
+    const ms = wall - offset;
+    return { ms, shift: schedulerZoneOffset(ms, schedZone, schedFormatter) - offset };
   });
   const exact = candidates.filter(row => row.shift === 0).sort((a, b) => a.ms - b.ms);
   if (exact.length) return exact[0].ms; // fold: first occurrence only
@@ -68015,10 +68030,7 @@ function schedulerZonedNextFireAt(schedPlan, schedFrom) {
       if (parsed && !schedulerCronDayMatches(parsed, year, month, day)) continue;
       if (!['once', 'daily', 'weekly', 'monthly', 'cron'].includes(kind)) return null;
       const offsets = new Set();
-      for (const delta of [-36, -12, 0, 12, 36]) {
-        const probe = date.getTime() + delta * 3600000, zoned = schedulerZoneParts(probe, schedPlan.tz, formatter);
-        offsets.add(Date.UTC(zoned.year, zoned.month - 1, zoned.day, zoned.hour, zoned.minute) - probe);
-      }
+      for (const delta of [-36, -12, 0, 12, 36]) offsets.add(schedulerZoneOffset(date.getTime() + delta * 3600000, schedPlan.tz, formatter));
       let nextCandidate = null;
       for (const hour of (parsed ? parsed.hour : [clock.hour])) for (const minute of (parsed ? parsed.minute : [clock.minute])) {
         const candidate = schedulerZoneWallMs(date, hour, minute, schedPlan.tz, formatter, offsets);
@@ -83700,7 +83712,7 @@ async function searchObservationSnapshots(session, query, ctx, maxChars) {
     else try{semantic=await observationSemanticRetrieval.score(query,fragments.map(row=>row.text),{scopeId:'observation:'+id,signal:ctx.signal,identities:fragments.map(row=>[row.rawRef,row.offset]),maxEncodeDocuments:128,beforeEncode:SemanticFailurePolicy.guard(check)});}catch(error){if(!SemanticFailurePolicy.degradable(error,ctx.signal))throw error;semantic={status:'unavailable',scores:[]};}await check();
   }
   const minScore=semantic.minScore??0.85;
-  const ranked=fragments.map((row,n)=>{const text=row.text.normalize('NFKC').toLowerCase(),exact=text.includes(phrase),matches=terms.filter(term=>text.includes(term)).length;let lexical=exact?30+matches:matches>=Math.max(1,Math.ceil(terms.length/2))?matches:0,chosen=n;if(windowAdmission&&lexical){const key=windowAdmission.keys[n];if(windowAdmission.weak.get(key)!==true)lexical=0;else chosen=windowAdmission.windows.get(key)??n;}const score=semantic.scores[chosen];return {...fragments[chosen],lexical,semanticScore:score,semanticAccepted:!semantic.admission||semantic.admission.accepted?.[chosen]===true,rankScore:lexical?100+lexical:score};})
+  const ranked=fragments.map((row,n)=>{const text=row.text.normalize('NFKC').toLowerCase(),exact=text.includes(phrase),matches=terms.filter(term=>text.includes(term)).length;let lexical=exact?30+matches:matches>=Math.max(1,Math.ceil(terms.length/2))?matches:0,chosen=n;if(windowAdmission&&lexical){const key=windowAdmission.keys[n];if(windowAdmission.weak.get(key)===false)lexical=0;else chosen=windowAdmission.windows.get(key)??n;}const score=semantic.scores[chosen];return {...fragments[chosen],lexical,semanticScore:score,semanticAccepted:!semantic.admission||semantic.admission.accepted?.[chosen]===true,rankScore:lexical?100+lexical:score};})
     .filter(row=>row.lexical>0||row.semanticAccepted&&typeof row.semanticScore==='number'&&Number.isFinite(row.semanticScore)&&row.semanticScore>=minScore)
     .sort((a,b)=>b.rankScore-a.rankScore||a.rawRef.localeCompare(b.rawRef)||a.offset-b.offset);
   const chosen=[],used=new Set();for(const row of ranked){if(used.has(row.rawRef))continue;used.add(row.rawRef);chosen.push(row);if(chosen.length>=Math.min(8,Math.max(1,Math.floor(maxChars/320))))break;}
@@ -83806,7 +83818,7 @@ async function observationCommittedMessages(session,ctx,request) {
       else try{semantic=await observationSemanticRetrieval.score(request.query,fragments.map(row=>row.text),{scopeId:'observation-message:'+id,signal:ctx.signal,identities,documentCacheIdentities,maxEncodeDocuments:128,beforeEncode:SemanticFailurePolicy.guard(async()=>{await check();verifyViews();})});}catch(error){if(!SemanticFailurePolicy.degradable(error,ctx.signal))throw error;semantic={status:'unavailable',scores:[]};}await check();verifyViews();
     }
     const phrase=request.query.normalize('NFKC').toLowerCase(),terms=[...new Set(retrievalTerms(request.query).filter(x=>typeof x==='string'&&!x.startsWith('#')).map(x=>x.normalize('NFKC').toLowerCase()))];
-    const ranked=fragments.map((row,n)=>{const text=row.text.normalize('NFKC').toLowerCase(),exact=text.includes(phrase),matches=terms.filter(term=>text.includes(term)).length;let lexical=exact?30+matches:matches>=Math.max(1,Math.ceil(terms.length/2))?matches:0,chosen=n;if(windowAdmission&&lexical){const key=windowAdmission.keys[n];if(windowAdmission.weak.get(key)!==true)lexical=0;else chosen=windowAdmission.windows.get(key)??n;}const score=semantic.scores[chosen],accepted=!semantic.admission||semantic.admission.accepted?.[chosen]===true;return {...fragments[chosen],lexical,score,rankScore:lexical?100+lexical:score,accepted};}).filter(row=>row.lexical>0||row.accepted&&Number.isFinite(row.score)&&row.score>=(semantic.minScore??0.85)).sort((a,b)=>b.rankScore-a.rankScore||b.row.ordinal-a.row.ordinal||a.start-b.start);
+    const ranked=fragments.map((row,n)=>{const text=row.text.normalize('NFKC').toLowerCase(),exact=text.includes(phrase),matches=terms.filter(term=>text.includes(term)).length;let lexical=exact?30+matches:matches>=Math.max(1,Math.ceil(terms.length/2))?matches:0,chosen=n;if(windowAdmission&&lexical){const key=windowAdmission.keys[n];if(windowAdmission.weak.get(key)===false)lexical=0;else chosen=windowAdmission.windows.get(key)??n;}const score=semantic.scores[chosen],accepted=!semantic.admission||semantic.admission.accepted?.[chosen]===true;return {...fragments[chosen],lexical,score,rankScore:lexical?100+lexical:score,accepted};}).filter(row=>row.lexical>0||row.accepted&&Number.isFinite(row.score)&&row.score>=(semantic.minScore??0.85)).sort((a,b)=>b.rankScore-a.rankScore||b.row.ordinal-a.row.ordinal||a.start-b.start);
     const candidates=[],seen=new Set();for(const hit of ranked){if(seen.has(hit.row.ordinal))continue;seen.add(hit.row.ordinal);const ref={v:1,generation,epoch:proof.epoch,revision:proof.revision,ordinal:hit.row.ordinal,role:hit.row.role,identity:hit.row.identity,raw:hit.row.raw,rawStart:0,rawEnd:hit.row.content.length,projected:hit.row.projected,projectedStart:hit.start,projectedEnd:hit.end};const compact=[generation,...[ref.epoch,ref.revision].map(x=>Buffer.from(x,'hex').toString('base64url')),ref.ordinal,ref.role,...[ref.identity,ref.raw].map(x=>Buffer.from(x,'hex').toString('base64url')),ref.rawEnd,Buffer.from(ref.projected,'hex').toString('base64url'),ref.projectedStart,ref.projectedEnd,1,Buffer.from(digest(JSON.stringify([id,anchor])),'hex').toString('base64url')];const sealed=await PrivacyCore.configHooks.sealLocal(JSON.stringify(compact),'observation-message-ref-v2',id);sync();const env=sealed.envelope,toUrl=x=>Buffer.from(x,'base64').toString('base64url');const messageRef='message:v2:'+sealed.instanceId+'.'+toUrl(env.nonce)+'.'+toUrl(env.ciphertext)+'.'+toUrl(env.tag);const candidate={kind:'message',messageRef,role:hit.row.role,offset:hit.start,coordinate:'privacy-projected-utf16',snippet:hit.text,rankScore:hit.rankScore,...(hit.lexical?{lexicalScore:hit.lexical}:{semanticScore:hit.score})};if(hit.row.view)PrivacyGateway.markSourceView(candidate,['/snippet'],hit.row.view);observationCandidateKey.set(candidate,JSON.stringify([id,generation,proof.epoch,proof.revision,hit.row.ordinal,hit.row.identity,hit.start,hit.end]));candidates.push(candidate);if(candidates.length>=Math.min(8,Math.max(1,Math.floor(request.maxChars/320))))break;}
     await check();verifyViews();windowAdmission?.assertCurrent();const result={candidates,coverage:{source:'committed-display-messages',complete:omitted===0&&totalFragments<=256&&(!windowAdmission||windowAdmission.complete),selection:'most-recent',eligibleMessages:eligible,scannedMessages:rows.length,omittedMessages:omitted,retainedMessageFragments:totalFragments,scannedFragments:fragments.length,truncated:omitted>0||totalFragments>256},semantic:{status:semantic.status,answerability:'not-assessed'}};observationResultChecks.set(result,()=>typeof PrivacyGateway!=='undefined'?PrivacyGateway.withPolicy(id,async()=>{await check();verifyViews();windowAdmission?.assertCurrent();}):check());observationResultFinal.set(result,()=>{sync();verifyViews();windowAdmission?.assertCurrent();});return result;
   };
@@ -85730,7 +85742,7 @@ function compactHistoryFromSession(session) {
     if (!message || !['user', 'assistant'].includes(message.role)) continue;
     let content = String(message.content || '').trim() || (message.role === 'assistant' && message.source === 'aborted' ? UNANSWERED_NOTE : '');
     if (message.role === 'user' && Array.isArray(message.attachments) && message.attachments.length) {
-      const refs = message.attachments.map(item => String(item && (item.path || item.name || item.filename) || '')).filter(Boolean);
+      const refs = message.attachments.map(item => item?.protectedImage ? 'protected.png' : String(item && (item.path || item.name || item.filename) || '')).filter(Boolean);   // 遮盖图原名与路径不外发给摘要模型
       if (refs.length) content += `\n\n[本轮附件]\n${refs.join('\n')}`;
     }
     if (message.role === 'assistant') {
@@ -85859,7 +85871,7 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
       if (!message || !['user', 'assistant'].includes(message.role)) continue;
       const content = [{ type: 'text', text: String(message.content || '') }], slot = { attachments: [] };
       if (message.role === 'user') for (const item of Array.isArray(message.attachments) ? message.attachments : []) {
-        const value = String(item && (item.path || item.name || item.filename) || '');
+        const value = item?.protectedImage ? 'protected.png' : String(item && (item.path || item.name || item.filename) || '');   // 与 compactHistoryFromSession 同规:遮盖图不带原名和路径
         if (value) { slot.attachments.push(content.length); content.push({ type: 'text', text: value }); }
       }
       if (message.role === 'assistant' && message.turnSummary && typeof message.turnSummary === 'object') {
@@ -139708,8 +139720,8 @@ const MediaImageHost = (() => {
   // past: the message stands in the thread already. Its picture is not sent again, so nothing about it is checked: one that was
   // refused, or whose reference ran out, would otherwise refuse every later turn of the thread.
   function attachmentPrompt(file, past = false) {
-    const policy = PrivacyGateway.captureMediaPolicy(); if (!policy) return null;
-    if (!(file?.kind === 'image' || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file?.name || file?.path || ''))) return null;
+    const covered = past && Boolean(file?.protectedImage), policy = PrivacyGateway.captureMediaPolicy(); if (!policy && !covered) return null;   // it was covered then: its name stays withheld when protection is off
+    if (!covered && !(file?.kind === 'image' || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file?.name || file?.path || ''))) return null;
     if (past) return '- protected.png: image of an earlier message, not attached here; original filename, path and OCR text withheld.';
     service.referenceFor(file);
     return '- protected.png: locally processed image attached below; original filename, path and OCR text withheld.';
