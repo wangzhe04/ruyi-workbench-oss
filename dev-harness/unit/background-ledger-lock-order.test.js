@@ -64,7 +64,7 @@ async function fixture(t, transform = value => value) {
   const code = transform([constBlock(source, 'SESSION_AUTO_SUMMARY_CHARS'),constBlock(source,'workspaceJournalBusy'),
     ...[...functions,'sessionTextPrefix','sessionAutoSummary'].map(name => functionBlock(source,name))].join('\n'));
   // Which added sentences count as unread again is no question of locks (turn-end.test.js).
-  Object.assign(f.context, { turnOnlyLooked: () => false, wordsWereNotRead: () => {} });
+  Object.assign(f.context, { turnOnlyLooked: () => false, wordsWereNotRead: () => {}, storesInFolder: () => () => {} });
   const api = vm.runInContext(code + '\n({journalRollback,rewindSessionArtifactContents,journalPhysicalTarget,journalCurrentFileImage});', f.context);
   for (const row of index) {
     row.physicalTarget = await api.journalPhysicalTarget(row.path);

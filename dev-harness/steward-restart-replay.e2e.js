@@ -80,7 +80,7 @@ async function call(method, route, body) {
     await sleep(1000); await end();                           // whether it is told again shows after the next start
 
     await start('crash');
-    await sleep(9000);                                        // the first look and the five seconds in which events are collected
+    await sleep(9 * 1000);                                     // the first look and the five seconds in which events are collected
     ok(WAYS.every(way => count(way, 'answered') === 1), `each once, also after one more start (${WAYS.map(way => way + ' ' + count(way, 'answered'))})`);
     ok(inbox().filter(one => one.kind === 'adopted').length === WAYS.length, 'the inbox holds each once');
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
