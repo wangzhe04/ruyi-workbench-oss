@@ -127482,8 +127482,10 @@ async function stewardHoldStops(tool, args, ctx, config) {
   const present = stewardUserDirected(ctx);
   if (present) {
     if (['steward_thread_stop', 'steward_thread_prioritize'].includes(tool) || ['deny', 'reject', 'pause', 'stop'].includes(action)) return null;
-    const head = await stewardReadSessionHead(sessionId), said = new Set(stewardNamedTerms((await stewardSpokenRow(ctx))?.content));
-    if (stewardNamedTerms(stewardThreadDisplayTitle(head, config) + ' ' + String(head?.title || '')).some(term => said.has(term))) return null;
+    // His message names it, and no other thread better: "go on with the contract check" does not free "contract list".
+    const head = await stewardReadSessionHead(sessionId), said = new Set(stewardNamedTerms((await stewardSpokenRow(ctx))?.content)), hits = title => stewardNamedTerms(title).filter(term => said.has(term)).length;
+    const own = hits(stewardThreadDisplayTitle(head, config) + ' ' + String(head?.title || ''));
+    if (own && !(await stewardOtherThreadTitles(sessionId)).some(other => hits(other) > own)) return null;
   }
   return stewardFail('propose_required', why + (present ? '。他这条消息里没有点名它。他说了现在可以动，就先用 steward_agreement 的 end 引他那句话收掉这一条，再来做；拿不准就把这一步作为按钮交给他。不要重试'
     : '。这一步先不做，要紧的话作为按钮交给用户，并说清是哪句话拦着的。不要重试'), { reason: 'agreed_hold', sessionId });

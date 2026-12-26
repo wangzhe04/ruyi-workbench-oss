@@ -5,7 +5,7 @@
   "summary": {
     "modules": 188,
     "providedSymbols": 5982,
-    "requiredSymbols": 5899,
+    "requiredSymbols": 5900,
     "edges": 1283,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -38308,6 +38308,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardOtherThreadTitles",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardRawKind",
           "kinds": [
             "call"
@@ -61873,6 +61880,7 @@
         "stewardFail",
         "stewardFoldMessage",
         "stewardNamedTerms",
+        "stewardOtherThreadTitles",
         "stewardRawKind",
         "stewardReadSessionHead",
         "stewardSpeaksEnglish",

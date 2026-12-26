@@ -92,6 +92,7 @@ test('[4] in a wake without the person every way into the thread is shut; he him
   assert.notEqual((await H.threadStop(calls.threadStop, present)).reason, 'agreed_hold', 'stopping never waits for a name');
   assert.notEqual((await H.threadPermission({ sessionId: id, capabilities: { watch: false } }, present)).reason, 'agreed_hold');
   assert.equal((await H.threadContinue(calls.threadContinue, { ...present, userPressed: true })).ok, true, 'the button'); await settled(id);
+  await unfinished('季度核对'); assert.equal((await H.threadContinue({ sessionId: id, message: '接着做' }, await says('让季度核对那条接着做'))).reason, 'agreed_hold', 'he names another one that sounds alike');
   assert.notEqual((await H.threadContinue({ sessionId: id, message: '用 PDF 交' }, await says('告诉季度预算那条，用 PDF 交'))).reason, 'agreed_hold', 'he names it');
   assert.equal((await H.decide({ missionId: id, interventionId: 'x', action: 'allow' }, { ...present, probe: true })).reason, undefined, 'whether a button would work is not asked of the list');
   assert.match(await block(), /他没说到什么时候/); await new Promise(resolve => setTimeout(resolve, 100));

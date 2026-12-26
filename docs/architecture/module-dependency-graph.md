@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 188 | 5982 | 5899 | 1283 | 66 | 0 | 1 |
+| 188 | 5982 | 5900 | 1283 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -169,7 +169,7 @@
 | 151 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
 | 152 | `13bt-thread-folder.js` | unclassified | 8 | 46 | 13 |
 | 153 | `13bw-model-choice.js` | unclassified | 1 | 19 | 7 |
-| 154 | `13o1-steward-agreements.js` | unclassified | 40 | 51 | 17 |
+| 154 | `13o1-steward-agreements.js` | unclassified | 40 | 52 | 17 |
 | 155 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 156 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
 | 157 | `13s-scheduler.js` | transport | 83 | 58 | 12 |
@@ -1330,7 +1330,7 @@
 | `13o1-steward-agreements.js` | `10-context-governance.js` | backward | `compactionSaidByPerson` |
 | `13o1-steward-agreements.js` | `13g-steward.js` | backward | `stewardToolHandler` |
 | `13o1-steward-agreements.js` | `13i-steward-inbox.js` | backward | `stewardDir`, `stewardRuntime` |
-| `13o1-steward-agreements.js` | `13j-steward-tool-base.js` | backward | `stewardAppendDecision`, `stewardFail`, `stewardFoldMessage`, `stewardNamedTerms`, `stewardRawKind`, `stewardReadSessionHead`, `stewardSpeaksEnglish`, `stewardTurnTaintedBy` |
+| `13o1-steward-agreements.js` | `13j-steward-tool-base.js` | backward | `stewardAppendDecision`, `stewardFail`, `stewardFoldMessage`, `stewardNamedTerms`, `stewardOtherThreadTitles`, `stewardRawKind`, `stewardReadSessionHead`, `stewardSpeaksEnglish`, `stewardTurnTaintedBy` |
 | `13o1-steward-agreements.js` | `13k-steward-threads.js` | backward | `stewardThreadDisplayTitle`, `stewardUserDirected` |
 | `13o1-steward-agreements.js` | `13l-steward-ops.js` | backward | `stewardFoldWs`, `stewardQuoteInSource` |
 | `13o1-steward-agreements.js` | `13o-steward-runner-prompt.js` | backward | `stewardThreadDigestRows` |
