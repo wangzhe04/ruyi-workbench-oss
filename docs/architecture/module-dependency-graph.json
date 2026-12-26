@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 188,
-    "providedSymbols": 6015,
-    "requiredSymbols": 5914,
+    "providedSymbols": 6016,
+    "requiredSymbols": 5918,
     "edges": 1283,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -38889,6 +38889,7 @@
         "schedulerTasksPath",
         "schedulerTick",
         "schedulerTickMs",
+        "schedulerTickNow",
         "schedulerTurnOutcome",
         "schedulerTurnTimeoutMs",
         "schedulerUnloggedRun",
@@ -39419,6 +39420,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "asResultObject",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
@@ -39504,6 +39512,13 @@
         {
           "provider": "06j-scheduler-core.js",
           "symbol": "SCHEDULER_LIMITS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SCHEDULER_MAY_HAVE_EXECUTED",
           "kinds": [
             "read"
           ]
@@ -39734,6 +39749,13 @@
         },
         {
           "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardOnlyLooks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardRefusal",
           "kinds": [
             "call"
@@ -39840,6 +39862,13 @@
         {
           "provider": "13s-scheduler.js",
           "symbol": "schedulerTaskPayload",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
+          "symbol": "schedulerTurnOutcome",
           "kinds": [
             "call"
           ]
@@ -62909,6 +62938,7 @@
       "from": "13t-steward-schedule.js",
       "to": "02-session-store.js",
       "symbols": [
+        "asResultObject",
         "sessionTextPrefix"
       ],
       "direction": "backward"
@@ -62940,6 +62970,7 @@
       "to": "06j-scheduler-core.js",
       "symbols": [
         "SCHEDULER_LIMITS",
+        "SCHEDULER_MAY_HAVE_EXECUTED",
         "SCHEDULER_NOT_STARTED",
         "SCHEDULER_WITHDRAWN",
         "SchedulerHooks",
@@ -63024,6 +63055,7 @@
         "stewardEnsureOpenAiRoute",
         "stewardInboxRetryDelay",
         "stewardOnInboxBatch",
+        "stewardOnlyLooks",
         "stewardRefusal",
         "stewardUserWaiters"
       ],
@@ -63047,6 +63079,7 @@
         "schedulerTaskBusy",
         "schedulerTaskEncodingPreflight",
         "schedulerTaskPayload",
+        "schedulerTurnOutcome",
         "schedulerTurnTimeoutMs"
       ],
       "direction": "backward"

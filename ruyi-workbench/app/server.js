@@ -67097,8 +67097,8 @@ Object.assign(SharedResources, (() => {
 //                            任务到点、没有指名线程时,13s 开线程之前问一次。row = { task, live, config, occurrenceKey }。填充方(13t)叫醒
 //                            管家等它用 steward_schedule_run_now 定下来,返回 { sessionId?, note?, skills?, tier?, taintedBy? };
 //                            管家关着、忙不过来、没答上来一律返回 null = 照原来的办法新开一条,绝不漏跑。登记、权限天花板、超时与记账不变。
-//   · stewardLook(row)    —— 170-10:target.steward 的任务到点,由管家自己看一眼,不开线程。row = { task, live, occurrenceKey, mode, starting, onEvent };
-//                            starting() 要在真正叫醒管家之前等它做完(13s 记 dispatched)。填充方(13t)回 { outcome, error }。
+//   · stewardLook(row)    —— 170-10:target.steward 的任务到点,由管家自己看一眼,不开线程。row = { task, live, occurrenceKey, mode, starting, undone, onEvent };
+//                            starting() 要在真正叫醒管家之前等它做完(13s 记 dispatched);那一次没成、又什么都没做,就等 undone()(13s 记回「还没开始」)。填充方(13t)回 { outcome, error }。
 //                            13s 直接调它,不经 schedulerNotify:抛出来的照任务出错记。
 //   · threadHeld(row)     —— 170-6:任务要写进的那条线程,用户是不是说过先别动(13o1 填充)。row = { sessionId, task, occurrenceKey, mode },
 //                            回 true = 这一次不跑。清单读不出来会抛,13s 直接调它、不经 schedulerNotify:那一次记失败,不当成「可以动」。
@@ -124825,7 +124825,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     }
   }
   stewardRunnerRuntime.lastReply = { ...reply, at: nowIso() };
-  return { ok: true, ...reply };
+  return { ok: true, ...reply, ...(turnInner && turnInner.incompleteReason ? { incompleteReason: String(turnInner.incompleteReason) } : {}) };   // 没有完整的回答(09 providerTurnIncompleteReason):到点自己看的那一种不能记成看过了(13t)
 }
 
 // 这个工具只是看,看几遍都一样。不能照搬「只读免问」那一档(07):叫用户一声(steward_notify)也在那一档里,可它已经响过了。
@@ -129157,10 +129157,11 @@ function withSchedulerFireLock(work) {
 // Must be called under the task owner: Tasks -> Fires is the sole nested lock
 // order. UI reads cannot acknowledge recovery or publish new business counters.
 // 同一个时点真的试过几次:登记一次算一次,登记了却没来得及开始的(恢复时记 not_started)不算 —— 否则模板任务补跑时会被当成「做过了」跳过。
+// again:还是那一次,只是退回「还没开始」(schedulerRunLook),不多算。
 function schedulerCountAttempt(attempts, row) {
   const key = String((row && row.occurrenceKey) || ''), n = attempts.get(key) || 0;
   if (!key) return;
-  if (row.phase === 'registered') attempts.set(key, n + 1);
+  if (row.phase === 'registered') { if (row.again !== true) attempts.set(key, n + 1); }
   else if (row.phase === 'reconciled' && row.error === SCHEDULER_NOT_STARTED) { if (n > 1) attempts.set(key, n - 1); else attempts.delete(key); }
 }
 // cut:false —— 启动恢复用:那半行先留着,到恢复自己追加第一行时才截(连同「不明」一起落盘)。先截掉、随后又没写成,下一次启动就看不出
@@ -129728,19 +129729,20 @@ function schedulerUsageTokens(evt) {
   return u ? (Number(u.input_tokens) || 0) + (Number(u.output_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0) : 0;
 }
 // 170-10:由管家自己看一眼的任务。等管家有空、叫醒它一次,都在 13t schedulerStewardLook;这里只记账。
-// dispatched 那一行在真正叫醒之前才写:还在等的时候程序关了,下次启动认得出「还没开始」,照补跑策略再来(schedulerRecover ①)。
+// 账上最后一行说的是「这一刻程序没了,算不算开始过」:真正叫醒之前记 dispatched;那一次没成、又什么都没做,记回 registered。于是等管家有空、
+// 等模型连上的时候程序关了,下次启动认得出「还没开始」,照补跑策略再来(schedulerRecover ①)。动过手的留着 dispatched:那是「结果不明」,不重做。
 async function schedulerRunLook(task, live, fireBase) {
-  let begun = false, costTokens = 0;
+  let phase = 'registered', costTokens = 0;
+  const mark = async (next, more = {}) => { if (phase !== next) { await schedulerAppendFire({ ...fireBase, phase: next, ...more }); phase = next; } };
   const { outcome, error } = await SchedulerHooks.stewardLook({
     task, live, occurrenceKey: fireBase.occurrenceKey, mode: fireBase.mode,
     onEvent: evt => { costTokens += schedulerUsageTokens(evt); },
     starting: async () => {
-      if (begun) return;
-      await schedulerAppendFire({ ...fireBase, phase: 'dispatched' });
-      begun = true;
+      await mark('dispatched');
       schedulerEmitChanged(task.id, 'dispatched', '');
       schedulerMaybeCrash('after-dispatch');
     },
+    undone: () => mark('registered', { again: true }).catch(() => {}),         // 这一行写不进去,就还是「结果不明」
   });
   return { outcome, error, costTokens, refundDailyCounts: outcome === 'skipped' };   // 没跑的不占今天的次数
 }
@@ -130228,13 +130230,16 @@ async function schedulerTick() {
   }
 }
 
+// 每一拍各有各的维护准入。启动后的第一拍尤其不能搭在启动预热的那一份里:预热先收尾的话,这一拍派出去的补跑当场被拒,而它的时点已经推过去了 ——
+// 错过的那一次既没有补跑,也没有一行记录。
+function schedulerTickNow() { void (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.schedulerTick ? WorkDataMaintenanceHooks.schedulerTick() : schedulerTick()); }
 // 红线⑤:**零任务不起 interval**。任何一次任务表变化之后都要重算一次这件事 ——
 // 建第一条任务时把表从空变成非空,那一刻才该起;删掉最后一条时立刻停。
 function schedulerEnsureTimer() {
   if (!schedulerRuntime.enabled || !schedulerRuntime.started) return;
   const wanted = schedulerRuntime.tasks.length > 0 || schedulerRuntime.lateQueue.length > 0;
   if (wanted && !schedulerRuntime.timer) {
-    schedulerRuntime.timer = setInterval(() => { void (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.schedulerTick ? WorkDataMaintenanceHooks.schedulerTick() : schedulerTick()); }, schedulerTickMs());
+    schedulerRuntime.timer = setInterval(schedulerTickNow, schedulerTickMs());
     if (schedulerRuntime.timer && typeof schedulerRuntime.timer.unref === 'function') schedulerRuntime.timer.unref();
   } else if (!wanted && schedulerRuntime.timer) {
     clearInterval(schedulerRuntime.timer);
@@ -130270,7 +130275,7 @@ async function startScheduler(schedConfig) {
   catch (error) { schedulerRuntime.started = false; schedulerRuntime.startDeferred = true; schedulerRuntime.generation += 1; throw error; }
   schedulerEnsureTimer();
   // 起完就先跑一拍(不等第一个 30 s):补跑队列与「服务没开着的时候刚好到点」都该立刻见效。
-  setImmediate(() => { void schedulerTick(); });
+  setImmediate(schedulerTickNow);
   try { logEvent({ kind: 'scheduler_started', tasks: schedulerRuntime.tasks.length, late: schedulerRuntime.lateQueue.length }); } catch { /* ignore */ }
   return true;
 }
@@ -130969,6 +130974,8 @@ async function schedulerChooseDispatch({ task, live, config, occurrenceKey }) {
 // 用户的话总是先走:他正在说就等着,看到一半他说话了就让开、说完再来。模型没答上来隔一会儿再试,用户的话一答上就马上再试。
 // 等的时候最长到这条任务的超时(默认 30 分钟),到时还没看成就记「没有跑」。没看成的不计连败:断线一夜不该把巡检关掉。
 // 花到上限、管家关着或停着、没选模型,等也没有用,当场记下原因。
+// 什么都没说、说到一半断了、被服务商拦下,不算看过:和别的任务同一个判据(13s schedulerTurnOutcome)。已经动过手(用过「不只是看」的工具,
+// 与 13q stewardForgetAttempt 同一个判据)却没看完的,不说「没有跑」,也不当成「还没开始」再来一遍:请人先核对。用户自己按停的照说停下了。
 const SCHEDULER_NOT_LOOKED = Object.freeze({                 // 原因 -> 给人和管家看的一句(中文、英文)。界面上同名的说明在 steward-settings.js
   steward_off: ['管家关着或停着', 'the steward is off or stopped'],
   steward_no_model: ['管家还没有能用的模型', 'the steward has no model to answer with'],
@@ -130986,7 +130993,7 @@ async function schedulerLookBrief(task) {
     stewardSanitizeBlock(String(task.payload.text || '')),
     '> 照这个要求看一眼现场(需要就查线程状态或原文)再说话,没有要处理的就一句话带过。用户不在跟前:能自己做的、只能提议的,和平时被叫醒时一样。不要为它开线程,也不要调 steward_schedule_run_now。'].join('\n');
 }
-async function schedulerStewardLook({ task, live, occurrenceKey, mode, starting, onEvent }) {
+async function schedulerStewardLook({ task, live, occurrenceKey, mode, starting, undone, onEvent }) {
   const rt = stewardRunnerRuntime, until = Date.now() + schedulerTurnTimeoutMs(task);
   const title = sessionTextPrefix(stewardSanitizeText(task.title), 60);
   const event = { inboxSeq: 0, kind: SCHEDULER_INBOX_KIND, sessionId: '', missionId: '', runId: '', seq: String(occurrenceKey) + '#look', at: nowIso(), count: 1,
@@ -130994,10 +131001,17 @@ async function schedulerStewardLook({ task, live, occurrenceKey, mode, starting,
   const withdraw = () => { rt.queue = rt.queue.filter(evt => evt !== event); };
   const closing = () => schedulerRuntime.closed || DesktopLifetimeHooks.closing?.() === true;
   let why = 'steward_busy', notBefore = 0, worked = 0, config = null;
+  const did = new Set();                                      // 可能动过手的那几次调用。只能提议、参数不对的不算:工具自己说了什么都没做
+  const hear = evt => {
+    if (evt.type === 'tool_use' && !stewardOnlyLooks(String(evt.name))) did.add(evt.id);
+    if (evt.type === 'tool_result' && ['propose_required', 'invalid_request'].includes(asResultObject(evt.content)?.error)) did.delete(evt.id);
+    onEvent(evt);
+  };
+  const unfinished = (outcome, error) => (did.size ? { outcome: 'needs_you', error: SCHEDULER_MAY_HAVE_EXECUTED + error } : { outcome, error });
   for (;;) {
     config = await readConfig();
     if (closing()) throw Object.assign(new Error('the program is closing'), { code: 'SCHEDULER_OUTCOME_UNCERTAIN' });   // 不收尾:下次启动按「还没开始」或「结果不明」接着办
-    if (!schedulerEnabled(config) || !schedulerRuntime.tasks.includes(live) || (mode !== 'manual' && !live.state.enabled)) return { outcome: 'skipped', error: SCHEDULER_WITHDRAWN };
+    if (!schedulerEnabled(config) || !schedulerRuntime.tasks.includes(live) || (mode !== 'manual' && !live.state.enabled)) return unfinished('skipped', SCHEDULER_WITHDRAWN);
     if (config.stewardEnabledV1 !== true || rt.stopped) { why = 'steward_off'; break; }
     if (WorkDataMaintenanceHooks.accepting?.() === false) break;               // 备份、搬动正等手上的事做完:还没轮到的不占着
     if (!rt.inflight && !stewardUserWaiters.length && (Date.now() >= notBefore || rt.worked > worked)) {
@@ -131006,14 +131020,19 @@ async function schedulerStewardLook({ task, live, occurrenceKey, mode, starting,
       if (circuit) { notBefore = Date.now() + 10000; worked = rt.worked; }
       else {
         await starting();
-        const reply = await SCHEDULER_LOOK_ROOT.runInAsyncScope(() => runStewardTurn({ trigger: 'inbox', events: [event], onEvent })).catch(error => stewardFail('steward.turn_failed', String((error && error.message) || error)));
+        const reply = await SCHEDULER_LOOK_ROOT.runInAsyncScope(() => runStewardTurn({ trigger: 'inbox', events: [event], onEvent: hear })).catch(error => stewardFail('steward.turn_failed', String((error && error.message) || error)));
         withdraw();
-        if (reply.ok) { schedulerLookMissed.delete(live); return { outcome: 'succeeded', error: '' }; }
+        if (reply.ok) {
+          schedulerLookMissed.delete(live);
+          const { outcome, error } = schedulerTurnOutcome({ ok: true, result: { ok: true, incompleteReason: reply.incompleteReason, effectsApplied: did.size > 0 || reply.actions.length > 0 } });
+          return { outcome, error };
+        }
+        if (!did.size) await undone();
         if (closing()) continue;                                               // 是程序关掉才断的,不是它没做成
         if (reply.error === 'steward.unsupported_engine') { why = 'steward_no_model'; break; }
         if (reply.stopped) return { outcome: 'failed', error: 'stopped' };   // 用户按了停止:不再来一次
         if (reply.error === 'steward.turn_failed') {
-          if (stewardRefusal(String(reply.errorClass || ''), String(reply.message || ''))) return { outcome: 'failed', error: String(reply.errorClass) };
+          if (stewardRefusal(String(reply.errorClass || ''), String(reply.message || ''))) return unfinished('failed', String(reply.errorClass));
           why = 'steward_model';
         }
         // 被用户的话抢先、撞上别的回合:轮到了就再来。别的没成都隔一会儿(模型连不上,或管家的对话文件正被别的程序占着)。
@@ -131023,8 +131042,8 @@ async function schedulerStewardLook({ task, live, occurrenceKey, mode, starting,
     if (Date.now() >= until) break;
     await new Promise(resolve => { const timer = setTimeout(resolve, 500); if (timer && timer.unref) timer.unref(); });
   }
-  if (mode === 'manual' || !schedulerLookMissed.has(live)) void schedulerOnSchedulerNotice({ kind: 'not_looked', taskId: task.id, title: task.title, occurrenceKey, mode, at: nowIso(), reason: why,
-    english: String(config && config.locale || '').startsWith('en') }).catch(() => {});
+  if (did.size) return unfinished('skipped', why);                           // 13s 收尾时会说(needs_you)
+  if (mode === 'manual' || !schedulerLookMissed.has(live)) void schedulerOnSchedulerNotice({ kind: 'not_looked', taskId: task.id, title: task.title, occurrenceKey, mode, at: nowIso(), reason: why }).catch(() => {});
   if (mode !== 'manual' && config && config.stewardEnabledV1 === true) schedulerLookMissed.add(live);   // 管家关着的时候什么都没写下来,不算说过
   return { outcome: 'skipped', error: why };
 }
@@ -131159,8 +131178,11 @@ const SCHEDULER_NOTICE_TEXT = Object.freeze({
   // needs_you 有三种:等你批准(permission_denied);回合没正常收尾但此前已成功执行过有副作用的操作(06j SCHEDULER_MAY_HAVE_EXECUTED);
   // 被人停下,或停止键还按着而动不了桌面(13by)—— 停下之前也可能已经做了一部分,所以同样先看线程。
   // 后者不能说成「要你批准」—— 那会让人直接点「立即运行」,把已经发出去的东西再发一遍。
-  needs_you: (title, reason) => schedulerMayHaveExecuted(reason)
-    ? `定时任务《${title}》已经执行了操作但没有正常收尾,操作可能已经生效;请先打开线程核对,再决定要不要重跑`
+  // 由管家自己看的(170-10)没有线程可打开:做过什么写在用户和管家的对话里。
+  needs_you: (title, reason, limit, english, noThread) => schedulerMayHaveExecuted(reason) && noThread
+    ? (english ? `The steward may already have acted on the scheduled task "${title}", but did not finish. See in your talk with it what it did before you run it again.`
+      : `定时任务《${title}》没看完，管家可能已经动过手。先看看它在你们的对话里做了什么，再决定要不要重跑`)
+    : schedulerMayHaveExecuted(reason) ? `定时任务《${title}》已经执行了操作但没有正常收尾,操作可能已经生效;请先打开线程核对,再决定要不要重跑`
     : reason === 'desktop_stopped' ? `定时任务《${title}》没做完:你按过停止键,如意不能动鼠标和键盘。请先打开线程看它做到了哪里,再点「让它继续」,然后决定要不要重跑`
     : reason === 'person_took_over' ? `定时任务《${title}》没做完:你动了鼠标或键盘,如意先停手了。请先打开线程看它做到了哪里,再点「让它继续」,然后决定要不要重跑`
     : `定时任务《${title}》要你批准之后才跑得下去`,
@@ -131182,7 +131204,8 @@ async function schedulerOnSchedulerNotice(schedRow) {
   const make = SCHEDULER_NOTICE_TEXT[kind];
   if (!make) return null;
   const title = sessionTextPrefix(stewardSanitizeText(raw.title || ''), 60) || '(未命名)';   // 150 审查 2
-  const summary = stewardClipSummary(make(title, String(raw.reason || ''), Math.max(0, Number(raw.limit) || 0), raw.english === true));
+  const english = String((await readConfig().catch(() => null))?.locale || '').startsWith('en');
+  const summary = stewardClipSummary(make(title, String(raw.reason || ''), Math.max(0, Number(raw.limit) || 0), english, !raw.sessionId));
   return schedulerInboxAppend({
     sessionId: String(raw.sessionId || ''),
     // needs_you 与 tripped 可以在同一个 occurrence 上先后发生,加上 kind 才不会互相顶掉。

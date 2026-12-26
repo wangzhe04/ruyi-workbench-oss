@@ -8,7 +8,7 @@ const { test: run, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 process.env.WCW_SCHEDULER_TICK_MS = '300000';
-const world = require('../lib/steward-restart-world'), { textFrames } = require('../lib/fake-openai-provider');
+const world = require('../lib/steward-restart-world'), { textFrames, toolCallFrames } = require('../lib/fake-openai-provider');
 const CLOCK = path.join(world.HOME, 'clock.txt'), HALF_HOURLY = { kind: 'cron', expr: '*/30 * * * *' }, TEXT = '看一眼三条线程走到哪了，有卡住的就告诉我。';
 const test = (name, work) => run(name, { timeout: 30000 }, work);           // a look that waits for ever is red, too
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -196,7 +196,39 @@ test('[11] what 3.3 finds in the file is a task of a kind it knows: the mark is 
   assert.deepEqual([task.schema, task.payload, task.target], [1, { kind: 'prompt', text: TEXT }, { mode: 'new-session', steward: true }]);
 });
 
-test('[12] the program ends while a look waits for the steward: nothing is called done, and after the start it runs once', async () => {
+// A look and an ordinary task answer to one rule (13s schedulerTurnOutcome): the provider said "done", but there is no complete answer.
+const NO_ANSWER = { empty_reply: textFrames(''), output_limit: textFrames('{"say":"有三条线程卡住了，分别', { finish: 'length' }), content_filter: textFrames('线程', { finish: 'content_filter' }) };
+const used = (req, id) => req.messages.slice(req.messages.findLastIndex(row => row.role === 'user' && String(row.content).includes('这一次由你自己看'))).some(row => row.role === 'tool' && String(row.tool_call_id).startsWith(id)), rang = req => used(req, 'call_ring');   // in this look, not in one before it
+const ring = () => toolCallFrames('steward_notify', { kind: 'needs_you', text: '报销那条卡住了' }, 'call_ring');
+
+test('[12] an empty, a cut and a filtered answer are no look: the run is a failure with its reason, nobody reads that all was seen, the third one switches it off', async () => {
+  const task = await made('没答完的巡检'), before = notices().length;
+  for (const [reason, frames] of Object.entries(NO_ANSWER)) {
+    play = () => frames; const ran = await app.schedulerRunNow(task);
+    assert.deepEqual([ran.outcome, ran.error], ['failed', reason], 'also for the one who asked for it by a button');
+  }
+  assert.deepEqual([ended(task), task.state.enabled, task.state.runsToday.count], [Object.keys(NO_ANSWER).map(reason => ['failed', reason]), false, 3]);
+  assert.deepEqual((await until(() => notices().length === before + 3) && notices()).slice(before).map(row => row[0]), ['failed', 'failed', 'tripped']);
+  play = null; assert.equal((await app.schedulerRunNow(task)).outcome, 'succeeded');
+  assert.doesNotMatch((await wakes(task)).at(-1).content, /上一次看是/, 'there was no last look');
+});
+
+test('[13] it did something, and then the answer was missing or the model was gone: not "failed" and not "did not run", but look before you start it again', async () => {
+  const task = await made('动过手的巡检'), before = notices().length;
+  play = req => (rang(req) ? NO_ANSWER.empty_reply : ring()); assert.equal(await due(task), 'needs_you');
+  process.env.WCW_SCHEDULER_TIMEOUT_MS = '300'; play = req => (rang(req) ? { status: 401, json: { error: { message: 'down' } } } : ring());
+  assert.equal(await due(task), 'needs_you');
+  play = req => (rang(req) ? { status: 400, json: { error: { message: 'data_inspection_failed: content policy' } } } : ring()); assert.equal(await due(task), 'needs_you');
+  assert.deepEqual([ended(task).map(row => row[0]), ended(task).every(row => row[1].startsWith('may_have_executed:')), ended(task)[1][1]], [Array(3).fill('needs_you'), true, 'may_have_executed:steward_model']);
+  assert.deepEqual([task.state.enabled, task.state.consecutiveFailures, task.state.runsToday.count], [true, 0, 3], 'it ran: it counts for the day, and it is no strike');
+  const told = (await until(() => notices().length >= before + 3) && world.inbox()).filter(row => row.payload.source === 'scheduler').slice(before);
+  assert.deepEqual(told.map(row => row.payload.notice), Array(3).fill('needs_you'));
+  play = req => (used(req, 'call_ask') ? NO_ANSWER.empty_reply : toolCallFrames('steward_schedule_run_now', { id: task.id }, 'call_ask')); assert.equal(await due(task), 'failed');
+  assert.deepEqual(ended(task).at(-1), ['failed', 'empty_reply'], 'what it was only allowed to propose is not done');
+  for (const { payload } of told) { assert.match(payload.summary, /动过手的巡检.*动过手.*对话/); assert.doesNotMatch(payload.summary, /打开线程|批准/, 'a look has no thread to open'); }
+});
+
+test('[14] the program ends while a look waits for the steward: nothing is called done, and after the start it runs once', async () => {
   const task = await made('关掉时的巡检'), id = task.id; let free; const held = new Promise(resolve => { free = resolve; }); play = async () => { await held; return null; };
   await app.startScheduler(world.config);
   const slow = app.runStewardTurn({ trigger: 'user', message: '占着' }); assert.ok(await until(() => heard.length === 1)); play = null;
@@ -207,4 +239,31 @@ test('[12] the program ends while a look waits for the steward: nothing is calle
   heard = []; app = await world.start(); await app.startScheduler(world.config);
   assert.ok(await until(() => runs({ id }).filter(row => row.phase === 'reconciled').length === 2)); await app.schedulerTick(); await sleep(100);
   assert.deepEqual([ended({ id }), heard.length], [[['skipped', 'not_started'], ['succeeded', '']], 1]); app.stopScheduler();
+});
+
+test('[15] tried in vain, then closed: nothing was done, so after the start it is done once; what had acted is not repeated', async () => {
+  const gone = { status: 401, json: { error: { message: 'down' } } }, phases = id => runs({ id }).map(row => row.phase);
+  const cases = {
+    'the model is down': { play: () => gone, ready: id => phases(id).join() === 'registered,dispatched,registered' },
+    'he spoke in the middle of it, and closed before he had his answer': { play: () => new Promise(() => {}), ready: () => heard.length === 1, then: async id => { void app.runStewardTurn({ trigger: 'user', message: '先回答我' }); await until(() => heard.length === 2 && phases(id).at(-1) === 'registered'); } },
+    'closed in the middle of a look that had only looked': { play: req => (used(req, 'call_look') ? new Promise(() => {}) : toolCallFrames('steward_schedule_list', {}, 'call_look')), ready: () => heard.length === 2 },
+    'it had rung for him already': { play: req => (rang(req) ? gone : ring()), ready: () => heard.length === 2 && !app.stewardRunnerRuntime.inflight, acted: true },
+  };
+  for (const [name, one] of Object.entries(cases)) {
+    await app.startScheduler(world.config); heard = []; play = one.play;
+    const task = await made('白试的巡检'), { id } = task, looking = due(task).then(() => 'settled', error => error.code);
+    assert.ok(await until(() => one.ready(id)), name + ': ' + phases(id)); if (one.then) await one.then(id);
+    app.StewardHooks.stopInbox({ closing: true }); app.stopScheduler();
+    assert.equal(await looking, 'SCHEDULER_OUTCOME_UNCERTAIN', name); await world.quiet(app);
+    assert.deepEqual([phases(id).at(-1), ended({ id })], [one.acted ? 'dispatched' : 'registered', []], name + ': what the books say while Ruyi is closed');
+    fs.writeFileSync(CLOCK, String(Date.parse(onDisk(id).state.nextFireAt) + 60000)); process.env.WCW_SCHEDULER_CLOCK_FILE = CLOCK;
+    heard = []; play = null; app = await world.start();
+    await app.WorkDataMaintenanceHooks.run('boot-warmup', () => app.startScheduler(world.config));   // as the program starts it (13): that work is over before the first look at the clock
+    if (one.acted) { await app.schedulerTick(); await sleep(300); assert.deepEqual(ended({ id }), [['unknown', 'interrupted']], name); }
+    else {
+      assert.ok(await until(() => ended({ id }).length === 2), name + ': ' + JSON.stringify(ended({ id }))); await app.schedulerTick(); await sleep(100);
+      assert.deepEqual([ended({ id }), runs({ id }).at(-1).mode, runs({ id }).at(-1).executionGeneration, heard.length], [[['skipped', 'not_started'], ['succeeded', '']], 'late', 1, 1], name);
+    }
+    app.stopScheduler(); await http('DELETE', '/api/scheduler/tasks/' + id); delete process.env.WCW_SCHEDULER_CLOCK_FILE;
+  }
 });

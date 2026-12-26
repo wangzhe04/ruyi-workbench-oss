@@ -38563,6 +38563,7 @@
         "schedulerTasksPath",
         "schedulerTick",
         "schedulerTickMs",
+        "schedulerTickNow",
         "schedulerTurnOutcome",
         "schedulerTurnTimeoutMs",
         "schedulerUnloggedRun",
@@ -39091,6 +39092,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "asResultObject",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
@@ -39176,6 +39184,13 @@
         {
           "provider": "06j-scheduler-core.js",
           "symbol": "SCHEDULER_LIMITS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SCHEDULER_MAY_HAVE_EXECUTED",
           "kinds": [
             "read"
           ]
@@ -39406,6 +39421,13 @@
         },
         {
           "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardOnlyLooks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardRefusal",
           "kinds": [
             "call"
@@ -39512,6 +39534,13 @@
         {
           "provider": "13s-scheduler.js",
           "symbol": "schedulerTaskPayload",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
+          "symbol": "schedulerTurnOutcome",
           "kinds": [
             "call"
           ]

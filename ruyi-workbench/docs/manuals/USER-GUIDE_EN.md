@@ -711,7 +711,8 @@ Opening another thread, switching the view or pressing the microphone stops it t
   - **The steward looks, no thread**: for a regular look such as "every half hour, see how the threads are doing".
     The steward wakes up once and looks at what you wrote; if you are talking with it, it waits until you are done. It may do what
     it may always do on its own; the task has no permission or model of its own. If the steward is off, has reached its limit for
-    cost, or gets no answer from the model, the run is left out and **Recent runs** says why. Only a new task can be set to this.
+    cost, or gets no answer from the model, the run is left out; if the model says nothing or breaks off
+    in the middle, the run has failed. **Recent runs** says why. Only a new task can be set to this.
 - **How far it may go on its own** — this task's own permission profile, capped by your global profile and never
   including full automation. **Ask-every-step approves nothing while you are away**: an unanswered prompt waits
   for `schedulerAskWaitMinutes` (30 minutes by default) and is then rejected, the run is recorded as **Waiting

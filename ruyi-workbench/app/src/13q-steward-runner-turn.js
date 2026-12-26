@@ -492,7 +492,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     }
   }
   stewardRunnerRuntime.lastReply = { ...reply, at: nowIso() };
-  return { ok: true, ...reply };
+  return { ok: true, ...reply, ...(turnInner && turnInner.incompleteReason ? { incompleteReason: String(turnInner.incompleteReason) } : {}) };   // 没有完整的回答(09 providerTurnIncompleteReason):到点自己看的那一种不能记成看过了(13t)
 }
 
 // 这个工具只是看,看几遍都一样。不能照搬「只读免问」那一档(07):叫用户一声(steward_notify)也在那一档里,可它已经响过了。

@@ -370,10 +370,11 @@ function withSchedulerFireLock(work) {
 // Must be called under the task owner: Tasks -> Fires is the sole nested lock
 // order. UI reads cannot acknowledge recovery or publish new business counters.
 // 同一个时点真的试过几次:登记一次算一次,登记了却没来得及开始的(恢复时记 not_started)不算 —— 否则模板任务补跑时会被当成「做过了」跳过。
+// again:还是那一次,只是退回「还没开始」(schedulerRunLook),不多算。
 function schedulerCountAttempt(attempts, row) {
   const key = String((row && row.occurrenceKey) || ''), n = attempts.get(key) || 0;
   if (!key) return;
-  if (row.phase === 'registered') attempts.set(key, n + 1);
+  if (row.phase === 'registered') { if (row.again !== true) attempts.set(key, n + 1); }
   else if (row.phase === 'reconciled' && row.error === SCHEDULER_NOT_STARTED) { if (n > 1) attempts.set(key, n - 1); else attempts.delete(key); }
 }
 // cut:false —— 启动恢复用:那半行先留着,到恢复自己追加第一行时才截(连同「不明」一起落盘)。先截掉、随后又没写成,下一次启动就看不出
@@ -941,19 +942,20 @@ function schedulerUsageTokens(evt) {
   return u ? (Number(u.input_tokens) || 0) + (Number(u.output_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0) : 0;
 }
 // 170-10:由管家自己看一眼的任务。等管家有空、叫醒它一次,都在 13t schedulerStewardLook;这里只记账。
-// dispatched 那一行在真正叫醒之前才写:还在等的时候程序关了,下次启动认得出「还没开始」,照补跑策略再来(schedulerRecover ①)。
+// 账上最后一行说的是「这一刻程序没了,算不算开始过」:真正叫醒之前记 dispatched;那一次没成、又什么都没做,记回 registered。于是等管家有空、
+// 等模型连上的时候程序关了,下次启动认得出「还没开始」,照补跑策略再来(schedulerRecover ①)。动过手的留着 dispatched:那是「结果不明」,不重做。
 async function schedulerRunLook(task, live, fireBase) {
-  let begun = false, costTokens = 0;
+  let phase = 'registered', costTokens = 0;
+  const mark = async (next, more = {}) => { if (phase !== next) { await schedulerAppendFire({ ...fireBase, phase: next, ...more }); phase = next; } };
   const { outcome, error } = await SchedulerHooks.stewardLook({
     task, live, occurrenceKey: fireBase.occurrenceKey, mode: fireBase.mode,
     onEvent: evt => { costTokens += schedulerUsageTokens(evt); },
     starting: async () => {
-      if (begun) return;
-      await schedulerAppendFire({ ...fireBase, phase: 'dispatched' });
-      begun = true;
+      await mark('dispatched');
       schedulerEmitChanged(task.id, 'dispatched', '');
       schedulerMaybeCrash('after-dispatch');
     },
+    undone: () => mark('registered', { again: true }).catch(() => {}),         // 这一行写不进去,就还是「结果不明」
   });
   return { outcome, error, costTokens, refundDailyCounts: outcome === 'skipped' };   // 没跑的不占今天的次数
 }
@@ -1441,13 +1443,16 @@ async function schedulerTick() {
   }
 }
 
+// 每一拍各有各的维护准入。启动后的第一拍尤其不能搭在启动预热的那一份里:预热先收尾的话,这一拍派出去的补跑当场被拒,而它的时点已经推过去了 ——
+// 错过的那一次既没有补跑,也没有一行记录。
+function schedulerTickNow() { void (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.schedulerTick ? WorkDataMaintenanceHooks.schedulerTick() : schedulerTick()); }
 // 红线⑤:**零任务不起 interval**。任何一次任务表变化之后都要重算一次这件事 ——
 // 建第一条任务时把表从空变成非空,那一刻才该起;删掉最后一条时立刻停。
 function schedulerEnsureTimer() {
   if (!schedulerRuntime.enabled || !schedulerRuntime.started) return;
   const wanted = schedulerRuntime.tasks.length > 0 || schedulerRuntime.lateQueue.length > 0;
   if (wanted && !schedulerRuntime.timer) {
-    schedulerRuntime.timer = setInterval(() => { void (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.schedulerTick ? WorkDataMaintenanceHooks.schedulerTick() : schedulerTick()); }, schedulerTickMs());
+    schedulerRuntime.timer = setInterval(schedulerTickNow, schedulerTickMs());
     if (schedulerRuntime.timer && typeof schedulerRuntime.timer.unref === 'function') schedulerRuntime.timer.unref();
   } else if (!wanted && schedulerRuntime.timer) {
     clearInterval(schedulerRuntime.timer);
@@ -1483,7 +1488,7 @@ async function startScheduler(schedConfig) {
   catch (error) { schedulerRuntime.started = false; schedulerRuntime.startDeferred = true; schedulerRuntime.generation += 1; throw error; }
   schedulerEnsureTimer();
   // 起完就先跑一拍(不等第一个 30 s):补跑队列与「服务没开着的时候刚好到点」都该立刻见效。
-  setImmediate(() => { void schedulerTick(); });
+  setImmediate(schedulerTickNow);
   try { logEvent({ kind: 'scheduler_started', tasks: schedulerRuntime.tasks.length, late: schedulerRuntime.lateQueue.length }); } catch { /* ignore */ }
   return true;
 }

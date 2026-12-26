@@ -113,7 +113,7 @@ function scheduleFormGap({ title, schedule, payload, target }) {
 function scheduleRecoveryKey(error, hasThread) {
   // 06j SCHEDULER_MAY_HAVE_EXECUTED（13s 记 needs_you）：回合没正常收尾，但此前已成功执行过有副作用的操作。
   // 先于下面按原因给的提示：这时最要紧的是别原样重跑，免得把已经发出的东西再发一遍。
-  if (typeof error === 'string' && error.startsWith('may_have_executed:')) return 'settings.steward.schedule.recovery.mayHaveExecuted';
+  if (typeof error === 'string' && error.startsWith('may_have_executed:')) return hasThread ? 'settings.steward.schedule.recovery.mayHaveExecuted' : 'settings.steward.schedule.recovery.mayHaveExecutedNoThread';
   switch (error) {
     case 'empty_reply': return 'settings.steward.schedule.recovery.emptyReply';
     case 'output_limit': return 'settings.steward.schedule.recovery.outputLimit';
