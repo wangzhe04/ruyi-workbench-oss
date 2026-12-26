@@ -8,7 +8,9 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-model-choice-')), home 
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data)); for (const dir of [home, data, work]) fs.mkdirSync(dir, { recursive: true });
 const s = require('../lib/server-internals').loadServerInternals(['sessionModelState', 'configForSessionEngineRoute', 'modelChoiceOf', 'sessionEngineRouteFromConfig', 'newSessionEngineRoute',
   'normalizeConfig', 'readConfig', 'writeConfig', 'applyConfigPatch', 'createSession', 'saveSession', 'loadSession', 'applySessionMetaPatch', 'runSessionTurn', 'SessionExecutionHooks', 'readInterventions', 'markInterruptedInterventions',
-  'decideIntervention', 'inferSessionEngineRoute', 'draftProviderOf', 'stewardResolveRoute', 'stewardEnsureOpenAiRoute', 'schedulerPrepareThread', 'claudeProviderTailSince', 'SCHEDULER_NOTICE_TEXT', 'stewardImplConfigSet', 'stewardImplDecide', 'runAgentExternalCompact', 'activeChildren']);
+  'decideIntervention', 'inferSessionEngineRoute', 'draftProviderOf', 'stewardResolveRoute', 'stewardEnsureOpenAiRoute', 'schedulerPrepareThread', 'claudeProviderTailSince', 'SCHEDULER_NOTICE_TEXT', 'stewardImplConfigSet', 'stewardImplDecide', 'runAgentExternalCompact', 'activeChildren'], { withEval: true });
+// Whether Claude Code is on this computer is for the test to say: GitHub's computers have none.
+globalThis.ruyiTestClaude = process.execPath; s.__eval('detectClaudePath = () => globalThis.ruyiTestClaude');
 after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 
 const provider = { id: 'svc', label: 'Service', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'one', models: ['one', 'two'] };
@@ -185,6 +187,8 @@ const turn = (sessionId, source, more = {}) => s.runSessionTurn({ sessionId, mes
 const settings = async patch => s.writeConfig({ ...(await s.readConfig()), activeProvider: '', agentCliType: 'kimi', lastUsedEngineRoute: null, newThreadEngine: 'last', providers: [provider], ...patch });
 const choose = async (id, engineRoute) => { const session = await s.loadSession(id); s.applySessionMetaPatch(session, { engineRoute, engineRouteScope: 'thread' }); await s.saveSession(session); };
 const quiet = () => new Promise(resolve => setTimeout(resolve, 60));
+// The first choice is written beside the request: wait for it, a slow computer takes longer than a fixed moment.
+const noted = async () => { for (let n = 0; n < 150 && !(await s.readConfig()).lastUsedEngineRoute; n++) await quiet(); };
 
 test('every turn without a model stops before it is registered: the person reads why, all others leave one card', async () => {
   await settings();
@@ -214,12 +218,22 @@ test('choosing settles the card: for the thread, or in the settings for all that
 test('the first choice is the one for new threads, also where new threads follow the settings; the page does the same with its copy', async () => {
   const page = openPage(), { noteFirstChoice, modelStateOf } = await page.load('model-choice.js');
   for (const newThreadEngine of ['last', 'global']) for (const route of [SERVICE, CLAUDE]) {
-    await settings({ newThreadEngine }); const copy = await s.readConfig(), id = await thread(KIMI); await choose(id, route); await quiet();
+    await settings({ newThreadEngine }); const copy = await s.readConfig(), id = await thread(KIMI); await choose(id, route); await noted(); await quiet();
     const now = await s.readConfig(), pick = c => [s.normalizeConfig(c).config].map(({ activeProvider, agentCliType, lastUsedEngineRoute }) => [activeProvider, agentCliType, lastUsedEngineRoute])[0];
     assert.equal(noteFirstChoice(copy, route), true); assert.deepEqual(pick(copy), pick(now), newThreadEngine);
     assert.deepEqual([s.sessionModelState(now, null), modelStateOf(null, copy), noteFirstChoice(copy, KIMI)], ['ready', 'ready', false]);
     assert.equal((await s.createSession({ title: 'n', cwd: work })).engineRoute.engine, route.engine);
   }
+});
+
+test('the last choice was Claude Code, the program is gone and nothing else was chosen: it stays Claude Code, no service takes its place', async t => {
+  t.after(() => { globalThis.ruyiTestClaude = process.execPath; });
+  await settings(); await choose(await thread(KIMI), CLAUDE); await noted();
+  globalThis.ruyiTestClaude = '';
+  const made = await s.createSession({ title: 'n', cwd: work }), now = await s.readConfig();
+  // Without a route of its own: it follows that choice (the turn says that the program is not there), and whatever is chosen later.
+  assert.deepEqual([made.engineRoute, s.sessionModelState(now, made)], [undefined, 'ready']);
+  assert.deepEqual(s.sessionEngineRouteFromConfig(s.configForSessionEngineRoute(now, made)), CLAUDE);
 });
 
 test('a card outlives a restart, takes no answer, and can be put away', async () => {
