@@ -53819,10 +53819,14 @@ async function readProjectMemory(cwd, second = '') {
 }
 // The second folder of a thread as far as its notes and skills are concerned (03ab): '' without one, or while nothing of it may be read.
 const secondFolderOf = (session, config) => SecondFolderHooks.root?.(session, config) || '';
-// What the model is told about the notes of the second folder, '' for none. The same words for both engines.
-function secondNotes(memory, config) {
+// What the model is told about the notes of the second folder, '' for none. The same words for both engines; `claude`: see noMention.
+function secondNotes(memory, config, claude = false) {
   const more = memory?.second;
-  return more ? getPromptPack(config && config.locale).secondMemory({ ...more, file: path.join(more.folder, more.name) }) : '';
+  if (!more) return '';
+  // A path must stay as it is, or it cannot be opened: a folder like "Kunden @home" is put in quotation marks.
+  const quotePath = claude && /(^|\s)@/.test(more.folder);
+  const folder = quotePath ? `"${more.folder}"` : more.folder, file = path.join(more.folder, more.name);
+  return getPromptPack(config && config.locale).secondMemory({ ...more, folder, file: quotePath ? `"${file}"` : file, text: claude ? noMention(more.text) : more.text });
 }
 // Claude Code attaches the file behind every @name in a message it is sent, at the start or after a space, wherever that file is (tried
 // with 2.1.201). Text of the second folder goes to it in such a message and must not do that: a sign without width after the @ ends it.
@@ -53831,7 +53835,7 @@ const noMention = text => String(text).replace(/(^|\s)@/g, '$1@\u200b');
 // every added folder, also those of the settings. So Ruyi hands over the notes of this one folder itself, read as for its own engine.
 async function secondNotesFor(session, config, cwd) {
   const second = secondFolderOf(session, config);
-  return second ? noMention(secondNotes(await readProjectMemory(cwd, second).catch(() => null), config)) : '';
+  return second ? secondNotes(await readProjectMemory(cwd, second).catch(() => null), config, true) : '';
 }
 // added: a second folder. A link there is not followed: it could lead anywhere, also to a share that does not answer. Its text cannot
 // make any tag, so it can neither close the fence nor pass for another part of the request.
@@ -67811,12 +67815,25 @@ function schedulerZoneParts(schedMs, schedZone, schedFormatter = null) {
   const fields = (schedFormatter || new Intl.DateTimeFormat('en-US', { timeZone: schedZone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })).formatToParts(schedMs);
   return Object.fromEntries(fields.filter(item => item.type !== 'literal').map(item => [item.type, Number(item.value)]));
 }
+// How far the clock of a zone is from UTC at this whole minute. Asking Intl is slow, and around a change of the clock a task for every minute
+// asks for thousands of minutes: a quarter of an hour that begins and ends with the same answer is remembered, one that does not is asked by the minute.
+const schedulerZoneQuarters = new Map();
+function schedulerZoneOffset(schedMs, schedZone, schedFormatter) {
+  const ask = at => { const parts = schedulerZoneParts(at, schedZone, schedFormatter); return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - at; };
+  const start = Math.floor(schedMs / 900000) * 900000, key = schedZone + '|' + start;
+  if (!schedulerZoneQuarters.has(key)) {
+    if (schedulerZoneQuarters.size >= 4000) schedulerZoneQuarters.clear();
+    const first = ask(start);
+    schedulerZoneQuarters.set(key, first === ask(start + 14 * 60000) ? first : null);
+  }
+  return schedulerZoneQuarters.get(key) ?? ask(schedMs);
+}
 function schedulerZoneWallMs(schedDate, schedHour, schedMinute, schedZone, schedFormatter, schedOffsets) {
   const wall = Date.UTC(schedDate.getUTCFullYear(), schedDate.getUTCMonth(), schedDate.getUTCDate(), schedHour, schedMinute);
   if (schedOffsets.size === 1) return wall - [...schedOffsets][0];   // no change of the clock around this day: nothing to look up, for a task every minute 1440 times
   const candidates = [...schedOffsets].map(offset => {
-    const ms = wall - offset, parts = schedulerZoneParts(ms, schedZone, schedFormatter);
-    return { ms, shift: Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - wall };
+    const ms = wall - offset;
+    return { ms, shift: schedulerZoneOffset(ms, schedZone, schedFormatter) - offset };
   });
   const exact = candidates.filter(row => row.shift === 0).sort((a, b) => a.ms - b.ms);
   if (exact.length) return exact[0].ms; // fold: first occurrence only
@@ -67842,10 +67859,7 @@ function schedulerZonedNextFireAt(schedPlan, schedFrom) {
       if (parsed && !schedulerCronDayMatches(parsed, year, month, day)) continue;
       if (!['once', 'daily', 'weekly', 'monthly', 'cron'].includes(kind)) return null;
       const offsets = new Set();
-      for (const delta of [-36, -12, 0, 12, 36]) {
-        const probe = date.getTime() + delta * 3600000, zoned = schedulerZoneParts(probe, schedPlan.tz, formatter);
-        offsets.add(Date.UTC(zoned.year, zoned.month - 1, zoned.day, zoned.hour, zoned.minute) - probe);
-      }
+      for (const delta of [-36, -12, 0, 12, 36]) offsets.add(schedulerZoneOffset(date.getTime() + delta * 3600000, schedPlan.tz, formatter));
       let nextCandidate = null;
       for (const hour of (parsed ? parsed.hour : [clock.hour])) for (const minute of (parsed ? parsed.minute : [clock.minute])) {
         const candidate = schedulerZoneWallMs(date, hour, minute, schedPlan.tz, formatter, offsets);
@@ -85559,7 +85573,7 @@ function compactHistoryFromSession(session) {
     if (!message || !['user', 'assistant'].includes(message.role)) continue;
     let content = String(message.content || '').trim() || (message.role === 'assistant' && message.source === 'aborted' ? UNANSWERED_NOTE : '');
     if (message.role === 'user' && Array.isArray(message.attachments) && message.attachments.length) {
-      const refs = message.attachments.map(item => String(item && (item.path || item.name || item.filename) || '')).filter(Boolean);
+      const refs = message.attachments.map(item => item?.protectedImage ? 'protected.png' : String(item && (item.path || item.name || item.filename) || '')).filter(Boolean);   // 遮盖图原名与路径不外发给摘要模型
       if (refs.length) content += `\n\n[本轮附件]\n${refs.join('\n')}`;
     }
     if (message.role === 'assistant') {
@@ -85688,7 +85702,7 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
       if (!message || !['user', 'assistant'].includes(message.role)) continue;
       const content = [{ type: 'text', text: String(message.content || '') }], slot = { attachments: [] };
       if (message.role === 'user') for (const item of Array.isArray(message.attachments) ? message.attachments : []) {
-        const value = String(item && (item.path || item.name || item.filename) || '');
+        const value = item?.protectedImage ? 'protected.png' : String(item && (item.path || item.name || item.filename) || '');   // 与 compactHistoryFromSession 同规:遮盖图不带原名和路径
         if (value) { slot.attachments.push(content.length); content.push({ type: 'text', text: value }); }
       }
       if (message.role === 'assistant' && message.turnSummary && typeof message.turnSummary === 'object') {

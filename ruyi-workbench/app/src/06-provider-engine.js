@@ -2245,10 +2245,14 @@ async function readProjectMemory(cwd, second = '') {
 }
 // The second folder of a thread as far as its notes and skills are concerned (03ab): '' without one, or while nothing of it may be read.
 const secondFolderOf = (session, config) => SecondFolderHooks.root?.(session, config) || '';
-// What the model is told about the notes of the second folder, '' for none. The same words for both engines.
-function secondNotes(memory, config) {
+// What the model is told about the notes of the second folder, '' for none. The same words for both engines; `claude`: see noMention.
+function secondNotes(memory, config, claude = false) {
   const more = memory?.second;
-  return more ? getPromptPack(config && config.locale).secondMemory({ ...more, file: path.join(more.folder, more.name) }) : '';
+  if (!more) return '';
+  // A path must stay as it is, or it cannot be opened: a folder like "Kunden @home" is put in quotation marks.
+  const quotePath = claude && /(^|\s)@/.test(more.folder);
+  const folder = quotePath ? `"${more.folder}"` : more.folder, file = path.join(more.folder, more.name);
+  return getPromptPack(config && config.locale).secondMemory({ ...more, folder, file: quotePath ? `"${file}"` : file, text: claude ? noMention(more.text) : more.text });
 }
 // Claude Code attaches the file behind every @name in a message it is sent, at the start or after a space, wherever that file is (tried
 // with 2.1.201). Text of the second folder goes to it in such a message and must not do that: a sign without width after the @ ends it.
@@ -2257,7 +2261,7 @@ const noMention = text => String(text).replace(/(^|\s)@/g, '$1@\u200b');
 // every added folder, also those of the settings. So Ruyi hands over the notes of this one folder itself, read as for its own engine.
 async function secondNotesFor(session, config, cwd) {
   const second = secondFolderOf(session, config);
-  return second ? noMention(secondNotes(await readProjectMemory(cwd, second).catch(() => null), config)) : '';
+  return second ? secondNotes(await readProjectMemory(cwd, second).catch(() => null), config, true) : '';
 }
 // added: a second folder. A link there is not followed: it could lead anywhere, also to a share that does not answer. Its text cannot
 // make any tag, so it can neither close the fence nor pass for another part of the request.
