@@ -3457,12 +3457,6 @@ async function agentConversationContextMeta(config, session) {
   const manualModel = String(config && config.model || '').trim();
   let contextWindow = configuredConversationWindow(config, 'agent', agentCliType, manualModel);
   let contextWindowSource = contextWindow ? 'manual' : '';
-  // CLI 自己能报上下文窗口(适配器 contextStatus;Kimi = Server API 探测)时先问它;未登记的类型归 claude,不探测。
-  const nativeStatus = agentCliAdapter(agentCliType).contextStatus;
-  if (!contextWindow && nativeStatus) {
-    try { contextWindow = await nativeStatus.probeWindow(config, model); } catch { /* fall through to name table */ }
-    if (contextWindow > 0) contextWindowSource = 'probe';
-  }
   if (!contextWindow) {
     const messages = session && Array.isArray(session.messages) ? session.messages : [];
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -4800,7 +4794,7 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
 //     请求级 > 会话级 > 全局,每层只认 PERMISSION_MODES 白名单,非法/缺失静默回落,绝不回写全局配置);
 //   · 会话装载/新建(缺 id 或 loadSession 返回空 → createSession)与 configForSessionEngineRoute 路由派生;
 //   · pinnedRoute 校验(会话绑定 openai 但 provider 不可用 → 抛错,由下面的 catch 转成 error 事件);
-//   · 引擎分派:activeOpenAiProvider 有值走 runOpenAiTurn,否则走 runClaudeTurn(Claude/Kimi 桥同签名);
+//   · 引擎分派:activeOpenAiProvider 有值走 runOpenAiTurn,否则走 runClaudeTurn(Claude Code);
 //     含 agentTeam 门(仅首回合且 subagentMaxPerTurn>0)、附件(仅首回合)、driverAuto 续跑回合;
 //   · driverAutoSessions 进出(第27f波:CLI 桥权限超时 → 存档暂停的判定依据);
 //   · 回合用量取样 lastTurnTokens(含 cache_read/cache_creation,对抗轮 P3)与 turnStopped 观测(对抗轮 P2);
@@ -5066,7 +5060,7 @@ async function runSessionTurn(input) {
     // http_request 交给管家判断」在真路径上永远做不到;tool_invoke_* 代理调这几个工具同理。所以 tool_use(以及 Kimi
     // 改名改参的 tool_use_update)只把「这条调用会带外部内容回来」记进本回合的 stewardTaintInFlight;同一条调用的
     // tool_result 到了才置位 —— 不看 isError(被拒、出错也照算,保守:判不清它有没有读到东西)。三个引擎的
-    // tool_result 都与自己的 tool_use 同 id(09 `{type:'tool_result', id: tc.id}`、05 `id: ev.id`、05b ACP `id` /
+    // tool_result 都与自己的 tool_use 同 id(09 `{type:'tool_result', id: tc.id}`、05 `id: ev.id`、停用前的 Kimi 桥 `id` /
     // 子会话 `kimi:<child>:<tool>`),子代理的调用带 subagentId,键里一起算,父子两边的 id 撞不到一起。
     // 子代理只认 start、班组任一事件都算(它们在自己的循环里读什么,父回合看不见),这两条照旧在事件到达时置位。
     // 只写内存里这一份会话,随引擎既有的 saveSession 落盘(09 每批工具之后都存一次:读进来的内容进 providerHistory
@@ -5246,7 +5240,7 @@ async function runSessionTurn(input) {
       } finally { told.over(); if (driverAuto) driverAutoSessions.delete(session.id); }
     };
     // 116-5a(27 号文 §11.8「线程自动摘要」)：首回合的线程要起名字。位置纪律:判据只在这里(三引擎共用本函数),
-    // 不在三个引擎里各钉一遍(自动命名 isUntitledSessionTitle 就是在 05/05b/09 各写了一遍,那是要避开的前例)。
+    // 不在各个引擎里各钉一遍(自动命名 isUntitledSessionTitle 就是在 05/09 各写了一遍,那是要避开的前例)。
     // 150 U6:起名【排在主回合之后】。修前首回合发起时就并行打一发起名请求,它比主回合的请求先到端点 ——
     // 单并发的本地端点(Ollama 默认一个槽)上主回合要排在它后面,首句出字被拖慢;而且起名的准备工作(读会话头、
     // 拼系统提示、过隐私网关)与主回合的发送前准备挤在同一个事件循环上。现在这里只登记「收工时要起名」,

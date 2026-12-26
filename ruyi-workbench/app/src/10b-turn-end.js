@@ -1,4 +1,4 @@
-// The end of a turn. The provider engine (09), Claude Code (05) and Kimi Code (05b) hand over what they know as plain data.
+// The end of a turn. The provider engine (09), Claude Code (05) hand over what they know as plain data.
 // Everything that has to happen once when a turn is over happens here, in one order: the files that changed, the summary with
 // its works and the delivery evidence, the message, the title, what the page changed meanwhile, the result of the task, the
 // last save, and then the notices. An engine keeps no copy of a step. dev-harness/unit/turn-end.test.js runs the same turn
@@ -49,7 +49,7 @@ const TurnEnd = (() => {
   // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
   // nothingSent: the model was never asked (09 endUnprepared), so a repetition does nothing twice. If it could not be saved, the class says that
   // too: the words added meanwhile are gone from the queue and stand only on the screen.
-  // ownTodos, ownHistory (provider history kept here), heard (words of an earlier turn that the model has read now, 05b unheardWords), recovered (the summary that replaced a lost native history was used),
+  // ownTodos, ownHistory (provider history kept here), heard (words of an earlier turn that the model has read now, 05b-cli-turn-prep unheardWords), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   async function finish(turn) {
     const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped, endedAt = Date.now();

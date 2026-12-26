@@ -78,7 +78,7 @@ const KimiLeftovers = (() => {
     return { restored: [], kept: [] };
   }
   // On the chain that the writer of 3.3 used, which a pause for maintenance waits for (13ag).
-  return Object.freeze({ takeBack: config => runKeyedChain(kimiMcpSyncChains, target(), () => takeBack(config)) });
+  return Object.freeze({ takeBack: config => runKeyedChain(connectorFileChains, target(), () => takeBack(config)) });
 })();
 
 MigrationHooks.takeBackFromKimi = config => KimiLeftovers.takeBack(config).catch(error => { logEvent({ kind: 'kimi_leftovers', skipped: String(error?.code || error?.message || error).slice(0, 200) }); return null; });

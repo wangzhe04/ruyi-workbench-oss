@@ -146,7 +146,7 @@ function stopFixture({ helper = false, backup = {}, hooks = {} } = {}) {
     WorkDataMaintenanceHooks: { prepareInfrastructure:()=>({}),closeInfrastructure:async()=>{events.push('toolbox','kimi');},begin() { events.push('begin'); return { idle: async () => events.push('drain'), assertIdle: () => events.push('idle'), retire: () => events.push('retired') }; } },
     turnSettlers: new Map([['owner', owner]]), activeAgentRuns: new Map(), stopAllActiveTurnsSync: () => events.push('stop'),
     PrivacyLocalDriveProbe: { stopSync() {} }, StewardHooks: {}, stopScheduler() {}, DocumentReadingHooks: { stop: () => events.push('documents') },
-    ToolboxHooks: { stopForDesktop: async () => events.push('toolbox') }, stopKimiModelProbes() {}, stopKimiServer: async () => events.push('kimi'),
+    ToolboxHooks: { stopForDesktop: async () => events.push('toolbox') },
     killAllMcpClients() {}, killAllShellSessions() {}, desktopLifetimeChildren: children,
     workDataInfrastructureFailureSet: false, LocalSecretCrypto: { helperMayStillRun: () => helper }, MediaImageHooks: { helperMayStillRun: silent },
     desktopLifetimeServer: { listening: true, close: callback => { events.push('listener'); callback(); }, closeAllConnections() {} }, ...hooks };
@@ -187,31 +187,6 @@ test('in the program itself the vault and the pictures have the question, so tha
   for (const name of STAY) assert.equal(app[name].helperMayStillRun(), false, name); assert.equal(app.WorkDataMaintenanceHooks.anyHelperMayStillRun(), false);
   const own = Object.getOwnPropertyDescriptor(app.MediaImageHooks, 'helperMayStillRun'); try { Object.defineProperty(app.MediaImageHooks, 'helperMayStillRun', { ...own, value: () => true }); assert.equal(app.WorkDataMaintenanceHooks.helperMayStillRun(), true, 'the pictures are not heard'); } finally { Object.defineProperty(app.MediaImageHooks, 'helperMayStillRun', own); }
 });
-function kimiStopFixture(starting=false){
-  const kimi=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src/05b-kimi-bridge.js'),'utf8'),timers=new Map();let timer=0,kills=0,aborts=0,releaseClose,releaseStart;
-  const child={pid:123,exitCode:null,signalCode:null,kill(){throw Error('must not kill only the wrapper');}},state={child:starting?null:child,port:12345,token:'synthetic',starting:null};
-  const closes=new WeakMap([[child,new Promise(resolve=>{releaseClose=resolve;})]]);
-  if(starting)state.starting=new Promise(resolve=>{releaseStart=()=>{state.child=child;resolve();};});
-  const context={kimiBridgeState:state,kimiHttpControllers:new Set([{abort(){aborts++;}}]),kimiChildCloses:closes,kimiServerClosing:false,
-    setTimeout(fn){timers.set(++timer,fn);return timer;},clearTimeout(id){timers.delete(id);},killChildTree(){kills++;}};
-  const stop=vm.runInNewContext(functionBlock(kimi,'stopKimiServer')+'\nstopKimiServer',context);
-  return {stop,state,timers,child,releaseClose,releaseStart,kills:()=>kills,aborts:()=>aborts};
-}
-test('Kimi helper exitCode and tree-kill request do not settle its close promise',async()=>{
-  const f=kimiStopFixture();let done=false;const pending=f.stop().then(()=>{done=true;});assert.equal(f.kills(),1);
-  f.child.exitCode=0;await tick();assert.equal(done,false);assert.equal(f.state.child,f.child);
-  assert.equal(f.timers.size,1,'only the final close deadline remains; no repeated PID kill');
-  f.releaseClose();await pending;assert.equal(f.state.child,null);assert.equal(f.timers.size,0);
-});
-test('an unobserved Kimi close deadline rejects and retains its child identity',async()=>{
-  const f=kimiStopFixture();const pending=f.stop();[...f.timers.values()][0]();
-  await assert.rejects(pending,/kimi_close_timeout/);assert.equal(f.state.child,f.child);
-});
-test('desktop stop aborts private Kimi HTTP and waits for a late starting helper and its actual close',async()=>{
-  const f=kimiStopFixture(true);let done=false;const pending=f.stop({shutdown:true}).then(()=>{done=true;});
-  assert.equal(f.aborts(),1);assert.equal(f.kills(),0);f.releaseStart();await tick();assert.equal(f.kills(),1);assert.equal(done,false);
-  f.releaseClose();await pending;assert.equal(done,true);
-});
 test('Toolbox desktop stop waits for startup and owned close without killing an adopted service',async()=>{
   const toolbox=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src/04f-toolbox-services.js'),'utf8');
   let releaseStart,releaseClose;const starting=new Promise(resolve=>{releaseStart=resolve;}),closed=new Promise(resolve=>{releaseClose=resolve;}),kills=[];
@@ -228,7 +203,7 @@ function infrastructureFixture(semantic){
   const context={WorkDataMaintenanceHooks:hooks,workDataMaintenance:{status:()=>({phase:state.phase})},DesktopLifetimeHooks:{normalCloseRequested:()=>state.normal},
     SemanticRuntimeHooks:semantic,
     PrivacyLocalDriveProbe:{stopSync:()=>events.push('drive')},ToolboxHooks:{stopAll:async()=>events.push('toolbox')},
-    stopKimiModelProbes:()=>events.push('probes'),stopKimiServer:async()=>events.push('kimi'),killAllMcpClients:()=>events.push('mcp'),killAllShellSessions:()=>events.push('shell')};
+    killAllMcpClients:()=>events.push('mcp'),killAllShellSessions:()=>events.push('shell')};
   const block=sliceBlock(maintenance,'// Completion obligations belong','WorkDataMaintenanceHooks.deferStewardWake');assert.ok(block.length>1500);
   vm.runInNewContext(block,context);return{hooks,events,state};
 }
@@ -237,7 +212,7 @@ test('closing waits for the close of every owned process, not for its exit',asyn
   f.state.normal=true;
   const child=new EventEmitter();child.pid=123;f.hooks.trackChild(child);
   const ticket=f.hooks.prepareInfrastructure({normalClose:true});let done=false;const pending=f.hooks.closeInfrastructure(ticket).then(()=>{done=true;});await tick();
-  assert.deepEqual(f.events,['drive','toolbox','probes','kimi','mcp','shell']);child.emit('exit',0);await tick();assert.equal(done,false);
+  assert.deepEqual(f.events,['drive','toolbox','mcp','shell']);child.emit('exit',0);await tick();assert.equal(done,false);
   child.emit('close',0);await pending;assert.equal(done,true);
   assert.throws(()=>f.hooks.admitHelper(),{code:'work_data.maintenance_busy'});
 });
@@ -251,13 +226,13 @@ test('a normal close may stop active owners only under the authenticated desktop
   const f=infrastructureFixture({shutdown:()=>assert.fail('desktop already stopped its model')});
   f.state.phase='waiting';assert.throws(()=>f.hooks.prepareInfrastructure({normalClose:true}),/not_idle/);
   f.state.normal=true;await f.hooks.closeInfrastructure(f.hooks.prepareInfrastructure({normalClose:true}));
-  assert.deepEqual(f.events,['drive','toolbox','probes','kimi','mcp','shell']);
+  assert.deepEqual(f.events,['drive','toolbox','mcp','shell']);
 });
 test('the original boot warmup owns all derived asynchronous work until every promise settles',async()=>{
   const router=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src/13-http-router.js'),'utf8');
   const events=[];let warmed,derived;const warm=new Promise(resolve=>{warmed=resolve;}),held=new Promise(resolve=>{derived=resolve;});
   const context={startScheduler:async()=>events.push('scheduler'),ToolboxHooks:{reconcile:async()=>events.push('toolbox')},ensureDesktopMcpWarm:()=>warm,MigrationHooks:{takeBackFromKimi:async()=>events.push('kimi file')},
-    syncMcpServersToClaude:()=>{events.push('claude');return held;},syncAgentCliMcpManifests:async()=>events.push('manifests'),getCapabilities:async()=>events.push('capabilities'),generateMcpConfig:async()=>'/synthetic/config',console:{log(){}}};
+    syncMcpServersToClaude:()=>{events.push('claude');return held;},getCapabilities:async()=>events.push('capabilities'),generateMcpConfig:async()=>'/synthetic/config',console:{log(){}}};
   const work=vm.runInNewContext(functionBlock(router,'warmWorkbenchServices')+'\nwarmWorkbenchServices',context);let done=false;const pending=work({}).then(()=>{done=true;});
   await tick();assert.deepEqual(events,['scheduler','toolbox']);warmed();await tick();assert.equal(done,false);assert.ok(events.includes('claude')&&events.includes('kimi file'));
   derived();await pending;assert.equal(done,true);
@@ -336,11 +311,11 @@ test('the late-bound drive host uses the original maintenance gate and preserves
 test('combined CLI spawn boundaries preserve maintenance admission and recheck the exact WT owner and permission fence after synchronous supersession',async()=>{
   const runtime=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src/04-permission-runtime.js'),'utf8');
   const dispatch=sliceBlock(runtime,'SessionExecutionHooks.assertDispatch =','// A logical driver');assert.ok(dispatch.length>250);
-  for(const file of ['05-claude-engine.js','05b-kimi-bridge.js']){
+  for(const file of ['05-claude-engine.js']){
     const text=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src',file),'utf8');
-    // Claude Code puts the mark of unread words back when the start is refused (05b tellWords), so its part ends with the catch.
-    const kimi=file.startsWith('05b-'),begin=text.indexOf(kimi?'    const spawnFence =':'  let spawnFence = null, child; try {');
-    const track=text.indexOf('WorkDataMaintenanceHooks.trackChild(child);',begin),end=text.indexOf('\n',kimi?track:text.indexOf('throw error; }',track));
+    // Claude Code puts the mark of unread words back when the start is refused (tellWords), so its part ends with the catch.
+    const begin=text.indexOf('  let spawnFence = null, child; try {');
+    const track=text.indexOf('WorkDataMaintenanceHooks.trackChild(child);',begin),end=text.indexOf('\n',text.indexOf('throw error; }',track));
     assert.ok(begin>0&&track>begin&&end>track);const boundary=text.slice(begin,end);
     for(const mode of ['accept','maintenance-closed','owner-replaced-at-stop','permission-revoked-at-stop']){
       const f=infrastructureFixture(),settlers=new Map(),children=new Map();let spawns=0,fenceValid=true;
@@ -353,7 +328,7 @@ test('combined CLI spawn boundaries preserve maintenance admission and recheck t
         stopSession(){children.delete(owner.sessionId);if(mode==='owner-replaced-at-stop')settlers.set(owner.sessionId,{});if(mode==='permission-revoked-at-stop')fenceValid=false;},
         cp:{spawn(){spawns++;return Object.assign(new EventEmitter(),{pid:222,exitCode:null,signalCode:null});}}};
       vm.createContext(context);vm.runInContext(functionBlock(runtime,'assertSessionExecutionOwner')+'\n'+dispatch,context);
-      const run=vm.runInContext('(async()=>{'+(kimi?'let child;':'')+boundary+'\nreturn child;})',context);
+      const run=vm.runInContext('(async()=>{'+boundary+'\nreturn child;})',context);
       if(mode==='accept'){const child=await run();assert.equal(spawns,1);child.emit('close',0);await f.hooks.awaitChild(child);}
       else{await assert.rejects(run(),{code:mode==='maintenance-closed'?'work_data.maintenance_busy':mode==='owner-replaced-at-stop'?'STEWARD_TURN_CANCELLED':'PERMISSION_REVOKED'});assert.equal(spawns,0);}
     }

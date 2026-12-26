@@ -219,7 +219,7 @@ test('on-to-off host history migration restores old values without secretly enab
 });
 
 test('actual turn admission owns a delayed off-history migration before a second source can enter', async () => {
-  app.__eval("detectClaudePath = () => ''; detectKimiPath = () => ''; maybeWriteThreadBrief = async () => {}; runOpenAiTurn = async function({ session, onEvent }) { await saveSession(session); onEvent({ type: 'result', ok: true }); };");
+  app.__eval("detectClaudePath = () => ''; maybeWriteThreadBrief = async () => {}; runOpenAiTurn = async function({ session, onEvent }) { await saveSession(session); onEvent({ type: 'result', ok: true }); };");
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ configSchema: 14, privacyModeV1: 'off', credentialEncryptionV1: false,
     activeProvider: 'migration-fixture', providers: [{ id: 'migration-fixture', type: 'openai-compat', model: 'fixture-model', baseUrl: 'https://fixture.invalid/v1', apiKey: '' }],
     defaultWorkspace: work, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, importAgentInstructions: false, stewardEnabledV1: false,

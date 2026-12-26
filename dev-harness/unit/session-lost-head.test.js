@@ -12,7 +12,7 @@ let api = null; const FOLDER = path.join(root, '项目'), HOME = path.join(root,
 const settle = async () => { for (const copy of copies) { await Promise.allSettled([...copy.sessionWriteChains.values()]); await copy.flushSessionIndex(); await copy.flushWorkbenchLogs({ allowFailure: true }); } };
 // `begin`: what 13 startServer does with the chats before anybody can ask for them.
 async function start({ begin = true } = {}) {
-  if (api) await settle(); copies.push(api = require('../lib/server-internals').loadServerInternals(NAMES, { withEval: true })); for (const name of ['detectClaudePath', 'detectKimiPath']) api.__eval(name + " = () => ''");
+  if (api) await settle(); copies.push(api = require('../lib/server-internals').loadServerInternals(NAMES, { withEval: true })); for (const name of ['detectClaudePath']) api.__eval(name + " = () => ''");
   if (begin) { await api.invalidateSessionIndex(); await api.restoreLostSessions(); } return api;
 }
 const config = more => { fs.mkdirSync(path.join(root, '数据', 'logs'), { recursive: true }); fs.writeFileSync(path.join(root, '数据', 'config.json'), JSON.stringify({ configSchema: 7, defaultWorkspace: HOME, stewardEnabledV1: true, stewardProviderId: 'fake', activeProvider: 'fake', providers: [PROVIDER], desktopMcp: { enabled: false, autodetect: false }, autoImportClaudeCodeMcp: false, ...more })); };

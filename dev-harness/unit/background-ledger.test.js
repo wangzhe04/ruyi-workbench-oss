@@ -12,7 +12,7 @@ const NAMES = ['paths', 'flushWorkbenchLogs', 'flushSessionIndex', 'sessionWrite
 const copies = [];
 function start() {
   const api = require('../lib/server-internals').loadServerInternals(NAMES, { withEval: true }), replace = (name, value) => api.__eval(`value => { ${name} = value; }`)(value); copies.push(api);
-  replace('readConfig', async () => ({ agentAutoWake: false })); for (const name of ['detectClaudePath', 'detectKimiPath']) replace(name, () => '');     // asking this computer for its CLI takes seconds
+  replace('readConfig', async () => ({ agentAutoWake: false })); for (const name of ['detectClaudePath']) replace(name, () => '');     // asking this computer for its CLI takes seconds
   api.heard = []; api.RUYI_EVENTS.subscribe((name, data) => { if (name === 'background.completed') api.heard.push(data); }); return api;
 }
 const settle = async api => { await Promise.allSettled([...api.sessionWriteChains.values()]); await api.flushSessionIndex(); await api.flushWorkbenchLogs({ allowFailure: true }); };

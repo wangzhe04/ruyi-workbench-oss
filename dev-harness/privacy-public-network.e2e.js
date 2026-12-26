@@ -14,7 +14,7 @@ const app = require('./lib/server-internals').loadServerInternals(['PrivacyCore'
 const fixture = require('./lib/privacy-test-fixture').fixture();
 app.PrivacyCore.configHooks.sealLocal = fixture.vault.sealLocal; app.PrivacyCore.configHooks.openLocal = fixture.vault.openLocal;
 const control = app.__eval(`(() => {
-  const state = { executions: [] }; detectClaudePath = () => ''; detectKimiPath = () => ''; maybeWriteThreadBrief = async () => {};
+  const state = { executions: [] }; detectClaudePath = () => ''; maybeWriteThreadBrief = async () => {};
   const execute = toolCall;
   toolCall = async (name, args, context) => { state.executions.push({ name, args: structuredClone(args) }); return execute(name, args, context); };
   return state;

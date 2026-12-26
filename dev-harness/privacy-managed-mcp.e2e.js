@@ -27,7 +27,7 @@ async function resetClients(clearTraffic = true) {
 const catalog = [{ uri: 'fixture://one', name: secret, description: personal, mimeType: 'text/plain' }, { uri: 'fixture://binary', name: 'Binary refusal fixture', mimeType: 'text/plain' }];
 function rpc(res, payload) { if (res.sseResponse) return res.sseResponse.write('event: message\ndata: ' + JSON.stringify(payload) + '\n\n'); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(payload)); }
 (async () => {
-  app.__eval('networkAnchors = () => []; detectClaudePath = () => ""; detectKimiPath = () => ""; maybeWriteThreadBrief = async () => {};');
+  app.__eval('networkAnchors = () => []; detectClaudePath = () => ""; maybeWriteThreadBrief = async () => {};');
   server = http.createServer(async (req, res) => {
     if (req.url === '/sse') {
       eventStream = res; res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('event: endpoint\ndata: /messages\n\n');

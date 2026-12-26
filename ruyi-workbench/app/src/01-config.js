@@ -46,7 +46,6 @@ function defaultConfig() {
     // ({engine:'openai',providerId,model} | {engine:'agent',agentCliType,model});没有记录时是 null。
     lastUsedEngineRoute: null,
     claudePath: detectClaudePath(),
-    kimiPath: detectKimiPath(),
     defaultWorkspace: os.homedir(),
     // 2026-10 拍板:出厂档是「智能自动」。只管没有存过档的新配置 —— 老用户 config.json 里已有的档原样保留;
     // 「切到」智能自动 / 全自动仍要二次确认(01e PERMISSION_MODES_REQUIRING_CONFIRM),那道门防的是被悄悄放开,
@@ -942,10 +941,6 @@ function normalizeConfig(raw, opts = {}) {
       config.lastUsedEngineRoute = clean;
       changed = true;
     }
-  }
-  for (const key of ['kimiPath']) {
-    if (typeof config[key] !== 'string') { config[key] = ''; changed = true; }
-    else config[key] = config[key].trim().slice(0, 2000);
   }
   {
     const cleanDefaultWorkspace = normalizeWorkspacePathString(config.defaultWorkspace) || os.homedir();
@@ -2256,7 +2251,7 @@ async function ensureDirsForConfigRead() {
 //     照旧每次重读(与修前逐字节同),窗口过后才开始命中;窗口之后再发生的改写,mtime 必然比戳老的那一刻新,不会撞。
 //   · 戳要在读盘【之前】取:取戳与读之间文件被换掉,存下的是「旧戳 + 新内容」,下次戳对不上 → 只会多读一次;反过来取会
 //     存成「新戳 + 旧内容」= 陈旧命中。
-//   · 归一化的输出里还有【运行时输入】不在文件里:detectClaudePath/detectKimiPath 的探测结果(60 s 过期后台重探)、
+//   · 归一化的输出里还有【运行时输入】不在文件里:detectClaudePath 的探测结果(60 s 过期后台重探)、
 //     resolveClaudeLauncher 的解析结果(Windows 上 claude.cmd → claude.exe)。命中时重取这三样,与填缓存时不一致就当未命中
 //     (顺带保住「每次读配置都会碰一下探测记忆、过期则触发后台重探」这个旧副作用)。
 //   · 调用方会就地改返回值(mutateConfig 的 mutator 就是),所以缓存里只放一份没人拿过的快照,每次命中给一份深拷贝
@@ -2264,7 +2259,7 @@ async function ensureDirsForConfigRead() {
 //   · 只缓存「干净读」:读盘成功、JSON 合法、不是从 .prev 恢复、归一化没有要回写的迁移(changed=false)。降级/恢复/迁移
 //     路径全部照旧走完整流程(它们有写盘或降级状态副作用)。
 const CONFIG_CACHE_MIN_AGE_MS = 2500;
-let configReadCache = null;   // { key, claudeProbe, kimiProbe, snapshot }
+let configReadCache = null;   // { key, claudeProbe, snapshot }
 const configRepairStamps = new WeakMap();
 async function configFileStamp() {
   try {
@@ -2283,7 +2278,7 @@ function configReadCacheLookup(stamp) {
   const cache = configReadCache;
   if (!cache || !stamp || cache.key !== stamp.key) return null;
   try {
-    if (detectClaudePath() !== cache.claudeProbe || detectKimiPath() !== cache.kimiProbe) return null;
+    if (detectClaudePath() !== cache.claudeProbe) return null;
     if (resolveClaudeLauncher(cache.snapshot[CONFIG_GIVEN_CLAUDE_PATH]) !== cache.snapshot.claudePath) return null;
     return cloneConfigSnapshot(cache.snapshot);
   } catch { configReadCache = null; return null; }
@@ -2292,7 +2287,7 @@ function configReadCacheStore(stamp, config) {
   configReadCache = null;
   if (!stamp || (Date.now() - stamp.mtimeMs) < CONFIG_CACHE_MIN_AGE_MS) return;   // 刚改过(或时钟在未来):不信戳
   try {
-    configReadCache = { key: stamp.key, claudeProbe: detectClaudePath(), kimiProbe: detectKimiPath(), snapshot: cloneConfigSnapshot(config) };
+    configReadCache = { key: stamp.key, claudeProbe: detectClaudePath(), snapshot: cloneConfigSnapshot(config) };
   } catch { configReadCache = null; }
 }
 function configRecoveryCredentialChoice(raw, lastChoice, hasNonemptyVault) {
@@ -2892,115 +2887,14 @@ async function restoreClaudeDesktopEntry(config) {
   return false;
 }
 
-// 架构还债批 4:把如意的 MCP 清单推给「从自己的用户配置文件读 MCP」的 CLI —— 登记表(01f)各项的 syncMcpManifest
-// (现在没有一家真推:Claude 每回合走 --mcp-config 命令行参数,Kimi Code 已停用)。三处都调这一个:
-//   · 13 startServerInner 启动预热:syncAgentCliMcpManifests(config) —— 只推选中的那家;
-//   · 连接器变了(下面 connectorsToClis):(config, null, { requireWorkbenchMcp: true }) —— 工作台 MCP 开着才推;没选中、但手里有如意条目的那家
-//     也推(某条线程自己用着它,05b 在它的回合里写过);
-//   · 06k applyConfigPatch 改了 agentCliType / includeWorkbenchMcp:(next, current) —— 选中的那家推一次;从某一家切走时,
-//     对被切走的那家用 includeWorkbenchMcp:false 再推一次,把如意接管的条目清掉(还原成接管前的样子)。
-// 先推选中的、再清切走的;两步都 await(各家同步函数自己吞错,失败不阻断配置保存)。
-async function syncAgentCliMcpManifests(config, previousConfig = null, { requireWorkbenchMcp = false } = {}) {
-  const selected = AGENT_CLI_TYPES[normalizeAgentCliType(config && config.agentCliType)];
-  if (!requireWorkbenchMcp || config.includeWorkbenchMcp) await selected.syncMcpManifest(AGENT_CLI_HOST, config);
-  if (requireWorkbenchMcp) for (const other of Object.values(AGENT_CLI_TYPES)) if (other !== selected && await other.holdsMcpManifest(AGENT_CLI_HOST)) await other.syncMcpManifest(AGENT_CLI_HOST, config);
-  if (!previousConfig) return;
-  const previous = AGENT_CLI_TYPES[normalizeAgentCliType(previousConfig.agentCliType)];
-  if (previous.id !== selected.id) await previous.syncMcpManifest(AGENT_CLI_HOST, { ...config, includeWorkbenchMcp: false });
-}
-
-// A connector was added, changed, switched, removed or imported: the settings of the CLIs follow at once, for they also start it when
-// they are used without Ruyi. Nobody has to wait for Claude Code (one start of its program for every new entry). The promise is the
-// one of the files that are written here: one after the other, each with the settings of its moment, so that the last one counts.
-// Settings that could not be read take nothing out.
-function connectorsToClis(config) {
+// A connector was added, changed, switched, removed or imported: Claude Code's own settings follow at once, for it also starts the
+// connector when it is used without Ruyi. Nobody has to wait for it (one start of its program for every new entry).
+async function connectorsToClis(config) {
   void syncMcpServersToClaude(config).catch(() => {});
-  return runKeyedChain(kimiMcpSyncChains, 'connectors', async () => {
-    const now = await readConfig();
-    if (!now.privacyPolicyRecoveryRequiredV1) await syncAgentCliMcpManifests(now, null, { requireWorkbenchMcp: true });
-  }).catch(() => {});
 }
 
-// v2.8: Kimi Code reads user MCP declarations from $KIMI_CODE_HOME/mcp.json (default ~/.kimi-code/mcp.json) and currently has no
-// per-invocation --mcp-config flag. Merge Ruyi's declarations into that file without removing unrelated
-// user entries. Turn-specific loopback fields are inherited from the spawned Kimi process environment.
-// hunt2-engines#14:这是一段「读 mcp.json + 读所有权旁账 → 合并 → 写两份文件」的读改写。修前不串行:每个 Kimi 回合起手
-// (05b includeWorkbenchMcp)、启动预热、配置保存都会调它,两路并发时后写的一方基于旧快照把先写的一方盖掉 ——
-// managedIds / previous(接管前的原条目)一旦丢了,关掉工作台 MCP 时就还原不回用户原来的条目。按目标文件串行。
-const kimiMcpSyncChains = new Map();
-function syncMcpServersToKimi(config) {
-  const kimiDir = String(process.env.KIMI_CODE_HOME || '').trim() || path.join(os.homedir(), '.kimi-code');
-  return runKeyedChain(kimiMcpSyncChains, path.join(kimiDir, 'mcp.json'), () => syncMcpServersToKimiNow(config, kimiDir));
-}
-async function syncMcpServersToKimiNow(config, kimiDir) {
-  try {
-    await ensureDirs();
-    const target = path.join(kimiDir, 'mcp.json');
-    const sidecar = path.join(paths.data, 'kimi-mcp-sync.json');
-    // 用户自己的 mcp.json:读不动 / 不是合法 JSON 对象就整次同步跳过(不写 mcp.json,也不写所有权旁账 —— 旁账记的是
-    // 「写进去了什么」,没写就不能记)。修前当成空对象继续合并再写回,会把用户的其它条目整份覆盖掉。见 readUserJsonObjectForMerge。
-    const read = await readUserJsonObjectForMerge(target);
-    if (!read.ok) {
-      logEvent({ kind: 'kimi_mcp_sync_skipped', file: target, reason: read.reason });
-      return;
-    }
-    const current = read.value;
-    if (!current.mcpServers || typeof current.mcpServers !== 'object' || Array.isArray(current.mcpServers)) current.mcpServers = {};
-    // 哪些条目是我们写进去的、接管前用户原来写的是什么。读不了就整次跳过(外层 catch):当成空的,用户原来的条目就再也还不回去了。
-    const ownership = { managedIds: [], previous: {}, ...await readJsonForUpdate(sidecar, value => typeof value === 'object' && !Array.isArray(value)) };
-    if (!Array.isArray(ownership.managedIds)) ownership.managedIds = [];
-    if (!ownership.previous || typeof ownership.previous !== 'object') ownership.previous = {};
-    let generatedServers = {};
-    if (config.includeWorkbenchMcp !== false) {
-      const generatedPath = await generateMcpConfig();
-      const generated = safeJsonParse(await fsp.readFile(generatedPath, 'utf8'), {}) || {};
-      generatedServers = generated.mcpServers || {};
-    }
-    // W2 迁移中心:Kimi 现在也是自动导入的来源。从 Kimi 导进来的条目本来就在它自己的 mcp.json 里 ——
-    // 不写回、不接管所有权(否则用户在 Kimi 里删掉它,下次同步又写回去,与 claude-code 来源同一个闭环)。
-    for (const item of (Array.isArray(config.externalMcpServers) ? config.externalMcpServers : [])) {
-      if (item && item.origin === 'kimi') delete generatedServers[String(item.id)];
-    }
-    const resolvedServers = new Map(resolveExternalMcpServers(config).map(server => [String(server.id), server]));
-    const nextIds = new Set(Object.keys(generatedServers));
-    // Restore entries that existed before Ruyi took ownership when a server is disabled or removed.
-    for (const id of ownership.managedIds) {
-      if (nextIds.has(id)) continue;
-      if (ownership.previous[id] == null) delete current.mcpServers[id];
-      else current.mcpServers[id] = ownership.previous[id];
-      delete ownership.previous[id];
-    }
-    for (const [id, server] of Object.entries(generatedServers)) {
-      if (!ownership.managedIds.includes(id)) {
-        ownership.previous[id] = Object.prototype.hasOwnProperty.call(current.mcpServers, id) ? current.mcpServers[id] : null;
-      }
-      // Kimi infers transport from `command`/`url`; Claude's legacy `type: stdio` field is unnecessary.
-      const kimiServer = { ...server };
-      delete kimiServer.type;
-      const resolved = resolvedServers.get(id);
-      if (resolved) {
-        for (const key of ['startupTimeoutMs', 'toolTimeoutMs', 'enabledTools', 'disabledTools']) {
-          if (resolved[key] !== undefined) kimiServer[key] = resolved[key];
-        }
-        if (resolved.bearerTokenEnvVar) kimiServer.bearerTokenEnvVar = resolved.bearerTokenEnvVar;
-      }
-      // Kimi's MCP transport defaults to 60 s per tool call. Ruyi's own long-running bridge and ACC
-      // both intentionally support longer operations, so advertise a matching transport budget.
-      if (id === RUYI_MCP_SERVER_ID) {
-        kimiServer.startupTimeoutMs = Math.max(Number(kimiServer.startupTimeoutMs) || 0, 60000);
-        kimiServer.toolTimeoutMs = Math.max(Number(kimiServer.toolTimeoutMs) || 0, 900000);
-      } else if (id === 'ai-computer-control') {
-        kimiServer.startupTimeoutMs = Math.max(Number(kimiServer.startupTimeoutMs) || 0, 60000);
-        kimiServer.toolTimeoutMs = Math.max(Number(kimiServer.toolTimeoutMs) || 0, 650000);
-      }
-      current.mcpServers[id] = kimiServer;
-    }
-    ownership.managedIds = [...nextIds];
-    await fsp.mkdir(kimiDir, { recursive: true });
-    await atomicWriteJson(target, JSON.stringify(current, null, 2));
-    await atomicWriteJson(sidecar, JSON.stringify(ownership, null, 2));
-  } catch { /* non-fatal: Kimi still retains its built-in tools */ }
-}
+// What takes back the entries that earlier versions wrote into the settings file of Kimi Code (13bx) runs one at a time on this.
+const connectorFileChains = new Map();
 
 // 启动时自动映射本机 Claude Code 的 MCP(读 ~/.claude.json 的 mcpServers)进 Ruyi 的 externalMcpServers。
 // 与 syncMcpServersToClaude(把 Ruyi 的同步到 Claude)互为逆方向:这里是把 Claude 原生注册的拉回 Ruyi。
@@ -3077,7 +2971,7 @@ function agentMcpImportSources() {
     { origin: 'kimi', label: 'Kimi Code', file: path.join(homes.kimi, 'mcp.json') },
   ];
 }
-// Kimi 的 mcp.json 里有一部分是如意自己 syncMcpServersToKimi 写过去的(所有权记在 <data>/kimi-mcp-sync.json)。
+// Kimi 的 mcp.json 里有一部分是如意(3.3 及更早)自己写过去的(所有权记在 <data>/kimi-mcp-sync.json)。
 // 那些不是「Kimi 的连接器」,导回来就是如意连如意的回环 —— 一律排除。
 async function kimiMcpManagedIds() {
   try {
@@ -3324,13 +3218,7 @@ function invalidateClaudePathCache() { _claudePathProbe = null; _cliProbeGenerat
 // 02e 也要用)。登记项里要用本模块实现的钩子,经下面这个宿主拿 —— 01f 自己不引用 01 的符号。
 const AGENT_CLI_HOST = Object.freeze({
   detectClaudePath: () => detectClaudePath(),
-  detectFromInstallCandidates: type => detectAgentCliPath(type),
-  resolveKimiNpmEntry: (command, at) => resolveKimiNpmEntry(command, at),
-  bundledNodeExe: () => bundledNodeExe(),
-  syncMcpServersToKimi: config => syncMcpServersToKimi(config),
-  kimiMcpManagedIds: () => kimiMcpManagedIds(),
 });
-let _agentCliPathProbe = new Map(); // type -> { at, value }
 
 let bootCliPathProbes = null; // Only initialized by a real serve startup, never by config reads.
 function queueBootCliPathProbe(probe) {
@@ -3350,15 +3238,6 @@ function beginBootCliPathProbes() {
       if (generation === _cliProbeGeneration) _claudePathProbe = { at: Date.now(), value };
     });
   }
-  if (!_agentCliPathProbe.has('kimi')) {
-    const provisional = { at: Date.now(), value: '' };
-    _agentCliPathProbe.set('kimi', provisional);
-    queueBootCliPathProbe(async () => {
-      const value = await detectAgentCliPathUncachedAsync('kimi');
-      if (generation === _cliProbeGeneration) _agentCliPathProbe.set('kimi', { at: Date.now(), value });
-      else if (_agentCliPathProbe.get('kimi') === provisional) _agentCliPathProbe.delete('kimi');
-    });
-  }
 }
 function finishBootCliPathProbes() {
   if (bootCliPathProbes) bootCliPathProbes.beforeListen = false;
@@ -3376,18 +3255,7 @@ async function waitForBootCliPathProbes() {
 
 function agentCliProbeSpawn(command) {
   const isScript = /\.cjs$/i.test(command);
-  const kimiEntry = isScript ? '' : resolveKimiNpmEntry(command, { everywhere: true });
-  const nodeExe = kimiEntry ? bundledNodeExe() : '';
-  return isScript ? { command: process.execPath, args: [command, '--version'], opts: {} }
-    : (kimiEntry && nodeExe ? { command: nodeExe, args: [kimiEntry, '--version'], opts: {} } : batchSafeSpawn(command, ['--version'], { everywhere: true }));
-}
-function probeAgentCliLauncher(command) {
-  if (!command) return false;
-  try {
-    const s = agentCliProbeSpawn(command);
-    const ok = cp.spawnSync(s.command, s.args, { stdio: 'ignore', windowsHide: true, timeout: 4000, ...launchOptions(s) });
-    return !ok.error && ok.status === 0;
-  } catch { return false; }
+  return isScript ? { command: process.execPath, args: [command, '--version'], opts: {} } : batchSafeSpawn(command, ['--version'], { everywhere: true });
 }
 // 探测结果三态('ok' | 'missing' | 'slow')。spawnProbeAsync 带 timeout 选项:到点 Node 杀掉子进程,close 事件给
 // status=null 且【没有 error】—— 与「启动器根本起不来」(spawn 的 'error':ENOENT/EACCES…)、「--version 退出码非 0」
@@ -3405,70 +3273,13 @@ async function probeAgentCliLauncherVerdictAsync(command) {
     return agentCliProbeVerdict(await spawnProbeAsync(s.command, s.args, launchOptions(s)));
   } catch { return 'missing'; }
 }
-async function probeAgentCliLauncherAsync(command) {   // 128f-⑬:后台重探用,判据与上面同步版逐字相同(只有 'ok' 为真)
+async function probeAgentCliLauncherAsync(command) {   // 128f-⑬:后台重探用(只有 'ok' 为真)
   return (await probeAgentCliLauncherVerdictAsync(command)) === 'ok';
 }
-function agentCliInstallCandidates(type) {
-  if (!isAgentCliType(type)) return [];
-  return AGENT_CLI_TYPES[type].installCandidates({ env: process.env, home: os.homedir(), join: (...parts) => path.join(...parts) });
-}
-function agentCliProbeable(candidate) {
-  // Explicit/absolute candidates must exist; bare commands are resolved by the launcher/PATH.
-  return !((path.isAbsolute(candidate) || /[\\/]/.test(candidate)) && !fs.existsSync(candidate));
-}
-async function detectAgentCliPathUncachedAsync(type) {
-  for (const candidate of agentCliInstallCandidates(type)) {
-    if (!agentCliProbeable(candidate)) continue;
-    if (await probeAgentCliLauncherAsync(candidate)) return candidate;
-  }
-  return '';
-}
-function detectAgentCliPath(type) {
-  const cached = _agentCliPathProbe.get(type);
-  if (cached) {
-    // 128f-⑬:过期先答旧值、后台重探(同 detectClaudePath 头注)。
-    if (Date.now() - cached.at >= CLAUDEPATH_CACHE_MS) {
-      refreshInBackground('agent:' + type, async () => {
-        const generation = _cliProbeGeneration;
-        const fresh = await detectAgentCliPathUncachedAsync(type);
-        if (generation === _cliProbeGeneration) _agentCliPathProbe.set(type, { at: Date.now(), value: fresh });
-      });
-    }
-    return cached.value;
-  }
-  let value = '';
-  for (const candidate of agentCliInstallCandidates(type)) {
-    if (!agentCliProbeable(candidate)) continue;
-    if (probeAgentCliLauncher(candidate)) { value = candidate; break; }
-  }
-  _agentCliPathProbe.set(type, { at: Date.now(), value });
-  return value;
-}
-function detectKimiPath() { return detectAgentCliPath('kimi'); }
 function selectedAgentCli(config) {
   const meta = AGENT_CLI_TYPES[normalizeAgentCliType(config && config.agentCliType)];
   const detected = meta.detectPath(AGENT_CLI_HOST);
   return { ...meta, path: meta.retired ? '' : String(config && config[meta.pathKey] || detected || ''), detected };   // a path typed in for a retired program starts nothing
-}
-function resolveKimiNpmEntry(command, at) {
-  const raw = String(command || '').trim();
-  if (!/(?:^|[\\/])kimi(?:\.(?:cmd|ps1))?$/i.test(raw)) return '';
-  let shim = raw;
-  if (!path.isAbsolute(shim) && !/[\\/]/.test(shim)) {
-    const names = [...new Set([shim, 'kimi.cmd', 'kimi.ps1'])];
-    outer: for (const dir of programFolders(at)) {
-      for (const name of names) {
-        const candidate = path.join(dir, name);
-        if (fs.existsSync(candidate)) { shim = candidate; break outer; }
-      }
-    }
-  }
-  const dir = path.dirname(path.resolve(shim));
-  const entries = [
-    path.resolve(dir, '..', '@moonshot-ai', 'kimi-code', 'dist', 'main.mjs'),
-    path.resolve(dir, 'node_modules', '@moonshot-ai', 'kimi-code', 'dist', 'main.mjs'),
-  ];
-  return entries.find(candidate => fs.existsSync(candidate)) || '';
 }
 // 未登记的类型同 selectedAgentCli 口径归到 claude(即 batchSafeSpawn)。
 function prepareAgentCliSpawn(type, command, args, at) {
@@ -3513,7 +3324,7 @@ async function agentCliLauncherOkSoon(command) {
   try { return await Promise.race([look, new Promise(resolve => { timer = setTimeout(() => resolve(null), AGENT_CLI_STATUS_WAIT_MS); })]); }
   finally { clearTimeout(timer); }
 }
-// 回合入口(05 runClaudeTurn / 05b ensureKimiServer)问「选中的 CLI 启动器能不能用」。修前直接 spawnSync「<cli> --version」
+// 回合入口(05 runClaudeTurn)问「选中的 CLI 启动器能不能用」。修前直接 spawnSync「<cli> --version」
 // (最长 4 s):每个回合都把整个事件循环钉住一次,超时还被当成「未检测到 CLI」把用户的输入挡在门外。现在:
 //   · 异步探(不钉事件循环);
 //   · 只有判定「缺失」(起不来 / 退出码非 0)才拒绝回合,超时算「在,只是慢」放行 —— 真起不来,后面的 spawn 自己会报;
@@ -3532,7 +3343,7 @@ async function agentCliLauncherUsable(command) {
   }
   return true;
 }
-function invalidateAgentCliPathCaches() { invalidateClaudePathCache(); _agentCliPathProbe = new Map(); _agentCliLauncherOk.clear(); _agentCliLauncherPresent.clear(); }
+function invalidateAgentCliPathCaches() { invalidateClaudePathCache(); _agentCliLauncherOk.clear(); _agentCliLauncherPresent.clear(); }
 
 // Claude Code normally writes UTF-8, but its Windows launcher can forward a local
 // command failure in the active ANSI code page.  Decode GB18030 only after UTF-8
@@ -4179,7 +3990,7 @@ function bridgedEnvKeyStripped(key) {
 }
 // 后续补漏(审计 A① 的 CLI 直挂面):toolLoadingMode:'full' 的会话与 exec 档 Claude DAG 节点把桥接服务器直接写进
 // --mcp-config,由 Claude CLI 自己 spawn —— 子进程环境 = CLI 的环境叠条目 env。CLI 的环境里有工作台注入的模型密钥
-// (buildClaudeCliEnv),Kimi 进程的环境里还有回合级 WCW_TOKEN 等(05b 靠继承把它们交给如意的 MCP 子进程),
+// (buildClaudeCliEnv),
 // 修前 ACC 的 get_environment_variable 一问就拿到。配置文件只能【加/盖】变量、不能删,所以把这些键在条目 env 块里
 // 盖成空串:固定一组已知凭据键,再加本进程环境里此刻存在的其它 WCW_*(被别的如意回合拉起时继承来的)。
 // 条目自己声明的 env 叠在最后,照常生效(与 04 同口径)。
@@ -4606,7 +4417,7 @@ function authorizeRoute(req, method, pathname) {
         return originOk(req) ? null : 'cross-origin request rejected';
       // 3.0 收口走查(第四波):body-token 的 token 在请求体里,handler 要先把体读完(上限 128MB)才验得了 —— 修前这一档对所有请求放行,
       // 任意网页 `fetch(…, {mode:'no-cors', body: 'a'.repeat(1e8)})`(简单请求,无预检)就能让工作台每请求缓冲约 100MB(实测 RSS
-      // 106→297MB),并发几发足以压垮进程。合法调用方(MCP 子进程 / Kimi 桥的 node 回环)不带 Origin / Sec-Fetch-*;
+      // 106→297MB),并发几发足以压垮进程。合法调用方(MCP 子进程的 node 回环)不带 Origin / Sec-Fetch-*;
       // 浏览器发来的只放同源,跨站在读体之前就拒。
       case 'body-token': {
         const secSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();

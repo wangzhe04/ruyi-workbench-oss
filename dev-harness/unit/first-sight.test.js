@@ -19,27 +19,26 @@ const read = async route => {
 const get = async route => JSON.parse((await read(route)).text);
 before(async () => {
   s.RUNTIME.token = 't';
-  s.__eval("_claudePathProbe = { at: Date.now(), value: '' }; _agentCliPathProbe.set('kimi', { at: Date.now(), value: '' }); detectDesktopMcp = () => null;");   // the programs of this computer stay out of it
+  s.__eval("_claudePathProbe = { at: Date.now(), value: '' }; detectDesktopMcp = () => null;");   // the programs of this computer stay out of it
   thread = (await s.createSession({ title: 'Of yesterday', cwd: HOME, engineRoute: { engine: 'openai', providerId: 'p', model: 'm' } })).id;
   await s.updateSessionMeta(thread, { permissionMode: 'plan' });
   server = http.createServer((req, res) => { Promise.resolve(s.serveApi(req, res, req.url.split('?')[0])).catch(error => s.sendError(res, error)); });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
-  // From here on both programs are looked for, and neither answers.
+  // From here on the program is looked for, and it does not answer.
   looks = s.__eval(`(() => {
     const looks = [];
     detectClaudePathUncachedAsync = () => new Promise(resolve => looks.push(resolve));
-    detectAgentCliPathUncachedAsync = () => new Promise(resolve => looks.push(resolve));
     probeAgentCliLauncherAsync = async () => true;
     return looks;
   })()`);
-  s.__eval('_claudePathProbe = null; _agentCliPathProbe.clear();');
+  s.__eval('_claudePathProbe = null;');
   s.beginBootCliPathProbes(); s.finishBootCliPathProbes();
   await new Promise(go => setImmediate(go));
-  assert.equal(looks.length, 2);
+  assert.equal(looks.length, 1);
 });
 after(async () => { for (const answer of looks || []) answer(''); server.closeAllConnections(); server.close(); await s.flushWorkbenchLogs(); fs.rmSync(HOME, { recursive: true, force: true }); });
 
-test('the list is built from the files and the thread is read while both programs are looked for', async () => {
+test('the list is built from the files and the thread is read while the program is looked for', async () => {
   await s.invalidateSessionIndex();   // as every start does; writing the new list reads the settings again
   assert.deepEqual((await get('/api/sessions')).sessions.map(row => row.id), [thread]);
   assert.deepEqual((await get('/api/missions?limit=200')).missions.map(row => row.sessionId), [thread], 'the column on the left');
@@ -83,7 +82,7 @@ test('a line of the list asks for the head of a thread and gets no message', asy
 test('answers carry no indentation', async () => { assert.equal((await read('/api/sessions')).text.includes('\n'), false); });
 
 test('once the programs have answered, the status has them', async () => {
-  looks[0]('C:\\found\\claude.exe'); looks[1]('');
+  looks[0]('C:\\found\\claude.exe');
   let status; for (let i = 0; i < 100; i++) { status = await get('/api/status'); if (!status.agentCliSearching) break; await new Promise(go => setTimeout(go, 20)); }
   assert.equal(status.agentCliSearching, undefined); assert.equal(status.detectedClaudePath, 'C:\\found\\claude.exe'); assert.equal('detectedKimiPath' in status, false, 'a program that is not started any more is not looked for');
   assert.equal(status.health.find(row => row.id === 'agent-cli').ok, true);

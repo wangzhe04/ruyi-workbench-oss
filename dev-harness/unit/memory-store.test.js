@@ -12,7 +12,7 @@ const NAMES = ['paths', 'flushWorkbenchLogs', 'saveMemory', 'readMemoryItem', 'd
   'memoryUsageFile', 'touchMemoryUsage', 'readMemoryUsageState', 'memoryRelationsFile', 'readMemoryRelations', 'writeMemoryRelations', 'proposeMemoryRelation', 'memoryProposalStateFile', 'readMemoryProposalState', 'writeMemoryProposalState'];
 function start(options) {
   const copy = require('../lib/server-internals').loadServerInternals(NAMES, { withEval: true, ...options });
-  for (const name of ['detectClaudePath', 'detectKimiPath']) copy.__eval(name + " = () => ''"); return copy;     // asking this computer for its CLI takes seconds
+  for (const name of ['detectClaudePath']) copy.__eval(name + " = () => ''"); return copy;     // asking this computer for its CLI takes seconds
 }
 let api = start(); const copies = [api], restart = options => { copies.push(api = start(options)); };
 fs.mkdirSync(api.paths.logs, { recursive: true }); fs.writeFileSync(api.paths.config, JSON.stringify({ configSchema: 7 }));

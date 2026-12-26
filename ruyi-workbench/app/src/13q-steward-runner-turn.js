@@ -1189,20 +1189,12 @@ function stewardRelayChannelFor(sessionId) {
   return { channel: 'turn' };
 }
 
-// Kimi Code 的计划、选择与表单(编号 kimi_ 开头,05b)只认选中的编号与填的格子,整句话它读不到:照旧递过去,计划就被取消,话也没了。
-// 打的字与一道普通提问的某个选项一字不差,就是选了它;其余回 null,要在卡片上答。批准计划、同意打开网址、填表都不靠打字:
-// 点头只在卡片上按,打一句「批准」不算(与 permission 那一支同一条)。
-function kimiChoiceByWords(message, [only, ...more]) {
-  const text = message.trim(), option = !more.length && only.id === 'kimi_question' && (only.options || []).find(item => item.id === text || item.label === text);
-  return option ? [{ questionId: only.id, selectedOptionIds: [option.id] }] : null;
-}
 
 // 执行单点。返回值就是工具/路由的稳定信封({ok:true,channel,…} 或 stewardFail(...))。
 // person(3.2,只有 13br 给):这句话是用户亲手打的(工作台或管家右栏)。通道判定逐字相同;不同的只有三处 —— 附件也能进正在跑的
 // 回合、可以带插话方式(queue | interrupt)、插不进去时原样交回引擎给的那个码(页面各有一句话)。
 // asked        = 说这句话的时候,页面上摆着这条线程的哪几道题(编号)。不在里面的那道题他没有看见,这句话就不是它的回答 —— 「好,继续」
 //                会答应一件他没读过的事。按钮替他说的话(重试、接着做)不带编号,从来不是回答。
-//                Kimi Code 的计划与提问只认「选了哪一项、填了什么」,整句话它读不到(kimiChoiceByWords)。
 // typedAsked   = 同一份清单,来自管家输入框里亲手打给线程的话(3.2.1)。没给 = 不是打的字(管家自己的按钮先把题摆给他看过)。
 // gone()       = 等的这一会儿里,说话的那个页面已经不在了(或他按了停止):什么都不递,话还在他的框里。
 // launch 由调用方传进来(13g 的 stewardLaunchTurn 带着它自己的决策日志锚点与 requestMeta),
@@ -1230,9 +1222,8 @@ async function stewardRelayDeliver(input) {
     decided = stewardRelayChannelFor(sid);
   }
   if (o.person && o.gone?.()) return stewardFail('thread.page_gone', 'the page has gone');
-  const rows = !decided.onCard ? [] : o.person ? kimiChoiceByWords(message, decided.questions) : null;
-  if (!rows) return o.person ? stewardFail('thread.choose_on_card', '它在等你在卡片上作答,光打字它收不到,这句话没有发出去。', { channel: 'answer', questionId: decided.questionId })
-    : stewardFail('choose_by_option', decided.questions.some(q => q?.from) ? '是它连接的一个服务在问用户,答案只能由用户自己在那扇窗口里填,没有递过去。请用户去那条线程里答,不要替他答。' : '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', sessionId: sid, questionId: decided.questionId });
+  if (decided.onCard) return o.person ? stewardFail('thread.choose_on_card', '它在等你在卡片上作答,光打字它收不到,这句话没有发出去。', { channel: 'answer', questionId: decided.questionId })
+    : stewardFail('choose_by_option', '是它连接的一个服务在问用户,答案只能由用户自己在那扇窗口里填,没有递过去。请用户去那条线程里答,不要替他答。', { channel: 'answer', sessionId: sid, questionId: decided.questionId });
   const seen = o.person ? (Array.isArray(o.asked) ? o.asked : []) : o.typedAsked;
   if (seen && decided.channel === 'answer' && !seen.includes(decided.questionId)) return stewardFail('thread.waits_answer', '它在等你回答一个问题,这句话没有发出去。先看一眼它问的是什么,再回答。', { channel: 'answer', questionId: decided.questionId });
 
@@ -1255,8 +1246,8 @@ async function stewardRelayDeliver(input) {
     // 用户这句话【就是】那道提问的答案。走与 /api/chat/answer 逐字相同的核心(13d 的 decideIntervention
     // 命令核心 + 04 的 normalizeQuestionAnswer),于是 CAS 行、审计、回合唤醒三样一个不少。
     const spoken = typeof o.answerText === 'function' ? o.answerText(message) : message;
-    const normalizedAnswer = normalizeQuestionAnswer({ content: spoken, answers: rows }, decided.questions);
-    if (!rows.length && normalizedAnswer.content !== spoken) return stewardFail('invalid_request', '回答过长，未提交。请精简或引用文件。', {
+    const normalizedAnswer = normalizeQuestionAnswer({ content: spoken, answers: [] }, decided.questions);
+    if (normalizedAnswer.content !== spoken) return stewardFail('invalid_request', '回答过长，未提交。请精简或引用文件。', {
       channel: 'answer', reason: 'answer_too_long', maxChars: normalizedAnswer.content.length,
     });
     const result = await decideIntervention({

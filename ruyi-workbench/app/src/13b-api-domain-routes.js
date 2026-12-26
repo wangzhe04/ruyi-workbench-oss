@@ -376,7 +376,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
 // 修前它们全是遗留字符串（{ok:false, error:'当前没有进行中的回合'}）。00-boot 的
 // normalizeApiErrorPayload 对不在 LEGACY_API_ERROR_CODES 表里的字符串一律派兜底码
 // api.request_failed，真话只剩在 message 里；而前端组合根的 apiErrText 是【码优先】的，
-// 于是屏幕上只剩一句「请求失败。」—— 服务端明明说的是「当前 Kimi 回合正在收尾，请作为下一条
+// 于是屏幕上只剩一句「请求失败。」—— 服务端明明说的是「回合正在收尾，请作为下一条
 // 消息发送」，那句话把该怎么做都告诉用户了，却被抹掉。
 //
 // 有码之后两件事才立得住：① 前端能按码兜底（回合已经结束 → 当新回合发出去），而不是去匹配
@@ -385,7 +385,6 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
 // normalizeApiErrorPayload 原样放行（既有消费者读 error.message，逐字不变）。
 const STEER_REFUSAL = Object.freeze({
   noLiveTurn: { code: 'steer.no_live_turn', message: '当前没有进行中的回合' },
-  kimiSettling: { code: 'steer.kimi_settling', message: '当前 Kimi 回合正在收尾，请作为下一条消息发送' },
   queueFull: { code: 'steer.queue_full', message: '插话队列已满' },
   turnLimit: { code: 'steer.queue_full', message: '本回合插话已达上限（' + STEER_QUEUE_MAX + ' 条或累计 ' + (3 * STEER_TEXT_MAX) + ' 字符），请在下一回合继续' },
   answerPending: { code: 'steer.answer_pending', message: '请先回答当前提问,再插话(避免插话被误收为答案)' },
@@ -438,17 +437,6 @@ async function steerSessionCore(input) {
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
   const reg = activeChildren.get(sessionId);
   if (!reg) return steerRefusal('noLiveTurn');
-  if (reg.kind === 'kimi-acp') {
-    // Kimi ACP 0.37.x has no native mid-prompt steering method. Keep the ACP process/session alive and
-    // enqueue a follow-up session/prompt immediately after the active prompt settles. This preserves native
-    // session continuity and is explicitly reported as queued (and therefore remains retractable).
-    if (reg.acceptingSteer === false) return steerRefusal('kimiSettling');
-    if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
-    if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
-    reg.steerQueue.push(attachments.length ? { text, attachments } : text);
-    logEvent({ kind: 'intervention', source: 'steer', protocol: 'kimi-acp-followup', sessionId });
-    return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, immediate: false, protocol: 'kimi-acp-followup' } };
-  }
   if (reg.kind === 'claude') {
     // 47a Phase A:Claude interactive 引擎 —— stdin 即时注入,无迭代边界队列。
     if (!reg.interactive) {

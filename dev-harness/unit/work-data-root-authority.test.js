@@ -37,14 +37,14 @@ async function fixture(mode = 'encrypted', baseAlias = false) {
   return { root, real, base, active, retained, pointer, manifest, ...m, owner: { roots: [canonical] } };
 }
 function guards(f, hooks = f.context.WorkDataRootHooks) {
-  const text = source('03-bridge-guard.js'), kimi = source('05c-kimi-search-policy.js');
+  const text = source('03-bridge-guard.js');
   const context = { path, fs, fsp, process, dataRoot: () => f.base, dataRootAliases: () => [], _dataRootReal: f.real, paths: f.paths, WorkDataRootHooks: hooks };
   if (hooks === null) delete context.WorkDataRootHooks;
   const chunks = [functionBlock(text, 'pathWithinRoot'), functionBlock(text, 'isSensitiveDataPath'),
     constBlock(text, 'WRITE_PROTECTED_DATA_DIRS'), constBlock(text, 'WRITE_PROTECTED_DATA_FILES'), functionBlock(text, 'isWriteProtectedDataPath'),
     constBlock(text, 'SENSITIVE_HARDLINK_FILES'), functionBlock(text, 'sensitiveFileIdentities'), functionBlock(text, 'isSensitiveHardlinkStat'), functionBlock(text, 'isSensitiveHardlinkAlias'),
-    functionBlock(source('11-native-tools.js'), 'sensitiveGlobsForRg'), functionBlock(kimi, 'kimiAcpSearchPathEqual'), functionBlock(kimi, 'kimiAcpSearchWithin'), functionBlock(kimi, 'kimiAcpSearchControlPlaneInside')];
-  return vm.runInNewContext(chunks.join('\n') + '\n({isSensitiveDataPath,isWriteProtectedDataPath,sensitiveFileIdentities,isSensitiveHardlinkAlias,sensitiveGlobsForRg,kimiAcpSearchControlPlaneInside});', context);
+    functionBlock(source('11-native-tools.js'), 'sensitiveGlobsForRg')];
+  return vm.runInNewContext(chunks.join('\n') + '\n({isSensitiveDataPath,isWriteProtectedDataPath,sensitiveFileIdentities,isSensitiveHardlinkAlias,sensitiveGlobsForRg});', context);
 }
 
 test('no manifest, including a missing base, keeps legacy root strings and exact paths without creating anything; the folder is plain, whatever its settings say', async () => {
@@ -138,11 +138,8 @@ test('unknown identity census under a selected authority refuses aliases rather 
   const file = path.join(f.root, 'file'); await fsp.writeFile(file, 'x'); await fsp.link(file, path.join(f.root, 'link'));
   assert.equal(await g.isSensitiveHardlinkAlias(file), true);
 });
-test('native ripgrep rejects control/generation roots but allows active ordinary content directories', async () => {
-  const f = await fixture(); await f.factory.bind(f.owner); const g = guards(f), info = { lexical: f.base, canonical: f.real };
-  for (const candidate of [f.real, path.join(f.real, '.work-data'), path.join(f.real, '.work-data', 'generations'), path.join(f.real, '.work-data', 'stages', 'x'), f.active, f.retained, path.join(f.active, '.work-data', 'x')]) assert.equal(g.kimiAcpSearchControlPlaneInside(candidate, info), null, candidate);
-  assert.equal(g.kimiAcpSearchControlPlaneInside(path.join(f.active, 'uploads'), info).length, 0, 'nothing to leave out');
-  assert.ok(g.kimiAcpSearchControlPlaneInside(f.root, info).some(folder => folder.toLowerCase() === f.real.toLowerCase()), 'a search in the folder above leaves the data out');
+test('what ripgrep leaves out of the data folder covers the generations', async () => {
+  const f = await fixture(); await f.factory.bind(f.owner); const g = guards(f);
   const globs = g.sensitiveGlobsForRg(f.real); assert.ok(globs.some(value => value.includes('/generations/*/sessions'))); assert.equal(globs.includes('!/.work-data'), false);
 });
 test('each legacy OFF fallback in a managed writer is forced by an active manifest or rejects an unknown authority', async () => {

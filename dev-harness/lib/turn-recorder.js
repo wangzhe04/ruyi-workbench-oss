@@ -197,7 +197,7 @@ async function main(job) {
   app.__eval(`{ const desktop = { present: false, toolCount: 0, optional: { ocr: false, uia: false, cv2: false, playwright: false } }, here = { binaries: { git: true, rg: false, rgSource: null, rgShell: '' }, gitCli: true };
     const fixed = config => { const { provisional, ...caps } = provisionalCapabilities(config, { network: true, desktop }, here); return caps; };
     getCapabilities = async config => fixed(config || await readConfig()); capabilitiesForTurn = async config => fixed(config); capabilitiesForSessionTurn = async (id, config) => fixed(config);
-    detectClaudePath = () => ''; detectKimiPath = () => '';
+    detectClaudePath = () => '';
     rememberLastUsedEngineRoute = async route => { __turnRecorder.lastRoute(route); }; }`);
   const hooks = {};
   for (const phase of ['onTurnStart', 'beforeModelCall', 'preToolCall', 'postToolCall', 'onTurnEnd', 'onError']) hooks[phase] = ctx => {

@@ -2304,7 +2304,7 @@ function buildRuntimeIdentityFacts() {
 //     桌面控制(全局闸 + 会话级覆盖 + desktopMcp.enabled)、终端里的 rg 来源、权限档、是否管家代开。
 //     不含时间戳、端口、会话 id、联网状态这类每回合会变的东西 —— 同一能力集两次装配逐字节相同
 //     (fingerprint 同),Claude 的系统提示前缀与 Kimi 的 stdin 去重哈希都不会被它无端打破。
-//   · claude / kimi:整段 <ruyi-environment> 围栏,进 CLI 的附加指令。
+//   · claude:整段 <ruyi-environment> 围栏,进 CLI 的附加指令。
 //   · provider:身份层与运行时身份层已经说过的不再重复 —— 稳定层只补 renderDiagram(常量),易变层补
 //     权限档、提问弹窗、管家代开三句(providerEnvLines),rg 并进既有能力行(见 buildVolatileParts)。
 const ENGINE_BRIEF_OPEN = '<ruyi-environment>';
@@ -2334,24 +2334,20 @@ function engineBriefFacts({ engine, config, session, rg } = {}) {
     stewardOpened: !!(session && (session.createdBy === 'steward' || session.origin === 'steward')),
   };
 }
-const kimiCommandRefusedText = cfg => getPromptPack(cfg.locale).engineBrief.kimiCommandRefused;   // 05b 的拒绝说的是同一件事
 function renderCliEnvBrief(f) {
-  const askNative = agentCliAdapter(f.engine).nativeAskUserQuestion;   // 原生提问是否落到如意提问卡(适配器能力)
   const pack = getPromptPack(f.locale);
   const b = pack.engineBrief;
   const lines = [ENGINE_BRIEF_OPEN];
   lines.push(b.cliIdentity({ appName: APP_NAME, version: f.version, launchMode: f.launchMode, engineName: b.engineName[f.engine] }));
-  lines.push((f.commandsOff ? b.nativeToolsNoCommands : b.nativeTools)[f.engine]);   // 「允许执行命令」关着:07 claudeSwitchedOffTools、05b kimiSwitchedOff
+  lines.push((f.commandsOff ? b.nativeToolsNoCommands : b.nativeTools)[f.engine]);   // 「允许执行命令」关着:07 claudeSwitchedOffTools
   if (f.mcp) {
     lines.push(b.mcpIntro({ prefix: RUYI_MCP_TOOL_PREFIX }));
     lines.push(b.mcpMemory);
-    // Kimi 的原生提问经 ACP 落到如意的提问卡;Claude 交互模式禁了原生 AskUserQuestion(--disallowedTools)。
-    lines.push(askNative ? b.askNative : b.mcpAsk + (f.interactive ? b.mcpAskNoNative : ''));
+    // Claude 交互模式禁了原生 AskUserQuestion(--disallowedTools),提问走如意的 MCP 工具。
+    lines.push(b.mcpAsk + (f.interactive ? b.mcpAskNoNative : ''));
     lines.push(b.mcpToolSearch);
     if (f.orchestrate) lines.push(b.mcpOrchestrate);
     lines.push(b.mcpSelfStatus);
-  } else if (askNative) {
-    lines.push(b.askNative);
   }
   lines.push(f.desktop ? b.desktopOn : b.desktopOff);
   if (!f.commandsOff) lines.push(b.rgShell[f.rgShell || 'none']);   // 没有命令行,就谈不上在里面用 rg
@@ -2370,7 +2366,7 @@ function providerEnvLines(f, offeredNames) {
   if (f.stewardOpened) lines.push(b.stewardOpened);
   return lines;
 }
-// 返回 { text, lines, fingerprint, facts }。claude/kimi 用 text(整段围栏);provider 用 lines(易变层逐行)。
+// 返回 { text, lines, fingerprint, facts }。claude 用 text(整段围栏);provider 用 lines(易变层逐行)。
 function buildEngineEnvBrief(opts = {}) {
   const facts = engineBriefFacts(opts);
   const fingerprint = crypto.createHash('sha1').update(JSON.stringify(facts), 'utf8').digest('hex').slice(0, 12);
