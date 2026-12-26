@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T07:10:45.725Z",
+  "generatedAt": "2026-12-26T08:27:05.042Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1640,6 +1640,7 @@
         "dev-harness\\onboarding-workspace.browser.e2e.js",
         "dev-harness\\onboarding.e2e.js",
         "dev-harness\\onboarding.static.e2e.js",
+        "dev-harness\\own-copy.browser.e2e.js",
         "dev-harness\\prefix-stability.e2e.js",
         "dev-harness\\privacy-failure.browser.e2e.js",
         "dev-harness\\privacy-gateway.e2e.js",
@@ -1952,6 +1953,7 @@
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
+        "dev-harness\\unit\\thread-own-copy.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -2122,6 +2124,7 @@
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
+        "dev-harness\\unit\\thread-own-copy.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -2236,6 +2239,7 @@
         "dev-harness\\unit\\memory-question-place.test.js",
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
+        "dev-harness\\unit\\thread-own-copy.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -4436,7 +4440,8 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\memory-folders.browser.e2e.js",
-        "dev-harness\\unit\\memory-question-place.test.js"
+        "dev-harness\\unit\\memory-question-place.test.js",
+        "dev-harness\\unit\\thread-own-copy.test.js"
       ]
     },
     {
@@ -4453,7 +4458,8 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\memory-folders.browser.e2e.js",
-        "dev-harness\\unit\\memory-question-place.test.js"
+        "dev-harness\\unit\\memory-question-place.test.js",
+        "dev-harness\\unit\\thread-own-copy.test.js"
       ]
     },
     {
@@ -4760,6 +4766,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\ordered-skills.browser.e2e.js",
+        "dev-harness\\own-copy.browser.e2e.js",
         "dev-harness\\perf.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
         "dev-harness\\permission-survives-reload.browser.e2e.js",
@@ -5145,6 +5152,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\ordered-skills.browser.e2e.js",
+        "dev-harness\\own-copy.browser.e2e.js",
         "dev-harness\\perf.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
         "dev-harness\\permission-survives-reload.browser.e2e.js",
@@ -5485,6 +5493,7 @@
         "dev-harness\\observation-recall-snapshot-cap.e2e.js",
         "dev-harness\\observation-recall.e2e.js",
         "dev-harness\\one-workbench-frame.browser.e2e.js",
+        "dev-harness\\own-copy.browser.e2e.js",
         "dev-harness\\perf.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
         "dev-harness\\plan-mode.e2e.js",
@@ -6894,7 +6903,8 @@
         "dev-harness\\unit\\aux-journals-work-data.test.js",
         "dev-harness\\unit\\steward-journals.test.js",
         "dev-harness\\unit\\thread-elsewhere.test.js",
-        "dev-harness\\unit\\thread-list-actions.test.js"
+        "dev-harness\\unit\\thread-list-actions.test.js",
+        "dev-harness\\unit\\thread-own-copy.test.js"
       ]
     },
     {
@@ -6924,7 +6934,8 @@
       "domain": "steward",
       "auth": "token",
       "coveredBy": [
-        "dev-harness\\unit\\thread-elsewhere.test.js"
+        "dev-harness\\unit\\thread-elsewhere.test.js",
+        "dev-harness\\unit\\thread-own-copy.test.js"
       ]
     },
     {

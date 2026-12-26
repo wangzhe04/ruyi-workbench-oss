@@ -14,6 +14,9 @@
 /* v0.8-S0 A6: resume banner for an interrupted turn. color-mix keeps it readable in both themes. */
 .resume-banner { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line-2)); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); font-size: var(--fs-md); color: var(--ink); }
 .resume-banner-text { flex: 1; }
+/* own-copy.js: a sentence with a branch and a path; on a narrow window the button goes below it. */
+#ownCopyLine { flex-wrap: wrap; justify-content: flex-end; }
+#ownCopyLine .resume-banner-text { flex: 1 1 18em; min-width: 0; overflow-wrap: anywhere; }
 .resume-banner-btn { border: 1px solid var(--accent); border-radius: var(--radius-sm); padding: 4px 12px; cursor: pointer; background: var(--accent); color: var(--accent-ink); font-size: var(--fs-md); }
 .resume-banner-btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .resume-banner-dismiss { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); cursor: pointer; background: transparent; color: var(--muted); font-size: var(--fs-lg); line-height: 1; }
