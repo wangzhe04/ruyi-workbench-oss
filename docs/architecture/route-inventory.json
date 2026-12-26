@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T05:50:59.883Z",
+  "generatedAt": "2026-12-26T09:39:20.246Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -24,10 +24,10 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 183,
-    "decisionPoints": 197,
+    "routeAuthEntries": 185,
+    "decisionPoints": 198,
     "byKind": {
-      "exact": 172,
+      "exact": 173,
       "prefix": 13,
       "regex": 12
     },
@@ -402,6 +402,18 @@
     {
       "m": "POST",
       "p": "/api/session/workspace-group",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "GET",
+      "p": "/api/session/second-folder",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/session/second-folder",
       "auth": "token",
       "prefix": false
     },
@@ -1639,6 +1651,8 @@
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
+        "dev-harness\\second-folder.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\self-check.e2e.js",
         "dev-harness\\session-search.e2e.js",
         "dev-harness\\settings-ia.browser.e2e.js",
@@ -3105,6 +3119,7 @@
         "dev-harness\\responses-websearch-fake.e2e.js",
         "dev-harness\\responses-websearch-inline.e2e.js",
         "dev-harness\\rewind.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\security-gates-w2.e2e.js",
         "dev-harness\\self-check.e2e.js",
         "dev-harness\\semantic-loop-guard.e2e.js",
@@ -4787,6 +4802,8 @@
         "dev-harness\\scheduled-playbooks.e2e.js",
         "dev-harness\\scheduler-ready-queue.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\second-folder.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\security-gates-w2.e2e.js",
         "dev-harness\\semantic-loop-guard.e2e.js",
         "dev-harness\\semantic-unavailable-fallback.e2e.js",
@@ -5171,6 +5188,8 @@
         "dev-harness\\scheduled-playbooks.e2e.js",
         "dev-harness\\scheduler-ready-queue.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\second-folder.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\security-gates-w2.e2e.js",
         "dev-harness\\semantic-loop-guard.e2e.js",
         "dev-harness\\semantic-unavailable-fallback.e2e.js",
@@ -5331,6 +5350,24 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\thread-workspace-group.browser.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/session/second-folder",
+      "file": "13d-core-domain-routes.js",
+      "handler": "handleSessionApiRoutes",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "selfChecksToken": true,
+      "methodOverride": false,
+      "domain": "session",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\second-folder.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js"
       ]
     },
     {
@@ -5498,6 +5535,8 @@
         "dev-harness\\run-health.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\second-folder.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\semantic-unavailable-fallback.e2e.js",
         "dev-harness\\session-atomic.e2e.js",
         "dev-harness\\session-bulk-cleanup.e2e.js",
@@ -6362,6 +6401,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\run-health.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\spawn-background-dag.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
@@ -6426,6 +6466,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\run-health.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-multistep.browser.e2e.js",
@@ -6481,6 +6522,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\run-health.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-multistep.browser.e2e.js",
@@ -6536,6 +6578,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\run-health.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-multistep.browser.e2e.js",
@@ -6591,6 +6634,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\run-health.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-multistep.browser.e2e.js",

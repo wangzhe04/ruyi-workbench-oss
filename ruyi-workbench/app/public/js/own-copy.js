@@ -97,6 +97,7 @@ export function createOwnCopy({ apiErrText, apiErrorInfo, moved, busy, drafts, f
   // -> the thread that now has the copy and is on the screen, '' if it is another one.
   async function goOn(done, at) {
     toast(t('folderWait.inCopy', { folder: done.cwd, branch: done.branch }));
+    if (done.secondFolderLost) toast(t('secondFolder.leftBehind', { name: done.secondFolderLost }), 'err');
     // A file that is still on its way belongs to these words. It goes along when it is there; nobody waits if the thread was left.
     while (done.sessionId !== at && current() === at && state.uploading) await new Promise(resolve => setTimeout(resolve, 100));
     // A thread that runs by now (something was sent to it from elsewhere) is not left, and keeps its words.

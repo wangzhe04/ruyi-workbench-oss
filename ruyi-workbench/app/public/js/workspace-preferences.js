@@ -17,7 +17,7 @@ export function createWorkspacePreferencesDomain({
   newSession = async () => {},
   patchSession = async () => {},
   loadFileTree = async () => {},
-  popover = () => null, folderShown = () => {},   // the second: the line about whose notes this folder uses (memory-folder-line.js)
+  popover = () => null, folderShown = () => {}, oneMoreFolder = () => [],   // the second: the line about whose notes this folder uses (memory-folder-line.js); the third: second-folder.js
 } = {}) {
 function effectiveTheme(pref) {
   return pref === 'system'
@@ -432,7 +432,7 @@ function pickWorkspace(anchor) {
     const go = el('button', 'wp-pop-go', t('workspace.switch')); go.type = 'button';
     go.onclick = () => submitPastedWorkspace(input, close, showErr);
     row.append(input, go);
-    wrap.append(pasteLabel, row, err);
+    wrap.append(pasteLabel, row, err, ...oneMoreFolder(close));
     setTimeout(() => { browse.focus(); }, 0);
     return wrap;
   }, { placement: 'bottom-start' });

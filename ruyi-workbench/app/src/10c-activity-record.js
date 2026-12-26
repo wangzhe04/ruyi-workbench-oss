@@ -33,6 +33,7 @@ const ActivityRecord = (() => {
     thread_desktop: { to: word('on', 'off', 'global') },
     thread_watch: { on: flag },
     thread_folder: {},
+    second_folder: { did: word('added', 'read_only', 'removed') },
     thread_skills: {},
     default_mode: { mode },
     tool_always: { name, on: flag },

@@ -23,7 +23,7 @@
     "src/08-agent-runs.js#runSubAgentCoreBody": 725,
     "public/js/onboarding-wizard.js#openOnboardingWizard": 712,
     "src/01-config.js#normalizeConfig": 704,
-    "src/05-claude-engine.js#runClaudeTurn": 690,
+    "src/05-claude-engine.js#runClaudeTurn": 688,
     "public/js/chat-static-renderer.js#createChatStaticRenderer": 665,
     "public/js/motion-stage.js#mountStage": 643,
     "src/04jyz-motion-brief.js#create": 628,

@@ -33,7 +33,7 @@ export function createNavigationControlsDomain({
   newSession = async () => {}, refreshSessions = async () => {},
   runTool = async () => {},
   stopTurn = () => {},
-  exportSession = () => {}, visibleThreadId = () => '',
+  exportSession = () => {}, visibleThreadId = () => '', composerExtras = () => [],
   importSession = () => {},
   addTemplateFromPrompt = () => {},
   openMcpInspector = async () => {},
@@ -796,7 +796,7 @@ function openComposerMorePopover() {
     const compact = el('button', 'cm-item'); compact.type = 'button'; compact.append(icon('compress', 16), document.createTextNode(t('composer.compactContext')));
     compact.onclick = () => { close(); compactContext(); };
     wrap.appendChild(compact);
-    wrap.appendChild(privacyComposerMenuItem('chatPrivacyIndicator', close));
+    wrap.append(...composerExtras(close), privacyComposerMenuItem('chatPrivacyIndicator', close));
     return wrap;
   }, { placement: 'bottom-start', onOpen: node => { const first = node.querySelector('.cm-item'); if (first) first.focus(); } });
 }

@@ -215,6 +215,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       return send(res, json({ok: true, ...await ThreadWorkspace.status(head)}));
     });
   }
+  if ((req.method === 'GET' || req.method === 'POST') && pathname === '/api/session/second-folder') return ThreadHooks.secondFolder(req, res);
   if (req.method === 'POST' && pathname === '/api/session/thread-batch') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const body=await readJsonBody(req);

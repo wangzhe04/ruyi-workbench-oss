@@ -2451,11 +2451,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 这份交办此前已派给子代理(resourceUsage.delegated,见下面的 resourceWorkDelegated):常驻的「通过指定 MCP 完成任务」
     // 之外先让协调者核对子代理结果 —— 子代理直接调用的资源不进使用记录,照着「必用」再调一遍可能重复副作用。
     // 只给协调者;08 发给子代理节点的那份 threadResourceInstruction 不带这句。
-    const baseResourceNote = resourceUsage ? threadResourceInstruction(session) : '';
-    const resourceNote = baseResourceNote && resourceUsage.delegated === true
+    const baseResourceNote = resourceUsage ? threadResourceInstruction(session) : '', secondFolder = isStewardTurn ? '' : SecondFolderHooks.note(session, config, getPromptPack(promptLocale).toolProtocol);
+    let resourceNote = baseResourceNote && resourceUsage.delegated === true
       ? baseResourceNote + '\n这份交办此前已交给子代理执行，子代理直接调用的资源不计入使用记录：先用 wait_agents / agent_result 核对子代理结果，确认确实没做再自己调用，避免重复产生副作用。'
       : baseResourceNote;
-    if (resourceNote === currentResourceNote) return false;
+    resourceNote = [resourceNote, secondFolder].filter(Boolean).join('\n\n'); if (resourceNote === currentResourceNote) return false;
     currentResourceNote = resourceNote;
     const suffix = resourceNote ? '\n\n' + resourceNote : '';
     volatileExtras = beforeResourcePolicy + suffix;
@@ -4346,7 +4346,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     // 之前(callTool 之前)插入。失败静默(不阻断工具)。gate 已通过 → 快照 gate 通过后、真正调用前。
                     try {
                       shared = await enterShared(tc, tc.name, args, bridge, recheckAfterWait);
-                      const toolResources = inferToolResources(tc.name, args, bridge, workingDir, tier).concat(shared.specs);
+                      const toolResources = inferToolResources(tc.name, args, bridge, workingDir, tier, config, '', session).concat(shared.specs);
                       hold.token = await acquireTurnToolLease(tc, toolResources);
                       shared.begin();
                       resultObj = await awaitProviderTool(
@@ -4442,7 +4442,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                   // also gets the direct route's interruptible wait: a HyperLink resume may wait minutes, so it
                   // never holds the workspace and steer/stop end it. RuyiHyperLink.call only stops waiting on that
                   // signal and never ends the engine process; other proxied bridged targets keep their behaviour.
-                  const target = providerToolLease(tc.name, args, bridgedRoute, workingDir, tier, config);
+                  const target = providerToolLease(tc.name, args, bridgedRoute, workingDir, tier, config, session);
                   shared = await enterShared(tc, target.name, target.args, target.bridge, recheckAfterWait);
                   const resources = target.resources.concat(shared.specs); hold.token = await acquireTurnToolLease(tc, resources);
                   shared.begin();

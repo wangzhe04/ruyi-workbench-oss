@@ -64,6 +64,7 @@ export function createFolderWait({ api, apiErrText, apiErrorInfo, el, t, toast, 
     }
     if (!done.moved) { if (done.reason !== 'stopped') toast(t(done.reason === 'being_made' ? 'folderWait.making' : 'folderWait.goesOn')); return; }
     toast(t(done.kind === 'copy' ? 'folderWait.inCopy' : 'folderWait.inEmpty', { folder: done.cwd, branch: done.branch }));
+    if (done.secondFolderLost) toast(t('secondFolder.leftBehind', { name: done.secondFolderLost }), 'err');
     await moved(done, sessionId);
   }
   function choices(acts, sessionId, holder) {

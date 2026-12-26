@@ -8,7 +8,7 @@ const { startEngines } = require('../lib/turn-end-fixture');
 let engines, s, server, repo, plain;
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { windowsHide: true, encoding: 'utf8', stdio: 'pipe' }).trim();
 before(async () => {
-  engines = await startEngines(['handleApi', 'RUNTIME', 'readConfig', 'mutateConfig', 'listSessions', 'gitReadOnlyGuard']);
+  engines = await startEngines(['handleApi', 'RUNTIME', 'readConfig', 'mutateConfig', 'listSessions', 'gitReadOnlyGuard', 'SecondFolder']);
   s = engines.app; s.RUNTIME.token = 't';
   server = http.createServer((req, res) => s.handleApi(req, res, req.url.split('?')[0])); server.keepAliveTimeout = 0; await new Promise(done => server.listen(0, '127.0.0.1', done));
   repo = engines.work; plain = path.join(engines.root, 'plain'); fs.mkdirSync(plain);
@@ -170,4 +170,28 @@ test('a repository inside this one is another one; a folder above is not', async
       } });
     }
   } finally { fs.rmSync(inside, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+});
+
+test('the thread that goes on keeps the second folder with the same right; one that cannot come along is named in the answer', async () => {
+  const more = path.join(engines.root, 'more'); fs.mkdirSync(more, { recursive: true });
+  const F = s.SecondFolder, has = async id => { const now = F.view(await read(id), await s.readConfig()); return now && [now.path, now.state, now.edit]; };
+  for (const readOnly of [true, false, null]) {
+    const old = await thread(repo, 'How are you?'); await F.add(old, more); if (readOnly) await F.readOnly(old);
+    if (readOnly === null) fs.renameSync(more, more + '-away');
+    let moved;
+    await whileOneWorks(async () => { moved = await own(old, { uncommitted: true }); });
+    assert.equal(moved.moved, true); assert.notEqual(moved.sessionId, old);
+    assert.deepEqual([await has(moved.sessionId), moved.secondFolderLost], readOnly === null ? [null, 'more'] : [[more, 'ok', !readOnly], undefined], String(readOnly));
+    if (readOnly === null) fs.renameSync(more + '-away', more);
+    assert.deepEqual(await has(old), [more, 'ok', !readOnly], 'the old one keeps its own');
+  }
+  // It did not count: the own folder lay in it, or was it. It may not be changed in the new thread, where it would count.
+  const docs = path.join(repo, 'docs');
+  for (const [cwd, second, state] of [[docs, repo, 'inside'], [docs, docs, 'own']]) {
+    const old = await thread(cwd, 'How are you?'); await F.add(old, second);
+    assert.equal((await has(old))[1], state);
+    let moved;
+    await whileOneWorks(async () => { moved = await own(old, { uncommitted: true }); });
+    assert.equal(moved.moved, true); assert.deepEqual([await has(moved.sessionId), moved.secondFolderLost], [[second, 'ok', false], undefined], state);
+  }
 });

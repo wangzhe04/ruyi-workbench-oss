@@ -845,11 +845,11 @@ function subAgentGateRefusal(name, args, tier, mode) {
 
 // Main and delegated provider turns must acquire the same resources as the direct target. Resolve
 // after permission edits, without replacing the proxy call that the permission and privacy gates check.
-function providerToolLease(name, args, bridgedRoute, cwd, tier, config) {
+function providerToolLease(name, args, bridgedRoute, cwd, tier, config, session) {
   const target = unwrapToolInvokeCall({ name, input: args });
   const bridge = target.name !== name ? resolveBridge(bridgedRoute, target.name) : null;
   const targetTier = bridge ? bridgedToolTier(bridge, config, target.input) : tier;
-  return { name: target.name, args: target.input, bridge, resources: inferToolResources(target.name, target.input, bridge, cwd, targetTier, config) };
+  return { name: target.name, args: target.input, bridge, resources: inferToolResources(target.name, target.input, bridge, cwd, targetTier, config, '', session) };
 }
 
 async function runSubAgentCore(opts) {
@@ -1034,11 +1034,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     task,
   ) + (sendToAgentEnabled ? `\n\n你的节点 id：${agentKey}；本次运行节点：${(teamRoster || []).slice(0, 32).join(', ') + (teamRoster?.length > 32 ? ' 等，完整名单用 list 分页查询' : '')}。` : '') + String(teamBrief || '');
 
-  let resourceInstruction = threadResourceInstruction(parentSession);
+  const instructionNow = () => [threadResourceInstruction(parentSession), SecondFolderHooks.note(parentSession, config, ToolDirectoryHooks.getPromptPack(config && config.locale).toolProtocol)].filter(Boolean).join('\n\n'); let resourceInstruction = instructionNow();
   let sys = systemForResources(resourceInstruction);
   const recallOffered = ownTools.some(t => t.function?.name === 'observation_recall');
   const refreshResourceInstruction = () => {
-    const remaining = threadResourceInstruction(parentSession);
+    const remaining = instructionNow();
     if (remaining !== resourceInstruction) {
       resourceInstruction = remaining;
       sys = systemForResources(remaining);
@@ -1515,7 +1515,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           let toolLease = '', shared, result;
           try {
             startToolBeat();
-            const target = providerToolLease(tc.name, args, bridgedRoute, place.dir, ntier, config);
+            const target = providerToolLease(tc.name, args, bridgedRoute, place.dir, ntier, config, parentSession);
             shared = await enterShared(tc, ntier, args, state, { name: target.name, args: target.args, bridge: target.bridge });
             toolLease = await acquireToolResourceLease(resourceGroup || subagentId, target.resources.concat(shared.specs), ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
             recheckAfterWait(tc, ntier, args, state);
@@ -1667,7 +1667,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                   try {
                     startToolBeat();
                     shared = await enterShared(tc, ntier, args, state, { name: tc.name, args, bridge });
-                    const toolResources = inferToolResources(tc.name, args, bridge, place.dir, ntier).concat(shared.specs);
+                    const toolResources = inferToolResources(tc.name, args, bridge, place.dir, ntier, config, '', parentSession).concat(shared.specs);
                     toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
                     recheckAfterWait(tc, ntier, args, state);
                     shared.begin();
@@ -1872,7 +1872,7 @@ async function runSubAgent(opts) {
       opts.onResourceAcquired?.(resources);
       notify('acquired', resources);
     }
-    releaseAttribution = registerWorkspaceAttribution(opts.parentSession.id, workingDir, '', opts.engine === 'claude' ? 'program' : '');
+    releaseAttribution = worksInFolders(opts.parentSession, workingDir, opts.config, opts.engine === 'claude' ? 'program' : '');
     if (opts.engine === 'claude') return await runClaudeSubAgentOnce({ ...opts, cwd: workingDir, enterCliAttempt });
     return await runSubAgentCore({ ...opts, resourceGroup: group });
   } finally {

@@ -5477,6 +5477,7 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
 // ThreadHooks.keepWords(session, owner, { body, error })  收下的话在回合开始之前就没有了回合:记进线程(13br;10 的收尾调)。
 // ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
 // ThreadHooks.elsewhere(req, res)  a turn that waits for its folder goes to another one (13bt).
+// ThreadHooks.secondFolder(req, res)  the page gives a thread one more folder, makes it read only, takes it away (13ca).
 const ThreadHooks = {};
 
 // 3.2(155 号文 §3.2 第 3 条):开线程的唯一入口。线程是谁开的只决定下面这张表里的几格(谁替你做决定、收件箱管不管它),
@@ -6142,6 +6143,12 @@ function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace,
   }
   workspaceAttributionOwners.add(owner);
   return () => workspaceAttributionOwners.delete(owner);
+}
+// A turn or a helper that begins. Claude Code writes unseen, also in the second folder of its thread (03ab): whoever works there shares it for that time.
+function worksInFolders(session, cwd, config, unseen) {
+  const more = unseen && SecondFolderHooks.root?.(session, config, true);
+  const over = [registerWorkspaceAttribution(session.id, cwd, config?.defaultWorkspace || '', unseen), ...(more ? [registerWorkspaceAttribution(session.id, more, more, 'background')] : [])];
+  return () => { for (const done of over) done(); };
 }
 const turnRows = sessionId => [...workspaceAttributionOwners].filter(owner => owner.sessionId === sessionId && !owner.call);
 // A background shell writes when it likes, also after the call that started it. So does a program that is driven with keys and clicks.

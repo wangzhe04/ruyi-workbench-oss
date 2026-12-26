@@ -94,6 +94,7 @@ const CODE_COPY = new Set([
   // 3.2:对线程说的话没有递进去(13br)。话留在输入框里,每一句都说清它在等什么、接下来能做什么。
   'thread.waits_permission', 'thread.queued', 'thread.answer_text_only', 'thread.not_started', 'thread.waits_answer', 'thread.choose_on_card', 'thread.answer_missed',
   'thread.copy_uncommitted', 'thread.copy_no_commit', 'thread.copy_failed', 'thread.folder_failed', 'thread.folder_limited', 'thread.folder_limited_inside', 'thread.cannot_move',   // 3.4: another folder for a thread that waits (13bt)
+  'second_folder.network', 'second_folder.drive', 'second_folder.home', 'second_folder.protected', 'second_folder.gone', 'second_folder.own', 'second_folder.around', 'second_folder.read_off', 'second_folder.window_open', 'second_folder.window_failed',   // 3.4: a second folder for a thread (13ca)
   'thread.answer_too_long', 'thread.words_too_long', 'thread.files_unusable', 'thread.page_gone', 'steer.answer_pending', 'steer.queue_full', 'steer.engine_unsupported', 'steer.inject_failed', 'steer.no_live_turn',
   // 3.3:以前只有服务端那句中文的(00-boot LEGACY_API_ERROR_CODES 给的码,和几条路由直接给的)。
   'thread.turn_running', 'agent_run.still_running', 'agent_run.delete_running', 'agent_run.already_ended', 'agent_run.proposal_gone', 'agent_run.proposal_handled',

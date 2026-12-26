@@ -29,7 +29,7 @@ async function runCase(state, advance, ok) {
       functionBlock(read('04-permission-runtime.js'), 'recordSessionExecutionOwner'),
       functionBlock(fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/06f-autonomy-grants.js'), 'utf8'), 'bindDriverRun'),
       functionBlock(read('03-bridge-guard.js'),'normalizeCwd'), constBlock(store,'workspaceAttributionOwners'),
-      functionBlock(store,'workspaceBaselinePathKey'), functionBlock(store,'workspaceRootsShared'), functionBlock(store,'registerWorkspaceAttribution'),
+      functionBlock(store,'workspaceBaselinePathKey'), functionBlock(store,'workspaceRootsShared'), functionBlock(store,'registerWorkspaceAttribution'), functionBlock(store,'worksInFolders'),
     ].join('\n');
     const owner = vm.runInContext(ownerHelpers + '\nconst overtaken = [], userWords = [];\n' + register + '\nsettleEntry', c.context, { timeout: 1000 });
     assert.equal(c.context.turnSettlers.get('sess_cold'), owner); assert.equal(owner.turnSeqAtStart, 2);

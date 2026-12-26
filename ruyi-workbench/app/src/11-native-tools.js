@@ -533,7 +533,7 @@ async function shellStart(args, config, ctx = {}) {
   const commandShown = command ? redact(command).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
   const sess = { child, name, cwd, mode, command: commandShown, sessionId: safeSessionId((ctx && ctx.sessionId) || ''), jobId: crypto.randomBytes(12).toString('hex'), wakeParent: mode === 'background' && !!ctx && ctx.mainTurn === true, timedOut: false, buf: '', baseOffset: 0, running: true, exitCode: null, startedAt: now, lastUsedAt: now };
   let deadline = null;
-  if (command) shellWorks(sess);
+  if (command) shellWorks(sess, ctx, command);
   if (command) {
     child.stdin.end();
     deadline = setTimeout(() => {
@@ -618,12 +618,15 @@ async function shellStart(args, config, ctx = {}) {
 // What runs in a shell writes in this folder until it ends, also when the turn is long over: no other thread takes its changes for its own (02). For
 // a background command that is the end of the shell. In an open shell it is what was sent last: it has ended when the prompt is back, a line was
 // finished since then and nothing more comes for a moment. Where that cannot be seen it counts until the shell ends. An open shell that nobody uses
-// does not count.
-function shellWorks(sess, from = Infinity) {
+// does not count. The second folder of the thread (03ab) counts as well when the text names it; an open shell can stand there from then on.
+function shellWorks(sess, ctx, text, from = Infinity) {
   sess.workFrom = from;   // where its output begins
-  sess.leaveFolder ||= registerWorkspaceAttribution(sess.sessionId, sess.cwd, sess.cwd, 'background');
+  const works = at => registerWorkspaceAttribution(sess.sessionId, at, at, 'background');
+  sess.leaveFolder ||= works(sess.cwd);
+  sess.second = ctx?.session && SecondFolderHooks.named?.(ctx.session, ctx.config, text) || sess.second;
+  if (sess.second) sess.leaveSecond ||= works(sess.second);
 }
-function shellRests(sess) { sess.leaveFolder?.(); sess.leaveFolder = null; }
+function shellRests(sess) { sess.leaveFolder?.(); sess.leaveSecond?.(); sess.leaveFolder = sess.leaveSecond = null; }
 const shellAtPrompt = text => /(?:PS [^\r\n]*>+|^>>) ?$/.test(text.slice(text.lastIndexOf('\n') + 1));
 const shellHasEnded = sess => sess.mode === 'interactive' && shellAtPrompt(sess.buf.slice(-400)) && sess.buf.slice(Math.max(0, sess.workFrom - sess.baseOffset)).includes('\n');
 
@@ -670,7 +673,7 @@ async function shellSend(args, ctx) {
   const timeoutMs = Math.min(120000, Math.max(1000, Number(args.timeoutMs) || 10000));
   const input = shellInputForPowerShell(args.input ?? '', { raw: args.raw === true, tail: shellSliceFrom(sess, Math.max(0, startCursor - 400)).output });
   if (sess.running && sess.child.stdin && sess.child.stdin.writable) {
-    shellWorks(sess, startCursor);
+    shellWorks(sess, ctx, args.input, startCursor);
     try { sess.child.stdin.write(input + '\n'); }
     catch (e) { return { ok: false, error: `写入失败: ${e && e.message ? e.message : e}` }; }
   } else {
@@ -3141,6 +3144,10 @@ async function gitLog(args = {}) {
 
 // git_commit {cwd?, message(必填), addAll?, paths?}: stage then commit. tier: exec (hooks run arbitrary code).
 // SECURITY: message via `-m <message>` (two elements); paths after `--`; NEVER --no-verify; NEVER fake identity.
+// A name with [ ] is a pattern to git as well. Where a file of exactly that name exists, the file is meant and nothing else.
+function gitNamedFile(cwd, name) {
+  try { return name.includes('[') && !name.startsWith(':') && fs.statSync(path.resolve(cwd, name)).isFile(); } catch { return false; }
+}
 async function gitCommit(args = {}) {
   const cwd = resolveGitCwd(args.cwd);
   if (!cwd) return gitCwdMissingError(args.cwd);
@@ -3153,7 +3160,7 @@ async function gitCommit(args = {}) {
   if (copyState) {
     return { ok: false, code: 'repository_redirected', error: '这份工作副本的 .git 文件被改过,没有提交', hint: 'Git 会到别处去取数据和设置。副本里的文件都还在;需要提交时请在项目文件夹里提交。', cwd };
   }
-  const paths = Array.isArray(args.paths) ? args.paths.filter(p => typeof p === 'string' && p.trim() !== '') : [];
+  const paths = (Array.isArray(args.paths) ? args.paths.filter(p => typeof p === 'string' && p.trim() !== '') : []).map(p => (gitNamedFile(cwd, p) ? ':(literal)' + p : p));
   const addAll = args.addAll === true && paths.length === 0; // b2-P1: addAll 默认 false —— 一次 git add -A + commit 会全量暂存(密钥/大文件/临时产物),必须显式 opt-in
   // Stage. addAll → `git add -A`; else `git add -- <paths...>` (paths strictly after `--`).
   if (addAll) {

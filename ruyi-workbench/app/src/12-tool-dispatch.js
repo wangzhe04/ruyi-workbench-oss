@@ -1750,7 +1750,7 @@ async function fileToolBatch(operation, args, ctx) {
   const inside = (a, b) => { const rel = path.relative(a, b); return !rel || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel)); };
   const check = async (p, write) => { const g = await guardFileToolPath(p, ctx, { tool: operation, write }); if (!g.ok) fail(g.code, g.error); if (write) { const bad = invalidNameFailure(p); if (bad) fail(bad.code, bad.error); } return g.absPath || p; };
   const workspaceRaw = await fileToolWorkspaceDir(ctx);
-  const workspace = await privacyLocalIo(workspaceRaw, false, () => fsp.realpath(workspaceRaw)).catch(() => workspaceRaw);
+  const workspace = await privacyLocalIo(workspaceRaw, false, () => fsp.realpath(workspaceRaw)).catch(() => workspaceRaw), second = SecondFolderHooks.root?.(ctx?.session, ctx?.config);
   // 每个文件一行 {from,to,op} 的回执,100 个文件就是两万字符:只给个数、前 20 个名字,以及没做成 / 撤不回的那些。
   const names = list => { const shown = list.slice(0, 20).map(p => inside(workspaceRaw, p) ? path.relative(workspaceRaw, p) : p); if (list.length > shown.length) shown.push(`… +${list.length - shown.length}`); return shown; };
   const summary = () => ({ files: done.length, names: names(done), ...(notUndoable.length ? { notUndoable: names(notUndoable) } : {}), ...(checkpointWarn ? { checkpointWarn } : {}) });
@@ -1779,7 +1779,7 @@ async function fileToolBatch(operation, args, ctx) {
     if (dest?.isSymbolicLink()) fail('symlink_refused', 'Destination is a symlink: ' + to);
     if (st.isDirectory()) {
       if (!args.recursive) fail('recursive_required', 'Directory operations require recursive:true.');
-      if (operation !== 'file_copy' && (inside(realFrom, workspace) || realFrom === path.parse(realFrom).root)) fail('protected_root', 'Refusing to delete/move the workspace root or its ancestors.');
+      if (operation !== 'file_copy' && (inside(realFrom, workspace) || second && inside(realFrom, second) || realFrom === path.parse(realFrom).root)) fail('protected_root', 'Refusing to delete/move the workspace root or its ancestors.');
       if (dest && !dest.isDirectory()) fail('target_type_mismatch', 'Destination is not a directory: ' + to);
       directories.push({ from, to });
       for (const entry of await privacyLocalIo(from, false, () => fsp.readdir(from))) await visit(path.join(from, entry), to && path.join(to, entry), depth + 1);
@@ -2641,7 +2641,7 @@ const FILE_TOOL_HANDLERS = {
       // Checkpoint the file's bytes (op delete) BEFORE unlinking so a rollback can resurrect it. Refuse
       // directories (only files are journaled/deletable here).
       const p = await resolveFileToolPath(args.path, ctx);
-      { const g = await guardFileToolPath(p, ctx, { tool: 'file_delete', write: true }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
+      { const g = await guardFileToolPath(p, ctx, { tool: 'file_delete', write: true, whole: true }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
       return withNativeFileChange(ctx, 'file_delete', [p], async () => {
         const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         // v0.8-S7 error guidance: same ENOENT hint as file_read/file_edit so the model confirms the path first.
@@ -2697,7 +2697,7 @@ const FILE_TOOL_HANDLERS = {
       // v1.4.6-S3: a move both reads+deletes `from` and writes `to` — guard both as writes (out-of-bounds → deny).
       // 2026-10 走查(R2):围栏在【任何 stat 之前】—— 修前先 stat(from) 再过围栏,工作区外路径「存在 → 越界拒绝 / 不存在 → not_found」
       // 的差别把区外文件系统的存在性泄给了模型(对 /etc/xxx、别的用户目录逐个探测)。
-      { const gf = await guardFileToolPath(from, ctx, { tool: 'file_move', write: true }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
+      { const gf = await guardFileToolPath(from, ctx, { tool: 'file_move', write: true, whole: true }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
       { const gt = await guardFileToolPath(to, ctx, { tool: 'file_move', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to }; }
       { const bad = invalidNameFailure(to); if (bad) return bad; }
       const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
@@ -3390,6 +3390,9 @@ async function resolveGitToolCwd(args, ctx, { exec = false } = {}) {
     const g = await guardWorkspaceExecute(args && args.cwd, ctx);
     if (!g.ok) return { ok: false, error: g.error, code: g.code };
     cwd = g.cwd;
+    // A commit stores in this folder. In the second folder of the thread, read only (03ab), that is refused like any other change.
+    const held = SecondFolderHooks.has?.(ctx?.session) ? SecondFolderHooks.refuses(normalizeGuardPath(await realpathForContainment(cwd)), ctx.session, ctx.config || await readConfig()) : '';
+    if (held) return { ok: false, error: held, code: 'not-allowed' };
   } else {
     let config = ctx && ctx.config ? ctx.config : null;
     if (!config) { try { config = await readConfig(); } catch { config = {}; } }
@@ -3402,6 +3405,18 @@ async function resolveGitToolCwd(args, ctx, { exec = false } = {}) {
   }
   const problem = await execCwdProblem(cwd);
   return problem || { ok: true, cwd };
+}
+// A commit takes from the whole repository: with addAll or without names also what was changed or staged beside the folder it is made in.
+// When that reaches the second folder of the thread and it is read only (03ab), only files that are named, outside of it, are committed.
+async function secondFolderCommitHeld(args, cwd, ctx) {
+  if (!SecondFolderHooks.has?.(ctx?.session)) return '';
+  const config = ctx.config || await readConfig(), held = async at => SecondFolderHooks.refuses(normalizeGuardPath(await realpathForContainment(at)), ctx.session, config, true);
+  const found = await runGit(['-C', cwd, 'rev-parse', '--show-toplevel'], cwd, 15000), top = found.ok ? String(found.stdout || '').trim() : '';
+  if (!top || !await held(path.resolve(top))) return '';
+  const named = (Array.isArray(args.paths) ? args.paths : []).filter(p => typeof p === 'string' && p.trim() !== '');
+  let within = named.length > 0;
+  for (const name of named) within = within && !/^:|[*?]/.test(name) && (!name.includes('[') || gitNamedFile(cwd, name)) && !await held(path.resolve(cwd, name));   // a pattern is not a name
+  return within ? '' : '这个 Git 仓库里有这条对话里设成只看的内容，这次提交会把它也带进去，所以没有提交。只提交自己改的文件：用 paths 一个个写明，不要用 addAll。 / This Git repository holds content that is read only in this conversation, and this commit would take it along, so nothing was committed. Commit only your own files: name them in paths and do not use addAll.';
 }
 // NE-13:python 解释器候选。Windows 全新机器上裸 `python` 常是 Microsoft Store 占位程序(退出码 9009)或根本没有,`py -3` 才是官方启动器;
 // 非 Windows 有些发行版只有 python3。找不到(ENOENT / 9009)才换下一个候选。
@@ -3944,6 +3959,8 @@ const CODE_TOOL_HANDLERS = {
   git_commit: { paths: null, guardNote: "git 子进程 execFile 无 shell;exec tier(commit 触发 hooks)录在案;cwd 经 guardWorkspaceExecute(同 powershell_run)", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx, { exec: true });
       if (!g.ok) return g;
+      const held = await secondFolderCommitHeld(args, g.cwd, ctx);
+      if (held) return { ok: false, error: held, code: 'not-allowed' };
       return gitCommit({ ...args, cwd: g.cwd });
   } },
   dependency_inventory: { paths: "read", guardNote: '', handler: async (args, ctx) => {
