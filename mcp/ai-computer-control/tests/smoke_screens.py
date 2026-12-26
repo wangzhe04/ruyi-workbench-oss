@@ -7,6 +7,8 @@ functions are replaced; only the last test reads the real screens, and changes n
 Run: python -X utf8 tests/smoke_screens.py
 """
 
+import base64
+import io
 import os
 import random
 import sys
@@ -151,7 +153,7 @@ def test_click():
     desk.beside = [40]      # Windows sets the pointer down beside the place at the first move to a screen with another scaling
     out = pointer.click(3000, 700)
     check(out["ok"] and out["reached"] and desk.clicks == [(3000, 700)], "a first move that ends beside the place is done again before the click")
-    desk.beside, desk.clicks = [40] * 9, []
+    desk.beside, desk.clicks, desk.at = [40] * 9, [], (0, 0)
     out = pointer.click(3000, 700)
     check(not out["ok"] and "did not land" in out["error"] and desk.clicks == [] and out["actual_x"] == 3040, "when the pointer does not get there, nothing is clicked")
 
@@ -169,19 +171,22 @@ def test_number():
         s = chance.choice(rows)
         rest = [r for r in rows if r is not s]
         changed = {"moved": s._replace(left=s.left + 1, right=s.right + 1), "smaller": s._replace(bottom=s.bottom - 8), "scaled": s._replace(dpi=s.dpi + 24),
-                   "turned": s._replace(turned=(s.turned + 180) % 360), "taskbar": s._replace(work=(s.left, s.top + 48, s.right, s.bottom)),
-                   "main": s._replace(primary=not s.primary), "another device": s._replace(device=s.device.replace("UID", "UID9"))}
+                   "turned": s._replace(turned=(s.turned + 180) % 360)}
         for what, other in changed.items():
             plug(*rest, other)
             if screens.now().number == number:
                 return f"it stays the same: {what}"
+        for what, other in {"taskbar": s._replace(work=(s.left, s.top + 48, s.right, s.bottom)), "another cable": s._replace(device=s.device.replace("UID", "UID9"))}.items():
+            plug(*rest, other)
+            if screens.now().number != number:
+                return f"every place is where it was, and yet it changes: {what}"
         plug(*rest)
         if screens.now().number == number:
             return "it stays the same: unplugged"
         plug(*(r._replace(port=rf"\\.\DISPLAY{i + 7}") for i, r in enumerate(rows)))
         return "" if screens.now().number == number else "it depends on the names that Windows gives anew"
     said, good = wrong_in(one)
-    check(good, f"is the same for the same screens in any order, and another one after every change ({said})")
+    check(good, f"is the same for the same screens in any order, and another one whenever a place can have moved ({said})")
 
 
 def test_old_place():
@@ -193,10 +198,18 @@ def test_old_place():
     desk.rows, desk.clicks = [main, right], []
     now = screens.now().number
     out = pointer.click(100, 100, arrangement=old)
-    check(not out["ok"] and out["arrangement_changed"] and out["arrangement"] == now and "Look again" in out["hint"] and desk.clicks == [],
+    check(not out["ok"] and out["arrangement_changed"] and "Look again with a tool of this server" in out["hint"] and desk.clicks == [],
           "with the old one nothing is sent, although a screen shows the place, and the answer says to look again")
+    check(str(now) not in str(out), "it does not name the new number: with that one the old place would go through")
     check(pointer.click(100, 100, arrangement=now)["ok"] and pointer.click(100, 100, arrangement=str(now))["ok"], "with the new one it goes on")
-    check(not pointer.click(100, 100, arrangement=0)["ok"] and not pointer.click(100, 100, arrangement="latest")["ok"], "an invented number is an old one")
+    check(not pointer.click(100, 100, arrangement=123456 if now != 123456 else 123457)["ok"], "an invented number is an old one")
+    for filler in (0, 1, -1, 99999, 1000000, "", "latest", None):
+        desk = with_pointer(plug(main))
+        first = pointer.click(100, 100, arrangement=filler)
+        screens.stamp({"ok": True}, screens.before("screenshot"))
+        check(first["ok"] and pointer.click(100, 100, arrangement=filler)["ok"], f"what can be no number is none: {filler!r}")
+        desk.rows, desk.clicks = [main, right], []
+        check(not pointer.click(100, 100, arrangement=filler)["ok"] and desk.clicks == [], "then the last look counts, as without one")
 
     desk = with_pointer(plug(left, main, right))
     check(pointer.click(100, 100)["ok"], "without a number, and before anything was looked at, it is clicked as always")
@@ -265,11 +278,7 @@ def test_pictures():
         fields = image.capture_fields(Image.new("L", (2, 2), 7), info)
         check(grabs[-1] == (None, False) and fields["origin"] == {"x": 0, "y": 0} and [m["index"] for m in fields["other_monitors"]] == [1] and "look_at" not in fields,
               "without a choice it is the main screen, as before, and the answer names the other one")
-        screens.acted(-100, 500)
-        fields = image.capture_fields(Image.new("L", (2, 2), 7), image.grab_screen()[1])
-        check(fields["look_at"]["monitor"] == 1 and fields["look_at"]["region"] == "-1920,360,1920,1080" and "monitor=1" in fields["look_at"]["why"], "after a click on the other screen it says which one to look at")
-        screens.acted(100, 500)
-        check("look_at" not in image.grab_screen()[1], "after a click on the main screen it does not")
+        check("Only monitor 0" in fields["not_shown"] and "before you repeat it" in fields["not_shown"], "and says that what was done there is not in the picture")
         _, info = image.grab_screen(region=(-1000, 400, 200, 100))
         check(grabs[-1] == ((-1000, 400, -800, 500), True) and info["origin"] == {"x": -1000, "y": 400}, "a region with negative numbers")
 
@@ -280,6 +289,21 @@ def test_pictures():
         except ValueError as e:
             said = str(e)
         check("between the screens" in said, f"a region in the gap is an error, not a black picture ({said[:60]})")
+
+        # The picture itself, not only its size: a mark on the last screen, found again in what the model gets.
+        for name in ("three wide ones", "second above, 200 %", "portrait on the left"):
+            plug(*TABLE[name])
+            here = screens.now()
+            x, y = here.screens[-1].left + 700, here.screens[-1].top + 900
+            for x0, y0, wide, high in (here.box, here.screens[-1].rect):
+                full = Image.new("L", (wide, high), 0)
+                full.paste(255, (x - x0 - 20, y - y0 - 20, x - x0 + 20, y - y0 + 20))
+                sent = image.encode_with_budget(full, max_width=1280)
+                with Image.open(io.BytesIO(base64.b64decode(sent["image"]))) as small:
+                    left, top, right, bottom = small.point(lambda v: 255 if v > 127 else 0).getbbox()
+                found = x0 + (left + right) / 2 / sent["scale"], y0 + (top + bottom) / 2 / sent["scale"]
+                check(abs(found[0] - x) * sent["scale"] <= 1 and abs(found[1] - y) * sent["scale"] <= 1,
+                      f"{name}: a mark at ({x},{y}) is found there in a picture of {wide} x {high} ({found[0]:.0f},{found[1]:.0f})")
 
         # A screen goes while the picture is taken.
         class Shaking:

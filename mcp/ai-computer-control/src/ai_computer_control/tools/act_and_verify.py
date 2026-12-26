@@ -6,9 +6,10 @@ pixels that differ. Everything is diffed in memory; shots are written to disk on
 nothing changed, as evidence), downscaled, with collision-free names, and the directory is pruned. To keep the signal meaningful, a click with no
 explicit region is diffed inside a tight box around the click point (whole-screen ambient churn — a
 blinking clock, a toast — would otherwise swamp a small real change, or a one-char edit would read as
-"nothing happened"). A whole-screen `changed_ratio_full` is always returned too so a change that
+"nothing happened"). `changed_ratio_full` of the whole monitor that was acted on is always returned too so a change that
 lands elsewhere (a dropdown, a dialog) is never missed. The pictures show ALL monitors: with a picture of the main one
-only, a click on the second one read as "nothing happened" and was done again.
+only, a click on the second one read as "nothing happened" and was done again. What changes on another monitor is only
+named: it may be the person who works there, or a film.
 """
 
 import itertools
@@ -29,6 +30,8 @@ _SHOT_WIDTH = 960          # saved shots are downscaled to this width
 _SHOT_RE = re.compile(r"^(before|after)-.*\.(png|jpg)$")
 _shot_counter = itertools.count(1)
 _DONE_BUT_UNSEEN = "The action was done once, but whether it had an effect could not be seen. Look at the screen before you repeat it."
+_ELSEWHERE = ("Something changed on a monitor other than the one that was acted on. It may have done so by itself (the person works there, a film "
+              "runs): look there before you count it as the effect, or before you repeat the action.")
 
 _VALID_ACTIONS = ("click", "type", "key")
 
@@ -130,17 +133,15 @@ def _crop(img, region, origin=(0, 0)):
         return None
 
 
-def _full_stats(before, after, here, origin):
-    """(ratio, changed_pixels, numbers of the monitors on which something changed) for the whole desktop. The ratio is that of the monitor
-    that changed most, so a change counts as much beside two other monitors as it does on a single one."""
-    rows = []
+def _full_stats(before, after, here, origin, acted_on):
+    """(ratio, changed_pixels) of the whole monitor that was acted on, and the numbers of all monitors on which something changed."""
+    rows = {}
     for s in here.screens:
         was, is_now = _crop(before, s.rect, origin), _crop(after, s.rect, origin)
         if was and is_now:
-            rows.append((s.number, _changed_stats(was, is_now)))
-    if not rows:
-        return (*_changed_stats(before, after)[:2], [])
-    return max(row[0] for _, row in rows), sum(row[1] for _, row in rows), [number for number, row in rows if row[1] >= _MIN_CHANGE_PX]
+            rows[s] = _changed_stats(was, is_now)
+    ratio, pixels, _ = rows.get(acted_on) or _changed_stats(before, after)
+    return ratio, pixels, [s.number for s, row in rows.items() if row[1] >= _MIN_CHANGE_PX]
 
 
 def _wait_settled(grab_roi, before_roi, settle_ms, sleep=time.sleep, clock=time.monotonic,
@@ -298,16 +299,18 @@ def act_and_verify(action: dict, region: str | None = None, settle_ms: int = 500
             written automatically when NOTHING changed.
         return_image: "" (default) | "after" (small after-screenshot of the monitor acted on) | "diff" (changed region
             only), returned in screenshot's image/width/height/scale/format/origin keys.
-        arrangement: See mouse_click.
+        arrangement: See mouse_click. A number inside the action goes before this one.
 
     Returns:
         dict with ok, changed_ratio (fraction changed inside the region), changed_pixels, changed_ratio_full (whole
-        screen; with several monitors the one that changed most, 'changed_on' lists all that changed), action_result,
-        region, settled, waited_ms, before_path/after_path when shots were saved.
-        Both ratios ~0 => the action had no effect; region ~0 but full >0 => the change landed OUTSIDE the region.
+        monitor that was acted on), action_result, region, settled, waited_ms, before_path/after_path when shots were
+        saved; with several monitors also 'changed_on', all on which something changed: another one may have changed by itself ('note').
+        Both ratios ~0 => the action had no effect there; region ~0 but full >0 => the change landed OUTSIDE the region.
         Both null => it could not be checked ('warning'): the action WAS done, look before you repeat it.
     """
-    action = {**(action or {}), **({} if arrangement is None else {"arrangement": arrangement})}
+    action = dict(action or {})
+    if not screens.real(action.get("arrangement")):   # one that stands right beside the place is that of its picture
+        action["arrangement"] = arrangement
     here = screens.now()
     # The pictures show the whole desktop, whatever screen the action is on; `origin` is the place of their first pixel.
     origin = here.box[:2] if here.box else (0, 0)
@@ -351,7 +354,7 @@ def act_and_verify(action: dict, region: str | None = None, settle_ms: int = 500
     action_result = _do_action(action)
     if not action_result.get("ok", False):
         out = {"ok": False, "error": "action failed", "action_result": action_result}
-        for key in ("arrangement_changed", "hint"):
+        for key in ("arrangement_changed", "reached", "hint"):
             if key in action_result:
                 out[key] = action_result[key]
         try:  # on failure keep the BEFORE frame as evidence (downscaled, pruned)
@@ -386,7 +389,7 @@ def act_and_verify(action: dict, region: str | None = None, settle_ms: int = 500
         # The pictures show two different desktops: comparing them says nothing about the action.
         return {**unchecked, "arrangement_changed": True, "warning": "The screens were rearranged meanwhile. " + _DONE_BUT_UNSEEN}
 
-    ratio_full, px_full, changed_on = _full_stats(before_full, after_full, here, origin)
+    ratio_full, px_full, changed_on = _full_stats(before_full, after_full, here, origin, acted_on)
     if region_tuple:
         bcrop, acrop = _crop(before_full, region_tuple, origin), _crop(after_full, region_tuple, origin)
         if bcrop is not None and acrop is not None:
@@ -403,6 +406,8 @@ def act_and_verify(action: dict, region: str | None = None, settle_ms: int = 500
            "waited_ms": waited_ms}
     if len(here.screens) > 1:
         out["changed_on"] = changed_on
+        if any(number != acted_on.number for number in changed_on):
+            out["note"] = _ELSEWHERE
     if settled is not None:
         out["settled"] = settled
     if region_auto:
@@ -418,6 +423,8 @@ def act_and_verify(action: dict, region: str | None = None, settle_ms: int = 500
     if str(return_image or "").lower() in ("after", "diff"):
         try:
             out.update(_result_image(str(return_image).lower(), before_full, after_full, origin, acted_on and acted_on.rect))
+            if "image" in out:   # the model sees the screen: that is a look
+                screens.stamp(out, here.number)
         except Exception as e:  # noqa: BLE001
             out["image_error"] = str(e)
     return out

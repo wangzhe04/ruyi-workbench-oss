@@ -43,10 +43,11 @@ def test_virtual_bounds():
     print("F2 the pointer tools accept what some monitor shows, and nothing else")
     desk = plug(MAIN._replace(right=1920, bottom=1080), screen("DEL41A8", -1920, 0, 1920, 1080))   # the second one has negative coordinates
     calls = []
-    old = (mouse.pyautogui.click, mouse.pyautogui.moveTo, mouse.pyautogui.drag, mouse.pyautogui.position)
+    old = (mouse.pyautogui.click, mouse.pyautogui.moveTo, mouse.pyautogui.mouseDown, mouse.pyautogui.mouseUp, mouse.pyautogui.position)
     mouse.pyautogui.click = lambda **kw: calls.append(("click", kw["x"], kw["y"]))
     mouse.pyautogui.moveTo = lambda x, y, **kw: (calls.append(("move", x, y)), desk.move(x, y))
-    mouse.pyautogui.drag = lambda *a, **kw: calls.append(("drag", a))
+    mouse.pyautogui.mouseDown = lambda **kw: calls.append(("down", *desk.at))
+    mouse.pyautogui.mouseUp = lambda **kw: calls.append(("up", *desk.at))
     mouse.pyautogui.position = lambda: types.SimpleNamespace(x=desk.at[0], y=desk.at[1])
     try:
         for x, y in ((-500, 100), (-1920, 0), (1919, 1079)):
@@ -61,10 +62,13 @@ def test_virtual_bounds():
         check(r.get("ok") is False and not calls, "mouse_move outside the virtual desktop is refused")
         r = mouse.mouse_drag(-100, 10, 9999, 10)
         check(r.get("ok") is False and not calls, "mouse_drag with an off-desktop end is refused")
+        r = mouse.mouse_drag(-100, 10, -40, 20)
+        check(r.get("ok") is True and [c for c in calls if c[0] != "move"] == [("down", -100, 10), ("up", -40, 20)], "mouse_drag inside the desktop (secondary display) is allowed")
+        calls.clear()
         r = mouse.mouse_drag(-100, 10, -100, 10)
-        check(r.get("ok") is True, "mouse_drag inside the desktop (secondary display) is allowed")
+        check(r.get("ok") is True and [c for c in calls if c[0] != "move"] == [], "a drag that ends where it begins is no click")
     finally:
-        (mouse.pyautogui.click, mouse.pyautogui.moveTo, mouse.pyautogui.drag, mouse.pyautogui.position) = old
+        (mouse.pyautogui.click, mouse.pyautogui.moveTo, mouse.pyautogui.mouseDown, mouse.pyautogui.mouseUp, mouse.pyautogui.position) = old
         plug(MAIN)
 
 

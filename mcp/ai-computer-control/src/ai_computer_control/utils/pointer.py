@@ -45,8 +45,8 @@ def go(x, y, **how):
 
 
 def missed(x, y, at, left_out):
-    """The refusal when the pointer is not where it should be."""
-    return {"ok": False, "error": f"cursor did not land on ({x},{y}) (it is at {at['actual_x']},{at['actual_y']}); {left_out}", **at}
+    """The refusal when the pointer did not get where it should be."""
+    return {"ok": False, "error": f"cursor did not land on ({x},{y}) (it was at {at['actual_x']},{at['actual_y']}); {left_out}", **at}
 
 
 def click(x, y, button="left", clicks=1, interval=0.0, arrangement=None):
@@ -63,9 +63,9 @@ def click(x, y, button="left", clicks=1, interval=0.0, arrangement=None):
 
 
 def on(x, y):
-    """Notes that Ruyi acted there. With several screens the answer names the one, so that the next picture is taken of it."""
+    """With several screens the answer names the one on which Ruyi acted, so that the next picture is taken of it."""
     here = screens.now()
-    screen = screens.acted(x, y, here)
+    screen = here.at(x, y)
     return {"monitor": screen.number} if screen and len(here.screens) > 1 else {}
 
 

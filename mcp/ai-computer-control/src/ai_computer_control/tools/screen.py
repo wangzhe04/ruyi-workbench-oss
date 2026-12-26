@@ -32,8 +32,8 @@ def screenshot(
         format: 'png' (default) or 'jpeg' (smaller; uses 'quality').
         quality: JPEG quality 1-100 (ignored for PNG).
         monitor: 'all' (whole virtual desktop) or an index or 'screen' id from list_monitors. Default: primary only; the
-            answer then lists 'other_monitors', and 'look_at' names the one where you clicked last. Ignored when
-            region or window_title is given.
+            answer then lists 'other_monitors': look there after you did something there. Ignored when region or
+            window_title is given.
 
     Returns:
         dict with 'ok', 'image' (base64), 'width', 'height', 'scale', 'format', 'origin' {x,y}, 'arrangement' (a number: pass it

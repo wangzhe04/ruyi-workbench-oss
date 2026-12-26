@@ -46,10 +46,18 @@ def _focused_window() -> dict:
         return {"present": False, "error": str(e)}
 
 
-def _front_rect(window: dict):
-    """x, y, width, height of what _focused_window reported, or None."""
-    r = window.get("rect")
-    return (r["left"], r["top"], r["width"], r["height"]) if r else None
+def _elsewhere(window: dict, rect) -> dict:
+    """{'look_at': ...} when the window that is meant is not on the main screen, the only one that was looked at. `rect`: x, y, width, height
+    of the window that the caller named; without one it is the window in front, as _focused_window reported it."""
+    from ai_computer_control.utils import screens
+    r, here = window.get("rect"), screens.now()
+    rect = rect or r and (r["left"], r["top"], r["width"], r["height"])
+    screen = here.holding(rect) if rect else None
+    if not screen or screen is here.main:
+        return {}
+    region = ",".join(map(str, screen.rect))
+    return {"look_at": {"monitor": screen.number, "region": region,
+                        "why": f"Only monitor {here.main.number} was looked at, but the window is on another one: monitor={screen.number}."}}
 
 
 _UIA_MAX_VISITS = 4000       # hard cap on nodes touched per walk (each is a cross-process COM call)
@@ -251,7 +259,7 @@ async def observe(max_width: int = 1280, window_title: str | None = None,
         include_screenshot: Default True. False skips the image (text-only models / cheap polling): no
             'screenshot' key, no full-screen grab (OCR of a targeted window grabs only its rect).
         monitor: Monitor to show and to read, as in screenshot. Default: primary; 'look_at' in the answer names another one
-            when the front window or your last click is there.
+            when the front window is there.
 
     Returns:
         dict with ok, screenshot:{image,width,height,scale,format,origin}, focused_window:{...},
@@ -262,7 +270,6 @@ async def observe(max_width: int = 1280, window_title: str | None = None,
         NOTE: uia/ocr rects & centers are UNSCALED physical screen coords (clickable); 'scale' affects only the
         screenshot bytes.
     """
-    from ai_computer_control.utils import screens
     from ai_computer_control.utils.image import capture_fields, encode_with_budget, grab_screen
 
     out = {"ok": True}
@@ -284,9 +291,7 @@ async def observe(max_width: int = 1280, window_title: str | None = None,
 
     out["focused_window"] = _focused_window()
     if monitor is None and frame is not None:   # that was the main screen, although the window may be on another one
-        here, rect = screens.now(), win_rect or _front_rect(out["focused_window"])
-        out.get("screenshot", {}).pop("look_at", None)
-        out.update({k: v for k, v in screens.beside(here.main, here, rect).items() if k == "look_at"})
+        out.update(_elsewhere(out["focused_window"], win_rect))
 
     async def run_uia():
         # The UIA tree walk is synchronous COM (ctrl.GetChildren per node); a single unresponsive

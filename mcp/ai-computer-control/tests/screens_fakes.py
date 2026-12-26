@@ -70,7 +70,7 @@ class Desk:
 
     def __init__(self, *rows):
         self.rows, self.at, self.clicks, self.asked = list(rows), (0, 0), [], 0
-        self.beside = []        # so many moves end this far beside the place
+        self.beside = []        # so many moves end this far beside the place; one to where the pointer already is ends there
 
     def screens(self):
         self.asked += 1
@@ -80,7 +80,7 @@ class Desk:
         return 96
 
     def move(self, x, y, *_, **__):
-        if self.beside:
+        if self.beside and (x, y) != self.at:
             x += self.beside.pop(0)
 
         def pushed(s):
@@ -98,6 +98,6 @@ def plug(*rows, again=True):
     """The screens of this process are these from now on. `again`: as in a new process, with no numbers and no look from before."""
     if again:
         screens._numbers.clear()
-        screens._looked = screens._acted = None
+        screens._looked = None
     screens.WINDOWS = Desk(*rows)
     return screens.WINDOWS

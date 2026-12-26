@@ -557,7 +557,7 @@ async def ocr_screen(region: str | None = None, lang: str | None = None) -> dict
     Returns:
         dict with success, text, lines, words (each: text,left,top,width,height,center,line), origin {x,y} of the
         OCR'd area; 'truncated'/'words_total' when the word list was capped; 'blank': true for a completely black
-        frame; without a region 'look_at' names another monitor when your last click was there.
+        frame; without a region 'other_monitors' lists the ones that were not read.
     """
     res = await _ocr_screen_words(region, lang)
     return res if _UNCAPPED.get() else _cap_words(res)
@@ -600,7 +600,7 @@ async def _ocr_screen_words(region: str | None, lang: str | None) -> dict:
     _offset_words(res, ox, oy)
     if res.get("success"):
         res["origin"] = {"x": ox, "y": oy}
-        if not region:   # the main screen only: after a click on another one its words say nothing about it
+        if not region:   # the main screen only: its words say nothing about a click on another one
             here = screens.now()
             res.update(screens.beside(here.main, here))
         if _CAPTURE_STATE.get("blank"):
@@ -841,7 +841,7 @@ def _miss_details(res: dict, text: str) -> dict:
         out["words_total"] = res.get("words_total")
     if res.get("blank"):
         out["blank"] = True
-    out.update({key: res[key] for key in ("other_monitors", "look_at") if key in res})
+    out.update({key: res[key] for key in ("other_monitors", "not_shown") if key in res})
     near = _near_matches(words, text)
     if near:
         out["near_matches"] = near

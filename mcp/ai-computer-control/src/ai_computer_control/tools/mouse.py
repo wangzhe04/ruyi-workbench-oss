@@ -28,7 +28,6 @@ def _move_for_scroll(x: int, y: int, arrangement: int | None) -> dict | None:
     at = pointer.go(x, y)
     if not at["reached"]:
         return pointer.missed(x, y, at, "not scrolling, the wheel would hit another window")
-    pointer.on(x, y)
     return None
 
 
@@ -49,9 +48,9 @@ def mouse_click(
         button: "left", "right", or "middle".
         clicks: Number of clicks (1 single, 2 double).
         interval: Seconds between multiple clicks.
-        arrangement: The 'arrangement' number that came with the picture or place the coordinates are from. If the
-            screens have changed since, nothing is clicked ('arrangement_changed'): look again. Omitted: the last look
-            counts.
+        arrangement: The 'arrangement' number (six digits) that came with the picture or place the coordinates are from.
+            If the screens have changed since, nothing is clicked ('arrangement_changed'): look again. Omitted: the
+            last look counts.
 
     Returns:
         dict with 'ok', the requested position, and the ACTUAL cursor position ('actual_x/y', 'reached'); with several
@@ -112,7 +111,8 @@ def mouse_drag(
         arrangement: See mouse_click.
 
     Returns:
-        dict with 'ok', start/end positions, and the ACTUAL end position reached.
+        dict with 'ok', start/end positions, and the ACTUAL end position reached. When the cursor does not get to the end,
+        what it holds is brought back to the start and let go there ('ok': false).
     """
     try:
         refused = pointer.refusal("drag", (start_x, start_y), (end_x, end_y), arrangement=arrangement)
@@ -121,22 +121,24 @@ def mouse_drag(
         at = pointer.go(start_x, start_y)
         if not at["reached"]:
             return pointer.missed(start_x, start_y, at, "not dragging, it would take hold of something else")
-        pyautogui.drag(
-            end_x - start_x,
-            end_y - start_y,
-            duration=duration,
-            button=button,
-        )
-        out = {
+        if (start_x, start_y) != (end_x, end_y):   # nothing to drag is no click either
+            pyautogui.mouseDown(button=button)
+            try:
+                at = pointer.go(end_x, end_y, duration=duration)
+                if not at["reached"]:
+                    back = pointer.go(start_x, start_y)
+            finally:
+                pyautogui.mouseUp(button=button)
+            if not at["reached"]:
+                where = "back at the start" if back["reached"] else f"at ({back['actual_x']},{back['actual_y']}), look what is there now"
+                return pointer.missed(end_x, end_y, at, f"what was dragged was not dropped there but let go {where}")
+        return {
             "ok": True,
             "start": {"x": start_x, "y": start_y},
             "end": {"x": end_x, "y": end_y},
-            **pointer.landed(end_x, end_y),
+            **at,
             **pointer.on(end_x, end_y),
         }
-        if not out["reached"]:
-            out["note"] = "drag did not end on the requested point (clamped/off-screen)."
-        return out
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}
 

@@ -12,22 +12,26 @@ Which screen
   another screen later. At first the numbers are those of Windows (0, 1, 2 in the order of EnumDisplayMonitors), as they always were.
 
 The arrangement
-  Which screens there are, where, how large, how scaled, how turned, and where the taskbar is, gives one number. It is computed from these
-  facts, not counted: the same arrangement has the same number in every process, also after a restart. Every picture and every place that
-  a tool reports carries it. With a number that is not the present one nothing is clicked: the model has to look again. A click that
-  brings no number is measured by the last look of this process.
+  Where the screens are, how large, how scaled and how turned gives one number of six digits. It is computed from these facts, not
+  counted: the same arrangement has the same number in every process, also after a restart. Which device a screen is does not count: with
+  another cable, or another screen of the same size, every place is still where it was, also the places of a recorded macro.
+  The answer of a tool that has looked at the screen carries the number, and only that one: a tool that moves a window or tells where the
+  pointer is shows nothing of what is on the screens now. With a number that is not the present one nothing is clicked: the model has to
+  look again. A click that brings no number is measured by the last look of this process, one in a macro by the start of the macro.
 
 The space around the screens
   The box around all screens has corners where no screen is. Windows would push the pointer from there to the nearest screen, and the click
   would hit something else, so such a place is refused.
 """
 
+import contextvars
 import ctypes
 import re
 import struct
 import sys
 import threading
 import zlib
+from contextlib import contextmanager
 from ctypes import wintypes as w
 from typing import NamedTuple
 
@@ -93,7 +97,7 @@ class Arrangement:
 
     def __init__(self, found=()):
         self.screens = tuple(found)
-        facts = sorted((s.device.lower(), s[1:5], tuple(s.work), s.dpi, s.turned, s.primary) for s in self.screens)
+        facts = sorted((s[1:5], s.dpi, s.turned) for s in self.screens)
         self.number = 100000 + zlib.crc32(repr(facts).encode("utf-8", "replace")) % 900000 if facts else None
 
     @property
@@ -200,8 +204,8 @@ class Windows:
 WINDOWS = Windows() if sys.platform == "win32" else None
 _lock = threading.Lock()
 _numbers = {}                   # device -> its number; none is ever given twice
-_looked = None                  # the arrangement of the last picture or place that went out
-_acted = None                   # the screen on which Ruyi acted last, by its device
+_looked = None                  # the number of the last look
+_began = contextvars.ContextVar("ruyi_screens_began", default=None)      # the number with which the running batch or macro began
 
 
 def now() -> Arrangement:
@@ -227,38 +231,65 @@ def unplugged(name):
         return next((Screen(device, 0, 0, 0, 0, ()).id for device, number in _numbers.items() if str(number) == str(name).strip()), None)
 
 
-# Tools whose answer holds a picture or a place on the desktop.
+# Tools whose answer shows what is on the screens (act_and_verify does when it returns a picture). After any other tool a place from an old
+# picture is as old as before.
 SEES = frozenset({
-    "screenshot", "screenshot_region", "window_screenshot", "observe", "act_and_verify", "get_screen_info", "list_monitors",
-    "find_on_screen", "find_template", "find_all_templates", "vision_click", "wait_for_image", "ocr_screen", "ocr_click", "ocr_find_text",
-    "ui_inspect", "ui_find", "list_windows", "get_active_window", "wait_for_window", "focus_window", "move_window", "launch_application",
-    "get_mouse_position",
+    "screenshot", "screenshot_region", "window_screenshot", "observe", "find_on_screen", "find_template", "find_all_templates",
+    "vision_click", "wait_for_image", "ocr_screen", "ocr_click", "ocr_find_text", "ui_inspect", "ui_find",
 })
 
 
 def before(tool):
-    """The number that belongs to what this tool is going to see. None: it reports no picture and no place."""
+    """The number that belongs to what this tool is going to see. None: it shows nothing of the screens."""
     return now().number if tool in SEES else None
 
 
 def stamp(out, number):
-    """The answer of a tool that has seen something carries the number of the arrangement in which it looked."""
+    """The answer of a tool that has looked carries the number of the arrangement in which it did."""
     global _looked
     if number is not None and out.get("ok"):
         _looked = out.setdefault("arrangement", number)
     return out
 
 
-def outdated(given=None, here=None):
-    """The refusal for a place from another arrangement than the present one, or None. `given` is the number that came with the place."""
-    here = here or now()
-    taken = _looked if given is None else given
-    if here.number is None or taken is None or str(taken).strip() == str(here.number):
+def real(number):
+    """`number` when it can be that of an arrangement, otherwise None. A model that has to fill every field writes 0 or -1: that says nothing."""
+    try:
+        number = int(number)
+    except (TypeError, ValueError, OverflowError):
         return None
-    return {"ok": False, "arrangement_changed": True, "arrangement": here.number,
-            "error": f"The screens are arranged differently than when this place was seen (arrangement {taken}, now {here.number}): one was "
-                     "plugged in or unplugged, moved, turned or scaled differently. Nothing was sent.",
-            "hint": "Look again (screenshot, observe, ui_find or ocr_find_text) and use the coordinates from there."}
+    return number if 100000 <= number <= 999999 else None
+
+
+@contextmanager
+def steps():
+    """Around the steps of a batch or a macro. Their places were written down before the first of them ran: those without a number count for
+    the screens as they are now, and no look on the way makes them newer."""
+    token = _began.set(now().number)
+    try:
+        yield
+    finally:
+        _began.reset(token)
+
+
+def outdated(given=None, here=None):
+    """The refusal for a place from another arrangement than the present one, or None. `given` is the number that came with the place. The
+    refusal does not name the present number: with it the old place would go through."""
+    here = here or now()
+    given, began = real(given), _began.get()
+    taken = given or began or _looked
+    if here.number is None or taken is None or taken == here.number:
+        return None
+    if not began:
+        hint = ("Look again with a tool of this server (screenshot, observe, ui_find or ocr_find_text; the picture of another tool does not "
+                "count) and use the coordinates from there.")
+    elif taken != began:
+        hint = "The macro was recorded with these other screens. Record it again, or run it without the 'arrangement' numbers if its places are still right."
+    else:
+        hint = "The screens changed while the steps ran. Look at what they have done so far before you start them again."
+    return {"ok": False, "arrangement_changed": True,
+            "error": "The screens are arranged differently than when this place was seen: one was plugged in or unplugged, moved, turned or "
+                     "scaled differently. Nothing was sent.", "hint": hint}
 
 
 def nowhere(what, x, y, here):
@@ -271,7 +302,7 @@ def nowhere(what, x, y, here):
         error = (f"{what} target ({x},{y}) is outside the virtual desktop (x {left}..{left + width - 1}, y {top}..{top + height - 1}); "
                  f"refusing to act off-screen. Check the coordinates against get_screen_info 'virtual' "
                  f"(a secondary display can have negative coordinates).")
-    return {"ok": False, "error": error, "virtual_desktop": {"x": left, "y": top, "width": width, "height": height},
+    return {"ok": False, "error": error, "reached": False, "virtual_desktop": {"x": left, "y": top, "width": width, "height": height},
             "monitors": short(here.screens)}
 
 
@@ -279,27 +310,12 @@ def short(screens):
     return [{"index": s.number, "x": s.left, "y": s.top, "width": s.right - s.left, "height": s.bottom - s.top} for s in screens]
 
 
-def acted(x, y, here=None):
-    """Ruyi has clicked, dragged or scrolled there. Returns the screen."""
-    global _acted
-    screen = (here or now()).at(x, y)
-    _acted = screen.device if screen else None
-    return screen
-
-
-def beside(shown, here, rect=None):
-    """What a picture of the screen `shown` has to say when there are more screens: which ones, and which of them to look at: the one on which
-    Ruyi acted last, or the one with the window that has the focus (`rect`)."""
+def beside(shown, here):
+    """What an answer that knows only the screen `shown` has to say when there are more. Without it a model that has clicked on another one
+    reads "nothing happened" and clicks again. It says the same to everybody: one process serves many threads, and who acted where is known
+    to the thread itself."""
     if not shown or len(here.screens) < 2:
         return {}
-    out = {"other_monitors": short(s for s in here.screens if s.device != shown.device)}
-    clicked = next((s for s in here.screens if s.device == _acted), None)
-    focused = here.holding(rect) if rect else None
-    for screen, why in (clicked, "you acted on another one last"), (focused, "the window in front is on another one"):
-        if screen and screen.device != shown.device:
-            region = ",".join(map(str, screen.rect))
-            out["look_at"] = {"monitor": screen.number, "region": region,
-                              "why": f"Only monitor {shown.number} was looked at, but {why}. Look at monitor {screen.number} (monitor={screen.number} or "
-                                     f"region='{region}') before you repeat anything."}
-            break
-    return out
+    return {"other_monitors": short(s for s in here.screens if s.device != shown.device),
+            "not_shown": f"Only monitor {shown.number} was looked at. If you did something on another one, look there before you repeat it: "
+                         "monitor='<index>' or region='x,y,width,height' from other_monitors."}

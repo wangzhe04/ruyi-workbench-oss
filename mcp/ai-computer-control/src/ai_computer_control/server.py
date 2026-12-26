@@ -13,7 +13,7 @@ envelope and a safety net:
     surfaced by ``diagnostics().load_errors`` while every other tool stays registered;
   * failures carry a non-empty message and (where an obvious next step exists) a ``hint``;
   * a tool that the person stopped with the stop key answers ``stopped_by_person`` (utils/hands.py);
-  * a tool that reports a picture or a place adds the number of the ``arrangement`` of the screens (utils/screens.py).
+  * a tool that shows what is on the screens adds the number of their ``arrangement`` (utils/screens.py).
 """
 
 import sys

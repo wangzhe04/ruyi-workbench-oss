@@ -1,5 +1,6 @@
 """Several screens, seen from the tools: a click is checked on the screen where it happened, an old place is not clicked, and no window comes to
-the front because it is moved or a picture is taken of it.
+the front because it is moved or a picture is taken of it. And once in any order: what is sent goes to a place that was seen with the screens as
+they are now, and is let go on its target.
 
 The screens, the pointer, the pictures and the windows are invented (screens_fakes.py); the way in between is the real one: tool, pyautogui,
 hands. No event reaches the desktop.
@@ -9,6 +10,7 @@ Run: python -X utf8 tests/smoke_screens_tools.py          (or with the names of 
 
 import asyncio
 import os
+import random
 import sys
 import tempfile
 import types
@@ -29,7 +31,7 @@ from ai_computer_control.tools import act_and_verify, batch, capture, desktop_ex
 from ai_computer_control.utils import screens, wincap  # noqa: E402
 from ai_computer_control.utils.hands import HANDS, Board  # noqa: E402
 from PIL import Image, ImageGrab  # noqa: E402
-from screens_fakes import MAIN, TABLE, plug, screen  # noqa: E402
+from screens_fakes import MAIN, TABLE, invented, plug, screen  # noqa: E402
 
 LEFT = TABLE["second on the left, lower and smaller"]       # the second one at (-1920, 360), 1920 x 1080, 125 %
 WHITE, BLUE = (255, 255, 255), (20, 60, 200)
@@ -43,22 +45,27 @@ def check(cond, msg):
 
 
 class Computer:
-    """What stands on the screens, and what a click changes. `buttons`: rectangle -> what happens when it is clicked."""
+    """What stands on the screens, and what a click changes. `buttons`: rectangle -> what happens when it is clicked. `log`: the keys, and where
+    the button went down and up."""
 
     def __init__(self, *rows):
-        self.desk, self.shown, self.buttons = plug(*rows), [], {}
+        self.desk, self.shown, self.buttons, self.log = plug(*rows), [], {}, []
         HANDS.__init__(self, Board(None), _HOME)
         mouse.pyautogui._pyautogui_win._position = lambda: self.desk.at
         ImageGrab.grab = self.grab
 
     # the hands
     def key(self, vk, scan, flags):
-        pass
+        if not flags & 0x0002:
+            self.log.append(("key", vk))
 
     def move(self, x, y):
         return self.desk.move(x, y)
 
     def mouse(self, flags, dx, dy, data):
+        for bit, what in (0x0002, "down"), (0x0004, "up"), (0x0800, "wheel"):
+            if flags & bit:
+                self.log.append((what, *self.desk.at))
         if flags & 0x0002:
             self.desk.click()
             for (x, y, w, h), happens in list(self.buttons.items()):
@@ -109,7 +116,8 @@ def test_checked_where_it_happened():
     pc = Computer(*LEFT)
     pc.buttons[(-1000, 900, 80, 30)] = lambda: pc.draw(900, 500, 300, 200)
     out = check_it({"type": "click", "x": -960, "y": 915}, settle_ms=100, return_image="diff")
-    check(out["changed_ratio"] == 0 and out["changed_ratio_full"] > 0 and out["changed_on"] == [0], "a dialog that opens on the main screen is noticed, and where")
+    check(out["changed_ratio"] == out["changed_ratio_full"] == 0 and out["changed_on"] == [0] and "before you repeat" in out["note"],
+          "a dialog that opens on the main screen is noticed, and where")
     check(out["origin"] == {"x": 888, "y": 488} and out["diff_region"]["x"] == 888, "the picture of the change lies where the dialog is")
 
     pc = Computer(*LEFT)
@@ -118,6 +126,12 @@ def test_checked_where_it_happened():
         check(out["changed_ratio"] == out["changed_ratio_full"] == 0 and out["shots_reason"] == "no_change" and kept.size == (960, 540),
               "when nothing changes, the picture that is kept shows the screen of the click")
     check(out["origin"] == {"x": -1920, "y": 360} and (out["width"], out["height"]) == (640, 360), "and so does the one that is returned")
+
+    pc = Computer(*LEFT)      # the person watches a film on the second screen
+    pc.buttons[(400, 400, 200, 200)] = lambda: pc.draw(-1500, 600, 300, 40)
+    out = check_it({"type": "click", "x": 500, "y": 500}, settle_ms=20)
+    check(out["changed_ratio"] == out["changed_ratio_full"] == 0 and out["changed_on"] == [1] and "by itself" in out["note"] and out["shots_reason"] == "no_change",
+          "a click without effect, while something moves on another screen, is one without effect")
 
     pc = Computer(*LEFT)
     pc.buttons[(-1000, 900, 80, 30)] = lambda: pc.desk.rows.pop()
@@ -143,11 +157,11 @@ def test_old_places():
     seen = shots.screenshot(monitor="1")
     check(seen["origin"] == {"x": -1920, "y": 360} and seen["monitor"] == 1 and seen["arrangement"] == screens.now().number, "a picture carries the number")
     check(mouse.mouse_click(-1900, 400, arrangement=seen["arrangement"])["ok"], "with it the click goes")
-    pc.desk.rows, pc.desk.clicks = [MAIN], []
+    pc.desk.rows, pc.desk.clicks, pc.log = [MAIN], [], []
     acts = {"mouse_click": (100, 100), "mouse_move": (100, 100), "mouse_drag": (10, 10, 100, 100), "scroll_at": (100, 100, 3)}
     out = [getattr(mouse, name)(*args, arrangement=seen["arrangement"]) for name, args in acts.items()]
     out += [mouse.mouse_scroll(3, 100, 100, arrangement=seen["arrangement"]), mouse.mouse_click(100, 100)]
-    check(all(o["ok"] is False and o["arrangement_changed"] for o in out) and pc.desk.clicks == [] and pc.desk.at != (100, 100),
+    check(all(o["ok"] is False and o["arrangement_changed"] for o in out) and pc.log == [] and pc.desk.at != (100, 100),
           "click, move, drag and wheel are refused, with the number and without it")
     out = act_and_verify.act_and_verify({"type": "click", "x": 100, "y": 100}, arrangement=seen["arrangement"])
     check(out["ok"] is False and out["arrangement_changed"] and "Look again" in out["hint"], "act_and_verify passes it on")
@@ -187,6 +201,209 @@ def test_old_places():
     check(asyncio.run(batch.macro_run(steps, delay_ms=0))["ok"] is False and pc.desk.clicks == [], "and stops with others")
 
 
+def test_what_counts_as_a_look():
+    print("only a tool that shows what is on the screens makes places new")
+    rects = {7: (0, 0, 800, 600)}
+    gui = types.SimpleNamespace(IsZoomed=lambda h: False, IsIconic=lambda h: False, IsWindow=lambda h: True, IsWindowVisible=lambda h: True, GetWindowText=lambda h: "Paint",
+                                GetForegroundWindow=lambda: 7, GetWindowRect=lambda h: rects[h], EnumWindows=lambda each, _: each(7, None),
+                                MoveWindow=lambda h, x, y, w, height, _paint: rects.update({h: (x, y, x + w, y + height)}))
+    here = lambda: None  # noqa: E731
+    others = {"focus_window": lambda: window.focus_window(handle=7), "move_window": lambda: window.move_window(10, 10, handle=7), "list_windows": window.list_windows,
+              "get_active_window": window.get_active_window, "get_mouse_position": mouse.get_mouse_position, "get_screen_info": shots.get_screen_info,
+              "list_monitors": desktop_extra.list_monitors, "wait_for_window": lambda: asyncio.run(desktop_extra.wait_for_window("Paint")),
+              "act_and_verify": lambda: act_and_verify.act_and_verify({"type": "key", "key": "a"}, region="0,0,50,50", settle_ms=0)}
+    for name, call in others.items():
+        pc = Computer(*LEFT)
+        shots.screenshot()
+        pc.desk.rows = [MAIN]
+        with Patch((window, "win32gui", gui), (window, "_activate", lambda h: (True, h)), (window, "_get_window_info", lambda h, **_: {"handle": h}),
+                   (desktop_extra, "_enum_windows", lambda: [(7, "Paint")]), (desktop_extra, "_window_rect", lambda h: {"left": 0})):
+            out = call()
+        pc.log.clear()
+        check(out["ok"] and "arrangement" not in out and mouse.mouse_click(500, 500).get("arrangement_changed") is True and pc.log == [],
+              f"picture, a screen goes, {name}, and then the click from the old picture: refused")
+    out = act_and_verify.act_and_verify({"type": "key", "key": "a"}, region="0,0,50,50", settle_ms=0, return_image="after")
+    check(out["arrangement"] == screens.now().number and mouse.mouse_click(500, 500)["ok"], "with a picture in its answer act_and_verify is a look, too")
+
+    pc = Computer(*LEFT)
+    old = shots.screenshot()["arrangement"]
+    pc.desk.rows = [MAIN]
+    new = shots.screenshot()["arrangement"]
+    pc.log.clear()
+    out = act_and_verify.act_and_verify({"type": "click", "x": 500, "y": 500, "arrangement": old}, settle_ms=0, arrangement=new)
+    check(out["ok"] is False and out["arrangement_changed"] and pc.log == [], "the number inside the action is that of the place, whatever stands beside the action")
+    check(act_and_verify.act_and_verify({"type": "click", "x": 500, "y": 500, "arrangement": 0}, settle_ms=0, arrangement=new)["ok"]
+          and not act_and_verify.act_and_verify({"type": "click", "x": 500, "y": 500, "arrangement": 0}, settle_ms=0, arrangement=old)["ok"], "a 0 inside is no number: the one beside it counts")
+
+    pc = Computer(*LEFT)
+    before = shots.screenshot()
+    mouse.mouse_click(-1000, 600)
+    after = shots.screenshot()
+    check(before["not_shown"] == after["not_shown"] and "look_at" not in after and [m["index"] for m in after["other_monitors"]] == [1],
+          "one process serves many threads: a picture tells nobody that he has clicked, and everybody where else to look")
+
+
+def test_batches():
+    print("a batch with a place that is too old, or a click that does not arrive")
+    A, Enter = {"tool": "press_key", "args": {"key": "a"}}, {"tool": "press_key", "args": {"key": "enter"}}
+    run = lambda steps, how="stop": asyncio.run(batch.batch_actions(steps, on_error=how))  # noqa: E731
+    for how in ("stop", "continue"):
+        pc = Computer(*LEFT)
+        old = shots.screenshot()["arrangement"]
+        pc.desk.rows = [MAIN]
+        for number in ({"arrangement": old}, {}):
+            for place in ({"tool": "mouse_click", "args": {"x": 500, "y": 500, **number}}, {"tool": "mouse_drag", "args": {"start_x": 1, "start_y": 1, "end_x": 9, "end_y": 9, **number}},
+                          {"tool": "act_and_verify", "args": {"action": {"type": "click", "x": 500, "y": 500, **number}}}):
+                out = run([A, place, Enter], how)
+                check(out["ok"] is False and out["arrangement_changed"] and out["completed"] == 0 and "Look again" in out["hint"] and pc.log == [],
+                      f"on_error={how}, {place['tool']} {'with the old number' if number else 'without a number'}: nothing at all is sent")
+        out = run([A, {"tool": "vision_click", "args": {"region": "0,0,50,50"}}, Enter], how)
+        check(out["ok"] is False and out["arrangement_changed"] and pc.log == [], f"on_error={how}: a region to search in is such a place, too")
+        out = run([{"tool": "screenshot"}, {"tool": "mouse_click", "args": {"x": 500, "y": 500}}], how)
+        check(out["ok"] is False and pc.log == [], f"on_error={how}: a picture in the same batch comes too late for a place that was written before it")
+        check(run([A, {"tool": "mouse_scroll", "args": {"clicks": 1}}, {"tool": "screenshot"}], how)["ok"], "steps without a place run")
+
+        pc = Computer(*LEFT)
+        shots.screenshot()
+        pc.desk.beside = [40] * 99
+        out = run([A, {"tool": "mouse_click", "args": {"x": 500, "y": 500}}, Enter], how)
+        check(out["ok"] is False and out["completed"] == 1 and "step 1" in out["error"] and pc.log == [("key", 0x41)], f"on_error={how}: a click whose pointer does not arrive ends the batch")
+        with Patch((ocr, "_AVAILABLE", True), (ocr, "ocr_screen", words_on_screen)):
+            pc.log.clear()
+            out = run([{"tool": "ocr_find_text", "args": {"text": "Send", "click": True}}, Enter], how)
+            check(out["ok"] is False and "did not land" in out["error"] and pc.log == [], f"on_error={how}: so does one that ocr_find_text made")
+        pc.desk.beside, pc.buttons[(480, 480, 40, 40)] = [], pc.desk.rows.pop      # the click itself makes a screen go
+        pc.log.clear()
+        out = run([{"tool": "mouse_click", "args": {"x": 500, "y": 500}}, {"tool": "screenshot"}, {"tool": "mouse_click", "args": {"x": 10, "y": 10}}, Enter], how)
+        check(out["ok"] is False and out["completed"] == 2 and pc.log == [("down", 500, 500), ("up", 500, 500)], f"on_error={how}: a screen goes on the way, and the rest is dropped")
+        pc = Computer(MAIN)
+        HANDS.key(0x10, 0, 0)      # Shift is held from before
+        pc.desk.beside = [40] * 99
+        ctrl = [{"tool": "key_down", "args": {"key": "ctrl"}}, {"tool": "mouse_click", "args": {"x": 500, "y": 500}}, {"tool": "key_up", "args": {"key": "ctrl"}}]
+        out = run(ctrl, how)
+        check(out["ok"] is False and HANDS.holds() == {("key", 0x10)}, f"on_error={how}: a key that the batch held down does not stay down when it ends early, one from before does")
+        pc.desk.beside = []
+        check(run(ctrl[:1], how)["ok"] and ("key", 0x11) in HANDS.holds(), "after a batch that ran to its end it does")
+        HANDS.let_up(())
+    pc = Computer(*TABLE["a gap between them"])
+    check(run([{"tool": "mouse_click", "args": {"x": 2700, "y": 500}}, Enter], "continue")["ok"] is False and pc.log == [], "a click into the gap between the screens ends it, too")
+    pc = Computer(MAIN)
+    out = run([{"tool": "file_info", "args": {}}, Enter], "continue")
+    check(out["failed"] == 1 and out["completed"] == 1 and pc.log == [("key", 0x0D)], "another step that fails is passed over with continue, as before")
+
+
+async def words_on_screen(region=None, lang=None):
+    return {"success": True, "words": [{"text": "Send", "left": 500, "top": 500, "width": 40, "height": 20, "center": [520, 510], "line": 0}]}
+
+
+def test_macros():
+    print("macros")
+    A = {"tool": "press_key", "args": {"key": "a"}}
+    run = lambda steps: asyncio.run(batch.macro_run(steps, delay_ms=0))  # noqa: E731
+    pc = Computer(*LEFT)
+    shots.screenshot()
+    pc.desk.rows = [MAIN]
+    old = [A, {"tool": "mouse_click", "args": {"x": 500, "y": 500}}, {"tool": "scroll_at", "args": {"x": 5, "y": 5, "amount": 1}}]
+    check(run(old)["ok"] and run(old)["ok"] and len(pc.log) == 8, "one from before there were numbers runs, although the last look was at other screens")
+    out = run([A, {"tool": "mouse_click", "args": {"x": -500, "y": 500}}, A])
+    check(out["ok"] is False and "outside the virtual desktop" in out["error"], "a place that no screen shows is refused in a macro as well")
+    pc.log.clear()
+    pc.buttons[(490, 490, 20, 20)] = lambda: pc.desk.rows.append(LEFT[1])
+    out = run(old)
+    check(out["ok"] is False and out["completed"] == 2 and "while the steps ran" in str(out["results"][-1]) and pc.log[-1] == ("up", 500, 500), "when a screen comes while it runs, it ends")
+
+    other_cable = lambda s: s._replace(device=s.device.replace("UID", "UID9"), port="\\\\.\\DISPLAY9", work=(s.left, s.top + 48, s.right, s.bottom))  # noqa: E731
+    pc = Computer(MAIN)
+    steps = [A, *record._events_to_steps([(0, "click", {"x": 500, "y": 500, "button": "left", "arrangement": screens.now().number})])]
+    pc.desk.rows = [other_cable(MAIN)]
+    check(run(steps)["ok"] and pc.desk.clicks == [(500, 500)], "a recorded one runs after the cable, the screen or the taskbar has changed its place, as long as every place is the same")
+    for what, now in {"smaller": MAIN._replace(right=1920, bottom=1080), "scaled": MAIN._replace(dpi=144)}.items():
+        pc.desk.rows = [now]
+        pc.log.clear()
+        out = run(steps)
+        check(out["ok"] is False and out["completed"] == 0 and "Record it again" in out["hint"] and pc.log == [], f"when the screen is {what}, not even its first key is sent, and the answer says what to do")
+
+
+def test_drag():
+    print("a drag is let go on its target, or where it began")
+    for duration in (0, 0.15, 0.5):
+        pc = Computer(*TABLE["second on the right, 150 %"])
+        exact = pc.desk.move
+
+        def crossing(x, y, *_):      # Windows sets the pointer down beside its place when it comes to a screen with another scaling
+            here = screens.now()
+            return exact(x + 40 if here.at(*pc.desk.at) != here.at(x, y) else x, y)
+        pc.desk.move = crossing
+        out = mouse.mouse_drag(2400, 700, 2562, 700, duration=duration)
+        check(out["ok"] and out["reached"] and out["monitor"] == 1 and pc.log == [("down", 2400, 700), ("up", 2562, 700)], f"just across the border in {duration} s: {pc.log}")
+        pc.log.clear()
+        pc.desk.move = lambda x, y, *_: exact(x + 40 if x >= 2560 else x, y)      # it never gets there
+        out = mouse.mouse_drag(2400, 700, 2700, 700, duration=duration)
+        check(out["ok"] is False and out["reached"] is False and "back at the start" in out["error"] and out["actual_x"] == 2740 and pc.log == [("down", 2400, 700), ("up", 2400, 700)],
+              f"when the pointer does not get there, nothing is dropped beside the target: {pc.log}")
+    pc = Computer(MAIN)
+    pc.desk.move = lambda x, y, *_: (_ for _ in ()).throw(OSError("no")) if x == 900 else setattr(pc.desk, "at", (x, y))
+    out = mouse.mouse_drag(100, 100, 900, 900, duration=0)
+    check(out["ok"] is False and [row[0] for row in pc.log] == ["down", "up"], "after an error on the way the button does not stay down")
+
+
+def test_any_order():
+    print("pictures, changes of the screens, other tools, clicks, drags and batches in any order")
+    chance, wrong, sent = random.Random(1226), [], 0
+    pause, mouse.pyautogui.PAUSE = mouse.pyautogui.PAUSE, 0
+    A = {"tool": "press_key", "args": {"key": "a"}}
+    others = (mouse.get_mouse_position, shots.get_screen_info, desktop_extra.list_monitors)
+
+    def places(rows):
+        s = chance.choice(rows)
+        return chance.randrange(s.left, s.right), chance.randrange(s.top, s.bottom)
+    try:
+        for run, first in enumerate(invented(77, 150)):
+            pc, looks, story = Computer(*first), [], []
+            ImageGrab.grab = lambda bbox=None, **_: Image.new("L", (bbox[2] - bbox[0], bbox[3] - bbox[1]), 7)
+            for rows in [first, *invented(run, 6)]:
+                pc.desk.rows = list(chance.choice((rows, first)))
+                for _ in range(chance.randrange(4)):
+                    what = chance.choice(("look", "other", "act", "act", "act"))
+                    if what == "look":
+                        (x, y), (x2, y2) = places(pc.desk.rows), places(pc.desk.rows)
+                        looks.append((shots.screenshot_region(x, y, 9, 9)["arrangement"], (x, y), (x2, y2)))
+                    elif what == "other":
+                        chance.choice(others)()
+                    elif looks:
+                        # with the number of any look, or without one, or with a 0: then the place is from the last look, as a model has it before itself
+                        given = chance.choice(("its own", "none", 0))
+                        number, (x, y), (x2, y2) = chance.choice(looks) if given == "its own" else looks[-1]
+                        extra = {"arrangement": number} if given == "its own" else {} if given == "none" else {"arrangement": 0}
+                        how, still = chance.choice(("click", "drag", "wheel", "batch", "macro" if given == "its own" else "batch")), number == screens.now().number
+                        pc.desk.beside = chance.choice(([], [], [40], [0, 0, 40], [0, 0, 0, 40] + [40] * 9, [40] * 30))
+                        smooth = not pc.desk.beside
+                        pc.log.clear()
+                        if how == "click":
+                            out, wanted = mouse.mouse_click(x, y, **extra), [("down", x, y), ("up", x, y)]
+                        elif how == "drag":
+                            out, wanted = mouse.mouse_drag(x, y, x2, y2, duration=0, **extra), [("down", x, y), ("up", x2, y2)]
+                        elif how == "wheel":
+                            out, wanted = mouse.scroll_at(x, y, 1, **extra), [("wheel", x, y)]
+                        else:
+                            steps = [A, {"tool": "mouse_click", "args": {"x": x, "y": y, **extra}}, A]
+                            out = asyncio.run(batch.batch_actions(steps, on_error=chance.choice(("stop", "continue"))) if how == "batch" else batch.macro_run(steps, delay_ms=0))
+                            wanted = [("key", 0x41), ("down", x, y), ("up", x, y), ("key", 0x41)]
+                        story, sent = (how, given, still, out.get("error"), list(pc.log), wanted), sent + bool(pc.log)
+                        if not still:
+                            good = out["ok"] is False and pc.log == []
+                        elif out["ok"]:
+                            good = pc.log == wanted
+                        else:      # nothing was clicked beside the place; a drag was taken hold of there, and not reported as done
+                            good = not smooth and (pc.log in ([], wanted[:1]) if how != "drag" else pc.log == [] or pc.log[0] == wanted[0] and len(pc.log) == 2)
+                        if not good:
+                            wrong.append((run, story))
+    finally:
+        mouse.pyautogui.PAUSE = pause
+    check(not wrong and sent > 150, f"what is sent goes to a place that was seen with the screens as they are, and is let go on its target ({sent} times something was sent; "
+                                    f"wrong {len(wrong)}: {wrong[:2]})")
+
+
 def test_numbers_and_answers():
     print("what the tools say about the screens")
     pc = Computer(*TABLE["three: left, main, right"])
@@ -210,15 +427,16 @@ def test_numbers_and_answers():
         out = asyncio.run(observe.observe(include_uia=False, include_ocr=False, monitor=1))
         check(out["screenshot"]["origin"] == {"x": -1920, "y": 360} and "look_at" not in out, "observe(monitor=1) shows that one")
     out = mouse.mouse_click(-1000, 500)
-    check(out["monitor"] == 1 and shots.screenshot()["look_at"]["monitor"] == 1, "after a click there, a picture of the main screen says where to look")
+    check(out["monitor"] == 1, "a click names the screen that it was on")
 
     async def words(_picture, _lang):
         return {"success": True, "text": "", "lines": [], "words": []}
     with Patch((ocr, "_AVAILABLE", True), (ocr, "_recognize", words), (ocr, "_screenshot_png", lambda region=None: b"png")):
         read, missed = asyncio.run(ocr.ocr_screen()), asyncio.run(ocr.ocr_find_text("Sent"))
-        there = asyncio.run(ocr.ocr_screen(region=read["look_at"]["region"]))
-    check(read["look_at"]["monitor"] == missed["look_at"]["monitor"] == 1 and there["origin"] == {"x": -1920, "y": 360} and "look_at" not in there,
-          "a model that only reads words hears it too, with the region to read")
+        other = missed["other_monitors"][0]
+        there = asyncio.run(ocr.ocr_screen(region=f"{other['x']},{other['y']},{other['width']},{other['height']}"))
+    check("Only monitor 0" in read["not_shown"] == missed["not_shown"] and there["origin"] == {"x": -1920, "y": 360} and "not_shown" not in there,
+          "a model that only reads words hears that one screen was not read, with the region to read")
 
     pc = Computer(*TABLE["a gap between them"])
     out = [mouse.mouse_drag(100, 100, 2700, 500), mouse.scroll_at(2700, 500, 3), mouse.mouse_move(2700, 500), mouse.mouse_click(2700, 500)]
@@ -375,7 +593,8 @@ def test_picture_of_a_window():
 
 
 if __name__ == "__main__":
-    tests = (test_checked_where_it_happened, test_old_places, test_numbers_and_answers, test_controls, test_windows_stay_where_they_are, test_picture_of_a_window)
+    tests = (test_checked_where_it_happened, test_old_places, test_what_counts_as_a_look, test_batches, test_macros, test_drag, test_any_order,
+             test_numbers_and_answers, test_controls, test_windows_stay_where_they_are, test_picture_of_a_window)
     for test in tests:
         if not sys.argv[1:] or test.__name__ in sys.argv[1:]:
             test()

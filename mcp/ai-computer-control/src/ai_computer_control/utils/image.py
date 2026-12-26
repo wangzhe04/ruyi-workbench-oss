@@ -133,7 +133,7 @@ def capture_fields(image: Image.Image, info: dict) -> dict:
     if info.get("clipped"):
         out["clipped"] = True
         out["requested_region"] = info.get("requested_region")
-    for key in ("monitor", "arrangement", "monitors", "other_monitors", "look_at"):
+    for key in ("monitor", "arrangement", "monitors", "other_monitors", "not_shown"):
         if info.get(key) is not None:
             out[key] = info[key]
     if is_blank_frame(image):

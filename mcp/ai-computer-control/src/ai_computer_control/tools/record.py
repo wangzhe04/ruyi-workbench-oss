@@ -150,7 +150,7 @@ def _chord_base(key: str, mods: list[str]) -> str:
 
 
 def _seen_in(payload: dict) -> dict:
-    """The arrangement of the monitors in which the place was recorded: with another one the replay stops there instead of clicking elsewhere."""
+    """The arrangement of the monitors in which the place was recorded: with another one nothing is replayed, instead of clicking elsewhere."""
     return {"arrangement": payload["arrangement"]} if payload.get("arrangement") else {}
 
 
@@ -297,8 +297,8 @@ def record_stop(save_as: str | None = None) -> dict:
     Returns:
         dict with ok, 'steps' (list of {tool,args} replayable by macro_run), 'count', and 'path' when saved. Steps
         keep the recorded pacing (a `wait` step for pauses over 0.3s, capped at 5s); shortcuts such as Ctrl+C are
-        one `hotkey` step. Clicks carry the 'arrangement' of the monitors they were recorded in: with other monitors the replay is
-        refused there; record again, or leave the number out to click all the same.
+        one `hotkey` step. Clicks carry the 'arrangement' of the monitors they were recorded in: when these stand differently or
+        have another size or scaling, macro_run does nothing; record again, or leave the numbers out to run it all the same.
     """
     if not _AVAILABLE:
         return _unavailable()
