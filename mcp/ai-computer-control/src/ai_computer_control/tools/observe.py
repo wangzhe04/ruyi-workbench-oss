@@ -46,6 +46,20 @@ def _focused_window() -> dict:
         return {"present": False, "error": str(e)}
 
 
+def _elsewhere(window: dict, rect) -> dict:
+    """{'look_at': ...} when the window that is meant is not on the main screen, the only one that was looked at. `rect`: x, y, width, height
+    of the window that the caller named; without one it is the window in front, as _focused_window reported it."""
+    from ai_computer_control.utils import screens
+    r, here = window.get("rect"), screens.now()
+    rect = rect or r and (r["left"], r["top"], r["width"], r["height"])
+    screen = here.holding(rect) if rect else None
+    if not screen or screen is here.main:
+        return {}
+    region = ",".join(map(str, screen.rect))
+    return {"look_at": {"monitor": screen.number, "region": region,
+                        "why": f"Only monitor {here.main.number} was looked at, but the window is on another one: monitor={screen.number}."}}
+
+
 _UIA_MAX_VISITS = 4000       # hard cap on nodes touched per walk (each is a cross-process COM call)
 _UIA_DEADLINE_S = 12.0       # the walk stops itself and returns what it has; the outer 15s wait is a backstop
 _DOC_TYPES = {"document", "webarea"}
@@ -225,7 +239,8 @@ async def _ocr_words(cap: int, lang: str | None = None, img=None, origin=(0, 0))
 async def observe(max_width: int = 1280, window_title: str | None = None,
                   include_uia: bool = True, include_ocr: bool = True,
                   format: str = "png", quality: int = 80,
-                  lang: str | None = None, include_screenshot: bool = True) -> dict:
+                  lang: str | None = None, include_screenshot: bool = True,
+                  monitor: str | int | None = None) -> dict:
     """One-shot situational snapshot: screenshot + focused window + UIA elements + OCR words.
 
     UIA/OCR are included only when their optional backend is installed (otherwise omitted, reason under
@@ -243,6 +258,8 @@ async def observe(max_width: int = 1280, window_title: str | None = None,
         lang: Optional OCR language hint (zh/chinese/zh-CN -> zh-Hans, ja, ko, en); omit to auto-detect.
         include_screenshot: Default True. False skips the image (text-only models / cheap polling): no
             'screenshot' key, no full-screen grab (OCR of a targeted window grabs only its rect).
+        monitor: Monitor to show and to read, as in screenshot. Default: primary; 'look_at' in the answer names another one
+            when the front window is there.
 
     Returns:
         dict with ok, screenshot:{image,width,height,scale,format,origin}, focused_window:{...},
@@ -263,7 +280,7 @@ async def observe(max_width: int = 1280, window_title: str | None = None,
     frame = frame_info = None
     if include_screenshot or (include_ocr and win_rect is None):
         try:
-            frame, frame_info = grab_screen()
+            frame, frame_info = grab_screen(monitor=monitor)
         except Exception as e:  # noqa: BLE001 — the screenshot is the one hard requirement (when asked for)
             if include_screenshot:
                 return {"ok": False, "error": f"screenshot failed: {e}"}
@@ -273,6 +290,8 @@ async def observe(max_width: int = 1280, window_title: str | None = None,
                              **capture_fields(frame, frame_info)}
 
     out["focused_window"] = _focused_window()
+    if monitor is None and frame is not None:   # that was the main screen, although the window may be on another one
+        out.update(_elsewhere(out["focused_window"], win_rect))
 
     async def run_uia():
         # The UIA tree walk is synchronous COM (ctrl.GetChildren per node); a single unresponsive
@@ -330,7 +349,7 @@ async def observe(max_width: int = 1280, window_title: str | None = None,
                                       "width": win_rect[2], "height": win_rect[3]}}
         if img is None:  # targeted window not capturable (minimized/off-desktop): read the primary screen
             try:
-                img, finfo = grab_screen()
+                img, finfo = grab_screen(monitor=monitor)
                 origin = (finfo["origin"]["x"], finfo["origin"]["y"])
                 scope = {"kind": "screen", "origin": {"x": origin[0], "y": origin[1]},
                          "note": "window_title did not resolve to a visible window rect; OCR covers the screen"}

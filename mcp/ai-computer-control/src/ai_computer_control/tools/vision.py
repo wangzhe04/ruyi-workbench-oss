@@ -9,7 +9,8 @@ import io
 import time
 
 from ai_computer_control.server import mcp
-from ai_computer_control.utils.hands import HANDS, adopt_pyautogui
+from ai_computer_control.utils import screens
+from ai_computer_control.utils.hands import HANDS
 from ai_computer_control.utils.waits import clamp_wait_s
 
 try:
@@ -131,6 +132,12 @@ def _boxes(hits, origin=(0, 0)):
              "center": [x + ox + w // 2, y + oy + h // 2]} for (s, x, y, w, h) in hits]
 
 
+def _not_searched(region) -> dict:
+    """Without a region only the main screen is searched: a miss names the others."""
+    here = screens.now()
+    return {} if region else screens.beside(here.main, here)
+
+
 def _miss(confidence, best, extra=None):
     """The not-found payload: how close the best candidate was, so 'nearly' is distinguishable from 'absent'."""
     out = {"found": False, "threshold": confidence}
@@ -175,7 +182,7 @@ def find_template(template_path: str | None = None, template_b64: str | None = N
         return {"error": str(e)}
     hits, best = _match(screen, templ, confidence, scales, find_all=False)
     if not hits:
-        return _miss(confidence, best)
+        return _miss(confidence, best, _not_searched(region))
     top = max(hits, key=lambda h: h[0])
     return {"found": True, "match": _boxes([top], origin)[0]}
 
@@ -231,6 +238,11 @@ def vision_click(template_path: str | None = None, template_b64: str | None = No
     except (TypeError, ValueError):
         threshold = 0.8
     threshold = max(0.05, min(1.0, threshold))
+    if click and region:   # the region is a place from an earlier picture
+        refused = screens.outdated()
+        if refused:
+            return refused
+    seen = screens.now().number
     scales = list(_MULTISCALE) if multiscale else [1.0]
     try:
         screen, origin = _screen_gray(region)
@@ -238,7 +250,7 @@ def vision_click(template_path: str | None = None, template_b64: str | None = No
         return {"ok": False, "error": str(e)}
     hits, best_seen = _match(screen, templ, threshold, scales, find_all=False)
     if not hits:
-        return {"ok": True, **_miss(threshold, best_seen)}
+        return {"ok": True, **_miss(threshold, best_seen, _not_searched(region))}
     best = _boxes([max(hits, key=lambda h: h[0])], origin)[0]
     out = {"ok": True, "found": True, "confidence": best["confidence"],
            "center": {"x": best["center"][0], "y": best["center"][1]},
@@ -246,9 +258,8 @@ def vision_click(template_path: str | None = None, template_b64: str | None = No
                     "width": best["width"], "height": best["height"]}}
     if click:
         try:
-            import pyautogui
-            adopt_pyautogui(pyautogui).click(best["center"][0], best["center"][1])
-            out["clicked"] = True
+            from ai_computer_control.utils import pointer
+            pointer.tell(out, pointer.click(best["center"][0], best["center"][1], arrangement=seen))
         except Exception as e:  # noqa: BLE001
             out["clicked"] = False
             out["click_error"] = str(e)

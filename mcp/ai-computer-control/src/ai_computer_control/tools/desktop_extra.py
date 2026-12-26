@@ -1,6 +1,6 @@
 """Extra desktop helpers implemented with ctypes + pyautogui + PIL (no pywin32 dependency).
 
-Covers: DPI awareness (set once at import so coordinates are consistent), pixel sampling, clipboard
+Covers: DPI awareness (set in utils/screens.py so coordinates are consistent), pixel sampling, clipboard
 image read, monitor enumeration, and wait-for-window / wait-for-window-idle primitives.
 """
 
@@ -11,6 +11,7 @@ from ctypes import wintypes
 
 from ai_computer_control.server import mcp
 from ai_computer_control.utils.errors import exc_text
+from ai_computer_control.utils import screens
 from ai_computer_control.utils.hands import HANDS
 from ai_computer_control.utils.programs import windows_powershell
 from ai_computer_control.tools.safety import protected_path_reason
@@ -33,37 +34,11 @@ except Exception:
     pass
 
 
-def _set_dpi_awareness() -> str:
-    # Per-Monitor-Aware v2 (-4) is best; fall back to older modes. Idempotent/no-op if already set.
-    try:
-        fn = _user32.SetProcessDpiAwarenessContext
-        fn.restype = wintypes.BOOL
-        fn.argtypes = [ctypes.c_void_p]
-        if fn(ctypes.c_void_p(-4)):
-            return "per-monitor-v2"
-    except Exception:
-        pass
-    try:
-        if ctypes.windll.shcore.SetProcessDpiAwareness(2) == 0:
-            return "per-monitor"
-    except Exception:
-        pass
-    try:
-        if _user32.SetProcessDPIAware():
-            return "system"
-    except Exception:
-        pass
-    return "unset"
-
-
-_DPI_MODE = _set_dpi_awareness()
-
-
 def _true_awareness() -> str | None:
     """Query the process's ACTUAL current DPI awareness (not merely what we requested at import).
 
-    DPI awareness is process-wide and first-setter-wins; another import (e.g. pyautogui) may have set
-    it before us, so the requested mode can differ from reality. Available since Windows 10 1607.
+    DPI awareness is process-wide and first-setter-wins: utils/screens.py sets it before anything else is imported. A host
+    program that set it earlier would still win, so the requested mode can differ from reality. Available since Windows 10 1607.
     """
     try:
         _user32.GetThreadDpiAwarenessContext.restype = ctypes.c_void_p
@@ -80,8 +55,9 @@ def _true_awareness() -> str | None:
 def get_dpi_info() -> dict:
     """Return the process DPI-awareness mode and the primary monitor's scale factor.
 
-    'awareness' is the TRUE current mode (queried live); 'awareness_requested' is what this module
-    asked for at import — they can differ because DPI awareness is process-wide and first-setter-wins.
+    'awareness' is the TRUE current mode (queried live); 'awareness_requested' is what this server
+    asked for at its start — they can differ because DPI awareness is process-wide and first-setter-wins. Every monitor's own
+    scale is in list_monitors.
     """
     scale = None
     try:
@@ -89,7 +65,7 @@ def get_dpi_info() -> dict:
         scale = round(dpi / 96.0, 3)
     except Exception:
         pass
-    return {"awareness": _true_awareness() or _DPI_MODE, "awareness_requested": _DPI_MODE,
+    return {"awareness": _true_awareness() or screens.MODE, "awareness_requested": screens.MODE,
             "primary_scale": scale}
 
 
@@ -195,33 +171,17 @@ def set_clipboard_image(path: str) -> dict:
 
 @mcp.tool()
 def list_monitors() -> dict:
-    """Enumerate physical monitors with their pixel bounds and which is primary."""
-    monitors = []
-    MonitorEnumProc = ctypes.WINFUNCTYPE(
-        wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM
-    )
+    """List the monitors: pixel bounds (negative left of or above the primary), which is primary, scaling, rotation, and work area.
 
-    class MONITORINFO(ctypes.Structure):
-        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
-                    ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
-
-    def _cb(hmon, hdc, lprc, lparam):
-        mi = MONITORINFO()
-        mi.cbSize = ctypes.sizeof(MONITORINFO)
-        if _user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
-            r = mi.rcMonitor
-            monitors.append({
-                "index": len(monitors),
-                "left": r.left, "top": r.top, "right": r.right, "bottom": r.bottom,
-                "width": r.right - r.left, "height": r.bottom - r.top,
-                "primary": bool(mi.dwFlags & 1),
-            })
-        return True
-
-    try:
-        _user32.EnumDisplayMonitors(0, 0, MonitorEnumProc(_cb), 0)
-    except Exception as e:  # noqa: BLE001
-        return {"error": exc_text(e)}
+    'index' stays with a monitor while this server runs, also when others are plugged in or out; 'screen' names the device itself.
+    Either can be given as monitor= to screenshot and observe.
+    """
+    monitors = [{"index": row["index"], "screen": row["screen"], "left": row["x"], "top": row["y"], "right": row["x"] + row["width"],
+                 "bottom": row["y"] + row["height"], "width": row["width"], "height": row["height"], "primary": row["is_primary"],
+                 "dpi": row["dpi"], "scale": row["scale"], "rotation": row["rotation"], "work": row["work"]}
+                for row in screens.now().rows()]
+    if not monitors:
+        return {"error": "Windows reports no monitor"}
     return {"count": len(monitors), "monitors": monitors}
 
 

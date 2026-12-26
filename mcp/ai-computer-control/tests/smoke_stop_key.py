@@ -134,9 +134,6 @@ def test_uiautomation():
         def GetInvokePattern(self):  # noqa: N802
             raise RuntimeError("none")
 
-        def Click(self):  # noqa: N802
-            auto.Click(1, 1, waitTime=2)
-
     old = uia._locate, uia._root
     fake = fresh()
     uia._root = lambda title: object()

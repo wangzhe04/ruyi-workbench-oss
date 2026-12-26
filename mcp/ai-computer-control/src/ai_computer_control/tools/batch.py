@@ -6,6 +6,7 @@ the real tool set; steps are isolated with per-step try/except.
 """
 
 from ai_computer_control.server import mcp
+from ai_computer_control.utils import screens
 from ai_computer_control.utils.hands import HANDS, Stopped
 
 # Tools that must never be invoked from inside a batch (prevents recursion / round-trip storms).
@@ -24,7 +25,7 @@ def _tool_map() -> dict:
 _MAX_LIFTED_IMAGES = 2
 _MIN_IMAGE_B64 = 1000          # anything shorter is not a real image payload
 _LIFT_KEYS = ("image", "image_base64")   # top-level keys the workbench reads, in its order
-_META_KEYS = ("width", "height", "scale", "format")
+_META_KEYS = ("width", "height", "scale", "format", "origin", "monitor", "arrangement")   # what it takes to click on something in the picture
 
 
 def _find_step_image(res):
@@ -66,9 +67,10 @@ def lift_batch_images(out: dict, max_images: int = _MAX_LIFTED_IMAGES) -> dict:
     for slot, (i, cont, key, b64) in zip(_LIFT_KEYS, reversed(keep)):   # newest first
         res = results[i]["result"]
         entry = {"step": results[i].get("step", i), "tool": results[i].get("tool"), "key": slot}
-        entry.update({k: res[k] for k in _META_KEYS if k in res})
+        meta = {k: part[k] for part in (res, cont) for k in _META_KEYS if k in part}   # observe keeps them beside its nested picture
+        entry.update(meta)
         if slot == "image":
-            out.update({k: res[k] for k in _META_KEYS if k in res})
+            out.update(meta)
         out[slot] = b64
         lifted.append(entry)
     for i, cont, key, b64 in found:
@@ -94,6 +96,49 @@ async def _invoke(tool, args: dict):
     return fn(**args)
 
 
+def _parts(step) -> tuple:
+    step = step or {}
+    return step.get("tool") or step.get("name"), step.get("args") or step.get("arguments") or {}
+
+
+def _searched(name, args):
+    """The region in which a tool looks for something to click on: a place from an earlier picture, too."""
+    clicks = not args.get("return_candidates") if name == "ocr_click" else args.get("click", name == "vision_click")
+    return args.get("region") if clicks and name in ("ocr_click", "ocr_find_text", "vision_click") else None
+
+
+def _too_old(actions) -> dict | None:
+    """The refusal for the first step that goes to a place from another arrangement of the screens. Asked before anything is sent: otherwise
+    the keys before that step go out now, and once more when the model has looked again and repeats the batch."""
+    tools = _tool_map()
+    for i, (name, args) in enumerate(map(_parts, actions or [])):
+        if name not in tools or not isinstance(args, dict):
+            continue
+        at, number = _searched(name, args), args.get("arrangement")
+        if "arrangement" in tools[name].parameters.get("properties", {}):
+            place = args["action"] if isinstance(args.get("action"), dict) else args
+            at, number = place.get("x", place.get("start_x")), screens.real(place.get("arrangement")) or number
+        no = screens.outdated(number) if at is not None else None
+        if no:
+            return {**no, "error": f"step {i} ({name}): {no['error']} The batch was not started. A picture in the same batch comes too late for it.",
+                    "success": False, "completed": 0, "failed": 1, "results": []}
+    return None
+
+
+def _astray(res, ok) -> str | None:
+    """Why a batch ends here, whatever on_error says: a click or a drag did not go where it was meant to, or the screens were rearranged.
+    The next keys would land in whatever window has the keyboard."""
+    if not isinstance(res, dict) or not (res.get("arrangement_changed") or res.get("clicked") is False or not ok and res.get("reached") is False):
+        return None
+    return res.get("click_error") or res.get("error") or res.get("warning") or "the click was not made"
+
+
+def _nothing_there(name, args, res) -> str | None:
+    """A step that was to click has not found its target. With on_error=continue that is allowed: "click it away if it is there"."""
+    clicks = name in ("ocr_click", "vision_click") or name == "ocr_find_text" and args.get("click")
+    return "nothing was found to click on" if clicks and isinstance(res, dict) and res.get("found") is False else None
+
+
 async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
     tools = _tool_map()
     # b2-P1: on_error 白名单 + delay_ms 钳制
@@ -106,14 +151,12 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
         delay_ms = max(0, int(delay_ms))
     except (TypeError, ValueError):
         delay_ms = 0
-    results, completed, failed = [], 0, 0
-    began = HANDS.stops
+    results, completed, failed, astray = [], 0, 0, None
+    began, held = HANDS.stops, HANDS.holds()
     for i, step in enumerate(actions or []):
         if HANDS.stops != began:   # the person stopped it: the rest is dropped, whatever on_error says
             break
-        step = step or {}
-        name = step.get("tool") or step.get("name")
-        args = step.get("args") or step.get("arguments") or {}
+        name, args = _parts(step)
         if not isinstance(args, dict):
             results.append({"step": i, "tool": name, "ok": False, "error": "args must be an object"})
             failed += 1
@@ -134,12 +177,9 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
             else:
                 ok = not (isinstance(res, dict) and res.get("error"))
             results.append({"step": i, "tool": name, "ok": ok, "result": res})
-            if ok:
-                completed += 1
-            else:
-                failed += 1
-                if on_error == "stop" or isinstance(res, dict) and res.get("stopped_by_person"):
-                    break
+            completed, failed, astray = completed + ok, failed + (not ok), _astray(res, ok) or (on_error == "stop" and _nothing_there(name, args, res) or None)
+            if astray or not ok and (on_error == "stop" or isinstance(res, dict) and res.get("stopped_by_person")):
+                break
         except Exception as e:  # noqa: BLE001 — isolate each step
             results.append({"step": i, "tool": name, "ok": False, "error": f"{type(e).__name__}: {e}"})
             failed += 1
@@ -150,8 +190,12 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
                 await HANDS.asleep(delay_ms / 1000.0)
             except Stopped:   # what was done so far is still reported
                 break
-    out = lift_batch_images({"success": failed == 0, "completed": completed, "failed": failed,
+    if astray or failed and on_error == "stop":
+        HANDS.let_up(held)
+    out = lift_batch_images({"success": failed == 0 and not astray, "completed": completed, "failed": failed,
                              "results": results})
+    if astray:
+        out["error"] = f"the batch ended at step {i} ({name}), and nothing after it was sent: {astray}"
     if results and isinstance(results[-1].get("result"), dict) and results[-1]["result"].get("stopped_by_person"):
         out.update(HANDS.answer(Stopped("person" if results[-1]["result"].get("person_took_over") else "key")))
     return out
@@ -163,7 +207,8 @@ async def batch_actions(actions: list[dict], on_error: str = "stop", delay_ms: i
 
     Args:
         actions: list of steps, each {"tool": "<tool_name>", "args": {...}}.
-        on_error: "stop" (default) halts on the first failing step; "continue" runs all.
+        on_error: "stop" (default) halts on the first failing step, or one that finds nothing to click on; "continue" runs all, but no batch goes on after a
+            click or drag that did not reach its place. A place from before the monitors changed: nothing is sent at all.
         delay_ms: optional pause between steps (ms).
 
     Returns:
@@ -171,7 +216,9 @@ async def batch_actions(actions: list[dict], on_error: str = "stop", delay_ms: i
         come back in the top-level 'image' (newest; plus 'image_base64' for the one before) — at most the last 2 —
         and are marked image_lifted/image_omitted in 'results'.
     """
-    return await _run_batch(actions, on_error, delay_ms)
+    refused = _too_old(actions)
+    with screens.steps():
+        return refused or await _run_batch(actions, on_error, delay_ms)
 
 
 @mcp.tool(audit=True)
@@ -181,4 +228,5 @@ async def macro_run(steps: list[dict], on_error: str = "stop", delay_ms: int = 1
     Same shape as batch_actions but with a small default inter-step delay suited to UI automation
     (focus -> type -> click sequences). See batch_actions for the step schema.
     """
-    return await _run_batch(steps, on_error, delay_ms)
+    with screens.steps():   # before the question whether a place is too old: it comes from the recording, not from the last look
+        return _too_old(steps) or await _run_batch(steps, on_error, delay_ms)

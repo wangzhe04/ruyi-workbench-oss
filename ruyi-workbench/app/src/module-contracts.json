@@ -22050,6 +22050,7 @@
         "sayPagesWithoutText",
         "scanReader",
         "scratchpadWriteTool",
+        "screenshotPlaces",
         "searchDocuments",
         "sendKeysEscapeLiteral",
         "skillImportRecordStore",
@@ -40355,6 +40356,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "BRIDGED_STEP_LIST_ARGS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "isDesktopComponentTool",
           "kinds": [
             "call"
@@ -40400,6 +40408,13 @@
           "symbol": "ACC_DESKTOP_WRITE_TOOLS",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardExemptJsonArg",
+          "kinds": [
+            "call"
           ]
         },
         {

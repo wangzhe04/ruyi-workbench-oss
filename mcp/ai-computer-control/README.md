@@ -63,6 +63,17 @@
   - 选哪个键：数据目录的 `hands.json`（工作台写）或环境变量 `ACC_STOP_KEY`（`ctrl-alt-esc` / `ctrl-alt-backspace` / `pause` / `off`，优先）。
   - 人的手指按着停止键里的 Ctrl 或 Alt 时，按键和点击最多等 1.5 秒，免得字母变成快捷键。
   - 行为锁：`tests/smoke_stop_key.py`、`tests/smoke_stop_key_together.py`（几个进程一起时；Windows 函数全是假的，不发事件、不占键、不开窗）。
+- **几块屏幕**（2026-12 追加，`utils/screens.py`、`utils/pointer.py`）：
+  - 只有一种单位：整个桌面上的真实像素。主屏从 (0, 0) 开始，它左边和上边的屏幕是负数。进程一启动就对 Windows 声明「每块屏幕按自己的像素看」，抢在 pyautogui 前面；以前两块屏缩放不同时，Windows 会悄悄换算其中一部分坐标，点击就偏。
+  - 认屏幕认设备本身。`index` 还是从 0 数起，但跟着设备走：别的屏幕插上、拔掉，它不变；拔掉的那块报「不在了」，不会指到别的屏幕上。`monitor=` 也可以给 `list_monitors` 里的 `screen`（型号加四位字符）。
+  - 让人看到屏幕内容的工具（截图、`observe`、OCR、找图、`ui_inspect` / `ui_find`，还有带图回答的 `act_and_verify`）在回答里带 `arrangement`：由每块屏幕的位置、大小、缩放和方向算出来的六位数，设备和任务栏不算在内。点击时带上它（`mouse_click(…, arrangement=)`），屏幕变过就一下也不点，回 `{ok:false, arrangement_changed:true}`。没带的（写 0、-1 的也算没带），按本进程最后一次看屏幕时的编号算；进程刚启动、还没看过时不核对。搬窗口、切窗口、问指针在哪，都不算看过。
+  - `batch_actions` / `macro_run` 先核对所有步骤，有一个位置过时就一步也不做。中途有一下没点到位，或者屏幕变了，就到此为止，`on_error="continue"` 也一样，免得后面的按键打进别的窗口。提前结束时，这一批按住没放的键会松开。
+  - 录下来的宏带编号，屏幕变过就不回放：重新录，或者去掉编号再放。没有编号的宏（以前存的、手写的）按开始那一刻的屏幕算，照旧能放。
+  - 没有屏幕的空地、指针没有真的到位，都不点、不拖、不滚；以前是点完才说。拖到终点时指针没到位，就回到起点再松手，回 `ok:false`。
+  - `act_and_verify` 截所有屏幕来核对，两个比率只看动手的那一块；`changed_on` 写明哪几块变了，别的屏幕可能是自己在变，`note` 会提醒。核对不了时比率是 `null` 并说明「已经做过一次」，不再写成 0。
+  - `screenshot`、`observe`、`ocr_screen` 和找图工具不说哪一块时仍是主屏；有别的屏幕时，回答里的 `other_monitors` 列出它们，`not_shown` 提醒在那边做过的事要去那边看。`observe` 发现前台窗口在别的屏幕上时，用 `look_at` 说是哪一块。
+  - 搬窗口、改大小、置顶、给窗口截图都不再把它抢到前面（所以先最大化再最小化的窗口，截图以后是普通大小）。窗口自己不画、又被完全挡住时给错误，不给别人窗口的图；挡住一部分时 `covered` 写明多少。`maximize_window` 照旧会到前面。
+  - 行为锁：`tests/smoke_screens.py`（13 种常见排列加 3000 种随机排列，固定种子）、`tests/smoke_screens_tools.py`（其中一项把看、插拔、点、拖、批处理按随机顺序混着做）；屏幕、指针、截图、窗口全是假的。
 - **读取栈收敛**：`read_document` 的 .pdf/.xlsx 分支标记弃用（响应带 `deprecated`/`successor`），分别指向 `pdf_read_pages`/`excel_read`；.docx 分支保留。
 - **读出来的就是人看到的**（2026-12）：
   - Word：内容控件、域、修订、超链接、嵌套表里的字照读，文本框各自成行，页眉页脚、脚注尾注、批注列在正文后面各自的标题下。有修订时给【全部接受之后】的文字。自动编号只在数得准时给出，数不准写成「- 」并在 `note` 里说明。
@@ -129,7 +140,7 @@
 | `record_stop` | 停止录制，返回 macro_run 兼容步骤，可存 `<data>/macros/<name>.json` | `save_as` |
 | `macro_list` | 列出已存宏（无需 pynput，仅读目录） | — |
 
-> **截图预算**：`screenshot` / `screenshot_region` / `window_screenshot` 新增 `max_width`（>0 等比缩放，0=原尺寸）、`format`（png/jpeg）、`quality`（jpeg）；返回 `scale` 供坐标回映（`x_screen = x_in_image / scale`）。**注意**：observe 的 uia_elements/ocr_words 及 ocr_find_text/ui_find 的 rect/center 始终为**未缩放**物理屏幕坐标（可直接点击），仅截图字节受 `scale` 影响。
+> **截图预算**：`screenshot` / `screenshot_region` / `window_screenshot` 新增 `max_width`（>0 等比缩放，0=原尺寸）、`format`（png/jpeg）、`quality`（jpeg）；返回 `scale` 和 `origin` 供坐标回映（`x_screen = origin.x + x_in_image / scale`）。**注意**：observe 的 uia_elements/ocr_words 及 ocr_find_text/ui_find 的 rect/center 始终为**未缩放**物理屏幕坐标（可直接点击），仅截图字节受 `scale` 影响。
 > **ocr_click 消歧**：新增 `nth`（0 基读序索引）、`nearest_to{x,y}`（就近点击）、`return_candidates`（只返候选不点击）。
 > **diagnostics.optional**：顶层新增紧凑布尔 `{ocr,uia,cv2,playwright,pynput}`，与工作台 `probeDesktopMcp` 扫描字段对齐（沿用 `optional_modules` 完整导入级映射不变）。
 > **浏览器目标与降级**：默认 `system` 模式无需 Playwright，通过用户默认浏览器打开后使用桌面截图/UIA/OCR；DOM 工具会明确提示切换到 `managed`、`custom` 或 `cdp`。这些模式缺少 Playwright 时返回安装提示；`bundled` 是显式兼容/测试选项。
@@ -239,7 +250,9 @@ ai-computer-control/
 │   │   ├── office_text.py    # 段落、表格、自动编号读成人看到的样子（read_document / excel_read 共用，不含工具）
 │   │   └── image_tools.py    # image_info / image_resize（v1.8）
 │   └── utils/
-│       └── image.py       # 图像编码工具（含 encode_with_budget 截图预算）
+│       ├── screens.py     # 屏幕在哪、是哪一块、位置还算不算数
+│       ├── pointer.py     # 指针到位了才点
+│       └── image.py       # 截图与编码（含 encode_with_budget 截图预算）
 ├── installer/
 │   ├── build_offline_package.py  # 离线包构建脚本
 │   ├── install.py                # 安装逻辑

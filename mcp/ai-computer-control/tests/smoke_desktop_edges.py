@@ -67,9 +67,12 @@ if not hasattr(ctypes, "windll"):
 
 import ai_computer_control.server as server  # noqa: E402
 from ai_computer_control.tools import application, filesystem, keyboard, mouse, ocr, shell  # noqa: E402
+from ai_computer_control.utils import pointer  # noqa: E402
 from ai_computer_control.utils.hands import HANDS  # noqa: E402
+from screens_fakes import MAIN, plug, screen  # noqa: E402
 
 HANDS._windows = object()   # the layers above the sender are faked; an event that gets through must fail, not reach the desktop
+plug(MAIN)                    # and the screens are always the same ones
 
 _FAILURES: list[str] = []
 
@@ -276,8 +279,8 @@ def test_scroll_bounds():
         if not clamp["on"]:
             cur.update(x=x, y=y)
 
-    with Patch((mouse, "_virtual_bounds", lambda: (-1920, 0, 3840, 1080)),
-               (pyag, "moveTo", move_to),
+    plug(MAIN._replace(right=1920, bottom=1080), screen("DEL41A8", -1920, 0, 1920, 1080))
+    with Patch((pyag, "moveTo", move_to),
                (pyag, "position", lambda: types.SimpleNamespace(x=cur["x"], y=cur["y"])),
                (pyag, "scroll", lambda n: calls.append(("scroll", n))),
                (mouse, "HANDS", types.SimpleNamespace(mouse=lambda *a: calls.append(("hwheel", a))))):
@@ -337,10 +340,9 @@ def test_ocr_full_matching():
                 "lines": [], "words": [dict(w, center=list(w["center"])) for w in words], "words_total": n}
 
     clicks = []
-    pyag = sys.modules["pyautogui"]
     img = touch(os.path.join(_TMP, "ocr.png"), b"\x89PNG fake")
     with Patch((ocr, "_AVAILABLE", True), (ocr, "_screenshot_png", lambda region=None: b"png"),
-               (ocr, "_recognize", fake_recognize), (pyag, "click", lambda x, y: clicks.append((x, y)))):
+               (ocr, "_recognize", fake_recognize), (pointer, "click", lambda x, y, **_: (clicks.append((x, y)), {"ok": True})[1])):
         r = asyncio.run(ocr.ocr_screen())
         check(r.get("success") and len(r["words"]) == 500 and r.get("truncated") is True and r.get("words_total") == n
               and r.get("hint") and r["text"].endswith("w0699"),

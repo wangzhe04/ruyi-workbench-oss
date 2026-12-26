@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 186,
-    "providedSymbols": 6018,
-    "requiredSymbols": 5886,
+    "providedSymbols": 6019,
+    "requiredSymbols": 5888,
     "edges": 1270,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -22316,6 +22316,7 @@
         "sayPagesWithoutText",
         "scanReader",
         "scratchpadWriteTool",
+        "screenshotPlaces",
         "searchDocuments",
         "sendKeysEscapeLiteral",
         "skillImportRecordStore",
@@ -40591,7 +40592,7 @@
       "file": "13by-desktop-hands.js",
       "order": 161,
       "layer": "unclassified",
-      "note": "3.4: the stop key of the desktop component as the workbench sees it: stops every turn and helper that used the desktop, refuses the desktop until the person allows it, hands over the chosen key; fills DesktopHandsHooks (00-boot)",
+      "note": "3.4: the stop key of the desktop component as the workbench sees it: stops every turn and helper that used the desktop, refuses the desktop until the person allows it, hands over the chosen key; gives each click the number of the arrangement of the screens that its thread saw last; fills DesktopHandsHooks (00-boot)",
       "provides": [
         "DesktopHands"
       ],
@@ -40689,6 +40690,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "BRIDGED_STEP_LIST_ARGS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "isDesktopComponentTool",
           "kinds": [
             "call"
@@ -40734,6 +40742,13 @@
           "symbol": "ACC_DESKTOP_WRITE_TOOLS",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardExemptJsonArg",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -59523,6 +59538,7 @@
       "from": "13by-desktop-hands.js",
       "to": "03-bridge-guard.js",
       "symbols": [
+        "BRIDGED_STEP_LIST_ARGS",
         "isDesktopComponentTool"
       ],
       "direction": "backward"
@@ -59551,7 +59567,8 @@
       "from": "13by-desktop-hands.js",
       "to": "06i-steward-core.js",
       "symbols": [
-        "StewardHooks"
+        "StewardHooks",
+        "stewardExemptJsonArg"
       ],
       "direction": "backward"
     },

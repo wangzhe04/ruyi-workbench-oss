@@ -18,6 +18,7 @@ import time
 from ai_computer_control.server import mcp
 from ai_computer_control.utils.errors import exc_text
 from ai_computer_control.paths import data_dir
+from ai_computer_control.utils import screens
 
 try:
     from pynput import mouse as _pynput_mouse  # type: ignore
@@ -71,11 +72,11 @@ class _Recorder:
             if pressed:  # record on press only (a click = down+up; replay is a single mouse_click)
                 self._events.append((time.monotonic(), "click",
                                      {"x": int(x), "y": int(y),
-                                      "button": getattr(button, "name", "left")}))
+                                      "button": getattr(button, "name", "left"), "arrangement": screens.now().number}))
 
         def on_scroll(x, y, dx, dy):
             self._events.append((time.monotonic(), "scroll",
-                                 {"x": int(x), "y": int(y), "amount": int(dy)}))
+                                 {"x": int(x), "y": int(y), "amount": int(dy), "arrangement": screens.now().number}))
 
         def on_press(key):
             self._events.append((time.monotonic(), "key", {"key": _key_name(key)}))
@@ -148,6 +149,11 @@ def _chord_base(key: str, mods: list[str]) -> str:
     return key
 
 
+def _seen_in(payload: dict) -> dict:
+    """The arrangement of the monitors in which the place was recorded: with another one nothing is replayed, instead of clicking elsewhere."""
+    return {"arrangement": payload["arrangement"]} if payload.get("arrangement") else {}
+
+
 def _events_to_steps(events, gap_s: float = _WAIT_GAP_S) -> list[dict]:
     """Raw events [(t, kind, payload)] -> macro_run steps.
 
@@ -217,11 +223,11 @@ def _events_to_steps(events, gap_s: float = _WAIT_GAP_S) -> list[dict]:
         elif kind == "click":
             flush_text()
             add({"tool": "mouse_click",
-                 "args": {"x": payload["x"], "y": payload["y"], "button": payload["button"]}}, t)
+                 "args": {"x": payload["x"], "y": payload["y"], "button": payload["button"], **_seen_in(payload)}}, t)
         elif kind == "scroll":
             flush_text()
             add({"tool": "scroll_at",
-                 "args": {"x": payload["x"], "y": payload["y"], "amount": payload["amount"]}}, t)
+                 "args": {"x": payload["x"], "y": payload["y"], "amount": payload["amount"], **_seen_in(payload)}}, t)
     flush_text()
     return steps
 
@@ -291,7 +297,8 @@ def record_stop(save_as: str | None = None) -> dict:
     Returns:
         dict with ok, 'steps' (list of {tool,args} replayable by macro_run), 'count', and 'path' when saved. Steps
         keep the recorded pacing (a `wait` step for pauses over 0.3s, capped at 5s); shortcuts such as Ctrl+C are
-        one `hotkey` step.
+        one `hotkey` step. Clicks carry the 'arrangement' of the monitors they were recorded in: when these stand differently or
+        have another size or scaling, macro_run does nothing; record again, or leave the numbers out to run it all the same.
     """
     if not _AVAILABLE:
         return _unavailable()

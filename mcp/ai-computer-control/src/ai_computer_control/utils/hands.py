@@ -332,8 +332,17 @@ class Hands:
             self._release()
         return True
 
-    def _release(self):
-        held, self._held = list(self._held.items()), {}
+    def holds(self):
+        """The keys and buttons that Ruyi holds down now."""
+        return set(self._held)
+
+    def let_up(self, but):
+        """Releases them, except `but`: a row of steps ended early, and the one that was to release them is not done any more."""
+        with self._lock:
+            self._release(but)
+
+    def _release(self, but=()):
+        held, self._held = [row for row in self._held.items() if row[0] not in but], {name: how for name, how in self._held.items() if name in but}
         for (kind, *_), how in reversed(held):
             try:
                 (self.windows.key if kind == "key" else self.windows.mouse)(*how)

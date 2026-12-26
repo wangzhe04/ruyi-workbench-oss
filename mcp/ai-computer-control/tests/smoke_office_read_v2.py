@@ -636,7 +636,7 @@ def section_browser():
         Image.new("RGB", (2400, 1200), (10, 120, 200)).save(buf, format="PNG")
         page.png = buf.getvalue()
         r = run(browser.browser_screenshot())
-        check(r.get("width") == 1280 and r.get("scale") == round(1280 / 2400, 4) and r.get("format") == "png",
+        check(r.get("width") == 1280 and r.get("scale") == round(1280 / 2400, 6) and r.get("format") == "png",
               f"screenshot 默认按 max_width=1280 缩放 (got w={r.get('width')}, scale={r.get('scale')})")
         r = run(browser.browser_screenshot(max_width=0, format="jpeg", quality=50))
         check(r.get("width") == 2400 and r.get("format") == "jpeg" and r.get("url") == "http://example.test/",

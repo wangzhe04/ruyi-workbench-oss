@@ -6,6 +6,7 @@ import win32con
 import win32process
 import ctypes
 from ai_computer_control.server import mcp
+from ai_computer_control.utils import screens, wincap
 
 
 def _get_window_info(hwnd: int, require_title: bool = True) -> dict | None:
@@ -260,12 +261,24 @@ def focus_window(title: str | None = None, handle: int | None = None, confirm: b
 
 
 def _unmaximize_if_needed(hwnd: int) -> None:
-    """Clear maximized/minimized state so MoveWindow can actually reposition/resize the window."""
+    """Clear maximized/minimized state so MoveWindow can actually reposition/resize the window. Neither this nor MoveWindow gives it the
+    keyboard or puts it in front of the window the person works in."""
     try:
         if win32gui.IsZoomed(hwnd) or win32gui.IsIconic(hwnd):
+            wincap._restore(hwnd)
+        if win32gui.IsZoomed(hwnd) or win32gui.IsIconic(hwnd):   # a program that goes its own way: then as it always was
             win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
     except Exception:
         pass
+
+
+def _monitor_of(rect: dict) -> dict:
+    """On which monitor a window lies, when that is worth saying: there are several, or it lies on none."""
+    here = screens.now()
+    screen = here.holding((rect["x"], rect["y"], rect["width"], rect["height"]))
+    if here.screens and not screen:
+        return {"monitor": None, "hint": "No monitor shows the window there; get_screen_info lists where the monitors are."}
+    return {"monitor": screen.number} if len(here.screens) > 1 else {}
 
 
 def _rect_dict(hwnd: int) -> dict:
@@ -280,7 +293,7 @@ def resize_window(
     title: str | None = None,
     handle: int | None = None,
 ) -> dict:
-    """Resize a window, then report its ACTUAL size (a maximized window is restored first).
+    """Resize a window, then report its ACTUAL size (a maximized window is restored first). It does not come to the front.
 
     Returns:
         dict with 'ok', the achieved 'width'/'height' (re-read, not echoed), and 'requested'.
@@ -309,10 +322,11 @@ def move_window(
     title: str | None = None,
     handle: int | None = None,
 ) -> dict:
-    """Move a window to a new position, then report its ACTUAL position (a maximized window is restored first).
+    """Move a window to a new position (virtual-screen coordinates, any monitor), then report its ACTUAL position (a maximized
+    window is restored first). It does not come to the front: use focus_window for that.
 
     Returns:
-        dict with 'ok', the achieved 'x'/'y' (re-read, not echoed), and 'requested'.
+        dict with 'ok', the achieved 'x'/'y' (re-read, not echoed), 'requested', and with several monitors 'monitor'.
     """
     try:
         hwnd, matches = _resolve(title, handle)
@@ -325,7 +339,7 @@ def move_window(
         win32gui.MoveWindow(hwnd, x, y, width, height, True)
         actual = _rect_dict(hwnd)
         out = {"ok": True, "x": actual["x"], "y": actual["y"],
-               "requested": {"x": x, "y": y}, "matched": actual["x"] == x and actual["y"] == y}
+               "requested": {"x": x, "y": y}, "matched": actual["x"] == x and actual["y"] == y, **_monitor_of(actual)}
         out.update(_amb(matches))
         return out
     except Exception as e:  # noqa: BLE001
@@ -436,7 +450,7 @@ def set_window_topmost(
         ctypes.windll.user32.SetWindowPos(
             hwnd, flag, rect[0], rect[1],
             rect[2] - rect[0], rect[3] - rect[1],
-            win32con.SWP_SHOWWINDOW,
+            win32con.SWP_SHOWWINDOW | win32con.SWP_NOACTIVATE,   # on top, but the keyboard stays where the person types
         )
         out = {"ok": True, "topmost": topmost}
         out.update(_amb(matches))

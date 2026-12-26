@@ -32,9 +32,11 @@ PYTHON = _VENV_PY if os.path.exists(_VENV_PY) else sys.executable
 # smoke_desktop_edges / smoke_fetch_pinning: 纯逻辑(假 win32/pyautogui/WinRT、本机回环 server + 打桩 DNS),无显示依赖;
 # desktop_edges 末尾的真 PowerShell / 真大小写不敏感卷断言只在 Windows 上跑。
 # smoke_stop_key / smoke_stop_key_together: 停止键与唯一的输入出口、几个进程共用的停止记录,Windows 函数全是假的(不发事件、不注册热键、不开窗)。
+# smoke_screens / smoke_screens_tools: 几块屏幕的坐标、编号与核对,屏幕、指针、截图、窗口全是假的;只有 smoke_screens 的最后一项只读地看一眼真屏幕。
 CI_SUBSET = ("smoke_registry", "smoke_stdio", "smoke_async_contracts", "smoke_toolsets", "smoke_descriptions",
              "smoke_envelope", "smoke_action_tools", "smoke_fetch_transport", "smoke_office_read_v2",
-             "smoke_desktop_edges", "smoke_fetch_pinning", "smoke_stop_key", "smoke_stop_key_together")
+             "smoke_desktop_edges", "smoke_fetch_pinning", "smoke_stop_key", "smoke_stop_key_together", "smoke_screens",
+             "smoke_screens_tools")
 
 TIMEOUT_S = 300
 

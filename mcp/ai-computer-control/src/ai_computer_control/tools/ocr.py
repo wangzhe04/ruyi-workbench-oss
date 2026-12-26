@@ -27,7 +27,7 @@ import os
 import threading
 
 from ai_computer_control.server import mcp
-from ai_computer_control.utils.hands import adopt_pyautogui
+from ai_computer_control.utils import screens
 
 try:
     import winsdk.windows.media.ocr as _ocr  # type: ignore
@@ -557,7 +557,7 @@ async def ocr_screen(region: str | None = None, lang: str | None = None) -> dict
     Returns:
         dict with success, text, lines, words (each: text,left,top,width,height,center,line), origin {x,y} of the
         OCR'd area; 'truncated'/'words_total' when the word list was capped; 'blank': true for a completely black
-        frame.
+        frame; without a region 'other_monitors' lists the ones that were not read.
     """
     res = await _ocr_screen_words(region, lang)
     return res if _UNCAPPED.get() else _cap_words(res)
@@ -600,6 +600,9 @@ async def _ocr_screen_words(region: str | None, lang: str | None) -> dict:
     _offset_words(res, ox, oy)
     if res.get("success"):
         res["origin"] = {"x": ox, "y": oy}
+        if not region:   # the main screen only: its words say nothing about a click on another one
+            here = screens.now()
+            res.update(screens.beside(here.main, here))
         if _CAPTURE_STATE.get("blank"):
             from ai_computer_control.utils.image import BLANK_FRAME_HINT, BLANK_FRAME_WARNING
             res["blank"] = True
@@ -838,6 +841,7 @@ def _miss_details(res: dict, text: str) -> dict:
         out["words_total"] = res.get("words_total")
     if res.get("blank"):
         out["blank"] = True
+    out.update({key: res[key] for key in ("other_monitors", "not_shown") if key in res})
     near = _near_matches(words, text)
     if near:
         out["near_matches"] = near
@@ -877,6 +881,10 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
     """
     if not _AVAILABLE:
         return _unavailable()
+    refused = screens.outdated() if region and not return_candidates else None   # the region is a place from an earlier picture
+    if refused:
+        return refused
+    seen = screens.now().number   # a screen can go while it is being read
     res = await _screen_words_uncapped(region, lang)  # full word list: match everything on screen, not the first 500
     if not res.get("success"):
         return res
@@ -913,9 +921,11 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
         chosen = matches[0]
 
     try:
-        import pyautogui
-        adopt_pyautogui(pyautogui).click(chosen["center"][0], chosen["center"][1])
-        out = {"success": True, "clicked": chosen, "count": len(matches)}
+        from ai_computer_control.utils import pointer
+        sent = pointer.click(chosen["center"][0], chosen["center"][1], arrangement=seen)
+        if not sent["ok"]:
+            return {**sent, "clicked": None, "match": chosen}
+        out = {"success": True, "clicked": chosen, "count": len(matches), **({"monitor": sent["monitor"]} if "monitor" in sent else {})}
         if len(matches) > 1:
             out["candidates"] = matches  # surface the alternatives for follow-up disambiguation
         return out
@@ -944,6 +954,10 @@ async def ocr_find_text(text: str, region: str | None = None, click: bool = Fals
     """
     if not _AVAILABLE:
         return _unavailable()
+    refused = screens.outdated() if region and click else None   # the region is a place from an earlier picture
+    if refused:
+        return refused
+    seen = screens.now().number   # a screen can go while it is being read
     res = await _screen_words_uncapped(region, lang)  # full word list: match everything on screen, not the first 500
     if not res.get("success"):
         return res
@@ -956,9 +970,8 @@ async def ocr_find_text(text: str, region: str | None = None, click: bool = Fals
            "match_type": match["match_type"], "count": len(all_matches)}
     if click:
         try:
-            import pyautogui
-            adopt_pyautogui(pyautogui).click(match["center"][0], match["center"][1])
-            out["clicked"] = True
+            from ai_computer_control.utils import pointer
+            pointer.tell(out, pointer.click(match["center"][0], match["center"][1], arrangement=seen))
         except Exception as e:  # noqa: BLE001
             out["clicked"] = False
             out["click_error"] = str(e)
