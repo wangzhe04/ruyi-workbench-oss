@@ -30,27 +30,27 @@
 
 /* ==== 2 day ==== */
 :root[data-look="next"][data-theme="light"] {
-  --bg: #ffffff; --panel: #ffffff; --panel-2: #f3f6fb; --panel-3: #eaf0f9; --look-side: #f8fafc; --look-lift: #fffffe; --look-raised: #f3f6fc; --look-on: #dfe8f6; --look-hover: #eaf0f8;
+  --bg: #ffffff; --panel: #ffffff; --panel-2: #f3f6fb; --panel-3: #eaf0f9; --look-side: #f8fafc; --look-lift: #ffffff; --look-raised: #f3f6fb; --look-on: #dfe8f6; --look-hover: #eaf0f9;
   --look-full: #0a0f1b; --ink: #1f2634; --ink-2: #4a5467; --muted: #5d677c;
   --line: #e4e9f1; --line-2: #bcc6d8; --look-line-2: #8ea6da; --scroll: #c8d1e0;
-  --accent: #1d48b4; --accent-hover: #173b96; --accent-ink: #fffffe; --accent-soft: #e6edfa;
-  --look-wait: #dfa32b; --look-wait-edge: #ae740c; --gold: #855705; --gold-soft: #faf3e2; --gold-ink: #fffefa;
-  --danger: #b3302a; --danger-fg: #ab2b25; --danger-bg: #fbeeec; --danger-soft: #fbeeed; --danger-veil: rgba(179, 48, 42, .1);
-  --ok: #1f6b46; --ok-fg: #1d6441; --ok-bg: #eaf4ee; --warn: #855706; --warn-fg: #7d5205; --warn-bg: #faf2e1;
-  --code-bg: #f3f6fa; --sys-bubble: #f3f6f9; --sys-line: #e4e9f0; --brand-qh: #1d48b5; --brand-au: #dfa32c;
+  --accent: #1d48b4; --accent-hover: #173b96; --accent-ink: #ffffff; --accent-soft: #e6edfa;
+  --look-wait: #dfa32b; --look-wait-edge: #ae740c; --gold: #855705; --gold-soft: #faf3e2; --gold-ink: #ffffff;
+  --danger: #b3302a; --danger-fg: #ab2b25; --danger-bg: #fbeeec; --danger-soft: #fbeeec; --danger-veil: rgba(179, 48, 42, .1);
+  --ok: #1f6b46; --ok-fg: #1d6441; --ok-bg: #eaf4ee; --warn: #855705; --warn-fg: #7d5205; --warn-bg: #faf2e1;
+  --code-bg: #f3f6fb; --sys-bubble: #f3f6fb; --sys-line: #e4e9f1; --brand-qh: #1d48b4; --brand-au: #dfa32b;
   --look-shadow: 0 0 0 1px rgba(29, 72, 180, .10), 0 2px 6px rgba(16, 24, 44, .05), 0 18px 44px rgba(16, 28, 66, .14);
 }
 
 /* ==== 3 night: three grounds, the blue seen on a dark glaze ==== */
 :root[data-look="next"][data-theme="dark"] {
-  --bg: #12151c; --panel: #13161d; --panel-2: #1a1f29; --panel-3: #1e2532; --look-side: #0c0e13; --look-lift: #1c212b; --look-raised: #282f3b; --look-on: #263249; --look-hover: #1e2533;
+  --bg: #12151c; --panel: #12151c; --panel-2: #1a1f29; --panel-3: #1e2532; --look-side: #0c0e13; --look-lift: #1c212b; --look-raised: #282f3b; --look-on: #263249; --look-hover: #1e2532;
   --look-full: #f5f7fb; --ink: #d5dae4; --ink-2: #b0b8c7; --muted: #98a1b3;
   --line: #262c38; --line-2: #465063; --look-line-2: #4d679f; --scroll: #3a4457;
   --accent: #8fb0f7; --accent-hover: #a5c0fa; --accent-ink: #0d1526; --accent-soft: #1d2a48;
-  --look-wait: #efbb45; --look-wait-edge: #efbb46; --gold: #efbb47; --gold-soft: #2a2414; --gold-ink: #1a1405;
-  --danger: #ff958a; --danger-fg: #ff958b; --danger-bg: #331e20; --danger-soft: #341e21; --danger-veil: rgba(255, 149, 138, .12);
-  --ok: #7cc9a0; --ok-fg: #7cc9a1; --ok-bg: #182a24; --warn: #efbb48; --warn-fg: #efbb49; --warn-bg: #2b2515;
-  --code-bg: #0e1117; --sys-bubble: #1a1f28; --sys-line: #262c39; --brand-qh: #8fb0f8; --brand-au: #efbb4a;
+  --look-wait: #efbb45; --look-wait-edge: #efbb45; --gold: #efbb45; --gold-soft: #2a2414; --gold-ink: #1a1404;
+  --danger: #ff958a; --danger-fg: #ff958a; --danger-bg: #331e20; --danger-soft: #331e20; --danger-veil: rgba(255, 149, 138, .12);
+  --ok: #7cc9a0; --ok-fg: #7cc9a0; --ok-bg: #182a24; --warn: #efbb45; --warn-fg: #efbb45; --warn-bg: #2a2414;
+  --code-bg: #0e1117; --sys-bubble: #1a1f29; --sys-line: #262c38; --brand-qh: #8fb0f7; --brand-au: #efbb45;
   --look-shadow: 0 0 0 1px #333c4d, 0 18px 48px rgba(0, 0, 0, .6);
 }
 
@@ -129,18 +129,18 @@
 :root[data-look="next"] .message.user .bubble { background: var(--panel-2); border-radius: var(--r-lg); padding: 8px 16px; max-width: 85%; box-shadow: none; }
 :root[data-look="next"] .message.system .bubble { background: var(--sys-bubble); border-radius: var(--r-lg); padding: 12px 16px; font-size: var(--fs-sm); line-height: var(--lh-list); }
 /* Who, with which model, when, how many tokens: it stands beside a message as soon as one points at it or reaches it with the keyboard, and it moves nothing. */
-:root[data-look="next"] .msg-head { position: absolute; bottom: 100%; left: 0; margin: 0 0 2px; line-height: 18px; white-space: nowrap; opacity: 0; transition: opacity var(--transition); }
-:root[data-look="next"] .message.user .msg-head { left: auto; right: 0; }
+:root[data-look="next"] .messages .msg-head { position: absolute; bottom: 100%; left: 0; margin: 0 0 2px; line-height: 18px; white-space: nowrap; opacity: 0; transition: opacity var(--transition); }
+:root[data-look="next"] .messages .message.user .msg-head { left: auto; right: 0; }
 :root[data-look="next"] .msg-head :is(.who, .eng-badge) { padding: 0; background: none; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
 :root[data-look="next"] .msg-head .eng-badge::before { content: none; }
 :root[data-look="next"] .msg-head .eng-model { font-family: inherit; }
-:root[data-look="next"] .usage-line { position: absolute; right: 0; top: 100%; margin: 4px 0 0; line-height: 24px; opacity: 0; transition: opacity var(--transition); }
+:root[data-look="next"] .messages .usage-line { position: absolute; right: 0; top: 100%; margin: 4px 0 0; line-height: 24px; opacity: 0; transition: opacity var(--transition); }
 :root[data-look="next"] .usage-line b { font-weight: 400; color: var(--muted); }
-:root[data-look="next"] .message:is(:hover, :focus-within) :is(.msg-head, .usage-line) { opacity: 1; }
-:root[data-look="next"] .msg-actions { top: 100%; left: -8px; right: auto; margin: 2px 0 0; padding: 0; background: none; border: 0; box-shadow: none; }
-:root[data-look="next"] .message.user .msg-actions { left: auto; right: -8px; }
+:root[data-look="next"] .messages .message:is(:hover, :focus-within) :is(.msg-head, .usage-line) { opacity: 1; }
+:root[data-look="next"] .messages .msg-actions { top: 100%; left: -8px; right: auto; margin: 2px 0 0; padding: 0; background: none; border: 0; box-shadow: none; }
+:root[data-look="next"] .messages .message.user .msg-actions { left: auto; right: -8px; }
 :root[data-look="next"] .msg-actions button, :root[data-look="next"] .msg-actions summary { min-height: 24px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; }
-@media (hover: none) { :root[data-look="next"] .msg-head { position: static; opacity: 1; } :root[data-look="next"] .usage-line { position: static; opacity: 1; } :root[data-look="next"] .msg-actions { position: static; margin-top: 4px; } }
+@media (hover: none) { :root[data-look="next"] .messages .msg-head { position: static; opacity: 1; } :root[data-look="next"] .messages .usage-line { position: static; opacity: 1; } :root[data-look="next"] .messages .msg-actions { position: static; margin-top: 4px; } }
 
 :root[data-look="next"] .md > * + * { margin-top: 20px; }
 :root[data-look="next"] .md > :is(p, ul, ol) { margin-bottom: 0; text-wrap: pretty; }
@@ -208,6 +208,9 @@
 :root[data-look="next"] :is(.empty-engine, .health-summary-chip, .load-earlier) { border: 0; border-radius: var(--r-sm); background: var(--panel-2); }
 :root[data-look="next"] .pb-card { border: 0; box-shadow: none; }
 :root[data-look="next"] button.pb-card:hover { transform: none; box-shadow: none; background: var(--look-hover); }
+/* a note about what one has written takes the place of the line below the box as long as it stands */
+:root[data-look="next"] .steward-composer:has(> .steward-composer-note:not(:empty)) + .look-words { visibility: hidden; }
+:root[data-look="next"] .steward-composer-note { inset-inline-start: 0; top: calc(100% + 10px); }
 /* What the line on the left says is not said a second time here. */
 :root[data-look="next"] :is(.steward-status-line, .steward-status-needsyou) { display: none; }
 /* what a new task may do without asking, in words, under his box */
@@ -215,7 +218,7 @@
 :root[data-look="next"] .look-words > span { padding-left: 8px; }
 :root[data-look="next"] .steward-shield { height: 28px; min-height: 28px; padding: 0 8px 0 4px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
 :root[data-look="next"] .steward-shield:is(:hover, [aria-expanded="true"]) { background: var(--look-hover); color: var(--ink); }
-:root[data-look="next"] .steward-shield[data-permission="bypassPermissions"] { color: var(--danger-fg); }
+:root[data-look="next"] .steward-shield[data-permission="bypass"] { color: var(--danger-fg); }
 :root[data-look="next"] .steward-shield > .ic:first-child { display: none; }
 :root[data-look="next"] .steward-shield-menu { top: auto; right: auto; bottom: calc(100% + 4px); left: 0; padding: 8px; width: min(368px, 86vw); }
 
@@ -315,9 +318,9 @@
 :root[data-look="next"] .app-frame.rail-board .rail-list :is(.steward-board-sub, .steward-board-chips, .steward-board-tail) { padding: 0 4px; }
 :root[data-look="next"] .app-frame.rail-board .rail-threads .steward-board-thread { padding-left: 24px; }
 /* the button is as large as the line, so that one hits it anywhere and the ring of the keyboard goes round all of it */
-:root[data-look="next"] .rail-list .steward-board-thread-title::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-sm); }
-:root[data-look="next"] .rail-list .steward-board-thread-title:focus-visible { box-shadow: none; }
-:root[data-look="next"] .rail-list .steward-board-thread-title:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread-title::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-sm); }
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread-title:focus-visible { box-shadow: none; }
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread-title:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
 :root[data-look="next"] .rail-word { flex: none; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
 :root[data-look="next"] .rail-word[title]:not([title=""]) { position: relative; z-index: 1; }   /* it has more to say when one points at it */
 :root[data-look="next"] .rail-word[data-word="wait"] { color: var(--look-full); }
