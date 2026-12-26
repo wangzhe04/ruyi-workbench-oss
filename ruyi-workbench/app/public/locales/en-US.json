@@ -7934,7 +7934,7 @@
   ,"ownCopy.alone": "Nobody else is at work in this folder now, so no copy was made."
   ,"ownCopy.began": "This thread has started working already, so no copy was made."
   ,"ownCopy.inList": "The new thread that goes on is in the list on the left."
-  ,"ownCopy.willSend": "This will be sent in the copy, as soon as it is ready."
+  ,"ownCopy.willSend": "This will be sent in the copy, as soon as it is ready. Keep this thread open."
   ,"ownCopy.notSent": "This was not sent. It is still in the box."
   ,"ownCopy.placeNoBranch": "This thread works in its own copy. Folder: {{folder}}. No branch is checked out there now. Nothing is merged back by itself."
   ,"settings.toolbox.words.title": "Words and rules it adds to a conversation"

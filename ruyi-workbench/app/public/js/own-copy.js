@@ -60,11 +60,12 @@ export function createOwnCopy({ apiErrText, apiErrorInfo, moved, busy, drafts, f
   function waiting() {
     const made = making.get(current());
     if (!made) return null;
-    const said = $('promptInput').value;
-    toast(t('ownCopy.willSend'));
+    const said = $('promptInput').value, mine = made.last = {}, something = Boolean(said.trim() || state.attachments.length || state.uploading);
+    if (something) toast(t('ownCopy.willSend'));
     return made.done.then(to => {
+      if (made.last !== mine) return false;   // pressed again, with more in the box: that one decides and speaks
       const goes = Boolean(to) && current() === to && $('promptInput').value === said;
-      if (!goes) toast(t('ownCopy.notSent'));
+      if (!goes && something) toast(t('ownCopy.notSent'));
       return goes;
     });
   }
@@ -96,6 +97,8 @@ export function createOwnCopy({ apiErrText, apiErrorInfo, moved, busy, drafts, f
   // -> the thread that now has the copy and is on the screen, '' if it is another one.
   async function goOn(done, at) {
     toast(t('folderWait.inCopy', { folder: done.cwd, branch: done.branch }));
+    // A file that is still on its way belongs to these words. It goes along when it is there; nobody waits if the thread was left.
+    while (done.sessionId !== at && current() === at && state.uploading) await new Promise(resolve => setTimeout(resolve, 100));
     // A thread that runs by now (something was sent to it from elsewhere) is not left, and keeps its words.
     if (done.sessionId === at || !busy(at)) {
       // Nothing was sent: what was written and attached for this thread belongs to the one that goes on for it.

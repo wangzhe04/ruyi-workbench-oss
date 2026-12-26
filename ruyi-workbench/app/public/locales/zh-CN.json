@@ -7934,7 +7934,7 @@
   ,"ownCopy.alone": "这个文件夹里现在没有别人在干活，没有开副本。"
   ,"ownCopy.began": "这条线程已经开工了，没有开副本。"
   ,"ownCopy.inList": "接着做的新线程在左边的列表里。"
-  ,"ownCopy.willSend": "副本做好以后，这句话会发到副本里。"
+  ,"ownCopy.willSend": "副本做好以后，这句话会发到副本里。先别切走。"
   ,"ownCopy.notSent": "这句话没有发出去，还在输入框里。"
   ,"ownCopy.placeNoBranch": "这条线程在自己的副本里做。文件夹：{{folder}}；现在没有停在任何分支上。做完不会自动合回去。"
   ,"settings.toolbox.words.title": "它给对话带来的词和规则"
