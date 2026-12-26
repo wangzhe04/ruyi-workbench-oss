@@ -81,7 +81,9 @@ function fixTheWorld() {
   Math.random = () => chance.upTo(2 ** 30) / 2 ** 30;   // how long a retry waits; no id comes from here
   const every = global.setInterval;
   global.setInterval = (work, ms, ...a) => every(work, Math.max(ms, 3600000), ...a);
-  const bytes = n => { const out = Buffer.alloc(n); for (let i = 0; i < n; i++) out[i] = random.upTo(256); return out; }, realBytes = crypto.randomBytes;
+  // Every byte is a letter and a digit in hex (a0 to f9). The estimates count a jumble of letters by what is in it, and with helpers in the background the
+  // turn does not always get the same ids: so each id has to count the same.
+  const bytes = n => { const out = Buffer.alloc(n); for (let i = 0; i < n; i++) out[i] = (10 + random.upTo(6)) * 16 + random.upTo(10); return out; }, realBytes = crypto.randomBytes;
   crypto.randomBytes = (n, done) => done ? realBytes(n, done) : bytes(n);
   crypto.randomUUID = () => bytes(16).toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
 }
