@@ -584,7 +584,7 @@ ok(/\.rail-board-head \{[\s\S]{0,400}background: var\(--panel-2\);[\s\S]{0,200}b
   'I1 并发上限那一条住在左栏看板密度的栏头（实面、带边框圆角，紧凑密度下收起）');
 ok(!/\.rail-board-head \{[^}]*backdrop-filter/.test(cssCode)
   && !/backdrop-filter:\s*var\(--glass-blur/.test(cssCode),
-  'I1b **模糊预算**：本层一处模糊都没有（唯一出现的 backdrop-filter 是把 docked 抽屉那一份【关掉】的 none；ui-v4-glass G2 的白名单一个字没加）');
+  'I1b **模糊预算**：本层一处模糊都没有（唯一出现的 backdrop-filter 是把 docked 抽屉那一份【关掉】的 none；模糊一律走 --glass-blur-*：page-for-people.static）');
 ok(/<span class="steward-board-maxwrap">/.test(railMarkup)
   && /\.steward-board-maxwrap:focus-within \{ border-color: var\(--accent\); \}/.test(cssCode)
   && /\.steward-board-max-input \{[\s\S]{0,200}width: 48px;/.test(cssCode),
