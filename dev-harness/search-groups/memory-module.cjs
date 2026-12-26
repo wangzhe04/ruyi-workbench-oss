@@ -60,7 +60,9 @@ async function compare(cases, seed = 1, change = (name, text) => text) {
   }
   return { ...out, ...(first.length ? { first } : {}) };
 }
+// Bound to the whole program as the measure is: the server file without its version number, and the rules of the page.
+const product = () => { const measure = require('../lib/search-groups-measure.cjs'), own = name => fs.readFileSync(path.join(ROOT, 'ruyi-workbench/app', name), 'utf8'); return measure.productDigest(own('server.js'), own(measure.PAGE_RULES)); };
 const digests = read => Object.fromEntries(PARTS.map(name => [name, sha(plain(read(name)))]));
-async function receipt(cases = 3000) { return { schema: 1, kind: 'search-groups-memory-module', before: { version: BEFORE, files: digests(before) }, now: { files: digests(now) }, toolSha256: sha(plain(fs.readFileSync(__filename, 'utf8'))), ...await compare(cases) }; }
+async function receipt(cases = 3000) { return { schema: 1, kind: 'search-groups-memory-module', before: { version: BEFORE, files: digests(before) }, now: { productSha256: product(), files: digests(now) }, toolSha256: sha(plain(fs.readFileSync(__filename, 'utf8'))), ...await compare(cases) }; }
 if (require.main === module) receipt(Number(process.argv[3]) || 3000).then(value => { if (process.argv[2]) fs.writeFileSync(process.argv[2], JSON.stringify(value, null, 1) + '\n', { flag: 'wx' }); console.log(JSON.stringify(value, null, 1)); process.exitCode = value.different ? 1 : 0; }).catch(error => { console.error(error); process.exitCode = 1; });
 module.exports = { compare, receipt };
