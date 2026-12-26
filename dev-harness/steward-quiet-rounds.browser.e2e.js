@@ -17,9 +17,9 @@ let fx;
     run.ok(Boolean(await fx.waitForEval(`document.getElementById('stewardFeed').textContent.includes('好，我盯着。') || null`)), 'the talk has begun');
     await fx.evaluate(`(() => {
       const real = window.fetch, at = minutes => new Date(Date.now() + minutes * 60000).toISOString();
-      const round = minutes => [{ role: 'user', content: '[收件箱] 这是工作台的 1 条系统事件', meta: { origin: 'inbox', inboxSeqs: [minutes] }, createdAt: at(minutes) },
-        { role: 'assistant', content: '{"say":"","why":"","acts":[],"actions":[]}', createdAt: at(minutes + 0.1), steward: { say: '', why: '', acts: [], actions: [], parsed: true, quiet: true, trigger: { kind: 'inbox', sessionId: 'sess_0123456789abcdef', title: '半小时巡检', turnSeq: 1 } } }];
-      const more = [...round(1), ...round(31), ...round(61), { role: 'user', content: '有什么新的吗？', createdAt: at(70) }, { role: 'assistant', content: '{"say":"都一样。"}', createdAt: at(71), steward: { say: '都一样。', why: '', acts: [], actions: [], trigger: { kind: 'user' } } }, ...round(91)];
+      const round = (minutes, quiet = 1) => [{ role: 'user', content: '[收件箱] 这是工作台的 1 条系统事件', meta: { origin: 'inbox', inboxSeqs: [minutes] }, createdAt: at(minutes) },
+        { role: 'assistant', content: '{"say":"","why":"","acts":[],"actions":[]}', createdAt: at(minutes + 0.1), steward: { say: '', why: '', acts: [], actions: [], parsed: true, quiet, trigger: { kind: 'inbox', sessionId: 'sess_0123456789abcdef', title: '半小时巡检', turnSeq: 1 } } }];
+      const more = [...round(1), ...round(31, 2), ...round(61), { role: 'user', content: '有什么新的吗？', createdAt: at(70) }, { role: 'assistant', content: '{"say":"都一样。"}', createdAt: at(71), steward: { say: '都一样。', why: '', acts: [], actions: [], trigger: { kind: 'user' } } }, ...round(91)];
       window.fetch = async (url, init) => { const reply = await real(url, init); if (!String(url).includes('/api/sessions/steward?')) return reply;
         const body = await reply.json(); body.session.messages.push(...more); return new Response(JSON.stringify(body), { status: reply.status, headers: { 'content-type': 'application/json' } }); };
       return true; })()`);
@@ -32,11 +32,11 @@ let fx;
       return seen || { rows: await fx.evaluate(`[...document.querySelectorAll('#stewardFeed .steward-msg')].map(row => row.textContent.trim().slice(0, 40))`), lines: [] };
     };
     const zh = await look('zh-CN');
-    run.ok(JSON.stringify(zh.rows.slice(-4)) === JSON.stringify(['3', '有什么新的吗？', '都一样。', '1']), `three rounds in a row are one line, a word of the person starts a new one (${JSON.stringify(zh.rows)})`);
-    run.ok(/^定时巡检 3 次，管家没有动手，也没有要说的。最近一次 \d/.test(zh.lines[0] || ''), `it says how often and when (${zh.lines[0]})`);
+    run.ok(JSON.stringify(zh.rows.slice(-4)) === JSON.stringify(['4', '有什么新的吗？', '都一样。', '1']), `three answers in a row are one line that adds up their rounds (one was about two), a word of the person starts a new one (${JSON.stringify(zh.rows)})`);
+    run.ok(/^定时巡检 4 次，管家没有动手，也没有要说的。最近一次 \d/.test(zh.lines[0] || ''), `it says how often and when (${zh.lines[0]})`);
     run.ok(zh.empty === 0 && zh.raw === false && zh.wide === false, 'no empty answer, no raw text, nothing wider than the page');
     const en = await look('en-US');
-    run.ok(/^Scheduled rounds: 3\. The steward changed nothing and had nothing to report\. Last one: \d/.test(en.lines[0] || ''), `the same in English (${en.lines[0]})`);
+    run.ok(/^Scheduled rounds: 4\. The steward changed nothing and had nothing to report\. Last one: \d/.test(en.lines[0] || ''), `the same in English (${en.lines[0]})`);
     run.ok(fx.exceptions.length === 0, 'browser has no uncaught exceptions');
   } catch (error) { run.fail(error.stack || error); }
   finally { if (fx) await fx.close(); run.done(); }

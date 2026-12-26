@@ -360,6 +360,10 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
       sayChars: String(parsedReply.say || '').length,
     });
   }
+  // 170-8:say 空着,话却写在对象外面(「合同那条报错了……」后面跟一份空回答):照那些话说,不当成没话说。
+  const english = String(config.locale || '').startsWith('en');
+  const unsaid = parsedReply.parsed && !parsedReply.say.trim() ? stewardUnsaid(finalText, (await stewardLastAssistantFinalSegment()) || finalText, english) : null;
+  if (unsaid) parsedReply.say = stewardTrimSayAtSentence(unsaid.words, STEWARD_SAY_CEILING);
   // 自理动作排在模型 actions 【前面】:它们先发生,steward_reply.actions 的顺序就该是事情发生的
   // 顺序。两者同形,故 stewardDowngradeActions 一视同仁 —— 自理侧被闸门拦下的行(propose_required)
   // 与模型侧被 13g 拦下的行走同一条降级路径,变成一个按钮。
@@ -396,7 +400,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   for (const act of acts) if (act.confirmItems && act.confirm !== 'decide') act.confirmItems = await Promise.all(act.confirmItems.map(line => stewardHumanizeSay(line)));
   // 117l D5:say/why 在【这里】过一遍人话化 —— 于是 steward_reply 帧、落盘的 meta、/api/steward/state
   // 的 lastReply 三处拿到的是【同一份】文字(修前 ※ 里满是 sess_/question_)。acts/actions 不动。
-  const say = stewardSayWithoutButtons(await stewardHumanizeSay(parsedReply.say), acts, String(config.locale || '').startsWith('en'), parsedReply.droppedActs) + stewardFailedActionNote(actionRows, String(config.locale || '').startsWith('en'));
+  const say = stewardSayWithoutButtons(await stewardHumanizeSay(parsedReply.say), acts, english, parsedReply.droppedActs) + stewardFailedActionNote(actionRows, english);
   const why = stewardPlainStates(await stewardHumanizeSay(parsedReply.why));
   const reply = {
     trigger,
@@ -424,11 +428,11 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     ...(stewardTurnTaintedBy({ session: actionSession, trigger }).length ? { taintedBy: stewardTurnTaintedBy({ session: actionSession, trigger }) } : {}),   // 这几枚按钮以后按下去、或用户接着说「好」,标记还跟得上
     trigger: await stewardTriggerStamp(trigger, events).catch(() => ({ kind: trigger })),
   };
-  const nothing = round && parsedReply.parsed && !reply.contractIncomplete && ![parsedReply.acts, parsedReply.droppedActs, parsedReply.actions, executed].some(list => list.length);
+  const nothing = round && unsaid?.empty && !reply.contractIncomplete && !executed.length;
   await stewardStampReply(stamp, trigger !== 'inbox' || say.trim() ? null : (fresh, answer) => {
     delete stamp.quiet; stamp.say = say;
-    if (nothing && stewardFoldQuietRound(fresh, answer, inboxSeqs, config)) stamp.quiet = true;
-    else if (!acts.length && !executed.length) stamp.say = stewardSilentWords(answer, String(config.locale || '').startsWith('en'));
+    if (nothing && stewardFoldQuietRound(fresh, answer, inboxSeqs, config)) stamp.quiet = inboxSeqs.length;   // 这一批是几次巡检,页面照着加
+    else if (!acts.length && !executed.length) stamp.say = stewardSilentWords(answer, why, english);
   });
   reply.say = stamp.say;
   // 121-K2a(§6.1 第 3 条):管家刚说完一句并落了盘。**正文不进事件**(§6.1 红线;避免双写)——
@@ -511,7 +515,7 @@ function stewardOnlyLooks(name) {
 // 这条回答用过的工具每一个都只是看,也没有派出助手。
 const stewardOnlyLooked = m => !(m.nativeAgents && m.nativeAgents.length) && !turnEffectsApplied(m.turnSummary) && (m.toolCalls || []).every(call => stewardOnlyLooks(String(call && call.name)));
 const stewardNoticeAt = (history, inboxSeqs) => { const key = JSON.stringify(inboxSeqs); return history.findLastIndex(row => row && row.role === 'user' && row.meta && row.meta.origin === 'inbox' && JSON.stringify(row.meta.inboxSeqs) === key); };
-// 170-8:一次定时巡检没有动作、没有提议、没对用户说话,查看也都成了 —— 发给模型的历史里不留通知、查看和回答,只留一行;连着几次还是那一行,次数加一。
+// 170-8:一次定时巡检没有动作、没有提议、没对用户说话,查看也都成了 —— 发给模型的历史里不留通知、查看和回答,只留一行;连着几次还是那一行,次数加上去(同时到点的几条任务并成一批来,就是几次)。
 // 只动历史的末尾:前面的一字不变,服务商的缓存照用,工具调用和结果也总是一对一对地走。对话(messages)里原样都在。
 // 用户的话、别的通知夹在中间就从新的一行数起。拿不准(中途有别的消息进来、哪一步没成)就回 false,整轮照旧留着。
 // 历史里已经没有那条通知(这一轮里压缩过,进了摘要):照样是没事的一轮,历史不动。
@@ -520,17 +524,17 @@ function stewardFoldQuietRound(fresh, answer, inboxSeqs, config) {
   const history = Array.isArray(fresh.providerHistory) ? fresh.providerHistory : [], from = stewardNoticeAt(history, inboxSeqs);
   if (from < 0) return true;
   if (!history.slice(from + 1).every(row => row && (row.role === 'assistant' || row.role === 'tool'))) return false;
-  const now = Date.now(), before = history[from - 1]?.role === 'assistant' ? history[from - 2]?.meta?.quiet : null, quiet = { rounds: (before ? before.rounds : 0) + 1, since: before ? before.since : now }, at = ms => localTurnTimeParts(ms).stamp;
+  const now = Date.now(), before = history[from - 1]?.role === 'assistant' ? history[from - 2]?.meta?.quiet : null, quiet = { rounds: (before ? before.rounds : 0) + inboxSeqs.length, since: before ? before.since : now }, at = ms => localTurnTimeParts(ms).stamp;
   fresh.providerHistory = history.slice(0, before ? from - 2 : from).concat(
     { role: 'user', content: getPromptPack(config.locale).steward.quietRounds({ rounds: quiet.rounds, from: at(quiet.since), to: at(now) }), meta: { origin: 'inbox', quiet } },
     { role: 'assistant', content: JSON.stringify({ say: '', why: '', acts: [], actions: [] }) });
   return true;
 }
-// 管家一句话没写,可又不是「没事」:页面上不能是一条空白,说清楚是哪一种。
-function stewardSilentWords(answer, english) {
+// 管家没写 say,可又不是「没事」:页面上不能是一条空白。写了依据就拿依据说;有一步没成也说出来;都没有才说没写话。
+function stewardSilentWords(answer, why, english) {
   const failed = [...new Set((answer.toolCalls || []).filter(call => call.result && call.result.ok === false).map(call => String(call.name)))].slice(0, 3).join(english ? ', ' : '、');
-  if (failed) return stewardPlainToolNames(english ? `Something did not work while I looked: ${failed}.` : `看的时候有一步没成功：${failed}。`);
-  return english ? 'I wrote nothing this time. What I did is in the action log.' : '这次没有写话。做过什么，看行动流水。';
+  if (failed) return (why.trim() ? why + '\n\n' : '') + stewardPlainToolNames(english ? `Something did not work while I looked: ${failed}.` : `看的时候有一步没成功：${failed}。`);
+  return why.trim() ? why : english ? 'I wrote nothing this time. What I did is in the action log.' : '这次没有写话。做过什么，看行动流水。';
 }
 // 把一次没做成的收件箱尝试从对话里收回去:那条通知、它后面的报错,以及发给模型的历史里从那条通知起的部分。回 true = 对话里没有它了
 // (收回来了,或者它根本没写进去)。它用过的工具必须【每一个】都只是看,否则一个字不动 —— 不问那一次成没成:新开线程说「没确认」时线程已经在了,

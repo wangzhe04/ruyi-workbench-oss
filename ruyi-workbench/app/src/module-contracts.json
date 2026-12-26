@@ -30013,6 +30013,7 @@
         "stewardThreadDisplayTitle",
         "stewardThreadResources",
         "stewardTriggerOf",
+        "stewardTurnOnlyLooked",
         "stewardUnattendedByModel",
         "stewardUnconfirmedLaunch",
         "stewardUserDirected",
@@ -30023,6 +30024,13 @@
         "threadRelationsIndex"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "dataRoot",
@@ -30252,6 +30260,13 @@
           "symbol": "ThreadBatchProposals",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "turnEffectsApplied",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -33755,6 +33770,7 @@
         "stewardSalvageReply",
         "stewardSwitchText",
         "stewardThreadDigestRows",
+        "stewardUnsaid",
         "stewardVisitNotesPrompt",
         "stewardWorkspaceTableBlock"
       ],
@@ -33771,6 +33787,13 @@
           "symbol": "path",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -35506,6 +35529,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardTrimSayAtSentence",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "waitReasonFor",
           "kinds": [
             "call"
@@ -35744,6 +35774,13 @@
         },
         {
           "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_SAY_CEILING",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_TOOL_LABELS",
           "kinds": [
             "read"
@@ -35885,6 +35922,13 @@
         {
           "provider": "13o-steward-runner-prompt.js",
           "symbol": "stewardThreadDigestRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13o-steward-runner-prompt.js",
+          "symbol": "stewardUnsaid",
           "kinds": [
             "call"
           ]

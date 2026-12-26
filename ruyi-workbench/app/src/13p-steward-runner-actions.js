@@ -920,8 +920,9 @@ function stewardDecideNudgeNote(row, title) {
 }
 
 // ── 定时巡检(170-8)──
-// 这一条是不是定时巡检好好跑完的回报:由程序认(哪条任务起的、一小时内还会不会再来、有没有写出文件),不问模型。
-const stewardIsRound = evt => Boolean(evt && evt.kind === 'done' && evt.payload?.scheduled && evt.payload.aborted !== true && !evt.payload.deliverable?.files?.length
+// 这一条是不是定时巡检好好跑完、而且只是看过一遍的回报:由程序认(哪条任务到点起的、一小时内还会不会再来、线程有没有动过手),不问模型。
+// 同一条线程的几件事并成一行的(count)不算:并进来的可能是别的事。
+const stewardIsRound = evt => Boolean(evt && evt.kind === 'done' && evt.payload?.scheduled && evt.payload.onlyLooked === true && evt.payload.aborted !== true && !(evt.count > 1)
   && SchedulerHooks.comesAgainSoon?.(evt.payload.scheduled) === true);
 // 旧通知和旧工具结果在同一时刻缩短(10 evaporateHistory 的那条界线 end 以前),回缩短了几条。最新的一条总是整条留着:管家可能正照着它做。
 // 留下第一行、每件事的标题行(「发生过什么」只记在那里)和时间;去掉的是线程的交付原文和给管家的要求。
