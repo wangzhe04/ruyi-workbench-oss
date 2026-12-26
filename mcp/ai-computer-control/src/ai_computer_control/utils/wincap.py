@@ -178,8 +178,9 @@ def _is_minimized(hwnd) -> bool:
 
 
 def _restore(hwnd) -> None:
-    """Neither minimized nor maximized any more, and otherwise nothing: the window does not get the keyboard, and it does not cover what
-    the person looks at. A window that was minimized comes to stand behind the one in front, any other stays where it was in the pile."""
+    """No longer minimized, or no longer maximized (one that was maximized before it was minimized comes back maximized), and otherwise
+    nothing: the window does not get the keyboard, and it does not cover what the person looks at. A window that was minimized comes to
+    stand behind the one in front, any other stays where it was in the pile."""
     try:
         front = _pile.GetForegroundWindow()
         behind = front if _is_minimized(hwnd) else _pile.GetWindow(hwnd, 3)   # GW_HWNDPREV: the one above it

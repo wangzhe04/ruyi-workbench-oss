@@ -101164,6 +101164,29 @@ function sendKeysEscapeLiteral(text) {
   }
   return out;
 }
+// keyboard_send_keys 的 PowerShell 脚本。输入法正在写中文时,SendKeys 的字母先进输入法:「dir c.txt」到了窗口里是「敌人从。」(2026-12-26 真机,微软拼音)。
+// 所以发之前看一眼前台窗口的输入法,在写中文(或日文、韩文、全角)就切成字母,发完等窗口收完再切回原样。
+// 只在 keys 里真有要打的字、电脑又装了中日韩键盘时才看(编译这几个 Windows 函数约半秒);看不成就照旧发。
+function sendKeysTypesText(keys) {
+  return /[^\s+^%~(){}]/.test(String(keys).replace(/\{[^}]*\}/g, m => (/^\{.(\s+\d+)?\}$/.test(m) ? 'x' : '')).replace(/[+^%]+(\([^)]*\)|.)/g, ''));
+}
+function buildSendKeysScript(sendText, delayMs) {
+  const send = `$wshell.SendKeys('${psSingleQuoted(sendText)}')`;
+  const shell = '$wshell = New-Object -ComObject wscript.shell';
+  const wait = `Start-Sleep -Milliseconds ${Math.floor(delayMs)}`;
+  if (!sendKeysTypesText(sendText)) return `${shell}; ${wait}; ${send}`;
+  const settle = Math.min(2000, 150 + 5 * sendText.length);
+  return [
+    shell,
+    '$ime = $null; $aside = $false',
+    "try { $layouts = Get-Item 'HKCU:\\Keyboard Layout\\Preload' -ErrorAction Stop; if (@($layouts.GetValueNames() | ForEach-Object { $layouts.GetValue($_) }) -match '(04|11|12)$') { $ime = Add-Type -Namespace RuyiNative -Name Ime -PassThru -MemberDefinition '[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"imm32.dll\")] public static extern IntPtr ImmGetDefaultIMEWnd(IntPtr w); [DllImport(\"user32.dll\", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr w, uint m, IntPtr a, IntPtr b, uint f, uint t, out IntPtr r);' } } catch { }",
+    // WM_IME_CONTROL:1 = 写什么字,2 = 改它,5 = 开着没有,6 = 改它
+    '$ask = { param($what, $value) $said = [IntPtr]::Zero; [void]$ime::SendMessageTimeout($method, 0x283, [IntPtr]$what, [IntPtr]$value, 2, 200, [ref]$said); $said.ToInt64() }',
+    wait,
+    'if ($ime) { try { $method = $ime::ImmGetDefaultIMEWnd($ime::GetForegroundWindow()); $open = & $ask 5 0; $mode = & $ask 1 0; if ($open -and ($mode -band 0x409)) { $aside = $true; [void](& $ask 2 0) } } catch { } }',
+    `try { ${send} } finally { if ($aside) { Start-Sleep -Milliseconds ${settle}; [void](& $ask 6 $open); [void](& $ask 2 $mode) } }`,
+  ].join('; ');
+}
 // desktop_screenshot 的 PowerShell 脚本。DPI 感知必须在碰 System.Windows.Forms 之前设好:修前进程不感知 DPI,在 125% / 150% 缩放的屏幕上
 // Screen.PrimaryScreen.Bounds 给的是缩放后的「逻辑」尺寸,CopyFromScreen 只截到左上角的一部分。SetProcessDPIAware(user32,Vista+ 都有)
 // 之后 Bounds 就是物理像素。放在 try 里:调不成只是退回旧行为,不影响截图本身。
@@ -101279,7 +101302,7 @@ const DESKTOP_TOOL_HANDLERS = {
       // delayMs:发送前的等待(给目标窗口切到前台的时间)。限在 0..10000:修前不设上限,一个 99999999 能让工具挂上一天。
       const delayMs = Number.isFinite(Number(args.delayMs)) ? Math.min(10000, Math.max(0, Number(args.delayMs))) : 200; // b2-P1: 非法值回退默认,不再 NaN 进 PS 脚本
       const sendText = args.literal === true ? sendKeysEscapeLiteral(keys) : keys;
-      const ps = `$wshell = New-Object -ComObject wscript.shell; Start-Sleep -Milliseconds ${Math.floor(delayMs)}; $wshell.SendKeys('${psSingleQuoted(sendText)}')`;
+      const ps = buildSendKeysScript(sendText, delayMs);
       // 超时 = 调用方给的(缺省 10s)与「等待 + 5s」取大者,免得最长的等待把自己杀了;signal 接上用户 Stop。
       const timeoutMs = Math.max(Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 10000, delayMs + 5000);
       return powershellMissingOr(await DesktopShell.runPowerShell(ps, os.homedir(), timeoutMs, ctx && ctx.signal), '键盘注入只能在 Windows 上使用(依赖 Windows PowerShell 的 SendKeys)');
@@ -105323,7 +105346,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'keyboard_send_keys',
-    description: 'Send keystrokes. CAUTION: they go to whatever Windows window has focus; SendKeys meta characters + ^ % ~ ( ) { } [ ] are live modifiers (e.g. ^s = Ctrl+S, %{F4} = Alt+F4) unless literal:true (plain text). Confirm the focus target first; prefer explicit app control over raw keys.',
+    description: 'Send keystrokes to whatever window has focus. CAUTION: SendKeys meta characters + ^ % ~ ( ) { } [ ] are live modifiers (^s = Ctrl+S, %{F4} = Alt+F4) unless literal:true (plain text). Check the focus first; after keys that change the window, type in a new call. Prefer app control.',
     inputSchema: {
       type: 'object',
       properties: { keys: { type: 'string', description: 'SendKeys string' }, literal: { type: 'boolean', description: 'true = type as plain text' }, delayMs: { type: 'number', description: 'ms before send' }, timeoutMs: { type: 'number', description: 'ms' } },

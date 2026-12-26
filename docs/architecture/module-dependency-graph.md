@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 189 | 5960 | 5919 | 1280 | 66 | 0 | 1 |
+| 189 | 5962 | 5919 | 1280 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -143,7 +143,7 @@
 | 125 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 126 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
 | 127 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
-| 128 | `12-tool-dispatch.js` | tools | 206 | 304 | 35 |
+| 128 | `12-tool-dispatch.js` | tools | 208 | 304 | 35 |
 | 129 | `12b-agent-sub-workspaces.js` | tools | 170 | 55 | 14 |
 | 130 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 131 | `13-http-router.js` | transport | 81 | 293 | 38 |
