@@ -235,6 +235,17 @@ def test_what_counts_as_a_look():
     check(act_and_verify.act_and_verify({"type": "click", "x": 500, "y": 500, "arrangement": 0}, settle_ms=0, arrangement=new)["ok"]
           and not act_and_verify.act_and_verify({"type": "click", "x": 500, "y": 500, "arrangement": 0}, settle_ms=0, arrangement=old)["ok"], "a 0 inside is no number: the one beside it counts")
 
+    for word in ("Send", "Nowhere"):
+        pc = Computer(*LEFT)
+        shots.screenshot()
+        pc.desk.rows = [MAIN]
+        with Patch((ocr, "_AVAILABLE", True), (ocr, "ocr_screen", words_on_screen)):
+            out = asyncio.run(ocr.ocr_find_text(word))
+        pc.log.clear()
+        found = word == "Send"
+        check(out["found"] is found and ("arrangement" in out) is found and mouse.mouse_click(500, 500)["ok"] is found,
+              f"a search that found {'its word is a look' if found else 'nothing has shown nothing, and the old place stays old'}")
+
     pc = Computer(*LEFT)
     before = shots.screenshot()
     mouse.mouse_click(-1000, 600)
@@ -272,7 +283,15 @@ def test_batches():
             pc.log.clear()
             out = run([{"tool": "ocr_find_text", "args": {"text": "Send", "click": True}}, Enter], how)
             check(out["ok"] is False and "did not land" in out["error"] and pc.log == [], f"on_error={how}: so does one that ocr_find_text made")
-        pc.desk.beside, pc.buttons[(480, 480, 40, 40)] = [], pc.desk.rows.pop      # the click itself makes a screen go
+        pc.desk.beside = []
+        with Patch((ocr, "_AVAILABLE", True), (ocr, "ocr_screen", words_on_screen)):
+            for step in ({"tool": "ocr_click", "args": {"text": "Nowhere"}}, {"tool": "ocr_find_text", "args": {"text": "Nowhere", "click": True}}):
+                pc.log.clear()
+                out = run([step, A, Enter], how)
+                check(out["ok"] is (how == "continue") and len(pc.log) == (2 if how == "continue" else 0), f"on_error={how}: {step['tool']} finds nothing to click on, the keys {'go on' if how == 'continue' else 'are not sent'}")
+            pc.log.clear()
+            check(run([{"tool": "ocr_find_text", "args": {"text": "Nowhere"}}, A], how)["ok"] and len(pc.log) == 1, f"on_error={how}: a mere search that finds nothing ends nothing")
+        pc.buttons[(480, 480, 40, 40)] = pc.desk.rows.pop      # the click itself makes a screen go
         pc.log.clear()
         out = run([{"tool": "mouse_click", "args": {"x": 500, "y": 500}}, {"tool": "screenshot"}, {"tool": "mouse_click", "args": {"x": 10, "y": 10}}, Enter], how)
         check(out["ok"] is False and out["completed"] == 2 and pc.log == [("down", 500, 500), ("up", 500, 500)], f"on_error={how}: a screen goes on the way, and the rest is dropped")

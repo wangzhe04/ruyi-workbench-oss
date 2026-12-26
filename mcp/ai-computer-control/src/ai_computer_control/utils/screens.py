@@ -245,9 +245,9 @@ def before(tool):
 
 
 def stamp(out, number):
-    """The answer of a tool that has looked carries the number of the arrangement in which it did."""
+    """The answer of a tool that has looked carries the number of the arrangement in which it did. A search that found nothing has shown nothing."""
     global _looked
-    if number is not None and out.get("ok"):
+    if number is not None and out.get("ok") and out.get("found") is not False and out.get("count") != 0:
         _looked = out.setdefault("arrangement", number)
     return out
 

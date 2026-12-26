@@ -133,6 +133,12 @@ def _astray(res, ok) -> str | None:
     return res.get("click_error") or res.get("error") or res.get("warning") or "the click was not made"
 
 
+def _nothing_there(name, args, res) -> str | None:
+    """A step that was to click has not found its target. With on_error=continue that is allowed: "click it away if it is there"."""
+    clicks = name in ("ocr_click", "vision_click") or name == "ocr_find_text" and args.get("click")
+    return "nothing was found to click on" if clicks and isinstance(res, dict) and res.get("found") is False else None
+
+
 async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
     tools = _tool_map()
     # b2-P1: on_error 白名单 + delay_ms 钳制
@@ -171,7 +177,7 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
             else:
                 ok = not (isinstance(res, dict) and res.get("error"))
             results.append({"step": i, "tool": name, "ok": ok, "result": res})
-            completed, failed, astray = completed + ok, failed + (not ok), _astray(res, ok)
+            completed, failed, astray = completed + ok, failed + (not ok), _astray(res, ok) or (on_error == "stop" and _nothing_there(name, args, res) or None)
             if astray or not ok and (on_error == "stop" or isinstance(res, dict) and res.get("stopped_by_person")):
                 break
         except Exception as e:  # noqa: BLE001 — isolate each step
@@ -201,7 +207,7 @@ async def batch_actions(actions: list[dict], on_error: str = "stop", delay_ms: i
 
     Args:
         actions: list of steps, each {"tool": "<tool_name>", "args": {...}}.
-        on_error: "stop" (default) halts on the first failing step; "continue" runs all, but no batch goes on after a
+        on_error: "stop" (default) halts on the first failing step, or one that finds nothing to click on; "continue" runs all, but no batch goes on after a
             click or drag that did not reach its place. A place from before the monitors changed: nothing is sent at all.
         delay_ms: optional pause between steps (ms).
 
