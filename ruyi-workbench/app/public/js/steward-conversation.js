@@ -104,9 +104,12 @@ function agreedActText(act, t) {
   return act.args.until ? t('stewardShell.acts.name.agreedUntil', { when: fmtWallDay(act.args.until, true) }) : t(act.need === 'agreed_wish' ? 'stewardShell.acts.name.agreedWish' : 'stewardShell.acts.name.agreedHold');
 }
 // 170-6：清单里记下了、改了日子、收掉了哪一条（13o1 stewardAgreementSays）：线程的名字或那句话、到哪天，和怎么拿掉。
+const STEWARD_AGREED_SAYS = Object.freeze({ wish: 'stewardShell.agreed.did.wish', promise: 'stewardShell.agreed.did.promise', open: 'stewardShell.agreed.did.open' });
 function agreedReceiptText({ kind, title, text, until, ended }, t) {
-  const says = (key, params) => t('stewardShell.agreed.' + key, params), what = kind === 'hold' ? t('stewardShell.agreed.did.hold', { title: title || says('threadGone') }) : says('did.' + kind, { text: clipped(String(text || ''), 60) });
-  return ended ? (kind === 'hold' ? says('did.freed', { title: title || says('threadGone') }) : says('did.ended', { what })) : says('did.noted', { what, end: until ? says('until', { when: fmtWallDay(until) }) : says('noEnd') });
+  const thread = title || t('stewardShell.agreed.threadGone');
+  if (kind === 'hold' && ended) return t('stewardShell.agreed.did.freed', { title: thread });
+  const what = kind === 'hold' ? t('stewardShell.agreed.did.hold', { title: thread }) : t(STEWARD_AGREED_SAYS[kind] || STEWARD_AGREED_SAYS.open, { text: clipped(String(text || ''), 60) });
+  return ended ? t('stewardShell.agreed.did.ended', { what }) : t('stewardShell.agreed.did.noted', { what, end: until ? t('stewardShell.agreed.until', { when: fmtWallDay(until) }) : t('stewardShell.agreed.noEnd') });
 }
 // act.named = 字是服务端起的（13o／13p）。答题的按钮上得有那句答案本身：只写「回答」的两枚分不出来。
 function serverActText(act, t) {
