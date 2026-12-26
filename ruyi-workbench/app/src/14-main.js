@@ -2,7 +2,7 @@ Object.assign(ThreadWorkspace, createThreadWorkspace({
   io: fs, pathsApi: path, canonicalKey: samePathKey, withinRoot: pathWithinRoot, displayPath: workspaceChangeDisplayPath,
   fileTracker: createAgentWorkspaceChanges, rowHash: rows => crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex'),
   disclose: PrivacyGateway.prepareMultiSourceDisclosure,
-  newsOn: async () => (await readConfig()).folderNewsV1 !== false,
+  newsOn: async () => (await readConfig({ cliPaths: 'provisional' })).folderNewsV1 !== false,   // a turn just after the start does not wait for the search for programs
 }));
 
 let workDataCliHelperHeld = false;

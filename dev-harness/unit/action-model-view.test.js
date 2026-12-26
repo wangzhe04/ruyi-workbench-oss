@@ -74,8 +74,9 @@ ok(src.includes("const privacyHistory = typeof PrivacyGateway !== 'undefined' ? 
   && src.includes("const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;")
   && src.includes("const viewHistory = visionOn ? actionHistory : VisualPipeline.textOnlyHistory(actionHistory);")
   && src.includes("const limit = anchorIndex < 0 ? viewHistory.length : anchorIndex + 1;")
-  && src.includes("const msgs = [{ role: 'system', content: sys }, ...viewHistory.slice(0,limit)];")
-  && /for \(let i = limit; i < viewHistory\.length; i\+\+\) \{[^{}]*msgs\.push\(viewHistory\[i\]\);/.test(src), 'A3 responses+chat buildBody both consume the projected view');
+  && src.includes("const sentHistory = showFolderNews(viewHistory, session.providerHistory);")   // 06z: only adds a text to a message
+  && src.includes("const msgs = [{ role: 'system', content: sys }, ...sentHistory.slice(0,limit)];")
+  && /for \(let i = limit; i < viewHistory\.length; i\+\+\) \{[^{}]*msgs\.push\(sentHistory\[i\]\);/.test(src), 'A3 responses+chat buildBody both consume the projected view');
 // A4: malformed rawArgs(非 JSON)→ 拒绝生成空 envelope,不投影
 const malformedAudit = new Map([['call-4', { actionRef: 'r4', toolCallId: 'call-4', toolName: 'file_write', sha256: crypto.createHash('sha256').update('{not-json').digest('hex'), status: 'completed' }]]);
 const malformedHist = [{ role: 'assistant', content: '', tool_calls: [{ id: 'call-4', type: 'function', function: { name: 'file_write', arguments: '{not-json' } }] }];

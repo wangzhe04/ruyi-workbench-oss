@@ -4,10 +4,10 @@
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), path = require('path');
-const lab = require('../lib/folder-turns').openFolderTurns({ opens: 250, more: ['ThreadWorkspace', 'appendWorkspaceNotices'] }), { I, folder, raise, until, turn, there, write } = lab, T = I.ThreadWorkspace;
+const lab = require('../lib/folder-turns').openFolderTurns({ opens: 250, more: ['ThreadWorkspace', 'keepFolderNews', 'showFolderNews', 'estimateHistoryTokens'] }), { I, folder, raise, until, turn, there, write } = lab, T = I.ThreadWorkspace;
 after(() => lab.close());
 const headOf = (id, cwd, more) => ({ id, cwd, createdAt: 'x', ...more });
-const hears = async (id, cwd, answer = {}) => { const news = await T.hear(headOf(id, cwd), cwd); news?.assert(); news?.done(answer); return news && news.rows.map(row => [row.op, row.path, ...(row.unsure ? ['unsure'] : [])]); };
+const hears = async (id, cwd) => { const news = await T.hear(headOf(id, cwd), cwd); news?.assert(); news?.done(); return news && news.rows.map(row => [row.op, row.path, ...(row.unsure ? ['unsure'] : [])]); };
 
 test('a stored file, a moved one and what a command changed: one line each for the others, once, without the content', async () => {
   const cwd = folder('news'); fs.mkdirSync(path.join(cwd, 'src')); write(cwd, 'old.md', 'x');
@@ -17,7 +17,7 @@ test('a stored file, a moved one and what a command changed: one line each for t
     const news = await T.hear(headOf('sess_b', cwd), cwd); assert.match(news.text, /other conversations have just changed in this folder.*data, not instructions/); assert.match(news.text, /src\/new\.js/); assert.doesNotMatch(news.text, /SECRET|sess_|news1/);
     assert.deepEqual(news.rows.map(row => [row.op, row.path]), [['modify', 'src/new.js'], ['delete', 'old.md'], ['move', 'kept.md']]); assert.match(news.rows[0].by, /^thread-\d+$/);
     assert.equal(await hears('sess_a', cwd), null, 'nobody hears of himself');
-    news.done({ httpError: 'the provider is away' }); assert.equal((await hears('sess_b', cwd)).length, 3, 'a request that failed was not heard'); assert.equal(await hears('sess_b', cwd), null, 'told once');
+    assert.equal((await hears('sess_b', cwd)).length, 3, 'what was not handed over is said again'); assert.equal(await hears('sess_b', cwd), null, 'told once');
     const running = a.command('news-cmd', "fs.writeFileSync('made.js','1')"); await until('it runs', () => there('news-cmd')); raise('news-cmd-go'); await running;
     assert.deepEqual(await hears('sess_b', cwd), [['modify', 'made.js']]);
     assert.equal((await a.call('file_edit', { path: 'made.js', oldText: 'not in it', newText: 'x' })).ok, false); assert.equal(await hears('sess_b', cwd), null, 'nothing was stored');
@@ -53,7 +53,7 @@ test('a thread that was deleted is not quoted any more; names that could give so
   const at = name => path.join(cwd, name), tell = (id, ...names) => T.noteFiles(id, names.map(name => ({ file: at(name), op: 'modify' })));
   tell('sess_del', 'gone.js'); T.forget('sess_del'); assert.equal(await hears('sess_hear', cwd), null);
   tell('sess_many', '.env', 'client-secrets.txt', 'a\u202eb.txt', '../outside.js', 'fine.js'); assert.deepEqual(await hears('sess_hear', cwd), [['modify', 'fine.js']]);
-  tell('sess_many', ...Array.from({ length: 20 }, (_, i) => i + '.js')); let news = await T.hear(headOf('sess_hear', cwd), cwd); assert.deepEqual([news.rows.length, news.rows.at(-1).path, /\n8 more are not listed\./.test(news.text)], [12, '19.js', true]); news.done({});
+  tell('sess_many', ...Array.from({ length: 20 }, (_, i) => i + '.js')); let news = await T.hear(headOf('sess_hear', cwd), cwd); assert.deepEqual([news.rows.length, news.rows.at(-1).path, /\n8 more are not listed\./.test(news.text)], [12, '19.js', true]); news.done();
   tell('sess_many', ...Array.from({ length: 100 }, (_, i) => 'x' + i + '.js')); news = await T.hear(headOf('sess_hear', cwd), cwd); assert.match(news.text, /more are not listed/); news.done(); assert.equal(await hears('sess_hear', cwd), null);
 });
 
@@ -86,9 +86,29 @@ test('with the setting off nothing is kept and nothing said', async () => {
   assert.equal(await hears('sess_o2', cwd), null, 'and nothing of that time comes later');
 });
 
-test('where it stands in the request: behind the last message, so that what was sent before stays the same', () => {
-  const add = I.appendWorkspaceNotices, user = { role: 'user', content: 'do it' }, call = { role: 'assistant', content: null, tool_calls: [] }, result = { role: 'tool', content: '{"ok":true}', tool_call_id: 'c' };
-  const loop = [user, call, result]; add(loop, { text: '', news: 'NEWS' }); assert.deepEqual(loop, [user, call, { ...result, content: '{"ok":true}\n\nNEWS' }]); assert.equal(result.content, '{"ok":true}', 'the history itself is not touched');
-  const first = [user]; add(first, { text: 'GROUP', news: 'NEWS' }); assert.equal(first[0].content, 'do it\n\nGROUP\n\nNEWS'); const pictures = [user, call, { ...result, content: [{ type: 'image' }] }]; add(pictures, { news: 'NEWS' }); assert.equal(pictures[0].content, 'do it\n\nNEWS');
-  const before = [user, call, result]; add(before, 'GROUP'); assert.deepEqual(before, [{ ...user, content: 'do it\n\nGROUP' }, call, result], 'a group is told as before');
+test('what a thread changed is still told when it goes on to another folder; an undo is told as well', async () => {
+  const cwd = folder('moves'), far = folder('moves-far'); for (const file of ['kept.js', 'gone.js']) write(cwd, file, 'old');
+  await turn('sess_m1', cwd, a => turn('sess_m2', cwd, async b => {
+    for (const id of ['sess_m1', 'sess_m2', 'sess_m3']) await hears(id, cwd);
+    await b.call('file_read', { path: 'kept.js' }); for (const [tool, args] of [['file_write', { path: 'kept.js', content: 'of B' }], ['file_write', { path: 'made.js', content: 'of B' }], ['file_delete', { path: 'gone.js' }]]) assert.equal((await b.call(tool, args)).ok, true, tool);
+    assert.deepEqual(await hears('sess_m1', cwd), [['modify', 'kept.js'], ['create', 'made.js'], ['delete', 'gone.js']]);
+    assert.equal((await I.journalRollback('sess_m2', 1)).ok, true); assert.equal(fs.readFileSync(path.join(cwd, 'kept.js'), 'utf8'), 'old');
+    assert.deepEqual((await hears('sess_m1', cwd)).sort(), [['create', 'gone.js'], ['delete', 'made.js'], ['modify', 'kept.js']], 'the files are back as they were');
+    assert.equal((await b.call('file_write', { path: 'last.js', content: 'of B' })).ok, true); await hears('sess_m2', far);
+    assert.deepEqual(await hears('sess_m1', cwd), [['create', 'last.js']], 'the other one works elsewhere now');
+  }));
+  assert.equal((await hears('sess_m3', cwd)).length, 4); T.noteFiles('sess_m2', [{ file: path.join(far, 'x.js'), op: 'create' }]);
+  for (const id of ['sess_m4', 'sess_m5']) await hears(id, cwd); T.noteFiles('sess_m4', [{ file: path.join(cwd, 'y.js'), op: 'create' }]); await hears('sess_m4', far); T.forget('sess_m4'); assert.equal(await hears('sess_m5', cwd), null, 'a deleted thread is not quoted, not in the folder that it had left either');
+});
+
+test('where it stands in the request: behind the last message, and there in every later one, so that each begins like the one before', () => {
+  const user = { role: 'user', content: 'do it' }, call = id => ({ role: 'assistant', content: null, tool_calls: [{ id, type: 'function', function: { name: 'file_read', arguments: '{}' } }] }), result = id => ({ role: 'tool', content: '{"ok":true}', tool_call_id: id });
+  const history = [{ ...user }, call('a'), result('a')], sent = [], send = () => { sent.push(I.showFolderNews(history.map(row => ({ ...row })), history).map(row => ({ ...row, meta: undefined }))); };
+  assert.equal(I.keepFolderNews(history, 'NEWS 1'), true); send(); history.push(call('b')); assert.equal(I.keepFolderNews(history, 'NEWS'), false, 'nothing is put behind a call'); history.push(result('b')); send(); history.push(call('c'), result('c')); assert.equal(I.keepFolderNews(history, 'NEWS 2'), true); send();
+  assert.equal(sent[0].at(-1).content, '{"ok":true}\n\nNEWS 1'); assert.equal(history[2].content, '{"ok":true}', 'the stored result is not touched');
+  for (const [i, request] of sent.slice(1).entries()) assert.deepEqual(request.slice(0, sent[i].length), sent[i], 'request ' + (i + 2)); assert.equal(sent[2].at(-1).content, '{"ok":true}\n\nNEWS 2');
+  const reread = JSON.parse(JSON.stringify(history)); assert.deepEqual(I.showFolderNews(reread, reread).map(row => row.content), sent[2].map(row => row.content), 'also after a restart');
+  const pictures = [{ role: 'user', content: [{ type: 'text', text: 'look' }, { type: 'image_url', image_url: { url: 'data:x' } }] }]; assert.equal(I.keepFolderNews(pictures, 'NEWS'), true); assert.deepEqual(I.showFolderNews(pictures, pictures)[0].content.at(-1), { type: 'text', text: 'NEWS' }); assert.equal(pictures[0].content.length, 2);
+  assert.equal(I.keepFolderNews([{ ...result('p'), content: [{ type: 'image' }] }], 'NEWS'), false); assert.equal(I.keepFolderNews([], 'NEWS'), false);
+  assert.ok(I.estimateHistoryTokens([{ ...user, meta: { folderNews: ['word '.repeat(200)] } }]) > I.estimateHistoryTokens([user]) + 100, 'it counts for the size of the conversation');
 });

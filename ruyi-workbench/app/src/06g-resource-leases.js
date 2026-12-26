@@ -772,7 +772,8 @@ function storedAgain(file, writer) {
     if (writer ? row?.writer === writer : row || lease.stored.size < COMMAND_STORED_MAX) lease.stored.set(key, storedRow({ writer: '', ...row, file, there: true }));
   }
 }
-EventStreamHooks.filesPutBack = file => storedAgain(file, '');   // 02 journalRollbackContents
+// 02 journalRollbackContents. The other threads in the folder may have heard of the change that was taken back.
+EventStreamHooks.filesPutBack = (file, sessionId, op) => { storedAgain(file, ''); ThreadWorkspace.noteFiles?.(sessionId, [{ file, op }]); };
 // Size and time as in nativeReadStamp, and when the file was changed last. That moves also when a program keeps the old time of the text.
 const fileState = file => answerInTime(fsp.stat(file, { bigint: true }).then(s => s.isFile() ? { stamp: s.size + ':' + s.mtimeNs, changedAt: Number([s.ctimeNs, s.mtimeNs, s.birthtimeNs].reduce((a, b) => a > b ? a : b) / 1000000n) } : null, () => null), null);
 // What time it is on the drive of this folder. That can be another computer with a clock of its own, and the clock of this one can be set anew while a

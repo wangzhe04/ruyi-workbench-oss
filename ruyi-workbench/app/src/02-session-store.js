@@ -7336,7 +7336,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       }
       // C4:turnSeq / entrySeq / tool / ts 是加字段(既有读者只看 path / op)—— 路由据此给 reverts.json 记「哪一回合的哪次修改被撤了」。
       reverted.push({ path: e.path, op: e.op, turnSeq: Number(e.turnSeq), entrySeq: Number(e.entrySeq), tool: typeof e.tool === 'string' ? e.tool : '', ts: typeof e.ts === 'string' ? e.ts : '', ...(keptCopy ? { keptCopy } : {}) });
-      EventStreamHooks.filesPutBack?.(physical); storesInFolder(sessionId, [physical])(true);   // neither a command that runs here did this (06g) nor another conversation
+      EventStreamHooks.filesPutBack?.(physical, sessionId, e.op === 'create' ? 'delete' : e.op === 'delete' ? 'create' : 'modify'); storesInFolder(sessionId, [physical])(true);   // neither a command that runs here did this (06g) nor another conversation
       revertedKeys.add(key);
     } catch (err) {
       if (pathKey) blockedPaths.add(pathKey);

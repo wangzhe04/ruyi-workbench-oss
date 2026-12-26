@@ -896,12 +896,14 @@ async function runClaudeTurn({
   };
 
   child.stdin.on('error', () => {}); // ignore EPIPE if the child exits first
+  let folderNews = null;   // counts as told when the program has answered something: one that could not start has read nothing
   try {
   const groupView = !slashCommand && (interactive || adapter.promptViaStdin)
-    ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null, folderNews = !slashCommand && (interactive || adapter.promptViaStdin) ? await ThreadWorkspace.hear(session, workingDir) : null;
+    ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null;
+  if (!slashCommand && (interactive || adapter.promptViaStdin)) folderNews = await ThreadWorkspace.hear(session, workingDir);
   const deliveredPrompt = [groupView && ThreadWorkspace.notice(groupView), folderNews?.text, fullPrompt].filter(Boolean).join('\n\n');
   if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence, true);
-  groupView?.assert(); folderNews?.assert(); folderNews?.done();
+  groupView?.assert(); folderNews?.assert();
   if (interactive) {
     // stream-json input: send the user turn as a JSON envelope, keep stdin OPEN for tool_result /
     // AskUserQuestion answers written via /api/chat/answer. Closed when the turn's `result` arrives.
@@ -927,7 +929,7 @@ async function runClaudeTurn({
   });
 
   const handleNormalized = ev => {
-    reg.lastEventAt = Date.now();
+    reg.lastEventAt = Date.now(); folderNews?.done();
     if (ev.kind === 'init') {
       if (ev.sessionId) {
         // Follow the ID actually selected by this CLI process. Keeping the original ID after a

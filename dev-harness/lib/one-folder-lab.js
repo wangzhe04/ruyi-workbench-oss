@@ -41,6 +41,7 @@ async function openLab({ env = {}, config = {} } = {}) {
   const base = releaseEnvironment(path.join(root, 'home'), data), plan = {}, steps = {}, asked = {}, errors = [];
   const flag = name => path.join(flags, name).replace(/\\/g, '/'), there = name => fs.existsSync(flag(name)), raise = name => fs.writeFileSync(flag(name), '1');
   const textOf = message => typeof message?.content === 'string' ? message.content : JSON.stringify(message?.content || '');
+  // contextWindow in the settings below: without it the history of a thread was shortened in the middle of a test in some runs.
   const fake = await startFakeProvider({ async handler(request) {
     const said = request.messages.filter(message => message.role === 'user').map(textOf).join('\n'), answers = request.messages.filter(message => message.role === 'tool').map(textOf);
     if (!request.tools.length) return textFrames('ok');   // a title or a summary is asked for, not a step
@@ -60,7 +61,7 @@ async function openLab({ env = {}, config = {} } = {}) {
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ configSchema: 14, permissionMode: 'bypass', toolLoadingMode: 'full', defaultWorkspace: root, subagentMaxPerTurn: 32, subagentMaxConcurrent: 6, subagentBudgetMigrated: true,
     autoImportClaudeCodeMcp: false, importAgentInstructions: false, includeWorkbenchMcp: false, externalMcpServers: [], desktopMcp: { enabled: false, autodetect: false }, semanticRetrievalV1: false, schedulerEnabledV1: false, workDataEncryptionV1: false,
     stewardEnabledV1: true, stewardWorkspaceParallelV1: true, stewardMaxParallelThreads: 20, stewardGlobalMaxTurnsPerHour: 2000, stewardGlobalMaxCostPerDay: 0,
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'fixture-key', model: 'fake-model' }], activeProvider: 'fake', ...config }));
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'fixture-key', model: 'fake-model', contextWindow: 200000 }], activeProvider: 'fake', ...config }));
   // RUYI_TEST_SERVER_JS: a server.js from before the change, to see the checks fail there.
   const server = path.resolve(process.env.RUYI_TEST_SERVER_JS || path.join(__dirname, '..', '..', 'ruyi-workbench', 'app', 'server.js')), port = await getFreePort(), err = fs.openSync(path.join(root, 'server.err'), 'w');
   const child = cp.spawn(process.execPath, [server, 'serve', '--port', String(port)], { cwd: root, env: { ...base, WCW_TEST_NO_NET_ANCHORS: '1', WCW_NO_BROWSER: '1', ...env }, stdio: ['ignore', 'ignore', err], windowsHide: true });
