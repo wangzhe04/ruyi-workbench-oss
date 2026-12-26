@@ -708,7 +708,7 @@ async function autoResumeInterruptedRuns() {
       try { await syncRunEventSeq(run); }
       catch (error) { try { logEvent({ kind: 'agent_run_recovery_blocked', sessionId, runId: run.id, reason: error.code || 'io' }); } catch {} return; }
       if (activeAgentRuns.has(run.id)) return; // syncRunEventSeq 的 await 后再复检一次(窗口内可能刚被手动 resume 接管)
-      let noModel = false;
+      let waits = '';   // nobody can answer: no model chosen, or a service that was removed (plan 167)
       if (cls.tier === 'auto_resumable' && attempts < AUTO_RESUME_MAX) {
         run.autoResumeCount = attempts + 1;
         run.resumeTier = 'auto_resumable'; run.resumeTierReasons = [];
@@ -717,12 +717,13 @@ async function autoResumeInterruptedRuns() {
         try { await saveAgentRun(run); } catch { guardPersisted = false; }
         if (!guardPersisted) return; // fail-closed: 崩溃环护栏没落盘,不自动续跑
         const launched = await launchPersistedAgentRun({ sessionId, runId: run.id, configOverride: config }).catch(() => null);
-        noModel = launched?.reason === 'no_model';   // nobody answers this thread any more (plan 167): it asks for a model, the run waits for a person
-        if (noModel) await SessionExecutionHooks.askForModel?.(sessionId, { source: 'agent_run' });
+        waits = ['no_model', 'service_gone'].includes(launched?.reason) ? launched.reason : '';
+        if (waits) run.autoResumeCount = attempts;   // nothing was tried: the run waits for a person
+        if (waits === 'no_model') await SessionExecutionHooks.askForModel?.(sessionId, { source: 'agent_run' });
       }
-      if (noModel || cls.tier !== 'auto_resumable' || attempts >= AUTO_RESUME_MAX) {
+      if (waits || cls.tier !== 'auto_resumable' || attempts >= AUTO_RESUME_MAX) {
         run.resumeTier = 'manual_resume_required';
-        run.resumeTierReasons = noModel ? [{ nodeId: '', reason: 'no_model' }] : (cls.tier === 'auto_resumable') ? [{ nodeId: '', reason: 'auto_resume_loop' }] : cls.reasons;
+        run.resumeTierReasons = waits ? [{ nodeId: '', reason: waits }] : (cls.tier === 'auto_resumable') ? [{ nodeId: '', reason: 'auto_resume_loop' }] : cls.reasons;
         run.status = 'paused'; run.pauseRequestedAt = nowIso();
         appendAgentRunEvent(run, { type: 'run_resume_deferred', data: { tier: run.resumeTier, reasons: run.resumeTierReasons } });
         await saveAgentRun(run).catch(() => {});

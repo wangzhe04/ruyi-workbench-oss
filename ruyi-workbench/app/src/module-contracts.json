@@ -15595,6 +15595,7 @@
         "leaseAside",
         "legacySpawnToOrchestrateArgs",
         "modelMayRunNodes",
+        "moveRunToService",
         "noToolsToldRoutes",
         "nodeWrapUpAction",
         "pendingAgentNodeRetries",
@@ -15612,6 +15613,8 @@
         "retryNodeProblem",
         "runAgentWorkflow",
         "runOpenAiTurn",
+        "runServiceOf",
+        "runServiceRemoved",
         "sentPromptPrefixByRoute",
         "settleWaitEnvelopes",
         "syncProviderHistoryFromDisplay",
@@ -16189,6 +16192,20 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "threadPermissionModeNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
           "kinds": [
             "call"
           ]

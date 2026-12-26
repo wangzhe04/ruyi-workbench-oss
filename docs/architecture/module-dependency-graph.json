@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 185,
-    "providedSymbols": 6009,
-    "requiredSymbols": 5857,
+    "providedSymbols": 6012,
+    "requiredSymbols": 5859,
     "edges": 1262,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -15833,6 +15833,7 @@
         "leaseAside",
         "legacySpawnToOrchestrateArgs",
         "modelMayRunNodes",
+        "moveRunToService",
         "noToolsToldRoutes",
         "nodeWrapUpAction",
         "pendingAgentNodeRetries",
@@ -15850,6 +15851,8 @@
         "retryNodeProblem",
         "runAgentWorkflow",
         "runOpenAiTurn",
+        "runServiceOf",
+        "runServiceRemoved",
         "sentPromptPrefixByRoute",
         "settleWaitEnvelopes",
         "syncProviderHistoryFromDisplay",
@@ -16427,6 +16430,20 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "threadPermissionModeNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -53629,6 +53646,8 @@
       "from": "09-workflow.js",
       "to": "02e-session-engine-route.js",
       "symbols": [
+        "configForSessionEngineRoute",
+        "inferSessionEngineRoute",
         "sessionModelRefusal",
         "sessionServiceGone"
       ],

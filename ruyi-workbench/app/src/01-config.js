@@ -849,15 +849,17 @@ function normalizeNetworkSettings(config) {
 }
 
 // What the settings say beside a program that is not started any more (plan 167). True when something had to be put right.
-function settleRetiredDefaults(config) {
+// `explicit` is the set of keys somebody has set (configExplicitKeysOf: whatever shape the list on disk has).
+function settleRetiredDefaults(config, explicit) {
   let changed = false;
   // Settings that were never touched, and a retired program as the last choice of a thread (3.3): the empty setting beside it would
   // mean Claude Code as soon as that last choice no longer counts (its service added and removed again, or new threads switched to
   // follow the settings). Nobody chose that: the settings name the retired program, and so mean "no model chosen" (02e).
   if (config.newThreadEngine === 'last' && config.lastUsedEngineRoute && agentCliRetired(config.lastUsedEngineRoute.agentCliType)
-    && !config.activeProvider && !agentCliRetired(config.agentCliType)
-    && !['activeProvider', 'agentCliType', 'model'].some(key => (config.configExplicitKeysV1 || []).includes(key))) {
-    config.agentCliType = config.lastUsedEngineRoute.agentCliType; changed = true;
+    && !config.activeProvider && !config.model && !agentCliRetired(config.agentCliType)
+    && !['activeProvider', 'agentCliType', 'model'].some(key => explicit.has(key))) {
+    // Files of 3.0 to 3.3 do not hold agentCliType when nobody touched it: without its mark it would be in memory only.
+    config.agentCliType = config.lastUsedEngineRoute.agentCliType; explicit.add('agentCliType'); changed = true;
   }
   // The command line programs share this one model name. Beside a retired program it is one of that program's names, which says
   // nothing to another one: it goes, and syncClaudeCliSettings then takes the same value out of ~/.claude/settings.json, if its
@@ -939,7 +941,7 @@ function normalizeConfig(raw, opts = {}) {
     const cleanDefaultWorkspace = normalizeWorkspacePathString(config.defaultWorkspace) || os.homedir();
     if (cleanDefaultWorkspace !== config.defaultWorkspace) { config.defaultWorkspace = cleanDefaultWorkspace; changed = true; }
   }
-  if (settleRetiredDefaults(config)) changed = true;
+  if (settleRetiredDefaults(config, rawExplicit)) changed = true;
   // v1.4.3: accept CLI-native mode name 'bypassPermissions' as alias for 'bypass'
   if (PERMISSION_MODE_ALIASES[config.permissionMode]) {
     config.permissionMode = PERMISSION_MODE_ALIASES[config.permissionMode];

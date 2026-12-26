@@ -81,18 +81,36 @@ test('the first service does not take the place of a default that was chosen by 
   assert.deepEqual(await from({ agentCliType: 'kimi', configExplicitKeysV1: explicit }), ['svc', 'svc'], 'the settings name only the retired program');
 });
 
-test('a first service that is added and removed again, or new threads that follow the settings afterwards: nothing goes to Claude Code', async () => {
+// config.json as 3.0 to 3.3 leave it: only what was changed. agentCliType is not in it when nobody touched it.
+let written = 0;
+function onDisk(keys) {
+  const file = path.join(data, 'config.json'), sparse = { ...s.normalizeConfig({}).persisted, ...keys };
+  assert.equal(Object.hasOwn(sparse, 'agentCliType'), Object.hasOwn(keys, 'agentCliType'));
+  fs.writeFileSync(file, JSON.stringify(sparse)); const later = new Date(Date.now() + 5000 * ++written); fs.utimesSync(file, later, later);
+}
+const KIMI_USED = { lastUsedEngineRoute: KIMI, configExplicitKeysV1: ['lastUsedEngineRoute'] };
+
+test('a file of 3.3 whose settings were never touched: a removed service, or "follow the settings", does not end at Claude Code', async () => {
   const page = openPage(), { modelStateOf } = await page.load('model-choice.js');
-  // As 3.3 leaves it for somebody who never touched the settings and picked Kimi Code in threads only.
-  const untouched = { activeProvider: '', agentCliType: 'claude', model: '', newThreadEngine: 'last', lastUsedEngineRoute: KIMI, providers: [] };
-  const nothing = async where => { const now = await s.readConfig();
+  const nothing = async where => { const now = await s.readConfig(), kept = JSON.parse(fs.readFileSync(path.join(data, 'config.json'), 'utf8'));
     assert.deepEqual([s.sessionModelState(now, null), s.sessionModelState(now, said()), modelStateOf(said(), now), s.newSessionEngineRoute(now, null, null, 'sess_n')], ['none', 'none', 'none', null], where);
+    assert.deepEqual([kept.agentCliType, kept.configExplicitKeysV1.includes('agentCliType')], ['kimi', true], 'written down, not only in memory: ' + where);
     await assert.rejects(turn(await thread(null), 'scheduler'), { code: 'model.not_chosen' }, where); };
-  const start = () => s.writeConfig({ ...s.normalizeConfig({}).config, ...untouched, configExplicitKeysV1: [] });
-  await start();
+  onDisk(KIMI_USED); await s.readConfig();
   await s.applyConfigPatch({ providers: [provider] }, { selectFirstChatProvider: true });
-  await s.applyConfigPatch({ providers: [] }); await nothing('added, then removed');
-  await start(); await s.applyConfigPatch({ newThreadEngine: 'global' }); await nothing('follow the settings');
+  await s.applyConfigPatch({ providers: [] }); await nothing('added in the settings, then removed');
+  onDisk({ ...KIMI_USED, providers: [provider], configExplicitKeysV1: ['lastUsedEngineRoute', 'providers'] });
+  await choose(await thread(KIMI), SERVICE); await quiet();
+  await s.applyConfigPatch({ providers: [] }); await nothing('chosen in a thread, then removed');
+  onDisk(KIMI_USED); await s.readConfig(); await s.applyConfigPatch({ newThreadEngine: 'global' }); await nothing('follow the settings');
+});
+
+test('a model that an older file names stays, and a list of another shape does not make the settings unreadable', () => {
+  const read = raw => s.normalizeConfig({ configSchema: 9, lastUsedEngineRoute: KIMI, ...raw }).config;
+  for (const raw of [{ agentCliType: 'claude', activeProvider: '', model: 'opus' }, { model: 'opus' }, { model: 'opus', configExplicitKeysV1: ['model'] }]) {
+    assert.deepEqual([read(raw).agentCliType, read(raw).model], ['claude', 'opus'], JSON.stringify(raw));
+  }
+  assert.equal(read({ configExplicitKeysV1: {} }).agentCliType, 'kimi');
 });
 
 test('a schedule with a new thread does not take the first service of the list by itself', async () => {

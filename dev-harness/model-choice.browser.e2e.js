@@ -122,7 +122,8 @@ const runner = createRunner('MODEL CHOICE BROWSER'), { ok } = runner, q = JSON.s
   try {
     second = await startBrowserFixture({
       ok, prefix: 'ruyi-model-unrouted-',
-      config: { activeProvider: '', agentCliType: 'claude', model: '', newThreadEngine: 'last', lastUsedEngineRoute: { engine: 'agent', agentCliType: 'kimi', model: '' }, schedulerEnabledV1: true, semanticRetrievalV1: false },
+      // As 3.3 writes it for who never touched the settings: agentCliType is not in the file.
+      config: { activeProvider: '', lastUsedEngineRoute: { engine: 'agent', agentCliType: 'kimi', model: '' }, schedulerEnabledV1: true, semanticRetrievalV1: false },
       provider: ({ messages, text }) => { words.push(q(messages)); text('服务答的。'); },
       serverEnv: env, async beforeServe(f) { env.WCW_FAKE_CLAUDE = path.join(__dirname, '..', 'ruyi-workbench', 'tools', 'fake-claude.js'); env.WCW_FAKE_ARGV_CAPTURE = path.join(f.root, 'claude-was-started.json'); },
     });
