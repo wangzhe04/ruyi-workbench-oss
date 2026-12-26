@@ -406,21 +406,26 @@ function busyReason(conflict, holder, group) {
     : held?.guess ? 'is running a command in this folder' + (command ? ` (${command})` : '') : held?.mode === 'read' ? 'is reading this file or folder' : 'is working on this file or folder';
   return `Resource busy: ${holder ? holderForModel(holder.group, group) : 'another conversation or agent'} ${what}. This tool did not run and nothing was changed.`;
 }
-// What a running command is called where somebody waits for it: the program and at most two plain words behind it ("npm run build"),
-// never the text itself. It can hold a password, and what is shown goes into the events of another thread.
+// What a running command is called where somebody waits for it, never the text itself: it can hold a password, and what is shown goes into
+// the events of another thread. So only the program, the script it was given, and for the programs below the word that says what they do
+// ("dotnet build", "npm run build"). A word behind any other program can be anything ("login hunter2").
 const commandNames = new WeakMap();   // reservation of a command (its resource) -> that name
+const NAMED_BY_WORD = new Set('npm pnpm yarn bun npx git dotnet cargo go'.split(' ')), RUNS_SCRIPTS = new Set('node python python3 py deno bun powershell pwsh bash sh'.split(' '));
 function commandName(tool, input) {
   if (tool === 'git_commit') return 'git commit';
   if (tool === 'script_run' && !/^(?:powershell|ps1|)$/i.test(String(input.language || ''))) return String(input.language).replace(/\W/g, '').slice(0, 20);
   const steps = SharedResources.statements(input.command ?? input.input ?? input.code ?? '');
   const words = steps.find(row => !/^(?:cd|chdir|pushd|popd|set-location|sl|echo|write-\w+|start-sleep|sleep|\$.*)$/i.test(row[0])) || steps[0];
-  const program = words ? path.win32.basename(words[0]).replace(/\.(?:exe|cmd|bat|ps1|com|sh)$/i, '') : '', plain = [];
-  for (const said of words?.slice(1, 3) || []) {
-    const word = /^[\p{L}\p{N}_.\\/-]+$/u.test(said) ? path.win32.basename(said) : said;
-    if (!/^[\p{L}\p{N}][\p{L}\p{N}._:-]{0,30}$/u.test(word)) break;
-    plain.push(word);
+  const program = words ? path.win32.basename(words[0]).replace(/\.(?:exe|cmd|bat|ps1|com|sh)$/i, '') : '', [first = '', second = ''] = words?.slice(1, 3) || [];
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} _.+-]{0,40}$/u.test(program)) return '';
+  const known = program.toLowerCase(), plain = word => /^[\p{L}\p{N}][\p{L}\p{N}._:-]{0,30}$/u.test(word), script = path.win32.basename(first);
+  if (RUNS_SCRIPTS.has(known)) {
+    if (first === '--test' && known === 'node') return 'node --test';
+    if (first === '-m' && plain(second)) return program + ' -m ' + second;
+    if (/^[\p{L}\p{N}_][\p{L}\p{N} ._-]{0,40}\.(?:[cm]?[jt]s|py|ps1|sh)$/iu.test(script)) return program + ' ' + script;
   }
-  return /^[\p{L}\p{N}][\p{L}\p{N} _.+-]{0,40}$/u.test(program) ? [program, ...plain].join(' ') : '';
+  if (!NAMED_BY_WORD.has(known) || !plain(first)) return program;
+  return [program, first, ...(/^(?:npm|pnpm|yarn|bun)$/.test(known) && /^(?:run|run-script|exec|x|dlx)$/.test(first) && plain(second) ? [second] : [])].join(' ');
 }
 // Who is in the way, for the page of this computer: the thread by its name, the helper, and what is being done. Never for the model.
 // null: nothing in a folder (a program, the desktop), or nobody is known.
@@ -457,10 +462,16 @@ function noteRefusedLease(group, key) {
   refusedLeases.delete(group); refusedLeases.set(group, { key, times });
   if (refusedLeases.size > 200) refusedLeases.delete(refusedLeases.keys().next().value);
 }
+// Whoever is in the way may end while somebody else takes the folder. The line on the screen then names the new one, but not every call that
+// holds a file for a moment.
+function longestHolder(blockers, shown) {
+  const first = blockers.find(row => row.token === shown) || blockers.find(row => Date.now() - Date.parse(resourceLeases.get(row.token)?.acquiredAt) >= BRIEF_LEASE_QUIET_MS);
+  return first ? first.token : shown;
+}
 async function acquireBriefLease(group, resources, signal, onWait, slot, yieldOnBusy) {
   const started = Date.now(), key = resources.map(r => r.mode + ':' + r.key).join('|'), refused = refusedLeases.get(group);
   const again = refused?.key === key ? refused.times : 0, patience = Math.min(BRIEF_LEASE_WAIT_MAX_MS, BRIEF_LEASE_WAIT_MS * 2 ** again);
-  for (let shown = false;;) {
+  for (let shown = null;;) {   // the reservation that the screen names; '': none, only others who asked before
     try { const token = await acquireResourceLease(group, resources, signal, onWait, undefined, slot, { yieldOnBusy }); refusedLeases.delete(group); return token; }
     catch (error) {
       if (error?.code !== 'resource_busy') throw error;
@@ -470,9 +481,12 @@ async function acquireBriefLease(group, resources, signal, onWait, slot, yieldOn
         if (error.resourceBusy && waited >= 1000) Object.assign(error.resourceBusy, { waitedMs: waited, error: error.resourceBusy.error + ` Ruyi waited ${Math.round(waited / 1000)} s for it.` });
         throw error;
       }
-      if (!shown && waited >= BRIEF_LEASE_QUIET_MS) { shown = true; onWait?.(resourceBlockers(group, resources)); }
+      if (waited >= BRIEF_LEASE_QUIET_MS) {
+        const blockers = resourceBlockers(group, resources), now = shown === null ? blockers[0]?.token || '' : longestHolder(blockers, shown);
+        if (now !== shown) { shown = now; onWait?.([...blockers.filter(row => row.token === now), ...blockers.filter(row => row.token !== now)]); }
+      }
     }
-    await new Promise(resolve => setTimeout(resolve, shown ? BRIEF_LEASE_POLL_MS * 3 : BRIEF_LEASE_POLL_MS));
+    await new Promise(resolve => setTimeout(resolve, shown === null ? BRIEF_LEASE_POLL_MS : BRIEF_LEASE_POLL_MS * 3));
   }
 }
 // A turn can have several parallel tool waits. Pair each wait with exactly one settlement.
@@ -485,7 +499,7 @@ async function acquireToolResourceLease(group, resources, signal, onEvent, actor
   };
   try {
     const token = await acquireBriefLease(group, resources, signal, blockers => {
-      waitId = makeId('wait');
+      waitId ||= makeId('wait');   // asked for again with the same number when somebody else is in the way now
       emit('waiting', blockers);
     }, slot, modelCall && process.env.WCW_TOOL_RESOURCE_POLICY !== 'wait');
     if (waitId) emit('acquired');

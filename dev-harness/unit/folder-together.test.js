@@ -36,7 +36,7 @@ test('whoever waits is told which thread or helper is in the way and what it run
   };
   try {
     assert.deepEqual(await waits('turn:sess_one:4', command(), 'turn:sess_three:1'), { does: 'command', command: 'npm run build', sessionId: 'sess_one', title: '导出报表' });
-    assert.deepEqual(await waits('run_9f:tests', command('node --test a.test.js'), 'turn:sess_three:1'), { does: 'command', command: 'node', agent: 'tests', sessionId: 'sess_two', title: 'Crew work' });
+    assert.deepEqual(await waits('run_9f:tests', command('node --test a.test.js'), 'turn:sess_three:1'), { does: 'command', command: 'node --test', agent: 'tests', sessionId: 'sess_two', title: 'Crew work' });
     assert.deepEqual(await waits('run_9f:tests', command('dotnet build'), 'run_9f:docs'), { does: 'command', command: 'dotnet build', agent: 'tests', same: true }, 'a helper of the same thread');
     assert.deepEqual(await waits('turn:sess_one:4', infer('file_write', { path: 'a.txt' }, 'edit'), 'turn:sess_three:1'), { does: 'works', sessionId: 'sess_one', title: '导出报表' });
     assert.deepEqual(await waits('run_9f:tests', I.normalizeAgentResources(['workspace:.'], proj), 'turn:sess_three:1', true), { does: 'task', agent: 'tests', sessionId: 'sess_two', title: 'Crew work' });
@@ -56,7 +56,8 @@ test('whoever waits is told which thread or helper is in the way and what it run
 
 test('the name of a command: the program and plain words, never what could be a secret', () => {
   for (const [input, name] of [['npm run build', 'npm run build'], ['cd src; npm test', 'npm test'], ['& "C:\\Program Files\\dotnet\\dotnet.exe" build -c Release', 'dotnet build'], ['node .\\tools\\build.js --watch', 'node build.js'], ['curl -H "Authorization: Bearer abc" https://x', 'curl'], ['curl https://user:secret@host/x', 'curl'],
-    ['mysql -psecret db', 'mysql'], ['Start-Sleep 20', 'Start-Sleep 20'], ['$env:KEY="abc"; python run.py', 'python run.py'], ['', ''], ['# nothing', '']]) assert.equal(I.commandName('powershell_run', { command: input }), name, input);
+    ['.\\login.ps1 hunter2', 'login'], ['net user alice Passw0rd', 'net'], ['cargo login abc123', 'cargo login'], ['npm run deploy hunter2', 'npm run deploy'], ['npm login hunter2', 'npm login'], ['git push origin main', 'git push'], ['python -m pytest tests', 'python -m pytest'], ['node -e secret', 'node'], ['node hunter2', 'node'], ['powershell -File .\\tools\\pack.ps1 hunter2', 'pack'],
+    ['mysql -psecret db', 'mysql'], ['Start-Sleep 20', 'Start-Sleep'], ['$env:KEY="abc"; python run.py', 'python run.py'], ['', ''], ['# nothing', '']]) assert.equal(I.commandName('powershell_run', { command: input }), name, input);
   assert.equal(I.commandName('script_run', { language: 'python', code: 'password = "x"' }), 'python'); assert.equal(I.commandName('git_commit', { message: 'x' }), 'git commit');
 });
 
