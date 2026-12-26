@@ -447,7 +447,7 @@ async function stewardImplThreadsRelated(args, ctx, config, literal) {
   };
   const near = await SessionFullTextHooks.related(q, literal.length >= 3 ? 3 : STEWARD_SEARCH_RELATED_MAX, { accepts, signal: ctx?.signal }), rows = [];
   for (const row of near.results) rows.push(stewardRelatedRowForModel(row, await SessionFullTextHooks.publicMetadata(row.id), config, knownForNames));
-  return SessionFullTextHooks.finish(stewardForeignProjection({ ok: true, rows, state: near.state, ...(near.count ? { count: near.count } : {}) }));
+  return SessionFullTextHooks.finish(stewardForeignProjection({ ok: true, rows, state: near.state, ...(near.count ? { count: near.count } : {}), ...(near.far ? { far: near.far } : {}) }));
 }
 
 // 3) steward_thread_status —— 五态优先取投影 card,没有则按 mission-state.js 同一判据在服务端派生。

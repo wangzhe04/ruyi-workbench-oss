@@ -36,7 +36,7 @@ function library({ resting, active = [], waiting = [], refuse = () => null, supp
   const hooks = { restingThreads: async () => supported ? { resting: resting.filter(id => !active.includes(id)), active: [...active] } : null, newestThreads: async (ids, n) => ids.slice(0, n),
     threadCounts: async id => !other.includes(id) && (resting.includes(id) || active.includes(id)),
     search: async () => answer?.(scope) || { ok: true, results: scope.ids.filter(id => id.startsWith('hit')).map(id => ({ id, score: id.startsWith('hitexact') ? 31 : 1 })), coverage: { sessions: scope.ids.length, indexedSessions: scope.ids.filter(id => !waiting.includes(id)).length, pendingSessions: scope.ids.filter(id => waiting.includes(id)).length, complete: !scope.ids.some(id => waiting.includes(id)) } },
-    pendingThreads: () => waiting.filter(id => scope.ids.includes(id)), searchTotals: () => scope && scope.totals };
+    pendingThreads: () => waiting.filter(id => scope.ids.includes(id)), searchTotals: () => scope && scope.totals, codeHints: () => [], withCode: rows => rows };
   const box = vm.createContext({ SessionFullTextHooks: hooks, turnSettlers, logEvent() {}, setTimeout: run => queueMicrotask(run), Date });
   vm.runInContext(text.split(/\r?\n/).find(row => row.startsWith('const SEARCH_GROUP')) + '\n' + ['searchSettledThreads', 'unreadNames', 'withSearchTotals'].map(name => functionBlock(text, name)).join('\n'), box);
   const open = async (limits, work) => { scopes.push(limits); scope = limits || { ids: [...resting, ...active] }; step(scopes.length); const code = refuse(limits, scopes.length); if (code) throw changed(code); return work(); };

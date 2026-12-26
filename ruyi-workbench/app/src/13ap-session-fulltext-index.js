@@ -255,6 +255,12 @@ const SessionFullTextIndex = ((io,p,c) => {
     };
     return {best,visit,finish};
   }
+  // The hints in the order that the caller wants (13as: a question about a code), and only those that he wants. He gets ids and numbers of words, no text.
+  // reached: what was searched and is no literal hit.
+  function hintsInOrder({some,literal},pick,searched){
+    if(!pick)return some;const own=new Set(literal.map(part=>part.sid)),texts=new Map(some.map(part=>[part.sid,part]));
+    return pick({some:some.map(part=>({sid:part.sid,words:part.best[0].words})),reached:searched().filter(sid=>!own.has(sid))}).map(sid=>texts.get(sid));
+  }
   const planOf=query=>{const asked=SearchWords.plan(query,typeof SemanticRetrieval!=='undefined'?SemanticRetrieval.structuredIds:undefined);return asked.phrase.length&&asked.phrase.length<=OVERLAP?asked:null;};
   // Searches at the same time read the index once. Who needs a piece that is being read, or that another one still has in hand,
   // gets that one; when the last of them is done with it, it is gone. A piece says nothing about rights: whether an asker may
@@ -772,13 +778,13 @@ const SessionFullTextIndex = ((io,p,c) => {
     }
     // The literal search. Only the text decides, no model takes part. One conversation gives one row, in the order of
     // 06h1's tiers and, within a tier, in the order that the caller gives (newest first). Rows of tier 2 hold only some of
-    // the words: they are hints for the related group and carry match 'some'.
+    // the words: they are hints for the related group and carry match 'some'. pick: the caller puts them in order and leaves some out.
     async function search(query,context,limit=20,options={}){
       const sliceGeneration=SLICE_CACHE.generation,check=typeof options.check==='function'?options.check:()=>{};check();
       if(typeof query!=='string'||query.length<2||query.length>OVERLAP||!planOf(query))throw fail('query_invalid');
       const access=await scopeAccess(context),cap=Math.min(50,Math.max(1,Math.floor(Number(limit)||20))),hints=Math.min(10,Math.max(0,Math.floor(Number(options.hints)||0)));
       const {mutation,manifests,ordered,rank,unsearched,cut,found}=await passFor(query,context,access,options,check),{asked,literal,some}=found.get(query);
-      options.scanned?.();
+      options.scanned?.();const listed=hintsInOrder({some,literal},options.pick,()=>ordered.slice(0,cut));
       // Only what will be shown is read again and proved: the first rows, and one or two more in case one has just changed.
       const results=[],sequences=new Map(),reuse=new Map(),sourceChecks=[],dropped=new Set();
       const show=async(list,wanted,match)=>{
@@ -798,7 +804,7 @@ const SessionFullTextIndex = ((io,p,c) => {
         const failure=poolFailure(pooled.settled,options.timeout);if(failure)throw failure;
       };
       check();await show(literal,cap,'words');
-      if(hints&&literal.length<10&&!(Date.now()>=options.proveUntil))await show(some,hints,'some');
+      if(hints&&literal.length<10&&!(Date.now()>=options.proveUntil))await show(listed,hints,'some');
       const covered=new Set(),coverageSequences=new Map(),observedManifests=new Map(),pendingIds=new Set(),rereading=new Set();
       const coverageState=await rawCoverage({context,access,seen:covered,sequences:coverageSequences},{...options,reuse,observed:observedManifests,manifests,mutation,pendingIds,rereading,unread:new Set(ordered.slice(cut))});check();
       for(const verify of sourceChecks)if(!await verify())throw fail('source_changed');
@@ -830,7 +836,7 @@ const SessionFullTextIndex = ((io,p,c) => {
         await guard();if(question.state!=='ready'){if(question.state==='loading')host.semanticWarm?.();return answer(question.state);}
         question.lifecycle=host.modelLifecycle?.();questions.set(query,question);while(questions.size>32)questions.delete(questions.keys().next().value);
       }
-      const space=spaceOf(question.model),mark=SessionPassages.markOf(query),floor=Number.isFinite(options.minimum)?options.minimum:SessionPassages.FLOOR;
+      const space=spaceOf(question.model),floor=Number.isFinite(options.minimum)?options.minimum:SessionPassages.FLOOR,/* of the hints that the caller has: the ones that are not near */far=[];
       let looked=0,read=0;const catalog=(await recentFirst(await host.catalog())).filter(sid=>valid(sid)&&!st.excluded.has(sid)),ranked=[],count={sessions:catalog.length,prepared:0,unsearched:0,passages:0};
       let breathe=Date.now()+12;
       const loaded=await orderedPool(catalog,async sid=>{check();
@@ -838,8 +844,8 @@ const SessionFullTextIndex = ((io,p,c) => {
         const entry=await passages.load(sid,space);if(Date.now()>=breathe){await new Promise(resolve=>typeof setImmediate==='function'?setImmediate(resolve):resolve());breathe=Date.now()+12;}return {sid,entry};
       },{width:4,onSettled:({sid,entry})=>{
         if(entry===undefined){count.unsearched++;return;}
-        const seen=st.encoded.get(sid);if(seen?seen.sequence===host.sourceSequence(sid)&&!seen.tries:entry?.complete===true)count.prepared++;if(entry===null)return;
-        count.passages+=entry.count;const near=SessionPassages.nearest(entry,question.vector,mark);if(!near||near.value<floor)return;
+        const seen=st.encoded.get(sid),whole=seen?seen.sequence===host.sourceSequence(sid)&&!seen.tries:entry?.complete===true;if(whole)count.prepared++;if(entry===null)return;
+        count.passages+=entry.count;const near=SessionPassages.nearest(entry,question.vectors,question.mark);if(whole&&near?.value<SessionPassages.HINT&&options.hints?.has(sid))far.push(sid);if(!near||near.value<floor)return;
         ranked.push({sid,value:near.value,best:[...near.best.filter(one=>one.value>=floor),...(near.name?[near.name]:[])].map(({n,value})=>({key:SessionPassages.hexAt(entry.keys,n),sha:SessionPassages.hexAt(entry.texts,n),place:entry.places[n],value}))});
       }});
       {const failure=poolFailure(loaded.settled,options.timeout);if(failure)throw failure;}
@@ -878,7 +884,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       count.above=above.size;if(!results.length&&(count.unsearched||looked<ranked.length&&read<most))return answer('timeout',{count});
       check();for(const verify of sourceChecks)if(!await verify())throw fail('source_changed');
       if(host.assertScope(context,access)!==true)throw fail('disclosure_changed');
-      return answer('ready',{results,count});
+      return answer('ready',{results,count,...(far.length?{far}:{})});
     }
     async function revalidate(result,context,options={}){
       const proof=searchProofs.get(result);if(!proof||proof.context!==context)throw fail('disclosure_changed');
@@ -1059,7 +1065,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       const st=backgroundState;if(typeof host.backgroundEligible==='function'&&await host.backgroundEligible(sid)!==true){st.excluded.add(sid);return 'skip';}st.excluded.delete(sid);
       const value=await currentManifest(sid);if(!value||value===malformedManifest||!compatible(value))return 'skip';
       const epoch=await host.epoch(sid);if(!HEX.test(epoch||'')||epoch!==value.epoch)return 'skip';
-      const entry=await passages.load(sid,space,false),basis=digest([value.generation,value.shards]);if(entry?.complete&&entry.basis===basis)return 'done';
+      const entry=await passages.load(sid,space,false),basis=digest([value.generation,value.shards]);if(entry?.complete&&entry.scripts&&entry.basis===basis)return 'done';/* Without scripts only the marks are missing: below everything is there already, and nothing is asked of the model. */
       const windows=[];
       if(!await eachRow(sid,value,row=>{for(const window of windowsOf(sid,row))windows.push({key:window.key,start:window.start,end:window.end,place:row.messageOrdinal,source:row.source,revision:row.contentRevision,mark:SessionPassages.markOf(row.text.slice(window.at,window.next))});},checkPaused))return 'skip';
       const heads=typeof host.headTexts==='function'?await host.headTexts(sid):[];
