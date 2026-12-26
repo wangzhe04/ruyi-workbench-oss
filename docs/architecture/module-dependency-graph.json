@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 187,
-    "providedSymbols": 5955,
+    "providedSymbols": 5956,
     "requiredSymbols": 5854,
     "edges": 1266,
     "forwardEdges": 66,
@@ -21439,6 +21439,7 @@
         "SCRATCHPAD_WRITE_NOTE",
         "SCREENSHOT_EMBED_MAX_BYTES",
         "SEARCH_DOCUMENTS_SECONDS",
+        "SEND_KEYS_BACK_MS",
         "SHELL_TOOL_HANDLERS",
         "SINGLE_FILE_CHECKPOINTS",
         "SKILL_IMPORT_RECORD",
