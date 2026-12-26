@@ -259,6 +259,11 @@ test('a turn that runs elsewhere, seen as snapshots: the same cards without resu
   const four = [1, 2, 3, 4].map(n => ({ id: String(n), type: 'tool', toolCallId: 't' + n, name: 'file_read', status: 'done' })); await seen({ liveTurn: { segments: four, toolCalls: four.map(row => ({ id: row.toolCallId, name: row.name, status: 'done' })) } });
   assert.deepEqual([document.querySelectorAll('#messages .live-turn .tool-card').length, $('.turn-record'), $('.msg-actions')], [4, null, null], 'the record of the steps and the buttons belong to a turn that has ended');
   assert.deepEqual(two.state.currentSession.messages, [], 'it is no message of the thread');
+  // Another thread instead of it: nothing in there is opened for that.
+  const api = two.page.api, answer = { role: 'assistant', content: '', turnSeq: 1, segments: four, toolCalls: four.map(row => ({ id: row.toolCallId, name: row.name, input: { path: row.id }, result: 'ok' })) };
+  document.querySelectorAll('#messages .live-turn details').forEach(node => { node.open = true; }); two.page.api = path => (path.startsWith('/api/sessions/sess_near') ? { ok: true, session: { id: 'sess_near', title: 'near', turnSeq: 1, messages: [{ role: 'user', content: 'x', turnSeq: 1 }, answer] } } : api(path));
+  await domain.openSession('sess_near'); await tick(6); assert.deepEqual([...document.querySelectorAll('#messages .tool-card')].map(node => node.open), [false, false, false, false]);
+  await domain.openSession('sess_far'); await tick(6);
   // It is over: the stored answer takes the place of the row. What he has opened is open there and in sight, the rest is not, and the focus stays on its step.
   const cards = [...document.querySelectorAll('#messages .live-turn .tool-card')]; for (let up = cards[1].parentNode; up; up = up.parentNode) if (up.tagName === 'DETAILS') up.open = true; cards[1].open = true; cards[1].querySelector('summary').focus();
   head.messages = [{ role: 'user', content: 'x', turnSeq: 1 }, { role: 'assistant', content: '', turnSeq: 1, segments: [{ id: '0', type: 'thinking', text: '想' }, ...four], toolCalls: four.map(row => ({ id: row.toolCallId, name: row.name, input: { path: row.id }, result: 'ok' })) }];

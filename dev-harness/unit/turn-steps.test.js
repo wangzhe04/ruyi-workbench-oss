@@ -5,8 +5,8 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { openTwoDrawings, shape } = require('../lib/two-drawings');
 
-let two;
-before(async () => { two = await openTwoDrawings(); });
+let two, held = [];
+before(async () => { two = await openTwoDrawings({ keepPlace: host => held.push([host?.className, shape(two.runtime.activeTurns.get('sess_runs').main)]) }); });
 after(() => two?.close());
 
 const STATUS = { d: 'done', e: 'error', c: 'cancelled', r: 'running' };
@@ -120,4 +120,16 @@ test('what a screen reader has read is not read again when it is put into a fold
   const run = await two.begin(); run.box.setAttribute('aria-live', 'polite'); const again = heardAgain(run);
   try { await run.hear(...events('dddtdtdtdedd')); assert.match(shape(run.row), /^\[.*\]/); await run.end(); } finally { assert.deepEqual(again(), []); }
   await new Promise(done => setTimeout(done, 550)); assert.equal(run.row.querySelectorAll('[aria-live]').length, 0, 'afterwards it is a part of the thread like any other');
+});
+
+test('before anything folds or is formatted, the line of whoever reads further up is noted', async () => {
+  held = []; const run = await two.begin(...events('w')); await run.hear(uses('a')); assert.deepEqual(held, [['bubble md live-plain', 'w']]);
+  await run.hear(gets('a'), uses('b')); held = []; await run.hear(gets('b')); assert.deepEqual(held, [[undefined, 'wdd']]);
+  await run.hear(uses('c')); held = []; await run.hear(gets('c')); assert.deepEqual(held, [[undefined, 'w(dd)d']]); held = []; await run.end(); assert.deepEqual(held[0], [undefined, 'w(ddd)']);
+});
+test('a row that gives way hands over what was open and in sight, and nothing that was closed around it', async () => {
+  const { carryOver } = await two.page.load('turn-folds.js'), row = signs => two.rowOf({ role: 'assistant', segments: [...signs].map((sign, i) => (sign === 'w' ? { id: 's' + i, type: 'text', text: 'w' } : { id: 's' + i, type: 'tool', toolCallId: 'c' + i, name: 'file_read', status: 'done' })), toolCalls: [...signs].map((_, i) => ({ id: 'c' + i, name: 'file_read', input: {}, result: 'ok' })) });
+  const old = row('ddwd'), now = () => shape(fresh.querySelector('.msg-main')), cards = old.querySelectorAll('.tool-card'); cards[0].open = cards[2].open = true;
+  let fresh = row('ddwd'); carryOver(old, fresh); assert.equal(now(), '(dd)wd!'); old.querySelector('.tool-group').open = true;
+  fresh = row('ddwd'); carryOver(old, fresh); assert.equal(now(), '(d!d)!wd!'); fresh = row('dwddwd'); carryOver(old, fresh); assert.equal(now(), 'dw(d!d)!wd!', 'the old one lacks its beginning');
 });

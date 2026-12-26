@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const MODULE_PATH = path.resolve(__dirname, '..', '..', 'ruyi-workbench', 'app', 'public', 'js', 'chat-scroll.js');
+const MODULE_PATH = path.join(require('../lib/page-dom').PUBLIC, 'js', 'chat-scroll.js');
 let modulePromise;
 function loadModule() {
   if (!modulePromise) modulePromise = import(require('node:url').pathToFileURL(MODULE_PATH).href);
@@ -143,12 +143,17 @@ describe('chat scroll controller', () => {
     const { f, scroll, becomes, at } = await readerAt([['steps', 600], ['words', 400], ['end', 900]], 700);
     assert.equal(at('words'), -100); scroll.keepPlace(); becomes([['steps', 30], ['words', 400], ['end', 900]]); scroll.keepPlace(); await Promise.resolve();
     assert.deepEqual([at('words'), f.box.scrollTop, scroll.isStickyScroll()], [-100, 130, false]);
-    scroll.syncStickToBottom(); assert.equal(scroll.isStickyScroll(), false, 'what the page did itself is not taken for the person');
+    f.box.scrollHeight = 380; scroll.allowRestick(); scroll.syncStickToBottom(); assert.equal(scroll.isStickyScroll(), false, 'what the page did itself is not taken for the person, near the end either');
     scroll.keepPlace(); await Promise.resolve(); assert.equal(f.box.scrollTop, 130, 'nothing got shorter');
   });
   it('the line that he reads is folded away itself: the next one that is still there stays where it was', async () => {
     const { scroll, becomes, at } = await readerAt([['before', 300], ['step', 200], ['words', 400], ['end', 900]], 350), stood = at('words');
     scroll.keepPlace(); becomes([['before', 300], ['words', 400], ['end', 900]]); await Promise.resolve(); assert.equal(at('words'), stood);
+  });
+  it('two things in one moment: the first is made good before the second is measured', async () => {
+    const { f, scroll, becomes } = await readerAt([['steps', 600], ['words', 400], ['end', 900]], 700);
+    scroll.keepPlace(); becomes([['steps', 30], ['words', 400], ['end', 900]]); scroll.keepPlace(f.box.children[2]); assert.equal(f.box.scrollTop, 130);
+    becomes([['steps', 10], ['words', 400], ['end', 900]]); await Promise.resolve(); assert.equal(f.box.scrollTop, 110);
   });
   it('whoever follows the end is not held', async () => {
     const { f, scroll, becomes } = await readerAt([['steps', 600], ['end', 900]], 700); scroll.resetStickyScroll();
