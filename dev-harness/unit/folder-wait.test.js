@@ -122,6 +122,7 @@ test('the page: the buttons, the name to click, and the question before a copy',
   ready({ moved: false, reason: 'being_made' }); await pressed; assert.equal(told.at(-1), 'folderWait.making');
   paint(bar, { ...holder, asks: 'question' }); assert.deepEqual(labels(), ['folderWait.answer', 'folderWait.elsewhere']);
   const said = told.length; answers.push({ moved: false, reason: 'stopped' }); await click(bar, 'folderWait.elsewhere'); assert.equal(told.length, said);
+  paint(bar, holder); answers.push({ moved: true, sessionId: 'sess_me', kind: 'copy', secondFolderLost: 'kunde' }); await click(bar, 'folderWait.elsewhere'); assert.equal(told.at(-1), 'secondFolder.leftBehind', 'the second folder that stayed behind is said');
   paint(bar, { ...holder, stays: true }); assert.deepEqual(labels(), [], 'words of the steward: no way to another folder');
   paint(bar, undefined); assert.equal(bar.querySelector('.ta-acts'), null);
 });

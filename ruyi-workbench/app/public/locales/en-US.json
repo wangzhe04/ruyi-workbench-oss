@@ -8153,6 +8153,7 @@
   ,"secondFolder.addedThere": "The thread “{{thread}}” can use “{{name}}” now, too, and may change files there."
   ,"secondFolder.nextMessage": "Claude Code uses it from your next message on."
   ,"secondFolder.noThread": "Send your first message, then add a folder to the thread."
+  ,"secondFolder.leftBehind": "The second folder “{{name}}” did not come along to the new thread."
   ,"acts.secondFolder.added": "Gave this thread a second folder, where it may change files."
   ,"acts.secondFolder.read_only": "Made the second folder of this thread read only."
   ,"acts.secondFolder.removed": "Took the second folder away from this thread."

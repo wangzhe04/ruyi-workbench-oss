@@ -189,6 +189,12 @@ function recoveryAfterSummary(messages) {
   return copy && '\n' + copy;
 }
 
+// The further folders of the settings for Claude Code. One that the second folder of the thread does not allow to be changed is left out:
+// Claude Code would change it without asking (03ab).
+function claudeExtraDirs(session, config, workingDir) {
+  const listed = Array.isArray(config.additionalDirectories) ? config.additionalDirectories : [];
+  return listed.filter(dir => dir && dir !== workingDir && !SecondFolderHooks.bars?.(path.resolve(workingDir || '.', dir), session, config));
+}
 async function runClaudeTurn({
   session, message, attachments, cwd, onEvent, config: turnConfig, driverAuto, agentTeam, messageMeta, executionOwner,
   _resumeRecoveryAttempt = false, _recoveryHistoryOverride = null, _traceId = '', _workspaceBaseline = null,
@@ -364,9 +370,7 @@ async function runClaudeTurn({
     for (const d of memDirs) { if (path.resolve(d) !== path.resolve(workingDir || '')) tailArgs.push('--add-dir', d); }
   } catch { /* ignore */ }
   // v1.4.3: additional directories from config
-  if (Array.isArray(config.additionalDirectories)) {
-    for (const dir of config.additionalDirectories) { if (dir && dir !== workingDir) tailArgs.push('--add-dir', dir); }
-  }
+  for (const dir of claudeExtraDirs(session, config, workingDir)) tailArgs.push('--add-dir', dir);
   tailArgs.push(...adapter.extraArgs(config));
 
   // cmd8191 防线: 整行预算核算。fake 缝(node 直启)不受 cmd 限制,除非 WCW_CLAUDE_CMDLINE_BUDGET 测试缝强制。

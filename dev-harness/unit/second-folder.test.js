@@ -13,7 +13,7 @@ const make = (...names) => { const at = path.join(root, ...names); fs.mkdirSync(
 make('home'); make('data');
 const S = loadServerInternals(['SecondFolder', 'SecondFolderHooks', 'guardFileToolPath', 'toolCall', 'openThread', 'loadSession', 'deleteSession', 'nativeWriteAlwaysAsks', 'cliWriteTarget', 'bridgedReadPathGate',
   'inferToolResources', 'authorizeRoute', 'getPromptPack', 'fileAllowedRoots', 'workspaceWriteRoots', 'registerWorkspaceAttribution', 'worksInFolders', 'otherWorkInFolder', 'AGENT_CLI_ADAPTERS', 'followClaudeRights', 'RUYI_EVENTS', 'claudeHelperRights',
-  'createThreadWorkspace', 'turnNoteSubject', 'flushWorkbenchLogs', 'ThreadHooks', 'DesktopShell', 'RUNTIME', 'journalRollback', 'stewardImplThreadWorkspace', 'readSessionHeadResilient']);
+  'createThreadWorkspace', 'runGit', 'claudeExtraDirs', 'turnNoteSubject', 'flushWorkbenchLogs', 'ThreadHooks', 'DesktopShell', 'RUNTIME', 'journalRollback', 'stewardImplThreadWorkspace', 'readSessionHeadResilient']);
 after(async () => { await S.flushWorkbenchLogs(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 const F = S.SecondFolder, settings = (more = {}) => ({ defaultWorkspace: make('default'), permissionMode: 'default', allowOutsideWorkspace: false, workspaces: [], recentWorkspaces: [], privacyModeV1: 'off', ...more });
 let count = 0;
@@ -227,4 +227,34 @@ test('the news about changed files goes both ways between a thread in the folder
   assert.deepEqual([await hears(b, more), await hears(a, main)], [[['x.txt', 'modify', undefined]], [['sub/y.txt', 'create', 'second']]]); assert.deepEqual([await hears(b, more), await hears(a, main)], [null, null], 'once');
   T.noteFiles('b', [{ file: path.join(more, 'z.txt'), op: 'create' }]); const news = await T.hear(a, main); assert.match(news.text, /"folder":"second" means/); news.done(); news.again(); assert.deepEqual(await hears(a, main), [['z.txt', 'create', 'second']]);
   T.forget('b'); T.forget('a'); assert.equal(await T.hear(a, main), null);
+});
+
+test('a further folder of the settings that the second one does not allow to be changed is not given to Claude Code', async () => {
+  const t = await thread(), sub = make('t' + count, 'more', 'sub'), other = make('t' + count, 'other'), around = path.dirname(t.second), link = path.join(root, 'extra' + count);
+  fs.symlinkSync(sub, link, 'junction');
+  const config = { permissionMode: 'acceptEdits', includeWorkbenchMcp: false, additionalDirectories: [t.second, sub, link, around, other] };
+  const given = session => S.claudeExtraDirs(session, config, session.cwd);
+  assert.deepEqual(given(t.session), config.additionalDirectories, 'may be changed: all of them');
+  await F.readOnly(t.session.id);
+  assert.deepEqual(given(t.session), [around, other], 'read only: what is around it stays, the rule for the folder holds there');
+  const work = make('t' + count, 'more', 'work'), ownSub = make('t' + count, 'more', 'work', 'lib'); config.additionalDirectories.push(ownSub);
+  assert.deepEqual(given({ ...t.session, cwd: work }), [other, ownSub], 'the own folder lies in it: there is no rule, so what takes it along is left out as well');
+});
+
+test('a commit does not take along what is read only: addAll and a commit without names are refused, named files of the own folder go in', { skip: process.platform !== 'win32' }, async () => {
+  const t = await thread(), git = (...args) => S.runGit(['-C', t.second, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], t.second, 30000, { commits: true });
+  const own = make('t' + count, 'more', 'draft'), ctx = { ...t.ctx('bypass'), session: { ...t.session, cwd: own }, workingDir: own };
+  for (const args of [['init', '-q'], ['config', 'user.name', 't'], ['config', 'user.email', 't@t']]) await git(...args);
+  fs.writeFileSync(path.join(t.second, 'contract.txt'), 'signed'); await git('add', '.'); await git('commit', '-qm', 'a');
+  fs.writeFileSync(path.join(t.second, 'contract.txt'), 'half changed'); fs.writeFileSync(path.join(own, 'text.txt'), 'text');
+  const commit = args => S.toolCall('git_commit', { message: 'm', ...args }, ctx), files = async () => (await git('show', '--name-only', '--format=', 'HEAD')).stdout.trim().split(/\s+/);
+  await F.readOnly(t.session.id);
+  for (const args of [{ addAll: true }, {}, { paths: ['../contract.txt'] }, { paths: ['text.txt', '..'] }, { paths: [':/'] }, { paths: ['*.txt'] }]) {
+    const said = await commit(args); assert.equal(said.ok, false, JSON.stringify(args)); assert.match(said.error, /nothing was committed/, JSON.stringify(args));
+  }
+  assert.equal((await git('log', '--format=%s')).stdout.trim(), 'a'); assert.equal((await git('diff', '--cached', '--name-only')).stdout.trim(), '', 'and nothing was staged');
+  assert.equal((await commit({ paths: ['text.txt'] })).ok, true); assert.deepEqual(await files(), ['draft/text.txt']);
+  // May be changed again: as before.
+  await F.add(t.session.id, t.second); ctx.session = t.session; ctx.workingDir = t.main;
+  assert.equal((await S.toolCall('git_commit', { message: 'all', addAll: true, cwd: t.second }, ctx)).ok, true); assert.deepEqual(await files(), ['contract.txt']);
 });
