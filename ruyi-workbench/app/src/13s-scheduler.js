@@ -324,7 +324,7 @@ async function schedulerReadTasksFile() {
   const runs = (parsed.globalRuns && typeof parsed.globalRuns === 'object') ? parsed.globalRuns : {};
   return {
     tasks: parsed.tasks,
-    globalRuns: { date: String(runs.date || ''), count: Math.max(0, Number(runs.count) || 0) },
+    globalRuns: { date: String(runs.date || ''), count: Math.max(0, Number(runs.count) || 0), ...(runs.told === true ? { told: true } : {}) },
     missing: false,
   };
 }
@@ -665,8 +665,48 @@ async function schedulerSessionTurnAdmission(head, { interactive = false } = {})
 SchedulerHooks.sessionTurnAdmission = schedulerSessionTurnAdmission;
 // 登记时预扣的两份当日计数退回去(什么都没跑,不该占今天的上限)。
 function schedulerRefundRun(task, day) {
-  if (task.state.runsToday && task.state.runsToday.date === day) task.state.runsToday = { date: day, count: Math.max(0, task.state.runsToday.count - 1) };
-  if (schedulerRuntime.globalRuns.date === day) schedulerRuntime.globalRuns = { date: day, count: Math.max(0, schedulerRuntime.globalRuns.count - 1) };
+  if (task.state.runsToday && task.state.runsToday.date === day) task.state.runsToday = { ...task.state.runsToday, count: Math.max(0, task.state.runsToday.count - 1) };
+  if (schedulerRuntime.globalRuns.date === day) schedulerRuntime.globalRuns = { ...schedulerRuntime.globalRuns, count: Math.max(0, schedulerRuntime.globalRuns.count - 1) };
+}
+// ── 一天的上限(29 号文 §4;170-2 起跟着时间表)。没满回 null,满了回 { error, limit }。
+//   · 全部任务合计 200(globalRunsPerDay),哪一种起跑都算;
+//   · 任务写着自己的次数(24 以外的数,见 06j maxRunsPerDayDefault):每一次都算在里面,到数为止。登记时的快照里写得更小,照小的;
+//   · 没写:到点的次次都跑,最多 200。手动的和补跑的不在时间表里,另留 24 次的余地 —— 它们不会把后面到点的挤掉。
+function schedulerDayFull(schedTask, schedSnapshot, schedMode, schedNowMs) {
+  if (schedulerRuntime.globalRuns.count >= SCHEDULER_LIMITS.globalRunsPerDay) return { error: 'global_daily_cap', limit: SCHEDULER_LIMITS.globalRunsPerDay };
+  const ownLimits = [schedTask, schedSnapshot].map(row => row.policy.maxRunsPerDay).filter(value => value !== SCHEDULER_LIMITS.maxRunsPerDayDefault);
+  const limit = ownLimits.length ? Math.min(...ownLimits)
+    : schedMode === 'ontime' ? SCHEDULER_LIMITS.maxRunsPerDayMax
+    : Math.min(SCHEDULER_LIMITS.maxRunsPerDayMax, schedulerRunsOfDay(schedTask.schedule, schedNowMs) + SCHEDULER_LIMITS.maxRunsPerDayDefault);
+  return schedTask.state.runsToday.count >= limit ? { error: 'task_daily_cap', limit } : null;
+}
+// 这一次因为满了不跑:记一行 skipped,推进到下一次。
+// 到了上限要说一声,每天一条:任务自己的记在任务上,合计的记在合计上(都随任务表落盘,重启不再说一遍)。手动那一次不算说过 ——
+// 按的人当场就知道(receipt.error)。
+async function schedulerSkipFullDay(schedTask, schedSnapshot, { full, mode, dueMs, startedMs, receipt }, operation) {
+  const occKey = occurrenceKey(schedTask.id, dueMs), everything = full.error === 'global_daily_cap', state = schedTask.state;
+  await schedulerAppendFire({
+    taskId: schedTask.id, title: String(schedTask.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX),
+    occurrenceKey: occKey, dueAt: new Date(dueMs).toISOString(), runId: '', executionGeneration: 0, mode,
+    phase: 'reconciled', outcome: 'skipped', error: full.error,
+    ...(schedSnapshot.payload.kind === 'playbook' ? { snapshot: schedSnapshot } : {}),
+  });
+  if (mode !== 'manual') {
+    const bumped = nextFireAt(schedTask.schedule, startedMs);
+    state.nextFireAt = bumped == null ? '' : new Date(bumped).toISOString();
+  }
+  state.lastResult = 'skipped';
+  state.lastMode = mode;
+  if (state.queuedOccurrence && state.queuedOccurrence.dueMs === dueMs) delete state.queuedOccurrence;
+  const tell = mode !== 'manual' && (everything ? schedulerRuntime.globalRuns : state.runsToday).told !== true;
+  if (tell && everything) schedulerRuntime.globalRuns = { ...schedulerRuntime.globalRuns, told: true };
+  else if (tell) state.runsToday = { ...state.runsToday, told: true };
+  await schedulerSaveTasks(operation);
+  if (tell) void schedulerNotify('onSchedulerNotice', { kind: everything ? 'day_full_all' : 'day_full', limit: full.limit, taskId: schedTask.id, title: schedTask.title,
+    occurrenceKey: occKey, mode, at: new Date(startedMs).toISOString() });
+  if (receipt) receipt.error = full.error;
+  schedulerEmitChanged(schedTask.id, 'reconciled', 'skipped');
+  return 'skipped';
 }
 // 任务已经记着「正在跑」,历史里却一行也没有:进程正好断在存任务与记第一行之间。时点以任务自己记着的为准 —— 修前没有模板的任务在历史里
 // 显示成没有时间的一次。原定的时点还没推进过就是它;已经推进了(补跑)就用开始的那一刻。
@@ -932,26 +972,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       if (!task.state.runsToday || task.state.runsToday.date !== day) task.state.runsToday = { date: day, count: 0 };
 
       // ── 上限(29 号文 §4)。撞上限不是失败,是【这一次不跑】:记一行 skipped 并推进下一次。
-      const globalFull = schedulerRuntime.globalRuns.count >= SCHEDULER_LIMITS.globalRunsPerDay;
-      const taskFull = task.state.runsToday.count >= Math.min(task.policy.maxRunsPerDay, executionTask.policy.maxRunsPerDay);
-      if (globalFull || taskFull) {
-        await schedulerAppendFire({
-          taskId: task.id, title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX),
-          occurrenceKey: occKey, dueAt, runId: '', executionGeneration: 0, mode: schedMode,
-          phase: 'reconciled', outcome: 'skipped', error: globalFull ? 'global_daily_cap' : 'task_daily_cap',
-          ...(executionTask.payload.kind === 'playbook' ? { snapshot: executionTask } : {}),
-        });
-        if (schedMode !== 'manual') {
-          const bumped = nextFireAt(task.schedule, startedMs);
-          task.state.nextFireAt = bumped == null ? '' : new Date(bumped).toISOString();
-        }
-        task.state.lastResult = 'skipped';
-        task.state.lastMode = schedMode;
-        if (queued && queued.dueMs === schedDueMs) delete task.state.queuedOccurrence;
-        await schedulerSaveTasks(operation);
-        schedulerEmitChanged(task.id, 'reconciled', 'skipped');
-        return 'skipped';
-      }
+      const dayFull = schedulerDayFull(task, executionTask, schedMode, startedMs);
+      if (dayFull) return schedulerSkipFullDay(task, executionTask, { full: dayFull, mode: schedMode, dueMs: schedDueMs, startedMs, receipt }, operation);
 
       runId = makeId('srun');
       const attempts = (schedulerRuntime.attempts.get(occKey) || 0) + 1;
@@ -972,8 +994,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       if (queued && queued.dueMs === schedDueMs) delete task.state.queuedOccurrence;
       task.state.lastFiredAt = new Date(startedMs).toISOString();
       task.state.lastMode = schedMode;
-      task.state.runsToday = { date: day, count: task.state.runsToday.count + 1 };
-      schedulerRuntime.globalRuns = { date: day, count: schedulerRuntime.globalRuns.count + 1 };
+      task.state.runsToday = { ...task.state.runsToday, count: task.state.runsToday.count + 1 };
+      schedulerRuntime.globalRuns = { ...schedulerRuntime.globalRuns, count: schedulerRuntime.globalRuns.count + 1 };
 
       await schedulerSaveTasks(operation);
       schedulerRuntime.attempts.set(occKey, fireBase.executionGeneration);

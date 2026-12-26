@@ -70268,7 +70268,7 @@ Object.assign(SharedResources, (() => {
 //                            firedAt, mode, sourceRef? }。写一行收件箱 reminder(「一句事实,不需要回答」)。
 //   · onSchedulerNotice(row) —— 需要让用户知道、但不是 reminder 的三件事:
 //                            row.kind ∈ 'skipped'(错过且不补) | 'tripped'(连败熔断) | 'needs_you'
-//                            | 'unknown'(崩溃后结果未知);另带 taskId/title/occurrenceKey/mode/at。
+//                            | 'unknown'(崩溃后结果未知) | 'day_full' / 'day_full_all'(今天跑满了,每天一条,带 limit);另带 taskId/title/occurrenceKey/mode/at。
 //   · prepareThread(row)  —— 127 波 2-ter(45 号文 §2-quinquies):prompt 载荷【新开】线程时,13s 在
 //                            createSession 之后、saveSession 之前调一次。row = { session, task, config }。
 //                            填充方(13t)只改内存里的两份对象:① task.target.tier 非空 → 经管家那一条
@@ -70336,6 +70336,8 @@ const SCHEDULER_LIMITS = Object.freeze({
   graceMinutesDefault: 720,      // 29 号文 §3 的缺省
   maxRunsPerDayMin: 1,
   maxRunsPerDayMax: 200,
+  // 170-2:24 = 「没有写」。3.3 及以前每条任务都被替写了 24,半小时一次的巡检从零点数到中午就停了。现在读到 24 就按时间表走
+  // (13s schedulerDayFull);盘上仍写 24,退回 3.3 时它照自己的规矩。写成别的数(只有接口能写)照那个数。
   maxRunsPerDayDefault: 24,
   timeoutMinutesMin: 1,
   timeoutMinutesMax: 720,
@@ -70685,6 +70687,15 @@ function missedOccurrence(schedTaskRaw, schedNowMs) {
   };
 }
 
+// 170-2:这份计划在 nowMs 那一天(本地)一共到点几次,数到 schedMost 为止。**要用时现算,不写进任务**:半小时一次是 48。
+function schedulerRunsOfDay(schedPlan, schedNowMs, schedMost = SCHEDULER_LIMITS.maxRunsPerDayMax) {
+  const base = new Date(schedNowMs), year = base.getFullYear(), month = base.getMonth(), day = base.getDate();
+  const dayEnds = new Date(year, month, day + 1).getTime();
+  let runs = 0;
+  for (let due = nextFireAt(schedPlan, new Date(year, month, day).getTime() - 1); due != null && due < dayEnds && runs < schedMost; due = nextFireAt(schedPlan, due)) runs += 1;
+  return runs;
+}
+
 // ── describeSchedule:结构化计划 → 【i18n 键 + 参数】(29 号文 §3;UI 与管家回读确认共用)──────
 // 纯函数【只】返回键与参数,文案住 locale 文件(M2 §3.6 补四份)。locale 入参只是回显 ——
 // 键不随语言变,把它带在返回值里是为了让调用方一眼看出「这份描述是给谁看的」。
@@ -70927,6 +70938,7 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
     runsToday: {
       date: schedulerCleanLine(rawState.runsToday && rawState.runsToday.date, 10),
       count: schedulerClampInt(rawState.runsToday && rawState.runsToday.count, 0, 100000, 0),
+      ...(rawState.runsToday && rawState.runsToday.told === true ? { told: true } : {}),   // 今天已经说过「到上限了」
     },
   };
   // once 已经过期(算不出 nextFireAt)且这是一条【新】任务 → 拒。改一条老任务时不拒:
@@ -108945,7 +108957,7 @@ const MCP_TOOLS = [
   // 实现住 13t-steward-schedule.js,门控壳仍是 13g 的 stewardToolHandler。
   {
     name: 'steward_schedule_create',
-    description: '给用户排一条定时任务(到点由如意自己触发)。用户明确要求的 reminder,时间与内容都齐全时直接创建并报告真实回执,不用再给确认按钮。时间含糊或缺日期时只问缺的那一项;不要自己猜时间,不要把别的任务擅自改成提醒。prompt 类会调用模型,仍须回读计划与执行范围并获得用户确认。两类载荷:reminder(到点只出一条提醒,不调模型、永远安全)与 prompt(到点开一条线程跑一个回合)。**「明天给某某发条消息」这类对外发送一律用 reminder + 草稿**——发送这一下必须由人按(29 号文 §6)。计划五档:once(给 date+at)/daily(at)/weekly(at+days,0=周日)/monthly(at+dayOfMonth,31 表示每月最后一天)/cron(expr,5 字段 分 时 日 月 周)。时间一律是【本地墙钟】。何时别用:① 一次性的、马上就要做的事直接 steward_thread_new,别绕定时器;② 无人值守(收件箱触发)时返回 {ok:false,error:"propose_required"}——把它作为提议交给用户,不要重试;③ 载荷里不许出现本地命令/密钥/环境变量/数据目录(整条会被拒 payload_forbidden_key);④ 最多 200 条;⑤ cron 扫满五年也不会触发的(如 "0 0 31 2 *")会被拒;⑥ prompt 载荷每次到点都调模型,cron 触发间隔不能短于 15 分钟(invalid_request / interval_too_short),更频繁的只能是 reminder;⑦ target.mode:existing-session 的 sessionId 必须是一条真实存在的线程(管家自己的会话不行,not_found),到点时那条线程没了也记失败而不是悄悄新开。返回 {ok,task,describeKey,describeParams};文本超长被截、tier / permissionMode 没生效这类【被悄悄改掉的部分】会列在 notes 里(同时 normalized:true)——有 notes 就如实转述给用户。describeKey/params 是【界面用】的人话键,你自己回读时用你自己的话说。',
+    description: '给用户排一条定时任务(到点由如意自己触发)。用户明确要求的 reminder,时间与内容都齐全时直接创建并报告真实回执,不用再给确认按钮。时间含糊或缺日期时只问缺的那一项;不要自己猜时间,不要把别的任务擅自改成提醒。prompt 类会调用模型,仍须回读计划与执行范围并获得用户确认。两类载荷:reminder(到点只出一条提醒,不调模型、永远安全)与 prompt(到点开一条线程跑一个回合)。**「明天给某某发条消息」这类对外发送一律用 reminder + 草稿**——发送这一下必须由人按(29 号文 §6)。计划五档:once(给 date+at)/daily(at)/weekly(at+days,0=周日)/monthly(at+dayOfMonth,31 表示每月最后一天)/cron(expr,5 字段 分 时 日 月 周)。时间一律是【本地墙钟】。何时别用:① 一次性的、马上就要做的事直接 steward_thread_new,别绕定时器;② 无人值守(收件箱触发)时返回 {ok:false,error:"propose_required"}——把它作为提议交给用户,不要重试;③ 载荷里不许出现本地命令/密钥/环境变量/数据目录(整条会被拒 payload_forbidden_key);④ 最多 200 条;⑤ cron 扫满五年也不会触发的(如 "0 0 31 2 *")会被拒;⑥ prompt 载荷每次到点都调模型,cron 触发间隔不能短于 15 分钟(invalid_request / interval_too_short),更频繁的只能是 reminder;到点的次次都跑,但全部定时任务合计每天最多 200 次,到数之后当天不再跑;⑦ target.mode:existing-session 的 sessionId 必须是一条真实存在的线程(管家自己的会话不行,not_found),到点时那条线程没了也记失败而不是悄悄新开。返回 {ok,task,describeKey,describeParams};文本超长被截、tier / permissionMode 没生效这类【被悄悄改掉的部分】会列在 notes 里(同时 normalized:true)——有 notes 就如实转述给用户。describeKey/params 是【界面用】的人话键,你自己回读时用你自己的话说。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['title', 'schedule', 'payload'],
       properties: {
@@ -131598,7 +131610,7 @@ async function schedulerReadTasksFile() {
   const runs = (parsed.globalRuns && typeof parsed.globalRuns === 'object') ? parsed.globalRuns : {};
   return {
     tasks: parsed.tasks,
-    globalRuns: { date: String(runs.date || ''), count: Math.max(0, Number(runs.count) || 0) },
+    globalRuns: { date: String(runs.date || ''), count: Math.max(0, Number(runs.count) || 0), ...(runs.told === true ? { told: true } : {}) },
     missing: false,
   };
 }
@@ -131939,8 +131951,48 @@ async function schedulerSessionTurnAdmission(head, { interactive = false } = {})
 SchedulerHooks.sessionTurnAdmission = schedulerSessionTurnAdmission;
 // 登记时预扣的两份当日计数退回去(什么都没跑,不该占今天的上限)。
 function schedulerRefundRun(task, day) {
-  if (task.state.runsToday && task.state.runsToday.date === day) task.state.runsToday = { date: day, count: Math.max(0, task.state.runsToday.count - 1) };
-  if (schedulerRuntime.globalRuns.date === day) schedulerRuntime.globalRuns = { date: day, count: Math.max(0, schedulerRuntime.globalRuns.count - 1) };
+  if (task.state.runsToday && task.state.runsToday.date === day) task.state.runsToday = { ...task.state.runsToday, count: Math.max(0, task.state.runsToday.count - 1) };
+  if (schedulerRuntime.globalRuns.date === day) schedulerRuntime.globalRuns = { ...schedulerRuntime.globalRuns, count: Math.max(0, schedulerRuntime.globalRuns.count - 1) };
+}
+// ── 一天的上限(29 号文 §4;170-2 起跟着时间表)。没满回 null,满了回 { error, limit }。
+//   · 全部任务合计 200(globalRunsPerDay),哪一种起跑都算;
+//   · 任务写着自己的次数(24 以外的数,见 06j maxRunsPerDayDefault):每一次都算在里面,到数为止。登记时的快照里写得更小,照小的;
+//   · 没写:到点的次次都跑,最多 200。手动的和补跑的不在时间表里,另留 24 次的余地 —— 它们不会把后面到点的挤掉。
+function schedulerDayFull(schedTask, schedSnapshot, schedMode, schedNowMs) {
+  if (schedulerRuntime.globalRuns.count >= SCHEDULER_LIMITS.globalRunsPerDay) return { error: 'global_daily_cap', limit: SCHEDULER_LIMITS.globalRunsPerDay };
+  const ownLimits = [schedTask, schedSnapshot].map(row => row.policy.maxRunsPerDay).filter(value => value !== SCHEDULER_LIMITS.maxRunsPerDayDefault);
+  const limit = ownLimits.length ? Math.min(...ownLimits)
+    : schedMode === 'ontime' ? SCHEDULER_LIMITS.maxRunsPerDayMax
+    : Math.min(SCHEDULER_LIMITS.maxRunsPerDayMax, schedulerRunsOfDay(schedTask.schedule, schedNowMs) + SCHEDULER_LIMITS.maxRunsPerDayDefault);
+  return schedTask.state.runsToday.count >= limit ? { error: 'task_daily_cap', limit } : null;
+}
+// 这一次因为满了不跑:记一行 skipped,推进到下一次。
+// 到了上限要说一声,每天一条:任务自己的记在任务上,合计的记在合计上(都随任务表落盘,重启不再说一遍)。手动那一次不算说过 ——
+// 按的人当场就知道(receipt.error)。
+async function schedulerSkipFullDay(schedTask, schedSnapshot, { full, mode, dueMs, startedMs, receipt }, operation) {
+  const occKey = occurrenceKey(schedTask.id, dueMs), everything = full.error === 'global_daily_cap', state = schedTask.state;
+  await schedulerAppendFire({
+    taskId: schedTask.id, title: String(schedTask.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX),
+    occurrenceKey: occKey, dueAt: new Date(dueMs).toISOString(), runId: '', executionGeneration: 0, mode,
+    phase: 'reconciled', outcome: 'skipped', error: full.error,
+    ...(schedSnapshot.payload.kind === 'playbook' ? { snapshot: schedSnapshot } : {}),
+  });
+  if (mode !== 'manual') {
+    const bumped = nextFireAt(schedTask.schedule, startedMs);
+    state.nextFireAt = bumped == null ? '' : new Date(bumped).toISOString();
+  }
+  state.lastResult = 'skipped';
+  state.lastMode = mode;
+  if (state.queuedOccurrence && state.queuedOccurrence.dueMs === dueMs) delete state.queuedOccurrence;
+  const tell = mode !== 'manual' && (everything ? schedulerRuntime.globalRuns : state.runsToday).told !== true;
+  if (tell && everything) schedulerRuntime.globalRuns = { ...schedulerRuntime.globalRuns, told: true };
+  else if (tell) state.runsToday = { ...state.runsToday, told: true };
+  await schedulerSaveTasks(operation);
+  if (tell) void schedulerNotify('onSchedulerNotice', { kind: everything ? 'day_full_all' : 'day_full', limit: full.limit, taskId: schedTask.id, title: schedTask.title,
+    occurrenceKey: occKey, mode, at: new Date(startedMs).toISOString() });
+  if (receipt) receipt.error = full.error;
+  schedulerEmitChanged(schedTask.id, 'reconciled', 'skipped');
+  return 'skipped';
 }
 // 任务已经记着「正在跑」,历史里却一行也没有:进程正好断在存任务与记第一行之间。时点以任务自己记着的为准 —— 修前没有模板的任务在历史里
 // 显示成没有时间的一次。原定的时点还没推进过就是它;已经推进了(补跑)就用开始的那一刻。
@@ -132206,26 +132258,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       if (!task.state.runsToday || task.state.runsToday.date !== day) task.state.runsToday = { date: day, count: 0 };
 
       // ── 上限(29 号文 §4)。撞上限不是失败,是【这一次不跑】:记一行 skipped 并推进下一次。
-      const globalFull = schedulerRuntime.globalRuns.count >= SCHEDULER_LIMITS.globalRunsPerDay;
-      const taskFull = task.state.runsToday.count >= Math.min(task.policy.maxRunsPerDay, executionTask.policy.maxRunsPerDay);
-      if (globalFull || taskFull) {
-        await schedulerAppendFire({
-          taskId: task.id, title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX),
-          occurrenceKey: occKey, dueAt, runId: '', executionGeneration: 0, mode: schedMode,
-          phase: 'reconciled', outcome: 'skipped', error: globalFull ? 'global_daily_cap' : 'task_daily_cap',
-          ...(executionTask.payload.kind === 'playbook' ? { snapshot: executionTask } : {}),
-        });
-        if (schedMode !== 'manual') {
-          const bumped = nextFireAt(task.schedule, startedMs);
-          task.state.nextFireAt = bumped == null ? '' : new Date(bumped).toISOString();
-        }
-        task.state.lastResult = 'skipped';
-        task.state.lastMode = schedMode;
-        if (queued && queued.dueMs === schedDueMs) delete task.state.queuedOccurrence;
-        await schedulerSaveTasks(operation);
-        schedulerEmitChanged(task.id, 'reconciled', 'skipped');
-        return 'skipped';
-      }
+      const dayFull = schedulerDayFull(task, executionTask, schedMode, startedMs);
+      if (dayFull) return schedulerSkipFullDay(task, executionTask, { full: dayFull, mode: schedMode, dueMs: schedDueMs, startedMs, receipt }, operation);
 
       runId = makeId('srun');
       const attempts = (schedulerRuntime.attempts.get(occKey) || 0) + 1;
@@ -132246,8 +132280,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       if (queued && queued.dueMs === schedDueMs) delete task.state.queuedOccurrence;
       task.state.lastFiredAt = new Date(startedMs).toISOString();
       task.state.lastMode = schedMode;
-      task.state.runsToday = { date: day, count: task.state.runsToday.count + 1 };
-      schedulerRuntime.globalRuns = { date: day, count: schedulerRuntime.globalRuns.count + 1 };
+      task.state.runsToday = { ...task.state.runsToday, count: task.state.runsToday.count + 1 };
+      schedulerRuntime.globalRuns = { ...schedulerRuntime.globalRuns, count: schedulerRuntime.globalRuns.count + 1 };
 
       await schedulerSaveTasks(operation);
       schedulerRuntime.attempts.set(occKey, fireBase.executionGeneration);
@@ -133179,6 +133213,8 @@ function schedulerNormalizationNotes(schedArgs, schedTask) {
   const given = (schedArgs && typeof schedArgs === 'object') ? schedArgs : {};
   const givenText = (given.payload && typeof given.payload === 'object') ? String(given.payload.text == null ? '' : given.payload.text).trim() : '';
   if (givenText.length > schedTask.payload.text.length) notes.push(`payload.text 有 ${givenText.length} 字,超过上限 ${SCHEDULER_LIMITS.textChars},已截成 ${schedTask.payload.text.length} 字`);
+  const firstDue = nextFireAt(schedTask.schedule, schedulerClockNow()), dayRuns = firstDue == null ? 0 : schedulerRunsOfDay(schedTask.schedule, firstDue, 1440);
+  if (dayRuns > SCHEDULER_LIMITS.globalRunsPerDay) notes.push(`这个计划一天会到点 ${dayRuns} 次,而全部定时任务合计每天最多跑 ${SCHEDULER_LIMITS.globalRunsPerDay} 次;到数之后当天都不再跑,别的定时任务也一样`);
   const givenTitle = String(given.title == null ? '' : given.title).trim();
   if (givenTitle.length > schedTask.title.length) notes.push(`title 超过 ${SCHEDULER_LIMITS.titleChars} 字,已截断`);
   const givenTier = given.tier !== undefined ? given.tier : (given.target && typeof given.target === 'object' ? given.target.tier : undefined);
@@ -133509,18 +133545,21 @@ const SCHEDULER_NOTICE_TEXT = Object.freeze({
     : `定时任务《${title}》要你批准之后才跑得下去`,
   failed: title => `定时任务《${title}》这次未完成，请打开运行记录核对原因`,
   no_model: title => `定时任务《${title}》已经暂停：它要用的那条对话没有模型能答。在那条对话里选一个模型，再把任务打开；只跑一次、时间已经过了的任务，要点「立即运行」或改一个新时间`,
+  // 170-2:一天的上限(13s schedulerDayFull)。到数以后当天到点的都不跑,修前一声不吭。每天一条。
+  day_full: (title, reason, limit) => `定时任务《${title}》今天已经跑了 ${limit} 次,到了它一天的上限,今天不再跑,明天零点起接着跑`,
+  day_full_all: (title, reason, limit) => `所有定时任务今天一共跑了 ${limit} 次,到了一天的上限,今天都不再跑(先停下的是《${title}》),明天零点起接着跑`,
   unknown: title => `定时任务《${title}》上一次的结果不明(如意当时被关掉了),先核对一下`,
 });
 // 170-3:这几种要管家看一眼(失败、停用、错过、等你处理、结果不明、没有模型),夜里没人看着时不能只躺在箱子里。到点提醒不在内:那是给人看的。
 // 该不该重跑由人定:无人值守时管家的「立即运行」本来就只能提议(stewardImplScheduleRunNow)。
-const SCHEDULER_NOTICE_WAKES = new Set(['skipped', 'tripped', 'needs_you', 'failed', 'unknown', 'no_model']);
+const SCHEDULER_NOTICE_WAKES = new Set(['skipped', 'tripped', 'needs_you', 'failed', 'unknown', 'no_model', 'day_full', 'day_full_all']);
 async function schedulerOnSchedulerNotice(schedRow) {
   const raw = (schedRow && typeof schedRow === 'object') ? schedRow : {};
   const kind = String(raw.kind || '');
   const make = SCHEDULER_NOTICE_TEXT[kind];
   if (!make) return null;
   const title = sessionTextPrefix(stewardSanitizeText(raw.title || ''), 60) || '(未命名)';   // 150 审查 2
-  const summary = stewardClipSummary(make(title, String(raw.reason || '')));
+  const summary = stewardClipSummary(make(title, String(raw.reason || ''), Math.max(0, Number(raw.limit) || 0)));
   return schedulerInboxAppend({
     sessionId: String(raw.sessionId || ''),
     // needs_you 与 tripped 可以在同一个 occurrence 上先后发生,加上 kind 才不会互相顶掉。

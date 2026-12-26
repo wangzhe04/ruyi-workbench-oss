@@ -11,8 +11,8 @@
 //             Today only the first message and at most three of the last eight survive (10 CompactionPlan.continuity), and the note that
 //             the steward writes for itself has three sections, none for wishes (06b steward.visitNotes). The played model writes exactly
 //             these three sections and nothing else: the program must not depend on a summary being better than that.
-//   [rounds]  the round every half hour is held every half hour. Today a task runs 24 times a day at most
-//             (06j SCHEDULER_LIMITS.maxRunsPerDayDefault, 13s `task_daily_cap`): counted from midnight it ends at noon, without a word.
+//   [rounds]  the round every half hour is held every half hour. Before plan 170-2 a task ran 24 times a day at most: counted from midnight it
+//             ended at noon, without a word (now 13s schedulerDayFull; the limits by themselves are in unit/scheduler-day-limits.test.js).
 //   [once]    no event of the inbox is told in two turns that both succeeded.
 // What it cannot say: the times of files stay real while the clock is hours ahead, so cleaning up by age and the memory of five days are not proved.
 // The day starts at five past midnight, so that the 25th round falls into the same day whenever this test runs.
@@ -24,7 +24,7 @@ const { killOwnTree } = require('./lib/kill-own-tree');
 const { getFreePort } = require('./free-port.js');
 
 // Known gaps. Whoever closes one takes its name out of this list: then it is checked for good. A gap that is closed and still listed fails.
-const NOT_YET = new Set(['words', 'rounds']);
+const NOT_YET = new Set(['words']);
 
 const t = createRunner('STEWARD LONG RUN'), { ok } = t;
 const option = name => { const at = process.argv.indexOf('--' + name); return at < 0 ? '' : String(process.argv[at + 1] || ''); };
