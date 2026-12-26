@@ -227,6 +227,9 @@
 .hl-field { display: grid; gap: var(--sp-1); min-width: 0; max-width: 100%; font-size: var(--fs-xs); color: var(--ink-2); }
 .hl-field > input[type="number"] { width: 14ch; }
 .hl-field > input[type="text"] { width: 22ch; }
+.hl-loop-options .hl-field { flex: 0 1 auto; }
+.hl-loop-options .hl-field > select { width: auto; max-width: 100%; }
+.hl-loop-options .hl-field > input[type="text"] { width: 10ch; max-width: 100%; }
 .hl-compare { border-collapse: collapse; table-layout: fixed; font-size: var(--fs-sm); }
 .hl-compare th, .hl-compare td { text-align: start; padding: var(--sp-2); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .hl-compare th { font-weight: 500; color: var(--ink-2); }

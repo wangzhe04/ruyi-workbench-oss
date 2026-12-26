@@ -653,7 +653,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     ok(await evaluate("['未指定地面','右脚趾尖','第 18 帧','3.254 mm'].every(s=>document.querySelector('[data-group=analysis] [data-sole]').innerText.includes(s)) && !document.querySelector('[data-group=analysis] [data-sole]').innerText.includes('穿入 0 mm')"),
       'a cropped analysis keeps the absolute low point but never invents ground clearance');
     await click('[data-group=analysis] [data-sole-frame="18"]');
-    ok(await wait("document.querySelector('.hl-scrub')?.value==='18' && [...document.querySelectorAll('[data-group=interval][open] input')].map(f=>f.value).join()==='18,18'"),
+    ok(await wait("document.querySelector('.hl-scrub')?.value==='18' && [...document.querySelectorAll('[data-group=interval][open] input[type=number]')].map(f=>f.value).join()==='18,18'"),
       'the foot point jumps to one original frame without applying a crop offset twice');
     await click('[data-group=analysis] .hl-tools button');
     ok(await wait("document.querySelector('.hl-scrub')?.value==='13' && document.querySelector('[data-group=interval]').open"),
@@ -1075,7 +1075,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     ok(await evaluate("['穿入 0 mm','第 89 帧'].every(s=>document.querySelector('[data-trial-phase] + [data-trial-phase] [data-sole]')?.innerText.includes(s))"),
       'a measured zero inside a single-step phase has a real toe-tip frame');
     await click('[data-step=takeoff]');
-    ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2' && [...document.querySelectorAll('[data-group=interval][open] input')].map(f=>f.value).join()==='64,64'"),
+    ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2' && [...document.querySelectorAll('[data-group=interval][open] input[type=number]')].map(f=>f.value).join()==='64,64'"),
       'the step lift button seeks one absolute source frame without changing the selected version');
     await click('[data-section=history]');
     if (!await wait("!!document.querySelector('.hl-entry:nth-child(16)')")) throw Error('missing step history');
