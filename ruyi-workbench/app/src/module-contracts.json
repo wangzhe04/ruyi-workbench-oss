@@ -35106,6 +35106,7 @@
         "stewardInboxRetryCounts",
         "stewardInboxRetryDelay",
         "stewardLastAssistantCreatedAt",
+        "stewardLastOfEntry",
         "stewardMergeDelegationReceipts",
         "stewardNextBatch",
         "stewardNoteRefusal",
@@ -37744,7 +37745,9 @@
         "STEWARD_ASKS_RE",
         "STEWARD_GO_EN_RE",
         "STEWARD_GO_FILLER_RE",
+        "STEWARD_GO_HINT_RE",
         "STEWARD_GO_RE",
+        "STEWARD_GO_YES_RE",
         "STEWARD_HOLD_TOOLS",
         "STEWARD_SENTENCE_END_RE",
         "handleStewardAgreementRoutes",
@@ -37780,6 +37783,7 @@
         "stewardAgreementsRead",
         "stewardAgreementsTold",
         "stewardFind",
+        "stewardFreedLine",
         "stewardHearsGo",
         "stewardHoldEnded",
         "stewardHoldFits",
@@ -37798,6 +37802,7 @@
         "stewardSentenceOf",
         "stewardThreadNames",
         "stewardWallTime",
+        "stewardWishFreed",
         "stewardWithout"
       ],
       "requires": [

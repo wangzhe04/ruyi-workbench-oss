@@ -327,14 +327,15 @@ test('[19] the button under a wake says that it is his own sentence; what he sai
   assert.equal((await app.stewardThreadDigestRows(world.config)).some(row => row.sessionId === done), false, 'the overview has let it go'); assert.equal((await page('GET', '/api/steward/agreements')).body.entries.find(row => row.sessionId === done)?.text, '金额对不上就问我');
 });
 
+const { toolCallFrames, textFrames, usageFrame } = require('../lib/fake-openai-provider');
+// One real turn: he says it, the played steward calls the tools and answers with buttons of its own (or none). Requests for something else (a summary, a title) get the ordinary answer.
+const talks = async (message, calls, acts = [], actions = []) => {
+  let step = 0; world.answer = req => !req.body?.tools?.length || !JSON.stringify(req.body.messages.findLast(row => row.role === 'user')?.content || '').includes(message) ? null : step < calls.length ? toolCallFrames(calls[step][0], calls[step][1], 'call_' + step++) : [...textFrames(JSON.stringify({ say: '好的。', why: '清单', acts, actions })), usageFrame(8, 4)];
+  try { const reply = await app.runStewardTurn({ trigger: 'user', message }); assert.ok(reply.ok !== false, JSON.stringify(reply).slice(0, 300)); assert.equal(step, calls.length); return reply; } finally { world.answer = null; turn = Math.max(turn, (await app.loadSession('steward')).turnSeq); }
+};
+const agree = args => ['steward_agreement', args], press = act => app.stewardRunAct(act, world.config), shown = reply => reply.acts.map(act => [act.label, act.need, act.about, act.named]), lines = reply => reply.actions.map(row => [row.tool, row.result.kind, row.result.title || row.result.text, row.result.until || '', row.result.ended === true]);
 test('[20] the button in the talk: the steward only has to try; the program names the button, one press does it, and only for these words; a line says what was noted', async () => {
-  const { toolCallFrames, textFrames, usageFrame } = require('../lib/fake-openai-provider'), id = await unfinished('旅行计划'), HOLD = '旅行计划先别动，等我回来', WISH = '以后别自己给客户发邮件', soon = wall(at(2));
-  // One real turn: he says it, the played steward calls the tools and answers with buttons of its own (or none). Requests for something else (a summary, a title) get the ordinary answer.
-  const talks = async (message, calls, acts = [], actions = []) => {
-    let step = 0; world.answer = req => !req.body?.tools?.length || !JSON.stringify(req.body.messages.findLast(row => row.role === 'user')?.content || '').includes(message) ? null : step < calls.length ? toolCallFrames(calls[step][0], calls[step][1], 'call_' + step++) : [...textFrames(JSON.stringify({ say: '好的。', why: '清单', acts, actions })), usageFrame(8, 4)];
-    try { const reply = await app.runStewardTurn({ trigger: 'user', message }); assert.ok(reply.ok !== false, JSON.stringify(reply).slice(0, 300)); assert.equal(step, calls.length); return reply; } finally { world.answer = null; turn = Math.max(turn, (await app.loadSession('steward')).turnSeq); }
-  };
-  const agree = args => ['steward_agreement', args], press = act => app.stewardRunAct(act, world.config), shown = reply => reply.acts.map(act => [act.label, act.need, act.about, act.named]), lines = reply => reply.actions.map(row => [row.tool, row.result.kind, row.result.title || row.result.text, row.result.until || '', row.result.ended === true]);
+  const id = await unfinished('旅行计划'), HOLD = '旅行计划先别动，等我回来', WISH = '以后别自己给客户发邮件', soon = wall(at(2));
   const noted = await talks(HOLD, [agree({ action: 'add', kind: 'hold', sessionId: id, quote: HOLD })]), wished = await talks(WISH, [agree({ action: 'add', kind: 'wish', quote: WISH }), agree({ action: 'add', kind: 'wish', quote: WISH })]), [hold, wish] = stored();
   assert.deepEqual([lines(noted), lines(wished)], [[['steward_agreement', 'hold', '旅行计划', '', false]], [['steward_agreement', 'wish', WISH, '', false]]], 'which thread, and until when; written down twice is one line');
 
@@ -360,6 +361,38 @@ test('[20] the button in the talk: the steward only has to try; the program name
   // The permission itself: the program lets the thread go, also when the steward only says yes, or has read a page in between.
   assert.deepEqual([lines(await talks('旅行计划可以动了', [])), await app.StewardHooks.holdReason(id)], [[['steward_agreement', 'hold', '旅行计划', '', true]], '']);
   const listed = await talks(HOLD, [], [], [{ tool: 'steward_agreement', args: { action: 'add', kind: 'hold', sessionId: id, quote: HOLD, until: soon } }]); assert.deepEqual(lines(listed), [['steward_agreement', 'hold', '旅行计划', soon, false]], 'the same line for the list of actions');
+});
+
+test('[21] a thread that is free again does not live on in the words of a wish; one line for each entry; the program listens only to what looks like a permission', async () => {
+  const id = await unfinished('供应商对账'), other = await unfinished('仓库盘点'), BOTH = '供应商对账先别动，仓库盘点也先别动。以后报告别用红色', PART = '里面说的先别动线程「供应商对账」已经过去，不再算数，别的照旧。', add1 = (sid, quote, more = {}) => agree({ action: 'add', kind: 'hold', sessionId: sid, quote, ...more });
+  const wish = async (locale = 'zh-CN') => (await block(locale)).split('\n').find(line => /用户的要求|The person wants/.test(line)) || '', freed = async () => (await page('GET', '/api/steward/agreements')).body.entries.find(row => row.kind === 'wish')?.freed;
+  // In whatever order the two were written down, and also when the hold is written down in a later turn.
+  for (const calls of [[add1(id, '供应商对账先别动'), add1(other, '仓库盘点也先别动'), agree({ action: 'add', kind: 'wish', quote: '以后报告别用红色' })], [agree({ action: 'add', kind: 'wish', quote: '以后报告别用红色' }), add1(id, '供应商对账先别动'), add1(other, '仓库盘点也先别动')]]) {
+    fresh(); await talks(BOTH, calls); assert.doesNotMatch(await wish(), /不再算数/); assert.deepEqual(await freed(), []);
+    assert.deepEqual(lines(await talks('供应商对账可以动了', []))[0][4], true); assert.ok((await wish()).endsWith(PART), await wish()); assert.match(await wish('en-US'), /It also says to leave thread "供应商对账" alone: that is over and no longer counts, the rest does\.$/); assert.deepEqual(await freed(), ['供应商对账']);
+    assert.match(await app.StewardHooks.holdReason(other), /先别动/); assert.match(await block(), /先别动线程「仓库盘点」/);
+  }
+  // Held once more by another message: it counts again, and is over again. Forty other entries that end in between change nothing.
+  await talks('供应商对账还是先别动', [add1(id, '供应商对账还是先别动')]); assert.doesNotMatch(await wish(), /不再算数/); await talks('供应商对账可以动了', []);
+  const ctx = await says('好'); for (let i = 0; i < 45; i++) await end(ctx, { id: (await add(ctx, { kind: 'open', text: `一件小事${i}` })).id }); assert.ok((await wish()).endsWith(PART), 'the ended hold itself is no longer in the file'); app.stewardAgreementStore.invalidate(); assert.deepEqual(await freed(), ['供应商对账']);
+  for (const name of fs.readdirSync(path.join(world.HOME, 'sessions'))) if (name.startsWith(id)) fs.rmSync(path.join(world.HOME, 'sessions', name), { recursive: true, force: true }); assert.match(await wish(), /先别动一条已经不在的线程已经过去/); assert.deepEqual(await freed(), ['']);
+  fresh(); await talks('仓库盘点先别动，以后报告别用红色', [add1(other, '仓库盘点先别动'), agree({ action: 'add', kind: 'wish', quote: '以后报告别用红色' })]); await talks('仓库盘点可以动了', []); assert.match(await wish(), /「仓库盘点先别动，以后报告别用红色」。 里面说的先别动线程「仓库盘点」已经过去，不再算数，别的照旧。/, 'one sentence for both: the wish is not called off with the hold');
+  assert.match(await block(), /里面只要做一次的事，做过了就不再做/); assert.match(await block('en-US'), /to be done only once and is done is not done again/);
+
+  // Written down twice in one turn: a corrected day, two pieces of one message with a note each, and once more in the list of actions.
+  fresh(); assert.deepEqual(lines(await talks('仓库盘点后天前别动', [add1(other, '仓库盘点后天前别动', { until: wall(at(5)) }), add1(other, '仓库盘点后天前别动', { until: wall(at(2)) })])), [['steward_agreement', 'hold', '仓库盘点', wall(at(2)), false]], 'only the day that counts');
+  fresh(); assert.equal(lines(await talks('这周的报告先用英文写，以后金额都写含税价', [agree({ action: 'add', kind: 'wish', quote: '这周的报告先用英文写', text: '本周' }), agree({ action: 'add', kind: 'wish', quote: '以后金额都写含税价', text: '一直' })], [], [{ tool: 'steward_agreement', args: { action: 'add', kind: 'wish', quote: '以后金额都写含税价', text: '金额' } }])).length, 1);
+
+  // "The quotation is done, go on" is about something else: a button.
+  fresh(); await talks('仓库盘点先别动', [add1(other, '仓库盘点先别动')]); const names = { own: { name: '报价单', title: '', words: '报价单' }, others: [] };
+  assert.deepEqual(['报价单好了，可以继续了', '报价单好，继续吧', '报价单，好了，可以继续', '你好，报价单可以动了', '好了，报价单可以继续了', '好，报价单可以动了', '好的，继续报价单吧'].map(said => app.stewardLetsGo(said, names)), [false, false, false, false, true, true, true]);
+  assert.deepEqual([(await talks('仓库盘点好了，可以继续了', [])).actions, Boolean(await app.StewardHooks.holdReason(other))], [[], true]);
+  // An ordinary message costs nothing: neither the list nor the talk is read. A permission reads the threads once, however many are held.
+  const reads = async said => { const row = await says(said), read = fs.promises.readFile; let n = 0; app.stewardAgreementStore.invalidate(); fs.promises.readFile = (...args) => { n += 1; return read.apply(fs.promises, args); }; try { await app.StewardHooks.agreementsHeard({ ...row, session: { id: 'steward', messages: [] }, said }, world.config); } finally { fs.promises.readFile = read; } return n; };
+  assert.equal(await reads('今天的天气怎么样'), 0); assert.ok(await reads('这件事可以再看看') > 0);
+  // What a button of the steward's own would write down stands on it.
+  const offers = await talks('你说呢', [], [{ label: '好', kind: 'tool', tool: 'steward_agreement', args: { action: 'add', kind: 'hold', sessionId: other, quote: '仓库盘点先别动' } }, { label: '好', kind: 'tool', tool: 'steward_agreement', args: { action: 'add', kind: 'wish', quote: '以后每个月的报表都要另外存一份到共享文件夹里面去，别漏了' } }]);
+  assert.deepEqual(offers.acts.map(act => [act.label, act.named]), [['记下：先别动这条线程', true], ['记下：以后每个月的报表都要另外存一份到共享文件夹里面…', true]]);
 });
 
 // The routes as the server calls them, without a port.

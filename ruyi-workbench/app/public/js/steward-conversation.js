@@ -100,6 +100,7 @@ function actName(tool, args, t) {
 }
 // 170-6：改用户定下的事的那一枚（13o1 stewardAgreementActs）：放开线程、拿掉要求，或改到哪一天。
 function agreedActText(act, t) {
+  if (act.tool === 'steward_agreement' && act.args?.action === 'add') return t('stewardShell.acts.name.agreedNote', { text: act.args.kind === 'hold' ? t('stewardShell.acts.name.agreedNoteHold') : clipped(String(act.args.quote || act.args.text || ''), 24) });
   if (act.tool !== 'steward_agreement' || act.args?.action !== 'end' || !['agreed_hold', 'agreed_wish'].includes(act.need)) return '';
   return act.args.until ? t('stewardShell.acts.name.agreedUntil', { when: fmtWallDay(act.args.until, true) }) : t(act.need === 'agreed_wish' ? 'stewardShell.acts.name.agreedWish' : 'stewardShell.acts.name.agreedHold');
 }
@@ -107,7 +108,7 @@ function agreedActText(act, t) {
 const STEWARD_AGREED_SAYS = Object.freeze({ wish: 'stewardShell.agreed.did.wish', promise: 'stewardShell.agreed.did.promise', open: 'stewardShell.agreed.did.open' });
 function agreedReceiptText({ kind, title, text, until, ended }, t) {
   const thread = title || t('stewardShell.agreed.threadGone');
-  if (kind === 'hold' && ended) return t('stewardShell.agreed.did.freed', { title: thread });
+  if (kind === 'hold' && ended) return title ? t('stewardShell.agreed.did.freed', { title }) : t('stewardShell.agreed.did.gone');
   const what = kind === 'hold' ? t('stewardShell.agreed.did.hold', { title: thread }) : t(STEWARD_AGREED_SAYS[kind] || STEWARD_AGREED_SAYS.open, { text: clipped(String(text || ''), 60) });
   return ended ? t('stewardShell.agreed.did.ended', { what }) : t('stewardShell.agreed.did.noted', { what, end: until ? t('stewardShell.agreed.until', { when: fmtWallDay(until) }) : t('stewardShell.agreed.noEnd') });
 }
@@ -1309,7 +1310,7 @@ export function createStewardConversation({
     const about = named ? String((group[0] && group[0].about) || '') : '';
     const box = el('div', 'steward-act-group');
     if (about) box.appendChild(el('p', 'steward-act-about', about));
-    const need = group.map(act => act && act.need).find(Boolean);
+    const needs = group.map(act => act && act.need).filter(Boolean), need = needs.find(one => one !== 'agreed_step') || needs[0];   // 170-6：「只做这一步」不能盖住「现在就放开」那一枚
     if (need) box.appendChild(el('p', 'steward-act-need', t(STEWARD_ACT_NEEDS[need] || STEWARD_ACT_NEEDS.confirm_required)));
     const actsRow = el('div', 'steward-acts');
     for (const original of group) {

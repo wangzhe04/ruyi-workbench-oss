@@ -223,6 +223,8 @@ async function stewardDelegationToolCalls(turnSeq, includeActions = false) {
   return out;
 }
 
+// 170-6:同一回合里对清单上同一条写了两次(改对了日子、一条消息里两件事),回答下面只留最后那一行。
+const stewardLastOfEntry = (row, i, rows) => { const same = one => one?.tool === 'steward_agreement' && one.result?.ok === true ? one.result.id : ''; return !same(row) || rows.findLastIndex(one => same(one) === same(row)) === i; };
 // 117l D3:认领之后的回合本体。抽出来只为让「同步认领 -> try/finally 释放」这条纪律
 // 一目了然:释放必须盖住【全部】退出路径 —— 含 stewardStampReply 之后那一段。修前它跑在
 // inflight 已经清空之后,第二句用户的话于是能在正文还没盖章时插进来。
@@ -282,7 +284,8 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
         receipt: { kind: 'settings', object: 'ruyi', changes: [{ key: 'privacyModeV1', value: turn.privacySettings.mode, scope: 'application', effective: 'next_turn' }] } } : call.result }))
     // 170-6:说好的事记下了、改了日子、收掉了哪一条,回答下面有一行。他整条消息就是「某线程可以动了」的,管家没收也由程序收(撤回了的不收)。
     .concat(turnToolCalls.filter(call => call.name === 'steward_agreement' && call.result?.ok === true && !call.result.unchanged).map(call => ({ tool: call.name, args: {}, label: STEWARD_TOOL_LABELS[call.name], result: call.result })),
-      entry.cancelled ? [] : await StewardHooks.agreementsHeard?.({ session, sessionId: session.id, turnSeq: Number(turn?.turnSeq) || 0, config, trigger }, config).catch(() => []) || []);
+      entry.cancelled ? [] : await StewardHooks.agreementsHeard?.({ session, sessionId: session.id, turnSeq: Number(turn?.turnSeq) || 0, config, trigger, said: message }, config).catch(() => []) || [])
+    .filter(stewardLastOfEntry);
   const delegationCalls = turnToolCalls.filter(call => call.name === 'steward_decide' && call.result?.ok === true && call.result.exemptDelegation);
   const delegationTitles = new Map();
   for (const call of delegationCalls) {
@@ -387,7 +390,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
       launched.set(sessionId, { tool, label: stewardActLabel(tool, {}), result: { ok, sessionId, missionId, kind, reason, created, error, undoRef } });
     }
   }
-  const executed = selfServe.executed.concat(settingReceipts, delegationRows, [...launched.values()], actionRows);
+  const executed = selfServe.executed.concat(settingReceipts, delegationRows, [...launched.values()], actionRows).filter(stewardLastOfEntry);
   // Direct tool calls happen before the final JSON reply too. Their receipts
   // must invalidate duplicate buttons just like the structured actions do.
   // 来安排到点任务的回合:那条任务由调度器起跑,屏上不留「立即运行 / 开线程」的按钮,按了就是第二遍。

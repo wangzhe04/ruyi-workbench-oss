@@ -751,3 +751,19 @@ test('words that come back from a handover stand in a box as tall as they are, n
   assert.equal(page.composer.restoreHandOffDraft({ sessionId: 'sess_T', title: 'Weekly', text: 'one\ntwo\nthree', attachments: [] }).ok, true);
   assert.deepEqual([page.input.value, page.input.style.height !== ''], ['one\ntwo\nthree', true]);
 });
+
+// What was agreed with the steward (plan 170, item 6), as it is drawn under an answer, in both languages.
+const agreedRow = async frame => { page.streams.length = 0; await say('go'); page.streams[0].reply(frame); await tick(); return page.feed.lastElementChild; }, agreedAct = (args, more = {}) => ({ kind: 'tool', tool: 'steward_agreement', args, named: true, label: '改清单', sessionId: 'sess_T', about: 'Weekly', ...more });
+const inBoth = async check => { try { for (const dict of [en, zh]) { words = dict; await check(); } } finally { words = zh; } };
+test('agreed: over two buttons for one thread stands the sentence of the hold, not the one of the smaller step', () => inBoth(async () => {
+  const needs = async acts => (await agreedRow({ acts })).querySelectorAll('.steward-act-need').map(line => line.textContent), step = { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: 'sess_T', message: 'x' }, sessionId: 'sess_T', about: 'Weekly', label: '接着办', named: true, need: 'agreed_step' };
+  assert.deepEqual([await needs([step, agreedAct({ action: 'end', id: 'agr_1' }, { need: 'agreed_hold' })]), await needs([step])], [[t('stewardShell.acts.need.agreed_hold')], [t('stewardShell.acts.need.agreed_step')]]);
+}));
+test('agreed: a hold that ended because the thread is gone does not say that it may go on', () => inBoth(async () => {
+  const said = async title => (await agreedRow({ actions: [{ tool: 'steward_agreement', args: {}, label: '改清单', result: { ok: true, id: 'agr_1', kind: 'hold', text: 'x', title, ended: true } }] })).querySelectorAll('[data-receipt="action"]').map(line => line.textContent);
+  assert.deepEqual([await said('Weekly'), await said('')], [[t('stewardShell.agreed.did.freed', { title: 'Weekly' })], [t('stewardShell.agreed.did.gone')]]);
+}));
+test('agreed: a button that writes something down says what', async () => {
+  const labels = async () => page.buttons(await agreedRow({ acts: [agreedAct({ action: 'add', kind: 'hold', sessionId: 'sess_T', quote: '先别动' }), agreedAct({ action: 'add', kind: 'wish', quote: 'always write amounts with tax, please' }, { sessionId: '', about: '' })] }));
+  try { words = en; assert.deepEqual(await labels(), ['Note: leave this thread alone', 'Note: always write amounts wi…']); } finally { words = zh; }
+});

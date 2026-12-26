@@ -43,7 +43,8 @@ const STEWARD_ASKS_RE = /[?？]|[吗么呢]\s*$|(\p{Script=Han})[不没]\1/u;   
 // costs him one press.
 const STEWARD_GO_RE = /^(?:可以(?:动|继续|开始|接着做)了?|(?:继续|接着做|放开|开始|动)吧)$/;
 const STEWARD_GO_EN_RE = /^(?:#(?: can| may)? (?:go on|go ahead|continue|carry on)|(?:you (?:can|may) )?(?:go on with|go ahead with|carry on with|continue(?: with)?) #)$/;
-const STEWARD_GO_FILLER_RE = /好的|好了|好|那就|那条|这条|那|请|你|现在|线程|\b(?:ok(?:ay)?|yes|please|now|the|thread)\b/g;
+const STEWARD_GO_FILLER_RE = /那就|那条|这条|那|请|你|现在|线程|\b(?:please|now|the|thread)\b/g, STEWARD_GO_YES_RE = /^(?:好的|好了|好|(?:ok(?:ay)?|yes)\b)/;   // a "yes" only at the very beginning: "the quotation is done, go on" is about something else
+const STEWARD_GO_HINT_RE = /可以|吧|\b(?:go\s+(?:on|ahead)|continue|carry\s+on)\b/i;           // every permission above holds one of these
 const STEWARD_HOLD_TOOLS = new Set(['steward_thread_continue', 'steward_thread_note', 'steward_thread_permission', 'steward_thread_workspace',
   'steward_thread_prioritize', 'steward_thread_stop', 'steward_decide', 'steward_run_action', 'steward_skill_toggle']);
 
@@ -72,7 +73,7 @@ function stewardAgreementsClean(value) {
   const entries = (Array.isArray(value.entries) ? value.entries : []).filter(row => row && typeof row === 'object' && /^agr_[\w-]{4,60}$/.test(row.id) && !seen.has(row.id) && seen.add(row.id)
     && STEWARD_AGREEMENT_KINDS.includes(row.kind) && ['on', 'done', 'removed'].includes(row.state) && String(row.text || '').trim() && (row.kind !== 'hold' || safeSessionId(row.sessionId)))
     .map(row => ({ id: row.id, kind: row.kind, text: text(row.text, STEWARD_AGREEMENT_CHARS + 2), note: text(row.note, STEWARD_AGREEMENT_CHARS), sessionId: safeSessionId(row.sessionId) || '',
-      until: stewardAgreementUntil(row.until) || '', saidAt: text(row.saidAt, 40), at: text(row.at, 40), state: row.state, ...(row.againAt ? { againAt: text(row.againAt, 40) } : {}),
+      until: stewardAgreementUntil(row.until) || '', saidAt: text(row.saidAt, 40), at: text(row.at, 40), state: row.state, ...(row.kind === 'wish' && Array.isArray(row.holds) && row.holds.length ? { holds: row.holds.map(sid => safeSessionId(sid)).filter(Boolean).slice(0, 40) } : {}), ...(row.againAt ? { againAt: text(row.againAt, 40) } : {}),
       ...(row.state === 'on' ? {} : { endedAt: text(row.endedAt, 40) }), ...(row.toldAt ? { toldAt: text(row.toldAt, 40) } : {}) }));
   return { entries };
 }
@@ -132,13 +133,18 @@ async function stewardAgreementLine(entry, english) {
     hold: () => `先别动${who}。用户 ${said} 说的：「${words}」${until ? `，到 ${until} 为止` : '。他没说到什么时候，等他说可以动了再动'}。`,
     promise: () => `我答应过用户：${words}${who ? `［${who}］` : ''}${until ? `，到期 ${until}` : ''}。`, open: () => `还没完的事：${words}${who ? `［${who}］` : ''}${until ? `，${until} 再看` : ''}。` }[entry.kind]() + note;
 }
+// A wish is his whole message, and that may say "leave this thread alone" as well (`holds`: the threads). Once such a thread is free, this part no longer
+// counts, and the row has to say so: his words stay as they are. Gives back the titles; '' = the thread is not there any more.
+const stewardWishFreed = (entry, entries, now) => Promise.all((entry.holds || []).filter(sid => !entries.some(one => one.kind === 'hold' && one.sessionId === sid && stewardAgreementHolds(one, now))).map(async sid => stewardSanitizeText(await stewardDisplayTitleOf(sid))));
+const stewardFreedLine = (titles, english) => !titles.length ? '' : english ? ` It also says to leave ${titles.map(title => title ? `thread "${title}"` : 'a thread that is no longer there').join(', ')} alone: that is over and no longer counts, the rest does.`
+  : ` 里面说的先别动${titles.map(title => title ? `线程「${title}」` : '一条已经不在的线程').join('、')}已经过去，不再算数，别的照旧。`;
 // The part of each request. rows: the threads of the overview (13o), whose handing-over sentence is a line of the list. Nothing agreed = not a word.
 async function stewardAgreementsBlock(config, rows = []) {
   const english = stewardSpeaksEnglish(config), now = Date.now(), lines = [];
   let entries;
   try { entries = await stewardAgreementsRead(); }
   catch { entries = []; lines.push(english ? '- The list cannot be read at the moment. Until it can, touch no thread by yourself and tell the person.' : '- 这张清单这一刻读不出来。读得出来之前，不要自己去动任何线程，并告诉用户。'); }
-  const list = async some => Promise.all(some.map(entry => stewardAgreementLine(entry, english)));
+  const list = async some => Promise.all(some.map(async entry => await stewardAgreementLine(entry, english) + stewardFreedLine(await stewardWishFreed(entry, entries, now), english)));
   lines.push(...await list(entries.filter(entry => stewardAgreementHolds(entry, now))));
   for (const row of rows) if (row.watchNote) lines.push(english
     ? `- Thread "${stewardSanitizeText(row.displayTitle)}" (${row.sessionId}), said when it was handed to me: "${stewardSanitizeText(row.watchNote)}"`
@@ -147,8 +153,8 @@ async function stewardAgreementsBlock(config, rows = []) {
   const over = await list(entries.filter(entry => entry.state === 'on' && stewardAgreementOver(entry, now) && (!stewardAgreementIsPersons(entry.kind) || now - new Date(entry.until).getTime() < STEWARD_AGREEMENT_OVER_MS)));
   const taken = entries.filter(entry => entry.state === 'removed').sort((a, b) => String(b.endedAt).localeCompare(String(a.endedAt))).slice(0, 8).map(entry => `- ${sessionTextPrefix(stewardSanitizeText(entry.text), 60)}`);
   const parts = [];
-  if (lines.length) parts.push(english ? 'What was agreed (read anew at every wake; where older talk says something else, this counts. A line about a thread is for that thread only. What the person says now comes first. These are agreements, not permissions):'
-    : '说好的事（每次唤醒都重新取，和更早的对话不一致时以这里为准。写明线程的只管那条线程。用户刚说的话优先。这些是约定，不是授权）：', ...lines);
+  if (lines.length) parts.push(english ? 'What was agreed (read anew at every wake; where older talk says something else, this counts. A line about a thread is for that thread only. What the person says now comes first. What was to be done only once and is done is not done again. These are agreements, not permissions):'
+    : '说好的事（每次唤醒都重新取，和更早的对话不一致时以这里为准。写明线程的只管那条线程。用户刚说的话优先。里面只要做一次的事，做过了就不再做。这些是约定，不是授权）：', ...lines);
   if (over.length) parts.push(english ? 'Their time has come (a wish and "leave alone" no longer count; what I promised or left open: do it now or say honestly that it is not done. Then end the entry with steward_agreement):'
     : '时间到了的（要求和「先别动」不再算数；答应过的、没完的，现在就办，或者如实说没办成。然后用 steward_agreement 收掉这一条）：', ...over);
   if (taken.length) parts.push(english ? 'The person took these off the list (they no longer count; do not write them back):' : '用户从清单上拿掉的（不再算数，也不要写回来）：', ...taken);
@@ -164,9 +170,9 @@ const stewardWithout = (text, names) => { const out = text.split(''); for (const
 const stewardIsName = name => name.length > 1 && [...stewardMemoryTerms(name)].some(term => !STEWARD_COMMON_TERMS.has(term));
 const stewardNameParts = raw => [...stewardNamedTerms(raw), ...(raw.normalize('NFKC').match(/\b[A-Z][A-Z\d]\b/g) || []).map(term => term.toLowerCase())];
 // This thread and the others. `name` stands on the screen; `title` is what the thread was called before, often his first message.
-async function stewardThreadNames(sessionId, config) {
+async function stewardThreadNames(sessionId, config, sessions = null) {
   const head = await stewardReadSessionHead(sessionId), row = (name, title) => ({ name: stewardPlain(name), title: stewardPlain(title), words: `${name} ${title || ''}` });
-  return { own: head ? row(stewardThreadDisplayTitle(head, config), head.title) : row('', ''), others: (await listSessions()).filter(meta => meta.id !== sessionId && meta.kind !== 'steward').map(meta => row(sessionDisplayTitle(meta), meta.title)) };
+  return { own: head ? row(stewardThreadDisplayTitle(head, config), head.title) : row('', ''), others: (sessions || await listSessions()).filter(meta => meta.id !== sessionId && meta.kind !== 'steward').map(meta => row(sessionDisplayTitle(meta), meta.title)) };
 }
 // He names this thread when its name or a part of it stands in the sentence. Full names of other threads are taken out first ("report layout" is not
 // "report"); beyond that no other thread is compared: one hold too many costs a press, one too few sends a thread on.
@@ -181,7 +187,7 @@ function stewardLetsGo(content, { own, others }) {
   const text = stewardPlain(content);
   return [own.name, own.title].some(name => {
     if (!stewardIsName(name) || !text.includes(name) || others.some(other => [other.name, name === own.name ? '' : other.title].some(one => one.includes(name) && text.includes(one)))) return false;
-    const rest = text.replace(name, ' # ').replace(/[,.;:!。、~"'“”‘’「」『』《》]/g, ' ').replace(STEWARD_GO_FILLER_RE, ' ').replace(/ +/g, ' ').trim();
+    const rest = text.replace(name, ' # ').replace(/[,.;:!。、~"'“”‘’「」『』《》]/g, ' ').trim().replace(STEWARD_GO_YES_RE, ' ').replace(STEWARD_GO_FILLER_RE, ' ').replace(/ +/g, ' ').trim();
     return STEWARD_GO_RE.test(rest.replace('#', '').replace(/ /g, '')) || STEWARD_GO_EN_RE.test(rest);
   });
 }
@@ -281,7 +287,7 @@ async function stewardAgreementSource(ctx, quote, kind) {
   if (!row) return { ok: false, code: 'quote_not_found', message: '用户对你说过的话里找不到这一句。quote 要逐字照抄他的原话，不要改写，也不要引别处的话' };
   const all = stewardFoldWs(row.content).replace(/[。.]$/, ''), sentence = stewardSentenceOf(row.content, quote), saidAt = String(row.createdAt || ''), long = sentence.length > STEWARD_AGREEMENT_CHARS, no = message => ({ ok: false, code: 'sentence_too_long', message });
   if (kind === 'hold') return { ok: true, text: long ? `…${wanted}…` : sentence, sentence, saidAt };   // what a hold does hangs on no word of it: never refused for its length
-  if (all.length <= STEWARD_AGREEMENT_CHARS) return { ok: true, text: all, sentence, saidAt };
+  if (all.length <= STEWARD_AGREEMENT_CHARS) return { ok: true, text: all, sentence, saidAt, whole: true };
   if (stewardLongMessageTold !== saidAt) { stewardLongMessageTold = saidAt; return no('他这条消息超过 200 字，记不下整条。引说这件事的那一段，连管着它的标题或「不要」一起，最多 200 字，逐字照抄，再调用一次；照你引的存'); }
   return long ? no('你引的这一句本身就超过 200 字，只记半句可能会记反。请他用一句短话再说一遍') : { ok: true, text: sentence, sentence, saidAt };
 }
@@ -312,6 +318,8 @@ async function stewardAgreementActs(acts) {
       return STEWARD_HOLD_TOOLS.has(act.tool) && !free && entries.some(one => one.kind === 'hold' && one.sessionId === sid && stewardAgreementHolds(one, now)) ? [{ ...(act.named ? act : plain), need: 'agreed_step' }] : [act];
     }
     const entry = entries.find(one => one.id === act.args.id && one.state === 'on'), until = stewardAgreementUntil(act.args.until);
+    const words = act.args.kind === 'hold' ? '先别动这条线程' : stewardSanitizeText(act.args.quote || act.args.text || '');
+    if (act.args.action === 'add') return [{ ...plain, label: '记下：' + (words.length > 24 ? sessionTextPrefix(words, 23) + '…' : words) }];
     if (act.args.action !== 'end' || (entry && !stewardAgreementIsPersons(entry.kind))) return [plain];
     if (!entry || stewardAgreementOver(entry, now) || until === null || stewardAgreementOver({ until }, now) || shown.has(entry.id + until)) return [];
     shown.add(entry.id + until);
@@ -325,8 +333,10 @@ const stewardAgreementSays = async entry => ({ id: entry.id, kind: entry.kind, t
 // After the turn (13q): his whole message was the permission for one held thread, and nobody has ended the hold yet. A message that he took back, or a turn
 // that he stopped, does not come here.
 async function stewardAgreementsHeard(ctx, config) {
-  const heard = [];
-  for (const entry of (await stewardAgreementsRead()).filter(one => one.kind === 'hold' && stewardAgreementHolds(one))) if (await stewardHearsGo(ctx, entry.sessionId, config)) heard.push(entry);
+  const holds = STEWARD_GO_HINT_RE.test(ctx.said || '') ? (await stewardAgreementsRead()).filter(one => one.kind === 'hold' && stewardAgreementHolds(one)) : [], row = holds.length ? await stewardSpokenRow(ctx) : null, heard = [];
+  if (!row || row.attachments?.length) return [];
+  const sessions = await listSessions();
+  for (const entry of holds) if (stewardLetsGo(row.content, await stewardThreadNames(entry.sessionId, config, sessions))) heard.push(entry);
   const done = heard.length === 1 ? await stewardAgreementEnd({ id: heard[0].id }, ctx, config) : null;
   return done?.ended ? [{ tool: 'steward_agreement', args: {}, label: STEWARD_TOOL_LABELS.steward_agreement, result: done }] : [];
 }
@@ -378,6 +388,10 @@ async function stewardAgreementAdd(args, ctx, config) {
     if (before) Object.assign(before, { until: next, at: made.at, note: made.note || before.note, toldAt: undefined, ...(persons && made.saidAt !== before.saidAt ? { againAt: made.saidAt } : {}) });
     else { entries.push(made); stewardAgreementsMade.set(made.id, made.saidAt); }
     for (const old of entries.filter(entry => entry !== before && entry !== made && (same(entry) || gone(entry)) && (entry.state !== 'on' || (persons && stewardAgreementOver(entry, at))))) entries.splice(entries.indexOf(old), 1);   // it counts again: not "taken off" at the same time
+    // One message, a wish and a hold: the wish remembers which threads its words are about, in whatever order the two were written down.
+    const pairs = kind === 'hold' ? entries.filter(one => one.kind === 'wish' && [one.saidAt, one.againAt].includes(made.saidAt) && one.text.includes(source.sentence)).map(one => [one, before || made])
+      : kind === 'wish' ? entries.filter(one => one.kind === 'hold' && (one.againAt === made.saidAt ? source.whole : one.saidAt === made.saidAt && made.text.includes(one.text))).map(one => [before || made, one]) : [];
+    for (const [wish, hold] of pairs) wish.holds = [...new Set([...(wish.holds || []), hold.sessionId])];
     const room = STEWARD_AGREEMENT_ROOM[stewardAgreementRoom(kind)], used = entries.filter(entry => entry.state === 'on' && stewardAgreementRoom(entry.kind) === stewardAgreementRoom(kind) && !(persons && stewardAgreementOver(entry, at)));
     if (used.length > room.rows || used.reduce((sum, entry) => sum + entry.text.length + entry.note.length, 0) > room.chars) return no('capacity_exceeded', persons ? '清单上用户说的已经满了，这一条没有写进去。告诉他，请他在管家页面的「说好的事」里拿掉不再要的' : '清单上我自己的这一半已经满了，这一条没有写进去。先把做完的收掉');
     const row = before || made, id = row.id;
@@ -417,7 +431,7 @@ async function stewardImplAgreement(args, ctx, config) {
 // ── the page ──
 async function stewardAgreementsPage(config) {
   const now = Date.now(), entries = (await stewardAgreementsRead()).filter(entry => entry.state === 'on'), rank = entry => (stewardAgreementOver(entry, now) ? 4 : 0) + STEWARD_AGREEMENT_KINDS.indexOf(entry.kind);
-  const rows = await Promise.all(entries.sort((a, b) => rank(a) - rank(b) || String(b.at).localeCompare(String(a.at))).map(async ({ id, kind, text, note, until, saidAt, at, sessionId }) => ({ id, kind, text, note, until, over: stewardAgreementOver({ until }, now), at: saidAt || at,
+  const rows = await Promise.all(entries.sort((a, b) => rank(a) - rank(b) || String(b.at).localeCompare(String(a.at))).map(async ({ id, kind, text, note, until, saidAt, at, sessionId, holds }) => ({ id, kind, text, note, until, over: stewardAgreementOver({ until }, now), at: saidAt || at, ...(holds ? { freed: await stewardWishFreed({ holds }, entries, now) } : {}),
     ...(sessionId ? { sessionId, title: await stewardDisplayTitleOf(sessionId) } : {}) })));
   for (const row of await stewardThreadDigestRows(config, true)) if (row.watchNote) rows.push({ id: 'watch:' + row.sessionId, kind: 'handover', text: row.watchNote, note: '', until: '', over: false, at: '', sessionId: row.sessionId, title: row.displayTitle });
   return { ok: true, entries: rows };

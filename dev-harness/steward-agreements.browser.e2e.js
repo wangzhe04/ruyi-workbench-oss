@@ -112,6 +112,11 @@ function calls(messages) {
       await fx.resize(1280, 900); await fx.evaluate(`[...document.querySelectorAll('#stewardFeed .steward-act')].findLast(one => one.innerText.trim() === ${JSON.stringify(press)}).click(), true`);
       ok(await fx.waitForEval(`document.getElementById('stewardFeed').textContent.includes(${JSON.stringify(done)})`, 100), `${code}: one press, and it says so`); if (i === 1) ok(!await fx.evaluate(`document.querySelectorAll('#stewardFeed .steward-act-group').length && [...document.querySelectorAll('#stewardFeed .steward-act')].some(one => one.innerText.includes('Only until'))`), 'the other button for the same entry is gone with it');
       ok(JSON.stringify((await list()).filter(row => [ids.hold, ids.wish].includes(row.id)).map(row => row.kind)) === JSON.stringify(left), `${code}: this entry is gone, the other one is as it was`);
+      // The wish is his whole message, and that says "leave it alone", too: the list says that this part is over.
+      if (i === 1) for (const [now, said] of [['en-US', 'Leaving “供应商对账” alone, which this says as well, no longer counts. The rest does.'], ['zh-CN', '里面说的先别动「供应商对账」已经不算数了，别的照旧。']]) {
+        await lang(now); const rows = await openList(); ok((rows || []).some(row => row.includes(WISH2) && row.includes(said)), `${now}: the row of the wish says that the thread is free again (${JSON.stringify((rows || []).filter(row => row.includes(WISH2)))})`);
+        if (SHOTS) for (const width of [1280, 375]) { await fx.resize(width, 900); await sleep(200); fs.writeFileSync(path.join(SHOTS, `freed-${now}-${width}.png`), await fx.screenshot()); } await fx.resize(1280, 900); await closeList();
+      }
     }
     await sleep(50); ok(fx.exceptions.length === 0, 'the page threw nothing' + (fx.exceptions[0] ? ': ' + fx.exceptions[0] : ''));
   } catch (error) { run.fail(error.stack || error); }

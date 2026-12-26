@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 188 | 6021 | 5912 | 1285 | 66 | 0 | 1 |
+| 188 | 6026 | 5912 | 1285 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -162,14 +162,14 @@
 | 144 | `13o-steward-runner-prompt.js` | transport | 27 | 72 | 19 |
 | 145 | `13p-steward-runner-actions.js` | transport | 48 | 76 | 15 |
 | 146 | `13p1-steward-checks.js` | unclassified | 25 | 26 | 13 |
-| 147 | `13q-steward-runner-turn.js` | transport | 72 | 118 | 24 |
+| 147 | `13q-steward-runner-turn.js` | transport | 73 | 118 | 24 |
 | 148 | `13h-steward-runner.js` | transport | 7 | 60 | 17 |
 | 149 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
 | 150 | `13bu-memory-folders.js` | unclassified | 35 | 59 | 9 |
 | 151 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
 | 152 | `13bt-thread-folder.js` | unclassified | 20 | 52 | 13 |
 | 153 | `13bw-model-choice.js` | unclassified | 1 | 19 | 7 |
-| 154 | `13o1-steward-agreements.js` | unclassified | 64 | 58 | 19 |
+| 154 | `13o1-steward-agreements.js` | unclassified | 68 | 58 | 19 |
 | 155 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 156 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
 | 157 | `13s-scheduler.js` | transport | 83 | 58 | 12 |
