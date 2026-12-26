@@ -388,6 +388,8 @@ const MemorySemanticRecall = (() => {
           }
           await context.check?.('finish');
           if (automaticBaseline && scored.status !== 'ready') { kickPrewarm(context, selected); return fallback(scored.status); }
+          // 模型打不了分(没装、在加载、超时、忙):关键词结果一条不少(128 条以外的也在),状态照实说。
+          if (!['ready','partial'].includes(scored.status)) return result(baseline, scored.status, {coverage});
           const known=SemanticRetrieval.hasScoreEvidence(scored);
           if (!known && ['ready','partial'].includes(scored.status) && scored.modelFingerprint===SemanticAdmissionRequest.CONTRACT.modelFingerprint)
             throw Error('semantic.score_evidence_invalid');
@@ -417,7 +419,7 @@ const MemorySemanticRecall = (() => {
             },
           });
           const d = request.read();
-          const kept=lexical.filter(row=>row.shared>0&&d.weakAccepted.get(fields.get(host.key(row.entry)))===true),lexicalKeys=new Set(kept.map(row=>host.key(row.entry))),bestByKey=new Map();
+          const kept=lexical.filter(row=>row.shared>0&&d.weakAccepted.get(fields.get(host.key(row.entry)))!==false),lexicalKeys=new Set(kept.map(row=>host.key(row.entry))),bestByKey=new Map();
           for(let n=0;n<d.semanticAccepted.length;n++){
             if(d.semanticAccepted[n]!==true)continue;
             const field=request.fieldAt(n);

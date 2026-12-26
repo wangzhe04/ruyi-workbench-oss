@@ -99,3 +99,12 @@ test('on the present path a right that is withdrawn stops a search and a send; n
     let asked=0;await a.rejects(call(async()=>{if(++asked===2)throw revoked;}),error=>error===revoked);
   }
 });
+test('when the model cannot score, a search still returns every keyword match, past the newest 128 too',async()=>{
+  // The model answers with a state (not installed, loading, too slow); nothing is thrown.
+  for(const status of ['unavailable','loading','timeout','overloaded']){
+    const f=setup();const recall=f.api.MemorySemanticRecall.create({fallback:()=>({entries:[],fillKeys:new Set()}),enabled:()=>true,lexical:rows=>rows.map(entry=>({entry,shared:1,score:1})),key:entry=>entry.id,text:entry=>entry.text,score:async(_query,texts)=>({status,scores:texts.map(()=>null)})});
+    const entries=Array.from({length:140},(_,n)=>({id:'m'+n,memoryVersion:'1',text:'needle '+n}));
+    const found=await recall.search(entries,'needle',140,{},context());
+    a.deepEqual([found.semantic.status,found.matched.length],[status,140],status);
+  }
+});
