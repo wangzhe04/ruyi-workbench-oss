@@ -8247,6 +8247,8 @@
   ,"settings.steward.tool.agreement": "Changed “What we agreed”"
   ,"stewardShell.acts.name.agreement": "Change “What we agreed”"
   ,"stewardShell.acts.need.agreed_hold": "You said to leave this thread alone, so this is up to you."
+  ,"stewardShell.acts.need.agreed_unread": "“What we agreed” cannot be read right now, so it is not clear whether this thread is to be left alone. This is up to you."
+  ,"stewardShell.chat.errAgreedUnavailable": "“What we agreed” cannot be read or saved right now, so the thread was not let go. Say it again in a moment."
   ,"stewardShell.acts.need.agreed_step": "You said to leave this thread alone. This does one step, and then it is left alone as before."
   ,"stewardShell.chat.errAgreedChanged": "You have spoken of this again since, so this button no longer counts. “What we agreed”, at the foot of the left column, shows what stands now, and you can take it off there."
   ,"stewardShell.agreed.did.noted": "Noted: {{what}}. {{end}} (you can take it off in “What we agreed”)."

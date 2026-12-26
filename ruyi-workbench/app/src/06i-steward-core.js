@@ -3285,7 +3285,7 @@ function threadVisible(head, input) {
 //           agreementActs(acts) -> acts(13q 出按钮前:改他定下的事的那几枚,字、原话由程序写;已经收掉的不画;动一条先别动的线程的,写明只做这一步)
 //           agreementsHeard(ctx, config) -> 回执行(13q 回合之后:他整条消息就是一句放开,管家没收的由程序收)
 //           holdStops(tool,args,ctx,config) -> null | 拒绝信封(13g 每个工具都过;13t 选线程时也问)
-//           holdReason(sessionId) -> string(13p 自理前问;空串 = 可以动)、holdOf(sessionId) -> 那一条 | null(13p 恢复时问;读不出来会抛)
+//           holdReason(sessionId) -> string(13p 自理前问;空串 = 可以动)、holdNeed(那一句) -> agreed_hold | agreed_unread(清单读不出来)、holdOf(sessionId) -> 那一条 | null(13p 恢复时问;读不出来会抛)
 //           agreementsDue()(13i 每拍之后:有没有哪一条到日子了,收掉的「先别动」有没有还没回去看的)、agreementsTold(events)(13m:这一批处理完了)
 //           handleAgreementRoutes(req,res,pathname)(/api/steward/agreements{,/remove})
 //   117l D2 递话通道(由 13h-steward-runner.js 填充;消费者是 13g 的 steward_thread_continue ——

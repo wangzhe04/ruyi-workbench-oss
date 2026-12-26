@@ -8247,6 +8247,8 @@
   ,"settings.steward.tool.agreement": "改「说好的事」"
   ,"stewardShell.acts.name.agreement": "改「说好的事」"
   ,"stewardShell.acts.need.agreed_hold": "你说过先别动这条线程，要动由你按。"
+  ,"stewardShell.acts.need.agreed_unread": "「说好的事」这一刻读不出来，不知道这条线程能不能动。要动由你按。"
+  ,"stewardShell.chat.errAgreedUnavailable": "「说好的事」这一刻读不出来或存不进去，线程没有放开。过一会儿再说一遍。"
   ,"stewardShell.acts.need.agreed_step": "你说过先别动这条线程。按下只做这一步，做完照旧先别动。"
   ,"stewardShell.chat.errAgreedChanged": "你后来又说过这一条，这枚按钮不算数了。现在是怎么记的，看左栏底部的「说好的事」，在那里也能拿掉。"
   ,"stewardShell.agreed.did.noted": "记下了：{{what}}，{{end}}（在「说好的事」里能拿掉）。"

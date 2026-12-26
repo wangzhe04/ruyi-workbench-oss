@@ -338,8 +338,8 @@ async function schedulerRouteFrom(args, ctx, config, task) {
   if (args.sessionId) {
     const head = wanted && wanted !== STEWARD_SESSION_ID ? await stewardReadSessionHead(wanted).catch(() => null) : null;
     if (!head || !head.id || stewardRawKind(head) === 'steward') return stewardFail('not_found', '没有这条线程;换一条,或不给 sessionId 新开一条');
-    const why = stewardNotHandedOver(head, wanted, ctx) ? 'not_handed_over' : stewardUnattendedByModel(ctx) && stewardStoppedTarget(head, null) ? 'target_stopped' : stewardUnattendedByModel(ctx) && stewardThreadPermissionMode(head, config) === 'plan' ? 'target_permission' : await StewardHooks.holdStops?.('steward_thread_continue', { sessionId: wanted }, ctx, config) ? 'agreed_hold' : '';
-    if (why) return stewardFail('invalid_target', { not_handed_over: '用户说过那条线程不用你管,或他正在里面;换一条,或不给 sessionId 新开一条', target_stopped: '那条线程是被停下来的,不要自动往里接活;换一条,或不给 sessionId 新开一条', target_permission: '那条线程只做计划,任务在里面做不完;换一条,或不给 sessionId 新开一条', agreed_hold: '用户说过先别动那条线程(见「说好的事」);换一条,或不给 sessionId 新开一条' }[why], { reason: why, sessionId: wanted });
+    const why = stewardNotHandedOver(head, wanted, ctx) ? 'not_handed_over' : stewardUnattendedByModel(ctx) && stewardStoppedTarget(head, null) ? 'target_stopped' : stewardUnattendedByModel(ctx) && stewardThreadPermissionMode(head, config) === 'plan' ? 'target_permission' : (await StewardHooks.holdStops?.('steward_thread_continue', { sessionId: wanted }, ctx, config))?.reason || '';
+    if (why) return stewardFail('invalid_target', { not_handed_over: '用户说过那条线程不用你管,或他正在里面;换一条,或不给 sessionId 新开一条', target_stopped: '那条线程是被停下来的,不要自动往里接活;换一条,或不给 sessionId 新开一条', target_permission: '那条线程只做计划,任务在里面做不完;换一条,或不给 sessionId 新开一条', agreed_hold: '用户说过先别动那条线程(见「说好的事」);换一条,或不给 sessionId 新开一条', agreed_unread: '「说好的事」这一刻读不出来,不知道那条线程能不能动;换一条,或不给 sessionId 新开一条' }[why], { reason: why, sessionId: wanted });
     if (!schedulerThreadIdle(wanted)) return stewardFail('steward.busy', '那条线程正忙或在等人,这一次放不进去;换一条,或不给 sessionId 新开一条', { sessionId: wanted });
     route.sessionId = wanted;
   } else if (Array.isArray(args.skills) && args.skills.length) {
@@ -434,10 +434,10 @@ async function schedulerStewardLook({ task, live, occurrenceKey, mode, starting,
   let why = 'steward_busy', notBefore = 0, worked = 0, config = null;
   const asked = () => mode === 'manual' || schedulerRuntime.askedFor.has(task.id);   // 等着、看着的时候也可能有人来要(13s schedulerRunNow、下面 schedulerLookNow)
   let noted = mode === 'manual';                              // 有人在等,账上已经看得出来
-  const did = new Map();                                      // 可能动过手的那几次调用。只能提议、参数不对、「说好的事」没让改的不算:工具自己说了什么都没做
+  const did = new Map();                                      // 可能动过手的那几次调用。只能提议、参数不对、「说好的事」没让改或本来就有的不算:工具自己说了什么都没做
   const hear = evt => {
     if (evt.type === 'tool_use' && !stewardOnlyLooks(String(evt.name))) did.set(evt.id, evt.name);
-    if (evt.type === 'tool_result') { const said = asResultObject(evt.content); if (said?.ok === false && (did.get(evt.id) === 'steward_agreement' || ['propose_required', 'invalid_request'].includes(said.error))) did.delete(evt.id); }
+    if (evt.type === 'tool_result') { const said = asResultObject(evt.content); if ((said?.ok === false && (did.get(evt.id) === 'steward_agreement' || ['propose_required', 'invalid_request'].includes(said.error))) || stewardWroteNothing({ name: did.get(evt.id), result: said })) did.delete(evt.id); }
     onEvent(evt);
   };
   const unfinished = (outcome, error) => (did.size ? { outcome: 'needs_you', error: SCHEDULER_MAY_HAVE_EXECUTED + error } : { outcome, error });

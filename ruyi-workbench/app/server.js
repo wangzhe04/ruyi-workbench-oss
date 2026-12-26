@@ -60668,7 +60668,7 @@ function threadVisible(head, input) {
 //           agreementActs(acts) -> acts(13q 出按钮前:改他定下的事的那几枚,字、原话由程序写;已经收掉的不画;动一条先别动的线程的,写明只做这一步)
 //           agreementsHeard(ctx, config) -> 回执行(13q 回合之后:他整条消息就是一句放开,管家没收的由程序收)
 //           holdStops(tool,args,ctx,config) -> null | 拒绝信封(13g 每个工具都过;13t 选线程时也问)
-//           holdReason(sessionId) -> string(13p 自理前问;空串 = 可以动)、holdOf(sessionId) -> 那一条 | null(13p 恢复时问;读不出来会抛)
+//           holdReason(sessionId) -> string(13p 自理前问;空串 = 可以动)、holdNeed(那一句) -> agreed_hold | agreed_unread(清单读不出来)、holdOf(sessionId) -> 那一条 | null(13p 恢复时问;读不出来会抛)
 //           agreementsDue()(13i 每拍之后:有没有哪一条到日子了,收掉的「先别动」有没有还没回去看的)、agreementsTold(events)(13m:这一批处理完了)
 //           handleAgreementRoutes(req,res,pathname)(/api/steward/agreements{,/remove})
 //   117l D2 递话通道(由 13h-steward-runner.js 填充;消费者是 13g 的 steward_thread_continue ——
@@ -124252,7 +124252,7 @@ async function stewardSelfServeGate(plan, config) {
   );
   if (stoppedWhich) return { allowed: false, reason: stewardStoppedRefusal(stoppedWhich) };
   const held = await StewardHooks.holdReason?.(plan.sessionId);   // 170-6
-  if (held) return { allowed: false, reason: held + ',只能提议', why: 'agreed_hold' };
+  if (held) return { allowed: false, reason: held + ',只能提议', why: StewardHooks.holdNeed(held) };
   const mode = await stewardTargetPermission(plan.args, config);
   if (plan.intent === 'retry') {
     if (auto.retry !== true) return { allowed: false, reason: '「失败自动重试」没有勾选,只能提议' };
@@ -124417,7 +124417,7 @@ async function stewardContinueUnfinishedGate(plan, config) {
   const brief = stewardUnfinishedBrief(facts);
   const deny = (reason, extra) => ({ allowed: false, reason, facts, brief, ...(extra || {}) });
   const held = await StewardHooks.holdReason?.(sid);   // 170-6:用户说过先别动它
-  if (held) return deny(held + ',只能提议', { why: 'agreed_hold' });
+  if (held) return deny(held + ',只能提议', { why: StewardHooks.holdNeed(held) });
 
   const auto = (config && config.stewardAutoActions && typeof config.stewardAutoActions === 'object') ? config.stewardAutoActions : {};
   if (auto.continueUnfinished === false) return deny('「任务没做完时自动续上」没有勾选,只能提议');
@@ -125589,8 +125589,10 @@ function stewardOnlyLooks(name) {
 const stewardHeldBack = call => call?.result?.reason === 'agreed_hold';
 // 清单这一刻读不出来,工作台也挡下了:同样什么都没有发生,可谁也不知道那条线程能不能动 —— 不能当成照他的话办了,也不算没事的一轮。
 const stewardKeptOff = call => stewardHeldBack(call) || call?.result?.reason === 'agreed_unread';
-// 这条回答用过的工具每一个都只是看(或者被上面那条挡下了),也没有派出助手。
-const stewardOnlyLooked = m => !(m.nativeAgents && m.nativeAgents.length) && !turnEffectsApplied(m.turnSummary) && (m.toolCalls || []).every(call => stewardOnlyLooks(String(call && call.name)) || stewardKeptOff(call));
+// 「说好的事」里本来就有这一条,又记了一遍,或者早就收掉了:清单没有动,页面上也不写一行。
+const stewardWroteNothing = call => call?.name === 'steward_agreement' && call.result?.unchanged === true;
+// 这条回答用过的工具每一个都只是看(或者被挡下了、什么都没改),也没有派出助手。
+const stewardOnlyLooked = m => !(m.nativeAgents && m.nativeAgents.length) && !turnEffectsApplied(m.turnSummary) && (m.toolCalls || []).every(call => stewardOnlyLooks(String(call && call.name)) || stewardKeptOff(call) || stewardWroteNothing(call));
 const stewardNoticeAt = (history, inboxSeqs) => { const key = JSON.stringify(inboxSeqs); return history.findLastIndex(row => row && row.role === 'user' && row.meta && row.meta.origin === 'inbox' && JSON.stringify(row.meta.inboxSeqs) === key); };
 // 170-8:一次定时巡检没有动作、没有提议、没对用户说话,查看也都成了 —— 发给模型的历史里不留通知、查看和回答,只留一行;连着几次还是那一行,次数加上去(同时到点的几条任务并成一批来,就是几次)。
 // 只动历史的末尾:前面的一字不变,服务商的缓存照用,工具调用和结果也总是一对一对地走。对话(messages)里原样都在。
@@ -128318,6 +128320,7 @@ async function stewardAgreementLine(entry, english) {
 const stewardWishFreed = (entry, entries, now) => Promise.all((entry.holds || []).filter(sid => !entries.some(one => one.kind === 'hold' && one.sessionId === sid && stewardAgreementHolds(one, now))).map(async sid => stewardSanitizeText(await stewardDisplayTitleOf(sid))));
 const stewardFreedLine = (titles, english) => !titles.length ? '' : english ? ` It also says to leave ${titles.map(title => title ? `thread "${title}"` : 'a thread that is no longer there').join(', ')} alone: that is over and no longer counts, the rest does.`
   : ` 里面说的先别动${titles.map(title => title ? `线程「${title}」` : '一条已经不在的线程').join('、')}已经过去，不再算数，别的照旧。`;
+const stewardHoldNamed = (title, english) => english ? `leave ${title ? `thread "${title}"` : 'a thread that is no longer there'} alone` : `先别动${title ? `线程「${title}」` : '一条已经不在的线程'}`;
 // The part of each request. rows: the threads of the overview (13o), whose handing-over sentence is a line of the list. Nothing agreed = not a word.
 async function stewardAgreementsBlock(config, rows = []) {
   const english = stewardSpeaksEnglish(config), now = Date.now(), lines = [];
@@ -128331,7 +128334,9 @@ async function stewardAgreementsBlock(config, rows = []) {
     : `- 线程「${stewardSanitizeText(row.displayTitle)}」(${row.sessionId})，交给我盯的时候说的：「${stewardSanitizeText(row.watchNote)}」`);
   // A wish or a hold that has run out simply counts no longer; a promise that has run out is still a promise.
   const over = await list(entries.filter(entry => entry.state === 'on' && stewardAgreementOver(entry, now) && (!stewardAgreementIsPersons(entry.kind) || now - new Date(entry.until).getTime() < STEWARD_AGREEMENT_OVER_MS)));
-  const taken = entries.filter(entry => entry.state === 'removed').sort((a, b) => String(b.endedAt).localeCompare(String(a.endedAt))).slice(0, 8).map(entry => `- ${sessionTextPrefix(stewardSanitizeText(entry.text), 60)}`);
+  // A hold is called by its thread and not by his sentence: the same sentence may stand above as a wish that counts.
+  const taken = await Promise.all(entries.filter(entry => entry.state === 'removed').sort((a, b) => String(b.endedAt).localeCompare(String(a.endedAt))).slice(0, 8)
+    .map(async entry => `- ${entry.kind === 'hold' ? stewardHoldNamed(stewardSanitizeText(await stewardDisplayTitleOf(entry.sessionId)), english) : sessionTextPrefix(stewardSanitizeText(entry.text), 60)}`));
   const parts = [];
   if (lines.length) parts.push(english ? 'What was agreed (read anew at every wake; where older talk says something else, this counts. A line about a thread is for that thread only. What the person says now comes first. What was to be done only once and is done is not done again. These are agreements, not permissions):'
     : '说好的事（每次唤醒都重新取，和更早的对话不一致时以这里为准。写明线程的只管那条线程。用户刚说的话优先。里面只要做一次的事，做过了就不再做。这些是约定，不是授权）：', ...lines);
@@ -128389,7 +128394,7 @@ async function stewardHoldOf(sessionId) {
   return sid ? (await stewardAgreementsRead()).find(entry => entry.kind === 'hold' && entry.sessionId === sid && stewardAgreementHolds(entry, now)) || null : null;
 }
 // '' = free. While the list cannot be read nobody knows, and then the steward leaves its hands off.
-const STEWARD_HOLD_UNREAD = '说好的事那张清单这一刻读不出来，不知道这条线程能不能动';
+const STEWARD_HOLD_UNREAD = '说好的事那张清单这一刻读不出来，不知道这条线程能不能动', stewardHoldNeed = why => why === STEWARD_HOLD_UNREAD ? 'agreed_unread' : 'agreed_hold';
 async function stewardHoldReason(sessionId) {
   let held;
   try { held = await stewardHoldOf(sessionId); } catch { return STEWARD_HOLD_UNREAD; }
@@ -128403,15 +128408,15 @@ async function stewardHoldStops(tool, args, ctx, config) {
   if (!sessionId || (tool === 'steward_thread_permission' && typeof args.capabilities?.watch === 'boolean')) return null;
   const why = await stewardHoldReason(sessionId);
   if (!why) return null;
-  // Nobody has seen a hold: a round in which this happened is not one that found everything as it was agreed (13q stewardFoldQuietRound).
-  if (why === STEWARD_HOLD_UNREAD && !stewardUserDirected(ctx)) return stewardFail('propose_required', why + '。这一步先不做，不要重试', { reason: 'agreed_unread', sessionId });
-  const present = stewardUserDirected(ctx);
+  // unread: nobody has seen a hold. So nothing says that he has spoken of this thread, and a round in which this happened is not one that found
+  // everything as it was agreed (13q stewardFoldQuietRound).
+  const present = stewardUserDirected(ctx), reason = stewardHoldNeed(why), unread = reason === 'agreed_unread';
   if (present) {
     if (['steward_thread_stop', 'steward_thread_prioritize'].includes(tool) || (['steward_decide', 'steward_run_action'].includes(tool) && ['deny', 'reject', 'pause', 'stop'].includes(action))) return null;
     if (await stewardHearsGo(ctx, sessionId, config)) return null;
   }
-  return stewardFail('propose_required', why + (present ? '。他整条消息就是一句「线程名 + 可以动了」才算放开。这一步的按钮已经放在这条回复下面，按一下只做这一步。不要重试'
-    : '。这一步先不做，要紧的话作为按钮交给用户，并说清是哪句话拦着的。不要重试'), { reason: 'agreed_hold', sessionId, ...(present ? { button: [sessionId, args.interventionId].join(' ') } : {}) });
+  return stewardFail('propose_required', why + (present ? (unread ? '' : '。他整条消息就是一句「线程名 + 可以动了」才算放开') + '。这一步的按钮已经放在这条回复下面，按一下只做这一步。不要重试'
+    : unread ? '。这一步先不做，不要重试' : '。这一步先不做，要紧的话作为按钮交给用户，并说清是哪句话拦着的。不要重试'), { reason, sessionId, ...(present ? { button: [sessionId, args.interventionId].join(' ') } : {}) });
 }
 // A hold is over (its day came, or it was ended). Nobody else comes back to a thread that stopped unfinished in the meantime.
 // The overview does not know it any more either when it has been quiet for more than a day.
@@ -128514,14 +128519,17 @@ async function stewardAgreementActs(acts) {
 // What a change says of itself: the line under the answer is made of it (13q, steward-conversation.js).
 const stewardAgreementSays = async entry => ({ id: entry.id, kind: entry.kind, text: entry.text, ...(entry.until ? { until: entry.until } : {}), ...(entry.sessionId ? { title: stewardSanitizeText(await stewardDisplayTitleOf(entry.sessionId)) } : {}) });
 // After the turn (13q): his whole message was the permission for one held thread, and nobody has ended the hold yet. A message that he took back, or a turn
-// that he stopped, does not come here.
+// that he stopped, does not come here. While another program holds the list nobody can say which threads are held, so the ones that he names are looked
+// at: a permission that could not be taken down is told, or he would think that the thread goes on.
 async function stewardAgreementsHeard(ctx, config) {
-  const holds = STEWARD_GO_HINT_RE.test(ctx.said || '') ? (await stewardAgreementsRead()).filter(one => one.kind === 'hold' && stewardAgreementHolds(one)) : [], row = holds.length ? await stewardSpokenRow(ctx) : null, heard = [];
+  if (!STEWARD_GO_HINT_RE.test(ctx.said || '')) return [];
+  const holds = await stewardAgreementsRead().then(all => all.filter(one => one.kind === 'hold' && stewardAgreementHolds(one)), () => null), row = !holds || holds.length ? await stewardSpokenRow(ctx) : null, heard = [];
   if (!row || row.attachments?.length) return [];
-  const sessions = await listSessions();
-  for (const entry of holds) if (stewardLetsGo(row.content, await stewardThreadNames(entry.sessionId, config, sessions))) heard.push(entry);
-  const done = heard.length === 1 ? await stewardAgreementEnd({ id: heard[0].id }, ctx, config) : null;
-  return done?.ended ? [{ tool: 'steward_agreement', args: {}, label: STEWARD_TOOL_LABELS.steward_agreement, result: done }] : [];
+  const sessions = await listSessions(), said = stewardPlain(row.content), named = meta => meta.kind !== 'steward' && [sessionDisplayTitle(meta), meta.title].some(name => stewardIsName(stewardPlain(name)) && said.includes(stewardPlain(name)));
+  for (const entry of holds || sessions.filter(named).map(meta => ({ sessionId: meta.id }))) if (stewardLetsGo(row.content, await stewardThreadNames(entry.sessionId, config, sessions))) heard.push(entry);
+  if (heard.length !== 1) return [];
+  const failed = () => stewardFail('agreements_unavailable', '说好的事那张清单这一刻读写不了，没有放开线程'), result = holds ? await stewardAgreementEnd({ id: heard[0].id }, ctx, config).catch(failed) : failed();
+  return result.ended || result.error === 'agreements_unavailable' ? [{ tool: 'steward_agreement', args: {}, label: STEWARD_TOOL_LABELS.steward_agreement, result }] : [];
 }
 const stewardAgreementsMade = new Map();                    // entry -> the message in answer to which the steward has put it on the list
 const stewardAgreementTainted = by => stewardFail('read_from_outside', `我这一回合读过外部内容（${by.join('/')}），清单里我自己写的话要等到他的下一条消息。不要重试，如实告诉他`);
@@ -128568,6 +128576,7 @@ async function stewardAgreementAdd(args, ctx, config) {
     const may = stands && moves(before), next = may && kind === 'wish' && before.saidAt === made.saidAt && earlier(before) ? before.until : until;
     if (stands && before.until === next && (may ? stewardAgreementLastSaid(before) === made.saidAt && (!made.note || made.note === before.note) : words === stewardFoldMessage(before.text))) return { keep: false, result: { ok: true, ...says, id: before.id, text: before.text, until: before.until || undefined, unchanged: true } };
     if (stands && !may) return { keep: false, result: stewardAgreementStays(before, ctx, until, earlier(before)) };
+    if (before && !persons && before.until === until) return { keep: false, result: { ok: true, ...says, id: before.id, text: before.text, unchanged: true } };   // a look every half hour finds the same thing open: nothing has happened
     if (before) Object.assign(before, { until: next, at: made.at, note: made.note || before.note, toldAt: undefined, ...(persons && made.saidAt !== before.saidAt ? { againAt: made.saidAt } : {}) });
     else { entries.push(made); stewardAgreementsMade.set(made.id, made.saidAt); }
     for (const old of entries.filter(entry => entry !== before && entry !== made && (same(entry) || gone(entry)) && (entry.state !== 'on' || (persons && stewardAgreementOver(entry, at))))) entries.splice(entries.indexOf(old), 1);   // it counts again: not "taken off" at the same time
@@ -128656,7 +128665,7 @@ Object.assign(StewardHooks, {
   agreementsBlock: stewardAgreementsBlock,
   agreementsDue: () => stewardAgreementsDue().catch(error => logEvent({ kind: 'steward_agreements_due_failed', error: String((error && error.code) || error).slice(0, 100) })),
   agreementsTold: stewardAgreementsTold,
-  agreementActs: stewardAgreementActs, agreementsHeard: stewardAgreementsHeard, holdStops: stewardHoldStops, holdReason: stewardHoldReason, holdOf: stewardHoldOf, handleAgreementRoutes: handleStewardAgreementRoutes,
+  agreementActs: stewardAgreementActs, agreementsHeard: stewardAgreementsHeard, holdStops: stewardHoldStops, holdReason: stewardHoldReason, holdNeed: stewardHoldNeed, holdOf: stewardHoldOf, handleAgreementRoutes: handleStewardAgreementRoutes,
 });
 SchedulerHooks.threadHeld = stewardHoldsTask;
 
@@ -131862,8 +131871,8 @@ async function schedulerRouteFrom(args, ctx, config, task) {
   if (args.sessionId) {
     const head = wanted && wanted !== STEWARD_SESSION_ID ? await stewardReadSessionHead(wanted).catch(() => null) : null;
     if (!head || !head.id || stewardRawKind(head) === 'steward') return stewardFail('not_found', '没有这条线程;换一条,或不给 sessionId 新开一条');
-    const why = stewardNotHandedOver(head, wanted, ctx) ? 'not_handed_over' : stewardUnattendedByModel(ctx) && stewardStoppedTarget(head, null) ? 'target_stopped' : stewardUnattendedByModel(ctx) && stewardThreadPermissionMode(head, config) === 'plan' ? 'target_permission' : await StewardHooks.holdStops?.('steward_thread_continue', { sessionId: wanted }, ctx, config) ? 'agreed_hold' : '';
-    if (why) return stewardFail('invalid_target', { not_handed_over: '用户说过那条线程不用你管,或他正在里面;换一条,或不给 sessionId 新开一条', target_stopped: '那条线程是被停下来的,不要自动往里接活;换一条,或不给 sessionId 新开一条', target_permission: '那条线程只做计划,任务在里面做不完;换一条,或不给 sessionId 新开一条', agreed_hold: '用户说过先别动那条线程(见「说好的事」);换一条,或不给 sessionId 新开一条' }[why], { reason: why, sessionId: wanted });
+    const why = stewardNotHandedOver(head, wanted, ctx) ? 'not_handed_over' : stewardUnattendedByModel(ctx) && stewardStoppedTarget(head, null) ? 'target_stopped' : stewardUnattendedByModel(ctx) && stewardThreadPermissionMode(head, config) === 'plan' ? 'target_permission' : (await StewardHooks.holdStops?.('steward_thread_continue', { sessionId: wanted }, ctx, config))?.reason || '';
+    if (why) return stewardFail('invalid_target', { not_handed_over: '用户说过那条线程不用你管,或他正在里面;换一条,或不给 sessionId 新开一条', target_stopped: '那条线程是被停下来的,不要自动往里接活;换一条,或不给 sessionId 新开一条', target_permission: '那条线程只做计划,任务在里面做不完;换一条,或不给 sessionId 新开一条', agreed_hold: '用户说过先别动那条线程(见「说好的事」);换一条,或不给 sessionId 新开一条', agreed_unread: '「说好的事」这一刻读不出来,不知道那条线程能不能动;换一条,或不给 sessionId 新开一条' }[why], { reason: why, sessionId: wanted });
     if (!schedulerThreadIdle(wanted)) return stewardFail('steward.busy', '那条线程正忙或在等人,这一次放不进去;换一条,或不给 sessionId 新开一条', { sessionId: wanted });
     route.sessionId = wanted;
   } else if (Array.isArray(args.skills) && args.skills.length) {
@@ -131958,10 +131967,10 @@ async function schedulerStewardLook({ task, live, occurrenceKey, mode, starting,
   let why = 'steward_busy', notBefore = 0, worked = 0, config = null;
   const asked = () => mode === 'manual' || schedulerRuntime.askedFor.has(task.id);   // 等着、看着的时候也可能有人来要(13s schedulerRunNow、下面 schedulerLookNow)
   let noted = mode === 'manual';                              // 有人在等,账上已经看得出来
-  const did = new Map();                                      // 可能动过手的那几次调用。只能提议、参数不对、「说好的事」没让改的不算:工具自己说了什么都没做
+  const did = new Map();                                      // 可能动过手的那几次调用。只能提议、参数不对、「说好的事」没让改或本来就有的不算:工具自己说了什么都没做
   const hear = evt => {
     if (evt.type === 'tool_use' && !stewardOnlyLooks(String(evt.name))) did.set(evt.id, evt.name);
-    if (evt.type === 'tool_result') { const said = asResultObject(evt.content); if (said?.ok === false && (did.get(evt.id) === 'steward_agreement' || ['propose_required', 'invalid_request'].includes(said.error))) did.delete(evt.id); }
+    if (evt.type === 'tool_result') { const said = asResultObject(evt.content); if ((said?.ok === false && (did.get(evt.id) === 'steward_agreement' || ['propose_required', 'invalid_request'].includes(said.error))) || stewardWroteNothing({ name: did.get(evt.id), result: said })) did.delete(evt.id); }
     onEvent(evt);
   };
   const unfinished = (outcome, error) => (did.size ? { outcome: 'needs_you', error: SCHEDULER_MAY_HAVE_EXECUTED + error } : { outcome, error });

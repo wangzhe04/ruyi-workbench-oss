@@ -458,7 +458,7 @@ async function stewardSelfServeGate(plan, config) {
   );
   if (stoppedWhich) return { allowed: false, reason: stewardStoppedRefusal(stoppedWhich) };
   const held = await StewardHooks.holdReason?.(plan.sessionId);   // 170-6
-  if (held) return { allowed: false, reason: held + ',只能提议', why: 'agreed_hold' };
+  if (held) return { allowed: false, reason: held + ',只能提议', why: StewardHooks.holdNeed(held) };
   const mode = await stewardTargetPermission(plan.args, config);
   if (plan.intent === 'retry') {
     if (auto.retry !== true) return { allowed: false, reason: '「失败自动重试」没有勾选,只能提议' };
@@ -623,7 +623,7 @@ async function stewardContinueUnfinishedGate(plan, config) {
   const brief = stewardUnfinishedBrief(facts);
   const deny = (reason, extra) => ({ allowed: false, reason, facts, brief, ...(extra || {}) });
   const held = await StewardHooks.holdReason?.(sid);   // 170-6:用户说过先别动它
-  if (held) return deny(held + ',只能提议', { why: 'agreed_hold' });
+  if (held) return deny(held + ',只能提议', { why: StewardHooks.holdNeed(held) });
 
   const auto = (config && config.stewardAutoActions && typeof config.stewardAutoActions === 'object') ? config.stewardAutoActions : {};
   if (auto.continueUnfinished === false) return deny('「任务没做完时自动续上」没有勾选,只能提议');

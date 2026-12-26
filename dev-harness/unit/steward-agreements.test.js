@@ -377,6 +377,11 @@ test('[21] a thread that is free again does not live on in the words of a wish; 
   const ctx = await says('好'); for (let i = 0; i < 45; i++) await end(ctx, { id: (await add(ctx, { kind: 'open', text: `一件小事${i}` })).id }); assert.ok((await wish()).endsWith(PART), 'the ended hold itself is no longer in the file'); app.stewardAgreementStore.invalidate(); assert.deepEqual(await freed(), ['供应商对账']);
   for (const name of fs.readdirSync(path.join(world.HOME, 'sessions'))) if (name.startsWith(id)) fs.rmSync(path.join(world.HOME, 'sessions', name), { recursive: true, force: true }); assert.match(await wish(), /先别动一条已经不在的线程已经过去/); assert.deepEqual(await freed(), ['']);
   fresh(); await talks('仓库盘点先别动，以后报告别用红色', [add1(other, '仓库盘点先别动'), agree({ action: 'add', kind: 'wish', quote: '以后报告别用红色' })]); await talks('仓库盘点可以动了', []); assert.match(await wish(), /「仓库盘点先别动，以后报告别用红色」。 里面说的先别动线程「仓库盘点」已经过去，不再算数，别的照旧。/, 'one sentence for both: the wish is not called off with the hold');
+  // The same sentence once more, and he takes only the hold off on the page: what no longer counts is the hold, not his sentence.
+  fresh(); const ONE = '以后金额写含税价，仓库盘点先别动'; await talks(ONE, [agree({ action: 'add', kind: 'wish', quote: ONE }), add1(other, ONE)]); await page('POST', '/api/steward/agreements/remove', { id: stored().find(entry => entry.kind === 'hold').id });
+  for (const [locale, head, thread] of [['zh-CN', '用户从清单上拿掉的（不再算数，也不要写回来）：', '先别动线程「仓库盘点」'], ['en-US', 'The person took these off the list (they no longer count; do not write them back):', 'leave thread "仓库盘点" alone']]) {
+    const [counts, taken] = (await block(locale)).split(head); assert.ok(counts.includes(ONE), counts); assert.equal(taken.trim(), `- ${thread}`);
+  }
   assert.match(await block(), /里面只要做一次的事，做过了就不再做/); assert.match(await block('en-US'), /to be done only once and is done is not done again/);
 
   // Written down twice in one turn: a corrected day, two pieces of one message with a note each, and once more in the list of actions.
@@ -393,6 +398,20 @@ test('[21] a thread that is free again does not live on in the words of a wish; 
   // What a button of the steward's own would write down stands on it.
   const offers = await talks('你说呢', [], [{ label: '好', kind: 'tool', tool: 'steward_agreement', args: { action: 'add', kind: 'hold', sessionId: other, quote: '仓库盘点先别动' } }, { label: '好', kind: 'tool', tool: 'steward_agreement', args: { action: 'add', kind: 'wish', quote: '以后每个月的报表都要另外存一份到共享文件夹里面去，别漏了' } }]);
   assert.deepEqual(offers.acts.map(act => [act.label, act.named]), [['记下：先别动这条线程', true], ['记下：以后每个月的报表都要另外存一份到共享文件夹里面…', true]]);
+});
+
+test('[22] the list cannot be read for a moment: nobody says that he has spoken of the thread, and a permission of his that could not be taken down is told', async () => {
+  const id = await unfinished('季度结算'), other = await unfinished('会务安排'), unread = async work => { app.stewardAgreementStore.invalidate(); const release = world.hold('agreements-v1.json', 999); try { return await work(); } finally { release(); } };
+  assert.ok((await add(await says('季度结算先别动'), { kind: 'hold', sessionId: id, quote: '季度结算先别动' })).ok);
+  // He asks for a step in a thread about which nothing was ever agreed. Then the round of the steward itself, for a thread that failed and for one that is not finished.
+  const step = await unread(() => talks('会务安排那条，用 PDF 交', [['steward_thread_continue', { sessionId: other, message: '用 PDF 交' }]])); assert.deepEqual(shown(step), [['接着办', 'agreed_unread', '会务安排', true]]); assert.equal((await app.loadSession(other)).messages.length, 2);
+  const failed = { ...stopped(other), kind: 'failed', payload: { source: 'session_turn', turnSeq: 1, errorClass: 'timeout' } }, session = await app.loadSession('steward');
+  for (const event of [failed, stopped(other)]) assert.deepEqual((await unread(() => app.stewardSelfServeInbox([event], session, world.config))).executed.map(row => row.result.reason), ['agreed_unread'], event.kind);
+  // His permission: the hold stays, and a line says that nothing was let go. No button of an empty step stands beside it. Other words with "可以" in them say nothing about a thread.
+  const go = await unread(() => talks('季度结算可以动了', [])); assert.deepEqual(go.actions.map(row => [row.tool, row.result.ok, row.result.error]), [['steward_agreement', false, 'agreements_unavailable']]); assert.deepEqual(go.acts, []); assert.match(await app.StewardHooks.holdReason(id), /先别动/);
+  const real = fs.promises.rename; fs.promises.rename = async (from, to) => { if (String(to).endsWith('agreements-v1.json')) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); return real.call(fs.promises, from, to); };
+  try { assert.deepEqual((await talks('季度结算可以动了', [])).actions.map(row => row.result.error), ['agreements_unavailable'], 'read, but it could not be saved'); } finally { fs.promises.rename = real; } assert.match(await app.StewardHooks.holdReason(id), /先别动/);
+  assert.deepEqual((await unread(() => talks('这件事可以再看看', []))).actions, []); assert.equal(lines(await talks('季度结算可以动了', []))[0][4], true);
 });
 
 // The routes as the server calls them, without a port.

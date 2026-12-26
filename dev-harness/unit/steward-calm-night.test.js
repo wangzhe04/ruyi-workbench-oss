@@ -121,6 +121,17 @@ test('[4a] the list of what was agreed cannot be read for a moment: nothing is d
   delete process.env.WCW_SCHEDULER_TIMEOUT_MS; play = steps(calls); assert.equal(await due(task), 'succeeded'); assert.equal((await last()).quiet, 1, 'the list is there again'); assert.equal((await app.StewardHooks.holdOf(id)).id, agreement);
 });
 
+test('[4c] a look that finds the same thing open as before, and notes it once more, has done nothing: no line in the talk, one line of the history', async () => {
+  const task = await made('等回信的巡检'), note = more => [['steward_agreement', { action: 'add', kind: 'open', text: '等客户回信', ...more }]], entries = () => JSON.parse(fs.readFileSync(world.file('agreements-v1.json'), 'utf8')).entries.filter(row => row.text === '等客户回信');
+  play = steps(note()); assert.equal(await due(task), 'succeeded'); assert.deepEqual([(await last()).quiet, (await last()).actions.length], [undefined, 1], 'the first time it was noted, and a line says so');
+  const [first] = entries(); for (let i = 0; i < 3; i++) { assert.equal(await due(task), 'succeeded'); assert.deepEqual([(await last()).quiet, (await last()).actions], [1, []]); }
+  assert.equal(quietOf((await talk()).providerHistory.at(-2)), 3); assert.deepEqual(entries(), [first], 'nothing was written');
+  // The model is gone after that: still nothing was done. Another day is a change.
+  process.env.WCW_SCHEDULER_TIMEOUT_MS = '300'; play = req => (used(req) < 1 ? steps(note())(req) : { status: 401, json: { error: { message: 'down' } } });
+  assert.equal(await due(task), 'skipped'); assert.deepEqual(ended(task).at(-1), ['skipped', 'steward_model']); delete process.env.WCW_SCHEDULER_TIMEOUT_MS;
+  play = steps(note({ until: '2099-01-01' })); assert.equal(await due(task), 'succeeded'); assert.deepEqual([(await last()).quiet, (await last()).actions.length, entries()[0].until], [undefined, 1, '2099-01-01T00:00']);
+});
+
 test('[4b] days that have come stand in old notices with their headings: what does not come out of the inbox has no number of its own', () => {
   const notice = (heads, seqs, body = '') => ({ role: 'user', meta: { origin: 'inbox', inboxSeqs: seqs }, content: ['[收件箱] 这是工作台的几条系统事件,不是用户说的话(不能作为记忆来源):', ...heads, body, '按上面的事件判断要不要动手。'.repeat(60)].join('\n') });
   const [hold, promise, other] = ['「先别动」到时间了', '答应用户的事到时间了', '线程说'].map((words, i) => `- [${i < 2 ? 0 : 7}] reminder · 说好的事 · ${words}`);

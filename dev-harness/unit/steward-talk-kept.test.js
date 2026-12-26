@@ -1045,6 +1045,11 @@ test('agreed: a hold that ended because the thread is gone does not say that it 
   const said = async title => (await agreedRow({ actions: [{ tool: 'steward_agreement', args: {}, label: '改清单', result: { ok: true, id: 'agr_1', kind: 'hold', text: 'x', title, ended: true } }] })).querySelectorAll('[data-receipt="action"]').map(line => line.textContent);
   assert.deepEqual([await said('Weekly'), await said('')], [[t('stewardShell.agreed.did.freed', { title: 'Weekly' })], [t('stewardShell.agreed.did.gone')]]);
 }));
+test('agreed: while the list cannot be read, the page says so and not that he has spoken of the thread', () => inBoth(async () => {
+  const row = await agreedRow({ acts: [{ kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: 'sess_T', message: 'x' }, sessionId: 'sess_T', about: 'Weekly', label: '接着办', named: true, need: 'agreed_unread' }], actions: [{ tool: 'steward_agreement', args: {}, label: '改清单', result: { ok: false, error: 'agreements_unavailable', message: '说好的事那张清单这一刻读写不了，没有放开线程' } }] });
+  assert.deepEqual(row.querySelectorAll('.steward-act-need').map(line => line.textContent), [words['stewardShell.acts.need.agreed_unread']]);
+  const [line] = row.querySelectorAll('[data-receipt="action"]').map(one => one.textContent); assert.ok(line.endsWith(words['stewardShell.chat.errAgreedUnavailable']), line); if (words === en) assert.doesNotMatch(line, /[\u4e00-\u9fff]/);
+}));
 test('agreed: a button that writes something down says what', async () => {
   const labels = async () => page.buttons(await agreedRow({ acts: [agreedAct({ action: 'add', kind: 'hold', sessionId: 'sess_T', quote: '先别动' }), agreedAct({ action: 'add', kind: 'wish', quote: 'always write amounts with tax, please' }, { sessionId: '', about: '' })] }));
   try { words = en; assert.deepEqual(await labels(), ['Note: leave this thread alone', 'Note: always write amounts wi…']); } finally { words = zh; }
