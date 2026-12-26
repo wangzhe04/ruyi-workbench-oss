@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T05:50:59.883Z",
+  "generatedAt": "2026-12-26T08:50:02.965Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -4837,6 +4837,7 @@
         "dev-harness\\steward-no-model.browser.e2e.js",
         "dev-harness\\steward-presence-gate.e2e.js",
         "dev-harness\\steward-quickask-board.e2e.js",
+        "dev-harness\\steward-quiet-rounds.browser.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
         "dev-harness\\steward-restart-replay.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
@@ -5221,6 +5222,7 @@
         "dev-harness\\steward-no-model.browser.e2e.js",
         "dev-harness\\steward-presence-gate.e2e.js",
         "dev-harness\\steward-quickask-board.e2e.js",
+        "dev-harness\\steward-quiet-rounds.browser.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
         "dev-harness\\steward-restart-replay.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
@@ -5541,6 +5543,7 @@
         "dev-harness\\steward-inbox.e2e.js",
         "dev-harness\\steward-new-conversation.browser.e2e.js",
         "dev-harness\\steward-presence-gate.e2e.js",
+        "dev-harness\\steward-quiet-rounds.browser.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
         "dev-harness\\steward-restart-replay.e2e.js",
         "dev-harness\\steward-runner.e2e.js",

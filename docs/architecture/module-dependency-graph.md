@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 187 | 5953 | 5854 | 1266 | 66 | 0 | 1 |
+| 187 | 5961 | 5862 | 1267 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -151,7 +151,7 @@
 | 133 | `13c-overlay-routes.js` | transport | 12 | 16 | 4 |
 | 134 | `13d-core-domain-routes.js` | transport | 46 | 162 | 17 |
 | 135 | `13e-pretender-index.js` | transport | 61 | 45 | 9 |
-| 136 | `13i-steward-inbox.js` | transport | 98 | 43 | 13 |
+| 136 | `13i-steward-inbox.js` | transport | 98 | 44 | 13 |
 | 137 | `13j-steward-tool-base.js` | transport | 141 | 64 | 18 |
 | 138 | `13aa-steward-delivery.js` | unclassified | 11 | 37 | 7 |
 | 139 | `13k-steward-threads.js` | transport | 62 | 179 | 25 |
@@ -160,10 +160,10 @@
 | 142 | `13m-steward-runner-base.js` | transport | 64 | 27 | 9 |
 | 143 | `13n-steward-arbiter.js` | transport | 49 | 24 | 7 |
 | 144 | `13o-steward-runner-prompt.js` | transport | 27 | 72 | 19 |
-| 145 | `13p-steward-runner-actions.js` | transport | 47 | 76 | 15 |
+| 145 | `13p-steward-runner-actions.js` | transport | 51 | 78 | 15 |
 | 146 | `13p1-steward-checks.js` | unclassified | 25 | 26 | 13 |
-| 147 | `13q-steward-runner-turn.js` | transport | 72 | 118 | 24 |
-| 148 | `13h-steward-runner.js` | transport | 7 | 60 | 17 |
+| 147 | `13q-steward-runner-turn.js` | transport | 76 | 122 | 25 |
+| 148 | `13h-steward-runner.js` | transport | 7 | 61 | 17 |
 | 149 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
 | 150 | `13bu-memory-folders.js` | unclassified | 35 | 59 | 9 |
 | 151 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
@@ -1193,14 +1193,14 @@
 | `13h-steward-runner.js` | `13m-steward-runner-base.js` | backward | `STEWARD_TURN_DAY_MS`, `STEWARD_TURN_WINDOW_MS`, `stewardResumeRunner`, `stewardRunnerRuntime`, `stewardStopRunner` |
 | `13h-steward-runner.js` | `13n-steward-arbiter.js` | backward | `stewardAcquireTurnSlot`, `stewardArbiterPrioritize`, `stewardArbiterRefresh`, `stewardArbiterState`, `stewardArbiterWait`, `stewardArbiterWorkTogether`, `stewardCancelQueuedTurn` |
 | `13h-steward-runner.js` | `13o-steward-runner-prompt.js` | backward | `buildStewardSystemPrompt`, `stewardContextBudget`, `stewardVisitNotesPrompt` |
-| `13h-steward-runner.js` | `13p-steward-runner-actions.js` | backward | `stewardDayCost`, `stewardTurnsInWindow` |
+| `13h-steward-runner.js` | `13p-steward-runner-actions.js` | backward | `stewardDayCost`, `stewardShortenNotices`, `stewardTurnsInWindow` |
 | `13h-steward-runner.js` | `13q-steward-runner-turn.js` | backward | `runStewardTurn`, `stewardApplyThreadTier`, `stewardCatchUpAfterStart`, `stewardOnInboxBatch`, `stewardRelayChannelFor`, `stewardRelayDeliver`, `stewardResetConversation`, `stewardRetrySoon`, `stewardRetryState`, `stewardRunAct`, `stewardTalkOpen`, `stewardTalksList`, `stewardVisit` |
 | `13i-steward-inbox.js` | `00-boot.js` | backward | `EventStreamHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `crypto`, `fsp`, `nowIso`, `path`, `paths`, `safeJsonParse`, `text` |
 | `13i-steward-inbox.js` | `01-config.js` | backward | `STORAGE_READ_TRANSIENT`, `atomicWriteJson`, `readConfig`, `safeSessionId` |
 | `13i-steward-inbox.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
 | `13i-steward-inbox.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `13i-steward-inbox.js` | `01s-work-data-journals.js` | backward | `WorkDataJournals` |
-| `13i-steward-inbox.js` | `02-session-store.js` | backward | `readMissionChangesWithMeta`, `readSessionHeadResilient`, `repairMissionChangeTornTail`, `sealedFileOnly`, `sessionMissionId`, `sessionTextPrefix` |
+| `13i-steward-inbox.js` | `02-session-store.js` | backward | `readMissionChangesWithMeta`, `readSessionHeadResilient`, `repairMissionChangeTornTail`, `sealedFileOnly`, `sessionMissionId`, `sessionSchedulerTurnReceipt`, `sessionTextPrefix` |
 | `13i-steward-inbox.js` | `02d-session-overrides.js` | backward | `applySessionPermissionModeOverride`, `stewardWatchOf` |
 | `13i-steward-inbox.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent`, `turnOutcomePending`, `turnSettlers` |
 | `13i-steward-inbox.js` | `06i-steward-core.js` | backward | `STEWARD_EVENT_KINDS`, `STEWARD_SESSION_ID`, `StewardHooks`, `stewardCoveringLastTurn`, `stewardSanitizeText`, `stewardWatchedThread`, `threadOriginOf` |
@@ -1325,9 +1325,9 @@
 | `13p-steward-runner-actions.js` | `02d-session-overrides.js` | backward | `stewardWatchOf` |
 | `13p-steward-runner-actions.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `13p-steward-runner-actions.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent`, `turnOutcomePending`, `turnSettlers` |
-| `13p-steward-runner-actions.js` | `06b-prompt-registry.js` | backward | `getPromptPack` |
+| `13p-steward-runner-actions.js` | `06b-prompt-registry.js` | backward | `PROMPT_ZH`, `getPromptPack` |
 | `13p-steward-runner-actions.js` | `06i-steward-core.js` | backward | `STEWARD_EXEMPT_CATEGORY_LABELS`, `STEWARD_SESSION_ID`, `StewardHooks`, `stewardActConfirmSpec`, `stewardAsksYouForThread`, `stewardForeignProjection`, `stewardHumanizeIds`, `stewardMayAct`, `stewardPermissionLabel`, `stewardSanitizeBlock`, `stewardSanitizeText`, `stewardStoppedRefusal`, `stewardStoppedTarget`, `stewardWatchedThread` |
-| `13p-steward-runner-actions.js` | `06j-scheduler-core.js` | backward | `schedulerMayHaveExecuted` |
+| `13p-steward-runner-actions.js` | `06j-scheduler-core.js` | backward | `SchedulerHooks`, `schedulerMayHaveExecuted` |
 | `13p-steward-runner-actions.js` | `13g-steward.js` | backward | `stewardTaintGateApplies` |
 | `13p-steward-runner-actions.js` | `13i-steward-inbox.js` | backward | `stewardThreadBackgroundBusy` |
 | `13p-steward-runner-actions.js` | `13j-steward-tool-base.js` | backward | `stewardAppendDecision`, `stewardCostStops`, `stewardFail`, `stewardLastAssistantText`, `stewardNoteCostStop`, `stewardQuickThread`, `stewardReadSessionHead`, `stewardThreadPermissionMode`, `stewardTurnTaintedBy` |
@@ -1347,7 +1347,7 @@
 | `13p1-steward-checks.js` | `13k-steward-threads.js` | backward | `stewardUserDirected` |
 | `13p1-steward-checks.js` | `13m-steward-runner-base.js` | backward | `stewardResolveRoute` |
 | `13p1-steward-checks.js` | `13p-steward-runner-actions.js` | backward | `stewardDisplayTitleOf` |
-| `13q-steward-runner-turn.js` | `00-boot.js` | backward | `OVERLAY_ID`, `RUYI_EVENTS`, `WorkDataMaintenanceHooks`, `crypto`, `fsp`, `makeId`, `nowIso`, `path`, `runKeyedChain` |
+| `13q-steward-runner-turn.js` | `00-boot.js` | backward | `OVERLAY_ID`, `RUYI_EVENTS`, `WorkDataMaintenanceHooks`, `crypto`, `fsp`, `localTurnTimeParts`, `makeId`, `nowIso`, `path`, `runKeyedChain` |
 | `13q-steward-runner-turn.js` | `01-config.js` | backward | `atomicWriteJson`, `configValueEquals`, `isStorageFailure`, `readConfig`, `safeSessionId`, `sessionPath`, `storageFailure` |
 | `13q-steward-runner-turn.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `13q-steward-runner-turn.js` | `02-session-store.js` | backward | `loadSession`, `mutateSession`, `readSessionNotes`, `sessionAutoSummary`, `sessionTextPrefix`, `turnEffectsApplied`, `waitMissionTurnSettled`, `writeSessionNotes` |
@@ -1355,6 +1355,7 @@
 | `13q-steward-runner-turn.js` | `02e-session-engine-route.js` | backward | `normalizeSessionEngineRoute`, `sessionModelState` |
 | `13q-steward-runner-turn.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `13q-steward-runner-turn.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent`, `normalizeQuestionAnswer`, `pendingPermissions`, `pendingQuestions`, `promptDeadlineIsReal`, `questionNeedsCard`, `stopSession`, `turnSettlers` |
+| `13q-steward-runner-turn.js` | `06b-prompt-registry.js` | backward | `getPromptPack` |
 | `13q-steward-runner-turn.js` | `06i-steward-core.js` | backward | `STEWARD_DIGEST_LIMITS`, `STEWARD_EVENT_KINDS`, `STEWARD_SESSION_ID`, `StewardHooks`, `stewardOpenAiFallback`, `stewardPendingOneLine`, `stewardSanitizeText`, `stewardThreadEngineRoute`, `waitReasonFor` |
 | `13q-steward-runner-turn.js` | `06j-scheduler-core.js` | backward | `SchedulerHooks` |
 | `13q-steward-runner-turn.js` | `07-autonomy.js` | backward | `nativeToolTier` |
@@ -1370,7 +1371,7 @@
 | `13q-steward-runner-turn.js` | `13m-steward-runner-base.js` | backward | `STEWARD_ACTION_HOOKS`, `STEWARD_BLOCKING_DEBOUNCE_MS`, `STEWARD_DEBOUNCE_MS`, `STEWARD_DIGEST_KIND_TEXT`, `STEWARD_INBOX_EVENTS_PER_TURN`, `STEWARD_PENDING_LIST_MAX`, `STEWARD_PREEMPT_WAIT_MS`, `STEWARD_QUICK_DEBOUNCE_MS`, `STEWARD_REPLAY_MAX`, `STEWARD_TOOL_LABELS`, `STEWARD_USER_QUEUE_WAIT_MS`, `STEWARD_VIEW_HELD_MAX`, `STEWARD_VIEW_RECHECK_MS`, `STEWARD_VISITS_DIR`, `STEWARD_VISITS_KEEP`, `STEWARD_VISIT_DIGEST_MAX`, `STEWARD_VISIT_SCHEMA`, `ensureStewardSession`, `stewardAbortInflight`, `stewardHandled`, `stewardNoteHandled`, `stewardOpenHandled`, `stewardReplayRank`, `stewardRunnerRuntime`, `stewardSeqOf`, `stewardUnhandledRows`, `stewardWaitingSeqs` |
 | `13q-steward-runner-turn.js` | `13n-steward-arbiter.js` | backward | `stewardArbiterWait` |
 | `13q-steward-runner-turn.js` | `13o-steward-runner-prompt.js` | backward | `stewardActLabel`, `stewardParseReply`, `stewardThreadDigestRows` |
-| `13q-steward-runner-turn.js` | `13p-steward-runner-actions.js` | backward | `stewardAlignActs`, `stewardCircuitCheck`, `stewardDisplayTitleOf`, `stewardDowngradeActions`, `stewardExecuteActions`, `stewardFailedActionNote`, `stewardHumanizeSay`, `stewardInboxMessage`, `stewardLastAssistantContent`, `stewardLastAssistantFinalSegment`, `stewardPlainStates`, `stewardRecoveryEvents`, `stewardReplaceDeadDecideActs`, `stewardSayWithoutButtons`, `stewardSelfServeInbox`, `stewardStampReply`, `stewardTriggerStamp` |
+| `13q-steward-runner-turn.js` | `13p-steward-runner-actions.js` | backward | `stewardAlignActs`, `stewardCircuitCheck`, `stewardDisplayTitleOf`, `stewardDowngradeActions`, `stewardExecuteActions`, `stewardFailedActionNote`, `stewardHumanizeSay`, `stewardInboxMessage`, `stewardIsRound`, `stewardLastAssistantContent`, `stewardLastAssistantFinalSegment`, `stewardPlainStates`, `stewardPlainToolNames`, `stewardRecoveryEvents`, `stewardReplaceDeadDecideActs`, `stewardSayWithoutButtons`, `stewardSelfServeInbox`, `stewardStampReply`, `stewardTriggerStamp` |
 | `13r-event-stream.js` | `00-boot.js` | backward | `EventStreamHooks`, `OVERLAY_ID`, `RUYI_EVENTS`, `URL`, `apiFailure`, `nowIso` |
 | `13r-event-stream.js` | `01-config.js` | backward | `safeSessionId`, `send` |
 | `13r-event-stream.js` | `02-session-store.js` | backward | `readMissionSessionHead`, `sessionDisplayTitle`, `sessionMissionId`, `sessionTextPrefix` |

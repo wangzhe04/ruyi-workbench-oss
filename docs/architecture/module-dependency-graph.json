@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 187,
-    "providedSymbols": 5953,
-    "requiredSymbols": 5854,
-    "edges": 1266,
+    "providedSymbols": 5961,
+    "requiredSymbols": 5862,
+    "edges": 1267,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -29224,6 +29224,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionSchedulerTurnReceipt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
@@ -34568,6 +34575,7 @@
         "STEWARD_EXEMPT_FENCE_CLOSE",
         "STEWARD_EXEMPT_FENCE_OPEN",
         "STEWARD_EXEMPT_OPEN_THREAD_LABEL",
+        "STEWARD_NOTICE_SHORT_FROM",
         "STEWARD_SHOWN_LABELS",
         "stewardActVerb",
         "stewardAlignActs",
@@ -34587,6 +34595,7 @@
         "stewardHourWindowFull",
         "stewardHumanizeSay",
         "stewardInboxMessage",
+        "stewardIsRound",
         "stewardLastAssistantContent",
         "stewardLastAssistantFinalSegment",
         "stewardMoney",
@@ -34602,6 +34611,8 @@
         "stewardSelfServeInbox",
         "stewardSelfServeKey",
         "stewardSelfServePlan",
+        "stewardShortenNotice",
+        "stewardShortenNotices",
         "stewardShowAnswerAct",
         "stewardStampReply",
         "stewardTargetPermission",
@@ -34775,6 +34786,13 @@
           ]
         },
         {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "PROMPT_ZH",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06i-steward-core.js",
           "symbol": "STEWARD_EXEMPT_CATEGORY_LABELS",
           "kinds": [
@@ -34870,6 +34888,13 @@
           "symbol": "stewardWatchedThread",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SchedulerHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -35395,6 +35420,7 @@
         "stewardDelegationReceiptLabel",
         "stewardDelegationToolCalls",
         "stewardEnsureOpenAiRoute",
+        "stewardFoldQuietRound",
         "stewardForgetAttempt",
         "stewardHoldViewedEvents",
         "stewardInboxDebounceMs",
@@ -35404,7 +35430,9 @@
         "stewardMergeDelegationReceipts",
         "stewardNextBatch",
         "stewardNoteRefusal",
+        "stewardNoticeAt",
         "stewardOnInboxBatch",
+        "stewardOnlyLooked",
         "stewardOnlyLooks",
         "stewardPauseAfterFailure",
         "stewardPendingList",
@@ -35426,6 +35454,7 @@
         "stewardSameTurn",
         "stewardScheduleInboxDrain",
         "stewardSetAside",
+        "stewardSilentWords",
         "stewardStillOpen",
         "stewardTalkOpen",
         "stewardTalkRead",
@@ -35456,6 +35485,13 @@
           "symbol": "fsp",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "localTurnTimeParts",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -35708,6 +35744,13 @@
           "symbol": "turnSettlers",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "getPromptPack",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -36210,6 +36253,13 @@
         },
         {
           "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardIsRound",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
           "symbol": "stewardLastAssistantContent",
           "kinds": [
             "call"
@@ -36225,6 +36275,13 @@
         {
           "provider": "13p-steward-runner-actions.js",
           "symbol": "stewardPlainStates",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardPlainToolNames",
           "kinds": [
             "call"
           ]
@@ -36609,6 +36666,13 @@
           "symbol": "stewardDayCost",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardShortenNotices",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -59923,6 +59987,7 @@
       "to": "13p-steward-runner-actions.js",
       "symbols": [
         "stewardDayCost",
+        "stewardShortenNotices",
         "stewardTurnsInWindow"
       ],
       "direction": "backward"
@@ -60010,6 +60075,7 @@
         "repairMissionChangeTornTail",
         "sealedFileOnly",
         "sessionMissionId",
+        "sessionSchedulerTurnReceipt",
         "sessionTextPrefix"
       ],
       "direction": "backward"
@@ -61480,6 +61546,7 @@
       "from": "13p-steward-runner-actions.js",
       "to": "06b-prompt-registry.js",
       "symbols": [
+        "PROMPT_ZH",
         "getPromptPack"
       ],
       "direction": "backward"
@@ -61509,6 +61576,7 @@
       "from": "13p-steward-runner-actions.js",
       "to": "06j-scheduler-core.js",
       "symbols": [
+        "SchedulerHooks",
         "schedulerMayHaveExecuted"
       ],
       "direction": "backward"
@@ -61719,6 +61787,7 @@
         "WorkDataMaintenanceHooks",
         "crypto",
         "fsp",
+        "localTurnTimeParts",
         "makeId",
         "nowIso",
         "path",
@@ -61801,6 +61870,14 @@
         "questionNeedsCard",
         "stopSession",
         "turnSettlers"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13q-steward-runner-turn.js",
+      "to": "06b-prompt-registry.js",
+      "symbols": [
+        "getPromptPack"
       ],
       "direction": "backward"
     },
@@ -61984,9 +62061,11 @@
         "stewardFailedActionNote",
         "stewardHumanizeSay",
         "stewardInboxMessage",
+        "stewardIsRound",
         "stewardLastAssistantContent",
         "stewardLastAssistantFinalSegment",
         "stewardPlainStates",
+        "stewardPlainToolNames",
         "stewardRecoveryEvents",
         "stewardReplaceDeadDecideActs",
         "stewardSayWithoutButtons",

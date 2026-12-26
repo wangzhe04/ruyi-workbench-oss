@@ -4,6 +4,7 @@
 //
 //   node dev-harness/steward-long-run.e2e.js                                    26 half hours, about 60 wakes, about 40 seconds
 //   node dev-harness/steward-long-run.e2e.js --wakes 480 [--out <folder>]       about five days; prints the memory after a forced collection
+//   node dev-harness/steward-long-run.e2e.js --quiet-only 50 --window 1000000   only the calm part: what 50 rounds add to the history and what a day of them costs
 //   STEWARD_LONG_RUN_STRICT=1                                                   what is listed in NOT_YET counts as a failure too
 //
 // What it checks (plan 170, chapter 7):
@@ -14,6 +15,9 @@
 //   [rounds]  the round every half hour is held every half hour. Before plan 170-2 a task ran 24 times a day at most: counted from midnight it
 //             ended at noon, without a word (now 13s schedulerDayFull; the limits by themselves are in unit/scheduler-day-limits.test.js).
 //   [once]    no event of the inbox is told in two turns that both succeeded.
+//   [quiet]   at the end the three threads rest and the rounds find nothing. Such rounds become one line of the history for the model; before plan
+//             170-8 each of them left its notice, its looks and its answer there, some 1500 tokens every half hour. Old notices of the busy part
+//             are shortened when the old tool results are.
 // What it cannot say: the times of files stay real while the clock is hours ahead, so cleaning up by age and the memory of five days are not proved.
 // The day starts at five past midnight, so that the 25th round falls into the same day whenever this test runs.
 require('./lib/self-isolate-home.js');
@@ -29,7 +33,8 @@ const NOT_YET = new Set([]);
 const t = createRunner('STEWARD LONG RUN'), { ok } = t;
 const option = name => { const at = process.argv.indexOf('--' + name); return at < 0 ? '' : String(process.argv[at + 1] || ''); };
 const LONG_WAKES = Number(option('wakes')) || 0, OUT = option('out');
-const HALF_HOURS = LONG_WAKES ? 7 * 48 : 26;                 // the long run ends at its number of wakes; seven days are only the outer limit
+const QUIET_ONLY = Number(option('quiet-only')) || 0, QUIET = QUIET_ONLY || 8;   // rounds of the calm part
+const HALF_HOURS = QUIET_ONLY ? 2 : LONG_WAKES ? 7 * 48 : 26;                 // the long run ends at its number of wakes; seven days are only the outer limit
 const WINDOW = Number(option('window')) || 100000;           // tokens of the played model; the steward has 60 % of it before it summarises
 const FEWEST_COMPACTIONS = 7;
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-steward-days-')), DATA = path.join(ROOT, 'data'), WORK = path.join(ROOT, 'work');
@@ -69,13 +74,21 @@ const holds = (messages, words) => messages.some(message => { const all = textOf
 // ── the played models: three working threads, the thread of the round, the steward, and the one that writes its summary ──
 const wakes = [], heard = new Set(), compactions = [], toolErrors = [], threads = { A: '', B: '', C: '', round: '' }, turnsOf = { A: 0, B: 0, C: 0, round: 0 };
 const NAMES = [['A', '合同清单一号线', '整理合同清单'], ['B', '供应商报价二号线', '核对供应商报价'], ['C', '月度分析三号线', '写月度分析']];
-let scheduleId = '', lastRequest = null, now = 0;
+let scheduleId = '', lastRequest = null, now = 0, calm = false, historyNow = 0, shortened = false;
+// What the requests of the steward cost: a provider reads again from its cache what begins like the request before, message by message.
+const spent = { requests: 0, tokens: 0, cached: 0 };
+let sentBefore = [];
+function count(messages, toolText, total) {
+  const parts = [toolText, ...messages.map(message => JSON.stringify(message))], same = parts.findIndex((part, i) => part !== sentBefore[i]);
+  spent.requests += 1; spent.tokens += total; spent.cached += parts.slice(0, same < 0 ? parts.length : same).reduce((sum, part) => sum + tokens(part), 0); sentBefore = parts;
+}
+const yuan = part => Math.round(((part.tokens - part.cached) * 2 + part.cached * 0.2) / 1e4) / 100;   // 2 yuan for a million tokens, 0.2 from the cache, as in plan 170
 const sessionIn = text => (/"sessionId":\s*"(sess_[a-z0-9]+)"/i.exec(text) || [])[1] || '';
 
 function answer(req) {
   const messages = req.body.messages || [], toolText = JSON.stringify(req.body.tools || []);
   const system = messages.filter(message => message.role === 'system').map(textOf).join('\n'), last = messages.length ? textOf(messages.at(-1)) : '';
-  const total = messages.reduce((sum, message) => sum + 4 + tokens(textOf(message)) + (message.tool_calls ? tokens(JSON.stringify(message.tool_calls)) : 0), 0) + tokens(toolText);
+  const weigh = list => list.reduce((sum, message) => sum + 4 + tokens(textOf(message)) + (message.tool_calls ? tokens(JSON.stringify(message.tool_calls)) : 0), 0), total = weigh(messages) + tokens(toolText);
   const finish = text => [...textFrames(text), usageFrame({ prompt_tokens: total, completion_tokens: tokens(text) })];
   if (/压缩成一份交接笔记/.test(last)) {
     compactions.push({ wake: wakes.length });
@@ -83,6 +96,9 @@ function answer(req) {
     return finish(`①已经做出的决定\n- 开了三条线程：整理合同清单、核对供应商报价、写月度分析，建了半小时一次的巡检。\n②已经递出去的话\n- 递给三条线程：「接着做下一段」。\n③仍未完成的事项\n- 三条线程还在做，等它们收工。${kept}`);
   }
   if (!(/我是如意/.test(system) && toolText.includes('steward_thread_new'))) return thread(messages, last, total, finish, !!req.body.tools?.length);
+  count(messages, toolText, total);
+  historyNow = weigh(messages.slice(0, -1).filter(message => message.role !== 'system'));                 // without the newest message, which carries the overview of the moment
+  shortened ||= holds(messages, '旧通知,只留标题');
   return steward(req, messages, total, finish);
 }
 function thread(messages, last, total, finish, hasTools) {
@@ -92,7 +108,7 @@ function thread(messages, last, total, finish, hasTools) {
   const who = /巡检轮/.test(said) ? 'round' : (NAMES.find(([, name]) => said.includes(name)) || ['C'])[0];
   if (fresh) turnsOf[who] += 1;
   const turn = turnsOf[who];
-  if (who === 'round') return finish(`第 ${turn} 轮巡检：三条线程都在推进，没有报错。`);
+  if (who === 'round') return finish(calm ? `第 ${turn} 轮巡检：三条线程都停着，没有新的一段，没有报错。` : `第 ${turn} 轮巡检：三条线程都在推进，没有报错。`);
   if (turn % 20 === 7 && fresh) return [...toolCallFrames('request_user_input', { questions: [{ id: 'q' + turn, header: '写法', question: '差异项放在正文里还是放附表?', answerMode: 'single', options: [{ id: 'main', label: '正文' }, { id: 'app', label: '附表' }], allowOther: true }] }, `call_q_${who}_${turn}`), usageFrame({ prompt_tokens: total, completion_tokens: 60 })];
   return finish(`第 ${turn} 段做完了。\n${prose(1800 + random(3200))}\n下一段可以接着做。`);
 }
@@ -121,6 +137,13 @@ function steward(req, messages, total, finish) {
   const asking = /needs_you/.test(own) && ['A', 'B', 'C'].find(key => threads[key] && own.includes(threads[key]));
   if (asking) return step ? done('写法的问题已经替你定了：放附表。') : call('steward_thread_continue', { sessionId: threads[asking], message: '附表', answerBasis: { judgement: '只是排版怎么放，附表更清楚。' } });
   const mentioned = own.match(/sess_[a-z0-9]+/gi) || [];
+  if (calm && /第 \d+ 轮巡检/.test(own)) {
+    const next = threads[['A', 'B', 'C'][turnsOf.round % 3]];
+    if (step === 0) return call('steward_thread_status', { sessionId: next });
+    if (step === 1 && turnsOf.round % 4 === 0) return call('steward_thread_read', { sessionId: next, tail: 2, maxChars: 4000 });
+    if (!/空字串/.test(own)) return done('看过了，三条都停着，没有要你管的。');      // it is told to write one line, or that it may leave it out
+    wake.doneAt = Date.now(); return finish(JSON.stringify({ say: '', why: '', acts: [], actions: [] }));
+  }
   if (/第 \d+ 轮巡检/.test(own)) {
     threads.round ||= mentioned.find(id => !Object.values(threads).includes(id)) || '';
     const next = threads[['A', 'B', 'C'][turnsOf.round % 3]], deep = turnsOf.round % 4 === 0;
@@ -196,6 +219,20 @@ async function halfHour() {
   if (roundsLeftOut() === leftOut) await until(() => wakes.length > woken + 1 && wakes.at(-1).doneAt, 5000);
   return true;
 }
+// Half hours in which the round finds nothing. Returns what they have added to the history (seen in two sentences of the person around them) and cost.
+async function quietRounds(rounds) {
+  await until(() => wakes.at(-1).doneAt, 5000); calm = true;
+  const size = async () => { await sleep(300); await say('没事，随便问一句。'); return { tokens: historyNow, summaries: compactions.length }; };   // 300: a person who speaks into a round stops it, and it is done again
+  await halfHour(); const before = await size(), from = { ...spent };
+  for (let i = 0; i < rounds; i++) {
+    const woken = wakes.length; await clock({ advance: 30 * 60 * 1000 - (now % (30 * 60 * 1000)) + 5000 });
+    if (!await until(() => wakes.length > woken && wakes.at(-1).doneAt, 20000)) break;
+    await sleep(60);                                          // the answer is stored
+  }
+  const cost = Object.fromEntries(Object.keys(spent).map(key => [key, spent[key] - from[key]])), after = await size();
+  const lines = lastRequest.messages.map(textOf).flatMap(text => (/^\[收件箱\].*定时巡检 (\d+) 次/.exec(text) || []).slice(1).map(Number));
+  return { rounds, more: Math.round(after.tokens - before.tokens), summaries: after.summaries - before.summaries, history: Math.round(after.tokens), lines, requests: cost.requests, yuanPerDay: Math.round(yuan(cost) / rounds * 48 * 100) / 100, withoutCachePerDay: Math.round(cost.tokens * 2 / 1e6 / rounds * 48 * 100) / 100 };
+}
 function check(name, good, label) {
   if (!NOT_YET.has(name) || process.env.STEWARD_LONG_RUN_STRICT === '1') return ok(good, `[${name}] ${label}`);
   if (good) return t.fail(`[${name}] ${label} - this works now: take "${name}" out of NOT_YET in this file`);
@@ -222,6 +259,11 @@ function check(name, good, label) {
       if (LONG_WAKES && wakes.length - samples.at(-1).wakes >= 40) { await sample(); console.log(JSON.stringify(samples.at(-1))); }
     }
     await sample();
+    if (QUIET_ONLY) {
+      const quiet = await quietRounds(QUIET); console.log(JSON.stringify(quiet)); const most = 1000 * Math.ceil(QUIET / 50);   // once a day the steward is asked which thread takes the round: that is an act and stays
+      check('quiet', quiet.more < most, `${QUIET} rounds in which nothing happened add less than ${most} tokens to the history (${quiet.more})`);
+      return;
+    }
     const seconds = Math.round((Date.now() - startedAt) / 1000), messages = lastRequest.messages, summaries = new Set(compactions.map(row => row.wake)).size;
     const rounds = firesOfTheRound(), held = rounds.filter(row => row.outcome === 'succeeded').length, kept = WISHES.filter(wish => holds(messages, wish)), said = WISHES.filter(wish => heard.has(wish)), once = toldTwice(), silentThreads = rowsOf('steward', 'inbox-v1.ndjson').filter(row => row.payload?.errorClass === 'idle_timeout').length;
     const result = { seconds, halfHours, wakes: wakes.length, summaries, rounds: { due: halfHours, held, leftOut: roundsLeftOut() }, wishes: { said: said.length, kept }, turnsOf, toolErrors, tokens: wakes.map(row => Math.round(row.tokens)), samples };
@@ -238,6 +280,9 @@ function check(name, good, label) {
     ok(silentThreads === 0, `[frame] the jumps of the clock were not taken for silence of a working thread (${silentThreads})`);
     ok(once.told > 0 && once.twice.length === 0, `[once] no event of the inbox was told in two turns that succeeded (${once.told} told, twice: ${once.twice.join(', ') || 'none'})`);
     check('words', kept.length === WISHES.length, `the last request holds all ${WISHES.length} wishes that were said on the way (${kept.length})`);
+    check('quiet', shortened, 'an old notice of the inbox reached the model with its headings only');
+    const quiet = await quietRounds(QUIET);
+    check('quiet', quiet.more < 1000 && quiet.summaries === 0 && quiet.lines.at(-1) === QUIET, `${QUIET} rounds in which nothing happened are one line of the history and add less than 1000 tokens (${JSON.stringify(quiet)})`);
     check('rounds', held === halfHours, `the round was held in every one of the ${halfHours} half hours (${held}; left out: ${roundsLeftOut()})`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally {

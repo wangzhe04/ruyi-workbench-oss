@@ -8112,6 +8112,7 @@
   ,"settings.catalog.desktopPauseOnPerson": "我一动鼠标或键盘，它就停手"
   ,"settings.catalog.desktopPauseOnPerson.hint": "如意动手的中途，你动一下鼠标或按一个键，它就放开并等着，你点「让它继续」才接着动。轻微的抖动不算。出厂关着，关着时停下它靠上面的停止键。"
   ,"capability.noStopKey": "（旧组件，没有停止键）"
+  ,"stewardShell.chat.quietRounds": "定时巡检 {{count}} 次，管家没有动手，也没有要说的。最近一次 {{time}}。"
   ,"stewardShell.retry.next": "{{why}}已经试了 {{tries}} 次，{{time}} 再试。"
   ,"stewardShell.retry.now": "{{why}}已经试了 {{tries}} 次，正在再试。"
   ,"stewardShell.retry.down": "管家的模型连不上。"

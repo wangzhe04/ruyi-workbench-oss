@@ -8112,6 +8112,7 @@
   ,"settings.catalog.desktopPauseOnPerson": "Let go when I use the mouse or keyboard"
   ,"settings.catalog.desktopPauseOnPerson.hint": "If you move the mouse or press a key while Ruyi is acting, it lets go and waits until you click \"Let it go on\". A slight tremble does not count. Off as shipped; the stop key above works either way."
   ,"capability.noStopKey": " (older component, no stop key)"
+  ,"stewardShell.chat.quietRounds": "Scheduled rounds: {{count}}. The steward changed nothing and had nothing to report. Last one: {{time}}."
   ,"stewardShell.retry.next": "{{why}} Attempts so far: {{tries}}. Next one at {{time}}."
   ,"stewardShell.retry.now": "{{why}} Attempts so far: {{tries}}. Trying again now."
   ,"stewardShell.retry.down": "The steward's model cannot be reached."

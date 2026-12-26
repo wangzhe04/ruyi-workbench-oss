@@ -919,7 +919,28 @@ function stewardDecideNudgeNote(row, title) {
   return `> 追问:${who}这条权限请求上一回合你没有表态,它还停着等。用户不在跟前,这是你的事:用 steward_decide 判断 —— 确属线程受托的那件事就放行(命中豁免的按代批规则带 riskNote),明显越出受托范围就拒绝并写明理由;只有工具回 propose_required、或你确实判断不了,才交给用户,并在 say 里一句话说清卡在哪。`;
 }
 
-async function stewardInboxMessage(events, config, selfServeNotes) {
+// ── 定时巡检(170-8)──
+// 这一条是不是定时巡检好好跑完的回报:由程序认(哪条任务起的、一小时内还会不会再来、有没有写出文件),不问模型。
+const stewardIsRound = evt => Boolean(evt && evt.kind === 'done' && evt.payload?.scheduled && evt.payload.aborted !== true && !evt.payload.deliverable?.files?.length
+  && SchedulerHooks.comesAgainSoon?.(evt.payload.scheduled) === true);
+// 旧通知和旧工具结果在同一时刻缩短(10 evaporateHistory 的那条界线 end 以前),回缩短了几条。最新的一条总是整条留着:管家可能正照着它做。
+// 留下第一行、每件事的标题行(「发生过什么」只记在那里)和时间;去掉的是线程的交付原文和给管家的要求。
+// 原文是线程自己写的,里面可能有一行长得像标题:只认号码对得上、全文只出现一次的,分不清的只报个数。
+const STEWARD_NOTICE_SHORT_FROM = 600;
+function stewardShortenNotices(history, end) {
+  const newest = history.findLastIndex(row => row && row.role === 'user' && row.meta?.origin === 'inbox' && !row.meta.quiet);
+  return history.slice(0, Math.max(0, Math.min(end, newest))).filter(stewardShortenNotice).length;
+}
+function stewardShortenNotice(row) {
+  const meta = row && row.role === 'user' ? row.meta : null, text = row && row.content;
+  if (meta?.origin !== 'inbox' || meta.quiet || meta.shortened || typeof text !== 'string' || text.length <= STEWARD_NOTICE_SHORT_FROM || text.includes('[管家已自理]')) return false;   // 工作台替用户做过什么写在那一段里:整条留着
+  const lines = text.split('\n'), seqs = Array.isArray(meta.inboxSeqs) ? meta.inboxSeqs : [], last = lines.at(-1), pack = lines[0].startsWith('[Inbox]') ? PROMPT_EN : PROMPT_ZH;
+  const heads = seqs.map(seq => lines.filter(line => line.startsWith(`- [${seq}] `))).filter(found => found.length === 1).map(found => found[0]);
+  row.content = [lines[0], ...heads, pack.steward.oldNotice({ more: seqs.length - heads.length }), ...(/^\[(?:本条消息发送于|Message sent) /.test(last) ? [last] : [])].join('\n');
+  row.meta = { ...meta, shortened: true };
+  return true;
+}
+async function stewardInboxMessage(events, config, selfServeNotes, round = false) {
   const pack = getPromptPack(config && config.locale);
   const rows = stewardForeignProjection(events.slice(-STEWARD_INBOX_EVENTS_PER_TURN));
   // 117l D5:一批事件里最多几十条,去重后逐个查一次会话头(与 stewardThreadDigestRows 同一读法)。
@@ -945,7 +966,7 @@ async function stewardInboxMessage(events, config, selfServeNotes) {
   // 否则模型会以为它拿到的就是全部。
   // 127 波 2-quater B1 ③:豁免摘录块与标题行同级,先计进 used、永不丢 —— 挤掉的只会是交付正文。
   const header = pack.steward.inboxHeader({ count: rows.length });
-  const trailer = pack.steward.inboxTrailer;
+  const trailer = pack.steward.inboxTrailer + (round ? pack.steward.inboxRound : '');
   const noteLines = notes.length ? ['[管家已自理] 下面这些事工作台已经按你勾的「管家可以自己做的事」处置过了:', ...notes] : [];
   let used = [header, ...headlines, ...exemptBlocks.filter(Boolean), ...untrustedNotes.filter(Boolean), ...nudgeNotes.filter(Boolean), ...noteLines, trailer].reduce((n, s) => n + String(s).length + 1, 0);
   const keepBody = new Array(rows.length).fill(false);
@@ -995,13 +1016,15 @@ async function stewardTriggerStamp(trigger, events) {
 
 // 把结构化结果落到管家会话最新一条助手消息的 meta 上(§11.3:「结构化结果落在 …助手消息的 meta」)。
 // 只在回合已经收尾后做(单管家并发 1 保证此刻没有在途回合),避免 116c 记过的读改写竞态。
-async function stewardStampReply(reply) {
+// settle(会话, 那条消息):盖章的同一次写里要一起做的事(13q);重放时会再叫一次。
+async function stewardStampReply(reply, settle) {
   // 128b:走 mutateSession(撤回插在读与存之间时在新读的副本上重放盖章,不被闸静默丢掉);失败照旧吞掉(旁路)。
   try {
     const written = await mutateSession(STEWARD_SESSION_ID, fresh => {
       const messages = Array.isArray(fresh.messages) ? fresh.messages : [];
       for (let i = messages.length - 1; i >= 0; i--) {
         if (messages[i] && messages[i].role === 'assistant') {
+          if (settle) settle(fresh, messages[i]);
           messages[i].steward = reply;
           return { value: String(messages[i].content || '') };
         }

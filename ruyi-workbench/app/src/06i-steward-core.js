@@ -3256,6 +3256,7 @@ function threadVisible(head, input) {
 //           buildSystemPrompt(session,config,ctx) -> {stable, volatile}(管家会话整段换掉普通提示词包)
 //           contextBudget(session,config,window) -> number(§11.2 预算 = min(配置, 模型窗口) 的触发线)
 //           visitNotesPrompt(config) -> string(到访内 L2 压缩用的摘要 prompt)
+//           shortenNotices(history, end) -> number(170-8:旧工具结果蒸发时,end 以前的旧事件通知一起缩短成标题;回缩短了几条)
 //           onInboxBatch(rows)(116b 每轮写完箱子后调,13h 去抖后起一个收件箱回合)
 //           onThreadSettled()(线程结果落定后补拍轮询；13i 注册)
 //           recoverWatchedThreads(config,{rowsOnly}) -> Promise<boolean>(启动时从线程持久委托重建未完成任务的处置机会;170-3:连同箱子里收到了、
