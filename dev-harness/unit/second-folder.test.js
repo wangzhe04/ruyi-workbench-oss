@@ -92,7 +92,7 @@ test('gone, moved, or suddenly around the own folder: it counts for nothing, and
   const t = await thread(), state = session => F.view(session || t.session, t.config).state, file = path.join(t.second, 'x.txt'), away = t.second + '-away';
   fs.renameSync(t.second, away); assert.equal(state(), 'gone'); assert.deepEqual([await t.may(file), await t.may(path.join(t.main, 'x.txt')), fs.existsSync(t.second)], [false, true, false]);
   const other = make('t' + count, 'other'); fs.symlinkSync(other, t.second, 'junction'); assert.equal(state(), 'moved'); assert.equal(await t.may(file), false, 'a junction was put in its place');
-  fs.rmdirSync(t.second); fs.renameSync(away, t.second); assert.equal(state(), 'ok'); assert.equal(await t.may(file), true);
+  fs[process.platform === 'win32' ? 'rmdirSync' : 'unlinkSync'](t.second); fs.renameSync(away, t.second); assert.equal(state(), 'ok'); assert.equal(await t.may(file), true);
   await F.readOnly(t.session.id); const within = { ...t.session, cwd: make('t' + count, 'more', 'work') };
   assert.equal(state(within), 'inside'); assert.equal((await S.guardFileToolPath(path.join(within.cwd, 'x.txt'), { session: within, config: t.config, effectivePermissionMode: 'default' }, { tool: 'file_write', write: true })).ok, true, 'the own folder is never held');
   assert.deepEqual(F.forClaude(within, t.config, [t.second]), { dirs: [], deny: [] });
@@ -241,7 +241,7 @@ test('a further folder of the settings that the second one does not allow to be 
   assert.deepEqual(given({ ...t.session, cwd: work }), [other, ownSub], 'the own folder lies in it: there is no rule, so what takes it along is left out as well');
   // Claude Code reads a leading ~ as the home folder.
   const kunde = make('home', 'kunde' + count), name = path.basename(kunde);
-  await F.add(t.session.id, kunde); config.additionalDirectories = ['~/' + name, '~\\' + name, '~', other];
+  await F.add(t.session.id, kunde); config.additionalDirectories = ['~/' + name, ...(process.platform === 'win32' ? ['~\\' + name] : []), '~', other];
   assert.deepEqual(given(t.session), config.additionalDirectories, 'may be changed: all of them');
   await F.readOnly(t.session.id);
   assert.deepEqual(given(t.session), ['~', other], 'read only: written with ~ it is left out like the full path');

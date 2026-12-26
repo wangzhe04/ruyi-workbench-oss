@@ -1441,7 +1441,7 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   // 撤销(rootSet:'read')不在此列:要能把改过的写回去。
   if (write && !(opts && opts.rootSet === 'read')) {
     // The second folder of the thread (03ab): read only there, or off in the settings, holds in every permission mode.
-    const held = SecondFolderHooks.refuses?.(real, session, config, opts?.whole);
+    const held = SecondFolderHooks.refuses?.(real, opts?.owner || session, config, opts?.whole);
     if (held) {
       logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-second-folder', pathLen: abs.length });
       return { ok: false, code: 'not-allowed', error: held };

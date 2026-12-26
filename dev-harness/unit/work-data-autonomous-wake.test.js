@@ -20,5 +20,5 @@ test('closed intake defers a new steward wake and does not arm another timer or 
 test('actual scheduler interval creates a fresh autonomous root after the configuring HTTP request ends',async()=>{
  const f=fixture(),scheduler={enabled:true,started:true,tasks:[{}],lateQueue:[],timer:null};let ticks=0,error;
  f.context.schedulerRuntime=scheduler;f.context.schedulerTickMs=()=>1000;f.context.schedulerTick=async()=>{try{await f.m.run('scheduler-fire',async()=>{ticks++;});}catch(e){error=e.code;}};
- vm.runInContext(functionBlock(read('13s-scheduler.js'),'schedulerEnsureTimer'),f.context);await f.m.run('http',async()=>f.context.schedulerEnsureTimer());f.intervals[0].callback();for(let i=0;i<4;i++)await tick();assert.equal(ticks,1,error);
+ vm.runInContext(functionBlock(read('13s-scheduler.js'),'schedulerTickNow')+'\n'+functionBlock(read('13s-scheduler.js'),'schedulerEnsureTimer'),f.context);await f.m.run('http',async()=>f.context.schedulerEnsureTimer());f.intervals[0].callback();for(let i=0;i<4;i++)await tick();assert.equal(ticks,1,error);
 });

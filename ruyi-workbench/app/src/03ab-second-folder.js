@@ -207,9 +207,16 @@ const SecondFolder = (() => {
       return '';
     } catch { return name; }   // the list cannot be written: said, and the move goes on
   }
+  // A thread that has not talked yet moves into its own copy with its own id (13bt), so carry does not run. Once it stands outside here,
+  // its old row would open it for changes again: keep it read only, as carry does, when the old own folder was this one or lay in it.
+  async function carryOwn(session, config) {
+    const row = rowOf(session?.id);
+    if (!row?.real || !row.edit || !inside(mainOf(session, config, row.real), row.real)) return;
+    await change(session.id, now => (now.real && now.edit ? { ...now, edit: false } : now));
+  }
   RUYI_EVENTS.subscribe((name, payload) => { if (name === 'thread.removed' && rowOf(payload?.sessionId)) change(payload.sessionId, () => null).catch(() => {}); });
   // The modules between 03 and 13 reach it through the hooks: a call by name would pull this file into their ring.
-  Object.assign(SecondFolderHooks, { has: session => !!rowOf(session?.id)?.real, root, earlier, covers, refuses, forClaude, bars, named, note, carry,
+  Object.assign(SecondFolderHooks, { has: session => !!rowOf(session?.id)?.real, root, earlier, covers, refuses, forClaude, bars, named, note, carry, carryOwn,
     nameOf: session => path.basename(rowOf(session?.id)?.path || '') });
   return Object.freeze({ view, root, forClaude, named, note, objection, add, readOnly, remove, store });
 })();

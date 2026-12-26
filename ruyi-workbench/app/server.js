@@ -24327,7 +24327,7 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   // 撤销(rootSet:'read')不在此列:要能把改过的写回去。
   if (write && !(opts && opts.rootSet === 'read')) {
     // The second folder of the thread (03ab): read only there, or off in the settings, holds in every permission mode.
-    const held = SecondFolderHooks.refuses?.(real, session, config, opts?.whole);
+    const held = SecondFolderHooks.refuses?.(real, opts?.owner || session, config, opts?.whole);
     if (held) {
       logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-second-folder', pathLen: abs.length });
       return { ok: false, code: 'not-allowed', error: held };
@@ -27773,9 +27773,16 @@ const SecondFolder = (() => {
       return '';
     } catch { return name; }   // the list cannot be written: said, and the move goes on
   }
+  // A thread that has not talked yet moves into its own copy with its own id (13bt), so carry does not run. Once it stands outside here,
+  // its old row would open it for changes again: keep it read only, as carry does, when the old own folder was this one or lay in it.
+  async function carryOwn(session, config) {
+    const row = rowOf(session?.id);
+    if (!row?.real || !row.edit || !inside(mainOf(session, config, row.real), row.real)) return;
+    await change(session.id, now => (now.real && now.edit ? { ...now, edit: false } : now));
+  }
   RUYI_EVENTS.subscribe((name, payload) => { if (name === 'thread.removed' && rowOf(payload?.sessionId)) change(payload.sessionId, () => null).catch(() => {}); });
   // The modules between 03 and 13 reach it through the hooks: a call by name would pull this file into their ring.
-  Object.assign(SecondFolderHooks, { has: session => !!rowOf(session?.id)?.real, root, earlier, covers, refuses, forClaude, bars, named, note, carry,
+  Object.assign(SecondFolderHooks, { has: session => !!rowOf(session?.id)?.real, root, earlier, covers, refuses, forClaude, bars, named, note, carry, carryOwn,
     nameOf: session => path.basename(rowOf(session?.id)?.path || '') });
   return Object.freeze({ view, root, forClaude, named, note, objection, add, readOnly, remove, store });
 })();
@@ -103939,7 +103946,7 @@ async function subwsRefusedTarget(target, ctx, realRoot) {
   if (!pathWithinRoot(real, realRoot)) return 'link';
   // The second folder is asked about with the thread's real own folder: the merge takes the top of the repository for it (fullSession), which can be that folder itself.
   if (SecondFolderHooks.refuses?.(normalizeGuardPath(real), ctx.session, ctx.config)) return 'protected';
-  const guard = await guardFileToolPath(target, { session: ctx.fullSession, config: ctx.config, signal: ctx.signal }, { tool: 'agent_merge', write: true });
+  const guard = await guardFileToolPath(target, { session: ctx.fullSession, config: ctx.config, signal: ctx.signal }, { tool: 'agent_merge', write: true, owner: ctx.session });
   return guard.ok ? '' : 'protected';
 }
 // 一次写一批：先全部备好并核对项目没变，再逐个写；中途写不下去就把已写的退回去。
@@ -104087,15 +104094,14 @@ async function subwsSwaps(rows, iso) {
   }
   return { over, held };
 }
-// 占着同一个名字的文件和文件夹是一起换的：哪一个没做成(out)，同组别的也不做。返回要跟着扣下的那些。
+// 占着同一个名字的文件和文件夹是一起换的：哪一个没做成(out)，同组别的也不做。挪去的新位置被拒时，同内容的旧位置也不能只删不合(同一份删了几处就全留)。返回要跟着扣下的那些。
 function subwsTogether(rows, out) {
   const gone = new Map(rows.map(row => [row.path, row.status === 'D'])), roots = new Set(), bad = new Set();
   const ups = function* (file) { for (let up = file; up !== '.'; up = path.posix.dirname(up)) yield up; };
   for (const row of rows) for (const up of ups(path.posix.dirname(row.path))) if (gone.has(up) && gone.get(up) !== gone.get(row.path)) roots.add(up);
-  if (!roots.size) return [];
-  const group = row => [...ups(row.path)].filter(up => roots.has(up)).pop();
+  const group = row => [...ups(row.path)].filter(up => roots.has(up)).pop(), moved = new Set(rows.filter(row => row.status === 'A' && row.oid && out.has(row.path)).map(row => row.oid));
   for (const row of rows) if (out.has(row.path) && group(row)) bad.add(group(row));
-  return rows.filter(row => !out.has(row.path) && bad.has(group(row)));
+  return rows.filter(row => !out.has(row.path) && (bad.has(group(row)) || row.status === 'D' && moved.has(row.oldOid)));
 }
 async function subwsPrepareOps(rows, iso, ctx, content, uncommitted) {
   const ops = [], refused = [], realRoot = await realpathForContainment(iso.repoRoot), swaps = await subwsSwaps(rows, iso);
@@ -127921,7 +127927,10 @@ async function threadCopyMove(sessionId, said, uncommitted) {
     const { cwd, branch, secondLost } = folder, goesOn = next?.id || sessionId;
     if (next) { if (began(await stewardReadSessionHead(sessionId))) return stays('began'); }
     // This very thread: the folder is written only if, at the moment of the write, no turn has begun.
-    else if (!await updateSessionMeta(sessionId, { cwd }, { assertCurrent: head => { if (began(head)) throw threadCopyBegan; } })) throw sessionGoneError();
+    else {
+      await SecondFolderHooks.carryOwn?.(session, config);
+      if (!await updateSessionMeta(sessionId, { cwd }, { assertCurrent: head => { if (began(head)) throw threadCopyBegan; } })) throw sessionGoneError();
+    }
     folder = next = null;   // from here on they stay
     logEvent({ kind: 'thread_own_copy', sessionId, to: goesOn });
     return { moved: true, sessionId: goesOn, cwd, kind: 'copy', branch, ...(secondLost ? { secondFolderLost: secondLost } : {}) };
@@ -127959,6 +127968,7 @@ ThreadHooks.elsewhere = async function elsewhere(req, res) {
     if (await threadFolderLimited(from, config)) throw threadFolderFail('thread.folder_limited', {});
     const fresh = !Number(session.turnSeq) && !session.messages.length, said = String(entry.turn.body.message || '');
     folder = await threadFolderMake({ title: threadFolderTitle(session, said), from, sessionId, config, empty: body.empty === true, uncommitted: body.uncommitted === true });
+    if (fresh) await SecondFolderHooks.carryOwn?.(session, config);   // before it is asked whether the turn still waits: nothing may be awaited between that and the move
     const { cwd, kind, branch } = folder, goesOn = !stewardArbiterWaits(entry) ? '' : fresh ? sessionId : await threadFolderContinue(entry, folder, config);
     if (!goesOn) { await folder.undo(); return stays('stopped'); }
     if (fresh) {
