@@ -34016,6 +34016,13 @@
           ]
         },
         {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06-provider-engine.js",
           "symbol": "ERROR_CLASSES",
           "kinds": [
@@ -35697,6 +35704,7 @@
         "stewardArchiveChains",
         "stewardArchiveConversation",
         "stewardCatchUpAfterStart",
+        "stewardCircuitReply",
         "stewardDecideNudged",
         "stewardDeferredNotified",
         "stewardDelegationReceiptLabel",

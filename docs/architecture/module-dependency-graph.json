@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 192,
-    "providedSymbols": 6015,
-    "requiredSymbols": 5979,
+    "providedSymbols": 6016,
+    "requiredSymbols": 5980,
     "edges": 1301,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -34318,6 +34318,13 @@
           ]
         },
         {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06-provider-engine.js",
           "symbol": "ERROR_CLASSES",
           "kinds": [
@@ -36009,6 +36016,7 @@
         "stewardArchiveChains",
         "stewardArchiveConversation",
         "stewardCatchUpAfterStart",
+        "stewardCircuitReply",
         "stewardDecideNudged",
         "stewardDeferredNotified",
         "stewardDelegationReceiptLabel",
@@ -62422,7 +62430,8 @@
       "to": "04-permission-runtime.js",
       "symbols": [
         "logEvent",
-        "stopSession"
+        "stopSession",
+        "turnSettlers"
       ],
       "direction": "backward"
     },

@@ -92,7 +92,7 @@ test('events that the steward cannot handle now do not hold up a pause; they are
 test('a used-up budget keeps the events of the steward without counting them as work',()=>{
  // The branch is in the middle of a long function; the drain above shows what the mark does.
  const block=functionBlock(source('13q-steward-runner-turn.js'),'runStewardTurn'),at=block.indexOf('if (circuit) {');assert.ok(at>0);
- const runtime={queue:[]},events=[{id:1}];vm.runInNewContext('(()=>{'+block.slice(at+'if (circuit) {'.length,block.indexOf('stewardRunnerRuntime.circuit =',at))+'})()',{trigger:'inbox',events,stewardRunnerRuntime:runtime});assert.deepEqual([...runtime.queue],events);assert.equal(runtime.inboxStuck,true);
+ const runtime={queue:[]},events=[{id:1}];vm.runInNewContext('(()=>{'+block.slice(at+'if (circuit) {'.length,block.indexOf('return stewardCircuitReply(',at))+'})()',{trigger:'inbox',events,stewardRunnerRuntime:runtime});assert.deepEqual([...runtime.queue],events);assert.equal(runtime.inboxStuck,true);
 });
 
 test('accepted inbox queue drains through its exact intrinsic owner while intake is closed',async()=>{

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 192 | 6015 | 5979 | 1301 | 66 | 0 | 1 |
+| 192 | 6016 | 5980 | 1301 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -160,12 +160,12 @@
 | 142 | `13k-steward-threads.js` | transport | 62 | 180 | 25 |
 | 143 | `13l-steward-ops.js` | transport | 68 | 181 | 26 |
 | 144 | `13g-steward.js` | transport | 23 | 85 | 14 |
-| 145 | `13m-steward-runner-base.js` | transport | 61 | 31 | 10 |
+| 145 | `13m-steward-runner-base.js` | transport | 61 | 32 | 10 |
 | 146 | `13n-steward-arbiter.js` | transport | 49 | 24 | 7 |
 | 147 | `13o-steward-runner-prompt.js` | transport | 27 | 72 | 19 |
 | 148 | `13p-steward-runner-actions.js` | transport | 47 | 77 | 15 |
 | 149 | `13p1-steward-checks.js` | unclassified | 25 | 26 | 13 |
-| 150 | `13q-steward-runner-turn.js` | transport | 75 | 122 | 24 |
+| 150 | `13q-steward-runner-turn.js` | transport | 76 | 122 | 24 |
 | 151 | `13h-steward-runner.js` | transport | 7 | 61 | 17 |
 | 152 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
 | 153 | `13bu-memory-folders.js` | unclassified | 35 | 59 | 9 |
@@ -1326,7 +1326,7 @@
 | `13m-steward-runner-base.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_TYPES`, `normalizeAgentCliType` |
 | `13m-steward-runner-base.js` | `02-session-store.js` | backward | `loadSession`, `refuseHeldSession`, `saveSession`, `sessionBodyPaths` |
 | `13m-steward-runner-base.js` | `02e-session-engine-route.js` | backward | `normalizeSessionEngineRoute`, `sessionEngineRouteFromConfig` |
-| `13m-steward-runner-base.js` | `04-permission-runtime.js` | backward | `logEvent`, `stopSession` |
+| `13m-steward-runner-base.js` | `04-permission-runtime.js` | backward | `logEvent`, `stopSession`, `turnSettlers` |
 | `13m-steward-runner-base.js` | `06-provider-engine.js` | backward | `ERROR_CLASSES` |
 | `13m-steward-runner-base.js` | `06i-steward-core.js` | backward | `STEWARD_PERMISSION_MODE`, `STEWARD_SESSION_ID`, `STEWARD_SESSION_TITLE`, `stewardSanitizeText` |
 | `13m-steward-runner-base.js` | `13i-steward-inbox.js` | backward | `stewardDir`, `stewardReadInboxRows`, `stewardRuntime` |
