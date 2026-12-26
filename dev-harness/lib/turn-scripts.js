@@ -51,13 +51,17 @@ function batches(work) {
 // One case is { seed, theme, wire, kind, loose, config, provider, session, skills, memory, mission, grant, turns, side, acts, answers, patience }.
 //   turns: [{ message, steps, refuseSave }]. refuseSave: the n-th save of the conversation in this turn is refused. A step is what one request gets: { text, thinking, calls: [{ id, name, args }], usage, finish, whole },
 //     { status, json, headers }, { html: true }, or { cut: 'before' | 'after' } for a connection that breaks before or after the first word.
+//     { after: { helper, asked, over } }: it comes when that helper has asked so often (over: and the run has ended). What helpers in the background say comes at any time else. In args, THE_RUN is the run started last and THE_OTHER another thread (`other`).
 //     After the last step comes a closing answer.
 //   side: answers for the small requests of the workbench itself (summaries); the last one is repeated.
 //   acts: [{ on, n, do, … }]: at the n-th event of that type (or hook, 'hook:beforeModelCall') do something to the thread.
-//     'hang' is a write to hang.txt, which returns only after the turn. 'compact <mode> <phase>' and 'log <kind>' are events as well, and
+//     'hang' is a write to hang.txt, which returns only after the turn; 'command waits' is the command 'wait for a signal', which ends when it is
+//     interrupted. 'compact <mode> <phase>', 'agent_resource <state>' and 'log <kind>' are events as well, and
 //     'refuse a save' refuses the next save after them: the way to a save whose number nobody knows.
 //   answers: what the user says to permissions, questions and plans, in turn; the last one is repeated.
 //   patience: so many ms a permission waits before the thread is paused; the user answers only then.
+//   folderHeld: another conversation holds the folder when the turn begins, until 'free the folder' or the end.
+//   delegation: the steps that the steward hands over with the first message. The helpers [helper silent] never gets an answer, [helper broken] an error.
 //   loose: helpers in the background run beside the turn. Log rows then have no place between two requests.
 const MAIN = '[main script]', HELPER = name => `[helper ${name}]`;
 const call = (id, name, args) => ({ id, name, args: typeof args === 'string' ? args : JSON.stringify(args) });
@@ -103,7 +107,26 @@ const THEMES = {
   helpers: (d, w) => ({ turns: [{ steps: [{ calls: [call('h1', 'orchestrate_agents', { nodes: [{ id: 'one', task: HELPER('one') + ' Read f1.txt.', toolTier: 'read' }, { id: 'two', task: HELPER('two') + ' Read f2.txt.', toolTier: 'read', dependsOn: ['one'] }] })] },
     { calls: [call('h2', 'orchestrate_agents', { nodes: [] }), call('h3', 'orchestrate_agents', { action: 'dance' }), call('h4', 'orchestrate_agents', { action: 'stop', runId: 'run_none' }), call('h5', 'agent_result', { runId: 'run_none', nodeId: 'one' }), call('h6', 'send_to_agent', { action: 'list' }), call('h7', 'send_to_agent', { targetSessionId: 'self', message: 'x' }), call('h8', 'orchestrate_agents', { action: 'retry_node', runId: 'run_none', nodeId: 'one', expectedAttempt: 1 })] },
     { calls: [call('h9', 'orchestrate_agents', { task: HELPER('three') + ' One more.', toolTier: 'read' })] }] }], config: { subagentMaxPerTurn: 2 } }),
-  'helpers in the background': () => ({ loose: true, turns: [{ steps: [{ calls: [call('h1', 'orchestrate_agents', { background: true, nodes: [{ id: 'one', task: HELPER('one') + ' Read f1.txt.', toolTier: 'read' }] })] }, { calls: [call('h2', 'wait_agents', {})] }] }] }),
+  'helpers in the background': () => ({ loose: true, turns: [{ steps: [{ calls: [call('h1', 'orchestrate_agents', { background: true, nodes: [{ id: 'one', task: HELPER('one') + ' Read f1.txt.', toolTier: 'read' }] })] }, { after: { helper: 'one', asked: 2, over: true }, calls: [call('h2', 'wait_agents', {})] }] }] }),
+  // A run in the background that is stopped, asked for by hand and started again; the old way to start one.
+  'helpers by hand': (d, w) => ({ loose: true, turns: [{ steps: [{ calls: [call('h1', 'orchestrate_agents', { background: true, nodes: [{ id: 'one', task: HELPER('silent') + ' Wait.', toolTier: 'read' }] })] },
+    { after: { helper: 'silent' }, calls: [call('h2', 'orchestrate_agents', { action: 'stop', runId: 'THE_RUN' })] },
+    { calls: [call('h3', 'orchestrate_agents', { action: 'stop', runId: 'THE_RUN' }), call('h4', 'orchestrate_agents', { action: 'resume', runId: 'THE_RUN' }), call('h5', 'orchestrate_agents', { action: d.one(['merge', 'discard']), runId: 'THE_RUN', nodeId: 'one' }), call('h6', 'send_to_agent', { action: 'list', runId: 'THE_RUN' }),
+      call('h7', 'send_to_agent', { action: 'status', runId: 'THE_RUN', messageId: 'msg-1' }), call('h8', 'send_to_agent', { runId: 'THE_RUN', targetNodeKey: 'one', message: 'Hello.' }), call('h9', 'agent_result', { runId: 'THE_RUN', nodeId: 'one' }), call('h10', 'orchestrate_agents', { action: 'stop' })] }] }] }),
+  'a helper is tried again': (d, w) => ({ loose: true, turns: [{ steps: [{ calls: [call('h1', 'orchestrate_agents', { nodes: [{ id: 'one', task: HELPER('broken') + ' Read f1.txt.', toolTier: 'read' }] })] },
+    { calls: [call('h2', 'spawn_agent', { prompt: HELPER('four') + ' The old way.', toolTier: 'read' }), call('h3', 'spawn_agent', {})] }, { calls: [call('h4', 'orchestrate_agents', { action: 'retry_node', runId: 'THE_RUN', nodeId: 'one', expectedAttempt: 1 })] },
+    { after: { helper: 'broken', asked: 2, over: true }, calls: [call('h5', 'wait_agents', {}), call('h6', 'orchestrate_agents', { action: 'retry_node', runId: 'THE_RUN', nodeId: 'one', expectedAttempt: 1 }), call('h7', 'orchestrate_agents', { action: 'retry_node', runId: 'THE_RUN', nodeId: 'one', expectedAttempt: 0 })] }] }] }),
+  'mail to another thread': () => ({ other: true, turns: [{ steps: [{ calls: [call('i1', 'send_to_agent', { targetSessionId: 'THE_OTHER', message: 'Look at f1.txt, please.' }), call('i2', 'send_to_agent', { targetSessionId: 'THE_OTHER', message: ' ' }), call('i3', 'send_to_agent', { targetSessionId: 'sess_none', message: 'x' }),
+    call('i4', 'send_to_agent', { action: 'status', targetSessionId: 'THE_OTHER', messageId: 'msg-1' })] }, { calls: Array.from({ length: 9 }, (_, i) => call('j' + i, 'send_to_agent', { targetSessionId: 'THE_OTHER', message: 'Number ' + i })) }] }] }),
+  'handed over by the steward': d => ({ openedBy: 'steward', delegation: { context: 'Two steps.', nodes: [{ id: 'step-1', task: HELPER(d.one(['one', 'broken'])) + ' Read f1.txt.', toolTier: 'read', dependsOn: [], maxRetries: 0 }, { id: 'step-2', task: HELPER('two') + ' Read f2.txt.', toolTier: 'read', dependsOn: ['step-1'], maxRetries: 0 }] },
+    turns: [{ steps: [{ calls: [call('d1', 'orchestrate_agents', { task: HELPER('three') + ' More.', toolTier: 'read' }), call('d2', 'file_write', { path: 'new1.txt', content: 'x' }), call('d3', 'orchestrate_agents', { action: 'retry_node', runId: 'run_none', nodeId: 'step-1', expectedAttempt: 1 })] }] }, { steps: [] }] }),
+  // Another conversation holds the folder: the call waits until it is free, until the user says something or until Stop.
+  'the folder is taken': (d, w) => ({ folderHeld: true, turns: [{ steps: [{ calls: [call('e1', 'file_write', { path: path.join(w, 'new1.txt'), content: 'text' }), call('e2', 'file_list', { path: w })] }] }], acts: [{ on: 'agent_resource waiting', n: 1, ...d.one([{ do: 'free the folder' }, { do: 'steer', mode: 'interrupt' }, { do: 'stop' }]) }] }),
+  // A command that runs until it is interrupted, and one that its time budget has ended.
+  'a command is interrupted': (d, w, seed) => ({ config: { runtimeToolTimeBudgetV1: true, toolByteBudgetShadowBytesV1: 5 }, turns: [{ steps: [{ calls: [call('c1', 'powershell_run', { command: 'wait for the budget' }), call('c2', 'powershell_run', { command: 'wait for a signal' }), call('c3', 'file_read', { path: path.join(w, 'f1.txt') })] }] }],
+    acts: [{ on: 'command waits', n: 1, ...(Math.floor(seed / THEME_COUNT) % 2 ? { do: 'stop' } : { do: 'steer', mode: 'interrupt' }) }] }),
+  // More than the 400 rows that the statistics of one turn may have.
+  'many small calls': (d, w) => ({ turns: [{ steps: Array.from({ length: 13 }, (_, r) => ({ calls: Array.from({ length: 32 }, (_, i) => call(`v${r}_${i}`, 'file_read', { path: path.join(w, `none${r}_${i}.txt`) })), usage: USAGE })) }] }),
   // What the layers of the prompt come from changes while the turn runs.
   'a skill is switched off': (d, w) => ({ skills: ['diff-skill'], turns: [{ steps: [{ calls: [call('s1', 'file_read', { path: path.join(w, 'f1.txt') })] }, { calls: [call('s2', 'skill_read', { id: 'diff-skill' })] }] }, { steps: [] }], acts: [{ on: 'hook:beforeModelCall', n: 1 + d.upTo(2), do: 'skills off' }] }),
   'a memory changes': (d, w) => ({ memory: true, turns: [{ steps: [{ calls: [call('m1', 'file_read', { path: path.join(w, 'f1.txt') })] }, { calls: [call('m2', 'file_list', { path: w })] }] }, { steps: [] }], acts: [{ on: 'tool_result', n: 1, do: d.one(['memory changes', 'memories off']) }] }),
@@ -137,7 +160,7 @@ const themeOf = seed => THEME_NAMES[(seed - 1) % THEME_COUNT];
 
 function drawTurn(seed, work) {
   const theme = themeOf(seed), d = dice(seed * 7919), round = Math.floor((seed - 1) / THEME_COUNT);
-  const common = { wire: ['chat', 'responses', 'anthropic'][(seed + round) % 3], locale: d.one(['zh-CN', 'en-US']), tail: d.chance(0.5), full: d.chance(0.3), thread: d.one(['user', 'user', 'steward']), summary: d.chance(0.5) };
+  const common = { wire: ['chat', 'responses', 'anthropic'][((seed - 1) % THEME_COUNT + round) % 3], locale: d.one(['zh-CN', 'en-US']), tail: d.chance(0.5), full: d.chance(0.3), thread: d.one(['user', 'user', 'steward']), summary: d.chance(0.5) };
   const drawn = THEMES[theme](d, work, seed);
   return { seed, theme, wire: common.wire, openedBy: common.thread, kind: 'thread', acts: [], answers: ['allow'], side: [say('no')], session: {}, ...drawn,
     config: { locale: common.locale, runtimeVolatileTailLayoutV1: common.tail, toolLoadingMode: common.full ? 'full' : 'auto', permissionMode: 'bypass', ...(drawn.config || {}) }, provider: { contextWindow: 200000, ...(drawn.provider || {}) } };

@@ -15,7 +15,7 @@ const { releaseEnvironment } = require('./release-checks');
 const START = Date.UTC(2027, 2, 3, 2, 0, 0);
 const NAMES = ['createSession', 'loadSession', 'runSessionTurn', 'activeChildren', 'turnSettlers', 'turnOutcomePending', 'requestSessionExecutionStop', 'sessionExecutionSnapshot', 'AgentLoopHooks',
   'ensureStewardSession', 'readConfig', 'saveMemory', 'normalizeGrant', 'autonomyGrants', 'normalizeMission', 'decideIntervention', 'normalizeQuestionAnswer', 'pendingQuestions',
-  'sessionPermissionModeOverrides', 'settlePromptsAfterModeChange', 'activeAgentRuns', 'flushWorkbenchLogs'];
+  'sessionPermissionModeOverrides', 'settlePromptsAfterModeChange', 'activeAgentRuns', 'flushWorkbenchLogs', 'acquireToolResourceLease', 'releaseResourceLease', 'inferToolResources'];
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // ----- one answer of the provider in the three protocols: { type, lines } for a stream, or one JSON body -------------------------
@@ -97,7 +97,7 @@ async function main(job) {
   if (job.coverage) { inspector = new (require('node:inspector').Session)(); inspector.connect(); inspector.post('Profiler.enable'); inspector.post('Profiler.startPreciseCoverage', { callCount: true, detailed: true }); }
 
   let the = null;                                              // the case that runs
-  const text = value => { try { return JSON.stringify(value === undefined ? null : value, (k, v) => typeof v === 'function' ? undefined : v); } catch (error) { return '"cannot be written: ' + error.message + '"'; } };
+  const text = value => { try { return JSON.stringify(value === undefined ? null : value, (k, v) => typeof v === 'function' ? undefined : k === 'changeSeq' ? 'counted' : v); } catch (error) { return '"cannot be written: ' + error.message + '"'; } };
   // One row of the record. `lane`: what happens beside the turn is compared by itself.
   const note = (kind, value, lane = 'main') => { if (the) the.rows.push({ kind, lane, text: typeof value === 'string' ? value : text(value) }); };
   const fire = (on, event) => {
@@ -106,10 +106,12 @@ async function main(job) {
   };
   // What nobody caught. In the workbench it ends in its error log.
   process.on('unhandledRejection', error => note('nobody caught', { message: error?.message || String(error) }, 'nobody'));
-  const live = () => app.activeChildren.get(the.id);
+  const live = () => app.activeChildren.get(the.id), runsOf = id => [...app.activeAgentRuns.values()].some(r => r.run.sessionId === id);
   const doing = {
     stop: () => app.requestSessionExecutionStop(the.id, app.sessionExecutionSnapshot(the.id), 'stopped'),
-    steer: act => live()?.steerQueue.push({ text: 'One more thing: ' + act.mode + '.', mode: act.mode }),
+    // As /api/steer does it: the words go into the queue, and a tool that can be interrupted hears of them.
+    steer: act => { const reg = live(); if (!reg) return; reg.steerQueue.push({ text: 'One more thing: ' + act.mode + '.', mode: act.mode }); if (act.mode === 'interrupt') reg.interruptToolWait?.(); },
+    'free the folder': () => app.releaseResourceLease(the.folderHeld),
     mode: act => { app.sessionPermissionModeOverrides.set(the.id, act.mode); app.settlePromptsAfterModeChange(the.id); },
     'refuse a save': () => { the.refuseNext = true; },
     'skills off': () => { const reg = live(); if (reg) reg.session.skills = []; },
@@ -131,9 +133,11 @@ async function main(job) {
       note('request', { method: req.method, url: req.url, headers }, lane); note('body', raw, lane);
       let reply;
       if (lane === 'side') reply = { ...(the.drawn.side[Math.min(the.side++, the.drawn.side.length - 1)]), whole: true };
-      else if (lane !== 'main') reply = (the.helpers[helper] = (the.helpers[helper] || 0) + 1) === 1 ? { calls: [{ id: 'r1', name: 'file_read', args: JSON.stringify({ path: path.join(the.at, 'f1.txt') }) }] } : { text: 'Helper ' + helper + ' is done.', usage: { input: 50, output: 5 } };
+      else if (lane !== 'main') { the.helpers[helper] = (the.helpers[helper] || 0) + 1; if (helper === 'silent') return void res.on('close', () => {}); reply = helper === 'broken' ? { status: 400, json: { error: { message: 'no such thing' } } } : the.helpers[helper] === 1 ? { calls: [{ id: 'r1', name: 'file_read', args: JSON.stringify({ path: path.join(the.at, 'f1.txt') }) }] } : { text: 'Helper ' + helper + ' is done.', usage: { input: 50, output: 5 } }; }
       else if (the.drawn.down && req.url.includes(the.drawn.down)) reply = { status: the.drawn.downStatus, json: { error: { message: 'down' } } };
       else reply = the.steps.shift() || { text: 'Done. Here is the short answer to the question.', usage: { input: 1000, output: 11 } };
+      if (reply.after) for (let i = 0; i < 2000 && the && ((the.helpers[reply.after.helper] || 0) < (reply.after.asked || 1) || reply.after.over && runsOf(the.id)); i++) await sleep(5);
+      if (reply.calls) reply = { ...reply, calls: reply.calls.map(c => ({ ...c, args: c.args.replaceAll('THE_RUN', the.run || 'run_none').replaceAll('THE_OTHER', the.other || 'sess_none') })) };
       if (reply.status) return json(reply.status, reply.json, reply.headers);
       if (reply.html) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<html><body>Sign in</body></html>'); }
       if (reply.cut === 'before') return req.socket.destroy();
@@ -161,29 +165,39 @@ async function main(job) {
   for (const [find] of fixed) if (!source.includes(find)) throw new Error('this place has moved, follow it: ' + find);
   global.__turnKeyStore = keyStore;
   global.__turnNonce = (aad, said) => crypto.createHash('sha256').update(job.salt + ' ').update(aad).update(said).digest().subarray(0, 12);
-  const app = require('./server-internals').loadServerInternals(NAMES, { withEval: true, transform: () => fixed.reduce((now, [find, put]) => now.replaceAll(find, put), source) });
+  const ran = fixed.reduce((now, [find, put]) => now.replaceAll(find, put), source), app = require('./server-internals').loadServerInternals(NAMES, { withEval: true, transform: () => ran });
   global.__turnRecorder = {
     log(record) { note('log', record, 'log'); if (the && record?.sessionId === the.id) fire('log ' + record.kind); },
     patience: () => the?.drawn.patience,
-    usage: entry => note('usage', entry),
-    wait: ms => note('wait', { ms }), lastRoute: route => note('engine used last', route),
+    usage: entry => note('usage', entry, entry.kind === 'subagent' ? 'agents' : 'main'),
+    changed: what => note('task change', what, what?.type === 'budget' ? 'usage book' : 'main'), wait: ms => note('wait', { ms }), lastRoute: route => note('engine used last', route),
     // The whole conversation at the moment of the save. A row that this place already had is not written again.
     save(session, options) {
       if (!the) return;
-      const { executionOwner, ...how } = options || {}, { messages, providerHistory, ...head } = session, changed = {};
+      const { executionOwner, ...how } = options || {}, { messages, providerHistory, ...head } = session, changed = {}, lane = /^agent_/.test(how.writer) ? 'agents' : 'main';   // the runtime of the helpers saves beside the turn
       for (const [name, list] of Object.entries({ messages, providerHistory })) {
-        const old = the.saved[session.id + name] || [], rows = (Array.isArray(list) ? list : []).map(text);
-        the.saved[session.id + name] = rows; changed[name] = { length: rows.length, rows: Object.fromEntries(rows.map((row, i) => [i, row]).filter(([i, row]) => old[i] !== row).map(([i, row]) => [i, JSON.parse(row)])) };
+        const old = the.saved[lane + session.id + name] || [], rows = (Array.isArray(list) ? list : []).map(text);
+        the.saved[lane + session.id + name] = rows; changed[name] = { length: rows.length, rows: Object.fromEntries(rows.map((row, i) => [i, row]).filter(([i, row]) => old[i] !== row).map(([i, row]) => [i, JSON.parse(row)])) };
       }
       const refuse = session.id === the.id && (++the.saves === the.drawn.turns[the.turn]?.refuseSave || the.refuseNext === true);
       if (refuse) the.refuseNext = false;
-      note('save', { how, refused: refuse || undefined, head, ...changed });
+      note('save', { how, refused: refuse || undefined, head, ...changed }, lane);
       if (refuse) throw Object.assign(new Error('EBUSY: the script refuses this save'), { code: 'EBUSY' });
     },
     // From the last look at skills and memories to the finished request there must be no await: in one breath.
     looked() { if (!the) return; const breath = the.breath = { open: true }; queueMicrotask(() => { breath.open = false; }); },
     built(body) { if (the && the.drawn.kind !== 'steward' && text(body).includes(MAIN)) note('built', { inOneBreath: the.breath?.open === true }); },
-    async hang(args) { if (!the || !String(args?.path || '').endsWith('hang.txt')) return; fire('hang'); await the.over; },
+    // hang.txt: a tool that comes back only after the turn. 'wait for a signal': a command that runs until somebody interrupts it.
+    async instead(name, args, ctx) {
+      if (!the) return;
+      if (String(args?.path || '').endsWith('hang.txt')) { fire('hang'); await the.over; return; }
+      if (!/^wait for (?:a signal|the budget)$/.test(args?.command || '')) return;
+      const said = { ok: false, code: 1, stdout: 'I wait.', stderr: '' };
+      if (args.command === 'wait for the budget') return { ...said, budgetKilled: true };
+      await new Promise(resolve => { if (ctx.signal.aborted) return resolve(); ctx.signal.addEventListener('abort', resolve, { once: true }); setImmediate(() => fire('command waits')); });
+      return said;
+    },
+    begins() { const mine = the; if (mine) mine.running++; return () => { if (mine) mine.running--; }; },
   };
   const wrap = (name, before, isAsync = false) => app.__eval(`{ const real = ${name}; ${name} = ${isAsync ? 'async ' : ''}function (...a) { ${before}; return real.apply(this, a); }; }`);
   wrap('logEvent', '__turnRecorder.log(a[0])');
@@ -191,7 +205,10 @@ async function main(job) {
   wrap('saveSession', '__turnRecorder.save(a[0], a[1])', true);
   wrap('memorySelectionSignature', '__turnRecorder.looked()');
   wrap('applyProviderReasoningEffort', '__turnRecorder.built(a[0])');
-  wrap('toolCall', 'await __turnRecorder.hang(a[1])', true);
+  app.__eval('{ const real = toolCall; toolCall = async (...a) => { const ended = __turnRecorder.begins(); try { return await __turnRecorder.instead(...a) || await real(...a); } finally { ended(); } }; }');
+  // Each change of a task is told by itself, and its running number is left out of the rest (`text`): the row for the usage book is written beside
+  // the turn and raises it at any time.
+  wrap('bumpMissionChangeSeq', '__turnRecorder.changed(a[1])');
   app.__eval('{ const real = abortableDelay; abortableDelay = (ms, signal) => { __turnRecorder.wait(ms); return real(1, signal); }; }');   // how long it would wait, without the waiting
   app.__eval('{ const real = promptWaitMs; promptWaitMs = (...a) => __turnRecorder.patience() || real(...a); }');
   app.__eval(`{ const desktop = { present: false, toolCount: 0, optional: { ocr: false, uia: false, cv2: false, playwright: false } }, here = { binaries: { git: true, rg: false, rgSource: null, rgShell: '' }, gitCli: true };
@@ -239,13 +256,19 @@ async function main(job) {
     delete provider.second;
     const config = { ...base, defaultWorkspace: at, ...drawn.config, providers: [provider], activeProvider: provider.id, stewardProviderId: provider.id, stewardModel: model };
     fs.writeFileSync(configFile, JSON.stringify(config));
-    the = { drawn, at, rows: [], seen: {}, saved: {}, helpers: {}, steps: [], side: 0, asked: 0, saves: -1e9, turn: -1, id: '' };
+    the = { drawn, at, rows: [], seen: {}, saved: {}, helpers: {}, steps: [], side: 0, asked: 0, saves: -1e9, turn: -1, id: '', running: 0 };
     let release; the.over = new Promise(resolve => { release = resolve; });
     try {
       let session;
+      // The list of threads may have been read while the last turn was being written down. Later it finds that out by the clock, which stands still here.
+      if (drawn.kind === 'steward') app.__eval("markPretenderIndexDirty('')");
       if (drawn.kind === 'steward') { const ready = await app.ensureStewardSession(await app.readConfig()); if (!ready.ok) throw new Error('no steward: ' + text(ready)); session = ready.session; }
       else session = await app.createSession({ cwd: at, title: 'Case', engineRoute: { engine: 'openai', providerId: provider.id, model } });
       the.id = session.id;
+      if (drawn.other) the.other = (await app.createSession({ cwd: at, title: 'Other', engineRoute: { engine: 'openai', providerId: provider.id, model } })).id;
+      // In line for the folder instead of asking again and again until some seconds are over: the clock stands still.
+      if (drawn.folderHeld) process.env.WCW_TOOL_RESOURCE_POLICY = 'wait'; else delete process.env.WCW_TOOL_RESOURCE_POLICY;
+      if (drawn.folderHeld) the.folderHeld = await app.acquireToolResourceLease('another', app.inferToolResources('file_write', { path: path.join(at, 'new1.txt') }, null, at, 'edit', config));
       if (drawn.memory) { the.memory = (await app.saveMemory({ name: 'Colours', description: 'colours of the files', body: 'The files are blue.', scope: 'project', core: true, coreSummary: 'Files are blue.' }, at)).memory; }
       if (drawn.skills || drawn.mission || drawn.openedBy === 'steward' && drawn.kind !== 'steward') {
         const fresh = await app.loadSession(session.id);
@@ -261,17 +284,19 @@ async function main(job) {
         const chosen = turn.model === 'first' ? model : turn.model;
         if (chosen) fs.writeFileSync(configFile, JSON.stringify({ ...config, providers: [{ ...provider, model: chosen }] }));
         const onEvent = event => {
-          note('event', event, beside(event) ? 'agents' : 'main'); fire(event.type, event);
+          note('event', event, beside(event) ? 'agents' : 'main'); the.run = event.type === 'tool_result' && event.content?.runId || the.run; fire(event.type, event);
+          if (event.type === 'agent_resource') setImmediate(() => the && fire('agent_resource ' + event.state, event));   // nobody answers from within the notice
           if (event.type === 'compact') fire(`compact ${event.mode} ${event.phase}`, event);
           if (asks[event.type] && (event.type === 'permission_paused' || !(drawn.patience && event.type === 'permission_request'))) setImmediate(() => answer(asks[event.type], event).catch(error => note('answered', { failed: error.message }, 'answers')));
         };
-        const input = { sessionId: session.id, cwd: drawn.kind === 'steward' ? undefined : at, source: drawn.kind === 'steward' ? 'steward' : drawn.openedBy === 'steward' ? 'steward' : 'http', ...(chosen ? { engineRoute: { engine: 'openai', providerId: provider.id, model: chosen } } : {}), message: MAIN + ' ' + (turn.message || (n ? 'And now?' : 'Look at the files and create a short report.')), onEvent };
+        const input = { sessionId: session.id, cwd: drawn.kind === 'steward' ? undefined : at, source: drawn.kind === 'steward' ? 'steward' : drawn.openedBy === 'steward' ? 'steward' : 'http', ...(drawn.delegation && !n ? { delegationPlan: drawn.delegation } : {}), ...(chosen ? { engineRoute: { engine: 'openai', providerId: provider.id, model: chosen } } : {}), message: MAIN + ' ' + (turn.message || (n ? 'And now?' : 'Look at the files and create a short report.')), onEvent };
         let timer; const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('the turn did not end within five minutes')), 300000); });
         await Promise.race([app.runSessionTurn(input), late]).then(result => note('result', result), error => note('result', { threw: error.message, code: error.code })).finally(() => clearTimeout(timer));
-        for (let i = 0; i < 1000 && (app.turnOutcomePending.has(session.id) || app.turnSettlers.has(session.id) || [...app.activeAgentRuns.values()].some(r => r.run.sessionId === session.id)); i++) await sleep(5);
+        for (let i = 0; i < 1000 && (app.turnOutcomePending.has(session.id) || app.turnSettlers.has(session.id) || runsOf(session.id)); i++) await sleep(5);
         await sleep(20);
       }
-      release(); await sleep(5);
+      release(); if (the.folderHeld) app.releaseResourceLease(the.folderHeld);
+      for (let i = 0; i < 1000 && (i < 1 || the.running); i++) await sleep(5);   // a tool that was left behind writes its file first
       const disk = await app.loadSession(session.id);
       note('on disk', disk);
       note('files', Object.fromEntries(tree(at).filter(f => !/[\\/]big\d/.test(f)).map(f => [path.relative(at, f), fs.readFileSync(f, 'utf8')])));
@@ -283,7 +308,9 @@ async function main(job) {
   fs.closeSync(out);
   if (inspector) inspector.post('Profiler.takePreciseCoverage', (error, taken) => {
     const file = taken?.result.find(r => /[\\/]app[\\/]server\.js$/.test(r.url));
-    fs.writeFileSync(job.coverage, JSON.stringify(file?.functions || []));
+    // Places in the text that was given, not in the one that ran: `fixed` has moved everything behind it.
+    const start = text => text.indexOf('async function runOpenAiTurn('), by = start(ran) - start(source);
+    fs.writeFileSync(job.coverage, JSON.stringify((file?.functions || []).map(f => ({ ...f, ranges: f.ranges.map(r => ({ ...r, startOffset: r.startOffset - by, endOffset: r.endOffset - by })) }))));
   });
   await app.flushWorkbenchLogs().catch(() => {});
   fake.closeAllConnections(); fake.close();
