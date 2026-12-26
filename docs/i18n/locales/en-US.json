@@ -1398,7 +1398,7 @@
   "settings.limits.tab": "Usage & limits",
   "settings.limits.hint": "How much to spend, how much to run and how many at once, all on this page. Changes save instantly.",
   "settings.limits.spendTitle": "Spending",
-  "settings.limits.usdNote": "These two daily caps count the spend recorded under Usage, each currency by itself: 50 stops at 50 yuan, and also at 50 US dollars.",
+  "settings.limits.usdNote": "0 means no limit, and no limit is set at first. Both daily limits use the spending recorded in Usage, and each currency is counted by itself: 50 stops at ¥50 and at $50 separately. When it stopped and why is written in the activity log of the steward.",
   "settings.limits.stewardOnly": "This limit only works while the steward is on. The steward is off now.",
   "settings.limits.turnsTitle": "Turns",
   "settings.limits.parallelTitle": "Concurrency",
@@ -5636,6 +5636,8 @@
   ,"settings.steward.decisions.noUndo": "cannot be undone"
   ,"settings.steward.decisions.noPermission": "Follows the global setting"
   ,"settings.steward.decisions.detail": "{{tool}} · undo anchor {{kind}} · arguments {{args}}"
+  ,"settings.steward.decisions.costStop": "{{spent}} spent today, your limit is {{limit}}; {{waiting}} waiting when it stopped"
+  ,"settings.steward.decisions.costOver": "it had stopped at {{since}}"
   ,"settings.steward.decisions.basisInbox": "Inbox event #{{seq}}"
   ,"settings.steward.decisions.basisAuto": "Acted on its own"
   ,"settings.steward.decisions.basisMemory": "Used {{count}} remembered lines"
@@ -6291,6 +6293,10 @@
   ,"settings.steward.auto.scheduleHint": "When a task is due, the steward looks at it and at the last runs, then continues an existing thread or opens a new one. Tasks you tied to a thread stay there. If the steward is off or does not answer, a new thread is opened as before, so nothing is missed."
   ,"settings.steward.auto.continueUnfinished": "Keep an unfinished thread going on its own"
   ,"settings.steward.auto.continueUnfinishedHint": "When a thread ends a turn but its plan still has open steps, or the \"previous task is unfinished\" banner is showing, the steward presses Continue for you. A thread is continued only a few times in a row and stops when the plan makes no progress; every continuation is logged in the action log."
+  ,"settings.steward.tool.costStopped": "The steward reached its spending limit for the day and stopped"
+  ,"settings.steward.tool.costOver": "The steward went on"
+  ,"settings.steward.tool.threadsCostStopped": "All threads together reached the spending limit for the day; new turns wait"
+  ,"settings.steward.tool.threadsCostOver": "The threads went on"
   ,"settings.steward.tool.continueStopped": "Unfinished, no more auto-continue"
   ,"role.discardTitle": "Discard unsaved role changes?"
   ,"role.discardBody": "This page has role edits that are not saved yet. Continuing discards them and loads the saved roles instead."

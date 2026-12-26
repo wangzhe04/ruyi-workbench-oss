@@ -174,10 +174,9 @@ async function stewardArbiterBudget(config) {
     if (spent >= maxTurns) return { axis: 'turns_per_hour', spent, limit: maxTurns };
   }
   const maxCost = Number(config && config.stewardGlobalMaxCostPerDay);
-  if (Number.isFinite(maxCost) && maxCost > 0) {
-    const today = await stewardArbiterDayCost();
-    if (today.cost >= maxCost) return { axis: 'cost_per_day', spent: today.cost, currency: today.currency, limit: maxCost };
-  }
+  const today = Number.isFinite(maxCost) && maxCost > 0 ? await stewardArbiterDayCost() : null, full = !!today && today.cost >= maxCost;
+  if (full || stewardCostStops.has('threads')) await stewardNoteCostStop('threads', full ? { ...today, limit: maxCost, waiting: stewardArbiter.queue.length } : null);   // 170-5:几点停的、为什么,记进行动流水
+  if (full) return { axis: 'cost_per_day', spent: today.cost, currency: today.currency, limit: maxCost };
   return null;
 }
 

@@ -5609,8 +5609,10 @@ function defaultConfig() {
     // stewardCircuitCheck 的注释)。**不迁移存量配置** —— normalizeConfig 早已把 12 显式写进老用户的
     // config.json,静默抬高别人的花钱上限不合适;只改默认,老用户在设置·管家页自己调。
     stewardMaxTurnsPerHour: 30,
-    // 第 116 波 116a(27 号文 §11.3):管家自身每日花费上限(USD),clamp [0,1000]。
-    stewardMaxCostPerDay: 5,
+    // 第 116 波 116a(27 号文 §11.3):管家自身每日花费上限(每种货币各算各的),clamp [0,1000],0 = 不设。
+    // 170-5(用户 2026-12-26 拍板):出厂不设 —— 原来的 5 会让看着线程过夜的管家第一天傍晚就停。只改没设过的人:落盘只存改过的键,
+    // 整份落盘的老文件见迁移 to:13。退回 3.3 时文件里没有这个键,3.3 用它自己的 5,也不会写回来。
+    stewardMaxCostPerDay: 0,
     // 第 116 波 116a(27 号文 §11.3):管家「可以自己做的事」自理清单;resume:null=跟随 autonomyAutoResume。
     // 136(用户 2026-09-23「管家不够省心」):relay 默认 false → true —— 把用户的话递给对的线程是管家的
     // 本职,默认只提议等于每句话都多问一遍。answer(代答)仍默认关:那是唯一【替用户说话】的一格(129g)。
@@ -5648,13 +5650,13 @@ function defaultConfig() {
     // 121 波 K0 之前总开关默认关,所以对存量用户(配置里已显式落 false)仍是纯形状扩张;新装默认开即生效。
     //   stewardMaxParallelThreads —— 同时最多几条线程在跑回合,clamp [1,32];
     //   stewardGlobalMaxTurnsPerHour —— 全部线程合计每小时可开始的回合数,clamp [1,2000];
-    //   stewardGlobalMaxCostPerDay —— 全部线程合计当日花费上限(USD),clamp [0,10000],0 = 不限。
+    //   stewardGlobalMaxCostPerDay —— 全部线程合计当日花费上限(每种货币各算各的),clamp [0,10000],0 = 不限(出厂,170-5;原来是 50)。
     // 与 stewardMaxTurnsPerHour / stewardMaxCostPerDay 的区别:那两个只管【管家自己】的回合与开销
     // (熔断,见 13h stewardCircuitCheck),这两个管【全部线程】(排队,不拒绝)。
     stewardMaxParallelThreads: 5,
     stewardWorkspaceParallelV1: true, // Provider tools take resource leases. CLI turns retain the exclusive directory slot.
     stewardGlobalMaxTurnsPerHour: 120,
-    stewardGlobalMaxCostPerDay: 50,
+    stewardGlobalMaxCostPerDay: 0,
     // 第 123 波 M1(37 号文 §3.2/§3.4;设计权威 29 号文 §4「开关」):定时任务调度器总开关。
     // 默认【开】,但**没有任何任务时零开销**:13s 的 startScheduler 在零任务时不起 interval,
     // 关掉(显式 false)时更是一个字节都不写 —— 不建 <data>/scheduler/ 目录、不读盘、六条路由一律 409。
@@ -5945,11 +5947,15 @@ const CONFIG_MIGRATIONS = Object.freeze([
     // 体验走查 #4:killOnDisconnect 缺省翻成 false(刷新／关窗不再结束回合)。schema 13 的稀疏文件里没碰过它的
     // 用户本来就不存这个键,自动吃到新默认;只有 <13 的整份老文件盘上写着当年的默认 true,落盘前的显式键推断会把它
     // 当成「用户改过」冻住。老文件里的 true 就是当年的默认,不是选择 —— 这里按默认处理。显式键照旧不动。
-    // 读:killOnDisconnect(没有字段级校验,只认 === true)。
+    // 170-5 同一条道理:两个每日花费上限的 5 和 50 是整份老文件里当年的默认,不是谁设的,跟着新默认走(不设)。别的数照旧。
+    // 只有 <13 的文件整份落盘;13 起文件里有这个键就是有人设过。
+    // 读:killOnDisconnect(没有字段级校验,只认 === true)、stewardMaxCostPerDay、stewardGlobalMaxCostPerDay(已过 clamp)。
     apply(config, ctx) {
-      if (config.killOnDisconnect !== true || ctx.rawExplicit.has('killOnDisconnect')) return false;
-      config.killOnDisconnect = false;
-      return true;
+      let moved = false;
+      for (const [key, was, now] of [['killOnDisconnect', true, false], ['stewardMaxCostPerDay', 5, 0], ['stewardGlobalMaxCostPerDay', 50, 0]]) {
+        if (config[key] === was && !ctx.rawExplicit.has(key)) { config[key] = now; moved = true; }
+      }
+      return moved;
     },
   }),
   Object.freeze({
@@ -6706,10 +6712,10 @@ function normalizeConfig(raw, opts = {}) {
     const clamped = Number.isFinite(n) ? Math.min(120, Math.max(1, Math.round(n))) : 30;
     if (clamped !== config.stewardMaxTurnsPerHour) { config.stewardMaxTurnsPerHour = clamped; changed = true; }
   }
-  // 第 116 波 116a(27 号文 §11.3):管家自身每日花费上限(USD),clamp [0,1000],非法回默认 5(允许小数,不取整)。
+  // 第 116 波 116a(27 号文 §11.3):管家自身每日花费上限,clamp [0,1000],非法回默认 0 = 不设(允许小数,不取整)。
   {
     const n = Number(config.stewardMaxCostPerDay);
-    const clamped = Number.isFinite(n) ? Math.min(1000, Math.max(0, n)) : 5;
+    const clamped = Number.isFinite(n) ? Math.min(1000, Math.max(0, n)) : 0;
     if (clamped !== config.stewardMaxCostPerDay) { config.stewardMaxCostPerDay = clamped; changed = true; }
   }
   // 第 116 波 116a(27 号文 §11.3):管家「可以自己做的事」自理清单——retry/relay/newThread/answer 严格布尔
@@ -6802,7 +6808,7 @@ function normalizeConfig(raw, opts = {}) {
   }
   {
     const n = Number(config.stewardGlobalMaxCostPerDay);
-    const clamped = Number.isFinite(n) ? Math.min(10000, Math.max(0, n)) : 50;
+    const clamped = Number.isFinite(n) ? Math.min(10000, Math.max(0, n)) : 0;
     if (clamped !== config.stewardGlobalMaxCostPerDay) { config.stewardGlobalMaxCostPerDay = clamped; changed = true; }
   }
   // 第 123 波 M1:调度器总开关。与 stewardThreadBriefV1 同方向的严格布尔(!== false)——
@@ -63476,7 +63482,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardModel', '管家自己用哪个模型;空 = 用这家服务商的默认模型', 'Model the steward itself uses; empty = that provider\'s default model'],
   ['stewardPollMs', '管家多久看一眼收件箱,毫秒(5000–600000)', 'How often the steward checks its inbox, ms (5000–600000)'],
   ['stewardMaxTurnsPerHour', '管家每小时最多跑几个回合(1–200)', 'Max steward turns per hour (1–200)'],
-  ['stewardMaxCostPerDay', '管家每天最多花多少钱(每种货币分开算)', 'Max steward spend per day (each currency counted by itself)'],
+  ['stewardMaxCostPerDay', '管家每天最多花多少钱(每种货币分开算);0 = 不设上限(出厂)', 'Max steward spend per day (each currency counted by itself); 0 = no limit (the default)'],
   ['stewardReadBudgetChars', '管家一次深读线程最多读多少字', 'Max characters the steward reads per thread deep-read'],
   ['stewardVisitIdleMinutes', '用户离开多少分钟后算「不在」', 'Minutes of user inactivity before counted as away'],
   ['stewardNotifyPerHour', '管家一小时最多主动叫你几次', 'Max proactive notifications per hour'],
@@ -63486,7 +63492,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardContextBudgetRatio', '管家上下文用到几成触发压缩(0.3–0.95);调高 = 每回合更贵、压缩更少触发', 'Share of the steward context budget that triggers compaction (0.3-0.95); higher = pricier turns, rarer compaction'],
   ['stewardMaxParallelThreads', '管家同时最多盯几条线程', 'Max threads the steward runs in parallel'],
   ['stewardGlobalMaxTurnsPerHour', '全部线程每小时合计最多跑几个回合', 'Global cap on thread turns per hour'],
-  ['stewardGlobalMaxCostPerDay', '全部线程每天合计最多花多少钱(每种货币分开算)', 'Global cap on daily spend across threads (each currency counted by itself)'],
+  ['stewardGlobalMaxCostPerDay', '全部线程每天合计最多花多少钱(每种货币分开算);0 = 不设上限(出厂)', 'Global cap on daily spend across threads (each currency counted by itself); 0 = no limit (the default)'],
   ['permissionTimeoutMs', '线程等你批权限等多久,毫秒;0 = 不限时(默认),一直等到有人处理;设了上限则到时按拒绝处理', 'How long a thread waits for a permission answer, ms; 0 = no limit (default); with a limit it is denied on timeout'],
   ['questionTimeoutMs', '线程等你回答提问等多久,毫秒;0 = 不限时(默认)', 'How long a thread waits for an answer to its question, ms; 0 = no limit (default)'],
   ['turnIdleTimeoutMs', '一回合多久没动静算卡住,毫秒', 'Idle time before a turn counts as stalled, ms'],
@@ -118752,6 +118758,35 @@ async function stewardDecisionsRead(opts) {
   return { ok: true, rows: matched.slice(0, limit), total: matched.length, limit };
 }
 
+// ── 170-5:有人设了每天的花费上限,花到了就停 —— 几点停的、为什么停,记进行动流水 ──────────────
+// 修前只有一条给程序看的日志,第二天早上没人知道夜里几点停的。which:'steward' 管家自己的上限(13p),'threads' 全部线程的(13n)。
+// full = { cost, currency, limit, waiting },没到上限传 null。同一天同一个上限只记一笔;重启以后先看流水里有没有,不重记。
+// 又能接着做时再记一笔(停着的时候重启过就没有这一笔:停的那一笔还在)。回几点停下的(ISO),没停回 ''。
+const STEWARD_COST_STOPS = Object.freeze({ steward: ['steward_cost_stopped', 'steward_cost_over'], threads: ['threads_cost_stopped', 'threads_cost_over'] });
+const stewardCostStops = new Map();
+async function stewardNoteCostStop(which, full) {
+  const [stoppedTool, overTool] = STEWARD_COST_STOPS[which], day = usageDayKey(Date.now()), known = stewardCostStops.get(which);
+  const write = (tool, args, reason) => stewardAppendDecision({ tool, args, mayAct: 'propose', basis: { auto: true, origin: 'day-cost', reason } });
+  if (!full) {
+    if (!known) return '';
+    stewardCostStops.delete(which); await known.found;
+    write(overTool, { since: known.at }, '没有到上限了,接着做');
+    return '';
+  }
+  if (known && known.day === day && known.limit === full.limit) { await known.found; return known.at; }
+  const stop = { day, limit: full.limit, at: nowIso() };
+  stewardCostStops.set(which, stop);
+  stop.found = (async () => {
+    const rows = known ? [] : (await stewardDecisionsRead({ limit: STEWARD_DECISIONS_LIMIT_MAX }).catch(() => ({ rows: [] }))).rows;
+    const last = rows.find(row => row.tool === stoppedTool || row.tool === overTool);
+    if (last && last.tool === stoppedTool && usageDayKey(Date.parse(last.at)) === day && Number(last.args.limit) === full.limit) { stop.at = last.at; return; }
+    const spent = [full.cost, full.currency].filter(part => part !== '' && part != null).join(' ');
+    write(stoppedTool, { spent, limit: full.limit, waiting: full.waiting }, `今天花了 ${spent},到了上限 ${full.limit}`);
+  })();
+  await stop.found;
+  return stop.at;
+}
+
 // **住在 13j 不住在 06i**:实测 manifest 里 06i@18 排在 06d@19 【之前】—— 06i 引用 06d 的
 // projectKeyForCwd 是前向边,而且会连带造出 7 条循环边(依赖图 --check 当场报)。这与 125-P1
 // 「06i 读 06 会造 7 条循环边」是同一个坑、同一个文件:**06i 之后的 06 系模块,06i 一律够不着。**
@@ -124913,10 +124948,9 @@ async function stewardArbiterBudget(config) {
     if (spent >= maxTurns) return { axis: 'turns_per_hour', spent, limit: maxTurns };
   }
   const maxCost = Number(config && config.stewardGlobalMaxCostPerDay);
-  if (Number.isFinite(maxCost) && maxCost > 0) {
-    const today = await stewardArbiterDayCost();
-    if (today.cost >= maxCost) return { axis: 'cost_per_day', spent: today.cost, currency: today.currency, limit: maxCost };
-  }
+  const today = Number.isFinite(maxCost) && maxCost > 0 ? await stewardArbiterDayCost() : null, full = !!today && today.cost >= maxCost;
+  if (full || stewardCostStops.has('threads')) await stewardNoteCostStop('threads', full ? { ...today, limit: maxCost, waiting: stewardArbiter.queue.length } : null);   // 170-5:几点停的、为什么,记进行动流水
+  if (full) return { axis: 'cost_per_day', spent: today.cost, currency: today.currency, limit: maxCost };
   return null;
 }
 
@@ -126980,9 +127014,10 @@ async function stewardCircuitCheck(config, trigger) {
     return { kind: 'turns_per_hour', detail: `本小时已经跑了 ${maxTurns} 个管家回合,先歇一会儿(你随时可以直接跟我说话,不受这条限制)。要让它自己多跑一些,去设置·管家页把「每小时最多回合数」调高。`, limit: maxTurns };
   }
   const maxCost = Number(config.stewardMaxCostPerDay);
-  if (Number.isFinite(maxCost) && maxCost > 0) {
-    const today = await stewardDayCost();
-    if (today.cost >= maxCost) return { kind: 'cost_per_day', detail: `今天管家自己已经花了 ${stewardMoney(today)},到了上限 ${maxCost}。要它接着做,去「设置 → 用量与限额」把「管家每天最多花」调高。`, limit: maxCost, spent: today.cost };
+  const today = Number.isFinite(maxCost) && maxCost > 0 ? await stewardDayCost() : null, full = !!today && today.cost >= maxCost;
+  const since = full || stewardCostStops.has('steward') ? await stewardNoteCostStop('steward', full ? { ...today, limit: maxCost, waiting: stewardRunnerRuntime.queue.length } : null) : '';
+  if (full) {
+    return { kind: 'cost_per_day', since, detail: `今天管家自己已经花了 ${stewardMoney(today)},到了上限 ${maxCost},${localTurnTimeParts(Date.parse(since)).stamp.slice(11)} 起停着。要它接着做,去「设置 → 用量与限额」把「管家每天最多花」调高。`, limit: maxCost, spent: today.cost };
   }
   // 无需动作的通知已被收件箱游标消费，不能当作「无进展」永久停掉后续监工。
   return null;

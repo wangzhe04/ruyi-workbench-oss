@@ -17,6 +17,7 @@ import {
   // （下面那行 re-export）——老的 `import { STEWARD_TOOL_LABEL_KEYS } from './steward-settings.js'`
   // 用法（本波之前 steward-conversation.js 就是这么用的）不受影响。
   STEWARD_TOOL_LABEL_KEYS,
+  costStopWords,
   doc,
   byId,
   el,
@@ -647,8 +648,8 @@ export function createStewardSettingsDomain({
     const parts = [];
     if (basis.inboxSeq) parts.push(t('settings.steward.decisions.basisInbox', { seq: String(basis.inboxSeq) }));
     if (basis.auto === true) parts.push(t('settings.steward.decisions.basisAuto'));
-    if (basis.origin) parts.push(String(basis.origin));
-    if (basis.reason) parts.push(String(basis.reason));
+    if (basis.origin && basis.origin !== 'day-cost') parts.push(String(basis.origin));
+    if (basis.reason) parts.push(costStopWords(row, t) || String(basis.reason));
     if (basis.interventionId) parts.push(String(basis.interventionId));
     if (Array.isArray(basis.memoryIds) && basis.memoryIds.length) {
       parts.push(t('settings.steward.decisions.basisMemory', { count: basis.memoryIds.length }));
@@ -1384,11 +1385,11 @@ export function createStewardSettingsDomain({
       const poll = byId('cfgStewardPollMs'); if (poll) poll.value = String(Math.round(Number(c.stewardPollMs || 5000) / 1000));
       const visitIdle = byId('cfgStewardVisitIdle'); if (visitIdle) visitIdle.value = String(Number(c.stewardVisitIdleMinutes || 60));
       const turns = byId('cfgStewardMaxTurnsPerHour'); if (turns) turns.value = String(Number(c.stewardMaxTurnsPerHour || 12));
-      const cost = byId('cfgStewardMaxCostPerDay'); if (cost) cost.value = String(Number(c.stewardMaxCostPerDay ?? 5));
+      const cost = byId('cfgStewardMaxCostPerDay'); if (cost) cost.value = String(Number(c.stewardMaxCostPerDay ?? 0));
       const shared = byId('cfgStewardWorkspaceParallel'); if (shared) shared.checked = c.stewardWorkspaceParallelV1 === true;
       const parallel = byId('cfgStewardMaxParallelThreads'); if (parallel) parallel.value = String(Number(c.stewardMaxParallelThreads || 5));
       const globalTurns = byId('cfgStewardGlobalMaxTurnsPerHour'); if (globalTurns) globalTurns.value = String(Number(c.stewardGlobalMaxTurnsPerHour || 120));
-      const globalCost = byId('cfgStewardGlobalMaxCostPerDay'); if (globalCost) globalCost.value = String(Number(c.stewardGlobalMaxCostPerDay ?? 50));
+      const globalCost = byId('cfgStewardGlobalMaxCostPerDay'); if (globalCost) globalCost.value = String(Number(c.stewardGlobalMaxCostPerDay ?? 0));
       limitsNeedSteward([globalCost, globalTurns, parallel], enabled);
       // 116-5b:默认开(缺字段 = 开),所以判的是 !== false 而不是 === true。
       const brief = byId('cfgStewardThreadBrief'); if (brief) brief.checked = c.stewardThreadBriefV1 !== false;
@@ -1508,7 +1509,7 @@ export function createStewardSettingsDomain({
     onChange('cfgStewardPollMs', event => saveConfig({ stewardPollMs: Math.max(5, num(event.target, 5)) * 1000 }));
     onChange('cfgStewardVisitIdle', event => saveConfig({ stewardVisitIdleMinutes: num(event.target, 60) }));
     onChange('cfgStewardMaxTurnsPerHour', event => saveConfig({ stewardMaxTurnsPerHour: num(event.target, 12) }));
-    onChange('cfgStewardMaxCostPerDay', event => saveConfig({ stewardMaxCostPerDay: num(event.target, 5) }));
+    onChange('cfgStewardMaxCostPerDay', event => saveConfig({ stewardMaxCostPerDay: num(event.target, 0) }));
     // 128f-⑫（审计 F）：存成功之后页内广播一帧 —— 左栏头上那个「同时最多 N 条」读的是仲裁面，不是这份配置。
     onChange('cfgStewardWorkspaceParallel', async event => {
       const input = event.target;
@@ -1520,7 +1521,7 @@ export function createStewardSettingsDomain({
       return saved;
     });
     onChange('cfgStewardGlobalMaxTurnsPerHour', event => saveConfig({ stewardGlobalMaxTurnsPerHour: num(event.target, 120) }));
-    onChange('cfgStewardGlobalMaxCostPerDay', event => saveConfig({ stewardGlobalMaxCostPerDay: num(event.target, 50) }));
+    onChange('cfgStewardGlobalMaxCostPerDay', event => saveConfig({ stewardGlobalMaxCostPerDay: num(event.target, 0) }));
     onChange('cfgStewardRetention', event => saveConfig({ stewardConversationRetention: String(event.target.value || '24h') }));   // 136:缺省回 24h
     // 136:预算两格 —— 送原样数字、服务端 normalizeConfig 钳完再回填(与 cfgStewardThreadIndexRecent 同一模具,
     // 客户端不抄第二份钳位)。tokens 键在 06i 是 forbidden(密钥正则),管家改不了,只能在这里改。

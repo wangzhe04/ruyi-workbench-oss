@@ -1398,7 +1398,7 @@
   "settings.limits.tab": "用量与限额",
   "settings.limits.hint": "花多少、跑多少、同时跑几条，都在这一页；改了就生效。",
   "settings.limits.spendTitle": "花费",
-  "settings.limits.usdNote": "这两条每日上限按「用量」里记下的花费算，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。",
+  "settings.limits.usdNote": "0 就是不设上限，出厂不设。这两条每日上限按「用量」里记下的花费算，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。几点停的、为什么停，记在管家的行动流水里。",
   "settings.limits.stewardOnly": "这一项只在管家打开时起作用，管家现在关着。",
   "settings.limits.turnsTitle": "回合",
   "settings.limits.parallelTitle": "并发",
@@ -5636,6 +5636,8 @@
   ,"settings.steward.decisions.noUndo": "不可撤销"
   ,"settings.steward.decisions.noPermission": "跟随全局"
   ,"settings.steward.decisions.detail": "{{tool}} · 撤销锚点 {{kind}} · 入参 {{args}}"
+  ,"settings.steward.decisions.costStop": "今天花了 {{spent}}，你设的上限是 {{limit}}；停下时有 {{waiting}} 件在等"
+  ,"settings.steward.decisions.costOver": "从 {{since}} 停到这时"
   ,"settings.steward.decisions.basisInbox": "第 {{seq}} 条收件箱事件"
   ,"settings.steward.decisions.basisAuto": "自理动作"
   ,"settings.steward.decisions.basisMemory": "用到 {{count}} 条记忆"
@@ -6291,6 +6293,10 @@
   ,"settings.steward.auto.scheduleHint": "管家看过任务和上次的情况，再决定接着哪条线程做，还是新开一条。你自己指定了线程的任务照旧。管家关着或没答上来时，照常新开一条，不会漏跑。"
   ,"settings.steward.auto.continueUnfinished": "任务没做完时，自己让线程接着做"
   ,"settings.steward.auto.continueUnfinishedHint": "线程这一回合收了，但计划还有没完成的步骤、或界面亮着「上次任务未完成」时，管家替你点一下「继续」。同一条线程最多连续续几次，计划没往前走就停；每一次都记进行动流水。"
+  ,"settings.steward.tool.costStopped": "管家花到今天的上限，先停下了"
+  ,"settings.steward.tool.costOver": "管家又接着做了"
+  ,"settings.steward.tool.threadsCostStopped": "全部线程花到今天的上限，新的回合先排着"
+  ,"settings.steward.tool.threadsCostOver": "线程又接着跑了"
   ,"settings.steward.tool.continueStopped": "没做完，不再自动续"
   ,"role.discardTitle": "放弃未保存的角色修改？"
   ,"role.discardBody": "当前页上有还没保存的角色修改，继续会把它们丢掉，换成已保存的内容。"
