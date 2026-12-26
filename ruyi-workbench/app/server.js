@@ -20499,7 +20499,7 @@ function workspaceBaselinePathKey(filePath) {
 // session made it. Explicit native journal receipts retain their authors.
 // One row for each turn or helper at work, and one for each call that may write anywhere below a folder, as long as it runs:
 //   unseen  it may write at any time and nobody hears of it: 'command' such a call, 'program' Claude Code for its whole turn, 'background' a
-//           thread that has started a background shell
+//           thread that has started a background shell, and a background command until it ends, also after the turn (11 shellStart)
 //   shared  somebody else was unseen here meanwhile, so nobody can say whose a change is. It stays until this one is through, also when the
 //           other one ends first
 //   theirs  files (keys) that another conversation stored by name meanwhile: exactly those are not ours
@@ -20698,14 +20698,17 @@ function worksInBackground(sessionId) {
   for (const other of workspaceAttributionOwners) if (other.sessionId !== sessionId && mine.some(owner => workspaceRootsShared(owner.root, other.root))) other.shared = true;
 }
 // Files that a conversation stores by name (real paths). Called before the store, so that nobody who ends in between takes them for his own; the
-// answer is called after it: whether anything was stored. A registered worktree in a folder has files of its own.
+// answer is called after it with whether anything was stored: then it counts for whoever began in between as well. A registered worktree in a
+// folder has files of its own.
 function storesInFolder(sessionId, files) {
-  const noted = [];
-  for (const key of files.map(workspaceBaselinePathKey)) for (const owner of workspaceAttributionOwners) {
-    if (owner.sessionId === sessionId || owner.theirs.has(key) || !pathWithinRoot(key, owner.root) || !workspaceRootsShared(owner.root, path.dirname(key))) continue;
-    owner.theirs.add(key); noted.push([owner, key]);
-  }
-  return stored => { if (!stored) for (const [owner, key] of noted) owner.theirs.delete(key); };
+  const noted = [], keys = files.map(workspaceBaselinePathKey), note = () => {
+    for (const key of keys) for (const owner of workspaceAttributionOwners) {
+      if (owner.sessionId === sessionId || owner.theirs.has(key) || !pathWithinRoot(key, owner.root) || !workspaceRootsShared(owner.root, path.dirname(key))) continue;
+      owner.theirs.add(key); noted.push([owner, key]);
+    }
+  };
+  note();
+  return stored => { if (stored) note(); else for (const [owner, key] of noted) owner.theirs.delete(key); };
 }
 // A call that reserved these places to write there (06g): a folder, or one file, which counts as stored by name. Returns what to do at its end.
 function writesInFolder(sessionId, places) {
@@ -20714,9 +20717,9 @@ function writesInFolder(sessionId, places) {
     if (!oneFile) { over.push(registerWorkspaceAttribution(sessionId, target, target, 'command')); continue; }
     let file = target;
     try { file = path.join(fs.realpathSync.native(path.dirname(target)), path.basename(target)); } catch { /* the folder comes with the file */ }
-    storesInFolder(sessionId, [file]);
+    over.push(storesInFolder(sessionId, [file]));
   }
-  return () => { for (const done of over) done(); };
+  return () => { for (const done of over) done(true); };
 }
 
 function workspaceBaselineIsCodePath(filePath) {
@@ -20955,6 +20958,14 @@ function workspaceBaselineSnapshotsEqual(before, after) {
   return Number(before.size) === Number(after.size) && Number(before.mtimeMs) === Number(after.mtimeMs);
 }
 
+// Has another conversation stored this file by name during this turn? The folder may be named by a link; what was stored is known by its real path.
+async function workspaceTheirs(sessionId, root) {
+  const real = await realpathForContainment(root).catch(() => root);
+  return file => {
+    const keys = [workspaceBaselinePathKey(file), workspaceBaselinePathKey(path.join(real, path.relative(root, file)))];
+    return [...workspaceAttributionOwners].some(owner => owner.sessionId === sessionId && keys.some(key => owner.theirs.has(key)));
+  };
+}
 async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq) {
   try { return await reconcileWorkspaceBaseline(baseline, sessionId, turnSeq); }
   finally { await recordTurnFiles(sessionId, turnSeq).catch(() => {}); }
@@ -20965,6 +20976,7 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
   const mine = () => [...workspaceAttributionOwners].filter(owner => owner.sessionId === sessionId), shared = () => mine().some(owner => owner.shared);
   const mixed = { recorded: 0, skipped: true, reason: 'concurrent_workspace' }, notOurs = new Map();
   if (shared()) return mixed;
+  const theirs = await workspaceTheirs(sessionId, baseline.root);
   try {
     if (baseline.kind === 'budget') {
       logEvent({ kind: 'turn_workspace_reconcile', sessionId, turnSeq: Number(turnSeq), baseline: baseline.kind,
@@ -21022,7 +21034,7 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
         ? await workspaceBaselineGitBefore(baseline, filePath, after)
         : (baseline.files.get(key)?.snapshot || workspaceBaselineUnseen(baseline, filePath));
       if (before.unknown || after.unknown || workspaceBaselineSnapshotsEqual(before, after)) continue;
-      if (mine().some(owner => owner.theirs.has(key))) { notOurs.set(key, filePath); continue; }   // stored by another conversation, whatever else happened to it
+      if (theirs(filePath)) { notOurs.set(key, filePath); continue; }   // stored by another conversation, whatever else happened to it
       const op = before.exists ? (after.exists ? 'modify' : 'delete') : 'create';
       const beforeContent = op === 'create' ? null
         : (Buffer.isBuffer(before.content) ? before.content : { skippedBytes: Number(before.skippedBytes || before.size || (JOURNAL_MAX_BEFORE_BYTES + 1)) });
@@ -21126,7 +21138,6 @@ function otherWorkInFolder(sessionId, root) {
   const own = workspaceBaselinePathKey(root), here = [...workspaceAttributionOwners].filter(owner => workspaceRootsShared(own, owner.root)), mine = here.filter(owner => owner.sessionId === sessionId);
   return mine.length ? mine.some(owner => owner.shared) : here.length > 0;
 }
-const storedByOthers = (sessionId, key) => [...workspaceAttributionOwners].some(owner => owner.sessionId === sessionId && owner.theirs.has(key));
 // theirs(file): somebody else stored it by name while the command ran, and nothing changed it since. unsure(file): it can be the work of a command
 // of another conversation that ran beside this one (both 06g letFilesPast).
 async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure } = {}) {
@@ -21134,16 +21145,16 @@ async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { 
   if (others()) return [];
   const after = await listTurnFiles(root, TURN_FILE_AFTER_BUDGET_MS);
   if (!after || others()) return [];
-  const found = [];
+  const found = [], storedByOthers = await workspaceTheirs(sessionId, root);
   for (const [key, file] of after) {
     const old = before.get(key);
     if (old && old.size === file.size && old.mtimeMs === file.mtimeMs) continue;
-    if (theirs ? await theirs(file.path) : !holdsFolder && storedByOthers(sessionId, key)) continue;
+    if (theirs ? await theirs(file.path) : !holdsFolder && storedByOthers(file.path)) continue;
     const known = ledger.changes.get(key);
     if (!known && ledger.changes.size >= TURN_FILE_MAX_CHANGES) continue;
     const change = known || { path: file.path, op: old ? 'modify' : 'create', size: old ? old.size : 0 };   // created and then changed is still new
     const maybe = unseenWorkInFolder(sessionId, root) || !!await unsure?.(file.path);
-    if (maybe || storedByOthers(sessionId, key)) change.unsureAt = Date.now();   // stored by another conversation before: an undo would take that away as well
+    if (maybe || storedByOthers(file.path)) change.unsureAt = Date.now();   // stored by another conversation before: an undo would take that away as well
     ledger.changes.set(key, change);
     found.push({ path: file.path, op: old ? 'modify' : 'create', unsure: maybe });
   }
@@ -92651,6 +92662,8 @@ async function shellStart(args, config, ctx = {}) {
   const commandShown = command ? redact(command).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
   const sess = { child, name, cwd, mode, command: commandShown, sessionId: safeSessionId((ctx && ctx.sessionId) || ''), jobId: crypto.randomBytes(12).toString('hex'), wakeParent: mode === 'background' && !!ctx && ctx.mainTurn === true, timedOut: false, buf: '', baseOffset: 0, running: true, exitCode: null, startedAt: now, lastUsedAt: now };
   let deadline = null;
+  // It writes in this folder until it ends, also when the turn is long over: no other thread takes its changes for its own (02).
+  const leaveFolder = command ? registerWorkspaceAttribution(sess.sessionId, cwd, cwd, 'background') : null;
   if (command) {
     child.stdin.end();
     deadline = setTimeout(() => {
@@ -92676,6 +92689,7 @@ async function shellStart(args, config, ctx = {}) {
   const finalize = (code, note) => {
     if (finalized) return;
     finalized = true;
+    leaveFolder?.();
     clearTimeout(deadline);
     if (sess.spawnFailed) return; // 根本没起来的进程不算一次「作业完成」:不弹完成通知、不留死会话(shellStart 已回 ok:false)
     if (exitTimer) { clearTimeout(exitTimer); exitTimer = null; }
@@ -92722,7 +92736,7 @@ async function shellStart(args, config, ctx = {}) {
     child.once('error', e => resolve(e || new Error('spawn failed')));
   });
   if (spawnErr) {
-    clearTimeout(deadline);
+    clearTimeout(deadline); leaveFolder?.();
     shellSessions.delete(shellId);
     if (spawnErr.code === 'ENOENT') return powershellUnavailable();
     return { ok: false, error: `无法启动 PowerShell:${(spawnErr && spawnErr.message) || spawnErr}` };
@@ -101395,7 +101409,7 @@ async function withNativeFileChange(ctx, name, paths, work) {
       if (name === 'file_write' && known.get(physical[0]) === false && await nativeReadChanged(reader, physical[0])) return { ok: false, code: 'workspace_file_changed',
         error: '上次读取或写入之后,这个文件又被改过(可能是用户自己保存的),所以没有写入。请先用 file_read 完整读取当前文件,把里面的新内容合并进去再写;只改一部分请用 file_edit。' };
       const told = storesInFolder(sessionId, mutations), result = await work();   // other conversations in this folder do not take it for their work (02)
-      if (result?.ok === false && !result.partial || result?.unchanged || result?.op === 'skip') told(false);
+      told(!(result?.ok === false && !result.partial || result?.unchanged || result?.op === 'skip'));
       // 自己改的不算「别处改过」。改之前就已经对不上的(file_edit 合并进去的)照旧要重读:那段新内容模型还没见过。
       if (result?.ok === true) for (const file of physical) if (known.get(file) || name === 'file_write') rememberNativeRead(reader, file, await nativeReadStamp(file), true);
       if (name === 'file_edit' && (result?.originalTextMismatch || result?.code === 'not_found') && ctx.workspaceFiles?.changedSinceRead?.(physical[0])) {

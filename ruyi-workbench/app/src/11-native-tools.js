@@ -533,6 +533,8 @@ async function shellStart(args, config, ctx = {}) {
   const commandShown = command ? redact(command).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
   const sess = { child, name, cwd, mode, command: commandShown, sessionId: safeSessionId((ctx && ctx.sessionId) || ''), jobId: crypto.randomBytes(12).toString('hex'), wakeParent: mode === 'background' && !!ctx && ctx.mainTurn === true, timedOut: false, buf: '', baseOffset: 0, running: true, exitCode: null, startedAt: now, lastUsedAt: now };
   let deadline = null;
+  // It writes in this folder until it ends, also when the turn is long over: no other thread takes its changes for its own (02).
+  const leaveFolder = command ? registerWorkspaceAttribution(sess.sessionId, cwd, cwd, 'background') : null;
   if (command) {
     child.stdin.end();
     deadline = setTimeout(() => {
@@ -558,6 +560,7 @@ async function shellStart(args, config, ctx = {}) {
   const finalize = (code, note) => {
     if (finalized) return;
     finalized = true;
+    leaveFolder?.();
     clearTimeout(deadline);
     if (sess.spawnFailed) return; // 根本没起来的进程不算一次「作业完成」:不弹完成通知、不留死会话(shellStart 已回 ok:false)
     if (exitTimer) { clearTimeout(exitTimer); exitTimer = null; }
@@ -604,7 +607,7 @@ async function shellStart(args, config, ctx = {}) {
     child.once('error', e => resolve(e || new Error('spawn failed')));
   });
   if (spawnErr) {
-    clearTimeout(deadline);
+    clearTimeout(deadline); leaveFolder?.();
     shellSessions.delete(shellId);
     if (spawnErr.code === 'ENOENT') return powershellUnavailable();
     return { ok: false, error: `无法启动 PowerShell:${(spawnErr && spawnErr.message) || spawnErr}` };
