@@ -821,26 +821,11 @@ function stewardResetRuntimeState() {
   stewardRuntime.adoptedRecent = new Map();   // 135:重复交接的去重窗口,同上
 }
 
-// inbox 尾窗读取:小文件整读;大文件只读尾窗并丢弃首个半行(换行是单字节 0x0A,永不落在 UTF-8
-// 多字节序列中 —— 与 readAgentRunEvents 的尾窗纪律同源)。文件不存在 = 空(绝不 mkdir)。
-async function stewardReadInboxLegacyText() {
-  const file = stewardInboxPath();
-  let size = -1;
-  try { size = (await fsp.stat(file)).size; } catch { return { text: '', droppedHead: false }; }
-  if (size <= STEWARD_INBOX_FULL_READ_BYTES) {
-    try { return { text: await fsp.readFile(file, 'utf8'), droppedHead: false }; } catch { return { text: '', droppedHead: false }; }
-  }
-  let fh = null;
-  try {
-    fh = await fsp.open(file, 'r');
-    const buf = Buffer.alloc(STEWARD_INBOX_TAIL_BYTES);
-    const { bytesRead } = await fh.read(buf, 0, STEWARD_INBOX_TAIL_BYTES, size - STEWARD_INBOX_TAIL_BYTES);
-    return { text: buf.toString('utf8', 0, bytesRead), droppedHead: true };
-  } catch { return { text: '', droppedHead: false }; }
-  finally { if (fh) await fh.close().catch(() => {}); }
-}
+// inbox 尾窗读取统一走 01s readWindow:小文件整读,大文件返回尾窗并标 droppedHead,首个半行由解析方丢弃。
+// 文件不存在 = 空(绝不 mkdir)。
 async function stewardReadInboxText(operation = null) {
-  return stewardInboxJournal().readWindow(STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES, null, false, stewardReadInboxLegacyText, operation);
+  return stewardInboxJournal().readWindow(STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES, null, false,
+    () => readPlainTail(stewardInboxPath(), STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES), operation);
 }
 
 

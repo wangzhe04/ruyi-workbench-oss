@@ -7021,6 +7021,23 @@ async function readFileTail(file, maxBytes) {
   } finally { if (fh) await fh.close().catch(() => {}); }
 }
 
+// 13i/13s/13j 明文日志共用的 legacyRead：小文件整读，大文件只读尾窗；不存在或读错一律回空。
+async function readPlainTail(file, fullBytes, tailBytes) {
+  let size = -1;
+  try { size = (await fsp.stat(file)).size; } catch { return { text: '', droppedHead: false }; }
+  if (size <= fullBytes) {
+    try { return { text: await fsp.readFile(file, 'utf8'), droppedHead: false }; } catch { return { text: '', droppedHead: false }; }
+  }
+  let fh = null;
+  try {
+    fh = await fsp.open(file, 'r');
+    const buf = Buffer.alloc(tailBytes);
+    const { bytesRead } = await fh.read(buf, 0, tailBytes, size - tailBytes);
+    return { text: buf.toString('utf8', 0, bytesRead), droppedHead: true };
+  } catch { return { text: '', droppedHead: false }; }
+  finally { if (fh) await fh.close().catch(() => {}); }
+}
+
 // 3.3「读 → 改 → 写回」的共同规则:【读失败是错误,绝不当成空】。修前十几处把「这一刻读不了」当成「里面什么都没有」,
 // 接着把新的一条写回去:原来的内容没了,还回 ok:true。现在只有三种结果:
 //   · 没有这个文件(或是空文件)→ undefined,调用方从空的开始;
@@ -114959,26 +114976,11 @@ function stewardResetRuntimeState() {
   stewardRuntime.adoptedRecent = new Map();   // 135:重复交接的去重窗口,同上
 }
 
-// inbox 尾窗读取:小文件整读;大文件只读尾窗并丢弃首个半行(换行是单字节 0x0A,永不落在 UTF-8
-// 多字节序列中 —— 与 readAgentRunEvents 的尾窗纪律同源)。文件不存在 = 空(绝不 mkdir)。
-async function stewardReadInboxLegacyText() {
-  const file = stewardInboxPath();
-  let size = -1;
-  try { size = (await fsp.stat(file)).size; } catch { return { text: '', droppedHead: false }; }
-  if (size <= STEWARD_INBOX_FULL_READ_BYTES) {
-    try { return { text: await fsp.readFile(file, 'utf8'), droppedHead: false }; } catch { return { text: '', droppedHead: false }; }
-  }
-  let fh = null;
-  try {
-    fh = await fsp.open(file, 'r');
-    const buf = Buffer.alloc(STEWARD_INBOX_TAIL_BYTES);
-    const { bytesRead } = await fh.read(buf, 0, STEWARD_INBOX_TAIL_BYTES, size - STEWARD_INBOX_TAIL_BYTES);
-    return { text: buf.toString('utf8', 0, bytesRead), droppedHead: true };
-  } catch { return { text: '', droppedHead: false }; }
-  finally { if (fh) await fh.close().catch(() => {}); }
-}
+// inbox 尾窗读取统一走 01s readWindow:小文件整读,大文件返回尾窗并标 droppedHead,首个半行由解析方丢弃。
+// 文件不存在 = 空(绝不 mkdir)。
 async function stewardReadInboxText(operation = null) {
-  return stewardInboxJournal().readWindow(STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES, null, false, stewardReadInboxLegacyText, operation);
+  return stewardInboxJournal().readWindow(STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES, null, false,
+    () => readPlainTail(stewardInboxPath(), STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES), operation);
 }
 
 
@@ -116168,23 +116170,10 @@ function stewardMaskDecisionArgs(value, depth = 0) {
   return out;
 }
 
-async function stewardReadDecisionsLegacyText() {
-  const file = stewardDecisionsPath();
-  let size = -1;
-  try { size = (await fsp.stat(file)).size; } catch { return { text: '', droppedHead: false }; }
-  if (size <= STEWARD_DECISIONS_FULL_READ_BYTES) {
-    try { return { text: await fsp.readFile(file, 'utf8'), droppedHead: false }; } catch { return { text: '', droppedHead: false }; }
-  }
-  // 117q-B6(30 号文 P2-10):open/alloc/read/close 收编进 01-config.js 的 readFileTail —— 本处早已按
-  // bytesRead 定界(无 bug),这里只是把手写的四步换成共用原语,行为不变。
-  try {
-    const { buf, bytesRead } = await readFileTail(file, STEWARD_DECISIONS_TAIL_BYTES);
-    return { text: buf.toString('utf8', 0, bytesRead), droppedHead: true };
-  } catch { return { text: '', droppedHead: false }; }
-}
 async function stewardReadDecisionsText() {
   const next = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().readWindow(
-    STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES, null, false, stewardReadDecisionsLegacyText));
+    STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES, null, false,
+    () => readPlainTail(stewardDecisionsPath(), STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES)));
   stewardDecisionChain = next.catch(() => {}); return next;
 }
 
@@ -129466,26 +129455,10 @@ function schedulerAppendFire(schedRow) {
     }
   });
 }
-async function schedulerReadLegacyFiresText() {
-  const file = schedulerFiresPath();
-  let size = -1;
-  try { size = (await fsp.stat(file)).size; } catch { return { text: '', droppedHead: false }; }
-  if (size <= SCHEDULER_FIRES_FULL_READ_BYTES) {
-    try { return { text: await fsp.readFile(file, 'utf8'), droppedHead: false }; } catch { return { text: '', droppedHead: false }; }
-  }
-  let fh = null;
-  try {
-    fh = await fsp.open(file, 'r');
-    const buf = Buffer.alloc(SCHEDULER_FIRES_TAIL_BYTES);
-    const { bytesRead } = await fh.read(buf, 0, SCHEDULER_FIRES_TAIL_BYTES, size - SCHEDULER_FIRES_TAIL_BYTES);
-    return { text: buf.toString('utf8', 0, bytesRead), droppedHead: true };
-  } catch { return { text: '', droppedHead: false }; }
-  finally { if (fh) await fh.close().catch(() => {}); }
-}
 function schedulerReadFiresText() {
   return withSchedulerFireLock(() => schedulerFireJournal().readWindow(
-    SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES,
-    null, false, schedulerReadLegacyFiresText));
+    SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES, null, false,
+    () => readPlainTail(schedulerFiresPath(), SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES)));
 }
 // 坏行/尾部半行一律跳过(append-only 日志的既有纪律)。
 async function schedulerReadFireRows() {

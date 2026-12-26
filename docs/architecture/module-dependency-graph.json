@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 192,
-    "providedSymbols": 6015,
-    "requiredSymbols": 5979,
+    "providedSymbols": 6013,
+    "requiredSymbols": 5981,
     "edges": 1301,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -790,6 +790,7 @@
         "readForUpdate",
         "readJsonBody",
         "readJsonForUpdate",
+        "readPlainTail",
         "readUserJsonObjectForMerge",
         "refreshInBackground",
         "rememberClaudeLauncher",
@@ -29472,7 +29473,6 @@
         "stewardPendingStillOpen",
         "stewardPresenceRows",
         "stewardQueueThreadAdopted",
-        "stewardReadInboxLegacyText",
         "stewardReadInboxRows",
         "stewardReadInboxText",
         "stewardReadTurnHead",
@@ -29589,6 +29589,13 @@
         {
           "provider": "01-config.js",
           "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readPlainTail",
           "kinds": [
             "call"
           ]
@@ -30035,7 +30042,6 @@
         "stewardQuickThread",
         "stewardRawKind",
         "stewardReadBucket",
-        "stewardReadDecisionsLegacyText",
         "stewardReadDecisionsText",
         "stewardReadMemoryStore",
         "stewardReadSessionHead",
@@ -30180,14 +30186,14 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "readFileTail",
+          "symbol": "readForUpdate",
           "kinds": [
             "call"
           ]
         },
         {
           "provider": "01-config.js",
-          "symbol": "readForUpdate",
+          "symbol": "readPlainTail",
           "kinds": [
             "call"
           ]
@@ -39193,7 +39199,6 @@
         "schedulerPublicTask",
         "schedulerReadFireRows",
         "schedulerReadFiresText",
-        "schedulerReadLegacyFiresText",
         "schedulerReadRecoveryEntries",
         "schedulerReadTasksFile",
         "schedulerRecordMissedSkip",
@@ -39367,6 +39372,13 @@
         {
           "provider": "01-config.js",
           "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readPlainTail",
           "kinds": [
             "call"
           ]
@@ -61229,6 +61241,7 @@
         "STORAGE_READ_TRANSIENT",
         "atomicWriteJson",
         "readConfig",
+        "readPlainTail",
         "safeSessionId"
       ],
       "direction": "backward"
@@ -61425,8 +61438,8 @@
         "keepDamagedCopy",
         "normalizeWorkspacePathString",
         "readConfig",
-        "readFileTail",
         "readForUpdate",
+        "readPlainTail",
         "safeSessionId",
         "tokenOk"
       ],
@@ -63444,6 +63457,7 @@
         "readConfig",
         "readForUpdate",
         "readJsonBody",
+        "readPlainTail",
         "send"
       ],
       "direction": "backward"

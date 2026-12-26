@@ -223,23 +223,10 @@ function stewardMaskDecisionArgs(value, depth = 0) {
   return out;
 }
 
-async function stewardReadDecisionsLegacyText() {
-  const file = stewardDecisionsPath();
-  let size = -1;
-  try { size = (await fsp.stat(file)).size; } catch { return { text: '', droppedHead: false }; }
-  if (size <= STEWARD_DECISIONS_FULL_READ_BYTES) {
-    try { return { text: await fsp.readFile(file, 'utf8'), droppedHead: false }; } catch { return { text: '', droppedHead: false }; }
-  }
-  // 117q-B6(30 号文 P2-10):open/alloc/read/close 收编进 01-config.js 的 readFileTail —— 本处早已按
-  // bytesRead 定界(无 bug),这里只是把手写的四步换成共用原语,行为不变。
-  try {
-    const { buf, bytesRead } = await readFileTail(file, STEWARD_DECISIONS_TAIL_BYTES);
-    return { text: buf.toString('utf8', 0, bytesRead), droppedHead: true };
-  } catch { return { text: '', droppedHead: false }; }
-}
 async function stewardReadDecisionsText() {
   const next = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().readWindow(
-    STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES, null, false, stewardReadDecisionsLegacyText));
+    STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES, null, false,
+    () => readPlainTail(stewardDecisionsPath(), STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES)));
   stewardDecisionChain = next.catch(() => {}); return next;
 }
 

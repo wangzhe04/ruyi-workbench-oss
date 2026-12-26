@@ -108,6 +108,7 @@ function fixture(options = {}) {
     + ['normalizePlaybookReuse', 'playbookReuseTemplate', 'normalizePlaybook'].map(name => functionBlock(providerSource, name)).join('\n') + '\n'
     + functionBlock(fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/06i-steward-core.js'), 'utf8'), 'stewardAssemblePlaybookPrompt') + '\n'
     + functionBlock(fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/01-config.js'), 'utf8'), 'readFileTail') + '\n'
+    + functionBlock(fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/01-config.js'), 'utf8'), 'readPlainTail') + '\n'
     + storageReadSource(fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/01-config.js'), 'utf8')) + '\n'
     + functionBlock(fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/02-session-store.js'), 'utf8'), 'repairMissionChangeTornTail') + '\n'
     + functionBlock(fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/02-session-store.js'), 'utf8'), 'sessionSchedulerTurnReceipt') + '\n'
