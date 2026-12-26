@@ -31,6 +31,7 @@ import {
   turnIsStored, visibleSessionMessageEntries,
   weightedMessageTailStart,
 } from './turn-narrative.js';
+import { carryOver } from './turn-folds.js';
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
 import { closePopover } from './popover.js';
@@ -122,6 +123,24 @@ export function createCutTurns({ state, runs, silent, ask, draw, assume }) {
     read: session => { if (cutOff) cutOff = shell(session) && { ...cutOff, over: true }; } });   // 回合完了，整份读过了
 }
 
+// perf: keep rows that are already in place (never move them through a fragment / replaceChildren, which detaches every reused row
+// and makes the engine drop and rebuild its layout). New/moved rows are inserted, stale children removed.
+function reconcileMessageChildren(box, wanted) {
+  const keep = new Set(wanted);
+  let cur = box.firstChild;
+  for (const node of wanted) {
+    while (cur && cur !== node && !keep.has(cur)) { const next = cur.nextSibling; box.removeChild(cur); cur = next; }
+    if (cur === node) cur = cur.nextSibling; else box.insertBefore(node, cur);
+  }
+  while (cur) { const next = cur.nextSibling; box.removeChild(cur); cur = next; }
+}
+// The row of the turn that has just ended (`turnOf`) leaves the page, its stored answer comes: see carryOver.
+function putRows(box, nodes, sessionId) {
+  const leaves = Array.from(box.children).find(row => row.dataset.turnOf === sessionId && !nodes.includes(row)), comes = nodes.findLast(row => row.classList?.contains('assistant') && row.dataset.messageKey);
+  const settle = leaves && comes && !comes.isConnected ? carryOver(leaves, comes) : null;
+  reconcileMessageChildren(box, nodes);
+  settle?.();
+}
 // 展开态的身份：优先用元素自己的 id（工具卡有稳定锚点 id），没有 id 的按「同类里的第几个」定位。
 // 两个函数用同一套键，配对使用。
 function openDetailsKey(node, seen) {
@@ -1549,7 +1568,7 @@ async function refreshLiveTurn() {
 function buildLiveTurnCard() {
   const { row, main } = messageShell('assistant', undefined, currentEngineMeta());
   row.classList.add('live-turn');
-  row.dataset.live = '1';
+  row.dataset.live = '1'; row.dataset.turnOf = state.currentSession?.id || '';
   // 117o-A7：截断提示。服务端砍的是【头部】（用户要看的是它现在在说什么），所以这句话在最上面。
   const cut = el('div', 'live-turn-truncated');
   // 117o-A7：2.0 那套真实渲染落在这里。内容由 renderStaticMessage()（画落盘助手消息的同一个入口）
@@ -1647,17 +1666,6 @@ function liveTurnNarrativeSignature(turn, segments) {
     tools.map(tc => `${(tc && tc.id) || ''}:${(tc && tc.status) || ''}:${String((tc && tc.inputPreview) || '').length}`).join(','),
   ].join('|');
 }
-// perf: keep rows that are already in place (never move them through a fragment / replaceChildren, which detaches every reused row
-// and makes the engine drop and rebuild its layout). New/moved rows are inserted, stale children removed.
-function reconcileMessageChildren(box, wanted) {
-  const keep = new Set(wanted);
-  let cur = box.firstChild;
-  for (const node of wanted) {
-    while (cur && cur !== node && !keep.has(cur)) { const next = cur.nextSibling; box.removeChild(cur); cur = next; }
-    if (cur === node) cur = cur.nextSibling; else box.insertBefore(node, cur);
-  }
-  while (cur) { const next = cur.nextSibling; box.removeChild(cur); cur = next; }
-}
 // 线程头的名字只在这一处写：与左栏、管家抽屉同一个 threadShownTitle（见 thread-facts.js sessionHeadTitle）。
 // 121-K8（§13.7 ⑤）：未命名线程的回落不再是 navigation.workbench「工作台」——那是视角名，印在线程标题上等于说「这条线程叫工作台」。
 function paintSessionTitle(session = state.currentSession) {
@@ -1746,7 +1754,7 @@ function renderCurrentSession() {
   // state.currentSession.messages 也一个字没多 —— 回合结束后 liveTurnRuns() 转假，它就自己不见了。
   if (liveTurnRuns() && !follow.pending(session.id)) nodes.push(buildLiveTurnCard());
   else liveTurnCardEls = null;
-  reconcileMessageChildren(box, nodes);
+  putRows(box, nodes, session.id);
   settleLog();
   restoreScrollAnchor(box, anchor || { atBottom: true });
   // 新建的行在文档外画好、刚挂上:布局已被 restoreScrollAnchor 算过,视口附近的代码块当场高亮(懒高亮的回调晚一帧,会闪一下)。

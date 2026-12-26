@@ -170,3 +170,21 @@ export function createStretchRecords({ el, t, tCount, icon }) {
   }
   return { compactNarrativeProcessRuns };
 }
+
+// A row gives way to one that is drawn anew: the stored answer of a turn that was stopped, or that was seen from elsewhere. Both are put
+// together alike, so what the person has opened in the one is open in the other and in sight, and the focus stays on its step. Called
+// before; what it returns is called when the new row stands there. (Counted from the end: the beginning may be missing in the old one.)
+export function carryOver(from, to) {
+  const inSight = node => { for (let up = node.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS' && !up.open) return false; return true; };
+  let focus = null;
+  for (const kind of ['.narrative-process-group', '.tool-group', '.thinking', '.tool-card']) {
+    const old = Array.from(from.querySelectorAll(kind)), fresh = Array.from(to.querySelectorAll(kind));
+    old.forEach((node, i) => {
+      const other = fresh[i + fresh.length - old.length];
+      if (!other) return;
+      if (node.contains(document.activeElement)) focus = other;   // the innermost comes last
+      if (node.open && inSight(node)) for (let up = other; up && up !== to; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+    });
+  }
+  return () => focus?.querySelector('summary')?.focus({ preventScroll: true });
+}

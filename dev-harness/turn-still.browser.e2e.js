@@ -11,6 +11,8 @@ require('./lib/self-isolate-home.js');
 //   T6 an answer that he reads from its beginning while it still grows: when it is formatted, his line does not move
 //   T7 words that he has marked in what is being written stay marked when the stretch is over, and are formatted when he lets go
 //   T8 a thought that he reads further up stays where he is and open; one that he does not touch is followed, however fast it comes
+//   T10 a turn that is stopped, T11 one that was started elsewhere (both with the real server): their row gives way to the stored one.
+//      What he has opened stays open, the focus stays on its step, his line does not move
 //   T5 English, a narrow window: the same folds, nothing wider than the window
 // Last line: `TURN STILL BROWSER E2E: ALL PASS`.
 const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
@@ -18,7 +20,7 @@ const { createRunner } = require('./lib/harness');
 const runner = createRunner('TURN STILL BROWSER'), { ok } = runner, q = JSON.stringify;
 
 const FEED = `(() => { const real = window.fetch, enc = new TextEncoder(); let out = null;
-  window.fetch = async (input, init) => { if (!String(input && input.url || input).includes('/api/chat/say')) return real.call(window, input, init);
+  window.fetch = async (input, init) => { if (window.__real || !String(input && input.url || input).includes('/api/chat/say')) return real.call(window, input, init);
     return new Response(new ReadableStream({ start(c) { out = c; window.__turns = (window.__turns || 0) + 1; } }), { headers: { 'content-type': 'application/x-ndjson' } }); };
   const frames = n => new Promise(done => { const next = () => (n-- ? requestAnimationFrame(next) : setTimeout(done, 0)); next(); });
   window.__hear = async (...events) => { for (const event of events) { out.enqueue(enc.encode(JSON.stringify({ traceId: 'r', ...event }) + '\\n')); await frames(1); } await frames(2); return true; };
@@ -32,10 +34,19 @@ const FEED = `(() => { const real = window.fetch, enc = new TextEncoder(); let o
 const says = text => ({ type: 'assistant_delta', text }), thinks = text => ({ type: 'thinking_delta', text }), uses = id => ({ type: 'tool_use', id, name: 'file_read', input: { path: id }, batchId: id }), gets = (id, isError = false) => ({ type: 'tool_result', id, content: { ok: !isError, text: `what is in ${id}\n`.repeat(12) }, isError });
 const steps = (...ids) => ids.flatMap(id => [uses(id), gets(id)]), long = Array.from({ length: 30 }, (_, i) => `Line ${i} of the answer so far.`).join('\n\n') + '\n\n';
 
+// The made-up model of T10 and T11: three steps, the second fails, then words; it goes on when the file lets it.
+let letGo = () => {}; const waits = () => new Promise(go => { letGo = go; });
+async function model(c) {
+  const at = c.messages.findLastIndex(row => row.role === 'user'), step = c.messages.slice(at).filter(row => row.role === 'assistant').length;
+  if (!/three steps/.test(JSON.stringify(c.messages[at]?.content || ''))) { c.text('Fine.'); return c.stop(); }
+  if (step < 3) { if (step === 2) c.text(long); return c.toolCall('file_read', { path: step === 1 ? 'missing.txt' : 'here.txt' }, 'call_' + c.messages.length); }
+  c.text(long); await waits(); c.text('The end.'); return c.stop();
+}
+
 (async () => {
   let fx = null;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-turn-still-', width: 1280, height: 800, config: { stewardEnabledV1: false, permissionMode: 'bypass', uiMode: 'pro', theme: 'light', desktopMcp: { enabled: false, autodetect: false } } });
+    fx = await startBrowserFixture({ ok, provider: model, prefix: 'ruyi-turn-still-', width: 1280, height: 800, config: { stewardEnabledV1: false, permissionMode: 'bypass', uiMode: 'pro', theme: 'light', desktopMcp: { enabled: false, autodetect: false } } });
     const ev = fx.evaluate, until = expression => fx.waitForEval(expression, 250), hear = (...events) => ev(`window.__hear(...${q(events)})`), shape = () => ev('window.__shape()');
     await fx.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: FEED }); await fx.reload(); await fx.setLens('classic');
     const begin = async () => {
@@ -101,6 +112,23 @@ const steps = (...ids) => ids.flatMap(id => [uses(id), gets(id)]), long = Array.
     await ev(`(${body}.scrollTop = 100, true)`); await hear(thought(6), thought(6)); await hear(uses('z'), gets('z'), says('Good.')); const open = await ev(`({ open: ${body}.parentNode.open, top: ${body}.scrollTop })`);
     ok(open.open && open.top === 100, `T8b he reads further up in it: it stays there, and open when it is over (got ${q(open)})`);
     await hear(thinks('Short.'), uses('y')); ok(await ev(`[...document.querySelectorAll('#messages .message.assistant:last-child .thinking')].at(-1).open === false`), 'T8c one that he does not touch closes'); await over();
+
+    /* ── T10, T11 ── */
+    require('node:fs').writeFileSync(require('node:path').join(fx.work, 'here.txt'), 'what is in it\n'.repeat(20)); await ev('window.__real = true');
+    for (const [name, elsewhere] of [['T10 stopped', false], ['T11 started elsewhere', true]]) {
+      await ev(`document.getElementById('newSessionBtn')?.click(), true`); await sleep(500); const id = await ev('window.state.currentSession.id');
+      if (elsewhere) void fx.request('POST', '/api/chat/say', { sessionId: id, message: 'three steps, please', whenIdle: 'run' }, 60000);
+      else await ev(`(() => { const box = document.getElementById('promptInput'); box.value = 'three steps, please'; box.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('sendBtn').click(); return true; })()`);
+      const row = `document.querySelector('#messages .message.assistant:last-child')`;
+      await until(`${row}?.querySelectorAll('.tool-card .tc-status.ok, .tool-card .tc-status.err').length === 3 && [...${row}.querySelectorAll('.bubble')].at(-1).textContent.includes('Line 29') ? 1 : null`); await sleep(300);
+      const second = `${row}.querySelectorAll('.tool-card')[1]`; await ev(`(() => { document.getElementById('messages').dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true, cancelable: true })); ${second}.querySelector('summary').click(); ${second}.querySelector('summary').focus({ preventScroll: true }); return true; })()`); await sleep(300);
+      const words = place('Line 3 of the answer'); await ev(`(() => { const box = document.getElementById('messages'); box.scrollTop += ${words} - box.getBoundingClientRect().top - 200; return true; })()`); await sleep(200);
+      const was = await ev(words), live = await ev(`!${row}.dataset.messageKey`); if (elsewhere) letGo(); else await ev(`document.getElementById('sendBtn').click(), true`);
+      await until(`${row}?.dataset.messageKey && !window.state.streaming ? 1 : null`); letGo(); await sleep(500);
+      const after = await ev(`({ stored: Boolean(${row}.dataset.messageKey), open: ${second}.open, seen: ${second}.checkVisibility(), focus: document.activeElement === ${second}.querySelector('summary') })`), is = await ev(words);
+      ok(live && after.stored && after.open && after.seen && after.focus, `${name}: the opened step is open in the stored row, with the focus (got ${q([live, after])})`); ok(Math.abs(is - was) <= 3, `${name}: the line stands where it was (${was}, now ${is})`);
+    }
+    await ev('window.__real = false');
 
     /* ── T5 ── */
     await ev(`import('/js/i18n.js').then(m => m.setLocale('en-US')).then(() => true)`); await fx.resize(390, 780); await begin(); await hear(...steps('src/a/very/long/path/that/does/not/fit/into/a/narrow/window.js', 'b'), uses('c'));
