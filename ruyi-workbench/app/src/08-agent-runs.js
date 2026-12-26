@@ -1827,7 +1827,7 @@ async function runSubAgent(opts) {
   let releaseAttribution;
   const notify = (state, specs, blockers) => {
     if (specs.length && typeof opts.onEvent === 'function') opts.onEvent({ type:'agent_resource', state,
-      subagentId:opts.subagentId, agentKey:opts.agentKey, resources:specs.map(r => r.label), ...(blockers ? {blockers} : {}) });
+      subagentId:opts.subagentId, agentKey:opts.agentKey, resources:specs.map(r => r.label), ...(blockers ? { blockers, holder: holderForPage(group, specs, blockers) || undefined } : {}) });
   };
   // Declare the complete set atomically. Node-level reservations wait in strict
   // FIFO without a timeout, parking their dispatch slot until admitted or stopped.

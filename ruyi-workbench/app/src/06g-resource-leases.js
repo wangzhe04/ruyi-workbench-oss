@@ -2,7 +2,7 @@
 // its individual tool calls may overlap each other, while other agents still see the resource as busy.
 // Resource strings are intentionally portable/persistable: desktop, browser:<profile>, file:<path>,
 // office:<path>, workspace:<path>, shared:<name> (06ga). Prefix a declaration with "read:" for a shared/read lease.
-const resourceLeases = new Map(); // token -> { group, resources, acquiredAt, lifetime, hold?, stored? }; hold: kept between calls (06ga); stored: see letFilesPast
+const resourceLeases = new Map(); // token -> { group, resources, acquiredAt, lifetime, hold?, stored? ... }; hold: kept between calls (06ga); stored and what goes with it: see letFilesPast
 const resourceWaiters = [];
 // v1.x (B1) deadlock backstop: a lease that cannot be acquired within this window is abandoned with a clear
 // error instead of waiting forever. This bounds the nested-lease deadlock a DAG can hit — two concurrent
@@ -608,28 +608,52 @@ async function markReadsPastCommand({ reads, stored }) {
   await Promise.all([...reads].flatMap(([files, seen]) => [...seen].map(async ([file, stamp]) => {
     if (stamp && await readStamp(file) === stamp) return;
     // Stored by name meanwhile and not changed after that: the receipt of that write answers for it. It can be the reader's own.
-    const row = stored?.get(nativeReadKey(file)), left = await row?.stamp;
-    if (!left || left !== await nativeReadStamp(file)) files.changedUnderRead(file);
+    const row = stored?.get(nativeReadKey(file));
+    if (!row || await asStored(row, await nativeReadStamp(file)) !== true) files.changedUnderRead(file);
   })));
 }
 
 // ── A command that has run for a while (plan 171, slice 3) ──
 // After COMMAND_OPENS_MS a command lets others store files that they name: file_write, file_edit, and file_delete, file_move, file_copy
 // without folders. Everything else still waits for it: other commands, commits, whole folders, connectors. It stays registered until it ends,
-// and what is stored meanwhile is noted, because
-//   · a file that somebody else stored is not the work of this command (theirs), so it is not in its list, and
-//   · a file that the command changed after that is told to both (overwritten). What was stored cannot be brought back.
+// and what is stored meanwhile in its folder is noted, because
+//   · a file that somebody else stored is not the work of this command (theirs), so it is not in its list,
+//   · what the command itself has made or changed is not replaced, taken away or copied unseen while it runs (besideCommand), and
+//   · where both wrote into one file, both are told at the end (overwritten). What is gone cannot be brought back.
 // Nothing opens by itself: toolCall (12) asks for it, and only a caller that looks afterwards may. A command that ends without
 // close() was never open to anybody, or is still registered.
 const COMMAND_OPENS_MS = (() => { const asked = String(process.env.WCW_COMMAND_OPENS_MS ?? '').trim(), ms = Number(asked); return asked && Number.isFinite(ms) && ms >= 0 ? ms : 5000; })();   // 0: never
-const COMMAND_STORED_MAX = 2000, COMMAND_CLOSE_MS = 2000;
+const COMMAND_STORED_MAX = 2000, COMMAND_CLOSE_MS = 2000, STORED_TEXT_MAX = 5 * 1024 * 1024;
 const FILE_STORE_TOOLS = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy']);
 const namedFiles = new WeakSet();   // reservations of these tools: one file each, by its name (inferToolResources)
+// Real paths on both sides: a thread can come to the same folder through a junction. A file elsewhere is no business of this command.
+const inCommandFolder = (lease, file) => !!lease.roots?.some(root => pathWithinRoot(file, root));
+// The text of a file in few signs; '' when it is long, gone, or changes just now.
+async function textMark(file, stamp) {
+  const left = await stamp;
+  if (!left.includes(':') || Number(left.split(':')[0]) > STORED_TEXT_MAX) return '';
+  const text = await fsp.readFile(file).catch(() => null);
+  return text && await nativeReadStamp(file) === left ? crypto.createHash('sha256').update(text).digest('hex') : '';
+}
+// row: { file, there, writer, sessionId, folder, files }: who stored it and where that is told. there: it was not taken away. over: a command had
+// written there before.
+function storedRow(row) { const stamp = nativeReadStamp(row.file); return { ...row, stamp, text: row.there ? textMark(row.file, stamp) : '' }; }
+// Is what is there `now` what was stored? null: nobody can say. A program that writes the same text back took nothing away.
+async function asStored(row, now) {
+  const left = await row.stamp;
+  if (!left || !now) return null;
+  if (left === now) return true;
+  const text = left.split(':')[0] === now.split(':')[0] && await row.text;
+  return !!text && text === await textMark(row.file, now);
+}
 // on: the setting. null: this call holds no folder as a command, or the setting is off. Then everything is as before.
-function letFilesPast(token, on = true) {
+async function letFilesPast(token, on = true) {
   const lease = resourceLeases.get(token), own = lease && !lease.lifetime ? lease.resources.filter(spec => spec.guess === 'watched') : [];
   if (!on || !COMMAND_OPENS_MS || !own.length || lease.stored) return null;
-  const stored = lease.stored = new Map();   // file -> { file, writer, files, stored, stamp }, the last store of each
+  const stored = lease.stored = new Map();   // file -> storedRow, the last store of each
+  const gone = lease.gone = [], copies = lease.copies = [];   // besideCommand
+  lease.roots = await Promise.all(own.map(spec => realpathForContainment(spec.target).catch(() => spec.target)));
+  lease.since = Date.now() + 20;   // the program starts now and needs longer than that; the clock of Windows for files can be that much ahead of this one
   const timer = setTimeout(() => { for (const spec of own) spec.open = true; drainResourceWaiters(); }, COMMAND_OPENS_MS);
   timer.unref?.();
   const storing = () => [...resourceLeases.values()].filter(other => other.group !== lease.group && !other.lifetime
@@ -646,57 +670,126 @@ function letFilesPast(token, on = true) {
     // Is what is there now what somebody else stored? Also true when that cannot be said.
     async theirs(file) {
       const row = stored.get(nativeReadKey(await realpathForContainment(file).catch(() => file)));
-      if (!row) return stored.size >= COMMAND_STORED_MAX;
-      const left = await row.stamp, now = await nativeReadStamp(row.file);
-      return !left || !now || left === now;
+      return row ? await asStored(row, await nativeReadStamp(row.file)) !== false : stored.size >= COMMAND_STORED_MAX;
     },
-    // Files that were stored meanwhile and changed again after that. Whoever stored them must read them before replacing them, and hears of it.
+    // Files in which this command and somebody else wrote, for the result of the command. Whoever stored one that was changed after that must read it
+    // before replacing it, and is told here.
     async overwritten() {
-      const lost = [];
+      const both = new Set(), lost = gone.slice();
       for (const row of stored.values()) {
-        const left = row.stored && await row.stamp, now = left && await nativeReadStamp(row.file);
-        if (!left || !now || left === now) continue;
-        row.files.changedUnderRead(row.file);
-        noteLostStore(row);
-        lost.push(row.file);
+        if (row.over) both.add(row.file);
+        if (row.there && String(await row.stamp).includes(':') && await asStored(row, await nativeReadStamp(row.file)) === false) lost.push(row);
       }
-      return lost;
+      for (const row of lost) { both.add(row.file); row.files?.changedUnderRead(row.file); }
+      for (const row of copies) { const now = await nativeReadStamp(row.from); if (now && now !== row.stamp) lost.push(row); }   // copied before it was complete
+      await tellStored(lost, lease.group);
+      return [...both];
     },
   };
 }
-function noteStoredPast({ writer, sessionId }, files, result, paths) {
+function noteStoredPast(who, files, result, paths) {
   if (result?.ok !== true || result.unchanged || result.op === 'skip') return;
   const [from, to] = paths, rows = result.op === 'copy' ? [[to, true]] : result.op === 'move' ? [[from, false], [to, true]] : [[from, result.op !== 'delete']];
   for (const lease of resourceLeases.values()) {
-    if (!lease.stored || lease.group === writer || writer.endsWith(':') && String(lease.group).startsWith(writer)) continue;
-    for (const [file, there] of rows) if (file && (lease.stored.size < COMMAND_STORED_MAX || lease.stored.has(nativeReadKey(file)))) lease.stored.set(nativeReadKey(file), { file, writer, sessionId, files, stored: there, stamp: nativeReadStamp(file) });
+    if (!lease.stored || lease.group === who.writer || who.writer.endsWith(':') && String(lease.group).startsWith(who.writer)) continue;
+    for (const [file, there] of rows) {
+      const old = file && lease.stored.get(nativeReadKey(file));
+      if (file && inCommandFolder(lease, file) && (old || lease.stored.size < COMMAND_STORED_MAX)) lease.stored.set(nativeReadKey(file), storedRow({ ...who, files, file, there, over: old?.over }));
+    }
   }
 }
-// For whoever stored a file that a command changed afterwards: told with the next result of a tool, also in a later turn. In memory only.
-const lostStores = new Map();   // writer ('turn:<session id>:' or '<run>:<node>') -> { sessionId, files: Set }
-function noteLostStore({ writer, sessionId, file }) {
-  const row = lostStores.get(writer) || { sessionId, files: new Set() };
-  lostStores.delete(writer); lostStores.set(writer, row); row.files.add(file);
-  if (row.files.size > 50) row.files.delete(row.files.values().next().value);
+// The command of the one who stored it changed it once more, or an undo put it back (no writer): that is what is stored now, and nobody else did it.
+function storedAgain(file, writer) {
+  const key = nativeReadKey(file);
+  for (const lease of resourceLeases.values()) {
+    if (!lease.stored || !inCommandFolder(lease, file)) continue;
+    const row = lease.stored.get(key);
+    if (writer ? row?.writer === writer : row || lease.stored.size < COMMAND_STORED_MAX) lease.stored.set(key, storedRow({ writer: '', ...row, file, there: true }));
+  }
+}
+EventStreamHooks.filesPutBack = file => storedAgain(file, '');   // 02 journalRollbackContents
+// Size and time as in nativeReadStamp, and when the file was changed last. That moves also when a program keeps the old time of the text.
+async function fileState(file) {
+  let timer;
+  const stat = fsp.stat(file, { bigint: true }).then(s => s.isFile() ? { stamp: s.size + ':' + s.mtimeNs, changedAt: Number([s.ctimeNs, s.mtimeNs, s.birthtimeNs].reduce((a, b) => a > b ? a : b) / 1000000n) } : null, () => null);
+  const late = new Promise(resolve => { timer = setTimeout(resolve, 2000, null); });   // a share that does not answer
+  try { return await Promise.race([stat, late]); } finally { clearTimeout(timer); }
+}
+// Somebody stores files by name while a command of somebody else runs there. What that command has made or changed since it began is its work
+// and may not be complete: refused until it was read, the same as after the end of the command. That goes for what is replaced, taken away and
+// copied from. An edit goes on, it merges into the text that is there. Whoever has read it may store; the command is told (over).
+// Callers without a reservation were never held up by a command, so nothing changes for them.
+async function besideCommand(ctx, reader, name, files) {
+  const group = resourceLeases.get(ctx?.resourceLease)?.group, running = group ? [...resourceLeases.values()].filter(lease => lease.stored && lease.group !== group) : [], met = [];
+  for (const file of running.length ? files : []) {
+    const beside = running.filter(lease => inCommandFolder(lease, file)), state = beside.length && await fileState(file);
+    for (const lease of state ? beside : []) {
+      if (state.changedAt <= lease.since) continue;
+      const row = lease.stored.get(nativeReadKey(file));
+      if (row && await asStored(row, state.stamp) === true) continue;   // stored by name: the receipts answer for it
+      met.push({ lease, file, stamp: state.stamp, row });
+    }
+  }
+  const unread = name !== 'file_edit' && met.find(one => nativeReadStampOf(reader, one.file) !== one.stamp);
+  if (unread) {
+    rememberNativeRead(reader, unread.file, 'refused', true);   // any read counts after this, also a part of a long file
+    return { refused: { ok: false, code: 'workspace_file_changed', error: '另一条线程或代理的命令还在跑，刚写过或改过这个文件，所以没有动它。先用 file_read 读一遍再做；它也许还没写完，不急就等那条命令跑完。 A command of another thread or agent is still running and has just written this file, so nothing was done. Read it with file_read first; it may not be complete yet.' } };
+  }
+  // Called after the store was noted (noteStoredPast).
+  return { done(result) {
+    if (!met.length || result?.ok !== true || result.unchanged || result.op === 'skip') return;
+    const writer = group.replace(/^(turn:.+:)\d+$/, '$1'), who = { writer, sessionId: ctx.sessionId || ctx.session?.id, folder: ctx.workingDir };
+    for (const { lease, file, stamp, row } of met) {
+      if (result.op === 'copy' && file === files[0]) { lease.copies.push({ ...who, file: files[1], from: file, stamp }); continue; }
+      if (row?.there && row.writer !== writer) lease.gone.push(row);   // a third one stored it, then the command changed it: that one still hears of it
+      const now = lease.stored.get(nativeReadKey(file));
+      if (now) now.over = true;
+    }
+  } };
+}
+// ── Who is told, and what ──
+// Whoever stored a file that is not as it was stored any more: a helper with the next result of a tool, and the thread at once. Its note goes into the
+// ledger of what arrived meanwhile (11): a line in the conversation, and the model reads it with its next request, also after a restart.
+// Not the thread whose own command it was: there the result says it.
+async function tellStored(rows, owner) {
+  const threads = new Map();
+  for (const { writer, sessionId, folder, file } of rows) {
+    if (writer && !writer.endsWith(':') && workingThreads.has(writer.split(':')[0])) noteLostStore(writer, file);
+    if (!writer || !sessionId || String(owner).startsWith('turn:' + sessionId + ':')) continue;
+    if (!threads.has(sessionId)) threads.set(sessionId, { folder, files: new Set() });
+    threads.get(sessionId).files.add(file);
+  }
+  for (const [sessionId, { folder, files }] of threads) try { await EventStreamHooks.noteInFolder?.(sessionId, folderNote([...files], folder, false)); } catch { /* the ledger reports it */ }
+}
+const lostStores = new Map();   // writer ('<run>:<node>') -> Set(file), until its next result
+function noteLostStore(writer, file) {
+  const files = lostStores.get(writer) || new Set();
+  lostStores.delete(writer); lostStores.set(writer, files); files.add(file);
+  if (files.size > 50) files.delete(files.values().next().value);
   if (lostStores.size > 200) lostStores.delete(lostStores.keys().next().value);
 }
-// A helper that is not there any more hears nothing: its thread is told instead.
-function takeLostStores({ writer, sessionId }) {
-  const mine = [...lostStores].filter(([key, row]) => key === writer || writer.endsWith(':') && row.sessionId === sessionId && !workingThreads.has(key.split(':')[0]));
-  for (const [key] of mine) lostStores.delete(key);
-  return [...new Set(mine.flatMap(([, row]) => [...row.files]))];
-}
-// The note in the result of a tool: `say` for the model, the rest for the page (chat-render-primitives.js). byThis: the command itself is told.
-function withFolderNote(result, files, folder, byThis) {
-  if (!files?.length || !result || typeof result !== 'object' || Array.isArray(result)) return result;
+function takeLostStores(writer) { const files = [...lostStores.get(writer) || []]; lostStores.delete(writer); return files; }
+// `say` for the model, the rest for the page (folder-wait.js). byThis: for the thread of the command.
+function folderNote(files, folder, byThis) {
   const names = files.slice(0, 5).map(file => workspaceChangeDisplayPath(folder && pathWithinRoot(file, folder) ? path.relative(folder, file).split(path.sep).join('/') : path.basename(file))), more = files.length - names.length;
   const list = names.join(', ') + (more ? ` and ${more} more` : '');
-  const note = { files: names, ...(more ? { more } : {}), byThis, say: byThis
-    ? `While this command ran, another conversation or agent stored ${list}. That was changed again afterwards, most likely by this command, and what they stored may be gone. Read it before you go on, and tell the user.`
-    : `${list}: stored by you, then changed again by a command of another conversation or agent. What you stored may be gone. Read it before you go on, and tell the user.` };
+  return { files: names, ...(more ? { more } : {}), byThis, say: byThis
+    ? `While this command ran, another conversation or agent wrote ${list} too. What this command wrote there, or what they stored, may be gone. Read it before you go on, and tell the user.`
+    : `${list}: stored in this conversation while a command of another conversation or agent was writing the same file. What was stored may be gone or incomplete. Read it before you go on, and tell the user.` };
+}
+function withFolderNote(result, files, folder, byThis) {
+  if (!files?.length || !result || typeof result !== 'object' || Array.isArray(result)) return result;
+  const note = folderNote(files, folder, byThis);
   return Object.isFrozen(result) ? { ...result, folderNote: note } : Object.assign(result, { folderNote: note });
 }
-// The same for whoever stored a file, with the next result of any tool. A result that has a note already keeps it; this one comes with the next.
+// The result of the command carries the note. When nobody will read that result (it failed, or the turn was stopped), its thread gets it like the others.
+async function tellCommand(ctx, result, files, folder) {
+  if (!files.length) return result;
+  if (result && typeof result === 'object' && !ctx.signal?.aborted) return withFolderNote(result, files, folder, true);
+  try { await EventStreamHooks.noteInFolder?.(ctx.sessionId, folderNote(files, folder, true)); } catch { /* the ledger reports it */ }
+  return result;
+}
+// The next result of any tool of a helper that stored a file. A result that has a note already keeps it; this one comes with the next.
 function tellLostStores(result, workspaceFiles, folder) {
   if (!workspaceFiles?.overwritten || !result || typeof result !== 'object' || Array.isArray(result) || result.folderNote) return result;
   return withFolderNote(result, workspaceFiles.overwritten(), folder, false);
@@ -731,7 +824,7 @@ function joinAgentWorkspace(session, physical, runId) {
   let released = false;
   return {
     files: node => withSharedWorkspaceWrites(group.forNode(node, { runId }),
-      shared.files(JSON.stringify([session.id, session.createdAt, runId || '', node])), { sessionId: session.id, writer: runId ? runId + ':' + node : 'turn:' + session.id + ':' }),
+      shared.files(JSON.stringify([session.id, session.createdAt, runId || '', node])), { sessionId: session.id, writer: runId ? runId + ':' + node : 'turn:' + session.id + ':', folder: physical }),
     release() {
       if (released) return;
       released = true;
@@ -788,10 +881,10 @@ function withSharedWorkspaceWrites(local, shared, who) {
       noteStoredPast(who, shared, result, paths);
       noteStoredElsewhere(who.sessionId, result, paths);
     },
-    // Files that this participant stored and a command of somebody else changed after that. Each is told once.
-    overwritten: () => takeLostStores(who),
+    // Files that this helper stored and a command of somebody else changed after that. Each is told once.
+    overwritten: () => takeLostStores(who.writer),
     // Files that a command of this participant changed. Whoever read them before must read them again before replacing them.
-    commandChanged(paths) { for (const file of paths) { shared.observe({ ok: true, op: 'modify' }, [file]); local.touch(file); } },
+    commandChanged(paths) { for (const file of paths) { shared.observe({ ok: true, op: 'modify' }, [file]); local.touch(file); storedAgain(file, who.writer); } },
     touch: file => local.touch(file),
     staleFiles: () => [...local.staleFiles(), ...shared.staleFiles()],
     revoke() { local.revoke(); shared.revoke(); },
@@ -817,7 +910,6 @@ function parentWorkspaceReceipts(local, threads, scope) {
     changedSinceRead: file => local.changedSinceRead(file),
     changedUnderRead: file => local.changedUnderRead?.(file),
     commandChanged: paths => local.commandChanged?.(paths),
-    overwritten: () => local.overwritten?.() || [],
   };
 }
 

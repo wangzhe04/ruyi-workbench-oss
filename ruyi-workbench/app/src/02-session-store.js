@@ -6520,7 +6520,8 @@ function otherWorkInFolder(sessionId, root, unseen) {
   return [...workspaceAttributionOwners].some(other => other.sessionId !== sessionId
     && workspaceRootsShared(own, other.root) && (!unseen || [...turnFileLedgers.values()].some(ledger => ledger.sessionId === other.sessionId && ledger.open)));
 }
-async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder) {
+// theirs(file): somebody else stored it by name while the command ran, and nothing changed it since (06g letFilesPast).
+async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, theirs) {
   if (otherWorkInFolder(sessionId, root, holdsFolder)) return [];
   const after = await listTurnFiles(root, TURN_FILE_AFTER_BUDGET_MS);
   if (!after || otherWorkInFolder(sessionId, root, holdsFolder)) return [];
@@ -6528,6 +6529,7 @@ async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder) {
   for (const [key, file] of after) {
     const old = before.get(key);
     if (old && old.size === file.size && old.mtimeMs === file.mtimeMs) continue;
+    if (theirs && await theirs(file.path)) continue;
     const known = ledger.changes.get(key);
     if (!known && ledger.changes.size >= TURN_FILE_MAX_CHANGES) continue;
     const change = known || { path: file.path, op: old ? 'modify' : 'create', size: old ? old.size : 0 };   // created and then changed is still new
@@ -6538,7 +6540,7 @@ async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder) {
 }
 // Lists the folder now. Returns a function that lists it again and says what changed, or null.
 // background: what was started may still write after the call; the end of the turn looks once more.
-async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, background = false } = {}) {
+async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, background = false, theirs = null } = {}) {
   if (!sessionId || !Number.isFinite(Number(turnSeq)) || turnSeq === null || !cwd) return null;
   try {
     const root = path.resolve(String(cwd)), key = workspaceBaselinePathKey(root);
@@ -6552,7 +6554,7 @@ async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, ba
     }
     const ledger = inAgentWorkspace(root) ? { changes: new Map(), open: true } : turnFileLedger(sessionId, turnSeq);
     if (background && !ledger.open) ledger.open = { root, before };
-    return () => collectTurnFiles(ledger, sessionId, root, before, holdsFolder).catch(() => []);
+    return () => collectTurnFiles(ledger, sessionId, root, before, holdsFolder, theirs).catch(() => []);
   } catch { return null; }
 }
 // At the end of a turn: what nothing else recorded goes into the journal, never with anything to restore. A name that is
@@ -7262,6 +7264,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       }
       // C4:turnSeq / entrySeq / tool / ts 是加字段(既有读者只看 path / op)—— 路由据此给 reverts.json 记「哪一回合的哪次修改被撤了」。
       reverted.push({ path: e.path, op: e.op, turnSeq: Number(e.turnSeq), entrySeq: Number(e.entrySeq), tool: typeof e.tool === 'string' ? e.tool : '', ts: typeof e.ts === 'string' ? e.ts : '', ...(keptCopy ? { keptCopy } : {}) });
+      EventStreamHooks.filesPutBack?.(physical);   // no command that runs here did this (06g)
       revertedKeys.add(key);
     } catch (err) {
       if (pathKey) blockedPaths.add(pathKey);

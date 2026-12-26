@@ -111,6 +111,7 @@ export const SETTINGS_CATALOG = Object.freeze([
       { key: 'agentTaskPoolAutoCap', type: 'number', min: 0, max: 64, fallback: 3, dependsOn: { key: 'agentTaskPoolPolicy', equals: 'auto-capped' } },
       { key: 'agentAutoModelTiering', type: 'toggle', fallback: false },
       { key: 'agentSubWorkspacesV1', type: 'toggle', fallback: true },
+      { key: 'filesPastCommandsV1', type: 'toggle', fallback: true },
     ],
   },
   {

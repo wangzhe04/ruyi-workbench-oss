@@ -7112,6 +7112,8 @@
   ,"workflow.isolation.ask.rest": "Merge only the others"
   ,"workflow.isolation.ask.all": "Merge these too"
   ,"error.code.agentFolderMerging": "The changes of this helper are being merged, or wait for the project folder. There is no need to press again."
+  ,"settings.catalog.filesPastCommandsV1": "Store files while a command runs"
+  ,"settings.catalog.filesPastCommandsV1.hint": "Once a command has run for 5 seconds, other threads and agents in the same folder can store the files they name and need not wait for its end. Git, other commands and work on whole folders still take turns. A file that the command itself has just written must be read again before it is stored, deleted or copied. When both write the same file, what one of them wrote may be gone; both are told. When this is off, everything waits for the end of the command."
   ,"settings.catalog.agentSubWorkspacesV1": "Separate folders for helpers"
   ,"settings.catalog.agentSubWorkspacesV1.hint": "When several helpers run commands in one Git project at the same time, each works in its own copy and does not wait for the others. The changes are then merged into the project by themselves. Your commits and your index stay as they are. Changes that would undo your uncommitted work are held back and listed for you to decide. When this is off, helpers take turns in the project folder."
   ,"error.code.agentFolderRunning": "This helper is still running. Try again when it has stopped."

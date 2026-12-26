@@ -36,7 +36,7 @@ const timer = setInterval(() => { if (!fs.existsSync(go)) return; clearInterval(
 async function openLab({ env = {}, config = {} } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-one-folder-')), data = path.join(root, 'data'), flags = path.join(root, 'flags');
   for (const dir of [data, flags]) fs.mkdirSync(dir, { recursive: true });
-  const base = releaseEnvironment(path.join(root, 'home'), data), plan = {}, steps = {}, errors = [];
+  const base = releaseEnvironment(path.join(root, 'home'), data), plan = {}, steps = {}, asked = {}, errors = [];
   const flag = name => path.join(flags, name).replace(/\\/g, '/'), there = name => fs.existsSync(flag(name)), raise = name => fs.writeFileSync(flag(name), '1');
   const textOf = message => typeof message?.content === 'string' ? message.content : JSON.stringify(message?.content || '');
   const fake = await startFakeProvider({ async handler(request) {
@@ -46,6 +46,7 @@ async function openLab({ env = {}, config = {} } = {}) {
     if (crew) return answers.length ? textFrames('crew done') : toolCallFrames('orchestrate_agents', JSON.parse(crew[1]), 'crew_call');
     const mark = [...said.matchAll(/MARK ([\w-]+)/g)].at(-1)?.[1], script = plan[mark];
     if (!script) return textFrames('ok');
+    asked[mark] = request.messages.filter(message => message.role === 'user').map(textOf);   // what the model has been told, in the last request
     const row = steps[mark] ||= [];
     if (answers.length && row[answers.length - 1] && !row[answers.length - 1].answeredAt) Object.assign(row[answers.length - 1], { answeredAt: Date.now(), result: json(answers.at(-1)) });
     const step = script[answers.length];
@@ -87,7 +88,7 @@ async function openLab({ env = {}, config = {} } = {}) {
   // The command that holds the folder until raise(name + '-go'). tool: powershell_run, or script_run for node.
   const hold = (name, then = '') => ({ call: ['powershell_run', { command: `node hold.js '${flag(name)}' '${flag(name + '-go')}' ${then}`.trim(), timeoutMs: 300000 }] });
   function turn(cwd, mark, title = mark, message = 'MARK ' + mark) {
-    const events = [], row = { events, id: '', done: null };
+    const events = [], row = { events, id: '', done: null, asked: () => asked[mark] || [] };
     row.done = (async () => {
       row.id = (await api('/api/sessions', { title, cwd })).session.id;
       const response = await fetch(address + '/api/chat/stream', { method: 'POST', headers: { 'content-type': 'application/json', 'x-wcw-token': token }, body: JSON.stringify({ sessionId: row.id, cwd, message }), signal: AbortSignal.timeout(240000) });

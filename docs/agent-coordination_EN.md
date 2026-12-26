@@ -11,6 +11,7 @@
 | `agentWorkflowMaxNodes` | 128 | 1–256 | Total nodes in one workflow, including nodes appended by the task pool |
 | `agentTaskPoolAutoCap` | 3 | 0–64 | Effective only when automatic approval is enabled; each workflow accepts at most 64 proposals |
 | `agentSubWorkspacesV1` | on | on, off | Helpers that run commands at the same time each work in their own copy of the project; the copies are merged automatically |
+| `filesPastCommandsV1` | on | on, off | Once a command has run for 5 seconds, other threads and agents in the same folder can store files that they name. A file that the command has just written must be read again first; when both write the same file, both are told |
 
 Concurrency is counted per workflow. When multiple background workflows run at the same time, the total number of requests may exceed the concurrency value of a single workflow. Adjust settings according to the provider's rate limits and machine load. When the tool result budget is exceeded, the delivered result is marked `compact:true` and retains each node's ID and status. Use `agent_result({runId,nodeId})` to read the specific content and artifact paths.
 

@@ -4,9 +4,10 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   S  The file is stored while the command still runs, without one refusal. Before: 15 seconds, then refused, the model asks again.
 //   C  A second command and a commit still wait for the first one.
 //   W  The list of changed files of the command's thread does not name the file of the other thread.
-//   O  A formatter that writes over a stored file: both threads are told, and an old text cannot replace the file.
+//   M  What the running command has just made is not replaced unseen: refused, read, then stored; the thread of the command is told.
+//   O  A formatter that writes over a stored file: both threads are told, the second one by a line in its conversation, and an old text cannot
+//      replace the file.
 //   X  With the setting off everything waits as before.
-// RED until 12-tool-dispatch.js and 02-session-store.js ask for it; that part waited for two other lines.
 const fs = require('fs'), path = require('path');
 const { createRunner } = require('./lib/harness');
 const { openLab } = require('./lib/one-folder-lab');
@@ -39,6 +40,15 @@ async function main() {
       ok(lab.steps.build[0].result.folderNote === undefined, 'W nothing was written over, so nothing is said');
     }
     {
+      const cwd = lab.project('made');
+      lab.plan.maker = [lab.hold('maker', 'write')]; const made = path.join(cwd, 'report.md');
+      lab.plan.taker = [{ call: ['file_write', { path: 'report.md', content: 'over it\n' }], after: () => lab.there('maker') && (fs.existsSync(made) || fs.writeFileSync(made, 'of the command\n') === undefined) }, { call: ['file_read', { path: 'report.md' }] }, { call: ['file_write', { path: 'report.md', content: 'of both\n' }] }];
+      const maker = lab.turn(cwd, 'maker', 'makes'), taker = lab.turn(cwd, 'taker', 'takes'), [first, , last] = await lab.answered('taker');
+      ok(!lab.steps.maker[0].answeredAt && first.result.code === 'workspace_file_changed' && last.result.ok === true, 'M refused, and stored after it was read: ' + short([first.result, last.result.code]));
+      lab.raise('maker-go'); await Promise.all([maker.done, taker.done]);
+      const told = lab.steps.maker[0].result.folderNote; ok(told?.byThis === true && told.files.join() === 'report.md', 'M the thread of the command is told: ' + short(told));
+    }
+    {
       const cwd = lab.project('format');
       lab.plan.format = [lab.hold('format', 'format')];
       lab.plan.author = [{ call: ['file_read', { path: 'shared.txt' }], after: () => lab.there('format') }, { call: ['file_write', { path: 'shared.txt', content: 'line 1\nof the author\n' }] },
@@ -48,7 +58,10 @@ async function main() {
       lab.raise('format-go'); await lab.answered('author'); await Promise.all([format.done, author.done]);
       const [, , again, read] = lab.steps.author, told = lab.steps.format[0].result.folderNote;
       ok(told?.byThis === true && told.files.join() === 'shared.txt', 'O the thread of the command is told: ' + short(told));
-      ok(again.result.code === 'workspace_file_changed' && again.result.folderNote?.byThis === false && again.result.folderNote.files.join() === 'shared.txt', 'O the author is refused and told: ' + short(again.result));
+      ok(again.result.code === 'workspace_file_changed', 'O the author is refused: ' + short(again.result));
+      const lines = ((await lab.api(`/api/sessions/${author.id}?view=transcript`)).session?.messages || []).filter(message => message.folderNote);
+      ok(lines.length === 1 && lines[0].folderNote.byThis === false && lines[0].folderNote.files.join() === 'shared.txt', 'O and has one line about it in its conversation: ' + short(lines));
+      ok(author.asked().filter(text => /shared\.txt: stored in this conversation/.test(text)).length === 1, 'O and its model reads that once');
       ok(/by the command/.test(read.result.content || '') && lab.read(cwd, 'shared.txt') === 'line 1\nby the command\n', 'O and reads what is there now');
     }
     {

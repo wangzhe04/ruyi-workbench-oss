@@ -2863,7 +2863,7 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   'stewardContextBudgetRatio',
   // 132b:并发与班组 —— 同时跑几个就是同时花几份钱。
   'subagentMaxConcurrent', 'subagentMaxPerTurn', 'agentWorkflowMaxNodes', 'agentNodeWrapUpMs', 'agentTaskPoolPolicy', 'agentTaskPoolAutoCap',
-  'agentAutoModelTiering', 'shellSessionMax', 'agentAutoWake', 'agentSubWorkspacesV1',
+  'agentAutoModelTiering', 'shellSessionMax', 'agentAutoWake', 'agentSubWorkspacesV1', 'filesPastCommandsV1',
   // 132b:模型清单(改了它,下一条线程可能跑在另一个模型上)。
   'knownModels', 'extraModels', 'discoverModelsFromProxy',
   // 132b:调度器与安静卡 —— 123 波原本留在 forbidden(「让模型决定用户多久看见」);按用户新拍板改成 confirm:
@@ -3017,6 +3017,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['subagentMaxPerTurn', '一回合最多派几个子代理', 'Max sub-agents per turn'],
   ['agentAutoWake', '后台任务跑完后自动唤醒对话', 'Wake the conversation when background tasks finish'],
   ['agentSubWorkspacesV1', '几个助手同时跑命令时各用一份项目文件夹', 'Give helpers that run commands at the same time their own copy of the project'],
+  ['filesPastCommandsV1', '一条命令跑过 5 秒后,别的线程可以先存自己的文件', 'Let other threads store their files once a command has run for 5 seconds'],
   ['agentWorkflowMaxNodes', '工作流最多多少个节点', 'Max workflow nodes'],
   ['agentNodeWrapUpMs', '节点自动收尾时限,毫秒(默认 0 = 关,不按总时长催;设了正数到点只催收尾、不中止,之后无进展或达硬上限(约 2 倍)才中止)', 'Node auto wrap-up time, ms (default 0 = off, no limit by elapsed time; a positive value only nudges at this mark, then stops the node on no progress or at the hard cap (about 2x))'],
   ['agentTaskPoolPolicy', '任务池策略:manual / auto', 'Task pool policy: manual / auto'],

@@ -17,7 +17,7 @@ for (const dir of ['data', 'home', 'appdata', 'localappdata', 'proj/sub', 'git/.
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best effort on Windows */ } });
 
 const I = require('../lib/server-internals').loadServerInternals(['toolCall', 'readConfig', 'joinAgentWorkspace', 'parentWorkspaceReceipts', 'inferToolResources', 'nativeToolTier', 'acquireResourceLease',
-  'acquireToolResourceLease', 'releaseResourceLease', 'resourceLeases', 'resourceWaiters', 'normalizeAgentResources', 'commandName', 'workingThreads', 'sessionTitleOverrides', 'SubWorkspaceHooks', 'subwsOutsideGit'], { withEval: true });
+  'acquireToolResourceLease', 'releaseResourceLease', 'resourceLeases', 'resourceWaiters', 'normalizeAgentResources', 'commandName', 'workingThreads', 'EventStreamHooks', 'sessionTitleOverrides', 'SubWorkspaceHooks', 'subwsOutsideGit'], { withEval: true });
 const proj = path.join(root, 'proj'), sleep = ms => new Promise(go => setTimeout(go, ms));
 const infer = (name, input, tier = 'exec', bridge = null) => I.inferToolResources(name, input, bridge, proj, tier);
 const command = (text = 'npm run build') => infer('powershell_run', { command: text });
@@ -138,7 +138,7 @@ async function thread(id, cwd = proj, runId) {
   return { id, group, files, call, leave: () => joined.release() };
 }
 async function running(who, specs = command(), on = true) {
-  const token = await brief(who.group, specs), past = I.__eval('letFilesPast')(token, on);
+  const token = await brief(who.group, specs), past = await I.__eval('letFilesPast')(token, on);
   return { token, past, end: () => I.releaseResourceLease(token) };
 }
 const file = (name, text) => { const full = path.join(proj, name); if (text !== undefined) fs.writeFileSync(full, text); return full; };
@@ -170,9 +170,9 @@ test('the setting, a caller that does not ask, and a task that keeps the folder:
   const a = await thread('sess_a');
   const off = await running(a, command(), false); assert.equal(off.past, null); await sleep(200); assert.equal(isOpen(off.token), false); off.end();
   const silent = await brief(a.group, command()); await sleep(200); assert.equal(isOpen(silent), false, 'nobody asked, so nobody looks afterwards'); I.releaseResourceLease(silent);
-  assert.equal(I.__eval('letFilesPast')('', true), null, 'a call without a reservation');
+  assert.equal(await I.__eval('letFilesPast')('', true), null, 'a call without a reservation');
   const connector = await running(a, infer('third__mutate', {}, 'exec', { serverId: 'third', toolName: 'mutate' })); assert.equal(connector.past, null, 'nobody looks what a connector changes'); connector.end();
-  const task = await I.acquireResourceLease('run_1:n1', command(), null, null, 0, undefined, { lifetime: true }); assert.equal(I.__eval('letFilesPast')(task, true), null); I.releaseResourceLease(task);
+  const task = await I.acquireResourceLease('run_1:n1', command(), null, null, 0, undefined, { lifetime: true }); assert.equal(await I.__eval('letFilesPast')(task, true), null); I.releaseResourceLease(task);
   a.leave();
 });
 
@@ -188,6 +188,7 @@ test('somebody parked for the whole folder does not hold up a file that is store
 
 test('what others stored meanwhile is not the work of the command; what it changed after that is told to both', async () => {
   const a = await thread('sess_a'), b = await thread('sess_b'), h = await thread('sess_b', proj, 'run_h'); for (const name of ['theirs.csv', 'format.txt', 'move.txt', 'gone.txt', 'edit.txt']) file(name, 'before ' + name);
+  const told = [], { noteInFolder } = I.EventStreamHooks; I.EventStreamHooks.noteInFolder = async (id, note) => { told.push([id, note.files, note.byThis]); };
   const run = await running(a); await sleep(200);
   await b.call('file_read', { path: 'format.txt' }); await b.call('file_read', { path: 'edit.txt' });
   for (const [who, name, args] of [[b, 'file_write', { path: 'theirs.csv', content: 'B' }], [b, 'file_write', { path: 'format.txt', content: 'by thread B' }], [b, 'file_move', { from: 'move.txt', to: 'moved.txt' }], [b, 'file_delete', { path: 'gone.txt' }], [b, 'file_edit', { path: 'edit.txt', oldText: 'before', newText: 'after' }], [h, 'file_write', { path: 'helper.txt', content: 'H' }]]) assert.equal((await who.call(name, args)).ok, true, name);
@@ -198,9 +199,9 @@ test('what others stored meanwhile is not the work of the command; what it chang
   assert.deepEqual(whose, { 'theirs.csv': true, 'moved.txt': true, 'edit.txt': true, 'format.txt': false, 'own.csv': false, 'gone.txt': false, 'mine.txt': false });
   const lost = await run.past.overwritten(); assert.deepEqual(lost.map(full => path.basename(full)).sort(), ['format.txt', 'helper.txt'], 'a deleted file that is back is no loss');
   run.end(); await sleep(50);
-  // It is said once to whoever stored it, and to its thread when the helper is gone.
-  assert.deepEqual(b.files.overwritten().map(full => path.basename(full)), ['format.txt']); assert.deepEqual(b.files.overwritten(), []);
-  h.leave(); assert.deepEqual(b.files.overwritten().map(full => path.basename(full)), ['helper.txt']); assert.deepEqual(a.files.overwritten(), []);
+  // The thread that stored them is told at once, also for its helper; the helper itself with its next result, once.
+  assert.deepEqual(told, [['sess_b', ['format.txt', 'helper.txt'], false]]); I.EventStreamHooks.noteInFolder = noteInFolder;
+  assert.deepEqual(h.files.overwritten().map(full => path.basename(full)), ['helper.txt']); assert.deepEqual(h.files.overwritten(), []); h.leave();
   // Thread B: a whole-file write from what it knew is refused until it has read the file; its other files are free, also the one it had read before.
   assert.equal((await b.call('file_write', { path: 'format.txt', content: 'by thread B, again' })).code, 'workspace_file_changed'); assert.equal(fs.readFileSync(file('format.txt'), 'utf8'), 'by thread B, put in order');
   for (const name of ['theirs.csv', 'edit.txt']) assert.equal((await b.call('file_write', { path: name, content: 'B2' })).ok, true, name + ': nobody but B changed it');
@@ -221,8 +222,8 @@ test('the note: which files, who is told, nothing hidden in a name', () => {
   const note = I.__eval('withFolderNote'), at = name => path.join(proj, name);
   assert.deepEqual(note({ ok: true }, [], proj, true), { ok: true }); assert.equal(note('text', [at('a')], proj, true), 'text');
   const told = note({ ok: true, code: 0 }, [at('sub/a.txt'), at('b.txt')], proj, true).folderNote;
-  assert.deepEqual([told.files, told.byThis, told.more], [['sub/a.txt', 'b.txt'], true, undefined]); assert.match(told.say, /While this command ran, another conversation or agent stored sub\/a\.txt, b\.txt\./);
-  const writer = note(Object.freeze({ ok: true }), Array.from({ length: 7 }, (_, i) => at(i + '.txt')), proj, false).folderNote; assert.equal(writer.files.length, 5); assert.equal(writer.more, 2); assert.match(writer.say, /stored by you, then changed again by a command of another/);
+  assert.deepEqual([told.files, told.byThis, told.more], [['sub/a.txt', 'b.txt'], true, undefined]); assert.match(told.say, /While this command ran, another conversation or agent wrote sub\/a\.txt, b\.txt too\./);
+  const writer = note(Object.freeze({ ok: true }), Array.from({ length: 7 }, (_, i) => at(i + '.txt')), proj, false).folderNote; assert.equal(writer.files.length, 5); assert.equal(writer.more, 2); assert.match(writer.say, /stored in this conversation while a command of another/);
   assert.deepEqual(note({}, [path.join(root, 'elsewhere', 'c.txt'), at('.env'), at('a\u202eb.txt')], proj, true).folderNote.files, ['c.txt', '[protected path]', '[protected path]']);
 });
 
