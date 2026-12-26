@@ -49,7 +49,7 @@ function batches(work) {
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // One case is { seed, theme, wire, kind, loose, config, provider, session, skills, memory, mission, grant, turns, side, acts, answers, patience }.
-//   turns: [{ message, steps, refuseSave }]. refuseSave: the n-th save of the conversation in this turn is refused. A step is what one request gets: { text, thinking, calls: [{ id, name, args }], usage, finish, whole },
+//   turns: [{ message, steps, refuseSave, picture }]. picture: red.png comes with the message. refuseSave: the n-th save of the conversation in this turn is refused. A step is what one request gets: { text, thinking, calls: [{ id, name, args }], usage, finish, whole },
 //     { status, json, headers }, { html: true }, or { cut: 'before' | 'after' } for a connection that breaks before or after the first word.
 //     { after: { helper, asked, over } }: it comes when that helper has asked so often (over: and the run has ended). What helpers in the background say comes at any time else. In args, THE_RUN is the run started last and THE_OTHER another thread (`other`).
 //     After the last step comes a closing answer.
@@ -131,6 +131,11 @@ const THEMES = {
   // What the layers of the prompt come from changes while the turn runs.
   'a skill is switched off': (d, w) => ({ skills: ['diff-skill'], turns: [{ steps: [{ calls: [call('s1', 'file_read', { path: path.join(w, 'f1.txt') })] }, { calls: [call('s2', 'skill_read', { id: 'diff-skill' })] }] }, { steps: [] }], acts: [{ on: 'hook:beforeModelCall', n: 1 + d.upTo(2), do: 'skills off' }] }),
   'a memory changes': (d, w) => ({ memory: true, turns: [{ steps: [{ calls: [call('m1', 'file_read', { path: path.join(w, 'f1.txt') })] }, { calls: [call('m2', 'file_list', { path: w })] }] }, { steps: [] }], acts: [{ on: 'tool_result', n: 1, do: d.one(['memory changes', 'memories off']) }] }),
+  // Notes that the model keeps for itself, notes that a summary leaves behind, long arguments: they come back in the next requests.
+  'notes and a scratchpad': (d, w) => ({ ...tooLong(w, say(SUMMARY)), config: { actionArgumentModelViewV1: d.chance(0.5), runtimeSessionNotesV1: true, runtimeSessionNotesInjectV1: true },
+    turns: [{ steps: [{ calls: [call('n1', 'scratchpad_write', { key: 'plan', text: 'First the big files.' }), call('n2', 'file_write', { path: path.join(w, 'long.txt'), content: 'a long line\n'.repeat(80) })] }, ...tooLong(w).turns[0].steps] }, { steps: [{ calls: [call('n3', 'scratchpad_write', { key: 'plan', text: 'Now the report.' })] }] }, { steps: [] }] }),
+  // A model that sees: a picture of the user, one that a tool gives back, and a message without any.
+  'a picture': (d, w) => ({ provider: { vision: true }, turns: [{ picture: true, steps: [{ calls: [call('p1', 'file_read', { path: path.join(w, 'red.png') })] }, { calls: [call('p2', 'file_read', { path: path.join(w, 'f1.txt') })] }] }, { steps: [] }] }),
   // The message of the user is saved first; without that there is no turn. What a later refusal does differs from save to save.
   'the first save is refused': () => ({ turns: [{ refuseSave: 1, steps: [] }, { steps: [] }] }),
   'a later save is refused': (d, w, seed) => ({ turns: [{ refuseSave: 2 + Math.floor(seed / THEME_COUNT) % 5, steps: [{ calls: [call('r1', 'file_read', { path: path.join(w, 'f1.txt') })] }, { calls: [call('r2', 'file_list', { path: w })] }] }, { steps: [] }] }),

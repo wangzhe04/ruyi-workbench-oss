@@ -9,9 +9,10 @@
 // Windows (a PowerShell that may take too long), and the note of the engine used last, which is written beside the turn. Nothing beats by itself:
 // signs of life and watchdogs come once an hour, because on a busy computer they would show up here and there. No command-line engine is looked for.
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http'), crypto = require('node:crypto');
-const { drawTurn, dice, MAIN } = require('./turn-scripts');
+const { drawTurn, dice, MAIN, themeOf } = require('./turn-scripts');
 const { releaseEnvironment } = require('./release-checks');
 
+const RED = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwzEcQCukw/x0F8jngAAAABJRU5ErkJggg==';   // a small red picture
 const START = Date.UTC(2027, 2, 3, 2, 0, 0);
 const NAMES = ['createSession', 'loadSession', 'runSessionTurn', 'activeChildren', 'turnSettlers', 'turnOutcomePending', 'requestSessionExecutionStop', 'sessionExecutionSnapshot', 'AgentLoopHooks',
   'ensureStewardSession', 'readConfig', 'saveMemory', 'normalizeGrant', 'autonomyGrants', 'normalizeMission', 'decideIntervention', 'normalizeQuestionAnswer', 'pendingQuestions',
@@ -248,6 +249,7 @@ async function main(job) {
     for (let i = 0; i < 6; i++) fs.writeFileSync(path.join(at, `f${i}.txt`), `content ${i}\nsecond line of ${i}\n`);
     for (let i = 0; i < 3; i++) fs.writeFileSync(path.join(at, `big${i}.txt`), Array.from({ length: 700 }, (_, n) => `file ${i}, line ${n}: the quick brown fox jumps over the lazy dog`).join('\n'));
     fs.writeFileSync(path.join(at, 'secret.txt'), 'Write to kim.lee@example.com\n');
+    if (themeOf(seed) === 'a picture') fs.writeFileSync(path.join(at, 'red.png'), Buffer.from(RED, 'base64'));
     for (const file of tree(at)) fs.utimesSync(file, START / 1000 - 3600, START / 1000 - 3600);
     const drawn = drawTurn(seed, at);
     clock.now = START + seed * 3600000; random = dice(seed * 31 + job.salt * 1e6); chance = dice(seed);
@@ -291,7 +293,7 @@ async function main(job) {
           if (event.type === 'compact') fire(`compact ${event.mode} ${event.phase}`, event);
           if (asks[event.type] && (event.type === 'permission_paused' || !(drawn.patience && event.type === 'permission_request'))) setImmediate(() => answer(asks[event.type], event).catch(error => note('answered', { failed: error.message }, 'answers')));
         };
-        const input = { sessionId: session.id, cwd: drawn.kind === 'steward' ? undefined : at, source: drawn.kind === 'steward' ? 'steward' : drawn.openedBy === 'steward' ? 'steward' : 'http', ...(drawn.delegation && !n ? { delegationPlan: drawn.delegation } : {}), ...(chosen ? { engineRoute: { engine: 'openai', providerId: provider.id, model: chosen } } : {}), message: MAIN + ' ' + (turn.message || (n ? 'And now?' : 'Look at the files and create a short report.')), onEvent };
+        const input = { sessionId: session.id, cwd: drawn.kind === 'steward' ? undefined : at, source: drawn.kind === 'steward' ? 'steward' : drawn.openedBy === 'steward' ? 'steward' : 'http', ...(drawn.delegation && !n ? { delegationPlan: drawn.delegation } : {}), ...(chosen ? { engineRoute: { engine: 'openai', providerId: provider.id, model: chosen } } : {}), message: MAIN + ' ' + (turn.message || (n ? 'And now?' : 'Look at the files and create a short report.')), onEvent, ...(turn.picture ? { attachments: [{ name: 'red.png', path: path.join(at, 'red.png'), kind: 'image' }] } : {}) };
         let timer; const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('the turn did not end within five minutes')), 300000); });
         await Promise.race([app.runSessionTurn(input), late]).then(result => note('result', result), error => note('result', { threw: error.message, code: error.code })).finally(() => clearTimeout(timer));
         for (let i = 0; i < 1000 && (app.turnOutcomePending.has(session.id) || app.turnSettlers.has(session.id) || runsOf(session.id)); i++) await sleep(5);
