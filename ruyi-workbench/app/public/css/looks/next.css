@@ -211,6 +211,7 @@
 :root[data-look="next"] .steward-composer-row > .steward-plus { order: -1; }
 :root[data-look="next"] .steward-composer-row > textarea { flex: 1 1 0; min-width: 0; min-height: 36px; padding: 4px; line-height: 28px; }
 :root[data-look="next"] .composer-box > textarea { flex: 1 1 0; min-width: 0; align-self: stretch; min-height: 36px; max-height: 216px; padding: 4px; border: 0; background: none; box-shadow: none; resize: none; line-height: 28px; }
+:root[data-look="next"] :is(.composer-box, .steward-composer) textarea::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* what stands there before one writes never makes a second line */
 :root[data-look="next"] .composer-actions { display: contents; }
 :root[data-look="next"] .composer-actions > :is(#skillBtn, .composer-file) { display: none; }
 :root[data-look="next"] :is(.composer-box > .file-label, .composer-voice, .composer-send, .steward-plus, .steward-send) { display: flex; align-items: center; justify-content: center; gap: 0; flex: 0 0 36px; width: 36px; min-width: 0; height: 36px; min-height: 0; margin: 0; padding: 0; border: 0; }
@@ -538,6 +539,8 @@
 :root[data-look="next"] .health-entry-dot.tone-error { color: var(--danger-fg); }
 
 /* ==== 8 narrow windows ==== */
+/* a short note about what was done: beside the box where there is room, above it where there is none */
+@media (max-width: 1500px) { :root[data-look="next"][data-shell-mode="classic"] .toast-tray { bottom: 152px; } }
 /* No room beside the talk: 过程 and 成果 stand at the right end of the line, and what they open lies over the talk, below them. */
 @container frame (max-width: 1180px) {
   :root[data-look="next"] .look-sides { left: auto; right: 12px; }

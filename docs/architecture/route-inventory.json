@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T14:42:09.735Z",
+  "generatedAt": "2026-12-26T16:14:29.972Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1285,6 +1285,7 @@
         "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\navigation-integrity.browser.e2e.js",
         "dev-harness\\network-outbound.e2e.js",
+        "dev-harness\\next-look-talk.browser.e2e.js",
         "dev-harness\\onboard.e2e.js",
         "dev-harness\\onboarding.e2e.js",
         "dev-harness\\other-computer.e2e.js",
@@ -1651,6 +1652,7 @@
         "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
+        "dev-harness\\next-look-talk.browser.e2e.js",
         "dev-harness\\onboard.e2e.js",
         "dev-harness\\onboarding-workspace.browser.e2e.js",
         "dev-harness\\onboarding.e2e.js",
@@ -4791,6 +4793,7 @@
         "dev-harness\\navigation-integrity.browser.e2e.js",
         "dev-harness\\navigation-latency.browser.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
+        "dev-harness\\next-look-talk.browser.e2e.js",
         "dev-harness\\observation-recall-replay.e2e.js",
         "dev-harness\\observation-recall-snapshot-cap.e2e.js",
         "dev-harness\\observation-recall.e2e.js",
@@ -5185,6 +5188,7 @@
         "dev-harness\\navigation-integrity.browser.e2e.js",
         "dev-harness\\navigation-latency.browser.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
+        "dev-harness\\next-look-talk.browser.e2e.js",
         "dev-harness\\observation-recall-replay.e2e.js",
         "dev-harness\\observation-recall-snapshot-cap.e2e.js",
         "dev-harness\\observation-recall.e2e.js",
@@ -5559,6 +5563,7 @@
         "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\multi-session-parallel.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
+        "dev-harness\\next-look-talk.browser.e2e.js",
         "dev-harness\\observation-recall-replay.e2e.js",
         "dev-harness\\observation-recall-snapshot-cap.e2e.js",
         "dev-harness\\observation-recall.e2e.js",

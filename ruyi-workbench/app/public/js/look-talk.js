@@ -43,7 +43,7 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   /* in it */
   const plus = own($('composerMoreBtn')); later(() => applyTranslations(plus)); move(plus, box, input); set(plus, 'data-i18n-attr', named('look.box.add'));
   const stop = own(word('talkStopBtn', 'look.box.stop', 'look-stop')), square = icon('stop', 14); stop.replaceChildren(make('span', '', { 'data-i18n': 'look.box.stop' })); stop.removeAttribute('data-i18n'); if (square) stop.prepend(square);
-  stop.hidden = true; add(stop, buttons, $('composerVoiceBtn') || send);
+  stop.hidden = true; add(stop, buttons, buttons.querySelector('.composer-voice') || send);
   /* below it */
   const below = add(make('div', 'look-say'), composer, box.nextSibling), place = own(make('button', 'look-word look-place', { type: 'button', id: 'lookPlaceBtn', 'aria-haspopup': 'true' }, make('span', '')));
   const caret = icon('caret', 12); if (caret) place.append(caret);
@@ -63,7 +63,7 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   };
   const folder = new MutationObserver(() => paint(acts?.state.currentSession)); folder.observe($('workspacePicker'), { childList: true, characterData: true, subtree: true }); later(() => folder.disconnect());
   // The steward's button to send wears the same sign (his box is drawn by js/steward-composer.js, after this).
-  const dress = () => { const his = $('stewardComposerSend'), was = his?.querySelector('svg'); if (!was || his.dataset.sign) return; const sign = icon('arrowUp', 16); his.dataset.sign = 'up'; was.replaceWith(sign); later(() => { delete his.dataset.sign; sign.replaceWith(was); }); };
+  const dress = () => { const his = doc.querySelector('.steward-send'), was = his?.querySelector('svg'); if (!was || his.dataset.sign) return; const sign = icon('arrowUp', 16); his.dataset.sign = 'up'; was.replaceWith(sign); later(() => { delete his.dataset.sign; sign.replaceWith(was); }); };
   function paint(talk) {
     dress(); begun = Boolean(talk?.messages?.length); words(); seat('model');
     place.hidden = begun || running; const name = $('workspacePicker').querySelector('.wp-name').textContent, says = t('look.box.place', { name });
