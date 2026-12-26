@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 188,
-    "providedSymbols": 5961,
+    "providedSymbols": 5962,
     "requiredSymbols": 5862,
     "edges": 1268,
     "forwardEdges": 66,
@@ -7388,6 +7388,7 @@
         "providerModelCaps",
         "providerVectorNotWidened",
         "providersAsGiven",
+        "quickSpeech",
         "recoveryAfterSummary",
         "recoveryCopy",
         "resolveAsrFixProvider",

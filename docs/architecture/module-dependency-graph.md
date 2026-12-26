@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 188 | 5961 | 5862 | 1268 | 66 | 0 | 1 |
+| 188 | 5962 | 5862 | 1268 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -103,7 +103,7 @@
 | 85 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
 | 86 | `05a-cli-live-rights.js` | engine | 4 | 0 | 0 |
 | 87 | `05b-cli-turn-prep.js` | engine | 9 | 8 | 3 |
-| 88 | `05-claude-engine.js` | engine | 93 | 153 | 29 |
+| 88 | `05-claude-engine.js` | engine | 94 | 153 | 29 |
 | 89 | `06-provider-engine.js` | engine | 183 | 94 | 21 |
 | 90 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 91 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |

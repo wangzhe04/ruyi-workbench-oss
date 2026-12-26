@@ -7200,6 +7200,7 @@
         "providerModelCaps",
         "providerVectorNotWidened",
         "providersAsGiven",
+        "quickSpeech",
         "recoveryAfterSummary",
         "recoveryCopy",
         "resolveAsrFixProvider",
