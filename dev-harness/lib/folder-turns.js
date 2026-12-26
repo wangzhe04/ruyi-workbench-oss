@@ -1,9 +1,10 @@
 'use strict';
 // Two or more turns in one folder inside this process: the real toolCall with its reservations, receipts, list of changed files and undo. For
-// unit/folder-store-past-command.test.js, folder-beside-command.test.js, folder-undo.test.js and commands-together.test.js. The real server.js, an invented home, scripts of node as
+// unit/folder-store-past-command.test.js, folder-beside-command.test.js, folder-undo.test.js, second-folder-undo.test.js and commands-together.test.js. The real server.js, an invented home, scripts of node as
 // commands, no service and no model. Call it once at the top of the file: it sets the environment before the program is loaded.
 //   lab.turn(id, cwd, async ({ call, command, end, sum, session }) => …, { runId, settings, unseen })   call('file_write', { path: 'a.txt', content: 'x' })
 //   end() ends the turn and answers its list of changed files, sum() the whole summary; unseen: 'program' for a turn of Claude Code
+//   second: a further folder that the thread may change (03ab)
 //   command(name, then)   runs until raise(name + '-go'), then does `then`; until(…) waits until something is true
 const fs = require('fs'), os = require('os'), path = require('path');
 
@@ -23,15 +24,16 @@ function openFolderTurns({ waits = 2500, opens = 400, more = [] } = {}) {
   const folder = name => { const dir = path.join(work, name + ++count); fs.mkdirSync(dir, { recursive: true }); return dir; };
   const flag = name => path.join(flags, name), raise = name => fs.writeFileSync(flag(name), '1');
   const until = async (what, look) => { for (const end = Date.now() + 8000; Date.now() < end; await new Promise(go => setTimeout(go, 15))) if (look()) return; throw new Error('never: ' + what); };
-  async function turn(id, cwd, body, { settings = {}, runId = '', unseen = '' } = {}) {
+  async function turn(id, cwd, body, { settings = {}, runId = '', unseen = '', second = '' } = {}) {
     await I.ensureDirs(); await I.ensureDataRootReal();
     const config = { ...await I.readConfig(), ...settings }, { session } = I.normalizeSession({ id, title: id, cwd, turnSeq: 1, createdAt: new Date().toISOString(), messages: [] });
     await I.saveSession(session);
-    const leave = I.registerWorkspaceAttribution(id, cwd, cwd, unseen), joined = I.joinAgentWorkspace({ id, createdAt: 'x' }, await I.realpathForContainment(cwd), runId || undefined);
-    const files = runId ? joined.files('n1') : I.parentWorkspaceReceipts(joined.files('parent'), null, id), group = runId ? runId + ':n1' : `turn:${id}:1`, calls = [], baseline = await I.captureWorkspaceTurnBaseline(cwd), at = file => path.join(cwd, file);
+    if (second) await I.__eval('SecondFolder').add(id, second);
+    const leave = I.__eval('worksInFolders')(session, cwd, config, unseen), joined = I.joinAgentWorkspace({ id, createdAt: 'x' }, await I.realpathForContainment(cwd), runId || undefined);
+    const files = runId ? joined.files('n1') : I.parentWorkspaceReceipts(joined.files('parent'), null, id), group = runId ? runId + ':n1' : `turn:${id}:1`, calls = [], baseline = await I.__eval('typeof captureTurnFolders === "function" ? captureTurnFolders : (session, cwd) => captureWorkspaceTurnBaseline(cwd)')(session, cwd, config), at = file => path.resolve(cwd, file);
     const call = async (name, asked, { signal, onEvent } = {}) => {
       const args = { ...asked, ...Object.fromEntries(['path', 'from', 'to'].filter(key => asked[key]).map(key => [key, at(asked[key])])), ...(asked.paths ? { paths: asked.paths.map(at) } : {}) };
-      const lease = await I.acquireToolResourceLease(group, I.inferToolResources(name, args, null, cwd, I.nativeToolTier(name)), null, onEvent, {}, undefined, true);
+      const lease = await I.acquireToolResourceLease(group, I.inferToolResources(name, args, null, cwd, I.nativeToolTier(name), config, '', session), null, onEvent, {}, undefined, true);
       let result; try { result = await I.toolCall(name, args, { sessionId: id, turnSeq: 1, session, config, workingDir: cwd, resourceLease: lease, workspaceFiles: files, mainTurn: !runId, signal, ...(runId ? { fileReader: runId } : {}) }); } finally { I.releaseResourceLease(lease); }
       calls.push({ name, input: args, result }); return result;
     };

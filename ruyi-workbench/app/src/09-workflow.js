@@ -2056,11 +2056,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   config = config || await readConfig();
   const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
   // 不在 Git 仓库里就写在工作目录旁边,模型不必先试一次 git 再从报错里知道。每回合只查一次。
-  let inGit = false;
-  for (let dir = workingDir; ; dir = path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, '.git'))) { inGit = true; break; }
-    if (dir === path.dirname(dir)) break;
-  }
+  // On a share that does not answer nobody waits for that: after two seconds nothing is said about Git.
+  const gitAbove = async dir => !!await fsp.stat(path.join(dir, '.git')).catch(() => null) || dir !== path.dirname(dir) && gitAbove(path.dirname(dir));
+  const inGit = await answerInTime(gitAbove(workingDir), true);
   const workspaceMember = await ThreadWorkspace.membership(session, workingDir);
   const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
   let agentWorkspace, parentFiles, workspaceFiles;
@@ -2208,7 +2206,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 发送前并行(150 §2.1):基线照旧在这里起跑(顶替旧回合之前),但不在这里等 —— 它只给本回合【工具执行之后】的对账用,
   // 在发出第一次模型请求之前取回即可(见下面 workspaceTurnBaselinePending 的 await)。
   const workspaceTurnBaselinePending = softwareEngineeringTaskProfile(promptTaskContext).relevant
-    ? captureWorkspaceTurnBaseline(workingDir).catch(() => null)
+    ? captureTurnFolders(session, workingDir, config).catch(() => null)
     : null;
 
   assertSessionExecutionOwner(session.id, executionOwner);

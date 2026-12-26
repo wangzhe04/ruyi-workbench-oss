@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T11:31:14.189Z",
+  "generatedAt": "2026-12-26T12:28:43.667Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1651,6 +1651,7 @@
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
+        "dev-harness\\second-folder-undo.browser.e2e.js",
         "dev-harness\\second-folder.browser.e2e.js",
         "dev-harness\\second-folder.e2e.js",
         "dev-harness\\self-check.e2e.js",
@@ -2686,6 +2687,7 @@
         "dev-harness\\checkpoint-reviewed-restore.browser.e2e.js",
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\checkpoint.e2e.js",
+        "dev-harness\\claude-permission-bridge-mode.e2e.js",
         "dev-harness\\commands-together.e2e.js",
         "dev-harness\\external-code-diff.e2e.js",
         "dev-harness\\fake-mcp-contract.e2e.js",
@@ -3125,6 +3127,7 @@
         "dev-harness\\responses-websearch-fake.e2e.js",
         "dev-harness\\responses-websearch-inline.e2e.js",
         "dev-harness\\rewind.e2e.js",
+        "dev-harness\\second-folder-undo.browser.e2e.js",
         "dev-harness\\second-folder.e2e.js",
         "dev-harness\\security-gates-w2.e2e.js",
         "dev-harness\\self-check.e2e.js",
@@ -3952,6 +3955,7 @@
         "dev-harness\\checkpoint-reviewed-restore.browser.e2e.js",
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\checkpoint.e2e.js",
+        "dev-harness\\claude-permission-bridge-mode.e2e.js",
         "dev-harness\\commands-together.e2e.js",
         "dev-harness\\fake-mcp-contract.e2e.js",
         "dev-harness\\file-guard.e2e.js",
@@ -4808,6 +4812,7 @@
         "dev-harness\\scheduled-playbooks.e2e.js",
         "dev-harness\\scheduler-ready-queue.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\second-folder-undo.browser.e2e.js",
         "dev-harness\\second-folder.browser.e2e.js",
         "dev-harness\\second-folder.e2e.js",
         "dev-harness\\security-gates-w2.e2e.js",
@@ -5194,6 +5199,7 @@
         "dev-harness\\scheduled-playbooks.e2e.js",
         "dev-harness\\scheduler-ready-queue.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\second-folder-undo.browser.e2e.js",
         "dev-harness\\second-folder.browser.e2e.js",
         "dev-harness\\second-folder.e2e.js",
         "dev-harness\\security-gates-w2.e2e.js",
@@ -5372,6 +5378,8 @@
       "domain": "session",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\claude-permission-bridge-mode.e2e.js",
+        "dev-harness\\second-folder-undo.browser.e2e.js",
         "dev-harness\\second-folder.browser.e2e.js",
         "dev-harness\\second-folder.e2e.js"
       ]
@@ -5470,6 +5478,7 @@
         "dev-harness\\checkpoint.e2e.js",
         "dev-harness\\classic-window-live-steer.e2e.js",
         "dev-harness\\claude-context-continuity.e2e.js",
+        "dev-harness\\claude-permission-bridge-mode.e2e.js",
         "dev-harness\\claude-resume-recovery.e2e.js",
         "dev-harness\\compaction-refetch-guard.e2e.js",
         "dev-harness\\context-compact-v2.e2e.js",

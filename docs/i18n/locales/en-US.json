@@ -182,6 +182,7 @@
   "changes.revert": "Revert",
   "changes.revert.confirm": "Revert the changes to “{{path}}”? It goes back to how it was before this turn; its current content is overwritten.",
   "changes.revert.confirm.create": "“{{path}}” was created in this turn. Reverting deletes it, and it can't be brought back.",
+  "changes.revert.confirm.unclear": "Nothing shows that this turn changed “{{path}}”; it may have been you. Reverting puts it back to how it was before the turn; if it did not exist then, it is deleted. A copy of what is there now is kept.",
   "changes.revert.confirm.delete": "“{{path}}” was deleted in this turn. Reverting brings it back with its content from before the deletion.",
   "changes.revert.confirmTitle": "Revert this file",
   "changes.revert.done": "Reverted",
@@ -190,6 +191,7 @@
   "changes.revert.reason.tooLarge": "no earlier copy was kept (too large, or changed by a command)",
   "changes.revert.reason.peerChanged": "Another thread is editing this file or has updated it since the checkpoint. The current file and checkpoint were kept. Review the diff to merge the changes.",
   "changes.revert.reason.moveKept": "The original place could not be restored, so the file at its new place was left alone. Otherwise it would be gone from both.",
+  "changes.revert.reason.unclear": "nothing shows that this turn changed it, so it was left alone. To revert it, press “Revert” in its own line.",
   "changes.revert.partial.one": "Reverted {{reverted}} file; {{failed}} could not be reverted: {{reason}}",
   "changes.revert.partial.other": "Reverted {{reverted}} files; {{failed}} could not be reverted: {{reason}}",
   "changes.revertTitle": "Revert to previous state",
@@ -209,8 +211,11 @@
   "changes.lineDelta": "+{{added}} lines / −{{removed}} lines",
   "changes.skippedLabel": "No earlier copy, cannot be reverted",
   "changes.unsureLabel": "Maybe changed by another thread, cannot be reverted",
-  "changes.sharedFolder": "Another thread was working in this folder at the same time. Nobody can tell whose changes are whose, so what commands, connectors and desktop control changed cannot be reverted with one click",
+  "changes.sharedFolder": "Another thread was at work at the same time and may have changed this folder, too. Nobody can tell whose changes are whose, so what commands, connectors and desktop control changed cannot be reverted with one click",
   "changes.notOurs": "Stored by another thread, so not counted here and left alone by an undo: {{files}}",
+  "changes.sharedIn": "Another thread was at work at the same time and may have changed “{{folders}}”, too. Nobody can tell whose changes are whose there, so what commands, connectors and desktop control changed there cannot be reverted with one click",
+  "changes.notRecorded": "Not all files in “{{folders}}” were recorded before the turn began, so what commands changed there may be missing here, and not all of it can be reverted",
+  "changes.unclear": "These files changed during this turn, but nothing shows that the turn did it; it may have been you. “Revert entire turn” leaves them alone, each has its own “Revert”: {{files}}",
   "changes.title": "Changes in this turn",
   "changes.tool.agent_merge": "Merged from a helper's folder",
   "changes.tool.archive_unzip": "Extract",
@@ -8192,7 +8197,8 @@
   ,"secondFolder.meansRead": "This thread may read files here. Tools that change files do not work here. To allow changes, choose this folder once more in the window that opens."
   ,"secondFolder.meansOff": "This thread may read files here. Writing is off in Settings, so it changes nothing."
   ,"secondFolder.commands": "Commands and connectors are not held inside a folder. If they are allowed, they can change files here, also when it says read only."
-  ,"secondFolder.undo": "Files that a command or Claude Code changes here cannot be undone with one click."
+  ,"secondFolder.undo": "Code and text files that a command or Claude Code changes here can be undone with one click if they were recorded before the turn began; if there was no time for that, “Changes in this turn” says so. Where nothing shows who changed a file, it can only be undone by itself. Neither listed nor undone are other files such as pictures and documents, files that Git ignores, and, in a folder without Git, what lies in folders such as dist, build, out, vendor or node_modules."
+  ,"secondFolder.undoRead": "While it is read only, files that a command changes here are not recorded and cannot be undone with one click. What was recorded before that can still be undone."
   ,"secondFolder.stays": "New files and notes stay with the thread’s own folder. A copy of this thread does not have the second one. Its CLAUDE.md goes to the model too, and its skills can be switched on in the skill library."
   ,"secondFolder.added": "This thread can use “{{name}}” now, too, and may change files there."
   ,"secondFolder.addedThere": "The thread “{{thread}}” can use “{{name}}” now, too, and may change files there."

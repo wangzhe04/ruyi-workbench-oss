@@ -247,14 +247,18 @@ function waitsForOpenCommand(waiter) {
 // From here on it is reserved. Other conversations in the same folder learn that this call may write there (02): anywhere below a folder, or one
 // file. The file tools say themselves what they store (12 withNativeFileChange), and a task that keeps a place writes with calls of its own.
 // Whoever drives the desktop or a browser can store anywhere with it (storesAnywhere), also a moment after the call. That counts like a
-// background shell until the turn ends.
+// background shell until the turn ends. A command, too, can write in the second folder of its thread (03ab) without naming it: a script that knows the place.
+// For the others that counts as work there; that it was this thread is only shown by a command that names the folder or begins in it (worksThere).
+const worksThere = new WeakMap();   // reservation of such a command -> the second folder (inferToolResources)
 function holdResources(group, resources, lifetime, hold) {
   const token = makeId('lease'), lease = { group, resources, acquiredAt: nowIso(), lifetime, ...(hold ? { hold: true } : {}) };
   const places = lifetime ? [] : resources.filter(spec => spec.mode === 'write' && ['file', 'office', 'workspace'].includes(spec.type) && !namedFiles.has(spec)).map(spec => ({ target: spec.target, oneFile: spec.type !== 'workspace' }));
-  const id = threadOfGroup(group).id, anywhere = !lifetime && resources.some(spec => storesAnywhere.has(spec));
-  if (places.length) lease.written = writesInFolder(id, places);
-  if (anywhere) worksInBackground(id);
-  if (anywhere || !lifetime && resources.some(spec => spec.guess)) for (const owner of workspaceAttributionOwners) if (owner.sessionId === id) owner.wrote = true;
+  const id = threadOfGroup(group).id, anywhere = !lifetime && resources.some(spec => storesAnywhere.has(spec)), guess = !lifetime && resources.some(spec => spec.guess);
+  if (guess) for (const target of new Set(secondRows(id).map(row => row.root))) places.push({ target, oneFile: false });
+  const there = !lifetime && resources.map(spec => worksThere.get(spec)).find(Boolean), over = [...(places.length ? [writesInFolder(id, places)] : []), ...(there ? [worksInSecond(id, there)] : [])];
+  if (over.length) lease.written = () => { for (const done of over) done(); };
+  if (anywhere) worksInBackground(id, true);
+  if (anywhere || guess) for (const owner of workspaceAttributionOwners) if (owner.sessionId === id) owner.wrote = true;
   if (!lifetime) runsBeside(lease);
   resourceLeases.set(token, lease);
   return token;
@@ -1326,8 +1330,10 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot, 
     const guess = TURN_FILE_COMMAND_TOOLS.has(name) ? 'watched' : true;
     add('workspace:' + cwd, 'write', guess);
     if (input.cwd) add('workspace:' + input.cwd, 'write', guess);
-    const second = session ? SecondFolderHooks.named(session, config, [input.command, input.code, input.input, input.text].filter(text => typeof text === 'string').join('\n')) : '';
+    const named = text => session ? SecondFolderHooks.named(session, config, text) : '', second = named([input.command, input.code, input.input, input.text].filter(text => typeof text === 'string').join('\n'));
     if (second) add('workspace:' + second, 'write', guess);
+    const there = second || input.cwd && named(path.resolve(cwd, String(input.cwd)));
+    if (there) for (const spec of specs) worksThere.set(spec, there);
     const said = commandName(name, input);
     if (said) for (const spec of specs) commandNames.set(spec, said);
     if (commandMayRunBeside(name, input, cwd)) for (const spec of specs) spec.beside = true;
