@@ -881,7 +881,7 @@ async function subwsRefusedTarget(target, ctx, realRoot) {
   if (!pathWithinRoot(real, realRoot)) return 'link';
   // The second folder is asked about with the thread's real own folder: the merge takes the top of the repository for it (fullSession), which can be that folder itself.
   if (SecondFolderHooks.refuses?.(normalizeGuardPath(real), ctx.session, ctx.config)) return 'protected';
-  const guard = await guardFileToolPath(target, { session: ctx.fullSession, config: ctx.config, signal: ctx.signal }, { tool: 'agent_merge', write: true });
+  const guard = await guardFileToolPath(target, { session: ctx.fullSession, config: ctx.config, signal: ctx.signal }, { tool: 'agent_merge', write: true, owner: ctx.session });
   return guard.ok ? '' : 'protected';
 }
 // 一次写一批：先全部备好并核对项目没变，再逐个写；中途写不下去就把已写的退回去。
@@ -1029,15 +1029,14 @@ async function subwsSwaps(rows, iso) {
   }
   return { over, held };
 }
-// 占着同一个名字的文件和文件夹是一起换的：哪一个没做成(out)，同组别的也不做。返回要跟着扣下的那些。
+// 占着同一个名字的文件和文件夹是一起换的：哪一个没做成(out)，同组别的也不做。挪去的新位置被拒时，同内容的旧位置也不能只删不合(同一份删了几处就全留)。返回要跟着扣下的那些。
 function subwsTogether(rows, out) {
   const gone = new Map(rows.map(row => [row.path, row.status === 'D'])), roots = new Set(), bad = new Set();
   const ups = function* (file) { for (let up = file; up !== '.'; up = path.posix.dirname(up)) yield up; };
   for (const row of rows) for (const up of ups(path.posix.dirname(row.path))) if (gone.has(up) && gone.get(up) !== gone.get(row.path)) roots.add(up);
-  if (!roots.size) return [];
-  const group = row => [...ups(row.path)].filter(up => roots.has(up)).pop();
+  const group = row => [...ups(row.path)].filter(up => roots.has(up)).pop(), moved = new Set(rows.filter(row => row.status === 'A' && row.oid && out.has(row.path)).map(row => row.oid));
   for (const row of rows) if (out.has(row.path) && group(row)) bad.add(group(row));
-  return rows.filter(row => !out.has(row.path) && bad.has(group(row)));
+  return rows.filter(row => !out.has(row.path) && (bad.has(group(row)) || row.status === 'D' && moved.has(row.oldOid)));
 }
 async function subwsPrepareOps(rows, iso, ctx, content, uncommitted) {
   const ops = [], refused = [], realRoot = await realpathForContainment(iso.repoRoot), swaps = await subwsSwaps(rows, iso);

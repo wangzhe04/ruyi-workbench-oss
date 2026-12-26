@@ -198,15 +198,16 @@ test('a sentence that is refused before the steward takes it stands there with "
   }
 });
 
-test('after a look at the workbench a sentence that was not delivered is in the box, but not one that the record holds', async () => {
+test('after a look at the workbench an undelivered sentence stays on the page with Retry, and one in the record stands once', async () => {
   for (const stored of [false, true]) {
+    await world();
     page.refuse = () => { throw new TypeError('Failed to fetch'); };
     await say('is it there'); page.refuse = null;
     if (stored) page.history = [{ role: 'user', content: 'is it there', createdAt: new Date(Date.now() + 5).toISOString() }];
     leave(); await back();
-    assert.equal(page.input.value, stored ? '' : 'is it there');
-    assert.equal(page.rows().filter(row => row.includes('is it there')).length, stored ? 1 : 0);
-    type('');
+    assert.equal(page.input.value, '');
+    assert.equal(page.rows().filter(row => row.includes('is it there')).length, 1);
+    assert.equal(page.feed.querySelectorAll('.steward-act').some(btn => btn.textContent === t('stewardShell.chat.retry')), !stored);
   }
 });
 
@@ -496,7 +497,8 @@ test('a suggestion that was not pressed keeps its button after a look at the wor
   page.act = () => { throw new Error('network'); };
   page.press('Rename it'); await tick();
   leave(); await back();
-  assert.deepEqual(page.buttons(), ['Open Weekly']);
+  assert.deepEqual(page.buttons(), ['Open Weekly', 'Rename it'], 'the row itself stays: the failed press keeps its disabled button');
+  assert.ok(page.feed.querySelector('.steward-act-problem'), 'and its reason is not wiped by drawing from the record');
 });
 
 test('what was pressed in another window is not done a second time here', async () => {
@@ -512,7 +514,7 @@ test('what was pressed in another window is not done a second time here', async 
   page.press('Open a thread for it'); await tick();
   assert.deepEqual(sent(), ['Open a thread for it'], 'the others still work');
   leave(); await back();
-  assert.deepEqual(page.buttons(), ['Open Weekly'], 'and neither comes back');
+  assert.deepEqual(page.buttons(), ['Open Weekly', 'Run it again'], 'the pressed one does not come back on the row that stayed');
 });
 
 test('"not now" is an answer: the suggestion it belongs to does not come back', async () => {
@@ -870,6 +872,80 @@ test('without a model: a sentence that was not taken waits in the box, and the c
   assert.equal(page.input.value, 'never delivered'); assert.equal(standing(t('stewardShell.chat.needModel')), 1);
   page.state.config.providers = [{ id: 'p', type: 'openai' }]; page.visit = isBack('2026-12-26T06:00:00.000Z', { newVisit: false }); page.conversation.syncEngineGate(); page.conversation.ensureVisit(); await tick();
   assert.deepEqual([standing(t('stewardShell.chat.needModel')), reports()], [0, [0]]);
+});
+
+test('a look at the workbench keeps hand-overs, press receipts and refusals made in this visit, each once', async () => {
+  await say('and the name?');
+  page.feed.querySelectorAll('.steward-msg-user').at(-1).dataset.sentAt = '2026-12-26T07:00:00.400Z';
+  page.streams[0].reply({ createdAt: '2026-12-26T07:00:01.000Z', say: 'Shall I rename?', acts: [RENAME] }); await tick();
+  page.history.push({ role: 'user', content: 'and the name?', createdAt: '2026-12-26T07:00:00.500Z' }, stored('2026-12-26T07:00:01.000Z', { say: 'Shall I rename?' }));
+  page.press('Rename it'); await tick();
+  await say('another one');
+  page.feed.querySelectorAll('.steward-msg-user').at(-1).dataset.sentAt = '2026-12-26T07:00:01.400Z';
+  page.streams[1].reply({ createdAt: '2026-12-26T07:00:02.000Z', say: 'Shall I again?', acts: [{ ...RENAME, label: 'Refuse me' }] }); await tick();
+  page.history.push({ role: 'user', content: 'another one', createdAt: '2026-12-26T07:00:01.500Z' }, stored('2026-12-26T07:00:02.000Z', { say: 'Shall I again?' }));
+  page.act = () => ({ ok: true, kind: 'tool', result: { ok: false, error: 'not_found' } });
+  page.press('Refuse me'); await tick();
+  page.act = null;
+  await pick('Weekly'); await say('check the third supplier');
+  const done = t('stewardShell.chat.actDone', { label: 'Rename it' }), bad = t('stewardShell.chat.errNotFound');
+  const check = () => {
+    assert.equal(standing('check the third supplier'), 1);
+    assert.equal(standing(t('stewardShell.chat.handedOff', { title: 'Weekly' })), 1);
+    assert.equal(standing(done), 1);
+    assert.equal(standing(bad), 1);
+    assert.equal(standing('and the name?'), 1);
+    assert.equal(standing('Shall I rename?'), 1);
+    assert.equal(standing('another one'), 1);
+    assert.equal(standing('Shall I again?'), 1);
+  };
+  leave(); await back();
+  check();
+  assert.ok(page.feed.querySelectorAll('.steward-act').some(btn => btn.textContent === t('stewardShell.chat.undo')), 'Undo with it');
+  page.state.config.providers = []; page.conversation.syncEngineGate(); page.conversation.ensureVisit(); await tick();
+  check();   // the engine gate card replaces the top, not what was done in this visit
+  page.state.config.providers = [{ id: 'p', type: 'openai' }];
+});
+
+test('an answered "continue" row is not taken for the same words said again in another window', async () => {
+  await say('继续');
+  page.feed.querySelector('.steward-msg-user').dataset.sentAt = '2026-12-26T07:00:00.000Z';
+  page.streams[0].reply({ say: 'part one', createdAt: '2026-12-26T07:00:01.000Z' }); await tick();
+  const stamp = at => new Date(Date.parse('2026-12-26T07:00:01.000Z') + at).toISOString();
+  page.history.push({ role: 'user', content: '继续', createdAt: stamp(10000) }, stored(stamp(11000), { say: 'part two' }));
+  await page.conversation.appendSince('');
+  const lines = page.rows().filter(row => row.includes('继续') || row.includes('part ')).map(row => (row.includes('继续') ? '继续' : row.includes('part one') ? 'part one' : 'part two'));
+  assert.deepEqual(lines, ['继续', 'part one', '继续', 'part two'], page.rows().join(' || '));
+});
+
+test('an unsure hand-over kept because Check was pressed keeps the row with its words', async context => {
+  const clock = evening(context); await world({ clock });
+  clock(EVENING + 60000);
+  page.act = () => { throw new Error('network'); };
+  await pick('Weekly'); await say('evening sentence');
+  page.act = null;
+  page.visit = back2({ archive: { archived: 4 }, earlier: true });
+  clock(MORNING); page.press(t('stewardShell.chat.handOffCheck')); await tick();
+  await moves(clock);
+  assert.equal(standing('evening sentence'), 1, page.rows().join(' | '));
+  assert.equal(standing(t('stewardShell.chat.handOffUnknown', { title: 'Weekly' })), 1, page.rows().join(' | '));
+});
+
+test('an "earlier talk" box opened with the first press of the morning is still open after the visit report', async context => {
+  const clock = evening(context), visit = { ok: true, newVisit: false, visit: { startedAt: VISIT }, pending: [], threads: [], earlier: true };
+  await world({ clock, visit });
+  const api = page.api;
+  page.api = (url, options) => url.startsWith('/api/steward/talks')
+    ? Promise.resolve({ ok: true, messages: [{ role: 'user', text: 'old words', at: '2026-12-24T08:00:00.000Z' }], more: false })
+    : api(url, options);
+  await open();   // world() already opened with the unwrapped api; bind a conversation to the wrapper
+  clock(MORNING);
+  page.feed.querySelector('.steward-earlier .steward-act').click(); await tick();
+  assert.ok(page.feed.querySelector('.steward-earlier-rows').textContent.includes('old words'));
+  page.visit = back2({ archive: { archived: 4 }, earlier: true });
+  await moves(clock); await tick();
+  assert.equal(page.feed.querySelectorAll('.steward-earlier').length, 1);
+  assert.ok(page.feed.querySelector('.steward-earlier-rows').textContent.includes('old words'), 'the new box opened its first piece at once');
 });
 
 test('the report of one absence stands once: the page had no focus, the person speaks, then moves the mouse', async () => {

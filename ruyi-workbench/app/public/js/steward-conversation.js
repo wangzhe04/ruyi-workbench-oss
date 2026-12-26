@@ -17,7 +17,7 @@ import { popover, closePopover, popoverAnchor } from './popover.js';
 // 「SVG 路径只许住在 icons.js」——所以本文件一条 path 都不写，只按名字取件（steward-board /
 // steward-drawer / steward-settings 三个消费方走的也是这条 import，不是第二份路径常量）。
 import { icon } from './icons.js';
-import { awayReport, offerEarlierTalk, rowsOfPage, watchStewardHere } from './steward-away.js';   // 170-7 / 170-9：你不在的时候、看更早的、你在不在、你回来以后在这一页做过的
+import { answeredBefore, awayReport, offerEarlierTalk, rowsOfPage, visitRows, watchStewardHere } from './steward-away.js';   // 170-7 / 170-9：你不在的时候、看更早的、你在不在、你回来以后在这一页做过的
 import { attachStewardDeliveryPanel, invalidateStewardDeliveryPanels } from './steward-delivery.js';
 // 33 号文 §4：stewardShortTitle 与 STEWARD_TITLE_MAX 搬去 util.js（无状态格式化叶子）—— 两个壳
 // 共用同一份截短口径，且 2.0 侧不必为了一个纯字符串函数 import 本模块（1481 行）。函数体逐字未改。
@@ -2845,8 +2845,8 @@ export function createStewardConversation({
     if (!stampAt) return false;
     for (const node of feedEl()?.querySelectorAll('.steward-msg') || []) {
       if (node.dataset && node.dataset.createdAt === stampAt) return true;
-      // 你刚在这一页说的那一句，画的时候还不知道记录里的时刻：认出来，盖上。
-      if (message.role === 'user' && !node.dataset.createdAt && node.dataset.sentAt <= stampAt
+      // 你刚在这一页说的那一句，画的时候还不知道记录里的时刻：认出来，盖上。后面那行答复更早，说明它早已答过，同话是另一个窗口新说的。
+      if (message.role === 'user' && !node.dataset.createdAt && node.dataset.sentAt <= stampAt && !answeredBefore(node, stampAt)
         && node.querySelector('.steward-say')?.textContent === String(message.content || '').trim()) { node.dataset.createdAt = stampAt; return true; }
     }
     return false;
@@ -2912,8 +2912,7 @@ export function createStewardConversation({
 
   // 这一次到访的页面：「你不在的时候」在最上面，这一次说过的话接在下面，最上头是看更早的。stays 说哪几行不拿走：记录里的话按时间排在它们之间。
   function layVisit(visit, messages, stays) {
-    const feed = feedEl(), pending = Array.isArray(visit.pending) ? visit.pending : [];
-    const goes = row => [digestRow, firstRunRow, cardRow].includes(row) || row.classList.contains('steward-earlier') || !stays(row);
+    const feed = feedEl(), pending = Array.isArray(visit.pending) ? visit.pending : [], { keep, open } = visitRows([...feed.children], row => ![digestRow, firstRunRow, cardRow].includes(row) && stays(row)), goes = row => !keep.has(row);
     visitStartedAt = String((visit.visit && visit.visit.startedAt) || '');   // 画上了才算：没画成的，下一次一动再来
     pickerThreads = Array.isArray(visit.threads) ? visit.threads : []; setPresence({ pendingCount: pending.length });
     clearFeed(goes); giveBackUndelivered(messages, goes); resealThreads();
@@ -2930,7 +2929,7 @@ export function createStewardConversation({
       if (nothing && !firstRunRow?.isConnected) renderFirstRun(); else if (!digestRow?.isConnected && !nothing) renderDigest(visit);
       (digestRow?.isConnected ? digestRow : firstRunRow)?.scrollIntoView({ block: 'start' });   // 比一屏长时从头看起，不从尾巴
     }
-    if (visit.earlier) offerEarlier();
+    if (visit.earlier) { const box = offerEarlier(); if (open) box?.querySelector('button')?.click(); }   // 刚按开过：新框直接展开，不让人再按一次
     moveAvatarTo([...feed.querySelectorAll('.steward-msg-ruyi')].at(-1));
     restoreHandOffs();
   }
@@ -2951,11 +2950,11 @@ export function createStewardConversation({
       let history = null;
       if (visit.newVisit !== true) { try { history = await api('/api/sessions/steward' + '?view=transcript'); } catch (error) { if (feedEl()?.children.length && Number(error?.status) !== 404) throw error; } }   // 这一刻拿不到说过的话：屏上有的就不清
       if (generation !== conversationGeneration || resetBusy) return null;
-      // 切一次视角回来，整页从记录里重画；等回答的这一会儿有人说了话，就什么都不动。A late arrival must not detach rows added or settled while it was loading.
+      // 切一次视角回来：屏上留着回来以后做的，与记录对得上号的不重画；等回答的这一会儿有人说了话，就什么都不动。A late arrival must not detach rows added or settled while it was loading.
       if (visitStartedAt && preserveFeed()) { restoreHandOffs(); return visit; }
-      const messages = (history && history.session && Array.isArray(history.session.messages)) ? history.session.messages : [], first = !visitStartedAt;
+      const messages = (history && history.session && Array.isArray(history.session.messages)) ? history.session.messages : [];
       lastRenderedAt = '';   // 117j W2-4：整屏重画,水位跟着归零——renderHistorySince 会把它重新推上去
-      layVisit(visit, messages, row => first && sinceReturn(row, visit));   // 头一次画（慢了，或者上一次没成）：他先说的、先按的都还在，报告放在它们上面
+      layVisit(visit, messages, row => sinceReturn(row, visit));   // 每次画都留住回来以后做的；记录里已有的行由 createdAt 认，不画两遍
       return visit;
     } catch (error) {
       if (generation !== conversationGeneration || resetBusy || preserveFeed()) return null;
@@ -3027,7 +3026,8 @@ export function createStewardConversation({
     // 把「改用 X」按钮失败时 showActProblem 写进卡里的那句原因一并抹掉（审查发现）。
     // 卡片随后该不该重画只看 syncEngineGate：接上了（engineGated 复位）或理由变了（engineGateKind 不同）才拨回 false。
     entered = true;
-    clearFeed(); giveBackUndelivered([], () => true);   // 换模型之前没送到的那句：回输入框
+    clearFeed(row => [digestRow, firstRunRow, cardRow].includes(row) || !sinceReturn(row, { visit: { startedAt: visitStartedAt } }));
+    giveBackUndelivered([], () => true);   // 换模型之前没送到的那句：回输入框
     // 已经有一个 OpenAI 兼容端点、只是主模型走命令行：沿用既有那一支（「让管家用 X」一键改）。
     if (firstOpenAiProvider()) {
       cardRow = showEngineProblem(async () => { syncEngineGate(); await ensureVisit(); }, { message: t('stewardShell.chat.engineNeedsOpenAi') });

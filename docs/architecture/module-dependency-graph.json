@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 193,
-    "providedSymbols": 6107,
+    "providedSymbols": 6109,
     "requiredSymbols": 6065,
     "edges": 1321,
     "forwardEdges": 66,
@@ -11841,7 +11841,9 @@
         "schedulerParseYmd",
         "schedulerRunsOfDay",
         "schedulerStripControl",
+        "schedulerZoneOffset",
         "schedulerZoneParts",
+        "schedulerZoneQuarters",
         "schedulerZoneWallMs",
         "schedulerZonedNextFireAt"
       ],
