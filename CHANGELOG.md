@@ -90,6 +90,7 @@
 - **窗口**：搬动、改大小、截图不再把窗口抢到前面；最大化的窗口能正确搬动，最大化成功不再报失败。
 - 屏幕插拔或改缩放后，如意先重新看再动；录的宏在屏幕变了时不回放，并说明怎么办。
 - 本地模型没装好或太慢时，找记忆不再丢掉只对上部分词的结果。
+- 检查网页代码的工具碰到打不开的文件，不再整次报错，会写明哪几个没有看。
 
 <details><summary>English</summary>
 
@@ -181,6 +182,7 @@
 - **Windows**: moving, resizing and capturing no longer bring a window to the front; maximised windows move properly, and maximising no longer reports failure.
 - After a screen is plugged, unplugged or rescaled, Ruyi looks again before acting; a macro is not replayed when the screens have changed, and you are told what to do.
 - With the local model missing or slow, a memory search no longer drops results that match only some of your words.
+- The check of web page code no longer fails as a whole on a file that cannot be opened; it names the files that were not read.
 
 </details>
 
