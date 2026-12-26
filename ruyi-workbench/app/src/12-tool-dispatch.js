@@ -4292,7 +4292,7 @@ const INTEGRATION_TOOL_HANDLERS = {
       const session = await policySessionFor(ctx);
       const cwd = normalizeCwd((ctx && ctx.workingDir) || (session && session.cwd), cfg && cfg.defaultWorkspace);
       let registry = [];
-      try { registry = await loadSkillRegistry(cwd, cfg); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; registry = []; }
+      try { registry = await loadSkillRegistry(cwd, cfg, undefined, false, null, secondFolderOf(session, cfg)); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; registry = []; }
       // 「已启用」与 skill_read 的白名单同口径:在 effectiveSkillSelection 里,且启用时锁定的来源与注册表现在解析出的一致。
       const picked = new Map();
       for (const raw of effectiveSkillSelection(session, cfg)) {
@@ -4894,7 +4894,8 @@ async function readSkillImportRecord(dir) {
 // frontmatter 范式仿 readClaudeProjectAgentRoles(name/description/requires);id=目录名,须过 SKILL_ID_RE(防穿越)。
 // 无 frontmatter 时 name 回退目录名、description 回退首个正文段(firstParaDesc)——与内置技能同回退策略。
 // unreadable(可选,一个 Set):此刻读不了的技能 id 记在里面,整个目录列不出来记 '*' —— 「读不了」和「没有」对调用方不是一回事。
-async function readSkillDir(baseDir, source, caps, unreadable = null) {
+// noLinks: for the second folder of a thread, where nothing behind a link is read.
+async function readSkillDir(baseDir, source, caps, unreadable = null, noLinks = false) {
   const heldBy = (error, id) => { if (unreadable && !['ENOENT', 'ENOTDIR'].includes(error?.code)) unreadable.add(id); };
   const out = new Map();
   let ents = [];
@@ -4906,7 +4907,7 @@ async function readSkillDir(baseDir, source, caps, unreadable = null) {
     // hunt2-mcp:符号链接 / 目录联接(Windows junction)指向的技能目录也认 —— 「把技能仓链进 skills/」是常见装法,
     // 修前 Dirent.isDirectory() 对链接恒为 false,整个技能静默消失。stat 跟随链接判是不是目录。
     if (!d.isDirectory()) {
-      if (!d.isSymbolicLink()) continue;
+      if (noLinks || !d.isSymbolicLink()) continue;
       try { if (!(await fsp.stat(dir)).isDirectory()) continue; } catch { continue; }
     }
     const file = path.join(dir, 'SKILL.md');
@@ -4914,6 +4915,7 @@ async function readSkillDir(baseDir, source, caps, unreadable = null) {
     try {
       // 允许整个技能目录是联接，但 SKILL.md 本身不能指向目录外的私人文件。
       const local = await fsp.lstat(file);
+      if (noLinks && local.isSymbolicLink()) continue;
       if (local.isSymbolicLink()) {
         const rel = path.relative(await fsp.realpath(dir), await fsp.realpath(file));
         if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
@@ -4995,7 +4997,7 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   // P3-4: cwd 单一真源 —— 优先用回合传入的 workingDir(ctx.workingDir),缺省再退 session.cwd,与注入路径一致。
   const cwd = normalizeCwd((ctx && ctx.workingDir) || (session && session.cwd), cfg && cfg.defaultWorkspace);
   let registry = [];
-  try { registry = await loadSkillRegistry(cwd, cfg, undefined, true); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; registry = []; }
+  try { registry = await loadSkillRegistry(cwd, cfg, undefined, true, null, secondFolderOf(session, cfg)); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; registry = []; }
   const entry = registry.find(e => e && e.id === id && e.kind === 'skill');
   if (!entry || !entry.dir) return { ok: false, error: '技能不存在或无内容目录', id };
   if (entry.available === false) return { ok: false, id, error: '技能依赖不可用' };
@@ -5108,9 +5110,26 @@ async function readProjectSkills(cwd, caps, unreadable) {
   return out;
 }
 
-async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unreadable = null) {
+// The skills of the thread's second folder (secondFolderOf). They take no other skill's place: a name that is taken gets -folder2.
+// One that is switched on is handed to Claude Code too, although it reads .claude/skills of an added folder itself: where a name is taken
+// there, it runs the other one, and Ruyi cannot know all names that are taken.
+async function addSecondSkills(skillMap, folder, caps, unreadable) {
+  const found = new Map();
+  for (const own of ['.claude', '.ruyi']) {
+    const at = path.join(folder, own, 'skills');
+    // Looked at without following: what stands behind a link there is not asked for.
+    if (![path.dirname(at), at].every(p => { try { return fs.lstatSync(p).isDirectory(); } catch { return false; } })) continue;
+    for (const [id, e] of await readSkillDir(at, 'second-folder', caps, unreadable, true)) found.set(id, { ...e, from: folder });
+  }
+  for (const [id, e] of found) {
+    const key = skillMap.has(id) ? id.slice(0, 56) + '-folder2' : id;
+    if (!skillMap.has(key)) skillMap.set(key, { ...e, id: key });
+  }
+}
+
+async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unreadable = null, second = '') {
   if (!migrationOwned && typeof MigrationHooks !== 'undefined' && typeof MigrationHooks.withSkillRead === 'function') {
-    return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true, unreadable));
+    return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true, unreadable, second));
   }
   if (caps === undefined) caps = await getCapabilities(config).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
   const out = [];
@@ -5151,6 +5170,7 @@ async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unre
     if (e.nativeToClaude && skillMap.has(id)) Object.defineProperty(e, 'shadows', { value: skillMap.get(id) });   // not listed; see resolveEnabledSkillEntries
     skillMap.set(id, e);
   }
+  if (second) await addSecondSkills(skillMap, second, caps, unreadable);
   for (const e of skillMap.values()) out.push(e);
 
   // ---- 命令: builtin(toolkit commands)+ user(~/.claude/commands),沿用旧 scanSkills 的 '/'+name 语义 ----
@@ -5204,7 +5224,7 @@ async function resolveEnabledSkillEntries(session, config, cwd, caps, onSourceMi
   const selected = new Set((Array.isArray(session?.skills) ? session.skills : [])
     .map(s => typeof s === 'string' ? s : s?.id));
   let registry = [];
-  try { registry = await loadSkillRegistry(cwd, config, caps); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return []; }
+  try { registry = await loadSkillRegistry(cwd, config, caps, false, null, secondFolderOf(session, config)); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return []; }
   const byId = new Map(registry.filter(e => e.kind === 'skill').map(e => [e.id, e]));
   const out = [];
   for (const raw of enabled) {
@@ -5217,7 +5237,7 @@ async function resolveEnabledSkillEntries(session, config, cwd, caps, onSourceMi
       if (selected.has(id)) onSourceMismatch?.(id, source, e?.source, e ? '技能依赖不可用' : '未在当前工作区找到技能');
       continue;
     }
-    if (source ? e.source !== source : e.source === 'project') { // 来源被调包,或没记来源的条目撞上项目技能 → 跳过注入 + 通知一次(该回合)
+    if (source ? e.source !== source : e.source === 'project' || e.source === 'second-folder') { // 来源被调包,或没记来源的条目撞上项目技能 → 跳过注入 + 通知一次(该回合)
       if (typeof onSourceMismatch === 'function') { try { onSourceMismatch(id, source, e.source); } catch { /* 通知失败不阻断 */ } }
       continue;
     }

@@ -3267,6 +3267,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
 
   // 45c:over_window 重试时的可变任务(缩载);初值 = 原任务。
   let taskForAttempt = task, overWindowShrunk = false;
+  const theirNotes = await secondNotesFor(parentSession, config, workingDir);   // of the second folder; Claude Code does not read them itself
   // One CLI spawn attempt -> collected exit/output state. Does NOT decide retry; the loop below does.
   const runOnce = async () => {
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
@@ -3326,7 +3327,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       }
       return delivered;
     };
-    try { child.stdin.write(JSON.stringify(buildUserEnvelope((roleBriefInTask ? roleBrief + '\n\n' : '') + String(taskForAttempt || ''))) + '\n', 'utf8'); } catch { /* ignore */ }
+    try { child.stdin.write(JSON.stringify(buildUserEnvelope((theirNotes ? theirNotes + '\n\n' : '') + (roleBriefInTask ? roleBrief + '\n\n' : '') + String(taskForAttempt || ''))) + '\n', 'utf8'); } catch { /* ignore */ }
     // Polling is intentionally local to this child attempt. It supports both a user steering a live node and
     // the scheduler's automatic wrap-up instruction; queued messages are consumed in order and acknowledged
     // through the same subagent_steered event as Provider nodes.

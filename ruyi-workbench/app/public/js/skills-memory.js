@@ -176,7 +176,7 @@ function skillDisplayDescription(entry) {
 function skillDisplaySource(entry) {
   // W2 迁移中心:其它 Agent CLI 的技能同样活读进来,来源标签要看得见(codex / kimi / Claude Code 插件)。
   const key = ({ project: 'skills.source.project', user: 'skills.source.user', builtin: 'skills.source.builtin', 'claude-code': 'skills.source.claude-code',
-    codex: 'skills.source.codex', kimi: 'skills.source.kimi', 'claude-plugin': 'skills.source.claude-plugin' })[entry?.source];
+    codex: 'skills.source.codex', kimi: 'skills.source.kimi', 'claude-plugin': 'skills.source.claude-plugin', 'second-folder': 'skills.source.second-folder' })[entry?.source];
   // W8:经迁移中心「复制到如意」的技能已归如意所有(source=user),只多一句「复制自 …」说明出处。
   const from = entry?.source === 'user' ? ({ 'claude-code': 'skills.source.claude-code', codex: 'skills.source.codex', kimi: 'skills.source.kimi',
     'claude-plugin': 'skills.source.claude-plugin' })[entry?.copiedFrom] : '';
@@ -276,7 +276,7 @@ function residentSkillIds() {
 }
 // 重拉 /api/skills 进注册表并返回它(失败照抛:技能库弹窗自己兜成空表,设置页「技能与模板」要把失败说出来)。
 async function refreshSkillRegistry() {
-  skillRegistry = (await api('/api/skills?cwd=' + encodeURIComponent(currentWorkspace() || ''))).skills || [];
+  skillRegistry = (await api('/api/skills?cwd=' + encodeURIComponent(currentWorkspace() || '') + '&sessionId=' + encodeURIComponent(state.currentSession?.id || ''))).skills || [];
   return skillRegistry;
 }
 async function openSkillPanel() {

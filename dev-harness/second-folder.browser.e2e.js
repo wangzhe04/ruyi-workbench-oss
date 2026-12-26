@@ -26,6 +26,7 @@ const runner = createRunner('SECOND FOLDER BROWSER'), { ok } = runner, q = JSON.
       ok, prefix: 'ruyi-second-folder-', width: 1280, height: 900, serverEnv, config: { stewardEnabledV1: false, uiMode: 'pro', semanticRetrievalV1: false, permissionMode: 'acceptEdits' },
       beforeServe(f) {
         fs.mkdirSync(more = path.join(f.root, 'Kunden', '素材库'), { recursive: true }); fs.writeFileSync(path.join(more, 'logo.txt'), 'logo');
+        fs.mkdirSync(path.join(more, '.ruyi', 'skills', 'marke'), { recursive: true }); fs.writeFileSync(path.join(more, '.ruyi', 'skills', 'marke', 'SKILL.md'), '---\nname: marke\ndescription: Markenregeln\n---\nBlau.\n');
         pickFile = path.join(f.root, 'pick.json'); picks(more);
         Object.assign(serverEnv, { RUYI_TEST_PICK_FILE: pickFile, NODE_OPTIONS: '--require=' + q(path.join(__dirname, 'lib', 'pick-folder-preload.js').replace(/\\/g, '/')) });
       },
@@ -63,13 +64,16 @@ const runner = createRunner('SECOND FOLDER BROWSER'), { ok } = runner, q = JSON.
     await add(); const first = await line('素材库'); ok(first.includes('可以改') && first.includes('改成只看'), 'P1.2 选好以后输入框上方有一行：' + first); await shot('added');
     ok(windows().length === 1 && windows()[0].title.includes('Angebot') && windows()[0].title.includes('可以改'), 'P1.3 窗口写明给哪条线程、能改文件：' + q(windows())); ok(await fits(), 'P1.4 它在输入框上面，没有伸出去');
 
+    await fx.request('GET', '/api/skills?cwd=' + encodeURIComponent(fx.work) + '&sessionId=' + threads.Angebot);   // the first list after a start waits for the check of what this computer can do: not in the window's time
+    await press('技能库', `document.getElementById('skillBtn')`); const listed = await until(`[...document.querySelectorAll('#skillList .sk-row, #skillList > *')].find(node => node.textContent.includes('marke') && node.textContent.includes('第二个文件夹'))?.textContent || null`); ok(Boolean(listed), 'P1.5 技能库里有那边的技能，写明来自第二个文件夹'); await shot('skill-library'); await press('关闭', `document.querySelector('#skillModal [data-close-modal]')`);
+
     /* ── P2 ── */
     plan.writes = 'neu.txt'; let bodies = await send('写一份'); ok(saved('neu.txt') === 'from the model', 'P2.1 模型在那里写了文件，没有停下来问'); ok(bodies.length > 0 && q(bodies[0].messages).includes('第二个文件夹：') && q(bodies[0].messages).includes('素材库'), 'P2.2 请求里写着第二个文件夹');
     await settled(); await press('改成只看', button('#secondFolderLine', '改成只看')); const read = await line('素材库，只看'); ok(Boolean(read) && !read.includes('可以改'), 'P2.3 按一下就是只看：' + read); await shot('read-only');
     plan.writes = 'zwei.txt'; bodies = await send('再写一份'); ok(saved('zwei.txt') === null && /只看/.test(q(bodies.at(-1).messages.at(-1))), 'P2.4 再写就被拒，文件没有出现：' + q(bodies.at(-1)?.messages.at(-1)).slice(0, 200)); plan.writes = '';
 
     /* ── P3 ── */
-    await settled(); await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); const means = await until(`document.querySelector('.popover .wp-pop')?.textContent`); ok(means.includes('命令和连接器不受文件夹限制') && means.includes('不能一键撤销') && means.includes('复制出来的线程'), 'P3.1 写明管不住什么：' + means.slice(0, 200)); await shot('what-it-means');
+    await settled(); await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); const means = await until(`document.querySelector('.popover .wp-pop')?.textContent`); ok(means.includes('命令和连接器不受文件夹限制') && means.includes('不能一键撤销') && means.includes('复制出来的线程') && means.includes('CLAUDE.md'), 'P3.1 写明管不住什么：' + means.slice(0, 200)); await shot('what-it-means');
     await press('允许修改', button('.popover', '允许修改')); ok(Boolean(await line('可以改')) && windows().length === 2, 'P3.2 再允许改，要在窗口里再选一次');
     const forged = await fx.request('POST', '/api/session/second-folder', { sessionId: threads.Anderes, action: 'read_only', path: more, edit: true }); ok(forged.status === 200 && forged.json.folder === null, 'P3.3 请求里带路径，什么都不给');
 
@@ -81,9 +85,9 @@ const runner = createRunner('SECOND FOLDER BROWSER'), { ok } = runner, q = JSON.
 
     /* ── P5 ── */
     picks(fx.work); await add(); ok(Boolean(await toast('本来就在线程自己的文件夹里')) && Boolean(await noLine()), 'P5.1 不能加的写明原因'); await shot('refused'); picks(null); await add(); await sleep(600); ok(Boolean(await noLine()), 'P5.2 关掉窗口：什么都没变');
-    picks(more); await add(); await line('可以改'); fs.renameSync(more, more + '-weg'); await open('Anderes'); await open('Angebot'); ok(Boolean(await line('找不到了')), 'P5.3 文件夹不见了：写明'); await shot('gone'); bodies = await send('你好'); ok(bodies.length > 0 && !q(bodies.at(-1).messages.at(-1)).includes('第二个文件夹：'), 'P5.4 线程照常能用'); fs.renameSync(more + '-weg', more);
+    picks(more); await add(); await line('可以改'); fs.renameSync(more, more + '-weg'); await open('Anderes'); await open('Angebot'); ok(Boolean(await line('找不到了')), 'P5.3 文件夹不见了：写明'); await shot('gone'); bodies = await send('你好'); ok(bodies.length > 0 && !q(bodies.at(-1).messages.at(-1)).includes('第二个文件夹：'), 'P5.4 线程照常能用');
 
-    await ev(`import('/js/i18n.js').then(words => words.setLocale('en-US'))`); ok(Boolean(await line('is gone')), 'P5.5 换了语言，这一行跟着换'); await ev(`import('/js/i18n.js').then(words => words.setLocale('zh-CN'))`); await line('找不到了');
+    await ev(`import('/js/i18n.js').then(words => words.setLocale('en-US'))`); ok(Boolean(await line('is gone')), 'P5.5 换了语言，这一行跟着换'); await ev(`import('/js/i18n.js').then(words => words.setLocale('zh-CN'))`); await line('找不到了'); fs.renameSync(more + '-weg', more);   // only now: a line that is read again in between would rightly say it is back
 
     /* ── P7 ── */
     const move = cwd => fx.request('PATCH', '/api/sessions/' + threads.Angebot, { cwd });

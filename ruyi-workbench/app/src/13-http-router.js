@@ -217,6 +217,9 @@ async function consumeStartError() {
   };
 }
 
+// The thread whose skill library a page shows (?sessionId=), or null.
+const queryThread = req => { const id = safeSessionId(new URL(req.url, 'http://x').searchParams.get('sessionId') || ''); return id ? readSessionRouteHead(id).catch(() => null) : null; };
+
 // 两个入口都锁定注册表解析出的来源，绝不信任来参的 source。
 function sessionSkillRecords(registry, skills) {
   const byId = new Map(registry.filter(e => e.kind === 'skill').map(e => [e.id, e]));
@@ -269,7 +272,7 @@ async function setSessionSkillsCore(sessionId, skills) {
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   // 技能库读不出来就不改这条会话:修前当成「一个技能也没有」,用户勾上的全被清空,还回 ok:true。
   const unreadable = new Set();
-  const registry = await loadSkillRegistry(cwd, config, undefined, false, unreadable).catch(error => {
+  const registry = await loadSkillRegistry(cwd, config, undefined, false, unreadable, secondFolderOf(session, config)).catch(error => {
     throw /^(?:work_data|privacy\.)/.test(String(error?.code || '')) ? error
       : Object.assign(new Error('技能列表现在读不出来，这条线程选的技能没有改动；请过一会儿再试。'), { code: 'skills.list_unreadable', apiCode: 'skills.list_unreadable', statusCode: 503, cause: error });
   });
@@ -739,7 +742,7 @@ async function handleApi(req, res, pathname) {
       const resolved = normalizeCwd(cwdQ, config.defaultWorkspace);
       if (pathWithinAnyRoot(path.resolve(resolved), fileAllowedRoots(null, config))) cwd = resolved;
     }
-    const registry = await loadSkillRegistry(cwd, config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
+    const registry = await loadSkillRegistry(cwd, config, undefined, false, null, secondFolderOf(await queryThread(req), config)).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     const skills = registry.map(e => ({
       id: e.id, name: e.name, description: e.description, detail: e.detail || '', kind: e.kind, type: e.kind,
       source: e.source, insert: e.insert, dir: e.dir, requires: e.requires,

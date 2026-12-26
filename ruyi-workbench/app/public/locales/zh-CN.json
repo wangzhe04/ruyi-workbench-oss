@@ -1814,6 +1814,7 @@
   "skills.status.offline": "需要联网，现在离线：可以先改用本地文件处理，或等网络恢复后再打开",
   "skills.status.unknown": "状态未知：这张卡要用的能力还没检测过",
   "skills.source.builtin": "内置",
+  "skills.source.second-folder": "第二个文件夹",
   "skills.source.project": "项目",
   "skills.source.user": "用户",
   "skills.source.claude-code": "Claude Code",
@@ -8189,7 +8190,7 @@
   ,"secondFolder.meansOff": "这条线程可以读这里的文件。设置里关了写，所以不能改。"
   ,"secondFolder.commands": "命令和连接器不受文件夹限制。只要允许用，它们就能改这里的文件，「只看」也拦不住。"
   ,"secondFolder.undo": "命令和 Claude Code 在这里改的文件，不能一键撤销。"
-  ,"secondFolder.stays": "新文件和记忆仍然跟着线程自己的文件夹。复制出来的线程没有这个文件夹。"
+  ,"secondFolder.stays": "新文件和记忆仍然跟着线程自己的文件夹。复制出来的线程没有这个文件夹。那边的 CLAUDE.md 也会带给模型，那边的技能在技能库里能打开。"
   ,"secondFolder.added": "这条线程现在也能用「{{name}}」，可以改里面的文件。"
   ,"secondFolder.addedThere": "线程「{{thread}}」现在也能用「{{name}}」，可以改里面的文件。"
   ,"secondFolder.nextMessage": "Claude Code 从你的下一条消息起用它。"

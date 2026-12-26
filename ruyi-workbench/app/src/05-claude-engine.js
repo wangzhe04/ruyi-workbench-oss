@@ -403,7 +403,7 @@ async function runClaudeTurn({
   // cmd8191 防线: appendLimit 由上方整行预算核算动态给出(≤8000)——索引段移走后此处压力大幅下降,
   // 剩余段按 用户append>账本>语言政策 的顺序自然降级。
   let appendSys = '';
-  const indexSecs = [SecondFolderHooks.note(session, config, getPromptPack(config && config.locale).toolProtocol)]; // P2: 稳定索引段收集器(stdin 注入,不进命令行)
+  const indexSecs = [SecondFolderHooks.note(session, config, getPromptPack(config && config.locale).toolProtocol), await secondNotesFor(session, config, workingDir)]; // P2: 稳定索引段收集器(stdin 注入,不进命令行)
   // 去重 hash 用的「稳定版」:某段的内容会随进程内缓存的冷热变化(Playbook 的可用性标注取自能力缓存 —— 冷时一律不标、热了才标),
   // 这里记下它的冷热无关版本;算 hash 时换上它,免得缓存变热的那一回合把整块 <workbench-context> 重发一遍(Windows CI 上开机探测慢,
   // 第一回合常是冷的)。发出去的仍是带标注的那一版。

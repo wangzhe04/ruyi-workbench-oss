@@ -8378,6 +8378,13 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "secondNotesFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "softwareEngineeringTaskProfile",
           "kinds": [
             "call"
@@ -8655,6 +8662,7 @@
         "networkAnchors",
         "networkNotAsked",
         "neutralizeAuthoredText",
+        "noMention",
         "normalizeMetricsPath",
         "normalizePlaybook",
         "normalizePlaybookReuse",
@@ -8679,6 +8687,7 @@
         "readDesktopAudit",
         "readPlaybookFiles",
         "readPlaybooksFromDir",
+        "readProjectGuide",
         "readProjectMemory",
         "readStorageTrend",
         "readUserPlaybookText",
@@ -8695,6 +8704,9 @@
         "resultFingerprint",
         "sampleProcessRss",
         "saveUserPlaybook",
+        "secondFolderOf",
+        "secondNotes",
+        "secondNotesFor",
         "settleThreadBrief",
         "shouldExtendToolIterationBudget",
         "shrinkFencedSection",
@@ -9126,6 +9138,13 @@
           "symbol": "probeGitCliAsync",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "SecondFolderHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -13120,6 +13139,13 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "secondNotesFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "TOOL_REQUIRES",
           "kinds": [
             "read"
@@ -14333,6 +14359,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "resolveToolIterationBudget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
           "kinds": [
             "call"
           ]
@@ -16334,6 +16367,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "resolveToolIterationBudget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
           "kinds": [
             "call"
           ]
@@ -21514,6 +21554,7 @@
         "accCpCategory",
         "accCpName",
         "adaptiveSessionOptions",
+        "addSecondSkills",
         "addressOfThisComputer",
         "agentToolLoopback",
         "attachScreenshotImage",
@@ -22810,6 +22851,13 @@
           "symbol": "PLAYBOOK_REQUIRES",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -24472,6 +24520,7 @@
         "proxyModelsCacheMemo",
         "proxyModelsCacheMemoState",
         "proxyModelsCacheStore",
+        "queryThread",
         "readCheckpointDiffCurrent",
         "readProxyModelsCache",
         "resetOrphanedMissionDrivers",
@@ -25857,6 +25906,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "saveUserPlaybook",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
           "kinds": [
             "call"
           ]
@@ -32154,6 +32210,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "playbookReuseSources",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
           "kinds": [
             "call"
           ]
