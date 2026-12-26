@@ -78,7 +78,7 @@ const chatScrollController = createChatScrollController({
   isStreaming: () => Boolean(state.streaming),
 });
 const {
-  maybeScrollToBottom, isStickyScroll, keepPinnedAcross,
+  maybeScrollToBottom, isStickyScroll, keepPinnedAcross, keepPlace,
   resetStickyScroll,
   scrollMessagesToBottom,
   syncStickToBottom,
@@ -365,7 +365,7 @@ const {
   latestUsage,
   loadAutonomyGrants: () => loadAutonomyGrants(),
   syncContextWindowManual,
-  maybeScrollToBottom,
+  maybeScrollToBottom, keepPlace,
   messageShell,
   msgActions: (...args) => msgActions(...args), bindDisclosureSource, offerReadAloud,
   narrativeQuestionCard: (...args) => narrativeQuestionCard(...args),

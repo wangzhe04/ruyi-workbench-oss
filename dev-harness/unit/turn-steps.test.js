@@ -82,3 +82,37 @@ test('the record of a long stretch keeps the order of the turn, however long one
   assert.equal(now(), '[tdtdtd]rr'); await run.hear(gets('quick')); assert.equal(now(), '[tdtdtd]rd'); const order = names();
   await run.hear(gets('slow')); assert.equal(now(), '[tdtdt(ddd)]'); assert.deepEqual(names(), order); await run.end(); assert.deepEqual(names(), order);
 });
+
+// ── what the person is at ──
+// What a screen reader is given again: something that stood on the page already and comes into another place that is read aloud.
+function heardAgain(run) {
+  const proto = run.box.constructor.prototype, insert = proto.insertBefore, seen = new Set(), again = [];
+  proto.insertBefore = function (node, before) {
+    const put = insert.call(this, node, before); if (node.nodeType !== 1 || !run.box.contains(node)) return put;
+    for (const one of [node, ...node.below()].filter(row => row.matches('.tool-card, .thinking'))) { if (seen.has(one) && one.closest('[aria-live]')?.getAttribute('aria-live') !== 'off') again.push(one.className); seen.add(one); }
+    return put;
+  };
+  return () => { proto.insertBefore = insert; return again; };
+}
+test('a step that the person has opened, has the focus in or marks words of stays where it is, also at the end of the turn', async t => {
+  const at = { opened: card => { card.open = true; }, focused: card => { card.querySelector('summary').focus(); }, marked: card => { document.getSelection = () => ({ rangeCount: 1, isCollapsed: false, getRangeAt: () => ({ intersectsNode: node => node.contains(card) || card.contains(node) }) }); } };
+  for (const [how, does] of Object.entries(at)) await t.test(how, async () => {
+    const run = await two.begin(...events('ddd')), now = () => shape(run.row).replace(/!/g, ''); assert.equal(now(), '(ddd)');
+    await run.hear(uses('x'), gets('x', true), uses('y'), gets('y')); assert.equal(now(), '(ddd)ed'); const card = run.row.querySelectorAll('.tool-card')[4], place = card.parentNode;
+    does(card); await run.hear(...['p', 'q', 'r'].flatMap(id => [uses(id), gets(id)])); assert.equal(now(), '(ddd)ed(ddd)');
+    await run.hear(says('fertig')); await run.end();
+    assert.equal(now(), '[(ddd)e]d[(ddd)]w'); assert.equal(card.parentNode, place, 'it was not taken anywhere');
+    if (how === 'opened') assert.equal(card.open, true); if (how === 'focused') assert.equal(document.activeElement, card.querySelector('summary'));
+    delete document.getSelection; document.activeElement?.blur?.();
+  });
+});
+test('a thought in which the person marks words stays open when it is over', async () => {
+  const run = await two.begin(thinks('lang')), panel = run.row.querySelector('.thinking'); document.getSelection = () => ({ rangeCount: 1, isCollapsed: false, getRangeAt: () => ({ intersectsNode: node => node.contains(panel) || panel.contains(node) }) });
+  await run.hear(uses('a')); assert.equal(panel.open, true); delete document.getSelection;
+  await run.hear(gets('a'), thinks('kurz'), uses('b')); assert.equal(run.row.querySelectorAll('.thinking').at(-1).open, false); await run.end();
+});
+test('what a screen reader has read is not read again when it is put into a fold', async () => {
+  const run = await two.begin(); run.box.setAttribute('aria-live', 'polite'); const again = heardAgain(run);
+  try { await run.hear(...events('dddtdtdtdedd')); assert.match(shape(run.row), /^\[.*\]/); await run.end(); } finally { assert.deepEqual(again(), []); }
+  await new Promise(done => setTimeout(done, 550)); assert.equal(run.row.querySelectorAll('[aria-live]').length, 0, 'afterwards it is a part of the thread like any other');
+});

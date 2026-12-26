@@ -7,7 +7,7 @@ export function foldSteps(steps) {
   const parts = []; let side = [];
   const flush = () => { if (side.length > 1) parts.push({ fold: true, steps: side }); else for (const step of side) parts.push({ fold: false, steps: [step] }); side = []; };
   for (const step of steps) {
-    if (step.status === 'error' || step.status === 'running') { flush(); parts.push({ fold: false, steps: [step] }); } else side.push(step);
+    if (step.apart || step.status === 'error' || step.status === 'running') { flush(); parts.push({ fold: false, steps: [step] }); } else side.push(step);
   }
   flush();
   return parts;
@@ -26,9 +26,22 @@ export function createStepFold({ el, label }) {
   return { node, add };
 }
 
+// The person is at this node: it is open, words in it are marked, it has the focus or the mouse button is down on it. Then it stays
+// where it is. (Taking a node to another place ends all of that, and in a closed fold it would be gone from sight.)
+export function personAt(node) {
+  if (!node.isConnected) return false;
+  const marked = document.getSelection?.();
+  return node.open === true || node.contains(document.activeElement) || node.matches(':active') || Boolean(marked?.rangeCount && !marked.isCollapsed && marked.getRangeAt(0).intersectsNode(node));
+}
+// A screen reader has read these steps where they stood. While they are put into `node`, it is no part of what is read aloud.
+export function quiet(node) {
+  clearTimeout(node.quietUntil); node.setAttribute('aria-live', 'off');
+  node.quietUntil = setTimeout(() => node.removeAttribute('aria-live'), 500);
+}
+
 // The steps of a turn that runs, in `host`. A stretch goes on as long as nothing stands behind its last step. Steps that work side by
-// side are put together when the last of them is done: until then each of them stays in its place.
-export function createLiveSteps(host, { el, label }) {
+// side are put together when the last of them is done: until then each of them stays in its place. `moving` is called before.
+export function createLiveSteps(host, { el, label, moving = () => {} }) {
   const all = [], byId = new Map(); let stretch = [];
   const last = node => { for (let at = node; at !== host; at = at.parentNode) if (!at || at.nextElementSibling) return false; return true; };
   function add(id, card, facts = {}) {
@@ -42,13 +55,16 @@ export function createLiveSteps(host, { el, label }) {
     if (!step) return;
     step.status = status;
     if (step.stretch.some(other => other.status === 'running')) return;
+    for (const other of step.stretch) if (!other.fold && !other.apart) other.apart = personAt(other.card);
     for (const { fold, steps } of foldSteps(step.stretch)) if (fold) gather(steps);
   }
   // What lies in a fold stays there, and new steps only come behind it.
   function gather(steps) {
-    const fold = steps[0].fold || createStepFold({ el, label }), fresh = steps.filter(step => !step.fold);
+    const fresh = steps.filter(step => !step.fold), fold = steps[0].fold || createStepFold({ el, label });
+    if (!fresh.length) return;
+    moving(); quiet(fold.node);
     if (!steps[0].fold) steps[0].card.before(fold.node);
-    if (fresh.length) fold.add(fresh);
+    fold.add(fresh);
     for (const step of fresh) step.fold = fold;
   }
   return { all, add, settle };
@@ -110,14 +126,16 @@ export function createStretchRecords({ el, t, tCount, icon }) {
   // This rule is engine-neutral, so Claude CLI and OpenAI-compatible streams converge on the same density.
   // finished：这一轮已经说完。连着三步以上的过程（连同中间已答过的权限）收成一行「做了 N 步」，留下的是结论；
   // 还在跑的时候不这么收 —— 那时人要看的正是它在做什么。
-  // 只收连在一起的：一步还在跑，它后面做完的就留在它后面等，不越过它收进前面那一行（那样先后就乱了）。
-  function compactNarrativeProcessRuns(narrative, { finished = false } = {}) {
+  // 只收连在一起的：一步还在跑，它后面做完的就留在它后面等，不越过它收进前面那一行（那样先后就乱了）。人正点开、选着字的也一样留在原处（personAt）。
+  // last：只看最后那一段（回合在跑，前面的都收过了）。moving：要挪之前叫一声。
+  function compactNarrativeProcessRuns(narrative, { finished = false, last = false, moving = () => {} } = {}) {
     if (!narrative) return;
     let group = null, settled = [];
     const flush = () => {
       const nodes = settled; settled = [];
       if (!nodes.length) return;
       if (group) {
+        if (group.isConnected) { moving(); quiet(group); }
         const body = group._processBody || group.querySelector('.narrative-process-body');
         for (const node of nodes) body.appendChild(node);
         refreshNarrativeProcessGroup(group, finished);
@@ -125,15 +143,19 @@ export function createStretchRecords({ el, t, tCount, icon }) {
       }
       const stats = narrativeProcessStats(nodes);
       if (finished ? stats.tools < 3 : (nodes.length < 5 || stats.tools + stats.thinking < 6 || stats.thinking < 2)) return;
+      if (narrative.isConnected) moving();
       const marker = document.createComment('narrative-process-stage');
       nodes[0].before(marker);
       const made = buildNarrativeProcessGroup(nodes);
+      if (narrative.isConnected) quiet(made);
       marker.replaceWith(made);
       if (finished) refreshNarrativeProcessGroup(made, true);
     };
-    for (const node of Array.from(narrative.children)) {
+    const rows = Array.from(narrative.children); let from = last ? rows.length : 0;
+    if (last) { while (from && !isNarrativeProcessNode(rows[from - 1])) from -= 1; while (from && isNarrativeProcessNode(rows[from - 1])) from -= 1; }
+    for (const node of rows.slice(from)) {
       if (node.classList.contains('narrative-process-group')) { flush(); group = node; if (finished) refreshNarrativeProcessGroup(group, true); }
-      else if (isSettledNarrativeProcessNode(node) || (finished && isSettledPermission(node))) settled.push(node);
+      else if ((isSettledNarrativeProcessNode(node) || (finished && isSettledPermission(node))) && !personAt(node)) settled.push(node);
       else { flush(); group = null; }
     }
     flush();

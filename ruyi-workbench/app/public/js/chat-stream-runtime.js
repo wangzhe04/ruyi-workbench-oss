@@ -185,7 +185,7 @@ export function createChatStreamRuntime(deps = {}) {
     paintSessionTitle = () => {},
     latestUsage,
     loadAutonomyGrants,
-    maybeScrollToBottom,
+    maybeScrollToBottom, keepPlace = () => {},   // keepPlace: before something folds: whoever reads further up stays at his line (chat-scroll.js)
     messageShell,
     msgActions, bindDisclosureSource = () => {}, offerReadAloud = () => {},
     narrativeQuestionCard,
@@ -315,12 +315,12 @@ export function createChatStreamRuntime(deps = {}) {
     host.insertBefore(chunk, node);
   }
   function sealLiveTextChunk(live) { if (live.bubble) sealTextTailChunk(live.textNode); }
+  const compactLast = live => compactNarrativeProcessRuns(live.narrative, { last: true, moving: keepPlace });
   function startLiveTextSegment(live) {
     if (!live || !live.narrative) return null;
-    compactNarrativeProcessRuns(live.narrative);
+    compactLast(live);
     const bubble = el('div', 'bubble md stream-cursor');
-    live.bufferText = '';
-    attachLiveTextNode(live, bubble);
+    live.bufferText = ''; attachLiveTextNode(live, bubble);
     live.narrative.appendChild(bubble);
     return bubble;
   }
@@ -351,7 +351,7 @@ export function createChatStreamRuntime(deps = {}) {
     const box = $('messages');
     const { row, main } = messageShell('assistant', new Date().toISOString(), currentEngineMeta());
     const live = { folds: new Map(), sealed: [], thinkingText: '', thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), rendered: false, rafPending: false, rafId: 0, thinkingFollowTimer: 0, followThinkingPanel: false };
-    live.narrative = el('div', 'turn-narrative'); live.main = main; live.steps = createLiveSteps(live.narrative, { el, label: toolGroupSummaryText });
+    live.narrative = el('div', 'turn-narrative'); live.main = main; live.steps = createLiveSteps(live.narrative, { el, label: toolGroupSummaryText, moving: keepPlace });
     main.appendChild(live.narrative);
     live.toolsWrap = live.narrative; // compatibility host for sub-agent/workflow cards
     startLiveTextSegment(live);
@@ -1322,7 +1322,7 @@ export function createChatStreamRuntime(deps = {}) {
     }
     for (const fold of live?.folds?.values() || []) fold.finalizeAll('', Date.now());   // the stream ended without a result
     stopHelpers(live, t);
-    compactNarrativeProcessRuns(live && live.narrative, { finished: true }); attachMemoryBadge(live, null);
+    compactNarrativeProcessRuns(live && live.narrative, { finished: true, moving: keepPlace }); attachMemoryBadge(live, null);
     if (live.bubble && !live.bufferText && (live.errorShown || live.noteShown || live.narrative.childElementCount > 1)) sealLiveTextSegment(live);
     else if (live.bubble) {
       if (!live.bufferText) live.bufferText = t('chat.noTextOutput');
@@ -1419,7 +1419,7 @@ export function createChatStreamRuntime(deps = {}) {
     if (live?.thinkingActive && isThinkingNarrativeBoundary(evt)) {
       flushThinkingBuffer(live); // 面板收拢前把合批中的思维链增量写进 DOM
       settleLiveThinking(live);
-      compactNarrativeProcessRuns(live.narrative);
+      compactLast(live);
       // 思考面板折叠是一次大幅高度塌陷：同任务内立即重新跟随，否则塌陷帧先画出、
       // 下一个事件才把视口拽回底部，表现为页面先跳上去再跳下来（上下抖动）。
       maybeScrollToBottom();
@@ -1593,7 +1593,7 @@ export function createChatStreamRuntime(deps = {}) {
             else card.dur.textContent = '';
           }
           live.steps.settle(evt.id, evt.isError ? 'error' : 'done');
-          compactNarrativeProcessRuns(live.narrative);
+          compactLast(live);
           // 工具完成收组/过程段压实会塌陷高度（用户报告的「新工具展开→成功后快速收起」抽动源）：
           // 与 DOM 变更同帧重新跟随，浏览器只画一次终态，不再先陷后拽。
           maybeScrollToBottom();

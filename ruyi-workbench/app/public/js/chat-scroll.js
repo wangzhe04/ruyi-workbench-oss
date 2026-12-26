@@ -130,6 +130,23 @@ export function createChatScrollController({
     return () => { restoreScrollAnchor(box, at); releaseSticky(); };
   }
 
+  // Something above the line that the person reads may get shorter in a moment (steps that fold). Called before it happens: the line at
+  // the top of the view stands there again before the next picture. If it is folded away itself, the next one that is still there does.
+  // Whoever follows the end is not held.
+  let placeKept = false;
+  function keepPlace() {
+    const box = messagesBox();
+    if (placeKept || stickToBottom || !box) return;
+    const lines = linesFromTop(box);
+    placeKept = true;
+    queueMicrotask(() => {
+      placeKept = false;
+      const line = lines.find(({ node }) => node.isConnected && node.checkVisibility()), moved = line ? line.node.getBoundingClientRect().top - line.top : 0;
+      if (Math.abs(moved) < 1) return;
+      box.scrollTop += moved; markProgrammaticScroll(); updateJumpLatest();
+    });
+  }
+
   function isStickyScroll() {
     return stickToBottom;
   }
@@ -139,6 +156,7 @@ export function createChatScrollController({
     holdPlace,
     isStickyScroll,
     keepPinnedAcross,
+    keepPlace,
     maybeScrollToBottom,
     messagesAtBottom,
     releaseSticky,
@@ -147,6 +165,19 @@ export function createChatScrollController({
     syncStickToBottom,
     updateJumpLatest,
   };
+}
+
+// What stands at the top of the view, the innermost first, then what comes below it.
+function linesFromTop(box) {
+  const top = box.getBoundingClientRect().top, lines = [];
+  for (let host = box; host;) {
+    const shown = Array.from(host.children).filter(node => node.checkVisibility()).map(node => { const { top, bottom } = node.getBoundingClientRect(); return { node, top, bottom }; });
+    const at = shown.findIndex(({ bottom }) => bottom > top + 1);
+    if (at < 0) break;
+    lines.unshift(...shown.slice(at, at + 40));
+    host = shown[at].top < top ? shown[at].node : null;
+  }
+  return lines;
 }
 
 // 鼠标滚轮原生滚动是阶跃的（一格 ~100px 瞬移），rAF 指数逼近插值成丝滑 glide。

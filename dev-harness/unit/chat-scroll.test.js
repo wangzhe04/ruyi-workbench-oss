@@ -131,6 +131,30 @@ describe('chat scroll controller', () => {
     assert.equal(g.box.scrollTop, 0);
   });
 
+  // Steps of a turn fold above the line that somebody reads. Rows of the page: [name, height], in the order they stand in.
+  const readerAt = async (rows, scrollTop) => {
+    const { createChatScrollController } = await loadModule(), f = fixture(); let heights = new Map(rows);
+    const node = (name, inside = []) => ({ name, children: inside, isConnected: true, checkVisibility: () => heights.has(name), getBoundingClientRect: () => { let top = -f.box.scrollTop; for (const [other, height] of heights) { if (other === name) return { top, bottom: top + height }; top += height; } return { top: 0, bottom: 0 }; } });
+    Object.assign(f.box, { scrollTop, scrollHeight: 5000, children: rows.map(([name]) => node(name)), getBoundingClientRect: () => ({ top: 0 }) });
+    const scroll = createChatScrollController(f.options); scroll.releaseSticky();
+    return { f, scroll, becomes: next => { heights = new Map(next); }, at: name => f.box.children.find(row => row.name === name).getBoundingClientRect().top };
+  };
+  it('whoever reads further up stays at his line when steps above it fold, and is not taken along by it', async () => {
+    const { f, scroll, becomes, at } = await readerAt([['steps', 600], ['words', 400], ['end', 900]], 700);
+    assert.equal(at('words'), -100); scroll.keepPlace(); becomes([['steps', 30], ['words', 400], ['end', 900]]); scroll.keepPlace(); await Promise.resolve();
+    assert.deepEqual([at('words'), f.box.scrollTop, scroll.isStickyScroll()], [-100, 130, false]);
+    scroll.syncStickToBottom(); assert.equal(scroll.isStickyScroll(), false, 'what the page did itself is not taken for the person');
+    scroll.keepPlace(); await Promise.resolve(); assert.equal(f.box.scrollTop, 130, 'nothing got shorter');
+  });
+  it('the line that he reads is folded away itself: the next one that is still there stays where it was', async () => {
+    const { scroll, becomes, at } = await readerAt([['before', 300], ['step', 200], ['words', 400], ['end', 900]], 350), stood = at('words');
+    scroll.keepPlace(); becomes([['before', 300], ['words', 400], ['end', 900]]); await Promise.resolve(); assert.equal(at('words'), stood);
+  });
+  it('whoever follows the end is not held', async () => {
+    const { f, scroll, becomes } = await readerAt([['steps', 600], ['end', 900]], 700); scroll.resetStickyScroll();
+    scroll.keepPlace(); becomes([['steps', 30], ['end', 900]]); await Promise.resolve(); assert.equal(f.box.scrollTop, 700);
+  });
+
   it('still pins when the layout change throws, and rethrows the error', async () => {
     const { createChatScrollController } = await loadModule();
     const f = fixture();

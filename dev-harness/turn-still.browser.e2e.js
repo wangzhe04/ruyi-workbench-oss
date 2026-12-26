@@ -1,0 +1,84 @@
+#!/usr/bin/env node
+'use strict';
+require('./lib/self-isolate-home.js');
+// A turn goes on, and the person is at something: he has opened a step, marked words, has the focus on a card, reads further up.
+// Nothing of that closes, is lost or moves away while steps fold and words are formatted, nor when the turn ends. Real page, real
+// layout; the stream of the turn is fed by this file (the page asks /api/chat/say as always).
+//   T1 an opened step stays open and in sight, the ones around it fold; at the end as well
+//   T2 marked words and the focus stay on their step
+//   T3 whoever reads further up: his line does not move by a pixel, while steps above and below fold, and at the end
+//   T4 whoever follows the end is at the end
+//   T5 English, a narrow window: the same folds, nothing wider than the window
+// Last line: `TURN STILL BROWSER E2E: ALL PASS`.
+const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
+const { createRunner } = require('./lib/harness');
+const runner = createRunner('TURN STILL BROWSER'), { ok } = runner, q = JSON.stringify;
+
+const FEED = `(() => { const real = window.fetch, enc = new TextEncoder(); let out = null;
+  window.fetch = async (input, init) => { if (!String(input && input.url || input).includes('/api/chat/say')) return real.call(window, input, init);
+    return new Response(new ReadableStream({ start(c) { out = c; window.__turns = (window.__turns || 0) + 1; } }), { headers: { 'content-type': 'application/x-ndjson' } }); };
+  const frames = n => new Promise(done => { const next = () => (n-- ? requestAnimationFrame(next) : setTimeout(done, 0)); next(); });
+  window.__hear = async (...events) => { for (const event of events) { out.enqueue(enc.encode(JSON.stringify({ traceId: 'r', ...event }) + '\\n')); await frames(1); } await frames(2); return true; };
+  window.__over = async () => { await window.__hear({ type: 'turn_summary', filesChanged: [] }, { type: 'result', ok: true }); out.close(); return true; };
+  // How the row is put together: d done, e failed, r running, (…) a fold, […] the record of a stretch, t a thought, w words.
+  window.__shape = () => { const signs = { ok: 'd', err: 'e' }, say = host => [...host.children].map(n => n.matches('.turn-narrative') ? say(n) : n.matches('.tool-card') ? signs[['ok', 'err'].find(name => n.querySelector('.tc-status').classList.contains(name))] || 'r'
+      : n.matches('.tool-group') ? '(' + say(n.querySelector('.tool-group-body')) + ')' : n.matches('.narrative-process-group') ? '[' + say(n.querySelector('.narrative-process-body')) + ']' : n.matches('.thinking') ? 't' : n.matches('.bubble') ? 'w' : '').join('');
+    return say([...document.querySelectorAll('#messages .message.assistant')].at(-1).querySelector('.msg-main')); };
+  window.__card = id => [...document.querySelectorAll('#messages .tool-card')].find(n => n.querySelector('.tc-arg').textContent === id);
+})()`;
+const says = text => ({ type: 'assistant_delta', text }), thinks = text => ({ type: 'thinking_delta', text }), uses = id => ({ type: 'tool_use', id, name: 'file_read', input: { path: id }, batchId: id }), gets = (id, isError = false) => ({ type: 'tool_result', id, content: { ok: !isError, text: `what is in ${id}\n`.repeat(12) }, isError });
+const steps = (...ids) => ids.flatMap(id => [uses(id), gets(id)]), long = Array.from({ length: 30 }, (_, i) => `Line ${i} of the answer so far.`).join('\n\n') + '\n\n';
+
+(async () => {
+  let fx = null;
+  try {
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-turn-still-', width: 1280, height: 800, config: { stewardEnabledV1: false, permissionMode: 'bypass', uiMode: 'pro', theme: 'light', desktopMcp: { enabled: false, autodetect: false } } });
+    const ev = fx.evaluate, until = expression => fx.waitForEval(expression, 250), hear = (...events) => ev(`window.__hear(...${q(events)})`), shape = () => ev('window.__shape()');
+    await fx.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: FEED }); await fx.reload(); await fx.setLens('classic');
+    const begin = async () => {
+      const before = await ev('window.__turns || 0');
+      await ev(`(() => { document.getElementById('newSessionBtn')?.click(); return true; })()`); await sleep(400);
+      await ev(`(() => { const box = document.getElementById('promptInput'); box.value = 'go'; box.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('sendBtn').click(); return true; })()`);
+      if (!await until(`(window.__turns || 0) > ${before} && window.state.streaming ? 1 : null`)) throw new Error('no turn began');
+    };
+    const over = async () => { await ev('window.__over()'); await until('window.state.streaming ? null : 1'); await ev('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))'); };
+    const seen = id => ev(`(() => { const n = window.__card(${q(id)}); return { there: n.checkVisibility(), open: n.open, in: n.closest('.tool-group, .narrative-process-group')?.className || '' }; })()`);
+
+    /* ── T1 ── */
+    await begin(); await hear(...steps('a', 'b')); await hear(gets('x', true)); await hear(uses('bad'), gets('bad', true), ...steps('mine'));
+    await ev(`window.__card('mine').querySelector('summary').click(), true`); await hear(...steps('c', 'd', 'e'));
+    let now = await seen('mine'), how = await shape(); ok(now.there && now.open && !now.in && how === '(dd)ed(ddd)', `T1a the opened step is open and in sight, the others are folded (got ${q([now, how])})`);
+    await hear(says('Done.')); await over(); now = await seen('mine'); how = await shape(); ok(now.there && now.open, `T1b and still at the end of the turn (got ${q([now, how])})`);
+
+    /* ── T2 ── */
+    await begin(); await hear(...steps('m1')); await ev(`window.__card('m1').querySelector('summary').click(), true`);
+    await ev(`(() => { const pre = [...window.__card('m1').querySelectorAll('pre')].at(-1), at = document.createRange(); at.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(at); window.__marked = s.toString(); return window.__marked.length; })()`);
+    await hear(...steps('m2', 'm3', 'm4'), thinks('And now?'), says('An answer.')); ok(await ev('getSelection().toString() === window.__marked && window.__marked.length > 100'), 'T2a the marked words are still marked');
+    await over(); ok(await ev('getSelection().toString() === window.__marked'), 'T2b also when the turn is over'); await ev('getSelection().removeAllRanges(), true');
+    await begin(); await hear(...steps('f0'), gets('none'), ...steps('f1')); await hear(uses('f2')); await ev(`window.__card('f2').querySelector('summary').focus({ preventScroll: true }), true`); await hear(gets('f2'), ...steps('f3', 'f4')); const focus = `document.activeElement === window.__card('f2').querySelector('summary') && window.__card('f2').checkVisibility()`;
+    ok(await ev(focus), 'T2c the focus stays on its step'); await over(); ok(await ev(focus), 'T2d also when the turn is over'); await ev('document.activeElement.blur(), true');
+
+    /* ── T3 ── */
+    await begin(); await hear(...['1', '2', '3', '4', '5', '6'].flatMap(id => [uses(id), gets(id, id !== '6')]), says(long)); await hear(...steps('8', '9'), says(long));   // five that failed: a row for each, until the turn ends
+    const line = `[...document.querySelectorAll('#messages .message.assistant:last-child .bubble p')][8]`, top = () => ev(`Math.round(${line}.getBoundingClientRect().top * 10) / 10`);
+    await ev(`(() => { const box = document.getElementById('messages'); box.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true, cancelable: true })); return true; })()`); await sleep(400);
+    await ev(`(() => { const box = document.getElementById('messages'); box.scrollTop += ${line}.getBoundingClientRect().top - box.getBoundingClientRect().top - 60; return true; })()`); await sleep(200);
+    const stood = await top(), height = await ev(`document.getElementById('messages').scrollHeight`);
+    await hear(...steps('10', '11', '12'), thinks('Think.'), ...steps('13'), says('The end.')); ok(await top() === stood, `T3a while it goes on (stood at ${stood}, now ${await top()})`);
+    await over(); await sleep(200); const left = await ev(`document.getElementById('messages').scrollHeight`);
+    ok(await top() === stood && left !== height, `T3b when the turn ends and the steps above are folded (stood at ${stood}, now ${await top()}; the thread was ${height} high, now ${left})`);
+
+    /* ── T4 ── */
+    await begin(); await hear(...steps('1', '2', '3', '4'), says(long), ...steps('5', '6', '7'), says(long)); const end = `(() => { const box = document.getElementById('messages'); return Math.round(box.scrollHeight - box.scrollTop - box.clientHeight); })()`;
+    ok(await ev(end) <= 1, `T4a at the end while it goes on (${await ev(end)} px left)`); await over(); ok(await ev(end) <= 1, `T4b and afterwards (${await ev(end)} px left)`);
+
+    /* ── T5 ── */
+    await ev(`import('/js/i18n.js').then(m => m.setLocale('en-US')).then(() => true)`); await fx.resize(390, 780); await begin(); await hear(...steps('src/a/very/long/path/that/does/not/fit/into/a/narrow/window.js', 'b'), uses('c'));
+    const label = `document.querySelector('#messages .message.assistant:last-child .tool-group .tg-label').textContent`, wide = `(() => { const box = document.getElementById('messages'); return box.scrollWidth - box.clientWidth; })()`;
+    ok(await ev(label) === 'Completed 2 tool calls' && await shape() === '(dd)r' && await ev(wide) <= 0, `T5a English, 390 px wide (got ${q([await ev(label), await shape(), await ev(wide)])})`);
+    await hear(gets('c')); await over(); ok(await shape() === '[(ddd)]' && await ev(wide) <= 0, `T5b and at the end (got ${q([await shape(), await ev(wide)])})`);
+
+    ok(fx.exceptions.length === 0, `T9 nothing failed in the page (${fx.exceptions.join(' | ')})`);
+  } catch (error) { ok(false, 'T0 ' + (error && error.stack || error)); } finally { if (fx) await fx.close(); }
+  runner.done({ exit: true });
+})();
