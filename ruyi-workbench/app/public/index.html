@@ -721,6 +721,8 @@
         <!-- 117e 的盾牌与停机键（§8.2／§8.6）已搬到两视角共用的顶栏（121-K4，§2.2）：它们管的是
              【全局】默认权限与全局停机，不该只在管家视角里够得着。行为与 id 一个字没动。 -->
       </header>
+      <!-- 170-9: what the steward itself has cost today. No limit is set unless somebody set one, so it always stands here (js/steward-away.js). -->
+      <p id="stewardSpent" class="steward-spent" hidden></p>
       <div id="stewardFeed" class="steward-feed" role="log" aria-live="polite" aria-label="管家对话" data-i18n-attr="aria-label:stewardShell.feedLabel"></div>
       <div id="stewardComposer" class="steward-composer">
         <label class="steward-composer-label" for="stewardComposerInput" data-i18n="stewardShell.composerLabel">对管家说</label>
@@ -1312,7 +1314,7 @@
                   <input id="cfgStewardPollMs" type="number" min="5" max="120" step="1" />
                 </div>
                 <div class="field-block">
-                  <label for="cfgStewardVisitIdle" data-i18n="settings.steward.visitIdle">多久没动算一次新到访（分钟）</label>
+                  <label for="cfgStewardVisitIdle" data-i18n="settings.steward.visitIdle">你多久没来，算离开过（分钟）</label>
                   <input id="cfgStewardVisitIdle" type="number" min="5" max="1440" step="1" />
                 </div>
               </div>

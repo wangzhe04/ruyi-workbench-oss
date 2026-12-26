@@ -2089,7 +2089,8 @@ try {
     // ① 收件箱回合到达时壳层就是这么调的（不传参 → 用水位）。
     const rendered = await conv.appendSince();
     const usersAfterAppend = users();
-    // ③ 防御：把水位撇开、按到访起点【硬拉】两次 —— 第一次只该补上没画过的那条，第二次一条都不该画。
+    // ③ 防御：把水位撇开、按到访起点【硬拉】两次 —— 三条都已经在屏上，一条都不该画。
+    // 170-7 起改了口径：你在这一页刚说的那句，画的时候不知道记录里的时刻；修前它因此会被再画一枚，现在按原话认出来、盖上时刻。
     const r2 = await conv.appendSince(${JSON.stringify(AB_VISIT_AT)});
     const usersAfterR2 = users();
     const r3 = await conv.appendSince(${JSON.stringify(AB_VISIT_AT)});
@@ -2100,8 +2101,8 @@ try {
     `AB1 ① 用户自己发的那一轮把水位推到了本回合之后：随后那一发 appendSince()（收件箱回合走的就是它）实得 rendered ${abRun && abRun.rendered}，应为 0`);
   ok(Boolean(abRun) && abRun.usersAfterAppend === 1,
     `AB2 ① 用户那句话在屏上恰一枚气泡（修前是两枚 —— 用户 2026-09-13 贴出来的正是它；实测 ${abRun && abRun.usersAfterAppend} 枚）`);
-  ok(Boolean(abRun) && abRun.r2 === 1 && abRun.usersAfterR2 === 2,
-    `AB3 ③ 防御的正面：按到访起点硬拉，服务端回 3 条，只有【没盖过 data-created-at】的那条用户消息被画（实测 r2=${abRun && abRun.r2}）—— 问候与刚才那条回复都被认了出来`);
+  ok(Boolean(abRun) && abRun.r2 === 0 && abRun.usersAfterR2 === 1,
+    `AB3 ③ 防御的正面：按到访起点硬拉，服务端回 3 条，问候、刚说的那句、刚才那条回复都被认了出来（实测 r2=${abRun && abRun.r2}，用户气泡 ${abRun && abRun.usersAfterR2} 枚）`);
   ok(Boolean(abRun) && abRun.r3 === 0 && abRun.usersAfterR3 === abRun.usersAfterR2,
     `AB4 ③ 同一发再来一次：三条全都盖过身份，一条都不再画（实测 r3=${abRun && abRun.r3}，用户气泡 ${abRun && abRun.usersAfterR2} → ${abRun && abRun.usersAfterR3}）`);
 

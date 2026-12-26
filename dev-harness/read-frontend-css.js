@@ -147,8 +147,12 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 3.4 服务怎么连（前值 4713d9cd…）：views/settings.css 加 .prov-real（实际会请求）、.prov-conn-*（密钥放在哪、请求头、网址参数、备用地址，每项一行字）与 .prov-report（给 IT 看的那一段）。其余层未动。
 // 将该层替回 b553243c3 复现前值 4713d9cd…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 合并（两边的前值 2d653b1b… 与 d526c1cf…）：css/components/tool-pane.css = HEAD；css/views/settings.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 3.4 你不在的时候（前值 5ac3c0ef…）：views/steward-shell.css 加「管家今天花了多少」那一行（中栏多一行网格，行号写死）；views/steward-conversation.css 加那一段与「看更早的」的样子。
+// 其余层未动；将这两层替回 a14833ffe 复现前值 5ac3c0ef…（css-now.js HEAD 已证）。
+// 同一片复核后（前值 580d2f42…）：views/steward-conversation.css 的 .steward-away 去掉多出来的 margin-bottom，「没有新事」那一句下面的按钮回到原处。替回 HEAD 复现前值（css-now.js HEAD 已证）。
 // 3.4 开工前可以用自己的副本（前值 5ac3c0ef…）：components/chat-composer.css 给那一行加两条换行规则（#ownCopyLine）。其余层未动。
-const LEGACY_STYLES_SHA256 = '9a7f5e923c5de8855a12e285f3756e7c6138d886c62b773dd231f2194f1f6bae';
+// 合并（两边的前值 3bc8204f… 与 9a7f5e92…）：css/components/chat-composer.css  = MERGE_HEAD；css/views/steward-shell.css = HEAD；css/views/steward-conversation.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+const LEGACY_STYLES_SHA256 = 'ca1dd3c8bf94facd6f1527bcb53151d7bcb0d313e07522f5d39fc3a607c8ba38';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

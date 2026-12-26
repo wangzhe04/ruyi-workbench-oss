@@ -193,7 +193,7 @@ async function stewardImplUsage(args) {
     const rowDay = dayKeyOf(row.tsMs);
     if (day && rowDay !== day) return;
     stewardAddUsageRow(total, row);
-    if (row.kind === 'aux' && (row.note === 'steward' || row.note === 'steward-check')) stewardAddUsageRow(steward, row);
+    if (stewardOwnUsage(row)) stewardAddUsageRow(steward, row);
     const sid = String(row.sessionId || '');
     if (!bySession.has(sid)) bySession.set(sid, stewardEmptyUsageBucket());
     stewardAddUsageRow(bySession.get(sid), row);

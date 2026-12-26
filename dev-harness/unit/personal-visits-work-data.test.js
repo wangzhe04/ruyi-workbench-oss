@@ -15,7 +15,7 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const privacyError = error => String(error && error.code || '').startsWith('work_data');
 const source = name => fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src', name), 'utf8');
 const personalNames = ['personalAgentWorkflowStore', 'readPersonalAgentWorkflowFiles', 'readPersonalAgentWorkflows', 'projectAgentWorkflowsFile', 'readProjectAgentWorkflows', 'getAgentWorkflowLayers', 'getAgentWorkflows', 'updateProjectAgentWorkflows', 'saveAgentWorkflow', 'deleteAgentWorkflow'];
-const visitNames = ['stewardVisitsDir', 'stewardVisitFileName', 'stewardVisitStore', 'stewardUnusedVisitFile', 'stewardTrimVisits', 'stewardArchiveConversation', 'stewardTalkRead', 'stewardTalkShown', 'stewardTalkRow', 'stewardTalksList', 'stewardTalkOpen'];
+const visitNames = ['stewardVisitsDir', 'stewardVisitFileName', 'stewardVisitStore', 'stewardUnusedVisitFile', 'stewardTrimVisits', 'stewardArchiveConversation', 'stewardTalkRead', 'stewardTalkRows', 'stewardTalkLines', 'stewardTalkShown', 'stewardTalkRow', 'stewardTalksList', 'stewardTalkOpen'];
 const talkLimits = ['STEWARD_TALK_ID', 'STEWARD_TALK_LIMITS'];
 const blocks = (file, names) => names.map(name => {
   const block = functionBlock(source(file), name); assert.ok(block.length > 20, 'real function exists: ' + name); return block;

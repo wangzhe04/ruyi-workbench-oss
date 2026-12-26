@@ -3,7 +3,7 @@
   "functions": {
     "public/js/provider-settings.js#createProviderSettingsDomain": 2327,
     "src/09-workflow.js#runOpenAiTurn": 2109,
-    "public/js/steward-conversation.js#createStewardConversation": 1763,
+    "public/js/steward-conversation.js#createStewardConversation": 1750,
     "public/js/session-experience.js#createSessionExperienceDomain": 1709,
     "public/js/steward-board.js#createStewardBoard": 1504,
     "public/js/chat-stream-runtime.js#createChatStreamRuntime": 1503,

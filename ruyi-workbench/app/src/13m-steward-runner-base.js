@@ -78,11 +78,9 @@ const STEWARD_BLOCKING_DEBOUNCE_MS = 1000;
 // 只是「管家替你处理」的那次机会,收件箱里的那一行与安静卡都还在)。
 const STEWARD_VIEW_RECHECK_MS = 5000;
 const STEWARD_VIEW_HELD_MAX = 200;
-const STEWARD_VISIT_DIGEST_MAX = 5;           // 到访摘要 ≤5 条人话
-const STEWARD_PENDING_LIST_MAX = 20;          // 到访返回的待决列表上限
+const STEWARD_PENDING_LIST_MAX = 200;         // 到访返回的待决列表上限。页面先画几条、写「还有 N 条」,所以这里不能悄悄截短
 const STEWARD_TURN_WINDOW_MS = 60 * 60 * 1000; // 每小时回合上限的滑动窗口
 const STEWARD_TURN_DAY_MS = 24 * 60 * 60 * 1000; // 回合时间戳表只保留 24 小时(state 的 day 口径同源)
-const STEWARD_PREEMPT_WAIT_MS = 15000;        // 抢占后等在途回合收尾的上限
 // 117l D3(§11.9;用户第四轮走查第 6 条「为啥输出完了还显示『在忙上一件』;要能让用户连续发消息」):
 // 用户回合撞用户回合时【真】排队等前一个收尾的上限。修前是一发 Promise.race(15s) 之后【不复查】,
 // 超时就带着一个还在写正文的回合再开一个 —— 两个回合同时写管家会话正文,后一条把前一条盖掉。
@@ -94,22 +92,6 @@ const STEWARD_SELF_SERVE_RETRY_WINDOW_MS = 60 * 60 * 1000; // 同一目标本小
 const STEWARD_CONTINUE_FRESH_MS = 6 * 60 * 60 * 1000;   // 上次自动续跑过去这么久,再遇到没做完就当全新的一次,账从 0 数
 const STEWARD_INTERRUPTED_PROMPT = '工作台重启过,你派出的子代理被打断了。请先看它们各自做到哪一步,再接着把任务做完。';
 const STEWARD_CONTINUE_PROMPT = '请继续完成上一个未完成的任务。';   // 与前端「继续」横幅发的那一句同文(chat.resume.prompt)
-
-// ── 到访摘要的五类人话(确定性归纳,不调模型;§8.9「每次打开只汇报」)──────────────────────────
-const STEWARD_DIGEST_KIND_TEXT = Object.freeze({
-  needs_you: n => `${n} 条线程在等你拿主意`,
-  failed: n => `${n} 条线程出错了`,
-  done: n => `${n} 条线程收工了`,
-  stalled: n => `${n} 条线程停住了`,
-  budget: n => `${n} 条线程用完了预算`,
-  // 121-K3(34 号文 §4.4「交接」):第六类。措辞用「交给你盯」而不是「交给你」—— 交接的是注意力,
-  // 不是所有权:用户随时可以再坐回那条线程,管家照常管,他插话或叫停就以他为准。
-  adopted: n => `${n} 条线程刚交给你盯`,
-  // 123-M2(37 号文 §3.5):第七类。措辞是「到点了」而不是「有 N 条提醒」—— 这一类不需要用户
-  // 回答任何东西,它只是把「你自己排的那件事发生了」说一遍(到点提醒、错过跳过、连败熔断三件
-  // 都走它,共同点就是「一句事实」)。
-  reminder: n => `${n} 件定时任务到点了`,
-});
 
 // ── 可由 actions 执行的写工具 -> StewardHooks 实现键。白名单即闸门:不在表里的工具名一律拒绝
 //    (读类工具没有出现在这里的理由 —— 模型要读就自己在回合里调工具,不该经 actions 绕一圈)。
@@ -231,14 +213,11 @@ const STEWARD_FAILED_EN = Object.freeze({
 
 // ────────────────────────────────────────────────────────────────────────────
 // 运行时状态。全部【只在内存】—— 管家的持久化面只有 13g 登记的四个 + 本切片的 visits 归档,
-// 到访状态本身不落盘(进程重启 = 新到访,与 §11.1 第 7 项「一次到访 = 页面重开或静默 60 分钟」一致)。
+// 到访状态从 170-7 起单独落盘(13i1 的 visit-v1.json):重启不算你离开过,也不再从箱子的第一条数起。
 // ────────────────────────────────────────────────────────────────────────────
 const stewardRunnerRuntime = {
   conversationGeneration: 0,
-  // 123-M2:fireSeq 是【承诺三项】的第二个水位。为什么不能复用 inboxSeq:fires-v1.ndjson 有它
-  // 自己的一条单调 seq(13s 的账本),与收件箱那条各走各的 —— 拿收件箱的行号去筛 fires 的行
-  // 会漏掉/重复算「上次到访以来跳过或结果未知的那几次」。
-  visit: { startedAt: '', lastActivityAt: '', inboxSeq: 0, fireSeq: 0, previousStartedAt: '' },
+  visit: stewardSeen,   // 170-7:你上次在是什么时候、这一次从哪里开始(13i1)
   turns: [],            // 已跑回合的时间戳(ms),滑动窗口用
   noProgress: 0,        // 连续零进展的收件箱回合数
   inflight: null,       // { kind:'user'|'inbox', promise, controller, cancelled, events, settled }(settled = 这一批已经处理完,不再排回去)
@@ -373,6 +352,7 @@ function stewardStopRunner({ closing = false } = {}) {
   stewardRunnerRuntime.stopped = true;
   if (stewardRunnerRuntime.debounceTimer) { clearTimeout(stewardRunnerRuntime.debounceTimer); stewardRunnerRuntime.debounceTimer = null; }
   const inflight = stewardRunnerRuntime.inflight;
+  if (closing) void stewardSaveSeen(); else { stewardWorksAgain('model'); stewardWorksAgain('hourly'); stewardStandsStill('stopped'); }   // 排着的事就此放下,再停着就只因为你按了停
   if (closing) {
     if (inflight) { inflight.cancelled = 'stopped'; stewardAbortInflight(inflight); }
     return { ok: true, stopped: true };
@@ -391,6 +371,8 @@ function stewardStopRunner({ closing = false } = {}) {
   return { ok: true, stopped: true };
 }
 function stewardResumeRunner() {
+  stewardSeen.runningSince ||= Date.now();
+  stewardWorksAgain('stopped');
   stewardRunnerRuntime.stopped = false;
   stewardRunnerRuntime.inboxStuck = false;
   stewardRunnerRuntime.retryAt = 0;

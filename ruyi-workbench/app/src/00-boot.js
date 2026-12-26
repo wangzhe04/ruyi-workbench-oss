@@ -1358,10 +1358,10 @@ async function usageMonthIncremental(file, entry, st) {
 async function refreshUsageLedgerCacheNow() {
   usageLedgerCache.stats.refreshes += 1;
   let files = [];
-  try { files = await fsp.readdir(paths.usage); } catch {
+  try { files = await fsp.readdir(paths.usage); } catch (error) {
     if (usageLedgerCache.months.size) usageNoteChange(true);
     usageLedgerCache.months.clear();
-    return [];
+    return error.code === 'ENOENT' ? [] : Object.assign([], { unread: [['9999-99', error]] });
   }
   const order = files.filter(f => /^\d{4}-\d{2}\.jsonl$/.test(f)).sort();   // 与 readUsageRows 同一次序
   const present = new Set(order);
@@ -1387,7 +1387,8 @@ async function refreshUsageLedgerCacheNow() {
         if (entry) usageNoteChange(true);
         else usageNoteChange(false, usageColsSessionIds(next.tail, 0, usageColsSessionIds(next.cols, 0, new Set())));
       }
-    } catch {   // 读不了的月份与修前一样当它不存在
+    } catch (error) {   // 读不了的月份与修前一样当它不存在;要如实说「读不出来」的读者(strict)从 unread 知道
+      if (error.code !== 'ENOENT') (order.unread ||= []).push([name, error]);
       if (usageLedgerCache.months.delete(name)) usageNoteChange(true);
     }
   }
@@ -1401,6 +1402,7 @@ function refreshUsageLedgerCache() {
 }
 // opts.sessionIds(可选,Set<string>):只遍历这些会话的行 —— 次序与全量遍历里筛出来的一样,聚合结果逐位相同;
 // 列里先比字典号,不命中的行连视图都不填(每轮对话后只刷那几条会话的用量时,30 万行的账只花几毫秒)。
+// opts.strict:要看的月份里有一份此刻读不了(正被别的程序占着)就抛,不当成空账 —— 170-9「管家花了多少」读不出来时不能说成 0。
 async function forEachUsageRow(lowerMs, fn, opts = {}) {
   const onlySessions = opts && opts.sessionIds instanceof Set ? opts.sessionIds : null;
   if (usageLedgerCacheDisabled()) {
@@ -1412,8 +1414,10 @@ async function forEachUsageRow(lowerMs, fn, opts = {}) {
   }
   // 读账失败与修前 readUsageRows 同口径:当空账(不抛)。回调里抛的错照旧往外冒。
   let order = [];
-  try { order = await refreshUsageLedgerCache(); } catch { return; }
+  try { order = await refreshUsageLedgerCache(); } catch (error) { if (opts.strict) throw error; return; }
   const lowerKey = lowerMs > 0 ? new Date(lowerMs).toISOString().slice(0, 7) : '';
+  const unread = opts.strict && order.unread && order.unread.find(([name]) => name.slice(0, 7) >= lowerKey);
+  if (unread) throw unread[1];
   const dict = usageLedgerCache.dict;
   let wantIds = null;
   if (onlySessions) {

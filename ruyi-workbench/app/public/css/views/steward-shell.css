@@ -79,14 +79,14 @@
   .steward-shell[data-boot] > .steward-side { visibility: visible; }
 }
 
-/* 中栏：四行网格＝头部／对话／输入／状态。 */
+/* 中栏：五行网格＝头部／管家今天花了多少（没有就没有这一行）／对话／输入／状态。行号写死：第二行不在时对话仍占满。 */
 .steward-stage {
   position: relative;
   grid-column: 1;
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
   padding: 0 var(--sp-6);
   overflow: hidden;
 }
@@ -94,7 +94,12 @@
 /* 用户 2026-10-18 走测：全文与表格需要更多空间，读宽由 720 放到 900。
    头部、正文、输入仍共用一条居中列；右栏展开或窄窗口时由 width:100% 限制在可用空间内。 */
 .steward-shell { --steward-col-w: 900px; }
+.steward-spent { grid-row: 2; }
+.steward-feed { grid-row: 3; }
+.steward-composer { grid-row: 4; }
+.steward-status { grid-row: 5; }
 .steward-header,
+.steward-spent,
 .steward-feed,
 .steward-composer,
 .steward-status {
@@ -121,6 +126,9 @@
 }
 /* 头部那两枚钮不许被压窄（英文下被齐腰切成「Task decisio」）：要让的是旁边那行状态字 */
 .steward-header > .steward-act { flex: none; }
+/* 170-9：管家自己今天花了多少。 */
+.steward-spent { margin-block: 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.steward-spent[hidden] { display: none; }
 .steward-header-text {
   display: flex;
   flex-wrap: wrap;

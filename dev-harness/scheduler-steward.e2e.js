@@ -150,7 +150,7 @@ writeConfig({ schedulerEnabledV1: false });
 
 process.env.WIN_CLAUDE_WORKBENCH_HOME = HOME;
 process.env.RUYI_HOME = HOME;
-const srv = require(SERVER);
+const srv = require('./lib/server-internals').loadServerInternals(['SchedulerHooks', 'StewardHooks', 'createSession', 'handleSchedulerApiRoutes', 'loadSession', 'runSessionTurn', 'toolCall', 'waitReasonFor']);   // SchedulerHooks 不在导出面里
 
 // A person asks: without a word about it, a call that falls into a turn of the steward's own would count as one of that turn.
 const stewardCtx = extra => ({ trigger: 'user', session: { id: 'steward', kind: 'steward', providerHistory: [] }, ...(extra || {}) });
@@ -430,12 +430,13 @@ try {
     };
     // 前面几组留下的任务里也有一天之内会触发的(daily 04:00 之类),所以这里量的是【增量】
     // 而不是绝对值 —— 绝对值会随「今天是星期几」漂。
-    const base = await srv.stewardVisitDigest(0, 0);
+    const since = Date.now() - 24 * 60 * 60 * 1000, notRun = () => srv.SchedulerHooks.notRun(since, Date.now());
+    const base = await notRun(), of = report => report.tasks.find(row => row.taskId === askId) || { counts: {} };
     const soonA = await call('steward_schedule_create', { title: '一小时后', schedule: at(3600000), payload: { kind: 'reminder', text: 'a' } }, stewardCtx());
     const soonB = await call('steward_schedule_create', { title: '两小时后', schedule: at(7200000), payload: { kind: 'reminder', text: 'b' } }, stewardCtx());
     ok(soonA.ok && soonB.ok, 'M3 两条一天之内会触发的 once 建好了');
 
-    // missed 那一项数的是 fires 里的 skipped / unknown。这两种行只有【启动恢复】那条路会写
+    // 没照常跑的那几项数的是 fires 里的 skipped / unknown / failed / needs_you。这两种行只有【启动恢复】那条路会写
     // (错过跳过 / 崩溃后结果未知),而崩溃钩子要真的把进程打死 —— 进程内够不着,所以这里按
     // M1 落的【同一形状】直接往 append-only 账本上补两行,喂给读模型。
     const maxSeq = ndjson(firesFile).reduce((m, r) => Math.max(m, Number(r.seq) || 0), 0);
@@ -449,26 +450,13 @@ try {
       mode: 'ontime', phase: 'reconciled', outcome: 'unknown', error: 'interrupted',
     }) + '\n', 'utf8');
 
-    const digest = await srv.stewardVisitDigest(0, 0);
-    ok(digest && digest.commitments && (digest.commitments.upcoming - base.commitments.upcoming) === 2,
-      `M4 未来承诺:新建两条一天内触发的 once 之后,这一项【正好多 2】(前 ${digest && digest.commitments && base.commitments.upcoming} 后 ${digest && digest.commitments && digest.commitments.upcoming})`);
-    ok(digest.commitments.missed === 2,
-      `M5 过期或结果未知:上次到访以来 skipped + unknown 共 2 条(实得 ${digest.commitments.missed})`);
-    ok(digest.commitments.needsYou === 1,
-      `M6 等你的:此刻 lastResult 仍是 needs_you 的 1 条(实得 ${digest.commitments.needsYou})`);
-    const byField = Object.fromEntries((digest.items || []).filter(i => i.kind === 'commitment').map(i => [i.field, i]));
-    ok(Object.keys(byField).length === 3, `M7 摘要里三行都在(实得 ${Object.keys(byField).join(',')})`);
-    ok(byField.upcoming && byField.upcoming.key === 'stewardShell.digest.commitment.upcoming'
-      && byField.upcoming.params && byField.upcoming.params.count === digest.commitments.upcoming,
-      'M8 每行带 i18n 键与 params(前端 steward-conversation 优先按键渲染,text 只是兜底)');
-    ok((digest.items || []).findIndex(i => i.kind === 'commitment') >= (digest.items || []).filter(i => i.kind !== 'commitment').length - 1,
-      'M9 三行排在既有七类【之后】(那七类是刚发生的事,承诺是日程)');
-    ok(digest.fireSeq === maxSeq + 2, `M10 fires 的水位跟着推进(实得 ${digest.fireSeq},应为 ${maxSeq + 2})`);
-    const again = await srv.stewardVisitDigest(0, digest.fireSeq);
-    ok(again.commitments.missed === 0,
-      `M11 反:把水位喂回去 -> 同样两行不再重复计入(实得 ${again.commitments.missed})`);
-    ok(again.commitments.upcoming === digest.commitments.upcoming && again.commitments.needsYou === 1,
-      'M12 另两项是【此刻的状态】不是流水,水位对它们没有影响(同一条任务反复 needs_you 只算一条)');
+    // 170-9 重钉:「回来摘要」的承诺三项并进「你不在的时候」。未来承诺还是一个数;没照常跑的按任务一行,各几次。
+    const report = await notRun();
+    ok(report.upcoming - base.upcoming === 2, `M4 未来承诺:新建两条一天内触发的 once 之后,这一项【正好多 2】(前 ${base.upcoming} 后 ${report.upcoming})`);
+    ok(of(report).counts.missed === 1 && of(report).counts.unknown === 1, `M5 错过与结果未知各 1 次(实得 ${JSON.stringify(of(report))})`);
+    ok(of(report).counts.needsYou === 1 && of(base).counts.needsYou === 1, 'M6 停下来等你的那一次也在同一行里');
+    ok(report.tasks.filter(row => row.taskId === askId).length === 1 && of(report).title === '要动文件的一条', 'M7 一条任务一行,带名字');
+    ok(!(await srv.SchedulerHooks.notRun(Date.now() + 1000, Date.now() + 2000)).tasks.length, 'M8 这段时间以外的不算');
 
     for (const id of [askId, soonA.task.id, soonB.task.id]) await call('steward_schedule_delete', { id }, stewardCtx());
   }

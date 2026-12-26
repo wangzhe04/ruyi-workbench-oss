@@ -592,6 +592,7 @@ const stewardRuntime = {
   catchUpDue: false,    // 170-3:上次没处理的那几条还没补上(第一拍没跑成、箱子正被占着):下一次看成了就补
   cursorHeldSince: 0,   // 游标从什么时候起读不动(被别的程序占着);0 = 没有。记时间不记次数:一夜错过的定时任务会同时来读它好几次
   programStart: '',     // 170-3:游标文件里的 start = 最后写它的那一次程序启动。旧版本重写游标时不带这一格,13m 据此知道中间用过旧版本
+  cameFrom: '',         // 170-7:这个进程第一次读到的那一格(programStart 随后会换成自己的):空 = 第一次升级,或者中间用过旧版本
   pollMs: 5000,
   lastTickAt: '',
   lastInboxAt: '',      // 116-4:最后一次【真的写进箱子】的时刻(lastTickAt 只说明轮询活着)
@@ -1002,6 +1003,7 @@ async function stewardLoadState(operation = null) {
     const savedSeq = Number(raw.inboxSeq);
     if (Number.isSafeInteger(savedSeq) && savedSeq > stewardRuntime.inboxSeq) stewardRuntime.inboxSeq = savedSeq;
     if (typeof raw.start === 'string') stewardRuntime.programStart = raw.start.slice(0, 80);
+    if (stewardRuntime.loadedSeq < 0) stewardRuntime.cameFrom = stewardRuntime.programStart;
     stewardRuntime.cold = false;
   }
   if (corrupt) {

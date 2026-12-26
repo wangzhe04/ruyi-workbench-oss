@@ -20,7 +20,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //      auto 权限线程 -> 真执行并落决策日志;relay 没勾选时 thread_continue -> 自理清单挡下并降级。
 //  (E) 收件箱回合:events -> 一条 origin:'inbox' 的 user 消息;拿它当记忆来源 -> source_not_user。
 //  (F) 用户消息抢占在途收件箱回合(fake 慢响应):被抢占的回合 steward.cancelled,事件重排不丢。
-//  (G) 到访:静默判定、归档文件出现、历史清空、待决仍在、digest ≤5 条。
+//  (G) 到访:静默判定、归档文件出现、历史清空、待决仍在、「你不在的时候」一起下发。
 //  (H) 熔断:117m-A1 起小时窗【只节流 trigger !== 'user' 的自主回合】—— stewardMaxTurnsPerHour=1 打满后
 //      用户自己的 message 照样放行且真的调模型(H1/H1b/H2),停机这条熔断对用户仍成立(H3b);
 //      自主回合被挡时不调模型、文案带「去设置·管家页调高每小时上限」(H7 系列,进程内);
@@ -273,7 +273,7 @@ try {
     const visit = await request('POST', '/api/steward/visit', { force: true });
     ok(visit.status === 200 && visit.json && visit.json.ok === true, 'G1 visit 返回 200');
     ok(visit.json && visit.json.newVisit === true, 'G2 force:true -> 新到访');
-    ok(visit.json && visit.json.digest && Array.isArray(visit.json.digest.items) && visit.json.digest.items.length <= 5, 'G3 digest 条数 ≤5(确定性归纳,不调模型)');
+    ok(visit.json && visit.json.away && Array.isArray(visit.json.away.threads) && visit.json.away.unread.length === 0 && visit.json.spent && visit.json.spent.today, 'G3 「你不在的时候」随到访一起下发,每一部分都读得出来(170-9;由程序拼,不调模型)');
     ok(visit.json && Array.isArray(visit.json.pending), 'G4 待决列表随到访一起下发');
     // 124 还债④（40 号文 §8.5 ④）：修前这里钉的是「返回 focus」—— 服务端自己挑一条「现在这一件」。
     // 那一份与界面的 focusThreadFor 判的是同一个问题、第三档却不一样（它的行序把 dispatching 顶在

@@ -253,6 +253,15 @@ export function fmtTime(iso) {
     return f.format(d);
   } catch { return ''; }
 }
+// 金额：用量看板与管家页面那一行「管家自己花了」共用。未知币种回退为「CODE 」前缀。
+const CURRENCY_SYMBOL = { CNY: '¥', USD: '$', EUR: '€', GBP: '£', JPY: 'JP¥', HKD: 'HK$', TWD: 'NT$', KRW: '₩' };
+export function fmtMoney(amount, currency) {
+  const n = Number(amount) || 0;
+  const sym = CURRENCY_SYMBOL[currency] || (currency ? currency + ' ' : '');
+  // <1 的小额保留至多 4 位有效小数（如 $0.0032），其余 2 位；toLocaleString 负责千分位与裁尾零。
+  const maxFrac = (n !== 0 && Math.abs(n) < 1) ? 4 : 2;
+  return sym + n.toLocaleString(getLocale(), { minimumFractionDigits: 2, maximumFractionDigits: maxFrac });
+}
 // The model meter and provider settings accept the same window notation.
 export function parseContextWindow(input) {
   const value = String(input ?? '').trim();
