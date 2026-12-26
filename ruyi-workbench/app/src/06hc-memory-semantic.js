@@ -417,7 +417,7 @@ const MemorySemanticRecall = (() => {
             },
           });
           const d = request.read();
-          const kept=lexical.filter(row=>row.shared>0&&d.weakAccepted.get(fields.get(host.key(row.entry)))===true),lexicalKeys=new Set(kept.map(row=>host.key(row.entry))),bestByKey=new Map();
+          const kept=lexical.filter(row=>row.shared>0&&d.weakAccepted.get(fields.get(host.key(row.entry)))!==false),lexicalKeys=new Set(kept.map(row=>host.key(row.entry))),bestByKey=new Map();
           for(let n=0;n<d.semanticAccepted.length;n++){
             if(d.semanticAccepted[n]!==true)continue;
             const field=request.fieldAt(n);
@@ -547,7 +547,7 @@ const MemorySemanticRecall = (() => {
               admissionEvaluated:true,complete:decision.complete&&coverage.headerComplete}} };
           }
           const added=[...bestByKey.values()].sort((a,b)=>b.semanticScore-a.semanticScore||host.key(a.entry).localeCompare(host.key(b.entry)));const addedKeys=new Set(added.map(row=>host.key(row.entry))),rows=[...kept,...added,...lexical.filter(row=>!row.shared&&!addedKeys.has(host.key(row.entry)))].slice(0,limit);
-          await context.check?.('finish');request.read();return result(rows,decision.complete?'ready':'partial',{modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,semanticOnlyMatches:rows.filter(row=>row.semanticOnly).length,coverage:{...coverage,encodedFragments:scored.coverage?.cached||0,admissionEvaluated:true,complete:decision.complete}});
+          await context.check?.('finish');request.read();return result(rows,!['ready','partial'].includes(scored.status)?scored.status:decision.complete?'ready':'partial',{modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,semanticOnlyMatches:rows.filter(row=>row.semanticOnly).length,coverage:{...coverage,encodedFragments:scored.coverage?.cached||0,admissionEvaluated:known,complete:known&&decision.complete}});
         }finally{request.dispose();}
       }
     }
