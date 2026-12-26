@@ -32,7 +32,7 @@ export function helpersItem(close) {
 }
 
 // The box: everything that is in it keeps its place and its width, whatever happens.
-function furnishBox({ later, make, word, add, move, set, listen }, own) {
+function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   const composer = doc.querySelector('.chat-pane .composer'), box = composer.querySelector('.composer-box'), input = $('promptInput'), send = $('sendBtn'), buttons = box.querySelector('.composer-actions');
   /* above it: what the page has to say about this thread, one below the other; the place for one line is always there */
   const above = add(make('div', 'look-above'), composer, box), said = node => node.nodeType === 1 && node !== above && node !== box && node.id !== 'dropHint' && (node.compareDocumentPosition(box) & 4);
@@ -41,7 +41,7 @@ function furnishBox({ later, make, word, add, move, set, listen }, own) {
   late.observe(composer, { childList: true });
   later(() => { late.disconnect(); for (const node of [...above.children]) box.before(node); });
   /* in it */
-  const plus = own($('composerMoreBtn')); later(() => applyTranslations(plus)); move(plus, box, input); set(plus, 'data-i18n-attr', 'title:look.box.add;aria-label:look.box.add');
+  const plus = own($('composerMoreBtn')); later(() => applyTranslations(plus)); move(plus, box, input); set(plus, 'data-i18n-attr', named('look.box.add'));
   const stop = own(word('talkStopBtn', 'look.box.stop', 'look-stop')), square = icon('stop', 14); stop.replaceChildren(make('span', '', { 'data-i18n': 'look.box.stop' })); stop.removeAttribute('data-i18n'); if (square) stop.prepend(square);
   stop.hidden = true; add(stop, buttons, $('composerVoiceBtn') || send);
   /* below it */
@@ -62,8 +62,10 @@ function furnishBox({ later, make, word, add, move, set, listen }, own) {
     const text = t(key.slice(12)); if (input.placeholder !== text) input.placeholder = text;
   };
   const folder = new MutationObserver(() => paint(acts?.state.currentSession)); folder.observe($('workspacePicker'), { childList: true, characterData: true, subtree: true }); later(() => folder.disconnect());
+  // The steward's button to send wears the same sign (his box is drawn by js/steward-composer.js, after this).
+  const dress = () => { const his = $('stewardComposerSend'), was = his?.querySelector('svg'); if (!was || his.dataset.sign) return; const sign = icon('arrowUp', 16); his.dataset.sign = 'up'; was.replaceWith(sign); later(() => { delete his.dataset.sign; sign.replaceWith(was); }); };
   function paint(talk) {
-    begun = Boolean(talk?.messages?.length); words(); seat('model');
+    dress(); begun = Boolean(talk?.messages?.length); words(); seat('model');
     place.hidden = begun || running; const name = $('workspacePicker').querySelector('.wp-name').textContent, says = t('look.box.place', { name });
     if (place.firstChild.textContent !== says) place.firstChild.textContent = says; place.title = $('workspacePicker').title;
   }
@@ -83,7 +85,7 @@ export function furnishTalk(moves) {
   const name = own(add(make('button', 'look-name', { type: 'button', id: 'threadNameBtn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'threadMenu' }), head.querySelector('.topbar-title'), head.querySelector('.th-crumb')));
   move(title, name);
   const down = icon('caret', 14); if (down) name.append(down);
-  const wrap = head.querySelector('.th-row-main'), menu = own(add(make('div', 'look-menu', { id: 'threadMenu', role: 'menu', 'data-i18n-attr': 'aria-label:look.thread.menu' }), wrap)); menu.hidden = true;
+  const wrap = head.querySelector('.th-row-main'), menu = own(add(make('div', 'look-menu', { id: 'threadMenu', role: 'menu', 'data-i18n-attr': 'aria-label:' + 'look.thread.menu' }), wrap)); menu.hidden = true;
   let row = null, known = null;
   const session = () => acts?.state.currentSession || null, id = () => String(session()?.id || '');
   const item = (key, run, what) => { const button = make('button', 'look-item', { type: 'button', role: 'menuitem', 'data-act': what }, make('span', '', { 'data-i18n': key })); button.addEventListener('click', () => { closePopover(); if (acts && id()) run(button); }); return button; };
@@ -96,7 +98,7 @@ export function furnishTalk(moves) {
   move($('threadStewardBand'), menu);
   const watch = $('threadStewardWatch'), watched = own(watch.nextElementSibling); later(() => applyTranslations(watched)); set(watch, 'role', 'menuitemcheckbox'); set(watched, 'data-i18n', 'look.thread.watch');
   menu.append(line(),
-    another, folder, item('look.thread.changeFolder', () => $('workspacePicker').onclick(name), 'changeFolder'), item('navigation.crew', () => $('mainViewTabCanvas').click(), 'crew'), line(),
+    another, folder, item('look.thread.changeFolder', () => $('workspacePicker').onclick(name), 'changeFolder'), item('navigation.crew', () => $('mainViewTabCanvas').click(), 'crew'), item('look.side.process', () => toggle('process'), 'process'), line(),
     item('look.thread.save', () => acts.save('md'), 'save'), remove);
   const kept = [...menu.childNodes];
   listen(name, 'click', () => {
@@ -130,9 +132,10 @@ export function furnishTalk(moves) {
     process.setAttribute('aria-expanded', String(on && now === 'process')); result.setAttribute('aria-expanded', String(on && now === 'result'));
     const n = (acts?.results(session()) || []).reduce((sum, turn) => sum + turn.items.length, 0), says = n ? t('look.side.results', { n }) : t('look.side.result');
     if (result.textContent !== says) result.textContent = says;
+    const wide = `${sides.lastElementChild.hidden ? result.offsetLeft + result.offsetWidth : 0}px`; if (!on && shell.style.getPropertyValue('--look-sides') !== wide) shell.style.setProperty('--look-sides', wide);   // so much of the line they take
   };
   const look = new MutationObserver(paintSides); look.observe(shell, { attributes: true, attributeFilter: ['class'] }); look.observe(tabs, { attributes: true, attributeFilter: ['class'], subtree: true });
-  later(() => { look.disconnect(); delete shell.dataset.half; });
+  later(() => { look.disconnect(); delete shell.dataset.half; shell.style.removeProperty('--look-sides'); if (!shell.getAttribute('style')) shell.removeAttribute('style'); });
   if (narrow) listen(narrow, 'change', paintSides);
 
   function paint(now = null) {
