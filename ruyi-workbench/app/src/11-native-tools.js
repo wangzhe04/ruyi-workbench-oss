@@ -6294,7 +6294,7 @@ function zipTopLevelNames(absPaths) {
 
 // 把 {name,data,isDir} 条目数组写成一个 ZIP Buffer。deflate 压缩（空数据 stored）。手写 local header +
 // central directory + EOCD。返回完整 Buffer。文件名用 UTF-8 字节 + flag bit 11。
-// prepared[i] = { crc, method, comp }:压缩与 CRC 由调用方算好(zipWrite 同步算、zipWriteAsync 异步算),这里只装配。
+// prepared[i] = { crc, method, comp }:压缩与 CRC 由调用方算好(zipWriteAsync),这里只装配。
 function zipAssemble(entries, prepared) {
   if (entries.length > ZIP_MAX_ENTRIES) throw new Error(`条目数超过 zip 格式上限（${ZIP_MAX_ENTRIES}）`);
   const localParts = []; // 各条目的 [localHeader, filename, compressedData]
@@ -6354,15 +6354,8 @@ function zipAssemble(entries, prepared) {
   eocd.writeUInt16LE(0, 20);          // comment len
   return Buffer.concat([localBlob, centralBlob, eocd]);
 }
-function zipWrite(entries) {
-  return zipAssemble(entries, entries.map(e => {
-    const crc = crc32(e.data);
-    if (e.data.length === 0) return { crc, method: 0, comp: Buffer.alloc(0) };   // 空文件/目录 → stored, size 0
-    return { crc, method: 8, comp: zlib.deflateRawSync(e.data) };                // deflate（内建 zlib）
-  }));
-}
 // F9:archive_zip 走这条 —— 大文件的 deflate 与 CRC 不再在主线程同步跑(实测 5×40MB 随机文件同步压缩让事件循环停顿 6.8 s,
-// SSE/其它会话/API 全卡住);压缩交给 libuv 线程池,条目之间让出事件循环。产物与 zipWrite 字节一致。
+// SSE/其它会话/API 全卡住);压缩交给 libuv 线程池,条目之间让出事件循环。
 async function zipWriteAsync(entries) {
   const prepared = [];
   let sinceYield = 0;
@@ -6459,27 +6452,10 @@ function zipVerifyEntry(rec, data, crc) {
   if ((crc >>> 0) !== (rec.crc >>> 0)) throw new Error(`CRC32 校验失败（${rec.name}），压缩包可能已损坏`);
 }
 
-// 从 ZIP Buffer + 一条 central 记录取出解压后的数据 Buffer。读 local header 定位数据区，按 method 解压。
-// method 0 = stored（原样切片）；method 8 = deflate（inflateRawSync）；其它 → 抛「不支持」。累计解压字节由调用方卡上限。
-function zipReadEntryData(buf, rec) {
-  const comp = zipEntryCompressedSlice(buf, rec);
-  let data;
-  if (rec.method === 0) data = comp; // stored
-  else if (rec.method === 8) {
-    // 把关加固(收官复核):单条目 inflate 硬上限。没有它,高压缩比的【单个】条目(zip 炸弹,几百 KB 压缩
-    // 体可展开出数十 GB)会在调用方的累计限额检查【之前】就被 inflateRawSync 全量展开吃爆内存——累计上限
-    // 只防多条目,不防单条目。maxOutputLength 让 zlib 在超限处即刻中止,这里映射成人话。
-    // F9:上限收紧到该条目声明的大小(声明本身已在解压前核对过 ≤ ZIP_MAX_TOTAL):实际输出超过声明就是撒谎。
-    try { data = zlib.inflateRawSync(comp, { maxOutputLength: Math.max(1, Math.min(ZIP_MAX_TOTAL, rec.uncompSize)) }); }
-    catch (e) {
-      if (e && (e.code === 'ERR_BUFFER_TOO_LARGE' || /maxOutputLength|output.*length|too (large|big)/i.test(String(e && e.message || '')))) throw new Error(ZIP_BOMB_MSG);
-      throw e;
-    }
-  } else throw new Error(`不支持的压缩方式（method ${rec.method}），仅支持 stored/deflate`);
-  zipVerifyEntry(rec, data, crc32(data));
-  return data;
-}
-// 异步版(archive_unzip 用):inflate 走线程池、CRC 分片,解一个大条目不再卡住事件循环。语义与 zipReadEntryData 相同。
+// 从 ZIP Buffer + 一条 central 记录取出解压后的数据 Buffer(archive_unzip 用)。读 local header 定位数据区,method 0 = stored 原样切片,
+// method 8 = deflate,其它抛「不支持」;累计解压字节由调用方卡上限。inflate 走线程池、CRC 分片,解一个大条目不卡住事件循环。
+// 单条目硬上限:高压缩比的【单个】条目(zip 炸弹)会在调用方的累计限额检查【之前】全量展开吃爆内存,所以上限取该条目声明的
+// 大小(声明本身已在解压前核对过 ≤ ZIP_MAX_TOTAL),实际输出超过声明就是撒谎,zlib 在超限处即刻中止。
 async function zipReadEntryDataAsync(buf, rec) {
   const comp = zipEntryCompressedSlice(buf, rec);
   let data;

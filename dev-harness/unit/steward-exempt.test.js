@@ -481,7 +481,7 @@ for (const [group, commands] of Object.entries(HIT)) {
 {
   const {
     stewardExemptDelegationVerdict: verdictOf, stewardTurnTaint, stewardTaintToolName, stewardTaintToolCall, stewardExemptRiskNote,
-    STEWARD_EXEMPT_DELEGATION_GATES, STEWARD_EXEMPT_DELEGATIONS_PER_HOUR, STEWARD_EXEMPT_DELEGATION_TEXT_MAX,
+    STEWARD_EXEMPT_DELEGATIONS_PER_HOUR, STEWARD_EXEMPT_DELEGATION_TEXT_MAX,
     STEWARD_EXEMPT_EXCERPT_CHARS,
     stewardMergeDelegationReceipts, stewardExemptHits,
   } = srv;
@@ -498,9 +498,7 @@ for (const [group, commands] of Object.entries(HIT)) {
   // 107-S1 ①②③ 重钉：闸名表由八项变十项（scan_limit 之后插 indirect_command / absolute_target），
   // 全文上限由 1000 降到摘录长度 300。两条都是【锁跟着判据走】，不是判据跟着锁走：
   // 46 号文 §5 ⑦b 的 E3 实测 927 字命令 delegable:true 而管家只看得见 300 字。
-  ok(JSON.stringify(STEWARD_EXEMPT_DELEGATION_GATES) === JSON.stringify(['switch_off', 'mode', 'not_watched', 'floor', 'scan_limit', 'indirect_command', 'absolute_target', 'tainted', 'risk_note', 'hourly_cap'])
-    && Object.isFrozen(STEWARD_EXEMPT_DELEGATION_GATES),
-    `⑧ 闸名表十项、顺序固定、冻结（实得 ${brief(STEWARD_EXEMPT_DELEGATION_GATES)}）`);
+  const STEWARD_EXEMPT_DELEGATION_GATES = ['switch_off', 'mode', 'not_watched', 'floor', 'scan_limit', 'indirect_command', 'absolute_target', 'tainted', 'risk_note', 'hourly_cap'];   // in the order they are asked
   ok(STEWARD_EXEMPT_DELEGATIONS_PER_HOUR === 20 && STEWARD_EXEMPT_DELEGATION_TEXT_MAX === 300
     && STEWARD_EXEMPT_DELEGATION_TEXT_MAX === STEWARD_EXEMPT_EXCERPT_CHARS,
     `⑧ 每小时 20 次；全文上限【就是摘录长度】（实得 ${brief([STEWARD_EXEMPT_DELEGATIONS_PER_HOUR, STEWARD_EXEMPT_DELEGATION_TEXT_MAX, STEWARD_EXEMPT_EXCERPT_CHARS])}）`);

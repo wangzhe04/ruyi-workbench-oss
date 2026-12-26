@@ -34,6 +34,7 @@ process.env.RUYI_TOOLBOX_HOME = toolboxHome;
 process.env.WCW_TEST_ALLOW_LOOPBACK = '1';
 delete process.env.WCW_SESSION_ID;
 const repo = path.resolve(__dirname, '../..');
+const { zipWrite } = require('../lib/zip-write');
 const srv = require(path.join(repo, 'ruyi-workbench', 'app', 'server.js'));
 
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });
@@ -152,7 +153,7 @@ describe('安全审计 #3 · http_download 落盘与 file_write 同一个写闸'
 });
 
 describe('安全审计 #4 · archive_unzip 逐条目过写闸,任一被拒整包不落盘', () => {
-  const mkZip = entries => srv.zipWrite(entries.map(([name, data]) => ({ name, data: Buffer.from(data), isDir: false })));
+  const mkZip = entries => zipWrite(entries.map(([name, data]) => ({ name, data: Buffer.from(data), isDir: false })));
 
   it('destDir = 家目录:包里带 .git/hooks 与数据根 config.json → 整包拒,前面的无害条目也不写', async () => {
     const ws = freshWs();

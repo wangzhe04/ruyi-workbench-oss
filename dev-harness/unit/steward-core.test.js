@@ -173,9 +173,9 @@ ok(JSON.stringify(STEWARD_EVENT_KINDS) === JSON.stringify(['needs_you', 'failed'
 /* ═══ ④ 117y-S1(27 号文 §11.18.2):正文天花板裁剪 stewardTrimSayAtSentence ═══ */
 // 钉的是【事实】不是实现:600 不再是运行期的刀、天花板处不许裸切、切了必须明说,
 // 外加一条【反向保护】—— 总览行那把 stewardClipSay(200 字 + 省略号)不许被这一刀误伤。
-const { stewardTrimSayAtSentence, stewardClipSay, STEWARD_SAY_TARGET, STEWARD_SAY_CEILING } = srv;
+const { stewardTrimSayAtSentence, stewardClipSay, STEWARD_SAY_CEILING } = srv;
+const STEWARD_SAY_TARGET = 600;   // the number the prompt asks for (unit of the output contract, 06b)
 
-ok(STEWARD_SAY_TARGET === 600, `④ TARGET = 600(提示词目标;got ${STEWARD_SAY_TARGET})`);
 ok(STEWARD_SAY_CEILING === 16000, `④ CEILING = 16000(病态载荷天花板;got ${STEWARD_SAY_CEILING})`);
 ok(STEWARD_SAY_CEILING >= STEWARD_SAY_TARGET * 6,
   `④ 天花板 ≥ 目标的 6 倍 —— 守规矩的回复永远碰不到它(got ${STEWARD_SAY_CEILING / STEWARD_SAY_TARGET} 倍)`);

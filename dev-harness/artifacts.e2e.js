@@ -171,23 +171,24 @@ const PNG_1x1 = Buffer.from(
     ok(arts(s5).some(p => p.endsWith('out.pdf')), '(T1 unit) 前缀写族 export_report → 入产物');
   }
 
-  // ── v1.5-W1.5 (T3) 直接单元:collectBridgedWriteTarget(args→目标路径+op)──────────────────────────────
+  const firstTarget = (name, args) => srv.collectBridgedWriteTargets(name, args)[0] || null;
+  // ── v1.5-W1.5 (T3) 直接单元:collectBridgedWriteTargets 的首个目标(args→目标路径+op)──────────────────────────────
   {
     const abs = 'C:\\ws\\a.docx';
-    const t1 = srv.collectBridgedWriteTarget('fake__write_docx', { path: abs });
+    const t1 = firstTarget('fake__write_docx', { path: abs });
     ok(t1 && t1.mode === 'write' && t1.path === abs, '(T3 unit) write_docx {path} → {write, abs}');
-    ok(srv.collectBridgedWriteTarget('srv__write_document', { path: abs }) !== null, '(T3 unit) write_document 识别');
-    ok(srv.collectBridgedWriteTarget('srv__delete_file', { path: abs }).mode === 'delete', '(T3 unit) delete_file → mode delete');
-    ok(srv.collectBridgedWriteTarget('fake__write_docx', { path: 'a.docx' }) === null, '(T3 unit) 相对路径 → null(不快照)');
-    ok(srv.collectBridgedWriteTarget('srv__read_document', { path: abs }) === null, '(T3 unit) 读类工具 → null');
-    ok(srv.collectBridgedWriteTarget('fake__write_docx', {}) === null, '(T3 unit) 缺 path → null');
+    ok(firstTarget('srv__write_document', { path: abs }) !== null, '(T3 unit) write_document 识别');
+    ok(firstTarget('srv__delete_file', { path: abs }).mode === 'delete', '(T3 unit) delete_file → mode delete');
+    ok(firstTarget('fake__write_docx', { path: 'a.docx' }) === null, '(T3 unit) 相对路径 → null(不快照)');
+    ok(firstTarget('srv__read_document', { path: abs }) === null, '(T3 unit) 读类工具 → null');
+    ok(firstTarget('fake__write_docx', {}) === null, '(T3 unit) 缺 path → null');
     // v1.1 返修防回潮:ACC v1.6 四个 Office 工具上线时漏进快照表,用户真机撞出「PPT/Excel 不能撤销」。
     // 此断言钉死:任何新增 bridged 写族工具漏表,这里必红。script_run 必须保持 null(终端类不承诺可撤)。
     for (const t of ['write_pptx', 'excel_beautify', 'excel_chart', 'chart_image']) {
-      const r = srv.collectBridgedWriteTarget('acc__' + t, { path: abs });
+      const r = firstTarget('acc__' + t, { path: abs });
       ok(r && r.mode === 'write' && r.path === abs, `(v1.6 防回潮) ${t} 进快照表`);
     }
-    ok(srv.collectBridgedWriteTarget('acc__script_run', { path: abs }) === null, '(v1.6 防回潮) script_run 保持不承诺可撤');
+    ok(firstTarget('acc__script_run', { path: abs }) === null, '(v1.6 防回潮) script_run 保持不承诺可撤');
     // v1.2-B:move/copy 补齐(W1.5 欠账)。ACC 参数名 source/destination(非 src/dest)。move = 两条
     //   (source delete + destination write);copy = 一条(destination write)。深覆盖在 checkpoint-coverage.e2e。
     {

@@ -1893,14 +1893,10 @@ const STEWARD_EXEMPT_TAINT_CATEGORIES = Object.freeze(['outbound_send', 'push_re
 const STEWARD_TAINT_TOOL_NAMES = Object.freeze([
   'web_fetch', 'web_search', 'http_request', 'http_download', 'WebFetch', 'WebSearch', 'audio_transcribe', 'media_generate',
 ]);
-// 十道闸的机器名,顺序即判定顺序(信封 details.blockedBy 取其一;单测按这张表逐条造反例)。
+// 十道闸(机器名见下面的判定,信封 details.blockedBy 取其一),按判定顺序;单测逐条造反例。
 // 107-S1 ②③ 新增的两道【排在 scan_limit 之后】:它们判的是摊平后的命令文本,而「扫没扫全」正是
 // 「这段文本能不能代表整条命令」的前提 —— 反过来排的话,尾部藏着拼接的那种命令会被报成
 // indirect_command(听起来像是判过了),或者更糟:没扫到的那半里的拼接根本没被看过。
-const STEWARD_EXEMPT_DELEGATION_GATES = Object.freeze([
-  'switch_off', 'mode', 'not_watched', 'floor', 'scan_limit', 'indirect_command', 'absolute_target',
-  'tainted', 'risk_note', 'hourly_cap',
-]);
 function stewardTaintToolName(taintToolName) {
   const name = String(taintToolName == null ? '' : taintToolName);
   if (!name) return false;
@@ -2361,8 +2357,6 @@ function stewardThreadStateRank(state) {
 // 总览行 / GET /api/missions 的线程行 / steward_missions 的 threads)输出同一形状。
 // label 是服务端中文整句(给 agent 工具与日志读);W2-F5:前端按 reason ＋ 结构化字段(pending / blockedBy / axis·spent·limit / ahead)
 // 自己取本地化文案,英文界面不再印中文 label —— 所以每个原因都把它句子里用到的数带出来(只加字段,label 一个字没动)。
-const STEWARD_WAIT_REASONS = Object.freeze(['needs_you', 'lock', 'budget', 'slot']);
-const STEWARD_WAIT_LABELS = Object.freeze({ needs_you: '等你', lock: '等文件夹', budget: '等预算', slot: '等并发位' });
 function waitReasonFor(thread, ctx) {
   const t = (thread && typeof thread === 'object') ? thread : {};
   const c = (ctx && typeof ctx === 'object') ? ctx : {};

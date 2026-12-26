@@ -355,7 +355,7 @@
 提问卡）、`modelCatalog { offline(config), discover(config) }`（`/api/status` 的即时清单与 `/api/models` 的整份应答）、
 `contextStatus { probeWindow, read, apply, usage }|null`（CLI 自己报上下文窗口与占用）、`nativeCompact { mode, run }|null`
 （CLI 原生压缩）。`agentCliAdapter(type)` 与 `selectedAgentCli(config)` 都经 `normalizeAgentCliType` 查表，未登记的类型归 `claude`。
-Kimi 的 stream-json 解析器本体拆成 `04` 的 `parseKimiStreamJsonEvent`；`parseAgentCliEvent(evt, driver)` 留作按名分派的兼容出口。
+Kimi 的 stream-json 解析器与按名分派的 `parseAgentCliEvent` 在 3.5 删掉了；`04` 只剩 `parseClaudeEvent`。
 `dev-harness/unit/agent-cli-registry.test.js` 钉登记表成员与下发形状、归一器对一张输入表与修前逐项相同、四个能力的金样、
 MCP 清单同步的四种切换，以及下表迁走的调用点不再与 CLI 名字面量比较（[G]，按 `source-slice` 切函数读逻辑全文）。
 
@@ -379,7 +379,7 @@ MCP 清单同步的四种切换，以及下表迁走的调用点不再与 CLI �
 | `01` `normalizeConfig` | `agentCliType` 合法性；Kimi 旧的裸模型名迁移到 `kimi-code/` 别名 | 合法性改问 `isAgentCliType`。**旧模型名迁移保留**：它只改写 Kimi v2.6.0 写下的四个已知值，是 Kimi 自己的一次性数据迁移，第三家不用碰 |
 | `01` `syncMcpServersToClaude` / `syncMcpServersToKimi` / `classifyAgentMcpCandidate` | MCP 双向同步与导入按来源 `origin` 区分 | **保留**：`origin: 'kimi'` 是导入来源标签（与 `codex`、`claude-code` 同列），不是按选中 CLI 分叉 |
 | `06k` `applyConfigPatch`、`13` `startServerInner` | 改配置后 / 启动时把 MCP 清单推进 Kimi 的 `mcp.json`（切走 kimi 时清掉如意的条目） | 三个调用点都调 `01` `syncAgentCliMcpManifests(config, previousConfig, { requireWorkbenchMcp })`，它按登记项 `syncMcpManifest` 推；先推选中的，再清切走的，顺序与副作用不变 |
-| `04` `parseAgentCliEvent` | 兼容出口的按名分派 | **保留**：主回合走 `adapter.parseEvent`，这个导出只剩 e2e 直测旧口径 |
+| `04` `parseAgentCliEvent` | 兼容出口的按名分派 | 3.5 删：主回合走 `adapter.parseEvent`，只有 e2e 在调它 |
 | `05b` `maybeAutoCompactAgentSession` | 回合前自动压缩：kimi 走原生压缩，其余走外部摘要重播 | 第三个参数由类型名改成适配器（`05` 传入，`05b` 不反向引用 `05`），问 `contextStatus` / `nativeCompact` |
 | `06` `engineBriefFacts` | `<ruyi-environment>` 事实集按 CLI / provider 分；交互标志 | 登记过的 CLI 原样、provider 族归 provider、其余归 claude（`isAgentCliType`）；交互标志问 `adapter.interactive(config)`。事实集与指纹对全部旧输入逐字节相同 |
 | `06` `renderCliEnvBrief` | 环境说明：原生提问还是 MCP 提问 | `adapter.nativeAskUserQuestion` |

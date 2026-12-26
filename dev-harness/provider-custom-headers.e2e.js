@@ -5,7 +5,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 // 这里只测纯函数掩码往返(确定性,无网络):敏感头下发掩码、保存时还原、非敏感头明文往返、用户改值直通。
 const http = require('http');
 const { maskSecrets, unmaskSecrets, unmaskProviders, fetchOpenAiModels, normalizeConfig, providerReasoningEffort, applyProviderReasoningEffort,
-  maskedSecretConflicts, providerLaunchVectorKey, safeUrlForDisplay, resolveSummaryCallPolicy } = require('../ruyi-workbench/app/server.js');
+  maskedSecretConflicts, providerLaunchUrls, safeUrlForDisplay, resolveSummaryCallPolicy } = require('../ruyi-workbench/app/server.js');
 
 let failures = 0;
 const ok = (v, label) => { if (v) console.log('PASS ' + label); else { failures++; console.error('FAIL ' + label); } };
@@ -131,7 +131,7 @@ ok(auxLowered.reasoning.mode === 'effort' && auxLowered.reasoning.value === 'min
     'S2-c clearing audioBaseUrl falls back to baseUrl(已在集合里)→ 仍然还原(asr-transcribe F1 的形状)');
   ok(unmaskSecrets(echo({ baseUrl: 'https://asr.vec.test/v1' }), disk2).providers[0].apiKey === REAL,
     'S2-c 把 baseUrl 换成【本来就在集合里的另一个地址】也算收窄(不新增地址即可)');
-  ok(providerLaunchVectorKey(disk2.providers[0]) === providerLaunchVectorKey(shown), 'S2-c the masked echo has the same launch-vector key as disk (URL 脱敏只在真有凭据时才改串)');
+  ok(JSON.stringify(providerLaunchUrls(disk2.providers[0])) === JSON.stringify(providerLaunchUrls(shown)), 'S2-c the masked echo has the same launch-vector key as disk (URL 脱敏只在真有凭据时才改串)');
 
   // (d) 真填了新明文:改不改地址都照存(掩码闸只咬掩码)。
   const NEWKEY = 'sk-' + 'S2Rotated' + '0987';

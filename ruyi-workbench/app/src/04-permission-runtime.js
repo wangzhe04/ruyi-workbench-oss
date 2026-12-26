@@ -679,17 +679,6 @@ function ownTreeKillCommand(pid, { dry = false, table = null } = {}) {
     .replace('__TABLE__', () => tableJson);
   return ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
 }
-// 等它跑完(拿回 PLAN／KILLED 行)的版本:原调用方 freeStalePort 已随 3.1 精简删除,现只服务单测的 dry 模式
-// (unit/kill-own-process-tree.test.js 钉 OWN_TREE_KILL_PS 的判据,与 killChildTree 共用同一段脚本)。
-function killOwnProcessTree(pid, opts = {}) {
-  return new Promise(resolve => {
-    if (!pid) return resolve({ lines: [] });
-    if (process.platform !== 'win32') { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } return resolve({ lines: [] }); }
-    cp.execFile(programToStart('powershell.exe'), ownTreeKillCommand(pid, opts), { windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
-      resolve({ lines: String(stdout || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean), error: err ? String(err.message || err) : '' });
-    });
-  });
-}
 function killPosixChildTree(pid) {
   // hunt2-engines#11:POSIX 修前只杀根 —— CLI 的 Bash 工具、MCP 子进程、ACP 终端拉起的孙辈全成孤儿,回合停了它们还在跑。
   // Linux 按 Windows 那一支同一条判据认子孙(dev-harness/lib/kill-own-tree.js 同款):从 /proc 快照里按父号往下找,
@@ -4262,12 +4251,6 @@ function parseClaudeEvent(evt) {
     }];
   }
 
-  return [{ kind: 'unknown', raw: evt }];
-}
-
-// 按驱动名分派的兼容出口(e2e 直测它):主回合不再经过这里,而是直接问 05 的 CLI 适配器(adapter.parseEvent)。
-function parseAgentCliEvent(evt, driver = 'claude') {
-  if (driver === 'claude') return parseClaudeEvent(evt);
   return [{ kind: 'unknown', raw: evt }];
 }
 

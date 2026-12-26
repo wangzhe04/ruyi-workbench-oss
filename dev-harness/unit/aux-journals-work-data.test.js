@@ -289,7 +289,7 @@ test('boot interruption and auto-resume stop before mailbox, node, pool, sequenc
     launchPersistedAgentRun: async () => { launches++; }, agentRunPermissionMode: async () => 'auto',
     classifyRunResumeTier: () => ({ tier: 'auto_resumable', reasons: [] }) });
   vm.runInContext([constBlock(e, 'AUTO_RESUME_MAX'), functionBlock(e, 'mapPool'),
-    functionBlock(e, 'markInterruptedAgentRuns'), functionBlock(e, 'autoResumeInterruptedRuns')].join('\n'), f.context);
+    functionBlock(e, 'storedAgentRuns'), functionBlock(e, 'markInterruptedAgentRuns'), functionBlock(e, 'autoResumeInterruptedRuns')].join('\n'), f.context);
   f.state.keyError = Object.assign(Error('absent'), { code: 'work_data_key.absent' });
   const before = structuredClone(run); await f.context.markInterruptedAgentRuns(); assert.deepEqual(run, before);
   run.status = 'interrupted'; await f.context.autoResumeInterruptedRuns();

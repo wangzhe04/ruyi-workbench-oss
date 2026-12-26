@@ -1,20 +1,21 @@
 'use strict';
 // E2E:记忆预检/显式检索的快照令牌回验(150 号文 S2 / S12 / S16;151 号文阶段 2「记忆预检提速」)。
-// 真 06d/06hc 源码(按 manifest 拼接)、真记忆文件、临时 HOME、合成编码器、断网可跑。
+// 真 06d/06hc 源码(按 manifest 拼接)、真记忆文件、临时 HOME、打包模型的替身、断网可跑。
 //
-//   [R] 回合内全量读注册表 ≤1 次:语义开且模型 ready(走重排)、语义关、模型加载中三种条件下,一次预检只读一次注册表目录;
+//   [R] 回合内全量读注册表 ≤1 次:语义开且模型 ready(走重排)、语义关、模型加载中三种条件下,发送本身只读一次注册表目录(后台预编码另算,这里关掉);
 //       预热窗口内未就绪时交基线。
 //   [V] 廉价令牌比对没有放过任何一种撤回/变化(每条都在编码期间发生):同尺寸且 mtime 还原的进程外改写、进程外删除、
 //       到期时刻越过、用量变动挤动核心席位、取代边确认、同尺寸改写配置文件。被合并掉的回验点由保留点兜住的证据。
-//   [X] 显式检索:最旧的目标在一次调用内找到(S16 连续翻页),这一次调用只读一次注册表;同尺寸 mtime 还原的改写照样拒绝。
+//   [X] 显式检索:只看最新的 128 条记忆头并如实说明,一次调用只读一次注册表;同尺寸 mtime 还原的改写照样拒绝。
 //
 // 反向验证:RUYI_MEMORY_SNAPSHOT_SRC=<修前 src 目录> 跑同一份断言,[R]/[X1] 应红、[V]/[X2] 应绿(不变量在修前就成立)。
 require('./lib/self-isolate-home');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), Module = require('node:module');
 const { createRunner } = require('./lib/harness');
+const { standInModel } = require('./lib/memory-model-standin');
 const t = createRunner('MEMORY PREFLIGHT SNAPSHOT'), { ok } = t;
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-memory-snapshot-'));
-process.env.RUYI_HOME = home; process.env.WIN_CLAUDE_WORKBENCH_HOME = home; process.env.RUYI_DISABLE_SEMANTIC = '1';
+process.env.RUYI_HOME = home; process.env.WIN_CLAUDE_WORKBENCH_HOME = home; delete process.env.RUYI_DISABLE_SEMANTIC;
 const config = { configSchema: 9, permissionMode: 'bypass', semanticRetrievalV1: true, runtimeMemoryVectorRecallV1: true, memoryRelevanceMaxV1: 8, autoImportClaudeCodeMcp: false };
 const configFile = path.join(home, 'config.json');
 fs.writeFileSync(configFile, JSON.stringify(config));
@@ -32,6 +33,7 @@ let instrumented = source;
 for (const [anchor, replacement] of [
   ["const codecProof=typeof SemanticRuntimeTransportProof!=='undefined'?SemanticRuntimeTransportProof:null;",
    "const codecProof=module.snapshotCodec || (typeof SemanticRuntimeTransportProof!=='undefined'?SemanticRuntimeTransportProof:null);"],
+  ['function kickPrewarm(context, registry) {', 'function kickPrewarm(context, registry) { if (module.noPrewarm) return;'],
   ['const check = async (phase, watch) => {', 'const check = async (phase, watch) => { module.beforeWatch?.(phase,watch);'],
   ['return files.every((file, index) => afterVerify', 'module.afterFileReads?.(files); return files.every((file, index) => afterVerify'],
   ['try { await revalidateMemorySemantic([', 'try { module.beforeDisclosure?.(entries,semanticStatus); await revalidateMemorySemantic(['],
@@ -78,7 +80,7 @@ async function warmBatchRaces() {
     if (ready.status !== 'ready') throw Error('fixture failed to prime: ' + JSON.stringify(ready));
   };
   // Synthetic transport only. The production scorer still binds vectors to their text, field and lifecycle.
-  const epoch = Object.freeze({}), issued = new WeakSet();
+  const epoch = Object.freeze({}), issued = new WeakSet(), sharedCodec = mod.snapshotCodec;
   mod.snapshotCodec = {snapshot:()=>epoch, verify:value=>{
     if (!issued.has(value)) throw Error('fixture codec received an unknown reply');
     return value;
@@ -110,7 +112,6 @@ async function warmBatchRaces() {
       issued.add(value);
       return value;
     }});
-    delete process.env.RUYI_DISABLE_SEMANTIC;
     mod.beforeWatch = (phase,watch) => {
       if (phase !== 'finish' || !Array.isArray(watch) || ids(watch) !== expected) return;
       if (++batchChecks === 2) onSecondBatch?.();
@@ -173,9 +174,9 @@ async function warmBatchRaces() {
     ok(batchChecks === 2 && excluded && revoked.status.mode === 'stale' && !revoked.entries.length && !revoked.coreEntries.length,
       'L6d excluding a selected memory after ranking and before disclosure invalidates the session result');
   } finally {
-    delete mod.beforeWatch; delete mod.afterFileReads; delete mod.beforeDisclosure; delete mod.snapshotCodec;
+    delete mod.beforeWatch; delete mod.afterFileReads; delete mod.beforeDisclosure; mod.snapshotCodec = sharedCodec;
     a.keyHooks.keys = originalKeys; keyA.fill(0); keyB.fill(0);
-    process.env.RUYI_DISABLE_SEMANTIC = '1'; a.resetScorer();
+    a.resetScorer();
     fs.writeFileSync(configFile, JSON.stringify(config)); a.invalidateConfigReads();
   }
 }
@@ -193,18 +194,28 @@ async function warmBatchRaces() {
     for (let i = 0; i < 40; i++) await save('filler-' + i, 'unrelated filler ' + i);
     // 刚写过的文件在时间戳粒度窗口内不当快照基线(复核 F3),读次数类断言要在窗口过后量。
     await sleep(2700);
-    let onEncode = null, encodeCalls = 0, prepareCalls = 0, prewarmCalls = 0;
-    const ready = () => ({ available: true, state: 'ready', modelFingerprint: 'synthetic-snapshot-model', modelId: 'synthetic-scalar-model', retrievalThresholds: { search: .34, automatic: null } });
-    const encodeLog = []; let onDocEncode = null;
-    const encode = async (texts, { role }) => {
-      encodeCalls++; encodeLog.push({ role, texts: texts.slice() });
-      if (onEncode) { const action = onEncode; onEncode = null; await action(); }
-      if (role === 'document' && onDocEncode) { const action = onDocEncode; onDocEncode = null; await action(); }
-      return { ok: true, modelFingerprint: 'synthetic-snapshot-model', vectors: texts.map(text => role === 'query' || /beta|证书/.test(text) ? [1, 0] : [0, 1]), truncated: texts.map(() => false) };
+    let onEncode = null, onDocEncode = null, prepareCalls = 0, prewarmCalls = 0;
+    mod.noPrewarm = true;
+    const model = standInModel(mod, a.gemmaContract, text => /证书/.test(text) ? 0.99 : /beta/.test(text) ? 0.95 : 0.75);
+    const encodeLog = model.log;
+    a.resetScorer(); // the runtime may already have made its scorer while the session was created
+    // onEncode 挂在下一次编码上(不分问题与文档),onDocEncode 只挂在下一次文档编码上。
+    const encode = async (texts, options) => {
+      if (options.priority !== 'background') {
+        if (onEncode) { const action = onEncode; onEncode = null; await action(); }
+        if (options.role === 'document' && onDocEncode) { const action = onDocEncode; onDocEncode = null; await action(); }
+      }
+      return model.encode(texts, options);
     };
-    const normal = () => a.setRuntime({ prepare: async () => { prepareCalls++; return ready(); }, encode, descriptor: () => ready(), prewarm: async () => { prewarmCalls++; return ready(); } });
+    const normal = () => a.setRuntime({ ...model.runtime, encode, prepare: async () => { prepareCalls++; return model.descriptor(); }, prewarm: async () => { prewarmCalls++; return model.descriptor(); } });
     normal();
-    const preflight = async (query, cfg = config, options = {}) => { a.clearSemantic(); const before = projectReads; const result = await a.resolveMemoryPreflight(session, cwd, query, null, cfg, options); return { result, reads: projectReads - before }; };
+    // 发送只用备好的记忆头向量:每次先按当前库备一遍,读次数从备完之后数。
+    const preflight = async (query, cfg = config, options = {}) => {
+      a.clearSemantic();
+      const primed = options.cold ? null : await a.prime(await a.loadMemoryRegistry(cwd));
+      if (primed && primed.status !== 'ready') throw Error('fixture failed to prime: ' + JSON.stringify(primed));
+      const before = projectReads; const result = await a.resolveMemoryPreflight(session, cwd, query, null, cfg, options); return { result, reads: projectReads - before };
+    };
 
     // ── [R] 读次数与 S12 ──
     let r = await preflight('alpha');
@@ -215,7 +226,7 @@ async function warmBatchRaces() {
     prepareCalls = 0; prewarmCalls = 0;
     a.setRuntime({ descriptor: () => ({ available: false, state: 'loading', modelFingerprint: '' }),
       prepare: async () => { prepareCalls++; await sleep(250); return { available: false, reason: 'unavailable', state: 'loading' }; } });
-    const t0 = Date.now(); r = await preflight('alpha'); const loadingMs = Date.now() - t0;
+    const t0 = Date.now(); r = await preflight('alpha', config, { cold: true }); const loadingMs = Date.now() - t0;
     ok(r.result.status.semantic?.status === 'loading' && r.result.status.semantic?.fallback?.reason === 'loading', `R3a 模型加载中:回执 loading、按基线交付(${r.result.status.semantic?.status})`);
     ok(prepareCalls === 1 && prewarmCalls === 0, `R3b 加载中等待一次 prepare(prepare=${prepareCalls}, prewarm=${prewarmCalls})`);
     ok(r.reads === 1, `R3c 也只读一次注册表(${r.reads};本次 ${loadingMs} ms)`);
@@ -275,23 +286,16 @@ async function warmBatchRaces() {
     const list = query => srv.toolCall('workbench_memory_list', { query }, ctx());
     await sleep(20);
     for (let i = 0; i < 160; i++) await save('bulk-' + String(i).padStart(3, '0'), 'bulk record ' + i);
-    // 目标是全库最旧的一条(按 createdAt 倒序排在最后一页)。
-    const targetFile = path.join(projectDir, 'cert-oldest.md');
-    await save('cert-oldest', 'signing gate', { description: '证书签署应先经过人工核准' });
-    fs.writeFileSync(targetFile, fs.readFileSync(targetFile, 'utf8').replace(/^createdAt: .*$/m, 'createdAt: 2001-01-01T00:00:00.000Z'));
+    // 一次显式检索只备最新的 128 条头。库比这大时不按意思补任何一条(只给关键词结果),回执照实说。
+    await save('cert-newest', 'release gate', { description: '证书发布之前要有人看过' });
     await sleep(2700);
     a.clearSemantic();
-    // 空闲机器上一次调用就翻完 205 头;负载下 1 s 调用期限可能只够一两页,所以按「几次调用内找到 + 每次至少推进一页」判,
-    // 修前是每次最多一页、且回验把期限吃光(同一夹具修前 11 次以上)。
-    let found = null, calls = 0, readsPerCall = [], firstExamined = 0;
-    while (calls < 4) {
-      const before = projectReads; found = await list('credential approval'); calls++; readsPerCall.push(projectReads - before);
-      if (calls === 1) firstExamined = found.semantic?.coverage?.examinedHeaders || 0;
-      if (!found.ok || found.memories.some(row => row.id === 'cert-oldest') || found.semantic?.coverage?.canContinue !== true) break;
-    }
-    ok(found.ok && found.memories.some(row => row.id === 'cert-oldest' && row.retrieval?.kind === 'semantic') && found.semantic?.coverage?.complete === true && calls <= 3 && firstExamined >= 64,
-      `X1a 最旧的目标在 ${calls} 次显式检索调用内找到(连续翻页;首次调用推进 ${firstExamined} 头;coverage.complete=${found.semantic?.coverage?.complete}, ${found.semantic?.coverage?.examinedHeaders}/${found.semantic?.coverage?.candidateHeaders})`);
-    ok(readsPerCall.every(n => n === 1), `X1b 每次调用只全量读一次注册表(实际 ${readsPerCall.join(',')} 次)`);
+    const before = projectReads, found = await list('credential approval'), reads = projectReads - before, coverage = found.semantic?.coverage || {};
+    ok(found.ok && found.semantic?.status === 'partial' && found.semantic.fallback?.method === 'keywords' && !found.memories.some(row => row.retrieval?.kind === 'semantic')
+      && coverage.selection === 'first-128-eligible-headers' && coverage.selectedHeaders === 128 && coverage.omittedHeaders === coverage.candidateHeaders - 128
+      && coverage.headerComplete === false && coverage.complete === false,
+      `X1a 超过 128 条:不按意思补,照实说只看了 ${coverage.selectedHeaders}/${coverage.candidateHeaders}(status=${found.semantic?.status})`);
+    ok(reads === 1, `X1b 一次调用只全量读一次注册表(实际 ${reads} 次)`);
     const plain = await list('bulk record'), victim = plain.ok && plain.memories.find(row => /^bulk-/.test(row.id));
     ok(!!victim, 'X2a 夹具:找到一条会被返回的条目');
     pinMtime(path.join(projectDir, victim.id + '.md'));
@@ -345,10 +349,10 @@ async function warmBatchRaces() {
       if (options.role === 'query') foregroundQueries++;
       return encode(texts, options);
     } });
-    delete process.env.RUYI_DISABLE_SEMANTIC;
-    try {
+    {
+      a.clearSemantic();
       const began = Date.now();
-      const cold = await preflight('bulk record');
+      const cold = { result: await a.resolveMemoryPreflight(session, cwd, 'bulk record', null, config) };
       const elapsed = Date.now() - began;
       const receipt = cold.result.status.semantic;
       // f8ce8123 (06ha): automatic header admission needs complete document coverage, so a cold cache is a known miss.
@@ -359,7 +363,7 @@ async function warmBatchRaces() {
       ok(receipt?.fallback?.method === 'existing-recall' && receipt.fallback.reason === receipt.status
         && JSON.stringify(cold.result.entries.map(e => e.id)) === JSON.stringify(baseline.result.entries.map(e => e.id)),
         `L1b cold send returns the keyword baseline and its fallback receipt (${receipt?.status})`);
-    } finally { process.env.RUYI_DISABLE_SEMANTIC = '1'; }
+    }
     a.activeChildren.delete(session.id);
   } catch (error) {
     t.fail('fatal: ' + (error && error.stack || error));

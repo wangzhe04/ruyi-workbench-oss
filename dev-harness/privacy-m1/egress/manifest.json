@@ -1332,7 +1332,6 @@
     {"id":"ruyi-workbench/app/src/04-permission-runtime.js#_rpc#write#1","fingerprint":"f0b358126098a3fc1d84d7a57f7607c678d39ec5c750be85036a3594846df0ed","group":"mcp"},
     {"id":"ruyi-workbench/app/src/04-permission-runtime.js#killChildTree#spawn#1","fingerprint":"04a5f6e25ac8f59e608eaaa1b55eb4156169bb1b42e7532926f7c78598072f90","group":"process"},
     {"id":"ruyi-workbench/app/src/04-permission-runtime.js#killChildTree#spawn#2","fingerprint":"c88401f4d5b5738c84041b90265e9e99fb0b46f40a9511730a0057a7dcc94086","group":"process"},
-    {"id":"ruyi-workbench/app/src/04-permission-runtime.js#killOwnProcessTree#execFile#1","fingerprint":"149d2fbab24f4e04346b0356861d54abedf57bebede955178606732d8f7a25f2","group":"process"},
     {"id":"ruyi-workbench/app/src/04-permission-runtime.js#makeAttachmentRecord#writeFile#1","fingerprint":"fa748cd6449eda4f20fb29a5e44d6ef92694b21071532f8acda91893fa5aabc2","group":"file-boundary"},
     {"id":"ruyi-workbench/app/src/04-permission-runtime.js#runTurn#run#1","fingerprint":"95a5cd275b9fa1c8957c526dd199ec50ca0aa46ecb963e4903784870f39ad9d3","group":"local-callback"},
     {"id":"ruyi-workbench/app/src/04-permission-runtime.js#splitMcpArgsString#exec#1","fingerprint":"1041e288b0c3389e2e6041c7262253dca223fddeecc19f422dc6cca3e2a41376","group":"regex"},

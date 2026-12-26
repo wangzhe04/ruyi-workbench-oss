@@ -677,14 +677,10 @@ async function mapPool(items, limit, fn) {
   await Promise.all(workers);
   return out;
 }
-async function autoResumeInterruptedRuns() {
-  let config; try { config = await readConfig(); } catch { return; }
-  if (config.autonomyAutoResume !== true) return;
-  let sessionDirs = []; try { sessionDirs = await fsp.readdir(paths.agentRuns, { withFileTypes: true }); } catch { return; }
-  // 第40波:先并发收集全部 (sessionId, interruptedRun) 工作项,再池化处理 —— 旧顺序 for 的每 run 成本
-  // (事件文件读 + 快照写)叠加成分钟级尾延迟。launchPersistedAgentRun 是 void 派发(不等 run 完成),
-  // 并发不会串起引擎进程尖峰(顺序循环的启动本来也就是背靠背)。
-  const workItems = [];
+// Every stored run of every conversation, for the two passes at start; null when the folder of the runs cannot be listed.
+async function storedAgentRuns() {
+  let sessionDirs; try { sessionDirs = await fsp.readdir(paths.agentRuns, { withFileTypes: true }); } catch { return null; }
+  const stored = [];
   await mapPool(sessionDirs.filter(d => d.isDirectory() && safeSessionId(d.name)), 4, async dirent => {
     let runs;
     try { runs = await listAgentRuns(dirent.name); }
@@ -692,10 +688,19 @@ async function autoResumeInterruptedRuns() {
       if (String(error && error.code || '').startsWith('work_data')) {
         try { logEvent({ kind: 'agent_run_recovery_blocked', sessionId: dirent.name, reason: error.code }); } catch { /* Boot diagnostic only. */ }
       }
-      return; // Unknown authority never produces a resume work item.
+      return; // Unknown authority: never resume, interrupt, settle pool proposals or rewrite what cannot be read.
     }
-    for (const run of runs) if (run && run.status === 'interrupted') workItems.push({ sessionId: dirent.name, run });
+    for (const run of runs) if (run) stored.push({ sessionId: dirent.name, run });
   });
+  return stored;
+}
+async function autoResumeInterruptedRuns() {
+  let config; try { config = await readConfig(); } catch { return; }
+  if (config.autonomyAutoResume !== true) return;
+  // 第40波:先并发收集全部 (sessionId, interruptedRun) 工作项,再池化处理 —— 旧顺序 for 的每 run 成本
+  // (事件文件读 + 快照写)叠加成分钟级尾延迟。launchPersistedAgentRun 是 void 派发(不等 run 完成),
+  // 并发不会串起引擎进程尖峰(顺序循环的启动本来也就是背靠背)。
+  const workItems = (await storedAgentRuns() || []).filter(({ run }) => run.status === 'interrupted');
   await mapPool(workItems, 4, async ({ sessionId, run }) => {
       // 对抗轮 P2(#2): boot 自动恢复与 HTTP 服务并发 —— 用户在 UI 重连后手动 resume 同一 run,已注册 live 并开始
       // append 事件;此处若继续用手里这份【陈旧对象】append(seq 与 live 对象重号,破坏严格单调硬承诺 + 客户端按
@@ -732,20 +737,9 @@ async function autoResumeInterruptedRuns() {
 }
 async function markInterruptedAgentRuns() {
   let bootConfig = null; try { bootConfig = await readConfig(); } catch { /* 分级戳降级为跳过,标死不受影响 */ }
-  let sessionDirs = []; try { sessionDirs = await fsp.readdir(paths.agentRuns, { withFileTypes: true }); } catch { return; }
-  // 第40波:与 autoResumeInterruptedRuns 同款并发化 —— 先并发收集 (sessionId, run) 工作项再池化处理。
-  const workItems = [];
-  await mapPool(sessionDirs.filter(d => d.isDirectory() && safeSessionId(d.name)), 4, async dirent => {
-    let runs;
-    try { runs = await listAgentRuns(dirent.name); }
-    catch (error) {
-      if (String(error && error.code || '').startsWith('work_data')) {
-        try { logEvent({ kind: 'agent_run_recovery_blocked', sessionId: dirent.name, reason: error.code }); } catch { /* Boot diagnostic only. */ }
-      }
-      return; // Do not interrupt, settle pool proposals or rewrite an unreadable session.
-    }
-    for (const run of runs) if (run) workItems.push(run);
-  });
+  const stored = await storedAgentRuns();
+  if (!stored) return;
+  const workItems = stored.map(item => item.run);
   // 71b: paused run 的 proposed 池提案在 71b 前没有 Intervention 记录 —— 收集后统一对账补登记(见 mapPool 后)。
   const legacyPoolProposed = []; // { sessionId, runId, item }
   await mapPool(workItems, 4, async run => {

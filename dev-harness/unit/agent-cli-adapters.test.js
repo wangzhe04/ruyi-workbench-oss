@@ -12,7 +12,7 @@
 //       MAX_THINKING_TOKENS、骨架共有项的先后。
 //   [T] 停用的一家(Kimi Code):适配器还在、成员齐全,但一样都不做 —— 起跑、起进程都是同一句拒绝,没有模型清单、没有压缩、不记账。
 //   [P] 事件解析金样:一组 Claude stream-json 行(含 fixtures/fake-claude-long-process.jsonl 与 tools/fake-claude.js
-//       出现过的全部形状),逐行钉死解析结果;适配器解析与兼容出口 parseAgentCliEvent 同步。
+//       出现过的全部形状),逐行钉死解析结果;只经适配器解析。
 //   [U] 用量记账金样:有结果帧 → 真实行(cachedInTok = 读 + 创建);无结果帧 → 估算行;都没有 → 不记。
 //   [M] 其余决定:交互模式、斜杠原样、stdin 送提示、原生子代理工具、续接丢失判定、思考强度显示、旁路观察、回合后用量。
 //   [G] 骨架形状:runClaudeTurn 函数体里不再出现按 CLI 类型分叉的比较。
@@ -31,7 +31,7 @@ process.env.RUYI_HOME = root;
 for (const k of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL', 'MAX_THINKING_TOKENS', 'WCW_CLAUDE_CMDLINE_BUDGET']) delete process.env[k];
 const app = path.resolve(__dirname, '../../ruyi-workbench/app');
 const srv = require(path.join(app, 'server.js'));
-const { AGENT_CLI_ADAPTERS, agentCliAdapter, AGENT_CLI_TYPES, parseAgentCliEvent } = srv;
+const { AGENT_CLI_ADAPTERS, agentCliAdapter, AGENT_CLI_TYPES } = srv;
 const claude = AGENT_CLI_ADAPTERS.claude;
 const kimi = AGENT_CLI_ADAPTERS.kimi;
 const plain = v => JSON.parse(JSON.stringify(v));   // 解析结果里的 undefined 字段(如缺 arguments 的 tool_use.input)按线上 JSON 口径比
@@ -206,7 +206,7 @@ test('[E] 子进程环境金样', () => {
   }
 });
 
-// ---- [P] 事件解析:输入行 → 期望的内部事件(基线 parseAgentCliEvent 的输出) ----
+// ---- [P] 事件解析:输入行 → 期望的内部事件(金样) ----
 const CLAUDE_ROWS = [
   [{ type: 'system', subtype: 'init', session_id: 'sid-A', tools: [], model: 'm' }, [{ kind: 'init', sessionId: 'sid-A', subtype: 'init' }]],
   [{ type: 'system', subtype: 'compact_boundary' }, [{ kind: 'unknown', raw: { type: 'system', subtype: 'compact_boundary' } }]],
@@ -252,14 +252,9 @@ const CLAUDE_ROWS = [
   ['text', [{ kind: 'unknown', raw: 'text' }]],
 ];
 
-test('[P] 事件解析金样(Claude stream-json),适配器与兼容出口同步', () => {
+test('[P] 事件解析金样(Claude stream-json)', () => {
   for (const [row, want] of CLAUDE_ROWS) {
     assert.deepEqual(plain(claude.parseEvent(row)), want, `claude ${JSON.stringify(row).slice(0, 80)}`);
-    assert.deepEqual(plain(parseAgentCliEvent(row, 'claude')), want);
-    assert.deepEqual(plain(parseAgentCliEvent(row)), want, '缺省驱动 = claude');
-  }
-  for (const [row] of CLAUDE_ROWS) {
-    assert.deepEqual(plain(parseAgentCliEvent(row, 'nope')), [{ kind: 'unknown', raw: row }], '未知驱动一律 unknown');
   }
   // 夹具 fixtures/fake-claude-long-process.jsonl(真 CLI 线上形状)逐行可解析,且不产生 unknown。
   const fixture = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'fake-claude-long-process.jsonl'), 'utf8').split(/\r?\n/).filter(Boolean).map(l => JSON.parse(l));
@@ -267,7 +262,6 @@ test('[P] 事件解析金样(Claude stream-json),适配器与兼容出口同步'
   for (const row of fixture) {
     const out = claude.parseEvent(row);
     assert.ok(out.length && out.every(e => e.kind !== 'unknown'), `fixture row ${row.type} 解析为已知事件`);
-    assert.deepEqual(out, parseAgentCliEvent(row, 'claude'));
   }
 });
 

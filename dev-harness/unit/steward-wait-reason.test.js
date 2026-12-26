@@ -9,7 +9,7 @@
 //   ① 四个原因各自单独成立
 //   ② 不在等(pending=0 且 ctx 为空/null/非对象)-> null
 //   ③ 原因单一性:2^4 - 1 = 15 种「至少一个成立」的组合,逐个断言 reason 是优先级最高的那个
-//   ④ 形状:reason 必在 STEWARD_WAIT_REASONS 里;lock 带 blockedBy、slot 带 ahead、
+//   ④ 形状:reason 必是四个原因之一;lock 带 blockedBy、slot 带 ahead、
 //      needs_you/budget 两个可选字段都不带(形状不能随原因偷偷长出别的键)
 //   ⑤ 边界:pending 非数/负数/字符串数字;ahead 缺失或非数 -> 0;lock 只有 sessionId 没有 title;
 //      budget 两个 axis 的人话不同;标签里的尖括号被中和
@@ -31,20 +31,14 @@ const srv = require(path.join(app, 'server.js'));
 let fail = 0;
 const ok = (condition, label) => { if (condition) console.log('PASS ' + label); else { fail++; console.log('FAIL ' + label); } };
 
-const { waitReasonFor, STEWARD_WAIT_REASONS, STEWARD_WAIT_LABELS } = srv;
+const { waitReasonFor } = srv;
+// The four reasons in their order of priority, and the short word each sentence of the server begins with.
+const WAIT_LABELS = Object.freeze({ needs_you: '等你', lock: '等文件夹', budget: '等预算', slot: '等并发位' });
 
 const LOCK = { sessionId: 'sess_holder', title: '周报-W36', cwdKey: 'abc123def456' };
 const BUDGET_TURNS = { axis: 'turns_per_hour', spent: 120, limit: 120 };
 const BUDGET_COST = { axis: 'cost_per_day', spent: 21.5, limit: 20 };
 const SLOT = { ahead: 2 };
-
-/* ═══════════ ⓪ 常量表本身 ═══════════ */
-ok(Array.isArray(STEWARD_WAIT_REASONS) && STEWARD_WAIT_REASONS.length === 4
-  && STEWARD_WAIT_REASONS.join(',') === 'needs_you,lock,budget,slot',
-  '⓪ STEWARD_WAIT_REASONS 就是四个原因,且顺序即优先级(等你>等锁>等预算>等并发位)');
-ok(Object.isFrozen(STEWARD_WAIT_REASONS) && Object.isFrozen(STEWARD_WAIT_LABELS), '⓪ 两张常量表都冻结');
-ok(STEWARD_WAIT_REASONS.every(r => typeof STEWARD_WAIT_LABELS[r] === 'string' && STEWARD_WAIT_LABELS[r]),
-  '⓪ 每个原因都有人话短标签');
 
 /* ═══════════ ① 四个原因各自单独成立 ═══════════ */
 {
@@ -102,10 +96,10 @@ for (const [label, thread, ctx] of [
     waitReasonFor({ pending: 0 }, { budget: BUDGET_COST }),
     waitReasonFor({ pending: 0 }, { slot: SLOT }),
   ];
-  ok(all.every(w => w && STEWARD_WAIT_REASONS.includes(w.reason)), '④ reason 必在 STEWARD_WAIT_REASONS 白名单里');
+  ok(all.every(w => w && Object.keys(WAIT_LABELS).includes(w.reason)), '④ reason 必是四个原因之一');
   ok(all.every(w => typeof w.label === 'string' && w.label.length > 0 && w.label.length <= 120),
     '④ 每种原因都给出一句非空、不失控的人话');
-  ok(all.every(w => w.label.startsWith(STEWARD_WAIT_LABELS[w.reason])), '④ 人话以该原因的短标签开头(UI 可只取短标签)');
+  ok(all.every(w => w.label.startsWith(WAIT_LABELS[w.reason])), '④ 人话以该原因的短标签开头(UI 可只取短标签)');
   const lock = all[1];
   ok(Object.keys(lock).sort().join(',') === 'blockedBy,label,reason', '④ lock 的键恰好是 {reason,label,blockedBy}');
   const slot = all[3];

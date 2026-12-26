@@ -14,12 +14,13 @@ const python = [process.env.RUYI_BUNDLED_PYTHON, 'python', 'python3'].filter(Boo
 if (python) process.env.RUYI_BUNDLED_PYTHON = python;
 const needsPython = { skip: python ? false : 'no Python' };
 const rg = cp.spawnSync('rg', ['--version'], { windowsHide: true }).status === 0, needsRg = { skip: rg ? false : 'no rg: what only rg can find or count is not to be had here' };
-const app = require('../lib/server-internals').loadServerInternals(['DocumentSearch', 'FileVisualIo', 'toolCall', 'zipWrite', 'killAllMcpClients', 'encodeModelToolResult'], { withEval: true });
+const { zipWrite } = require('../lib/zip-write');
+const app = require('../lib/server-internals').loadServerInternals(['DocumentSearch', 'FileVisualIo', 'toolCall', 'killAllMcpClients', 'encodeModelToolResult'], { withEval: true });
 after(() => { try { app.killAllMcpClients(); } catch {} try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch {} });
 
 let n = 0;
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const word = (...lines) => app.zipWrite([{ name: 'word/document.xml', data: Buffer.from(`<w:document xmlns:w="${W}"><w:body>${lines.map(line => `<w:p><w:r><w:t>${line}</w:t></w:r></w:p>`).join('')}</w:body></w:document>`, 'utf8') }]);
+const word = (...lines) => zipWrite([{ name: 'word/document.xml', data: Buffer.from(`<w:document xmlns:w="${W}"><w:body>${lines.map(line => `<w:p><w:r><w:t>${line}</w:t></w:r></w:p>`).join('')}</w:body></w:document>`, 'utf8') }]);
 function folder(files) {
   const ws = path.join(root, 'w' + (++n)); fs.mkdirSync(ws, { recursive: true });
   for (const [name, bytes] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(ws, name)), { recursive: true }); fs.writeFileSync(path.join(ws, name), bytes); }

@@ -15,6 +15,7 @@ const vm = require('node:vm');
 const cp = require('node:child_process');
 const { constBlock, functionBlock } = require('../lib/source-slice');
 const { killOwnTree } = require('../lib/kill-own-tree');
+const { presentPath } = require('../lib/memory-present-path');
 
 const SRC = path.resolve(__dirname, '../../ruyi-workbench/app/src');
 const read = name => fs.readFileSync(path.join(SRC, name), 'utf8');
@@ -74,8 +75,7 @@ test('S1 guard wrapper marks whatever a caller check throws, whatever its code',
 });
 
 function memoryRecall(score) {
-  const c = policyContext();
-  const factory = vm.runInContext(read('06hc-memory-semantic.js') + '\nMemorySemanticRecall;', c);
+  const { factory } = presentPath();
   const entries = [{ id: 'a' }, { id: 'rule-fill' }, { id: 'b' }], fillKeys = new Set(['rule-fill']);
   const host = { fallback: () => ({ entries, fillKeys }), enabled: () => true, lexical: () => [{ entry: entries[0], shared: 1 }, { entry: entries[2], shared: 1 }],
     key: entry => entry.id, text: entry => entry.id, score };
@@ -86,30 +86,31 @@ test('S1 memory rerank: runtime failure falls back to the keyword baseline and r
   for (const thrown of [fault('semantic.owner_identity'), Error('semantic.untrusted_codec_result')]) {
     const phases = [];
     const f = memoryRecall(async () => { throw thrown; });
-    const result = await f.recall.rank([], 'query', 4, {}, { scopeId: 'p', check: async phase => { phases.push(phase); } });
+    const result = await f.recall.rank(f.entries, 'query', 4, {}, { scopeId: 'p', check: async phase => { phases.push(phase); } });
     assert.equal(result.entries, f.entries, 'baseline order kept');
     assert.equal(result.semantic.status, 'unavailable');
     assert.deepEqual({ ...result.semantic.fallback }, { reason: 'unavailable', method: 'existing-recall' });
     assert.deepEqual(phases, ['start', 'finish'], 'the fallback still revalidates before returning');
   }
+  // 06ha only answers its own states. Anything else must still leave the keyword list as it was.
   const malformed = memoryRecall(async () => ({ status: 'mystery' }));
-  assert.equal((await malformed.recall.rank([], 'query', 4, {}, {})).semantic.status, 'unavailable', 'malformed score result degrades too');
+  assert.equal((await malformed.recall.rank(malformed.entries, 'query', 4, {}, { scopeId: 'p' })).entries, malformed.entries);
 });
 
 test('S1 memory rerank: guard failures from the caller check and cancellation still propagate', async () => {
   const stale = fault('memory_semantic.stale');
   const viaGuard = memoryRecall(async (_q, _t, options) => { await options.beforeEncode(); return { status: 'ready', scores: [1, 0] }; });
-  await assert.rejects(viaGuard.recall.rank([], 'query', 4, {}, { check: async phase => { if (phase === 'finish') throw stale; } }), e => e === stale);
+  await assert.rejects(viaGuard.recall.rank(viaGuard.entries, 'query', 4, {}, { scopeId: 'p', check: async phase => { if (phase === 'finish') throw stale; } }), e => e === stale);
   // A check failure with an arbitrary code still counts as a guard once it went through beforeEncode.
   const revoked = Error('source revoked');
-  await assert.rejects(viaGuard.recall.rank([], 'query', 4, {}, { check: async phase => { if (phase === 'finish') throw revoked; } }), e => e === revoked);
+  await assert.rejects(viaGuard.recall.rank(viaGuard.entries, 'query', 4, {}, { scopeId: 'p', check: async phase => { if (phase === 'finish') throw revoked; } }), e => e === revoked);
   const privacy = memoryRecall(async () => { throw fault('privacy.disclosure_dirty'); });
-  await assert.rejects(privacy.recall.rank([], 'query', 4, {}, {}), { code: 'privacy.disclosure_dirty' });
+  await assert.rejects(privacy.recall.rank(privacy.entries, 'query', 4, {}, { scopeId: 'p' }), { code: 'privacy.disclosure_dirty' });
   const workData = memoryRecall(async () => { throw fault('work_data.key_locked'); });
-  await assert.rejects(workData.recall.rank([], 'query', 4, {}, {}), { code: 'work_data.key_locked' });
+  await assert.rejects(workData.recall.rank(workData.entries, 'query', 4, {}, { scopeId: 'p' }), { code: 'work_data.key_locked' });
   const controller = new AbortController();
   const cancelled = memoryRecall(async () => { controller.abort(); throw fault('semantic.owner_identity'); });
-  await assert.rejects(cancelled.recall.rank([], 'query', 4, {}, { signal: controller.signal }), { code: 'semantic.owner_identity' });
+  await assert.rejects(cancelled.recall.rank(cancelled.entries, 'query', 4, {}, { scopeId: 'p', signal: controller.signal }), { code: 'semantic.owner_identity' });
 });
 
 test('S1 explicit memory search: runtime failure returns keyword matches with unavailable status', async () => {
@@ -120,7 +121,7 @@ test('S1 explicit memory search: runtime failure returns keyword matches with un
   assert.equal(result.semantic.fallback.reason, 'unavailable');
   const stale = fault('memory_semantic.stale');
   const guarded = memoryRecall(async (_q, _t, options) => { await options.beforeEncode(); return { status: 'ready', scores: [] }; });
-  await assert.rejects(guarded.recall.search(guarded.entries, 'query', 20, {}, { check: async phase => { if (phase === 'finish') throw stale; } }), e => e === stale);
+  await assert.rejects(guarded.recall.search(guarded.entries, 'query', 20, {}, { scopeId: 'p', check: async phase => { if (phase === 'finish') throw stale; } }), e => e === stale);
 });
 
 test('S18 cold model loading past the deadline reports loading, not timeout', async () => {

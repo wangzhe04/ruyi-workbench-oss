@@ -2775,43 +2775,7 @@ function fenceSafeSlice(text, room) {
   return cut.replace(/\s+$/g, '');
 }
 
-// 段内收缩(保围栏): 「头部\n<fence>\n条目行…\n</fence>」结构的段优先在围栏内按行截断并补截断标记,保住
-// 闭合围栏与头部;连外壳(头+开/关标签+标记)都放不下才整段返回 ''(由调用方走 fits-or-drop)。供预算紧张
-// 时收缩技能索引段,替代裸 slice 留半个围栏。
-function shrinkFencedSection(text, room) {
-  const s = String(text || '');
-  if (s.length <= room) return s;
-  const openM = s.match(/<([a-zA-Z][a-zA-Z0-9-]*)>/);
-  if (!openM) return fenceSafeSlice(s, room);
-  const closeTag = `</${openM[1]}>`;
-  if (!s.endsWith(closeTag)) return fenceSafeSlice(s, room); // 非「围栏收尾」结构,回退通用围栏安全截断
-  const openEnd = openM.index + openM[0].length;
-  const TRUNC = '\n…（索引已截断）';
-  const shell = openEnd + closeTag.length + TRUNC.length;
-  if (room < shell + 8) return ''; // 连外壳都放不下 → 整体丢弃
-  let inner = s.slice(openEnd, s.length - closeTag.length).slice(0, room - shell);
-  const lastNl = inner.lastIndexOf('\n');
-  if (lastNl > 0) inner = inner.slice(0, lastNl); // 不切断一条条目行
-  return s.slice(0, openEnd) + inner + TRUNC + closeTag;
-}
-
-// v1 技能体系: 把「用户自定义 append」与「技能索引」合成为一个 --append-system-prompt 串，整体钳到 limit。
-// 「技能段先截」: 优先保住用户的 appendSystemPrompt(config 侧已各自钳 8000),剩余空间才给技能索引。
-// cmd8191 防线: 技能段收缩走 shrinkFencedSection(栏内截断保闭合),用户段走 fenceSafeSlice —— 绝不裸切留半个围栏。
-function clampAppendWithSkills(userAppend, skillSec, limit) {
-  const u = String(userAppend || '');
-  let s = String(skillSec || '');
-  if (!s) return fenceSafeSlice(u, limit);
-  if (!u) return shrinkFencedSection(s, limit);
-  const SEP = '\n\n';
-  const room = limit - u.length - SEP.length;
-  if (room <= 0) return fenceSafeSlice(u, limit); // 没空间放技能 → 只保用户 append
-  if (s.length > room) s = shrinkFencedSection(s, room);
-  if (!s) return fenceSafeSlice(u, limit); // 技能段连外壳都放不下 → 整体舍弃,保用户 append
-  return u + SEP + s;
-}
-
-// v2 跨会话记忆(P3-2): 记忆段追加。与技能段(clampAppendWithSkills 会中截)不同,记忆段要么整体放入、要么整体
+// v2 跨会话记忆(P3-2): 记忆段追加,要么整体放入、要么整体
 // 丢弃——中途截断会切掉闭合的 </workbench-memory>,留下悬空开围栏,破坏「不可信参考带」边界与伪造围栏中和防线。
 // 放不下整段就当没有记忆(与注释/README 的「没空间则整体丢弃」契约一致)。base 自身超限时按 limit 截断(只损已有内容)。
 function appendMemorySection(base, memSec, limit) {

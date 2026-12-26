@@ -13,7 +13,8 @@ fs.mkdirSync(data, { recursive: true });
 const python = [process.env.RUYI_BUNDLED_PYTHON, 'python', 'python3'].filter(Boolean).map(exe => { const r = cp.spawnSync(exe, ['-I', '-B', '-c', 'import zipfile, sys; print(sys.executable)'], { windowsHide: true, encoding: 'utf8', timeout: 20000 }); return r.status === 0 ? r.stdout.trim() : ''; }).find(Boolean);
 if (python) process.env.RUYI_BUNDLED_PYTHON = python;
 // A search here has no time for documents at all: everything that is found was read in the background.
-const app = require('../lib/server-internals').loadServerInternals(['DocumentReading', 'DocumentReadingHooks', 'FileVisualIo', 'PrivacyGateway', 'WorkDataMaintenanceHooks', 'ServerOwnership', 'toolCall', 'zipWrite', 'createSession', 'saveSession', 'readConfig', 'writeConfig', 'killAllMcpClients'],
+const { zipWrite } = require('../lib/zip-write');
+const app = require('../lib/server-internals').loadServerInternals(['DocumentReading', 'DocumentReadingHooks', 'FileVisualIo', 'PrivacyGateway', 'WorkDataMaintenanceHooks', 'ServerOwnership', 'toolCall', 'createSession', 'saveSession', 'readConfig', 'writeConfig', 'killAllMcpClients'],
   { withEval: true, transform: source => { const from = 'const SEARCH_DOCUMENTS_SECONDS = 12;'; assert.equal(source.split(from).length, 2); return source.replace(from, 'const SEARCH_DOCUMENTS_SECONDS = 0;').replace('matches.length ? 5 : known >= 60 ? 4 :', 'matches.length ? 0 : known >= 60 ? 0 :'); } });
 after(() => { try { app.DocumentReadingHooks.stop?.(); app.killAllMcpClients(); } catch {} try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch {} });
 
@@ -136,7 +137,7 @@ test('a thread that is opened again goes on where it last searched documents', a
 });
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const word = text => app.zipWrite([{ name: 'word/document.xml', data: Buffer.from(`<w:document xmlns:w="${W}"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`, 'utf8') }]);
+const word = text => zipWrite([{ name: 'word/document.xml', data: Buffer.from(`<w:document xmlns:w="${W}"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`, 'utf8') }]);
 test('in the program itself: a search finds nothing, a little later the same one finds it', { skip: python ? false : 'no Python' }, async () => {
   const ws = path.join(root, 'works'), other = path.join(root, 'elsewhere'); fs.mkdirSync(ws); fs.mkdirSync(other); for (let i = 0; i < 5; i += 1) fs.writeFileSync(path.join(ws, `scan ${i}.docx`), word('违约金 ' + i)); fs.writeFileSync(path.join(other, 'x.docx'), word('违约金'));
   const session = await app.createSession({ cwd: ws }), ctx = where => ({ session: { ...session, cwd: where }, sessionId: session.id, workingDir: where, turnSeq: 1, config: {} });

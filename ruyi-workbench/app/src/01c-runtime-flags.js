@@ -172,7 +172,7 @@ function execResultCacheEnabled(config) {
 }
 
 // 113a: 记忆召回的离线向量层唯一判定（resolveMemoryPreflight 共用）。
-// 关时 rankRelevantMemories 原样走，开时才做词法×向量的 RRF 融合。
+// 关时纯词法排序原样走，开时才做词法×向量的 RRF 融合。
 function memoryVectorRecallEnabled(config) {
   return !!(config && config.runtimeMemoryVectorRecallV1 === true);
 }

@@ -7860,13 +7860,6 @@ function bridgedWriteRelativePathArg(bridgedName, args) {
   }
   return null;
 }
-// 单目标兼容层(保留原契约:返回首个目标 {path, mode} 或 null)。既有 e2e 直测此签名;多目标工具(move_file)
-// 由此返回其第一条(source delete)。新代码应改用 collectBridgedWriteTargets(复数,全目标)。
-function collectBridgedWriteTarget(bridgedName, args) {
-  const targets = collectBridgedWriteTargets(bridgedName, args);
-  return targets.length ? targets[0] : null;
-}
-
 // ============================================================================
 // 第 116 波 116g(27 号文 §3.1「事项跨会话升格」):事项(Mission)容器。
 //
