@@ -193,14 +193,16 @@ const SecondFolder = (() => {
   const readOnly = id => change(id, row => (row.real ? { ...row, edit: false } : row.earlier.length ? row : null));
   const remove = id => change(id, row => { const earlier = past(row); return earlier.length ? { earlier } : null; });
   // The conversation goes on in a new thread because the person pressed for another folder or an own copy (13bt): that thread keeps the second
-  // folder with the same right, checked like a new one. -> '' if it does or there is none, else the name of the one that stays behind.
+  // folder, checked like a new one. With the same right, except: where it did not count because the old own folder was it or lay in it, it goes
+  // along read only, or it would open what the old thread never had. -> '' if it goes along or there is none, else the name of the one that stays behind.
   async function carry(old, next, config) {
     const row = rowOf(old?.id);
     if (!row?.real) return '';
     const name = path.basename(row.path) || row.path;
     try {
       if (objection(row.path, next, config) || key(real(row.path)) !== key(row.real)) return name;
-      await change(next.id, () => ({ path: row.path, real: row.real, edit: row.edit, at: nowIso(), earlier: [] }));
+      const edit = row.edit && !inside(mainOf(old, config, row.real), row.real);
+      await change(next.id, () => ({ path: row.path, real: row.real, edit, at: nowIso(), earlier: [] }));
       return '';
     } catch { return name; }   // the list cannot be written: said, and the move goes on
   }

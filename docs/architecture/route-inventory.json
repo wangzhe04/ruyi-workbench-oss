@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T08:26:54.369Z",
+  "generatedAt": "2026-12-26T09:39:20.246Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -6401,6 +6401,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\run-health.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\spawn-background-dag.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
@@ -6465,6 +6466,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\run-health.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-multistep.browser.e2e.js",
@@ -6520,6 +6522,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\run-health.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-multistep.browser.e2e.js",
@@ -6575,6 +6578,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\run-health.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-multistep.browser.e2e.js",
@@ -6630,6 +6634,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\run-health.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-multistep.browser.e2e.js",

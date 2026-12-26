@@ -185,4 +185,13 @@ test('the thread that goes on keeps the second folder with the same right; one t
     if (readOnly === null) fs.renameSync(more + '-away', more);
     assert.deepEqual(await has(old), [more, 'ok', !readOnly], 'the old one keeps its own');
   }
+  // It did not count: the own folder lay in it, or was it. It may not be changed in the new thread, where it would count.
+  const docs = path.join(repo, 'docs');
+  for (const [cwd, second, state] of [[docs, repo, 'inside'], [docs, docs, 'own']]) {
+    const old = await thread(cwd, 'How are you?'); await F.add(old, second);
+    assert.equal((await has(old))[1], state);
+    let moved;
+    await whileOneWorks(async () => { moved = await own(old, { uncommitted: true }); });
+    assert.equal(moved.moved, true); assert.deepEqual([await has(moved.sessionId), moved.secondFolderLost], [[second, 'ok', false], undefined], state);
+  }
 });

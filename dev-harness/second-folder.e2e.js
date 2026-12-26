@@ -9,6 +9,8 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   H  A helper of the thread may write there and is told, and a thread that lives in the folder hears of it.
 //   C  Claude Code is started with --add-dir for it; read only as a rule for its file tools; and it is told so.
 //   R  It is kept beside the threads, and a deleted thread leaves nothing. (What a real 3.3 does with the file was tried by hand.)
+//   M  Helpers with a copy of the whole project, the own folder in the read only second folder, which is the repository: what they changed beside the own
+//      folder is not merged, by itself or with the button on the card.
 // The rules themselves: unit/second-folder.test.js. The page: second-folder.browser.e2e.js.
 const fs = require('fs'), os = require('os'), path = require('path');
 const { createRunner } = require('./lib/harness'), { openLab } = require('./lib/one-folder-lab');
@@ -55,6 +57,23 @@ async function main() {
     const file = path.join(lab.data, 'sessions', '_second-folders-v1.json'), kept = JSON.parse(fs.readFileSync(file, 'utf8')); ok(kept.threads[one]?.path === more && !kept.threads[imported], 'R it is kept beside the threads: ' + Object.keys(kept.threads).length);
     ok(!JSON.stringify(await lab.api('/api/sessions')).includes('_second-folders') && !fs.readFileSync(path.join(lab.data, 'sessions', one + '.json'), 'utf8').includes('by-another'), 'R the list of threads does not show it as one');
     const gone = await lab.api('/api/sessions/' + one, undefined, 'DELETE'); ok(gone.status === 200, 'R deleted'); await lab.until('nothing is left of it', () => !JSON.parse(fs.readFileSync(file, 'utf8')).threads[one]); ok((await look(one)).status === 404, 'R a deleted thread leaves nothing');
+    // Threads in full auto: a helper that cannot ask may run commands.
+    const repo = lab.project('kunde', { files: { 'contract.txt': 'signed', 'old.txt': 'signed' } }), draft = path.join(repo, 'draft'); fs.mkdirSync(draft); fs.writeFileSync(path.join(draft, 'text.txt'), 't');
+    lab.git(repo, 'init', '-q', '-b', 'main'); for (const row of [['user.name', 'U'], ['user.email', 'u@x'], ['core.autocrlf', 'false']]) lab.git(repo, 'config', ...row); lab.git(repo, 'add', '-A'); lab.git(repo, 'commit', '-qm', 'start');
+    const at = name => (fs.existsSync(path.join(repo, name)) ? fs.readFileSync(path.join(repo, name), 'utf8') : null), untouched = () => at('contract.txt') === 'signed' && at('old.txt') === 'signed' && at('new.txt') === null;
+    const heldThread = async title => { const id = await open(title, { engineRoute: { engine: 'openai', providerId: 'fake', model: 'fake-model' } }); picks(repo); await say(id, 'add'); await say(id, 'read_only'); await lab.api('/api/sessions/' + id, { cwd: draft, permissionMode: 'bypass', confirm: true }, 'PATCH'); ok((await look(id)).folder.held === true, 'M the own folder lies in the read only one'); return id; };
+    const command = { call: ['powershell_run', { command: 'Get-ChildItem -Name', timeoutMs: 60000 }] }, beside = [{ call: ['file_write', { path: '../contract.txt', content: 'by a helper' }] }, { call: ['file_delete', { path: '../old.txt' }] }, { call: ['file_write', { path: '../new.txt', content: 'by a helper' }] }];
+    const orchestrate = async (thread, mark, nodes) => { lab.plan[mark] = [{ call: ['orchestrate_agents', { nodes: nodes.map(([id, more]) => ({ id, task: 'MARK ' + id, engine: 'openai', toolTier: 'exec', ...more })) }] }]; await (await fetch(lab.address + '/api/chat/stream', { method: 'POST', headers: { 'content-type': 'application/json', 'x-wcw-token': lab.token() }, body: JSON.stringify({ sessionId: thread, cwd: draft, message: 'MARK ' + mark }) })).text(); return lab.steps[mark]?.[0]?.result; };
+    lab.plan.besides = [command, ...beside]; lab.plan.inside = [command, { call: ['file_write', { path: 'own.txt', content: 'by a helper' }] }];
+    const both = await orchestrate(await heldThread('at once'), 'both', [['besides'], ['inside']]), told = JSON.stringify(both);
+    ok(lab.steps.besides?.every(step => step.result?.ok !== false), 'M in its copy the helper could change what lies beside: ' + String(JSON.stringify(lab.steps.besides)).slice(0, 600));
+    ok(untouched(), 'M nothing beside the own folder was merged: ' + JSON.stringify([at('contract.txt'), at('old.txt'), at('new.txt')])); ok(at('draft/own.txt') === 'by a helper', 'M what was changed in the own folder was');
+    ok(['contract.txt', 'old.txt', 'new.txt'].every(name => told.includes(name)), 'M the thread is told what was not merged: ' + told.slice(0, 900));
+    lab.plan.card = [...beside, { call: ['file_write', { path: 'card.txt', content: 'by a helper' }] }];
+    const card = await heldThread('on the card'), onCard = await orchestrate(card, 'kept', [['card', { isolation: 'worktree' }]]);
+    ok(untouched() && at('draft/card.txt') === null, 'M kept on the card: nothing is merged yet');
+    const pressed = await lab.api('/api/agent-runs/' + onCard?.runId, { sessionId: card, action: 'apply_isolation', nodeId: 'card' });
+    ok(untouched() && at('draft/card.txt') === 'by a helper', 'M the button on the card merges the own folder only: ' + JSON.stringify(pressed).slice(0, 600));
     ok(!lab.errors.length && !lab.fake.errors.length, 'the script of the model ran through: ' + [...lab.errors, ...lab.fake.errors.map(error => error.message)].join('; '));
   } finally { await lab.close(); fs.rmSync(own, { recursive: true, force: true }); }
 }

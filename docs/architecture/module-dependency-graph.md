@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 189 | 5962 | 5919 | 1280 | 66 | 0 | 1 |
+| 189 | 5963 | 5923 | 1280 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -103,7 +103,7 @@
 | 85 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
 | 86 | `05a-cli-live-rights.js` | engine | 4 | 0 | 0 |
 | 87 | `05b-cli-turn-prep.js` | engine | 9 | 8 | 3 |
-| 88 | `05-claude-engine.js` | engine | 94 | 154 | 29 |
+| 88 | `05-claude-engine.js` | engine | 94 | 155 | 29 |
 | 89 | `06-provider-engine.js` | engine | 183 | 94 | 21 |
 | 90 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 91 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
@@ -135,7 +135,7 @@
 | 117 | `10b-turn-end.js` | orchestration | 1 | 46 | 9 |
 | 118 | `10c-activity-record.js` | orchestration | 1 | 30 | 12 |
 | 119 | `10c-document-search.js` | orchestration | 1 | 0 | 0 |
-| 120 | `11-native-tools.js` | tools | 361 | 77 | 15 |
+| 120 | `11-native-tools.js` | tools | 362 | 77 | 15 |
 | 121 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
 | 122 | `11c-file-visual-io.js` | tools | 1 | 3 | 3 |
 | 123 | `11d-media-inspection.js` | tools | 1 | 7 | 4 |
@@ -143,8 +143,8 @@
 | 125 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 126 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
 | 127 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
-| 128 | `12-tool-dispatch.js` | tools | 208 | 304 | 35 |
-| 129 | `12b-agent-sub-workspaces.js` | tools | 170 | 55 | 14 |
+| 128 | `12-tool-dispatch.js` | tools | 208 | 305 | 35 |
+| 129 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
 | 130 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 131 | `13-http-router.js` | transport | 81 | 293 | 38 |
 | 132 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
@@ -449,7 +449,7 @@
 | `04kc-media-modules.js` | `01-config.js` | backward | `readConfig` |
 | `04kc-media-modules.js` | `04ja-hyperlink-modules.js` | backward | `RuyiHyperLinkModules` |
 | `04kc-media-modules.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
-| `05-claude-engine.js` | `00-boot.js` | backward | `EventStreamHooks`, `InternalMcpHooks`, `ObservationRecoveryHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SemanticFailurePolicy`, `SessionExecutionHooks`, `ThreadWorkspace`, `URL`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `appendUsageLedger`, `claudeCostFields`, `computeProviderCost`, `cp`, `createCappedDiagnosticText`, `createNdjsonLineFeeder`, `crypto`, `dataRoot`, `fsp`, `makeId`, `normalizePricing`, `nowIso`, `path`, `paths`, `runKeyedChain`, `safeJsonParse` |
+| `05-claude-engine.js` | `00-boot.js` | backward | `EventStreamHooks`, `InternalMcpHooks`, `ObservationRecoveryHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SemanticFailurePolicy`, `SessionExecutionHooks`, `ThreadWorkspace`, `URL`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `appendUsageLedger`, `claudeCostFields`, `computeProviderCost`, `cp`, `createCappedDiagnosticText`, `createNdjsonLineFeeder`, `crypto`, `dataRoot`, `fsp`, `makeId`, `normalizePricing`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeJsonParse` |
 | `05-claude-engine.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_CLI_TOOL_PREFIX` |
 | `05-claude-engine.js` | `01-config.js` | backward | `agentCliLauncherUsable`, `atomicWriteJson`, `buildUserEnvelope`, `decodeClaudeCliText`, `effectiveAnthropicEnv`, `generateSessionMcpConfig`, `isAskUserTool`, `normalizeVisionHistoryBudgetMiB`, `prepareAgentCliSpawn`, `readConfig`, `selectedAgentCli`, `writeToChild` |
 | `05-claude-engine.js` | `01d-win-cmdline.js` | backward | `CMD_EXE_LINE_LIMIT`, `CMD_LINE_QUOTE_MARGIN`, `cmdLineBudgetFor`, `cmdLineBudgetSeam`, `isBatchLauncher`, `launchOptions`, `quoteWinArg`, `spawnCmdLineLength` |
@@ -793,7 +793,7 @@
 | `12-tool-dispatch.js` | `08-agent-runs.js` | backward | `BUILTIN_AGENT_WORKFLOWS`, `getAgentWorkflows` |
 | `12-tool-dispatch.js` | `10-context-governance.js` | backward | `ToolPreparedMedia`, `observationCandidateKey`, `observationCommittedMessages`, `observationMainReadAllowed`, `observationOpenRawRef`, `observationProjectedRange`, `observationProjectedSpans`, `observationResultChecks`, `observationResultFinal`, `observationResultMark`, `observationSealRawRef`, `providerTurnQuotaKey`, `rehydrateObservation`, `searchObservationSnapshots`, `toolResultBudgetChars`, `toolResultCharCap` |
 | `12-tool-dispatch.js` | `10c-document-search.js` | backward | `DocumentSearch` |
-| `12-tool-dispatch.js` | `11-native-tools.js` | backward | `NativeSourceHooks`, `PATTERN_BOTH_WAYS`, `READ_PAGE_JSON_BUDGET`, `REGEX_SCAN_MAX_MS`, `REGEX_SCAN_WORKER_SRC`, `ZIP_MAX_ENTRIES`, `ZIP_MAX_SINGLE_FILE`, `ZIP_MAX_TOTAL`, `adaptiveCatalogForMcp`, `binaryReadHint`, `boundedReadPage`, `classifyListPattern`, `claudeMdAudit`, `codeReviewScan`, `codebaseSymbolSearch`, `dataProfile`, `dataProfileRaw`, `debugHypothesis`, `dependencyInventory`, `describeFsWriteError`, `docsSearch`, `downloadFileNameFrom`, `embeddedIpv4FromV6`, `explicitAllowDirs`, `explicitSegmentsOfGlob`, `explicitSegmentsOfRegex`, `firstHits`, `frontendAudit`, `gitCommit`, `gitDiff`, `gitLog`, `gitStatus`, `globToRegExp`, `guardDownloadDest`, `holdsWords`, `httpGetGuarded`, `httpRequest`, `isBinaryReadPath`, `isPrivateAddress`, `levenshtein`, `localTargetHint`, `maybeGroup`, `normalizeGlobPatternForRoot`, `normalizeSearchPattern`, `otherDocumentsUnread`, `powershellMissingOr`, `privacyReadTextWindow`, `privacySourceActive`, `privacySourceLine`, `privacySourceLineOffsets`, `privacySourceMark`, `privacySourceViews`, `probeRgAsync`, `prunedDirsHint`, `readIfExists`, `regexScanFilesBounded`, `runGit`, `searchFileContent`, `shellKillAndWait`, `shellList`, `shellMcpChildGuard`, `shellPoll`, `shellSend`, `shellStart`, `ssrfCheck`, `walkDepthHint`, `walkEnvelopeEntries`, `walkFiles`, `walkTruncationHint`, `webFetch`, `webFetchFailMessage`, `webSearch`, `zipCollectEntries`, `zipReadCentralDir`, `zipReadEntryDataAsync`, `zipWriteAsync` |
+| `12-tool-dispatch.js` | `11-native-tools.js` | backward | `NativeSourceHooks`, `PATTERN_BOTH_WAYS`, `READ_PAGE_JSON_BUDGET`, `REGEX_SCAN_MAX_MS`, `REGEX_SCAN_WORKER_SRC`, `ZIP_MAX_ENTRIES`, `ZIP_MAX_SINGLE_FILE`, `ZIP_MAX_TOTAL`, `adaptiveCatalogForMcp`, `binaryReadHint`, `boundedReadPage`, `classifyListPattern`, `claudeMdAudit`, `codeReviewScan`, `codebaseSymbolSearch`, `dataProfile`, `dataProfileRaw`, `debugHypothesis`, `dependencyInventory`, `describeFsWriteError`, `docsSearch`, `downloadFileNameFrom`, `embeddedIpv4FromV6`, `explicitAllowDirs`, `explicitSegmentsOfGlob`, `explicitSegmentsOfRegex`, `firstHits`, `frontendAudit`, `gitCommit`, `gitDiff`, `gitLog`, `gitNamedFile`, `gitStatus`, `globToRegExp`, `guardDownloadDest`, `holdsWords`, `httpGetGuarded`, `httpRequest`, `isBinaryReadPath`, `isPrivateAddress`, `levenshtein`, `localTargetHint`, `maybeGroup`, `normalizeGlobPatternForRoot`, `normalizeSearchPattern`, `otherDocumentsUnread`, `powershellMissingOr`, `privacyReadTextWindow`, `privacySourceActive`, `privacySourceLine`, `privacySourceLineOffsets`, `privacySourceMark`, `privacySourceViews`, `probeRgAsync`, `prunedDirsHint`, `readIfExists`, `regexScanFilesBounded`, `runGit`, `searchFileContent`, `shellKillAndWait`, `shellList`, `shellMcpChildGuard`, `shellPoll`, `shellSend`, `shellStart`, `ssrfCheck`, `walkDepthHint`, `walkEnvelopeEntries`, `walkFiles`, `walkTruncationHint`, `webFetch`, `webFetchFailMessage`, `webSearch`, `zipCollectEntries`, `zipReadCentralDir`, `zipReadEntryDataAsync`, `zipWriteAsync` |
 | `12-tool-dispatch.js` | `11b-file-text-io.js` | backward | `FileTextIo` |
 | `12-tool-dispatch.js` | `11c-file-visual-io.js` | backward | `FileVisualIo` |
 | `12-tool-dispatch.js` | `11d-media-inspection.js` | backward | `MediaInspection` |
@@ -803,7 +803,7 @@
 | `12b-agent-sub-workspaces.js` | `00c-program-start.js` | backward | `programToStart` |
 | `12b-agent-sub-workspaces.js` | `02-session-store.js` | backward | `JOURNAL_MAX_BEFORE_BYTES`, `journalBytesImage`, `journalDropEntries`, `journalRecordMany`, `journalRemoveFolders`, `journalResolveTurnSeq`, `loadSession`, `reserveWorkspaceJournalFiles` |
 | `12b-agent-sub-workspaces.js` | `02f-turn-effect-kinds.js` | backward | `unwrapToolInvokeCall` |
-| `12b-agent-sub-workspaces.js` | `03-bridge-guard.js` | backward | `guardFileToolPath`, `invalidFileName`, `pathWithinRoot`, `privacyLocalIo`, `realpathForContainment` |
+| `12b-agent-sub-workspaces.js` | `03-bridge-guard.js` | backward | `SecondFolderHooks`, `guardFileToolPath`, `invalidFileName`, `normalizeGuardPath`, `pathWithinRoot`, `privacyLocalIo`, `realpathForContainment` |
 | `12b-agent-sub-workspaces.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `12b-agent-sub-workspaces.js` | `04-desktop-shell.js` | backward | `DesktopShell` |
 | `12b-agent-sub-workspaces.js` | `04-permission-runtime.js` | backward | `killChildTree`, `logEvent` |

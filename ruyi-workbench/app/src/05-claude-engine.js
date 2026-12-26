@@ -190,10 +190,11 @@ function recoveryAfterSummary(messages) {
 }
 
 // The further folders of the settings for Claude Code. One that the second folder of the thread does not allow to be changed is left out:
-// Claude Code would change it without asking (03ab).
+// Claude Code would change it without asking (03ab). Claude Code reads a leading ~ as the home folder, so it is asked about as that.
 function claudeExtraDirs(session, config, workingDir) {
   const listed = Array.isArray(config.additionalDirectories) ? config.additionalDirectories : [];
-  return listed.filter(dir => dir && dir !== workingDir && !SecondFolderHooks.bars?.(path.resolve(workingDir || '.', dir), session, config));
+  const meant = dir => path.resolve(workingDir || '.', dir.replace(/^~(?=$|[\\/])/, () => os.homedir()));
+  return listed.filter(dir => dir && dir !== workingDir && !SecondFolderHooks.bars?.(meant(dir), session, config));
 }
 async function runClaudeTurn({
   session, message, attachments, cwd, onEvent, config: turnConfig, driverAuto, agentTeam, messageMeta, executionOwner,

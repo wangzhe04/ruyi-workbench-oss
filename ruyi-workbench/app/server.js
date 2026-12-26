@@ -27658,14 +27658,16 @@ const SecondFolder = (() => {
   const readOnly = id => change(id, row => (row.real ? { ...row, edit: false } : row.earlier.length ? row : null));
   const remove = id => change(id, row => { const earlier = past(row); return earlier.length ? { earlier } : null; });
   // The conversation goes on in a new thread because the person pressed for another folder or an own copy (13bt): that thread keeps the second
-  // folder with the same right, checked like a new one. -> '' if it does or there is none, else the name of the one that stays behind.
+  // folder, checked like a new one. With the same right, except: where it did not count because the old own folder was it or lay in it, it goes
+  // along read only, or it would open what the old thread never had. -> '' if it goes along or there is none, else the name of the one that stays behind.
   async function carry(old, next, config) {
     const row = rowOf(old?.id);
     if (!row?.real) return '';
     const name = path.basename(row.path) || row.path;
     try {
       if (objection(row.path, next, config) || key(real(row.path)) !== key(row.real)) return name;
-      await change(next.id, () => ({ path: row.path, real: row.real, edit: row.edit, at: nowIso(), earlier: [] }));
+      const edit = row.edit && !inside(mainOf(old, config, row.real), row.real);
+      await change(next.id, () => ({ path: row.path, real: row.real, edit, at: nowIso(), earlier: [] }));
       return '';
     } catch { return name; }   // the list cannot be written: said, and the move goes on
   }
@@ -49122,10 +49124,11 @@ function recoveryAfterSummary(messages) {
 }
 
 // The further folders of the settings for Claude Code. One that the second folder of the thread does not allow to be changed is left out:
-// Claude Code would change it without asking (03ab).
+// Claude Code would change it without asking (03ab). Claude Code reads a leading ~ as the home folder, so it is asked about as that.
 function claudeExtraDirs(session, config, workingDir) {
   const listed = Array.isArray(config.additionalDirectories) ? config.additionalDirectories : [];
-  return listed.filter(dir => dir && dir !== workingDir && !SecondFolderHooks.bars?.(path.resolve(workingDir || '.', dir), session, config));
+  const meant = dir => path.resolve(workingDir || '.', dir.replace(/^~(?=$|[\\/])/, () => os.homedir()));
+  return listed.filter(dir => dir && dir !== workingDir && !SecondFolderHooks.bars?.(meant(dir), session, config));
 }
 async function runClaudeTurn({
   session, message, attachments, cwd, onEvent, config: turnConfig, driverAuto, agentTeam, messageMeta, executionOwner,
@@ -91554,6 +91557,10 @@ async function gitLog(args = {}) {
 
 // git_commit {cwd?, message(必填), addAll?, paths?}: stage then commit. tier: exec (hooks run arbitrary code).
 // SECURITY: message via `-m <message>` (two elements); paths after `--`; NEVER --no-verify; NEVER fake identity.
+// A name with [ ] is a pattern to git as well. Where a file of exactly that name exists, the file is meant and nothing else.
+function gitNamedFile(cwd, name) {
+  try { return name.includes('[') && !name.startsWith(':') && fs.statSync(path.resolve(cwd, name)).isFile(); } catch { return false; }
+}
 async function gitCommit(args = {}) {
   const cwd = resolveGitCwd(args.cwd);
   if (!cwd) return gitCwdMissingError(args.cwd);
@@ -91566,7 +91573,7 @@ async function gitCommit(args = {}) {
   if (copyState) {
     return { ok: false, code: 'repository_redirected', error: '这份工作副本的 .git 文件被改过,没有提交', hint: 'Git 会到别处去取数据和设置。副本里的文件都还在;需要提交时请在项目文件夹里提交。', cwd };
   }
-  const paths = Array.isArray(args.paths) ? args.paths.filter(p => typeof p === 'string' && p.trim() !== '') : [];
+  const paths = (Array.isArray(args.paths) ? args.paths.filter(p => typeof p === 'string' && p.trim() !== '') : []).map(p => (gitNamedFile(cwd, p) ? ':(literal)' + p : p));
   const addAll = args.addAll === true && paths.length === 0; // b2-P1: addAll 默认 false —— 一次 git add -A + commit 会全量暂存(密钥/大文件/临时产物),必须显式 opt-in
   // Stage. addAll → `git add -A`; else `git add -- <paths...>` (paths strictly after `--`).
   if (addAll) {
@@ -100967,7 +100974,7 @@ async function secondFolderCommitHeld(args, cwd, ctx) {
   if (!top || !await held(path.resolve(top))) return '';
   const named = (Array.isArray(args.paths) ? args.paths : []).filter(p => typeof p === 'string' && p.trim() !== '');
   let within = named.length > 0;
-  for (const name of named) within = within && !/^:|[*?[]/.test(name) && !await held(path.resolve(cwd, name));   // a pattern is not a name
+  for (const name of named) within = within && !/^:|[*?]/.test(name) && (!name.includes('[') || gitNamedFile(cwd, name)) && !await held(path.resolve(cwd, name));   // a pattern is not a name
   return within ? '' : '这个 Git 仓库里有这条对话里设成只看的内容，这次提交会把它也带进去，所以没有提交。只提交自己改的文件：用 paths 一个个写明，不要用 addAll。 / This Git repository holds content that is read only in this conversation, and this commit would take it along, so nothing was committed. Commit only your own files: name them in paths and do not use addAll.';
 }
 // NE-13:python 解释器候选。Windows 全新机器上裸 `python` 常是 Microsoft Store 占位程序(退出码 9009)或根本没有,`py -3` 才是官方启动器;
@@ -103650,7 +103657,10 @@ function subwsWriteSpecs(root) {
 }
 async function subwsRefusedTarget(target, ctx, realRoot) {
   if (invalidFileName(target)) return 'protected';
-  if (!pathWithinRoot(await realpathForContainment(target), realRoot)) return 'link';
+  const real = await realpathForContainment(target);
+  if (!pathWithinRoot(real, realRoot)) return 'link';
+  // The second folder is asked about with the thread's real own folder: the merge takes the top of the repository for it (fullSession), which can be that folder itself.
+  if (SecondFolderHooks.refuses?.(normalizeGuardPath(real), ctx.session, ctx.config)) return 'protected';
   const guard = await guardFileToolPath(target, { session: ctx.fullSession, config: ctx.config, signal: ctx.signal }, { tool: 'agent_merge', write: true });
   return guard.ok ? '' : 'protected';
 }
