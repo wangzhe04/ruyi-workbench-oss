@@ -1564,7 +1564,7 @@ export function createStewardBoard({
   // 正在搜索：两组（rail-search.js），一条线程一行。
   const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail(), narrow: railIsNarrow });
   const quietRail = createQuietRail({ el, t, byId, line: (group, selected) => railUnit(group, selected), reconcile: reconcileRailChildren, stateOf: threadStateOf, agoOf: railRowAgo,
-    looking: () => (isStewardMode() ? openedAndSeen(drawer, pinnedId) : railSelectedId()), pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => { railStamp = ''; renderRail(); }, note, toast, afterStop: refreshBoard,
+    looking: () => (isStewardMode() ? openedAndSeen(drawer, pinnedId) : railSelectedId()), pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard,
     calls: { seen: (sessionId, turnSeq) => api('/api/session/seen', { method: 'POST', body: JSON.stringify({ sessionId, turnSeq }) }), stopSteward, stop: (sessionId, expectedExecution) => stewardThreadStop({ api, sessionId, expectedExecution }), stopRun: (sessionId, runId) => stewardThreadRunAction({ api, sessionId, runId, action: 'stop' }),
       stopDrive: async sessionId => (await api('/api/mission', { method: 'POST', body: JSON.stringify({ sessionId, action: 'stop' }) }))?.ok === true } });
   let toldNothing = '';   // 这个查询词已经说过「没有」
@@ -1692,7 +1692,7 @@ export function createStewardBoard({
   function openRow(sessionId) {
     const id = String(sessionId || '');
     if (!id) return '';
-    quietRail.opened();
+    quietRail.opened(rows.find(row => String(row.sessionId) === id));
     if (isStewardMode()) { dropHiddenSearch(); return openThread(id); }
     const hit = railFilter()?.hits.get(id);
     Promise.resolve(openSession(id, hit?.reference ? { searchHit: hit } : undefined)).catch(() => { /* 打不开那条会话不该把左栏打回去 */ });

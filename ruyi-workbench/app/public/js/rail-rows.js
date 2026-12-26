@@ -220,8 +220,8 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
 
   return Object.freeze({
     on, dress, paint, look, foot, steward, stopAll,
-    // Somebody pressed the line: once the conversation stands there (the steward view opens it a moment later), the line says so at once.
-    opened() { if (isNextLook() && told && !stopping) tell(''); setTimeout(() => { if (look()) repaint(); }, 0); },
+    // Somebody pressed the line: the conversation is about to stand in front of him (both views open it), and the line says so at once.
+    opened(row) { if (isNextLook() && told && !stopping) tell(''); if (row && !globalThis.document?.hidden && rests(row) && known.mark(row)) repaint(); },
     again() { sections = new Map(); },   // another look, another language: every part is made anew, the places stay
     // A new day, and the page was out of sight: the list is put in order again. Never while somebody looks at it.
     newDay() { const today = new Date().toDateString(); if (day && day !== today) { places = null; day = ''; return true; } return false; },

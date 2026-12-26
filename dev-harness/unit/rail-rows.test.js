@@ -177,9 +177,11 @@ test('seen: only a conversation that stands in front of the person, at the end o
   covered.modal = true; assert.equal(rail.look(), false, 'a window lies over the talk'); covered.modal = false;
   covered.sheet = true; assert.equal(rail.look(), false, 'the list lies over the talk, as narrow as a phone'); covered.sheet = false;
   await later(); assert.deepEqual(posted, []);
-  rail.opened(); await later();
-  assert.deepEqual(posted, [['d', 3]]); assert.equal(painted.length, 1, 'the line says so at once');
-  rail.opened(); assert.equal(rail.look(), false); await later(); assert.equal(posted.length, 1); assert.equal(painted.length, 1);
+  page.hidden = true; rail.opened(done); assert.equal(painted.length, 0); page.hidden = false;
+  rail.opened(runs); assert.equal(painted.length, 0);
+  rail.opened(done); assert.equal(painted.length, 1, 'a line pressed says so at once'); await later();
+  assert.deepEqual(posted, [['d', 3]]);
+  rail.opened(done); assert.equal(rail.look(), false); await later(); assert.equal(posted.length, 1); assert.equal(painted.length, 1);
 });
 
 test('stop all: the steward first, then what stands in line, so that nothing starts meanwhile; every way in which a thread can run; it says what did not stop', async () => {
