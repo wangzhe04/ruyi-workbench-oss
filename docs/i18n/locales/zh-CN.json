@@ -8197,7 +8197,7 @@
   ,"secondFolder.meansRead": "这条线程可以读这里的文件。改文件的工具在这里不能用。要允许修改，在弹出的窗口里再选一次这个文件夹。"
   ,"secondFolder.meansOff": "这条线程可以读这里的文件。设置里关了写，所以不能改。"
   ,"secondFolder.commands": "命令和连接器不受文件夹限制。只要允许用，它们就能改这里的文件，「只看」也拦不住。"
-  ,"secondFolder.undo": "命令和 Claude Code 在这里改的代码和文本文件，开始前留了底的能一键撤销；没来得及留底，「本轮变更」里会写明。看不出是谁改的，只能逐个撤销。不会列出来、也不能撤销的有：图片、文档这类别的文件，Git 忽略的文件，还有不用 Git 的文件夹里 dist、build、node_modules 里面的。"
+  ,"secondFolder.undo": "命令和 Claude Code 在这里改的代码和文本文件，开始前留了底的能一键撤销；没来得及留底，「本轮变更」里会写明。看不出是谁改的，只能逐个撤销。不会列出来、也不能撤销的有：图片、文档这类别的文件，Git 忽略的文件，还有不用 Git 的文件夹里，dist、build、out、vendor、node_modules 这类文件夹里面的。"
   ,"secondFolder.undoRead": "只看的时候，命令在这里改的文件不留底，也不能一键撤销。改成只看之前留了底的，仍然能撤销。"
   ,"secondFolder.stays": "新文件和记忆仍然跟着线程自己的文件夹。复制出来的线程没有这个文件夹。那边的 CLAUDE.md 也会带给模型，那边的技能在技能库里能打开。"
   ,"secondFolder.added": "这条线程现在也能用「{{name}}」，可以改里面的文件。"

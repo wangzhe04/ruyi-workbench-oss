@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process');
 const lab = require('../lib/folder-turns').openFolderTurns({ more: ['SecondFolder', 'journalReadIndex', 'worksInFolders'] }), { I, folder, raise, until, turn, there, read, write } = lab;
 after(() => { assert.equal(I.resourceLeases.size, 0); assert.equal(I.__eval('workspaceAttributionOwners').size, 0, 'nobody stays registered'); lab.close(); });
+const WINDOWS = { skip: process.platform !== 'win32' && 'PowerShell and the paths of Windows' };
 const NAMES = ['a.js', 'b.js', 'c.js'], fill = dir => { for (const name of NAMES) write(dir, name, 'old'); return dir; }, project = name => fill(folder(name));
 const git = (dir, ...args) => cp.execFileSync('git', ['-C', dir, '-c', 'user.name=U', '-c', 'user.email=u@example.invalid', '-c', 'core.autocrlf=false', ...args], { windowsHide: true, stdio: 'pipe' });
 const commit = dir => { git(dir, 'init', '-q'); git(dir, 'add', '-A'); git(dir, 'commit', '-qm', 'start'); return dir; };
@@ -202,7 +203,7 @@ test('a command deletes and moves files, and later somebody goes on in the same 
   }
 });
 
-test('a program of shell_start that keeps running is no sign that the turn made what changes there; one that came to its end is', async () => {
+test('a program of shell_start that keeps running is no sign that the turn made what changes there; one that came to its end is', WINDOWS, async () => {
   for (const name of ['runs', 'stopped', 'ended']) {
     const own = project('serves-' + name), more = project('serves-' + name + '-more'), id = 'sess_serves_' + name, flag = 'serves-' + name; let summary, shell;
     await turn(id, own, async a => {
@@ -231,7 +232,7 @@ test('Claude Code asks before a command: what the person wrote before his yes is
   }
 });
 
-test('a command works in the second folder when it begins there, or names it from the own folder or as Git Bash writes it', async () => {
+test('a command works in the second folder when it begins there, or names it from the own folder or as Git Bash writes it', WINDOWS, async () => {
   for (const [name, call] of [['cwd', more => ({ command: 'Set-Content -Path a.js -Value new', cwd: more })], ['relative', (more, own) => ({ command: `Set-Content -Path ${path.relative(own, more)}\\a.js -Value new` })]]) {
     const own = project('says-' + name), more = project('says-' + name + '-more'), id = 'sess_says_' + name; let summary;
     await turn(id, own, async a => { const done = await a.call('powershell_run', call(more, own)); assert.equal(done.ok, true, JSON.stringify(done)); summary = await a.sum(); }, { second: more });
@@ -244,7 +245,7 @@ test('a command works in the second folder when it begins there, or names it fro
 });
 
 test('Claude Code: a file it stores counts by its name, a command by the folder it names; a call that was refused counts for nothing', async () => {
-  const own = project('told'), more = project('told-more'), id = 'sess_told', bash = '/' + more[0].toLowerCase() + more.slice(2).replace(/\\/g, '/'); let summary;
+  const own = project('told'), more = project('told-more'), id = 'sess_told', bash = path.sep === '/' ? more : '/' + more[0].toLowerCase() + more.slice(2).replace(/\\/g, '/'); let summary;
   await turn(id, own, async a => {
     hears(a.session, a.config, { name: 'Bash', input: { command: `rm ${more}/c.js` } });   // the person said no: it never comes back without an error
     claude(a, 'Write', { file_path: path.join(more, 'made.js') }, () => write(more, 'made.js', 'new')); claude(a, 'Edit', { file_path: path.join(more, 'a.js') }, () => write(more, 'a.js', 'new'));
@@ -273,7 +274,7 @@ test('the neighbour has the folder only for reading, and a script of his writes 
   assert.deepEqual([summary.withheldIn, summary.filesChanged], [[path.basename(more)], []]); await undo('sess_reads'); assert.deepEqual(texts(more), ['new', 'old', 'of the other one']);
 });
 
-test('the own folder on a share that does not answer: nobody asks it where it really is, and who works there is still known', async () => {
+test('the own folder on a share that does not answer: nobody asks it where it really is, and who works there is still known', WINDOWS, async () => {
   const real = fs.realpathSync.native, asked = [], share = '\\\\192.0.2.1\\work\\proj', more = project('share-more');
   fs.realpathSync.native = function (at, ...rest) { if (/^[\\/]{2}/.test(String(at))) { asked.push(String(at)); throw Object.assign(Error('no answer'), { code: 'ENOENT' }); } return real.call(this, at, ...rest); };
   try {
