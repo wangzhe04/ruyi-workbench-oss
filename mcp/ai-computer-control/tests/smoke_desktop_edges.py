@@ -248,7 +248,7 @@ def test_type_text_trailing_enter():
     pyag = keyboard.pyautogui
     fake_clip = types.SimpleNamespace(paste=lambda: "OLD", copy=lambda t: events.append(("copy", t)))
     with Patch((keyboard, "pyperclip", fake_clip), (keyboard, "_clipboard_has_nontext", lambda: False),
-               (keyboard, "_clipboard_seq", lambda: 1), (keyboard, "_plain_letters", lambda: contextlib.nullcontext(True)),
+               (keyboard, "_clipboard_seq", lambda: 1), (keyboard, "_plain_letters", lambda: contextlib.nullcontext({"plain": True})),
                (pyag, "hotkey", lambda *k: events.append(("hotkey", k))),
                (pyag, "press", lambda k: events.append(("press", k))),
                (pyag, "typewrite", lambda t, interval=0: events.append(("typewrite", t))),
@@ -306,6 +306,9 @@ def test_scroll_bounds():
         calls.clear()
         r = mouse.mouse_scroll(1, x=10, y=10, direction="horizontal")
         check(r.get("ok") is True and ("hwheel", 120) in calls, "horizontal scroll sends the wheel event")
+        calls.clear()
+        r = mouse.mouse_scroll(120, x=10, y=10, direction="horizontal")
+        check(r.get("ok") is False and not [c for c in calls if c[0] == "hwheel"], "sideways, 120 notches are refused: that number has no other meaning there")
         calls.clear()
         r = mouse.mouse_scroll(5)
         check(r.get("ok") is True and calls == [("scroll", 120)] * 5, "no x/y: scrolls where the cursor already is")

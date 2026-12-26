@@ -708,7 +708,7 @@ def test_type_text():
     keyboard.pyperclip.copy = lambda t: (clip.update(v=t), calls.append(("copy", t)))
     keyboard.pyperclip.paste = lambda: clip["v"]
     keyboard._clipboard_has_nontext = lambda: False
-    keyboard._plain_letters = lambda: contextlib.nullcontext(True)
+    keyboard._plain_letters = lambda: contextlib.nullcontext({"plain": True})
     try:
         r = keyboard.type_text("a" * 300)
         check(r.get("method") == "clipboard" and r.get("route") == "long" and not [c for c in calls if c[0] == "type"],

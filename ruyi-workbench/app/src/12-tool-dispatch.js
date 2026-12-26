@@ -3603,21 +3603,24 @@ function sendKeysEscapeLiteral(text) {
 function sendKeysTypesText(keys) {
   return /[^\s+^%~(){}]/.test(String(keys).replace(/\{[^}]*\}/g, m => (/^\{.(\s+\d+)?\}$/.test(m) ? 'x' : '')).replace(/[+^%]+(\([^)]*\)|.)/g, ''));
 }
+// 回车以后窗口可能忙上几秒,这时切不回去(超时的消息 Windows 直接丢掉),所以等它这么久;还不行就在结果里说明。
+const SEND_KEYS_BACK_MS = 8000;
 function buildSendKeysScript(sendText, delayMs) {
   const send = `$wshell.SendKeys('${psSingleQuoted(sendText)}')`;
   const shell = '$wshell = New-Object -ComObject wscript.shell';
   const wait = `Start-Sleep -Milliseconds ${Math.floor(delayMs)}`;
   if (!sendKeysTypesText(sendText)) return `${shell}; ${wait}; ${send}`;
-  const settle = Math.min(2000, 150 + 5 * sendText.length);
+  // 消息会插到还没读的按键前面,所以一次应声不算数:SendKeys 一口气发完,窗口连着八次马上应声,才是把字读完了。
+  const read = `$quick = 0; $end = [DateTime]::UtcNow.AddMilliseconds(${SEND_KEYS_BACK_MS}); while ($quick -lt 8 -and [DateTime]::UtcNow -lt $end) { $said = [IntPtr]::Zero; $asked = [Diagnostics.Stopwatch]::StartNew(); $answer = $ime::SendMessageTimeout($front, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$said); if ($answer -ne [IntPtr]::Zero -and $asked.Elapsed.TotalMilliseconds -lt 3) { $quick += 1 } else { $quick = 0 }; Start-Sleep -Milliseconds 12 };`;
   return [
     shell,
     '$ime = $null; $aside = $false',
     "try { $layouts = Get-Item 'HKCU:\\Keyboard Layout\\Preload' -ErrorAction Stop; if (@($layouts.GetValueNames() | ForEach-Object { $layouts.GetValue($_) }) -match '(04|11|12)$') { $ime = Add-Type -Namespace RuyiNative -Name Ime -PassThru -MemberDefinition '[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"imm32.dll\")] public static extern IntPtr ImmGetDefaultIMEWnd(IntPtr w); [DllImport(\"user32.dll\", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr w, uint m, IntPtr a, IntPtr b, uint f, uint t, out IntPtr r);' } } catch { }",
     // WM_IME_CONTROL:1 = 写什么字,2 = 改它,5 = 开着没有,6 = 改它
-    '$ask = { param($what, $value) $said = [IntPtr]::Zero; [void]$ime::SendMessageTimeout($method, 0x283, [IntPtr]$what, [IntPtr]$value, 2, 200, [ref]$said); $said.ToInt64() }',
+    '$ask = { param($what, $value, $limit = 200, $flags = 2) $said = [IntPtr]::Zero; if ($ime::SendMessageTimeout($method, 0x283, [IntPtr]$what, [IntPtr]$value, $flags, $limit, [ref]$said) -ne [IntPtr]::Zero) { $said.ToInt64() } }',
     wait,
-    'if ($ime) { try { $method = $ime::ImmGetDefaultIMEWnd($ime::GetForegroundWindow()); $open = & $ask 5 0; $mode = & $ask 1 0; if ($open -and ($mode -band 0x409)) { $aside = $true; [void](& $ask 2 0) } } catch { } }',
-    `try { ${send} } finally { if ($aside) { Start-Sleep -Milliseconds ${settle}; [void](& $ask 6 $open); [void](& $ask 2 $mode) } }`,
+    'if ($ime) { try { $front = $ime::GetForegroundWindow(); $method = $ime::ImmGetDefaultIMEWnd($front); $open = & $ask 5 0; $mode = & $ask 1 0; if ($open -and ($mode -band 0x409)) { $aside = $true; [void](& $ask 2 0) } } catch { } }',
+    `try { ${send} } finally { if ($aside) { ${read} if ($null -eq (& $ask 6 $open ${SEND_KEYS_BACK_MS} 0) -or $null -eq (& $ask 2 $mode ${SEND_KEYS_BACK_MS} 0)) { 'The window stays busy: its input method was left in plain letters, Shift switches it back.' } } }`,
   ].join('; ');
 }
 // desktop_screenshot 的 PowerShell 脚本。DPI 感知必须在碰 System.Windows.Forms 之前设好:修前进程不感知 DPI,在 125% / 150% 缩放的屏幕上
@@ -3737,7 +3740,7 @@ const DESKTOP_TOOL_HANDLERS = {
       const sendText = args.literal === true ? sendKeysEscapeLiteral(keys) : keys;
       const ps = buildSendKeysScript(sendText, delayMs);
       // 超时 = 调用方给的(缺省 10s)与「等待 + 5s」取大者,免得最长的等待把自己杀了;signal 接上用户 Stop。
-      const timeoutMs = Math.max(Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 10000, delayMs + 5000);
+      const timeoutMs = Math.max(Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 10000, delayMs + 5000) + (sendKeysTypesText(sendText) ? 2 * SEND_KEYS_BACK_MS + 3000 : 0);
       return powershellMissingOr(await DesktopShell.runPowerShell(ps, os.homedir(), timeoutMs, ctx && ctx.signal), '键盘注入只能在 Windows 上使用(依赖 Windows PowerShell 的 SendKeys)');
   } },
   office_open: { paths: null, guardNote: "第36波录在案:不加读闸(打开不回流模型;exec tier 权限门);v1.4.6-S2 无 shell spawn", handler: async (args, ctx) => {

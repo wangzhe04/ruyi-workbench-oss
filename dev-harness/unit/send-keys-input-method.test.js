@@ -6,11 +6,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { functionBlock } = require('../lib/source-slice.js');
+const { constBlock, functionBlock } = require('../lib/source-slice.js');
 
 const source = fs.readFileSync(path.join(__dirname, '..', '..', 'ruyi-workbench', 'app', 'src', '12-tool-dispatch.js'), 'utf8');
 const { sendKeysTypesText, buildSendKeysScript } = new Function('psSingleQuoted',
-  `${functionBlock(source, 'sendKeysTypesText')}\n${functionBlock(source, 'buildSendKeysScript')}\nreturn { sendKeysTypesText, buildSendKeysScript };`)(
+  `${constBlock(source, 'SEND_KEYS_BACK_MS')}\n${functionBlock(source, 'sendKeysTypesText')}\n${functionBlock(source, 'buildSendKeysScript')}\nreturn { sendKeysTypesText, buildSendKeysScript };`)(
   text => String(text).replace(/'/g, "''"));
 
 test('only keys that write something ask for the input method', () => {
@@ -21,7 +21,7 @@ test('only keys that write something ask for the input method', () => {
 
 test('text: the input method is asked after the wait, and gets its state back whatever happens', () => {
   const script = buildSendKeysScript("it's", 300);
-  const order = ['Add-Type', 'Start-Sleep -Milliseconds 300', '$ask 5 0', '$ask 1 0', '$ask 2 0', "try { $wshell.SendKeys('it''s') } finally", 'Start-Sleep -Milliseconds 170', '$ask 6 $open', '$ask 2 $mode'].map(part => script.indexOf(part));
+  const order = ['Add-Type', 'Start-Sleep -Milliseconds 300', '$ask 5 0', '$ask 1 0', '$ask 2 0', "try { $wshell.SendKeys('it''s') } finally", 'while ($quick -lt 8', '$ask 6 $open 8000 0', '$ask 2 $mode 8000 0', 'The window stays busy'].map(part => script.indexOf(part));
   assert.ok(order.every((at, n) => at > (n ? order[n - 1] : -1)), JSON.stringify(order));
   assert.doesNotMatch(script, /UIntPtr/, 'Windows PowerShell 5.1 cannot make a UIntPtr of a number');
 });

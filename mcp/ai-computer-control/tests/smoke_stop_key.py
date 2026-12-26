@@ -110,7 +110,7 @@ def test_same_calls():
 
 class Ime:
     """What user32 and imm32 answer: the field 7 in the window 5 has the input method 6. Microsoft Pinyin."""
-    opened, mode, method, focus, stubborn = 1, 0x401, 6, 7, False
+    opened, mode, method, focus, stubborn, busy, slow = 1, 0x401, 6, 7, False, 0, 0
 
     def __init__(self, **row):
         self.__dict__.update(row)
@@ -124,9 +124,19 @@ class Ime:
 
     def _SendMessageTimeoutW(self, window, message, what, value, flags, ms, said):  # noqa: N802
         if message == 0:
-            self.told.append(("settled", window))
+            busy = self.busy and HANDS.sent
+            if busy and ms < 1000 * self.busy:
+                self.told.append(("no answer", ms))
+                return 0
+            self.told.append(("asked", window))
+            if self.slow and HANDS.sent:      # it still reads its keys: every third answer is late
+                self.slow -= 1
+                time.sleep(0 if self.slow % 3 else 0.02)
             return 1
         if (window, message) != (6, 0x283):
+            return 0
+        if what in (2, 6) and HANDS.sent and self.busy:      # it works for a while after the keys; Windows drops what waited too long
+            self.told.append(("no answer", ms))
             return 0
         if what in (2, 6):
             self.told.append((what, value, HANDS.sent, HANDS._restores))
@@ -151,10 +161,10 @@ def test_input_method():
     keys = [0x41, 0x41, 0x42, 0x42, 0x0D, 0x0D]
     ime, out, sent = typing("ab\n")
     check(out["ok"] and out["method"] == "typewrite" and [row[1] for row in sent] == keys, "the keys are the same as without one")
-    check([row[:3] for row in ime.told if row[0] != "settled"] == [(2, 0, 0), (6, 1, 6), (2, 0x401, 6)] and (ime.opened, ime.mode) == (1, 0x401),
+    check([row[:3] for row in ime.told if row[0] != "asked"] == [(2, 0, 0), (6, 1, 6), (2, 0x401, 6)] and (ime.opened, ime.mode) == (1, 0x401),
           f"plain letters before the first key, its own state after the last {ime.told}")
-    check(ime.told[1:3] == [("settled", 7)] * 2 and all(row[-1] == 1 for row in ime.told if row[0] != "settled"),
-          "the field has taken the keys before, and a stop is reported only afterwards")
+    check(ime.told[1:9] == [("asked", 7)] * 8 and all(row[-1] == 1 for row in ime.told if row[0] != "asked"),
+          "the field has read the keys before, and a stop is reported only afterwards")
     for what, row in (("switched to English", {"mode": 0}), ("closed (Japanese)", {"opened": 0, "mode": 25}), ("no input method there", {"method": 0}),
                       ("nobody answers", {"method": 8}), ("a window that names no field", {"focus": 0, "mode": 0})):
         ime, out, sent = typing("ab\n", **row)
@@ -164,6 +174,13 @@ def test_input_method():
     ime, out, sent = typing("a按\n", lambda text: keyboard.type_text(text, interval=0, use_clipboard=False), stubborn=True)
     check(out["method"] == "characters" and "warning" not in out and sent[:4] == [("key", 0, ord(c), f) for c in "a按" for f in (4, 6)] and [r[1] for r in sent[4:]] == [0x0D] * 2,
           "one that cannot be switched: characters instead of keys")
+    ime, out, sent = typing("ab\n", busy=9)
+    check(out["ok"] and "busy" in out["input_method"] and ("no answer", 500) in ime.told and ime.mode == 0, "Enter keeps the window busy: the answer comes, and says what is still open")
+    ime.busy = 0
+    keyboard._giving_back.join(3)
+    check((ime.opened, ime.mode) == (1, 0x401), "and the input method is back as soon as the window answers")
+    ime, out, _ = typing("ab\n", slow=30)
+    check(ime.slow == 0 and ime.mode == 0x401 and "input_method" not in out, "a slow program: it is switched back only when nothing is late any more")
     ime, _, _ = typing("x" * 200, lambda text: run_and_stop("typing past the input method", keyboard.type_text, text))
     check((ime.opened, ime.mode) == (1, 0x401), "the person stops in the middle: the input method is back all the same")
 
