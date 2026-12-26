@@ -475,7 +475,7 @@ async function handleApi(req, res, pathname) {
       manifest,
       // 118c: 一次性启动提示(上次启动失败的人话 / 本次改用了哪个端口)。纯进程内常量,恒定形状,
       // 两个位都可能为 null。前端顶部条消费,详见 START_NOTICE 处的口径说明。
-      startNotice: START_NOTICE, desktopHands: DesktopHandsHooks.status ? DesktopHandsHooks.status() : null,   // 13bw: stopped with the key?
+      startNotice: START_NOTICE, desktopHands: DesktopHandsHooks.status ? DesktopHandsHooks.status() : null,   // 13by: stopped with the key?
       // v0.8-S1: vendored-binary capability probe (additive). S6's capability matrix will formally own
       // this; the `rg` field is established here so file_search's fast-path status is observable now.
       // 145-W3:异步探测＋进程级缓存(修前 hasRg() 冷缓存在请求路径上 spawnSync rg --version);rgSource 加法字段。
@@ -720,7 +720,7 @@ async function handleApi(req, res, pathname) {
     if (scope === 'project') { const cwdBad = await projectCwdDirectoryFailure(cwd); if (cwdBad) return send(res, cwdBad); }
     return send(res, json({ ok: await deleteAgentWorkflow(scope, cwd, id), id, scope }));
   }
-  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/resume(13bw)
+  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/resume(13by)
   if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)) return;
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;

@@ -74,7 +74,7 @@ const desktopLifetimeBootstrap = (() => {
   return value;
 })();
 const DesktopLifetimeHooks = {};
-const DesktopHandsHooks = {}; // 3.4: 13bw (the stop key of the desktop component) ← 04k each call, 10 each event, 12 keyboard_send_keys, 13 status and route
+const DesktopHandsHooks = {}; // 3.4: 13by (the stop key of the desktop component) ← 04k each call, 10 each event, 12 keyboard_send_keys, 13 status and route
 const DEFAULT_PORT = 8765;
 const MAX_BODY_BYTES = 128 * 1024 * 1024;
 // 127-114b(26 号文 §3/45 号文 §2 ②): ASR 转写入站专用上限 25 MB —— 早于上面的 128 MB 总闸判定
@@ -2333,7 +2333,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/memory/', auth: 'token-browser', prefix: true },
   { m: 'DELETE', p: '/api/memory/', auth: 'token-browser', prefix: true },
   { m: 'POST', p: '/api/stop', auth: 'token-browser' },
-  { m: 'POST', p: '/api/desktop-hands/resume', auth: 'token' },   // 13bw: after the stop key, the button of the page that lets Ruyi use the desktop again
+  { m: 'POST', p: '/api/desktop-hands/resume', auth: 'token' },   // 13by: after the stop key, the button of the page that lets Ruyi use the desktop again
   { m: 'POST', p: '/api/provider/compact', auth: 'token-browser' },
   { m: 'POST', p: '/api/agent/compact', auth: 'token-browser' },
   { m: 'GET', p: '/api/kimi/status', auth: 'token-browser' },
@@ -5218,8 +5218,8 @@ function defaultConfig() {
     extraClaudeArgs: [],
     allowCommandTools: true,
     allowDesktopTools: true,
-    desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13bw): ctrl-alt-esc | ctrl-alt-backspace | pause | off
-    desktopPauseOnPerson: false,      // the component also lets go when the person moves the mouse or presses a key (13bw)
+    desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13by): ctrl-alt-esc | ctrl-alt-backspace | pause | off
+    desktopPauseOnPerson: false,      // the component also lets go when the person moves the mouse or presses a key (13by)
     // --- v0.3 additions ---
     theme: 'system',   // 体验走查 #17:新装跟随系统(修前强制深色;存过 dark/light 的老用户不受影响)
     // UI language preference. `auto` is resolved to the browser language on first successful UI boot,
@@ -6003,7 +6003,7 @@ function normalizeNetworkSettings(config) {
   return changed;
 }
 
-// What makes Ruyi let go of mouse and keyboard (13bw). The names of the keys are those of the desktop component (utils/hands.py KEYS).
+// What makes Ruyi let go of mouse and keyboard (13by). The names of the keys are those of the desktop component (utils/hands.py KEYS).
 function normalizeDesktopStop(config) {
   const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc', pause = config.desktopPauseOnPerson === true;
   if (config.desktopStopKey === key && config.desktopPauseOnPerson === pause) return false;
@@ -45516,7 +45516,7 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // The original, permission-checked bridge owns every submission. The host can
   // only query that exact job on the same connection, never resubmit or cancel.
-  // A call that acts on the desktop first passes the stop key of the person (13bw).
+  // A call that acts on the desktop first passes the stop key of the person (13by).
   const call = (client, bridge, input, ctx) => DesktopHandsHooks.around ? DesktopHandsHooks.around(bridge, input, ctx, () => callComponent(client, bridge, input, ctx)) : callComponent(client, bridge, input, ctx);
   async function callComponent(client, bridge, input, ctx) {
     const found = moduleFor(bridge.serverId, ctx?.config), module = found?.module;
@@ -54843,7 +54843,7 @@ const ERROR_CLASSES = {
   context_exceeded: { zh: '输入超出了模型的上下文长度', next: '缩短任务说明或减少参考材料' },
   content_filter: { zh: '模型服务商过滤了回复', next: '检查任务说明和参考材料' },
   tool_call_limit: { zh: '工具调用轮数用完,回合在完成前停下', next: '打开线程查看进度,再缩小任务范围或分步执行' },
-  // 停止键与人自己接手(13bw)。停下之前可能已经做了一部分,所以下一步都是先看,不是重跑。
+  // 停止键与人自己接手(13by)。停下之前可能已经做了一部分,所以下一步都是先看,不是重跑。
   desktop_stopped: { zh: '用户按过停止键,如意不能动鼠标和键盘,这一回合没有做完', next: '先打开线程看它做到了哪里,再点页面上方的「让它继续」;不要直接重跑,以免重复执行' },
   person_took_over: { zh: '用户自己动了鼠标或键盘,如意先停手了,这一回合没有做完', next: '先打开线程看它做到了哪里,再点页面上方的「让它继续」;不要直接重跑,以免重复执行' },
   budget_guard: { zh: '回合 token 预算用完,回合在完成前停下', next: '打开线程查看进度;调高回合 token 预算,或缩小任务范围' },
@@ -55007,7 +55007,7 @@ async function probeDesktopMcp(config) {
       return false;
     };
     out.optional = { ocr: pick('ocr'), uia: pick('uia'), cv2: pick('cv2'), playwright: pick('playwright') };
-    if (diag?.version) out.stopKey = Boolean(diag.stop_key);   // an older component has none (13bw); the capability list says so
+    if (diag?.version) out.stopKey = Boolean(diag.stop_key);   // an older component has none (13by); the capability list says so
     return out;
   } catch { return out; }
 }
@@ -63382,7 +63382,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   'stewardManagedWorkspaces',                                            // W7:如意自己开的文件夹那张表(进已知工作区与可读根)
   'claudePath', 'kimiPath', 'extraClaudeArgs', 'appendSystemPrompt', 'agentRoleOverrides', 'residentSkills',   // 命令行与提示词注入面
   'allowCommandTools', 'allowDesktopTools', 'desktopMcp', 'toolAllowRules', 'bridgedToolTiers',
-  'desktopStopKey', 'desktopPauseOnPerson',                              // 停止键与「你一动它就停手」(13bw):人用来停下如意的,如意自己不能改、不能关
+  'desktopStopKey', 'desktopPauseOnPerson',                              // 停止键与「你一动它就停手」(13by):人用来停下如意的,如意自己不能改、不能关
   'mcpCommandMode', 'permissionBridge', 'autonomyAutoResume', 'bridgeExternalToolsToProvider', 'toolbox', 'autoImportClaudeCodeMcp',
   'mediaProtocolProfiles', 'stewardWorkspaceParallelV1',                // 媒体请求协议与同工作区并发策略由用户配置
   'capabilityProbeUrl',                                                  // 出网探针地址(SSRF 面)
@@ -80695,7 +80695,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
                 count: Number(evt.type === 'loop_recovery' ? evt.attempt : evt.count) || 0,
               });
             }
-            if (evt && evt.type === 'subagent' && evt.state === 'start' && !node.modelStartedAt) node.modelStartedAt = nowIso(); DesktopHandsHooks.turnEvent?.(parentSession, evt, runId);   // 13bw: a helper on a command-line engine uses the desktop itself
+            if (evt && evt.type === 'subagent' && evt.state === 'start' && !node.modelStartedAt) node.modelStartedAt = nowIso(); DesktopHandsHooks.turnEvent?.(parentSession, evt, runId);   // 13by: a helper on a command-line engine uses the desktop itself
             try { onEvent(evt?.type === 'subagent' ? { ...evt, runId } : evt); } finally { if (evt && evt.type === 'subagent_usage') accumulateRunUsage(run, evt); recordAgentNodeProgress(run, node, evt); recordNodeContinuation(node, evt, evt?.type === 'tool_use' && nodeToolOnlyLooks(evt.name)); throttledSaveRun(); }
           };
           // 同一个助手跑一趟;合并撞车时 place.finish 还会再叫它一次。
@@ -89874,7 +89874,7 @@ async function runSessionTurn(input) {
         turnSeq: Math.max(0, Number(session.turnSeq) || 0),
       };
     }
-    ThreadHooks.turnEvent?.(session, driverRunId, evt); DesktopHandsHooks.turnEvent?.(session, evt);   // 13bs:别处的页面照着同一串事件看这一回合;13bw:命令行引擎自己动了桌面
+    ThreadHooks.turnEvent?.(session, driverRunId, evt); DesktopHandsHooks.turnEvent?.(session, evt);   // 13bs:别处的页面照着同一串事件看这一回合;13by:命令行引擎自己动了桌面
     onEvent(evt);
   };
   // 第27波:本次回合 = 一个「run」。登记活动 runId,scope:'run' 授权绑定它(含首回合内经 UI 签发的 bindNextRun 补绑)。
@@ -90533,7 +90533,7 @@ const TurnEnd = (() => {
     await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => {});
     const works = await RuyiHyperLink.takeResults(session, { hurry: stopped && !turn.idleMs });
     const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
-    const news = works.news(summary.works), byKey = stopped && turn.executionOwner?.stopReason === 'stop_key' ? { stoppedBy: 'key' } : {};   // 13bw: the thread says which stop it was
+    const news = works.news(summary.works), byKey = stopped && turn.executionOwner?.stopReason === 'stop_key' ? { stoppedBy: 'key' } : {};   // 13by: the thread says which stop it was
     if (news.length) summary.news = news;
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
@@ -90619,7 +90619,7 @@ const TurnEnd = (() => {
   function recordOf(run, seq) {
     const { session, body, source, result, error, stopped, todosStartSig } = run;
     if (source === 'scheduler') {
-      const turn = { ok: !error, turnSeq: seq, result, stopped, error: error || undefined, desktopRefused: run.owner?.desktopRefused, stoppedByKey: run.owner?.stopReason === 'stop_key' };   // 13bw
+      const turn = { ok: !error, turnSeq: seq, result, stopped, error: error || undefined, desktopRefused: run.owner?.desktopRefused, stoppedByKey: run.owner?.stopReason === 'stop_key' };   // 13by
       return typeof body.schedulerOutcome === 'function' ? body.schedulerOutcome(turn)
         : { seq, ok: !error && result?.ok === true, aborted: result ? turnResultStopped(result) : stopped, errorClass: String(result?.errorClass || error || ''), at: nowIso(), todosStartSig };
     }
@@ -103853,7 +103853,7 @@ const DESKTOP_TOOL_HANDLERS = {
   } },
   keyboard_send_keys: { paths: null, guardNote: "键盘注入,不触文件路径", handler: async (args, ctx) => {
       const keys = String(args.keys == null ? '' : args.keys);
-      const stopped = DesktopHandsHooks.begin?.(ctx?.sessionId, ctx?.runId);   // 13bw: the person pressed the stop key and has not allowed it again
+      const stopped = DesktopHandsHooks.begin?.(ctx?.sessionId, ctx?.runId);   // 13by: the person pressed the stop key and has not allowed it again
       if (stopped) return stopped;
       if (!keys) return { ok: false, code: 'invalid_args', error: 'keys 不能为空', hint: '传入要发送的按键(SendKeys 语法,如 ^c、%{F4}、{ENTER});要发的是普通文字就加 literal:true' };
       // delayMs:发送前的等待(给目标窗口切到前台的时间)。限在 0..10000:修前不设上限,一个 99999999 能让工具挂上一天。
@@ -109489,7 +109489,7 @@ async function handleApi(req, res, pathname) {
       manifest,
       // 118c: 一次性启动提示(上次启动失败的人话 / 本次改用了哪个端口)。纯进程内常量,恒定形状,
       // 两个位都可能为 null。前端顶部条消费,详见 START_NOTICE 处的口径说明。
-      startNotice: START_NOTICE, desktopHands: DesktopHandsHooks.status ? DesktopHandsHooks.status() : null,   // 13bw: stopped with the key?
+      startNotice: START_NOTICE, desktopHands: DesktopHandsHooks.status ? DesktopHandsHooks.status() : null,   // 13by: stopped with the key?
       // v0.8-S1: vendored-binary capability probe (additive). S6's capability matrix will formally own
       // this; the `rg` field is established here so file_search's fast-path status is observable now.
       // 145-W3:异步探测＋进程级缓存(修前 hasRg() 冷缓存在请求路径上 spawnSync rg --version);rgSource 加法字段。
@@ -109734,7 +109734,7 @@ async function handleApi(req, res, pathname) {
     if (scope === 'project') { const cwdBad = await projectCwdDirectoryFailure(cwd); if (cwdBad) return send(res, cwdBad); }
     return send(res, json({ ok: await deleteAgentWorkflow(scope, cwd, id), id, scope }));
   }
-  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/resume(13bw)
+  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/resume(13by)
   if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)) return;
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;
@@ -130446,7 +130446,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
   // 紧接着若把事件循环占住(同步起子进程之类),那一发读只走完「打开文件」,读与关要等循环回来,句柄就一直开着;
   // Windows 上这期间别的进程把新头 rename 过来会一直 EPERM(session-rewind-gen E 第一轮实测:父进程撤回之后
   // spawnSync 子进程,子进程存盘 8 次重试全撞上)。推迟一拍的代价是这一帧晚一个 tick。
-  if (name === 'desktop.hands') { eventStreamPublish(name, data); return; }   // 13bw: the stop key was pressed, or the person allowed it again
+  if (name === 'desktop.hands') { eventStreamPublish(name, data); return; }   // 13by: the stop key was pressed, or the person allowed it again
   if (name === 'thread.consent_ended') { eventStreamPublish(name, { sessionId: String(data.sessionId || ''), mark: String(data.mark || '') }); return; }   // 02d:「不再问我」到此为止;sessionId 空 = 所有线程
   if (name === 'thread.state') { const sid = data.sessionId; setImmediate(() => { void eventStreamEmitThreadState(sid); }); return; }
   // 128f-⑫:会话头落盘(02 saveSession)—— 只在这一行看得见的东西变了才推(见 eventStreamEmitThreadState 头注)。
@@ -131506,12 +131506,12 @@ function schedulerTurnOutcome(result, options = {}) {
   const turnOk = inner ? inner.ok === true : !!(result?.ok && !neverRan);
   let outcome, error = String(options.error || ''), mayHaveExecuted = false;
   if (options.queueTimedOut) { outcome = 'skipped'; error = 'queue_timeout'; }
-  // 13bw:跑到一半被人按停止键停下。人自己要它停的,不算失败、不计连败;做到哪里了,要人看过才知道。已经好好收尾、只是还在存盘的那一回合不算被停下。
+  // 13by:跑到一半被人按停止键停下。人自己要它停的,不算失败、不计连败;做到哪里了,要人看过才知道。已经好好收尾、只是还在存盘的那一回合不算被停下。
   else if (options.stoppedByKey && (!turnOk || turnResultStopped(inner))) { outcome = 'needs_you'; error = 'desktop_stopped'; }
   else if (options.timedOut) { outcome = 'failed'; error = error || 'timeout'; }
   else if (!result || !turnOk) { outcome = 'failed'; error = error || (neverRan ? 'stopped' : String(inner?.errorClass || 'turn_failed')); }
   else if (options.permissionDenied > 0) { outcome = 'needs_you'; error = 'permission_denied'; }
-  // 13bw:停止键还按着、或人自己接过了鼠标,回合被挡在桌面外面。活没做成,要等人点「让它继续」——不是成功。可能已经执行过的仍按下面那一支说。
+  // 13by:停止键还按着、或人自己接过了鼠标,回合被挡在桌面外面。活没做成,要等人点「让它继续」——不是成功。可能已经执行过的仍按下面那一支说。
   else if (options.desktopRefused && !(inner?.incompleteReason && inner.effectsApplied === true)) { outcome = 'needs_you'; error = options.desktopRefused; }
   // 已正常收到服务商响应，但没有完整答复(09 providerTurnIncompleteReason:空回复 / 截断 / 拦截 / 死循环护栏 / 工具调用上限)。
   // 任务记录和会话收尾共用此判据，不能静默报成功。此前已经成功执行过有副作用的操作(09 result.effectsApplied)时不是
@@ -131756,7 +131756,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         }
       };
       let timedOut = false;        // 真的因超时叫停了一个【活回合】
-      let queueTimedOut = false, desktopRefused = '', stoppedByKey = false;   // 回合在 13n 仲裁器里排队排过了超时、还没起跑就被撤出队列;回合被挡在桌面外面的原因、是不是停止键停下的(13bw)
+      let queueTimedOut = false, desktopRefused = '', stoppedByKey = false;   // 回合在 13n 仲裁器里排队排过了超时、还没起跑就被撤出队列;回合被挡在桌面外面的原因、是不是停止键停下的(13by)
       // 127 波 2-ter 登记的已知债(C18 code-review finding)的前一半早已修:回合在仲裁器里等锁/等并发位、
       // 或本身跑得慢时,下面这个 await 一直挂着只挡【这一条任务自己】—— 不再借道 schedulerRuntime.ticking
       // 把整个调度器一起拖住(见 schedulerDispatchFire / schedulerTick 头注:tick 不再 await 单条任务的
@@ -132623,7 +132623,7 @@ async function stewardImplScheduleResume(args, ctx, config) {
 // run_now 回「可能已经执行」(06j SCHEDULER_MAY_HAVE_EXECUTED)时附给模型的那句话。
 const SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE = '这一次没有正常收尾,但之前已经执行过会产生影响的操作(写文件、发消息等),这些操作可能已经生效。'
   + '如实告诉用户,请他先打开这条线程核对结果;不要再运行一次,也不要替它发「继续」,以免重复执行。这不是「等用户批准」。';
-// 被人停下的(13bw)也一样:停下之前可能已经做了一部分。
+// 被人停下的(13by)也一样:停下之前可能已经做了一部分。
 const SCHEDULER_RUN_NOW_DESKTOP_STOPPED_NOTE = '这一次没有做完:用户按过停止键,或自己动了鼠标键盘,如意不能再动桌面。停下之前可能已经做了一部分。'
   + '如实告诉用户,请他先打开这条线程看做到了哪里,再点页面上方的「让它继续」;不要再运行一次,也不要替它发「继续」,以免重复执行。';
 async function stewardImplScheduleRunNow(args, ctx, config) {
@@ -132669,7 +132669,7 @@ async function stewardImplScheduleRunNow(args, ctx, config) {
     undoRef: null,
     basis: (args.basis && typeof args.basis === 'object') ? args.basis : {},
   });
-  // 没成功时把原因(与 fires 行的 error 同一个值)带给模型。needs_you 有三种(第三种是被人停下,13bw),只看 outcome 分不出来:
+  // 没成功时把原因(与 fires 行的 error 同一个值)带给模型。needs_you 有三种(第三种是被人停下,13by),只看 outcome 分不出来:
   // permission_denied 是等用户批准;06j SCHEDULER_MAY_HAVE_EXECUTED 前缀是回合没正常收尾、但之前已经执行过有副作用的操作 ——
   // 这一种如果被当成「等批准」或「再跑一次就好」,就会把已经发出去的东西再发一遍,所以另附一句明确的说明。
   const reason = outcome !== 'succeeded' ? String(ran.error || '') : '';
@@ -132863,7 +132863,7 @@ const SCHEDULER_NOTICE_TEXT = Object.freeze({
   skipped: title => `定时任务《${title}》错过了这一次,已经跳过`,
   tripped: title => `定时任务《${title}》连着失败三次,已经自动停用`,
   // needs_you 有三种:等你批准(permission_denied);回合没正常收尾但此前已成功执行过有副作用的操作(06j SCHEDULER_MAY_HAVE_EXECUTED);
-  // 被人停下,或停止键还按着而动不了桌面(13bw)—— 停下之前也可能已经做了一部分,所以同样先看线程。
+  // 被人停下,或停止键还按着而动不了桌面(13by)—— 停下之前也可能已经做了一部分,所以同样先看线程。
   // 后者不能说成「要你批准」—— 那会让人直接点「立即运行」,把已经发出去的东西再发一遍。
   needs_you: (title, reason) => schedulerMayHaveExecuted(reason)
     ? `定时任务《${title}》已经执行了操作但没有正常收尾,操作可能已经生效;请先打开线程核对,再决定要不要重跑`

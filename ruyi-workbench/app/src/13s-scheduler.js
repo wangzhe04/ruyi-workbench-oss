@@ -866,12 +866,12 @@ function schedulerTurnOutcome(result, options = {}) {
   const turnOk = inner ? inner.ok === true : !!(result?.ok && !neverRan);
   let outcome, error = String(options.error || ''), mayHaveExecuted = false;
   if (options.queueTimedOut) { outcome = 'skipped'; error = 'queue_timeout'; }
-  // 13bw:跑到一半被人按停止键停下。人自己要它停的,不算失败、不计连败;做到哪里了,要人看过才知道。已经好好收尾、只是还在存盘的那一回合不算被停下。
+  // 13by:跑到一半被人按停止键停下。人自己要它停的,不算失败、不计连败;做到哪里了,要人看过才知道。已经好好收尾、只是还在存盘的那一回合不算被停下。
   else if (options.stoppedByKey && (!turnOk || turnResultStopped(inner))) { outcome = 'needs_you'; error = 'desktop_stopped'; }
   else if (options.timedOut) { outcome = 'failed'; error = error || 'timeout'; }
   else if (!result || !turnOk) { outcome = 'failed'; error = error || (neverRan ? 'stopped' : String(inner?.errorClass || 'turn_failed')); }
   else if (options.permissionDenied > 0) { outcome = 'needs_you'; error = 'permission_denied'; }
-  // 13bw:停止键还按着、或人自己接过了鼠标,回合被挡在桌面外面。活没做成,要等人点「让它继续」——不是成功。可能已经执行过的仍按下面那一支说。
+  // 13by:停止键还按着、或人自己接过了鼠标,回合被挡在桌面外面。活没做成,要等人点「让它继续」——不是成功。可能已经执行过的仍按下面那一支说。
   else if (options.desktopRefused && !(inner?.incompleteReason && inner.effectsApplied === true)) { outcome = 'needs_you'; error = options.desktopRefused; }
   // 已正常收到服务商响应，但没有完整答复(09 providerTurnIncompleteReason:空回复 / 截断 / 拦截 / 死循环护栏 / 工具调用上限)。
   // 任务记录和会话收尾共用此判据，不能静默报成功。此前已经成功执行过有副作用的操作(09 result.effectsApplied)时不是
@@ -1116,7 +1116,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         }
       };
       let timedOut = false;        // 真的因超时叫停了一个【活回合】
-      let queueTimedOut = false, desktopRefused = '', stoppedByKey = false;   // 回合在 13n 仲裁器里排队排过了超时、还没起跑就被撤出队列;回合被挡在桌面外面的原因、是不是停止键停下的(13bw)
+      let queueTimedOut = false, desktopRefused = '', stoppedByKey = false;   // 回合在 13n 仲裁器里排队排过了超时、还没起跑就被撤出队列;回合被挡在桌面外面的原因、是不是停止键停下的(13by)
       // 127 波 2-ter 登记的已知债(C18 code-review finding)的前一半早已修:回合在仲裁器里等锁/等并发位、
       // 或本身跑得慢时,下面这个 await 一直挂着只挡【这一条任务自己】—— 不再借道 schedulerRuntime.ticking
       // 把整个调度器一起拖住(见 schedulerDispatchFire / schedulerTick 头注:tick 不再 await 单条任务的

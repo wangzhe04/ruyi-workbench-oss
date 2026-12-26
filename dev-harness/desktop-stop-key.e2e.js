@@ -1,6 +1,6 @@
 'use strict';
 require('./lib/self-isolate-home.js');
-// The stop key of the desktop component against a real server (13bw). The component is a fake with the files and answers of the real one; no
+// The stop key of the desktop component against a real server (13by). The component is a fake with the files and answers of the real one; no
 // mouse, no keyboard, no hot key. What the component does itself is pinned in mcp/ai-computer-control/tests/smoke_stop_key.py.
 //   A  the chosen key is handed to the components; a wrong one falls back to the default
 //   B  one press stops every turn and every helper that used the desktop: in the middle of a drag, while the model thinks after a click, a

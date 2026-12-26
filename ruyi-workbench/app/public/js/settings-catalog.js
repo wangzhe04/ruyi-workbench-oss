@@ -50,7 +50,7 @@ export const SETTINGS_CATALOG = Object.freeze([
       { key: 'allowDesktopTools', type: 'toggle', fallback: true },
     ],
   },
-  // 3.4:在任何程序里都管用的停止键(服务端 13bw,桌面组件 utils/hands.py)。只列核对过、不与 Windows、输入法、读屏软件冲突的几个。
+  // 3.4:在任何程序里都管用的停止键(服务端 13by,桌面组件 utils/hands.py)。只列核对过、不与 Windows、输入法、读屏软件冲突的几个。
   {
     id: 'setcatDesktopStop', tab: 'security', titleKey: 'settings.catalog.desktopStop.title', hintKey: 'settings.catalog.desktopStop.hint',
     fields: [

@@ -82,7 +82,7 @@ const CODE_COPY = new Set([
   'work_data.maintenance_not_idle', 'work_data.maintenance_infrastructure_unavailable', 'work_data.maintenance_infrastructure_uncertain',
   'work_data.authenticate_failed',
   // 151 阶段 1E：桌面关闭期间的拒收（13ag/13ax 的 apiCode）。
-  'desktop_lifetime.closing', 'desktop.resume_failed',   // the second: after the stop key (13bw)
+  'desktop_lifetime.closing', 'desktop.resume_failed',   // the second: after the stop key (13by)
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。
   'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed', 'agent_folder.incomplete', 'agent_folder.redirected', 'agent_folder.unreachable',
   // 3.5:班组的「批准／驳回」没有被接受时的原因(13d /api/agent-runs/:id;管家那边仍先说它自己表里的那句)。

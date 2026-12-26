@@ -40098,7 +40098,7 @@
       ]
     },
     {
-      "file": "13bw-desktop-hands.js",
+      "file": "13by-desktop-hands.js",
       "order": 159,
       "layer": "unclassified",
       "note": "3.4: the stop key of the desktop component as the workbench sees it: stops every turn and helper that used the desktop, refuses the desktop until the person allows it, hands over the chosen key; fills DesktopHandsHooks (00-boot)",
@@ -58906,7 +58906,7 @@
       "direction": "backward"
     },
     {
-      "from": "13bw-desktop-hands.js",
+      "from": "13by-desktop-hands.js",
       "to": "00-boot.js",
       "symbols": [
         "DesktopHandsHooks",
@@ -58922,7 +58922,7 @@
       "direction": "backward"
     },
     {
-      "from": "13bw-desktop-hands.js",
+      "from": "13by-desktop-hands.js",
       "to": "01-config.js",
       "symbols": [
         "atomicWriteJson",
@@ -58932,7 +58932,7 @@
       "direction": "backward"
     },
     {
-      "from": "13bw-desktop-hands.js",
+      "from": "13by-desktop-hands.js",
       "to": "01g-server-ownership.js",
       "symbols": [
         "ServerOwnership"
@@ -58940,7 +58940,7 @@
       "direction": "backward"
     },
     {
-      "from": "13bw-desktop-hands.js",
+      "from": "13by-desktop-hands.js",
       "to": "03-bridge-guard.js",
       "symbols": [
         "isDesktopComponentTool"
@@ -58948,7 +58948,7 @@
       "direction": "backward"
     },
     {
-      "from": "13bw-desktop-hands.js",
+      "from": "13by-desktop-hands.js",
       "to": "04-permission-runtime.js",
       "symbols": [
         "invalidateMcpRuntime",
@@ -58960,7 +58960,7 @@
       "direction": "backward"
     },
     {
-      "from": "13bw-desktop-hands.js",
+      "from": "13by-desktop-hands.js",
       "to": "06g-resource-leases.js",
       "symbols": [
         "ACC_DESKTOP_WRITE_TOOLS"
@@ -58968,7 +58968,7 @@
       "direction": "backward"
     },
     {
-      "from": "13bw-desktop-hands.js",
+      "from": "13by-desktop-hands.js",
       "to": "06i-steward-core.js",
       "symbols": [
         "StewardHooks"
@@ -58976,7 +58976,7 @@
       "direction": "backward"
     },
     {
-      "from": "13bw-desktop-hands.js",
+      "from": "13by-desktop-hands.js",
       "to": "07-autonomy.js",
       "symbols": [
         "activeAgentRuns"

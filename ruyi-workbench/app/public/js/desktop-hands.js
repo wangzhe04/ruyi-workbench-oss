@@ -1,5 +1,5 @@
 'use strict';
-// The person pressed the stop key of the desktop component, or took the mouse (3.4; the server side is 13bw). A line above both views says so for as long as
+// The person pressed the stop key of the desktop component, or took the mouse (3.4; the server side is 13by). A line above both views says so for as long as
 // it holds. Only its button lets Ruyi go on: neither a new message nor the next turn does.
 import { state } from './state.js';
 import { api, apiErrText } from './net.js';

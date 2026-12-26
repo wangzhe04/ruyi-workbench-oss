@@ -32,7 +32,7 @@ test('a tool that the component refuses after a stop is one that the workbench c
   assert.deepEqual([...acts].sort(), [...ACC_DESKTOP_WRITE_TOOLS].filter(name => !apart.includes(name)).sort());
 });
 
-// What a command-line engine or a helper says it is doing is all the workbench has of its calls (13bw turnEvent).
+// What a command-line engine or a helper says it is doing is all the workbench has of its calls (13by turnEvent).
 test('a call of a command-line engine or of a helper is noted on the turn or the helper it belongs to', () => {
   process.env.WCW_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-hands-'));
   const { DesktopHandsHooks: hands, turnSettlers, activeAgentRuns } = loadServerInternals(['DesktopHandsHooks', 'turnSettlers', 'activeAgentRuns']);
@@ -63,7 +63,7 @@ test('a call of a command-line engine or of a helper is noted on the turn or the
 });
 
 test('both sides read and write the same files', () => {
-  const server = fs.readFileSync(path.join(APP, 'src/13bw-desktop-hands.js'), 'utf8');
+  const server = fs.readFileSync(path.join(APP, 'src/13by-desktop-hands.js'), 'utf8');
   for (const text of ['hands-stopped.json', 'hands.json', 'kept', 'stop_key', 'pause_on_person', 'stopped_by_person', 'person_took_over', 'instead_of']) {
     assert.ok(python.includes(text), 'component: ' + text);
     assert.ok(server.includes(text), 'workbench: ' + text);

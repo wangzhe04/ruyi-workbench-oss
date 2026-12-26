@@ -3657,7 +3657,7 @@ const DESKTOP_TOOL_HANDLERS = {
   } },
   keyboard_send_keys: { paths: null, guardNote: "键盘注入,不触文件路径", handler: async (args, ctx) => {
       const keys = String(args.keys == null ? '' : args.keys);
-      const stopped = DesktopHandsHooks.begin?.(ctx?.sessionId, ctx?.runId);   // 13bw: the person pressed the stop key and has not allowed it again
+      const stopped = DesktopHandsHooks.begin?.(ctx?.sessionId, ctx?.runId);   // 13by: the person pressed the stop key and has not allowed it again
       if (stopped) return stopped;
       if (!keys) return { ok: false, code: 'invalid_args', error: 'keys 不能为空', hint: '传入要发送的按键(SendKeys 语法,如 ^c、%{F4}、{ENTER});要发的是普通文字就加 literal:true' };
       // delayMs:发送前的等待(给目标窗口切到前台的时间)。限在 0..10000:修前不设上限,一个 99999999 能让工具挂上一天。

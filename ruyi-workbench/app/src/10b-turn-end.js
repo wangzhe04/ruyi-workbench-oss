@@ -63,7 +63,7 @@ const TurnEnd = (() => {
     await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => {});
     const works = await RuyiHyperLink.takeResults(session, { hurry: stopped && !turn.idleMs });
     const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
-    const news = works.news(summary.works), byKey = stopped && turn.executionOwner?.stopReason === 'stop_key' ? { stoppedBy: 'key' } : {};   // 13bw: the thread says which stop it was
+    const news = works.news(summary.works), byKey = stopped && turn.executionOwner?.stopReason === 'stop_key' ? { stoppedBy: 'key' } : {};   // 13by: the thread says which stop it was
     if (news.length) summary.news = news;
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
@@ -149,7 +149,7 @@ const TurnEnd = (() => {
   function recordOf(run, seq) {
     const { session, body, source, result, error, stopped, todosStartSig } = run;
     if (source === 'scheduler') {
-      const turn = { ok: !error, turnSeq: seq, result, stopped, error: error || undefined, desktopRefused: run.owner?.desktopRefused, stoppedByKey: run.owner?.stopReason === 'stop_key' };   // 13bw
+      const turn = { ok: !error, turnSeq: seq, result, stopped, error: error || undefined, desktopRefused: run.owner?.desktopRefused, stoppedByKey: run.owner?.stopReason === 'stop_key' };   // 13by
       return typeof body.schedulerOutcome === 'function' ? body.schedulerOutcome(turn)
         : { seq, ok: !error && result?.ok === true, aborted: result ? turnResultStopped(result) : stopped, errorClass: String(result?.errorClass || error || ''), at: nowIso(), todosStartSig };
     }

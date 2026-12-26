@@ -1166,7 +1166,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
                 count: Number(evt.type === 'loop_recovery' ? evt.attempt : evt.count) || 0,
               });
             }
-            if (evt && evt.type === 'subagent' && evt.state === 'start' && !node.modelStartedAt) node.modelStartedAt = nowIso(); DesktopHandsHooks.turnEvent?.(parentSession, evt, runId);   // 13bw: a helper on a command-line engine uses the desktop itself
+            if (evt && evt.type === 'subagent' && evt.state === 'start' && !node.modelStartedAt) node.modelStartedAt = nowIso(); DesktopHandsHooks.turnEvent?.(parentSession, evt, runId);   // 13by: a helper on a command-line engine uses the desktop itself
             try { onEvent(evt?.type === 'subagent' ? { ...evt, runId } : evt); } finally { if (evt && evt.type === 'subagent_usage') accumulateRunUsage(run, evt); recordAgentNodeProgress(run, node, evt); recordNodeContinuation(node, evt, evt?.type === 'tool_use' && nodeToolOnlyLooks(evt.name)); throttledSaveRun(); }
           };
           // 同一个助手跑一趟;合并撞车时 place.finish 还会再叫它一次。

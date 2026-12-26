@@ -1,5 +1,5 @@
 'use strict';
-// What the workbench makes of a stop (13bw): when it is one, how long it holds, whom it ends and when, and what a scheduled task keeps of it. The real
+// What the workbench makes of a stop (13by): when it is one, how long it holds, whom it ends and when, and what a scheduled task keeps of it. The real
 // functions, an invented data folder of the component, and invented turns. No component runs here; its side is in
 // mcp/ai-computer-control/tests/smoke_stop_key_together.py, both together are in desktop-stop-key.e2e.js.
 require('../lib/self-isolate-home');

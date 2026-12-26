@@ -5090,7 +5090,7 @@ async function runSessionTurn(input) {
         turnSeq: Math.max(0, Number(session.turnSeq) || 0),
       };
     }
-    ThreadHooks.turnEvent?.(session, driverRunId, evt); DesktopHandsHooks.turnEvent?.(session, evt);   // 13bs:别处的页面照着同一串事件看这一回合;13bw:命令行引擎自己动了桌面
+    ThreadHooks.turnEvent?.(session, driverRunId, evt); DesktopHandsHooks.turnEvent?.(session, evt);   // 13bs:别处的页面照着同一串事件看这一回合;13by:命令行引擎自己动了桌面
     onEvent(evt);
   };
   // 第27波:本次回合 = 一个「run」。登记活动 runId,scope:'run' 授权绑定它(含首回合内经 UI 签发的 bindNextRun 补绑)。

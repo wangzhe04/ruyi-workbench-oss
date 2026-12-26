@@ -174,7 +174,7 @@
 | 156 | `13t-steward-schedule.js` | transport | 32 | 61 | 14 |
 | 157 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
 | 158 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
-| 159 | `13bw-desktop-hands.js` | unclassified | 1 | 22 | 8 |
+| 159 | `13by-desktop-hands.js` | unclassified | 1 | 22 | 8 |
 | 160 | `13ab-privacy-api.js` | unclassified | 4 | 41 | 16 |
 | 161 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
 | 162 | `13ae-cli-business-services.js` | unclassified | 9 | 78 | 14 |
@@ -1112,14 +1112,14 @@
 | `13bv-provider-check.js` | `04i-provider-wire.js` | backward | `PROVIDER_WIRE_PROTOCOLS`, `normalizeProviderApiStyle`, `providerWireProtocol` |
 | `13bv-provider-check.js` | `05-claude-engine.js` | backward | `maskedSecretConflictMessage`, `maskedSecretConflicts`, `providerConnectionRefusal`, `providersAsGiven`, `sanitizeProvider`, `unmaskProviders` |
 | `13bv-provider-check.js` | `07-autonomy.js` | backward | `fetchOpenAiModels`, `probeProviderCompletion` |
-| `13bw-desktop-hands.js` | `00-boot.js` | backward | `DesktopHandsHooks`, `EventStreamHooks`, `RUYI_EVENTS`, `apiFailure`, `fs`, `fsp`, `json`, `os`, `path` |
-| `13bw-desktop-hands.js` | `01-config.js` | backward | `atomicWriteJson`, `lastGoodConfig`, `send` |
-| `13bw-desktop-hands.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
-| `13bw-desktop-hands.js` | `03-bridge-guard.js` | backward | `isDesktopComponentTool` |
-| `13bw-desktop-hands.js` | `04-permission-runtime.js` | backward | `invalidateMcpRuntime`, `logEvent`, `requestSessionExecutionStop`, `sessionExecutionSnapshot`, `turnSettlers` |
-| `13bw-desktop-hands.js` | `06g-resource-leases.js` | backward | `ACC_DESKTOP_WRITE_TOOLS` |
-| `13bw-desktop-hands.js` | `06i-steward-core.js` | backward | `StewardHooks` |
-| `13bw-desktop-hands.js` | `07-autonomy.js` | backward | `activeAgentRuns` |
+| `13by-desktop-hands.js` | `00-boot.js` | backward | `DesktopHandsHooks`, `EventStreamHooks`, `RUYI_EVENTS`, `apiFailure`, `fs`, `fsp`, `json`, `os`, `path` |
+| `13by-desktop-hands.js` | `01-config.js` | backward | `atomicWriteJson`, `lastGoodConfig`, `send` |
+| `13by-desktop-hands.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
+| `13by-desktop-hands.js` | `03-bridge-guard.js` | backward | `isDesktopComponentTool` |
+| `13by-desktop-hands.js` | `04-permission-runtime.js` | backward | `invalidateMcpRuntime`, `logEvent`, `requestSessionExecutionStop`, `sessionExecutionSnapshot`, `turnSettlers` |
+| `13by-desktop-hands.js` | `06g-resource-leases.js` | backward | `ACC_DESKTOP_WRITE_TOOLS` |
+| `13by-desktop-hands.js` | `06i-steward-core.js` | backward | `StewardHooks` |
+| `13by-desktop-hands.js` | `07-autonomy.js` | backward | `activeAgentRuns` |
 | `13c-overlay-routes.js` | `00-boot.js` | backward | `ActivityHooks`, `apiFailure`, `cp`, `crypto`, `dataRoot`, `decodeConsoleText`, `externalRoot`, `fs`, `fsp`, `json`, `path` |
 | `13c-overlay-routes.js` | `00c-program-start.js` | backward | `programToStart` |
 | `13c-overlay-routes.js` | `01-config.js` | backward | `readJsonBody`, `send`, `tokenOk` |
