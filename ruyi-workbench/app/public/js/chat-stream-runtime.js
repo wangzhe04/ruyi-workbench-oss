@@ -167,7 +167,7 @@ export function createChatStreamRuntime(deps = {}) {
     el,
     engineLabel,
     errorCard,
-    stoppedNote = () => el('div', 'msg-note', t('chat.stoppedByYou')),
+    stoppedNote = by => el('div', 'msg-note', t(by === 'key' ? 'chat.stoppedByKey' : 'chat.stoppedByYou')),
     activeTurnUserIsPersisted = () => false, turnTouched = () => false,
     emitSessionStream = () => {},
     fmtTokens,
@@ -1411,7 +1411,7 @@ export function createChatStreamRuntime(deps = {}) {
   }
   function appendStoppedNote(main, live) {
     if (live) { if (live.stoppedShown) return; live.stoppedShown = true; sealLiveTextSegment(live); live.noteShown = true; }
-    main.appendChild(stoppedNote());
+    main.appendChild(stoppedNote(live?.stoppedBy));
     maybeScrollToBottom();
   }
   // C6: a neutral, muted variant for benign notes ("已停止"). Same structure, no alarm coloring.
@@ -1532,7 +1532,7 @@ export function createChatStreamRuntime(deps = {}) {
         break;
       }
       case 'process':
-        setProc(evt.state);
+        setProc(evt.state); if (live) live.stoppedBy = evt.stoppedBy;   // 'key': the stop key of the desktop component
         break;
       case 'assistant_delta':
         ensureLiveTextSegment(live);

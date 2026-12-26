@@ -50,6 +50,14 @@ export const SETTINGS_CATALOG = Object.freeze([
       { key: 'allowDesktopTools', type: 'toggle', fallback: true },
     ],
   },
+  // 3.4:在任何程序里都管用的停止键(服务端 13by,桌面组件 utils/hands.py)。只列核对过、不与 Windows、输入法、读屏软件冲突的几个。
+  {
+    id: 'setcatDesktopStop', tab: 'security', titleKey: 'settings.catalog.desktopStop.title', hintKey: 'settings.catalog.desktopStop.hint',
+    fields: [
+      { key: 'desktopStopKey', type: 'select', options: ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'], optionKeyPrefix: 'settings.catalog.stopKey.', fallback: 'ctrl-alt-esc' },
+      { key: 'desktopPauseOnPerson', type: 'toggle', fallback: false },
+    ],
+  },
   {
     id: 'setcatAllowRules', tab: 'security', titleKey: 'settings.catalog.allowRules.title', hintKey: 'settings.catalog.allowRules.hint',
     fields: [{ key: 'toolAllowRules', type: 'allowRules' }],

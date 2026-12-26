@@ -249,10 +249,13 @@
            last-start-error.json,下次成功启动读出即删) ②本次因原端口被占而【自动改用】的端口。
            默认隐藏,由 renderStartNotice() 按 GET /api/status 的 startNotice 字段填。
            3.3: 在两个视角的上方。以前在工作台的中栏里,管家视角(默认)根本看不到它。 -->
+      <div id="appNotices">
+      <div id="desktopHandsBar" class="start-notice hidden" role="alert" data-testid="desktopHandsBar"></div>
       <div id="startNoticeBar" class="start-notice hidden" role="status" aria-live="polite" data-testid="startNoticeBar">
         <span class="start-notice-icon" aria-hidden="true" data-icon="bell" data-icon-size="15"></span>
         <div id="startNoticeBody" class="start-notice-body"></div>
         <button id="startNoticeDismiss" class="start-notice-dismiss" type="button" title="知道了" aria-label="知道了" data-i18n-attr="title:common.close;aria-label:common.close">×</button>
+      </div>
       </div>
       <div class="app-shell">
       <!-- ============ CHAT PANE ============ -->

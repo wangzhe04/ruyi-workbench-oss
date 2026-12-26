@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T00:53:24.468Z",
+  "generatedAt": "2026-12-26T01:07:10.969Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -18,15 +18,16 @@
       "ruyi-workbench/app/src/13ac-mcp-consumer.js",
       "ruyi-workbench/app/src/13be-media-image-host.js",
       "ruyi-workbench/app/src/13bv-provider-check.js",
+      "ruyi-workbench/app/src/13by-desktop-hands.js",
       "ruyi-workbench/app/src/13bp-data-backup-host.js",
       "ruyi-workbench/app/src/13bu-memory-folders.js"
     ]
   },
   "summary": {
-    "routeAuthEntries": 183,
-    "decisionPoints": 197,
+    "routeAuthEntries": 184,
+    "decisionPoints": 198,
     "byKind": {
-      "exact": 172,
+      "exact": 173,
       "prefix": 13,
       "regex": 12
     },
@@ -480,6 +481,12 @@
       "m": "POST",
       "p": "/api/stop",
       "auth": "token-browser",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/desktop-hands/resume",
+      "auth": "token",
       "prefix": false
     },
     {
@@ -1241,6 +1248,7 @@
         "dev-harness\\desktop-lifetime.e2e.js",
         "dev-harness\\desktop-probe-follow.browser.e2e.js",
         "dev-harness\\desktop-probe-status.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
         "dev-harness\\encrypted-data-stop.e2e.js",
         "dev-harness\\engine-env-runtime.e2e.js",
@@ -1340,6 +1348,7 @@
         "dev-harness\\budget-guard.e2e.js",
         "dev-harness\\capabilities.e2e.js",
         "dev-harness\\checkpoint-visibility.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\harness-friction.e2e.js",
         "dev-harness\\memory-recall-injection.e2e.js",
         "dev-harness\\playbooks-nonblocking.e2e.js",
@@ -1597,6 +1606,7 @@
         "dev-harness\\data-backup-locks.e2e.js",
         "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\data-generation-start.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\dom-contract.e2e.js",
         "dev-harness\\e3-engine-switch-continuity.e2e.js",
         "dev-harness\\encrypted-data-stop.e2e.js",
@@ -3015,6 +3025,7 @@
         "dev-harness\\desktop-bridge-live.e2e.js",
         "dev-harness\\desktop-close.e2e.js",
         "dev-harness\\desktop-lifetime.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\document-reading.e2e.js",
         "dev-harness\\e1-parallel-noindex.e2e.js",
         "dev-harness\\e2-append-system-prompt.e2e.js",
@@ -4489,6 +4500,22 @@
     },
     {
       "kind": "exact",
+      "path": "/api/desktop-hands/resume",
+      "file": "13by-desktop-hands.js",
+      "handler": "DesktopHands",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "13by-desktop-hands.js",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\desktop-stop-key.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
       "path": "/api/overlay/precheck",
       "file": "13c-overlay-routes.js",
       "handler": "handleOverlayApiRoutes",
@@ -4646,6 +4673,7 @@
         "dev-harness\\data-generation-start.e2e.js",
         "dev-harness\\data-home-starts.e2e.js",
         "dev-harness\\data-root-migration.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\dns-rebind.e2e.js",
         "dev-harness\\document-reading.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
@@ -5026,6 +5054,7 @@
         "dev-harness\\data-generation-start.e2e.js",
         "dev-harness\\data-home-starts.e2e.js",
         "dev-harness\\data-root-migration.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\dns-rebind.e2e.js",
         "dev-harness\\document-reading.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
@@ -5406,6 +5435,7 @@
         "dev-harness\\context-compact-v2.e2e.js",
         "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\data-generation-start.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\document-reading.e2e.js",
         "dev-harness\\e3-engine-switch-continuity.e2e.js",
         "dev-harness\\early-clicks.browser.e2e.js",
@@ -6322,6 +6352,7 @@
         "dev-harness\\autonomy-resume.e2e.js",
         "dev-harness\\crew-experience.browser.e2e.js",
         "dev-harness\\data-backup-waiting.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\i18n.e2e.js",
         "dev-harness\\interventions-pool.e2e.js",
         "dev-harness\\interventions-snapshot.e2e.js",
@@ -7069,6 +7100,7 @@
         "dev-harness\\background-completion.e2e.js",
         "dev-harness\\boot-failure-kind.browser.e2e.js",
         "dev-harness\\data-backup.browser.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\ec-d-performance.e2e.js",
         "dev-harness\\event-stream-client.browser.e2e.js",
         "dev-harness\\event-stream-pageshow.browser.e2e.js",
@@ -7126,6 +7158,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\quiet-card-snooze.browser.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
@@ -7166,6 +7199,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\quiet-card-snooze.browser.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
@@ -7207,6 +7241,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
@@ -7240,6 +7275,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
@@ -7273,6 +7309,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
@@ -7306,6 +7343,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",

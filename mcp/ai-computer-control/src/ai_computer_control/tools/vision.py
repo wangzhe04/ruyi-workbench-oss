@@ -5,11 +5,11 @@ return an install hint. Complements the built-in `find_on_screen` with multi-sca
 """
 
 import base64
-import asyncio
 import io
 import time
 
 from ai_computer_control.server import mcp
+from ai_computer_control.utils.hands import HANDS, adopt_pyautogui
 from ai_computer_control.utils.waits import clamp_wait_s
 
 try:
@@ -247,7 +247,7 @@ def vision_click(template_path: str | None = None, template_b64: str | None = No
     if click:
         try:
             import pyautogui
-            pyautogui.click(best["center"][0], best["center"][1])
+            adopt_pyautogui(pyautogui).click(best["center"][0], best["center"][1])
             out["clicked"] = True
         except Exception as e:  # noqa: BLE001
             out["clicked"] = False
@@ -295,4 +295,4 @@ async def wait_for_image(template_path: str | None = None, template_b64: str | N
                 out["hint"] = (f"closest score {best_seen:.2f} < threshold {confidence:.2f}; the template may "
                                "differ slightly (DPI/theme) - lower confidence or re-capture it")
             return out
-        await asyncio.sleep(poll_ms / 1000.0)   # yield: pings / other calls stay serviced between polls
+        await HANDS.asleep(poll_ms / 1000.0)   # yield: pings / other calls stay serviced between polls

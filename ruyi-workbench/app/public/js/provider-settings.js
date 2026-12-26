@@ -26,7 +26,7 @@ import { providerKeyOptional, localEndpointDownKey, LOCAL_MODELS_ANCHOR_KEY, ONB
 // 每个 Agent CLI 的知识（品牌名、路径键、思考强度档位、头像字母……）只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { AGENT_CLI_DEFAULT_ID, OFFERED_AGENT_CLI_IDS, agentCliMeta, agentCliRetired, knownAgentCliMeta, normalizeAgentCliType, offeredAgentCli } from './agent-cli-registry.js';
 import { answererOf, modelStateOf, unroutedRoute } from './model-choice.js';
-import { createAgentCliFollow } from './boot-failure.js';
+import { createAgentCliFollow } from './boot-failure.js'; import { showDesktopHands } from './desktop-hands.js';
 // 服务商线协议(provider.apiStyle)只问这一张表(58 号方案批 1;键集合与服务端 04i PROVIDER_WIRE_PROTOCOLS 相同)。
 import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
 import { connectionParts, failureActions, forgetConnectionRows, placeText, problemsText, setKeyPlace } from './provider-connection.js';   // 3.4：这家服务怎么连（地址照写、参数、密钥放哪、请求头、备用地址）
@@ -676,7 +676,7 @@ function startNoticeEntries() {
   }
   return out.concat(formerBotsEntry(notice.formerBots) || []).filter(entry => entry.text);
 }
-function renderStartNotice() {
+function renderStartNotice() { showDesktopHands(state.status?.desktopHands);   // 3.4：按了停止键，在你点「让它继续」之前一直写着
   const bar = $('startNoticeBar');
   const body = $('startNoticeBody');
   if (!bar || !body) return;

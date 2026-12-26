@@ -4,7 +4,6 @@ Covers: DPI awareness (set once at import so coordinates are consistent), pixel 
 image read, monitor enumeration, and wait-for-window / wait-for-window-idle primitives.
 """
 
-import asyncio
 import ctypes
 import os
 import time
@@ -12,6 +11,7 @@ from ctypes import wintypes
 
 from ai_computer_control.server import mcp
 from ai_computer_control.utils.errors import exc_text
+from ai_computer_control.utils.hands import HANDS
 from ai_computer_control.utils.programs import windows_powershell
 from ai_computer_control.tools.safety import protected_path_reason
 from ai_computer_control.utils.waits import capped_fields, clamp_wait_s
@@ -276,7 +276,7 @@ async def wait_for_window(title: str, timeout: float = 10.0, poll_ms: int = 250,
                 return {"found": True, "hwnd": int(hwnd), "title": wtitle, "rect": _window_rect(hwnd), **extra}
         if time.monotonic() >= deadline:
             return {"found": False, "title": title, "timeout": timeout_s, **extra}
-        await asyncio.sleep(poll_s)
+        await HANDS.asleep(poll_s)
 
 
 _IDLE_POLL_S = 0.1
@@ -314,7 +314,7 @@ async def wait_for_window_idle(pid: int, timeout_ms: int = 5000) -> dict:
             if res == 0x102:  # WAIT_TIMEOUT: not idle yet
                 if time.monotonic() >= deadline:
                     return {"state": "timeout", **extra}
-                await asyncio.sleep(_IDLE_POLL_S)
+                await HANDS.asleep(_IDLE_POLL_S)
                 continue
             break
     finally:

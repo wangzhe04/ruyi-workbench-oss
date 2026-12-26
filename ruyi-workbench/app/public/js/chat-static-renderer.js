@@ -698,8 +698,8 @@ export function createChatStaticRenderer(deps = {}) {
   }
 
   // 停下来的那一轮在原地说一句，最后一条上带「接着做」（修前只有一闪而过的提示，之后看不出这段话没说完）。
-  function stoppedNote() {
-    const note = el('div', 'msg-note turn-stopped', t('chat.stoppedByYou') + ' ');
+  function stoppedNote(by) {
+    const note = el('div', 'msg-note turn-stopped', t(by === 'key' ? 'chat.stoppedByKey' : 'chat.stoppedByYou') + ' ');
     const resume = el('button', 'turn-stopped-resume', t('error.turn.resume'));
     resume.type = 'button';
     resume.dataset.act = 'resume';
@@ -785,7 +785,7 @@ export function createChatStaticRenderer(deps = {}) {
       const changes = turnSummaryCard(msg.turnSummary,options.sessionId,visibleToolCalls);
       if (changes) main.appendChild(changes);
     }
-    if (msg.role === 'assistant' && msg.source === 'aborted' && !options.running) main.appendChild(stoppedNote());
+    if (msg.role === 'assistant' && msg.source === 'aborted' && !options.running) main.appendChild(stoppedNote(msg.stoppedBy));
     // 151 阶段 1E：记忆尾标随消息落盘（message.memoryCheck），重载与切语言后的静态重绘照样画出来。
     const usageRow = msg.usage ? usageLine(msg.usage, meta) : null;
     if (usageRow) main.appendChild(usageRow);

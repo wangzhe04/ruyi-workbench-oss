@@ -250,6 +250,9 @@ async function stewardImplScheduleResume(args, ctx, config) {
 // run_now 回「可能已经执行」(06j SCHEDULER_MAY_HAVE_EXECUTED)时附给模型的那句话。
 const SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE = '这一次没有正常收尾,但之前已经执行过会产生影响的操作(写文件、发消息等),这些操作可能已经生效。'
   + '如实告诉用户,请他先打开这条线程核对结果;不要再运行一次,也不要替它发「继续」,以免重复执行。这不是「等用户批准」。';
+// 被人停下的(13by)也一样:停下之前可能已经做了一部分。
+const SCHEDULER_RUN_NOW_DESKTOP_STOPPED_NOTE = '这一次没有做完:用户按过停止键,或自己动了鼠标键盘,如意不能再动桌面。停下之前可能已经做了一部分。'
+  + '如实告诉用户,请他先打开这条线程看做到了哪里,再点页面上方的「让它继续」;不要再运行一次,也不要替它发「继续」,以免重复执行。';
 async function stewardImplScheduleRunNow(args, ctx, config) {
   const gate = schedulerToolGate(config); if (gate) return gate;
   const ask = stewardTriggerOf(ctx) === 'inbox' ? schedulerDispatchAsks.get(String(args.id || '')) : null;
@@ -293,12 +296,13 @@ async function stewardImplScheduleRunNow(args, ctx, config) {
     undoRef: null,
     basis: (args.basis && typeof args.basis === 'object') ? args.basis : {},
   });
-  // 没成功时把原因(与 fires 行的 error 同一个值)带给模型。needs_you 有两种,只看 outcome 分不出来:
+  // 没成功时把原因(与 fires 行的 error 同一个值)带给模型。needs_you 有三种(第三种是被人停下,13by),只看 outcome 分不出来:
   // permission_denied 是等用户批准;06j SCHEDULER_MAY_HAVE_EXECUTED 前缀是回合没正常收尾、但之前已经执行过有副作用的操作 ——
   // 这一种如果被当成「等批准」或「再跑一次就好」,就会把已经发出去的东西再发一遍,所以另附一句明确的说明。
   const reason = outcome !== 'succeeded' ? String(ran.error || '') : '';
   const notes = [];
   if (schedulerMayHaveExecuted(reason)) notes.push(SCHEDULER_RUN_NOW_MAY_HAVE_EXECUTED_NOTE);
+  else if (reason === 'desktop_stopped' || reason === 'person_took_over') notes.push(SCHEDULER_RUN_NOW_DESKTOP_STOPPED_NOTE);
   if (wasPaused) notes.push('这条任务当时是暂停的:手动运行照常执行了一次,但没有恢复它(到点自动触发仍是停着的);要恢复用 steward_schedule_resume。');
   return {
     ok: true, outcome, ...(reason ? { reason } : {}), task: schedulerToolRow(task),
@@ -485,10 +489,13 @@ async function schedulerOnReminderDue(schedRow) {
 const SCHEDULER_NOTICE_TEXT = Object.freeze({
   skipped: title => `定时任务《${title}》错过了这一次,已经跳过`,
   tripped: title => `定时任务《${title}》连着失败三次,已经自动停用`,
-  // needs_you 有两种:等你批准(permission_denied),与回合没正常收尾但此前已成功执行过有副作用的操作(06j SCHEDULER_MAY_HAVE_EXECUTED)。
+  // needs_you 有三种:等你批准(permission_denied);回合没正常收尾但此前已成功执行过有副作用的操作(06j SCHEDULER_MAY_HAVE_EXECUTED);
+  // 被人停下,或停止键还按着而动不了桌面(13by)—— 停下之前也可能已经做了一部分,所以同样先看线程。
   // 后者不能说成「要你批准」—— 那会让人直接点「立即运行」,把已经发出去的东西再发一遍。
   needs_you: (title, reason) => schedulerMayHaveExecuted(reason)
     ? `定时任务《${title}》已经执行了操作但没有正常收尾,操作可能已经生效;请先打开线程核对,再决定要不要重跑`
+    : reason === 'desktop_stopped' ? `定时任务《${title}》没做完:你按过停止键,如意不能动鼠标和键盘。请先打开线程看它做到了哪里,再点「让它继续」,然后决定要不要重跑`
+    : reason === 'person_took_over' ? `定时任务《${title}》没做完:你动了鼠标或键盘,如意先停手了。请先打开线程看它做到了哪里,再点「让它继续」,然后决定要不要重跑`
     : `定时任务《${title}》要你批准之后才跑得下去`,
   failed: title => `定时任务《${title}》这次未完成，请打开运行记录核对原因`,
   no_model: title => `定时任务《${title}》已经暂停：它要用的那条对话没有模型能答。在那条对话里选一个模型，再把任务打开；只跑一次、时间已经过了的任务，要点「立即运行」或改一个新时间`,

@@ -65,6 +65,8 @@ function defaultConfig() {
     extraClaudeArgs: [],
     allowCommandTools: true,
     allowDesktopTools: true,
+    desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13by): ctrl-alt-esc | ctrl-alt-backspace | pause | off
+    desktopPauseOnPerson: false,      // the component also lets go when the person moves the mouse or presses a key (13by)
     // --- v0.3 additions ---
     theme: 'system',   // 体验走查 #17:新装跟随系统(修前强制深色;存过 dark/light 的老用户不受影响)
     // UI language preference. `auto` is resolved to the browser language on first successful UI boot,
@@ -871,6 +873,14 @@ function settleRetiredDefaults(config, explicit) {
   return changed;
 }
 
+// What makes Ruyi let go of mouse and keyboard (13by). The names of the keys are those of the desktop component (utils/hands.py KEYS).
+function normalizeDesktopStop(config) {
+  const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc', pause = config.desktopPauseOnPerson === true;
+  if (config.desktopStopKey === key && config.desktopPauseOnPerson === pause) return false;
+  Object.assign(config, { desktopStopKey: key, desktopPauseOnPerson: pause });
+  return true;
+}
+
 // Fold older config files onto the current schema. Returns { config, changed, persisted }.
 //   config    —— 整份内存视图(defaults ＋ 盘上),全部消费方读它;
 //   persisted —— 该落盘的投影(128a);changed ＝ 投影与传进来的 raw 不同(＝该写盘)。
@@ -1339,7 +1349,7 @@ function normalizeConfig(raw, opts = {}) {
     config.compactModel = '';
     changed = true;
   }
-  if (normalizeNetworkSettings(config)) changed = true;
+  if (normalizeNetworkSettings(config)) changed = true; if (normalizeDesktopStop(config)) changed = true;
   // v0.9-S1 (C1): uiMode / outputStyle — cleanse to their enums. An unknown value falls back to the
   // default ('simple' / 'detailed') so a corrupt config can never leave the UI in an undefined density/style.
   // 第36波(v1.7): uiMode 回退值与 defaultConfig 对齐('simple' = 人人可用面是产品默认;此前回退 'pro' 与
