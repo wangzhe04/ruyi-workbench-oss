@@ -247,6 +247,7 @@ const stewardRunnerRuntime = {
   viewHeld: [],         // 2026-10:用户正看着的待决,先不起回合(见 STEWARD_VIEW_RECHECK_MS)
   viewHeldTimer: null,
   inboxStuck: false,    // 3.2:上一次收件箱回合没成(模型连不上、预算到顶),队里的都得等;见 13q stewardQueuedWork
+  failedBy: '',         // 最近一次没成是因为什么(13q stewardRequeueFailedInboxBatch 的 reason):页面那一行只在模型没答上来时说「连不上」
   suspects: [],         // 模型不接受的那一批,正对半拆开找是哪一条(13q stewardNoteRefusal)
   alone: new Set(),     // 单独试过一次、没成的那几条;别的先走
   worked: 0,            // 这个进程里成过几个管家回合(用户的话也算):拿它判断「模型本身是通的」

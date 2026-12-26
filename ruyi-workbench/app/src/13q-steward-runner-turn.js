@@ -550,6 +550,7 @@ function stewardRequeueFailedInboxBatch(events, reason, refused = false) {
   const { inflight } = stewardRunnerRuntime;
   if (inflight && inflight.events === events) inflight.settled = true;
   stewardRunnerRuntime.inboxStuck = true;
+  stewardRunnerRuntime.failedBy = String(reason || '');
   logEvent({ kind: 'steward_inbox_requeued', reason: String(reason || ''), requeued: keep.length, dropped: 0 });
   return aside;
 }
@@ -745,11 +746,11 @@ function stewardRetrySoon() {
   stewardScheduleInboxDrain();
 }
 // 给 /api/steward/state:正等着下一次尝试时回 { at, tries },正在试时 at 是空串,平时回 null;refused = 模型连得上、但不接受这一批(不是断线)。
-// 失败不再写进对话,页面上那一行(steward-presence.js stewardRetryText)就是唯一看得见它的地方。
+// 失败不再写进对话,页面上那一行(steward-retry-line.js)就是唯一看得见它的地方。还没选模型、对话文件被占着不是「模型连不上」:那两样页面另有话说。
 function stewardRetryState() {
-  const { retryAt, queue, taken, stopped } = stewardRunnerRuntime, trying = taken.length > 0;
+  const { retryAt, queue, taken, stopped, failedBy } = stewardRunnerRuntime, trying = taken.length > 0;
   const rows = trying ? taken : queue, tries = Math.max(0, ...rows.map(evt => stewardInboxRetryCounts.get(evt) || 0));
-  if (stopped || !tries || !(trying || retryAt > Date.now())) return null;
+  if (stopped || failedBy === 'engine_unavailable' || !tries || !(trying || retryAt > Date.now())) return null;
   return { at: trying ? '' : new Date(retryAt).toISOString(), tries, ...(rows.some(evt => stewardRefusals.has(evt)) ? { refused: true } : {}) };
 }
 function stewardOnInboxBatch(rows) {

@@ -237,6 +237,7 @@ const PAYLOAD_FILES = [
   'app/public/js/steward-delivery.js',
   'app/public/js/steward-decisions.js',
   'app/public/js/steward-old-talks.js',   // the earlier talks with the steward, to read
+  'app/public/js/steward-retry-line.js',   // the line that says the model of the steward does not answer
   'app/public/js/steward-composer.js',
   // 117d:线程抽屉与三处复用的快切 chip(steward-shell.js 静态 import 它们,缺任一都会整条挂掉)。
   'app/public/js/steward-drawer.js',

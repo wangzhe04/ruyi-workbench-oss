@@ -135,3 +135,15 @@ test('[6] an event that arrives while an attempt is running does not shorten the
   for (let i = 0; i < 400 && !(rt.queue.includes(late) && rt.queue.includes(old) && !rt.inflight && !rt.taken.length && rt.debounceTimer); i++) await new Promise(resolve => setTimeout(resolve, 10));
   await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(rt.debounceMs, 128000);                                                                        // before: 5000, with every event of the night
 });
+
+test('[7] what the page is told while an attempt runs, and when no model is chosen at all', async () => {
+  const rt = app.stewardRunnerRuntime, retry = async () => (await app.StewardHooks.runnerState(world.config)).retry; world.down = true;
+  await attempt([event(60)]); rt.queue = []; const events = [event(60), event(61)]; await attempt(events);
+  rt.queue = []; rt.taken = events; assert.deepEqual(await retry(), { at: '', tries: 1 }, 'trying now'); rt.taken = [];
+  const config = path.join(world.HOME, 'config.json'), was = fs.readFileSync(config);
+  try {
+    fs.writeFileSync(config, JSON.stringify({ ...world.config, providers: [], activeProvider: '', stewardProviderId: '', stewardModel: '' }));
+    assert.equal((await attempt(events)).error, 'steward.unsupported_engine'); rt.retryAt = Date.now() + 60000;
+    assert.equal(await retry(), null, 'the page has its own words for that');
+  } finally { fs.writeFileSync(config, was); }
+});
