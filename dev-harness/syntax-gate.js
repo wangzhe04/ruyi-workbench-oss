@@ -38,26 +38,26 @@ function collect() {
 }
 
 const files = collect();
-let bad = 0;
-for (const f of files) {
+// One program for each file, eight at a time: one after the other takes minutes on a busy computer.
+const LANES = Math.min(8, Math.max(2, require('os').availableParallelism()));
+function check(f) {
   // `node --check file.js` can miss ES Module early errors when the nearest
   // package.json does not declare `type: module` (for example, an imported
   // binding redeclared in app.js). Parse browser modules explicitly via stdin.
   const isFrontendModule = f.startsWith(FRONTEND_MODULE_ROOT);
-  const r = cp.spawnSync(
-    process.execPath,
-    isFrontendModule ? ['--check', '--input-type=module'] : ['--check', f],
-    {
-      encoding: 'utf8',
-      windowsHide: true,
-      input: isFrontendModule ? fs.readFileSync(f) : undefined,
-    },
-  );
-  if (r.status !== 0) {
-    bad++;
-    console.error(`SYNTAX FAIL: ${path.relative(ROOT, f)}`);
-    console.error(String(r.stderr || r.stdout || '').trim().split(/\r?\n/).slice(0, 6).join('\n'));
-  }
+  return new Promise(resolve => {
+    const child = cp.execFile(process.execPath, isFrontendModule ? ['--check', '--input-type=module'] : ['--check', f],
+      { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
+      (error, stdout, stderr) => resolve(error ? String(stderr || stdout || error.message).trim().split(/\r?\n/).slice(0, 6).join('\n') : null));
+    child.stdin.on('error', () => {});   // a program that has already ended says why above
+    child.stdin.end(isFrontendModule ? fs.readFileSync(f) : undefined);
+  });
 }
-console.log(`# syntax-gate: ${files.length} files checked, ${bad} failed (node ${process.version})`);
-process.exit(bad ? 1 : 0);
+(async () => {
+  const said = new Map(); let next = 0;
+  await Promise.all(Array.from({ length: LANES }, async () => { while (next < files.length) { const f = files[next++]; said.set(f, await check(f)); } }));
+  const bad = files.filter(f => said.get(f) !== null);
+  for (const f of bad) console.error(`SYNTAX FAIL: ${path.relative(ROOT, f)}\n${said.get(f)}`);
+  console.log(`# syntax-gate: ${said.size} files checked, ${bad.length} failed (node ${process.version})`);
+  process.exit(bad.length || said.size !== files.length ? 1 : 0);
+})();
