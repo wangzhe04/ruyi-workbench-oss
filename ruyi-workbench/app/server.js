@@ -45605,7 +45605,7 @@ Object.assign(RuyiHyperLink, (() => {
   // The original, permission-checked bridge owns every submission. The host can
   // only query that exact job on the same connection, never resubmit or cancel.
   // A call that acts on the desktop first passes the stop key of the person (13by).
-  const call = (client, bridge, input, ctx) => DesktopHandsHooks.around ? DesktopHandsHooks.around(bridge, input, ctx, () => callComponent(client, bridge, input, ctx)) : callComponent(client, bridge, input, ctx);
+  const call = (client, bridge, input, ctx) => DesktopHandsHooks.around ? DesktopHandsHooks.around(bridge, input, ctx, given => callComponent(client, bridge, given, ctx)) : callComponent(client, bridge, input, ctx);
   async function callComponent(client, bridge, input, ctx) {
     const found = moduleFor(bridge.serverId, ctx?.config), module = found?.module;
     if (module?.source !== 'declared' || toolOf(module, bridge.toolName, {component:found.component,tools:client.tools})?.role !== 'submit') return answerCall(client, bridge, input, ctx);
@@ -103934,15 +103934,41 @@ function sendKeysEscapeLiteral(text) {
 // Screen.PrimaryScreen.Bounds 给的是缩放后的「逻辑」尺寸,CopyFromScreen 只截到左上角的一部分。SetProcessDPIAware(user32,Vista+ 都有)
 // 之后 Bounds 就是物理像素。放在 try 里:调不成只是退回旧行为,不影响截图本身。
 // 【只在 Windows 上有意义,这里(Linux 云端)无法真机验证】—— 由 dev-harness/tool-audit-r2-netexec.e2e.js 对生成的脚本文本做静态断言。
-function buildDesktopScreenshotScript(outPath) {
+// 几块屏幕缩放不同时,只有 per-monitor(-4)能让每块屏的 Bounds 都是真实像素;老系统没有这个函数,落回 SetProcessDPIAware。
+// monitor:'' = 主屏(一直如此),'all' = 整个桌面,数字 = 答复里 monitors 的序号。最后一行 RUYI-SCREENS 说出截的是哪一块、还有哪些(screenshotPlaces 读它)。
+function buildDesktopScreenshotScript(outPath, monitor = '') {
   return `
 try {
-  Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();' -Name 'RuyiDpi' -Namespace 'RuyiNative' -ErrorAction Stop
+  Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context); [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);' -Name 'RuyiDpi' -Namespace 'RuyiNative' -ErrorAction Stop
+  try {
+    [void][RuyiNative.RuyiDpi]::SetProcessDpiAwarenessContext([IntPtr](-4))
+    [void][RuyiNative.RuyiDpi]::SetThreadDpiAwarenessContext([IntPtr](-4))
+  } catch { }
   [void][RuyiNative.RuyiDpi]::SetProcessDPIAware()
 } catch { }
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+$want = '${monitor}'
+$screens = @([System.Windows.Forms.Screen]::AllScreens)
+$shown = 0
+$list = @()
+for ($i = 0; $i -lt $screens.Count; $i++) {
+  if ($screens[$i].Primary) { $shown = $i }
+  $b = $screens[$i].Bounds
+  $list += @{ monitor = $i; x = $b.X; y = $b.Y; width = $b.Width; height = $b.Height; primary = $screens[$i].Primary }
+}
 $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+if ($want -eq 'all') {
+  $shown = 'all'
+  $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+} elseif ($want -ne '') {
+  $shown = [int]$want
+  if ($shown -ge $screens.Count) {
+    [Console]::Error.WriteLine('monitor ' + $want + ' not found: there are ' + $screens.Count + ', counted from 0')
+    exit 1
+  }
+  $bounds = $screens[$shown].Bounds
+}
 $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
 $graphics = [System.Drawing.Graphics]::FromImage($bmp)
 $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
@@ -103962,7 +103988,26 @@ try {
 $graphics.Dispose()
 $bmp.Dispose()
 Write-Output '${psSingleQuoted(outPath)}'
+try { [Console]::Out.WriteLine('RUYI-SCREENS ' + (ConvertTo-Json -Compress -Depth 4 -InputObject @{ shown = $shown; x = $bounds.X; y = $bounds.Y; width = $bounds.Width; height = $bounds.Height; monitors = $list })) } catch { }
 `;
+}
+// 把那一行从输出里取出来,变成模型用得上的几项:截的是哪一块、图上一点对应桌面的哪里(和桌面控制工具同一套坐标:x = origin.x + x / scale)。
+// 有别的屏幕时说一声:在副屏上点完再截主屏,看到的是「什么都没变」,那一下就可能被重做。
+function screenshotPlaces(result) {
+  const line = /^RUYI-SCREENS (\{.*\})\r?\n?/m.exec(String(result?.stdout || ''));
+  if (!line) return result;
+  const out = { ...result, stdout: result.stdout.replace(line[0], '') };
+  let said;
+  try { said = JSON.parse(line[1]); } catch { return out; }
+  const monitors = Array.isArray(said.monitors) ? said.monitors : [];
+  out.monitor = said.shown;
+  out.origin = { x: said.x, y: said.y };
+  if (out.width > 0 && said.width > 0) out.scale = Math.round(out.width / said.width * 1e6) / 1e6;
+  if (monitors.length > 1) {
+    out.monitors = monitors;
+    if (said.shown !== 'all') out.note = `This picture shows monitor ${said.shown} of ${monitors.length}. To check something you did on another one, take that one: monitor=<its number>, or 'all'.`;
+  }
+  return out;
 }
 
 const DESKTOP_TOOL_HANDLERS = {
@@ -103981,7 +104026,9 @@ const DESKTOP_TOOL_HANDLERS = {
         if (!gShot.ok) return { ok: false, error: gShot.error, code: gShot.code, path: outPathRaw };
         outPath = gShot.absPath;
       }
-      const ps = buildDesktopScreenshotScript(outPath);
+      const monitor = args.monitor == null ? '' : String(args.monitor).trim().toLowerCase();
+      if (!/^(?:|all|\d{1,2})$/.test(monitor)) return { ok: false, code: 'invalid_args', error: "monitor 只能是 'all' 或屏幕的序号(0 起)", hint: '省略 monitor 就截主屏;答复里的 monitors 列出每块屏幕的序号' };
+      const ps = buildDesktopScreenshotScript(outPath, monitor);
       const result = powershellMissingOr(await DesktopShell.runPowerShell(ps, os.homedir(), args.timeoutMs || 15000, ctx && ctx.signal), '桌面截图只能在 Windows 上使用(依赖 Windows PowerShell 与 System.Drawing)');
       // path 只在文件【真的存在】时才给:修前失败(没有 PowerShell / 脚本出错)也回一个从未创建的 path,模型会拿着它去 file_read。
       const made = await fsp.stat(outPath).then(st => st.isFile()).catch(() => false);
@@ -103990,7 +104037,7 @@ const DESKTOP_TOOL_HANDLERS = {
         if (rest.ok !== false) return { ...rest, ok: false, error: '截图脚本执行完了,但没有生成图片文件', hint: '可能没有可截的桌面会话(服务以无桌面的服务账户 / 远程会话运行),或目标目录不可写' };
         return rest;
       }
-      return await attachScreenshotImage({ ...result, path: outPath }, outPath);
+      return screenshotPlaces(await attachScreenshotImage({ ...result, path: outPath }, outPath));
   } },
   keyboard_send_keys: { paths: null, guardNote: "键盘注入,不触文件路径", handler: async (args, ctx) => {
       const keys = String(args.keys == null ? '' : args.keys);
@@ -108011,10 +108058,10 @@ const MCP_TOOLS = [
   },
   {
     name: 'desktop_screenshot',
-    description: 'Capture the primary Windows screen to a PNG file',
+    description: 'Capture the Windows screen to a PNG file. With several monitors: the primary one, unless monitor says another',
     inputSchema: {
       type: 'object',
-      properties: { outputPath: { type: 'string', description: 'PNG path; default: app generated folder' }, timeoutMs: { type: 'number', description: 'ms' } },
+      properties: { outputPath: { type: 'string', description: 'PNG path; default: app generated folder' }, monitor: { type: 'string', description: "'all' or a number from 'monitors' in the answer" }, timeoutMs: { type: 'number', description: 'ms' } },
     },
   },
   {
@@ -134940,14 +134987,38 @@ const DesktopHands = (() => {
     if (!no) use(sessionId, runId);
     return no;
   }
-  // 04k call: every call of a connector that Ruyi makes itself passes here.
+  // Every picture and every place that the component reports carries the number of the arrangement of the screens (utils/screens.py), and with an
+  // old number nothing is clicked. A click without one is measured by the last look of the component, but one component serves many threads:
+  // another thread may have looked since the screens changed. So the number that a thread or a helper saw last goes along with its click.
+  const PLACED = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'act_and_verify']);
+  const lastSeen = new Map();   // the thread and the helper -> the number
+  function saw(who, answer) {
+    const rows = [answer, ...(Array.isArray(answer?.results) ? answer.results.map(row => row?.result) : [])];
+    const number = rows.filter(row => row && row.ok !== false && Number.isInteger(row.arrangement)).at(-1)?.arrangement;
+    if (!number) return;
+    lastSeen.delete(who); lastSeen.set(who, number);
+    if (lastSeen.size > 500) lastSeen.delete(lastSeen.keys().next().value);
+  }
+  function placed(tool, input, number) {
+    if (!number || !input || typeof input !== 'object') return input;
+    if (PLACED.has(tool)) return input.arrangement == null ? { ...input, arrangement: number } : input;
+    if (tool !== 'batch_actions' || !Array.isArray(input.actions)) return input;   // a macro has the numbers it was recorded with, or none
+    return { ...input, actions: input.actions.map(step => {
+      const args = step?.args ? 'args' : 'arguments', given = placed(step?.tool || step?.name, step?.[args], number);
+      return given === step?.[args] ? step : { ...step, [args]: given };
+    }) };
+  }
+  // 04k call: every call of a connector that Ruyi makes itself passes here. `work` gets what is sent.
   async function around(bridge, input, ctx, work) {
-    if (!isDesktopComponentTool(bridge.serverId + '__' + bridge.toolName, ctx?.config) || !acts(bridge.toolName, input)) return work();
+    if (!isDesktopComponentTool(bridge.serverId + '__' + bridge.toolName, ctx?.config)) return work(input);
+    const sessionId = ctx?.session?.id || ctx?.sessionId, runId = ctx?.runId, who = (sessionId || '') + ' ' + (runId || '');
+    if (!acts(bridge.toolName, input)) { const looked = await work(input); saw(who, looked); return looked; }
     void apply(ctx?.config);
-    const sessionId = ctx?.session?.id || ctx?.sessionId, runId = ctx?.runId, no = refusal(), since = lifts;
+    const no = refusal(), since = lifts;
     if (no) { refused(sessionId, runId, DESKTOP, no); return no; }
     use(sessionId, runId);
-    const answer = await work();
+    const answer = await work(placed(bridge.toolName, input, lastSeen.get(who)));
+    saw(who, answer);
     if (answer?.stopped_by_person) { refused(sessionId, runId, DESKTOP, answer); await heard(answer, since, bridge.serverId); }
     else if (answer?.ok !== false) refused(sessionId, runId, DESKTOP, null);
     if (answer?.stop_key) tell({ otherKey: { key: String(answer.stop_key.key || '').slice(0, 40), insteadOf: String(answer.stop_key.instead_of || '').slice(0, 40) } });   // another program owns the chosen key

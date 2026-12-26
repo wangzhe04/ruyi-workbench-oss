@@ -647,7 +647,7 @@
     },
     {
       "file": "13by-desktop-hands.js",
-      "note": "3.4: the stop key of the desktop component as the workbench sees it: stops every turn and helper that used the desktop, refuses the desktop until the person allows it, hands over the chosen key; fills DesktopHandsHooks (00-boot)"
+      "note": "3.4: the stop key of the desktop component as the workbench sees it: stops every turn and helper that used the desktop, refuses the desktop until the person allows it, hands over the chosen key; gives each click the number of the arrangement of the screens that its thread saw last; fills DesktopHandsHooks (00-boot)"
     },
     {
       "file": "13ab-privacy-api.js",
