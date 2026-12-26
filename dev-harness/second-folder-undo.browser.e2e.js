@@ -74,7 +74,7 @@ const runner = createRunner('SECOND FOLDER UNDO BROWSER'), { ok } = runner, q = 
     ok(text(fx.work, 'a.js') === 'old' && text(more, 'a.js') === 'old' && text(more, 'neu.js') === null, 'U1.4 撤销整轮：两个文件夹都回到原样'); await shot('undone');
 
     /* ── U2 ── */
-    await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); const edit = await until(`document.querySelector('.popover .wp-pop')?.textContent`); ok(edit.includes('留了底的能一键撤销') && !edit.includes('不能一键撤销') && edit.includes('Git 忽略的文件') && edit.includes('dist、build、node_modules'), 'U2.1 写明能撤销什么、什么不列出：' + edit.slice(-260)); await shot('means');
+    await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); const edit = await until(`document.querySelector('.popover .wp-pop')?.textContent`); ok(edit.includes('留了底的能一键撤销') && !edit.includes('不能一键撤销') && edit.includes('Git 忽略的文件') && edit.includes('dist、build、out、vendor、node_modules'), 'U2.1 写明能撤销什么、什么不列出：' + edit.slice(-260)); await shot('means');
     await press('改成只看', button('.popover', '改成只看')); await line('素材库，只看'); await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); const read = await until(`document.querySelector('.popover .wp-pop')?.textContent`); ok(read.includes('不留底，也不能一键撤销'), 'U2.2 只看时写明不记也不能撤：' + read.slice(-160)); await shot('means-read');
     await press('允许修改', button('.popover', '允许修改')); await line('可以改');
 

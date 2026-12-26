@@ -618,13 +618,15 @@ async function shellStart(args, config, ctx = {}) {
 // What runs in a shell writes in this folder until it ends, also when the turn is long over: no other thread takes its changes for its own (02). For
 // a background command that is the end of the shell. In an open shell it is what was sent last: it has ended when the prompt is back, a line was
 // finished since then and nothing more comes for a moment. Where that cannot be seen it counts until the shell ends. An open shell that nobody uses
-// does not count. The second folder of the thread (03ab) counts as well when the text names it; an open shell can stand there from then on.
+// does not count. The second folder of the thread (03ab) counts as well when the text names it or the shell began there; an open shell can stand there from then on.
+// That this turn worked there is only shown by what came to its end by itself. A program that goes on running, a server for example, is no sign for what
+// changes there meanwhile: that can be the work of the person (02 shownBySecond).
 function shellWorks(sess, ctx, text, from = Infinity) {
   sess.workFrom = from;   // where its output begins
   const works = at => registerWorkspaceAttribution(sess.sessionId, at, at, 'background');
   sess.leaveFolder ||= works(sess.cwd);
-  sess.second = ctx?.session && SecondFolderHooks.named?.(ctx.session, ctx.config, text) || sess.second;
-  if (sess.second && !sess.leaveSecond) { const over = [works(sess.second), worksInSecond(sess.sessionId, sess.second)]; sess.leaveSecond = () => { for (const done of over) done(); }; }
+  sess.second = ctx?.session && SecondFolderHooks.named?.(ctx.session, ctx.config, text + '\n' + sess.cwd) || sess.second;
+  if (sess.second && !sess.leaveSecond) { const now = Date.now(), leave = works(sess.second), ended = worksInSecond(sess.sessionId, sess.second, { from: now, to: now }); sess.leaveSecond = () => { leave(); if (!sess.cancelled && !sess.timedOut) ended(); }; }
 }
 function shellRests(sess) { sess.leaveFolder?.(); sess.leaveSecond?.(); sess.leaveFolder = sess.leaveSecond = null; }
 const shellAtPrompt = text => /(?:PS [^\r\n]*>+|^>>) ?$/.test(text.slice(text.lastIndexOf('\n') + 1));

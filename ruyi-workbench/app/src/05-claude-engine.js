@@ -914,7 +914,7 @@ async function runClaudeTurn({
       }
     } else if (ev.kind === 'tool_result') {
       const tc = toolCalls.find(t => t.id === ev.id);
-      if (tc) tc.result = ev.content; if (!ev.isError) secondFolderWork.get(ev.id)?.();
+      if (tc) tc.result = ev.content; secondFolderWork.get(ev.id)?.(ev);
       const nativeAgent = nativeClaudeAgents.get(ev.id);
       if (nativeAgent) {
         const resultInfo = nativeClaudeAgentResultInfo(ev.content, ev.isError);

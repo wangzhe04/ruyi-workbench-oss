@@ -20524,19 +20524,27 @@ function worksInFolders(session, cwd, config, unseen) {
 function turnRows(sessionId, second = false) { return [...workspaceAttributionOwners].filter(owner => owner.sessionId === sessionId && !owner.call && owner.second === second); }
 function secondRows(sessionId, key = '') { return turnRows(sessionId, true).filter(row => !key || row.root === key); }
 // The turn itself works in its second folder from now on: a command that names the folder or begins there (06g, 11), or Claude Code stores one file. The answer
-// is called when it is over. What changed there at another time can be the work of the person, so an undo of the whole turn leaves it alone (shownBySecond).
-function worksInSecond(sessionId, root, file = root, from = Date.now()) {
-  const work = { file, from, to: Infinity };
+// is called when it is over; to: until when it counts if that is never known. What changed there at another time can be the work of the person, so an undo of
+// the whole turn leaves it alone (shownBySecond).
+function worksInSecond(sessionId, root, { file = root, from = Date.now(), to = Infinity, text = '' } = {}) {
+  const work = { file, from, to, text };
   for (const row of secondRows(sessionId, workspaceBaselinePathKey(root))) row.known.push(work);
   return () => { work.to = Date.now(); };
 }
-// The same for a call that Claude Code tells of in its stream (05, 07), perhaps a moment late. The answer is called when the call came back without an error: one
-// that was refused has changed nothing.
+// The same for a call that Claude Code tells of in its stream (05, 07), perhaps a moment late. The answer is called with what came back. A call that was refused
+// has changed nothing; a command that ran and failed, a test for example, says so with its exit code.
+const cliCallArgs = input => (input?.arguments && typeof input.arguments === 'object' ? input.arguments : input || {});
+const cliCommandText = input => { const said = cliCallArgs(input); return [said.command, said.code, said.input, said.cwd].filter(row => typeof row === 'string').join('\n'); };
 function cliWorksInSecond(session, config, { name, input } = {}) {
-  const said = input?.arguments && typeof input.arguments === 'object' ? input.arguments : input || {}, from = Date.now() - 1000;
-  const stored = CLI_WRITE_TOOLS.includes(name) && String(said.file_path || said.notebook_path || ''), text = [said.command, said.code, said.input, said.cwd].filter(row => typeof row === 'string').join('\n');
+  const said = cliCallArgs(input), stored = CLI_WRITE_TOOLS.includes(name) && String(said.file_path || said.notebook_path || ''), text = stored ? '' : cliCommandText(input);
   const root = !stored ? !!text && SecondFolderHooks.named?.(session, config, text) : !isNetworkPlace(stored) && SecondFolderHooks.root?.(session, config);
-  return () => { if (root) worksInSecond(session.id, root, stored ? path.resolve(session.cwd || '.', stored) : root, stored ? 0 : from)(); };
+  const over = root && worksInSecond(session.id, root, stored ? { file: path.resolve(session.cwd || '.', stored), from: 0, to: 0 } : { from: Date.now() - 1000, to: 0, text });
+  return ({ isError, content } = {}) => { if (over && (!isError || !stored && /^\s*Exit code \d/.test([content].flat().map(part => part?.text ?? part).join('')))) over(); };
+}
+// Claude Code had asked before it ran this command (13ae), and the person said yes: what he did there until now is not the work of the command.
+function cliCommandAllowed(sessionId, input) {
+  const text = cliCommandText(input);
+  if (text) for (const row of secondRows(sessionId)) for (const work of row.known) if (!work.to && work.text === text) work.from = Date.now();
 }
 // A background shell writes when it likes, also after the call that started it. So does a program that is driven with keys and clicks (anywhere). A
 // shell counts in the second folder when it names it (11 shellWorks).
@@ -20858,21 +20866,43 @@ async function turnSecondFolder(baseline, session) {
   const own = turnRows(session.id)[0]?.root || '';
   return { ...told, rows, ...(pathWithinRoot(key, own) ? {} : { otherFolder: own, shows: await shownBySecond(rows(), key) }) };   // it lies in the own one: like that one
 }
-// Is there a sign that this turn made a file of the second folder what it is now (its real place, its state)? It changed while a command worked there, or before
-// Claude Code had stored that very file. A command may leave a program behind for a moment, and the clock of the files goes in steps. A file that is gone, was
-// moved with its folder or copied over another one does not say when: then it is enough that a command worked there at all.
+// Is there a sign that this turn made a file of the second folder what it is now (its real place, its state now and before)? It changed while a command worked
+// there, or before Claude Code had stored that very file. A command may leave a program behind for a moment, and the clock of the files goes in steps.
+//   came with its folder       it has its old times. The folder has the time of the move, unless something was written in it since: then nobody knows
+//   gone                       its folder has the time when something last came or went there. If a file was written there just then, nobody knows when this
+//                              one went, and it is enough that a command had begun there before: to put it back takes nothing from anybody
+//   an older one lies there    copied over it, with the times of the older one: nobody knows
 async function shownBySecond(rows, root) {
-  const works = rows.flatMap(row => row.known), began = Math.min(...rows.map(row => row.began)), places = new Map();
+  const works = rows.flatMap(row => row.known), began = Math.min(...rows.map(row => row.began)) - 100, places = new Map(), left = new Map();
   for (const { file } of works) if (!places.has(file)) places.set(file, workspaceBaselinePathKey(await realpathForContainment(file).catch(() => file)));
-  return (place, now) => works.some(({ file, from, to }) => [root, place].includes(places.get(file)) && (!now.exists || now.changedMs < began - 100 || now.changedMs > from - 100 && now.changedMs < to + 1000));
+  const during = (at, place = root) => at > began && works.some(({ file, from, to }) => [root, place].includes(places.get(file)) && at > from - 100 && at < to + 1000);
+  const look = at => fsp.lstat(at).catch(() => null), up = path.dirname;
+  async function lost(dir) {
+    const stat = await look(dir), at = stat?.mtimeMs;
+    if (!stat) return up(dir) !== dir && lost(up(dir));
+    if (during(at) || !works.some(({ file, from, to }) => places.get(file) === root && to >= from && at > from - 100)) return during(at);
+    const beside = await Promise.all((await fsp.readdir(dir).catch(() => [])).map(name => look(path.join(dir, name))));
+    return beside.some(row => row && [row.mtimeMs, row.birthtimeMs].some(time => Math.abs(time - at) < 100));
+  }
+  async function cameWithFolder(dir) {
+    const stat = await look(dir);
+    if (stat && Math.max(stat.ctimeMs, stat.mtimeMs) > began) return stat.mtimeMs <= began && during(stat.ctimeMs);
+    return dir !== root && up(dir) !== dir && cameWithFolder(up(dir));
+  }
+  return async (place, now, before) => {
+    if (now.exists) return now.changedMs > began ? during(now.changedMs, place) : !before.exists && cameWithFolder(up(place));
+    if (!left.has(up(place))) left.set(up(place), lost(up(place)));
+    return left.get(up(place));
+  };
 }
 // rows(): the rows of this turn for this folder. otherFolder: the other folder of the thread. It can lie in this one, or a link leads there. What lies there
-// is recorded there, or not at all when that one is only for reading. shows(place, now): is there a sign that this turn did it (shownBySecond)? What has none is
-// recorded as unclear: it can be taken back by itself, but not with the whole turn.
+// is recorded there, or not at all when that one is only for reading. shows(place, now, before): is there a sign that this turn did it (shownBySecond)? What has
+// none is recorded as unclear: it can be taken back by itself, but not with the whole turn. Except a file that is gone while the same content is taken back
+// somewhere else: the turn moved it, and otherwise it would be in neither place. So what is gone comes last.
 async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, rows = () => turnRows(sessionId), otherFolder = '', shows = () => true) {
   if (!baseline || baseline.kind === 'none' || !sessionId || !Number.isFinite(Number(turnSeq))) return { recorded: 0, skipped: true };
   // Looked at again before every batch: another conversation may begin to write while this one is looking.
-  const shared = () => rows().some(owner => owner.shared), inSecond = rows().some(owner => owner.second);
+  const shared = () => rows().some(owner => owner.shared), inSecond = rows().some(owner => owner.second), gone = new Set(), moved = new Set(), digest = bytes => (Buffer.isBuffer(bytes) ? journalBytesImage(bytes).sha256 : '');
   const wrote = rows().some(owner => owner.wrote) ? { wrote: true } : {}, mixed = { recorded: 0, skipped: true, reason: 'concurrent_workspace', ...wrote }, notOurs = new Map(), unclear = [];
   if (shared() && !inSecond) return mixed;   // in the second one the page only speaks of it if something changed there (found)
   try {
@@ -20930,6 +20960,7 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, rows = (
       const after = baseline.kind === 'tree' && baseline.afterTree?.files.has(key)
         ? baseline.afterTree.files.get(key).snapshot
         : await workspaceBaselineFileSnapshot(filePath, { bytes: 0 });
+      if (inSecond && !after.exists && !gone.has(key)) { gone.add(key); candidates.delete(key); candidates.set(key, filePath); continue; }   // looked at once more, at the end
       const before = baseline.kind === 'git'
         ? await workspaceBaselineGitBefore(baseline, filePath, after)
         : (baseline.files.get(key)?.snapshot || workspaceBaselineUnseen(baseline, filePath));
@@ -20941,7 +20972,9 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, rows = (
       const beforeContent = op === 'create' ? null
         : (Buffer.isBuffer(before.content) ? before.content : { skippedBytes: Number(before.skippedBytes || before.size || (JOURNAL_MAX_BEFORE_BYTES + 1)) });
       found += 1;
-      if (!shows(place, after)) unclear.push(filePath);
+      const shown = await shows(place, after, before);
+      if (inSecond && op === 'create' && shown) moved.add(digest(after.content));
+      if (!shown && !(op === 'delete' && moved.has(digest(beforeContent)))) unclear.push(filePath);
       pending.push({ key, tool: 'turn_baseline', filePath, op, beforeContent, unclear: unclear.at(-1) === filePath,
         confirmed:true, afterImage: Buffer.isBuffer(after.content) ? journalBytesImage(after.content) : undefined });
       pendingBytes += Buffer.isBuffer(beforeContent) ? beforeContent.length : 0;
@@ -50042,7 +50075,7 @@ async function runClaudeTurn({
       }
     } else if (ev.kind === 'tool_result') {
       const tc = toolCalls.find(t => t.id === ev.id);
-      if (tc) tc.result = ev.content; if (!ev.isError) secondFolderWork.get(ev.id)?.();
+      if (tc) tc.result = ev.content; secondFolderWork.get(ev.id)?.(ev);
       const nativeAgent = nativeClaudeAgents.get(ev.id);
       if (nativeAgent) {
         const resultInfo = nativeClaudeAgentResultInfo(ev.content, ev.isError);
@@ -72574,7 +72607,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
           onEvent({ type: 'tool_result', id: ev.id, content: ev.content, isError: ev.isError, subagentId });
           // 助手的 CLI 自己接着组件的 MCP:它提交的作业只有这里听得到(与 05 主回合同一句),记在主会话的文件夹名下。
           const call = toolInputs.get(ev.id);
-          toolInputs.delete(ev.id); if (!ev.isError) call?.over?.();
+          toolInputs.delete(ev.id); call?.over?.(ev);
           if (call && !ev.isError && parentSession) RuyiHyperLink.overheard([call.name], call.input, ev.content, { session: parentSession, config, workingDir: parentSession.cwd });
         }
         else if (ev.kind === 'result') {
@@ -89286,13 +89319,15 @@ async function shellStart(args, config, ctx = {}) {
 // What runs in a shell writes in this folder until it ends, also when the turn is long over: no other thread takes its changes for its own (02). For
 // a background command that is the end of the shell. In an open shell it is what was sent last: it has ended when the prompt is back, a line was
 // finished since then and nothing more comes for a moment. Where that cannot be seen it counts until the shell ends. An open shell that nobody uses
-// does not count. The second folder of the thread (03ab) counts as well when the text names it; an open shell can stand there from then on.
+// does not count. The second folder of the thread (03ab) counts as well when the text names it or the shell began there; an open shell can stand there from then on.
+// That this turn worked there is only shown by what came to its end by itself. A program that goes on running, a server for example, is no sign for what
+// changes there meanwhile: that can be the work of the person (02 shownBySecond).
 function shellWorks(sess, ctx, text, from = Infinity) {
   sess.workFrom = from;   // where its output begins
   const works = at => registerWorkspaceAttribution(sess.sessionId, at, at, 'background');
   sess.leaveFolder ||= works(sess.cwd);
-  sess.second = ctx?.session && SecondFolderHooks.named?.(ctx.session, ctx.config, text) || sess.second;
-  if (sess.second && !sess.leaveSecond) { const over = [works(sess.second), worksInSecond(sess.sessionId, sess.second)]; sess.leaveSecond = () => { for (const done of over) done(); }; }
+  sess.second = ctx?.session && SecondFolderHooks.named?.(ctx.session, ctx.config, text + '\n' + sess.cwd) || sess.second;
+  if (sess.second && !sess.leaveSecond) { const now = Date.now(), leave = works(sess.second), ended = worksInSecond(sess.sessionId, sess.second, { from: now, to: now }); sess.leaveSecond = () => { leave(); if (!sess.cancelled && !sess.timedOut) ended(); }; }
 }
 function shellRests(sess) { sess.leaveFolder?.(); sess.leaveSecond?.(); sess.leaveFolder = sess.leaveSecond = null; }
 const shellAtPrompt = text => /(?:PS [^\r\n]*>+|^>>) ?$/.test(text.slice(text.lastIndexOf('\n') + 1));
@@ -135186,6 +135221,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     ownerCheck();
     const tooLate = decision && decision.behavior === 'allow' ? await cliAllowTooLate(String(body.toolName || ''), body.input, bridgeTier, bridgeMode, reg) : ''; ownerCheck();
     if (tooLate) decision = { behavior: 'deny', message: tooLate };
+    if (decision?.behavior === 'allow') cliCommandAllowed(sessionId, body.input);
     try { reg.onEvent({ type: 'permission_decision', requestId, behavior: decision && decision.behavior === 'allow' ? 'allow' : 'deny', message: decision && decision.message }); } catch { /* stream gone */ }
     if (reg) { reg.pausePending = false; reg.lastEventAt = Date.now(); } // 解除暂停豁免 + 重置看门狗时钟(暂停不算子进程空闲)
     if (isClosed()) return; // request already gone (e.g. child died)

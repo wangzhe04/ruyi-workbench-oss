@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 192,
-    "providedSymbols": 6024,
-    "requiredSymbols": 5987,
+    "providedSymbols": 6027,
+    "requiredSymbols": 5988,
     "edges": 1301,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2121,6 +2121,9 @@
         "captureWorkspaceTurnBaseline",
         "changeSessionHead",
         "claimRewindGeneration",
+        "cliCallArgs",
+        "cliCommandAllowed",
+        "cliCommandText",
         "cliWorksInSecond",
         "collectBridgedWriteTarget",
         "collectBridgedWriteTargets",
@@ -42291,6 +42294,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "cliCommandAllowed",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "evaluateMissionCheck",
           "kinds": [
             "call"
@@ -57795,6 +57805,7 @@
         "MISSION_MAX_TEXT",
         "applyMissionUpdate",
         "bumpMissionChangeSeq",
+        "cliCommandAllowed",
         "evaluateMissionCheck",
         "loadSession",
         "maybeFinalizeMission",

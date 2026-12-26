@@ -3373,7 +3373,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
           onEvent({ type: 'tool_result', id: ev.id, content: ev.content, isError: ev.isError, subagentId });
           // 助手的 CLI 自己接着组件的 MCP:它提交的作业只有这里听得到(与 05 主回合同一句),记在主会话的文件夹名下。
           const call = toolInputs.get(ev.id);
-          toolInputs.delete(ev.id); if (!ev.isError) call?.over?.();
+          toolInputs.delete(ev.id); call?.over?.(ev);
           if (call && !ev.isError && parentSession) RuyiHyperLink.overheard([call.name], call.input, ev.content, { session: parentSession, config, workingDir: parentSession.cwd });
         }
         else if (ev.kind === 'result') {
